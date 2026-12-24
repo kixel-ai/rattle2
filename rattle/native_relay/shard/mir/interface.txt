@@ -740,14 +740,15 @@ public_type kixel_route::claim::Claim {
     field "priority" "i8" public
     doc The lowest link priority between the two.
     field "draining" "bool" public
-    doc The way to the publisher crosses a node that sent GOAWAY.
+    doc The way to the publisher crosses a draining session.
     field "unavailable" "bool" public
     doc No way to the publisher reaches it from the node that told it, which keeps it, as its reader shows it, while the
     doc claim may return. Set only on a claim told to an endpoint or scoped neighbour, and on one a scoped neighbour's
     doc adopter announces.
     field "chain" "Vec<NodeId>" public
     doc Each relay it entered or left a routing domain by, the first first: the one that announced it, then each grant's
-    doc exporter and adopter, a relay that is both named once.
+    doc exporter and adopter, a relay that is both named once. The relay that took it from a client counts as its announcer,
+    doc ahead of what the client named.
     field "marked" "bool" public
     doc It crossed a marked link on its way to the node that told it, so it is never told over another, as a marked
     doc route is never sent: set where a node takes a claim over a marked link, and kept wherever the claim travels from
@@ -1006,6 +1007,22 @@ public_type moq_lite::datagram::Datagrams {
     implements "Clone"
     implements "Debug"
     drop "moq_lite::datagram::Datagrams::impl-Drop::drop"
+}
+public_type moq_lite::path::RelayPath {
+    doc The relays a track comes through, the sender last.
+    derive "Clone"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "0" "Vec<NodeId>" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_lite::path::RelayPath::impl-Drop::drop"
 }
 public_type moq_lite::ranges::Position {
     doc A frame of a track: its group, and its index within that group.
@@ -1371,8 +1388,8 @@ public_type moq_lite::subscribe::SubscribeResponse {
     doc - Lite05/06: `0x0` SUBSCRIBE_START, `0x1` SUBSCRIBE_END, `0x2` SUBSCRIBE_DROP (SUBSCRIBE_OK was removed; acceptance is
     doc   implicit).
     doc - Lite07+: `0x1` SUBSCRIBE_END, `0x2` SUBSCRIBE_DROP, `0x3` SUBSCRIBE_SKIP, `0x4` SUBSCRIBE_START, `0x5` SUBSCRIBE_OLD.
+    doc - Over a Kixel link: also `0x6` SUBSCRIBE_PATH.
     derive "Clone"
-    derive "Copy"
     derive "Debug"
     derive "Drop"
     derive "PartialEq"
@@ -1390,6 +1407,8 @@ public_type moq_lite::subscribe::SubscribeResponse {
     field "0" "SubscribeSkip" private
     variant "Old" tuple
     field "0" "SubscribeOld" private
+    variant "Path" tuple
+    field "0" "RelayPath" private
     send
     sync
     implements "Clone"
@@ -1398,10 +1417,16 @@ public_type moq_lite::subscribe::SubscribeResponse {
     implements "Eq"
     drop "moq_lite::subscribe::SubscribeResponse::impl-Drop::drop"
 }
-crate rangemap
 crate record
 crate slab
+crate track_ledger
+crate rangemap
 crate track_parts
+crate track_datagrams
+crate track_demand
+crate track_late
+crate track_engine
+crate track_subscriber
 crate moq_track
 crate worker
 public_type worker::engine::Reader {

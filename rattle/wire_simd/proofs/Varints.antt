@@ -5,12 +5,9 @@ mod Varints ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 use Rattle.core.specs.Numbers.Simd as Simd
 from Rattle.kuic_base.specs use ReadsVarint
-from Rattle.wire_simd.crate.invariants use Reading
-from Rattle.wire_simd.crate.needs use
-    scalar-next-returns-goal, scalar-read_varints-read-preserved-goal, vectors-read_varints-read-preserved-2-goal,
-    vectors-read_varints-read-preserved-goal
-from Rattle.wire_simd.crate.proofs.Slices use Replaced, replaced, replaced-one
-from Rattle.wire_simd.specs use ReadsNext, ReadsVarints
+from Rattle.wire_simd.crate.needs use scalar-next-returns-goal, scalar-read_until-read-preserved-goal
+from Rattle.wire_simd.crate.proofs.Slices use Replaced, replaced-one
+from Rattle.wire_simd.specs use HasRead, ReadsNext, ReadsVarints
 from native.Bool use ltb
 from RattleIntegers.Integer use modulo, pos
 from native.List use drop, drop-drop, drop_left, length, length-append, length-drop, replicate, set, take, take-add, take_left
@@ -45,67 +42,37 @@ shorts (x ∷ xs) (suc count) sized small =
     (([ x ], xs, short x first, refl, rest.0), ap₂ ◌∷◌ (omega first) rest.1)
 
 -- One more piece of the bytes, and what it reads as.
-pub reads-more : (bytes start old new block values : List ℕ) (used used_end count count_end : ℕ)
-    → Reading bytes start old count used
+pub reads-more : (bytes old new block values : List ℕ) (used used_end count count_end : ℕ)
+    → HasRead bytes old count used
     → Replaced old new values count count_end → count_end ≤ length old → ReadsVarints block values
     → take used_end bytes ≡ take used bytes ++ block → used_end ≤ length bytes
-    → Reading bytes start new count_end used_end
-reads-more bytes start old new block values used used_end count count_end (sized, _, _, reads) (long, taken, _) room more read within =
-    (long ∙ sized, omega (long, room), within,
+    → HasRead bytes new count_end used_end
+reads-more bytes old new block values used used_end count count_end (_, _, reads) (long, taken, _) room more read within =
+    (omega (long, room), within,
       subst (λ it. ReadsVarints it (take count_end new)) (sym read)
         (subst (ReadsVarints (take used bytes ++ block)) (sym taken)
           (ReadsVarints-append (take used bytes) block (take count old) values reads more)))
 
-pub reads-next : (bytes start old : List ℕ) (count used : ℕ) (next : ℕ × ℕ)
-    → Reading bytes start old count used → count < length old → ReadsNext bytes used (some next)
-    → Reading bytes start (set old count next.0) (count + 1) next.1
-reads-next bytes start old count used next so_far room (first, is, whole, ends, within) =
-    reads-more bytes start old (set old count next.0) first [ next.0 ] used next.1 count (count + 1) so_far
+pub reads-next : (bytes old : List ℕ) (count used : ℕ) (next : ℕ × ℕ)
+    → HasRead bytes old count used → count < length old → ReadsNext bytes used (some next)
+    → HasRead bytes (set old count next.0) (count + 1) next.1
+reads-next bytes old count used next so_far room (first, is, whole, ends, within) =
+    reads-more bytes old (set old count next.0) first [ next.0 ] used next.1 count (count + 1) so_far
       (replaced-one old count next.0 room) (omega room) (ReadsVarints-one first next.0 is)
       (ap (λ n. take n bytes) ends ∙ take-add used (length first) bytes
         ∙ ap (λ it. take used bytes ++ it) (ap (take (length first)) whole ∙ take_left first (drop next.1 bytes)))
       within
 
-pub scalar-read_varints-read-preserved {𝓁} : scalar-read_varints-read-preserved-goal {𝓁}
-scalar-read_varints-read-preserved known =
-    let done = reads-next known.args.bytes.now known.args.values.old known.read.values known.read.count known.read.used
-      known.in-Some.field-0 known.read.invariant (omega (known.read-test.is, known.len.ensures.value))
+pub scalar-read_until-read-preserved {𝓁} : scalar-read_until-read-preserved-goal {𝓁}
+scalar-read_until-read-preserved known =
+    let (so_far, long, from, _) = known.read.invariant in
+    let below : known.read.count < known.args.stop = known.read-test.is in
+    let done = reads-next known.args.bytes.now known.read.values known.read.count known.read.used known.in-Some.field-0
+      so_far (omega (below, long, known.requires.room))
       (subst (ReadsNext known.args.bytes.now known.read.used) known.in-Some.is known.next-value.ensures.value) in
-    subst (λ n. Reading known.args.bytes.now known.args.values.old (set known.read.values known.read.count known.in-Some.field-0.0) n known.in-Some.field-0.1)
-      (sym known.count.is) done
-
-pub vectors-read_varints-read-preserved-2 {𝓁} : vectors-read_varints-read-preserved-2-goal {𝓁}
-vectors-read_varints-read-preserved-2 known =
-    let done = reads-next known.args.bytes.now known.args.values.old known.read.values known.read.count known.read.used
-      known.in-Some.field-0 known.read.invariant (omega (known.read-test.is, known.len.ensures.value))
-      (subst (ReadsNext known.args.bytes.now known.read.used) known.in-Some.is known.next-value.ensures.value) in
-    subst (λ n. Reading known.args.bytes.now known.args.values.old (set known.read.values known.read.count known.in-Some.field-0.0) n known.in-Some.field-0.1)
-      (sym known.count.is) done
-
-pub vectors-read_varints-read-preserved {𝓁} : vectors-read_varints-read-preserved-goal {𝓁}
-vectors-read_varints-read-preserved known =
-    let bytes = known.args.bytes.now in
-    let used = known.read.used in
-    let block = known.copy_chunk_at.result in
-    let lanes = known.from_array-block.ensures.value in
-    let small : Simd.all (zip_with ltb block (replicate 8 64)) ≡ true =
-      sym (known.all.ensures.value ∙ ap Simd.all (known.simd_lt.ensures.value ∙ ap₂ (zip_with ltb) lanes known.splat.ensures.value))
-      ∙ known.if-all.is in
-    let found = shorts block 8 known.copy_chunk_at.range-length small in
-    let written : known.chunk_at_mut.result.new ≡ block =
-      known.end-value ∙ known.to_array-chunk_at_mut.ensures.value ∙ known.cast.ensures.value ∙ ap (map _) lanes ∙ found.1 in
-    let ends : known.used.result ≡ used + 8 = known.used.is in
-    reads-more bytes known.args.values.old known.read.values known.borrow-chunk_at_mut.new block block used known.used.result
-      known.read.count known.count.result known.read.invariant
-      (replaced known.read.values known.borrow-chunk_at_mut.new block known.read.count known.count.result
-        (omega (known.copy_chunk_at.range-length, known.count.is))
-        (omega (known.count.is, known.if-len-ge8-then-len-ge8.is, known.len-then-len-ge8.ensures.value))
-        (known.chunk_at_mut.ensures.after (ap length written ∙ known.copy_chunk_at.range-length)
-          ∙ ap₂ (λ it n. take known.read.count known.read.values ++ it ++ drop n known.read.values) written (sym known.count.is)))
-      (omega (known.count.is, known.if-len-ge8-then-len-ge8.is, known.len-then-len-ge8.ensures.value))
-      found.0
-      (ap (λ n. take n bytes) ends ∙ take-add used 8 bytes ∙ ap (λ it. take used bytes ++ it) (sym known.copy_chunk_at.ensures.value))
-      (omega (ends, known.if-len-ge8.is, known.len-then-alone-eq0.ensures.value))
+    (subst (λ n. HasRead known.args.bytes.now (set known.read.values known.read.count known.in-Some.field-0.0) n known.in-Some.field-0.1)
+        (sym known.count.is) done,
+      (replaced-one known.read.values known.read.count known.in-Some.field-0.0 (omega (below, long, known.requires.room))).0 ∙ long, omega (from, known.count.is), omega (below, known.count.is))
 
 pub scalar-next-returns {𝓁} : scalar-next-returns-goal {𝓁}
 scalar-next-returns known =

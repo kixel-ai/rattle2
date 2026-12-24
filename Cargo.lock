@@ -77,6 +77,7 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 name = "av1_sequence"
 version = "0.0.0"
 dependencies = [
+ "chosen",
  "mir2rs",
 ]
 
@@ -118,6 +119,7 @@ dependencies = [
 name = "boundary"
 version = "0.0.0"
 dependencies = [
+ "boundary",
  "mir2rs",
  "record",
  "stand-ins",
@@ -171,6 +173,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "chosen"
+version = "0.0.0"
+
+[[package]]
 name = "clap"
 version = "4.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -220,6 +226,7 @@ checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
 name = "comb"
 version = "0.0.0"
 dependencies = [
+ "chosen",
  "mir2rs",
  "record",
 ]
@@ -373,6 +380,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
+name = "ffi-replay"
+version = "0.0.0"
+dependencies = [
+ "boundary",
+ "moq_wire",
+ "serde_json",
+ "slab",
+ "snek-ffi",
+ "snek-std",
+]
+
+[[package]]
 name = "fiat-crypto"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -444,6 +463,8 @@ dependencies = [
 name = "h264_transform"
 version = "0.0.0"
 dependencies = [
+ "chosen",
+ "h264_transform",
  "mir2rs",
  "record",
  "swole",
@@ -469,6 +490,13 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
 name = "hls"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "hls_export"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
@@ -550,16 +578,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "kernels"
-version = "0.0.0"
-dependencies = [
- "memchr",
- "mir2rs",
- "moq_mux_core",
- "swole",
-]
-
-[[package]]
 name = "kio"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -587,6 +605,7 @@ dependencies = [
 name = "kodecs_h264"
 version = "0.0.0"
 dependencies = [
+ "chosen",
  "mir2rs",
 ]
 
@@ -594,6 +613,7 @@ dependencies = [
 name = "kodecs_h265"
 version = "0.0.0"
 dependencies = [
+ "chosen",
  "mir2rs",
 ]
 
@@ -608,6 +628,7 @@ dependencies = [
 name = "kongest"
 version = "0.0.0"
 dependencies = [
+ "chosen",
  "mir2rs",
 ]
 
@@ -636,6 +657,14 @@ dependencies = [
 
 [[package]]
 name = "kuic_recovery"
+version = "0.0.0"
+dependencies = [
+ "klaw",
+ "mir2rs",
+]
+
+[[package]]
+name = "kuic_streams"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
@@ -735,7 +764,9 @@ dependencies = [
 name = "loudness"
 version = "0.0.0"
 dependencies = [
+ "loudness",
  "mir2rs",
+ "record",
  "swole",
 ]
 
@@ -784,6 +815,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "mir2js"
+version = "0.0.0"
+dependencies = [
+ "boundary",
+ "comb",
+ "kuic_base",
+ "mir2rs",
+ "rattle-ir",
+ "record",
+ "serde",
+ "serde_json",
+ "spike",
+ "tempfile",
+ "toml",
+ "varint",
+]
+
+[[package]]
+name = "mir2llvm"
+version = "0.0.0"
+dependencies = [
+ "mir2llvm",
+ "mir2rs",
+ "rattle-ir",
+ "serde_json",
+ "tempfile",
+ "toml",
+]
+
+[[package]]
 name = "mir2rs"
 version = "0.0.0"
 dependencies = [
@@ -797,6 +858,7 @@ dependencies = [
 name = "moq_archive"
 version = "0.0.0"
 dependencies = [
+ "chosen",
  "mir2rs",
 ]
 
@@ -809,7 +871,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_ietf_session"
+version = "0.0.0"
+dependencies = [
+ "klaw",
+ "mir2rs",
+]
+
+[[package]]
 name = "moq_jitter"
+version = "0.0.0"
+dependencies = [
+ "chosen",
+ "mir2rs",
+]
+
+[[package]]
+name = "moq_json"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
@@ -834,11 +912,20 @@ name = "moq_mux_core"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
+ "moq_mux_core",
  "record",
 ]
 
 [[package]]
 name = "moq_mux_fmp4"
+version = "0.0.0"
+dependencies = [
+ "chosen",
+ "mir2rs",
+]
+
+[[package]]
+name = "moq_origin"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
@@ -852,9 +939,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_reconnect"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "moq_relay"
 version = "0.0.0"
 dependencies = [
+ "chosen",
  "klaw",
  "mir2rs",
 ]
@@ -894,6 +989,7 @@ dependencies = [
 name = "moq_wire"
 version = "0.0.0"
 dependencies = [
+ "chosen",
  "mir2rs",
  "record",
 ]
@@ -951,6 +1047,11 @@ dependencies = [
  "kio",
  "rand",
  "rand_pcg",
+ "snek",
+ "snek_goals",
+ "snek_ledger",
+ "snek_plan",
+ "snek_schedule",
 ]
 
 [[package]]
@@ -1000,6 +1101,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "pyo3-build-config"
+version = "0.30.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "70130e2b6dd1ee589a8788026a429561ca5c40fa7a2fa7914c2282eddae24700"
+dependencies = [
+ "target-lexicon",
+]
+
+[[package]]
+name = "pyo3-ffi"
+version = "0.30.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e7ff73c555c286d212d4ce7e5fbda845a973c4f61bd5f160f5f2c3c2a04d1c4"
+dependencies = [
+ "libc",
+ "pyo3-build-config",
 ]
 
 [[package]]
@@ -1145,6 +1265,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rattle-json"
+version = "0.0.0"
+dependencies = [
+ "moq_json",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "rattle-kuic-buffer"
 version = "0.0.0"
 dependencies = [
@@ -1157,7 +1286,7 @@ name = "rattle-model"
 version = "0.0.0"
 dependencies = [
  "bytes",
- "flate2",
+ "flate",
  "getrandom 0.4.4",
  "moq_model",
 ]
@@ -1179,6 +1308,15 @@ dependencies = [
  "rind-rcgen",
  "rind-rustls",
  "rustls",
+]
+
+[[package]]
+name = "rattle-priority"
+version = "0.0.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "kio",
+ "moq_priority",
 ]
 
 [[package]]
@@ -1218,6 +1356,7 @@ dependencies = [
 name = "rattle2-moq"
 version = "0.0.0"
 dependencies = [
+ "chosen",
  "moq_auth",
  "moq_mux_core",
  "moq_wire",
@@ -1229,10 +1368,23 @@ dependencies = [
 ]
 
 [[package]]
-name = "rattle2-spike"
+name = "rattle2_spike"
 version = "0.0.0"
 dependencies = [
  "spike",
+]
+
+[[package]]
+name = "rbsp"
+version = "0.0.0"
+dependencies = [
+ "kodecs_h264",
+ "memchr",
+ "mir2rs",
+ "moq_mux_core",
+ "rbsp",
+ "record",
+ "swole",
 ]
 
 [[package]]
@@ -1575,15 +1727,74 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "clap",
+ "mir2js",
+ "mir2llvm",
  "mir2rs",
+ "rattle-ir",
  "rustix",
  "serde",
  "serde_json",
  "sha2",
  "signal-hook",
+ "snek-ffi",
  "tempfile",
  "toml",
  "zstd",
+]
+
+[[package]]
+name = "snek-ffi"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "rattle-ir",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
+name = "snek-python"
+version = "0.0.0"
+dependencies = [
+ "pyo3-ffi",
+ "snek-std",
+]
+
+[[package]]
+name = "snek-std"
+version = "0.0.0"
+dependencies = [
+ "bytes",
+ "loom",
+]
+
+[[package]]
+name = "snek_goals"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "snek_ledger"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "snek_plan"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "snek_schedule"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
 ]
 
 [[package]]
@@ -1656,6 +1867,12 @@ dependencies = [
  "quote",
  "unicode-ident",
 ]
+
+[[package]]
+name = "target-lexicon"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8c447be3a2abfa84b2d91680c56600bd6b2873866de27b36ec911be705e291da"
 
 [[package]]
 name = "tempfile"
@@ -1854,6 +2071,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "waits"
+version = "0.0.0"
+
+[[package]]
 name = "wasi"
 version = "0.11.1+wasi-snapshot-preview1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2016,6 +2237,7 @@ dependencies = [
  "mir2rs",
  "record",
  "swole",
+ "wire_simd",
 ]
 
 [[package]]

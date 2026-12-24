@@ -74,6 +74,7 @@ fn number(error: MuxError) -> u8 {
         MuxError::TooLarge => 11,
         MuxError::Payload => 12,
         MuxError::Rewound => 13,
+        MuxError::Depth => 14,
     }
 }
 
@@ -81,6 +82,7 @@ pub(crate) fn refusal(error: Refusal) -> u8 {
     match error {
         Refusal::Mux(error) => number(error),
         Refusal::NoTrack => 61,
+        Refusal::Scale => 9,
         Refusal::Undescribed => 60,
     }
 }
@@ -138,7 +140,7 @@ fn muxer(kind: Kind) -> Result<Muxer, u8> {
 /// A track of a stream, which has this number.
 pub(crate) fn lane(kind: Kind, track: u32, has_cadence: bool, is_described: bool) -> Result<lane::Kind, u8> {
     let muxer = Muxer { track, ..muxer(kind)? };
-    Ok(lane::Kind { muxer, cadence: if has_cadence { Some(kind.cadence) } else { None }, is_described })
+    Ok(lane::Kind { muxer, cadence: if has_cadence { Some(kind.cadence) } else { None }, deepest: u8::MAX, is_described })
 }
 
 pub(crate) fn piece(cut: Cut) -> Piece {
@@ -260,7 +262,7 @@ impl Export {
     /// `has_cadence` says that the catalog gives it.
     pub fn new(kind: Kind, has_cadence: bool, cap: Option<u64>, sequence: u32) -> Result<Export, u8> {
         let mut order = Order::bare(cap, sequence);
-        order.add(lane(kind, 1, has_cadence, true)?);
+        order.add(Vec::new(), lane(kind, 1, has_cadence, true)?);
         order.end();
         Ok(Export { order, is_opus: is_opus(kind), all: Vec::new() })
     }

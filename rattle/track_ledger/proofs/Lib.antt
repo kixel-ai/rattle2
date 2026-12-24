@@ -1,0 +1,41 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Ledgers
+pub mod Sums
+pub mod Words
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.track_ledger.crate.needs use table-impl-Table-T-get-returns-goal, table-impl-Table-T-pop-places-settled-goal
+from Rattle.track_ledger.crate.proofs.Words use narrow, wide
+from native.List use get_elem?, length-map
+from RattleGenerated.Prelude use List, None, Option, Some, inl, inr, length, refl, ℕ, ◌≡◌, ◌≤◌
+
+pub ruleset default_tactic = (auto, narrow, wide)
+
+pub table-impl-Table-T-pop-places-settled {𝓁} : table-impl-Table-T-pop-places-settled-goal {𝓁}
+table-impl-Table-T-pop-places-settled _ _ _ _ = grind length-map
+
+-- Nothing is past the end.
+past : {A : Type 0} (list : List A) (i : ℕ) → length list ≤ i → get_elem? list i ≡ None
+past list i over = by (get_elem? list i) refl
+  where
+    by : (it : Option _) → get_elem? list i ≡ it → get_elem? list i ≡ None
+    by None is = is
+    by (Some x) is = absurd (omega (at_bound list i is, over))
+
+pub table-impl-Table-T-get-returns {𝓁} : table-impl-Table-T-get-returns-goal {𝓁}
+table-impl-Table-T-get-returns generics known =
+    let has = known.deref.ensures.value in
+    let gets = known.get.ensures.value in
+        elim known.after-match-get.branch [
+      | inl way ↦ elim way.if-serial-serial.branch [
+        | inl same ↦ grind only (has, gets, way.in-Some.is, way.in-Some-get.is, way.value-is, same.if-serial-serial.is, same.value-is)
+        | inr other ↦ grind only (has, gets, way.in-Some.is, way.in-Some-get.is, way.value-is, other.if-serial-serial.is, other.value-is)
+      ]
+      | inr way ↦ elim way.not-in-Some.branch [
+        | inl none ↦ grind only (has, gets, way.value-is, none.in-None.is, past known.args.self.now.places known.args.id.slot)
+        | inr some ↦ grind only (has, gets, way.value-is, some.in-Some.is, some.in-None-get.is)
+      ]
+    ]

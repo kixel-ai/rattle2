@@ -61,7 +61,17 @@
         in
         {
           # The /usr that rattle/sandbox.sh shows to Rattle, which expects an ordinary Linux.
-          packages = lib.optionalAttrs isLinux {
+          packages = {
+            # What `snek-ffi/python/test.sh` tests an extension with, apart from the dev shell, so that no change to them builds that
+            # anew: the oldest CPython that `abi3` is for, the newest, the one without a GIL, and what checks a stub.
+            pythons = pkgs.linkFarm "pythons" {
+              oldest = pkgs.python311;
+              newest = pkgs.python315;
+              free-threaded = pkgs.python315FreeThreading;
+              typed = pkgs.python3.withPackages (it: [ it.mypy ]);
+            };
+          }
+          // lib.optionalAttrs isLinux {
             rattle-root =
               (pkgs.buildFHSEnv {
                 name = "rattle";
@@ -122,6 +132,89 @@
               LIBURING_LIB = "${pkgs.liburing}/lib";
             };
           };
+          # What `snek ffi --lang go` writes is tested in this shell.
+          devShells.go = pkgs.mkShell { packages = [ pkgs.go ]; };
+          # `mir2llvm` writes text for just this LLVM, which has the version of rustc's own. `just llvm` and `just llvm-bench` use this shell.
+          devShells.llvm =
+            let
+              llvm = pkgs.llvmPackages_23;
+            in
+            pkgs.mkShellNoCC {
+              packages = [
+                # Without the `cc` that would take the place of the other shell's.
+                (pkgs.runCommand "llvm-tools" { } ''
+                  mkdir -p "$out/bin"
+                  ln -s ${llvm.clang}/bin/clang ${lib.getBin llvm.llvm}/bin/{opt,llc,llvm-ar,llvm-dlltool,llvm-link,llvm-nm,llvm-readobj,llvm-size} "$out/bin"
+                  # They link for each target, and need nothing else of it.
+                  ln -s ${lib.getBin llvm.lld}/bin/{ld.lld,ld64.lld,lld-link} "$out/bin"
+                '')
+              ]
+              ++ lib.optionals isLinux [ pkgs.perf ];
+              # For another target than this host.
+              MIR2LLVM_CLANG = "${lib.getBin llvm.clang-unwrapped}/bin/clang";
+            };
+          # Also with Android's own loader and C library, which run on any Linux, so that `just platforms` needs neither its SDK nor an
+          # emulator. AOSP publishes them as each device has them, under the licences of BSD and Apache.
+          devShells.platforms = self.devShells.${system}.llvm.overrideAttrs {
+            MIR2LLVM_ANDROID =
+              let
+                apex =
+                  arch: hash:
+                  pkgs.fetchurl {
+                    name = "com.android.runtime-${arch}.apex";
+                    url = "https://android.googlesource.com/platform/prebuilts/runtime/+/070571b455076f77a01c7b07154a15e545d2b428/mainline/runtime/apex/com.android.runtime-${arch}.apex?format=TEXT";
+                    postFetch = ''
+                      base64 -d "$out" >"$TMPDIR/apex"
+                      mv "$TMPDIR/apex" "$out"
+                    '';
+                    inherit hash;
+                  };
+              in
+              pkgs.runCommand "android-runtime"
+                {
+                  nativeBuildInputs = [
+                    pkgs.e2fsprogs
+                    pkgs.unzip
+                  ];
+                  arm64 = apex "arm64" "sha256-g78NziSXKNrkgUm4DSi0gRXFStrZWjUhINWKasZp0fw=";
+                  x86_64 = apex "x86_64" "sha256-Eckb4eHx/hmveQoMOm+dtujjbQq3TkA6q7O4G74xvdk=";
+                }
+                ''
+                  for arch in arm64 x86_64; do
+                    unzip -q "''${!arch}" apex_payload.img
+                    mkdir -p "$out/$arch"
+                    for file in bin/linker64 lib64/ld-android.so lib64/bionic/{libc,libdl,libdl_android,libm}.so; do
+                      debugfs 2>/dev/null -R "dump /$file $out/$arch/''${file##*/}" apex_payload.img
+                      test -s "$out/$arch/''${file##*/}"
+                    done
+                    chmod +x "$out/$arch/linker64"
+                    rm apex_payload.img
+                  done
+                '';
+          };
+          # Android's emulator with a system whose pages have 16 KiB, for `just android`. It is the one shell with
+          # something of Android's SDK, several GB of it, and whoever opens it accepts that SDK's licence.
+          devShells.android =
+            let
+              own = import nixpkgs {
+                inherit system;
+                config = {
+                  allowUnfree = true;
+                  android_sdk.accept_license = true;
+                };
+              };
+              sdk =
+                (own.androidenv.composeAndroidPackages {
+                  platformVersions = [ "36" ];
+                  abiVersions = [ (if pkgs.stdenv.hostPlatform.isAarch64 then "arm64-v8a" else "x86_64") ];
+                  systemImageTypes = [ "google_apis_ps16k" ];
+                  includeEmulator = true;
+                  includeSystemImages = true;
+                }).androidsdk;
+            in
+            self.devShells.${system}.platforms.overrideAttrs {
+              ANDROID_HOME = "${sdk}/libexec/android-sdk";
+            };
           # What the third-party programs' own tests need: `just third-party-tests` uses this shell. They ask for exactly
           # this OpenSSL, and some stop at any other before they check much.
           devShells.third-party =
@@ -152,6 +245,8 @@
             ++ [
               # Runs and checks the TypeScript that rust2 writes.
               pkgs.nodejs_24
+              # Runs the TypeScript that `mir2js` writes too, and bundles it to measure.
+              pkgs.bun
               (pkgs.runCommand "chromium-headless" { } ''
                 mkdir -p "$out/bin"
                 program=$(find ${pkgs.playwright-driver.components.chromium-headless-shell}/ -type f -perm -0100 -name '*headless*shell')

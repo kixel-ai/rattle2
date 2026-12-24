@@ -17,16 +17,17 @@
 {"call":"Engine::pop_event","args":[{"object":"engine"}],"result":null}
 {"call":"Engine::pop_event","args":[{"object":"engine"}],"result":null}
 {"call":"Engine::begin","args":[{"object":"engine"},{"object":"track"},"1"],"result":{"object":"group"}}
-{"call":"Engine::write","args":[{"object":"engine"},{"object":"group"},"010203",true],"result":"All"}
+{"call":"Engine::write","args":[{"object":"engine"},{"object":"group"},"010203","0"],"result":"All"}
 {"call":"Engine::pop_woken","args":[{"object":"engine"}],"result":"7"}
 {"call":"Engine::pop_woken","args":[{"object":"engine"}],"result":null}
 {"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"8"],"result":{"Group":"1"}}
-{"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"8"],"result":{"Chunk":{"len":3,"last":true}}}
+{"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"8"],"result":{"Chunk":{"len":3,"left":"0"}}}
 {"call":"Engine::bytes","args":[{"object":"engine"},{"object":"reader"}],"result":"010203"}
 {"call":"Engine::finish","args":[{"object":"engine"},{"object":"group"}],"result":true}
 {"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"8"],"result":{"Finished":"1"}}
 {"call":"Engine::record","args":[{"object":"engine"},{"object":"reader"},"50"],"result":true}
 {"call":"Engine::next_key","args":[{"object":"engine"},{"object":"track"}],"result":"2"}
+{"call":"Engine::newest","args":[{"object":"engine"},{"object":"track"},"9"],"result":{"key":"1","frames":"1","is_finished":true}}
 {"call":"Engine::group_size","args":[{"object":"engine"},{"object":"track"},"1"],"result":"43"}
 {"call":"Engine::tab","args":[{"object":"engine"},{"object":"session"}],"result":"3"}
 {"call":"Engine::pin","args":[{"object":"engine"},{"object":"track"},"1","1"],"result":{"object":"pin"}}
@@ -38,23 +39,52 @@
 {"call":"Engine::take_encoder","args":[{"object":"engine"}],"result":false}
 {"call":"Engine::begin","args":[{"object":"engine"},{"object":"track"},"2"],"result":{"object":"second group"}}
 {"call":"Engine::abort","args":[{"object":"engine"},{"object":"second group"}],"result":null}
-{"call":"Engine::write","args":[{"object":"engine"},{"object":"second group"},"04",true],"result":null}
+{"call":"Engine::write","args":[{"object":"engine"},{"object":"second group"},"04","0"],"result":null}
 {"call":"Engine::begin","args":[{"object":"engine"},{"object":"track"},"3"],"result":{"object":"third group"}}
-{"call":"Engine::write","args":[{"object":"engine"},{"object":"third group"},"05",true],"result":"All"}
+{"call":"Engine::write","args":[{"object":"engine"},{"object":"third group"},"05","0"],"result":"All"}
 {"call":"Engine::cut","args":[{"object":"engine"},{"object":"third group"}],"result":true}
-{"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"8"],"result":{"Skipped":"2"}}
-{"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"8"],"result":{"Group":"3"}}
-{"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"8"],"result":{"Chunk":{"len":1,"last":true}}}
-{"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"8"],"result":{"Cut":"3"}}
+{"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"8"],"result":{"Group":"2"}}
+{"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"8"],"result":"Wait"}
+{"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"8"],"result":"Wait"}
+{"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"8"],"result":"Wait"}
 {"call":"Engine::refuse","args":[{"object":"engine"},{"object":"track"},"4"],"result":null}
 {"call":"Engine::finish_track","args":[{"object":"engine"},{"object":"track"}],"result":null}
-{"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"9"],"result":"End"}
-{"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"9"],"result":"End"}
-{"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"9"],"result":"End"}
+{"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"9"],"result":"Wait"}
+{"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"9"],"result":"Wait"}
+{"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"9"],"result":"Wait"}
 {"call":"Engine::close_reader","args":[{"object":"engine"},{"object":"reader"}],"result":null}
-{"call":"Engine::used","args":[{"object":"engine"}],"result":"84"}
+{"call":"Engine::open_track","args":[{"object":"engine"},null,"1",true],"result":{"object":"timed track"}}
+{"call":"Engine::expect","args":[{"object":"engine"},{"object":"timed track"},"100"],"result":null}
+{"call":"Engine::set_age","args":[{"object":"engine"},{"object":"timed track"},{"wall":"50","media":"500"}],"result":null}
+{"call":"Engine::open_reader","args":[{"object":"engine"},{"object":"timed track"},"100","1000","100"],"result":{"object":"timed reader"}}
+{"call":"Engine::ask","args":[{"object":"engine"},{"object":"timed reader"},{"start":{"Live":{"min":"1","max":"20"}},"end":"900","priority":1,"order":"Descending"}],"result":null}
+{"call":"Engine::demand","args":[{"object":"engine"},{"object":"timed track"}],"result":[{"start":{"Live":{"min":"1","max":"20"}},"end":"900","priority":1,"order":"Descending"}]}
+{"call":"Engine::demand","args":[{"object":"engine"},{"object":"timed track"}],"result":null}
+{"call":"Engine::begin","args":[{"object":"engine"},{"object":"timed track"},"100"],"result":{"object":"timed group"}}
+{"call":"Engine::write_timed","args":[{"object":"engine"},{"object":"timed group"},"100","010203","0"],"result":"All"}
+{"call":"Engine::write_timed","args":[{"object":"engine"},{"object":"timed group"},"99","04","0"],"result":null}
+{"call":"Engine::room","args":[{"object":"engine"},{"object":"timed group"},"0","500"],"result":"492"}
+{"call":"Engine::hold","args":[{"object":"engine"},{"object":"timed group"},"0","1","9"],"result":true}
+{"call":"Engine::poll","args":[{"object":"engine"},{"object":"timed reader"},"8"],"result":{"Group":"100"}}
+{"call":"Engine::poll","args":[{"object":"engine"},{"object":"timed reader"},"8"],"result":{"Chunk":{"len":3,"left":"0"}}}
+{"call":"Engine::time","args":[{"object":"engine"},{"object":"timed reader"}],"result":"100"}
+{"call":"Engine::pop_woken","args":[{"object":"engine"}],"result":"9"}
+{"call":"Engine::retry","args":[{"object":"engine"},{"object":"timed group"}],"result":true}
+{"call":"Engine::begin","args":[{"object":"engine"},{"object":"timed track"},"100"],"result":{"object":"timed group"}}
+{"call":"Engine::came","args":[{"object":"engine"},{"object":"timed group"}],"result":{"frames":"1","bytes":"0"}}
+{"call":"Engine::reroute","args":[{"object":"engine"},{"object":"timed track"}],"result":null}
+{"call":"Engine::finish_at","args":[{"object":"engine"},{"object":"timed group"},"120"],"result":true}
+{"call":"Engine::skip","args":[{"object":"engine"},{"object":"timed track"},"120","130"],"result":null}
+{"call":"Engine::set_budget","args":[{"object":"engine"},{"object":"timed reader"},{"wall":"5","media":"10"}],"result":null}
+{"call":"Engine::set_end","args":[{"object":"engine"},{"object":"timed reader"},"130"],"result":null}
+{"call":"Engine::poll","args":[{"object":"engine"},{"object":"timed reader"},"8"],"result":{"Finished":"100"}}
+{"call":"Engine::poll","args":[{"object":"engine"},{"object":"timed reader"},"8"],"result":{"Skipped":"129"}}
+{"call":"Engine::poll","args":[{"object":"engine"},{"object":"timed reader"},"8"],"result":{"End":"Range"}}
+{"call":"Engine::close_reader","args":[{"object":"engine"},{"object":"timed reader"}],"result":null}
+{"call":"Engine::close_track","args":[{"object":"engine"},{"object":"timed track"}],"result":null}
+{"call":"Engine::used","args":[{"object":"engine"}],"result":"132"}
 {"call":"Engine::allocated","args":[{"object":"engine"}],"result":"64"}
-{"call":"Engine::due","args":[{"object":"engine"}],"result":"18446744073709551615"}
+{"call":"Engine::due","args":[{"object":"engine"}],"result":"100"}
 {"call":"Engine::advance","args":[{"object":"engine"},"1000"],"result":null}
 {"call":"Engine::sweep","args":[{"object":"engine"}],"result":null}
 {"call":"Engine::resize","args":[{"object":"engine"},"0"],"result":null}
@@ -63,4 +93,16 @@
 {"call":"Engine::used","args":[{"object":"engine"}],"result":"0"}
 {"call":"Engine::end","args":[{"object":"engine"}],"result":null}
 {"call":"Engine::open_session","args":[{"object":"engine"},null,false],"result":null}
+{"call":"ahead_trace","args":[""],"result":"010000000000000000000000000000000100000000000000000000000000000001000000000000000000000000000000"}
+{"call":"asked_trace","args":[""],"result":""}
 {"call":"cache_trace","args":[""],"result":""}
+{"call":"datagram_trace","args":[""],"result":"16000000000000000000000000000000"}
+{"call":"heads_trace","args":[""],"result":""}
+{"call":"late_trace","args":[""],"result":""}
+{"call":"moves_trace","args":[""],"result":""}
+{"call":"wanted_trace","args":[""],"result":""}
+{"call":"folded_groups","args":["3","112"],"result":{"given":"3","lowest":false,"highest":true}}
+{"call":"given_groups","args":["3","0",false],"result":"0"}
+{"call":"given_groups","args":["3","1",true],"result":"3"}
+{"call":"given_groups","args":["3","2",false],"result":"3"}
+{"call":"late_groups","args":["3","5"],"result":{"given":"0","billed":"336","patience":"5"}}

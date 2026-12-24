@@ -10,7 +10,7 @@ use moq_coding::{SessionError, StreamError};
 use moq_ietf::Token as Credential;
 use moq_lite::{Auth, Goaway, Probe, ProbeLevel, Setup};
 use moq_lite::setup::ReceivedSetup;
-use moq_track::engine::Engine;
+use track_engine::engine::Engine;
 use session_control::access::{Rights, Source};
 use session_control::answer::Heard as Presented;
 use session_control::leave::Why;
@@ -22,7 +22,7 @@ use session_parts::talk::Once;
 use session_parts::timers::Alarm;
 use session_tracks::wire::VERSION;
 use std::time::Duration;
-use track_parts::table::Id;
+use track_ledger::table::Id;
 
 /// How long a session that closes itself waits until all is sent that it owes.
 const CLOSE_MAX: Duration = Duration::from_secs(1);
@@ -37,6 +37,7 @@ impl Session {
 
     /// The connection itself gives the peer these rights until then, in place of those that it gave before.
     pub fn permit(&mut self, engine: &mut Engine, rights: Rights, until: Option<Instant>) {
+        self.reroute();
         if self.access.give(Source::Connection, rights, until) {
             self.tell_connection();
             self.recheck(engine);
@@ -82,6 +83,7 @@ impl Session {
         if self.token(id).is_none() {
             return false;
         }
+        self.reroute();
         // It may do so before it hears of it.
         if self.access.give(Source::Token(id), rights.clone(), until) {
             if let Some(stream) = self.streams.get_mut(id) {
@@ -128,6 +130,7 @@ impl Session {
         ensures { ending.Without (rights.Token id) self.new.access.held }
     {
         if self.access.of(Source::Token(id)).is_some() {
+            self.reroute();
             self.access.take(Source::Token(id));
             self.recheck(engine);
         }
@@ -163,15 +166,15 @@ impl Session {
         }
     }
 
-    /// The rights changed: ends the subscriptions of the peer that they don't cover any more, and gives the others a permit
-    /// that is current.
+    /// The rights changed: ends the subscriptions and listings of the peer that they don't cover any more, and gives the others
+    /// a permit that is current.
     fn recheck(&mut self, engine: &mut Engine)
         ensures keeps { specs.Keeps self.old self.new }
     {
         'publications: for slot in 0..self.streams.slots() {
             let Some(id) = self.streams.at(slot) else { continue };
             let Some(stream) = self.streams.get_mut(id) else { continue };
-            if !matches!(stream.role, Role::Publication(_)) {
+            if !matches!(stream.role, Role::Publication(_) | Role::Listing(_)) {
                 continue;
             }
             let permit = match &stream.broadcast {
@@ -250,6 +253,7 @@ impl Session {
         *heard = true;
         stream.inbox.skip(count);
         stream.notice = Some(Notice::Goaway);
+        self.reroute();
         Ok(true)
     }
 
@@ -269,6 +273,8 @@ impl Session {
         }
         stream.notice = Some(Notice::Setup);
         self.peer = Some(msg.setup);
+        self.reroute();
+        self.meet_listings();
         self.try_ask(engine);
         Ok(true)
     }
@@ -326,6 +332,7 @@ impl Session {
         }
         if self.leave.is_going() {
             self.credentials.end(number, SessionError::Unsupported.to_code(), "the session is going away");
+            self.regrant();
             return;
         }
         if !self.present_now(engine, number) {
@@ -355,6 +362,7 @@ impl Session {
         if let Some(id) = self.credentials.remove(number) {
             self.cut(id, StreamError::Cancel);
         }
+        self.regrant();
     }
 
     /// Reads what the peer says of a token.
@@ -371,7 +379,10 @@ impl Session {
         let replied = it.hear(&mut stream.inbox, now)?;
         match replied {
             Replied::Nothing => return Ok(false),
-            Replied::Granted => return Ok(true),
+            Replied::Granted => {
+                self.regrant();
+                return Ok(true);
+            }
             Replied::Refused(_) => {}
             Replied::Undecided(delay) => {
                 let at = now.saturating_add(delay);
@@ -381,6 +392,7 @@ impl Session {
         if once.is_said() {
             once.finish();
         }
+        self.regrant();
         self.touch(id);
         Ok(true)
     }
@@ -404,6 +416,7 @@ impl Session {
         } else {
             self.credentials.end(number, SessionError::Cancel.to_code(), "the peer ended the grant");
         }
+        self.regrant();
         self.cut(id, StreamError::Cancel);
     }
 
@@ -554,6 +567,7 @@ impl Session {
             self.leave.limit(time, Why::Goaway);
         }
         self.farewell = Some(String::from(uri));
+        self.reroute();
         self.try_goaway(engine);
         true
     }

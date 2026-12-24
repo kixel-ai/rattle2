@@ -1,0 +1,812 @@
+//! The tracks of an export while its catalog changes, in steps without IO: moq-mux's `Export`, but for its subscriptions.
+//!
+//! The caller has a subscription for each track, and keeps it until it gets the track's [`Handle`] back. Each step may add to a list
+//! of what to do with them, in this order. A pass starts with `begin`. Then every track that `wants` more is given what its
+//! subscription has, and `next` says what is written. After an error, only `close` is of use.
+
+use crate::entry::{Entry, Handle, Learnt, Mark, Origin, Phase, State, Subscription};
+use crate::rendition::{self, DeclareError, Declared, Rendition};
+use moq_mux_core::time::{Timescale, Timestamp};
+use mux_cut::export::Cut;
+use mux_order::lane;
+use mux_order::order::{self, Order};
+use mux_timing::timing::Frame;
+use std::collections::BTreeSet;
+
+/// How long the init segment waits for what describes each track, in nanoseconds, from the first frame that any track read.
+const INIT_WAIT: u64 = 30_000_000_000;
+
+/// A rendition of the catalog that can be read.
+#[derive(Drop)]
+pub struct Listed {
+    pub name: Vec<u8>,
+    /// Which track of which broadcast it reads: the same number for the same track.
+    pub place: u64,
+    pub config: Rendition,
+    /// What a new subscription would know at once.
+    pub fresh: Learnt,
+}
+
+/// What to do with a subscription.
+pub enum Act {
+    /// Subscribe to the track that this rendition of the catalog names.
+    Open { id: u64, name: Vec<u8>, origin: Origin },
+    /// Stop it, and keep where it stopped. If it did so within the group `past`, that is after this group.
+    Leave { id: u64, past: Option<u64> },
+    /// Drop it.
+    Close(Handle),
+}
+
+/// What a subscription has next.
+#[derive(Drop)]
+pub enum Event<'a> {
+    /// A frame, its bytes and its group, and what the subscription knows since if that changed.
+    Frame { frame: Frame, bytes: &'a [u8], group: u64, learnt: Option<Learnt> },
+    /// It read something that isn't a frame of its own, such as parameter sets, and knows this since if that changed.
+    Read(Option<Learnt>),
+    /// The latest frame ends here.
+    End(Timestamp),
+    /// The group ended, or broke off.
+    Close,
+    /// The track ended.
+    Finish,
+    /// The track failed.
+    Fail,
+}
+
+/// What is next.
+#[derive(Drop)]
+pub enum Step {
+    /// Start another pass.
+    Again,
+    /// Write this init segment.
+    Init(Vec<u8>),
+    /// Write this fragment, of the track with this number.
+    Fragment(u32, Cut),
+    /// Wait for more of any track, or for the time that `deadline` says.
+    Wait,
+    /// All is written.
+    Done,
+}
+
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Refusal {
+    /// The fragments can't be written.
+    Order(order::Refusal),
+    /// A track can't be declared.
+    Declare(DeclareError),
+    /// A track isn't what the init segment says.
+    Changed,
+    /// A rendition was added after the init segment, and no track failed or left that it could continue.
+    Added,
+    /// Nothing described each track in time.
+    Undescribed,
+    /// No track reads any more, and the last one failed.
+    Failed,
+    /// No number is left for another track.
+    Numbers,
+    /// The init segment is too large.
+    TooLarge,
+}
+
+/// Where a track is with its subscription.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Stage {
+    Reading,
+    /// The track ended.
+    Ended,
+    Failed,
+    /// Its rendition left the catalog, and something of it is still to be written.
+    Leaving,
+    /// Its rendition left, and all of it is written.
+    Aside,
+    Stopped,
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct Look<'a> {
+    pub name: &'a [u8],
+    /// Its number in the file.
+    pub number: u32,
+    pub stage: Stage,
+    /// The subscription that it has, or that stopped.
+    pub id: Option<u64>,
+    /// The init segment can say what its subscription reads.
+    pub is_described: bool,
+    /// What the init segment says of it.
+    pub declared: Option<&'a Declared>,
+}
+
+/// The track that continues with another rendition.
+#[derive(Clone, Copy, Drop)]
+enum Vacancy {
+    Track(usize),
+    /// None yet, but one of that kind still reads.
+    Later,
+    Never,
+}
+
+pub struct Tracks {
+    order: Order,
+    entries: Vec<Entry>,
+    /// Renditions that wait for a track to fail or to leave, videos first, by name.
+    spares: Vec<Listed>,
+    /// The names of renditions that failed. No catalog brings one back that has had it all along.
+    retired: Vec<Vec<u8>>,
+    /// Renditions may be added after the init segment, which someone else then declares.
+    takes_late: bool,
+    next_number: u32,
+    /// The first number that the init segment didn't declare, once it's written.
+    first_late: u32,
+    next_id: u64,
+    /// When the init segment is given up.
+    deadline: Option<u64>,
+    ghost numbered: { specs.Numbered entries next_number },
+}
+
+impl Tracks {
+    /// `cap` is how long a fragment lasts, in nanoseconds, within a group, and 0 writes each frame by itself. No track reads more
+    /// than `share` before the init segment is written.
+    pub fn new(cap: Option<u64>, share: u64, takes_late: bool) -> Tracks {
+        Tracks {
+            order: Order::new(cap, share),
+            entries: Vec::new(),
+            spares: Vec::new(),
+            retired: Vec::new(),
+            takes_late,
+            next_number: 1,
+            first_late: 0,
+            next_id: 0,
+            deadline: None,
+        }
+    }
+
+    fn find(&self, name: &Vec<u8>) -> Option<usize>
+        ensures { (at : ℕ) → result ≡ Some at → specs.Takes self.now at name.now }
+    {
+        let mut at = 0;
+        'entries: while at < self.entries.len() {
+            if self.entries[at].name == *name {
+                return Some(at);
+            }
+            at += 1;
+        }
+        None
+    }
+
+    /// The subscription's number, that no other one had.
+    fn fresh_id(&mut self) -> u64
+        ensures goes { specs.Goes self.old self.new }
+        ensures same { (self.new.order ≡ self.old.order) × (self.new.takes_late ≡ self.old.takes_late) }
+    {
+        self.next_id = self.next_id.wrapping_add(1);
+        self.next_id
+    }
+
+    /// Only one that has nothing left to write is put aside.
+    fn mark(&mut self, at: usize, mark: Mark)
+        requires { mark ≡ types.Aside → specs.IsEmpty self.old at }
+        ensures goes { specs.Goes self.old self.new }
+        ensures length { length self.new.entries ≡ length self.old.entries }
+    {
+        if let Some(entry) = self.entries.get_mut(at) {
+            entry.mark(mark);
+        }
+    }
+
+    /// Changes what a track reads. Whoever takes its handle does so before.
+    fn turn(&mut self, at: usize, phase: Phase, acts: &mut Vec<Act>)
+        ensures goes { specs.Goes self.old self.new }
+        ensures length { length self.new.entries ≡ length self.old.entries }
+    {
+        match self.entries.get_mut(at) {
+            Some(entry) => entry.turn(phase, acts),
+            None => phase.close(acts),
+        }
+    }
+
+    /// What a track read until now, which reads nothing from now on.
+    fn take(&mut self, at: usize) -> Phase
+        ensures goes { specs.Goes self.old self.new }
+        ensures length { length self.new.entries ≡ length self.old.entries }
+    {
+        match self.entries.get_mut(at) {
+            Some(entry) => entry.take(),
+            None => Phase::Stopped,
+        }
+    }
+
+    /// The last catalog has a track, by this name.
+    fn list(&mut self, at: usize, name: Vec<u8>)
+        requires { specs.Takes self.old at name }
+        ensures { specs.Goes self.old self.new }
+    {
+        if let Some(entry) = self.entries.get_mut(at) {
+            entry.list(name);
+        }
+    }
+
+    /// Subscribes a track to what this rendition of the catalog names.
+    fn subscribe(&mut self, at: usize, name: Vec<u8>, place: u64, learnt: Learnt, acts: &mut Vec<Act>)
+        ensures { specs.Goes self.old self.new }
+    {
+        let id = self.fresh_id();
+        if let Some(entry) = self.entries.get_mut(at) {
+            let origin = entry.reopen(id, place, learnt);
+            acts.push(Act::Open { id, name, origin });
+        }
+    }
+
+    fn read(&mut self, at: usize, learnt: Option<Learnt>)
+        ensures goes { specs.Goes self.old self.new }
+        ensures same { self.new.order ≡ self.old.order }
+    {
+        if let Some(entry) = self.entries.get_mut(at) {
+            entry.read(learnt);
+        }
+    }
+
+    fn open(&mut self, at: usize, group: u64)
+        ensures goes { specs.Goes self.old self.new }
+        ensures same { self.new.order ≡ self.old.order }
+    {
+        if let Some(entry) = self.entries.get_mut(at) {
+            entry.open(group);
+        }
+    }
+
+    /// A track's subscription ended, or failed.
+    fn finish(&mut self, at: usize, is_failed: bool)
+        ensures goes { specs.Goes self.old self.new }
+        ensures same { self.new.order ≡ self.old.order }
+    {
+        if let Some(entry) = self.entries.get_mut(at) {
+            entry.end(is_failed);
+        }
+    }
+
+    /// Forgets a track, whose number no other one gets. After the init segment, only one that has nothing left.
+    fn remove(&mut self, at: usize, acts: &mut Vec<Act>)
+        requires { self.old.order.is_written ≡ true → specs.IsDone self.old at }
+        ensures goes { specs.Goes self.old self.new }
+        ensures written { self.new.order.is_written ≡ self.old.order.is_written }
+        ensures shorter { at < length self.old.entries → length self.new.entries + 1 ≡ length self.old.entries }
+    {
+        if at < self.entries.len() {
+            let Entry { lane, phase, .. } = self.entries.remove(at);
+            self.order.remove(lane);
+            phase.close(acts);
+        }
+    }
+
+    /// A new catalog. It lists the renditions that are enabled and can be read, the videos by name and then the audio by name.
+    pub fn update(&mut self, list: Vec<Listed>, acts: &mut Vec<Act>) -> Result<(), Refusal>
+        ensures { (it : _) → result ≡ Ok it → specs.Goes self.old self.new }
+    {
+        if !self.order.is_live() {
+            return Ok(());
+        }
+        let mut at = 0;
+        'inactive: while at < self.entries.len() {
+            self.mark(at, Mark::Unlisted);
+            at += 1;
+        }
+        let mut listed: BTreeSet<Vec<u8>> = BTreeSet::new();
+        let mut spares = Vec::new();
+        'list: for it in list {
+            // A name that both kinds have is the video's.
+            if !listed.insert(it.name.clone()) || self.retired.contains(&it.name) {
+                continue 'list;
+            }
+            match self.find(&it.name) {
+                Some(at) => self.list_again(at, it, acts)?,
+                None => {
+                    if self.order.is_written() && !self.takes_late { spares.push(it) } else { self.declare(it, acts)? }
+                }
+            }
+        }
+        if self.order.is_written() { self.put_aside(acts)? } else { self.drop_inactive(acts) }
+        let retired = std::mem::replace(&mut self.retired, Vec::new());
+        'retired: for it in retired {
+            if listed.contains(&it) {
+                self.retired.push(it);
+            }
+        }
+        self.spares = spares;
+        self.settle(acts)?;
+        Ok(())
+    }
+
+    /// Adds a track, with the next number.
+    fn declare(&mut self, it: Listed, acts: &mut Vec<Act>) -> Result<(), Refusal>
+        requires { self.old.order.is_written ≡ true → self.old.takes_late ≡ true }
+        ensures { (it : _) → result ≡ Ok it → specs.Goes self.old self.new }
+    {
+        let (scale, _) = rendition::scale(&it.config);
+        let scale = Timescale::new(scale).ok_or(Refusal::Order(order::Refusal::Scale))?;
+        let id = self.fresh_id();
+        acts.push(Act::Open { id, name: it.name.clone(), origin: Origin::New });
+        let at = self.entries.len();
+        self.add(it, scale, id)?;
+        self.describe(at)
+    }
+
+    fn add(&mut self, it: Listed, scale: Timescale, id: u64) -> Result<(), Refusal>
+        requires { self.old.order.is_written ≡ true → self.old.takes_late ≡ true }
+        ensures { (it : _) → result ≡ Ok it → specs.Goes self.old self.new }
+    {
+        let number = self.next_number;
+        let next = number.checked_add(1).ok_or(Refusal::Numbers)?;
+        let lane = self.order.add(it.name.clone(), rendition::kind(number, scale, &it.config));
+        self.entries.push(Entry::new(number, scale, lane, id, it));
+        self.next_number = next;
+        Ok(())
+    }
+
+    /// A track that the last catalog had, or one that returns.
+    fn list_again(&mut self, at: usize, it: Listed, acts: &mut Vec<Act>) -> Result<(), Refusal>
+        requires { specs.Takes self.old at it.name }
+        ensures { (it : _) → result ≡ Ok it → specs.Goes self.old self.new }
+    {
+        let Some(entry) = self.entries.get(at) else { return Ok(()) };
+        let place = match entry.phase.subscription() {
+            Some(subscription) => Some(subscription.place),
+            None => None,
+        };
+        if place == Some(it.place) {
+            self.list(at, it.name);
+            return self.reconfigure(at, it.config, it.fresh);
+        }
+        if place.is_some() && !self.order.is_written() {
+            // Nothing of it is written yet, so it starts over.
+            self.remove(at, acts);
+            return self.declare(it, acts);
+        }
+        self.reopen(at, it, acts)
+    }
+
+    /// Goes on with another subscription, by the name of `it`. One that failed or left may do so by another name.
+    fn reopen(&mut self, at: usize, it: Listed, acts: &mut Vec<Act>) -> Result<(), Refusal>
+        requires { specs.Takes self.old at it.name }
+        ensures { (it : _) → result ≡ Ok it → specs.Goes self.old self.new }
+    {
+        let Listed { name, place, config, fresh } = it;
+        self.list(at, name.clone());
+        self.rejoin(at, name.clone())?;
+        self.subscribe(at, name, place, fresh.clone(), acts);
+        self.reconfigure(at, config, fresh)
+    }
+
+    fn rejoin(&mut self, at: usize, name: Vec<u8>) -> Result<(), Refusal>
+        ensures { (it : _) → result ≡ Ok it → specs.Goes self.old self.new }
+    {
+        let Some(entry) = self.entries.get(at) else { return Ok(()) };
+        self.order.rejoin(entry.lane, name).map_err(Refusal::Order)
+    }
+
+    /// Takes on what the catalog says of a track that has a subscription.
+    fn reconfigure(&mut self, at: usize, config: Rendition, fresh: Learnt) -> Result<(), Refusal>
+        ensures { (it : _) → result ≡ Ok it → specs.Goes self.old self.new }
+    {
+        self.configure(at, config, fresh)?;
+        self.describe(at)
+    }
+
+    fn configure(&mut self, at: usize, config: Rendition, fresh: Learnt) -> Result<(), Refusal>
+        ensures { (it : _) → result ≡ Ok it → specs.Goes self.old self.new }
+    {
+        let Some(entry) = self.entries.get_mut(at) else { return Ok(()) };
+        entry.configure(config, fresh)?;
+        self.order.configure(entry.lane, rendition::kind(entry.number, entry.scale, &entry.config));
+        Ok(())
+    }
+
+    /// Declares a track if its catalog and its subscription say enough. One that was declared has to stay what it was.
+    fn describe(&mut self, at: usize) -> Result<(), Refusal>
+        ensures goes { (it : _) → result ≡ Ok it → specs.Goes self.old self.new }
+        ensures kept { (it : _) → result ≡ Ok it → specs.Keeps self.old.order self.new.order }
+    {
+        let Some(entry) = self.entries.get_mut(at) else { return Ok(()) };
+        if entry.describe()? {
+            self.order.describe(entry.lane);
+        }
+        Ok(())
+    }
+
+    /// Those that the catalog left out read no more. They keep their numbers, for when they return or another one takes them.
+    fn put_aside(&mut self, acts: &mut Vec<Act>) -> Result<(), Refusal>
+        ensures { (it : _) → result ≡ Ok it → specs.Goes self.old self.new }
+    {
+        let mut at = 0;
+        'departs: while at < self.entries.len() {
+            if !self.entries[at].is_active {
+                self.depart(at, acts)?;
+            }
+            at += 1;
+        }
+        let mut at = 0;
+        'aside: while at < self.entries.len() {
+            let entry = &self.entries[at];
+            let is_drained = entry.phase.subscription().is_none() && self.order.is_drained(entry.lane);
+            if is_drained && !entry.is_aside {
+                if !self.order.has_written(entry.lane) && entry.number >= self.first_late && self.order.is_spent(entry.lane) {
+                    // Nobody heard of it.
+                    self.remove(at, acts);
+                    continue 'aside;
+                }
+                self.mark(at, Mark::Aside);
+            }
+            at += 1;
+        }
+        Ok(())
+    }
+
+    /// Ends a track's group, and remembers where it stopped.
+    fn depart(&mut self, at: usize, acts: &mut Vec<Act>) -> Result<(), Refusal>
+        ensures goes { (it : _) → result ≡ Ok it → specs.Goes self.old self.new }
+        ensures length { length self.new.entries ≡ length self.old.entries }
+    {
+        let Some(entry) = self.entries.get(at) else { return Ok(()) };
+        if !matches!(entry.phase.state(), Some(State::Reading | State::Ended)) {
+            return Ok(());
+        }
+        let group = entry.group;
+        let is_forced = self.order.leave(entry.lane).map_err(Refusal::Order)?;
+        let past = if is_forced { group } else { None };
+        match self.take(at) {
+            Phase::Subscribed(it) => {
+                let Subscription { handle, .. } = it;
+                acts.push(Act::Leave { id: handle.id(), past });
+                self.turn(at, Phase::Departed(handle), acts);
+            }
+            other => other.close(acts),
+        }
+        Ok(())
+    }
+
+    /// Before the init segment, one that the catalog left out was never there.
+    fn drop_inactive(&mut self, acts: &mut Vec<Act>)
+        requires { self.old.order.is_written ≡ false }
+        ensures { specs.Goes self.old self.new }
+    {
+        let mut at = 0;
+        'entries: while at < self.entries.len() {
+            if self.entries[at].is_active { at += 1 } else { self.remove(at, acts) }
+        }
+    }
+
+    /// The track that a new rendition of a kind continues: the lowest number of those that failed, and if none reads any more, of
+    /// those that left.
+    fn vacancy(&self, is_video: bool) -> Vacancy
+        ensures { (at : ℕ) → result ≡ types.Track at → (name : _) → specs.Takes self.now at name }
+    {
+        let mut best: Option<(u8, u32, usize)> = None;
+        let mut is_reading = false;
+        let mut at = 0;
+        'entries: while at < self.entries.len() {
+            let entry = &self.entries[at];
+            if entry.config.is_video() == is_video {
+                let rank = match &entry.phase {
+                    Phase::Subscribed(it) => {
+                        is_reading = is_reading || it.state == State::Reading;
+                        if it.state == State::Lost { 0 } else { 3 }
+                    }
+                    Phase::Departed(_) => if entry.is_aside { 2 } else { 1 },
+                    Phase::Stopped => 3,
+                };
+                let is_better = match best {
+                    Some((other, number, _)) => rank < other || rank == other && entry.number < number,
+                    None => true,
+                };
+                if rank < 3 && is_better {
+                    best = Some((rank, entry.number, at));
+                }
+            }
+            at += 1;
+        }
+        match best {
+            Some((0, _, at)) => Vacancy::Track(at),
+            _ if is_reading => Vacancy::Later,
+            Some((_, _, at)) => Vacancy::Track(at),
+            None => Vacancy::Never,
+        }
+    }
+
+    /// Lets the spares continue what failed or left. True if one did.
+    fn settle(&mut self, acts: &mut Vec<Act>) -> Result<bool, Refusal>
+        ensures { (it : _) → result ≡ Ok it → specs.Goes self.old self.new }
+    {
+        let spares = std::mem::replace(&mut self.spares, Vec::new());
+        let mut is_continued = false;
+        'spares: for it in spares {
+            match self.vacancy(it.config.is_video()) {
+                Vacancy::Later => self.spares.push(it),
+                Vacancy::Never => return Err(Refusal::Added),
+                Vacancy::Track(at) => {
+                    if let Some(entry) = self.entries.get(at) {
+                        if entry.phase.state() == Some(State::Lost) {
+                            self.retired.push(entry.name.clone());
+                        }
+                    }
+                    self.reopen(at, it, acts)?;
+                    is_continued = true;
+                }
+            }
+        }
+        Ok(is_continued)
+    }
+
+    /// Goes on without the tracks that failed. True if a spare continued one.
+    fn survive(&mut self, acts: &mut Vec<Act>) -> Result<bool, Refusal>
+        ensures { (it : _) → result ≡ Ok it → specs.Goes self.old self.new }
+    {
+        let mut is_failed = false;
+        let mut at = 0;
+        'entries: while at < self.entries.len() {
+            let entry = &self.entries[at];
+            if entry.is_failed {
+                is_failed = true;
+                if !self.order.is_written() && !self.order.is_described(entry.lane) {
+                    // The init segment can do without it.
+                    self.retired.push(entry.name.clone());
+                    self.remove(at, acts);
+                    continue 'entries;
+                }
+                self.mark(at, Mark::Survived);
+            }
+            at += 1;
+        }
+        let is_continued = self.settle(acts)?;
+        if is_failed && !self.is_reading() {
+            return Err(Refusal::Failed);
+        }
+        Ok(is_continued)
+    }
+
+    fn is_reading(&self) -> bool {
+        let mut is_reading = false;
+        'entries: for it in self.entries.iter() {
+            is_reading = is_reading || it.phase.state() == Some(State::Reading);
+        }
+        is_reading
+    }
+
+    /// No other catalog comes.
+    pub fn end(&mut self)
+        ensures { specs.Goes self.old self.new }
+    {
+        self.order.end();
+    }
+
+    /// Reads no more, and writes what was read if the init segment was written.
+    pub fn stop(&mut self, acts: &mut Vec<Act>)
+        ensures { specs.Goes self.old self.new }
+    {
+        self.order.stop();
+        // None continues a track now, so none may fail for want of one.
+        self.spares = Vec::new();
+        let mut at = 0;
+        'entries: while at < self.entries.len() {
+            // moq-mux leaves alone those that are put aside.
+            if !self.entries[at].is_aside {
+                self.turn(at, Phase::Stopped, acts);
+            }
+            at += 1;
+        }
+    }
+
+    /// What a track is now.
+    pub fn look(&self, at: usize) -> Option<Look<'_>> {
+        let entry = self.entries.get(at)?;
+        let (stage, id) = match &entry.phase {
+            Phase::Subscribed(it) => {
+                let stage = match it.state {
+                    State::Reading => Stage::Reading,
+                    State::Ended => Stage::Ended,
+                    State::Lost => Stage::Failed,
+                };
+                (stage, Some(it.handle.id()))
+            }
+            Phase::Departed(handle) => (if entry.is_aside { Stage::Aside } else { Stage::Leaving }, Some(handle.id())),
+            Phase::Stopped => (Stage::Stopped, None),
+        };
+        let is_described = entry.phase.subscription().is_some() && self.order.is_described(entry.lane);
+        Some(Look { name: entry.name.as_slice(), number: entry.number, stage, id, is_described, declared: entry.declared.as_ref() })
+    }
+
+    /// How many tracks there are. `wants` and `push` take their places until the next `update` or `next`.
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn begin(&mut self) -> Result<(), Refusal>
+        ensures { (it : _) → result ≡ Ok it → specs.Goes self.old self.new }
+    {
+        self.order.begin().map_err(Refusal::Order)
+    }
+
+    /// The subscription that a track reads on from in this pass.
+    pub fn wants(&self, at: usize) -> Option<u64> {
+        let entry = self.entries.get(at)?;
+        match &entry.phase {
+            Phase::Subscribed(it) if it.state == State::Reading && self.order.wants(entry.lane) => Some(it.handle.id()),
+            _ => None,
+        }
+    }
+
+    /// Takes what a track's subscription has next.
+    pub fn push(&mut self, at: usize, event: Event<'_>) -> Result<(), Refusal>
+        ensures follows { (it : _) → result ≡ Ok it → specs.Follows self.old self.new }
+        ensures taken { (it : _) → result ≡ Ok it → specs.Pushes self.old at event self.new }
+    {
+        let Some(entry) = self.entries.get(at) else { return Err(Refusal::Order(order::Refusal::NoTrack)) };
+        if entry.phase.state() != Some(State::Reading) {
+            return Err(Refusal::Order(order::Refusal::NoTrack));
+        }
+        let lane = entry.lane;
+        let event = match event {
+            Event::Frame { frame, bytes, group, learnt } => {
+                if !self.reads(at, frame.is_keyframe, group, learnt)? {
+                    return Ok(());
+                }
+                lane::Event::Frame(frame, bytes, true)
+            }
+            Event::Read(learnt) => {
+                self.read(at, learnt);
+                return Ok(());
+            }
+            Event::End(end) => lane::Event::End(end),
+            Event::Close => lane::Event::Close,
+            Event::Finish => {
+                self.finish(at, false);
+                lane::Event::Finish
+            }
+            Event::Fail => {
+                self.finish(at, true);
+                self.order.lose(lane);
+                return Ok(());
+            }
+        };
+        self.order.push(lane, event).map_err(Refusal::Order)?;
+        Ok(())
+    }
+
+    /// Notes what a track's next frame says of it. False if nothing described the track yet.
+    fn reads(&mut self, at: usize, is_keyframe: bool, group: u64, learnt: Option<Learnt>) -> Result<bool, Refusal>
+        ensures goes { (it : _) → result ≡ Ok it → specs.Goes self.old self.new }
+        ensures kept { (it : _) → result ≡ Ok it → specs.Keeps self.old.order self.new.order }
+    {
+        self.read(at, learnt);
+        let Some(entry) = self.entries.get(at) else { return Ok(false) };
+        let lane = entry.lane;
+        if is_keyframe || !self.order.is_described(lane) {
+            self.describe(at)?;
+            if !self.order.is_described(lane) {
+                return Ok(false);
+            }
+        }
+        if is_keyframe {
+            self.open(at, group);
+        }
+        Ok(true)
+    }
+
+    /// When `next` gives up on the init segment, unless that is written.
+    pub fn deadline(&self) -> Option<u64> {
+        if self.order.is_written() { None } else { self.deadline }
+    }
+
+    /// Whether the init segment waited for too long. The time starts with the first frame that any track read.
+    fn is_expired(&mut self, now: u64) -> bool
+        ensures goes { specs.Goes self.old self.new }
+        ensures same { self.new.order ≡ self.old.order }
+    {
+        if self.deadline.is_none() {
+            let mut is_read = false;
+            'entries: for it in self.entries.iter() {
+                is_read = is_read || it.phase.subscription().is_some_and(|it| it.is_read);
+            }
+            if is_read {
+                self.deadline = Some(now.saturating_add(INIT_WAIT));
+            }
+        }
+        match self.deadline {
+            Some(deadline) => now >= deadline,
+            None => false,
+        }
+    }
+
+    /// The init segment of all tracks, the videos first, and then by their numbers, which the entries have in order.
+    fn segment(&self) -> Result<Vec<u8>, Refusal>
+        ensures { (it : _) → result ≡ Ok it → specs.Declares self.now.entries it }
+    {
+        let mut all = Vec::with_capacity(self.entries.len());
+        self.put_kind(true, &mut all)?;
+        self.put_kind(false, &mut all)?;
+        rendition::segment(all).ok_or(Refusal::TooLarge)
+    }
+
+    /// Adds what the init segment says of the tracks of one kind.
+    fn put_kind(&self, is_video: bool, all: &mut Vec<Declared>) -> Result<(), Refusal>
+        ensures { (it : _) → result ≡ Ok it → specs.Adds self.now.entries is_video (length self.now.entries) all.old all.new }
+    {
+        let mut at = 0;
+        'entries: while at < self.entries.len() {
+            let entry = &self.entries[at];
+            if entry.config.is_video() == is_video {
+                let mut own = entry.declared.clone().ok_or(Refusal::Undescribed)?;
+                own.track.id = entry.number;
+                all.push(own);
+            }
+            at += 1;
+        }
+        Ok(())
+    }
+
+    /// The number of the track that has this place in the order.
+    fn holder(&self, lane: usize) -> Option<u32>
+        ensures {
+            (number : ℕ) → result ≡ Some number
+            → specs.Numbers self.now.order lane number × (at : ℕ) × (it : _) × (specs.get_elem? self.now.entries at ≡ Some it) × (it.number ≡ number)
+        }
+    {
+        let number = self.order.number(lane)?;
+        'entries: for it in self.entries.iter() {
+            if it.lane == lane && it.number == number {
+                return Some(number);
+            }
+        }
+        None
+    }
+
+    /// What is next, after each track was given what it has. `now` is in nanoseconds.
+    pub fn next(&mut self, now: u64, acts: &mut Vec<Act>) -> Result<Step, Refusal>
+        ensures follows { (it : _) → result ≡ Ok it → specs.Follows self.old self.new }
+        ensures init { (out : _) → result ≡ Ok (types.Init out) → specs.Declares self.new.entries out }
+        ensures fragment { (number : ℕ) (cut : _) → result ≡ Ok (types.Fragment number cut) → specs.Writes self.old number cut self.new }
+        ensures again { result ≡ Ok types.Again → specs.Goes self.old self.new }
+        ensures wait { result ≡ Ok types.Wait → specs.Goes self.old self.new }
+        ensures done { result ≡ Ok types.Done → self.new.order.is_written ≡ true → specs.Ends self.old }
+    {
+        if self.survive(acts)? {
+            return Ok(Step::Again);
+        }
+        Ok(match self.step(now)? {
+            order::Step::Fragment(lane, cut) => Step::Fragment(self.holder(lane).ok_or(Refusal::Order(order::Refusal::NoTrack))?, cut),
+            order::Step::Init => {
+                self.first_late = self.next_number;
+                Step::Init(self.segment()?)
+            }
+            order::Step::Wait => Step::Wait,
+            order::Step::Done => Step::Done,
+            order::Step::Again => Step::Again,
+        })
+    }
+
+    /// What the order gives next, unless the init segment waited for too long.
+    fn step(&mut self, now: u64) -> Result<order::Step, Refusal>
+        ensures follows { (it : _) → result ≡ Ok it → specs.Follows self.old self.new }
+        ensures does { (it : _) → result ≡ Ok it → specs.Does self.old.order it self.new.order }
+    {
+        if let Some(step) = self.order.open().map_err(Refusal::Order)? {
+            return Ok(step);
+        }
+        if !self.order.is_written() && self.is_expired(now) {
+            return Err(Refusal::Undescribed);
+        }
+        self.order.choose().map_err(Refusal::Order)
+    }
+
+    /// Ends it, and closes each subscription.
+    pub fn close(self) -> Vec<Act> {
+        let Tracks { entries, .. } = self;
+        let mut entries = entries;
+        let mut acts = Vec::new();
+        'entries: while let Some(entry) = entries.pop() {
+            let Entry { phase, .. } = entry;
+            phase.close(&mut acts);
+        }
+        entries.destroy_empty();
+        acts
+    }
+}

@@ -18,7 +18,7 @@ from std.Bool use cond
 from std.List use List, [], foldl, map, zip_with, ◌++◌, ◌∷◌
 from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
 
-abbrev larger : ℕ → ℕ → ℕ
+abbrev pub larger : ℕ → ℕ → ℕ
 larger a b = cond (ltb a b) b a
 
 abbrev total : List ℕ → ℕ
@@ -31,7 +31,7 @@ pair a b = grind
 mixed : (a b c d : ℕ) → (a + d) + (b + c) ≡ a + (b + (c + d))
 mixed a b c d = omega
 
-row : (a b c d : ℤ) → let one = pos 1 in let minus = negsuc 0 in
+pub row : (a b c d : ℤ) → let one = pos 1 in let minus = negsuc 0 in
     2 * larger (magnitude (a +ℤ c)) (magnitude (b +ℤ d)) + 2 * larger (magnitude (a -ℤ c)) (magnitude (b -ℤ d))
     ≡ magnitude (a *ℤ one +ℤ b *ℤ one +ℤ c *ℤ one +ℤ d *ℤ one)
       + (magnitude (a *ℤ one +ℤ b *ℤ one +ℤ c *ℤ minus +ℤ d *ℤ minus)
@@ -47,7 +47,7 @@ row a b c d = let one = pos 1 in let minus = negsuc 0 in
       (pair (a -ℤ c) (b -ℤ d) ∙ ap₂ ◌+◌ (ap magnitude t1) (ap magnitude t2))
     ∙ mixed _ _ _ _
 
-unfoldable halves : (even odd : List ℤ) → List ℕ
+unfoldable pub halves : (even odd : List ℤ) → List ℕ
 halves = zip_with λ a b. larger (magnitude a) (magnitude b)
 
 unfoldable even-lanes : (c d : List ℤ) → List ℤ
@@ -87,7 +87,7 @@ swapped : (a0 a1 a2 a3 b0 b1 b2 b3 c0 c1 c2 c3 d0 d1 d2 d3 : ℕ)
       ≡ a0 + (a1 + (a2 + (a3 + (b0 + (b1 + (b2 + (b3 + (d0 + (d1 + (d2 + (d3 + (c0 + (c1 + (c2 + (c3 + 0)))))))))))))))
 swapped a0 a1 a2 a3 b0 b1 b2 b3 c0 c1 c2 c3 d0 d1 d2 d3 = omega
 
-any-order : (x : List ℤ) → magnitudes (product (product hadamard_by_halves x) (transposed hadamard)) ≡ magnitudes (transform hadamard x)
+pub any-order : (x : List ℤ) → magnitudes (product (product hadamard_by_halves x) (transposed hadamard)) ≡ magnitudes (transform hadamard x)
 any-order x = swapped _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 across : (a0 a1 a2 a3 b0 b1 b2 b3 c0 c1 c2 c3 d0 d1 d2 d3 : ℕ)
@@ -100,12 +100,12 @@ turned a x = across _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
 
 -- ---- In lanes
 
-abs-is : (m : ℕ) → m ≤ 32767 → (xs : List ℤ) → Within m xs → map Simd.i16.abs xs ≡ map (λ x. pos (magnitude x)) xs
+pub abs-is : (m : ℕ) → m ≤ 32767 → (xs : List ℤ) → Within m xs → map Simd.i16.abs xs ≡ map (λ x. pos (magnitude x)) xs
 unfolding map
 abs-is m small [] _ = refl
 abs-is m small (x ∷ xs) (p, ps) = ap₂ ◌∷◌ (Exact.wrap16 (pos (magnitude x)) (omega (p, small))) (abs-is m small xs ps)
 
-max-is : (a b : List ℤ) → zip_with Simd.i16.max (map (λ x. pos (magnitude x)) a) (map (λ x. pos (magnitude x)) b) ≡ map pos (halves a b)
+pub max-is : (a b : List ℤ) → zip_with Simd.i16.max (map (λ x. pos (magnitude x)) a) (map (λ x. pos (magnitude x)) b) ≡ map pos (halves a b)
 unfolding halves map zip_with
 max-is [] _ = refl
 max-is (x ∷ a) [] = refl

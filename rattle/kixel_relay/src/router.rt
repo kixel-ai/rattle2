@@ -10,7 +10,9 @@ use kixel_route::{
     Broadcast, Claim, Event, Hop, Id, Key, MAX_HOPS, Msg, Next, NodeName, Queued, Reader, Rev, Shown,
 };
 
-use crate::peer::{Ended, Gone, Known, Loose, Peer, Source, Ways};
+use crate::copies::{Copies, Ended};
+use crate::peer::{Gone, Known, Loose, Peer, Source, Ways};
+use crate::stands::Stands;
 use crate::table::Routes;
 
 /// How long a reader shows a claim unavailable before offline: the longest path a route may take, times a hop's delay,
@@ -73,16 +75,12 @@ pub struct Router {
     pub(crate) live: BTreeMap<Hop, usize>,
     /// Hops no live heard route may name any more, for `forget`.
     pub(crate) unnamed_hops: BTreeSet<Hop>,
-    /// Nodes no live heard route may name any more.
-    pub(crate) unnamed_nodes: BTreeSet<NodeName>,
     /// Closed sessions a live heard route still names, each with its far end.
     pub(crate) dead: BTreeMap<Hop, NodeName>,
     /// Per pair of relays, the highest session known closed, as the near relay numbered it.
     pub(crate) closed: BTreeMap<(Id, Id), u64>,
     /// The floors of pairs no heard route joins, oldest first.
     pub(crate) loose: Loose,
-    /// Nodes named as draining that a live heard route still crosses.
-    pub(crate) draining: BTreeSet<NodeName>,
     /// Forwarding nodes whose route changed since the neighbours were last told.
     pub(crate) stale: BTreeSet<NodeName>,
     /// What each forwarding node's usable routes give the ways to its claims.
@@ -102,16 +100,24 @@ pub struct Router {
     pub(crate) givers: BTreeMap<Broadcast, BTreeMap<Key, Claim>>,
     /// Per broadcast, each claim its publisher ended, with the copies of it that other ways brought and still stand.
     pub(crate) withdrawn: BTreeMap<Broadcast, BTreeMap<Of, Ended>>,
+    /// The copies an end may still close, by the claim each presents.
+    pub(crate) copies: Copies,
     /// The neighbour behind each of this node's own claims.
     pub(crate) sources: BTreeMap<Broadcast, Source>,
     /// The forwarding nodes claiming each broadcast, by path.
     pub(crate) claimants: BTreeMap<Path, BTreeMap<Identity, BTreeSet<NodeName>>>,
     /// Per forwarding node, the broadcasts its route's rank reaches past whether a reader can reach them: one another
     /// node claims too, whose closest claim the rank decides, and one an endpoint or scoped neighbour is shown, which is
-    /// told the claim's cost.
+    /// told the claim's cost. One no neighbour is shown any more stays until the rank next moves.
     pub(crate) ranked: BTreeMap<NodeName, BTreeSet<Broadcast>>,
     /// The endpoints and scoped neighbours asking for each prefix.
     pub(crate) askers: BTreeMap<Path, BTreeSet<Key>>,
+    /// The endpoints and scoped neighbours asking at or below each path, each with how many prefixes it asks for there.
+    pub(crate) under: BTreeMap<Path, BTreeMap<Key, usize>>,
+    /// What each of them is shown at those prefixes, resolved once per filing above them however many it covers.
+    pub(crate) stands: BTreeMap<Key, Stands>,
+    /// Those whose `presented` changed since [`Router::presented`] last took them.
+    pub(crate) recounted: BTreeSet<Key>,
     /// Broadcasts whose last removal was the publisher's own withdrawal.
     pub(crate) ended: BTreeSet<Broadcast>,
     pub(crate) dirty: BTreeSet<Broadcast>,
@@ -122,7 +128,7 @@ pub struct Router {
     /// What each waiting claim showed, in the order neighbours are told it.
     pub(crate) gone: BTreeMap<Path, BTreeMap<Identity, Vec<Gone>>>,
     /// The claims lost in this input, with their claimants, until `refresh` keeps what a waiting claim showed.
-    pub(crate) dropped: BTreeMap<Broadcast, Vec<Gone>>,
+    pub(crate) dropped: BTreeMap<Broadcast, BTreeMap<NodeName, Gone>>,
     pub(crate) deadlines: BTreeSet<(Instant, Broadcast)>,
     pub(crate) reader: Reader,
     pub(crate) out: Vec<(Key, Queued)>,
@@ -148,11 +154,9 @@ impl Router {
             rx_pairs: BTreeMap::new(),
             live: BTreeMap::new(),
             unnamed_hops: BTreeSet::new(),
-            unnamed_nodes: BTreeSet::new(),
             dead: BTreeMap::new(),
             closed: BTreeMap::new(),
             loose: Loose::default(),
-            draining: BTreeSet::new(),
             stale: BTreeSet::new(),
             ways: BTreeMap::new(),
             marks: BTreeSet::new(),
@@ -162,10 +166,14 @@ impl Router {
             revs: BTreeMap::new(),
             givers: BTreeMap::new(),
             withdrawn: BTreeMap::new(),
+            copies: Copies::default(),
             sources: BTreeMap::new(),
             claimants: BTreeMap::new(),
             ranked: BTreeMap::new(),
             askers: BTreeMap::new(),
+            under: BTreeMap::new(),
+            stands: BTreeMap::new(),
+            recounted: BTreeSet::new(),
             ended: BTreeSet::new(),
             dirty: BTreeSet::new(),
             waiting: BTreeMap::new(),
@@ -223,6 +231,7 @@ impl Router {
 
     /// [`Router::drain`], with what a sender that coalesces each message needs.
     pub fn queued(&mut self) -> Vec<(Key, Queued)> {
+        self.catch_up();
         self.advertise();
         std::mem::take(&mut self.out)
     }

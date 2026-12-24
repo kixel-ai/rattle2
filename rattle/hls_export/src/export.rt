@@ -1,0 +1,68 @@
+//! What Rust calls beside a `Rendition`, as `mir2rs` exports only functions of this crate.
+
+use hls_escape::Token;
+use hls_grid::Timestamp;
+use hls_mpd::{self as mpd, Manifest};
+use hls_playlist::{Audio, Kind, Video, master};
+use hls_rendition::{Size, Source};
+
+use crate::rendition::Rendition;
+
+/// Part of a URL that needs no escaping. `None` for text with anything but ASCII letters, digits, `-` and `_`.
+pub fn token(text: &[u8]) -> Option<Token> {
+    Token::new(text)
+}
+
+/// A time of a track, of which a second has `scale` units. `None` for one that moq has no timestamp for.
+pub fn timestamp(value: u64, scale: u64) -> Option<Timestamp> {
+    Timestamp::new(value, scale)
+}
+
+/// A picture's size in pixels.
+pub fn size(width: u32, height: u32) -> Size {
+    Size { width, height }
+}
+
+/// What the catalog says of a rendition's track. No two sources of one rendition have the same `id`. `track` is the broadcast and
+/// the track, in bytes that are the same only for the same track. `tag` names the track, its config and the rules that number it.
+/// The join `interval` is in nanoseconds.
+pub fn source(id: u64, track: Vec<u8>, tag: Token, interval: u64, size: Option<Size>) -> Source {
+    Source { id, track, tag, interval, size }
+}
+
+/// What to fetch for the URL of a segment: the `id` of the source, which may be one that was replaced since, and its groups, by where
+/// each starts in the track's own units. `None` for a segment that isn't listed, and no groups for a gap.
+pub fn groups<'a>(rendition: &'a Rendition, tag: &[u8], segment: u64) -> Option<(u64, &'a [u64])>
+    ensures { specs.Fetches tag.now segment (specs.entries rendition.now.tracks) result }
+{
+    let it = rendition.segment(tag, segment)?;
+    Some((it.source().id, it.row.groups.starts()))
+}
+
+/// The same for a segment as the DASH manifest names it: by its start in milliseconds.
+pub fn groups_at<'a>(rendition: &'a Rendition, tag: &[u8], millis: u64) -> Option<(u64, &'a [u64])> {
+    let segment = rendition.segment_at(tag, millis)?;
+    groups(rendition, tag, segment)
+}
+
+/// The multivariant playlist. Its URLs are each video's, once for each group of audio, or without video each audio's.
+pub fn multivariant(video: Vec<Video>, audio: Vec<Audio>) -> Vec<u8>
+    ensures {
+        (groups : ℕ) × (1 ≤ groups) × (video ≢ [] → specs.Reads (specs.video_urls groups video) result)
+        × (video ≡ [] → specs.Reads (specs.audio_urls audio) result)
+    }
+{
+    master::render(&video, &audio)
+}
+
+/// The DASH manifest, in which each name stays in its attribute.
+pub fn manifest(manifest: Manifest, query: Option<&[u8]>) -> Vec<u8>
+    ensures { specs.IsManifest result }
+{
+    mpd::render(&manifest, query)
+}
+
+/// Where the media playlist of a rendition is, from the multivariant one. A publisher's names are each one segment of the path.
+pub fn rendition_uri(identity: &[u8], kind: Kind, name: &[u8], query: Option<&[u8]>) -> Vec<u8> {
+    master::rendition_uri(identity, kind, name, query)
+}

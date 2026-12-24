@@ -1,0 +1,17 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.session_answer.crate.given use answer-impl-Answer-edited-given, answer-impl-Answer-resync-given
+from Rattle.session_answer.specs use Owed
+
+abbrev pub answer-impl-Answer-resync {𝓁} : answer-impl-Answer-resync-given {𝓁, _}
+answer-impl-Answer-resync = record {
+  stale = λ now. Owed now.self.old.request now.self.old.markers now.self.old.steps;
+  rest = λ now. Owed now.self.old.request now.self.old.markers now.self.old.steps;
+}
+
+abbrev pub answer-impl-Answer-edited {𝓁} : answer-impl-Answer-edited-given {𝓁, _}
+answer-impl-Answer-edited = record {
+  removes = λ now. Owed now.self.old.request now.self.old.markers now.self.old.steps;
+  adds = λ now. Owed now.self.old.request now.self.old.markers now.self.old.steps;
+}

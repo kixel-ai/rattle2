@@ -1,0 +1,54 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌/◌, ◌*◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.hls_grid.crate.needs use
+    grid-segment_length-returns-clause-least-goal, grid-segment_length-returns-clause-whole-goal,
+    groups-impl-Groups-last-returns-goal, groups-impl-Groups-through-invariant_of-result-goal,
+    groups-impl-Groups-through-returns-goal, groups-impl-Groups-through-starts-preserved-goal, time-rounded-returns-goal
+from Rattle.hls_grid.specs.Lemmas.Lines use least_multiple
+from Rattle.hls_grid.specs.Lemmas.Splits use lasts, up-append
+from Rattle.hls_grid.specs use Lasts, length, rounded
+from RattleGenerated.Prelude use List, None, Some, [], refl, ◌++◌, ◌∷◌, ◌≡◌
+from native.List use length-append
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+pub time-rounded-returns {𝓁} : time-rounded-returns-goal {𝓁}
+unfolding rounded
+time-rounded-returns known = grind
+
+pub grid-segment_length-returns-clause-whole {𝓁} : grid-segment_length-returns-clause-whole-goal {𝓁}
+grid-segment_length-returns-clause-whole known some =
+    (((1000000000 + known.max-interval.result) - 1) / known.max-interval.result, grind)
+
+pub grid-segment_length-returns-clause-least {𝓁} : grid-segment_length-returns-clause-least-goal {𝓁}
+grid-segment_length-returns-clause-least known count enough some =
+    grind (least_multiple 1000000000 known.max-interval.result count)
+
+-- ---- Some of a segment's groups
+
+pub groups-impl-Groups-last-returns {𝓁} : groups-impl-Groups-last-returns-goal {𝓁}
+groups-impl-Groups-last-returns known =
+    let is = known.deref.ensures.value in
+    rw known.copied.ensures.value (subst (λ groups. Lasts groups (elim known.last.result [ None ↦ None | Some it ↦ Some it.now ]))
+        is (lasts known.deref.result.now known.last.result known.last.ensures.value))
+
+pub groups-impl-Groups-through-starts-preserved {𝓁} : groups-impl-Groups-through-starts-preserved-goal {𝓁}
+groups-impl-Groups-through-starts-preserved known =
+    let (is, few) = known.starts.invariant in
+    let group = known.in-Some.field-0.now in
+    let next = (rw known.in-Some.is at known.next.ensures.value).lower in
+    rw known.push.ensures.value (is ∙ ap (λ left. known.starts.starts ++ left) next ∙ sym (append_assoc known.starts.starts [ group ] _),
+        up-append known.args.last known.starts.starts group few known.if-start-last.is)
+
+pub groups-impl-Groups-through-invariant_of-result {𝓁} : groups-impl-Groups-through-invariant_of-result-goal {𝓁}
+groups-impl-Groups-through-invariant_of-result known = 
+    let (is, _) = known.starts.invariant in
+    omega (known.ranges.self-invariant, ap length is, length-append known.starts.starts known.starts.starts-iterator)
+
+pub groups-impl-Groups-through-returns {𝓁} : groups-impl-Groups-through-returns-goal {𝓁}
+groups-impl-Groups-through-returns known = grind

@@ -1,0 +1,18 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use length, take, ◌-◌, ◌+◌, ◌≡◌, ◌≤◌
+from Rattle.snek_key.crate.given use parts-frame-given, request-listed-given
+from Rattle.snek_key.specs.Requests use AllFit, flat, frame
+
+abbrev pub parts-frame {𝓁} : parts-frame-given {𝓁, _}
+parts-frame = record {
+  parts = λ now. (now.text ≡ frame (take now.i now.parts.now)) × AllFit (take now.i now.parts.now) × (now.i ≤ length now.parts.now);
+  parts-measure = λ now. length now.parts - now.i;
+}
+
+abbrev pub request-listed {𝓁} : request-listed-given {𝓁, _}
+request-listed = record {
+  files = λ now. (now.text ≡ frame (flat (take now.i now.files.now))) × AllFit (flat (take now.i now.files.now)) × (now.i ≤ length now.files.now);
+  files-measure = λ now. length now.files - now.i;
+}

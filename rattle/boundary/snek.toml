@@ -3,6 +3,9 @@ deps = ["clock", "codec", "parcel", "record"]
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
 targets = ["host", "asan", "wasm32", "armv7", "simd"]
+# Whether each export that reaches a vector is compiled a second time for AVX2 and FMA, with all that it calls. A program then
+# picks one as it runs.
+avx2 = true
 # What safe Rust can call.
 exports = [
   "boundary::mask",
@@ -134,3 +137,25 @@ calls = "boundary::recorded"
 [rs.stand-ins]
 clock = "stand_ins::clock"
 codec = "stand_ins::codec"
+
+# The TypeScript that `snek js` makes of its MIR, with the exports of `[rs]` but for these. A test in `mir2js` says why it refuses each.
+[js]
+refused = [
+  "boundary::count_if",
+  "boundary::deposit",
+  "boundary::operators",
+  "boundary::vectors",
+  "boundary::zoo",
+  "boundary::levels",
+  "boundary::count_cases",
+  "boundary::deposit_cases",
+  "boundary::owned::owned_cases",
+  "boundary::owned::impl-Address::is_none",
+  "boundary::owned::impl-Vault::deposit",
+  "boundary::values::chosen",
+  "boundary::values::piped",
+  "boundary::values::sent",
+  "boundary::values::values_cases",
+  "boundary::values::impl-Noisy::amount",
+  "boundary::values::impl-Noisy::new",
+]

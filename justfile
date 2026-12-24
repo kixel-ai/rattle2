@@ -94,6 +94,15 @@ upload *programs: toolchain
 fetch *programs:
     rattle/snek.sh fetch {{ programs }}
 
+# Write the TypeScript that `mir2js` makes of a program's MIR to .tmp/typescript/PROGRAM.
+js program *options:
+    rattle/snek.sh js {{ program }} {{ options }}
+
+# Compare that TypeScript with the WebAssembly of mir2rs and with moq's own JavaScript: how fast each is, and how large.
+js-bench:
+    rattle/snek.sh upstream parity/wire
+    quest gate mir2js/bench/run.py
+
 # Write the Rust that a program's build makes of its MIR to .tmp/generated/PROGRAM, to read it.
 rs program:
     rattle/snek.sh rs emit {{ program }}
@@ -109,6 +118,10 @@ mir2wasm: toolchain
 # Check that Rattle refuses the bugs planted in what rattle/mir2wasm writes, that it can't see two in its parser, and that the engines or the encoder see them all.
 mir2wasm-bugs: toolchain
     quest gate python3 rattle/mir2wasm/bugs.py
+
+# Check that Rattle refuses each planted mistake in how rattle/cpython_bytes treats an object of CPython's, the GIL or an exception.
+cpython-bugs: toolchain
+    quest gate python3 -I rattle/cpython_bytes/bugs.py
 
 # Compile the leaves in wasm2lean to WebAssembly, or only these, and check the Lean proofs about those bytes. Only azure-x64
 # and azure-arm may run Lean.
@@ -163,7 +176,37 @@ test *args:
 # Look for undefined behavior and leaks with Miri in each crate that didn't pass before, or in the tests with these names or of a crate, as with `-E 'package(slab)'`.
 [positional-arguments]
 miri *args:
-    quest gate rattle/snek.sh test --target miri {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude migrate --exclude parity --exclude rattle-ir --exclude rattle-native --exclude snek --tests --target x86_64-unknown-linux-gnu" } }} "$@"
+    quest gate rattle/snek.sh test --target miri {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude ffi-replay --exclude migrate --exclude mir2js --exclude mir2llvm --exclude parity --exclude rattle-ir --exclude rattle-native --exclude snek --exclude snek-ffi --exclude snek-std --tests --target x86_64-unknown-linux-gnu" } }} "$@"
+
+# Compare the objects that LLVM makes of `mir2llvm`'s text with the answers of Rattle's interpreter. The arguments pick parts and crates, as with `just llvm gate spike`. `just ci` does the part `gate`.
+llvm *args:
+    cargo build -p mir2llvm --example check
+    nix develop .#llvm --command quest gate "${CARGO_TARGET_DIR:-target}/debug/examples/check" {{ args }}
+
+# Make a shared and a static library that C calls of these crates, which have a `[c]` in their snek.toml, from their MIR and with no Rust. It goes to .tmp/c, and `just fetch` gets the MIR. `--target windows-x64` makes it for another system than this host's, and `--target all` for each.
+c +arguments:
+    cargo build -p snek
+    nix develop .#llvm --command quest gate "${CARGO_TARGET_DIR:-target}/debug/snek" c {{ arguments }}
+
+# Run C programs with what `mir2llvm` writes for each target that this host runs, and only make those for the others. Names pick targets, and `windows-x64@HOST:/d/src` runs that one's over SSH, in a folder of its own below that one which it deletes again.
+platforms *targets:
+    cargo build -p mir2llvm --example check
+    nix develop .#platforms --command quest gate "${CARGO_TARGET_DIR:-target}/debug/examples/check" platforms {{ targets }}
+
+# Run Android's programs on a system whose pages have 16 KiB, in the SDK's emulator. The first time gets some GB of that SDK, whose licence you accept with this.
+android:
+    cargo build -p mir2llvm --example check
+    nix develop .#android --command quest gate "${CARGO_TARGET_DIR:-target}/debug/examples/check" platforms android-{{ if arch() == "aarch64" { "arm64" } else { "x64" } }}@emulator
+
+# Compare `mir2llvm` with `mir2rs` through `rustc`, and with Rattle's own compiler where that runs: `run` for the code, `compile` for the time to make it.
+llvm-bench part *args:
+    cargo build --release -p mir2llvm --example emit
+    nix develop .#llvm --command quest gate python3 mir2llvm/bench/bench.py {{ part }} {{ args }}
+
+# Choose again which recorded cases Miri runs of a test, such as `just miri-cases kongest kongest_cases`, once its answers changed. They reach the code that its present cases do, or with `--all`, that any case does. Needs x86-64 Linux.
+[positional-arguments]
+miri-cases *args:
+    nix develop .#bench --command quest gate record/chosen/choose.py "$@"
 
 # Build the bundle that `just toolchain` downloads from source, as .tmp/stdlib.tar.zst. Takes about 5 minutes.
 stdlib:
@@ -240,6 +283,22 @@ ffi-measure:
 ffi-bugs:
     quest gate ffi/planted.sh
 
+# Check that the tests of `snek ffi` see each mistake planted in it, or these.
+snek-ffi-bugs *mistakes:
+    quest gate snek-ffi/planted.sh {{ mistakes }}
+
+# Test the Python that `snek ffi` writes, or only these crates and tests of it on the newest CPython.
+snek-ffi-python *names:
+    quest gate snek-ffi/python/test.sh {{ names }}
+
+# Check that those tests see each mistake planted in it, or these.
+snek-ffi-python-bugs *mistakes:
+    quest gate snek-ffi/python/planted.sh {{ mistakes }}
+
+# Time the same calls through what `snek ffi` writes and through rust2's Python, and count the copies of a payload.
+snek-ffi-python-measure:
+    quest gate snek-ffi/python/measure.sh
+
 # Compare the same calls with moq's own TypeScript, and list how that differs. It gets moq from GitHub and zod from npm.
 ffi-js:
     rattle/snek.sh upstream parity/auth
@@ -284,12 +343,13 @@ kongest: toolchain
 # Compare how many bytes the translated crates and those they port add to a wasm32 program. It gets moq from GitHub.
 size:
     rattle/snek.sh upstream parity/wire
+    rattle/snek.sh upstream parity/net
     quest gate parity/size/size.sh
 
 # Translate the rule of kixel-net's Agda proof, and write the cases that tie it to the router as proofs about that rule and ours. `just prove` checks them, and that the two rules are equal.
 route-algebra:
-    rattle/snek.sh upstream parity/wire
-    python3 -I rattle/algebra.py .tmp/wire/moq/rs/kixel-net/verify/route-algebra
+    rattle/snek.sh upstream parity/net
+    python3 -I rattle/algebra.py .tmp/net/moq/rs/kixel-net/verify/route-algebra
 
 # Count what a frame of each of moq's compressed tracks takes with zlib-rs, through mir2rs, and as Rattle compiles it at -O3.
 flate-native *tracks: toolchain
@@ -298,6 +358,13 @@ flate-native *tracks: toolchain
     quest gate cargo build --release --manifest-path parity/flate/Cargo.toml
     nix develop .#bench --command quest gate python3 -I parity/flate/native.py {{ tracks }}
 
+# Ask moq's TypeScript what the scripts of rattle/moq_track ask moq-net's track, on the recorded inputs and this many random ones of each kind.
+track-js count="20000":
+    rattle/snek.sh upstream parity/wire
+    parity/npm.sh wire pako
+    quest gate cargo build --profile cache --manifest-path parity/wire/Cargo.toml
+    quest gate node --disable-warning=ExperimentalWarning parity/js/track.ts .tmp/wire/moq/js {{ count }}
+
 # List where moq's Rust and TypeScript read an MSF catalog differently, on moq's fuzz seeds and this many random ones.
 msf-js count="200000":
     rattle/snek.sh upstream parity/msf
@@ -305,10 +372,24 @@ msf-js count="200000":
     quest gate cargo run --profile fuzz --manifest-path parity/msf/Cargo.toml -- catalogs {{ count }} >.tmp/msf/catalogs.jsonl
     quest gate node --disable-warning=ExperimentalWarning parity/msf/compare.ts .tmp/msf/catalogs.jsonl .tmp/msf/moq/js
 
+# List where moq's Rust and TypeScript send other frames of the same values, on this many random scripts.
+json-js count="20000":
+    rattle/snek.sh upstream parity/json
+    parity/npm.sh json pako
+    quest gate cargo run --profile fuzz --manifest-path parity/json/Cargo.toml -- scripts {{ count }} >.tmp/json/scripts.jsonl
+    quest gate node --disable-warning=ExperimentalWarning parity/json/compare.ts .tmp/json/scripts.jsonl .tmp/json/moq/js
+
 # Run moq-mux's own tests of the jitter buffer, with rattle/moq_jitter beside it: both answer each call, and have to agree.
 mux-tests:
     rattle/snek.sh upstream parity/mux
     quest gate cargo test --manifest-path .tmp/mux/moq/rs/moq-mux/Cargo.toml --lib -- jitter::
+
+# Run moq-hls's own tests of its export, and this many random broadcasts through it, with rattle/hls_export beside each rendition: both have to list the same groups and write the same text. Prints what they compared, and why some renditions left the port behind.
+hls-export-tests broadcasts="1000":
+    rattle/snek.sh upstream parity/hls
+    rm -f .tmp/hls/lockstep.tsv
+    cd .tmp/hls/moq && STREAMS={{ broadcasts }} quest gate cargo test -p moq-hls --lib -- --skip import::
+    awk -F'\t' '{ n[$1 "\t" $3]++; sum[$1 "\t" $3] += $2 } /DIFFERENT/ { bad = 1 } END { for (it in n) print it "\t" n[it] "\t" sum[it]; exit bad }' .tmp/hls/lockstep.tsv
 
 # Run moq-webrtc's own tests, with real WHIP and WHEP handshakes, while the port runs beside each part that it has and has to do
 # the same. Without two tests that fill its routing table by hand.

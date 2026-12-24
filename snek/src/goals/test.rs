@@ -3,7 +3,13 @@ use alloc::format;
 use std::println;
 
 /// What Rattle printed of crates with planted bugs.
-const REFUSED: [(&str, &str, usize, usize); 9] = [
+const REFUSED: [(&str, &str, usize, usize); 10] = [
+    (
+        "by_hand",
+        include_str!("../../tests/refused/by_hand.txt"),
+        2,
+        4,
+    ),
     (
         "kixel_net",
         include_str!("../../tests/refused/kixel_net.txt"),
@@ -129,7 +135,8 @@ fn every_line_of_real_failures_is_read() {
             goals,
             "{name}"
         );
-        assert_eq!(text.matches("\n    goal ").count(), goals, "{name}");
+        let printed = ["\n    goal ", "\n    by hand "].map(|it| text.matches(it).count());
+        assert_eq!(printed.iter().sum::<usize>(), goals, "{name}");
         check_nothing_is_lost(name, text);
     }
 }
@@ -332,7 +339,7 @@ fn facts_that_no_goal_follows_are_shown() {
         report
             .unparsed
             .iter()
-            .any(|it| it.starts_with("  if-byte-eq92 : ")),
+            .any(|it| it.starts_with("      if-byte-eq92 : ")),
         "{:?}",
         report.unparsed
     );
@@ -343,6 +350,121 @@ fn facts_that_no_goal_follows_are_shown() {
         parse(&broken)
             .unparsed
             .iter()
-            .any(|it| it.starts_with("given nothing of "))
+            .any(|it| it.starts_with("    given nothing of "))
     );
+}
+
+/// A goal of `f` below what it may use.
+const OPEN: &str = "error: `f` has goals that its tactic doesn't prove
+ --> /crates/a/src/lib.rt:1:1
+  |
+1 | fn f() {}
+  | ^
+      x : { is : 1 ≡ 1; }
+    goal first, line 1 : 1 < 2
+      -- a hint
+";
+
+#[test]
+fn a_goal_that_cant_be_read_is_never_a_detail() {
+    // In the contract of a closure, only goals that we misread could be.
+    let contract = "    -- the contract of f.closure:\n";
+    let text = OPEN.replace("    goal ", &format!("{contract}    goal "));
+    let report = parse(&text);
+    assert_eq!(
+        report.unparsed,
+        [
+            "      x : { is : 1 ≡ 1; }",
+            "    goal first, line 1 : 1 < 2",
+            "a function has goals, and none is above"
+        ]
+    );
+    assert_eq!(report.problems[0].details.len(), 2);
+
+    // And below an error that says nothing of goals.
+    let text = OPEN.replace("has goals that its tactic doesn't prove", "is new to us");
+    assert_eq!(parse(&text).unparsed, ["    goal first, line 1 : 1 < 2"]);
+    let text = "error: no\n    by hand block : 1 < 2\n    goal of all this\n";
+    let report = parse(text);
+    assert_eq!(report.unparsed, ["    by hand block : 1 < 2"]);
+    assert_eq!(report.problems[0].details, ["goal of all this"]);
+}
+
+#[test]
+fn a_block_by_hand_has_no_facts_of_the_goal_above_it() {
+    let report = parse(&format!("{OPEN}    by hand block : 1 < 2\n"));
+    assert!(report.unparsed.is_empty(), "{:?}", report.unparsed);
+    let goals = &report.problems[0].goals;
+    assert_eq!((goals.len(), goals[0].hypotheses.len()), (2, 1));
+    assert!(goals[1].hypotheses.is_empty());
+
+    let report = parse(recorded("by_hand"));
+    let goals = &report.problems[1].goals;
+    let facts: Vec<_> = goals.iter().map(|it| it.hypotheses.len()).collect();
+    assert_eq!(facts, [4, 6, 0, 0]);
+
+    // So a fact that only one of those follows was of a goal that isn't there.
+    let report = parse(&OPEN.replace("    goal first, line 1", "    by hand first"));
+    assert_eq!(report.unparsed, ["      x : { is : 1 ≡ 1; }"]);
+}
+
+#[test]
+fn what_belongs_to_a_line_that_cant_be_read_goes_nowhere_else() {
+    let more = "    goal second, line two : 2 < 3\n      -- its hint\n";
+    let report = parse(&format!("{OPEN}{more}"));
+    assert_eq!(report.unparsed, ["    goal second, line two : 2 < 3"]);
+    assert_eq!(report.problems[0].goals[0].hints, ["a hint"]);
+    assert_eq!(report.problems[0].details, ["  -- its hint"]);
+
+    let ways = "      | inl way\n";
+    let more = format!("      y {{ }}\n{ways}    goal ");
+    let report = parse(&OPEN.replace("    goal ", &more));
+    assert_eq!(report.unparsed, ["      y { }", "      | inl way"]);
+    assert_eq!(
+        report.problems[0].goals[0].hypotheses[0].claim,
+        "{ is : 1 ≡ 1; }"
+    );
+}
+
+#[test]
+fn a_fact_that_is_gone_is_gone_wherever_it_was_printed() {
+    let twice = "      x : { is : 1 ≡ 1; }\n      x : { is : 2 ≡ 2; }\n      y : ℕ\n";
+    let gone = "      -- no longer known: w, x\n    goal ";
+    let text = OPEN.replace(
+        "      x : { is : 1 ≡ 1; }\n    goal ",
+        &format!("{twice}{gone}"),
+    );
+    let report = parse(&text);
+    assert!(report.unparsed.is_empty(), "{:?}", report.unparsed);
+    let names: Vec<_> = report.problems[0].goals[0]
+        .hypotheses
+        .iter()
+        .map(|it| it.name.as_str())
+        .collect();
+    assert_eq!(names, ["y"]);
+}
+
+#[test]
+fn what_cant_be_read_is_whole_and_in_order() {
+    let text = format!("one\r\n{OPEN}      y : ℕ\n  two\n\nfound +1 errors\n");
+    assert_eq!(
+        parse(&text).unparsed,
+        ["one\r", "      y : ℕ", "  two", "found +1 errors"]
+    );
+}
+
+#[test]
+fn a_wrong_count_leaves_nothing_out() {
+    let mut text = "error: no\n\n".repeat(100);
+    text.push_str("found 130 errors\nfound 0 errors\n");
+    let report = parse(&text);
+    assert_eq!(report.omitted, 30);
+    assert_eq!(report.unparsed, ["found 0 errors"]);
+    let report = parse("error: no\n\nfound 130 errors\n");
+    assert_eq!((report.omitted, report.unparsed.len()), (0, 1));
+    let report = parse(&format!(
+        "{}found 101 errors\n",
+        "error: no\n\n".repeat(101)
+    ));
+    assert_eq!((report.omitted, report.unparsed.len()), (0, 1));
 }

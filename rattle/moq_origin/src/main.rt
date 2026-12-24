@@ -1,0 +1,44 @@
+//! moq-net's origin, for Rust to call: which route serves a broadcast, and where each of its tracks is read from.
+//!
+//! The decisions are in `front_track` and `moq_front`. This program holds a front for Rust, and runs one on scripts, which `parity/origin`
+//! runs with moq-net too. Only a program has the MIR that `mir2rs` translates to `generated/moq_origin`.
+
+#![total]
+
+pub mod export;
+mod scripts;
+mod text;
+
+/// What a front does, by the script that `scripts.rt` describes.
+pub fn front(script: &[u8]) -> Answer {
+    Answer { text: scripts::run(script) }
+}
+
+/// What a script gave, with a line for each step.
+#[derive(Drop)]
+pub struct Answer {
+    text: String,
+}
+
+impl Answer {
+    pub fn bytes(&self) -> &[u8] {
+        self.text.as_bytes()
+    }
+
+    /// Of the bytes, for the interpreter, which gives a number.
+    fn hash(&self) -> u64 {
+        let mut hash: u64 = 1;
+        for it in self.text.as_bytes() {
+            hash = hash.wrapping_mul(31).wrapping_add(*it as u64);
+        }
+        hash
+    }
+}
+
+pub fn front_cases(script: &[u8]) -> u64 {
+    front(script).hash()
+}
+
+fn main() -> u8 {
+    if front_cases(&[1, 4, 0, 0, 0, 1, 2, 0, 0]) == 0 { 1 } else { 0 }
+}

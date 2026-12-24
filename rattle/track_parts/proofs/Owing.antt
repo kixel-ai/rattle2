@@ -1,12 +1,13 @@
 -- Lists of readers that wait, and of chunks. No goal is cited here.
 
 from Prim.Native.Nat use suc, zero
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, is_nil, with_last
-from Rattle.track_parts.specs use AllAfter, AllIn, size, wakers
-from Rattle.track_parts.types use group-Chunk, owed-Owed
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next, is_nil, with_last
+from Rattle.track_parts.specs use AllAfter, AllIn, AllOnHeap, CanMove, Continues, Framed, OnHeap, size, waker_of, wakers, whole
+from Rattle.track_parts.types use group-Chunk, owed-Owed, owed-Paced
 from RattleGenerated.Prelude use
-    List, Some, [], drop, inl, inr, length, min, refl, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
-from native.List use get_elem?, get_elem?-eq-get_or, get_or, length-append, length-set, length-take, set
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, leb, length, min, refl, take, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from native.List use
+    drop-append_of_le, drop-drop, get_elem?, get_elem?-eq-get_or, get_or, length-append, length-set, length-take, set
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
 
@@ -62,17 +63,161 @@ all_in_removed first last xs ys i x at is all =
 
 -- ---- Chunks
 
-pub size_push : (xs : List group-Chunk) (x : group-Chunk) → size (xs ++ [ x ]) ≡ size xs + x.piece.len
+pub size_push : (xs : List group-Chunk) (x : group-Chunk) → size (xs ++ [ x ]) ≡ size xs + x.len
 size_push [] x = omega
 size_push (y ∷ xs) x = omega (size_push xs x)
 
 pub size_popped : (xs : List group-Chunk) (x : group-Chunk) → get_elem? xs (length xs - 1) ≡ Some x
-    → size xs ≡ size (take (length xs - 1) xs) + x.piece.len
+    → size xs ≡ size (take (length xs - 1) xs) + x.len
 size_popped xs x at =
     ap size (with_last xs (length xs - 1) (omega (at_bound xs (length xs - 1) at)) at) ∙ size_push (take (length xs - 1) xs) x
 
 pub size_first : (xs : List group-Chunk) (x : group-Chunk) → get_elem? xs 0 ≡ Some x
-    → (size xs ≡ x.piece.len + size (drop 1 xs)) × (length xs ≡ 1 + length (drop 1 xs))
+    → (size xs ≡ x.len + size (drop 1 xs)) × (length xs ≡ 1 + length (drop 1 xs))
 size_first [] x at = absurd (omega (at_bound [] 0 at))
 size_first (y ∷ xs) x at =
-    let is : y ≡ x = grind only at in (ap (λ (it : group-Chunk). it.piece.len + size xs) is, omega)
+    let is : y ≡ x = grind only at in (ap (λ (it : group-Chunk). it.len + size xs) is, omega)
+
+-- Those from a place on.
+pub size_left : (n : ℕ) (xs : List group-Chunk) → size (drop n xs) ≤ size xs
+size_left zero _ = omega
+size_left (suc _) [] = omega
+size_left (suc n) (_ ∷ xs) = omega (size_left n xs)
+
+pub size_left_push : (n : ℕ) (xs : List group-Chunk) (x : group-Chunk) → n ≤ length xs
+    → size (drop n (xs ++ [ x ])) ≡ size (drop n xs) + x.len
+size_left_push n xs x inside = ap size (drop-append_of_le n xs [ x ] inside) ∙ size_push (drop n xs) x
+
+pub size_left_at : (n : ℕ) (xs : List group-Chunk) (x : group-Chunk) → get_elem? xs n ≡ Some x
+    → size (drop n xs) ≡ x.len + size (drop (n + 1) xs)
+size_left_at n xs x at = ap size (drop_next xs n at)
+
+-- The same once the first one went, which counts if nobody took it.
+pub size_left_first : (taken base : ℕ) (xs : List group-Chunk) (x : group-Chunk) → get_elem? xs 0 ≡ Some x
+    → size (drop (taken - base) xs) ≡ size (drop (taken - (base + 1)) (drop 1 xs)) + cond (leb taken base) x.len 0
+size_left_first taken base xs x at = elim cases [
+    | inl low ↦
+      let all : taken - base ≡ 0 = omega low in
+      let rest : taken - (base + 1) ≡ 0 = omega low in
+      grind only (ap (λ n. size (drop n xs)) all, ap (λ n. size (drop n (drop 1 xs))) rest, (size_first xs x at).0, low)
+    | inr high ↦
+      let next : 1 + (taken - (base + 1)) ≡ taken - base = omega high in
+      grind only (ap size (drop-drop (taken - (base + 1)) 1 xs), ap (λ n. size (drop n xs)) next, high)
+    ]
+  where
+    cases : (taken ≤ base) ⊎ (base < taken)
+    cases = omega
+
+-- What comes next goes on with the last one's frame, or starts one.
+pub framed_push : (owed : ℕ) (xs : List group-Chunk) (x : group-Chunk) → Framed owed xs → (owed ≡ 0) ⊎ (owed ≡ x.len + x.left)
+    → Framed x.left (xs ++ [ x ])
+framed_push _ [] _ _ _ = (refl, tt)
+framed_push _ (y ∷ []) x all next = (subst (λ left. (left ≡ 0) ⊎ (left ≡ x.len + x.left)) (sym all.0) next, (refl, tt))
+framed_push owed (_ ∷ z ∷ xs) x all next = (all.0, framed_push owed (z ∷ xs) x all.1 next)
+
+pub framed_rest : (owed : ℕ) (xs : List group-Chunk) → Framed owed xs → Framed owed (drop 1 xs)
+framed_rest _ [] _ = tt
+framed_rest _ (_ ∷ _) all = all.1
+
+pub framed_set : (owed at : ℕ) (xs : List group-Chunk) (x y : group-Chunk) → get_elem? xs at ≡ Some x → y.len ≡ x.len
+    → y.left ≡ x.left → Framed owed xs → Framed owed (set xs at y)
+framed_set _ _ [] _ _ _ _ _ _ = tt
+framed_set owed zero (z ∷ xs) x y is _ left all =
+    let same : z ≡ x = grind only is in
+    (subst (λ it. Continues owed it xs) (ap (λ (it : group-Chunk). it.left) same ∙ sym left) all.0, all.1)
+framed_set owed (suc at) (_ ∷ []) x y is len left all = all
+framed_set owed (suc zero) (w ∷ z ∷ xs) x y is len left all =
+    let same : z ≡ x = grind only is in
+    let sum : z.len + z.left ≡ y.len + y.left =
+      grind only (ap (λ (it : group-Chunk). it.len + it.left) same, len, left) in
+    (subst (λ it. (w.left ≡ 0) ⊎ (w.left ≡ it)) sum all.0, framed_set owed zero (z ∷ xs) x y is len left all.1)
+framed_set owed (suc (suc at)) (_ ∷ z ∷ xs) x y is len left all =
+    (all.0, framed_set owed (suc at) (z ∷ xs) x y (grind only is) len left all.1)
+
+pub whole_push : (xs : List group-Chunk) (x : group-Chunk) → whole (xs ++ [ x ]) ≡ whole xs + cond (eqb x.left 0) 1 0
+whole_push [] x = omega
+whole_push (_ ∷ xs) x = omega (whole_push xs x)
+
+pub whole_first : (xs : List group-Chunk) (x : group-Chunk) → get_elem? xs 0 ≡ Some x
+    → whole xs ≡ cond (eqb x.left 0) 1 0 + whole (drop 1 xs)
+whole_first [] x at = absurd (omega (at_bound [] 0 at))
+whole_first (y ∷ xs) x at =
+    let is : y ≡ x = grind only at in ap (λ (it : group-Chunk). cond (eqb it.left 0) 1 0 + whole xs) is
+
+pub whole_set : (xs : List group-Chunk) (at : ℕ) (old new : group-Chunk) → get_elem? xs at ≡ Some old → new.left ≡ old.left
+    → whole (set xs at new) ≡ whole xs
+whole_set [] at _ _ is _ = absurd (omega (at_bound [] at is))
+whole_set (x ∷ xs) zero old new is same =
+    let one : x ≡ old = grind only is in
+    ap (λ it. cond (eqb it 0) 1 0 + whole xs) (same ∙ sym (ap (λ (it : group-Chunk). it.left) one))
+whole_set (x ∷ xs) (suc at) old new is same =
+    ap (λ it. cond (eqb x.left 0) 1 0 + it) (whole_set xs at old new (grind only is) same)
+
+-- The first of them are on the heap.
+abbrev pub OutTo : ℕ → List group-Chunk → Type 0
+OutTo zero _ = ⊤
+OutTo (suc _) [] = ⊤
+OutTo (suc at) (chunk ∷ rest) = OnHeap chunk × OutTo at rest
+
+pub out_set : (at : ℕ) (xs : List group-Chunk) (x : group-Chunk) → OutTo at xs → OnHeap x → OutTo (at + 1) (set xs at x)
+out_set at xs x all one = let next : suc at ≡ at + 1 = omega in subst (λ it. OutTo it (set xs at x)) next (moved at xs all)
+  where
+    moved : (at : ℕ) (xs : List group-Chunk) → OutTo at xs → OutTo (suc at) (set xs at x)
+    moved zero [] _ = tt
+    moved zero (_ ∷ _) _ = (one, tt)
+    moved (suc _) [] _ = tt
+    moved (suc at) (_ ∷ rest) all = (all.0, moved at rest all.1)
+
+pub out_all : (at : ℕ) (xs : List group-Chunk) → length xs ≤ at → OutTo at xs → AllOnHeap xs
+out_all _ [] _ _ = tt
+out_all zero (_ ∷ _) few _ = absurd (omega few)
+out_all (suc at) (_ ∷ rest) few all = (all.0, out_all at rest (omega few) all.1)
+
+-- Another chunk of the same length in the place of one.
+pub size_set : (xs : List group-Chunk) (at : ℕ) (old new : group-Chunk) → get_elem? xs at ≡ Some old → new.len ≡ old.len
+    → size (set xs at new) ≡ size xs
+size_set [] at _ _ is _ = absurd (omega (at_bound [] at is))
+size_set (x ∷ xs) zero old new is same =
+    let one : x ≡ old = grind only is in omega (same, ap (λ (it : group-Chunk). it.len) one)
+size_set (_ ∷ xs) (suc at) old new is same = omega (size_set xs at old new (grind only is) same)
+
+pub size_left_set : (n : ℕ) (xs : List group-Chunk) (at : ℕ) (old new : group-Chunk) → get_elem? xs at ≡ Some old
+    → new.len ≡ old.len → size (drop n (set xs at new)) ≡ size (drop n xs)
+size_left_set zero xs at old new is same = size_set xs at old new is same
+size_left_set (suc _) [] at _ _ is _ = absurd (omega (at_bound [] at is))
+size_left_set (suc _) (_ ∷ _) zero _ _ _ _ = refl
+size_left_set (suc n) (_ ∷ xs) (suc at) old new is same = size_left_set n xs at old new (grind only is) same
+
+-- No last one, so there is none.
+pub none_last : (xs ys : List group-Chunk) → get_elem? xs (length xs - 1) ≡ None → ys ≡ take (length xs - 1) xs
+    → (xs ≡ []) × (ys ≡ [])
+none_last [] _ _ is = (refl, is)
+none_last (x ∷ xs) _ none _ =
+    let inside : length (x ∷ xs) - 1 < length (x ∷ xs) = omega in
+    let some = get_elem?-eq-get_or (x ∷ xs) x inside in
+    absurd (grind only (some, none))
+
+-- ---- The writer
+
+-- Another chunk is no reason to wake it.
+pub can_move_more : (base taken end : ℕ) (grows : Bool) (writer : Option owed-Paced) → CanMove base taken end grows writer
+    → CanMove base taken (end + 1) grows writer
+can_move_more _ _ _ _ None _ = tt
+can_move_more _ _ _ _ (Some _) held = (held.0, held.1, omega held.2)
+
+pub can_move_first : (base taken end : ℕ) (grows : Bool) (writer : Option owed-Paced) → CanMove base taken end grows writer
+    → base < taken → CanMove (base + 1) taken end grows writer
+can_move_first _ _ _ _ None _ _ = tt
+can_move_first _ _ _ _ (Some _) held high = (held.0, omega high, held.2)
+
+-- Whoever was there is woken, and nobody else.
+pub one_woken : (old new : List ℕ) (writer : Option owed-Paced) (one : owed-Paced) → writer ≡ Some one → new ≡ old ++ [ one.waker ]
+    → new ≡ old ++ waker_of writer
+one_woken old _ _ _ some is = is ∙ ap (λ it. old ++ waker_of it) (sym some)
+
+pub none_woken : (old new : List ℕ) (writer : Option owed-Paced) → writer ≡ None → new ≡ old → new ≡ old ++ waker_of writer
+none_woken old _ _ none is = is ∙ sym (append-nil old) ∙ ap (λ it. old ++ waker_of it) (sym none)
+
+pub none_there : (writer : Option owed-Paced) → elim writer [ Some _ ↦ true | None ↦ false ] ≡ false → writer ≡ None
+none_there None _ = refl
+none_there (Some _) is = absurd (grind only is)

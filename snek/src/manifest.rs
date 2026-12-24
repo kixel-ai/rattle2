@@ -40,6 +40,9 @@ pub enum Runner {
     Armv7,
     /// Each set of vector registers.
     Simd,
+    /// Emulated CPUs that lack what `avx2` picks, for each crate that has that.
+    #[serde(skip)]
+    Avx2,
 }
 
 /// The `snek.toml` at the root.
@@ -97,6 +100,10 @@ pub struct Entry {
     pub deps: Vec<String>,
     /// What Rust is made of its MIR, if any is.
     pub rs: Option<Rs>,
+    /// What C calls of it, and what it calls in C, if LLVM makes a library of its MIR.
+    pub c: Option<C>,
+    /// What TypeScript is made of its MIR, if any is.
+    pub js: Option<Js>,
     /// The foreign code of a program, if it calls any.
     pub foreign: Option<Foreign>,
     /// What it is a port of, if it is one.
@@ -173,6 +180,9 @@ pub struct Rs {
     /// The Rust module that takes the place of a crate that only the proof needs.
     #[serde(default)]
     pub stand_ins: BTreeMap<String, String>,
+    /// Whether each export that reaches a vector is compiled a second time for AVX2 and FMA. A program picks one as it runs.
+    #[serde(default)]
+    pub avx2: bool,
     /// Where it is tested, if not in the places that the root's file has.
     pub targets: Option<Vec<Runner>>,
     /// The packages by hand around it, and where each is tested.
@@ -181,6 +191,36 @@ pub struct Rs {
     /// Where it is measured beside what it was ported from.
     #[serde(default)]
     pub benches: Vec<Bench>,
+}
+
+/// The library of a program, which C calls. `mir2llvm` makes it, and the program itself is only there to prove it.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct C {
+    /// The functions that C can call, each with its name there.
+    pub exports: BTreeMap<String, String>,
+    /// The functions that a crate below only declares, each with the C function that is one. The program has a model of each, in
+    /// whose place that goes. The file `imports.axioms` beside this says why it can.
+    #[serde(default)]
+    pub imports: BTreeMap<String, String>,
+    /// The types that only C knows what is in. What the crate has there is for those models.
+    #[serde(default)]
+    pub opaque: BTreeSet<String>,
+    /// The C files in the crate's folder that are part of the library, such as those with the imports.
+    #[serde(default)]
+    pub sources: Vec<String>,
+    /// The names of the imports that only the process has which loads the library, as an extension of Python does. A library that
+    /// lacks any other name is refused.
+    #[serde(default)]
+    pub host: BTreeSet<String>,
+    /// The functions that Rattle's interpreter runs, for the tests to compare.
+    #[serde(default)]
+    pub interpreted: Vec<String>,
+    /// The function that calls each export and prints a line for each call.
+    pub calls: Option<String>,
+    /// The functions whose MIR is there only to read.
+    #[serde(default)]
+    pub shown: Vec<String>,
 }
 
 /// Benchmarks of a port and of its original, written for `swole`.
@@ -244,6 +284,15 @@ pub struct Ported<'a> {
     pub blob: &'a str,
 }
 
+/// The TypeScript of a program, which has the exports of its `[rs]`. The `mir2js` library reads this too.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Js {
+    /// The exports that `mir2js` has no translation for. Its tests say why.
+    #[serde(default)]
+    pub refused: Vec<String>,
+}
+
 /// All of them, checked.
 #[derive(Debug)]
 pub struct Manifest {
@@ -282,6 +331,8 @@ pub enum Error {
     BadPath(String, String),
     /// We would translate this crate, which calls foreign code.
     ForeignRs(String),
+    /// This crate's `[c]` stands beside another table that leaves no room for it.
+    OtherThanC(String, &'static str),
     /// No crate has this name. Those that there are come with it.
     Unknown(String, Vec<String>),
     /// This crate's `[oracle]` says this, which makes no sense.
@@ -325,6 +376,12 @@ impl fmt::Display for Error {
                 write!(
                     f,
                     "rattle/{it} has both [rs] and [foreign], and mir2rs translates no foreign call"
+                )
+            }
+            Error::OtherThanC(it, other) => {
+                write!(
+                    f,
+                    "rattle/{it} has both [c] and [{other}], and a program is for only one of them"
                 )
             }
             Error::Unknown(it, known) => {
@@ -511,6 +568,18 @@ impl Manifest {
                     return Err(Error::ForeignRs(folder.clone()));
                 }
             }
+            if let Some(c) = &entry.c {
+                for (other, is_there) in [
+                    ("rs", entry.rs.is_some()),
+                    ("foreign", entry.foreign.is_some()),
+                ] {
+                    if is_there {
+                        return Err(Error::OtherThanC(folder.clone(), other));
+                    }
+                }
+                let mut sources = c.sources.iter();
+                sources.try_for_each(|it| check_path(folder, it))?;
+            }
             if let Some(oracle) = &entry.oracle {
                 oracle.check(folder, &manifest.root)?;
             }
@@ -576,9 +645,32 @@ impl Manifest {
         })
     }
 
+    /// The programs whose MIR we keep, by the names that a user has for them, with their folders: those, and the ones that LLVM
+    /// makes a library of.
+    pub fn kept(&self) -> impl Iterator<Item = (&str, &str)> {
+        let c = self.crates.iter().filter(|it| it.1.c.is_some());
+        self.programs()
+            .chain(c.map(|(folder, _)| (name_of(folder), folder.as_str())))
+    }
+
+    /// The files in rattle/ with what the originals of this crate and of those below it answer.
+    pub fn answers(&self, folder: &str) -> Result<BTreeSet<String>, Error> {
+        let mut found = BTreeSet::new();
+        for it in self.walk(folder)? {
+            let answers = self.oracle(&it).and_then(|it| it.answers.as_ref());
+            found.extend(answers.map(|answers| format!("rattle/{it}/{answers}")));
+        }
+        Ok(found)
+    }
+
     /// The name of the package that is made of this folder's crate, if any is.
     pub fn program_in(&self, folder: &str) -> Option<&str> {
         self.programs().find(|it| it.1 == folder).map(|it| it.0)
+    }
+
+    /// The name that a user has for this folder's program, if we keep its MIR.
+    pub fn kept_in(&self, folder: &str) -> Option<&str> {
+        self.kept().find(|it| it.1 == folder).map(|it| it.0)
     }
 
     /// The folder of a crate, by its package's name, its own or its folder in rattle/. A package's name comes first.
@@ -619,6 +711,11 @@ impl Manifest {
     /// The Rust that is made of this folder's crate, if any is.
     pub fn rs(&self, folder: &str) -> Option<&Rs> {
         self.crates.get(folder)?.rs.as_ref()
+    }
+
+    /// The library that C calls of this folder's crate, if there is one.
+    pub fn c(&self, folder: &str) -> Option<&C> {
+        self.crates.get(folder)?.c.as_ref()
     }
 
     /// The foreign code of this folder's crate, if it says that it has any.
@@ -676,7 +773,7 @@ impl Manifest {
         Ok(found.map(|it| it.1))
     }
 
-    /// The files that any crate ports from these pins.
+    /// The files that any crate ports from these pins. Several crates may port parts of the same one.
     fn files_of(
         &self,
         folder: &str,
@@ -687,7 +784,9 @@ impl Manifest {
             .ported()
             .filter(|it| pins.iter().any(|pin| pin == it.pin))
         {
-            if files.insert(it.path, (it.pin, it.blob)).is_some() {
+            let new = (it.pin, it.blob);
+            let before = files.insert(it.path, new);
+            if before.is_some_and(|before| before != new) {
                 let why = format!("wants {} of two commits", it.path);
                 return Err(Error::BadOracle(folder.to_owned(), why));
             }
@@ -714,11 +813,14 @@ impl Manifest {
         let mut found = Vec::new();
         for (package, folder) in self.programs() {
             let Some(rs) = self.rs(folder) else { continue };
-            let is_tested = rs
-                .targets
-                .as_ref()
-                .unwrap_or(&self.root.targets)
-                .contains(&runner);
+            let is_tested = match runner {
+                Runner::Avx2 => rs.avx2,
+                _ => rs
+                    .targets
+                    .as_ref()
+                    .unwrap_or(&self.root.targets)
+                    .contains(&runner),
+            };
             found.extend(is_tested.then_some(package));
             let wrappers = rs.wrappers.iter();
             let chosen = wrappers.filter(|it| it.1.contains(&runner) || (is_build && is_tested));

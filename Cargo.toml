@@ -2,19 +2,29 @@
 members = [
   "ffi",
   "generated/*",
+  "json",
   "kuic_buffer",
   "migrate",
+  "mir2js",
+  "mir2llvm",
   "mir2rs",
   "model",
   "mux",
   "native",
   "parity",
-  "python",
+  "priority",
   "rattle-ir",
   "record",
+  "record/chosen",
   "record/marks",
   "slab",
   "snek",
+  "snek-ffi",
+  "snek-ffi/rattle2_spike",
+  "snek-ffi/replay",
+  "snek-ffi/waits",
+  "snek-python",
+  "snek-std",
   "stand-ins",
   "track",
   "wait",
@@ -36,14 +46,18 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(mir2rs_scalar)"] }
 undocumented_unsafe_blocks = "deny"
 
 [workspace.dependencies]
+chosen = { path = "record/chosen" }
 getrandom = "0.4"
 kio = "0.7.3"
+mir2js = { path = "mir2js" }
+mir2llvm = { path = "mir2llvm" }
 mir2rs = { path = "mir2rs" }
 rattle-ir = { path = "rattle-ir" }
 record = { path = "record" }
 serde = { version = "1", features = ["derive"] }
 sha2 = { version = "0.11", default-features = false }
 siphasher = "1"
+snek-ffi = { path = "snek-ffi" }
 spike = { path = "generated/spike" }
 stand-ins = { path = "stand-ins" }
 tempfile = "3"
@@ -63,6 +77,19 @@ opt-level = 3
 
 [profile.dev.package.rattle-ir]
 opt-level = 3
+
+# The comparison in `parity` hashes tens of thousands of requests, which takes 20 times as long without. Overflows are still checked.
+[profile.dev.package.snek_goals]
+opt-level = 1
+
+[profile.dev.package.snek_ledger]
+opt-level = 1
+
+[profile.dev.package.snek_plan]
+opt-level = 1
+
+[profile.dev.package.snek_schedule]
+opt-level = 1
 
 [profile.release.package.mir2rs]
 opt-level = 3

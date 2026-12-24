@@ -1,14 +1,44 @@
-# It uses no other crate of ours.
-deps = []
+deps = ["wait"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
 # What safe Rust can call.
-exports = ["moq_priority::cases::queue_cases", "moq_priority::cases::churn"]
+exports = [
+  "moq_priority::cases::queue_cases",
+  "moq_priority::export::impl-Queue::insert",
+  "moq_priority::export::impl-Queue::new",
+  "moq_priority::export::impl-Queue::pop_woken",
+  "moq_priority::export::impl-Queue::rank",
+  "moq_priority::export::impl-Queue::remove",
+  "moq_priority::export::impl-Queue::steer",
+  "moq_priority::export::impl-Queue::watch",
+  "moq_priority::priority::group",
+  "moq_priority::priority::impl-Priority::new",
+  "moq_priority::priority::impl-Priority::with_order",
+  "moq_priority::priority::impl-Priority::with_publisher",
+  "moq_priority::priority::impl-Priority::with_start",
+  "moq_priority::priority::in_group",
+  "moq_priority::priority::recv_group",
+]
 
 # What Rattle's interpreter runs, for the tests to compare.
 interpreted = ["moq_priority::cases::queue_cases"]
 
-# What it is a port of.
+# The packages by hand around it, and where they are tested.
+[rs.wrappers]
+rattle-priority = ["host", "asan", "wasm32", "armv7"]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/priority"
+name = "churn"
+pairs = [["churn[*/port]", "churn[*/moq]"], ["parked[*/port]", "parked[*/moq]"]]
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/priority"
+checkout = "moq.priority"
+count = 2000
+
 [oracle.files."moq.priority"]
 "rs/moq-net/src/priority.rs" = "04b4930b980738c0738b11ae71e3e680dc0d7449"

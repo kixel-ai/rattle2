@@ -1,0 +1,25 @@
+-- What each loop keeps true, and why it ends.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
+from Rattle.hls_grid.crate.given use grid-skip-given, groups-impl-Groups-through-given
+from Rattle.hls_grid.specs use UpTo, first_gap, gaps
+from RattleGenerated.Prelude use ◌++◌, ◌≡◌
+
+abbrev pub grid-skip {𝓁} : grid-skip-given {𝓁, _}
+grid-skip = record {
+  gaps = λ now.
+    (first_gap now.before now.segment ≤ now.gap)
+    × (now.out.old ++ gaps now.length (now.segment - now.gap) now.gap now.segment now.pts
+        ≡ now.args.out.old
+            ++ gaps now.length (now.segment - first_gap now.before now.segment) (first_gap now.before now.segment)
+                now.segment now.pts);
+  gaps-measure = λ now. now.segment - now.gap;
+}
+
+abbrev pub groups-impl-Groups-through {𝓁} : groups-impl-Groups-through-given {𝓁, _}
+groups-impl-Groups-through = record {
+  starts = λ now. (now.self.now.starts ≡ now.starts ++ now.starts-iterator) × UpTo now.last now.starts;
+}

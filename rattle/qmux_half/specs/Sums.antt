@@ -10,12 +10,12 @@ total _ [] = 0
 total part (first ∷ rest) = part first.1 + total part rest
 
 -- What was written to a stream. One without state has nothing.
-abbrev pub written_of : Option outbox-Outlet → ℕ
+abbrev pub written_of : {S : Type 0} → Option (outbox-Outlet S) → ℕ
 written_of None = 0
 written_of (Some slot) = slot.out.written
 
-abbrev pub end_of : inbox-Inlet → ℕ
+abbrev pub end_of : {R : Type 0} → inbox-Inlet R → ℕ
 end_of cell = cell.incoming.end
 
-abbrev pub owed_of : inbox-Inlet → ℕ
+abbrev pub owed_of : {R : Type 0} → inbox-Inlet R → ℕ
 owed_of cell = cell.incoming.owed

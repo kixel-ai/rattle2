@@ -443,31 +443,10 @@ public_fn "kodecs_rtmp_wire::serializer::impl-Outgoing-a::new" {
     parameter data "&'a [u8]"
     result "Outgoing<'a>" "kodecs_rtmp_wire::serializer::Outgoing"
 }
-public_type kodecs_rtmp_wire::serializer::Options {
-    doc How to send it.
-    derive "Clone"
-    derive "Copy"
-    derive "Drop"
-    field "uncompressed" "bool" private
-    field "droppable" "bool" private
-    send
-    sync
-    implements "Clone"
-    drop "kodecs_rtmp_wire::serializer::Options::impl-Drop::drop"
-}
-public_fn "kodecs_rtmp_wire::serializer::impl-Options::new" {
-    doc `uncompressed` writes all of the first header, which some peers need. With `droppable`, the caller may skip these
-    doc bytes, so the next message of the same chunk stream has a full header.
-    on "Options" "kodecs_rtmp_wire::serializer::Options"
-    total
-    parameter uncompressed "bool"
-    parameter droppable "bool"
-    result "Options" "kodecs_rtmp_wire::serializer::Options"
-}
 public_type kodecs_rtmp_wire::serializer::Encoder {
     derive "Drop"
     field "max_chunk" "usize" private invariant
-    field "previous" "[Option<Previous>; 5]" private
+    field "previous" "[Option<Header>; 5]" private
     ghost "chunk"
     send
     sync
@@ -490,12 +469,13 @@ public_fn "kodecs_rtmp_wire::serializer::impl-Encoder::set_max_chunk" {
     result "bool"
 }
 public_fn "kodecs_rtmp_wire::serializer::impl-Encoder::encode" {
-    doc Appends the chunks of a message. `false` if it is longer than [`MAX_MESSAGE`], and then nothing changes.
+    doc Appends the chunks of a message, which have to be sent. `uncompressed` writes all of the first header, which some
+    doc peers need. `false` if the message is longer than [`MAX_MESSAGE`], and then nothing changes.
     on "Encoder" "kodecs_rtmp_wire::serializer::Encoder"
     total
     receiver "&mut self" "kodecs_rtmp_wire::serializer::Encoder"
     parameter message "Outgoing<'_>" "kodecs_rtmp_wire::serializer::Outgoing"
-    parameter options "Options" "kodecs_rtmp_wire::serializer::Options"
+    parameter uncompressed "bool"
     parameter out "&mut Vec<u8>" "alloc::vec::Vec"
     result "bool"
 }

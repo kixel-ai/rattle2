@@ -1,0 +1,114 @@
+-- What a grid's events leave a track to list.
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.hls_grid.specs use Change, Does, Event, State, UpTo, Within, all_counted, arrivals, held, listings, run, state, step
+from Rattle.hls_grid.specs.Lemmas.Groups use run-keeps, within-append, within-same
+from Rattle.hls_grid.specs.Lemmas.Numbers use Agrees, run-counts
+from Rattle.hls_grid.types use grid-Grid as Grid, grid-Slot as Slot
+from Rattle.hls_rendition.crate.proofs.Groups use ends-within, rises-append, rises-within, up-append
+from Rattle.hls_rendition.specs use Count, Ends, IsPast, Rises, Runs, groups_of
+from Rattle.hls_rendition.types use share-Share as Share
+from Rattle.hls_window.types use listing-Before as Before, listing-Listing as Listing, listing-Row as Row, window-Phase as Phase
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, inl, inr, refl, true, ◌++◌, ◌∷◌, ◌≡◌, ◌⊎◌
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- `new` was told `events`, and gave `slots`.
+abbrev pub Told : (old new : Grid) (slots : List Slot) (events : List Event) → Type 0
+Told old new slots events = (new.length ≡ old.length) × (state new ≡ (run old.length (state old) events).0)
+    × (slots ≡ (run old.length (state old) events).1)
+
+state-is : (new : Grid) (it : State) → new.pending ≡ it.pending → new.newest ≡ it.newest → state new ≡ it
+state-is new it pending newest = rw (pending, newest) refl
+
+pub told-one : (old new : Grid) (slots : List Slot) (event : Event) → Does old new slots (step old.length (state old) event)
+    → Told old new slots [ event ]
+told-one old new slots event (length, pending, newest, is) =
+    (length, state-is new _ pending newest, is ∙ sym (append-nil _))
+
+pub told-then : (old mid new : Grid) (one other slots : List Slot) (event : Event) (events : List Event) → Told old mid one [ event ]
+    → Told mid new other events → slots ≡ one ++ other → Told old new slots (event ∷ events)
+told-then old mid new one other slots event events (length, here, is) (length', there, more) both =
+    let went : State → Change = λ it. run old.length it events in
+    let same : run mid.length (state mid) events ≡ went (step old.length (state old) event).0
+          = ap (λ length. run length (state mid) events) length ∙ ap went here in
+    (length' ∙ length, there ∙ ap (λ it. it.0) same,
+        both ∙ ap (λ one. one ++ other) (is ∙ append-nil _) ∙ ap (λ other. (step old.length (state old) event).1 ++ other) (more ∙ ap (λ it. it.1) same))
+
+-- What came, and the newest group after it. A group that only says that content stops never gets to the grid.
+abbrev pub Comes : (seen seen' : Option ℕ) (groups : List ℕ) → Type 0
+Comes seen seen' groups = ((seen' ≡ seen) × (groups ≡ []))
+    ⊎ ((group : ℕ) × (seen' ≡ Some group) × IsPast seen group × ((groups ≡ []) ⊎ (groups ≡ [ group ])))
+
+up-more : (one other : ℕ) (groups : List ℕ) → one < other → UpTo one groups → UpTo other groups
+up-more one other [] _ _ = _
+up-more one other (group ∷ groups) more (le, rest) = (omega (le, more), up-more one other groups more rest)
+
+up-past : (seen : Option ℕ) (group : ℕ) (groups : List ℕ) → IsPast seen group → Ends seen groups → UpTo group groups
+up-past None group groups _ none = rw none _
+up-past (Some seen) group groups past up = up-more seen group groups past up
+
+ends-come : (seen seen' : Option ℕ) (all groups : List ℕ) → Ends seen all → Comes seen seen' groups → Ends seen' (all ++ groups)
+ends-come seen seen' all groups up (inl (same, none)) = rw (same, none, append-nil all) up
+ends-come seen seen' all groups up (inr (group, is, past, what)) = rw is (up-append group all groups (up-past seen group all past up)
+    (elim what [ inl none ↦ rw none _ | inr one ↦ rw one (omega, _) ]))
+
+rises-come : (last seen seen' : Option ℕ) (all groups : List ℕ) → Rises last all → Ends seen all → Comes seen seen' groups
+    → ((it : ℕ) → last ≡ Some it → (newest : ℕ) × (seen ≡ Some newest) × (it < newest)) → Rises last (all ++ groups)
+rises-come last seen seen' all groups rises up (inl (_, none)) _ = rw (none, append-nil all) rises
+rises-come last seen seen' all groups rises up (inr (_, _, _, inl none)) _ = rw (none, append-nil all) rises
+rises-come last seen seen' all groups rises up (inr (group, _, past, inr one)) fresh =
+    rw one (rises-append last seen all group rises up past (go last fresh))
+  where
+    go : (last : Option ℕ) → ((it : ℕ) → last ≡ Some it → (newest : ℕ) × (seen ≡ Some newest) × (it < newest)) → IsPast last group
+    go None _ = _
+    go (Some it) fresh =
+        let (newest, is, less) = fresh it refl in
+        omega (less, subst (λ seen. IsPast seen group) is past)
+
+some-of : {one other : Count} → Some one ≡ Some other → one ≡ other
+some-of {one} is = ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is
+
+pub runs-told : {old : Grid} {seen : Option ℕ} {from : Before} {share : Share} {listing : Listing} {next : ℕ} {phase : Phase}
+    {rows : List Row} (new : Grid) (seen' : Option ℕ) (slots : List Slot) (events : List Event) → Told old new slots events
+    → Comes seen seen' (arrivals events) → Runs old seen from share listing next phase rows []
+    → Runs new seen' from share listing next phase rows slots
+runs-told {old} {seen} {from} {share} {listing} {next} {phase} {rows} new seen' slots events (length, there, is) come it =
+    let ran = run old.length (state old) events in
+    let counts = run-counts old.length (state old) events {count = it.count}
+          (subst (λ count. Agrees count old.newest) (sym (some-of it.counts)) it.agrees) in
+    let groups = arrivals events in
+    let before = groups_of rows ++ held (state old) in
+    let few : Within (groups_of rows ++ (listings slots ++ held (state new))) (before ++ groups)
+          = subst (λ it. Within (groups_of rows ++ (listings slots ++ held it)) (before ++ groups)) (sym there)
+              (rw (is, append_assoc (groups_of rows) (held (state old)) groups)
+                  (within-append (groups_of rows) (groups_of rows) _ _ (within-same (groups_of rows))
+                      (run-keeps old.length (state old) events))) in
+    record {
+      count = it.count;
+      last = counts.last;
+      counts = rw is counts.is;
+      agrees = subst (λ newest. Agrees counts.last newest) (sym (ap (λ it. it.newest) there)) counts.agrees;
+      left = it.left;
+      follows = it.follows;
+      lists = it.lists;
+      below = it.below;
+      exact = it.exact;
+      waits = it.waits;
+      stopped = it.stopped;
+      started = it.started;
+      whole = it.whole;
+      fresh = λ on last is. newer (it.fresh on last is);
+      rises = rises-within _ _ _ few (rises-come _ seen seen' before groups it.rises it.ends come (first listing.is_started refl));
+      ends = ends-within seen' _ _ few (ends-come seen seen' before groups it.ends come);
+    }
+  where
+    newer : {last : ℕ} → (newest : ℕ) × (seen ≡ Some newest) × (last < newest)
+        → (newest : ℕ) × (seen' ≡ Some newest) × (last < newest)
+    newer (newest, is, less) = elim come [
+      | inl (same, _) ↦ (newest, same ∙ is, less)
+      | inr (group, came, past, _) ↦ (group, came, omega (less, subst (λ seen. IsPast seen group) is past))
+    ]
+    first : (is : Bool) → listing.is_started ≡ is → (last : ℕ) → cond is from.after None ≡ Some last
+        → (newest : ℕ) × (seen ≡ Some newest) × (last < newest)
+    first true on last is = it.fresh on last is
+    first false _ last is = absurd (cc (is))

@@ -1,0 +1,95 @@
+-- What the queue keeps true: one order over a list and what overflows it, and entries that say where each item is.
+from Prim.Native.Nat use suc, zero
+pub from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.core.specs.Traits.Cmp use Less
+from Rattle.moq_priority.specs.Orders use item_cmp
+from Rattle.moq_priority.specs.Slab use at
+from Rattle.moq_priority.types use
+    Overflow, Vec, priority-Location, priority-Priority, priority-PriorityEntry, priority-PriorityItem
+from Rattle.std.specs.Collections.BTree use Ascends, keys
+from RattleGenerated.Prelude use List, None, Option, Some, [], ℕ, ⊤, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌∷◌
+
+-- Where an entry says that its item is, and what it ranks by.
+pub record Home : Type 0 where
+  pub location : priority-Location
+  pub priority : priority-Priority
+
+abbrev pub home : priority-PriorityEntry → Home
+home entry = record { location = entry.location; priority = entry.priority }
+
+abbrev pub homes : List (Option priority-PriorityEntry) → List (Option Home)
+homes [] = []
+homes (None ∷ rest) = None ∷ homes rest
+homes (Some entry ∷ rest) = Some (home entry) ∷ homes rest
+
+-- One claim on each slot that has an entry.
+abbrev pub counts : List (Option Home) → List ℕ
+counts [] = []
+counts (None ∷ rest) = 0 ∷ counts rest
+counts (Some _ ∷ rest) = 1 ∷ counts rest
+
+abbrev pub HasEntry : List (Option Home) → ℕ → Type 0
+HasEntry homes id = (it : Home) × (at homes id ≡ Some it)
+
+-- ---- The invariant
+
+abbrev pub Before : priority-PriorityItem → priority-PriorityItem → Type 0
+Before x y = item_cmp x y ≡ Less
+
+abbrev pub Among : {A : Type 0} → A → List A → Type 0
+Among _ [] = ⊥
+Among x (y ∷ rest) = (x ≡ y) ⊎ Among x rest
+
+-- Each item is before those behind it.
+abbrev pub IsInOrder : List priority-PriorityItem → Type 0
+IsInOrder list = (i j : ℕ) (x y : priority-PriorityItem) → i < j → HasAt list i x → HasAt list j y → Before x y
+
+-- No two places have the same item's number.
+abbrev pub AreDistinct : List priority-PriorityItem → Type 0
+AreDistinct list =
+    (i j : ℕ) (x y : priority-PriorityItem) → HasAt list i x → HasAt list j y → x.id ≡ y.id → i ≡ j
+
+-- An item in the list is where its entry says, with the priority that this has.
+abbrev pub IsListed : List (Option Home) → List priority-PriorityItem → Type 0
+IsListed homes list =
+    (i : ℕ) (x : priority-PriorityItem) → HasAt list i x
+    → at homes x.id ≡ Some (record { location = Vec i; priority = x.priority })
+
+-- `out` has the items that a step has taken out and not yet put back. Between two calls, it is empty.
+pub record Queue (out : List ℕ) (homes : List (Option Home)) (list : List priority-PriorityItem)
+    (overflow : List (priority-PriorityItem × ⊤)) : Type 0 where
+  pub in_order : IsInOrder list
+  pub overflow_in_order : Ascends item_cmp overflow
+  -- Nothing in the overflow ranks above the list.
+  pub overflow_after : (i : ℕ) (x y : priority-PriorityItem) → HasAt list i x → Among y (keys overflow) → Before x y
+  -- Each item's entry says where it is.
+  pub listed : IsListed homes list
+  pub overflowed : (x : priority-PriorityItem) → Among x (keys overflow)
+      → at homes x.id ≡ Some (record { location = Overflow; priority = x.priority })
+  -- Each entry's item is somewhere, and none is anywhere if it is out.
+  pub found : (id : ℕ) → HasEntry homes id → Among id out
+      ⊎ ((x : priority-PriorityItem) × (x.id ≡ id) × (((i : ℕ) × HasAt list i x) ⊎ Among x (keys overflow)))
+  pub out_of_list : (i : ℕ) (x : priority-PriorityItem) → HasAt list i x → ¬ (Among x.id out)
+  pub out_of_overflow : (x : priority-PriorityItem) → Among x (keys overflow) → ¬ (Among x.id out)
+
+-- Nothing is out.
+abbrev pub Rests : (entries : List (Option priority-PriorityEntry)) → List priority-PriorityItem
+    → List (priority-PriorityItem × ⊤)
+    → Type 0
+Rests entries = Queue [] (homes entries)
+
+abbrev pub IsFor : List (Option Home) → priority-PriorityItem → Type 0
+IsFor homes x = (location : priority-Location) × (at homes x.id ≡ Some (record { location = location; priority = x.priority }))
+
+-- ---- What the steps do to the entries
+
+abbrev pub moved : List (Option Home) → (id : ℕ) → priority-Location → List (Option Home)
+moved [] _ _ = []
+moved (None ∷ rest) zero _ = None ∷ rest
+moved (Some it ∷ rest) zero location = Some (record { location = location; priority = it.priority }) ∷ rest
+moved (first ∷ rest) (suc id) location = first ∷ moved rest id location
+
+-- These items are in the list from there on.
+abbrev pub renumbered : List (Option Home) → List priority-PriorityItem → (start : ℕ) → List (Option Home)
+renumbered homes [] _ = homes
+renumbered homes (x ∷ rest) start = renumbered (moved homes x.id (Vec start)) rest (start + 1)

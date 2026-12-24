@@ -1,0 +1,244 @@
+//! Reads a plan and what came of it as bytes, and writes what the ledger says of it: how `snek` in Rust is compared with this.
+//!
+//! No contract says that the bytes are read right. Only that comparison does.
+
+use crate::ledger::{Input, Ledger, Source, Step, Toolchain};
+use crate::settle::{Aim, Claim, Place, Standing, settle};
+use snek_key::request::{Digest, Entry};
+
+/// What is left to read. A number has 2 bytes, the lower one first, and a text or a list has how long it is before it.
+#[derive(Drop)]
+pub struct Reader<'a> {
+    pub bytes: &'a [u8],
+    pub at: usize,
+}
+
+impl Reader<'_> {
+    /// The next byte, which is still left after this.
+    pub fn peek(&self) -> Option<u8> {
+        if self.at < self.bytes.len() { Some(self.bytes[self.at]) } else { None }
+    }
+
+    pub fn byte(&mut self) -> Option<u8> {
+        if self.at >= self.bytes.len() {
+            return None;
+        }
+        let byte = self.bytes[self.at];
+        self.at += 1;
+        Some(byte)
+    }
+
+    pub fn number(&mut self) -> Option<usize> {
+        let low = self.byte()? as usize;
+        let high = self.byte()? as usize;
+        Some(low + high * 256)
+    }
+
+    pub fn flag(&mut self) -> Option<bool> {
+        Some(self.byte()? != 0)
+    }
+
+    pub fn text(&mut self) -> Option<Vec<u8>> {
+        let count = self.number()?;
+        let mut text = Vec::new();
+        'bytes: for _ in 0..count {
+            text.push(self.byte()?);
+        }
+        Some(text)
+    }
+
+    pub fn texts(&mut self) -> Option<Vec<Vec<u8>>> {
+        let count = self.number()?;
+        let mut texts = Vec::new();
+        'texts: for _ in 0..count {
+            texts.push(self.text()?);
+        }
+        Some(texts)
+    }
+
+    pub fn digest(&mut self) -> Option<Digest> {
+        let mut digest = [0; 32];
+        'bytes: for i in 0..32 {
+            digest[i] = self.byte()?;
+        }
+        Some(digest)
+    }
+
+    fn files(&mut self) -> Option<Vec<Entry>> {
+        let count = self.number()?;
+        let mut files = Vec::new();
+        'files: for _ in 0..count {
+            let path = self.text()?;
+            let digest = self.digest()?;
+            files.push(Entry { path, digest });
+        }
+        Some(files)
+    }
+
+    fn inputs(&mut self) -> Option<Vec<Input>> {
+        let count = self.number()?;
+        let mut inputs = Vec::new();
+        'inputs: for _ in 0..count {
+            let path = self.text()?;
+            let source = if self.flag()? { Source::Step(self.number()?) } else { Source::File(self.digest()?) };
+            inputs.push(Input { path, source });
+        }
+        Some(inputs)
+    }
+
+    pub fn ledger(&mut self) -> Option<Ledger> {
+        let toolchain = Toolchain {
+            compiler: self.digest()?,
+            stdlib: self.text()?,
+            checkout: self.text()?,
+            sandbox: self.digest()?,
+        };
+        let count = self.number()?;
+        let mut steps = Vec::new();
+        'steps: for _ in 0..count {
+            steps.push(Step {
+                about: self.number()?,
+                command: self.texts()?,
+                inputs: self.inputs()?,
+                outputs: self.texts()?,
+                has_checkout: self.flag()?,
+                is_kept: self.flag()?,
+                is_foreign: self.flag()?,
+            });
+        }
+        Some(Ledger::new(toolchain, steps))
+    }
+
+    fn place(&mut self) -> Option<Place> {
+        let step = self.number()?;
+        let path = self.text()?;
+        Some(Place { step, path })
+    }
+
+    pub fn aim(&mut self) -> Option<Aim> {
+        let claim = match self.byte()? {
+            0 => Claim::Proven(None),
+            1 => Claim::Proven(Some(self.place()?)),
+            2 => Claim::Conditional(None),
+            3 => Claim::Conditional(Some(self.place()?)),
+            4 => Claim::Tested(self.place()?),
+            5 => Claim::Trial,
+            6 => Claim::Unproved,
+            _ => Claim::Answered,
+        };
+        let count = self.number()?;
+        let mut needs = Vec::new();
+        'needs: for _ in 0..count {
+            needs.push(self.number()?);
+        }
+        Some(Aim { claim, needs })
+    }
+}
+
+/// Does all that the bytes say to one ledger, up to the first thing that they don't say whole. After the plan, each is
+///
+/// - 0 and a step, for its three hashes, or that it has none yet,
+/// - 1 or 2, a step and files, for a run that passed or what the cache had,
+/// - 3 or 4 and a step, for a run that failed or one that would have to be,
+/// - or 5 and a claim with its steps, for what is known of it.
+pub fn replay(bytes: &[u8]) -> Vec<u8> {
+    let mut reader = Reader { bytes, at: 0 };
+    let mut out = Vec::new();
+    let Some(mut ledger) = reader.ledger() else {
+        return out;
+    };
+    // Each takes a byte at least.
+    'events: for _ in 0..bytes.len() {
+        if one(&mut reader, &mut ledger, &mut out).is_none() {
+            return out;
+        }
+    }
+    out
+}
+
+/// Reads one thing and does it, or says nothing if it isn't whole.
+pub fn one(reader: &mut Reader<'_>, ledger: &mut Ledger, out: &mut Vec<u8>) -> Option<()> {
+    match reader.byte()? {
+        0 => match ledger.keys(reader.number()?) {
+            Some(it) => {
+                out.push(1);
+                out.extend_from_copies(&it.toolchain);
+                out.extend_from_copies(&it.command);
+                out.extend_from_copies(&it.key);
+            }
+            None => out.push(0),
+        },
+        1 => {
+            let id = reader.number()?;
+            out.push(ledger.passed(id, reader.files()?) as u8);
+        }
+        2 => {
+            let id = reader.number()?;
+            out.push(ledger.found(id, reader.files()?) as u8);
+        }
+        3 => out.push(ledger.failed(reader.number()?) as u8),
+        4 => out.push(ledger.missed(reader.number()?) as u8),
+        _ => say(&settle(ledger, &reader.aim()?), out),
+    }
+    Some(())
+}
+
+/// Writes a standing as the number of its variant and what it has.
+pub fn say(standing: &Standing, out: &mut Vec<u8>) {
+    match standing {
+        Standing::Proven(mir) => {
+            out.push(10);
+            hash(mir, out);
+        }
+        Standing::Conditional(list) => {
+            out.push(11);
+            hash(list, out);
+        }
+        Standing::Tested(report) => {
+            out.push(12);
+            out.extend_from_copies(report);
+        }
+        Standing::Trial => out.push(13),
+        Standing::Unproved => out.push(14),
+        Standing::Answered => out.push(15),
+        Standing::Failed { steps, blocked } => {
+            out.push(16);
+            numbers(steps, out);
+            numbers(blocked, out);
+        }
+        Standing::Unknown => out.push(17),
+    }
+}
+
+fn hash(it: &Option<Digest>, out: &mut Vec<u8>) {
+    match it {
+        Some(digest) => out.extend_from_copies(digest),
+        None => {}
+    }
+}
+
+fn numbers(list: &[usize], out: &mut Vec<u8>) {
+    number(list.len(), out);
+    'numbers: for i in 0..list.len() {
+        number(list[i], out);
+    }
+}
+
+fn number(it: usize, out: &mut Vec<u8>) {
+    out.push((it % 256) as u8);
+    out.push((it / 256 % 256) as u8);
+}
+
+/// A hash of what `replay` writes, for the interpreter, which only prints numbers.
+pub fn replayed(bytes: &[u8]) -> u64 {
+    hashed(&replay(bytes))
+}
+
+/// That hash of these bytes.
+pub fn hashed(out: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    'bytes: for i in 0..out.len() {
+        hash = (hash ^ out[i] as u64).wrapping_mul(0x100000001b3);
+    }
+    hash
+}

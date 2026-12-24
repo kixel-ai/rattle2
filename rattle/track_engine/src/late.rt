@@ -1,0 +1,235 @@
+//! When a reader gives up on a group: moq-net's `TrackState::drifted` and `model/expiry.rs`.
+//!
+//! Two clocks say how late a group is. One is the time since the next one came. The other is how far the newest frame is past
+//! what the group can still give, which only frames with times move. A reader that has to wait looks once, and then waits
+//! for the first of both. What makes it earlier wakes the reader to look again: a group or a first frame above its own.
+
+use crate::engine::Engine;
+use crate::parts::{Cached, Track};
+use rangemap::one_sided::{at_or_after, at_or_before};
+use track_late::arrivals::Room;
+use track_ledger::table::Id;
+use track_parts::owed::Moment;
+
+impl Engine {
+    /// Until when a reader that stops before `end` waits for a group. `closes` is where the group ends, if it did and said so.
+    /// `None` if it is too late already.
+    #[total]
+    pub(crate) fn patience(&self, track: Id, key: u64, closes: Option<u64>, end: u64, budget: Moment) -> Option<Moment> {
+        let Some(it) = self.tracks.get(track) else { return Some(Moment::never()) };
+        let until = self.judge(it, key, closes, end, budget.min(it.age))?;
+        if end == u64::MAX {
+            return Some(until);
+        }
+        // The publisher's own limit also counts the groups that this reader doesn't want.
+        Some(until.min(self.judge(it, key, closes, u64::MAX, it.age)?))
+    }
+
+    /// The same for a group that never came. Only a later one that the reader wants makes it late.
+    #[total]
+    pub(crate) fn patience_for_none(&self, id: Id, key: u64, end: u64, budget: Moment) -> Option<Moment> {
+        match self.tracks.get(id)?.came.passed(key, end) {
+            Some(_) => self.patience(id, key, None, end, budget),
+            None => Some(Moment::never()),
+        }
+    }
+
+    #[total]
+    pub(crate) fn judge(&self, it: &Track, key: u64, closes: Option<u64>, end: u64, budget: Moment) -> Option<Moment> {
+        let Some(passed) = it.came.passed(key, end) else { return Some(Moment::never()) };
+        let mut until = Moment { wall: passed.saturating_add(budget.wall), media: u64::MAX };
+        if until.wall <= self.now {
+            return None;
+        }
+        let reach = match closes {
+            Some(at) => Some(at),
+            None => it.came.reach(key, end),
+        };
+        if let Some(reach) = reach {
+            until.media = reach.saturating_add(budget.media);
+            if let Some(edge) = self.front(it, key, end) {
+                if edge >= until.media {
+                    return None;
+                }
+            }
+        }
+        Some(until)
+    }
+
+    /// The time of the newest frame that is here, if that is of a group between these two.
+    #[total]
+    fn front(&self, it: &Track, key: u64, end: u64) -> Option<u64> {
+        let newest = it.came.newest(end)?;
+        if newest <= key {
+            return None;
+        }
+        Some(self.groups.get(it.line.get(newest)?)?.group.latest())
+    }
+
+    /// Whether a frame of this time, the group's first if it `starts`, is after all groups below and before those above. What
+    /// isn't is the publisher's mistake.
+    #[total]
+    pub(crate) fn fits(&mut self, id: Id, time: u64, starts: bool) -> bool {
+        let Some(cached) = self.groups.get(id) else { return false };
+        let (track, key) = (cached.track, cached.key);
+        let Some(it) = self.tracks.get(track) else { return false };
+        let room = it.came.room(key);
+        if room.ceiling.is_some_and(|above| time >= above) {
+            return false;
+        }
+        if starts {
+            if time < self.floor(it, room) {
+                return false;
+            }
+            if !room.is_late {
+                if let Some(it) = self.tracks.get_mut(track) {
+                    it.came.bind(key, time);
+                }
+            }
+        }
+        true
+    }
+
+    /// The same for the end of a group.
+    #[total]
+    pub(crate) fn fits_end(&mut self, id: Id, end: u64) -> bool {
+        let Some(cached) = self.groups.get(id) else { return false };
+        let (track, key) = (cached.track, cached.key);
+        let starts = cached.group.end() == 0;
+        let Some(it) = self.tracks.get(track) else { return false };
+        let room = it.came.room(key);
+        if end < key || room.ceiling.is_some_and(|above| end > above) {
+            return false;
+        }
+        // A group without frames starts where its key says.
+        !starts || self.fits(id, key, true)
+    }
+
+    /// The first time after the groups below.
+    #[total]
+    fn floor(&self, it: &Track, room: Room) -> u64 {
+        let Some(below) = room.below else { return room.floor };
+        match it.line.get(below) {
+            Some(id) => match self.groups.get(id) {
+                Some(cached) => room.floor.max(next_time(it, cached)),
+                None => room.floor,
+            },
+            None => room.floor,
+        }
+    }
+
+    /// A frame of this time came, and `starts` its group if that is so. Wakes the readers that this is something for.
+    #[inline]
+    #[total]
+    pub(crate) fn show(&mut self, track: Id, key: u64, time: u64, starts: bool) {
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        let is_due = time >= it.due.media;
+        if starts && it.came.is_bound(key) {
+            let below = it.came.start(key, time);
+            self.wake_between(track, below, key);
+        }
+        if is_due {
+            self.wake_late(track, time);
+        }
+    }
+
+    /// Wakes the readers of the groups from `from` to before `to`, and those that wait for one between them.
+    #[total]
+    pub(crate) fn wake_between(&mut self, track: Id, from: u64, to: u64) {
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        if from < to {
+            'groups: for (_, id) in it.line.groups().range(from..to) {
+                if let Some(cached) = self.groups.get_mut(*id) {
+                    cached.group.wake(&mut self.woken);
+                }
+            }
+            it.line.wake_late(from, to, &mut self.woken);
+        }
+    }
+
+    /// A group isn't one of its track's any more. If it `came` and only went, those before it are as late as before.
+    #[total]
+    pub(crate) fn withdraw(&mut self, id: Id, came: bool) {
+        let Some(cached) = self.groups.get(id) else { return };
+        let (key, asked) = (cached.key, cached.asked);
+        let is_shown = cached.group.end() > 0 || !cached.group.is_open();
+        let track = cached.track;
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        let next = next_time(it, cached);
+        if came || asked { it.line.remove(key) } else { it.line.abandon(key, &mut self.woken) };
+        it.look_back(&mut self.woken);
+        it.came.release(key, next);
+        let from = match key.checked_sub(1) {
+            Some(last) => match at_or_before(it.line.groups(), &last) {
+                Some((key, _)) => Some(*key),
+                None => None,
+            },
+            None => None,
+        };
+        let to = match at_or_after(it.line.groups(), &key) {
+            Some((key, _)) => Some(*key),
+            None => None,
+        };
+        if asked {
+            it.came.trim(from, to);
+        } else if came && is_shown {
+            it.came.depart(key, from, to);
+        } else {
+            let below = it.came.fail(key, from, to);
+            self.wake_between(track, below, key);
+        }
+    }
+
+    /// The time. It never goes back. Wakes the readers that waited for long enough.
+    #[total]
+    pub fn advance(&mut self, now: u64) {
+        self.now = self.now.max(now);
+        if self.now < self.due {
+            return;
+        }
+        let mut due = u64::MAX;
+        'tracks: for slot in 0..self.tracks.slots() {
+            if let Some(track) = self.tracks.at(slot) {
+                due = due.min(self.wake_late(track, 0));
+            }
+        }
+        self.due = due;
+        if !self.line.is_empty() {
+            self.expire_stalled();
+        }
+    }
+
+    /// When `advance` has something to do next.
+    #[total]
+    pub fn due(&self) -> u64 {
+        self.due
+    }
+
+    /// Wakes a track's readers whose time is up, or that wait for frames as late as `media`, and gives up on late groups. Gives
+    /// when to look again.
+    #[total]
+    pub(crate) fn wake_late(&mut self, track: Id, media: u64) -> u64 {
+        let now = Moment { wall: self.now, media };
+        let Some(it) = self.tracks.get_mut(track) else { return u64::MAX };
+        if !it.due.is_due(now) {
+            return it.due.wall;
+        }
+        let mut due = it.line.expire(now, it.grace, &mut self.woken);
+        'groups: for (_, id) in it.line.groups().iter() {
+            if let Some(cached) = self.groups.get_mut(*id) {
+                due = due.min(cached.group.expire(now, &mut self.woken));
+            }
+        }
+        it.due = due;
+        self.bill_gaps(track);
+        due.wall
+    }
+}
+
+/// The first time at which a group after this one may start.
+#[total]
+fn next_time(track: &Track, cached: &Cached) -> u64 {
+    let next = cached.group.next();
+    // One that ended without a frame started where its key says.
+    if cached.group.started().is_none() && track.came.is_bound(cached.key) { next.max(cached.key.saturating_add(1)) } else { next }
+}

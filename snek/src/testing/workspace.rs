@@ -16,8 +16,14 @@ mod test;
 pub const TRANSLATOR: &str = "mir2rs";
 
 /// What the tests of `mir2rs` itself read of the crates, some of it while they run.
-const READ_BY_TRANSLATOR: [&str; 4] = [
+const READ_BY_TRANSLATOR: [&str; 10] = [
     "rattle/boundary/mir/interface.txt",
+    "rattle/loudness/mir/interface.txt",
+    "rattle/loudness/mir/program.sha256",
+    "rattle/loudness/snek.toml",
+    "rattle/rbsp/mir/interface.txt",
+    "rattle/rbsp/mir/program.sha256",
+    "rattle/rbsp/snek.toml",
     "rattle/slab/mir/interface.txt",
     "rattle/slab/mir/program.sha256",
     "rattle/slab/snek.toml",
@@ -82,6 +88,8 @@ pub struct Workspace {
     files: BTreeSet<String>,
     /// The folder in rattle/ of each generated crate.
     programs: BTreeMap<String, String>,
+    /// The recorded answers of each of those, and of the libraries that it has the Rust of.
+    answers: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// A crate with all below it.
@@ -123,11 +131,17 @@ impl Workspace {
         }
         let nodes = metadata.resolve.nodes.into_iter();
         // One that isn't in the workspace has no Rust to test.
-        let programs = manifest
-            .programs()
-            .filter(|it| members.contains_key(it.0))
-            .map(|(name, folder)| (name.to_owned(), format!("rattle/{folder}")))
-            .collect();
+        let (mut programs, mut answers) = (BTreeMap::new(), BTreeMap::new());
+        for (name, folder) in manifest.programs() {
+            if members.contains_key(name) {
+                let recorded = manifest.answers(folder);
+                answers.insert(
+                    name.to_owned(),
+                    recorded.map_err(|it| Error(format!("{it}")))?,
+                );
+                programs.insert(name.to_owned(), format!("rattle/{folder}"));
+            }
+        }
         Ok(Workspace {
             names,
             nodes: nodes.map(|it| (it.id.clone(), it)).collect(),
@@ -136,6 +150,7 @@ impl Workspace {
             folders,
             files,
             programs,
+            answers,
         })
     }
 
@@ -246,6 +261,8 @@ impl Workspace {
             }
             if let Some(program) = self.programs.get(&it) {
                 found.extend(self.recorded(program));
+                let answers = self.answers.get(&it).into_iter().flatten();
+                found.extend(answers.filter(|it| self.files.contains(*it)).cloned());
                 // These are between what `mir2rs` writes and what a build has.
                 let between = [
                     "generated/build.rs",

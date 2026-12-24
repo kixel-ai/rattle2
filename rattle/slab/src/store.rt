@@ -1,5 +1,11 @@
-//! Bytes in slabs of one size. Each slab has a published front, which nobody changes while anyone holds a part of it, and
+//! Bytes in slabs, of one size unless `set_size` changes it. Each slab has a published front, which nobody changes while anyone holds a part of it, and
 //! a writable rest. One owner has the store by `&mut`, so there is no lock and no atomic.
+
+ghost { from Rattle.core.specs.Unsafe.Layout use shape };
+ghost { from native.List use replicate };
+
+use core::operations::addr;
+use std::alloc::{Layout, alloc_zeroed};
 
 /// Some bytes of a slab. It can't be copied, so none is given back twice. A lost one only keeps its slab from being used
 /// again, and the contracts count those.
@@ -42,12 +48,41 @@ struct Slab {
     ghost narrow: { length bytes < 2 ^ 32 },
 }
 
+/// So many zeros, or `None` if there is no memory. `Vec::zeroed` would abort then, and `try_resize` would copy them all in.
+#[total]
+fn zeros(size: usize) -> Option<Vec<u8>>
+    ensures zeros { (bytes : _) → result ≡ Some bytes → bytes ≡ replicate size 0 }
+    ensures len { (bytes : _) → result ≡ Some bytes → length bytes ≡ size }
+{
+    let layout = Layout::from_size_align(size, 1).ok()?;
+    let bytes = zeroed(size, layout);
+    if bytes.len() == size { Some(bytes) } else { None }
+}
+
+/// The same, but empty if there is no memory. The allocator promises the zeros, and this is proved by hand.
+#[total]
+fn zeroed(size: usize, layout: Layout) -> Vec<u8>
+    requires { (layout ≡ shape size 1) × 2 * size < 2 ^ usize_bits }
+    ensures { (result ≡ replicate size 0) ⊎ (result ≡ []) }
+{
+    unsafe {
+        let block = alloc_zeroed(layout);
+        if addr(block) == 0 {
+            return Vec::new();
+        }
+        Vec::from_raw_parts(block, size, size)
+    }
+}
+
 impl Slab {
+    /// `None` if there is no memory for it.
     #[total]
-    fn new(size: u32) -> Slab
-        ensures { (length result.bytes ≡ size) × (result.published ≡ 0) × (result.readers ≡ 0) }
+    fn new(size: u32) -> Option<Slab>
+        ensures {
+            (slab : _) → result ≡ Some slab → (slab.bytes ≡ replicate size 0) × (slab.published ≡ 0) × (slab.readers ≡ 0)
+        }
     {
-        Slab { bytes: Vec::zeroed(size as usize), published: 0, readers: 0 }
+        Some(Slab { bytes: zeros(size as usize)?, published: 0, readers: 0 })
     }
 
     #[total]
@@ -105,35 +140,78 @@ pub struct StreamSlab {
     limit: u32,
     /// How many slabs have readers.
     in_use: u32,
+    /// The bytes that all slabs take.
+    heap: u64,
+    /// Whether the last `None` was for memory.
+    is_short: bool,
+    ghost counted: { in_use ≡ specs.in_use slabs },
+    ghost few: { length slabs < 2 ^ 32 },
 }
 
 impl StreamSlab {
     /// Slabs of `size` bytes, of which at most `limit` have readers. It allocates none until it is written to.
     #[total]
     pub fn new(size: u32, limit: u32) -> StreamSlab
-        ensures { result.slabs ≡ [] }
+        ensures { (result.slabs ≡ []) × (result.size ≡ size) × (result.limit ≡ limit) }
     {
-        StreamSlab { slabs: Vec::new(), free: Vec::new(), stream: None, small: None, tail: None, size, limit, in_use: 0 }
+        StreamSlab { slabs: Vec::new(), free: Vec::new(), stream: None, small: None, tail: None, size, limit, in_use: 0, heap: 0, is_short: false }
     }
 
-    /// Bytes on the heap for payload: exactly the slabs.
+    /// Bytes on the heap for payload: the slabs.
     #[total]
     pub fn allocated(&self) -> u64 {
-        let mut all: u64 = 0;
-        'slabs: for slab in self.slabs.iter() {
-            all = all.saturating_add(slab.bytes.len() as u64);
-        }
-        all
+        self.heap
     }
 
     /// Whether `append_whole` can ever take so many bytes.
     #[total]
-    pub fn fits(&self, len: usize) -> bool {
+    pub fn fits(&self, len: usize) -> bool
+        ensures { (result ≡ true) ↔ (len ≤ self.now.size) }
+        ensures narrow { (self.now.size < 2 ^ 32) × (self.now.limit < 2 ^ 32) }
+    {
         len <= self.size as usize
     }
 
+    /// How large a new slab is.
     #[total]
-    pub(crate) fn in_use(&self) -> u32 {
+    pub fn size(&self) -> u32
+        ensures { result ≡ self.now.size }
+    {
+        self.size
+    }
+
+    /// How many slabs may have readers.
+    #[total]
+    pub fn limit(&self) -> u32
+        ensures { result ≡ self.now.limit }
+    {
+        self.limit
+    }
+
+    /// Whether the last write that got no slab got none because there was no memory for it.
+    #[total]
+    pub fn is_short(&self) -> bool
+        ensures { result ≡ self.now.is_short }
+    {
+        self.is_short
+    }
+
+    /// Whether `append` has room for a byte. Once there was no memory for a slab, only trying again tells if there is some.
+    #[total]
+    pub fn has_room(&self) -> bool {
+        if self.in_use < self.limit && !self.is_short {
+            return true;
+        }
+        let Some(index) = self.stream else { return false };
+        let Some(slab) = self.slabs.get(index as usize) else { return false };
+        (slab.readers > 0 || self.in_use < self.limit) && slab.room() > 0 && slab.readers < u32::MAX
+    }
+
+    /// How many slabs have readers.
+    #[total]
+    pub fn in_use(&self) -> u32
+        ensures { result ≡ self.now.in_use }
+    {
         self.in_use
     }
 
@@ -147,6 +225,15 @@ impl StreamSlab {
         ensures { self.new.slabs ≡ self.old.slabs }
     {
         self.limit = limit;
+    }
+
+    /// How large each slab is that `append` or `append_whole` opens from now on. One that is there stays as large as it is, and
+    /// is used again if it is large enough.
+    #[total]
+    pub fn set_size(&mut self, size: u32)
+        ensures { self.new.slabs ≡ self.old.slabs }
+    {
+        self.size = size;
     }
 
     /// Publishes the front of `bytes`, as much as fits in one slab. `None` if there is no room for a single byte.
@@ -177,6 +264,11 @@ impl StreamSlab {
                 | None ↦ specs.Follows self.old.slabs [] self.new.slabs
             ]
         }
+        ensures all { (piece : _) → result ≡ Some piece → piece.len ≡ length bytes.now }
+        ensures refuses {
+            result ≡ None → (self.old.size < length bytes.now) ⊎ (self.old.limit ≤ self.old.in_use) ⊎ (self.new.is_short ≡ true)
+        }
+        ensures bounds { specs.SameBounds self.old self.new }
     {
         let slab = self.writable(Lane::Small, bytes.len())?;
         Some(self.write(slab, bytes))
@@ -216,6 +308,7 @@ impl StreamSlab {
                 | None ↦ specs.Held self.now.slabs piece.now → ⊥
             ]
         }
+        ensures all { (bytes : _) → result ≡ Some bytes → length bytes.now ≡ piece.now.len }
     {
         let slab = self.slabs.get(piece.slab as usize)?;
         let start = piece.offset as usize;
@@ -279,6 +372,7 @@ impl StreamSlab {
             (lost others : _) → specs.Accounts self.old.slabs lost (piece ∷ others)
             → specs.Accounts self.new.slabs lost others × specs.Unmoved self.old.slabs self.new.slabs others
         }
+        ensures bounds { specs.SameBounds self.old self.new }
     {
         let SliceRef { slab: index, offset: _, len: _ } = piece;
         let Some(slab) = self.slabs.get_mut(index as usize) else { return };
@@ -291,7 +385,7 @@ impl StreamSlab {
         self.in_use = self.in_use.saturating_sub(1);
         self.forget_tail(index);
         if self.stream != Some(index) && self.small != Some(index) {
-            self.free.push(index);
+            let _ = self.free.try_push(index);
         }
     }
 
@@ -323,8 +417,9 @@ impl StreamSlab {
     #[total]
     fn forget_tail(&mut self, index: u32)
         ensures slabs { self.new.slabs ≡ self.old.slabs }
-        ensures size { self.new.size ≡ self.old.size }
         ensures free { self.new.free ≡ self.old.free }
+        ensures bounds { specs.SameBounds self.old self.new }
+        ensures in_use { self.new.in_use ≡ self.old.in_use }
     {
         if let Some(tail) = self.tail {
             if tail.slab == index {
@@ -372,7 +467,7 @@ impl StreamSlab {
         Some(SliceRef { slab: index, offset, len: count })
     }
 
-    /// Frees the bytes of each slab that nobody reads.
+    /// Frees the bytes of each slab that nobody reads. It also finds those that `free` had no memory for.
     #[total]
     pub fn trim(&mut self)
         ensures { specs.Follows self.old.slabs [] self.new.slabs }
@@ -380,7 +475,7 @@ impl StreamSlab {
         self.free = Vec::new();
         'slabs: for index in 0..u32::try_from(self.slabs.len()).unwrap_or(u32::MAX) {
             if self.discard(index) {
-                self.free.push(index);
+                let _ = self.free.try_push(index);
             }
         }
     }
@@ -394,6 +489,7 @@ impl StreamSlab {
         if slab.readers != 0 {
             return false;
         }
+        self.heap = self.heap.saturating_sub(slab.bytes.len() as u64);
         slab.bytes = Vec::new();
         slab.published = 0;
         self.leave(index);
@@ -404,8 +500,9 @@ impl StreamSlab {
     #[total]
     fn leave(&mut self, index: u32)
         ensures slabs { self.new.slabs ≡ self.old.slabs }
-        ensures size { self.new.size ≡ self.old.size }
         ensures free { self.new.free ≡ self.old.free }
+        ensures bounds { specs.SameBounds self.old self.new }
+        ensures in_use { self.new.in_use ≡ self.old.in_use }
     {
         if self.stream == Some(index) {
             self.stream = None;
@@ -425,6 +522,7 @@ impl StreamSlab {
         ensures enough {
             (need : ℕ) → specs.Ready self.old.slabs index need → need ≤ length bytes.now → need ≤ result.len
         }
+        ensures bounds { specs.SameBounds self.old self.new }
     {
         let slab = &mut self.slabs[index as usize];
         let offset = slab.published as u32;
@@ -441,6 +539,10 @@ impl StreamSlab {
     fn writable(&mut self, lane: Lane, need: usize) -> Option<u32>
         ensures keeps { specs.Follows self.old.slabs [] self.new.slabs }
         ensures ready { (index : ℕ) → result ≡ Some index → specs.Ready self.new.slabs index need }
+        ensures bounds { specs.SameBounds self.old self.new }
+        ensures refuses {
+            result ≡ None → (self.old.size < need) ⊎ (self.old.limit ≤ self.old.in_use) ⊎ (self.new.is_short ≡ true)
+        }
     {
         let current = match lane {
             Lane::Stream => self.stream,
@@ -464,11 +566,19 @@ impl StreamSlab {
     fn open(&mut self, lane: Lane, need: usize) -> Option<u32>
         ensures keeps { specs.Follows self.old.slabs [] self.new.slabs }
         ensures ready { (index : ℕ) → result ≡ Some index → specs.Ready self.new.slabs index need }
+        ensures bounds { specs.SameBounds self.old self.new }
+        ensures refuses {
+            result ≡ None → (self.old.size < need) ⊎ (self.old.limit ≤ self.old.in_use) ⊎ (self.new.is_short ≡ true)
+        }
     {
-        if need > self.size as usize {
+        self.is_short = false;
+        if need > self.size as usize || self.in_use >= self.limit {
             return None;
         }
-        let index = self.vacant()?;
+        let Some(index) = self.vacant() else {
+            self.is_short = true;
+            return None;
+        };
         match lane {
             Lane::Stream => self.stream = Some(index),
             Lane::Small => self.small = Some(index),
@@ -476,25 +586,22 @@ impl StreamSlab {
         Some(index)
     }
 
-    /// An empty slab: one that was used, or a new one. `None` if as many as may be have readers.
+    /// An empty slab: one that was used, or a new one. `None` if there is no memory for it, or no number.
     #[total]
     fn vacant(&mut self) -> Option<u32>
         ensures keeps { specs.Follows self.old.slabs [] self.new.slabs }
         ensures ready { (index : ℕ) → result ≡ Some index → specs.Ready self.new.slabs index self.old.size }
-        ensures size { self.new.size ≡ self.old.size }
+        ensures bounds { specs.SameBounds self.old self.new }
     {
-        if self.in_use >= self.limit {
-            return None;
-        }
         if let Some(index) = self.reuse() {
             return Some(index);
         }
         // A lane may have one that nobody reads.
         if let Some(index) = self.stream {
-            self.free.push(index);
+            let _ = self.free.try_push(index);
         }
         if let Some(index) = self.small {
-            self.free.push(index);
+            let _ = self.free.try_push(index);
         }
         if let Some(index) = self.reuse() {
             return Some(index);
@@ -503,7 +610,9 @@ impl StreamSlab {
         if index >= u32::MAX as usize {
             return None;
         }
-        self.slabs.push(Slab::new(self.size));
+        let slab = Slab::new(self.size)?;
+        self.slabs.try_push(slab).ok()?;
+        self.heap = self.heap.saturating_add(self.size as u64);
         Some(index as u32)
     }
 
@@ -511,11 +620,16 @@ impl StreamSlab {
     fn reuse(&mut self) -> Option<u32>
         ensures keeps { specs.Follows self.old.slabs [] self.new.slabs }
         ensures ready { (index : ℕ) → result ≡ Some index → specs.Ready self.new.slabs index self.old.size }
-        ensures size { self.new.size ≡ self.old.size }
+        ensures bounds { specs.SameBounds self.old self.new }
     {
         'reuse: while let Some(index) = self.free.pop() {
             if self.empty(index) {
                 return Some(index);
+            }
+            if let Some(Slab { readers: 0, .. }) = self.slabs.get(index as usize) {
+                // There was no memory for its bytes. There may be some for a later call.
+                let _ = self.free.try_push(index);
+                return None;
             }
         }
         None
@@ -526,7 +640,7 @@ impl StreamSlab {
     fn empty(&mut self, index: u32) -> bool
         ensures keeps { specs.Follows self.old.slabs [] self.new.slabs }
         ensures ready { result ≡ true → specs.Ready self.new.slabs index self.old.size }
-        ensures size { self.new.size ≡ self.old.size }
+        ensures bounds { specs.SameBounds self.old self.new }
         ensures free { self.new.free ≡ self.old.free }
     {
         let size = self.size as usize;
@@ -535,7 +649,9 @@ impl StreamSlab {
             return false;
         }
         if slab.bytes.len() < size {
-            slab.bytes = Vec::zeroed(size);
+            let Some(bytes) = zeros(size) else { return false };
+            self.heap = self.heap.saturating_sub(slab.bytes.len() as u64).saturating_add(size as u64);
+            slab.bytes = bytes;
         }
         slab.published = 0;
         self.leave(index);

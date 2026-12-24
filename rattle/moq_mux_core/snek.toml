@@ -1,7 +1,10 @@
-deps = ["rangemap", "record"]
+deps = ["rangemap", "rbsp", "record"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
+# Whether each export that reaches a vector is compiled a second time for AVX2 and FMA, with all that it calls. A program then
+# picks one as it runs. Only the search for start codes reaches one.
+avx2 = true
 # What safe Rust can call.
 exports = [
   "moq_mux_core::annexb::after_start_code",
@@ -114,5 +117,5 @@ count = 4000000
 "rs/moq-mux/src/codec/av1/split.rs" = "b21dd84a112e41b89ab057d42e93a5d501f1955d"
 "rs/moq-mux/src/container/fmp4/edit.rs" = "9084f8068066b6fa8d0986122fbd55c97065d031"
 "rs/moq-mux/src/container/fmp4/metadata.rs" = "d21da1503724ad09efef5b119ba8ff76e52778b8"
-"rs/moq-mux/src/container/fmp4/mod.rs" = "9562c65d484b3deb17927e1871e7d51a1d4f812c"
+"rs/moq-mux/src/container/fmp4/mod.rs" = "29b022acc3daed574e1c365905b46566b594606a"
 "rs/moq-mux/src/container/fmp4/sample.rs" = "5f18533c9957004f95cb8d0c8815aff79712c649"

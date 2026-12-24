@@ -1,0 +1,113 @@
+//! How large a frame header says that its picture is (5.9.2 up to `frame_size`).
+
+use rbsp::bits::BitReader;
+
+use crate::error::Error;
+use crate::obu::ObuHeader;
+use crate::sequence::SequenceHeader;
+
+const KEY_FRAME: u32 = 0;
+const INTRA_ONLY_FRAME: u32 = 2;
+/// Each frame says whether it uses a tool.
+const SELECT: u8 = 2;
+
+/// The size of an intra frame, whose header is in this unit: its own, or else the sequence's. It's the one after superres.
+///
+/// `None` if the header isn't all there, or if the frame has its size from another one.
+pub fn intra_size(sequence: &SequenceHeader, unit: &[u8]) -> Option<(u32, u32)>
+    requires { specs.SequenceWithin sequence.now }
+    ensures { (w h : ℕ) → result ≡ Some (w, h) → (1 ≤ w) × (1 ≤ h) }
+{
+    match read(sequence, unit) {
+        Ok(size) => size,
+        Err(_) => None,
+    }
+}
+
+fn read(sequence: &SequenceHeader, unit: &[u8]) -> Result<Option<(u32, u32)>, Error>
+    requires { specs.SequenceWithin sequence.now }
+    ensures { (w h : ℕ) → result ≡ Ok (Some (w, h)) → (1 ≤ w) × (1 ≤ h) }
+{
+    let mut r = BitReader::new(unit)?;
+    let obu = ObuHeader::read(&mut r)?;
+    let reduced = sequence.reduced_still_picture_header;
+    // `show_existing_frame`.
+    if !reduced && r.flag()? {
+        return Ok(None);
+    }
+    let mut is_shown_key = true;
+    let mut is_resilient = true;
+    if !reduced {
+        let frame_type = r.bits(2)?;
+        let is_shown = r.flag()?;
+        if is_shown {
+            skip_presentation_time(&mut r, sequence)?;
+        } else {
+            // `showable_frame`.
+            r.skip(1)?;
+        }
+        if frame_type != KEY_FRAME && frame_type != INTRA_ONLY_FRAME {
+            return Ok(None);
+        }
+        is_shown_key = frame_type == KEY_FRAME && is_shown;
+        is_resilient = is_shown_key || r.flag()?;
+    }
+    // `disable_cdf_update`.
+    r.skip(1)?;
+    let tools = sequence.inter.force_screen_content_tools;
+    let is_screen = if tools == SELECT { r.flag()? } else { tools == 1 };
+    if is_screen && sequence.inter.force_integer_mv == SELECT {
+        r.skip(1)?;
+    }
+    if let Some(ids) = &sequence.frame_ids {
+        // `current_frame_id`.
+        r.skip(ids.delta_length as u32 + ids.additional_length as u32)?;
+    }
+    // `frame_size_override_flag`.
+    let has_size = !reduced && r.flag()?;
+    let order_hint = sequence.inter.order_hint_bits as u32;
+    r.skip(order_hint)?;
+    skip_removal_times(&mut r, sequence, &obu)?;
+    // A shown key frame refreshes every slot. Any other one says which.
+    if !is_shown_key && r.bits(8)? != 0xff && is_resilient {
+        // `ref_order_hint` of each, of no bits without order hints.
+        r.skip(8 * order_hint)?;
+    }
+    if !has_size {
+        return Ok(Some((sequence.max_frame_width, sequence.max_frame_height)));
+    }
+    Ok(Some((r.bits(sequence.frame_width_bits as u32)? + 1, r.bits(sequence.frame_height_bits as u32)? + 1)))
+}
+
+/// `temporal_point_info`, which a shown frame has unless pictures come at a fixed rate.
+fn skip_presentation_time(r: &mut BitReader<'_>, sequence: &SequenceHeader) -> Result<(), Error> {
+    let is_even = match &sequence.timing {
+        Some(timing) => timing.num_ticks_per_picture.is_some(),
+        None => false,
+    };
+    if let Some(model) = &sequence.decoder_model {
+        if !is_even {
+            r.skip(model.frame_presentation_time_length as u32)?;
+        }
+    }
+    Ok(())
+}
+
+/// `buffer_removal_time` of each operating point that this frame is in.
+fn skip_removal_times(r: &mut BitReader<'_>, sequence: &SequenceHeader, obu: &ObuHeader) -> Result<(), Error> {
+    let Some(model) = &sequence.decoder_model else { return Ok(()) };
+    if !r.flag()? {
+        return Ok(());
+    }
+    let (temporal, spatial) = match &obu.extension {
+        Some(it) => (it.temporal_id % 8, it.spatial_id % 4),
+        None => (0, 0),
+    };
+    'points: for point in sequence.operating_points.iter() {
+        let is_in = point.idc == 0 || (point.idc >> temporal) % 2 == 1 && (point.idc >> (spatial + 8)) % 2 == 1;
+        if point.parameters.is_some() && is_in {
+            r.skip(model.buffer_removal_time_length as u32)?;
+        }
+    }
+    Ok(())
+}

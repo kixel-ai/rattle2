@@ -3,9 +3,9 @@
 use crate::wire::VERSION;
 use moq_coding::StreamError;
 use moq_coding::coding::{DecodeError, Decoder};
-use moq_track::engine::{Engine, Taken};
+use track_engine::engine::{Engine, Taken};
 use session_parts::inbox::Inbox;
-use track_parts::table::Id;
+use track_ledger::table::Id;
 
 /// Where the stream is.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -14,6 +14,8 @@ enum At {
     Frame,
     /// So many bytes of a frame are missing.
     Body(u64),
+    /// Before the end of a frame without bytes, which found no room.
+    Empty,
     /// Before how far the group reaches.
     Span,
     /// After that.
@@ -89,9 +91,13 @@ impl GroupIn {
         self.group.is_some()
     }
 
-    /// Writes what came into the engine.
-    pub fn hear(&mut self, engine: &mut Engine, inbox: &mut Inbox, bytes: &[u8]) -> Result<(), Broken> {
+    /// Writes what came into the engine. Gives how many bytes are left once that has no room, and then [`GroupIn::waits`] says
+    /// when to go on.
+    pub fn hear(&mut self, engine: &mut Engine, inbox: &mut Inbox, bytes: &[u8]) -> Result<usize, Broken> {
         let mut rest = bytes;
+        if self.at == At::Empty && !self.end_empty(engine)? {
+            return Ok(rest.len());
+        }
         let mut left = bytes.len();
         // Each round takes a byte at least.
         'rest: while left > 0 && !rest.is_empty() {
@@ -104,9 +110,8 @@ impl GroupIn {
                         None => {}
                         // Each group has a frame.
                         Some(0) => if self.has_frames { self.at = At::Span } else { return Err(Broken::Track) },
-                        Some(1) => {
-                            self.write(engine, &[], true)?;
-                            self.has_frames = true;
+                        Some(1) => if !self.end_empty(engine)? {
+                            return Ok(rest.len());
                         }
                         Some(record) => self.at = At::Body(record - 1),
                     }
@@ -115,8 +120,12 @@ impl GroupIn {
                     let count = usize::try_from(len).map_or(rest.len(), |len| len.min(rest.len()));
                     let (body, more) = rest.split_at(count);
                     rest = more;
-                    let len = len.saturating_sub(count as u64);
-                    self.write(engine, body, len == 0)?;
+                    let taken = self.write(engine, body, len.saturating_sub(count as u64))?;
+                    let len = len.saturating_sub(taken as u64);
+                    if taken < count {
+                        self.at = At::Body(len);
+                        return Ok((count - taken).saturating_add(rest.len()));
+                    }
                     self.has_frames = self.has_frames || len == 0;
                     self.at = if len == 0 { At::Frame } else { At::Body(len) };
                 }
@@ -129,17 +138,47 @@ impl GroupIn {
                     }
                 }
                 At::Over => return Err(Broken::Track),
+                // It ended above.
+                At::Empty => return Err(Broken::Group(StreamError::Internal)),
             }
         }
-        Ok(())
+        Ok(0)
     }
 
-    fn write(&mut self, engine: &mut Engine, bytes: &[u8], last: bool) -> Result<(), Broken> {
+    /// Ends a frame without bytes. False if there is no room for that.
+    fn end_empty(&mut self, engine: &mut Engine) -> Result<bool, Broken> {
+        self.at = At::Empty;
         let Some(group) = self.group else { return Err(Broken::Group(StreamError::Internal)) };
-        match engine.write(group, bytes, last) {
-            Some(Taken::All) => Ok(()),
-            // The engine doesn't say when it has room again.
-            Some(Taken::Part(_)) => Err(Broken::Group(StreamError::Evicted)),
+        match engine.write(group, &[], 0) {
+            Some(Taken::All) => {
+                self.at = At::Frame;
+                self.has_frames = true;
+                Ok(true)
+            }
+            Some(Taken::Part(_)) => Ok(false),
+            None => Err(Broken::Group(StreamError::Evicted)),
+        }
+    }
+
+    /// Whether the engine has no room for what came. Then `waker` comes out of it once `hear` may go on.
+    pub fn waits(&self, engine: &mut Engine, waker: u64) -> bool {
+        match self.group {
+            Some(group) => engine.hold(group, 0, u64::MAX, waker),
+            None => false,
+        }
+    }
+
+    /// Whether it has something to write also if no more bytes come.
+    pub fn is_owing(&self) -> bool {
+        self.at == At::Empty && !self.is_finished
+    }
+
+    /// Gives how many bytes the engine took.
+    fn write(&mut self, engine: &mut Engine, bytes: &[u8], left: u64) -> Result<usize, Broken> {
+        let Some(group) = self.group else { return Err(Broken::Group(StreamError::Internal)) };
+        match engine.write(group, bytes, left) {
+            Some(Taken::All) => Ok(bytes.len()),
+            Some(Taken::Part(count)) => Ok(count),
             None => Err(Broken::Group(StreamError::Evicted)),
         }
     }

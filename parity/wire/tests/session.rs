@@ -1,232 +1,36 @@
 //! Has each half of `rattle/moq_session` talk with moq-net's own session over moq-net's in-memory transport.
 
+#[path = "session/announce.rs"]
+mod announce;
 #[path = "session/control.rs"]
 mod control;
 #[path = "../src/driver.rs"]
 mod driver;
+#[path = "session/tracks.rs"]
+mod tracks;
 
+mod common;
+
+mod port {
+    pub use moq_session::{Endpoint, Event, Reader, Step, Stream, Track};
+    pub const VERSION: &str = "moq-lite-07";
+    /// moq-net shows a reader that the other end said where a group ends.
+    pub const SAYS_END: bool = true;
+
+    /// `is_client` says that ours dials.
+    pub fn endpoint(_is_client: bool) -> Endpoint {
+        Endpoint::new(1 << 22, 4096, 1024)
+    }
+}
+
+use common::*;
 use driver::{Driver, Outcome};
-use moq_net::frame::Frame;
 use moq_net::track::{Range, Subscription};
-use moq_net::transport::memory;
-use moq_net::{Client, Error, Server, Session, StreamError, Version, origin, track};
-use moq_session::{Endpoint, Reader, Start, Step, Track};
-use std::future::poll_fn;
-use std::task::Poll;
-use std::time::Duration;
+use moq_net::{Error, StreamError, track};
+use moq_session::{Identity, Info, Start};
 
-/// Long enough for any host. Nothing here waits for time to pass.
-const TIMEOUT: Duration = Duration::from_secs(20);
-
-fn run(test: impl Future<Output = ()>) {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    runtime.block_on(async {
-        tokio::time::timeout(TIMEOUT, test)
-            .await
-            .expect("somebody waits for nothing")
-    });
-}
-
-/// A producer that a session serves, or fills.
-fn origin() -> origin::Producer {
-    let (producer, driver) = origin::Producer::new(origin::Config::default());
-    tokio::spawn(moq_net::clock::run(driver));
-    producer
-}
-
-/// moq-net at one end, which dials or accepts, and ours at the other. A stream holds `room` bytes.
-async fn connect(
-    publish: Option<&origin::Producer>,
-    is_client: bool,
-    room: usize,
-) -> (Session, Driver) {
-    let version: Version = "moq-lite-07".parse().unwrap();
-    let mut config = memory::Config::default();
-    config.protocol = Some(version.alpn().to_string());
-    config.stream_buffer = room;
-    let (theirs, ours) = memory::pair(config);
-    let mut driver = Driver::new(Endpoint::new(1 << 22, 4096, 1024), ours);
-    let now = kio::clock::now();
-    let connecting = async {
-        if is_client {
-            let mut client = Client::new().with_versions(version.into());
-            if let Some(it) = publish {
-                client = client.with_publisher(it.consume());
-            }
-            client.connect(now, theirs).await.unwrap()
-        } else {
-            let mut server = Server::new().with_versions(version.into());
-            if let Some(it) = publish {
-                server = server.with_publisher(it.consume());
-            }
-            server.accept(now, theirs).await.unwrap()
-        }
-    };
-    let mut connecting = std::pin::pin!(connecting);
-    let (session, theirs) = poll_fn(|cx| {
-        driver.poll(cx);
-        connecting.as_mut().poll(cx)
-    })
-    .await;
-    tokio::spawn(moq_net::clock::run(theirs));
-    (session, driver)
-}
-
-/// Drives our end until `done` gives something.
-async fn until<T>(driver: &mut Driver, mut done: impl FnMut(&mut Driver) -> Option<T>) -> T {
-    poll_fn(|cx| {
-        driver.poll(cx);
-        match done(driver) {
-            Some(it) => Poll::Ready(it),
-            None => {
-                // It may have asked for more.
-                driver.poll(cx);
-                Poll::Pending
-            }
-        }
-    })
-    .await
-}
-
-/// The same while moq-net's end does something.
-async fn during<T>(driver: &mut Driver, theirs: impl Future<Output = T>) -> T {
-    let mut theirs = std::pin::pin!(theirs);
-    poll_fn(|cx| {
-        driver.poll(cx);
-        theirs.as_mut().poll(cx)
-    })
-    .await
-}
-
-/// The frames of a group. One is longer than a slab, a pipe or the room of a stream, and one is empty.
-fn frames(key: u64) -> Vec<Vec<u8>> {
-    [3, 0, 1 + key as usize * 700, 20_000]
-        .map(|len| (0..len).map(|it| (it as u64 * 7 + key) as u8).collect())
-        .to_vec()
-}
-
-fn write_theirs(track: &track::Producer, key: u64) {
-    let time = moq_net::Timestamp::unscaled(key);
-    let mut frames = frames(key).into_iter();
-    let first = Frame::new(time, frames.next().unwrap());
-    let mut group = track.append_group(first).unwrap();
-    for frame in frames {
-        group.write_frame(Frame::new(time, frame)).unwrap();
-    }
-    if is_whole(key) {
-        group.finish_at(key + 1).unwrap();
-    } else {
-        group.finish().unwrap();
-    }
-}
-
-fn small(key: u64) -> Vec<Vec<u8>> {
-    vec![key.to_le_bytes().to_vec()]
-}
-
-fn write_small(track: &track::Producer, key: u64) {
-    let time = moq_net::Timestamp::unscaled(key);
-    let frame = Frame::new(time, small(key).remove(0));
-    let group = track.append_group(frame).unwrap();
-    if is_whole(key) {
-        group.finish_at(key + 1).unwrap();
-    } else {
-        group.finish().unwrap();
-    }
-}
-
-/// Whether moq-net says where the group ends. Most of its publishers don't.
-fn is_whole(key: u64) -> bool {
-    key % 2 == 0
-}
-
-fn write_ours(endpoint: &mut Endpoint, track: Track, key: u64) {
-    let group = endpoint.begin(track, key).unwrap();
-    for frame in frames(key) {
-        assert_eq!(endpoint.write(group, &frame, true), Some(frame.len()));
-    }
-    assert!(endpoint.finish(group));
-}
-
-/// Reads our engine, and checks every frame.
-struct Ours {
-    reader: Reader,
-    frames: Vec<Vec<u8>>,
-    frame: Vec<u8>,
-    /// The groups that ended.
-    groups: Vec<u64>,
-    /// The track has no more.
-    is_over: bool,
-    /// What each group has.
-    wanted: fn(u64) -> Vec<Vec<u8>>,
-}
-
-impl Ours {
-    fn new(endpoint: &mut Endpoint, track: Track) -> Ours {
-        Ours {
-            reader: endpoint.open_reader(track, Some(0)).unwrap(),
-            frames: Vec::new(),
-            frame: Vec::new(),
-            groups: Vec::new(),
-            is_over: false,
-            wanted: frames,
-        }
-    }
-
-    /// Reads all that is there.
-    fn read(&mut self, endpoint: &mut Endpoint) -> &[u64] {
-        loop {
-            let step = endpoint.poll(self.reader, 0);
-            match step {
-                Step::Wait => break,
-                Step::End => {
-                    self.is_over = true;
-                    break;
-                }
-                Step::Group(_) => self.frames.clear(),
-                Step::Chunk { last, .. } => {
-                    self.frame
-                        .extend_from_slice(endpoint.chunk(self.reader).unwrap());
-                    if last {
-                        self.frames.push(std::mem::take(&mut self.frame));
-                    }
-                }
-                Step::Finished(key) | Step::Cut(key) => {
-                    assert!(self.frames == (self.wanted)(key), "group {key}");
-                    assert_eq!(step == Step::Finished(key), is_whole(key), "group {key}");
-                    self.groups.push(key);
-                }
-                // The groups before its first.
-                Step::Lost => {}
-            }
-        }
-        &self.groups
-    }
-}
-
-async fn read_theirs(track: &mut track::Subscriber) -> Option<u64> {
-    let mut group = track.recv_group().await.unwrap()?;
-    let mut read = Vec::new();
-    while let Some(frame) = group.read_frame().await.unwrap() {
-        read.push(frame.payload.to_vec());
-    }
-    assert!(read == frames(group.start), "group {}", group.start);
-    assert!(group.end().is_some(), "group {} isn't whole", group.start);
-    Some(group.start)
-}
-
-/// An origin of moq-net's with one track.
-fn published() -> (origin::Producer, origin::Route, track::Producer) {
-    let origin = origin();
-    let route = origin.route("a/b", origin::RouteOptions::hidden()).unwrap();
-    // By default it drops a group as soon as there is a newer one.
-    let info = track::Info::default().with_max_age(None);
-    let track = route.broadcast().create_track("video", info).unwrap();
-    route.announce().unwrap();
-    (origin, route, track)
+fn named(text: &str) -> Identity {
+    Identity::named(text).unwrap()
 }
 
 #[test]
@@ -242,7 +46,7 @@ fn we_get_their_track() {
             let mut reader = Ours::new(&mut driver.endpoint, sink);
             driver
                 .endpoint
-                .subscribe("a/b", "video", Start::Oldest, None, 0, sink)
+                .subscribe("a/b", None, "video", Start::Oldest, None, 0, sink)
                 .unwrap();
             until(&mut driver, |it| {
                 (reader.read(&mut it.endpoint).len() == 2).then_some(())
@@ -275,7 +79,7 @@ fn we_get_their_backlog() {
         reader.wanted = small;
         driver
             .endpoint
-            .subscribe("a/b", "video", Start::Oldest, None, 0, sink)
+            .subscribe("a/b", None, "video", Start::Oldest, None, 0, sink)
             .unwrap();
         let _finished = track.finish().unwrap();
         let outcome = until(&mut driver, |it| {
@@ -306,7 +110,7 @@ fn we_join_their_live_edge() {
         let mut reader = Ours::new(&mut driver.endpoint, sink);
         driver
             .endpoint
-            .subscribe("a/b", "video", Start::Newest(None), None, 0, sink)
+            .subscribe("a/b", None, "video", Start::Newest(None), None, 0, sink)
             .unwrap();
         let first = until(&mut driver, |it| {
             reader.read(&mut it.endpoint).first().copied()
@@ -326,7 +130,7 @@ fn they_refuse_what_they_have_not() {
             let sink = driver.endpoint.open_track().unwrap();
             driver
                 .endpoint
-                .subscribe(broadcast, name, Start::Oldest, None, 0, sink)
+                .subscribe(broadcast, None, name, Start::Oldest, None, 0, sink)
                 .unwrap();
             let outcome = until(&mut driver, |it| it.outcome.take()).await;
             assert_eq!((outcome, driver.closed), (Outcome::Refused(code), None));
@@ -345,7 +149,7 @@ fn they_hear_an_update_and_an_unsubscribe() {
         let mut reader = Ours::new(&mut driver.endpoint, sink);
         let stream = driver
             .endpoint
-            .subscribe("a/b", "video", Start::Oldest, None, 0, sink)
+            .subscribe("a/b", None, "video", Start::Oldest, None, 0, sink)
             .unwrap();
         until(&mut driver, |it| {
             (reader.read(&mut it.endpoint) == [0]).then_some(())
@@ -364,7 +168,7 @@ fn they_hear_an_update_and_an_unsubscribe() {
         let mut reader = Ours::new(&mut driver.endpoint, sink);
         let stream = driver
             .endpoint
-            .subscribe("a/b", "video", Start::At(4), None, 0, sink)
+            .subscribe("a/b", None, "video", Start::At(4), None, 0, sink)
             .unwrap();
         until(&mut driver, |it| {
             (reader.read(&mut it.endpoint) == [4]).then_some(())
@@ -382,7 +186,11 @@ fn they_get_our_track() {
         run(async {
             let (session, mut driver) = connect(None, is_client, room).await;
             let track = driver.endpoint.open_track().unwrap();
-            assert!(driver.endpoint.publish("a/b", "video", track));
+            assert!(
+                driver
+                    .endpoint
+                    .publish("a/b", &named("i"), "video", Info::new(), track)
+            );
             for key in 0..2 {
                 write_ours(&mut driver.endpoint, track, key);
             }
@@ -415,7 +223,11 @@ fn they_join_our_live_edge_and_ask_for_less() {
     run(async {
         let (session, mut driver) = connect(None, false, 1 << 20).await;
         let track = driver.endpoint.open_track().unwrap();
-        assert!(driver.endpoint.publish("a/b", "video", track));
+        assert!(
+            driver
+                .endpoint
+                .publish("a/b", &named("i"), "video", Info::new(), track)
+        );
         for key in 0..3 {
             write_ours(&mut driver.endpoint, track, key);
         }
@@ -441,6 +253,44 @@ fn they_join_our_live_edge_and_ask_for_less() {
     });
 }
 
+/// A time is in the newest group that doesn't start after it, or before the oldest.
+#[test]
+fn they_start_at_a_time() {
+    for (time, groups) in [
+        (5, vec![10, 20, 30]),
+        (20, vec![20, 30]),
+        (29, vec![20, 30]),
+    ] {
+        run(async {
+            let (session, mut driver) = connect(None, false, 1 << 20).await;
+            let track = driver.endpoint.open_track().unwrap();
+            assert!(
+                driver
+                    .endpoint
+                    .publish("a/b", &named("i"), "video", Info::new(), track)
+            );
+            for key in [10, 20, 30] {
+                write_ours(&mut driver.endpoint, track, key);
+            }
+            // So that nobody waits for what could come between them.
+            driver.endpoint.finish_track(track);
+            let remote = session.consume_broadcast("a/b").unwrap();
+            let asked = Subscription::default().with_ranges([track::Start::Time(time).into()]);
+            let subscribing = remote.track("video").unwrap();
+            let mut theirs = during(&mut driver, subscribing.subscribe(asked))
+                .await
+                .unwrap();
+            let mut found = Vec::new();
+            while let Some(key) = during(&mut driver, read_theirs(&mut theirs)).await {
+                found.push(key);
+            }
+            found.sort();
+            assert_eq!(found, groups, "{time}");
+            assert_eq!(driver.closed, None);
+        });
+    }
+}
+
 #[test]
 fn we_refuse_what_we_have_not() {
     run(async {
@@ -452,7 +302,7 @@ fn we_refuse_what_we_have_not() {
             .err()
             .unwrap();
         assert!(
-            matches!(error, Error::Stream(StreamError::NotFound)),
+            matches!(error, Error::Stream(StreamError::Unroutable)),
             "{error}"
         );
         assert_eq!(driver.closed, None);

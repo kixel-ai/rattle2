@@ -1,8 +1,13 @@
-//! moq-net's priority queue, as Rust.
+//! moq-net's priority queue, with a ticket for each task that has to wake.
 
-#![total(derives)]
+#![never_panics]
+#![total]
 
-pub mod kio;
+pub mod cases;
+pub mod claims;
+pub mod export;
 pub mod priority;
+pub mod queue;
+pub mod search;
 pub mod slab;
 pub mod track;

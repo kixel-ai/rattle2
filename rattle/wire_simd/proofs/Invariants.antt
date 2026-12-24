@@ -1,29 +1,40 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌%◌, ◌-◌, ◌≤◌
-from Rattle.wire_simd.crate.given use scalar-mask-given, scalar-read_varints-given, vectors-mask-given, vectors-read_varints-given
-from Rattle.wire_simd.specs use ReadsVarints, masked
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌-◌, ◌≤◌
+from Rattle.wire_simd.crate.given use scalar-mask-given, scalar-read_eight-given, scalar-read_until-given, vectors-mask-given, vectors-read_varints-given
+from Rattle.wire_simd.specs use HasRead, ReadsVarints, masked
 from native.List use drop, length, take
 from std.List use List, ◌++◌
 from std.Path use ◌≡◌
 
--- What has been read so far.
-abbrev pub Reading : (bytes old new : List ℕ) (count used : ℕ) → Type 0
-Reading bytes old new count used =
-    (length new ≡ length old) × (count ≤ length new) × (used ≤ length bytes)
-    × ReadsVarints (take used bytes) (take count new)
-
-abbrev pub scalar-read_varints {𝓁} : scalar-read_varints-given {𝓁, _}
-scalar-read_varints = record {
-  read = λ now. Reading now.bytes.now now.args.values.old now.values.old now.count now.used;
-  read-measure = λ now. length now.values - now.count;
+abbrev pub scalar-read_until {𝓁} : scalar-read_until-given {𝓁, _}
+scalar-read_until = record {
+  read = λ now.
+    HasRead now.bytes.now now.values.old now.count now.used × (length now.values.old ≡ length now.args.values.old)
+    × (now.args.from.count ≤ now.count) × (now.count ≤ now.stop);
+  read-measure = λ now. now.stop - now.count;
 }
+
+abbrev pub scalar-read_eight {𝓁} : scalar-read_eight-given {𝓁, _}
+scalar-read_eight = record {
+  eight = λ now.
+    (read : List ℕ) × (now.args.bytes.now ≡ read ++ now.rest.now) × ReadsVarints read (take now.count now.values.old)
+    × (length read ≤ 8 * now.count) × (length now.values.old ≡ 8) × now.count ≤ 8;
+  eight-measure = λ now. 8 - now.count;
+}
+
+-- What is before the rest of the bytes is the first `count` values.
+abbrev pub ReadUpTo : (bytes values rest : List ℕ) (count : ℕ) → Type 0
+ReadUpTo bytes values rest count =
+    HasRead bytes values count (length bytes - length rest) × (rest ≡ drop (length bytes - length rest) bytes) × length rest ≤ length bytes
 
 abbrev pub vectors-read_varints {𝓁} : vectors-read_varints-given {𝓁, _}
 vectors-read_varints = record {
-  read = λ now. Reading now.bytes.now now.args.values.old now.values.old now.count now.used;
-  read-measure = λ now. length now.values - now.count;
+  read = λ now.
+    ReadUpTo now.bytes.now now.values.old now.rest.now now.count × (length now.values.old ≡ length now.args.values.old)
+    × (now.room ≡ length now.values.old);
+  read-measure = λ now. now.room - now.count;
 }
 
 -- What is masked before place `at`, and is still to be masked after it.

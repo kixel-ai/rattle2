@@ -1,0 +1,43 @@
+-- Words are the same just if their bytes are.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Same ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.moq_json_doc.crate.needs use
+    same-is_same-returns-goal, same-is_same-returns-then-len-len-goal, same-is_same-returns-then-load128-load128-2-goal,
+    same-is_same-returns-then-load128-load128-goal, same-is_same-words-preserved-goal
+from Rattle.moq_json_doc.specs.Lemmas.Same use all_same, further, is_different, is_equal, other_words
+from native.List use length
+from std.Path use ap, sym, ◌∙◌
+
+pub same-is_same-returns-then-len-len {𝓁} : same-is_same-returns-then-len-len-goal {𝓁}
+same-is_same-returns-then-len-len known =
+    is_different _ _ (λ same.
+      known.if-len-len.is (known.len-len.ensures.value ∙ ap length same ∙ sym known.len.ensures.value))
+
+pub same-is_same-returns-then-load128-load128 {𝓁} : same-is_same-returns-then-load128-load128-goal {𝓁}
+same-is_same-returns-then-load128-load128 known =
+    is_different _ _ (other_words _ _ known.words.done (λ same.
+      known.if-load128-load128.is (known.load128.ensures.value ∙ same ∙ sym known.load128-2.ensures.value)))
+
+pub same-is_same-words-preserved {𝓁} : same-is_same-words-preserved-goal {𝓁}
+same-is_same-words-preserved known =
+    rw known.done.is (further _ _ known.words.done 16 known.words.invariant
+      (sym known.load128.ensures.bytes
+        ∙ ap (little_endian 16) known.if-load128-load128.is ∙ known.load128-2.ensures.bytes))
+
+pub same-is_same-returns-then-load128-load128-2 {𝓁} : same-is_same-returns-then-load128-load128-2-goal {𝓁}
+same-is_same-returns-then-load128-load128-2 known =
+    is_different _ _ (other_words _ _ known.last.result (λ same.
+      known.if-load128-load128-2.is (known.load128-3.ensures.value ∙ same ∙ sym known.load128-4.ensures.value)))
+
+pub same-is_same-returns {𝓁} : same-is_same-returns-goal {𝓁}
+same-is_same-returns known =
+    is_equal _ _ (all_same _ _ known.last.result known.words.done
+      (omega (known.len-len.ensures.value, known.last.is, known.if-len-lt16.is))
+      (omega (known.len.ensures.value, known.if-len-len.is, known.last.is, known.if-len-lt16.is))
+      known.words-test.is known.words.invariant
+      (sym known.load128-3.ensures.bytes
+        ∙ ap (little_endian 16) known.if-load128-load128-2.is ∙ known.load128-4.ensures.bytes))

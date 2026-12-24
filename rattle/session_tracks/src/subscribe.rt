@@ -1,15 +1,15 @@
 //! The subscriber's half: one subscription of ours, which writes a track's groups into the engine.
 
-use crate::wire::{VERSION, place};
+use crate::wire::{From, VERSION, place};
 use moq_coding::StreamError;
 use moq_coding::coding::DecodeError;
 use moq_lite::{Anchor, Edge, Groups, LiveRanges, Position, Range, SubscribeResponse, SubscribeUpdate};
-use moq_track::engine::Engine;
+use track_engine::engine::Engine;
 use session_parts::cover::{Cover, RUNS_MAX};
 use session_parts::pipe::Pipe;
 use session_parts::talk::Asks;
 use std::collections::BTreeMap;
-use track_parts::table::Id;
+use track_ledger::table::Id;
 
 /// Why a subscription is over.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -51,7 +51,10 @@ pub struct Subscription {
 
 /// The first group that a range names.
 fn first(range: &Range) -> Option<u64> {
-    place(range)?.start
+    match place(range)?.start {
+        From::Group(key) => Some(key),
+        From::Newest | From::Time(_) => None,
+    }
 }
 
 impl Subscription {
@@ -197,7 +200,8 @@ impl Subscription {
             SubscribeResponse::Drop(it) => self.lose(engine, it.groups)?,
             SubscribeResponse::Skip(it) => self.lose(engine, it.groups)?,
             SubscribeResponse::Old(it) => self.lose(engine, it.groups)?,
-            SubscribeResponse::Ok(_) => return Err(DecodeError::Version),
+            // Neither is in lite-07.
+            SubscribeResponse::Ok(_) | SubscribeResponse::Path(_) => return Err(DecodeError::Version),
         }
         Ok(())
     }

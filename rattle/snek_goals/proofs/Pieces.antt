@@ -1,0 +1,132 @@
+-- The goals of `pieces.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Pieces ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, has_some, is_nil, take_next
+use Rattle.snek_goals.crate.needs as needs
+from Rattle.snek_goals.specs.Lemmas.Pieces use
+    after_end, after_nothing, after_other, after_same, empty_is, number_of_some, prefixed, prefixed_more,
+    split_end, split_here, split_later, trimmed_end, trimmed_other, trimmed_space
+from Rattle.snek_goals.specs.Pieces use after, if_empty, is, number, number_from, ref, split, trimmed, with_digit, with_first
+from native.Bool use eqb
+from native.List use drop, drop_of_length-le, length, take, take_of_length-le
+from std.Bool use false, true
+from std.Logic use inl, inr
+from RattleGenerated.Prelude use None, Some
+from std.List use [], append-nil, ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub pieces-after-returns-then-text-word {𝓁} : needs.pieces-after-returns-then-text-word-goal {𝓁}
+pieces-after-returns-then-text-word known =
+    let word = known.args.word.now in let text = known.args.text.now in let i = known.bytes.i in
+    let differs : after (drop i word) (drop i text) ≡ None =
+      elim known.after-if-i-len-2.branch [
+        | inl short ↦
+          let one = has_some word i omega in
+          rw (drop_next word i one.1, drop_of_length-le text {i = i} omega) (after_end one.0 (drop (i + 1) word))
+        | inr other ↦
+          rw (drop_next word i other.element-word.is, drop_next text i other.element-text.is)
+            (after_other other.element-word.value other.element-text.value (drop (i + 1) word) (drop (i + 1) text) other.if-text-word.is)
+      ] in
+    sym (known.bytes.invariant.0 ∙ differs)
+
+pub pieces-after-bytes-preserved {𝓁} : needs.pieces-after-bytes-preserved-goal {𝓁}
+pieces-after-bytes-preserved known =
+    let word = known.args.word.now in let text = known.args.text.now in let i = known.bytes.i in
+    rw known.i.is
+      (known.bytes.invariant.0
+        ∙ rw (drop_next word i known.element-word.is, drop_next text i known.element-text.is)
+            (after_same known.element-word.value known.element-text.value (drop (i + 1) word) (drop (i + 1) text) known.if-text-word.is),
+        omega, omega)
+
+pub pieces-after-returns {𝓁} : needs.pieces-after-returns-goal {𝓁}
+pieces-after-returns known =
+    let word = known.args.word.now in let text = known.args.text.now in let i = known.bytes.i in
+    sym (known.bytes.invariant.0 ∙ rw (drop_of_length-le word {i = i} omega) (after_nothing (drop i text))
+      ∙ ap (λ it. Some (ref it)) (sym known.index.ensures.value))
+
+pub pieces-is-returns {𝓁} : needs.pieces-is-returns-goal {𝓁}
+unfolding is
+pieces-is-returns known = elim known.match-after.branch [
+  | inl way ↦ way.value-is ∙ way.is_empty.ensures.value ∙ empty_is way.in-Some.field-0.now
+      ∙ ap if_empty (sym way.in-Some.is ∙ known.after.ensures.value)
+  | inr way ↦ way.value-is ∙ ap if_empty (sym way.in-None.is ∙ known.after.ensures.value)
+]
+
+pub pieces-split-returns-then-text-byte {𝓁} : needs.pieces-split-returns-then-text-byte-goal {𝓁}
+pieces-split-returns-then-text-byte known =
+    let text = known.args.text.now in let i = known.bytes.i in let rest = drop (i + 1) text in
+    let here : split known.args.byte (drop i text) ≡ (ref [], Some (ref rest)) =
+      rw (drop_next text i known.element-text.is) (split_here known.args.byte known.element-text.value rest known.if-text-byte.is) in
+    sym (known.bytes.invariant.0 ∙ ap (prefixed (take i text)) here
+      ∙ ap (λ it. (ref it, Some (ref rest))) (append-nil (take i text) ∙ sym known.index.ensures.value)
+      ∙ ap (λ it. (known.index.result, Some (ref it))) (sym known.index-then-text-byte.ensures.value))
+
+pub pieces-split-bytes-preserved {𝓁} : needs.pieces-split-bytes-preserved-goal {𝓁}
+pieces-split-bytes-preserved known =
+    let text = known.args.text.now in let i = known.bytes.i in let one = known.element-text.value in
+    let rest = drop (i + 1) text in
+    let later : split known.args.byte (drop i text) ≡ with_first one (split known.args.byte rest) =
+      rw (drop_next text i known.element-text.is) (split_later known.args.byte one rest known.if-text-byte.is) in
+    rw known.i.is
+      (known.bytes.invariant.0 ∙ ap (prefixed (take i text)) later ∙ prefixed_more (take i text) one (split known.args.byte rest)
+        ∙ ap (λ it. prefixed it (split known.args.byte rest)) (sym (take_next text i known.element-text.is)),
+        omega)
+
+pub pieces-split-returns {𝓁} : needs.pieces-split-returns-goal {𝓁}
+pieces-split-returns known =
+    let text = known.args.text.now in let i = known.bytes.i in
+    let none : split known.args.byte (drop i text) ≡ (ref [], None) =
+      rw (drop_of_length-le text {i = i} omega) (split_end known.args.byte) in
+    sym (known.bytes.invariant.0 ∙ ap (prefixed (take i text)) none
+      ∙ ap (λ it. (ref it, None)) (append-nil (take i text) ∙ take_of_length-le text {i = i} omega))
+
+pub pieces-trimmed-spaces-preserved {𝓁} : needs.pieces-trimmed-spaces-preserved-goal {𝓁}
+pieces-trimmed-spaces-preserved known =
+    let text = known.args.text.now in let i = known.spaces.i in
+    rw known.i.is
+      (known.spaces.invariant.0 ∙ rw (drop_next text i known.element-text.is) (trimmed_space known.element-text.value (drop (i + 1) text) known.if-text-eq32.is),
+        omega)
+
+pub pieces-trimmed-returns {𝓁} : needs.pieces-trimmed-returns-goal {𝓁}
+pieces-trimmed-returns known =
+    let text = known.args.text.now in let i = known.spaces.i in
+    let is : trimmed (drop i text) ≡ drop i text =
+      elim known.not-then-i-len.branch [
+        | inl end ↦ rw (drop_of_length-le text {i = i} omega) trimmed_end
+        | inr other ↦ rw (drop_next text i other.element-text.is) (trimmed_other other.element-text.value (drop (i + 1) text) other.if-text-eq32.is)
+      ] in
+    known.index.ensures.value ∙ sym (known.spaces.invariant.0 ∙ is)
+
+pub pieces-number-returns-then-is_empty {𝓁} : needs.pieces-number-returns-then-is_empty-goal {𝓁}
+unfolding number
+pieces-number-returns-then-is_empty known = sym (ap number (is_nil known.args.text.now (grind auto)))
+
+pub pieces-number-digits-init {𝓁} : needs.pieces-number-digits-init-goal {𝓁}
+pieces-number-digits-init known = grind (auto, number_of_some known.args.text.now)
+
+pub pieces-number-returns-in_err-value {𝓁} : needs.pieces-number-returns-in_err-value-goal {𝓁}
+unfolding number_from
+pieces-number-returns-in_err-value known = grind auto
+
+pub pieces-number-digits-preserved {𝓁} : needs.pieces-number-digits-preserved-goal {𝓁}
+unfolding number_from
+pieces-number-digits-preserved known = grind auto
+
+pub pieces-number-returns {𝓁} : needs.pieces-number-returns-goal {𝓁}
+unfolding number_from
+pieces-number-returns known = grind auto
+
+pub pieces-with_digit-returns-in_err-checked_mul {𝓁} : needs.pieces-with_digit-returns-in_err-checked_mul-goal {𝓁}
+unfolding with_digit
+pieces-with_digit-returns-in_err-checked_mul known = grind auto
+
+pub pieces-with_digit-returns {𝓁} : needs.pieces-with_digit-returns-goal {𝓁}
+unfolding with_digit
+pieces-with_digit-returns known = grind auto
+
+pub pieces-with_digit-returns-then-digit-gt57 {𝓁} : needs.pieces-with_digit-returns-then-digit-gt57-goal {𝓁}
+unfolding with_digit
+pieces-with_digit-returns-then-digit-gt57 known = grind auto

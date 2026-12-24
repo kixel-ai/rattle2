@@ -1,5 +1,5 @@
 deps = ["kio", "kixel_net", "kixel_route"]
 
 # What it is a port of.
-[oracle.files."moq.wire"]
-"rs/kixel-net/src/route/relay.rs" = "52c00f148b755b9315a24d8db3140f1911f473b6"
+[oracle.files."moq.net"]
+"rs/kixel-net/src/route/relay.rs" = "a02b46ac578af5ceec2209814a201c7bfaea1dce"

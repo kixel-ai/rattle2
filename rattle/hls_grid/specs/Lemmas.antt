@@ -1,0 +1,9 @@
+-- What follows from the model, for streams of any length.
+
+pub mod Lines
+pub mod Numbers
+pub mod Streams
+pub mod Groups
+pub mod Durations
+pub mod Edges
+pub mod Splits

@@ -3,6 +3,9 @@
 //! [`Outbox`] has every half that we send on, and [`Inbox`] every half that the peer does. What counts against credit can only
 //! be changed through them, so the sums that they keep are proven to be those of their streams: `kuic` keeps the same numbers
 //! in `StreamsState` and checks them in tests.
+//!
+//! Both are for any transport. It says with [`Reads`] and [`Writes`] what it keeps of a stream besides: [`Receiving`] and
+//! [`Sending`] are those of QMux.
 #![never_panics]
 #![total]
 
@@ -13,9 +16,9 @@ pub mod outgoing;
 pub mod receiving;
 pub mod sending;
 
-pub use inbox::{Inbox, Inlet};
+pub use inbox::{Inbox, Inlet, Reads};
 pub use incoming::{Arrival, Incoming};
-pub use outbox::{Chunk, Outbox, Outlet};
+pub use outbox::{Chunk, Outbox, Outlet, Writes};
 pub use outgoing::Outgoing;
 pub use receiving::{Asked, Finish, Reader, Receiving};
 pub use sending::{End, Fail, Reset, Sending};

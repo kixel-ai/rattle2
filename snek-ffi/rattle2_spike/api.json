@@ -1,0 +1,44 @@
+{
+  "records": [],
+  "enums": [],
+  "objects": [],
+  "functions": [
+    {
+      "path": [
+        "rattle2_spike",
+        "sum"
+      ],
+      "docs": "Adds up the bytes.",
+      "receiver": null,
+      "params": [
+        {
+          "name": "bytes",
+          "ty": {
+            "Ref": [
+              "Not",
+              "Slice"
+            ]
+          }
+        }
+      ],
+      "ok": {
+        "Int": "U64"
+      },
+      "err": null,
+      "holds": false,
+      "total": false,
+      "no_foreign_callback": true,
+      "no_block": false,
+      "loans": [
+        {
+          "lender": null,
+          "strict": false
+        }
+      ],
+      "access": "Call"
+    }
+  ],
+  "crates": [
+    "rattle2_spike"
+  ]
+}

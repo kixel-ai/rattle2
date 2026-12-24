@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Adds our folders to the `moq-hls` that `rattle/hls_export` ports: `moq-hls`, so that our scripts can move what is private to it,
+# and for its own tests `lockstep`, which has the port do and say the same. `snek` gets that moq into `.tmp/hls`.
+set -euo pipefail
+
+cd "$(dirname "$0")/../.."
+moq=.tmp/hls/moq
+hls=$moq/rs/moq-hls
+# Everything between the crate and ours, from its `src`, and one more for each folder below.
+up=../../../../../../parity/hls
+replace() {
+	if ! perl -0ne 'BEGIN { $from = shift } exit !/\Q$from\E/' -- "$2" "$hls/$1"; then
+		echo "$1 has no \`$2\`" >&2
+		exit 1
+	fi
+	perl -0pi -e 'BEGIN { ($from, $to) = splice @ARGV, 0, 2 } s/\Q$from\E/$to/' -- "$2" "$3" "$hls/$1"
+}
+# What the scripts move. A child sees what is private to its parent, so nothing of moq's own changes.
+scripts() {
+	for it in rendition renditions segments; do
+		printf '\n#[path = "../%s/moq-hls/%s.rs"]\npub(crate) mod open;\n' "$up" "$it" >>"$hls/src/export/$it.rs"
+	done
+	printf '\n#[path = "../%s/moq-hls/api.rs"]\npub(crate) mod api;\n' "$up" >>"$hls/src/export/mod.rs"
+	cat >>"$hls/src/lib.rs" <<-'RUST'
+
+		use export::api;
+		#[path = "../../../../../../rattle/hls_export/src/cases.rt"]
+		#[allow(missing_docs)]
+		pub mod open;
+	RUST
+}
+# The port beside its own code, only in its own tests.
+lockstep() {
+	local rendition=src/export/rendition.rs
+	replace Cargo.toml $'[dev-dependencies]\n' $'[dev-dependencies]\nport = { package = "hls_export", path = "../../../../../generated/hls_export" }\n'
+	replace $rendition $'pub struct Rendition {\n' $'pub struct Rendition {\n\t#[cfg(test)]\n\ttwin: twin::Twin,\n'
+	perl -pi -e 's/^(\t+)max_age: Mutex::default\(\),$/$&\n$1#[cfg(test)]\n$1twin: Default::default(),/' "$hls/$rendition"
+	replace $rendition $'\tgrid: grid::Grid,\n' $'\t#[cfg(not(test))]\n\tgrid: grid::Grid,\n\t#[cfg(test)]\n\tgrid: twin::Numbers,\n'
+	replace $rendition $'\t\t\tgrid: grid::Grid::new(rendition.segment, segments::MAX_SEGMENTS),\n' $'\t\t\t#[cfg(not(test))]\n\t\t\tgrid: grid::Grid::new(rendition.segment, segments::MAX_SEGMENTS),\n\t\t\t#[cfg(test)]\n\t\t\tgrid: twin::Numbers::new(rendition.segment, segments::MAX_SEGMENTS),\n'
+	replace $rendition $'\t) -> Option<Result<()>> {\n\t\tlet done = self.place(rendition, slots, read, size, ended);' $'\t) -> Option<Result<()>> {\n\t\tlet done = self.list_alone(rendition, slots, read, size, ended);\n\t\t#[cfg(test)]\n\t\tself.beside(rendition, read, size, done.is_some());\n\t\tdone\n\t}\n\n\tfn list_alone(\n\t\t&mut self,\n\t\trendition: &Weak<Rendition>,\n\t\tslots: Vec<grid::Slot>,\n\t\tread: Option<Read>,\n\t\tsize: Option<(u32, u32)>,\n\t\tended: bool,\n\t) -> Option<Result<()>> {\n\t\tlet done = self.place(rendition, slots, read, size, ended);'
+	replace $rendition $'\t\tself.live.end();\n' $'\t\t#[cfg(test)]\n\t\tlet was_listing = self.live.lists();\n\t\tself.live.end();\n\t\t#[cfg(test)]\n\t\tself.port_ended(was_listing);\n'
+	replace $rendition $'\t\tself.live.fail(err);\n' $'\t\t#[cfg(test)]\n\t\tlet why = err.clone();\n\t\tself.live.fail(err);\n\t\t#[cfg(test)]\n\t\tself.port_failed(&why);\n'
+	replace $rendition $'\t\tself.live.close();\n' $'\t\tself.live.close();\n\t\t#[cfg(test)]\n\t\tself.port_closed();\n'
+	replace $rendition $'\t\tself.live.cut();\n' $'\t\tself.live.cut();\n\t\t#[cfg(test)]\n\t\tself.port_cut();\n'
+	replace $rendition $'\t\tself.run_mut().generation = generation;\n' $'\t\tself.run_mut().generation = generation;\n\t\t#[cfg(test)]\n\t\tself.port_label();\n'
+	replace $rendition $'\t\t\tepoch: run.epoch + 1,\n\t\t};\n' $'\t\t\tepoch: run.epoch + 1,\n\t\t};\n\t\t#[cfg(test)]\n\t\t{\n\t\t\tdrop(run);\n\t\t\tself.port_restart();\n\t\t}\n'
+	replace $rendition $'\t\tself.inherited(&[]);\n\t\tself\n' $'\t\tself.inherited(&[]);\n\t\t#[cfg(test)]\n\t\tself.port_after(&handoff.retired);\n\t\tself\n'
+	replace $rendition $'\t\tlet lists = pending || !self.live.window().segments.is_empty();\n' $'\t\tlet lists = pending || !self.live.window().segments.is_empty();\n\t\t#[cfg(test)]\n\t\tself.port_retired();\n'
+	replace $rendition $'\t\trendition.media.handle.lock().expect("media lock poisoned").capture = Capture::Idle;\n' $'\t\t#[cfg(test)]\n\t\trendition.apart("nothing read it for a while");\n\t\trendition.media.handle.lock().expect("media lock poisoned").capture = Capture::Idle;\n'
+	replace $rendition $'\t\tOk(Some((super::render_media(&snapshot, &init, query), sources)))' $'\t\tlet text = super::render_media(&snapshot, &init, query);\n\t\t#[cfg(test)]\n\t\tif low_latency.is_none() {\n\t\t\tself.same_playlist(query, &text);\n\t\t}\n\t\tOk(Some((text, sources)))'
+	replace $rendition $'\t\tlet (framerate, sample_rate, channel_count) = match &self.config {\n' $'\t\t#[cfg(test)]\n\t\tself.same_timeline(&segments, depth);\n\t\tlet (framerate, sample_rate, channel_count) = match &self.config {\n'
+	printf '\n#[cfg(test)]\n#[path = "../%s/lockstep/twin.rs"]\npub(super) mod twin;\n' "$up" >>"$hls/$rendition"
+	local renditions=src/export/renditions.rs
+	local same=$'\t\t#[cfg(test)]\n\t\tfor rendition in &live {\n\t\t\trendition.port_same();\n\t\t}\n'
+	replace $renditions $'pub(crate) struct Fanout {\n' $'pub(crate) struct Fanout {\n\t#[cfg(test)]\n\tpub(super) names: Arc<std::sync::Mutex<super::rendition::twin::Names>>,\n'
+	replace $renditions $'\t\t\tfanout: Arc::new(Fanout {\n' $'\t\t\tfanout: Arc::new(Fanout {\n\t\t\t\t#[cfg(test)]\n\t\t\t\tnames: Arc::new(std::sync::Mutex::new(super::rendition::twin::Names::new())),\n'
+	replace $renditions $'\t\t\tfeed.discontinuities.restart();\n' $'\t\t\tfeed.discontinuities.restart();\n\t\t\t#[cfg(test)]\n\t\t\tself.names.lock().expect("names lock poisoned").restart();\n'
+	replace $renditions $'\t\t\t\trendition.label_run(generation.clone());\n\t\t\t}\n\t\t}\n\t\tdrop(feed);\n' $'\t\t\t\trendition.label_run(generation.clone());\n\t\t\t}\n\t\t}\n\t\tdrop(feed);\n'"$same"
+	replace $renditions $'\t\t\trendition.cut();\n\t\t}\n\t\tdrop(feed);\n' $'\t\t\trendition.cut();\n\t\t}\n\t\tdrop(feed);\n'"$same"
+	replace $renditions $'\t\t\trendition.close();\n\t\t}\n\t\tdrop(feed);\n' $'\t\t\trendition.close();\n\t\t}\n\t\tdrop(feed);\n'"$same"
+	replace $renditions $'\t\tif !failed && !self.fanout.lazy {\n' $'\t\t#[cfg(test)]\n\t\t{\n\t\t\tadded.iter().for_each(Rendition::port_joined);\n\t\t\tself.fanout.names.lock().expect("names lock poisoned").forget();\n\t\t}\n\t\tif !failed && !self.fanout.lazy {\n'
+	for it in 'master render_live' 'master rendition_uri' 'mpd render_manifest'; do
+		read -r file name <<<"$it"
+		replace "src/export/$file.rs" "pub(crate) fn $name(" "pub(crate) fn ${name}_alone("
+		printf '\n#[cfg(test)]\npub(crate) use super::text::%s;\n#[cfg(not(test))]\npub(crate) use %s_alone as %s;\n' "$name" "$name" "$name" >>"$hls/src/export/$file.rs"
+	done
+	for it in log text; do
+		printf '\n#[cfg(test)]\n#[path = "../%s/lockstep/%s.rs"]\nmod %s;\n' "$up" "$it" "$it" >>"$hls/src/export/mod.rs"
+	done
+	printf '\n#[cfg(test)]\n#[path = "../%s/lockstep/streams.rs"]\nmod streams;\n' "$up" >>"$hls/src/export/fuzz.rs"
+}
+patched=$(sha256sum "$0")
+if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
+	git -C "$moq" checkout -q -f HEAD -- rs
+	scripts
+	lockstep
+	echo "$patched" >"$moq/.git/patched"
+fi

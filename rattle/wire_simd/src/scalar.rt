@@ -3,6 +3,7 @@
 use crate::Read;
 use kuic_base::coding::{Codec, Reader};
 use kuic_base::varint::VarInt;
+use core::slice::copy_chunk_at;
 
 /// Reads one varint, and gives where the next one starts.
 #[inline]
@@ -15,17 +16,69 @@ pub fn next(bytes: &[u8], used: usize) -> Option<(u64, usize)>
     Some((value.into_inner(), bytes.len() - reader.remaining()))
 }
 
-pub fn read_varints(bytes: &[u8], values: &mut [u64]) -> Read
-    ensures { specs.ReadsAll bytes.now values.old values.new result.count result.used }
+/// Reads the varint at the front of bytes that have room for any, and gives those after it.
+#[inline(always)]
+fn front(bytes: &[u8]) -> (u64, &[u8])
+    requires { 8 ≤ length bytes.now }
+    ensures { specs.ReadsFront bytes.now result.0 result.1.now }
 {
-    let (mut count, mut used) = (0, 0);
-    'read: while count < values.len() {
+    let first = bytes[0];
+    // The two highest bits are the length, and the others the value.
+    if first < 0x80 {
+        if first < 0x40 {
+            (first as u64, bytes.split_at(1).1)
+        } else {
+            ((u16::from_be_bytes(copy_chunk_at(bytes, 0)) & 0x3fff) as u64, bytes.split_at(2).1)
+        }
+    } else if first < 0xc0 {
+        ((u32::from_be_bytes(copy_chunk_at(bytes, 0)) & 0x3fff_ffff) as u64, bytes.split_at(4).1)
+    } else {
+        (u64::from_be_bytes(copy_chunk_at(bytes, 0)) & 0x3fff_ffff_ffff_ffff, bytes.split_at(8).1)
+    }
+}
+
+/// Reads eight varints from bytes that have room for any eight, and gives those after them.
+#[inline(always)]
+pub fn read_eight<'a>(bytes: &'a [u8], values: &mut [u64; 8]) -> &'a [u8]
+    requires { 64 ≤ length bytes.now }
+    ensures long { length values.new ≡ 8 }
+    ensures reads { (read : List ℕ) × (bytes.now ≡ read ++ result.now) × specs.ReadsVarints read values.new }
+{
+    let mut rest = bytes;
+    let mut count = 0;
+    'eight: while count < 8 {
+        let (value, after) = front(rest);
+        values[count] = value;
+        count += 1;
+        rest = after;
+    }
+    rest
+}
+
+/// Reads on from where a run came, until there are `stop` values.
+#[inline]
+pub fn read_until(bytes: &[u8], values: &mut [u64], from: Read, stop: usize) -> Read
+    requires so_far { specs.HasRead bytes.now values.old from.count from.used }
+    requires room { (from.count ≤ stop) × (stop ≤ length values.old) }
+    ensures so_far { specs.HasRead bytes.now values.new result.count result.used }
+    ensures room { (length values.new ≡ length values.old) × (from.count ≤ result.count) × (result.count ≤ stop) }
+    ensures ends { result.count < stop → specs.Ends (drop result.used bytes.now) }
+{
+    let Read { mut count, mut used } = from;
+    'read: while count < stop {
         let Some((value, end)) = next(bytes, used) else { break };
         values[count] = value;
         count += 1;
         used = end;
     }
     Read { count, used }
+}
+
+pub fn read_varints(bytes: &[u8], values: &mut [u64]) -> Read
+    ensures { specs.ReadsAll bytes.now values.old values.new result.count result.used }
+{
+    let room = values.len();
+    read_until(bytes, values, Read { count: 0, used: 0 }, room)
 }
 
 /// Masks the bytes from `at` on.

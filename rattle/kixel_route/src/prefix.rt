@@ -19,6 +19,26 @@ fn start(floor: &Path) -> Bound<&Path>
     if floor.is_empty() { Bound::Excluded(floor) } else { Bound::Included(floor) }
 }
 
+/// Whether a lookup that begins at `from` leaves `path` out. Without one, it begins at the first path.
+fn is_past(from: Option<&Path>, path: &Path) -> bool
+    ensures { result ≡ specs.is_past from path.now.text }
+{
+    match from {
+        Some(from) => *from > *path,
+        None => false,
+    }
+}
+
+/// Where those of them begin that a lookup from `from` finds.
+fn start_from<'a>(from: Option<&'a Path>, floor: &'a Path) -> Bound<&'a Path>
+    ensures { result ≡ specs.start_from from floor }
+{
+    match from {
+        Some(path) if is_past(from, floor) => Bound::Included(path),
+        _ => start(floor),
+    }
+}
+
 /// The entries of `map` strictly below `prefix`, as one range.
 ///
 /// It is what a scan of the whole map finds, but reads only those entries and the next.
@@ -132,10 +152,28 @@ fn skipped<'a>(path: &Path, prefix: &Path, skips: &'a BTreeSet<Path>) -> Option<
 pub fn below_except<'a, V>(map: &'a BTreeMap<Path, V>, prefix: &Path, skips: &BTreeSet<Path>) -> Vec<(&'a Path, &'a V)>
     ensures { specs.nows result ≡ specs.scan_except prefix.now.text skips.now map.now }
 {
+    below_except_from(map, prefix, skips, None, map.len())
+}
+
+/// The first `limit` entries of [`below_except`] that don't sort before `from`. It reads those and the next, and passes
+/// each skip among them.
+fn below_except_from<'a, V>(
+    map: &'a BTreeMap<Path, V>,
+    prefix: &Path,
+    skips: &BTreeSet<Path>,
+    from: Option<&Path>,
+    limit: usize,
+) -> Vec<(&'a Path, &'a V)>
+    ensures {
+        specs.nows result ≡
+            specs.firsts limit (specs.scan_from from (specs.scan_except prefix.now.text skips.now map.now))
+    }
+{
     let floor = prefix.floor();
     let mut found = Vec::new();
-    let mut entries = map.range((start(&floor), Bound::Unbounded));
-    'entries: while let Some((path, value)) = entries.next() {
+    let mut entries = map.range((start_from(from, &floor), Bound::Unbounded));
+    'entries: while found.len() < limit {
+        let Some((path, value)) = entries.next() else { break };
         if !path.as_str().starts_with(floor.as_str()) {
             break;
         }
@@ -150,11 +188,23 @@ pub fn below_except<'a, V>(map: &'a BTreeMap<Path, V>, prefix: &Path, skips: &BT
 /// The entries of `map` at or below `region` that read otherwise once a reader asks for it, or no longer does, while
 /// it asks for `other` on the other side of that change: past each subtree strictly below one of `other`, which both
 /// sides read alike. One of `other` above `region` leaves only `region` itself, and `region` itself leaves nothing.
-pub fn reshaped<'a, V>(map: &'a BTreeMap<Path, V>, region: &Path, other: &BTreeSet<Path>) -> Vec<(&'a Path, &'a V)>
-    ensures { specs.nows result ≡ specs.scan_reshaped region.now.text other.now map.now }
+///
+/// It finds the first `limit` of those that don't sort before `from`, whether or not `map` still has that one, and reads
+/// no more of `map` than [`below_except_from`] does.
+pub fn reshaped<'a, V>(
+    map: &'a BTreeMap<Path, V>,
+    region: &Path,
+    other: &BTreeSet<Path>,
+    from: Option<&Path>,
+    limit: usize,
+) -> Vec<(&'a Path, &'a V)>
+    ensures {
+        specs.nows result ≡
+            specs.firsts limit (specs.scan_from from (specs.scan_reshaped region.now.text other.now map.now))
+    }
 {
     let mut found = Vec::new();
-    if map.is_empty() {
+    if map.is_empty() || limit == 0 {
         return found;
     }
     let covering = first_in(region, other);
@@ -165,11 +215,13 @@ pub fn reshaped<'a, V>(map: &'a BTreeMap<Path, V>, region: &Path, other: &BTreeS
     if is_itself {
         return found;
     }
-    if let Some(entry) = map.get_key_value(region) {
-        found.push(entry);
+    if !is_past(from, region) {
+        if let Some(entry) = map.get_key_value(region) {
+            found.push(entry);
+        }
     }
     if covering.is_none() {
-        'below: for entry in below_except(map, region, other) {
+        'below: for entry in below_except_from(map, region, other, from, limit - found.len()) {
             found.push(entry);
         }
     }

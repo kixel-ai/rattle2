@@ -3,12 +3,21 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
-from RattleGenerated.Prelude use ◌++◌, ◌≡◌
-from Rattle.mux_carry.crate.given use reading-count-given, reading-find-given, reading-has_only-given
-from Rattle.mux_carry.specs use Within, box
+from RattleGenerated.Prelude use ⊤, ◌++◌, ◌≡◌
+from Rattle.mux_carry.crate.given use
+    defaults-given, dropped-is_elst-closure-2-FnMut-call_mut-given, changing-fixed-given, changing-with-given, dropped-is_ilst-given, dropped-is_meta-given, dropped-is_udta-given,
+    extras-given, impl-Source-read-given, reading-find-given, reading-has_only-given, reading-text-given, sample-copy-given,
+    sample-impl-Entry-read-given, sample-is_plain-given, spatial-is_same-given, spatial-is_same-size-type, tables-given
+from Rattle.mux_carry.specs use Each, Has, IsEntry, IsHeader, Item, Kept, boxes
 from native.List use length
-from std.List use List
+from std.List use List, ◌∷◌
 from std.Option use some
+
+abbrev pub reading-text {𝓁} : reading-text-given {𝓁, _}
+reading-text = record {
+  bytes = λ now. now.end ≤ length now.bytes.now;
+  bytes-measure = λ now. length now.bytes - now.end;
+}
 
 abbrev pub reading-has_only {𝓁} : reading-has_only-given {𝓁, _}
 reading-has_only = record {
@@ -18,17 +27,83 @@ reading-has_only = record {
   kinds-measure = λ now. length now.kinds - now.at;
 }
 
-abbrev pub reading-count {𝓁} : reading-count-given {𝓁, _}
-reading-count = record {
-  boxes = λ now. now.count + length now.rest.now ≤ length now.data.now;
-  boxes-measure = λ now. length now.rest;
-}
-
 -- What was read and what is left is all, and the box that was found is in it.
 abbrev pub reading-find {𝓁} : reading-find-given {𝓁, _}
 reading-find = record {
   boxes = λ now.
     ((before : List _) × (now.data.now ≡ before ++ now.rest.now))
-    × ((body : _) → now.found ≡ some body → Within (box now.kind body.now) now.data.now);
+    × ((body : _) → now.found ≡ some body → Has now.kind body.now now.data.now);
   boxes-measure = λ now. length now.rest;
+}
+
+abbrev pub changing-fixed {𝓁} : changing-fixed-given {𝓁, _}
+changing-fixed = record { boxes = λ _. ⊤; boxes-measure = λ now. length now.rest; }
+
+abbrev pub changing-with {𝓁} : changing-with-given {𝓁, _}
+changing-with = record { boxes = λ _. ⊤; boxes-measure = λ now. length now.rest; }
+
+abbrev pub dropped-is_ilst {𝓁} : dropped-is_ilst-given {𝓁, _}
+dropped-is_ilst = record { boxes = λ _. ⊤; boxes-measure = λ now. length now.rest; }
+
+abbrev pub dropped-is_meta {𝓁} : dropped-is_meta-given {𝓁, _}
+dropped-is_meta = record { boxes = λ _. ⊤; boxes-measure = λ now. length now.rest; }
+
+abbrev pub dropped-is_udta {𝓁} : dropped-is_udta-given {𝓁, _}
+dropped-is_udta = record { boxes = λ _. ⊤; boxes-measure = λ now. length now.rest; }
+
+abbrev pub dropped-is_elst-closure-2-FnMut-call_mut {𝓁} : dropped-is_elst-closure-2-FnMut-call_mut-given {𝓁, _}
+dropped-is_elst-closure-2-FnMut-call_mut = record { entries = λ _. ⊤; entries-measure = λ now. now.count; }
+
+abbrev pub sample-copy {𝓁} : sample-copy-given {𝓁, _}
+sample-copy = record {
+  boxes = λ now.
+    (now.count + length now.rest.now ≤ length now.data.now)
+    × ((before : List _) × (now.data.now ≡ before ++ now.rest.now))
+    × ((added : List Item) × (now.out.old ≡ now.args.out.old ++ boxes added) × (length added ≡ now.count)
+      × Each (Kept now.data.now) added);
+  boxes-measure = λ now. length now.rest;
+}
+
+-- What was added so far are boxes of the entry.
+abbrev pub sample-impl-Entry-read {𝓁} : sample-impl-Entry-read-given {𝓁, _}
+sample-impl-Entry-read = record {
+  front = λ now.
+    (record_ : Item) × (more : List Item) × (now.it.front ≡ now.fields.now ++ boxes (record_ ∷ more))
+    × Each (Kept now.boxes.now) (record_ ∷ more);
+  back = λ now. (all : List Item) × (now.it.back ≡ boxes all) × Each (Kept now.boxes.now) all;
+}
+
+abbrev pub sample-is_plain {𝓁} : sample-is_plain-given {𝓁, _}
+sample-is_plain = record { boxes = λ _. ⊤; boxes-measure = λ now. length now.rest; }
+
+abbrev pub spatial-is_same-size {𝓁} : spatial-is_same-size-type {𝓁}
+spatial-is_same-size outer kind body depth = depth
+
+abbrev pub spatial-is_same {𝓁} : spatial-is_same-given {𝓁, _}
+spatial-is_same = record { boxes = λ _. ⊤; boxes-measure = λ now. length now.rest; }
+
+abbrev pub tables {𝓁} : tables-given {𝓁, _}
+tables = record { tables = λ _. ⊤; boxes = λ _. ⊤; boxes-measure = λ now. length now.rest; }
+
+abbrev pub extras {𝓁} : extras-given {𝓁, _}
+extras = record {
+  kinds = λ _. ⊤;
+  kinds-measure = λ now. length now.rest;
+  roles = λ _. ⊤;
+  roles-measure = λ now. length now.rest;
+}
+
+abbrev pub defaults {𝓁} : defaults-given {𝓁, _}
+defaults = record {
+  boxes = λ now. now.count + length now.rest.now ≤ length now.args.moov.now;
+  boxes-measure = λ now. length now.rest;
+}
+
+-- What is left of `moov` is in it, and so is what the track that was found has.
+abbrev pub impl-Source-read {𝓁} : impl-Source-read-given {𝓁, _}
+impl-Source-read = record {
+  tracks = λ now.
+    ((before : List _) × (now.moov.now ≡ before ++ now.rest.now))
+    × ((own : _) → now.found ≡ some own → Has 0x68646c72 own.hdlr now.init.now × IsEntry now.init.now own.entry);
+  tracks-measure = λ now. length now.rest;
 }

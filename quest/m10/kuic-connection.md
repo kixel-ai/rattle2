@@ -6,16 +6,33 @@ A QUIC connection, from the handshake to its close, is proven never to panic on 
 
 ## Plan
 
-- Port `connection`, `multipath`, `packet_builder`, `forward` and `route`, about 8,600 lines, and the queues of `datagram`, to crates of under 1,000 lines by what they do: receiving, sending, paths and lifecycle. The waiters of `waits` become events, as in the [track engine](/README.md#tracks), and the caller wakes its tasks.
-- **Streams stand on [QMux's crates](/README.md#qmux)**, which have flow control, scheduling and the close, over a transport that keeps the order. Add what only QUIC needs: data that arrives out of order, on `kuic_buffer`'s assembler, sending lost data again, also when a packet was declared lost by mistake, limits on the rate, and to quiesce.
+The quest's advisor ruled `split` into three parts: see the decisions in https://github.com/kixel-ai/rattle2/pull/135. The first, [the streams and the queues of datagrams](/README.md#quic-streams), is done.
+
+The second, a connection on one path, lands bottom-up in up to six PRs, as ruled in https://github.com/kixel-ai/rattle2/pull/207. [The keys](/README.md#the-keys-of-a-connection) and [`kuic_loss`](/README.md#quic-recovery), what an ACK, a loss and a timeout do to a path, are done. These four crates of about 1,000 lines each are left. Each may have a PR of its own, or share one where that is natural, such as the last two. A library that lands before `kuic_connection` has its theorem proven, and its PR says that the translation to Rust and the comparison with `kuic` come with that program. Build no comparison for it that is thrown away later.
+
+1. **`kuic_packets_out`:** the packet builder, `populate_packet` and `transmit_on`, which have 25 and 52 goals. Split both by what they write. Prove that a datagram fits its MTU, or the peer's limit for an MTU probe, which may be larger. Prove that nothing goes beyond the congestion window but the probes that may, by name, and at most 3 times what came from an address that isn't validated. `anti_amplification_budget` in [`kuic_paths`](/rattle/kuic_paths/src/address.rt) has that limit.
+2. **`kuic_packets_in`:** a datagram to packets to frames, with bounded buffers for packets that come before their keys. Prove that no bytes make it panic, that it keeps a bounded amount, and that at each level only the frames are read that [RFC 9000's table 3](https://www.rfc-editor.org/rfc/rfc9000#section-12.4) allows there.
+3. **`kuic_conn`:** `Route`, the life of a connection, the handshake, timers and the close. Prove that a closed connection stays closed, and for each path that its counter of packet numbers is at or above every key's `next`. [`sealing.rt`](/rattle/kuic_recovery/src/sealing.rt) is a worked example of that invariant.
+4. **`kuic_connection`:** what Rust calls, the scripts, and the comparison with `kuic`.
+
+The third part is several paths: `multipath`, and what `connection` has for it.
+
+- The caller wakes its tasks, as in [`kuic_streams`](/rattle/kuic_streams), whose [`edge.rt`](/rattle/kuic_streams/src/edge.rt) already has the connection's part around the streams: what each packet carried, and what happens when it is acknowledged, lost, probed or sent twice.
+- **Ask the [`Keyring`](/rattle/kuic_keys/src/keyring.rt) before each packet.** `prepare` starts a key phase in time, and says when the packet has to be a close. Packets of a closed connection count too. Two calls are the connection's to make: `on_acked` only for a packet that was sent, and `forget_prev` three probe timeouts after `open` said that the peer uses our key phase.
+- **Pass on what [`on_ack`](/rattle/kuic_loss/src/ack.rt) returns** in `Heard`, before any task that was woken runs:
+  - `reports`, the streams' reports of the ACK, for which `kuic` runs a callback. A stream keeps only its latest one.
+  - `black_hole`: drop the queued datagrams that are too large by now, as `kuic` does in `detect_lost_packets`. `on_timeout` returns it too.
+  - `heard_us`, to `Liveness::on_ack_progress`, and `ack_heard`, to the handshake.
+  - After the last ACK of a packet, call `queue_max_streams`. After an ACK, a timeout and a new address, call `check_ack_frequency`, if the path carries data, there are 1-RTT keys and the peer knows the frame.
+- **Call [`arm`](/rattle/kuic_loss/src/timer.rt) whenever a reason for no timer ends,** as its contract sees only the calls of `kuic_loss`: when a datagram comes from an address that isn't validated, once it is validated, when the handshake is confirmed, and when the path moves, goes back or stays. Prove that each does.
+- **Take each packet number from `SentNumbers::take`,** right before `on_sent`. [`each_once`](/rattle/kuic_loss/lemmas/Once.antt) asks that they grow. Then prove that a path of the connection has a `History`.
+- **Still to port around `kuic_loss`:** `defer_initial_probe` and `recover_crypto_early`, what a datagram adds to an address's credit, and `kuic`'s own part of `discard_space`, such as the token and the crypto streams.
 - **Change the shape first**, in Rattle and with the same behavior:
   - `Route::Paths<T>`, a generic associated type, leaves 99 errors in the prover. Use two plain associated types, one for the states of paths and one for connection IDs, and a function for `Route::ZERO`.
-  - `transmit_on` has 52 goals and `populate_packet` 25. Split both by what they write.
   - `replace_inner`'s raw pointers become `Option::take` or a `Slot`.
-- **Prove** `#![never_panics]` on any datagram, that every call ends, that nothing is sent beyond the limits for flow, congestion and unvalidated addresses, that we follow a peer's new key phase only after a packet of it was opened, and start one of our own only as [RFC 9001](https://www.rfc-editor.org/rfc/rfc9001#section-6.1) allows, and that a closed connection stays closed.
-- **Check two endpoints** in a `klaw` model over a transport that loses, repeats and reorders: the handshake ends, lost data arrives in the end, and a key update on both sides at once settles. See it catch a planted lost probe and a planted early key update. This is tested within the model's bounds, and not proven.
-- Compare with `kuic` in its own simulator, in the lockstep way of [`kongest`](/README.md#inside-moq): both get the same events and have to give the same datagrams, timers and errors. Test the translation in debug, release, ASan and Miri.
-- Prove the crates bottom-up, so that each rests only on contracts that hold.
+- **Prove** `#![never_panics]` on any datagram, and that every call ends. The streams' crates already prove the limits for flow, and the keyring when a key phase may start.
+- **Check two endpoints** in a `klaw` model over a transport that loses, repeats and reorders: the handshake ends, and lost data arrives in the end. See it catch a planted lost probe. This is tested within the model's bounds, and not proven. [The keys' own model](/generated/kuic_recovery/tests/keys.rs) already has key updates on both sides at once.
+- Compare with `kuic` in its own simulator, in the lockstep way of [`kongest`](/README.md#inside-moq): both get the same events and have to give the same datagrams, timers and errors. Its flows fill the send window, so `kuic` has to charge it for [our slabs](/parity/kuic_streams/kuic/slabs.rs), as in the comparison of the streams. Test the translation in debug, release, ASan and Miri.
 
 ## Hosts
 

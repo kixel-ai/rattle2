@@ -1,4 +1,4 @@
-# [S] Catch up with moq
+# [M] Catch up with moq
 
 ## Goal
 
@@ -6,8 +6,18 @@
 
 ## Plan
 
-- **Drift:** for each file that `just drift` lists, decide whether the change reaches what `rattle/` ports. [Issue 58](https://github.com/kixel-ai/rattle2/issues/58) found 13 changed files and one that is gone, `model/cache/accounting.rs`, so start from a new run. Port what matters, prove it again, record `moq`'s new answers, and move the file in the `[oracle]` of its crate's `snek.toml`. Give the reason for each file that needs no change.
-- **Not here:** `moq`'s new stream assembler, of 1 KiB pages that each have a bitmap ([13204](https://github.com/moq-dev/moq/pull/13204) and [13319](https://github.com/moq-dev/moq/pull/13319)). `kuic_buffer` gets that in a quest of its own, from [issue 177](https://github.com/kixel-ai/rattle2/issues/177), so give that as the reason for its file. The first of the two also changed `cid_state.rs` and `spaces.rs`, which issue 58's list is too old to have: decide those here.
+[PR 200](https://github.com/kixel-ai/rattle2/pull/200) has the reason for each of the first 58 files, and ported the messages, the record, `moq_auth`, `kongest` and RTMP. [PR 247](https://github.com/kixel-ai/rattle2/pull/247) ported the route layer, which is by the pin `net` since, and compared in `parity/net`. In this order, what remains:
+
+1. **The track engine**: 18 files of `moq_track`, by the pin `wire`, and `slab`'s three by `cache`. None has been looked at since [PR 127](https://github.com/kixel-ai/rattle2/pull/127) landed. [Issue 221](https://github.com/kixel-ai/rattle2/issues/221) is about the same scripts.
+2. **The sessions**, by the pin `wire` too. PR 247 ported only what the route layer needs of `session_answer` and `session_routes`: the limit on claims above the prefixes that a peer asks for, and no `DRAIN`. First let `session_routes`'s `Link` and `moq_session`'s `Origin` say whether the peer is a client, as moq's `Link::Local` does. `Routes::join` always passes `local: false`, so `Claim::entered` never runs for a session, and a client could hold back the claim of a relay that it names as its announcer. No two sessions may share a node before that. moq's `lite/subscriber/routed.rs` now also counts the path of each place that a claim is filed at, where `session_asks` counts the claim's own path once. It files the claims that take more places last when a permit changes, and has one limit for both directions.
+3. **One harness again**: once `wire` can move to where `net` is, put `parity/net` back into `parity/wire`, and `parity/size/net` into `parity/size`.
+4. **What other work held**, each once no open PR changes its crate:
+   - `hls`, by `hls` ([PR 209](https://github.com/kixel-ai/rattle2/pull/209))
+   - `kuic_*` and `qmux*`, by `qmux` and those that start with `quic-` ([PR 207](https://github.com/kixel-ai/rattle2/pull/207), [PR 208](https://github.com/kixel-ai/rattle2/pull/208))
+   - `moq_drain`, `moq_rotate` and `moq_dial`, by `handoff`
+
+- **How:** decide for each file whether the change reaches what `rattle/` ports. Port what does, prove it again, record `moq`'s new answers, and move the file in the `[oracle]` of its crate's `snek.toml`. A pin moves only with a harness that builds that commit. Give the reason for each file that needs no change.
+- **Not here:** `moq`'s new stream assembler, of 1 KiB pages that each have a bitmap ([13204](https://github.com/moq-dev/moq/pull/13204) and [13319](https://github.com/moq-dev/moq/pull/13319)). `kuic_buffer` has such pages since [PR 208](https://github.com/kixel-ai/rattle2/pull/208), so give that as the reason for `assembler.rs`. Its `send_buffer.rs` belongs here.
 
 ## Closes
 

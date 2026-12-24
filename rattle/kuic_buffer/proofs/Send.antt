@@ -16,7 +16,7 @@ from Rattle.kuic_buffer.crate.needs use
     send_buffer-impl-SendBuffer-write-put-count-requires-clause-before-goal,
     send_buffer-impl-SendBuffer-write-write-preserved-goal
 from Rattle.kuic_buffer.crate.proofs.Look use
-    at_dropped, byte_from, byte_join, cases, cut_before, if_ge, if_lt, last_since, look_after, look_before, look_cut, look_join, look_skip,
+    at_dropped, behind, byte_from, byte_join, cases, cut_before, if_ge, if_lt, last_since, look_after, look_before, look_cut, look_join, look_skip,
     or_none, or_or, or_same, byte_some, put_looks, put_orders, put_total, tiles_cut, tiles_exact, tiles_last, tiles_ordered, tiles_skip,
     tiles_split, tiles_total
 from Rattle.kuic_buffer.crate.proofs.Place use done_more, put_some
@@ -78,34 +78,11 @@ send_buffer-impl-SendBuffer-buffered-returns known =
     let it = known.args.self.now in
     (refl, omega (tiles_total it.acked it.offset it.pieces known.ranges.self-invariant.whole))
 
--- Whatever goes behind the last piece.
-abbrev Behind : (from_ end : ℕ) → Spans → Spans → List ℕ → Type 0
-Behind from_ end old new bytes =
-    Tiles from_ (end + length bytes) new × ((at : ℕ) → look new at ≡ or_else (look old at) (byte_at end bytes at))
-
-behind : (from_ end : ℕ) (old new : Spans) (bytes : List ℕ) → Tiles from_ end old → Put old new (length old) end bytes → Behind from_ end old new bytes
-behind from_ end old new bytes tiles put =
-    let ordered = tiles_ordered from_ end old tiles in
-    let zero_ = ordered_from from_ 0 old omega ordered in
-    let whole : take (length old) old ≡ old = take_of_length-le old omega in
-    let ends = tiles_last from_ end old tiles in
-    let sum = tiles_total from_ end old tiles in
-    let (grown, is, grew) = put in
-    let same : new ≡ grown = is ∙ ap (λ (it : Spans). grown ++ it) (none_after old (length old) omega) ∙ append-nil grown in
-    let last : last_end from_ new ≡ end + length bytes = ap (last_end from_) same ∙ grew.1 from_ in
-    let clear : (span : Span) → get_elem? old (length old) ≡ Some span → end + length bytes ≤ span.0 = λ span at. absurd (omega (at_bound old (length old) at)) in
-    let low : last_end from_ (take (length old) old) ≤ end = omega (ap (last_end from_) whole, ends) in
-    let low0 : last_end 0 (take (length old) old) ≤ end = omega (last_since 0 from_ (take (length old) old), low) in
-    let after = put_orders old new (length old) end bytes put zero_ low0 clear from_ ordered (omega sum) in
-    let count = put_total old new (length old) end bytes put in
-    (subst (λ n. Tiles from_ n new) last (tiles_exact from_ new after.0 (omega (count, sum, last))),
-      put_looks old new (length old) end bytes put zero_ clear)
-
 pub send_buffer-impl-SendBuffer-write-put-count-requires-clause-before {𝓁} : send_buffer-impl-SendBuffer-write-put-count-requires-clause-before-goal {𝓁}
 send_buffer-impl-SendBuffer-write-put-count-requires-clause-before known =
     let pieces = known.write.self-pieces in
     let from_ = known.args.self.old.acked in
-    let whole = take_of_length-le pieces {i = known.len-2.result} (omega known.len-2.ensures.value) in
+    let whole = take_of_length-le pieces {i = known.len-3.result} (omega known.len-3.ensures.value) in
     omega (ap (last_end 0) whole, last_since 0 from_ pieces, tiles_last from_ known.write.self-offset pieces known.write.invariant.whole)
 
 pub send_buffer-impl-SendBuffer-write-write-preserved {𝓁} : send_buffer-impl-SendBuffer-write-write-preserved-goal {𝓁}
@@ -120,15 +97,15 @@ send_buffer-impl-SendBuffer-write-write-preserved known =
     let bytes = known.args.bytes.now in
     let done = known.write.done in
     let within = known.put-count.ensures.count in
-    let put = subst (λ n. Put pieces new n offset (take count rest)) known.len-2.ensures.value
-      (put_some pieces new known.len-2.result offset count rest known.if-count-eq0.is known.put-count.ensures.unnamed-2) in
+    let put = subst (λ n. Put pieces new n offset (take count rest)) known.len-3.ensures.value
+      (put_some pieces new known.len-3.result offset count rest known.if-count-eq0.is known.put-count.ensures.unnamed-2) in
     let more = behind old.acked offset pieces new (take count rest) was.whole put in
     let len = length-take_of_le count rest within in
     let left = known.split_at-rest.ensures.rest in
     record {
       ends = omega (known.done.is, was.ends, ap (λ (it : List ℕ). length it) left, length-drop count rest, within);
       rest = left ∙ ap (drop count) was.rest ∙ drop-drop count done bytes ∙ ap (λ n. drop n bytes) (sym known.done.is);
-      offset = (omega (was.offset, known.done.is), omega (was.offset, within, known.len.ensures.value, known.if-len-offset.is));
+      offset = (omega (was.offset, known.done.is), omega (was.offset, within, known.len-2.ensures.value, known.if-len-offset.is));
       whole = subst (λ n. Tiles old.acked (offset + n) new) len more.0;
       holds = λ o.
         more.1 o ∙ ap (λ it. or_else it (byte_at offset (take count rest) o)) (was.holds o)

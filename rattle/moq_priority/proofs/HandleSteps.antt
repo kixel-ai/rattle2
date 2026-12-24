@@ -1,0 +1,82 @@
+-- What a claim on an entry shows of the queue, and what the layers around it leave open.
+from RattleGenerated.Prelude use ThisTarget
+mod HandleSteps ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use with_last
+from Rattle.moq_priority.crate.needs use
+    export-impl-Queue-pop_woken-returns-goal,
+    queue-impl-PriorityHandle-current-rank-rank-requires-goal,
+    queue-impl-PriorityHandle-end-remove-requires-goal,
+    queue-impl-PriorityHandle-steer-rank-rank-requires-goal,
+    queue-impl-PriorityHandle-steer-steer-requires-goal,
+    queue-impl-PriorityHandle-watch-unreachable!abort-allowed-goal
+from Rattle.moq_priority.crate.proofs.Homes use claimed_entry, homes_some, same_entries
+from Rattle.moq_priority.specs.Claims use Counts, fits, one
+from Rattle.moq_priority.specs.Queue use HasEntry, Home, counts, homes
+from Rattle.moq_priority.specs.Slab use at
+from Rattle.moq_priority.specs.Wakes use Entries, Parked
+from RattleGenerated.Prelude use List, None, Option, Some, [], inl, inr, length, refl, take, true, ℕ, ◌++◌, ◌-◌, ◌≡◌, ◌∷◌
+from native.List use get_elem?
+from std.Path use ap, subst, sym, ◌∙◌
+
+claimed_is_there : {claim rolled : List ℕ} {id : ℕ} {hs : List (Option Home)} → claim ≡ one id → fits claim rolled ≡ true
+    → rolled ≡ counts hs → HasEntry hs id
+claimed_is_there {claim = claim} {id = id} {hs = hs} is there same =
+    claimed_entry hs id (subst (λ c. fits c (counts hs) ≡ true) is (subst (λ c. fits claim c ≡ true) same there))
+
+pub queue-impl-PriorityHandle-end-remove-requires {𝓁} : queue-impl-PriorityHandle-end-remove-requires-goal {𝓁}
+queue-impl-PriorityHandle-end-remove-requires known =
+    (known.ranges.queue-invariant.rests, claimed_is_there known.ranges.self-invariant.owns known.release.ensures.there known.ranges.queue-invariant.claimed)
+
+pub queue-impl-PriorityHandle-current-rank-rank-requires {𝓁} : queue-impl-PriorityHandle-current-rank-rank-requires-goal {𝓁}
+queue-impl-PriorityHandle-current-rank-rank-requires known =
+    claimed_is_there known.ranges.self-invariant.owns known.check.ensures.there known.ranges.queue-invariant.claimed
+
+pub queue-impl-PriorityHandle-watch-unreachable!abort-allowed {𝓁} : queue-impl-PriorityHandle-watch-unreachable!abort-allowed-goal {𝓁}
+queue-impl-PriorityHandle-watch-unreachable!abort-allowed known _ =
+    let old = known.args.queue.old.state.entries in
+    let id = known.args.self.old.id in
+    let there = claimed_is_there known.ranges.self-invariant.owns known.check.ensures.there known.ranges.queue-invariant.claimed in
+    let none : at old id ≡ None = subst (NoneIf old known.borrow-watch.new.entries id known.args.waiter) known.in-None.is known.watch-rank.ensures.parks in
+    let (_, is) = homes_some old id there in absurd (grind only (none, is))
+  where
+    NoneIf : (old new : Entries) (id waiter : ℕ) → Option ℕ → Type 0
+    NoneIf old new id waiter (Some rank) = Parked old new id waiter rank
+    NoneIf old _ id _ None = at old id ≡ None
+
+pub queue-impl-PriorityHandle-steer-steer-requires {𝓁} : queue-impl-PriorityHandle-steer-steer-requires-goal {𝓁}
+queue-impl-PriorityHandle-steer-steer-requires known =
+    (known.ranges.queue-invariant.rests, claimed_is_there known.ranges.self-invariant.owns known.check.ensures.there known.ranges.queue-invariant.claimed)
+
+pub queue-impl-PriorityHandle-steer-rank-rank-requires {𝓁} : queue-impl-PriorityHandle-steer-rank-rank-requires-goal {𝓁}
+queue-impl-PriorityHandle-steer-rank-rank-requires known =
+    same_entries (homes known.args.queue.old.state.entries) (homes known.borrow-steer-2.new.entries) known.steer.ensures.counts
+      known.args.self.old.id (claimed_is_there known.ranges.self-invariant.owns known.check.ensures.there known.ranges.queue-invariant.claimed)
+
+-- ---- pop_woken
+
+pub export-impl-Queue-pop_woken-returns {𝓁} : export-impl-Queue-pop_woken-returns-goal {𝓁}
+export-impl-Queue-pop_woken-returns known =
+    let was = known.get_mut.result.old in
+    let is = known.get_mut.ensures.value in
+    let left = known.get_mut.result.new in
+    let made : known.args.self.new.tickets ≡ Some left = ap (λ s. s.tickets) known.end-self ∙ known.get_mut.ensures.writes_back in
+    (left, made, elim known.match-pop.branch [
+      | inl way ↦
+        let last : get_elem? was (length was - 1) ≡ Some way.in-Some.field-0 = sym known.pop.ensures.last ∙ way.in-Some.is in
+        let whole = with_last was (length was - 1) omega last in
+        subst (Gave known.args.self.old.tickets left) (sym way.value-is)
+          (is ∙ ap Some (whole ∙ ap (λ l. l ++ [ way.in-Some.field-0 ]) (sym known.pop.ensures.rest) ∙ ap (λ x. left ++ [ x ]) (sym way.number_of.ensures.value)))
+      | inr way ↦
+        let nothing = none_in was (known.pop.ensures.some way.in-None.is) in
+        subst (Gave known.args.self.old.tickets left) (sym way.value-is)
+          (is ∙ ap Some nothing, known.pop.ensures.rest ∙ ap (λ l. take (length l - 1) l) nothing)
+    ])
+  where
+    Gave : Option (List ℕ) → List ℕ → Option ℕ → Type 0
+    Gave old left (Some number) = old ≡ Some (left ++ [ number ])
+    Gave old left None = (old ≡ Some []) × (left ≡ [])
+    none_in : (l : List ℕ) → length l ≡ 0 → l ≡ []
+    none_in [] _ = refl
+    none_in (_ ∷ _) h = absurd (omega h)

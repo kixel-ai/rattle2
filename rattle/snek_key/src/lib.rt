@@ -1,0 +1,10 @@
+//! What a step's result is kept by: a hash of all that the step could read.
+//!
+//! [`Request`](request::Request) is that, and [`keys`](request::keys) hashes it as [`snek`](../../../snek/src/session.rs) does.
+//! `one_request` in `lemmas/Keys.antt` says what a key is worth: two requests with one key are the same request, or two texts
+//! that it names differ and have one SHA-256 hash.
+
+#![total]
+
+pub mod parts;
+pub mod request;

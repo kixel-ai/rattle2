@@ -1,0 +1,89 @@
+-- What two drains promise over any run of calls: each one what a drain alone does.
+from RattleGenerated.Prelude use None, Option, Some, List, [], cond, ℕ, ◌+◌, ◌≡◌, ◌≤◌, ◌∷◌, refl
+from Rattle.moq_drain.specs.Drains use Goes, GoesOne, drain, in_side, window, window_of
+from Rattle.moq_drain.specs.Run use Moves
+from Rattle.moq_drain.specs.Theorems use IsRun, Run, at_most_one, goaways, is_to, last, one_deadline
+from Rattle.moq_drain.types use Clients, Links, drain-Drain as Drain, drain-Window as Window, drains-Drains as Drains, drains-Side as Side
+from std.Path use ap, subst, ◌∙◌
+
+-- A run: who each call sent a GOAWAY, if anyone, and the drains after it.
+abbrev pub Calls : Type 0
+Calls = List (Option (Side × ℕ) × Drains)
+
+abbrev pub AreCalls : Drains → Calls → Type 0
+AreCalls _ [] = Unit {0}
+AreCalls it (call ∷ rest) = Goes it call.1 call.0 × AreCalls call.1 rest
+
+abbrev pub after : Drains → Calls → Drains
+after it [] = it
+after _ (call ∷ rest) = after call.1 rest
+
+-- How many GOAWAYs a session got.
+abbrev pub sent_to : Side → ℕ → Calls → ℕ
+sent_to _ _ [] = 0
+sent_to side id (call ∷ rest) = cond (is_to id (in_side side call.0)) 1 0 + sent_to side id rest
+
+goes_in : (side : Side) (old new : Drains) (goes : Option (Side × ℕ)) → Goes old new goes
+    → GoesOne (drain old side) (drain new side) (in_side side goes)
+goes_in Clients _ _ _ goes = goes.0
+goes_in Links _ _ _ goes = goes.1
+
+-- What one of the two drains has seen of it.
+abbrev Seen : Side → Drain → Drains → Calls → Type 0
+Seen side it both calls =
+    (run : Run) × IsRun it run × (drain (after both calls) side ≡ Some (last it run))
+    × ((id : ℕ) → sent_to side id calls ≡ goaways id run)
+
+seen : (side : Side) (it : Drain) (both : Drains) (calls : Calls) → drain both side ≡ Some it → AreCalls both calls
+    → Seen side it both calls
+seen _ _ _ [] is _ = ([], tt, is, λ _. refl)
+seen side it both (call ∷ rest) is runs =
+    by (drain both side) (drain call.1 side) refl is (goes_in side both call.1 call.0 runs.0)
+      λ new now. seen side new call.1 rest now runs.1
+  where
+    by : (old new : Option Drain) → drain call.1 side ≡ new → old ≡ Some it → GoesOne old new (in_side side call.0)
+        → ((new : Drain) → drain call.1 side ≡ Some new → Seen side new call.1 rest)
+        → Seen side it both (call ∷ rest)
+    by None _ _ none _ _ = absurd (grind only none)
+    by (Some _) None _ _ goes _ = absurd goes
+    by (Some old) (Some new) now same goes later =
+        let rest_of = later new now in
+        ((in_side side call.0, new) ∷ rest_of.0,
+          (subst (λ (it : Drain). Moves it new (in_side side call.0)) (grind only same) goes, rest_of.1),
+          rest_of.2,
+          λ id. ap (λ more. cond (is_to id (in_side side call.0)) 1 0 + more) (rest_of.3 id))
+
+-- Without a drain of their own, no link is sent one.
+none_sent : (side : Side) (both : Drains) (calls : Calls) (id : ℕ) → drain both side ≡ None → AreCalls both calls
+    → sent_to side id calls ≡ 0
+none_sent _ _ [] _ _ _ = refl
+none_sent side both (call ∷ rest) id none runs =
+    by (drain both side) (drain call.1 side) refl none (goes_in side both call.1 call.0 runs.0)
+      λ now. none_sent side call.1 rest id now runs.1
+  where
+    by : (old new : Option Drain) → drain call.1 side ≡ new → old ≡ None → GoesOne old new (in_side side call.0)
+        → (drain call.1 side ≡ None → sent_to side id rest ≡ 0)
+        → sent_to side id (call ∷ rest) ≡ 0
+    by None new now _ goes later = grind only (goes.1, later (now ∙ goes.0))
+    by (Some _) _ _ some _ _ = absurd (grind only some)
+
+-- No session gets two, whatever the other drain does.
+pub one_of_both : (it : Drains) (calls : Calls) (side : Side) (id : ℕ) → AreCalls it calls → sent_to side id calls ≤ 1
+one_of_both it calls side id runs = by (drain it side) refl
+  where
+    by : (own : Option Drain) → drain it side ≡ own → sent_to side id calls ≤ 1
+    by None is = omega (none_sent side it calls id is runs)
+    by (Some own) is =
+        let mine = seen side own it calls is runs in
+        omega (mine.3 id, at_most_one own mine.0 id mine.1)
+
+-- Each drain keeps the deadline that it started with.
+pub own_deadline : (it : Drains) (calls : Calls) (side : Side) (own : Window) → AreCalls it calls
+    → window it side ≡ Some own → window (after it calls) side ≡ Some own
+own_deadline it calls side own runs = by (drain it side) refl
+  where
+    by : (mine : Option Drain) → drain it side ≡ mine → window_of mine ≡ Some own → window (after it calls) side ≡ Some own
+    by None _ none = absurd (grind only none)
+    by (Some mine) is started =
+        let own_run = seen side mine it calls is runs in
+        ap window_of own_run.2 ∙ one_deadline mine own_run.0 own own_run.1 started

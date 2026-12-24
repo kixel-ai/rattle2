@@ -1,0 +1,804 @@
+//! Runs scripts of bytes, and gives all that they answer.
+//!
+//! `parity/hls` compiles this file as Rust, with moq-hls behind `api`. So the two run the same steps, and their answers have to
+//! be the same bytes.
+
+use crate::api::{self, Audio, Config, Export, Grid, Open, Part, Replaced, Rung, Segment, Snapshot, Timestamp, Video};
+
+const SECOND: u64 = 1_000_000_000;
+
+/// Bytes that say what to do.
+#[derive(Clone, Copy)]
+struct Script<'a> {
+    rest: &'a [u8],
+}
+
+impl<'a> Script<'a> {
+    /// 0 at the end.
+    fn byte(&mut self) -> u8 {
+        let Some((first, rest)) = self.rest.split_first() else {
+            return 0;
+        };
+        self.rest = rest;
+        *first
+    }
+
+    /// Whether this happens, once in `one_in` times.
+    fn flag(&mut self, one_in: u8) -> bool {
+        self.byte() % one_in.max(1) == 1
+    }
+
+    /// Whether many groups come at once, which is rare as it takes long.
+    fn is_crowd(&mut self) -> bool {
+        self.byte() == 0xab && self.byte() == 0xcd
+    }
+
+    /// Mostly small or at an edge, where mistakes are.
+    fn number(&mut self) -> u64 {
+        let byte = self.byte();
+        let small = (byte / 8) as u64;
+        match byte % 8 {
+            0 | 1 => small,
+            2 => (small + 1) * 1000,
+            3 => u64::MAX - small,
+            4 => self.byte() as u64 * 1_000_000 + small,
+            5 => (1_u64 << (self.byte() % 64)).wrapping_sub(small % 3),
+            6 => (self.byte() as u64) * 256 + self.byte() as u64,
+            _ => {
+                let mut number: u64 = 0;
+                for _ in 0..8 {
+                    number = number.wrapping_mul(256).wrapping_add(self.byte() as u64);
+                }
+                number
+            }
+        }
+    }
+
+    fn option(&mut self) -> Option<u64> {
+        if self.flag(3) { None } else { Some(self.number()) }
+    }
+
+    fn small(&mut self) -> Option<u32> {
+        match self.option() {
+            Some(number) => Some((number % 0x1_0000_0000) as u32),
+            None => None,
+        }
+    }
+
+    /// A duration in nanoseconds: some of a segment, of a frame, or anything.
+    fn duration(&mut self) -> u64 {
+        let byte = self.byte();
+        let count = (byte / 8) as u64;
+        match byte % 8 {
+            0 => 0,
+            1 => count * SECOND,
+            2 => count * SECOND / 8,
+            3 => count * 1_001_000,
+            4 => count * 33_333_333 + 1,
+            5 => 2 * SECOND + count * 5_000,
+            6 => (self.byte() as u64 * 256 + self.byte() as u64) * 1_005_000 + count,
+            _ => self.number(),
+        }
+    }
+
+    /// Text in UTF-8, with what a playlist or XML can't have as it is.
+    fn text(&mut self) -> Vec<u8> {
+        let mut text = Vec::new();
+        for _ in 0..self.byte() % 7 {
+            let byte = self.byte();
+            let piece: &[u8] = match byte {
+                0..=127 => {
+                    text.push(byte);
+                    continue;
+                }
+                128..=159 => {
+                    text.push(0xc2);
+                    text.push(byte);
+                    continue;
+                }
+                160..=175 => b"\"",
+                176..=183 => b"~",
+                184..=191 => b"\n",
+                192..=199 => b"#",
+                200..=207 => b"<&>'",
+                208..=213 => b" ",
+                214..=219 => "é".as_bytes(),
+                220..=225 => "\u{a0}".as_bytes(),
+                226..=231 => "\u{2003}\u{3000}".as_bytes(),
+                232..=237 => "\u{1f600}".as_bytes(),
+                238..=243 => b"%22",
+                244..=248 => b"avc1.42c01f",
+                249..=251 => b"En-us",
+                _ => b"mp4a.40.2",
+            };
+            text.extend_from_slice(piece);
+        }
+        text
+    }
+
+    /// Most names are few, so that some are alike.
+    fn name(&mut self) -> Vec<u8> {
+        let names: [&[u8]; 8] = [b"", b"a", b"a~", b"a~~", b"b", b"A", b" ", b"\"~"];
+        let byte = self.byte();
+        if byte < 160 {
+            let mut name = Vec::new();
+            name.extend_from_slice(names[(byte % 8) as usize]);
+            name
+        } else {
+            self.text()
+        }
+    }
+
+    fn query(&mut self) -> Option<Vec<u8>> {
+        if self.flag(3) { Some(self.text()) } else { None }
+    }
+}
+
+/// Adds a number, with as many bytes as it needs before it.
+pub fn put(number: u128, out: &mut Vec<u8>) {
+    let mut rest = number;
+    'bytes: while rest > 0 {
+        out.push((rest % 128) as u8 + 128);
+        rest /= 128;
+    }
+    out.push(1);
+}
+
+pub fn put_option(number: Option<u128>, out: &mut Vec<u8>) {
+    match number {
+        Some(number) => put(number, out),
+        None => out.push(0),
+    }
+}
+
+pub fn put_all(bytes: &[u8], out: &mut Vec<u8>) {
+    out.extend_from_slice(bytes);
+}
+
+/// The time of a track that a script writes.
+#[derive(Clone, Copy)]
+struct Track {
+    scale: u64,
+    now: u64,
+}
+
+impl Track {
+    fn new(script: &mut Script<'_>) -> Track {
+        let scales: [u64; 8] = [1_000_000, 1_000_000, 1_000, 1_000, 90_000, 48_000, SECOND, 1];
+        let byte = script.byte();
+        let scale = scales[(byte % 8) as usize];
+        // A track may start at 0, at a date, when nanoseconds no longer fit, or far later.
+        let years: u64 = match byte / 8 {
+            0..=15 => 0,
+            16..=23 => 56,
+            24..=27 => 73,
+            _ => 1000,
+        };
+        let start = (years * 31_536_000).saturating_mul(scale).min(0x1fff_0000_0000_0000);
+        Track { scale, now: start + (byte / 32) as u64 }
+    }
+
+    fn seconds(&self, count: u64) -> u64 {
+        self.scale.saturating_mul(count)
+    }
+
+    /// Some time in units: up to two seconds, or a pause.
+    fn step(&self, script: &mut Script<'_>) -> u64 {
+        let byte = script.byte();
+        let count = (byte / 8) as u64;
+        match byte % 8 {
+            0 => count,
+            1 | 2 | 3 => self.seconds(count) / 16,
+            4 => self.seconds(2).saturating_add(self.seconds(count) / 1000),
+            5 => self.seconds(2),
+            6 => self.seconds(count),
+            _ => self.seconds(count * 40),
+        }
+    }
+
+    /// How much later than its group its media starts: mostly not at all, or a unit.
+    fn late(&self, script: &mut Script<'_>) -> u64 {
+        match script.byte() {
+            255 => self.step(script),
+            byte => byte as u64 / 200,
+        }
+    }
+
+    /// The time that much later.
+    fn after(&self, units: u64) -> Option<Timestamp> {
+        api::time(self.now.saturating_add(units), self.scale)
+    }
+
+    fn later(&self, script: &mut Script<'_>) -> Option<Timestamp> {
+        let units = self.step(script);
+        self.after(units)
+    }
+
+    /// The next group starts here. Few go back.
+    fn next(&mut self, script: &mut Script<'_>) {
+        let units = self.step(script);
+        if script.byte() == 77 {
+            self.now = self.now.saturating_sub(units);
+        } else {
+            self.now = self.now.saturating_add(units);
+        }
+    }
+}
+
+fn interval(script: &mut Script<'_>) -> u64 {
+    match script.byte() % 8 {
+        0 | 1 | 2 => 2 * SECOND,
+        3 => SECOND,
+        4 => 20_000_000,
+        5 => 2_002_000_000,
+        6 => 33_366_666,
+        _ => script.duration(),
+    }
+}
+
+/// The grid alone.
+pub fn grid(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let mut out = Vec::new();
+    let mut grid = Grid::new(interval(&mut script));
+    put(grid.length() as u128, &mut out);
+    put(grid.part() as u128, &mut out);
+    let mut track = Track::new(&mut script);
+    for _ in 0..200 {
+        if script.rest.is_empty() {
+            break;
+        }
+        match script.byte() % 16 {
+            0..=7 => {
+                track.next(&mut script);
+                let media = track.late(&mut script);
+                if let (Some(pts), Some(media)) = (track.after(0), track.after(media)) {
+                    grid.group(track.now, pts, media, &mut out);
+                    // More groups than a segment lists.
+                    let count = if script.is_crowd() { 65_600 } else { 0 };
+                    for _ in 0..count {
+                        grid.group(track.now, pts, media, &mut out);
+                    }
+                }
+            }
+            8 | 9 => {
+                if let Some(at) = track.later(&mut script) {
+                    grid.reach(at, &mut out);
+                }
+            }
+            10 | 11 | 12 => {
+                if let Some(at) = track.later(&mut script) {
+                    grid.end(at, &mut out);
+                }
+            }
+            13 => {
+                if let Some(at) = track.later(&mut script) {
+                    grid.declare(at);
+                }
+            }
+            14 => {
+                if let Some(at) = track.later(&mut script) {
+                    grid.stop(at, &mut out);
+                }
+            }
+            _ => grid.break_continuity(&mut out),
+        }
+        grid.state(&mut out);
+    }
+    let reach = if script.flag(3) { None } else { track.later(&mut script) };
+    let end = if script.flag(3) { None } else { track.later(&mut script) };
+    grid.finish(reach, end, &mut out);
+    out
+}
+
+/// A whole rendition, with its playlist, its part of the manifest and a recording.
+pub fn export(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let mut out = Vec::new();
+    let interval = interval(&mut script);
+    let depth = match script.byte() % 4 {
+        0 => 8 * SECOND,
+        1 => 30 * SECOND,
+        2 => 3600 * SECOND,
+        _ => script.duration(),
+    };
+    let max_age = if script.flag(3) { Some(script.byte() as u64 % 32 * SECOND) } else { None };
+    let clock = match script.byte() % 4 {
+        0 => None,
+        1 => Some((181_440_000_000_000, 1_000_000)),
+        2 => Some((script.number() % 0x20_0000_0000_0000, 1_000_000)),
+        _ => Some((script.number() % 0x20_0000_0000_0000, 1_000)),
+    };
+    let query = script.query();
+    let query = match &query {
+        Some(query) => Some(query.as_slice()),
+        None => None,
+    };
+    let mut export = Export::new(interval, depth, max_age, clock);
+    let mut track = Track::new(&mut script);
+    // The start of the newest group in its track's own units, which only goes up.
+    let mut start: u64 = 0;
+    let mut segment = 0;
+    for _ in 0..200 {
+        if script.rest.is_empty() {
+            break;
+        }
+        match script.byte() % 32 {
+            0..=15 => {
+                track.next(&mut script);
+                let media = track.late(&mut script);
+                let reach = track.seconds(script.byte() as u64 / 128 * 2).saturating_add(media);
+                if let (Some(pts), Some(media), Some(reach)) = (track.after(0), track.after(media), track.after(reach)) {
+                    start = start.saturating_add(1);
+                    export.group(start, pts, media, reach);
+                    // More groups than one request fetches.
+                    let count = if script.is_crowd() { 1_100 } else { 0 };
+                    for _ in 0..count {
+                        start = start.saturating_add(1);
+                        export.group(start, pts, media, reach);
+                    }
+                }
+            }
+            16 | 17 => {
+                if let Some(at) = track.later(&mut script) {
+                    export.reach(at);
+                }
+            }
+            18..=21 => {
+                if let Some(at) = track.later(&mut script) {
+                    export.end(at);
+                }
+            }
+            22 => {
+                if let Some(at) = track.later(&mut script) {
+                    export.stop(at);
+                }
+            }
+            23 => export.break_continuity(),
+            24 => export.open(),
+            25..=27 => {
+                let is_served = !script.flag(4);
+                export.read(is_served, &mut out);
+            }
+            28 | 29 => export.playlist(query, &mut out),
+            30 => {
+                export.timeline(&mut out);
+                export.segment_at(script.number(), &mut out);
+            }
+            _ => {
+                segment = script.byte() as u64;
+                export.segment(segment, &mut out);
+            }
+        }
+    }
+    export.playlist(query, &mut out);
+    export.timeline(&mut out);
+    let reach = if script.flag(3) { None } else { track.later(&mut script) };
+    let end = if script.flag(3) { None } else { track.later(&mut script) };
+    export.finish(reach, end);
+    export.playlist(query, &mut out);
+    export.timeline(&mut out);
+    export.segment(segment, &mut out);
+    for _ in 0..4 {
+        export.read(true, &mut out);
+    }
+    out
+}
+
+/// A group of a track that is read more than once.
+#[derive(Clone, Copy)]
+struct Sent {
+    start: u64,
+    pts: Timestamp,
+    media: Timestamp,
+    reach: Timestamp,
+    size: Option<(u32, u32)>,
+}
+
+/// The publisher's side of a rendition whose track is replaced.
+#[derive(Clone, Copy)]
+struct Feed {
+    track: Track,
+    config: Config,
+    /// The start of the newest group, which only goes up.
+    start: u64,
+    /// The picture's size that keyframes have.
+    size: (u32, u32),
+}
+
+const SIZES: [(u32, u32); 3] = [(640, 360), (1280, 720), (0, 0)];
+
+impl Feed {
+    fn new(script: &mut Script<'_>) -> Feed {
+        let track = Track::new(script);
+        let interval = interval(script);
+        let size = SIZES[(script.byte() % 2) as usize];
+        let config = Config {
+            interval,
+            tag: 0,
+            track: 0,
+            size: if script.flag(4) { None } else { Some(size) },
+            max_age: max_age(script),
+        };
+        Feed { track, config, start: 0, size }
+    }
+
+    /// The next group, whose keyframe may have another size.
+    fn group(&mut self, script: &mut Script<'_>) -> Option<Sent> {
+        self.track.next(script);
+        let media = self.track.late(script);
+        let bits = script.byte();
+        let reach = self.track.seconds((bits / 128) as u64 * 2).saturating_add(media);
+        if bits % 16 == 1 {
+            self.size = SIZES[(bits / 16 % 3) as usize];
+        }
+        self.start = self.start.saturating_add(1 + (bits % 3) as u64);
+        Some(Sent {
+            start: self.start,
+            pts: self.track.after(0)?,
+            media: self.track.after(media)?,
+            reach: self.track.after(reach)?,
+            size: if bits % 32 == 2 { None } else { Some(self.size) },
+        })
+    }
+
+    /// What the catalog says next.
+    fn change(&mut self, script: &mut Script<'_>) {
+        let bits = script.byte();
+        // Most often the picture's size as keyframes have it by now.
+        self.config.size = match bits % 8 {
+            0..=4 => Some(self.size),
+            5 => None,
+            6 => Some(SIZES[0]),
+            _ => self.config.size,
+        };
+        if bits / 8 % 4 == 0 {
+            self.config.track = bits / 32 % 3;
+        }
+        if bits / 32 % 4 != 0 {
+            self.config.tag = script.byte() % 4;
+        }
+        if script.flag(16) {
+            self.config.interval = interval(script);
+        }
+        self.config.max_age = max_age(script);
+    }
+}
+
+fn max_age(script: &mut Script<'_>) -> Option<u64> {
+    if script.flag(3) { Some(script.byte() as u64 % 32 * SECOND) } else { None }
+}
+
+/// The tag and the number in a playlist's URL that comes after this many others: `seg/RUN.TAG.NUMBER.m4s`, or without a run.
+fn url(text: &[u8], after: u8) -> Option<(Vec<u8>, u64)> {
+    let mut left = after;
+    let mut is_url = true;
+    // What came between the last dots.
+    let mut tag = Vec::new();
+    let mut number = Vec::new();
+    let mut part = Vec::new();
+    for &byte in text {
+        match byte {
+            b'\n' => {
+                if is_url {
+                    if left == 0 {
+                        let mut value: u64 = 0;
+                        for &digit in &number {
+                            value = value.wrapping_mul(10).wrapping_add((digit % 16) as u64);
+                        }
+                        return Some((tag, value));
+                    }
+                    left -= 1;
+                }
+                is_url = true;
+                part = Vec::new();
+            }
+            b'#' => is_url = false,
+            b'.' | b'/' => {
+                tag = number;
+                number = part;
+                part = Vec::new();
+            }
+            _ => part.push(byte),
+        }
+    }
+    None
+}
+
+/// A rendition whose track is replaced, whose picture changes its size, that leaves the catalog and comes back, and whose publisher
+/// starts anew.
+pub fn replace(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let mut out = Vec::new();
+    let mut feed = Feed::new(&mut script);
+    // The groups so far, of which a new subscription may get some again.
+    let mut all: Vec<Sent> = Vec::new();
+    let depth = match script.byte() % 4 {
+        0 => 8 * SECOND,
+        1 => 30 * SECOND,
+        2 => 3600 * SECOND,
+        _ => script.duration(),
+    };
+    let least = script.byte() as u64 % 8;
+    let mut it = Replaced::new(feed.config, depth, least);
+    // Whether there still is a catalog, and whether that has the rendition, and how many groups the next track gets again.
+    let mut is_followed = true;
+    let mut is_listed = true;
+    let mut again = 0;
+    for _ in 0..200 {
+        // The interpreter runs this too, which is slow.
+        if script.rest.is_empty() || out.len() > 100_000 {
+            break;
+        }
+        let was_waiting = it.is_waiting();
+        match script.byte() % 32 {
+            0..=13 => {
+                if let Some(sent) = feed.group(&mut script) {
+                    all.push(sent);
+                    it.group(sent.start, sent.pts, sent.media, sent.reach, sent.size);
+                }
+            }
+            14 | 15 => {
+                if let Some(at) = feed.track.later(&mut script) {
+                    it.reach(at);
+                }
+            }
+            16..=18 => {
+                if let Some(at) = feed.track.later(&mut script) {
+                    it.end(at);
+                }
+            }
+            19 => {
+                if let Some(at) = feed.track.later(&mut script) {
+                    it.stop(None, at);
+                }
+            }
+            20 => {
+                // A marker is a group of its own.
+                feed.track.next(&mut script);
+                feed.start = feed.start.saturating_add(1);
+                if let Some(at) = feed.track.after(0) {
+                    it.stop(Some(feed.start), at);
+                }
+            }
+            21 => it.break_continuity(),
+            22..=25 => {
+                feed.change(&mut script);
+                let count = script.byte() as usize % 8;
+                if is_listed {
+                    again = count;
+                    it.replace(feed.config);
+                    it.set_init(0, script.byte() % 8);
+                } else if is_followed {
+                    // The catalog has it once more, with a rendition of its own.
+                    again = count;
+                    is_listed = true;
+                    it.back(feed.config, script.flag(2), script.flag(2));
+                    it.set_init(0, script.byte() % 8);
+                }
+            }
+            26 => {
+                // A track may have been replaced by then.
+                let back = script.byte() % 4;
+                it.set_init(back, script.byte() % 8);
+            }
+            27 => {
+                if script.flag(4) && is_followed {
+                    it.restart();
+                    it.set_init(0, script.byte() % 8);
+                }
+            }
+            28 => match script.byte() % 32 {
+                1 => {
+                    if is_listed {
+                        it.retire();
+                    }
+                    is_listed = false;
+                }
+                2 => {
+                    it.cut();
+                    (is_followed, is_listed) = (false, false);
+                }
+                3 | 4 => it.fail(),
+                5 | 6 => {
+                    let reach = if script.flag(3) { None } else { feed.track.later(&mut script) };
+                    let end = if script.flag(3) { None } else { feed.track.later(&mut script) };
+                    it.finish(reach, end);
+                }
+                7 => {
+                    it.fail_all();
+                    (is_followed, is_listed) = (false, false);
+                }
+                _ => it.playlist(&mut out),
+            },
+            29 => {
+                let choice = script.byte();
+                if choice < 64 {
+                    it.segment(choice % 4, script.byte() as u64, &mut out);
+                } else {
+                    // As a player does.
+                    let mut text = Vec::new();
+                    it.playlist(&mut text);
+                    if let Some((tag, number)) = url(&text, choice % 16) {
+                        it.fetch(&tag, number, &mut out);
+                    }
+                }
+            }
+            30 => it.timeline(&mut out),
+            _ => it.playlist(&mut out),
+        }
+        if was_waiting && !it.is_waiting() || again > 0 && !it.is_waiting() {
+            // The next track is read from where its subscription starts, which may be groups that the last one had.
+            let from = all.len().saturating_sub(again);
+            again = 0;
+            for at in from..all.len() {
+                let sent = all[at];
+                it.group(sent.start, sent.pts, sent.media, sent.reach, sent.size);
+            }
+        }
+        out.push(it.is_waiting() as u8);
+        it.playlist(&mut out);
+    }
+    it.playlist(&mut out);
+    let reach = if script.flag(3) { None } else { feed.track.later(&mut script) };
+    it.finish(reach, None);
+    it.playlist(&mut out);
+    it.timeline(&mut out);
+    out
+}
+
+fn parts(script: &mut Script<'_>) -> Vec<Part> {
+    let mut parts = Vec::new();
+    for _ in 0..script.byte() % 4 {
+        parts.push(Part {
+            duration: script.duration() as u128,
+            length: script.number() % 0x1_0000_0000_0000,
+            is_independent: script.flag(2),
+        });
+    }
+    parts
+}
+
+/// The text of a media playlist.
+pub fn media(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let maps: [&[u8]; 3] = [b"0123abcd", b"00000000", b"ffffffff"];
+    let tags: [&[u8]; 2] = [b"r8-01234567", b"r8-89abcdef"];
+    let target_duration = script.number() % 0x1_0000_0000_0000;
+    let media_sequence = script.number();
+    let discontinuity_sequence = script.number();
+    let flags = script.byte();
+    let query = script.query();
+    let hold_back = if script.flag(3) { None } else { Some(script.duration() as u128) };
+    let part_target = if script.flag(2) { Some(script.duration() as u128) } else { None };
+    let mut segments = Vec::new();
+    let mut date = script.number();
+    for _ in 0..40 {
+        if script.rest.is_empty() {
+            break;
+        }
+        let bits = script.byte();
+        let duration = script.duration();
+        let map = (bits / 32) as usize;
+        segments.push(Segment {
+            segment: script.number(),
+            tag: api::token(tags[(bits % 32 / 31) as usize]),
+            map: if map < 3 { Some(api::token(maps[map])) } else { None },
+            duration: duration as u128,
+            is_gap: bits % 8 == 1,
+            is_discontinuity: bits % 8 == 2,
+            date: if bits % 16 < 4 { None } else { Some(date) },
+            parts: parts(&mut script),
+        });
+        date = if bits % 8 == 3 { script.number() } else { date.saturating_add(duration) };
+    }
+    let open = if flags & 2 != 0 {
+        Some(Open {
+            segment: script.number(),
+            tag: api::token(tags[0]),
+            map: if script.flag(2) { Some(api::token(maps[1])) } else { None },
+            is_discontinuity: script.flag(2),
+            parts: parts(&mut script),
+        })
+    } else {
+        None
+    };
+    let snapshot = Snapshot {
+        target_duration,
+        media_sequence,
+        discontinuity_sequence,
+        segments,
+        is_finished: flags & 1 != 0,
+        generation: if flags & 4 != 0 { Some(api::token(b"run-7_A")) } else { None },
+        part_target,
+        hold_back,
+        open,
+        is_delta: flags & 8 != 0,
+    };
+    let query = match &query {
+        Some(query) => Some(query.as_slice()),
+        None => None,
+    };
+    api::render_media(snapshot, maps[0], query)
+}
+
+/// The text of a multivariant playlist.
+pub fn master(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let query = script.query();
+    let query = match &query {
+        Some(query) => Some(query.as_slice()),
+        None => None,
+    };
+    let identity = script.text();
+    let mut video = Vec::new();
+    for _ in 0..script.byte() % 4 {
+        let name = script.name();
+        video.push(Video {
+            uri: if script.flag(2) { api::rendition_uri(&identity, true, &name, query) } else { name },
+            bandwidth: script.number(),
+            width: script.small(),
+            height: script.small(),
+            codec: script.name(),
+        });
+    }
+    let mut audio = Vec::new();
+    for _ in 0..script.byte() % 7 {
+        let name = script.name();
+        audio.push(Audio {
+            uri: if script.flag(2) { api::rendition_uri(&identity, false, &name, query) } else { script.text() },
+            name,
+            bandwidth: script.number(),
+            codec: script.name(),
+            lang: if script.flag(2) { Some(script.name()) } else { None },
+        });
+    }
+    api::render_master(video, audio)
+}
+
+fn rungs(script: &mut Script<'_>) -> Vec<Rung> {
+    let mut rungs = Vec::new();
+    for _ in 0..script.byte() % 4 {
+        let mut segments = Vec::new();
+        for _ in 0..script.byte() % 5 {
+            segments.push((script.number() / 0x1_0000_0000, script.number() / 0x1_0000_0000));
+        }
+        let framerate = match script.byte() % 8 {
+            0 => None,
+            1 => Some(30.0_f64.to_bits()),
+            2 => Some((30000.0_f64 / 1001.0).to_bits()),
+            3 => Some(0.0005_f64.to_bits()),
+            _ => Some(script.number()),
+        };
+        rungs.push(Rung {
+            name: script.name(),
+            codec: script.name(),
+            bandwidth: script.number(),
+            width: script.small(),
+            height: script.small(),
+            framerate,
+            sample_rate: script.small(),
+            channel_count: script.small(),
+            segments,
+            has_generation: script.flag(2),
+        });
+    }
+    rungs
+}
+
+/// The text of a manifest.
+pub fn mpd(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let identity = script.text();
+    let dates = (script.option(), script.number());
+    let window = script.duration();
+    let is_finished = script.flag(3);
+    let query = script.query();
+    let video = rungs(&mut script);
+    let audio = rungs(&mut script);
+    let query = match &query {
+        Some(query) => Some(query.as_slice()),
+        None => None,
+    };
+    api::render_mpd(identity, dates, window, is_finished, video, audio, query)
+}

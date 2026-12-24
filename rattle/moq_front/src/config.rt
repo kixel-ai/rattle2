@@ -1,0 +1,13 @@
+//! What the caller chooses.
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Config {
+    /// How long a track stays that nobody reads, in nanoseconds.
+    pub linger: u64,
+    /// Whether a track that is read also watches another route, and moves there once its own lags.
+    pub has_standby: bool,
+    /// How many tracks there may be. Peers name them, so this is what bounds them.
+    pub tracks: u32,
+    /// How many other routes are looked at for a standby, the best first. Peers announce them, so this is what bounds them.
+    pub alternates: u32,
+}

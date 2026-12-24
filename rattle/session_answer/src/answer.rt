@@ -1,0 +1,861 @@
+//! What the peer asked for, and what it was told.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use kixel_net::{Identity, Path};
+use kixel_node::Node;
+use kixel_route::prefix::{below, within_any, within_set};
+use kixel_route::{Broadcast, Change, Claim, Edit, Hop, Key, Msg, NodeName, Offer, Rev};
+use moq_coding::SessionError;
+use moq_lite::Version;
+use moq_lite::announce::RequestSize;
+use moq_lite::compress::AnnounceEncoder;
+use moq_net::route::Moved;
+use session_parts::announce::{Says, Stepped};
+
+use crate::out;
+
+/// The peer sent what no peer that follows the protocol does.
+const VIOLATION: SessionError = SessionError::ProtocolViolation;
+
+/// What has a room or a state that this half made sure of doesn't.
+const INTERNAL: SessionError = SessionError::Internal;
+
+/// A prefix that the peer asked for.
+#[derive(Drop)]
+struct Prefix {
+    path: Path,
+    /// It wants hidden claims too.
+    hidden: bool,
+    /// What the node is asked for it: the prefix itself, or each region of the grant inside it.
+    reads: BTreeSet<Path>,
+    /// How many of these have yet to send all that there was.
+    waiting: usize,
+    /// SYNCED was said for it.
+    synced: bool,
+}
+
+/// An edit of the peer's that the node hasn't put in effect.
+#[derive(Drop)]
+struct Request {
+    remove: Vec<u64>,
+    add: Vec<(u64, Prefix)>,
+}
+
+/// The parts of an edit so far.
+#[derive(Drop)]
+struct Parts {
+    remove: Vec<u64>,
+    add: Vec<(Path, bool)>,
+    /// What these prefixes take in one ANNOUNCE_REQUEST.
+    size: RequestSize,
+}
+
+/// What the node put in effect where it says `Edited`.
+#[derive(Drop)]
+enum Marker {
+    /// The peer's edit.
+    Request,
+    /// Another grant, which moved what is read for these prefixes.
+    Grant(BTreeMap<u64, Edit>),
+}
+
+/// A route that the peer has, with the Announce ID of each claim under it.
+#[derive(Drop)]
+struct Sent {
+    id: u64,
+    claims: BTreeMap<Broadcast, u64>,
+}
+
+/// A claim that isn't under a route.
+#[derive(Drop)]
+struct Entry {
+    /// As the node told it.
+    told: Option<Claim>,
+    /// Its Announce ID, and what the peer was told, if it was.
+    sent: Option<(u64, Claim)>,
+}
+
+/// What is left to do of the node's last message. Each writes one message at most.
+#[derive(Drop)]
+enum Step {
+    Route(NodeName, Option<Offer>),
+    /// A change to a claim of this node's.
+    Claim(NodeName, Broadcast, Change),
+    /// All claims of this node's were said, as of this revision.
+    Floor(NodeName, Rev),
+    Dead(Hop, NodeName),
+    /// A change to a claim without a route.
+    Change(Broadcast, Change),
+    /// The peer's edit takes effect.
+    Edited,
+    /// What the peer has of a claim may not be what the grant shows now.
+    Sync(Broadcast),
+    /// A prefix may have all that there was.
+    Synced(u64),
+}
+
+/// Answers the prefixes that one peer asks for.
+#[derive(Drop)]
+pub struct Answer {
+    /// The peer forwards, and both sides trust each other with everything: it gets routes, with the claims under them.
+    routing: bool,
+    /// The prefixes in effect by their Prefix IDs, and these by their paths. None lies in another.
+    prefixes: BTreeMap<u64, Prefix>,
+    ids: BTreeMap<Path, u64>,
+    unsynced: BTreeSet<u64>,
+    /// What they take in one ANNOUNCE_REQUEST.
+    size: RequestSize,
+    next_prefix: u64,
+    request: Option<Request>,
+    parts: Option<Parts>,
+    /// What the node is asked for.
+    reads: BTreeSet<Path>,
+    /// Where the peer may be told claims. None lies in another.
+    regions: BTreeSet<Path>,
+    /// The regions that `reads` is of.
+    issued: BTreeSet<Path>,
+    /// The regions changed since the node was last asked.
+    regrants: bool,
+    /// What each `Edited` that the node has yet to say is of.
+    markers: VecDeque<Marker>,
+    /// The last one was of the peer's edit.
+    answering: bool,
+    /// How many reads of the last grant have yet to send all that there was.
+    regranting: Option<usize>,
+    /// Claims that another grant may show or hide.
+    stale: BTreeSet<Broadcast>,
+    encoder: AnnounceEncoder,
+    routes: BTreeMap<NodeName, Sent>,
+    next_route: u64,
+    claims: BTreeMap<Path, BTreeMap<Identity, Entry>>,
+    steps: VecDeque<Step>,
+    withdrawn: bool,
+    ghost owed: { specs.Owed request markers steps },
+}
+
+/// The paths of `these` that `others` lacks.
+fn without(these: &BTreeSet<Path>, others: &BTreeSet<Path>) -> BTreeSet<Path> {
+    let mut rest = BTreeSet::new();
+    'paths: for path in these {
+        if !others.contains(path) {
+            rest.insert(path.clone());
+        }
+    }
+    rest
+}
+
+fn only(path: &Path) -> BTreeSet<Path> {
+    let mut paths = BTreeSet::new();
+    paths.insert(path.clone());
+    paths
+}
+
+/// What to read for `prefix`: the prefix if it is granted whole, and each region inside it otherwise.
+fn narrow(regions: &BTreeSet<Path>, prefix: &Path) -> BTreeSet<Path> {
+    if within_any(prefix, regions) {
+        return only(prefix);
+    }
+    let mut reads = BTreeSet::new();
+    'regions: for region in within_set(regions, prefix) {
+        reads.insert(region.clone());
+    }
+    reads
+}
+
+impl Answer {
+    /// The peer may be told claims in these regions, none of which may lie in another.
+    pub fn new(regions: BTreeSet<Path>, version: Version) -> Answer {
+        Answer {
+            routing: false,
+            prefixes: BTreeMap::new(),
+            ids: BTreeMap::new(),
+            unsynced: BTreeSet::new(),
+            size: RequestSize::new(version),
+            next_prefix: 0,
+            request: None,
+            parts: None,
+            reads: BTreeSet::new(),
+            issued: regions.clone(),
+            regions,
+            regrants: false,
+            markers: VecDeque::new(),
+            answering: false,
+            regranting: None,
+            stale: BTreeSet::new(),
+            encoder: AnnounceEncoder::new(version),
+            routes: BTreeMap::new(),
+            next_route: 0,
+            claims: BTreeMap::new(),
+            steps: VecDeque::new(),
+            withdrawn: false,
+        }
+    }
+
+    /// Whether the peer may be told all.
+    fn is_whole(&self) -> bool {
+        self.regions.contains(&Path::empty())
+    }
+
+    /// The peer gets routes. False if it may not be told all, as such a peer must.
+    pub fn set_routing(&mut self) -> bool {
+        self.routing = true;
+        self.is_whole()
+    }
+
+    /// Whether the peer's edit goes on with its next message, which has to be an ANNOUNCE_REQUEST.
+    pub fn is_continuing(&self) -> bool {
+        self.parts.is_some()
+    }
+
+    // ---- The peer's edits
+
+    /// Whether the prefix with this ID stays in effect if `removed` go.
+    fn stays(id: Option<&u64>, removed: &BTreeSet<u64>) -> bool {
+        match id {
+            Some(id) => !removed.contains(id),
+            None => false,
+        }
+    }
+
+    /// Whether an added prefix lies in another, or another in it.
+    fn is_nested(&self, path: &Path, removed: &BTreeSet<u64>, adding: &BTreeSet<Path>) -> bool {
+        'heads: for head in path.heads() {
+            if head.len() < path.len() && (adding.contains(head) || Answer::stays(self.ids.get(head), removed)) {
+                return true;
+            }
+        }
+        'below: for (_, id) in below(&self.ids, path) {
+            if !removed.contains(id) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The peer edits what it wants, over as many messages as say that there is `more`. The edit takes effect where the node
+    /// says so, after all that it said before. Gives whether that was the whole edit.
+    pub fn request(&mut self, node: &mut Node, key: Key, more: bool, remove: Vec<u64>, add: Vec<(Path, bool)>) -> Result<bool, SessionError> {
+        if self.withdrawn {
+            return Ok(false);
+        }
+        // One at a time, so that a peer that never reads leaves one here.
+        if self.request.is_some() {
+            return Err(VIOLATION);
+        }
+        let mut parts = match self.parts.take() {
+            Some(it) => it,
+            None => Parts { remove: Vec::new(), add: Vec::new(), size: RequestSize::new(Version::Lite07) },
+        };
+        'removes: for id in remove {
+            parts.remove.push(id);
+        }
+        'adds: for it in add {
+            parts.size.add(&it.0);
+            parts.add.push(it);
+        }
+        // What can't become an edit ends here, before more of it piles up.
+        if parts.remove.len() > self.prefixes.len() || !parts.size.fits() {
+            return Err(VIOLATION);
+        }
+        if more {
+            self.parts = Some(parts);
+            return Ok(false);
+        }
+        // The peer may have read of a grant before it sent this, so that is answered first.
+        self.reread(node, key)?;
+        let Parts { remove, add, size: _ } = parts;
+        let mut removed: BTreeSet<u64> = BTreeSet::new();
+        let mut size = self.size;
+        let mut edit = Edit { remove: Vec::new(), add: Vec::new() };
+        'removed: for id in remove.iter() {
+            let Some(prefix) = self.prefixes.get(id) else { return Err(VIOLATION) };
+            if !removed.insert(*id) {
+                return Err(VIOLATION);
+            }
+            size.remove(&prefix.path);
+            'reads: for read in within_set(&self.reads, &prefix.path) {
+                edit.remove.push(read.clone());
+            }
+        }
+        let mut adding: BTreeSet<Path> = BTreeSet::new();
+        'adding: for (path, _) in add.iter() {
+            if Answer::stays(self.ids.get(path), &removed) || !adding.insert(path.clone()) {
+                return Err(VIOLATION);
+            }
+            size.add(path);
+        }
+        'nested: for path in adding.iter() {
+            if self.is_nested(path, &removed, &adding) {
+                return Err(VIOLATION);
+            }
+        }
+        if !size.fits() {
+            return Err(VIOLATION);
+        }
+        let mut added = Vec::new();
+        let mut next = self.next_prefix;
+        'added: for (path, hidden) in add {
+            let reads = if self.routing { only(&path) } else { narrow(&self.regions, &path) };
+            'narrowed: for read in reads.iter() {
+                edit.add.push(read.clone());
+            }
+            let waiting = reads.len();
+            added.push((next, Prefix { path, hidden, reads, waiting, synced: false }));
+            next = next.saturating_add(1);
+        }
+        if self.routing && !edit.remove.is_empty() && !edit.add.is_empty() {
+            // Such a peer asks for all or for nothing, and one that asks for all anew has forgotten what it was told. The node
+            // only sees that in two steps.
+            let nothing = Edit { remove: std::mem::take(&mut edit.remove), add: Vec::new() };
+            self.ask(node, key, nothing, false)?;
+            self.markers.push_back(Marker::Grant(BTreeMap::new()));
+        }
+        self.ask(node, key, edit, false)?;
+        self.next_prefix = next;
+        self.markers.push_back(Marker::Request);
+        self.request = Some(Request { remove, add: added });
+        Ok(true)
+    }
+
+    /// Has the node read something else. The caller adds the marker of where it says that it does.
+    fn ask(&mut self, node: &mut Node, key: Key, edit: Edit, is_grant: bool) -> Result<(), SessionError>
+        ensures { self.new ≡ record self.old { reads = self.new.reads } }
+    {
+        let asked = if is_grant { node.reshape(key, edit.clone()) } else { node.recv(key, Msg::Ask(edit.clone())) };
+        if asked.is_err() {
+            return Err(VIOLATION);
+        }
+        'removes: for read in edit.remove.iter() {
+            self.reads.remove(read);
+        }
+        'adds: for read in edit.add {
+            self.reads.insert(read);
+        }
+        Ok(())
+    }
+
+    // ---- Grants
+
+    /// From now on, the peer may be told claims in these regions, none of which may lie in another. What it has elsewhere
+    /// is lost to it.
+    pub fn set_regions(&mut self, node: &mut Node, key: Option<Key>, regions: BTreeSet<Path>) -> Result<(), SessionError> {
+        let Some(key) = key else {
+            // The node was asked for nothing yet.
+            self.issued = regions.clone();
+            self.regions = regions;
+            return Ok(());
+        };
+        let gone = without(&self.regions, &regions);
+        let came = without(&regions, &self.regions);
+        self.regions = regions;
+        if self.withdrawn || (gone.is_empty() && came.is_empty()) {
+            return Ok(());
+        }
+        if self.routing {
+            return if self.is_whole() { Ok(()) } else { Err(SessionError::Unauthorized) };
+        }
+        'moved: for moved in Moved::between(&gone, &came) {
+            'reached: for (path, identities) in moved.reach(&self.claims) {
+                'identities: for identity in identities.keys() {
+                    self.stale.insert((path.clone(), identity.clone()));
+                }
+            }
+        }
+        self.regrants = true;
+        self.regrant(node, key)
+    }
+
+    /// Whether the node has yet to put a grant in effect.
+    fn has_grant(&self) -> bool {
+        if self.regrants {
+            return true;
+        }
+        'markers: for marker in self.markers.iter() {
+            if matches!(marker, Marker::Grant(_)) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Reads by the grant as it is now, unless the node has yet to put the last one in effect. So however often it changes,
+    /// the node reads anew once for all of them.
+    fn regrant(&mut self, node: &mut Node, key: Key) -> Result<(), SessionError> {
+        match self.markers.back() {
+            Some(Marker::Grant(_)) => Ok(()),
+            _ => self.reread(node, key),
+        }
+    }
+
+    fn reread(&mut self, node: &mut Node, key: Key) -> Result<(), SessionError>
+        ensures { self.new.request ≡ self.old.request }
+    {
+        if !self.regrants || self.routing {
+            return Ok(());
+        }
+        self.regrants = false;
+        let gone = without(&self.issued, &self.regions);
+        let came = without(&self.regions, &self.issued);
+        self.issued = self.regions.clone();
+        // What the change reaches of the prefixes in effect.
+        let mut reached: BTreeSet<u64> = BTreeSet::new();
+        'moved: for moved in Moved::between(&gone, &came) {
+            'reached: for (_, id) in moved.reach(&self.ids) {
+                reached.insert(*id);
+            }
+        }
+        let mut edits = BTreeMap::new();
+        let mut edit = Edit { remove: Vec::new(), add: Vec::new() };
+        if let Some(request) = &self.request {
+            'removes: for id in request.remove.iter() {
+                reached.remove(id);
+            }
+            'adds: for (id, prefix) in request.add.iter() {
+                reread_one(*id, &prefix.path, &gone, &came, &mut edit, &mut edits);
+            }
+        }
+        'prefixes: for id in reached {
+            if let Some(prefix) = self.prefixes.get(&id) {
+                reread_one(id, &prefix.path, &gone, &came, &mut edit, &mut edits);
+            }
+        }
+        // It has a marker of its own even if nothing moves, where the claims that it hides go.
+        self.ask(node, key, edit, true)?;
+        self.markers.push_back(Marker::Grant(edits));
+        node.flush();
+        Ok(())
+    }
+
+    /// The node reads by the grant.
+    fn regranted(&mut self, node: &mut Node, key: Key, edits: BTreeMap<u64, Edit>) -> Result<(), SessionError> {
+        let mut added: usize = 0;
+        'edits: for (id, edit) in edits {
+            added = added.saturating_add(edit.add.len());
+            let Some(prefix) = self.prefixes.get_mut(&id) else { continue };
+            'removes: for read in edit.remove.iter() {
+                prefix.reads.remove(read);
+            }
+            if !prefix.synced {
+                prefix.waiting = prefix.waiting.saturating_add(edit.add.len());
+            }
+            'adds: for read in edit.add {
+                prefix.reads.insert(read);
+            }
+        }
+        self.regranting = Some(added);
+        if added == 0 { self.settle(node, key) } else { Ok(()) }
+    }
+
+    /// All that the last grant shows was said. What it hides goes, and then the prefixes that waited for it are synced.
+    fn settle(&mut self, node: &mut Node, key: Key) -> Result<(), SessionError> {
+        self.regranting = None;
+        self.regrant(node, key)?;
+        if self.has_grant() {
+            return Ok(());
+        }
+        self.resync();
+        'unsynced: for id in self.unsynced.clone() {
+            self.later(Step::Synced(id));
+        }
+        Ok(())
+    }
+
+    /// Brings what the peer has in line with the grant. What goes is first, so that a claim that moves ends before it starts.
+    fn resync(&mut self) {
+        let mut rest = Vec::new();
+        'stale: for broadcast in std::mem::take(&mut self.stale) {
+            let Some(entry) = self.entry(&broadcast) else { continue };
+            if entry.sent.is_some() && (entry.told.is_none() || !self.shows(&broadcast.0)) {
+                self.later(Step::Sync(broadcast));
+            } else {
+                rest.push(broadcast);
+            }
+        }
+        'rest: for broadcast in rest {
+            self.later(Step::Sync(broadcast));
+        }
+    }
+
+    // ---- What the node says
+
+    /// Has something done after all that is left. The peer's edit takes effect only where the node says so.
+    fn later(&mut self, step: Step)
+        requires { specs.one step ≡ 0 }
+        ensures { self.new ≡ record self.old { steps = self.new.steps } }
+    {
+        self.steps.push_back(step);
+    }
+
+    /// Takes the node's next message. Call it once [`Answer::step`] says that nothing is left of the one before.
+    pub fn take(&mut self, node: &mut Node, key: Key, msg: Msg) -> Result<(), SessionError> {
+        if self.withdrawn {
+            return Ok(());
+        }
+        match msg {
+            Msg::Route { origin, offer } => self.later(Step::Route(origin, offer)),
+            Msg::Claims { origin, changes, floor } => {
+                'claims: for (broadcast, change) in changes {
+                    self.later(Step::Claim(origin, broadcast, change));
+                }
+                self.later(Step::Floor(origin, floor));
+            }
+            Msg::Dead { hop, far } => self.later(Step::Dead(hop, far)),
+            Msg::Announce { changes } => {
+                'changes: for (broadcast, change) in changes {
+                    self.later(Step::Change(broadcast, change));
+                }
+            }
+            Msg::Edited => {
+                if matches!(self.markers.front(), Some(Marker::Request)) {
+                    self.resync();
+                }
+                match self.markers.pop_front() {
+                    Some(Marker::Request) => {
+                        self.steps.push_back(Step::Edited);
+                        self.answering = true;
+                    }
+                    Some(Marker::Grant(edits)) => {
+                        self.answering = false;
+                        return self.regranted(node, key, edits);
+                    }
+                    // The node was asked for nothing else.
+                    None => return Err(INTERNAL),
+                }
+            }
+            Msg::Synced(path) => return self.synced(node, key, &path),
+            // The other half asks. Only older relays send DRAIN: that a session drains goes with its routes.
+            Msg::Ask(_) | Msg::Drain { .. } => {}
+        }
+        Ok(())
+    }
+
+    /// The node said all that there was under what it reads at `path`.
+    fn synced(&mut self, node: &mut Node, key: Key, path: &Path) -> Result<(), SessionError> {
+        if !self.answering {
+            if let Some(left) = self.regranting {
+                let left = left.saturating_sub(1);
+                self.regranting = Some(left);
+                if left == 0 {
+                    self.settle(node, key)?;
+                }
+            }
+        }
+        let Some(id) = self.region(path) else { return Ok(()) };
+        let Some(prefix) = self.prefixes.get_mut(&id) else { return Ok(()) };
+        if !prefix.synced && (self.answering || prefix.reads.contains(path)) {
+            prefix.waiting = prefix.waiting.saturating_sub(1);
+            self.later(Step::Synced(id));
+        }
+        Ok(())
+    }
+
+    /// The prefix in effect that a path lies in.
+    fn region(&self, path: &Path) -> Option<u64> {
+        'heads: for head in path.heads() {
+            if let Some(id) = self.ids.get(head) {
+                return Some(*id);
+            }
+        }
+        None
+    }
+
+    fn entry(&self, broadcast: &Broadcast) -> Option<&Entry> {
+        self.claims.get(&broadcast.0)?.get(&broadcast.1)
+    }
+
+    /// Whether the peer is told of a claim at this path. A claim above a region covers what is in it.
+    fn shows(&self, path: &Path) -> bool {
+        let Some(id) = self.region(path) else { return false };
+        let Some(prefix) = self.prefixes.get(&id) else { return false };
+        let is_hidden = match path.strip_prefix(&prefix.path) {
+            Some(suffix) => suffix.is_hidden(),
+            None => return false,
+        };
+        (prefix.hidden || !is_hidden) && (within_any(path, &self.regions) || !within_set(&self.regions, path).is_empty())
+    }
+
+    // ---- What the peer is told
+
+    /// Does the next of what is left of the node's last message.
+    ///
+    /// Once nothing is left, no batch waits for its floor, and a peer whose edit has no OK yet gets it where the node says
+    /// that it reads by that edit.
+    pub fn step(&mut self, says: &mut Says) -> Result<Stepped, SessionError>
+        ensures {
+            elim result [ Ok it ↦ specs.Rests self.new says.old says.new it | Err _ ↦ ⊤ ]
+        }
+    {
+        // Nothing comes between the parts of our own edit, and the floor of a batch comes with it.
+        if says.is_editing() || self.steps.is_empty() && says.is_batching() {
+            return Err(INTERNAL);
+        }
+        if self.steps.is_empty() {
+            return Ok(Stepped::Idle);
+        }
+        if !says.has_room() {
+            return Ok(Stepped::Full);
+        }
+        let Some(step) = self.steps.pop_front() else { return Ok(Stepped::Idle) };
+        if self.steps.is_empty() {
+            // So that the longest message that ever was doesn't stay.
+            self.steps = VecDeque::new();
+        }
+        let is_said = match step {
+            Step::Edited => match self.request.take() {
+                Some(request) => self.edited(says, request),
+                None => false,
+            },
+            // Whatever else there is answers an edit.
+            _ if !says.is_answered() => false,
+            Step::Claim(origin, broadcast, change) => self.claim(says, origin, broadcast, change),
+            Step::Floor(origin, revision) => self.floor(says, origin, revision),
+            _ if says.is_batching() => false,
+            Step::Change(broadcast, change) => self.change(says, broadcast, change),
+            Step::Sync(broadcast) => self.sync(says, broadcast, true),
+            Step::Synced(id) => self.certify(says, id),
+            _ if !says.is_routing() => false,
+            Step::Route(origin, offer) => self.route(says, origin, offer),
+            Step::Dead(hop, far) => says.dead(out::hop(hop), out::node(far)),
+        };
+        if is_said { Ok(Stepped::More) } else { Err(INTERNAL) }
+    }
+
+    /// The peer's edit takes effect: both sides forget the claims within the prefixes that it removed.
+    fn edited(&mut self, says: &mut Says, request: Request) -> bool
+        requires { (says.old.editing ≡ false) × (says.old.pipe.ends ≡ false) }
+    {
+        if !says.is_owing() || says.is_batching() || !says.ok() {
+            return false;
+        }
+        let Request { remove, add } = request;
+        let is_any = !remove.is_empty();
+        'removes: for id in remove {
+            let Some(prefix) = self.prefixes.remove(&id) else { continue };
+            self.unsynced.remove(&id);
+            self.size.remove(&prefix.path);
+            self.ids.remove(&prefix.path);
+            self.retire(&prefix.path);
+        }
+        if is_any {
+            // A peer with routes asked for all, and now for nothing.
+            self.retire_routes();
+        }
+        'adds: for (id, prefix) in add {
+            if prefix.waiting == 0 {
+                self.later(Step::Synced(id));
+            }
+            self.ids.insert(prefix.path.clone(), id);
+            self.size.add(&prefix.path);
+            self.unsynced.insert(id);
+            self.prefixes.insert(id, prefix);
+        }
+        true
+    }
+
+    /// Forgets the routes, with the claims under them.
+    fn retire_routes(&mut self) {
+        'routes: for (_, sent) in std::mem::take(&mut self.routes) {
+            'claims: for (_, id) in sent.claims {
+                self.encoder.end(id);
+            }
+        }
+    }
+
+    /// Forgets the claims at a path and below it.
+    fn retire(&mut self, prefix: &Path) {
+        let mut gone = Vec::new();
+        if self.claims.contains_key(prefix) {
+            gone.push(prefix.clone());
+        }
+        'below: for (path, _) in below(&self.claims, prefix) {
+            gone.push(path.clone());
+        }
+        'gone: for path in gone {
+            let Some(entries) = self.claims.remove(&path) else { continue };
+            'entries: for (_, entry) in entries {
+                if let Some((id, _)) = entry.sent {
+                    self.encoder.end(id);
+                }
+            }
+        }
+    }
+
+    /// Says SYNCED for a prefix, once all that it reads is said, unless a grant or an edit is about to change that.
+    fn certify(&mut self, says: &mut Says, id: u64) -> bool
+        requires { (says.old.answered ≡ true) × (says.old.editing ≡ false) × (says.old.batching ≡ false) × (says.old.pipe.ends ≡ false) }
+    {
+        if self.regranting.is_some() || self.has_grant() {
+            return true;
+        }
+        if let Some(request) = &self.request {
+            'removes: for removed in request.remove.iter() {
+                if *removed == id {
+                    return true;
+                }
+            }
+        }
+        let Some(prefix) = self.prefixes.get_mut(&id) else { return true };
+        if prefix.synced || prefix.waiting > 0 {
+            return true;
+        }
+        prefix.synced = true;
+        self.unsynced.remove(&id);
+        says.synced(id)
+    }
+
+    fn route(&mut self, says: &mut Says, origin: NodeName, offer: Option<Offer>) -> bool
+        requires { (says.old.answered ≡ true) × (says.old.routing ≡ true) × (says.old.editing ≡ false) × (says.old.batching ≡ false) × (says.old.pipe.ends ≡ false) }
+    {
+        match offer {
+            Some(offer) => {
+                if !self.routes.contains_key(&origin) {
+                    self.routes.insert(origin, Sent { id: self.next_route, claims: BTreeMap::new() });
+                    self.next_route = self.next_route.saturating_add(1);
+                }
+                says.route(out::offer(offer))
+            }
+            None => {
+                let Some(sent) = self.routes.remove(&origin) else { return true };
+                'claims: for (_, id) in sent.claims {
+                    self.encoder.end(id);
+                }
+                says.route_end(sent.id)
+            }
+        }
+    }
+
+    /// A claim under a route changes.
+    fn claim(&mut self, says: &mut Says, origin: NodeName, broadcast: Broadcast, change: Change) -> bool
+        requires { (says.old.answered ≡ true) × (says.old.editing ≡ false) × (says.old.pipe.ends ≡ false) }
+    {
+        // The peer's last edit may have ended the route.
+        let Some(sent) = self.routes.get_mut(&origin) else { return true };
+        match (sent.claims.get(&broadcast).copied(), change) {
+            (Some(id), Change::Live(claim)) => says.change(id, out::claim(claim)),
+            (None, Change::Live(claim)) => {
+                let Ok((Some(id), suffix)) = self.encoder.start(broadcast.0.clone()) else { return false };
+                let identity = broadcast.1.clone();
+                sent.claims.insert(broadcast, id);
+                says.start(suffix, identity, out::claim(claim))
+            }
+            (Some(id), change) => {
+                sent.claims.remove(&broadcast);
+                self.encoder.end(id);
+                says.end(id, change.is_lost())
+            }
+            // It was never told.
+            (None, _) => true,
+        }
+    }
+
+    fn floor(&mut self, says: &mut Says, origin: NodeName, revision: Rev) -> bool
+        requires { (says.old.answered ≡ true) × (says.old.editing ≡ false) × (says.old.pipe.ends ≡ false) }
+    {
+        let Some(sent) = self.routes.get(&origin) else { return !says.is_batching() };
+        says.is_routing() && says.floor(sent.id, revision)
+    }
+
+    /// A claim without a route changes.
+    fn change(&mut self, says: &mut Says, broadcast: Broadcast, change: Change) -> bool
+        requires { (says.old.answered ≡ true) × (says.old.editing ≡ false) × (says.old.pipe.ends ≡ false) }
+    {
+        let is_lost = change.is_lost();
+        let told = match change {
+            Change::Live(claim) => Some(claim),
+            Change::Ended | Change::Lost => None,
+        };
+        let (path, identity) = broadcast.clone();
+        self.claims.entry(path).or_default().entry(identity).or_insert(Entry { told: None, sent: None }).told = told;
+        self.sync(says, broadcast, is_lost)
+    }
+
+    /// Brings what the peer has of a claim in line with what the node told and the grant shows.
+    fn sync(&mut self, says: &mut Says, broadcast: Broadcast, is_lost: bool) -> bool
+        requires { (says.old.answered ≡ true) × (says.old.editing ≡ false) × (says.old.pipe.ends ≡ false) }
+    {
+        let (path, identity) = broadcast;
+        let is_shown = self.shows(&path);
+        let Some(entries) = self.claims.get_mut(&path) else { return true };
+        let Some(entry) = entries.get_mut(&identity) else { return true };
+        let wanted = match &entry.told {
+            Some(claim) if is_shown => {
+                let mut claim = claim.clone();
+                // A claim is no more above its path than the path is deep.
+                claim.item.above = claim.item.above.min(path.depth() as u64);
+                Some(claim)
+            }
+            _ => None,
+        };
+        let sent = entry.sent.take();
+        match (sent, wanted) {
+            (None, Some(claim)) => {
+                let Ok((Some(id), suffix)) = self.encoder.start(path.clone()) else { return false };
+                entry.sent = Some((id, claim.clone()));
+                says.start(suffix, identity, out::claim(claim))
+            }
+            (Some((id, held)), Some(claim)) => {
+                let is_same = held == claim;
+                entry.sent = Some((id, claim.clone()));
+                is_same || says.change(id, out::claim(claim))
+            }
+            (sent, None) => {
+                // If the node still tells it, it isn't gone but hidden.
+                let is_lost = is_lost || entry.told.is_some();
+                if entry.told.is_none() {
+                    entries.remove(&identity);
+                    if entries.is_empty() {
+                        self.claims.remove(&path);
+                    }
+                }
+                match sent {
+                    Some((id, _)) => {
+                        self.encoder.end(id);
+                        says.end(id, is_lost)
+                    }
+                    None => true,
+                }
+            }
+        }
+    }
+
+    // ---- The end
+
+    /// The node has nothing more for the peer. What is left of its last message is still said, as a batch needs its floor.
+    pub fn conclude(&mut self) {
+        self.withdrawn = true;
+        self.regrants = false;
+        self.stale = BTreeSet::new();
+    }
+
+    /// Tells the peer nothing more. The end of the stream ends what it has. The node goes on until it is muted.
+    pub fn withdraw(&mut self) {
+        self.conclude();
+        self.request = None;
+        self.parts = None;
+        self.markers = VecDeque::new();
+        self.routes = BTreeMap::new();
+        self.claims = BTreeMap::new();
+        self.steps = VecDeque::new();
+        self.encoder = AnnounceEncoder::new(Version::Lite07);
+    }
+}
+
+/// How a grant that lost the regions `gone` and has `came` moves what is read for one prefix. The regions that stayed cover
+/// neither, so these alone say it.
+fn reread_one(id: u64, path: &Path, gone: &BTreeSet<Path>, came: &BTreeSet<Path>, edit: &mut Edit, edits: &mut BTreeMap<u64, Edit>) {
+    let before = narrow(gone, path);
+    let after = narrow(came, path);
+    let mut change = Edit { remove: Vec::new(), add: Vec::new() };
+    'removes: for read in without(&before, &after) {
+        edit.remove.push(read.clone());
+        change.remove.push(read);
+    }
+    'adds: for read in without(&after, &before) {
+        edit.add.push(read.clone());
+        change.add.push(read);
+    }
+    if !change.remove.is_empty() || !change.add.is_empty() {
+        edits.insert(id, change);
+    }
+}

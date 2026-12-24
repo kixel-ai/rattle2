@@ -1,0 +1,34 @@
+# moq's side of `wire-port` and `route-port`, from the checkout of `parity/net`. The rest needs that of `parity/wire`, and no lockfile takes two
+# crates of one name and version that are both in a folder.
+[workspace]
+
+[package]
+name = "parity-size-net"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "parity_size"
+path = "../src/lib.rs"
+
+[[bin]]
+name = "wire-moq"
+path = "wire-moq.rs"
+
+[[bin]]
+name = "route-moq"
+path = "route-moq.rs"
+
+[dependencies]
+kixel-net = { path = "../../../.tmp/net/moq/rs/kixel-net", features = [
+  "_fuzz",
+] }
+moq-net = { path = "../../../.tmp/net/moq/rs/moq-net", features = ["_fuzz"] }
+
+# As in the folder above.
+[profile.release]
+codegen-units = 1
+lto = "fat"
+panic = "abort"
+strip = true

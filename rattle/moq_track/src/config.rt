@@ -1,108 +1,65 @@
-//! How much an engine keeps, for how long, and what it bills.
+//! How much an engine keeps, for how long, and what it bills. It wraps the engine's own, for `mir2rs` exports no function of
+//! another crate.
 
-use track_parts::slots::Price;
+use track_engine::config;
 
 /// How much is kept, and for how long. Times are in the caller's ticks, of which moq-net has ten a second.
 #[derive(Clone, Copy)]
-pub struct Config {
-    /// What the groups should cost at most, which eviction works towards.
-    pub(crate) capacity: u64,
-    /// What everything costs at most. A write that doesn't fit takes less, and none is ever lost.
-    pub(crate) max: u64,
-    /// The slabs that frames are in: their size, and how many may be in use.
-    pub(crate) slab: u32,
-    pub(crate) slabs: u32,
-    /// How long an unused group stays.
-    pub(crate) expiry: u64,
-    /// How much of the past stays behind the live edge of a session's own tracks.
-    pub(crate) floor: u64,
-    /// How long a late group is waited for.
-    pub(crate) grace: u64,
-    /// What pins may hold.
-    pub(crate) pins: u64,
-    /// The largest that a group's content gets while it grows. More drops its front.
-    pub(crate) tail: u64,
-    /// How much of a live edge's start stays for new readers when its front goes.
-    pub(crate) warm: u64,
-    /// What a group costs beside its content.
-    pub(crate) entry: u64,
-    /// What a remembered eviction costs, and a gap.
-    pub(crate) lost: u64,
-    pub(crate) gap: u64,
-    pub(crate) price: Price,
-    /// The most that one chunk's slot can cost.
-    pub(crate) segment: u64,
-}
+pub struct Config(pub(crate) config::Config);
 
 impl Config {
     /// Slabs of 64 KiB for four times the capacity, no pins or floors, and 30 seconds until an unused group goes.
     #[total]
     pub fn new(capacity: u64) -> Config {
-        let slabs = u32::try_from(capacity / (64 * 1024)).unwrap_or(u32::MAX).saturating_mul(4).max(256);
-        Config {
-            capacity,
-            max: capacity.saturating_mul(4).max(1 << 24),
-            slab: 64 * 1024,
-            slabs,
-            expiry: 300,
-            floor: 0,
-            grace: 10,
-            pins: u64::MAX,
-            tail: 32 << 20,
-            warm: 0,
-            entry: 256,
-            lost: 64,
-            gap: 64,
-            price: Price::new(32, 0),
-            segment: 64 * 32,
-        }
+        Config(config::Config::new(capacity))
     }
 
     #[total]
     pub fn with_max(self, max: u64) -> Config {
-        Config { max, ..self }
+        Config(self.0.with_max(max))
     }
 
     #[total]
     pub fn with_slabs(self, size: u32, count: u32) -> Config {
-        Config { slab: size.max(1), slabs: count, ..self }
+        Config(self.0.with_slabs(size, count))
     }
 
     #[total]
     pub fn with_expiry(self, ticks: u64) -> Config {
-        Config { expiry: ticks, ..self }
+        Config(self.0.with_expiry(ticks))
     }
 
     #[total]
     pub fn with_floor(self, ticks: u64) -> Config {
-        Config { floor: ticks, ..self }
+        Config(self.0.with_floor(ticks))
     }
 
+    /// How long readers wait for a late group. A group whose writer finds no room for that long is dropped too, so with
+    /// `u64::MAX` none is.
     #[total]
     pub fn with_grace(self, ticks: u64) -> Config {
-        Config { grace: ticks, ..self }
+        Config(self.0.with_grace(ticks))
     }
 
     #[total]
     pub fn with_pins(self, bytes: u64) -> Config {
-        Config { pins: bytes, ..self }
+        Config(self.0.with_pins(bytes))
     }
 
     #[total]
     pub fn with_tail(self, bytes: u64) -> Config {
-        Config { tail: bytes, ..self }
+        Config(self.0.with_tail(bytes))
     }
 
     #[total]
     pub fn with_warm(self, bytes: u64) -> Config {
-        Config { warm: bytes, ..self }
+        Config(self.0.with_warm(bytes))
     }
 
     /// What bookkeeping costs: for each group, each remembered eviction, each gap, each slot of a chunk and each
     /// segment of slots.
     #[total]
     pub fn with_costs(self, entry: u64, lost: u64, gap: u64, slot: u64, segment: u64) -> Config {
-        let most = slot.saturating_mul(64).saturating_add(segment);
-        Config { entry, lost, gap, price: Price::new(slot, segment), segment: most, ..self }
+        Config(self.0.with_costs(entry, lost, gap, slot, segment))
     }
 }

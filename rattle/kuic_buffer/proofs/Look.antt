@@ -1,6 +1,6 @@
 -- Which byte is at an offset, after each thing that is done to spans. No goal is cited here.
 from Prim.Native.Nat use suc, zero
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_front, at_take, has_some
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, at_take, has_some
 from Rattle.kuic_buffer.crate.proofs.Slabs use around, inside, none_after
 from Rattle.kuic_buffer.crate.proofs.Stream use
     cut_part, cut_past, last_at, last_join, ordered_from, ordered_join, ordered_last, ordered_split, skip_gone, skip_none, skip_part,
@@ -11,114 +11,11 @@ from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, false, inl, inr, length, max, min, refl, take, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌,
     ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
 from native.Bool use leb, ltb
-from native.List use get_elem?, length-append, length-drop, length-take_of_le, take-append-drop
+from native.List use get_elem?, length-append, length-drop, length-take_of_le, take-append-drop, take_of_length-le
 from std.List use append-nil
 from std.Path use ap, subst, sym, ◌∙◌
-
--- ---- Cases
-
-pub if_lt : {A : Type 0} (a b : ℕ) (x y : A) → a < b → cond (ltb a b) x y ≡ x
-if_lt a b x y lt = let is : ltb a b ≡ true = grind in ap (λ (it : Bool). cond it x y) is
-
-pub if_ge : {A : Type 0} (a b : ℕ) (x y : A) → b ≤ a → cond (ltb a b) x y ≡ y
-if_ge a b x y ge = let is : ltb a b ≡ false = grind in ap (λ (it : Bool). cond it x y) is
-
-pub or_none : (it : Option ℕ) → or_else it None ≡ it
-or_none None = refl
-or_none (Some _) = refl
-
-pub or_or : (a b c : Option ℕ) → or_else (or_else a b) c ≡ or_else a (or_else b c)
-or_or None _ _ = refl
-or_or (Some _) _ _ = refl
-
-pub or_same : (a b : Option ℕ) → a ≢ None → or_else a b ≡ a
-or_same None _ some = absurd (some refl)
-or_same (Some _) _ _ = refl
-
-pub either : (a b c d : Option ℕ) → a ≡ c → b ≡ d → or_else a b ≡ or_else c d
-either a b c d one two = ap (λ it. or_else it b) one ∙ ap (or_else c) two
-
-pub not_none : {A : Type 0} {x : A} (got : Option A) → got ≡ Some x → got ≢ None
-not_none _ is none = grind only (is, none)
-
--- ---- Bytes from an offset on
-
-pub beyond : {A : Type 0} (all : List A) (i : ℕ) → length all ≤ i → get_elem? all i ≡ None
-beyond [] _ _ = refl
-beyond (_ ∷ _) zero le = absurd (omega le)
-beyond (_ ∷ rest) (suc i) le = beyond rest i (omega le)
-
-pub at_dropped : {A : Type 0} (all : List A) (n i : ℕ) → get_elem? (drop n all) i ≡ get_elem? all (n + i)
-at_dropped all zero i = ap (get_elem? all) omega
-at_dropped [] (suc _) _ = refl
-at_dropped (first ∷ rest) (suc n) i =
-    let is : suc (n + i) ≡ suc n + i = omega in at_dropped rest n i ∙ ap (get_elem? (first ∷ rest)) is
-
-pub byte_before : (start : ℕ) (bytes : List ℕ) (at : ℕ) → at < start → byte_at start bytes at ≡ None
-byte_before start bytes at = if_lt at start None (get_elem? bytes (at - start))
-
-pub byte_from : (start : ℕ) (bytes : List ℕ) (at : ℕ) → start ≤ at → byte_at start bytes at ≡ get_elem? bytes (at - start)
-byte_from start bytes at = if_ge at start None (get_elem? bytes (at - start))
-
-pub byte_after : (start : ℕ) (bytes : List ℕ) (at : ℕ) → start + length bytes ≤ at → byte_at start bytes at ≡ None
-byte_after start bytes at after = byte_from start bytes at (omega after) ∙ beyond bytes (at - start) (omega after)
-
-pub byte_none : (start at : ℕ) → byte_at start [] at ≡ None
-byte_none start at = elim (cases at start) [
-    | inl lt ↦ byte_before start [] at lt
-    | inr ge ↦ byte_after start [] at (omega ge)
-  ]
-  where
-    cases : (a b : ℕ) → (a < b) ⊎ (b ≤ a)
-    cases a b = omega
-
-pub byte_some : (start : ℕ) (bytes : List ℕ) (at : ℕ) → start ≤ at → at < start + length bytes → byte_at start bytes at ≢ None
-byte_some start bytes at after before none =
-    let some = has_some bytes (at - start) (omega (after, before)) in
-    not_none (byte_at start bytes at) (byte_from start bytes at after ∙ some.1) none
-
-pub cases : (a b : ℕ) → (a < b) ⊎ (b ≤ a)
-cases a b = omega
-
-pub byte_join : (start : ℕ) (a b : List ℕ) (at : ℕ)
-    → byte_at start (a ++ b) at ≡ or_else (byte_at start a at) (byte_at (start + length a) b at)
-byte_join start a b at = elim (cases at start) [
-    | inl lt ↦ byte_before start (a ++ b) at lt
-        ∙ sym (either (byte_at start a at) (byte_at (start + length a) b at) None None (byte_before start a at lt)
-          (byte_before (start + length a) b at (omega lt)))
-    | inr ge ↦ byte_from start (a ++ b) at ge ∙ (elim (cases at (start + length a)) [
-        | inl lt ↦ at_front a b (at - start) (omega (lt, ge)) ∙ sym (byte_from start a at ge)
-            ∙ sym (or_same (byte_at start a at) (byte_at (start + length a) b at) (byte_some start a at ge lt))
-        | inr after ↦ at_back a b (at - start) (at - (start + length a)) (omega after)
-            ∙ sym (byte_from (start + length a) b at after)
-            ∙ sym (ap (λ it. or_else it (byte_at (start + length a) b at)) (byte_after start a at after))
-      ])
-  ]
-
-pub byte_drop : (start to : ℕ) (bytes : List ℕ) (at : ℕ) → start ≤ to
-    → byte_at to (drop (to - start) bytes) at ≡ cond (ltb at to) None (byte_at start bytes at)
-byte_drop start to bytes at after = elim (cases at to) [
-    | inl lt ↦ byte_before to (drop (to - start) bytes) at lt ∙ sym (if_lt at to None (byte_at start bytes at) lt)
-    | inr ge ↦
-      let is : to - start + (at - to) ≡ at - start = omega (after, ge) in
-      byte_from to (drop (to - start) bytes) at ge ∙ at_dropped bytes (to - start) (at - to)
-        ∙ ap (get_elem? bytes) is
-        ∙ sym (byte_from start bytes at (omega (after, ge))) ∙ sym (if_ge at to None (byte_at start bytes at) ge)
-  ]
-
-pub byte_take : (start end : ℕ) (bytes : List ℕ) (at : ℕ) → start ≤ end → end ≤ start + length bytes
-    → byte_at start (take (end - start) bytes) at ≡ cond (ltb at end) (byte_at start bytes at) None
-byte_take start end bytes at after within = elim (cases at end) [
-    | inl lt ↦ (elim (cases at start) [
-        | inl before ↦ byte_before start (take (end - start) bytes) at before ∙ sym (byte_before start bytes at before)
-        | inr from_ ↦ byte_from start (take (end - start) bytes) at from_ ∙ at_take bytes (end - start) (at - start) (omega (lt, from_))
-            ∙ sym (byte_from start bytes at from_)
-      ]) ∙ sym (if_lt at end (byte_at start bytes at) None lt)
-    | inr ge ↦ byte_after start (take (end - start) bytes) at
-        (omega (length-take_of_le (end - start) bytes (omega (after, within)), ge, after)) ∙ sym (if_ge at end (byte_at start bytes at) None ge)
-  ]
-
--- ---- Spans
+pub from Rattle.kuic_buffer.specs.Lemmas use
+    at_dropped, beyond, byte_after, byte_before, byte_drop, byte_from, byte_join, byte_none, byte_some, byte_take, cases, cond_same, either, if_ge, if_lt, not_none, or_none, or_or, or_same
 
 pub look_join : (a b : Spans) (at : ℕ) → look (a ++ b) at ≡ or_else (look a at) (look b at)
 look_join [] _ _ = refl
@@ -137,10 +34,6 @@ look_after _ (span ∷ rest) at ordered after =
     either (byte_at span.0 span.1 at) (look rest at) None None
       (byte_after span.0 span.1 at (omega (ordered_last (end_of span) rest ordered.2, after)))
       (look_after (end_of span) rest at ordered.2 after)
-
-pub cond_same : {A : Type 0} (it : Bool) (x : A) → cond it x x ≡ x
-cond_same true _ = refl
-cond_same false _ = refl
 
 pub cut_all : (end : ℕ) (span : Span) (rest : Spans) → end ≤ span.0 → cut end (span ∷ rest) ≡ []
 cut_all end span rest le =
@@ -289,22 +182,6 @@ length_skip to (span ∷ rest) =
       | inl gone ↦ subst goal (sym (skip_gone to span rest gone)) (omega (length_skip to rest))
       | inr (inl none) ↦ subst goal (sym (skip_none to span rest none.0 none.1)) omega
       | inr (inr part) ↦ subst goal (sym (skip_part to span rest part.0 part.1)) omega
-    ]
-
-pub skip_same : (to from_ : ℕ) (spans : Spans) → Ordered from_ spans → to ≤ from_ → skip to spans ≡ spans
-skip_same _ _ [] _ _ = refl
-skip_same to from_ (span ∷ rest) ordered before = skip_none to span rest (omega (ordered.0, ordered.1, before)) (omega (ordered.0, before))
-
--- The first one's front is read.
-pub total_skip : (span : Span) (rest : Spans) (count : ℕ) → Ordered (end_of span) rest → count ≤ length span.1
-    → total (skip (span.0 + count) (span ∷ rest)) + count ≡ length span.1 + total rest
-total_skip span rest count ordered within =
-    let to = span.0 + count in
-    let goal : Spans → Type 0 = λ it. total it + count ≡ length span.1 + total rest in
-    elim (sides span.0 (end_of span) to) [
-      | inl gone ↦ subst goal (sym (skip_gone to span rest gone ∙ skip_same to (end_of span) rest ordered (omega within))) (omega (gone, within))
-      | inr (inl none) ↦ subst goal (sym (skip_none to span rest none.0 none.1)) (omega none)
-      | inr (inr part) ↦ subst goal (sym (skip_part to span rest part.0 part.1)) (omega (length-drop (to - span.0) span.1, within))
     ]
 
 -- ---- With no gap
@@ -463,3 +340,26 @@ pub put_total : (old new : Spans) (index offset : ℕ) (bytes : List ℕ) → Pu
 put_total old new index offset bytes (grown, is, grew) =
     omega (ap total is, total_join grown (drop index old), grew.3, total_join (take index old) (drop index old),
       ap total (take-append-drop index old))
+
+-- Whatever goes behind the last piece.
+abbrev pub Behind : (from_ end : ℕ) → Spans → Spans → List ℕ → Type 0
+Behind from_ end old new bytes =
+    Tiles from_ (end + length bytes) new × ((at : ℕ) → look new at ≡ or_else (look old at) (byte_at end bytes at))
+
+pub behind : (from_ end : ℕ) (old new : Spans) (bytes : List ℕ) → Tiles from_ end old → Put old new (length old) end bytes → Behind from_ end old new bytes
+behind from_ end old new bytes tiles put =
+    let ordered = tiles_ordered from_ end old tiles in
+    let zero_ = ordered_from from_ 0 old omega ordered in
+    let whole : take (length old) old ≡ old = take_of_length-le old omega in
+    let ends = tiles_last from_ end old tiles in
+    let sum = tiles_total from_ end old tiles in
+    let (grown, is, grew) = put in
+    let same : new ≡ grown = is ∙ ap (λ (it : Spans). grown ++ it) (none_after old (length old) omega) ∙ append-nil grown in
+    let last : last_end from_ new ≡ end + length bytes = ap (last_end from_) same ∙ grew.1 from_ in
+    let clear : (span : Span) → get_elem? old (length old) ≡ Some span → end + length bytes ≤ span.0 = λ span at. absurd (omega (at_bound old (length old) at)) in
+    let low : last_end from_ (take (length old) old) ≤ end = omega (ap (last_end from_) whole, ends) in
+    let low0 : last_end 0 (take (length old) old) ≤ end = omega (last_since 0 from_ (take (length old) old), low) in
+    let after = put_orders old new (length old) end bytes put zero_ low0 clear from_ ordered (omega sum) in
+    let count = put_total old new (length old) end bytes put in
+    (subst (λ n. Tiles from_ n new) last (tiles_exact from_ new after.0 (omega (count, sum, last))),
+      put_looks old new (length old) end bytes put zero_ clear)

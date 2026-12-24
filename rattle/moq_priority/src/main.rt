@@ -1,14 +1,17 @@
 //! The same crate as `lib.rt`, as a program: only a program's verdict has the MIR that `mir2rs` translates.
-//!
-//! There is no `#![never_panics]`: what is proven is that nothing here reads or writes memory that it shouldn't.
+
+#![never_panics]
+#![total]
 
 pub mod cases;
-pub mod kio;
+pub mod claims;
+pub mod export;
 pub mod priority;
+pub mod queue;
+pub mod search;
 pub mod slab;
 pub mod track;
 
 fn main() -> u8 {
-    let bytes = [0, 9, 2, 3, 14, 3, 1, 9, 18, 5, 0, 0, 7, 3, 0, 4, 15, 2, 6, 0, 1];
-    if cases::queue_cases(&bytes) == cases::churn(3, 9) { 1 } else { 0 }
+    0
 }

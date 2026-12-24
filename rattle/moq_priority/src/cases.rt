@@ -1,122 +1,201 @@
-#![dialect(Rust)]
+//! What Rattle's interpreter and the translation both run, to compare them.
 
-//! What Rattle's interpreter and the translation both run, to compare them. `churn` is only for timing.
+use wait::ticket::{Dispatch, WokenTicket, deliver_all, deliver_from};
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::task::{Poll, Wake, Waker};
+use crate::export::Queue;
+use crate::priority::{Priority, group, in_group, recv_group};
+use crate::queue::{PriorityHandle, PriorityQueue};
+use crate::track::Order;
+use std::task::Poll;
 
-use super::kio::Waiter;
-use super::priority::{Priority, PriorityHandle, PriorityQueue, group, in_group, recv_group};
-use super::track::Order;
+/// How often each stream was woken, by its number.
+#[derive(Drop)]
+struct Woken {
+    counts: Vec<u64>,
+}
 
-struct Woken(AtomicU64);
+impl Dispatch for Woken {
+    ghost wakes = { λ _ _ _. ⊤ };
 
-impl Wake for Woken {
-	fn wake(self: Arc<Self>) {
-		self.0.fetch_add(1, Ordering::Relaxed);
-	}
+    fn wake(&mut self, waker: u64) {
+        if let Ok(at) = usize::try_from(waker)
+            && let Some(count) = self.counts.get_mut(at)
+        {
+            *count = count.wrapping_add(1);
+        }
+    }
 }
 
 struct Stream {
-	handle: PriorityHandle,
-	woken: Arc<Woken>,
-	waiter: Waiter,
+    handle: PriorityHandle,
+    /// Its entry in the queue that Rust gets.
+    id: usize,
+    /// Whom its tickets name.
+    number: usize,
 }
 
-impl Stream {
-	fn new(queue: &PriorityQueue, priority: Priority) -> Self {
-		let woken = Arc::new(Woken(AtomicU64::new(0)));
-		let waiter = Waiter::new(Waker::from(woken.clone()));
-		let mut handle = queue.insert(priority);
-		handle.watch(&waiter);
-		Self { handle, woken, waiter }
-	}
+struct Session {
+    queue: PriorityQueue,
+    streams: Vec<Stream>,
+    woken: Woken,
+    tickets: Vec<WokenTicket>,
+    /// The queue that Rust gets is told the same, and has to say the same.
+    export: Queue,
+    export_woken: Woken,
+    agrees: bool,
+    ghost ours: { specs.cases.AllOf queue.roll.name streams },
+}
+
+impl Session {
+    fn new() -> Session {
+        Session {
+            queue: PriorityQueue::new(),
+            streams: Vec::new(),
+            woken: Woken { counts: Vec::new() },
+            tickets: Vec::new(),
+            export: Queue::new(),
+            export_woken: Woken { counts: Vec::new() },
+            agrees: true,
+        }
+    }
+
+    fn deliver(&mut self) {
+        deliver_from(&mut self.tickets, &mut self.woken);
+        'woken: while let Some(waker) = self.export.pop_woken() {
+            self.export_woken.wake(waker);
+        }
+    }
+
+    fn open(&mut self, priority: Priority) {
+        let mut handle = self.queue.insert(priority, &mut self.tickets);
+        let number = self.woken.counts.len();
+        self.woken.counts.push(0);
+        let rank = handle.watch(&mut self.queue, number as u64);
+        let id = self.export.insert(priority);
+        self.export_woken.counts.push(0);
+        let other = self.export.watch(id, number as u64);
+        self.agrees = self.agrees && other == Some(rank);
+        self.streams.push(Stream { handle, id, number });
+        self.deliver();
+    }
+
+    fn close(&mut self, at: usize) {
+        if at < self.streams.len() {
+            let Stream { handle, id, number: _ } = self.streams.swap_remove(at);
+            handle.end(&mut self.queue, &mut self.tickets);
+            self.agrees = self.export.remove(id) && self.agrees;
+            self.deliver();
+        }
+    }
+
+    fn steer(&mut self, at: usize, track: i8, order: Order) -> u8 {
+        let Some(stream) = self.streams.get_mut(at) else {
+            return 0;
+        };
+        let rank = stream.handle.steer(&mut self.queue, track, order, &mut self.tickets);
+        let other = self.export.steer(stream.id, track, order);
+        self.agrees = self.agrees && other == Some(rank);
+        self.deliver();
+        rank
+    }
+
+    fn send_order(&mut self, at: usize) -> u8 {
+        let Some(stream) = self.streams.get_mut(at) else {
+            return 0;
+        };
+        let rank = stream.handle.current(&mut self.queue);
+        let other = self.export.rank(stream.id);
+        self.agrees = self.agrees && other == Some(rank);
+        PriorityHandle::send_order_of(rank)
+    }
+
+    fn poll_next(&mut self, at: usize) -> Poll<u8> {
+        let Some(stream) = self.streams.get_mut(at) else {
+            return Poll::Pending;
+        };
+        let polled = stream.handle.poll_next(&mut self.queue, stream.number as u64);
+        let rank = stream.handle.current(&mut self.queue);
+        let other = self.export.watch(stream.id, stream.number as u64);
+        self.agrees = self.agrees && other == Some(rank);
+        polled
+    }
+
+    /// Hashes each stream's rank and how often it was woken, and ends them all.
+    fn end(mut self, hash: u64) -> u64 {
+        let mut hash = hash;
+        'ranks: for at in 0..self.streams.len() {
+            hash = fold(hash, (u8::MAX - self.send_order(at)) as u64);
+            let Some(stream) = self.streams.get(at) else { break };
+            let count = self.woken.counts.get(stream.number).copied();
+            self.agrees = self.agrees && self.export_woken.counts.get(stream.number).copied() == count;
+            hash = fold(hash, count.unwrap_or(0));
+        }
+        let Session { mut queue, mut streams, woken: _, mut tickets, export: _, export_woken: _, agrees } = self;
+        'streams: while let Some(stream) = streams.pop() {
+            let Stream { handle, id: _, number: _ } = stream;
+            handle.end(&mut queue, &mut tickets);
+        }
+        streams.destroy_empty();
+        deliver_all(tickets, &mut Woken { counts: Vec::new() });
+        if agrees { hash } else { !hash }
+    }
 }
 
 fn fold(hash: u64, word: u64) -> u64 {
-	(hash ^ word).wrapping_mul(0x100000001b3)
+    (hash ^ word).wrapping_mul(0x100000001b3)
 }
 
 fn order(byte: u8) -> Order {
-	if byte & 1 == 0 { Order::Descending } else { Order::Ascending }
+    if byte & 1 == 0 { Order::Descending } else { Order::Ascending }
 }
 
 fn rank(track: u8, group: u8) -> Priority {
-	Priority::new(track as i8, u64::from(group % 4), u64::from(group / 4))
-		.with_publisher((track % 3) as i8 - 1)
-		.with_order(order(group / 4))
-		.with_start(u64::from(track % 2))
+    let publisher: i8 = match track % 3 {
+        0 => -1,
+        1 => 0,
+        _ => 1,
+    };
+    Priority::new(track.cast_signed(), (group % 4) as u64, (group / 4) as u64)
+        .with_publisher(publisher)
+        .with_order(order(group / 4))
+        .with_start((track % 2) as u64)
 }
 
 /// Does what the bytes say, three at a time, and hashes each rank and wake that comes of it.
 pub fn queue_cases(bytes: &[u8]) -> u64 {
-	let queue = PriorityQueue::default();
-	let mut streams: Vec<Stream> = Vec::new();
-	let mut hash = 0xcbf29ce484222325;
-	for step in bytes.chunks_exact(3) {
-		let (what, track, group_key) = (step[0], step[1], step[2]);
-		match what % 8 {
-			0..=2 => streams.push(Stream::new(&queue, rank(track, group_key))),
-			// Enough of these overflow the 255 places.
-			3 => {
-				for more in 0..50 {
-					streams.push(Stream::new(&queue, rank(track.wrapping_add(more), group_key.wrapping_mul(more))));
-				}
-			}
-			_ if streams.is_empty() => {}
-			4 => {
-				let at = track as usize % streams.len();
-				streams.swap_remove(at);
-			}
-			5 => {
-				let at = track as usize * 3 % streams.len();
-				let rank = streams[at].handle.steer(group_key as i8, order(what / 8));
-				hash = fold(hash, u64::from(rank));
-			}
-			6 => {
-				let at = track as usize * 3 % streams.len();
-				hash = fold(hash, u64::from(streams[at].handle.send_order()));
-			}
-			_ => {
-				let at = track as usize * 3 % streams.len();
-				let stream = &mut streams[at];
-				hash = match stream.handle.poll_next(&stream.waiter) {
-					Poll::Ready(rank) => fold(hash, u64::from(rank)),
-					Poll::Pending => fold(hash, 256),
-				};
-			}
-		}
-		let key = u64::from(track).wrapping_mul(0x0123_4567_89ab_cdef);
-		hash = fold(hash, in_group(key, u64::from(what % 2), order(group_key)) as u64);
-		hash = fold(hash, recv_group(track as i8, key, order(group_key)) as u64);
-		hash = fold(hash, group(track as i8, group_key as i8) as u64);
-	}
-	for stream in &mut streams {
-		hash = fold(hash, u64::from(stream.handle.current()));
-		hash = fold(hash, stream.woken.0.load(Ordering::Relaxed));
-	}
-	hash
-}
-
-/// A session with this many group streams at once, on four tracks: each step opens the next group and closes the oldest
-/// stream, and each eighth raises a stream's priority.
-pub fn churn(streams: usize, steps: u64) -> u64 {
-	let queue = PriorityQueue::default();
-	let mut open = std::collections::VecDeque::new();
-	let mut hash = 0;
-	for step in 0..steps {
-		let track = step % 4;
-		open.push_back(Stream::new(&queue, Priority::new(track as i8, track, step / 4)));
-		if open.len() > streams {
-			open.pop_front();
-		}
-		if step % 8 == 0 {
-			let at = (step % open.len() as u64) as usize;
-			hash = fold(hash, u64::from(open[at].handle.steer((step % 100) as i8, Order::Descending)));
-		}
-		let newest = open.len() - 1;
-		hash = fold(hash, u64::from(open[newest].handle.current()));
-	}
-	hash
+    let mut session = Session::new();
+    let mut hash = 0xcbf29ce484222325;
+    let mut left = bytes;
+    'steps: while let [what, track, group_key, rest @ ..] = left {
+        let (what, track, group_key) = (*what, *track, *group_key);
+        left = rest;
+        let open = session.streams.len();
+        match what % 8 {
+            0 | 1 | 2 => session.open(rank(track, group_key)),
+            // Enough of these overflow the 255 places.
+            3 => {
+                'more: for more in 0u8..50 {
+                    session.open(rank(track.wrapping_add(more), group_key.wrapping_mul(more)));
+                }
+            }
+            _ if open == 0 => {}
+            4 => session.close(track as usize % open),
+            5 => {
+                let rank = session.steer(track as usize * 3 % open, group_key.cast_signed(), order(what / 8));
+                hash = fold(hash, rank as u64);
+            }
+            6 => hash = fold(hash, session.send_order(track as usize * 3 % open) as u64),
+            _ => {
+                hash = match session.poll_next(track as usize * 3 % open) {
+                    Poll::Ready(rank) => fold(hash, rank as u64),
+                    Poll::Pending => fold(hash, 256),
+                };
+            }
+        }
+        let key = (track as u64).wrapping_mul(0x0123_4567_89ab_cdef);
+        hash = fold(hash, in_group(key, (what % 2) as u64, order(group_key)).cast_unsigned());
+        hash = fold(hash, recv_group(track.cast_signed(), key, order(group_key)).cast_unsigned());
+        hash = fold(hash, group(track.cast_signed(), group_key.cast_signed()).cast_unsigned());
+    }
+    session.end(hash)
 }

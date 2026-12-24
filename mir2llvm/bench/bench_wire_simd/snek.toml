@@ -1,0 +1,1 @@
+deps = ["wire_simd"]

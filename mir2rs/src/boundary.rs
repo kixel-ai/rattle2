@@ -1,6 +1,8 @@
 //! Writes functions that safe Rust can call. It refuses one that asks a caller for more than its types say.
 
+use crate::api;
 use crate::emit::{Dispatch, Emitter, Purpose, number, short};
+use crate::fold;
 use crate::interface::{Form, Impl, Interface, Shape, Signature, Variant, Written, refuse_alias};
 use crate::surface::{Callback, Kind, Part, Surface, Traits, Value};
 use crate::types::{Id, Type};
@@ -140,6 +142,7 @@ impl Emitter<'_, '_> {
         // The body has names of its own, so that none of the source's can hide what it uses.
         let (mut places, mut names) = (Vec::new(), Vec::new());
         let mut has_callback = false;
+        let (mut own_receiver, mut surfaces) = (None, Vec::new());
         let mut values = Vec::new();
         // What MIR only has for the call, and what Rust gets back after it.
         let (mut before, mut after) = (String::new(), String::new());
@@ -150,6 +153,7 @@ impl Emitter<'_, '_> {
                 Some(it) => it.add(&mut before, &mut after),
                 None => self.incoming(&surface, own[0], "self")?,
             });
+            own_receiver = Some(surface);
         }
         for (index, (parameter, &id)) in signature
             .parameters
@@ -170,6 +174,7 @@ impl Emitter<'_, '_> {
                 Some(it) => it.add(&mut before, &mut after),
                 None => self.incoming(&surface, id, &name)?,
             });
+            surfaces.push((parameter.name.clone(), surface));
         }
         let result = match &signature.result {
             Some(written) => Surface::read(written, owner.as_ref())?,
@@ -185,7 +190,12 @@ impl Emitter<'_, '_> {
             }
         }
         let name = self.function(path, &[])?;
-        let call = format!("mir::{name}({})", values.join(", "));
+        let values = values.join(", ");
+        // Rust's closures aren't compiled for another set, so MIR that calls one stays with the build's own.
+        let call = match has_callback {
+            true => format!("mir::{name}({values})"),
+            false => fold::call(&name, &values),
+        };
         let value = match before.is_empty() {
             true => self.outgoing(&result, own_result, &call)?,
             false => format!(
@@ -215,13 +225,24 @@ impl Emitter<'_, '_> {
             ),
             _ => (String::new(), ""),
         };
-        Ok(format!(
+        let text = format!(
             "{start}{docs}/// `{path}`. Rattle proved that its MIR has no undefined behavior{ends}, whatever the arguments.\n#[inline]\npub fn {}{generics}({}) -> {} {{\n{binding}    \
              // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.\n    unsafe {{ {value} }}\n}}\n{end}\n",
             short(path),
             parameters.join(", "),
             result.rust(),
-        ))
+        );
+        self.api.functions.push(api::Function {
+            path: path.to_string(),
+            name: short(path),
+            docs: signature.docs.clone(),
+            owner,
+            receiver: own_receiver,
+            parameters: surfaces,
+            result,
+            is_total: signature.is_total,
+        });
+        Ok(text)
     }
 
     /// What a reference leads to, if Rust lays that out in its own way. MIR then gets a value of its own, and gives it back
@@ -281,6 +302,8 @@ impl Emitter<'_, '_> {
         let interface: &Interface = self.interface;
         let shape = &interface.types[&path];
         let kind = self.kind(id)?;
+        let described = self.describe(name, &path, id)?;
+        self.api.types.push(described);
         let reason = match &*kind {
             Kind::Value(it) => return Ok(self.value_text(name, id, it)? + &self.conversions(name)?),
             Kind::Opaque(Some(it)) => format!(" It is opaque, since {it}."),
@@ -850,6 +873,7 @@ impl Emitter<'_, '_> {
         let argument = self.incoming(from, parameter, "value")?;
         let name = self.function(path, &[])?;
         let call = format!("mir::{name}({argument})");
+        let mut given_error = None;
         let (given, error_line) = match error {
             None => (to.clone(), String::new()),
             Some(error) => {
@@ -858,10 +882,16 @@ impl Emitter<'_, '_> {
                     .surface_of(error)
                     .map_err(|it| format!("its error: {it}"))?;
                 let line = format!("    type Error = {};\n\n", error.rust());
+                given_error = Some(error.clone());
                 (Surface::Result(Box::new(to.clone()), Box::new(error)), line)
             }
         };
         let value = self.outgoing(&given, result, &call)?;
+        self.api.conversions.push(api::Conversion {
+            from: from.clone(),
+            to: to.clone(),
+            error: given_error,
+        });
         Ok(format!(
             "impl{generics} {trait_name}<{}> for {} {{\n{error_line}    #[inline]\n    fn {method}(value: {}) -> {} {{\n        \
              // SAFETY: Rattle proved the MIR for all values of these types, and tests check the translation.\n        unsafe {{ {value} }}\n    }}\n}}\n\n",

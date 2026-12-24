@@ -1,0 +1,966 @@
+//! One track of the front: which copy it reads, and what it waits for.
+
+use kio::clock::Instant;
+
+use crate::command::{Candidate, Command, Id, Kind, Owed, Why};
+
+/// The source that serves the broadcast.
+#[derive(Clone, Copy)]
+pub struct Served {
+    pub source: u64,
+    /// The route that it came by.
+    pub by: Candidate,
+    /// It has begun to close, so it is asked for nothing more.
+    pub is_closing: bool,
+}
+
+/// What a track sees of the front.
+#[derive(Clone, Copy)]
+pub struct Around {
+    pub serving: Option<Served>,
+    /// The route that is asked, to serve next.
+    pub upstream: Option<Candidate>,
+    /// Another identity has the path now.
+    pub is_superseded: bool,
+    /// How often the table was read.
+    pub moves: u64,
+    /// A claim whose source closed is still in the table, so another session may serve it.
+    pub is_waiting: bool,
+    /// The table is to be read again.
+    pub is_due: bool,
+    /// When the table was read last, it had no route but such a claim.
+    pub is_adrift: bool,
+    /// The number of the next source, so each so far is below it.
+    pub next: u64,
+}
+
+impl Around {
+    /// Whether a source that lost its way to a track speaks of its route, and not of the track. Then the track waits for the table to
+    /// move. What is published here has no route, and one with a name that a session made up has no other.
+    pub fn strands(&self) -> bool
+        ensures { result ≡ specs.strands self.now }
+    {
+        match self.serving {
+            Some(serving) => (serving.by.is_carried || serving.by.is_claim) && !serving.by.is_local,
+            None => false,
+        }
+    }
+
+    /// The claim that serves has lost the path to another identity, so its refusal is final.
+    pub fn is_lost(&self) -> bool
+        ensures { result ≡ specs.is_lost self.now }
+    {
+        match self.serving {
+            Some(serving) => self.is_superseded && serving.by.is_claim,
+            None => false,
+        }
+    }
+
+    pub fn is_serving(&self, source: u64) -> bool
+        ensures { result ≡ specs.is_serving source self.now }
+    {
+        match self.serving {
+            Some(serving) => serving.source == source,
+            None => false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Reading {
+    /// No copy is asked for. An older one may still feed the track.
+    Idle,
+    /// This source was asked for its copy.
+    Querying(u64),
+    /// The track is read from this source's copy.
+    Spliced(u64),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Ending {
+    /// It is whole. A group that is still read goes on with the source that serves.
+    Finished,
+    /// It is whole, and that source refused it since.
+    Concluded,
+    Aborted,
+}
+
+pub enum Life {
+    /// Nobody reads it, since this time. Or it is to be forgotten.
+    Unread(Option<Instant>),
+    Read { owed: Owed, reading: Reading },
+    /// It has ended, and its readers know. Nobody has read what is left of it since this time.
+    Ended { how: Ending, since: Option<Instant> },
+    /// There is no track here.
+    Free,
+}
+
+/// The other route that a track moved to, and its source.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Detour {
+    pub route: u64,
+    pub source: u64,
+}
+
+pub struct Track {
+    pub id: Id,
+    /// It has only the headers, so it never watches another route.
+    pub is_meta: bool,
+    pub life: Life,
+    /// What its first copy said it is, by Rust's number. Every other has to say the same.
+    pub info: Option<u64>,
+    /// The source that refused it, of those that served. Only the newest can be asked again.
+    pub refused: Option<u64>,
+    /// Why it was refused last.
+    pub refusal: Option<Why>,
+    /// Why the copy that it read has failed, until there is another. If there won't be one, it ends with this.
+    pub lost: Option<Why>,
+    /// The same for a copy whose source had closed. But then what the next source says goes first.
+    pub closed: Option<Why>,
+    /// The copy that still feeds it, until the next one does.
+    pub draining: Option<u64>,
+    /// The source whose route lost it. It isn't asked again until the table has moved.
+    pub stranded: Option<u64>,
+    /// The source that was closing when it answered. It will have closed soon.
+    pub doomed: Option<u64>,
+    /// How often the table was read when a source was asked last.
+    pub asked: u64,
+    pub detour: Option<Detour>,
+    /// The routes that it moved away from.
+    pub demoted: Vec<u64>,
+    /// The other routes that refused it or failed it.
+    pub shunned: Vec<u64>,
+    /// How often its standby went on to another route.
+    pub turn: u32,
+    /// How often that was since neither route got further.
+    pub explore: u32,
+    /// The route that its standby watches, and the source of that.
+    pub watching: Option<(u64, Option<u64>)>,
+    /// The other routes that it uses.
+    pub needs: Vec<u64>,
+    ghost told: { refused ≢ None → refusal ≢ None },
+    ghost detoured: { specs.Detours detour (specs.reading life) },
+}
+
+fn keep_first(slot: &mut Option<Why>, why: Why) {
+    if slot.is_none() {
+        *slot = Some(why);
+    }
+}
+
+impl Track {
+    pub fn new(id: Id, is_meta: bool, now: Instant, moves: u64) -> Track
+        ensures { specs.Fresh result }
+    {
+        Track {
+            id,
+            is_meta,
+            life: Life::Unread(Some(now)),
+            info: None,
+            refused: None,
+            refusal: None,
+            lost: None,
+            closed: None,
+            draining: None,
+            stranded: None,
+            doomed: None,
+            asked: moves,
+            detour: None,
+            demoted: Vec::new(),
+            shunned: Vec::new(),
+            turn: 0,
+            explore: 0,
+            watching: None,
+            needs: Vec::new(),
+        }
+    }
+
+    /// A place for a track.
+    pub fn vacant() -> Track
+        ensures { specs.Fresh result }
+    {
+        let mut track = Track::new(Id { slot: 0, serial: 0 }, false, Instant::ZERO, 0);
+        if let Life::Read { owed, reading: _ } = std::mem::replace(&mut track.life, Life::Free) {
+            owed.settle();
+        }
+        track
+    }
+
+    pub fn reading(&self) -> Option<Reading>
+        ensures { result ≡ specs.reading self.now.life }
+    {
+        match &self.life {
+            Life::Read { owed: _, reading } => Some(*reading),
+            _ => None,
+        }
+    }
+
+    /// Whether it is read from this source's copy.
+    pub fn is_spliced(&self, source: u64) -> bool
+        ensures { result ≡ true → specs.reading self.now.life ≢ None }
+    {
+        self.reading() == Some(Reading::Spliced(source))
+    }
+
+    /// Whether it is read from this source's copy, or asks for that.
+    pub fn is_at(&self, source: u64) -> bool
+        ensures { result ≡ true → specs.reading self.now.life ≢ None }
+    {
+        self.is_spliced(source) || self.reading() == Some(Reading::Querying(source))
+    }
+
+    /// Somebody reads it, and it goes on like this.
+    fn turn_to(&mut self, to: Reading)
+        requires { specs.Detours self.old.detour (Some to) }
+        ensures { self.new ≡ record self.old { life = specs.turned to self.old.life; } }
+    {
+        self.go(to, self.detour);
+    }
+
+    /// The same, with another detour.
+    fn go(&mut self, to: Reading, detour: Option<Detour>)
+        requires { specs.Detours detour (Some to) }
+        ensures { self.new ≡ record self.old { life = specs.turned to self.old.life; detour = detour; } }
+    {
+        self.detour = detour;
+        if let Life::Read { owed: _, reading } = &mut self.life {
+            *reading = to;
+        }
+    }
+
+    /// Since when nobody has read it.
+    pub fn since(&self) -> Option<Instant> {
+        match &self.life {
+            Life::Unread(since) => *since,
+            Life::Ended { how: _, since } => *since,
+            Life::Read { .. } | Life::Free => None,
+        }
+    }
+
+    /// Takes the reader's `Owed`, as the track ends like this.
+    fn close(&mut self, how: Ending) -> Option<Owed>
+        ensures { specs.Closes self.old self.new }
+    {
+        self.draining = None;
+        match std::mem::replace(&mut self.life, Life::Ended { how, since: None }) {
+            Life::Read { owed, reading: _ } => Some(owed),
+            _ => None,
+        }
+    }
+
+    fn abort(&mut self, why: Why, out: &mut Vec<Command>)
+        ensures { specs.Closes self.old self.new }
+    {
+        if let Some(owed) = self.close(Ending::Aborted) {
+            out.push(Command::Abort(owed, why));
+        }
+    }
+
+    /// Its groups may still be read, and go on with the source that serves, unless the track was read from that one.
+    fn finish(&mut self, around: &Around, out: &mut Vec<Command>)
+        ensures { specs.Closes self.old self.new }
+    {
+        let was = self.reading();
+        if let Some(owed) = self.close(Ending::Finished) {
+            out.push(Command::Finish(owed));
+        }
+        if let Some(serving) = around.serving {
+            if was != Some(Reading::Spliced(serving.source)) {
+                self.reroute(serving.source, around.moves, out);
+            }
+        }
+    }
+
+    fn reroute(&mut self, source: u64, moves: u64, out: &mut Vec<Command>)
+        ensures { self.new ≡ record self.old { asked = moves; } }
+        ensures says { let track = self.old.id in out.new ≡ out.old ++ [ types.Reroute track source ] }
+    {
+        self.asked = moves;
+        out.push(Command::Reroute { track: self.id, source });
+    }
+
+    /// Asks a source for its copy, by this detour if it isn't the one that serves.
+    fn query(&mut self, source: u64, detour: Option<Detour>, moves: u64, out: &mut Vec<Command>)
+        requires { specs.Detours detour (Some (types.Querying source)) }
+        ensures {
+            self.new
+            ≡ record self.old { life = specs.turned (types.Querying source) self.old.life; detour = detour; asked = moves; }
+        }
+        ensures says { let track = self.old.id in out.new ≡ out.old ++ [ types.Query track source ] }
+    {
+        self.go(Reading::Querying(source), detour);
+        self.asked = moves;
+        out.push(Command::Query { track: self.id, source });
+    }
+
+    /// It is read from this source's copy now, which is all that it needs.
+    fn splice(&mut self, source: u64, out: &mut Vec<Command>)
+        requires { specs.Detours self.old.detour (Some (types.Spliced source)) }
+        ensures {
+            self.new
+            ≡ record self.old {
+                life = specs.turned (types.Spliced source) self.old.life;
+                draining = None;
+                lost = None;
+                closed = None;
+                stranded = None;
+            }
+        }
+        ensures says { let track = self.old.id in out.new ≡ out.old ++ [ types.Splice track source ] }
+    {
+        self.turn_to(Reading::Spliced(source));
+        self.draining = None;
+        self.lost = None;
+        self.closed = None;
+        self.stranded = None;
+        out.push(Command::Splice { track: self.id, source });
+    }
+
+    /// Asks a source for a copy if none is asked: that of the route that it moved to, or else the one that serves. If that one has
+    /// refused the track, it ends.
+    pub fn dispatch(&mut self, around: &Around, out: &mut Vec<Command>)
+        ensures sound { specs.Settles around.now self.old self.new }
+        ensures kept { specs.Keeps self.old self.new }
+        ensures carries { specs.Carries around.now None self.old self.new }
+    {
+        let Some(serving) = around.serving else { return };
+        if self.reading() != Some(Reading::Idle) {
+            return;
+        }
+        if let Some(detour) = self.detour {
+            if self.shunned.contains(&detour.route) {
+                self.detour = None;
+                self.demoted.clear();
+            }
+        }
+        let source = match self.detour {
+            Some(detour) => detour.source,
+            None => serving.source,
+        };
+        if self.refused == Some(source) {
+            let Some(why) = self.refusal else { unreachable!() };
+            self.abort(why, out);
+            return;
+        }
+        if source == serving.source && (serving.is_closing || self.stranded == Some(source)) {
+            return;
+        }
+        self.query(source, self.detour, around.moves, out);
+    }
+
+    /// Its copy failed. If another route is asked already, it waits for that one, since the failure may be of the route that goes.
+    fn fail_over(&mut self, around: &Around, out: &mut Vec<Command>)
+        ensures sound { specs.Settles around.now self.old self.new }
+        ensures kept { specs.Keeps self.old self.new }
+        ensures carries { specs.Carries around.now None self.old self.new }
+    {
+        if around.upstream.is_none() {
+            self.dispatch(around, out);
+        }
+    }
+
+    /// It waits, as the route of this source lost it, until the table moves. If that has moved since the source was asked, this was the
+    /// news to wait for, and it asks again.
+    fn strand(&mut self, source: u64, around: &Around, out: &mut Vec<Command>)
+        requires { specs.source_of around.now.serving ≡ Some source }
+        ensures sound { specs.Strands source around.now self.old self.new }
+        ensures kept { specs.Keeps self.old self.new }
+        ensures carries { specs.Carries around.now None self.old self.new }
+    {
+        self.stranded = Some(source);
+        if self.asked != around.moves && around.upstream.is_none() {
+            self.ask_again(source, around, out);
+        }
+    }
+
+    fn ask_again(&mut self, source: u64, around: &Around, out: &mut Vec<Command>)
+        ensures sound { specs.Again source around.now self.old self.new }
+        ensures kept { specs.Keeps self.old self.new }
+        ensures carries { specs.Carries around.now None self.old self.new }
+    {
+        self.stranded = None;
+        let is_closing = match around.serving {
+            Some(serving) => serving.is_closing,
+            None => false,
+        };
+        if let Life::Ended { how: Ending::Finished, .. } = &self.life {
+            if !is_closing {
+                self.reroute(source, around.moves, out);
+            }
+            return;
+        }
+        // It goes on with the copy that it has until this is answered.
+        if let (Some(Reading::Spliced(one)), Some(other)) = (self.reading(), self.draining) {
+            if one == other && !is_closing {
+                self.query(source, None, around.moves, out);
+                return;
+            }
+        }
+        self.dispatch(around, out);
+    }
+
+    /// The table was read again, and the source that serves stays.
+    pub fn reselected(&mut self, around: &Around, out: &mut Vec<Command>)
+        ensures sound { specs.Settles around.now self.old self.new }
+        ensures kept { specs.Keeps self.old self.new }
+        ensures carries { specs.Carries around.now None self.old self.new }
+    {
+        let Some(serving) = around.serving else { return };
+        if self.stranded == Some(serving.source) {
+            let is_ended = matches!(&self.life, Life::Ended { .. });
+            // Its identity lost the path, so the refusal stands. What it had delivered before is asked for once more.
+            if around.is_lost() && self.lost.is_none() && !is_ended {
+                self.stranded = None;
+                if self.refusal.is_none() {
+                    self.refusal = Some(Why::Unroutable);
+                }
+                self.refused = Some(serving.source);
+            } else {
+                self.ask_again(serving.source, around, out);
+            }
+        }
+        self.dispatch(around, out);
+    }
+
+    /// The source that served is gone or about to be replaced. What it gave still feeds the track. What it was asked is still answered
+    /// if it `keeps` that.
+    pub fn drain(&mut self, keeps: bool)
+        ensures sound { specs.Leaves keeps self.old self.new }
+        ensures kept { specs.Keeps self.old self.new }
+        ensures same { (self.new.detour ≡ self.old.detour) × (self.new.refused ≡ self.old.refused) × (self.new.stranded ≡ self.old.stranded) }
+    {
+        if self.detour.is_some() {
+            return;
+        }
+        match self.reading() {
+            Some(Reading::Spliced(source)) => {
+                self.draining = Some(source);
+                self.turn_to(Reading::Idle);
+            }
+            Some(Reading::Querying(_)) => if !keeps { self.turn_to(Reading::Idle) },
+            Some(Reading::Idle) | None => {}
+        }
+    }
+
+    /// Another source serves now. `around` has it already.
+    pub fn attached(&mut self, around: &Around, out: &mut Vec<Command>)
+        ensures sound { specs.Follows around.now self.old self.new }
+        ensures kept { specs.Keeps self.old self.new }
+        ensures carries { specs.Carries around.now None self.old self.new }
+    {
+        let Some(serving) = around.serving else { return };
+        // A track that a standby moved stays there, unless this route is better than both that it had.
+        if let Some(detour) = self.detour {
+            if detour.route != serving.by.route && !self.demoted.contains(&serving.by.route) {
+                self.detour = None;
+            }
+        }
+        self.drain(false);
+        if let Life::Ended { how: Ending::Finished, .. } = &self.life {
+            self.reroute(serving.source, around.moves, out);
+            return;
+        }
+        self.dispatch(around, out);
+    }
+
+    /// Somebody reads it now.
+    pub fn wanted(&mut self, around: &Around, out: &mut Vec<Command>)
+        ensures sound { specs.Settles around.now self.old self.new }
+        ensures kept { specs.Keeps self.old self.new }
+        ensures carries { specs.Carries around.now None self.old self.new }
+    {
+        if matches!(&self.life, Life::Unread(_)) {
+            let life = Life::Read { owed: Owed::new(self.id), reading: Reading::Idle };
+            if let Life::Read { owed, reading: _ } = std::mem::replace(&mut self.life, life) {
+                owed.settle();
+            }
+        } else if let Life::Ended { how: _, since } = &mut self.life {
+            *since = None;
+        }
+        self.dispatch(around, out);
+    }
+
+    /// Nobody reads it any more.
+    pub fn unwanted(&mut self, around: &Around, now: Instant, out: &mut Vec<Command>)
+        ensures sound { specs.Settles around.now self.old self.new }
+        ensures kept { specs.Keeps self.old self.new }
+        ensures carries { specs.Carries around.now None self.old self.new }
+    {
+        self.draining = None;
+        let reading = match &mut self.life {
+            Life::Unread(Some(_)) | Life::Free => return,
+            Life::Unread(None) => None,
+            Life::Read { owed: _, reading } => Some(*reading),
+            Life::Ended { how: _, since } => {
+                if since.is_none() {
+                    *since = Some(now);
+                }
+                return;
+            }
+        };
+        let is_spliced = matches!(reading, Some(Reading::Spliced(_)));
+        // What is published here costs nothing to ask for again.
+        let is_free = match (reading, around.serving) {
+            (Some(Reading::Spliced(source)), Some(serving)) => serving.source == source && serving.by.is_local,
+            _ => false,
+        };
+        let since = if is_free { None } else { Some(now) };
+        if let Life::Read { owed, reading: _ } = std::mem::replace(&mut self.life, Life::Unread(since)) {
+            owed.settle();
+        }
+        if is_free {
+            out.push(Command::Forget { track: self.id });
+            return;
+        }
+        // A reader that returns asks afresh.
+        if !is_spliced {
+            self.lost = None;
+            self.closed = None;
+        }
+        out.push(Command::Park { track: self.id });
+    }
+
+    /// Nobody has read it for long enough.
+    pub fn expire(&mut self, out: &mut Vec<Command>)
+        ensures { (life : _) × (self.new ≡ record self.old { life = life; }) × (specs.reading life ≡ specs.reading self.old.life) × (specs.is_over life ≡ specs.is_over self.old.life) }
+    {
+        match &mut self.life {
+            Life::Unread(since) => *since = None,
+            Life::Ended { how: _, since } => *since = None,
+            Life::Read { .. } | Life::Free => return,
+        }
+        out.push(Command::Forget { track: self.id });
+    }
+
+    /// Whether a copy that says this may be read. The first one says it for all.
+    fn fits(&mut self, info: u64) -> bool
+        ensures { (info : _) × (self.new ≡ record self.old { info = info; }) }
+    {
+        match self.info {
+            Some(first) => first == info,
+            None => {
+                self.info = Some(info);
+                true
+            }
+        }
+    }
+
+    /// A source gave its copy, or refused the track. `back` is the route of the copy that the track still drains, if a standby found
+    /// that one.
+    pub fn answered(
+        &mut self,
+        source: u64,
+        is_closing: bool,
+        answer: Result<u64, Why>,
+        back: Option<Detour>,
+        around: &Around,
+        out: &mut Vec<Command>,
+    )
+        requires { specs.Backs around.now self.old.draining back }
+        ensures sound { specs.Stays around.now self.old self.new }
+        ensures kept { specs.Gains source self.old self.new }
+        ensures carries { specs.Carries around.now back self.old self.new }
+    {
+        if let Life::Ended { how: Ending::Finished, .. } = &self.life {
+            self.rerouted(source, is_closing, answer, around, out);
+            return;
+        }
+        if self.reading() != Some(Reading::Querying(source)) {
+            return;
+        }
+        if let Some(detour) = self.detour {
+            self.diverted(detour, is_closing, answer, back, around, out);
+            return;
+        }
+        let why = match answer {
+            Ok(info) => {
+                if self.fits(info) {
+                    self.splice(source, out);
+                    return;
+                }
+                Why::Differs
+            }
+            Err(why) => why,
+        };
+        self.refuse(source, is_closing, why, back, around, out);
+    }
+
+    /// A copy for the groups that are still read of a track that ended.
+    fn rerouted(&mut self, source: u64, is_closing: bool, answer: Result<u64, Why>, around: &Around, out: &mut Vec<Command>)
+        requires { specs.is_over self.old.life ≡ true }
+        ensures sound { specs.Stays around.now self.old self.new }
+        ensures kept { specs.Keeps self.old self.new }
+        ensures carries { specs.Carries around.now None self.old self.new }
+    {
+        if !around.is_serving(source) {
+            return;
+        }
+        let why = match answer {
+            Ok(info) => {
+                if self.info == Some(info) {
+                    self.stranded = None;
+                    out.push(Command::Splice { track: self.id, source });
+                    return;
+                }
+                Why::Differs
+            }
+            Err(why) => why,
+        };
+        // It is on its way out, so the next one is asked.
+        if is_closing {
+            return;
+        }
+        let is_final = around.is_lost() && around.upstream.is_none();
+        if why.kind() == Kind::Unroutable && around.strands() && !is_final {
+            self.strand(source, around, out);
+            return;
+        }
+        if let Life::Ended { how, since: _ } = &mut self.life {
+            *how = Ending::Concluded;
+        }
+        out.push(Command::Conclude { track: self.id });
+    }
+
+    /// This source won't serve the track. It goes on with the copy that it still has, or another source, or ends.
+    fn refuse(
+        &mut self,
+        source: u64,
+        is_closing: bool,
+        why: Why,
+        back: Option<Detour>,
+        around: &Around,
+        out: &mut Vec<Command>,
+    )
+        requires { specs.Backs around.now self.old.draining back }
+        ensures sound { specs.Loses source around.now self.old self.new }
+        ensures kept { specs.Drained self.old self.new }
+        ensures carries { specs.Carries around.now back self.old self.new }
+    {
+        let is_serving = around.is_serving(source);
+        if is_closing {
+            // That says nothing of the track. The next source is asked.
+            self.turn_to(Reading::Idle);
+            keep_first(&mut self.lost, why);
+            self.doomed = Some(source);
+            if !is_serving {
+                self.fail_over(around, out);
+            }
+            return;
+        }
+        let is_final = around.is_lost() && is_serving && self.lost.is_none();
+        if why.kind() == Kind::Unroutable && around.strands() && !is_final {
+            match self.draining {
+                Some(draining) => self.go(Reading::Spliced(draining), back),
+                None => {
+                    self.turn_to(Reading::Idle);
+                    if !is_serving {
+                        self.dispatch(around, out);
+                        return;
+                    }
+                }
+            }
+            if is_serving {
+                self.refusal = Some(why);
+                self.strand(source, around, out);
+            }
+            return;
+        }
+        self.turn_to(Reading::Idle);
+        self.refusal = Some(match self.lost.take() {
+            Some(lost) => lost,
+            None => why,
+        });
+        // Only the one that serves can be asked again.
+        if is_serving {
+            self.refused = Some(source);
+        }
+        match self.draining {
+            Some(draining) => self.go(Reading::Spliced(draining), back),
+            None => self.fail_over(around, out),
+        }
+    }
+
+    /// A copy has ended. `has_delivered` says that it had more than those that failed before.
+    pub fn ended(
+        &mut self,
+        source: u64,
+        is_closing: bool,
+        failure: Option<Why>,
+        has_delivered: bool,
+        back: Option<Detour>,
+        around: &Around,
+        out: &mut Vec<Command>,
+    )
+        requires { specs.Backs around.now self.old.draining back }
+        ensures sound { specs.Stays around.now self.old self.new }
+        ensures kept { specs.Keeps self.old self.new }
+        ensures gone { specs.Sound around.now self.old → specs.uses source self.new ≡ false }
+        ensures carries { specs.Carries around.now back self.old self.new }
+    {
+        let Some(reading) = self.reading() else { return };
+        let is_spliced = reading == Reading::Spliced(source);
+        let was_draining = self.draining == Some(source);
+        if was_draining {
+            self.draining = None;
+        }
+        if !is_spliced && !was_draining {
+            return;
+        }
+        let Some(why) = failure else {
+            // All sources serve one broadcast, so whichever had all of it ends the track.
+            self.finish(around, out);
+            return;
+        };
+        if is_spliced {
+            if let Some(detour) = self.detour {
+                self.detour_ended(detour, is_closing, why, has_delivered, around, out);
+                return;
+            }
+        }
+        if !is_spliced {
+            // Nothing serves, and this was the last copy. A route that is waited for may still go on with it.
+            if around.serving.is_none() {
+                keep_first(&mut self.closed, why);
+            }
+            return;
+        }
+        if !has_delivered {
+            self.refuse(source, is_closing, why, back, around, out);
+            return;
+        }
+        let is_serving = around.is_serving(source);
+        let is_carried = match (around.serving, around.upstream) {
+            (Some(serving), _) => serving.by.is_carried,
+            (None, Some(upstream)) => upstream.is_carried,
+            (None, None) => false,
+        };
+        if is_carried && (why.kind() == Kind::Passing || around.upstream.is_some()) {
+            // The next copy goes on where this one stopped.
+            self.turn_to(Reading::Idle);
+            if is_serving || was_draining {
+                self.lost = Some(why);
+            } else {
+                keep_first(&mut self.closed, why);
+            }
+            self.fail_over(around, out);
+            return;
+        }
+        if around.serving.is_none() && around.upstream.is_none() && around.is_waiting {
+            self.turn_to(Reading::Idle);
+            keep_first(&mut self.closed, why);
+            return;
+        }
+        if why.kind() == Kind::Unroutable && around.strands() {
+            self.turn_to(Reading::Idle);
+            self.lost = Some(why);
+            if is_serving {
+                self.strand(source, around, out);
+            } else {
+                self.dispatch(around, out);
+            }
+            return;
+        }
+        self.abort(why, out);
+    }
+
+    // ---- With a standby
+
+    /// What it reads or should read: the source of the route that it moved to, or the one that serves.
+    pub fn source(&self, around: &Around) -> Option<u64> {
+        match (self.detour, around.serving) {
+            (Some(detour), _) => Some(detour.source),
+            (None, Some(serving)) => Some(serving.source),
+            (None, None) => None,
+        }
+    }
+
+    /// Its standby has gone on to another route.
+    pub fn unwatch(&mut self, out: &mut Vec<Command>) -> Option<(u64, Option<u64>)>
+        ensures { self.new ≡ record self.old { watching = None; } }
+        ensures was { result ≡ self.old.watching }
+    {
+        let watching = self.watching.take();
+        if watching.is_some() {
+            out.push(Command::Unwatch { track: self.id });
+        }
+        watching
+    }
+
+    /// It moves to another route's source, which its standby found to be ahead. `from` is the route that it leaves.
+    pub fn divert(&mut self, to: Detour, from: u64, around: &Around, out: &mut Vec<Command>)
+        requires { specs.reading self.old.life ≢ None }
+        ensures sound { specs.Diverts to around.now self.old self.new }
+        ensures kept { specs.Keeps self.old self.new }
+        ensures carries { specs.Carries around.now (Some to) self.old self.new }
+    {
+        // What it reads feeds it until the other one answers.
+        if let Some(Reading::Spliced(source)) = self.reading() {
+            self.draining = Some(source);
+        }
+        self.demoted.retain(|it| *it != to.route);
+        if !self.demoted.contains(&from) {
+            self.demoted.push(from);
+        }
+        self.turn = 0;
+        self.explore = 0;
+        self.query(to.source, Some(to), around.moves, out);
+    }
+
+    fn shun(&mut self, route: u64)
+        ensures { (shunned : _) × (self.new ≡ record self.old { shunned = shunned; }) }
+    {
+        if !self.shunned.contains(&route) {
+            self.shunned.push(route);
+        }
+    }
+
+    fn come_back(&mut self, around: &Around, out: &mut Vec<Command>)
+        ensures sound { specs.Returns around.now self.old self.new }
+        ensures kept { specs.Drained self.old self.new }
+        ensures carries { specs.Carries around.now None self.old self.new }
+    {
+        self.go(Reading::Idle, None);
+        self.demoted.clear();
+        self.dispatch(around, out);
+    }
+
+    /// The source of the route that it moves to gave its copy, or refused the track. Then it stays with the copy that it has.
+    fn diverted(
+        &mut self,
+        from: Detour,
+        is_closing: bool,
+        answer: Result<u64, Why>,
+        back: Option<Detour>,
+        around: &Around,
+        out: &mut Vec<Command>,
+    )
+        requires on { self.old.detour ≡ Some from }
+        requires { specs.Backs around.now self.old.draining back }
+        ensures sound { specs.Settles around.now self.old self.new }
+        ensures kept { specs.Gains from.source self.old self.new }
+        ensures carries { specs.Carries around.now back self.old self.new }
+    {
+        if let Ok(info) = answer {
+            if !is_closing && self.fits(info) {
+                self.splice(from.source, out);
+                return;
+            }
+        }
+        self.shun(from.route);
+        let Some(draining) = self.draining else {
+            self.come_back(around, out);
+            return;
+        };
+        self.go(Reading::Spliced(draining), back);
+        if back.is_some() || around.is_serving(draining) {
+            self.draining = None;
+        }
+        let route = match (back, around.serving) {
+            (Some(back), _) => Some(back.route),
+            (None, Some(serving)) => Some(serving.by.route),
+            (None, None) => None,
+        };
+        if let Some(route) = route {
+            self.demoted.retain(|it| *it != route);
+        }
+    }
+
+    /// The copy of the route that it moved to has failed.
+    fn detour_ended(
+        &mut self,
+        from: Detour,
+        is_closing: bool,
+        why: Why,
+        has_delivered: bool,
+        around: &Around,
+        out: &mut Vec<Command>,
+    )
+        requires on { self.old.detour ≡ Some from }
+        requires reads { specs.asked self.old ≡ None }
+        ensures sound { specs.Settles around.now self.old self.new }
+        ensures kept { specs.Drained self.old self.new }
+        ensures carries { specs.Carries around.now None self.old self.new }
+    {
+        if has_delivered && !is_closing && why.kind() == Kind::Passing {
+            self.turn_to(Reading::Idle);
+            self.lost = Some(why);
+            self.dispatch(around, out);
+        } else if has_delivered && why.kind() == Kind::Final {
+            self.abort(why, out);
+        } else {
+            self.shun(from.route);
+            self.come_back(around, out);
+        }
+    }
+
+    /// The front has let go of another route and its source. `back` is as in `answered`.
+    pub fn deserted(&mut self, gone: Detour, back: Option<Detour>, around: &Around, out: &mut Vec<Command>)
+        requires { specs.Backs around.now self.old.draining back }
+        ensures sound { specs.Deserts gone around.now self.old self.new }
+        ensures kept { specs.Keeps self.old self.new }
+        ensures left {
+            ((it : _) → back ≡ Some it → it.route ≢ gone.route) → (it : _) → self.new.detour ≡ Some it → it.route ≢ gone.route
+        }
+        ensures carries { specs.Carries around.now back self.old self.new }
+    {
+        if let Some((_, Some(source))) = self.watching {
+            if source == gone.source {
+                self.unwatch(out);
+            }
+        }
+        let is_there = match self.detour {
+            Some(detour) => detour.route == gone.route,
+            None => false,
+        };
+        if !is_there {
+            return;
+        }
+        self.detour = None;
+        self.demoted.clear();
+        match self.reading() {
+            Some(Reading::Spliced(source)) => {
+                if source == gone.source {
+                    self.draining = Some(source);
+                    self.turn_to(Reading::Idle);
+                }
+            }
+            Some(Reading::Querying(source)) => {
+                if source == gone.source {
+                    if let Some(draining) = self.draining {
+                        self.go(Reading::Spliced(draining), back);
+                        if back.is_some() || around.is_serving(draining) {
+                            self.draining = None;
+                        }
+                        return;
+                    }
+                    self.turn_to(Reading::Idle);
+                }
+            }
+            Some(Reading::Idle) | None => {}
+        }
+        self.dispatch(around, out);
+    }
+
+    /// Forgets routes that have left the table.
+    pub fn retain(&mut self, standing: &[u64])
+        ensures { (demoted shunned : _) × (self.new ≡ record self.old { demoted = demoted; shunned = shunned; }) }
+    {
+        self.demoted.retain(|it| standing.contains(it));
+        self.shunned.retain(|it| standing.contains(it));
+    }
+
+    /// The front is over.
+    pub fn release(self, out: &mut Vec<Command>) {
+        let Track { life, lost, closed, .. } = self;
+        match life {
+            Life::Read { owed, reading: _ } => {
+                let why = match lost {
+                    Some(why) => Some(why),
+                    None => closed,
+                };
+                out.push(Command::Release(owed, why));
+            }
+            Life::Unread(_) | Life::Ended { .. } | Life::Free => {}
+        }
+    }
+}

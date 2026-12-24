@@ -1,0 +1,10 @@
+-- The names that the crate's clauses use.
+
+pub mod Frames
+pub mod States
+pub mod Lemmas
+pub from Frames use *
+pub from States use *
+pub from Rattle.moq_json.types use Instead, Send, Snapshot
+pub from Rattle.moq_json_doc.specs.Reading use IsDocument
+pub from Rattle.moq_json_doc.specs.Values use spelled

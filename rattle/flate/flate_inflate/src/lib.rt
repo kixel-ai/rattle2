@@ -2,11 +2,15 @@
 
 #![total]
 
-use common::{Bits, Error, SLACK};
-use inflate::{Tables, block};
+mod flow;
+
+use common::{Error, SLACK};
+use flow::{Flow, WIDE};
+use inflate::Tables;
+use moq_data::flate::Output;
 
 /// How far back a match can go.
-const REACH: usize = 1 << 15;
+pub const REACH: usize = 1 << 15;
 
 /// The most that the window has between frames. It moves only what is in reach, after at least as many new bytes.
 pub const KEPT: usize = 2 * REACH + SLACK;
@@ -32,15 +36,14 @@ pub enum Refused {
 /// Its value is the end of what the group's frames gave, as far back as it is kept, or `none` once a frame was refused.
 #[derive(Drop)]
 pub struct Decoder {
-    /// It makes the tables for each kind of block when it first needs them, as large as that input repays.
-    fixed: Option<Tables>,
+    /// It makes the tables for blocks with codes of their own when it first needs them, as large as that input repays.
     own: Option<Tables>,
     /// The length of an input that they are no larger than.
     made_for: usize,
     window: Vec<u8>,
     end: usize,
     is_lost: bool,
-    ghost kept: { specs.BothKept fixed own },
+    ghost kept: { specs.OwnKept own },
     ghost inside: { end ≤ length window },
     ghost small: { length window ≤ types.KEPT },
 }
@@ -50,7 +53,7 @@ impl Decoder {
     pub fn new() -> Decoder
         ensures { specs.kept result ≡ Some [] }
     {
-        Decoder { fixed: None, own: None, made_for: 0, window: Vec::new(), end: 0, is_lost: false }
+        Decoder { own: None, made_for: 0, window: Vec::new(), end: 0, is_lost: false }
     }
 
     /// Starts another group in the same memory.
@@ -61,10 +64,12 @@ impl Decoder {
         self.is_lost = false;
     }
 
-    /// Reads the next frame, which says that it has `size` bytes. After an error, the rest of the group is lost.
+    /// Reads the next frame, which says that it has `size` bytes, into segments, each full but the last. After an error, the
+    /// rest of the group is lost.
     ///
-    /// A size that no frame this long can have is refused before anything is allocated for it.
-    pub fn frame(&mut self, sent: &[u8], size: usize) -> Result<Vec<u8>, Refused>
+    /// A size that no frame this long can have is refused before anything is allocated. Any other costs what `Flow` says,
+    /// and a copy of `sent`.
+    pub fn frame(&mut self, sent: &[u8], size: usize) -> Result<Vec<Vec<u8>>, Refused>
         ensures { specs.Answers sent.now size (2 ^ usize_bits) (specs.kept self.old) (specs.kept self.new) result }
     {
         if self.is_lost {
@@ -81,20 +86,24 @@ impl Decoder {
         let input = whole(sent);
         if input.len() / 2 > self.made_for {
             // A far longer input repays larger ones.
-            (self.fixed, self.own, self.made_for) = (None, None, input.len());
+            (self.own, self.made_for) = (None, input.len());
         }
         let window = std::mem::replace(&mut self.window, Vec::new());
         let end = std::mem::replace(&mut self.end, 0);
-        let (mut window, start) = room(window, end, size);
-        let end = match blocks(&mut self.fixed, &mut self.own, input.as_slice(), window.as_mut_slice(), start) {
-            Ok(end) => end,
+        let (window, start) = room(window, end, size);
+        let mut flow = Flow { window, start, end: start, output: Output::new(size) };
+        match flow.blocks(&mut self.own, input.as_slice()) {
+            Ok(()) => (),
             Err(Error::Invalid) => return Err(Refused::Malformed),
             Err(Error::TooSmall) => return Err(Refused::WrongSize),
-        };
-        if end - start != size {
+        }
+        let Flow { window, start, end, mut output, .. } = flow;
+        if !output.put(&window.as_slice()[start..end]) {
             return Err(Refused::WrongSize);
         }
-        let out = window.as_slice().split_at(end).0.split_at(start).1.to_vec();
+        let Some(out) = output.finish() else {
+            return Err(Refused::WrongSize);
+        };
         (self.window, self.end) = small(window, end);
         self.is_lost = false;
         Ok(out)
@@ -118,21 +127,22 @@ fn whole(sent: &[u8]) -> Vec<u8>
     input
 }
 
-/// Makes room for `size` more bytes and what the loops of the decoder write past them. What is in reach stays, and ends
-/// where the second value says.
+/// Makes room for `size` more bytes and what the loops of the decoder write past them, or for `WIDE` bytes if that is less.
+/// What is in reach stays, and ends where the second value says.
 fn room(mut window: Vec<u8>, end: usize, size: usize) -> (Vec<u8>, usize)
     requires inside { end ≤ length window }
     requires small { length window ≤ types.KEPT }
     requires size { 2 * size < 2 ^ usize_bits }
-    ensures fits { result.1 + size ≤ length result.0 }
-    ensures small { length result.0 ≤ size + types.KEPT }
+    ensures inside { result.1 ≤ length result.0 }
+    ensures fits { (result.1 + size + 322 ≤ length result.0) ⊎ (length result.0 ≡ types.flow-WIDE) }
+    ensures small { length result.0 ≤ types.flow-WIDE }
     ensures keeps { specs.Keeps (take end window) (take result.1 result.0) }
 {
     if window.len() - end >= size + SLACK {
         return (window, end);
     }
     let keep = end.min(REACH);
-    let need = keep + size + SLACK;
+    let need = (keep + size + SLACK).min(WIDE);
     // One that is hardly larger than what stays would move that for each frame.
     if window.len() < KEPT.max(need) {
         let len = need.max((2 * window.len()).max(FIRST).min(KEPT));
@@ -167,35 +177,4 @@ fn recent(window: &[u8], end: usize, len: usize) -> Vec<u8>
     out.extend_from_slice(window.split_at(end).0.split_at(end - end.min(REACH)).1);
     out.resize(len, 0);
     out
-}
-
-/// Decodes blocks until the input ends with one. The output so far is the window up to `end`.
-fn blocks(
-    fixed: &mut Option<Tables>,
-    own: &mut Option<Tables>,
-    input: &[u8],
-    window: &mut [u8],
-    mut end: usize,
-) -> Result<usize, Error>
-    requires kept { specs.BothKept fixed.old own.old }
-    requires end { end ≤ length window.old }
-    ensures kept { specs.BothKept fixed.new own.new }
-    ensures len { length window.new ≡ length window.old }
-    ensures gives { specs.Flushes (specs.flush (specs.bits input.now) (take end window.old)) window.new result }
-{
-    let mut bits = Bits { word: 0, count: 0, next: 0 };
-    'blocks: loop {
-        bits = bits.fill(input);
-        if bits.count == 0 {
-            return Ok(end);
-        }
-        if bits.count < 3 {
-            return Err(Error::Invalid);
-        }
-        let head = bits.word & 7;
-        if head & 1 == 1 {
-            return Err(Error::Invalid);
-        }
-        (bits, end) = block(head >> 1, fixed, own, input, bits.skip(3), window, end)?;
-    }
 }

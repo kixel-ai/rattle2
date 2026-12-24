@@ -1,10 +1,11 @@
 //! What Rattle's interpreter and the translation both run, to compare them. Each says 0 as soon as something is wrong.
 
-use crate::engine::{Engine, Event, Taken};
-use crate::config::Config;
-use crate::read::Step;
-use track_parts::ledger::{Entry, RECORDED};
-use track_parts::table::Id;
+use track_engine::engine::{Engine, Event, Taken};
+use track_engine::config::Config;
+use track_engine::read::{Ended, Step};
+use track_demand::demand::{Order, Range, Start};
+use track_ledger::table::Id;
+use track_parts::owed::Moment;
 
 /// Bytes that say what to do.
 struct Script<'a> {
@@ -41,19 +42,22 @@ fn fold(hash: u64, word: u64) -> u64 {
 
 const START: u64 = 0xcbf29ce484222325;
 
-/// Tracks, each with the group that is being written and what it has so far.
+/// Tracks, each with the group that is being written and what is still to come of its last frame.
 #[derive(Clone, Copy)]
 struct Writer {
     track: Id,
     group: Option<Id>,
     key: u64,
-    count: u64,
+    owed: u64,
 }
 
-/// What each byte of a group has to be.
+/// The waker of all writers, which is none of the readers'.
+const WRITER: u64 = 1 << 20;
+
+/// What each byte of a frame has to be, which its group and its place there say.
 #[total]
-fn wanted(track: usize, key: u64) -> u8 {
-    ((track as u64 % 3 * 57 + key % 251 * 7) % 251) as u8
+fn wanted(track: usize, key: u64, frame: u64) -> u8 {
+    ((track as u64 % 3 * 57 + key % 251 * 7 + frame % 251 * 13) % 251) as u8
 }
 
 /// A reader, and whether its waker came out since it last waited.
@@ -62,6 +66,10 @@ struct Watcher {
     id: Id,
     track: usize,
     key: u64,
+    /// The index of the frame that it reads next, or is in.
+    frame: u64,
+    /// What its last chunk said that follows of the frame.
+    owed: u64,
     /// How many groups ended without being whole.
     cuts: u64,
     is_waiting: bool,
@@ -75,7 +83,8 @@ pub fn engine_cases(bytes: &[u8]) -> u64 {
     let shape = script.byte() % 256;
     let config = Config::new(400 + script.byte() % 256 * 20)
         .with_max(6000 + shape * 40)
-        .with_slabs(256, 24)
+        // Some have so few that a writer has to wait for room.
+        .with_slabs(256, if shape % 4 == 1 { 5 } else { 24 })
         .with_expiry(40)
         .with_floor(shape % 4 * 3)
         .with_grace(3)
@@ -98,7 +107,7 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
     'opens: for at in 0..3 {
         let of = if at < 2 { Some(session) } else { None };
         let Some(track) = engine.open_track(of, at, shape % 2 == 0) else { return 0 };
-        writers.push(Writer { track, group: None, key: 0, count: 0 });
+        writers.push(Writer { track, group: None, key: 0, owed: 0 });
     }
     let mut watchers: Vec<Watcher> = Vec::new();
     let mut pins: Vec<Id> = Vec::new();
@@ -111,10 +120,30 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
         let at = (op / 16 % 3) as usize;
         let more = script.byte() % 256;
         let Some(writer) = writers.get(at).copied() else { return 0 };
+        let mut stalled: usize = 0;
         let answer = match op % 16 {
             0 | 1 | 2 => start(engine, &mut writers, at, writer.key.saturating_add(if more < 20 { 2 } else { 1 })),
             3 | 4 | 5 | 6 => match writer.group {
-                Some(group) => frame(engine, group, at, writer.key, more * 2, op % 2 == 0),
+                Some(group) => {
+                    let owed = writer.owed;
+                    // An even one ends the frame.
+                    let len = if op % 2 == 0 && owed > 0 { owed } else { more * 2 };
+                    let size = if owed > 0 { owed } else if op % 2 == 0 { len } else { len.saturating_add(more / 3 + 1) };
+                    let len = len.min(size);
+                    let answer = frame(engine, group, at, writer.key, len, size.saturating_sub(len));
+                    if answer >= PART {
+                        engine.hold(group, 0, u64::MAX, WRITER);
+                    }
+                    let is_inside = match engine.came(group) {
+                        Some(came) => came.bytes > 0,
+                        None => false,
+                    };
+                    let owed = size.saturating_sub(if answer >= PART { answer - PART } else { len });
+                    if let Some(it) = writers.get_mut(at) {
+                        it.owed = if is_inside { owed } else { 0 };
+                    }
+                    answer
+                }
                 None => start(engine, &mut writers, at, writer.key.saturating_add(1)),
             },
             7 => match writer.group {
@@ -129,9 +158,11 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
             8 | 9 => {
                 let from = if more % 2 == 0 { Some(writer.key.saturating_sub(more / 32)) } else { None };
                 let budget = if more % 8 < 4 { u64::MAX } else { more % 8 };
-                match engine.open_reader(writer.track, from, writer.key.saturating_add(40), budget) {
+                // Some end at a group that may still come late.
+                let end = writer.key.saturating_add(if more % 32 < 8 { more / 32 % 2 } else { 40 });
+                match engine.open_reader(writer.track, from, end, budget) {
                     Some(id) => {
-                        watchers.push(Watcher { id, track: at, key: 0, cuts: 0, is_waiting: false });
+                        watchers.push(Watcher { id, track: at, key: 0, frame: 0, owed: 0, cuts: 0, is_waiting: false });
                         3
                     }
                     None => 4,
@@ -151,6 +182,7 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
                 7
             }
             12 => {
+                stalled = if more % 16 > 0 { engine.stalled() } else { 0 };
                 now = now.saturating_add(more % 16);
                 engine.advance(now);
                 8
@@ -174,13 +206,13 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
                 }
                 10
             }
-            // A late group, an encoder, or another rank.
-            _ => match more % 4 {
+            // A late group, an encoder, another rank, a track's end, or something else that a reader or its publisher asks for.
+            _ => match more % 13 {
                 0 => {
                     let key = writer.key.saturating_sub(1);
                     match engine.begin(writer.track, key) {
                         Some(group) => {
-                            frame(engine, group, at, key, 20, true);
+                            whole(engine, group, at, key, 20);
                             engine.finish(group) as u64
                         }
                         None => 11,
@@ -188,9 +220,50 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
                 }
                 1 => engine.park_encoder(64) as u64,
                 2 => engine.take_encoder() as u64,
-                _ => {
+                3 => {
                     engine.set_rank(writer.track, more);
                     12
+                }
+                4 => {
+                    engine.skip(writer.track, writer.key.saturating_sub(more / 64), writer.key);
+                    13
+                }
+                5 => {
+                    engine.reroute(writer.track);
+                    14
+                }
+                6 => {
+                    engine.set_age(writer.track, Moment::at(if more / 10 % 4 == 0 { u64::MAX } else { more / 10 % 4 }));
+                    15
+                }
+                7 => {
+                    engine.finish_track(writer.track);
+                    17
+                }
+                8 => match writer.group {
+                    Some(group) => match engine.start_encoder(group, 64) {
+                        Some(is_spare) => 18 + is_spare as u64,
+                        None => 20,
+                    },
+                    None => 21,
+                },
+                9 => match writer.group {
+                    Some(group) => 22 + engine.stop_encoder(group) as u64,
+                    None => 24,
+                },
+                // More of a frame than it said, or less.
+                10 => match writer.group {
+                    Some(group) => {
+                        if writer.owed > 0 && engine.write(group, b"wrong", writer.owed.saturating_sub(4).max(more % 2)).is_some() {
+                            return 0;
+                        }
+                        25
+                    }
+                    None => 26,
+                },
+                _ => {
+                    change(engine, &watchers, more);
+                    16
                 }
             },
         };
@@ -200,10 +273,22 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
         }
         hash = fold(hash, engine.ledger().used());
         hash = fold(hash, engine.pinned());
+        hash = fold(hash, engine.stalled() as u64);
+        if !knows(engine, writer.track, more) {
+            return 0;
+        }
+        if let Some(it) = engine.newest(writer.track, writer.key.saturating_sub(more % 4)) {
+            hash = fold(hash, it.key.saturating_mul(2).saturating_add(it.is_finished as u64));
+            hash = fold(hash, it.frames);
+        }
         hash = answer_all(engine, &writers, hash, more);
         // Asking also makes a reader wait anew, which would hide that it wasn't woken, so most steps don't.
         hash = read_all(engine, &mut watchers, hash, more % 8 == 0);
-        if hash == 0 || !is_billed(engine) {
+        // One tries each tick, whoever comes last.
+        if stalled > 0 && engine.stalled() >= stalled {
+            return 0;
+        }
+        if hash == 0 || !engine.is_billed() {
             return 0;
         }
     }
@@ -212,7 +297,7 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
         engine.finish_track(it.track);
     }
     hash = read_all(engine, &mut watchers, hash, true);
-    if hash == 0 {
+    if hash == 0 || !engine.is_billed() {
         return 0;
     }
     'ended: for it in watchers.iter() {
@@ -232,6 +317,38 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
     hash.max(1)
 }
 
+/// Whether a track's newest group is the last one that landed, and no earlier one, or one that is here, is after a key.
+#[total]
+fn knows(engine: &Engine, track: Id, at: u64) -> bool {
+    let next = engine.next_key(track).unwrap_or(0);
+    let Some(newest) = engine.newest(track, u64::MAX) else { return next == 0 };
+    if newest.key.checked_add(1) != Some(next) {
+        return false;
+    }
+    match engine.newest(track, at) {
+        Some(it) => it.key <= at && (at < newest.key || it == newest),
+        None => at < newest.key,
+    }
+}
+
+/// One of the readers wants something else.
+#[total]
+fn change(engine: &mut Engine, watchers: &Vec<Watcher>, more: u64) {
+    if watchers.is_empty() {
+        return;
+    }
+    let Some(it) = watchers.get((more % 256) as usize % watchers.len()) else { return };
+    match more / 16 % 4 {
+        0 => engine.set_budget(it.id, Moment::at(more % 8)),
+        1 => engine.set_end(it.id, it.key.saturating_add(more % 5)),
+        2 => engine.ask(it.id, None),
+        _ => {
+            let start = Start::Live { min: None, max: Some(more % 7) };
+            engine.ask(it.id, Some(Range { start, end: None, priority: 0, order: Order::Ascending }));
+        }
+    }
+}
+
 /// Whether a reader that waits at the end of its track only waits for a group that nobody finished.
 #[total]
 fn ends(engine: &mut Engine, reader: Id) -> bool {
@@ -239,7 +356,9 @@ fn ends(engine: &mut Engine, reader: Id) -> bool {
     'polls: while left > 0 {
         left -= 1;
         match engine.poll(reader, 1 << 40) {
-            Step::End | Step::Wait(_) => return true,
+            Step::End(Ended::Closed) => return false,
+            Step::End(_) => return true,
+            Step::Wait(_) => return true,
             _ => {}
         }
     }
@@ -253,9 +372,9 @@ fn waits(engine: &mut Engine, reader: Id, waker: u64) -> bool {
         Step::Wait(_) => {}
         _ => return false,
     }
-    let woken = engine.woken.len();
+    let woken = engine.waking();
     match engine.poll(reader, waker) {
-        Step::Wait(_) => engine.woken.len() == woken,
+        Step::Wait(_) => engine.waking() == woken,
         _ => false,
     }
 }
@@ -271,24 +390,33 @@ fn start(engine: &mut Engine, writers: &mut Vec<Writer>, at: usize, key: u64) ->
     }
     it.group = engine.begin(it.track, key);
     it.key = key;
+    it.owed = 0;
     if it.group.is_some() { 20 } else { 21 }
 }
 
+/// What `frame` answers if only so many bytes went in, beside those.
+const PART: u64 = 900;
+
 #[total]
-fn frame(engine: &mut Engine, group: Id, at: usize, key: u64, len: u64, last: bool) -> u64 {
-    let byte = wanted(at, key);
+fn frame(engine: &mut Engine, group: Id, at: usize, key: u64, len: u64, left: u64) -> u64 {
+    let Some(came) = engine.came(group) else { return 31 };
+    let byte = wanted(at, key, came.frames);
     let mut bytes = Vec::new();
     'fill: for _ in 0..len.min(600) {
         bytes.push(byte);
     }
-    match engine.write(group, bytes.as_slice(), last) {
+    match engine.write(group, bytes.as_slice(), left) {
         Some(Taken::All) => 30u64.saturating_add(len.min(600)),
-        // The rest finds no room, so the frame has to be cut here for the script.
-        Some(Taken::Part(count)) => {
-            engine.abort(group);
-            900u64.saturating_add(count as u64)
-        }
+        Some(Taken::Part(count)) => PART.saturating_add(count as u64),
         None => 31,
+    }
+}
+
+/// A frame of a group that can't wait for room.
+#[total]
+fn whole(engine: &mut Engine, group: Id, at: usize, key: u64, len: u64) {
+    if frame(engine, group, at, key, len, 0) >= PART {
+        engine.abort(group);
     }
 }
 
@@ -313,12 +441,13 @@ fn answer_all(engine: &mut Engine, writers: &Vec<Writer>, hash: u64, more: u64) 
                 if more % 3 == 0 {
                     engine.refuse(track, key);
                 } else if let Some(group) = engine.begin(track, key) {
-                    frame(engine, group, at, key, 30, true);
+                    whole(engine, group, at, key, 30);
                     engine.finish(group);
                 }
             }
             Event::Evicted { track: _, key, passed: _ } => hash = fold(hash, key.saturating_add(50)),
             Event::Fold { track: _, bytes } => hash = fold(hash, bytes.saturating_add(60)),
+            Event::Asked { track: _ } => hash = fold(hash, 70),
         }
     }
     hash
@@ -328,76 +457,45 @@ fn answer_all(engine: &mut Engine, writers: &Vec<Writer>, hash: u64, more: u64) 
 #[total]
 fn read_all(engine: &mut Engine, watchers: &mut Vec<Watcher>, hash: u64, asks: bool) -> u64 {
     let mut hash = hash;
-    let mut woken = Vec::new();
-    let mut left: u32 = 100000;
-    'woken: while left > 0 {
-        left -= 1;
-        match engine.pop_woken() {
-            Some(waker) => woken.push(waker),
-            None => break,
+    let mut rounds: u32 = 1000;
+    // What one reads can wake another, for it may drop the group that this one is in.
+    'rounds: while rounds > 0 {
+        rounds -= 1;
+        let mut woken = Vec::new();
+        let mut left: u32 = 100000;
+        'woken: while left > 0 {
+            left -= 1;
+            match engine.pop_woken() {
+                Some(waker) => woken.push(waker),
+                None => break,
+            }
+        }
+        let mut at = 0;
+        'watchers: while at < watchers.len() {
+            let it = watchers[at];
+            if !it.is_waiting || has(&woken, at as u64) {
+                let it = read_one(engine, it, at as u64);
+                let Some(it) = it else { return 0 };
+                hash = fold(hash, it.key.saturating_mul(2).saturating_add(it.is_waiting as u64));
+                hash = fold(hash, it.cuts);
+                watchers[at] = it;
+            }
+            at += 1;
+        }
+        if engine.waking() == 0 {
+            break;
         }
     }
-    let mut at = 0;
-    'watchers: while at < watchers.len() {
-        let it = watchers[at];
-        if it.is_waiting && !has(&woken, at as u64) {
-            // Another task has to find nothing either, or it was stranded.
-            if asks && (!waits(engine, it.id, 1000) || !waits(engine, it.id, at as u64)) {
+    if asks {
+        // Another task has to find nothing either, or the reader was stranded.
+        'asks: for at in 0..watchers.len() {
+            let it = watchers[at];
+            if it.is_waiting && (!waits(engine, it.id, 1000) || !waits(engine, it.id, at as u64)) {
                 return 0;
             }
-        } else {
-            let it = read_one(engine, it, at as u64);
-            let Some(it) = it else { return 0 };
-            hash = fold(hash, it.key.saturating_mul(2).saturating_add(it.is_waiting as u64));
-            hash = fold(hash, it.cuts);
-            watchers[at] = it;
         }
-        at += 1;
     }
     hash
-}
-
-/// Whether each group is billed for what it is, and the total is all of them, and what the tracks and readers have.
-#[total]
-fn is_billed(engine: &Engine) -> bool {
-    let mut all: u64 = 0;
-    'groups: for slot in 0..engine.groups.slots() {
-        let Some(id) = engine.groups.at(slot) else { continue };
-        let Some(it) = engine.groups.get(id) else { continue };
-        let is_right = same(engine.ledger.entry(&it.fixed), it.fixed_entry(engine.config.entry))
-            && same(engine.ledger.entry(&it.content), it.content_entry());
-        if !is_right || (it.asked && it.holders != holders(engine, id)) {
-            return false;
-        }
-        all = all.saturating_add(it.group.cost()).saturating_add(engine.config.entry);
-    }
-    'tracks: for slot in 0..engine.tracks.slots() {
-        let Some(id) = engine.tracks.at(slot) else { continue };
-        let Some(it) = engine.tracks.get(id) else { continue };
-        let gone = (it.losses.len() as u64).saturating_mul(engine.config.lost);
-        let late = (it.line.gaps() as u64).saturating_mul(engine.config.gap);
-        all = all.saturating_add(gone).saturating_add(late);
-    }
-    all.saturating_add(engine.ledger.sum(RECORDED)).saturating_add(engine.spares().saturating_mul(64)) == engine.ledger.used()
-}
-
-#[total]
-fn holders(engine: &Engine, group: Id) -> u32 {
-    let mut count: u32 = 0;
-    'readers: for slot in 0..engine.readers.slots() {
-        let Some(id) = engine.readers.at(slot) else { continue };
-        let Some(it) = engine.readers.get(id) else { continue };
-        if it.group == Some(group) {
-            count = count.saturating_add(1);
-        }
-    }
-    count
-}
-
-#[total]
-fn same(a: Entry, b: Entry) -> bool {
-    a.bytes == b.bytes && a.class == b.class && a.tab == b.tab && a.pin == b.pin && a.sampled == b.sampled
-        && (!a.sampled || a.stamp == b.stamp)
 }
 
 #[total]
@@ -422,16 +520,23 @@ fn read_one(engine: &mut Engine, watcher: Watcher, waker: u64) -> Option<Watcher
                 it.is_waiting = true;
                 return Some(it);
             }
-            Step::Chunk { len, last: _ } => {
+            Step::Chunk { len, left } => {
+                if it.owed > 0 && it.owed != left.saturating_add(len as u64) {
+                    return None;
+                }
+                it.owed = left;
                 let bytes = engine.bytes(it.id)?;
                 if bytes.len() != len as usize {
                     return None;
                 }
-                let byte = wanted(it.track, it.key);
+                let byte = wanted(it.track, it.key, it.frame);
                 'bytes: for found in bytes.iter() {
                     if *found != byte {
                         return None;
                     }
+                }
+                if left == 0 {
+                    it.frame = it.frame.saturating_add(1);
                 }
             }
             Step::Group(key) => {
@@ -439,9 +544,23 @@ fn read_one(engine: &mut Engine, watcher: Watcher, waker: u64) -> Option<Watcher
                     return None;
                 }
                 it.key = key;
+                it.frame = 0;
+                it.owed = 0;
             }
+            // It is about frames that this one didn't have all of, and the bytes of the next one say whether it is right.
+            Step::Shed(frame) => {
+                if frame <= it.frame {
+                    return None;
+                }
+                it.frame = frame;
+                it.owed = 0;
+            }
+            Step::Finished(_) if it.owed > 0 => return None,
+            Step::Cut(_) if it.owed > 0 => return None,
             Step::Cut(_) => it.cuts = it.cuts.saturating_add(1),
-            Step::End => return Some(it),
+            // No track is closed yet.
+            Step::End(Ended::Closed) => return None,
+            Step::End(_) => return Some(it),
             _ => {}
         }
     }

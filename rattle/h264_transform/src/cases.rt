@@ -39,9 +39,35 @@ impl Hash {
             None => self.add(78),
         }
     }
+
+    fn costs(&mut self, costs: Option<[u32; 4]>) {
+        match costs {
+            Some(all) => {
+                for it in all {
+                    self.add(it as u64);
+                }
+            }
+            None => self.add(79),
+        }
+    }
+
+    fn strip(&mut self, strip: Option<[Coefficients; 4]>, qp: Qp, skip_dc: bool) {
+        match strip {
+            Some(all) => {
+                for it in all.iter() {
+                    self.all(it.raster());
+                }
+                for it in crate::quant16x4(all, qp, skip_dc).iter() {
+                    self.levels(it);
+                }
+            }
+            None => self.add(80),
+        }
+    }
 }
 
-/// The first three bytes choose the strides and the quantizer. The rest are the samples: half for each block.
+/// The first three bytes choose the strides and the quantizer. The rest are the samples: half for each block, strip or
+/// macroblock.
 pub fn transform_cases(bytes: &[u8]) -> u64 {
     let mut hash = Hash(bytes.len() as u64);
     if bytes.len() < 3 {
@@ -52,10 +78,13 @@ pub fn transform_cases(bytes: &[u8]) -> u64 {
     let (src, pred) = samples.split_at(samples.len() / 2);
     hash.sum(crate::satd4x4(src, src_stride, pred, pred_stride));
     hash.sum(crate::scalar_satd4x4(src, src_stride, pred, pred_stride));
+    hash.costs(crate::satd16x4(src, src_stride, pred, pred_stride));
+    hash.sum(crate::satd16x16(src, src_stride, pred, pred_stride));
     if let Ok(qp) = Qp::try_from(bytes[2] & 63) {
         let skip_dc = bytes[2] >= 128;
         hash.coefficients(crate::forward4x4(src, src_stride, pred, pred_stride), qp, skip_dc);
         hash.coefficients(crate::scalar_forward4x4(src, src_stride, pred, pred_stride), qp, skip_dc);
+        hash.strip(crate::forward16x4(src, src_stride, pred, pred_stride), qp, skip_dc);
     }
     hash.0
 }

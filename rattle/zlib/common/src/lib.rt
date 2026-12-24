@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by Kixel, 2026-12-24
 
 //! What both decoders and both writers of blocks share.
 
@@ -41,6 +42,7 @@ pub fn stored(
     ensures {
         specs.Gives (specs.block 0 (specs.unread input.now bits) (take end window.old)) input.now window.new result
     }
+    ensures stays { (e : types.Error) → result ≡ Err e → window.new ≡ window.old }
 {
     let at = bits.byte();
     if input.len() - at < 4 {

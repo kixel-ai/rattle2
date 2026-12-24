@@ -1,0 +1,34 @@
+-- A turn takes from the work that is left, or does nothing.
+from RattleGenerated.Prelude use ThisTarget
+mod Toiling ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.kio.types use clock-Instant as Instant
+from Rattle.moq_dialer.specs.Rules use Follows, Heeds, Turn
+from Rattle.moq_dialer.specs.Work use Slowly, Toils, work
+from Rattle.moq_dialer.types use action-Action as Action, policy-Policy as Policy
+from RattleGenerated.Prelude use None, Option, Some, [], inl, inr, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+
+heeding :
+  (now : Instant) (old new : Policy) → Heeds now old new None → old.news ≡ []
+  → (work now new ≤ work now old) × (new.retry ≡ old.retry) × (new.config ≡ old.config)
+heeding now old new heeds quiet = grind auto
+
+finishing :
+  (now : Instant) (old new : Policy) (id : ℕ) → Heeds now old new (Some id) → work now new < work now old
+finishing now old new id heeds = grind auto
+
+following :
+  (now : Instant) (old new : Policy) → Follows old new → old.news ≡ []
+  → (work now new ≤ work now old) × (new.retry ≡ old.retry) × (new.config ≡ old.config)
+following now old new follows quiet = grind auto
+
+pub turning :
+  (now : Instant) (old new : Policy) (action : Option Action) → old.news ≡ [] → Slowly now old → Turn now old new action
+  → Toils now old new action
+turning now old new action quiet slowly (inl (id , is , heeds)) = grind (auto, finishing now old new id heeds)
+turning now old new action quiet slowly (inr (inl (told , is , heeds))) = grind (auto, heeding now old new heeds quiet)
+turning now old new action quiet slowly (inr (inr (heeded , heeds , still , inl (told , is , follows)))) =
+  grind (auto, heeding now old heeded heeds quiet, following now heeded new follows still)
+turning now old new action quiet slowly (inr (inr (heeded , heeds , still , inr (followed , follows , calm , step)))) =
+  grind (auto, heeding now old heeded heeds quiet, following now heeded followed follows still, step.toils)

@@ -1,0 +1,14 @@
+{"call":"length_or","args":[null,"7"],"result":"7"}
+{"call":"measured","args":[null],"result":{"error":"raised"}}
+{"call":"length_or","args":["","7"],"result":"0"}
+{"call":"measured","args":[""],"result":"0000000000000000"}
+{"call":"is_kept","args":[""],"result":true}
+{"call":"length_or","args":["61","7"],"result":"1"}
+{"call":"measured","args":["61"],"result":"0100000000000000"}
+{"call":"is_kept","args":["61"],"result":true}
+{"call":"length_or","args":["7369787465656e206279746573206f6e","7"],"result":"16"}
+{"call":"measured","args":["7369787465656e206279746573206f6e"],"result":"1000000000000000"}
+{"call":"is_kept","args":["7369787465656e206279746573206f6e"],"result":true}
+{"call":"length_or","args":["00ff00","7"],"result":"3"}
+{"call":"measured","args":["00ff00"],"result":"0300000000000000"}
+{"call":"is_kept","args":["00ff00"],"result":true}

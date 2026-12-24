@@ -1,0 +1,43 @@
+-- What each loop keeps true, and why it ends.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+use Rattle.hls_escape.crate.given as given
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.hls_escape.specs use Each, in_token, more_digits, percent, quoted, quoted_after, width_of, xml
+from RattleGenerated.Prelude use ⊤, ◌++◌, ◌≡◌
+from native.List use length
+
+abbrev pub number-digits-size {𝓁} : given.number-digits-size-type {𝓁}
+number-digits-size width value out = width
+
+abbrev pub number-decimal {𝓁} : given.number-decimal-given {𝓁, _}
+number-decimal = record {
+  width = λ now. (1 ≤ now.width) × (now.width ≤ 39) × (now.rest < 10 ^ (39 - now.width))
+      × (width_of 39 now.value ≡ now.width + more_digits (39 - now.width) now.rest);
+  width-measure = λ now. now.rest;
+}
+
+abbrev pub text-percent {𝓁} : given.text-percent-given {𝓁, _}
+text-percent = record {
+  loop-byte = λ now. now.out.old ++ percent now.byte-iterator ≡ now.args.out.old ++ percent now.text.now;
+}
+
+abbrev pub text-quote {𝓁} : given.text-quote-given {𝓁, _}
+text-quote = record {
+  bytes = λ now. now.out.old ++ quoted_after now.last now.rest.now ≡ now.args.out.old ++ quoted now.text.now;
+  bytes-measure = λ now. length now.rest;
+}
+
+abbrev pub text-xml {𝓁} : given.text-xml-given {𝓁, _}
+text-xml = record { loop-byte = λ now. now.out.old ++ xml now.byte-iterator ≡ now.args.out.old ++ xml now.text.now; }
+
+abbrev pub text-is_blank {𝓁} : given.text-is_blank-given {𝓁, _}
+text-is_blank = record { spaces = λ now. ⊤; spaces-measure = λ now. length now.rest; }
+
+abbrev pub text-impl-Token-new {𝓁} : given.text-impl-Token-new-given {𝓁, _}
+text-impl-Token-new = record { loop-byte = λ now. Each in_token now.byte-iterator → Each in_token now.text.now; }
+
+abbrev pub time-xs_duration {𝓁} : given.time-xs_duration-given {𝓁, _}
+time-xs_duration = record { zeros = λ now. 3 ≤ now.width; zeros-measure = λ now. now.width; }

@@ -1,0 +1,101 @@
+//! Many tracks that each published a small group, and a busy one: the quiet ones may not keep the slabs from it.
+
+use track_engine::config::Config;
+use track_engine::engine::{Engine, Taken};
+use track_engine::read::Step;
+use track_ledger::table::Id;
+
+const BYTES: &[u8] = &[7; 512];
+
+/// Publishes a group of one frame. 1 once it is there, 2 if there was no room for all of it, which is wrong while at most
+/// `half` is in use.
+#[total]
+fn publish(engine: &mut Engine, track: Id, len: usize, half: u64) -> u64 {
+    let key = engine.next_key(track).unwrap_or(0);
+    let Some(group) = engine.begin(track, key) else { return 0 };
+    let answer = match engine.write(group, BYTES.split_at(len.min(512)).0, 0) {
+        Some(Taken::All) => 1,
+        Some(Taken::Part(_)) => if engine.ledger().used() <= half { 0 } else { 2 },
+        None => 0,
+    };
+    engine.finish(group);
+    answer
+}
+
+/// Whether a new reader gets all of a track's newest group.
+#[total]
+fn is_whole(engine: &mut Engine, track: Id, len: usize) -> bool {
+    let Some(reader) = engine.open_reader(track, None, u64::MAX, u64::MAX) else { return false };
+    let mut left: u32 = 520;
+    let mut count: usize = 0;
+    'polls: while left > 0 {
+        left -= 1;
+        match engine.poll(reader, 1) {
+            Step::Chunk { .. } => {
+                let Some(bytes) = engine.bytes(reader) else { return false };
+                count = count.saturating_add(bytes.len());
+                'bytes: for it in bytes.iter() {
+                    if *it != 7 {
+                        return false;
+                    }
+                }
+            }
+            Step::Wait(_) | Step::End(_) => break,
+            Step::Group(_) | Step::Finished(_) => {}
+            _ => return false,
+        }
+    }
+    engine.close_reader(reader);
+    count == len
+}
+
+/// Publishes to new quiet tracks and to a busy one, as the bytes say. A write may only be refused while more than half of
+/// the slabs' room is in use, and each quiet track keeps its group. 0 if something was wrong.
+#[total]
+pub fn quiet_cases(bytes: &[u8]) -> u64 {
+    let shape = match bytes.first() {
+        Some(it) => *it as u64,
+        None => 0,
+    };
+    let slab = 64 + shape % 4 * 64;
+    let slabs = 2 + shape / 4 % 16;
+    let room = slab * slabs;
+    // Nothing but the payload costs, so that what is used is what the slabs have to hold.
+    let config = Config::new(room / 8).with_max(room * 4).with_slabs(slab as u32, slabs as u32).with_costs(0, 0, 0, 0, 0);
+    let mut engine = Engine::new(config);
+    let answer = run(&mut engine, bytes, slab, room);
+    engine.close();
+    answer
+}
+
+#[total]
+fn run(engine: &mut Engine, bytes: &[u8], slab: u64, room: u64) -> u64 {
+    let Some(busy) = engine.open_track(None, 0, false) else { return 0 };
+    let mut quiet: Vec<(Id, usize)> = Vec::new();
+    let mut refused: u64 = 0;
+    'steps: for it in bytes.iter() {
+        let of = *it as u64;
+        let answer = if of % 4 == 0 {
+            let Some(track) = engine.open_track(None, 0, false) else { return 0 };
+            let len = (1 + of / 4 % 8) as usize;
+            let answer = publish(engine, track, len, room / 2);
+            if answer == 1 {
+                quiet.push((track, len));
+            }
+            answer
+        } else {
+            // Most share a slab with others.
+            publish(engine, busy, (if of % 4 == 3 { of } else { 1 + of % (slab / 16).max(1) }) as usize, room / 2)
+        };
+        if answer == 0 {
+            return 0;
+        }
+        refused = refused.saturating_add(answer - 1);
+    }
+    'quiet: for (track, len) in quiet.iter() {
+        if !is_whole(engine, *track, *len) {
+            return 0;
+        }
+    }
+    1 + refused.min(1000)
+}

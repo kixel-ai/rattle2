@@ -1,0 +1,7 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.kuic_keys.specs.Lemmas use all_at, all_grow, all_with, all_without, any_grows, sealed_last
+
+pub ruleset default_tactic = (auto, all_at, all_grow, all_with, all_without, any_grows, sealed_last)

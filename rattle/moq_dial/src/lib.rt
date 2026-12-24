@@ -1,0 +1,14 @@
+//! Which peers a relay's cluster dials: `DialMap` in moq-relay's `cluster.rs`.
+//!
+//! It has no sockets, tasks or time. [`target`] says who wants a peer dialed, and how. [`dials`] has the set, which starts,
+//! changes and stops dials as the wishes change. Each dial is linear, so none is lost while it runs.
+//!
+//! What moq-relay leaves open, and this doesn't, is how many peers a stranger can add: whoever is on the local network names
+//! itself there, so [`dials::Dials::new`] takes the most of those that the set keeps.
+
+#![total]
+#![never_panics]
+
+pub mod dials;
+pub mod names;
+pub mod target;

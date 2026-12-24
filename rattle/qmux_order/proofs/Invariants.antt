@@ -3,8 +3,10 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ◌<◌, ◌≤◌
-from Rattle.qmux_order.crate.given use admission-impl-Admission-settle-given, schedule-impl-Schedule-push_datagram-given,
-  schedule-impl-Schedule-turn-given, waits-impl-Waits-wake_everyone-given
+from Rattle.qmux_order.crate.given use admission-impl-Admission-settle-given, arrived-impl-Arrived-push-given,
+  schedule-impl-Schedule-true-pop_within-given,
+  schedule-impl-Schedule-PACKETS-push_datagram-given, schedule-impl-Schedule-PACKETS-turn-given, waits-impl-Waits-wake_everyone-given
+from Rattle.std.contracts use collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden
 from Rattle.std.specs.Collections.BTree use entries
 from RattleGenerated.Prelude use ⊤, ◌≡◌
 from native.List use length
@@ -15,14 +17,28 @@ admission-impl-Admission-settle = record {
   grants-measure = λ now. length (entries now.self.grants);
 }
 
-abbrev pub schedule-impl-Schedule-push_datagram {𝓁} : schedule-impl-Schedule-push_datagram-given {𝓁, _}
-schedule-impl-Schedule-push_datagram = record {
+abbrev pub arrived-impl-Arrived-push {𝓁} : arrived-impl-Arrived-push-given {𝓁, _}
+arrived-impl-Arrived-push = record {
+  full = λ _. ⊤;
+  full-measure = λ now. length now.self.queue;
+}
+
+abbrev pub schedule-impl-Schedule-true-pop_within {𝓁} : schedule-impl-Schedule-true-pop_within-given {𝓁, _}
+schedule-impl-Schedule-true-pop_within = record {
+  aside = λ _. ⊤;
+  aside-measure = λ now. now.left;
+}
+
+abbrev pub schedule-impl-Schedule-PACKETS-push_datagram {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄
+    ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → (generics : _) → schedule-impl-Schedule-PACKETS-push_datagram-given {𝓁, _} generics
+schedule-impl-Schedule-PACKETS-push_datagram generics = record {
   full = λ _. ⊤;
   full-measure = λ now. now.self.datagram_bytes;
 }
 
-abbrev pub schedule-impl-Schedule-turn {𝓁} : schedule-impl-Schedule-turn-given {𝓁, _}
-schedule-impl-Schedule-turn = record {
+abbrev pub schedule-impl-Schedule-PACKETS-turn {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄
+    ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → (generics : _) → schedule-impl-Schedule-PACKETS-turn-given {𝓁, _} generics
+schedule-impl-Schedule-PACKETS-turn generics = record {
   turns = λ _. ⊤;
   turns-measure = λ now. now.left;
 }

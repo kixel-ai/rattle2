@@ -1,12 +1,13 @@
 //! What waits to be sent again.
 
-use crate::keys::{Mask, Seal};
+use crate::keys::{Mask, Opener, Seal};
 use crate::log::{note_bytes, note_flag, note_some, var};
 use crate::streams::Toy;
 use kio::clock::Instant;
 use kuic_fields::{ConnectionId, PathId, ResetToken, StreamId};
 use kuic_frame::control::StopSending;
 use kuic_resend::{Crypto, IssuedCid, PathFrames, Retransmits, ThinRetransmits};
+use kuic_keys::Keyring;
 use kuic_spaces::{NumberSpace, PacketSpace};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
@@ -94,7 +95,7 @@ pub fn note_queue(log: &mut Vec<u64>, it: &Retransmits) {
 
 #[derive(Drop)]
 pub struct Queue {
-    space: PacketSpace<Mask, Seal>,
+    space: PacketSpace,
     numbers: NumberSpace,
     streams: Toy,
     /// What the next packet carries.
@@ -183,7 +184,9 @@ impl Queue {
         note_flag(log, frames.other);
         note_flag(log, frames.is_empty());
         note_flag(log, self.space.pending.data_blocked);
-        note_some(log, Some(self.space.overhead_1rtt(8, 2) as u64));
+        let keys = Keyring::<Mask, Seal, Opener>::new(0);
+        note_some(log, Some(keys.overhead_1rtt(8, 2) as u64));
+        keys.retire();
         let frames = &self.frames;
         note_flag(log, frames.is_empty());
         note_flag(log, frames.max_path_id);

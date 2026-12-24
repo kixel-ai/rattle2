@@ -1,0 +1,538 @@
+//! What moq-net's own track runs too, in `parity/wire/moq-net/late.rs`: groups that come late or never, the times of their
+//! frames, and readers that give up on them. The readers have to get the same groups, frames and ends.
+//!
+//! This side also polls readers that nothing woke, which must have nothing to find.
+
+use crate::words::{at, mixed, pair};
+use track_engine::config::Config;
+use track_engine::engine::Engine;
+use track_engine::read::Step;
+use track_demand::demand::{Order, Range, Start};
+use track_ledger::table::Id;
+use track_parts::group::Frame;
+use track_parts::owed::Moment;
+
+/// The widest budget. A track waits for a group that never came as long as its most patient reader does.
+const WIDEST: u64 = 24;
+/// For how long it does if none says. moq-net's second is over a little after a tick, for the host's clock goes on by itself.
+const GRACE: u64 = 2;
+/// The bytes before the steps.
+const HEAD: usize = 6;
+const READERS: usize = 4;
+/// A reader's other waker, to look again without waiting for the first.
+const AGAIN: u64 = 100;
+
+/// A group's key, how far its frames got, and the group while it is open.
+#[derive(Clone, Copy)]
+struct Made {
+    key: u64,
+    high: u64,
+    is_dropped: bool,
+    /// Whether it was dropped before, and came again.
+    came_again: bool,
+    has_end: bool,
+    /// Whether none comes between it and the one before it, which moq-net would refuse.
+    is_next: bool,
+    /// The time of its first frame.
+    start: Option<u64>,
+    /// When it came.
+    came: u64,
+    group: Option<Id>,
+}
+
+/// Which late groups `create` leaves out. Once the time for a gap is up, moq-net's reader settles it when it finds the group
+/// before, and then doesn't give one that lands there. Ours does, as long as it hasn't come so far. Only a reader that stops
+/// before the group above still wants one that is as late.
+#[derive(Clone, Copy)]
+struct Settled {
+    now: u64,
+    /// The shortest time that a gap had so far.
+    grace: u64,
+    /// Where the reader stops that has an end, and the first place where it ever did.
+    end: u64,
+    low: u64,
+    /// Whether it has none for good.
+    is_open: bool,
+}
+
+/// A reader, and whether it waits for a wake.
+#[derive(Clone, Copy)]
+struct Waiting {
+    id: Id,
+    parked: bool,
+    /// Whether it had to wait when it was polled last.
+    waits: bool,
+    budget: u64,
+    end: u64,
+}
+
+/// Whether another reader waits that has less time to if this one has this budget. moq-net only lets it know once the time that
+/// it had is up.
+#[total]
+fn shortens(readers: &Vec<Waiting>, index: u64, budget: u64) -> bool {
+    let (mut before, mut after) = (0, 0);
+    let mut waits = false;
+    'budgets: for (at, it) in readers.iter().enumerate() {
+        before = it.budget.max(before);
+        after = if at as u64 == index { budget } else { it.budget }.max(after);
+        waits = waits || (it.waits && at as u64 != index);
+    }
+    waits && after < before
+}
+
+/// Whether late groups have more time if this reader has this budget.
+#[total]
+fn lengthens(readers: &Vec<Waiting>, index: u64, budget: u64) -> bool {
+    let mut before = 0;
+    'budgets: for it in readers.iter() {
+        before = it.budget.max(before);
+    }
+    index < readers.len() as u64 && budget > before
+}
+
+/// For how long a missing group is waited for now.
+#[total]
+fn grace(readers: &Vec<Waiting>, age: u64) -> u64 {
+    let mut widest = 0;
+    'budgets: for it in readers.iter() {
+        widest = it.budget.max(widest);
+    }
+    widest = age.min(widest);
+    if widest == 0 { GRACE } else { widest }
+}
+
+/// What a reader wants from now on.
+#[total]
+fn want(engine: &mut Engine, it: &mut Waiting, budget: u64, end: u64) {
+    it.budget = budget;
+    it.end = end;
+    engine.set_budget(it.id, Moment { wall: budget, media: budget });
+    engine.set_end(it.id, end);
+    let start = Start::Live { min: None, max: Some(budget) };
+    let last = if end == u64::MAX { None } else { end.checked_sub(1) };
+    engine.ask(it.id, Some(Range { start, end: last, priority: 0, order: Order::Ascending }));
+}
+
+/// Does what the bytes say, two for each step, and gives what each reader found.
+#[total]
+pub fn late_trace(bytes: &[u8]) -> Vec<u8> {
+    let mut words = Vec::new();
+    let config = Config::new(1 << 30).with_expiry(u64::MAX).with_grace(GRACE);
+    let mut engine = Engine::new(config);
+    trace(&mut engine, bytes, &mut words);
+    engine.close();
+    words
+}
+
+/// The same as one number, for the tests.
+#[total]
+pub fn late_cases(bytes: &[u8]) -> u64 {
+    mixed(&late_trace(bytes))
+}
+
+#[total]
+fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
+    let Some(track) = engine.open_track(None, 0, false) else { return };
+    let mut age = u64::MAX;
+    if at(bytes, 5) >= 192 {
+        age = at(bytes, 5) % 32 + 1;
+        engine.set_age(track, Moment { wall: age, media: age });
+    }
+    let mut readers: Vec<Waiting> = Vec::new();
+    'opens: for index in 0..READERS {
+        let budget = if index == 0 { at(bytes, 4) } else { at(bytes, index) } % WIDEST;
+        let end = if index == 3 && at(bytes, 0) < 128 { at(bytes, 0) + 1 } else { u64::MAX };
+        let Some(id) = engine.open_reader(track, Some(0), end, budget) else { return };
+        let mut it = Waiting { id, parked: false, waits: false, budget, end };
+        want(engine, &mut it, budget, end);
+        readers.push(it);
+    }
+    // moq-net's live joins start at the first group to come.
+    let mut made = vec![Made { key: 0, high: 0, is_dropped: false, came_again: false, has_end: false, is_next: false, start: None, came: 0, group: engine.begin(track, 0) }];
+    let mut settled = Settled { now: 0, grace: u64::MAX, end: 0, low: u64::MAX, is_open: false };
+    let mut now: u64 = 0;
+    let mut step = HEAD;
+    'steps: while step < bytes.len() {
+        let op = at(bytes, step) % 256;
+        let more = at(bytes, step.saturating_add(1)) % 256;
+        step = step.saturating_add(2);
+        pair(words, op, more);
+        settled.now = now;
+        settled.grace = settled.grace.min(grace(&readers, age));
+        if let Some(it) = readers.get(3) {
+            settled.end = it.end;
+            settled.low = settled.low.min(it.end);
+        }
+        if matches!(op % 16, 3 | 4) {
+            // moq-net's reader of a group that was dropped would go on in the new one.
+            'looks: for index in 0..readers.len() {
+                if let Some(it) = readers.get_mut(index) {
+                    it.parked = drain(engine, it.id, index as u64, 1, words);
+                    it.waits = it.parked;
+                }
+            }
+        }
+        match op % 16 {
+            0 | 1 | 2 | 3 | 4 => create(engine, track, &mut made, settled, op % 16, more, words),
+            // moq-net's live join starts at the first group that stays, and our readers know where they start. So that one is
+            // never dropped, which an end can do too.
+            9 | 10 | 14 if choose(&made, more % 16) == Some(0) => {}
+            10 | 14 if is_beyond(&made, more, settled.low) || is_above_again(&made, more) => {}
+            5 | 6 | 7 | 8 | 9 | 10 => {
+                if let Some(index) = choose(&made, more % 16) {
+                    change(engine, &mut made, index, op % 16, more / 16, words);
+                }
+            }
+            // A time that may be wrong.
+            14 => {
+                let mut next: u64 = 0;
+                'last: for it in made.iter() {
+                    next = it.high.saturating_add(1);
+                }
+                let mut time = next.saturating_add(4).saturating_sub(more / 32 * 2);
+                if let Some(index) = choose(&made, more % 16) {
+                    // An end after a group's key and before its first frame is right, and then moq-net's skip drops that group.
+                    // So does one that is wrong, if a group above was dropped, even if it came again.
+                    let (mut first, mut is_wrong, mut has_dropped) = (u64::MAX, false, false);
+                    'above: for (at, it) in made.iter().enumerate() {
+                        if at > index {
+                            first = first.min(it.key);
+                            is_wrong = is_wrong || it.start.is_some_and(|start| start < time);
+                            has_dropped = has_dropped || it.is_dropped || it.came_again;
+                        }
+                    }
+                    if more % 32 >= 24 && (has_dropped || !is_wrong) {
+                        time = time.min(first);
+                    }
+                    if let Some(it) = made.get_mut(index) {
+                        if more % 32 < 24 {
+                            write(engine, it, time, words);
+                        } else {
+                            finish_at(engine, it, time, words);
+                        }
+                    }
+                }
+            }
+            11 => {
+                now = now.saturating_add(more % 16);
+                engine.advance(now);
+            }
+            15 => {
+                let mut next: u64 = 0;
+                'newest: for it in made.iter() {
+                    next = it.high.saturating_add(1);
+                }
+                if more % 8 < 6 {
+                    let budget = more / 8 % WIDEST;
+                    // Ours waits again for a group whose time was up if it has more now. moq-net's reader with an end has settled
+                    // that, so there is none then, and none later.
+                    let reopens = now >= settled.grace && lengthens(&readers, more % 3, budget);
+                    if !shortens(&readers, more % 3, budget) && !(reopens && settled.end < u64::MAX) {
+                        settled.is_open = settled.is_open || reopens;
+                        if let Some(it) = readers.get_mut((more % 3) as usize) {
+                            want(engine, it, budget, it.end);
+                        }
+                    }
+                } else if let (Some(it), false) = (readers.get_mut(3), settled.is_open) {
+                    let end = if more / 8 == 31 { u64::MAX } else { next.saturating_add(more / 8 % 16).saturating_sub(8).saturating_add(1) };
+                    want(engine, it, it.budget, end);
+                }
+            }
+            _ => {
+                let index = more % 4;
+                if let Some(it) = readers.get_mut(index as usize) {
+                    it.parked = drain(engine, it.id, index, more / 16 + 1, words);
+                    it.waits = it.parked;
+                }
+            }
+        }
+        wake(engine, &mut readers, words);
+    }
+    'made: for it in made.iter() {
+        if let Some(group) = it.group {
+            engine.finish(group);
+        }
+    }
+    engine.advance(now.saturating_add(2 * WIDEST));
+    let most = (bytes.len() % 65536) as u64 * 4;
+    'readers: for it in readers.iter() {
+        drain(engine, it.id, 0, most, words);
+    }
+}
+
+/// A group above all others, or below another where there is room between their times.
+#[total]
+fn create(engine: &mut Engine, track: Id, made: &mut Vec<Made>, settled: Settled, kind: u64, more: u64, words: &mut Vec<u8>) {
+    let mut next: u64 = 0;
+    'last: for it in made.iter() {
+        next = it.high.saturating_add(1);
+    }
+    let is_new = kind < 3;
+    let key = match kind {
+        0 => next,
+        1 | 2 => next.saturating_add(more % 8),
+        _ => next.saturating_sub(more % 32 + 1),
+    };
+    if !is_new && again(engine, track, made, key, settled.end, words) {
+        return;
+    }
+    let mut index: usize = 0;
+    let mut is_free = is_new;
+    let mut below = 0;
+    'sorted: for it in made.iter() {
+        if it.key >= key {
+            is_free = it.key > key && below <= key && !it.is_next;
+            break;
+        }
+        below = it.high.saturating_add(1);
+        index = index.saturating_add(1);
+    }
+    let (mut above, mut came) = (0, u64::MAX);
+    'above: for (at, it) in made.iter().enumerate() {
+        // moq-net still counts the start of what was dropped, as long as nothing else needs its room.
+        if at >= index && it.is_dropped {
+            return;
+        }
+        if at == index {
+            above = it.key;
+        }
+        if at >= index {
+            came = came.min(it.came);
+        }
+    }
+    let is_settled = settled.now >= came.saturating_add(settled.grace) && key < settled.end && settled.end <= above;
+    if !is_free || is_settled {
+        return;
+    }
+    let is_next = kind == 2 && more % 4 > 1;
+    if is_next {
+        engine.skip(track, next, key);
+    }
+    let Some(group) = engine.begin(track, key) else { return };
+    let mut it = Made { key, high: key, is_dropped: false, came_again: false, has_end: false, is_next, start: None, came: settled.now, group: Some(group) };
+    if !is_new {
+        pair(words, 20, key);
+    }
+    if more < 192 {
+        write(engine, &mut it, key.saturating_add(if is_new { more / 8 % 4 } else { 0 }), words);
+    }
+    if index < made.len() {
+        made.insert(index, it);
+    } else {
+        made.push(it);
+    }
+}
+
+/// Whether everything from this group to before `end` was dropped. moq-net's reader doesn't look at it again then, and ours does.
+#[total]
+fn is_last(made: &Vec<Made>, key: u64, end: u64) -> bool {
+    'later: for it in made.iter() {
+        if it.key >= key && it.key < end && !it.is_dropped {
+            return false;
+        }
+    }
+    key < end && end < u64::MAX
+}
+
+/// Whether a step is about a group that a reader didn't want whose range once ended at `end`. moq-net's reader settles which groups
+/// are too late when it finds the one before, so it still leaves one out if the group that made it late is dropped then. Ours
+/// doesn't.
+#[total]
+fn is_beyond(made: &Vec<Made>, more: u64, end: u64) -> bool {
+    let Some(index) = choose(made, more % 16) else { return false };
+    match made.get(index) {
+        Some(it) => it.key >= end,
+        None => false,
+    }
+}
+
+/// Whether a step is about a group above one that came again. moq-net's reader still knows that this one was dropped. If it was
+/// too late when the reader came to it, it isn't given any more, even once the group that made it late is dropped. Ours is.
+#[total]
+fn is_above_again(made: &Vec<Made>, more: u64) -> bool {
+    let Some(index) = choose(made, more % 16) else { return false };
+    'below: for (at, it) in made.iter().enumerate() {
+        if at < index && it.came_again && !it.is_dropped {
+            return true;
+        }
+    }
+    false
+}
+
+/// The publisher of a group that it dropped tries again. `end` is where the range of a reader ends.
+#[total]
+fn again(engine: &mut Engine, track: Id, made: &mut Vec<Made>, key: u64, end: u64, words: &mut Vec<u8>) -> bool {
+    let mut has_end = false;
+    let is_last = is_last(made, key, end);
+    'made: for index in 0..made.len() {
+        let Some(it) = made.get_mut(index) else { return false };
+        if it.key == key {
+            if !it.is_dropped {
+                return false;
+            }
+            // Ours waits past a group that is too late without giving up on a dropped one after it, as moq-net does. Only one
+            // with an end can be too late alone.
+            if has_end || is_last {
+                return true;
+            }
+            it.group = engine.begin(track, key);
+            it.is_dropped = false;
+            it.came_again = true;
+            pair(words, 21, key);
+            write(engine, it, it.high, words);
+            return true;
+        }
+        has_end = has_end || it.has_end;
+    }
+    false
+}
+
+/// One of the open groups, counted from the newest.
+#[total]
+fn choose(made: &Vec<Made>, back: u64) -> Option<usize> {
+    let mut open: usize = 0;
+    'count: for it in made.iter() {
+        if it.group.is_some() {
+            open = open.saturating_add(1);
+        }
+    }
+    if open == 0 {
+        return None;
+    }
+    let mut left = open - 1 - (back % 16) as usize % open;
+    'find: for (index, it) in made.iter().enumerate() {
+        if it.group.is_some() {
+            if left == 0 {
+                return Some(index);
+            }
+            left -= 1;
+        }
+    }
+    None
+}
+
+/// Writes a frame, unless its time isn't one that the group can have now.
+#[total]
+fn write(engine: &mut Engine, it: &mut Made, time: u64, words: &mut Vec<u8>) {
+    let Some(group) = it.group else { return };
+    let is_right = engine.write_frame(group, Frame { bytes: b"x", left: 0, time: Some(time) }).is_some();
+    if is_right {
+        it.high = time.max(it.key);
+        it.start = it.start.or(Some(time));
+    }
+    pair(words, 22, is_right as u64);
+}
+
+/// Ends a group at a time, which drops it if that isn't one that it can have now.
+#[total]
+fn finish_at(engine: &mut Engine, it: &mut Made, end: u64, words: &mut Vec<u8>) {
+    let Some(group) = it.group.take() else { return };
+    let is_right = engine.finish_at(group, end);
+    it.is_dropped = !is_right;
+    it.has_end = is_right;
+    if is_right {
+        it.high = it.high.max(end.saturating_sub(1));
+    }
+    pair(words, 22, is_right as u64);
+}
+
+/// Writes to an open group, or ends it.
+#[total]
+fn change(engine: &mut Engine, made: &mut Vec<Made>, index: usize, kind: u64, by: u64, words: &mut Vec<u8>) {
+    let above = match made.get(index.saturating_add(1)) {
+        Some(it) => it.key,
+        None => u64::MAX,
+    };
+    let Some(it) = made.get_mut(index) else { return };
+    let to = it.high.saturating_add(by);
+    if kind < 8 {
+        write(engine, it, to.min(above.saturating_sub(1)), words);
+        return;
+    }
+    if kind == 9 {
+        finish_at(engine, it, to.min(above), words);
+        return;
+    }
+    let Some(group) = it.group.take() else { return };
+    if kind == 8 {
+        engine.finish(group);
+    } else {
+        engine.abort(group);
+        it.is_dropped = true;
+    }
+}
+
+/// So many of the things that a reader finds. Gives whether it waits.
+#[total]
+fn drain(engine: &mut Engine, reader: Id, waker: u64, most: u64, words: &mut Vec<u8>) -> bool {
+    let mut left = most;
+    let mut frames: u32 = 65536;
+    'finds: while left > 0 && frames > 0 {
+        // Which groups never came shows in those that did.
+        let mut step = engine.poll(reader, waker);
+        let mut skips: u32 = 4096;
+        'skips: while skips > 0 {
+            match step {
+                Step::Skipped(_) => step = engine.poll(reader, waker),
+                _ => break,
+            }
+            skips -= 1;
+        }
+        match step {
+            Step::Wait(_) => {
+                pair(words, 6, 0);
+                return true;
+            }
+            Step::Chunk { .. } => {
+                // moq-net has taken more of them at once, and still gives those if the group is aborted. So a reader takes all.
+                pair(words, 2, engine.time(reader).unwrap_or(u64::MAX));
+                frames -= 1;
+                continue;
+            }
+            Step::Group(key) => pair(words, 1, key),
+            Step::Finished(key) => pair(words, 3, key),
+            Step::Dropped { key, is_late } => pair(words, if is_late { 4 } else { 11 }, key),
+            Step::Cut(key) => pair(words, 9, key),
+            Step::Shed(position) => pair(words, 10, position),
+            Step::Skipped(last) => pair(words, 5, last),
+            Step::End(_) => {
+                pair(words, 7, 0);
+                return false;
+            }
+        }
+        left -= 1;
+    }
+    false
+}
+
+/// Takes the wakes, and looks whether some reader should have got one.
+#[total]
+fn wake(engine: &mut Engine, readers: &mut Vec<Waiting>, words: &mut Vec<u8>) {
+    let mut left: usize = 4096;
+    'woken: while left > 0 {
+        left -= 1;
+        let Some(waker) = engine.pop_woken() else { break };
+        if let Some(it) = readers.get_mut((waker % AGAIN) as usize) {
+            it.parked = false;
+        }
+    }
+    'readers: for index in 0..readers.len() {
+        let Some(it) = readers.get(index).copied() else { return };
+        if it.parked {
+            let index = index as u64;
+            // Whatever waker it has now, this is another. That some groups are left out is nothing to wake it for.
+            let mut found = engine.poll(it.id, AGAIN.saturating_add(index));
+            if let Step::Skipped(_) = found {
+                found = engine.poll(it.id, AGAIN.saturating_add(index));
+            }
+            if let Step::Wait(_) = found {
+                engine.pop_woken();
+                found = engine.poll(it.id, index);
+                engine.pop_woken();
+            }
+            if !matches!(found, Step::Wait(_)) {
+                pair(words, 99, index);
+            }
+        }
+    }
+}

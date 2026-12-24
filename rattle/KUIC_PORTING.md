@@ -2,7 +2,7 @@
 
 What stops [Rattle](https://github.com/anthropics/rattle) from accepting `kuic`, `moq`'s QUIC stack, how much there is to prove, where Rust has to stay, and which parts to prove first. It follows [PORTING.md](PORTING.md), which does the same for `moq-net` and `kixel-net`.
 
-**This records compiler and prover measurements.** The first six targets [below](#6-what-to-prove-first) and the queue of connection IDs are since ported and proven, in [`rattle/kuic_base`](kuic_base), [the crates of the wire](../README.md#quic-wire), [`rattle/kuic_buffer`](kuic_buffer), [those of IDs, tokens and settings](../README.md#quic-ids-and-settings) and [those of recovery](../README.md#quic-recovery). `connection/mux` with the `streams` that it drives is ported too, without what only QUIC needs, [as QMux](../README.md#qmux).
+**This records compiler and prover measurements.** The first six targets [below](#6-what-to-prove-first) and the queue of connection IDs are since ported and proven, in [`rattle/kuic_base`](kuic_base), [the crates of the wire](../README.md#quic-wire), [`rattle/kuic_buffer`](kuic_buffer), [those of IDs, tokens and settings](../README.md#quic-ids-and-settings) and [those of recovery](../README.md#quic-recovery). `connection/mux` with the `streams` that it drives is ported too, [as QMux](../README.md#qmux), and so are the `streams` and `datagram` [of QUIC](../README.md#quic-streams).
 
 ## Summary
 
@@ -215,7 +215,7 @@ Imports to cut first, best done in the Rust upstream:
 - `bandwidth_probe`, `paths`, `packet_crypto` and `spaces` use `Conn`, `Route` or `StreamsState`. Pass what they need as arguments.
 - The `mtud` and `ack_frequency` settings live in `config`. In the port, the plain settings are in [`kuic_settings`](kuic_settings), below all that uses them.
 
-In the port, the first three are cut too: [`kuic_resend`](kuic_resend) has the queues, [`kuic_sent`](kuic_sent) has `SentPacket`, and [`kuic_probe`](kuic_probe), [`kuic_spaces`](kuic_spaces) and [`kuic_paths`](kuic_paths) take the streams as a trait and the rest as arguments. Step 3 became seven crates. What `connection` has of recovery, which is to find losses and set the timers, comes with step 5.
+In the port, the first three are cut too: [`kuic_resend`](kuic_resend) has the queues, [`kuic_sent`](kuic_sent) has `SentPacket`, and [`kuic_probe`](kuic_probe), [`kuic_spaces`](kuic_spaces) and [`kuic_paths`](kuic_paths) take the streams as a trait and the rest as arguments. Step 3 became seven crates, and step 4 four, beside the three that it shares with QMux: [`kuic_receive`](kuic_receive), [`kuic_send`](kuic_send), [`kuic_stream_state`](kuic_stream_state) and [`kuic_streams`](kuic_streams). Step 5 begins with [`kuic_keys`](kuic_keys), every key of a connection, and [`kuic_loss`](kuic_loss), what `connection` has of recovery: what an ACK does, finding losses, and the timer.
 
 ## 6. What to prove first
 

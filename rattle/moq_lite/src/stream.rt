@@ -4,6 +4,8 @@ ghost { use Rattle.moq_coding.specs as coding };
 
 use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
 
+use crate::Version;
+
 /// What a bidirectional stream is for.
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Drop)]
 pub enum ControlType {
@@ -21,15 +23,15 @@ pub enum ControlType {
 }
 
 impl ControlType {
-    /// Reads the number.
-    pub fn decode(r: &mut Decoder<'_>) -> Result<ControlType, DecodeError>
+    /// Reads the number, which is another one over a Kixel link.
+    pub fn decode(r: &mut Decoder<'_>, version: Version) -> Result<ControlType, DecodeError>
         ensures took { coding.Took r result }
         ensures inverse {
-            (it : _) (rest : List ℕ) → r.old.buf.now ≡ coding.varint r.old.form (specs.control_type it) ++ rest
+            (it : _) (rest : List ℕ) → r.old.buf.now ≡ coding.varint r.old.form (coding.first_type version + specs.control_type it) ++ rest
             → coding.Gives r result it rest
         }
     {
-        match r.varint()? {
+        match version.read_stream_type(r.varint()?).ok_or(DecodeError::InvalidValue)? {
             0 => Ok(ControlType::Session),
             1 => Ok(ControlType::Announce),
             2 => Ok(ControlType::Subscribe),
@@ -45,10 +47,10 @@ impl ControlType {
     }
 
     /// Writes the number.
-    pub fn encode(self, w: &mut Encoder) -> Result<(), EncodeError>
-        ensures wrote { coding.Encoded w result (coding.varint w.old.form (specs.control_type self)) }
+    pub fn encode(self, w: &mut Encoder, version: Version) -> Result<(), EncodeError>
+        ensures wrote { coding.Encoded w result (coding.varint w.old.form (coding.first_type version + specs.control_type self)) }
     {
-        w.varint(match self {
+        let kind = match self {
             ControlType::Session => 0,
             ControlType::Announce => 1,
             ControlType::Subscribe => 2,
@@ -59,7 +61,8 @@ impl ControlType {
             ControlType::Auth => 7,
             ControlType::Tracks => 8,
             ControlType::Datagrams => 9,
-        })
+        };
+        w.varint(version.stream_type(kind))
     }
 }
 
@@ -75,15 +78,15 @@ pub enum DataType {
 }
 
 impl DataType {
-    /// Reads the number.
-    pub fn decode(r: &mut Decoder<'_>) -> Result<DataType, DecodeError>
+    /// Reads the number, which is another one over a Kixel link.
+    pub fn decode(r: &mut Decoder<'_>, version: Version) -> Result<DataType, DecodeError>
         ensures took { coding.Took r result }
         ensures inverse {
-            (it : _) (rest : List ℕ) → r.old.buf.now ≡ coding.varint r.old.form (specs.data_type it) ++ rest
+            (it : _) (rest : List ℕ) → r.old.buf.now ≡ coding.varint r.old.form (coding.first_type version + specs.data_type it) ++ rest
             → coding.Gives r result it rest
         }
     {
-        match r.varint()? {
+        match version.read_stream_type(r.varint()?).ok_or(DecodeError::InvalidValue)? {
             0 => Ok(DataType::Group),
             1 => Ok(DataType::Setup),
             3 => Ok(DataType::Announce),
@@ -92,13 +95,14 @@ impl DataType {
     }
 
     /// Writes the number.
-    pub fn encode(self, w: &mut Encoder) -> Result<(), EncodeError>
-        ensures wrote { coding.Encoded w result (coding.varint w.old.form (specs.data_type self)) }
+    pub fn encode(self, w: &mut Encoder, version: Version) -> Result<(), EncodeError>
+        ensures wrote { coding.Encoded w result (coding.varint w.old.form (coding.first_type version + specs.data_type self)) }
     {
-        w.varint(match self {
+        let kind = match self {
             DataType::Group => 0,
             DataType::Setup => 1,
             DataType::Announce => 3,
-        })
+        };
+        w.varint(version.stream_type(kind))
     }
 }

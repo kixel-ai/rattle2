@@ -1,0 +1,33 @@
+//! How a script's bytes are read, and how its answers are written.
+
+/// 0 at the end.
+#[total]
+pub(crate) fn at(bytes: &[u8], index: usize) -> u64
+    ensures { result < 256 }
+{
+    match bytes.get(index) {
+        Some(it) => *it as u64,
+        None => 0,
+    }
+}
+
+#[total]
+pub(crate) fn tell(words: &mut Vec<u8>, word: u64) {
+    words.extend_from_slice(&word.to_le_bytes());
+}
+
+#[total]
+pub(crate) fn pair(words: &mut Vec<u8>, word: u64, more: u64) {
+    tell(words, word);
+    tell(words, more);
+}
+
+/// All of a script's answers as one number, for the tests.
+#[total]
+pub(crate) fn mixed(words: &Vec<u8>) -> u64 {
+    let mut hash: u64 = 1;
+    'words: for it in words.iter() {
+        hash = hash.wrapping_mul(31).wrapping_add(*it as u64);
+    }
+    hash
+}

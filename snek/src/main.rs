@@ -11,11 +11,15 @@
     )
 )]
 
+mod c;
 mod cores;
 mod drive;
+mod ffi;
 mod image;
+mod js;
 mod measure;
 mod mir;
+mod older;
 mod oracle;
 mod repo;
 mod report;
@@ -31,6 +35,7 @@ mod upstream;
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Parser, Subcommand};
 use mir::{Mirs, Named, Releases};
+use older::Older;
 use repo::Repo;
 use report::{Failure, Line, Note, Outcome};
 use sandbox::Sandbox;
@@ -47,7 +52,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime};
-use store::{Hashing, Limits, Store};
+use store::{Limits, Store};
 
 /// Checks and proves crates of Rattle.
 ///
@@ -254,6 +259,19 @@ enum Task {
         #[command(subcommand)]
         task: rs::Task,
     },
+    /// Write the TypeScript that `mir2js` makes of a program's MIR
+    ///
+    /// It is tested, and no proof covers it. Its exports are for wrappers to call: they may change, and check nothing that a
+    /// caller gives.
+    Js(js::Emit),
+    /// Write bindings that call the Rust that `mir2rs` makes of a proven crate from another language
+    ///
+    /// They are tested, and no proof covers them.
+    Ffi(ffi::Task),
+    /// Make a shared and a static library that C calls, of the MIR of proven crates, by LLVM and with no Rust
+    ///
+    /// Needs the shell that `just c` opens. It is tested, and no proof covers it.
+    C(c::Task),
     /// Tidy the cache that all checkouts of this host share
     #[command(subcommand)]
     Cache(Cache),
@@ -372,7 +390,7 @@ impl Host {
         let chain = chain.with_context(|| format!("rattle/{folder} has no snek.toml"))?;
         let ours = self.repo.root.join("rattle");
         Ok(Chain {
-            program: self.manifest.rs(folder).map(|_| folder.to_owned()),
+            program: self.manifest.kept_in(folder).map(|_| folder.to_owned()),
             folders: chain.iter().map(|it| ours.join(it)).collect(),
         })
     }
@@ -605,16 +623,11 @@ impl Host {
             plan.add(&crates, &own, &self.logic, &self.tools, printing.as_ref())?;
         }
         // What fails leaves no older result behind, not even an executable that this run wouldn't make.
+        let mut older = Older::default();
         for export in plan.exports() {
             let program = export.name.trim_end_matches(".mir");
             for name in [program, &format!("{program}.mir")] {
-                match fs::remove_file(self.out.join(name)) {
-                    Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                        return Err(error)
-                            .with_context(|| format!("can't delete the older {name}"));
-                    }
-                    _ => {}
-                }
+                older.take(&self.out.join(name))?;
             }
         }
 
@@ -732,7 +745,7 @@ impl Host {
                 .and_then(|it| it.get(&export.path))
             {
                 let to = self.out.join(&export.name);
-                self.copy_out(*digest, &to, !export.name.contains('.'))?;
+                self.copy_out(&older, *digest, &to, !export.name.contains('.'))?;
             }
         }
         let mut sources = self.repo.sources()?;
@@ -775,10 +788,20 @@ impl Host {
         self.repo.set_record(&aim.folder, target, &record)
     }
 
-    fn copy_out(&self, digest: snek::Digest, to: &Path, is_executable: bool) -> Result<()> {
+    fn copy_out(
+        &self,
+        older: &Older,
+        digest: snek::Digest,
+        to: &Path,
+        is_executable: bool,
+    ) -> Result<()> {
+        let mode = if is_executable { 0o755 } else { 0o644 };
+        if older.restore(to, digest, mode)? {
+            return Ok(());
+        }
+        // No link to the cache's copy, as Rattle's own programs can write to these.
         repo::place(to, |file| {
             store::copy(&mut fs::File::open(self.store.file(digest)?)?, file)?;
-            let mode = if is_executable { 0o755 } else { 0o644 };
             Ok(store::set_mode(file.path(), mode)?)
         })
     }
@@ -823,6 +846,11 @@ impl Host {
         let mut beside = vec![("cases.txt".to_owned(), before.cases.clone())];
         let mut program = None;
         for (name, text) in files {
+            if let Some(c) = self.manifest.c(&before.folder)
+                && name == "interface.txt"
+            {
+                c::check(&self.repo.root.join(&folder), c, text)?;
+            }
             if name == "program.mir" {
                 program = Some(self.mirs.add(text.as_bytes())?);
             } else {
@@ -871,7 +899,7 @@ impl Host {
             }
         }
         if !differs.is_empty() {
-            let name = self.manifest.program_in(&before.folder);
+            let name = self.manifest.kept_in(&before.folder);
             outcome.outdated.extend(name.map(str::to_owned));
             outcome.differs.extend(differs);
         }
@@ -889,16 +917,31 @@ fn caches() -> Result<PathBuf> {
         .context("neither HOME nor XDG_CACHE_HOME is set")
 }
 
-/// The folders of the programs that these words name, or of all.
+/// The folders of the programs that these words name, or of all, of which Rust is made.
 fn programs(manifest: &Manifest, words: &[String]) -> Result<Vec<String>> {
+    picked(manifest, manifest.programs(), words, "no [rs]")
+}
+
+/// Those of the programs whose MIR we keep, for Rust or for LLVM.
+fn kept(manifest: &Manifest, words: &[String]) -> Result<Vec<String>> {
+    picked(manifest, manifest.kept(), words, "neither [rs] nor [c]")
+}
+
+fn picked<'m>(
+    manifest: &'m Manifest,
+    all: impl Iterator<Item = (&'m str, &'m str)>,
+    words: &[String],
+    lack: &str,
+) -> Result<Vec<String>> {
+    let all: Vec<&str> = all.map(|it| it.1).collect();
     if words.is_empty() {
-        return Ok(manifest.programs().map(|it| it.1.to_owned()).collect());
+        return Ok(all.into_iter().map(ToOwned::to_owned).collect());
     }
     let folder = |it: &String| {
         let folder = manifest.folder(it)?;
         ensure!(
-            manifest.rs(folder).is_some(),
-            "we translate no crate {it}, whose snek.toml has no [rs]"
+            all.contains(&folder),
+            "we translate no crate {it}, whose snek.toml has {lack}"
         );
         Ok(folder.to_owned())
     };
@@ -908,7 +951,7 @@ fn programs(manifest: &Manifest, words: &[String]) -> Result<Vec<String>> {
 /// The hashes that Git has of their MIR, by the names that the user has for them.
 fn committed(repo: &Repo, manifest: &Manifest, folders: &[String]) -> Result<Named> {
     let hash = |folder: &String| {
-        let name = manifest.program_in(folder).context("it is a program")?;
+        let name = manifest.kept_in(folder).context("it is a program")?;
         let digest = mir::committed(&repo.root.join("rattle").join(folder))?;
         Ok((name.to_owned(), digest))
     };
@@ -918,7 +961,7 @@ fn committed(repo: &Repo, manifest: &Manifest, folders: &[String]) -> Result<Nam
 fn fetch(words: &[String]) -> Result<()> {
     let repo = Repo::find()?;
     let manifest = repo.manifest()?;
-    let folders = programs(&manifest, words)?;
+    let folders = kept(&manifest, words)?;
     let (mut sources, mut stale) = (repo.sources()?, Vec::new());
     for package in folders.iter().filter_map(|it| manifest.program_in(it)) {
         // Cargo would ignore these, or take them for the shared ones.
@@ -939,7 +982,7 @@ fn fetch(words: &[String]) -> Result<()> {
             .join(repo::SOURCES_FILE);
         let was = fs::read_to_string(&path).unwrap_or_default();
         if was != sources.of(&manifest, folder)? {
-            stale.extend(manifest.program_in(folder));
+            stale.extend(manifest.kept_in(folder));
         }
     }
     let stale = stale.join(" ");
@@ -966,13 +1009,13 @@ fn upload(words: &[String], is_check: bool) -> Result<ExitCode> {
         let repo = Repo::find()?;
         let manifest = repo.manifest()?;
         let releases = Releases::of(&manifest.root().repository);
-        let folders = programs(&manifest, words)?;
+        let folders = kept(&manifest, words)?;
         releases.check(&committed(&repo, &manifest, &folders)?)?;
         println!("the releases have the MIR of all {}", folders.len());
         return Ok(ExitCode::SUCCESS);
     }
     let host = Host::open()?;
-    let folders = programs(&host.manifest, words)?;
+    let folders = kept(&host.manifest, words)?;
     let chains = folders.iter().map(|it| host.chain(it));
     let chains = chains.collect::<Result<Vec<_>>>()?;
     let mode = Mode::Prove { executable: None };
@@ -1009,11 +1052,7 @@ fn tidy(store: &Store, limits: Limits) {
 }
 
 fn hash(path: &Path) -> Result<snek::Digest> {
-    let mut file =
-        fs::File::open(path).with_context(|| format!("can't read {}", path.display()))?;
-    let mut hashing = Hashing::new(std::io::sink());
-    store::copy(&mut file, &mut hashing)?;
-    Ok(hashing.digest())
+    store::hash(&fs::File::open(path).with_context(|| format!("can't read {}", path.display()))?)
 }
 
 /// What `explain` says of one crate.
@@ -1085,7 +1124,7 @@ fn interpret(words: &tester::Words, limits: Limits) -> Result<ExitCode> {
     ensure!(words.cargo.is_empty(), "Rattle's interpreter runs no Cargo");
     let host = Host::open()?;
     let names = if words.crates.is_empty() {
-        host.manifest.programs().map(|it| it.0.to_owned()).collect()
+        host.manifest.kept().map(|it| it.0.to_owned()).collect()
     } else {
         words.crates.clone()
     };
@@ -1093,7 +1132,7 @@ fn interpret(words: &tester::Words, limits: Limits) -> Result<ExitCode> {
     for (name, chain) in names.iter().zip(&chains) {
         ensure!(
             chain.program.is_some(),
-            "`{name}` has no [rs] in its snek.toml, so no answers"
+            "`{name}` has neither [rs] nor [c] in its snek.toml, so no answers"
         );
     }
     let policy = if words.no_cache {
@@ -1183,7 +1222,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 let chains = host.chains(&chosen.crates)?;
                 ensure!(
                     answers == Answers::Skip || chains.iter().all(|it| it.program.is_some()),
-                    "--write and --check need programs that we translate, and one of these has no [rs] in its snek.toml"
+                    "--write and --check need programs that we translate, and one of these has neither [rs] nor [c] in its snek.toml"
                 );
                 chains
             };
@@ -1223,7 +1262,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     "{} {} steps and {} files with {} MB, and {} MB are left",
                     if dry_run { "would delete" } else { "deleted" },
                     done.entries,
-                    done.objects,
+                    done.objects.saturating_add(done.copies),
                     megabytes(done.freed),
                     megabytes(done.left)
                 );
@@ -1363,6 +1402,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Task::Rs { task } => rs::run(task).map(|()| ExitCode::SUCCESS),
+        Task::C(task) => c::run(task).map(|()| ExitCode::SUCCESS),
+        Task::Js(it) => js::run(it).map(|()| ExitCode::SUCCESS),
+        Task::Ffi(task) => ffi::run(task).map(|()| ExitCode::SUCCESS),
     }
 }
 

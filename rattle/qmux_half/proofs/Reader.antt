@@ -1,0 +1,66 @@
+-- What a stream's reader has yet to take, after it took some, or after a reset cut the rest.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Reader ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
+from Rattle.qmux_half.crate.needs use receiving-impl-Receiving-take-returns-goal, receiving-impl-Receiving-truncate-returns-goal
+from Rattle.qmux_half.specs.Reading use unread
+from RattleGenerated.Prelude use List, [], drop, inl, inr, length, max, min, refl, take, ℕ, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, ◌++◌
+from native.List use drop-drop, drop-take, drop_of_length-le, length-drop, take_of_length-le
+from std.Path use ap, sym, ◌∙◌
+
+-- Cut from the front of the whole, or of the rest.
+cut_rest : (start keep : ℕ) (bytes : List ℕ) → drop start (take (start + keep) bytes) ≡ take keep (drop start bytes)
+cut_rest start keep bytes = drop-take start (start + keep) bytes ∙ ap (λ n. take n (drop start bytes)) omega
+
+pub receiving-impl-Receiving-take-returns {𝓁} : receiving-impl-Receiving-take-returns-goal {𝓁}
+receiving-impl-Receiving-take-returns known =
+    let it = known.args.self.old in
+    let count = known.min-count.result in
+    let here : it.start + it.seen ≤ length it.bytes = known.ranges.self-invariant.here in
+    let within : it.start + count ≤ length it.bytes = omega (here, known.min-count.ensures.value) in
+    let at : known.saturating_add-start.result ≡ it.start + count =
+      grind (within, known.len.ensures.value, known.len.range, known.saturating_add-start.ensures.value) in
+    let is : drop known.if-start-len.self-start known.if-start-len.self-bytes ≡ drop (it.start + count) it.bytes =
+      elim known.if-start-len.branch [
+        | inl way ↦
+          let past : length it.bytes ≤ it.start + count = omega (way.if-start-len.is, at, known.len.ensures.value) in
+          grind only (way.self-start-is, way.self-bytes-is, way.new-bytes.ensures.value, drop_of_length-le it.bytes past)
+        | inr way ↦ ap (λ n. drop n known.if-start-len.self-bytes) way.self-start-is ∙ ap (drop _) way.self-bytes-is
+          ∙ elim way.if-start-len-else-start-len.branch [
+            | inl half ↦
+              let (clones, are, made) = half.extend_from_slice.ensures.value in
+              ap (λ n. drop n way.if-start-len-else-start-len.self-bytes) half.self-start-is ∙ half.self-bytes-is ∙ made
+                ∙ ap (λ (list : List ℕ). list ++ clones) half.with_capacity-bytes.ensures.value
+                ∙ equal_clones half.split_at-rest.result.1.now clones are ∙ half.split_at-rest.ensures.rest
+                ∙ ap (λ n. drop n half.deref.result.now) at ∙ ap (drop (it.start + count)) half.deref.ensures.value
+            | inr less ↦ ap (λ n. drop n way.if-start-len-else-start-len.self-bytes) (less.self-start-is ∙ at)
+                ∙ ap (drop (it.start + count)) less.self-bytes-is
+          ]
+      ] in
+    let new = known.end-self in
+    (grind only (new, known.saturating_add-taken.ensures.value, known.min-count.ensures.value),
+      omega (ap (λ (self : _). self.seen) new, known.min-count.ensures.value),
+      ap unread new ∙ is ∙ sym (drop-drop count it.start it.bytes)
+        ∙ ap (λ n. drop n (unread it)) known.min-count.ensures.value)
+
+pub receiving-impl-Receiving-truncate-returns {𝓁} : receiving-impl-Receiving-truncate-returns-goal {𝓁}
+receiving-impl-Receiving-truncate-returns known =
+    let it = known.args.self.old in
+    let keep = max (known.args.end - it.taken) it.seen in
+    let keeps : known.max-keep.result ≡ keep = grind only (known.max-keep.ensures.value, known.saturating_sub.ensures.value) in
+    let left : known.saturating_sub-left.result ≡ length it.bytes - it.start =
+      omega (known.saturating_sub-left.ensures.value, known.len.ensures.value) in
+    let is : drop it.start known.if-keep-left.self-bytes ≡ take keep (unread it) = elim known.if-keep-left.branch [
+      | inl way ↦ ap (drop it.start) way.self-bytes-is ∙ elim way.after-match-try_from.branch [
+          | inl fits ↦
+            let to : fits.saturating_add.result ≡ it.start + keep = grind in
+            ap (drop it.start) (fits.self-bytes-is ∙ fits.truncate.ensures.keeps) ∙ ap (λ n. drop it.start (take n it.bytes)) to
+              ∙ cut_rest it.start keep it.bytes
+          | inr not ↦ absurd (grind)
+        ]
+      | inr way ↦ ap (drop it.start) way.self-bytes-is
+          ∙ sym (take_of_length-le (unread it) (omega (length-drop it.start it.bytes, way.if-keep-left.is, left, keeps)))
+    ] in
+    (ap (λ (self : _). self.taken) known.end-self, ap (λ (self : _). self.seen) known.end-self, ap unread known.end-self ∙ is)

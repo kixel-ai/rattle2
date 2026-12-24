@@ -4,10 +4,21 @@ version = "0.0.0"
 edition.workspace = true
 publish.workspace = true
 
+[lib]
+# It has none, and rustdoc reads what was built after cargo let go of its lock, while another task may write it again.
+doctest = false
+
 [dependencies]
 kio = { workspace = true }
 rand = "0.10.5"
 rand_pcg = "0.10.3"
+
+[dev-dependencies]
+snek = { path = "../snek" }
+snek_goals = { path = "../generated/snek_goals" }
+snek_ledger = { path = "../generated/snek_ledger" }
+snek_plan = { path = "../generated/snek_plan" }
+snek_schedule = { path = "../generated/snek_schedule" }
 
 [lints]
 workspace = true

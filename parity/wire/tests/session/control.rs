@@ -1,7 +1,7 @@
 //! What is about the session itself: tokens and what they give, probes, and how it goes away. Time is tokio's, and passes at
 //! once when nobody has anything to do.
 
-use super::{Ours, during, origin, published, read_theirs, until, write_ours, write_theirs};
+use super::{Ours, during, named, origin, published, read_theirs, until, write_ours, write_theirs};
 use crate::driver::{Driver, Outcome};
 use bytes::Bytes;
 use moq_net::auth::Grant;
@@ -16,7 +16,7 @@ use moq_net::{
     Client, Error, Prefix, Prefixes, Server, Session, SessionError, StreamError, Version,
 };
 use moq_session::{
-    Config, Endpoint, Estimate, Event, Limits, Probing, Rights, Start, Stream, Token,
+    Config, Endpoint, Estimate, Event, Info, Limits, Origin, Probing, Rights, Start, Stream, Token,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -27,7 +27,7 @@ const UNAUTHORIZED: u32 = 2;
 const EXPIRED: u32 = 0x18;
 const GOAWAY_TIMEOUT: u32 = 0x10;
 
-fn run(test: impl Future<Output = ()>) {
+pub fn run(test: impl Future<Output = ()>) {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .start_paused(true)
@@ -141,7 +141,7 @@ impl Transport for Metered {
 }
 
 /// What the test sees and sets of moq-net's transport.
-struct Meter {
+pub struct Meter {
     rate: Arc<AtomicU64>,
     probe: Probe,
 }
@@ -180,6 +180,7 @@ fn endpoint(is_client: bool, rights: Rights) -> Endpoint {
         is_client,
         takes_tokens: true,
         probing: Probing::Increase,
+        origin: Origin::new(7),
     };
     let (path, token) = if is_client {
         (Some("/x"), Some(&b"setup"[..]))
@@ -190,9 +191,13 @@ fn endpoint(is_client: bool, rights: Rights) -> Endpoint {
 }
 
 /// moq-net dials us.
-async fn dialled(client: Client, rights: Rights) -> (Session, Driver, Meter) {
+pub async fn dialled(client: Client, rights: Rights) -> (Session, Driver, Meter) {
+    dial(client, endpoint(false, rights)).await
+}
+
+pub async fn dial(client: Client, endpoint: Endpoint) -> (Session, Driver, Meter) {
     let (theirs, meter, ours) = transports();
-    let mut driver = Driver::new(endpoint(false, rights), ours);
+    let mut driver = Driver::new(endpoint, ours);
     let client = client.with_versions(version().into());
     let connecting = client.connect(kio::clock::now(), theirs);
     let (session, theirs) = during(&mut driver, connecting).await.unwrap();
@@ -201,7 +206,7 @@ async fn dialled(client: Client, rights: Rights) -> (Session, Driver, Meter) {
 }
 
 /// We dial moq-net, which admits us.
-async fn accepted<T>(
+pub async fn accepted<T>(
     server: Server,
     rights: Rights,
     admit: impl FnOnce(&mut Handshake) -> T,
@@ -217,11 +222,11 @@ async fn accepted<T>(
     (session, driver, meter, admitted)
 }
 
-fn beneath(path: &str) -> Prefixes {
+pub fn beneath(path: &str) -> Prefixes {
     path.parse::<Prefix>().unwrap().into()
 }
 
-fn may_subscribe(path: &str) -> Rights {
+pub fn may_subscribe(path: &str) -> Rights {
     let mut rights = Rights::none();
     assert!(rights.subscribe(path));
     rights
@@ -240,11 +245,11 @@ async fn event(driver: &mut Driver) -> Event {
     .await
 }
 
-async fn granted(driver: &mut Driver, token: Token) {
+pub async fn granted(driver: &mut Driver, token: Token) {
     assert!(matches!(event(driver).await, Event::Granted(it) if it.serial() == token.serial()));
 }
 
-async fn token(driver: &mut Driver, wanted: &[u8]) -> Stream {
+pub async fn token(driver: &mut Driver, wanted: &[u8]) -> Stream {
     let Event::Token(it) = event(driver).await else {
         panic!("no token came")
     };
@@ -261,7 +266,11 @@ fn their_token_gives_them_our_track_until_it_expires() {
     run(async {
         let (session, mut driver, _) = dialled(Client::new(), Rights::none()).await;
         let track = driver.endpoint.open_track().unwrap();
-        assert!(driver.endpoint.publish("a/b", "video", track));
+        assert!(
+            driver
+                .endpoint
+                .publish("a/b", &named("i"), "video", Info::new(), track)
+        );
         write_ours(&mut driver.endpoint, track, 0);
         let remote = session.consume_broadcast("a/b").unwrap();
         let all = || Subscription::default().with_ranges([Range::ALL]);
@@ -322,7 +331,11 @@ fn their_token_is_refused_or_withdrawn() {
     run(async {
         let (session, mut driver, _) = dialled(Client::new(), Rights::none()).await;
         let track = driver.endpoint.open_track().unwrap();
-        assert!(driver.endpoint.publish("a/b", "video", track));
+        assert!(
+            driver
+                .endpoint
+                .publish("a/b", &named("i"), "video", Info::new(), track)
+        );
         write_ours(&mut driver.endpoint, track, 0);
 
         let credential = session.auth().add("bad").unwrap();
@@ -392,7 +405,7 @@ fn our_token_gives_us_their_track() {
         let mut reader = Ours::new(&mut driver.endpoint, sink);
         driver
             .endpoint
-            .subscribe("a/b", "video", Start::Oldest, None, 0, sink)
+            .subscribe("a/b", None, "video", Start::Oldest, None, 0, sink)
             .unwrap();
         until(&mut driver, |it| {
             (reader.read(&mut it.endpoint) == [0]).then_some(())

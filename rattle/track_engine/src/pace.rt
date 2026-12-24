@@ -1,0 +1,110 @@
+//! How far a group's writer goes ahead of its fastest reader: moq-net's `group::Producer::poll_paced` and `model/track/admits.rs`.
+//!
+//! A writer that reads a stream stops while it is a window ahead, so that flow control reaches the publisher. Nobody waits for
+//! a slower reader, which falls off the group's front. `moq_pace::pace::window` says how large the window of a stream is.
+
+use crate::engine::Engine;
+use std::collections::BTreeMap;
+use track_ledger::table::Id;
+
+impl Engine {
+    /// How many bytes more a group's writer may take before it is more than `window` ahead, if it has `partial` bytes that it
+    /// hasn't written yet. `None` if nothing holds it back.
+    #[total]
+    pub fn room(&mut self, id: Id, partial: u64, window: u64) -> Option<u64> {
+        let lead = self.groups.get(id)?.group.lead()?.saturating_add(partial);
+        match window.checked_sub(lead) {
+            Some(room) => Some(room),
+            None => if self.is_owed(id) { Some(0) } else { None },
+        }
+    }
+
+    /// Whether a group's writer has to wait, for it is more than `window` ahead. Its waker then comes out of `pop_woken` once a
+    /// reader takes something, or once none is left to wait for. It never has to while a reader took all that there is, since
+    /// that one waits for the writer.
+    ///
+    /// It has to wait too after `Taken::Part`, until there may be room for the rest, or until its group is gone.
+    #[total]
+    pub fn hold(&mut self, id: Id, partial: u64, window: u64, waker: u64) -> bool {
+        let Some(cached) = self.groups.get(id) else { return false };
+        if cached.stall.is_some() && self.wait_room(id, waker) {
+            return true;
+        }
+        let Some(cached) = self.groups.get(id) else { return false };
+        let Some(lead) = cached.group.lead() else { return false };
+        if lead.saturating_add(partial) <= window || !self.is_owed(id) {
+            return false;
+        }
+        let Some(cached) = self.groups.get_mut(id) else { return false };
+        if !cached.group.hold_writer(waker, &mut self.woken) {
+            return false;
+        }
+        if !cached.was_read {
+            let (track, key) = (cached.track, cached.key);
+            if let Some(it) = self.tracks.get_mut(track) {
+                it.ahead.insert(key, id);
+            }
+        }
+        true
+    }
+
+    /// Whether a reader is in a group, or may be the first to come to it. That one reads it from its start.
+    #[total]
+    fn is_owed(&mut self, id: Id) -> bool {
+        let Some(cached) = self.groups.get_mut(id) else { return false };
+        if cached.readers > 0 || cached.was_read {
+            return cached.readers > 0;
+        }
+        // From the last one that it waited for, so that all of its looks together are one round.
+        let slots = self.readers.slots();
+        let mut slot = cached.first;
+        'readers: for _ in 0..slots {
+            if slot >= slots {
+                slot = 0;
+            }
+            if let Some(reader) = self.readers.at(slot) {
+                if let Some(it) = self.readers.get(reader) {
+                    if it.track == cached.track && it.next <= cached.key && cached.key < it.end {
+                        cached.first = slot;
+                        return true;
+                    }
+                }
+            }
+            slot = slot.saturating_add(1);
+        }
+        false
+    }
+
+    /// A reader reads from another group on, or to another end. A writer that waited for it to come to its group doesn't any
+    /// more.
+    #[inline]
+    #[total]
+    pub(crate) fn moved_on(&mut self, reader: Id) {
+        let Some(it) = self.readers.get(reader) else { return };
+        let (track, next, end) = (it.track, it.next, it.end);
+        if let Some(it) = self.tracks.get(track) {
+            if !it.ahead.is_empty() {
+                self.free_writers(track, reader.slot(), next, end);
+            }
+        }
+    }
+
+    /// Wakes the writers that waited for a reader who only reads from `next` to before `end`.
+    #[cold]
+    #[total]
+    pub(crate) fn free_writers(&mut self, track: Id, slot: u32, next: u64, end: u64) {
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        let ahead = std::mem::replace(&mut it.ahead, BTreeMap::new());
+        'ahead: for (key, id) in ahead.iter() {
+            let Some(cached) = self.groups.get_mut(*id) else { continue };
+            if cached.was_read || !cached.group.has_held() {
+                continue;
+            }
+            if cached.first == slot && (*key < next || end <= *key) {
+                cached.group.release_writer(&mut self.woken);
+                continue;
+            }
+            it.ahead.insert(*key, *id);
+        }
+    }
+}

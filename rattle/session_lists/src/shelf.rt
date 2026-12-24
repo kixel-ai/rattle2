@@ -1,0 +1,287 @@
+//! The tracks that this side offers, by their broadcasts.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use moq_coding::coding::Encoder;
+use moq_coding::{Identity, Path};
+use moq_lite::{Kind, Listed, TracksEvent, Version};
+use track_ledger::table::Id;
+
+/// How many tracks one broadcast has at most.
+pub const TRACKS_MAX: usize = 256;
+
+/// How many bytes a track's name has at most, so that what says it always fits a stream.
+pub const NAME_MAX: usize = 4096;
+
+/// A track of a broadcast.
+#[derive(Drop)]
+pub struct Shown {
+    pub name: String,
+    pub info: Listed,
+    /// Where the engine has it. None if it isn't there, as for one of datagrams.
+    pub track: Option<Id>,
+}
+
+/// A track that its broadcast has no more.
+#[derive(Clone, Drop)]
+pub struct Gone {
+    /// The number of its broadcast.
+    pub shelf: u64,
+    /// So many tracks were before it.
+    pub at: usize,
+    pub kind: Kind,
+    pub name: String,
+    pub is_finished: bool,
+}
+
+/// One broadcast. It is there while it is announced or has a track. Another one of the same name later has another number.
+#[derive(Drop)]
+pub struct Shelf {
+    number: u64,
+    identity: Identity,
+    is_announced: bool,
+    /// In the order in which they came.
+    tracks: Vec<Shown>,
+    /// These are all that there are, as far as this side can know.
+    is_complete: bool,
+    /// So many of the first tracks were there when it became so.
+    whole: usize,
+    ghost few: { length tracks ≤ types.shelf-TRACKS_MAX },
+}
+
+impl Shelf {
+    fn new(number: u64, identity: Identity) -> Shelf {
+        Shelf { number, identity, is_announced: false, tracks: Vec::new(), is_complete: true, whole: 0 }
+    }
+
+    pub fn number(&self) -> u64 {
+        self.number
+    }
+
+    pub fn len(&self) -> usize
+        ensures { (result ≡ length self.now.tracks) × (result ≤ types.shelf-TRACKS_MAX) }
+    {
+        self.tracks.len()
+    }
+
+    /// The tracks, in the order in which they came.
+    pub fn get(&self, at: usize) -> Option<&Shown>
+        ensures { result ≡ None → length self.now.tracks ≤ at }
+        ensures some { (it : _) → result ≡ Some it → at < length self.now.tracks }
+    {
+        self.tracks.get(at)
+    }
+
+    pub fn is_complete(&self) -> bool
+        ensures { result ≡ self.now.is_complete }
+    {
+        self.is_complete
+    }
+
+    /// How many tracks a peer has to have before it has all.
+    pub fn whole(&self) -> usize
+        ensures { result ≡ self.now.whole }
+    {
+        self.whole
+    }
+
+    pub fn find(&self, kind: Kind, name: &str) -> Option<&Shown> {
+        self.tracks.get(self.place(kind, name)?)
+    }
+
+    fn place(&self, kind: Kind, name: &str) -> Option<usize> {
+        'tracks: for at in 0..self.tracks.len() {
+            let Some(it) = self.tracks.get(at) else { break };
+            if it.info.kind() == kind && it.name.as_str() == name {
+                return Some(at);
+            }
+        }
+        None
+    }
+
+    /// Adds a track. False if there is one of its kind and name, there are too many, or a listing can't say it.
+    fn add(&mut self, name: &str, info: Listed, track: Option<Id>, version: Version) -> bool {
+        let mut w = Encoder::new(Vec::new(), version.form());
+        let is_sayable = name.len() <= NAME_MAX && TracksEvent::Added { name, info }.encode(&mut w, version).is_ok();
+        if !is_sayable || self.tracks.len() >= TRACKS_MAX || self.place(info.kind(), name).is_some() {
+            return false;
+        }
+        self.tracks.push(Shown { name: String::from(name), info, track });
+        true
+    }
+
+    fn remove(&mut self, at: usize) -> Option<Gone> {
+        if at >= self.tracks.len() {
+            return None;
+        }
+        let it = self.tracks.remove(at);
+        if at < self.whole {
+            self.whole -= 1;
+        }
+        Some(Gone { shelf: self.number, at, kind: it.info.kind(), name: it.name, is_finished: false })
+    }
+}
+
+/// All broadcasts of this side, by their paths. The newest of a path is the last.
+#[derive(Drop)]
+pub struct Shelves {
+    all: BTreeMap<Path, Vec<Shelf>>,
+    /// The number of the next.
+    next: u64,
+    /// The tracks of the engine that nothing more comes in, by their serial numbers.
+    finished: BTreeSet<u64>,
+    version: Version,
+}
+
+impl Shelves {
+    pub fn new(version: Version) -> Shelves {
+        Shelves { all: BTreeMap::new(), next: 0, finished: BTreeSet::new(), version }
+    }
+
+    /// A broadcast by its number.
+    pub fn get(&self, path: &Path, number: u64) -> Option<&Shelf> {
+        'shelves: for it in self.all.get(path)?.iter() {
+            if it.number == number {
+                return Some(it);
+            }
+        }
+        None
+    }
+
+    /// The broadcast with this identity. Without one, it is the newest of the path that is announced, as in `moq-net`, so one
+    /// that is still being filled hides no other. If none is announced, it is the newest.
+    pub fn find(&self, path: &Path, identity: Option<&Identity>) -> Option<&Shelf> {
+        let mut found: Option<&Shelf> = None;
+        'shelves: for it in self.all.get(path)?.iter() {
+            let is_it = match identity {
+                Some(identity) => it.identity == *identity,
+                None => it.is_announced || matches!(found, None) || matches!(found, Some(other) if !other.is_announced),
+            };
+            if is_it {
+                found = Some(it);
+            }
+        }
+        found
+    }
+
+    /// A broadcast to change, which starts if there is none. [`Shelves::sweep`] has to follow.
+    fn open(&mut self, path: &Path, identity: &Identity) -> Option<&mut Shelf> {
+        let shelves = self.all.entry(path.clone()).or_default();
+        let mut found = shelves.len();
+        'shelves: for at in 0..shelves.len() {
+            if matches!(shelves.get(at), Some(it) if it.identity == *identity) {
+                found = at;
+                break;
+            }
+        }
+        if found >= shelves.len() {
+            shelves.push(Shelf::new(self.next, identity.clone()));
+            self.next = self.next.saturating_add(1);
+        }
+        shelves.get_mut(found)
+    }
+
+    /// Forgets a broadcast of a path that is over. Each step ends one at most.
+    fn sweep(&mut self, path: &Path) {
+        let Some(shelves) = self.all.get_mut(path) else { return };
+        'shelves: for at in 0..shelves.len() {
+            if matches!(shelves.get(at), Some(it) if !it.is_announced && it.len() == 0) {
+                shelves.remove(at);
+                break;
+            }
+        }
+        if shelves.is_empty() {
+            self.all.remove(path);
+        }
+    }
+
+    /// Says whether a broadcast is announced.
+    pub fn announce(&mut self, path: &Path, identity: &Identity, is_announced: bool) {
+        if let Some(it) = self.open(path, identity) {
+            it.is_announced = is_announced;
+        }
+        self.sweep(path);
+    }
+
+    /// Adds a track to a broadcast. False if it has one of its kind and name, or too many, or the name or the info can't be said.
+    pub fn add(&mut self, path: &Path, identity: &Identity, name: &str, info: Listed, track: Option<Id>) -> bool {
+        let version = self.version;
+        let is_added = match self.open(path, identity) {
+            Some(it) => it.add(name, info, track, version),
+            None => false,
+        };
+        self.sweep(path);
+        is_added
+    }
+
+    /// Whether these are all tracks that a broadcast has, as far as this side can know. They are, until it says otherwise.
+    /// False if there is no such broadcast.
+    pub fn complete(&mut self, path: &Path, identity: &Identity, is_complete: bool) -> bool {
+        let Some(shelves) = self.all.get_mut(path) else { return false };
+        'shelves: for it in shelves.iter_mut() {
+            if it.identity == *identity {
+                if is_complete && !it.is_complete {
+                    it.whole = it.tracks.len();
+                }
+                it.is_complete = is_complete;
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Nothing more comes in this track of the engine, which may be in a broadcast or not. [`Shelves::forget`] has to follow at
+    /// some time.
+    pub fn finish(&mut self, track: Id) {
+        self.finished.insert(track.serial());
+    }
+
+    /// The engine has this track no more.
+    pub fn forget(&mut self, track: Id) {
+        self.finished.remove(&track.serial());
+    }
+
+    /// Takes a track of the engine out of all broadcasts that have it. The listings have to hear of each, in this order.
+    pub fn remove(&mut self, track: Id) -> Vec<Gone> {
+        let mut found = Vec::new();
+        'paths: for (path, shelves) in self.all.iter() {
+            'shelves: for shelf in shelves.iter() {
+                'tracks: for at in 0..shelf.tracks.len() {
+                    if matches!(shelf.tracks.get(at), Some(it) if it.track == Some(track)) {
+                        found.push((path.clone(), shelf.number, at));
+                    }
+                }
+            }
+        }
+        let is_finished = self.finished.contains(&track.serial());
+        let mut all = Vec::new();
+        // The last first, so that the others stay where they are.
+        'found: for (path, number, at) in found.iter().rev() {
+            if let Some(mut gone) = self.remove_at(path, *number, *at) {
+                gone.is_finished = is_finished;
+                all.push(gone);
+            }
+        }
+        all
+    }
+
+    /// Takes a track out of one broadcast by its name.
+    pub fn remove_named(&mut self, path: &Path, identity: &Identity, kind: Kind, name: &str, is_finished: bool) -> Option<Gone> {
+        let shelf = self.find(path, Some(identity))?;
+        let (number, at) = (shelf.number, shelf.place(kind, name)?);
+        let mut gone = self.remove_at(path, number, at)?;
+        gone.is_finished = is_finished;
+        Some(gone)
+    }
+
+    fn remove_at(&mut self, path: &Path, number: u64, at: usize) -> Option<Gone> {
+        let mut gone = None;
+        'shelves: for it in self.all.get_mut(path)?.iter_mut() {
+            if it.number == number {
+                gone = it.remove(at);
+            }
+        }
+        self.sweep(path);
+        gone
+    }
+}

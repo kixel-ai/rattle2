@@ -4,7 +4,8 @@
 use crate::reading::{next, Fields, Reader};
 use mux_init::boxes::put_box;
 use mux_init::entry::put_spacing;
-use mux_init::records::{avcc, hvcc, is_mapping, put_descriptor};
+use crate::spatial::{is_same, HFOV, ST3D, SV3D, VEXU};
+use mux_init::records::{avcc, hvcc, is_mapping, lhvc, put_descriptor};
 
 const AVC1: u32 = 0x6176_6331;
 const AVC3: u32 = 0x6176_6333;
@@ -12,6 +13,7 @@ const AVCC: u32 = 0x6176_6343;
 const HVC1: u32 = 0x6876_6331;
 const HEV1: u32 = 0x6865_7631;
 const HVCC: u32 = 0x6876_6343;
+const LHVC: u32 = 0x6c68_7643;
 const AV01: u32 = 0x6176_3031;
 const AV1C: u32 = 0x6176_3143;
 const VP08: u32 = 0x7670_3038;
@@ -23,11 +25,16 @@ const MP4A: u32 = 0x6d70_3461;
 const ESDS: u32 = 0x6573_6473;
 const FLAC: u32 = 0x664c_6143;
 const DFLA: u32 = 0x6466_4c61;
+const AC_3: u32 = 0x6163_2d33;
+const DAC3: u32 = 0x6461_6333;
+const EC_3: u32 = 0x6563_2d33;
+const DEC3: u32 = 0x6465_6333;
 const BTRT: u32 = 0x6274_7274;
 const COLR: u32 = 0x636f_6c72;
 const PASP: u32 = 0x7061_7370;
 const FIEL: u32 = 0x6669_656c;
 const CCST: u32 = 0x6363_7374;
+const TAIC: u32 = 0x7461_6963;
 
 /// Boxes that mp4-atom doesn't know, so that moq-mux drops them whatever they have: Dolby Vision's, and those of high dynamic range.
 const DROPPED: [u32; 6] = [0x6476_6343, 0x6476_7643, 0x6d64_6376, 0x636c_6c69, 0x536d_446d, 0x436f_4c4c];
@@ -136,20 +143,47 @@ fn is_colr(it: &[u8]) -> bool {
     }
 }
 
+/// Whether this is a `dec3` with a 0 in each reserved bit, and with nothing after its streams.
+fn is_dec3(it: &[u8]) -> bool {
+    let mut it = Reader { rest: it };
+    let mut parts = || -> Option<bool> {
+        let _rate = it.byte()?;
+        let streams = it.byte()? % 8;
+        let mut is_plain = true;
+        'streams: for _ in 0..=streams {
+            let first = it.byte()?;
+            let _mode = it.byte()?;
+            let last = it.byte()?;
+            // Where the channels are of the streams that depend on this one, if there are some.
+            if last > 1 {
+                let _places = it.byte()?;
+            }
+            is_plain = is_plain && first % 2 == 0 && last < 32 && last != 1;
+        }
+        Some(is_plain && it.rest.is_empty())
+    };
+    parts() == Some(true)
+}
+
 /// Whether mp4-atom reads a box like this and writes the same.
 fn is_kept(kind: u32, body: &[u8]) -> bool {
     match kind {
         AVCC => avcc(body).is_some_and(|it| it.bytes.as_slice() == body),
         HVCC => hvcc(body).is_some_and(|it| it.as_slice() == body),
+        LHVC => lhvc(body).is_some_and(|it| it.as_slice() == body),
         AV1C => is_av1c(body),
         VPCC => is_vpcc(body),
         DOPS => is_dops(body),
         // Only the stream's own block.
         DFLA => body.len() == 42 && body.starts_with(&[0, 0, 0, 0, 0x80, 0, 0, 0x22]),
+        DAC3 => body.len() == 3 && body[2] % 32 == 0,
+        DEC3 => is_dec3(body),
         BTRT => body.len() == 12,
         COLR => is_colr(body),
         PASP => body.len() == 8,
         FIEL => body.len() == 2,
+        TAIC => body.len() == 21 && body.starts_with(&[0; 4]) && body[20] % 64 == 0,
+        ST3D | SV3D | VEXU | HFOV => is_same(0, kind, body, 4),
         CCST => match body {
             &[0, 0, 0, 0, bits, 0, 0, 0] => bits % 4 == 0,
             _ => false,
@@ -246,7 +280,7 @@ fn is_plain(data: &[u8], record: u32, is_video: bool) -> bool {
         if crate::reading::is_room(it.kind) || DROPPED.contains(&it.kind) {
             continue 'boxes;
         }
-        let is_known = it.kind == record || it.kind == BTRT || is_video && matches!(it.kind, COLR | PASP | FIEL | CCST);
+        let is_known = it.kind == record || it.kind == BTRT || is_video && matches!(it.kind, COLR | PASP | FIEL | CCST | TAIC | LHVC | ST3D | SV3D | VEXU | HFOV);
         let is_again = it.kind != COLR && kinds.contains(&it.kind);
         if !is_known || is_again || it.kind != ESDS && !is_kept(it.kind, it.body) {
             return false;
@@ -280,16 +314,19 @@ impl Entry {
         }
         // The codec's record, the boxes after it and ahead of `pasp`, and those after that.
         let (record, front, back): (u32, &[u32], &[u32]) = match entry.kind {
-            AVC1 | AVC3 => (AVCC, &[BTRT, COLR], &[FIEL]),
-            HVC1 | HEV1 => (HVCC, &[BTRT, COLR], &[FIEL, CCST]),
-            AV01 => (AV1C, &[BTRT, CCST, COLR], &[]),
-            VP08 | VP09 => (VPCC, &[BTRT, COLR], &[]),
+            AVC1 | AVC3 => (AVCC, &[BTRT, COLR, ST3D, SV3D, VEXU, HFOV], &[TAIC, FIEL]),
+            HVC1 => (HVCC, &[LHVC, BTRT, COLR, ST3D, SV3D, VEXU, HFOV], &[TAIC, FIEL, CCST]),
+            HEV1 => (HVCC, &[LHVC, BTRT, COLR, ST3D, SV3D, VEXU, HFOV], &[TAIC, FIEL]),
+            AV01 => (AV1C, &[BTRT, CCST, COLR, ST3D, SV3D, VEXU, HFOV], &[TAIC]),
+            VP08 | VP09 => (VPCC, &[BTRT, COLR, ST3D, SV3D, VEXU, HFOV], &[]),
             OPUS => (DOPS, &[BTRT], &[]),
             MP4A => (ESDS, &[BTRT], &[]),
             FLAC => (DFLA, &[], &[]),
+            AC_3 => (DAC3, &[], &[]),
+            EC_3 => (DEC3, &[], &[]),
             _ => return None,
         };
-        let is_video = !matches!(entry.kind, OPUS | MP4A | FLAC);
+        let is_video = !matches!(entry.kind, OPUS | MP4A | FLAC | AC_3 | EC_3);
         let (fields, boxes) = entry.body.split_at_checked(if is_video { 78 } else { 28 })?;
         let is_sound = if is_video { is_picture(fields) } else { is_sound(fields) };
         if !is_sound || !is_plain(boxes, record, is_video) {

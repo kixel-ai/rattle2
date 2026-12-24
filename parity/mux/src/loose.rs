@@ -52,7 +52,7 @@ fn lead(parent: &[u8; 4], kind: &[u8; 4]) -> Option<usize> {
         {
             Some(78)
         }
-        b"Opus" | b"mp4a" | b"fLaC" if parent == b"stsd" => Some(28),
+        b"Opus" | b"mp4a" | b"fLaC" | b"ac-3" | b"ec-3" if parent == b"stsd" => Some(28),
         _ => None,
     }
 }
@@ -127,10 +127,71 @@ fn at<'a>(all: &'a mut Vec<Atom>, place: &mut usize) -> Option<(&'a mut Vec<Atom
     None
 }
 
+fn with(kind: &[u8; 4], inner: Vec<Atom>) -> Atom {
+    Atom {
+        inner,
+        ..atom(kind, Vec::new())
+    }
+}
+
+/// How a picture wraps around its viewer, or what each eye sees.
+fn spatial(random: &mut Pcg64Mcg) -> Vec<Atom> {
+    let mut long = |kind: &[u8; 4], more| atom(kind, [&[0; 4][..], &bytes(random, more)].concat());
+    let must = atom(b"must", b"\0\0\0\0eyes".to_vec());
+    let surface = match long(b"else", 1).fields[4] % 3 {
+        0 => long(b"equi", 16),
+        1 => long(b"cbmp", 8),
+        _ => long(b"mshp", 20),
+    };
+    let sphere = with(
+        b"sv3d",
+        vec![
+            atom(b"svhd", b"\0\0\0\0a camera\0".to_vec()),
+            with(b"proj", vec![long(b"prhd", 12), surface]),
+        ],
+    );
+    let eyes = vec![
+        must.clone(),
+        atom(b"stri", vec![0, 0, 0, 0, 3]),
+        long(b"hero", 1),
+        with(b"cams", vec![long(b"blin", 4)]),
+        with(b"cmfy", vec![must.clone(), long(b"dadj", 4)]),
+    ];
+    let apple = with(
+        b"vexu",
+        vec![
+            must.clone(),
+            with(b"eyes", eyes),
+            with(b"pack", vec![atom(b"pkin", b"\0\0\0\0side".to_vec())]),
+            with(
+                b"proj",
+                vec![
+                    atom(b"prji", b"\0\0\0\0hequ".to_vec()),
+                    long(b"hequ", 0),
+                    must,
+                ],
+            ),
+        ],
+    );
+    let layer = b"\x01\xf0\0\xfc\xcb\x01\x21\0\x01\0\x02\x42\x09";
+    let mut all = vec![
+        atom(b"lhvC", layer.to_vec()),
+        long(b"st3d", 1),
+        sphere,
+        apple,
+        atom(b"hfov", vec![0, 0, 0xf7, 0x30]),
+        atom(b"taic", [&[0; 20][..], &[0x80]].concat()),
+    ];
+    all.retain(|_| random.random_bool(0.6));
+    all
+}
+
 /// A box that some packager adds somewhere, or that belongs elsewhere.
 fn other(random: &mut Pcg64Mcg) -> Atom {
     let long = random.random_range(0..40);
-    match random.random_range(0..20) {
+    match random.random_range(0..22) {
+        20 => atom(b"name", bytes(random, long)),
+        21 => atom(b"cprt", b"\0\0\0\0\x55\xc4ours\0".to_vec()),
         0..3 => atom(b"free", bytes(random, long)),
         3 => atom(b"skip", bytes(random, long)),
         4 | 5 => atom(b"pssh", bytes(random, long)),
@@ -266,6 +327,14 @@ pub fn loosen(random: &mut Pcg64Mcg, data: &[u8]) -> Vec<u8> {
         if is_mixed && list.len() > 1 && random.random_bool(0.5) {
             let from = random.random_range(1..list.len());
             list.rotate_left(from);
+        }
+        // An entry of a video has the codec's record first.
+        if list.len() > 1
+            && matches!(&list[0].kind, b"avcC" | b"hvcC" | b"av1C" | b"vpcC")
+            && random.random_bool(0.2)
+        {
+            let more = spatial(random);
+            list.splice(1..1, more);
         }
         // What moq-mux drops, wherever it is.
         if is_mixed && !list.is_empty() && random.random_bool(0.2) {

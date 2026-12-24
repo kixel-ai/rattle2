@@ -22,12 +22,17 @@ encode "${picture[@]}" -pix_fmt yuv420p -c:v libsvtav1 -preset 12 av1.mp4
 encode "${tone[@]}" -c:a aac aac.mp4
 encode "${tone[@]}" -c:a libopus opus.mp4
 encode "${tone[@]}" -c:a flac -strict -2 flac.mp4
+encode "${tone[@]}" -c:a ac3 ac3.mp4
+encode "${tone[@]}" -c:a eac3 eac3.mp4
 encode "${picture[@]}" "${tone[@]}" -pix_fmt yuv420p -c:v libx264 -preset ultrafast -c:a aac both.mp4
 
-for codec in h264 hevc vp9 av1 aac opus flac; do
-	encode -i "$codec.mp4" -c copy -movflags cmaf+empty_moov+default_base_moof -strict -2 "ffmpeg-$codec.mp4"
+for codec in h264 hevc vp9 av1 aac opus flac ac3 eac3; do
 	kind=video
-	case $codec in aac | opus | flac) kind=audio ;; esac
+	case $codec in aac | opus | flac | ac3 | eac3) kind=audio ;; esac
+	flags=cmaf+empty_moov+default_base_moof
+	# Their record is in the first packet.
+	case $codec in ac3 | eac3) flags+=+delay_moov ;; esac
+	encode -i "$codec.mp4" -c copy -movflags "$flags" -strict -2 "ffmpeg-$codec.mp4"
 	packager "in=$codec.mp4,stream=$kind,init_segment=shaka-$codec.mp4,segment_template=\$Number\$.m4s"
 	mp4fragment "$codec.mp4" "bento-$codec.mp4"
 	MP4Box -dash 1000 -profile live -out "$codec/x.mpd" "$codec.mp4"

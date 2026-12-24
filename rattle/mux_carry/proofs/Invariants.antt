@@ -7,7 +7,7 @@ from RattleGenerated.Prelude use ⊤, ◌++◌, ◌≡◌
 from Rattle.mux_carry.crate.given use
     defaults-given, dropped-is_elst-closure-2-FnMut-call_mut-given, dropped-is_ilst-given, dropped-is_meta-given, dropped-is_udta-given,
     extras-given, impl-Source-read-given, reading-find-given, reading-has_only-given, reading-text-given, sample-copy-given,
-    sample-impl-Entry-read-given, sample-is_plain-given, tables-given
+    sample-impl-Entry-read-given, sample-is_plain-given, spatial-is_same-given, spatial-is_same-size-type, tables-given
 from Rattle.mux_carry.specs use Each, Has, IsEntry, IsHeader, Item, Kept, boxes
 from native.List use length
 from std.List use List, ◌∷◌
@@ -69,6 +69,12 @@ sample-impl-Entry-read = record {
 
 abbrev pub sample-is_plain {𝓁} : sample-is_plain-given {𝓁, _}
 sample-is_plain = record { boxes = λ _. ⊤; boxes-measure = λ now. length now.rest; }
+
+abbrev pub spatial-is_same-size {𝓁} : spatial-is_same-size-type {𝓁}
+spatial-is_same-size outer kind body depth = depth
+
+abbrev pub spatial-is_same {𝓁} : spatial-is_same-given {𝓁, _}
+spatial-is_same = record { boxes = λ _. ⊤; boxes-measure = λ now. length now.rest; }
 
 abbrev pub tables {𝓁} : tables-given {𝓁, _}
 tables = record { tables = λ _. ⊤; boxes = λ _. ⊤; boxes-measure = λ now. length now.rest; }

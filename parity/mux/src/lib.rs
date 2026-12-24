@@ -153,6 +153,9 @@ fn outcome(name: &str, answer: &[u8]) -> String {
             tracks if answer.windows(4).any(|it| it == b"edts") => {
                 format!("{tracks} tracks, edited")
             }
+            tracks if answer.windows(4).any(|it| it == b"sv3d" || it == b"vexu") => {
+                format!("{tracks} tracks, spatial")
+            }
             tracks => format!("{tracks} tracks"),
         },
         Some(error) if name == "stream" && !matches!(error, 0 | 3) => format!("error {error}"),
@@ -314,7 +317,7 @@ fn record(target: &Target) {
     for _ in 0..100_000 {
         let input = (target.input)(&mut random);
         // The interpreter is slow.
-        if input.len() > if target.name == "pass" { 900 } else { 300 } {
+        if input.len() > if target.name == "pass" { 1400 } else { 300 } {
             continue;
         }
         if inits::is_refused(target.name, &(target.port)(&input)) {

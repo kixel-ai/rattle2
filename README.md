@@ -2623,7 +2623,7 @@ What moq-mux's [`container/fmp4`](https://github.com/moq-dev/moq/tree/ed17f7d78b
 | If a video's scale follows from its framerate, a frame lasts a whole number of ticks to within a nanosecond, which 32 bits hold | **Proven**. A source's own scale, and audio's, are taken as they are |
 | **A stream loses no frame and writes none twice.** Each frame that a track takes is in one fragment of that track, in order and with its bytes, or is still held, and nothing is held once a stream whose init segment was written says that it's done ([`Order`](rattle/mux_order/src/order.rt)) | **Proven**, for each step. That the steps get to an end, and that the caller stops on an error, are **tested** |
 | Which durations it finds, where it cuts, and which track is next | **Tested** only |
-| It writes the same bytes as moq-mux, and refuses the same | **Tested** by `just parity moq_mux_fmp4`: 24 million random scripts for fragments, a million each for scales and streams of up to three tracks, 200,000 each for init segments and segments taken over, 5,800 variants of [30 init segments that other packagers wrote](parity/mux/inits), and each fragment in moq-mux's own `.mp4` files, written again in 4,096 ways |
+| It writes the same bytes as moq-mux, and refuses the same | **Tested** by `just parity moq_mux_fmp4`: 24 million random scripts for fragments, a million each for scales and streams of up to three tracks, 200,000 each for init segments and segments taken over, 7,400 variants of [38 init segments that other packagers wrote](parity/mux/inits), and each fragment in moq-mux's own `.mp4` files, written again in 4,096 ways |
 
 We planted a box that is a byte too short, a scale from the wrong track and a frame that is skipped, each once where a proof covers it and once where none does. The proofs failed, and `just parity` saw the others. It also saw a `pasp` that isn't in lowest terms, and a `trex` of another packager that is ignored.
 
@@ -2634,7 +2634,8 @@ A few things differ from moq-mux:
 - moq-mux decodes a segment that it takes over and encodes it again, with 10,000 lines of mp4-atom that know `moov`. We copy the boxes that say what a sample is, and leave out what moq-mux drops, such as `free`, `pssh` and `udta`. What it would change is `Unsupported` here:
   - boxes in an unusual place or with unusual fields, and padding of under 8 bytes inside of a box
   - `cslg`, `subs`, `saiz`, `saio`, `senc`, and a `meta` in the `trak`
-  - in a sample entry: `st3d`, `sv3d`, `vexu`, `hfov`, `taic` and `lhvC`
+  - a codec other than H.264, H.265, AV1, VP8, VP9, Opus, AAC, FLAC, AC-3 and E-AC-3, and the extension of E-AC-3's record that says how many objects it has
+  - boxes in `sv3d` and `vexu` that mp4-atom doesn't know, or in another order than its own
   - more than one `trex` for a track
 - A segment without `mvex` gets the usual `trex`, as from moq-mux's `Export`. Its `Muxer` leaves `mvex` out.
 - A segment with no track or with several is an error, as in `Export`. `Muxer::init` [takes it](https://github.com/moq-dev/moq/issues/13570).
@@ -2673,7 +2674,7 @@ A few things differ from moq-mux:
 - The clock keeps at most 4,096 samples of each track. moq-mux has no such cap, and none of our scripts gets there.
 - Not ported: `resized`, `starved` and `poll_starved`, which [moq#13364](https://github.com/moq-dev/moq/pull/13364) added.
 
-**The Rust of both is tested** on what `just record` recorded, [1,705 inputs](rattle/moq_mux_fmp4/moq.txt) and [1,280](rattle/moq_jitter/moq.txt): it, Rattle's interpreter and moq-mux give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes some of them, and the interpreter leaves out 80 scripts that are minutes long.
+**The Rust of both is tested** on what `just record` recorded, [1,729 inputs](rattle/moq_mux_fmp4/moq.txt) and [1,280](rattle/moq_jitter/moq.txt): it, Rattle's interpreter and moq-mux give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes some of them, and the interpreter leaves out 80 scripts that are minutes long.
 
 ## WebRTC gateway
 

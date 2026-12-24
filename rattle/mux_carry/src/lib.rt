@@ -11,6 +11,7 @@
 pub mod dropped;
 pub mod reading;
 pub mod sample;
+pub mod spatial;
 pub mod turning;
 
 use mux_init::boxes::{put, put_box, Defaults, Header, Media, Track};
@@ -157,7 +158,7 @@ fn extras(trak: &[u8]) -> Option<Vec<u8>> {
         let mut body = Vec::new();
         'roles: while !rest.is_empty() {
             let it = next(&mut rest)?;
-            if is_room(it.kind) {
+            if dropped::is_unread(it.kind) {
                 continue 'roles;
             }
             // A scheme and a value.

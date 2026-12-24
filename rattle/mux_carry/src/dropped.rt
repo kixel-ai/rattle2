@@ -68,6 +68,11 @@ pub fn is_meta(it: &[u8]) -> bool {
     true
 }
 
+/// Whether mp4-atom reads no box of this kind in `udta`, so that moq-mux drops it whatever it has.
+pub fn is_unread(kind: u32) -> bool {
+    kind != META && !READ.contains(&kind)
+}
+
 /// Whether this is `udta` with that, and with boxes that mp4-atom doesn't know.
 pub fn is_udta(it: &[u8]) -> bool {
     let mut rest = it;

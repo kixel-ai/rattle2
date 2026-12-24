@@ -47,10 +47,6 @@ macro_rules! any {
         call!($log, vec::append<$T>(&mut items, Vec::new()); items);
         call!($log, vec::push<$T>(&mut items, $first); items);
         $(call!($log, vec::push<$T>(&mut items, $more); items);)*
-        for index in 0usize..4 {
-            call!($log, vec::at<$T>(&items, index));
-        }
-        call!($log, vec::at<$T>(&items, usize::MAX));
         call!($log, vec::len<$T>(&items));
         call!($log, vec::as_slice<$T>(&items));
         let mut more = Vec::new();
@@ -96,7 +92,10 @@ pub fn script() -> String {
     copied!(log, f32, [-0.0, 1.5, 340282350000000000000000000000000000000.0]);
     copied!(log, f64, [-0.0, 0.1, 5e-324]);
     copied!(log, Object, [Object { number: 1 }, Object { number: 2 }, Object { number: 1 }]);
-    let _ = any!(log, String, [String::new(), String::from("é"), String::from("two words")]);
+    let words = any!(log, String, [String::new(), String::from("é"), String::from("two words")]);
+    for index in [0usize, 1, 10, 11, usize::MAX] {
+        call!(log, vec::at<String>(&words, index));
+    }
 
     let mut text = call!(log, string::new());
     for more in ["", "a", "é", "漢字", "🎈", "a longer text that needs a larger block", "\n\"\\"] {

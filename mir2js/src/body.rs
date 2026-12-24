@@ -7,7 +7,7 @@ use crate::bounds::Known;
 use crate::emit::Emitter;
 use crate::facts::{Facts, Sum};
 use crate::flow::Flow;
-use crate::form::{Form, Leaf, Part, Unit};
+use crate::form::{Form, Leaf, OBJECT, Part, Unit};
 use crate::lines::{Line, Lines, atom};
 use crate::ops::{self, Literal, Number};
 use crate::range::Range;
@@ -141,6 +141,8 @@ struct Address {
     whole: Option<Var>,
     /// The bytes there are those of an integer.
     is_bytes: bool,
+    /// Which parts are the length of a block.
+    lengths: Vec<bool>,
 }
 
 fn one(ty: Id, text: String) -> Value {
@@ -382,7 +384,9 @@ impl Body<'_, '_, '_> {
                 self.unify(&own.vars, &value.vars)?;
                 // No value reads one of these: the statements that load from them give it to a local.
                 self.facts.sets(&own.parts, &value.parts, None);
-                for part in self.lengths_at(place)? {
+                let ty = self.resolve(place.ty)?;
+                let lengths = self.emitter.lengths(ty, &place.projections)?;
+                for (part, _) in lengths.iter().enumerate().filter(|it| *it.1) {
                     self.check_length(&mut value, part);
                 }
                 for (part, name) in own.parts.iter().enumerate() {
@@ -638,12 +642,12 @@ impl Body<'_, '_, '_> {
             return Ok(());
         };
         let instance = (path, arguments);
-        let Ok(callee) = self.emitter.known(&instance) else {
+        if self.emitter.known(&instance).is_err() {
             // Nothing gets here, so nothing is known of what this would call.
             self.unreachable();
             return Ok(());
-        };
-        let name = self.emitter.function(&instance.0, &instance.1, &vars)?;
+        }
+        let (name, callee) = self.emitter.function(&instance, &vars)?;
         let mut texts = Vec::new();
         for value in &values {
             for part in 0..value.parts.len() {
@@ -711,23 +715,6 @@ impl Body<'_, '_, '_> {
         Ok(value)
     }
 
-    /// Which parts of a place in such a storage are the length of a block.
-    fn lengths_at(&mut self, place: &Place) -> Result<Vec<usize>> {
-        let ty = self.resolve(place.ty)?;
-        let whole = self.form(ty)?;
-        let (mut form, mut first) = (whole.clone(), 0);
-        for it in &place.projections {
-            if let Projection::Field(variant, index) = it
-                && let Some(field) = form.fields.get(*variant).and_then(|it| it.get(*index))
-            {
-                first += field.part;
-                form = self.form(field.ty)?;
-            }
-        }
-        let parts = 0..form.parts.len();
-        Ok(parts.filter(|it| whole.lengths[first + it]).collect())
-    }
-
     fn place(&mut self, place: &Place) -> Result<Address> {
         let pointer = self.operand(&place.pointer)?;
         if !self.is_pointer(pointer.ty) {
@@ -770,6 +757,7 @@ impl Body<'_, '_, '_> {
                 vars: Vec::new(),
                 whole: Some(var),
                 is_bytes: true,
+                lengths: Vec::new(),
             });
         }
         let form = self.form(ty)?;
@@ -783,6 +771,7 @@ impl Body<'_, '_, '_> {
             vars,
             whole: Some(var),
             is_bytes: false,
+            lengths: self.emitter.lengths(ty, &place.projections)?,
         };
         for projection in &place.projections {
             match projection {
@@ -798,6 +787,7 @@ impl Body<'_, '_, '_> {
                         self.count(&at)?;
                         continue;
                     }
+                    self.opaque(at.ty)?;
                     let field = form.fields.get(*variant).and_then(|it| it.get(*number));
                     let field = *field.ok_or(format!("a place has no field {variant}.{number}"))?;
                     let own = self.form(field.ty)?.pointers;
@@ -900,8 +890,7 @@ impl Body<'_, '_, '_> {
         }
         let form = self.form(at.ty)?;
         let (mut parts, mut wide) = (Vec::new(), Vec::new());
-        for ((&part, &start), &is_length) in form.parts.iter().zip(&form.starts).zip(&form.lengths)
-        {
+        for ((&part, &start), &is_length) in form.parts.iter().zip(&form.starts).zip(&at.lengths) {
             wide.push(matches!(part, Part::Leaf(Leaf::Wide(_))) && !is_length);
             let (block, index) = (&at.block, at.index.at(start));
             let read = |name: &str| format!("rs.{name}({block}, {index})");
@@ -912,6 +901,7 @@ impl Body<'_, '_, '_> {
                     _ => read("num"),
                 },
                 Part::Leaf(Leaf::Bool) => read("boolean"),
+                Part::Leaf(Leaf::Object) => read("slot"),
                 Part::Leaf(_) if is_length => read("lengthAt"),
                 Part::Leaf(_) => read("wide"),
                 Part::Block(number) => match self.kind(at.vars[number]) {
@@ -1049,7 +1039,16 @@ impl Body<'_, '_, '_> {
         }
     }
 
+    /// Refuses to make or to look into a value of JavaScript's own.
+    fn opaque(&self, ty: Id) -> Result<()> {
+        match Leaf::of(self.emitter.types.get(ty)) {
+            Some(Leaf::Object) => Err(format!("no translation for what is in a {OBJECT}")),
+            _ => Ok(()),
+        }
+    }
+
     fn leaf(&self, ty: Id) -> Result<Leaf> {
+        self.opaque(ty)?;
         Leaf::of(self.emitter.types.get(ty))
             .ok_or_else(|| format!("no translation for an operator on a {}", self.name(ty)))
     }
@@ -1305,6 +1304,7 @@ impl Body<'_, '_, '_> {
 
     fn construct(&mut self, ty: Id, variant: usize, values: Vec<Value>) -> Result<Value> {
         let form = self.form(ty)?;
+        self.opaque(ty)?;
         if let Type::Array(element, count) = *self.emitter.types.get(ty) {
             if variant != 0 || values.len() as u64 != count {
                 return Err("an array has another number of elements".into());
@@ -1376,6 +1376,7 @@ impl Body<'_, '_, '_> {
                     vars: vars.clone(),
                     whole: None,
                     is_bytes: false,
+                    lengths: inner.lengths.clone(),
                 };
                 self.store(&at, value)?;
             }
@@ -1390,7 +1391,8 @@ impl Body<'_, '_, '_> {
             if variant != 0 || index as u64 >= count {
                 return Err(missing());
             }
-            let slots = self.form(element)?.slots;
+            let inner = self.form(element)?;
+            let slots = inner.slots;
             let at = Address {
                 block: value.parts.first().cloned().unwrap_or_default(),
                 kind: self.emitter.array_kind(element)?,
@@ -1402,9 +1404,11 @@ impl Body<'_, '_, '_> {
                 vars: value.vars.clone(),
                 whole: None,
                 is_bytes: false,
+                lengths: inner.lengths.clone(),
             };
             return self.load(&at);
         }
+        self.opaque(value.ty)?;
         let form = self.form(value.ty)?;
         let field = form.fields.get(variant).and_then(|it| it.get(index));
         let field = *field.ok_or_else(missing)?;
@@ -1657,6 +1661,7 @@ impl Body<'_, '_, '_> {
             vars,
             whole: Some(pointer.vars[0]),
             is_bytes: false,
+            lengths: form.lengths.clone(),
         })
     }
 

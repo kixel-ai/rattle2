@@ -15,11 +15,10 @@ calls = "js_std::recorded"
 
 # What it can call of a `Vec`: `Vec_u8_push` is `push<u8>`.
 [js.vec]
-# For any element. A crate whose own type is one has these for that type.
+# For any element.
 any = [
   "js_std::vec::append",
   "js_std::vec::as_slice",
-  "js_std::vec::at",
   "js_std::vec::len",
   "js_std::vec::new",
   "js_std::vec::pop",
@@ -32,7 +31,8 @@ copy = [
   "js_std::copies::set",
   "js_std::copies::truncate",
 ]
-# The elements that have both, and those that only have the first.
+# For any other one. A crate whose own type is an element has these and the first for it.
+other = ["js_std::vec::at"]
 copied = [
   "u8", "u16", "u32", "u64", "u128", "usize",
   "i8", "i16", "i32", "i64", "i128", "isize",

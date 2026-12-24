@@ -35,7 +35,8 @@ fn committed(folder: &Path, file: &str) -> Result<String> {
     Ok(hash.to_owned())
 }
 
-fn hash_of(bytes: &[u8]) -> String {
+/// The SHA-256 of a text, in hexadecimal digits.
+pub fn hash_of(bytes: &[u8]) -> String {
     let hash = Sha256::digest(bytes);
     hash.iter().map(|it| format!("{it:02x}")).collect()
 }

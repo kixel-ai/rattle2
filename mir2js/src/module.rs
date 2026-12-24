@@ -1,0 +1,270 @@
+//! What a crate's package exports, by the signatures that its interface has.
+
+use crate::config::OfVec;
+use crate::describe::{Describer, Description, Function};
+use crate::emit::Emitter;
+use crate::library::Element;
+use crate::shell::{self, Elements, Parameter, Shell};
+use rattle_ir::interface::{self, Interface, Signature, Written};
+use rattle_ir::surface::{STRING, Surface, VEC};
+use rattle_ir::types::{Id, Result, Type};
+use std::collections::BTreeMap;
+
+pub struct Module<'i> {
+    describer: Describer<'i>,
+    pub elements: Elements,
+    /// The shells, by the numbers of the exports that they call.
+    shells: BTreeMap<usize, Shell>,
+    /// How many exports there are.
+    count: usize,
+}
+
+impl<'i> Module<'i> {
+    /// `library` has the elements that the library has functions for.
+    pub fn new(interface: &'i Interface, library: Vec<Id>) -> Self {
+        Module {
+            describer: Describer::new(interface),
+            elements: Elements {
+                crate_name: interface.name.clone(),
+                library,
+                own: BTreeMap::new(),
+            },
+            shells: BTreeMap::new(),
+            count: 0,
+        }
+    }
+
+    /// Exports the functions of a `Vec` of these.
+    pub fn export_vec(
+        &mut self,
+        emitter: &mut Emitter,
+        interface: &Interface,
+        of: &OfVec,
+        element: &Element,
+    ) -> Result<()> {
+        let more = if element.is_copy { &of.copy } else { &of.other };
+        for path in of.any.iter().chain(more) {
+            self.export(emitter, interface, path, None, Some(element))?;
+        }
+        Ok(())
+    }
+
+    /// Exports the function at a path, whose signature is in `interface`. A generic one is of a `Vec`, and is for one element.
+    pub fn export(
+        &mut self,
+        emitter: &mut Emitter,
+        interface: &Interface,
+        path: &str,
+        name: Option<&str>,
+        element: Option<&Element>,
+    ) -> Result<()> {
+        let signature = interface.functions.get(path);
+        let signature =
+            signature.ok_or_else(|| format!("{path} isn't a public function of the crate"))?;
+        check(signature, element.is_some()).map_err(|error| format!("in {path}: {error}"))?;
+        let last = path.rsplit("::").next().unwrap_or(path);
+        let owner = match &signature.owner {
+            Some(it) => Some(Surface::read(&it.ty, None)?),
+            None => None,
+        };
+        let (call, own) = match (&owner, element) {
+            (Some(Surface::Named { name, .. }), None) => {
+                (format!("{name}::{last}"), format!("{name}_{last}"))
+            }
+            (Some(it), _) => {
+                return Err(format!("no translation for a method of `{}`", it.rust()));
+            }
+            (None, Some(it)) => (
+                format!("{last}<{}>", it.name),
+                format!("Vec_{}_{last}", it.js_name),
+            ),
+            (None, None) => (last.to_string(), last.to_string()),
+        };
+        let name = name.map_or(own, str::to_string);
+        let arguments = match element {
+            Some(it) => it.arguments(emitter, path)?,
+            None => Vec::new(),
+        };
+
+        let (own, own_result, vars) =
+            emitter
+                .export(path, &arguments, &name)
+                .map_err(|error| match element {
+                    Some(it) => format!("in what a `Vec<{}>` needs: {error}", it.name),
+                    None => error,
+                })?;
+        let number = self.count;
+        self.count += 1;
+        let read = |written: &Written| match element {
+            Some(it) => filled(written, &it.surface),
+            None => whole(written, |it| Surface::read(it, owner.as_ref())),
+        };
+        let mut surfaces = Vec::new();
+        if let Some(it) = &signature.receiver {
+            let refused = || format!("no translation for its receiver `{}`", it.text);
+            let start = it.text.strip_suffix("self").ok_or_else(refused)?;
+            let written = Written {
+                text: format!("{start}Self"),
+                paths: it.paths.clone(),
+            };
+            surfaces.push(("self_", Surface::read(&written, owner.as_ref())?));
+        }
+        for it in &signature.parameters {
+            surfaces.push((&it.name, read(&it.ty)?));
+        }
+        if surfaces.len() != own.len() {
+            return Err(format!("{path} has {} parameters in its MIR", own.len()));
+        }
+        let within = |error| format!("in {path}: {error}");
+        let (mut given, mut parameters, mut changes) = (Vec::new(), Vec::new(), Vec::new());
+        let mut rest = &vars[..];
+        for (at, ((name, surface), id)) in surfaces.iter().zip(own).enumerate() {
+            if let Surface::Reference { is_mut: true, .. } | Surface::Slice { is_mut: true, .. } =
+                surface
+            {
+                changes.push(at);
+            }
+            let vars;
+            (vars, rest) = rest.split_at(emitter.form(id)?.pointers);
+            let pieces = self.elements.pieces(emitter, surface, id, vars, (0, &[]));
+            given.push(Parameter {
+                name: match *name {
+                    "_" => format!("_{at}"),
+                    name => name.to_string(),
+                },
+                is_slice: matches!(surface, Surface::Slice { .. } | Surface::Str { .. }),
+                id,
+                pieces: pieces.map_err(within)?,
+            });
+            parameters.push(self.describer.number(emitter, surface, id)?);
+        }
+        let result = match &signature.result {
+            Some(it) => read(it)?,
+            None => Surface::Unit,
+        };
+        let gives = self
+            .elements
+            .pieces(emitter, &result, own_result, rest, (0, &[]));
+        let gives = gives.map_err(within)?;
+        let result = self.describer.number(emitter, &result, own_result)?;
+        self.describer.description.functions.push(Function {
+            call,
+            export: name.clone(),
+            parameters,
+            takes: given.iter().map(|it| it.pieces.clone()).collect(),
+            result,
+            gives: gives.clone(),
+            changes,
+        });
+        if given
+            .iter()
+            .map(|it| &it.pieces)
+            .chain([&gives])
+            .any(|it| shell::is_needed(it))
+        {
+            emitter.hide();
+            let shell = Shell {
+                name,
+                path: format!(
+                    "{path}{}",
+                    element.map_or(String::new(), |it| format!("<{}>", it.name))
+                ),
+                docs: signature.docs.clone(),
+                parameters: given,
+                result: own_result,
+                gives,
+                vars,
+            };
+            self.shells.insert(number, shell);
+        }
+        Ok(())
+    }
+
+    /// Writes all of them with the emitter, and gives the text of the shells.
+    pub fn finish(mut self, emitter: &mut Emitter) -> Result<(String, Description)> {
+        for (path, numbers) in std::mem::take(&mut self.describer.drops) {
+            let mut parts = path.rsplit("::").skip(2);
+            let owner = parts
+                .next()
+                .ok_or_else(|| format!("{path} is no destructor of a type"))?;
+            let (parameters, ..) = emitter.export(&path, &[], &format!("{owner}_drop"))?;
+            let is_address =
+                |it: &_| matches!(emitter.types.get(*it), Type::NonNull | Type::RawPointer);
+            if parameters.len() != 1 || !parameters.iter().all(is_address) {
+                return Err(format!("{path} doesn't take just the address of a value"));
+            }
+            for number in numbers {
+                let drops = &mut self.describer.description.drops;
+                drops.insert(number, format!("{owner}_drop"));
+            }
+        }
+        let names = emitter.finish()?;
+        let mut text = String::new();
+        for (number, shell) in &self.shells {
+            let (inner, known) = names.get(*number).ok_or("a shell has no function")?;
+            text += &shell.write(emitter, inner, known)?;
+        }
+        Ok((text, self.describer.description))
+    }
+}
+
+/// A type in the signature of a function of a `Vec`, with this element for its `T`.
+fn filled(written: &Written, element: &Surface) -> Result<Surface> {
+    fn fill(surface: &mut Surface, element: &Surface) {
+        match surface {
+            Surface::Named { name, .. } if name == "T" => *surface = element.clone(),
+            Surface::Vec(it)
+            | Surface::Option(it)
+            | Surface::Slice { element: it, .. }
+            | Surface::Reference { target: it, .. } => fill(it, element),
+            _ => {}
+        }
+    }
+    if let Some(it) = written.paths.iter().find(|it| *it != VEC && *it != STRING) {
+        return Err(format!("no rule for the type {it} in what a `Vec` has"));
+    }
+    let mut surface = whole(written, |it| Surface::parse(&it.text))?;
+    fill(&mut surface, element);
+    Ok(surface)
+}
+
+/// A type in a signature, as `read` gives it. That has no rule for a `&Vec` or a `&String`, since Rust has a slice for either, but
+/// JavaScript has the whole value.
+fn whole(written: &Written, read: impl Fn(&Written) -> Result<Surface>) -> Result<Surface> {
+    match written.text.strip_prefix('&') {
+        Some(it) if it.starts_with("Vec<") || it == "String" => Ok(Surface::Reference {
+            lifetime: None,
+            is_mut: false,
+            target: Box::new(read(&Written {
+                text: it.into(),
+                paths: written.paths.clone(),
+            })?),
+        }),
+        _ => read(written),
+    }
+}
+
+/// Refuses what a caller would have to prove.
+fn check(signature: &Signature, is_of_vec: bool) -> Result<()> {
+    if signature.is_unsafe {
+        return Err("it is `unsafe`".into());
+    }
+    match (&signature.generics[..], is_of_vec) {
+        ([], false) => {}
+        ([it], true) if it == "T" => {}
+        ([], true) => return Err("it isn't generic, and so not for a `Vec` of anything".into()),
+        ([it, ..], _) => {
+            return Err(format!(
+                "no translation for its generic parameter or bound `{it}`"
+            ));
+        }
+    }
+    for clause in &signature.clauses {
+        match clause.as_str() {
+            // Rattle proved that the function keeps to these.
+            "ensures" | "total_if" | "panics_only_if" => {}
+            _ => return Err(format!("it has a `{clause}`, which nothing here checks")),
+        }
+    }
+    interface::refuse_alias(&signature.aliases)
+}

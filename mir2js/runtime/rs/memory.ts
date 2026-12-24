@@ -41,7 +41,7 @@ export function units(bytes: Wide, size: number): number {
 	return count;
 }
 
-function slot(block: Block, i: number): Slot {
+export function slot(block: Block, i: number): Slot {
 	return block[DEBUG ? at(block, i) : i];
 }
 

@@ -14,7 +14,7 @@ use crate::ops::{self, Literal};
 use crate::vars::{Target, Var, Vars};
 use rattle_ir::layout::{Layout, Width};
 use rattle_ir::plant;
-use rattle_ir::syntax::{Callee, Constant, Format, Function, Generic, Int, Term};
+use rattle_ir::syntax::{Callee, Constant, Format, Function, Generic, Int, Projection, Term};
 use rattle_ir::types::{Environment, HEAP, Held, Id, Result, Type, Types, lookup};
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::fmt::Write;
@@ -39,11 +39,51 @@ struct Item {
     is_export: bool,
 }
 
+/// A function for JavaScript to call.
+struct Export {
+    instance: Instance,
+    vars: Vec<Var>,
+    /// Its name there, unless something else calls it for JavaScript.
+    name: Option<String>,
+}
+
+/// What the module of the library has, after which another module can take it from there.
+pub struct Shared {
+    /// By what each is a translation of. Another module has the same MIR, so it can take any of these for its own.
+    functions: HashMap<(Instance, String), String>,
+    known: HashMap<Instance, Rc<Known>>,
+    /// Each with its variable and what that then led to.
+    statics: HashMap<String, (String, Var, String)>,
+    pub constants: String,
+    pub text: String,
+}
+
+impl Shared {
+    /// The names that other modules can take, in order.
+    pub fn names(&self) -> BTreeSet<&str> {
+        let statics = self.statics.values().map(|it| &*it.0);
+        self.functions
+            .values()
+            .map(|it| &**it)
+            .chain(statics)
+            .collect()
+    }
+}
+
+/// Whether the library's translation of a function goes for every module. One of Rattle's `core` is small, and knows more of its
+/// callers in a module of its own.
+fn is_shared(path: &str) -> bool {
+    let crates = ["alloc::", "global::", "heap::", "js_std::", "std::"];
+    crates.iter().any(|it| path.starts_with(it))
+}
+
 pub struct Emitter<'t, 'p> {
     pub types: &'t mut Types<'p>,
     pub vars: Vars,
     /// Whether to check what Rattle proved.
     pub is_debug: bool,
+    /// Whether this is the module that others take functions from.
+    pub is_library: bool,
     forms: Forms,
     /// What each function's pointers lead to, and whether that is all known. It isn't while the function calls itself.
     schemes: HashMap<Instance, (Scheme, bool)>,
@@ -54,6 +94,10 @@ pub struct Emitter<'t, 'p> {
     queue: VecDeque<Item>,
     statics: HashMap<String, (String, Var)>,
     limbs: HashMap<String, String>,
+    exports: Vec<Export>,
+    pub shared: Option<Shared>,
+    /// The names that this module takes from the library's.
+    pub taken: BTreeSet<String>,
     pub names: BTreeSet<String>,
     /// The statics and constants, and then the functions.
     pub constants: String,
@@ -103,6 +147,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
             types,
             vars: Vars::default(),
             is_debug,
+            is_library: false,
             forms: Forms::default(),
             schemes: HashMap::new(),
             flows: HashMap::new(),
@@ -111,6 +156,9 @@ impl<'t, 'p> Emitter<'t, 'p> {
             queue: VecDeque::new(),
             statics: HashMap::new(),
             limbs: HashMap::new(),
+            exports: Vec::new(),
+            shared: None,
+            taken: BTreeSet::new(),
             names: BTreeSet::new(),
             constants: String::new(),
             text: String::new(),
@@ -130,6 +178,29 @@ impl<'t, 'p> Emitter<'t, 'p> {
     pub fn unit(&mut self, ty: Id) -> Result<Option<Unit>> {
         let size = self.layout(ty)?.size;
         Ok(Unit::of(&*self.form(ty)?, size))
+    }
+
+    /// Which parts of a place in a value of this type are the length of a block. The type of a field alone doesn't say so.
+    pub fn lengths(&mut self, ty: Id, projections: &[Projection]) -> Result<Vec<bool>> {
+        let mut ty = ty;
+        let mut lengths = self.form(ty)?.lengths.clone();
+        for it in projections {
+            if let Type::Array(element, _) = *self.types.get(ty) {
+                if let Projection::Field(..) | Projection::Element(_) = it {
+                    ty = element;
+                    lengths = self.form(ty)?.lengths.clone();
+                }
+            } else if let Projection::Field(variant, index) = it {
+                let form = self.form(ty)?;
+                let field = form.fields.get(*variant).and_then(|it| it.get(*index));
+                let field =
+                    field.ok_or_else(|| format!("a place has no field {variant}.{index}"))?;
+                ty = field.ty;
+                let count = self.form(ty)?.parts.len();
+                lengths = lengths[field.part..field.part + count].to_vec();
+            }
+        }
+        Ok(lengths)
     }
 
     pub fn kind(&self, var: Var) -> Kind {
@@ -159,6 +230,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
         let (ty, zero) = match part {
             Part::Leaf(Leaf::Bool) => ("boolean", "false"),
             Part::Leaf(Leaf::Wide(_)) if !is_number => ("rs.Wide", "0"),
+            Part::Leaf(Leaf::Object) => ("rs.Slot", "0"),
             Part::Leaf(_) | Part::Index => ("number", "0"),
             Part::Block(number) => {
                 let var = vars.get(number).ok_or("a pointer leads to nothing known")?;
@@ -279,54 +351,83 @@ impl<'t, 'p> Emitter<'t, 'p> {
         }
     }
 
-    /// The name of a function whose pointers lead to these, which it adds to the output.
-    pub fn function(&mut self, path: &str, arguments: &[Id], vars: &[Var]) -> Result<String> {
-        self.request(path, arguments, vars, None)
+    /// The name of a function whose pointers lead to these, and what it takes and gives. It adds the function to the output,
+    /// unless the library has it.
+    pub fn function(&mut self, instance: &Instance, vars: &[Var]) -> Result<(String, Rc<Known>)> {
+        if let Some(shared) = &self.shared {
+            let key = (instance.clone(), self.vars.key(vars));
+            if let Some(name) = shared.functions.get(&key) {
+                self.taken.insert(name.clone());
+                return Ok((name.clone(), shared.known[instance].clone()));
+            }
+        }
+        let known = self.known(instance)?;
+        Ok((self.request(instance, vars, None)?, known))
     }
 
-    /// Adds a function that other modules can import by this name.
-    pub fn export(&mut self, path: &str, name: &str) -> Result<Scheme> {
-        let scheme = self.scheme(path, &[])?;
+    /// Adds a function that JavaScript can call by this name, itself or through a [shell](crate::shell).
+    pub fn export(&mut self, path: &str, arguments: &[Id], name: &str) -> Result<Scheme> {
+        let scheme = self.scheme(path, arguments)?;
         if !self.names.insert(name.to_string()) {
             return Err(format!("two exports have the name {name}"));
         }
-        self.request(path, &[], &scheme.2, Some(name))?;
+        self.exports.push(Export {
+            instance: (path.to_string(), arguments.to_vec()),
+            vars: scheme.2.clone(),
+            name: Some(name.to_string()),
+        });
         Ok(scheme)
+    }
+
+    /// Has a shell stand for the last export, which JavaScript then can't call itself.
+    pub fn hide(&mut self) {
+        if let Some(it) = self.exports.last_mut() {
+            it.name = None;
+        }
     }
 
     fn request(
         &mut self,
-        path: &str,
-        arguments: &[Id],
+        instance: &Instance,
         vars: &[Var],
         export: Option<&str>,
     ) -> Result<String> {
         // What this caller learns later is no matter of the function.
         let vars = self.vars.copy(vars);
-        let instance = (path.to_string(), arguments.to_vec());
         let key = (instance.clone(), self.vars.key(&vars));
         if let Some(name) = self.functions.get(&key) {
             return Ok(name.clone());
         }
+        let library = if self.is_library { "std" } else { "f" };
         let name = match export {
             Some(name) => name.to_string(),
-            None => format!("f{}_{}", self.functions.len(), short(path)),
+            None => format!("{library}{}_{}", self.functions.len(), short(&instance.0)),
         };
         self.functions.insert(key, name.clone());
         self.queue.push_back(Item {
             name: name.clone(),
-            instance,
+            instance: instance.clone(),
             vars,
             is_export: export.is_some(),
         });
         Ok(name)
     }
 
-    /// Writes all functions that something asked for, after which there can't be another export.
-    pub fn finish(&mut self) -> Result<()> {
-        let exports: Vec<Instance> = self.queue.iter().map(|it| it.instance.clone()).collect();
-        self.known = bounds::find(self, &exports)
+    /// Writes all exports and all that they call, after which there can't be another export. It gives the name of each, in
+    /// order, and what it takes and gives.
+    pub fn finish(&mut self) -> Result<Vec<(String, Rc<Known>)>> {
+        let exports = std::mem::take(&mut self.exports);
+        let instances: Vec<Instance> = exports.iter().map(|it| it.instance.clone()).collect();
+        // Another module can call all that the library shares, with any numbers.
+        let is_library = self.is_library;
+        let is_any = |path: &str| is_library && is_shared(path);
+        self.known = bounds::find(self, &instances, is_any)
             .map_err(|error| format!("in the ranges of integers: {error}"))?;
+        let mut names = Vec::new();
+        for it in &exports {
+            let name = self.request(&it.instance, &it.vars, it.name.as_deref())?;
+            names.push((name, self.known(&it.instance)?));
+        }
         while let Some(item) = self.queue.pop_front() {
             let before = self.vars.key(&item.vars);
             let mut text = String::new();
@@ -338,7 +439,33 @@ impl<'t, 'p> Emitter<'t, 'p> {
             }
             self.text += &text;
         }
-        Ok(())
+        for (path, (_, var, before)) in self.shared.iter().flat_map(|it| &it.statics) {
+            if self.vars.key(&[*var]) != *before {
+                return Err(format!(
+                    "the library doesn't say what the static {path} has"
+                ));
+            }
+        }
+        Ok(names)
+    }
+
+    /// Ends the library's module, and starts another one that can take functions from it.
+    pub fn share(&mut self) {
+        let mut functions = std::mem::take(&mut self.functions);
+        functions.retain(|((path, _), _), _| is_shared(path));
+        let statics = std::mem::take(&mut self.statics).into_iter();
+        self.shared = Some(Shared {
+            functions,
+            known: std::mem::take(&mut self.known),
+            statics: statics
+                .map(|(path, (name, var))| (path, (name, var, self.vars.key(&[var]))))
+                .collect(),
+            constants: std::mem::take(&mut self.constants),
+            text: std::mem::take(&mut self.text),
+        });
+        self.limbs.clear();
+        self.names.clear();
+        self.is_library = false;
     }
 
     /// Finds what the pointers of a function lead to, and writes it if there is an item to write.
@@ -688,6 +815,10 @@ impl<'t, 'p> Emitter<'t, 'p> {
         if let Some((name, var)) = self.statics.get(path) {
             return Ok((name.clone(), *var));
         }
+        if let Some((name, var, _)) = self.shared.as_ref().and_then(|it| it.statics.get(path)) {
+            self.taken.insert(name.clone());
+            return Ok((name.clone(), *var));
+        }
         let item = self.types.program.statics.get(path);
         // An item of Rattle's runtime, such as its arguments, is in no crate, so it has only a number.
         let item = item.ok_or(format!("no translation for the static {path}"))?;
@@ -696,7 +827,8 @@ impl<'t, 'p> Emitter<'t, 'p> {
             let ty = self.types.resolve(item.ty, &environment)?;
             let (slots, vars) = self.initial(&item.initial, &environment)?;
             let var = self.vars.fresh_static();
-            let name = format!("S{}_{}", self.statics.len(), short(path));
+            let library = if self.is_library { "STD" } else { "S" };
+            let name = format!("{library}{}_{}", self.statics.len(), short(path));
             let unit = self.unit(ty)?;
             let array = unit.as_ref().and_then(Unit::leaf).and_then(array_type);
             if let Some(unit) = unit {

@@ -1,5 +1,9 @@
 //! That each construct with no translation is refused, by name. `crates.rs` has what our crates have of them.
 
+mod run;
+
+use mir2js::{Exports, Source};
+
 /// Puts a statement in a function with a few locals, and translates it.
 fn translate(statement: &str) -> Result<(), String> {
     let mir = format!(
@@ -212,7 +216,16 @@ fn what_a_function_asks_of_a_caller() {
         format!("public_fn c::f {{\nparameter x \"u32\"\nresult \"u32\"\n{line}\n}}\n")
     };
     let export = |interface: &str| {
-        mir2js::generate(mir, interface, &["c::f".to_string()], false).map(|_| ())
+        let own = Source {
+            name: "c".into(),
+            mir: mir.into(),
+            interface: interface.into(),
+            exports: Exports {
+                plain: vec!["c::f".into()],
+                ..Exports::default()
+            },
+        };
+        mir2js::generate(run::library(), Some(&own), false).map(|_| ())
     };
     if let Err(error) = export(&with("clause \"ensures\"")) {
         panic!("{error}");

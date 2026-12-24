@@ -92,8 +92,13 @@ fn join_all(all: &mut Vec<Range>, more: &[Range]) {
     }
 }
 
-/// What each function of a program knows, if only others that it has call them, but for these.
-pub fn find(emitter: &mut Emitter, exports: &[Instance]) -> Result<HashMap<Instance, Rc<Known>>> {
+/// What each function of a program knows, if only others that it has call them, but for these and those at any path that
+/// `is_any` says.
+pub fn find(
+    emitter: &mut Emitter,
+    exports: &[Instance],
+    is_any: impl Fn(&str) -> bool,
+) -> Result<HashMap<Instance, Rc<Known>>> {
     let mut bounds = Bounds {
         emitter,
         found: HashMap::new(),
@@ -111,6 +116,13 @@ pub fn find(emitter: &mut Emitter, exports: &[Instance]) -> Result<HashMap<Insta
         let mut found = bounds.walk(&instance, &own, true)?;
         for (callee, ranges) in std::mem::take(&mut found.calls) {
             let is_new = !given.contains_key(&callee);
+            if is_any(&callee.0) {
+                if is_new {
+                    given.insert(callee.clone(), (bounds.any_call(&callee)?, 0));
+                    queue.push_back(callee);
+                }
+                continue;
+            }
             let (all, times) = given.entry(callee.clone()).or_default();
             let mut next = all.clone();
             join_all(
@@ -1049,6 +1061,14 @@ impl Walk<'_, '_, '_, '_> {
                     }
                 } else {
                     self.place(state, place, true)?;
+                    let mut any = any;
+                    if !is_variant {
+                        let ty = self.resolve(place.ty)?;
+                        let lengths = self.bounds.emitter.lengths(ty, &place.projections)?;
+                        for (range, _) in any.iter_mut().zip(lengths).filter(|it| it.1) {
+                            *range = Range::LENGTHS;
+                        }
+                    }
                     self.all_new(state, of, &any)
                 }
             }

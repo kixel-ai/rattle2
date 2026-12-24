@@ -1,0 +1,157 @@
+//! The package that all others import: that it does what Rattle's interpreter did with its MIR, and that a value goes from it into
+//! another package and back.
+
+mod run;
+
+use mir2js::{Exports, Source, generate};
+use std::path::Path;
+use std::process::Command;
+
+fn boundary() -> Source {
+    Source::read(&run::source("boundary")).expect("its proof")
+}
+
+/// A folder with the packages of `boundary`, `packages.ts`, and the bundle that this makes of all.
+#[track_caller]
+fn bundled(folder: &Path, is_debug: bool) {
+    run::packages(Some(&boundary()), is_debug, folder);
+    let program = run::here().join("tests/packages.ts");
+    std::fs::copy(program, folder.join("packages.ts")).expect("a file");
+    run::succeeds(&mut bundle(folder));
+}
+
+fn bundle(folder: &Path) -> Command {
+    let mut command = Command::new("bun");
+    command
+        .current_dir(folder)
+        .args(["build", "--format=esm", "--target=browser"])
+        .args(["--outfile=packages.js", "packages.ts"]);
+    command
+}
+
+/// What `packages.ts` says of itself, in which no check may fail.
+#[track_caller]
+fn passed(seen: &serde_json::Value) {
+    let failed = seen["failed"].as_array().expect("a list");
+    let failed: Vec<_> = failed.iter().filter_map(|it| it.as_str()).collect();
+    assert!(failed.is_empty(), "these are wrong:\n{}", failed.join("\n"));
+    assert!(seen["count"].as_u64() > Some(5), "{seen}");
+}
+
+/// All that the interpreter did with a `Vec` of each element and with a `String`.
+#[test]
+fn agrees_with_the_interpreter() {
+    let folder = tempfile::tempdir().expect("a folder");
+    for is_debug in [false, true] {
+        let folder = folder.path().join(is_debug.to_string());
+        let output = run::packages(None, is_debug, &folder);
+        let module = folder.join(run::LIBRARY);
+        run::check_types(&module, "index.ts");
+        run::refuse_casts(&output.packages[0].files);
+        let left = run::replays(&module, &run::source(run::LIBRARY), &[]);
+        assert_eq!(left, run::Left::default());
+    }
+}
+
+/// A `Vec` and a `String` go between two packages in one bundle, and into JavaScript's own values and back.
+#[test]
+fn between_packages() {
+    for is_debug in [false, true] {
+        let folder = tempfile::tempdir().expect("a folder");
+        bundled(folder.path(), is_debug);
+        run::check_types(folder.path(), "packages.ts");
+        for engine in run::ENGINES {
+            let mut command = Command::new(engine[0]);
+            // Bun has no use for the word that has it run a file.
+            command.args(engine[1..].iter().filter(|it| **it != "run"));
+            let program =
+                "import('./packages.js').then((it) => console.log(JSON.stringify(it.run())))";
+            command.current_dir(folder.path()).args(["-e", program]);
+            passed(&serde_json::from_str(&run::succeeds(&mut command)).expect("JSON"));
+        }
+    }
+}
+
+/// All of the above and each crate's calls once more, in headless Chromium.
+#[test]
+fn in_chromium() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let names = ["js_std", "boundary", "comb", "kuic_base", "spike", "varint"];
+    let (mut first, mut words) = (None, Vec::new());
+    for name in names {
+        let own = (name != run::LIBRARY).then(|| Source::read(&run::source(name)));
+        let own = own.transpose().expect("its proof");
+        let mut output = run::packages(own.as_ref(), false, folder.path());
+        let library = output.packages.swap_remove(0).files;
+        // One is enough for all of them, as each comes with the same.
+        assert!(
+            library == *first.get_or_insert_with(|| library.clone()),
+            "{name}"
+        );
+        let cases = own.map_or(Vec::new(), |it| run::cases(name, &it));
+        words.push([vec![name.to_string()], cases].concat().join(","));
+    }
+    let program = run::here().join("tests/packages.ts");
+    std::fs::copy(program, folder.path().join("packages.ts")).expect("a file");
+    run::succeeds(&mut bundle(folder.path()));
+
+    let mut command = Command::new("node");
+    command
+        .arg("--disable-warning=ExperimentalWarning")
+        .arg(run::here().join("tests/browser.mjs"))
+        .arg(folder.path())
+        .arg(run::here().join("../rattle"))
+        .args(words);
+    let printed = run::succeeds(&mut command);
+    let seen: serde_json::Value = serde_json::from_str(&printed).expect("JSON");
+    assert!(seen["failed"].is_null(), "{seen}");
+    passed(&seen["packages"]);
+    for name in names {
+        run::compared(&seen[name]);
+    }
+}
+
+/// Two crates have to have been proven with the same library, and their packages written with the same one.
+#[test]
+fn another_library_is_refused() {
+    let mut own = boundary();
+    let len = own
+        .mir
+        .find("fn \"alloc::vec::impl-Vec-T-A-2::len\"")
+        .expect("a `len`");
+    let end = len + own.mir[len..].find("    return ").expect("its end");
+    own.mir.insert_str(end, "    _1 = 0:usize\n");
+    let error = generate(run::library(), Some(&own), false).map(|_| ());
+    let error = error.expect_err("the two aren't one program");
+    assert!(
+        error.contains("alloc::vec::impl-Vec-T-A-2::len isn't the same in both programs"),
+        "{error}"
+    );
+
+    let folder = tempfile::tempdir().expect("a folder");
+    bundled(folder.path(), false);
+    run::packages(None, true, folder.path());
+    let output = bundle(folder.path()).output().expect("it starts");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success(),
+        "a package loads with another library"
+    );
+    assert!(errors.contains("No matching export"), "{errors}");
+}
+
+/// A `Vec` that no package has functions for has no use for a caller.
+#[test]
+fn a_vec_that_nobody_has() {
+    let mut own = boundary();
+    own.exports = Exports {
+        plain: vec!["boundary::aliases::logged".into()],
+        ..Exports::default()
+    };
+    let error = generate(run::library(), Some(&own), false).map(|_| ());
+    let error = error.expect_err("nobody has a `Vec` of these");
+    assert_eq!(
+        error,
+        "in boundary::aliases::logged: no package has the functions of a `Vec<(u16, bool)>`"
+    );
+}

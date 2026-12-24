@@ -30,6 +30,15 @@ function approx(v: Limbs): number {
 // bigint wraps it into 64 bits as `BigInt.asUintN` does.
 const bridge = /* @__PURE__ */ new DataView(/* @__PURE__ */ new ArrayBuffer(16));
 
+/** A `bigint` as an integer of this type. One that the type doesn't have throws. */
+export function fromBigInt(value: bigint, bits: number, signed: boolean): Wide {
+	return fitsBig(value, bits, signed) ? one(box(value, bits, signed)) : fail(`${value} isn't an integer of ${bits} bits`);
+}
+
+export function toBigInt(value: Wide): bigint {
+	return typeof value === "number" ? BigInt(value) : exact(value);
+}
+
 /** A wide integer's exact value. */
 function exact(v: Limbs): bigint {
 	// A top limb below 2^31 reads the same in either sign; above it, only a uint32 holds it.

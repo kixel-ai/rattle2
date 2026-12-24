@@ -306,13 +306,16 @@ pub struct Js {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct JsVec {
-    /// The functions for any element. Every other package has these for the elements that are its own types.
+    /// The functions for any element. A package has these for the elements that are its own types.
     #[serde(default)]
     pub any: Vec<String>,
     /// Those for elements that are `Copy`.
     #[serde(default)]
     pub copy: Vec<String>,
-    /// The elements that are `Copy`, which have both.
+    /// Those for elements that aren't, which a crate's own types have too.
+    #[serde(default)]
+    pub other: Vec<String>,
+    /// The elements that are `Copy`.
     #[serde(default)]
     pub copied: Vec<String>,
     /// The other elements.
@@ -323,7 +326,10 @@ pub struct JsVec {
 impl Js {
     /// The functions whose MIR is printed for it alone.
     pub fn functions(&self) -> Vec<String> {
-        let vec = self.vec.any.iter().chain(&self.vec.copy);
+        let JsVec {
+            any, copy, other, ..
+        } = &self.vec;
+        let vec = any.iter().chain(copy).chain(other);
         self.exports.keys().chain(vec).cloned().collect()
     }
 }

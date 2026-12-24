@@ -1,4 +1,4 @@
--- `history::beside` does nothing, and learns that two parts of one state compose.
+-- `beside` does nothing, and learns that two parts of one state compose.
 from RattleGenerated.Prelude use ThisTarget
 mod Beside {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.core.contracts {𝓁} as core
@@ -7,10 +7,10 @@ from Rattle.core.specs.Lemmas.Written use with_clause
 from Rattle.core.specs.Threads.Algebra.Owning {𝓁} use algebra_of, element_definition, its_part
 from Rattle.core.specs.Threads.Algebra.Parts use Composition, IsValid, composed, owned_of
 use Rattle.core.types {𝓁} as core_types
-use Rattle.wait.crate.contracts {𝓁} as contracts
-use Rattle.wait.crate.goals {𝓁} as goals
-use Rattle.wait.crate.src
-from Rattle.wait.specs.History use composition
+use Rattle.history.crate.contracts {𝓁} as contracts
+use Rattle.history.crate.goals {𝓁} as goals
+use Rattle.history.crate.src
+from Rattle.history.specs use composition
 from Prim.Native.Nat use ℕ
 from RattleAssertions.Algebra {𝓁} use Algebra
 from RattleAssertions.Assertion {𝓁} use Resources, ◌∗◌, ◌⊢◌
@@ -82,15 +82,15 @@ mod _ ⦃R : Resources⦄ ⦃S : Setting⦄ where
           ⨾ for_each λ fit. give λ _. fit.1
       by_name (no differ) = forget ⨾ give λ is. absurd (differ is)
 
-  pub history-beside-by_hand : goals.history-beside
-  history-beside-by_hand G B x uses _ _ =
-      let K = known_by G B.callees goals.history-beside-uses uses in
-      let has = use_among G B.callees goals.history-beside-uses uses in
-      implementing src.history-beside [] (goal_contract contracts.history-beside-contract none B x) K refl refl
+  pub beside-by_hand : goals.beside
+  beside-by_hand G B x uses _ _ =
+      let K = known_by G B.callees goals.beside-uses uses in
+      let has = use_among G B.callees goals.beside-uses uses in
+      implementing src.beside [] (goal_contract contracts.beside-contract none B x) K refl refl
         λ g _ _ _ _. do
           let it = has core.algebra-Element-ownership refl
           let Result =
-              ((contracts.history-beside-contract.at_generics S.declarations x).callable.stated g.0.ghost).result
+              ((contracts.beside-contract.at_generics S.declarations x).callable.stated g.0.ghost).result
           let one = left_of g.0.models
           let other = left_of (right_of g.0.models)
           let both = variant 0 [ one, other ]

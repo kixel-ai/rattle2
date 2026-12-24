@@ -1,10 +1,11 @@
 //! Who waits for a source, and for what. This is the part under a source's lock.
 
+ghost { use Rattle.history.specs as history_specs };
 ghost { from Rattle.wait.types use Pending, Ready };
 
-use crate::history::{Ledger, Seen};
 use crate::state::{State, WaitKey};
 use crate::ticket::WokenTicket;
+use history::{Ledger, Seen};
 use std::mem;
 
 #[derive(Drop)]
@@ -20,8 +21,8 @@ pub struct Wait {
     seen_gen: u64,
     key: WaitKey,
     seen: Seen,
-    ghost counts: { specs.CountsTo seen_gen seen.states },
-    ghost unmet: { specs.UnmetAt key seen.states },
+    ghost counts: { specs.CountsTo seen_gen seen.items },
+    ghost unmet: { specs.UnmetAt key seen.items },
 }
 
 /// Whether a poll has to be repeated.
@@ -47,8 +48,8 @@ pub struct WaitTable {
     state: State,
     waiters: Vec<Waiter>,
     ledger: Ledger,
-    ghost counts: { specs.CountsTo generation ledger.states },
-    ghost current: { specs.Ends ledger.states state },
+    ghost counts: { specs.CountsTo generation ledger.items },
+    ghost current: { specs.Ends ledger.items (specs.item_of state) },
     ghost all_unsatisfied: { specs.AllUnsatisfied state waiters },
 }
 
@@ -96,7 +97,7 @@ impl WaitTable {
         ensures waiting { self.new.waiters ≡ specs.waiting_from next self.old.waiters }
         ensures none_lost { specs.NoneLost next self.old.waiters self.new.waiters result }
         ensures none_spurious { specs.NoneSpurious self.old.state next self.old.waiters result }
-        ensures history { self.new.ledger ≡ specs.history.appended self.old.ledger next }
+        ensures history { self.new.ledger ≡ history_specs.appended self.old.ledger (specs.item_of next) }
     {
         self.generation = self.generation.saturating_add(1);
         self.state = next;

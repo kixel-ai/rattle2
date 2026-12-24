@@ -150,6 +150,11 @@ stdlib:
 stdlib32: toolchain
     quest gate --timeout 2h rattle/stdlib32/run.sh
 
+# Rewrite just what the catalog says of these programs, or of all that we translate, from their MIR. Takes a second for each.
+stdlib32-programs *programs:
+    rattle/snek.sh fetch {{ programs }}
+    quest gate python3 -I rattle/stdlib32/reach.py {{ programs }}
+
 # Run another recipe on another host, with our files as they are now, such as `just on azure-x64 bootstrap`.
 on host +recipe:
     rattle/on.sh {{ host }} just {{ recipe }}
@@ -453,7 +458,7 @@ mux-record:
     parity/mux/fetch.sh
     quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- record annexb av1 fmp4 times >.tmp/mux/moq.txt
     mv .tmp/mux/moq.txt rattle/moq_mux_core/moq.txt
-    quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- record write segment remux >.tmp/mux/moq.txt
+    quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- record write segment remux scale init pass stream >.tmp/mux/moq.txt
     mv .tmp/mux/moq.txt rattle/moq_mux_fmp4/moq.txt
     quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- record jitter >.tmp/mux/moq.txt
     mv .tmp/mux/moq.txt rattle/moq_jitter/moq.txt

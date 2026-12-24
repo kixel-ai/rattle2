@@ -4,9 +4,10 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.fanout.crate.given use
     home-impl-Home-copy_bells-given, home-impl-Home-new-given, reader-impl-Reader-from_now-given,
     reader-impl-Reader-from_oldest-given, reader-impl-Reader-next-given, writer-impl-Writer-add-given,
-    writer-impl-Writer-evict_old-given, writer-impl-Writer-retire-given
+    writer-impl-Writer-evict_old-given, writer-impl-Writer-new-given, writer-impl-Writer-retire-given
 from Rattle.fanout.specs use Evicting, Passed, item, place
 from RattleGenerated.Prelude use length, ◌+◌, ◌-◌, ◌≤◌, ◌≡◌, ⊤
+from std.List use []
 from std.Option use some
 
 -- Both locks have the lowest level, and nobody has both.
@@ -39,6 +40,9 @@ reader-impl-Reader-next = record {
         passed : Passed (place old.cursor old.missed old.expired) (place it.cursor it.missed it.expired) it.cursor;
       };
 }
+
+abbrev pub writer-impl-Writer-new {𝓁} : writer-impl-Writer-new-given {𝓁}
+writer-impl-Writer-new = record { new-ledger-ghosts = λ _. record { items = [] } }
 
 abbrev pub writer-impl-Writer-add {𝓁} : writer-impl-Writer-add-given {𝓁}
 writer-impl-Writer-add = record {

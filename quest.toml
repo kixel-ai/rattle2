@@ -130,6 +130,23 @@ paths = [
 after = ["mir"]
 run = "cargo test -p mir2rs -p migrate -p parity -p rattle-ir -p snek"
 
+# That the 32-bit catalog names every program that we translate, and no other.
+[tests.catalog]
+tier = "gate"
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "generated/*/Cargo.toml",
+  "rattle/**/snek.toml",
+  "rattle/snek.sh",
+  "rattle/stdlib32/catalog.txt",
+  "rattle/stdlib32/reach.py",
+  "rust-toolchain.toml",
+  "snek.toml",
+  "snek/**",
+]
+run = "python3 -I rattle/stdlib32/reach.py --check"
+
 # The contracts of the foreign code that `rattle/native_ffi` calls, tried on that code. It has no Rattle in it.
 [tests.native]
 tier = "gate"

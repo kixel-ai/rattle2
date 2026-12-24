@@ -1,12 +1,13 @@
-"""steps.py stdlib | mirtext | corpus
+"""steps.py stdlib | mirtext | interpret | corpus
 
 Runs in the sandbox, and does with Rattle's command line what Rattle's own Bazel rules do (bazel/proofs.bzl). `snek`
 proves our crates with what this makes.
 
-  stdlib   checks the logic and proves the standard library, from Rattle's source in this folder, into /stdlib
-  mirtext  compiles /ours/mirtext, which no proof covers, into /proofs/mirtext
-  corpus   compiles /ours/corpus/join and Rattle's own tests/random, which no proof covers either, into /proofs/join and
-           /proofs/random_program
+  stdlib     checks the logic and proves the standard library, from Rattle's source in this folder, into /stdlib
+  mirtext    compiles /ours/mirtext, which no proof covers, into /proofs/mirtext
+  interpret  does the same with /ours/interpret, into /proofs/interpret
+  corpus     compiles /ours/corpus/join and Rattle's own tests/random, which no proof covers either, into /proofs/join and
+             /proofs/random_program
 
 Modeled on scripts/prove of https://github.com/omnet-systems/rattle-http (MIT).
 """
@@ -292,9 +293,9 @@ def run(pool):
     match sys.argv[1:]:
         case ["stdlib"]:
             make_stdlib(pool)
-        case ["mirtext"]:
-            read = sorted(Path("/ours/mirtext").glob("**/*.rt"))
-            once("mirtext", key_of(read), lambda: make_on_compiler("mirtext", "/ours/mirtext/src/main.rt"))
+        case ["mirtext" | "interpret" as name]:
+            read = sorted(Path(f"/ours/{name}").glob("**/*.rt"))
+            once(name, key_of(read), lambda: make_on_compiler(name, f"/ours/{name}/src/main.rt"))
         case ["corpus"]:
             root = Path("/ours/corpus/join/src/main.rt")
             once("join", key_of([root]), lambda: make_on_compiler("join", root))

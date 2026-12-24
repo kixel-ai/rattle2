@@ -1,0 +1,322 @@
+//! RFC 6716, section 4.1, as `kodecs-opus` has it from libopus's `celt/entdec.c`.
+
+ghost { from native.List use get_elem? };
+
+/// The range is above this between two symbols, and at most 256 times this.
+const BOTTOM: u32 = 0x80_0000;
+
+const TOP: u32 = 0x8000_0000;
+
+/// Reads symbols from the front of a frame and raw bits from its back.
+#[derive(Clone, Copy, Drop)]
+pub struct Decoder<'a> {
+    buf: &'a [u8],
+    /// How many bytes were read from the front.
+    front: usize,
+    /// How many bytes weren't read from the back.
+    back: usize,
+    raw: u32,
+    raw_bits: u32,
+    /// How wide the range is.
+    width: u32,
+    /// How far the input is below the top of the range, minus 1.
+    value: u32,
+    whole_bits: u32,
+    /// The last byte from the front, of which one bit is left.
+    previous: u8,
+    ghost inside: { (front ≤ length buf.now) × (back ≤ length buf.now) },
+    ghost range: { (0x800000 < width) × (width ≤ 0x80000000) × (value < width) },
+    ghost few: { raw_bits ≤ 32 },
+}
+
+/// Where the input is in a range of `total` parts.
+#[derive(Clone, Copy, Drop)]
+pub struct Symbol {
+    total: u32,
+    unit: u32,
+    index: u32,
+    ghost inside: { (index < total) × (total * unit ≤ 0x80000000) },
+}
+
+impl Symbol {
+    /// The part that it is in.
+    #[inline]
+    pub fn index(&self) -> u32
+        ensures { (result ≡ self.now.index) × (result < self.now.total) }
+    {
+        self.index
+    }
+}
+
+impl<'a> Decoder<'a> {
+    pub fn new(buf: &'a [u8]) -> Decoder<'a> {
+        let (first, front) = byte_at(buf, 0);
+        // 7 bits of the first byte, and then 3 bytes more.
+        let it = widened(buf, front, first, 0x80, 127 - (first >> 1) as u32, 9);
+        Decoder {
+            buf,
+            front: it.front,
+            back: buf.len(),
+            raw: 0,
+            raw_bits: 0,
+            width: it.width,
+            value: it.value,
+            whole_bits: it.whole_bits,
+            previous: it.previous,
+        }
+    }
+
+    /// Takes a part of the range, and reads bytes until it is wide enough again.
+    #[inline]
+    fn narrow(&mut self, width: u32, value: u32)
+        requires { (value < width) × (width ≤ 0x80000000) }
+    {
+        self.width = width;
+        self.value = value;
+        if width <= BOTTOM {
+            let it = widened(self.buf, self.front, self.previous, width, value, self.whole_bits);
+            self.width = it.width;
+            self.value = it.value;
+            self.whole_bits = it.whole_bits;
+            self.front = it.front;
+            self.previous = it.previous;
+        }
+    }
+
+    /// Where the next symbol is, if the range is divided into `total` parts. `None` if `total` is 0 or above the range, which
+    /// is always over 2^23.
+    #[inline]
+    pub fn decode(&mut self, total: u32) -> Option<Symbol>
+        ensures same { self.new ≡ self.old }
+        ensures few { (0 < total) × (total ≤ 0x800000) → result ≢ None }
+        ensures of { (it : _) → result ≡ Some it → it.total ≡ total }
+    {
+        if total == 0 || total > self.width {
+            return None;
+        }
+        let unit = self.width / total;
+        Some(Symbol { total, unit, index: total - (self.value / unit + 1).min(total) })
+    }
+
+    /// As [`Decoder::decode`], for 2^`bits` parts.
+    #[inline]
+    pub fn decode_bin(&mut self, bits: u32) -> Option<Symbol> {
+        if bits > 31 { None } else { self.decode(1 << bits) }
+    }
+
+    /// Takes the parts from `start` until `end`, which have to hold the symbol that [`Decoder::decode`] just gave. If they
+    /// don't, it changes nothing and gives `false`.
+    #[inline]
+    pub fn update(&mut self, symbol: Symbol, start: u32, end: u32) -> bool {
+        if start >= end || end > symbol.total {
+            return false;
+        }
+        let skip = symbol.unit * (symbol.total - end);
+        if skip > self.value {
+            return false;
+        }
+        let value = self.value - skip;
+        // The first part has what the division left over too.
+        let width = if start > 0 { symbol.unit * (end - start) } else { self.width - skip };
+        if value >= width {
+            return false;
+        }
+        self.narrow(width, value);
+        true
+    }
+
+    /// A bit that is set with a probability of 2 to the power of -`logp`, and never if `logp` is over 31.
+    #[inline]
+    pub fn bit_logp(&mut self, logp: u32) -> bool {
+        let split = if logp > 31 { 0 } else { self.width >> logp };
+        let bit = self.value < split;
+        if bit { self.narrow(split, self.value) } else { self.narrow(self.width - split, self.value - split) }
+        bit
+    }
+
+    /// Which entry of a table the next symbol is. The table has the parts of 2^`bits` that are after each symbol, so it
+    /// falls and ends in 0. `None` only if no entry is 0.
+    #[inline]
+    pub fn icdf(&mut self, table: &[u8], bits: u32) -> Option<usize>
+        ensures inside { (it : _) → result ≡ Some it → it < length table.now }
+        ensures found { (i : _) → get_elem? table.now i ≡ Some 0 → result ≢ None }
+    {
+        let unit = if bits > 31 { 0 } else { self.width >> bits };
+        let value = self.value;
+        let mut upper = self.width;
+        let mut i = 0;
+        'entries: while i < table.len() {
+            // For a table as above this can't overflow. For any other it is still a part of all numbers of 32 bits.
+            let lower = unit.wrapping_mul(table[i] as u32);
+            if value >= lower {
+                self.narrow((upper - lower).min(TOP), value - lower);
+                return Some(i);
+            }
+            upper = lower;
+            i += 1;
+        }
+        None
+    }
+
+    /// A number below `total`, each as likely. One that is too large counts as the largest. `None` if `total` is below 2.
+    #[inline]
+    pub fn uint(&mut self, total: u32) -> Option<u32>
+        ensures inside { (it : _) → result ≡ Some it → it < total }
+        ensures some { 1 < total → result ≢ None }
+    {
+        if total < 2 {
+            return None;
+        }
+        let last = total - 1;
+        let raw_bits = 24_u32.saturating_sub(last.leading_zeros());
+        let parts = (last >> raw_bits) + 1;
+        let unit = self.width / parts;
+        let from_top = (self.value / unit).min(parts - 1);
+        let high = parts - 1 - from_top;
+        let skip = unit * from_top;
+        self.narrow(if high > 0 { unit } else { self.width - skip }, self.value - skip);
+        Some((high << raw_bits | self.raw(raw_bits)).min(last))
+    }
+
+    /// Up to 25 bits from the back of the frame, lowest first. `None` for more.
+    #[inline]
+    pub fn bits(&mut self, count: u32) -> Option<u32>
+        ensures inside { (it : _) → result ≡ Some it → it < 2 ^ count }
+        ensures some { count ≤ 25 → result ≢ None }
+    {
+        if count > 25 { None } else { Some(self.raw(count)) }
+    }
+
+    #[inline]
+    fn raw(&mut self, count: u32) -> u32
+        requires { count ≤ 25 }
+        ensures { result < 2 ^ count }
+    {
+        if self.raw_bits < count {
+            self.refill();
+        }
+        let value = self.raw % (1 << count);
+        self.raw >>= count;
+        self.raw_bits -= count;
+        self.whole_bits = self.whole_bits.wrapping_add(count);
+        value
+    }
+
+    #[inline(never)]
+    fn refill(&mut self)
+        ensures { 25 ≤ self.new.raw_bits }
+    {
+        'bytes: while self.raw_bits <= 24 {
+            let (byte, back) = byte_before(self.buf, self.back);
+            self.raw |= (byte as u32) << self.raw_bits;
+            self.raw_bits += 8;
+            self.back = back;
+        }
+    }
+
+    /// How many bytes the frame has.
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.buf.len()
+    }
+
+    /// Leaves only the first `len` bytes of the frame.
+    pub fn truncate(&mut self, len: usize) {
+        if len < self.buf.len() {
+            self.back = self.back.saturating_sub(self.buf.len() - len);
+            self.buf = self.buf.split_at(len).0;
+            self.front = self.front.min(len);
+        }
+    }
+
+    /// How wide the range is, which is never 0.
+    #[inline]
+    pub fn range(&self) -> u32
+        ensures { (0x800000 < result) × (result ≤ 0x80000000) }
+    {
+        self.width
+    }
+
+    /// How many bits were read, rounded up. It counts modulo 2^32.
+    #[inline]
+    pub fn tell(&self) -> u32 {
+        self.whole_bits.wrapping_sub(32 - self.width.leading_zeros())
+    }
+
+    /// The same in eighths of a bit.
+    #[inline]
+    pub fn tell_frac(&self) -> u32 {
+        let zeros = self.width.leading_zeros();
+        // The highest 16 bits of the range, of which the first is set.
+        let top = self.width << zeros >> 16;
+        let eighth = (top >> 12) - 8;
+        let fraction = eighth + if top > CORRECTION[eighth as usize] { 1 } else { 0 };
+        self.whole_bits.wrapping_sub(32 - zeros).wrapping_mul(8).wrapping_sub(fraction)
+    }
+
+    /// Counts the whole frame as read, as a silent frame does.
+    pub fn skip_to_end(&mut self) {
+        let bytes = (self.buf.len() & 0xffff_ffff) as u32;
+        self.whole_bits = (32 - self.width.leading_zeros()).wrapping_add(bytes.wrapping_mul(8));
+    }
+}
+
+/// Where the next eighth of a bit starts, as libopus rounds it.
+const CORRECTION: [u32; 8] = [35733, 38967, 42495, 46340, 50535, 55109, 60097, 65535];
+
+/// The byte at `at`, or 0 after the last one, and where the next one is.
+#[inline]
+fn byte_at(buf: &[u8], at: usize) -> (u8, usize)
+    requires { at ≤ length buf.now }
+    ensures inside { result.1 ≤ length buf.now }
+    ensures next { (it : _) → get_elem? buf.now at ≡ Some it → result ≡ (it, at + 1) }
+    ensures end { at ≡ length buf.now → result ≡ (0, at) }
+{
+    if at < buf.len() { (buf[at], at + 1) } else { (0, at) }
+}
+
+/// The byte before `at`, or 0 before the first one, and where it is.
+#[inline]
+fn byte_before(buf: &[u8], at: usize) -> (u8, usize)
+    requires { at ≤ length buf.now }
+    ensures inside { result.1 ≤ length buf.now }
+    ensures next { (it : _) → 0 < at → get_elem? buf.now (at - 1) ≡ Some it → result ≡ (it, at - 1) }
+    ensures end { at ≡ 0 → result ≡ (0, 0) }
+{
+    if at > 0 { (buf[at - 1], at - 1) } else { (0, 0) }
+}
+
+/// What reading from the front changes.
+#[derive(Clone, Copy, Drop)]
+struct Front {
+    front: usize,
+    previous: u8,
+    width: u32,
+    value: u32,
+    whole_bits: u32,
+    ghost range: { (0x800000 < width) × (width ≤ 0x80000000) × (value < width) },
+}
+
+/// Reads bytes until the range is over 2^23.
+#[inline]
+fn widened(buf: &[u8], front: usize, previous: u8, width: u32, value: u32, whole_bits: u32) -> Front
+    requires { (front ≤ length buf.now) × (value < width) × (width ≤ 0x80000000) }
+    ensures { result.front ≤ length buf.now }
+{
+    let mut front = front;
+    let mut previous = previous;
+    let mut width = width;
+    let mut value = value;
+    let mut whole_bits = whole_bits;
+    'bytes: while width <= BOTTOM {
+        let (byte, next) = byte_at(buf, front);
+        // One bit of the byte before, and all but one of this one.
+        let symbol = (previous as u32 * 128 + (byte >> 1) as u32) % 256;
+        value = value * 256 + (255 - symbol);
+        width *= 256;
+        whole_bits = whole_bits.wrapping_add(8);
+        front = next;
+        previous = byte;
+    }
+    Front { front, previous, width, value, whole_bits }
+}

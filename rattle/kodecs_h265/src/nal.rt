@@ -1,6 +1,8 @@
 //! NAL units, and the Annex B streams that they come in.
 
 use crate::error::{ensure, ParseError};
+use rbsp::annex_b::{self, trim};
+use rbsp::escape::unescape;
 
 pub const VPS: u8 = 32;
 pub const SPS: u8 = 33;
@@ -77,16 +79,6 @@ impl<'a> Nalu<'a> {
     }
 }
 
-fn trim(bytes: &[u8]) -> &[u8]
-    ensures { length result.now ≤ length bytes.now }
-{
-    let mut end = bytes.len();
-    'zeros: while end > 0 && bytes[end - 1] == 0 {
-        end -= 1;
-    }
-    bytes.split_at(end).0
-}
-
 /// The units of an Annex B stream.
 #[derive(Clone, Copy, Drop)]
 pub struct Units<'a> {
@@ -112,75 +104,16 @@ impl<'a> Units<'a> {
             (nalu : _) → result ≡ Ok (Some nalu) → length self.new.rest.now < length self.old.rest.now
         }
     {
-        'units: while let Some(unit) = self.split(max_bytes)? {
+        'units: loop {
+            let bytes = self.rest;
+            self.rest = &[];
+            let Some((unit, rest)) = annex_b::split(bytes, max_bytes)? else { return Ok(None) };
+            self.rest = rest;
             if let Ok(nalu) = Nalu::new(unit, max_bytes) {
                 return Ok(Some(nalu));
             }
         }
-        Ok(None)
     }
-
-    fn split(&mut self, max_bytes: usize) -> Result<Option<&'a [u8]>, ParseError>
-        ensures shorter {
-            (unit : _) → result ≡ Ok (Some unit) → length self.new.rest.now < length self.old.rest.now
-        }
-    {
-        let bytes = self.rest;
-        self.rest = &[];
-        let Some(start) = start_code(bytes, max_bytes)? else { return Ok(None) };
-        let body = bytes.split_at(start + 3).1;
-        let next = start_code(body, max_bytes - start)?.unwrap_or(body.len());
-        let (unit, rest) = body.split_at(next);
-        self.rest = rest;
-        Ok(Some(trim(unit)))
-    }
-}
-
-/// Where the first start code is, if there are at most `max_bytes` before it.
-fn start_code(bytes: &[u8], max_bytes: usize) -> Result<Option<usize>, ParseError>
-    ensures inside {
-        (at : _) → result ≡ Ok (Some at) → (at + 3 ≤ length bytes.now) × (at ≤ max_bytes)
-    }
-{
-    let mut at = 0;
-    'bytes: while bytes.len() - at >= 3 {
-        if bytes[at] == 0 && bytes[at + 1] == 0 && bytes[at + 2] == 1 {
-            return Ok(Some(at));
-        }
-        if at == max_bytes {
-            return Err(ParseError::Budget);
-        }
-        at += 1;
-    }
-    if bytes.len() > max_bytes { Err(ParseError::Budget) } else { Ok(None) }
-}
-
-/// The payload without the bytes that keep start codes out of it, up to the first place that is wrong, and whether there
-/// is none.
-pub fn unescape(payload: &[u8]) -> (Vec<u8>, bool)
-    ensures { length result.0 ≤ length payload.now }
-{
-    let mut out = Vec::with_capacity(payload.len());
-    // How many zeros end `out`, up to 2.
-    let mut zeros: u32 = 0;
-    let mut i = 0;
-    'bytes: while i < payload.len() {
-        let byte = payload[i];
-        if zeros == 2 && byte < 3 {
-            return (out, false);
-        }
-        if zeros == 2 && byte == 3 {
-            if i + 1 < payload.len() && payload[i + 1] > 3 {
-                return (out, false);
-            }
-            zeros = 0;
-        } else {
-            out.push(byte);
-            zeros = if byte != 0 { 0 } else if zeros < 2 { zeros + 1 } else { 2 };
-        }
-        i += 1;
-    }
-    (out, true)
 }
 
 /// The payload of a unit that has to be right to its end.

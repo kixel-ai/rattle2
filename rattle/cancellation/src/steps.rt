@@ -1,0 +1,104 @@
+//! The receiver as steps for one owner, with no IO and no future. It borrows the store for one step at a time.
+
+use crate::pieces::keep;
+use crate::stream::{End, Stream};
+use slab::store::{SliceRef, StreamSlab};
+
+#[derive(Clone, Copy)]
+pub enum Step {
+    /// It took all of the bytes, and wants more.
+    More,
+    /// It wants nothing more: the frame is whole, or never will be.
+    Over,
+}
+
+/// A frame that is on its way. It is linear, so whoever stops early has to `end` it too.
+pub struct Receiver {
+    need: u32,
+    have: u32,
+    piece: Option<SliceRef>,
+    ghost fits: { have ≤ need },
+}
+
+/// What is left of a receiver: the frame if it is whole, and what its stream has to be told.
+pub struct Ended {
+    pub piece: Option<SliceRef>,
+    pub end: End,
+}
+
+impl Receiver {
+    #[total]
+    pub fn new(need: u32) -> Receiver
+        ensures { (result.need ≡ need) × (result.have ≡ 0) × (result.piece ≡ None) }
+    {
+        Receiver { need, have: 0, piece: None }
+    }
+
+    #[total]
+    pub fn wants(&self) -> u32
+        ensures { self.now.have + result ≡ self.now.need }
+    {
+        self.need - self.have
+    }
+
+    #[total]
+    pub fn push(&mut self, store: &mut StreamSlab, bytes: &[u8]) -> Step
+        ensures keeps {
+            (first : _) (got : List ℕ) → specs.Holds first self.old.piece store.old.slabs got
+            → specs.Holds first self.new.piece store.new.slabs (got ++ take (self.new.have - self.old.have) bytes.now)
+        }
+        ensures count { self.old.have ≤ self.new.have × self.new.have ≤ self.old.have + length bytes.now }
+        ensures need { self.new.need ≡ self.old.need }
+        ensures progress {
+            result ≡ types.steps-Step.More
+            → (self.new.have ≡ self.old.have + length bytes.now) × (0 < length bytes.now) × (self.new.have < self.new.need)
+        }
+    {
+        if bytes.is_empty() || bytes.len() > self.wants() as usize {
+            return Step::Over;
+        }
+        let count = keep(store, &mut self.piece, bytes);
+        self.have += count;
+        if (count as usize) < bytes.len() || self.have == self.need { Step::Over } else { Step::More }
+    }
+
+    /// Ends it at any time. Unless the frame is whole, its slab gets the bytes back.
+    #[total]
+    pub fn end(self, store: &mut StreamSlab) -> Ended
+        ensures { specs.Ends self.need self.have self.piece store.old.slabs result.piece result.end store.new.slabs }
+        ensures early { (self.have < self.need) ⊎ (self.piece ≡ None) → result.end ≡ types.stream-End.Stopped }
+    {
+        let Receiver { need, have, piece } = self;
+        let Some(piece) = piece else { return Ended { piece: None, end: End::Stopped } };
+        if have == need {
+            return Ended { piece: Some(piece), end: End::Read };
+        }
+        store.release(piece);
+        Ended { piece: None, end: End::Stopped }
+    }
+}
+
+/// Receives a frame, but stops once it had to wait so often. `None` if it did.
+#[total]
+pub fn receive_for(waits: u32, store: &mut StreamSlab, stream: &mut Stream<'_>, need: u32) -> Option<Option<SliceRef>>
+    ensures { specs.Outcome need store.old.slabs stream.old result store.new.slabs stream.new }
+    ensures progress { specs.left stream.old < waits → result ≢ None }
+{
+    let mut receiver = Receiver::new(need);
+    let mut waits = waits;
+    'reads: while waits > 0 {
+        match stream.read(receiver.wants() as usize) {
+            None => waits -= 1,
+            Some(bytes) => {
+                if let Step::Over = receiver.push(store, bytes) {
+                    let Ended { piece, end } = receiver.end(store);
+                    stream.close(end);
+                    return Some(piece);
+                }
+            }
+        }
+    }
+    let Ended { piece: _, end } = receiver.end(store);
+    stream.close(end);
+    None
+}

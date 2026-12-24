@@ -1,0 +1,275 @@
+//! Which of a catalog's tracks a player can choose, and what each is.
+
+use std::collections::BTreeMap;
+use std::num::MaybeNan;
+
+use kixel_net::Path;
+
+use crate::names::{Packaging, Role, is_text_codec};
+use crate::numbers;
+
+/// The most bytes of a catalog as JSON.
+pub const MAX_BYTES: usize = 1024 * 1024;
+
+/// The most tracks with a role, without a whole MPEG-2 multiplex, which carries the others.
+pub const MAX_RENDITIONS: usize = 256;
+
+/// Why a catalog is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reason {
+    /// Two entries of `initDataList` have one identifier.
+    DuplicateEntry,
+    /// The tracks' init data is over [`MAX_INIT_BYTES`](crate::inits::MAX_INIT_BYTES) in all.
+    TooMuchInit,
+    /// `initRef` names no entry.
+    MissingEntry,
+    /// `initRef` names an entry that isn't inline.
+    UnknownEntry,
+    /// `initData` isn't what `initRef` leads to.
+    Conflict,
+    /// The namespace isn't a path, or no reference from the catalog's broadcast leads there.
+    Namespace,
+    /// A CMAF track has no init data.
+    MissingInit,
+    /// A track to play has no codec.
+    MissingCodec,
+    /// An audio track says no sample rate or channels, and nothing else does.
+    MissingAudio,
+    /// A size, a frame rate, a sample rate or a number of channels that can't be.
+    InvalidNumber,
+}
+
+/// Why a catalog is refused, and which entry or track is at fault.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Refused {
+    /// Which rule it broke.
+    pub reason: Reason,
+    /// The index of the entry for [`Reason::DuplicateEntry`], and of the track otherwise.
+    pub at: usize,
+}
+
+/// What a track says that decides what it is.
+#[derive(Clone, Drop)]
+pub struct Track {
+    /// Its name.
+    pub name: String,
+    /// Its broadcast from the root, or the catalog's own.
+    pub namespace: Option<String>,
+    /// Its packaging.
+    pub packaging: String,
+    /// Its role.
+    pub role: Option<String>,
+    /// Its codec.
+    pub codec: Option<String>,
+    /// Whether it has init data.
+    pub has_init: bool,
+    /// Its width, for video.
+    pub width: Option<u32>,
+    /// Its height, for video.
+    pub height: Option<u32>,
+    /// Its frames in a second, for video.
+    pub framerate: Option<MaybeNan<f64>>,
+    /// Its sample rate, for audio.
+    pub samplerate: Option<u32>,
+    /// Its channels, for audio, which may be a layout such as `5.1`.
+    pub channel_config: Option<String>,
+    /// The sample rate and channels that its init data gives, which only [`audio`](crate::numbers::audio) asks for.
+    pub derived: Option<(u32, u32)>,
+    /// Its longest group in milliseconds, as [`write_group`](crate::numbers::write_group) rounds it.
+    pub group: Option<u64>,
+}
+
+/// What a player takes a track for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Pictures.
+    Video,
+    /// Sound.
+    Audio,
+    /// Text, also in a packaging that moq has no container for.
+    Text,
+}
+
+/// A track that a player can choose.
+#[derive(Clone, Drop)]
+pub struct Listed {
+    /// What it is.
+    pub kind: Kind,
+    /// How its frames are packaged.
+    pub packaging: Packaging,
+    /// Its broadcast as a reference from the catalog's, or the catalog's own.
+    pub broadcast: Option<String>,
+    /// A video's frames in a second.
+    pub framerate: Option<MaybeNan<f64>>,
+    /// An audio's sample rate and channels.
+    pub audio: Option<(u32, u32)>,
+    /// Its longest group in milliseconds, as [`write_group`](crate::numbers::write_group) rounds it.
+    pub group: Option<u64>,
+}
+
+/// What a catalog means.
+#[derive(Clone, Drop)]
+pub struct Catalog {
+    /// What each track is, or `None` if a player leaves it out.
+    pub tracks: Vec<Option<Listed>>,
+    /// How often a player can join, in milliseconds, if the tracks say.
+    pub join_interval: Option<u64>,
+}
+
+/// Whether a catalog's JSON is short enough to read or write.
+pub fn fits(bytes: usize) -> bool
+    ensures { result ≡ leb bytes types.tracks-MAX_BYTES }
+{
+    bytes <= MAX_BYTES
+}
+
+/// Whether there are few enough tracks with a role, given for each track whether it has one and its packaging.
+pub fn renditions_fit(tracks: Vec<(bool, Packaging)>) -> bool
+    ensures { result ≡ leb (specs.renditions tracks) types.tracks-MAX_RENDITIONS }
+{
+    let mut left = MAX_RENDITIONS;
+    'tracks: for (has_role, packaging) in tracks {
+        if has_role && packaging != Packaging::Mpeg2ts {
+            if left == 0 {
+                return false;
+            }
+            left -= 1;
+        }
+    }
+    true
+}
+
+/// Whether a namespace is the catalog's own broadcast. A publisher may say all of its own path, of which a subscriber below
+/// some root sees only the end.
+fn names_catalog(namespace: &Path, base: &Path) -> bool {
+    if namespace.as_str() == base.as_str() {
+        return true;
+    }
+    let mut above: Vec<&str> = namespace.parts().collect();
+    let below: Vec<&str> = base.parts().collect();
+    if below.is_empty() || above.len() < below.len() {
+        return false;
+    }
+    let mut below = below;
+    while let Some(part) = below.pop() {
+        if above.pop() != Some(part) {
+            return false;
+        }
+    }
+    true
+}
+
+/// A namespace as a reference from the catalog's broadcast, or `None` for that itself.
+pub fn place(namespace: &str, base: &str) -> Result<Option<String>, Reason> {
+    let Ok(target) = Path::new(namespace) else {
+        return Err(Reason::Namespace);
+    };
+    let Ok(base) = Path::new(base) else {
+        return Err(Reason::Namespace);
+    };
+    if names_catalog(&target, &base) {
+        return Ok(None);
+    }
+    match target.relative(&base) {
+        Some(reference) => Ok(Some(reference.as_str().to_string())),
+        None => Err(Reason::Namespace),
+    }
+}
+
+/// What a track is by its role, codec and packaging, or `None` if a player leaves it out.
+fn kind(track: &Track, packaging: Packaging) -> Option<Kind>
+    ensures { result ≡ specs.kind track.now packaging }
+{
+    let Some(role) = &track.role else {
+        return None;
+    };
+    match Role::parse(role) {
+        Role::Video => if packaging.is_container() { Some(Kind::Video) } else { None },
+        Role::Audio => if packaging.is_container() { Some(Kind::Audio) } else { None },
+        Role::Caption | Role::Subtitle => Some(Kind::Text),
+        Role::AudioDescription | Role::SignLanguage => None,
+        Role::Unknown => match &track.codec {
+            Some(codec) if is_text_codec(codec) => Some(Kind::Text),
+            _ => None,
+        },
+    }
+}
+
+/// What a track is, whatever other tracks there are.
+fn read(track: &Track, base: &str) -> Result<Option<Listed>, Reason>
+    ensures { (it : _) → result ≡ Ok it → specs.Shows track.now it }
+{
+    let broadcast = match &track.namespace {
+        Some(namespace) => place(namespace, base)?,
+        None => None,
+    };
+    let packaging = Packaging::parse(&track.packaging);
+    let Some(kind) = kind(track, packaging) else {
+        return Ok(None);
+    };
+    if packaging == Packaging::Cmaf && !track.has_init {
+        return Err(Reason::MissingInit);
+    }
+    // Text that moq has no container for is listed all the same, so that a gateway doesn't lose it without saying so.
+    if packaging.is_container() && track.codec.is_none() {
+        return Err(Reason::MissingCodec);
+    }
+    let (framerate, audio) = match kind {
+        Kind::Video => (numbers::video(track.width, track.height, track.framerate)?, None),
+        Kind::Audio => (None, Some(numbers::audio(track.samplerate, track.channel_config.as_deref(), track.derived)?)),
+        Kind::Text => (None, None),
+    };
+    Ok(Some(Listed { kind, packaging, broadcast, framerate, audio, group: track.group }))
+}
+
+/// What a catalog's tracks are. A name is the last track that has it, whatever that is, so of two tracks with one name at
+/// most the last is listed. Any track that can't be read refuses the whole catalog.
+///
+/// The caller leaves out a whole MPEG-2 multiplex, and gives the path of the catalog's broadcast.
+pub fn list(tracks: Vec<Track>, base: &str) -> Result<Catalog, Refused>
+    ensures each { (it : _) → result ≡ Ok it → specs.Lists tracks it.tracks }
+    ensures one {
+        (it : _) → result ≡ Ok it → (i j : ℕ) (x y : _)
+            → specs.IsListed tracks it.tracks i x → specs.IsListed tracks it.tracks j y → x.name ≡ y.name → i ≡ j
+    }
+    ensures interval { (it : _) → result ≡ Ok it → it.join_interval ≡ specs.join_interval it.tracks }
+{
+    let mut last: BTreeMap<&str, usize> = BTreeMap::new();
+    'names: for at in 0..tracks.len() {
+        last.insert(tracks[at].name.as_str(), at);
+    }
+    let mut listed: Vec<Option<Listed>> = Vec::new();
+    'tracks: for at in 0..tracks.len() {
+        let track = &tracks[at];
+        let it = match read(track, base) {
+            Ok(it) => it,
+            Err(reason) => return Err(Refused { reason, at }),
+        };
+        let is_last = match last.get(track.name.as_str()) {
+            Some(last) => *last == at,
+            None => false,
+        };
+        listed.push(if is_last { it } else { None });
+    }
+    let join_interval = join_interval(&listed);
+    Ok(Catalog { tracks: listed, join_interval })
+}
+
+/// How often a player can join, in milliseconds: the longest group of all audio and video, once each says one above 0.
+fn join_interval(listed: &[Option<Listed>]) -> Option<u64>
+    ensures { result ≡ specs.join_interval listed.now }
+{
+    let mut longest: u64 = 0;
+    'listed: for it in listed {
+        let Some(it) = it else { continue };
+        if it.kind == Kind::Text {
+            continue;
+        }
+        let Some(group) = it.group else { return None };
+        if group == 0 {
+            return None;
+        }
+        longest = longest.max(group);
+    }
+    if longest == 0 { None } else { Some(longest) }
+}

@@ -154,6 +154,10 @@ fn a_waker_may_use_the_queue() {
 #[expect(dead_code, reason = "only its drop does something")]
 struct Holds(Mutex<Option<PriorityHandle>>);
 
+#[expect(
+    clippy::manual_noop_waker,
+    reason = "what counts is what it holds, which goes with it"
+)]
 impl Wake for Holds {
     fn wake(self: Arc<Self>) {}
 }

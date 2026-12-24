@@ -36,6 +36,11 @@ fn a_crate_is_its_four_folders() {
             ("src/lib.rt", Digest::of(b"fn f() {}"))
         ]
     );
+    assert!(!found.is_foreign);
+    let foreign = repo.root.join("rattle/a/src/foreign.rt");
+    fs::write(foreign, "unsafe extern \"C\" {}").unwrap();
+    let found = repo.read(&repo.root.join("rattle/a"), &store).unwrap();
+    assert!(found.is_foreign);
 }
 
 #[test]
@@ -102,4 +107,20 @@ fn a_file_replaces_a_link_and_follows_none() {
     );
     place(&link, |_| bail!("no")).unwrap_err();
     assert_eq!(fs::read(&link).unwrap(), b"new");
+}
+
+#[test]
+fn a_foreign_declaration_is_seen() {
+    for it in [
+        "unsafe extern \"C\" {",
+        "extern\n\"Rust\" {}",
+        "extern {",
+        "extern /* a comment */ \"C\" {",
+        "extern \"Rattle\" {} extern \"C\" fn f() {}",
+    ] {
+        assert!(declares_foreign(it.as_bytes()), "{it}");
+    }
+    for it in ["unsafe extern \"Rattle\" {", "external \"C\"", "fn f() {}"] {
+        assert!(!declares_foreign(it.as_bytes()), "{it}");
+    }
 }

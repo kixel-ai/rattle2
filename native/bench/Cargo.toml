@@ -1,0 +1,32 @@
+# Not a member of the root's workspace: it needs what `rattle/native_bench.sh` has Rattle write, and `just ci` has no Rattle.
+[workspace]
+members = ["image"]
+resolver = "3"
+
+[package]
+name = "native-bench"
+description = "What calls across the boundary between native Rattle and foreign code cost"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+libloading = "0.9"
+
+[build-dependencies]
+cc = "1"
+
+[dev-dependencies]
+quinn-udp = "0.6"
+rattle-native = { path = ".." }
+swole = "=0.2.0"
+
+[[bench]]
+name = "native"
+harness = false
+
+[profile.release]
+strip = "symbols"
+
+[profile.bench]
+strip = "none"

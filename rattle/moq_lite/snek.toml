@@ -1,4 +1,4 @@
-deps = ["kixel_net", "moq_coding", "moq_ietf"]
+deps = ["kixel_net", "moq_coding", "moq_framing", "moq_ietf"]
 
 # What it is a port of.
 [oracle.files."moq.net"]
@@ -24,4 +24,3 @@ deps = ["kixel_net", "moq_coding", "moq_ietf"]
 "rs/moq-net/src/lite/track.rs" = "94e5f28515dbcc717b97c79ed8ff8a546f7c2e6c"
 "rs/moq-net/src/lite/tracks.rs" = "c62d4322260c4bb46a38ae823363240b7fe2325e"
 "rs/moq-net/src/lite/version.rs" = "238f1aa8b2aea16ba7ab647c9a282693f3e6945e"
-"rs/moq-net/src/setup.rs" = "7d3eb2b1084c177444ec3717803d9851e1098d01"

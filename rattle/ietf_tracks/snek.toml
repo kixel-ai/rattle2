@@ -1,6 +1,7 @@
 deps = [
   "kio",
   "moq_coding",
+  "moq_framing",
   "moq_ietf",
   "moq_lite",
   "track_ledger",

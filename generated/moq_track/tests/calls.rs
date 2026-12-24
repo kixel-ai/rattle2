@@ -8,7 +8,6 @@ extern crate moq_track as script;
 
 #[path = "../../../rattle/moq_track/src/calls.rt"]
 #[rustfmt::skip]
-#[expect(unused_must_use, reason = "it only records them")]
 mod calls;
 
 #[test]

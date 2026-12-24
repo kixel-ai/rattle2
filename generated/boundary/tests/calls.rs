@@ -17,6 +17,7 @@ use boundary::{Column, count_if, deposit, first_digit, mask, remaining, reverse}
 #[path = "../../../rattle/boundary/src/calls.rt"]
 #[rustfmt::skip]
 #[expect(unused_must_use, reason = "it only records them")]
+#[expect(clippy::useless_conversion, clippy::vec_init_then_push, reason = "the file is Rattle too")]
 mod calls;
 
 #[test]

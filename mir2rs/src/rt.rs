@@ -316,6 +316,20 @@ pub unsafe fn non_null(it: *mut u8) -> *mut u8 {
     it
 }
 
+/// The same for one that becomes a value's field, which LLVM would test for null, since that is how `None` is stored. On a
+/// 32-bit target [`must`] would only add a test of its own, so this does nothing there.
+///
+/// # Safety
+/// See [`must`].
+#[inline(always)]
+pub unsafe fn non_null_field(it: *mut u8) -> *mut u8 {
+    #[cfg(target_pointer_width = "64")]
+    // SAFETY: the caller promises it.
+    return unsafe { non_null(it) };
+    #[cfg(not(target_pointer_width = "64"))]
+    it
+}
+
 /// Where a `u128`, or an array of them, lies in memory. Rattle aligns one to 16 bytes on each target, and Rust to 8 on
 /// 32-bit ARM. A field has an empty array of these before it, which moves it to where Rattle has it.
 #[derive(Clone, Copy)]

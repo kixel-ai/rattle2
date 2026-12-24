@@ -1,0 +1,528 @@
+use super::passes::{DECIDING, cargo_configs, settings};
+use super::*;
+use snek::testing::cargo::{Built, Message};
+use std::fs;
+use std::time::{Duration, Instant};
+use tempfile::TempDir;
+
+/// A checkout with the crate `low`, whose Rust `mir2rs` would write, and `app`, which uses it.
+fn checkout() -> (TempDir, PathBuf) {
+    let folder = TempDir::new().unwrap();
+    let root = fs::canonicalize(folder.path()).unwrap().join("checkout");
+    let package = |name: &str, more: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2024\"\n{more}")
+    };
+    let zeros = "0".repeat(64);
+    let snek = format!(
+        "targets = [\"host\"]\nrepository = \"a/b\"\n[rattle]\ncommit = \"{}\"\ncompiler = \"{zeros}\"\n\
+         [rattle.stdlib]\nrelease = \"r\"\nsha256 = \"{zeros}\"\n[upstream]\n",
+        "0".repeat(40)
+    );
+    let lock = "version = 4\n[[package]]\nname = \"app\"\nversion = \"0.0.0\"\ndependencies = [\"low\"]\n\
+                [[package]]\nname = \"low\"\nversion = \"0.0.0\"\n";
+    for (path, text) in [
+        (
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"app\", \"generated/low\"]\nexclude = [\".tmp\"]\nresolver = \"3\"\n[workspace.dependencies]\n",
+        ),
+        ("Cargo.lock", lock),
+        ("snek.toml", &snek),
+        (
+            "app/Cargo.toml",
+            &package(
+                "app",
+                "[dependencies]\nlow = { path = \"../generated/low\" }\n",
+            ),
+        ),
+        ("app/src/lib.rs", ""),
+        ("app/tests/app.rs", ""),
+        ("generated/build.rs", ""),
+        ("generated/lib.rs", ""),
+        ("generated/low/Cargo.toml", &package("low", "")),
+        ("generated/low/src/lib.rs", ""),
+        ("mir2rs/Cargo.toml", ""),
+        ("mir2rs/src/config.rs", ""),
+        ("mir2rs/src/lib.rs", ""),
+        ("rattle-ir/src/proof.rs", ""),
+        ("rattle/low/snek.toml", "[rs]\nexports = []\n"),
+        ("rattle/low/mir/calls.txt", "1"),
+        ("README.md", ""),
+    ] {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    let git = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&root)
+        .status();
+    assert!(git.unwrap().success());
+    (folder, root)
+}
+
+/// As if `mir2rs` wrote this for `low`.
+fn written(text: &str) -> Written {
+    let digests = [("low".to_owned(), Digest::of(text.as_bytes()))].into();
+    Written {
+        digests,
+        ..Written::default()
+    }
+}
+
+struct Keys {
+    processes: std::sync::Arc<Processes>,
+    root: PathBuf,
+    home: PathBuf,
+    rustc: &'static str,
+    rust: &'static str,
+    target: Target,
+}
+
+impl Keys {
+    fn passes(&self, checkout: &Checkout) -> Passes {
+        let folder = self.home.join("passes");
+        Passes::new(
+            folder,
+            false,
+            checkout,
+            &self.processes,
+            self.rustc,
+            Vec::new(),
+        )
+        .unwrap()
+    }
+
+    fn open(&self) -> Checkout {
+        Checkout::open(
+            Repo {
+                root: self.root.clone(),
+            },
+            &self.processes,
+        )
+        .unwrap()
+    }
+
+    fn of(&self, name: &str) -> Digest {
+        let checkout = self.open();
+        let passes = self.passes(&checkout);
+        let how = passes.of_target(&self.target);
+        passes
+            .of_crate(&checkout, name, &written(self.rust), &how, &[])
+            .unwrap()
+    }
+}
+
+fn target(name: &str) -> Target {
+    let host = Host {
+        arch: "x86_64",
+        os: "linux",
+        triple: "x86_64-unknown-linux-gnu".to_owned(),
+    };
+    named(&host, name).unwrap()
+}
+
+fn processes(more: &[(&str, &Path)]) -> std::sync::Arc<Processes> {
+    let mut environment = inherited();
+    environment.extend(more.iter().map(|it| (it.0.into(), it.1.into())));
+    Processes::new(environment, || {}).unwrap()
+}
+
+/// A key that lacks something takes a pass that never was, which no other test would see.
+#[test]
+fn all_that_a_test_depends_on_is_in_its_key() {
+    let (folder, root) = checkout();
+    let home = folder.path().join("home");
+    let mut keys = Keys {
+        processes: processes(&[("CARGO_HOME", &home)]),
+        root: root.clone(),
+        home: home.clone(),
+        rustc: "rustc 1",
+        rust: "fn f() {}",
+        target: target("debug"),
+    };
+    let (mut app, low) = (keys.of("app"), keys.of("low"));
+    assert_eq!(
+        (keys.of("app"), keys.of("low")),
+        (app, low),
+        "nothing changed"
+    );
+    assert_ne!(app, low);
+    // What neither reads.
+    for file in ["README.md", "mir2rs/src/lib.rs", "app/run.sh"] {
+        fs::write(root.join(file), "changed").unwrap();
+        assert_eq!(keys.of("app"), app, "{file}");
+    }
+    let mut changed = |keys: &Keys, what: &str| {
+        let now = keys.of("app");
+        assert_ne!(now, app, "{what}");
+        app = now;
+    };
+    for file in [
+        "app/src/lib.rs",
+        "app/tests/app.rs",
+        "app/src/new.rs",
+        "generated/low/src/lib.rs",
+        "generated/build.rs",
+        "rattle/low/mir/calls.txt",
+    ] {
+        fs::write(root.join(file), "// changed").unwrap();
+        changed(&keys, file);
+    }
+    fs::rename(root.join("app/src/new.rs"), root.join("app/src/other.rs")).unwrap();
+    changed(&keys, "a file's name");
+    let manifest = fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    fs::write(
+        root.join("Cargo.toml"),
+        manifest + "[profile.dev]\nopt-level = 1\n",
+    )
+    .unwrap();
+    changed(&keys, "a profile");
+    fs::create_dir_all(&home).unwrap();
+    fs::write(home.join("config.toml"), "[build]\n").unwrap();
+    changed(&keys, "Cargo's settings");
+    keys.rustc = "rustc 2";
+    changed(&keys, "rustc");
+    keys.rust = "fn g() {}";
+    changed(&keys, "what mir2rs writes");
+    for name in ["release", "asan"] {
+        keys.target = target(name);
+        changed(&keys, name);
+    }
+    keys.processes = processes(&[("CARGO_HOME", &home), ("RUSTFLAGS", Path::new("-O"))]);
+    changed(&keys, "a variable");
+    // The tools count by where they are, which in Nix has their hash.
+    let tools = folder.path().join("tools");
+    fs::create_dir(&tools).unwrap();
+    std::os::unix::fs::symlink("/bin/sh", tools.join("wasmtime")).unwrap();
+    let path = std::env::var_os("PATH").unwrap();
+    let all = std::env::join_paths([tools].into_iter().chain(std::env::split_paths(&path)));
+    keys.processes = processes(&[
+        ("CARGO_HOME", &home),
+        ("RUSTFLAGS", Path::new("-O")),
+        ("PATH", Path::new(&all.unwrap())),
+    ]);
+    changed(&keys, "a tool");
+}
+
+#[test]
+fn a_pass_is_one_until_a_file_changes() {
+    let (folder, root) = checkout();
+    let keys = Keys {
+        processes: processes(&[]),
+        root: root.clone(),
+        home: folder.path().join("home"),
+        rustc: "rustc 1",
+        rust: "",
+        target: target("debug"),
+    };
+    let checkout = keys.open();
+    let mut passes = keys.passes(&checkout);
+    let how = passes.of_target(&keys.target);
+    let key = passes
+        .of_crate(&checkout, "app", &written(""), &how, &[])
+        .unwrap();
+    assert!(!passes.has(key) && checkout.is_unchanged());
+    passes.record(key, "debug app").unwrap();
+    passes.forget();
+    assert!(passes.has(key));
+    passes = Passes::new(
+        folder.path().join("home/passes"),
+        true,
+        &checkout,
+        &keys.processes,
+        "rustc 1",
+        Vec::new(),
+    )
+    .unwrap();
+    assert!(!passes.has(key), "they are off");
+    // The run that read this has the hash of what was there before.
+    fs::write(root.join("app/src/lib.rs"), "// changed").unwrap();
+    assert!(!checkout.is_unchanged());
+}
+
+fn said(built: &mut Built, checkout: &Checkout, name: &str, file: &Path, out: &Path) {
+    let id = |name: &str| {
+        let folder = checkout.workspace.folder(name).unwrap();
+        format!("path+file://{}#0.0.0", checkout.root.join(folder).display())
+    };
+    let artifact = serde_json::json!({
+        "reason": "compiler-artifact", "package_id": id(name), "target": {"name": name, "kind": ["lib"]},
+        "profile": {"test": false}, "filenames": [file], "executable": null,
+    });
+    let script = serde_json::json!({
+        "reason": "build-script-executed", "package_id": id("low"), "out_dir": out,
+    });
+    for it in [artifact, script] {
+        let message: Message = serde_json::from_value(it).unwrap();
+        built.add(&checkout.workspace, message);
+    }
+}
+
+/// These are what shows that nothing is missing from a key.
+#[test]
+fn what_rustc_read_has_to_be_in_the_key() {
+    let (_folder, root) = checkout();
+    let processes = processes(&[]);
+    let checkout = Checkout::open(Repo { root: root.clone() }, &processes).unwrap();
+    let made = root.join(".tmp/target");
+    let out = made.join("out");
+    fs::create_dir_all(&out).unwrap();
+    fs::write(out.join("lib.rs"), "fn f() {}").unwrap();
+    let mut written = written("");
+    written
+        .digests
+        .insert("low".to_owned(), checkout::read_written(&out).unwrap().0);
+    let read = |files: &str, written: &Written| {
+        fs::write(made.join("app-1.d"), format!("libapp-1.rlib: {files}\n")).unwrap();
+        let mut built = Built::default();
+        built.is_whole = true;
+        said(
+            &mut built,
+            &checkout,
+            "app",
+            &made.join("libapp-1.rlib"),
+            &out,
+        );
+        let checked = checkout.check_read("app", &built, written);
+        checked.map_err(|it| format!("{it:#}"))
+    };
+    let own = "app/src/../src/lib.rs .tmp/target/out/lib.rs /elsewhere/core.rs";
+    read(own, &written).unwrap();
+    let error = read(&format!("{own} README.md"), &written).unwrap_err();
+    assert!(
+        error.contains("README.md") && error.contains("inputs"),
+        "{error}"
+    );
+    let error = read("/elsewhere/core.rs", &written).unwrap_err();
+    assert!(error.contains("none of our files"), "{error}");
+    // Another `mir2rs` than ours, or a file more or less.
+    for (file, text) in [
+        ("lib.rs", "fn g() {}"),
+        ("lib.rs", "fn f() {}"),
+        ("more.rs", ""),
+    ] {
+        let same = (file, text) == ("lib.rs", "fn f() {}");
+        fs::write(out.join(file), text).unwrap();
+        let checked = read(own, &written);
+        assert_eq!(checked.is_ok(), same, "{checked:?}");
+    }
+    fs::remove_file(made.join("app-1.d")).unwrap();
+    let mut built = Built::default();
+    said(
+        &mut built,
+        &checkout,
+        "app",
+        &made.join("libapp-1.rlib"),
+        &out,
+    );
+    let error = checkout.check_read("app", &built, &written).unwrap_err();
+    assert!(error.to_string().contains("no list"), "{error:#}");
+}
+
+/// Whoever adds a file here says whether it can decide what passes.
+#[test]
+fn the_text_of_what_decides_is_in_each_key() {
+    let source = Repo::find().unwrap().root.join("snek/src");
+    let mut files = vec!["testing.rs".to_owned(), "tester.rs".to_owned()];
+    for folder in ["testing", "tester"] {
+        for it in fs::read_dir(source.join(folder)).unwrap() {
+            let name = it.unwrap().file_name().into_string().unwrap();
+            if name.ends_with(".rs") {
+                files.push(format!("{folder}/{name}"));
+            }
+        }
+    }
+    files.sort();
+    let mut known: Vec<_> = DECIDING.iter().map(|it| it.0).collect();
+    // `mistakes.rs` is in the keys of the mistakes, the targets' settings are in all, and the others only keep passes or choose crates.
+    known.extend([
+        "tester.rs",
+        "tester/mistakes.rs",
+        "tester/passes.rs",
+        "tester/test.rs",
+        "testing/targets.rs",
+    ]);
+    known.sort_unstable();
+    assert_eq!(files, known);
+    for (name, text) in DECIDING {
+        assert_eq!(
+            fs::read_to_string(source.join(name)).unwrap(),
+            text,
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_checkout_below_the_home_reads_the_same_settings_as_another() {
+    let folder = TempDir::new().unwrap();
+    let root = fs::canonicalize(folder.path()).unwrap();
+    let home = root.join("home/me/.cargo");
+    let write = |folder: &Path, text: &str| {
+        fs::create_dir_all(folder).unwrap();
+        fs::write(folder.join("config.toml"), text).unwrap();
+    };
+    let read = |checkout: &str, home: &Path| -> Vec<String> {
+        let checkout = root.join(checkout);
+        fs::create_dir_all(&checkout).unwrap();
+        let found = cargo_configs(home, &checkout).into_iter();
+        // The user's own, if the folder for temporary files is below the home.
+        let found = found.filter(|it| it.starts_with(&root));
+        found.map(|it| fs::read_to_string(it).unwrap()).collect()
+    };
+    write(&home, "home");
+    assert_eq!(read("home/me/work/one", &home), ["home"]);
+    assert_eq!(read("scratch/one", &home), ["home"]);
+    let link = root.join("link");
+    std::os::unix::fs::symlink(&home, &link).unwrap();
+    assert_eq!(read("home/me/work/one", &link), ["home"]);
+    // One that only one checkout reads makes them differ.
+    write(&root.join("scratch/.cargo"), "scratch");
+    write(&root.join("scratch/one/.cargo"), "own");
+    assert_eq!(read("scratch/one", &home), ["home", "own", "scratch"]);
+    // The same text in another place can still mean something else.
+    write(&root.join("scratch/.cargo"), "home");
+    assert_eq!(read("scratch/two", &home), ["home", "home"]);
+}
+
+#[test]
+fn only_what_can_change_an_answer_is_a_setting() {
+    let environment: Environment = [
+        ("RUSTFLAGS", "-L/here/lib"),
+        ("RUST_BACKTRACE", "1"),
+        ("CARGO_TARGET_DIR", "/t"),
+        ("CARGO_TARGET_X_LINKER", "ld"),
+        ("ASAN_OPTIONS", "detect_leaks=1"),
+        ("HOME", "/here"),
+        ("TMPDIR", "/t"),
+    ]
+    .map(|it| (it.0.into(), it.1.into()))
+    .into();
+    let expected = [
+        "ASAN_OPTIONS=detect_leaks=1",
+        "CARGO_TARGET_X_LINKER=ld",
+        "RUSTFLAGS=-L./lib",
+    ];
+    assert_eq!(
+        settings(&environment, Path::new("/here")),
+        expected.map(|it| it.as_bytes().to_vec())
+    );
+    // Leaks are asked for, whatever else is, as a Mac needs.
+    let options = inherited().remove(OsStr::new("ASAN_OPTIONS")).unwrap();
+    assert!(options.to_string_lossy().starts_with("detect_leaks=1"));
+    assert!(!inherited().contains_key(OsStr::new("CARGO_MANIFEST_DIR")));
+    let left = |folders: &str| {
+        let left = process::without_cargos(OsStr::new(folders), Some(Path::new("/w/target/debug")));
+        left.map(|it| it.into_string().unwrap())
+    };
+    let cargos = "/w/target/debug:/w/target/debug/deps:/nix/rust/lib/rustlib/x/lib";
+    assert_eq!(left(cargos), None);
+    assert_eq!(
+        left(&format!("{cargos}:/nix/openssl/lib")).unwrap(),
+        "/nix/openssl/lib"
+    );
+}
+
+#[test]
+fn a_test_ends_as_it_says() {
+    let processes = processes(&[]);
+    let run = |script: &str, is_split| {
+        let mut command = processes.limited("sh", &BTreeMap::new());
+        command.args(["-c", script]);
+        processes.run(command, is_split).unwrap()
+    };
+    let done = run("echo out; echo err >&2; exit 3", false);
+    assert_eq!((done.status, done.output.as_str()), (3, "out\nerr\n"));
+    let done = run("echo out; echo err >&2", true);
+    assert_eq!(
+        (done.output.as_str(), done.errors.as_str()),
+        ("out\n", "err\n")
+    );
+    let done = run("kill -ABRT $$", false);
+    assert_eq!(done.status, -6);
+    assert_eq!(process::of_signal(-6), "\nsignal: 6, SIGABRT\n");
+    // `ulimit` gives the limit in seconds.
+    assert_eq!(run("ulimit -S -t; ulimit -c", false).output, "200\n0\n");
+    let limit = process::of_signal(-rustix::process::Signal::XCPU.as_raw());
+    assert!(limit.contains("200 seconds of CPU"), "{limit}");
+}
+
+#[test]
+fn each_answer_is_at_its_place() {
+    let items: Vec<u64> = (0..100).collect();
+    let doubled = process::each(&items, 7, |it| Ok(it * 2)).unwrap();
+    assert_eq!(doubled, items.iter().map(|it| it * 2).collect::<Vec<_>>());
+    let failed = process::each(&items, 7, |it| {
+        ensure!(*it != 50, "no {it}");
+        Ok(())
+    });
+    assert_eq!(failed.unwrap_err().to_string(), "no 50");
+}
+
+#[test]
+fn a_run_leaves_nothing() {
+    let folder = TempDir::new().unwrap();
+    let root = folder.path();
+    let left = root.join(".tmp/ci/killed");
+    fs::create_dir_all(left.join("deep")).unwrap();
+    let first = Scratch::new(root, 3).unwrap();
+    assert!(!left.exists(), "one that was killed left it");
+    let second = Scratch::new(root, 3).unwrap();
+    assert!(first.folder.is_dir(), "it runs beside the second");
+    let mut environment = Environment::new();
+    second.join(&mut environment);
+    let jobs = environment
+        .get(OsStr::new("MAKEFLAGS"))
+        .unwrap()
+        .to_str()
+        .unwrap();
+    let jobs = jobs.strip_prefix("-j --jobserver-auth=fifo:").unwrap();
+    let mut turns = [0; 3];
+    let mut jobs = fs::File::options()
+        .read(true)
+        .write(true)
+        .open(jobs)
+        .unwrap();
+    jobs.read_exact(&mut turns).unwrap();
+    assert_eq!(&turns, b"+++");
+    drop((first, second));
+    assert_eq!(fs::read_dir(root.join(".tmp/ci")).unwrap().count(), 0);
+}
+
+/// `snek` itself is the program, as a test can't end its own.
+#[test]
+fn what_it_started_ends_with_it() {
+    let folder = TempDir::new().unwrap();
+    let mark = folder.path().join("started");
+    if let Some(mark) = std::env::var_os("SNEK_TEST_STARTED") {
+        let processes = Processes::new(inherited(), || {}).unwrap();
+        let mut command = processes.command("sh", &BTreeMap::new());
+        let script = "sleep 60 & echo $! >\"$1.new\" && mv \"$1.new\" \"$1\"; wait";
+        command.args(["-c", script, "sh"]).arg(mark);
+        processes.run(command, false).unwrap();
+        return;
+    }
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "tester::test::what_it_started_ends_with_it"])
+        .env("SNEK_TEST_STARTED", &mark)
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let start = Instant::now();
+    let wait = |is_done: &dyn Fn() -> bool| {
+        while !is_done() {
+            assert!(start.elapsed() < Duration::from_secs(50), "it still runs");
+            thread::sleep(Duration::from_millis(5));
+        }
+    };
+    wait(&|| mark.exists());
+    let started = fs::read_to_string(&mark).unwrap();
+    let started = rustix::process::Pid::from_raw(started.trim().parse().unwrap()).unwrap();
+    let own = rustix::process::Pid::from_child(&child);
+    rustix::process::kill_process(own, rustix::process::Signal::TERM).unwrap();
+    let child = std::cell::RefCell::new(child);
+    let ended = || child.borrow_mut().try_wait().unwrap();
+    wait(&|| ended().is_some());
+    assert_eq!(ended().unwrap().code(), Some(143));
+    wait(&|| rustix::process::test_kill_process(started).is_err());
+}

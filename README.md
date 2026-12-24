@@ -491,7 +491,7 @@ The slowest tests with one thread have a list of the recorded cases that Miri ru
 | `av1_sequence`'s `moq_mux_agrees` | 34 | 11 | 51 | 4 |
 | The 16 of `moq_wire::interpreter` | 47 each | 9 to 41 | 585 | 80 |
 | The 10 of `moq_archive::interpreter` | 96 each | 5 to 22 | 337 | 13 |
-| The 4 of `moq_relay::interpreter` | 83 each | 10 to 16 | 150 | 7 |
+| The 6 of `moq_relay::interpreter` | 117 each | 9 to 17 | 286 | 18 |
 
 No test lost a region. About 1 second of each is Miri's own start. Part of the gain isn't from fewer cases: Miri took 13 seconds a test to go through a file of 270 KB, so a list says where each case starts, and the two H.26x tests sort the text that they compare [in fewer steps](generated/sorted.rs).
 

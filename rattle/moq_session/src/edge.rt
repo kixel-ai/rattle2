@@ -1,12 +1,13 @@
 //! What safe Rust drives: one session with an engine of its own. It can't have a linear value, so this holds both and only
 //! ends them when it is dropped.
 
-use crate::session::{Action, Next, Options, STREAMS_MAX, Session};
+use crate::session::{Action, Next, Options, Session};
 use crate::stream::Notice;
 use kixel_net::{Identity as Name, Prefix, Prefixes};
 use moq_coding::SessionError;
 use moq_lite::ProbeLevel;
 use session_control::access::Rights as Held;
+use session_streams::streams::STREAMS_MAX;
 use session_tracks::publish::GROUPS_MAX;
 use session_tracks::subscribe::Outcome;
 use kio::clock::Instant;

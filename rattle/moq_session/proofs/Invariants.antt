@@ -18,7 +18,7 @@ from Rattle.moq_session.crate.given use
     life-decide-given,
     life-life_cases-given,
     hear-impl-Session-recv_message-given, hear-impl-Session-release-given, hear-impl-Session-retune-given, hear-impl-Session-withdraw-given,
-    session-impl-Session-admit-given, session-impl-Session-close-given, session-impl-Session-conclude_one-given, session-impl-Session-held-given,
+    session-impl-Session-close-given, session-impl-Session-conclude_one-given,
     session-impl-Session-evicted-given, session-impl-Session-is_quiet-given,
     naming-number-given, naming-impl-Scene-agree-given, naming-impl-Scene-read-given, naming-impl-Scene-read_one-given,
     naming-impl-Scene-found-given, naming-impl-Scene-rest-given, naming-impl-Scene-unlist-given, naming-list_cases-given,
@@ -26,9 +26,8 @@ from Rattle.moq_session.crate.given use
     listing-impl-Session-unpublish-given, listing-impl-Session-wake_listings-given,
     track_ledger-table-Table-is_parametric-goal
 from Rattle.moq_session.specs use Keeps, Whole
-from Rattle.session_parts.types use inbox-IN_MAX, pipe-OUT_MAX
 from native.List use length-map
-from RattleGenerated.Prelude use length, ◌*◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use length, ◌-◌, ◌≡◌, ◌≤◌
 
 -- A bound on how many there are says nothing of what they are.
 pub track_ledger-table-Table-is_parametric {𝓁} : track_ledger-table-Table-is_parametric-goal {𝓁}
@@ -58,10 +57,6 @@ session-impl-Session-close = record {
 abbrev pub session-impl-Session-conclude_one {𝓁} : session-impl-Session-conclude_one-given {𝓁, _}
 session-impl-Session-conclude_one = record { streams = λ now. Whole now.self.old × Keeps now.args.self.old now.self.old; }
 
--- Each stream holds no more than its share.
-abbrev pub session-impl-Session-held {𝓁} : session-impl-Session-held-given {𝓁, _}
-session-impl-Session-held = record { streams = λ now. now.held ≤ now.slot * (inbox-IN_MAX + pipe-OUT_MAX); }
-
 abbrev pub session-impl-Session-evicted {𝓁} : session-impl-Session-evicted-given {𝓁, _}
 session-impl-Session-evicted = record { streams = λ now. Whole now.self.old; }
 
@@ -69,11 +64,6 @@ abbrev pub session-impl-Session-advance {𝓁} : session-impl-Session-advance-gi
 session-impl-Session-advance = record {
   reached = λ now. Whole now.self.old;
   streams = λ now. Whole now.self.old;
-}
-
-abbrev pub session-impl-Session-admit {𝓁} : session-impl-Session-admit-given {𝓁, _}
-session-impl-Session-admit = record {
-  turns = λ now. Whole now.self.old;
 }
 
 abbrev pub session-impl-Session-is_quiet {𝓁} : session-impl-Session-is_quiet-given {𝓁, _}

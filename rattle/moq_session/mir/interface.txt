@@ -1185,18 +1185,9 @@ public_type moq_session::session::Options {
     sync
 }
 public_type moq_session::session::Session {
-    field "tag" "u32" private
-    doc What its wakers start with.
-    field "streams" "Table<Stream>" private
-    field "used" "Used" private invariant
-    field "share" "u32" private invariant
-    doc How many there may be of each kind.
+    field "streams" "Streams<Role, News>" private
     field "groups" "usize" private
     doc How many groups of a subscription are open at once.
-    field "starved" "Turns" private
-    doc The peer's subscriptions with a group that found no stream. The first gets the next one that is free.
-    field "first" "Option<Id>" private
-    field "last" "Option<Id>" private
     field "shelves" "Shelves" private
     doc The tracks that the peer can subscribe to.
     field "me" "Option<NodeName>" private
@@ -1239,9 +1230,7 @@ public_type moq_session::session::Session {
     doc The epoch of the rights that announcements go by. None if what the peer lets us do has changed since.
     field "stall" "Option<Instant>" private
     doc When the peer has to have read some of our Announce Stream.
-    ghost "bounded"
     ghost "agreed"
-    ghost "fair"
     ghost "heeded"
     send
     sync
@@ -1369,6 +1358,7 @@ public_fn "moq_session::session::impl-Session::close" {
     receiver "self" "moq_session::session::Session"
     parameter engine "&mut Engine" "track_engine::engine::Engine"
 }
+public_impl moq_session::stream "streams::Role" for "Role"
 crate kio
 public_type kio::clock::Instant {
     doc A point on the monotonic clock, in nanoseconds from the clock's origin.
@@ -1592,6 +1582,7 @@ public_type track_engine::engine::Engine {
     sync
 }
 crate session_parts
+crate session_streams
 crate session_tracks
 public_type session_tracks::subscribe::Outcome {
     doc Why a subscription is over.

@@ -90,6 +90,17 @@ impl Queue {
         }
     }
 
+    /// Adds each datagram with more than `most` bytes to the list.
+    fn list_datagrams_over(&self, group: Option<u64>, most: usize, list: &mut Vec<(Option<u64>, u64)>) {
+        'datagrams: for (recency, order) in &self.datagrams {
+            if let Some(Item::Datagram(bytes, _)) = self.items.get(&(*order, true, *recency)) {
+                if bytes.len() > most {
+                    list.push((group, *recency));
+                }
+            }
+        }
+    }
+
     fn oldest_datagram(&self) -> Option<u64> {
         let (recency, _) = self.datagrams.last_key_value()?;
         Some(*recency)
@@ -140,6 +151,12 @@ pub struct Schedule {
     levels: BTreeMap<i64, u64>,
     /// How many streams are in a group.
     grouped: u64,
+    /// How many streams are queued, without one that is being sent.
+    streams: usize,
+    /// How many datagrams have a frame of each size, so the smallest is the first.
+    frames: BTreeMap<usize, usize>,
+    /// Datagrams that stepped aside until [`Self::restore`], with their group and key.
+    deferred: Vec<(Option<u64>, Key, Item)>,
 }
 
 impl Schedule {
@@ -154,6 +171,9 @@ impl Schedule {
             datagram_bytes: 0,
             levels: BTreeMap::new(),
             grouped: 0,
+            streams: 0,
+            frames: BTreeMap::new(),
+            deferred: Vec::new(),
         }
     }
 
@@ -196,6 +216,23 @@ impl Schedule {
             Some(group) => self.group_priority(group).is_some(),
             None => true,
         }
+    }
+
+    /// Whether there is something for a packet with room for a frame of `space` bytes: any stream, as that can be split, or a
+    /// datagram that isn't larger.
+    pub fn can_send(&self, space: usize) -> bool {
+        if self.streams > 0 {
+            return true;
+        }
+        match self.frames.first_key_value() {
+            Some((frame, _)) => *frame <= space,
+            None => false,
+        }
+    }
+
+    /// How many bytes the frames of all datagrams have.
+    pub fn datagram_bytes(&self) -> usize {
+        self.datagram_bytes
     }
 
     pub fn any_grouped(&self) -> bool {
@@ -305,6 +342,7 @@ impl Schedule {
         let Some(queue) = self.queue(slot.group) else { return };
         queue.items.insert(key, Item::Stream(id));
         slot.queued = Some(Queued::At(key));
+        self.streams = self.streams.saturating_add(1);
         self.activate(slot.group);
     }
 
@@ -327,6 +365,7 @@ impl Schedule {
         slot.queued = None;
         let Some(queue) = self.queue(slot.group) else { return };
         queue.remove(queued);
+        self.streams = self.streams.saturating_sub(1);
         self.deactivate(slot.group);
     }
 
@@ -339,6 +378,7 @@ impl Schedule {
         queue.items.insert((order, true, recency), Item::Datagram(bytes, frame));
         queue.datagrams.insert(recency, order);
         self.datagram_bytes = self.datagram_bytes.saturating_add(frame);
+        self.count_frame(frame, true);
         self.index(group);
         self.activate(group);
         'full: while self.datagram_bytes > budget {
@@ -377,13 +417,49 @@ impl Schedule {
         state.deficit = state.deficit.saturating_sub_unsigned(bytes as u64);
     }
 
-    /// Takes what is to be sent next. A datagram stays queued.
-    pub fn pop(&mut self) -> Option<Next> {
+    /// Takes what is to be sent next. A datagram stays queued. One whose frame has more than `most` bytes steps aside until
+    /// [`Self::restore`], as no packet has room for it.
+    pub fn pop(&mut self, most: usize) -> Option<Next> {
+        // Each that steps aside still counts, and has a byte at least.
+        let mut left = self.datagram_bytes;
+        'aside: loop {
+            match self.pop_next()? {
+                Next::Datagram(group, frame) if frame > most && left > 0 => {
+                    self.defer_datagram(group);
+                    left -= 1;
+                }
+                Next::Stream(id) => {
+                    self.streams = self.streams.saturating_sub(1);
+                    return Some(Next::Stream(id));
+                }
+                next => return Some(next),
+            }
+        }
+    }
+
+    fn pop_next(&mut self) -> Option<Next> {
         if let Some(next) = self.ungrouped.pop(None) {
             return Some(next);
         }
         let group = self.turn()?;
         self.groups.get_mut(&group)?.queue.pop(Some(group))
+    }
+
+    /// How many bytes the frame of a datagram has, if that is what [`Self::pop`] gives next.
+    pub fn next_datagram(&mut self) -> Option<usize> {
+        let queue = if self.ungrouped.is_empty() {
+            let group = self.turn()?;
+            &self.groups.get(&group)?.queue
+        } else {
+            &self.ungrouped
+        };
+        if queue.next.is_some() {
+            return None;
+        }
+        match queue.items.last_key_value()? {
+            (_, Item::Datagram(_, frame)) => Some(*frame),
+            (_, Item::Stream(_)) => None,
+        }
     }
 
     /// The group whose turn it is. Those without credit get more, and go behind the others.
@@ -424,6 +500,7 @@ impl Schedule {
                 let Some(queue) = self.queue(slot.group) else { return };
                 queue.next = Some(id);
                 slot.queued = Some(Queued::Next);
+                self.streams = self.streams.saturating_add(1);
                 self.activate(slot.group);
             }
             None => self.deactivate(slot.group),
@@ -450,7 +527,65 @@ impl Schedule {
         }
         let (bytes, frame) = taken?;
         self.datagram_bytes = self.datagram_bytes.saturating_sub(frame);
+        self.count_frame(frame, false);
         Some(bytes)
+    }
+
+    /// A datagram whose frame has this size is queued, or gone.
+    fn count_frame(&mut self, frame: usize, queued: bool) {
+        let count = match self.frames.get(&frame) {
+            Some(count) => *count,
+            None => 0,
+        };
+        let count = if queued { count.saturating_add(1) } else { count.saturating_sub(1) };
+        if count == 0 {
+            self.frames.remove(&frame);
+        } else {
+            self.frames.insert(frame, count);
+        }
+    }
+
+    /// Takes the datagram that [`Self::pop`] gave out of the line, so that what is behind it can fill a packet that it is too
+    /// large for. It is back in its place after [`Self::restore`].
+    fn defer_datagram(&mut self, group: Option<u64>) {
+        let Some(queue) = self.queue(group) else { return };
+        let Some((key, item)) = queue.items.pop_last() else { return };
+        self.deferred.push((group, key, item));
+        // Its group stays, as it still counts the datagram.
+        self.deactivate(group);
+    }
+
+    /// Puts back what stepped aside.
+    #[inline]
+    pub fn restore(&mut self) {
+        if !self.deferred.is_empty() {
+            self.requeue_deferred();
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn requeue_deferred(&mut self) {
+        'deferred: for (group, key, item) in std::mem::replace(&mut self.deferred, Vec::new()) {
+            if let Some(queue) = self.queue(group) {
+                queue.items.insert(key, item);
+            }
+            self.activate(group);
+        }
+    }
+
+    /// Drops each datagram with more than `most` bytes, as when the path takes less than before. Says whether there was one.
+    pub fn drop_datagrams_over(&mut self, most: usize) -> bool {
+        let mut doomed = Vec::new();
+        self.ungrouped.list_datagrams_over(None, most, &mut doomed);
+        'groups: for (group, state) in &self.groups {
+            state.queue.list_datagrams_over(Some(*group), most, &mut doomed);
+        }
+        let any = !doomed.is_empty();
+        'doomed: for (group, recency) in doomed {
+            self.remove_datagram(group, recency);
+        }
+        any
     }
 
     fn victim(&self, group: Option<u64>) -> Option<Victim> {

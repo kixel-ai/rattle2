@@ -3,6 +3,7 @@
 //! The transport keeps the order, so there are never gaps, and one queue of bytes is enough. A reader leases its front: it sees
 //! the bytes and then says how many it took. Those it saw keep their credit until it gives that back.
 
+use crate::inbox::Reads;
 use crate::incoming::Incoming;
 use kuic_base::varint::VarInt;
 
@@ -60,10 +61,8 @@ pub struct Receiving {
     pub out: bool,
 }
 
-
-
-impl Receiving {
-    pub fn new() -> Receiving {
+impl Reads for Receiving {
+    fn new() -> Receiving {
         Receiving {
             bytes: Vec::new(),
             start: 0,
@@ -82,6 +81,16 @@ impl Receiving {
         }
     }
 
+    fn position(&self) -> u64 {
+        self.taken.saturating_add(self.seen as u64)
+    }
+
+    fn saw_end(&self) -> bool {
+        matches!(self.finish, Some(Finish::Fin))
+    }
+}
+
+impl Receiving {
     pub fn is_reading(&self) -> bool {
         matches!(self.reader, Reader::Reading)
     }
@@ -97,11 +106,6 @@ impl Receiving {
     /// How many bytes the reader saw and has yet to take.
     pub fn seen(&self) -> usize {
         self.seen
-    }
-
-    /// Up to where the reader saw the stream.
-    pub fn position(&self) -> u64 {
-        self.taken.saturating_add(self.seen as u64)
     }
 
     /// Up to where bytes came that are still here.

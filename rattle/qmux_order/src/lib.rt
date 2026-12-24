@@ -10,7 +10,7 @@ pub mod schedule;
 pub mod stalls;
 pub mod waits;
 
-pub use admission::{Admission, Admitted, LEVELS, Rank, headroom};
+pub use admission::{Admission, Admitted, LEVELS, Rank, headroom, max_headroom};
 pub use schedule::{Next, Schedule, Slot};
 pub use stalls::{Holder, Holds, SendStalls};
 pub use waits::{Wait, Waits, Wake};

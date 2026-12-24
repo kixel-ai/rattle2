@@ -3,8 +3,8 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ◌<◌, ◌≤◌
-from Rattle.qmux_order.crate.given use admission-impl-Admission-settle-given, schedule-impl-Schedule-push_datagram-given,
-  schedule-impl-Schedule-turn-given, waits-impl-Waits-wake_everyone-given
+from Rattle.qmux_order.crate.given use admission-impl-Admission-settle-given, schedule-impl-Schedule-pop-given,
+  schedule-impl-Schedule-push_datagram-given, schedule-impl-Schedule-turn-given, waits-impl-Waits-wake_everyone-given
 from Rattle.std.specs.Collections.BTree use entries
 from RattleGenerated.Prelude use ⊤, ◌≡◌
 from native.List use length
@@ -13,6 +13,12 @@ abbrev pub admission-impl-Admission-settle {𝓁} : admission-impl-Admission-set
 admission-impl-Admission-settle = record {
   grants = λ _. ⊤;
   grants-measure = λ now. length (entries now.self.grants);
+}
+
+abbrev pub schedule-impl-Schedule-pop {𝓁} : schedule-impl-Schedule-pop-given {𝓁, _}
+schedule-impl-Schedule-pop = record {
+  aside = λ _. ⊤;
+  aside-measure = λ now. now.left;
 }
 
 abbrev pub schedule-impl-Schedule-push_datagram {𝓁} : schedule-impl-Schedule-push_datagram-given {𝓁, _}

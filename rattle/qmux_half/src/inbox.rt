@@ -1,21 +1,29 @@
 //! All streams that the peer sends on, and the window that they share.
 
 use crate::incoming::{Arrival, Incoming};
-use crate::receiving::Receiving;
 use kuic_base::varint::VarInt;
 use kuic_frame::TransportError;
 use std::collections::BTreeMap;
 
+/// What a transport keeps of a stream's reader, besides what counts against credit.
+pub trait Reads: Drop {
+    fn new() -> Self;
+    /// Up to where the reader saw the stream.
+    fn position(&self) -> u64;
+    /// Whether it saw that the stream ends there.
+    fn saw_end(&self) -> bool;
+}
+
 /// A stream that the peer sends on.
 #[derive(Drop)]
-pub struct Inlet {
+pub struct Inlet<R> {
     pub incoming: Incoming,
-    pub receiving: Receiving,
+    pub receiving: R,
 }
 
 #[derive(Drop)]
-pub struct Inbox {
-    streams: BTreeMap<u64, Box<Inlet>>,
+pub struct Inbox<R> {
+    streams: BTreeMap<u64, Box<Inlet<R>>>,
     /// All bytes that the peer ever spent.
     received: u64,
     /// Those of streams that are gone.
@@ -39,8 +47,8 @@ pub struct Inbox {
     ghost fits: { window + debt < 2 ^ 62 },
 }
 
-impl Inbox {
-    pub fn new(window: VarInt) -> Inbox {
+impl<R: Reads> Inbox<R> {
+    pub fn new(window: VarInt) -> Inbox<R> {
         let window = window.into_inner();
         Inbox {
             streams: BTreeMap::new(),
@@ -82,17 +90,17 @@ impl Inbox {
         ensures { self.new.received ≡ self.old.received }
     {
         if !self.streams.contains_key(&id) {
-            let cell = Inlet { incoming: Incoming::new(limit), receiving: Receiving::new() };
+            let cell = Inlet { incoming: Incoming::new(limit), receiving: R::new() };
             self.streams.insert(id, Box::new(cell));
         }
     }
 
-    pub fn get(&self, id: u64) -> Option<&Inlet> {
+    pub fn get(&self, id: u64) -> Option<&Inlet<R>> {
         Some(&**self.streams.get(&id)?)
     }
 
     /// A stream. What it spent can only change through the calls below.
-    pub fn parts(&mut self, id: u64) -> Option<(&Incoming, &mut Receiving)>
+    pub fn parts(&mut self, id: u64) -> Option<(&Incoming, &mut R)>
         ensures { (self.new.received ≡ self.old.received) × (self.new.max ≡ self.old.max) }
     {
         let cell = &mut **self.streams.get_mut(&id)?;
@@ -114,11 +122,12 @@ impl Inbox {
         Some(*id)
     }
 
-    /// Data arrives on a stream, and `fin` says whether it ends with it. Gives how much is new, and `None` if there is no stream.
-    pub fn arrive(&mut self, id: u64, offset: u64, len: u64, fin: bool) -> Result<Option<u64>, TransportError>
-        ensures { (self.old.received ≤ self.new.received) × (self.new.max ≡ self.old.max) }
+    /// Data arrives on a stream, and `fin` says whether it ends with it. All of the window's room may be spent, but no more than
+    /// `room`. Gives how much is new, and `None` if there is no stream.
+    pub fn arrive(&mut self, id: u64, offset: u64, len: u64, fin: bool, room: u64) -> Result<Option<u64>, TransportError>
+        ensures { (self.old.received ≤ self.new.received) × (self.new.received ≤ self.old.received + room) × (self.new.max ≡ self.old.max) }
     {
-        let room = self.max - self.received;
+        let room = room.min(self.max - self.received);
         let Some(cell) = self.streams.get_mut(&id) else { return Ok(None) };
         let new = cell.incoming.arrive(offset, len, fin, room)?;
         self.received += new;
@@ -127,14 +136,15 @@ impl Inbox {
         Ok(Some(new))
     }
 
-    /// The peer resets a stream, but still delivers what comes before `reliable`. `None` if that changes nothing.
-    pub fn abort(&mut self, id: u64, code: VarInt, size: u64, reliable: u64) -> Result<Option<Arrival>, TransportError>
-        ensures { (self.old.received ≤ self.new.received) × (self.new.max ≡ self.old.max) }
+    /// The peer resets a stream, but still delivers what comes before `reliable`. It spends what [`Self::arrive`] may. `None` if
+    /// that changes nothing.
+    pub fn abort(&mut self, id: u64, code: VarInt, size: u64, reliable: u64, room: u64) -> Result<Option<Arrival>, TransportError>
+        ensures { (self.old.received ≤ self.new.received) × (self.new.received ≤ self.old.received + room) × (self.new.max ≡ self.old.max) }
     {
-        let room = self.max - self.received;
+        let room = room.min(self.max - self.received);
         let Some(cell) = self.streams.get_mut(&id) else { return Ok(None) };
         let looked = cell.receiving.position();
-        let fin = matches!(cell.receiving.finish, Some(crate::receiving::Finish::Fin));
+        let fin = cell.receiving.saw_end();
         let Some(arrival) = cell.incoming.abort(code, size, reliable, looked, fin, room)? else { return Ok(None) };
         self.received += arrival.new;
         self.outstanding += arrival.new;
@@ -165,7 +175,7 @@ impl Inbox {
     }
 
     /// Closes a stream, which gives back all that it holds.
-    pub fn remove(&mut self, id: u64) -> Option<Box<Inlet>>
+    pub fn remove(&mut self, id: u64) -> Option<Box<Inlet<R>>>
         ensures { (self.new.received ≡ self.old.received) × (self.old.max ≤ self.new.max) }
     {
         let cell = self.streams.remove(&id)?;

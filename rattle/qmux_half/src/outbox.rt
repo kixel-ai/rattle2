@@ -1,17 +1,25 @@
 //! All streams that we send on, and the credit that they spend together.
 
 use crate::outgoing::Outgoing;
-use crate::sending::Sending;
 use kuic_base::varint::VarInt;
 use kuic_fields::StreamId;
 use kuic_frame::StreamMeta;
 use std::collections::BTreeMap;
 
+/// What a transport keeps of a stream's writer, besides the bytes.
+pub trait Writes: Drop {
+    fn new() -> Self;
+    /// Whether more can be written.
+    fn is_open(&self) -> bool;
+    /// A frame up to its end goes out. Says whether that is the end of the stream too.
+    fn sent_all(&mut self) -> bool;
+}
+
 /// A stream that we send on.
 #[derive(Drop)]
-pub struct Outlet {
+pub struct Outlet<S> {
     pub out: Outgoing,
-    pub sending: Sending,
+    pub sending: S,
 }
 
 /// The bytes that a frame carried, and whether the stream ends with them.
@@ -23,9 +31,9 @@ pub struct Chunk {
 }
 
 #[derive(Drop)]
-pub struct Outbox {
+pub struct Outbox<S> {
     /// Those that are open. One has no state until it is used, as its limit may not be known yet.
-    streams: BTreeMap<u64, Option<Box<Outlet>>>,
+    streams: BTreeMap<u64, Option<Box<Outlet<S>>>>,
     /// The peer's limit for all of them.
     max_data: u64,
     /// All bytes ever written.
@@ -38,8 +46,8 @@ pub struct Outbox {
     ghost within: { sent ≤ max_data },
 }
 
-impl Outbox {
-    pub fn new() -> Outbox {
+impl<S: Writes> Outbox<S> {
+    pub fn new() -> Outbox<S> {
         Outbox { streams: BTreeMap::new(), max_data: 0, sent: 0, retired: 0, buffered: 0 }
     }
 
@@ -92,13 +100,13 @@ impl Outbox {
     {
         let Some(slot) = self.streams.get_mut(&id) else { return false };
         if slot.is_none() {
-            *slot = Some(Box::new(Outlet { out: Outgoing::new(max_data), sending: Sending::new() }));
+            *slot = Some(Box::new(Outlet { out: Outgoing::new(max_data), sending: S::new() }));
         }
         true
     }
 
     /// A stream with state.
-    pub fn get(&self, id: u64) -> Option<&Outlet> {
+    pub fn get(&self, id: u64) -> Option<&Outlet<S>> {
         match self.streams.get(&id)? {
             Some(slot) => Some(&**slot),
             None => None,
@@ -106,7 +114,7 @@ impl Outbox {
     }
 
     /// A stream with state. What it wrote can only change through the calls below.
-    pub fn parts(&mut self, id: u64) -> Option<(&Outgoing, &mut Sending)>
+    pub fn parts(&mut self, id: u64) -> Option<(&Outgoing, &mut S)>
         ensures { self.new.sent ≡ self.old.sent }
     {
         match self.streams.get_mut(&id)? {
@@ -184,7 +192,7 @@ impl Outbox {
     }
 
     /// Closes a stream, and gives what state it had.
-    pub fn remove(&mut self, id: u64) -> Option<Box<Outlet>>
+    pub fn remove(&mut self, id: u64) -> Option<Box<Outlet<S>>>
         ensures { self.new.sent ≡ self.old.sent }
     {
         let slot = self.streams.remove(&id)??;

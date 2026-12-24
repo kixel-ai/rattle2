@@ -119,6 +119,9 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`rbsp`](#a-start-code-and-the-low-level-helpers) finds the first `0 0 1` of a buffer with `Simd`, 32 places at a time | **Proven** by Rattle, about its MIR, [as below](#a-start-code-and-the-low-level-helpers) |
 | Those vectors become the right SSE2, AVX2, NEON and `simd128` instructions | **Tested**, [as below](#kernels-on-vectors) |
+| [`snek ffi`](#other-languages-without-rust2) gives C and C++ the functions of a proven crate, and says which of them [never wait](#leaf-calls) | **Tested**, [as below](#other-languages-without-rust2), against Rattle's interpreter and with planted mistakes |
+| [`mir2js`](#straight-to-typescript) translates MIR to TypeScript without WebAssembly | **Tested**, [as below](#straight-to-typescript), against Rattle's interpreter and `mir2rs`, and with planted mistakes |
+
 | [`snek ffi`](#other-languages-without-rust2) gives C, C++, [Go](#go) and [Python](#python) the functions of a proven crate, and says which of them [never wait](#leaf-calls) | **Tested**, [as below](#other-languages-without-rust2), against Rattle's interpreter and with planted mistakes |
 | [`native_ffi`](#foreign-calls), a program that calls `rustls`, `rind` and UDP in C, never panics, overflows or goes out of bounds | **Proven** by Rattle, about its MIR, if [25 axioms](rattle/native_ffi/native_ffi.verdict.axioms) about that foreign code hold |
 | Those axioms hold | **Tested**, [as below](#foreign-calls) |
@@ -3189,6 +3192,70 @@ These three recipes need Node on the `PATH`, which the dev shell doesn't have. `
 
 So we'd go on only for a small core where the trust in LLVM matters more than speed, and with that theorem first, for straight-line arithmetic.
 
+## Straight to TypeScript
+
+`just js varint` has [`mir2js`](mir2js/src/lib.rs) translate a crate's MIR to strict TypeScript, with no WebAssembly. It is a spike, on `spike`, `varint`, `comb` and most of `boundary` and `kuic_base`. **Nothing ships it.**
+
+| | How we know |
+|---|---|
+| The MIR does what its contracts say | **Proven** by Rattle |
+| The TypeScript does what the MIR says | **Tested**, in Node and in Bun, in a plain and in a debug build. For each export that isn't refused, it gives what Rattle's interpreter gave on [each call that it recorded](rattle/boundary/mir/calls.txt) and each input, and what `mir2rs`'s Rust gives on 2,000 random inputs for each function that takes bytes, on [every operator with every type](mir2js/tests/programs.rs), and on [programs about memory](mir2js/tests/run/memory.mir) |
+| Integers past 2^53 | **Tested** against `BigInt`, on [every pair of numbers where a limb or a type ends](mir2js/tests/wide.mjs) |
+| Those tests would see a mistake in it | **Tested**, on [16 that we planted](mir2js/tests/planted.py), such as `<=` for `<`, a lost carry and an array that is shared where MIR copies it |
+| It refuses what it can't translate | **Tested**, [each construct by its name](mir2js/tests/refuse.rs) |
+| `tsc --strict` accepts it, and only its [runtime](mir2js/runtime/rs.ts) has a cast | **Tested** |
+| `mirtext`, TypeScript, the bundler and the engine | Trusted |
+
+- **Memory:** a block is a JavaScript array with a number, a boolean or another block in each slot, and a pointer is a block and an index. MIR's pointers have no type, so `mir2js` finds what each leads to, and refuses one that leads to two types or steps by another type than its memory has. It trusts that a pointer to a field never goes on to the next field.
+- **Rattle's `Vec`, `String`, `Box` and `Rc` are translated too,** as `mir2rs` does it, so their proofs count here as well. Only the heap below them is ours, and so is one function that skips ahead in ASCII text, which answers that it skipped nothing. Each generated folder still has its own copy of `Vec` and `String`, until [the next quest](quest/m14/mir2js-collections-and-moq.md) has them shared.
+- **Integers** of 64 and 128 bits, `usize` too, are plain numbers up to 2^53 and an object of 32-bit limbs above. The runtime for that is rust2's.
+- **An export trusts its caller.** It takes a slice as its array, start and length, and gives the parts of a struct as a list. Nothing checks a number's range, or that a value isn't used after it moved. There is no `.d.ts` in a caller's terms yet, and [the quest for Node](quest/m13/ffi-node-and-react-native.md) writes it.
+- **An export converts nothing, and its types don't say where that matters:**
+  - Text is its UTF-8 bytes and not a JavaScript string. `TextEncoder` makes U+FFFD of a lone surrogate, so a wrapper has to look for one first.
+  - An integer of 2^53 or more has to be the object of limbs. A plain number that large is accepted too, and then compares as less than every such object.
+  - An array that Rattle takes or gives by value is shared and not copied, so whoever changes it later changes the other's too.
+  - Any typed array is accepted as memory, and one of a narrower type cuts what is stored there.
+- **A panic** is one `throw`. Rattle doesn't unwind, so the module can't be used after it.
+- **It refuses** vectors, `dyn`, pointers to functions, locks and what else needs a second thread, thread locals, comparisons of memory, fills with anything but bytes, floats made of their bits, and addresses as numbers. So `kuic_base` has no `BTreeMap`. Each crate's `[js]` lists [the exports that this rules out](rattle/boundary/snek.toml) as `refused`, and [a test](mir2js/tests/crates.rs) checks why.
+
+`just js-bench` compares it with the WebAssembly of `mir2rs` at `opt-level = 3`, and with the varints that people wrote for [`moq/js`](https://github.com/moq-dev/moq/blob/e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5/js/net/src/varint.ts). **The host wasn't quiet**, with a load of 25 to 37 on 32 threads, so these are the ranges of five short runs, each of which gives its fastest sample.
+
+| In V8 (Node) | `mir2js` | WebAssembly | `moq/js` |
+|---|---|---|---|
+| `varint` reads a number | 60 to 63 ns | 11 to 12 ns | 38 to 39 ns |
+| `varint` reads one and gives what is left | 61 to 69 ns | 13 to 19 ns | 37 to 51 ns |
+| `varint` says how long a number is | 45 to 50 ns | 10 to 11 ns | 7 to 8 ns |
+| `varint` writes a number, and hashes the bytes with 64-bit products | 368 to 406 ns | 13 to 14 ns | |
+| `comb` filters 960 samples | 16.2 to 18.2 µs | 0.79 to 0.86 µs | |
+
+| In Bun | `mir2js` | WebAssembly | `moq/js` |
+|---|---|---|---|
+| `varint` reads a number | 39 to 54 ns | 13 ns | 55 to 72 ns |
+| `varint` reads one and gives what is left | 42 to 50 ns | 14 ns | 55 to 60 ns |
+| `varint` says how long a number is | 41 to 43 ns | 12 to 13 ns | 6 to 7 ns |
+| `varint` writes a number, and hashes the bytes with 64-bit products | 409 to 428 ns | 14 ns | |
+| `comb` filters 960 samples | 7.9 to 8.1 µs | 0.88 to 0.91 µs | |
+
+| Bytes, minified and gzipped | `mir2js` | WebAssembly, `opt-level = "z"` | `moq/js` |
+|---|---|---|---|
+| `varint` | 5,209 | 14,255 | |
+| `varint` without the function that hashes | 3,483 | | 1,065 |
+| `comb` | 2,583 | 14,562 | |
+| `spike` | 1,493 | refused | |
+| what `boundary` exports | 27,747 | | |
+| what `kuic_base` exports | 15,016 | | |
+
+- Most of the WebAssembly is the part of Rust's `std` that reports a panic, and it still needs JavaScript to call it, which isn't counted. Nor is what a friendlier API would add to `mir2js`.
+- `moq/js` returns a `bigint` for a number that it reads, and only reads QUIC's form here, where ours looks at a byte for the form first.
+- **What costs is `usize`.** Each sum of an index is a call that looks whether both numbers are plain. V8 stops inlining those at a budget for each function, and with a larger one `comb` takes 8.6 µs instead of 20.
+
+**Is it worth going on?** Yes for protocol code, and no for loops over samples:
+
+- **Size** is why. `varint` takes 37% of what it does as WebAssembly and `comb` 18%, and both load like any other module.
+- **Speed** is enough for messages and headers. Reading a varint takes 1.6 times what handwritten JavaScript does in V8, and no longer than it in Bun. WebAssembly is five times faster still.
+- `comb` is 20 times slower than WebAssembly in V8, so a codec stays there.
+- First, `mir2js` should find out which `usize`s are plain numbers, such as lengths and indexes, and leave their checks out.
+
 ## Straight to LLVM
 
 [`mir2llvm`](mir2llvm) writes LLVM's IR, as text, from the same MIR as `mir2rs`, without `rustc`. **It will be the backend of every native binding of [`snek ffi`](#other-languages-without-rust2)**, with no Rust in between. `mir2rs` stays for callers in Rust, which can then move to Rattle crate by crate. **Nothing ships it yet**: [what it lacks](#what-it-lacks-for-a-binding) is below.
@@ -4107,6 +4174,8 @@ just hls-export-tests           # run moq-hls's own tests and random broadcasts 
 just moq lockstep debug         # run moq's own tests on the translated kongest, or compare its instructions (just moq count kuic)
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
 just rs spike                   # write the Rust that a crate's build makes to .tmp/generated/spike, to read it
+just js spike                   # write the TypeScript of a crate to .tmp/typescript/spike (--debug adds checks)
+just js-bench                   # compare that with the WebAssembly of mir2rs and with moq's own JavaScript
 just mir2wasm                   # prove the compiler to WebAssembly, and rewrite and test its modules
 just mir2wasm-bugs              # check that its tests see planted bugs, which Rattle proves all the same
 just mir2wasm-bench             # compare it with mir2rs, rustc and LLVM

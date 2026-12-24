@@ -368,6 +368,33 @@ done
 exit $failed
 '''
 
+# The TypeScript of `mir2js`, in Node and Bun, against what Rattle's interpreter recorded and what `mir2rs`'s Rust gives. Then
+# that these tests would see a mistake in it.
+[tests.mir2js]
+tier = "gate"
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "flake.*",
+  "generated/*/Cargo.toml",
+  "generated/build.rs",
+  "generated/lib.rs",
+  "mir2js/**",
+  "mir2rs/**",
+  "rattle-ir/**",
+  "rattle/**/snek.toml",
+  "rattle/**/mir/**",
+  "rattle/record/src/calls.rt",
+  "record/**",
+  "rust-toolchain.toml",
+  "stand-ins/**",
+]
+after = ["mir"]
+run = """
+cargo test -p mir2js
+mir2js/tests/planted.py
+"""
+
 # The contracts of the foreign code that `rattle/native_ffi` calls, tried on that code. It has no Rattle in it.
 [tests.native]
 tier = "gate"

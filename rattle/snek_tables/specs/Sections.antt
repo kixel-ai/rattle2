@@ -1,0 +1,129 @@
+-- The lines of a `snek.toml` by the table that each is in.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from Rattle.snek_tables.specs.Keys use Bytes, Ref, fits, kind_of, table_of
+from Rattle.snek_tables.types use
+    Bench, C, Exports, Files, FilesOf, Foreign, Imports, Js, NoKey, NoTable, NotThat, Oracle, Pins, Prover, Rs, StandIns, Stdlib, Top,
+    Upstream, Upstreams, Wrappers, keys-Kind as Kind, keys-Of as Of, keys-Table as Table, sections-Fault as Fault,
+    sections-Name as Name, sections-Row as Row, sections-Section as Section, sections-Wrong as Wrong
+from Rattle.snek_toml.specs.Grammar use Says
+from Rattle.snek_toml.types use Item, Set, Table as Header, lines-Line as Line, lines-Value as Value, lines-What as What
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from native.List use get_elem?, take
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub fault : ℕ → Wrong → Fault
+fault line wrong = record { line = line; wrong = wrong }
+
+abbrev pub section : ℕ → Table → List Row → Section
+section line table rows = record { line = line; table = table; rows = rows }
+
+abbrev pub row : ℕ → Ref → Value → Row
+row line key value = record { line = line; key = key; value = value }
+
+-- What starts with a header.
+abbrev pub if_table : ℕ → Option Table → Result Section Fault
+if_table line None = Err (fault line NoTable)
+if_table line (Some table) = Ok (section line table [])
+
+abbrev pub headed : Of → ℕ → List Ref → Bool → Result Section Fault
+headed of line names is_item = if_table line (table_of of names is_item)
+
+-- A section with one more row.
+abbrev pub if_kind : Section → Row → Option Kind → Result Section Fault
+if_kind now row None = Err (fault row.line NoKey)
+if_kind now row (Some kind) = cond (fits kind row.value) (Ok (section now.line now.table (now.rows ++ [ row ]))) (Err (fault row.line NotThat))
+
+abbrev pub with : Of → Section → Row → Result Section Fault
+with of now row = if_kind now row (kind_of of now.table row.key.now)
+
+abbrev pub Sections : Type 0
+Sections = Result (List Section) Fault
+
+abbrev pub or_fault : Result Section Fault → (Section → Sections) → Sections
+or_fault (Err why) _ = Err why
+or_fault (Ok next) go = go next
+
+-- All of them, after those that are done and the one that goes on.
+unfoldable pub sections_from : Of → List Section → Section → List Line → Sections
+sections_from of done now [] = Ok (done ++ [ now ])
+sections_from of done now (line ∷ rest) =
+    elim line.what
+      [ Header names ↦ or_fault (headed of line.number names false) (λ next. sections_from of (done ++ [ now ]) next rest)
+      | Item names ↦ or_fault (headed of line.number names true) (λ next. sections_from of (done ++ [ now ]) next rest)
+      | Set key value ↦ or_fault (with of now (row line.number key value)) (λ now. sections_from of done now rest) ]
+
+abbrev pub top : Section
+top = section 0 Top []
+
+unfoldable pub sections : Of → List Line → Sections
+sections of lines = sections_from of [] top lines
+
+-- ---- Names that are there twice
+
+abbrev pub AreSame : Name → Name → Type 0
+AreSame a b = (a.of ≡ b.of) × (a.text.now ≡ b.text.now)
+
+-- No two of them are the same.
+unfoldable pub Apart : List Name → Type 0
+Apart names = (i j : ℕ) (a b : Name) → get_elem? names i ≡ Some a → get_elem? names j ≡ Some b → AreSame a b → i ≡ j
+
+-- One in this line is there before, and no other is up to there.
+unfoldable pub IsAgain : List Name → ℕ → Type 0
+IsAgain names line =
+    (before at : ℕ) × (a : Name) × (b : Name) × (before < at) × (get_elem? names before ≡ Some a) × (get_elem? names at ≡ Some b) × AreSame a b
+      × Apart (take at names) × (b.line ≡ line)
+
+abbrev pub name : ℕ → Ref → ℕ → Name
+name of text line = record { of = of; text = text; line = line }
+
+abbrev pub keys : List Row → List Name
+keys [] = []
+keys (row ∷ rest) = name 0 row.key row.line ∷ keys rest
+
+abbrev pub only : ℕ → Option (ℕ × Ref)
+only number = Some (number, record { now = [] })
+
+-- What tells a table from others, unless there can be many of it.
+abbrev pub number : Table → Option (ℕ × Ref)
+number Bench = None
+number Top = only 0
+number Rs = only 1
+number StandIns = only 2
+number Wrappers = only 3
+number C = only 4
+number Exports = only 5
+number Imports = only 6
+number Js = only 7
+number Foreign = only 8
+number Oracle = only 9
+number Files = only 10
+number (FilesOf text) = Some (11, text)
+number Prover = only 12
+number Stdlib = only 13
+number Upstreams = only 14
+number (Upstream text) = Some (15, text)
+number (Pins text) = Some (16, text)
+
+abbrev pub if_one : Option (ℕ × Ref) → ℕ → List Name → List Name
+if_one None _ rest = rest
+if_one (Some (of, text)) line rest = name of text line ∷ rest
+
+abbrev pub tables : List Section → List Name
+tables [] = []
+tables (it ∷ rest) = if_one (number it.table) it.line (tables rest)
+
+-- ---- What a text comes to
+
+-- No key is there twice in one of them.
+unfoldable pub AllApart : List Section → Type 0
+AllApart all = (at : ℕ) (it : Section) → get_elem? all at ≡ Some it → Apart (keys it.rows)
+
+abbrev pub SaysAll : Of → Bytes → List Section → Type 0
+SaysAll of text all = (lines : List Line) × Says text lines × (sections of lines ≡ Ok all)
+
+-- The text says just these, and nothing in it is there twice.
+unfoldable pub IsRead : Of → Bytes → List Section → Type 0
+IsRead of text all = IsUtf8 text × SaysAll of text all × Apart (tables all) × AllApart all

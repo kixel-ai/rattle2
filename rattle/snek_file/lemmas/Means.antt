@@ -1,0 +1,244 @@
+-- What is read of a file is what its lines say.
+from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
+from Rattle.snek_file.specs.Entry use
+    as_size, as_text, as_texts, find, listed, listed_in, names, said, said_in, size, size_of, text, text_of, texts, texts_of, value
+from Rattle.snek_file.specs.Lemmas.Finds use
+    Each, Found, HeadsAll, HeadsRest, Held, InAll, InRows, NotBench, OfFile, Ours, finds, found_has, headed_in, heads_all, holds, ours, sets_all
+from Rattle.snek_file.specs.Meaning use Has, TextAt, TextsAt, Unset, named
+from Rattle.snek_tables.specs.Keys use Bytes, Ref, fits, kind_of
+from Rattle.snek_tables.specs.Lemmas.Places use Fits, Good, Whole
+from Rattle.snek_tables.specs.Places use Heads, Sets, names_of, ref, written
+from Rattle.snek_tables.specs.Sections use Apart, keys, tables
+from Rattle.snek_tables.types use
+    ADigest, ANumber, ASize, AText, ATruth, All, Bench, C, Crate, Exports, Files, FilesOf, Foreign, Imports, Js, Oracle, Pairs, Pins, Prover, Rs, Runners, SomeTexts, StandIns,
+    Stdlib, Top, Upstream, Upstreams, Wrappers, keys-Kind as Kind, keys-Of as Of, keys-Table as Table, sections-Row as Row,
+    sections-Section as Section
+from Rattle.snek_toml.types use Lists, Number, Text, Texts, Truth, lines-Line as Line, lines-Value as Value
+from RattleGenerated.Prelude use None, Option, Some, ⊤
+from RattleOwnership.References use RefValue
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from package.text.TextBytes use bytes
+
+-- What is known of sections that were read.
+abbrev pub Known : Of → List Line → List Section → Type 0
+Known of lines all = (lines ≡ written all) × Whole of all × Apart (tables all) × Each (λ it. Apart (keys it.rows)) all
+
+section_ours : (of : Of) (all : List Section) → Good of all → Each (λ it. Fits of it.table it.rows) all
+section_ours _ [] _ = tt
+section_ours of (_ ∷ rest) ((_, fit), good) = (fit, section_ours of rest good)
+
+pub each_fits : (of : Of) (all : List Section) → Whole of all → Each (λ it. Fits of it.table it.rows) all
+each_fits _ [] whole = absurd whole
+each_fits of (first ∷ rest) (is, fit, good) = (subst (λ table. Fits of table first.rows) (sym is) fit, section_ours of rest good)
+
+-- The row of a key fits it.
+pub fits_there : (of : Of) (table : Table) (rows : List Row) (key : Bytes) (kind : Kind) (it : Value) → Fits of table rows
+    → kind_of of table key ≡ Some kind → InRows rows (ref key) it → fits kind it ≡ true
+fits_there _ _ [] _ _ _ _ _ never = absurd never
+fits_there of table (row ∷ _) key kind it ((own, own_is, fine), _) kind_is (inl (key_is, value_is)) =
+    let same : own ≡ kind = grind_qf only (sym own_is ∙ ap (λ it. kind_of of table it.now) key_is ∙ kind_is) in
+    ap (fits kind) (sym value_is) ∙ ap (λ kind. fits kind row.value) (sym same) ∙ fine
+fits_there of table (_ ∷ rows) key kind it (_, more) kind_is (inr there) = fits_there of table rows key kind it more kind_is there
+
+abbrev pub Once : Of → Table → Type 0
+Once of which = NotBench which × OfFile of which
+
+-- ---- One table
+
+pub sets_are : (of : Of) (lines : List Line) (all : List Section) (names : List Ref) (key : Ref) (value : Value) → Known of lines all
+    → Sets lines names key value ↔ InAll all names key value
+sets_are of lines all names key value (are, whole, _, _) =
+    let same = ap (λ lines. Sets lines names key value) are in
+    let (to, from) = sets_all of all names key value whole in
+    (λ set. to (subst (λ T. T) same set), λ there. subst (λ T. T) (sym same) (from there))
+
+abbrev pub AtSection : Of → List Line → Table → Option (RefValue Section) → Type 0
+AtSection of lines which None = (key : Ref) (value : Value) → ¬ Sets lines (names_of which) key value
+AtSection of lines which (Some it) =
+    ((key : Ref) (value : Value) → Sets lines (names_of which) key value ↔ InRows it.now.rows key value) × Fits of which it.now.rows
+      × Apart (keys it.now.rows)
+
+pub at_section : (of : Of) (lines : List Line) (all : List Section) (which : Table) → Known of lines all → Once of which
+    → AtSection of lines which (find all which)
+at_section of lines all which known once = by (find all which) refl (finds of all which (ours of all known.1) known.2 once.0 once.1)
+  where
+    by : (it : Option (RefValue Section)) → find all which ≡ it → Found all which it → AtSection of lines which it
+    by None _ none = λ key value set. none (headed_in all (names_of which) key value ((sets_are of lines all (names_of which) key value known).0 set))
+    by (Some it) is (table_is, _, just) =
+        let known_rows = found_has (λ it. Apart (keys it.rows)) all which it known.3 is in
+        let fit = found_has (λ it. Fits of it.table it.rows) all which it (each_fits of all known.1) is in
+        (λ key value.
+          let (to, from) = sets_are of lines all (names_of which) key value known in
+          (λ set. (just key value).0 (to set), λ there. from ((just key value).1 there)),
+          subst (λ table. Fits of table it.now.rows) table_is fit, known_rows)
+
+-- ---- One key
+
+abbrev pub TextHere : List Line → List Ref → Bytes → Option Ref → Type 0
+TextHere lines names key None = (value : Value) → ¬ Sets lines names (ref key) value
+TextHere lines names key (Some it) = Sets lines names (ref key) (Text it)
+
+abbrev pub TextsHere : List Line → List Ref → Bytes → List Ref → Type 0
+TextsHere lines names key list = Sets lines names (ref key) (Texts list) ⊎ ((list ≡ []) × ((value : Value) → ¬ Sets lines names (ref key) value))
+
+pub a_text : (it : Value) → fits AText it ≡ true → (text : Ref) × (it ≡ Text text)
+a_text (Text it) _ = (it, refl)
+a_text (Number _) never = absurd (grind_qf only never)
+a_text (Truth _) never = absurd (grind_qf only never)
+a_text (Texts _) never = absurd (grind_qf only never)
+a_text (Lists _) never = absurd (grind_qf only never)
+
+a_digest : (it : Value) → fits ADigest it ≡ true → (text : Ref) × (it ≡ Text text)
+a_digest (Text it) _ = (it, refl)
+a_digest (Number _) never = absurd (grind_qf only never)
+a_digest (Truth _) never = absurd (grind_qf only never)
+a_digest (Texts _) never = absurd (grind_qf only never)
+a_digest (Lists _) never = absurd (grind_qf only never)
+
+pub some_texts : (it : Value) → fits SomeTexts it ≡ true → (list : List Ref) × (it ≡ Texts list)
+some_texts (Texts it) _ = (it, refl)
+some_texts (Number _) never = absurd (grind_qf only never)
+some_texts (Truth _) never = absurd (grind_qf only never)
+some_texts (Text _) never = absurd (grind_qf only never)
+some_texts (Lists _) never = absurd (grind_qf only never)
+
+a_size : (it : Value) → fits ASize it ≡ true → (size : ℕ) × (it ≡ Number size) × (size < 2 ^ 32)
+a_size (Number it) fine = (it, refl, grind only fine)
+a_size (Text _) never = absurd (grind_qf only never)
+a_size (Truth _) never = absurd (grind_qf only never)
+a_size (Texts _) never = absurd (grind_qf only never)
+a_size (Lists _) never = absurd (grind_qf only never)
+
+-- The value of a key in a section that was found is what the lines set.
+abbrev pub ValueHere : Of → List Line → Table → Bytes → Kind → Option (RefValue Row) → Type 0
+ValueHere of lines which key kind None = (value : Value) → ¬ Sets lines (names_of which) (ref key) value
+ValueHere of lines which key kind (Some it) = Sets lines (names_of which) (ref key) it.now.value × (fits kind it.now.value ≡ true)
+
+pub value_here : (of : Of) (lines : List Line) (which : Table) (it : RefValue Section) (key : Bytes) (kind : Kind) → AtSection of lines which (Some it)
+    → kind_of of which key ≡ Some kind → ValueHere of lines which key kind (value it.now.rows key)
+value_here of lines which it key kind (sets, fit, apart) kind_is = by (value it.now.rows key) (holds it.now.rows key apart)
+  where
+    by : (row : Option (RefValue Row)) → Held it.now.rows key row → ValueHere of lines which key kind row
+    by None none = λ value set. none value ((sets (ref key) value).0 set)
+    by (Some row) (there, _, _) =
+        ((sets (ref key) row.now.value).1 there, fits_there of which it.now.rows key kind row.now.value fit kind_is there)
+
+pub text_here : (of : Of) (lines : List Line) (which : Table) (it : RefValue Section) (key : Bytes) → AtSection of lines which (Some it)
+    → kind_of of which key ≡ Some AText → TextHere lines (names_of which) key (text it.now.rows key)
+text_here of lines which it key at kind_is = by (value it.now.rows key) (value_here of lines which it key AText at kind_is)
+  where
+    by : (row : Option (RefValue Row)) → ValueHere of lines which key AText row → TextHere lines (names_of which) key (text_of row)
+    by None none = none
+    by (Some row) (set, fine) =
+        let (text, is) = a_text row.now.value fine in
+        subst (λ it. TextHere lines (names_of which) key (as_text it)) (sym is) (subst (Sets lines (names_of which) (ref key)) is set)
+
+pub digest_here : (of : Of) (lines : List Line) (which : Table) (it : RefValue Section) (key : Bytes) → AtSection of lines which (Some it)
+    → kind_of of which key ≡ Some ADigest → TextHere lines (names_of which) key (text it.now.rows key)
+digest_here of lines which it key at kind_is = by (value it.now.rows key) (value_here of lines which it key ADigest at kind_is)
+  where
+    by : (row : Option (RefValue Row)) → ValueHere of lines which key ADigest row → TextHere lines (names_of which) key (text_of row)
+    by None none = none
+    by (Some row) (set, fine) =
+        let (text, is) = a_digest row.now.value fine in
+        subst (λ it. TextHere lines (names_of which) key (as_text it)) (sym is) (subst (Sets lines (names_of which) (ref key)) is set)
+
+pub texts_here : (of : Of) (lines : List Line) (which : Table) (it : RefValue Section) (key : Bytes) → AtSection of lines which (Some it)
+    → kind_of of which key ≡ Some SomeTexts → TextsHere lines (names_of which) key (texts it.now.rows key)
+texts_here of lines which it key at kind_is = by (value it.now.rows key) (value_here of lines which it key SomeTexts at kind_is)
+  where
+    by : (row : Option (RefValue Row)) → ValueHere of lines which key SomeTexts row → TextsHere lines (names_of which) key (texts_of row)
+    by None none = inr (refl, none)
+    by (Some row) (set, fine) =
+        let (list, is) = some_texts row.now.value fine in
+        subst (λ it. TextsHere lines (names_of which) key (as_texts it)) (sym is) (inl (subst (Sets lines (names_of which) (ref key)) is set))
+
+abbrev pub SizeHere : List Line → List Ref → Bytes → Option ℕ → Type 0
+SizeHere lines names key None = (value : Value) → ¬ Sets lines names (ref key) value
+SizeHere lines names key (Some it) = Sets lines names (ref key) (Number it) × (it < 2 ^ 32)
+
+pub size_here : (of : Of) (lines : List Line) (which : Table) (it : RefValue Section) (key : Bytes) → AtSection of lines which (Some it)
+    → kind_of of which key ≡ Some ASize → SizeHere lines (names_of which) key (size it.now.rows key)
+size_here of lines which it key at kind_is = by (value it.now.rows key) (value_here of lines which it key ASize at kind_is)
+  where
+    by : (row : Option (RefValue Row)) → ValueHere of lines which key ASize row → SizeHere lines (names_of which) key (size_of row)
+    by None none = none
+    by (Some row) (set, fine) =
+        let (size, is, less) = a_size row.now.value fine in
+        subst (λ it. SizeHere lines (names_of which) key (as_size it)) (sym is) (subst (Sets lines (names_of which) (ref key)) is set, less)
+
+-- ---- One key of a table that may not be there
+
+pub said_is : (of : Of) (lines : List Line) (all : List Section) (which : Table) (key : Bytes) → Known of lines all → Once of which
+    → kind_of of which key ≡ Some AText → TextHere lines (names_of which) key (said all which key)
+said_is of lines all which key known once kind_is = by (find all which) (at_section of lines all which known once)
+  where
+    by : (it : Option (RefValue Section)) → AtSection of lines which it → TextHere lines (names_of which) key (said_in it key)
+    by None none = none (ref key)
+    by (Some it) at = text_here of lines which it key at kind_is
+
+pub digest_is : (of : Of) (lines : List Line) (all : List Section) (which : Table) (key : Bytes) → Known of lines all → Once of which
+    → kind_of of which key ≡ Some ADigest → TextHere lines (names_of which) key (said all which key)
+digest_is of lines all which key known once kind_is = by (find all which) (at_section of lines all which known once)
+  where
+    by : (it : Option (RefValue Section)) → AtSection of lines which it → TextHere lines (names_of which) key (said_in it key)
+    by None none = none (ref key)
+    by (Some it) at = digest_here of lines which it key at kind_is
+
+pub listed_is : (of : Of) (lines : List Line) (all : List Section) (which : Table) (key : Bytes) → Known of lines all → Once of which
+    → kind_of of which key ≡ Some SomeTexts → TextsHere lines (names_of which) key (listed all which key)
+listed_is of lines all which key known once kind_is = by (find all which) (at_section of lines all which known once)
+  where
+    by : (it : Option (RefValue Section)) → AtSection of lines which it → TextsHere lines (names_of which) key (listed_in it key)
+    by None none = inr (refl, none (ref key))
+    by (Some it) at = texts_here of lines which it key at kind_is
+
+-- ---- The keys of a table
+
+abbrev pub KeysHere : List Line → List Ref → List Ref → Type 0
+KeysHere lines names list = (key : Ref) → Has key list ↔ ((value : Value) × Sets lines names key value)
+
+in_names : (rows : List Row) (key : Ref) → Has key (names rows) ↔ ((value : Value) × InRows rows key value)
+in_names [] key = (λ never. absurd never, λ (_, never). never)
+in_names (row ∷ rows) key =
+    let (to, from) = in_names rows key in
+    (λ has. elim has [ inl own_is ↦ (row.value, inl (own_is, refl)) | inr more ↦ let (value, there) = to more in (value, inr there) ],
+      λ (value, there). elim there [ inl (own_is, _) ↦ inl own_is | inr more ↦ inr (from (value, more)) ])
+
+pub names_here : (of : Of) (lines : List Line) (which : Table) (it : RefValue Section) → AtSection of lines which (Some it)
+    → KeysHere lines (names_of which) (names it.now.rows)
+names_here of lines which it (sets, _, _) key =
+    let (to, from) = in_names it.now.rows key in
+    (λ has. let (value, there) = to has in (value, (sets key value).1 there), λ (value, set). from (value, (sets key value).0 set))
+
+-- ---- Whether there is such a table
+
+pub heads_are : (of : Of) (lines : List Line) (all : List Section) (names : List Ref) → Known of lines all → Heads lines names ≡ HeadsRest all names
+heads_are of lines all names (are, whole, _, _) = ap (λ lines. Heads lines names) are ∙ heads_all of all names whole
+
+pub rest_is_all : (of : Of) (all : List Section) (names : List Ref) → Whole of all → HeadsRest all names → HeadsAll all names
+rest_is_all _ [] _ _ never = never
+rest_is_all _ (_ ∷ _) _ _ there = inr there
+
+pub all_is_rest : (of : Of) (all : List Section) (name : Ref) (names : List Ref) → Whole of all → HeadsAll all (name ∷ names) → HeadsRest all (name ∷ names)
+all_is_rest _ [] _ _ _ never = never
+all_is_rest _ (_ ∷ _) _ _ (is, _, _) (inl names_are) = absurd (grind_qf only (sym (ap names_of is) ∙ names_are))
+all_is_rest _ (_ ∷ _) _ _ _ (inr there) = there
+
+abbrev pub HeadHere : List Line → List Ref → Option (RefValue Section) → Type 0
+HeadHere lines names None = ¬ Heads lines names
+HeadHere lines names (Some _) = Heads lines names
+
+pub head_is : (of : Of) (lines : List Line) (all : List Section) (which : Table) (name : Ref) (names : List Ref) → Known of lines all → Once of which
+    → names_of which ≡ name ∷ names → HeadHere lines (name ∷ names) (find all which)
+head_is of lines all which name names known once names_are =
+    by (find all which) (finds of all which (ours of all known.1) known.2 once.0 once.1)
+  where
+    by : (it : Option (RefValue Section)) → Found all which it → HeadHere lines (name ∷ names) it
+    by None none = λ there.
+        none (subst (HeadsAll all) (sym names_are) (rest_is_all of all (name ∷ names) known.1 (subst (λ T. T) (heads_are of lines all (name ∷ names) known) there)))
+    by (Some it) (_, there, _) =
+        subst (λ T. T) (sym (heads_are of lines all (name ∷ names) known)) (all_is_rest of all name names known.1 (subst (HeadsAll all) names_are there))

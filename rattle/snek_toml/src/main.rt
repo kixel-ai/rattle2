@@ -1,0 +1,14 @@
+//! The reader as a program, since Rattle gives only a program the MIR that `mir2rs` translates to `generated/snek_toml`.
+//! `lib.rt` is the same crate for others. Nothing ships it: [`replay`] is how it is compared with Rust's.
+
+#![never_panics]
+#![total]
+
+pub mod lines;
+pub mod replay;
+pub mod tokens;
+
+/// Reaches all of it, since a verdict keeps only what `main` uses.
+fn main() -> u8 {
+    if replay::replay(b"a = 1").is_empty() || replay::replayed(b"a = 1") == 0 { 1 } else { 0 }
+}

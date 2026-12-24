@@ -19,6 +19,9 @@ snek_goals = { path = "../generated/snek_goals" }
 snek_ledger = { path = "../generated/snek_ledger" }
 snek_plan = { path = "../generated/snek_plan" }
 snek_schedule = { path = "../generated/snek_schedule" }
+snek_manifest = { path = "../generated/snek_manifest" }
+snek_toml = { path = "../generated/snek_toml" }
+toml = { workspace = true }
 
 [lints]
 workspace = true

@@ -13,11 +13,11 @@ Adding a crate edits no shared list, git no longer carries `program.mir`, and `j
 - **Root `snek.toml`**: the pins of Rattle, its standard library and the upstream repositories, and the default targets. Our ports come from seven commits of `moq`, so give each upstream named pins, and change no crate's commit here.
 - **`snek.toml` in each Rattle crate**: its dependencies, its exports and what the interpreter runs. `snek` finds crates by these files. An unknown key is an error.
 - **Delete** `rattle/crates.sh`, `rattle/pin.sh` and `generated/*/mir2rs.toml`. Replace the copies of `generated/*/build.rs` and `src/lib.rs` with one shared file each, which `Cargo.toml` can point to. The `mir2rs` library reads its part of `snek.toml`.
-- **Lists elsewhere**: `quest.toml` uses globs. The scripts in `mir2rs/tests/` ask `snek` for the crates until [`snek test`](/quest/m7/snek-test-bugs.md) replaces them. Check this by adding a small crate without touching a shared file.
+- **Lists elsewhere**: `quest.toml` uses globs. The scripts in `mir2rs/tests/` ask `snek` for the crates until [`snek test`](/quest/m7/snek-test.md) replaces them. Check this by adding a small crate without touching a shared file.
 
 **`snek rs` replaces the `mir2rs` command.**
 
-- `snek rs` holds the commands that write, measure and inspect generated Rust, which is for bootstrapping. This quest adds `emit`, and [`snek rs bench` and `snek rs inspect`](/quest/m7/snek-bench-parity.md) come later. Outside it, [`snek test` and `snek bugs`](/quest/m7/snek-test-bugs.md) run that Rust too, and `snek bench` only to compare, with `--compare-rs`.
+- `snek rs` holds the commands that write, measure and inspect generated Rust, which is for bootstrapping. This quest adds `emit`, and [`snek rs bench` and `snek rs inspect`](/quest/m7/snek-bench-parity.md) come later. Outside it, [`snek test` and `snek bugs`](/quest/m7/snek-test.md) run that Rust too, and `snek bench` only to compare, with `--compare-rs`.
 - `snek rs emit CRATE [--out FOLDER]` writes a crate's Rust, by default to `.tmp/generated/CRATE`. `snek rs emit --entries PATH... < program.mir` prints that of a program without a manifest.
 - `mir2rs/` stays a crate with only a library, which `snek rs emit` and the shared `build.rs` both call. So `cargo build` needs no `snek` binary, and both write the same Rust.
 - Delete `mir2rs/src/main.rs`, and move every script and recipe that runs it to `snek rs emit`. `just mir2rs` becomes `just rs`. The Rust of every crate stays byte-identical.

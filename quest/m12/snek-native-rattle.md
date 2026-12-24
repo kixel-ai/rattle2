@@ -13,9 +13,8 @@ The part of `snek` that decides what is `proven` is itself proven: no `trial` or
   - The schedule starts each crate once, after those below it, and always ends.
   - A goal that doesn't parse is an error, and is never dropped.
 - **Starting processes:** Rattle's library can't yet. So use about 40 lines of C around `posix_spawn` and `waitpid`, which take the arguments as one buffer. Its contract is an axiom, and the verdict then covers the MIR and not the executable. Keep it in the shell and not in the core, and delete it once Rattle has `std::process`. A child inherits ignored signals, so reset them.
-- Run both versions on the same recorded runs and planted failures, and compare every answer. Replace the Rust one only once they agree and the native one is no slower for a run where nothing changed.
-- Plant a ledger that takes a trial for a verdict and a key that leaves out an option.
-- `mir2rs` and the hosts without Rattle still need Rust, so say what remains.
+- **Coexistence with Rust subcommands:** `mir2rs`, `snek rs`, `snek test`, `snek bench`, `snek ffi`, `snek js`, and hosts without Rattle stay in Rust. The native Rattle binary owns the proof-core decisions (`prove`, `check`, `status`, `explain` on x86-64 Linux), invoked directly or dispatched by the Rust `snek` CLI so one command still serves every subcommand.
+- Run both versions on the same recorded runs and negative unit tests (a ledger that mistakes a trial for a verdict, a key that drops an option), and compare every answer. Switch the default on x86-64 Linux only once they agree and the native one is no slower for an unchanged run.
 
 ## Required
 

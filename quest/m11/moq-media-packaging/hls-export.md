@@ -6,7 +6,7 @@ The numbering of segments, the window of a rendition and the text of its playlis
 
 ## Plan
 
-- Port what `moq-hls`'s `export` decides (`grid`, `segments`, `rendition`, `renditions`, `include`, `driver`, `playlist`, `master` and `mpd`) to crates of under 1,000 lines. HTTP, storage and tasks stay in Rust. Build on [`rattle/hls`](/README.md#locks), which has the levels of its locks, or show that one owner needs none.
+- Port what `moq-hls`'s `export` decides (`grid`, `segments`, `rendition`, `renditions`, `include`, `driver`, `playlist`, `master` and `mpd`) to single-owner (`&mut self`) crates of under 1,000 lines, following [our comparison of levels and one owner](/README.md#levels-or-one-owner). HTTP, storage and tasks stay in Rust.
 - **Prove** that numbers follow from timestamps alone and rise without a hole, that the window only moves forward, that a part belongs to one segment, that each URI in a playlist names a segment in the window, and that text from a catalog is escaped.
 - Take the `klaw` models of `grid`, `segments`, `renditions` and `driver` as statements to prove for any length.
 - Compare playlists and MPDs with `moq-hls`, byte for byte, on its test streams and random ones with sparse groups, long groups and tracks that stall. Test the translation in debug, release, ASan and Miri.

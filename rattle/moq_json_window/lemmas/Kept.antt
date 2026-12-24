@@ -7,7 +7,7 @@ from Rattle.moq_json_doc.specs.Reading use Is, IsWithin
 from Rattle.moq_json_window.specs.Frames use Frame, entries_of, header, pop, push
 from Rattle.moq_json_window.specs.Staging use Keeps, Later, Stages
 from Rattle.moq_json_window.specs.Window use Sends, Writer, most_index
-from Rattle.moq_json_window.types use Op, Restate, encoder-Kind as Kind, encoder-Place as Place
+from Rattle.moq_json_window.types use Op, Restate, encoder-Staged as Kind, encoder-Place as Place
 from native.List use drop, drop-append_of_le, drop-drop, length, length-append, length-drop
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌

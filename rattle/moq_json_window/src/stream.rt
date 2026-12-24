@@ -2,11 +2,11 @@
 
 use moq_json_doc::{open, view, Value};
 
-use crate::{Error, MAX_INDEX};
+use crate::{WindowError, MAX_INDEX};
 
 /// Numbers the entries of a group.
 #[derive(Drop)]
-pub struct Decoder {
+pub struct StreamReader {
     /// The index of the next frame.
     next: u64,
     max_block: usize,
@@ -19,16 +19,16 @@ pub struct Entry<'a> {
     pub value: Value<'a>,
 }
 
-impl Decoder {
+impl StreamReader {
     /// For one group, whose frames have blocks of at most `max_block`.
-    pub fn new(max_block: usize) -> Decoder
+    pub fn new(max_block: usize) -> StreamReader
         ensures { (result.next ≡ 0) × (result.max_block ≡ max_block) }
     {
-        Decoder { next: 0, max_block }
+        StreamReader { next: 0, max_block }
     }
 
     /// Takes the next frame. One that is refused has an index, too, so a gap shows that it was there.
-    pub fn read<'a>(&mut self, block: &'a [u8]) -> Result<Entry<'a>, Error>
+    pub fn read<'a>(&mut self, block: &'a [u8]) -> Result<Entry<'a>, WindowError>
         ensures limit { self.new.max_block ≡ self.old.max_block }
         ensures read {
             (it : _) → result ≡ Ok it → (it.index ≡ self.old.next) × (self.new.next ≡ self.old.next + 1)
@@ -43,16 +43,16 @@ impl Decoder {
         }
     {
         if self.next >= MAX_INDEX {
-            return Err(Error::TooFar);
+            return Err(WindowError::TooFar);
         }
         let index = self.next;
         self.next = index + 1;
         if block.len() > self.max_block {
-            return Err(Error::TooLarge);
+            return Err(WindowError::TooLarge);
         }
         match open(block) {
             Ok(_) => Ok(Entry { index, value: view(block) }),
-            Err(error) => Err(Error::Refused(error)),
+            Err(error) => Err(WindowError::Refused(error)),
         }
     }
 

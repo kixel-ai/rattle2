@@ -3,11 +3,11 @@
 use moq_json_doc::{elements, value, Elements, Value};
 
 use crate::frame::{self, Op};
-use crate::{Error, MAX_INDEX};
+use crate::{WindowError, MAX_INDEX};
 
 /// Where a reader is in a window.
 #[derive(Drop)]
-pub struct Decoder {
+pub struct WindowReader {
     /// The index of the window's first entry.
     front: u64,
     /// The index after its last.
@@ -41,16 +41,16 @@ pub struct Change<'a> {
     pub fresh: Fresh<'a>,
 }
 
-impl Decoder {
+impl WindowReader {
     /// No frame's block is larger than `max_block`, and no window longer than `max_entries`, those that were skipped among them.
-    pub fn new(max_block: usize, max_entries: u64) -> Decoder
+    pub fn new(max_block: usize, max_entries: u64) -> WindowReader
         ensures { (result.joined ≡ false) × (result.max_block ≡ max_block) × (result.max_entries ≡ max_entries) }
     {
-        Decoder { front: 0, end: 0, joined: false, reading: false, max_block, max_entries }
+        WindowReader { front: 0, end: 0, joined: false, reading: false, max_block, max_entries }
     }
 
     /// Takes the first frame of a group. After an error, all is as before, and the group's other frames are refused.
-    pub fn header<'a>(&mut self, block: &'a [u8]) -> Result<Change<'a>, Error>
+    pub fn header<'a>(&mut self, block: &'a [u8]) -> Result<Change<'a>, WindowError>
         ensures limits { (self.new.max_block ≡ self.old.max_block) × (self.new.max_entries ≡ self.old.max_entries) }
         ensures read {
             (change : _) → result ≡ Ok change → (offset start : ℕ) × (entries : List (List ℕ))
@@ -75,27 +75,27 @@ impl Decoder {
     {
         self.reading = false;
         if block.len() > self.max_block {
-            return Err(Error::TooLarge);
+            return Err(WindowError::TooLarge);
         }
         let it = match frame::header(block) {
             Ok(it) => it,
             Err(error) => return Err(error),
         };
         if it.start < it.offset {
-            return Err(Error::NotAFrame);
+            return Err(WindowError::NotAFrame);
         }
         let count = frame::count(it.records);
         if it.start > MAX_INDEX || count > MAX_INDEX - it.start {
-            return Err(Error::TooFar);
+            return Err(WindowError::TooFar);
         }
         let end = it.start + count;
         // The first header says where to begin.
         let (front, known) = if self.joined { (self.front, self.end) } else { (it.offset, it.offset) };
         if it.offset < front || end < known {
-            return Err(Error::Backwards);
+            return Err(WindowError::Backwards);
         }
         if end - it.offset > self.max_entries {
-            return Err(Error::TooLarge);
+            return Err(WindowError::TooLarge);
         }
         let popped_to = if known < it.offset { known } else { it.offset };
         let index = if known < it.start { it.start } else { known };
@@ -115,7 +115,7 @@ impl Decoder {
     }
 
     /// Takes a later frame of a group, which pushes one entry or pops some.
-    pub fn op<'a>(&mut self, block: &'a [u8]) -> Result<Change<'a>, Error>
+    pub fn op<'a>(&mut self, block: &'a [u8]) -> Result<Change<'a>, WindowError>
         ensures limits { (self.new.max_block ≡ self.old.max_block) × (self.new.max_entries ≡ self.old.max_entries) }
         ensures read {
             (change : _) → result ≡ Ok change → (frame : specs.Frame) × specs.IsFrame block.now frame
@@ -143,11 +143,11 @@ impl Decoder {
         }
     {
         if !self.reading {
-            return Err(Error::MissingHeader);
+            return Err(WindowError::MissingHeader);
         }
         self.reading = false;
         if block.len() > self.max_block {
-            return Err(Error::TooLarge);
+            return Err(WindowError::TooLarge);
         }
         let op = match frame::op(block) {
             Ok(op) => op,
@@ -158,10 +158,10 @@ impl Decoder {
         match op {
             Op::Adds(it) => {
                 if end >= MAX_INDEX {
-                    return Err(Error::TooFar);
+                    return Err(WindowError::TooFar);
                 }
                 if end - front >= self.max_entries {
-                    return Err(Error::TooLarge);
+                    return Err(WindowError::TooLarge);
                 }
                 self.end = end + 1;
                 self.reading = true;
@@ -176,7 +176,7 @@ impl Decoder {
             }
             Op::Drops(count) => {
                 if count > end - front {
-                    return Err(Error::TooFew);
+                    return Err(WindowError::TooFew);
                 }
                 self.front = front + count;
                 self.reading = true;

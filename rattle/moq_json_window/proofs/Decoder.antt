@@ -9,18 +9,18 @@ from Rattle.moq_json_doc.specs.Document use Members, end, one
 from Rattle.moq_json_doc.specs.Reading use Is
 from Rattle.moq_json_doc.specs.Values use Contents
 from Rattle.moq_json_window.crate.needs use
-    decoder-impl-Decoder-header-returns-clause-read-goal,
-    decoder-impl-Decoder-header-returns-in-Err-clause-takes-goal,
-    decoder-impl-Decoder-header-returns-then-count-start-clause-takes-goal,
-    decoder-impl-Decoder-header-returns-then-end-known-clause-takes-goal,
-    decoder-impl-Decoder-header-returns-then-end-max_entries-clause-takes-goal,
-    decoder-impl-Decoder-header-returns-then-start-offset-clause-takes-goal,
-    decoder-impl-Decoder-op-returns-clause-read-goal
+    decoder-impl-WindowReader-header-returns-clause-read-goal,
+    decoder-impl-WindowReader-header-returns-in-Err-clause-takes-goal,
+    decoder-impl-WindowReader-header-returns-then-count-start-clause-takes-goal,
+    decoder-impl-WindowReader-header-returns-then-end-known-clause-takes-goal,
+    decoder-impl-WindowReader-header-returns-then-end-max_entries-clause-takes-goal,
+    decoder-impl-WindowReader-header-returns-then-start-offset-clause-takes-goal,
+    decoder-impl-WindowReader-op-returns-clause-read-goal
 from Rattle.moq_json_window.specs.Frames use Fields, Frame, IsFrame, entries_of, header, pop, push
 from Rattle.moq_json_window.specs.Lemmas.Decoding use begins, header_read, is_header, pop_read, push_read, told_end, was_header
 from Rattle.moq_json_window.specs.States use Stands, Tells
 from Rattle.moq_json_window.specs.Window use Reader, Reads, begun, end_of, told
-from Rattle.moq_json_window.types use Error, decoder-Change as Change
+from Rattle.moq_json_window.types use WindowError, decoder-Change as Change
 from RattleGenerated.Prelude use Ok, Result
 from native.List use drop, length, length-drop
 from std.Bool use Bool, false, true
@@ -29,7 +29,7 @@ from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
 
-same_change : (one other : Change) → ◌≡◌ {A = Result Change Error} (Ok one) (Ok other) → one ≡ other
+same_change : (one other : Change) → ◌≡◌ {A = Result Change WindowError} (Ok one) (Ok other) → one ≡ other
 same_change one other is = grind only is
 
 -- The header that was read is the frame, with as many entries as were counted.
@@ -40,20 +40,20 @@ the_header block o s o' s' count r entries fields frame counted =
     let (offset, start, (m, is, are)) = was_header block o s o' s' r entries fields frame in
     (offset, start, counted m is ∙ sym (ap length are))
 
-pub decoder-impl-Decoder-header-returns-in-Err-clause-takes {𝓁} : decoder-impl-Decoder-header-returns-in-Err-clause-takes-goal {𝓁}
-decoder-impl-Decoder-header-returns-in-Err-clause-takes known offset start entries before after _ (m, fields, _, _) _ _ _ =
+pub decoder-impl-WindowReader-header-returns-in-Err-clause-takes {𝓁} : decoder-impl-WindowReader-header-returns-in-Err-clause-takes-goal {𝓁}
+decoder-impl-WindowReader-header-returns-in-Err-clause-takes known offset start entries before after _ (m, fields, _, _) _ _ _ =
     let (it, is) = known.header.ensures.complete _ _ _ fields in
     absurd (grind only (is, known.in-Err.is))
 
-pub decoder-impl-Decoder-header-returns-then-start-offset-clause-takes {𝓁} :
-    decoder-impl-Decoder-header-returns-then-start-offset-clause-takes-goal {𝓁}
-decoder-impl-Decoder-header-returns-then-start-offset-clause-takes known offset start entries before after _ frame _ reads _ =
+pub decoder-impl-WindowReader-header-returns-then-start-offset-clause-takes {𝓁} :
+    decoder-impl-WindowReader-header-returns-then-start-offset-clause-takes-goal {𝓁}
+decoder-impl-WindowReader-header-returns-then-start-offset-clause-takes known offset start entries before after _ frame _ reads _ =
     let (offset_is, start_is, _) = was_header _ _ _ _ _ _ _ (known.header.ensures.sound _ known.in-Ok.is).0 frame in
     absurd (omega (known.if-start-offset.is, offset_is, start_is, reads.0))
 
-pub decoder-impl-Decoder-header-returns-then-count-start-clause-takes {𝓁} :
-    decoder-impl-Decoder-header-returns-then-count-start-clause-takes-goal {𝓁}
-decoder-impl-Decoder-header-returns-then-count-start-clause-takes known offset start entries before after _ frame _ reads _ =
+pub decoder-impl-WindowReader-header-returns-then-count-start-clause-takes {𝓁} :
+    decoder-impl-WindowReader-header-returns-then-count-start-clause-takes-goal {𝓁}
+decoder-impl-WindowReader-header-returns-then-count-start-clause-takes known offset start entries before after _ frame _ reads _ =
     let (_, start_is, count_is) = the_header _ _ _ _ _ _ _ _ (known.header.ensures.sound _ known.in-Ok.is).0 frame
       known.count-count.ensures.value in
     elim known.after-if-start-gt9007199254740991-2.branch [
@@ -61,9 +61,9 @@ decoder-impl-Decoder-header-returns-then-count-start-clause-takes known offset s
     | inr way ↦ absurd (omega (way.if-count-start.is, start_is, count_is, reads.1))
     ]
 
-pub decoder-impl-Decoder-header-returns-then-end-known-clause-takes {𝓁} :
-    decoder-impl-Decoder-header-returns-then-end-known-clause-takes-goal {𝓁}
-decoder-impl-Decoder-header-returns-then-end-known-clause-takes known offset start entries before after _ frame stands reads _ =
+pub decoder-impl-WindowReader-header-returns-then-end-known-clause-takes {𝓁} :
+    decoder-impl-WindowReader-header-returns-then-end-known-clause-takes-goal {𝓁}
+decoder-impl-WindowReader-header-returns-then-end-known-clause-takes known offset start entries before after _ frame stands reads _ =
     let (offset_is, start_is, count_is) = the_header _ _ _ _ _ _ _ _ (known.header.ensures.sound _ known.in-Ok.is).0 frame
       known.count-count.ensures.value in
     let (front, last) = begins _ _ _ offset known.if-joined.value-field-0 known.if-joined.value-field-1 before stands (elim known.if-joined.branch [
@@ -75,9 +75,9 @@ decoder-impl-Decoder-header-returns-then-end-known-clause-takes known offset sta
     | inr way ↦ absurd (omega (way.if-end-known.is, last, known.end.is, start_is, count_is, reads.3))
     ]
 
-pub decoder-impl-Decoder-header-returns-then-end-max_entries-clause-takes {𝓁} :
-    decoder-impl-Decoder-header-returns-then-end-max_entries-clause-takes-goal {𝓁}
-decoder-impl-Decoder-header-returns-then-end-max_entries-clause-takes known offset start entries before after _ frame _ reads room =
+pub decoder-impl-WindowReader-header-returns-then-end-max_entries-clause-takes {𝓁} :
+    decoder-impl-WindowReader-header-returns-then-end-max_entries-clause-takes-goal {𝓁}
+decoder-impl-WindowReader-header-returns-then-end-max_entries-clause-takes known offset start entries before after _ frame _ reads room =
     let (offset_is, start_is, count_is) = the_header _ _ _ _ _ _ _ _ (known.header.ensures.sound _ known.in-Ok.is).0 frame
       known.count-count.ensures.value in
     let (low, _, forward, reaches, is) = reads in
@@ -89,8 +89,8 @@ decoder-impl-Decoder-header-returns-then-end-max_entries-clause-takes known offs
     let front_is : after.front ≡ offset = ap (λ it. it.front) is in
     absurd (omega (room, known.if-end-max_entries.is, known.end.is, offset_is, start_is, count_is, end_is, front_is, after_end, long, reaches))
 
-pub decoder-impl-Decoder-header-returns-clause-read {𝓁} : decoder-impl-Decoder-header-returns-clause-read-goal {𝓁}
-decoder-impl-Decoder-header-returns-clause-read known change is =
+pub decoder-impl-WindowReader-header-returns-clause-read {𝓁} : decoder-impl-WindowReader-header-returns-clause-read-goal {𝓁}
+decoder-impl-WindowReader-header-returns-clause-read known change is =
     let it = known.in-Ok.field-0 in
     let (fields, (m, are)) = known.header.ensures.sound _ known.in-Ok.is in
     let entries = entries_of m in
@@ -147,8 +147,8 @@ stands_at true front last before (it, is, front_is, last_is) _ =
     let same : it ≡ before = grind only is in
     (ap (λ it. it.front) (sym same) ∙ front_is, ap end_of (sym same) ∙ last_is)
 
-pub decoder-impl-Decoder-op-returns-clause-read {𝓁} : decoder-impl-Decoder-op-returns-clause-read-goal {𝓁}
-decoder-impl-Decoder-op-returns-clause-read known change is =
+pub decoder-impl-WindowReader-op-returns-clause-read {𝓁} : decoder-impl-WindowReader-op-returns-clause-read-goal {𝓁}
+decoder-impl-WindowReader-op-returns-clause-read known change is =
     let old = known.args.self.old in
     let new = known.args.self.new in
     let valid = known.ranges.self-invariant.valid in

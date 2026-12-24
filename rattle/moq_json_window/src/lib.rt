@@ -15,7 +15,7 @@ pub use moq_json_doc::{Elements, Members, Refusal, Value};
 
 /// Why a frame or an entry is refused.
 #[derive(Clone, Copy, Drop)]
-pub enum Error {
+pub enum WindowError {
     /// It isn't a value that `moq_json_doc` takes.
     Refused(Refusal),
     /// It is a value, but not a frame of a window.

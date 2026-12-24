@@ -1,5 +1,5 @@
 //! moq-json's values and frames: which JSON is taken, which frames bring a reader to a new value, and what a reader makes of
-//! them. Text and `serde` stay in Rust, which passes each value as a block of bytes that `moq_json_doc` describes.
+//! them. `moq_json_window` has the streams and windows. Text and `serde` stay in Rust, which passes each value as a block of bytes that `moq_json_doc` describes.
 //!
 //! It is a program because only a program has the MIR that `mir2rs` translates.
 
@@ -7,6 +7,7 @@
 #![never_panics]
 
 mod cases;
+mod window_cases;
 pub mod decoder;
 pub mod encoder;
 
@@ -76,6 +77,11 @@ pub fn header(key: usize, tag: u64, payload: usize) -> Option<u64> {
 /// What the steps of a script gave, as `cases.rt` describes.
 pub fn frames_cases(script: &[u8]) -> u64 {
     cases::run(script)
+}
+
+/// What the steps of a script gave, as `window_cases.rt` describes.
+pub fn window_cases(script: &[u8]) -> u64 {
+    window_cases::run(script)
 }
 
 fn main() -> u8 {

@@ -2,7 +2,7 @@
 
 use moq_json_doc::{first, is_same, open, value, Member, Value, ARRAY, NULL, OBJECT};
 
-use crate::Error;
+use crate::WindowError;
 
 /// A group's first frame.
 #[derive(Clone, Copy, Drop)]
@@ -88,7 +88,7 @@ fn number(it: Member<'_>) -> Option<u64>
 }
 
 /// Reads the first frame of a group.
-pub fn header(block: &[u8]) -> Result<Header<'_>, Error>
+pub fn header(block: &[u8]) -> Result<Header<'_>, WindowError>
     ensures sound {
         (it : _) → result ≡ Ok it
           → specs.Fields block.now it.offset it.start it.records.now × specs.Contents 7 it.records.now
@@ -99,16 +99,16 @@ pub fn header(block: &[u8]) -> Result<Header<'_>, Error>
 {
     let it = match open(block) {
         Ok(it) => it,
-        Err(error) => return Err(Error::Refused(error)),
+        Err(error) => return Err(WindowError::Refused(error)),
     };
     let Some(it) = fields(it) else {
-        return Err(Error::NotAFrame);
+        return Err(WindowError::NotAFrame);
     };
     let Some(offset) = it.offset else {
-        return Err(Error::NotAFrame);
+        return Err(WindowError::NotAFrame);
     };
     let Some(offset) = number(offset) else {
-        return Err(Error::NotAFrame);
+        return Err(WindowError::NotAFrame);
     };
     let start = match it.start {
         None => offset,
@@ -118,22 +118,22 @@ pub fn header(block: &[u8]) -> Result<Header<'_>, Error>
             } else {
                 match number(start) {
                     Some(start) => start,
-                    None => return Err(Error::NotAFrame),
+                    None => return Err(WindowError::NotAFrame),
                 }
             }
         }
     };
     let Some(records) = it.records else {
-        return Err(Error::NotAFrame);
+        return Err(WindowError::NotAFrame);
     };
     if records.tag != ARRAY {
-        return Err(Error::NotAFrame);
+        return Err(WindowError::NotAFrame);
     }
     Ok(Header { offset, start, records: records.payload })
 }
 
 /// Reads any later frame, an object with one member.
-pub fn op(block: &[u8]) -> Result<Op<'_>, Error>
+pub fn op(block: &[u8]) -> Result<Op<'_>, WindowError>
     ensures push {
         (it : _) → result ≡ Ok (specs.Adds it)
           → specs.IsFrame block.now (specs.push (specs.one [] it.tag it.payload.now)) × specs.Holds 126 it
@@ -144,14 +144,14 @@ pub fn op(block: &[u8]) -> Result<Op<'_>, Error>
 {
     let it = match open(block) {
         Ok(it) => it,
-        Err(error) => return Err(Error::Refused(error)),
+        Err(error) => return Err(WindowError::Refused(error)),
     };
     if it.tag != OBJECT || it.payload.is_empty() {
-        return Err(Error::NotAFrame);
+        return Err(WindowError::NotAFrame);
     }
     let op = first(it.payload);
     if !op.rest.is_empty() {
-        return Err(Error::NotAFrame);
+        return Err(WindowError::NotAFrame);
     }
     if is_same(op.key, b"push") {
         return Ok(Op::Adds(op));
@@ -161,7 +161,7 @@ pub fn op(block: &[u8]) -> Result<Op<'_>, Error>
             return Ok(Op::Drops(count));
         }
     }
-    Err(Error::NotAFrame)
+    Err(WindowError::NotAFrame)
 }
 
 /// How many entries these are.

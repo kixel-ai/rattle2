@@ -4,13 +4,13 @@ from RattleGenerated.Prelude use ThisTarget
 mod Stream ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.moq_json_window.crate.needs use stream-impl-Decoder-read-returns-clause-read-goal
+from Rattle.moq_json_window.crate.needs use stream-impl-StreamReader-read-returns-clause-read-goal
 from Rattle.moq_json_window.specs.Stream use takes
 from std.Logic use inl, inr
 from std.Path use ap, sym, ◌∙◌
 
-pub stream-impl-Decoder-read-returns-clause-read {𝓁} : stream-impl-Decoder-read-returns-clause-read-goal {𝓁}
-stream-impl-Decoder-read-returns-clause-read known it is =
+pub stream-impl-StreamReader-read-returns-clause-read {𝓁} : stream-impl-StreamReader-read-returns-clause-read-goal {𝓁}
+stream-impl-StreamReader-read-returns-clause-read known it is =
     elim known.match-open.branch [
     | inl way ↦
         let (document, _) = known.«open».ensures.sound _ way.in-Ok.is in

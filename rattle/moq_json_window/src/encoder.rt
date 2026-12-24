@@ -4,7 +4,7 @@ use core::mem::swap;
 use moq_json_doc::{elements, open_within, view, Elements, Value};
 
 use crate::frame::skip;
-use crate::{Error, MAX_DEPTH, MAX_INDEX};
+use crate::{WindowError, MAX_DEPTH, MAX_INDEX};
 
 /// The most frames in a group, its header among them, so that a reader who joins late can still get the header.
 pub const MAX_FRAMES: u32 = 1024;
@@ -16,7 +16,7 @@ pub const MAX_GROUP_BYTES: u64 = 32 << 20;
 pub const MAX_BLOCK: usize = 0x4000_0000;
 
 #[derive(Clone, Copy, Drop)]
-pub enum Kind {
+pub enum Staged {
     /// A header, which starts a group and says what the window is after the edit.
     Restate,
     /// The edit alone, which goes after the last frame of the group.
@@ -25,7 +25,7 @@ pub enum Kind {
 
 /// What becomes of a frame whose text has this length.
 #[derive(Clone, Copy, Drop)]
-pub enum Offer {
+pub enum Offered {
     /// Send it, and then commit.
     Send,
     /// The group has no room for the edit, so a header is staged in its place. Write and offer that.
@@ -77,7 +77,7 @@ fn leave(kept: &[u8], now: Place, count: u64) -> Place
 
 /// A window, and the frame that brings readers to its next edit.
 #[derive(Drop)]
-pub struct Encoder {
+pub struct WindowWriter {
     /// The entries, one after the other.
     kept: Vec<u8>,
     /// The entry that the edit pushes.
@@ -90,7 +90,7 @@ pub struct Encoder {
     end: u64,
     /// Whether the edit is a push.
     pushes: bool,
-    staged: Option<Kind>,
+    staged: Option<Staged>,
     /// How long the text of the staged frame is, once it was offered.
     text: Option<u64>,
     group_bytes: u64,
@@ -106,15 +106,15 @@ pub struct Encoder {
     },
 }
 
-impl Encoder {
+impl WindowWriter {
     /// Without `ops`, each edit is a header. A group has at most `max_group_bytes` of text, or [`MAX_GROUP_BYTES`] if that is
     /// less. A header has the last `max_records` entries, at least 1, or all.
-    pub fn new(max_group_bytes: u64, ops: bool, max_records: Option<u64>) -> Encoder
+    pub fn new(max_group_bytes: u64, ops: bool, max_records: Option<u64>) -> WindowWriter
         ensures { specs.Keeps result.kept result.now result.end specs.no_entries_yet }
     {
         let most = if max_group_bytes < MAX_GROUP_BYTES { max_group_bytes } else { MAX_GROUP_BYTES };
         let first = Place { gone: 0, start: 0, offset: 0 };
-        Encoder {
+        WindowWriter {
             kept: Vec::new(),
             entry: Vec::new(),
             spare: Vec::new(),
@@ -133,7 +133,7 @@ impl Encoder {
     }
 
     /// Stages the frame that puts an entry at the end. One that is still staged counts as lost.
-    pub fn push(&mut self, entry: &[u8]) -> Result<Kind, Error>
+    pub fn push(&mut self, entry: &[u8]) -> Result<Staged, WindowError>
         ensures window { specs.SameWindow self.old self.new }
         ensures staged {
             (kind : _) → result ≡ Ok kind → (self.new.staged ≡ Some kind) × (self.new.pushes ≡ true)
@@ -148,14 +148,14 @@ impl Encoder {
             self.reset();
         }
         if let Err(error) = open_within(entry, MAX_DEPTH) {
-            return Err(Error::Refused(error));
+            return Err(WindowError::Refused(error));
         }
         if self.end >= MAX_INDEX {
-            return Err(Error::TooFar);
+            return Err(WindowError::TooFar);
         }
         let kept = self.kept.len() - self.now.gone;
         if entry.len() > MAX_BLOCK - kept {
-            return Err(Error::TooLarge);
+            return Err(WindowError::TooLarge);
         }
         self.entry.clear();
         self.entry.extend_from_copies(entry);
@@ -166,7 +166,7 @@ impl Encoder {
                 self.next = leave(&self.kept, self.now, 1);
             }
         }
-        let kind = if self.ops && self.group_frames > 0 && self.group_frames < MAX_FRAMES { Kind::Op } else { Kind::Restate };
+        let kind = if self.ops && self.group_frames > 0 && self.group_frames < MAX_FRAMES { Staged::Op } else { Staged::Restate };
         self.pushes = true;
         self.staged = Some(kind);
         self.text = None;
@@ -174,7 +174,7 @@ impl Encoder {
     }
 
     /// Stages the frame that takes entries from the front, or all if `count` is more. It gives `None` for none.
-    pub fn pop(&mut self, count: u64) -> Option<Kind>
+    pub fn pop(&mut self, count: u64) -> Option<Staged>
         ensures window { specs.SameWindow self.old self.new }
         ensures staged {
             (kind : _) → result ≡ Some kind → (self.new.staged ≡ Some kind) × (self.new.pushes ≡ false)
@@ -196,7 +196,7 @@ impl Encoder {
             self.next = leave(&self.kept, self.now, offset - self.now.start);
         }
         self.next.offset = offset;
-        let kind = if self.ops && self.group_frames > 0 && self.group_frames < MAX_FRAMES { Kind::Op } else { Kind::Restate };
+        let kind = if self.ops && self.group_frames > 0 && self.group_frames < MAX_FRAMES { Staged::Op } else { Staged::Restate };
         self.pushes = false;
         self.staged = Some(kind);
         self.text = None;
@@ -215,7 +215,7 @@ impl Encoder {
         }
         self.next = self.now;
         self.pushes = false;
-        self.staged = Some(Kind::Restate);
+        self.staged = Some(Staged::Restate);
         self.text = None;
     }
 
@@ -231,10 +231,10 @@ impl Encoder {
         let kind = self.staged?;
         let pushed = if self.pushes { Some(view(&self.entry)) } else { None };
         Some(match kind {
-            Kind::Restate => {
+            Staged::Restate => {
                 Frame::Group(self.next.offset, self.next.start, elements(&self.kept[self.next.gone..]), pushed)
             }
-            Kind::Op => match pushed {
+            Staged::Op => match pushed {
                 Some(value) => Frame::Push(value),
                 None => Frame::Pop(self.next.offset - self.now.offset),
             },
@@ -242,7 +242,7 @@ impl Encoder {
     }
 
     /// Says how long the text of the staged frame is. A frame has to be offered before it is committed.
-    pub fn offer(&mut self, text: u64) -> Offer
+    pub fn offer(&mut self, text: u64) -> Offered
         ensures window { specs.SameWindow self.old self.new }
         ensures edit {
             (self.new.next ≡ self.old.next) × (self.new.pushes ≡ self.old.pushes) × (self.new.entry ≡ self.old.entry)
@@ -251,26 +251,26 @@ impl Encoder {
         ensures instead { result ≡ specs.Instead → self.new.staged ≡ Some specs.Restate }
     {
         match self.staged {
-            None => Offer::Nothing,
-            Some(Kind::Restate) => {
+            None => Offered::Nothing,
+            Some(Staged::Restate) => {
                 if text > self.max_group_bytes {
                     self.staged = None;
                     self.text = None;
-                    return Offer::TooLarge;
+                    return Offered::TooLarge;
                 }
                 self.text = Some(text);
-                Offer::Send
+                Offered::Send
             }
-            Some(Kind::Op) => {
+            Some(Staged::Op) => {
                 if text > self.max_group_bytes - self.group_bytes {
                     self.group_bytes = 0;
                     self.group_frames = 0;
-                    self.staged = Some(Kind::Restate);
+                    self.staged = Some(Staged::Restate);
                     self.text = None;
-                    return Offer::Instead;
+                    return Offered::Instead;
                 }
                 self.text = Some(text);
-                Offer::Send
+                Offered::Send
             }
         }
     }
@@ -292,11 +292,11 @@ impl Encoder {
             return false;
         };
         match kind {
-            Kind::Restate => {
+            Staged::Restate => {
                 self.group_bytes = text;
                 self.group_frames = 1;
             }
-            Kind::Op => {
+            Staged::Op => {
                 self.group_bytes += text;
                 self.group_frames += 1;
             }

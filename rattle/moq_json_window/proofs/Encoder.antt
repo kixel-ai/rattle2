@@ -10,8 +10,8 @@ from Rattle.moq_json_doc.specs.Reading use Is
 from Rattle.moq_json_doc.specs.Lemmas.Documents use unique
 from RattleGenerated.Prelude use max
 from Rattle.moq_json_window.crate.needs use
-    encoder-impl-Encoder-commit-invariant_of-self-goal, encoder-impl-Encoder-commit-returns-clause-sent-goal,
-    encoder-impl-Encoder-new-invariant_of-result-goal, encoder-impl-Encoder-push-invariant_of-self-goal,
+    encoder-impl-WindowWriter-commit-invariant_of-self-goal, encoder-impl-WindowWriter-commit-returns-clause-sent-goal,
+    encoder-impl-WindowWriter-new-invariant_of-result-goal, encoder-impl-WindowWriter-push-invariant_of-self-goal,
     encoder-leave-returns-clause-leaves-goal, encoder-leave-skip-rest-requires-clause-enough-goal
 from Rattle.moq_json_window.specs.Frames use entries_of
 from Rattle.moq_json_window.specs.Lemmas.Kept use commits, how_many, tidied
@@ -51,8 +51,8 @@ encoder-leave-returns-clause-leaves known m is =
 
 -- ---- The invariant
 
-pub encoder-impl-Encoder-new-invariant_of-result {𝓁} : encoder-impl-Encoder-new-invariant_of-result-goal {𝓁}
-encoder-impl-Encoder-new-invariant_of-result known = record { valid = record {
+pub encoder-impl-WindowWriter-new-invariant_of-result {𝓁} : encoder-impl-WindowWriter-new-invariant_of-result-goal {𝓁}
+encoder-impl-WindowWriter-new-invariant_of-result known = record { valid = record {
   had = (no_entries_yet, record {
     entries = end;
     are = (rw known.new.ensures.value refl, tt, omega);
@@ -79,8 +79,8 @@ encoder-impl-Encoder-new-invariant_of-result known = record { valid = record {
   offered = λ _ missed. absurd (grind only missed);
 }; }
 
-pub encoder-impl-Encoder-push-invariant_of-self {𝓁} : encoder-impl-Encoder-push-invariant_of-self-goal {𝓁}
-encoder-impl-Encoder-push-invariant_of-self known =
+pub encoder-impl-WindowWriter-push-invariant_of-self {𝓁} : encoder-impl-WindowWriter-push-invariant_of-self-goal {𝓁}
+encoder-impl-WindowWriter-push-invariant_of-self known =
     let self = known.if-is_some.self in
     let valid = known.ranges-if-is_some.self-invariant.valid in
     let (writer, keeps) = valid.had in
@@ -149,8 +149,8 @@ encoder-impl-Encoder-push-invariant_of-self known =
 
 -- ---- A commit
 
-pub encoder-impl-Encoder-commit-invariant_of-self {𝓁} : encoder-impl-Encoder-commit-invariant_of-self-goal {𝓁}
-encoder-impl-Encoder-commit-invariant_of-self known =
+pub encoder-impl-WindowWriter-commit-invariant_of-self {𝓁} : encoder-impl-WindowWriter-commit-invariant_of-self-goal {𝓁}
+encoder-impl-WindowWriter-commit-invariant_of-self known =
     let old = known.args.self.old in
     let valid = known.ranges.self-invariant.valid in
     let (writer, keeps) = valid.had in
@@ -220,8 +220,8 @@ encoder-impl-Encoder-commit-invariant_of-self known =
       offered = λ _ missed. absurd (grind only missed);
     }; }
 
-pub encoder-impl-Encoder-commit-returns-clause-sent {𝓁} : encoder-impl-Encoder-commit-returns-clause-sent-goal {𝓁}
-encoder-impl-Encoder-commit-returns-clause-sent known _ writer keeps =
+pub encoder-impl-WindowWriter-commit-returns-clause-sent {𝓁} : encoder-impl-WindowWriter-commit-returns-clause-sent-goal {𝓁}
+encoder-impl-WindowWriter-commit-returns-clause-sent known _ writer keeps =
     let old = known.args.self.old in
     let valid = known.ranges.self-invariant.valid in
     let some_staged : old.staged ≢ none = λ missed. absurd (grind only (missed, known.in-Some.is)) in

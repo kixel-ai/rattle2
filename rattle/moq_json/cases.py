@@ -99,6 +99,8 @@ def track() -> bytes:
     it = {key: value(1, nulls) for key in rand.sample(KEYS, 4)}
     out = bytes([rand.choice([4, 20, 255]), rand.choice([1, 3, 13, 13, 13, 255, 12])])
     for _ in range(rand.randrange(1, 6)):
+        if rand.random() < 0.2:
+            out += step(0, broken(document(it)))
         out += step(1) if rand.random() < 0.05 else step(0, document(it))
         text = b" " * rand.randrange(40)
         out += step(2, text) + step(2, text)

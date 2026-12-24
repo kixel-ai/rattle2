@@ -1,9 +1,8 @@
 -- Merging what `diff` gives brings the new members back.
 
 from Prim.Native.Nat use ℕ
-from Rattle.core.specs.Lemmas.Traits.CmpLists use same_if_list_cmp
-from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, is_eq, nat_cmp, text_cmp, text_eq
-from Rattle.moq_json_doc.specs.Lemmas.Order use key_before, key_itself, key_same
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, text_cmp, text_eq
+from Rattle.moq_json_doc.specs.Lemmas.Order use key_before, key_itself, key_same, same_text
 from Rattle.moq_json_doc.specs.Document use Ascends, Before, Members, add, end, flat, one
 from Rattle.moq_json_patch.specs.Patch use
     against, diff, fits, inside, into, is_plain, merge, no_null, put
@@ -87,14 +86,6 @@ starts key (add k t b i r) (add k' t' b' i' r') first second (up, _, ups) (up', 
 -- What holds of the patch from `old` to any new members.
 abbrev pub Restores : (old : Members) → Type 0
 Restores old = (new : Members) → Ascends new → fits old new ≡ true → flat (merge old (diff old new)) ≡ flat new
-
-pub same_text : (one other : List ℕ) → text_eq one other ≡ true → one ≡ other
-same_text one other same = key_same one other (is_equal (text_cmp one other) same)
-  where
-    is_equal : (o : Ordering) → is_eq o ≡ true → o ≡ Equal
-    is_equal Less e = absurd (grind only e)
-    is_equal Equal _ = refl
-    is_equal Greater e = absurd (grind only e)
 
 pub is_number : (tag number : ℕ) → eqb tag number ≡ true → tag ≡ number
 is_number tag number e = grind only e

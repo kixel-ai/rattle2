@@ -3,7 +3,6 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Numbers.Bits use little_endian
-from Rattle.core.specs.Traits.Cmp use is_eq, list_eq, nat_cmp, text_eq
 from Rattle.moq_json_doc.specs.Document use Members, end, flat, one, word
 from Rattle.moq_json_doc.specs.Lemmas.Checking use cut_of
 from Rattle.moq_json_doc.specs.Lemmas.Contents use nothing
@@ -13,13 +12,12 @@ from Rattle.moq_json_doc.specs.Values use Contents
 from Rattle.moq_json_doc.types use member-Member as Member
 from Rattle.moq_json_patch.specs.Lemmas.Diffs use nested
 from Rattle.moq_json_patch.specs.Lemmas.Merges use front_is
-from Rattle.moq_json_patch.specs.Lemmas.Restores use order
 from Rattle.moq_json_patch.specs.Steps use Unfinished
 from native.Bool use eqb
 from native.List use drop, drop_left, length, length-append, length-eq-zero_iff, lengths, take, take_left
 from std.Bool use Bool, false, true
-from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
-from std.Logic use inl, inr, ◌≢◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌
+from std.Logic use ◌≢◌
 from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
 
 pub not_nil : (empty : Bool) (list : List ℕ) → empty ≡ eqb (length list) 0 → empty ≡ false → length list ≢ 0
@@ -87,17 +85,6 @@ finish_wrote before key payload old new header at n is long header_is number wro
       ap₂ drop place split ∙ drop_left (before ++ zeros) (key ++ payload) in
     wrote ∙ rw (front, back, header_is, number, left)
       (append_assoc {A = ℕ} before (little_endian 8 (word (length key) 8 (length payload))) (key ++ payload))
-
--- Comparing slices for equality agrees with putting them in order.
-pub same_equality : (one other : List ℕ) → list_eq (λ x y. is_eq (nat_cmp x y)) one other ≡ text_eq one other
-same_equality [] [] = refl
-same_equality [] (_ ∷ _) = refl
-same_equality (_ ∷ _) [] = refl
-same_equality (x ∷ xs) (y ∷ ys) = elim (order (nat_cmp x y)) [
-  | inl less ↦ rw less refl
-  | inr (inl equal) ↦ rw equal (same_equality xs ys)
-  | inr (inr greater) ↦ rw greater refl
-  ]
 
 -- What `seek` finds in front of a place is what `merge` copies.
 pub copied_front : (out left before at front wrote : List ℕ) (m n : ℕ)

@@ -25,7 +25,7 @@ from Rattle.moq_json_patch.specs.Lemmas.Diffs use
 from Rattle.moq_json_patch.specs.Lemmas.Merges use passed, refused
 from Rattle.moq_json_patch.specs.Lemmas.Sizes use diff_size
 from Rattle.moq_json_patch.specs.Lemmas.Writes use
-    is_nil, none_left, not_nil, object_payload, same_equality, started
+    is_nil, none_left, not_nil, object_payload, started
 from Rattle.moq_json_patch.specs.Patch use diff
 from native.List use length
 from std.List use ◌++◌
@@ -86,7 +86,7 @@ diff-diff-both-preserved known =
     let first_a = known.first-was.ensures.value in
     let first_b = known.first-is.ensures.value in
     advance _ _ _ _ _ _ _ _ _ _ _ known.both.invariant
-      (same _ _ _ _ _ _ some_a some_b first_a first_b (sym (same_equality known.first-was.result.all.now known.first-is.result.all.now) ∙ sym known.eq.ensures.value ∙ known.if-eq.is))
+      (same _ _ _ _ _ _ some_a some_b first_a first_b (sym known.is_same.ensures.value ∙ known.if-is_same.is))
       (omega (first_length _ _ first_a, first_length _ _ first_b))
 
 pub diff-diff-both-smaller {𝓁} : diff-diff-both-smaller-goal {𝓁}
@@ -176,7 +176,7 @@ diff-diff-both-preserved-4 known =
     let wrote = known.diff.ensures.value x y is_x is_y in
     rw known.fits.is (advance _ _ _ _ _ _ _ _ _ _ _ known.both.invariant
       (deeper _ _ _ _ (flat (diff x y)) _ _ _ _ some_a some_b first_a first_b
-        (sym known.cmp.ensures.value ∙ known.in-Equal.is) (sym (same_equality known.first-was.result.all.now known.first-is.result.all.now) ∙ sym known.eq.ensures.value ∙ known.if-eq.is)
+        (sym known.cmp.ensures.value ∙ known.in-Equal.is) (sym known.is_same.ensures.value ∙ known.if-is_same.is)
         known.if-tag-eq8.is known.if-tag-eq8-then-tag-eq8.is
         (λ v w is_v is_w.
           let again = known.diff.ensures.value v w is_v is_w in
@@ -206,7 +206,7 @@ diff-diff-both-preserved-5 known =
     let first_b = known.first-is.ensures.value in
     rw known.fits.is (advance _ _ _ _ _ _ _ _ _ _ _ known.both.invariant
       (replaced _ _ _ _ _ _ _ _ some_a some_b first_a first_b
-        (sym known.cmp.ensures.value ∙ known.in-Equal.is) (sym (same_equality known.first-was.result.all.now known.first-is.result.all.now) ∙ sym known.eq.ensures.value ∙ known.if-eq.is)
+        (sym known.cmp.ensures.value ∙ known.in-Equal.is) (sym known.is_same.ensures.value ∙ known.if-is_same.is)
         (elim known.not-then-tag-eq8.branch [
           | inl way ↦ grind only (way.if-tag-eq8.is)
           | inr way ↦ grind only (way.if-tag-eq8-then-tag-eq8.is)

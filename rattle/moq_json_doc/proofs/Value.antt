@@ -6,7 +6,8 @@ mod Value ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.moq_json_doc.crate.needs use
-    open-returns-clause-sound-goal, open-returns-then-not-is_empty-clause-complete-goal,
+    open_after-check-requires-goal, open_after-returns-clause-sound-goal,
+    open_after-returns-then-not-is_empty-clause-complete-goal,
     value-impl-Elements-a-next-first-it-requires-goal, value-impl-Elements-a-next-invariant_of-self-goal,
     value-impl-Elements-a-next-returns-clause-some-goal, value-impl-Elements-a-next-value-requires-goal,
     value-impl-Members-a-next-first-it-requires-goal,
@@ -17,6 +18,7 @@ from Rattle.moq_json_doc.crate.needs use
 from Rattle.moq_json_doc.specs.Document use end, flat, one
 from Rattle.moq_json_doc.specs.Lemmas.Contents use
     Next, contents_first, document_of, document_value, next_of
+from Rattle.moq_json_doc.specs.Lemmas.Known use known_document
 from Rattle.moq_json_doc.specs.Reading use IsFirst
 from Rattle.moq_json_doc.specs.Values use Contents, payload, spelled, tag
 from Rattle.moq_json_doc.types use member-Member as Member, value-Value as Value
@@ -33,19 +35,22 @@ is_nil empty list is some = (length-eq-zero_iff list).0 (grind only (is, some))
 pub not_nil : (empty : Bool) (list : List ℕ) → empty ≡ eqb (length list) 0 → empty ≡ false → length list ≢ 0
 not_nil empty list is some zero = grind only (is, some, zero)
 
-pub open-returns-then-not-is_empty-clause-complete {𝓁} : open-returns-then-not-is_empty-clause-complete-goal {𝓁}
-open-returns-then-not-is_empty-clause-complete known is =
+pub open_after-returns-then-not-is_empty-clause-complete {𝓁} : open_after-returns-then-not-is_empty-clause-complete-goal {𝓁}
+open_after-returns-then-not-is_empty-clause-complete known is =
     let found = known.split-it.ensures.found _ known.in-Some.is in
     let alone = (document_value _ _ is found).1 in
     absurd (not_nil _ _ known.is_empty.ensures.value known.if-not-is_empty.is (ap length alone))
 
-pub open-returns-clause-sound {𝓁} : open-returns-clause-sound-goal {𝓁}
-open-returns-clause-sound known it is =
+pub open_after-returns-clause-sound {𝓁} : open_after-returns-clause-sound-goal {𝓁}
+open_after-returns-clause-sound known it is =
     let same : known.in-Some.field-0 ≡ it = grind only is in
     let found = known.split-it.ensures.found _ known.in-Some.is in
     let alone = is_nil _ _ known.is_empty.ensures.value (grind only known.if-not-is_empty.is) in
     let (m, are) = known.check.ensures.sound known.in_ok-check.is in
     (document_of _ _ found alone m are, rw (sym same) found)
+
+pub open_after-check-requires {𝓁} : open_after-check-requires-goal {𝓁}
+open_after-check-requires known = known_document _ known.requires
 
 pub value-view-value-requires {𝓁} : value-view-value-requires-goal {𝓁}
 value-view-value-requires known = (document_value _ _ known.requires known.first.ensures.value).2

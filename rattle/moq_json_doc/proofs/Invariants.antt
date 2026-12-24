@@ -1,15 +1,30 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.moq_json_doc.crate.given use check-given, check-size-type
-from Rattle.moq_json_doc.specs.Reading use Checking
-from native.List use length
+from Prim.Native.Nat use ℕ, ◌-◌
+from Rattle.moq_json_doc.crate.given use check-given, check-size-type, known-place-given, same-is_same-given
+from Rattle.moq_json_doc.specs.Reading use Checking, Known
+from native.List use length, take
+from std.Path use ◌≡◌
 
 abbrev pub check {𝓁} : check-given {𝓁, _}
 check = record {
-  members = λ now. Checking now.container now.depth now.members.now now.last now.rest.now;
+  members = λ now. Checking now.container now.depth now.members.now now.last now.rest.now
+      × Known now.container now.depth now.left.now;
   members-measure = λ now. length now.rest;
 }
 
 abbrev pub check-size {𝓁} : check-size-type {𝓁}
-check-size members container depth = depth
+check-size members known container depth = depth
+
+abbrev pub known-place {𝓁} : known-place-given {𝓁, _}
+known-place = record {
+  passed = λ now. (depth : ℕ) → Known now.container depth now.known.now → Known now.container depth now.rest.now;
+  passed-measure = λ now. length now.rest;
+}
+
+abbrev pub same-is_same {𝓁} : same-is_same-given {𝓁, _}
+same-is_same = record {
+  words = λ now. take now.done now.one.now ≡ take now.done now.other.now;
+  words-measure = λ now. now.last - now.done;
+}

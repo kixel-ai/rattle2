@@ -3,3 +3,5 @@ pub mod Headers
 pub mod Checking
 pub mod Contents
 pub mod Documents
+pub mod Known
+pub mod Same

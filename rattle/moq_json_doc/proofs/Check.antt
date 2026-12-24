@@ -6,7 +6,7 @@ mod Check ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.moq_json_doc.crate.needs use
-    check-members-preserved-goal, check-members-smaller-goal, check-returns-else-split-clause-complete-goal,
+    check-check-requires-goal, check-check_key-requires-goal, check-members-preserved-goal, check-members-smaller-goal, check-returns-else-split-clause-complete-goal,
     check-returns-in_err-check-clause-complete-goal, check-returns-in_err-check_key-clause-complete-goal,
     check-returns-then-depth-eq0-clause-complete-goal, check-returns-then-not-is_scalar-clause-complete-goal
 from Rattle.moq_json_doc.specs.Document use end
@@ -24,23 +24,23 @@ some_left empty size is some zero = grind only (is, some, zero)
 
 pub check-returns-else-split-clause-complete {𝓁} : check-returns-else-split-clause-complete-goal {𝓁}
 check-returns-else-split-clause-complete known m is =
-    let left = known.members.invariant.complete m is in
+    let left = known.members.invariant.0.complete m is in
     absurd (known.split-it.ensures.missed known.in-None.is
       (has_first _ _ left.0 _ left.1.0 (some_left _ _ known.is_empty.ensures.value known.members-test.is)))
 
 pub check-returns-in_err-check_key-clause-complete {𝓁} : check-returns-in_err-check_key-clause-complete-goal {𝓁}
 check-returns-in_err-check_key-clause-complete known m is =
-    let front = front_of _ _ _ _ _ _ known.members.invariant
+    let front = front_of _ _ _ _ _ _ known.members.invariant.0
       (some_left _ _ known.is_empty.ensures.value known.members-test.is)
       (known.split-it.ensures.found _ known.in-Some.is) m is in
     sym known.in_err-check_key.is ∙ known.check_key.ensures.value.1 front.follows
 
 pub check-returns-then-depth-eq0-clause-complete {𝓁} : check-returns-then-depth-eq0-clause-complete-goal {𝓁}
 check-returns-then-depth-eq0-clause-complete known m is =
-    let front = front_of _ _ _ _ _ _ known.members.invariant
+    let front = front_of _ _ _ _ _ _ known.members.invariant.0
       (some_left _ _ known.is_empty.ensures.value known.members-test.is)
       (known.split-it.ensures.found _ known.in-Some.is) m is in
-    let large : 7 ≤ known.in-Some.field-0.tag = elim known.after-if-tag-eq7-2.branch [
+    let large : 7 ≤ known.in-Some.field-0.tag = elim known.after-if-tag-eq7-then-not-is_same.branch [
       | inl array ↦ omega (array.if-tag-eq7.is)
       | inr object ↦ omega (object.if-tag-eq8.is)
       ] in
@@ -48,10 +48,10 @@ check-returns-then-depth-eq0-clause-complete known m is =
 
 pub check-returns-in_err-check-clause-complete {𝓁} : check-returns-in_err-check-clause-complete-goal {𝓁}
 check-returns-in_err-check-clause-complete known m is =
-    let front = front_of _ _ _ _ _ _ known.members.invariant
+    let front = front_of _ _ _ _ _ _ known.members.invariant.0
       (some_left _ _ known.is_empty.ensures.value known.members-test.is)
       (known.split-it.ensures.found _ known.in-Some.is) m is in
-    let large : 7 ≤ known.in-Some.field-0.tag = elim known.after-if-tag-eq7-2.branch [
+    let large : 7 ≤ known.in-Some.field-0.tag = elim known.after-if-tag-eq7-then-not-is_same.branch [
       | inl array ↦ omega (array.if-tag-eq7.is)
       | inr object ↦ omega (object.if-tag-eq8.is)
       ] in
@@ -59,35 +59,55 @@ check-returns-in_err-check-clause-complete known m is =
 
 pub check-returns-then-not-is_scalar-clause-complete {𝓁} : check-returns-then-not-is_scalar-clause-complete-goal {𝓁}
 check-returns-then-not-is_scalar-clause-complete known m is =
-    let front = front_of _ _ _ _ _ _ known.members.invariant
+    let front = front_of _ _ _ _ _ _ known.members.invariant.0
       (some_left _ _ known.is_empty.ensures.value known.members-test.is)
       (known.split-it.ensures.found _ known.in-Some.is) m is in
     let small : known.in-Some.field-0.tag < 7 = omega (front.value.known, known.if-tag-eq7.is, known.if-tag-eq8.is) in
     let is_scalar = known.is_scalar.ensures.value.1 (small, scalar_payload _ _ _ _ front small) in
     absurd (grind only (is_scalar, known.if-not-is_scalar.is))
 
+-- What the last value has at the place of the next member.
 pub check-members-preserved {𝓁} : check-members-preserved-goal {𝓁}
 check-members-preserved known =
     let found = known.split-it.ensures.found _ known.in-Some.is in
     let some = some_left _ _ known.is_empty.ensures.value known.members-test.is in
     let follows = known.check_key.ensures.value.0 known.in_ok-check_key.is in
-    elim known.after-if-tag-eq7.branch [
-    | inl way ↦
-        let (inner, (payload, valid, low)) = way.check.ensures.sound way.in_ok-check.is in
-        let large : (7 ≤ known.in-Some.field-0.tag) × (known.in-Some.field-0.tag ≤ 8) =
-          elim way.after-if-tag-eq7-2.branch [
-          | inl array ↦ (omega (array.if-tag-eq7.is), omega (array.if-tag-eq7.is))
-          | inr object ↦ (omega (object.if-tag-eq8.is), omega (object.if-tag-eq8.is))
-          ] in
-        checked _ _ _ _ _ _ known.members.invariant some found follows [] inner payload
-          (container_value _ inner large.0 large.1) valid (λ _. omega (low, way.if-depth-eq0.is))
-    | inr way ↦
-        let (small, value) = way.is_scalar.ensures.value.0 way.if-not-is_scalar.is in
-        checked _ _ _ _ _ _ known.members.invariant some found follows known.in-Some.field-0.payload.now end
-          (sym (append-nil _)) value tt (λ large. absurd (omega (small, large)))
-    ]
+    let place = known.place-place.ensures.value known.args.depth known.members.invariant.1 in
+    (elim known.if-not-is_same.branch [
+      | inl fresh ↦ elim fresh.after-if-tag-eq7.branch [
+          | inl way ↦
+              let (inner, (payload, valid, low)) = way.check.ensures.sound way.in_ok-check.is in
+              let large : (7 ≤ known.in-Some.field-0.tag) × (known.in-Some.field-0.tag ≤ 8) =
+                elim way.after-if-tag-eq7-then-not-is_same.branch [
+                | inl array ↦ (omega (array.if-tag-eq7.is), omega (array.if-tag-eq7.is))
+                | inr object ↦ (omega (object.if-tag-eq8.is), omega (object.if-tag-eq8.is))
+                ] in
+              checked _ _ _ _ _ _ known.members.invariant.0 some found follows [] inner payload
+                (container_value _ inner large.0 large.1) valid (λ _. omega (low, way.if-depth-eq0.is))
+          | inr way ↦
+              let (small, value) = way.is_scalar.ensures.value.0 way.if-not-is_scalar.is in
+              checked _ _ _ _ _ _ known.members.invariant.0 some found follows known.in-Some.field-0.payload.now end
+                (sym (append-nil _)) value tt (λ large. absurd (omega (small, large)))
+          ]
+      | inr way ↦
+          let there = place.same (grind only way.if-not-is_same.is) in
+          checked _ _ _ _ _ _ known.members.invariant.0 some found follows
+            there.bytes there.inner there.payload there.value there.inside there.deep
+      ], place.rest)
 
 pub check-members-smaller {𝓁} : check-members-smaller-goal {𝓁}
 check-members-smaller known =
     let found = known.split-it.ensures.found _ known.in-Some.is in
     omega (first_length _ _ found)
+
+pub check-check_key-requires {𝓁} : check-check_key-requires-goal {𝓁}
+check-check_key-requires known same =
+    ((known.place-place.ensures.value known.args.depth known.members.invariant.1).same same).text
+
+pub check-check-requires {𝓁} : check-check-requires-goal {𝓁}
+check-check-requires known =
+    let large : 7 ≤ known.in-Some.field-0.tag = elim known.after-if-tag-eq7-then-not-is_same.branch [
+      | inl array ↦ omega (array.if-tag-eq7.is)
+      | inr object ↦ omega (object.if-tag-eq8.is)
+      ] in
+    (known.place-place.ensures.value known.args.depth known.members.invariant.1).inside large

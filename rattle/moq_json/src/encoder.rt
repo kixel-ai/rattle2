@@ -1,7 +1,7 @@
 //! Which frames bring a reader to each value.
 
 use core::mem::swap;
-use moq_json_doc::{open, view, Value};
+use moq_json_doc::{is_same, open_after, view, Value};
 use moq_json_patch::change;
 
 use crate::{Error, MAX_BLOCK};
@@ -90,10 +90,10 @@ impl Encoder {
         if value.len() > MAX_BLOCK {
             return Err(Error::TooLarge);
         }
-        if let Err(error) = open(value) {
+        if let Err(error) = open_after(&self.last, value) {
             return Err(Error::Refused(error));
         }
-        if self.group_frames > 0 && self.last.as_slice() == value {
+        if self.group_frames > 0 && is_same(&self.last, value) {
             return Ok(None);
         }
         self.next.clear();

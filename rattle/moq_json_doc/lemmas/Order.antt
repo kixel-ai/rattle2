@@ -2,8 +2,9 @@
 
 from Prim.Native.Nat use ℕ, ◌<◌
 from Rattle.core.specs.Lemmas.Traits.CmpLists use list_cmp_itself, same_if_list_cmp
-from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, nat_cmp, text_cmp
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, is_eq, nat_cmp, text_cmp, text_eq
 from native.Bool use ltb
+from std.Bool use true
 from std.List use List, [], ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use refl, ◌≡◌
@@ -28,3 +29,12 @@ key_after [] [] e = absurd (grind only e)
 key_after [] (_ ∷ _) e = absurd (grind only e)
 key_after (_ ∷ _) [] _ = refl
 key_after (x ∷ xs) (y ∷ ys) e = grind (key_after xs ys)
+
+-- Comparing for equality agrees.
+pub same_text : (one other : List ℕ) → text_eq one other ≡ true → one ≡ other
+same_text one other same = key_same one other (is_equal (text_cmp one other) same)
+  where
+    is_equal : (o : Ordering) → is_eq o ≡ true → o ≡ Equal
+    is_equal Less e = absurd (grind only e)
+    is_equal Equal _ = refl
+    is_equal Greater e = absurd (grind only e)

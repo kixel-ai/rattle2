@@ -1,12 +1,13 @@
 -- What the functions that read a block find there.
 
-from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Text.Utf8 use IsUtf8
 from Rattle.core.specs.Traits.Cmp use Less, text_cmp
 from Rattle.moq_json_doc.specs.Document use Before, IsKey, IsValue, Members, Valid, add, end, flat, height, one
-from Rattle.moq_json_doc.types use member-Member as Member
+from Rattle.moq_json_doc.types use known-Place as Place, member-Member as Member
 from RattleOwnership.References use RefValue
 from native.List use length
+from std.Bool use true
 from std.List use List, [], ◌++◌
 from std.Logic use ◌≢◌
 from std.Option use Option, none, some
@@ -30,6 +31,26 @@ HasFirst members =
 -- The contents of a container, at most `depth` deep.
 abbrev pub Is : (container depth : ℕ) → Members → List ℕ → Type 0
 Is container depth m bytes = (bytes ≡ flat m) × Valid container m × (height m ≤ depth)
+
+-- The contents of a container, whatever they are.
+abbrev pub Known : (container depth : ℕ) → List ℕ → Type 0
+Known container depth bytes = (m : Members) × Is container depth m bytes
+
+-- A member that may be in a container, but for the order of its key.
+pub record MayBeIn (container depth : ℕ) (it : Member) : Type 0 where
+  pub bytes : List ℕ
+  pub inner : Members
+  pub payload : it.payload.now ≡ bytes ++ flat inner
+  pub value : IsValue it.tag bytes inner
+  pub inside : Valid it.tag inner
+  pub deep : 7 ≤ it.tag → height inner < depth
+  pub text : container ≡ 8 → IsUtf8 it.key.now
+
+-- What a valid container says of a member.
+pub record IsPlace (container depth : ℕ) (it : Member) (place : Place) : Type 0 where
+  pub same : place.is_same ≡ true → MayBeIn container depth it
+  pub inside : 7 ≤ it.tag → Known it.tag (depth - 1) place.inside.now
+  pub rest : Known container depth place.rest.now
 
 -- ---- A check that has read some members, whose last key it keeps
 

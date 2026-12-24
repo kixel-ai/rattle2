@@ -3,6 +3,8 @@
 //!
 //! The core checks each block, so a mistake here could at most give another value.
 
+use std::ops::Range;
+
 use moq_json::header;
 
 use crate::Error;
@@ -28,9 +30,12 @@ const MAX_DEPTH: u32 = 127;
 #[derive(Default)]
 pub(crate) struct Block {
     bytes: Vec<u8>,
-    /// Another block, for the members in order.
+    /// Room for members in order.
     sorted: Vec<u8>,
-    /// An object has a key that is before the last one.
+    spots: Vec<Spot>,
+    /// How many bytes were moved to put objects in order.
+    moved: usize,
+    /// An object isn't in order yet.
     unsorted: bool,
     limit: usize,
     depth: u32,
@@ -49,6 +54,8 @@ pub(crate) struct Open {
     start: usize,
     /// Where the last key is.
     last: Option<(usize, usize)>,
+    /// A key is before the last one.
+    unsorted: bool,
 }
 
 impl Block {
@@ -60,6 +67,7 @@ impl Block {
     ) -> Result<&[u8], Error> {
         self.bytes.clear();
         self.unsorted = false;
+        self.moved = 0;
         self.limit = limit;
         self.depth = 0;
         let place = self.member(b"")?;
@@ -68,7 +76,9 @@ impl Block {
             return Ok(&self.bytes);
         }
         self.sorted.clear();
-        sort(&self.bytes, ARRAY, &mut self.sorted, &mut Vec::new())?;
+        self.spots.clear();
+        let all = 0..self.bytes.len();
+        sort(&self.bytes, all, ARRAY, &mut self.sorted, &mut self.spots)?;
         Ok(&self.sorted)
     }
 
@@ -145,6 +155,7 @@ impl Block {
             key_len: self.key_len(place),
             start,
             last: None,
+            unsorted: false,
         })
     }
 
@@ -153,7 +164,7 @@ impl Block {
     pub(crate) fn entry(&mut self, open: &mut Open, key: &[u8]) -> Result<Place, Error> {
         if let Some((from, to)) = open.last {
             // A key that is there twice stays, for the core to refuse it.
-            self.unsorted |= self.bytes.get(from..to).is_some_and(|last| last > key);
+            open.unsorted |= self.bytes.get(from..to).is_some_and(|last| last > key);
         }
         let place = self.member(key)?;
         let to = self.bytes.len();
@@ -163,72 +174,108 @@ impl Block {
 
     pub(crate) fn close(&mut self, open: Open) -> Result<(), Error> {
         self.depth = self.depth.saturating_sub(1);
-        self.seal(
-            open.place,
-            open.key_len,
-            open.tag,
-            self.bytes.len().saturating_sub(open.start),
-        )
+        let size = self.bytes.len().saturating_sub(open.start);
+        self.seal(open.place, open.key_len, open.tag, size)?;
+        if !open.unsorted {
+            return Ok(());
+        }
+        // Objects inside each other would have the same bytes moved up to 127 times, and a stranger picks how they nest. So past
+        // some, a last pass moves each byte once.
+        self.moved = self.moved.saturating_add(size);
+        if self.moved > self.bytes.len().saturating_mul(4) {
+            self.unsorted = true;
+            return Ok(());
+        }
+        let Self {
+            bytes,
+            sorted,
+            spots,
+            ..
+        } = self;
+        spots.clear();
+        find(bytes, open.start..bytes.len(), OBJECT, spots)?;
+        sorted.clear();
+        for spot in spots.iter() {
+            sorted.extend_from_slice(bytes.get(spot.start..spot.end).ok_or_else(broken)?);
+        }
+        bytes.truncate(open.start);
+        bytes.extend_from_slice(sorted);
+        Ok(())
     }
 }
 
-/// A member of a block that was just written.
+/// Where a member is in a block that was just written.
 #[derive(Clone, Copy)]
-struct Member<'a> {
+struct Spot {
     tag: u64,
-    /// Its header and its key.
-    head: &'a [u8],
-    key: &'a [u8],
-    payload: &'a [u8],
+    start: usize,
+    /// Where its payload starts, after its key.
+    payload: usize,
+    end: usize,
+    /// The first bytes of its key, which mostly tell it from others.
+    prefix: u64,
 }
 
-/// The first member, and those after it.
-#[inline(always)]
-fn first(members: &[u8]) -> Option<(Member<'_>, &[u8])> {
-    let word = u64::from_le_bytes(*members.first_chunk()?);
-    let key_len = usize::try_from(word & 0xfff_ffff).ok()?;
-    let (head, after) = members.split_at_checked(HEADER.checked_add(key_len)?)?;
-    let (payload, rest) = after.split_at_checked(usize::try_from(word >> 32).ok()?)?;
-    let member = Member {
+fn broken() -> Error {
+    moq_json::Error::Refused(moq_json::Refusal::Malformed).into()
+}
+
+fn spot(bytes: &[u8], start: usize) -> Option<Spot> {
+    let word = u64::from_le_bytes(*bytes.get(start..)?.first_chunk()?);
+    let key = start.checked_add(HEADER)?;
+    let payload = key.checked_add(usize::try_from(word & 0xfff_ffff).ok()?)?;
+    let end = payload.checked_add(usize::try_from(word >> 32).ok()?)?;
+    let key = bytes.get(key..payload)?;
+    let prefix = key.first_chunk().copied().unwrap_or_else(|| {
+        let mut short = [0; 8];
+        short.iter_mut().zip(key).for_each(|(to, from)| *to = *from);
+        short
+    });
+    Some(Spot {
         tag: word >> 28 & 15,
-        head,
-        key: head.get(HEADER..)?,
+        start,
         payload,
-    };
-    Some((member, rest))
+        end,
+        prefix: u64::from_be_bytes(prefix),
+    })
 }
 
-/// Appends the members to `out` with those of each object in order. It copies each byte once, so that nesting, which a stranger
-/// picks, doesn't add to the cost.
-fn sort<'a>(
-    members: &'a [u8],
-    tag: u64,
-    out: &mut Vec<u8>,
-    found: &mut Vec<Member<'a>>,
-) -> Result<(), Error> {
-    let broken = || Error::from(moq_json::Error::Refused(moq_json::Refusal::Malformed));
-    let base = found.len();
-    let mut rest = members;
-    while !rest.is_empty() {
-        let (member, after) = first(rest).ok_or_else(broken)?;
-        found.push(member);
-        rest = after;
+/// Adds the members of an array or an object to `spots`, those of an object in order.
+fn find(bytes: &[u8], members: Range<usize>, tag: u64, spots: &mut Vec<Spot>) -> Result<(), Error> {
+    let base = spots.len();
+    let mut at = members.start;
+    while at < members.end {
+        let spot = spot(bytes, at).ok_or_else(broken)?;
+        at = spot.end;
+        spots.push(spot);
     }
     if tag == OBJECT {
-        found
-            .get_mut(base..)
-            .ok_or_else(broken)?
-            .sort_by(|a, b| a.key.cmp(b.key));
+        let key = |it: &Spot| bytes.get(it.start.saturating_add(HEADER)..it.payload);
+        let order = |a: &Spot, b: &Spot| a.prefix.cmp(&b.prefix).then_with(|| key(a).cmp(&key(b)));
+        spots.get_mut(base..).ok_or_else(broken)?.sort_by(order);
     }
-    for index in base..found.len() {
-        let member = *found.get(index).ok_or_else(broken)?;
-        out.extend_from_slice(member.head);
-        if member.tag == ARRAY || member.tag == OBJECT {
-            sort(member.payload, member.tag, out, found)?;
+    Ok(())
+}
+
+/// Appends the members to `out` with those of each object in order.
+fn sort(
+    bytes: &[u8],
+    members: Range<usize>,
+    tag: u64,
+    out: &mut Vec<u8>,
+    spots: &mut Vec<Spot>,
+) -> Result<(), Error> {
+    let base = spots.len();
+    find(bytes, members, tag, spots)?;
+    for index in base..spots.len() {
+        let spot = *spots.get(index).ok_or_else(broken)?;
+        out.extend_from_slice(bytes.get(spot.start..spot.payload).ok_or_else(broken)?);
+        if spot.tag == ARRAY || spot.tag == OBJECT {
+            sort(bytes, spot.payload..spot.end, spot.tag, out, spots)?;
         } else {
-            out.extend_from_slice(member.payload);
+            out.extend_from_slice(bytes.get(spot.payload..spot.end).ok_or_else(broken)?);
         }
     }
-    found.truncate(base);
+    spots.truncate(base);
     Ok(())
 }

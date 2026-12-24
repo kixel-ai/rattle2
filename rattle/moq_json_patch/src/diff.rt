@@ -1,7 +1,7 @@
 //! The patch from one object to another.
 
 use core::cmp::Ordering;
-use moq_json_doc::{first, Member, NULL, OBJECT};
+use moq_json_doc::{first, is_same, Member, NULL, OBJECT};
 
 use crate::write::{delete, finish, start};
 
@@ -22,7 +22,7 @@ pub fn diff(old: &[u8], new: &[u8], out: &mut Vec<u8>) -> bool
     'both: while !a.is_empty() && !b.is_empty() {
         let was = first(a);
         let is = first(b);
-        if was.all == is.all {
+        if is_same(was.all, is.all) {
             a = was.rest;
             b = is.rest;
             continue;

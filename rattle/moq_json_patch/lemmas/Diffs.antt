@@ -7,10 +7,9 @@ from Rattle.moq_json_doc.specs.Document use Members, add, end, flat, one
 from Rattle.moq_json_doc.specs.Lemmas.Checking use Cut, cut_of
 from Rattle.moq_json_doc.specs.Lemmas.Contents use nothing
 from Rattle.moq_json_doc.specs.Lemmas.Headers use same_first
-from Rattle.moq_json_doc.specs.Lemmas.Order use key_itself
+from Rattle.moq_json_doc.specs.Lemmas.Order use key_itself, same_text
 from Rattle.moq_json_doc.specs.Reading use Is, IsFirst
 from Rattle.moq_json_doc.types use member-Member as Member
-from Rattle.moq_json_patch.specs.Lemmas.Restores use same_text
 from Rattle.moq_json_patch.specs.Patch use diff, fits, is_plain, no_null
 from Rattle.moq_json_patch.specs.Steps use Diffing
 from native.Bool use eqb

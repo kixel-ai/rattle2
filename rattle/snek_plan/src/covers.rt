@@ -1,6 +1,6 @@
 //! Whether the steps of a plan are those of a proof of these crates, and what may be called `proven` then.
 
-use crate::crates::{Crate, Logic, is_one_of, is_same};
+use crate::crates::{Crate, Logic, is_one_of, is_same, stem};
 use crate::draft::Draft;
 use crate::steps::{
     ACCESS, ALLOC, CORE, GLOBAL, HEAP, Making, OS, Planned, STD, bodies, contracts, interface, made_by, theorem, theorem_of_program, typing,
@@ -81,6 +81,7 @@ fn split(chain: &[Crate], needs: &[usize], has_program: bool) -> Vec<Planned> {
         }
         made.push(Planned {
             name: copy(&chain[i].name),
+            stem: stem(&chain[i]),
             interface: needs[at],
             bodies: needs[at + 1],
             contracts: needs[at + 2],
@@ -111,6 +112,10 @@ fn is_library(it: &Ledger, needs: &[usize], of: &Subject, one: &Crate, made: &[P
 {
     let is_named = is_same(&own.name, &one.name);
     if !is_named {
+        return false;
+    }
+    let has_stem = is_same(&own.stem, &stem(one));
+    if !has_stem {
         return false;
     }
     let has_interface = is(it, needs, own.interface, &interface(one, false, made));
@@ -275,7 +280,7 @@ fn is_before(inputs: &[Input], at: usize) -> bool
     false
 }
 
-/// Whether each crate has a name of its own and comes after all that it uses, and the last uses all others.
+/// Whether each crate has a name of its own, lacks its tests and comes after all that it uses, and the last uses all others.
 fn is_chain(chain: &[Crate]) -> bool
     ensures { result ≡ true → specs.IsChain chain.now }
 {
@@ -286,7 +291,7 @@ fn is_chain(chain: &[Crate]) -> bool
     let mut i = 0;
     'crates: while i < chain.len() {
         let one = &chain[i];
-        if is_of_library(&one.name) || !is_name(&one.name) || comes_before(chain, i, &one.name) {
+        if one.is_tested || is_of_library(&one.name) || !is_name(&one.name) || comes_before(chain, i, &one.name) {
             return false;
         }
         if i + 1 < chain.len() && !is_one_of(&last.below, &one.name) || !all_before(chain, i, &one.below) {

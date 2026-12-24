@@ -1,0 +1,117 @@
+//! A program with its foreign code: the steps that link that, and the proof that takes its contracts as given.
+
+use crate::crates::Given;
+use crate::library::{Steps, add_steps, compiled, foreign_of};
+use crate::plan::{Claim, Kind, Place, Plan, Refused};
+use snek_builds::foreign::{
+    Foreign, IMPORTS, Joining, Written, axioms, axioms_of, image, imports, join, link as join_unproved, object, object_of, shims, shims_of, unproved_of,
+};
+use snek_builds::words::all;
+use snek_key::request::Digest;
+use snek_ledger::ledger::{Source, copy};
+use snek_plan::crates::{Crate, Logic};
+use snek_plan::steps::{Making, Planned, made_by};
+
+/// A program that is proved, the last of these crates, with the steps of those before it.
+#[derive(Clone, Copy)]
+pub struct Around<'a> {
+    pub crates: &'a [Crate],
+    /// The same as they were read.
+    pub all: &'a [Given],
+    pub folder: &'a [u8],
+    pub made: &'a [Planned],
+    pub logics: &'a Logic,
+}
+
+impl Around<'_> {
+    /// All that a verdict of it rests on.
+    pub fn proof(&self, own: Steps) -> Vec<usize> {
+        let mut needs = Vec::new();
+        'made: for it in self.made {
+            add_steps(&mut needs, it);
+        }
+        needs.push(own.interface);
+        needs.push(own.bodies);
+        needs.push(own.theorem);
+        needs
+    }
+}
+
+/// Adds a program to its foreign code, with a verdict that takes these axioms and lists them there.
+pub fn joined(plan: &mut Plan, of: &Around<'_>, own: Steps, to: &Joining) -> Result<(usize, Place), Refused> {
+    let Some(it) = of.crates.last() else {
+        return Err(Refused::Empty);
+    };
+    let step = plan.push(Kind::Verdict, &it.name, join(it, of.logics, of.made, (own.bodies, own.theorem), to))?;
+    plan.export(copy(&it.name), step, made_by(&it.name, Making::Executable));
+    plan.export(all(&[&it.name, b".axioms"]), step, axioms_of(it));
+    Ok((step, Place { step, path: axioms_of(it) }))
+}
+
+/// Links a program's foreign code, adds the program to that, and compares the axioms that this took with those that someone committed.
+pub fn linked(plan: &mut Plan, of: &Around<'_>, own: Steps, foreign: &Foreign) -> Result<(), Refused> {
+    let Some(it) = of.crates.last() else {
+        return Err(Refused::Empty);
+    };
+    let (mut around, written) = written(plan, of.crates, true)?;
+    let linked = plan.push(Kind::Image, &it.name, image(foreign, &written))?;
+    // Which of their functions it takes is what the committed list says.
+    let to = Joining { image: Source::Step(linked), stack: foreign.stack, axioms: foreign_of(of.crates) };
+    let (step, place) = joined(plan, of, own, &to)?;
+    let compared = plan.push(Kind::Axioms, &it.name, axioms(it, foreign, step, &place.path))?;
+    // First what is edited, so that a status names that.
+    let mut needs = of.proof(own);
+    needs.append(&mut around);
+    needs.push(linked);
+    needs.push(step);
+    needs.push(compared);
+    plan.aim(of.folder, Claim::Conditional(foreign_of(of.crates), Some(place)), needs);
+    Ok(())
+}
+
+/// Writes what the foreign code is linked with, for a link by hand.
+pub fn foreign(plan: &mut Plan, crates: &[Crate], folder: &[u8], is_program: bool) -> Result<(), Refused> {
+    let Some(it) = crates.last() else {
+        return Err(Refused::Empty);
+    };
+    let (needs, written) = written(plan, crates, is_program)?;
+    'written: for file in written {
+        plan.export(all(&[&it.name, b".foreign/", &file.name]), file.step, file.path);
+    }
+    plan.aim(folder, Claim::Unproved, needs);
+    Ok(())
+}
+
+/// Adds what is compiled to its foreign code, with no proof.
+pub fn link(plan: &mut Plan, crates: &[Crate], folder: &[u8], is_program: bool, image: Digest) -> Result<(), Refused> {
+    let Some(it) = crates.last() else {
+        return Err(Refused::Empty);
+    };
+    let made = compiled(plan, crates, is_program)?;
+    let whole = plan.push(Kind::Object, &it.name, object(it, &made))?;
+    let step = plan.push(Kind::Link, &it.name, join_unproved(it, whole, image))?;
+    plan.export(all(&[&it.name, b"-unproved"]), step, unproved_of(it));
+    plan.aim(folder, Claim::Unproved, vec![whole, step]);
+    Ok(())
+}
+
+/// The steps that write the names that the crates import, and the Rust that calls Rust, and each file that those write.
+fn written(plan: &mut Plan, crates: &[Crate], is_program: bool) -> Result<(Vec<usize>, Vec<Written>), Refused> {
+    let Some(last) = crates.last() else {
+        return Err(Refused::Empty);
+    };
+    let made = compiled(plan, crates, is_program)?;
+    let whole = plan.push(Kind::Object, &last.name, object(last, &made))?;
+    let listed = plan.push(Kind::Imports, &last.name, imports(last, whole))?;
+    let mut needs = vec![whole, listed];
+    let mut files = vec![Written { name: copy(b"imports.o"), step: listed, path: copy(IMPORTS) }];
+    'crates: for i in 0..crates.len() {
+        let it = &crates[i];
+        if it.is_foreign {
+            let step = plan.push(Kind::Shims, &it.name, shims(it, is_program && i + 1 == crates.len(), &made))?;
+            needs.push(step);
+            files.push(Written { name: all(&[&it.name, b".rs"]), step, path: shims_of(it) });
+        }
+    }
+    Ok((needs, files))
+}

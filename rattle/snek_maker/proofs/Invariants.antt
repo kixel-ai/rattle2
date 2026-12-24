@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ⊤, length
+from Rattle.snek_maker.crate.given use printed-in_rattle-given
+
+abbrev pub printed-in_rattle {𝓁} : printed-in_rattle-given {𝓁, _}
+printed-in_rattle = record {
+  again = λ _. ⊤;
+  again-measure = λ now. length now.rest;
+}

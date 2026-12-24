@@ -493,13 +493,9 @@ impl Host {
             }
             let mut it = known.get(folder).cloned().context("it was just read")?;
             let before: Vec<_> = read.iter().map(|it| it.name().to_owned()).collect();
-            // A crate sees just those that it uses, so that an edit to another makes no proof of it stale. A list of folders
-            // can lack one of them, or have more for the last.
             let is_last = index.saturating_add(1) == chain.folders.len();
             let used = self.ours(folder).filter(|_| !is_last);
-            let used = used.and_then(|it| self.manifest.below(it));
-            let used = used.filter(|it| it.iter().all(|it| before.contains(it)));
-            it.below = used.unwrap_or(before);
+            it.below = self.manifest.seen(used, before);
             read.push(it);
         }
         Ok(read)

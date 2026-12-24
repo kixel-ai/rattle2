@@ -1,6 +1,7 @@
 //! What every `snek.toml` says: the pins, which crates there are, what each uses, and what Rust is made of its MIR.
 
 use crate::Digest;
+use crate::answers::Wanted;
 use alloc::borrow::ToOwned;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
@@ -712,6 +713,34 @@ impl Manifest {
         let mut chain = self.chain(folder)?;
         chain.pop();
         Some(chain.iter().map(|it| name_of(it).to_owned()).collect())
+    }
+
+    /// The names of the crates that a crate can use, one that isn't the last of those that are proved together, after these. It
+    /// sees just those that it names and that those use, so that an edit to another makes no proof of it stale. A list of folders
+    /// can lack one of them, or have a crate with no `snek.toml`: then it sees all before it, as the last one always does.
+    pub fn seen(&self, folder: Option<&str>, before: Vec<String>) -> Vec<String> {
+        let used = folder.and_then(|it| self.below(it));
+        let used = used.filter(|it| it.iter().all(|it| before.contains(it)));
+        used.unwrap_or(before)
+    }
+
+    /// What is printed of this folder's program, and run in the interpreter, if we keep any of it.
+    pub fn wanted(&self, folder: &str) -> Option<Wanted> {
+        if let Some(it) = self.c(folder) {
+            return Some(Wanted {
+                shown: it.shown.clone(),
+                exports: it.exports.keys().cloned().collect(),
+                interpreted: it.interpreted.clone(),
+                calls: it.calls.clone(),
+            });
+        }
+        let rs = self.rs(folder)?;
+        Some(Wanted {
+            shown: rs.shown.clone(),
+            exports: rs.exports.clone(),
+            interpreted: rs.interpreted.clone(),
+            calls: rs.calls.clone(),
+        })
     }
 
     /// Whether this folder has a `snek.toml`.

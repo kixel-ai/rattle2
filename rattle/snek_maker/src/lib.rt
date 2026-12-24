@@ -1,0 +1,16 @@
+//! What makes a plan: from the manifest, the crates as they were read and a mode, each step that it takes and what those show.
+//!
+//! [`asked`](front::asked) says what the shell has to read. [`Plan::add`](plan::Plan::add) gives the steps that `snek`'s plan has
+//! (`snek/src/plan.rs`), with the same keys. `snek_plan::covers::settle` checks those of a proof before anything is called `proven`.
+
+#![never_panics]
+#![total]
+
+pub mod crates;
+pub mod front;
+pub mod library;
+pub mod linked;
+pub mod maker;
+pub mod plan;
+pub mod printed;
+pub mod replay;

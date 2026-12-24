@@ -1,0 +1,91 @@
+//! What is made of a proven program: its MIR, an executable, and what other languages are translated from.
+
+use crate::library::Steps;
+use crate::linked::Around;
+use crate::maker::{Level, tool};
+use crate::plan::{Claim, Kind, Place, Plan, Refused};
+use snek_builds::programs::{Printed, Tool, Tools, Wanted, answers, answers_of, expand, name_of_answers, print, printed_of};
+use snek_builds::words::all;
+use snek_ledger::ledger::copy;
+use snek_plan::steps::{Making, made_by, verdict};
+
+/// Links a program's theorems for its MIR, and for an executable if anyone needs that, and prints what is wanted of them.
+pub fn printed(plan: &mut Plan, of: &Around<'_>, own: Steps, level: Option<Level>, wanted: &Option<Wanted>, tools: &Tools) -> Result<(), Refused> {
+    let Some(it) = of.crates.last() else {
+        return Err(Refused::Empty);
+    };
+    let ours = (own.bodies, own.theorem);
+    let mir = plan.push(Kind::Verdict, &it.name, verdict(it, of.logics, of.made, ours, Making::Mir))?;
+    plan.export(all(&[&it.name, b".mir"]), mir, made_by(&it.name, Making::Mir));
+    let mut needs = of.proof(own);
+    needs.push(mir);
+    let making = match level {
+        Some(Level::O3) => Making::Fast,
+        _ => Making::Executable,
+    };
+    let claim = Claim::Proven(Some(Place { step: mir, path: made_by(&it.name, Making::Mir) }));
+    if level.is_none() && wanted.is_none() {
+        plan.aim(of.folder, claim, needs);
+        return Ok(());
+    }
+    let compiled = plan.push(Kind::Verdict, &it.name, verdict(it, of.logics, of.made, ours, making))?;
+    plan.export(copy(&it.name), compiled, made_by(&it.name, making));
+    if level.is_some() {
+        needs.push(compiled);
+    }
+    let mut proof = Vec::new();
+    proof.extend_from_copies(&needs);
+    plan.aim(of.folder, claim, proof);
+    match wanted {
+        Some(wanted) => answered(plan, of, own.interface, (mir, compiled), wanted, tools, needs),
+        None => Ok(()),
+    }
+}
+
+/// Prints that, and runs each function that is wanted in the interpreter, after what these steps prove.
+fn answered(plan: &mut Plan, of: &Around<'_>, interface: usize, made: (usize, usize), wanted: &Wanted, tools: &Tools, proof: Vec<usize>) -> Result<(), Refused> {
+    let Some(it) = of.crates.last() else {
+        return Err(Refused::Empty);
+    };
+    let expanded = plan.push(Kind::Expand, &it.name, expand(it, of.made))?;
+    let mirtext = tool(plan, Tool::MirText, tools)?;
+    let steps = Printed { mir: made.0, executable: made.1, interface, expanded, mirtext };
+    let mut folders: Vec<&[u8]> = Vec::new();
+    'folders: for given in of.all {
+        folders.push(in_rattle(&given.folder));
+    }
+    let text = plan.push(Kind::Print, &it.name, print(of.crates, &folders, of.made, wanted, steps, tools))?;
+    let interpret = tool(plan, Tool::Interpret, tools)?;
+    let mut ran = Vec::new();
+    'interpreted: for function in &wanted.interpreted {
+        // One that makes its own calls has no cases.
+        let has_cases = match &wanted.calls {
+            Some(calls) => calls != function,
+            None => true,
+        };
+        let output = answers_of(it, function, false);
+        let draft = answers(it, function, &output, has_cases, wanted.cases, text, interpret, tools);
+        ran.push(Place { step: plan.push(Kind::Answers, &name_of_answers(it, function), draft)?, path: output });
+    }
+    if let Some(function) = &wanted.calls {
+        let output = answers_of(it, function, true);
+        let draft = answers(it, function, &output, false, wanted.cases, text, interpret, tools);
+        ran.push(Place { step: plan.push(Kind::Answers, &name_of_answers(it, function), draft)?, path: output });
+    }
+    let mut needs = proof;
+    needs.extend_from_copies(&[made.1, expanded, mirtext, text, interpret]);
+    'ran: for place in &ran {
+        needs.push(place.step);
+    }
+    plan.aim(of.folder, Claim::Answered(Place { step: text, path: printed_of(it) }, ran), needs);
+    Ok(())
+}
+
+/// A folder as `print.sh` names it, from rattle/.
+fn in_rattle<'a>(folder: &'a [u8]) -> &'a [u8] {
+    let mut rest = folder;
+    'again: while rest.len() >= 7 && rest.starts_with(b"rattle/") {
+        rest = &rest[7..];
+    }
+    rest
+}

@@ -1,3 +1,5 @@
+public_impl comb::calls "Show<Here>" for "Tapset"
+public_impl comb::calls "Show<Here>" for "Sample"
 public_type comb::Tapset {
     doc How the filter spreads over the five samples around one period ago, from the widest to the narrowest.
     derive "Clone"
@@ -26,6 +28,7 @@ public_type comb::Filter {
 }
 public_fn comb::filter {
     doc A period below 15 becomes 15, as in libopus. One of zero comes with a gain of zero.
+    total
     parameter period "usize"
     parameter gain "MaybeNan<f32>"
     parameter tapset "Tapset" "comb::Tapset"
@@ -56,6 +59,7 @@ public_type comb::Fade {
     implements "Clone"
 }
 public_fn comb::fade {
+    total
     lifetime "'a"
     parameter old "Filter" "comb::Filter"
     parameter new "Filter" "comb::Filter"
@@ -79,6 +83,7 @@ public_type comb::Comb {
 }
 public_fn comb::comb {
     doc None if there are too few samples before `at`, or if `n` is less than a window's 120.
+    total
     lifetime "'a"
     parameter fade "Fade<'a>" "comb::Fade"
     parameter at "usize"
@@ -87,14 +92,21 @@ public_fn comb::comb {
 }
 public_fn comb::filter_in_place {
     doc Filters the samples in place. It fails, and changes nothing, if `buf` ends before the last of them.
+    total
     parameter buf "&mut [MaybeNan<f32>]"
     parameter comb "Comb<'_>" "comb::Comb"
     result "Result<(), ()>"
 }
 public_fn comb::filter_into {
     doc Writes the filtered samples to the start of `out`. It fails, and changes nothing, if either slice is too short.
+    total
     parameter buf "&[MaybeNan<f32>]"
     parameter comb "Comb<'_>" "comb::Comb"
     parameter out "&mut [MaybeNan<f32>]"
     result "Result<(), ()>"
 }
+public_impl comb "Show < Here >" for "Comb < 'a >"
+public_impl comb "Show < Here >" for "Fade < 'a >"
+public_impl comb "Show < Here >" for "Filter"
+public_impl comb "Show < Here >" for "Window < 'a >"
+crate record

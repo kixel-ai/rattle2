@@ -1,0 +1,478 @@
+//! A jitter buffer of several tracks on one clock: `Engine` of moq-mux's `jitter`.
+//!
+//! The clock gives advice, and this decides what happens to a frame. Whatever leaves the buffer is given to the caller: a frame
+//! that goes out as [`Ready`], and one that is dropped in `gone`.
+
+use jitter_clock::fit::{later, real, Real};
+use jitter_clock::pilot::{Admit, Fate, JitterError, Opened, Pilot, Push, Stamp};
+use jitter_steer::acquire::{acquired_by, hold_frame, land, landed, place};
+use jitter_steer::steer::{choosing, steer};
+use jitter_store::queue::{Arrival, Frame};
+use jitter_store::shelf::{Hold, Shelf};
+
+/// A frame that goes out.
+#[derive(Drop)]
+pub struct Ready<T> {
+    pub track: usize,
+    /// It is its track's first.
+    pub first: bool,
+    pub frame: Frame<T>,
+}
+
+#[derive(Drop)]
+pub enum Polled<T> {
+    Ready(Ready<T>),
+    /// Nothing is due. Ask again then, or after the next push if there is no such time.
+    Pending(Option<u64>),
+    Failed(JitterError),
+}
+
+#[derive(Drop)]
+pub struct Engine<T> {
+    pub pilot: Pilot,
+    pub shelf: Shelf<T>,
+}
+
+impl<T> Engine<T> {
+    pub fn new(delay: u64, tracks: usize, max_bytes: usize, replay: bool) -> Engine<T>
+        ensures empty { (k : ℕ) → specs.line result.shelf k ≡ [] }
+        ensures none { (w : T → ℕ) → specs.stock w result.shelf ≡ 0 }
+        ensures delay { result.pilot.delay ≡ delay }
+    {
+        Engine { pilot: Pilot::new(delay, tracks, max_bytes, replay), shelf: Shelf::new(tracks) }
+    }
+
+    pub fn tracks(&self) -> usize
+        ensures { result ≡ length self.now.shelf.queues }
+    {
+        self.shelf.tracks()
+    }
+
+    /// Adds a track, after all others.
+    pub fn add(&mut self)
+        ensures { specs.Keeps self.old.shelf [] self.new.shelf [] }
+    {
+        self.pilot.add();
+        self.shelf.add();
+    }
+
+    /// The tracks that an acquisition waits to hear from.
+    pub fn expect(&mut self, keys: &Vec<usize>)
+        ensures { self.new.shelf ≡ self.old.shelf }
+    {
+        let mut at = 0usize;
+        'lanes: for lane in self.pilot.lanes.iter_mut() {
+            lane.expected = keys.contains(&at);
+            at = at.saturating_add(1);
+        }
+    }
+
+    /// Lets an acquisition wait up to `span` for these, whose first frame another clock still holds.
+    pub fn await_held(&mut self, keys: &Vec<usize>, span: u64)
+        ensures { self.new.shelf ≡ self.old.shelf }
+    {
+        let mut at = 0usize;
+        'lanes: for lane in self.pilot.lanes.iter_mut() {
+            lane.awaited = keys.contains(&at);
+            at = at.saturating_add(1);
+        }
+        self.pilot.awaiting = if keys.is_empty() { None } else { Some(span) };
+    }
+
+    /// Holds every frame that decodes after the last of these tracks, until some queue spans more than `span`. With no keys, frames
+    /// go out in order.
+    pub fn hold_behind(&mut self, keys: &Vec<usize>, span: u64)
+        ensures shelf { self.new.shelf ≡ self.old.shelf }
+        ensures none { keys.now ≡ [] → self.new.pilot.hold ≡ None }
+    {
+        let mut at = 0usize;
+        'lanes: for lane in self.pilot.lanes.iter_mut() {
+            lane.behind = keys.contains(&at);
+            at = at.saturating_add(1);
+        }
+        self.pilot.hold = if keys.is_empty() { None } else { Some(span) };
+    }
+
+    fn provisional(&self) -> bool {
+        match self.shelf.about() {
+            Some(it) => it.opened == Opened::Lag,
+            None => false,
+        }
+    }
+
+    /// Does what the clock says of a frame that has a deadline.
+    fn queue(&mut self, arrival: Arrival<T>, generation: u64, deadline: Option<u64>, stale: bool, gone: &mut Vec<T>) -> Push
+        ensures queues { specs.Places self.old.shelf.queues gone.old self.new.shelf.queues gone.new arrival }
+        ensures held { self.new.shelf.held ≡ self.old.shelf.held }
+    {
+        let key = arrival.track;
+        let (queued, fits) = match self.shelf.queues.get(key) {
+            Some(it) => (it.len(), it.bytes().checked_add(arrival.stamp.cost).is_some()),
+            None => (0, false),
+        };
+        let fate = self.pilot.queue(key, &arrival.stamp, generation, deadline, stale, queued, fits);
+        self.shelf.place(arrival, generation, fate, gone);
+        match fate {
+            Fate::Keep { .. } => Push::Queued,
+            Fate::Drop(it) => it,
+            Fate::Clear(it) => it,
+        }
+    }
+
+    /// Ends the acquisition under way, and queues what it held.
+    fn acquired(&mut self, now: u64, gone: &mut Vec<T>)
+        ensures keeps { specs.Keeps self.old.shelf gone.old self.new.shelf gone.new }
+        ensures held { self.new.shelf.held ≡ None }
+        ensures size { length self.new.shelf.queues ≡ length self.old.shelf.queues }
+    {
+        let Some(Hold { about, mut frames }) = self.shelf.held.take() else { return };
+        let loads = self.shelf.loads();
+        let landing = land(&mut self.pilot, about, now, &loads);
+        'frames: while let Some(it) = frames.pop_front() {
+            let (generation, deadline, stale) = match landing {
+                Some(landing) => {
+                    let (deadline, stale) = place(&self.pilot, &landing, &it.stamp);
+                    (landing.clock.generation, deadline, stale)
+                }
+                None => (0, None, true),
+            };
+            self.queue(it, generation, deadline, stale, gone);
+        }
+        frames.destroy_empty();
+        landed(&mut self.pilot, landing);
+    }
+
+    /// Ends the acquisition if `ends`.
+    fn end_if(&mut self, ends: bool, now: u64, gone: &mut Vec<T>)
+        ensures { specs.Keeps self.old.shelf gone.old self.new.shelf gone.new }
+    {
+        if ends {
+            self.acquired(now, gone);
+        }
+    }
+
+    /// Ends an acquisition that a frame doesn't fit, and says whether the frame jumps its track to another timeline and whether it has
+    /// to wait for a clock.
+    fn prepare(&mut self, key: usize, stamp: &Stamp, now: u64, gone: &mut Vec<T>) -> (bool, bool)
+        ensures keeps { specs.Keeps self.old.shelf gone.old self.new.shelf gone.new }
+        ensures alone { result.1 ≡ false → specs.waits key (specs.held_frames self.new.shelf.held) ≡ [] }
+    {
+        if stamp.opens {
+            if let Some(lane) = self.pilot.lanes.get_mut(key) {
+                lane.opened = Some(stamp.read);
+            }
+        }
+        // A restart behind what the track holds can't decode in order on the clock to come.
+        let behind = match self.pilot.holding(key) {
+            Some(it) => it.restart != stamp.restart && (stamp.decode < it.decode || self.provisional()),
+            None => false,
+        };
+        self.end_if(behind, now, gone);
+        let provisional = self.provisional();
+        let jumps = (provisional || !self.shelf.waits(key)) && self.pilot.jumps(key, stamp, self.shelf.about());
+        // No frame of the old timeline sets the clock of the new one.
+        self.end_if(jumps && provisional, now, gone);
+        let moving = match self.shelf.about() {
+            Some(it) => it.opened == Opened::Move,
+            None => false,
+        };
+        let holds = self.shelf.waits(key) || jumps || (!moving && self.pilot.late(key, stamp));
+        (jumps, holds)
+    }
+
+    /// Takes a frame: it is held, queued or dropped. `replacing` is for a publisher that isn't on yet, which fails sooner.
+    pub fn push(&mut self, arrival: Arrival<T>, now: u64, replacing: bool, gone: &mut Vec<T>) -> Result<Push, JitterError>
+        ensures takes { specs.Takes self.old.shelf gone.old self.new.shelf gone.new arrival }
+        ensures bound {
+            specs.cost (specs.line self.new.shelf arrival.track) ≤ specs.cost (specs.line self.old.shelf arrival.track) + arrival.stamp.cost
+        }
+    {
+        let key = arrival.track;
+        let stamp = arrival.stamp;
+        if key >= self.shelf.tracks() {
+            let Arrival { item, .. } = arrival;
+            gone.push(item);
+            return Err(JitterError::Unknown);
+        }
+        let (jumps, holds) = self.prepare(key, &stamp, now, gone);
+        let clock = match self.pilot.clock {
+            Some(it) if !holds => it,
+            _ => {
+                let about = hold_frame(&mut self.pilot, key, &stamp, jumps, self.shelf.about());
+                self.shelf.hold(arrival, about);
+                self.end_if(self.pilot.replay || self.pilot.delay == 0, now, gone);
+                return self.failed(Push::Queued);
+            }
+        };
+        let (generation, deadline) = match self.pick(&stamp, key, clock.generation, replacing) {
+            Ok(it) => it,
+            Err(error) => {
+                let Arrival { item, .. } = arrival;
+                gone.push(item);
+                return Err(error);
+            }
+        };
+        let push = self.queue(arrival, generation, deadline, false, gone);
+        self.failed(push)
+    }
+
+    /// The generation and deadline of a frame that isn't held, once the clock was steered by it.
+    fn pick(&mut self, stamp: &Stamp, key: usize, generation: u64, replacing: bool) -> Result<(u64, Option<u64>), JitterError>
+        ensures { self.new.shelf ≡ self.old.shelf }
+    {
+        if let Some((previous, deadline)) = self.pilot.lagging(key, stamp) {
+            // Only now, as it looks at every queued frame.
+            let first = self.shelf.earliest(generation);
+            if deadline <= first.unwrap_or(deadline) {
+                return Ok((previous.generation, self.pilot.due(&previous, stamp)));
+            }
+        }
+        let Some(clock) = self.pilot.clock else { return Ok((generation, None)) };
+        let deadline = self.pilot.due(&clock, stamp);
+        if let Some(track) = self.pilot.track(key) {
+            // On an earlier timeline, whose clock refused it: it is late, and says nothing of this clock.
+            if track.generation != clock.generation
+                && track.restart == stamp.restart
+                && self.pilot.delay != 0
+                && !self.pilot.lands(key, deadline, stamp.arrived)
+            {
+                return Ok((track.generation, None));
+            }
+        }
+        if let Some(due) = deadline {
+            let steers = self.pilot.released.is_some() && self.pilot.delay != 0 && stamp.floor.is_none();
+            if steers && !self.pilot.is_shed(deadline) {
+                steer(&mut self.pilot, key, due, stamp, replacing, self.shelf.about())?;
+            }
+        }
+        Ok((clock.generation, deadline))
+    }
+
+    fn failed(&mut self, push: Push) -> Result<Push, JitterError>
+        ensures { self.new.shelf ≡ self.old.shelf }
+    {
+        match self.pilot.failed.take() {
+            Some(error) => Err(error),
+            None => Ok(push),
+        }
+    }
+
+    /// Which tracks to pass over: those that the caller names, and those that the hold keeps back.
+    fn skips(&self, passed: &Vec<bool>) -> Vec<bool>
+        ensures more { (k : ℕ) → specs.Open result k → specs.Open passed.now k }
+        ensures same { self.now.pilot.hold ≡ None → (k : ℕ) → specs.Open passed.now k → specs.Open result k }
+    {
+        let Some(span) = self.pilot.hold else { return passed.clone() };
+        if self.shelf.spans(span) {
+            return passed.clone();
+        }
+        let mut skips = passed.clone();
+        let mut key = 0;
+        'keys: while key < self.shelf.tracks() {
+            let held = match self.shelf.first(key) {
+                Some(it) => self.pilot.held_back(key, it.generation, it.decode),
+                None => false,
+            };
+            if key >= skips.len() {
+                skips.push(held);
+            } else if held {
+                if let Some(it) = skips.get_mut(key) {
+                    *it = true;
+                }
+            }
+            key += 1;
+        }
+        skips
+    }
+
+    /// Ends the acquisition if it is time, or says when that is.
+    fn turn(&mut self, now: u64, gone: &mut Vec<T>) -> Option<u64>
+        ensures keeps { specs.Keeps self.old.shelf gone.old self.new.shelf gone.new }
+        ensures ends { specs.Ends self.new now result }
+        ensures size { length self.new.shelf.queues ≡ length self.old.shelf.queues }
+    {
+        let Some(about) = self.shelf.about() else { return None };
+        let end = acquired_by(&self.pilot, about);
+        if end <= now {
+            self.acquired(now, gone);
+            return None;
+        }
+        Some(end)
+    }
+
+    /// The next frame that is due, in order: by generation, then by decode time, then by track. It passes over the tracks that
+    /// `passed` names.
+    pub fn poll(&mut self, now: u64, passed: &Vec<bool>, gone: &mut Vec<T>) -> Polled<T>
+        ensures ready {
+            (it : _) → result ≡ types.engine-Polled.Ready it
+            → specs.Releases self.old.shelf gone.old self.new.shelf gone.new it.track it.frame
+              × ((self.new.pilot.delay ≡ 0) ⊎ (it.frame.deadline ≤ now))
+              × (self.new.pilot.hold ≡ None → specs.IsNext passed.now it.track it.frame self.new.shelf.queues)
+              × specs.Open passed.now it.track × (it.track < length self.old.shelf.queues)
+        }
+        ensures waits {
+            (wake : _) → result ≡ types.engine-Polled.Pending wake
+            → specs.Keeps self.old.shelf gone.old self.new.shelf gone.new × specs.Waits self.new passed.now now wake
+        }
+        ensures failed {
+            (error : _) → result ≡ types.engine-Polled.Failed error → specs.Keeps self.old.shelf gone.old self.new.shelf gone.new
+        }
+    {
+        let mut wake = self.turn(now, gone);
+        if let Some(key) = self.shelf.next(&self.skips(passed)) {
+            let Some(it) = self.shelf.first(key) else { unreachable!() };
+            let deadline = it.deadline;
+            if self.pilot.delay == 0 || deadline <= now {
+                let Some(frame) = self.shelf.pop(key) else { unreachable!() };
+                let first = self.pilot.release(key, frame.generation, frame.deadline);
+                return Polled::Ready(Ready { track: key, first, frame });
+            }
+            wake = Some(deadline.min(wake.unwrap_or(deadline)));
+        }
+        if let Some(error) = self.pilot.failed.take() {
+            return Polled::Failed(error);
+        }
+        Polled::Pending(wake)
+    }
+
+    /// Whether to stop reading a track: it has a frame due, no budget left, or enough for its delay. Then the time to ask again, if
+    /// that isn't when a frame goes out.
+    pub fn full(&self, key: usize, now: u64) -> (bool, Option<u64>)
+        ensures { result.0 ≡ false → specs.cost (specs.line self.now.shelf key) < self.now.pilot.max_bytes }
+    {
+        if self.shelf.load(key) >= self.pilot.max_bytes {
+            return (true, None);
+        }
+        let Some(queue) = self.shelf.queues.get(key) else { return (false, None) };
+        let (Some(first), Some(last)) = (queue.first(), queue.last()) else { return (false, None) };
+        if self.skips(&Vec::new()).get(key).copied().unwrap_or(false) {
+            return (false, None);
+        }
+        if self.pilot.delay == 0 || first.deadline <= now {
+            return (true, None);
+        }
+        let ahead = self.pilot.delay.saturating_add(self.pilot.ahead(key));
+        match last.deadline.checked_sub(ahead) {
+            Some(at) if at > now => (true, Some(at)),
+            _ => (false, None),
+        }
+    }
+
+    /// Counts a frame that the caller dropped after it was released.
+    pub fn discard(&mut self, key: usize, first: bool)
+        ensures { self.new.shelf ≡ self.old.shelf }
+    {
+        if first {
+            self.pilot.trimmed = self.pilot.trimmed.saturating_add(1);
+            self.pilot.set_started(key, false);
+        } else {
+            self.pilot.dropped = self.pilot.dropped.saturating_add(1);
+        }
+    }
+
+    /// Counts a frame that the caller dropped before it was pushed.
+    pub fn lose(&mut self, key: usize, ahead: bool)
+        ensures { self.new.shelf ≡ self.old.shelf }
+    {
+        self.pilot.lose(key, 1, ahead);
+    }
+
+    /// Drops every frame due before `before`, now and later.
+    pub fn shed(&mut self, before: u64, gone: &mut Vec<T>)
+        ensures { specs.Keeps self.old.shelf gone.old self.new.shelf gone.new }
+    {
+        self.pilot.shed = later(self.pilot.shed, Some(before));
+        'keys: for key in 0..self.shelf.tracks() {
+            if let Some((lost, admit)) = self.shelf.shed(key, before, gone) {
+                if lost > 0 {
+                    self.pilot.lose(key, lost, false);
+                    self.pilot.set_admit(key, admit);
+                }
+            }
+        }
+    }
+
+    /// Drops all that is here, as what its publisher sends no longer counts. A lag that shows now is no failure.
+    pub fn cut(&mut self, now: u64, gone: &mut Vec<T>)
+        ensures { specs.Keeps self.old.shelf gone.old self.new.shelf gone.new }
+    {
+        self.acquired(now, gone);
+        self.pilot.failed = None;
+        'keys: for key in 0..self.shelf.tracks() {
+            let count = match self.shelf.queues.get(key) {
+                Some(it) => it.len() as u64,
+                None => 0,
+            };
+            self.shelf.clear(key, gone);
+            self.pilot.lose(key, count, false);
+            // The next frames may need one of these.
+            if count > 0 {
+                self.pilot.set_admit(key, Admit::Waiting);
+            }
+        }
+    }
+
+    /// Forgets a track that pushes no more, and drops what it has queued.
+    pub fn forget(&mut self, key: usize, gone: &mut Vec<T>)
+        ensures { specs.Keeps self.old.shelf gone.old self.new.shelf gone.new }
+    {
+        self.shelf.clear(key, gone);
+        self.pilot.forget(key);
+    }
+
+    /// Whether a track has a frame here.
+    pub fn holds(&self, key: usize) -> bool {
+        self.shelf.first(key).is_some() || self.shelf.waits(key)
+    }
+
+    pub fn peek(&self, key: usize) -> Option<&T> {
+        Some(&self.shelf.first(key)?.item)
+    }
+
+    /// Whether frames of a track were dropped just before its next.
+    pub fn follows_loss(&self, key: usize) -> bool {
+        match self.shelf.first(key) {
+            Some(it) => it.after_loss,
+            None => false,
+        }
+    }
+
+    /// When the frame that goes next is due.
+    pub fn front_deadline(&self) -> Option<u64> {
+        let key = self.shelf.next(&self.skips(&Vec::new()))?;
+        Some(self.shelf.first(key)?.deadline)
+    }
+
+    /// When a frame would go out that decodes then, if its clock is known.
+    pub fn projected(&self, key: usize, restart: u64, decode: i128) -> Option<u64> {
+        let track = self.pilot.track(key)?;
+        if choosing(self.shelf.about()) || track.restart != restart {
+            return None;
+        }
+        self.pilot.at(track.generation, decode)
+    }
+}
+
+/// The least time that a frame had to spare in the last whole second, in seconds.
+pub fn margin(pilot: &Pilot) -> Option<Real> {
+    let (least, closing) = pilot.margin?;
+    Some(least.min(closing))
+}
+
+/// The same, but for a frame that was late for a moment only.
+pub fn lasting_margin(pilot: &Pilot) -> Option<Real> {
+    let (least, closing) = pilot.margin?;
+    Some(match pilot.spare {
+        Some((_, spare)) => least.max(closing.min(spare)),
+        None => least,
+    })
+}
+
+/// The same, or what it was so far before a second passed.
+pub fn spare_seen(pilot: &Pilot) -> Option<Real> {
+    match (margin(pilot), pilot.spare) {
+        (Some(it), _) => Some(it),
+        (None, Some((_, it))) => Some(it),
+        (None, None) => None,
+    }
+}

@@ -1,3 +1,5 @@
+deps = ["record"]
+
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
 targets = ["host", "asan", "wasm32", "armv7", "simd"]
@@ -16,3 +18,6 @@ exports = [
 
 # What Rattle's interpreter runs, for the tests to compare. They compile its source as Rust, so it isn't translated.
 interpreted = ["h264_transform::cases::transform_cases"]
+
+# It prints a line for each call in `mir/calls.txt`.
+calls = "h264_transform::recorded"

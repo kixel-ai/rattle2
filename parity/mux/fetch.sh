@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fetches the moq that `rattle/moq_mux_core` ports into `.tmp`, and adds our `moq-mux` folder to its crate of that name, so that
+# Fetches the moq that `rattle/moq_mux_*` port into `.tmp`, and adds our `moq-mux` folder to its crate of that name, so that
 # our scripts can call what is private to it.
 set -euo pipefail
 
@@ -13,7 +13,8 @@ if [ "$(git -C "$moq" rev-parse HEAD 2>/dev/null)" != "$commit" ] || [ ! -e "$mo
 	git -C "$moq" checkout -q FETCH_HEAD
 fi
 mux=$moq/rs/moq-mux/src
-if ! grep -q "mod open;" "$mux/lib.rs"; then
+if ! grep -q "mod open_jitter;" "$mux/lib.rs"; then
+	git -C "$moq" checkout -q .
 	# Private to a file or a folder.
 	sed -i 's/^fn length_prefix(/pub(crate) fn length_prefix(/; s/^\tfn \(parameter_sets\|of_parameter_set\|delimiter\|nal_type\|is_vcl\)(/\tpub(crate) fn \1(/' "$mux/codec/annexb.rs"
 	sed -i 's/^mod import;/pub(crate) mod import;/' "$mux/codec/av1/mod.rs"
@@ -21,6 +22,24 @@ if ! grep -q "mod open;" "$mux/lib.rs"; then
 	sed -Ei 's/^(mod|pub\(super\) mod) timebase;/pub(crate) mod timebase;/' "$mux/catalog/mod.rs"
 	sed -Ei 's/^(pub\(super\) )?fn (timestamp_ticks|trun_duration)\(/pub(crate) fn \2(/' "$mux/container/fmp4/mod.rs"
 	sed -i 's/^\tfn parse(/\tpub(crate) fn parse(/' "$mux/container/fmp4/edit.rs"
+	sed -Ei 's/^(mod|pub\(super\) mod|pub\(crate\) mod) (export|muxer);/pub(crate) mod \2;/; s/^pub\(super\) fn encode_at/pub(crate) fn encode_at/' "$mux/container/fmp4/mod.rs"
+	sed -i 's/^\tpub(super) fn newest/\tpub(crate) fn newest/' "$mux/container/fmp4/parts.rs"
+	for file in export muxer; do
+		printf '\n#[path = "../../../../../../../../parity/mux/moq-mux/%s.rs"]\npub(crate) mod open;\n' "$file" >>"$mux/container/fmp4/$file.rs"
+	done
+	cat >>"$mux/jitter.rs" <<-'RUST'
+
+		#[path = "../../../../../../parity/mux/moq-mux/jitter.rs"]
+		pub(crate) mod open;
+		pub(crate) use open::{Given, Jitter, Next, Out, Pushed, Refusal};
+		#[cfg(test)]
+		#[path = "../../../../../../parity/mux/moq-mux/twin.rs"]
+		mod twin;
+	RUST
+	# Its own tests of the buffer drive the port too.
+	sed -i '/^mod tests {/,$ s/^\tuse super::\*;/\tuse super::twin::Buffer;\n&/' "$mux/jitter.rs"
+	sed -i 's/^use super::\*;/use super::twin::Buffer;\n&/' "$mux/jitter/backlog.rs"
+	sed -i 's|^\[dev-dependencies\]|&\nmoq_jitter = { path = "../../../../../generated/moq_jitter" }|' "$mux/../Cargo.toml"
 	cat >>"$mux/lib.rs" <<-'RUST'
 
 		#[path = "../../../../../../parity/mux/moq-mux/api.rs"]
@@ -28,5 +47,13 @@ if ! grep -q "mod open;" "$mux/lib.rs"; then
 		#[path = "../../../../../../rattle/moq_mux_core/src/cases.rt"]
 		#[allow(missing_docs)]
 		pub mod open;
+		#[path = "../../../../../../parity/mux/moq-mux/writer.rs"]
+		mod writer;
+		#[path = "../../../../../../rattle/moq_mux_fmp4/src/cases.rt"]
+		#[allow(missing_docs)]
+		pub mod open_writer;
+		#[path = "../../../../../../rattle/moq_jitter/src/cases.rt"]
+		#[allow(missing_docs, unused_labels)]
+		pub mod open_jitter;
 	RUST
 fi

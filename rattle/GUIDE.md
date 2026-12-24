@@ -19,7 +19,7 @@ Paths that start with `$R` are in the pinned checkout, `~/.cache/rattle2/<commit
 | `#[inline]`, `#[inline(always)]`, `#[inline(never)]` and `#[cold]` | |
 | `core::hint::select_unpredictable`, which Rattle's own compiler makes an ordinary `if` for now | |
 
-`mir2rs` also refuses to spawn a thread (so `thread::join` too), files, the network and other system calls. Keep those in Rust.
+`mir2rs` also refuses to spawn a thread (so `thread::join` and `Promise::spawn` too), a `std::thread_local!` whose value has a drop (in a crate that Rust calls), files, the network and other system calls. Keep those in Rust.
 
 ## Primitives to reach for
 
@@ -132,7 +132,10 @@ bump = record { with_level-count-ghosts = record { level = some 0 } }
 - Take what you need, unlock, and only then wake or call back.
 - **A drop that locks says so,** as in `fn drop(&mut self) total_if { 4 < this-call.lock_limit };`, and so does each type that owns one. Then dropping the last `Arc` under that lock is refused. Put each lock's level in a `ghost` field, and `auto` does the rest.
 - `Weak::upgrade` isn't total, so call it under no lock with a level. Under one, keep an `Arc` to a part that has no way back, and prune by `strong_count`.
-- `Condvar::wait` is never total. `std::sync::promise` is: `with_brand` gives a `Brand`, and `Condvar::promise` a `Promise` that has to be kept, a `Waiter` to sleep on and a `Flag` for the lock. Copy `$R/tests/library/promised`.
+- **`Condvar::listen` lets a stuck program pass.** It is what a lock with a level allows: `listen()` under it, `unlock()`, and `wait()`. But no contract says that anyone notifies. So copy [`sleepers.rt`](doorbell/src/sleepers.rt), where only a mark gives a `Listener` and clearing the mark gives a linear `Duty` to wake, and state as an invariant that nobody is marked while there is news. It doesn't prove that the notice goes to the right `Condvar`, so keep one for each lock. A linear value doesn't fit in a type with `Drop`, so it lies in a `Slot` beside its flag.
+- **To see that a wait is proven, delete the wake.** If it still proves, the contract says nothing.
+- `Condvar::wait` is never total. `std::sync::promise` is: `with_brand` gives a `Brand`, and `Condvar::promise` a `Promise` that has to be kept, a `Waiter` to sleep on and a `Flag` for the lock. Copy `$R/tests/library/promised`, or [`reply`](reply/src/main.rt) for `Promise::spawn`. That starts a thread and leaks a `Condvar` each time, so use `thread::join` where the caller can wait. [What each costs](../README.md#what-is-worth-using).
+- A helper may take a guard and unlock it, with `#[partial]` and `spec { λ run. releasing (..) (λ _ guard. guard.debt) run }`, but not in a crate with `#![never_panics]`. One that returns a guard needs a proof by hand.
 
 ### Collections and lawful traits
 
@@ -158,9 +161,17 @@ index.insert(seeds.tag(key), node);
 - Each operator on an `f32` or `f64` owes that the result isn't a NaN, even `x * 2.0`. `MaybeNan<f32>` and `Simd<T, N>` (up to 64 lanes) owe nothing: integer lanes wrap, and float lanes may be NaN. An integer lane's `/` or `%` by zero still panics.
 - `exp2_nearest`, `log2_nearest` and their kin give the nearest float, so the answer is the same everywhere. They are slower than `exp2`.
 
-### Allocators
+### Memory
 
-`arena::Arena<P>` takes every block back at once, and `bump::PerThread` is a global allocator that never frees. **Neither is in our standard library bundle,** so list it as a crate of its own: `just prove $R/library/bump path/to/crate`, with folders and no `snek.toml`. `arena`'s files are links that the sandbox can't follow, so copy it first by `cp -RL`. Use `std::thread_local!`, and not `access::thread_local!`, which isn't in scope. Only `Vec` and `Box` take an allocator.
+A proof of "never panics" still allows an abort when an allocation fails, and says nothing about how much is held.
+
+- **State who bounds what a peer grows.** A crate that keeps something for a peer says so in a contract: an invariant with its own limit, or a `requires` that its caller has to meet. This matters more than a failed allocation, and a comment isn't enough.
+- **`specs/Allows.antt` has Rattle prove what a function may do.** `no_more` is no heap at all, `fallible_allocations` never aborts for memory, and `allocations` may. The longest path wins. Set the default `""` to `no_more` for one `just check CRATE`, and it lists each function that may allocate. [`slab`](slab/specs/Allows.antt) shows the form. A list doesn't change the MIR, but it changes `sources.sha256` of each program that uses the crate.
+- **A new parser can have `no_more` for all that it reads,** with no proof to write, if it is laid out for that. Put `read` and `write` in two traits: a generic function may do all that any method of its bounds may, so reading a pair `(A, B)` counts what `write` does. Keep an IP address as bytes, as `std::net` only promises `allocations`. `kuic`'s codecs do neither, so just the leaves of theirs could have it.
+- **To give an error instead of an abort**, use `try_push`, `try_extend_from_copies` and `try_reserve_exact`, and pass it on. Make each `ensures` hold only if `result ≡ Ok tt`. In the generated Rust these give the error too, where `push` calls `std::process::abort()`. It isn't free: 40% more instructions for a QUIC header, and about 1% for `slab`. `Vec::zeroed`, `VecDeque` and `HashMap` have no such form.
+- **`Vec::zeroed`** is right for a large buffer, or one that is only partly used: with a tenth of it written, it took half the instructions of `try_resize` at 64 KiB, and far fewer page faults at 8 MiB.
+- **Reuse a scratch `Vec` with `clear()`, or size it first.** For 4 items, a `Vec` that grows took 281 instructions, a sized one 259, `arena::local::Arena` 187 and a reused `Vec` 130. For 300 items, the last three are within 3%.
+- `arena::Arena<P>` takes every block back at once, and `bump::PerThread` is a global allocator that never frees and costs more in the kernel than it saves. We use neither, and `heap::Heap` is `std`'s allocator already. Neither of the two is in our standard library bundle, so list it as a crate of its own: `just prove $R/library/bump path/to/crate`, with folders and no `snek.toml`. `arena`'s files are links that the sandbox can't follow, so copy it first by `cp -RL`. Use `std::thread_local!`, and not `access::thread_local!`, which isn't in scope. Only `Vec` and `Box` take an allocator.
 
 ### Non-advertised low-level features
 

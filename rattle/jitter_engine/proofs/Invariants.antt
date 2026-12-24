@@ -1,0 +1,39 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.jitter_engine.crate.given use engine-impl-Engine-T-acquired-given, engine-impl-Engine-T-cut-given, engine-impl-Engine-T-shed-given, engine-impl-Engine-T-skips-given
+from Rattle.jitter_engine.specs use Covers, Keeps, Sorts
+from Rattle.std.contracts use collections-vec_deque-VecDeque-read-Hidden
+from RattleGenerated.Prelude use length, ℕ, ◌^◌, ◌-◌, ◌≡◌
+from std.Option use none
+
+-- What was held and isn't queued yet is still to come.
+abbrev pub engine-impl-Engine-T-acquired {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → (generics : _) → engine-impl-Engine-T-acquired-given {𝓁, _} generics
+engine-impl-Engine-T-acquired generics = record {
+    frames = λ now.
+        Sorts now.args.self.old.shelf now.args.gone.old now.self.old.shelf.queues now.frames now.gone.old
+          × (now.self.old.shelf.held ≡ none) × (length now.self.old.shelf.queues ≡ length now.args.self.old.shelf.queues);
+    frames-measure = λ now. length now.frames
+  }
+
+abbrev pub engine-impl-Engine-T-shed {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → (generics : _) → engine-impl-Engine-T-shed-given {𝓁, _} generics
+engine-impl-Engine-T-shed generics = record {
+    keys = λ now. Keeps now.args.self.old.shelf now.args.gone.old now.self.old.shelf now.gone.old
+  }
+
+abbrev pub engine-impl-Engine-T-acquired-frames-bound {𝓀} : {A : Type 𝓀} → A → ℕ
+engine-impl-Engine-T-acquired-frames-bound _ = 2 ^ 64
+
+abbrev pub engine-impl-Engine-T-cut {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → (generics : _) → engine-impl-Engine-T-cut-given {𝓁, _} generics
+engine-impl-Engine-T-cut generics = record {
+    keys = λ now. Keeps now.args.self.old.shelf now.args.gone.old now.self.old.shelf now.gone.old
+  }
+
+abbrev pub engine-impl-Engine-T-skips {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → (generics : _) → engine-impl-Engine-T-skips-given {𝓁, _} generics
+engine-impl-Engine-T-skips generics = record {
+    keys = λ now. Covers now.args.passed.now now.skips;
+    keys-measure = λ now. length now.self.shelf.queues - now.key
+  }
+
+abbrev pub engine-impl-Engine-T-skips-keys-bound {𝓀} : {A : Type 𝓀} → A → ℕ
+engine-impl-Engine-T-skips-keys-bound _ = 2 ^ 64

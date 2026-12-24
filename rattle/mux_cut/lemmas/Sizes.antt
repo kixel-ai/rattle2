@@ -1,0 +1,36 @@
+-- The sizes of lists that are put together are those of each.
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.mux_cut.specs use given_sizes, open_sizes, queued_sizes, sizes
+from Rattle.mux_cut.types use parts-Queued as Queued, parts-Sample as Sample
+from Rattle.mux_timing.types use timing-Frame as Frame
+from Rattle.mux_write.types use frames-Frame as Given
+from native.List use length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, ◌≡◌
+
+pub queued_append : (a b : List Queued) → queued_sizes (a ++ b) ≡ queued_sizes a ++ queued_sizes b
+queued_append [] _ = refl
+queued_append (it ∷ a) b = ap (λ l. it.frame.size ∷ l) (queued_append a b)
+
+pub open_append : (a b : List Sample) → open_sizes (a ++ b) ≡ open_sizes a ++ open_sizes b
+open_append [] _ = refl
+open_append (it ∷ a) b = ap (λ l. it.frame.size ∷ l) (open_append a b)
+
+pub given_append : (a b : List Given) → given_sizes (a ++ b) ≡ given_sizes a ++ given_sizes b
+given_append [] _ = refl
+given_append (it ∷ a) b = ap (λ l. it.size ∷ l) (given_append a b)
+
+pub longer : (given : List Given) (all : List Frame) → given_sizes given ≡ sizes all → 0 < length all → 0 < length given
+longer [] [] _ some_ = some_
+longer [] (_ ∷ _) is _ = absurd (grind_qf only is)
+longer (_ ∷ _) _ _ _ = omega
+
+pub some_left : (a b : List Frame) → sizes a ≡ sizes b → 0 < length b → 0 < length a
+some_left [] [] _ some_ = some_
+some_left [] (_ ∷ _) is _ = absurd (grind_qf only is)
+some_left (_ ∷ _) _ _ _ = omega
+
+pub some_opened : (a : List Frame) (b : List Sample) → sizes a ≡ open_sizes b → 0 < length b → 0 < length a
+some_opened [] [] _ some_ = some_
+some_opened [] (_ ∷ _) is _ = absurd (grind_qf only is)
+some_opened (_ ∷ _) _ _ _ = omega

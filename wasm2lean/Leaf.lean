@@ -3,7 +3,7 @@ import Varints
 
 /-!
 What any proof about a compiled leaf function needs: conditions and shifts of bytes, as facts about numbers that `omega`
-takes, and the bytes of a slice as a list. Nothing here knows of varints or of a module.
+takes, the bytes of a slice as a list, and the steps of a path. Nothing here knows of a module.
 -/
 open Wasm2Lean
 set_option linter.unusedSimpArgs false
@@ -142,12 +142,6 @@ theorem Sum.small (x : BitVec 64) (k : Nat) (h : k < 64) (less : x.toNat < 2 ^ k
   rw [same, Nat.mod_eq_of_lt less] at this
   exact this
 
-theorem Sum.half (x : BitVec 16) : Sum (BitVec.setWidth 64 x) 65535#64 x.toNat := by
-  have := x.isLt
-  have same : (BitVec.setWidth 64 x).toNat = x.toNat := by rw [BitVec.toNat_setWidth]; omega
-  have := Sum.small (BitVec.setWidth 64 x) 16 (by decide) (by omega)
-  rwa [same] at this
-
 theorem Sum.word (x : BitVec 32) : Sum (BitVec.setWidth 64 x) 4294967295#64 x.toNat := by
   have := x.isLt
   have same : (BitVec.setWidth 64 x).toNat = x.toNat := by rw [BitVec.toNat_setWidth]; omega
@@ -195,17 +189,6 @@ theorem Sum.slice {x mask : BitVec 64} {n : Nat} (h : Sum x mask n) (k w : Nat) 
   by_cases low : k ≤ i
   · simp [low, show i - k + k = i by omega, Bool.and_comm]
   · simp [low]
-
-theorem Sum.low32 (x : BitVec 32) (k : Nat) (h : k < 32) :
-    Sum (BitVec.setWidth 64 (x &&& BitVec.ofNat 32 (2 ^ k - 1))) (BitVec.ofNat 64 (2 ^ k - 1)) (x.toNat % 2 ^ k) := by
-  have less : 2 ^ k < 2 ^ 32 := Nat.pow_lt_pow_right (by decide) h
-  have same : (BitVec.setWidth 64 (x &&& BitVec.ofNat 32 (2 ^ k - 1))).toNat = x.toNat % 2 ^ k := by
-    rw [BitVec.toNat_setWidth, BitVec.toNat_and, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (show 2 ^ k - 1 < 2 ^ 32 by omega),
-      Nat.and_two_pow_sub_one_eq_mod]
-    have := x.isLt; have := Nat.mod_le x.toNat (2 ^ k); omega
-  have := Sum.small (BitVec.setWidth 64 (x &&& BitVec.ofNat 32 (2 ^ k - 1))) k (by omega)
-    (by rw [same]; exact Nat.mod_lt _ (Nat.two_pow_pos k))
-  rwa [same] at this
 
 /-- The first of two bytes, as the higher one. -/
 theorem Sum.first (x : BitVec 16) :

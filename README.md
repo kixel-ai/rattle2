@@ -63,7 +63,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | `moq_track` evicts the same groups as `moq-net`'s cache | **Tested**, [as below](#tracks) |
 | [`mir2wasm`](#straight-to-webassembly), a spike of a compiler in Rattle, always ends, and gives only valid modules of WebAssembly | **Proven** by Rattle, about its MIR, [as below](#straight-to-webassembly) |
 | Those modules compute what the MIR says | **Tested**, [as below](#straight-to-webassembly) |
-| The [compiled bytes](#a-proof-of-compiled-bytes) of one varint reader, from `mir2rs`, `rustc` and LLVM for wasm32, return the right number and the right count of bytes left, and never trap | **Proven** by Lean, not Rattle, about those bytes, given [what a caller promises](#a-proof-of-compiled-bytes) |
+| The [compiled bytes](#a-proof-of-compiled-bytes) of four small functions, from `mir2rs`, `rustc` and LLVM for wasm32, do what their standard or rule says, and never trap: a varint reader, a QUIC packet's header, three decisions of `moq_auth`, and moq-lite's group and datagram headers | **Proven** by Lean, not Rattle, about those bytes, given [what a caller promises](#a-proof-of-compiled-bytes) |
 | [`h264_transform`](#kernels-on-vectors), H.264's 4x4 SATD, transform and quantization with `Simd`, gives what the matrices say, and so does the same without vectors | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | Those vectors become the right SSE2, AVX2, NEON and `simd128` instructions | **Tested**, [as below](#kernels-on-vectors) |
@@ -1345,42 +1345,68 @@ So we'd go on only for a small core where the trust in LLVM matters more than sp
 
 ## A proof of compiled bytes
 
-[`wasm2lean/varint`](wasm2lean/varint) is a spike: a proof in Lean 4 about the `.wasm` that `mir2rs`, `rustc` and LLVM made of [the varint reader](rattle/varint) of `moq_coding`. **Nothing ships it.** Rattle's proof ends at its MIR, and this one starts at the bytes. They share no step, so neither makes the other stronger.
+[`wasm2lean`](wasm2lean) has proofs in Lean 4 about the `.wasm` that `mir2rs`, `rustc` and LLVM made of four small functions without loops. **Nothing ships these modules.** Rattle's proofs end at its MIR, and these start at the bytes. They share no step, so neither makes the other stronger.
 
-`just wasm2lean` compiles the module, whose hash is [pinned](wasm2lean/varint.sh), has [`wasm2lean`](https://github.com/ANRGUSC/wasm2lean) lift it to equations that Lean's kernel checks against the bytes, and checks [the proof](wasm2lean/varint/Proof.lean). `just ci` does none of that.
+`just wasm2lean` compiles each module, whose hash is [pinned](wasm2lean/leaves.sh), has [`wasm2lean`](https://github.com/ANRGUSC/wasm2lean) lift it to equations that Lean's kernel checks against the bytes, and checks the proofs, all in one run. `just ci` does none of that.
 
 **What is proven**, for every input, also an empty one and one that ends early:
 
-- `value` returns the number, or 0 if there is none. `rest` returns how many bytes are left and one more, or 0 if there is no number. [The definition](wasm2lean/varint/Spec.lean) of both forms, [RFC 9000's](https://www.rfc-editor.org/rfc/rfc9000#section-16) and [moq-transport's](https://www.ietf.org/archive/id/draft-ietf-moq-transport-19.html#section-1.4.1), comes from their texts and knows nothing of the code.
-- Neither traps, and both end. They are all the functions that the module exports.
-- They call nothing outside, put the stack pointer back, and change only the 16 bytes below it.
+| Leaf | The code | What its exports do, by a definition that knows nothing of the code |
+|---|---|---|
+| [`varint`](wasm2lean/varint/Statement.lean) | [`rattle/varint`](rattle/varint), over `moq_coding` | `value` gives the number, or 0 if there is none, and `rest` how many bytes are left and one more. [Both forms](wasm2lean/Varints.lean) are [RFC 9000's](https://www.rfc-editor.org/rfc/rfc9000#section-16) and [moq-transport's](https://www.ietf.org/archive/id/draft-ietf-moq-transport-19.html#section-1.4.1) |
+| [`packet`](wasm2lean/packet/Statement.lean) | `read_layout` of [`kuic_packet`](rattle/kuic_packet/src/decode.rt) | `header` gives the kind, version, Length and where the connection IDs and the token are, for a short header and each long one, by [RFC 8999 and RFC 9000](wasm2lean/packet/Spec.lean), or nothing if the packet is malformed |
+| [`auth`](wasm2lean/auth/Statement.lean) | `Role::of`, `lease::due` and `paths::ends_segment` of [`moq_auth`](rattle/moq_auth) | `asked` gives the grant of the role that asks, `ends` whether a segment ends where a prefix did, and `due` what a lease has to do, by [their rules](wasm2lean/auth/Spec.lean) |
+| [`lite`](wasm2lean/lite/Statement.lean) | `Group` and `Datagram` of [`moq_lite`](rattle/moq_lite) | `group` and `datagram` give the fields before the frames and the payload, in each version from 1 to 8, by [its drafts](wasm2lean/lite/Spec.lean), or nothing if they end early |
 
-**What a caller promises**, as [`Allowed`](wasm2lean/varint/Statement.lean) says:
+- None of them traps, and all end. They are all the functions that the modules export.
+- They call nothing outside, put the stack pointer back, and change only the numbers that they return in memory and a few bytes below the stack pointer: 16, 128, none and 48.
 
-- The input is in memory, and ends before address 2^32. Code compiled for a slice that ends exactly there would trap, but Rust has no such slice.
-- 16 bytes are left on the stack, in memory, and the input isn't in them. A new instance has that room, for any input above its stack.
+**What stays out**, so only Rattle's proof speaks of it, on MIR:
 
-**What it trusts**: Lean's kernel, `wasm2lean`'s decoder and semantics of WebAssembly, and that our definition says what the standards do. The axioms are Lean's own `propext`, `Classical.choice` and `Quot.sound`, with no proof by evaluation. For this function it no longer matters whether `mirtext`, `mir2rs`, `rustc` and LLVM are right. An engine still has to run the bytes as WebAssembly says.
+- `packet`: the loop over the 0-RTT packets of a datagram, and copying connection IDs. A short header's own ID isn't in the claim, as only the receiver knows its length.
+- `auth`: the walk along a path and a prefix, which is a loop. `ends` takes what that found: the byte behind the prefix.
+- `lite`: a datagram's payload is only said to be all the rest.
 
-**What is only tested**: the definition gives Rattle's answers on all 531 cases, and the examples of both standards.
+**What a caller promises**, as each `Allowed` says. `auth` needs nothing, as it only takes numbers.
 
-**It sees what Rattle can't.** `just wasm2lean-bugs` makes `mir2rs` write `<=` for `<`. Rattle proves the same MIR as before, but this proof fails, and Lean accepts [a proof that the claim is wrong](wasm2lean/varint/Planted.lean): of `00 40`, half of a QUIC varint, `value` returns 64.
+- The input is in memory, and ends before address 2^32. Code compiled for a slice that ends exactly there would trap, but Rust has no such slice. For `packet` and `lite` it also isn't at address 0.
+- What is returned in memory has room there: 88 bytes for `packet`, and 32 or 40 for `lite`. It may be where the input is.
+- The bytes below the stack pointer are there, in memory, and hold neither. A new instance has that room, for anything above its stack.
 
-| | |
-|---|---|
-| The module, and the three functions that the proof is about | 16,281 bytes, and 1,574 |
-| Our Lean: definition, statement, proof | 59, 44 and 266 lines |
-| Our Lean that [another kernel](wasm2lean/varint/Leaf.lean) could use too | 167 lines |
-| Lean that `wasm2lean` wrote | 318 KB |
-| Checking the equations, and our proof, on a busy `azure-x64` | 14 s, and 39 s |
-| All of `just wasm2lean`, after a setup of 41 s | 67 s |
+**What it trusts**: Lean's kernel, `wasm2lean`'s decoder and semantics of WebAssembly, and that our definitions say what the standards and rules do. The axioms are Lean's own `propext`, `Classical.choice` and `Quot.sound`, with no proof by evaluation. For these functions it no longer matters whether `mirtext`, `mir2rs`, `rustc` and LLVM are right. An engine still has to run the bytes as WebAssembly says.
 
-What another kernel could use is the statement's shape, bytes in memory as a list, comparisons as facts about numbers, and shifted bytes as sums. What it couldn't is the rest: the proof names the parts that `wasm2lean` made of this module, so a new `rustc` changes the hash and may need the proof changed.
+**What is only tested**: the definitions give Rattle's answers on all 531, 462, 2,137 and 2,486 cases, and on examples of the standards. The leaves call the functions that ship, but a crate that has them inlined elsewhere gets other bytes, of which nothing here speaks.
 
-**Is it worth doing for more?** Yes for small leaf functions without loops that read a peer's bytes, such as other headers of fixed shapes, where a wrong compiler would matter. The bytes there have a definition that a standard gives, and Lean follows each path by itself. Not for the codecs or anything that allocates or loops: each loop needs an invariant again, which Rattle already has at the MIR, and each new compiler may break the proof. There, tests of the translation stay the better deal.
+**It sees what Rattle can't.** `just wasm2lean-bugs` makes `mir2rs` get one comparison wrong. Rattle proves the same MIR as before, but each proof fails, and Lean accepts a proof that the claim is wrong:
 
-- The reader takes a varint of 7 bytes, whose first byte is `fc` or `fd`. moq-transport has that form since draft 18, and draft 17 doesn't.
-- Lean's kernel may never return from a step that is true by definition, if it is about a variable of 32 bits. So the proof has `simp` write out each step, with `-implicitDefEqProofs`.
+| Leaf | `mir2rs` writes | What the broken module does |
+|---|---|---|
+| [`varint`](wasm2lean/varint/Planted.lean) | `<=` for `<` | Reads 64 from `00 40`, where `40` is half of a QUIC varint |
+| [`packet`](wasm2lean/packet/Planted.lean) | `<=` for `<` | Refuses every packet of one byte, also a short header |
+| [`auth`](wasm2lean/auth/Planted.lean) | `>=` for `>`, as it has no `<` | Lets a lease go on in the instant that its grant ends |
+| [`lite`](wasm2lean/lite/Planted.lean) | `<=` for `<` | Takes `40 25`, which is one number, for a group's two |
+
+**What it costs**, on `azure-arm`, with all four at once:
+
+| | `varint` | `packet` | `auth` | `lite` |
+|---|---|---|---|---|
+| The module, in bytes | 16,213 | 16,755 | 177 | 16,914 |
+| The functions that the proof is about | 1,574 | 2,023 | 85 | 2,275 |
+| Our Lean: definition, statement, proof, in lines | 26, 37, 239 | 99, 57, 762 | 45, 48, 81 | 70, 56, 535 |
+| Lines of [`Leaf.lean`](wasm2lean/Leaf.lean) that it uses, of 523 without its tactics | 122 | 315 | 26 | 261 |
+| Lean that `wasm2lean` wrote | 321 KB | 409 KB | 18 KB | 383 KB |
+| Checking the equations | 8 s | 8 s | 1 s | 8 s |
+| Checking our proof | 22 s | 29 s | 1 s | 50 s |
+
+None costs far more than the varint did: at most 3.2 times the lines, and 2.3 times the time. Most of `lite`'s time is its varint reader, which LLVM gave a path for each length of both forms.
+
+**What an update of `rustc` breaks**: each hash, and so each proof until someone looks. A proof names the functions by number and the parts that `wasm2lean` made of them, and some steps are about tricks of LLVM, such as how `packet` keeps a length that may not fit in 32 bits. Those need changing if the code does. The definitions and `Leaf.lean` don't, and of a statement only the room that it asks for on the stack may. `auth` names one part of each function, so it is the most likely to survive.
+
+**Is it worth doing for more?** Yes for small functions without loops that read a peer's bytes or guard access, where a wrong compiler would matter. The bytes there have a definition that a standard or a rule gives, and Lean follows each path by itself. Not for the codecs or anything that allocates or loops: each loop needs an invariant again, which Rattle already has at the MIR, and each new compiler may break the proof. There, tests of the translation stay the better deal.
+
+- The varint reader takes a varint of 7 bytes, whose first byte is `fc` or `fd`. moq-transport has that form since draft 18, and draft 17 doesn't.
+- Lean's kernel may never return from a step that is true by definition, if it is about a variable of 32 bits. So the proofs have `simp` write out each step, with `-implicitDefEqProofs`.
+- `omega` doesn't get through words that are shifted and masked more than once, so [`Word`](wasm2lean/Leaf.lean) follows the 8 bytes of a word apart.
 
 ## Archive core
 

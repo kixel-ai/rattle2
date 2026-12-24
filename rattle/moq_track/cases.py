@@ -1,11 +1,12 @@
 """Prints inputs, each as hexadecimal: every fourth one in `moq.txt`, which `just track-record` wrote with the answers of
-moq-net's cache and track, and random ones for `engine_cases`. The interpreter runs each function on all of them."""
+moq-net's cache and track, its last two, which are rare, and random ones for `engine_cases`. The interpreter runs each
+function on all of them."""
 
 import pathlib
 import random
 
 lines = pathlib.Path(__file__).with_name("moq.txt").read_text().splitlines()
-cases = [line.split()[1] for line in lines[::4]]
+cases = [line.split()[1] for line in lines[:-2:4] + lines[-2:]]
 random.seed(4)
 for size in range(120):
     cases.append(random.randbytes(2 + size).hex())

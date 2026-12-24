@@ -10,6 +10,12 @@ pub fn writer(random: &mut Pcg64Mcg) -> Vec<u8> {
     bytes(random, count)
 }
 
+/// Up to three renditions of a catalog.
+pub fn renditions(random: &mut Pcg64Mcg) -> Vec<u8> {
+    let count = random.random_range(40..240);
+    bytes(random, count)
+}
+
 pub fn remux(random: &mut Pcg64Mcg) -> Vec<u8> {
     // No scale of its own, nor cadence, so that the fragment starts at the same place.
     let options = random.random::<u8>() & 0b1100_1111 | 0b0010_1000;

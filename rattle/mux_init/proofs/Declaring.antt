@@ -1,0 +1,33 @@
+-- Which boxes a declared track has.
+from RattleGenerated.Prelude use ThisTarget
+mod Declaring ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use [], ◌++◌, ◌≡◌, ◌∷◌
+from Rattle.core.specs.Lemmas.Auto use auto
+use Rattle.mux_init.crate.needs as needs
+from Rattle.mux_init.specs use item
+from std.List use append-nil, append_assoc
+
+pub entry-put_colour-returns {𝓁} : needs.entry-put_colour-returns-goal {𝓁}
+entry-put_colour-returns known is =
+    ([ item 0x636f6c72 known.borrow-push.new ],
+     grind (auto, append-nil, known.add.ensures.value is, known.as_slice.ensures.value))
+
+pub entry-audio_entry-returns {𝓁} : needs.entry-audio_entry-returns-goal {𝓁}
+entry-audio_entry-returns known entry skipped is =
+    (known.borrow-put_sound.new, [ item known.match-codec.value-field-1 known.match-codec.value-field-2 ],
+     grind (auto, append-nil, is, known.add.ensures.value known.in_ok-add.is, known.as_slice.ensures.value))
+
+pub entry-video-returns {𝓁} : needs.entry-video-returns-goal {𝓁}
+entry-video-returns known track is =
+    let entry = known.in_ok-entry.field-0 in
+    (grind (auto, is), grind (auto, is),
+     (entry.kind, entry.body, known.video_entry-entry.ensures.value entry known.in_ok-entry.is,
+      grind (auto, is, known.in_ok-handler.is)))
+
+pub entry-audio-returns {𝓁} : needs.entry-audio-returns-goal {𝓁}
+entry-audio-returns known track is =
+    let entry = known.in_ok-entry.field-0 in
+    (grind (auto, is), grind (auto, is),
+     (entry.0.kind, entry.0.body, known.audio_entry-entry.ensures.value entry.0 entry.1 known.in_ok-entry.is,
+      grind (auto, is, known.in_ok-handler.is)))

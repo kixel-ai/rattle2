@@ -16,6 +16,58 @@ public_fn moq_mux_fmp4::cases::remux {
     parameter bytes "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"
 }
+public_fn moq_mux_fmp4::cases::scale {
+    doc Says the scale and the cadence of a rendition.
+    total
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn moq_mux_fmp4::cases::init {
+    doc Declares one to three renditions.
+    total
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_type moq_mux_fmp4::heads::Rendition {
+    doc A track of the catalog.
+    derive "Drop"
+    field "codec" "u8" public
+    doc 0 to 4 are H.264, H.265, AV1, VP8 and VP9. 5 to 7 are Opus, AAC and FLAC. 8 is another video, and the rest other audio.
+    field "details" "[u8; 8]" public
+    doc The numbers of the codec's string.
+    field "is_in_band" "bool" public
+    doc Its H.264 or H.265 has parameter sets in the samples.
+    field "width" "Option<u32>" public
+    field "height" "Option<u32>" public
+    field "framerate" "Option<f64>" public
+    field "colour" "Option<(Option<u8>, Option<u8>, Option<u8>, Option<bool>)>" public
+    doc The primaries, the transfer, the matrix, and whether the range is full.
+    field "turns" "u8" public
+    doc How many quarters the picture is turned.
+    field "sample_rate" "u32" public
+    field "channels" "u32" public
+    field "has_layout" "bool" public
+    field "bitrate" "Option<u64>" public
+    field "language" "Option<Vec<u8>>" public
+    field "record" "Option<Vec<u8>>" public
+    field "is_catalogs" "bool" public
+    doc The record is the catalog's.
+    send
+    sync
+    drop "moq_mux_fmp4::heads::Rendition::impl-Drop::drop"
+}
+public_fn moq_mux_fmp4::heads::scale {
+    doc The ticks per second of a track, and the nanoseconds of a frame that says nothing.
+    total
+    parameter it "&Rendition" "moq_mux_fmp4::heads::Rendition"
+    result "(u64, Option<u128>)"
+}
+public_fn moq_mux_fmp4::heads::init {
+    doc The init segment of a file with these tracks, the videos first. If there are more than one, nobody says which error it is.
+    total
+    parameter all "&[Rendition]" "moq_mux_fmp4::heads::Rendition"
+    result "Result<Vec<u8>, u8>" "alloc::vec::Vec"
+}
 public_type moq_mux_fmp4::writer::Kind {
     doc What is written.
     derive "Clone"
@@ -196,9 +248,21 @@ public_fn moq_mux_fmp4::remux_cases {
     parameter bytes "&[u8]"
     result "u64"
 }
+public_fn moq_mux_fmp4::scale_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_mux_fmp4::init_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
 crate rangemap
 crate record
 crate moq_mux_core
 crate mux_write
 crate mux_timing
 crate mux_cut
+crate mux_init
+crate mux_scale

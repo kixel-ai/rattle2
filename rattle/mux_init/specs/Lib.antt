@@ -1,0 +1,114 @@
+-- The boxes of an init segment, and what the ones that say when and which have.
+from Prim.Native.Nat use ℕ, max, ◌+◌, ◌≤◌
+pub from Rattle.moq_mux_core.specs.Written use Item, box, boxes, item, word
+pub from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.mux_init.types use boxes-Defaults as Defaults, boxes-Header as Header, boxes-Matrix as Matrix, boxes-Media as Media, boxes-Track as Track
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub long : ℕ → List ℕ
+long = big_endian 8
+
+abbrev pub half : ℕ → List ℕ
+half = big_endian 2
+
+abbrev pub matrix : Matrix → List ℕ
+matrix it = word it.a ++ (word it.b ++ (word it.u ++ (word it.c ++ (word it.d ++ (word it.v ++ (word it.x ++ (word it.y ++ word it.w)))))))
+
+-- No duration is known up front.
+abbrev pub UNKNOWN : ℕ
+UNKNOWN = 0xffffffffffffffff
+
+abbrev pub tkhd : (id : ℕ) → Header → List ℕ
+tkhd id it =
+    word it.word ++ (long it.created ++ (long it.modified ++ (word id ++ (word 0 ++ (long UNKNOWN ++ (long 0
+    ++ (word it.layer ++ (word it.volume ++ (matrix it.matrix ++ (word it.width ++ word it.height))))))))))
+
+abbrev pub mdhd : Media → List ℕ
+mdhd it =
+    word 0x01000000 ++ (long it.created ++ (long it.modified ++ (word it.scale ++ (long it.duration ++ (half it.language ++ half 0)))))
+
+-- One edit that skips so many ticks, in 32 bits if they fit.
+abbrev pub elst : ℕ → List ℕ
+elst skipped = cond (leb skipped 0x7fffffff)
+    (word 0 ++ (word 1 ++ (word 0 ++ (word skipped ++ word 0x00010000))))
+    (word 0x01000000 ++ (word 1 ++ (long 0 ++ (long skipped ++ word 0x00010000))))
+
+abbrev pub trex : (id : ℕ) → Defaults → List ℕ
+trex id it = word 0 ++ (word id ++ (word it.entry ++ (word it.duration ++ (word it.size ++ word it.flags))))
+
+abbrev pub same : List ℕ
+same = word 0x00010000 ++ (word 0 ++ (word 0 ++ (word 0 ++ (word 0x00010000 ++ (word 0 ++ (word 0 ++ (word 0 ++ word 0x40000000)))))))
+
+abbrev pub mvhd : (scale next : ℕ) → List ℕ
+mvhd scale next =
+    word 0x01000000 ++ (long 0 ++ (long 0 ++ (word scale ++ (long UNKNOWN ++ (word 0x00010000 ++ (word 0x01000000
+    ++ (long 0 ++ (same ++ (long 0 ++ (long 0 ++ (long 0 ++ word next)))))))))))
+
+abbrev pub edits : ℕ → List Item
+edits skipped = cond (eqb skipped 0) [] [ item 0x65647473 (box 0x656c7374 (elst skipped)) ]
+
+abbrev pub trak : Track → List Item
+trak it =
+    item 0x746b6864 (tkhd it.id it.header)
+    ∷ (item 0x6d646961 (box 0x6d646864 (mdhd it.media) ++ it.handler) ∷ edits it.skipped)
+
+abbrev pub traks : List Track → List Item
+traks [] = []
+traks (it ∷ rest) = item 0x7472616b (boxes (trak it)) ∷ traks rest
+
+abbrev pub extends : List Track → List Item
+extends [] = []
+extends (it ∷ rest) = item 0x74726578 (trex it.id it.defaults) ∷ extends rest
+
+abbrev pub largest : List Track → ℕ
+largest [] = 0
+largest (it ∷ rest) = max it.id (largest rest)
+
+abbrev pub scale : List Track → ℕ
+scale [] = 0
+scale (it ∷ _) = it.media.scale
+
+abbrev pub moov : List Track → List Item
+moov all = item 0x6d766864 (mvhd (scale all) (largest all + 1)) ∷ (item 0x6d766578 (boxes (extends all)) ∷ traks all)
+
+abbrev pub init : (brands : List ℕ) → List Track → List ℕ
+init brands all = boxes [ item 0x66747970 brands, item 0x6d6f6f76 (boxes (moov all)) ]
+
+-- ---- A track that is declared from the catalog
+
+-- Boxes were added.
+abbrev pub Adds : (old new : List ℕ) → Type 0
+Adds old new = (all : List Item) × (new ≡ old ++ boxes all)
+
+-- A sample entry has some fields, and then boxes.
+abbrev pub IsEntry : List ℕ → Type 0
+IsEntry body = (fields : List ℕ) × (inner : List Item) × (body ≡ fields ++ boxes inner)
+
+-- The tables of a track whose samples are all in fragments.
+abbrev pub table : (kind : ℕ) → (entry : List ℕ) → List Item
+table kind entry = [
+    item 0x73747364 (word 0 ++ (word 1 ++ box kind entry)), item 0x73747473 (long 0), item 0x73747363 (long 0),
+    item 0x7374737a (long 0 ++ word 0), item 0x7374636f (long 0) ]
+
+abbrev pub dinf : List ℕ
+dinf = box 0x64726566 (word 0 ++ (word 1 ++ box 0x75726c20 (word 1)))
+
+abbrev pub minf : (is_video : Bool) → (kind : ℕ) → (entry : List ℕ) → List Item
+minf is_video kind entry = [
+    item 0x64696e66 dinf,
+    item 0x7374626c (boxes (table kind entry)),
+    cond is_video (item 0x766d6864 (word 1 ++ long 0)) (item 0x736d6864 (long 0)) ]
+
+abbrev pub hdlr : (is_video : Bool) → List ℕ
+hdlr is_video = word 0 ++ (word 0 ++ (word (cond is_video 0x76696465 0x736f756e) ++ (long 0 ++ (word 0 ++ [ 0 ]))))
+
+-- The boxes after `mdhd`.
+abbrev pub handler : (is_video : Bool) → (kind : ℕ) → (entry : List ℕ) → List ℕ
+handler is_video kind entry = boxes [ item 0x68646c72 (hdlr is_video), item 0x6d696e66 (boxes (minf is_video kind entry)) ]
+
+-- They are boxes, down to those of the sample entry.
+abbrev pub IsHandler : (is_video : Bool) → List ℕ → Type 0
+IsHandler is_video out = (kind : ℕ) × (entry : List ℕ) × IsEntry entry × (out ≡ handler is_video kind entry)

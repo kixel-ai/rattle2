@@ -1,0 +1,293 @@
+//! The boxes of an init segment, from the inside out: `ftyp`, and `moov` with each track's `trak` and `trex`.
+
+const FTYP: u32 = 0x6674_7970;
+const MOOV: u32 = 0x6d6f_6f76;
+const MVHD: u32 = 0x6d76_6864;
+const MVEX: u32 = 0x6d76_6578;
+const TREX: u32 = 0x7472_6578;
+const TRAK: u32 = 0x7472_616b;
+const TKHD: u32 = 0x746b_6864;
+const EDTS: u32 = 0x6564_7473;
+const ELST: u32 = 0x656c_7374;
+const MDIA: u32 = 0x6d64_6961;
+const MDHD: u32 = 0x6d64_6864;
+
+/// 1 in the 16.16 and the 8.8 fixed point of a box.
+const ONE: u32 = 0x0001_0000;
+
+/// How long a stream lasts that has no end yet.
+const UNKNOWN: u64 = 0xffff_ffff_ffff_ffff;
+
+#[inline]
+pub fn put(out: &mut Vec<u8>, word: u32)
+    ensures { out.new ≡ out.old ++ specs.word word }
+{
+    out.extend_from_slice(&word.to_be_bytes());
+}
+
+#[inline]
+pub fn put_half(out: &mut Vec<u8>, half: u16)
+    ensures { out.new ≡ out.old ++ specs.big_endian 2 half }
+{
+    out.extend_from_slice(&half.to_be_bytes());
+}
+
+#[inline]
+pub fn put_long(out: &mut Vec<u8>, long: u64)
+    ensures { out.new ≡ out.old ++ specs.big_endian 8 long }
+{
+    out.extend_from_slice(&long.to_be_bytes());
+}
+
+/// Adds a box of this kind, unless its size doesn't fit 32 bits.
+pub fn put_box(out: &mut Vec<u8>, kind: u32, body: &[u8]) -> Option<()>
+    ensures { result ≡ Some tt → (out.new ≡ out.old ++ specs.box kind body.now) × (8 + length body.now < 2 ^ 32) }
+{
+    let size = u32::try_from(body.len()).ok()?.checked_add(8)?;
+    put(out, size);
+    put(out, kind);
+    out.extend_from_slice(body);
+    Some(())
+}
+
+/// The nine numbers that turn and move a picture, in the order of the box.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Matrix {
+    pub a: u32,
+    pub b: u32,
+    pub u: u32,
+    pub c: u32,
+    pub d: u32,
+    pub v: u32,
+    pub x: u32,
+    pub y: u32,
+    pub w: u32,
+}
+
+impl Matrix {
+    /// Leaves the picture as it is.
+    pub const SAME: Matrix = Matrix { a: ONE, b: 0, u: 0, c: 0, d: ONE, v: 0, x: 0, y: 0, w: 0x4000_0000 };
+}
+
+fn put_matrix(out: &mut Vec<u8>, it: Matrix)
+    ensures { out.new ≡ out.old ++ specs.matrix it }
+{
+    put(out, it.a);
+    put(out, it.b);
+    put(out, it.u);
+    put(out, it.c);
+    put(out, it.d);
+    put(out, it.v);
+    put(out, it.x);
+    put(out, it.y);
+    put(out, it.w);
+}
+
+/// What `tkhd` says of a track, but for its number.
+#[derive(Debug, Clone, Copy, Drop)]
+pub struct Header {
+    /// The version and flags.
+    pub word: u32,
+    pub created: u64,
+    pub modified: u64,
+    /// The layer and the alternate group, and then the volume.
+    pub layer: u32,
+    pub volume: u32,
+    pub matrix: Matrix,
+    /// In 16.16 fixed point.
+    pub width: u32,
+    pub height: u32,
+}
+
+/// What `mdhd` says of a track.
+#[derive(Debug, Clone, Copy, Drop)]
+pub struct Media {
+    pub created: u64,
+    pub modified: u64,
+    /// Ticks per second.
+    pub scale: u32,
+    pub duration: u64,
+    /// Three letters of 5 bits.
+    pub language: u16,
+}
+
+/// What `trex` says of a track's samples if their fragment doesn't.
+#[derive(Debug, Clone, Copy, Drop)]
+pub struct Defaults {
+    pub entry: u32,
+    pub duration: u32,
+    pub size: u32,
+    pub flags: u32,
+}
+
+/// A track, as an init segment declares it.
+#[derive(Debug, Drop)]
+pub struct Track {
+    pub id: u32,
+    pub header: Header,
+    pub media: Media,
+    /// The boxes of `mdia` after `mdhd`.
+    pub handler: Vec<u8>,
+    /// How many ticks at its start are only there to warm up its decoder.
+    pub skipped: u64,
+    pub defaults: Defaults,
+}
+
+fn tkhd(id: u32, it: Header) -> Vec<u8>
+    ensures { result ≡ specs.tkhd id it }
+{
+    let mut out = Vec::with_capacity(96);
+    put(&mut out, it.word);
+    put_long(&mut out, it.created);
+    put_long(&mut out, it.modified);
+    put(&mut out, id);
+    put(&mut out, 0);
+    put_long(&mut out, UNKNOWN);
+    put_long(&mut out, 0);
+    put(&mut out, it.layer);
+    put(&mut out, it.volume);
+    put_matrix(&mut out, it.matrix);
+    put(&mut out, it.width);
+    put(&mut out, it.height);
+    out
+}
+
+fn mdhd(it: Media) -> Vec<u8>
+    ensures { result ≡ specs.mdhd it }
+{
+    let mut out = Vec::with_capacity(36);
+    put(&mut out, 0x0100_0000);
+    put_long(&mut out, it.created);
+    put_long(&mut out, it.modified);
+    put(&mut out, it.scale);
+    put_long(&mut out, it.duration);
+    put_half(&mut out, it.language);
+    put_half(&mut out, 0);
+    out
+}
+
+/// One edit that starts `skipped` ticks into the track. It lasts for as long as the fragments go on.
+fn elst(skipped: u64) -> Vec<u8>
+    ensures { result ≡ specs.elst skipped }
+{
+    let mut out = Vec::with_capacity(28);
+    match u32::try_from(skipped) {
+        Ok(short) if short <= 0x7fff_ffff => {
+            put(&mut out, 0);
+            put(&mut out, 1);
+            put(&mut out, 0);
+            put(&mut out, short);
+        }
+        _ => {
+            put(&mut out, 0x0100_0000);
+            put(&mut out, 1);
+            put_long(&mut out, 0);
+            put_long(&mut out, skipped);
+        }
+    }
+    put(&mut out, ONE);
+    out
+}
+
+/// The boxes of `trak`.
+fn trak(it: &Track) -> Option<Vec<u8>>
+    ensures { (out : _) → result ≡ Some out → out ≡ specs.boxes (specs.trak it.now) }
+{
+    let mut media = Vec::new();
+    put_box(&mut media, MDHD, mdhd(it.media).as_slice())?;
+    media.extend_from_slice(it.handler.as_slice());
+    let mut out = Vec::new();
+    put_box(&mut out, TKHD, tkhd(it.id, it.header).as_slice())?;
+    put_box(&mut out, MDIA, media.as_slice())?;
+    if it.skipped != 0 {
+        let mut edit = Vec::new();
+        put_box(&mut edit, ELST, elst(it.skipped).as_slice())?;
+        put_box(&mut out, EDTS, edit.as_slice())?;
+    }
+    Some(out)
+}
+
+fn trex(id: u32, it: Defaults) -> Vec<u8>
+    ensures { result ≡ specs.trex id it }
+{
+    let mut out = Vec::with_capacity(24);
+    put(&mut out, 0);
+    put(&mut out, id);
+    put(&mut out, it.entry);
+    put(&mut out, it.duration);
+    put(&mut out, it.size);
+    put(&mut out, it.flags);
+    out
+}
+
+fn mvhd(scale: u32, next: u32) -> Vec<u8>
+    ensures { result ≡ specs.mvhd scale next }
+{
+    let mut out = Vec::with_capacity(112);
+    put(&mut out, 0x0100_0000);
+    put_long(&mut out, 0);
+    put_long(&mut out, 0);
+    put(&mut out, scale);
+    put_long(&mut out, UNKNOWN);
+    put(&mut out, ONE);
+    put(&mut out, 0x0100_0000);
+    put_long(&mut out, 0);
+    put_matrix(&mut out, Matrix::SAME);
+    put_long(&mut out, 0);
+    put_long(&mut out, 0);
+    put_long(&mut out, 0);
+    put(&mut out, next);
+    out
+}
+
+/// The largest number of a track.
+fn largest(tracks: &[Track]) -> u32
+    ensures { result ≡ specs.largest tracks.now }
+{
+    let mut largest = 0;
+    'tracks: for it in tracks.iter() {
+        largest = largest.max(it.id);
+    }
+    largest
+}
+
+/// The boxes of `mvex`.
+fn extends(tracks: &[Track]) -> Option<Vec<u8>>
+    ensures { (out : _) → result ≡ Some out → out ≡ specs.boxes (specs.extends tracks.now) }
+{
+    let mut out = Vec::new();
+    'tracks: for it in tracks.iter() {
+        put_box(&mut out, TREX, trex(it.id, it.defaults).as_slice())?;
+    }
+    Some(out)
+}
+
+/// Adds each track's `trak`.
+fn put_tracks(out: &mut Vec<u8>, tracks: &[Track]) -> Option<()>
+    ensures { result ≡ Some tt → out.new ≡ out.old ++ specs.boxes (specs.traks tracks.now) }
+{
+    'tracks: for it in tracks.iter() {
+        put_box(out, TRAK, trak(it)?.as_slice())?;
+    }
+    Some(())
+}
+
+/// An init segment for these tracks, or `None` if there is none, or a box would be too large to say. `brands` is the body of its
+/// `ftyp`. The movie's own scale is the first track's.
+pub fn init(brands: &[u8], tracks: &[Track]) -> Option<Vec<u8>>
+    ensures {
+        (out : _) → result ≡ Some out →
+            (out ≡ specs.init brands.now tracks.now) × (length out < 2 ^ 33)
+    }
+{
+    let first = tracks.first()?;
+    let next = largest(tracks).checked_add(1)?;
+    let mut movie = Vec::new();
+    put_box(&mut movie, MVHD, mvhd(first.media.scale, next).as_slice())?;
+    put_box(&mut movie, MVEX, extends(tracks)?.as_slice())?;
+    put_tracks(&mut movie, tracks)?;
+    let mut out = Vec::new();
+    put_box(&mut out, FTYP, brands)?;
+    put_box(&mut out, MOOV, movie.as_slice())?;
+    Some(out)
+}

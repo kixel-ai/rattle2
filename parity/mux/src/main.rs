@@ -18,7 +18,7 @@ struct Target {
     input: fn(&mut Pcg64Mcg) -> Vec<u8>,
 }
 
-const TARGETS: [Target; 8] = [
+const TARGETS: [Target; 10] = [
     Target {
         name: "annexb",
         real: moq_mux::open::annexb,
@@ -62,6 +62,18 @@ const TARGETS: [Target; 8] = [
         input: scripts::remux,
     },
     Target {
+        name: "scale",
+        real: moq_mux::open_writer::scale,
+        port: moq_mux_fmp4::scale,
+        input: scripts::renditions,
+    },
+    Target {
+        name: "init",
+        real: moq_mux::open_writer::init,
+        port: moq_mux_fmp4::init,
+        input: scripts::renditions,
+    },
+    Target {
         name: "jitter",
         real: moq_mux::open_jitter::jitter,
         port: moq_jitter::jitter,
@@ -92,6 +104,23 @@ fn outcome(name: &str, answer: &[u8]) -> String {
         _ if matches!(name, "write" | "segment" | "remux") => match written {
             0..4 => format!("{written} written"),
             _ => "4 or more written".into(),
+        },
+        Some(error) if name == "init" && answer.len() == 1 => format!("error {error}"),
+        _ if name == "init" => {
+            let entries = [
+                "avc1", "avc3", "hvc1", "hev1", "av01", "vp08", "vp09", "Opus", "mp4a", "fLaC",
+            ];
+            let has = |it: &&str| answer.windows(4).any(|word| word == it.as_bytes());
+            entries
+                .into_iter()
+                .filter(has)
+                .collect::<Vec<_>>()
+                .join(" ")
+        }
+        _ if name == "scale" => match u64::from_le_bytes(answer[..8].try_into().expect("8")) {
+            90_000 if answer.len() == 9 => "the usual".into(),
+            0..=0xffff_ffff => "a scale".into(),
+            _ => "too large a scale".into(),
         },
         _ if name == "jitter" => match answer.len() {
             0..500 => "a short log".into(),

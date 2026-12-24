@@ -1,0 +1,10 @@
+//! The init segment of a file: `Muxer::init` and `Export::build_init` of moq-mux's `container/fmp4`, and what mp4-atom writes for
+//! them.
+
+#![total]
+#![never_panics]
+
+pub mod boxes;
+pub mod entry;
+pub mod language;
+pub mod records;

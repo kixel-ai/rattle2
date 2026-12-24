@@ -1,0 +1,538 @@
+//! A track that has no init segment of its own, declared as its rendition in the catalog says.
+
+use crate::boxes::{put, put_box, put_half, Defaults, Header, Matrix, Media, Track};
+use crate::language;
+use crate::records::{avcc, dfla, dops, esds, hvcc, opus_head, opus_plain, FlacError, OpusError};
+
+const HDLR: u32 = 0x6864_6c72;
+const MINF: u32 = 0x6d69_6e66;
+const DINF: u32 = 0x6469_6e66;
+const DREF: u32 = 0x6472_6566;
+const URL: u32 = 0x7572_6c20;
+const STBL: u32 = 0x7374_626c;
+const STSD: u32 = 0x7374_7364;
+const STTS: u32 = 0x7374_7473;
+const STSC: u32 = 0x7374_7363;
+const STSZ: u32 = 0x7374_737a;
+const STCO: u32 = 0x7374_636f;
+const VMHD: u32 = 0x766d_6864;
+const SMHD: u32 = 0x736d_6864;
+const COLR: u32 = 0x636f_6c72;
+const NCLX: u32 = 0x6e63_6c78;
+
+const VIDE: u32 = 0x7669_6465;
+const SOUN: u32 = 0x736f_756e;
+
+const AVC1: u32 = 0x6176_6331;
+const AVC3: u32 = 0x6176_6333;
+const AVCC: u32 = 0x6176_6343;
+const HVC1: u32 = 0x6876_6331;
+const HEV1: u32 = 0x6865_7631;
+const HVCC: u32 = 0x6876_6343;
+const AV01: u32 = 0x6176_3031;
+const AV1C: u32 = 0x6176_3143;
+const VP08: u32 = 0x7670_3038;
+const VP09: u32 = 0x7670_3039;
+const VPCC: u32 = 0x7670_6343;
+const OPUS: u32 = 0x4f70_7573;
+const DOPS: u32 = 0x644f_7073;
+const MP4A: u32 = 0x6d70_3461;
+const ESDS: u32 = 0x6573_6473;
+const FLAC: u32 = 0x664c_6143;
+const DFLA: u32 = 0x6466_4c61;
+
+/// Why a track can't be declared.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum InitError {
+    /// No box says how to decode this codec here.
+    Codec,
+    /// A video has no width or no height, or one that 16 bits don't hold.
+    Dimensions,
+    /// The codec needs a record that the catalog doesn't have.
+    NoRecord,
+    /// The codec's record isn't one.
+    Record,
+    /// Audio without a rate, or with a count of channels that 16 bits don't hold.
+    Audio,
+    Opus(OpusError),
+    Flac(FlacError),
+    /// The track's box has 32 bits for its scale.
+    Scale,
+    /// A box is too large to say its size, or no number is left for the next track.
+    TooLarge,
+    /// The colours of VP8 or VP9 contradict each other: RGB without a full sample of each.
+    Colour,
+}
+
+/// What a catalog knows of a video's colours, as numbers of ITU-T H.273.
+#[derive(Debug, Clone, Copy, Drop)]
+pub struct Colour {
+    pub primaries: Option<u8>,
+    pub transfer: Option<u8>,
+    pub matrix: Option<u8>,
+    pub is_full: Option<bool>,
+}
+
+/// An AV1 stream, as its codec string says.
+#[derive(Debug, Clone, Copy, Drop)]
+pub struct Av1 {
+    pub profile: u8,
+    pub level: u8,
+    pub is_high: bool,
+    pub bit_depth: u8,
+    pub is_mono: bool,
+    pub is_half_wide: bool,
+    pub is_half_high: bool,
+    pub sample_position: u8,
+}
+
+/// A VP9 stream, as its codec string says.
+#[derive(Debug, Clone, Copy, Drop)]
+pub struct Vp9 {
+    pub profile: u8,
+    pub level: u8,
+    pub bit_depth: u8,
+    pub subsampling: u8,
+    pub primaries: u8,
+    pub transfer: u8,
+    pub matrix: u8,
+    pub is_full: bool,
+}
+
+#[derive(Debug, Clone, Copy, Drop)]
+pub enum VideoCodec {
+    H264 { in_band: bool },
+    H265 { in_band: bool },
+    Av1(Av1),
+    Vp8,
+    Vp9(Vp9),
+    /// Any other.
+    Other,
+}
+
+/// How far the picture is turned, clockwise.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Turn {
+    Quarter,
+    Half,
+    ThreeQuarter,
+}
+
+#[derive(Debug, Clone, Copy, Drop)]
+pub struct Video<'a> {
+    pub codec: VideoCodec,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub colour: Option<Colour>,
+    /// The codec's record: the catalog's, or one that was made of the first keyframe.
+    pub record: Option<&'a [u8]>,
+    /// The record is the catalog's, so that samples may still have parameter sets of their own.
+    pub is_catalogs: bool,
+    pub turn: Option<Turn>,
+}
+
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum AudioCodec {
+    Opus,
+    Aac,
+    Flac,
+    /// Any other.
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, Drop)]
+pub struct Audio<'a> {
+    pub codec: AudioCodec,
+    pub sample_rate: u32,
+    pub channels: u32,
+    /// The catalog says where the channels are, so that no order can be assumed.
+    pub has_layout: bool,
+    pub bitrate: Option<u64>,
+    /// A BCP 47 tag.
+    pub language: Option<&'a [u8]>,
+    pub record: Option<&'a [u8]>,
+}
+
+/// Adds a box, or fails.
+fn add(out: &mut Vec<u8>, kind: u32, body: &[u8]) -> Result<(), InitError>
+    ensures { result ≡ Ok tt → out.new ≡ out.old ++ specs.box kind body.now }
+{
+    put_box(out, kind, body).ok_or(InitError::TooLarge)
+}
+
+/// Adds the first 78 bytes of a video's sample entry.
+fn put_picture(out: &mut Vec<u8>, width: u16, height: u16) {
+    put(out, 0);
+    // The media is in this file.
+    put(out, 1);
+    'reserved: for _ in 0..4 {
+        put(out, 0);
+    }
+    put_half(out, width);
+    put_half(out, height);
+    // 72 dots per inch, twice.
+    put(out, 0x0048_0000);
+    put(out, 0x0048_0000);
+    put(out, 0);
+    // One frame per sample, and no name of an encoder.
+    put_half(out, 1);
+    'name: for _ in 0..8 {
+        put(out, 0);
+    }
+    // 24 bits per pixel, and -1.
+    put(out, 0x0018_ffff);
+}
+
+fn is_known(it: Colour) -> bool {
+    it.primaries.is_some() || it.transfer.is_some() || it.matrix.is_some() || it.is_full.is_some()
+}
+
+/// Adds the `colr` box of a video's colours, if the catalog says any. 2 stands for one that it doesn't say.
+fn put_colour(out: &mut Vec<u8>, it: Option<Colour>) -> Result<(), InitError>
+    ensures { result ≡ Ok tt → specs.Adds out.old out.new }
+{
+    let Some(it) = it else { return Ok(()) };
+    if !is_known(it) {
+        return Ok(());
+    }
+    let mut body = Vec::with_capacity(11);
+    put(&mut body, NCLX);
+    put_half(&mut body, it.primaries.unwrap_or(2) as u16);
+    put_half(&mut body, it.transfer.unwrap_or(2) as u16);
+    put_half(&mut body, it.matrix.unwrap_or(2) as u16);
+    body.push(if it.is_full == Some(true) { 0x80 } else { 0 });
+    add(out, COLR, body.as_slice())
+}
+
+/// The body of `av1C`, without a sequence header.
+fn av1c(it: Av1) -> Vec<u8> {
+    let bit = |it: bool, at: u8| if it { at } else { 0 };
+    let depth = bit(it.bit_depth >= 10, 0x40) | bit(it.bit_depth >= 12, 0x20);
+    let samples = bit(it.is_mono, 0x10) | bit(it.is_half_wide, 0x08) | bit(it.is_half_high, 0x04) | it.sample_position;
+    let mut out = Vec::with_capacity(4);
+    out.push(0x81);
+    out.push(((it.profile % 8) << 5) | it.level);
+    out.push(bit(it.is_high, 0x80) | depth | samples);
+    out.push(0);
+    out
+}
+
+/// VP8 has no codec string of its own.
+const VP8: Vp9 =
+    Vp9 { profile: 0, level: 0, bit_depth: 8, subsampling: 0, primaries: 2, transfer: 2, matrix: 2, is_full: false };
+
+/// A codec string, where what the catalog says of colours counts more.
+fn coloured(it: Vp9, colour: Option<Colour>) -> Vp9 {
+    match colour {
+        Some(known) => Vp9 {
+            primaries: known.primaries.unwrap_or(2),
+            transfer: known.transfer.unwrap_or(2),
+            matrix: known.matrix.unwrap_or(2),
+            is_full: known.is_full == Some(true),
+            ..it
+        },
+        None => it,
+    }
+}
+
+/// Whether a `vpcC` can say this: RGB has a full sample of each colour.
+fn is_sound(it: Vp9) -> bool {
+    it.subsampling <= 3 && (it.matrix != 0 || it.subsampling == 3)
+}
+
+/// The body of `vpcC`.
+fn vpcc(it: Vp9) -> Vec<u8> {
+    let mut out = Vec::with_capacity(12);
+    put(&mut out, 0x0100_0000);
+    out.push(it.profile);
+    out.push(it.level);
+    out.push(((it.bit_depth % 16) << 4) | ((it.subsampling % 8) << 1) | if it.is_full { 1 } else { 0 });
+    out.push(it.primaries);
+    out.push(it.transfer);
+    out.push(it.matrix);
+    // No data for the decoder.
+    put_half(&mut out, 0);
+    out
+}
+
+/// A box that starts with some fields, and has other boxes after them.
+#[derive(Drop)]
+struct Entry {
+    kind: u32,
+    body: Vec<u8>,
+}
+
+/// The sample entry of a video.
+fn video_entry(it: &Video<'_>, width: u16, height: u16) -> Result<Entry, InitError>
+    ensures { (entry : _) → result ≡ Ok entry → specs.IsEntry entry.body }
+{
+    let mut record = Vec::new();
+    let (kind, inner) = match it.codec {
+        VideoCodec::H264 { in_band } => {
+            let own = avcc(it.record.ok_or(InitError::NoRecord)?).ok_or(InitError::Record)?;
+            let is_in_band = in_band && (it.is_catalogs || !own.has_sets);
+            record.extend_from_slice(own.bytes.as_slice());
+            (if is_in_band { AVC3 } else { AVC1 }, AVCC)
+        }
+        VideoCodec::H265 { in_band } => {
+            let own = hvcc(it.record.ok_or(InitError::NoRecord)?).ok_or(InitError::Record)?;
+            record.extend_from_slice(own.as_slice());
+            (if in_band { HEV1 } else { HVC1 }, HVCC)
+        }
+        VideoCodec::Av1(own) => {
+            record.extend_from_slice(av1c(own).as_slice());
+            (AV01, AV1C)
+        }
+        VideoCodec::Vp8 => {
+            record.extend_from_slice(vpcc(coloured(VP8, it.colour)).as_slice());
+            (VP08, VPCC)
+        }
+        VideoCodec::Vp9(own) => {
+            record.extend_from_slice(vpcc(coloured(own, it.colour)).as_slice());
+            (VP09, VPCC)
+        }
+        VideoCodec::Other => return Err(InitError::Codec),
+    };
+    let mut body = Vec::new();
+    put_picture(&mut body, width, height);
+    add(&mut body, inner, record.as_slice())?;
+    put_colour(&mut body, it.colour)?;
+    Ok(Entry { kind, body })
+}
+
+/// The tables of the samples, which are all in fragments, but for the one of what they are. That has one entry.
+fn table(entry: &Entry) -> Result<Vec<u8>, InitError>
+    ensures { (out : _) → result ≡ Ok out → out ≡ specs.boxes (specs.table entry.now.kind entry.now.body) }
+{
+    let mut kinds = Vec::new();
+    put(&mut kinds, 0);
+    put(&mut kinds, 1);
+    add(&mut kinds, entry.kind, entry.body.as_slice())?;
+    let mut out = Vec::new();
+    add(&mut out, STSD, kinds.as_slice())?;
+    add(&mut out, STTS, &[0, 0, 0, 0, 0, 0, 0, 0])?;
+    add(&mut out, STSC, &[0, 0, 0, 0, 0, 0, 0, 0])?;
+    add(&mut out, STSZ, &[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])?;
+    add(&mut out, STCO, &[0, 0, 0, 0, 0, 0, 0, 0])?;
+    Ok(out)
+}
+
+/// Says that the media is in this file.
+fn places() -> Result<Vec<u8>, InitError>
+    ensures { (out : _) → result ≡ Ok out → out ≡ specs.dinf }
+{
+    let mut all = Vec::new();
+    put(&mut all, 0);
+    put(&mut all, 1);
+    add(&mut all, URL, &[0, 0, 0, 1])?;
+    let mut out = Vec::new();
+    add(&mut out, DREF, all.as_slice())?;
+    Ok(out)
+}
+
+/// The boxes of `minf`.
+fn details(is_video: bool, entry: &Entry) -> Result<Vec<u8>, InitError>
+    ensures { (out : _) → result ≡ Ok out → out ≡ specs.boxes (specs.minf is_video entry.now.kind entry.now.body) }
+{
+    let mut out = Vec::new();
+    add(&mut out, DINF, places()?.as_slice())?;
+    add(&mut out, STBL, table(entry)?.as_slice())?;
+    if is_video {
+        add(&mut out, VMHD, &[0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0])?;
+    } else {
+        add(&mut out, SMHD, &[0, 0, 0, 0, 0, 0, 0, 0])?;
+    }
+    Ok(out)
+}
+
+/// What handles a track, which has no name.
+fn kind(is_video: bool) -> Vec<u8>
+    ensures { result ≡ specs.hdlr is_video }
+{
+    let mut out = Vec::with_capacity(25);
+    put(&mut out, 0);
+    put(&mut out, 0);
+    put(&mut out, if is_video { VIDE } else { SOUN });
+    out.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    out
+}
+
+/// The boxes `hdlr` and `minf` of a track with this sample entry.
+fn handler(is_video: bool, entry: &Entry) -> Result<Vec<u8>, InitError>
+    ensures { (out : _) → result ≡ Ok out → out ≡ specs.handler is_video entry.now.kind entry.now.body }
+{
+    let mut out = Vec::new();
+    add(&mut out, HDLR, kind(is_video).as_slice())?;
+    add(&mut out, MINF, details(is_video, entry)?.as_slice())?;
+    Ok(out)
+}
+
+/// What 32 bits say of a size, in 16.16 fixed point and as a number with a sign.
+fn moved(size: u16) -> u32 {
+    if size < 0x8000 { (size as u32) << 16 } else { 0 }
+}
+
+/// Turns a picture, and moves it back to the origin if its size allows that.
+fn turned(turn: Option<Turn>, width: u16, height: u16) -> Matrix {
+    let (one, minus) = (0x0001_0000, 0xffff_0000);
+    match turn {
+        None => Matrix::SAME,
+        Some(Turn::Quarter) => Matrix { a: 0, b: one, c: minus, d: 0, x: moved(height), ..Matrix::SAME },
+        Some(Turn::Half) => Matrix { a: minus, d: minus, x: moved(width), y: moved(height), ..Matrix::SAME },
+        Some(Turn::ThreeQuarter) => Matrix { a: 0, b: minus, c: one, d: 0, y: moved(width), ..Matrix::SAME },
+    }
+}
+
+/// A side of a picture, which 16 bits have to hold.
+fn side(it: Option<u32>) -> Result<u16, InitError> {
+    match u16::try_from(it.ok_or(InitError::Dimensions)?) {
+        Ok(it) if it != 0 => Ok(it),
+        _ => Err(InitError::Dimensions),
+    }
+}
+
+/// Every fragment says all of its samples.
+const DEFAULTS: Defaults = Defaults { entry: 1, duration: 0, size: 0, flags: 0 };
+
+fn media(scale: u32, language: u16) -> Media
+    ensures { result.scale ≡ scale }
+{
+    Media { created: 0, modified: 0, scale, duration: 0, language }
+}
+
+/// Declares a video, or says why it can't be.
+pub fn video(id: u32, scale: u64, it: &Video<'_>) -> Result<Track, InitError>
+    ensures {
+        (track : _) → result ≡ Ok track →
+            (track.id ≡ id) × (track.media.scale ≡ scale) × specs.IsHandler true track.handler
+    }
+{
+    if let VideoCodec::Other = it.codec {
+        return Err(InitError::Codec);
+    }
+    let width = side(it.width)?;
+    let height = side(it.height)?;
+    let entry = video_entry(it, width, height)?;
+    let scale = u32::try_from(scale).map_err(|_| InitError::Scale)?;
+    let is_sound = match it.codec {
+        VideoCodec::Vp8 => is_sound(coloured(VP8, it.colour)),
+        VideoCodec::Vp9(own) => is_sound(coloured(own, it.colour)),
+        _ => true,
+    };
+    if !is_sound {
+        return Err(InitError::Colour);
+    }
+    let handler = handler(true, &entry)?;
+    let header = Header {
+        // Enabled, and in the movie and its preview.
+        word: 0x0100_0007,
+        created: 0,
+        modified: 0,
+        layer: 0,
+        volume: 0,
+        matrix: turned(it.turn, width, height),
+        width: (width as u32) << 16,
+        height: (height as u32) << 16,
+    };
+    Ok(Track {
+        id,
+        header,
+        media: media(scale, language::UNDETERMINED),
+        handler,
+        skipped: 0,
+        defaults: DEFAULTS,
+    })
+}
+
+/// Adds the first 28 bytes of a sample entry of audio.
+fn put_sound(out: &mut Vec<u8>, channels: u16, sample_rate: u32) {
+    put(out, 0);
+    // The media is in this file.
+    put(out, 1);
+    put(out, 0);
+    put(out, 0);
+    put_half(out, channels);
+    // Bits per sample.
+    put_half(out, 16);
+    put(out, 0);
+    // 16 bits don't hold a higher rate. The codec's own record has it.
+    put_half(out, u16::try_from(sample_rate).unwrap_or(0));
+    put_half(out, 0);
+}
+
+/// How an Opus track starts, by its head or without one.
+fn opus(it: &Audio<'_>, channels: u16) -> Result<crate::records::Opus, InitError> {
+    let found = match it.record {
+        Some(record) => match opus_head(record) {
+            Ok(head) if head.channels as u32 != it.channels => Err(OpusError::Disagrees),
+            other => other,
+        },
+        None => match u8::try_from(channels) {
+            Ok(few) if few <= 2 || !it.has_layout => opus_plain(it.sample_rate, few),
+            _ => Err(OpusError::Channels),
+        },
+    };
+    found.map_err(InitError::Opus)
+}
+
+/// The sample entry of audio, and how many of its first samples only warm the decoder up.
+fn audio_entry(it: &Audio<'_>, channels: u16) -> Result<(Entry, u16), InitError>
+    ensures { (entry : _) → (skipped : _) → result ≡ Ok (entry, skipped) → specs.IsEntry entry.body }
+{
+    let mut pre_skip = 0;
+    let (kind, inner, record) = match it.codec {
+        AudioCodec::Opus => {
+            let head = opus(it, channels)?;
+            pre_skip = head.pre_skip;
+            (OPUS, DOPS, dops(&head))
+        }
+        AudioCodec::Aac => {
+            let record = it.record.ok_or(InitError::NoRecord)?;
+            (MP4A, ESDS, esds(record, it.bitrate).ok_or(InitError::TooLarge)?)
+        }
+        AudioCodec::Flac => {
+            let record = it.record.ok_or(InitError::NoRecord)?;
+            (FLAC, DFLA, dfla(record).map_err(InitError::Flac)?)
+        }
+        AudioCodec::Other => return Err(InitError::Codec),
+    };
+    let mut body = Vec::new();
+    put_sound(&mut body, channels, it.sample_rate);
+    add(&mut body, inner, record.as_slice())?;
+    Ok((Entry { kind, body }, pre_skip))
+}
+
+/// Declares audio, or says why it can't be.
+pub fn audio(id: u32, scale: u64, it: &Audio<'_>) -> Result<Track, InitError>
+    ensures {
+        (track : _) → result ≡ Ok track →
+            (track.id ≡ id) × (track.media.scale ≡ scale) × specs.IsHandler false track.handler
+    }
+{
+    let channels = u16::try_from(it.channels).map_err(|_| InitError::Audio)?;
+    if channels == 0 || it.sample_rate == 0 {
+        return Err(InitError::Audio);
+    }
+    let (entry, pre_skip) = audio_entry(it, channels)?;
+    let handler = handler(false, &entry)?;
+    let scale = u32::try_from(scale).map_err(|_| InitError::Scale)?;
+    let header = Header {
+        word: 0x0100_0007,
+        created: 0,
+        modified: 0,
+        layer: 0,
+        // 1, in 8.8 fixed point.
+        volume: 0x0100_0000,
+        matrix: Matrix::SAME,
+        width: 0,
+        height: 0,
+    };
+    Ok(Track {
+        id,
+        header,
+        media: media(scale, language::packed(it.language)),
+        handler,
+        skipped: pre_skip as u64 * scale as u64 / 48_000,
+        defaults: DEFAULTS,
+    })
+}

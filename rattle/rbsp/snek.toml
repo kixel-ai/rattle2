@@ -1,1 +1,1 @@
-# What `kodecs_h264` and `kodecs_h265` share. Rust is made only of those.
+# What `kodecs_h264`, `kodecs_h265` and `av1_sequence` share. Rust is made only of those.

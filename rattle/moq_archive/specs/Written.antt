@@ -1,0 +1,191 @@
+-- The bytes that an object or a skip record is written as, and what may be written so.
+from Prim.Native.Nat use suc, zero, ◌*◌
+from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.moq_archive.specs.Keys use id_max
+from Rattle.moq_archive.specs.Tables use Apart, Laid, after, entries_end
+from Rattle.moq_archive.types use table-Entry, table-Frame, table-Run, table-Table
+from Rattle.moq_coding.specs.Varint use varint
+from Rattle.moq_coding.types use Quic
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, false, length, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from RattleOwnership.References use RefValue
+
+abbrev pub quic : ℕ → List ℕ
+quic n = varint Quic n
+
+-- The least number that such a varint can't be.
+abbrev pub quic_end : ℕ
+quic_end = 0x4000000000000000
+
+-- The least bytes that a frame takes in the table.
+abbrev pub least : (timed : Bool) → ℕ
+least timed = cond timed 2 1
+
+-- A group's row, and its frames.
+abbrev pub Group : Type 0
+Group = table-Entry × List table-Frame
+
+abbrev pub stamp_bytes : Option ℕ → List ℕ
+stamp_bytes None = []
+stamp_bytes (Some time) = quic time
+
+abbrev pub frames_bytes : List table-Frame → List ℕ
+frames_bytes [] = []
+frames_bytes (frame ∷ rest) = stamp_bytes frame.timestamp ++ (quic frame.len ++ frames_bytes rest)
+
+abbrev pub end_bytes : Option ℕ → List ℕ
+end_bytes None = quic 0
+end_bytes (Some end) = quic 1 ++ big_endian 8 end
+
+abbrev pub groups_bytes : (last : Option ℕ) → List Group → List ℕ
+groups_bytes _ [] = []
+groups_bytes last (group ∷ rest) =
+    quic (group.0.sequence - after last)
+      ++ (end_bytes group.0.end ++ (quic (length group.1) ++ (frames_bytes group.1 ++ groups_bytes (Some group.0.sequence) rest)))
+
+abbrev pub runs_bytes : (last : Option ℕ) → List table-Run → List ℕ
+runs_bytes _ [] = []
+runs_bytes last (run ∷ rest) = quic (run.start - after last) ++ (quic (run.end - run.start - 1) ++ runs_bytes (Some run.end) rest)
+
+abbrev pub skips_bytes : List table-Run → List ℕ
+skips_bytes runs = quic (length runs) ++ runs_bytes None runs
+
+abbrev pub version : Option (List table-Run) → ℕ
+version None = 2
+version (Some _) = 3
+
+abbrev pub all_skips_bytes : Option (List table-Run) → List ℕ
+all_skips_bytes None = []
+all_skips_bytes (Some runs) = skips_bytes runs
+
+-- All before the payloads.
+abbrev pub table_bytes : (frame_start : ℕ) → List Group → Option (List table-Run) → List ℕ
+table_bytes frame_start groups skips =
+    quic (version skips) ++ (quic frame_start ++ (quic (length groups) ++ (groups_bytes None groups ++ all_skips_bytes skips)))
+
+abbrev pub record_bytes : List table-Run → List ℕ
+record_bytes runs = quic 3 ++ skips_bytes runs
+
+-- ---- What stands
+
+abbrev pub Until : (time : ℕ) → Option ℕ → Type 0
+Until _ None = ⊤
+Until time (Some end) = time ≤ end
+
+-- Each frame has a timestamp if the track has them, and none if not.
+abbrev pub StampStands : (timed : Bool) → (end : Option ℕ) → Option ℕ → Type 0
+StampStands false _ None = ⊤
+StampStands false _ (Some _) = ⊥
+StampStands true _ None = ⊥
+StampStands true end (Some time) = (time ≤ id_max) × Until time end
+
+abbrev pub FramesStand : (timed : Bool) → (end : Option ℕ) → List table-Frame → Type 0
+FramesStand _ _ [] = ⊤
+FramesStand timed end (frame ∷ rest) =
+    StampStands timed end frame.timestamp × (frame.len < quic_end) × FramesStand timed end rest
+
+abbrev pub EndStands : (sequence : ℕ) → Option ℕ → Type 0
+EndStands _ None = ⊤
+EndStands sequence (Some end) = (sequence ≤ end) × (end < 2 ^ 64)
+
+-- A group with no frames only ends one that an earlier object began, and is alone.
+abbrev pub BareStands : (frame_start all : ℕ) → (end : Option ℕ) → (count : ℕ) → Type 0
+BareStands frame_start all end count = count ≡ 0 → (end ≢ None) × (all ≡ 1) × (0 < frame_start)
+
+-- `all` is how many groups the object has.
+abbrev pub GroupStands : (timed : Bool) → (frame_start all : ℕ) → (last : Option ℕ) → Group → Type 0
+GroupStands timed frame_start all last group =
+    (after last ≤ group.0.sequence) × (group.0.sequence ≤ id_max) × EndStands group.0.sequence group.0.end
+      × (group.0.frames ≡ length group.1) × (length group.1 < quic_end) × FramesStand timed group.0.end group.1
+      × BareStands frame_start all group.0.end (length group.1)
+
+abbrev pub GroupsStand : (timed : Bool) → (frame_start all : ℕ) → (last : Option ℕ) → List Group → Type 0
+GroupsStand _ _ _ _ [] = ⊤
+GroupsStand timed frame_start all last (group ∷ rest) =
+    GroupStands timed frame_start all last group × GroupsStand timed frame_start all (Some group.0.sequence) rest
+
+-- No entry is in the run.
+abbrev pub Clear : table-Run → List table-Entry → Type 0
+Clear _ [] = ⊤
+Clear run (entry ∷ rest) = ((entry.sequence < run.start) ⊎ (run.end ≤ entry.sequence)) × Clear run rest
+
+abbrev pub first_sequence : List table-Entry → ℕ
+first_sequence [] = 0
+first_sequence (entry ∷ _) = entry.sequence
+
+-- A run is between the object's groups. If the first one began earlier, none is before that.
+abbrev pub RunFits : (frame_start : ℕ) → List table-Entry → table-Run → Type 0
+RunFits frame_start entries run =
+    (run.end < entries_end 0 entries) × (0 < frame_start → first_sequence entries < run.start) × Clear run entries
+
+abbrev pub RunsFit : (frame_start : ℕ) → List table-Entry → List table-Run → Type 0
+RunsFit _ _ [] = ⊤
+RunsFit frame_start entries (run ∷ rest) = RunFits frame_start entries run × RunsFit frame_start entries rest
+
+-- The first `at` entries are before `start`.
+abbrev pub Passed : (at : ℕ) → List table-Entry → (start : ℕ) → Type 0
+Passed zero _ _ = ⊤
+Passed (suc _) [] _ = ⊤
+Passed (suc at) (entry ∷ rest) start = (entry.sequence < start) × Passed at rest start
+
+-- They are before all of these runs too, which are apart.
+abbrev pub Behind : (at : ℕ) → List table-Entry → List table-Run → Type 0
+Behind _ _ [] = ⊤
+Behind at entries (run ∷ rest) = Passed at entries run.start × Apart 0 (run ∷ rest)
+
+abbrev pub SkipsStand : (frame_start : ℕ) → List table-Entry → Option (List table-Run) → Type 0
+SkipsStand _ _ None = ⊤
+SkipsStand frame_start entries (Some runs) = Apart 0 runs × (length runs < quic_end) × RunsFit frame_start entries runs
+
+abbrev pub rows : List Group → List table-Entry
+rows [] = []
+rows (group ∷ rest) = group.0 ∷ rows rest
+
+abbrev pub frames_of : List Group → List table-Frame
+frames_of [] = []
+frames_of (group ∷ rest) = group.1 ++ frames_of rest
+
+abbrev pub ObjectStands : (timed : Bool) → (frame_start : ℕ) → List Group → Option (List table-Run) → Type 0
+ObjectStands timed frame_start groups skips =
+    (frame_start ≤ id_max) × (0 < length groups) × (length groups < quic_end)
+      × GroupsStand timed frame_start (length groups) None groups × SkipsStand frame_start (rows groups) skips
+
+abbrev pub RecordStands : List table-Run → Type 0
+RecordStands runs = (0 < length runs) × (length runs < quic_end) × Apart 0 runs
+
+-- These bytes are an object that stands, written with its payloads after it, and this is its table.
+abbrev pub IsWritten : (timed : Bool) → table-Table → List ℕ → Type 0
+IsWritten timed table bytes =
+    (groups : List Group) × (payloads : List ℕ) × (bytes ≡ table_bytes table.frame_start groups table.skips ++ payloads)
+      × ObjectStands timed table.frame_start groups table.skips × (table.entries ≡ rows groups) × (table.frames ≡ frames_of groups)
+      × Laid 0 table.frames (length payloads) × (table.payload ≡ length (table_bytes table.frame_start groups table.skips))
+
+-- ---- Reading
+
+-- It gave this value, and left this.
+abbrev pub Gives : {A E : Type 0} → Result (A × RefValue (List ℕ)) E → A → List ℕ → Type 0
+Gives (Ok found) value rest = (found.0 ≡ value) × (found.1.now ≡ rest)
+Gives (Err _) _ _ = ⊥
+
+-- What is left to read when some of the groups were.
+abbrev pub Left :
+    (timed : Bool) (frame_start all : ℕ) (table : table-Table) (payloads rest : List ℕ) (last : Option ℕ)
+    (entries : List table-Entry) (frames : List table-Frame) (total left : ℕ)
+    → Type 0
+Left timed frame_start all table payloads rest last entries frames total left =
+    (groups : List Group) × (length groups ≡ left) × (rest ≡ groups_bytes last groups ++ (all_skips_bytes table.skips ++ payloads))
+      × GroupsStand timed frame_start all last groups × (entries ++ rows groups ≡ table.entries)
+      × (frames ++ frames_of groups ≡ table.frames) × Laid total (frames_of groups) (length payloads)
+
+abbrev pub LeftRuns : (these : List table-Run) (more rest : List ℕ) (last : Option ℕ) (read : List table-Run) (left : ℕ) → Type 0
+LeftRuns these more rest last read left =
+    (runs : List table-Run) × (length runs ≡ left) × (rest ≡ runs_bytes last runs ++ more) × Apart (after last) runs
+      × (read ++ runs ≡ these)
+
+abbrev pub LeftFrames :
+    (timed : Bool) (end : Option ℕ) (these : List table-Frame) (old : List table-Frame) (more rest : List ℕ) (sum : ℕ)
+    (read : List table-Frame) (total left : ℕ)
+    → Type 0
+LeftFrames timed end these old more rest sum read total left =
+    (frames : List table-Frame) × (length frames ≡ left) × (rest ≡ frames_bytes frames ++ more) × FramesStand timed end frames
+      × Laid total frames sum × (read ++ frames ≡ old ++ these)

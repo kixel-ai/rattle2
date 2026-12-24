@@ -1,0 +1,306 @@
+-- `table.rt`: it reads what was written.
+from RattleGenerated.Prelude use ThisTarget
+mod Written ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ◌*◌
+from Rattle.moq_archive.crate.needs use
+    table-decode-each-init-goal,
+    table-decode-returns-in_err-count-clause-inverse-goal,
+    table-decode-returns-in_err-entry-clause-inverse-goal,
+    table-decode-returns-in_err-sum-clause-inverse-goal,
+    table-decode-returns-then-count-eq0-clause-inverse-goal,
+    table-decode-returns-then-frame_start-eq0-clause-inverse-goal,
+    table-decode_skips-returns-clause-inverse-goal,
+    table-decode_skips-returns-in_err-runs-clause-inverse-goal,
+    table-decode_skips-returns-then-len-ne0-clause-inverse-goal,
+    table-fit-each-preserved-goal,
+    table-fit-pass-preserved-goal,
+    table-fit-returns-else-clause-complete-goal,
+    table-fit-returns-then-sequence-end-clause-complete-goal,
+    table-fit-returns-then-start-sequence-clause-complete-goal,
+    table-frames-returns-else-checked_add-clause-inverse-goal,
+    table-frames-returns-in_err-timestamp-clause-inverse-goal,
+    table-number-returns-clause-inverse-goal,
+    table-runs-each-init-goal,
+    table-runs-returns-in_err-count-clause-inverse-goal,
+    table-runs-returns-in_err-run-clause-inverse-goal
+from Rattle.moq_archive.specs.Lemmas.Written use
+    behind_next, clear_at, clear_of, counted, first_is, gave, group_read, last_ends, never, next_frame, next_run, passed_next, room, runs_long,
+    started, written_long
+from Rattle.moq_archive.specs.Tables use Apart, Laid, Ordered, entries_end
+from Rattle.moq_archive.specs.Written use
+    Behind, FramesStand, GroupsStand, Passed, RunFits, RunsFit, first_sequence, frames_bytes, frames_of, quic, quic_end, rows, runs_bytes, skips_bytes
+from Rattle.moq_archive.types use table-Entry, table-Run
+from Rattle.moq_coding.specs.Varint use Fits
+from Rattle.moq_coding.types use Quic
+from Rattle.moq_archive.crate.proofs.Tables use narrow
+from RattleGenerated.Prelude use
+    List, None, Ok, Option, Some, [], false, inl, inr, length, refl, true, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from RattleLanguage.Target use address_space
+from native.List use get_elem?, length-append
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+fits : (value : ℕ) → value < quic_end → Fits Quic value
+unfolding Fits
+fits value small = small
+
+pub table-number-returns-clause-inverse {𝓁} : table-number-returns-clause-inverse-goal {𝓁}
+table-number-returns-clause-inverse known value rest is small =
+    let reads = known.read.ensures.inverse value rest is (fits value small) in
+    elim known.match-read.branch [
+      inl way ↦ grind_qf only (reads, way.in-Some.is, way.value-is)
+      | inr way ↦ grind_qf only (reads, way.in-None.is)
+    ]
+
+pub table-frames-returns-in_err-timestamp-clause-inverse {𝓁} : table-frames-returns-in_err-timestamp-clause-inverse-goal {𝓁}
+table-frames-returns-in_err-timestamp-clause-inverse known these more sum is few stands laid small =
+    let next = next_frame known.args.timed known.args.end these known.args.frames.old more known.each.rest.now sum known.each.frames
+      known.each.total known.each.left (known.each.invariant.inverse these more sum is few stands laid small) known.each-test.is in
+    absurd (never known.frame-timestamp.result known.in_err-timestamp.field-0 (next.0.timestamp, next.0.len) next.1
+      (known.frame-timestamp.ensures.inverse (next.0.timestamp, next.0.len) next.1 next.2 next.3 next.4) known.in_err-timestamp.is)
+
+pub table-frames-returns-else-checked_add-clause-inverse {𝓁} : table-frames-returns-else-checked_add-clause-inverse-goal {𝓁}
+table-frames-returns-else-checked_add-clause-inverse known these more sum is few stands laid small =
+    let next = next_frame known.args.timed known.args.end these known.args.frames.old more known.each.rest.now sum known.each.frames
+      known.each.total known.each.left (known.each.invariant.inverse these more sum is few stands laid small) known.each-test.is in
+    let gives = gave known.frame-timestamp.result known.in_ok-timestamp.field-0 (next.0.timestamp, next.0.len) next.1
+      (known.frame-timestamp.ensures.inverse (next.0.timestamp, next.0.len) next.1 next.2 next.3 next.4) known.in_ok-timestamp.is in
+    absurd (grind_qf only (gives.0, next.6, small, known.checked_add-sum.ensures.value, known.in-None.is))
+
+-- ---- Skips
+
+-- What is left after the count.
+skips_room : (runs : List table-Run) (more : List ℕ) → length runs * 2 ≤ length (runs_bytes None runs ++ more)
+skips_room runs more = omega only (runs_long None runs, length-append (runs_bytes None runs) more)
+
+pub table-runs-returns-in_err-count-clause-inverse {𝓁} : table-runs-returns-in_err-count-clause-inverse-goal {𝓁}
+table-runs-returns-in_err-count-clause-inverse known these more is apart few =
+    absurd (never known.count-count.result known.in_err-count.field-0 (length these) (runs_bytes None these ++ more)
+      (known.count-count.ensures.inverse (length these) (runs_bytes None these ++ more)
+        (is ∙ append_assoc (quic (length these)) (runs_bytes None these) more) few (skips_room these more))
+      known.in_err-count.is)
+
+pub table-runs-each-init {𝓁} : table-runs-each-init-goal {𝓁}
+table-runs-each-init known =
+    record {
+      size = omega only (known.count-count.ensures.unnamed-2 known.in_ok-count.field-0 known.in_ok-count.is, ap length known.new-runs.ensures.value);
+      apart = subst (Apart 0) (sym known.new-runs.ensures.value) tt;
+      last = grind_qf only known.new-runs.ensures.value;
+      inverse = λ these more is apart few.
+        let gives = gave known.count-count.result known.in_ok-count.field-0 (length these) (runs_bytes None these ++ more)
+          (known.count-count.ensures.inverse (length these) (runs_bytes None these ++ more)
+            (is ∙ append_assoc (quic (length these)) (runs_bytes None these) more) few (skips_room these more))
+          known.in_ok-count.is in
+        (these, sym gives.0, gives.1, apart, ap (λ xs. xs ++ these) known.new-runs.ensures.value);
+    }
+
+pub table-runs-returns-in_err-run-clause-inverse {𝓁} : table-runs-returns-in_err-run-clause-inverse-goal {𝓁}
+table-runs-returns-in_err-run-clause-inverse known these more is apart few =
+    let next = next_run these more known.each.rest.now known.each.last known.each.runs known.each.left
+      (known.each.invariant.inverse these more is apart few) known.each-test.is in
+    absurd (never known.run-run.result known.in_err-run.field-0 next.0 next.1
+      (known.run-run.ensures.inverse next.0 next.1 next.2 next.3 next.4 next.5) known.in_err-run.is)
+
+-- ---- Skips between groups
+
+pub table-fit-returns-else-clause-complete {𝓁} : table-fit-returns-else-clause-complete-goal {𝓁}
+table-fit-returns-else-clause-complete known some fits_ =
+    absurd (elim known.not-in-Some.branch [
+      inl way ↦ grind_qf only (some, known.first.ensures.value, way.in-None.is)
+      | inr way ↦ grind_qf only (some, known.last.ensures.value, way.in-None-2.is)
+    ])
+
+-- The runs that are left start with this one.
+iterated : (all rest : List table-Run) (run : table-Run) → all ≡ run ∷ rest → (frame_start : ℕ) (entries : List table-Entry)
+    → RunsFit frame_start entries all → RunFits frame_start entries run × RunsFit frame_start entries rest
+iterated all rest run is frame_start entries fits_ = subst (RunsFit frame_start entries) is fits_
+
+pub table-fit-returns-then-start-sequence-clause-complete {𝓁} : table-fit-returns-then-start-sequence-clause-complete-goal {𝓁}
+table-fit-returns-then-start-sequence-clause-complete known some fits_ =
+    let entries = known.args.entries.now in
+    let run = known.in-Some-next.field-0.now in
+    let next : known.each.each-iterator ≡ run ∷ known.borrow-next.new = grind_qf only (known.next.ensures.value, known.in-Some-next.is) in
+    let this = (iterated _ _ run next known.args.frame_start entries (known.each.invariant.complete fits_)).0 in
+    let last = last_ends 0 entries known.in-Some-2.field-0.now (grind_qf only (known.last.ensures.value, known.in-Some-2.is)) some in
+    let first = first_is entries known.in-Some.field-0.now (grind_qf only (known.first.ensures.value, known.in-Some.is)) in
+    absurd (elim known.after-if-end-sequence-2.branch [
+      inl way ↦ omega only (way.if-end-sequence.is, last, this.0)
+      | inr way ↦ omega only (way.if-start-sequence.is, first, this.1 way.if-frame_start-gt0.is)
+    ])
+
+pub table-fit-returns-then-sequence-end-clause-complete {𝓁} : table-fit-returns-then-sequence-end-clause-complete-goal {𝓁}
+table-fit-returns-then-sequence-end-clause-complete known some fits_ =
+    let entries = known.args.entries.now in
+    let run = known.in-Some-next.field-0.now in
+    let next : known.each.each-iterator ≡ run ∷ known.borrow-next.new = grind_qf only (known.next.ensures.value, known.in-Some-next.is) in
+    let this = (iterated _ _ run next known.args.frame_start entries (known.each.invariant.complete fits_)).0 in
+    let entry = known.element-entries.value in
+    let off = clear_at run entries known.pass.at entry this.2 known.element-entries.is in
+    let past : run.start ≤ entry.sequence = elim known.not-then-at-len.branch [
+        inl way ↦ absurd (omega only (way.if-at-len.is, known.if-at-len-2.is, known.len.ensures.value, known.len-2.ensures.value))
+        | inr way ↦ grind_qf only (way.element-entries.is, way.if-sequence-start.is, known.element-entries.is)
+      ] in
+    absurd (elim off [ inl a ↦ omega only (a, past) | inr b ↦ omega only (b, known.if-sequence-end.is) ])
+
+next_is : (n : ℕ) → n + 1 ≡ suc n
+next_is n = omega
+
+beyond : {A : Type 0} (xs : List A) (at : ℕ) (x : A) → length xs ≤ at → get_elem? xs at ≡ Some x → ⊥
+beyond [] at x past is = grind_qf only is
+beyond (first ∷ rest) zero x past is = omega only past
+beyond (first ∷ rest) (suc at) x past is = beyond rest at x (omega only past) is
+
+pub table-fit-pass-preserved {𝓁} : table-fit-pass-preserved-goal {𝓁}
+table-fit-pass-preserved known =
+    ( omega only (known.if-at-len.is, known.len.ensures.value, known.at.is),
+      λ apart. subst (λ n. Passed n known.args.entries.now known.in-Some-next.field-0.now.start) (sym (known.at.is ∙ next_is known.pass.at))
+        (passed_next known.pass.at known.args.entries.now known.element-entries.value known.in-Some-next.field-0.now.start
+          (known.pass.invariant.1 apart) known.element-entries.is known.if-sequence-start.is) )
+
+pub table-fit-each-preserved {𝓁} : table-fit-each-preserved-goal {𝓁}
+table-fit-each-preserved known =
+    let was = known.each.invariant in
+    let entries = known.args.entries.now in
+    let run = known.in-Some-next.field-0.now in
+    let next : known.each.each-iterator ≡ run ∷ known.borrow-next.new = grind_qf only (known.next.ensures.value, known.in-Some-next.is) in
+    let some : 0 < length entries = grind_qf only (known.last.ensures.value, known.in-Some-2.is) in
+    let last = last_ends 0 entries known.in-Some-2.field-0.now (grind_qf only (known.last.ensures.value, known.in-Some-2.is)) some in
+    let first = first_is entries known.in-Some.field-0.now (grind_qf only (known.first.ensures.value, known.in-Some.is)) in
+    let past : (entry : table-Entry) → get_elem? entries known.pass.at ≡ Some entry → run.end ≤ entry.sequence =
+      λ entry is. elim known.not-then-at-len-2.branch [
+        inl way ↦ absurd (beyond entries known.pass.at entry (omega only (way.if-at-len-2.is, known.len-2.ensures.value)) is)
+        | inr way ↦ grind_qf only (is, way.element-entries.is, way.if-sequence-end.is)
+      ] in
+    let begun_ : 0 < known.args.frame_start → first_sequence entries < run.start =
+      λ begun. elim known.not-then-frame_start-gt0.branch [
+        inl way ↦ absurd (omega only (begun, way.if-frame_start-gt0.is))
+        | inr way ↦ omega only (first, way.if-start-sequence.is)
+      ] in
+    record {
+      inside = known.pass.invariant.0;
+      behind = λ apart. behind_next known.pass.at entries run known.borrow-next.new (known.pass.invariant.1 apart)
+        (subst (Behind known.each.at entries) next (was.behind apart)).1;
+      sound = λ ordered apart rest. was.sound ordered apart
+        (subst (RunsFit known.args.frame_start entries) (sym next)
+          ( ( omega only (last, known.if-end-sequence.is), begun_,
+              clear_of run known.pass.at entries 0 ordered (known.pass.invariant.1 apart) past ),
+            rest ));
+      complete = λ fits_. (iterated _ _ run next known.args.frame_start entries (was.complete fits_)).1;
+    }
+
+-- ---- A whole object
+
+pub table-decode-returns-in_err-count-clause-inverse {𝓁} : table-decode-returns-in_err-count-clause-inverse-goal {𝓁}
+table-decode-returns-in_err-count-clause-inverse known table is =
+    let start = started known.args.timed table known.args.bytes.now is known.number-version.result known.in_ok-version.field-0
+      known.number-version.ensures.inverse known.in_ok-version.is known.id-frame_start.result known.in_ok-frame_start.field-0
+      known.id-frame_start.ensures.inverse known.in_ok-frame_start.is in
+    absurd (never known.count-count.result known.in_err-count.field-0 (length is.0) (counted table is.0 is.1)
+      (known.count-count.ensures.inverse (length is.0) (counted table is.0 is.1) start.2 is.3.2 (room table is.0 is.1)) known.in_err-count.is)
+
+pub table-decode-returns-then-count-eq0-clause-inverse {𝓁} : table-decode-returns-then-count-eq0-clause-inverse-goal {𝓁}
+table-decode-returns-then-count-eq0-clause-inverse known table is =
+    let start = started known.args.timed table known.args.bytes.now is known.number-version.result known.in_ok-version.field-0
+      known.number-version.ensures.inverse known.in_ok-version.is known.id-frame_start.result known.in_ok-frame_start.field-0
+      known.id-frame_start.ensures.inverse known.in_ok-frame_start.is in
+    let count = gave known.count-count.result known.in_ok-count.field-0 (length is.0) (counted table is.0 is.1)
+      (known.count-count.ensures.inverse (length is.0) (counted table is.0 is.1) start.2 is.3.2 (room table is.0 is.1)) known.in_ok-count.is in
+    absurd (omega only (count.0, known.if-count-eq0.is, is.3.1))
+
+pub table-decode-each-init {𝓁} : table-decode-each-init-goal {𝓁}
+table-decode-each-init known =
+    let entries = known.new-entries.ensures.value in
+    let frames = known.new-table.ensures.value in
+    let version = known.number-version.ensures.unnamed-2 known.in_ok-version.field-0 known.in_ok-version.is in
+    let frame_start = known.id-frame_start.ensures.unnamed-2 known.in_ok-frame_start.field-0 known.in_ok-frame_start.is in
+    let count = known.count-count.ensures.unnamed-2 known.in_ok-count.field-0 known.in_ok-count.is in
+    record {
+      size = omega only (version, frame_start.0, count, ap length entries, ap length frames);
+      ordered = subst (Ordered 0) (sym entries) tt;
+      last = ap (entries_end 0) entries;
+      laid = subst (λ xs. Laid 0 xs 0) (sym frames) refl;
+      inverse = λ table is.
+        let start = started known.args.timed table known.args.bytes.now is known.number-version.result known.in_ok-version.field-0
+          known.number-version.ensures.inverse known.in_ok-version.is known.id-frame_start.result known.in_ok-frame_start.field-0
+          known.id-frame_start.ensures.inverse known.in_ok-frame_start.is in
+        let count = gave known.count-count.result known.in_ok-count.field-0 (length is.0) (counted table is.0 is.1)
+          (known.count-count.ensures.inverse (length is.0) (counted table is.0 is.1) start.2 is.3.2 (room table is.0 is.1)) known.in_ok-count.is in
+        ( start.1, count.0, start.0,
+          (is.0, sym count.0, count.1,
+          subst (λ n. GroupsStand known.args.timed n known.in_ok-count.field-0.0 None is.0) (sym start.1)
+            (subst (λ n. GroupsStand known.args.timed table.frame_start n None is.0) (sym count.0) is.3.3),
+          ap (λ xs. xs ++ rows is.0) entries ∙ sym is.4, ap (λ xs. xs ++ frames_of is.0) frames ∙ sym is.5,
+          subst (λ xs. Laid 0 xs (length is.1)) is.5 is.6) );
+    }
+
+pub table-decode-returns-in_err-entry-clause-inverse {𝓁} : table-decode-returns-in_err-entry-clause-inverse-goal {𝓁}
+table-decode-returns-in_err-entry-clause-inverse known table is =
+    let left = known.each.invariant.inverse table is in
+    let step = group_read known.args.timed known.in_ok-frame_start.field-0.0 known.in_ok-count.field-0.0 table is.1 known.each.rest.now
+      known.each.last known.each.entries known.each.table known.each.total known.each.left left.3 known.each-test.is
+      known.head-entry.result known.head-entry.ensures.inverse in
+    absurd (never known.head-entry.result known.in_err-entry.field-0 step.0.0.0 (frames_bytes step.0.0.1 ++ step.0.1) step.1 known.in_err-entry.is)
+
+pub table-decode-returns-then-frame_start-eq0-clause-inverse {𝓁} : table-decode-returns-then-frame_start-eq0-clause-inverse-goal {𝓁}
+table-decode-returns-then-frame_start-eq0-clause-inverse known table is =
+    let left = known.each.invariant.inverse table is in
+    let step = group_read known.args.timed known.in_ok-frame_start.field-0.0 known.in_ok-count.field-0.0 table is.1 known.each.rest.now
+      known.each.last known.each.entries known.each.table known.each.total known.each.left left.3 known.each-test.is
+      known.head-entry.result known.head-entry.ensures.inverse in
+    let next = step.0 in
+    let got = gave known.head-entry.result known.in_ok-entry.field-0 next.0.0 (frames_bytes next.0.1 ++ next.1) step.1 known.in_ok-entry.is in
+    let empty : length next.0.1 ≡ 0 = sym next.4.3 ∙ ap table-Entry.frames (sym got.0) ∙ known.if-frames-eq0.is in
+    let bare = next.4.6 empty in
+    let end : known.in_ok-entry.field-0.0.end ≢ None = subst (λ e. e.end ≢ None) (sym got.0) bare.0 in
+    absurd (elim known.after-if-is_none.branch [
+      inl way ↦ elim way.after-if-is_none-then-frames-eq0.branch [
+          inl none_ ↦ grind_qf only (end, known.is_none.ensures.value, none_.if-is_none.is)
+          | inr some ↦ some.if-count-ne1.is bare.1
+        ]
+      | inr way ↦ omega only (bare.2, way.if-frame_start-eq0.is)
+    ])
+
+pub table-decode-returns-in_err-sum-clause-inverse {𝓁} : table-decode-returns-in_err-sum-clause-inverse-goal {𝓁}
+table-decode-returns-in_err-sum-clause-inverse known table is =
+    let left = known.each.invariant.inverse table is in
+    let step = group_read known.args.timed known.in_ok-frame_start.field-0.0 known.in_ok-count.field-0.0 table is.1 known.each.rest.now
+      known.each.last known.each.entries known.each.table known.each.total known.each.left left.3 known.each-test.is
+      known.head-entry.result known.head-entry.ensures.inverse in
+    let next = step.0 in
+    let got = gave known.head-entry.result known.in_ok-entry.field-0 next.0.0 (frames_bytes next.0.1 ++ next.1) step.1 known.in_ok-entry.is in
+    let small : next.2 < 2 ^ 64 =
+      omega only (next.7, written_long known.args.timed table known.args.bytes.now is, known.ranges.bytes-length,
+        narrow (address_space known.target) known.target-width) in
+    let sum = known.frames-sum.ensures.inverse next.0.1 next.1 next.2 got.1 (sym next.4.3 ∙ ap table-Entry.frames (sym got.0))
+      (subst (λ e. FramesStand known.args.timed e.end next.0.1) (sym got.0) next.4.5) next.6 small in
+    absurd (never known.frames-sum.result known.in_err-sum.field-0 next.2 next.1 sum.0 known.in_err-sum.is)
+
+-- ---- A record of only skips
+
+-- After the version there are only the skips.
+pub table-decode_skips-returns-in_err-runs-clause-inverse {𝓁} : table-decode_skips-returns-in_err-runs-clause-inverse-goal {𝓁}
+table-decode_skips-returns-in_err-runs-clause-inverse known these is stands =
+    let version = gave known.number-version.result known.in_ok-version.field-0 3 (skips_bytes these)
+      (known.number-version.ensures.inverse 3 (skips_bytes these) is omega) known.in_ok-version.is in
+    absurd (never known.runs-runs.result known.in_err-runs.field-0 these []
+      (known.runs-runs.ensures.inverse these [] (version.1 ∙ sym (append-nil (skips_bytes these))) stands.2 stands.1) known.in_err-runs.is)
+
+pub table-decode_skips-returns-then-len-ne0-clause-inverse {𝓁} : table-decode_skips-returns-then-len-ne0-clause-inverse-goal {𝓁}
+table-decode_skips-returns-then-len-ne0-clause-inverse known these is stands =
+    let version = gave known.number-version.result known.in_ok-version.field-0 3 (skips_bytes these)
+      (known.number-version.ensures.inverse 3 (skips_bytes these) is omega) known.in_ok-version.is in
+    let runs = gave known.runs-runs.result known.in_ok-runs.field-0 these []
+      (known.runs-runs.ensures.inverse these [] (version.1 ∙ sym (append-nil (skips_bytes these))) stands.2 stands.1) known.in_ok-runs.is in
+    absurd (known.if-len-ne0.is (known.len.ensures.value ∙ ap length runs.1))
+
+pub table-decode_skips-returns-clause-inverse {𝓁} : table-decode_skips-returns-clause-inverse-goal {𝓁}
+table-decode_skips-returns-clause-inverse known these is stands =
+    let version = gave known.number-version.result known.in_ok-version.field-0 3 (skips_bytes these)
+      (known.number-version.ensures.inverse 3 (skips_bytes these) is omega) known.in_ok-version.is in
+    let runs = gave known.runs-runs.result known.in_ok-runs.field-0 these []
+      (known.runs-runs.ensures.inverse these [] (version.1 ∙ sym (append-nil (skips_bytes these))) stands.2 stands.1) known.in_ok-runs.is in
+    elim known.if-is_empty.branch [
+      inl way ↦ absurd (grind_qf only (known.is_empty.ensures.value, way.if-is_empty.is, runs.0, stands.0))
+      | inr way ↦ way.value-is ∙ ap (λ xs. Ok (record { runs = xs })) runs.0
+    ]

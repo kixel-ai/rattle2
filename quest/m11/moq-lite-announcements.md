@@ -2,7 +2,7 @@
 
 ## Goal
 
-A `moq-lite` session of [`moq_session`](/README.md#sessions) answers TRACKS for the broadcasts that it announces, and asks a peer for them, as proven sans-IO `&mut self` steps that interoperate both ways with `moq-net`'s `TracksServe` and `TracksRecv`. [Announcements](/README.md#sessions), the rest of the issue below, are done.
+A `moq-lite` session of [`moq_session`](/README.md#sessions) answers TRACKS for the broadcasts that it announces, and asks a peer for them, as proven sans-IO `&mut self` steps that interoperate both ways with `moq-net`'s `TracksServe` and `TracksRecv`. [Announcements](/README.md#sessions), the rest of the issue below, are done. This quest's advisor ruled that the two are split, as each is a protocol of its own on streams of its own: see the decisions in https://github.com/kixel-ai/rattle2/pull/151.
 
 ## Plan
 

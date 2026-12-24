@@ -1,0 +1,15 @@
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+targets = ["host", "asan", "wasm32", "armv7", "tsan"]
+# What safe Rust can call.
+exports = [
+  "doorbell::bell::impl-Doorbell::close",
+  "doorbell::bell::impl-Doorbell::new",
+  "doorbell::bell::impl-Doorbell::next",
+  "doorbell::bell::impl-Doorbell::raise",
+  "doorbell::bell::impl-Doorbell::try_next",
+  "doorbell::cases::doorbell_cases",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = ["doorbell::cases::doorbell_cases"]

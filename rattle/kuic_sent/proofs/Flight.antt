@@ -254,6 +254,18 @@ flight-impl-Outstanding-take_retransmits-returns known =
       ] in
     rw known.end-self (refl, refl, same)
 
+pub flight-impl-Outstanding-forget_controller-returns {𝓁} : needs.flight-impl-Outstanding-forget_controller-returns-goal {𝓁}
+unfolding SameFlight
+flight-impl-Outstanding-forget_controller-returns known =
+    let new = known.args.self.new in
+    let old = known.args.self.old in
+    let same : (any : SpaceId) → loads (sent new any) ≡ loads (sent old any) = elim [
+        SpaceId.Data ↦ grind only (known.end-self, known.forget_controller.ensures.value.3)
+        | SpaceId.Initial ↦ grind_qf
+        | SpaceId.Handshake ↦ grind_qf
+      ] in
+    (grind only (known.end-self), grind only (known.end-self), same)
+
 -- ---- sent
 
 -- A packet that goes to this address.

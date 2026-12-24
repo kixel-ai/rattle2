@@ -7,9 +7,9 @@ use kuic_frame::StreamMeta;
 use kuic_packet::SpaceId;
 use kuic_paths::Path;
 use kuic_paths::address::Report;
-use kuic_resend::{Retransmits, Streams};
+use kuic_resend::Streams;
 use kuic_settings::Config;
-use kuic_spaces::{LostPacket, Spaces};
+use kuic_spaces::{LostPacket, PacketSpaces, Spaces};
 use kuic_stream_state::StreamsState;
 use kuic_timing::{AckFrequencyState, TIMER_GRANULARITY};
 use std::num::MaybeNan;
@@ -24,8 +24,8 @@ ghost { use Rattle.kuic_spaces.specs as space_specs };
 #[derive(Drop)]
 pub struct Shared<'a> {
     pub config: &'a Config,
-    /// The frames to send in packets of the space that it's about.
-    pub pending: &'a mut Retransmits,
+    /// The frames to send.
+    pub packets: &'a mut PacketSpaces,
     pub streams: &'a mut StreamsState,
     pub frequency: &'a mut AckFrequencyState,
 }
@@ -206,7 +206,9 @@ fn lose<C: Controller>(path: &mut Path<C>, space: SpaceId, number: u64, id: Path
     if is_data {
         shared.frequency.on_lost(id, number);
     }
-    let _ = shared.pending.requeue(packet.retransmits, shared.streams);
+    if let Some(packets) = shared.packets.get_mut(space) {
+        let _ = packets.pending.requeue(packet.retransmits, shared.streams);
+    }
     let data = path.sent_data(packet.generation);
     if let Report::Sent { sequence, packet: sent } = data.report {
         if is_data && sent == number {

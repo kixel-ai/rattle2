@@ -85,7 +85,9 @@ pub struct Path<C> {
 }
 
 impl<C: Controller> Path<C> {
-    pub fn new(data: PathData<C>, spaces: Spaces, filter: PacketNumberFilter) -> Path<C> {
+    pub fn new(data: PathData<C>, spaces: Spaces, filter: PacketNumberFilter) -> Path<C>
+        ensures { ((space : _) → sent_specs.sent result.tracked space ≡ []) × (result.spaces ≡ spaces) }
+    {
         Path {
             data,
             prev: None,
@@ -285,7 +287,10 @@ impl<C: Controller> Path<C> {
 
     /// Hands each address to a new controller. They hear nothing of what was sent before: a late ACK of an earlier loss undoes nothing,
     /// and an ACK of such a packet says how many marks may be of the old controllers.
-    pub fn rebuild_congestion(&mut self, now: Instant, current: C, previous: Option<C>) {
+    pub fn rebuild_congestion(&mut self, now: Instant, current: C, previous: Option<C>)
+        ensures { sent_specs.SameFlight self.old.tracked self.new.tracked }
+        ensures timely { space_specs.SameDates self.old.spaces self.new.spaces }
+    {
         self.observe_congestion(now, true);
         self.data.set_congestion(current);
         if let Some(previous) = previous {
@@ -294,16 +299,15 @@ impl<C: Controller> Path<C> {
             }
         }
         self.tracked.forget_controller();
-        restart(&mut self.spaces.data);
-        if let Some(both) = self.spaces.handshake.as_deref_mut() {
-            restart(&mut both.initial);
-            restart(&mut both.handshake);
-        }
+        restart_all(&mut self.spaces);
     }
 
     /// Moves to another address. With `keep`, the one that it leaves is the one to go back to: with the connection ID that was used
     /// there, and our address. Returns `false`, with no change, if it moved too often.
-    pub fn migrate(&mut self, now: Instant, data: PathData<C>, local: Option<IpAddr>, keep: Option<ConnectionId>) -> bool {
+    pub fn migrate(&mut self, now: Instant, data: PathData<C>, local: Option<IpAddr>, keep: Option<ConnectionId>) -> bool
+        ensures { (space : _) → sent_specs.sent self.new.tracked space ≡ sent_specs.sent self.old.tracked space }
+        ensures timely { self.new.spaces ≡ self.old.spaces }
+    {
         if self.tracked.migrate(keep.is_some()).is_none() {
             return false;
         }
@@ -316,7 +320,10 @@ impl<C: Controller> Path<C> {
 
     /// Goes back to the address before, which was validated. `local` is our address now. Returns the first number that went to the one that it leaves, and our
     /// address before.
-    pub fn fall_back(&mut self, now: Instant, local: Option<IpAddr>) -> Option<(u64, Option<IpAddr>)> {
+    pub fn fall_back(&mut self, now: Instant, local: Option<IpAddr>) -> Option<(u64, Option<IpAddr>)>
+        ensures { (space : _) → sent_specs.sent self.new.tracked space ≡ sent_specs.sent self.old.tracked space }
+        ensures timely { self.new.spaces ≡ self.old.spaces }
+    {
         let Previous { data, local: before, .. } = *self.prev.take()?;
         let _ = self.tracked.fall_back();
         let left = self.replace(now, data, local);
@@ -326,12 +333,17 @@ impl<C: Controller> Path<C> {
     }
 
     /// Stays where it is, and forgets the address before.
-    pub fn stay(&mut self) -> Option<Box<Previous<C>>> {
+    pub fn stay(&mut self) -> Option<Box<Previous<C>>>
+        ensures { (space : _) → sent_specs.sent self.new.tracked space ≡ sent_specs.sent self.old.tracked space }
+        ensures timely { self.new.spaces ≡ self.old.spaces }
+    {
         self.tracked.forget_previous();
         self.prev.take()
     }
 
-    fn replace(&mut self, now: Instant, data: PathData<C>, local: Option<IpAddr>) -> PathData<C> {
+    fn replace(&mut self, now: Instant, data: PathData<C>, local: Option<IpAddr>) -> PathData<C>
+        ensures { (self.new.tracked ≡ self.old.tracked) × (self.new.spaces ≡ self.old.spaces) }
+    {
         // What held the old address back ends with it.
         self.observe_congestion(now, true);
         let left = std::mem::replace(&mut self.data, data);
@@ -391,7 +403,9 @@ impl<C: Controller> Path<C> {
     }
 
     /// Counts how long data was held back until now. The wait is over if nothing holds it any more, or with `end`.
-    pub fn observe_congestion(&mut self, now: Instant, end: bool) {
+    pub fn observe_congestion(&mut self, now: Instant, end: bool)
+        ensures { self.new ≡ record self.old { counters = self.new.counters; congestion_wait = self.new.congestion_wait } }
+    {
         let Some((since, limit)) = self.congestion_wait else { return };
         let (until, is_over) = match limit {
             CongestionLimit::Window => {
@@ -432,9 +446,21 @@ fn is_challenged<C>(data: &PathData<C>) -> bool {
 }
 
 /// The controller of a space is a new one.
-fn restart(numbers: &mut NumberSpace) {
+fn restart(numbers: &mut NumberSpace)
+    ensures { numbers.new.time_of_last_ack_eliciting ≡ numbers.old.time_of_last_ack_eliciting }
+{
     numbers.lost.forget_answers();
     numbers.controller_since = numbers.sent.next();
+}
+
+fn restart_all(spaces: &mut Spaces)
+    ensures { space_specs.SameDates spaces.old spaces.new }
+{
+    restart(&mut spaces.data);
+    if let Some(both) = spaces.handshake.as_deref_mut() {
+        restart(&mut both.initial);
+        restart(&mut both.handshake);
+    }
 }
 
 /// The losses of a space that weren't.

@@ -1,9 +1,17 @@
 //! Loss recovery of a path (RFC 9002): what an ACK does, which packets count as lost, and when to probe.
+//!
+//! It follows `on_ack_received`, `detect_lost_packets` and `on_loss_detection_timeout` of `kuic::connection`, on one path. Three things
+//! are left to its caller, as the rest of the connection needs them too: to drop datagrams that got too large, to call
+//! [`arm`] once a reason ends for which there is no timer, and to tell [`Liveness`](kuic_timing::Liveness) of the peer.
 
 #![total]
 
+pub mod ack;
 pub mod detect;
 pub mod timer;
+pub mod timeout;
 
+pub use ack::{Heard, Received, check_ack_frequency, on_ack};
 pub use detect::Shared;
+pub use timeout::{discard, end_handshake, on_sent, on_timeout};
 pub use timer::{Context, arm, probe_timeout};

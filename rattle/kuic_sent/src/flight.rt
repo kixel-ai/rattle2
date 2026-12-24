@@ -294,7 +294,7 @@ impl Outstanding {
 
     /// Drops what the congestion controller kept of each packet, as another one runs the path now.
     pub fn forget_controller(&mut self)
-        ensures { (self.new.current ≡ self.old.current) × (self.new.previous ≡ self.old.previous) }
+        ensures { specs.SameFlight self.old self.new }
     {
         self.tracked.main.forget_controller();
         if let Some(both) = self.tracked.handshake.as_deref_mut() {

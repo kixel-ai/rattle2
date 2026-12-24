@@ -3,6 +3,8 @@ from Prim.Native.Nat use ℕ
 from Rattle.kio.types use clock-Instant
 from Rattle.kuic_loss.types use timer-Context
 from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_spaces.specs use last_asked
+from Rattle.kuic_spaces.types use spaces-Spaces
 from RattleGenerated.Prelude use Bool, List, None, Option, [], cond, eqb, true, ◌+◌, ◌≡◌, ◌≢◌, ◌∷◌
 
 -- Each packet that asks for an ACK has bytes in flight, and it's known when the last one of its space was sent.
@@ -13,3 +15,7 @@ Dated last (it ∷ rest) = (it.1.2 ≡ true → (it.1.1 ≢ 0) × (last ≢ None
 -- RFC 9002, section 6.2.1, forbids a probe of 1-RTT until the handshake is confirmed.
 abbrev pub MayProbe : timer-Context → SpaceId → Type 0
 MayProbe context space = space ≡ SpaceId.Data → context.confirmed ≡ true
+
+-- There is a time for this space, and those of the others are as before.
+unfoldable pub Dates : (old new : spaces-Spaces) → SpaceId → Type 0
+Dates old new space = (last_asked new space ≢ None) × ((other : SpaceId) → other ≢ space → last_asked new other ≡ last_asked old other)

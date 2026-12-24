@@ -7,13 +7,13 @@ from Rattle.kuic_loss.specs.Flight use Dated, MayProbe
 from Rattle.kuic_loss.types use timer-Context
 from Rattle.kuic_packet.types use SpaceId
 from Rattle.kuic_paths.types {𝓁} use path-Path
-from Rattle.kuic_sent.specs {𝓁} use Drains, asks_to, loads, sent, sum
+from Rattle.kuic_sent.specs {𝓁} use Drains, Joins, Value, asks_to, loads, sent, sum
 from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
 from Rattle.kuic_spaces.specs use SameDates, last_asked
 from Rattle.kuic_spaces.types use spaces-Spaces
 from Rattle.kuic_timing.specs use at, path_timer
 from Rattle.kuic_timing.types use timer-PathTimer
-from RattleGenerated.Prelude use Bool, None, Option, false, min, true, ◌*◌, ◌-◌, ◌^◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, None, Option, false, min, true, ◌*◌, ◌-◌, ◌^◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 
 -- Each packet that asks for an ACK is dated, in each space.
 unfoldable pub AllDated : flight-Outstanding → spaces-Spaces → Type 0
@@ -38,6 +38,13 @@ Excused context validated received sent tracked =
 unfoldable pub Arms : timer-Context → (deadline : Option clock-Instant) (validated : Bool) (received sent : ℕ) → flight-Outstanding → Type 0
 Arms context deadline validated received sent tracked = deadline ≡ None → Excused context validated received sent tracked
 
+-- A packet joins those of its space, as one that goes to the address of now. Others of the space may have left.
+unfoldable pub Joined : (old new : flight-Outstanding) → SpaceId → (number : ℕ) → Value → Type 0
+Joined old new space number packet =
+    Joins (loads (sent old space)) (loads (sent new space)) number (old.current.generation, packet.size, packet.ack_eliciting)
+    × ((other : SpaceId) → other ≢ space → sent new other ≡ sent old other)
+    × (new.current.generation ≡ old.current.generation)
+
 mod _ {C : Type 0} where
   abbrev pub Timed : path-Path C → Type 0
   Timed path = AllDated path.tracked path.spaces
@@ -51,3 +58,8 @@ mod _ {C : Type 0} where
   -- Packets of the path may have left flight, and none came. It's known as before when the last ones were sent.
   abbrev pub Drained : (old new : path-Path C) → Type 0
   Drained old new = Drains old.tracked new.tracked × SameDates old.spaces new.spaces
+
+  -- The packet joins those in flight, or nothing changed.
+  abbrev pub Sends : (old new : path-Path C) → SpaceId → (number : ℕ) → Value → Bool → Type 0
+  Sends old new space number packet true = Joined old.tracked new.tracked space number packet
+  Sends old new space number packet false = new ≡ old

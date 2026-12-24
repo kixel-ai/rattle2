@@ -39,7 +39,7 @@ UNUSED_FOR = 30 * 24 * 60 * 60
 IS_ARM = platform.machine() == "aarch64"
 
 # These have tests that no generated crate is in, which `quest.toml` runs by themselves.
-TOOLS = {"migrate", "mir2rs", "parity", "snek"}
+TOOLS = {"migrate", "mir2rs", "parity", "rattle-native", "snek"}
 # Their tests are in other languages.
 BINDINGS = {"rattle2-spike"}
 # Rattle proved it only for x86-64, and `mir2rs` refuses it on 32 bits.

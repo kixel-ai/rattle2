@@ -1,0 +1,16 @@
+# Not a member of the root's workspace: it needs what `rattle/native_ffi.sh` has Rattle write, and `just ci` has no Rattle.
+[workspace]
+
+[package]
+name = "native-image"
+description = "All the foreign code of rattle/native_ffi, which Rattle's linker adds the program to"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+rattle-native = { path = ".." }
+
+# What the size in the README is of.
+[profile.release]
+strip = "symbols"

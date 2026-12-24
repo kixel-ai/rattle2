@@ -37,7 +37,7 @@ run = """
 cargo fmt --all --check
 cargo fmt --manifest-path parity/kongest/Cargo.toml --check
 # Each from stdin, or `rustfmt` goes on to the Rattle that `open.rs` shares. There `--check` never fails.
-for it in parity/kodecs/src/*.rs parity/kuic/{src,benches}/*.rs parity/kuic_wire/src/{,api/}*.rs parity/kuic_ids/{src,src/api,kio/src,rind/src}/*.rs parity/wire/{src,benches,moq-net,kixel-net}/*.rs parity/auth/{src,moq-auth}/*.rs parity/size/src/*.rs parity/size/src/bin/*.rs parity/archive/*.rs parity/mux/{src,moq-mux}/*.rs parity/worker/{src,benches,tests}/*.rs parity/fanout/{src,benches}/*.rs parity/relay/{src,benches,tests,moq-net}/*.rs parity/native/src/{,bin/}*.rs parity/native/shard/*.rs parity/native/shard/src/*.rs; do rustfmt --edition 2024 <"$it" | diff "$it" -; done
+for it in parity/kodecs/src/*.rs parity/kuic/{src,benches}/*.rs parity/kuic_wire/src/{,api/}*.rs parity/kuic_ids/{src,src/api,kio/src,rind/src}/*.rs parity/wire/{src,benches,moq-net,kixel-net}/*.rs parity/auth/{src,moq-auth}/*.rs parity/size/src/*.rs parity/size/src/bin/*.rs parity/archive/*.rs parity/mux/{src,moq-mux}/*.rs parity/worker/{src,benches,tests}/*.rs parity/fanout/{src,benches}/*.rs parity/relay/{src,benches,tests,moq-net}/*.rs parity/native/src/{,bin/}*.rs parity/native/shard/*.rs parity/native/shard/src/*.rs native/image/{,src/}*.rs native/bench/{,src/,benches/,image/,image/src/}*.rs; do rustfmt --edition 2024 <"$it" | diff "$it" -; done
 """
 
 # That the committed MIR is of these sources, and that `parity/wire` can run the scripts of both with one.
@@ -57,18 +57,21 @@ paths = [
   "**/Cargo.toml",
   "Cargo.*",
   "generated/*/mir2rs.toml",
+  "native/src/udp.c",
   "parity/*.txt",
   "rattle/**/cases.rt",
   "rattle/**/leases.rt",
   "rattle/**/mir/**",
   "rattle/*/*.s16le",
   "rattle/*/*.txt",
+  "rattle/native_*/src/foreign.rt",
+  "rattle/native_ffi/native_ffi.verdict.axioms",
   "rust-toolchain.toml",
   "snek/tests/**",
 ]
 run = "cargo clippy --workspace --all-targets -- -D warnings"
 
-# The crates that no generated one is below. `TOOLS` in mir2rs/tests/gate.py names them, and `crates` tests all others.
+# The crates that no generated one is below, with `native`. `TOOLS` in mir2rs/tests/gate.py names them, and `crates` tests all others.
 [tests.tools]
 tier = "gate"
 paths = [
@@ -87,6 +90,25 @@ paths = [
   "snek/**",
 ]
 run = "cargo test -p mir2rs -p migrate -p parity -p snek"
+
+# The contracts of the foreign code that `rattle/native_ffi` calls, tried on that code. It has no Rattle in it.
+[tests.native]
+tier = "gate"
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "generated/*/Cargo.toml",
+  "native/build.rs",
+  "native/src/**",
+  "native/tests/**",
+  "rattle/native_*/src/foreign.rt",
+  "rattle/native_ffi/native_ffi.verdict.axioms",
+  "rust-toolchain.toml",
+]
+run = """
+cargo test -p rattle-native
+cargo test --release -p rattle-native
+"""
 
 # The generated crates and those that use them, on each target that gate.py lists. It skips each crate that passed before
 # with the same Rust, so what a change reaches here is found crate by crate.

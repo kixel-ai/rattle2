@@ -1,0 +1,81 @@
+//! The parameter sets in an `avcC` or `hvcC` record, read as mp4-atom does.
+
+/// Bytes that are read from the front.
+#[derive(Clone, Copy, Drop)]
+struct Reader<'a> {
+    rest: &'a [u8],
+}
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, count: usize) -> Option<&'a [u8]> {
+        let (taken, rest) = self.rest.split_at_checked(count)?;
+        self.rest = rest;
+        Some(taken)
+    }
+
+    fn byte(&mut self) -> Option<u8> {
+        let (first, rest) = self.rest.split_first()?;
+        self.rest = rest;
+        Some(*first)
+    }
+
+    fn half(&mut self) -> Option<u16> {
+        Some(u16::from_be_bytes([self.byte()?, self.byte()?]))
+    }
+
+    /// Adds this many units, each of which has its size ahead of it.
+    fn units(&mut self, count: usize, all: &mut Vec<&'a [u8]>) -> Option<()> {
+        'units: for _ in 0..count {
+            let size = self.half()?;
+            all.push(self.take(size as usize)?);
+        }
+        Some(())
+    }
+}
+
+/// What a record says of the samples beside it.
+#[derive(Drop)]
+pub struct Record<'a> {
+    /// How many bytes each unit's length has: 1 to 4.
+    pub size: usize,
+    /// Its sequence parameter sets, with their headers.
+    pub sequences: Vec<&'a [u8]>,
+}
+
+/// Reads an `avcC` record.
+pub fn avcc<'a>(record: &'a [u8]) -> Option<Record<'a>> {
+    let mut it = Reader { rest: record };
+    if it.byte()? != 1 {
+        return None;
+    }
+    it.take(3)?;
+    let size = (it.byte()? % 4) as usize + 1;
+    let mut sequences = Vec::new();
+    let count = it.byte()? % 32;
+    it.units(count as usize, &mut sequences)?;
+    let mut others = Vec::new();
+    let count = it.byte()?;
+    it.units(count as usize, &mut others)?;
+    if !it.rest.is_empty() {
+        it.take(3)?;
+        let count = it.byte()?;
+        it.units(count as usize, &mut others)?;
+    }
+    Some(Record { size, sequences })
+}
+
+/// Reads an `hvcC` record.
+pub fn hvcc<'a>(record: &'a [u8]) -> Option<Record<'a>> {
+    let mut it = Reader { rest: record };
+    it.take(21)?;
+    let size = (it.byte()? % 4) as usize + 1;
+    let mut sequences = Vec::new();
+    let arrays = it.byte()?;
+    'arrays: for _ in 0..arrays {
+        let kind = it.byte()? % 64;
+        let count = it.half()?;
+        let mut others = Vec::new();
+        it.units(count as usize, if kind == 33 { &mut sequences } else { &mut others })?;
+    }
+    Some(Record { size, sequences })
+}

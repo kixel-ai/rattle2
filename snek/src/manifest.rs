@@ -102,6 +102,8 @@ pub struct Entry {
     pub rs: Option<Rs>,
     /// What C calls of it, and what it calls in C, if LLVM makes a library of its MIR.
     pub c: Option<C>,
+    /// What TypeScript is made of its MIR, if any is.
+    pub js: Option<Js>,
     /// The foreign code of a program, if it calls any.
     pub foreign: Option<Foreign>,
     /// What it is a port of, if it is one.
@@ -280,6 +282,15 @@ pub struct Ported<'a> {
     pub path: &'a str,
     /// The hash that Git had for it.
     pub blob: &'a str,
+}
+
+/// The TypeScript of a program, which has the exports of its `[rs]`. The `mir2js` library reads this too.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Js {
+    /// The exports that `mir2js` has no translation for. Its tests say why.
+    #[serde(default)]
+    pub refused: Vec<String>,
 }
 
 /// All of them, checked.

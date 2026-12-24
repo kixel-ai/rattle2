@@ -23,7 +23,7 @@ leaf-dyn | leaf::test::a_method | left == right
 leaf-stand-in | leaf::test::a_stand_in | left == right
 leaf-drop | collect::test::what_the_glue_drops | !facts
 leaf-partial | leaves | it takes a lock, so nothing proves
-loan-first | collect::test::a_result_of_either | left == right
+loan-first | collect::test::borrows_that_no_crate_needs | Function {
 object-sync | handles.c | error[E0277]
 enum-discriminant | handles.c | error[E0080]
 argument-swap | boundary.c | of boundary.s calls.txt, plain: this isn.t so

@@ -1,0 +1,10 @@
+//! H.264 and H.265 parameter sets on their way from start codes to fMP4: moq-mux's `Avc1`, `Hvc1` and `InBand`, and the records
+//! that its catalog's codec strings say.
+
+#![total]
+#![never_panics]
+
+pub mod records;
+pub mod sets;
+pub mod transform;
+pub mod units;

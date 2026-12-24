@@ -20,7 +20,7 @@ pub struct Report {
     pub problems: Vec<Problem>,
     /// How many more there are, which Rattle didn't print.
     pub omitted: usize,
-    /// What isn't in a form that we know, as it is.
+    /// The lines that aren't in a form that we know, as they are and in their order.
     pub unparsed: Vec<String>,
 }
 
@@ -87,37 +87,43 @@ pub struct Hypothesis {
     pub claim: String,
 }
 
+/// Lines with where in the text they are.
+type Lines = Vec<(usize, String)>;
+
 /// Reads what a step printed.
 pub fn parse(printed: &str) -> Report {
     let mut report = Report::default();
-    let mut lines = printed.lines().peekable();
-    while let Some(line) = lines.next() {
+    let mut unparsed = Lines::new();
+    let mut lines = printed.split('\n').enumerate().peekable();
+    while let Some((at, line)) = lines.next() {
         if line.is_empty() {
             continue;
         }
         if let Some(count) = count_of(line) {
             // It is right about how many come before it, or we misread one.
-            let printed = count.min(MOST_PRINTED);
-            report.omitted = count.saturating_sub(MOST_PRINTED);
-            if printed != report.problems.len() {
-                report.unparsed.push(line.to_owned());
+            if count.min(MOST_PRINTED) == report.problems.len() {
+                report.omitted = report.omitted.max(count.saturating_sub(MOST_PRINTED));
+            } else {
+                unparsed.push((at, line.to_owned()));
             }
             continue;
         }
         let Some(message) = line.strip_prefix("error: ") else {
-            report.unparsed.push(line.to_owned());
+            unparsed.push((at, line.to_owned()));
             continue;
         };
         let mut block = Vec::new();
-        while let Some(line) = lines
-            .next_if(|it| !it.is_empty() && !it.starts_with("error: ") && count_of(it).is_none())
-        {
+        while let Some(line) = lines.next_if(|it| {
+            !it.1.is_empty() && !it.1.starts_with("error: ") && count_of(it.1).is_none()
+        }) {
             block.push(line);
         }
-        let (problem, unparsed) = problem(line, message, &block);
+        let (problem, mut unread) = problem((at, line), message, &block);
         report.problems.push(problem);
-        report.unparsed.extend(unparsed);
+        unparsed.append(&mut unread);
     }
+    unparsed.sort_by_key(|it| it.0);
+    report.unparsed = unparsed.into_iter().map(|it| it.1).collect();
     report
 }
 
@@ -137,94 +143,153 @@ pub fn of_tests(printed: &str) -> Report {
     }
 }
 
+/// A number in digits alone, without the `+` that `parse` takes too.
+fn number(text: &str) -> Option<usize> {
+    let is_plain = text.bytes().all(|it| it.is_ascii_digit());
+    is_plain.then(|| text.parse().ok())?
+}
+
 /// The line that ends a report.
 fn count_of(line: &str) -> Option<usize> {
-    let count = line.strip_prefix("found ")?;
-    let count = count
-        .strip_suffix(" errors")
-        .or(count.strip_suffix(" error"))?;
-    count.parse().ok()
+    let (count, what) = line.strip_prefix("found ")?.split_once(' ')?;
+    number(count).filter(|_| matches!(what, "error" | "errors"))
 }
 
 fn place(text: &str) -> Option<Place> {
-    let mut parts = text.rsplitn(3, ':');
-    let (column, line) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+    let mut parts = text.splitn(3, ':');
     let file = parts.next()?.to_owned();
+    let (line, column) = (number(parts.next()?)?, number(parts.next()?)?);
     Some(Place { file, line, column })
 }
 
-/// A line of the source that a problem shows, with a bar after its number or after nothing.
-fn is_excerpt(line: &str) -> bool {
-    let Some((margin, _)) = line.split_once('|') else {
-        return false;
-    };
-    margin.ends_with(' ')
-        && margin.trim().bytes().all(|it| it.is_ascii_digit())
-        && !line.starts_with("     ")
-        || margin.trim().is_empty() && line.trim_start_matches([' ', '|', '^']).is_empty()
+/// Whether this is one of the three lines that show a place: the one of the source with its number, or an empty margin around it.
+fn is_excerpt(index: usize, line: &str) -> bool {
+    if index == 1 {
+        return line
+            .split_once(' ')
+            .is_some_and(|(digits, rest)| number(digits).is_some() && rest.starts_with("| "));
+    }
+    line.bytes().all(|it| matches!(it, b' ' | b'|' | b'^'))
 }
 
-fn problem(first: &str, message: &str, block: &[&str]) -> (Problem, Vec<String>) {
-    let mut text = first.to_owned();
-    for line in block {
+/// The function whose goals are open.
+fn function(message: &str) -> Option<&str> {
+    let (name, rest) = message.strip_prefix('`')?.split_once('`')?;
+    rest.starts_with(" has goals that ").then_some(name)
+}
+
+/// What is after the word that starts a goal, and whether it is by hand.
+fn goal_start(line: &str) -> Option<(bool, &str)> {
+    let goal = line.strip_prefix("goal ").map(|it| (false, it));
+    goal.or_else(|| Some((true, line.strip_prefix("by hand ")?)))
+}
+
+/// `NAME : CLAIM` or `NAME, line LINE : CLAIM`.
+fn goal(text: &str) -> Option<(&str, Option<usize>, &str)> {
+    let (word, rest) = text.split_once(' ')?;
+    let Some(name) = word.strip_suffix(',') else {
+        return Some((name(word)?, None, rest.strip_prefix(": ")?));
+    };
+    let (line, rest) = rest.strip_prefix("line ")?.split_once(' ')?;
+    Some((
+        self::name(name)?,
+        Some(number(line)?),
+        rest.strip_prefix(": ")?,
+    ))
+}
+
+/// It has no comma, as one follows it in lists.
+fn name(word: &str) -> Option<&str> {
+    (!word.is_empty() && !word.contains(',')).then_some(word)
+}
+
+/// `NAME : TYPE`, or `NAME :` if all of its type is below.
+fn fact(line: &str) -> Option<Hypothesis> {
+    let (word, rest) = line.split_once(' ')?;
+    let claim = rest.strip_prefix(':')?;
+    let claim = if claim.is_empty() {
+        claim
+    } else {
+        claim.strip_prefix(' ')?
+    };
+    Some(Hypothesis {
+        name: name(word)?.to_owned(),
+        claim: claim.to_owned(),
+    })
+}
+
+fn problem(first: (usize, &str), message: &str, block: &[(usize, &str)]) -> (Problem, Lines) {
+    let mut text = first.1.to_owned();
+    for (_, line) in block {
         text.push('\n');
         text.push_str(line);
     }
+    let function = function(message);
     let mut problem = Problem {
         message: message.to_owned(),
         place: None,
-        function: None,
+        function: function.map(ToOwned::to_owned),
         goals: Vec::new(),
         details: Vec::new(),
         text,
     };
+    let has_goals = function.is_some() || message == "these invariants of its values aren't proved";
+    let mut unparsed = Lines::new();
 
     // First the place and its line of source, and then what the message goes on with.
     let mut rest = block;
-    if let [arrow, below @ ..] = rest
-        && let Some(found) = arrow.trim_start().strip_prefix("--> ")
+    if let [(_, arrow), below @ ..] = rest
+        && let Some(found) = arrow.trim_start_matches(' ').strip_prefix("--> ")
     {
         problem.place = place(found);
-        if problem.place.is_none() {
-            return (problem, block.iter().map(|it| (*it).to_owned()).collect());
+        rest = if problem.place.is_none() {
+            unparsed.extend(block.iter().map(|it| (it.0, it.1.to_owned())));
+            &[]
+        } else {
+            let shown = below.iter().take(3).enumerate();
+            let shown = shown
+                .take_while(|(index, it)| is_excerpt(*index, it.1))
+                .count();
+            below.get(shown..).unwrap_or_default()
+        };
+    }
+    if has_goals {
+        let mut reader = Reader {
+            file: problem.place.as_ref().map(|it| it.file.clone()),
+            function: problem.function.clone(),
+            unparsed,
+            ..Reader::default()
+        };
+        for &(at, line) in rest {
+            reader.take(at, line);
         }
-        let shown = below.iter().take(3).take_while(|it| is_excerpt(it)).count();
-        rest = below.get(shown..).unwrap_or_default();
+        unparsed = reader.unparsed;
+        unparsed.append(&mut reader.unused);
+        if reader.goals.is_empty() {
+            let last = block.last().unwrap_or(&first).0;
+            unparsed.push((last, "a function has goals, and none is above".to_owned()));
+        }
+        (problem.goals, problem.details) = (reader.goals, reader.details);
+        return (problem, unparsed);
     }
-    let has_goals = message.contains(" has goals that ")
-        || message == "these invariants of its values aren't proved";
-    if !has_goals {
-        let lines = rest
-            .iter()
-            .map(|it| it.strip_prefix("    ").unwrap_or(it).to_owned());
-        problem.details = lines.collect();
-        return (problem, Vec::new());
+    for &(at, whole) in rest {
+        let line = whole.strip_prefix("    ");
+        // An error without goals has none, or we misread its message.
+        if line
+            .and_then(goal_start)
+            .and_then(|it| goal(it.1))
+            .is_some()
+        {
+            unparsed.push((at, whole.to_owned()));
+        } else {
+            problem.details.push(line.unwrap_or(whole).to_owned());
+        }
     }
-
-    problem.function = message
-        .strip_prefix('`')
-        .and_then(|it| it.split_once('`'))
-        .map(|it| it.0.to_owned());
-    let mut reader = Reader {
-        file: problem.place.as_ref().map(|it| it.file.clone()),
-        function: problem.function.clone(),
-        ..Reader::default()
-    };
-    for line in rest {
-        reader.take(line);
-    }
-    reader.unparsed.append(&mut reader.unused);
-    if reader.goals.is_empty() {
-        reader
-            .unparsed
-            .push("a function has goals, and none is above".to_owned());
-    }
-    (problem.goals, problem.details) = (reader.goals, reader.details);
-    (problem, reader.unparsed)
+    (problem, unparsed)
 }
 
 /// What the lines below a function are about.
-#[derive(Default, PartialEq)]
+#[derive(Default, Clone, Copy, PartialEq)]
 enum Part {
     /// What is known, and the goals.
     #[default]
@@ -251,112 +316,98 @@ struct Reader {
     part: Part,
     last: Last,
     known: Vec<Hypothesis>,
-    /// The facts since the last goal, which mean that there is another.
-    unused: Vec<String>,
+    /// The facts since the last goal that uses them, which mean that there is another.
+    unused: Lines,
     goals: Vec<Goal>,
     details: Vec<String>,
-    unparsed: Vec<String>,
-}
-
-/// `NAME : TYPE`, where a name has no space.
-fn fact(line: &str) -> Option<Hypothesis> {
-    let (name, claim) = line
-        .split_once(" : ")
-        .or_else(|| Some((line.strip_suffix(" :")?, "")))?;
-    (!name.is_empty() && !name.contains(' ')).then(|| Hypothesis {
-        name: name.to_owned(),
-        claim: claim.to_owned(),
-    })
+    unparsed: Lines,
 }
 
 impl Reader {
-    fn take(&mut self, whole: &str) {
+    /// Shows a line that we can't read. What belongs to it has to be shown too, and not with what is above it.
+    fn refuse(&mut self, at: usize, whole: &str) {
+        self.unparsed.push((at, whole.to_owned()));
+        self.last = Last::Nothing;
+    }
+
+    fn take(&mut self, at: usize, whole: &str) {
         let Some(line) = whole.strip_prefix("    ") else {
-            self.unparsed.push(whole.to_owned());
+            self.refuse(at, whole);
             return;
         };
-        match self.part {
-            Part::Advice => {
-                // Only goals that we misread could be here.
-                let is_goal = line.starts_with("goal ") || line.starts_with("by hand ");
-                let to = if is_goal {
-                    &mut self.unparsed
-                } else {
-                    &mut self.details
-                };
-                to.push(line.to_owned());
-            }
-            Part::Contract => {
-                if line.starts_with("-- the goals of ") {
+        match (self.part, goal_start(line)) {
+            (Part::Facts, Some((is_by_hand, text))) => match goal(text) {
+                Some(it) => self.take_goal(is_by_hand, it),
+                None => self.refuse(at, whole),
+            },
+            (Part::Facts, None) => self.take_fact(at, whole, line),
+            // Only goals that we misread could be here.
+            (_, Some(_)) => self.refuse(at, whole),
+            (part, None) => {
+                if part == Part::Contract && line.starts_with("-- the goals of ") {
                     self.part = Part::Facts;
                 }
                 self.details.push(line.to_owned());
             }
-            Part::Facts => self.take_fact(line),
         }
     }
 
-    fn take_fact(&mut self, line: &str) {
+    fn take_fact(&mut self, at: usize, whole: &str, line: &str) {
         if line.starts_with("-- the contract of ") {
             self.part = Part::Contract;
+            self.last = Last::Nothing;
             self.details.push(line.to_owned());
         } else if let Some(given) = line.strip_prefix("given ") {
-            match fact(given) {
-                Some(_) => self.details.push(line.to_owned()),
-                None => self.unparsed.push(line.to_owned()),
+            if fact(given).is_some() {
+                self.last = Last::Nothing;
+                self.details.push(line.to_owned());
+            } else {
+                self.refuse(at, whole);
             }
-            self.last = Last::Nothing;
-        } else if let Some(goal) = line.strip_prefix("goal ").or(line.strip_prefix("by hand ")) {
-            self.take_goal(line, goal);
         } else if let Some(inside) = line.strip_prefix("  ") {
-            self.take_inside(line, inside);
+            self.take_inside(at, whole, inside);
         } else if self.goals.is_empty() {
-            self.unparsed.push(line.to_owned());
+            self.refuse(at, whole);
         } else {
             self.part = Part::Advice;
             self.details.push(line.to_owned());
         }
     }
 
-    fn take_goal(&mut self, line: &str, goal: &str) {
-        let found = goal.split_once(" : ").and_then(|(name, claim)| {
-            let (name, at) = match name.split_once(", line ") {
-                Some((name, at)) => (name, Some(at.parse().ok()?)),
-                None => (name, None),
-            };
-            (!name.is_empty() && !name.contains(' ')).then_some((name, at, claim))
-        });
-        let Some((name, at, claim)) = found else {
-            self.unparsed.push(line.to_owned());
-            return;
+    fn take_goal(&mut self, is_by_hand: bool, (name, line, claim): (&str, Option<usize>, &str)) {
+        // Rattle prints what a goal may use only for those of the function's code.
+        let hypotheses = if is_by_hand {
+            Vec::new()
+        } else {
+            self.unused.clear();
+            self.known.clone()
         };
         self.goals.push(Goal {
             file: self.file.clone(),
             function: self.function.clone(),
             goal: name.to_owned(),
-            line: at,
+            line,
             claim: claim.to_owned(),
-            hypotheses: self.known.clone(),
+            hypotheses,
             hints: Vec::new(),
         });
         self.last = Last::Goal;
-        self.unused.clear();
     }
 
     /// A line of what is known, which is two spaces in.
-    fn take_inside(&mut self, line: &str, inside: &str) {
+    fn take_inside(&mut self, at: usize, whole: &str, inside: &str) {
         if let Some(lost) = inside.strip_prefix("-- no longer known: ") {
-            for name in lost.split(", ") {
-                // Rattle also names those that it never printed, since they say nothing.
-                if let Some(index) = self.known.iter().rposition(|it| it.name == name) {
-                    self.known.remove(index);
-                }
-            }
+            // Rattle also names those that it never printed, since they say nothing.
+            let names = lost.split(' ').map(|it| it.split(',').next());
+            let lost: Vec<_> = names.flatten().collect();
+            self.known.retain(|it| !lost.contains(&it.name.as_str()));
             self.last = Last::Nothing;
         } else if let Some(note) = inside.strip_prefix("-- ") {
             match (&self.last, self.goals.last_mut()) {
                 (Last::Goal, Some(goal)) => goal.hints.push(note.to_owned()),
-                _ => self.details.push(line.to_owned()),
+                _ => self
+                    .details
+                    .push(whole.strip_prefix("    ").unwrap_or(whole).to_owned()),
             }
         } else if inside.starts_with([' ', '|', '}']) {
             // The ways that led here are below the fact that has them.
@@ -364,16 +415,16 @@ impl Reader {
                 (Last::Fact, Some(fact)) => {
                     fact.claim.push('\n');
                     fact.claim.push_str(inside);
-                    self.unused.push(line.to_owned());
+                    self.unused.push((at, whole.to_owned()));
                 }
-                _ => self.unparsed.push(line.to_owned()),
+                _ => self.refuse(at, whole),
             }
         } else if let Some(fact) = fact(inside) {
             self.known.push(fact);
-            self.unused.push(line.to_owned());
+            self.unused.push((at, whole.to_owned()));
             self.last = Last::Fact;
         } else {
-            self.unparsed.push(line.to_owned());
+            self.refuse(at, whole);
         }
     }
 }

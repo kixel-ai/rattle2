@@ -1,0 +1,309 @@
+//! What a peer tells of the tracks of one broadcast.
+
+use std::collections::BTreeMap;
+
+use moq_coding::coding::{DecodeError, Decoder};
+use moq_coding::{Identity, Path, SessionError};
+use moq_lite::{Kind, Listed, Tracks, TracksEvent, Version};
+use session_parts::inbox::Inbox;
+use session_parts::pipe::Pipe;
+use session_parts::talk::Once;
+
+/// The number that starts a Tracks Stream, as [`ControlType`](moq_lite::stream::ControlType) writes it.
+pub const TRACKS: u64 = 8;
+
+/// How much of what a peer lists for one broadcast is kept. A listing that has more is given up.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// The tracks that are there at once.
+    pub tracks: usize,
+    /// The bytes of all of their names.
+    pub bytes: usize,
+}
+
+/// Why a name can't be added.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+enum Refused {
+    /// It is there already.
+    Known,
+    /// There is no room for it.
+    Full,
+}
+
+/// The names of one kind of track.
+#[derive(Drop)]
+struct Names {
+    all: BTreeMap<String, ()>,
+    bytes: usize,
+    ghost counted: { bytes ≡ specs.total all },
+}
+
+impl Names {
+    fn new() -> Names
+        ensures { (result.all ≡ []) × (result.bytes ≡ 0) }
+    {
+        Names { all: BTreeMap::new(), bytes: 0 }
+    }
+
+    fn insert(&mut self, name: &str) -> Result<(), Refused>
+        ensures {
+            result ≡ Ok tt
+            → (length self.new.all ≡ length self.old.all + 1) × (self.new.bytes ≡ self.old.bytes + length name.now)
+        }
+        ensures kept { (error : _) → result ≡ Err error → self.new ≡ self.old }
+    {
+        if self.all.contains_key(name) {
+            return Err(Refused::Known);
+        }
+        let Some(bytes) = self.bytes.checked_add(name.len()) else { return Err(Refused::Full) };
+        self.all.insert(String::from(name), ());
+        self.bytes = bytes;
+        Ok(())
+    }
+
+    /// False if it isn't there.
+    fn remove(&mut self, name: &str) -> bool
+        ensures { (length self.new.all ≤ length self.old.all) × (self.new.bytes ≤ self.old.bytes) }
+    {
+        match self.all.remove_entry(name) {
+            Some((name, ())) => {
+                self.bytes -= name.len();
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+/// The names that are listed, within their limits. Each kind of track has its own.
+#[derive(Drop)]
+struct Known {
+    limits: Limits,
+    tracks: Names,
+    datagrams: Names,
+    ghost few: { length tracks.all + length datagrams.all ≤ limits.tracks },
+    ghost short: { tracks.bytes + datagrams.bytes ≤ limits.bytes },
+}
+
+impl Known {
+    fn new(limits: Limits) -> Known {
+        Known { limits, tracks: Names::new(), datagrams: Names::new() }
+    }
+
+    fn insert(&mut self, kind: Kind, name: &str) -> Result<(), Refused> {
+        let is_full = self.tracks.all.len() >= self.limits.tracks - self.datagrams.all.len()
+            || name.len() > self.limits.bytes - self.tracks.bytes - self.datagrams.bytes;
+        let names = match kind {
+            Kind::Track => &mut self.tracks,
+            Kind::Datagrams => &mut self.datagrams,
+        };
+        if is_full {
+            return Err(if names.all.contains_key(name) { Refused::Known } else { Refused::Full });
+        }
+        names.insert(name)
+    }
+
+    /// False if it isn't there.
+    fn remove(&mut self, kind: Kind, name: &str) -> bool {
+        match kind {
+            Kind::Track => self.tracks.remove(name),
+            Kind::Datagrams => self.datagrams.remove(name),
+        }
+    }
+}
+
+/// What the peer said of its tracks. [`Hearing::name`] says of which.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub enum News {
+    Added(Listed),
+    /// It is there no more, and didn't finish.
+    Removed(Kind),
+    /// It is there no more, as it finished.
+    Finished(Kind),
+    /// That is all for now. What follows are changes.
+    Synced,
+    /// There may be others, and some may be gone, until the next [`News::Synced`].
+    Incomplete,
+    /// The broadcast ended.
+    Ended,
+    /// The peer refused to say, or gave up, with this code.
+    Refused(u32),
+}
+
+/// What reading did.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Heard {
+    /// There is news.
+    News,
+    /// The next message isn't whole yet, or nothing more comes.
+    Nothing,
+    /// More is listed than fits the limits, so it can't go on.
+    Full,
+}
+
+/// How the peer's half ended.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+enum End {
+    Finish,
+    Reset(u32),
+}
+
+/// Our TRACKS and its answer. It has at most one piece of news, and reads no further until that is taken. So an application
+/// that is slow holds back the peer, and nothing piles up here.
+pub struct Hearing {
+    asks: Once,
+    names: Known,
+    synced: bool,
+    news: Option<News>,
+    /// The name of the last track in the news.
+    name: String,
+    end: Option<End>,
+    /// The end was told.
+    is_over: bool,
+}
+
+impl Hearing {
+    /// Asks for the tracks of a broadcast. None if that doesn't fit.
+    pub fn new(pipe: Pipe, version: Version, broadcast: Path, identity: Option<Identity>, limits: Limits) -> Result<Hearing, Pipe>
+        requires { pipe.ends ≡ false }
+    {
+        let mut asks = Once::new(pipe);
+        if !asks.say(Some(TRACKS), &Tracks { broadcast, identity, node: None }, version) {
+            return Err(asks.into_pipe());
+        }
+        Ok(Hearing { asks, names: Known::new(limits), synced: false, news: None, name: String::new(), end: None, is_over: false })
+    }
+
+    pub fn pipe(&self) -> &Pipe {
+        self.asks.pipe()
+    }
+
+    pub fn pipe_mut(&mut self) -> &mut Pipe {
+        self.asks.pipe_mut()
+    }
+
+    pub fn into_pipe(self) -> Pipe {
+        let Hearing { asks, names: _, synced: _, news: _, name: _, end: _, is_over: _ } = self;
+        asks.into_pipe()
+    }
+
+    /// Reads up to the next news, unless there is some already. `resync` says whether both SETUPs allow a TRACKS_INCOMPLETE, or
+    /// none if the peer's didn't come yet. An error ends the session.
+    pub fn hear(&mut self, inbox: &mut Inbox, version: Version, resync: Option<bool>) -> Result<Heard, SessionError>
+        ensures { specs.Follows self.old self.new }
+    {
+        if self.news.is_some() {
+            return Ok(Heard::News);
+        }
+        if self.is_over {
+            return Ok(Heard::Nothing);
+        }
+        let mut r = Decoder::new(inbox.unread(), version.form());
+        let news = match TracksEvent::decode(&mut r, version) {
+            Ok(TracksEvent::Added { name, info }) => match self.names.insert(info.kind(), name) {
+                Ok(()) => {
+                    self.name = String::from(name);
+                    News::Added(info)
+                }
+                Err(Refused::Known) => return Err(SessionError::ProtocolViolation),
+                Err(Refused::Full) => return Ok(Heard::Full),
+            },
+            Ok(TracksEvent::Removed { kind, name }) => {
+                self.lose(kind, name)?;
+                News::Removed(kind)
+            }
+            Ok(TracksEvent::Finished { kind, name }) => {
+                self.lose(kind, name)?;
+                News::Finished(kind)
+            }
+            Ok(TracksEvent::Synced) => {
+                if self.synced {
+                    return Err(SessionError::ProtocolViolation);
+                }
+                self.synced = true;
+                News::Synced
+            }
+            Ok(TracksEvent::Incomplete) => {
+                match resync {
+                    Some(true) if self.synced => {}
+                    // Whether it may say so is in its SETUP.
+                    None if self.synced => return Ok(Heard::Nothing),
+                    _ => return Err(SessionError::ProtocolViolation),
+                }
+                self.synced = false;
+                News::Incomplete
+            }
+            Err(DecodeError::Short) => return self.conclude(inbox.is_empty()),
+            Err(_) => return Err(SessionError::ProtocolViolation),
+        };
+        let count = r.position();
+        inbox.skip(count);
+        self.news = Some(news);
+        Ok(Heard::News)
+    }
+
+    fn lose(&mut self, kind: Kind, name: &str) -> Result<(), SessionError>
+        ensures { self.new ≡ record self.old { names = self.new.names; name = self.new.name } }
+    {
+        if !self.names.remove(kind, name) {
+            return Err(SessionError::ProtocolViolation);
+        }
+        self.name = String::from(name);
+        Ok(())
+    }
+
+    /// Nothing more can be read, so what ended the stream is the news.
+    fn conclude(&mut self, is_empty: bool) -> Result<Heard, SessionError>
+        requires { (self.old.news ≡ None) × (self.old.is_over ≡ false) }
+        ensures { specs.Follows self.old self.new }
+    {
+        let news = match self.end {
+            None => return Ok(Heard::Nothing),
+            // It ended within a message.
+            Some(End::Finish) if !is_empty => return Err(SessionError::ProtocolViolation),
+            Some(End::Finish) => News::Ended,
+            Some(End::Reset(code)) => News::Refused(code),
+        };
+        self.news = Some(news);
+        self.is_over = true;
+        Ok(Heard::News)
+    }
+
+    /// The peer finished its half: once all of it is read, the broadcast ended. Ours has nothing more to say either.
+    pub fn finish(&mut self) {
+        if self.end.is_none() {
+            self.end = Some(End::Finish);
+        }
+        if self.asks.is_said() {
+            self.asks.finish();
+        }
+    }
+
+    /// The peer reset its half, or it was given up here. Nothing more may be in the inbox.
+    pub fn reset(&mut self, code: u32) {
+        if self.end.is_none() {
+            self.end = Some(End::Reset(code));
+        }
+    }
+
+    /// Takes the news.
+    pub fn take(&mut self) -> Option<News>
+        ensures { (result ≡ self.old.news) × (self.new ≡ record self.old { news = None }) }
+    {
+        self.news.take()
+    }
+
+    pub fn has_news(&self) -> bool {
+        self.news.is_some()
+    }
+
+    /// Whether the last news was taken.
+    pub fn is_over(&self) -> bool {
+        self.is_over && self.news.is_none()
+    }
+
+    /// The name of the track that the news was of.
+    pub fn name(&self) -> &str {
+        self.name.as_str()
+    }
+}

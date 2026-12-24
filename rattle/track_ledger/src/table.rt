@@ -82,7 +82,9 @@ impl<T> Table<T> {
 
     #[inline]
     #[total]
-    pub fn get(&self, id: Id) -> Option<&T> {
+    pub fn get(&self, id: Id) -> Option<&T>
+        ensures { elim result [ Some it ↦ Some it.now | None ↦ None ] ≡ specs.value_at self.now.places id }
+    {
         match self.places.get(id.slot as usize) {
             Some(Some(place)) => if place.serial == id.serial { Some(&place.value) } else { None },
             _ => None,

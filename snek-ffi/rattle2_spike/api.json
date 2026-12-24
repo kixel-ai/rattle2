@@ -31,7 +31,7 @@
       "no_block": false,
       "loans": [
         {
-          "lenders": [],
+          "lender": null,
           "strict": false
         }
       ],

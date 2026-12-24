@@ -1,0 +1,5 @@
+deps = ["kio"]
+
+# What it is a port of.
+[oracle.files."moq.origin"]
+"rs/moq-net/src/model/front.rs" = "d7af77f895b251afd94077a758153a54798e0aac"

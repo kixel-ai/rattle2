@@ -4,6 +4,7 @@
 use super::driver::Driver;
 use super::port::{Endpoint, Reader, SAYS_END, Step, Track, VERSION, endpoint};
 use moq_net::frame::Frame;
+use moq_net::session::Limits;
 use moq_net::transport::memory;
 use moq_net::{Client, Server, Session, Version, origin, track};
 use std::future::poll_fn;
@@ -71,6 +72,17 @@ pub async fn link(
     room: usize,
     endpoint: Endpoint,
 ) -> (Session, Driver) {
+    limited(theirs, is_client, room, endpoint, Limits::default()).await
+}
+
+/// The same with limits on what our end may have there.
+pub async fn limited(
+    theirs: Theirs<'_>,
+    is_client: bool,
+    room: usize,
+    endpoint: Endpoint,
+    limits: Limits,
+) -> (Session, Driver) {
     let version: Version = VERSION.parse().unwrap();
     let mut config = memory::Config::default();
     config.protocol = Some(version.alpn().to_string());
@@ -80,7 +92,9 @@ pub async fn link(
     let now = kio::clock::now();
     let connecting = async {
         if is_client {
-            let mut client = Client::new().with_versions(version.into());
+            let mut client = Client::new()
+                .with_versions(version.into())
+                .with_limits(limits);
             if let Some(it) = theirs.publish {
                 client = client.with_publisher(it.consume());
             }
@@ -89,7 +103,9 @@ pub async fn link(
             }
             client.connect(now, transport).await.unwrap()
         } else {
-            let mut server = Server::new().with_versions(version.into());
+            let mut server = Server::new()
+                .with_versions(version.into())
+                .with_limits(limits);
             if let Some(it) = theirs.publish {
                 server = server.with_publisher(it.consume());
             }

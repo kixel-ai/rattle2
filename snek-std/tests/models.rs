@@ -15,7 +15,3 @@
 mod borrow;
 #[path = "models/lend.rs"]
 mod lend;
-#[path = "models/reclaim.rs"]
-mod reclaim;
-#[path = "models/thread.rs"]
-mod thread;

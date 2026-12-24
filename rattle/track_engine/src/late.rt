@@ -35,7 +35,7 @@ impl Engine {
     }
 
     #[total]
-    fn judge(&self, it: &Track, key: u64, closes: Option<u64>, end: u64, budget: Moment) -> Option<Moment> {
+    pub(crate) fn judge(&self, it: &Track, key: u64, closes: Option<u64>, end: u64, budget: Moment) -> Option<Moment> {
         let Some(passed) = it.came.passed(key, end) else { return Some(Moment::never()) };
         let mut until = Moment { wall: passed.saturating_add(budget.wall), media: u64::MAX };
         if until.wall <= self.now {

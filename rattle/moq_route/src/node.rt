@@ -123,7 +123,7 @@ pub enum Msg {
     Claims { origin: NodeName, changes: Vec<Changed>, floor: u64 },
     /// A session closed, whose far end was at `far`.
     Dead { hop: Hop, far: NodeName },
-    /// The node sent GOAWAY.
+    /// The node sent GOAWAY, as older relays say. It is only checked.
     Drain { node: NodeName },
     /// Claims of the sender's own, on a session that has no routes.
     Announce { changes: Vec<Changed> },
@@ -548,7 +548,7 @@ impl Node {
     }
 
     /// Where a request of the session `tag` goes, which may name the node to ask.
-    pub fn forward(&self, tag: u64, named: Option<NodeName>, broadcast: &Broadcast) -> Result<Forward, Refused> {
+    pub fn forward(&mut self, tag: u64, named: Option<NodeName>, broadcast: &Broadcast) -> Result<Forward, Refused> {
         let named = match named {
             Some(named) => Some(named.rule()?),
             None => None,
@@ -562,12 +562,12 @@ impl Node {
     }
 
     /// Whether a request for the broadcast has to wait.
-    pub fn blocks(&self, broadcast: &Broadcast) -> Result<bool, Refused> {
+    pub fn blocks(&mut self, broadcast: &Broadcast) -> Result<bool, Refused> {
         Ok(self.node.blocks(&broadcast.rule()?))
     }
 
     /// Whether a request of the session `tag` for the broadcast has to wait.
-    pub fn blocks_for(&self, tag: u64, broadcast: &Broadcast) -> Result<bool, Refused> {
+    pub fn blocks_for(&mut self, tag: u64, broadcast: &Broadcast) -> Result<bool, Refused> {
         Ok(self.node.blocks_for(tag, &broadcast.rule()?))
     }
 
@@ -579,6 +579,12 @@ impl Node {
     /// The next message for the peer. One that reads slowly gets fewer, and never falls further behind.
     pub fn wire(&mut self, key: u64) -> Option<Msg> {
         Some(Msg::read(&self.node.wire(key)?))
+    }
+
+    /// How many claims the peer was told at prefixes inside them, once for each prefix. Limit it: the peer can ask for many
+    /// prefixes inside many claims.
+    pub fn presented(&self, key: u64) -> usize {
+        self.node.presented(key)
     }
 
     /// The next change to what the session serves into the origin.

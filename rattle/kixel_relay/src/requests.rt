@@ -7,7 +7,8 @@ use kixel_route::claim::{ClaimOrder, claim_order, precedence, precedence_at};
 use kixel_route::offer::order;
 use kixel_route::{Broadcast, Claim, Key, Next, NodeName, Offer, Order, Precedence};
 
-use crate::peer::Holder;
+use crate::copies::Holder;
+use crate::index::covering;
 use crate::router::{Router, Way};
 
 /// The filings a request resolves against, each with the precedence a claim there needs to serve it.
@@ -19,13 +20,6 @@ pub struct Taken<'a> {
     pub key: ClaimOrder,
     pub from: &'a Path,
     pub claim: &'a Claim,
-}
-
-/// The paths at or above `path`, the deepest first.
-fn covering(path: &Path) -> Vec<Path> {
-    let mut all = path.ancestors();
-    all.reverse();
-    all
 }
 
 /// How many segments deeper `path` is than `from`, which covers it.
@@ -102,10 +96,16 @@ impl Router {
     /// leaves this node, stays short of the longest path, as [`Claim::exported`] requires.
     pub(crate) fn tellable(&self, peer: Key, origin: NodeName, broadcast: &Broadcast) -> bool {
         let fits = match self.known_claim(origin, broadcast) {
-            Some(claim) => claim.fits(self.me().relay, self.forwards),
+            Some(claim) => claim.fits(self.me().relay, self.stamps(origin, claim)),
             None => true,
         };
         fits && self.admits(peer, origin, broadcast)
+    }
+
+    /// Whether this node names itself in the chain of `origin`'s `claim` as it tells it across a grant. Its own names it
+    /// already where it entered this routing domain.
+    pub(crate) fn stamps(&self, origin: NodeName, claim: &Claim) -> bool {
+        self.forwards && !(self.is_self(origin) && claim.names(self.me().relay))
     }
 
     /// The [`Router::tier`] of a request for `broadcast`, whose filings are the paths at or above its own.

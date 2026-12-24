@@ -31,6 +31,24 @@ def push():
 
 
 push()
+
+
+def box(kind, *parts):
+    body = b"".join(it if isinstance(it, bytes) else it.to_bytes(4) for it in parts)
+    return (8 + len(body)).to_bytes(4) + kind + body
+
+
+def moof(offset):
+    run = box(b"trun", 0x701, 1, offset, 3000, SIZE, 0x0200_0000)
+    return box(b"moof", box(b"mfhd", 0, 1), box(b"traf", box(b"tfhd", 0x02_0000, 1), box(b"tfdt", 0, 90_000), run))
+
+
+fragment = moof(len(moof(0)) + 8) + box(b"mdat", payload)
+unit = b"\0\0\0\1\x65" + payload[5:]
+scale = moq.MuxTimescale.new(90_000)
+video = moq.MuxTrack.new(scale, True, moq.MuxDefaults.new(0, 0, 0))
+claims = moq.AuthClaims(root="customer/room", publish=["camera"], subscribe=[""])
+assert len(moq.mux_fragment_frames(fragment, None, video)) == len(moq.mux_annexb_units(unit, True).all) == 1
 operations = {
     "read GROUP": lambda: moq.read(LITE07, moq.Kind.GROUP, group_bytes),
     "write GROUP": lambda: moq.write(LITE07, group),
@@ -39,6 +57,10 @@ operations = {
     "push frame": push,
     "read frame": lambda: cache.chunk(newest, 0),
     "read frame, copied": lambda: bytes(cache.chunk(newest, 0)),
+    "read fragment": lambda: moq.mux_fragment_frames(fragment, None, video),
+    "find unit": lambda: moq.mux_annexb_units(unit, True),
+    "rescale time": lambda: moq.MuxTimestamp.new(90_000, scale).ticks(scale),
+    "authorize path": lambda: claims.authorize("customer/room"),
 }
 for name, run in operations.items():
     if is_counting:

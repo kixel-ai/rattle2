@@ -24,6 +24,11 @@ BUGS = {
          "prefix-impl-Prefixes-covers", "loop-prefix-preserved", "claims"),
     ],
     "moq_auth": [
+        # A language without Rust's types gets what a session may subscribe to as what it may publish.
+        ("decide.rt", "Permissions { publish: texts(&it.publish), subscribe: texts(&it.subscribe) }",
+         "Permissions { publish: texts(&it.subscribe), subscribe: texts(&it.subscribe) }", "decide-permissions", "returns", "claims"),
+        # A scope that can't be read allows everything. moq-auth has no such scope, so nothing recorded shows it.
+        ("decide.rt", "            _ => false,", "            _ => true,", "decide-impl-Scope-allows", "returns-clause-publish", None),
         # What a key may publish is what its tokens may subscribe to.
         ("claims.rt", "&& covers(&self.subscribe, &self.root,", "&& covers(&self.publish, &self.root,",
          "claims-impl-Scope-allows", "returns-clause-subscribe", "claims"),
@@ -68,6 +73,8 @@ BUGS = {
 
 # The same, of what no contract speaks, so Rattle proves it.
 UNSEEN = [
+    # Signs a token whose root only a verifier takes.
+    ("moq_auth", "decide.rt", "path::signable(root).map_err(because)", "path::validate(root).map_err(because)", "text"),
     # A key is minted for a root that no session can dial.
     ("moq_auth", "path.rt", "if root.ends_with('/') || root.contains(\"//\") {", "if root.ends_with('/') {", "text"),
     # A tier may break a metrics label.

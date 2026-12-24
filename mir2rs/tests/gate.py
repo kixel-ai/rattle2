@@ -41,7 +41,7 @@ IS_ARM = platform.machine() == "aarch64"
 # These have tests that no generated crate is in, which `quest.toml` runs by themselves.
 TOOLS = {"migrate", "mir2rs", "parity", "rattle-native", "snek"}
 # Their tests are in other languages.
-BINDINGS = {"rattle2-moq", "rattle2-spike"}
+BINDINGS = {"rattle2-spike"}
 # Rattle proved it only for x86-64, and `mir2rs` refuses it on 32 bits.
 WIDE = "spike"
 VECTORS = {"boundary", "h264_transform", "wire_simd"}
@@ -344,7 +344,7 @@ class Workspace:
             for it in self.files
             if (it.startswith(f"{mir}/") and os.path.basename(it) not in translated)
             or (os.path.dirname(it) == folder and it.endswith((".txt", ".s16le")))
-            or it == f"{folder}/src/cases.rt"
+            or it in (f"{folder}/src/cases.rt", f"{folder}/src/leases.rt")
         }
 
     def hash(self, file):

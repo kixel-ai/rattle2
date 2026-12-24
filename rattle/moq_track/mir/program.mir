@@ -2519,6 +2519,41 @@ fn "moq_track::edge::impl-Drop-for-Engine::drop"(_0: non_null) -> unit {
     return 0:unit
 }
 
+fn "track_parts::ledger::Ledger::impl-Drop::drop"(_0: non_null) -> unit {
+    hint inline
+    term t0 = track_parts::ledger::Ledger
+    term t1 = track_parts::ledger::Entry
+    term t2 = alloc::alloc::Global
+    term t3 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t4 = alloc::vec::Vec<t1, t2, t3>
+    term t5 = u32
+    term t6 = alloc::vec::Vec<t5, t2, t3>
+    term t7 = u64
+    term t8 = alloc::vec::Vec<t7, t2, t3>
+    term t9 = impl "core::ops::impl-Drop-for-T"<t1>
+    term t10 = impl "core::ops::impl-Drop-for-T"<t2>
+    term t11 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t1, t2, t9, t3, t10>
+    term t12 = impl "core::ops::impl-Drop-for-T"<t5>
+    term t13 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t5, t2, t12, t3, t10>
+    term t14 = impl "core::ops::impl-Drop-for-T"<t7>
+    term t15 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t7, t2, t14, t3, t10>
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    _1 = address_of *(_0: t0).0.0
+    _5 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t1, t2, t9, t3, t10>(_1)
+    _1 = address_of *(_0: t0).0.1
+    _5 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t5, t2, t12, t3, t10>(_1)
+    _1 = address_of *(_0: t0).0.2
+    _5 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t7, t2, t14, t3, t10>(_1)
+    return 0:unit
+}
+
 fn "moq_track::edge::impl-Engine::it_mut"(_0: non_null) -> t1 {
     hint inline_always
     term t0 = non_null
@@ -11106,41 +11141,6 @@ fn "slab::store::StreamSlab::impl-Drop::drop"(_0: non_null) -> unit {
     _5 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t1, t2, t7, t3, t8>(_1)
     _1 = address_of *(_0: t0).0.1
     _5 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t5, t2, t10, t3, t8>(_1)
-    return 0:unit
-}
-
-fn "track_parts::ledger::Ledger::impl-Drop::drop"(_0: non_null) -> unit {
-    hint inline
-    term t0 = track_parts::ledger::Ledger
-    term t1 = track_parts::ledger::Entry
-    term t2 = alloc::alloc::Global
-    term t3 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t4 = alloc::vec::Vec<t1, t2, t3>
-    term t5 = u32
-    term t6 = alloc::vec::Vec<t5, t2, t3>
-    term t7 = u64
-    term t8 = alloc::vec::Vec<t7, t2, t3>
-    term t9 = impl "core::ops::impl-Drop-for-T"<t1>
-    term t10 = impl "core::ops::impl-Drop-for-T"<t2>
-    term t11 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t1, t2, t9, t3, t10>
-    term t12 = impl "core::ops::impl-Drop-for-T"<t5>
-    term t13 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t5, t2, t12, t3, t10>
-    term t14 = impl "core::ops::impl-Drop-for-T"<t7>
-    term t15 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t7, t2, t14, t3, t10>
-    let _1: non_null
-    let _2: non_null
-    let _3: usize
-    let _4: u32
-    let _5: unit
-    let _6: raw_pointer
-    let _7: non_null
-    let _8: non_null
-    _1 = address_of *(_0: t0).0.0
-    _5 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t1, t2, t9, t3, t10>(_1)
-    _1 = address_of *(_0: t0).0.1
-    _5 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t5, t2, t12, t3, t10>(_1)
-    _1 = address_of *(_0: t0).0.2
-    _5 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t7, t2, t14, t3, t10>(_1)
     return 0:unit
 }
 
@@ -61759,6 +61759,23 @@ type core::slice::iter::Iter<t0> {
     variant(t1, usize)
 }
 
+type track_parts::ledger::Ledger {
+    term t0 = track_parts::ledger::Entry
+    term t1 = alloc::alloc::Global
+    term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t3 = alloc::vec::Vec<t0, t1, t2>
+    term t4 = u32
+    term t5 = alloc::vec::Vec<t4, t1, t2>
+    term t6 = u64
+    term t7 = alloc::vec::Vec<t6, t1, t2>
+    variant(t3, t5, t7, u64, u64, u128, u64)
+}
+
+type track_parts::ledger::Entry {
+    variant(u64, u32, u32, u32, u64, bool)
+    order [0, 4, 1, 2, 3, 5]
+}
+
 type moq_track::parts::Cached {
     term t0 = track_parts::group::Group
     term t1 = track_parts::ledger::Bill
@@ -61875,18 +61892,6 @@ type track_parts::ledger::Bill {
     variant(u32)
 }
 
-type track_parts::ledger::Ledger {
-    term t0 = track_parts::ledger::Entry
-    term t1 = alloc::alloc::Global
-    term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t3 = alloc::vec::Vec<t0, t1, t2>
-    term t4 = u32
-    term t5 = alloc::vec::Vec<t4, t1, t2>
-    term t6 = u64
-    term t7 = alloc::vec::Vec<t6, t1, t2>
-    variant(t3, t5, t7, u64, u64, u128, u64)
-}
-
 type moq_track::parts::Pinned {
     term t0 = track_parts::table::Id
     term t1 = alloc::alloc::Global
@@ -61908,11 +61913,6 @@ type alloc::vec::Header<t0> {
 type core::slice::MutSlice<t0> {
     term t1 = non_null
     variant(non_null, usize)
-}
-
-type track_parts::ledger::Entry {
-    variant(u64, u32, u32, u32, u64, bool)
-    order [0, 4, 1, 2, 3, 5]
 }
 
 type moq_track::parts::Parked {

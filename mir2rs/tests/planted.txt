@@ -89,6 +89,8 @@ owned-send | owned-send | boundary | owned | debug | as Rattle has them
 owned-sync | owned-sync | boundary | owned | debug | as Rattle has them
 enum-variant | enum-variant | boundary | crossing | debug | unreachable_unchecked
 wire-variant | enum-variant | moq_wire | moq values_cross | debug | unreachable_unchecked
+auth-variant | variant-swap | rattle2-moq | recorded | debug | left == right
+enum-number | enum-number | boundary | crossing | debug | left == right
 enum-field | enum-field | boundary | crossing a_vec_crosses | debug | misaligned pointer
 enum-invariant | enum-invariant | mir2rs | refuse | debug | real_types_that_safe_rust_cannot_have
 enum-drop | enum-drop | mir2rs | refuse | debug | real_types_that_safe_rust_cannot_have
@@ -131,6 +133,13 @@ stand-in-room | stand-in-room | boundary | values | debug | left == right
 own-allocator | own-allocator | mir2rs | runs | debug | a_program_can_have_its_own_allocator
 other-allocator | other-allocator | mir2rs | refuse | debug | references_to_what_rust_lays_out_itself
 other-trait | other-trait | mir2rs | runs | debug | is of another trait
+name-order | name-order | mir2rs | names | debug | parameters_have_their_names
+name-plain | name-plain | mir2rs | names | debug | parameters_have_their_names
+doc-code | doc-code | mir2rs | names | debug | docs_go_with_their_items
+crate-stand-in | crate-stand-in | mir2rs | names | debug | types_of_other_crates_without_a_rule
+crate-alias | crate-alias | mir2rs | names | debug | types_of_other_crates_without_a_rule
+crate-names | crate-names | mir2rs | names | debug | two_types_of_one_name
+crate-derives | crate-derives | mir2rs | refuse | debug | what_a_type_derives
 long-name | long-name | mir2rs | runs | debug | the names are too long
 fold-names | fold-names | mir2rs | runs | debug | only_what_does_the_same_is_there_once
 fold-callees | fold-callees | boundary | interpreter | debug | SIGABRT

@@ -9,6 +9,7 @@
 - **Node:** port `ffi/node`, which calls Rust directly.
 - **React Native:** rust2 [dropped it](https://github.com/kixel-ai/rust2/pull/1597). Take `ffi/src/jsi.rs`, `ffi/runtime/rt.jsi.hpp`, `ffi/runtime/rt.rn.ts` and the host in `ffi/tests/rn_host.cpp` from [`54aca9e5`](https://github.com/kixel-ai/rust2/tree/54aca9e513c75d4eb2a312d1981ba06377789cd5/ffi), and bring them up to the core's `Api`.
 - **One API:** write the `.d.ts` once from the `Api`, for both of these and for `mir2js`. A `u64` is a number up to 2^53 and an object above, as in rust2's `int.ts`, and never a `bigint`. Whichever of this and [the `mir2js` spike](/quest/m14/mir2js-core-spike.md) lands first writes it, and the other uses it.
+- **No silent conversion:** by [the rule in m13](/quest/m13/README.md), a `String` or a `Vec` is a type of the shared runtime, with explicit calls to a `string` or a `Uint8Array`. Its names are those of `snek js`'s standard library.
 - Where the two can't be the same, the types say so. Native code has handles to close, and plain TypeScript has none.
 
 **Checks**

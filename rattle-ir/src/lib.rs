@@ -6,6 +6,7 @@
 //! - [`proof`] finds both texts for a crate's folder, and refuses those of two proofs.
 //! - [`parse`] reads the MIR to the [`syntax`].
 //! - [`types`] fills in every generic argument, and [`layout`] says where a type's parts lie in memory.
+//! - [`arms`] says which arms of a `with_witness` can be reached.
 //! - [`interface`] reads the public items, and [`surface`] the types in their signatures.
 
 #![cfg_attr(
@@ -16,6 +17,7 @@
 #[macro_use]
 pub mod planted;
 
+pub mod arms;
 pub mod interface;
 pub mod layout;
 pub mod parse;

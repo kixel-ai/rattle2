@@ -7,7 +7,7 @@ from Rattle.track_parts.crate.given use
     timeline-impl-Timeline-expire-given, timeline-impl-Timeline-finish-given, timeline-impl-Timeline-fold_old-given, timeline-impl-Timeline-seek-given,
     timeline-impl-Timeline-wake_late-given
 from Rattle.track_parts.crate.proofs.Owing use OutTo
-from Rattle.track_parts.specs use AllAfter, GapsBelow, KeysBelow, KeysFrom, KeysOutside, Past, SameWait, Weighed, size, wakers
+from Rattle.track_parts.specs use AllAfter, Framed, GapsBelow, KeysBelow, KeysFrom, KeysOutside, Past, SameWait, Weighed, size, wakers
 from Rattle.track_parts.crate.proofs.Spans use QuietTo
 from Rattle.track_parts.types use owed-Moment
 from RattleGenerated.Prelude use None, [], drop, length, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
@@ -54,6 +54,7 @@ abbrev pub group-move_all {𝓁} : group-move_all-given {𝓁, _}
 group-move_all = record {
   chunks = λ now. record {
     size : (n : ℕ) → size (drop n now.chunks.old) ≡ size (drop n now.args.chunks.old);
+    framed : (owed : ℕ) → Framed owed now.args.chunks.old → Framed owed now.chunks.old;
     long : length now.chunks.old ≡ length now.args.chunks.old;
     out : OutTo now.at now.chunks.old;
   };

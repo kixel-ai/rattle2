@@ -21,6 +21,7 @@ from Rattle.track_parts.crate.needs use
     group-impl-Group-write-invariant_of-self-goal,
     group-impl-Group-write-overflow_add-unread-goal,
     group-move_all-chunks-preserved-goal,
+    group-move_all-returns-clause-framed-goal,
     group-move_all-returns-clause-keeps-goal,
     group-move_all-returns-clause-out-goal,
     owed-settle_all-owed-preserved-goal,
@@ -31,7 +32,7 @@ from Rattle.track_parts.crate.needs use
     tail-impl-Tail-cancel-invariant_of-self-goal,
     tail-impl-Tail-park-invariant_of-self-goal
 from Rattle.track_parts.crate.proofs.Owing use
-    all_in_push, all_in_removed, can_move_first, can_move_more, none_last, none_there, none_woken, one_woken, out_all, out_set, size_first,
+    all_in_push, all_in_removed, can_move_first, can_move_more, framed_push, framed_rest, framed_set, none_last, none_there, none_woken, one_woken, out_all, out_set, size_first,
     size_left, size_left_at, size_left_first, size_left_push, size_left_set, size_popped, size_push, wakers_popped
 from Rattle.core.specs.Sequences.Slice use GetsOr, LendsAt
 from Rattle.track_parts.specs use AllFor, AllFrom, AllIn, CanMove, size, wakers
@@ -125,6 +126,7 @@ group-impl-Group-park-invariant_of-self known =
     let held = known.ranges.self-invariant in
     rw known.push.ensures.value (record {
       counted = held.counted;
+      framed = held.framed;
       weighed = held.weighed;
       parked = all_in_push group.end group.end group.waiters _ held.parked omega omega;
       settled = λ ended. absurd (grind only (ended, known.if-not-grows.is));
@@ -138,6 +140,7 @@ group-impl-Group-cancel-invariant_of-self known =
     let held = known.ranges.self-invariant in
     record {
       counted = held.counted;
+      framed = held.framed;
       weighed = held.weighed;
       parked = known.cancel.ensures.keeps known.args.self.old.end known.args.self.old.end held.parked;
       settled = λ ended. is_nil known.borrow-cancel.new
@@ -168,6 +171,7 @@ group-impl-Group-pop-invariant_of-self-then-is_head known =
         ] in
     rw (known.push_back.ensures.value, known.pop_front-chunk.ensures.rest) (record {
       counted = omega (first.1, held.counted);
+      framed = framed_rest group.owed group.chunks held.framed;
       weighed = omega (first.0, size_push group.head one, held.weighed);
       parked = held.parked;
       settled = held.settled;
@@ -206,6 +210,7 @@ group-impl-Group-drop_head-invariant_of-self known =
       (sym known.pop_back.ensures.last ∙ known.in-None.is) known.pop_back.ensures.rest in
     record {
       counted = start.counted;
+      framed = start.framed;
       weighed = omega (held.weighed.1, ap size none.0, ap size none.1, ap size held.chunks);
       parked = start.parked;
       settled = start.settled;
@@ -224,14 +229,19 @@ group-impl-Group-write-invariant_of-self known =
     let held = known.ranges-returned-self.self-invariant in
     let group = known.borrow-wake-2.new in
     rw known.push_back.ensures.value (record {
-      counted = omega (held.counted, length-append group.chunks [ record { place = _; len = _; last = known.after-if-last.last; timed = _; time = _ } ]);
+      counted = omega (held.counted, length-append group.chunks [ record { place = _; len = _; left = known.left.result; timed = _; time = _ } ]);
+      framed = framed_push group.owed group.chunks (record { place = _; len = _; left = known.left.result; timed = _; time = _ })
+        held.framed (grind only (known.takes.ensures.value, known.if-not-takes.is, known.checked_add-whole.ensures.value,
+          known.in_ok-whole.is, known.len.ensures.value, known.len-count.ensures.value,
+          ap (λ (it : group-Group). it.owed) known.wake.ensures.same, known.place-piece.ensures.value, known.in_ok-piece.is,
+          known.left.is));
       weighed = omega (held.weighed, known.len-count.ensures.value,
-        size_push group.chunks (record { place = _; len = _; last = known.after-if-last.last; timed = _; time = _ }));
+        size_push group.chunks (record { place = _; len = _; left = known.left.result; timed = _; time = _ }));
       parked = subst (AllFor (group.end + 1)) (sym known.wake.ensures.none) tt;
       settled = λ _. known.wake.ensures.none;
       read = omega held.read;
       left = omega (held.left, size_left_push (group.taken - group.base) group.chunks
-        (record { place = _; len = _; last = known.after-if-last.last; timed = _; time = _ }) (omega (held.read, held.counted)));
+        (record { place = _; len = _; left = known.left.result; timed = _; time = _ }) (omega (held.read, held.counted)));
       paced = can_move_more group.base group.taken group.end group.grows group.writer held.paced;
     })
 
@@ -257,6 +267,9 @@ group-move_all-chunks-preserved known =
           size = λ n. size_left_set n all known.chunks.at one.old one.new it.1.0
               (ap (λ (it : group-Chunk). it.len) way.move_out.ensures.keeps)
             ∙ held.size n;
+          framed = λ owed all_framed. framed_set owed known.chunks.at all one.old one.new it.1.0
+              (ap (λ (it : group-Chunk). it.len) way.move_out.ensures.keeps)
+              (ap (λ (it : group-Chunk). it.left) way.move_out.ensures.keeps) (held.framed owed all_framed);
           long = length-set all known.chunks.at one.new ∙ held.long;
           out = out_set known.chunks.at all one.new held.out way.move_out.ensures.out;
         })
@@ -276,6 +289,9 @@ pub group-move_all-returns-clause-keeps {𝓁} : group-move_all-returns-clause-k
 group-move_all-returns-clause-keeps known =
     rw known.end-chunks (known.chunks.invariant.long, known.chunks.invariant.size)
 
+pub group-move_all-returns-clause-framed {𝓁} : group-move_all-returns-clause-framed-goal {𝓁}
+group-move_all-returns-clause-framed known = rw known.end-chunks known.chunks.invariant.framed
+
 pub group-impl-Group-move_out-invariant_of-self {𝓁} : group-impl-Group-move_out-invariant_of-self-goal {𝓁}
 group-impl-Group-move_out-invariant_of-self known =
     let held = known.ranges.self-invariant in
@@ -283,6 +299,7 @@ group-impl-Group-move_out-invariant_of-self known =
     let chunks = known.move_all-2.ensures.keeps in
     record {
       counted = omega (held.counted, chunks.0);
+      framed = known.move_all-2.ensures.framed group.owed held.framed;
       weighed = omega (held.weighed, chunks.1 0, known.move_all.ensures.keeps.1 0);
       parked = held.parked;
       settled = held.settled;
@@ -319,6 +336,7 @@ group-impl-Group-take-invariant_of-self known =
           grind only (known.checked_sub-index.ensures.value, known.in_ok-index.is) in
         rw (way.self-is, way.release_writer.ensures.none) (record {
           counted = held.counted;
+          framed = held.framed;
           weighed = held.weighed;
           parked = held.parked;
           settled = held.settled;

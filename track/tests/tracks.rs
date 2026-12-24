@@ -71,10 +71,7 @@ fn open(config: Config) -> (Tracks, Track) {
 fn publish(tracks: &mut Tracks, track: Track, key: u64, bytes: &[u8]) {
     let mut commands = tracks.commands();
     let group = commands.begin(track, key).expect("room");
-    assert!(matches!(
-        commands.write(group, bytes, true),
-        Some(Taken::All)
-    ));
+    assert!(matches!(commands.write(group, bytes, 0), Some(Taken::All)));
     assert!(commands.finish(group));
 }
 
@@ -95,12 +92,12 @@ fn all_that_can_happen_wakes() {
     let group = tracks.commands().begin(track, 0).expect("room");
     check(&mut tracks, &[Step::Group(0)]);
     // One chunk of a frame, and then the rest.
-    tracks.commands().write(group, b"ab", false);
-    let (len, last) = (2, false);
-    check(&mut tracks, &[Step::Chunk { len, last }]);
-    tracks.commands().write(group, b"c", true);
-    let (len, last) = (1, true);
-    check(&mut tracks, &[Step::Chunk { len, last }]);
+    tracks.commands().write(group, b"ab", 1);
+    let (len, left) = (2, 1);
+    check(&mut tracks, &[Step::Chunk { len, left }]);
+    tracks.commands().write(group, b"c", 0);
+    let (len, left) = (1, 0);
+    check(&mut tracks, &[Step::Chunk { len, left }]);
     tracks.commands().finish(group);
     check(&mut tracks, &[Step::Finished(0)]);
     tracks.commands().finish_track(track);
@@ -113,9 +110,9 @@ fn all_that_came_of_a_cut_group_is_read() {
     let (mut tracks, track) = open(Config::new(1 << 20));
     let group = tracks.commands().begin(track, 0).expect("room");
     let mut viewer = Viewer::new(&mut tracks, track, None, u64::MAX);
-    tracks.commands().write(group, b"front", true);
-    let (len, last) = (5, true);
-    let came = [Step::Group(0), Step::Chunk { len, last }];
+    tracks.commands().write(group, b"front", 0);
+    let (len, left) = (5, 0);
+    let came = [Step::Group(0), Step::Chunk { len, left }];
     assert_eq!(viewer.read(&mut tracks), came);
     assert!(tracks.commands().cut(group));
     assert!(viewer.is_woken());
@@ -125,7 +122,7 @@ fn all_that_came_of_a_cut_group_is_read() {
     assert_eq!(all, [came[0], came[1], Step::Cut(0)]);
     // One that ended is still whole.
     let group = tracks.commands().begin(track, 1).expect("room");
-    tracks.commands().write(group, b"all", true);
+    tracks.commands().write(group, b"all", 0);
     assert!(tracks.commands().finish(group));
     tracks.commands().cut(group);
     assert_eq!(viewer.read(&mut tracks).last(), Some(&Step::Finished(1)));
@@ -221,8 +218,8 @@ fn an_evicted_group_is_asked_for_once() {
     publish(&mut tracks, track, 0, b"again");
     for viewer in &mut viewers {
         assert!(viewer.is_woken());
-        let (len, last) = (5, true);
-        assert_eq!(viewer.poll(&mut tracks), Some(Step::Chunk { len, last }));
+        let (len, left) = (5, 0);
+        assert_eq!(viewer.poll(&mut tracks), Some(Step::Chunk { len, left }));
         assert_eq!(tracks.bytes(&viewer.reader), Some(&b"again"[..]));
     }
 }
@@ -260,8 +257,10 @@ fn never_costs_more_than_its_limit() {
         let Some(group) = commands.begin(track, key) else {
             continue;
         };
+        let mut left = 300 * lengths;
         for _ in 0..key % lengths {
-            let took = commands.write(group, &[7; 300], false);
+            let took = commands.write(group, &[7; 300], left);
+            left -= 300;
             assert!(commands.used() <= max);
             short += usize::from(!matches!(took, Some(Taken::All)));
             if took.is_none() {
@@ -282,11 +281,13 @@ fn an_empty_write_can_be_refused() {
     let mut commands = tracks.commands();
     let group = commands.begin(track, 0).expect("room");
     // One frame that grows can't be evicted.
-    while matches!(commands.write(group, &[7; 64], false), Some(Taken::All)) {}
+    let mut left = 64 * 1000;
+    while matches!(commands.write(group, &[7; 64], left - 64), Some(Taken::All)) {
+        left -= 64;
+    }
     // An empty chunk still takes a place.
-    while matches!(commands.write(group, b"", false), Some(Taken::All)) {}
-    let took = commands.write(group, b"", true);
-    assert!(matches!(took, Some(Taken::Part(0))));
+    while matches!(commands.write(group, b"", left), Some(Taken::All)) {}
+    assert_eq!(commands.write(group, b"", left), Some(Taken::Part(0)));
     // There is no whole frame, so it can't be finished.
     assert!(!commands.finish(group));
 }
@@ -343,13 +344,13 @@ fn the_newest_group_has_no_deadline() {
     assert_eq!(viewer.read(&mut tracks), []);
     tracks.commands().advance(100);
     assert_eq!(viewer.read(&mut tracks), []);
-    tracks.commands().write(group, b"late", true);
+    tracks.commands().write(group, b"late", 0);
     tracks.commands().finish(group);
     assert!(viewer.is_woken());
-    let (len, last) = (4, true);
+    let (len, left) = (4, 0);
     assert_eq!(
         viewer.read(&mut tracks),
-        [Step::Chunk { len, last }, Step::Finished(0), Step::End]
+        [Step::Chunk { len, left }, Step::Finished(0), Step::End]
     );
 }
 
@@ -360,12 +361,12 @@ fn a_finished_track_still_has_its_newest_group() {
     publish(&mut tracks, track, 1, b"1");
     tracks.commands().finish_track(track);
     let mut viewer = Viewer::new(&mut tracks, track, None, u64::MAX);
-    let (len, last) = (1, true);
+    let (len, left) = (1, 0);
     assert_eq!(
         viewer.read(&mut tracks),
         [
             Step::Group(1),
-            Step::Chunk { len, last },
+            Step::Chunk { len, left },
             Step::Finished(1),
             Step::End
         ]
@@ -429,7 +430,7 @@ fn a_long_group_never_stops() {
     let (mut tracks, track) = open(config);
     let group = tracks.commands().begin(track, 0).expect("room");
     for _ in 0..1000 {
-        let took = tracks.commands().write(group, &[7; 1000], true);
+        let took = tracks.commands().write(group, &[7; 1000], 0);
         assert!(matches!(took, Some(Taken::All)));
     }
 }
@@ -454,7 +455,7 @@ fn a_head_of_empty_frames_ends() {
     let mut viewer = Viewer::new(&mut tracks, track, Some(0), u64::MAX);
     let group = tracks.commands().begin(track, 0).expect("room");
     for _ in 0..1000 {
-        tracks.commands().write(group, b"", true);
+        tracks.commands().write(group, b"", 0);
     }
     let steps = viewer.read(&mut tracks);
     let shed = steps.iter().position(|it| matches!(it, Step::Shed(_)));
@@ -471,7 +472,7 @@ fn a_closed_session_leaves_its_account_to_its_tracks() {
     commands.close_session(first);
     let second = commands.open_session(Some(4000), false).expect("room");
     let group = commands.begin(track, 0).expect("room");
-    commands.write(group, &[7; 1000], true);
+    commands.write(group, &[7; 1000], 0);
     assert_eq!(commands.tab(second), 0);
 }
 
@@ -487,7 +488,7 @@ fn a_head_of_a_full_budget_is_paid_for() {
     let group = tracks.commands().begin(track, 0).expect("room");
     for _ in 0..62 {
         assert!(matches!(
-            tracks.commands().write(group, b"", true),
+            tracks.commands().write(group, b"", 0),
             Some(Taken::All)
         ));
         let engine = tracks.engine();
@@ -504,7 +505,7 @@ fn a_reader_leaves_a_group_that_the_media_is_past() {
     let slow = tracks.commands().begin(track, 0).expect("room");
     let timed = |tracks: &mut Tracks, group, time| {
         assert_eq!(
-            tracks.commands().write_timed(group, time, b"x", true),
+            tracks.commands().write_timed(group, time, b"x", 0),
             Some(Taken::All)
         );
     };
@@ -561,8 +562,8 @@ fn another_source_goes_on_with_a_group() {
     let (mut tracks, track) = open(Config::new(1 << 20));
     let mut viewer = Viewer::new(&mut tracks, track, Some(0), u64::MAX);
     let group = tracks.commands().begin(track, 0).expect("room");
-    tracks.commands().write(group, b"one", true);
-    tracks.commands().write(group, b"tw", false);
+    tracks.commands().write(group, b"one", 0);
+    tracks.commands().write(group, b"tw", 1);
     let newest = tracks.commands().begin(track, 1).expect("room");
     viewer.read(&mut tracks);
     let mut commands = tracks.commands();
@@ -574,21 +575,21 @@ fn another_source_goes_on_with_a_group() {
     };
     // The newest group goes on where it is, by the new source's subscription.
     assert!(asks(0) && !asks(1));
-    assert_eq!(commands.write(newest, b"1", true), Some(Taken::All));
+    assert_eq!(commands.write(newest, b"1", 0), Some(Taken::All));
     let group = commands.begin(track, 0).expect("room");
     let came = commands.came(group).expect("a group");
     assert_eq!((came.frames, came.bytes), (1, 2));
-    commands.write(group, b"o", true);
+    commands.write(group, b"o", 0);
     assert!(commands.finish(group));
     drop(commands);
-    let (len, last) = (1, true);
+    let (len, left) = (1, 0);
     assert_eq!(
         viewer.read(&mut tracks),
         [
-            Step::Chunk { len, last },
+            Step::Chunk { len, left },
             Step::Finished(0),
             Step::Group(1),
-            Step::Chunk { len, last }
+            Step::Chunk { len, left }
         ]
     );
 }

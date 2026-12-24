@@ -14,7 +14,7 @@ struct Here;
 
 shown! { hidden Config, Engine, Group, Pin, Reader, Session, Track }
 shown! { enum Event { Fetch { track, key }, Evicted { track, key }, Fold { track, bytes }, Asked { track } } }
-shown! { enum Step { Wait, Chunk { len, last }, Group(key), Finished(key), Cut(key), Shed(count), Dropped(key), Skipped(key), End } }
+shown! { enum Step { Wait, Chunk { len, left }, Group(key), Finished(key), Cut(key), Shed(count), Dropped(key), Skipped(key), End } }
 shown! { enum Taken { All, Part(count) } }
 shown! { struct Moment { wall, media } }
 shown! { struct Came { frames, bytes } }
@@ -84,7 +84,7 @@ fn commands(log: &mut Log<Here>, engine: &mut Engine) {
     log.gives("group");
     let Some(group) = call!(log, Engine::begin(to, log.object("track", track), 1)) else { return };
     let to = log.object("engine", &mut *engine);
-    call!(log, Engine::write(to, log.object("group", group), &[1, 2, 3], true));
+    call!(log, Engine::write(to, log.object("group", group), &[1, 2, 3], 0));
     call!(log, Engine::pop_woken(log.object("engine", &mut *engine)));
     call!(log, Engine::pop_woken(log.object("engine", &mut *engine)));
     for _ in [1, 2] {
@@ -124,14 +124,14 @@ fn commands(log: &mut Log<Here>, engine: &mut Engine) {
         let to = log.object("engine", &mut *engine);
         call!(log, Engine::abort(to, log.object("second group", second)));
         let to = log.object("engine", &mut *engine);
-        call!(log, Engine::write(to, log.object("second group", second), &[4], true));
+        call!(log, Engine::write(to, log.object("second group", second), &[4], 0));
     }
     // The third has less than its publisher had, and its reader gets that.
     let to = log.object("engine", &mut *engine);
     log.gives("third group");
     if let Some(third) = call!(log, Engine::begin(to, log.object("track", track), 3)) {
         let to = log.object("engine", &mut *engine);
-        call!(log, Engine::write(to, log.object("third group", third), &[5], true));
+        call!(log, Engine::write(to, log.object("third group", third), &[5], 0));
         let to = log.object("engine", &mut *engine);
         call!(log, Engine::cut(to, log.object("third group", third)));
     }
@@ -190,9 +190,9 @@ fn timed(log: &mut Log<Here>, engine: &mut Engine) {
     log.gives("timed group");
     let Some(group) = call!(log, Engine::begin(to, log.object("timed track", track), 100)) else { return };
     let to = log.object("engine", &mut *engine);
-    call!(log, Engine::write_timed(to, log.object("timed group", group), 100, &[1, 2, 3], true));
+    call!(log, Engine::write_timed(to, log.object("timed group", group), 100, &[1, 2, 3], 0));
     let to = log.object("engine", &mut *engine);
-    call!(log, Engine::write_timed(to, log.object("timed group", group), 99, &[4], true));
+    call!(log, Engine::write_timed(to, log.object("timed group", group), 99, &[4], 0));
     let to = log.object("engine", &mut *engine);
     call!(log, Engine::room(to, log.object("timed group", group), 0, 500));
     let to = log.object("engine", &mut *engine);

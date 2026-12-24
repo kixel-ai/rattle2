@@ -13,9 +13,9 @@
 //!
 //! // This wakes the reader.
 //! let group = tracks.commands().begin(track, 0).expect("room");
-//! assert!(matches!(tracks.commands().write(group, b"hello", true), Some(Taken::All)));
+//! assert!(matches!(tracks.commands().write(group, b"hello", 0), Some(Taken::All)));
 //! assert_eq!(tracks.poll(&reader, &mut context), Poll::Ready(Step::Group(0)));
-//! assert_eq!(tracks.poll(&reader, &mut context), Poll::Ready(Step::Chunk { len: 5, last: true }));
+//! assert_eq!(tracks.poll(&reader, &mut context), Poll::Ready(Step::Chunk { len: 5, left: 0 }));
 //! assert_eq!(tracks.bytes(&reader), Some(&b"hello"[..]));
 //! ```
 //!
@@ -49,8 +49,9 @@ pub struct Reader {
 /// What a reader finds next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
-    /// Some bytes of a frame, which [`Tracks::bytes`] gives until something changes. `last` says that the frame ends.
-    Chunk { len: u32, last: bool },
+    /// Some bytes of a frame, which [`Tracks::bytes`] gives until something changes, and how many of the frame follow. So the
+    /// frame's first chunk says how large it is, and its last one that none do.
+    Chunk { len: u32, left: u64 },
     /// A group starts.
     Group(u64),
     /// The group ends, and that was all of it.
@@ -133,7 +134,7 @@ impl Tracks {
                 }
                 Poll::Pending
             }
-            moq_track::Step::Chunk { len, last } => Poll::Ready(Step::Chunk { len, last }),
+            moq_track::Step::Chunk { len, left } => Poll::Ready(Step::Chunk { len, left }),
             moq_track::Step::Group(key) => Poll::Ready(Step::Group(key)),
             moq_track::Step::Finished(key) => Poll::Ready(Step::Finished(key)),
             moq_track::Step::Cut(key) => Poll::Ready(Step::Cut(key)),
@@ -282,9 +283,10 @@ impl Commands<'_> {
         self.tracks.engine.refuse(track, key)
     }
 
-    /// Writes some of a frame, whose end `last` says that it is. `None` if the group is gone or finished.
-    pub fn write(&mut self, group: Group, bytes: &[u8], last: bool) -> Option<Taken> {
-        self.tracks.engine.write(group, bytes, last)
+    /// Writes some of a frame, of which `left` bytes follow later. `None` if the group is gone or finished, or if that isn't
+    /// what the frame's first bytes said. After [`Taken::Part`], the rest goes with the same `left`.
+    pub fn write(&mut self, group: Group, bytes: &[u8], left: u64) -> Option<Taken> {
+        self.tracks.engine.write(group, bytes, left)
     }
 
     /// The same for a frame with a time, which each part of it says. `None` too if that is before the last frame's, or not
@@ -294,9 +296,9 @@ impl Commands<'_> {
         group: Group,
         time: u64,
         bytes: &[u8],
-        last: bool,
+        left: u64,
     ) -> Option<Taken> {
-        self.tracks.engine.write_timed(group, time, bytes, last)
+        self.tracks.engine.write_timed(group, time, bytes, left)
     }
 
     /// Ends a group. Its last frame has to be whole, or the group is dropped.

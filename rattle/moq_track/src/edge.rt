@@ -54,8 +54,9 @@ pub enum Event {
 pub enum Step {
     /// Nothing yet. Its waker comes out of `pop_woken` once it is worth another call.
     Wait,
-    /// Some bytes of a frame, which `bytes` gives until the engine's next command. `last` says that the frame ends.
-    Chunk { len: u32, last: bool },
+    /// Some bytes of a frame, which `bytes` gives until the engine's next command, and how many of the frame follow. So the
+    /// frame's first chunk says how large it is, and its last one that none do.
+    Chunk { len: u32, left: u64 },
     /// A group starts.
     Group(u64),
     /// The group ends, and that was all of it.
@@ -257,19 +258,20 @@ impl Engine {
         }
     }
 
-    /// Writes some of a frame, whose end `last` says that it is. `None` if the group is gone or finished.
+    /// Writes some of a frame, of which `left` bytes follow later. `None` if the group is gone or finished, or if that isn't
+    /// what the frame's first bytes said. After `Taken::Part`, the rest goes with the same `left`.
     #[inline]
     #[total]
-    pub fn write(&mut self, group: Group, bytes: &[u8], last: bool) -> Option<Taken> {
-        self.it_mut()?.write(group.0, bytes, last)
+    pub fn write(&mut self, group: Group, bytes: &[u8], left: u64) -> Option<Taken> {
+        self.it_mut()?.write(group.0, bytes, left)
     }
 
     /// The same for a frame that has a time, in the units of its track. A reader is as late as the media is ahead of it. `None`
     /// too if it is before the last frame's, or not between the times of the groups around it.
     #[inline]
     #[total]
-    pub fn write_timed(&mut self, group: Group, time: u64, bytes: &[u8], last: bool) -> Option<Taken> {
-        self.it_mut()?.write_frame(group.0, Frame { bytes, last, time: Some(time) })
+    pub fn write_timed(&mut self, group: Group, time: u64, bytes: &[u8], left: u64) -> Option<Taken> {
+        self.it_mut()?.write_frame(group.0, Frame { bytes, left, time: Some(time) })
     }
 
     /// Ends a group. Its last frame has to be whole, or the group is dropped.
@@ -399,7 +401,7 @@ impl Engine {
         let Some(it) = self.it_mut() else { return Step::End };
         match it.poll(reader.0, waker) {
             Found::Wait(_) => Step::Wait,
-            Found::Chunk { len, last } => Step::Chunk { len, last },
+            Found::Chunk { len, left } => Step::Chunk { len, left },
             Found::Group(key) => Step::Group(key),
             Found::Finished(key) => Step::Finished(key),
             Found::Cut(key) => Step::Cut(key),

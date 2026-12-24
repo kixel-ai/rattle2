@@ -2,7 +2,7 @@
 
 from Prim.Native.Nat use suc, zero
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next, is_nil, with_last
-from Rattle.track_parts.specs use AllAfter, AllIn, AllOnHeap, CanMove, OnHeap, size, waker_of, wakers
+from Rattle.track_parts.specs use AllAfter, AllIn, AllOnHeap, CanMove, Continues, Framed, OnHeap, size, waker_of, wakers
 from Rattle.track_parts.types use group-Chunk, owed-Owed, owed-Paced
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, drop, false, inl, inr, leb, length, min, refl, take, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
@@ -107,6 +107,32 @@ size_left_first taken base xs x at = elim cases [
   where
     cases : (taken ≤ base) ⊎ (base < taken)
     cases = omega
+
+-- What comes next goes on with the last one's frame, or starts one.
+pub framed_push : (owed : ℕ) (xs : List group-Chunk) (x : group-Chunk) → Framed owed xs → (owed ≡ 0) ⊎ (owed ≡ x.len + x.left)
+    → Framed x.left (xs ++ [ x ])
+framed_push _ [] _ _ _ = (refl, tt)
+framed_push _ (y ∷ []) x all next = (subst (λ left. (left ≡ 0) ⊎ (left ≡ x.len + x.left)) (sym all.0) next, (refl, tt))
+framed_push owed (_ ∷ z ∷ xs) x all next = (all.0, framed_push owed (z ∷ xs) x all.1 next)
+
+pub framed_rest : (owed : ℕ) (xs : List group-Chunk) → Framed owed xs → Framed owed (drop 1 xs)
+framed_rest _ [] _ = tt
+framed_rest _ (_ ∷ _) all = all.1
+
+pub framed_set : (owed at : ℕ) (xs : List group-Chunk) (x y : group-Chunk) → get_elem? xs at ≡ Some x → y.len ≡ x.len
+    → y.left ≡ x.left → Framed owed xs → Framed owed (set xs at y)
+framed_set _ _ [] _ _ _ _ _ _ = tt
+framed_set owed zero (z ∷ xs) x y is _ left all =
+    let same : z ≡ x = grind only is in
+    (subst (λ it. Continues owed it xs) (ap (λ (it : group-Chunk). it.left) same ∙ sym left) all.0, all.1)
+framed_set owed (suc at) (_ ∷ []) x y is len left all = all
+framed_set owed (suc zero) (w ∷ z ∷ xs) x y is len left all =
+    let same : z ≡ x = grind only is in
+    let sum : z.len + z.left ≡ y.len + y.left =
+      grind only (ap (λ (it : group-Chunk). it.len + it.left) same, len, left) in
+    (subst (λ it. (w.left ≡ 0) ⊎ (w.left ≡ it)) sum all.0, framed_set owed zero (z ∷ xs) x y is len left all.1)
+framed_set owed (suc (suc at)) (_ ∷ z ∷ xs) x y is len left all =
+    (all.0, framed_set owed (suc at) (z ∷ xs) x y (grind only is) len left all.1)
 
 -- The first of them are on the heap.
 abbrev pub OutTo : ℕ → List group-Chunk → Type 0

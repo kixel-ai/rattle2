@@ -187,6 +187,7 @@ impl StreamSlab {
                 | None ↦ specs.Follows self.old.slabs [] self.new.slabs
             ]
         }
+        ensures len { (piece : _) → result ≡ Some piece → piece.len ≡ length bytes.now }
     {
         let slab = self.writable(Lane::Small, bytes.len())?;
         Some(self.write(slab, bytes))

@@ -83,7 +83,7 @@ fn largest(engine: &mut Engine, track: Id) -> Edge {
         'frames: while left > 0 {
             left -= 1;
             match engine.poll(reader, NOBODY) {
-                Step::Chunk { len: _, last } => frames = frames.saturating_add(last as u64),
+                Step::Chunk { len: _, left } => frames = frames.saturating_add((left == 0) as u64),
                 Step::Group(_) | Step::Shed(_) => {}
                 Step::Finished(_) => {
                     ended = true;

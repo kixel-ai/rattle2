@@ -34,8 +34,9 @@ enum Look {
 pub enum Step {
     /// Nothing yet. Its waker comes out of `pop_woken` once it is worth another call. Only parking makes a ticket.
     Wait(Ticket),
-    /// Some bytes of a frame, which `bytes` gives until the engine's next command. `last` says that the frame ends.
-    Chunk { len: u32, last: bool },
+    /// Some bytes of a frame, which `bytes` gives until the engine's next command, and how many of the frame follow. So the
+    /// frame's first chunk says how large it is, and its last one that none do.
+    Chunk { len: u32, left: u64 },
     /// A group starts.
     Group(u64),
     /// The group ends, and that was all of it.
@@ -186,7 +187,7 @@ impl Engine {
             self.moved_on(reader);
             return Step::Dropped(key);
         };
-        if let Some((len, last)) = cached.group.take(it.position, &mut self.woken) {
+        if let Some((len, left)) = cached.group.take(it.position, &mut self.woken) {
             it.position = it.position.saturating_add(1);
             let is_edge = cached.is_edge;
             let track = it.track;
@@ -194,12 +195,12 @@ impl Engine {
             if is_edge {
                 self.took(track);
             }
-            return Step::Chunk { len, last };
+            return Step::Chunk { len, left };
         }
         match cached.group.at(it.position) {
             // One of the head.
             Found::Chunk(chunk) => {
-                let step = Step::Chunk { len: chunk.len(), last: chunk.is_last() };
+                let step = Step::Chunk { len: chunk.len(), left: chunk.left() };
                 it.position = it.position.saturating_add(1);
                 cached.touch(self.now, &mut self.ledger);
                 step

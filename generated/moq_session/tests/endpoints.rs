@@ -225,7 +225,7 @@ fn endpoint() -> Endpoint {
 
 fn put(end: &mut Endpoint, track: Track, key: u64, frame: &[u8]) {
     let group = end.begin(track, key).unwrap();
-    assert_eq!(end.write(group, frame, true), Some(frame.len()));
+    assert_eq!(end.write(group, frame, 0), Some(frame.len()));
     assert!(end.finish(group));
 }
 
@@ -264,9 +264,9 @@ fn read(end: &mut Endpoint, reader: Reader) -> Vec<Read> {
         match end.poll(reader, 9) {
             Step::Wait | Step::End => return all,
             Step::Group(key) => all.push(Read::Group(key)),
-            Step::Chunk { last, .. } => {
+            Step::Chunk { left, .. } => {
                 frame.extend(end.chunk(reader).unwrap());
-                if last {
+                if left == 0 {
                     all.push(Read::Frame(std::mem::take(&mut frame)));
                 }
             }
@@ -308,14 +308,16 @@ fn a_late_first_group_isnt_skipped() {
 }
 
 #[test]
-fn a_frame_may_end_with_an_empty_chunk() {
+fn a_frame_may_have_an_empty_chunk() {
     let (mut pair, source, sink, _) = subscribed(0, Start::Oldest);
     let reader = pair.ends[1].open_reader(sink, Some(0)).unwrap();
     let group = pair.ends[0].begin(source, 0).unwrap();
-    pair.ends[0].write(group, b"one", false);
+    pair.ends[0].write(group, b"on", 1);
     pair.settle();
-    pair.ends[0].write(group, b"", true);
-    pair.ends[0].write(group, b"two", true);
+    pair.ends[0].write(group, b"", 1);
+    pair.settle();
+    pair.ends[0].write(group, b"e", 0);
+    pair.ends[0].write(group, b"two", 0);
     assert!(pair.ends[0].finish(group));
     pair.settle();
     let frames = [b"one", b"two"].map(|it| Read::Frame(it.to_vec()));
@@ -335,14 +337,13 @@ fn a_group_can_lose_a_front_that_was_sent() {
     // The engine keeps 32 MiB of a group.
     for at in 0..600 {
         let frame = vec![at as u8; SLAB];
-        assert_eq!(pair.ends[0].write(group, &frame, true), Some(SLAB));
+        assert_eq!(pair.ends[0].write(group, &frame, 0), Some(SLAB));
         pair.drive(0);
         let lane = pair.group(0);
         pair.lanes[lane].bytes.clear();
     }
-    // The size of a frame in two chunks is known once a second reader saw both, which has to go there first.
-    for (len, last) in [(SLAB, false), (1, true)] {
-        let taken = pair.ends[0].write(group, &vec![1; len], last);
+    for (len, left) in [(SLAB, 1), (1, 0)] {
+        let taken = pair.ends[0].write(group, &vec![1; len], left);
         assert_eq!(taken, Some(len));
     }
     assert!(pair.ends[0].finish(group));
@@ -409,7 +410,7 @@ fn another_max_age_holds_for_what_is_under_way() {
             pair.settle();
             pair.is_stuck = is_stuck;
             let group = pair.ends[0].begin(source, 1).unwrap();
-            assert!(pair.ends[0].write(group, &[1; 100], true).is_some());
+            assert!(pair.ends[0].write(group, &[1; 100], 0).is_some());
             pair.settle();
             put(&mut pair.ends[0], source, 2, &[2; 100]);
             pair.settle();
@@ -437,7 +438,7 @@ fn another_max_age_holds_for_what_is_under_way() {
 fn answers_wake_no_reader_of_the_application() {
     let (mut pair, source, _, stream) = subscribed(0, Start::Oldest);
     let group = pair.ends[0].begin(source, 0).unwrap();
-    pair.ends[0].write(group, b"grows", true);
+    pair.ends[0].write(group, b"grows", 0);
     pair.settle();
     for end in 5..9 {
         assert!(pair.ends[1].update(stream, 0, Some(end)));
@@ -799,7 +800,7 @@ fn an_update_is_answered_without_a_group() {
     let groups: Vec<_> = (0..5)
         .map(|key| {
             let group = pair.ends[0].begin(source, key).unwrap();
-            pair.ends[0].write(group, b"frame", true);
+            pair.ends[0].write(group, b"frame", 0);
             assert!(pair.ends[0].finish(group));
             pair.settle();
             group
@@ -953,7 +954,7 @@ fn a_current_group_that_lost_its_front_isnt_old() {
         pair.is_stuck = true;
         let group = pair.ends[0].begin(source, 1).unwrap();
         for len in [first, 5000, 5000, 5000, 5000, 5000] {
-            assert_eq!(pair.ends[0].write(group, &vec![1; len], true), Some(len));
+            assert_eq!(pair.ends[0].write(group, &vec![1; len], 0), Some(len));
             pair.settle();
         }
         let at = pair.group(1);

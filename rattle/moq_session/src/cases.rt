@@ -368,7 +368,7 @@ fn read(end: &mut Endpoint, reader: Reader, state: &mut (u64, u64), hash: u64) -
             }
             Step::Finished(key) => hash = fold(hash, key.saturating_add(4)),
             Step::Cut(key) => hash = fold(hash, key.wrapping_mul(3).wrapping_add(5)),
-            Step::Chunk { len: _, last } => {
+            Step::Chunk { len: _, left } => {
                 let (key, at) = *state;
                 let mut at = at;
                 let Some(bytes) = end.chunk(reader) else { return 0 };
@@ -378,7 +378,7 @@ fn read(end: &mut Endpoint, reader: Reader, state: &mut (u64, u64), hash: u64) -
                     }
                     at = at.saturating_add(1);
                 }
-                hash = fold(fold(hash, at), last as u64);
+                hash = fold(fold(hash, at), left);
                 *state = (key, at);
             }
         }
@@ -411,9 +411,10 @@ pub fn pair_cases(bytes: &[u8]) -> u64 {
     let mut key: u64 = 0;
     let mut group: Option<Group> = None;
     let mut at: u64 = 0;
+    let mut owed: u64 = 0;
     'before: for _ in 0..setup / 16 % 4 {
         if let Some(it) = publisher.begin(source, key) {
-            write(publisher, it, key, 0, 20, true);
+            write(publisher, it, key, 0, 20, 0);
             publisher.finish(it);
         }
         key = key.saturating_add(1);
@@ -451,11 +452,16 @@ pub fn pair_cases(bytes: &[u8]) -> u64 {
                 group = publisher.begin(source, key);
                 key = key.saturating_add(1);
                 at = 0;
+                owed = 0;
             }
             2 | 3 | 4 => {
                 if let Some(it) = group {
                     let len = more as u64 % 90;
-                    if write(publisher, it, key.saturating_sub(1), at, len, op / 16 % 4 != 0) {
+                    // Most frames come in one piece.
+                    let size = if owed > 0 { owed } else if op / 16 % 4 != 0 { len } else { len.saturating_add(more as u64 / 2) };
+                    let len = len.min(size);
+                    owed = size.saturating_sub(len);
+                    if write(publisher, it, key.saturating_sub(1), at, len, owed) {
                         at = at.saturating_add(len);
                     } else {
                         publisher.abort(it);
@@ -534,12 +540,12 @@ pub fn pair_cases(bytes: &[u8]) -> u64 {
 }
 
 /// Writes some of a frame. False if there is no room for it.
-pub(crate) fn write(end: &mut Endpoint, group: Group, key: u64, at: u64, len: u64, last: bool) -> bool {
+pub(crate) fn write(end: &mut Endpoint, group: Group, key: u64, at: u64, len: u64, left: u64) -> bool {
     let mut bytes = Vec::new();
     'fill: for index in 0..len.min(300) {
         bytes.push(wanted(key, at.saturating_add(index)));
     }
-    end.write(group, bytes.as_slice(), last) == Some(bytes.len())
+    end.write(group, bytes.as_slice(), left) == Some(bytes.len())
 }
 
 /// Reads whatever a peer sent.
@@ -552,12 +558,12 @@ pub(crate) fn hear(end: &mut Endpoint, reader: Reader, hash: u64) -> u64 {
             Step::Group(key) => key.wrapping_mul(4).wrapping_add(2),
             Step::Finished(key) => key.wrapping_mul(4).wrapping_add(3),
             Step::Cut(key) => key.wrapping_mul(4).wrapping_add(4),
-            Step::Chunk { len: _, last } => {
+            Step::Chunk { len: _, left } => {
                 let Some(bytes) = end.chunk(reader) else { return 0 };
                 'bytes: for byte in bytes.iter() {
                     hash = fold(hash, *byte as u64);
                 }
-                last as u64
+                left
             }
         };
         hash = fold(hash, word);
@@ -581,7 +587,7 @@ pub fn peer_cases(bytes: &[u8]) -> u64 {
     let Some(source) = end.open_track() else { return 0 };
     end.publish("a", "v", source);
     if let Some(group) = end.begin(source, 0) {
-        write(&mut end, group, 0, 0, 70, true);
+        write(&mut end, group, 0, 0, 70, 0);
     }
     let Some(sink) = end.open_track() else { return 0 };
     end.subscribe("b", "w", Start::Oldest, None, 0, sink);

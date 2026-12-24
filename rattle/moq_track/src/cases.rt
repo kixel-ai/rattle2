@@ -42,13 +42,13 @@ fn fold(hash: u64, word: u64) -> u64 {
 
 const START: u64 = 0xcbf29ce484222325;
 
-/// Tracks, each with the group that is being written and what it has so far.
+/// Tracks, each with the group that is being written and what is still to come of its last frame.
 #[derive(Clone, Copy)]
 struct Writer {
     track: Id,
     group: Option<Id>,
     key: u64,
-    count: u64,
+    owed: u64,
 }
 
 /// What each byte of a group has to be.
@@ -63,6 +63,8 @@ struct Watcher {
     id: Id,
     track: usize,
     key: u64,
+    /// What its last chunk said that follows of the frame.
+    owed: u64,
     /// How many groups ended without being whole.
     cuts: u64,
     is_waiting: bool,
@@ -99,7 +101,7 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
     'opens: for at in 0..3 {
         let of = if at < 2 { Some(session) } else { None };
         let Some(track) = engine.open_track(of, at, shape % 2 == 0) else { return 0 };
-        writers.push(Writer { track, group: None, key: 0, count: 0 });
+        writers.push(Writer { track, group: None, key: 0, owed: 0 });
     }
     let mut watchers: Vec<Watcher> = Vec::new();
     let mut pins: Vec<Id> = Vec::new();
@@ -115,7 +117,17 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
         let answer = match op % 16 {
             0 | 1 | 2 => start(engine, &mut writers, at, writer.key.saturating_add(if more < 20 { 2 } else { 1 })),
             3 | 4 | 5 | 6 => match writer.group {
-                Some(group) => frame(engine, group, at, writer.key, more * 2, op % 2 == 0),
+                Some(group) => {
+                    let owed = writer.owed;
+                    // An even one ends the frame.
+                    let len = if op % 2 == 0 && owed > 0 { owed } else { more * 2 };
+                    let size = if owed > 0 { owed } else if op % 2 == 0 { len } else { len.saturating_add(more / 3 + 1) };
+                    let len = len.min(size);
+                    if let Some(it) = writers.get_mut(at) {
+                        it.owed = size.saturating_sub(len);
+                    }
+                    frame(engine, group, at, writer.key, len, size.saturating_sub(len))
+                }
                 None => start(engine, &mut writers, at, writer.key.saturating_add(1)),
             },
             7 => match writer.group {
@@ -134,7 +146,7 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
                 let end = writer.key.saturating_add(if more % 32 < 8 { more / 32 % 2 } else { 40 });
                 match engine.open_reader(writer.track, from, end, budget) {
                     Some(id) => {
-                        watchers.push(Watcher { id, track: at, key: 0, cuts: 0, is_waiting: false });
+                        watchers.push(Watcher { id, track: at, key: 0, owed: 0, cuts: 0, is_waiting: false });
                         3
                     }
                     None => 4,
@@ -183,7 +195,7 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
                     let key = writer.key.saturating_sub(1);
                     match engine.begin(writer.track, key) {
                         Some(group) => {
-                            frame(engine, group, at, key, 20, true);
+                            frame(engine, group, at, key, 20, 0);
                             engine.finish(group) as u64
                         }
                         None => 11,
@@ -221,6 +233,16 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
                 9 => match writer.group {
                     Some(group) => 22 + engine.stop_encoder(group) as u64,
                     None => 24,
+                },
+                // More of a frame than it said, or less.
+                10 => match writer.group {
+                    Some(group) => {
+                        if writer.owed > 0 && engine.write(group, b"wrong", writer.owed.saturating_sub(4).max(more % 2)).is_some() {
+                            return 0;
+                        }
+                        25
+                    }
+                    None => 26,
                 },
                 _ => {
                     change(engine, &watchers, more);
@@ -323,17 +345,18 @@ fn start(engine: &mut Engine, writers: &mut Vec<Writer>, at: usize, key: u64) ->
     }
     it.group = engine.begin(it.track, key);
     it.key = key;
+    it.owed = 0;
     if it.group.is_some() { 20 } else { 21 }
 }
 
 #[total]
-fn frame(engine: &mut Engine, group: Id, at: usize, key: u64, len: u64, last: bool) -> u64 {
+fn frame(engine: &mut Engine, group: Id, at: usize, key: u64, len: u64, left: u64) -> u64 {
     let byte = wanted(at, key);
     let mut bytes = Vec::new();
     'fill: for _ in 0..len.min(600) {
         bytes.push(byte);
     }
-    match engine.write(group, bytes.as_slice(), last) {
+    match engine.write(group, bytes.as_slice(), left) {
         Some(Taken::All) => 30u64.saturating_add(len.min(600)),
         // The rest finds no room, so the frame has to be cut here for the script.
         Some(Taken::Part(count)) => {
@@ -365,7 +388,7 @@ fn answer_all(engine: &mut Engine, writers: &Vec<Writer>, hash: u64, more: u64) 
                 if more % 3 == 0 {
                     engine.refuse(track, key);
                 } else if let Some(group) = engine.begin(track, key) {
-                    frame(engine, group, at, key, 30, true);
+                    frame(engine, group, at, key, 30, 0);
                     engine.finish(group);
                 }
             }
@@ -444,7 +467,11 @@ fn read_one(engine: &mut Engine, watcher: Watcher, waker: u64) -> Option<Watcher
                 it.is_waiting = true;
                 return Some(it);
             }
-            Step::Chunk { len, last: _ } => {
+            Step::Chunk { len, left } => {
+                if it.owed > 0 && it.owed != left.saturating_add(len as u64) {
+                    return None;
+                }
+                it.owed = left;
                 let bytes = engine.bytes(it.id)?;
                 if bytes.len() != len as usize {
                     return None;
@@ -461,7 +488,11 @@ fn read_one(engine: &mut Engine, watcher: Watcher, waker: u64) -> Option<Watcher
                     return None;
                 }
                 it.key = key;
+                it.owed = 0;
             }
+            Step::Shed(_) => it.owed = 0,
+            Step::Finished(_) if it.owed > 0 => return None,
+            Step::Cut(_) if it.owed > 0 => return None,
             Step::Cut(_) => it.cuts = it.cuts.saturating_add(1),
             Step::End => return Some(it),
             _ => {}

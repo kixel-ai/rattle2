@@ -146,7 +146,7 @@ fn is_whole(key: u64) -> bool {
 fn write_ours(endpoint: &mut Endpoint, track: Track, key: u64) {
     let group = endpoint.begin(track, key).unwrap();
     for frame in frames(key) {
-        assert_eq!(endpoint.write(group, &frame, true), Some(frame.len()));
+        assert_eq!(endpoint.write(group, &frame, 0), Some(frame.len()));
     }
     assert!(endpoint.finish(group));
 }
@@ -187,10 +187,10 @@ impl Ours {
                     break;
                 }
                 Step::Group(_) => self.frames.clear(),
-                Step::Chunk { last, .. } => {
+                Step::Chunk { left, .. } => {
                     self.frame
                         .extend_from_slice(endpoint.chunk(self.reader).unwrap());
-                    if last {
+                    if left == 0 {
                         self.frames.push(std::mem::take(&mut self.frame));
                     }
                 }

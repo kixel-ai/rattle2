@@ -17,11 +17,11 @@
 {"call":"Engine::pop_event","args":[{"object":"engine"}],"result":null}
 {"call":"Engine::pop_event","args":[{"object":"engine"}],"result":null}
 {"call":"Engine::begin","args":[{"object":"engine"},{"object":"track"},"1"],"result":{"object":"group"}}
-{"call":"Engine::write","args":[{"object":"engine"},{"object":"group"},"010203",true],"result":"All"}
+{"call":"Engine::write","args":[{"object":"engine"},{"object":"group"},"010203","0"],"result":"All"}
 {"call":"Engine::pop_woken","args":[{"object":"engine"}],"result":"7"}
 {"call":"Engine::pop_woken","args":[{"object":"engine"}],"result":null}
 {"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"8"],"result":{"Group":"1"}}
-{"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"8"],"result":{"Chunk":{"len":3,"last":true}}}
+{"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"8"],"result":{"Chunk":{"len":3,"left":"0"}}}
 {"call":"Engine::bytes","args":[{"object":"engine"},{"object":"reader"}],"result":"010203"}
 {"call":"Engine::finish","args":[{"object":"engine"},{"object":"group"}],"result":true}
 {"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"8"],"result":{"Finished":"1"}}
@@ -38,9 +38,9 @@
 {"call":"Engine::take_encoder","args":[{"object":"engine"}],"result":false}
 {"call":"Engine::begin","args":[{"object":"engine"},{"object":"track"},"2"],"result":{"object":"second group"}}
 {"call":"Engine::abort","args":[{"object":"engine"},{"object":"second group"}],"result":null}
-{"call":"Engine::write","args":[{"object":"engine"},{"object":"second group"},"04",true],"result":null}
+{"call":"Engine::write","args":[{"object":"engine"},{"object":"second group"},"04","0"],"result":null}
 {"call":"Engine::begin","args":[{"object":"engine"},{"object":"track"},"3"],"result":{"object":"third group"}}
-{"call":"Engine::write","args":[{"object":"engine"},{"object":"third group"},"05",true],"result":"All"}
+{"call":"Engine::write","args":[{"object":"engine"},{"object":"third group"},"05","0"],"result":"All"}
 {"call":"Engine::cut","args":[{"object":"engine"},{"object":"third group"}],"result":true}
 {"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"8"],"result":{"Group":"2"}}
 {"call":"Engine::poll","args":[{"object":"engine"},{"object":"reader"},"8"],"result":"Wait"}
@@ -60,12 +60,12 @@
 {"call":"Engine::demand","args":[{"object":"engine"},{"object":"timed track"}],"result":[{"start":{"Live":{"min":"1","max":"20"}},"end":"900","priority":1,"order":"Descending"}]}
 {"call":"Engine::demand","args":[{"object":"engine"},{"object":"timed track"}],"result":null}
 {"call":"Engine::begin","args":[{"object":"engine"},{"object":"timed track"},"100"],"result":{"object":"timed group"}}
-{"call":"Engine::write_timed","args":[{"object":"engine"},{"object":"timed group"},"100","010203",true],"result":"All"}
-{"call":"Engine::write_timed","args":[{"object":"engine"},{"object":"timed group"},"99","04",true],"result":null}
+{"call":"Engine::write_timed","args":[{"object":"engine"},{"object":"timed group"},"100","010203","0"],"result":"All"}
+{"call":"Engine::write_timed","args":[{"object":"engine"},{"object":"timed group"},"99","04","0"],"result":null}
 {"call":"Engine::room","args":[{"object":"engine"},{"object":"timed group"},"0","500"],"result":"492"}
 {"call":"Engine::hold","args":[{"object":"engine"},{"object":"timed group"},"0","1","9"],"result":true}
 {"call":"Engine::poll","args":[{"object":"engine"},{"object":"timed reader"},"8"],"result":{"Group":"100"}}
-{"call":"Engine::poll","args":[{"object":"engine"},{"object":"timed reader"},"8"],"result":{"Chunk":{"len":3,"last":true}}}
+{"call":"Engine::poll","args":[{"object":"engine"},{"object":"timed reader"},"8"],"result":{"Chunk":{"len":3,"left":"0"}}}
 {"call":"Engine::time","args":[{"object":"engine"},{"object":"timed reader"}],"result":"100"}
 {"call":"Engine::pop_woken","args":[{"object":"engine"}],"result":"9"}
 {"call":"Engine::retry","args":[{"object":"engine"},{"object":"timed group"}],"result":true}

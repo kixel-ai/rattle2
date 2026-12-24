@@ -557,21 +557,22 @@ impl Engine {
         }
     }
 
-    /// Writes some of a frame, whose end `last` says that it is. `None` if the group is gone or finished.
+    /// Writes some of a frame, of which `left` bytes follow later. `None` if the group is gone or finished, or if that isn't
+    /// what the frame's first bytes said.
     #[total]
-    pub fn write(&mut self, id: Id, bytes: &[u8], last: bool) -> Option<Taken> {
-        self.write_frame(id, Frame { bytes, last, time: None })
+    pub fn write(&mut self, id: Id, bytes: &[u8], left: u64) -> Option<Taken> {
+        self.write_frame(id, Frame { bytes, left, time: None })
     }
 
     /// The same with the frame's time, in the units of its track. `None` too if that is before the last one's, or if it isn't
-    /// between the groups below and above. Both are the publisher's mistake.
+    /// between the groups below and above. All of these are the publisher's mistakes.
     #[total]
     pub fn write_frame(&mut self, id: Id, frame: Frame<'_>) -> Option<Taken> {
-        let Frame { bytes, last, time } = frame;
         let cached = self.groups.get(id)?;
-        if !cached.group.takes(time) {
+        if !cached.group.takes(&frame) {
             return None;
         }
+        let Frame { bytes, left: more, time } = frame;
         if let Some(time) = time {
             let starts = cached.group.started().is_none();
             if (starts || !cached.is_edge) && !self.fits(id, time, starts) {
@@ -584,7 +585,7 @@ impl Engine {
         let mut left = bytes.len().saturating_add(SQUEEZES as usize).saturating_add(1);
         'chunks: while left > 0 {
             left -= 1;
-            match self.write_chunk(id, Frame { bytes: rest, last, time }) {
+            match self.write_chunk(id, Frame { bytes: rest, left: more, time }) {
                 Wrote::Took(count) => {
                     rest = rest.split_at(rest.len().min(count as usize)).1;
                     if rest.is_empty() {

@@ -289,9 +289,9 @@ public_type moq_session::edge::Step {
     variant "Wait" unit
     doc Nothing yet. Its waker comes out of `pop_woken` once it is worth another call.
     variant "Chunk" named
-    doc Some bytes of a frame, which `chunk` gives until the next call. `last` says that the frame ends.
+    doc Some bytes of a frame, which `chunk` gives until the next call, and how many of the frame follow.
     field "len" "u32" private
-    field "last" "bool" private
+    field "left" "u64" private
     variant "Group" tuple
     field "0" "u64" private
     variant "Finished" tuple
@@ -685,13 +685,14 @@ public_fn "moq_session::edge::impl-Endpoint::begin" {
     result "Option<Group>" "moq_session::edge::Group"
 }
 public_fn "moq_session::edge::impl-Endpoint::write" {
-    doc Writes some of a frame, whose end `last` says that it is. Gives how many bytes went, or `None` if the group is gone.
+    doc Writes some of a frame, of which `left` bytes follow later. Gives how many bytes went, or `None` if the group is gone, or
+    doc if that isn't what the frame's first bytes said.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
     parameter group "Group" "moq_session::edge::Group"
     parameter bytes "&[u8]"
-    parameter last "bool"
+    parameter left "u64"
     result "Option<usize>"
 }
 public_fn "moq_session::edge::impl-Endpoint::finish" {

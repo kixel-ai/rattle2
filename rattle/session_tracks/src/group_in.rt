@@ -105,7 +105,7 @@ impl GroupIn {
                         // Each group has a frame.
                         Some(0) => if self.has_frames { self.at = At::Span } else { return Err(Broken::Track) },
                         Some(1) => {
-                            self.write(engine, &[], true)?;
+                            self.write(engine, &[], 0)?;
                             self.has_frames = true;
                         }
                         Some(record) => self.at = At::Body(record - 1),
@@ -116,7 +116,7 @@ impl GroupIn {
                     let (body, more) = rest.split_at(count);
                     rest = more;
                     let len = len.saturating_sub(count as u64);
-                    self.write(engine, body, len == 0)?;
+                    self.write(engine, body, len)?;
                     self.has_frames = self.has_frames || len == 0;
                     self.at = if len == 0 { At::Frame } else { At::Body(len) };
                 }
@@ -134,9 +134,9 @@ impl GroupIn {
         Ok(())
     }
 
-    fn write(&mut self, engine: &mut Engine, bytes: &[u8], last: bool) -> Result<(), Broken> {
+    fn write(&mut self, engine: &mut Engine, bytes: &[u8], left: u64) -> Result<(), Broken> {
         let Some(group) = self.group else { return Err(Broken::Group(StreamError::Internal)) };
-        match engine.write(group, bytes, last) {
+        match engine.write(group, bytes, left) {
             Some(Taken::All) => Ok(()),
             // The engine doesn't say when it has room again.
             Some(Taken::Part(_)) => Err(Broken::Group(StreamError::Evicted)),

@@ -145,7 +145,7 @@ fn write(engine: &mut Engine, it: &mut Written, size: u64) -> u64 {
     let Some(group) = it.group else { return 5 };
     let mut bytes = Vec::new();
     bytes.resize_with_copies((size % 65536) as usize, 0);
-    engine.write(group, bytes.as_slice(), true);
+    engine.write(group, bytes.as_slice(), 0);
     6
 }
 

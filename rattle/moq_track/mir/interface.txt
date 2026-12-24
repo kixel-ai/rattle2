@@ -236,9 +236,10 @@ public_type moq_track::edge::Step {
     variant "Wait" unit
     doc Nothing yet. Its waker comes out of `pop_woken` once it is worth another call.
     variant "Chunk" named
-    doc Some bytes of a frame, which `bytes` gives until the engine's next command. `last` says that the frame ends.
+    doc Some bytes of a frame, which `bytes` gives until the engine's next command, and how many of the frame follow. So the
+    doc frame's first chunk says how large it is, and its last one that none do.
     field "len" "u32" private
-    field "last" "bool" private
+    field "left" "u64" private
     variant "Group" tuple
     doc A group starts.
     field "0" "u64" private
@@ -419,13 +420,14 @@ public_fn "moq_track::edge::impl-Engine::refuse" {
     parameter key "u64"
 }
 public_fn "moq_track::edge::impl-Engine::write" {
-    doc Writes some of a frame, whose end `last` says that it is. `None` if the group is gone or finished.
+    doc Writes some of a frame, of which `left` bytes follow later. `None` if the group is gone or finished, or if that isn't
+    doc what the frame's first bytes said. After `Taken::Part`, the rest goes with the same `left`.
     on "Engine" "moq_track::edge::Engine"
     total
     receiver "&mut self" "moq_track::edge::Engine"
     parameter group "Group" "moq_track::edge::Group"
     parameter bytes "&[u8]"
-    parameter last "bool"
+    parameter left "u64"
     result "Option<Taken>" "track_engine::engine::Taken"
 }
 public_fn "moq_track::edge::impl-Engine::write_timed" {
@@ -437,7 +439,7 @@ public_fn "moq_track::edge::impl-Engine::write_timed" {
     parameter group "Group" "moq_track::edge::Group"
     parameter time "u64"
     parameter bytes "&[u8]"
-    parameter last "bool"
+    parameter left "u64"
     result "Option<Taken>" "track_engine::engine::Taken"
 }
 public_fn "moq_track::edge::impl-Engine::finish" {

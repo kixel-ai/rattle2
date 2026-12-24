@@ -402,7 +402,7 @@ fn choose(made: &Vec<Made>, back: u64) -> Option<usize> {
 #[total]
 fn write(engine: &mut Engine, it: &mut Made, time: u64, words: &mut Vec<u8>) {
     let Some(group) = it.group else { return };
-    let is_right = engine.write_frame(group, Frame { bytes: b"x", last: true, time: Some(time) }).is_some();
+    let is_right = engine.write_frame(group, Frame { bytes: b"x", left: 0, time: Some(time) }).is_some();
     if is_right {
         it.high = time.max(it.key);
         it.start = it.start.or(Some(time));

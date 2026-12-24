@@ -8,11 +8,11 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.moq_priority.crate.needs use
     slab-impl-Slab-T-get-returns-goal, slab-impl-Slab-T-get_mut-invariant_of-self-goal,
     slab-impl-Slab-T-get_mut-returns-goal, slab-impl-Slab-T-insert-check_bound-allowed-goal,
-    slab-impl-Slab-T-insert-invariant_of-self-goal, slab-impl-Slab-T-insert-returns-clause-free-goal,
+    slab-impl-Slab-T-insert-invariant_of-self-goal, slab-impl-Slab-T-insert-returns-clause-free-goal, slab-impl-Slab-T-insert-returns-clause-inside-goal,
     slab-impl-Slab-T-remove-check_bound-allowed-goal, slab-impl-Slab-T-remove-invariant_of-self-goal
 from Rattle.moq_priority.crate.proofs.Slabs use
     Got, chain_freed, chain_grown, chain_taken, freed_at, got, got_mut, links_append, links_at, links_kept,
-    links_length, links_set, occupied_append, occupied_filled, occupied_freed, slots_at, slots_none, slots_set, slots_some, unlent
+    links_length, links_set, next_inside, occupied_append, occupied_filled, occupied_freed, slots_at, slots_length, slots_none, slots_set, slots_some, unlent
 from Rattle.moq_priority.specs.Slab use Chain, at, link, links, occupied, seen, slot, slots
 from Rattle.moq_priority.types use Occupied, Vacant, slab-Entry
 from RattleOwnership.References use MutValue
@@ -172,6 +172,13 @@ slab-impl-Slab-T-insert-returns-clause-free _ known =
         slots_at es next (Vacant way.in-Vacant.field-0)
           (grind only (way.deref.ensures.value, way.element-value.is, way.in-Vacant.is))
     ]
+
+pub slab-impl-Slab-T-insert-returns-clause-inside {𝓁} : slab-impl-Slab-T-insert-returns-clause-inside-goal {𝓁}
+slab-impl-Slab-T-insert-returns-clause-inside _ known =
+    let es = known.fields_of-self.entries in
+    let (free, chain) = known.invariant_of-self.chained in
+    let was : length known.args.self.old ≡ length (slots es) = ap length known.fields_of-self.is in
+    omega only (was, slots_length es, links_length es, next_inside (links es) known.fields_of-self.next free chain)
 
 -- ---- remove
 

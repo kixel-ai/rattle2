@@ -8,6 +8,7 @@ pub mod cases;
 pub mod claims;
 pub mod kio;
 pub mod priority;
+pub mod search;
 pub mod slab;
 pub mod track;
 

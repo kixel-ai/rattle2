@@ -1,0 +1,485 @@
+-- Each step that the queue is made of keeps `specs/Queue.antt`, with one item more or fewer out.
+from Prim.Native.Nat use suc, zero
+use Rattle.core.specs.Lemmas.Traits.Cmp as laws
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, same_or_not
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsTotalOrder, Less, Ordering, and_then, nat_cmp
+from Rattle.moq_priority.crate.impl_proofs use priority-impl-Ord-for-PriorityItem-total
+from Rattle.moq_priority.crate.proofs.Homes use
+    counts_freed, counts_put, counts_set, listed_distinct, moved_away, moved_counts, moved_here, renumber_listed,
+    renumbered_away, renumbered_counts, same_entries
+from Rattle.moq_priority.crate.proofs.Lists use
+    added, added_has, added_in, added_keeps, at_put_away, at_put_here, at_set_away, at_set_here, dropped_at, each_at,
+    has_finds, in_has, nothing_past, removed, removed_in, removed_keeps, same_keys, with_last, with_one, with_one_after,
+    with_one_before, with_one_cases, with_one_here, without, without_after, without_before, without_cases, without_last
+from Rattle.moq_priority.specs.Orders use item_cmp, priority_cmp
+from Rattle.moq_priority.specs.Queue use
+    Among, Before, HasEntry, Home, IsFor, IsInOrder, IsListed, Queue, counts, moved, renumbered
+from Rattle.moq_priority.specs.Slab use at, put
+from Rattle.moq_priority.types use Overflow, Vec, priority-Location, priority-Priority, priority-PriorityItem
+from Rattle.std.specs.Collections.BTree use Ascends, is_some, keys, lookup
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], drop, false, inl, inr, length, refl, take, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌,
+    ◌≤◌, ◌⊎◌, ◌∷◌
+from native.List use get_elem?, set
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev Item : Type 0
+Item = priority-PriorityItem
+
+order : IsTotalOrder item_cmp
+order = priority-impl-Ord-for-PriorityItem-total
+
+-- ---- The order
+
+second_equal : (a b : Ordering) → and_then a b ≡ Equal → b ≡ Equal
+second_equal Less _ h = absurd (grind only h)
+second_equal Equal _ h = h
+second_equal Greater _ h = absurd (grind only h)
+
+same_number : (m n : ℕ) → nat_cmp m n ≡ Equal → m ≡ n
+same_number m n h = grind
+
+pub tied_ids : (x y : Item) → item_cmp x y ≡ Equal → x.id ≡ y.id
+tied_ids x y h = same_number x.id y.id (second_equal (priority_cmp x.priority y.priority) (nat_cmp x.id y.id) h)
+
+pub not_before_itself : (x y : Item) → x ≡ y → ¬ (Before x y)
+not_before_itself x y is less = grind only (subst (λ z. item_cmp x z ≡ Less) (sym is) less, laws.equals_itself order x)
+
+pub then_before : (x y z : Item) → Before x y → Before y z → Before x z
+then_before = order.trans
+
+-- Of two with other numbers, one is before the other.
+pub one_first : (x y : Item) → x.id ≢ y.id → ¬ (Before x y) → Before y x
+one_first x y differ behind = laws.by_ordering (item_cmp x y) (λ less. absurd (behind less))
+    (λ tie. absurd (differ (tied_ids x y tie))) (λ greater. laws.flipped order {x = x} {y = y} greater)
+
+-- ---- What the invariant says of numbers
+
+mod _ {out : List ℕ} {hs : List (Option Home)} {list : List Item} {over : List (Item × ⊤)} where
+  pub listed_not_overflowed : Queue out hs list over → (i : ℕ) (x y : Item) → HasAt list i x → Among y (keys over)
+      → x.id ≢ y.id
+  listed_not_overflowed q i x y at_i among e =
+      grind only (q.listed i x at_i, q.overflowed y among, ap (at hs) e)
+
+  pub same_overflowed : Queue out hs list over → (x y : Item) → Among x (keys over) → Among y (keys over)
+      → x.id ≡ y.id → x ≡ y
+  same_overflowed q x y among_x among_y e =
+      let same : x.priority ≡ y.priority = grind only (q.overflowed x among_x, q.overflowed y among_y, ap (at hs) e) in
+      λ i. record { id = e i; priority = same i }
+
+  pub same_listed : Queue out hs list over → (i j : ℕ) (x y : Item) → HasAt list i x → HasAt list j y → x.id ≡ y.id → i ≡ j
+  same_listed q = listed_distinct hs list q.listed
+
+-- Where the one that is at `i` was, before that at `p` went.
+abbrev Was : (p i k : ℕ) → Type 0
+Was p i k = ((i < p) × (k ≡ i)) ⊎ ((p ≤ i) × (k ≡ suc i))
+
+-- No item in the overflow ties with one that is out.
+pub overflow_has_not : {out : List ℕ} {hs : List (Option Home)} {list : List Item} {over : List (Item × ⊤)} (x : Item)
+    → Queue out hs list over → Among x.id out → is_some (lookup (item_cmp x) over) ≡ false
+overflow_has_not {over = over} x q is_out = by (is_some (lookup (item_cmp x) over)) refl
+  where
+    by : (b : Bool) → is_some (lookup (item_cmp x) over) ≡ b → b ≡ false
+    by false _ = refl
+    by true has =
+        let (y, among, tie) = has_finds item_cmp x over has in
+        absurd (q.out_of_overflow y among (subst (λ n. Among n _) (tied_ids x y tie) is_out))
+
+-- ---- Into the list
+
+mod _ {out : List ℕ} {hs : List (Option Home)} {list : List Item} {over : List (Item × ⊤)} where
+  pub into_list : (x : Item) (p : ℕ) → Queue (x.id ∷ out) hs list over → ¬ (Among x.id out) → IsFor hs x → p ≤ length list
+      → ((i : ℕ) (y : Item) → i < p → HasAt list i y → Before y x)
+      → ((i : ℕ) (y : Item) → p ≤ i → HasAt list i y → Before x y)
+      → ((y : Item) → Among y (keys over) → Before x y)
+      → Queue out (renumbered hs (drop p (with_one list p x)) p) (with_one list p x) over
+  into_list x p q alone is_for inside before after above = record {
+    in_order = in_order;
+    overflow_in_order = q.overflow_in_order;
+    overflow_after = λ i a y at_i among. elim (with_one_cases list p x i a inside at_i) [
+        | inl it ↦ q.overflow_after i a y it.1 among
+        | inr (inl it) ↦ subst (λ a. Before a y) (sym it.1) (above y among)
+        | inr (inr it) ↦ q.overflow_after it.0 a y it.3 among
+      ];
+    listed = renumber_listed hs (with_one list p x) p distinct
+        (λ i a lt at_i. elim (with_one_cases list p x i a inside at_i) [
+          | inl it ↦ q.listed i a it.1
+          | inr (inl it) ↦ absurd (omega (lt, it.0))
+          | inr (inr it) ↦ absurd (omega (lt, it.1, it.2))
+        ])
+        (λ i a ge at_i. elim (with_one_cases list p x i a inside at_i) [
+          | inl it ↦ absurd (omega (ge, it.0))
+          | inr (inl it) ↦ subst (IsFor hs) (sym it.1) is_for
+          | inr (inr it) ↦ (Vec it.0, q.listed it.0 a it.3)
+        ]);
+    overflowed = λ y among.
+      renumbered_away hs (drop p (with_one list p x)) p y.id
+        (λ j z at_j. not_there y among (p + j) z (sym (dropped_at (with_one list p x) p j) ∙ at_j))
+      ∙ q.overflowed y among;
+    found = λ id has. elim (q.found id (same_entries (renumbered hs (drop p (with_one list p x)) p) hs
+        (sym (renumbered_counts hs (drop p (with_one list p x)) p)) id has)) [
+        | inl (inl is) ↦ inr (x, sym is, inl (p, with_one_here list p x inside))
+        | inl (inr is) ↦ inl is
+        | inr (y, is, inl (i, at_i)) ↦ inr (y, is, inl (placed i y at_i))
+        | inr (y, is, inr among) ↦ inr (y, is, inr among)
+      ];
+    out_of_list = λ i a at_i. elim (with_one_cases list p x i a inside at_i) [
+        | inl it ↦ λ is_out. q.out_of_list i a it.1 (inr is_out)
+        | inr (inl it) ↦ subst (λ (a : Item). ¬ (Among a.id out)) (sym it.1) alone
+        | inr (inr it) ↦ λ is_out. q.out_of_list it.0 a it.3 (inr is_out)
+      ];
+    out_of_overflow = λ y among is_out. q.out_of_overflow y among (inr is_out);
+  }
+    where
+      placed : (i : ℕ) (y : Item) → HasAt list i y → (j : ℕ) × HasAt (with_one list p x) j y
+      placed i y at_i =
+          let cases : (i < p) ⊎ (p ≤ i) = omega in
+          elim cases [
+            | inl lt ↦ (i, with_one_before list p x i y lt at_i)
+            | inr ge ↦ (suc i, with_one_after list p x i y ge at_i)
+          ]
+      -- `x` is out, so no other has its number.
+      not_x : (i : ℕ) (y : Item) → HasAt list i y → y.id ≢ x.id
+      not_x i y at_i e = q.out_of_list i y at_i (inl e)
+      not_there : (y : Item) → Among y (keys over) → (i : ℕ) (z : Item) → HasAt (with_one list p x) i z → y.id ≢ z.id
+      not_there y among i z at_i = elim (with_one_cases list p x i z inside at_i) [
+        | inl it ↦ λ e. listed_not_overflowed q i z y it.1 among (sym e)
+        | inr (inl it) ↦ λ e. q.out_of_overflow y among (inl (e ∙ ap (λ (z : Item). z.id) it.1))
+        | inr (inr it) ↦ λ e. listed_not_overflowed q it.0 z y it.3 among (sym e)
+      ]
+      distinct : (i j : ℕ) (a b : Item) → HasAt (with_one list p x) i a → HasAt (with_one list p x) j b → a.id ≡ b.id → i ≡ j
+      distinct i j a b at_i at_j e =
+          let id = λ (z : Item). z.id in
+          elim (with_one_cases list p x i a inside at_i) [
+            | inl one_ ↦ elim (with_one_cases list p x j b inside at_j) [
+              | inl other ↦ same_listed q i j a b one_.1 other.1 e
+              | inr (inl other) ↦ absurd (not_x i a one_.1 (e ∙ ap id other.1))
+              | inr (inr other) ↦ absurd (omega (same_listed q i other.0 a b one_.1 other.3 e, one_.0, other.2))
+            ]
+            | inr (inl one_) ↦ elim (with_one_cases list p x j b inside at_j) [
+              | inl other ↦ absurd (not_x j b other.1 (sym e ∙ ap id one_.1))
+              | inr (inl other) ↦ omega (one_.0, other.0)
+              | inr (inr other) ↦ absurd (not_x other.0 b other.3 (sym e ∙ ap id one_.1))
+            ]
+            | inr (inr one_) ↦ elim (with_one_cases list p x j b inside at_j) [
+              | inl other ↦ absurd (omega (same_listed q one_.0 j a b one_.3 other.1 e, one_.2, other.0))
+              | inr (inl other) ↦ absurd (not_x one_.0 a one_.3 (e ∙ ap id other.1))
+              | inr (inr other) ↦ omega (same_listed q one_.0 other.0 a b one_.3 other.3 e, one_.1, other.1)
+            ]
+          ]
+      in_order : IsInOrder (with_one list p x)
+      in_order i j a b lt at_i at_j = elim (with_one_cases list p x i a inside at_i) [
+        | inl one_ ↦ elim (with_one_cases list p x j b inside at_j) [
+          | inl other ↦ q.in_order i j a b lt one_.1 other.1
+          | inr (inl other) ↦ subst (λ b. Before a b) (sym other.1) (before i a one_.0 one_.1)
+          | inr (inr other) ↦ q.in_order i other.0 a b (omega (one_.0, other.2)) one_.1 other.3
+        ]
+        | inr (inl one_) ↦ elim (with_one_cases list p x j b inside at_j) [
+          | inl other ↦ absurd (omega (lt, one_.0, other.0))
+          | inr (inl other) ↦ absurd (omega (lt, one_.0, other.0))
+          | inr (inr other) ↦ subst (λ a. Before a b) (sym one_.1) (after other.0 b other.2 other.3)
+        ]
+        | inr (inr one_) ↦ elim (with_one_cases list p x j b inside at_j) [
+          | inl other ↦ absurd (omega (lt, one_.1, one_.2, other.0))
+          | inr (inl other) ↦ absurd (omega (lt, one_.1, one_.2, other.0))
+          | inr (inr other) ↦ q.in_order one_.0 other.0 a b (omega (lt, one_.1, other.1)) one_.3 other.3
+        ]
+      ]
+
+  -- At its end, which needs no renumbering of others.
+  pub onto_list : (x : Item) → Queue (x.id ∷ out) hs list over → ¬ (Among x.id out) → IsFor hs x
+      → ((i : ℕ) (y : Item) → HasAt list i y → Before y x)
+      → ((y : Item) → Among y (keys over) → Before x y)
+      → Queue out (moved hs x.id (Vec (length list))) (list ++ [ x ]) over
+  onto_list x q alone is_for before above =
+      let n = length list in
+      let made = into_list x n q alone is_for omega (λ i y _ at_i. before i y at_i)
+          (λ i y ge at_i. absurd (omega (ge, at_bound list i at_i))) above in
+      subst (λ l. Queue out (moved hs x.id (Vec n)) l over) (sym (with_last list x))
+        (subst (λ d. Queue out (renumbered hs d n) (with_one list n x) over) (last_dropped list) made)
+    where
+      last_dropped : (l : List Item) → drop (length l) (with_one l (length l) x) ≡ [ x ]
+      last_dropped [] = refl
+      last_dropped (_ ∷ l) = last_dropped l
+
+  -- ---- Out of the list
+
+  pub out_list : (x : Item) (p : ℕ) → Queue out hs list over → HasAt list p x
+      → Queue (x.id ∷ out) (renumbered hs (drop p (without list p)) p) (without list p) over
+  out_list x p q there = record {
+    in_order = λ i j a b lt at_i at_j.
+        let (k, k_is, was_i) = came i a at_i in
+        let (l, l_is, was_j) = came j b at_j in
+        q.in_order k l a b (later i j k l lt k_is l_is) was_i was_j;
+    overflow_in_order = q.overflow_in_order;
+    overflow_after = λ i a y at_i. let (k, _, was) = came i a at_i in q.overflow_after k a y was;
+    listed = renumber_listed hs (without list p) p distinct
+        (λ i a lt at_i. elim (without_cases list p i a at_i) [
+          | inl it ↦ q.listed i a it.1
+          | inr it ↦ absurd (omega (lt, it.0))
+        ])
+        (λ i a _ at_i. let (k, _, was) = came i a at_i in (Vec k, q.listed k a was));
+    overflowed = λ y among.
+        renumbered_away hs (drop p (without list p)) p y.id
+          (λ j z at_j e.
+            let (k, _, was) = came (p + j) z (sym (dropped_at (without list p) p j) ∙ at_j) in
+            listed_not_overflowed q k z y was among (sym e))
+        ∙ q.overflowed y among;
+    found = λ id has. elim (q.found id (same_entries (renumbered hs (drop p (without list p)) p) hs
+        (sym (renumbered_counts hs (drop p (without list p)) p)) id has)) [
+        | inl is ↦ inl (inr is)
+        | inr (y, is, inl (i, at_i)) ↦ left id y is i at_i
+        | inr (y, is, inr among) ↦ inr (y, is, inr among)
+      ];
+    out_of_list = λ i a at_i is_out.
+        let (k, k_is, was) = came i a at_i in
+        elim is_out [
+          | inl is ↦ not_p i k k_is (same_listed q k p a x was there is)
+          | inr is ↦ q.out_of_list k a was is
+        ];
+    out_of_overflow = λ y among is_out. elim is_out [
+        | inl is ↦ listed_not_overflowed q p x y there among (sym is)
+        | inr is ↦ q.out_of_overflow y among is
+      ];
+  }
+    where
+      came : (i : ℕ) (a : Item) → HasAt (without list p) i a → (k : ℕ) × Was p i k × HasAt list k a
+      came i a at_i = elim (without_cases list p i a at_i) [
+        | inl it ↦ (i, inl (it.0, refl), it.1)
+        | inr it ↦ (suc i, inr (it.0, refl), it.1)
+      ]
+      later : (i j k l : ℕ) → i < j → Was p i k → Was p j l → k < l
+      later i j k l lt (inl one_) (inl other) = omega (lt, one_.0, one_.1, other.0, other.1)
+      later i j k l lt (inl one_) (inr other) = omega (lt, one_.0, one_.1, other.0, other.1)
+      later i j k l lt (inr one_) (inl other) = omega (lt, one_.0, one_.1, other.0, other.1)
+      later i j k l lt (inr one_) (inr other) = omega (lt, one_.0, one_.1, other.0, other.1)
+      not_p : (i k : ℕ) → Was p i k → k ≢ p
+      not_p i k (inl it) e = omega (it.0, it.1, e)
+      not_p i k (inr it) e = omega (it.0, it.1, e)
+      now : (i j k l : ℕ) → Was p i k → Was p j l → k ≡ l → i ≡ j
+      now i j k l (inl one_) (inl other) e = omega (one_.0, one_.1, other.0, other.1, e)
+      now i j k l (inl one_) (inr other) e = omega (one_.0, one_.1, other.0, other.1, e)
+      now i j k l (inr one_) (inl other) e = omega (one_.0, one_.1, other.0, other.1, e)
+      now i j k l (inr one_) (inr other) e = omega (one_.0, one_.1, other.0, other.1, e)
+      distinct : (i j : ℕ) (a b : Item) → HasAt (without list p) i a → HasAt (without list p) j b → a.id ≡ b.id → i ≡ j
+      distinct i j a b at_i at_j e =
+          let (k, k_is, was_i) = came i a at_i in
+          let (l, l_is, was_j) = came j b at_j in
+          now i j k l k_is l_is (same_listed q k l a b was_i was_j e)
+      left : (id : ℕ) (y : Item) → y.id ≡ id → (i : ℕ) → HasAt list i y → Among id (x.id ∷ out)
+          ⊎ ((x : Item) × (x.id ≡ id) × (((i : ℕ) × HasAt (without list p) i x) ⊎ Among x (keys over)))
+      left id y is i at_i =
+          let cases : (i < p) ⊎ (i ≡ p) ⊎ ((j : ℕ) × (i ≡ suc j) × (p ≤ j)) = split i in
+          elim cases [
+            | inl lt ↦ inr (y, is, inl (i, without_before list p i y lt at_i))
+            | inr (inl same) ↦
+              let here : y ≡ x = grind only (subst (λ i. HasAt list i y) same at_i, there) in
+              inl (inl (sym is ∙ ap (λ (z : Item). z.id) here))
+            | inr (inr (j, j_is, ge)) ↦
+              inr (y, is, inl (j, without_after list p j y ge (subst (λ i. HasAt list i y) j_is at_i)))
+          ]
+        where
+          split : (i : ℕ) → (i < p) ⊎ (i ≡ p) ⊎ ((j : ℕ) × (i ≡ suc j) × (p ≤ j))
+          split zero = let cases : (zero < p) ⊎ (zero ≡ p) = omega in elim cases [ inl lt ↦ inl lt | inr is ↦ inr (inl is) ]
+          split (suc j) =
+              let cases : (suc j < p) ⊎ (suc j ≡ p) ⊎ (p ≤ j) = omega in
+              elim cases [ inl lt ↦ inl lt | inr (inl is) ↦ inr (inl is) | inr (inr ge) ↦ inr (inr (j, refl, ge)) ]
+
+  -- Its last, which renumbers none.
+  pub off_list : (x : Item) (p : ℕ) → Queue out hs list over → length list ≡ suc p → HasAt list p x
+      → Queue (x.id ∷ out) hs (take p list) over
+  off_list x p q is_last there =
+      let made = out_list x p q there in
+      let short : without list p ≡ take p list = without_last list p is_last in
+      let none : drop p (without list p) ≡ [] = ap (drop p) short ∙ past list p in
+      subst (λ l. Queue (x.id ∷ out) hs l over) short
+        (subst (λ d. Queue (x.id ∷ out) (renumbered hs d p) (without list p) over) none made)
+    where
+      past : (l : List Item) (p : ℕ) → drop p (take p l) ≡ []
+      past _ zero = refl
+      past [] (suc _) = refl
+      past (_ ∷ l) (suc p) = past l p
+
+  -- ---- Into the overflow and out of it
+
+  pub into_overflow : (x : Item) → Queue (x.id ∷ out) hs list over → ¬ (Among x.id out) → IsFor hs x
+      → ((i : ℕ) (y : Item) → HasAt list i y → Before y x)
+      → Ascends item_cmp (added item_cmp x over)
+      → Queue out (moved hs x.id Overflow) list (added item_cmp x over)
+  into_overflow x q alone (l, is_for) before ascends = record {
+    in_order = q.in_order;
+    overflow_in_order = ascends;
+    overflow_after = λ i a y at_i among. elim (added_in item_cmp x over y among) [
+        | inl is ↦ subst (λ y. Before a y) (sym is) (before i a at_i)
+        | inr was ↦ q.overflow_after i a y at_i was
+      ];
+    listed = λ i a at_i. moved_away hs x.id Overflow a.id (λ e. q.out_of_list i a at_i (inl e)) ∙ q.listed i a at_i;
+    overflowed = λ y among. elim (added_in item_cmp x over y among) [
+        | inl is ↦
+          subst (λ (y : Item). at (moved hs x.id Overflow) y.id ≡ Some (record { location = Overflow; priority = y.priority }))
+            (sym is) (moved_here hs x.id Overflow (record { location = l; priority = x.priority }) is_for)
+        | inr was ↦ moved_away hs x.id Overflow y.id (λ e. q.out_of_overflow y was (inl e)) ∙ q.overflowed y was
+      ];
+    found = λ id has. elim (q.found id (same_entries (moved hs x.id Overflow) hs (sym (moved_counts hs x.id Overflow)) id has)) [
+        | inl (inl is) ↦
+          inr (x, sym is, inr (added_has item_cmp x over (overflow_has_not x q (inl refl))))
+        | inl (inr is) ↦ inl is
+        | inr (y, is, inl there) ↦ inr (y, is, inl there)
+        | inr (y, is, inr among) ↦ inr (y, is, inr (added_keeps item_cmp x over y among))
+      ];
+    out_of_list = λ i a at_i is_out. q.out_of_list i a at_i (inr is_out);
+    out_of_overflow = λ y among. elim (added_in item_cmp x over y among) [
+        | inl is ↦ subst (λ (y : Item). ¬ (Among y.id out)) (sym is) alone
+        | inr was ↦ λ is_out. q.out_of_overflow y was (inr is_out)
+      ];
+  }
+
+  -- Whatever is left of the overflow without `x`.
+  out_overflow : (x : Item) (rest : List (Item × ⊤)) → Queue out hs list over → Among x (keys over)
+      → Ascends item_cmp rest
+      → ((y : Item) → Among y (keys rest) → Among y (keys over) × (y.id ≢ x.id))
+      → ((y : Item) → Among y (keys over) → y.id ≢ x.id → Among y (keys rest))
+      → Queue (x.id ∷ out) hs list rest
+  out_overflow x rest q there ascends was stays = record {
+    in_order = q.in_order;
+    overflow_in_order = ascends;
+    overflow_after = λ i a y at_i among. q.overflow_after i a y at_i (was y among).0;
+    listed = q.listed;
+    overflowed = λ y among. q.overflowed y (was y among).0;
+    found = λ id has. elim (q.found id has) [
+        | inl is ↦ inl (inr is)
+        | inr (y, is, inl at_i) ↦ inr (y, is, inl at_i)
+        | inr (y, is, inr among) ↦ elim (same_or_not y.id x.id) [
+          | inl same ↦ inl (inl (sym is ∙ same))
+          | inr differ ↦ inr (y, is, inr (stays y among differ))
+        ]
+      ];
+    out_of_list = λ i a at_i is_out. elim is_out [
+        | inl is ↦ listed_not_overflowed q i a x at_i there is
+        | inr is ↦ q.out_of_list i a at_i is
+      ];
+    out_of_overflow = λ y among is_out. elim is_out [
+        | inl is ↦ (was y among).1 is
+        | inr is ↦ q.out_of_overflow y (was y among).0 is
+      ];
+  }
+
+  pub off_overflow : (x : Item) (rest : List (Item × ⊤)) → Queue out hs list over → keys over ≡ x ∷ keys rest
+      → Queue (x.id ∷ out) hs list rest
+          × ((y : Item) → Among y (keys rest) → Before x y)
+          × ((i : ℕ) (y : Item) → HasAt list i y → Before y x)
+  off_overflow x rest q is =
+      let same : over ≡ (x, tt) ∷ rest = same_keys item_cmp over ((x, tt) ∷ rest) is in
+      let ascends = subst (Ascends item_cmp) same q.overflow_in_order in
+      let first : Among x (keys over) = subst (Among x) (sym is) (inl refl) in
+      let behind : (y : Item) → Among y (keys rest) → Before x y =
+        λ y among. each_at item_cmp (λ it. Before x it.0) rest y ascends.0 among in
+      (out_overflow x rest q first ascends.1
+        (λ y among.
+          let was : Among y (keys over) = subst (Among y) (sym is) (inr among) in
+          (was, λ e. not_before_itself x y (same_overflowed q x y first was (sym e)) (behind y among)))
+        (λ y among differ. elim (subst (Among y) is among) [
+          | inl same ↦ absurd (differ (ap (λ (z : Item). z.id) same))
+          | inr later ↦ later
+        ]),
+      behind,
+      λ i y at_i. q.overflow_after i y x at_i first)
+
+  pub from_overflow : (x : Item) → Queue out hs list over → Among x (keys over)
+      → Ascends item_cmp (removed item_cmp x over) → is_some (lookup (item_cmp x) (removed item_cmp x over)) ≡ false
+      → Queue (x.id ∷ out) hs list (removed item_cmp x over)
+  from_overflow x q there ascends gone =
+      let rest = removed item_cmp x over in
+      out_overflow x rest q there ascends
+        (λ y among.
+          let was = removed_in item_cmp x over y among in
+          (was, λ e.
+            let tie : item_cmp x y ≡ Equal = ap (item_cmp x) (sym (same_overflowed q x y there was (sym e)))
+              ∙ laws.equals_itself order x in
+            grind only (in_has item_cmp order x rest ascends y among tie, gone)))
+        (λ y among differ. removed_keeps item_cmp x over y among λ tie. differ (sym (tied_ids x y tie)))
+
+-- ---- Entries
+
+mod _ {hs : List (Option Home)} {list : List Item} {over : List (Item × ⊤)} where
+  pub swapped : {a b : ℕ} → Queue [ a, b ] hs list over → Queue [ b, a ] hs list over
+  swapped q = record {
+    in_order = q.in_order;
+    overflow_in_order = q.overflow_in_order;
+    overflow_after = q.overflow_after;
+    listed = q.listed;
+    overflowed = q.overflowed;
+    found = λ id has. elim (q.found id has) [
+        | inl (inl is) ↦ inl (inr (inl is))
+        | inl (inr (inl is)) ↦ inl (inl is)
+        | inl (inr (inr is)) ↦ absurd is
+        | inr it ↦ inr it
+      ];
+    out_of_list = λ i x at_i is_out. q.out_of_list i x at_i (turn is_out);
+    out_of_overflow = λ x among is_out. q.out_of_overflow x among (turn is_out);
+  }
+    where
+      turn : {a b n : ℕ} → Among n [ b, a ] → Among n [ a, b ]
+      turn (inl is) = inr (inl is)
+      turn (inr (inl is)) = inl is
+      turn (inr (inr is)) = absurd is
+
+  -- What is written to the entry of one that is out concerns no other.
+  pub rewritten : (id : ℕ) (hs_new : List (Option Home)) (out : List ℕ) → Queue [ id ] hs list over
+      → ((k : ℕ) → k ≢ id → at hs_new k ≡ at hs k)
+      → ((k : ℕ) → HasEntry hs_new k → Among k out ⊎ (k ≢ id))
+      → ((k : ℕ) → Among k out → k ≡ id)
+      → Queue out hs_new list over
+  rewritten id hs_new out q same left only_id = record {
+    in_order = q.in_order;
+    overflow_in_order = q.overflow_in_order;
+    overflow_after = q.overflow_after;
+    listed = λ i x at_i. same x.id (λ e. q.out_of_list i x at_i (inl e)) ∙ q.listed i x at_i;
+    overflowed = λ x among. same x.id (λ e. q.out_of_overflow x among (inl e)) ∙ q.overflowed x among;
+    found = λ k has. elim (left k has) [
+        | inl is ↦ inl is
+        | inr differ ↦ elim (q.found k (has.0, sym (same k differ) ∙ has.1)) [
+          | inl (inl is) ↦ absurd (differ is)
+          | inl (inr is) ↦ absurd is
+          | inr it ↦ inr it
+        ]
+      ];
+    out_of_list = λ i x at_i is_out. q.out_of_list i x at_i (inl (only_id x.id is_out));
+    out_of_overflow = λ x among is_out. q.out_of_overflow x among (inl (only_id x.id is_out));
+  }
+
+  pub entry_set : (id : ℕ) (h : Home) → Queue [ id ] hs list over → Queue [ id ] (set hs id (Some h)) list over
+  entry_set id h q = rewritten id (set hs id (Some h)) [ id ] q (λ k differ. at_set_away hs id k (Some h) differ)
+      (λ k _. elim (same_or_not k id) [ inl is ↦ inl (inl is) | inr differ ↦ inr differ ])
+      λ k is_out. elim is_out [ inl is ↦ is | inr is ↦ absurd is ]
+
+  pub entry_freed : (id : ℕ) → Queue [ id ] hs list over → HasEntry hs id → Queue [] (set hs id None) list over
+  entry_freed id q (old, there) = rewritten id (set hs id None) [] q (λ k differ. at_set_away hs id k None differ)
+      (λ k (it, has). inr λ is.
+        grind only (subst (λ k. at (set hs id None) k ≡ Some it) is has, at_set_here hs id None old there))
+      λ _ is. absurd is
+
+  pub entry_added : (id : ℕ) (h : Home) → Queue [] hs list over → at hs id ≡ None → id ≤ length hs
+      → Queue [ id ] (put hs id h) list over
+  entry_added id h q free inside = record {
+    in_order = q.in_order;
+    overflow_in_order = q.overflow_in_order;
+    overflow_after = q.overflow_after;
+    listed = λ i x at_i. at_put_away hs id x.id h inside (unlisted i x at_i) ∙ q.listed i x at_i;
+    overflowed = λ x among. at_put_away hs id x.id h inside (not_over x among) ∙ q.overflowed x among;
+    found = λ k has. elim (same_or_not k id) [
+        | inl is ↦ inl (inl is)
+        | inr differ ↦ elim (q.found k (has.0, sym (at_put_away hs id k h inside differ) ∙ has.1)) [
+          | inl is ↦ absurd is
+          | inr it ↦ inr it
+        ]
+      ];
+    out_of_list = λ i x at_i is_out. elim is_out [ inl is ↦ unlisted i x at_i is | inr is ↦ is ];
+    out_of_overflow = λ x among is_out. elim is_out [ inl is ↦ not_over x among is | inr is ↦ is ];
+  }
+    where
+      unlisted : (i : ℕ) (x : Item) → HasAt list i x → x.id ≢ id
+      unlisted i x at_i e = grind only (q.listed i x at_i, ap (at hs) e, free)
+      not_over : (x : Item) → Among x (keys over) → x.id ≢ id
+      not_over x among e = grind only (q.overflowed x among, ap (at hs) e, free)

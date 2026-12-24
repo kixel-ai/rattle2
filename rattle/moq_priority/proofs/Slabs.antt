@@ -45,6 +45,10 @@ mod _ {T : Type 0} where
   links_length [] = refl
   links_length (_ ∷ es) = grind (links_length es)
 
+  pub slots_length : (es : List (slab-Entry T)) → length (slots es) ≡ length es
+  slots_length [] = refl
+  slots_length (_ ∷ es) = grind (slots_length es)
+
   pub links_set : (es : List (slab-Entry T)) (i : ℕ) (e : slab-Entry T)
       → links (set es i e) ≡ set (links es) i (link e)
   links_set [] _ _ = refl
@@ -152,6 +156,10 @@ pub freed_at : (l : List (Option ℕ)) (next : ℕ) (free : List ℕ) → Chain 
 freed_at _ _ [] is differ = absurd (differ is)
 freed_at l next (key ∷ _) (is, _, (after, names, _)) _ =
     (after, subst (λ k. get_elem? l k ≡ Some (Some after)) (sym is) names)
+
+pub next_inside : (l : List (Option ℕ)) (next : ℕ) (free : List ℕ) → Chain l next free → next ≤ length l
+next_inside _ _ [] is = omega is
+next_inside l next (key ∷ free) (is, _, (after, names, _)) = omega (at_bound l key names, is)
 
 -- Taking the first one leaves the rest.
 pub chain_taken : (l : List (Option ℕ)) (next after : ℕ) (free : List ℕ) → Chain l next free

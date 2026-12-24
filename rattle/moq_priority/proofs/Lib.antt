@@ -3,6 +3,9 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod ClaimSteps
 pub mod Claims
+pub mod Homes
+pub mod Lists
+pub mod Queues
 pub mod SlabSteps
 pub mod Slabs
 

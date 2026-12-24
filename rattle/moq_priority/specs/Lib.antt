@@ -1,4 +1,12 @@
 pub mod Claims
+pub mod Kio
+pub mod Orders
+pub mod Queue
 pub mod Slab
 pub use Claims as claims
+pub use Kio as kio
+pub use Queue as queue
 pub use Slab as slab
+pub use Rattle.core.specs.Sequences.Search as search
+pub use Rattle.core.specs.Traits.Cmp as cmp
+pub use Rattle.std.specs.Collections.BTree as btree

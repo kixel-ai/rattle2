@@ -1,0 +1,6 @@
+-- What a waker does is up to its executor, so nothing rules out that it panics. Each function that may run one says so by
+-- this, and no other may panic. `park` and `wake_all` are the only two that call one.
+from RattleGenerated.Prelude use ⊤
+
+abbrev pub AWakerPanics : Type 0
+AWakerPanics = ⊤

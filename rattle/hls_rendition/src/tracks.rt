@@ -347,7 +347,9 @@ impl Tracks {
     }
 
     /// Whether more rows arrive.
-    pub fn phase(&self) -> Phase {
+    pub fn phase(&self) -> Phase
+        ensures { result ≡ specs.phase_of self.now }
+    {
         if let Some(over) = self.over {
             return over;
         }
@@ -386,7 +388,10 @@ impl Tracks {
         }
     }
 
-    pub fn epoch(&self) -> Epoch {
+    /// Tells whether a playlist went on from another. See `Epoch`.
+    pub fn epoch(&self) -> Epoch
+        ensures { result ≡ specs.epoch_of self.now }
+    {
         let resets = match &self.next {
             Some(_) => 0,
             None => self.now.window().resets(),

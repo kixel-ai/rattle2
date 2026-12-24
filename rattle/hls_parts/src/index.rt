@@ -274,7 +274,9 @@ impl Index {
     }
 
     /// The one that wasn't complete.
-    pub fn open(&self) -> Option<u64> {
+    pub fn open(&self) -> Option<u64>
+        ensures { result ≡ self.now.«open» }
+    {
         self.open
     }
 
@@ -282,7 +284,9 @@ impl Index {
         self.is_ended
     }
 
-    pub fn is_caught_up(&self) -> bool {
+    pub fn is_caught_up(&self) -> bool
+        ensures { result ≡ self.now.is_caught_up }
+    {
         self.is_caught_up
     }
 
@@ -292,7 +296,9 @@ impl Index {
     }
 
     /// Whether the timeline is still the one that it followed.
-    pub fn is_valid(&self, tracks: &Tracks) -> bool {
+    pub fn is_valid(&self, tracks: &Tracks) -> bool
+        ensures { result ≡ false → self.now.epoch ≢ Some (specs.epoch_of tracks.now) }
+    {
         self.epoch == Some(tracks.epoch())
     }
 
@@ -352,7 +358,7 @@ impl Index {
 
     /// What a live playlist lists of `rows`, which are the ones that it has now.
     pub fn show(&self, tracks: &Tracks, rows: &Vec<Listed<'_>>) -> Shown
-        ensures { result.count ≤ specs.length rows.now }
+        ensures { specs.Shows tracks.now self.now.cuts (specs.all_shown rows.now) result.count result.open }
     {
         let mut count = rows.len();
         let mut held = None;
@@ -390,7 +396,12 @@ impl Index {
     }
 
     /// A row that waits for its parts, if it directly follows the last one listed.
-    fn open_row(&self, tracks: &Tracks, last: Option<&Listed<'_>>, it: &Listed<'_>) -> Option<Open> {
+    fn open_row(&self, tracks: &Tracks, last: Option<&Listed<'_>>, it: &Listed<'_>) -> Option<Open>
+        ensures {
+            (one : _) → result ≡ Some one → specs.Next (specs.shown_last last) one.segment
+                × specs.IsHeldRow self.now.cuts (specs.shown_as it.now) one
+        }
+    {
         let is_discontinuity = match last {
             Some(last) if last.row.segment.checked_add(1) != Some(it.row.segment) => return None,
             Some(last) => last.row.discontinuity != it.row.discontinuity,
@@ -404,7 +415,11 @@ impl Index {
     }
 
     /// The segment that isn't complete, if it directly follows the last row.
-    fn open_segment(&self, tracks: &Tracks, last: Option<&Listed<'_>>) -> Option<Open> {
+    fn open_segment(&self, tracks: &Tracks, last: Option<&Listed<'_>>) -> Option<Open>
+        ensures {
+            (one : _) → result ≡ Some one → specs.Next (specs.shown_last last) one.segment × specs.IsUnlisted tracks.now self.now.cuts one
+        }
+    {
         let last = last?;
         let open = tracks.open()?;
         if last.row.segment.checked_add(1) != Some(open.segment) {

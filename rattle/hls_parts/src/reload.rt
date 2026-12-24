@@ -30,9 +30,11 @@ pub enum Answer {
 
 impl Index {
     /// The newest part: its segment, and how many of that come before it.
-    fn edge(&self) -> Option<(u64, u64)> {
+    fn edge(&self) -> Option<(u64, u64)>
+        ensures { specs.IsEdge self.now.cuts result }
+    {
         let mut edge = None;
-        'cuts: for cut in self.cuts() {
+        'newer: for cut in self.cuts() {
             if let Some(last) = cut.parts().len().checked_sub(1) {
                 edge = Some((cut.segment(), last as u64));
             }
@@ -79,11 +81,15 @@ impl Index {
     }
 
     /// Whether `segment` is listed, but its parts aren't all there.
-    fn is_cutting(&self, segment: u64) -> bool {
+    fn is_cutting(&self, segment: u64) -> bool
+        ensures {
+            result ≡ true → (cut : _) × specs.IsIn self.now.cuts cut × (cut.segment ≡ segment) × (cut.state ≡ types.Cutting)
+        }
+    {
         if self.open() == Some(segment) {
             return false;
         }
-        'cuts: for cut in self.cuts() {
+        'listed: for cut in self.cuts() {
             if cut.segment() == segment && cut.state() == State::Cutting {
                 return true;
             }
@@ -92,7 +98,9 @@ impl Index {
     }
 
     /// Whether a request for a playlist waits.
-    pub fn reload(&self, tracks: &Tracks, request: Option<Request>) -> Answer {
+    pub fn reload(&self, tracks: &Tracks, request: Option<Request>) -> Answer
+        ensures { specs.Answers tracks.now self.now request result }
+    {
         if tracks.phase() != Phase::Live {
             return Answer::Ready;
         }

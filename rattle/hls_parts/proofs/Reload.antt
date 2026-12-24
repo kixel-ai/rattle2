@@ -1,0 +1,94 @@
+-- The newest part of all cuts, and what that says of a request.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.hls_parts.crate.proofs.Cuts use each-push
+from Rattle.hls_parts.specs use Among, Before, Each, HasPart, IsEdge, length
+from Rattle.hls_parts.specs.Lemmas.Names use among-each, among-map, each-map
+from Rattle.hls_parts.types use cut-Cut as Cut
+from Rattle.hls_playlist.types use media-Part as Part
+from Rattle.hls_rendition.specs use Pairs
+from RattleGenerated.Prelude use List, None, Option, Some, [], inl, inr, refl, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+among-push : {A : Type 0} {P : A → Type 0} (all : List A) {it : A} → P it → Among P (all ++ [ it ])
+among-push [] is = inl is
+among-push (_ ∷ rest) is = inr (among-push rest is)
+
+among-more : {A : Type 0} {P : A → Type 0} (all : List A) (it : A) → Among P all → Among P (all ++ [ it ])
+among-more [] it never = absurd never
+among-more (_ ∷ rest) it (inl here) = inl here
+among-more (_ ∷ rest) it (inr there) = inr (among-more rest it there)
+
+before-this : (done : List Cut) {cut : Cut} {rest : List Cut} → Pairs Before (done ++ (cut ∷ rest)) → Each (λ one. Before one cut) done
+before-this [] _ = _
+before-this (one ∷ done) (order, more) = (here done order, before-this done more)
+  where
+    here : (done : List Cut) {cut : Cut} {rest : List Cut} → Each (Before one) (done ++ (cut ∷ rest)) → Before one cut
+    here [] (is, _) = is
+    here (_ ∷ done) (_, more) = here done more
+
+-- One more, without a part.
+pub edge-same : (done : List Cut) (cut : Cut) (edge : Option (ℕ × ℕ)) → IsEdge done edge → length cut.parts < 1 → IsEdge (done ++ [ cut ]) edge
+edge-same done cut None is none = each-push done is (empty cut.parts none)
+  where
+    empty : (parts : List Part) → length parts < 1 → parts ≡ []
+    empty [] _ = refl
+    empty (_ ∷ _) few = absurd (omega few)
+edge-same done cut (Some (segment, last)) (there, are) none =
+    (among-more done cut there, each-push done are (λ some. absurd (some (empty cut.parts none))))
+  where
+    empty : (parts : List Part) → length parts < 1 → parts ≡ []
+    empty [] _ = refl
+    empty (_ ∷ _) few = absurd (omega few)
+
+-- One more, with parts.
+pub edge-next : (done rest : List Cut) (cut : Cut) (last : ℕ) → Pairs Before (done ++ (cut ∷ rest)) → length cut.parts ≡ last + 1
+    → IsEdge (done ++ [ cut ]) (Some (cut.segment, last))
+edge-next done rest cut last order is = (among-push done (refl, is),
+    each-push done (each-map done (λ _ (low, _) _. (omega (low), λ same. absurd (omega (low, same)))) (before-this done order))
+        (λ _. (omega, λ _. is)))
+
+-- ---- What it says of a request
+
+pub none-has : (cuts : List Cut) (segment part : ℕ) → IsEdge cuts None → HasPart cuts segment part → ⊥
+none-has cuts segment part are has = let (it, none, is) = among-each cuts are has in elim is [
+  | inl (_, some) ↦ some none
+  | inr (_, some) ↦ omega (some, ap length none)
+]
+
+pub edge-has : (cuts : List Cut) (segment part newest last : ℕ) → IsEdge cuts (Some (newest, last))
+    → (segment < newest) ⊎ ((newest ≡ segment) × (part ≤ last)) → HasPart cuts segment part
+edge-has cuts segment part newest last (there, _) (inl after) =
+    among-map cuts (λ it (is, some). inl (omega (is, after), λ none. omega (some, ap length none))) there
+edge-has cuts segment part newest last (there, _) (inr (same, there')) =
+    among-map cuts (λ it (is, some). inr (is ∙ same, omega (some, there'))) there
+
+some-parts : (parts : List Part) (count : ℕ) → count < length parts → parts ≢ []
+some-parts [] count some = absurd (omega some)
+some-parts (_ ∷ _) _ _ = λ is. absurd (cc (is))
+
+pub edge-lacks : (cuts : List Cut) (segment part newest last : ℕ) → IsEdge cuts (Some (newest, last)) → newest ≤ segment
+    → (newest ≡ segment → last < part) → HasPart cuts segment part → ⊥
+edge-lacks cuts segment part newest last (_, are) le lacks has =
+    let (it, most, is) = among-each cuts are has in
+    elim is [
+      | inl (after, some) ↦ omega ((most some).0, after, le)
+      | inr (same, some) ↦
+          let (low, exact) = most (some-parts it.parts part some) in
+          let at : newest ≡ segment = omega (low, same, le) in
+          omega (lacks at, some, exact (same ∙ sym at))
+    ]
+
+pub edge-ahead : (cuts : List Cut) (segment part newest last : ℕ) → IsEdge cuts (Some (newest, last)) → newest ≡ segment → last + 1 < part
+    → Each (λ cut. cut.parts ≢ [] → (cut.segment ≤ segment) × (cut.segment ≡ segment → length cut.parts < part)) cuts
+edge-ahead cuts segment part newest last (_, are) same far = each-map cuts (λ it most some.
+    let (low, exact) = most some in
+    (omega (low, same), λ is. omega (exact (is ∙ sym same), far))) are
+
+-- `given` is what `taken` is, which is the request that still counts.
+pub same-request : {A : Type 0} {given taken : Option A} {one other : A} → given ≡ Some one → taken ≡ Some one → taken ≡ Some other
+    → (it : A) → given ≡ Some it → it ≡ other
+same-request {one = one} given taken is it here = ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) (sym here ∙ given ∙ sym taken ∙ is)
+
+-- What a request that still counts asks for, that names a part, once `newest` is known.
+abbrev pub Named : (cuts : List Cut) (listed segment part : ℕ) → Type 0
+Named cuts listed segment part = (segment < listed) ⊎ HasPart cuts segment part

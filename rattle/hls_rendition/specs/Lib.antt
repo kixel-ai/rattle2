@@ -10,11 +10,11 @@ from Rattle.hls_grid.types use Media, grid-Grid as Grid, grid-Segment as Segment
 use Rattle.hls_grid.types as grid
 from Rattle.hls_rendition.types use All, Nothing, Part, Through, Whole, lister-Lister as Lister, share-At as At,
     share-Share as Share, share-Taken as Taken, track-Claim as Claim, track-Open as Open, track-Source as Source, track-Track as Track,
-    listed-Listed as Listed, listed-Playlist as Playlist, tracks-Tracks as Tracks, tracks-Waiting as Waiting
+    listed-Listed as Listed, listed-Playlist as Playlist, tracks-Epoch as Epoch, tracks-Tracks as Tracks, tracks-Waiting as Waiting
 from Rattle.hls_window.specs use Consecutive, Follows, upcoming
 from RattleOwnership.References use RefValue
 pub from std.List use map
-from Rattle.hls_window.types use Failed, Live, listing-Before as Before, listing-Listing as Listing, listing-Row as Row, window-Phase as Phase, window-Window as Window
+from Rattle.hls_window.types use Ended, Failed, Live, listing-Before as Before, listing-Listing as Listing, listing-Row as Row, window-Phase as Phase, window-Window as Window
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, true, ⊤, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
 pub from Rattle.hls_grid.specs use Count, empty, held, state
 pub from Rattle.hls_window.specs use drop, get_elem?, is_gap, length, raised, slot_groups
@@ -442,3 +442,16 @@ Finds tag segment rows None = Each (Unserved tag segment) rows
 Finds tag segment rows (Some listed) = (index : ℕ) × (get_elem? rows index ≡ Some (shown_as listed))
     × (listed.row.now.segment ≡ segment) × ((tag_of (shown_as listed)).text ≡ tag)
     × ((other : ℕ) (it : Entry) → get_elem? rows other ≡ Some it → it.row.segment ≡ segment → other ≡ index)
+
+-- ---- What a playlist is as a whole
+
+-- Whether more rows arrive.
+abbrev pub phase_of : Tracks → Phase
+phase_of it = elim it.over [
+  | Some over ↦ over
+  | None ↦ elim it.next [ Some _ ↦ cond it.is_dropped Ended Live | None ↦ it.now.lister.window.phase ]
+]
+
+-- It changes whenever the playlist starts anew.
+abbrev pub epoch_of : Tracks → Epoch
+epoch_of it = record { changes = it.changes; resets = elim it.next [ Some _ ↦ 0 | None ↦ it.now.lister.window.resets ] }

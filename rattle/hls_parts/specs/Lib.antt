@@ -2,14 +2,16 @@
 
 pub mod Lemmas
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.hls_parts.types use Cutting, Gone, Ready, TooFar, Wait, Whole, cut-Cut as Cut, index-Index as Index,
     reload-Answer as Answer, reload-Request as Request
 from Rattle.hls_playlist.types use media-Open as Open, media-Part as Part
-pub from Rattle.hls_rendition.specs use Each, Entry, all_shown, drop, get_elem?, shown_as, tag_of
-from Rattle.hls_rendition.specs use HasOpen, Pairs, entries, is_gap, newest_track
-from Rattle.hls_rendition.types use track-Open as Unlisted, track-Track as Track, tracks-Tracks as Tracks
-from RattleGenerated.Prelude use List, None, Option, Some, [], ⊤, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+pub from Rattle.hls_rendition.specs use epoch_of, Each, Entry, all_shown, drop, get_elem?, shown_as, tag_of
+from Rattle.hls_rendition.specs use HasOpen, Pairs, entries, is_gap, newest_track, phase_of
+from Rattle.hls_rendition.types use listed-Listed as Listed, track-Open as Unlisted, track-Track as Track, tracks-Tracks as Tracks
+from Rattle.hls_window.types use Live
+from RattleOwnership.References use RefValue
+from RattleGenerated.Prelude use List, None, Option, Some, [], true, ⊤, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
 pub from native.List use length, set, take
 
 abbrev pub Among : {A : Type 0} (Is : A → Type 0) → List A → Type 0
@@ -137,3 +139,77 @@ Waits cuts row = (it : Cut) × IsIn cuts it × IsOf row it × (it.state ≡ Cutt
 -- What is listed of a row's parts: all of them, or none.
 abbrev pub HasAll : (cuts : List Cut) → Entry → List Part → Type 0
 HasAll cuts row parts = (parts ≡ []) ⊎ ((it : Cut) × IsIn cuts it × IsOf row it × (it.state ≡ Whole) × (parts ≡ it.parts))
+
+-- The parts so far of a segment that isn't complete: those of its cut, if it has one.
+abbrev pub HasSome : (Is : Cut → Type 0) (cuts : List Cut) → List Part → Type 0
+HasSome Is cuts parts = (parts ≡ []) ⊎ ((it : Cut) × IsIn cuts it × Is it × (parts ≡ it.parts))
+
+-- ---- What a playlist lists
+
+abbrev pub last_of : (count : ℕ) → List Entry → Option Entry
+last_of zero _ = None
+last_of (suc count) rows = get_elem? rows count
+
+abbrev pub shown_last : Option (RefValue Listed) → Option Entry
+shown_last None = None
+shown_last (Some it) = Some (shown_as it.now)
+
+abbrev pub Next : (last : Option Entry) (segment : ℕ) → Type 0
+Next None _ = ⊤
+Next (Some last) segment = last.row.segment + 1 ≡ segment
+
+-- `row` as the segment that isn't complete.
+abbrev pub IsHeldRow : (cuts : List Cut) (row : Entry) → Open → Type 0
+IsHeldRow cuts row it = (it.segment ≡ row.row.segment) × (it.tag ≡ tag_of row) × HasSome (IsOf row) cuts it.parts
+
+-- The one that the newest track collects groups for.
+abbrev pub IsUnlisted : (tracks : Tracks) (cuts : List Cut) → Open → Type 0
+IsUnlisted tracks cuts it = (track : Track) × (one : Unlisted) × (newest_track tracks ≡ Some track) × HasOpen track (Some one)
+    × (it.segment ≡ one.segment) × (it.tag ≡ track.source.tag) × HasSome (IsOfOpen tracks) cuts it.parts
+
+-- `count` of `rows` are listed. The others are gaps, or wait for their parts. After the last one listed may come one segment that
+-- isn't complete, which directly follows: one of those others, or the one that the newest track collects groups for.
+abbrev pub Shows : (tracks : Tracks) (cuts : List Cut) (rows : List Entry) (count : ℕ) → Option Open → Type 0
+Shows tracks cuts rows count found = (count ≤ length rows) × Each (λ row. (is_gap row.row ≡ true) ⊎ Waits cuts row) (drop count rows)
+    × ((it : Open) → found ≡ Some it → Next (last_of count rows) it.segment
+        × (Among (λ row. IsHeldRow cuts row it) (drop count rows) ⊎ IsUnlisted tracks cuts it))
+
+-- ---- What a request for a playlist gets
+
+-- What it asks for, unless the playlist started anew since it came.
+abbrev pub Asks : Tracks → Option Request → Request → Type 0
+Asks tracks request it = (request ≡ Some it) × (it.epoch ≡ epoch_of tracks)
+
+-- There is this part of the segment, or a part of a later one.
+abbrev pub HasPart : (cuts : List Cut) (segment part : ℕ) → Type 0
+HasPart cuts segment part =
+    Among (λ it. ((segment < it.segment) × (it.parts ≢ [])) ⊎ ((it.segment ≡ segment) × (part < length it.parts))) cuts
+
+-- The newest part: its segment, and how many of that come before it.
+abbrev pub IsEdge : List Cut → Option (ℕ × ℕ) → Type 0
+IsEdge cuts None = Each (λ it. it.parts ≡ []) cuts
+IsEdge cuts (Some (segment, last)) = Among (λ it. (it.segment ≡ segment) × (length it.parts ≡ last + 1)) cuts
+    × Each (λ it. it.parts ≢ [] → (it.segment ≤ segment) × (it.segment ≡ segment → length it.parts ≡ last + 1)) cuts
+
+-- The playlist has the segment that `it` asks for, or that part of it, or what comes later.
+abbrev pub HasAsked : Index → Request → Type 0
+HasAsked index it = (listed : ℕ) × (index.listed ≡ Some listed)
+    × ((it.segment < listed) ⊎ elim it.part [ None ↦ it.segment ≡ listed | Some part ↦ HasPart index.cuts it.segment part ])
+
+-- It asks for a segment after the two that may come next, or for a part of the newest one after the next.
+abbrev pub IsAhead : Index → Request → Type 0
+IsAhead index it = (listed : ℕ) × (index.listed ≡ Some listed) × (
+    ((index.is_caught_up ≡ true) × (listed + 2 < it.segment))
+    ⊎ ((part : ℕ) × (it.part ≡ Some part)
+      × Each (λ cut. cut.parts ≢ [] → (cut.segment ≤ it.segment) × (cut.segment ≡ it.segment → length cut.parts < part)) index.cuts))
+
+-- The index has yet to follow the tracks, or the segment listed last still gets parts.
+abbrev pub IsBehind : Tracks → Index → Type 0
+IsBehind tracks it = (it.epoch ≢ Some (epoch_of tracks)) ⊎ ((it.listed ≡ None)
+    ⊎ ((cut : Cut) × IsIn it.cuts cut × (it.listed ≡ Some cut.segment) × (cut.state ≡ Cutting)))
+
+abbrev pub Answers : (tracks : Tracks) (index : Index) → Option Request → Answer → Type 0
+Answers tracks index request Ready = (phase_of tracks ≢ Live) ⊎ ((it : Request) → Asks tracks request it → HasAsked index it)
+Answers tracks index request TooFar = (it : Request) × Asks tracks request it × IsAhead index it
+Answers tracks index request Wait = (phase_of tracks ≡ Live) × ((it : Request) → Asks tracks request it
+    → IsBehind tracks index ⊎ ((index.«open» ≡ Some it.segment) ⊎ (HasAsked index it → ⊥)))

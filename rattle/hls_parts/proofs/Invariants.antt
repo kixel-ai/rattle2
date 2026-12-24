@@ -5,8 +5,9 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 use Rattle.hls_parts.crate.given as given
 from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
-from Rattle.hls_parts.specs use Each, IsIn, Kept, all_shown, drop
-from RattleGenerated.Prelude use ⊤, ◌≡◌, ◌≢◌
+from Rattle.hls_parts.specs use Among, Each, IsEdge, IsIn, Kept, Waits, all_shown, drop, shown_as
+from Rattle.hls_rendition.specs use is_gap
+from RattleGenerated.Prelude use Some, true, ⊤, ◌++◌, ◌≡◌, ◌≢◌, ◌⊎◌
 from native.List use length, take
 
 abbrev pub index-recent {𝓁} : given.index-recent-given {𝓁, _}
@@ -35,7 +36,9 @@ index-impl-Index-position = record {
 
 abbrev pub index-impl-Index-show {𝓁} : given.index-impl-Index-show-given {𝓁, _}
 index-impl-Index-show = record {
-  held = λ now. now.count ≤ length now.rows.now;
+  held = λ now. (now.count ≤ length now.rows.now)
+      × Each (λ row. (is_gap row.row ≡ true) ⊎ Waits now.self.now.cuts row) (drop now.count (all_shown now.rows.now))
+      × ((it : _) → now.held ≡ Some it → Among (λ row. row ≡ shown_as it.now) (drop now.count (all_shown now.rows.now)));
   held-measure = λ now. now.count;
 }
 
@@ -48,4 +51,14 @@ index-impl-Index-is_after_held = record {
 abbrev pub index-impl-Index-find {𝓁} : given.index-impl-Index-find-given {𝓁, _}
 index-impl-Index-find = record {
   cuts = λ now. Each (IsIn now.self.now.cuts) now.cuts-iterator;
+}
+
+abbrev pub reload-impl-Index-edge {𝓁} : given.reload-impl-Index-edge-given {𝓁, _}
+reload-impl-Index-edge = record {
+  newer = λ now. (done : _) × (now.self.now.cuts ≡ done ++ now.newer-iterator) × IsEdge done now.edge;
+}
+
+abbrev pub reload-impl-Index-is_cutting {𝓁} : given.reload-impl-Index-is_cutting-given {𝓁, _}
+reload-impl-Index-is_cutting = record {
+  listed = λ now. Each (IsIn now.self.now.cuts) now.listed-iterator;
 }

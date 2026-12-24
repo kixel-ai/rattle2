@@ -1,8 +1,9 @@
 -- The cuts, as `follow` goes through the rows.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Sequences.Slice use Gets
 from Rattle.hls_parts.crate.proofs.Cuts use each-both, each-in, each-push, is-in, length-more
 from Rattle.hls_parts.specs use
-    Among, AreCuts, AreOf, Before, Each, Entry, Fits, Goes, IsCut, IsIn, IsNew, IsOf, IsOfOpen, Kept, Later, Name, Wants, all_shown, drop,
+    Among, AreCuts, AreOf, Before, Each, Entry, Fits, Goes, IsCut, IsIn, IsNew, IsOf, IsOfOpen, Kept, Later, Name, Next, Wants, all_shown, drop, last_of, shown_last,
     first_of, get_elem?, length, name_of, shown_as, tag_of
 from Rattle.hls_parts.specs.Lemmas.Names use among-map, each-map, each-self, later-same
 from Rattle.hls_parts.types use cut-Cut as Cut, index-Index as Index
@@ -204,3 +205,36 @@ pub newest-is : {track : Option Track} {found : Option (RefValue Track)} {one : 
 newest-is {track = None} _ is _ = absurd (cc (is))
 newest-is {track = Some it} {found = None} never _ _ = absurd never
 newest-is {track = Some it} {found = Some ref} same is found = sym (some-is is) ∙ sym same ∙ ap (λ it. it.now) (some-is found)
+
+pub drop-at : {A : Type 0} (list : List A) (at : ℕ) {it : A} → get_elem? list at ≡ Some it → drop at list ≡ it ∷ drop (suc at) list
+drop-at [] at is = absurd (cc (is))
+drop-at (one ∷ list) zero is = ap (λ it. it ∷ list) (some-is is)
+drop-at (_ ∷ list) (suc at) is = drop-at list at is
+
+pub shown-length : (rows : List Listed) → length (all_shown rows) ≡ length rows
+shown-length [] = refl
+shown-length (_ ∷ rows) = ap suc (shown-length rows)
+
+pub drop-all : {A : Type 0} (list : List A) (at : ℕ) → length list ≤ at → drop at list ≡ []
+drop-all [] zero _ = refl
+drop-all [] (suc at) _ = refl
+drop-all (_ ∷ list) zero over = absurd (omega over)
+drop-all (_ ∷ list) (suc at) over = drop-all list at (omega over)
+
+-- ---- What is listed
+
+-- The last row listed, from how `show` finds that.
+pub last-listed : (rows : List Listed) (count : ℕ) {last : Option (RefValue Listed)} → count ≤ length rows
+    → Gets (count - 1 < length rows) (λ it. get_elem? rows (count - 1) ≡ Some it.now) last → 0 < count
+    → shown_last last ≡ last_of count (all_shown rows)
+last-listed rows zero _ _ some = absurd (omega some)
+last-listed rows (suc count) {last = None} le none _ = absurd (none (omega le))
+last-listed rows (suc count) {last = Some it} _ (_, is) _ = sym (shown-at rows count (ap (λ at. get_elem? rows at) {x = count} {y = suc count - 1} omega ∙ is))
+
+pub none-listed : (rows : List Listed) (count : ℕ) → count ≤ 0 → None ≡ last_of count (all_shown rows)
+none-listed rows zero _ = refl
+none-listed rows (suc _) none = absurd (omega none)
+
+pub adds-last : {rows : List Entry} {count : ℕ} {last : Option (RefValue Listed)} {segment : ℕ} → shown_last last ≡ last_of count rows
+    → Next (shown_last last) segment → Next (last_of count rows) segment
+adds-last {segment = segment} is next = subst (λ last. Next last segment) is next

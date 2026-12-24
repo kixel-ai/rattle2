@@ -3078,15 +3078,19 @@ uint32_t c_abi_nth(const uint32_t *values, uintptr_t count, uintptr_t index, Vis
 | `c_abi` keeps its contracts, whatever C is behind the declarations, as long as that keeps its own | **Proven** by Rattle, about its MIR |
 | The contracts can be kept | **Proven**, by the models |
 | [The C of `c_abi`](rattle/c_abi_models/imports.c) keeps them, ends and unwinds nothing | Assumed, and **tested** by the calls below |
-| A struct, a slice or a number is passed and returned as `clang` does it | **Tested** on 800 random signatures, on x86-64 Linux, macOS and Windows, ARM64 Linux, macOS and Windows, iOS, and both of Android: LLVM's text has the same parameters as `clang`'s for the same C declaration, and `clang` agrees on where each field is. On the hosts that we have, x86-64 Linux and ARM64 macOS, each function also gets random values from C, sends them back into C, and returns them |
-| Both libraries answer as Rattle's interpreter does | **Tested**: a C program makes the calls that it recorded, at `-O0` with AddressSanitizer and at `-O3` |
+| A struct, a slice or a number is passed and returned as `clang` does it | **Tested** on 800 random signatures, on x86-64 Linux, macOS and Windows, ARM64 Linux, macOS and Windows, iOS, and both of Android: LLVM's text has the same parameters as `clang`'s for the same C declaration, and `clang` agrees on where each field is. On x86-64 Linux, ARM64 Linux and ARM64 macOS, each function also gets random values from C, sends them back into C, and returns what C gives |
+| Both libraries answer as Rattle's interpreter does | **Tested** on the same three hosts: a C program makes the calls that it recorded, at `-O0` with AddressSanitizer and at `-O3` |
 | A library shows the names on the list and no other, and lacks none | Checked each time that one is made |
 
 We planted a length before its address, the rules of another platform for a struct, a wrong name, a library that hides nothing, and a function that C doesn't have. `just ci` checks that a test sees each.
 
 `c_abi`'s library takes 0.2 s of the processor's time to make. The shared one has 15.6 KB on x86-64 Linux, and the static one 2.4 KB.
 
-**Two limits.** A crate can't both call a declared function and have a type that is in its signature, so types and declarations go into a crate below, as `c_abi_raw`. And a contract about IO that no body in Rattle could have has no model, so [a program with foreign code](#foreign-calls) stays the only way there.
+**Three limits:**
+
+- A crate can't both call a declared function and have a type that is in its signature, so types and declarations go into a crate below, as `c_abi_raw`.
+- A contract about IO that no body in Rattle could have has no model, so [a program with foreign code](#foreign-calls) stays the only way there.
+- `just c` takes several programs for one library, and each brings its own copy of what they share, statics included.
 
 ### What it lacks for a binding
 

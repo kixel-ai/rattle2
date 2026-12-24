@@ -14,13 +14,12 @@ A Rattle crate decides who may use a handle, a buffer or a borrow that crosses t
   - Any other use fails with the `Status` that it has today, before code of the crate runs.
   - What C has to keep is in the `requires` alone: a handle that wasn't freed, a buffer as long as it says, and a call from no signal handler.
 - Start with one count for each handle, without the table that keeps readers on many threads apart ([BRAVO](/snek-std/src/borrow.rs)). Measure one handle that 1, 8 and 32 threads read. Bring the table back, proven, only if `moq` has a handle that so many threads share.
-- A buffer of another library in the process is freed through a function pointer from it, by [the imported function that calls one](/quest/m13/llvm-c-functions.md). No proof covers what it calls, so name that in the README.
+- A buffer of another library in the process is freed through a function pointer from it, by [`mir2llvm_call`](/README.md#a-library-that-c-calls), the runtime's function that calls one. No proof covers what it calls, so name that in the README.
 - **Test** it from a C program, with what [`handles.c`](/snek-ffi/replay/handles.c) and `snek-std`'s `tests/runtime` do, under AddressSanitizer. List for each model in `tests/models` which claim of the proof takes its place, and keep any that none does.
 - Count instructions of a call, a borrow and a buffer against today's runtime.
 
 ## Required
 
-- [C's calls through mir2llvm](/quest/m13/llvm-c-functions.md) - C has to call the crate, and the crate C's `free`
 - [Types of Rattle's own in each binding](/quest/m13/ffi-own-types.md) - settles what crosses, and so what has to be proven
 
 ## Hosts

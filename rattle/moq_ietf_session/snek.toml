@@ -1,7 +1,7 @@
 deps = [
   "moq_ietf",
   "moq_coding",
-  "moq_lite",
+  "moq_framing",
   "track_ledger",
   "track_engine",
   "session_parts",

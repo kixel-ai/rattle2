@@ -594,7 +594,7 @@ crate paths
 crate kixel_net
 crate moq_coding
 crate moq_ietf
-crate moq_lite
+crate moq_framing
 crate track_ledger
 public_type track_ledger::table::Id {
     doc One value, until it is taken out. No later value has the same id.
@@ -742,6 +742,8 @@ public_type session_edge::Limits {
 }
 crate session_checks
 crate session_streams
+crate moq_lite
+crate lite_parts
 crate session_tracks
 public_type session_tracks::subscribe::Outcome {
     doc Why a subscription is over.

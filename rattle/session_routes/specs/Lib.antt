@@ -2,8 +2,8 @@
 
 from Rattle.session_answer.specs use asked, waiting
 from Rattle.session_asks.specs use Asks
-from Rattle.session_parts.specs use Idle, Room
-from Rattle.session_parts.types use announce-Says
+from Rattle.lite_parts.specs use Idle, Room
+from Rattle.lite_parts.types use announce-Says
 from Rattle.session_routes.types use routes-Routes
 from RattleGenerated.Prelude use None, false, ◌≢◌
 from std.List use []

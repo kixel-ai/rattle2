@@ -9,12 +9,12 @@ use track_engine::engine::Engine;
 use session_control::access::{Access, Permit};
 use session_control::answer::Answer;
 use session_control::probe::{Ask, Report};
-use session_parts::announce::Says;
-use session_parts::control::Silent;
+use lite_parts::announce::Says;
+use lite_parts::control::Silent;
 use session_parts::half::How;
 use session_parts::pipe::Pipe;
 use session_lists::{Hearing, Listing};
-use session_parts::talk::{Answers, Frames, Once};
+use lite_parts::talk::{Answers, Frames, Once};
 use session_streams::stream::{self as streams, Role as _};
 use track_ledger::table::Id;
 
@@ -23,7 +23,7 @@ use track_ledger::table::Id;
 /// To add a kind of stream:
 ///
 /// 1. Give it one variant here, whose type is in a crate of its own. It keeps what that stream knows, with a type of
-///    `session_parts::talk` to write with. What several streams share is a field of the [`Session`](crate::session::Session).
+///    `lite_parts::talk` to write with. What several streams share is a field of the [`Session`](crate::session::Session).
 /// 2. Name it by its number in `Session::greet` if the peer opens it. If we do, keep it with `Session::add`, which gives it a
 ///    place among those of its kind, or none.
 /// 3. Every `match` on a role names all of them, so the compiler lists the rest: its [`Pipe`] here, and in `hear.rt` what it

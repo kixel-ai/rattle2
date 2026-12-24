@@ -11,7 +11,7 @@ use moq_lite::setup::DEFAULT_COST;
 use moq_lite::{AnnounceBroadcast, Setup, Version, route};
 use session_answer::Answer;
 use session_asks::{Announced, Limits, Routed, Shows};
-use session_parts::announce::{Says, Stepped};
+use lite_parts::announce::{Says, Stepped};
 
 /// What this end makes of the link to its peer.
 #[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]

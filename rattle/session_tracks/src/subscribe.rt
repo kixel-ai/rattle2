@@ -7,7 +7,7 @@ use moq_lite::{Anchor, Edge, Groups, LiveRanges, Position, Range, SubscribeRespo
 use track_engine::engine::Engine;
 use session_parts::cover::{Cover, RUNS_MAX};
 use session_parts::pipe::Pipe;
-use session_parts::talk::Asks;
+use lite_parts::talk::Asks;
 use std::collections::BTreeMap;
 use track_ledger::table::Id;
 

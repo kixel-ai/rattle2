@@ -15,7 +15,7 @@ use moq_ietf::{
     Fetch, GoAway, GroupFlags, GroupHeader, Message, Parameters, Properties, Publish, PublishDone, PublishNamespace, RequestError,
     RequestOk, Subscribe, SubscribeNamespace, SubscribeOk, SubscribeTracks, SubscribeUpdate, TrackStatus, option, priority,
 };
-use moq_lite::handshake::Setup;
+use moq_framing::handshake::Setup;
 use session_parts::inbox::Inbox;
 use session_parts::timers::Alarm;
 use session_streams::stream::{Opened, Role as _};

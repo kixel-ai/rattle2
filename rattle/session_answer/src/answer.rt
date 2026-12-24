@@ -11,7 +11,7 @@ use moq_lite::Version;
 use moq_lite::announce::RequestSize;
 use moq_lite::compress::AnnounceEncoder;
 use moq_net::route::Moved;
-use session_parts::announce::{Says, Stepped};
+use lite_parts::announce::{Says, Stepped};
 
 use crate::out;
 
@@ -626,7 +626,7 @@ impl Answer {
 
     /// The peer's edit takes effect: both sides forget the claims within the prefixes that it removed.
     fn edited(&mut self, says: &mut Says, request: Request) -> bool
-        requires { (says.old.editing ≡ false) × (says.old.pipe.ends ≡ false) }
+        requires { (says.old.editing ≡ false) × (says.old.pen.pipe.ends ≡ false) }
     {
         if !says.is_owing() || says.is_batching() || !says.ok() {
             return false;
@@ -686,7 +686,7 @@ impl Answer {
 
     /// Says SYNCED for a prefix, once all that it reads is said, unless a grant or an edit is about to change that.
     fn certify(&mut self, says: &mut Says, id: u64) -> bool
-        requires { (says.old.answered ≡ true) × (says.old.editing ≡ false) × (says.old.batching ≡ false) × (says.old.pipe.ends ≡ false) }
+        requires { (says.old.answered ≡ true) × (says.old.editing ≡ false) × (says.old.batching ≡ false) × (says.old.pen.pipe.ends ≡ false) }
     {
         if self.regranting.is_some() || self.has_grant() {
             return true;
@@ -708,7 +708,7 @@ impl Answer {
     }
 
     fn route(&mut self, says: &mut Says, origin: NodeName, offer: Option<Offer>) -> bool
-        requires { (says.old.answered ≡ true) × (says.old.routing ≡ true) × (says.old.editing ≡ false) × (says.old.batching ≡ false) × (says.old.pipe.ends ≡ false) }
+        requires { (says.old.answered ≡ true) × (says.old.routing ≡ true) × (says.old.editing ≡ false) × (says.old.batching ≡ false) × (says.old.pen.pipe.ends ≡ false) }
     {
         match offer {
             Some(offer) => {
@@ -730,7 +730,7 @@ impl Answer {
 
     /// A claim under a route changes.
     fn claim(&mut self, says: &mut Says, origin: NodeName, broadcast: Broadcast, change: Change) -> bool
-        requires { (says.old.answered ≡ true) × (says.old.editing ≡ false) × (says.old.pipe.ends ≡ false) }
+        requires { (says.old.answered ≡ true) × (says.old.editing ≡ false) × (says.old.pen.pipe.ends ≡ false) }
     {
         // The peer's last edit may have ended the route.
         let Some(sent) = self.routes.get_mut(&origin) else { return true };
@@ -753,7 +753,7 @@ impl Answer {
     }
 
     fn floor(&mut self, says: &mut Says, origin: NodeName, revision: Rev) -> bool
-        requires { (says.old.answered ≡ true) × (says.old.editing ≡ false) × (says.old.pipe.ends ≡ false) }
+        requires { (says.old.answered ≡ true) × (says.old.editing ≡ false) × (says.old.pen.pipe.ends ≡ false) }
     {
         let Some(sent) = self.routes.get(&origin) else { return !says.is_batching() };
         says.is_routing() && says.floor(sent.id, revision)
@@ -761,7 +761,7 @@ impl Answer {
 
     /// A claim without a route changes.
     fn change(&mut self, says: &mut Says, broadcast: Broadcast, change: Change) -> bool
-        requires { (says.old.answered ≡ true) × (says.old.editing ≡ false) × (says.old.pipe.ends ≡ false) }
+        requires { (says.old.answered ≡ true) × (says.old.editing ≡ false) × (says.old.pen.pipe.ends ≡ false) }
     {
         let is_lost = change.is_lost();
         let told = match change {
@@ -775,7 +775,7 @@ impl Answer {
 
     /// Brings what the peer has of a claim in line with what the node told and the grant shows.
     fn sync(&mut self, says: &mut Says, broadcast: Broadcast, is_lost: bool) -> bool
-        requires { (says.old.answered ≡ true) × (says.old.editing ≡ false) × (says.old.pipe.ends ≡ false) }
+        requires { (says.old.answered ≡ true) × (says.old.editing ≡ false) × (says.old.pen.pipe.ends ≡ false) }
     {
         let (path, identity) = broadcast;
         let is_shown = self.shows(&path);

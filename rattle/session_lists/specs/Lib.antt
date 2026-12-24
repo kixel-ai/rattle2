@@ -2,7 +2,7 @@
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
 from Rattle.session_lists.types use hearing-Hearing, hearing-News, listing-Listing, shelf-Shelf
-from Rattle.session_parts.specs use HasRoom
+from Rattle.lite_parts.specs use HasRoom
 from RattleGenerated.Prelude use Bool, None, Option, Some, false, length, true, ◌⊎◌
 from RattleOwnership.References use RefValue
 from std.List use List, [], ◌∷◌

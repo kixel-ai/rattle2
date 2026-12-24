@@ -11,10 +11,11 @@ use kixel_net::{self as net, NodeId, Path, Prefix, Prefixes};
 use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder, Versions};
 use moq_coding::object::{self, Property};
 use moq_coding::{Hop, Hops, Order, Timescale, Version as Either};
+use moq_framing::handshake;
 use moq_ietf::Token;
 use moq_lite::{
     self as wire, Compression, ControlType, DataType, DatagramsUpdate, Edge, Group, Groups, Policy, Position, Probe, ProbeLevel,
-    Role, SessionInfo, SubscribeDrop, SubscribeEnd, SubscribeSkip, SubscribeStart, Version, handshake, message, route,
+    Role, SessionInfo, SubscribeDrop, SubscribeEnd, SubscribeSkip, SubscribeStart, Version, message, route,
 };
 
 use crate::drafts::Draft;

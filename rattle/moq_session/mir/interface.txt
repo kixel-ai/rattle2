@@ -1307,6 +1307,7 @@ public_type moq_coding::Order {
     drop "moq_coding::Order::impl-Drop::drop"
 }
 crate moq_ietf
+crate moq_framing
 crate moq_lite
 public_type moq_lite::ranges::Position {
     doc A frame of a track: its group, and its index within that group.
@@ -1483,6 +1484,7 @@ public_type track_engine::engine::Engine {
     sync
 }
 crate session_parts
+crate lite_parts
 crate session_edge
 public_type session_edge::Stream {
     doc A stream of the session, until `next` said how both of its halves ended.

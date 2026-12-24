@@ -186,7 +186,7 @@ impl Engine {
         };
         match cached.group.at(it.position) {
             Found::Chunk(chunk) => {
-                let step = Step::Chunk { len: chunk.piece().len(), last: chunk.is_last() };
+                let step = Step::Chunk { len: chunk.len(), last: chunk.is_last() };
                 it.position = it.position.saturating_add(1);
                 let is_edge = cached.is_edge;
                 if cached.taken < it.position {
@@ -227,7 +227,7 @@ impl Engine {
         let it = self.readers.get(reader)?;
         let cached = self.groups.get(it.group?)?;
         match cached.group.at(it.position.checked_sub(1)?) {
-            Found::Chunk(chunk) => self.store.get(chunk.piece()),
+            Found::Chunk(chunk) => chunk.bytes(&self.store),
             _ => None,
         }
     }

@@ -2,6 +2,7 @@
 #![targets("x86_64-linux")]
 
 use moq_track::drift::late_trace;
+use moq_track::quiet::quiet_cases;
 use moq_track::script::cache_trace;
 use track_datagrams::script::datagram_trace;
 use track_demand::script::asked_trace;
@@ -14,6 +15,12 @@ fn value(digit: u8) -> u8 {
     if digit >= b'a' { digit - b'a' + 10 } else { digit - b'0' }
 }
 
+fn vec_of(word: u64) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(&word.to_be_bytes());
+    out
+}
+
 #[unconfined]
 fn main() -> ExitCode {
     let mut text = String::new();
@@ -23,7 +30,7 @@ fn main() -> ExitCode {
     let mut out: Vec<u8> = Vec::new();
     let mut name = "cache";
     for line in text.lines() {
-        if line == "late" || line == "asked" || line == "datagrams" {
+        if line == "late" || line == "asked" || line == "datagrams" || line == "quiet" {
             name = line;
             continue;
         }
@@ -36,6 +43,7 @@ fn main() -> ExitCode {
         }
         let words = match name {
             "late" => late_trace(&bytes),
+            "quiet" => vec_of(quiet_cases(&bytes)),
             "asked" => asked_trace(&bytes),
             "datagrams" => datagram_trace(&bytes),
             _ => cache_trace(&bytes),

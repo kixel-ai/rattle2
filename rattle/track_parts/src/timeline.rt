@@ -271,9 +271,14 @@ impl Timeline {
     }
 
     /// Wakes the readers of late groups whose time is up. The gaps that are older than `grace` stay until `fold`, for a more
-    /// patient reader may come. Gives when to call this next.
+    /// patient reader may come. Gives when to call this next: until then nobody has to be woken.
     #[total]
-    pub fn expire(&mut self, now: Moment, grace: u64, woken: &mut Vec<u64>) -> Moment {
+    pub fn expire(&mut self, now: Moment, grace: u64, woken: &mut Vec<u64>) -> Moment
+        ensures now { specs.Quiet now self.new.gaps }
+        ensures until {
+            (time : types.owed-Moment) → time.wall < result.wall → time.media < result.media → specs.Quiet time self.new.gaps
+        }
+    {
         let mut due = Moment::never();
         let mut at = 0;
         'gaps: while at < self.gaps.len() {

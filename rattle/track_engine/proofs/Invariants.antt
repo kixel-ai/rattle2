@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.moq_track.crate.given use
+from Rattle.track_engine.crate.given use
     cases-answer_all-given, cases-ends-given, cases-read_all-given, cases-read_one-given, cases-run-given,
     engine-impl-Engine-end-given, engine-impl-Engine-write-given,
     policy-impl-Engine-bill_gaps-given, policy-impl-Engine-bill_lost-given, policy-impl-Engine-forget_dead-given, policy-impl-Engine-lose-given,

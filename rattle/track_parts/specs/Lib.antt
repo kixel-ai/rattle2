@@ -2,7 +2,7 @@ pub mod Allows
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, length, min, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
 from Rattle.track_ledger.types use table-Id
-from Rattle.track_parts.types use group-Chunk, group-Group, owed-Moment, owed-Owed, tail-Gap, timeline-Timeline
+from Rattle.track_parts.types use group-Chunk, group-Group, group-Place, Heap, Slab, owed-Moment, owed-Owed, tail-Gap, timeline-Timeline
 
 -- ---- Who waits
 
@@ -33,7 +33,15 @@ AllAfter now (one ∷ rest) = (now.wall < one.until.wall) × (now.media < one.un
 
 abbrev pub size : List group-Chunk → ℕ
 size [] = 0
-size (chunk ∷ rest) = chunk.piece.len + size rest
+size (chunk ∷ rest) = chunk.len + size rest
+
+-- No slab has a byte of it.
+abbrev pub OnHeap : group-Chunk → Type 0
+OnHeap chunk = elim chunk.place [ Slab _ ↦ ⊥ | Heap _ ↦ ⊤ ]
+
+abbrev pub AllOnHeap : List group-Chunk → Type 0
+AllOnHeap [] = ⊤
+AllOnHeap (chunk ∷ rest) = OnHeap chunk × AllOnHeap rest
 
 -- Only its waiters changed.
 abbrev pub SameChunks : (old new : group-Group) → Type 0
@@ -76,6 +84,11 @@ abbrev pub GapsBelow : ℕ → List tail-Gap → Type 0
 GapsBelow _ [] = ⊤
 GapsBelow next (gap ∷ rest) =
     (gap.first ≤ gap.last) × (gap.last < next) × AllIn gap.first gap.last gap.waiters × GapsBelow next rest
+
+-- Nobody who waits in these gaps had to be woken by now.
+abbrev pub Quiet : owed-Moment → List tail-Gap → Type 0
+Quiet _ [] = ⊤
+Quiet now (gap ∷ rest) = AllAfter now gap.waiters × Quiet now rest
 
 -- None of them has a group between these two.
 abbrev pub Past : (from to : ℕ) → List tail-Gap → Type 0

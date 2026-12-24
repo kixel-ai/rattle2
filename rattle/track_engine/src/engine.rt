@@ -392,7 +392,7 @@ impl Engine {
     pub(crate) fn insert(&mut self, track: Id, key: u64, asked: bool) -> Option<Id> {
         let entry = self.config.entry;
         if self.ledger.room() < entry {
-            self.squeeze();
+            self.squeeze(entry);
         }
         let it = self.tracks.get_mut(track)?;
         let tab = it.tab;
@@ -585,7 +585,8 @@ impl Engine {
                         break;
                     }
                     squeezes -= 1;
-                    self.squeeze();
+                    let need = self.need(rest);
+                    self.squeeze(need);
                 }
                 Wrote::Gone => return None,
             }
@@ -594,15 +595,22 @@ impl Engine {
         Some(if is_whole { Taken::All } else { Taken::Part(bytes.len() - rest.len()) })
     }
 
+    /// The most that the next chunk of these bytes can cost.
+    #[inline]
+    #[total]
+    fn need(&self, bytes: &[u8]) -> u64 {
+        (bytes.len().min(self.config.slab as usize) as u64).saturating_add(self.config.segment)
+    }
+
     #[inline]
     #[total]
     fn write_chunk(&mut self, id: Id, frame: Frame<'_>) -> Wrote {
+        let has_room = self.ledger.room() >= self.need(frame.bytes);
         let Some(cached) = self.groups.get_mut(id) else { return Wrote::Gone };
         if !cached.group.is_open() {
             return Wrote::Gone;
         }
-        let most = frame.bytes.len().min(self.config.slab as usize) as u64;
-        if self.ledger.room() < most.saturating_add(self.config.segment) {
+        if !has_room {
             return Wrote::Full;
         }
         let before = cached.group.cost();

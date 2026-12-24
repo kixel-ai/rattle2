@@ -1,9 +1,8 @@
 //! What Rattle's interpreter and the translation both run, to compare them. Each says 0 as soon as something is wrong.
 
-use crate::engine::{Engine, Event, Taken};
-use crate::config::Config;
-use crate::read::Step;
-use track_ledger::ledger::{Entry, RECORDED};
+use track_engine::engine::{Engine, Event, Taken};
+use track_engine::config::Config;
+use track_engine::read::Step;
 use track_ledger::table::Id;
 
 /// Bytes that say what to do.
@@ -203,7 +202,7 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
         hash = answer_all(engine, &writers, hash, more);
         // Asking also makes a reader wait anew, which would hide that it wasn't woken, so most steps don't.
         hash = read_all(engine, &mut watchers, hash, more % 8 == 0);
-        if hash == 0 || !is_billed(engine) {
+        if hash == 0 || !engine.is_billed() {
             return 0;
         }
     }
@@ -253,9 +252,9 @@ fn waits(engine: &mut Engine, reader: Id, waker: u64) -> bool {
         Step::Wait(_) => {}
         _ => return false,
     }
-    let woken = engine.woken.len();
+    let woken = engine.waking();
     match engine.poll(reader, waker) {
-        Step::Wait(_) => engine.woken.len() == woken,
+        Step::Wait(_) => engine.waking() == woken,
         _ => false,
     }
 }
@@ -356,49 +355,6 @@ fn read_all(engine: &mut Engine, watchers: &mut Vec<Watcher>, hash: u64, asks: b
         at += 1;
     }
     hash
-}
-
-/// Whether each group is billed for what it is, and the total is all of them, and what the tracks and readers have.
-#[total]
-fn is_billed(engine: &Engine) -> bool {
-    let mut all: u64 = 0;
-    'groups: for slot in 0..engine.groups.slots() {
-        let Some(id) = engine.groups.at(slot) else { continue };
-        let Some(it) = engine.groups.get(id) else { continue };
-        let is_right = same(engine.ledger.entry(&it.fixed), it.fixed_entry(engine.config.entry))
-            && same(engine.ledger.entry(&it.content), it.content_entry());
-        if !is_right || (it.asked && it.holders != holders(engine, id)) {
-            return false;
-        }
-        all = all.saturating_add(it.group.cost()).saturating_add(engine.config.entry);
-    }
-    'tracks: for slot in 0..engine.tracks.slots() {
-        let Some(id) = engine.tracks.at(slot) else { continue };
-        let Some(it) = engine.tracks.get(id) else { continue };
-        let gone = (it.losses.len() as u64).saturating_mul(engine.config.lost);
-        let late = (it.line.gaps() as u64).saturating_mul(engine.config.gap);
-        all = all.saturating_add(gone).saturating_add(late);
-    }
-    all.saturating_add(engine.ledger.sum(RECORDED)).saturating_add(engine.spares().saturating_mul(64)) == engine.ledger.used()
-}
-
-#[total]
-fn holders(engine: &Engine, group: Id) -> u32 {
-    let mut count: u32 = 0;
-    'readers: for slot in 0..engine.readers.slots() {
-        let Some(id) = engine.readers.at(slot) else { continue };
-        let Some(it) = engine.readers.get(id) else { continue };
-        if it.group == Some(group) {
-            count = count.saturating_add(1);
-        }
-    }
-    count
-}
-
-#[total]
-fn same(a: Entry, b: Entry) -> bool {
-    a.bytes == b.bytes && a.class == b.class && a.tab == b.tab && a.pin == b.pin && a.sampled == b.sampled
-        && (!a.sampled || a.stamp == b.stamp)
 }
 
 #[total]

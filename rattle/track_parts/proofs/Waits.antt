@@ -6,10 +6,14 @@ from Rattle.track_parts.crate.needs use
     group-impl-Group-cancel-invariant_of-self-goal,
     group-impl-Group-drop_head-head-preserved-goal,
     group-impl-Group-drop_head-overflow_sub-bytes-goal,
+    group-impl-Group-drop_head-invariant_of-self-goal,
+    group-impl-Group-drop_head-returns-clause-cold-goal,
     group-impl-Group-park-invariant_of-self-goal,
     group-impl-Group-pop-invariant_of-self-then-is_head-goal,
     group-impl-Group-wake-returns-clause-woken-goal,
     group-impl-Group-write-invariant_of-self-goal,
+    group-move_all-chunks-preserved-goal,
+    group-move_all-returns-clause-out-goal,
     owed-settle_all-owed-preserved-goal,
     owed-settle_all-returns-clause-woken-goal,
     tail-cancel-returns-then-reader-reader-clause-keeps-goal,
@@ -18,7 +22,8 @@ from Rattle.track_parts.crate.needs use
     tail-impl-Tail-cancel-invariant_of-self-goal,
     tail-impl-Tail-park-invariant_of-self-goal
 from Rattle.track_parts.crate.proofs.Owing use
-    all_in_push, all_in_removed, size_first, size_popped, size_push, wakers_popped
+    all_in_push, all_in_removed, none_last, out_all, out_set, size_first, size_popped, size_push, size_set, wakers_popped
+from Rattle.core.specs.Sequences.Slice use GetsOr, LendsAt
 from Rattle.track_parts.specs use AllFor, AllFrom, AllIn, size, wakers
 from Rattle.track_parts.types use group-Chunk, owed-Owed
 from RattleGenerated.Prelude use
@@ -132,7 +137,7 @@ group-impl-Group-pop-invariant_of-self-then-is_head known =
     let held = known.ranges.self-invariant in
     let one = known.in-Some.field-0 in
     let first = size_first group.chunks one (sym known.pop_front-chunk.ensures.first ∙ known.in-Some.is) in
-    rw (known.push.ensures.value, known.pop_front-chunk.ensures.rest) (record {
+    rw (known.push_back.ensures.value, known.pop_front-chunk.ensures.rest) (record {
       counted = omega (first.1, held.counted);
       weighed = omega (first.0, size_push group.head one, held.weighed);
       parked = held.parked;
@@ -142,30 +147,76 @@ group-impl-Group-pop-invariant_of-self-then-is_head known =
 pub group-impl-Group-drop_head-overflow_sub-bytes {𝓁} : group-impl-Group-drop_head-overflow_sub-bytes-goal {𝓁}
 group-impl-Group-drop_head-overflow_sub-bytes known =
     let one = known.in-Some.field-0 in
-    omega (size_popped known.head.self-head one (sym known.pop.ensures.last ∙ known.in-Some.is), known.len.ensures.value,
+    omega (size_popped known.head.self-head one (sym known.pop_back.ensures.last ∙ known.in-Some.is),
       known.head.invariant.weighed.1)
 
 pub group-impl-Group-drop_head-head-preserved {𝓁} : group-impl-Group-drop_head-head-preserved-goal {𝓁}
 group-impl-Group-drop_head-head-preserved known =
     let one = known.in-Some.field-0 in
     let held = known.head.invariant in
-    let less = size_popped known.head.self-head one (sym known.pop.ensures.last ∙ known.in-Some.is) in
+    let less = size_popped known.head.self-head one (sym known.pop_back.ensures.last ∙ known.in-Some.is) in
     record {
       same = held.same;
       chunks = held.chunks;
       weighed = (held.weighed.0,
-        omega (ap size known.pop.ensures.rest, less, held.weighed.1, known.len.ensures.value));
+        omega (ap size known.pop_back.ensures.rest, less, held.weighed.1));
       less = omega held.less;
     }
+
+pub group-impl-Group-drop_head-invariant_of-self {𝓁} : group-impl-Group-drop_head-invariant_of-self-goal {𝓁}
+group-impl-Group-drop_head-invariant_of-self known =
+    let held = known.head.invariant in
+    let start = known.ranges.self-invariant in
+    let none = none_last known.head.self-head known.borrow-pop_back.new
+      (sym known.pop_back.ensures.last ∙ known.in-None.is) known.pop_back.ensures.rest in
+    record {
+      counted = start.counted;
+      weighed = omega (held.weighed.1, ap size none.0, ap size none.1, ap size held.chunks);
+      parked = start.parked;
+      settled = start.settled;
+    }
+
+pub group-impl-Group-drop_head-returns-clause-cold {𝓁} : group-impl-Group-drop_head-returns-clause-cold-goal {𝓁}
+group-impl-Group-drop_head-returns-clause-cold known =
+    rw known.end-self ((none_last known.head.self-head known.borrow-pop_back.new
+      (sym known.pop_back.ensures.last ∙ known.in-None.is) known.pop_back.ensures.rest).1)
 
 pub group-impl-Group-write-invariant_of-self {𝓁} : group-impl-Group-write-invariant_of-self-goal {𝓁}
 group-impl-Group-write-invariant_of-self known =
     let held = known.ranges-returned-self.self-invariant in
     let group = known.borrow-wake-2.new in
     rw known.push_back.ensures.value (record {
-      counted = omega (held.counted, length-append group.chunks [ record { piece = known.in_ok-piece.field-0; last = known.after-if-last.last; timed = _; time = _ } ]);
+      counted = omega (held.counted, length-append group.chunks [ record { place = _; len = _; last = known.after-if-last.last; timed = _; time = _ } ]);
       weighed = omega (held.weighed, known.len-count.ensures.value,
-        size_push group.chunks (record { piece = known.in_ok-piece.field-0; last = known.after-if-last.last; timed = _; time = _ }));
+        size_push group.chunks (record { place = _; len = _; last = known.after-if-last.last; timed = _; time = _ }));
       parked = subst (AllFor (group.end + 1)) (sym known.wake.ensures.none) tt;
       settled = λ _. known.wake.ensures.none;
     })
+
+pub group-move_all-chunks-preserved {𝓁} : group-move_all-chunks-preserved-goal {𝓁}
+group-move_all-chunks-preserved known =
+    let held = known.chunks.invariant in
+    let all = known.chunks.chunks in
+    elim known.after-match-get_mut.branch [
+      | inl way ↦
+        let one = way.in-Some.field-0 in
+        let it = subst (GetsOr (known.chunks.at < length all)
+            (LendsAt (record { old = all; new = known.borrow-get_mut.new }) known.chunks.at)
+            (known.borrow-get_mut.new ≡ all)) way.in-Some.is known.get_mut.ensures.value in
+        rw (it.1.1, known.at.is) (record {
+          size = size_set all known.chunks.at one.old one.new it.1.0 (ap (λ (it : group-Chunk). it.len) way.move_out.ensures.keeps)
+            ∙ held.size;
+          long = length-set all known.chunks.at one.new ∙ held.long;
+          out = out_set known.chunks.at all one.new held.out way.move_out.ensures.out;
+        })
+      | inr way ↦
+        let it = subst (GetsOr (known.chunks.at < length all)
+            (LendsAt (record { old = all; new = known.borrow-get_mut.new }) known.chunks.at)
+            (known.borrow-get_mut.new ≡ all)) way.in-None.is known.get_mut.ensures.value in
+        absurd (it.0 (omega (known.chunks-test.is, known.len.ensures.value)))
+      ]
+
+pub group-move_all-returns-clause-out {𝓁} : group-move_all-returns-clause-out-goal {𝓁}
+group-move_all-returns-clause-out known =
+    rw known.end-chunks
+      (out_all known.chunks.at known.chunks.chunks (omega (known.chunks-test.is, known.len.ensures.value)) known.chunks.invariant.out)

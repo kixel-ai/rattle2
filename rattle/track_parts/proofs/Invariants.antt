@@ -2,11 +2,13 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.track_parts.crate.given use
-    group-impl-Group-close-given, group-impl-Group-drop_head-given, group-impl-Group-shed-given, owed-due-given,
+    group-impl-Group-close-given, group-impl-Group-drop_head-given, group-impl-Group-shed-given, group-move_all-given, owed-due-given,
     owed-settle_all-given, tail-cancel-given, timeline-impl-Timeline-close_gaps-given,
-    timeline-impl-Timeline-expire-given, timeline-impl-Timeline-finish-given, timeline-impl-Timeline-seek-given,
+    timeline-impl-Timeline-expire-given, timeline-impl-Timeline-finish-given, timeline-impl-Timeline-fold_old-given, timeline-impl-Timeline-seek-given,
     timeline-impl-Timeline-wake_late-given
-from Rattle.track_parts.specs use AllAfter, GapsBelow, KeysBelow, KeysFrom, KeysOutside, Past, SameWait, Weighed, wakers
+from Rattle.track_parts.crate.proofs.Owing use OutTo
+from Rattle.track_parts.specs use AllAfter, GapsBelow, KeysBelow, KeysFrom, KeysOutside, Past, SameWait, Weighed, size, wakers
+from Rattle.track_parts.crate.proofs.Spans use QuietTo
 from Rattle.track_parts.types use owed-Moment
 from RattleGenerated.Prelude use [], length, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
 
@@ -44,6 +46,17 @@ group-impl-Group-drop_head = record {
   head-measure = λ now. length now.self.head;
 }
 
+-- The first chunks have moved, and each weighs what it did.
+abbrev pub group-move_all {𝓁} : group-move_all-given {𝓁, _}
+group-move_all = record {
+  chunks = λ now. record {
+    size : size now.chunks.old ≡ size now.args.chunks.old;
+    long : length now.chunks.old ≡ length now.args.chunks.old;
+    out : OutTo now.at now.chunks.old;
+  };
+  chunks-measure = λ now. length now.chunks - now.at;
+}
+
 abbrev pub group-impl-Group-close {𝓁} : group-impl-Group-close-given {𝓁, _}
 group-impl-Group-close = record {
   chunks = λ now. record { same : SameWait now.self-initial.old now.self.old; cold : now.self.old.head ≡ []; };
@@ -76,8 +89,8 @@ timeline-impl-Timeline-close_gaps = record {
   gaps-measure = λ now. length now.self.gaps;
 }
 
-abbrev pub timeline-impl-Timeline-expire {𝓁} : timeline-impl-Timeline-expire-given {𝓁, _}
-timeline-impl-Timeline-expire = record {
+abbrev pub timeline-impl-Timeline-fold_old {𝓁} : timeline-impl-Timeline-fold_old-given {𝓁, _}
+timeline-impl-Timeline-fold_old = record {
   gaps = λ now. record {
     groups : now.self.old.groups ≡ now.args.self.old.groups;
     tail : now.self.old.tail ≡ now.args.self.old.tail;
@@ -88,6 +101,22 @@ timeline-impl-Timeline-expire = record {
     kept_apart : KeysOutside now.kept now.self.old.groups;
   };
   gaps-measure = λ now. length now.self.gaps;
+}
+
+-- The gaps up to here are quiet, now and until then.
+abbrev pub timeline-impl-Timeline-expire {𝓁} : timeline-impl-Timeline-expire-given {𝓁, _}
+timeline-impl-Timeline-expire = record {
+  gaps = λ now. record {
+    groups : now.self.old.groups ≡ now.args.self.old.groups;
+    tail : now.self.old.tail ≡ now.args.self.old.tail;
+    first : now.self.old.first ≡ now.args.self.old.first;
+    behind : GapsBelow now.self.old.tail.next now.self.old.gaps;
+    apart : KeysOutside now.self.old.gaps now.self.old.groups;
+    awake : QuietTo now.at now.now now.self.old.gaps;
+    until : (time : owed-Moment) → time.wall < now.due.wall → time.media < now.due.media
+      → QuietTo now.at time now.self.old.gaps;
+  };
+  gaps-measure = λ now. length now.self.gaps - now.at;
 }
 
 abbrev pub timeline-impl-Timeline-finish {𝓁} : timeline-impl-Timeline-finish-given {𝓁, _}

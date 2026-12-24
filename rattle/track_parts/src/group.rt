@@ -10,9 +10,16 @@ use std::collections::VecDeque;
 /// How many small frames a slab has room for at least, so that at most the room of one is left over.
 const SMALL: usize = 16;
 
+/// Where some bytes are: in a slab, or on the heap once the slab was needed for something else.
+enum Place {
+    Slab(SliceRef),
+    Heap(Box<Vec<u8>>),
+}
+
 /// Some bytes of a frame. It is linear, so its slab gets the bytes back.
 pub struct Chunk {
-    piece: SliceRef,
+    place: Place,
+    len: u32,
     /// Whether the frame ends here.
     last: bool,
     /// The frame's time, if it has one.
@@ -20,11 +27,52 @@ pub struct Chunk {
     time: u64,
 }
 
+impl Place {
+    #[inline]
+    #[total]
+    fn release(self, store: &mut StreamSlab) {
+        match self {
+            Place::Slab(piece) => store.release(piece),
+            Place::Heap(_) => {}
+        }
+    }
+}
+
 impl Chunk {
     #[inline]
     #[total]
-    pub fn piece(&self) -> &SliceRef {
-        &self.piece
+    pub fn len(&self) -> u32 {
+        self.len
+    }
+
+    /// `None` only for a chunk of another store.
+    #[inline]
+    #[total]
+    pub fn bytes<'a>(&'a self, store: &'a StreamSlab) -> Option<&'a [u8]> {
+        match &self.place {
+            Place::Slab(piece) => store.get(piece),
+            Place::Heap(bytes) => Some(bytes.as_slice()),
+        }
+    }
+
+    /// Moves its bytes to the heap. Its slab gets them back.
+    #[total]
+    fn move_out(&mut self, store: &mut StreamSlab)
+        ensures keeps { self.new ≡ record self.old { place = self.new.place } }
+        ensures out { specs.OnHeap self.new }
+    {
+        let bytes = match &self.place {
+            Place::Heap(_) => return,
+            Place::Slab(piece) => {
+                let mut own = Vec::new();
+                if let Some(bytes) = store.get(piece) {
+                    own.extend_from_slice(bytes);
+                }
+                own
+            }
+        };
+        let place = std::mem::replace(&mut self.place, Place::Heap(Box::new(bytes)));
+        place.release(store);
     }
 
     #[inline]
@@ -95,6 +143,20 @@ fn place(store: &mut StreamSlab, bytes: &[u8], last: bool, is_partial: bool) -> 
     store.append(bytes)
 }
 
+#[total]
+fn move_all(chunks: &mut VecDeque<Chunk>, store: &mut StreamSlab)
+    ensures out { specs.AllOnHeap chunks.new }
+    ensures keeps { (specs.size chunks.new ≡ specs.size chunks.old) × (length chunks.new ≡ length chunks.old) }
+{
+    let mut at = 0;
+    'chunks: while at < chunks.len() {
+        if let Some(chunk) = chunks.get_mut(at) {
+            chunk.move_out(store);
+        }
+        at += 1;
+    }
+}
+
 /// Chunks by position, and who waits for the next.
 ///
 /// Its invariants are why no reader is stranded: whoever waits here waits for the very next chunk, and nobody waits once
@@ -102,7 +164,7 @@ fn place(store: &mut StreamSlab, bytes: &[u8], last: bool, is_partial: bool) -> 
 pub struct Group {
     chunks: VecDeque<Chunk>,
     /// The first chunks, if they were kept when what follows them went.
-    head: Vec<Chunk>,
+    head: VecDeque<Chunk>,
     /// The position of the first of `chunks`.
     base: u64,
     end: u64,
@@ -133,7 +195,7 @@ impl Group {
     pub fn new(price: Price) -> Group {
         Group {
             chunks: VecDeque::new(),
-            head: Vec::new(),
+            head: VecDeque::new(),
             base: 0,
             end: 0,
             partial: 0,
@@ -286,7 +348,7 @@ impl Group {
         if self.slots.reserve(end) {
             self.slots_cost = self.slots.cost(self.base, self.head.len(), self.price);
         }
-        self.chunks.push_back(Chunk { piece, last, timed: time.is_some(), time: time.unwrap_or(0) });
+        self.chunks.push_back(Chunk { place: Place::Slab(piece), len: count, last, timed: time.is_some(), time: time.unwrap_or(0) });
         self.end = end + 1;
         self.bytes += count as u64;
         if let Some(time) = time {
@@ -355,7 +417,10 @@ impl Group {
     /// Wakes all if one of them waited until now. Gives when to call this next.
     #[total]
     pub fn expire(&mut self, now: Moment, woken: &mut Vec<u64>) -> Moment
-        ensures { specs.AllAfter now self.new.waiters }
+        ensures now { specs.AllAfter now self.new.waiters }
+        ensures until {
+            (time : types.owed-Moment) → time.wall < result.wall → time.media < result.media → specs.AllAfter time self.new.waiters
+        }
     {
         let due = due(&self.waiters);
         if !due.is_due(now) {
@@ -432,7 +497,7 @@ impl Group {
         let mut bytes: u64 = 0;
         'chunks: for index in 0..self.chunks.len() {
             let chunk = self.chunks.get(index)?;
-            bytes = bytes.saturating_add(chunk.piece.len() as u64);
+            bytes = bytes.saturating_add(chunk.len as u64);
             if chunk.last {
                 return Some((index + 1, bytes));
             }
@@ -449,15 +514,15 @@ impl Group {
     {
         let Some(chunk) = self.chunks.pop_front() else { return };
         self.base += 1;
-        let bytes = chunk.piece.len() as u64;
+        let bytes = chunk.len as u64;
         if is_head {
             self.head_cost = self.head_cost.saturating_add(bytes).saturating_add(self.price.slots(1));
-            self.head.push(chunk);
+            self.head.push_back(chunk);
             return;
         }
         self.bytes -= bytes;
-        let Chunk { piece, last: _, timed: _, time: _ } = chunk;
-        store.release(piece);
+        let Chunk { place, len: _, last: _, timed: _, time: _ } = chunk;
+        place.release(store);
     }
 
     /// Drops the head.
@@ -478,12 +543,23 @@ impl Group {
         ensures cold { self.new.head ≡ [] }
         ensures keeps { (self.new.waiters ≡ self.old.waiters) × (self.new.end ≡ self.old.end) × (self.new.grows ≡ self.old.grows) }
     {
-        'head: while let Some(chunk) = self.head.pop() {
-            self.bytes -= chunk.piece.len() as u64;
-            let Chunk { piece, last: _, timed: _, time: _ } = chunk;
-            store.release(piece);
+        'head: while let Some(chunk) = self.head.pop_back() {
+            self.bytes -= chunk.len as u64;
+            let Chunk { place, len: _, last: _, timed: _, time: _ } = chunk;
+            place.release(store);
         }
         self.head_cost = 0;
+    }
+
+    /// Moves all its bytes from the slabs to the heap, so that it keeps no slab. Each byte is copied once in its life, for
+    /// what is on the heap stays there. That costs as much as before.
+    #[total]
+    pub fn move_out(&mut self, store: &mut StreamSlab)
+        ensures out { specs.AllOnHeap self.new.chunks × specs.AllOnHeap self.new.head }
+        ensures keeps { self.new ≡ record self.old { chunks = self.new.chunks; head = self.new.head } }
+    {
+        move_all(&mut self.head, store);
+        move_all(&mut self.chunks, store);
     }
 
     /// Gives all bytes back, and wakes whoever waited. No more chunks come.

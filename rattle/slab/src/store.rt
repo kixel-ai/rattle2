@@ -132,8 +132,9 @@ impl StreamSlab {
         len <= self.size as usize
     }
 
+    /// How many slabs have readers.
     #[total]
-    pub(crate) fn in_use(&self) -> u32 {
+    pub fn in_use(&self) -> u32 {
         self.in_use
     }
 

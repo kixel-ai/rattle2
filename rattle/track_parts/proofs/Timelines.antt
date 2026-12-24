@@ -6,9 +6,12 @@ from Rattle.track_parts.crate.needs use
     timeline-impl-Timeline-close_gaps-gaps-init-goal,
     timeline-impl-Timeline-close_gaps-gaps-preserved-goal,
     timeline-impl-Timeline-close_gaps-gaps-preserved-2-goal,
-    timeline-impl-Timeline-expire-gaps-init-goal,
     timeline-impl-Timeline-expire-gaps-preserved-goal,
-    timeline-impl-Timeline-expire-gaps-preserved-2-goal,
+    timeline-impl-Timeline-expire-returns-clause-now-goal,
+    timeline-impl-Timeline-expire-returns-clause-until-goal,
+    timeline-impl-Timeline-fold_old-gaps-init-goal,
+    timeline-impl-Timeline-fold_old-gaps-preserved-goal,
+    timeline-impl-Timeline-fold_old-gaps-preserved-2-goal,
     timeline-impl-Timeline-finish-gaps-init-goal,
     timeline-impl-Timeline-land-invariant_of-self-goal,
     timeline-impl-Timeline-abandon-invariant_of-self-goal,
@@ -29,12 +32,12 @@ from Rattle.track_parts.crate.needs use
 from Rattle.core.specs.Sequences.Slice use GetsOr, LendsAt
 from Rattle.track_parts.crate.proofs.Spans use
     Behind, above_less, apart_above, apart_first, apart_there, apart_under, from_more, from_put, from_removed, gaps_lent, none_below, still_ends, apart_none, apart_put, apart_removed, behind_more, below_more, below_put, below_removed, not_for, not_in_gaps,
-    outside_above, outside_push, part_of_gap, past_push, put_in, same_ends, taken_out
-from Rattle.track_parts.specs use AllIn, Fine, GapsBelow, Keys, KeysAbove, KeysBelow, KeysFrom, KeysOutside, NotFor, NotInGaps, Outside, Past, SameEnds, StartsBy
+    outside_above, outside_push, part_of_gap, past_push, put_in, quiet_all, quiet_set, same_ends, taken_out, QuietTo
+from Rattle.track_parts.specs use AllAfter, AllIn, Fine, GapsBelow, Keys, KeysAbove, KeysBelow, KeysFrom, KeysOutside, NotFor, NotInGaps, Outside, Past, SameEnds, StartsBy
 from Rattle.core.specs.Traits.Cmp use nat_cmp
 from Rattle.std.specs.Collections.BTree use altered
 from Rattle.track_ledger.types use table-Id
-from Rattle.track_parts.types use tail-Gap, tail-Tail, timeline-Timeline
+from Rattle.track_parts.types use owed-Moment, tail-Gap, tail-Tail, timeline-Timeline
 from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
     inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌&&◌, ◌*◌, ◌++◌,
@@ -46,8 +49,8 @@ from native.List use elements, get_elem?, get_or, length-append, length-drop, le
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
 
-pub timeline-impl-Timeline-expire-gaps-init {𝓁} : timeline-impl-Timeline-expire-gaps-init-goal {𝓁}
-timeline-impl-Timeline-expire-gaps-init known =
+pub timeline-impl-Timeline-fold_old-gaps-init {𝓁} : timeline-impl-Timeline-fold_old-gaps-init-goal {𝓁}
+timeline-impl-Timeline-fold_old-gaps-init known =
     let held = known.ranges.self-invariant in
     record {
       groups = refl;
@@ -72,10 +75,10 @@ timeline-impl-Timeline-remove-invariant_of-self known =
       above = subst (KeysFrom old.tail.next old.first) (sym is) (from_removed _ old.tail.next old.first old.groups held.above);
     }
 
--- ---- `expire` and `pop_gap`
+-- ---- `fold_old` and `pop_gap`
 
-pub timeline-impl-Timeline-expire-gaps-preserved {𝓁} : timeline-impl-Timeline-expire-gaps-preserved-goal {𝓁}
-timeline-impl-Timeline-expire-gaps-preserved known =
+pub timeline-impl-Timeline-fold_old-gaps-preserved {𝓁} : timeline-impl-Timeline-fold_old-gaps-preserved-goal {𝓁}
+timeline-impl-Timeline-fold_old-gaps-preserved known =
     let held = known.gaps.invariant in
     let out = taken_out known.args.self.old.tail.next known.gaps.self-gaps known.borrow-pop_front.new known.in-Some.field-0
       known.args.self.old.groups held.behind held.apart
@@ -90,17 +93,16 @@ timeline-impl-Timeline-expire-gaps-preserved known =
       kept_apart = held.kept_apart;
     }
 
-pub timeline-impl-Timeline-expire-gaps-preserved-2 {𝓁} : timeline-impl-Timeline-expire-gaps-preserved-2-goal {𝓁}
-timeline-impl-Timeline-expire-gaps-preserved-2 known =
+pub timeline-impl-Timeline-fold_old-gaps-preserved-2 {𝓁} : timeline-impl-Timeline-fold_old-gaps-preserved-2-goal {𝓁}
+timeline-impl-Timeline-fold_old-gaps-preserved-2 known =
     let held = known.gaps.invariant in
     let next : ℕ = known.args.self.old.tail.next in
     let keys = known.args.self.old.groups in
     let one = known.in-Some.field-0 in
     let out = taken_out next known.gaps.self-gaps known.borrow-pop_front.new one keys held.behind held.apart
       (sym known.pop_front.ensures.first ∙ known.in-Some.is) known.pop_front.ensures.rest in
-    let now = same_ends next one known.borrow-expire-in-Some.new keys known.expire.ensures.ends out.0 out.2 in
-    let more = put_in next known.gaps.kept known.borrow-push_back.new known.borrow-expire-in-Some.new keys
-      known.push_back.ensures.value held.kept_behind held.kept_apart now.0 now.1 in
+    let more = put_in next known.gaps.kept known.borrow-push_back.new one keys
+      known.push_back.ensures.value held.kept_behind held.kept_apart out.0 out.2 in
     record {
       groups = refl;
       tail = refl;
@@ -515,3 +517,57 @@ timeline-impl-Timeline-skip-invariant_of-self known =
         })
       | inr way ↦ rw way.self-tail-is (record { landed = held.landed; behind = held.behind; apart = held.apart; above = held.above; })
       ]
+
+-- ---- `expire`
+
+pub timeline-impl-Timeline-expire-gaps-preserved {𝓁} : timeline-impl-Timeline-expire-gaps-preserved-goal {𝓁}
+timeline-impl-Timeline-expire-gaps-preserved known =
+    let held = known.gaps.invariant in
+    let old = known.args.self.old in
+    let all = known.gaps.self-gaps in
+    let at : ℕ = known.gaps.at in
+    let more = known.borrow-get_mut.new in
+    let one = known.in-Some.field-0 in
+    let it = subst (GetsOr (at < length all) (LendsAt (record { old = all; new = more }) at) (more ≡ all))
+      known.in-Some.is known.get_mut-gap.ensures.value in
+    let quiet : (time : owed-Moment) → QuietTo at time all → AllAfter time one.new.waiters → QuietTo known.at.result time more =
+      λ time before one_is. rw (it.1.1, known.at.is) (quiet_set at time all one.new before one_is) in
+    let kept = λ (same : SameEnds one.old one.new).
+      gaps_lent old.tail.next all more at known.get_mut-gap.result one old.groups held.behind held.apart
+        known.get_mut-gap.ensures.value known.in-Some.is same in
+    elim known.if-end-wall.branch [
+      | inl way ↦
+        let none : (time : owed-Moment) → AllAfter time one.new.waiters =
+          λ time. subst (AllAfter time) (sym way.wake.ensures.none) tt in
+        let ends = kept way.wake.ensures.ends in
+        record {
+          groups = refl; tail = refl; first = refl; behind = ends.0; apart = ends.1;
+          awake = quiet known.args.now held.awake (none known.args.now);
+          until = λ time wall media. quiet time
+            (held.until time (omega (wall, ap (λ (it : owed-Moment). it.wall) way.due-is))
+              (omega (media, ap (λ (it : owed-Moment). it.media) way.due-is))) (none time);
+        }
+      | inr way ↦
+        let ends = kept way.expire.ensures.ends in
+        let due = way.min-due.ensures.value in
+        record {
+          groups = refl; tail = refl; first = refl; behind = ends.0; apart = ends.1;
+          awake = quiet known.args.now held.awake way.expire.ensures.now;
+          until = λ time wall media.
+            let less : (time.wall < way.min-due.result.wall) × (time.media < way.min-due.result.media) =
+              omega (wall, media, ap (λ (it : owed-Moment). it.wall) way.due-is, ap (λ (it : owed-Moment). it.media) way.due-is,
+                way.min-wall.ensures.value) in
+            quiet time (held.until time (omega (less.0, due.0)) (omega (less.1, due.1)))
+              (way.expire.ensures.until time (omega (less.0, due.0)) (omega (less.1, due.1)));
+        }
+      ]
+
+pub timeline-impl-Timeline-expire-returns-clause-now {𝓁} : timeline-impl-Timeline-expire-returns-clause-now-goal {𝓁}
+timeline-impl-Timeline-expire-returns-clause-now known =
+    rw known.end-self (quiet_all known.gaps.at known.args.now known.gaps.self-gaps
+      (omega (known.gaps-test.is, known.len.ensures.value)) known.gaps.invariant.awake)
+
+pub timeline-impl-Timeline-expire-returns-clause-until {𝓁} : timeline-impl-Timeline-expire-returns-clause-until-goal {𝓁}
+timeline-impl-Timeline-expire-returns-clause-until known = λ time wall media.
+    rw known.end-self (quiet_all known.gaps.at time known.gaps.self-gaps
+      (omega (known.gaps-test.is, known.len.ensures.value)) (known.gaps.invariant.until time wall media))

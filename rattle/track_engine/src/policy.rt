@@ -405,11 +405,16 @@ impl Engine {
         }
     }
 
-    /// Makes room for a write that the slabs or the budget have none for: an eighth of what can go does.
+    /// Makes room for a write that the slabs or the budget have none for. If small groups are all that keeps the slabs from
+    /// it, they move out of them, and nothing is lost. Else an eighth of what can go does. `need` is what it wants of the
+    /// budget.
     #[cold]
     #[inline(never)]
     #[total]
-    pub(crate) fn squeeze(&mut self) {
+    pub(crate) fn squeeze(&mut self, need: u64) {
+        if self.ledger.room() >= need && self.move_out() {
+            return;
+        }
         let capacity = self.config.capacity;
         let used = self.ledger.used();
         self.config.capacity = used.saturating_sub(self.reclaimable() / 8).saturating_sub(self.config.entry).min(capacity);
@@ -417,6 +422,38 @@ impl Engine {
         self.shed_rest();
         self.config.capacity = capacity;
         self.store.trim();
+    }
+
+    /// Moves groups from their slabs to the heap until an eighth of the slabs is free, the smallest groups first. False,
+    /// and nothing moves, if more than half of the slabs' room is in use, for then they are too few and not too empty.
+    ///
+    /// So a quiet track keeps what it published and no more, and what is on the heap is at most half of the slabs' room.
+    #[total]
+    fn move_out(&mut self) -> bool {
+        let room = self.config.slabs as u64 * self.config.slab as u64;
+        let mut held: u64 = 0;
+        'sizes: for slot in 0..self.groups.slots() {
+            let Some(id) = self.groups.at(slot) else { continue };
+            let Some(cached) = self.groups.get(id) else { continue };
+            held = held.saturating_add(cached.group.payload());
+        }
+        if held > room / 2 {
+            return false;
+        }
+        let enough = self.config.slabs - self.config.slabs.div_ceil(8);
+        'classes: for size in [self.config.slab as u64 / 64, self.config.slab as u64 / 4, u64::MAX] {
+            'groups: for slot in 0..self.groups.slots() {
+                let Some(id) = self.groups.at(slot) else { continue };
+                let Some(cached) = self.groups.get_mut(id) else { continue };
+                if cached.group.payload() <= size {
+                    cached.group.move_out(&mut self.store);
+                    if self.store.in_use() <= enough {
+                        return true;
+                    }
+                }
+            }
+        }
+        self.store.in_use() < self.config.slabs
     }
 
     /// If no whole group can pay for a write, what the tracks remember of others does, and then the front of live edges that
@@ -471,7 +508,7 @@ impl Engine {
 
     /// Notes that what was used since the last time was used now.
     #[total]
-    pub(crate) fn date(&mut self) {
+    pub fn date(&mut self) {
         let now = self.now;
         'groups: for slot in 0..self.groups.slots() {
             let Some(id) = self.groups.at(slot) else { continue };

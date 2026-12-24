@@ -1,8 +1,8 @@
 //! What safe Rust drives. It can't have a linear value, so this holds the engine and only ends it when it is dropped.
 
-use crate::engine::{self, Event as Asked, Taken};
+use track_engine::engine::{self, Event as Asked, Taken};
 use crate::config::Config;
-use crate::read::Step as Found;
+use track_engine::read::Step as Found;
 use std::slot::{self, Slot};
 use track_ledger::table::Id;
 
@@ -88,7 +88,7 @@ impl Drop for Engine {
 impl Engine {
     #[total]
     pub fn new(config: Config) -> Engine {
-        let [slot] = slot::from_array([engine::Engine::new(config)]);
+        let [slot] = slot::from_array([engine::Engine::new(config.0)]);
         Engine { slot, is_open: true, left: Vec::new() }
     }
 

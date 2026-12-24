@@ -4,9 +4,9 @@ from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, nat_cmp
 from Rattle.core.specs.Derive.Paths use nat-less
 from Rattle.core.specs.Sequences.Slice use GetsOr, LendsAt
 from Rattle.std.specs.Collections.BTree use altered
-from Rattle.track_parts.specs use AllIn, GapsBelow, Keys, KeysAbove, KeysBelow, KeysFrom, KeysOutside, NotFor, NotInGaps, Outside, Past, SameEnds, StartsBy
+from Rattle.track_parts.specs use AllAfter, AllIn, GapsBelow, Keys, KeysAbove, KeysBelow, KeysFrom, KeysOutside, NotFor, NotInGaps, Outside, Past, Quiet, SameEnds, StartsBy
 from Rattle.track_ledger.types use table-Id
-from Rattle.track_parts.types use owed-Owed, tail-Gap
+from Rattle.track_parts.types use owed-Moment, owed-Owed, tail-Gap
 from RattleOwnership.References use MutValue
 from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
@@ -297,3 +297,27 @@ gaps_lent next gaps more at lent one keys behind apart lends is same =
 pub still_ends : (one : MutValue tail-Gap) → AllIn one.old.first one.old.last one.old.waiters → one.new ≡ one.old
     → SameEnds one.old one.new
 still_ends one all is = subst (SameEnds one.old) (sym is) (refl, refl, all)
+
+-- ---- `expire`
+
+-- The first gaps are quiet.
+abbrev pub QuietTo : ℕ → owed-Moment → Gaps → Type 0
+QuietTo zero _ _ = ⊤
+QuietTo (suc _) _ [] = ⊤
+QuietTo (suc at) now (gap ∷ rest) = AllAfter now gap.waiters × QuietTo at now rest
+
+pub quiet_set : (at : ℕ) (now : owed-Moment) (gaps : Gaps) (gap : tail-Gap) → QuietTo at now gaps → AllAfter now gap.waiters
+    → QuietTo (at + 1) now (set gaps at gap)
+quiet_set at now gaps gap all one =
+    let next : suc at ≡ at + 1 = omega in subst (λ it. QuietTo it now (set gaps at gap)) next (put at gaps all)
+  where
+    put : (at : ℕ) (gaps : Gaps) → QuietTo at now gaps → QuietTo (suc at) now (set gaps at gap)
+    put zero [] _ = tt
+    put zero (_ ∷ _) _ = (one, tt)
+    put (suc _) [] _ = tt
+    put (suc at) (_ ∷ rest) all = (all.0, put at rest all.1)
+
+pub quiet_all : (at : ℕ) (now : owed-Moment) (gaps : Gaps) → length gaps ≤ at → QuietTo at now gaps → Quiet now gaps
+quiet_all _ _ [] _ _ = tt
+quiet_all zero _ (_ ∷ _) few _ = absurd (omega few)
+quiet_all (suc at) now (_ ∷ rest) few all = (all.0, quiet_all at now rest (omega few) all.1)

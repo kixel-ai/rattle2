@@ -2,10 +2,10 @@
 
 from Prim.Native.Nat use suc, zero
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, is_nil, with_last
-from Rattle.track_parts.specs use AllAfter, AllIn, size, wakers
+from Rattle.track_parts.specs use AllAfter, AllIn, AllOnHeap, OnHeap, size, wakers
 from Rattle.track_parts.types use group-Chunk, owed-Owed
 from RattleGenerated.Prelude use
-    List, Some, [], drop, inl, inr, length, min, refl, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
+    List, None, Some, [], drop, inl, inr, length, min, refl, take, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
 from native.List use get_elem?, get_elem?-eq-get_or, get_or, length-append, length-set, length-take, set
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
@@ -62,17 +62,54 @@ all_in_removed first last xs ys i x at is all =
 
 -- ---- Chunks
 
-pub size_push : (xs : List group-Chunk) (x : group-Chunk) → size (xs ++ [ x ]) ≡ size xs + x.piece.len
+pub size_push : (xs : List group-Chunk) (x : group-Chunk) → size (xs ++ [ x ]) ≡ size xs + x.len
 size_push [] x = omega
 size_push (y ∷ xs) x = omega (size_push xs x)
 
 pub size_popped : (xs : List group-Chunk) (x : group-Chunk) → get_elem? xs (length xs - 1) ≡ Some x
-    → size xs ≡ size (take (length xs - 1) xs) + x.piece.len
+    → size xs ≡ size (take (length xs - 1) xs) + x.len
 size_popped xs x at =
     ap size (with_last xs (length xs - 1) (omega (at_bound xs (length xs - 1) at)) at) ∙ size_push (take (length xs - 1) xs) x
 
 pub size_first : (xs : List group-Chunk) (x : group-Chunk) → get_elem? xs 0 ≡ Some x
-    → (size xs ≡ x.piece.len + size (drop 1 xs)) × (length xs ≡ 1 + length (drop 1 xs))
+    → (size xs ≡ x.len + size (drop 1 xs)) × (length xs ≡ 1 + length (drop 1 xs))
 size_first [] x at = absurd (omega (at_bound [] 0 at))
 size_first (y ∷ xs) x at =
-    let is : y ≡ x = grind only at in (ap (λ (it : group-Chunk). it.piece.len + size xs) is, omega)
+    let is : y ≡ x = grind only at in (ap (λ (it : group-Chunk). it.len + size xs) is, omega)
+
+-- The first of them are on the heap.
+abbrev pub OutTo : ℕ → List group-Chunk → Type 0
+OutTo zero _ = ⊤
+OutTo (suc _) [] = ⊤
+OutTo (suc at) (chunk ∷ rest) = OnHeap chunk × OutTo at rest
+
+pub out_set : (at : ℕ) (xs : List group-Chunk) (x : group-Chunk) → OutTo at xs → OnHeap x → OutTo (at + 1) (set xs at x)
+out_set at xs x all one = let next : suc at ≡ at + 1 = omega in subst (λ it. OutTo it (set xs at x)) next (moved at xs all)
+  where
+    moved : (at : ℕ) (xs : List group-Chunk) → OutTo at xs → OutTo (suc at) (set xs at x)
+    moved zero [] _ = tt
+    moved zero (_ ∷ _) _ = (one, tt)
+    moved (suc _) [] _ = tt
+    moved (suc at) (_ ∷ rest) all = (all.0, moved at rest all.1)
+
+pub out_all : (at : ℕ) (xs : List group-Chunk) → length xs ≤ at → OutTo at xs → AllOnHeap xs
+out_all _ [] _ _ = tt
+out_all zero (_ ∷ _) few _ = absurd (omega few)
+out_all (suc at) (_ ∷ rest) few all = (all.0, out_all at rest (omega few) all.1)
+
+-- Another chunk of the same length in the place of one.
+pub size_set : (xs : List group-Chunk) (at : ℕ) (old new : group-Chunk) → get_elem? xs at ≡ Some old → new.len ≡ old.len
+    → size (set xs at new) ≡ size xs
+size_set [] at _ _ is _ = absurd (omega (at_bound [] at is))
+size_set (x ∷ xs) zero old new is same =
+    let one : x ≡ old = grind only is in omega (same, ap (λ (it : group-Chunk). it.len) one)
+size_set (_ ∷ xs) (suc at) old new is same = omega (size_set xs at old new (grind only is) same)
+
+-- No last one, so there is none.
+pub none_last : (xs ys : List group-Chunk) → get_elem? xs (length xs - 1) ≡ None → ys ≡ take (length xs - 1) xs
+    → (xs ≡ []) × (ys ≡ [])
+none_last [] _ _ is = (refl, is)
+none_last (x ∷ xs) _ none _ =
+    let inside : length (x ∷ xs) - 1 < length (x ∷ xs) = omega in
+    let some = get_elem?-eq-get_or (x ∷ xs) x inside in
+    absurd (grind only (some, none))

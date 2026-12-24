@@ -228,7 +228,10 @@ impl Gap {
     #[total]
     pub fn expire(&mut self, now: Moment, woken: &mut Vec<u64>) -> Moment
         ensures ends { specs.SameEnds self.old self.new }
-        ensures due { specs.AllAfter now self.new.waiters }
+        ensures now { specs.AllAfter now self.new.waiters }
+        ensures until {
+            (time : types.owed-Moment) → time.wall < result.wall → time.media < result.media → specs.AllAfter time self.new.waiters
+        }
     {
         let due = due(&self.waiters);
         if !due.is_due(now) {

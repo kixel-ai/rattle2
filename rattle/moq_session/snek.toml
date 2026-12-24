@@ -3,7 +3,7 @@ deps = [
   "moq_lite",
   "track_ledger",
   "track_parts",
-  "moq_track",
+  "track_engine",
   "session_parts",
   "session_tracks",
 ]

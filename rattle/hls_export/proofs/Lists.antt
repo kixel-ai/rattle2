@@ -1,0 +1,40 @@
+-- The URLs of a playlist and the spans of a manifest, one by one.
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.hls_escape.types use text-Token as Token
+from Rattle.hls_export.specs use AreSpans, entry_urls
+from Rattle.hls_mpd.types use mpd-Span as Span
+from Rattle.hls_playlist.specs use Query, segment_url, segment_urls
+from Rattle.hls_playlist.types use media-Segment as Segment
+from Rattle.hls_rendition.specs use Entry, all_shown, shown_as, tag_of
+from Rattle.hls_rendition.types use listed-Listed as Listed
+from Rattle.hls_window.specs use get_elem?, length
+from Rattle.hls_window.types use listing-Row as Row
+from RattleGenerated.Prelude use List, Option, Some, [], refl, ◌++◌, ◌∷◌, ◌≡◌
+from std.Path use ap, ◌∙◌
+
+pub segments-more : (generation : Option Token) (query : Query) (segments : List Segment) (it : Segment)
+    → segment_urls generation query (segments ++ [ it ])
+        ≡ segment_urls generation query segments ++ [ segment_url generation it.tag it.segment query ]
+segments-more generation query [] it = refl
+segments-more generation query (segment ∷ segments) it =
+    ap (λ rest. segment_url generation segment.tag segment.segment query ∷ rest) (segments-more generation query segments it)
+
+pub entries-more : (generation : Option Token) (query : Query) (rows : List Listed) (it : Listed)
+    → entry_urls generation query (all_shown (rows ++ [ it ]))
+        ≡ entry_urls generation query (all_shown rows) ++ [ segment_url generation (tag_of (shown_as it)) it.row.now.segment query ]
+entries-more generation query [] it = refl
+entries-more generation query (row ∷ rows) it =
+    ap (λ rest. segment_url generation (tag_of (shown_as row)) row.row.now.segment query ∷ rest) (entries-more generation query rows it)
+
+pub spans-more : (rows : List Row) (spans : List Span) (span : Span) → AreSpans rows spans → AreSpans rows [ span ]
+    → AreSpans rows (spans ++ [ span ])
+spans-more rows [] span _ more = more
+spans-more rows (it ∷ spans) span (is, rest) more = (is, spans-more rows spans span rest more)
+
+pub here : (before after : List Row) (row : Row) {rows : List Row} → rows ≡ before ++ (row ∷ after)
+    → get_elem? rows (length before) ≡ Some row
+here before after row is = ap (λ rows. get_elem? rows (length before)) is ∙ go before
+  where
+    go : (before : List Row) → get_elem? (before ++ (row ∷ after)) (length before) ≡ Some row
+    go [] = refl
+    go (_ ∷ before) = go before

@@ -1,0 +1,273 @@
+-- The steps of a proof. Each function adds to a step what one in `src/steps.rt` does, so a step is read from its first line on.
+from Prim.Native.Nat use ℕ, ◌-◌
+from Rattle.snek_ledger.specs.Commands use Text, is_same
+from Rattle.snek_ledger.types use
+    File, ledger-Input as Input, ledger-Source as Source, command-AN_ANTT as AN_ANTT, command-AN_BODIES as AN_BODIES,
+    command-AN_CHECKED_LOGIC as AN_CHECKED_LOGIC, command-AN_CODEGEN_INTERFACE as AN_CODEGEN_INTERFACE,
+    command-AN_CODEGEN_OUTPUT as AN_CODEGEN_OUTPUT, command-AN_CONTRACTS as AN_CONTRACTS, command-AN_CRATE_NAME as AN_CRATE_NAME,
+    command-AN_EXPORT_OUTPUT as AN_EXPORT_OUTPUT, command-AN_INTERFACE as AN_INTERFACE,
+    command-AN_LIBRARY_CRATES as AN_LIBRARY_CRATES, command-AN_LOGIC as AN_LOGIC, command-AN_LOGIC_HASHES as AN_LOGIC_HASHES,
+    command-AN_MIR as AN_MIR, command-AN_O3 as AN_O3, command-AN_OUTPUT as AN_OUTPUT, command-AN_SPEC as AN_SPEC,
+    command-AN_THREADS as AN_THREADS, command-AN_UNTRACKED as AN_UNTRACKED, command-AN_WHOLE_PROGRAM as AN_WHOLE_PROGRAM,
+    command-BODIES as BODIES, command-CONTRACTS as CONTRACTS, command-INTERFACE as INTERFACE, command-RATTLE as RATTLE,
+    command-THEOREM as THEOREM, command-TYPING as TYPING, command-VERDICT as VERDICT
+use Rattle.snek_ledger.types as ledger
+from Rattle.snek_plan.specs.Crates use is_in, is_one_of, is_there
+from Rattle.snek_plan.types use
+    crates-ANTT as ANTT, crates-Crate as Crate, crates-LEMMAS as LEMMAS, crates-Logic as Logic, crates-PROOFS as PROOFS,
+    crates-Part as Part, crates-SPECS as SPECS, draft-Draft as Draft, steps-Making as Making, steps-Planned as Planned,
+    steps-IN_PROOFS as IN_PROOFS, steps-IN_CRATES as IN_CRATES, steps-IN_LIBRARY as IN_LIBRARY, steps-IN_LOGIC as IN_LOGIC,
+    steps-LOGIC_SRC as LOGIC_SRC, steps-SLASH as SLASH, steps-IS as IS, steps-UP as UP, steps-IN_LEMMAS as IN_LEMMAS,
+    steps-RTI as RTI, steps-RTC as RTC, steps-RTB as RTB, steps-RTG as RTG, steps-DOT_CONTRACTS as DOT_CONTRACTS,
+    steps-DOT_BELOW as DOT_BELOW, steps-DOT_LAYOUTS as DOT_LAYOUTS, steps-DOT_RECORDS as DOT_RECORDS,
+    steps-DOT_THEOREM as DOT_THEOREM, steps-DOT_TYPING as DOT_TYPING, steps-DOT_MIR as DOT_MIR, steps-LIB_ROOT as LIB_ROOT,
+    steps-MAIN_ROOT as MAIN_ROOT, steps-THREADS as THREADS, steps-CRATES_LOGIC as CRATES_LOGIC,
+    steps-CRATES_HASHES as CRATES_HASHES, steps-LINUX_LOGIC as LINUX_LOGIC, steps-LINUX_HASHES as LINUX_HASHES,
+    steps-CORE as CORE, steps-OS as OS, steps-ACCESS as ACCESS, steps-GLOBAL as GLOBAL, steps-ALLOC as ALLOC,
+    steps-HEAP as HEAP, steps-STD as STD, steps-ALL_OF_LIBRARY as ALL_OF_LIBRARY, Executable, Fast, Impls, Lemmas, Mir, Proofs, Specs, Src
+use Rattle.snek_plan.types as types
+from RattleGenerated.Prelude use Bool, cond, false, true, ◌&&◌
+from native.List use drop, length
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- ---- A step while it is put together
+
+abbrev pub nothing : Draft
+nothing = record { command = []; inputs = []; outputs = [] }
+
+abbrev pub say : Text → Draft → Draft
+say word it = record { command = it.command ++ [ word ]; inputs = it.inputs; outputs = it.outputs }
+
+abbrev pub read : Text → Source → Draft → Draft
+read path source it =
+    record { command = it.command; inputs = it.inputs ++ [ record { path = path; source = source } ]; outputs = it.outputs }
+
+abbrev pub write : Text → Draft → Draft
+write path it = record { command = it.command; inputs = it.inputs; outputs = it.outputs ++ [ path ] }
+
+abbrev pub option : Text → Text → Draft → Draft
+option name value it = say value (say name it)
+
+-- ---- Names
+
+abbrev pub in_proofs : Text → Text → Text
+in_proofs name end = IN_PROOFS ++ name ++ end ++ []
+
+abbrev pub at_path : Crate → Text → Text
+at_path it path = IN_CRATES ++ it.name ++ SLASH ++ path
+
+-- What Rattle calls a file of a crate, and where it is.
+abbrev pub named_file : Crate → Part → Text → Text
+named_file it Src path = path ++ IS ++ at_path it path ++ []
+named_file it Specs path = drop (length SPECS) path ++ IS ++ at_path it path ++ []
+named_file it Lemmas path = IN_LEMMAS ++ drop (length LEMMAS) path ++ IS ++ at_path it path
+named_file it Impls path = UP ++ path ++ IS ++ at_path it path
+named_file it Proofs path = drop (length PROOFS) path ++ IS ++ at_path it path ++ []
+
+-- ---- What several steps have
+
+abbrev pub start : Text → Text → Draft
+start step output = write output (option AN_OUTPUT output (say step (say RATTLE nothing)))
+
+abbrev pub start_proof : Text → Text → Draft
+start_proof step output = option AN_THREADS THREADS (start step output)
+
+abbrev pub in_library : Text → Text → Text
+in_library name end = IN_LIBRARY ++ name ++ end ++ []
+
+-- A file of each crate of the standard library, after this option.
+abbrev pub library : Text → Text → Draft → Draft
+library before end it =
+    let a = option before (in_library CORE end) it in
+    let b = option before (in_library OS end) a in
+    let c = option before (in_library ACCESS end) b in
+    let d = option before (in_library GLOBAL end) c in
+    let e = option before (in_library ALLOC end) d in
+    let f = option before (in_library HEAP end) e in
+    option before (in_library STD end) f
+
+abbrev pub library_theorems : Draft → Draft
+library_theorems it =
+    let a = say (in_library CORE DOT_THEOREM) it in
+    let b = say (in_library OS DOT_THEOREM) a in
+    let c = say (in_library ACCESS DOT_THEOREM) b in
+    let d = say (in_library GLOBAL DOT_THEOREM) c in
+    let e = say (in_library ALLOC DOT_THEOREM) d in
+    let f = say (in_library HEAP DOT_THEOREM) e in
+    say (in_library STD DOT_THEOREM) f
+
+abbrev pub libraries : List Text → Draft → Draft
+libraries [] it = it
+libraries (first ∷ rest) it = libraries rest (option AN_LOGIC (first ++ IN_LOGIC ++ first ++ LOGIC_SRC) it)
+
+abbrev pub logic : Text → Text → List Text → Draft → Draft
+logic checked hashes names it = libraries names (option AN_LOGIC_HASHES hashes (option AN_CHECKED_LOGIC checked it))
+
+-- Of the crates before it, those that one uses.
+abbrev pub each_interface : List Text → Text → Text → List Planned → Draft → Draft
+each_interface _ _ _ [] it = it
+each_interface below before end (first ∷ rest) it =
+    let path = in_proofs first.name end in
+    each_interface below before end rest
+      (cond (is_one_of below first.name) (read path (ledger.Step first.interface) (option before path it)) it)
+
+abbrev pub interfaces : List Text → Text → Text → List Planned → Draft → Draft
+interfaces below before end made it =
+    each_interface below before end made (option before (in_library STD end) (option before (in_library CORE end) it))
+
+abbrev pub sources : List Text → List Planned → Draft → Draft
+sources below made it = interfaces below AN_CODEGEN_INTERFACE RTC made (interfaces below AN_INTERFACE RTI made it)
+
+abbrev pub each_contracts : List Text → Text → List Planned → Draft → Draft
+each_contracts _ _ [] it = it
+each_contracts below beside (first ∷ rest) it =
+    let path = in_proofs first.name DOT_CONTRACTS in
+    each_contracts below beside rest
+      (cond (is_one_of below first.name)
+        (read (in_proofs first.name beside) (ledger.Step first.contracts)
+          (read path (ledger.Step first.contracts) (option AN_CONTRACTS path it)))
+        it)
+
+abbrev pub contracts_below : List Text → Text → List Planned → Draft → Draft
+contracts_below below beside made it = each_contracts below beside made (library AN_CONTRACTS DOT_CONTRACTS it)
+
+abbrev pub all_bodies : List Text → List Planned → Draft → Draft
+all_bodies _ [] it = it
+all_bodies below (first ∷ rest) it =
+    let path = in_proofs first.name RTB in
+    all_bodies below rest (cond (is_one_of below first.name) (read path (ledger.Step first.bodies) (option AN_BODIES path it)) it)
+
+abbrev pub all_typings : List Text → List Planned → Draft → Draft
+all_typings _ [] it = it
+all_typings below (first ∷ rest) it =
+    let path = in_proofs first.name DOT_TYPING in
+    all_typings below rest (cond (is_one_of below first.name) (read path (ledger.Step first.typing) (say path it)) it)
+
+abbrev pub common : List Text → Logic → List Planned → Draft → Draft
+common below logics made it =
+    let a = logic CRATES_LOGIC CRATES_HASHES logics.crates it in
+    let b = sources below made a in
+    let c = contracts_below below DOT_BELOW made b in
+    say AN_UNTRACKED c
+
+-- Reads this part of these files.
+abbrev pub see : Crate → Bool → Part → List types.crates-File → Draft → Draft
+see _ _ _ [] it = it
+see one as_program part (first ∷ rest) it =
+    see one as_program part rest
+      (cond (is_in part first.path && is_there as_program first) (read (at_path one first.path) (File first.digest) it) it)
+
+abbrev pub is_antt : Text → Bool
+is_antt path = is_same ANTT (drop (length path - length ANTT) path)
+
+-- Names the AnTT in it.
+abbrev pub name : Crate → Bool → Part → Text → List types.crates-File → Draft → Draft
+name _ _ _ _ [] it = it
+name one as_program part before (first ∷ rest) it =
+    name one as_program part before rest
+      (cond (is_in part first.path && is_there as_program first && is_antt first.path)
+        (option before (named_file one part first.path) it) it)
+
+abbrev pub name_specs : Crate → Bool → Text → Draft → Draft
+name_specs one as_program before it =
+    let a = name one as_program Specs before one.files it in
+    let b = name one as_program Lemmas before one.files a in
+    name one as_program Impls before one.files b
+
+abbrev pub see_specs : Crate → Bool → Draft → Draft
+see_specs one as_program it =
+    let a = see one as_program Specs one.files it in
+    let b = see one as_program Lemmas one.files a in
+    see one as_program Impls one.files b
+
+abbrev pub root : Crate → Bool → Draft → Draft
+root one as_program it = see one as_program Src one.files (say (at_path one (cond as_program MAIN_ROOT LIB_ROOT)) it)
+
+-- ---- The steps
+
+-- What Rattle is told first in each step, which reads nothing yet.
+abbrev pub opens_interface : Crate → Draft
+opens_interface one =
+    let layouts = in_proofs one.name RTC in
+    write layouts (option AN_CODEGEN_OUTPUT layouts (option AN_CRATE_NAME one.name (start INTERFACE (in_proofs one.name RTI))))
+
+abbrev pub opens_bodies : Crate → Draft
+opens_bodies one =
+    let exported = in_proofs one.name RTG in
+    write exported (option AN_EXPORT_OUTPUT exported (option AN_CRATE_NAME one.name (start BODIES (in_proofs one.name RTB))))
+
+abbrev pub opens_contracts : Crate → Draft
+opens_contracts one =
+    let a = start_proof CONTRACTS (in_proofs one.name DOT_CONTRACTS) in
+    let b = write (in_proofs one.name DOT_RECORDS) (write (in_proofs one.name DOT_LAYOUTS) (write (in_proofs one.name DOT_BELOW) a)) in
+    option AN_LIBRARY_CRATES ALL_OF_LIBRARY (option AN_CRATE_NAME one.name b)
+
+abbrev pub opens_theorem : Crate → Draft
+opens_theorem one = option AN_CRATE_NAME one.name (start_proof THEOREM (in_proofs one.name DOT_THEOREM))
+
+abbrev pub opens_typing : Crate → Draft
+opens_typing one = option AN_CRATE_NAME one.name (start_proof TYPING (in_proofs one.name DOT_TYPING))
+
+abbrev pub interface : Crate → Bool → List Planned → Draft
+interface one as_program made = root one as_program (sources one.below made (opens_interface one))
+
+abbrev pub bodies : Crate → Bool → List Planned → Draft
+bodies one as_program made = root one as_program (sources one.below made (opens_bodies one))
+
+abbrev pub contracts : Crate → Logic → List Planned → Draft
+contracts one logics made =
+    let a = common one.below logics made (opens_contracts one) in
+    see_specs one false (root one false (name_specs one false AN_ANTT a))
+
+-- The contracts that this step checked.
+abbrev pub own_contracts : Crate → ℕ → Draft → Draft
+own_contracts one checked it =
+    let stated = in_proofs one.name DOT_CONTRACTS in
+    let a = read stated (ledger.Step checked) (option AN_CONTRACTS stated it) in
+    read (in_proofs one.name DOT_RECORDS) (ledger.Step checked) (read (in_proofs one.name DOT_BELOW) (ledger.Step checked) a)
+
+abbrev pub theorem : Crate → Logic → List Planned → ℕ → Draft
+theorem one logics made checked =
+    let a = own_contracts one checked (common one.below logics made (opens_theorem one)) in
+    let b = name one false Proofs AN_ANTT one.files a in
+    see one false Proofs one.files (root one false b)
+
+abbrev pub theorem_of_program : Crate → Logic → List Planned → Draft
+theorem_of_program one logics made =
+    let a = common one.below logics made (opens_theorem one) in
+    let b = name_specs one true AN_SPEC (name one true Proofs AN_ANTT one.files a) in
+    let c = see one true Lemmas one.files (see one true Specs one.files (root one true b)) in
+    see one true Proofs one.files c
+
+-- Of the proofs that this step checked.
+abbrev pub typing : Crate → Logic → List Planned → ℕ → Draft
+typing one logics made checked =
+    let proved = in_proofs one.name DOT_THEOREM in
+    let a = logic CRATES_LOGIC CRATES_HASHES logics.crates (opens_typing one) in
+    read proved (ledger.Step checked) (say proved (contracts_below one.below DOT_LAYOUTS made a))
+
+abbrev pub made_by : Text → Making → Text
+made_by name Mir = in_proofs name DOT_MIR
+made_by name Executable = in_proofs name []
+made_by name Fast = in_proofs name []
+
+abbrev pub says : Making → Draft → Draft
+says Mir it = say AN_MIR it
+says Executable it = it
+says Fast it = say AN_WHOLE_PROGRAM (say AN_O3 it)
+
+abbrev pub opens_verdict : Crate → Logic → Making → Draft
+opens_verdict one logics making =
+    let a = option AN_CRATE_NAME one.name (start_proof VERDICT (made_by one.name making)) in
+    says making (logic LINUX_LOGIC LINUX_HASHES logics.linux a)
+
+abbrev pub own_bodies : Crate → ℕ → Draft → Draft
+own_bodies one compiled it =
+    let mir = in_proofs one.name RTB in read mir (ledger.Step compiled) (option AN_BODIES mir it)
+
+-- Of the MIR and the proofs that these steps checked.
+abbrev pub verdict : Crate → Logic → List Planned → ℕ → ℕ → Making → Draft
+verdict one logics made compiled checked making =
+    let proved = in_proofs one.name DOT_THEOREM in
+    let a = own_bodies one compiled (all_bodies one.below made (library AN_BODIES RTB (opens_verdict one logics making))) in
+    read proved (ledger.Step checked) (say proved (all_typings one.below made (library_theorems a)))

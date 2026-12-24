@@ -1,0 +1,440 @@
+-- The rows of all tracks are in order: each row and any later one.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.hls_grid.specs use UpTo
+from Rattle.hls_rendition.crate.proofs.Chain use AreTracks, each-append, each-back, each-map, pairs-front, pairs-back, pairs-with
+from Rattle.hls_rendition.crate.proofs.Groups use rises-free
+from Rattle.hls_rendition.specs use
+    AreLater, AreRows, Below, Each, Ends, Entry, Has, IsPast, IsRow, Marks, Pairs, Passes, Precedes, Rises, Sound, earlier,
+    entries, groups_of, limit, of_now, rows_shown, Shares, Joins, InTurn, get_elem?, length, inherited, drop, IsPlaylist,
+    OnlyGaps, all_shown, counted
+from Rattle.hls_rendition.types use
+    All, Through, share-Share as Share, track-Track as Track, tracks-Tracks as Tracks, tracks-Waiting as Waiting,
+    listed-Listed as Listed
+from Rattle.hls_window.specs use Consecutive, Rising, raised, upcoming
+from Rattle.hls_window.types use listing-Before as Before, listing-Row as Row
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, inl, inr, refl, true, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from native.Decide use dec_lt
+from native.List use length-append, take, take-append-drop
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- Groups
+
+has-front : (group : ℕ) (one other : List ℕ) → Has group one → Has group (one ++ other)
+has-front group [] other never = absurd never
+has-front group (it ∷ one) other (inl here) = inl here
+has-front group (it ∷ one) other (inr there) = inr (has-front group one other there)
+
+has-back : (group : ℕ) (one other : List ℕ) → Has group other → Has group (one ++ other)
+has-back group [] other here = here
+has-back group (it ∷ one) other there = inr (has-back group one other there)
+
+has-past : (last : Option ℕ) (group : ℕ) (groups : List ℕ) → Rises last groups → Has group groups → IsPast last group
+has-past last group [] _ never = absurd never
+has-past last group (it ∷ groups) (past, _) (inl here) = subst (IsPast last) (sym here) past
+has-past None group (it ∷ groups) _ (inr there) = _
+has-past (Some last) group (it ∷ groups) (past, rest) (inr there) = omega (past, has-past (Some it) group groups rest there)
+
+has-apart : (last : Option ℕ) (front back : List ℕ) → Rises last (front ++ back) → (group later : ℕ) → Has group front → Has later back
+    → group < later
+has-apart last [] back _ group later never _ = absurd never
+has-apart last (it ∷ front) back (_, rest) group later (inl here) there =
+    omega (here, has-past (Some it) later (front ++ back) rest (has-back later front back there))
+has-apart last (it ∷ front) back (_, rest) group later (inr here) there = has-apart (Some it) front back rest group later here there
+
+rises-rest : (last : Option ℕ) (front back : List ℕ) → Rises last (front ++ back) → Rises None back
+rises-rest last [] back rises = rises-free last back rises
+rises-rest last (it ∷ front) back (_, rest) = rises-rest (Some it) front back rest
+
+has-up : (last group : ℕ) (groups : List ℕ) → UpTo last groups → Has group groups → group ≤ last
+has-up last group [] _ never = absurd never
+has-up last group (it ∷ groups) (le, _) (inl here) = omega (here, le)
+has-up last group (it ∷ groups) (_, rest) (inr there) = has-up last group groups rest there
+
+-- ---- One track
+
+entry : Bool → Track → Row → Entry
+entry is_inherited track row = record { row = row; track = track; is_inherited = is_inherited }
+
+-- A row and all after it, which have the numbers from `first` on.
+after-one : (is_inherited : Bool) (track : Track) (from : Before) (marks : ℕ) (one : Row) (first : ℕ) (rows : List Row)
+    → one.discontinuity ≡ marks → one.segment < first → AreLater from marks rows → Rising first rows
+    → ((group later : ℕ) → Has group one.groups.starts → Has later (groups_of rows) → group < later)
+    → Each (Precedes (record { row = one; track = track; is_inherited = is_inherited })) (rows_shown is_inherited track rows)
+after-one is_inherited track from marks one first [] _ _ _ _ _ = _
+after-one is_inherited track from marks one first (row ∷ rows) count less ((_, same, _), _, whole, more) (is, rising) groups = (
+    record {
+      segment = omega (is, less);
+      count = omega (count, same);
+      marks = λ _. inl (whole, same ∙ sym count);
+      groups = λ _ _ group later here there. groups group later here (has-front later row.groups.starts (groups_of rows) there);
+    },
+    after-one is_inherited track from marks one (first + 1) rows count (omega less) more rising
+        (λ group later here there. groups group later here (has-back later row.groups.starts (groups_of rows) there))
+  )
+
+within-later : (is_inherited : Bool) (track : Track) (from : Before) (marks first : ℕ) (rows : List Row) → AreLater from marks rows
+    → Rising first rows → Rises None (groups_of rows) → Pairs Precedes (rows_shown is_inherited track rows)
+within-later is_inherited track from marks first [] _ _ _ = _
+within-later is_inherited track from marks first (row ∷ rows) ((_, same, _), _, _, more) (is, rising) groups = (
+    after-one is_inherited track from marks row (first + 1) rows same (omega is) more rising
+        (has-apart None row.groups.starts (groups_of rows) groups),
+    within-later is_inherited track from marks (first + 1) rows more rising
+        (rises-rest None row.groups.starts (groups_of rows) groups)
+  )
+
+within-rows : (is_inherited : Bool) (track : Track) (from : Before) (marks first : ℕ) (rows : List Row) → AreRows from marks rows
+    → Rising first rows → Rises None (groups_of rows) → Pairs Precedes (rows_shown is_inherited track rows)
+within-rows is_inherited track from marks first [] _ _ _ = _
+within-rows is_inherited track from marks first (row ∷ rows) ((_, same, _), _, more) (is, rising) groups = (
+    after-one is_inherited track from marks row (first + 1) rows same (omega is) more rising
+        (has-apart None row.groups.starts (groups_of rows) groups),
+    within-later is_inherited track from marks (first + 1) rows more rising
+        (rises-rest None row.groups.starts (groups_of rows) groups)
+  )
+
+abbrev IsSound : Track → Type 0
+IsSound it = Sound it.grid it.lister
+
+within : (is_inherited : Bool) (track : Track) → IsSound track
+    → Pairs Precedes (rows_shown is_inherited track track.lister.window.rows)
+within is_inherited track sound =
+    let rows = track.lister.window.rows in
+    within-rows is_inherited track track.lister.from.1 sound.lists.marks sound.turn.0 rows sound.lists.are sound.turn.1
+        (rises-free track.lister.from.1.after (groups_of rows) sound.lists.groups)
+
+-- ---- Two tracks
+
+-- What a row of a track leaves to those after.
+abbrev IsLeft : (next count : ℕ) → Share → Row → Type 0
+IsLeft next count share row = (row.segment < next) × (row.discontinuity ≤ count) × Shares share row.groups.starts
+
+-- How a row of a track goes on from `from`.
+abbrev IsNext : Before → Row → Type 0
+IsNext from row = (from.start ≤ row.segment) × (upcoming from ≤ row.discontinuity)
+    × ((row.is_broken ≡ true) ⊎ ((from.start < row.segment) ⊎ (from.is_broken ≡ false)))
+    × ((group : ℕ) → Has group row.groups.starts → IsPast from.after group)
+
+shares-split : (share : Share) (one other : List ℕ) → Shares share (one ++ other) → Shares share one × Shares share other
+shares-split All one other _ = (_, _)
+shares-split (Through None _) [] other none = (refl, none)
+shares-split (Through None _) (_ ∷ _) other none = absurd (cc (none))
+shares-split (Through (Some last) _) one other up = split one other up
+  where
+    split : (one other : List ℕ) → UpTo last (one ++ other) → UpTo last one × UpTo last other
+    split [] other up = (_, up)
+    split (group ∷ one) other (le, up) =
+        let (front, back) = split one other up in
+        ((le, front), back)
+
+left-later : (from : Before) (marks next count : ℕ) (share : Share) (rows : List Row) → AreLater from marks rows → marks ≤ count
+    → Below next rows → Shares share (groups_of rows) → Each (IsLeft next count share) rows
+left-later from marks next count share [] _ _ _ _ = _
+left-later from marks next count share (row ∷ rows) ((_, same, _), _, _, more) most (less, below) shares =
+    let (own, rest) = shares-split share row.groups.starts (groups_of rows) shares in
+    ((less, omega (same, most), own), left-later from marks next count share rows more most below rest)
+
+left-rows : (from : Before) (marks next count : ℕ) (share : Share) (rows : List Row) → AreRows from marks rows → marks ≤ count
+    → Below next rows → Shares share (groups_of rows) → Each (IsLeft next count share) rows
+left-rows from marks next count share [] _ _ _ _ = _
+left-rows from marks next count share (row ∷ rows) ((_, same, _), _, more) most (less, below) shares =
+    let (own, rest) = shares-split share row.groups.starts (groups_of rows) shares in
+    ((less, omega (same, most), own), left-later from marks next count share rows more most below rest)
+
+next-later : (from : Before) (marks : ℕ) (rows : List Row) → AreLater from marks rows
+    → ((group : ℕ) → Has group (groups_of rows) → IsPast from.after group) → Each (IsNext from) rows
+next-later from marks [] _ _ = _
+next-later from marks (row ∷ rows) ((low, same, more), less, _, rest) groups = (
+    (low, omega (same, more), inr (inl less), λ group here. groups group (has-front group row.groups.starts (groups_of rows) here)),
+    next-later from marks rows rest (λ group there. groups group (has-back group row.groups.starts (groups_of rows) there))
+  )
+
+next-rows : (from : Before) (marks : ℕ) (rows : List Row) → AreRows from marks rows
+    → ((group : ℕ) → Has group (groups_of rows) → IsPast from.after group) → Each (IsNext from) rows
+next-rows from marks [] _ _ = _
+next-rows from marks (row ∷ rows) ((low, same, more), breaks, rest) groups = (
+    (low, omega (same, more), breaks, λ group here. groups group (has-front group row.groups.starts (groups_of rows) here)),
+    next-later from marks rows rest (λ group there. groups group (has-back group row.groups.starts (groups_of rows) there))
+  )
+
+marked : (one : ℕ) (from : Before) (other : ℕ) → one ≤ from.discontinuity → from.is_broken ≡ true → upcoming from ≤ other
+    → (one < other) ⊎ (18446744073709551615 ≤ other)
+marked one from other le broken more =
+    let most : raised from.discontinuity ≤ other = subst (λ broken. cond broken (raised from.discontinuity) from.discontinuity ≤ other) broken more in
+    elim (dec_lt from.discontinuity 18446744073709551615) [
+      | yes few ↦ inl (grind (few, most, le))
+      | no all ↦ inr (grind (all, most))
+    ]
+
+-- A row of a track and one of a track after it.
+across : (one other : Track) (is_inherited is_newest : Bool) (row next : Row) → Passes one other
+    → IsLeft one.lister.next one.lister.listing.before.discontinuity one.lister.share row → IsNext other.lister.from.1 next
+    → Precedes (record { row = row; track = one; is_inherited = is_inherited })
+          (record { row = next; track = other; is_inherited = is_newest })
+across one other is_inherited is_newest row next hands (less, count, shares) (low, more, breaks, groups) = record {
+  segment = omega (less, hands.start, low);
+  count = omega (count, hands.count, more, below other.lister.from.1 hands.fits);
+  marks = λ joins. inr (elim breaks [
+      | inl broken ↦ broken
+      | inr (inl later) ↦ absurd (omega (joins, less, hands.start, later))
+      | inr (inr whole) ↦ absurd (cc (whole, hands.is_broken))
+    ], marked row.discontinuity other.lister.from.1 next.discontinuity (omega (count, hands.count)) hands.is_broken more);
+  groups = λ track turn group later here there.
+      let share = hands.after (omega (turn, hands.later)) track in
+      apart one.lister.share other.lister.from.1.after share shares group later here (groups later there);
+}
+  where
+    below : (from : Before) → from.discontinuity ≤ 18446744073709551615 → from.discontinuity ≤ upcoming from
+    below from fits = go from.is_broken
+      where
+        go : (is : Bool) → from.discontinuity ≤ cond is (raised from.discontinuity) from.discontinuity
+        go true = grind (fits)
+        go false = omega
+    apart : (share : Share) (after : Option ℕ) → limit share ≡ Some after → Shares share row.groups.starts → (group later : ℕ)
+        → Has group row.groups.starts → IsPast after later → group < later
+    apart All after is _ _ _ _ _ = absurd (cc (is))
+    apart (Through None _) after is none group later here _ = absurd (subst (Has group) none here)
+    apart (Through (Some last) _) None is _ _ _ _ _ = absurd (cc (is))
+    apart (Through (Some last) _) (Some after) is up group later here past = omega (has-up last group row.groups.starts up here, past,
+        ap (λ found. elim found [ None ↦ 0 | Some None ↦ 0 | Some (Some it) ↦ it ]) is)
+
+-- ---- All tracks
+
+each-shown : {Is : Entry → Type 0} {Has : Row → Type 0} (is_inherited : Bool) (track : Track) (rows : List Row)
+    → ((row : Row) → Has row → Is (record { row = row; track = track; is_inherited = is_inherited })) → Each Has rows
+    → Each Is (rows_shown is_inherited track rows)
+each-shown is_inherited track [] _ _ = _
+each-shown is_inherited track (row ∷ rows) to (is, more) = (to row is, each-shown is_inherited track rows to more)
+
+pairs-append : {A : Type 0} {Are : A → A → Type 0} (front back : List A) → Pairs Are front → Pairs Are back
+    → Each (λ one. Each (Are one) back) front → Pairs Are (front ++ back)
+pairs-append [] back _ rest _ = rest
+pairs-append (it ∷ front) back (each, more) rest (is, all) = (each-append front back each is, pairs-append front back more rest all)
+
+rows-left : (track : Track) → IsSound track
+    → Each (IsLeft track.lister.next track.lister.listing.before.discontinuity track.lister.share) track.lister.window.rows
+rows-left track sound =
+    let it = sound.lists in
+    left-rows track.lister.from.1 it.marks track.lister.next track.lister.listing.before.discontinuity track.lister.share
+        track.lister.window.rows it.are it.most it.below it.shares
+
+rows-next : (track : Track) → IsSound track → Each (IsNext track.lister.from.1) track.lister.window.rows
+rows-next track sound =
+    let it = sound.lists in
+    next-rows track.lister.from.1 it.marks track.lister.window.rows it.are
+        (λ group. has-past track.lister.from.1.after group (groups_of track.lister.window.rows) it.groups)
+
+-- A row of `one` and those of all tracks after it.
+after-all : (one : Track) (row : Row) (is_newest : Bool) (before : List Track) (now : Track) → Each IsSound before → IsSound now
+    → Each (Passes one) (before ++ [ now ])
+    → IsLeft one.lister.next one.lister.listing.before.discontinuity one.lister.share row
+    → Each (Precedes (record { row = row; track = one; is_inherited = true }))
+          (earlier before ++ rows_shown is_newest now now.lister.window.rows)
+after-all one row is_newest [] now _ sound (passes, _) is =
+    each-shown is_newest now now.lister.window.rows (λ next. across one now true is_newest row next passes is) (rows-next now sound)
+after-all one row is_newest (other ∷ before) now (sound, sounds) last (passes, more) is =
+    subst (Each (Precedes (record { row = row; track = one; is_inherited = true })))
+        (sym (append_assoc (rows_shown true other other.lister.window.rows) (earlier before) (rows_shown is_newest now now.lister.window.rows)))
+        (each-append (rows_shown true other other.lister.window.rows) (earlier before ++ rows_shown is_newest now now.lister.window.rows)
+            (each-shown true other other.lister.window.rows (λ next. across one other true true row next passes is) (rows-next other sound))
+            (after-all one row is_newest before now sounds last more is))
+
+all-sound : (before : List Track) (now : Track) → Pairs Passes (before ++ [ now ]) → Each IsSound before
+all-sound [] now _ = _
+all-sound (one ∷ []) now ((passes, _), _) = (passes.sound, _)
+all-sound (one ∷ (next ∷ before)) now ((passes, _), rest) = (passes.sound, all-sound (next ∷ before) now rest)
+
+in-order : (is_newest : Bool) (before : List Track) (now : Track) → Each IsSound before → IsSound now → Pairs Passes (before ++ [ now ])
+    → Pairs Precedes (earlier before ++ rows_shown is_newest now now.lister.window.rows)
+in-order is_newest [] now _ sound _ = within is_newest now sound
+in-order is_newest (one ∷ before) now (sound, sounds) last (passes, chain) =
+    let rows = one.lister.window.rows in
+    let back = rows_shown is_newest now now.lister.window.rows in
+    subst (Pairs Precedes) (sym (append_assoc (rows_shown true one rows) (earlier before) back))
+        (pairs-append (rows_shown true one rows) (earlier before ++ back) (within true one sound)
+            (in-order is_newest before now sounds last chain)
+            (each-shown true one rows (λ row. after-all one row is_newest before now sounds last passes) (rows-left one sound)))
+
+pub ordered : (it : Tracks) → AreTracks it → Sound it.now.grid it.now.lister → Pairs Precedes (entries it)
+ordered it (chain, _, _, stale) sound = go it.next refl it.is_stale refl
+  where
+    sounds : Each IsSound it.before
+    sounds = all-sound it.before it.now chain
+    go : (next : Option Waiting) → it.next ≡ next → (is : Bool) → it.is_stale ≡ is
+        → Pairs Precedes (earlier it.before ++ elim next [
+            | None ↦ rows_shown false it.now it.now.lister.window.rows
+            | Some _ ↦ cond is [] (rows_shown true it.now it.now.lister.window.rows)
+          ])
+    go None _ is _ = in-order false it.before it.now sounds sound chain
+    go (Some _) _ false _ = in-order true it.before it.now sounds sound chain
+    go (Some _) _ true on = subst (λ before. Pairs Precedes (earlier before ++ [])) (sym (stale on).0) _
+
+-- No row has more discontinuities than there were so far.
+pub counted-rows : (it : Tracks) → AreTracks it → Sound it.now.grid it.now.lister
+    → Each (λ one. one.row.discontinuity ≤ counted it) (entries it)
+counted-rows it (chain, _, _, _) sound = each-append (earlier it.before) (of_now it)
+    (before it.before (all-sound it.before it.now chain) (pairs-with it.before it.now chain)) (go it.next it.is_stale)
+  where
+    now : (is_inherited : Bool) → Each (λ one. one.row.discontinuity ≤ counted it) (rows_shown is_inherited it.now it.now.lister.window.rows)
+    now is_inherited = each-shown is_inherited it.now it.now.lister.window.rows (λ row left. left.1) (rows-left it.now sound)
+    go : (next : Option Waiting) (is : Bool) → Each (λ one. one.row.discontinuity ≤ counted it) (elim next [
+        | None ↦ rows_shown false it.now it.now.lister.window.rows
+        | Some _ ↦ cond is [] (rows_shown true it.now it.now.lister.window.rows)
+      ])
+    go None _ = now false
+    go (Some _) true = _
+    go (Some _) false = now true
+    before : (tracks : List Track) → Each IsSound tracks → Each (λ one. Passes one it.now) tracks
+        → Each (λ one. one.row.discontinuity ≤ counted it) (earlier tracks)
+    before [] _ _ = _
+    before (track ∷ tracks) (is, sounds) (hands, more) = each-append (rows_shown true track track.lister.window.rows) (earlier tracks)
+        (each-shown true track track.lister.window.rows (λ row left. omega (left.1, hands.count, sound.lists.count)) (rows-left track is))
+        (before tracks sounds more)
+
+-- ---- Numbers without a hole
+
+some-segment : {one other : Entry} → Some one ≡ Some other → one.row.segment ≡ other.row.segment
+some-segment {one} is = ap (λ found. elim found [ None ↦ one.row.segment | Some it ↦ it.row.segment ]) is
+
+rising-next : (first : ℕ) (row next : Row) (rows : List Row) → Rising first (row ∷ (next ∷ rows)) → row.segment + 1 ≡ next.segment
+rising-next first row next rows it = omega (it.0, it.1.0)
+
+-- The same row, with one more before it.
+behind : (it : Entry) (rows : List Entry) (at : ℕ) {found : Option Entry} → get_elem? rows (at + 1) ≡ found
+    → get_elem? (it ∷ rows) (suc at + 1) ≡ found
+behind it rows at is = ap (get_elem? (it ∷ rows)) {x = suc at + 1} {y = suc (at + 1)} omega ∙ is
+
+ahead : {it : Entry} (rows : List Entry) (at : ℕ) {found : Option Entry} → get_elem? (it ∷ rows) (suc at + 1) ≡ found
+    → get_elem? rows (at + 1) ≡ found
+ahead {it} rows at is = ap (get_elem? (it ∷ rows)) {x = suc (at + 1)} {y = suc at + 1} omega ∙ is
+
+joins-shown : (is_inherited : Bool) (track : Track) (front : List Entry) (first : ℕ) (rows : List Row) → Rising first rows
+    → Joins (length front) (length (front ++ rows_shown is_inherited track rows)) (front ++ rows_shown is_inherited track rows)
+joins-shown is_inherited track [] first rows rising at one other _ _ here there = go first rows rising at one other here there
+  where
+    go : (first : ℕ) (rows : List Row) → Rising first rows → (at : ℕ) (one other : Entry)
+        → get_elem? (rows_shown is_inherited track rows) at ≡ Some one → get_elem? (rows_shown is_inherited track rows) (at + 1) ≡ Some other
+        → one.row.segment + 1 ≡ other.row.segment
+    go first [] _ at one other is _ = absurd (cc (is))
+    go first (row ∷ []) _ zero one other _ is = absurd (cc (is))
+    go first (row ∷ (next ∷ rows)) rising zero one other here there =
+        omega (rising-next first row next rows rising, some-segment here, some-segment there)
+    go first (row ∷ rows) (_, rising) (suc at) one other here there =
+        go (first + 1) rows rising at one other here (ahead (rows_shown is_inherited track rows) at there)
+joins-shown is_inherited track (it ∷ front) first rows rising zero one other le _ _ _ = absurd (omega le)
+joins-shown is_inherited track (it ∷ front) first rows rising (suc at) one other le less here there =
+    joins-shown is_inherited track front first rows rising at one other (omega le) (omega less) here
+        (ahead (front ++ rows_shown is_inherited track rows) at there)
+
+-- The rows of the newest track, once that is read.
+pub joins-now : (it : Tracks) → Sound it.now.grid it.now.lister → it.next ≡ None → Joins (inherited it) (length (entries it)) (entries it)
+joins-now it sound none = go it.next refl
+  where
+    go : (next : Option Waiting) → it.next ≡ next
+        → Joins (elim next [ None ↦ length (earlier it.before) | Some _ ↦ length (entries it) ])
+            (length (earlier it.before ++ elim next [
+              | None ↦ rows_shown false it.now it.now.lister.window.rows
+              | Some _ ↦ cond it.is_stale [] (rows_shown true it.now it.now.lister.window.rows)
+            ])) (earlier it.before ++ elim next [
+              | None ↦ rows_shown false it.now it.now.lister.window.rows
+              | Some _ ↦ cond it.is_stale [] (rows_shown true it.now it.now.lister.window.rows)
+            ])
+    go None _ = joins-shown false it.now (earlier it.before) sound.turn.0 it.now.lister.window.rows sound.turn.1
+    go (Some _) is = absurd (cc (none, is))
+
+pub joins-on : (start mid end : ℕ) (rows : List Entry) → Joins start mid rows → Joins mid end rows → Joins start end rows
+joins-on start mid end rows one other at it next ge lt here there = elim (dec_lt at mid) [
+  | yes before ↦ one at it next ge before here there
+  | no after ↦ other at it next (omega after) lt here there
+]
+
+joins-front : (count : ℕ) (rows : List Entry) → Joins count (length rows) rows
+    → Joins 0 (length (drop count rows)) (drop count rows)
+joins-front zero rows joins = joins
+joins-front (suc count) [] joins = λ at one other _ _ here _. absurd (cc (here))
+joins-front (suc count) (it ∷ rows) joins = joins-front count rows
+    (λ at one other ge lt here there. joins (suc at) one other (omega ge) (omega lt) here (behind it rows at there))
+
+-- Such rows, up to any of them.
+turned : (rows later : List Entry) (first : ℕ) → Joins 0 (length (rows ++ later)) (rows ++ later)
+    → ((one : Entry) → get_elem? rows 0 ≡ Some one → one.row.segment ≡ first) → InTurn first rows
+turned [] later first _ _ = _
+turned (it ∷ []) later first _ is = (is it refl, _)
+turned (it ∷ (next ∷ rows)) later first joins is = (is it refl, turned (next ∷ rows) later (first + 1)
+    (λ at one other ge lt here there. joins (suc at) one other omega (omega lt) here
+        (behind it (next ∷ (rows ++ later)) at there))
+    (λ one here. omega (is it refl, joins 0 it next omega omega refl refl, some-segment here)))
+
+pub in-turn : (count : ℕ) (all rows later : List Entry) (first : ℕ) → Joins count (length all) all → drop count all ≡ rows ++ later
+    → ((one : Entry) → get_elem? rows 0 ≡ Some one → one.row.segment ≡ first) → InTurn first rows
+in-turn count all rows later first joins is =
+    turned rows later first (subst (λ rows. Joins 0 (length rows) rows) is (joins-front count all joins))
+
+-- ---- What a playlist has, and what a URL finds
+
+pub few-inherited : (it : Tracks) → inherited it ≤ length (entries it)
+few-inherited it = go it.next refl
+  where
+    go : (next : Option Waiting) → it.next ≡ next → inherited it ≤ length (entries it)
+    go None none = rw none (omega (length-append (earlier it.before) (rows_shown false it.now it.now.lister.window.rows)))
+    go (Some _) some = rw some omega
+
+joins-whole : (it : Tracks) (start : ℕ) → Sound it.now.grid it.now.lister → Joins start (inherited it) (entries it)
+    → Joins start (length (entries it)) (entries it)
+joins-whole it start sound joins = go it.next refl
+  where
+    go : (next : Option Waiting) → it.next ≡ next → Joins start (length (entries it)) (entries it)
+    go None none = joins-on start (inherited it) (length (entries it)) (entries it) joins (joins-now it sound none)
+    go (Some next) some = subst (λ end. Joins start end (entries it)) (ap (λ next. elim next [
+        | None ↦ length (earlier it.before)
+        | Some _ ↦ length (entries it)
+      ]) some) joins
+
+pub listed-playlist : (it : Tracks) (all listed : List Listed) (left end sequence discontinuity : ℕ) → AreTracks it
+    → Sound it.now.grid it.now.lister → all_shown all ≡ entries it → Joins left (inherited it) (all_shown all)
+    → OnlyGaps (drop end (all_shown all)) → drop left (all_shown all) ≡ all_shown listed ++ drop end (all_shown all)
+    → ((first : Entry) → get_elem? (all_shown listed) 0 ≡ Some first
+        → (first.row.segment ≡ sequence) × (first.row.discontinuity ≡ discontinuity))
+    → IsPlaylist it (record { rows = listed; sequence = sequence; discontinuity = discontinuity })
+listed-playlist it all listed left end sequence discontinuity tracks sound same joins gaps is first =
+    let rows = entries it in
+    let later = drop end (all_shown all) in
+    let split : rows ≡ take left rows ++ (all_shown listed ++ later) = sym (take-append-drop left rows)
+          ∙ ap (λ back. take left rows ++ back) (ap (drop left) (sym same) ∙ is) in
+    record {
+      gone = take left rows;
+      later = later;
+      is = split;
+      all = gaps;
+      turn = in-turn left rows (all_shown listed) later sequence
+          (joins-whole it left sound (subst (Joins left (inherited it)) same joins)) (ap (drop left) (sym same) ∙ is)
+          (λ one here. (first one here).0);
+      count = λ one rest at. sym (first one (ap (λ rows. get_elem? rows 0) at)).1;
+      order = pairs-front (all_shown listed) later (pairs-back (take left rows) (all_shown listed ++ later)
+          (subst (Pairs Precedes) split (ordered it tracks sound)));
+      most = counted-rows it tracks sound;
+    }
+
+each-at : {A : Type 0} {Is : A → Type 0} (list : List A) (at : ℕ) {it : A} → Each Is list → get_elem? list at ≡ Some it → Is it
+each-at [] at _ is = absurd (cc (is))
+each-at {Is = Is} (one ∷ list) zero (here, _) is = subst Is (ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is) here
+each-at (one ∷ list) (suc at) (_, rest) is = each-at list at rest is
+
+pair-at : {A : Type 0} {Are : A → A → Type 0} (list : List A) (at later : ℕ) {one other : A} → Pairs Are list → at < later
+    → get_elem? list at ≡ Some one → get_elem? list later ≡ Some other → Are one other
+pair-at [] at later _ _ is _ = absurd (cc (is))
+pair-at (it ∷ list) at zero _ less _ _ = absurd (omega less)
+pair-at {Are = Are} (it ∷ list) zero (suc later) {other = other} (each, _) _ here there =
+    subst (λ it. Are it other) (ap (λ found. elim found [ None ↦ it | Some it ↦ it ]) here) (each-at list later each there)
+pair-at (it ∷ list) (suc at) (suc later) (_, rest) less here there = pair-at list at later rest (omega less) here there
+
+-- No two rows have one number.
+pub only-one : (rows : List Entry) (at other : ℕ) {one it : Entry} → Pairs Precedes rows → get_elem? rows at ≡ Some one
+    → get_elem? rows other ≡ Some it → it.row.segment ≡ one.row.segment → other ≡ at
+only-one rows at other all here there same = elim (dec_lt at other) [
+  | yes before ↦ absurd (omega ((pair-at rows at other all before here there).segment, same))
+  | no late ↦ elim (dec_lt other at) [
+      | yes before ↦ absurd (omega ((pair-at rows other at all before there here).segment, same))
+      | no early ↦ omega (late, early)
+    ]
+]

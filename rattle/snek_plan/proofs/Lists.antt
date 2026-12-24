@@ -1,0 +1,107 @@
+-- The goals of `src/covers.rt` about lists.
+from RattleGenerated.Prelude use ThisTarget
+mod Lists ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, same_or_not, take_next
+use Rattle.snek_plan.crate.needs as needs
+from Rattle.snek_ledger.specs.Commands use Text, is_same
+from RattleGenerated.Prelude use List, None, Some, [], drop, false, eqb, inl, inr, length, take, true, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌++◌, ◌∷◌
+from Rattle.snek_ledger.specs.Lemmas.Trees use same_some
+from Rattle.snek_ledger.specs.Steps use at
+from Rattle.snek_ledger.types use File
+use Rattle.snek_ledger.types as ledger
+from native.List use take_of_length-le
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub same_text : (a b : Text) → is_same a b ≡ true → a ≡ b
+same_text a b is = same_if_list_eq eqb a b is (λ x y e. grind)
+
+pub differ : (a b : Text) → is_same a b ≡ false → a ≡ b → ⊥
+differ a b is same =
+    absurd (grind_qf only (sym is ∙ ap (is_same a) (sym same) ∙ list_eq_itself eqb a (λ x. grind)))
+
+pub covers-are_libraries-returns {𝓁} : needs.covers-are_libraries-returns-goal {𝓁}
+covers-are_libraries-returns known _ i own there =
+    let below = at_bound known.args.made.now i there in
+    known.crates.invariant.0 i own omega there
+
+pub covers-are_in-returns {𝓁} : needs.covers-are_in-returns-goal {𝓁}
+covers-are_in-returns known _ one there =
+    let below = at_bound known.args.some.now there.0 there.1 in
+    known.inputs.invariant.0 there.0 one omega there.1
+
+pub covers-all_before-returns {𝓁} : needs.covers-all_before-returns-goal {𝓁}
+covers-all_before-returns known _ name there =
+    let below = at_bound known.args.names.now there.0 there.1 in
+    known.names.invariant.0 there.0 name omega there.1
+
+pub covers-is_name-returns {𝓁} : needs.covers-is_name-returns-goal {𝓁}
+covers-is_name-returns known _ letter there =
+    let below = at_bound known.args.name.now there.0 there.1 in
+    known.letters.invariant.0 there.0 letter omega there.1
+
+pub covers-are_same-returns {𝓁} : needs.covers-are_same-returns-goal {𝓁}
+covers-are_same-returns known _ =
+    sym (take_of_length-le known.args.some.now {i = known.words.i} omega)
+    ∙ known.words.invariant.0
+    ∙ take_of_length-le known.args.others.now {i = known.words.i} omega
+
+pub covers-are_same-words-preserved {𝓁} : needs.covers-are_same-words-preserved-goal {𝓁}
+covers-are_same-words-preserved known =
+    let same = sym known.deref.ensures.value
+        ∙ same_text _ _ (sym known.is_same.ensures.value ∙ known.if-not-is_same.is)
+        ∙ known.deref-2.ensures.value in
+    (ap (λ n. take n known.args.some.now) known.i.is ∙ take_next known.args.some.now known.words.i known.element-some.is
+      ∙ (λ j. known.words.invariant.0 j ++ [ same j ])
+      ∙ sym (ap (λ n. take n known.args.others.now) known.i.is ∙ take_next known.args.others.now known.words.i known.element-others.is),
+      omega)
+
+pub covers-comes_before-returns-then-is_same-clause-yes {𝓁} : needs.covers-comes_before-returns-then-is_same-clause-yes-goal {𝓁}
+covers-comes_before-returns-then-is_same-clause-yes known _ =
+    (known.crates.i, known.element-chain.value, known.crates-test.is, known.element-chain.is,
+      sym known.deref.ensures.value ∙ same_text _ _ (sym known.is_same.ensures.value ∙ known.if-is_same.is))
+
+pub covers-comes_before-crates-preserved {𝓁} : needs.covers-comes_before-crates-preserved-goal {𝓁}
+covers-comes_before-crates-preserved known =
+    (λ k one below there named. elim (same_or_not k known.crates.i) [
+        | inl same ↦
+          let is : known.element-chain.value ≡ one = same_some (sym known.element-chain.is ∙ ap (at known.args.chain.now) (sym same) ∙ there) in
+          differ _ _ (sym known.is_same.ensures.value ∙ known.if-is_same.is) (known.deref.ensures.value ∙ ap (λ it. it.name) is ∙ named)
+        | inr other ↦ known.crates.invariant.0 k one omega there named
+      ],
+      omega)
+
+pub covers-is_before-inputs-preserved {𝓁} : needs.covers-is_before-inputs-preserved-goal {𝓁}
+covers-is_before-inputs-preserved known =
+    (λ k a b below at_k at_b same_path. elim (same_or_not k known.inputs.i) [
+        | inl same ↦
+          let one : known.element-inputs.value ≡ a =
+            same_some (sym known.element-inputs.is ∙ ap (at known.args.inputs.now) (sym same) ∙ at_k) in
+          let two : known.element-inputs-2.value ≡ b = same_some (sym known.element-inputs-2.is ∙ at_b) in
+          differ _ _ (sym known.is_same.ensures.value ∙ known.if-is_same.is)
+            (known.deref.ensures.value ∙ ap (λ it. it.path) one ∙ same_path ∙ sym (ap (λ it. it.path) two)
+              ∙ sym known.deref-2.ensures.value)
+        | inr other ↦ known.inputs.invariant.0 k a b omega at_k at_b same_path
+      ],
+      omega)
+
+pub covers-is_from-returns {𝓁} : needs.covers-is_from-returns-goal {𝓁}
+covers-is_from-returns known yes_it_is =
+    elim known.after-match.branch [
+    | inl way ↦ way.in-File.is ∙ ap File (same_text _ _ (sym way.is_same.ensures.value ∙ sym way.value-is ∙ yes_it_is)) ∙ sym way.in-File-2.is
+    | inr rest ↦ elim rest [
+      | inl way ↦
+        let same : way.in-Step-2.field-0 ≡ way.in-Step-3.field-0 = grind only (way.value-is, yes_it_is) in
+        way.in-Step-2.is ∙ ap ledger.Step same ∙ sym way.in-Step-3.is
+      | inr way ↦ absurd (grind_qf only (way.value-is, yes_it_is))
+      ]
+    ]
+
+pub covers-is_in-returns-then-is_from {𝓁} : needs.covers-is_in-returns-then-is_from-goal {𝓁}
+covers-is_in-returns-then-is_from known _ =
+    let path = sym known.deref.ensures.value ∙ same_text _ _ (sym known.is_same.ensures.value ∙ known.if-is_same.is) ∙ known.deref-2.ensures.value in
+    let source = known.is_from.ensures.value known.if-is_from.is in
+    let one : known.args.one.now ≡ known.element-others.value = λ i. record { path = path i; source = source i } in
+    (known.inputs.i, known.element-others.is ∙ ap Some (sym one))

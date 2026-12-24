@@ -3,7 +3,7 @@ use crate::plan::{Mode, Plan};
 use crate::session::{Found, Order, Policy};
 use crate::simulate::{Random, World, file, library, plan, toolchain};
 
-const PROVE: Mode = Mode::Prove { executable: false };
+const PROVE: Mode = Mode::Prove { executable: None };
 
 fn whys(world: &mut World, plan: &Plan, last: Option<&Record>, policy: Policy) -> Record {
     let session = world.run(plan, policy, 2, &mut Random(1));

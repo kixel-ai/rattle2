@@ -1,0 +1,41 @@
+//! The same crate as `lib.rt`, as a program: Rattle gives only a program a verdict, and only a verdict has the MIR that
+//! `mir2rs` translates for the loop in Rust that `just native-relay-bench` compares.
+#![never_panics]
+
+pub mod home;
+pub mod inbound;
+pub mod note;
+pub mod notes;
+pub mod outbound;
+pub mod peer;
+pub mod state;
+pub mod wire;
+
+pub use note::Batch;
+pub use state::{Setup, Shard};
+
+/// Calls all that the loop does, so that the MIR has it. 0 if a peer that sends nonsense is refused.
+fn main() -> u8 {
+    let mut shard = Shard::new(Setup { worker: 0, workers: 2, port: 1, node: 1 });
+    let mut batch = Batch::new();
+    let mut out = Vec::new();
+    let Some(slot) = shard.open(1) else { return 1 };
+    let is_taken = shard.receive(slot, &[0, 0, 0, 1, 9]);
+    shard.receive_datagram((1, 1), &[]);
+    shard.tick(0);
+    shard.turn();
+    while let Some(slot) = shard.next_writer() {
+        let len = shard.front(slot).len().saturating_add(shard.body(slot).len());
+        shard.wrote(slot, len);
+    }
+    shard.next_datagram(&mut out);
+    shard.block(slot);
+    shard.unblock(slot);
+    shard.fill(1, &mut batch);
+    if !batch.is_empty() {
+        shard.take(1, &mut batch);
+    }
+    shard.next_closing();
+    shard.close(slot);
+    if is_taken { 1 } else { 0 }
+}

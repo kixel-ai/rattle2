@@ -1,0 +1,236 @@
+//! One connection's state. What its peer can make it hold is bounded by invariants here, which Rattle proves.
+
+use kixel_route::Broadcast;
+use std::collections::{BTreeMap, VecDeque};
+use worker::engine::Reader;
+
+use crate::note::Name;
+use crate::wire::{self, MAX_HEAD, MAX_INPUT};
+
+/// Small groups are copied until there are so many bytes to write at once. A larger one goes out from where it lies.
+pub const BATCH: usize = 16 * 1024;
+/// What a relay has to say to a peer beside groups. A peer that reads too slowly for this is closed.
+pub const MAX_CONTROL: usize = 64 * 1024;
+/// What waits for a socket: a batch, what the relay had to say, and the rest of the largest group.
+const MAX_FRONT: usize = 81952 + 256 * 1024;
+/// The subscriptions of one peer.
+pub const MAX_READS: usize = 1024;
+/// How many broadcasts one peer may announce, ever.
+pub const MAX_CLAIMS: usize = 1024;
+
+/// Where a peer is, for its datagrams: an IPv4 address and a port.
+pub type Address = (u32, u16);
+
+/// The bytes of a record that has yet to end.
+#[derive(Drop)]
+pub struct Input {
+    bytes: Vec<u8>,
+    ghost bounded: { length bytes ≤ 65540 },
+}
+
+impl Input {
+    #[total]
+    pub fn new() -> Input {
+        Input { bytes: Vec::new() }
+    }
+
+    #[total]
+    pub fn as_slice(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    #[total]
+    pub fn is_empty(&self) -> bool {
+        self.bytes.is_empty()
+    }
+
+    /// False, and nothing is kept, if that is more than a record can have.
+    #[total]
+    pub fn extend(&mut self, bytes: &[u8]) -> bool {
+        if bytes.len() > MAX_INPUT - self.bytes.len() {
+            return false;
+        }
+        self.bytes.extend_from_slice(bytes);
+        true
+    }
+
+    #[total]
+    pub fn clear(&mut self) {
+        self.bytes.clear();
+    }
+}
+
+/// What to write next. Once the socket takes nothing more, this has a copy of all of it, so a peer that doesn't read keeps
+/// none of the worker's groups alive.
+#[derive(Drop)]
+pub struct Output {
+    /// Comes first, from `sent` on.
+    front: Vec<u8>,
+    sent: usize,
+    /// Then the rest of this reader's group, from this byte on.
+    body: Option<(Reader, usize)>,
+    /// Then this.
+    back: Vec<u8>,
+    ghost front_bounded: { length front ≤ 344096 },
+    ghost back_bounded: { length back ≤ 65536 },
+}
+
+impl Output {
+    #[total]
+    pub fn new() -> Output {
+        Output { front: Vec::new(), sent: 0, body: None, back: Vec::new() }
+    }
+
+    /// A record for the peer, after all that is there. False if that would be too much.
+    #[total]
+    pub fn control(&mut self, record: &[u8]) -> bool {
+        if record.len() > MAX_CONTROL - self.back.len() {
+            return false;
+        }
+        self.back.extend_from_slice(record);
+        true
+    }
+
+    /// Whether the relay may ask the peer for something, which leaves room for what it has to answer.
+    #[total]
+    pub fn takes_request(&self) -> bool {
+        self.back.len() < BATCH
+    }
+
+    /// Whether another group can come: the last one is out, or was copied.
+    #[total]
+    pub fn takes_group(&self) -> bool {
+        self.body.is_none() && self.front.len() < BATCH
+    }
+
+    /// Moves what has to be said to the front, once no group is in the way.
+    #[total]
+    pub fn settle(&mut self) {
+        if self.body.is_some() {
+            return;
+        }
+        if self.sent >= self.front.len() {
+            if self.front.len() > MAX_CONTROL {
+                // Its room isn't for the next one.
+                self.front = Vec::new();
+            }
+            self.front.clear();
+            self.sent = 0;
+        }
+        if self.back.is_empty() {
+            return;
+        }
+        if self.front.is_empty() {
+            std::mem::swap(&mut self.front, &mut self.back);
+        } else if self.front.len() <= BATCH {
+            self.front.extend_from_slice(&self.back);
+            self.back.clear();
+        }
+    }
+
+    /// A reader's group for the subscription `id`, whose tail this is. True if the group was copied, so that its reader is
+    /// done with it already.
+    #[total]
+    pub fn group(&mut self, reader: Reader, id: u64, tail: &[u8]) -> bool {
+        let mut head = Vec::new();
+        // The tail is one that we took apart when it came, so this can't fail.
+        if self.body.is_some() || self.front.len() > BATCH || !wire::head(&mut head, id, tail) || head.len() > MAX_HEAD {
+            return true;
+        }
+        self.front.extend_from_slice(&head);
+        if tail.len() <= BATCH - self.front.len().min(BATCH) {
+            self.front.extend_from_slice(tail);
+            return true;
+        }
+        self.body = Some((reader, 0));
+        false
+    }
+
+    /// Copies the rest of the group, so that its reader is done with it. False if there is none, or it is too long, which no
+    /// group is.
+    #[total]
+    pub fn keep(&mut self, rest: &[u8]) -> bool {
+        if self.body.is_none() || rest.len() > MAX_FRONT - self.front.len() {
+            return false;
+        }
+        self.front.extend_from_slice(rest);
+        self.body = None;
+        true
+    }
+
+    #[total]
+    pub fn front(&self) -> &[u8] {
+        self.front.get(self.sent..).unwrap_or(&[])
+    }
+
+    #[total]
+    pub fn body(&self) -> Option<(Reader, usize)> {
+        self.body
+    }
+
+    /// So many bytes went out, of a group that has `len` left. Gives the reader whose group is out.
+    #[total]
+    pub fn wrote(&mut self, count: usize, len: usize) -> Option<Reader> {
+        let first = count.min(self.front.len().saturating_sub(self.sent));
+        self.sent = self.sent.saturating_add(first);
+        let (reader, at) = self.body?;
+        let rest = count.saturating_sub(first);
+        if rest >= len {
+            self.body = None;
+            return Some(reader);
+        }
+        self.body = Some((reader, at.saturating_add(rest)));
+        None
+    }
+}
+
+/// A subscription.
+#[derive(Clone, Copy, Drop)]
+#[total]
+pub enum Sub {
+    /// The home worker has yet to say which track that is.
+    Asked,
+    Open(Reader, u32),
+}
+
+#[derive(Drop)]
+pub struct Peer {
+    /// No other connection of the relay ever has this one.
+    pub key: u64,
+    pub address: u32,
+    pub port: Option<u16>,
+    pub input: Input,
+    pub output: Output,
+    /// Whether `output` can go on, and is in the shard's list.
+    pub is_blocked: bool,
+    pub is_dirty: bool,
+    /// Readers with a group, whose turn has yet to come. Each is in here once. The engine holds all but the first.
+    pub ready: VecDeque<u32>,
+    pub reads: BTreeMap<u64, Sub>,
+    /// Its last Subscribe ID, for the next one has to be higher.
+    pub last: Option<u64>,
+    /// Tracks of its own that the relay has yet to ask it for.
+    pub asks: VecDeque<(u32, Name)>,
+    /// What it announced, by its Announce ID.
+    pub claims: Vec<Option<Broadcast>>,
+}
+
+impl Peer {
+    #[total]
+    pub fn new(key: u64, address: u32) -> Peer {
+        Peer {
+            key,
+            address,
+            port: None,
+            input: Input::new(),
+            output: Output::new(),
+            is_blocked: false,
+            is_dirty: false,
+            ready: VecDeque::new(),
+            reads: BTreeMap::new(),
+            last: None,
+            asks: VecDeque::new(),
+            claims: Vec::new(),
+        }
+    }
+}

@@ -1,0 +1,103 @@
+-- The sans-IO core and its driver.
+from RattleGenerated.Prelude use ThisTarget
+mod Stepping ⦃this_target : ThisTarget⦄ where
+
+from Rattle.cancellation.crate.needs use
+    steps-impl-Receiver-end-returns-goal, steps-impl-Receiver-push-returns-then-len-wants-clause-keeps-goal,
+    steps-receive_for-reads-init-goal, steps-receive_for-reads-preserved-goal, steps-receive_for-returns-goal,
+    steps-receive_for-returns-in-Over-goal
+from Rattle.cancellation.crate.proofs.Pieces use begins, ended, ended_early, goes_on, kept_none, released, took
+from Rattle.cancellation.specs use Emptied, Going, Holds, Reads, Received, Slabs
+from Rattle.cancellation.types use steps-Receiver
+from RattleGenerated.Prelude use List, Option, Some, inl, inr, length, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌
+from RattleOwnership.References use RefValue
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub steps-impl-Receiver-push-returns-then-len-wants-clause-keeps {𝓁} :
+    steps-impl-Receiver-push-returns-then-len-wants-clause-keeps-goal {𝓁}
+steps-impl-Receiver-push-returns-then-len-wants-clause-keeps known first got held =
+    let old = known.args.self.old in
+    let none : 0 ≡ old.have - old.have = omega in
+    rw (known.end-self, known.end-store)
+      (subst (λ n. Holds first old.piece known.args.store.old.slabs (got ++ take n known.args.bytes.now)) none
+        (kept_none first known.args.store.old.slabs old.piece got known.args.bytes.now held))
+
+pub steps-impl-Receiver-end-returns {𝓁} : steps-impl-Receiver-end-returns-goal {𝓁}
+steps-impl-Receiver-end-returns known =
+    let store = known.args.store in
+    (refl, subst (λ piece. Emptied store.old.slabs piece store.new.slabs) (sym known.in-Some.is)
+      (released store.old.slabs store.new.slabs known.in-Some.field-0 known.release.ensures.keeps))
+
+-- After a `push` of what a read gave.
+mod _ (need : ℕ) (first : Slabs) (all : List ℕ) (old new : steps-Receiver) (now now' : Slabs) (rest rest' : List ℕ)
+    (result : Option (RefValue (List ℕ))) (bytes : RefValue (List ℕ)) (some : result ≡ Some bytes)
+    (going : Going need first all old.piece now rest old.have) (reads : Reads rest result rest')
+    (keeps : (first : Slabs) (got : List ℕ) → Holds first old.piece now got
+      → Holds first new.piece now' (got ++ take (new.have - old.have) bytes.now))
+    (count : (old.have ≤ new.have) × (new.have ≤ old.have + length bytes.now)) where
+  pub pushed : (new.have ≤ length all) × Holds first new.piece now' (take new.have all)
+  pushed =
+      took need first all old.piece new.piece now now' rest rest' old.have new.have _ bytes going (rw some at reads)
+        (omega only count) keeps (omega only count)
+
+  pub pushed_all : new.have ≡ old.have + length bytes.now → new.have ≤ need → Going need first all new.piece now' rest' new.have
+  pushed_all whole =
+      goes_on need first all old.piece new.piece now now' rest rest' old.have new.have _ bytes going (rw some at reads)
+        (omega only count) keeps (omega only whole)
+
+pub steps-receive_for-reads-init {𝓁} : steps-receive_for-reads-init-goal {𝓁}
+steps-receive_for-reads-init known =
+    let new = known.new-receiver.ensures.value in
+    rw (new.0, new.1, new.2)
+      (begins known.args.need known.args.store.old.slabs known.args.stream.old.rest.now, refl, inr refl, omega)
+
+pub steps-receive_for-returns-in-Over {𝓁} : steps-receive_for-returns-in-Over-goal {𝓁}
+steps-receive_for-returns-in-Over known =
+    let going = known.reads.invariant in
+    let push = known.push.ensures in
+    let new = known.borrow-push.new in
+    let (fits, held) =
+      pushed known.args.need known.args.store.old.slabs known.args.stream.old.rest.now known.reads.receiver new
+        known.reads.store.slabs known.borrow-push-in-Some.new.slabs known.reads.stream.rest.now known.borrow-read.new.rest.now
+        known.read.result known.in-Some.field-0 known.in-Some.is going.0 known.read.ensures.bytes push.keeps push.count in
+    subst (λ need. Received need known.args.store.old.slabs known.args.stream.old known.end-piece.result.piece
+        known.args.store.new.slabs known.args.stream.new) (push.need ∙ going.1)
+      (ended new.need new.have known.args.store.old.slabs known.borrow-push-in-Some.new.slabs known.args.store.new.slabs
+        known.args.stream.old known.args.stream.new new.piece known.end-piece.result.piece known.end-piece.result.end
+        held fits known.end-piece.ensures.value (ap (λ stream. stream.end) known.close.ensures.value))
+
+pub steps-receive_for-reads-preserved {𝓁} : steps-receive_for-reads-preserved-goal {𝓁}
+steps-receive_for-reads-preserved known =
+    let going = known.reads.invariant in
+    elim known.match-read.branch [
+      | inl way ↦
+          let (below, fits, at, held) = going.0 in
+          rw (way.store-is, way.receiver-is, way.waits-is) (
+            (below, fits, rw way.in-None.is at known.read.ensures.bytes ∙ at, held), going.1, going.2,
+            elim known.read.ensures.left [
+              | inl less ↦ omega only (less, going.3, way.waits.is, known.reads-test.is)
+              | inr (_, some, _) ↦ absurd (cc only (way.in-None.is, some))
+            ])
+      | inr way ↦
+          let push = way.push.ensures in
+          let (whole, some_came, more) = push.progress way.in-More.is in
+          rw (way.store-is, way.receiver-is, way.waits-is) (
+            pushed_all known.args.need known.args.store.old.slabs known.args.stream.old.rest.now known.reads.receiver
+              way.borrow-push.new known.reads.store.slabs way.borrow-push-in-Some.new.slabs known.reads.stream.rest.now
+              known.borrow-read.new.rest.now known.read.result way.in-Some.field-0 way.in-Some.is going.0
+              known.read.ensures.bytes push.keeps push.count whole (omega only (more, push.need, going.1)),
+            push.need ∙ going.1, inl more,
+            elim known.read.ensures.left [
+              | inl less ↦ omega only (less, going.3)
+              | inr (_, same, none) ↦ absurd (grind only (way.in-Some.is, same, none, some_came))
+            ])
+    ]
+
+pub steps-receive_for-returns {𝓁} : steps-receive_for-returns-goal {𝓁}
+steps-receive_for-returns known =
+    let going = known.reads.invariant in
+    let end = known.end-end.ensures in
+    ended_early known.reads.receiver.need known.reads.receiver.have known.args.store.old.slabs known.reads.store.slabs
+      known.args.store.new.slabs known.args.stream.old.rest.now known.args.stream.new known.reads.receiver.piece
+      known.end-end.result.piece known.end-end.result.end going.0.3 end.value (end.early going.2)
+      (ap (λ stream. stream.end) known.close-2.ensures.value)

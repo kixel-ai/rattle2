@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from native.Bits use two-pow-le-two-pow, two-pow-pos
+
+-- A bit that is shifted by less than a word's width stays in it.
+pub shifted : (i : ℕ) → i ≤ 31 → 0 < 1 * 2 ^ i % 2 ^ 32
+shifted i few = omega (two-pow-pos i, two-pow-le-two-pow i 31 few)
+
+pub ruleset default_tactic = (auto, shifted)

@@ -385,6 +385,18 @@ fn types_whose_invariant_safe_rust_could_break() {
     );
     let missing = with("derive \"Copy\"") + "public_impl c \"From<u32>\" for \"T\"\n";
     cannot_export(&missing, mir, "its MIR has 0 functions for it");
+    // `d` is another crate, and `m` a module.
+    let mir = format!("{mir}\nfn d::g(_0: u32) -> u32 {{ return _0 }}");
+    let of = |path: &str| {
+        with("derive \"Copy\"") + &format!("public_impl c \"From<{path}>\" for \"T\"\n")
+    };
+    let api = export(&of("d::Error"), &mir, "").expect("a type that Rust doesn't have");
+    assert!(!api.contains("Error"), "{api}");
+    cannot_export(
+        &of("m::Error"),
+        &mir,
+        "its `From<m::Error> for T`: its MIR has 0 functions for it",
+    );
 }
 
 /// A type with a destructor, and a function `c::f` that takes a pointer.
@@ -1344,6 +1356,40 @@ fn elements_without_room() {
             &interface,
             &mir,
             "whose elements have no size or are of 128 bits",
+        );
+    }
+}
+
+/// Rattle's MIR has an `async fn` as a type for what it keeps, and a `poll` that goes on from a label.
+/// `rattle/cancellation` has a real one, and its README section says why we don't translate them.
+#[test]
+fn coroutines() {
+    let poll = |entry: &str, label: &str| {
+        let mir = format!(
+            "fn poll(_0: non_null) -> u32 {{
+                term t0 = task::future
+                {entry}
+                let _1: u32
+                let _2: u32
+                {label}
+                loop {{
+                    _1 = load *(_0: t0).0.1
+                    store *(_0: t0).0.0 = 1:u32
+                    return _1
+                }}
+            }}
+            type task::future {{ variant(u32, u32) hides_niche }}"
+        );
+        mir2rs::translate(&mir, &["poll".to_string()])
+    };
+    let entry = "entry resume *(_0: t0).0.0 _2 2";
+    // It is the coroutine alone that has no rule.
+    poll("", "").expect("a plain function");
+    for (entry, label) in [(entry, "label 0"), (entry, ""), ("", "label 0")] {
+        let error = poll(entry, label).expect_err("a coroutine");
+        assert!(
+            error.contains("no translation for `a coroutine`"),
+            "{error}"
         );
     }
 }

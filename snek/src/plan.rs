@@ -73,6 +73,19 @@ pub enum Level {
     O3,
 }
 
+/// The foreign code of a program, as the `[foreign]` of its `snek.toml` has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Foreign {
+    /// The script that links the image, by its path in the checkout.
+    pub image: String,
+    /// The files that it is made of, by theirs, with the script.
+    pub sources: BTreeMap<String, Digest>,
+    /// The path of the committed list of axioms in the crate's folder, and that file if it is there.
+    pub axioms: (String, Option<Digest>),
+    /// How many bytes of stack that code can count on.
+    pub stack: u32,
+}
+
 /// What to do with some crates.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -88,6 +101,8 @@ pub enum Mode {
     Unproved,
     /// Compile the last one, and write what its foreign code is linked with. This proves nothing.
     Foreign,
+    /// Link the foreign code of the last one, a program, and prove it, given just the axioms that are committed.
+    Linked(Foreign),
     /// Add the last one to its image, which is the result of that link.
     Joined {
         /// That file.
@@ -138,6 +153,10 @@ pub enum Kind {
     Shims,
     /// Adds what an `Object` step compiled to its image.
     Link,
+    /// Links the foreign code, with a script of ours outside of the sandbox.
+    Image,
+    /// Compares the axioms of a verdict with the committed ones.
+    Axioms,
 }
 
 impl Kind {
@@ -151,6 +170,14 @@ impl Kind {
                 | Kind::Theorem
                 | Kind::Typing
                 | Kind::Verdict
+        )
+    }
+
+    /// Whether a proof that takes axioms may wait for it too. It adds nothing to what is proven.
+    pub fn serves_foreign(self) -> bool {
+        matches!(
+            self,
+            Kind::Object | Kind::Imports | Kind::Shims | Kind::Image | Kind::Axioms
         )
     }
 
@@ -216,6 +243,8 @@ impl Step {
             Kind::Imports => "imports",
             Kind::Shims => "shims",
             Kind::Link => "link",
+            Kind::Image => "image",
+            Kind::Axioms => "axioms",
         };
         format!("{}.{kind}", self.crate_name)
     }
@@ -232,6 +261,8 @@ pub enum Claim {
     },
     /// Rattle proves the crate's MIR, given contracts of foreign functions that nothing proves.
     Conditional {
+        /// The crates that declare those functions.
+        foreign: Vec<String>,
         /// Where the list of them is, which the verdict wrote for a program.
         axioms: Option<(StepId, String)>,
     },
@@ -388,6 +419,12 @@ fn below(it: &Crate, planned: &[Planned]) -> Vec<Planned> {
         .iter()
         .filter(|other| it.below.contains(&other.name));
     used.cloned().collect()
+}
+
+/// The names of the crates that may declare foreign functions: one and those that it uses.
+fn foreign_of<'a>(below: &'a [Planned], own: impl IntoIterator<Item = &'a Planned>) -> Vec<String> {
+    let foreign = below.iter().chain(own).filter(|it| it.is_foreign);
+    foreign.map(|it| it.name.clone()).collect()
 }
 
 impl Planned {
@@ -660,7 +697,7 @@ impl Plan {
                 self.link(crates, last, *image);
                 return Ok(());
             }
-            Mode::Joined { .. } if !last.has("src/main.rt") => {
+            Mode::Joined { .. } | Mode::Linked(_) if !last.has("src/main.rt") => {
                 return Err(Error::NotAProgram(last.folder.clone()));
             }
             _ => {}
@@ -669,11 +706,14 @@ impl Plan {
         let mut planned: Vec<Planned> = Vec::new();
         let is_trial = matches!(mode, Mode::Trial { .. });
         // A library's proof takes the contracts of the foreign functions that it or those below it call as given.
-        let claim = |used: &[Planned], it: &Crate| {
-            let is_foreign = it.is_foreign || used.iter().any(|it| it.is_foreign);
-            match is_foreign {
-                true => Claim::Conditional { axioms: None },
-                false => Claim::Proven { mir: None },
+        let claim = |used: &[Planned], own: &Planned| {
+            let foreign = foreign_of(used, [own]);
+            match foreign.is_empty() {
+                false => Claim::Conditional {
+                    foreign,
+                    axioms: None,
+                },
+                true => Claim::Proven { mir: None },
             }
         };
         for it in libraries {
@@ -681,7 +721,7 @@ impl Plan {
             let mut own = self.plan(it, Role::Library, &used, logic, is_trial);
             if !is_trial {
                 self.prove(it, &mut own, &used, logic);
-                self.aim(&it.folder, claim(&used, it), proof_of(&used, &own));
+                self.aim(&it.folder, claim(&used, &own), proof_of(&used, &own));
             }
             planned.push(own);
         }
@@ -698,7 +738,20 @@ impl Plan {
             } => {
                 let mut own = self.plan(last, Role::Program, &planned, logic, false);
                 self.prove(last, &mut own, &planned, logic);
-                self.join(last, &own, &planned, logic, *image, axioms);
+                let image = From::File(*image);
+                let (joined, list) = self.join(&own, &planned, logic, image, FOREIGN_STACK, axioms);
+                let mut proof = proof_of(&planned, &own);
+                proof.push(joined);
+                let claim = Claim::Conditional {
+                    foreign: foreign_of(&planned, [&own]),
+                    axioms: Some((joined, list)),
+                };
+                self.aim(&last.folder, claim, proof);
+            }
+            Mode::Linked(foreign) => {
+                let mut own = self.plan(last, Role::Program, &planned, logic, false);
+                self.prove(last, &mut own, &planned, logic);
+                self.linked(crates, last, &own, &planned, logic, foreign);
             }
             _ if last.has("src/main.rt") => {
                 let mut own = self.plan(last, Role::Program, &planned, logic, false);
@@ -710,7 +763,7 @@ impl Plan {
                 self.prove(last, &mut own, &planned, logic);
                 self.aim(
                     &last.folder,
-                    claim(&planned, last),
+                    claim(&planned, &own),
                     proof_of(&planned, &own),
                 );
             }
@@ -844,7 +897,7 @@ impl Plan {
         logic: &Logic,
         output: &str,
         options: Vec<String>,
-        image: Option<Digest>,
+        image: Option<From>,
     ) -> StepId {
         let mut draft = Draft::proof(Kind::Verdict, "verdict", own, output);
         draft
@@ -877,32 +930,92 @@ impl Plan {
             .reads(own.theorem, own.file("theorem"));
         let mut outputs = vec![output.to_owned()];
         if let Some(image) = image {
-            draft.inputs.insert(IMAGE.to_owned(), From::File(image));
+            draft.inputs.insert(IMAGE.to_owned(), image);
             outputs.push(format!("{output}.axioms"));
         }
         self.push(draft.done(outputs))
     }
 
-    /// Adds a program to its foreign code, with a verdict that takes these axioms.
+    /// Adds a program to its foreign code, with a verdict that takes these axioms. Returns where that lists them.
     fn join(
         &mut self,
+        own: &Planned,
+        below: &[Planned],
+        logic: &Logic,
+        image: From,
+        stack: &str,
+        axioms: &[String],
+    ) -> (StepId, String) {
+        let executable = format!("/proofs/{}", own.stem);
+        let list = format!("{executable}.axioms");
+        let mut options = words(["-O3", "--image", IMAGE, "--foreign-stack", stack]);
+        options.extend(each("--axiom", axioms.iter().cloned()));
+        let joined = self.verdict(own, below, logic, &executable, options, Some(image));
+        self.export(own.stem.clone(), joined, executable);
+        self.export(format!("{}.axioms", own.stem), joined, list.clone());
+        (joined, list)
+    }
+
+    /// Links a program's foreign code, adds the program to that, and compares the axioms that this took with those that
+    /// someone committed.
+    fn linked(
+        &mut self,
+        crates: &[Crate],
         last: &Crate,
         own: &Planned,
         below: &[Planned],
         logic: &Logic,
-        image: Digest,
-        axioms: &[String],
+        foreign: &Foreign,
     ) {
-        let executable = format!("/proofs/{}", own.stem);
-        let list = format!("{executable}.axioms");
-        let mut options = words(["-O3", "--image", IMAGE, "--foreign-stack", FOREIGN_STACK]);
-        options.extend(each("--axiom", axioms.iter().cloned()));
-        let joined = self.verdict(own, below, logic, &executable, options, Some(image));
+        let (mut needs, written) = self.imports(crates, last);
+        let sources = foreign.sources.iter();
+        let sources = sources.map(|(path, digest)| (path.clone(), From::File(*digest)));
+        let written = written
+            .into_iter()
+            .map(|(_, step, path)| (path, From::Step(step)));
+        let image = self.push(Step {
+            kind: Kind::Image,
+            crate_name: own.stem.clone(),
+            command: vec![foreign.image.clone()],
+            inputs: sources.chain(written).collect(),
+            outputs: words([IMAGE]),
+            has_checkout: false,
+            kept: None,
+        });
+        // Which of their functions it takes is what the committed list says.
+        let declaring = foreign_of(below, [own]);
+        let stack = foreign.stack.to_string();
+        let (joined, list) = self.join(own, below, logic, From::Step(image), &stack, &declaring);
+
+        let committed = format!("{}/{}", at(last), foreign.axioms.0);
+        let script = concat!(
+            "if ! changes=$(diff <(grep -v '^    // Why: ' \"$1\") \"$2\"); then ",
+            "printf 'error: the verdict rests on other axioms than this file has. Read each that is new, say why it holds, ",
+            "and test it\\n --> %s:1:1\\n%s\\n' \"$1\" \"$changes\" >&2; exit 1; fi"
+        );
+        let mut command = words(["bash", "-euo", "pipefail", "-c", script, "axioms"]);
+        command.extend([committed.clone(), list.clone()]);
+        let compared = self.push(Step {
+            kind: Kind::Axioms,
+            crate_name: own.stem.clone(),
+            command,
+            inputs: foreign
+                .axioms
+                .1
+                .map(|it| (committed, From::File(it)))
+                .into_iter()
+                .chain([(list.clone(), From::Step(joined))])
+                .collect(),
+            outputs: Vec::new(),
+            has_checkout: false,
+            kept: None,
+        });
+        // First what is edited, so that a status names that.
         let mut proof = proof_of(below, own);
-        proof.push(joined);
-        self.export(own.stem.clone(), joined, executable);
-        self.export(format!("{}.axioms", own.stem), joined, list.clone());
+        proof.append(&mut needs);
+        proof.extend([image, joined, compared]);
         let claim = Claim::Conditional {
+            foreign: declaring,
             axioms: Some((joined, list)),
         };
         self.aim(&last.folder, claim, proof);
@@ -948,10 +1061,23 @@ impl Plan {
         (planned, step, object)
     }
 
-    /// Writes what the foreign code is linked with: the names that the crates import, and the Rust that calls Rust.
+    /// Writes what the foreign code is linked with, for a link by hand.
     fn foreign(&mut self, crates: &[Crate], last: &Crate) {
+        let (needs, written) = self.imports(crates, last);
+        for (name, step, path) in written {
+            self.export(format!("{}.foreign/{name}", last.name()), step, path);
+        }
+        self.aim(&last.folder, Claim::Unproved, needs);
+    }
+
+    /// The steps that write the names that the crates import, and the Rust that calls Rust. Returns them, and each file by its
+    /// name with its step and its path there.
+    fn imports(
+        &mut self,
+        crates: &[Crate],
+        last: &Crate,
+    ) -> (Vec<StepId>, Vec<(String, StepId, String)>) {
         let (planned, compiled, object) = self.object(crates, last);
-        let folder = format!("{}.foreign", last.name());
         let imports = "/proofs/imports.o".to_owned();
         let command = words([RATTLE, "imports", "--output", &imports]);
         let named = words(["--crate-name", last.name(), &object]);
@@ -964,7 +1090,7 @@ impl Plan {
             has_checkout: false,
             kept: None,
         });
-        self.export(format!("{folder}/imports.o"), listed, imports);
+        let mut written = vec![("imports.o".to_owned(), listed, imports)];
         let mut needs = vec![compiled, listed];
         for (it, own) in crates.iter().zip(&planned).filter(|it| it.0.is_foreign) {
             let shims = own.file("rs");
@@ -975,10 +1101,10 @@ impl Plan {
                 .add(vec![root_of(it, own.role)])
                 .sees(&at(it), it.below("src"));
             let step = self.push(draft.done(vec![shims.clone()]));
-            self.export(format!("{folder}/{}.rs", own.name), step, shims);
+            written.push((format!("{}.rs", own.name), step, shims));
             needs.push(step);
         }
-        self.aim(&last.folder, Claim::Unproved, needs);
+        (needs, written)
     }
 
     /// Adds what is compiled to its foreign code, with no proof.

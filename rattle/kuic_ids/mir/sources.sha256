@@ -3,7 +3,7 @@
 2424b0c1ff7beb7598c10cd1ad5c12ba502e3e56764f34bdae0fcb9377bf81a4  rattle/kio/proofs/Lib.antt
 c037266f72610a5f76a1cff55a73a40c76996ad1cdf7461d409f5aaf4664f23c  rattle/kio/specs/Allows.antt
 e7805898f223057b5b4bf976d0a7e22d0370a05a0cc388e8f0bb693f9c864191  rattle/kio/specs/Lib.antt
-84519999a0719857d29dbf911eb8d2d4fb96e1c2667b396e6c4e5d639c6341ee  rattle/kio/src/clock.rt
+e93032e6cd5854a7d16b4837cf871ff4c70d45403af694841966828f4a04c6c4  rattle/kio/src/clock.rt
 3e3ced12112794920ade9f6accf2b4f510803f824810beea226a7cb43f6001fd  rattle/kio/src/clock/deadline.rt
 3a9dadce7f65cb087d532f1a4c73bddd8ece95dc564eeda0f30fd83588729732  rattle/kio/src/clock/wall.rt
 480bffa8da6cc0878ad9a2fc7b518598217b14232b20ade0754ac22dd9120ea9  rattle/kio/src/lib.rt

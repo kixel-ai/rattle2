@@ -2,7 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use crate::bits::BitReader;
+use rbsp::bits::BitReader;
+use rbsp::escape::unescape;
 use crate::error::ParseError;
 use crate::nal::{self, Nalu};
 use crate::pps::Pps;
@@ -170,7 +171,7 @@ impl Parser {
             return Err(ParseError::NalType(nalu.kind()));
         }
         self.admit(nalu)?;
-        let (payload, _) = nal::unescape(nalu.payload());
+        let (payload, _) = unescape(nalu.payload());
         let mut r = BitReader::new(&payload)?;
         // The PPS comes after a flag or two.
         let mut ahead = r;

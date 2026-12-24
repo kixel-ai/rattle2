@@ -1,0 +1,72 @@
+-- What the new relay's lists come to.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Taker ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use None, Some, inl, inr, length, ◌++◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌, ◌∷◌, refl
+use Rattle.moq_handoff.crate.needs as needs
+from Rattle.moq_handoff.specs.Lemmas use gathered_snoc, leaves, popped, total_snoc, whole_snoc
+from Rattle.moq_handoff.specs.Taker use AreWhole, Leaves, gathered, link_last
+from native.List use take, take-append-drop
+from std.List use append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub taker-impl-Arriving-S-finish-returns-clause-all {𝓁} : needs.taker-impl-Arriving-S-finish-returns-clause-all-goal {𝓁}
+taker-impl-Arriving-S-finish-returns-clause-all _ known it is =
+    let whole : link_last known.if-count-total.sockets known.if-count-total.extra ≡ known.args.self.sockets =
+        elim known.if-count-total.branch [
+          inl way ↦ grind only (way.sockets-is, way.extra-is)
+        | inr way ↦
+            let ends = way.pop-extra.ensures in
+            ap (λ it. link_last it known.if-count-total.extra) way.sockets-is
+            ∙ ap (link_last way.borrow-pop.new) way.extra-is
+            ∙ popped _ _ _ ends.last ends.rest ends.some
+        ] in
+    grind only (is, whole, known.split.ensures.all)
+
+pub taker-split-overflow_sub-own {𝓁} : needs.taker-split-overflow_sub-own-goal {𝓁}
+taker-split-overflow_sub-own _ known =
+    let ends = known.pop.ensures in
+    let entries = popped _ _ _ ends.last ends.rest ends.some in
+    grind only (entries, known.in-Some.is, known.split.invariant, known.len.ensures.value, total_snoc known.borrow-pop.new known.in-Some.field-0)
+
+pub taker-split-split-preserved {𝓁} : needs.taker-split-split-preserved-goal {𝓁}
+taker-split-split-preserved _ known =
+    let ends = known.pop.ensures in
+    let entries = popped _ _ _ ends.last ends.rest ends.some in
+    let cut = known.split_off-own.ensures in
+    let one = known.in-Some.field-0 in
+    let own = known.split_off-own.result in
+    let at = known.len.result - one.count in
+    let snoc = total_snoc known.borrow-pop.new one in
+    let there : one.count ≤ length known.split.sockets = grind only (entries, known.in-Some.is, known.split.invariant, known.len.ensures.value, snoc) in
+    let size : length own ≡ one.count = grind only (cut, there, known.len.ensures.value) in
+    (ap (λ it. known.borrow-split_off.new ++ gathered it) known.push.ensures.value
+      ∙ ap (λ it. known.borrow-split_off.new ++ it) (gathered_snoc known.split.held _)
+      ∙ sym (append_assoc known.borrow-split_off.new own (gathered known.split.held))
+      ∙ ap (λ it. it ++ gathered known.split.held)
+          (ap (λ it. it ++ own) cut.front ∙ ap (λ it. take at known.split.sockets ++ it) cut.rest
+            ∙ take-append-drop at known.split.sockets)
+      ∙ known.split.invariant.0,
+     grind only (entries, known.in-Some.is, known.split.invariant, known.len.ensures.value, snoc, cut),
+     subst AreWhole (sym known.push.ensures.value) (whole_snoc known.split.held _ known.split.invariant.2 size))
+
+pub taker-impl-Taker-S-claim-returns-then-eq-clause-adopts {𝓁} : needs.taker-impl-Taker-S-claim-returns-then-eq-clause-adopts-goal {𝓁}
+taker-impl-Taker-S-claim-returns-then-eq-clause-adopts _ known it is =
+    let same : known.remove-it.result ≡ it = grind only (is, known.if-serves.branch) in
+    let removed = known.remove-it.ensures in
+    let gone = leaves known.args.self.old.held _ known.search.at removed.value removed.rest in
+    (subst (λ self. Leaves known.args.self.old.held self.held it) (sym known.end-self)
+        (subst (Leaves known.args.self.old.held known.borrow-remove.new) same gone),
+     grind (known.eq.ensures.value, known.if-eq.is, known.element-value.is, known.deref.ensures.value, removed.value, same),
+     grind only (is, same, known.if-serves.branch, known.serves.ensures.value))
+
+pub taker-impl-Taker-S-claim-returns-then-eq-clause-rebinds {𝓁} : needs.taker-impl-Taker-S-claim-returns-then-eq-clause-rebinds-goal {𝓁}
+taker-impl-Taker-S-claim-returns-then-eq-clause-rebinds _ known it is =
+    let same : known.remove-it.result ≡ it = grind only (is, known.if-serves.branch) in
+    let removed = known.remove-it.ensures in
+    let gone = leaves known.args.self.old.held _ known.search.at removed.value removed.rest in
+    (subst (λ self. Leaves known.args.self.old.held self.held it) (sym known.end-self)
+        (subst (Leaves known.args.self.old.held known.borrow-remove.new) same gone),
+     grind (known.eq.ensures.value, known.if-eq.is, known.element-value.is, known.deref.ensures.value, removed.value, same),
+     grind only (is, same, known.if-serves.branch, known.serves.ensures.value))

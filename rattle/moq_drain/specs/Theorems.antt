@@ -1,0 +1,136 @@
+-- What a drain promises over any run, for any number of sessions: proven from what each call says of itself.
+from Prim.Native.Nat use suc
+from RattleGenerated.Prelude use
+    None, Option, Some, List, [], cond, eqb, false, true, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌∷◌, ◌⊎◌, inl, inr, refl
+from Rattle.moq_drain.specs.Drain use has
+from Rattle.moq_drain.specs.Run use Moves, Waits, is_open
+from Rattle.moq_drain.types use
+    Cut, Ending, Fresh, Pending, Told, drain-Drain as Drain, drain-Phase as Phase, drain-Session as Session, drain-Window as Window
+from std.Bool use Bool
+from std.Path use ap, sym, ◌∙◌
+
+-- A run: who each call sent a GOAWAY, if anyone, and the drain after it.
+abbrev pub Run : Type 0
+Run = List (Option ℕ × Drain)
+
+abbrev pub IsRun : Drain → Run → Type 0
+IsRun _ [] = Unit {0}
+IsRun it (call ∷ rest) = Moves it call.1 call.0 × IsRun call.1 rest
+
+abbrev pub last : Drain → Run → Drain
+last it [] = it
+last _ (call ∷ rest) = last call.1 rest
+
+abbrev pub is_to : ℕ → Option ℕ → Bool
+is_to _ None = false
+is_to id (Some other) = eqb id other
+
+-- How many GOAWAYs a session got.
+abbrev pub goaways : ℕ → Run → ℕ
+goaways _ [] = 0
+goaways id (call ∷ rest) = cond (is_to id call.0) 1 0 + goaways id rest
+
+to_whom : (id : ℕ) (goes : Option ℕ) → is_to id goes ≡ true → goes ≡ Some id
+to_whom id None is = absurd (grind only is)
+to_whom id (Some other) is = grind only is
+
+-- The deadline is fixed when the drain starts.
+pub one_deadline : (it : Drain) (run : Run) (window : Window)
+    → IsRun it run
+    → it.window ≡ Some window
+    → (last it run).window ≡ Some window
+one_deadline _ [] _ _ is = is
+one_deadline it (call ∷ rest) window runs is = one_deadline call.1 rest window runs.1 (runs.0.window window is)
+
+-- Who waits for no GOAWAY never gets one.
+pub none_again : (it : Drain) (run : Run) (id : ℕ)
+    → IsRun it run
+    → id < it.next
+    → (Waits it id → ⊥)
+    → goaways id run ≡ 0
+none_again _ [] _ _ _ _ = refl
+none_again it (call ∷ rest) id runs known silent =
+    by (none_again call.1 rest id runs.1 (omega (known, runs.0.numbers)) λ waits. silent (runs.0.once id known waits))
+      (is_to id call.0) refl
+  where
+    by : goaways id rest ≡ 0 → (is : Bool) → is_to id call.0 ≡ is → cond (is_to id call.0) 1 0 + goaways id rest ≡ 0
+    by _ true is = absurd (silent (runs.0.sent id (to_whom id call.0 is)).0)
+    by later false is = grind only (is, later)
+
+-- No session gets two.
+pub at_most_one : (it : Drain) (run : Run) (id : ℕ) → IsRun it run → goaways id run ≤ 1
+at_most_one _ [] _ _ = omega
+at_most_one it (call ∷ rest) id runs = by (at_most_one call.1 rest id runs.1) (is_to id call.0) refl
+  where
+    by : goaways id rest ≤ 1 → (is : Bool) → is_to id call.0 ≡ is → cond (is_to id call.0) 1 0 + goaways id rest ≤ 1
+    by _ true is =
+        let sent = runs.0.sent id (to_whom id call.0 is) in
+        let later : goaways id rest ≡ 0 = none_again call.1 rest id runs.1 (omega (sent.1, runs.0.numbers)) sent.2 in
+        grind only (is, later)
+    by later false is = grind only (is, later)
+
+-- Once the last session has left, the drain stays over.
+pub stays_over : (it : Drain) (run : Run)
+    → IsRun it run
+    → it.window ≢ None
+    → ((id : ℕ) → has it id ≡ None)
+    → (id : ℕ) → has (last it run) id ≡ None
+stays_over _ [] _ _ empty = empty
+stays_over it (call ∷ rest) runs started empty =
+    stays_over call.1 rest runs.1 (still it.window refl) (runs.0.over started empty)
+  where
+    still : (window : Option Window) → it.window ≡ window → call.1.window ≢ None
+    still None is = absurd (started is)
+    still (Some window) is = λ none. grind only (runs.0.window window is, none)
+
+waits_or_not : (it : Drain) (id : ℕ) → Waits it id ⊎ (Waits it id → ⊥)
+waits_or_not it id = by (has it id) refl
+  where
+    of : (session : Session) → has it id ≡ Some session → (phase : Phase) → session.phase ≡ phase
+        → Waits it id ⊎ (Waits it id → ⊥)
+    of session is Fresh fresh = inl (session, is, fresh)
+    of session is Pending other = inr λ waits. grind only (is, other, waits.1, waits.2)
+    of session is Told other = inr λ waits. grind only (is, other, waits.1, waits.2)
+    of session is Cut other = inr λ waits. grind only (is, other, waits.1, waits.2)
+    of session is (Ending at) other = inr λ waits. grind only (is, other, waits.1, waits.2)
+    by : (session : Option Session) → has it id ≡ session → Waits it id ⊎ (Waits it id → ⊥)
+    by None is = inr λ waits. grind only (is, waits.1)
+    by (Some session) is = of session is session.phase refl
+
+-- What is closed is never open again.
+pub stays_closed : (it : Drain) (run : Run) (id : ℕ)
+    → IsRun it run
+    → id < it.next
+    → is_open it id ≡ false
+    → is_open (last it run) id ≡ false
+stays_closed _ [] _ _ _ is = is
+stays_closed it (call ∷ rest) id runs known is =
+    stays_closed call.1 rest id runs.1 (omega (known, runs.0.numbers)) (runs.0.closed id known is)
+
+-- A session that waited for its GOAWAY, and is still open though it doesn't wait any more, got exactly one.
+pub exactly_one : (it : Drain) (run : Run) (id : ℕ)
+    → IsRun it run
+    → id < it.next
+    → Waits it id
+    → is_open (last it run) id ≡ true
+    → (Waits (last it run) id → ⊥)
+    → goaways id run ≡ 1
+exactly_one _ [] _ _ _ waits _ silent = absurd (silent waits)
+exactly_one it (call ∷ rest) id runs known waits opened silent =
+    by (λ waits. exactly_one call.1 rest id runs.1 numbered waits opened silent) (is_to id call.0) refl
+      (waits_or_not call.1 id)
+  where
+    numbered : id < call.1.next
+    numbered = omega (known, runs.0.numbers)
+    by : (Waits call.1 id → goaways id rest ≡ 1)
+        → (is : Bool) → is_to id call.0 ≡ is
+        → Waits call.1 id ⊎ (Waits call.1 id → ⊥)
+        → cond (is_to id call.0) 1 0 + goaways id rest ≡ 1
+    by _ true is _ =
+        let sent = runs.0.sent id (to_whom id call.0 is) in
+        grind only (is, none_again call.1 rest id runs.1 numbered sent.2)
+    by later false is (inl still) = grind only (is, later still)
+    by _ false is (inr stopped) = elim (runs.0.heard id waits stopped) [
+      | inl goes ↦ absurd (grind only (is, goes))
+      | inr closed ↦ absurd (grind only (stays_closed call.1 rest id runs.1 numbered closed, opened))
+    ]

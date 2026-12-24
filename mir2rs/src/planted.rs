@@ -5,7 +5,7 @@ pub use rattle_ir::planted::{VARIABLE, picked};
 
 /// Mistakes in the runtime: the file, what is there once, and what takes its place.
 #[cfg(feature = "planted")]
-const RUNTIME: [(&str, &str, &str, &str); 7] = [
+const RUNTIME: &[(&str, &str, &str, &str)] = &[
     (
         "subtraction",
         "rt.rs",
@@ -67,7 +67,7 @@ pub fn runtime(_file: &str, text: &str) -> String {
     reason = "a mistake that can't be made has to stop the test"
 )]
 pub fn runtime(file: &str, text: &str) -> String {
-    for (name, of, right, wrong) in RUNTIME {
+    for &(name, of, right, wrong) in RUNTIME {
         if picked() == Some(name) && file == of {
             let count = text.matches(right).count();
             if count != 1 {

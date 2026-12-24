@@ -1,7 +1,7 @@
 //! What one side says on its Announce Stream since moq-lite-07: the prefixes that it wants, and its answers to what the peer
 //! wants.
 //!
-//! As in `session_tracks::talk`, a method requires a state that has its message, and false says that nothing was written.
+//! As in [`talk`](crate::talk), a method requires a state that has its message, and false says that nothing was written.
 
 use crate::pipe::{OUT_MAX, Pipe};
 use moq_coding::{Identity, Path};

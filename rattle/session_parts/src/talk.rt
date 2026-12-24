@@ -4,7 +4,7 @@
 //! it, so code that doesn't look first has a goal that it can't prove. False from one says that the message didn't fit or
 //! can't be written, and then nothing was.
 
-use session_parts::pipe::Pipe;
+use crate::pipe::Pipe;
 use moq_lite::{
     Edge, Group, Groups, Message, Subscribe, SubscribeDrop, SubscribeEnd, SubscribeOld, SubscribeResponse, SubscribeStart,
     SubscribeUpdate, Version,

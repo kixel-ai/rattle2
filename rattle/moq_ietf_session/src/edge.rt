@@ -1,0 +1,388 @@
+//! What safe Rust drives: one session with an engine of its own. It can't have a linear value, so this holds both and only
+//! ends them when it is dropped. Its calls are those of `moq_session::edge`.
+
+use crate::session::{Action, Next, STREAMS_MAX, Session};
+use ietf_tracks::subscribe::{Start as From, Wish};
+use kio::clock::Instant;
+use session_tracks::publish::GROUPS_MAX;
+use session_tracks::subscribe::Outcome;
+use std::slot::{self, Slot};
+use track_engine::config::Config as Slabs;
+use track_engine::engine::{Engine, Event as Told, Taken};
+use track_engine::read::Step as Found;
+use track_ledger::table::Id;
+
+/// A stream of the session, until `next` said how both of its halves ended.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Stream(Id);
+
+impl Stream {
+    /// What tells it from any other that this endpoint has or had.
+    pub fn serial(self) -> u64 {
+        self.0.serial()
+    }
+}
+
+/// A track in the engine, until it is closed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Track(Id);
+
+/// A group in the engine, until it is evicted.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Group(Id);
+
+/// A reader of one track, until it is closed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Reader(Id);
+
+/// What the driver does next.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Event {
+    /// Open a stream, and call it so. Higher priorities go first.
+    Open { stream: Stream, is_bidi: bool, priority: i8 },
+    /// Write `bytes`, and say with `wrote` how many went, until there are none. This comes once for that.
+    Write(Stream),
+    /// End the send half.
+    Finish(Stream),
+    /// Reset the send half.
+    Reset(Stream, u32),
+    /// Ask the peer to stop sending.
+    Stop(Stream, u32),
+    /// Offer the bytes again that `recv` left.
+    Read(Stream),
+    /// A subscription has every group that it is owed.
+    Complete(Stream),
+    /// It ended as asked.
+    Unsubscribed(Stream),
+    /// The peer refused or broke it, with this code.
+    Refused(Stream, u32),
+    /// Close the connection with this code. All of its subscriptions are over.
+    Close(u32),
+    /// Something was done. Ask again.
+    Busy,
+    /// Nothing is left until something comes in.
+    Idle,
+}
+
+/// Where a subscription starts.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Start {
+    /// With whatever the publisher has.
+    Oldest,
+    /// With the start of its newest group.
+    Newest,
+    /// With this group.
+    At(u64),
+}
+
+/// What a reader finds next.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// Nothing yet. Its waker comes out of `pop_woken` once it is worth another call.
+    Wait,
+    /// Some bytes of a frame, which `chunk` gives until the next call, and how many of the frame follow.
+    Chunk { len: u32, left: u64 },
+    Group(u64),
+    /// The group ends, and that was all of it.
+    Finished(u64),
+    /// The group ends, but its publisher may have had more of it.
+    Cut(u64),
+    /// The group's front, the group, or some groups are gone.
+    Lost,
+    End,
+}
+
+/// How many streams an endpoint has.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// All of them, at least 12 and at most 256. Each kind has a quarter: what is asked and groups, of ours and the peer's.
+    pub streams: u32,
+    /// The groups of one of the peer's subscriptions, at least 1 and at most 32.
+    pub groups: u32,
+}
+
+/// In nanoseconds.
+const MILLISECOND: u64 = 1_000_000;
+
+struct Both {
+    session: Session,
+    engine: Engine,
+}
+
+/// One end of a connection. After any call, ask `next` until it says [`Event::Idle`].
+pub struct Endpoint {
+    slot: Slot<Both>,
+    /// Until it is dropped.
+    is_open: bool,
+    /// The readers' wakers that came out.
+    woken: Vec<u64>,
+    ghost full: { is_open ≡ true → specs.IsFull slot },
+}
+
+impl Drop for Endpoint {
+    fn drop(&mut self) {
+        if self.is_open {
+            self.is_open = false;
+            let Both { session, engine } = self.slot.take();
+            let mut engine = engine;
+            session.close(&mut engine);
+            engine.close();
+        }
+    }
+}
+
+impl Endpoint {
+    /// Its engine keeps about `capacity` bytes, in `slabs` slabs of `slab` bytes at most. Only one end is the client, which opened
+    /// the connection.
+    pub fn new(capacity: u64, slab: u32, slabs: u32, is_client: bool) -> Endpoint {
+        Endpoint::with_limits(capacity, slab, slabs, is_client, Limits { streams: STREAMS_MAX, groups: GROUPS_MAX as u32 })
+    }
+
+    /// The same with lower limits. Each works with fewer streams at once, and gets all the same groups.
+    pub fn with_limits(capacity: u64, slab: u32, slabs: u32, is_client: bool, limits: Limits) -> Endpoint {
+        let mut engine = Engine::new(Slabs::new(capacity).with_slabs(slab, slabs));
+        let session = Session::new(&mut engine, Instant::ZERO, 1, is_client, limits.streams, limits.groups as usize);
+        let [slot] = slot::from_array([Both { session, engine }]);
+        Endpoint { slot, is_open: true, woken: Vec::new() }
+    }
+
+    fn it(&self) -> Option<&Both> {
+        if self.is_open { Some(self.slot.get()) } else { None }
+    }
+
+    fn it_mut(&mut self) -> Option<&mut Both> {
+        if self.is_open { Some(self.slot.get_mut()) } else { None }
+    }
+
+    // ---- The transport
+
+    /// The peer opened a stream. `None` if there are too many of its kind. The driver leaves it with the transport, and asks
+    /// again once another one ended. If it refused it, nobody could say which group was on it.
+    ///
+    /// Those with both directions have to come in the order in which the peer opened them, as QUIC gives them, and so do the
+    /// others.
+    pub fn accept(&mut self, is_bidi: bool) -> Option<Stream> {
+        let it = self.it_mut()?;
+        Some(Stream(it.session.accept(&mut it.engine, is_bidi)?))
+    }
+
+    /// Bytes came on a stream. Gives how many it took. `next` says when to offer the rest again.
+    pub fn recv(&mut self, stream: Stream, bytes: &[u8]) -> usize {
+        let Some(it) = self.it_mut() else { return bytes.len() };
+        it.session.recv(&mut it.engine, stream.0, bytes)
+    }
+
+    /// The peer ended its half, after all of its bytes were taken.
+    pub fn fin(&mut self, stream: Stream) {
+        let Some(it) = self.it_mut() else { return };
+        it.session.fin(&mut it.engine, stream.0);
+    }
+
+    /// The peer reset its half.
+    pub fn reset(&mut self, stream: Stream, code: u32) {
+        let Some(it) = self.it_mut() else { return };
+        it.session.reset(&mut it.engine, stream.0, code);
+    }
+
+    /// The peer asked us to stop sending.
+    pub fn stopped(&mut self, stream: Stream, code: u32) {
+        let Some(it) = self.it_mut() else { return };
+        it.session.stopped(&mut it.engine, stream.0, code);
+    }
+
+    /// The bytes to write next on a stream.
+    #[inline]
+    pub fn bytes(&self, stream: Stream) -> &[u8] {
+        let Some(it) = self.it() else { return &[] };
+        it.session.bytes(&it.engine, stream.0)
+    }
+
+    /// So many of them were written. If there were none, say 0.
+    #[inline]
+    pub fn wrote(&mut self, stream: Stream, count: usize) {
+        let Some(it) = self.it_mut() else { return };
+        it.session.wrote(&mut it.engine, stream.0, count);
+    }
+
+    /// The time, in milliseconds since some start. It never goes back.
+    pub fn advance(&mut self, now: u64) {
+        let Some(it) = self.it_mut() else { return };
+        it.engine.advance(now / 100);
+        it.session.advance(Instant::from_nanos(now.saturating_mul(MILLISECOND)));
+    }
+
+    /// When `advance` has something to do.
+    pub fn due(&self) -> u64 {
+        let Some(it) = self.it() else { return u64::MAX };
+        let due = it.engine.due().saturating_mul(100);
+        match it.session.due() {
+            // The first millisecond that isn't before it.
+            Some(at) => due.min(at.to_nanos().div_ceil(MILLISECOND)),
+            None => due,
+        }
+    }
+
+    /// What to do next.
+    pub fn next(&mut self) -> Event {
+        let Some(it) = self.it_mut() else { return Event::Idle };
+        if let Some(waker) = it.engine.pop_woken() {
+            if waker < 0x1_0000_0000 {
+                self.woken.push(waker);
+            } else {
+                it.session.woken(waker);
+            }
+            return Event::Busy;
+        }
+        // The engine asks for nothing, and only tells what it evicts.
+        if let Some(event) = it.engine.pop_event() {
+            if let Told::Evicted { track, key, passed } = event {
+                it.session.evicted(track, key, passed);
+            }
+            return Event::Busy;
+        }
+        match it.session.next(&mut it.engine) {
+            Next::Busy => Event::Busy,
+            Next::Idle => Event::Idle,
+            Next::Do(action) => match action {
+                Action::Open { stream, is_bidi, priority } => Event::Open { stream: Stream(stream), is_bidi, priority },
+                Action::Write(it) => Event::Write(Stream(it)),
+                Action::Finish(it) => Event::Finish(Stream(it)),
+                Action::Reset(it, code) => Event::Reset(Stream(it), code),
+                Action::Stop(it, code) => Event::Stop(Stream(it), code),
+                Action::Read(it) => Event::Read(Stream(it)),
+                Action::Done(it, Outcome::Complete) => Event::Complete(Stream(it)),
+                Action::Done(it, Outcome::Unsubscribed) => Event::Unsubscribed(Stream(it)),
+                Action::Done(it, Outcome::Refused(code)) => Event::Refused(Stream(it), code),
+                Action::Close(code) => Event::Close(code),
+            },
+        }
+    }
+
+    /// The bytes that wait in the session's streams.
+    pub fn held(&self) -> usize {
+        let Some(it) = self.it() else { return 0 };
+        it.session.held()
+    }
+
+    /// Whether every stream ended that doesn't stay for the whole session.
+    pub fn is_quiet(&self) -> bool {
+        let Some(it) = self.it() else { return true };
+        it.session.is_quiet()
+    }
+
+    // ---- The tracks that it publishes and subscribes to
+
+    /// Offers a track to the peer. False if the name isn't one, or there are too many.
+    pub fn publish(&mut self, broadcast: &str, name: &str, track: Track) -> bool {
+        let Some(it) = self.it_mut() else { return false };
+        it.session.publish(broadcast, name, track.0)
+    }
+
+    /// Offers it no more. The peer's subscriptions go on.
+    pub fn unpublish(&mut self, track: Track) {
+        let Some(it) = self.it_mut() else { return };
+        it.session.unpublish(track.0);
+    }
+
+    /// Subscribes to a track from `start` to before `end`, and puts its groups in `track`, which takes no more once that is
+    /// over. `None` if it can't be asked for.
+    pub fn subscribe(&mut self, broadcast: &str, name: &str, start: Start, end: Option<u64>, priority: i8, track: Track) -> Option<Stream> {
+        let start = match start {
+            Start::Oldest => From::Oldest,
+            Start::Newest => From::Newest,
+            Start::At(group) => From::At(group),
+        };
+        let it = self.it_mut()?;
+        Some(Stream(it.session.open(&mut it.engine, broadcast, name, start, Wish { priority, end }, track.0)?))
+    }
+
+    /// Changes a subscription's priority and end. The publisher hears of it once it answered what it heard before. False if the
+    /// subscription is over.
+    pub fn update(&mut self, stream: Stream, priority: i8, end: Option<u64>) -> bool {
+        let Some(it) = self.it_mut() else { return false };
+        it.session.update(stream.0, Wish { priority, end })
+    }
+
+    /// Ends a subscription.
+    pub fn unsubscribe(&mut self, stream: Stream) {
+        let Some(it) = self.it_mut() else { return };
+        it.session.unsubscribe(&mut it.engine, stream.0);
+    }
+
+    // ---- The engine
+
+    pub fn open_track(&mut self) -> Option<Track> {
+        Some(Track(self.it_mut()?.engine.open_track(None, 0, false)?))
+    }
+
+    pub fn begin(&mut self, track: Track, key: u64) -> Option<Group> {
+        Some(Group(self.it_mut()?.engine.begin(track.0, key)?))
+    }
+
+    /// Writes some of a frame, of which `left` bytes follow later. Gives how many bytes went, or `None` if the group is gone, or
+    /// if that isn't what the frame's first bytes said.
+    pub fn write(&mut self, group: Group, bytes: &[u8], left: u64) -> Option<usize> {
+        match self.it_mut()?.engine.write(group.0, bytes, left)? {
+            Taken::All => Some(bytes.len()),
+            Taken::Part(count) => Some(count),
+        }
+    }
+
+    pub fn finish(&mut self, group: Group) -> bool {
+        let Some(it) = self.it_mut() else { return false };
+        it.engine.finish(group.0)
+    }
+
+    pub fn abort(&mut self, group: Group) {
+        let Some(it) = self.it_mut() else { return };
+        it.engine.abort(group.0);
+    }
+
+    pub fn finish_track(&mut self, track: Track) {
+        let Some(it) = self.it_mut() else { return };
+        it.engine.finish_track(track.0);
+    }
+
+    pub fn close_track(&mut self, track: Track) {
+        let Some(it) = self.it_mut() else { return };
+        it.engine.close_track(track.0);
+    }
+
+    /// Reads a track's groups from `start` on, or from its newest.
+    pub fn open_reader(&mut self, track: Track, start: Option<u64>) -> Option<Reader> {
+        Some(Reader(self.it_mut()?.engine.open_reader(track.0, start, u64::MAX, u64::MAX)?))
+    }
+
+    pub fn close_reader(&mut self, reader: Reader) {
+        let Some(it) = self.it_mut() else { return };
+        it.engine.close_reader(reader.0);
+    }
+
+    /// What the reader gets next. After `Wait`, `waker` comes out of `pop_woken` when it has to be called again.
+    #[inline]
+    pub fn poll(&mut self, reader: Reader, waker: u32) -> Step {
+        let Some(it) = self.it_mut() else { return Step::End };
+        match it.engine.poll(reader.0, waker as u64) {
+            Found::Wait(_) => Step::Wait,
+            Found::Chunk { len, left } => Step::Chunk { len, left },
+            Found::Group(key) => Step::Group(key),
+            Found::Finished(key) => Step::Finished(key),
+            Found::Cut(key) => Step::Cut(key),
+            Found::Shed(_) | Found::Dropped { key: _, is_late: _ } | Found::Skipped(_) => Step::Lost,
+            Found::End(_) => Step::End,
+        }
+    }
+
+    /// The bytes of the chunk that `poll` gave last.
+    #[inline]
+    pub fn chunk(&self, reader: Reader) -> Option<&[u8]> {
+        self.it()?.engine.bytes(reader.0)
+    }
+
+    pub fn pop_woken(&mut self) -> Option<u32> {
+        match self.woken.pop() {
+            Some(it) => u32::try_from(it).ok(),
+            None => None,
+        }
+    }
+}

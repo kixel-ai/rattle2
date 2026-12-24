@@ -2,8 +2,8 @@
 //! buffers with a bound.
 //!
 //! [`half::Half`] and [`half::Ending`] are linear, so a stream that was opened can't be forgotten: it is finished or reset,
-//! and its driver is told of that, once. The types in [`control`] and [`announce`], and in `session_tracks::talk` and
-//! `ietf_tracks::talk`, are what a session writes with. Each asks for the state that allows its message.
+//! and its driver is told of that, once. The types in [`talk`] and [`announce`] are what a session writes with. Each asks for
+//! the state that allows its message. Those of another protocol write with a [`pipe::Pen`].
 #![total]
 
 pub mod announce;
@@ -14,4 +14,5 @@ pub mod inbox;
 pub mod pipe;
 pub mod read;
 pub mod share;
+pub mod talk;
 pub mod timers;

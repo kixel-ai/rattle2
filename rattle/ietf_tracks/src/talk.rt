@@ -1,0 +1,453 @@
+//! What each kind of stream says, and when it may.
+//!
+//! As in `session_tracks::talk`, a method that writes a message requires a state that has it. False from one says that the
+//! message didn't fit or can't be written, and then nothing was.
+
+use crate::wire::VERSION;
+use moq_ietf::message::encode;
+use moq_ietf::object::END_OF_GROUP;
+use moq_ietf::{
+    FetchHeader, GroupHeader, Message, PublishDone, RequestError, RequestId, RequestOk, Subscribe, SubscribeOk,
+    SubscribeUpdate,
+};
+use moq_coding::StreamError;
+use moq_coding::ietf::to_stream_code;
+use moq_lite::handshake::Setup;
+use session_parts::pipe::{Pen, Pipe};
+use session_tracks::group_out::Framing;
+
+/// The room that any answer fits in: a number, a length, and at most 4 numbers of 9 bytes with what names them, or 2 and a
+/// reason of ours.
+pub const ANSWER_MAX: usize = 128;
+
+/// Writes a message with its number.
+fn say<'a, M: Message<'a>>(pen: &mut Pen, msg: &M) -> bool
+    requires { pen.old.pipe.ends ≡ false }
+    ensures { pen.new.pipe.ends ≡ false }
+{
+    let mut draft = pen.draft(VERSION.form());
+    let is_written = draft.w.varint(M::ID).is_ok() && encode(msg, &mut draft.w, VERSION).is_ok();
+    pen.keep(draft, is_written)
+}
+
+/// Our SETUP, once. Its stream stays open for as long as the session, which nobody may end before.
+pub struct Hello {
+    pen: Pen,
+}
+
+impl Hello {
+    /// With these options. `Err` if they can't be written.
+    pub fn new(parameters: &[u8]) -> Result<Hello, Pipe> {
+        let mut pen = Pen::new(Pipe::new());
+        let mut draft = pen.draft(VERSION.form());
+        let is_written = Setup { parameters }.encode(&mut draft.w, moq_coding::Version::Ietf(VERSION)).is_ok();
+        if pen.keep(draft, is_written) { Ok(Hello { pen }) } else { Err(pen.into_pipe()) }
+    }
+
+    pub fn pipe(&self) -> &Pipe {
+        self.pen.pipe()
+    }
+
+    pub fn pipe_mut(&mut self) -> &mut Pipe {
+        self.pen.pipe_mut()
+    }
+
+    pub fn into_pipe(self) -> Pipe {
+        let Hello { pen } = self;
+        pen.into_pipe()
+    }
+}
+
+/// What a subscriber says: SUBSCRIBE, then updates, of which the next waits until the one before has its answer.
+pub struct Request {
+    pen: Pen,
+    asked: bool,
+    /// The last update has no answer yet.
+    owed: bool,
+}
+
+impl Request {
+    pub fn new(pipe: Pipe) -> Request
+        ensures { (result.asked ≡ false) × (result.owed ≡ false) × (result.pen.pipe ≡ pipe) }
+    {
+        Request { pen: Pen::new(pipe), asked: false, owed: false }
+    }
+
+    pub fn pipe(&self) -> &Pipe
+        ensures { result.now ≡ self.now.pen.pipe }
+    {
+        self.pen.pipe()
+    }
+
+    pub fn pipe_mut(&mut self) -> &mut Pipe {
+        self.pen.pipe_mut()
+    }
+
+    /// Whether it may say an update.
+    pub fn is_ready(&self) -> bool
+        ensures { result ≡ true → (self.now.asked ≡ true) × (self.now.owed ≡ false) × (self.now.pen.pipe.ends ≡ false) }
+    {
+        self.asked && !self.owed && self.pen.pipe().is_open()
+    }
+
+    pub fn subscribe(&mut self, msg: &Subscribe<'_>) -> bool
+        requires { (self.old.asked ≡ false) × (self.old.pen.pipe.ends ≡ false) }
+        ensures { self.new.asked ≡ result }
+    {
+        self.asked = say(&mut self.pen, msg);
+        self.asked
+    }
+
+    pub fn update(&mut self, msg: &SubscribeUpdate) -> bool
+        requires { (self.old.asked ≡ true) × (self.old.owed ≡ false) × (self.old.pen.pipe.ends ≡ false) }
+        ensures { (self.new.asked ≡ true) × (self.new.owed ≡ result) }
+    {
+        self.owed = say(&mut self.pen, msg);
+        self.owed
+    }
+
+    /// The last update got its answer. False if there was none without.
+    pub fn answered(&mut self) -> bool
+        ensures { (result ≡ self.old.owed) × (self.new.owed ≡ false) × (self.new.asked ≡ self.old.asked) }
+    {
+        std::mem::replace(&mut self.owed, false)
+    }
+
+    /// Asks for nothing more. That alone doesn't end the subscription.
+    pub fn finish(&mut self) {
+        if self.asked && self.pen.pipe().is_open() {
+            self.pen.finish();
+        }
+    }
+
+    pub fn into_pipe(self) -> Pipe
+        ensures { result ≡ self.pen.pipe }
+    {
+        let Request { pen, asked: _, owed: _ } = self;
+        pen.into_pipe()
+    }
+}
+
+/// How far an answer to a request is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Said {
+    Nothing,
+    /// SUBSCRIBE_OK, so there may be groups.
+    Accepted,
+    /// REQUEST_ERROR.
+    Refused,
+    /// PUBLISH_DONE.
+    Done,
+}
+
+/// A stream that was opened for a subscription and hasn't ended. It is linear, so the [`Response`] that counts it gets it back.
+pub struct Ticket {
+    seal: (),
+}
+
+impl Ticket {
+    /// Its subscription is gone, so nobody counts any more.
+    pub fn void(self) {
+        let Ticket { seal: _ } = self;
+    }
+}
+
+/// What a publisher says to a SUBSCRIBE.
+///
+/// It is accepted or refused, once. Then each update has one answer before the next one is read. PUBLISH_DONE comes last, once
+/// none of the streams that were opened for it is still open, and says how many there were.
+pub struct Response {
+    pen: Pen,
+    said: Said,
+    /// An update has no answer yet.
+    owes: bool,
+    /// How many streams were opened for it, and how many of them are open.
+    opened: u64,
+    live: usize,
+}
+
+impl Response {
+    pub fn new(pipe: Pipe) -> Response
+        ensures {
+            (result.said ≡ types.talk-Said.Nothing) × (result.owes ≡ false) × (result.opened ≡ 0) × (result.live ≡ 0)
+                × (result.pen.pipe ≡ pipe)
+        }
+    {
+        Response { pen: Pen::new(pipe), said: Said::Nothing, owes: false, opened: 0, live: 0 }
+    }
+
+    pub fn pipe(&self) -> &Pipe
+        ensures { result.now ≡ self.now.pen.pipe }
+    {
+        self.pen.pipe()
+    }
+
+    pub fn pipe_mut(&mut self) -> &mut Pipe {
+        self.pen.pipe_mut()
+    }
+
+    pub fn is_accepted(&self) -> bool
+        ensures { result ≡ true → self.now.said ≡ types.talk-Said.Accepted }
+    {
+        self.said == Said::Accepted
+    }
+
+    pub fn is_silent(&self) -> bool
+        ensures { result ≡ true → self.now.said ≡ types.talk-Said.Nothing }
+    {
+        self.said == Said::Nothing
+    }
+
+    pub fn owes(&self) -> bool
+        ensures { result ≡ self.now.owes }
+    {
+        self.owes
+    }
+
+    pub fn live(&self) -> usize
+        ensures { result ≡ self.now.live }
+    {
+        self.live
+    }
+
+    pub fn accept(&mut self, msg: &SubscribeOk) -> bool
+        requires { (self.old.said ≡ types.talk-Said.Nothing) × (self.old.pen.pipe.ends ≡ false) }
+        ensures { result ≡ true → self.new ≡ record self.old { pen = self.new.pen; said = types.talk-Said.Accepted } }
+        ensures open { self.new.pen.pipe.ends ≡ false }
+    {
+        let is_said = say(&mut self.pen, msg);
+        if is_said {
+            self.said = Said::Accepted;
+        }
+        is_said
+    }
+
+    /// Refuses the request, which is all that is said to it.
+    pub fn refuse(&mut self, msg: &RequestError<'_>) -> bool
+        requires { (self.old.said ≡ types.talk-Said.Nothing) × (self.old.pen.pipe.ends ≡ false) }
+        ensures { result ≡ true → (self.new.said ≡ types.talk-Said.Refused) × (self.new.pen.pipe.ends ≡ true) }
+    {
+        let is_said = say(&mut self.pen, msg);
+        if is_said {
+            self.said = Said::Refused;
+            self.pen.finish();
+        }
+        is_said
+    }
+
+    /// An update came.
+    pub fn owe(&mut self)
+        requires { (self.old.said ≡ types.talk-Said.Accepted) × (self.old.owes ≡ false) }
+        ensures { self.new ≡ record self.old { owes = true } }
+    {
+        self.owes = true;
+    }
+
+    /// The update holds from now on.
+    pub fn agree(&mut self, msg: &RequestOk) -> bool
+        requires { (self.old.said ≡ types.talk-Said.Accepted) × (self.old.owes ≡ true) × (self.old.pen.pipe.ends ≡ false) }
+        ensures { self.new ≡ record self.old { pen = self.new.pen; owes = self.new.owes } }
+        ensures paid { (self.new.pen.pipe.ends ≡ false) × (result ≡ true → self.new.owes ≡ false) }
+    {
+        let is_said = say(&mut self.pen, msg);
+        self.owes = !is_said;
+        is_said
+    }
+
+    /// Another stream is opened for it.
+    pub fn open(&mut self) -> Ticket
+        requires { (self.old.said ≡ types.talk-Said.Accepted) × (self.old.live < 0xffff) }
+        ensures { self.new ≡ record self.old { opened = self.new.opened; live = self.old.live + 1 } }
+        ensures counted { self.old.opened < 0xffffffffffffffff → self.new.opened ≡ self.old.opened + 1 }
+    {
+        self.opened = self.opened.saturating_add(1);
+        self.live += 1;
+        Ticket { seal: () }
+    }
+
+    /// One of them ended.
+    pub fn close(&mut self, ticket: Ticket)
+        ensures { self.new ≡ record self.old { live = self.old.live - 1 } }
+    {
+        let Ticket { seal: _ } = ticket;
+        self.live = self.live.saturating_sub(1);
+    }
+
+    /// One of them was never opened after all, so the peer doesn't hear of it.
+    pub fn refund(&mut self, ticket: Ticket)
+        ensures { self.new ≡ record self.old { opened = self.old.opened - 1; live = self.old.live - 1 } }
+    {
+        self.opened = self.opened.saturating_sub(1);
+        self.close(ticket);
+    }
+
+    /// Says why the subscription ends, and how many streams it had. Nothing follows.
+    pub fn done(&mut self, status_code: u64, reason_phrase: &str) -> bool
+        requires { (self.old.said ≡ types.talk-Said.Accepted) × (self.old.owes ≡ false) × (self.old.live ≡ 0) }
+        requires open { self.old.pen.pipe.ends ≡ false }
+        ensures { result ≡ true → (self.new.said ≡ types.talk-Said.Done) × (self.new.pen.pipe.ends ≡ true) }
+    {
+        let is_said = say(&mut self.pen, &PublishDone { status_code, stream_count: self.opened, reason_phrase });
+        if is_said {
+            self.said = Said::Done;
+            self.pen.finish();
+        }
+        is_said
+    }
+
+    pub fn into_pipe(self) -> Pipe
+        ensures { result ≡ self.pen.pipe }
+    {
+        let Response { pen, said: _, owes: _, opened: _, live: _ } = self;
+        pen.into_pipe()
+    }
+}
+
+/// What a group's stream says: its header, then objects without a gap, each with its length and then exactly so many bytes,
+/// then where the group ends if it is whole.
+pub struct Objects {
+    pen: Pen,
+    /// The group's end is said, so only the end of the stream follows.
+    ended: bool,
+    /// The first object was said, after which each number is what lies between it and the one before.
+    begun: bool,
+    /// The number of the first object.
+    first: u64,
+    /// What is missing of the object.
+    left: u64,
+}
+
+impl Objects {
+    /// Starts with which group it is, of which the first object here will have this number. It is reset if that can't be written.
+    pub fn new(header: &GroupHeader, first: u64) -> Objects {
+        let mut pen = Pen::new(Pipe::new());
+        let mut draft = pen.draft(VERSION.form());
+        let is_written = header.encode(&mut draft.w).is_ok();
+        if !pen.keep(draft, is_written) {
+            pen.pipe_mut().reset(to_stream_code(&StreamError::Internal));
+        }
+        Objects { pen, ended: false, begun: false, first, left: 0 }
+    }
+
+    /// Whether the next object may start, or the group may end.
+    #[inline]
+    fn is_ready(&self) -> bool
+        ensures { result ≡ true → (self.now.ended ≡ false) × (self.now.left ≡ 0) × (self.now.pen.pipe.ends ≡ false) }
+    {
+        !self.ended && self.left == 0 && self.pen.pipe().is_open()
+    }
+
+    /// Starts an object of so many bytes, which follows the one before. One without any has a status.
+    #[inline]
+    fn object(&mut self, len: u64, status: u64) -> bool
+        requires { (self.old.ended ≡ false) × (self.old.left ≡ 0) × (self.old.pen.pipe.ends ≡ false) }
+        ensures { (self.new.ended ≡ false) × (self.new.pen.pipe.ends ≡ false) × (self.new.left ≡ cond result len 0) }
+    {
+        let delta = if self.begun { 0 } else { self.first };
+        let mut draft = self.pen.draft(VERSION.form());
+        let is_written =
+            draft.w.varint(delta).is_ok() && draft.w.varint(len).is_ok() && (len > 0 || draft.w.varint(status).is_ok());
+        if !self.pen.keep(draft, is_written) {
+            return false;
+        }
+        self.begun = true;
+        self.left = len;
+        true
+    }
+
+    pub fn into_pipe(self) -> Pipe
+        ensures { result ≡ self.pen.pipe }
+    {
+        let Objects { pen, ended: _, begun: _, first: _, left: _ } = self;
+        pen.into_pipe()
+    }
+}
+
+impl Framing for Objects {
+    #[inline]
+    fn pipe(&self) -> &Pipe {
+        self.pen.pipe()
+    }
+
+    #[inline]
+    fn pipe_mut(&mut self) -> &mut Pipe {
+        self.pen.pipe_mut()
+    }
+
+    #[inline]
+    fn left(&self) -> u64 {
+        self.left
+    }
+
+    #[inline]
+    fn start(&mut self, len: u64) -> bool {
+        self.is_ready() && self.object(len, 0)
+    }
+
+    #[inline]
+    fn copy(&mut self, bytes: &[u8]) -> bool {
+        if bytes.len() as u64 > self.left || !self.pen.pipe().is_open() || !self.pen.put(bytes) {
+            return false;
+        }
+        self.left -= bytes.len() as u64;
+        true
+    }
+
+    #[inline]
+    fn lend(&mut self, count: u64) {
+        self.left = self.left.saturating_sub(count);
+    }
+
+    fn code(error: &StreamError) -> u32 {
+        to_stream_code(error)
+    }
+
+    /// Without the end of the group, the subscriber takes it for one that was cut short.
+    fn end(&mut self, is_whole: bool, _is_empty: bool) -> bool {
+        if !self.is_ready() || (is_whole && !self.object(0, END_OF_GROUP)) {
+            return false;
+        }
+        self.ended = true;
+        self.pen.finish();
+        true
+    }
+}
+
+/// The stream of a fill that isn't served. It says for which request, and is reset once that went out.
+pub struct NoFill {
+    pen: Pen,
+}
+
+impl NoFill {
+    /// The header is on it, unless it can't be written, and then it is reset.
+    pub fn new(request: u64) -> NoFill {
+        let mut pen = Pen::new(Pipe::new());
+        let mut draft = pen.draft(VERSION.form());
+        let is_written = draft.w.varint(FetchHeader::TYPE).is_ok()
+            && FetchHeader { request_id: RequestId(request) }.encode(&mut draft.w).is_ok();
+        if !pen.keep(draft, is_written) {
+            pen.pipe_mut().reset(to_stream_code(&StreamError::NotSupported));
+        }
+        NoFill { pen }
+    }
+
+    pub fn pipe(&self) -> &Pipe {
+        self.pen.pipe()
+    }
+
+    pub fn pipe_mut(&mut self) -> &mut Pipe {
+        self.pen.pipe_mut()
+    }
+
+    /// Resets it, if all that it says was written.
+    pub fn end(&mut self) {
+        if self.pen.pipe().len() == 0 {
+            self.pen.pipe_mut().reset(to_stream_code(&StreamError::NotSupported));
+        }
+    }
+
+    pub fn into_pipe(self) -> Pipe {
+        let NoFill { pen } = self;
+        pen.into_pipe()
+    }
+}

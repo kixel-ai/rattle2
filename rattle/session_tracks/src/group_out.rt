@@ -2,7 +2,7 @@
 //! is, so that goes out before the rest came.
 
 use crate::publish::Lost;
-use crate::talk::{Frames, HEAD_MAX};
+use session_parts::talk::{Frames, HEAD_MAX};
 use crate::wire::{Slice, VERSION, ticks};
 use moq_coding::StreamError;
 use moq_lite::{Group, Groups};
@@ -40,6 +40,9 @@ pub trait Framing {
     /// The driver takes the next bytes of the frame from elsewhere, once the pipe is empty.
     fn lend(&mut self, count: u64);
 
+    /// The number of an error on a reset stream.
+    fn code(error: &StreamError) -> u32;
+
     /// Ends the stream, and says if that `is_whole` group. `is_empty` if it has no frames at all. False if it can't.
     fn end(&mut self, is_whole: bool, is_empty: bool) -> bool;
 }
@@ -75,6 +78,10 @@ impl Framing for Frames {
         if count <= Frames::left(self) {
             Frames::lend(self, count);
         }
+    }
+
+    fn code(error: &StreamError) -> u32 {
+        error.to_code()
     }
 
     /// GROUP_END says that it is whole, which can't be the first thing that is said of a group.
@@ -144,7 +151,7 @@ impl<F: Framing> GroupOut<F> {
         if self.frames.pipe().is_open() || self.frames.pipe().len() > 0 {
             let max_age = if error == StreamError::Old { self.max_age } else { None };
             self.lost = Some(Lost { groups: Groups { start: self.key, end: self.key.saturating_add(1) }, max_age });
-            self.frames.pipe_mut().reset(error.to_code());
+            self.frames.pipe_mut().reset(F::code(&error));
         }
     }
 

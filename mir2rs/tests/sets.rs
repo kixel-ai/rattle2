@@ -1,8 +1,5 @@
 //! What a crate has with `avx2 = true`: a second copy of what reaches a vector, and only for a CPU that has AVX2 and FMA.
 
-use std::path::Path;
-use std::process::Command;
-
 /// The files of a crate that exports `c::f`, with this MIR.
 fn crate_of(interface: &str, mir: &str, avx2: bool) -> Result<[(&'static str, String); 6], String> {
     let folder = tempfile::tempdir().expect("a folder");
@@ -77,11 +74,12 @@ fn a_copy_that_would_change_nothing_is_refused() {
 }
 
 /// Each function that rustc makes of a crate at full speed, with its instructions, for any x86-64.
+#[cfg(target_arch = "x86_64")]
 fn instructions(name: &str) -> Vec<(String, Vec<String>)> {
     let folder = tempfile::tempdir().expect("a folder");
-    let crate_folder = Path::new("../rattle").join(name);
+    let crate_folder = std::path::Path::new("../rattle").join(name);
     mir2rs::write(&crate_folder, folder.path(), mir2rs::Goal::Speed, None).expect("a translation");
-    let output = Command::new("rustc")
+    let output = std::process::Command::new("rustc")
         .args(["--edition", "2024", "-O", "--crate-type", "lib", "--emit"])
         .args(["asm=lib.s", "lib.rs"])
         .current_dir(folder.path())

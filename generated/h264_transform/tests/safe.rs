@@ -31,10 +31,17 @@ fn a_block_needs_all_of_its_rows() {
         usize::MAX,
     ] {
         for len in 0..=samples.len() {
+            // Miri would take a quarter of an hour for all, so it gets those next to where an answer changes.
+            let answers =
+                |len| [(4, 4), (4, 16), (16, 16)].map(|(rows, it)| has(rows, it, stride, len));
+            if cfg!(miri)
+                && answers(len) == answers(len + 1)
+                && answers(len) == answers(len.max(1) - 1)
+            {
+                continue;
+            }
             let short: Box<[u8]> = samples[..len].into();
-            let enough = has(4, 4, stride, len);
-            let strip = has(4, 16, stride, len);
-            let macroblock = has(16, 16, stride, len);
+            let [enough, strip, macroblock] = answers(len);
             for (src, pred) in [
                 ((&*short, stride), (&samples[..], 16)),
                 ((&samples[..], 16), (&*short, stride)),

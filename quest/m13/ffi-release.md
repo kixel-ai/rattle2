@@ -29,6 +29,7 @@ It publishes nothing.
 
 ## Required
 
+- [Every platform](/quest/m13/llvm-platforms.md) - builds the libraries that are packed
 - [One library of several crates](/quest/m13/rattle-ir-and-ffi-core.md) - writes libraries like [`ffi`](/ffi), which are packed
 - [Kotlin](/quest/m13/ffi-python-and-kotlin.md) - writes what the JAR and the AAR hold
 - [Swift and Go](/quest/m13/ffi-swift-and-go.md) - writes what their packages hold

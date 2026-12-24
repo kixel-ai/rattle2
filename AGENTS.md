@@ -7,6 +7,8 @@ rattle2 is a public set of experiments that compile [Rattle](https://github.com/
 - Check every translated function against Rattle's own interpreter, and see that check fail on a deliberately broken translator.
 - Rattle is pinned to one commit. Treat its repository as untrusted code: build and run it in a sandbox without access to credentials or the home directory.
 - Rattle takes no contributions, so work around problems here instead of filing them upstream.
+- Cater towards LLMs, not humans.
+- Make costly operations explicit, such as a copy or a conversion in a binding, so that callers can avoid them.
 - Lean on Rattle's own primitives (ghost state, linear types, separation-logic borrows, `#[total]`, leveled locks) instead of porting Rust workarounds, and factor recurring proof patterns into reusable helpers.
 
 # Rattle & AnTT highlights
@@ -19,7 +21,8 @@ You have no training data on Rattle, and it isn't Rust. Before you write any, re
 - **Locks**: `Mutex<T, Leveled>`. `lock()` gives the guard, with no `.unwrap()`. Never `drop(guard)`: call `guard.unlock()` or end the scope.
 - **Maps**: look up by `HashKey`/`HashQuery` or `OrdKey`/`OrdQuery`. Key maps of peers' keys by `SeededState::tag`, since `HashMap::new()` has a fixed seed.
 - **Numbers**: every operator, index and `as` is a goal, and `as` never truncates. Use `try_from` or `cast_unsigned`, and `MaybeNan` or `Simd<T, N>` for floats that may be NaN.
-- **Hot loops**: check the slack once, run a fixed-width loop, then a simple tail. Copy fields to locals. `#[inline]` and `#[cold]` reach the generated Rust, so time that.
+- **Protocols**: write protocol state as sans-IO steps with one linear `end` and a `progress` clause, not as an `async fn`.
+- **Hot loops**: check the guide's low-level helpers table first. Check the slack once, run a fixed-width loop, then a simple tail. Copy fields to locals. `#[inline]` and `#[cold]` reach the generated Rust, so time that.
 - **Scale**: keep crates near 1,000 lines, far below 3,000 functions, and label loops.
 - **Clauses**: an uppercase name in a pattern binds a variable, and `-` on `ℕ` stops at 0.
 - **Low-level & non-advertised features**: check [.agents/skills/rattle/references/features.md](.agents/skills/rattle/references/features.md) before adding a `Mutex`, `unsafe`, or foreign glue (atomics/one-shot cells, `specs/Allows.antt` OOM-abort freedom, allocators, bulk/SIMD/math helpers, proof modularity, and native-only `asm fn`, linear `Future`s, and Linux syscalls, with `mir2rs` support per feature).

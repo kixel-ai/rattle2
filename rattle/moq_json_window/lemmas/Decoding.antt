@@ -1,0 +1,155 @@
+-- What a decoder keeps goes with its frames.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.moq_json_doc.specs.Document use Members, add, end, flat, one
+from Rattle.moq_json_doc.specs.Lemmas.Documents use unique
+from Rattle.moq_json_doc.specs.Lemmas.Headers use same_number
+from Rattle.moq_json_doc.specs.Reading use Is
+from Rattle.moq_json_doc.specs.Values use Contents, spelled
+from Rattle.moq_json_window.specs.Frames use Fields, IsFrame, Says, Starts, entries_of, field, header, named, place, placed, pop, push
+from Rattle.moq_json_window.specs.Parsed use LeftOf
+from Rattle.moq_json_window.specs.States use IsFresh, Stands, Tells
+from Rattle.moq_json_window.specs.Window use Reader, Reads, begun, end_of, most_index, told
+from Rattle.moq_json_window.types use decoder-Change as Change
+from native.List use drop, drop_of_length-le, length, length-append, length-drop, length-map, length-replicate, replicate
+from std.Bool use Bool, false, true
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- A block is one header at most
+
+same_start : (one other : Option (ℕ × List ℕ)) (o s o' s' : ℕ) → one ≡ other → o ≡ o' → s < 2 ^ 64 → s' < 2 ^ 64
+    → Starts one o s → Starts other o' s' → s ≡ s'
+same_start none none _ _ _ _ _ same _ _ is is' = is ∙ same ∙ sym is'
+same_start none (some _) _ _ _ _ is _ _ _ _ _ = absurd (grind only is)
+same_start (some _) none _ _ _ _ is _ _ _ _ _ = absurd (grind only is)
+same_start (some (tag, payload)) (some (tag', payload')) o s o' s' is same small small' (inl (_, one)) (inl (_, other)) =
+    one ∙ same ∙ sym other
+same_start (some (tag, payload)) (some (tag', payload')) o s o' s' is same small small' (inl (one, _)) (inr (other, _)) =
+    absurd (grind only (is, one, other))
+same_start (some (tag, payload)) (some (tag', payload')) o s o' s' is same small small' (inr (one, _)) (inl (other, _)) =
+    absurd (grind only (is, one, other))
+same_start (some (tag, payload)) (some (tag', payload')) o s o' s' is same small small' (inr (_, one)) (inr (_, other)) =
+    let payloads : payload ≡ payload' = grind only is in
+    same_number s s' small small' (sym one ∙ payloads ∙ other)
+
+payload_of : Option (ℕ × List ℕ) → List ℕ
+payload_of none = []
+payload_of (some (_, payload)) = payload
+
+field_of : ℕ → List ℕ → Option (ℕ × List ℕ)
+field_of tag payload = some (tag, payload)
+
+payloads : (tag tag' : ℕ) (payload payload' : List ℕ) → field_of tag payload ≡ field_of tag' payload' → payload ≡ payload'
+unfolding payload_of field_of
+payloads tag tag' payload payload' is = ap payload_of is
+
+pub same_header : (offset_field start_field records_field : Option (ℕ × List ℕ)) (o s o' s' : ℕ) (r r' : List ℕ)
+    → Says offset_field start_field records_field o s r → Says offset_field start_field records_field o' s' r'
+    → (o ≡ o') × (s ≡ s') × (r ≡ r')
+unfolding field_of
+same_header offset_field start_field records_field o s o' s' r r' one other =
+    let offsets : field_of 3 (little_endian 8 o) ≡ field_of 3 (little_endian 8 o') = sym one.offset_is ∙ other.offset_is in
+    let offset : o ≡ o' = same_number o o' one.small.0 other.small.0 (payloads _ _ _ _ offsets) in
+    (offset, same_start start_field start_field o s o' s' refl offset one.small.1 other.small.1 one.start_is other.start_is,
+      payloads _ _ _ _ (sym one.records_are ∙ other.records_are))
+inner_of : Members → Members
+inner_of end = end
+inner_of (add _ _ _ inner _) = inner
+
+tag_of : Members → ℕ
+tag_of end = 0
+tag_of (add _ tag _ _ _) = tag
+
+one_root : (container container' : ℕ) (m m' : Members) (block : List ℕ) → Is 7 127 (add [] container [] m end) block
+    → Is 7 127 (add [] container' [] m' end) block → (container ≡ container') × (m ≡ m')
+unfolding inner_of tag_of
+one_root container container' m m' block (is, valid, _) (is', valid', _) =
+    let same = unique 7 (add [] container [] m end) (add [] container' [] m' end) valid valid' (sym is ∙ is') in
+    (ap tag_of same, ap inner_of same)
+
+pub one_header : (block : List ℕ) (o s o' s' : ℕ) (r r' : List ℕ) → Fields block o s r → Fields block o' s' r'
+    → (o ≡ o') × (s ≡ s') × (r ≡ r')
+one_header block o s o' s' r r' (named m is says) (named m' is' says') =
+    let (_, same) = one_root 8 8 m m' block is is' in
+    same_header _ _ _ o s o' s' r r' says (rw (sym same) at says')
+one_header block o s o' s' r r' (placed m is _ says) (placed m' is' _ says') =
+    let (_, same) = one_root 7 7 m m' block is is' in
+    same_header _ _ _ o s o' s' r r' says (rw (sym same) at says')
+one_header block o s o' s' r r' (named m is _) (placed m' is' _ _) = absurd (omega (one_root 8 7 m m' block is is').0)
+one_header block o s o' s' r r' (placed m is _ _) (named m' is' _) = absurd (omega (one_root 7 8 m m' block is is').0)
+
+-- The header that was read is the frame.
+pub is_header : (block : List ℕ) (o s : ℕ) (r : List ℕ) (m : Members) → Fields block o s r → Is 7 126 m r
+    → IsFrame block (header o s (entries_of m))
+is_header block o s r m fields (is, valid, low) = (m, subst (Fields block o s) is fields, (refl, valid, low), refl)
+
+pub was_header : (block : List ℕ) (o s o' s' : ℕ) (r : List ℕ) (entries : List (List ℕ)) → Fields block o s r
+    → IsFrame block (header o' s' entries) → (o ≡ o') × (s ≡ s') × ((m : Members) × Is 7 126 m r × (entries ≡ entries_of m))
+was_header block o s o' s' r entries fields (m, fields', is, are) =
+    let (offset, start, records) = one_header block o s o' s' r (flat m) fields fields' in
+    (offset, start, (m, subst (Is 7 126 m) (sym records) is, are))
+
+-- ---- The reader
+
+pub told_end : (before : Reader) (front missed : ℕ) (fresh : List (List ℕ)) → before.front ≤ front
+    → front ≤ end_of before + missed + length fresh
+    → end_of (told before front missed fresh) ≡ end_of before + missed + length fresh
+told_end before front missed fresh forward inside =
+    let nothing : List (Option (List ℕ)) = replicate missed none in
+    let new : length (replicate missed none ++ map some fresh) ≡ missed + length fresh =
+      length-append nothing (map some fresh)
+      ∙ ap₂ (λ a b. a + b) (length-replicate missed none) (length-map fresh some) in
+    omega (length-drop (front - before.front) (before.places ++ (replicate missed none ++ map some fresh)),
+      length-append before.places (replicate missed none ++ map some fresh), new, forward, inside)
+
+-- Where a header finds the reader.
+pub begins : (joined : Bool) (front last offset front' last' : ℕ) (before : Option Reader) → Stands joined front last before
+    → ((joined ≡ true) × (front' ≡ front) × (last' ≡ last)) ⊎ ((joined ≡ false) × (front' ≡ offset) × (last' ≡ offset))
+    → ((begun before offset).front ≡ front') × (end_of (begun before offset) ≡ last')
+begins true front last offset front' last' before (it, is, front_is, end_is) (inl (_, a, b)) =
+    rw is (front_is ∙ sym a, end_is ∙ sym b)
+begins true _ _ _ _ _ _ _ (inr (bad, _, _)) = absurd (grind only bad)
+begins false _ _ _ _ _ _ _ (inl (bad, _, _)) = absurd (grind only bad)
+begins false front last offset front' last' before is (inr (_, a, b)) = rw is (sym a, omega (b))
+
+pub header_read : (before : Option Reader) (offset start known missed_to : ℕ) (entries : List (List ℕ))
+    → offset ≤ start → start + length entries ≤ most_index
+    → (begun before offset).front ≤ offset → end_of (begun before offset) ≡ known → known ≤ start + length entries
+    → missed_to ≡ known + (start - known)
+    → (after : Reader) × Reads before (header offset start entries) after × (after.front ≡ offset)
+      × (end_of after ≡ start + length entries)
+      × (after ≡ told (begun before offset) after.front (missed_to - known) (drop (missed_to - start) entries))
+      × (end_of after ≡ missed_to + length (drop (missed_to - start) entries))
+header_read before offset start known missed_to entries low small forward end_is reaches missed =
+    let had = begun before offset in
+    let fresh = drop (end_of had - start) entries in
+    let long : length fresh ≡ length entries - (end_of had - start) = length-drop (end_of had - start) entries in
+    let after_end = told_end had offset (start - end_of had) fresh forward (omega (low, long, end_is, reaches)) in
+    let drops : end_of had - start ≡ missed_to - start = omega (end_is, missed) in
+    let misses : start - end_of had ≡ missed_to - known = omega (end_is, missed) in
+    let all : end_of (told had offset (start - end_of had) fresh) ≡ start + length entries =
+      omega (after_end, long, end_is, reaches) in
+    (told had offset (start - end_of had) fresh,
+      (low, small, forward, omega (end_is, reaches), refl), refl, all,
+      ap₂ (λ missed n. told had offset missed (drop n entries)) misses drops,
+      omega (all, length-drop (missed_to - start) entries, missed, reaches))
+
+pub push_read : (before : Reader) (front last : ℕ) (entry : List ℕ) → before.front ≡ front → end_of before ≡ last → last < most_index
+    → (after : Reader) × Reads (some before) (push entry) after × (after.front ≡ front) × (end_of after ≡ last + 1)
+      × (after ≡ told before after.front 0 [ entry ])
+push_read before front last entry front_is end_is small =
+    let after_end = told_end before before.front 0 [ entry ] omega omega in
+    (told before before.front 0 [ entry ], (before, refl, omega (end_is, small), refl), front_is, omega (after_end, end_is), refl)
+
+pub pop_read : (before : Reader) (front last count : ℕ) → before.front ≡ front → end_of before ≡ last → count ≤ last - front
+    → (after : Reader) × Reads (some before) (pop count) after × (after.front ≡ front + count) × (end_of after ≡ last)
+      × (after ≡ told before after.front 0 [])
+pop_read before front last count front_is end_is enough =
+    let inside : count ≤ length before.places = omega (front_is, end_is, enough) in
+    let after_end = told_end before (before.front + count) 0 [] omega (omega inside) in
+    (told before (before.front + count) 0 [], (before, refl, inside, refl), omega (front_is), omega (after_end, end_is), refl)

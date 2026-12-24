@@ -72,10 +72,20 @@ pub fn record(repo: &Repo, names: &[String]) -> Result<()> {
             &new.join(name_of(folder)).with_extension("answers"),
             &file,
         )? {
-            true => println!(
-                "{folder} has new answers. Run `just mir {}`",
-                name_of(folder)
-            ),
+            true => {
+                // A library's answers are for the tests of the programs above it.
+                let answers = format!("rattle/{folder}/{answers}");
+                let mut programs = Vec::new();
+                for (_, program) in manifest.programs() {
+                    if manifest.answers(program)?.contains(&answers) {
+                        programs.push(name_of(program));
+                    }
+                }
+                println!(
+                    "{folder} has new answers. Run `just mir {}`",
+                    programs.join(" ")
+                );
+            }
             false => println!("{folder} has the same answers as before"),
         }
     }

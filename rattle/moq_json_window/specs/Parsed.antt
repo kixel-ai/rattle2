@@ -1,0 +1,61 @@
+-- What the functions that read a frame give.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.moq_json_doc.specs.Document use Members, flat, height
+from Rattle.moq_json_doc.specs.Reading use Holds, Is
+from Rattle.moq_json_doc.specs.Values use Contents
+from Rattle.moq_json_doc.types use member-Member as Member
+from Rattle.moq_json_window.specs.Frames use entries_of, field, offset_key, place, records_key, start_key
+from Rattle.moq_json_window.types use frame-Fields as Found_fields
+from native.List use drop, length
+from std.List use List, ◌++◌
+from std.Logic use ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- The member that this field is.
+abbrev pub Found : Option (ℕ × List ℕ) → Option Member → Type 0
+Found is none = is ≡ none
+Found is (some it) = (is ≡ some (it.tag, it.payload.now)) × Holds 126 it
+
+-- The fields that an object names, or that an array of three has, if it is one of these.
+abbrev pub HasFields : Member → Option Found_fields → Type 0
+HasFields it none = (it.tag ≢ 8) × (it.tag ≡ 7 → (m : Members) → Is 7 126 m it.payload.now → place 3 m ≡ none → place 2 m ≡ none)
+HasFields it (some fields) =
+    ((m : Members) × (it.tag ≡ 8) × Is 8 126 m it.payload.now
+      × Found (field offset_key m) fields.offset × Found (field start_key m) fields.start
+      × Found (field records_key m) fields.records)
+    ⊎ ((m : Members) × (it.tag ≡ 7) × Is 7 126 m it.payload.now × (place 3 m ≡ none)
+      × Found (place 0 m) fields.offset × Found (place 1 m) fields.start × Found (place 2 m) fields.records)
+
+abbrev pub IsNumber : Member → Option ℕ → Type 0
+IsNumber it none = it.tag ≢ 3
+IsNumber it (some n) = (it.tag ≡ 3) × (it.payload.now ≡ little_endian 8 n)
+
+-- What is left of these without the first `count`.
+pub record LeftOf (count : ℕ) (m : Members) (bytes : List ℕ) : Type 0 where
+  pub left : Members
+  pub is : Is 7 126 left bytes
+  pub entries : entries_of left ≡ drop count (entries_of m)
+  pub low : height left ≤ height m
+  pub front : List ℕ
+  pub splits : flat m ≡ front ++ bytes
+
+-- ---- Loops
+
+-- The key isn't before `rest`.
+abbrev pub Seeking : (all key rest : List ℕ) → Type 0
+Seeking all key rest =
+    (m : Members) → Is 8 126 m all → (left : Members) × Is 8 126 left rest × (field key m ≡ field key left)
+
+pub record Counting (all rest : List ℕ) (count : ℕ) : Type 0 where
+  pub valid : Contents 7 rest
+  pub counted : (m : Members) → Is 7 126 m all
+      → (left : Members) × Is 7 126 left rest × (length (entries_of m) ≡ count + length (entries_of left))
+  pub small : 8 * count + length rest ≤ length all
+
+pub record Skipping (all rest : List ℕ) (count left : ℕ) : Type 0 where
+  pub some_left : left ≤ count
+  pub skipped : (m : Members) → Is 7 126 m all
+      → (so_far : LeftOf (count - left) m rest) × (left ≤ length (entries_of so_far.left))

@@ -10,6 +10,7 @@ Non-goals: readable output, translating Rust, and the browser's own APIs, which 
 
 - **Why MIR makes it small:** its control flow is already `block`, `loop`, `cond` and `exit`, which TypeScript has too. There are no lifetimes, no unwinding and no async, and Rattle proved that arithmetic doesn't overflow and that no index is out of bounds. What is hard is memory: MIR has untyped pointers, and JavaScript has none.
 - **What is proven and what is tested:** Rattle proves the MIR. `mir2js`, the JavaScript that stands in for `Vec`, `String` and maps, and the engine are only tested. `mir2rs` runs Rattle's proven `Vec`, and `mir2js` doesn't, so it trusts more.
+- **One standard library:** what Rattle's `Vec`, `String` and other library types become is one package, which every generated package imports, so a value of one goes to another as it is. A caller gets these types and not JavaScript's own, by [the rule for `snek ffi`](/quest/m13/README.md) too. Decided 2026-12-24: ✅ translate Rattle's own and share them (rejected: JavaScript's arrays and strings in their place, and a copy in each package).
 - **moq:** its 0.23 [plans to ship WebAssembly by rust2](https://github.com/moq-dev/moq/blob/main/quest/0.23/rust2-wasm/README.md) in place of its handwritten JavaScript. Nothing here changes `moq` until the maintainer approves a crate's move.
 
 Decided 2026-12-23: ✅ go from MIR straight to TypeScript for the web (rejected: WebAssembly by `mir2rs` and `rust2-ffi`, and porting `rust2-ts`'s compiler).

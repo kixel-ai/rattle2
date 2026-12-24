@@ -79,10 +79,13 @@ pub record Checking (container depth : ℕ) (all : List ℕ) (last : Option (Ref
 
 -- ---- Documents
 
--- A block that is one value, with no key.
+-- A block that is one value, with no key, and at most `depth` containers inside each other.
+abbrev pub IsWithin : (depth : ℕ) → List ℕ → Type 0
+IsWithin depth block =
+    (tag : ℕ) × (bytes : List ℕ) × (inner : Members) × Is 7 depth (add [] tag bytes inner end) block
+
 abbrev pub IsDocument : List ℕ → Type 0
-IsDocument block =
-    (tag : ℕ) × (bytes : List ℕ) × (inner : Members) × Is 7 127 (add [] tag bytes inner end) block
+IsDocument = IsWithin 127
 
 -- A member of something valid.
 pub record Holds (depth : ℕ) (it : Member) : Type 0 where

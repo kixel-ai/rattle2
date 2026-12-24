@@ -2,164 +2,805 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Shelves ⦃this_target : ThisTarget⦄ where
 
-from Rattle.slab.specs use All, Follows, Held, Unmoved, content, cut
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound
+from Rattle.core.specs.Sequences.Slice use GetsOr, IsKept, LendsAt
 from Rattle.slab.types use store-Slab, store-SliceRef, store-StreamSlab
 from Rattle.worker.crate.needs use
-    shelf-impl-Shelf-grow-invariant_of-self-goal, shelf-impl-Shelf-grow-returns-goal,
-    shelf-impl-Shelf-put-place-requires-clause-held-goal, shelf-impl-Shelf-put-returns-clause-others-goal,
-    shelf-impl-Shelf-share-invariant_of-self-goal, shelf-impl-Shelf-share-place-requires-clause-held-goal,
+    shelf-impl-Shelf-clear-in_bounds-value-goal, shelf-impl-Shelf-clear-invariant_of-self-2-goal,
+    shelf-impl-Shelf-clear-invariant_of-self-else-block-goal, shelf-impl-Shelf-clear-invariant_of-self-then-cells-gt0-goal,
+    shelf-impl-Shelf-clear-overflow_sub-cells-goal, shelf-impl-Shelf-clear-overflow_sub-live-goal,
+    shelf-impl-Shelf-clear-overflow_sub-moved-goal, shelf-impl-Shelf-clear-returns-clause-empty-goal,
+    shelf-impl-Shelf-clear-returns-clause-others-goal, shelf-impl-Shelf-clear-returns-else-block-clause-empty-goal,
+    shelf-impl-Shelf-clear-returns-else-block-clause-others-goal, shelf-impl-Shelf-clear-returns-else-get_mut-clause-empty-goal,
+    shelf-impl-Shelf-clear-returns-then-cells-gt0-clause-empty-goal, shelf-impl-Shelf-clear-returns-then-cells-gt0-clause-others-goal,
+    shelf-impl-Shelf-get-in_bounds-value-goal, shelf-impl-Shelf-grow-invariant_of-self-goal, shelf-impl-Shelf-grow-returns-goal,
+    shelf-impl-Shelf-move_up_to-blocks-preserved-3-goal, shelf-impl-Shelf-move_up_to-blocks-preserved-4-goal,
+    shelf-impl-Shelf-move_up_to-invariant_of-self-then-in_use-enough-goal, shelf-impl-Shelf-move_up_to-overflow_add-moved-goal,
+    shelf-impl-Shelf-move_up_to-returns-then-in_use-enough-clause-moves-goal,
+    shelf-impl-Shelf-make_room-returns-clause-room-goal, shelf-impl-Shelf-move_up_to-returns-clause-all-goal, shelf-impl-Shelf-put-in_bounds-value-goal,
+    shelf-impl-Shelf-put-invariant_of-self-goal, shelf-impl-Shelf-put-invariant_of-self-in-None-goal,
+    shelf-impl-Shelf-put-invariant_of-self-2-goal, shelf-impl-Shelf-put-returns-clause-others-goal, shelf-impl-Shelf-put-returns-clause-wrote-goal,
+    shelf-impl-Shelf-put-returns-else-checked_add-clause-full-goal, shelf-impl-Shelf-put-returns-in-None-clause-others-goal,
+    shelf-impl-Shelf-share-in_bounds-value-goal, shelf-impl-Shelf-share-invariant_of-self-2-goal,
+    shelf-impl-Shelf-share-invariant_of-self-then-is_some-goal, shelf-impl-Shelf-share-overflow_add-cells-goal,
     shelf-impl-Shelf-share-returns-clause-others-goal, shelf-impl-Shelf-share-returns-clause-shares-goal,
-    shelf-impl-Shelf-share-returns-else-slice-clause-others-goal, shelf-place-at-returns-clause-accounts, shelf-place-returns-clause-accounts-goal,
-    shelf-place-returns-clause-here-goal, shelf-place-returns-clause-others-goal
-from Rattle.worker.crate.proofs.Cells use
-    Added, Placed, Releases, added_out, cut_again, of_cell, out_grown, placed, placed_here, placed_others, reads_grown, reads_moved
-from Rattle.worker.specs use AllOut, held, owned, pieces_of, read_at, read_piece, reads
-from Rattle.worker.types use shelf-Cell
+    shelf-impl-Shelf-share-returns-then-is_some-clause-others-goal, shelf-vacant-returns-clause-here-goal
+from Rattle.worker.crate.proofs.Blocks use
+    Grown, Replaced, all_moved, all_still, at_it, carried, cell_if, given_back, is_it, is_there, joined, larger_on, left, live_most, moved_most_of, none_out, of_block, others_read, reads_grown, room_for_one, same_place,
+    shared_by, sound_cells, still_counted, stored
+from Rattle.worker.crate.proofs.Lending use Changed, at_new, beyond, indexed, kept, lent
+from Rattle.slab.specs use All, Follows, Held, content
+from Rattle.worker.specs use
+    AllOut, LargerThan, Moves, Releases, SameBounds, Sound, bytes_in, cells_of, heap_of, held, nothing, read_block, read_cell, reads, size_of, tagged
+from Rattle.worker.types use Empty, Heap, Slab, shelf-Block, shelf-Cell, shelf-Place, shelf-Shelf
 from RattleGenerated.Prelude use
-    List, None, Option, Some, [], drop, inl, inr, refl, take, ℕ, ◌+◌, ◌++◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌
-from native.List use get_elem?, set
+    Bool, List, None, Option, Some, [], false, inl, inr, length, refl, true, ℕ, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌%◌, ◌^◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from RattleLanguage.Target use address_space
+from RattleOwnership.References use MutValue
+from native.List use get_elem?, length-set, set
+from native.Nat use mod-eq_of_lt, mul-le-mul_left
 from std.Path use ap, subst, sym, ◌∙◌
 
 abbrev Slabs : Type 0
 Slabs = List store-Slab
 
+abbrev Blocks : Type 0
+Blocks = List shelf-Block
+
+abbrev Cells : Type 0
+Cells = List shelf-Cell
+
 -- ---- Growing
 
 pub shelf-impl-Shelf-grow-invariant_of-self {𝓁} : shelf-impl-Shelf-grow-invariant_of-self-goal {𝓁}
 shelf-impl-Shelf-grow-invariant_of-self known =
+    let old = known.args.self.old in
     record {
-      accounted = rw known.push.ensures.value (out_grown _ known.args.self.old.cells _ refl known.ranges.self-invariant.accounted);
+      sound = subst (λ cells. Sound old.store.slabs cells old.blocks old.live old.moved) (sym known.push.ensures.value)
+        (sound_cells old.store.slabs old.blocks old.cells (record { tag = 0; block = None }) old.live old.moved refl
+          known.ranges.self-invariant.sound);
+      few = known.ranges.self-invariant.few;
     }
 
 pub shelf-impl-Shelf-grow-returns {𝓁} : shelf-impl-Shelf-grow-returns-goal {𝓁}
 shelf-impl-Shelf-grow-returns known index =
-    rw (known.end-self, known.push.ensures.value) (reads_grown known.args.self.old.store.slabs known.args.self.old.cells _ refl index)
+    let old = known.args.self.old in
+    ap (λ (shelf : shelf-Shelf). reads shelf index) known.end-self
+      ∙ ap (λ cells. read_cell old.store.slabs old.blocks (get_elem? cells index)) known.push.ensures.value
+      ∙ reads_grown old.store.slabs old.blocks old.cells (record { tag = 0; block = None }) refl index
 
--- ---- What the store's answers say
+pub shelf-vacant-returns-clause-here {𝓁} : shelf-vacant-returns-clause-here-goal {𝓁}
+shelf-vacant-returns-clause-here known =
+    ap (λ blocks. get_elem? blocks known.len-index.result) known.push.ensures.value
+      ∙ ap (get_elem? (known.args.blocks.old ++ [ nothing ])) known.len-index.ensures.value
+      ∙ at_back known.args.blocks.old [ nothing ] (length known.args.blocks.old) 0 (omega)
 
-whole : (old new : Slabs) (bytes : List ℕ) (piece : Option store-SliceRef)
-    → elim piece [
-      | Some piece ↦ Follows old [ piece ] new × (content new piece ≡ bytes)
-      | None ↦ Follows old [] new
-      ]
-    → Added old new piece
-whole _ _ _ None it = it
-whole _ _ _ (Some _) it = it.0
+-- ---- What a cell has
 
-pub shelf-impl-Shelf-put-place-requires-clause-held {𝓁} : shelf-impl-Shelf-put-place-requires-clause-held-goal {𝓁}
-shelf-impl-Shelf-put-place-requires-clause-held known =
-    (added_out _ _ known.args.self.old.cells _ (whole _ _ _ _ known.append_whole-piece.ensures.value) known.ranges.self-invariant.accounted).0
+-- The block is there, and at least one cell has it.
+has_one : (slabs : Slabs) (cells : Cells) (blocks : Blocks) (bytes heap : ℕ) (j k : ℕ) (cell : shelf-Cell)
+    → Sound slabs cells blocks bytes heap → get_elem? cells j ≡ Some cell → cell.block ≡ Some k
+    → (k < length blocks) × (1 ≤ cells_of (get_elem? blocks k))
+has_one slabs cells blocks bytes heap j k cell sound at has =
+    let some = shared_by cells blocks j k cell sound.shared at has in
+    (is_there blocks k some, some)
 
-pub shelf-impl-Shelf-put-returns-clause-others {𝓁} : shelf-impl-Shelf-put-returns-clause-others-goal {𝓁}
-shelf-impl-Shelf-put-returns-clause-others known other apart =
-    let still =
-      (added_out _ _ known.args.self.old.cells _ (whole _ _ _ _ known.append_whole-piece.ensures.value) known.ranges.self-invariant.accounted).1 in
-    rw known.end-self (known.place.ensures.others other apart ∙ reads_moved _ _ known.args.self.old.cells still other)
+pub shelf-impl-Shelf-get-in_bounds-value {𝓁} : shelf-impl-Shelf-get-in_bounds-value-goal {𝓁}
+shelf-impl-Shelf-get-in_bounds-value known =
+    let shelf = known.args.self.now in
+    let at : get_elem? shelf.cells known.args.index ≡ Some known.in_ok-cell.field-0.now = grind in
+    let one = has_one shelf.store.slabs shelf.cells shelf.blocks shelf.live shelf.moved known.args.index known.in_ok-cell-2.field-0 _
+      known.ranges.self-invariant.sound at known.in_ok-cell-2.is in
+    omega (one.0, ap length known.deref-2.ensures.value)
 
--- ---- Placing
+-- ---- Clearing
 
-pub shelf-place-is {𝓁} : (known : shelf-place-at-returns-clause-accounts {𝓁})
-    → Placed known.args.store.old.slabs known.args.store.new.slabs known.args.cells.old known.args.cells.new known.args.index known.args.cell
-shelf-place-is known =
-    let at : get_elem? known.args.cells.old known.args.index ≡ Some known.element-value.value = grind in
-    let is : known.args.cells.new ≡ set known.args.cells.old known.args.index known.args.cell = grind in
-    let gives : Releases known.args.store.old.slabs known.args.store.new.slabs known.element-value.value.piece =
-      let same : known.replace-piece.result.piece ≡ known.element-value.value.piece =
-        ap (λ (it : shelf-Cell). it.piece) known.replace-piece.ensures.value in
-      elim known.match-piece.branch [
-        | inl way ↦ subst (Releases known.args.store.old.slabs known.args.store.new.slabs) (sym way.in-Some.is ∙ same) way.release.ensures.keeps
-        | inr way ↦
-          subst (Releases known.args.store.old.slabs known.args.store.new.slabs) (sym way.in-None.is ∙ same)
-            (ap (λ (it : store-StreamSlab). it.slabs) way.end-store)
-        ] in
-    placed _ _ _ _ _ _ _ at is gives known.requires.held
+pub shelf-impl-Shelf-clear-returns-else-get_mut-clause-empty {𝓁} : shelf-impl-Shelf-clear-returns-else-get_mut-clause-empty-goal {𝓁}
+shelf-impl-Shelf-clear-returns-else-get_mut-clause-empty known cell at =
+    absurd (beyond _ known.args.self.old.cells known.borrow-deref_mut.new known.deref_mut.result known.args.index cell
+      known.get_mut-cell.ensures.value known.in-None.is known.deref_mut.ensures.before known.deref_mut.ensures.after
+      (ap (λ (shelf : shelf-Shelf). get_elem? shelf.cells known.args.index) (sym known.end-self) ∙ at))
 
-pub shelf-place-returns-clause-accounts {𝓁} : shelf-place-returns-clause-accounts-goal {𝓁}
-shelf-place-returns-clause-accounts known = (shelf-place-is known).0
+-- What `clear` and `share` did to the cell and to the block.
+cell_of : (got : Option (MutValue shelf-Cell)) (old new : Cells) (whole : MutValue (List shelf-Cell)) (j : ℕ) (part : MutValue shelf-Cell) (c' : shelf-Cell)
+    → GetsOr (j < length whole.old) (LendsAt whole j) (IsKept whole) got → got ≡ Some part
+    → whole.old ≡ old → whole.new ≡ new → part.new ≡ c' → Changed old new j part.old c'
+cell_of got old new whole j part c' gets is before after ends =
+    subst (Changed old new j part.old) ends (lent got old new whole j part gets is before after)
 
-pub shelf-place-returns-clause-here {𝓁} : shelf-place-returns-clause-here-goal {𝓁}
-shelf-place-returns-clause-here known = placed_here _ _ _ _ _ _ (shelf-place-is known)
+-- The cell had no block.
+pub shelf-impl-Shelf-clear-invariant_of-self-else-block {𝓁} : shelf-impl-Shelf-clear-invariant_of-self-else-block-goal {𝓁}
+shelf-impl-Shelf-clear-invariant_of-self-else-block known =
+    let old = known.args.self.old in
+    let is = lent _ old.cells known.borrow-deref_mut.new known.deref_mut.result known.args.index _ known.get_mut-cell.ensures.value
+      known.in-Some.is known.deref_mut.ensures.before known.deref_mut.ensures.after in
+    let same = kept old.cells _ _ _ _ is known.end-cell in
+    record {
+      sound = subst (λ cells. Sound old.store.slabs cells old.blocks old.live old.moved) (sym same) known.ranges.self-invariant.sound;
+      few = known.ranges.self-invariant.few;
+    }
 
-pub shelf-place-returns-clause-others {𝓁} : shelf-place-returns-clause-others-goal {𝓁}
-shelf-place-returns-clause-others known = placed_others _ _ _ _ _ _ (shelf-place-is known)
+pub shelf-impl-Shelf-clear-returns-else-block-clause-others {𝓁} : shelf-impl-Shelf-clear-returns-else-block-clause-others-goal {𝓁}
+shelf-impl-Shelf-clear-returns-else-block-clause-others known other _ =
+    let old = known.args.self.old in
+    let is = lent _ old.cells known.borrow-deref_mut.new known.deref_mut.result known.args.index _ known.get_mut-cell.ensures.value
+      known.in-Some.is known.deref_mut.ensures.before known.deref_mut.ensures.after in
+    ap (λ (shelf : shelf-Shelf). reads shelf other) known.end-self
+      ∙ ap (λ cells. read_cell old.store.slabs old.blocks (get_elem? cells other)) (kept old.cells _ _ _ _ is known.end-cell)
+
+-- The cell is this one now.
+now_empty : (old new : Cells) (j : ℕ) (c c' cell : shelf-Cell) → Changed old new j c c' → c'.block ≡ None → get_elem? new j ≡ Some cell
+    → cell.block ≡ None
+now_empty old new j c c' cell is none at =
+    let same : c' ≡ cell = grind only (at_new old new j c c' is, at) in
+    ap (λ (it : shelf-Cell). it.block) (sym same) ∙ none
+
+pub shelf-impl-Shelf-clear-returns-else-block-clause-empty {𝓁} : shelf-impl-Shelf-clear-returns-else-block-clause-empty-goal {𝓁}
+shelf-impl-Shelf-clear-returns-else-block-clause-empty known cell at =
+    let is = lent _ known.args.self.old.cells known.borrow-deref_mut.new known.deref_mut.result known.args.index _
+      known.get_mut-cell.ensures.value known.in-Some.is known.deref_mut.ensures.before known.deref_mut.ensures.after in
+    now_empty _ _ _ _ _ cell is (ap (λ (it : shelf-Cell). it.block) known.end-cell ∙ known.in-None-block.is)
+      (ap (λ (shelf : shelf-Shelf). get_elem? shelf.cells known.args.index) (sym known.end-self) ∙ at)
+
+pub shelf-impl-Shelf-clear-in_bounds-value {𝓁} : shelf-impl-Shelf-clear-in_bounds-value-goal {𝓁}
+shelf-impl-Shelf-clear-in_bounds-value known =
+    let old = known.args.self.old in
+    let is = lent _ old.cells known.borrow-deref_mut.new known.deref_mut.result known.args.index _ known.get_mut-cell.ensures.value
+      known.in-Some.is known.deref_mut.ensures.before known.deref_mut.ensures.after in
+    omega ((has_one old.store.slabs old.cells old.blocks old.live old.moved known.args.index known.in-Some-block.field-0 _
+      known.ranges.self-invariant.sound is.0 known.in-Some-block.is).0, ap length known.deref_mut-shared.ensures.before)
+
+pub shelf-impl-Shelf-clear-overflow_sub-cells {𝓁} : shelf-impl-Shelf-clear-overflow_sub-cells-goal {𝓁}
+shelf-impl-Shelf-clear-overflow_sub-cells known =
+    let old = known.args.self.old in
+    let is = lent _ old.cells known.borrow-deref_mut.new known.deref_mut.result known.args.index _ known.get_mut-cell.ensures.value
+      known.in-Some.is known.deref_mut.ensures.before known.deref_mut.ensures.after in
+    let at = ap (λ blocks. get_elem? blocks known.in-Some-block.field-0) (sym known.deref_mut-shared.ensures.before) ∙ known.element-value.is in
+    omega ((has_one old.store.slabs old.cells old.blocks old.live old.moved known.args.index known.in-Some-block.field-0 _
+      known.ranges.self-invariant.sound is.0 known.in-Some-block.is).1, ap cells_of at)
+
+abbrev empty : shelf-Cell
+empty = record { tag = 0; block = None }
+
+abbrev OthersRead : (old new : Slabs) (before after : Blocks) (cells cells' : Cells) (j : ℕ) → Type 0
+OthersRead old new before after cells cells' j =
+    (other : ℕ) → other ≢ j → read_cell new after (get_elem? cells' other) ≡ read_cell old before (get_elem? cells other)
+
+-- Other cells have the block still.
+one_less : (slabs : Slabs) (cells cells' : Cells) (blocks blocks' : Blocks) (bytes heap : ℕ) (j k : ℕ) (c : shelf-Cell) (s : shelf-Block)
+    → Sound slabs cells blocks bytes heap → Changed cells cells' j c empty → c.block ≡ Some k
+    → Changed blocks blocks' k s (record { place = s.place; cells = s.cells - 1 }) → 0 < s.cells - 1
+    → Sound slabs cells' blocks' bytes heap × OthersRead slabs slabs blocks blocks' cells cells' j
+one_less slabs cells cells' blocks blocks' bytes heap j k c s sound cell has block some =
+    let t : shelf-Block = record { place = s.place; cells = s.cells - 1 } in
+    let it = same_place slabs blocks blocks' k s t block.0 block.1 refl sound.out in
+    (left slabs slabs blocks blocks' cells cells' j k c empty s t bytes heap bytes heap sound cell has refl it (omega some)
+        (λ none. absurd (omega (none, some))) refl refl,
+      others_read slabs slabs blocks blocks' cells cells' j k c empty s t bytes heap sound cell it (inr refl))
+
+-- This cell was the last one, so the bytes went back.
+none_left : (old new : Slabs) (cells cells' : Cells) (blocks blocks' : Blocks) (bytes heap : ℕ) (j k : ℕ) (c : shelf-Cell) (s t : shelf-Block)
+    → Sound old cells blocks bytes heap → Changed cells cells' j c empty → c.block ≡ Some k → Changed blocks blocks' k s t
+    → t ≡ nothing → s.cells ≡ 1 → Releases old new s.place
+    → Sound new cells' blocks' (bytes - size_of s.place) (heap - heap_of s.place) × OthersRead old new blocks blocks' cells cells' j
+none_left old new cells cells' blocks blocks' bytes heap j k c s t sound cell has block gone one gives =
+    let block : Changed blocks blocks' k s nothing = subst (Changed blocks blocks' k s) gone block in
+    let it = given_back old new blocks blocks' k s nothing block.0 block.1 refl gives sound.out in
+    let size : size_of s.place ≤ bytes = omega (sound.live, live_most blocks k s block.0) in
+    let warm : heap_of s.place ≤ heap = omega (sound.moved, moved_most_of blocks k s block.0) in
+    (left old new blocks blocks' cells cells' j k c empty s nothing bytes heap _ _ sound cell has refl it (omega one) (λ _. refl)
+        (omega size) (omega warm),
+      others_read old new blocks blocks' cells cells' j k c empty s nothing bytes heap sound cell it
+        (inl (one ∙ sym (is_it k c.block has))))
+
+pub shelf-impl-Shelf-clear-overflow_sub-live {𝓁} : shelf-impl-Shelf-clear-overflow_sub-live-goal {𝓁}
+shelf-impl-Shelf-clear-overflow_sub-live known =
+    let old = known.args.self.old in
+    let at = ap (λ blocks. get_elem? blocks known.in-Some-block.field-0) (sym known.deref_mut-shared.ensures.before) ∙ known.element-value.is in
+    omega (known.len.ensures.value, ap size_of known.replace-place.ensures.value, known.ranges.self-invariant.sound.live,
+      live_most old.blocks known.in-Some-block.field-0 known.element-value.value at)
+
+pub shelf-impl-Shelf-clear-overflow_sub-moved {𝓁} : shelf-impl-Shelf-clear-overflow_sub-moved-goal {𝓁}
+shelf-impl-Shelf-clear-overflow_sub-moved known =
+    let old = known.args.self.old in
+    let at = ap (λ blocks. get_elem? blocks known.in-Some-block.field-0) (sym known.deref_mut-shared.ensures.before) ∙ known.element-value.is in
+    omega (known.moved.ensures.value, ap heap_of known.replace-place.ensures.value, known.ranges.self-invariant.sound.moved,
+      moved_most_of old.blocks known.in-Some-block.field-0 known.element-value.value at)
+
+pub shelf-impl-Shelf-clear-invariant_of-self-then-cells-gt0 {𝓁} : shelf-impl-Shelf-clear-invariant_of-self-then-cells-gt0-goal {𝓁}
+shelf-impl-Shelf-clear-invariant_of-self-then-cells-gt0 known =
+    let old = known.args.self.old in
+    let cell = cell_of _ old.cells known.borrow-deref_mut.new known.deref_mut.result known.args.index _ empty known.get_mut-cell.ensures.value
+      known.in-Some.is known.deref_mut.ensures.before known.deref_mut.ensures.after known.end-cell in
+    let block = indexed old.blocks known.borrow-deref_mut-2.new known.deref_mut-shared.result known.in-Some-block.field-0 known.element-value.value _
+      known.deref_mut-shared.ensures.before known.deref_mut-shared.ensures.after known.element-value.is
+      (known.end-value ∙ ap (set known.deref_mut-shared.result.old known.in-Some-block.field-0) known.end-shared) in
+    record {
+      sound = (one_less old.store.slabs old.cells _ old.blocks _ old.live old.moved known.args.index _ _ _ known.ranges.self-invariant.sound cell
+        known.in-Some-block.is block known.if-cells-gt0.is).0;
+      few = known.ranges.self-invariant.few;
+    }
+
+pub shelf-impl-Shelf-clear-returns-then-cells-gt0-clause-others {𝓁} : shelf-impl-Shelf-clear-returns-then-cells-gt0-clause-others-goal {𝓁}
+shelf-impl-Shelf-clear-returns-then-cells-gt0-clause-others known other apart =
+    let old = known.args.self.old in
+    let cell = cell_of _ old.cells known.borrow-deref_mut.new known.deref_mut.result known.args.index _ empty known.get_mut-cell.ensures.value
+      known.in-Some.is known.deref_mut.ensures.before known.deref_mut.ensures.after known.end-cell in
+    let block = indexed old.blocks known.borrow-deref_mut-2.new known.deref_mut-shared.result known.in-Some-block.field-0 known.element-value.value _
+      known.deref_mut-shared.ensures.before known.deref_mut-shared.ensures.after known.element-value.is
+      (known.end-value ∙ ap (set known.deref_mut-shared.result.old known.in-Some-block.field-0) known.end-shared) in
+    ap (λ (shelf : shelf-Shelf). reads shelf other) known.end-self
+      ∙ (one_less old.store.slabs old.cells _ old.blocks _ old.live old.moved known.args.index _ _ _ known.ranges.self-invariant.sound cell
+        known.in-Some-block.is block known.if-cells-gt0.is).1 other apart
+
+pub shelf-impl-Shelf-clear-returns-then-cells-gt0-clause-empty {𝓁} : shelf-impl-Shelf-clear-returns-then-cells-gt0-clause-empty-goal {𝓁}
+shelf-impl-Shelf-clear-returns-then-cells-gt0-clause-empty known it at =
+    let old = known.args.self.old in
+    let cell = cell_of _ old.cells known.borrow-deref_mut.new known.deref_mut.result known.args.index _ empty known.get_mut-cell.ensures.value
+      known.in-Some.is known.deref_mut.ensures.before known.deref_mut.ensures.after known.end-cell in
+    now_empty old.cells _ known.args.index _ empty it cell refl
+      (ap (λ (shelf : shelf-Shelf). get_elem? shelf.cells known.args.index) (sym known.end-self) ∙ at)
+
+pub shelf-impl-Shelf-clear-returns-clause-empty {𝓁} : shelf-impl-Shelf-clear-returns-clause-empty-goal {𝓁}
+shelf-impl-Shelf-clear-returns-clause-empty known it at =
+    let old = known.args.self.old in
+    let cell = cell_of _ old.cells known.borrow-deref_mut.new known.deref_mut.result known.args.index _ empty known.get_mut-cell.ensures.value
+      known.in-Some.is known.deref_mut.ensures.before known.deref_mut.ensures.after known.end-cell in
+    now_empty old.cells _ known.args.index _ empty it cell refl
+      (ap (λ (shelf : shelf-Shelf). get_elem? shelf.cells known.args.index) (sym known.end-self) ∙ at)
+
+-- It has no bytes, and no cell.
+gone : (place : shelf-Place) (cells : ℕ) → place ≡ Empty → cells - 1 ≤ 0 → record { place = place; cells = cells - 1 } ≡ nothing
+gone place cells empty none =
+    ap (λ place. record { place = place; cells = cells - 1 }) empty ∙ ap (λ cells. record { place = Empty; cells = cells }) (omega none)
+
+pub shelf-impl-Shelf-clear-invariant_of-self-2 {𝓁} : shelf-impl-Shelf-clear-invariant_of-self-2-goal {𝓁}
+shelf-impl-Shelf-clear-invariant_of-self-2 known =
+    let old = known.args.self.old in
+    let s = known.element-value.value in
+    let cell = cell_of _ old.cells known.borrow-deref_mut.new known.deref_mut.result known.args.index _ empty known.get_mut-cell.ensures.value
+      known.in-Some.is known.deref_mut.ensures.before known.deref_mut.ensures.after known.end-cell in
+    let block = indexed old.blocks known.borrow-deref_mut-2.new known.deref_mut-shared.result known.in-Some-block.field-0 s _
+      known.deref_mut-shared.ensures.before known.deref_mut-shared.ensures.after known.element-value.is
+      (known.end-value ∙ ap (set known.deref_mut-shared.result.old known.in-Some-block.field-0) known.end-shared) in
+    let some = has_one old.store.slabs old.cells old.blocks old.live old.moved known.args.index known.in-Some-block.field-0 _
+      known.ranges.self-invariant.sound cell.0 known.in-Some-block.is in
+    let gives = subst (Releases old.store.slabs known.borrow-release.new.slabs) known.replace-place.ensures.value known.release.ensures.gives in
+    let is = (none_left old.store.slabs known.borrow-release.new.slabs old.cells _ old.blocks _ old.live old.moved known.args.index _ _ s _
+      known.ranges.self-invariant.sound cell known.in-Some-block.is block
+      (gone known.borrow-replace.new s.cells known.replace-place.ensures.unnamed-2 known.if-cells-gt0.is)
+      (omega (some.1, ap cells_of block.0, known.if-cells-gt0.is)) gives).0 in
+    let live = known.len.ensures.value ∙ ap size_of known.replace-place.ensures.value in
+    let moved = known.moved.ensures.value ∙ ap heap_of known.replace-place.ensures.value in
+    let bounds = known.release.ensures.bounds in
+    record {
+      sound = subst (λ n. Sound known.borrow-release.new.slabs known.borrow-deref_mut.new known.borrow-deref_mut-2.new (old.live - n) (old.moved - known.moved.result))
+        (sym live) (subst (λ n. Sound known.borrow-release.new.slabs known.borrow-deref_mut.new known.borrow-deref_mut-2.new (old.live - size_of s.place) (old.moved - n)) (sym moved) is);
+      few = subst (λ room. 2 * (old.moved - known.moved.result) ≤ room)
+        (ap (λ size. size * old.store.limit) (sym bounds.0) ∙ ap (λ limit. known.borrow-release.new.size * limit) (sym bounds.1))
+        (omega known.ranges.self-invariant.few);
+    }
+
+pub shelf-impl-Shelf-clear-returns-clause-others {𝓁} : shelf-impl-Shelf-clear-returns-clause-others-goal {𝓁}
+shelf-impl-Shelf-clear-returns-clause-others known other apart =
+    let old = known.args.self.old in
+    let s = known.element-value.value in
+    let cell = cell_of _ old.cells known.borrow-deref_mut.new known.deref_mut.result known.args.index _ empty known.get_mut-cell.ensures.value
+      known.in-Some.is known.deref_mut.ensures.before known.deref_mut.ensures.after known.end-cell in
+    let block = indexed old.blocks known.borrow-deref_mut-2.new known.deref_mut-shared.result known.in-Some-block.field-0 s _
+      known.deref_mut-shared.ensures.before known.deref_mut-shared.ensures.after known.element-value.is
+      (known.end-value ∙ ap (set known.deref_mut-shared.result.old known.in-Some-block.field-0) known.end-shared) in
+    let some = has_one old.store.slabs old.cells old.blocks old.live old.moved known.args.index known.in-Some-block.field-0 _
+      known.ranges.self-invariant.sound cell.0 known.in-Some-block.is in
+    let gives = subst (Releases old.store.slabs known.borrow-release.new.slabs) known.replace-place.ensures.value known.release.ensures.gives in
+    ap (λ (shelf : shelf-Shelf). reads shelf other) known.end-self
+      ∙ (none_left old.store.slabs known.borrow-release.new.slabs old.cells _ old.blocks _ old.live old.moved known.args.index _ _ s _
+        known.ranges.self-invariant.sound cell known.in-Some-block.is block
+        (gone known.borrow-replace.new s.cells known.replace-place.ensures.unnamed-2 known.if-cells-gt0.is)
+        (omega (some.1, ap cells_of block.0, known.if-cells-gt0.is)) gives).1 other apart
 
 -- ---- One more reader
 
-abbrev Sliced : Slabs → Slabs → store-SliceRef → Option store-SliceRef → Type 0
-Sliced old new piece (Some part) =
-    Follows old [ part ] new × (content new part ≡ take piece.len (drop 0 (content old piece)))
-Sliced old new _ None = new ≡ old
+pub shelf-impl-Shelf-share-invariant_of-self-then-is_some {𝓁} : shelf-impl-Shelf-share-invariant_of-self-then-is_some-goal {𝓁}
+shelf-impl-Shelf-share-invariant_of-self-then-is_some known =
+    let old = known.args.self.old in
+    let is = lent _ old.cells known.borrow-deref_mut.new known.deref_mut.result known.args.to _ known.get_mut-target.ensures.value
+      known.in-Some-get_mut.is known.deref_mut.ensures.before known.deref_mut.ensures.after in
+    record {
+      sound = subst (λ cells. Sound old.store.slabs cells old.blocks old.live old.moved) (sym (kept old.cells _ _ _ _ is known.end-target))
+        known.ranges.self-invariant.sound;
+      few = known.ranges.self-invariant.few;
+    }
 
-in_front : (slabs : Slabs) (cells : List shelf-Cell) (from : ℕ) (source : shelf-Cell) (piece : store-SliceRef)
-    → get_elem? cells from ≡ Some source → source.piece ≡ Some piece → AllOut slabs cells → Held slabs piece
-in_front slabs cells from source piece at is out =
-    (subst (λ it. All (Held slabs) (held it)) is (of_cell (Held slabs) cells from source at out.2)).0
+pub shelf-impl-Shelf-share-returns-then-is_some-clause-others {𝓁} : shelf-impl-Shelf-share-returns-then-is_some-clause-others-goal {𝓁}
+shelf-impl-Shelf-share-returns-then-is_some-clause-others known other _ =
+    let old = known.args.self.old in
+    let is = lent _ old.cells known.borrow-deref_mut.new known.deref_mut.result known.args.to _ known.get_mut-target.ensures.value
+      known.in-Some-get_mut.is known.deref_mut.ensures.before known.deref_mut.ensures.after in
+    ap (λ (shelf : shelf-Shelf). reads shelf other) known.end-self
+      ∙ ap (λ cells. read_cell old.store.slabs old.blocks (get_elem? cells other)) (kept old.cells _ _ _ _ is known.end-target)
 
-same_bytes : (old new : Slabs) (piece part : store-SliceRef) → Sliced old new piece (Some part) → content new part ≡ content old piece
-same_bytes old new piece part it = it.1 ∙ go (get_elem? old piece.slab)
-  where
-    go : (slab : Option store-Slab) → take piece.len (drop 0 (cut piece slab)) ≡ cut piece slab
-    go None = grind
-    go (Some slab) = cut_again piece.len piece.offset slab.bytes
+pub shelf-impl-Shelf-share-in_bounds-value {𝓁} : shelf-impl-Shelf-share-in_bounds-value-goal {𝓁}
+shelf-impl-Shelf-share-in_bounds-value known =
+    let old = known.args.self.old in
+    let at : get_elem? old.cells known.args.from ≡ Some known.in-Some.field-0.now = grind in
+    omega ((has_one old.store.slabs old.cells old.blocks old.live old.moved known.args.from known.in-Some-block.field-0 _
+      known.ranges.self-invariant.sound at known.in-Some-block.is).0, ap length known.deref_mut-2.ensures.before)
 
-pub shelf-impl-Shelf-share-invariant_of-self {𝓁} : shelf-impl-Shelf-share-invariant_of-self-goal {𝓁}
-shelf-impl-Shelf-share-invariant_of-self known =
-    let at : get_elem? known.args.self.old.cells known.args.from ≡ Some known.in-Some.field-0.now = grind in
-    let out = known.ranges.self-invariant.accounted in
-    let front = in_front known.args.self.old.store.slabs known.args.self.old.cells known.args.from known.in-Some.field-0.now
-        known.in-Some-piece.field-0 at known.in-Some-piece.is out in
-    let same : known.borrow-slice.new ≡ known.args.self.old.store = grind only (known.slice-piece.ensures.keeps front, known.in-None-slice.is) in
-    record { accounted = subst (λ (it : store-StreamSlab). AllOut it.slabs known.args.self.old.cells) (sym same) out }
+no_block : (block : Option ℕ) (some : Bool) → some ≡ elim block [ Some _ ↦ true | None ↦ false ] → some ≡ false → block ≡ None
+no_block None _ _ _ = refl
+no_block (Some _) _ is none = absurd (grind only (is, none))
 
-pub shelf-impl-Shelf-share-returns-else-slice-clause-others {𝓁} : shelf-impl-Shelf-share-returns-else-slice-clause-others-goal {𝓁}
-shelf-impl-Shelf-share-returns-else-slice-clause-others known other apart =
-    let at : get_elem? known.args.self.old.cells known.args.from ≡ Some known.in-Some.field-0.now = grind in
-    let out = known.ranges.self-invariant.accounted in
-    let front = in_front known.args.self.old.store.slabs known.args.self.old.cells known.args.from known.in-Some.field-0.now
-        known.in-Some-piece.field-0 at known.in-Some-piece.is out in
-    let same : known.borrow-slice.new ≡ known.args.self.old.store = grind only (known.slice-piece.ensures.keeps front, known.in-None-slice.is) in
-    rw (known.end-self, same) refl
+pub shelf-impl-Shelf-share-overflow_add-cells {𝓁} : shelf-impl-Shelf-share-overflow_add-cells-goal {𝓁}
+shelf-impl-Shelf-share-overflow_add-cells known =
+    let old = known.args.self.old in
+    let k = known.in-Some-block.field-0 in
+    let is = lent _ old.cells known.borrow-deref_mut.new known.deref_mut.result known.args.to _ known.get_mut-target.ensures.value
+      known.in-Some-get_mut.is known.deref_mut.ensures.before known.deref_mut.ensures.after in
+    let at = ap (λ blocks. get_elem? blocks k) (sym known.deref_mut-2.ensures.before) ∙ known.element-value.is in
+    omega (room_for_one old.cells known.args.to k _ is.0 (no_block _ _ known.is_some.ensures.value known.if-is_some.is),
+      known.ranges.self-invariant.sound.shared k, ap cells_of at, ap length known.deref_mut.ensures.before, known.deref_mut.range-length)
 
-abbrev Slices : store-StreamSlab → store-StreamSlab → store-SliceRef → ℕ → Option store-SliceRef → Type 0
-Slices old new piece len (Some part) =
-    Follows old.slabs [ part ] new.slabs × (content new.slabs part ≡ take len (drop 0 (content old.slabs piece)))
-Slices old new _ _ None = new ≡ old
+-- One cell more has the block.
+one_more : (slabs : Slabs) (cells cells' : Cells) (blocks blocks' : Blocks) (bytes heap : ℕ) (j k tag : ℕ) (c : shelf-Cell) (s : shelf-Block)
+    → Sound slabs cells blocks bytes heap → Changed cells cells' j c (record { tag = tag; block = Some k }) → c.block ≡ None
+    → Changed blocks blocks' k s (record { place = s.place; cells = s.cells + 1 })
+    → Sound slabs cells' blocks' bytes heap × OthersRead slabs slabs blocks blocks' cells cells' j
+      × (read_cell slabs blocks' (get_elem? cells' j) ≡ read_block slabs blocks tag (Some k))
+one_more slabs cells cells' blocks blocks' bytes heap j k tag c s sound cell none block =
+    let c' : shelf-Cell = record { tag = tag; block = Some k } in
+    let t : shelf-Block = record { place = s.place; cells = s.cells + 1 } in
+    let it = same_place slabs blocks blocks' k s t block.0 block.1 refl sound.out in
+    (joined slabs slabs blocks blocks' cells cells' j k c c' s t bytes heap bytes heap sound cell none refl it refl refl refl,
+      others_read slabs slabs blocks blocks' cells cells' j k c c' s t bytes heap sound cell it (inr refl),
+      ap (read_cell slabs blocks') (at_new cells cells' j c c' cell)
+        ∙ ap (λ block. tagged tag (bytes_in slabs block)) (at_it slabs slabs blocks blocks' k s t it)
+        ∙ sym (ap (λ block. tagged tag (bytes_in slabs block)) block.0))
 
-sliced : (old new : store-StreamSlab) (cells : List shelf-Cell) (from : ℕ) (source : shelf-Cell) (piece part : store-SliceRef)
-    (len : ℕ) (result : Option store-SliceRef) → get_elem? cells from ≡ Some source → source.piece ≡ Some piece → len ≡ piece.len
-    → result ≡ Some part → AllOut old.slabs cells → (Held old.slabs piece → Slices old new piece len result)
-    → Sliced old.slabs new.slabs piece (Some part)
-sliced old new cells from source piece part len result at is length found out gives =
-    subst (λ len. Slices old new piece len (Some part)) length
-      (subst (Slices old new piece len) found (gives (in_front old.slabs cells from source piece at is out)))
-
-pub shelf-impl-Shelf-share-place-requires-clause-held {𝓁} : shelf-impl-Shelf-share-place-requires-clause-held-goal {𝓁}
-shelf-impl-Shelf-share-place-requires-clause-held known =
-    let at : get_elem? known.args.self.old.cells known.args.from ≡ Some known.in-Some.field-0.now = grind in
-    (added_out _ _ known.args.self.old.cells (Some known.in-Some-slice.field-0) (sliced known.args.self.old.store known.borrow-slice.new known.args.self.old.cells known.args.from known.in-Some.field-0.now
-        known.in-Some-piece.field-0 known.in-Some-slice.field-0 _ _ at known.in-Some-piece.is known.len-2.ensures.value
-        known.in-Some-slice.is known.ranges.self-invariant.accounted known.slice-piece.ensures.keeps).0 known.ranges.self-invariant.accounted).0
+pub shelf-impl-Shelf-share-invariant_of-self-2 {𝓁} : shelf-impl-Shelf-share-invariant_of-self-2-goal {𝓁}
+shelf-impl-Shelf-share-invariant_of-self-2 known =
+    let old = known.args.self.old in
+    let cell = cell_of _ old.cells known.borrow-deref_mut.new known.deref_mut.result known.args.to _ _ known.get_mut-target.ensures.value
+      known.in-Some-get_mut.is known.deref_mut.ensures.before known.deref_mut.ensures.after known.end-target in
+    let block = indexed old.blocks known.borrow-deref_mut-2.new known.deref_mut-2.result known.in-Some-block.field-0 known.element-value.value _
+      known.deref_mut-2.ensures.before known.deref_mut-2.ensures.after known.element-value.is known.end-value in
+    let is = one_more old.store.slabs old.cells _ old.blocks _ old.live old.moved known.args.to _ known.args.tag _ _ known.ranges.self-invariant.sound cell
+      (no_block _ _ known.is_some.ensures.value known.if-is_some.is) block in
+    record {
+      sound = is.0;
+      few = known.ranges.self-invariant.few;
+    }
 
 pub shelf-impl-Shelf-share-returns-clause-others {𝓁} : shelf-impl-Shelf-share-returns-clause-others-goal {𝓁}
 shelf-impl-Shelf-share-returns-clause-others known other apart =
-    let at : get_elem? known.args.self.old.cells known.args.from ≡ Some known.in-Some.field-0.now = grind in
-    let still =
-      (added_out _ _ known.args.self.old.cells (Some known.in-Some-slice.field-0) (sliced known.args.self.old.store known.borrow-slice.new known.args.self.old.cells known.args.from known.in-Some.field-0.now
-        known.in-Some-piece.field-0 known.in-Some-slice.field-0 _ _ at known.in-Some-piece.is known.len-2.ensures.value
-        known.in-Some-slice.is known.ranges.self-invariant.accounted known.slice-piece.ensures.keeps).0
-        known.ranges.self-invariant.accounted).1 in
-    rw known.end-self (known.place.ensures.others other apart ∙ reads_moved _ _ known.args.self.old.cells still other)
+    let old = known.args.self.old in
+    let cell = cell_of _ old.cells known.borrow-deref_mut.new known.deref_mut.result known.args.to _ _ known.get_mut-target.ensures.value
+      known.in-Some-get_mut.is known.deref_mut.ensures.before known.deref_mut.ensures.after known.end-target in
+    let block = indexed old.blocks known.borrow-deref_mut-2.new known.deref_mut-2.result known.in-Some-block.field-0 known.element-value.value _
+      known.deref_mut-2.ensures.before known.deref_mut-2.ensures.after known.element-value.is known.end-value in
+    let is = one_more old.store.slabs old.cells _ old.blocks _ old.live old.moved known.args.to _ known.args.tag _ _ known.ranges.self-invariant.sound cell
+      (no_block _ _ known.is_some.ensures.value known.if-is_some.is) block in
+    ap (λ (shelf : shelf-Shelf). reads shelf other) known.end-self ∙ is.1 other apart
+
+-- What a cell reads has its tag.
+same_tag : (tag : ℕ) (bytes : Option (List ℕ)) (it : ℕ × List ℕ) → tagged tag bytes ≡ Some it → it.0 ≡ tag
+same_tag tag None it is = absurd (grind only is)
+same_tag tag (Some bytes) it is = let same : (tag, bytes) ≡ it = grind only is in ap (λ (it : ℕ × List ℕ). it.0) (sym same)
 
 pub shelf-impl-Shelf-share-returns-clause-shares {𝓁} : shelf-impl-Shelf-share-returns-clause-shares-goal {𝓁}
 shelf-impl-Shelf-share-returns-clause-shares known _ =
-    let at : get_elem? known.args.self.old.cells known.args.from ≡ Some known.in-Some.field-0.now = grind in
-    let is = sliced known.args.self.old.store known.borrow-slice.new known.args.self.old.cells known.args.from known.in-Some.field-0.now
-        known.in-Some-piece.field-0 known.in-Some-slice.field-0 _ _ at known.in-Some-piece.is known.len-2.ensures.value
-        known.in-Some-slice.is known.ranges.self-invariant.accounted known.slice-piece.ensures.keeps in
-    let old = known.args.self.old.store.slabs in
-    let bytes = same_bytes old _ _ _ is in
-    let from : reads old known.args.self.old.cells known.args.from ≡ Some (known.args.tag, content old known.in-Some-piece.field-0) =
-      ap (read_at old) at ∙ ap (read_piece old known.in-Some.field-0.now.tag) known.in-Some-piece.is
-        ∙ ap (λ tag. Some (tag, content old known.in-Some-piece.field-0)) known.if-tag-tag.is in
-    (rw known.end-self (known.place.ensures.here ∙ ap (λ bytes. Some (known.args.tag, bytes)) bytes ∙ sym from),
-      λ found there. grind only (from, there))
+    let old = known.args.self.old in
+    let cell = cell_of _ old.cells known.borrow-deref_mut.new known.deref_mut.result known.args.to _ _ known.get_mut-target.ensures.value
+      known.in-Some-get_mut.is known.deref_mut.ensures.before known.deref_mut.ensures.after known.end-target in
+    let block = indexed old.blocks known.borrow-deref_mut-2.new known.deref_mut-2.result known.in-Some-block.field-0 known.element-value.value _
+      known.deref_mut-2.ensures.before known.deref_mut-2.ensures.after known.element-value.is known.end-value in
+    let is = one_more old.store.slabs old.cells _ old.blocks _ old.live old.moved known.args.to _ known.args.tag _ _ known.ranges.self-invariant.sound cell
+      (no_block _ _ known.is_some.ensures.value known.if-is_some.is) block in
+    let at : get_elem? old.cells known.args.from ≡ Some known.in-Some.field-0.now = grind in
+    let from : reads old known.args.from ≡ read_block old.store.slabs old.blocks known.args.tag (Some known.in-Some-block.field-0) =
+      ap (read_cell old.store.slabs old.blocks) at
+        ∙ ap (read_block old.store.slabs old.blocks known.in-Some.field-0.now.tag) known.in-Some-block.is
+        ∙ ap (λ tag. read_block old.store.slabs old.blocks tag (Some known.in-Some-block.field-0)) known.if-tag-tag.is in
+    (ap (λ (shelf : shelf-Shelf). reads shelf known.args.to) known.end-self ∙ is.2 ∙ sym from,
+      λ bytes there. same_tag known.args.tag _ bytes (sym from ∙ there))
+
+-- ---- Moving
+
+-- A block's piece is out, so the store has its bytes.
+is_out : (slabs : Slabs) (blocks : Blocks) (k : ℕ) (block : shelf-Block) (piece : store-SliceRef) → AllOut slabs blocks
+    → get_elem? blocks k ≡ Some block → block.place ≡ Slab piece → Held slabs piece
+is_out slabs blocks k block piece out at is =
+    (subst (λ place. All (Held slabs) (held place)) is (of_block (Held slabs) blocks k block at out.2)).0
+
+pub shelf-impl-Shelf-move_up_to-blocks-preserved-3 {𝓁} : shelf-impl-Shelf-move_up_to-blocks-preserved-3-goal {𝓁}
+shelf-impl-Shelf-move_up_to-blocks-preserved-3 known =
+    let at = ap (λ blocks. get_elem? blocks known.blocks.index) (sym known.deref-piece.ensures.value) ∙ known.element-value.is in
+    let out = is_out known.blocks.self-store.slabs known.blocks.self-blocks known.blocks.index known.element-value.value known.in-Slab.field-0
+      known.blocks.invariant.whole.0.out at known.in-Slab.is in
+    absurd (subst (λ got. elim got [
+      | Some bytes ↦ bytes.now ≡ content known.blocks.self-store.slabs known.in-Slab.field-0
+      | None ↦ Held known.blocks.self-store.slabs known.in-Slab.field-0 → ⊥
+      ]) known.in-None.is known.get-bytes.ensures.value out)
+
+abbrev Whole : shelf-Shelf → Type 0
+Whole shelf = Sound shelf.store.slabs shelf.cells shelf.blocks shelf.live shelf.moved × (2 * shelf.moved ≤ shelf.store.size * shelf.store.limit)
+
+same_slab : (blocks : Blocks) (k : ℕ) (one other : shelf-Block) (piece : store-SliceRef) → get_elem? blocks k ≡ Some one
+    → get_elem? blocks k ≡ Some other → one.place ≡ Slab piece → other.place ≡ Slab piece
+same_slab blocks k one other piece at also is =
+    let same : one ≡ other = grind only (at, also) in
+    ap (λ (it : shelf-Block). it.place) (sym same) ∙ is
+
+room_same : (first now new : store-StreamSlab) → SameBounds first now → SameBounds now new → SameBounds first new
+room_same first now new one two = (two.0 ∙ one.0, two.1 ∙ one.1)
+
+-- One more group moved.
+move_on : (first now new : shelf-Shelf) (k : ℕ) (piece : store-SliceRef) (s : shelf-Block) (own : List ℕ)
+    → 2 * first.live ≤ first.store.size * first.store.limit → Whole now → Moves first now
+    → new.cells ≡ now.cells → new.live ≡ now.live → new.moved ≡ now.moved + length own
+    → Changed now.blocks new.blocks k s (record { place = Heap own; cells = s.cells }) → s.place ≡ Slab piece
+    → own ≡ content now.store.slabs piece → length own ≡ piece.len → Releases now.store.slabs new.store.slabs s.place
+    → SameBounds now.store new.store → Whole new × Moves first new
+move_on first now new k piece s own few whole moves cells live_same moved_now changed is copied all gives bounds =
+    let it = carried now.store.slabs new.store.slabs now.cells now.blocks new.blocks now.live now.moved k piece s own whole.0 changed is copied all gives in
+    let counted = still_counted now.blocks k piece s own changed.0 is all in
+    let room = room_same first.store now.store new.store moves.bounds bounds in
+    let as_much : new.store.size * new.store.limit ≡ first.store.size * first.store.limit =
+      ap (λ size. size * new.store.limit) room.0 ∙ ap (λ limit. first.store.size * limit) room.1 in
+    let sound : Sound new.store.slabs new.cells new.blocks new.live new.moved =
+      subst (λ cells. Sound new.store.slabs cells new.blocks new.live new.moved) (sym cells)
+        (subst (λ n. Sound new.store.slabs now.cells new.blocks n new.moved) (sym live_same)
+          (subst (λ n. Sound new.store.slabs now.cells new.blocks now.live n) (sym moved_now) it.0)) in
+    ((sound, omega (as_much, few, moves.live, whole.0.live, whole.0.moved, counted, moved_now)),
+      record {
+        reads = λ index.
+          ap (λ cells. read_cell new.store.slabs new.blocks (get_elem? cells index)) cells
+            ∙ it.1 (get_elem? now.cells index) ∙ moves.reads index;
+        cells = cells ∙ moves.cells;
+        blocks = ap length changed.1 ∙ length-set now.blocks k _ ∙ moves.blocks;
+        live = live_same ∙ moves.live;
+        bounds = room;
+      })
+
+pub shelf-impl-Shelf-move_up_to-overflow_add-moved {𝓁} : shelf-impl-Shelf-move_up_to-overflow_add-moved-goal {𝓁}
+shelf-impl-Shelf-move_up_to-overflow_add-moved known =
+    let at = ap (λ blocks. get_elem? blocks known.blocks.index) (sym known.deref-piece.ensures.value) ∙ known.element-value.is in
+    let own = known.borrow-try_extend_from_copies.new in
+    let copied : own ≡ known.in-Some.field-0.now = grind in
+    let sound = known.blocks.invariant.whole.0 in
+    omega (still_counted known.blocks.self-blocks known.blocks.index known.in-Slab.field-0 _ own at known.in-Slab.is
+      (ap length copied ∙ known.get-bytes.ensures.all _ known.in-Some.is), sound.live, sound.moved, known.len-3.ensures.value, known.ranges.self-live)
+
+pub shelf-impl-Shelf-move_up_to-invariant_of-self-then-in_use-enough {𝓁} : shelf-impl-Shelf-move_up_to-invariant_of-self-then-in_use-enough-goal {𝓁}
+shelf-impl-Shelf-move_up_to-invariant_of-self-then-in_use-enough known =
+    let now = known.blocks.invariant.whole in
+    let k = known.blocks.index in
+    let s = known.element-value-2.value in
+    let own = known.borrow-try_extend_from_copies.new in
+    let at = ap (λ blocks. get_elem? blocks k) (sym known.deref-piece.ensures.value) ∙ known.element-value.is in
+    let changed = indexed known.blocks.self-blocks known.borrow-deref_mut.new known.deref_mut.result k s (record { place = Heap own; cells = s.cells })
+      known.deref_mut.ensures.before known.deref_mut.ensures.after known.element-value-2.is
+      (known.end-value ∙ ap (λ place. set known.deref_mut.result.old k (record { place = place; cells = s.cells })) known.replace-place.ensures.unnamed-2) in
+    let is : s.place ≡ Slab known.in-Slab.field-0 = same_slab known.blocks.self-blocks k _ s known.in-Slab.field-0 at changed.0 known.in-Slab.is in
+    let gives = subst (Releases known.blocks.self-store.slabs known.borrow-release.new.slabs) known.replace-place.ensures.value known.release.ensures.gives in
+    let copied : own ≡ known.in-Some.field-0.now = grind in
+    let step = move_on known.args.self.old (record { store = known.blocks.self-store; cells = known.args.self.old.cells; blocks = known.blocks.self-blocks; free = known.args.self.old.free; live = known.args.self.old.live; moved = known.blocks.self-moved; })
+      (record { store = known.borrow-release.new; cells = known.args.self.old.cells; blocks = known.borrow-deref_mut.new; free = known.args.self.old.free; live = known.args.self.old.live; moved = known.blocks.self-moved + known.len-3.result; })
+      k known.in-Slab.field-0 s own known.requires.few now known.blocks.invariant.moves refl refl
+      (ap (λ n. known.blocks.self-moved + n) known.len-3.ensures.value) changed is
+      (copied ∙ subst (λ got. elim got [
+        | Some bytes ↦ bytes.now ≡ content known.blocks.self-store.slabs known.in-Slab.field-0
+        | None ↦ Held known.blocks.self-store.slabs known.in-Slab.field-0 → ⊥
+        ]) known.in-Some.is known.get-bytes.ensures.value)
+      (ap length copied ∙ known.get-bytes.ensures.all _ known.in-Some.is) gives known.release.ensures.bounds in
+    record { sound = step.0.0; few = step.0.1; }
+
+pub shelf-impl-Shelf-move_up_to-returns-then-in_use-enough-clause-moves {𝓁} : shelf-impl-Shelf-move_up_to-returns-then-in_use-enough-clause-moves-goal {𝓁}
+shelf-impl-Shelf-move_up_to-returns-then-in_use-enough-clause-moves known =
+    let now = known.blocks.invariant.whole in
+    let k = known.blocks.index in
+    let s = known.element-value-2.value in
+    let own = known.borrow-try_extend_from_copies.new in
+    let at = ap (λ blocks. get_elem? blocks k) (sym known.deref-piece.ensures.value) ∙ known.element-value.is in
+    let changed = indexed known.blocks.self-blocks known.borrow-deref_mut.new known.deref_mut.result k s (record { place = Heap own; cells = s.cells })
+      known.deref_mut.ensures.before known.deref_mut.ensures.after known.element-value-2.is
+      (known.end-value ∙ ap (λ place. set known.deref_mut.result.old k (record { place = place; cells = s.cells })) known.replace-place.ensures.unnamed-2) in
+    let is : s.place ≡ Slab known.in-Slab.field-0 = same_slab known.blocks.self-blocks k _ s known.in-Slab.field-0 at changed.0 known.in-Slab.is in
+    let gives = subst (Releases known.blocks.self-store.slabs known.borrow-release.new.slabs) known.replace-place.ensures.value known.release.ensures.gives in
+    let copied : own ≡ known.in-Some.field-0.now = grind in
+    let step = move_on known.args.self.old (record { store = known.blocks.self-store; cells = known.args.self.old.cells; blocks = known.blocks.self-blocks; free = known.args.self.old.free; live = known.args.self.old.live; moved = known.blocks.self-moved; })
+      (record { store = known.borrow-release.new; cells = known.args.self.old.cells; blocks = known.borrow-deref_mut.new; free = known.args.self.old.free; live = known.args.self.old.live; moved = known.blocks.self-moved + known.len-3.result; })
+      k known.in-Slab.field-0 s own known.requires.few now known.blocks.invariant.moves refl refl
+      (ap (λ n. known.blocks.self-moved + n) known.len-3.ensures.value) changed is
+      (copied ∙ subst (λ got. elim got [
+        | Some bytes ↦ bytes.now ≡ content known.blocks.self-store.slabs known.in-Slab.field-0
+        | None ↦ Held known.blocks.self-store.slabs known.in-Slab.field-0 → ⊥
+        ]) known.in-Some.is known.get-bytes.ensures.value)
+      (ap length copied ∙ known.get-bytes.ensures.all _ known.in-Some.is) gives known.release.ensures.bounds in
+    subst (Moves known.args.self.old) (sym known.end-self) step.1
+
+pub shelf-impl-Shelf-move_up_to-blocks-preserved-4 {𝓁} : shelf-impl-Shelf-move_up_to-blocks-preserved-4-goal {𝓁}
+shelf-impl-Shelf-move_up_to-blocks-preserved-4 known =
+    let now = known.blocks.invariant.whole in
+    let k = known.blocks.index in
+    let s = known.element-value-2.value in
+    let own = known.borrow-try_extend_from_copies.new in
+    let at = ap (λ blocks. get_elem? blocks k) (sym known.deref-piece.ensures.value) ∙ known.element-value.is in
+    let changed = indexed known.blocks.self-blocks known.borrow-deref_mut.new known.deref_mut.result k s (record { place = Heap own; cells = s.cells })
+      known.deref_mut.ensures.before known.deref_mut.ensures.after known.element-value-2.is
+      (known.end-value ∙ ap (λ place. set known.deref_mut.result.old k (record { place = place; cells = s.cells })) known.replace-place.ensures.unnamed-2) in
+    let is : s.place ≡ Slab known.in-Slab.field-0 = same_slab known.blocks.self-blocks k _ s known.in-Slab.field-0 at changed.0 known.in-Slab.is in
+    let gives = subst (Releases known.blocks.self-store.slabs known.borrow-release.new.slabs) known.replace-place.ensures.value known.release.ensures.gives in
+    let copied : own ≡ known.in-Some.field-0.now = grind in
+    let step = move_on known.args.self.old (record { store = known.blocks.self-store; cells = known.args.self.old.cells; blocks = known.blocks.self-blocks; free = known.args.self.old.free; live = known.args.self.old.live; moved = known.blocks.self-moved; })
+      (record { store = known.borrow-release.new; cells = known.args.self.old.cells; blocks = known.borrow-deref_mut.new; free = known.args.self.old.free; live = known.args.self.old.live; moved = known.blocks.self-moved + known.len-3.result; })
+      k known.in-Slab.field-0 s own known.requires.few now known.blocks.invariant.moves refl refl
+      (ap (λ n. known.blocks.self-moved + n) known.len-3.ensures.value) changed is
+      (copied ∙ subst (λ got. elim got [
+        | Some bytes ↦ bytes.now ≡ content known.blocks.self-store.slabs known.in-Slab.field-0
+        | None ↦ Held known.blocks.self-store.slabs known.in-Slab.field-0 → ⊥
+        ]) known.in-Some.is known.get-bytes.ensures.value)
+      (ap length copied ∙ known.get-bytes.ensures.all _ known.in-Some.is) gives known.release.ensures.bounds in
+    let next : (k + 1) % address_space known.target ≡ k + 1 =
+      mod-eq_of_lt (omega (known.blocks-test.is, known.len.range)) in
+    record {
+      whole = step.0;
+      moves = step.1;
+      larger = subst (λ n. LargerThan known.args.size n known.borrow-deref_mut.new) (sym next)
+        (larger_on known.args.size k known.blocks.self-blocks known.borrow-deref_mut.new s _ changed _ known.blocks.invariant.larger);
+    }
+
+pub shelf-impl-Shelf-move_up_to-returns-clause-all {𝓁} : shelf-impl-Shelf-move_up_to-returns-clause-all-goal {𝓁}
+shelf-impl-Shelf-move_up_to-returns-clause-all known _ widest =
+    let whole = known.blocks.invariant.whole in
+    let moves = known.blocks.invariant.moves in
+    let last : known.blocks.index ≡ length known.blocks.self-blocks =
+      omega (known.blocks-test.is, known.blocks.is-between, known.len.ensures.value, moves.blocks) in
+    let larger : LargerThan 4294967295 (length known.blocks.self-blocks) known.blocks.self-blocks =
+      subst (λ size. LargerThan size (length known.blocks.self-blocks) known.blocks.self-blocks) widest
+        (subst (λ n. LargerThan known.args.size n known.blocks.self-blocks) last known.blocks.invariant.larger) in
+    ap (λ (shelf : shelf-Shelf). shelf.store.in_use) known.end-self ∙ known.ranges-blocks.self-store-invariant.counted
+      ∙ all_moved known.blocks.self-store.slabs known.blocks.self-blocks whole.0.out larger
+
+-- ---- Making room
+
+pub shelf-impl-Shelf-make_room-returns-clause-room {𝓁} : shelf-impl-Shelf-make_room-returns-clause-room-goal {𝓁}
+shelf-impl-Shelf-make_room-returns-clause-room known had some _ =
+    let new = known.args.self.new in
+    let limit : new.store.limit ≡ known.args.self.old.store.limit =
+      known.move_up_to-3.ensures.moves.bounds.1 ∙ known.move_up_to-2.ensures.moves.bounds.1 ∙ known.move_up_to.ensures.moves.bounds.1 in
+    elim known.match-move_up_to-3.branch [
+      | inr way ↦ absurd (grind only (had, way.value-is))
+      | inl way ↦ elim way.in-Enough-move_up_to-2.is [
+        | inl enough ↦
+          let few : new.store.in_use ≤ known.enough.result = known.move_up_to-3.ensures.enough enough.is in
+          omega (few, limit, some, known.enough.is, known.min-in_use.ensures.value, known.div_ceil.ensures.value, known.limit-2.ensures.value)
+        | inr all ↦
+          omega (known.move_up_to-3.ensures.all all.is refl, limit, some)
+        ]
+      ]
+
+-- ---- Storing
+
+-- The store refused, and no cell sees that.
+refused : (old : shelf-Shelf) (store : store-StreamSlab) → Whole old → Follows old.store.slabs [] store.slabs → SameBounds old.store store
+    → Whole (record old { store = store }) × ((index : ℕ) → reads (record old { store = store }) index ≡ reads old index)
+refused old store whole added bounds =
+    let out = none_out old.store.slabs store.slabs old.blocks added whole.0.out in
+    let as_much : store.size * store.limit ≡ old.store.size * old.store.limit =
+      ap (λ size. size * store.limit) bounds.0 ∙ ap (λ limit. old.store.size * limit) bounds.1 in
+    ((record { out = out.0; shared = whole.0.shared; unread = whole.0.unread; live = whole.0.live; moved = whole.0.moved; },
+        omega (whole.1, as_much)),
+      λ index. cell_if old.store.slabs store.slabs old.blocks old.blocks (get_elem? old.cells index)
+        (λ _ k _ _. all_still old.store.slabs store.slabs old.blocks out.1 k))
+
+-- What the store says.
+abbrev Appends : Slabs → Slabs → List ℕ → Option store-SliceRef → Type 0
+Appends old new bytes None = Follows old [] new
+Appends old new bytes (Some piece) = Follows old [ piece ] new × (content new piece ≡ bytes)
+
+pub shelf-impl-Shelf-put-invariant_of-self {𝓁} : shelf-impl-Shelf-put-invariant_of-self-goal {𝓁}
+shelf-impl-Shelf-put-invariant_of-self known =
+    let old = known.borrow-clear.new in
+    let inv = known.ranges-returned-self.self-invariant in
+    let it = refused old known.borrow-append_whole.new (inv.sound, inv.few)
+      (subst (Appends old.store.slabs known.borrow-append_whole.new.slabs known.args.bytes.now) known.in-None-append_whole.is known.append_whole.ensures.value)
+      known.append_whole.ensures.bounds in
+    record { sound = it.0.0; few = it.0.1; }
+
+pub shelf-impl-Shelf-put-invariant_of-self-in-None {𝓁} : shelf-impl-Shelf-put-invariant_of-self-in-None-goal {𝓁}
+shelf-impl-Shelf-put-invariant_of-self-in-None known =
+    let old = known.borrow-make_room.new in
+    let inv = known.ranges-returned-self-2.self-invariant in
+    let it = refused old known.borrow-append_whole-in-None.new (inv.sound, inv.few)
+      (subst (Appends old.store.slabs known.borrow-append_whole-in-None.new.slabs known.args.bytes.now) known.in-None-append_whole-2.is
+        known.append_whole-in-None.ensures.value)
+      known.append_whole-in-None.ensures.bounds in
+    record { sound = it.0.0; few = it.0.1; }
+
+pub shelf-impl-Shelf-put-returns-in-None-clause-others {𝓁} : shelf-impl-Shelf-put-returns-in-None-clause-others-goal {𝓁}
+shelf-impl-Shelf-put-returns-in-None-clause-others known other apart =
+    let cleared = known.borrow-clear.new in
+    let first = known.ranges-returned-self.self-invariant in
+    let one = refused cleared known.borrow-append_whole.new (first.sound, first.few)
+      (subst (Appends cleared.store.slabs known.borrow-append_whole.new.slabs known.args.bytes.now) known.in-None-append_whole.is known.append_whole.ensures.value)
+      known.append_whole.ensures.bounds in
+    let old = known.borrow-make_room.new in
+    let inv = known.ranges-returned-self-2.self-invariant in
+    let two = refused old known.borrow-append_whole-in-None.new (inv.sound, inv.few)
+      (subst (Appends old.store.slabs known.borrow-append_whole-in-None.new.slabs known.args.bytes.now) known.in-None-append_whole-2.is
+        known.append_whole-in-None.ensures.value)
+      known.append_whole-in-None.ensures.bounds in
+    ap (λ (shelf : shelf-Shelf). reads shelf other) known.end-self ∙ two.1 other ∙ known.make_room-had_memory.ensures.reads other ∙ one.1 other
+      ∙ known.clear.ensures.others other apart
+
+below : (size limit : ℕ) → size < 2 ^ 32 → limit < 2 ^ 32 → size * limit < 2 ^ 64
+below size limit small few =
+    let one : size * limit ≤ size * 2 ^ 32 = mul-le-mul_left size (omega few) in
+    omega (one, small)
+
+pub shelf-impl-Shelf-put-returns-else-checked_add-clause-full {𝓁} : shelf-impl-Shelf-put-returns-else-checked_add-clause-full-goal {𝓁}
+shelf-impl-Shelf-put-returns-else-checked_add-clause-full known _ =
+    let old = known.args.self.old in
+    let new = known.borrow-clear.new in
+    let bounds = known.clear.ensures.bounds in
+    let fits : length known.args.bytes.now ≤ new.store.size = grind only (known.fits.ensures.value, known.if-not-fits.is, known.len-2.ensures.value) in
+    let much : 2 ^ 64 ≤ new.live + length known.args.bytes.now = grind in
+    let as_much : new.store.size * new.store.limit ≡ old.store.size * old.store.limit =
+      ap (λ size. size * new.store.limit) bounds.0 ∙ ap (λ limit. old.store.size * limit) bounds.1 in
+    inr (omega (below new.store.size new.store.limit known.fits.ensures.narrow.0 known.fits.ensures.narrow.1, known.fits.ensures.narrow.0, fits, much, as_much,
+      known.clear.ensures.live, known.ranges.self-invariant.sound.live))
+
+pub shelf-impl-Shelf-put-in_bounds-value {𝓁} : shelf-impl-Shelf-put-in_bounds-value-goal {𝓁}
+shelf-impl-Shelf-put-in_bounds-value known =
+    omega (at_bound known.borrow-vacant.new known.vacant-block.result known.vacant-block.ensures.here, ap length known.deref_mut.ensures.before)
+
+-- The store took the group, in place of nothing, and until then no cell saw a change.
+abbrev Took : (old self : shelf-Shelf) → store-SliceRef → List ℕ → Type 0
+Took old self piece bytes =
+    (before : Slabs) × Follows before [ piece ] self.store.slabs × (content self.store.slabs piece ≡ bytes) × (piece.len ≡ length bytes)
+    × Sound before self.cells self.blocks self.live self.moved × (2 * self.moved ≤ self.store.size * self.store.limit)
+    × (self.cells ≡ old.cells) × (self.live ≡ old.live)
+    × ((index : ℕ) → read_cell before self.blocks (get_elem? self.cells index) ≡ reads old index)
+
+took : (old now : shelf-Shelf) (store : store-StreamSlab) (got : Option store-SliceRef) (piece : store-SliceRef) (bytes : List ℕ)
+    → Whole now → Appends now.store.slabs store.slabs bytes got → got ≡ Some piece → ((piece : store-SliceRef) → got ≡ Some piece → piece.len ≡ length bytes)
+    → SameBounds now.store store → now.cells ≡ old.cells → now.live ≡ old.live → ((index : ℕ) → reads now index ≡ reads old index)
+    → Took old (record now { store = store }) piece bytes
+took old now store got piece bytes whole added is all bounds cells live same =
+    let it = subst (Appends now.store.slabs store.slabs bytes) is added in
+    let as_much : store.size * store.limit ≡ now.store.size * now.store.limit =
+      ap (λ size. size * store.limit) bounds.0 ∙ ap (λ limit. now.store.size * limit) bounds.1 in
+    (now.store.slabs, it.0, it.1, all piece is, whole.0, omega (whole.1, as_much), cells, live, same)
+
+-- And what `put` makes of that.
+abbrev Holds : (old self new : shelf-Shelf) (index tag : ℕ) → List ℕ → Type 0
+Holds old self new index tag bytes =
+    Whole new × (reads new index ≡ Some (tag, bytes)) × ((other : ℕ) → other ≢ index → reads new other ≡ reads old other)
+
+put_there : (old self new : shelf-Shelf) (index tag k : ℕ) (piece : store-SliceRef) (bytes : List ℕ) (grown : Blocks) (c : shelf-Cell)
+    → Took old self piece bytes → Grown self.blocks grown → get_elem? grown k ≡ Some nothing
+    → Changed self.cells new.cells index c (record { tag = tag; block = Some k })
+    → ((cell : shelf-Cell) → get_elem? old.cells index ≡ Some cell → cell.block ≡ None)
+    → new.blocks ≡ set grown k (record { place = Slab piece; cells = 1 })
+    → new.store ≡ self.store → new.live ≡ old.live + length bytes → new.moved ≡ self.moved → Holds old self new index tag bytes
+put_there old self new index tag k piece bytes grown c it grows at cell empties is store live moved =
+    let none = empties c (ap (λ cells. get_elem? cells index) (sym it.6) ∙ cell.0) in
+    let done = stored it.0 self.store.slabs self.cells new.cells self.blocks grown new.blocks self.live self.moved index k tag c piece
+        it.4 it.1 grows at cell none is in
+    let slabs = ap (λ (it : store-StreamSlab). it.slabs) store in
+    let more : self.live + piece.len ≡ new.live = omega (it.7, it.3, live) in
+    let sound : Sound new.store.slabs new.cells new.blocks new.live new.moved =
+      subst (λ slabs. Sound slabs new.cells new.blocks new.live new.moved) (sym slabs)
+        (subst (λ n. Sound self.store.slabs new.cells new.blocks n new.moved) more
+          (subst (λ n. Sound self.store.slabs new.cells new.blocks (self.live + piece.len) n) (sym moved) done.0)) in
+    let as_much : new.store.size * new.store.limit ≡ self.store.size * self.store.limit =
+      ap (λ (it : store-StreamSlab). it.size * it.limit) store in
+    ((sound, omega (it.5, as_much, moved)),
+      ap (λ slabs. read_cell slabs new.blocks (get_elem? new.cells index)) slabs ∙ done.2 ∙ ap (λ bytes. Some (tag, bytes)) it.2,
+      λ other apart. ap (λ slabs. read_cell slabs new.blocks (get_elem? new.cells other)) slabs ∙ done.1 other apart ∙ it.8 other)
+
+pub shelf-impl-Shelf-put-invariant_of-self-2 {𝓁} : shelf-impl-Shelf-put-invariant_of-self-2-goal {𝓁}
+shelf-impl-Shelf-put-invariant_of-self-2 known =
+    let old = known.borrow-clear.new in
+    let self = known.match-append_whole.self in
+    let first = known.ranges-returned-self.self-invariant in
+    let it : Took old self known.match-append_whole.piece known.args.bytes.now = elim known.match-append_whole.branch [
+      | inl way ↦
+        subst (λ self. Took old self known.match-append_whole.piece known.args.bytes.now) (sym way.self-is)
+          (subst (λ piece. Took old (record old { store = known.borrow-append_whole.new }) piece known.args.bytes.now) (sym way.piece-is)
+            (took old old known.borrow-append_whole.new known.append_whole.result way.in-Some-append_whole.field-0 known.args.bytes.now (first.sound, first.few)
+              known.append_whole.ensures.value way.in-Some-append_whole.is known.append_whole.ensures.all known.append_whole.ensures.bounds refl refl (λ _. refl)))
+      | inr way ↦
+        let room = way.borrow-make_room.new in
+        let inv = way.ranges-returned-self-2.self-invariant in
+        let one = refused old known.borrow-append_whole.new (first.sound, first.few)
+          (subst (Appends old.store.slabs known.borrow-append_whole.new.slabs known.args.bytes.now) way.in-None-append_whole.is known.append_whole.ensures.value)
+          known.append_whole.ensures.bounds in
+        subst (λ self. Took old self known.match-append_whole.piece known.args.bytes.now) (sym way.self-is)
+          (subst (λ piece. Took old (record room { store = way.borrow-append_whole-in-None.new }) piece known.args.bytes.now) (sym way.piece-is)
+            (took old room way.borrow-append_whole-in-None.new way.append_whole-in-None.result way.in-Some-append_whole-2.field-0 known.args.bytes.now
+              (inv.sound, inv.few) way.append_whole-in-None.ensures.value way.in-Some-append_whole-2.is way.append_whole-in-None.ensures.all
+              way.append_whole-in-None.ensures.bounds way.make_room-had_memory.ensures.cells way.make_room-had_memory.ensures.live
+              (λ index. way.make_room-had_memory.ensures.reads index ∙ one.1 index)))
+      ] in
+    let cell = indexed self.cells known.borrow-deref_mut-2.new known.deref_mut-2.result known.args.index known.element-value-2.value _
+      known.deref_mut-2.ensures.before known.deref_mut-2.ensures.after known.element-value-2.is known.end-value-2 in
+    let block = indexed known.borrow-vacant.new known.borrow-deref_mut.new known.deref_mut.result known.vacant-block.result known.element-value.value _
+      known.deref_mut.ensures.before known.deref_mut.ensures.after known.element-value.is known.end-value in
+    let live : known.in-Some.field-0 ≡ old.live + length known.args.bytes.now = grind in
+    let holds = put_there old self
+      (record { store = self.store; cells = known.borrow-deref_mut-2.new; blocks = known.borrow-deref_mut.new; free = known.borrow-vacant-2.new; live = known.in-Some.field-0; moved = self.moved; })
+      known.args.index known.args.tag known.vacant-block.result known.match-append_whole.piece known.args.bytes.now known.borrow-vacant.new _ it
+      known.vacant-block.ensures.blocks known.vacant-block.ensures.here cell known.clear.ensures.empty block.1 refl live refl in
+    record { sound = holds.0.0; few = holds.0.1; }
+
+pub shelf-impl-Shelf-put-returns-clause-wrote {𝓁} : shelf-impl-Shelf-put-returns-clause-wrote-goal {𝓁}
+shelf-impl-Shelf-put-returns-clause-wrote known _ =
+    let old = known.borrow-clear.new in
+    let self = known.match-append_whole.self in
+    let first = known.ranges-returned-self.self-invariant in
+    let it : Took old self known.match-append_whole.piece known.args.bytes.now = elim known.match-append_whole.branch [
+      | inl way ↦
+        subst (λ self. Took old self known.match-append_whole.piece known.args.bytes.now) (sym way.self-is)
+          (subst (λ piece. Took old (record old { store = known.borrow-append_whole.new }) piece known.args.bytes.now) (sym way.piece-is)
+            (took old old known.borrow-append_whole.new known.append_whole.result way.in-Some-append_whole.field-0 known.args.bytes.now (first.sound, first.few)
+              known.append_whole.ensures.value way.in-Some-append_whole.is known.append_whole.ensures.all known.append_whole.ensures.bounds refl refl (λ _. refl)))
+      | inr way ↦
+        let room = way.borrow-make_room.new in
+        let inv = way.ranges-returned-self-2.self-invariant in
+        let one = refused old known.borrow-append_whole.new (first.sound, first.few)
+          (subst (Appends old.store.slabs known.borrow-append_whole.new.slabs known.args.bytes.now) way.in-None-append_whole.is known.append_whole.ensures.value)
+          known.append_whole.ensures.bounds in
+        subst (λ self. Took old self known.match-append_whole.piece known.args.bytes.now) (sym way.self-is)
+          (subst (λ piece. Took old (record room { store = way.borrow-append_whole-in-None.new }) piece known.args.bytes.now) (sym way.piece-is)
+            (took old room way.borrow-append_whole-in-None.new way.append_whole-in-None.result way.in-Some-append_whole-2.field-0 known.args.bytes.now
+              (inv.sound, inv.few) way.append_whole-in-None.ensures.value way.in-Some-append_whole-2.is way.append_whole-in-None.ensures.all
+              way.append_whole-in-None.ensures.bounds way.make_room-had_memory.ensures.cells way.make_room-had_memory.ensures.live
+              (λ index. way.make_room-had_memory.ensures.reads index ∙ one.1 index)))
+      ] in
+    let cell = indexed self.cells known.borrow-deref_mut-2.new known.deref_mut-2.result known.args.index known.element-value-2.value _
+      known.deref_mut-2.ensures.before known.deref_mut-2.ensures.after known.element-value-2.is known.end-value-2 in
+    let block = indexed known.borrow-vacant.new known.borrow-deref_mut.new known.deref_mut.result known.vacant-block.result known.element-value.value _
+      known.deref_mut.ensures.before known.deref_mut.ensures.after known.element-value.is known.end-value in
+    let live : known.in-Some.field-0 ≡ old.live + length known.args.bytes.now = grind in
+    let holds = put_there old self
+      (record { store = self.store; cells = known.borrow-deref_mut-2.new; blocks = known.borrow-deref_mut.new; free = known.borrow-vacant-2.new; live = known.in-Some.field-0; moved = self.moved; })
+      known.args.index known.args.tag known.vacant-block.result known.match-append_whole.piece known.args.bytes.now known.borrow-vacant.new _ it
+      known.vacant-block.ensures.blocks known.vacant-block.ensures.here cell known.clear.ensures.empty block.1 refl live refl in
+    ap (λ (shelf : shelf-Shelf). reads shelf known.args.index) known.end-self ∙ holds.1
+
+pub shelf-impl-Shelf-put-returns-clause-others {𝓁} : shelf-impl-Shelf-put-returns-clause-others-goal {𝓁}
+shelf-impl-Shelf-put-returns-clause-others known other apart =
+    let old = known.borrow-clear.new in
+    let self = known.match-append_whole.self in
+    let first = known.ranges-returned-self.self-invariant in
+    let it : Took old self known.match-append_whole.piece known.args.bytes.now = elim known.match-append_whole.branch [
+      | inl way ↦
+        subst (λ self. Took old self known.match-append_whole.piece known.args.bytes.now) (sym way.self-is)
+          (subst (λ piece. Took old (record old { store = known.borrow-append_whole.new }) piece known.args.bytes.now) (sym way.piece-is)
+            (took old old known.borrow-append_whole.new known.append_whole.result way.in-Some-append_whole.field-0 known.args.bytes.now (first.sound, first.few)
+              known.append_whole.ensures.value way.in-Some-append_whole.is known.append_whole.ensures.all known.append_whole.ensures.bounds refl refl (λ _. refl)))
+      | inr way ↦
+        let room = way.borrow-make_room.new in
+        let inv = way.ranges-returned-self-2.self-invariant in
+        let one = refused old known.borrow-append_whole.new (first.sound, first.few)
+          (subst (Appends old.store.slabs known.borrow-append_whole.new.slabs known.args.bytes.now) way.in-None-append_whole.is known.append_whole.ensures.value)
+          known.append_whole.ensures.bounds in
+        subst (λ self. Took old self known.match-append_whole.piece known.args.bytes.now) (sym way.self-is)
+          (subst (λ piece. Took old (record room { store = way.borrow-append_whole-in-None.new }) piece known.args.bytes.now) (sym way.piece-is)
+            (took old room way.borrow-append_whole-in-None.new way.append_whole-in-None.result way.in-Some-append_whole-2.field-0 known.args.bytes.now
+              (inv.sound, inv.few) way.append_whole-in-None.ensures.value way.in-Some-append_whole-2.is way.append_whole-in-None.ensures.all
+              way.append_whole-in-None.ensures.bounds way.make_room-had_memory.ensures.cells way.make_room-had_memory.ensures.live
+              (λ index. way.make_room-had_memory.ensures.reads index ∙ one.1 index)))
+      ] in
+    let cell = indexed self.cells known.borrow-deref_mut-2.new known.deref_mut-2.result known.args.index known.element-value-2.value _
+      known.deref_mut-2.ensures.before known.deref_mut-2.ensures.after known.element-value-2.is known.end-value-2 in
+    let block = indexed known.borrow-vacant.new known.borrow-deref_mut.new known.deref_mut.result known.vacant-block.result known.element-value.value _
+      known.deref_mut.ensures.before known.deref_mut.ensures.after known.element-value.is known.end-value in
+    let live : known.in-Some.field-0 ≡ old.live + length known.args.bytes.now = grind in
+    let holds = put_there old self
+      (record { store = self.store; cells = known.borrow-deref_mut-2.new; blocks = known.borrow-deref_mut.new; free = known.borrow-vacant-2.new; live = known.in-Some.field-0; moved = self.moved; })
+      known.args.index known.args.tag known.vacant-block.result known.match-append_whole.piece known.args.bytes.now known.borrow-vacant.new _ it
+      known.vacant-block.ensures.blocks known.vacant-block.ensures.here cell known.clear.ensures.empty block.1 refl live refl in
+    ap (λ (shelf : shelf-Shelf). reads shelf other) known.end-self ∙ holds.2 other apart ∙ known.clear.ensures.others other apart

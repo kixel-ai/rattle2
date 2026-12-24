@@ -810,6 +810,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mir2llvm"
+version = "0.0.0"
+dependencies = [
+ "mir2llvm",
+ "mir2rs",
+ "rattle-ir",
+ "tempfile",
+ "toml",
+]
+
+[[package]]
 name = "mir2rs"
 version = "0.0.0"
 dependencies = [
@@ -991,6 +1002,8 @@ dependencies = [
  "kio",
  "rand",
  "rand_pcg",
+ "snek",
+ "snek_ledger",
 ]
 
 [[package]]
@@ -1680,6 +1693,13 @@ version = "0.0.0"
 dependencies = [
  "bytes",
  "loom",
+]
+
+[[package]]
+name = "snek_ledger"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
 ]
 
 [[package]]

@@ -38,12 +38,14 @@ pub enum MuxError {
     Undrained,
     /// The boxes are larger than their sizes or offsets can say.
     TooLarge,
+    /// A run of audio starts no later than one that was written.
+    Rewound,
     /// The frames' sizes don't add up to the payload's.
     Payload,
 }
 
 impl MuxError {
-    pub(crate) fn of(error: WriteError) -> MuxError {
+    pub fn of(error: WriteError) -> MuxError {
         match error {
             WriteError::TimeOverflow => MuxError::TimeOverflow,
             WriteError::Duration(error) => MuxError::Duration(error),
@@ -53,22 +55,22 @@ impl MuxError {
     }
 }
 
-pub(crate) fn time(value: u64, scale: Timescale) -> Result<Timestamp, MuxError> {
+pub fn time(value: u64, scale: Timescale) -> Result<Timestamp, MuxError> {
     Timestamp::new(value, scale).ok_or(MuxError::TooLate)
 }
 
 /// The nearest tick.
-pub(crate) fn ticks(it: Timestamp, scale: Timescale) -> Result<u64, MuxError> {
+pub fn ticks(it: Timestamp, scale: Timescale) -> Result<u64, MuxError> {
     it.ticks(scale).ok_or(MuxError::TimeOverflow)
 }
 
 /// The ticks of a duration, which has to be a whole number of them.
-pub(crate) fn exact(it: Timestamp, scale: Timescale) -> Result<u32, MuxError> {
+pub fn exact(it: Timestamp, scale: Timescale) -> Result<u32, MuxError> {
     it.exact_ticks(scale).map_err(MuxError::Duration)
 }
 
 /// Whether one time is before another. If they are the same in different scales, the coarser one is.
-pub(crate) fn is_before(one: Timestamp, two: Timestamp) -> bool {
+pub fn is_before(one: Timestamp, two: Timestamp) -> bool {
     let (left, right) = (one.scale().units(), two.scale().units());
     if left == right {
         return one.value() < two.value();
@@ -77,46 +79,46 @@ pub(crate) fn is_before(one: Timestamp, two: Timestamp) -> bool {
     if first == second { left < right } else { first < second }
 }
 
-pub(crate) fn later(one: Timestamp, two: Timestamp) -> Timestamp {
+pub fn later(one: Timestamp, two: Timestamp) -> Timestamp {
     if is_before(one, two) { two } else { one }
 }
 
-pub(crate) fn earlier(one: Timestamp, two: Timestamp) -> Timestamp {
+pub fn earlier(one: Timestamp, two: Timestamp) -> Timestamp {
     if is_before(two, one) { two } else { one }
 }
 
 /// Whole nanoseconds, rounded down.
-pub(crate) fn nanos(it: Timestamp) -> u128 {
+pub fn nanos(it: Timestamp) -> u128 {
     it.value() as u128 * 1_000_000_000 / it.scale().units() as u128
 }
 
 /// From one time's nearest tick to another's, if that is any.
-pub(crate) fn gap(start: Timestamp, end: Timestamp, scale: Timescale) -> Result<Option<Timestamp>, MuxError> {
+pub fn gap(start: Timestamp, end: Timestamp, scale: Timescale) -> Result<Option<Timestamp>, MuxError> {
     let start = ticks(start, scale)?;
     let end = ticks(end, scale)?;
     if end <= start { Ok(None) } else { Ok(Some(time(end - start, scale)?)) }
 }
 
 /// A cadence in ticks, if it is within a nanosecond of a whole number of them.
-fn rounded_ticks(cadence: u64, scale: Timescale) -> Option<u64> {
+fn rounded_ticks(cadence: u128, scale: Timescale) -> Option<u64> {
     let units = scale.units() as u128;
-    let scaled = cadence as u128 * units;
-    let rounded = (scaled + 500_000_000) / 1_000_000_000;
-    let exact = rounded * 1_000_000_000;
+    let scaled = cadence.checked_mul(units)?;
+    let rounded = scaled.checked_add(500_000_000)? / 1_000_000_000;
+    let exact = rounded.checked_mul(1_000_000_000)?;
     let off = if scaled < exact { exact - scaled } else { scaled - exact };
     if off > units { None } else { u64::try_from(rounded).ok() }
 }
 
 /// How long a sample lasts that nothing else times, where `cadence` is in nanoseconds.
-pub(crate) fn fallback(cadence: u64, scale: Timescale) -> Option<Timestamp> {
+pub fn fallback(cadence: u128, scale: Timescale) -> Option<Timestamp> {
     match rounded_ticks(cadence, scale) {
         Some(ticks) => Timestamp::new(ticks, scale),
-        None => Timestamp::new(cadence, Timescale::new(1_000_000_000)?),
+        None => Timestamp::new(u64::try_from(cadence).ok()?, Timescale::new(1_000_000_000)?),
     }
 }
 
 /// A duration that isn't 0.
-pub(crate) fn some_time(duration: Option<Timestamp>) -> Option<Timestamp> {
+pub fn some_time(duration: Option<Timestamp>) -> Option<Timestamp> {
     match duration {
         Some(it) if it.value() != 0 => Some(it),
         _ => None,
@@ -125,7 +127,7 @@ pub(crate) fn some_time(duration: Option<Timestamp>) -> Option<Timestamp> {
 
 impl Frame {
     /// The duration that it has, or its codec's.
-    pub(crate) fn own_duration(self) -> Option<Timestamp> {
+    pub fn own_duration(self) -> Option<Timestamp> {
         match self.duration {
             Some(it) => some_time(Some(it)),
             None => self.codec,
@@ -133,7 +135,7 @@ impl Frame {
     }
 
     /// Cuts the duration that it has where the content ends.
-    pub(crate) fn cap(self, end: Timestamp, scale: Timescale) -> Result<Frame, MuxError>
+    pub fn cap(self, end: Timestamp, scale: Timescale) -> Result<Frame, MuxError>
         ensures { (it : _) → result ≡ Ok it → it.size ≡ self.size }
     {
         let Some(duration) = self.duration else { return Ok(self) };
@@ -144,7 +146,7 @@ impl Frame {
     }
 
     /// The ticks that its duration adds to the decode time.
-    pub(crate) fn span(self, scale: Timescale) -> Result<u32, MuxError> {
+    pub fn span(self, scale: Timescale) -> Result<u32, MuxError> {
         match self.duration {
             Some(it) => exact(it, scale),
             None => Ok(0),
@@ -154,7 +156,7 @@ impl Frame {
 
 /// How a frame with a decode time is timed.
 #[derive(Clone, Copy, Drop)]
-pub(crate) struct Tail {
+pub struct Tail {
     /// From the last picture of the group to where the content ends, for a group's last frame.
     pub room: Option<u64>,
     /// The least step between the group's pictures.
@@ -163,13 +165,13 @@ pub(crate) struct Tail {
 
 /// How long a frame lasts that decodes at `cursor`: its own duration, or until `next` decodes. The last frame of a group
 /// lasts as `tail` or the catalog's cadence says, but never past `next`.
-pub(crate) fn time_frame(
+pub fn time_frame(
     frame: Frame,
     next: Option<Frame>,
     cursor: u64,
     tail: Tail,
     scale: Timescale,
-    cadence: u64,
+    cadence: u128,
 ) -> Result<Timestamp, MuxError> {
     if let Some(it) = some_time(frame.duration) {
         return Ok(it);
@@ -204,23 +206,38 @@ fn tail(frames: &[Frame], end: u64) -> Option<u64> {
 }
 
 /// From one tick to a later one.
-pub(crate) fn tail_room(last: u64, end: u64) -> Option<u64> {
+pub fn tail_room(last: u64, end: u64) -> Option<u64> {
     if last < end { Some(end - last) } else { None }
 }
 
-/// Times the frames of a group whose clock gave them decode times. `end` is where the content ends, if this group is the last.
-pub(crate) fn time_group(
+/// Gives each frame that has no duration its codec's.
+pub fn time_by_codec(frames: &mut Vec<Frame>)
+    ensures { specs.sizes frames.new ≡ specs.sizes frames.old }
+{
+    let mut at = 0;
+    'frames: while at < frames.len() {
+        let frame = frames[at];
+        frames[at] = Frame { duration: frame.duration.or(frame.codec), ..frame };
+        at += 1;
+    }
+}
+
+/// Times the frames of a group whose clock gave them decode times. It decodes from `base`, or from its first frame's decode
+/// time. `end` is where the content ends, if this group is the last.
+pub fn time_group(
     frames: &mut Vec<Frame>,
     group: Group,
+    base: Option<u64>,
     successor: Option<Frame>,
     end: Option<u64>,
     scale: Timescale,
-    cadence: u64,
+    cadence: u128,
 ) -> Result<(), MuxError>
     ensures { specs.sizes frames.new ≡ specs.sizes frames.old }
 {
     let Some(first) = frames.get(group.start) else { return Err(MuxError::TimeOverflow) };
-    let mut cursor = first.decode.ok_or(MuxError::TimeOverflow)?;
+    let decode = first.decode.ok_or(MuxError::TimeOverflow)?;
+    let mut cursor = base.unwrap_or(decode);
     let room = match end {
         Some(end) => match frames.get(group.start..group.end) {
             Some(own) => tail(own, end),
@@ -242,7 +259,7 @@ pub(crate) fn time_group(
 
 /// Which frames are of one group, and the least step between its pictures.
 #[derive(Clone, Copy, Drop)]
-pub(crate) struct Group {
+pub struct Group {
     pub start: usize,
     pub end: usize,
     pub cadence: Option<u64>,
@@ -258,7 +275,7 @@ pub enum Run {
 }
 
 /// Whether frames are shown in the order that they decode. A successor in the next group says nothing.
-fn is_monotonic(frames: &Vec<Frame>, successor: Option<Frame>) -> bool {
+pub fn is_monotonic(frames: &Vec<Frame>, successor: Option<Frame>) -> bool {
     let mut last: Option<Timestamp> = None;
     'frames: for it in frames.iter() {
         if let Some(last) = last {
@@ -275,10 +292,10 @@ fn is_monotonic(frames: &Vec<Frame>, successor: Option<Frame>) -> bool {
 }
 
 /// Times each frame that has no duration by the next one of its group, or else by the cadence.
-pub(crate) fn infer(
+pub fn infer(
     frames: &mut Vec<Frame>,
     successor: Option<Frame>,
-    cadence: u64,
+    cadence: u128,
     scale: Timescale,
     run: Run,
 ) -> Result<(), MuxError>
@@ -311,7 +328,7 @@ pub(crate) fn infer(
 }
 
 /// Cuts the durations so that all frames decode before `end`, with one tick or more for each.
-pub(crate) fn cap_segment_end(frames: &mut Vec<Frame>, base: u64, end: u64, scale: Timescale) -> Result<(), MuxError>
+pub fn cap_segment_end(frames: &mut Vec<Frame>, base: u64, end: u64, scale: Timescale) -> Result<(), MuxError>
     ensures { specs.sizes frames.new ≡ specs.sizes frames.old }
 {
     let mut ticks = end.saturating_sub(base).max(frames.len() as u64);

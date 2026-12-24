@@ -982,6 +982,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_mux_fmp4"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "mp4-atom"
 version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1130,6 +1137,7 @@ version = "0.0.0"
 dependencies = [
  "moq-mux",
  "moq_mux_core",
+ "moq_mux_fmp4",
  "rand",
  "rand_pcg",
 ]

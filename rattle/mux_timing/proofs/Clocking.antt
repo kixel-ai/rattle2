@@ -1,0 +1,40 @@
+-- Each frame goes on in the order that it came.
+from RattleGenerated.Prelude use ThisTarget
+mod Clocking ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use
+    None, Ok, Some, [], drop, eqb, false, inl, inr, length, refl, true, ℕ, ◌++◌, ◌<◌, ◌<ℤ◌, ◌≡◌, ◌≤ℤ◌, pos, ◌∷◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto
+use Rattle.mux_timing.crate.needs as needs
+from Rattle.mux_timing.specs use held_sizes, holds
+from Rattle.mux_timing.specs.Lemmas.Sizes use head_of, holds_append, last_of, no_last
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub clock-impl-GroupClock-pop-returns-clause-some {𝓁} : needs.clock-impl-GroupClock-pop-returns-clause-some-goal {𝓁}
+clock-impl-GroupClock-pop-returns-clause-some known it is =
+    let first = known.in-Some-pop_front.field-0 in
+    let kept : (known.match-earliest.self.held ≡ known.args.self.old.held) × (known.match-earliest.self.last ≡ known.args.self.old.last) =
+      grind (auto, known.match-earliest.branch) in
+    let split : known.match-earliest.self.held ≡ first ∷ known.borrow-pop_front.new =
+      head_of _ first (sym known.pop_front-it.ensures.first ∙ known.in-Some-pop_front.is) ∙ ap (λ l. first ∷ l) (sym known.pop_front-it.ensures.rest) in
+    let same : it ≡ record { frame = first.frame; decode = known.if-leading-eq0.decode; slot = first.slot; } = grind_qf only is in
+    (first, sym kept.0 ∙ split ∙ ap (λ s. first ∷ s.held) (sym known.end-self), ap (λ r. r.frame) (sym same),
+     subst (λ r. r.decode ≤ℤ pos r.slot) (sym same) known.if-slot-decode.is,
+     (λ last was. subst (λ r. last <ℤ r.decode) (sym same) (elim known.after-match-last.branch [
+        inl way ↦ subst (λ n. n <ℤ known.if-leading-eq0.decode) (grind_qf only (way.in-Some-last.is, kept.1, was)) way.if-decode-last.is
+        | inr way ↦ absurd (grind_qf only (way.in-None-last.is, kept.1, was))
+      ])),
+     ap (λ s. s.last) known.end-self ∙ ap (λ r. Some r.decode) (sym same))
+
+pub clock-impl-Clock-time_newest-returns-else-pop_back {𝓁} : needs.clock-impl-Clock-time_newest-returns-else-pop_back-goal {𝓁}
+clock-impl-Clock-time_newest-returns-else-pop_back known =
+    ap held_sizes known.end-self ∙ ap holds (known.pop_back-it.ensures.rest
+      ∙ no_last known.args.self.old.group.held (sym known.pop_back-it.ensures.last ∙ known.in-None.is))
+
+pub clock-impl-Clock-time_newest-returns {𝓁} : needs.clock-impl-Clock-time_newest-returns-goal {𝓁}
+clock-impl-Clock-time_newest-returns known =
+    let was = last_of known.args.self.old.group.held known.in-Some.field-0 (sym known.pop_back-it.ensures.last ∙ known.in-Some.is) in
+    let split : holds known.args.self.old.group.held ≡ holds known.borrow-pop_back.new ++ [ known.in-Some.field-0.frame.size ] =
+      ap holds was ∙ holds_append _ [ known.in-Some.field-0 ]
+        ∙ ap (λ l. holds l ++ [ known.in-Some.field-0.frame.size ]) (sym known.pop_back-it.ensures.rest) in
+    ap held_sizes known.end-self ∙ ap holds known.push_back.ensures.value ∙ holds_append known.borrow-pop_back.new _ ∙ sym split

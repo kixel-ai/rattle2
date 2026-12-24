@@ -4,9 +4,9 @@ from native.List use length
 from RattleGenerated.Prelude use eqb, true
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.moq_mux_core.specs.Lemmas.Stamped use subst_both
-from Rattle.moq_mux_fmp4.specs use Closed, Cut, IsPart, Kept, open_sizes, pending, queued_sizes, timing_sizes
-from Rattle.moq_mux_fmp4.types use muxer-Muxer as Muxer, parts-Part as Part, parts-Parts as Parts, parts-Queued as Queued, parts-Sample as Sample
-from Rattle.moq_mux_fmp4.specs.Lemmas.Sizes use open_append
+from Rattle.mux_cut.specs use Closed, Cut, IsPart, Kept, open_sizes, pending, queued_sizes, timing_sizes
+from Rattle.mux_cut.types use muxer-Muxer as Muxer, parts-Part as Part, parts-Parts as Parts, parts-Queued as Queued, parts-Sample as Sample
+from Rattle.mux_cut.specs.Lemmas.Sizes use open_append
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌

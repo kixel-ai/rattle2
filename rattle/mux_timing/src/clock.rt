@@ -4,7 +4,7 @@
 //! apart, up to the group's first picture.
 
 use crate::timing::{ticks, time, Frame, MuxError};
-use moq_mux_core::time::Timescale;
+use moq_mux_core::time::{Timescale, Timestamp};
 use std::collections::VecDeque;
 
 /// Where the frames ahead of a group's first picture may decode.
@@ -269,6 +269,18 @@ impl Clock {
         Clock { group, shift: Some(depth as i128) }
     }
 
+    /// The clock of a track that is written from its start: its first decode time becomes 0 or more.
+    pub fn whole(depth: u8) -> Clock
+        ensures { result.group.held ≡ [] }
+    {
+        Clock { group: GroupClock::new(depth), shift: None }
+    }
+
+    /// The least step between the pictures that were released of this group and the one before.
+    pub fn cadence(&self) -> Option<u64> {
+        self.group.slot_step.or(self.group.prior_step)
+    }
+
     /// The least step between the pictures of the group that ended.
     pub fn finish_cadence(&mut self) -> Option<u64>
         ensures { self.new.group.held ≡ self.old.group.held }
@@ -284,12 +296,29 @@ impl Clock {
         self.group = group.next(depth);
     }
 
+    /// Keeps the frames ahead of the group's first picture behind this tick, where what is written ends.
+    pub fn keep_behind(&mut self, end: u64)
+        ensures { self.new.group.held ≡ self.old.group.held }
+    {
+        self.group.floor = Some(Floor::At((end as i128).saturating_sub(self.shift.unwrap_or(0))));
+    }
+
     /// The newest frame that waits.
     pub fn newest(&self) -> Option<Frame> {
         match self.group.held.back() {
             Some(it) => Some(it.frame),
             None => None,
         }
+    }
+
+    /// Gives the newest frame that waits a duration, unless it has one. False if none waits.
+    pub fn time_newest(&mut self, duration: Timestamp) -> bool
+        ensures { specs.held_sizes self.new ≡ specs.held_sizes self.old }
+    {
+        let Some(it) = self.group.held.pop_back() else { return false };
+        let frame = Frame { duration: it.frame.duration.or(Some(duration)), ..it.frame };
+        self.group.held.push_back(Held { frame, ..it });
+        true
     }
 
     /// Takes a frame, and releases those that it times.

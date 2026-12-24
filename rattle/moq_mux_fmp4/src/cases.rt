@@ -1,0 +1,304 @@
+//! Writes the same frames in every way, and gives all that comes out.
+//!
+//! `parity/mux` compiles this file as Rust, with moq-mux behind `writer`. So the two run the same steps, and their answers have to
+//! be the same bytes.
+
+use crate::writer as api;
+
+/// Bytes that say what to do.
+#[derive(Clone, Copy)]
+struct Script<'a> {
+    rest: &'a [u8],
+}
+
+impl<'a> Script<'a> {
+    /// 0 at the end.
+    fn byte(&mut self) -> u8 {
+        let Some((first, rest)) = self.rest.split_first() else {
+            return 0;
+        };
+        self.rest = rest;
+        *first
+    }
+
+    /// Mostly small or at an edge, where mistakes are.
+    fn number(&mut self) -> u64 {
+        let byte = self.byte();
+        let small = (byte / 8) as u64;
+        match byte % 8 {
+            0 | 1 => small,
+            2 => (small + 1) * 1000,
+            3 => u64::MAX - small,
+            4 => (1_u64 << 61) - small,
+            5 => (1_u64 << (self.byte() % 64)).wrapping_sub(small % 3),
+            6 => (self.byte() as u64) * 256 + self.byte() as u64,
+            _ => {
+                let mut number: u64 = 0;
+                for _ in 0..8 {
+                    number = number.wrapping_mul(256).wrapping_add(self.byte() as u64);
+                }
+                number
+            }
+        }
+    }
+
+    fn scale(&mut self) -> u64 {
+        match self.byte() % 16 {
+            0 | 1 | 2 => 90_000,
+            3 | 4 | 5 => 1000,
+            6 | 7 => 48_000,
+            8 | 9 => 30_000,
+            10 => 1,
+            11 => 600,
+            12 | 13 => 1_000_000,
+            14 => 1_000_000_000,
+            _ => self.number().max(1),
+        }
+    }
+
+    fn kind(&mut self) -> api::Kind {
+        let options = self.byte();
+        let depth = self.byte() % 8;
+        api::Kind {
+            scale: self.scale(),
+            is_video: options % 4 != 0,
+            is_opus: options % 8 == 0,
+            cadence: match options / 8 % 8 {
+                0 => 1,
+                1 => 40_000_000,
+                2 => 21_333_333,
+                3 => 1_000_000_000,
+                4 => (self.byte() as u64 + 1) * 1_000_000,
+                _ => 33_333_333,
+            },
+            depth: if options / 64 % 2 == 0 { None } else { Some(depth % 5) },
+            may_reorder: depth / 4 == 0,
+        }
+    }
+
+    /// Frames about `unit` ticks of a scale apart, some of them out of order. The scale is mostly this one.
+    fn frames(&mut self, own: u64) -> Vec<api::Given> {
+        let scale = if self.byte() % 4 == 0 { self.scale() } else { own };
+        let unit = match self.byte() % 8 {
+            0 => 0,
+            1 => 1,
+            2 => self.number() % (1_u64 << 61),
+            3 => scale,
+            _ => scale / 25,
+        };
+        let start = if self.byte() % 4 == 0 { self.number() } else { self.byte() as u64 };
+        let mut at = start.saturating_mul(if start < 256 { unit } else { 1 });
+        let mut all = Vec::new();
+        for index in 0..self.byte() % 12 {
+            let options = self.byte();
+            let step = (options % 8) as u64;
+            let len = (self.byte() % 5) as usize;
+            let jitter = if options / 8 % 8 == 0 { (self.byte() % 4) as u64 } else { 0 };
+            let duration = match options / 64 {
+                0 => {
+                    let ticks = match self.byte() % 4 {
+                        0 => 0,
+                        1 => self.number(),
+                        2 => unit,
+                        _ => unit.saturating_mul(3),
+                    };
+                    Some((ticks, if self.byte() % 4 == 0 { self.scale() } else { scale }))
+                }
+                _ => None,
+            };
+            let mut bytes = Vec::new();
+            for _ in 0..len {
+                bytes.push(self.byte());
+            }
+            all.push(api::Given {
+                at: (at.saturating_add(jitter), scale),
+                duration,
+                is_keyframe: index == 0 || options / 8 % 8 == 1,
+                bytes,
+            });
+            // Back by up to 2, or on by up to 4.
+            at = match step {
+                0 => at.saturating_sub(unit.saturating_mul(2)),
+                1 => at.saturating_sub(unit),
+                2 => at.saturating_add(unit.saturating_mul(4)),
+                3 => at.saturating_add(unit.saturating_mul(3)),
+                _ => at.saturating_add(unit),
+            };
+        }
+        all
+    }
+
+    /// Where the frames may end.
+    fn end(&mut self, frames: &[api::Given]) -> Option<(u64, u64)> {
+        let options = self.byte();
+        let last = match frames.last() {
+            Some(last) => last.at,
+            None => (0, 1),
+        };
+        match options % 4 {
+            0 => None,
+            1 => Some((self.number(), self.scale())),
+            2 => Some((last.0.saturating_add(options as u64), last.1)),
+            _ => Some((last.0.saturating_add(last.1 / 20), last.1)),
+        }
+    }
+}
+
+fn put(out: &mut Vec<u8>, number: u64) {
+    out.extend_from_slice(&number.to_le_bytes());
+}
+
+fn put_option(out: &mut Vec<u8>, number: Option<u64>) {
+    match number {
+        Some(number) => {
+            out.push(1);
+            put(out, number);
+        }
+        None => out.push(0),
+    }
+}
+
+fn put_bool(out: &mut Vec<u8>, it: bool) {
+    out.push(if it { 1 } else { 0 });
+}
+
+fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
+    put(out, bytes.len() as u64);
+    out.extend_from_slice(bytes);
+}
+
+fn put_read(out: &mut Vec<u8>, bytes: &[u8], kind: api::Kind) {
+    match api::read(bytes, kind) {
+        Ok(all) => {
+            put(out, all.len() as u64);
+            for it in all.iter() {
+                put_bytes(out, it.bytes.as_slice());
+                put(out, it.at);
+                put_option(out, it.duration);
+                put_bool(out, it.is_keyframe);
+            }
+        }
+        Err(error) => out.push(error),
+    }
+}
+
+fn put_pieces(out: &mut Vec<u8>, all: &[api::Piece]) {
+    put(out, all.len() as u64);
+    for it in all.iter() {
+        put_bytes(out, it.bytes.as_slice());
+        out.extend_from_slice(&it.duration.to_le_bytes());
+        put_bool(out, it.is_independent);
+    }
+}
+
+/// Writes frames as they are, and reads that again.
+pub fn write(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let kind = script.kind();
+    let (track, sequence) = (script.byte() as u32, script.byte() as u32 * 0x0101_0101);
+    let is_shown = script.byte() % 4 != 0;
+    let base = script.number();
+    let frames = script.frames(kind.scale);
+    let base = match frames.first() {
+        Some(first) if is_shown && first.at.1 == kind.scale => first.at.0.saturating_sub(base % 8),
+        _ => base,
+    };
+    let mut out = Vec::new();
+    match api::write(kind, track, sequence, base, frames.as_slice()) {
+        Ok((bytes, end)) => {
+            put_bytes(&mut out, bytes.as_slice());
+            put(&mut out, end);
+            put_read(&mut out, bytes.as_slice(), kind);
+        }
+        Err(error) => out.push(error),
+    }
+    out
+}
+
+/// Cuts a segment into parts, with a duration for the newest frame here and there.
+fn parts(out: &mut Vec<u8>, kind: api::Kind, frames: &[api::Given], end: Option<(u64, u64)>, script: &mut Script<'_>) -> Result<(), u8> {
+    let step = script.number();
+    let marks = script.byte();
+    let mut parts = api::Parts::new(kind, step ^ 77, step % 4_000_000_000)?;
+    for (index, it) in frames.iter().enumerate() {
+        put_pieces(out, parts.push(it)?.as_slice());
+        put_option(out, parts.newest());
+        if marks >> (index % 8) & 1 == 1 && marks % 3 == 0 {
+            parts.time_newest((it.at.1 / 20, it.at.1))?;
+        }
+    }
+    put_pieces(out, parts.finish(end)?.as_slice());
+    Ok(())
+}
+
+fn export(out: &mut Vec<u8>, kind: api::Kind, frames: &[api::Given], script: &mut Script<'_>) -> Result<(), u8> {
+    let options = script.byte();
+    let cap = match options % 4 {
+        0 => None,
+        1 => Some(1),
+        2 => Some(script.byte() as u64 * 10_000_000),
+        _ => Some(100_000_000),
+    };
+    let mut export = api::Export::new(kind, options / 4 % 2 == 0, cap, options as u32)?;
+    for it in frames.iter() {
+        export.push(it)?;
+    }
+    put_pieces(out, export.finish()?.as_slice());
+    Ok(())
+}
+
+fn segment_of(kind: api::Kind, frames: Vec<api::Given>, script: &mut Script<'_>) -> Vec<u8> {
+    let end = script.end(frames.as_slice());
+    let mut out = Vec::new();
+    match api::fragment(kind, 7, frames.as_slice(), end) {
+        Ok(bytes) => put_bytes(&mut out, bytes.as_slice()),
+        Err(error) => out.push(error),
+    }
+    if let Err(error) = parts(&mut out, kind, frames.as_slice(), end, script) {
+        out.push(error);
+    }
+    if let Err(error) = export(&mut out, kind, frames.as_slice(), script) {
+        out.push(error);
+    }
+    out
+}
+
+/// Writes frames as one segment, as parts of one, and as an export.
+pub fn segment(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let kind = script.kind();
+    let frames = script.frames(kind.scale);
+    segment_of(kind, frames, &mut script)
+}
+
+/// Reads a fragment, and writes its frames in each of those ways.
+pub fn remux(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let kind = script.kind();
+    let options = script.byte();
+    // Its own script, so that the fragment is the rest.
+    let (own, data) = script.rest.split_at(script.rest.len().min(8));
+    let mut own = Script { rest: own };
+    let mut frames = Vec::new();
+    match api::read(data, kind) {
+        Ok(all) => {
+            for it in all.into_iter() {
+                frames.push(api::Given {
+                    at: (it.at, kind.scale),
+                    duration: match it.duration {
+                        Some(ticks) if options % 2 == 0 => Some((ticks, kind.scale)),
+                        _ => None,
+                    },
+                    is_keyframe: it.is_keyframe,
+                    bytes: it.bytes,
+                });
+            }
+        }
+        Err(error) => {
+            let mut out = Vec::new();
+            out.push(error);
+            return out;
+        }
+    }
+    segment_of(kind, frames, &mut own)
+}

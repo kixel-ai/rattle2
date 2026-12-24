@@ -1,21 +1,12 @@
 -- The sizes of lists that are put together are those of each.
-from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
-from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.moq_mux_fmp4.specs use given_sizes, holds, open_sizes, queued_sizes, sizes
-from Rattle.moq_mux_fmp4.types use clock-Held as Held, parts-Queued as Queued, parts-Sample as Sample, timing-Frame as Frame
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.mux_cut.specs use given_sizes, open_sizes, queued_sizes, sizes
+from Rattle.mux_cut.types use parts-Queued as Queued, parts-Sample as Sample
+from Rattle.mux_timing.types use timing-Frame as Frame
 from Rattle.mux_write.types use frames-Frame as Given
-from native.List use drop, get_elem?, length, set
+from native.List use length
 from std.List use List, [], ◌++◌, ◌∷◌
-from std.Option use some
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
-
-pub sizes_append : (a b : List Frame) → sizes (a ++ b) ≡ sizes a ++ sizes b
-sizes_append [] _ = refl
-sizes_append (it ∷ a) b = ap (λ l. it.size ∷ l) (sizes_append a b)
-
-pub holds_append : (a b : List Held) → holds (a ++ b) ≡ holds a ++ holds b
-holds_append [] _ = refl
-holds_append (it ∷ a) b = ap (λ l. it.frame.size ∷ l) (holds_append a b)
+from std.Path use ap, refl, ◌≡◌
 
 pub queued_append : (a b : List Queued) → queued_sizes (a ++ b) ≡ queued_sizes a ++ queued_sizes b
 queued_append [] _ = refl
@@ -28,15 +19,6 @@ open_append (it ∷ a) b = ap (λ l. it.frame.size ∷ l) (open_append a b)
 pub given_append : (a b : List Given) → given_sizes (a ++ b) ≡ given_sizes a ++ given_sizes b
 given_append [] _ = refl
 given_append (it ∷ a) b = ap (λ l. it.size ∷ l) (given_append a b)
-
-pub sizes_set : (all : List Frame) (i : ℕ) (was now : Frame) → get_elem? all i ≡ some was → now.size ≡ was.size → sizes (set all i now) ≡ sizes all
-sizes_set [] _ _ _ _ _ = refl
-sizes_set (it ∷ all) zero was now at same = ap (λ n. n ∷ sizes all) (same ∙ sym (grind_qf only at))
-sizes_set (it ∷ all) (suc i) was now at same = ap (λ l. it.size ∷ l) (sizes_set all i was now at same)
-
-pub head_of : {A : Type 0} (all : List A) (it : A) → get_elem? all 0 ≡ some it → all ≡ it ∷ drop 1 all
-head_of [] it is = absurd (grind_qf only is)
-head_of (x ∷ all) it is = grind_qf only is
 
 pub longer : (given : List Given) (all : List Frame) → given_sizes given ≡ sizes all → 0 < length all → 0 < length given
 longer [] [] _ some_ = some_

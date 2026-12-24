@@ -2,11 +2,12 @@
 pub mod Lemmas
 from Prim.Native.Nat use ℕ
 from Rattle.moq_mux_core.types use written-Entry as Entry
-from Rattle.moq_mux_fmp4.types use
-    clock-Clock as Clock, clock-Held as Held, muxer-Muxer as Muxer, parts-Fed as Fed, parts-Part as Part, parts-Parts as Parts,
-    Declared, Inferred,
-    parts-Queued as Queued, parts-Sample as Sample, parts-Timing as Timing, timing-Frame as Frame
-pub from Rattle.moq_mux_fmp4.types use All
+from Rattle.mux_cut.types use
+    Declared, Inferred, muxer-Muxer as Muxer, parts-Fed as Fed, parts-Part as Part, parts-Parts as Parts, parts-Queued as Queued,
+    parts-Sample as Sample, parts-Timing as Timing
+pub from Rattle.mux_cut.types use All
+pub from Rattle.mux_timing.specs use held_sizes, holds, sizes
+from Rattle.mux_timing.types use timing-Frame as Frame
 from Rattle.mux_write.specs use Resolved, fragment, muxed
 from Rattle.mux_write.types use Info, Written, frames-Frame as Given
 from native.List use length
@@ -14,17 +15,6 @@ from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
-
-abbrev pub sizes : List Frame → List ℕ
-sizes [] = []
-sizes (it ∷ rest) = it.size ∷ sizes rest
-
-abbrev pub holds : List Held → List ℕ
-holds [] = []
-holds (it ∷ rest) = it.frame.size ∷ holds rest
-
-abbrev pub held_sizes : Clock → List ℕ
-held_sizes it = holds it.group.held
 
 abbrev pub queued_sizes : List Queued → List ℕ
 queued_sizes [] = []

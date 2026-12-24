@@ -1,1 +1,29 @@
-deps = ["moq_mux_core", "mux_write", "rangemap"]
+deps = ["moq_mux_core", "mux_cut", "mux_timing", "mux_write", "rangemap"]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# What safe Rust can call.
+exports = [
+  "moq_mux_fmp4::cases::write",
+  "moq_mux_fmp4::cases::segment",
+  "moq_mux_fmp4::cases::remux",
+  "moq_mux_fmp4::writer::impl-Export::finish",
+  "moq_mux_fmp4::writer::impl-Export::new",
+  "moq_mux_fmp4::writer::impl-Export::push",
+  "moq_mux_fmp4::writer::impl-Parts::finish",
+  "moq_mux_fmp4::writer::impl-Parts::new",
+  "moq_mux_fmp4::writer::impl-Parts::newest",
+  "moq_mux_fmp4::writer::impl-Parts::push",
+  "moq_mux_fmp4::writer::impl-Parts::time_newest",
+  "moq_mux_fmp4::writer::read",
+  "moq_mux_fmp4::write_cases",
+  "moq_mux_fmp4::segment_cases",
+  "moq_mux_fmp4::remux_cases",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = [
+  "moq_mux_fmp4::write_cases",
+  "moq_mux_fmp4::segment_cases",
+  "moq_mux_fmp4::remux_cases",
+]

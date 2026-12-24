@@ -290,7 +290,12 @@ pub fn fmp4(random: &mut Pcg64Mcg) -> Vec<u8> {
         }
         data.push(random.random::<u8>() / 8 * 8 + 2);
     }
+    data.append(&mut fragment(random));
+    data
+}
 
+/// A `moof` and its `mdat`, with other boxes now and then.
+fn fragment(random: &mut Pcg64Mcg) -> Vec<u8> {
     let mut moof = atom(random, b"mfhd", &[0, 0, 0, 0, 0, 0, 0, 1], false);
     let mut places = Vec::new();
     for _ in 0..pick(random, &[1, 1, 1, 1, 2, 0]) {
@@ -361,9 +366,23 @@ pub fn fmp4(random: &mut Pcg64Mcg) -> Vec<u8> {
                 b"moov" | b"trak" | b"tref" | b"trex" | b"mfra" | b"tfra"
             )
         }) {
-            return fmp4(random);
+            return fragment(random);
         }
     }
-    data.append(&mut body);
+    body
+}
+
+/// A script for frames. Most of the choices are its bytes' own.
+pub fn writer(random: &mut Pcg64Mcg) -> Vec<u8> {
+    let count = random.random_range(20..120);
+    bytes(random, count)
+}
+
+pub fn remux(random: &mut Pcg64Mcg) -> Vec<u8> {
+    // No scale of its own, nor cadence, so that the fragment starts at the same place.
+    let options = random.random::<u8>() & 0b1100_1111 | 0b0010_1000;
+    let mut data = vec![options, random.random(), random.random_range(0..15)];
+    data.extend(bytes(random, 9));
+    data.append(&mut fragment(random));
     data
 }

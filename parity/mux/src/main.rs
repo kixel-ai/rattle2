@@ -1,4 +1,4 @@
-//! Compares `rattle/moq_mux_core` with moq-mux itself. Both run `rattle/moq_mux_core/src/cases.rt`.
+//! Compares `rattle/moq_mux_core` and `rattle/moq_mux_fmp4` with moq-mux itself. Both run `src/cases.rt` of each.
 
 mod inputs;
 
@@ -17,7 +17,7 @@ struct Target {
     input: fn(&mut Pcg64Mcg) -> Vec<u8>,
 }
 
-const TARGETS: [Target; 4] = [
+const TARGETS: [Target; 7] = [
     Target {
         name: "annexb",
         real: moq_mux::open::annexb,
@@ -42,6 +42,24 @@ const TARGETS: [Target; 4] = [
         port: moq_mux_core::times,
         input: inputs::times,
     },
+    Target {
+        name: "write",
+        real: moq_mux::open_writer::write,
+        port: moq_mux_fmp4::write,
+        input: inputs::writer,
+    },
+    Target {
+        name: "segment",
+        real: moq_mux::open_writer::segment,
+        port: moq_mux_fmp4::segment,
+        input: inputs::writer,
+    },
+    Target {
+        name: "remux",
+        real: moq_mux::open_writer::remux,
+        port: moq_mux_fmp4::remux,
+        input: inputs::remux,
+    },
 ];
 
 fn hex(bytes: &[u8]) -> String {
@@ -55,13 +73,68 @@ fn mix(bytes: &[u8]) -> u64 {
     })
 }
 
-/// What an answer ends with: the error of a fragment, or that it was read, so that we see that the inputs reach each.
+/// What an answer says, so that we see that the inputs reach each: the error of a fragment, or how many fragments were written.
 fn outcome(name: &str, answer: &[u8]) -> String {
+    let written = answer.windows(4).filter(|it| it == b"moof").count();
     match answer.last() {
         Some(error) if name == "fmp4" && answer.len() < 28 => format!("error {error}"),
         _ if name == "fmp4" => "read".into(),
+        Some(error) if name == "write" && written == 0 => format!("error {error}"),
+        Some(error) if name == "segment" && written == 0 => format!("none, error {error}"),
+        Some(error) if name == "remux" && answer.len() == 1 => format!("error {error}"),
+        _ if matches!(name, "write" | "segment" | "remux") => match written {
+            0..4 => format!("{written} written"),
+            _ => "4 or more written".into(),
+        },
         _ => "answered".into(),
     }
+}
+
+/// Every fragment in moq-mux's own files, written again in many ways.
+fn fixtures(target: &Target) {
+    let mut files = vec![std::path::PathBuf::from(".tmp/mux/moq/rs/moq-mux/src/container")];
+    let mut count = 0;
+    let mut written = 0;
+    while let Some(path) = files.pop() {
+        if path.is_dir() {
+            let all = std::fs::read_dir(&path).expect("a folder");
+            files.extend(all.map(|it| it.expect("an entry").path()));
+            continue;
+        }
+        if path.extension().is_none_or(|it| it != "mp4") {
+            continue;
+        }
+        let data = std::fs::read(&path).expect("a file");
+        let mut rest = &data[..];
+        let mut moof: &[u8] = &[];
+        while rest.len() >= 8 {
+            let size = u32::from_be_bytes(rest[..4].try_into().expect("4 bytes")) as usize;
+            let (atom, after) = rest.split_at(size.clamp(8, rest.len()));
+            rest = after;
+            match &atom[4..8] {
+                b"moof" => moof = atom,
+                b"mdat" if !moof.is_empty() => {
+                    count += 1;
+                    let fragment = [moof, atom].concat();
+                    // Each kind of track, with and without the durations, and ends, steps and caps of all sorts.
+                    for script in 0..4096_u32 {
+                        let mut input = vec![(script as u8 & 0b1100_1111) | 0b0010_1000];
+                        let mix = script.wrapping_mul(0x9e37_79b1).to_le_bytes();
+                        input.extend([mix[1], (script >> 8) as u8 % 15, mix[0]]);
+                        input.extend(script.wrapping_mul(0x85eb_ca6b).to_le_bytes());
+                        input.extend(script.wrapping_mul(0xc2b2_ae35).to_le_bytes());
+                        input.extend(&fragment);
+                        let real = (target.real)(&input);
+                        assert!(real == (target.port)(&input), "{path:?} {}", hex(&input));
+                        written += u64::from(real.windows(4).any(|it| it == b"moof"));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    assert!(count > 0 && written > 0);
+    println!("{} of moq-mux's {count} fragments: {written} answers with a fragment", target.name);
 }
 
 fn fuzz(target: &Target, count: u64) {
@@ -117,7 +190,7 @@ fn record(target: &Target) {
             continue;
         }
         let outcome = outcome(target.name, &(target.real)(&input));
-        let most = if outcome.starts_with("error") {
+        let most = if outcome.contains("error") {
             12
         } else {
             250
@@ -132,15 +205,22 @@ fn record(target: &Target) {
     }
 }
 
-/// With a number, compares that many random inputs of each kind. With `record`, writes `rattle/moq_mux_core/moq.txt`: inputs,
-/// and what moq-mux answers, for the tests that can't download it.
+/// With a number, compares that many random inputs of each kind. With `record`, prints inputs and what moq-mux answers, for the
+/// tests that can't download it. Names of kinds after that leave out the others.
 fn main() {
-    let argument = std::env::args().nth(1);
-    if argument.as_deref() == Some("record") {
-        return TARGETS.iter().for_each(record);
+    let mut arguments = std::env::args().skip(1);
+    let count = arguments.next();
+    let names: Vec<String> = arguments.collect();
+    assert!(names.iter().all(|it| TARGETS.iter().any(|target| target.name == it)), "{names:?}");
+    let targets = TARGETS.iter().filter(|it| names.is_empty() || names.iter().any(|name| name == it.name));
+    if count.as_deref() == Some("record") {
+        return targets.for_each(record);
     }
-    let count = argument.map_or(100_000, |it| it.parse().expect("a count, or `record`"));
-    for target in &TARGETS {
+    let count = count.map_or(100_000, |it| it.parse().expect("a count, or `record`"));
+    for target in targets {
+        if target.name == "remux" {
+            fixtures(target);
+        }
         fuzz(target, count);
     }
 }

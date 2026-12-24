@@ -1,8 +1,8 @@
 //! A segment cut into parts while its frames arrive: moq-mux's `Parts`.
 
-use crate::clock::Clock;
+use mux_timing::clock::Clock;
 use crate::muxer::{encode, Muxer};
-use crate::timing::{
+use mux_timing::timing::{
     cap_segment_end, exact, fallback, gap, is_before, later, some_time, tail_room, ticks, time, time_frame, Frame, MuxError, Tail,
 };
 use moq_mux_core::time::{Timescale, Timestamp};
@@ -123,7 +123,7 @@ impl Inferred {
         next: Option<Frame>,
         end: Option<Timestamp>,
         scale: Timescale,
-        cadence: u64,
+        cadence: u128,
     ) -> Result<Option<Timestamp>, MuxError> {
         let index = self.timed;
         self.timed = self.timed.saturating_add(1);
@@ -177,7 +177,7 @@ impl Declared {
         next: Option<Frame>,
         end: Option<Timestamp>,
         scale: Timescale,
-        cadence: u64,
+        cadence: u128,
     ) -> Result<Timestamp, MuxError>
         ensures { self.new.clock ≡ self.old.clock }
     {
@@ -311,6 +311,24 @@ impl Parts {
         }
     }
 
+    /// Gives the newest frame a duration, if nothing has timed it and it has none.
+    pub fn time_newest(&mut self, duration: Timestamp)
+        ensures {
+            (specs.pending self.new ≡ specs.pending self.old) × (self.new.payload ≡ self.old.payload)
+            × (self.new.base ≡ self.old.base) × (self.new.muxer ≡ self.old.muxer)
+        }
+    {
+        if let Timing::Declared(it) = &mut self.timing {
+            if it.clock.time_newest(duration) {
+                return;
+            }
+        }
+        if let Some(it) = self.queue.pop_back() {
+            let frame = Frame { duration: it.frame.duration.or(Some(duration)), ..it.frame };
+            self.queue.push_back(Queued { frame, ..it });
+        }
+    }
+
     /// Ends the segment, and gives the parts that are left. `end` is where its content ends, if known.
     pub fn finish(mut self, end: Option<Timestamp>) -> Result<Vec<Part>, MuxError>
         ensures {
@@ -390,7 +408,7 @@ impl Parts {
                 (Fed::All(end), None) => end,
                 _ => None,
             };
-            let (scale, cadence) = (self.muxer.timescale, self.muxer.cadence);
+            let (scale, cadence) = (self.muxer.timescale, self.muxer.cadence as u128);
             let duration = match &mut self.timing {
                 Timing::Inferred(how) => how.time(it.frame, it.group, next, end, scale, cadence)?,
                 Timing::Declared(how) => Some(how.time(it.frame, it.group, next, end, scale, cadence)?),

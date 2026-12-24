@@ -1,7 +1,7 @@
 //! One fragment of whole groups: moq-mux's `Muxer::fragment`.
 
-use crate::clock::Clock;
-use crate::timing::{self, cap_segment_end, gap, infer, nanos, ticks, time_group, Frame, Group, MuxError, Run};
+use mux_timing::clock::Clock;
+use mux_timing::timing::{self, cap_segment_end, gap, infer, nanos, ticks, time_by_codec, time_group, Frame, Group, MuxError, Run};
 use moq_mux_core::time::{Timescale, Timestamp};
 use mux_write::{Info, Written};
 use std::collections::VecDeque;
@@ -50,43 +50,47 @@ impl Muxer {
               × specs.IsWritten (specs.info_of self.now sequence) base (specs.sizes frames.now) payload.now written × (it ≡ written.bytes)
         }
     {
-        let mut capped = Vec::with_capacity(frames.len());
-        'cap: for it in frames.iter() {
-            capped.push(match end {
-                Some(end) => it.cap(end, self.timescale)?,
-                None => *it,
-            });
-        }
-        if capped.is_empty() {
+        if frames.is_empty() {
             return Ok(Vec::new());
         }
         let (base, frames) = match self.depth {
-            Some(depth) if self.is_video => self.declared(depth, &capped, end)?,
-            _ => self.inferred(capped, end)?,
+            Some(depth) if self.is_video => self.declared(depth, frames, end)?,
+            _ => self.inferred(frames, end)?,
         };
         let written = encode(self.info(sequence), base, &frames, payload)?;
         Ok(written.bytes)
     }
 
-    /// Times frames by those after them.
-    fn inferred(&self, frames: Vec<Frame>, end: Option<Timestamp>) -> Result<(u64, Vec<Frame>), MuxError>
-        ensures { (it : _) → result ≡ Ok it → specs.sizes it.1 ≡ specs.sizes frames }
+    /// Cuts the duration that the frame has where the content ends.
+    fn capped(&self, frame: Frame, end: Option<Timestamp>) -> Result<Frame, MuxError>
+        ensures { (it : _) → result ≡ Ok it → it.size ≡ frame.size }
     {
-        let mut frames = frames;
+        match end {
+            Some(end) => frame.cap(end, self.timescale),
+            None => Ok(frame),
+        }
+    }
+
+    /// Times frames by those after them.
+    fn inferred(&self, frames: &[Frame], end: Option<Timestamp>) -> Result<(u64, Vec<Frame>), MuxError>
+        ensures { (it : _) → result ≡ Ok it → specs.sizes it.1 ≡ specs.sizes frames.now }
+    {
+        let mut capped = Vec::with_capacity(frames.len());
+        'cap: for it in frames.iter() {
+            capped.push(self.capped(*it, end)?);
+        }
+        let mut frames = capped;
+        time_by_codec(&mut frames);
         let mut last = 0;
         let mut latest = 0;
-        let mut at = 0;
-        'codec: while at < frames.len() {
-            let frame = frames[at];
-            if frame.duration.is_none() {
-                frames[at] = Frame { duration: frame.codec, ..frame };
-            }
-            let shown = frame.at.value() as u128 * 1_000_000 / frame.at.scale().units() as u128;
+        let mut at: usize = 0;
+        'latest: for it in frames.iter() {
+            let shown = it.at.value() as u128 * 1_000_000 / it.at.scale().units() as u128;
             if latest <= shown {
                 latest = shown;
                 last = at;
             }
-            at += 1;
+            at = at.saturating_add(1);
         }
         if let Some(end) = end {
             if last < frames.len() && frames[last].duration.is_none() {
@@ -94,7 +98,7 @@ impl Muxer {
                 frames[last] = Frame { duration, ..frames[last] };
             }
         }
-        infer(&mut frames, None, self.cadence, self.timescale, Run::Whole)?;
+        infer(&mut frames, None, self.cadence as u128, self.timescale, Run::Whole)?;
         let base = match frames.first() {
             Some(first) => ticks(first.at, self.timescale)?,
             None => 0,
@@ -103,7 +107,7 @@ impl Muxer {
     }
 
     /// Times frames by the depth that is declared.
-    fn declared(&self, depth: u8, frames: &Vec<Frame>, end: Option<Timestamp>) -> Result<(u64, Vec<Frame>), MuxError>
+    fn declared(&self, depth: u8, frames: &[Frame], end: Option<Timestamp>) -> Result<(u64, Vec<Frame>), MuxError>
         ensures { (it : _) → result ≡ Ok it → specs.sizes it.1 ≡ specs.sizes frames.now }
     {
         let scale = self.timescale;
@@ -120,7 +124,7 @@ impl Muxer {
                 clock.start(depth);
             }
             is_first = false;
-            clock.push(*it, scale, &mut out)?;
+            clock.push(self.capped(*it, end)?, scale, &mut out)?;
         }
         clock.release(true, scale, &mut out)?;
         groups.push(Group { start, end: out.len(), cadence: clock.finish_cadence() });
@@ -139,7 +143,7 @@ impl Muxer {
         'groups: for group in groups.iter() {
             let successor = frames.get(group.end).copied();
             let end = if successor.is_none() { end } else { None };
-            time_group(&mut frames, *group, successor, end, scale, self.cadence)?;
+            time_group(&mut frames, *group, None, successor, end, scale, self.cadence as u128)?;
         }
         if let Some(end) = end {
             cap_segment_end(&mut frames, base, end, scale)?;
@@ -150,7 +154,7 @@ impl Muxer {
 
 /// How long a fragment lasts in nanoseconds: its samples' durations, or if one has none, from the first picture to the last and
 /// one more frame.
-pub fn fragment_duration(frames: &[Frame], cadence: u64, scale: Timescale) -> Result<u128, MuxError> {
+pub fn fragment_duration(frames: &[Frame], cadence: u128, scale: Timescale) -> Result<u128, MuxError> {
     let mut sum: u64 = 0;
     let mut is_known = true;
     let mut first: Option<u128> = None;
@@ -163,7 +167,7 @@ pub fn fragment_duration(frames: &[Frame], cadence: u64, scale: Timescale) -> Re
     }
     let Some(first) = first else { return Ok(0) };
     if !is_known {
-        return Ok(last.saturating_sub(first).saturating_add(cadence as u128));
+        return Ok(last.saturating_sub(first).saturating_add(cadence));
     }
     'sum: for it in frames.iter() {
         sum = sum.checked_add(it.span(scale)? as u64).ok_or(MuxError::TooLate)?;

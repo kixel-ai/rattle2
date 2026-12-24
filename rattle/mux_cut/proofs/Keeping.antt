@@ -5,31 +5,16 @@ mod Keeping ⦃this_target : ThisTarget⦄ where
 from RattleGenerated.Prelude use
     None, Ok, Some, [], drop, eqb, false, inl, inr, length, refl, true, ℕ, ◌++◌, ◌<◌, ◌<ℤ◌, ◌≡◌, ◌≤ℤ◌, pos, ◌∷◌, ◌⊎◌
 from Rattle.core.specs.Lemmas.Auto use auto
-use Rattle.moq_mux_fmp4.crate.needs as needs
-from Rattle.moq_mux_fmp4.specs use Closed, Cut, IsWritten, Kept, given_sizes, held_sizes, holds, open_sizes, pending, queued_sizes, sizes, timing_sizes
-from Rattle.moq_mux_fmp4.types use parts-Part as Part, parts-Parts as Parts
-from Rattle.moq_mux_fmp4.specs.Lemmas.Sizes use head_of, longer, some_left, some_opened
-from Rattle.moq_mux_fmp4.specs.Lemmas.Parts use gathered, kept_all, kept_close, kept_timed, none_left, nothing, pending_moves
+use Rattle.mux_cut.crate.needs as needs
+from Rattle.mux_cut.specs use Closed, Cut, IsWritten, Kept, given_sizes, held_sizes, holds, open_sizes, pending, queued_sizes, sizes, timing_sizes
+from Rattle.mux_cut.types use parts-Declared as Declared, parts-Part as Part, parts-Parts as Parts
+from Rattle.mux_cut.specs.Lemmas.Sizes use longer, queued_append, some_left, some_opened
+from Rattle.mux_timing.specs.Lemmas.Sizes use head_of, last_of, no_last
+from Rattle.mux_cut.specs.Lemmas.Parts use gathered, kept_all, kept_close, kept_timed, none_left, nothing, pending_moves
 from native.List use take-append-drop
 from Rattle.moq_mux_core.specs.Lemmas.Stamped use subst_both
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
-
-pub clock-impl-GroupClock-pop-returns-clause-some {𝓁} : needs.clock-impl-GroupClock-pop-returns-clause-some-goal {𝓁}
-clock-impl-GroupClock-pop-returns-clause-some known it is =
-    let first = known.in-Some-pop_front.field-0 in
-    let kept : (known.match-earliest.self.held ≡ known.args.self.old.held) × (known.match-earliest.self.last ≡ known.args.self.old.last) =
-      grind (auto, known.match-earliest.branch) in
-    let split : known.match-earliest.self.held ≡ first ∷ known.borrow-pop_front.new =
-      head_of _ first (sym known.pop_front-it.ensures.first ∙ known.in-Some-pop_front.is) ∙ ap (λ l. first ∷ l) (sym known.pop_front-it.ensures.rest) in
-    let same : it ≡ record { frame = first.frame; decode = known.if-leading-eq0.decode; slot = first.slot; } = grind_qf only is in
-    (first, sym kept.0 ∙ split ∙ ap (λ s. first ∷ s.held) (sym known.end-self), ap (λ r. r.frame) (sym same),
-     subst (λ r. r.decode ≤ℤ pos r.slot) (sym same) known.if-slot-decode.is,
-     (λ last was. subst (λ r. last <ℤ r.decode) (sym same) (elim known.after-match-last.branch [
-        inl way ↦ subst (λ n. n <ℤ known.if-leading-eq0.decode) (grind_qf only (way.in-Some-last.is, kept.1, was)) way.if-decode-last.is
-        | inr way ↦ absurd (grind_qf only (way.in-None-last.is, kept.1, was))
-      ])),
-     ap (λ s. s.last) known.end-self ∙ ap (λ r. Some r.decode) (sym same))
 
 pub muxer-encode-returns {𝓁} : needs.muxer-encode-returns-goal {𝓁}
 muxer-encode-returns known it is some_ =
@@ -44,7 +29,7 @@ muxer-encode-returns known it is some_ =
 pub muxer-impl-Muxer-fragment-returns {𝓁} : needs.muxer-impl-Muxer-fragment-returns-goal {𝓁}
 muxer-impl-Muxer-fragment-returns known it is some_ =
     let same : sizes known.after-match-depth.value-field-1 ≡ sizes known.args.frames.now =
-      grind (auto, append-nil, known.after-match-depth.branch, known.cap.invariant, known.next.ensures.value, known.in-None-next.is) in
+      grind (auto, known.after-match-depth.branch) in
     let wrote = known.encode-written.ensures.value known.in_ok-written.field-0 known.in_ok-written.is (some_left _ _ same some_) in
     (known.in_ok-written.field-0, known.after-match-depth.value-field-0,
      subst_both (λ i s. IsWritten i known.after-match-depth.value-field-0 s known.args.payload.now known.in_ok-written.field-0) known.info.ensures.value same wrote,
@@ -153,3 +138,26 @@ parts-impl-Parts-finish-returns known parts is =
     let empty : left.payload ≡ [] = none_left _ (sym known.is_empty-2.ensures.value ∙ known.if-not-is_empty-2.is) in
     subst (λ all. (last : _) × Cut start.muxer start.base all (pending start) start.payload last) (grind_qf only is)
       (kept_all start mid left known.if-not-is_empty.parts last.0 same.3 same.2 same.1 same.0 last.1 empty)
+
+pub parts-impl-Parts-time_newest-returns {𝓁} : needs.parts-impl-Parts-time_newest-returns-goal {𝓁}
+parts-impl-Parts-time_newest-returns known =
+    let old = known.args.self.old in
+    let timing : timing_sizes known.borrow-timing.new ≡ timing_sizes old.timing = elim known.after-match-timing.branch [
+        inl way ↦ ap timing_sizes way.end-value ∙ ap (λ (it : Declared). held_sizes it.clock) way.end-it ∙ way.time_newest.ensures.value
+          ∙ sym (ap timing_sizes way.in-Declared.is)
+        | inr way ↦ ap timing_sizes way.end-value
+      ] in
+    let queue : queued_sizes known.after-match-pop_back.self-queue ≡ queued_sizes old.queue = elim known.after-match-pop_back.branch [
+        inl way ↦
+          let split : queued_sizes old.queue ≡ queued_sizes known.borrow-pop_back.new ++ [ way.in-Some.field-0.frame.size ] =
+            ap queued_sizes (last_of old.queue way.in-Some.field-0 (sym known.pop_back.ensures.last ∙ way.in-Some.is)) ∙ queued_append _ [ way.in-Some.field-0 ]
+              ∙ ap (λ l. queued_sizes l ++ [ way.in-Some.field-0.frame.size ]) (sym known.pop_back.ensures.rest) in
+          ap queued_sizes way.self-queue-is ∙ ap queued_sizes way.push_back.ensures.value ∙ queued_append known.borrow-pop_back.new _ ∙ sym split
+        | inr way ↦ ap queued_sizes (way.self-queue-is ∙ known.pop_back.ensures.rest
+            ∙ no_last old.queue (sym known.pop_back.ensures.last ∙ way.in-None.is))
+      ] in
+    let made : (pending known.args.self.new ≡ open_sizes old.«open» ++ (queued_sizes known.after-match-pop_back.self-queue ++ timing_sizes known.borrow-timing.new)) =
+      ap pending known.end-self in
+    (made ∙ ap (λ l. open_sizes old.«open» ++ (l ++ timing_sizes known.borrow-timing.new)) queue
+       ∙ ap (λ l. open_sizes old.«open» ++ (queued_sizes old.queue ++ l)) timing,
+     ap (λ (s : Parts). s.payload) known.end-self, ap (λ (s : Parts). s.base) known.end-self, ap (λ (s : Parts). s.muxer) known.end-self)

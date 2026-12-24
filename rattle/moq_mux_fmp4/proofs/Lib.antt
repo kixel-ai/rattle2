@@ -1,11 +1,6 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-pub mod Keeping
-
 from Rattle.core.specs.Lemmas.Auto use auto
-from std.List use append-nil, append_assoc
 
-from Rattle.moq_mux_fmp4.specs.Lemmas.Sizes use given_append, holds_append, open_append, queued_append, sizes_append, sizes_set
-
-pub ruleset default_tactic = (auto, append_assoc, append-nil, given_append, holds_append, open_append, queued_append, sizes_append, sizes_set)
+pub ruleset default_tactic = auto

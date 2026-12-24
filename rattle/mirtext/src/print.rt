@@ -31,6 +31,33 @@ pub fn items(
     wanted: &[String],
     calls: bool,
 ) -> Result<String, String> {
+    Ok(print(units, hints, wanted, calls)?.text)
+}
+
+/// The MIR of this function and of all that `items` prints with it, and nothing else. The interpreter fails at an item that
+/// it doesn't have, so its answers don't depend on what is missing here.
+pub fn slice(units: &[Unit], wanted: &str) -> Result<Unit, String> {
+    let printer = print(units, &[], &[String::from(wanted)], true)?;
+    let has = |id: ItemId| {
+        printer.items.seen.contains(&id.to_bits()) || printer.types.seen.contains(&id.to_bits())
+    };
+    let (mut functions, mut declarations) = (Vec::new(), Vec::new());
+    for unit in units {
+        for it in unit.functions() {
+            if has(it.id()) {
+                functions.push(it.clone());
+            }
+        }
+        for it in unit.declarations() {
+            if has(it.id()) {
+                declarations.push(it.clone());
+            }
+        }
+    }
+    Ok(Unit::new(functions, declarations))
+}
+
+fn print(units: &[Unit], hints: &[Bodies], wanted: &[String], calls: bool) -> Result<Printer, String> {
     let mut printer = Printer {
         names: Names::new(units)?,
         hints: hint_texts(hints),
@@ -53,48 +80,19 @@ pub fn items(
         printer.items.add(found[0]);
     }
 
-    let mut at = 0;
-    while at < printer.items.ids.len() && (calls || at < wanted.len()) {
-        let id = printer.items.ids[at];
-        at += 1;
-        let mut is_known = false;
-        for unit in units {
-            for it in unit.functions() {
-                if it.id() == id {
-                    is_known = true;
-                    let name = printer.names.get(id);
-                    printer.function(id, &name, &it.item().get());
-                }
-            }
-            if let Some(it) = unit.declaration(id) {
-                is_known = true;
-                match it.item().get() {
-                    Declaration::Impl(it) => printer.implementation(id, &it),
-                    Declaration::Static(it) => printer.static_item(id, &it),
-                    Declaration::ThreadLocal(it) => printer.thread_local(id, &it),
-                    Declaration::Type(_) => {}
-                }
-            }
-        }
-        if !is_known {
-            let line = format!("missing {}\n", printer.names.get(id));
-            printer.line(0, &line);
+    // A type can name an impl, which then comes after it.
+    let (mut at, mut next) = (0, 0);
+    loop {
+        if at < printer.items.ids.len() && (calls || at < wanted.len()) {
+            printer.reached(units, printer.items.ids[at]);
+            at += 1;
+        } else if next < printer.types.ids.len() {
+            printer.reached_type(units, printer.types.ids[next]);
+            next += 1;
+        } else {
+            return Ok(printer);
         }
     }
-
-    let mut next = 0;
-    while next < printer.types.ids.len() {
-        let id = printer.types.ids[next];
-        next += 1;
-        for unit in units {
-            if let Some(it) = unit.declaration(id)
-                && let Declaration::Type(definition) = it.item().get()
-            {
-                printer.definition(id, &definition);
-            }
-        }
-    }
-    Ok(printer.text)
 }
 
 /// What the `inline` and `cold` attributes of each function ask for, by its id. No proof covers these, and nothing that
@@ -165,6 +163,42 @@ impl Printer {
         }
         self.text.push_str(line);
         self.text.push('\n');
+    }
+
+    fn reached(&mut self, units: &[Unit], id: ItemId) {
+        let mut is_known = false;
+        for unit in units {
+            for it in unit.functions() {
+                if it.id() == id {
+                    is_known = true;
+                    let name = self.names.get(id);
+                    self.function(id, &name, &it.item().get());
+                }
+            }
+            if let Some(it) = unit.declaration(id) {
+                is_known = true;
+                match it.item().get() {
+                    Declaration::Impl(it) => self.implementation(id, &it),
+                    Declaration::Static(it) => self.static_item(id, &it),
+                    Declaration::ThreadLocal(it) => self.thread_local(id, &it),
+                    Declaration::Type(_) => {}
+                }
+            }
+        }
+        if !is_known {
+            let line = format!("missing {}\n", self.names.get(id));
+            self.line(0, &line);
+        }
+    }
+
+    fn reached_type(&mut self, units: &[Unit], id: ItemId) {
+        for unit in units {
+            if let Some(it) = unit.declaration(id)
+                && let Declaration::Type(definition) = it.item().get()
+            {
+                self.definition(id, &definition);
+            }
+        }
     }
 
     fn function(&mut self, id: ItemId, name: &str, function: &Function<'_>) {

@@ -1,0 +1,30 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+use Rattle.opus_range.crate.given as given
+from RattleGenerated.Prelude use Some, length, ◌-◌, ◌≤◌, ◌<◌, ◌≢◌
+from native.List use get_elem?
+
+abbrev pub decoder-widened {𝓁} : given.decoder-widened-given {𝓁, _}
+decoder-widened = record {
+  bytes = λ now. (now.front ≤ length now.buf.now) × (now.value < now.width) × (now.width ≤ 2147483648);
+  bytes-measure = λ now. 2147483648 - now.width;
+}
+
+abbrev pub decoder-impl-Decoder-a-refill {𝓁} : given.decoder-impl-Decoder-a-refill-given {𝓁, _}
+decoder-impl-Decoder-a-refill = record {
+  bytes = λ now. (now.self.old.raw_bits ≤ 32) × (now.self.old.back ≤ length now.self.old.buf.now)
+      × (now.self.old.front ≤ length now.self.old.buf.now)
+      × (8388608 < now.self.old.width) × (now.self.old.width ≤ 2147483648) × (now.self.old.value < now.self.old.width);
+  bytes-measure = λ now. 32 - now.self.raw_bits;
+}
+
+abbrev pub decoder-impl-Decoder-a-icdf {𝓁} : given.decoder-impl-Decoder-a-icdf-given {𝓁, _}
+decoder-impl-Decoder-a-icdf = record {
+  entries = λ now. (now.i ≤ length now.table.now) × (now.value < now.upper) 
+      × ((j : _) → j < now.i → get_elem? now.table.now j ≢ Some 0);
+  entries-measure = λ now. length now.table - now.i;
+}
+
+abbrev pub cases-range_cases {𝓁} : given.cases-range_cases-given {𝓁, _}
+cases-range_cases = record { calls = λ now. now.at ≤ length now.script.now; calls-measure = λ now. length now.script - now.at }

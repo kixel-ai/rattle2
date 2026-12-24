@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Taker
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_handoff.specs.Lemmas use gathered_snoc, total_snoc, whole_snoc
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc, gathered_snoc, total_snoc, whole_snoc)

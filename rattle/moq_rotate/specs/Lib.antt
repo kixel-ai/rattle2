@@ -1,0 +1,7 @@
+-- The names that the crate's clauses use.
+
+pub mod Lemmas
+pub mod Leaving
+pub mod Rotation
+unfoldable pub from Leaving use *
+unfoldable pub from Rotation use *

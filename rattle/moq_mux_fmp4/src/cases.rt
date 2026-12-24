@@ -453,6 +453,12 @@ fn rendition(script: &mut Script<'_>) -> heads::Rendition {
             details[0] = [2, 5, 29][details[0] as usize % 3];
         }
     }
+    let [a, b, c, d, e, f, g, h] = details;
+    let details = if codec == 1 {
+        [a % 4 * 64 + b % 64, c, d, e, f, h, h, h, h, h, h, g]
+    } else {
+        [a, b, c, d, e, f, g, h, 0, 0, 0, 0]
+    };
     let colours = script.byte();
     let mut colour = None;
     if colours % 4 != 0 {
@@ -744,8 +750,20 @@ const HEAD: &[u8] = b"OpusHead\x01\x02\x38\x01\x80\xbb\x00\x00\x00\x00\x00";
 /// An `avcC` without parameter sets.
 const AVCC: &[u8] = b"\x01\x64\x00\x28\xff\xe0\x00\xfd\xf8\xf8\x00";
 
-/// The same of the main profile.
-const MAIN: &[u8] = b"\x01\x4d\x00\x28\xff\xe0\x00";
+/// Parameter sets behind their start codes: H.264 of the high and the main profile at 640x360, which is cropped, and at 1280x720.
+const HIGH: &[u8] = b"\0\0\0\x01\x67\x64\x00\x28\xac\xe5\x02\x80\xbf\xe5\x40\0\0\x01\x68\xeb\xe3\xcb\x22\xc0";
+const MAIN: &[u8] = b"\0\0\0\x01\x67\x4d\x00\x28\xf2\x81\x40\x5f\xf2\xa0\0\0\x01\x68\xeb\xe3\xcb\x22\xc0";
+const LARGE: &[u8] = b"\0\0\0\x01\x67\x64\x00\x28\xac\xe5\x01\x40\x16\xe4\0\0\x01\x68\xeb\xe3\xcb\x22\xc0";
+
+/// The same of H.265 at 640x360, and an SPS at 1280x720.
+const HEVC: &[u8] = b"\0\0\0\x01\x40\x01\x0c\x01\xff\xff\x01\x60\x00\x00\x03\x00\x90\x00\x00\x03\x00\x00\x03\x00\x5d\x95\x98\x09\0\0\x01\x42\x01\x01\x01\x60\x00\x00\x03\x00\x90\x00\x00\x03\x00\x00\x03\x00\x5d\xa0\x05\x02\x01\x69\x65\x95\x9a\x49\x36\xb2\0\0\x01\x44\x01\xc1\x72\xb4\x62\x40";
+const LARGE_HEVC: &[u8] = b"\0\0\x01\x42\x01\x01\x01\x60\x00\x00\x03\x00\x90\x00\x00\x03\x00\x00\x03\x00\x5d\xa0\x02\x80\x80\x2d\x16\x59\x59\xa4\x93\x6b\x20";
+
+/// Keyframes of VP8 and VP9 up to their size, at 640x360 and 1280x720.
+const VP8: &[u8] = b"\x10\0\0\x9d\x01\x2a\x80\x02\x68\x01";
+const LARGE_VP8: &[u8] = b"\x10\0\0\x9d\x01\x2a\x00\x05\xd0\x02";
+const VP9: &[u8] = b"\x82\x49\x83\x42\x20\x27\xf0\x16\x70\x00";
+const LARGE_VP9: &[u8] = b"\x82\x49\x83\x42\x20\x4f\xf0\x2c\xf0\x00";
 
 /// One of the names that a broadcast has, video or audio, and what its last frames were.
 #[derive(Clone, Copy)]
@@ -765,6 +783,61 @@ struct Place {
     is_started: bool,
 }
 
+fn video_codec(it: &Place) -> u8 {
+    match it.looks % 8 {
+        5 | 6 => 3,
+        7 => 4,
+        1 | 2 if it.more % 2 == 1 => 1,
+        _ => 0,
+    }
+}
+
+/// A frame of a video, with what a keyframe says of the stream.
+fn picture(it: &Place, options: u8, is_keyframe: bool) -> Vec<u8> {
+    let codec = video_codec(it);
+    // Now and then it's another stream.
+    let is_other = options == 184 && it.group % 4 == 3;
+    let is_large = options / 64 == 1 && options / 8 % 8 == 3 || it.more / 32 == 7;
+    let mut bytes = Vec::new();
+    // One that can't be read, which ends the export.
+    if options == 191 && it.group > 0 {
+        bytes.push(1);
+        return bytes;
+    }
+    if codec > 2 {
+        bytes.extend_from_slice(match (is_keyframe, codec, is_large) {
+            (true, 3, false) => VP8,
+            (true, 3, true) => LARGE_VP8,
+            (true, _, false) => VP9,
+            (true, _, true) => LARGE_VP9,
+            (false, 3, _) => b"\x11",
+            (false, _, _) => b"\x86",
+        });
+        bytes.push(options);
+        return bytes;
+    }
+    if is_keyframe && (options / 64 != 3 || !it.is_started) {
+        if codec == 1 {
+            bytes.extend_from_slice(HEVC);
+            if is_large {
+                bytes.extend_from_slice(LARGE_HEVC);
+            }
+        } else {
+            let is_main = is_other || it.looks % 8 < 3 && it.more / 32 == 6;
+            bytes.extend_from_slice(if is_main { MAIN } else if is_large { LARGE } else { HIGH });
+        }
+    }
+    bytes.extend_from_slice(b"\0\0\x01");
+    bytes.extend_from_slice(match (codec, is_keyframe) {
+        (1, true) => b"\x26\x01",
+        (1, false) => b"\x02\x01",
+        (_, true) => b"\x65",
+        (_, false) => b"\x41",
+    });
+    bytes.extend_from_slice(&[0x80, options, 0x80]);
+    bytes
+}
+
 /// What the catalog says of a rendition, mostly the usual.
 fn listed_config(it: &Place, turns: u8) -> heads::Rendition {
     let plain = heads::Rendition {
@@ -782,7 +855,7 @@ fn listed_config(it: &Place, turns: u8) -> heads::Rendition {
         language: None,
         record: None,
         is_catalogs: false,
-        details: [100, 0, 40, 0, 0, 0, 0, 0],
+        details: [100, 0, 40, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         is_in_band: true,
         ..rendition(&mut Script { rest: &[] })
     };
@@ -793,7 +866,7 @@ fn listed_config(it: &Place, turns: u8) -> heads::Rendition {
             codec,
             width: None,
             height: None,
-            details: [2, 0, 0, 0, 0, 0, 0, 0],
+            details: [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
             record: match looks % 4 {
                 0 => None,
                 1 => Some(HEAD.to_vec()),
@@ -811,7 +884,7 @@ fn listed_config(it: &Place, turns: u8) -> heads::Rendition {
         return config;
     }
     let mut config = heads::Rendition {
-        codec: [0, 0, 0, 0, 0, 3, 3, 4][looks as usize % 8],
+        codec: video_codec(it),
         turns,
         framerate: match more % 8 {
             1 => Some(25.0),
@@ -837,7 +910,8 @@ fn listed_config(it: &Place, turns: u8) -> heads::Rendition {
             config.record = Some(AVCC.to_vec());
             config.is_catalogs = true;
         }
-        7 => config.details = [0, 40, 8, 1, 1, 1, 1, 0],
+        7 => config.details = [0, 40, 8, 1, 1, 1, 1, 0, 0, 0, 0, 0],
+        _ if config.codec == 1 => config.details = [1, 0x60, 0, 0, 0, 0x90, 0, 0, 0, 0, 0, 93],
         _ => {}
     }
     match more / 32 {
@@ -845,7 +919,7 @@ fn listed_config(it: &Place, turns: u8) -> heads::Rendition {
         7 => {
             config.width = Some(1280);
         }
-        6 if looks % 8 < 3 => config.details[0] = 77,
+        6 if looks % 8 < 3 && config.codec == 0 => config.details[0] = 77,
         _ => {}
     }
     if looks / 8 % 8 == 7 {
@@ -963,6 +1037,12 @@ fn follow(out: &mut Vec<u8>, broadcast: &mut catalogs::Broadcast) -> Result<bool
     Ok(true)
 }
 
+fn vec_of(byte: u8) -> Vec<u8> {
+    let mut all = Vec::new();
+    all.push(byte);
+    all
+}
+
 /// What came of a rendition that the catalog has.
 fn feed(broadcast: &mut catalogs::Broadcast, it: &mut Place, script: &mut Script<'_>, count: u8) {
     let name = [it.name];
@@ -985,19 +1065,7 @@ fn feed(broadcast: &mut catalogs::Broadcast, it: &mut Place, script: &mut Script
         if options == 255 {
             broadcast.arrive(&name, it.place, catalogs::Mark::Read);
         }
-        let learnt = if is_keyframe && it.is_video && options / 64 != 3 {
-            // Now and then it's another stream.
-            let is_other = options == 184 && it.group % 4 == 3;
-            let record = if is_other || it.looks % 8 < 3 && it.more / 32 == 6 { MAIN } else { AVCC };
-            Some(catalogs::Learnt {
-                record: if it.looks % 8 < 5 { Some(record.to_vec()) } else { None },
-                size: if options / 64 == 1 && options / 8 % 8 == 3 { None } else { Some((640, 360)) },
-            })
-        } else {
-            None
-        };
-        let mut bytes = Vec::new();
-        bytes.push(options);
+        let bytes = if it.is_video { picture(it, options, is_keyframe) } else { vec_of(options) };
         // A picture that is decoded ahead of the ones that are shown before it.
         let ahead = if it.is_video && !is_keyframe && options % 8 == 1 { 80 } else { 0 };
         let at = it.at.saturating_add(ahead);
@@ -1007,7 +1075,7 @@ fn feed(broadcast: &mut catalogs::Broadcast, it: &mut Place, script: &mut Script
             is_keyframe,
             bytes,
         };
-        broadcast.arrive(&name, it.place, catalogs::Mark::Frame(given, it.group, learnt));
+        broadcast.arrive(&name, it.place, catalogs::Mark::Frame(given, it.group));
         it.is_started = true;
         it.shown = it.shown.max(at.saturating_add(1));
         it.at = it.at.saturating_add(if it.is_video { 40 } else { 20 });

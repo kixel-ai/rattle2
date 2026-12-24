@@ -26,6 +26,9 @@ if ! grep -q "mod catalogs {" "$mux/lib.rs"; then
 	# Without a subscription, a source is in the group that the script says.
 	sed -i '/fn group(&self) -> Option<u64>/,/^\t}/ s/_ => None,/_ => self.reading.map(|it| it.group),/' "$mux/container/source.rs"
 	sed -i 's/^mod source;/pub(crate) mod source;/' "$mux/container/mod.rs"
+	# The half of `poll_track` that a frame goes through becomes a function of its own, where `Pending` says that the frame isn't one.
+	python3 -I parity/mux/passed.py "$mux/container/source.rs"
+	printf '\n#[path = "../../../../../../../../parity/mux/moq-mux/codecs.rs"]\npub(crate) mod codecs;\n' >>"$mux/container/fmp4/muxer.rs"
 	for file in export muxer; do
 		printf '\n#[path = "../../../../../../../../parity/mux/moq-mux/%s.rs"]\npub(crate) mod open;\n' "$file" >>"$mux/container/fmp4/$file.rs"
 	done
@@ -52,6 +55,9 @@ if ! grep -q "mod catalogs {" "$mux/lib.rs"; then
 		mod catalogs {
 			pub(crate) use crate::container::fmp4::export::catalogs::*;
 		}
+		mod codecs {
+			pub(crate) use crate::container::fmp4::muxer::codecs::*;
+		}
 		mod heads {
 			pub(crate) use crate::container::fmp4::export::heads::*;
 		}
@@ -63,6 +69,9 @@ if ! grep -q "mod catalogs {" "$mux/lib.rs"; then
 		#[path = "../../../../../../rattle/moq_mux_fmp4/src/cases.rt"]
 		#[allow(missing_docs)]
 		pub mod open_writer;
+		#[path = "../../../../../../rattle/moq_mux_fmp4/src/codec_cases.rt"]
+		#[allow(missing_docs)]
+		pub mod open_codec;
 		#[path = "../../../../../../rattle/moq_jitter/src/cases.rt"]
 		#[allow(missing_docs, unused_labels)]
 		pub mod open_jitter;

@@ -1,0 +1,361 @@
+//! What a type is in JavaScript: the variables that hold a value of it, and the slots that it takes in a block of memory.
+//!
+//! A block is a flat array, of which each slot holds one scalar. A struct is its fields one after another, and an enum is
+//! the number of its variant and then the fields of every variant, each in slots of its own. So each field has one place
+//! that never moves, and a store changes just what the MIR's store changes.
+
+use rattle_ir::layout::Width;
+use rattle_ir::syntax::{Format, Int};
+use rattle_ir::types::{Id, Result, Type, Types};
+use std::collections::HashMap;
+use std::rc::Rc;
+
+/// What one slot holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Leaf {
+    Bool,
+    /// An integer of up to 32 bits.
+    Small(Int),
+    /// One of 64 or 128 bits. A `usize` is a `u64`.
+    Wide(Int),
+    Float(Format),
+    /// The number of a variant of this enum, and not its discriminant.
+    Tag(Id),
+}
+
+impl Leaf {
+    pub fn of(ty: &Type) -> Option<Leaf> {
+        Some(match ty {
+            Type::Bool => Leaf::Bool,
+            Type::Usize => Leaf::Wide(Int::U64),
+            Type::Isize => Leaf::Wide(Int::I64),
+            Type::Int(int) if int.bits() <= 32 => Leaf::Small(*int),
+            Type::Int(int) => Leaf::Wide(*int),
+            Type::Float(format) | Type::MaybeNan(format) => Leaf::Float(*format),
+            _ => return None,
+        })
+    }
+
+    /// How many bytes Rattle takes it for. Those of a tag depend on the rest of its enum.
+    fn bytes(self) -> Option<u64> {
+        Some(match self {
+            Leaf::Bool => 1,
+            Leaf::Small(int) | Leaf::Wide(int) => (int.bits() / 8).into(),
+            Leaf::Float(Format::F32) => 4,
+            Leaf::Float(Format::F64) => 8,
+            Leaf::Tag(_) => return None,
+        })
+    }
+
+    /// Whether it is always a JavaScript number.
+    pub fn is_number(self) -> bool {
+        matches!(self, Leaf::Small(_) | Leaf::Float(_) | Leaf::Tag(_))
+    }
+
+    /// Its zero.
+    pub fn zero(self) -> &'static str {
+        match self {
+            Leaf::Bool => "false",
+            _ => "0",
+        }
+    }
+}
+
+/// The slots of a type, in order.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Item {
+    Leaf(Leaf),
+    /// A block and an index, in two slots.
+    Pointer,
+    Repeat(u64, Vec<Item>),
+}
+
+/// One of the variables that hold a value.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Part {
+    Leaf(Leaf),
+    /// The block of the pointer that has this number among the value's.
+    Block(usize),
+    Index,
+    /// A block of this many elements of the type, which nothing changes. The number is that of its first pointer.
+    Array(Id, u64, usize),
+}
+
+/// Where a field is: its first variable, its first slot, and its first pointer.
+#[derive(Clone, Copy, Debug)]
+pub struct Field {
+    pub ty: Id,
+    pub part: usize,
+    pub slot: u64,
+    pub pointer: usize,
+}
+
+#[derive(Debug)]
+pub struct Form {
+    pub parts: Vec<Part>,
+    /// The first slot of each part. A pointer's index follows its block.
+    pub starts: Vec<u64>,
+    pub items: Vec<Item>,
+    pub slots: u64,
+    /// How many pointers it has. Those of an array's elements all count once, as all lead to one type.
+    pub pointers: usize,
+    /// By variant, and then by number.
+    pub fields: Vec<Vec<Field>>,
+    /// The first variable and the first slot are the number of its variant.
+    pub has_tag: bool,
+}
+
+#[derive(Default)]
+pub struct Forms(HashMap<Id, Rc<Form>>);
+
+impl Forms {
+    pub fn of(&mut self, types: &mut Types, id: Id) -> Result<Rc<Form>> {
+        if let Some(it) = self.0.get(&id) {
+            return Ok(it.clone());
+        }
+        // This refuses a type without a layout, or whose layout never ends.
+        types.layout(id, Width::Bits64)?;
+        let form = Rc::new(self.make(types, id)?);
+        self.0.insert(id, form.clone());
+        Ok(form)
+    }
+
+    fn make(&mut self, types: &mut Types, id: Id) -> Result<Form> {
+        let own = types.get(id).clone();
+        let mut form = Form {
+            parts: Vec::new(),
+            starts: Vec::new(),
+            items: Vec::new(),
+            slots: 0,
+            pointers: 0,
+            fields: Vec::new(),
+            has_tag: false,
+        };
+        if let Some(leaf) = Leaf::of(&own) {
+            form.parts.push(Part::Leaf(leaf));
+            form.starts.push(0);
+            form.items.push(Item::Leaf(leaf));
+            form.slots = 1;
+            return Ok(form);
+        }
+        match own {
+            Type::Unit => {}
+            Type::RawPointer | Type::NonNull => {
+                form.parts = vec![Part::Block(0), Part::Index];
+                form.starts = vec![0, 1];
+                form.items.push(Item::Pointer);
+                form.slots = 2;
+                form.pointers = 1;
+            }
+            Type::MaybeUninit(inner) => {
+                let inner = self.of(types, inner)?;
+                form = Form {
+                    parts: inner.parts.clone(),
+                    starts: inner.starts.clone(),
+                    items: inner.items.clone(),
+                    slots: inner.slots,
+                    pointers: inner.pointers,
+                    fields: Vec::new(),
+                    has_tag: false,
+                };
+            }
+            Type::Array(element, count) => {
+                let inner = self.of(types, element)?;
+                form.pointers = inner.pointers;
+                form.slots = inner
+                    .slots
+                    .checked_mul(count)
+                    .filter(|&it| it < 1 << 31)
+                    .ok_or_else(|| format!("no translation for so large a {}", types.name(id)))?;
+                if form.slots > 0 {
+                    form.parts.push(Part::Array(element, count, 0));
+                    form.starts.push(0);
+                    form.items = match count {
+                        1 => inner.items.clone(),
+                        _ => vec![Item::Repeat(count, inner.items.clone())],
+                    };
+                }
+            }
+            Type::Named(path, arguments) => {
+                let variants = types.variants(&path, &arguments)?;
+                if variants.len() != 1 {
+                    let tag = Leaf::Tag(id);
+                    form.has_tag = true;
+                    form.parts.push(Part::Leaf(tag));
+                    form.starts.push(0);
+                    form.items.push(Item::Leaf(tag));
+                    form.slots = 1;
+                }
+                for types_of in variants {
+                    let mut fields = Vec::new();
+                    for ty in types_of {
+                        let inner = self.of(types, ty)?;
+                        fields.push(Field {
+                            ty,
+                            part: form.parts.len(),
+                            slot: form.slots,
+                            pointer: form.pointers,
+                        });
+                        form.parts.extend(inner.parts.iter().map(|it| match *it {
+                            Part::Block(number) => Part::Block(form.pointers + number),
+                            Part::Array(ty, count, number) => {
+                                Part::Array(ty, count, form.pointers + number)
+                            }
+                            it => it,
+                        }));
+                        form.starts
+                            .extend(inner.starts.iter().map(|it| form.slots + it));
+                        form.items.extend(inner.items.iter().cloned());
+                        form.slots += inner.slots;
+                        form.pointers += inner.pointers;
+                    }
+                    form.fields.push(fields);
+                }
+            }
+            Type::Simd(..) => {
+                return Err(format!("no translation for a vector, {}", types.name(id)));
+            }
+            Type::Const(_) | Type::Witness(..) => {
+                return Err(format!("{} isn't a type", types.name(id)));
+            }
+            _ => return Err(format!("no translation for the type {}", types.name(id))),
+        }
+        Ok(form)
+    }
+}
+
+/// What a block has over and over from where a pointer leads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unit {
+    pub items: Rc<[Item]>,
+    /// How many bytes Rattle takes one for.
+    pub bytes: u64,
+    pub slots: u64,
+}
+
+impl Unit {
+    /// `None` for a type without slots, which says nothing of a pointer.
+    pub fn of(form: &Form, size: u64) -> Option<Unit> {
+        if form.slots == 0 {
+            return None;
+        }
+        let (mut items, mut bytes) = (&form.items[..], size);
+        while let [Item::Repeat(count, inner)] = items {
+            items = inner;
+            bytes /= count;
+        }
+        let slots = count(items);
+        let mut unit = Unit {
+            items: items.into(),
+            bytes,
+            slots,
+        };
+        // Slots of one kind are the same however a type groups them, unless some have padding between them.
+        if let Some(leaf) = uniform(items)
+            && let Some(own) = leaf.bytes()
+            && own * slots == bytes
+        {
+            unit.items = [Item::Leaf(leaf)].into();
+            unit.bytes = own;
+            unit.slots = 1;
+        }
+        Some(unit)
+    }
+
+    /// The scalar of which it is made, if that is all.
+    pub fn leaf(&self) -> Option<Leaf> {
+        match self.items[..] {
+            [Item::Leaf(leaf)] => Some(leaf),
+            _ => None,
+        }
+    }
+
+    /// Whether every slot holds a JavaScript number.
+    pub fn is_numbers(&self) -> bool {
+        all_numbers(&self.items)
+    }
+
+    /// Whether one of its slots says which variant an enum is. Memory of zeros needn't be the first one.
+    pub fn has_tag(&self) -> bool {
+        has_tag(&self.items)
+    }
+
+    /// The zeros that new memory has.
+    pub fn zeros(&self) -> Vec<&'static str> {
+        zeros(&self.items)
+    }
+
+    /// Whether this unit's slots are the first of the other's.
+    pub fn starts(&self, other: &Unit) -> bool {
+        starts(&self.items, &other.items)
+    }
+}
+
+pub fn count(items: &[Item]) -> u64 {
+    let of = |it: &Item| match it {
+        Item::Leaf(_) => 1,
+        Item::Pointer => 2,
+        Item::Repeat(times, inner) => times * count(inner),
+    };
+    items.iter().map(of).sum()
+}
+
+pub fn uniform(items: &[Item]) -> Option<Leaf> {
+    let of = |it: &Item| match it {
+        Item::Leaf(leaf) => Some(*leaf),
+        Item::Pointer => None,
+        Item::Repeat(_, inner) => uniform(inner),
+    };
+    let first = of(items.first()?)?;
+    items
+        .iter()
+        .all(|it| of(it) == Some(first))
+        .then_some(first)
+}
+
+fn all_numbers(items: &[Item]) -> bool {
+    items.iter().all(|it| match it {
+        Item::Leaf(leaf) => leaf.is_number(),
+        Item::Pointer => false,
+        Item::Repeat(_, inner) => all_numbers(inner),
+    })
+}
+
+fn has_tag(items: &[Item]) -> bool {
+    items.iter().any(|it| match it {
+        Item::Leaf(leaf) => matches!(leaf, Leaf::Tag(_)),
+        Item::Pointer => false,
+        Item::Repeat(_, inner) => has_tag(inner),
+    })
+}
+
+pub fn zeros(items: &[Item]) -> Vec<&'static str> {
+    let mut zeros = Vec::new();
+    add_zeros(items, &mut zeros);
+    zeros
+}
+
+fn add_zeros(items: &[Item], zeros: &mut Vec<&'static str>) {
+    for item in items {
+        match item {
+            Item::Leaf(leaf) => zeros.push(leaf.zero()),
+            Item::Pointer => zeros.extend(["rs.NOWHERE", "0"]),
+            Item::Repeat(times, inner) => {
+                for _ in 0..*times {
+                    add_zeros(inner, zeros);
+                }
+            }
+        }
+    }
+}
+
+fn starts(short: &[Item], long: &[Item]) -> bool {
+    match (short, long) {
+        ([], _) => true,
+        (_, []) => false,
+        ([a, short @ ..], [b, long @ ..]) if a == b => starts(short, long),
+        // An array's first element is where the array is.
+        (short, [Item::Repeat(_, inner), ..]) => starts(short, inner),
+        _ => false,
+    }
+}

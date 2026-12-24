@@ -1,0 +1,48 @@
+deps = ["kio", "front_track", "moq_front"]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# What safe Rust can call.
+exports = [
+  "moq_origin::front",
+  "moq_origin::front_cases",
+  "moq_origin::impl-Answer::bytes",
+  "moq_origin::export::impl-Machine::alternate_attached",
+  "moq_origin::export::impl-Machine::alternate_refused",
+  "moq_origin::export::impl-Machine::alternates",
+  "moq_origin::export::impl-Machine::attached",
+  "moq_origin::export::impl-Machine::candidates",
+  "moq_origin::export::impl-Machine::close",
+  "moq_origin::export::impl-Machine::deadline",
+  "moq_origin::export::impl-Machine::forgotten",
+  "moq_origin::export::impl-Machine::held",
+  "moq_origin::export::impl-Machine::is_excluded",
+  "moq_origin::export::impl-Machine::is_over",
+  "moq_origin::export::impl-Machine::lagged",
+  "moq_origin::export::impl-Machine::new",
+  "moq_origin::export::impl-Machine::news",
+  "moq_origin::export::impl-Machine::next",
+  "moq_origin::export::impl-Machine::open_track",
+  "moq_origin::export::impl-Machine::quiet",
+  "moq_origin::export::impl-Machine::refused",
+  "moq_origin::export::impl-Machine::retired",
+  "moq_origin::export::impl-Machine::selected",
+  "moq_origin::export::impl-Machine::source_closed",
+  "moq_origin::export::impl-Machine::sweep",
+  "moq_origin::export::impl-Machine::track_ended",
+  "moq_origin::export::impl-Machine::track_info",
+  "moq_origin::export::impl-Machine::unheld",
+  "moq_origin::export::impl-Machine::unwanted",
+  "moq_origin::export::impl-Machine::view",
+  "moq_origin::export::impl-Machine::wanted",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = ["moq_origin::front_cases"]
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/origin"
+checkout = "moq.origin"
+answers = "moq.txt"
+count = 200000

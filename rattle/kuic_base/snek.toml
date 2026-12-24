@@ -40,6 +40,20 @@ interpreted = [
 # It prints a line for each call in `mir/calls.txt`.
 calls = "kuic_base::recorded"
 
+# The TypeScript that `snek js` makes of its MIR, with the exports of `[rs]` but for these. A test in `mir2js` says why it refuses each.
+[js]
+refused = [
+  "kuic_base::plain::impl-Offsets::new",
+  "kuic_base::plain::impl-Offsets::len",
+  "kuic_base::plain::impl-Offsets::contains",
+  "kuic_base::plain::impl-Offsets::insert",
+  "kuic_base::plain::impl-Offsets::remove",
+  "kuic_base::plain::impl-Offsets::min",
+  "kuic_base::plain::impl-Offsets::pop_min",
+  "kuic_base::plain::impl-Offsets::overlapping",
+  "kuic_base::script::sets_cases",
+]
+
 # What `snek rs bench` compares it with.
 [[rs.benches]]
 package = "parity/kuic"

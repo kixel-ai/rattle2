@@ -1,0 +1,66 @@
+-- What each loop keeps true, and why it ends.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from RattleGenerated.Prelude use ◌++◌, ◌≡◌
+from Rattle.moq_mux_core.types use annexb-Span as Span
+from Rattle.mux_sets.crate.given use records-count-given, records-put_kind-given, units-has_slice-given, units-put_units-given, units-split-given,
+    sets-impl-Sets-is_same-given, sets-impl-Sets-merge-given, sets-impl-Sets-put-given, sets-skip_levels-given
+from Rattle.mux_sets.specs use Splits, Within, has_slice, held_of, sets, written
+from native.List use length
+from std.List use List
+
+-- What is found splits the frame up to here, whatever splits the rest.
+abbrev pub units-split {𝓁} : units-split-given {𝓁, _}
+units-split = record {
+  units = λ now. (now.at ≤ length now.data.now) × Within now.data.now now.all
+      × ((rest : List Span) → Splits now.data.now now.at rest → Splits now.data.now 0 (now.all ++ rest));
+  units-measure = λ now. length now.data - now.at;
+}
+
+abbrev pub units-has_slice {𝓁} : units-has_slice-given {𝓁, _}
+units-has_slice = record {
+  units = λ now. Within now.data.now now.units-iterator
+      × (has_slice now.codec now.data.now now.units-iterator ≡ has_slice now.codec now.data.now now.args.units.now);
+}
+
+abbrev pub units-put_units {𝓁} : units-put_units-given {𝓁, _}
+units-put_units = record {
+  units = λ now. Within now.data.now now.units-iterator
+      × (now.out.old ++ written now.which now.codec now.data.now now.units-iterator
+          ≡ now.args.out.old ++ written now.which now.codec now.data.now now.args.units.now);
+}
+
+-- 7.3.3 has at most 6 of these.
+abbrev pub sets-skip_levels {𝓁} : sets-skip_levels-given {𝓁, _}
+sets-skip_levels = record { present = λ now. now.bits ≤ 96 * now.level; }
+
+abbrev pub sets-impl-Sets-is_same {𝓁} : sets-impl-Sets-is_same-given {𝓁, _}
+sets-impl-Sets-is_same = record {
+  sets = λ now. now.next ≤ length now.found.now;
+  behind = λ now. now.next ≤ length now.found.now;
+  behind-measure = λ now. length now.found - now.next;
+}
+
+abbrev pub sets-impl-Sets-merge {𝓁} : sets-impl-Sets-merge-given {𝓁, _}
+sets-impl-Sets-merge = record {
+  old = λ now. (now.next ≤ length now.found.now) × (now.self.old.max_bytes ≡ now.args.self.old.max_bytes);
+  behind = λ now. (now.next ≤ length now.found.now) × (now.self.old.max_bytes ≡ now.args.self.old.max_bytes);
+  behind-measure = λ now. length now.found - now.next;
+  rest = λ now. (now.next ≤ length now.found.now) × (now.self.old.max_bytes ≡ now.args.self.old.max_bytes);
+  rest-measure = λ now. length now.found - now.next;
+}
+
+abbrev pub sets-impl-Sets-put {𝓁} : sets-impl-Sets-put-given {𝓁, _}
+sets-impl-Sets-put = record {
+  sets = λ now. now.out.old ++ sets now.sets-iterator ≡ now.args.out.old ++ sets now.args.self.now.all;
+}
+
+abbrev pub records-count {𝓁} : records-count-given {𝓁, _}
+records-count = record { sets = λ now. now.count + length now.sets-iterator ≤ length now.args.all.now; }
+
+abbrev pub records-put_kind {𝓁} : records-put_kind-given {𝓁, _}
+records-put_kind = record {
+  sets = λ now. length now.out.old + held_of now.kind now.sets-iterator ≤ length now.args.out.old + held_of now.kind now.args.all.now;
+}

@@ -1553,7 +1553,8 @@ impl Body<'_, '_, '_> {
                 let one = value.parts.join(", ");
                 format!("[{}]", vec![one; count as usize].join(", "))
             }
-            (_, Some(array)) => match value.parts[0].as_str() {
+            // One of several parts repeats all of them, below.
+            ([_], Some(array)) => match value.parts[0].as_str() {
                 "0" => format!("new {array}({count})"),
                 it => format!("new {array}({count}).fill({it})"),
             },

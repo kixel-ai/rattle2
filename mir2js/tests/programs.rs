@@ -499,6 +499,8 @@ fn unaligned_integers() {
 
 /// `moved` copies bytes over each other, and `swept` structs with padding, by their size in bytes. `copied` copies a struct
 /// with an array out, changes the original, and puts the copy back. `left` has two ways out of three scopes.
+/// `repeated` repeats a struct of two fields, `sized` copies a size that an earlier branch looked at, and `kept` reads an
+/// array and then changes the bytes that it came from.
 #[test]
 fn memory_and_control() {
     let main = r#"
@@ -518,10 +520,20 @@ fn memory_and_control() {
             let [to, from] = [0; 2].map(|_| random.next() as usize % (5 - count));
             let got = mir::swept(a, to, from, count);
             println!("swept {} {} {} {} {}", a.shown(), to.shown(), from.shown(), count.shown(), got.shown());
+            let (one, two) = (a as u8, b as u8);
+            let place = random.next() as usize % 20;
+            println!("repeated {} {} {} {}", one.shown(), two.shown(), place.shown(), mir::repeated(one, two, place).shown());
+            let count = random.next() as usize % 5;
+            println!("sized {} {} {} {}", a.shown(), b.shown(), count.shown(), mir::sized(a, b, count).shown());
+            let mut bytes = b.to_le_bytes();
+            let before = hex(&bytes);
+            println!("kept at:{before}:0 {} {}", one.shown(), mir::kept(bytes.as_mut_ptr(), one).shown());
         }"#;
     compare(
         include_str!("run/memory.mir"),
-        &["moved", "copied", "swept", "chosen", "left"],
+        &[
+            "moved", "copied", "swept", "chosen", "left", "repeated", "sized", "kept",
+        ],
         main,
     );
 }

@@ -86,15 +86,19 @@ export function numbers(block: Block): Numbers {
 	return block as Numbers;
 }
 
-/** A copy of `count` slots from `start`. */
-export function slice(block: Block, start: number, count: number): Slots {
+/** A copy of `count` slots from `start`. The `slice` that a Node `Buffer` has copies nothing, so this calls the other. */
+function part(block: Block, start: number, count: number): Block {
 	if (DEBUG && count > 0) at(block, start + count - 1);
-	return (block as Slots).slice(start, start + count);
+	if (block instanceof Uint8Array) return Uint8Array.prototype.slice.call(block, start, start + count);
+	return block.slice(start, start + count);
+}
+
+export function slice(block: Block, start: number, count: number): Slots {
+	return part(block, start, count) as Slots;
 }
 
 export function sliceNumbers(block: Numbers, start: number, count: number): Numbers {
-	if (DEBUG && count > 0) at(block, start + count - 1);
-	return block.slice(start, start + count);
+	return part(block, start, count) as Numbers;
 }
 
 /** Copies `count` slots, which may overlap. */

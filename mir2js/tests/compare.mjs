@@ -3,7 +3,7 @@
 //     compare.mjs MODULE ANSWERS
 //
 // Each line of ANSWERS has a function's name, its arguments, and what it gave, as `type:value`. A float is its bits.
-// The address of a byte is `at:DIGITS:INDEX`, and a result of `bytes:DIGITS` is what is there after the call.
+// The address of a byte is `at:DIGITS:INDEX`, in a `Buffer`, whose own `slice` copies nothing, and a result of `bytes:DIGITS` is what is there after the call.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -18,7 +18,7 @@ function read(text) {
 	if (type === "bool") return value === "true";
 	if (value === "nan") return NaN;
 	if (type === "bytes") return value;
-	if (type === "at") return [Uint8Array.from(Buffer.from(value, "hex")), Number(index)];
+	if (type === "at") return [Buffer.from(value, "hex"), Number(index)];
 	const it = BigInt(value);
 	view.setBigUint64(0, BigInt.asUintN(64, it));
 	if (type === "f32") return view.getFloat32(4);

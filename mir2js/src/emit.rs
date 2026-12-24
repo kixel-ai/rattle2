@@ -484,7 +484,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
             texts.push(match (times % own, times / own * slots) {
                 (0, 1) => index(name),
                 (0, times) => format!("{} * {times}", index(name)),
-                _ => format!("rs.units({name} * {times}, {own}) * {slots}"),
+                _ => format!("rs.units({} * {times}, {own}) * {slots}", index(name)),
             });
         }
         if bytes.more % own != 0 {

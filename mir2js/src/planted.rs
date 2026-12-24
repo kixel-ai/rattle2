@@ -37,8 +37,8 @@ const RUNTIME: [(&str, &str, &str, &str); 6] = [
     (
         "js-shared-array",
         "rs/memory.ts",
-        "return block.slice(start, start + count);",
-        "return start === 0 ? block : block.slice(start, start + count);",
+        "if (block instanceof Uint8Array) return",
+        "if (start === 0) return block; else if (block instanceof Uint8Array) return",
     ),
 ];
 

@@ -2548,32 +2548,32 @@ So we'd go on only for a small core where the trust in LLVM matters more than sp
 - **A panic** is one `throw`. Rattle doesn't unwind, so the module can't be used after it.
 - **It refuses** vectors, `dyn`, pointers to functions, locks and what else needs a second thread, thread locals, comparisons of memory, fills with anything but bytes, floats made of their bits, and addresses as numbers. So `kuic_base` has no `BTreeMap`. Each crate's [`[js.refused]`](rattle/boundary/snek.toml) lists the exports that this rules out, and a test checks why.
 
-`just js-bench` compares it with the WebAssembly of `mir2rs` at `opt-level = 3`, and with the varints that people wrote for [`moq/js`](https://github.com/moq-dev/moq/blob/e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5/js/net/src/varint.ts). **The host wasn't quiet**, with a load of about 40 on 32 threads, so these are the ranges of five short runs, each of which gives its fastest sample.
+`just js-bench` compares it with the WebAssembly of `mir2rs` at `opt-level = 3`, and with the varints that people wrote for [`moq/js`](https://github.com/moq-dev/moq/blob/e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5/js/net/src/varint.ts). **The host wasn't quiet**, with a load of 25 to 37 on 32 threads, so these are the ranges of five short runs, each of which gives its fastest sample.
 
 | In V8 (Node) | `mir2js` | WebAssembly | `moq/js` |
 |---|---|---|---|
-| `varint` reads a number | 64 to 67 ns | 11 to 12 ns | 39 to 41 ns |
-| `varint` reads one and gives what is left | 63 to 69 ns | 13 to 14 ns | 40 to 44 ns |
-| `varint` says how long a number is | 47 to 49 ns | 11 ns | 7 to 8 ns |
-| `varint` writes a number, and hashes the bytes with 64-bit products | 419 to 558 ns | 14 to 15 ns | |
-| `comb` filters 960 samples | 16.2 to 18.5 µs | 0.78 to 0.82 µs | |
+| `varint` reads a number | 60 to 63 ns | 11 to 12 ns | 38 to 39 ns |
+| `varint` reads one and gives what is left | 61 to 69 ns | 13 to 19 ns | 37 to 51 ns |
+| `varint` says how long a number is | 45 to 50 ns | 10 to 11 ns | 7 to 8 ns |
+| `varint` writes a number, and hashes the bytes with 64-bit products | 368 to 406 ns | 13 to 14 ns | |
+| `comb` filters 960 samples | 16.2 to 18.2 µs | 0.79 to 0.86 µs | |
 
 | In Bun | `mir2js` | WebAssembly | `moq/js` |
 |---|---|---|---|
-| `varint` reads a number | 38 to 63 ns | 14 to 15 ns | 58 to 70 ns |
-| `varint` reads one and gives what is left | 48 to 69 ns | 15 to 20 ns | 63 to 121 ns |
-| `varint` says how long a number is | 40 to 53 ns | 13 to 15 ns | 6 to 7 ns |
-| `varint` writes a number, and hashes the bytes with 64-bit products | 435 to 614 ns | 14 to 17 ns | |
-| `comb` filters 960 samples | 8.0 to 8.3 µs | 0.89 to 0.92 µs | |
+| `varint` reads a number | 39 to 54 ns | 13 ns | 55 to 72 ns |
+| `varint` reads one and gives what is left | 42 to 50 ns | 14 ns | 55 to 60 ns |
+| `varint` says how long a number is | 41 to 43 ns | 12 to 13 ns | 6 to 7 ns |
+| `varint` writes a number, and hashes the bytes with 64-bit products | 409 to 428 ns | 14 ns | |
+| `comb` filters 960 samples | 7.9 to 8.1 µs | 0.88 to 0.91 µs | |
 
 | Bytes, minified and gzipped | `mir2js` | WebAssembly, `opt-level = "z"` | `moq/js` |
 |---|---|---|---|
-| `varint` | 5,210 | 14,255 | |
+| `varint` | 5,209 | 14,255 | |
 | `varint` without the function that hashes | 3,483 | | 1,065 |
 | `comb` | 2,583 | 14,562 | |
 | `spike` | 1,493 | refused | |
-| what `boundary` exports | 27,727 | | |
-| what `kuic_base` exports | 14,981 | | |
+| what `boundary` exports | 27,747 | | |
+| what `kuic_base` exports | 15,016 | | |
 
 - Most of the WebAssembly is the part of Rust's `std` that reports a panic, and it still needs JavaScript to call it, which isn't counted. Nor is what a friendlier API would add to `mir2js`.
 - `moq/js` returns a `bigint` for a number that it reads, and only reads QUIC's form here, where ours looks at a byte for the form first.

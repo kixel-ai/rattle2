@@ -208,7 +208,11 @@ native-ffi-bench mode *args: toolchain
 native-relay: toolchain
     quest gate rattle/native_relay/run.sh
 
-# Compare its instructions and time for each frame with the same cores through mir2rs and rustc.
+# Prove rattle/lockdown, by which a thread gives its rights up, and let Linux refuse what its probe then tries.
+lockdown: toolchain
+    quest gate rattle/lockdown/test.sh
+
+# Compare the relay's instructions and time for each frame with the same cores through mir2rs and rustc.
 native-relay-bench *args: toolchain
     parity/native/bench.sh {{ args }}
 
@@ -288,6 +292,13 @@ msf-js count="200000":
 mux-tests:
     rattle/snek.sh upstream parity/mux
     quest gate cargo test --manifest-path .tmp/mux/moq/rs/moq-mux/Cargo.toml --lib -- jitter::
+
+# Run moq-webrtc's own tests, with real WHIP and WHEP handshakes, while the port runs beside each part that it has and has to do
+# the same. Without two tests that fill its routing table by hand.
+webrtc-lockstep *args:
+    rattle/snek.sh upstream parity/webrtc
+    parity/webrtc/patch.sh lockstep
+    cd .tmp/webrtc/moq && nix shell --inputs-from ../../.. nixpkgs#ffmpeg-headless --command quest gate cargo test -p moq-webrtc -- --skip model::routing --skip model::guards_matter {{ args }}
 
 # Compare rattle/kodecs_h264 with kodecs-h264 on the conformance streams of ITU-T H.264.1, which it downloads.
 kodecs-syntax-streams:

@@ -1,0 +1,13 @@
+deps = [
+  "kio",
+  "kuic_base",
+  "kuic_fields",
+  "kuic_tokens",
+  "rangemap",
+  "moq_data",
+]
+
+# What it is a port of.
+[oracle.files."moq.webrtc"]
+"rs/moq-webrtc/src/server/mux.rs" = "e93e5b1b06ab959a223e2303a6c2af78381e54a6"
+"rs/moq-webrtc/src/server/mux/model.rs" = "6576ac23509718e8dec5cf57bc14d2999b5aa0a6"

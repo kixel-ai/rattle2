@@ -1,0 +1,71 @@
+-- The text of lines and of sections, as they grow.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌
+from Rattle.webrtc_sdp.specs.Texts use all_under, is_media, is_rising, starts, text_of, texts_of
+from RattleOwnership.References use RefValue
+from native.List use get_elem?, length, set
+from std.Bool use true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Option use Option, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Line : Type 0
+Line = RefValue (List ℕ)
+
+pub text_append : (front back : List Line) → text_of (front ++ back) ≡ text_of front ++ text_of back
+text_append [] _ = refl
+text_append (line ∷ rest) back = ap (λ it. line.now ++ it) (text_append rest back) ∙ sym (append_assoc line.now (text_of rest) (text_of back))
+
+pub texts_append : (front back : List (List Line)) → texts_of (front ++ back) ≡ texts_of front ++ texts_of back
+texts_append [] _ = refl
+texts_append (section ∷ rest) back = ap (λ it. text_of section ++ it) (texts_append rest back) ∙ sym (append_assoc (text_of section) (texts_of rest) (texts_of back))
+
+pub starts_append : (front : List (List Line)) (line : Line) → starts front ≡ true → is_media line.now ≡ true → starts (front ++ (line ∷ []) ∷ []) ≡ true
+starts_append [] _ _ is = grind only is
+starts_append ([] ∷ _) _ all _ = grind only all
+starts_append ((_ ∷ _) ∷ rest) line all is = grind only (all, starts_append rest line (grind only all) is)
+
+-- A line that joins the last section comes at the end.
+pub texts_grow : (list : List (List Line)) (last : List Line) (line : Line) → get_elem? list (length list - 1) ≡ some last
+    → texts_of (set list (length list - 1) (last ++ line ∷ [])) ≡ texts_of list ++ line.now
+texts_grow [] _ _ is = grind only is
+texts_grow (section ∷ []) last line is =
+    let same : section ≡ last = grind only is in
+    ap (λ it. it ++ []) (text_append last (line ∷ [])) ∙ append-nil _ ∙ ap (λ it. text_of last ++ it) (append-nil line.now)
+      ∙ ap (λ it. it ++ line.now) (sym (ap text_of same) ∙ sym (append-nil (text_of section)))
+texts_grow (section ∷ next ∷ rest) last line is =
+    let at : length (section ∷ next ∷ rest) - 1 ≡ suc (length (next ∷ rest) - 1) = grind only in
+    let later = texts_grow (next ∷ rest) last line (grind only (is, at)) in
+    ap (λ i. texts_of (set (section ∷ next ∷ rest) i (last ++ line ∷ []))) at
+      ∙ ap (λ it. text_of section ++ it) later ∙ sym (append_assoc (text_of section) (texts_of (next ∷ rest)) line.now)
+
+pub starts_grow : (list : List (List Line)) (last : List Line) (line : Line) → get_elem? list (length list - 1) ≡ some last
+    → starts list ≡ true → starts (set list (length list - 1) (last ++ line ∷ [])) ≡ true
+starts_grow [] _ _ _ all = all
+starts_grow ([] ∷ _) _ _ _ all = grind only all
+starts_grow ((_ ∷ _) ∷ []) [] _ is _ = grind only is
+starts_grow ((_ ∷ _) ∷ []) (_ ∷ _) _ is all = grind only (is, all)
+starts_grow ((first ∷ others) ∷ next ∷ rest) last line is all =
+    let at : length ((first ∷ others) ∷ next ∷ rest) - 1 ≡ suc (length (next ∷ rest) - 1) = grind only in
+    let later = starts_grow (next ∷ rest) last line (grind only (is, at)) (grind only all) in
+    grind only (at, later, all)
+
+pub no_texts : (list : List (List Line)) → length list ≡ 0 → texts_of list ≡ []
+no_texts [] _ = refl
+no_texts (_ ∷ _) is = absurd (omega only is)
+
+-- An index past all others keeps them rising.
+pub rises : (list : List (ℕ × List ℕ)) (index : ℕ) (answer : List ℕ) → is_rising list ≡ true → all_under index list ≡ true
+    → is_rising (list ++ (index, answer) ∷ []) ≡ true
+rises [] _ _ _ _ = grind
+rises (_ ∷ []) _ _ _ under = grind only under
+rises ((one, a) ∷ (two, b) ∷ rest) index answer up under =
+    grind only (up, under, rises ((two, b) ∷ rest) index answer (grind only up) (grind only under))
+
+pub stays_under : (list : List (ℕ × List ℕ)) (index : ℕ) → all_under index list ≡ true → all_under (index + 1) list ≡ true
+stays_under [] _ _ = refl
+stays_under ((at, _) ∷ rest) index under = grind only (under, stays_under rest index (grind only under))
+
+pub under_append : (list : List (ℕ × List ℕ)) (index : ℕ) (answer : List ℕ) → all_under index list ≡ true
+    → all_under (index + 1) (list ++ (index, answer) ∷ []) ≡ true
+under_append [] _ _ _ = grind
+under_append ((at, _) ∷ rest) index answer under = grind only (under, under_append rest index answer (grind only under))

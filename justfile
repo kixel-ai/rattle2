@@ -197,6 +197,12 @@ native-relay: toolchain
 native-relay-bench *args: toolchain
     parity/native/bench.sh {{ args }}
 
+# Prove rattle/cancellation, compare its two receivers wherever they are stopped, and count what a frame costs each.
+cancellation-sim: toolchain
+    quest gate rattle/snek.sh prove --o3 rattle/cancellation
+    rattle/sandbox.sh --offline --read-proofs /proofs/cancellation
+    nix develop .#bench --command quest gate python3 -I rattle/cancellation/sim.py
+
 # Compare the translated slabs with moq's frame storage (sim or bench).
 slab-bench mode *args:
     nix develop .#bench --command quest gate slab/bench.sh {{ mode }} {{ args }}

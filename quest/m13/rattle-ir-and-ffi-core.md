@@ -25,7 +25,7 @@ Not in scope: other languages, and exporting a Rust crate.
 
 **C and C++**
 
-- Port the C ABI (`ffi/c/src/abi.rs`), the glue, the headers, the C++ generator, and the runtime `ffi/std` without its `future.rs`, since Rattle has no futures. Our runtime gets a name of its own, so it can't clash with the published `rust2-std`.
+- Port the C ABI (`ffi/c/src/abi.rs`), the glue, the headers, the C++ generator, and the runtime `ffi/std` without its `future.rs`, since [we write no futures](/README.md#cancellation) in Rattle. Our runtime gets a name of its own, so it can't clash with the published `rust2-std`.
 - Port the lock: `api.json` next to a crate records what it exports, and a breaking change fails. Port the outlines in `ffi/*/surface` as snapshots that a review can read.
 
 **One package from several crates**

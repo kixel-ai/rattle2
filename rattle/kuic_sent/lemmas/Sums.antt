@@ -5,7 +5,7 @@ from Prim.Native.Nat use suc, zero, ℕ
 from Rattle.kuic_sent.specs.Chunks {𝓁} use Value
 from Rattle.kuic_sent.specs.Entries use Each, EndsBefore, Rising, find, replaced, without
 from Rattle.kuic_sent.specs.Lemmas.Listed use each_join, each_map, each_replaced, each_without, eq_false, eq_true, kept, none_kept, rising_without, same
-from Rattle.kuic_sent.specs.Sent {𝓁} use Fit, Forgets, Inserts, IsWeight, Same, counts, sum
+from Rattle.kuic_sent.specs.Sent {𝓁} use Fit, Forgets, Inserts, IsWeight, Same, counts, loads, sum
 from RattleGenerated.Prelude use List, None, Option, Some, [], cond, eqb, inl, inr, length, refl, ◌*◌, ◌+◌, ◌++◌, ◌<◌, ◌^◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌∷◌
 from std.Path use ap, ap₂, subst, sym, ◌∙◌
 
@@ -89,18 +89,31 @@ fit_found (it ∷ rest) number packet fit is = elim (same it.0 number) [
   ]
 
 pub same_refl : (all : List (ℕ × Value)) → Same all all
-same_refl all = ((λ weigh is. refl), (λ limit ends. ends), (λ fit. fit))
+same_refl all = ((λ weigh is. refl), (λ limit ends. ends), (λ fit. fit), refl)
 
 pub same_then : (one two three : List (ℕ × Value)) → Same one two → Same two three → Same one three
 same_then one two three first second =
-    ((λ weigh is. second.0 weigh is ∙ first.0 weigh is), (λ limit ends. second.1 limit (first.1 limit ends)), (λ fit. second.2 (first.2 fit)))
+    ((λ weigh is. second.0 weigh is ∙ first.0 weigh is), (λ limit ends. second.1 limit (first.1 limit ends)), (λ fit. second.2 (first.2 fit)), second.3 ∙ first.3)
+
+pub loads_replaced : (all : List (ℕ × Value)) (number : ℕ) (old new : Value) → find number all ≡ Some old
+    → new.generation ≡ old.generation → new.size ≡ old.size → new.ack_eliciting ≡ old.ack_eliciting → loads (replaced number new all) ≡ loads all
+loads_replaced [] number old new is generation size asks = refl
+loads_replaced (it ∷ rest) number old new is generation size asks = elim (same it.0 number) [
+    inl here ↦
+      let found : Some it.1 ≡ Some old = subst (λ b. cond b (Some it.1) (find number rest) ≡ Some old) (eq_true it.0 number here) is in
+      let old_ : it.1 ≡ old = grind only (found) in
+      rw (eq_true it.0 number here, old_, generation, size, asks) refl
+    | inr other ↦
+      let found = subst (λ b. cond b (Some it.1) (find number rest) ≡ Some old) (eq_false it.0 number other) is in
+      rw (eq_false it.0 number other) (ap (λ all. (it.0, (it.1.generation, it.1.size, it.1.ack_eliciting)) ∷ all) (loads_replaced rest number old new found generation size asks))
+  ]
 
 -- A packet that changed in other ways only.
 pub same_replaced : (all : List (ℕ × Value)) (number : ℕ) (old new : Value) → find number all ≡ Some old
     → new.generation ≡ old.generation → new.size ≡ old.size → new.ack_eliciting ≡ old.ack_eliciting → Same all (replaced number new all)
 same_replaced all number old new is generation size asks =
     ((λ weigh weighs. sum_replaced weigh all number old new is (weighs new old generation size asks)), (λ limit ends. each_replaced number new all ends),
-      (λ fit. fit_replaced all number new fit (rw size (fit_found all number old fit is))))
+      (λ fit. fit_replaced all number new fit (rw size (fit_found all number old fit is))), loads_replaced all number old new is generation size asks)
 
 pub forgets_none : (number : ℕ) (old new : List (ℕ × Value)) (it : Option Value) → it ≡ find number old → new ≡ without number old → Forgets old new it
 forgets_none number old new None is rest = rest ∙ none_kept number old (sym is)

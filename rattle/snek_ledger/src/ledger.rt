@@ -121,6 +121,7 @@ impl Ledger {
             → specs.Grounded h self.new
         }
         ensures plan { (self.new.toolchain ≡ self.old.toolchain) × (self.new.steps ≡ self.old.steps) }
+        ensures others { (k : ℕ) → (k ≡ id → ⊥) → specs.at self.new.states k ≡ specs.at self.old.states k }
     {
         if !self.is_ready(id) {
             return false;
@@ -137,6 +138,7 @@ impl Ledger {
             → specs.Grounded h self.new
         }
         ensures plan { (self.new.toolchain ≡ self.old.toolchain) × (self.new.steps ≡ self.old.steps) }
+        ensures others { (k : ℕ) → (k ≡ id → ⊥) → specs.at self.new.states k ≡ specs.at self.old.states k }
     {
         if !self.is_ready(id) || !has_all(&self.steps[id].outputs, &files) {
             return false;
@@ -149,6 +151,7 @@ impl Ledger {
     pub fn failed(&mut self, id: usize) -> bool
         ensures { (h : List specs.Run) → specs.Grounded h self.old → specs.Grounded h self.new }
         ensures plan { (self.new.toolchain ≡ self.old.toolchain) × (self.new.steps ≡ self.old.steps) }
+        ensures others { (k : ℕ) → (k ≡ id → ⊥) → specs.at self.new.states k ≡ specs.at self.old.states k }
     {
         if !self.is_ready(id) {
             return false;
@@ -161,6 +164,7 @@ impl Ledger {
     pub fn missed(&mut self, id: usize) -> bool
         ensures { (h : List specs.Run) → specs.Grounded h self.old → specs.Grounded h self.new }
         ensures plan { (self.new.toolchain ≡ self.old.toolchain) × (self.new.steps ≡ self.old.steps) }
+        ensures others { (k : ℕ) → (k ≡ id → ⊥) → specs.at self.new.states k ≡ specs.at self.old.states k }
     {
         if !self.is_ready(id) {
             return false;

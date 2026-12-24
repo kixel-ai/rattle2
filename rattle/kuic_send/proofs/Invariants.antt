@@ -3,8 +3,9 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ◌<◌, ◌-◌, ◌≤◌
-from Rattle.kuic_send.crate.given use frames-impl-Outbound-write_frames-given, outbound-impl-Outbound-grant-given,
+from Rattle.kuic_send.crate.given use frames-impl-Outbound-write_frames-given, observe-impl-Observations-take_reports-given, outbound-impl-Outbound-grant-given,
   outbound-impl-Outbound-is_headroom_blocked-given
+from Rattle.std.specs.Collections.BTree use entries
 from RattleGenerated.Prelude use ⊤, ◌≡◌
 from native.List use length
 
@@ -24,4 +25,10 @@ abbrev pub outbound-impl-Outbound-is_headroom_blocked {𝓁} : outbound-impl-Out
 outbound-impl-Outbound-is_headroom_blocked = record {
   grantees = λ _. ⊤;
   grantees-measure = λ now. now.left;
+}
+
+abbrev pub observe-impl-Observations-take_reports {𝓁} : observe-impl-Observations-take_reports-given {𝓁, _}
+observe-impl-Observations-take_reports = record {
+  reports = λ _. ⊤;
+  reports-measure = λ now. length (entries now.self.reports);
 }

@@ -5,11 +5,13 @@
 //! copies of each lane or byte here, since LLVM finds the best instructions for these by itself, but only between values
 //! that are in registers.
 //!
-//! There are registers on x86-64, with SSE2 or AVX2, on 64-bit ARM with NEON, and on wasm32 with `simd128`. The
-//! compiler's `target-feature`s decide, and not the CPU at run time. `--cfg mir2rs_scalar` leaves only the loops.
+//! There are registers on x86-64, with SSE2 or AVX2, on 64-bit ARM with NEON, and on wasm32 with `simd128`. Each function
+//! takes the [`Set`] to use. A build has the one of the compiler's `target-feature`s, [`BUILD`]. One for any x86-64 also has
+//! [`Avx2`], for which `mir2rs` writes a second copy of some functions, and `choice` says whether the CPU can run that.
+//! `--cfg mir2rs_scalar` leaves only the loops.
 
 use Kind::*;
-use arch::{Narrow, Wide};
+pub use arch::*;
 use core::mem::MaybeUninit;
 
 /// What a lane holds.
@@ -87,9 +89,17 @@ pub enum Op {
     Ge,
 }
 
-/// A register of the target, as the bytes that memory would have.
-trait Register: Copy {
-    /// Whether the target has it. If not, it has no instructions at all.
+/// Which registers a function uses. A value of it says that the CPU has them, so only `unsafe` code can make one that the
+/// build doesn't promise.
+pub trait Set: Copy {
+    type Narrow: Register;
+    /// The same if there are no wider ones.
+    type Wide: Register;
+}
+
+/// A register of a set, as the bytes that memory would have.
+pub trait Register: Copy {
+    /// Whether there is one. If not, it has no instructions at all.
     const EXISTS: bool;
     const BYTES: usize;
 
@@ -140,14 +150,51 @@ trait Register: Copy {
 
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2", not(mir2rs_scalar)))]
 mod arch {
-    use super::{Kind, Kind::*, Op, Op::*, Register};
+    use super::{Kind, Kind::*, Op, Op::*, Register, Set};
     use core::arch::x86_64::*;
+
+    /// What every x86-64 has.
+    #[derive(Clone, Copy)]
+    pub struct Sse2(());
+
+    impl Set for Sse2 {
+        type Narrow = narrow::Sse2;
+        type Wide = narrow::Sse2;
+    }
+
+    /// AVX2, and FMA unless the build has only AVX2. `mul_add` is the one that needs FMA, and is a call without it.
+    #[derive(Clone, Copy)]
+    pub struct Avx2(());
+
+    impl Avx2 {
+        /// # Safety
+        /// The CPU has to have AVX2 wherever the value is used. For any speed, the function that uses it needs it as a
+        /// `target_feature` too.
+        pub const unsafe fn new() -> Self {
+            Avx2(())
+        }
+    }
+
+    impl Set for Avx2 {
+        type Narrow = narrow::Avx2;
+        type Wide = wide::Avx2;
+    }
+
+    /// The set that the build promises.
+    #[cfg(not(target_feature = "avx2"))]
+    pub const BUILD: Sse2 = Sse2(());
+    #[cfg(target_feature = "avx2")]
+    pub const BUILD: Avx2 = Avx2(());
 
     /// One table for both widths, whose instructions have the names that each module below imports. The ones that need
     /// more than SSE2 wait for AVX2, so there are only two kinds of x86-64 to test.
     macro_rules! register {
-        ($Register:ident $class:ident $bytes:literal) => {
-            // SAFETY of each block: the target has these instructions, by the `cfg`s.
+        ($Register:ident($Bits:ident), $bytes:literal, $has_avx2:literal) => {
+            #[derive(Clone, Copy)]
+            pub struct $Register($Bits);
+
+            // SAFETY of each block: whoever uses a register has a value of its set, which says that the CPU has it. What
+            // needs AVX2 runs only in a register of `Avx2`.
             impl Register for $Register {
                 const EXISTS: bool = true;
                 const BYTES: usize = $bytes;
@@ -157,30 +204,26 @@ mod arch {
                 #[inline(always)]
                 unsafe fn load(from: *const u8) -> Self {
                     // SAFETY: as above, and the caller promises the bytes.
-                    unsafe { load(from.cast()) }
+                    Self(unsafe { load(from.cast()) })
                 }
 
                 #[inline(always)]
                 unsafe fn store(self, to: *mut u8) {
                     // SAFETY: as above, and the caller promises the bytes.
-                    unsafe { store(to.cast(), self) }
+                    unsafe { store(to.cast(), self.0) }
                 }
 
                 #[inline(always)]
-                #[cfg_attr(miri, expect(unused_mut, reason = "only `asm!` changes it"))]
-                fn kept(mut self) -> Self {
-                    // SAFETY: there is no instruction, only a comment.
-                    #[cfg(not(miri))]
-                    unsafe {
-                        core::arch::asm!("/* {0} */", inout($class) self, options(pure, nomem, nostack, preserves_flags));
-                    }
-                    self
+                fn kept(self) -> Self {
+                    // SAFETY: as above.
+                    Self(unsafe { hidden(self.0) })
                 }
 
                 #[inline(always)]
                 fn zip(op: Op, kind: Kind, a: Self, b: Self) -> Option<Self> {
+                    let (a, b) = (a.0, b.0);
                     // SAFETY: as above.
-                    Some(unsafe {
+                    Some(Self(unsafe {
                         match (op, kind) {
                             (Add, I8 | U8) => add8(a, b),
                             (Add, I16 | U16) => add16(a, b),
@@ -195,8 +238,7 @@ mod arch {
                             (Sub, F32) => of_f32(sub_f32(as_f32(a), as_f32(b))),
                             (Sub, F64) => of_f64(sub_f64(as_f64(a), as_f64(b))),
                             (Mul, I16 | U16) => mul16(a, b),
-                            #[cfg(target_feature = "avx2")]
-                            (Mul, I32 | U32) => mul32(a, b),
+                            (Mul, I32 | U32) if $has_avx2 => mul32(a, b),
                             (Mul, F32) => of_f32(mul_f32(as_f32(a), as_f32(b))),
                             (Mul, F64) => of_f64(mul_f64(as_f64(a), as_f64(b))),
                             (Div, F32) => of_f32(div_f32(as_f32(a), as_f32(b))),
@@ -211,46 +253,37 @@ mod arch {
                             (SaturatingSub, U16) => subs_u16(a, b),
                             (Min, U8) => min_u8(a, b),
                             (Min, I16) => min_i16(a, b),
-                            #[cfg(target_feature = "avx2")]
-                            (Min, I8) => min_i8(a, b),
-                            #[cfg(target_feature = "avx2")]
-                            (Min, U16) => min_u16(a, b),
-                            #[cfg(target_feature = "avx2")]
-                            (Min, I32) => min_i32(a, b),
-                            #[cfg(target_feature = "avx2")]
-                            (Min, U32) => min_u32(a, b),
+                            (Min, I8) if $has_avx2 => min_i8(a, b),
+                            (Min, U16) if $has_avx2 => min_u16(a, b),
+                            (Min, I32) if $has_avx2 => min_i32(a, b),
+                            (Min, U32) if $has_avx2 => min_u32(a, b),
                             (Max, U8) => max_u8(a, b),
                             (Max, I16) => max_i16(a, b),
-                            #[cfg(target_feature = "avx2")]
-                            (Max, I8) => max_i8(a, b),
-                            #[cfg(target_feature = "avx2")]
-                            (Max, U16) => max_u16(a, b),
-                            #[cfg(target_feature = "avx2")]
-                            (Max, I32) => max_i32(a, b),
-                            #[cfg(target_feature = "avx2")]
-                            (Max, U32) => max_u32(a, b),
+                            (Max, I8) if $has_avx2 => max_i8(a, b),
+                            (Max, U16) if $has_avx2 => max_u16(a, b),
+                            (Max, I32) if $has_avx2 => max_i32(a, b),
+                            (Max, U32) if $has_avx2 => max_u32(a, b),
                             (And, _) => and(a, b),
                             (Or, _) => or(a, b),
                             (Xor, _) => xor(a, b),
                             (Eq, I8 | U8) => eq8(a, b),
                             (Eq, I16 | U16) => eq16(a, b),
                             (Eq, I32 | U32) => eq32(a, b),
-                            #[cfg(target_feature = "avx2")]
-                            (Eq, I64 | U64) => eq64(a, b),
+                            (Eq, I64 | U64) if $has_avx2 => eq64(a, b),
                             (Gt, I8) => gt8(a, b),
                             (Gt, I16) => gt16(a, b),
                             (Gt, I32) => gt32(a, b),
-                            #[cfg(target_feature = "avx2")]
-                            (Gt, I64) => gt64(a, b),
+                            (Gt, I64) if $has_avx2 => gt64(a, b),
                             _ => return None,
                         }
-                    })
+                    }))
                 }
 
                 #[inline(always)]
                 fn shift(is_left: bool, kind: Kind, a: Self, amount: u32) -> Option<Self> {
+                    let a = a.0;
                     // SAFETY: as above.
-                    Some(unsafe {
+                    Some(Self(unsafe {
                         let amount = _mm_cvtsi32_si128(amount as i32);
                         match (is_left, kind) {
                             (true, I16 | U16) => sll16(a, amount),
@@ -263,20 +296,17 @@ mod arch {
                             (false, I32) => sra32(a, amount),
                             _ => return None,
                         }
-                    })
+                    }))
                 }
 
-                #[cfg(not(target_feature = "avx2"))]
-                #[inline(always)]
-                fn shift_each(_: bool, _: Kind, _: Self, _: Self) -> Option<Self> {
-                    None
-                }
-
-                #[cfg(target_feature = "avx2")]
                 #[inline(always)]
                 fn shift_each(is_left: bool, kind: Kind, a: Self, amounts: Self) -> Option<Self> {
+                    if !$has_avx2 {
+                        return None;
+                    }
+                    let (a, amounts) = (a.0, amounts.0);
                     // SAFETY: as above.
-                    Some(unsafe {
+                    Some(Self(unsafe {
                         match (is_left, kind) {
                             (true, I32 | U32) => sllv32(a, amounts),
                             (true, I64 | U64) => sllv64(a, amounts),
@@ -285,11 +315,12 @@ mod arch {
                             (false, I32) => srav32(a, amounts),
                             _ => return None,
                         }
-                    })
+                    }))
                 }
 
                 #[inline(always)]
                 fn top_bits(kind: Kind, a: Self) -> Option<u64> {
+                    let a = a.0;
                     // SAFETY: as above.
                     Some(unsafe {
                         match kind {
@@ -312,8 +343,9 @@ mod arch {
                     if $bytes != 16 {
                         return None;
                     }
+                    let a = a.0;
                     // SAFETY: as above.
-                    Some(unsafe {
+                    Some(Self(unsafe {
                         let zero = splat8(0);
                         match kind {
                             U8 => low8(a, zero),
@@ -325,7 +357,7 @@ mod arch {
                             I32 => low32(a, gt32(zero, a)),
                             _ => return None,
                         }
-                    })
+                    }))
                 }
 
                 /// The packs saturate, so they only get what fits.
@@ -334,8 +366,9 @@ mod arch {
                     if $bytes != 16 {
                         return None;
                     }
+                    let (a, b) = (a.0, b.0);
                     // SAFETY: as above.
-                    Some(unsafe {
+                    Some(Self(unsafe {
                         match kind {
                             I16 | U16 => {
                                 let low = sra16(splat8(-1), _mm_cvtsi32_si128(8));
@@ -349,37 +382,26 @@ mod arch {
                             I64 | U64 => of_f32(evens(as_f32(a), as_f32(b))),
                             _ => return None,
                         }
-                    })
-                }
-
-                #[cfg(not(target_feature = "avx2"))]
-                #[inline(always)]
-                fn look_up(_: Self, _: Self) -> Option<Self> {
-                    None
+                    }))
                 }
 
                 /// An index above 15 has to have its top bit, and then the instruction gives 0.
-                #[cfg(target_feature = "avx2")]
                 #[inline(always)]
                 fn look_up(table: Self, indices: Self) -> Option<Self> {
-                    if $bytes != 16 {
+                    if $bytes != 16 || !$has_avx2 {
                         return None;
                     }
                     // SAFETY: as above.
-                    Some(unsafe { shuffle8(table, adds_u8(indices, splat8(0x70))) })
+                    Some(Self(unsafe {
+                        shuffle8(table.0, adds_u8(indices.0, splat8(0x70)))
+                    }))
                 }
             }
         };
     }
 
-    pub type Narrow = __m128i;
-
-    mod narrow {
+    pub mod narrow {
         use super::*;
-        #[cfg_attr(
-            not(target_feature = "avx2"),
-            expect(unused_imports, reason = "SSE2 has fewer of them")
-        )]
         use core::arch::x86_64::{
             _mm_add_epi8 as add8, _mm_add_epi16 as add16, _mm_add_epi32 as add32,
             _mm_add_epi64 as add64, _mm_add_pd as add_f64, _mm_add_ps as add_f32,
@@ -416,16 +438,24 @@ mod arch {
             _mm_shuffle_ps::<0b10_00_10_00>(a, b)
         }
 
-        register!(__m128i xmm_reg 16);
+        /// The same, which LLVM doesn't know.
+        #[target_feature(enable = "sse2")]
+        #[inline]
+        #[cfg_attr(miri, expect(unused_mut, reason = "only `asm!` changes it"))]
+        fn hidden(mut it: __m128i) -> __m128i {
+            // SAFETY: there is no instruction, only a comment.
+            #[cfg(not(miri))]
+            unsafe {
+                core::arch::asm!("/* {0} */", inout(xmm_reg) it, options(pure, nomem, nostack, preserves_flags));
+            }
+            it
+        }
+
+        register!(Sse2(__m128i), 16, false);
+        register!(Avx2(__m128i), 16, true);
     }
 
-    #[cfg(not(target_feature = "avx2"))]
-    pub type Wide = Narrow;
-    #[cfg(target_feature = "avx2")]
-    pub type Wide = __m256i;
-
-    #[cfg(target_feature = "avx2")]
-    mod wide {
+    pub mod wide {
         use super::*;
         use core::arch::x86_64::{
             _mm256_add_epi8 as add8, _mm256_add_epi16 as add16, _mm256_add_epi32 as add32,
@@ -465,18 +495,39 @@ mod arch {
             _mm256_shuffle_ps::<0b10_00_10_00>(a, b)
         }
 
-        register!(__m256i ymm_reg 32);
+        /// The same, which LLVM doesn't know.
+        #[target_feature(enable = "avx")]
+        #[inline]
+        #[cfg_attr(miri, expect(unused_mut, reason = "only `asm!` changes it"))]
+        fn hidden(mut it: __m256i) -> __m256i {
+            // SAFETY: there is no instruction, only a comment.
+            #[cfg(not(miri))]
+            unsafe {
+                core::arch::asm!("/* {0} */", inout(ymm_reg) it, options(pure, nomem, nostack, preserves_flags));
+            }
+            it
+        }
+
+        register!(Avx2(__m256i), 32, true);
     }
 }
 
 #[cfg(all(target_arch = "aarch64", target_feature = "neon", not(mir2rs_scalar)))]
 mod arch {
-    use super::{Kind, Kind::*, Op, Op::*, Register};
+    use super::{Kind, Kind::*, Op, Op::*, Register, Set};
     use core::arch::aarch64::*;
     use core::mem::transmute;
 
-    pub type Narrow = uint8x16_t;
-    pub type Wide = Narrow;
+    #[derive(Clone, Copy)]
+    pub struct Neon(());
+
+    impl Set for Neon {
+        type Narrow = uint8x16_t;
+        type Wide = uint8x16_t;
+    }
+
+    /// The set that the build promises.
+    pub const BUILD: Neon = Neon(());
 
     /// Runs an instruction on registers that hold other lanes: these, and what it gives if that differs.
     macro_rules! on {
@@ -743,11 +794,19 @@ mod arch {
 
 #[cfg(all(target_arch = "wasm32", target_feature = "simd128", not(mir2rs_scalar)))]
 mod arch {
-    use super::{Kind, Kind::*, Op, Op::*, Register};
+    use super::{Kind, Kind::*, Op, Op::*, Register, Set};
     use core::arch::wasm32::*;
 
-    pub type Narrow = v128;
-    pub type Wide = Narrow;
+    #[derive(Clone, Copy)]
+    pub struct Simd128(());
+
+    impl Set for Simd128 {
+        type Narrow = v128;
+        type Wide = v128;
+    }
+
+    /// The set that the build promises.
+    pub const BUILD: Simd128 = Simd128(());
 
     impl Register for v128 {
         const EXISTS: bool = true;
@@ -911,14 +970,24 @@ mod arch {
     )),
 ))]
 mod arch {
-    use super::{Kind, Op, Register};
+    use super::{Kind, Op, Register, Set};
 
     /// Has no instructions, so only the loops are left.
     #[derive(Clone, Copy)]
-    pub struct Narrow([u8; 16]);
-    pub type Wide = Narrow;
+    pub struct Loops(());
 
-    impl Register for Narrow {
+    impl Set for Loops {
+        type Narrow = Bytes;
+        type Wide = Bytes;
+    }
+
+    /// The set that the build promises.
+    pub const BUILD: Loops = Loops(());
+
+    #[derive(Clone, Copy)]
+    pub struct Bytes([u8; 16]);
+
+    impl Register for Bytes {
         const EXISTS: bool = false;
         const BYTES: usize = 16;
         const KEEPS: bool = false;
@@ -926,7 +995,7 @@ mod arch {
         #[inline(always)]
         unsafe fn load(from: *const u8) -> Self {
             // SAFETY: the caller promises the bytes.
-            Narrow(unsafe { from.cast::<[u8; 16]>().read_unaligned() })
+            Bytes(unsafe { from.cast::<[u8; 16]>().read_unaligned() })
         }
 
         #[inline(always)]
@@ -1036,34 +1105,36 @@ macro_rules! build {
     };
 }
 
-/// Tries the wide registers if the vector fills one, and then the narrow ones.
+/// Calls a function of the set's wide registers if a vector of this size fills one, and then of its narrow ones.
 macro_rules! in_registers {
-    ($size:expr, |$R:ident| $attempt:expr) => {{
+    ($S:ident, $size:expr, $function:ident::<$($generic:ident),+>($($argument:expr),+)) => {{
         let mut result = None;
-        if Wide::BYTES > Narrow::BYTES && $size >= Wide::BYTES {
-            type $R = Wide;
-            result = $attempt;
+        if $S::Wide::BYTES > $S::Narrow::BYTES && $size >= $S::Wide::BYTES {
+            result = $function::<$S::Wide, $($generic),+>($($argument),+);
         }
         if result.is_none() {
-            type $R = Narrow;
-            result = $attempt;
+            result = $function::<$S::Narrow, $($generic),+>($($argument),+);
         }
         result
     }};
 }
 
 #[inline(always)]
-fn zip_registers<T: Lane, U: Lane, const N: usize>(
+fn zip_registers<S: Set, T: Lane, U: Lane, const N: usize>(
     op: Op,
     a: &[T; N],
     b: &[T; N],
 ) -> Option<[U; N]> {
-    in_registers!(size_of::<[T; N]>(), |R| build!(R, 'at: |at| R::zip(
-        op,
-        T::KIND,
-        load(a, at),
-        load(b, at)
-    )))
+    in_registers!(S, size_of::<[T; N]>(), zip_in::<T, U, N>(op, a, b))
+}
+
+#[inline(always)]
+fn zip_in<R: Register, T: Lane, U: Lane, const N: usize>(
+    op: Op,
+    a: &[T; N],
+    b: &[T; N],
+) -> Option<[U; N]> {
+    build!(R, 'at: |at| R::zip(op, T::KIND, load(a, at), load(b, at)))
 }
 
 /// The lanes that hold numbers with a sign of this one's width.
@@ -1079,37 +1150,49 @@ const fn signed(kind: Kind) -> Kind {
 
 /// `Gt`, also for numbers without a sign where only those with one have an instruction.
 #[inline(always)]
-fn greater<T: Lane, U: Lane, const N: usize>(a: &[T; N], b: &[T; N]) -> Option<[U; N]> {
-    let with_sign = signed(T::KIND);
-    if with_sign == T::KIND {
-        return zip_registers(Op::Gt, a, b);
+fn greater<S: Set, T: Lane, U: Lane, const N: usize>(a: &[T; N], b: &[T; N]) -> Option<[U; N]> {
+    let found = zip_registers::<S, T, U, N>(Op::Gt, a, b);
+    if found.is_some() || signed(T::KIND) == T::KIND {
+        return found;
     }
-    zip_registers(Op::Gt, a, b).or_else(|| {
-        in_registers!(size_of::<[T; N]>(), |R| build!(R, 'at: |at| {
-            let top: R = load(&[T::TOP; N], at);
-            let (Some(a), Some(b)) = (
-                R::zip(Op::Xor, T::KIND, load(a, at), top),
-                R::zip(Op::Xor, T::KIND, load(b, at), top),
-            ) else {
-                break 'at None;
-            };
-            R::zip(Op::Gt, with_sign, a, b)
-        }))
+    in_registers!(S, size_of::<[T; N]>(), greater_in::<T, U, N>(a, b))
+}
+
+#[inline(always)]
+fn greater_in<R: Register, T: Lane, U: Lane, const N: usize>(
+    a: &[T; N],
+    b: &[T; N],
+) -> Option<[U; N]> {
+    build!(R, 'at: |at| {
+        let top: R = load(&[T::TOP; N], at);
+        let (Some(a), Some(b)) = (
+            R::zip(Op::Xor, T::KIND, load(a, at), top),
+            R::zip(Op::Xor, T::KIND, load(b, at), top),
+        ) else {
+            break 'at None;
+        };
+        R::zip(Op::Gt, signed(T::KIND), a, b)
     })
 }
 
 #[inline(always)]
-fn inverted<U: Lane, const N: usize>(a: [U; N]) -> Option<[U; N]> {
-    in_registers!(size_of::<[U; N]>(), |R| build!(R, 'at: |at| {
+fn inverted<S: Set, U: Lane, const N: usize>(a: [U; N]) -> Option<[U; N]> {
+    in_registers!(S, size_of::<[U; N]>(), inverted_in::<U, N>(&a))
+}
+
+#[inline(always)]
+fn inverted_in<R: Register, U: Lane, const N: usize>(a: &[U; N]) -> Option<[U; N]> {
+    build!(R, 'at: |at| {
         // SAFETY: the array is as large as the largest register.
         let ones: R = unsafe { R::load([0xffu8; 32].as_ptr()) };
-        R::zip(Op::Xor, U::KIND, load(&a, at), ones)
-    }))
+        R::zip(Op::Xor, U::KIND, load(a, at), ones)
+    })
 }
 
 /// Applies an operator to each pair of lanes.
 #[inline(always)]
-pub fn zip<T: Lane, U: Lane, const N: usize>(
+pub fn zip<S: Set, T: Lane, U: Lane, const N: usize>(
+    _: S,
     op: Op,
     a: [T; N],
     b: [T; N],
@@ -1120,12 +1203,12 @@ pub fn zip<T: Lane, U: Lane, const N: usize>(
         _ if size_of::<T>() != size_of::<U>() => None,
         // A NaN is neither greater nor not.
         Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge if !has_order => None,
-        Op::Ne => zip_registers(Op::Eq, &a, &b).and_then(inverted),
-        Op::Gt => greater(&a, &b),
-        Op::Lt => greater(&b, &a),
-        Op::Le => greater(&a, &b).and_then(inverted),
-        Op::Ge => greater(&b, &a).and_then(inverted),
-        _ => zip_registers(op, &a, &b),
+        Op::Ne => zip_registers::<S, T, U, N>(Op::Eq, &a, &b).and_then(inverted::<S, U, N>),
+        Op::Gt => greater::<S, T, U, N>(&a, &b),
+        Op::Lt => greater::<S, T, U, N>(&b, &a),
+        Op::Le => greater::<S, T, U, N>(&a, &b).and_then(inverted::<S, U, N>),
+        Op::Ge => greater::<S, T, U, N>(&b, &a).and_then(inverted::<S, U, N>),
+        _ => zip_registers::<S, T, U, N>(op, &a, &b),
     };
     match found {
         Some(it) => it,
@@ -1135,7 +1218,8 @@ pub fn zip<T: Lane, U: Lane, const N: usize>(
 
 /// Moves the bits of each lane by the amount in the other's, modulo a lane's width.
 #[inline(always)]
-pub fn shift<T: Lane, const N: usize>(
+pub fn shift<S: Set, T: Lane, const N: usize>(
+    _: S,
     is_left: bool,
     a: [T; N],
     amounts: [T; N],
@@ -1146,20 +1230,9 @@ pub fn shift<T: Lane, const N: usize>(
     // Most amounts are one number in every lane, and then LLVM decides this at compile time.
     let first = count(amounts[0]) % bits;
     let found = if amounts.iter().all(|it| count(*it) % bits == first) {
-        in_registers!(size, |R| build!(R, 'at: |at| R::shift(
-            is_left,
-            T::KIND,
-            load(&a, at),
-            first
-        )))
+        in_registers!(S, size, shift_in::<T, N>(is_left, &a, first))
     } else {
-        in_registers!(size, |R| build!(R, 'at: |at| {
-            let last = load(&[T::LAST_BIT; N], at);
-            let Some(amounts) = R::zip(Op::And, T::KIND, load(&amounts, at), last) else {
-                break 'at None;
-            };
-            R::shift_each(is_left, T::KIND, load(&a, at), amounts)
-        }))
+        in_registers!(S, size, shift_each_in::<T, N>(is_left, &a, &amounts))
     };
     match found {
         Some(it) => it,
@@ -1167,11 +1240,35 @@ pub fn shift<T: Lane, const N: usize>(
     }
 }
 
+#[inline(always)]
+fn shift_in<R: Register, T: Lane, const N: usize>(
+    is_left: bool,
+    a: &[T; N],
+    amount: u32,
+) -> Option<[T; N]> {
+    build!(R, 'at: |at| R::shift(is_left, T::KIND, load(a, at), amount))
+}
+
+#[inline(always)]
+fn shift_each_in<R: Register, T: Lane, const N: usize>(
+    is_left: bool,
+    a: &[T; N],
+    amounts: &[T; N],
+) -> Option<[T; N]> {
+    build!(R, 'at: |at| {
+        let last = load(&[T::LAST_BIT; N], at);
+        let Some(amounts) = R::zip(Op::And, T::KIND, load(amounts, at), last) else {
+            break 'at None;
+        };
+        R::shift_each(is_left, T::KIND, load(a, at), amounts)
+    })
+}
+
 /// Without their signs, though the least number stays as it is.
 #[inline(always)]
-pub fn abs<T: Lane, const N: usize>(a: [T; N], in_lane: impl Fn(T) -> T) -> [T; N] {
-    let found = zip_registers(Op::Sub, &[T::ZERO; N], &a)
-        .and_then(|negative| zip_registers(Op::Max, &a, &negative));
+pub fn abs<S: Set, T: Lane, const N: usize>(_: S, a: [T; N], in_lane: impl Fn(T) -> T) -> [T; N] {
+    let found = zip_registers::<S, T, T, N>(Op::Sub, &[T::ZERO; N], &a)
+        .and_then(|negative| zip_registers::<S, T, T, N>(Op::Max, &a, &negative));
     match found {
         Some(it) => it,
         None => core::array::from_fn(|i| in_lane(a[i])),
@@ -1180,18 +1277,22 @@ pub fn abs<T: Lane, const N: usize>(a: [T; N], in_lane: impl Fn(T) -> T) -> [T; 
 
 /// Keeps the low bits of each lane, or extends it by its sign or by zeros.
 #[inline(always)]
-pub fn cast<T: Lane, U: Lane, const N: usize>(a: [T; N], in_lane: impl Fn(T) -> U) -> [U; N] {
+pub fn cast<S: Set, T: Lane, U: Lane, const N: usize>(
+    set: S,
+    a: [T; N],
+    in_lane: impl Fn(T) -> U,
+) -> [U; N] {
     // Known before any loop is unrolled. LLVM would otherwise split the vectors into the lanes that the other way writes.
-    if const { !Narrow::EXISTS || is_float(T::KIND) || is_float(U::KIND) } {
+    if const { !S::Narrow::EXISTS || is_float(T::KIND) || is_float(U::KIND) } {
         return core::array::from_fn(|i| in_lane(a[i]));
     }
     let found = if size_of::<U>() < size_of::<T>() {
-        build!(Narrow, 'at: |at| narrowed(&a, at / size_of::<U>(), size_of::<U>()))
+        build!(S::Narrow, 'at: |at| narrowed(&a, at / size_of::<U>(), size_of::<U>()))
     } else {
-        let found = build!(Narrow, 'at: |at| widened(&a, at / size_of::<U>(), size_of::<U>()));
+        let found = build!(S::Narrow, 'at: |at| widened(&a, at / size_of::<U>(), size_of::<U>()));
         // LLVM would store the halves of a wide register one by one.
-        if Wide::BYTES > Narrow::BYTES {
-            found.map(kept)
+        if S::Wide::BYTES > S::Narrow::BYTES {
+            found.map(|it| kept(set, it))
         } else {
             found
         }
@@ -1226,24 +1327,28 @@ const fn half(kind: Kind) -> Kind {
 
 /// A register of lanes from the one with this number, each extended to `size` bytes.
 #[inline(always)]
-fn widened<T: Lane, const N: usize>(a: &[T; N], first: usize, size: usize) -> Option<Narrow> {
+fn widened<R: Register, T: Lane, const N: usize>(
+    a: &[T; N],
+    first: usize,
+    size: usize,
+) -> Option<R> {
     let at = first * size_of::<T>();
     // Each step widens one half of a register, so all that come from the same half share it.
-    let mut lanes: Narrow = load(a, at / 16 * 16);
+    let mut lanes: R = load(a, at / 16 * 16);
     let mut within = at % 16;
     // NEON's lookup gives 0 past the end of its table. The steps from bytes to 64 bits are seven instructions for every four
     // registers, and some CPUs run only two such at once.
     if cfg!(target_arch = "aarch64") && T::KIND == U8 && size == 8 {
         let mut indices = [0xffu8; 16];
         (indices[0], indices[8]) = (within as u8, within as u8 + 1);
-        return Narrow::look_up(lanes, load(&indices, 0));
+        return R::look_up(lanes, load(&indices, 0));
     }
     let (mut kind, mut own) = (T::KIND, size_of::<T>());
     while own < size {
         if within >= 8 {
-            lanes = moved_down::<8>(lanes);
+            lanes = moved_down::<R, 8>(lanes);
         }
-        lanes = Narrow::widen(kind, lanes)?;
+        lanes = R::widen(kind, lanes)?;
         within = within % 8 * 2;
         (kind, own) = (double(kind), own * 2);
     }
@@ -1252,8 +1357,12 @@ fn widened<T: Lane, const N: usize>(a: &[T; N], first: usize, size: usize) -> Op
 
 /// A register of lanes from the one with this number, each cut to `size` bytes.
 #[inline(always)]
-fn narrowed<T: Lane, const N: usize>(a: &[T; N], first: usize, size: usize) -> Option<Narrow> {
-    let zero: Narrow = load(&[0u8; 16], 0);
+fn narrowed<R: Register, T: Lane, const N: usize>(
+    a: &[T; N],
+    first: usize,
+    size: usize,
+) -> Option<R> {
+    let zero: R = load(&[0u8; 16], 0);
     let (mut parts, mut count) = ([zero; 8], size_of::<T>() / size);
     for (i, part) in parts.iter_mut().enumerate().take(count) {
         let at = first * size_of::<T>() + 16 * i;
@@ -1265,42 +1374,30 @@ fn narrowed<T: Lane, const N: usize>(a: &[T; N], first: usize, size: usize) -> O
     while count > 1 {
         count /= 2;
         for i in 0..count {
-            parts[i] = Narrow::narrow(kind, parts[2 * i], parts[2 * i + 1])?;
+            parts[i] = R::narrow(kind, parts[2 * i], parts[2 * i + 1])?;
         }
         kind = half(kind);
     }
     Some(parts[0])
 }
 
-/// Whether this target has the instructions.
+/// Whether this set has any instructions.
 #[inline(always)]
-pub const fn has_registers() -> bool {
-    Narrow::EXISTS
+pub const fn has_registers<S: Set>(_: S) -> bool {
+    S::Narrow::EXISTS
 }
 
 /// Each lane of `a` where the mask has its top bit, and of `b` elsewhere.
 #[inline(always)]
-pub fn select<M: Lane, T: Lane, const N: usize>(
+pub fn select<S: Set, M: Lane, T: Lane, const N: usize>(
+    _: S,
     mask: [M; N],
     a: [T; N],
     b: [T; N],
     is_set: impl Fn(M) -> bool,
 ) -> [T; N] {
     let found = if size_of::<M>() == size_of::<T>() {
-        in_registers!(size_of::<[T; N]>(), |R| build!(R, 'at: |at| {
-            let zero: R = load(&[M::ZERO; N], at);
-            let (a, b): (R, R) = (load(&a, at), load(&b, at));
-            let (Some(mask), Some(differ)) = (
-                R::zip(Op::Gt, signed(M::KIND), zero, load(&mask, at)),
-                R::zip(Op::Xor, T::KIND, a, b),
-            ) else {
-                break 'at None;
-            };
-            let Some(changed) = R::zip(Op::And, T::KIND, differ, mask) else {
-                break 'at None;
-            };
-            R::zip(Op::Xor, T::KIND, changed, b)
-        }))
+        in_registers!(S, size_of::<[T; N]>(), select_in::<M, T, N>(&mask, &a, &b))
     } else {
         None
     };
@@ -1308,6 +1405,28 @@ pub fn select<M: Lane, T: Lane, const N: usize>(
         Some(it) => it,
         None => core::array::from_fn(|i| if is_set(mask[i]) { a[i] } else { b[i] }),
     }
+}
+
+#[inline(always)]
+fn select_in<R: Register, M: Lane, T: Lane, const N: usize>(
+    mask: &[M; N],
+    a: &[T; N],
+    b: &[T; N],
+) -> Option<[T; N]> {
+    build!(R, 'at: |at| {
+        let zero: R = load(&[M::ZERO; N], at);
+        let (a, b): (R, R) = (load(a, at), load(b, at));
+        let (Some(mask), Some(differ)) = (
+            R::zip(Op::Gt, signed(M::KIND), zero, load(mask, at)),
+            R::zip(Op::Xor, T::KIND, a, b),
+        ) else {
+            break 'at None;
+        };
+        let Some(changed) = R::zip(Op::And, T::KIND, differ, mask) else {
+            break 'at None;
+        };
+        R::zip(Op::Xor, T::KIND, changed, b)
+    })
 }
 
 /// Each lane of `a` whose bit is set, with the first one lowest, and of `b` elsewhere.
@@ -1318,41 +1437,42 @@ pub fn select_by_bits<T: Lane, const N: usize>(bits: u64, a: [T; N], b: [T; N]) 
 
 /// Combines the lanes by an operator for which their order doesn't matter, and then `start`.
 #[inline(always)]
-pub fn fold<T: Lane, const N: usize>(
+pub fn fold<S: Set, T: Lane, const N: usize>(
+    _: S,
     op: Op,
     start: T,
     a: [T; N],
     in_lane: impl Fn(T, T) -> T,
 ) -> T {
-    match folded(op, &a) {
+    match folded::<S::Narrow, T, N>(op, &a) {
         Some(it) => in_lane(start, it),
         None => a.iter().fold(start, |so_far, it| in_lane(so_far, *it)),
     }
 }
 
 #[inline(always)]
-fn folded<T: Lane, const N: usize>(op: Op, a: &[T; N]) -> Option<T> {
+fn folded<R: Register, T: Lane, const N: usize>(op: Op, a: &[T; N]) -> Option<T> {
     let size = size_of::<[T; N]>();
     // Zeros after the end of a vector would be lanes too.
     if !size.is_multiple_of(16) {
         return None;
     }
-    let mut all: Narrow = load(a, 0);
+    let mut all: R = load(a, 0);
     let mut at = 16;
     while at < size {
-        all = Narrow::zip(op, T::KIND, all, load(a, at))?;
+        all = R::zip(op, T::KIND, all, load(a, at))?;
         at += 16;
     }
     // Each step leaves half as many bytes, until those of one lane.
-    all = halved::<8>(op, T::KIND, all)?;
+    all = halved::<R, 8>(op, T::KIND, all)?;
     if size_of::<T>() < 8 {
-        all = halved::<4>(op, T::KIND, all)?;
+        all = halved::<R, 4>(op, T::KIND, all)?;
     }
     if size_of::<T>() < 4 {
-        all = halved::<2>(op, T::KIND, all)?;
+        all = halved::<R, 2>(op, T::KIND, all)?;
     }
     if size_of::<T>() < 2 {
-        all = halved::<1>(op, T::KIND, all)?;
+        all = halved::<R, 1>(op, T::KIND, all)?;
     }
     let mut lanes = [T::ZERO; 16];
     // SAFETY: the array has at least a byte for each of its 16 lanes.
@@ -1362,33 +1482,36 @@ fn folded<T: Lane, const N: usize>(op: Op, a: &[T; N]) -> Option<T> {
 
 /// Combines the first bytes with as many that follow them.
 #[inline(always)]
-fn halved<const LEFT: usize>(op: Op, kind: Kind, all: Narrow) -> Option<Narrow> {
-    Narrow::zip(op, kind, all, moved_down::<LEFT>(all))
+fn halved<R: Register, const LEFT: usize>(op: Op, kind: Kind, all: R) -> Option<R> {
+    R::zip(op, kind, all, moved_down::<R, LEFT>(all))
 }
 
 /// The register's bytes from this one on, and then those before it.
 #[inline(always)]
-fn moved_down<const FROM: usize>(all: Narrow) -> Narrow {
+fn moved_down<R: Register, const FROM: usize>(all: R) -> R {
     let mut bytes = [0u8; 16];
     // SAFETY: the arrays are as large as the registers.
     unsafe {
         all.store(bytes.as_mut_ptr());
         let moved: [u8; 16] = core::array::from_fn(|i| bytes[(i + FROM) % 16]);
-        Narrow::load(moved.as_ptr())
+        R::load(moved.as_ptr())
     }
 }
 
 /// The byte of the table at each index, or 0 if it is past the end.
 #[inline(always)]
-pub fn look_up<T: Lane, const LENGTH: usize, const N: usize>(
+pub fn look_up<S: Set, T: Lane, const LENGTH: usize, const N: usize>(
+    _: S,
     table: [T; LENGTH],
     indices: [T; N],
     index: impl Fn(T) -> usize,
 ) -> [T; N] {
     if (LENGTH, N) == (16, 16)
         && T::KIND == U8
-        && let Some(it) =
-            build!(Narrow, 'at: |at| Narrow::look_up(load(&table, at), load(&indices, at)))
+        && let Some(it) = build!(S::Narrow, 'at: |at| S::Narrow::look_up(
+            load(&table, at),
+            load(&indices, at)
+        ))
     {
         return it;
     }
@@ -1400,27 +1523,29 @@ pub fn look_up<T: Lane, const LENGTH: usize, const N: usize>(
 /// NEON that change nothing.
 #[inline(always)]
 pub fn interleaved<
+    S: Set,
     T: Lane,
     const A: usize,
     const B: usize,
     const N: usize,
     const REGISTERS: usize,
 >(
+    _: S,
     a: &[T; A],
     b: &[T; B],
     registers: [(usize, bool, usize, usize); REGISTERS],
     otherwise: impl Fn() -> [T; N],
 ) -> [T; N] {
     let from = |register: usize| {
-        let at = register * Narrow::BYTES;
+        let at = register * S::Narrow::BYTES;
         match at.checked_sub(size_of::<[T; A]>()) {
             Some(at) => load(b, at),
             None => load(a, at),
         }
     };
-    build!(Narrow, 'at: |at| {
-        let (unit, is_high, first, second) = registers[at / Narrow::BYTES];
-        Narrow::interleave(unit * size_of::<T>(), is_high, from(first), from(second))
+    build!(S::Narrow, 'at: |at| {
+        let (unit, is_high, first, second) = registers[at / S::Narrow::BYTES];
+        S::Narrow::interleave(unit * size_of::<T>(), is_high, from(first), from(second))
     })
     .unwrap_or_else(otherwise)
 }
@@ -1429,35 +1554,42 @@ pub fn interleaved<
 /// itself. It makes one shuffle of several, and of four registers there is no good one, or stores a wide register as the
 /// halves that it came from, for which a CPU has to wait when it next loads the whole.
 #[inline(always)]
-pub fn kept<T: Lane, const N: usize>(lanes: [T; N]) -> [T; N] {
+pub fn kept<S: Set, T: Lane, const N: usize>(_: S, lanes: [T; N]) -> [T; N] {
     // Known before any inlining, as in `cast`.
     if const {
-        !Narrow::KEEPS
-            || size_of::<[T; N]>() <= Narrow::BYTES
-            || !size_of::<[T; N]>().is_multiple_of(Narrow::BYTES)
+        !S::Narrow::KEEPS
+            || size_of::<[T; N]>() <= S::Narrow::BYTES
+            || !size_of::<[T; N]>().is_multiple_of(S::Narrow::BYTES)
     } {
         return lanes;
     }
-    in_registers!(size_of::<[T; N]>(), |R| build!(R, 'at: |at| Some(
-        load::<R, T, N>(&lanes, at).kept()
-    )))
-    .expect("every register can be kept")
+    in_registers!(S, size_of::<[T; N]>(), kept_in::<T, N>(&lanes))
+        .expect("every register can be kept")
+}
+
+#[inline(always)]
+fn kept_in<R: Register, T: Lane, const N: usize>(lanes: &[T; N]) -> Option<[T; N]> {
+    build!(R, 'at: |at| Some(load::<R, T, N>(lanes, at).kept()))
 }
 
 /// The same lanes, to store. On wasm, LLVM would store some vectors lane by lane. Elsewhere it doesn't, and wouldn't unroll
 /// a loop that has the `asm!` of `kept`.
 #[inline(always)]
-pub fn whole<T: Lane, const N: usize>(lanes: [T; N]) -> [T; N] {
+pub fn whole<S: Set, T: Lane, const N: usize>(set: S, lanes: [T; N]) -> [T; N] {
     if cfg!(target_family = "wasm") {
-        return kept(lanes);
+        return kept(set, lanes);
     }
     lanes
 }
 
 /// A bit for each lane, with the first one lowest.
 #[inline(always)]
-pub fn bitmask<T: Lane, const N: usize>(lanes: [T; N], is_set: impl Fn(T) -> bool) -> u64 {
-    in_registers!(size_of::<[T; N]>(), |R| bits_in::<R, T, N>(&lanes)).unwrap_or_else(|| {
+pub fn bitmask<S: Set, T: Lane, const N: usize>(
+    _: S,
+    lanes: [T; N],
+    is_set: impl Fn(T) -> bool,
+) -> u64 {
+    in_registers!(S, size_of::<[T; N]>(), bits_in::<T, N>(&lanes)).unwrap_or_else(|| {
         let mut bits = 0;
         for (lane, it) in lanes.into_iter().enumerate() {
             bits |= (is_set(it) as u64) << lane;
@@ -1483,4 +1615,67 @@ fn bits_in<R: Register, T: Lane, const N: usize>(lanes: &[T; N]) -> Option<u64> 
         at += R::BYTES;
     }
     Some(bits)
+}
+
+// ---- Two sets in one build
+
+/// Which of both a call takes.
+#[cfg(all(
+    target_arch = "x86_64",
+    target_feature = "sse2",
+    not(target_feature = "avx2"),
+    not(mir2rs_scalar)
+))]
+pub mod choice {
+    use core::sync::atomic::{AtomicU8, Ordering::Relaxed};
+
+    const UNKNOWN: u8 = 0;
+    const BUILD: u8 = 1;
+    const AVX2: u8 = 2;
+
+    /// Nothing else depends on when a thread sees it, and all of them would find the same.
+    static CHOSEN: AtomicU8 = AtomicU8::new(UNKNOWN);
+
+    /// Whether to run the copies for AVX2 and FMA, which need both. One load, but for the first call.
+    #[inline(always)]
+    pub fn has_avx2() -> bool {
+        match CHOSEN.load(Relaxed) {
+            UNKNOWN => look(),
+            it => it == AVX2,
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn look() -> bool {
+        // It also asks whether the system keeps the wide registers of each thread.
+        let has_both =
+            std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma");
+        CHOSEN.store(if has_both { AVX2 } else { BUILD }, Relaxed);
+        has_both
+    }
+
+    pub fn allow(is_allowed: bool) -> bool {
+        CHOSEN.store(if is_allowed { UNKNOWN } else { BUILD }, Relaxed);
+        has_avx2()
+    }
+}
+
+/// Has this crate run only the build's own set, or again what the CPU has, for the tests to run both. Says whether it runs
+/// the copies for AVX2.
+pub fn allow_avx2(is_allowed: bool) -> bool {
+    #[cfg(all(
+        target_arch = "x86_64",
+        target_feature = "sse2",
+        not(target_feature = "avx2"),
+        not(mir2rs_scalar)
+    ))]
+    return choice::allow(is_allowed);
+    #[cfg(not(all(
+        target_arch = "x86_64",
+        target_feature = "sse2",
+        not(target_feature = "avx2"),
+        not(mir2rs_scalar)
+    )))]
+    return false;
 }

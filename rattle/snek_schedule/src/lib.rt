@@ -1,0 +1,10 @@
+//! When each step of a plan runs, without running any: what to look up or start next, given how the others went.
+//!
+//! [`Schedule`](schedule::Schedule) gives orders and is told what came of them. `specs/Story.antt` says which orders and answers can
+//! follow which, and `lemmas/Runs.antt` what that comes to: a step starts once, after all that it reads from have passed, each run
+//! ends, and what is above a step that failed is reported and never starts.
+
+#![total]
+
+pub mod replay;
+pub mod schedule;

@@ -1,0 +1,52 @@
+//! Functions for Python to call, which call CPython's own by the contracts of `cpython_raw`. They show that each rule there holds up
+//! in use: what is proven here takes nothing from CPython but those contracts.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+ghost { from Rattle.core.specs.Numbers.Bits use little_endian };
+
+use cpython_raw::{Object, Owned, PyBytes_FromStringAndSize, PyBytes_Size, PyErr_Clear, Py_DecRef, Python, Raised};
+
+/// The length of a `bytes` object, and `otherwise` for any other object. No exception is left.
+pub fn length_or(python: Python<'_>, object: &Object, otherwise: usize) -> usize
+    ensures { elim object.now [ Some bytes ↦ result ≡ length bytes | None ↦ result ≡ otherwise ] }
+{
+    match PyBytes_Size(python, object).finish() {
+        Ok(length) => length,
+        Err(raised) => {
+            PyErr_Clear(python, raised);
+            otherwise
+        }
+    }
+}
+
+/// The length of a `bytes` object as another one of 8 bytes, the lowest first. It raises CPython's `TypeError` for any other object.
+pub fn measured(python: Python<'_>, object: &Object) -> Result<Owned, Raised>
+    ensures none { object.now ≡ None → result ≡ Err tt }
+    ensures some {
+        elim result [
+            Ok made ↦ elim object.now [ Some bytes ↦ made ≡ Some (little_endian 8 (length bytes)) | None ↦ ⊥ ]
+          | Err _ ↦ ⊤ ]
+    }
+{
+    let length = PyBytes_Size(python, object).finish()?;
+    PyBytes_FromStringAndSize(python, &(length as u64).to_le_bytes())
+}
+
+/// Makes an object, looks at it through a borrow and gives it back. It has the right length, unless there was no memory for one.
+pub fn is_kept(python: Python<'_>, bytes: &[u8]) -> bool
+    ensures { result ≡ true }
+{
+    match PyBytes_FromStringAndSize(python, bytes) {
+        Ok(object) => {
+            let length = length_or(python, object.as_object(), 0);
+            Py_DecRef(python, object);
+            length == bytes.len()
+        }
+        Err(raised) => {
+            PyErr_Clear(python, raised);
+            true
+        }
+    }
+}

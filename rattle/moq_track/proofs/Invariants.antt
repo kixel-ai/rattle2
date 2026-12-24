@@ -4,7 +4,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.moq_track.crate.given use
     cases-answer_all-given, cases-ends-given, cases-read_all-given, cases-read_one-given, cases-run-given,
     engine-impl-Engine-end-given, engine-impl-Engine-write-given,
-    policy-impl-Engine-bill_gaps-given, policy-impl-Engine-bill_lost-given, policy-impl-Engine-forget_dead-given, policy-impl-Engine-found-given, policy-impl-Engine-lose-given,
+    policy-impl-Engine-bill_gaps-given, policy-impl-Engine-bill_lost-given, policy-impl-Engine-forget_dead-given, policy-impl-Engine-lose-given,
     policy-impl-Engine-pay_cold-given, policy-impl-Engine-shed_gaps-given, policy-impl-Engine-shed_lost-given,
     policy-impl-Engine-shrink-given, script-cache_cases-given, script-read-given, script-trace-given,
     sessions-impl-Engine-floor_moved-given, sessions-impl-Engine-reclaim-given,
@@ -94,12 +94,6 @@ policy-impl-Engine-forget_dead = record {
   front-measure = λ now. length now.it.order;
   entries = λ _. 0 ≤ 0;
   entries-measure = λ now. length now.order;
-}
-
-abbrev pub policy-impl-Engine-found {𝓁} : policy-impl-Engine-found-given {𝓁, _}
-policy-impl-Engine-found = record {
-  losses = λ _. 0 ≤ 0;
-  losses-measure = λ now. length now.losses;
 }
 
 abbrev pub policy-impl-Engine-lose {𝓁} : policy-impl-Engine-lose-given {𝓁, _}

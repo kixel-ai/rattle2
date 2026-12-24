@@ -2,9 +2,12 @@
 
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, nat_cmp
 from Rattle.core.specs.Derive.Paths use nat-less
+from Rattle.core.specs.Sequences.Slice use GetsOr, LendsAt
 from Rattle.std.specs.Collections.BTree use altered
-from Rattle.track_parts.specs use AllIn, GapsBelow, Keys, KeysBelow, KeysOutside, NotFor, NotInGaps, Outside, Past, SameEnds
-from Rattle.track_parts.types use owed-Owed, table-Id, tail-Gap
+from Rattle.track_parts.specs use AllIn, GapsBelow, Keys, KeysAbove, KeysBelow, KeysFrom, KeysOutside, NotFor, NotInGaps, Outside, Past, SameEnds, StartsBy
+from Rattle.track_ledger.types use table-Id
+from Rattle.track_parts.types use owed-Owed, tail-Gap
+from RattleOwnership.References use MutValue
 from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
     inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌&&◌, ◌*◌, ◌++◌,
@@ -125,6 +128,78 @@ apart_removed query gaps (first ∷ rest) all = go (query first.0) refl (apart_r
     go Equal is _ = rw is all.1
     go Greater is more = rw is (all.0, more)
 
+pub above_put : (low key : ℕ) (id : table-Id) (keys : Keys) → KeysAbove low keys → low ≤ key
+    → KeysAbove low (altered (nat_cmp key) (Some (key, id)) (Some id) keys)
+above_put _ _ _ [] _ fits = (fits, tt)
+above_put low key id (first ∷ rest) all fits = go (nat_cmp key first.0) refl (above_put low key id rest all.1 fits)
+  where
+    go : (way : Ordering) → nat_cmp key first.0 ≡ way → KeysAbove low (altered (nat_cmp key) (Some (key, id)) (Some id) rest)
+        → KeysAbove low (altered (nat_cmp key) (Some (key, id)) (Some id) (first ∷ rest))
+    go Less is _ = rw is (fits, (all.0, all.1))
+    go Equal is _ = rw is (all.0, all.1)
+    go Greater is more = rw is (all.0, more)
+
+pub above_removed : (query : ℕ → Ordering) (low : ℕ) (keys : Keys) → KeysAbove low keys
+    → KeysAbove low (altered query None None keys)
+above_removed _ _ [] _ = tt
+above_removed query low (first ∷ rest) all = go (query first.0) refl (above_removed query low rest all.1)
+  where
+    go : (way : Ordering) → query first.0 ≡ way → KeysAbove low (altered query None None rest)
+        → KeysAbove low (altered query None None (first ∷ rest))
+    go Less is _ = rw is (all.0, all.1)
+    go Equal is _ = rw is all.1
+    go Greater is more = rw is (all.0, more)
+
+pub from_removed : (query : ℕ → Ordering) (next : ℕ) (first : Option ℕ) (keys : Keys) → KeysFrom next first keys
+    → KeysFrom next first (altered query None None keys)
+from_removed _ _ None _ _ = tt
+from_removed query _ (Some low) keys all = (all.0, above_removed query low keys all.1)
+
+pub from_more : (next more : ℕ) (first : Option ℕ) (keys : Keys) → next ≤ more → 0 < next → KeysFrom next first keys
+    → KeysFrom more first keys
+from_more _ _ None _ _ _ _ = tt
+from_more next more (Some low) keys less some all = ((λ _. omega (less, all.0 some)), all.1)
+
+-- One that isn't before the first.
+pub from_put : (next key : ℕ) (id : table-Id) (first : Option ℕ) (keys : Keys) → KeysFrom next first keys → StartsBy key first
+    → KeysFrom next first (altered (nat_cmp key) (Some (key, id)) (Some id) keys)
+from_put _ _ _ None _ _ _ = tt
+from_put _ key id (Some low) keys all fits = (all.0, above_put low key id keys all.1 fits)
+
+pub none_below : (keys : Keys) → KeysBelow 0 keys → keys ≡ []
+none_below [] _ = refl
+none_below (_ ∷ _) all = absurd (omega all.0)
+
+pub above_less : (low lower : ℕ) (keys : Keys) → lower ≤ low → KeysAbove low keys → KeysAbove lower keys
+above_less _ _ [] _ _ = tt
+above_less low lower (_ ∷ rest) less all = (omega (less, all.0), above_less low lower rest less all.1)
+
+-- A gap before all of them.
+pub apart_under : (low : ℕ) (gap : tail-Gap) (keys : Keys) → KeysAbove low keys → gap.last < low → KeysOutside [ gap ] keys
+apart_under _ _ [] _ _ = tt
+apart_under low gap (_ ∷ rest) all past = ((inr (omega (all.0, past)), tt), apart_under low gap rest all.1 past)
+
+pub apart_first : (gap : tail-Gap) (gaps : Gaps) (keys : Keys) → KeysOutside [ gap ] keys → KeysOutside gaps keys
+    → KeysOutside (gap ∷ gaps) keys
+apart_first _ _ [] _ _ = tt
+apart_first gap gaps (_ ∷ rest) one all = ((one.0.0, all.0), apart_first gap gaps rest one.1 all.1)
+
+same_key : (x y : ℕ) → nat_cmp x y ≡ Equal → x ≡ y
+same_key x y is = grind only is
+
+-- The key itself is here then.
+pub apart_there : (gaps : Gaps) (key : ℕ) (id : table-Id) (keys : Keys)
+    → KeysOutside gaps (altered (nat_cmp key) (Some (key, id)) (Some id) keys) → Outside key gaps
+apart_there _ _ _ [] all = all.0
+apart_there gaps key id (first ∷ rest) all = go (nat_cmp key first.0) refl all (apart_there gaps key id rest)
+  where
+    go : (way : Ordering) → nat_cmp key first.0 ≡ way
+        → KeysOutside gaps (altered (nat_cmp key) (Some (key, id)) (Some id) (first ∷ rest))
+        → (KeysOutside gaps (altered (nat_cmp key) (Some (key, id)) (Some id) rest) → Outside key gaps) → Outside key gaps
+    go Less is all _ = (rw is at all).0
+    go Equal is all _ = subst (λ it. Outside it gaps) (sym (same_key key first.0 is)) (rw is at all).0
+    go Greater is all more = more (rw is at all).1
+
 -- ---- Who doesn't wait
 
 pub not_for : (key first last : ℕ) (waiters : List (owed-Owed ℕ)) → AllIn first last waiters → (key < first) ⊎ (last < key)
@@ -169,3 +244,56 @@ pub part_of_gap : (next : ℕ) (old new : tail-Gap) (keys : Keys) → old.first 
     → Behind next new × KeysOutside [ new ] keys
 part_of_gap next old new keys low order high none one out =
     ((order, omega (high, one.1), subst (AllIn new.first new.last) (sym none) tt), apart_part old new keys low high out)
+
+-- One of the gaps has other readers.
+pub behind_at : (next : ℕ) (gaps : Gaps) (at : ℕ) (gap : tail-Gap) → GapsBelow next gaps → get_elem? gaps at ≡ Some gap
+    → Behind next gap
+behind_at _ [] at _ _ is = absurd (omega (at_bound [] at is))
+behind_at next (first ∷ _) zero gap all is =
+    let same : first ≡ gap = grind only is in subst (Behind next) same (all.0, all.1, all.2)
+behind_at next (_ ∷ rest) (suc at) gap all is = behind_at next rest at gap all.3 (grind only is)
+
+pub behind_set : (next : ℕ) (gaps : Gaps) (at : ℕ) (gap : tail-Gap) → GapsBelow next gaps → Behind next gap
+    → GapsBelow next (set gaps at gap)
+behind_set _ [] _ _ _ _ = tt
+behind_set _ (_ ∷ _) zero _ all one = (one.0, one.1, one.2, all.3)
+behind_set next (_ ∷ rest) (suc at) gap all one = (all.0, all.1, all.2, behind_set next rest at gap all.3 one)
+
+outside_set : (key : ℕ) (gaps : Gaps) (at : ℕ) (old new : tail-Gap) → Outside key gaps → get_elem? gaps at ≡ Some old
+    → new.first ≡ old.first → new.last ≡ old.last → Outside key (set gaps at new)
+outside_set _ [] _ _ _ _ _ _ _ = tt
+outside_set key (first ∷ _) zero old new all is low high =
+    let same : first ≡ old = grind only is in
+    let there = subst (λ (it : tail-Gap). (key < it.first) ⊎ (it.last < key)) same all.0 in
+    (elim there [ inl less ↦ inl (omega (less, low)) | inr more ↦ inr (omega (more, high)) ], all.1)
+outside_set key (_ ∷ rest) (suc at) old new all is low high =
+    (all.0, outside_set key rest at old new all.1 (grind only is) low high)
+
+pub apart_set : (gaps : Gaps) (at : ℕ) (old new : tail-Gap) (keys : Keys) → KeysOutside gaps keys → get_elem? gaps at ≡ Some old
+    → new.first ≡ old.first → new.last ≡ old.last → KeysOutside (set gaps at new) keys
+apart_set _ _ _ _ [] _ _ _ _ = tt
+apart_set gaps at old new (entry ∷ rest) all is low high =
+    (outside_set entry.0 gaps at old new all.0 is low high, apart_set gaps at old new rest all.1 is low high)
+
+pub gaps_set : (next : ℕ) (gaps : Gaps) (at : ℕ) (old new : tail-Gap) (keys : Keys) → GapsBelow next gaps
+    → KeysOutside gaps keys → get_elem? gaps at ≡ Some old → SameEnds old new
+    → GapsBelow next (set gaps at new) × KeysOutside (set gaps at new) keys
+gaps_set next gaps at old new keys behind apart is same =
+    let one = behind_at next gaps at old behind is in
+    (behind_set next gaps at new behind (omega (same.0, same.1, one.0), omega (same.1, one.1), same.2),
+      apart_set gaps at old new keys apart is same.0 same.1)
+
+-- What `get_mut` leaves when the gap that it lent has other readers.
+pub gaps_lent : (next : ℕ) (gaps more : Gaps) (at : ℕ) (lent : Option (MutValue tail-Gap)) (one : MutValue tail-Gap) (keys : Keys)
+    → GapsBelow next gaps → KeysOutside gaps keys → GetsOr (at < length gaps) (LendsAt (record { old = gaps; new = more }) at)
+        (more ≡ gaps) lent
+    → lent ≡ Some one → SameEnds one.old one.new → GapsBelow next more × KeysOutside more keys
+gaps_lent next gaps more at lent one keys behind apart lends is same =
+    let it = subst (GetsOr (at < length gaps) (LendsAt (record { old = gaps; new = more }) at) (more ≡ gaps)) is lends in
+    let all = gaps_set next gaps at one.old one.new keys behind apart it.1.0 same in
+    (subst (GapsBelow next) (sym it.1.1) all.0, subst (λ gaps. KeysOutside gaps keys) (sym it.1.1) all.1)
+
+-- Nothing happened to it.
+pub still_ends : (one : MutValue tail-Gap) → AllIn one.old.first one.old.last one.old.waiters → one.new ≡ one.old
+    → SameEnds one.old one.new
+still_ends one all is = subst (SameEnds one.old) (sym is) (refl, refl, all)

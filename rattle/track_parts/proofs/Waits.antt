@@ -163,9 +163,9 @@ group-impl-Group-write-invariant_of-self known =
     let held = known.ranges-returned-self.self-invariant in
     let group = known.borrow-wake-2.new in
     rw known.push_back.ensures.value (record {
-      counted = omega (held.counted, length-append group.chunks [ record { piece = known.in_ok-piece.field-0; last = known.after-if-last.last } ]);
+      counted = omega (held.counted, length-append group.chunks [ record { piece = known.in_ok-piece.field-0; last = known.after-if-last.last; timed = _; time = _ } ]);
       weighed = omega (held.weighed, known.len-count.ensures.value,
-        size_push group.chunks (record { piece = known.in_ok-piece.field-0; last = known.after-if-last.last }));
+        size_push group.chunks (record { piece = known.in_ok-piece.field-0; last = known.after-if-last.last; timed = _; time = _ }));
       parked = subst (AllFor (group.end + 1)) (sym known.wake.ensures.none) tt;
       settled = λ _. known.wake.ensures.none;
     })

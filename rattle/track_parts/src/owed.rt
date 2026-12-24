@@ -12,7 +12,9 @@ pub struct Moment {
 impl Moment {
     #[inline]
     #[total]
-    pub fn never() -> Moment {
+    pub fn never() -> Moment
+        ensures { (result.wall ≡ 2 ^ 64 - 1) × (result.media ≡ 2 ^ 64 - 1) }
+    {
         Moment { wall: u64::MAX, media: u64::MAX }
     }
 
@@ -108,7 +110,7 @@ pub fn settle_all<T: Drop>(owed: &mut Vec<Owed<T>>, woken: &mut Vec<u64>)
 #[inline]
 #[total]
 pub fn due(owed: &[Owed<u64>]) -> Moment
-    ensures { (now : types.Moment) → now.wall < result.wall → now.media < result.media → specs.AllAfter now owed.now }
+    ensures { (now : types.owed-Moment) → now.wall < result.wall → now.media < result.media → specs.AllAfter now owed.now }
 {
     let mut due = Moment::never();
     'owed: for one in owed {

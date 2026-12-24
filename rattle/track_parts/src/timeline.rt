@@ -43,7 +43,7 @@ pub struct Timeline {
     began: u64,
     /// The newest key that it had, plus one. The next one may have to be later still, as `reach` says.
     newest: u64,
-    /// Groups that never come, from the first to the last, with some before them that still may. Only of the last skip.
+    /// Groups that never come, from the first to before the end, with some before them that still may. Only of the last skip.
     ahead: Option<(u64, u64)>,
     ghost landed: { specs.KeysBelow tail.next groups },
     ghost behind: { specs.GapsBelow tail.next gaps },
@@ -136,10 +136,11 @@ impl Timeline {
         }
         prove! { specs.Fine (key + 1) key self.old.groups self.old.gaps };
         self.groups.insert(key, id);
-        if let Some((first, last)) = self.ahead {
+        prove! { specs.Held self.old };
+        if let Some((first, end)) = self.ahead {
             if first <= key {
                 self.ahead = None;
-                self.close_gaps(first, last, woken);
+                self.close_gaps(first, end.saturating_sub(1), woken);
             }
         }
         Landed::Newest { leaves_gap }
@@ -158,19 +159,18 @@ impl Timeline {
         if next == 0 || end <= next {
             return;
         }
-        let mut from = from;
-        let mut end = end;
-        if let Some((first, last)) = self.ahead {
-            if first <= end && from <= last + 1 {
-                from = from.min(first);
-                end = end.max(last + 1);
+        let (mut first, mut last) = (from, end);
+        if let Some((from, end)) = self.ahead {
+            if from <= last && first <= end {
+                first = first.min(from);
+                last = last.max(end);
             }
         }
-        if from <= next {
+        if first <= next {
             self.ahead = None;
-            self.tail.land(end, woken);
+            self.tail.land(last, woken);
         } else {
-            self.ahead = Some((from, end - 1));
+            self.ahead = Some((first, last));
         }
     }
 

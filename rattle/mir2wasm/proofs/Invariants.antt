@@ -3,7 +3,10 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 use Rattle.mir2wasm.crate.given as given
 use Rattle.mir2wasm.specs.Means as means
-from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌≤◌
+use Rattle.mir2wasm.specs.Layouts as layouts
+use Rattle.mir2wasm.crate.proofs.Rules as rules
+use RattleLanguage.Layout.Rules as rattle
+from Prim.Native.Nat use max, suc, zero, ℕ, ◌<◌, ◌≤◌
 from Rattle.mir2wasm.specs.Lower use
     address_of, all_vals, construct, count_of, depth_of, field_sets, function_of, gets, is_any, load_elements, load_code, load_fields, load_variants,
     offset_at, or_keys, place_code, place_offset, place_type, push_all, push_times, sets, signature_of, size_of, slots, steps_code, store_code,
@@ -11,7 +14,7 @@ from Rattle.mir2wasm.specs.Lower use
 from Rattle.mir2wasm.types use
     Arm, Cond, Otherwise, Seq, Skip, Switch, WithStorage, mir-Arms as Arms, mir-Body as Body, mir-Function as Function, mir-Statement as Statement, types-Field as FieldAt
 from Rattle.wasm.types use Plain
-from RattleGenerated.Prelude use ⊤, cond, length, true, false, ◌++◌, ◌≡◌, ◌+◌, ◌*◌, ◌-◌
+from RattleGenerated.Prelude use Some, ⊤, cond, length, true, false, ◌++◌, ◌≡◌, ◌+◌, ◌*◌, ◌-◌
 from RattleLanguage.Options use all
 from native.Bool use ltb
 from native.List use drop, get_elem?, take
@@ -378,3 +381,24 @@ text-impl-Reader-a-next = record {
 
 abbrev pub compile-write_number {𝓁} : given.compile-write_number-given {𝓁, _}
 compile-write_number = record { digits = λ _. ⊤; digits-measure = λ now. now.rest; reverse = λ _. ⊤; reverse-measure = λ now. length now.digits; }
+
+-- ---- Where fields lie
+
+abbrev pub types-impl-Types-place {𝓁} : given.types-impl-Types-place-given {𝓁, _}
+types-impl-Types-place = record {
+  fields = λ now.
+    let rest = layouts.extents_of now.self.now.types now.fields-iterator in
+    let all = layouts.extents_of now.self.now.types now.fields.now in
+    let slots = rattle.place_fields now.run.end rest in
+    let all_slots = rattle.place_fields now.start all in
+    (now.offsets ++ layouts.offsets_of slots ≡ layouts.offsets_of all_slots)
+    × (max now.run.end (rattle.fields_end slots) ≡ max now.start (rattle.fields_end all_slots))
+    × (max now.run.align (rattle.largest rules.align_of rest) ≡ max 1 (rattle.largest rules.align_of all));
+}
+
+abbrev pub types-impl-Types-place_by {𝓁} : given.types-impl-Types-place_by-given {𝓁, _}
+types-impl-Types-place_by = record {
+  none = λ now. now.found ++ rules.nothing now.none-iterator ≡ rules.nothing now.fields.now;
+  order = λ now. rules.Placed (layouts.extents_of now.self.now.types now.fields.now) now.order.now now.start now.order-iterator now.run now.found;
+  offsets = λ now. map Some now.offsets ++ now.offsets-iterator ≡ now.found;
+}

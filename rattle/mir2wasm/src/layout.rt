@@ -1,6 +1,8 @@
 //! Where the parts of a value lie in memory. This is `Layout/Rules.antt` of Rattle's own semantics, for the types that we
 //! take: each has a value, and none asks for a tag, a discriminant or an alignment of its own.
 
+ghost { use Rattle.mir2wasm.specs.Layouts as layouts };
+
 /// A number or a sum that doesn't fit, which no program that Rattle proved has.
 #[derive(Clone, Copy, Drop)]
 pub struct TooLarge;
@@ -76,12 +78,16 @@ pub struct Run {
 }
 
 impl Run {
-    pub fn new(start: u64) -> Run {
+    pub fn new(start: u64) -> Run
+        ensures { (result.end ≡ start) × (result.align ≡ 1) }
+    {
         Run { end: start, align: 1, room: None, first: NO_NICHE, last: NO_NICHE }
     }
 
     /// Gives the field's offset.
-    pub fn place(&mut self, field: Layout) -> Result<u64, TooLarge> {
+    pub fn place(&mut self, field: Layout) -> Result<u64, TooLarge>
+        ensures { specs.Gives (λ it. layouts.Adds self.old self.new field it) result }
+    {
         let offset = align_up(self.end, field.align)?;
         self.end = add(offset, field.size)?;
         if field.align > self.align {
@@ -103,7 +109,9 @@ impl Run {
     }
 
     /// As a struct.
-    pub fn layout(&self) -> Result<Layout, TooLarge> {
+    pub fn layout(&self) -> Result<Layout, TooLarge>
+        ensures { specs.Gives (λ it. (it.size ≡ specs.align_up self.now.end self.now.align) × (it.align ≡ self.now.align)) result }
+    {
         let size = align_up(self.end, self.align)?;
         let Niche { start, size: bytes, .. } = self.first;
         // The last one is taken if there is more room before it than there is after the first.

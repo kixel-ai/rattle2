@@ -21,6 +21,8 @@ pub mod Stores
 pub mod Frames
 pub mod Statements
 pub mod Functions
+pub mod Rules
+pub mod Order
 pub mod Cover
 
 from Rattle.core.specs.Lemmas.Auto use auto

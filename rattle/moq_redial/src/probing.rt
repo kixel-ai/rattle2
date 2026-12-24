@@ -1,0 +1,49 @@
+//! When to try the better transport again, while a session runs on a fallback.
+
+use kio::clock::Instant;
+
+use crate::pacing::{after, between};
+
+/// The delay before the first probe.
+pub const FIRST: u64 = 10_000_000_000;
+
+/// The longest delay between two.
+pub const LONGEST: u64 = 300_000_000_000;
+
+/// The wait before a probe: from half of the delay to all of it.
+pub fn probe_wait(delay: u64, die: u32) -> u64
+    ensures { specs.ProbeWait delay result }
+{
+    between(delay.div_ceil(2), delay, die)
+}
+
+/// The waits between probes, each twice as long as the one before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pace {
+    pub delay: u64,
+    ghost sound: { (types.probing-FIRST ≤ delay) × (delay ≤ types.probing-LONGEST) },
+}
+
+impl Pace {
+    pub fn new() -> Pace
+        ensures { result.delay ≡ types.probing-FIRST }
+    {
+        Pace { delay: FIRST }
+    }
+
+    /// When the first probe is due.
+    pub fn first(&self, now: Instant, die: u32) -> Instant
+        ensures { specs.ProbeAt self.now.delay now result }
+    {
+        after(now, probe_wait(self.delay, die))
+    }
+
+    /// A probe failed: when the next one is due.
+    pub fn failed(&mut self, now: Instant, die: u32) -> Instant
+        ensures doubles { self.new.delay ≡ min (2 * self.old.delay) types.probing-LONGEST }
+        ensures at { specs.ProbeAt self.new.delay now result }
+    {
+        self.delay = (self.delay * 2).min(LONGEST);
+        self.first(now, die)
+    }
+}

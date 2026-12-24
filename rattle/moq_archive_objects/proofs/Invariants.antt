@@ -1,0 +1,237 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.moq_archive_objects.crate.given use
+    ledger-add_all-given, ledger-impl-Ledger-retain-given, ledger-runs_of-given, ledger-set_of-given, ledger-shared-given,
+    retain-impl-Retention-closed-given, retain-impl-Retention-due-given, retain-impl-Retention-prune-given, retain-replaced-given,
+    write-check_groups-given, write-check_runs-given, write-check_units-given, write-put_groups-given, write-put_runs-given, write-put_units-given
+from Rattle.moq_archive_objects.crate.given use
+    shelf-impl-Shelf-around-given, shelf-impl-Shelf-deadline-given, shelf-impl-Shelf-expire-given, shelf-impl-Shelf-holding-given,
+    shelf-impl-Shelf-reconcile-given, shelf-impl-Shelf-remove-given, shelf-read-given, shelf-refresh-given, shelf-search-given, shelf-sweep-given
+from Rattle.moq_archive_objects.specs.Shelves use
+    Over, Rising, StayYoung, Under, are_listed, are_not, are_young, around, around_from, at, between, ends, expired, first_after, fresh,
+    from_frame, group_end, held_between, holding, last_by, lost_after, mark_last, newer, newest_first, place, refreshed_from, sooner, soonest,
+    starts_of, swept
+from Rattle.moq_archive.types use key-Start
+from Rattle.moq_archive_objects.specs.Ledgers use Numbered, covers, has_record, is_in, listed_records, named, runs_cover
+from Rattle.moq_archive_objects.specs.Retains use
+    any_old, any_old_skip, is_by, old, old_skips, replace, replace_skips, replaced, sequences, starts, young, young_skips
+from Rattle.moq_archive_objects.specs.Writes use
+    Apart, GroupsChecked, GroupsFit, GroupsRise, StampsStand, UnitsFit, after, groups_bytes, quic, rows, runs_bytes, unit_bytes
+from Rattle.moq_archive_objects.types.shelf-Deadline use Gone
+from RattleGenerated.Prelude use
+    None, Some, [], drop, false, length, ltb, take, ℕ, ◌&&◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌
+
+abbrev pub write-check_units {𝓁} : write-check_units-given {𝓁, _}
+write-check_units = record {
+  each = λ now. StampsStand now.args.timed now.args.end now.each-iterator → StampsStand now.args.timed now.args.end now.args.units.now;
+}
+
+abbrev pub write-check_groups {𝓁} : write-check_groups-given {𝓁, _}
+write-check_groups = record {
+  each = λ now. record {
+    rows : now.rows ++ rows now.each-iterator ≡ rows now.args.groups.now;
+    checked : GroupsChecked now.args.timed now.args.frame_start (length now.args.groups.now) now.last now.each-iterator
+      → GroupsChecked now.args.timed now.args.frame_start (length now.args.groups.now) None now.args.groups.now;
+  };
+}
+
+abbrev pub write-check_runs {𝓁} : write-check_runs-given {𝓁, _}
+write-check_runs = record {
+  each = λ now. Apart (after now.last) now.each-iterator → Apart 0 now.args.runs.now;
+}
+
+abbrev pub write-put_units {𝓁} : write-put_units-given {𝓁, _}
+write-put_units = record {
+  each = λ now. record {
+    wrote : now.out.old ++ unit_bytes now.each-iterator ≡ now.args.out.old ++ unit_bytes now.args.units.now;
+    fits : UnitsFit now.each-iterator → UnitsFit now.args.units.now;
+  };
+}
+
+abbrev pub write-put_groups {𝓁} : write-put_groups-given {𝓁, _}
+write-put_groups = record {
+  each = λ now. record {
+    rise : GroupsRise now.last now.each-iterator;
+    wrote : now.out.old ++ groups_bytes now.last now.each-iterator ≡ now.args.out.old ++ groups_bytes None now.args.groups.now;
+    fits : GroupsFit now.each-iterator → GroupsFit now.args.groups.now;
+  };
+}
+
+abbrev pub write-put_runs {𝓁} : write-put_runs-given {𝓁, _}
+write-put_runs = record {
+  each = λ now. record {
+    apart : Apart (after now.last) now.each-iterator;
+    wrote : now.out.old ++ runs_bytes now.last now.each-iterator
+      ≡ now.args.out.old ++ (quic (length now.args.runs.now) ++ runs_bytes None now.args.runs.now);
+  };
+}
+
+abbrev pub retain-replaced {𝓁} : retain-replaced-given {𝓁, _}
+retain-replaced = record {
+  each = λ now. replaced now.each-iterator now.args.high ≡ replaced now.args.past.now now.args.high;
+}
+
+abbrev pub retain-impl-Retention-closed {𝓁} : retain-impl-Retention-closed-given {𝓁, _}
+retain-impl-Retention-closed = record {
+  past = λ now. now.self.old.past ++ replace now.reached now.args.now now.past-iterator
+    ≡ now.args.self.old.past ++ replace now.reached now.args.now now.args.self.old.newest;
+  skips = λ now. now.skips ++ replace_skips now.reached now.args.now now.skips-iterator
+    ≡ replace_skips now.reached now.args.now now.args.self.old.skips;
+}
+
+abbrev pub retain-impl-Retention-due {𝓁} : retain-impl-Retention-due-given {𝓁, _}
+retain-impl-Retention-due = record {
+  past = λ now. (at : ℕ) → at < 2 ^ 64
+    → (is_by now.due at || any_old now.args.self.now.keep at now.past-iterator) ≡ any_old now.args.self.now.keep at now.args.self.now.past;
+  skips = λ now. (at : ℕ) → at < 2 ^ 64
+    → (is_by now.due at || any_old_skip now.args.self.now.keep at now.args.self.now.next_skip now.skips-iterator)
+      ≡ (any_old now.args.self.now.keep at now.args.self.now.past
+        || any_old_skip now.args.self.now.keep at now.args.self.now.next_skip now.args.self.now.skips);
+}
+
+abbrev pub retain-impl-Retention-prune {𝓁} : retain-impl-Retention-prune-given {𝓁, _}
+retain-impl-Retention-prune = record {
+  past = λ now. record {
+    objects : now.pruned.objects ++ starts (old now.args.self.old.keep now.args.now now.past-iterator)
+      ≡ starts (old now.args.self.old.keep now.args.now now.args.self.old.past);
+    past : now.past ++ young now.args.self.old.keep now.args.now now.past-iterator
+      ≡ young now.args.self.old.keep now.args.now now.args.self.old.past;
+  };
+  skips = λ now. record {
+    objects : now.pruned.objects ≡ starts (old now.args.self.old.keep now.args.now now.args.self.old.past);
+    old : now.pruned.skips ++ sequences (old_skips now.args.self.old.keep now.args.now now.args.self.old.next_skip now.skips-iterator)
+      ≡ sequences (old_skips now.args.self.old.keep now.args.now now.args.self.old.next_skip now.args.self.old.skips);
+    young : now.skips ++ young_skips now.args.self.old.keep now.args.now now.args.self.old.next_skip now.skips-iterator
+      ≡ young_skips now.args.self.old.keep now.args.now now.args.self.old.next_skip now.args.self.old.skips;
+  };
+}
+
+abbrev pub ledger-shared {𝓁} : ledger-shared-given {𝓁, _}
+ledger-shared = record {
+  each = λ now. (key : ℕ) → (covers now.shared key || (covers now.args.set.now key && runs_cover now.each-iterator key))
+    ≡ (covers now.args.set.now key && runs_cover now.args.runs.now key);
+}
+
+abbrev pub ledger-add_all {𝓁} : ledger-add_all-given {𝓁, _}
+ledger-add_all = record {
+  each = λ now. (key : ℕ) → (covers now.set.old key || covers now.ranges key) ≡ (covers now.args.set.old key || covers now.args.more.now key);
+  each-measure = λ now. length now.ranges;
+}
+
+abbrev pub ledger-runs_of {𝓁} : ledger-runs_of-given {𝓁, _}
+ledger-runs_of = record {
+  each = λ now. (key : ℕ) → (runs_cover now.runs key || covers now.ranges key) ≡ covers now.args.set.now key;
+  each-measure = λ now. length now.ranges;
+}
+
+abbrev pub ledger-set_of {𝓁} : ledger-set_of-given {𝓁, _}
+ledger-set_of = record {
+  each = λ now. (key : ℕ) → (covers now.set key || (is_in key now.each-iterator && ltb key 0xffffffffffffffff))
+    ≡ (is_in key now.args.listed.now && ltb key 0xffffffffffffffff);
+}
+
+abbrev pub ledger-impl-Ledger-retain {𝓁} : ledger-impl-Ledger-retain-given {𝓁, _}
+ledger-impl-Ledger-retain = record {
+  each = λ now. record {
+    records : now.records ++ listed_records now.args.listed.now now.each-iterator
+      ≡ listed_records now.args.listed.now now.args.self.old.records;
+    known : (key : ℕ) → covers now.known key ≡ has_record key now.records;
+    numbered : Numbered now.records × Numbered now.each-iterator;
+    named : now.skips.over ≡ false → (key : ℕ) → covers now.skips.runs key ≡ named key now.records;
+  };
+}
+
+abbrev pub shelf-search {𝓁} : shelf-search-given {𝓁, _}
+shelf-search = record {
+  half = λ now. record {
+    order : (now.low ≤ now.high) × (now.high ≤ length now.args.objects.now);
+    under : Under now.low (starts_of now.args.objects.now) (at now.args.group now.args.frame);
+    over : Over now.high (starts_of now.args.objects.now) (at now.args.group now.args.frame);
+  };
+  half-measure = λ now. now.high - now.low;
+}
+
+abbrev pub shelf-read {𝓁} : shelf-read-given {𝓁, _}
+shelf-read = record {
+  each = λ now. record {
+    objects : now.objects ++ fresh now.each-iterator ≡ fresh now.args.found.now;
+    rising : Rising 0 (starts_of now.objects);
+    last : ends 0 (starts_of now.objects) ≡ newer now.last;
+  };
+}
+
+abbrev pub shelf-sweep {𝓁} : shelf-sweep-given {𝓁, _}
+shelf-sweep = record {
+  each = λ now. (now.at ≤ length now.args.objects.now)
+    × (mark_last now.kept (lost_after (drop now.at now.args.objects.now) (drop now.at now.args.stays.now))
+        ++ swept (drop now.at now.args.objects.now) (drop now.at now.args.stays.now)
+      ≡ swept now.args.objects.now now.args.stays.now);
+  each-measure = λ now. length now.args.objects - now.at;
+}
+
+abbrev pub shelf-impl-Shelf-reconcile {𝓁} : shelf-impl-Shelf-reconcile-given {𝓁, _}
+shelf-impl-Shelf-reconcile = record {
+  each = λ now. now.stays ++ are_listed now.args.through now.found now.each-iterator
+    ≡ are_listed now.args.through now.found now.args.self.old.objects;
+}
+
+abbrev pub shelf-impl-Shelf-remove {𝓁} : shelf-impl-Shelf-remove-given {𝓁, _}
+shelf-impl-Shelf-remove = record {
+  each = λ now. now.stays ++ are_not (place now.args.start.now) now.each-iterator ≡ are_not (place now.args.start.now) now.args.self.old.objects;
+}
+
+abbrev pub shelf-impl-Shelf-expire {𝓁} : shelf-impl-Shelf-expire-given {𝓁, _}
+shelf-impl-Shelf-expire = record {
+  each = λ now. record {
+    stays : now.stays ++ are_young (Some now.age) now.args.now (Some now.from) now.each-iterator
+      ≡ are_young (Some now.age) now.args.now (Some now.from) now.args.self.old.objects;
+    gone : now.gone ++ expired (Some now.age) now.args.now (Some now.from) now.each-iterator
+      ≡ expired (Some now.age) now.args.now (Some now.from) now.args.self.old.objects;
+    quiet : (quiet : ℕ) → quiet ≤ now.quiet → StayYoung quiet now.age now.args.now now.from now.each-iterator
+      → StayYoung quiet now.age now.args.now now.from now.args.self.old.objects;
+  };
+}
+
+abbrev pub shelf-impl-Shelf-deadline {𝓁} : shelf-impl-Shelf-deadline-given {𝓁, _}
+shelf-impl-Shelf-deadline = record {
+  each = λ now. (now.at ≤ length now.args.self.now.objects)
+    × (first : key-Start) × (last_by (at now.args.sequence 0) (starts_of now.args.self.now.objects) ≡ Some first)
+    × Rising (place first) (starts_of (drop now.at now.args.self.now.objects))
+    × (sooner now.soonest (soonest now.age (held_between (place first) (group_end now.args.sequence) (drop now.at now.args.self.now.objects)))
+      ≡ soonest now.age (held_between (place first) (group_end now.args.sequence) now.args.self.now.objects))
+    × (now.soonest ≢ Gone);
+  each-measure = λ now. length now.self.objects - now.at;
+}
+
+abbrev pub shelf-impl-Shelf-holding {𝓁} : shelf-impl-Shelf-holding-given {𝓁, _}
+shelf-impl-Shelf-holding = record {
+  each = λ now. record {
+    inside : now.at ≤ length now.args.self.now.objects;
+    rising : Rising (at now.args.sequence now.args.frame + 1) (starts_of (drop now.at now.args.self.now.objects));
+    objects : now.objects
+        ++ between (from_frame now.args.sequence now.args.frame (starts_of now.args.self.now.objects)) (group_end now.args.sequence)
+          (starts_of (drop now.at now.args.self.now.objects))
+      ≡ holding now.args.sequence now.args.frame (starts_of now.args.self.now.objects);
+    after : first_after (group_end now.args.sequence) (starts_of (drop now.at now.args.self.now.objects))
+      ≡ first_after (group_end now.args.sequence) (starts_of now.args.self.now.objects);
+  };
+  each-measure = λ now. length now.self.objects - now.at;
+}
+
+abbrev pub shelf-impl-Shelf-around {𝓁} : shelf-impl-Shelf-around-given {𝓁, _}
+shelf-impl-Shelf-around = record {
+  each = λ now. (now.at ≤ length now.args.self.now.objects)
+    × (now.around ++ around_from now.next (newest_first (starts_of (take now.at now.args.self.now.objects)))
+      ≡ around (group_end now.args.limit) (starts_of now.args.self.now.objects));
+  each-measure = λ now. now.at;
+}
+
+abbrev pub shelf-refresh {𝓁} : shelf-refresh-given {𝓁, _}
+shelf-refresh = record {
+  each = λ now. (now.at ≤ length now.args.objects.old)
+    × (now.objects.old ≡ take now.at now.args.objects.old
+      ++ refreshed_from (place now.args.from.now) now.args.found.now (drop now.at now.args.objects.old));
+  each-measure = λ now. now.at;
+}

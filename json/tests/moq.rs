@@ -1,4 +1,4 @@
-//! Compares this crate with the answers of moq-json, which `just json-record` wrote.
+//! Compares this crate with the answers of moq-json, which `just record moq_json` wrote.
 
 mod steps;
 

@@ -1,11 +1,12 @@
-//! Joins the files that `rattle mir` wrote, one of each crate, to the one that `rattle verdict --mir` writes, which
-//! `mirtext` reads. No proof covers any of it.
+//! Joins the files that `rattle mir` or `rattle bodies` wrote, one of each crate, to the one that `rattle verdict --mir`
+//! writes, which `mirtext` reads. Only those of `rattle bodies` have what the `inline` attributes ask for. No proof covers
+//! any of it.
 
 #![dialect(Rust)]
 #![targets("x86_64-linux")]
 
 use base::{IdVec, ItemId};
-use codegen::Unit;
+use codegen::{Named, Unit};
 use file_header::Header;
 use limits::CompilationConfig;
 use mir_library::{Bodies, Foreign};
@@ -33,15 +34,15 @@ fn join(words: &[String]) -> Result<(), String> {
     if words.len() < 3 {
         return Err(String::from("usage: join OUTPUT CRATE FILE..."));
     }
-    let (mut units, mut limits) = (Vec::new(), None);
+    let (mut units, mut hints, mut limits) = (Vec::new(), Vec::new(), None);
     for path in &words[2..] {
-        let (own, unit) = read(path)?;
+        let (own, unit, bodies) = read(path)?;
         limits = Some(own);
         units.push(unit);
+        hints.extend(bodies);
     }
     let Some(limits) = limits else { return Err(String::from("there is no file")) };
-    let none: Vec<Bodies> = Vec::new();
-    let hints = Rope::from_vec(encoding::list_to_bytes(&none, 0));
+    let hints = Rope::from_vec(encoding::list_to_bytes(&hints, 0));
     let main = ItemId::root(&words[1]).child("main");
     let file: MirFile = ((limits, main), (IdVec::from_vec(units), hints));
     fs::write(&words[0], encoding::to_bytes(&file)).map_err(|error| format!("can't write {}: {error}", words[0]))
@@ -49,15 +50,31 @@ fn join(words: &[String]) -> Result<(), String> {
 
 /// As `disk::read_with_limits` in `compiler/cli` does.
 #[unconfined]
-fn read(path: &str) -> Result<(CompilationConfig, Unit), String> {
+fn read(path: &str) -> Result<(CompilationConfig, Unit, Option<Bodies>), String> {
     let damaged = || format!("{path} isn't a crate's MIR");
-    let file = fs::read(path).map_err(|error| format!("can't read {path}: {error}"))?;
-    let (header, rest) = Header::split(&file).ok_or_else(damaged)?;
-    if header.kind != b"mir" {
-        return Err(damaged());
+    let mut file = fs::read(path).map_err(|error| format!("can't read {path}: {error}"))?;
+    if let Some(len) = mir_library::without_directory(&file) {
+        file.truncate(len);
     }
+    let (header, rest) = Header::split(&file).ok_or_else(damaged)?;
     let (_, rest) = file_header::split_versions(rest).ok_or_else(damaged)?;
     let (limits, rest) = codegen::split_limits(rest).ok_or_else(damaged)?;
-    let (unit, _) = encoding::from_bytes::<(Unit, Foreign)>(rest).map_err(|_| damaged())?;
-    Ok((limits, unit))
+    if header.kind == b"mir" {
+        let (unit, _) = encoding::from_bytes::<(Unit, Foreign)>(rest).map_err(|_| damaged())?;
+        return Ok((limits, unit, None));
+    }
+    if header.kind != b"bodies" {
+        return Err(damaged());
+    }
+    let bodies = encoding::from_bytes::<Bodies>(rest).map_err(|_| damaged())?;
+    let mut functions = Vec::new();
+    for it in bodies.functions() {
+        let Some(source) = &it.source else {
+            return Err(format!("{path} lacks the body of {}", it.name.as_str()));
+        };
+        functions.push(Named::new(it.id, it.name.clone(), source.function.clone()));
+    }
+    let declarations = bodies.declarations().iter();
+    let declarations = declarations.map(|it| Named::new(it.id, it.name.clone(), it.declaration.clone())).collect();
+    Ok((limits, Unit::new(functions, declarations), Some(bodies)))
 }

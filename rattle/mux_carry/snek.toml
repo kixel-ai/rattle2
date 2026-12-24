@@ -1,0 +1,5 @@
+deps = ["moq_mux_core", "mux_init", "rangemap"]
+
+# What it is a port of.
+[oracle.files."moq.mux"]
+"rs/moq-mux/src/container/rotation.rs" = "87a474ac95bcdb11c7daa17254ce486b48a92072"

@@ -49,10 +49,6 @@ It ships nothing.
 - Decided 2026-12-23: ✅ `mir2llvm` targets FFI for languages other than Rust (the compiled `.a`, `.so`, `.dylib` and `.dll` files of `snek ffi`), and our own builds and benchmarks. The spike itself still ships nothing.
 - Decided 2026-12-23: ✅ `snek rs` (`mir2rs`) owns publishing to crates.io (rejected: `.ll` or `.bc` through `build.rs`). crates.io ships source, and `rustc` brings its own LLVM everywhere. IR would need `clang` or `llc` on every user's machine, and would break LTO between Rust and LLVM whenever their LLVM versions differ.
 
-## Related
-
-- [snek bench](/quest/m7/snek-bench-parity.md) - measures Rattle's own binary beside LLVM's
-
 ## Hosts
 
 - linux - from committed or fetched MIR. ARM64 runs on `azure-arm`, and x86-64 with Rattle's own binary on `fedora` or `desktop`

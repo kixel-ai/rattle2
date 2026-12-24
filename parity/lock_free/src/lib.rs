@@ -1,5 +1,5 @@
 //! Ways to hand audio from one thread to another, and to share a number or what a key determines, for `just
-//! lock-free-bench`.
+//! rs-bench lock_free`.
 
 use lock_free::{Pads, Reader, Secret, Writer};
 use rattle_worker::queue::{Receiver, Sender, queue};

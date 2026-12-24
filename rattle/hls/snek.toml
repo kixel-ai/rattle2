@@ -24,3 +24,8 @@ exports = [
 
 # What Rattle's interpreter runs, for the tests to compare.
 interpreted = ["hls::cases::hls_cases"]
+
+# What it is a port of.
+[oracle.files."moq.hls"]
+"rs/moq-hls/src/export/rendition.rs" = "47c003ad231328569b908a917414801cf4d37c59"
+"rs/moq-hls/src/export/renditions.rs" = "4ca61ec4433cb79ab6c2b5c91529f444198ad144"

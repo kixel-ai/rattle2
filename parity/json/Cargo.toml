@@ -1,4 +1,4 @@
-# Not a member of the root's workspace: only `just json` needs moq's repository, which `fetch.sh` downloads.
+# Not a member of the root's workspace: only `just parity moq_json` needs moq's repository, which `snek` gets.
 [workspace]
 
 [package]

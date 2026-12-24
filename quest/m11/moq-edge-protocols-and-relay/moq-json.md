@@ -12,7 +12,7 @@ A reader of a JSON stream or window that applies what the writer sent ends with 
   - A window's reader has the writer's entries, in order, and never more than the window, whichever group it starts at or loses.
   - A stream's reader has each entry of a group once and in order.
   - Counts, indexes and sizes have a bound, nothing panics, and every call ends.
-- Compare with `moq-json` and `js/json` on random scripts, by [`parity/json`](/parity/json), and test the translation in debug, release, ASan, Miri and `wasm32`.
+- Compare with `moq-json` and `js/json` on random scripts, by [`parity/json`](/parity/json) with `just parity` and `just json-js`, and test the translation in debug, release, ASan, Miri and `wasm32`.
 - By reading, not yet tested: Rust takes `"start":null` and ignores unknown members of a header, and TypeScript refuses that `start`. TypeScript takes `1.0` and `-0` as an index, and Rust refuses them. List what the comparison finds, as the README does for snapshots.
 
 ## Hosts

@@ -2,10 +2,10 @@
 //! where `kuic` has its `connection`, so that it can see both.
 
 #[allow(dead_code, reason = "kuic uses all of it")]
-#[path = "../../../.tmp/kuic/connection/assembler.rs"]
+#[path = "../../../.tmp/kuic/moq/rs/kuic/src/connection/assembler.rs"]
 mod assembler;
 #[allow(dead_code, reason = "the same")]
-#[path = "../../../.tmp/kuic/connection/send_buffer.rs"]
+#[path = "../../../.tmp/kuic/moq/rs/kuic/src/connection/send_buffer.rs"]
 mod send_buffer;
 
 use std::ops::Range;

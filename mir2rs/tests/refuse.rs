@@ -183,7 +183,7 @@ fn export_all(
     interface: &str,
     mir: &str,
     extra: &str,
-) -> Result<[(&'static str, String); 5], String> {
+) -> Result<[(&'static str, String); 6], String> {
     let folder = tempfile::tempdir().expect("a folder");
     let write = |name: &str, text: &str| {
         std::fs::write(folder.path().join(name), text).expect("a file");

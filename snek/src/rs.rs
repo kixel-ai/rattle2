@@ -1,4 +1,4 @@
-//! `snek rs`: Rust, which `mir2rs` makes of proven MIR. Only this module uses `mir2rs`, so no edit to it makes a proof stale.
+//! `snek rs`: Rust, which `mir2rs` makes of proven MIR. Only this module uses `mir2rs`, for `snek test` too, so no edit to it makes a proof stale.
 
 use crate::repo::Repo;
 use anyhow::{Result, anyhow, ensure};
@@ -12,6 +12,8 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+pub mod bench;
+pub mod inspect;
 #[cfg(test)]
 mod test;
 
@@ -19,6 +21,16 @@ mod test;
 pub enum Task {
     /// Write the Rust that the build of a program for speed makes of its MIR
     Emit(Emit),
+    /// Measure ports through rustc and LLVM beside what they were ported from, with swole
+    ///
+    /// What is fast here needn't be in Rattle's own binaries, which `snek bench` measures. A speed is measured, and never
+    /// proven.
+    Bench(bench::Bench),
+    /// Show the hot instructions of ports through rustc and LLVM, or what a change did to them, with swole
+    ///
+    /// Each line of generated Rust comes with the line of Rattle that it was made of, or with its function if that isn't
+    /// known.
+    Inspect(inspect::Inspect),
     /// List the packages whose tests run on a target, for `cargo test -p`
     Packages {
         /// host, asan, tsan, wasm32, armv7 or simd
@@ -72,6 +84,17 @@ pub fn run(task: Task) -> Result<()> {
                 Ok(())
             }
         },
+        Task::Bench(words) => {
+            let (manifest, repo) = open()?;
+            let done = bench::run(&repo, &manifest, &words)?;
+            if words.json {
+                println!("{}", crate::json(&done)?);
+            } else {
+                print!("{}", done.text()?);
+            }
+            Ok(())
+        }
+        Task::Inspect(words) => inspect::run(&words),
         Task::Packages { target, build } => {
             let (manifest, _) = open()?;
             let packages = if build {
@@ -87,6 +110,24 @@ pub fn run(task: Task) -> Result<()> {
             Ok(())
         }
     }
+}
+
+/// The files of a program of Rust around this function, which the driver of `snek bench` adds to a crate.
+pub fn program(mir: &str, entry: &str) -> Result<Vec<(&'static str, String)>> {
+    let translated = mir2rs::translate(mir, &[entry.to_owned()]).map_err(|it| anyhow!(it))?;
+    let mut files = vec![
+        ("main.rs", snek::bench::MAIN.to_owned()),
+        ("mir.rs", translated),
+    ];
+    files.extend(mir2rs::runtime());
+    Ok(files)
+}
+
+/// Writes what the build of the crate in this folder makes, for `snek test`.
+#[cfg(unix)]
+pub fn write(folder: &Path, out: &Path, is_for_size: bool) -> Result<()> {
+    let goal = if is_for_size { Goal::Size } else { Goal::Speed };
+    mir2rs::write(folder, out, goal, None).map_err(|it| anyhow!(it))
 }
 
 fn emit(

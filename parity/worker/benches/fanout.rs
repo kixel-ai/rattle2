@@ -1,4 +1,4 @@
-//! What a chat message costs for each reader, for `just worker-bench sim`: the instructions of all workers in turn on one
+//! What a chat message costs for each reader, for `just rs-bench worker`: the instructions of all workers in turn on one
 //! thread, so without contention. `threads.rs` has that.
 
 use parity_worker::{DESIGNS, MESSAGE, Shape, Side, config, read, sides};

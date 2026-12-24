@@ -1,4 +1,4 @@
-//! The scripts that `rattle/moq_route` runs on its port, here on kixel-net's own code. `../fetch.sh` makes this a module of
+//! The scripts that `rattle/moq_route` runs on its port, here on kixel-net's own code. `../patch.sh` makes this a module of
 //! it, and puts the scripts in `.tmp/wire/scripts`, without what Rust doesn't know.
 
 #[path = "../../../.tmp/wire/scripts/drain.rs"]

@@ -1,4 +1,4 @@
-//! What a value costs to send and to read, in `rattle-json` and in moq-json, for `just json-sim`.
+//! What a value costs to send and to read, in `rattle-json` and in moq-json, for `snek rs bench`.
 //!
 //! The documents are those of moq-json's own benchmarks. Both sides send the same frames.
 
@@ -176,7 +176,7 @@ impl fmt::Display for Case {
             By::MoqWithLimit => "moq with a limit",
             By::Port => "port",
         };
-        write!(f, "{}: {by}", self.document)
+        write!(f, "{}/{by}", self.document)
     }
 }
 

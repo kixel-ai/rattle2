@@ -1,6 +1,8 @@
 mod inputs;
 #[path = "../../../json/tests/steps/mod.rs"]
 mod steps;
+#[path = "../../words.rs"]
+mod words;
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -9,31 +11,32 @@ use rand::SeedableRng;
 use rand_pcg::Pcg64Mcg;
 use serde_json::{Value, json};
 use steps::{Codec, Port, Sent, hash, run};
+use words::Work;
 
-/// With a number, compares that many random scripts. With `record`, writes `rattle/moq_json/moq.txt`: scripts, and a hash of
-/// what moq-json answers, for the tests that can't download it. With `scripts` and a number, writes that many random scripts
-/// with the port's answers, for `compare.ts`.
+/// Compares that many random scripts, or records scripts and a hash of what moq-json answers, for the tests that can't download
+/// it. With `scripts COUNT`, writes that many random scripts with the port's answers, for `compare.ts`.
 fn main() {
     let arguments: Vec<_> = std::env::args().skip(1).collect();
-    let count = |at: usize| -> u64 {
-        arguments
-            .get(at)
-            .map_or(100_000, |it| it.parse().expect("a count"))
-    };
-    match arguments.first().map(String::as_str) {
-        Some("record") => record(),
-        Some("scripts") => {
-            for seed in 0..count(1) {
-                // Every other one has the numbers that JavaScript doesn't.
-                let script = inputs::script(seed % 2 == 0, &mut Pcg64Mcg::seed_from_u64(seed));
-                println!("{}", json!([script, run::<Port>(&script)]));
-            }
-        }
-        _ => {
+    if let [mode, count] = &arguments[..]
+        && mode == "scripts"
+    {
+        return write_scripts(count.parse().expect("COUNT"));
+    }
+    match words::asked().1 {
+        Work::Record => record(),
+        Work::Compare(count) => {
             many_frames();
             zeros();
-            fuzz(count(0));
+            fuzz(count);
         }
+    }
+}
+
+fn write_scripts(count: u64) {
+    for seed in 0..count {
+        // Every other one has the numbers that JavaScript doesn't.
+        let script = inputs::script(seed % 2 == 0, &mut Pcg64Mcg::seed_from_u64(seed));
+        println!("{}", json!([script, run::<Port>(&script)]));
     }
 }
 

@@ -1,0 +1,15 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+use Rattle.av1_sequence.crate.given as given
+from Rattle.av1_sequence.specs use EachWithin
+from Rattle.rbsp.specs use Reads, left
+from RattleGenerated.Prelude use ⊤, length, ◌-◌, ◌+◌, ◌*◌, ◌≤◌, ◌<◌, ◌≡◌, ◌^◌
+
+abbrev pub obu-leb128 {𝓁} : given.obu-leb128-given {𝓁, _}
+obu-leb128 = record { bytes = λ now. Reads now.r.old × (now.place ≡ 2 ^ (7 * now.i)) × (now.value < now.place) }
+
+abbrev pub sequence-read_points {𝓁} : given.sequence-read_points-given {𝓁, _}
+sequence-read_points = record {
+  points = λ now. Reads now.r.old × (length now.points ≡ now.i) × EachWithin now.args.model.now now.points
+}

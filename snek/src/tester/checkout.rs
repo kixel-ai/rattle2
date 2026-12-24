@@ -1,0 +1,261 @@
+//! The crates of this checkout as they are now, and the hashes of what they are made of.
+
+use super::process::{Processes, each};
+use crate::repo::Repo;
+use anyhow::{Context, Result, ensure};
+use snek::Digest;
+use snek::manifest::Manifest;
+use snek::testing::cargo::{Built, lists_of, read_in};
+use snek::testing::verdict::has_example;
+use snek::testing::workspace::{self, Workspace};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::SystemTime;
+
+/// What changes whenever a file does.
+type Stamp = (SystemTime, u64, u64);
+
+pub struct Checkout {
+    pub root: PathBuf,
+    pub manifest: Manifest,
+    pub workspace: Workspace,
+    /// Each file that something was decided by, as it was before that.
+    stamps: Mutex<BTreeMap<String, Stamp>>,
+    hashes: Mutex<BTreeMap<String, Digest>>,
+}
+
+/// The Rust that `mir2rs` writes for some crates.
+#[derive(Default, Clone)]
+pub struct Written {
+    /// The hash of its files, for each crate.
+    pub digests: BTreeMap<String, Digest>,
+    /// The crates whose Rust may have an example in a comment.
+    pub documented: BTreeSet<String>,
+}
+
+fn lock<T>(it: &Mutex<T>) -> MutexGuard<'_, T> {
+    it.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Checkout {
+    pub fn open(repo: Repo, processes: &Processes) -> Result<Self> {
+        let manifest = repo.manifest()?;
+        let root = repo.root;
+        let mut cargo = processes.command("cargo", &BTreeMap::new());
+        cargo.args(["metadata", "--format-version=1", "--locked"]);
+        let metadata = processes.output_of(in_folder(cargo, &root))?;
+        let mut git = processes.command("git", &BTreeMap::new());
+        git.args([
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ]);
+        let listed = processes.output_of(in_folder(git, &root))?;
+        // Git still knows one that was just deleted.
+        let files = listed.split_terminator('\0');
+        let files = files.filter(|it| root.join(it).is_file());
+        let workspace = Workspace::new(
+            serde_json::from_str(&metadata).context("Cargo's metadata isn't as expected")?,
+            files.map(str::to_owned).collect(),
+            &manifest,
+        )?;
+        let checkout = Checkout {
+            root,
+            manifest,
+            workspace,
+            stamps: Mutex::default(),
+            hashes: Mutex::default(),
+        };
+        for file in checkout.workspace.files() {
+            // What the Rust comes from. The MIR itself isn't here, but its hash is.
+            let folders = ["mir2rs/", "rattle-ir/", "snek/"];
+            let is_source = folders.iter().any(|it| file.starts_with(it))
+                || file.contains("/mir/")
+                || file.ends_with("snek.toml");
+            if is_source {
+                checkout.watch(file)?;
+            }
+        }
+        Ok(checkout)
+    }
+
+    fn stamp(&self, file: &str) -> Result<Stamp> {
+        use std::os::unix::fs::MetadataExt;
+        let found = fs::metadata(self.root.join(file)).with_context(|| format!("no {file}"))?;
+        Ok((found.modified()?, found.len(), found.ino()))
+    }
+
+    fn watch(&self, file: &str) -> Result<()> {
+        let stamp = self.stamp(file)?;
+        // The first counts, as someone may have read it since then.
+        lock(&self.stamps).entry(file.to_owned()).or_insert(stamp);
+        Ok(())
+    }
+
+    /// Whether no file changed since we read it, or a pass would be recorded for another one's inputs.
+    pub fn is_unchanged(&self) -> bool {
+        let stamps = lock(&self.stamps);
+        let mut all = stamps.iter();
+        all.all(|(file, before)| self.stamp(file).is_ok_and(|it| it == *before))
+    }
+
+    /// The hash of a file, which is read once.
+    pub fn hash(&self, file: &str) -> Result<Digest> {
+        if let Some(it) = lock(&self.hashes).get(file) {
+            return Ok(*it);
+        }
+        self.watch(file)?;
+        let bytes = fs::read(self.root.join(file)).with_context(|| format!("can't read {file}"))?;
+        let digest = Digest::of(&bytes);
+        lock(&self.hashes).insert(file.to_owned(), digest);
+        Ok(digest)
+    }
+
+    /// The files that the runtime's own tests are about, once it is sure that they are about no others.
+    pub fn runtime(&self) -> Result<Vec<&str>> {
+        for file in self.workspace.translator() {
+            workspace::check_runtime(file, &fs::read_to_string(self.root.join(file))?)?;
+        }
+        Ok(self.workspace.runtime().collect())
+    }
+
+    /// Has the `mir2rs` in this program write these crates' Rust into a folder for each.
+    pub fn translate(&self, into: &Path, is_for_size: bool, lanes: usize) -> Result<Written> {
+        let crates: Vec<_> = self.workspace.generated().collect();
+        let all = each(&crates, lanes, |it| {
+            let folder = into.join(it);
+            fs::create_dir_all(&folder)?;
+            let program = self.root.join("rattle").join(self.manifest.folder(it)?);
+            crate::rs::write(&program, &folder, is_for_size)?;
+            read_written(&folder)
+        })?;
+        let mut written = Written::default();
+        for (name, (digest, is_documented)) in crates.into_iter().zip(all) {
+            written.digests.insert(name.to_owned(), digest);
+            if is_documented {
+                written.documented.insert(name.to_owned());
+            }
+        }
+        Ok(written)
+    }
+
+    /// Fails if rustc read something for a crate that its key doesn't have: a file of ours that isn't in
+    /// [`Workspace::inputs`], or other Rust than what the hash in `written` is of.
+    pub fn check_read(&self, name: &str, built: &Built, written: &Written) -> Result<()> {
+        let (known, own) = (
+            self.workspace.inputs(name)?,
+            self.workspace.closure(name)?.own,
+        );
+        for made in built.made(name, &own) {
+            let missed: Vec<_> = self.files_read(made)?.difference(&known).cloned().collect();
+            ensure!(
+                missed.is_empty(),
+                "{name} reads {missed:?}, which `Workspace::inputs` doesn't have"
+            );
+        }
+        self.check_written(&own, built, written)
+    }
+
+    /// The part of that which is about the Rust that `mir2rs` writes, for all of these crates that it is of.
+    pub fn check_written(
+        &self,
+        own: &BTreeSet<String>,
+        built: &Built,
+        written: &Written,
+    ) -> Result<()> {
+        for it in own.iter().filter(|it| self.workspace.is_generated(it)) {
+            for folder in built.written(it)? {
+                let (digest, _) = read_written(Path::new(folder))?;
+                ensure!(
+                    written.digests.get(it) == Some(&digest),
+                    "the build of {it} wrote other Rust to {folder} than what its key has; did a file of mir2rs/ change meanwhile?"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Our files that rustc read to make this, from the list that it leaves beside it.
+    fn files_read(&self, made: &[String]) -> Result<BTreeSet<String>> {
+        let lists: BTreeSet<_> = made.iter().flat_map(|it| lists_of(it)).collect();
+        let lists: Vec<_> = lists.iter().filter(|it| Path::new(it).is_file()).collect();
+        ensure!(
+            !lists.is_empty(),
+            "rustc left no list of what it read for {made:?}"
+        );
+        let mut found = BTreeSet::new();
+        for list in lists {
+            for file in read_in(&fs::read_to_string(list)?) {
+                let file = plain(&self.root.join(file));
+                let Ok(inside) = file.strip_prefix(&self.root) else {
+                    continue;
+                };
+                if !inside.starts_with(".tmp") {
+                    found.insert(inside.to_string_lossy().into_owned());
+                }
+            }
+        }
+        ensure!(
+            !found.is_empty(),
+            "rustc's list for {made:?} has none of our files"
+        );
+        Ok(found)
+    }
+
+    /// Whether rustdoc may find a test in a crate's comments.
+    pub fn has_docs(&self, name: &str, written: &Written) -> Result<bool> {
+        if written.documented.contains(name) {
+            return Ok(true);
+        }
+        let folder = format!("{}/src/", self.workspace.folder(name)?);
+        let own = self.workspace.files();
+        for file in own.filter(|it| it.starts_with(&folder) && it.ends_with(".rs")) {
+            if has_example(&fs::read_to_string(self.root.join(file))?) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
+/// The hash of the names and the bytes of all files that `mir2rs` wrote to this folder, and whether one may have an example.
+pub fn read_written(folder: &Path) -> Result<(Digest, bool)> {
+    let mut files = BTreeMap::new();
+    let entries = fs::read_dir(folder).with_context(|| format!("no {}", folder.display()))?;
+    for entry in entries {
+        let entry = entry?;
+        let bytes = fs::read(entry.path());
+        let bytes = bytes.with_context(|| format!("can't read {}", entry.path().display()))?;
+        files.insert(entry.file_name().into_encoded_bytes(), bytes);
+    }
+    ensure!(!files.is_empty(), "{} is empty", folder.display());
+    let is_documented = files
+        .values()
+        .any(|it| has_example(&String::from_utf8_lossy(it)));
+    let parts = files.iter().flat_map(|it| [it.0.as_slice(), it.1]);
+    Ok((Digest::of_parts(parts), is_documented))
+}
+
+pub fn in_folder(mut command: std::process::Command, folder: &Path) -> std::process::Command {
+    command.current_dir(folder);
+    command
+}
+
+/// The path without `.` and `..`, which it may have even where nothing is.
+fn plain(path: &Path) -> PathBuf {
+    let mut found = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                found.pop();
+            }
+            _ => found.push(part),
+        }
+    }
+    found
+}

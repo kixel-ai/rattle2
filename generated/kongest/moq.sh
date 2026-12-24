@@ -9,7 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
 # rattle/kongest is this commit's.
-commit=$(grep -m1 rs/kongest/src/bbr3/mod.rs rattle/moq.tsv | cut -f1)
+commit=$(rattle/snek.sh pins moq.kongest)
 patch=${1:-} what=${2:-}
 case "$patch $what" in
 "replace debug" | "replace release" | "replace asan" | "replace sims" | "replace cc-sim") ;;
@@ -52,7 +52,9 @@ asan)
 	apply "$patch"
 	# These leak in the original too.
 	leaks='package(kuic) & test(/^crypto::(provider|rustls)::tests::(hmac_matches_rind|configs_probe_once_off_the_handshake|multipath_needs_every_suite_per_path|path_zero_seals_as_before|refused_seal_panics|seals_and_opens_on_path_3)$|^tests::provider::endpoint_needs_the_initial_suite$/)'
-	nix develop --command "$root/mir2rs/tests/asan.sh" nextest run --locked --no-fail-fast -E "not ($leaks)" "${tests[@]}"
+	# Here, as that shell may have another Rust.
+	(cd "$root" && cargo build -q -p snek)
+	nix develop --command "${CARGO_TARGET_DIR:-$root/target}/debug/snek" test --target asan -- nextest run --locked --no-fail-fast -E "not ($leaks)" "${tests[@]}"
 	;;
 sims)
 	apply "$patch"

@@ -1,0 +1,307 @@
+//! What one side says on its Announce Stream since moq-lite-07: the prefixes that it wants, and its answers to what the peer
+//! wants.
+//!
+//! As in [`talk`](crate::talk), a method requires a state that has its message, and false says that nothing was written.
+
+use crate::pipe::{OUT_MAX, Pipe};
+use moq_coding::{Identity, Path};
+use moq_lite::route::{Claim, Hop, NodeName, Offer};
+use moq_lite::{AnnounceBroadcast, PathRef, Version};
+
+/// The room that any message fits in: a path of 4,096 bytes, an identity of 256, a chain of 31 relays, and some numbers.
+pub const MESSAGE_MAX: usize = 5120;
+
+/// How many bytes one ANNOUNCE_REQUEST may have for its prefixes, to fit in that room.
+pub const PART_MAX: usize = 4608;
+
+/// The number that starts the stream.
+const ANNOUNCE: u64 = 2;
+
+/// The send half of an Announce Stream. It lives as long as the session.
+///
+/// Nothing is said between the parts of one edit, or between claims and the floor that ends their batch. An OK answers one
+/// edit of the peer's, no route or claim goes before the first OK, and routes go only to a peer that has some too.
+pub struct Says {
+    pipe: Pipe,
+    version: Version,
+    /// Both sides forward and trust each other with everything, so they say routes, and a floor after each batch of claims.
+    routing: bool,
+    /// An edit of the peer's has no OK yet.
+    owes: bool,
+    /// The first OK was said.
+    answered: bool,
+    /// Our edit goes on with the next message.
+    editing: bool,
+    /// Our edit has no OK yet.
+    asking: bool,
+    /// Claims were said, and no floor after them.
+    batching: bool,
+}
+
+impl Says {
+    /// Starts the stream. Gives the pipe back if it has no room.
+    pub fn new(pipe: Pipe, version: Version) -> Result<Says, Pipe>
+        requires { pipe.ends ≡ false }
+        ensures { (it : _) → result ≡ Ok it → specs.Silent it }
+    {
+        let mut pipe = pipe;
+        if !pipe.varint(ANNOUNCE, version) {
+            return Err(pipe);
+        }
+        Ok(Says { pipe, version, routing: false, owes: false, answered: false, editing: false, asking: false, batching: false })
+    }
+
+    pub fn version(&self) -> Version {
+        self.version
+    }
+
+    #[inline]
+    pub fn pipe(&self) -> &Pipe
+        ensures { result.now ≡ self.now.pipe }
+    {
+        &self.pipe
+    }
+
+    #[inline]
+    pub fn pipe_mut(&mut self) -> &mut Pipe {
+        &mut self.pipe
+    }
+
+    pub fn into_pipe(self) -> Pipe
+        ensures { result ≡ self.pipe }
+    {
+        let Says { pipe, version: _, routing: _, owes: _, answered: _, editing: _, asking: _, batching: _ } = self;
+        pipe
+    }
+
+    /// Whether another message can go, whichever it is.
+    pub fn has_room(&self) -> bool
+        ensures { result ≡ true → self.now.pipe.ends ≡ false }
+    {
+        self.pipe.is_open() && self.pipe.held() <= OUT_MAX - MESSAGE_MAX
+    }
+
+    /// From here on, it says routes too.
+    pub fn set_routing(&mut self)
+        requires { self.old.answered ≡ false }
+        ensures { self.new ≡ record self.old { routing = true } }
+    {
+        self.routing = true;
+    }
+
+    pub fn is_routing(&self) -> bool
+        ensures { result ≡ self.now.routing }
+    {
+        self.routing
+    }
+
+    /// The peer edited what it wants.
+    pub fn hear_request(&mut self)
+        requires { self.old.owes ≡ false }
+        ensures { self.new ≡ record self.old { owes = true } }
+    {
+        self.owes = true;
+    }
+
+    pub fn is_owing(&self) -> bool
+        ensures { result ≡ self.now.owes }
+    {
+        self.owes
+    }
+
+    /// The peer answered our edit.
+    pub fn hear_ok(&mut self)
+        requires { self.old.asking ≡ true }
+        ensures { self.new ≡ record self.old { asking = false } }
+    {
+        self.asking = false;
+    }
+
+    pub fn is_asking(&self) -> bool
+        ensures { result ≡ self.now.asking }
+    {
+        self.asking
+    }
+
+    /// Whether our edit goes on with the next message, so that nothing else may go.
+    pub fn is_editing(&self) -> bool
+        ensures { result ≡ self.now.editing }
+    {
+        self.editing
+    }
+
+    /// Whether a floor has to follow, so that only claims may go before it.
+    pub fn is_batching(&self) -> bool
+        ensures { result ≡ self.now.batching }
+    {
+        self.batching
+    }
+
+    pub fn is_answered(&self) -> bool
+        ensures { result ≡ self.now.answered }
+    {
+        self.answered
+    }
+
+    fn say(&mut self, msg: &AnnounceBroadcast) -> bool
+        requires { self.old.pipe.ends ≡ false }
+        ensures { self.new ≡ record self.old { pipe = self.new.pipe } }
+    {
+        self.pipe.announce(msg, self.version)
+    }
+
+    /// Edits what we want, or a part of that if there is `more`.
+    pub fn request(&mut self, more: bool, remove: Vec<u64>, add: Vec<(Path, bool)>) -> bool
+        requires { (self.old.asking ≡ false) × (self.old.batching ≡ false) × (self.old.pipe.ends ≡ false) }
+        ensures {
+            self.new ≡ record self.old {
+                pipe = self.new.pipe;
+                editing = cond result more self.old.editing;
+                asking = result && not more
+            }
+        }
+    {
+        let is_said = self.say(&AnnounceBroadcast::Request { more, remove, add });
+        if is_said {
+            self.editing = more;
+            self.asking = !more;
+        }
+        is_said
+    }
+
+    /// The peer's edit takes effect here.
+    pub fn ok(&mut self) -> bool
+        requires { (self.old.owes ≡ true) × specs.Idle self.old × (self.old.pipe.ends ≡ false) }
+        ensures {
+            self.new ≡ record self.old {
+                pipe = self.new.pipe;
+                owes = not result;
+                answered = result || self.old.answered
+            }
+        }
+    {
+        let is_said = self.say(&AnnounceBroadcast::Ok);
+        if is_said {
+            self.owes = false;
+            self.answered = true;
+        }
+        is_said
+    }
+
+    /// The peer has all that there was under a prefix when it asked.
+    pub fn synced(&mut self, prefix: u64) -> bool
+        requires { (self.old.answered ≡ true) × specs.Idle self.old × (self.old.pipe.ends ≡ false) }
+        ensures { self.new ≡ record self.old { pipe = self.new.pipe } }
+    {
+        self.say(&AnnounceBroadcast::Synced { prefix })
+    }
+
+    /// A claim, which takes the next Announce ID.
+    pub fn start(&mut self, suffix: PathRef, identity: Identity, claim: Claim) -> bool
+        requires { (self.old.answered ≡ true) × (self.old.editing ≡ false) × (self.old.pipe.ends ≡ false) }
+        ensures {
+            self.new ≡ record self.old {
+                pipe = self.new.pipe;
+                batching = result && self.old.routing || self.old.batching
+            }
+        }
+    {
+        self.claim(&AnnounceBroadcast::Start { suffix, identity, claim })
+    }
+
+    /// The claim with this Announce ID says something else now.
+    pub fn change(&mut self, id: u64, claim: Claim) -> bool
+        requires { (self.old.answered ≡ true) × (self.old.editing ≡ false) × (self.old.pipe.ends ≡ false) }
+        ensures {
+            self.new ≡ record self.old {
+                pipe = self.new.pipe;
+                batching = result && self.old.routing || self.old.batching
+            }
+        }
+    {
+        self.claim(&AnnounceBroadcast::Change { id, claim })
+    }
+
+    /// The claim with this Announce ID is gone.
+    pub fn end(&mut self, id: u64, lost: bool) -> bool
+        requires { (self.old.answered ≡ true) × (self.old.editing ≡ false) × (self.old.pipe.ends ≡ false) }
+        ensures {
+            self.new ≡ record self.old {
+                pipe = self.new.pipe;
+                batching = result && self.old.routing || self.old.batching
+            }
+        }
+    {
+        self.claim(&AnnounceBroadcast::End { id, lost })
+    }
+
+    fn claim(&mut self, msg: &AnnounceBroadcast) -> bool
+        requires { self.old.pipe.ends ≡ false }
+        ensures {
+            self.new ≡ record self.old {
+                pipe = self.new.pipe;
+                batching = result && self.old.routing || self.old.batching
+            }
+        }
+    {
+        let is_said = self.say(msg);
+        if is_said && self.routing {
+            self.batching = true;
+        }
+        is_said
+    }
+
+    /// Ends a batch of claims of the node that a route leads to.
+    pub fn floor(&mut self, route: u64, revision: u64) -> bool
+        requires {
+            (self.old.routing ≡ true) × (self.old.answered ≡ true) × (self.old.editing ≡ false)
+                × (self.old.pipe.ends ≡ false)
+        }
+        ensures {
+            self.new ≡ record self.old { pipe = self.new.pipe; batching = not result && self.old.batching }
+        }
+    {
+        let is_said = self.say(&AnnounceBroadcast::Floor { id: route, revision });
+        if is_said {
+            self.batching = false;
+        }
+        is_said
+    }
+
+    /// A route, which takes the next Route ID if there was none to its node.
+    pub fn route(&mut self, offer: Offer) -> bool
+        requires { specs.Routes self.old × (self.old.pipe.ends ≡ false) }
+        ensures { self.new ≡ record self.old { pipe = self.new.pipe } }
+    {
+        self.say(&AnnounceBroadcast::Route { offer })
+    }
+
+    /// The route with this Route ID is gone, with the claims under it.
+    pub fn route_end(&mut self, id: u64) -> bool
+        requires { specs.Routes self.old × (self.old.pipe.ends ≡ false) }
+        ensures { self.new ≡ record self.old { pipe = self.new.pipe } }
+    {
+        self.say(&AnnounceBroadcast::RouteEnd { id })
+    }
+
+    /// A session of `hop`'s node closed, whose other end was `far`.
+    pub fn dead(&mut self, hop: Hop, far: NodeName) -> bool
+        requires { specs.Routes self.old × (self.old.pipe.ends ≡ false) }
+        ensures { self.new ≡ record self.old { pipe = self.new.pipe } }
+    {
+        self.say(&AnnounceBroadcast::Dead { hop, far })
+    }
+
+    /// A node sent GOAWAY.
+    pub fn drain(&mut self, node: NodeName) -> bool
+        requires { specs.Routes self.old × (self.old.pipe.ends ≡ false) }
+        ensures { self.new ≡ record self.old { pipe = self.new.pipe } }
+    {
+        self.say(&AnnounceBroadcast::Drain { node })
+    }
+
+    /// Ends the stream, once all is written. That ends all that the peer was told.
+    pub fn finish(&mut self) {
+        self.pipe.finish();
+    }
+}

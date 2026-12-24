@@ -1,0 +1,33 @@
+//! The route layer's types as the wire has them.
+
+use kixel_route::{Claim, Hop, NodeName, Offer};
+use moq_lite::route;
+
+pub fn node(it: NodeName) -> route::NodeName {
+    route::NodeName { relay: it.relay, marked: it.marked }
+}
+
+pub fn hop(it: Hop) -> route::Hop {
+    route::Hop { node: node(it.node), session: it.session }
+}
+
+pub fn offer(it: Offer) -> route::Offer {
+    let mut path = Vec::with_capacity(it.path.len());
+    'hops: for next in it.path.iter() {
+        path.push(hop(*next));
+    }
+    route::Offer { path, draining: it.draining, priority: it.priority, cost: it.cost, marked: it.marked }
+}
+
+pub fn claim(it: Claim) -> route::Claim {
+    route::Claim {
+        epoch: it.item.epoch,
+        above: it.item.above,
+        cost: it.cost,
+        priority: it.priority,
+        draining: it.draining,
+        unavailable: it.unavailable,
+        chain: it.chain,
+        marked: it.marked,
+    }
+}

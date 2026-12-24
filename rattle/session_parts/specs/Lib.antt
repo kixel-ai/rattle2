@@ -1,0 +1,15 @@
+from RattleGenerated.Prelude use false, true, ◌≡◌
+from Rattle.session_parts.types use announce-Says
+
+-- The next message may be of any kind: no edit goes on, and no batch of claims waits for its floor.
+abbrev pub Idle : announce-Says → Type 0
+Idle it = (it.editing ≡ false) × (it.batching ≡ false)
+
+-- A route may be said.
+abbrev pub Routes : announce-Says → Type 0
+Routes it = (it.routing ≡ true) × (it.answered ≡ true) × Idle it
+
+-- Nothing was said yet.
+abbrev pub Silent : announce-Says → Type 0
+Silent it =
+  (it.routing ≡ false) × (it.owes ≡ false) × (it.answered ≡ false) × (it.asking ≡ false) × Idle it × (it.pipe.ends ≡ false)

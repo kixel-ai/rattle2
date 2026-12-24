@@ -5,8 +5,8 @@ use std::collections::VecDeque;
 
 use bytes::Bytes;
 use hang::catalog::{
-    AAC, AV1, AudioCodec, AudioConfig, AudioLayout, Color, ColorRange, Container, H264, H265, Tier, VP9,
-    VideoCodec, VideoConfig,
+    AAC, AV1, AudioCodec, AudioConfig, AudioLayout, Color, ColorRange, Container, H264, H265, Tier,
+    VP9, VideoCodec, VideoConfig,
 };
 
 use super::{
@@ -126,7 +126,13 @@ impl Rendition {
         config.color = self.colour.map(|(primaries, transfer, matrix, is_full)| {
             let mut color = Color::default();
             (color.primaries, color.transfer, color.matrix) = (primaries, transfer, matrix);
-            color.range = is_full.map(|it| if it { ColorRange::Full } else { ColorRange::Limited });
+            color.range = is_full.map(|it| {
+                if it {
+                    ColorRange::Full
+                } else {
+                    ColorRange::Limited
+                }
+            });
             color
         });
         if self.is_catalogs {

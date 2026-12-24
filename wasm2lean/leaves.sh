@@ -151,6 +151,8 @@ for leaf in "${leaves[@]}"; do
 done
 rm -rf "$work"
 mkdir -p "$work/shared"
+WASM2LEAN_ROOT=$(rattle/sandbox.sh --root)
+export WASM2LEAN_ROOT
 cp wasm2lean/*.lean "$work/shared"
 compile "$work/shared" Cases Leaf Varints VarintInput
 rm "$work"/shared/*.log

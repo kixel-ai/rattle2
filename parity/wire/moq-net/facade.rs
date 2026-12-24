@@ -1,4 +1,4 @@
-//! What `rattle/moq_model/src/facade.rt` has, for moq-net's own model. `../fetch.sh` makes this a module of `model`, whose
+//! What `rattle/moq_model/src/facade.rt` has, for moq-net's own model. `../patch.sh` makes this a module of `model`, whose
 //! parts it can then call.
 
 use std::borrow::Cow;

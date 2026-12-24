@@ -1,9 +1,30 @@
-deps = ["rangemap"]
+deps = ["rangemap", "record"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
 # What safe Rust can call.
 exports = [
+  "kuic_base::plain::impl-Offsets::new",
+  "kuic_base::plain::impl-Offsets::len",
+  "kuic_base::plain::impl-Offsets::contains",
+  "kuic_base::plain::impl-Offsets::insert",
+  "kuic_base::plain::impl-Offsets::remove",
+  "kuic_base::plain::impl-Offsets::min",
+  "kuic_base::plain::impl-Offsets::pop_min",
+  "kuic_base::plain::impl-Offsets::overlapping",
+  "kuic_base::plain::impl-Packets::new",
+  "kuic_base::plain::impl-Packets::len",
+  "kuic_base::plain::impl-Packets::contains",
+  "kuic_base::plain::impl-Packets::insert_one",
+  "kuic_base::plain::impl-Packets::insert",
+  "kuic_base::plain::impl-Packets::remove",
+  "kuic_base::plain::impl-Packets::min",
+  "kuic_base::plain::impl-Packets::max",
+  "kuic_base::plain::impl-Packets::pop_min",
+  "kuic_base::plain::impl-Packets::spans",
+  "kuic_base::plain::varint_size",
+  "kuic_base::plain::read_varint",
+  "kuic_base::plain::write_varint",
   "kuic_base::script::sets_cases",
   "kuic_base::script::varint_cases",
   "kuic_base::script::codec_cases",
@@ -15,3 +36,24 @@ interpreted = [
   "kuic_base::script::varint_cases",
   "kuic_base::script::codec_cases",
 ]
+
+# It prints a line for each call in `mir/calls.txt`.
+calls = "kuic_base::recorded"
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/kuic"
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/kuic"
+ported = ["moq.quic-base"]
+answers = "moq.txt"
+count = 2000000
+
+[oracle.files."moq.quic-base"]
+"rs/kuic/src/coding.rs" = "a08ff6f3a916a2328e761407a54c56a399057415"
+"rs/kuic/src/range_set/array_range_set.rs" = "5b29f12498ce9cf0df6d3d15f59e4e7839ba52fa"
+"rs/kuic/src/range_set/btree_range_set.rs" = "2d9251b3b4f0ad604c75d7220dfc268425ff4bcc"
+"rs/kuic/src/range_set/mod.rs" = "2ff3eaa1f690b7369cddf04b451b8acb48829dc5"
+"rs/kuic/src/varint.rs" = "d169ee2b2673416956e6c42e38d022835f732ca1"

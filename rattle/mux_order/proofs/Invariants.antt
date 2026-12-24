@@ -1,0 +1,54 @@
+-- What each loop keeps true, and why it ends.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from RattleGenerated.Prelude use true, ⊤, ◌≡◌
+from Rattle.mux_order.crate.given use
+    lane-impl-Lane-emit-given,
+    order-impl-Order-all_described-given,
+    order-impl-Order-all_drained-given,
+    order-impl-Order-all_finished-given,
+    order-impl-Order-begin-given,
+    order-impl-Order-completed-given,
+    order-impl-Order-ended-given,
+    order-impl-Order-pending-given,
+    order-impl-Order-stop-given
+from Rattle.mux_order.specs use Before, Drained, Keeps
+from native.List use length
+
+abbrev pub lane-impl-Lane-emit {𝓁} : lane-impl-Lane-emit-given {𝓁, _}
+lane-impl-Lane-emit = record { frames = λ now. ⊤; }
+
+abbrev pub order-impl-Order-all_described {𝓁} : order-impl-Order-all_described-given {𝓁, _}
+order-impl-Order-all_described = record { lanes = λ now. ⊤; }
+
+abbrev pub order-impl-Order-all_finished {𝓁} : order-impl-Order-all_finished-given {𝓁, _}
+order-impl-Order-all_finished = record { lanes = λ now. ⊤; }
+
+abbrev pub order-impl-Order-all_drained {𝓁} : order-impl-Order-all_drained-given {𝓁, _}
+order-impl-Order-all_drained = record { lanes = λ now. now.all ≡ true → Drained now.lanes-iterator → Drained now.self.now.lanes; }
+
+abbrev pub order-impl-Order-stop {𝓁} : order-impl-Order-stop-given {𝓁, _}
+order-impl-Order-stop = record { lanes = λ now. Keeps now.args.self.old now.self.old; lanes-measure = λ now. length now.self.lanes - now.track; }
+
+abbrev pub order-impl-Order-begin {𝓁} : order-impl-Order-begin-given {𝓁, _}
+order-impl-Order-begin = record { lanes = λ now. Keeps now.args.self.old now.self.old; lanes-measure = λ now. length now.self.lanes - now.track; }
+
+abbrev pub order-impl-Order-completed {𝓁} : order-impl-Order-completed-given {𝓁, _}
+order-impl-Order-completed = record {
+  lanes = λ now. Before now.best now.track × Before now.earliest now.track × (now.track ≤ length now.self.now.lanes);
+  lanes-measure = λ now. length now.self.lanes - now.track;
+}
+
+abbrev pub order-impl-Order-pending {𝓁} : order-impl-Order-pending-given {𝓁, _}
+order-impl-Order-pending = record {
+  lanes = λ now. Before now.best now.track × (now.track ≤ length now.self.now.lanes);
+  lanes-measure = λ now. length now.self.lanes - now.track;
+}
+
+abbrev pub order-impl-Order-ended {𝓁} : order-impl-Order-ended-given {𝓁, _}
+order-impl-Order-ended = record {
+  lanes = λ now. Before now.best now.track × (now.track ≤ length now.self.now.lanes);
+  lanes-measure = λ now. length now.self.lanes - now.track;
+}

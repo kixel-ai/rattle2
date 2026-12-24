@@ -15,9 +15,9 @@ from Rattle.wait.crate.needs use
 from Rattle.wait.crate.proofs.Theorems use precise_zero_spurious, sound_zero_lost
 from Rattle.wait.crate.proofs.Waiting use
     all_unsatisfied_append, counts_next, drops_at, ends_append, keeps_at, still_unmet, waiting_unsatisfied, waits_at, wakes_at, without_unsatisfied
-from Rattle.wait.specs.History use Log
+from Rattle.history.specs use Log
 from Rattle.wait.specs.Theorems use NoneLost, NoneSpurious
-from Rattle.wait.specs.Waiters use AllUnsatisfied, Ends, waiting_from, woken_from
+from Rattle.wait.specs.Waiters use AllUnsatisfied, Ends, item_of, waiting_from, woken_from
 from native.List use drop, drop_of_length-le, get_elem?, length, length-set, set
 from Rattle.wait.types use table-Waiter as Waiter
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
@@ -28,9 +28,9 @@ from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 pub table-impl-WaitTable-change-invariant_of-self {𝓁} : table-impl-WaitTable-change-invariant_of-self-goal {𝓁}
 table-impl-WaitTable-change-invariant_of-self known = record {
   counts = grind (known.append.ensures.value, known.saturating_add-generation.ensures.value,
-      counts_next _ _ known.args.next known.ranges.self-invariant.counts);
-  current = subst (λ (log : Log). Ends log.states known.args.next) (sym known.append.ensures.value) 
-      (ends_append known.args.self.old.ledger.states known.args.next);
+      counts_next _ _ (item_of known.args.next) known.ranges.self-invariant.counts);
+  current = subst (λ (log : Log). Ends log.items (item_of known.args.next)) (sym known.append.ensures.value) 
+      (ends_append known.args.self.old.ledger.items (item_of known.args.next));
   all_unsatisfied = subst (AllUnsatisfied known.args.next) (sym known.take_woken.ensures.waiting)
       (waiting_unsatisfied known.args.next _);
 }
@@ -93,15 +93,15 @@ pub table-impl-WaitTable-register-returns-then-eval-clause-unchanged {𝓁} :
 table-impl-WaitTable-register-returns-then-eval-clause-unchanged known is_ours is_same small =
     let table = known.args.self.old in
     let wait = known.args.wait in
-    let unmet = still_unmet table.generation wait.seen_gen wait.key wait.seen.states table.ledger.states table.state
-      (known.compare.ensures.prefix is_ours) known.ranges.self-invariant.counts known.ranges.wait-invariant.counts
+    let unmet = still_unmet table.generation wait.seen_gen wait.key wait.seen.items table.ledger.items table.state
+      (known.compare.ensures.starts is_ours) known.ranges.self-invariant.counts known.ranges.wait-invariant.counts
       is_same small known.ranges.wait-invariant.unmet known.ranges.self-invariant.current in
     absurd (grind only (unmet, known.eval.ensures.value, known.if-eval.is))
 
 pub table-impl-WaitTable-register-invariant_of-self-2 {𝓁} : table-impl-WaitTable-register-invariant_of-self-2-goal {𝓁}
 table-impl-WaitTable-register-invariant_of-self-2 known = record {
   counts = grind (known.compare.ensures.same.0, known.ranges.self-invariant.counts);
-  current = subst (λ (log : Log). Ends log.states known.args.self.old.state) (sym known.compare.ensures.same.0)
+  current = subst (λ (log : Log). Ends log.items (item_of known.args.self.old.state)) (sym known.compare.ensures.same.0)
       known.ranges.self-invariant.current;
   all_unsatisfied = subst (AllUnsatisfied known.args.self.old.state) (sym known.push.ensures.value)
       (all_unsatisfied_append _ _ _ known.ranges.self-invariant.all_unsatisfied

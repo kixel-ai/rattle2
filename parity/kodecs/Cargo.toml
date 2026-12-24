@@ -1,4 +1,4 @@
-# Not a member of the root's workspace: only `just kodecs` needs kodecs' repository, which `fetch.sh` downloads.
+# Not a member of the root's workspace: only `just parity kodecs_h265 kodecs_rtmp_wire` needs kodecs' repository, which `snek` gets.
 [workspace]
 
 [package]
@@ -9,11 +9,19 @@ publish = false
 
 [dependencies]
 bytes = "1.10"
-kodecs-h265 = { path = "../../.tmp/kodecs/kodecs-h265" }
-kodecs-rtmp = { path = "../../.tmp/kodecs/kodecs-rtmp" }
-kodecs_h265_wire = { package = "kodecs_h265", path = "../../generated/kodecs_h265" }
+# First by its name, or cargo takes our workspace for its own.
+kodecs = { package = "kodecs-h265", path = "../../.tmp/kodecs/kodecs/kodecs-h265" }
+kodecs-rtmp = { path = "../../.tmp/kodecs/kodecs/kodecs-rtmp" }
+kodecs_h265 = { path = "../../generated/kodecs_h265" }
 kodecs_rtmp_wire = { path = "../../generated/kodecs_rtmp_wire" }
 rand = "0.10.1"
+
+[dev-dependencies]
+swole = "=0.2.0"
+
+[[bench]]
+name = "cases"
+harness = false
 
 # So that overflow and `ub_checks` are checked at a speed that is good for millions of inputs.
 [profile.fuzz]

@@ -1,0 +1,107 @@
+//! What Rattle's own ways to share a number cost, for `just rs-bench lock_free` only. Its locks may wait.
+
+use core::sync::{SetOnce, TakeOnce};
+use std::cell::HasKey;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{KeyedMutex, Mutex, RwLock};
+
+/// A count, and whose it is, which stays the same.
+#[derive(Drop)]
+struct Count {
+    of: u64,
+    is: u64,
+}
+
+impl HasKey for Count {
+    ghost Key = { ℕ };
+    ghost key = { λ it. it.of };
+}
+
+#[derive(Drop)]
+pub struct Costs {
+    mutex: Mutex<u64>,
+    keyed: KeyedMutex<Count>,
+    /// It is on `os::semaphore`.
+    rw_lock: RwLock<u64>,
+    atomic: AtomicU64,
+    once: SetOnce<u64>,
+}
+
+impl Costs {
+    pub fn new() -> Costs {
+        let once = SetOnce::new();
+        let _ = once.set(1);
+        Costs {
+            mutex: Mutex::new(0),
+            keyed: KeyedMutex::new(Count { of: 1, is: 0 }),
+            rw_lock: RwLock::new(0),
+            atomic: AtomicU64::new(0),
+            once,
+        }
+    }
+
+    #[inline]
+    #[partial]
+    pub fn mutex(&self) -> u64 {
+        let mut it = self.mutex.lock();
+        *it = (*it).wrapping_add(1);
+        *it
+    }
+
+    #[inline]
+    #[partial]
+    pub fn keyed(&self) -> u64 {
+        self.keyed.with(|it| -> u64 ensures { it.new.of ≡ it.old.of } {
+            it.is = it.is.wrapping_add(1);
+            it.is
+        })
+    }
+
+    #[inline]
+    #[partial]
+    pub fn read(&self) -> u64 {
+        *self.rw_lock.read()
+    }
+
+    #[inline]
+    #[partial]
+    pub fn write(&self) -> u64 {
+        let mut it = self.rw_lock.write();
+        *it = (*it).wrapping_add(1);
+        *it
+    }
+
+    /// For any number of writers.
+    #[inline]
+    #[total]
+    pub fn add(&self) -> u64 {
+        self.atomic.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// For one writer, whose count others read.
+    #[inline]
+    #[total]
+    pub fn publish(&self) -> u64 {
+        let it = self.atomic.load(Ordering::Relaxed).wrapping_add(1);
+        self.atomic.store(it, Ordering::Relaxed);
+        it
+    }
+
+    #[inline]
+    #[total]
+    pub fn load(&self) -> u64 {
+        self.atomic.load(Ordering::Relaxed)
+    }
+
+    #[inline]
+    #[total]
+    pub fn once(&self) -> Option<u64> {
+        self.once.get().copied()
+    }
+
+    #[inline]
+    #[total]
+    pub fn take(value: u64) -> Option<u64> {
+        TakeOnce::new(value).take()
+    }
+}

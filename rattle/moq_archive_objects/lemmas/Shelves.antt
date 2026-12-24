@@ -1,0 +1,502 @@
+-- Objects in the order of their keys, and what is found in them.
+from Prim.Native.Nat use suc, zero, ◌*◌
+from Rattle.moq_archive.specs.Lemmas.Indexes use ends_past, ends_weaker, has_at, rising_weaker
+from Rattle.moq_archive.types use key-Start
+from Rattle.moq_archive_objects.specs.Shelves use
+    Over, Rising, StayYoung, Under, are_listed, are_not, are_young, at, between, ends, expired, first_after, fresh, group_end, has, held_between,
+    is_young, last_by, last_of, later, lost_after, mark, mark_last, newer, newest_first, newest_head, place, protected, refreshed_from, sooner,
+    starts_of, swept, torn_at, touch, written
+from Rattle.moq_archive_objects.types use shelf-Deadline, shelf-Held, shelf-Listed
+from Rattle.moq_archive_objects.types.shelf-Deadline use At, Gone, Never
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], drop, eqb, false, inl, inr, leb, length, ltb, not, refl, take, true, ℕ, ◌&&◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌||◌,
+    ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use get_elem?, length-append, set
+from std.Option use some-injective
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- The starts of objects
+
+pub starts_length : (xs : List shelf-Held) → length (starts_of xs) ≡ length xs
+starts_length [] = refl
+starts_length (x ∷ rest) = omega only (starts_length rest)
+
+pub starts_at : (xs : List shelf-Held) (i : ℕ) (x : shelf-Held) → get_elem? xs i ≡ Some x → get_elem? (starts_of xs) i ≡ Some x.start
+starts_at [] i x is = grind_qf only is
+starts_at (y ∷ rest) zero x is = ap (λ x. Some x.start) (some-injective _ _ is)
+starts_at (y ∷ rest) (suc i) x is = starts_at rest i x is
+
+pub starts_append : (a b : List shelf-Held) → starts_of (a ++ b) ≡ starts_of a ++ starts_of b
+starts_append [] b = refl
+starts_append (x ∷ a) b = ap (λ r. x.start ∷ r) (starts_append a b)
+
+pub starts_take : (n : ℕ) (xs : List shelf-Held) → starts_of (take n xs) ≡ take n (starts_of xs)
+starts_take zero xs = refl
+starts_take (suc n) [] = refl
+starts_take (suc n) (x ∷ rest) = ap (λ r. x.start ∷ r) (starts_take n rest)
+
+pub starts_drop : (n : ℕ) (xs : List shelf-Held) → starts_of (drop n xs) ≡ drop n (starts_of xs)
+starts_drop zero xs = refl
+starts_drop (suc n) [] = refl
+starts_drop (suc n) (x ∷ rest) = starts_drop n rest
+
+-- ---- What a search finds
+
+-- None is left after the end.
+pub nothing_over : (xs : List key-Start) (n key : ℕ) → n ≡ length xs → Over n xs key
+nothing_over [] n key is = λ other held. none other n held
+  where
+    none : (other n : ℕ) → has (drop n []) other ≡ true → key < other
+    none other zero held = absurd (grind_qf only held)
+    none other (suc n) held = absurd (grind_qf only held)
+nothing_over (x ∷ rest) zero key is = absurd (omega only is)
+nothing_over (x ∷ rest) (suc n) key is = nothing_over rest n key (omega only is)
+
+pub last_by_none : (xs : List key-Start) (key : ℕ) → Over 0 xs key → last_by key xs ≡ None
+last_by_none [] key _ = refl
+last_by_none (x ∷ rest) key over =
+    let here : key < place x = over (place x) grind_qf in
+    let more = last_by_none rest key (λ other held. over other (grind_qf only held)) in
+    grind_qf only (more, here)
+
+pub last_by_at : (xs : List key-Start) (i : ℕ) (x : key-Start) (key : ℕ) → get_elem? xs i ≡ Some x → place x ≤ key → Over (suc i) xs key
+    → last_by key xs ≡ Some x
+last_by_at [] i x key is _ _ = absurd (grind_qf only is)
+last_by_at (y ∷ rest) zero x key is low over = grind_qf only (last_by_none rest key over, is, low)
+last_by_at (y ∷ rest) (suc i) x key is low over = grind_qf only (last_by_at rest i x key is low over)
+
+pub under_here : (xs : List key-Start) (i : ℕ) (x : key-Start) (key : ℕ) → get_elem? xs i ≡ Some x → Under (suc i) xs key → place x ≤ key
+under_here [] i x key is _ = absurd (grind_qf only is)
+under_here (y ∷ rest) zero x key is under = under (place x) (grind_qf only is)
+under_here (y ∷ rest) (suc i) x key is under = under_here rest i x key is (λ other held. under other (grind_qf only held))
+
+pub last_of_at : (xs : List key-Start) (x : key-Start) → get_elem? xs (length xs - 1) ≡ Some x → last_of xs ≡ Some x
+last_of_at [] x is = absurd (grind_qf only is)
+last_of_at (y ∷ []) x is = ap (λ y. Some y) (some-injective _ _ is)
+last_of_at (y ∷ (z ∷ rest)) x is =
+    let next : length (y ∷ (z ∷ rest)) - 1 ≡ suc (length (z ∷ rest) - 1) = omega in
+    grind_qf only (last_of_at (z ∷ rest) x (ap (get_elem? (y ∷ (z ∷ rest))) (sym next) ∙ is))
+
+past : (from : ℕ) (xs : List key-Start) (key : ℕ) → Rising from xs → has xs key ≡ true → from ≤ key
+past from [] key _ is = absurd (grind_qf only is)
+past from (x ∷ rest) key rising is =
+    let cases : (place x ≡ key) ⊎ (has rest key ≡ true) = grind_qf only is in
+    elim cases [
+      inl same ↦ omega only (same, rising.0)
+      | inr more ↦ omega only (rising.0, past (place x + 1) rest key rising.1 more)
+    ]
+
+-- There is only one with a key.
+pub written_at : (from : ℕ) (xs : List shelf-Held) (i : ℕ) (x : shelf-Held) → Rising from (starts_of xs) → get_elem? xs i ≡ Some x
+    → (written xs (place x.start) ≡ Some x.modified) × (torn_at xs (place x.start) ≡ x.torn)
+written_at from [] i x _ is = absurd (grind_qf only is)
+written_at from (y ∷ rest) zero x _ is = grind_qf only is
+written_at from (y ∷ rest) (suc i) x rising is =
+    let more = written_at (place y.start + 1) rest i x rising.1 is in
+    let after = past (place y.start + 1) (starts_of rest) (place x.start) rising.1 (has_at (starts_of rest) i x.start (starts_at rest i x is)) in
+    let other : place y.start ≢ place x.start = λ same. omega only (same, after) in
+    grind_qf only (more, other)
+
+pub written_none : (xs : List shelf-Held) (key : ℕ) → has (starts_of xs) key ≡ false → (written xs key ≡ None) × (torn_at xs key ≡ None)
+written_none [] key _ = (refl, refl)
+written_none (x ∷ rest) key none = grind_qf only (none, written_none rest key (grind_qf only none))
+
+-- ---- What is newer
+
+pub later_all : (from low : ℕ) (xs : List shelf-Held) → Rising from (starts_of xs) → low ≤ from → later low xs ≡ xs
+later_all from low [] _ _ = refl
+later_all from low (x ∷ rest) rising less =
+    grind_qf only (later_all (place x.start + 1) low rest rising.1 (omega only (rising.0, less)), rising.0, less)
+
+pub later_after : (n : ℕ) (xs : List shelf-Held) (from known : ℕ) → Rising from (starts_of xs) → Under n (starts_of xs) known
+    → Over n (starts_of xs) known → drop n xs ≡ later (known + 1) xs
+later_after zero [] from known _ _ _ = refl
+later_after (suc n) [] from known _ _ _ = refl
+later_after zero (x ∷ rest) from known rising _ over =
+    let here : known < place x.start = over (place x.start) grind_qf in
+    sym (later_all (place x.start) (known + 1) (x ∷ rest) (omega, rising.1) (omega only here))
+later_after (suc n) (x ∷ rest) from known rising under over =
+    let here : place x.start ≤ known = under (place x.start) grind_qf in
+    grind_qf only (later_after n rest (place x.start + 1) known rising.1 (λ other held. under other (grind_qf only held)) over, here)
+
+-- ---- Times of a listing
+
+pub refreshed_starts : (from : ℕ) (found xs : List shelf-Held) → starts_of (refreshed_from from found xs) ≡ starts_of xs
+refreshed_starts from found [] = refl
+refreshed_starts from found (x ∷ rest) =
+    grind_qf (refreshed_starts from found rest, touched x (written found (place x.start)))
+  where
+    touched : (x : shelf-Held) (time : Option ℕ) → (touch x time).start ≡ x.start
+    touched x None = refl
+    touched x (Some time) = grind_qf
+
+-- Those before are as they were.
+pub refreshed_before : (from low : ℕ) (found : List shelf-Held) (a b : List shelf-Held) (last : shelf-Held) → Rising low (starts_of (a ++ (last ∷ b)))
+    → place last.start < from → refreshed_from from found (a ++ (last ∷ b)) ≡ a ++ (last ∷ refreshed_from from found b)
+refreshed_before from low found [] b last rising less = grind_qf only less
+refreshed_before from low found (x ∷ a) b last rising less =
+    let more = refreshed_before from (place x.start + 1) found a b last rising.1 less in
+    let after = past (place x.start + 1) (starts_of (a ++ (last ∷ b))) (place last.start) rising.1 (there a) in
+    grind_qf only (more, after, less)
+  where
+    there : (a : List shelf-Held) → has (starts_of (a ++ (last ∷ b))) (place last.start) ≡ true
+    there [] = grind_qf
+    there (x ∷ a) = grind_qf only (there a)
+
+-- ---- Lists
+
+pub drop_end : {A : Type 0} (n : ℕ) (xs : List A) → length xs ≤ n → drop n xs ≡ []
+drop_end zero [] _ = refl
+drop_end (suc n) [] _ = refl
+drop_end zero (x ∷ rest) less = absurd (omega only less)
+drop_end (suc n) (x ∷ rest) less = drop_end n rest (omega only less)
+
+pub take_end : {A : Type 0} (n : ℕ) (xs : List A) → length xs ≤ n → take n xs ≡ xs
+take_end zero [] _ = refl
+take_end (suc n) [] _ = refl
+take_end zero (x ∷ rest) less = absurd (omega only less)
+take_end (suc n) (x ∷ rest) less = ap (λ r. x ∷ r) (take_end n rest (omega only less))
+
+pub set_middle : {A : Type 0} (a : List A) (x y : A) (b : List A) (i : ℕ) → i ≡ length a → set (a ++ (x ∷ b)) i y ≡ a ++ (y ∷ b)
+set_middle [] x y b zero _ = refl
+set_middle [] x y b (suc i) is = absurd (omega only is)
+set_middle (z ∷ a) x y b zero is = absurd (omega only is)
+set_middle (z ∷ a) x y b (suc i) is = ap (λ r. z ∷ r) (set_middle a x y b i (omega only is))
+
+pub at_middle : {A : Type 0} (a : List A) (x : A) (b : List A) (i : ℕ) → i ≡ length a → get_elem? (a ++ (x ∷ b)) i ≡ Some x
+at_middle [] x b zero _ = refl
+at_middle [] x b (suc i) is = absurd (omega only is)
+at_middle (z ∷ a) x b zero is = absurd (omega only is)
+at_middle (z ∷ a) x b (suc i) is = at_middle a x b i (omega only is)
+
+-- ---- What stays
+
+pub mark_last_none : (xs : List shelf-Held) → mark_last xs None ≡ xs
+mark_last_none [] = refl
+mark_last_none (x ∷ []) = refl
+mark_last_none (x ∷ (y ∷ rest)) = ap (λ r. x ∷ r) (mark_last_none (y ∷ rest))
+
+pub mark_last_snoc : (xs : List shelf-Held) (x : shelf-Held) (group : Option ℕ) → mark_last (xs ++ [ x ]) group ≡ xs ++ [ mark x group ]
+mark_last_snoc [] x group = refl
+mark_last_snoc (y ∷ []) x group = refl
+mark_last_snoc (y ∷ (z ∷ rest)) x group = ap (λ r. y ∷ r) (mark_last_snoc (z ∷ rest) x group)
+
+pub mark_twice : (x : shelf-Held) (group : ℕ) (more : Option ℕ) → mark (mark x (Some group)) more ≡ mark x (Some group)
+mark_twice x group None = refl
+mark_twice x group (Some other) = cases x.torn refl
+  where
+    cases : (torn : Option ℕ) → x.torn ≡ torn → mark (mark x (Some group)) (Some other) ≡ mark x (Some group)
+    cases None is = grind_qf only is
+    cases (Some old) is = grind_qf only is
+
+-- What stays is some of what there was.
+pub swept_some : (from : ℕ) (xs : List shelf-Held) (stays : List Bool) → Rising from (starts_of xs)
+    → Rising from (starts_of (swept xs stays)) × (ends from (starts_of (swept xs stays)) ≤ ends from (starts_of xs))
+      × (length (swept xs stays) ≤ length xs)
+swept_some from [] stays _ = (tt, omega, omega)
+swept_some from (x ∷ rest) [] rising = (tt, ends_past from (starts_of (x ∷ rest)) rising, omega)
+swept_some from (x ∷ rest) (true ∷ stays) rising =
+    let more = swept_some (place x.start + 1) rest stays rising.1 in
+    let same : (mark x (lost_after rest stays)).start ≡ x.start = marked x (lost_after rest stays) in
+    ( (subst (λ s. from ≤ place s) (sym same) rising.0,
+        subst (λ s. Rising (place s + 1) (starts_of (swept rest stays))) (sym same) more.0),
+      subst (λ s. ends (place s + 1) (starts_of (swept rest stays)) ≤ ends (place x.start + 1) (starts_of rest)) (sym same) more.1,
+      omega only more.2 )
+  where
+    marked : (x : shelf-Held) (group : Option ℕ) → (mark x group).start ≡ x.start
+    marked x None = refl
+    marked x (Some group) = refl
+swept_some from (x ∷ rest) (false ∷ stays) rising =
+    let more = swept_some (place x.start + 1) rest stays rising.1 in
+    let less : from ≤ place x.start + 1 = omega only rising.0 in
+    ( rising_weaker from (place x.start + 1) (starts_of (swept rest stays)) less more.0,
+      omega only (more.1, ends_weaker from (place x.start + 1) (starts_of (swept rest stays)) less),
+      omega only more.2 )
+
+pub are_not_length : (key : ℕ) (xs : List shelf-Held) → length (are_not key xs) ≡ length xs
+are_not_length key [] = refl
+are_not_length key (x ∷ rest) = omega only (are_not_length key rest)
+
+pub are_listed_length : (through : Option key-Start) (found xs : List shelf-Held) → length (are_listed through found xs) ≡ length xs
+are_listed_length through found [] = refl
+are_listed_length through found (x ∷ rest) = omega only (are_listed_length through found rest)
+
+-- Fewer stay only if one was the one that is dropped.
+pub fewer_without : (from key : ℕ) (xs : List shelf-Held) → Rising from (starts_of xs)
+    → ltb (length (swept xs (are_not key xs))) (length xs) ≡ has (starts_of xs) key
+fewer_without from key [] _ = grind_qf
+fewer_without from key (x ∷ rest) rising =
+    let more = fewer_without (place x.start + 1) key rest rising.1 in
+    let some = (swept_some (place x.start + 1) rest (are_not key rest) rising.1).2 in
+    grind_qf only (more, some)
+
+-- ---- One listing after another
+
+pub later_rising : (from low : ℕ) (xs : List shelf-Held) → Rising low (starts_of xs) → Rising from (starts_of (later from xs))
+later_rising from low [] _ = tt
+later_rising from low (x ∷ rest) rising =
+    let cases : (from ≤ place x.start) ⊎ (place x.start < from) = omega in
+    elim cases [
+      inl here ↦ subst (λ ys. Rising from (starts_of ys)) (taken here)
+        (here, subst (λ ys. Rising (place x.start + 1) (starts_of ys)) (sym (later_all (place x.start + 1) from rest rising.1 (omega only here))) rising.1)
+      | inr before ↦ subst (λ ys. Rising from (starts_of ys)) (dropped before) (later_rising from (place x.start + 1) rest rising.1)
+    ]
+  where
+    taken : from ≤ place x.start → x ∷ later from rest ≡ later from (x ∷ rest)
+    taken here = grind_qf only here
+    dropped : place x.start < from → later from rest ≡ later from (x ∷ rest)
+    dropped before = grind_qf only before
+
+pub written_has : (xs : List shelf-Held) (key : ℕ) → elim (written xs key) [ Some _ ↦ true | None ↦ false ] ≡ has (starts_of xs) key
+written_has [] key = refl
+written_has (x ∷ rest) key = grind_qf only (written_has rest key)
+
+pub take_length : {A : Type 0} (n : ℕ) (xs : List A) → n ≤ length xs → length (take n xs) ≡ n
+take_length zero xs _ = refl
+take_length (suc n) [] less = absurd (omega only less)
+take_length (suc n) (x ∷ rest) less = omega only (take_length n rest (omega only less))
+
+-- An object in the middle takes the time that the listing says, if it isn't before `from`.
+pub touched_here : (from : ℕ) (found : List shelf-Held) (x : shelf-Held) (rest : List shelf-Held) → from ≤ place x.start
+    → refreshed_from from found (x ∷ rest) ≡ touch x (written found (place x.start)) ∷ refreshed_from from found rest
+touched_here from found x rest here = grind_qf only here
+
+-- ---- From one key to another
+
+pub last_by_low : (key : ℕ) (xs : List key-Start) (x : key-Start) → last_by key xs ≡ Some x → place x ≤ key
+last_by_low key [] x is = absurd (grind_qf only is)
+last_by_low key (y ∷ rest) x is = cases (last_by key rest) refl (last_by_low key rest x)
+  where
+    cases : (more : Option key-Start) → last_by key rest ≡ more → (last_by key rest ≡ Some x → place x ≤ key) → place x ≤ key
+    cases (Some z) more low = low (grind_qf only (is, more))
+    cases None more _ = grind_qf only (is, more)
+
+-- What is before the first counts for nothing.
+pub between_from : (from high : ℕ) (xs : List key-Start) (i : ℕ) (x : key-Start) → Rising from xs → get_elem? xs i ≡ Some x
+    → between (place x) high (drop i xs) ≡ between (place x) high xs
+between_from from high [] i x _ is = absurd (grind_qf only is)
+between_from from high (y ∷ rest) zero x _ is = refl
+between_from from high (y ∷ rest) (suc i) x rising is =
+    let more = between_from (place y + 1) high rest i x rising.1 is in
+    let after = past (place y + 1) rest (place x) rising.1 (has_at rest i x is) in
+    grind_qf only (more, after)
+
+pub held_from : (from high : ℕ) (xs : List shelf-Held) (i : ℕ) (x : shelf-Held) → Rising from (starts_of xs) → get_elem? xs i ≡ Some x
+    → held_between (place x.start) high (drop i xs) ≡ held_between (place x.start) high xs
+held_from from high [] i x _ is = absurd (grind_qf only is)
+held_from from high (y ∷ rest) zero x _ is = refl
+held_from from high (y ∷ rest) (suc i) x rising is =
+    let more = held_from (place y.start + 1) high rest i x rising.1 is in
+    let after = past (place y.start + 1) (starts_of rest) (place x.start) rising.1 (has_at (starts_of rest) i x.start (starts_at rest i x is)) in
+    grind_qf only (more, after)
+
+pub rising_from : (from : ℕ) (xs : List key-Start) (i : ℕ) (x : key-Start) → Rising from xs → get_elem? xs i ≡ Some x → Rising (place x) (drop i xs)
+rising_from from [] i x _ is = absurd (grind_qf only is)
+rising_from from (y ∷ rest) zero x rising is =
+    subst (λ z. Rising (place z) (y ∷ rest)) (some-injective _ _ is) (omega, rising.1)
+rising_from from (y ∷ rest) (suc i) x rising is = rising_from (place y + 1) rest i x rising.1 is
+
+-- Nothing is left once all is over the end.
+pub between_over : (low high from : ℕ) (xs : List key-Start) → Rising from xs → high < from → between low high xs ≡ []
+between_over low high from [] _ _ = refl
+between_over low high from (x ∷ rest) rising less =
+    grind_qf only (between_over low high (place x + 1) rest rising.1 (omega only (rising.0, less)), rising.0, less)
+
+pub held_over : (low high from : ℕ) (xs : List shelf-Held) → Rising from (starts_of xs) → high < from → held_between low high xs ≡ []
+held_over low high from [] _ _ = refl
+held_over low high from (x ∷ rest) rising less =
+    grind_qf only (held_over low high (place x.start + 1) rest rising.1 (omega only (rising.0, less)), rising.0, less)
+
+pub between_take : (n : ℕ) (from high : ℕ) (xs : List key-Start) → Rising from xs → Under n xs high → Over n xs high → between 0 high xs ≡ take n xs
+between_take zero from high [] _ _ _ = refl
+between_take (suc n) from high [] _ _ _ = refl
+between_take zero from high (x ∷ rest) rising _ over =
+    between_over 0 high (place x) (x ∷ rest) (omega, rising.1) (over (place x) grind_qf)
+between_take (suc n) from high (x ∷ rest) rising under over =
+    let here : place x ≤ high = under (place x) grind_qf in
+    grind_qf only (between_take n (place x + 1) high rest rising.1 (λ other held. under other (grind_qf only held)) over, here)
+
+pub first_after_drop : (n : ℕ) (xs : List key-Start) (low key : ℕ) → Under n xs low → low ≤ key → first_after key (drop n xs) ≡ first_after key xs
+first_after_drop zero xs low key _ _ = refl
+first_after_drop (suc n) [] low key _ _ = refl
+first_after_drop (suc n) (x ∷ rest) low key under less =
+    let here : place x ≤ low = under (place x) grind_qf in
+    grind_qf only (first_after_drop n rest low key (λ other held. under other (grind_qf only held)) less, here, less)
+
+pub newest_snoc : (xs : List key-Start) (x : key-Start) → newest_first (xs ++ [ x ]) ≡ x ∷ newest_first xs
+newest_snoc [] x = refl
+newest_snoc (y ∷ rest) x = ap (λ r. r ++ [ y ]) (newest_snoc rest x)
+
+-- A start is in its group's range of keys and in no other's.
+pub in_group : (x : key-Start) (sequence : ℕ) → x.frame < 0x10000000000000000 → x.group ≡ sequence → place x ≤ group_end sequence
+in_group x sequence small is = omega only (small, is)
+
+pub past_group : (x : key-Start) (sequence frame : ℕ) → x.frame < 0x10000000000000000 → x.group ≢ sequence → at sequence frame < place x
+    → group_end sequence < place x
+past_group x sequence frame small is after = omega only (small, is, after)
+
+pub sooner_assoc : (a b c : shelf-Deadline) → sooner (sooner a b) c ≡ sooner a (sooner b c)
+sooner_assoc Never b c = refl
+sooner_assoc Gone b c = refl
+sooner_assoc (At a) Never c = refl
+sooner_assoc (At a) Gone c = refl
+sooner_assoc (At a) (At b) Never = refl
+sooner_assoc (At a) (At b) Gone = refl
+sooner_assoc (At a) (At b) (At c) = grind_qf
+
+-- ---- Age
+
+pub marked_start : (x : shelf-Held) (group : Option ℕ) → ((mark x group).start ≡ x.start) × ((mark x group).modified ≡ x.modified)
+marked_start x None = (refl, refl)
+marked_start x (Some group) = (refl, refl)
+
+pub are_young_length : (age : Option ℕ) (now : ℕ) (from : Option key-Start) (xs : List shelf-Held) → length (are_young age now from xs) ≡ length xs
+are_young_length age now from [] = refl
+are_young_length age now from (x ∷ rest) = omega only (are_young_length age now from rest)
+
+-- Without an age, or without an object that the newest group needs, none is too old.
+pub ageless : (now : ℕ) (from : Option key-Start) (xs : List shelf-Held) → expired None now from xs ≡ []
+ageless now from [] = refl
+ageless now from (x ∷ rest) = ageless now from rest
+
+pub headless : (age : ℕ) (now : ℕ) (xs : List shelf-Held) → expired (Some age) now None xs ≡ []
+headless age now [] = refl
+headless age now (x ∷ rest) = headless age now rest
+
+-- If none is too old, all stay as they are.
+pub none_old : (age : Option ℕ) (now : ℕ) (from : Option key-Start) (xs : List shelf-Held) → expired age now from xs ≡ []
+    → swept xs (are_young age now from xs) ≡ xs
+none_old age now from [] _ = refl
+none_old age now from (x ∷ rest) none = cases (is_young age now from x) refl (none_old age now from rest)
+  where
+    lost : (rest : List shelf-Held) → expired age now from rest ≡ [] → lost_after rest (are_young age now from rest) ≡ None
+    lost [] _ = refl
+    lost (y ∷ rest) none = here (is_young age now from y) refl
+      where
+        here : (young : Bool) → is_young age now from y ≡ young → lost_after (y ∷ rest) (are_young age now from (y ∷ rest)) ≡ None
+        here true is = grind_qf only is
+        here false is = absurd (grind_qf only (none, is))
+    cases : (young : Bool) → is_young age now from x ≡ young → (expired age now from rest ≡ [] → swept rest (are_young age now from rest) ≡ rest)
+        → swept (x ∷ rest) (are_young age now from (x ∷ rest)) ≡ x ∷ rest
+    cases true is same =
+        let more : expired age now from rest ≡ [] = grind_qf only (none, is) in
+        ap (λ young. swept (x ∷ rest) (young ∷ are_young age now from rest)) is
+          ∙ ap (λ l. mark x l ∷ swept rest (are_young age now from rest)) (lost rest more)
+          ∙ ap (λ r. x ∷ r) (same more)
+    cases false is _ = absurd (grind_qf only (none, is))
+
+-- What stays is not too old until `quiet`.
+pub still_young : (quiet age now at : ℕ) (from : key-Start) (xs : List shelf-Held) → StayYoung quiet age now from xs → at < quiet
+    → expired (Some age) at (Some from) (swept xs (are_young (Some age) now (Some from) xs)) ≡ []
+still_young quiet age now at from [] _ _ = refl
+still_young quiet age now at from (x ∷ rest) stay less =
+    cases (is_young (Some age) now (Some from) x) refl (still_young quiet age now at from rest stay.1 less)
+  where
+    cases : (young : Bool) → is_young (Some age) now (Some from) x ≡ young
+        → expired (Some age) at (Some from) (swept rest (are_young (Some age) now (Some from) rest)) ≡ []
+        → expired (Some age) at (Some from) (swept (x ∷ rest) (are_young (Some age) now (Some from) (x ∷ rest))) ≡ []
+    cases true is more =
+        let lost = lost_after rest (are_young (Some age) now (Some from) rest) in
+        let then : is_young (Some age) at (Some from) (mark x lost) ≡ true = grind_qf only (stay.0 is at less, marked_start x lost) in
+        ap (λ young. expired (Some age) at (Some from) (swept (x ∷ rest) (young ∷ are_young (Some age) now (Some from) rest))) is
+          ∙ grind_qf only (then, more)
+    cases false is more =
+        ap (λ young. expired (Some age) at (Some from) (swept (x ∷ rest) (young ∷ are_young (Some age) now (Some from) rest))) is ∙ more
+
+last_by_sweep : (key : ℕ) (xs : List shelf-Held) (stays : List Bool) → last_by key (starts_of xs) ≡ None → last_by key (starts_of (swept xs stays)) ≡ None
+last_by_sweep key [] stays _ = refl
+last_by_sweep key (x ∷ rest) [] _ = refl
+last_by_sweep key (x ∷ rest) (true ∷ stays) none =
+    grind_qf only (last_by_sweep key rest stays (rest_none (last_by key (starts_of rest)) refl), none, marked_start x (lost_after rest stays),
+      rest_none (last_by key (starts_of rest)) refl)
+  where
+    rest_none : (more : Option key-Start) → last_by key (starts_of rest) ≡ more → last_by key (starts_of rest) ≡ None
+    rest_none None is = is
+    rest_none (Some y) is = absurd (grind_qf only (none, is))
+last_by_sweep key (x ∷ rest) (false ∷ stays) none = last_by_sweep key rest stays (rest_none (last_by key (starts_of rest)) refl)
+  where
+    rest_none : (more : Option key-Start) → last_by key (starts_of rest) ≡ more → last_by key (starts_of rest) ≡ None
+    rest_none None is = is
+    rest_none (Some y) is = absurd (grind_qf only (none, is))
+
+-- The last one by a key is the same if it stays.
+last_by_stays : (key age now : ℕ) (from head : key-Start) (xs : List shelf-Held) → place from ≤ place head → last_by key (starts_of xs) ≡ Some head
+    → last_by key (starts_of (swept xs (are_young (Some age) now (Some from) xs))) ≡ Some head
+last_by_stays key age now from head [] _ is = absurd (grind_qf only is)
+last_by_stays key age now from head (x ∷ rest) less is = cases (last_by key (starts_of rest)) refl (is_young (Some age) now (Some from) x) refl
+      (last_by_stays key age now from head rest less)
+  where
+    stays : List Bool
+    stays = are_young (Some age) now (Some from) rest
+    Goal : Bool → Type 0
+    Goal young = last_by key (starts_of (swept (x ∷ rest) (young ∷ stays))) ≡ Some head
+    cases : (more : Option key-Start) → last_by key (starts_of rest) ≡ more → (young : Bool) → is_young (Some age) now (Some from) x ≡ young
+        → (last_by key (starts_of rest) ≡ Some head → last_by key (starts_of (swept rest stays)) ≡ Some head)
+        → Goal (is_young (Some age) now (Some from) x)
+    cases (Some y) more true young stay =
+        let later = stay (grind_qf only (is, more)) in
+        subst Goal (sym young) (grind_qf only later)
+    cases (Some y) more false young stay =
+        subst Goal (sym young) (stay (grind_qf only (is, more)))
+    cases None more true young stay =
+        subst Goal (sym young) (grind_qf only (last_by_sweep key rest stays more, marked_start x (lost_after rest stays), is, more))
+    cases None more false young stay =
+        let same : x.start ≡ head = grind_qf only (is, more) in
+        absurd (grind_qf only (young, same, less))
+
+last_of_none : (xs : List shelf-Held) → last_of (starts_of xs) ≡ None → xs ≡ []
+last_of_none [] _ = refl
+last_of_none (x ∷ rest) none = cases (last_of (starts_of rest)) refl
+  where
+    cases : (more : Option key-Start) → last_of (starts_of rest) ≡ more → x ∷ rest ≡ []
+    cases None is = absurd (grind_qf only (none, is))
+    cases (Some y) is = absurd (grind_qf only (none, is))
+
+last_of_stays : (age now : ℕ) (from last : key-Start) (xs : List shelf-Held) → place from ≤ place last → last_of (starts_of xs) ≡ Some last
+    → last_of (starts_of (swept xs (are_young (Some age) now (Some from) xs))) ≡ Some last
+last_of_stays age now from last [] _ is = absurd (grind_qf only is)
+last_of_stays age now from last (x ∷ rest) less is = cases (last_of (starts_of rest)) refl (is_young (Some age) now (Some from) x) refl
+      (last_of_stays age now from last rest less)
+  where
+    stays : List Bool
+    stays = are_young (Some age) now (Some from) rest
+    Goal : Bool → Type 0
+    Goal young = last_of (starts_of (swept (x ∷ rest) (young ∷ stays))) ≡ Some last
+    cases : (more : Option key-Start) → last_of (starts_of rest) ≡ more → (young : Bool) → is_young (Some age) now (Some from) x ≡ young
+        → (last_of (starts_of rest) ≡ Some last → last_of (starts_of (swept rest stays)) ≡ Some last)
+        → Goal (is_young (Some age) now (Some from) x)
+    cases (Some y) more true young stay =
+        subst Goal (sym young) (grind_qf only (stay (grind_qf only (is, more))))
+    cases (Some y) more false young stay = subst Goal (sym young) (stay (grind_qf only (is, more)))
+    cases None more true young stay =
+        let none = last_of_none rest more in
+        let gone : swept rest stays ≡ [] = ap (λ r. swept r (are_young (Some age) now (Some from) r)) none in
+        subst Goal (sym young) (grind_qf only (gone, marked_start x (lost_after rest stays), is, more))
+    cases None more false young stay =
+        let same : x.start ≡ last = grind_qf only (is, more) in
+        absurd (grind_qf only (young, same, less))
+
+-- What the newest group needs is the same once what is too old has gone.
+pub same_head : (age now : ℕ) (xs : List shelf-Held) (from : key-Start) → protected xs ≡ Some from
+    → protected (swept xs (are_young (Some age) now (Some from) xs)) ≡ Some from
+same_head age now xs from is = cases (last_of (starts_of xs)) refl
+  where
+    kept : List shelf-Held
+    kept = swept xs (are_young (Some age) now (Some from) xs)
+    cases : (last : Option key-Start) → last_of (starts_of xs) ≡ last → protected kept ≡ Some from
+    cases None last = absurd (grind_qf only (is, last))
+    cases (Some x) last = found (last_by (at x.group 0) (starts_of xs)) refl
+      where
+        found : (head : Option key-Start) → last_by (at x.group 0) (starts_of xs) ≡ head → protected kept ≡ Some from
+        found None head =
+            let same : x ≡ from = grind_qf only (is, last, head) in
+            let first : last_of (starts_of kept) ≡ Some x = last_of_stays age now from x xs (omega only (ap place same)) last in
+            let second = last_by_sweep (at x.group 0) xs (are_young (Some age) now (Some from) xs) head in
+            grind_qf only (first, second, same)
+        found (Some y) head =
+            let same : y ≡ from = grind_qf only (is, last, head) in
+            let low = last_by_low (at x.group 0) (starts_of xs) y head in
+            let first : last_of (starts_of kept) ≡ Some x = last_of_stays age now from x xs (omega only (ap place same, low)) last in
+            let second : last_by (at x.group 0) (starts_of kept) ≡ Some y =
+              last_by_stays (at x.group 0) age now from y xs (omega only (ap place same)) head in
+            grind_qf only (first, second, same)

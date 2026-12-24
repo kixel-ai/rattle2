@@ -1,13 +1,16 @@
 //! Runs a translated endpoint over any transport of moq-net's, as an application would: it moves bytes, and decides nothing.
 
 use bytes::Bytes;
+use kio::clock::{Instant, Sleep};
 use moq_net::transport::Error as _;
 use moq_net::transport::poll::{RecvStream as _, SendOptions, SendStream as _, Session as _};
 use moq_net::transport::{memory, poll};
 use moq_session::{Endpoint, Event, Stream};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Wake, Waker};
+use std::time::Duration;
 
 type Sender = <memory::Session as poll::Session>::SendStream;
 type Receiver = <memory::Session as poll::Session>::RecvStream;
@@ -68,8 +71,12 @@ pub struct Driver {
     /// A stream of each kind that the endpoint has no room for yet. It may have room for the other kind.
     waiting: [Option<(Option<Sender>, Receiver)>; 2],
     pub outcome: Option<Outcome>,
+    /// What the endpoint said that isn't about a stream or a subscription.
+    pub events: VecDeque<Event>,
     /// With which code the endpoint closed the connection.
     pub closed: Option<u32>,
+    start: Instant,
+    sleep: Option<(u64, Sleep)>,
 }
 
 fn waiter(queue: &Arc<Mutex<Queue>>, serial: u64) -> kio::Waiter {
@@ -91,17 +98,47 @@ impl Driver {
             waiting: [None, None],
             queue,
             outcome: None,
+            events: VecDeque::new(),
             closed: None,
+            start: kio::clock::now(),
+            sleep: None,
         }
     }
 
-    /// Does all that can be done now. Whatever comes later wakes the task.
-    pub fn poll(&mut self, cx: &mut Context<'_>) {
-        self.queue.lock().unwrap().task = Some(cx.waker().clone());
-        self.run();
+    /// The endpoint's time.
+    pub fn now(&self) -> u64 {
+        let passed = kio::clock::now().saturating_duration_since(self.start);
+        passed.as_millis() as u64
     }
 
-    /// The same, for a caller that comes back by itself.
+    /// Does all that can be done now. Whatever comes later wakes the task, and so does the next instant at which something
+    /// is due.
+    pub fn poll(&mut self, cx: &mut Context<'_>) {
+        self.queue.lock().unwrap().task = Some(cx.waker().clone());
+        loop {
+            let now = self.now();
+            self.endpoint.advance(now);
+            self.run();
+            let due = self.endpoint.due();
+            assert!(due > now, "due at {due}, and it is {now}");
+            if due == u64::MAX || self.closed.is_some() {
+                self.sleep = None;
+                return;
+            }
+            if self.sleep.as_ref().is_none_or(|(at, _)| *at != due) {
+                let at = self.start.saturating_add(Duration::from_millis(due));
+                self.sleep = Some((due, kio::clock::sleep_until(at)));
+            }
+            let Some((_, sleep)) = &mut self.sleep else {
+                return;
+            };
+            if Pin::new(sleep).poll(cx).is_pending() {
+                return;
+            }
+        }
+    }
+
+    /// The same without time, for a caller that comes back by itself.
     pub fn run(&mut self) {
         loop {
             let woken = std::mem::take(&mut self.queue.lock().unwrap().woken);
@@ -247,6 +284,13 @@ impl Driver {
                 self.closed = Some(code);
                 self.session.close(code, "");
             }
+            Event::Setup(_)
+            | Event::Token(_)
+            | Event::Granted(_)
+            | Event::Denied(_, _)
+            | Event::Goaway(_)
+            | Event::Estimate(_)
+            | Event::Target(_) => self.events.push_back(event),
             Event::Busy | Event::Idle => {}
         }
     }

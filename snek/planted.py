@@ -1,7 +1,12 @@
-"""Plants mistakes in `snek`, one at a time, and checks that its tests see each. Those that only show with Rattle need the
-toolchain, for `rattle/test.sh`."""
+"""planted.py [--rattle] [FILE...]
+
+Plants mistakes in `snek`, one at a time, and checks that its tests see each: those in these files, such as `store.rs`, or
+all. With --rattle, the mistakes are those that only show with Rattle, and `rattle/test.sh` has to see them. That needs the
+toolchain. Rattle runs only for what no run before gave it here, and `replay.py` answers the rest."""
 
 import os
+import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -10,6 +15,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 LANES = 6
+TEST = ["cargo", "test", "-q", "-p", "snek"]
 
 # A file in src/, what to replace, and by what.
 UNIT = [
@@ -50,9 +56,18 @@ UNIT = [
     ("plan.rs", '            draft.add(each("--spec", specs(it)));\n            sees_specs(&mut draft, it);', '            draft.add(each("--spec", specs(it)));'),
     ("plan.rs", '            draft.reads(it.interface, it.file("rti"));\n', ""),
     ("plan.rs", "each(\"--only\", only.iter().cloned())", "each(\"--only\", only.iter().take(1).cloned())"),
-    ("plan.rs", "self != Kind::Trial", "true || self != Kind::Trial"),
+    ("plan.rs", "!matches!(self, Kind::Trial | Kind::Time)", "self != Kind::Time"),
     ("plan.rs", "            .chain(ran.iter().map(|it| it.0))\n", ""),
     ("plan.rs", "            draft\n                .reads(Some(print), slice)\n", "            draft\n                .reads(Some(print), slice)\n                .reads(Some(mir), own.file(\"mir\"))\n"),
+    # What a crate has of its library only for its program.
+    ("plan.rs", "!self.of_program.contains(path)", "true || !self.of_program.contains(path)"),
+    ("plan.rs", "index == last_at && *mode != Mode::Tests", "index == last_at"),
+    ("repo.rs", "&& !of_program.is_some_and(|it| it.contains(part))", "&& !of_program.is_some_and(|_| false)"),
+    ("repo.rs", "of_program: modules::of_program(&sources)", "of_program: modules::of_program(&sources.into_iter().take(0).collect())"),
+    ("modules.rs", '.filter(|it| it.0 == "mod")', '.filter(|_| true)'),
+    ("modules.rs", " || text.contains(file)", ""),
+    ("modules.rs", "it.split(\"//\").next().unwrap_or(it)", "it"),
+    ("modules.rs", "                reached.push(*own);\n", ""),
     # What Rattle prints.
     ("goals.rs", "        reader.take(line);", "        if line.len() < 200 {\n            reader.take(line);\n        }"),
     ("goals.rs", "            if printed != report.problems.len()", "            if printed < report.problems.len()"),
@@ -105,7 +120,7 @@ UNIT = [
     ("manifest.rs", "            if let Some(before) = names.insert(name, folder) {", "            if let Some(before) = names.insert(name, folder).filter(|_| false) {"),
     ("plan.rs", ".filter(|other| it.below.contains(&other.name))", ".filter(|_| !it.below.is_empty())"),
     # How many interpreters run at once.
-    ("../../rattle/interpret.sh", "\tread -rN 1 -u 5 _\n", ""),
+    ("../../rattle/interpret.sh", "bash -euc '\n\tread -rN 1 -u 5 _\n", "bash -euc '\n"),
     ("cores.rs", "vec![b'.'; count]", "vec![b'.'; count + 1]"),
     # The MIR that others proved.
     ("mir.rs", "    ensure!(\n        Digest::of(&bytes) == digest,", "    ensure!(\n        true || Digest::of(&bytes) == digest,"),
@@ -113,67 +128,150 @@ UNIT = [
     ("mir.rs", "            .filter(|it| it.state == \"uploaded\")\n", ""),
     ("mir.rs", "it.state == \"uploaded\" && it.digest", "it.digest"),
     ("mir.rs", "whole.filter(|it| it.state == \"uploaded\")", "whole.filter(|_| true)"),
+    # What `snek test` tests, and where.
+    ("testing/targets.rs", "|| (host.contains(it) && !here.contains(it))", "|| !here.contains(it)"),
+    ("testing/targets.rs", "unknown.find(|it| !members.contains(*it))", "unknown.find(|_| false)"),
+    ("testing/targets.rs", "        if here.is_empty() {", "        if false {"),
+    ("testing/targets.rs", "            Some(why) => chosen.skipped.push((it.name, why)),", "            Some(_) => {}"),
+    ("testing/targets.rs", "if !is_build && !meant.iter().any(|it| runs(&it)) {", "if false && !is_build && !meant.iter().any(|it| runs(&it)) {"),
+    ("testing/targets.rs", "{triple:?} {environment:?} {emulator:?}", "{triple:?} {emulator:?}"),
+    # What passed.
+    ("testing/verdict.rs", "is_some_and(|it| *it > 0)", "is_some()"),
+    ("testing/verdict.rs", "filter(|it| !ended.failed.contains(*it))", "filter(|_| true)"),
+    ("testing/verdict.rs", "    if (status != 0) == ended.failed.is_empty() {", "    if false {"),
+    ("testing/verdict.rs", "bad.saturating_add(count(\"skipped\")?)", "bad"),
+    ("testing/workspace.rs", "if !matches!(used, \"rt\" | \"simd\") {", "if false {"),
+    # What is in the key of a pass, and what shows that nothing is missing.
+    ("testing/workspace.rs", "it != name && matches!(part, \"examples\" | \"tests\")", "matches!(part, \"examples\" | \"tests\")"),
+    ("testing/workspace.rs", "                found.extend(self.recorded(program));\n", "                let _ = program;\n"),
+    ("testing/workspace.rs", "                Some(TRANSLATOR) if id != first => continue,\n", ""),
+    ("testing/workspace.rs", "(has_tests && id == first)", "id == first"),
+    ("testing/cargo.rs", "if found.is_none() && self.is_whole {", "if false {"),
+    ("testing/cargo.rs", "it == name || !is_test", "!is_test"),
+    ("tester/checkout.rs", "                missed.is_empty(),", "                true || missed.is_empty(),"),
+    ("tester/checkout.rs", "written.digests.get(it) == Some(&digest)", "written.digests.contains_key(it) || Some(&digest).is_none()"),
+    ("tester/checkout.rs", "            !lists.is_empty(),", "            true || !lists.is_empty(),"),
+    ("tester/checkout.rs", "            !found.is_empty(),", "            true || !found.is_empty(),"),
+    ("tester/checkout.rs", "is_ok_and(|it| it == *before)", "is_ok_and(|_| true)"),
+    ("tester/passes.rs", "            tools.into(),\n", ""),
+    ("tester/passes.rs", "            settings(environment, &checkout.root),\n", ""),
+    ("tester/passes.rs", "            configs,\n", ""),
+    ("tester/passes.rs", "            how.to_vec(),\n            others", "            others"),
+    ("tester/passes.rs", "                rust.push(digest.as_bytes().to_vec());\n", "                let _ = digest;\n"),
+    ("tester/passes.rs", "            files.push(checkout.hash(&file)?.as_bytes().to_vec());\n", "            checkout.hash(&file)?;\n"),
+    ("tester/passes.rs", "if self.is_off || !path.exists() {", "if !path.exists() {"),
+    # What `snek test` starts, and leaves.
+    ("tester/process.rs", "let _ = kill_process_group(group, *signal);", "let _ = (group, signal);"),
+    ("tester/process.rs", "ulimit -S -t {MOST_CPU} && ", ""),
+    ("tester/scratch.rs", "try_lock().is_ok()", "try_lock().is_err()"),
 ]
+# The same, and the check of `rattle/test.sh` that sees it.
 WITH_RATTLE = [
     (
         "drive.rs",
         'Ok((_, _, text)) => ("FAILED", Ended::Refused, text)',
         'Ok((_, _, text)) => ("FAILED", Ended::Passed(step.outputs.iter().map(|it| (it.clone(), snek::Digest::of(b""))).collect()), text)',
+        "snek.toml names the functions that it prints and runs",
     ),
-    ("main.rs", 'for name in [program, &format!("{program}.mir")]', 'for name in [&format!("{program}.a"), &format!("{program}.b")]'),
-    ("main.rs", "            outcome.ok &= standing.is_good();\n", ""),
-    ("store.rs", "            for digest in entry.objects() {\n                self.check(digest)?;\n            }\n", ""),
-    ("main.rs", "    if !store.has_grown() {", "    if true {"),
-    ("step.sh", '"$@" 3>&- </dev/null || status=$?', '"$@" 3>&- </dev/null || status=0'),
-    ("main.rs", "if !(is_program && is_library)", "if !is_program || is_library"),
-    ("main.rs", "                Kind::Test => goals::of_tests(&text),\n", ""),
-    ("main.rs", "        outcome.ok &= outcome.differs.is_empty();\n", ""),
-    ("main.rs", "if was != sources.of(&manifest, folder)? {", "if was.is_empty() {"),
-    ("mir.rs", "        text == expected,", "        text.lines().count() == expected.lines().count(),"),
-    ("main.rs", "                continue;\n            }\n            let shown = format!(\"{folder}/mir/{name}\");\n            if answers == Answers::Check {", "                continue;\n            }\n            let shown = format!(\"{folder}/mir/{name}\");\n            if answers == Answers::Check && name != mir::HASH_FILE {"),
-    ("main.rs", "!repo.root.join(&old).exists()", "true"),
-    ("main.rs", "others.filter(|it| beside.iter().all(|new| new.0 != *it))", "others.filter(|_| false)"),
-    ("repo.rs", "for part in PARTS {", 'for part in ["src", "specs", "lemmas"] {'),
+    ("main.rs", 'for name in [program, &format!("{program}.mir")]', 'for name in [&format!("{program}.a"), &format!("{program}.b")]', "the executable of an older verdict is still there"),
+    ("main.rs", "            outcome.ok &= standing.is_good();\n", "", "--check passed an export of nothing"),
+    ("store.rs", "            for digest in entry.objects() {\n                self.check(digest)?;\n            }\n", "", "it is proven"),
+    ("main.rs", "    if !store.has_grown() {", "    if true {", "it doesn't say: test_double.theorem"),
+    ("step.sh", '"$@" 3>&- </dev/null || status=$?', '"$@" 3>&- </dev/null || status=0', "snek.toml names the functions that it prints and runs"),
+    ("main.rs", "if !(is_program && is_library)", "if !is_program || is_library", "it doesn't say: rattle/test_program mir: stale"),
+    ("main.rs", "                Kind::Test => goals::of_tests(&text),\n", "", "it says: can't read"),
+    ("main.rs", "        outcome.ok &= outcome.differs.is_empty();\n", "", "--check passed a wrong hash"),
+    ("main.rs", "if was != sources.of(&manifest, folder)? {", "if was.is_empty() {", "a fetch took the MIR of other sources"),
+    ("mir.rs", "        text == expected,", "        text.lines().count() == expected.lines().count(),", "a fetch took the interface of another proof"),
+    ("main.rs", "                continue;\n            }\n            let shown = format!(\"{folder}/mir/{name}\");\n            if answers == Answers::Check {", "                continue;\n            }\n            let shown = format!(\"{folder}/mir/{name}\");\n            if answers == Answers::Check && name != mir::HASH_FILE {", "--check passed a wrong hash"),
+    ("main.rs", "!repo.root.join(&old).exists()", "true", "a fetch took a package with an old config"),
+    ("main.rs", "others.filter(|it| beside.iter().all(|new| new.0 != *it))", "others.filter(|_| false)", "--check passed a file that no proof writes"),
+    ("repo.rs", "for part in PARTS {", 'for part in ["src", "specs", "lemmas"] {', "a true contract across two crates"),
 ]
 
 
-def plant(checkout, test, name, old, new):
-    """What is wrong with the tests, if they don't see it."""
+def run(checkout, test):
+    """The status of a test, and what it printed."""
+    environment = os.environ | {"TMPDIR": str(checkout.parent)}
+    done = subprocess.run(test, cwd=checkout, env=environment, capture_output=True, text=True)
+    return done.returncode, done.stdout + done.stderr
+
+
+def tests_of(checkout, name):
+    """What `cargo test` runs for a mistake in this file: the tests beside it, and then all, if those don't see it."""
+    module = "cores" if name.endswith(".sh") else name.removesuffix(".rs").replace("/", "::")
+    is_library = f"mod {module.split('::')[0]};" in (checkout / "snek/src/lib.rs").read_text()
+    target = ["--lib"] if is_library else ["--bin", "snek"]
+    return [[*TEST, *target, "--", f"{module}::"], TEST]
+
+
+def plant(checkout, name, old, new, message=None):
+    """Whether the tests see a mistake, and what they say of it. With a message, `rattle/test.sh` has to say that."""
     path = checkout / "snek/src" / name
     text = path.read_text()
     if text.count(old) != 1:
-        return f"{name} doesn't have this exactly once, so update planted.py:\n{old}"
+        return False, f"{name} doesn't have this exactly once, so update planted.py:\n{old}"
     path.write_text(text.replace(old, new))
-    done = subprocess.run(test, cwd=checkout, env=os.environ | {"TMPDIR": str(checkout.parent)}, capture_output=True, text=True)
-    path.write_text(text)
-    printed = done.stdout + done.stderr
-    # A mistake that doesn't compile tests nothing.
-    if done.returncode != 0 and ("--- FAILED" in printed or "\nFAIL: " in f"\n{printed}"):
-        return None
-    return f"{name}: no test failed with {new!r}:\n{printed[-2000:]}"
+    try:
+        for test in [["rattle/test.sh"]] if message else tests_of(checkout, name):
+            status, printed = run(checkout, test)
+            # A mistake that doesn't compile tests nothing.
+            if status != 0:
+                failed = re.search(rf"^(FAIL: .*{re.escape(message)}.*)$" if message else r"^(.* --- FAILED)$", printed, re.M)
+                return bool(failed), f"{name}: {failed[1] if failed else printed[-4000:]}"
+    finally:
+        path.write_text(text)
+    return False, f"{name}: no test failed with {new!r}"
 
 
-def lane(root, index, test, bugs):
-    checkout = root / str(index)
+def copy(root, name):
+    """A checkout of the files that Git knows, as they are now."""
+    checkout = root / name
     checkout.mkdir()
     listed = subprocess.run(["git", "ls-files", "-z"], cwd=REPO, check=True, capture_output=True).stdout
     subprocess.run(["xargs", "-0", "cp", "-P", "--parents", "-t", checkout], input=listed, cwd=REPO, check=True)
-    clean = subprocess.run(test, cwd=checkout, env=os.environ | {"TMPDIR": str(root)}, capture_output=True, text=True)
-    if clean.returncode != 0:
-        return [f"the tests fail without a mistake:\n{clean.stderr}"]
-    return [it for bug in bugs if (it := plant(checkout, test, *bug))]
+    return checkout
+
+
+def replay(checkout, root):
+    """Has the sandbox of this checkout give what it gave before for the same step."""
+    sandbox = checkout / "rattle/sandbox.sh"
+    first, rest = sandbox.read_text().split("\n", 1)
+    # https://github.com/kixel-ai/rattle2/issues/172: the lanes would meet it often, and its fix proves everything again.
+    replacing = 'mv -T "$new" "$libraries"'
+    assert rest.count(replacing) == 1, "sandbox.sh has changed, so this may be fixed there"
+    rest = rest.replace(replacing, 'ln -T "$new" "$libraries" 2>/dev/null || [ -e "$libraries" ]')
+    # The same text in each lane, as it is part of what the records go by.
+    command = shlex.join(["python3", "-I", str(REPO / "snek/replay.py"), str(root / "replayed")])
+    sandbox.write_text(f'{first}\nif [ "${{1:-}}" = --sealed ] && [ -z "${{REPLAY:-}}" ]; then exec {command} "$0" "$@"; fi\n{rest}')
 
 
 def main():
-    has_rattle = sys.argv[1:] == ["--rattle"]
-    bugs, test = (WITH_RATTLE, ["rattle/test.sh"]) if has_rattle else (UNIT, ["cargo", "test", "-q", "-p", "snek"])
+    has_rattle = sys.argv[1:2] == ["--rattle"]
+    files = sys.argv[1 + has_rattle :]
+    bugs = WITH_RATTLE if has_rattle else UNIT
+    if unknown := set(files) - {it[0] for it in bugs}:
+        sys.exit(f"no mistake is in {', '.join(sorted(unknown))}")
+    bugs = [it for it in bugs if not files or it[0] in files]
     (REPO / ".tmp").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=REPO / ".tmp") as root, ThreadPoolExecutor(LANES) as pool:
-        lanes = [pool.submit(lane, Path(root), it, test, bugs[it::LANES]) for it in range(LANES)]
-        missed = [it for lane in lanes for it in lane.result()]
-    if missed:
-        sys.exit("\n".join(missed))
-    print(f"the tests see each of {len(bugs)} mistakes")
+        root = Path(root)
+        checkouts = [copy(root, str(it)) for it in range(min(LANES, len(bugs)))]
+        if has_rattle:
+            (root / "replayed").mkdir()
+            for checkout in checkouts:
+                replay(checkout, root)
+        status, printed = run(checkouts[0], ["rattle/test.sh"] if has_rattle else TEST)
+        if status != 0:
+            sys.exit(f"the tests fail without a mistake:\n{printed}")
+        lanes = pool.map(lambda at: [plant(checkouts[at], *it) for it in bugs[at :: len(checkouts)]], range(len(checkouts)))
+        found = [it for lane in lanes for it in lane]
+    for is_seen, said in sorted(found):
+        print("seen, by" if is_seen else "NOT SEEN:", said)
+    missed = sum(not is_seen for is_seen, _ in found)
+    print(f"the tests see {len(found) - missed} of {len(found)} mistakes")
+    sys.exit(1 if missed else 0)
 
 
-main()
+if __name__ == "__main__":
+    main()

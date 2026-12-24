@@ -1,0 +1,232 @@
+-- What each step does to the frames adds up: a push brings one in, and all else only takes some out.
+from RattleGenerated.Prelude use ThisTarget
+mod Turning ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌, min
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.jitter_engine.crate.needs use
+    engine-impl-Engine-T-acquired-returns-else-take-clause-keeps-goal, engine-impl-Engine-T-acquired-frames-init-goal, engine-impl-Engine-T-acquired-frames-preserved-goal, engine-impl-Engine-T-acquired-returns-clause-keeps-goal, engine-impl-Engine-T-end_if-returns-goal, engine-impl-Engine-T-prepare-returns-clause-keeps-goal, engine-impl-Engine-T-turn-returns-else-about-clause-keeps-goal, engine-impl-Engine-T-turn-returns-clause-keeps-goal, engine-impl-Engine-T-shed-keys-init-goal, engine-impl-Engine-T-shed-keys-preserved-goal, engine-impl-Engine-T-push-returns-then-key-tracks-clause-takes-goal, engine-impl-Engine-T-push-returns-else-clock-clause-takes-goal, engine-impl-Engine-T-push-returns-in-Err-clause-takes-goal, engine-impl-Engine-T-push-returns-clause-takes-goal, engine-impl-Engine-T-push-returns-else-clock-clause-bound-goal, engine-impl-Engine-T-push-returns-in-Err-clause-bound-goal, engine-impl-Engine-T-push-returns-clause-bound-goal, engine-impl-Engine-T-poll-returns-clause-waits-goal, engine-impl-Engine-T-cut-keys-preserved-goal, engine-impl-Engine-T-skips-keys-preserved-goal, engine-impl-Engine-T-poll-returns-then-deadline-now-clause-ready-goal
+from Rattle.jitter_engine.specs use Covers, GoesBefore, Keeps, Leaves, Open, Sorts, Takes, Waits, front_at, held_frames, waits
+from Rattle.jitter_engine.specs.Lemmas.Sorting use covers_push, covers_set, front_there, keeps_refl, keeps_takes, keeps_trans, releases, sorts_end, sorts_start, sorts_step, takes_cost, takes_dropped, takes_keeps, takes_more, takes_placed, waits_none, waits_some
+from Rattle.jitter_store.specs.Lemmas.Shelves use keeps_same, places_none
+from Rattle.std.contracts use collections-vec_deque-VecDeque-read-Hidden
+from RattleGenerated.Prelude use length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub engine-impl-Engine-T-acquired-returns-else-take-clause-keeps {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → engine-impl-Engine-T-acquired-returns-else-take-clause-keeps-goal {𝓁}
+engine-impl-Engine-T-acquired-returns-else-take-clause-keeps generics known =
+    let old = known.args.self.old.shelf in
+    let new = known.args.self.new.shelf in
+    let gone = known.args.gone in
+    keeps_same old new gone.old gone.new (grind) (grind) (grind)
+
+pub engine-impl-Engine-T-acquired-frames-init {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → engine-impl-Engine-T-acquired-frames-init-goal {𝓁}
+engine-impl-Engine-T-acquired-frames-init generics known =
+    let old = known.args.self.old.shelf in
+    let new = known.args.self.new.shelf in
+    let gone = known.args.gone in
+    (sorts_start old gone.old known.in-Some.field-0.frames (grind), grind, grind)
+
+pub engine-impl-Engine-T-acquired-frames-preserved {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → engine-impl-Engine-T-acquired-frames-preserved-goal {𝓁}
+engine-impl-Engine-T-acquired-frames-preserved generics known =
+    let old = known.args.self.old.shelf in
+    let new = known.args.self.new.shelf in
+    let gone = known.args.gone in
+    let it = known.in-Some-pop_front.field-0 in
+    let rest = known.borrow-pop_front.new in
+    let popped : known.frames.frames ≡ it ∷ rest = grind in
+    (sorts_step old gone.old known.frames.self.shelf.queues known.borrow-queue-in-Some.new.shelf.queues it rest known.frames.gone known.borrow-queue.new
+       (subst (λ l. Sorts old gone.old known.frames.self.shelf.queues l known.frames.gone) popped known.frames.invariant.0) known.queue.ensures.queues,
+     known.queue.ensures.held ∙ known.frames.invariant.1, known.queue.ensures.queues.0 ∙ known.frames.invariant.2)
+
+pub engine-impl-Engine-T-acquired-returns-clause-keeps {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → engine-impl-Engine-T-acquired-returns-clause-keeps-goal {𝓁}
+engine-impl-Engine-T-acquired-returns-clause-keeps generics known =
+    let old = known.args.self.old.shelf in
+    let new = known.args.self.new.shelf in
+    let gone = known.args.gone in
+    let none_left : known.frames.frames ≡ [] = grind in
+    let same : new ≡ known.frames.self.shelf = ap (λ (s : _). s.shelf) known.end-self in
+    subst (λ (it : _ × _). Keeps old gone.old it.0 it.1) (λ i. (sym same i, sym known.end-gone i))
+      (sorts_end old known.frames.self.shelf gone.old known.frames.gone known.frames.invariant.1
+        (subst (λ l. Sorts old gone.old known.frames.self.shelf.queues l known.frames.gone) none_left known.frames.invariant.0))
+
+pub engine-impl-Engine-T-end_if-returns {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → engine-impl-Engine-T-end_if-returns-goal {𝓁}
+engine-impl-Engine-T-end_if-returns generics known =
+    let old = known.args.self.old.shelf in
+    let new = known.args.self.new.shelf in
+    let gone = known.args.gone in
+    elim known.if-ends.branch [
+      | inl way ↦ way.acquired.ensures.keeps
+      | inr way ↦ keeps_same old new gone.old gone.new (grind) (grind) (grind)
+    ]
+
+pub engine-impl-Engine-T-prepare-returns-clause-keeps {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → engine-impl-Engine-T-prepare-returns-clause-keeps-goal {𝓁}
+engine-impl-Engine-T-prepare-returns-clause-keeps generics known =
+    let old = known.args.self.old.shelf in
+    let new = known.args.self.new.shelf in
+    let gone = known.args.gone in
+    let mid = known.borrow-end_if-2.new.shelf in
+    let end = known.borrow-end_if-4.new.shelf in
+    let same : end ≡ new = ap (λ (s : _). s.shelf) (sym known.end-self) in
+    subst (λ s. Keeps old gone.old s gone.new) same
+      (keeps_trans old mid end gone.old known.borrow-end_if.new gone.new known.end_if.ensures.value known.end_if-2.ensures.value)
+
+pub engine-impl-Engine-T-turn-returns-else-about-clause-keeps {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → engine-impl-Engine-T-turn-returns-else-about-clause-keeps-goal {𝓁}
+engine-impl-Engine-T-turn-returns-else-about-clause-keeps generics known =
+    let old = known.args.self.old.shelf in
+    let new = known.args.self.new.shelf in
+    let gone = known.args.gone in
+    keeps_same old new gone.old gone.new (grind) (grind) (grind)
+
+pub engine-impl-Engine-T-turn-returns-clause-keeps {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → engine-impl-Engine-T-turn-returns-clause-keeps-goal {𝓁}
+engine-impl-Engine-T-turn-returns-clause-keeps generics known =
+    let old = known.args.self.old.shelf in
+    let new = known.args.self.new.shelf in
+    let gone = known.args.gone in
+    keeps_same old new gone.old gone.new (grind) (grind) (grind)
+
+pub engine-impl-Engine-T-shed-keys-init {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → engine-impl-Engine-T-shed-keys-init-goal {𝓁}
+engine-impl-Engine-T-shed-keys-init generics known =
+    let old = known.args.self.old.shelf in
+    let new = known.args.self.new.shelf in
+    let gone = known.args.gone in
+    keeps_refl old gone.old
+
+pub engine-impl-Engine-T-shed-keys-preserved {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → engine-impl-Engine-T-shed-keys-preserved-goal {𝓁}
+engine-impl-Engine-T-shed-keys-preserved generics known =
+    let old = known.args.self.old.shelf in
+    let new = known.args.self.new.shelf in
+    let gone = known.args.gone in
+    keeps_trans old known.keys.self-shelf known.borrow-shed-2.new gone.old known.keys.gone known.borrow-shed.new known.keys.invariant known.shed.ensures.value
+
+pub engine-impl-Engine-T-push-returns-then-key-tracks-clause-takes {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → engine-impl-Engine-T-push-returns-then-key-tracks-clause-takes-goal {𝓁}
+engine-impl-Engine-T-push-returns-then-key-tracks-clause-takes generics known =
+    let old = known.args.self.old.shelf in
+    let new = known.args.self.new.shelf in
+    let gone = known.args.gone in
+    takes_dropped old new gone.old gone.new known.args.arrival (ap (λ (s : _). s.shelf) known.end-self) known.push.ensures.value
+
+pub engine-impl-Engine-T-push-returns-else-clock-clause-takes {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → engine-impl-Engine-T-push-returns-else-clock-clause-takes-goal {𝓁}
+engine-impl-Engine-T-push-returns-else-clock-clause-takes generics known =
+    let old = known.args.self.old.shelf in
+    let new = known.args.self.new.shelf in
+    let gone = known.args.gone in
+    let it = known.args.arrival in
+    let mid = known.borrow-prepare-2.new.shelf in
+    let between = known.borrow-prepare.new in
+    let held = known.borrow-hold.new in
+    subst (λ s. Takes old gone.old s gone.new it) (sym known.failed.ensures.value)
+      (takes_keeps old held known.borrow-end_if-else-clock.new.shelf gone.old between gone.new it
+        (keeps_takes old mid held gone.old between between it known.prepare-jumps.ensures.keeps (takes_more mid held between it known.hold.ensures.value))
+        known.end_if.ensures.value)
+
+pub engine-impl-Engine-T-push-returns-in-Err-clause-takes {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → engine-impl-Engine-T-push-returns-in-Err-clause-takes-goal {𝓁}
+engine-impl-Engine-T-push-returns-in-Err-clause-takes generics known =
+    let old = known.args.self.old.shelf in
+    let new = known.args.self.new.shelf in
+    let gone = known.args.gone in
+    let it = known.args.arrival in
+    let mid = known.borrow-prepare-2.new.shelf in
+    let between = known.borrow-prepare.new in
+    keeps_takes old mid new gone.old between gone.new it known.prepare-jumps.ensures.keeps
+      (takes_dropped mid new between gone.new it (ap (λ (s : _). s.shelf) known.end-self ∙ known.pick.ensures.value) known.push-in-Err.ensures.value)
+
+pub engine-impl-Engine-T-push-returns-clause-takes {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → engine-impl-Engine-T-push-returns-clause-takes-goal {𝓁}
+engine-impl-Engine-T-push-returns-clause-takes generics known =
+    let old = known.args.self.old.shelf in
+    let new = known.args.self.new.shelf in
+    let gone = known.args.gone in
+    let it = known.args.arrival in
+    let mid = known.borrow-prepare-2.new.shelf in
+    let between = known.borrow-prepare.new in
+    let picked = known.borrow-pick.new.shelf in
+    let same = known.pick.ensures.value in
+    let alone = subst (λ (s : _). waits it.track (held_frames s.held) ≡ []) (sym same) (known.prepare-jumps.ensures.alone known.if-not-holds.is) in
+    subst (λ s. Takes old gone.old s gone.new it) (sym known.failed-2.ensures.value)
+      (keeps_takes old mid known.borrow-queue-2.new.shelf gone.old between gone.new it known.prepare-jumps.ensures.keeps
+        (subst (λ s. Takes s between known.borrow-queue-2.new.shelf gone.new it) same
+          (takes_placed picked known.borrow-queue-2.new.shelf between gone.new it known.queue-push.ensures.held alone known.queue-push.ensures.queues)))
+
+pub engine-impl-Engine-T-push-returns-else-clock-clause-bound {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → engine-impl-Engine-T-push-returns-else-clock-clause-bound-goal {𝓁}
+engine-impl-Engine-T-push-returns-else-clock-clause-bound generics known =
+    let old = known.args.self.old.shelf in
+    let new = known.args.self.new.shelf in
+    let gone = known.args.gone in
+    takes_cost old new gone.old gone.new known.args.arrival (engine-impl-Engine-T-push-returns-else-clock-clause-takes generics known)
+
+pub engine-impl-Engine-T-push-returns-in-Err-clause-bound {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → engine-impl-Engine-T-push-returns-in-Err-clause-bound-goal {𝓁}
+engine-impl-Engine-T-push-returns-in-Err-clause-bound generics known =
+    let old = known.args.self.old.shelf in
+    let new = known.args.self.new.shelf in
+    let gone = known.args.gone in
+    takes_cost old new gone.old gone.new known.args.arrival (engine-impl-Engine-T-push-returns-in-Err-clause-takes generics known)
+
+pub engine-impl-Engine-T-push-returns-clause-bound {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → engine-impl-Engine-T-push-returns-clause-bound-goal {𝓁}
+engine-impl-Engine-T-push-returns-clause-bound generics known =
+    let old = known.args.self.old.shelf in
+    let new = known.args.self.new.shelf in
+    let gone = known.args.gone in
+    takes_cost old new gone.old gone.new known.args.arrival (engine-impl-Engine-T-push-returns-clause-takes generics known)
+
+pub engine-impl-Engine-T-poll-returns-clause-waits {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → engine-impl-Engine-T-poll-returns-clause-waits-goal {𝓁}
+engine-impl-Engine-T-poll-returns-clause-waits generics known =
+    let old = known.args.self.old.shelf in
+    let gone = known.args.gone in
+    let mid = known.borrow-turn-2.new in
+    let now = known.args.now in
+    let skips = known.skips.result in
+    let passed = known.args.passed.now in
+    let new = known.args.self.new in
+    let wake = known.after-match-next.wake in
+    let ends = known.turn-wake.ensures.ends in
+    let kept : Waits mid passed now wake = elim known.after-match-next.branch [
+      | inl way ↦
+          let first = way.in-Some.field-0 in
+          let next = way.in-Some-first.field-0.now in
+          let front : front_at mid.shelf.queues first ≡ some next = grind_qf only (way.first-it.ensures.value, way.in-Some-first.is) in
+          let best : (k : ℕ) (other : _) → Open skips k → front_at mid.shelf.queues k ≡ some other → GoesBefore first next k other = grind in
+          let least = way.min.ensures.value ∙ ap (min next.deadline) way.unwrap_or.ensures.chooses in
+          waits_some mid now known.turn-wake.result wake way.min.result first next passed skips ends front known.skips.ensures.same best way.if-deadline-now.is way.wake-is least
+      | inr way ↦
+          let empty : (k : ℕ) → Open skips k → front_at mid.shelf.queues k ≡ none = grind in
+          subst (Waits mid passed now) (sym way.wake-is) (waits_none mid now known.turn-wake.result passed skips ends known.skips.ensures.same empty)
+    ] in
+    λ other is. let same : other ≡ wake = grind_qf only (is) in
+      subst (λ w. Keeps old gone.old new.shelf gone.new × Waits new passed now w) (sym same)
+        (subst (λ s. Keeps old gone.old s.shelf gone.new × Waits s passed now wake) (sym known.end-self) (known.turn-wake.ensures.keeps, kept))
+
+pub engine-impl-Engine-T-cut-keys-preserved {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → engine-impl-Engine-T-cut-keys-preserved-goal {𝓁}
+engine-impl-Engine-T-cut-keys-preserved generics known =
+    keeps_trans known.args.self.old.shelf known.keys.self-shelf known.borrow-clear-2.new known.args.gone.old known.keys.gone known.borrow-clear.new known.keys.invariant known.clear.ensures.value
+
+pub engine-impl-Engine-T-skips-keys-preserved {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → engine-impl-Engine-T-skips-keys-preserved-goal {𝓁}
+engine-impl-Engine-T-skips-keys-preserved generics known =
+    let passed = known.args.passed.now in
+    let skips = known.keys.skips in
+    let key = known.keys.key in
+    let covers = known.keys.invariant in
+    elim known.if-key-len.branch [
+      | inl way ↦ subst (Covers passed) (sym (way.skips-is ∙ way.push.ensures.value)) (covers_push passed skips known.match-first.held covers)
+      | inr way ↦ grind (auto, covers, covers_set passed skips key covers)
+    ]
+
+pub engine-impl-Engine-T-poll-returns-then-deadline-now-clause-ready {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → engine-impl-Engine-T-poll-returns-then-deadline-now-clause-ready-goal {𝓁}
+engine-impl-Engine-T-poll-returns-then-deadline-now-clause-ready generics known =
+    let old = known.args.self.old.shelf in
+    let new = known.args.self.new in
+    let gone = known.args.gone in
+    let mid = known.borrow-turn-2.new in
+    let now = known.args.now in
+    let passed = known.args.passed.now in
+    let key = known.in-Some.field-0 in
+    let frame = known.in-Some-pop.field-0 in
+    let left = subst (λ r. Leaves mid.shelf.queues key r known.borrow-pop.new.queues) known.in-Some-pop.is known.pop-frame.ensures.value in
+    let one = known.in-Some-first.field-0.now in
+    let front : front_at mid.shelf.queues key ≡ some one = grind_qf only (known.first-it.ensures.value, known.in-Some-first.is) in
+    let same : one ≡ frame = grind_qf only (front, left.2) in
+    let there : key < length old.queues = omega (front_there mid.shelf.queues key one front, known.turn-wake.ensures.size) in
+    let out = releases old mid.shelf known.borrow-pop.new gone.old gone.new key frame known.turn-wake.ensures.keeps known.pop-frame.ensures.held left in
+    λ it is. grind (auto, out, same, there, left, known.end-self)

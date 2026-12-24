@@ -1,21 +1,22 @@
-//! A worker's loop. `specs/Allows.antt` has all the system calls that it makes, and Rattle proves that there is no other.
+//! A worker's loop. It gives up the rights that it has no use for, and only then hears of a peer. `specs/Lib.antt` has all the
+//! system calls that it makes after that, and Rattle proves this order and that there is no other call.
 
 use shard::Shard;
 use std::collections::VecDeque;
-use std::io::{ErrorKind, IoSlice, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpStream};
-use std::os::fd::AsRawFd;
-use std::time::Instant;
 
 use crate::alarm;
-use crate::files::{BELL, DATAGRAMS, Files, LISTENER, STREAMS, TIMER};
+use crate::files::{BELL, DATAGRAMS, Descriptor, Files, LISTENER, STREAMS, TIMER};
 use crate::mail::{Mail, Parcel, bit_of};
 use crate::poll::{self, Event, Watch};
+use crate::socket::{self, Outcome};
 
 /// What one read takes, which is more than a record.
 const READ: usize = 128 * 1024;
 /// How often a stream, a listener or the socket for datagrams has its turn before others have theirs.
 const TURNS: usize = 16;
+
+/// Why nobody is served if `lock_down` fails.
+pub const REFUSED: &str = "Linux doesn't let a thread give its rights up. That takes Landlock, as of Linux 6.12";
 
 struct Relay<'a> {
     worker: usize,
@@ -24,31 +25,43 @@ struct Relay<'a> {
     mail: &'a Mail,
     files: Files,
     /// By the shard's slots.
-    streams: Vec<Option<TcpStream>>,
+    streams: Vec<Option<Descriptor>>,
     /// Streams that have more to read, and whether they end after that.
     again: VecDeque<(u32, bool)>,
     /// What waits for each worker.
     parcels: Vec<Parcel>,
     /// The worker that gets the next connection.
     next: usize,
-    start: Option<Instant>,
+    start: Option<u64>,
 }
 
-impl Drop for Relay<'_> {
-    /// Closes what it has open.
-    #[partial]
-    #[never_panics]
-    #[unconfined]
-    fn drop(&mut self) {}
+/// Serves peers until it can't, and says why. The process has to end then, which closes what the worker had open.
+#[partial]
+#[unconfined]
+pub fn run(files: Files, mail: &Mail) -> &'static str
+    requires io { io.old ≡ [] }
+    always io { specs.Own specs.LocksFirst io.log }
+{
+    if !lockdown::lock_down() {
+        // SAFETY: the process ends.
+        unsafe { std::mem::forget_linear(files) };
+        return REFUSED;
+    }
+    serve(files, mail);
+    "epoll failed"
 }
 
 /// Serves peers, until `epoll` fails.
 #[partial]
 #[unconfined]
-pub fn run(files: Files, mail: &Mail) {
+fn serve(files: Files, mail: &Mail)
+    requires io { specs.Serving io.old }
+    always io { specs.Own specs.Serving io.log }
+    ensures io { specs.Serving io.new }
+{
     let setup = files.shard;
     let mut parcels = Vec::new();
-    for _ in 0..setup.workers {
+    'parcels: for _ in 0..setup.workers {
         parcels.push(Parcel::new());
     }
     let mut relay = Relay {
@@ -61,22 +74,24 @@ pub fn run(files: Files, mail: &Mail) {
         again: VecDeque::new(),
         parcels,
         next: 0,
-        start: Instant::try_now().ok(),
+        start: alarm::now(),
     };
     let mut events = Vec::new();
     let mut buffer = vec![0; READ];
-    loop {
+    'serve: loop {
         relay.work();
         let may_sleep = relay.again.is_empty() && mail.may_sleep(relay.worker);
         if poll::wait(relay.files.poll.number(), may_sleep, &mut events).is_none() {
+            // SAFETY: the process ends.
+            unsafe { std::mem::forget_linear(relay) };
             return;
         }
         relay.collect();
-        for _ in 0..relay.again.len() {
+        'again: for _ in 0..relay.again.len() {
             let Some((slot, ends)) = relay.again.pop_front() else { break };
             relay.read(slot, ends, &mut buffer);
         }
-        for event in events.iter() {
+        'events: for event in events.iter() {
             relay.event(*event, &mut buffer);
         }
     }
@@ -86,23 +101,26 @@ impl Relay<'_> {
     /// Does all that can be done without waiting.
     #[partial]
     #[unconfined]
-    fn work(&mut self) {
+    fn work(&mut self)
+        requires io { specs.Serving io.old }
+        always io { specs.Own specs.Serving io.log }
+        ensures io { specs.Serving io.new }
+    {
         let mut out = Vec::new();
-        loop {
+        'work: loop {
             self.shard.turn();
             self.post();
             let mut is_busy = false;
-            while let Some(slot) = self.shard.next_closing() {
+            'closing: while let Some(slot) = self.shard.next_closing() {
                 self.close(slot);
                 is_busy = true;
             }
-            while let Some(slot) = self.shard.next_writer() {
+            'writing: while let Some(slot) = self.shard.next_writer() {
                 self.write(slot);
                 is_busy = true;
             }
-            while let Some((address, port)) = self.shard.next_datagram(&mut out) {
-                // If there is no room, it is lost, as it may be anywhere.
-                self.files.socket.send_to(&out, SocketAddr::from((Ipv4Addr::from(address), port))).ok();
+            'sending: while let Some((address, port)) = self.shard.next_datagram(&mut out) {
+                socket::send_to(self.files.socket.number(), &out, address, port);
                 is_busy = true;
             }
             if !is_busy {
@@ -114,15 +132,19 @@ impl Relay<'_> {
     /// Sends the other workers what there is for them.
     #[partial]
     #[unconfined]
-    fn post(&mut self) {
-        for worker in 0..self.workers {
+    fn post(&mut self)
+        requires io { specs.Serving io.old }
+        always io { specs.Own specs.Serving io.log }
+        ensures io { specs.Serving io.new }
+    {
+        'workers: for worker in 0..self.workers {
             let to = worker as usize;
             if to == self.worker {
                 continue;
             }
             let Some(parcel) = self.parcels.get_mut(to) else { return };
             // Until there is no more, or the box is full, for then the other worker rings.
-            loop {
+            'batches: loop {
                 if parcel.batch.is_empty() {
                     self.shard.fill(worker, &mut parcel.batch);
                 }
@@ -136,25 +158,35 @@ impl Relay<'_> {
     /// Takes in what other workers sent.
     #[partial]
     #[unconfined]
-    fn collect(&mut self) {
+    fn collect(&mut self)
+        requires io { specs.Serving io.old }
+        always io { specs.Own specs.Serving io.log }
+        ensures io { specs.Serving io.new }
+    {
         let rung = self.mail.rung(self.worker);
-        for from in 0..self.workers {
+        'senders: for from in 0..self.workers {
             if rung & bit_of(from as usize) == 0 {
                 continue;
             }
             let mut parcel = Parcel::new();
             if self.mail.take(from as usize, self.worker, &mut parcel) {
                 self.shard.take(from, &mut parcel.batch);
-                for (stream, address) in std::mem::take(&mut parcel.streams) {
-                    self.open(stream, address);
-                }
             }
+            let Parcel { batch: _, mut streams } = parcel;
+            'opening: while let Some((stream, address)) = streams.pop() {
+                self.open(stream, address);
+            }
+            streams.destroy_empty();
         }
     }
 
     #[partial]
     #[unconfined]
-    fn event(&mut self, event: Event, buffer: &mut [u8]) {
+    fn event(&mut self, event: Event, buffer: &mut [u8])
+        requires io { specs.Serving io.old }
+        always io { specs.Own specs.Serving io.log }
+        ensures io { specs.Serving io.new }
+    {
         match event.token {
             LISTENER => self.accept(),
             TIMER => self.tick(),
@@ -174,10 +206,14 @@ impl Relay<'_> {
 
     #[partial]
     #[unconfined]
-    fn tick(&mut self) {
+    fn tick(&mut self)
+        requires io { specs.Serving io.old }
+        always io { specs.Own specs.Serving io.log }
+        ensures io { specs.Serving io.new }
+    {
         alarm::quiet(self.files.timer.number());
-        if let (Some(start), Ok(now)) = (self.start, Instant::try_now()) {
-            self.shard.tick(u64::try_from(now.duration_since(start).as_nanos()).unwrap_or(u64::MAX));
+        if let (Some(start), Some(now)) = (self.start, alarm::now()) {
+            self.shard.tick(now.saturating_sub(start));
         }
         // An earlier try may have found no free descriptor.
         self.accept();
@@ -186,35 +222,44 @@ impl Relay<'_> {
     /// Shares new connections out.
     #[partial]
     #[unconfined]
-    fn accept(&mut self) {
-        loop {
+    fn accept(&mut self)
+        requires io { specs.Serving io.old }
+        always io { specs.Own specs.Serving io.log }
+        ensures io { specs.Serving io.new }
+    {
+        'accepting: loop {
             let Some(listener) = &self.files.listener else { return };
-            let Ok((stream, address)) = listener.accept() else { return };
-            let SocketAddr::V4(address) = address else { continue };
-            let address = u32::from(*address.ip());
-            if stream.set_nonblocking(true).is_err() || stream.set_nodelay(true).is_err() {
-                continue;
-            }
+            let Some((stream, address)) = socket::accept(listener.number()) else { return };
             let to = self.next;
             self.next = if to.saturating_add(1) >= self.workers as usize { 0 } else { to.saturating_add(1) };
             if to == self.worker {
                 self.open(stream, address);
             } else if let Some(parcel) = self.parcels.get_mut(to) {
                 parcel.streams.push((stream, address));
+            } else {
+                stream.close();
             }
         }
     }
 
     #[partial]
     #[unconfined]
-    fn open(&mut self, stream: TcpStream, address: u32) {
-        let Some(slot) = self.shard.open(address) else { return };
-        let descriptor = stream.as_raw_fd().cast_unsigned();
-        while self.streams.len() <= slot as usize {
+    fn open(&mut self, stream: Descriptor, address: u32)
+        requires io { specs.Serving io.old }
+        always io { specs.Own specs.Serving io.log }
+        ensures io { specs.Serving io.new }
+    {
+        let Some(slot) = self.shard.open(address) else { return stream.close() };
+        let descriptor = stream.number();
+        'growing: while self.streams.len() <= slot as usize {
             self.streams.push(None);
         }
-        if let Some(place) = self.streams.get_mut(slot as usize) {
-            *place = Some(stream);
+        let old = match self.streams.get_mut(slot as usize) {
+            Some(place) => place.replace(stream),
+            None => Some(stream),
+        };
+        if let Some(old) = old {
+            old.close();
         }
         if !poll::watch(self.files.poll.number(), descriptor, STREAMS.saturating_add(slot as u64), Watch::Stream) {
             self.close(slot);
@@ -223,10 +268,16 @@ impl Relay<'_> {
 
     #[partial]
     #[unconfined]
-    fn close(&mut self, slot: u32) {
+    fn close(&mut self, slot: u32)
+        requires io { specs.Serving io.old }
+        always io { specs.Own specs.Serving io.log }
+        ensures io { specs.Serving io.new }
+    {
         // That also ends what `epoll` has of it.
         if let Some(place) = self.streams.get_mut(slot as usize) {
-            *place = None;
+            if let Some(stream) = place.take() {
+                stream.close();
+            }
         }
         self.shard.close(slot);
     }
@@ -234,12 +285,16 @@ impl Relay<'_> {
     /// Reads what a stream has. Linux tells only once that there is something, so it has to be all, or its turn comes again.
     #[partial]
     #[unconfined]
-    fn read(&mut self, slot: u32, ends: bool, buffer: &mut [u8]) {
-        for _ in 0..TURNS {
-            let Some(Some(stream)) = self.streams.get_mut(slot as usize) else { return };
-            match stream.read(buffer) {
-                Ok(0) => return self.close(slot),
-                Ok(count) => {
+    fn read(&mut self, slot: u32, ends: bool, buffer: &mut [u8])
+        requires io { specs.Serving io.old }
+        always io { specs.Own specs.Serving io.log }
+        ensures io { specs.Serving io.new }
+    {
+        'turns: for _ in 0..TURNS {
+            let Some(Some(stream)) = self.streams.get(slot as usize) else { return };
+            match socket::read(stream.number(), buffer) {
+                Outcome::Moved(0) => return self.close(slot),
+                Outcome::Moved(count) => {
                     if !self.shard.receive(slot, buffer.get(..count).unwrap_or(&[])) {
                         return self.close(slot);
                     }
@@ -248,11 +303,9 @@ impl Relay<'_> {
                         return;
                     }
                 }
-                Err(error) => match error.kind() {
-                    ErrorKind::WouldBlock => return,
-                    ErrorKind::Interrupted => {}
-                    _ => return self.close(slot),
-                },
+                Outcome::Blocked => return,
+                Outcome::Interrupted => {}
+                Outcome::Failed => return self.close(slot),
             }
         }
         self.again.push_back((slot, ends));
@@ -260,31 +313,35 @@ impl Relay<'_> {
 
     #[partial]
     #[unconfined]
-    fn write(&mut self, slot: u32) {
-        let Some(Some(stream)) = self.streams.get_mut(slot as usize) else { return };
+    fn write(&mut self, slot: u32)
+        requires io { specs.Serving io.old }
+        always io { specs.Own specs.Serving io.log }
+        ensures io { specs.Serving io.new }
+    {
+        let Some(Some(stream)) = self.streams.get(slot as usize) else { return };
         let (front, body) = (self.shard.front(slot), self.shard.body(slot));
         if front.is_empty() && body.is_empty() {
             return;
         }
-        match stream.write_vectored(&[IoSlice::new(front), IoSlice::new(body)]) {
-            Ok(0) => self.close(slot),
-            Ok(count) => self.shard.wrote(slot, count),
-            Err(error) => match error.kind() {
-                ErrorKind::WouldBlock => self.shard.block(slot),
-                ErrorKind::Interrupted => self.shard.unblock(slot),
-                _ => self.close(slot),
-            },
+        match socket::write(stream.number(), front, body) {
+            Outcome::Moved(0) => self.close(slot),
+            Outcome::Moved(count) => self.shard.wrote(slot, count),
+            Outcome::Blocked => self.shard.block(slot),
+            Outcome::Interrupted => self.shard.unblock(slot),
+            Outcome::Failed => self.close(slot),
         }
     }
 
     #[partial]
     #[unconfined]
-    fn datagrams(&mut self, buffer: &mut [u8]) {
-        for _ in 0..TURNS * 4 {
-            let Ok((count, from)) = self.files.socket.recv_from(buffer) else { return };
-            let SocketAddr::V4(from) = from else { continue };
-            let address = (u32::from(*from.ip()), from.port());
-            self.shard.receive_datagram(address, buffer.get(..count).unwrap_or(&[]));
+    fn datagrams(&mut self, buffer: &mut [u8])
+        requires io { specs.Serving io.old }
+        always io { specs.Own specs.Serving io.log }
+        ensures io { specs.Serving io.new }
+    {
+        'turns: for _ in 0..TURNS * 4 {
+            let Some((count, address, port)) = socket::receive_from(self.files.socket.number(), buffer) else { return };
+            self.shard.receive_datagram((address, port), buffer.get(..count).unwrap_or(&[]));
         }
     }
 }

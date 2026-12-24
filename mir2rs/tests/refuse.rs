@@ -183,7 +183,7 @@ fn export_all(
     interface: &str,
     mir: &str,
     extra: &str,
-) -> Result<[(&'static str, String); 5], String> {
+) -> Result<[(&'static str, String); 6], String> {
     let folder = tempfile::tempdir().expect("a folder");
     let write = |name: &str, text: &str| {
         std::fs::write(folder.path().join(name), text).expect("a file");
@@ -192,6 +192,27 @@ fn export_all(
     write("snek.toml", &format!("[rs]\nexports = [\"c::f\"]\n{extra}"));
     write("mir/interface.txt", interface);
     mir2rs::generate(folder.path(), mir, mir2rs::Goal::Speed, None)
+}
+
+/// Each thread of Rattle's walks this list as it ends, and so does a whole program. Rust's threads don't know of it.
+#[test]
+fn a_thread_local_that_is_dropped() {
+    let mir = |path: &str| {
+        format!(
+            "fn c::f(_0: u32) -> u32 {{ let _1: non_null _1 = thread_local_pointer {path} return _0 }}
+             thread_local {path}: usize {{ }}"
+        )
+    };
+    let interface = function("parameter x \"u32\"\nresult \"u32\"");
+    let (kept, dropped) = (mir("c::KEPT"), mir("os::thread_local::REGISTERED"));
+    if let Err(error) = export(&interface, &kept, "") {
+        panic!("{error}");
+    }
+    let error = export(&interface, &dropped, "").expect_err("it is never dropped");
+    assert!(error.contains("a thread local with a drop"), "{error}");
+    if let Err(error) = mir2rs::translate(&dropped, &["c::f".to_string()]) {
+        panic!("{error}");
+    }
 }
 
 const IDENTITY: &str = "fn c::f(_0: u32) -> u32 { return _0 }";

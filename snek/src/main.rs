@@ -14,7 +14,9 @@
 mod cores;
 mod drive;
 mod image;
+mod measure;
 mod mir;
+mod oracle;
 mod repo;
 mod report;
 mod rs;
@@ -22,8 +24,11 @@ mod sandbox;
 mod store;
 #[cfg(test)]
 mod test;
+#[cfg(unix)]
+mod tester;
+mod upstream;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Parser, Subcommand};
 use mir::{Mirs, Named, Releases};
 use repo::Repo;
@@ -200,8 +205,47 @@ enum Task {
         #[arg(value_name = "CRATE")]
         program: Option<String>,
     },
+    /// Compare ports with what they were ported from, on random inputs. This proves nothing
+    ///
+    /// Gets each original from its pinned commit. Exits with 1 if any differs.
+    Parity(oracle::Parity),
+    /// Record what the originals answer, which `just ci` compares with the ports
+    ///
+    /// Without a CRATE, does so for all that have `answers` in their snek.toml.
+    Record {
+        #[arg(value_name = "CRATE")]
+        crates: Vec<String>,
+    },
+    /// List the files that changed in their repositories since we ported them, or are gone
+    ///
+    /// Exits with 1 if there are any, or if it can't tell. Without a CRATE, checks those of all.
+    Drift {
+        #[arg(value_name = "CRATE")]
+        crates: Vec<String>,
+    },
+    /// Get the original that a folder in parity/ builds, such as parity/wire, into .tmp/, for what else runs there
+    Upstream {
+        #[arg(value_name = "FOLDER")]
+        harness: String,
+    },
     /// Print the pins of Rattle for a shell to evaluate, or the commit of one, such as moq.wire
     Pins { name: Option<String> },
+    /// Test the Rust of our crates, and those that use it, on this host, on others that it can be, and with sanitizers
+    ///
+    /// A crate that passed before with the same Rust, tests, tools and flags isn't tested again. Without a CRATE, tests all, and
+    /// without a TARGET, on each but miri, which takes minutes, and interp, which `just ci` does with `prove --check`. A Rust
+    /// crate that passes is tested, and no proof covers it.
+    ///
+    /// host is the tests in debug and in release, and those of each set of vector registers. asan finds overflows and leaks,
+    /// tsan data races, and miri undefined behavior and leaks. wasm32 and armv7 have 32 bits. interp has Rattle's own interpreter
+    /// give again the answers that all of these compare with, and needs the toolchain.
+    #[cfg(unix)]
+    Test(tester::Words),
+    /// Measure how fast programs that we translate are, as Rattle's own x86-64 binaries
+    ///
+    /// Runs each function that the interpreter runs, over its recorded inputs, and fails unless it gives the interpreter's
+    /// answers. Counts instructions in Valgrind, the same on each host. A speed is measured, and never proven.
+    Bench(measure::Bench),
     /// Bootstrap through Rust and LLVM, beside Rattle's own compiler: what writes, measures or inspects the Rust that
     /// `mir2rs` makes of MIR
     ///
@@ -279,11 +323,15 @@ struct Host {
 
 impl Host {
     fn open() -> Result<Self> {
+        Host::at(Repo::find()?)
+    }
+
+    /// The same for this checkout, or for a commit's files.
+    fn at(repo: Repo) -> Result<Self> {
         ensure!(
             cfg!(all(target_os = "linux", target_arch = "x86_64")),
             "Rattle runs only on x86-64 Linux, so nothing can be proven here"
         );
-        let repo = Repo::find()?;
         let manifest = repo.manifest()?;
         let caches = caches()?;
         let pins = Repo::pins(manifest.root(), &caches)?;
@@ -781,8 +829,12 @@ impl Host {
                 beside.push((name, text.to_owned()));
             }
         }
-        for (function, ran) in wanted.interpreted.iter().zip(ran) {
-            beside.push((format!("{}.txt", answers::short(function)), read(ran)?));
+        for ((_, name), ran) in wanted.ran().zip(ran) {
+            let text = read(ran)?;
+            if name == "calls.txt" {
+                check_calls(&wanted, &folder, &text)?;
+            }
+            beside.push((name, text));
         }
         beside.push((repo::SOURCES_FILE.to_owned(), before.sources.clone()));
         // This comes last, so that it stands beside no older files if this stops before.
@@ -974,6 +1026,24 @@ struct Explained {
     record: Record,
 }
 
+/// Refuses calls that no other language could replay, or that leave out an export.
+fn check_calls(wanted: &answers::Wanted, folder: &str, calls: &str) -> Result<()> {
+    if let Some(line) = answers::malformed(calls) {
+        bail!(
+            "a line for {folder}/mir/calls.txt isn't JSON, so its script has to name each object: {line}"
+        );
+    }
+    let uncalled = wanted.uncalled(calls);
+    ensure!(
+        uncalled.is_empty(),
+        "`{}` calls no {}, so {folder}/mir/calls.txt would lack {}",
+        wanted.calls.as_deref().unwrap_or_default(),
+        uncalled.join(", "),
+        if uncalled.len() == 1 { "it" } else { "them" },
+    );
+    Ok(())
+}
+
 fn json(it: &impl Serialize) -> Result<String> {
     Ok(serde_json::to_string_pretty(it)?)
 }
@@ -1007,6 +1077,34 @@ fn finish(
         (false, true) => 1,
         _ => 2,
     }))
+}
+
+/// Has Rattle's interpreter run what the tests compare with, as `prove --check` does.
+#[cfg(unix)]
+fn interpret(words: &tester::Words, limits: Limits) -> Result<ExitCode> {
+    ensure!(words.cargo.is_empty(), "Rattle's interpreter runs no Cargo");
+    let host = Host::open()?;
+    let names = if words.crates.is_empty() {
+        host.manifest.programs().map(|it| it.0.to_owned()).collect()
+    } else {
+        words.crates.clone()
+    };
+    let chains = host.chains(&names)?;
+    for (name, chain) in names.iter().zip(&chains) {
+        ensure!(
+            chain.program.is_some(),
+            "`{name}` has no [rs] in its snek.toml, so no answers"
+        );
+    }
+    let policy = if words.no_cache {
+        Policy::Afresh
+    } else {
+        Policy::Reuse
+    };
+    let mode = Mode::Prove { executable: None };
+    let ran = host.run(&chains, &mode, policy, Answers::Check);
+    tidy(&host.store, limits);
+    finish(ran?, false, false)
 }
 
 fn run(cli: Cli) -> Result<ExitCode> {
@@ -1216,6 +1314,51 @@ fn run(cli: Cli) -> Result<ExitCode> {
             match name {
                 Some(it) => println!("{}", manifest.root().pin(&it)?),
                 None => print!("{}", Repo::pins(manifest.root(), &caches()?)?.shell),
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        #[cfg(unix)]
+        Task::Test(words) => {
+            words.check()?;
+            let interpreted = if words.is_interpreted() {
+                interpret(&words, limits)?
+            } else {
+                ExitCode::SUCCESS
+            };
+            if words.is_only_interpreted() {
+                return Ok(interpreted);
+            }
+            let tested = tester::run(&words, &caches()?)?;
+            Ok(if interpreted == ExitCode::SUCCESS {
+                tested
+            } else {
+                interpreted
+            })
+        }
+        Task::Parity(words) => oracle::parity(&Repo::find()?, &words).map(|()| ExitCode::SUCCESS),
+        Task::Record { crates } => {
+            oracle::record(&Repo::find()?, &crates).map(|()| ExitCode::SUCCESS)
+        }
+        Task::Drift { crates } => {
+            oracle::drift(&Repo::find()?, &crates).map(|()| ExitCode::SUCCESS)
+        }
+        Task::Upstream { harness } => {
+            let repo = Repo::find()?;
+            let manifest = repo.manifest()?;
+            let is_known = manifest.sources(&harness)?.is_some();
+            anyhow::ensure!(is_known, "no snek.toml says what {harness} builds");
+            upstream::prepare(&repo.root, &manifest, &harness)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Task::Bench(words) => {
+            let host = Host::open()?;
+            let done = measure::run(&host, &words);
+            tidy(&host.store, limits);
+            let done = done?;
+            if words.json {
+                println!("{}", json(&done)?);
+            } else {
+                print!("{}", done.text()?);
             }
             Ok(ExitCode::SUCCESS)
         }

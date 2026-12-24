@@ -1,0 +1,300 @@
+//! What a codec's own record says to its decoder, checked and written again as mp4-atom does: fields in the same places, and
+//! each reserved bit set.
+
+use crate::boxes::{put, put_half};
+
+/// Bytes that are read from the front.
+#[derive(Clone, Copy, Drop)]
+struct Reader<'a> {
+    rest: &'a [u8],
+}
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, count: usize) -> Option<&'a [u8]>
+        ensures { (it : _) → result ≡ Some it → length it.now ≡ count }
+    {
+        let (taken, rest) = self.rest.split_at_checked(count)?;
+        self.rest = rest;
+        Some(taken)
+    }
+
+    fn byte(&mut self) -> Option<u8> {
+        let (first, rest) = self.rest.split_first()?;
+        self.rest = rest;
+        Some(*first)
+    }
+
+    fn half(&mut self) -> Option<u16> {
+        Some(u16::from_be_bytes([self.byte()?, self.byte()?]))
+    }
+}
+
+/// Copies units that each have their size ahead of them.
+fn copy_units(it: &mut Reader<'_>, count: usize, out: &mut Vec<u8>) -> Option<()> {
+    'units: for _ in 0..count {
+        let size = it.half()?;
+        put_half(out, size);
+        out.extend_from_slice(it.take(size as usize)?);
+    }
+    Some(())
+}
+
+/// An `avcC` record.
+#[derive(Debug, Drop)]
+pub struct Avcc {
+    pub bytes: Vec<u8>,
+    /// It has a sequence or a picture parameter set.
+    pub has_sets: bool,
+}
+
+/// Reads an `avcC` record. What follows it is dropped.
+pub fn avcc(record: &[u8]) -> Option<Avcc> {
+    let mut it = Reader { rest: record };
+    let mut out = Vec::with_capacity(record.len());
+    if it.byte()? != 1 {
+        return None;
+    }
+    out.push(1);
+    out.extend_from_slice(it.take(3)?);
+    out.push(it.byte()? | 0xfc);
+    let sequences = it.byte()?;
+    out.push(sequences | 0xe0);
+    copy_units(&mut it, (sequences % 32) as usize, &mut out)?;
+    let pictures = it.byte()?;
+    out.push(pictures);
+    copy_units(&mut it, pictures as usize, &mut out)?;
+    if !it.rest.is_empty() {
+        out.push(it.byte()? | 0xfc);
+        out.push(it.byte()? | 0xf8);
+        out.push(it.byte()? | 0xf8);
+        let extensions = it.byte()?;
+        out.push(extensions);
+        copy_units(&mut it, extensions as usize, &mut out)?;
+    }
+    Some(Avcc { bytes: out, has_sets: sequences % 32 != 0 || pictures != 0 })
+}
+
+/// Reads an `hvcC` record, and writes it. What follows it is dropped.
+pub fn hvcc(record: &[u8]) -> Option<Vec<u8>> {
+    let mut it = Reader { rest: record };
+    let mut out = Vec::with_capacity(record.len());
+    // Up to the level.
+    out.extend_from_slice(it.take(13)?);
+    put_half(&mut out, it.half()? | 0xf000);
+    out.push(it.byte()? | 0xfc);
+    out.push(it.byte()? | 0xfc);
+    out.push(it.byte()? | 0xf8);
+    out.push(it.byte()? | 0xf8);
+    out.extend_from_slice(it.take(3)?);
+    let arrays = it.byte()?;
+    out.push(arrays);
+    'arrays: for _ in 0..arrays {
+        out.push(it.byte()? & 0xbf);
+        let count = it.half()?;
+        put_half(&mut out, count);
+        copy_units(&mut it, count as usize, &mut out)?;
+    }
+    Some(out)
+}
+
+/// Why an Opus head is refused (RFC 7845, section 5.1).
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum OpusError {
+    HeadTooShort,
+    Signature,
+    Version,
+    /// The mapping family allows no such count.
+    Channels,
+    /// Families 0 and 3 have no table that we can carry.
+    Family,
+    TableTooShort,
+    /// The table names a channel that isn't decoded, or its counts disagree.
+    Table,
+    /// It has another count than the catalog.
+    Disagrees,
+}
+
+/// How an Opus track starts, and what each of its channels is.
+#[derive(Debug, Drop)]
+pub struct Opus {
+    pub channels: u8,
+    /// Samples at 48 kHz that only warm the decoder up.
+    pub pre_skip: u16,
+    pub sample_rate: u32,
+    /// Its 16 bits, two's complement.
+    pub gain: u16,
+    /// The mapping family, the streams, the coupled ones, and the table. Empty for family 0.
+    pub mapping: Vec<u8>,
+}
+
+/// Whether ambisonics can have this many channels: a square, of at least the first order.
+fn is_ambisonic(count: usize) -> bool {
+    matches!(count, 4 | 9 | 16 | 25 | 36 | 49 | 64 | 81 | 100 | 121 | 144 | 169 | 196 | 225)
+}
+
+fn mapping(family: u8, streams: u8, coupled: u8, table: &[u8]) -> Result<Vec<u8>, OpusError> {
+    if family == 0 || family == 3 {
+        return Err(OpusError::Family);
+    }
+    let count = table.len();
+    if count == 0 || count > 255 || family == 1 && count > 8 || family == 2 && !is_ambisonic(count) {
+        return Err(OpusError::Channels);
+    }
+    let decoded = streams as u16 + coupled as u16;
+    if streams == 0 || coupled > streams || decoded > 255 {
+        return Err(OpusError::Table);
+    }
+    'table: for it in table.iter() {
+        if *it != 255 && *it as u16 >= decoded {
+            return Err(OpusError::Table);
+        }
+    }
+    let mut out = Vec::with_capacity(count + 3);
+    out.push(family);
+    out.push(streams);
+    out.push(coupled);
+    out.extend_from_slice(table);
+    Ok(out)
+}
+
+/// Reads an Opus head. What follows it is dropped.
+pub fn opus_head(head: &[u8]) -> Result<Opus, OpusError> {
+    let mut it = Reader { rest: head };
+    if head.len() < 19 {
+        return Err(OpusError::HeadTooShort);
+    }
+    if !head.starts_with(b"OpusHead") {
+        return Err(OpusError::Signature);
+    }
+    let short = OpusError::HeadTooShort;
+    it.take(8).ok_or(short)?;
+    if it.byte().ok_or(short)? > 15 {
+        return Err(OpusError::Version);
+    }
+    let channels = it.byte().ok_or(short)?;
+    let pre_skip = it.half().ok_or(short)?.swap_bytes();
+    let (low, high) = (it.half().ok_or(short)?, it.half().ok_or(short)?);
+    let sample_rate = (((low as u32) << 16) | high as u32).swap_bytes();
+    let gain = it.half().ok_or(short)?.swap_bytes();
+    let family = it.byte().ok_or(short)?;
+    let mapping = if family == 0 {
+        if channels == 0 || channels > 2 {
+            return Err(OpusError::Channels);
+        }
+        Vec::new()
+    } else if family == 3 {
+        return Err(OpusError::Family);
+    } else {
+        let short = OpusError::TableTooShort;
+        let counts = it.take(2).ok_or(short)?;
+        let table = it.take(channels as usize).ok_or(short)?;
+        mapping(family, counts[0], counts[1], table)?
+    };
+    Ok(Opus { channels, pre_skip, sample_rate, gain, mapping })
+}
+
+/// What a track without a head has: no samples to skip, and the channels of a surround encoder's Vorbis order.
+pub fn opus_plain(sample_rate: u32, channels: u8) -> Result<Opus, OpusError> {
+    let mapping = match channels {
+        0 => return Err(OpusError::Channels),
+        1 | 2 => Vec::new(),
+        3 => mapping(1, 2, 1, &[0, 2, 1])?,
+        4 => mapping(1, 2, 2, &[0, 1, 2, 3])?,
+        5 => mapping(1, 3, 2, &[0, 4, 1, 2, 3])?,
+        6 => mapping(1, 4, 2, &[0, 4, 1, 2, 3, 5])?,
+        7 => mapping(1, 4, 3, &[0, 4, 1, 2, 3, 5, 6])?,
+        8 => mapping(1, 5, 3, &[0, 6, 1, 2, 3, 4, 5, 7])?,
+        _ => return Err(OpusError::Channels),
+    };
+    Ok(Opus { channels, pre_skip: 0, sample_rate, gain: 0, mapping })
+}
+
+/// The body of `dOps`.
+pub fn dops(it: &Opus) -> Vec<u8> {
+    let mut out = Vec::with_capacity(it.mapping.len().saturating_add(11));
+    out.push(0);
+    out.push(it.channels);
+    put_half(&mut out, it.pre_skip);
+    put(&mut out, it.sample_rate);
+    put_half(&mut out, it.gain);
+    if it.mapping.is_empty() {
+        out.push(0);
+    } else {
+        out.extend_from_slice(it.mapping.as_slice());
+    }
+    out
+}
+
+/// Adds 7 bits of a size, unless they and those before them are 0.
+fn put_group(out: &mut Vec<u8>, size: u32) {
+    if size != 0 {
+        out.push((size % 128) as u8 | 0x80);
+    }
+}
+
+/// Adds a descriptor of MPEG-4, whose size takes 7 bits of a byte, and as many bytes as it needs.
+fn put_descriptor(out: &mut Vec<u8>, tag: u8, body: &[u8]) -> Option<()> {
+    let size = u32::try_from(body.len()).ok()?;
+    out.push(tag);
+    put_group(out, size / 0x1000_0000);
+    put_group(out, size / 0x20_0000);
+    put_group(out, size / 0x4000);
+    put_group(out, size / 0x80);
+    out.push((size % 128) as u8);
+    out.extend_from_slice(body);
+    Some(())
+}
+
+/// The body of `esds` for an AAC track, whose decoder reads `config`. A track of an unknown bitrate says what an encoder of
+/// AAC-LC does, since Safari refuses a record that is all 0.
+pub fn esds(config: &[u8], bitrate: Option<u64>) -> Option<Vec<u8>> {
+    let known = match bitrate {
+        Some(it) if it != 0 => u32::try_from(it).ok(),
+        _ => None,
+    };
+    let mut decoder = Vec::new();
+    // AAC of MPEG-4, in an audio stream, with a buffer of 24 KiB.
+    put(&mut decoder, 0x4015_0060);
+    decoder.push(0);
+    put(&mut decoder, known.unwrap_or(256_000));
+    put(&mut decoder, known.unwrap_or(128_000));
+    put_descriptor(&mut decoder, 5, if config.is_empty() { &[0, 0] } else { config })?;
+    let mut stream = Vec::new();
+    // No number, as the track has one, nor flags.
+    stream.extend_from_slice(&[0, 0, 0]);
+    put_descriptor(&mut stream, 4, decoder.as_slice())?;
+    put_descriptor(&mut stream, 6, &[2])?;
+    let mut out = Vec::new();
+    put(&mut out, 0);
+    put_descriptor(&mut out, 3, stream.as_slice())?;
+    Some(out)
+}
+
+/// Why a FLAC header is refused (RFC 9639, section 8).
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum FlacError {
+    Short,
+    Marker,
+    /// The first block isn't the stream's own.
+    NoStreamInfo,
+}
+
+/// The body of `dfLa`, of a FLAC stream's first bytes. Only its first block matters to a decoder.
+pub fn dfla(header: &[u8]) -> Result<Vec<u8>, FlacError> {
+    let mut it = Reader { rest: header };
+    let marker = it.take(4).ok_or(FlacError::Short)?;
+    if !marker.starts_with(b"fLaC") {
+        return Err(FlacError::Marker);
+    }
+    let block = it.take(4).ok_or(FlacError::Short)?;
+    if block[0] % 128 != 0 {
+        return Err(FlacError::NoStreamInfo);
+    }
+    let info = it.take(34).ok_or(FlacError::Short)?;
+    let mut out = Vec::with_capacity(42);
+    put(&mut out, 0);
+    // The last block, with 34 bytes.
+    put(&mut out, 0x8000_0022);
+    out.extend_from_slice(info);
+    Ok(out)
+}

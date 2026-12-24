@@ -1,4 +1,4 @@
-deps = ["rangemap", "slab", "track_parts"]
+deps = ["rangemap", "slab", "track_parts", "record"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
@@ -60,6 +60,26 @@ interpreted = [
   "moq_track::script::cache_cases",
 ]
 
+# It prints a line for each call in `mir/calls.txt`.
+calls = "moq_track::recorded"
+
 # The packages by hand around it, and where they are tested.
 [rs.wrappers]
 rattle-track = ["host", "asan", "wasm32", "armv7"]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/wire"
+
+[[rs.benches]]
+package = "parity/wire"
+name = "track"
+pairs = [["live[*/port]", "live[*/moq]"]]
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/wire"
+checkout = "moq.wire"
+answers = "moq.txt"
+count = 500000
+profile = "cache"

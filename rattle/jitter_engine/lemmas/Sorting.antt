@@ -1,0 +1,161 @@
+-- How what the queues do adds up to what the buffer does.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌, min
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.jitter_engine.specs use Covers, Ends, GoesBefore, Open, Releases, Sorts, Waits
+from Rattle.jitter_engine.types use engine-Engine as Engine
+from Rattle.jitter_store.specs use Keeps, Leaves, Places, Takes, Within, arrived, cost, entry, front_at, held_frames, lane, line, only, queued, spent, stock, waiting, waits
+from Rattle.jitter_store.specs.Lemmas.Shelves use same_or_not, takes_held
+from Rattle.jitter_store.specs.Lemmas.Within use cost_append, spent_append, within_append, within_cost, within_front, within_refl, within_trans
+from Rattle.jitter_store.types use queue-Arrival as Arrival, queue-Frame as Frame, queue-Queue as Queue, shelf-Shelf as Shelf
+from RattleGenerated.Prelude use Bool, cond, eqb, false, length, true, ◌≢◌
+from native.List use get_elem?, set
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {A : Type 0} where
+  pub keeps_refl : (it : Shelf A) (gone : List A) → Keeps it gone it gone
+  keeps_refl it gone = ((λ k. within_refl (line it k)), (λ w. refl))
+
+  pub keeps_trans : (a b c : Shelf A) (x y z : List A) → Keeps a x b y → Keeps b y c z → Keeps a x c z
+  keeps_trans a b c x y z one two =
+      ((λ k. within_trans (line c k) (line b k) (line a k) (two.0 k) (one.0 k)), (λ w. two.1 w ∙ one.1 w))
+
+  pub keeps_takes : (a b c : Shelf A) (x y z : List A) (it : Arrival A) → Keeps a x b y → Takes b y c z it → Takes a x c z it
+  keeps_takes a b c x y z it one two =
+      ((λ k. within_trans (line c k) (line b k ++ only k it) (line a k ++ only k it) (two.0 k)
+         (within_append (line b k) (line a k) (only k it) (only k it) (one.0 k) (within_refl (only k it)))),
+       (λ w. let p = one.1 w in let q = two.1 w in omega))
+
+  pub takes_keeps : (a b c : Shelf A) (x y z : List A) (it : Arrival A) → Takes a x b y it → Keeps b y c z → Takes a x c z it
+  takes_keeps a b c x y z it one two =
+      ((λ k. within_trans (line c k) (line b k) (line a k ++ only k it) (two.0 k) (one.0 k)),
+       (λ w. let p = one.1 w in let q = two.1 w in omega))
+
+  -- What is due in `gone` before a push that holds the frame.
+  pub takes_more : (a b : Shelf A) (gone : List A) (it : Arrival A) → Takes a [] b [] it → Takes a gone b gone it
+  takes_more a b gone it one = (one.0, λ w. let p = one.1 w in omega)
+
+  pub sorts_start : (old : Shelf A) (was : List A) (held : List (Arrival A)) → held_frames old.held ≡ held → Sorts old was old.queues held was
+  sorts_start old was held same = subst (λ l. Sorts old was old.queues l was) same ((λ k. within_refl (line old k)), (λ w. refl))
+
+  pub sorts_step : (old : Shelf A) (was : List A) (one two : List (Queue A)) (it : Arrival A) (rest : List (Arrival A)) (x y : List A)
+      → Sorts old was one (it ∷ rest) x → Places one x two y it → Sorts old was two rest y
+  sorts_step old was one two it rest x y now step =
+      ((λ k. within_trans (lane two k ++ waits k rest) (lane one k ++ waits k (it ∷ rest)) (line old k)
+         (subst (λ l. Within (lane two k ++ waits k rest) l) (append_assoc (lane one k) (only k it) (waits k rest))
+           (within_append (lane two k) (lane one k ++ only k it) (waits k rest) (waits k rest) (step.1 k) (within_refl (waits k rest))))
+         (now.0 k)),
+       (λ w. let p = now.1 w in let q = step.2 w in omega))
+
+  pub sorts_end : (old new : Shelf A) (was gone : List A) → new.held ≡ none → Sorts old was new.queues [] gone → Keeps old was new gone
+  sorts_end old new was gone none_held now =
+      ((λ k. subst (λ h. Within (lane new.queues k ++ waits k (held_frames h)) (line old k)) (sym none_held) (now.0 k)),
+       (λ w. let p = now.1 w in let q = ap (λ h. waiting w (held_frames h)) none_held in omega))
+
+  -- The queues took a frame, and no other waits of its track.
+  pub takes_placed : (old new : Shelf A) (was gone : List A) (it : Arrival A) → new.held ≡ old.held → waits it.track (held_frames old.held) ≡ []
+      → Places old.queues was new.queues gone it → Takes old was new gone it
+  takes_placed old new was gone it same alone step =
+      ((λ k. subst (λ h. Within (lane new.queues k ++ waits k (held_frames h)) (line old k ++ only k it)) (sym same)
+         (elim (same_or_not {A = A} it.track k) [
+           | inl here ↦ subst (λ j. Within (lane new.queues j ++ waits j (held_frames old.held)) ((lane old.queues j ++ waits j (held_frames old.held)) ++ only j it)) here
+               (subst (λ l. Within (lane new.queues it.track ++ l) ((lane old.queues it.track ++ l) ++ only it.track it)) (sym alone)
+                 (subst (λ (l : List _ × List _). Within l.0 (l.1 ++ only it.track it)) (λ i. (sym (append-nil (lane new.queues it.track)) i, sym (append-nil (lane old.queues it.track)) i))
+                   (step.1 it.track)))
+           | inr other ↦
+               let bare : only k it ≡ [] = ap (λ b. cond b [ arrived it ] []) other.1 in
+               let less : Within (lane new.queues k) (lane old.queues k)
+                   = subst (λ l. Within (lane new.queues k) l) (ap (λ l. lane old.queues k ++ l) bare ∙ append-nil (lane old.queues k)) (step.1 k) in
+               subst (λ l. Within (lane new.queues k ++ waits k (held_frames old.held)) l) (sym (ap (λ l. line old k ++ l) bare ∙ append-nil (line old k)))
+                 (within_append (lane new.queues k) (lane old.queues k) (waits k (held_frames old.held)) (waits k (held_frames old.held)) less (within_refl (waits k (held_frames old.held))))
+         ])),
+       (λ w. let p = step.2 w in let q = ap (λ h. waiting w (held_frames h)) same in omega))
+
+  pub releases : (old mid new : Shelf A) (was gone : List A) (key : ℕ) (it : Frame A)
+      → Keeps old was mid gone → new.held ≡ mid.held → Leaves mid.queues key (some it) new.queues → Releases old was new gone key it
+  releases old mid new was gone key it before same step =
+      ((λ k. within_trans _ (line mid k) (line old k)
+         (elim (same_or_not {A = A} key k) [
+           | inl here ↦
+               let is : eqb key key ≡ true = grind auto in
+               let whole : cond (eqb key k) [ entry it ] [] ++ line new k ≡ line mid k
+                 = subst (λ j. cond (eqb key j) [ entry it ] [] ++ line new j ≡ line mid j) here
+                     (ap (λ b. cond b [ entry it ] [] ++ line new key) is
+                       ∙ ap (λ h. entry it ∷ (lane new.queues key ++ waits key (held_frames h))) same
+                       ∙ ap (λ l. l ++ waits key (held_frames mid.held)) (sym step.1)) in
+               subst (λ l. Within l (line mid k)) (sym whole) (within_refl (line mid k))
+           | inr other ↦
+               let whole : cond (eqb key k) [ entry it ] [] ++ line new k ≡ line mid k
+                 = ap (λ b. cond b [ entry it ] [] ++ line new k) other.1
+                     ∙ (λ i. step.3 k (λ same. other.0 (sym same)) i ++ waits k (held_frames (same i))) in
+               subst (λ l. Within l (line mid k)) (sym whole) (within_refl (line mid k))
+         ])
+         (before.0 k)),
+       (λ w. let p = before.1 w in let q = step.5 w in let r = ap (λ h. waiting w (held_frames h)) same in omega))
+
+  -- What came takes its own cost and no more.
+  pub takes_cost : (old new : Shelf A) (was gone : List A) (it : Arrival A) → Takes old was new gone it → cost (line new it.track) ≤ cost (line old it.track) + it.stamp.cost
+  takes_cost old new was gone it step =
+      let one = within_cost (line new it.track) (line old it.track ++ only it.track it) (step.0 it.track) in
+      let two = cost_append (line old it.track) (only it.track it) in
+      let three : cost (only it.track it) ≡ it.stamp.cost = grind auto in omega
+
+  pub front_there : (all : List (Queue A)) (k : ℕ) (it : Frame A) → front_at all k ≡ some it → k < length all
+  front_there [] _ _ at = absurd (grind_qf only (at))
+  front_there (_ ∷ _) zero _ _ = omega
+  front_there (_ ∷ all) (suc k) it at = let more = front_there all k it at in omega
+
+  -- A frame that is dropped at once.
+  pub takes_dropped : (old new : Shelf A) (was gone : List A) (it : Arrival A) → new ≡ old → gone ≡ was ++ [ it.item ] → Takes old was new gone it
+  takes_dropped old new was gone it same more =
+      subst (λ (at : Shelf A × List A). Takes old was at.0 at.1 it) (λ i. (sym same i, sym more i))
+        ((λ k. within_front (line old k) (only k it)), (λ w. let p = spent_append w was [ it.item ] in omega))
+
+  -- The first of the next frame and the end of an acquisition is the time to ask again.
+  pub waits_some : (it : Engine A) (now : ℕ) (was wake : Option ℕ) (at first : ℕ) (next : Frame A) (passed skips : List Bool)
+      → Ends it now was → front_at it.shelf.queues first ≡ some next → (it.pilot.hold ≡ none → (k : ℕ) → Open passed k → Open skips k)
+      → ((k : ℕ) (other : Frame A) → Open skips k → front_at it.shelf.queues k ≡ some other → GoesBefore first next k other)
+      → now < next.deadline → wake ≡ some at → at ≡ min next.deadline (elim was [ some end ↦ end | none ↦ next.deadline ])
+      → Waits it passed now wake
+  waits_some it now none wake at first next passed skips ends front free best ahead is least =
+      (((λ t same. let one : t ≡ at = grind_qf only (is, same) in omega),
+        (λ held some_held. absurd (grind_qf only ((ends.1 held some_held).1)))),
+       (λ none_held key one may there. (first, next, front, best key one (free none_held key may) there, ahead, at, is, omega)))
+  waits_some it now (some end) wake at first next passed skips ends front free best ahead is least =
+      let later = ends.0 end refl in
+      (((λ t same. let one : t ≡ at = grind_qf only (is, same) in omega),
+        (λ held some_held. let was = ends.1 held some_held in let one : end ≡ was.0 = grind_qf only (was.1) in
+           (at, is, omega (one, was.2, least)))),
+       (λ none_held key one may there. (first, next, front, best key one (free none_held key may) there, ahead, at, is, omega)))
+
+  pub waits_none : (it : Engine A) (now : ℕ) (wake : Option ℕ) (passed skips : List Bool)
+      → Ends it now wake → (it.pilot.hold ≡ none → (k : ℕ) → Open passed k → Open skips k) → ((k : ℕ) → Open skips k → front_at it.shelf.queues k ≡ none)
+      → Waits it passed now wake
+  waits_none it now wake passed skips ends free empty = (ends, λ none_held key one may there. absurd (grind_qf only (empty key (free none_held key may), there)))
+
+-- To name a track more, at the end or where one was, uncovers none.
+pub covers_push : (passed skips : List Bool) (more : Bool) → Covers passed skips → Covers passed (skips ++ [ more ])
+covers_push passed skips more (long, now) =
+    (grind (auto, long), (λ k at. at_front skips [ more ] k (now k at)))
+  where
+    at_front : (a b : List Bool) (k : ℕ) → get_elem? a k ≡ some true → get_elem? (a ++ b) k ≡ some true
+    at_front [] _ _ at = absurd (grind_qf only (at))
+    at_front (_ ∷ _) _ zero at = at
+    at_front (_ ∷ a) b (suc k) at = at_front a b k at
+
+pub covers_set : (passed skips : List Bool) (i : ℕ) → Covers passed skips → Covers passed (set skips i true)
+covers_set passed skips i (long, now) =
+    (omega (long, same_length skips i), (λ k at. kept skips i k (now k at)))
+  where
+    same_length : (a : List Bool) (i : ℕ) → length (set a i true) ≡ length a
+    same_length [] _ = refl
+    same_length (_ ∷ _) zero = refl
+    same_length (_ ∷ a) (suc i) = ap suc (same_length a i)
+    kept : (a : List Bool) (i k : ℕ) → get_elem? a k ≡ some true → get_elem? (set a i true) k ≡ some true
+    kept [] _ _ at = at
+    kept (_ ∷ _) zero zero _ = refl
+    kept (_ ∷ _) zero (suc _) at = at
+    kept (_ ∷ _) (suc _) zero at = at
+    kept (_ ∷ a) (suc i) (suc k) at = kept a i k at

@@ -674,6 +674,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "inventory"
+version = "0.3.27"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e1441be27a32db5bbd5cc938e6f105fb6b3b89a00b89640c85faed43d1287fe"
+dependencies = [
+ "rustversion",
+]
+
+[[package]]
 name = "isolang"
 version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -894,8 +903,8 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 name = "mir2rs"
 version = "0.0.0"
 dependencies = [
+ "rattle-ir",
  "serde",
- "sha2",
  "toml",
 ]
 
@@ -975,7 +984,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_jitter"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "moq_mux_core"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "moq_mux_fmp4"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
@@ -1129,9 +1152,13 @@ name = "parity-mux"
 version = "0.0.0"
 dependencies = [
  "moq-mux",
+ "moq_jitter",
  "moq_mux_core",
+ "moq_mux_fmp4",
+ "mp4-atom",
  "rand",
  "rand_pcg",
+ "swole",
 ]
 
 [[package]]
@@ -1286,6 +1313,13 @@ name = "rangemap"
 version = "1.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29c02dfcabcb2d496f41c9cdf9d5a33e115455225c68012e1a98f589e04dbffd"
+
+[[package]]
+name = "rattle-ir"
+version = "0.0.0"
+dependencies = [
+ "sha2",
+]
 
 [[package]]
 name = "redox_syscall"
@@ -1555,6 +1589,27 @@ name = "strsim"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
+
+[[package]]
+name = "swole"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8c1b0f512f69c65837a1100b134d3e199845d6ee68215c11e74a86406d47ee94"
+dependencies = [
+ "inventory",
+ "swole-macros",
+]
+
+[[package]]
+name = "swole-macros"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7441114e85709e13e3f25174ae9ab3fd1bddbab76f2518faf9b80ee83bce5c89"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
 
 [[package]]
 name = "syn"

@@ -1,0 +1,7 @@
+public_fn kernels::start_code::find {
+    doc Where the first `0 0 1` begins. It tests 32 places at a time.
+    total
+    parameter bytes "&[u8]"
+    result "Option<usize>"
+    clause "ensures"
+}

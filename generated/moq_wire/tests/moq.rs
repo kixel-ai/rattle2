@@ -1,4 +1,4 @@
-//! Compares the translation with the answers of moq-net, kixel-net and kio, which `just wire-record` wrote. The inputs are
+//! Compares the translation with the answers of moq-net, kixel-net and kio, which `just record moq_wire` wrote. The inputs are
 //! moq-net's fixtures and fuzz regressions, and messages that its fuzz targets read.
 
 use moq_wire::Decoded;
@@ -92,7 +92,7 @@ fn values_cross() {
                     whole.as_ref().map(|it| it.consumed())
                 );
                 if let (Some(value), Some(whole)) = (value, whole) {
-                    let written = moq_wire::write(version, &value.message).ok();
+                    let written = moq_wire::write(version, value.message).ok();
                     assert_eq!(written.as_deref(), whole.written());
                     count += 1;
                 }

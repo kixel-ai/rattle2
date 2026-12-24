@@ -1,0 +1,63 @@
+//! Writes CMAF fragments, as moq-mux's `container/fmp4` does: a `moof` box and its `mdat`, of one track.
+//!
+//! Frames come in the order that they decode, each with the time at which it is shown. The decode time of a sample is the
+//! fragment's own and the durations before it, and the sample's composition offset is how much later it is shown.
+
+#![total]
+#![never_panics]
+
+pub mod emit;
+pub mod frames;
+pub mod reread;
+
+use frames::{Entries, Frame, WriteError};
+use moq_mux_core::time::Timescale;
+
+/// Which track a fragment is of, and its place there.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Info {
+    /// The track's id, as its init segment has it.
+    pub track: u32,
+    /// The track's scale, which each time is written in.
+    pub timescale: Timescale,
+    /// The fragment's number, which only informs.
+    pub sequence: u32,
+    /// Each sample of an audio track is a sync sample.
+    pub is_video: bool,
+}
+
+/// A fragment, and the decode time at which the next one on the same timeline starts.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct Written {
+    /// The `moof` box and the `mdat` box.
+    pub bytes: Vec<u8>,
+    pub end: u64,
+}
+
+/// Writes frames as one fragment that decodes from `base` on. `payload` has the bytes of all frames, one after another.
+///
+/// Without frames there are no bytes.
+pub fn write(info: Info, base: u64, frames: &[Frame], payload: &[u8]) -> Result<Written, WriteError>
+    ensures nothing { frames.now ≡ [] → result ≡ Ok (record { bytes = []; end = base; }) }
+    ensures written {
+        (it : _) → result ≡ Ok it → 0 < length frames.now
+        → (samples : _) × specs.Resolved info.timescale.units info.is_video base frames.now samples it.end
+          × (it.bytes ≡ specs.fragment (specs.muxed info.track info.sequence base samples payload.now))
+          × (length it.bytes ≡ specs.moof_size samples + 8 + length payload.now)
+          × (specs.moof_size samples + 8 < 2 ^ 31)
+          × (8 + length payload.now < 2 ^ 32)
+          × (specs.total_size samples ≡ length payload.now)
+    }
+{
+    if frames.is_empty() {
+        return Ok(Written { bytes: Vec::new(), end: base });
+    }
+    let Entries { samples, end } = frames::resolve(info.timescale, info.is_video, base, frames)?;
+    if frames::total_size(&samples) != payload.len() as u64 {
+        return Err(WriteError::Payload);
+    }
+    match emit::fragment(info.track, info.sequence, base, &samples, payload) {
+        Some(bytes) => Ok(Written { bytes, end }),
+        None => Err(WriteError::TooLarge),
+    }
+}

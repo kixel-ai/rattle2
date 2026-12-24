@@ -1,0 +1,178 @@
+-- Boxes in a list of bytes.
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Numbers.Int use Fits, signed, unsigned
+from Rattle.moq_mux_core.specs.Written use
+    Each, EntryFits, IsAtom, ItemFits, Muxed, Readable, Shape, box, boxes, entries, entry, file, first_flags, flags,
+    moof, moof_size, shape, ticks, traf, trun, trun_word, word
+from Rattle.moq_mux_core.types use fmp4-Atom as Atom, written-Entry as Entry
+from RattleIntegers.Integer use ℤ
+from native.Bool use eqb
+from native.List use drop, drop-drop, drop-take, drop_left, length, length-append, length-drop, take, take_left
+from std.Bool use Bool, cond, false, not, true
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub atom_at : (all : List ℕ) (at kind : ℕ) (body rest : List ℕ) (it : Atom) → at ≤ length all
+    → drop at all ≡ box kind body ++ rest → it.kind ≡ kind → it.body.start ≡ at + 8 → it.body.end ≡ at + 8 + length body
+    → IsAtom all at kind body rest it
+atom_at all at kind body rest it inside is same starts ends = record {
+  same_kind = same;
+  starts = starts;
+  ends = ends;
+  has = ap (λ n. drop n (take it.body.end all)) starts ∙ ap (λ n. drop (at + 8) (take n all)) ends
+      ∙ drop-take (at + 8) (at + 8 + length body) all ∙ ap (take (at + 8 + length body - (at + 8))) after
+      ∙ ap (λ n. take n (body ++ rest)) left ∙ take_left body rest;
+  leaves = ap (λ n. drop n all) ends ∙ sym (drop-drop (length body) (at + 8) all) ∙ ap (drop (length body)) after ∙ drop_left body rest;
+  fits = omega (ap length after, length-drop (at + 8) all, length-append body rest, ap length is, length-drop at all);
+}
+  where
+    after : drop (at + 8) all ≡ body ++ rest
+    after = sym (drop-drop 8 at all) ∙ ap (drop 8) is
+    left : at + 8 + length body - (at + 8) ≡ length body
+    left = omega
+
+-- ---- Fields that may be there
+
+-- What reading 32 bits promises if they should be there.
+abbrev pub Reads : (old new : List ℕ) (result : Option (Option ℕ)) (is_there : Bool) → Type 0
+Reads old new result is_there = (value : ℕ) (rest : List ℕ) → value < 2 ^ 32 → old ≡ cond is_there (word value) [] ++ rest
+    → (result ≡ some (cond is_there (some value) none)) × (new ≡ rest)
+
+pub field : {old new : List ℕ} {result : Option (Option ℕ)} (is_there has : Bool) (value : ℕ) (rest : List ℕ)
+    → Reads old new result is_there → is_there ≡ has → value < 2 ^ 32 → old ≡ cond has (word value) [] ++ rest
+    → (result ≡ some (cond has (some value) none)) × (new ≡ rest)
+field {old} {new} {result} is_there has value rest reads same fits is =
+    subst (λ b. (result ≡ some (cond b (some value) none)) × (new ≡ rest)) same
+      (reads value rest fits (is ∙ ap (λ b. cond b (word value) [] ++ rest) (sym same)))
+
+pub clash : {A : Type 0} {result : Option A} {x : A} → result ≡ some x → result ≡ none → ⊥
+clash is isnt = grind_qf only (is, isnt)
+
+pub inside : {A : Type 0} {result : Option A} {x y : A} → result ≡ some x → result ≡ some y → y ≡ x
+inside is found = grind_qf only (is, found)
+
+pub some_is : {A : Type 0} (found : Option A) (test : Bool) → test ≡ elim found [ some _ ↦ true | none ↦ false ] → found ≡ none → test ≡ true → ⊥
+some_is found test is none_ was = grind_qf only (is, none_, was)
+
+pub some_isnt : {A : Type 0} (found : Option A) (test : Bool) (n : A) → test ≡ elim found [ some _ ↦ true | none ↦ false ] → found ≡ some n → test ≡ false → ⊥
+some_isnt found test n is found_is was = grind_qf only (is, found_is, was)
+
+-- ---- The words
+
+abbrev bit : ℕ → ℕ → Bool
+bit at n = eqb (n / 2 ^ at % 2) 1
+
+pub record Bits (it : Shape) (n : ℕ) : Type 0 where
+  pub offset : bit 0 n ≡ true
+  pub single : bit 2 n ≡ it.is_single
+  pub durations : bit 8 n ≡ it.durations
+  pub sizes : bit 9 n ≡ true
+  pub flags_are : bit 10 n ≡ not it.is_single
+  pub compositions : bit 11 n ≡ it.compositions
+  pub version : n / 2 ^ 24 ≡ 1
+  pub fits : n < 2 ^ 32
+
+bits_of : (d s c : Bool) → let it : Shape = record { durations = d; is_single = s; compositions = c } in Bits it (trun_word it)
+bits_of false false false = record { offset = refl; single = refl; durations = refl; sizes = refl; flags_are = refl; compositions = refl; version = refl; fits = omega }
+bits_of false false true = record { offset = refl; single = refl; durations = refl; sizes = refl; flags_are = refl; compositions = refl; version = refl; fits = omega }
+bits_of false true false = record { offset = refl; single = refl; durations = refl; sizes = refl; flags_are = refl; compositions = refl; version = refl; fits = omega }
+bits_of false true true = record { offset = refl; single = refl; durations = refl; sizes = refl; flags_are = refl; compositions = refl; version = refl; fits = omega }
+bits_of true false false = record { offset = refl; single = refl; durations = refl; sizes = refl; flags_are = refl; compositions = refl; version = refl; fits = omega }
+bits_of true false true = record { offset = refl; single = refl; durations = refl; sizes = refl; flags_are = refl; compositions = refl; version = refl; fits = omega }
+bits_of true true false = record { offset = refl; single = refl; durations = refl; sizes = refl; flags_are = refl; compositions = refl; version = refl; fits = omega }
+bits_of true true true = record { offset = refl; single = refl; durations = refl; sizes = refl; flags_are = refl; compositions = refl; version = refl; fits = omega }
+
+pub bits : (it : Shape) (n : ℕ) → n ≡ trun_word it → Bits it n
+bits it n is = subst (Bits it) (sym is) (bits_of it.durations it.is_single it.compositions)
+
+pub flags_fit : (it : Entry) → flags it < 2 ^ 32
+flags_fit it = go it.is_sync
+  where
+    go : (sync : Bool) → cond sync 0x02000000 0x00010000 < 2 ^ 32
+    go true = omega
+    go false = omega
+
+pub ticks_fit : (it : Entry) → EntryFits it → ticks it < 2 ^ 32
+ticks_fit it fits = go it.duration fits.0
+  where
+    go : (all : Option ℕ) → ((n : ℕ) → all ≡ some n → n < 2 ^ 32) → elim all [ none ↦ 0 | some n ↦ n ] < 2 ^ 32
+    go none _ = omega
+    go (some n) small = small n refl
+
+pub composition_back : (n : ℤ) → Fits 32 n → (unsigned 32 n < 2 ^ 32) × (signed 32 (unsigned 32 n) ≡ n)
+composition_back n fits = grind (auto, fits)
+
+-- ---- How many bytes the entries have
+
+abbrev pub width : Shape → ℕ
+width it = cond it.durations 4 0 + (4 + (cond (not it.is_single) 4 0 + cond it.compositions 4 0))
+
+field_size : (has : Bool) (n : ℕ) → length (cond has (word n) []) ≡ cond has 4 0
+field_size true _ = refl
+field_size false _ = refl
+
+pub entry_size : (it : Shape) (sample : Entry) → length (entry it sample) ≡ width it
+entry_size it sample =
+    let a = field_size it.durations (ticks sample) in
+    let b = field_size (not it.is_single) (flags sample) in
+    let c = field_size it.compositions (unsigned 32 sample.composition) in
+    let bc = length-append (cond (not it.is_single) (word (flags sample)) []) (cond it.compositions (word (unsigned 32 sample.composition)) []) in
+    length-append (cond it.durations (word (ticks sample)) []) _ ∙ omega (a, b, c, bc)
+
+pub entries_size : (it : Shape) (all : List Entry) → length (entries it all) ≡ length all * width it
+entries_size it [] = grind
+entries_size it (sample ∷ rest) =
+    length-append (entry it sample) (entries it rest) ∙ grind only (entry_size it sample, entries_size it rest)
+
+pub entry_then : (it : Shape) (sample : Entry) (rest : List ℕ) → entry it sample ++ rest
+    ≡ cond it.durations (word (ticks sample)) [] ++ (word sample.size ++ (cond (not it.is_single) (word (flags sample)) []
+      ++ (cond it.compositions (word (unsigned 32 sample.composition)) [] ++ rest)))
+entry_then it sample rest =
+    let a = cond it.durations (word (ticks sample)) [] in
+    let b = word sample.size in
+    let c = cond (not it.is_single) (word (flags sample)) [] in
+    let d = cond it.compositions (word (unsigned 32 sample.composition)) [] in
+    append_assoc a (b ++ (c ++ d)) rest
+    ∙ ap (λ it. a ++ it) (append_assoc b (c ++ d) rest ∙ ap (λ it. b ++ it) (append_assoc c d rest))
+
+-- ---- The boxes of a fragment fit
+
+pub entries_end : (it : Shape) (all : List Entry) → length (entries it all) ≤ 16 * length all
+entries_end it all = grind only (entries_size it all, narrow it.durations it.is_single it.compositions)
+  where
+    narrow : (d s c : Bool) → cond d 4 0 + (4 + (cond (not s) 4 0 + cond c 4 0)) ≤ 16
+    narrow d s c = grind_qf
+
+pub trun_size : (offset : ℕ) (it : Muxed) → length (trun offset it.samples) + 76 ≡ moof_size it.samples
+trun_size offset it = grind only (length-append (cond (shape it.samples).is_single (word (first_flags it.samples)) [])
+    (entries (shape it.samples) it.samples), field_size (shape it.samples).is_single (first_flags it.samples))
+
+pub traf_fits : (offset : ℕ) (it : Muxed) → Readable it → Each ItemFits (traf offset it)
+traf_fits offset it readable =
+    let small : length (trun offset it.samples) ≤ 2 ^ 21 = omega (trun_size offset it, readable.moof_fits) in
+    ((omega, omega, inr omega), ((omega, omega, inr omega), ((omega, omega small, inr small), tt)))
+
+pub traf_size : (offset : ℕ) (it : Muxed) → length (boxes (traf offset it)) + 32 ≡ moof_size it.samples
+traf_size offset it = omega (trun_size offset it, length-append (trun offset it.samples) [])
+
+pub moof_box_fits : (offset : ℕ) (it : Muxed) → Readable it → Each ItemFits (moof offset it)
+moof_box_fits offset it readable =
+    let small : length (boxes (traf offset it)) ≤ 2 ^ 21 = omega (traf_size offset it, readable.moof_fits) in
+    ((omega, omega, inr omega), ((omega, omega small, inr small), tt))
+
+pub moof_body_size : (offset : ℕ) (it : Muxed) → length (boxes (moof offset it)) + 8 ≡ moof_size it.samples
+moof_body_size offset it = omega (traf_size offset it, length-append (boxes (traf offset it)) [])
+
+pub file_fits : (it : Muxed) → Readable it → Each ItemFits (file it)
+file_fits it readable =
+    let small : length (boxes (moof (moof_size it.samples + 8) it)) ≤ 2 ^ 21 =
+          omega (moof_body_size (moof_size it.samples + 8) it, readable.moof_fits) in
+    ((omega, omega small, inr small), ((omega, readable.mdat_fits, inl refl), tt))
+
+pub entries_least : (it : Shape) (all : List Entry) → length all ≤ length (entries it all)
+entries_least it [] = omega
+entries_least it (sample ∷ rest) =
+    omega (length-append (entry it sample) (entries it rest), entry_size it sample, entries_least it rest)

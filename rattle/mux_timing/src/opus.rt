@@ -1,0 +1,36 @@
+//! How long an Opus packet lasts (RFC 6716, section 3).
+
+use moq_mux_core::time::{Timescale, Timestamp};
+
+/// The samples at 48 kHz of a frame with this configuration.
+fn config_samples(config: u8) -> u32
+    ensures { result ≤ 2880 }
+{
+    match config {
+        0 | 4 | 8 | 12 | 14 | 18 | 22 | 26 | 30 => 480,
+        2 | 6 | 10 => 1920,
+        3 | 7 | 11 => 2880,
+        16 | 20 | 24 | 28 => 120,
+        17 | 21 | 25 | 29 => 240,
+        _ => 960,
+    }
+}
+
+/// The samples at 48 kHz of a packet, or `None` if it isn't one of 120 ms or less.
+pub fn packet_samples(packet: &[u8]) -> Option<u32>
+    ensures { (n : _) → result ≡ Some n → (0 < n) × (n ≤ 5760) }
+{
+    let toc = *packet.first()?;
+    let frames = match toc % 4 {
+        0 => 1,
+        1 | 2 => 2,
+        _ => (*packet.get(1)? % 64) as u32,
+    };
+    let samples = config_samples(toc / 8) * frames;
+    if samples == 0 || samples > 5760 { None } else { Some(samples) }
+}
+
+/// The same as a time.
+pub fn packet_duration(packet: &[u8]) -> Option<Timestamp> {
+    Timestamp::new(packet_samples(packet)? as u64, Timescale::new(48_000)?)
+}

@@ -1,0 +1,259 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Ring ⦃this_target : ThisTarget⦄ where
+from Rattle.lock_free.crate.proofs.Streams use
+    finds, front_is, goes_on, nothing_left, pushed, reads_more, splits, starts_samples, starts_stream, stays
+use Rattle.lock_free.crate.needs as needs
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_set_other, at_set_same, same_or_not
+from Rattle.lock_free.specs.Stream use GoesOn, block_item, in_block, left_in, stream
+from RattleGenerated.Prelude use ◌+◌, ◌≤◌
+from native.List use drop, drop-take, get_elem?, length, length-drop, length-set, set, take
+from std.List use [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+cast : {A B : Type 0} → A ≡ B → A → B
+cast is = subst (λ (T : Type 0). T) is
+
+pub ring-impl-Writer-push-blocks-init {𝓁} : needs.ring-impl-Writer-push-blocks-init-goal {𝓁}
+ring-impl-Writer-push-blocks-init known = record {
+  count = omega;
+  same = refl;
+  added = sym (append-nil _);
+}
+
+pub ring-impl-Writer-push-blocks-preserved {𝓁} : needs.ring-impl-Writer-push-blocks-preserved-goal {𝓁}
+ring-impl-Writer-push-blocks-preserved known =
+    let samples = known.args.samples.now in
+    let from = known.index.ensures.value in
+    let logs = known.has_room.ensures.same in
+    record {
+      count = grind (known.done.is, known.send.ensures.count, from, length-drop known.blocks.done samples, known.blocks.invariant.count);
+      same = grind (known, logs);
+      added =
+          pushed _ samples known.blocks.done known.send.result known.blocks.invariant.added
+            (known.send.ensures.added
+              ∙ (λ i. (logs i).items ++ [ block_item (take known.send.result (from i)) ]))
+          ∙ ap (λ n. stream known.args.self.old.ledger.items ++ take n samples) (sym known.done.is);
+    }
+
+pub ring-impl-Reader-read-blocks-init {𝓁} : needs.ring-impl-Reader-read-blocks-init-goal {𝓁}
+ring-impl-Reader-read-blocks-init known = record { count = omega; long = refl; same = refl; goes_on = stays _ _ }
+
+pub ring-impl-Reader-read-blocks-preserved {𝓁} : needs.ring-impl-Reader-read-blocks-preserved-goal {𝓁}
+ring-impl-Reader-read-blocks-preserved known =
+    record {
+      count = grind (known.done.is, known.take.ensures.count, known.index.ensures.value,
+        length-drop known.blocks.done known.blocks.out, known.blocks.invariant.count, known.borrow-index.length);
+      long = grind known;
+      same = grind known;
+      goes_on =
+          subst
+          (λ n.
+            GoesOn (stream known.args.self.old.known.items) (left_in known.args.self.old.held known.args.self.old.at)
+              (take n known.borrow-index.new) (stream known.borrow-take.new.known.items)
+              (left_in known.borrow-take.new.held known.borrow-take.new.at))
+          (sym known.done.is)
+          (reads_more known.blocks.done known.take.result known.blocks.out known.borrow.new
+            known.blocks.invariant.count
+            (known.index.ensures.value.1 ∙ ap (λ sub. take known.blocks.done known.blocks.out ++ sub) known.end-value)
+            known.blocks.invariant.goes_on known.has_more.ensures.goes_on known.take.ensures.taken
+            (sym (ap (λ log. stream log.items) known.take.ensures.same)));
+    }
+
+pub ring-impl-Reader-has_more-returns-then-at-len-clause-goes_on {𝓁} :
+    needs.ring-impl-Reader-has_more-returns-then-at-len-clause-goes_on-goal {𝓁}
+ring-impl-Reader-has_more-returns-then-at-len-clause-goes_on known =
+    let old = known.args.self.old in
+    subst (λ it. GoesOn (stream old.known.items) (left_in old.held old.at) [] (stream it.known.items) (left_in it.held it.at))
+      (sym known.end-self) (stays _ _)
+
+pub ring-impl-Drop-for-Shared-drop-places-preserved {𝓁} : needs.ring-impl-Drop-for-Shared-drop-places-preserved-goal {𝓁}
+ring-impl-Drop-for-Shared-drop-places-preserved known i after none_there =
+    let cases = at_set known.places.places known.places.at i none (ap (λ all. get_elem? all i) (sym known.take.ensures.empties) ∙ none_there) in
+    elim cases [
+      inl (is, _) ↦ omega (is, after, known.at.is)
+      | inr (_, old) ↦ known.places.invariant i (omega (after, known.at.is)) old
+    ]
+
+pub ring-ring-places-preserved {𝓁} : needs.ring-ring-places-preserved-goal {𝓁}
+ring-ring-places-preserved known =
+    let it = known.places.invariant in
+    let is = known.put.ensures.value in
+    record {
+      fits = omega (known.at.is, known.places-test.is);
+      long = ap length is ∙ length-set known.places.places known.places.at _ ∙ it.long;
+      full = λ i before.
+          let old = known.places.places in
+          let place = known.places.at in
+          elim (same_or_not i place) [
+            inl at_it ↦ (
+              known.empty.result,
+              ap (λ all. get_elem? all i) is
+                ∙ ap (get_elem? (set old place (some known.new-2.result))) at_it
+                ∙ at_set_same old place _ (omega (it.long, known.places-test.is))
+                ∙ ap (λ made. some (some made)) (known.new-2.ensures.value ∙ known.new.ensures.value),
+              grind (known.empty.ensures.empty, known.clone.ensures))
+            | inr other ↦
+              let (one, there, of_it) = it.full i (omega (before, other, known.at.is)) in
+              (one, ap (λ all. get_elem? all i) is ∙ at_set_other old place i _ other ∙ there, of_it)
+          ];
+      log = grind known;
+      named = grind known;
+      empty = grind known;
+    }
+
+pub ring-ring-invariant_of-shared {𝓁} : needs.ring-ring-invariant_of-shared-goal {𝓁}
+ring-ring-invariant_of-shared known =
+    let it = known.places.invariant in
+    record { all = λ at inside. it.full at (omega (inside, it.long, known.places-test.is)) }
+
+pub ring-impl-Drop-for-Shared-drop-places-init {𝓁} : needs.ring-impl-Drop-for-Shared-drop-places-init-goal {𝓁}
+ring-impl-Drop-for-Shared-drop-places-init known i _ none_there =
+    let places = known.args.self.places in
+    let is : known.replace-places.result ≡ places = grind (known.replace-places.ensures) in
+    let empty = ap (λ all. get_elem? all i) (sym is) ∙ none_there in
+    let (_, there, _) = known.ranges-self.self-invariant.all i (at_bound places i empty) in
+    cc only (sym there ∙ empty)
+
+pub block-impl-Block-fill-invariant_of-self {𝓁} : needs.block-impl-Block-fill-invariant_of-self-goal {𝓁}
+block-impl-Block-fill-invariant_of-self known =
+    let samples = known.args.samples.now in
+    let count = known.min-len.result in
+    let fits : count ≤ length samples = grind (known.min-len.ensures.value, known.len.ensures.value) in
+    record {
+      bounded = grind (known.min-len.ensures.value);
+      named = grind known;
+      placed = λ _. grind known;
+      filled = λ _.
+          grind (known.witness-log.ensures.seen, known.append.ensures.value, known.witness-past.ensures,
+            known.index.ensures.value, known.copy_from_slice.ensures.value, known.index-2.ensures.value,
+            known.min-len.ensures.value, known.len.ensures.value,
+            front_is count samples (drop count known.args.self.old.samples) fits);
+    }
+
+-- It stopped with nothing new, or the reader had nothing more.
+pub ring-impl-Reader-read-returns-clause-goes_on {𝓁} : needs.ring-impl-Reader-read-returns-clause-goes_on-goal {𝓁}
+ring-impl-Reader-read-returns-clause-goes_on known =
+    let old = known.args.self.old in
+    let left = left_in old.held old.at in
+    let first = take known.blocks.done known.blocks.out in
+    cast
+      (λ i.
+        GoesOn (stream old.known.items) left (take known.blocks.done (sym known.end-out i))
+          (stream (sym known.end-self i).known.items)
+          (left_in (sym known.end-self i).held (sym known.end-self i).at))
+      (elim known.not-then-done-len.branch [
+        inl way ↦
+          cast
+            (λ i.
+              GoesOn (stream old.known.items) left first (stream (sym way.self-is i).known.items)
+                (left_in (sym way.self-is i).held (sym way.self-is i).at))
+            known.blocks.invariant.goes_on
+        | inr way ↦
+          cast
+            (λ i.
+              GoesOn (stream old.known.items) left (append-nil first i) (stream (sym way.self-is i).known.items)
+                (left_in (sym way.self-is i).held (sym way.self-is i).at))
+            (goes_on [] known.blocks.invariant.goes_on way.has_more.ensures.goes_on)
+      ])
+
+-- ---- The next block
+
+pub ring-impl-Reader-advance-returns-then-next-eq18446744073709551615-clause-goes_on {𝓁} :
+    needs.ring-impl-Reader-advance-returns-then-next-eq18446744073709551615-clause-goes_on-goal {𝓁}
+ring-impl-Reader-advance-returns-then-next-eq18446744073709551615-clause-goes_on known =
+    let old = known.args.self.old in
+    cast
+      (λ i.
+        GoesOn (stream old.known.items) [] [] (stream (sym known.end-self i).known.items)
+          (left_in (sym known.end-self i).held (sym known.end-self i).at))
+      (subst (GoesOn (stream old.known.items) [] [] (stream old.known.items)) (sym known.requires.empty)
+        (stays (stream old.known.items) []))
+
+pub ring-impl-Reader-advance-returns-then-seq-next-clause-goes_on {𝓁} :
+    needs.ring-impl-Reader-advance-returns-then-seq-next-clause-goes_on-goal {𝓁}
+ring-impl-Reader-advance-returns-then-seq-next-clause-goes_on known =
+    let old = known.args.self.old in
+    let block = known.element-value.value in
+    let held : known.borrow-deref_mut.new ≡ [ block ] = grind (
+        known.trade.ensures.value, known.deref_mut-block.ensures, known.element-value.is, known.end-value, known.end-block) in
+    let nothing : left_in known.borrow-deref_mut.new block.len ≡ [] =
+        ap (λ all. left_in all block.len) held ∙ nothing_left block.samples block.len block.len omega in
+    cast
+      (λ i.
+        GoesOn (stream old.known.items) [] [] (stream (sym known.end-self i).known.items)
+          (left_in (sym known.end-self i).held (sym known.end-self i).at))
+      (subst (GoesOn (stream old.known.items) [] [] (stream old.known.items)) (sym nothing)
+        (stays (stream old.known.items) []))
+
+pub ring-impl-Reader-advance-returns-clause-goes_on {𝓁} : needs.ring-impl-Reader-advance-returns-clause-goes_on-goal {𝓁}
+ring-impl-Reader-advance-returns-clause-goes_on known =
+    let old = known.args.self.old in
+    let block = known.element-value.value in
+    let new = known.borrow-block.new in
+    let held : known.borrow-deref_mut.new ≡ [ new ] = grind (
+        known.trade.ensures.value, known.deref_mut-block.ensures, known.element-value.is, known.end-value) in
+    let invariant = known.ranges-block.block-invariant in
+    let next : block.seq ≡ old.next = grind (known.if-seq-next.is) in
+    let counts = known.ranges.self-invariant.counts in
+    let long : length old.known.items ≡ length block.past.items =
+        omega (next, counts, (invariant.placed (omega (next, counts))).1) in
+    let past = known.agree.ensures.agree long in
+    let samples = take block.len block.samples in
+    let same : in_block new ≡ samples = grind (known.end-block) in
+    let kept : left_in known.borrow-deref_mut.new 0 ≡ samples =
+        ap (λ all. left_in all 0) held ∙ same in
+    let added : known.copy-known.result.items ≡ old.known.items ++ [ block_item samples ] =
+        grind (known.copy-known.ensures, known.end-block, past, invariant.filled (omega (next, counts))) in
+    cast
+      (λ i.
+        GoesOn (stream old.known.items) [] [] (stream (sym known.end-self i).known.items)
+          (left_in (sym known.end-self i).held (sym known.end-self i).at))
+      (subst (GoesOn (stream old.known.items) [] [] (stream known.copy-known.result.items)) (sym kept)
+        (finds samples added))
+
+-- ---- A copy out of the held block
+
+pub ring-impl-Reader-take-returns-clause-taken {𝓁} : needs.ring-impl-Reader-take-returns-clause-taken-goal {𝓁}
+ring-impl-Reader-take-returns-clause-taken known =
+    let old = known.args.self.old in
+    let count = known.min-len.result in
+    let block = known.element-value.value in
+    let one = known.ranges.self-invariant.has_held in
+    let holds : old.held ≡ [ block ] = grind (one, known.deref-held.ensures, known.element-value.is) in
+    let fits : old.at + count ≤ block.len =
+        grind (known.min-len.ensures.value, known.ranges.self-invariant.bounded block holds) in
+    let within = drop old.at block.samples in
+    let there : count ≤ length within =
+        grind (fits, length-drop old.at block.samples, known.ranges-held) in
+    let source : known.index.result.new ≡ take count within = grind (
+        known.copy_from_slice.ensures.value, known.index-2.ensures.value,
+        drop-take old.at (old.at + count) block.samples) in
+    let copied : take count known.args.out.new ≡ take count within = grind (
+        known.end-out, known.index.ensures.value, source,
+        front_is count within (drop count known.args.out.old) there) in
+    let new = known.args.self.new in
+    let rest : left_in new.held new.at ≡ drop (old.at + count) (take block.len block.samples) =
+        grind (known.end-self, holds) in
+    cast
+      (λ i. left_in (sym holds i) old.at ≡ sym copied i ++ sym rest i)
+      (splits block.samples block.len old.at count fits)
+
+-- ---- Both ends
+
+pub ring-impl-Writer-covers-returns-clause-starts {𝓁} : needs.ring-impl-Writer-covers-returns-clause-starts-goal {𝓁}
+ring-impl-Writer-covers-returns-clause-starts known given is =
+    starts_stream known.args.reader.old.known.items known.args.self.old.ledger.items given _ known.covers.ensures.starts is
+
+pub cases-round_trip-returns {𝓁} : needs.cases-round_trip-returns-goal {𝓁}
+cases-round_trip-returns known =
+    let (ledger, seen, left) = known.ring-writer.ensures.empty in
+    let read = known.read-read.result in
+    let given = take read known.borrow-read.new in
+    let starts = known.read-read.ensures.goes_on [] (left ∙ sym (ap stream seen)) in
+    let written = known.push-written.ensures.added ∙ (λ i. stream (ledger i) ++ take known.push-written.result known.args.samples.now) in
+    let is = known.covers.ensures.starts given starts ∙ ap (take (length given)) written in
+    ap (take read) known.end-out
+    ∙ starts_samples known.args.samples.now known.borrow-read.new known.push-written.result read
+      (omega (known.read-read.ensures.count, known.borrow-read.length)) is

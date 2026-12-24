@@ -1,0 +1,13 @@
+//! What a fragment that moq-mux writes says of a sample, which the contracts of the writer and of [`crate::fmp4`] share.
+
+/// A sample's entry in the `trun` box.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Entry {
+    /// Its ticks, if they are known.
+    pub duration: Option<u32>,
+    /// Its bytes.
+    pub size: u32,
+    pub is_sync: bool,
+    /// How many ticks after it decodes it is shown.
+    pub composition: i32,
+}

@@ -1,0 +1,196 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Modified by Kixel, 2026-12-24
+
+from RattleGenerated.Prelude use ThisTarget
+mod Sink {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.flate_blocks.crate.needs {𝓁} use
+    sink-impl-Cursor-put-invariant_of-self-goal, sink-impl-Cursor-put-returns-clause-bits-goal,
+    sink-impl-Cursor-put_pairs-pairs-preserved-goal, sink-impl-Sink-new-returns-goal,
+    sink-impl-Sink-len-returns-clause-is-goal, sink-impl-Sink-place-returns-goal,
+    sink-impl-Sink-rewind-invariant_of-self-goal, sink-impl-Sink-rewind-returns-goal,
+    sink-impl-Sink-put-returns-goal, sink-impl-Sink-align-returns-goal,
+    sink-impl-Sink-put_bytes-returns-goal, sink-impl-Sink-put_tokens-tokens-preserved-goal,
+    sink-impl-Sink-finish-returns-goal, sink-make_room-returns-clause-same-goal,
+    sink-grow-returns-clause-same-goal
+from Rattle.flate_blocks.crate.needs {𝓁} use sink-impl-Cursor-put-at-cast-self as AtStore
+from Rattle.flate_blocks.crate.proofs.HeaderLaws use both_added
+from Rattle.flate_blocks.crate.proofs.SinkLaws use
+    All-append, All-cons, all_bits-append, at_the_end, cut_back, length-written, moved,
+    grown_after, nothing_written, one_and_more, pasted, rest_fits, says_both, says_itself, two_more, word_stored,
+    written_more
+from Rattle.flate_blocks.specs use All, IsCoded, Says, all_bits, bits, lsb, token_bits
+from Rattle.flate_blocks.specs.Sink use written
+from Rattle.lemmas.specs.Base use
+    List, [], ap, append-nil, append_assoc, bit_and, drop, inl, inr, length, lengths, refl, subst,
+    sym, take, take-append-le, take-take, take_all, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌≤◌
+from Rattle.lemmas.specs.Ops use ops
+from Rattle.lemmas.specs.Paste use paste
+
+joined : (k : AtStore)
+    → let c = k.args.self.old in
+      Says k.word.result k.count.result (lsb c.count c.word ++ lsb k.args.n k.args.value)
+      × (bit_and k.count.result 56 ≡ k.count.result / 8 * 8)
+joined k =
+    (rw (k.word.is, k.count.is)
+        (says_both (says_itself k.ranges.self-invariant.fits) (says_itself k.requires.fits) omega),
+      grind ops)
+
+pub sink-impl-Cursor-put-invariant_of-self : sink-impl-Cursor-put-invariant_of-self-goal
+sink-impl-Cursor-put-invariant_of-self k = record {
+  few = omega;
+  fits = rest_fits _ _ _ _ (joined k).0 (joined k).1;
+}
+
+pub sink-impl-Cursor-put-returns-clause-bits : sink-impl-Cursor-put-returns-clause-bits-goal
+sink-impl-Cursor-put-returns-clause-bits k =
+    let j = joined k.at-cast-self in
+    rw (k.end-self, k.end-bytes, k.store64.ensures.value, written_more)
+      (word_stored _ _ _ _ j.0 j.1 _ _ k.requires.room omega)
+
+pub sink-impl-Cursor-put_pairs-pairs-preserved : sink-impl-Cursor-put_pairs-pairs-preserved-goal
+sink-impl-Cursor-put_pairs-pairs-preserved k =
+    let f = token_bits k.args.s.now.near.now k.args.s.now.far.now in
+    let P = IsCoded k.args.s.now.near.now k.args.s.now.far.now in
+    let a = k.element-tokens.value in
+    let b = k.element-tokens-2.value in
+    let low = k.spell-low.ensures.says omega in
+    let high = k.spell-high.ensures.says omega in
+    let done = drop k.args.from (take k.pairs.i k.args.tokens.now) in
+    let more =
+      two_more k.args.tokens.now k.args.from k.pairs.i k.i.result a b k.element-tokens.is
+        k.element-tokens-2.is omega k.i.is in
+    (omega, omega,
+      rw (more, all_bits-append f done [ a, b ], append-nil (f b), k.put.ensures.bits,
+          k.pairs.invariant.2, (says_both low.0 high.0 omega).is)
+        (simp append_assoc),
+      rw more (
+        All-append P done [ a, b ] k.pairs.invariant.3
+          (All-cons P a [ b ] low.1 (All-cons P b [] high.1 λ i h. absurd omega))))
+
+pub sink-impl-Sink-new-returns : sink-impl-Sink-new-returns-goal
+sink-impl-Sink-new-returns k = nothing_written _ 0 0 0
+
+pub sink-impl-Sink-len-returns-clause-is : sink-impl-Sink-len-returns-clause-is-goal
+sink-impl-Sink-len-returns-clause-is k =
+    let f = k.fields_of-self in
+    let c = f.cursor in
+    let size = ap length f.is ∙ length-written f.out c.at c.word c.count k.invariant_of-self.inside in
+    grind (ops, size)
+
+pub sink-impl-Sink-place-returns : sink-impl-Sink-place-returns-goal
+sink-impl-Sink-place-returns k =
+    let f = k.fields_of-self in
+    let c = f.cursor in
+    rw f.is (at_the_end f.out c.at c.word c.count k.invariant_of-self.inside)
+
+pub sink-impl-Sink-rewind-invariant_of-self : sink-impl-Sink-rewind-invariant_of-self-goal
+sink-impl-Sink-rewind-invariant_of-self k =
+    let f = k.fields_of-self in
+    let c = f.cursor in
+    let size = ap length f.is ∙ length-written f.out c.at c.word c.count k.invariant_of-self.inside in
+    record { inside = omega (size, k.requires, k.invariant_of-self.inside) }
+
+pub sink-impl-Sink-rewind-returns : sink-impl-Sink-rewind-returns-goal
+unfolding written
+sink-impl-Sink-rewind-returns k =
+    let f = k.fields_of-self in
+    let c = f.cursor in
+    let p = k.args.place in
+    let inside = k.invariant_of-self.inside in
+    let size = ap length f.is ∙ length-written f.out c.at c.word c.count inside in
+    k.end-self
+    ∙ ap (λ (l : List ℕ). l ++ lsb p.count p.word)
+        (cut_back f.out c.at c.word c.count inside p.at (omega (size, k.requires))
+          ∙ ap (λ (l : List ℕ). take (p.at * 8) l) (sym f.is))
+
+pub sink-impl-Sink-put-returns : sink-impl-Sink-put-returns-goal
+sink-impl-Sink-put-returns k =
+    let f = k.fields_of-self in
+    let c = f.cursor in
+    k.end-self
+    ∙ ap (λ (l : List ℕ). written l k.borrow-put.new.at k.borrow-put.new.word k.borrow-put.new.count) cc
+    ∙ k.put.ensures.bits
+    ∙ ap (λ (l : List ℕ). l ++ lsb k.args.n k.args.value)
+        (moved f.out c.at c.word c.count k.deref_mut.result.old
+            (ap (λ (l : List ℕ). take c.at l) cc ∙ k.make_room.ensures.same)
+          ∙ sym f.is)
+
+pub sink-impl-Sink-align-returns : sink-impl-Sink-align-returns-goal
+sink-impl-Sink-align-returns k =
+    let f = k.fields_of-self in
+    let c = f.cursor in
+    let size = ap length f.is ∙ length-written f.out c.at c.word c.count k.invariant_of-self.inside in
+    k.put.ensures.value
+    ∙ ap (λ n. k.args.self.old ++ lsb n 0) {y = (8 - length k.args.self.old % 8) % 8} (omega size)
+
+pub sink-impl-Sink-put_bytes-returns : sink-impl-Sink-put_bytes-returns-goal
+sink-impl-Sink-put_bytes-returns k =
+    let f = k.fields_of-self in
+    let c = f.cursor in
+    let source = k.args.bytes.now in
+    let old = k.deref_mut.result.old in
+    let size = ap length f.is ∙ length-written f.out c.at c.word c.count k.invariant_of-self.inside in
+    let none : c.count ≡ 0 = omega (size, k.requires) in
+    let len : k.len-2.result ≡ length source = k.len-2.ensures.value in
+    let new : k.borrow-deref_mut.new ≡ paste c.at old source = grind ops in
+    k.end-self
+    ∙ (λ i. written (new i) (c.at + len i) c.word (none i))
+    ∙ pasted old source c.at c.word (grind ops)
+    ∙ ap (λ (l : List ℕ). l ++ bits source)
+        (moved f.out c.at c.word 0 old
+            (ap (λ (l : List ℕ). take c.at l) cc ∙ k.make_room.ensures.same)
+          ∙ ap (λ n. written f.out c.at c.word n) (sym none)
+          ∙ sym f.is)
+
+pub sink-impl-Sink-put_tokens-tokens-preserved : sink-impl-Sink-put_tokens-tokens-preserved-goal
+sink-impl-Sink-put_tokens-tokens-preserved k =
+    let f = k.fields_of-self-2 in
+    let c = f.cursor in
+    let c' = k.borrow-put_pairs.new in
+    let tokens = k.args.tokens.now in
+    let g = token_bits k.args.s.now.near.now k.args.s.now.far.now in
+    let P = IsCoded k.args.s.now.near.now k.args.s.now.far.now in
+    let a = k.element-tokens.value in
+    let said = k.spell-bits.ensures.says omega in
+    let on = k.put_pairs-i in
+    let done = take k.tokens.i tokens in
+    let rest = drop (k.tokens.i + 1) (take on.result tokens) in
+    let more = one_and_more tokens k.tokens.i on.result a k.element-tokens.is omega in
+    let pairs : written k.borrow-deref_mut.new c'.at c'.word c'.count ≡ k.borrow-put.new ++ all_bits g rest =
+      ap (λ (l : List ℕ). written l c'.at c'.word c'.count) cc
+      ∙ on.ensures.bits
+      ∙ ap (λ (l : List ℕ). l ++ all_bits g rest)
+          (ap (λ (l : List ℕ). written l c.at c.word c.count) cc ∙ sym f.is) in
+    (both_added k.args.self.old k.tokens.self _ (all_bits g done) (all_bits g (a ∷ rest))
+        k.tokens.invariant.0
+        (both_added k.tokens.self k.borrow-put.new _ (g a) (all_bits g rest)
+          (k.put.ensures.value ∙ ap (λ (l : List ℕ). k.tokens.self ++ l) said.0.is) pairs)
+        ∙ ap (λ (l : List ℕ). k.args.self.old ++ l)
+            (sym (ap (all_bits g) more ∙ all_bits-append g done (a ∷ rest))),
+      subst (All P) (sym more)
+        (All-append P done (a ∷ rest) k.tokens.invariant.1 (All-cons P a rest said.1 on.ensures.coded)),
+      grind ops)
+
+pub sink-impl-Sink-finish-returns : sink-impl-Sink-finish-returns-goal
+unfolding written
+sink-impl-Sink-finish-returns k =
+    let f = k.fields_of-self in
+    let c = f.cursor in
+    let size = ap length f.is ∙ length-written f.out c.at c.word c.count k.invariant_of-self.inside in
+    let none : c.count ≡ 0 = omega (size, k.requires) in
+    rw (f.is, none, append-nil) (ap bits k.truncate.ensures.keeps)
+
+pub sink-make_room-returns-clause-same : sink-make_room-returns-clause-same-goal
+sink-make_room-returns-clause-same k = elim k.if-len-more.branch [
+  | inl way ↦
+      let old = k.args.out.old in
+      let at = k.args.at in
+      sym (take-take at (length old) k.args.out.new k.requires.inside)
+      ∙ ap (λ (l : List ℕ). take at l) way.grow.ensures.same
+  | inr way ↦ ap (λ (l : List ℕ). take k.args.at l) way.end-out
+]
+
+pub sink-grow-returns-clause-same : sink-grow-returns-clause-same-goal
+sink-grow-returns-clause-same k =
+    grown_after k.args.out.old k.resize.ensures.value.0 k.args.out.new _ omega k.resize.ensures.value.2

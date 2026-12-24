@@ -20,16 +20,21 @@ Not in scope: publishing, and replacing a package of `moq`.
 
 - Compare every export with the interpreter's recorded answers, in Node, Bun and headless Chromium.
 - Compare with `moq/js` at a pinned commit on the recorded inputs and on random ones. [`compare.ts`](/parity/js/compare.ts) does that for auth and media, and [`browser.mjs`](/ffi/browser.mjs) runs a suite in Chromium, on rust2's WebAssembly. Reuse both and extend them, and don't write them again.
-- `qmux` lands after [the exports](/quest/m13/exports-and-total.md) of the others. [It](/README.md#qmux) has whole scripts recorded but no single calls, so do that first with `rattle/on.sh fedora`.
+- [`qmux`](/README.md#qmux) has whole scripts recorded but no single calls, so do that first with `rattle/on.sh fedora`.
 - Run whole scripts through `moq_track` and `moq_route`, and check after each step, so a value that is shared where MIR copies it shows.
 - Plant bugs in the collections and in `dyn`: a node that is split one key late, an iteration out of order, a wrong case, and a key that two values share. Every one is seen.
 
 **Measure**
 
 - For each crate: the gzipped size when a bundler takes all of it and when it takes one function, beside `moq/js`.
+- `moq_wire` has one `read` for all 29 messages of moq-lite, and a bundler can't drop an arm of a `match`. Measure `read` alone against the messages that a player needs. Only if that matters, export a function for each kind from Rattle too.
 - Speed in V8 on Node and in Chromium, with the WebAssembly of `snek rs` in a table of its own.
 - Say for each crate whether it could replace `moq`'s JavaScript, and if not, what stands in the way.
 - The README says what is proven, which is Rattle's MIR alone, and what is tested: `mir2js`, its runtime and V8.
+
+## Closes
+
+- [moq_wire: one read and write for all messages can't be tree-shaken](https://github.com/kixel-ai/rattle2/issues/173)
 
 ## Required
 

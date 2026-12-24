@@ -1,0 +1,19 @@
+mod mir;
+mod rt;
+mod simd;
+
+/// As `mir2rs` lays out a `&[u8]`.
+#[repr(C)]
+struct Slice {
+    start: *const u8,
+    len: usize,
+}
+
+fn main() {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let text = std::fs::read(&words[0]).unwrap();
+    let slice = Slice { start: text.as_ptr(), len: text.len() };
+    // SAFETY: the function takes a `&[u8]`, and `text` lives longer.
+    let total = unsafe { mir::snek_bench(words[1].parse().unwrap(), words[2].parse().unwrap(), std::mem::transmute(slice)) };
+    println!("{total}");
+}

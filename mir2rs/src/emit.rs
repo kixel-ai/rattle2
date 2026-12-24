@@ -7,17 +7,21 @@ use crate::body;
 use crate::fold::{self, Item as Written};
 use crate::interface::Interface;
 use crate::layout::{Layout, Width};
+use crate::map::Map;
 use crate::ops::{self, Scalar};
 use crate::surface::{Callback, Kind, Wrapped};
 use crate::syntax::{Constant, Inline, Term, Ty};
 use crate::types::{Environment, HEAP, Held, Id, Result, Type, Types, pick};
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fmt::Write;
 use std::rc::Rc;
 
 /// Whether Rattle's own heap keeps a freed block of this size. It is only a hint, whose contract allows any answer, and
 /// a program with Rust's allocator has none.
 const HAS_KEPT: &str = "heap::alloc::kept::has";
+/// What a thread of Rattle's drops as it ends, such as the value of a `std::thread_local!` that has a drop. A whole program does
+/// that itself.
+const DROPPED_AT_EXIT: &str = "os::thread_local::REGISTERED";
 
 /// A function with its generic arguments.
 pub type Instance = (String, Vec<Id>);
@@ -75,6 +79,8 @@ pub struct Emitter<'t, 'p> {
     pub types: &'t mut Types<'p>,
     /// Every witness that has had a table. A pass that finds more has to be done again.
     pub tables: &'t mut Vec<Id>,
+    /// The functions that `arms::fits` found to use each witness as one of its own trait.
+    pub fits: &'t mut HashSet<Instance>,
     pub interface: &'t Interface,
     /// The Rust module that takes the place of each of these crates.
     pub stand_ins: &'t BTreeMap<String, String>,
@@ -126,15 +132,19 @@ pub struct Request<'t> {
 pub struct Output {
     pub library: String,
     pub mir: String,
+    /// Of the module `mir`.
+    pub map: Map,
 }
 
 pub fn emit(types: &mut Types, request: &Request) -> Result<Output> {
     let mut tables = Vec::new();
+    let mut fits = HashSet::new();
     loop {
         let before = tables.len();
         let mut emitter = Emitter {
             types,
             tables: &mut tables,
+            fits: &mut fits,
             interface: request.interface,
             stand_ins: request.stand_ins,
             wrapped: Vec::new(),
@@ -163,6 +173,10 @@ pub fn emit(types: &mut Types, request: &Request) -> Result<Output> {
             let item = emitter.item(item)?;
             emitter.items.push(item);
         }
+        if !request.exports.is_empty() && emitter.thread_locals.0.contains_key(DROPPED_AT_EXIT) {
+            let why = "no translation for a thread local with a drop, which a thread of Rust's wouldn't run";
+            return Err(why.to_string());
+        }
         let check = match request.exports {
             [] => String::new(),
             _ => emitter.target_check()?,
@@ -171,10 +185,11 @@ pub fn emit(types: &mut Types, request: &Request) -> Result<Output> {
         let mut items = std::mem::take(&mut emitter.definitions);
         items.append(&mut emitter.items);
         if tables.len() == before {
-            let folded = fold::fold(&items)?;
+            let folded = fold::fold(items)?;
             return Ok(Output {
                 library: folded.text(&library)?,
-                mir: check + &folded.items,
+                mir: format!("{check}{}", folded.items),
+                map: folded.map.after(check.lines().count()),
             });
         }
     }
@@ -202,6 +217,7 @@ impl Emitter<'_, '_> {
                     // Unsafe Rust calls an entry by its own name.
                     name: (!self.is_entry(&path)).then_some(name),
                     doc: format!("/// `{own}`\n"),
+                    path: Some(path),
                 }
             }
             Item::Dispatch(number, dispatch) => self.dispatch_text(number, &dispatch)?,
@@ -483,6 +499,7 @@ impl Emitter<'_, '_> {
                 "/// The {kind} of a `dyn` of the trait `{}`\n",
                 dispatch.trait_name
             ),
+            path: None,
         })
     }
 
@@ -571,6 +588,7 @@ impl Emitter<'_, '_> {
         Ok(Written {
             name: None,
             doc: format!("/// `{path}`\n"),
+            path: None,
             text: format!(
                 "pub static {name}: rt::Static<{ty}> = rt::Static::new(unsafe {{ {initial} }});\n"
             ),
@@ -589,6 +607,7 @@ impl Emitter<'_, '_> {
         Ok(Written {
             name: None,
             doc: String::new(),
+            path: None,
             text,
         })
     }
@@ -824,6 +843,7 @@ impl Emitter<'_, '_> {
                     self.definitions.push(Written {
                         name: Some(name.clone()),
                         doc: format!("/// `{own}`\n"),
+                        path: None,
                         text,
                     });
                 }

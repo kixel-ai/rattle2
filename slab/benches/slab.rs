@@ -1,4 +1,4 @@
-//! The slabs beside what moq's frames do today, for `just slab-bench`.
+//! The slabs beside what moq's frames do today, for `just rs-bench slab`.
 //!
 //! `moq/segment.rs` and `moq/safe.rs` are moq's own files, unchanged: its frame storage with `unsafe`, and without. moq
 //! also takes a mutex around each of their calls, which isn't counted here.

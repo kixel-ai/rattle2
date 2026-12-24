@@ -1,0 +1,765 @@
+//! The calls in `mir/calls.txt`. The tests in `generated/moq_wire` compile this same file as Rust.
+
+use crate::drafts::{
+    DatagramBody, Draft, DraftDatagram, DraftFetch, DraftGoaway, DraftKind, DraftMessage, DraftProperties, DraftRead, DraftSubscribe,
+    DraftSubscribeOk, DraftSubscribeUpdate, FetchObject, FetchOk, FetchType, Namespace, Publish, PublishDone, PublishNamespace,
+    PublishNamespaceUpdate, PublishOk, PublishSkipped, RequestError, Route, SubscribeNamespace, SubscribeTracks, TrackStatus,
+    TrackStatusOk, message_id, read_draft, write_draft,
+};
+use crate::messages::{
+    Anchor, Announce, AnnounceOk, AnnounceRequest, AuthError, AuthOk, AuthReply, Claim, Client, Datagram, Datagrams, DatagramsInfo,
+    Fetch, Identity, Interest, Kind, Listed, Message, NodeName, Offer, PathRef, Range, RangeEdit, Read, ReadError, Refresh, Retune,
+    RouteHop, Server, Setup, Subscribe, SubscribeOk, SubscribeOld, SubscribeResponse, SubscribeUpdate, Track, TrackInfo, TrackKind,
+    TrackProperties, Tracks, TracksEvent, read, write,
+};
+use crate::path::{check_path, join_paths, relative_path, resolve_path, strip_prefix};
+use crate::{
+    Decoded, Trace, adverts, announces, clock, codes, ietf, ledger, ledger_flow, lite, objects, options, paths, ranges, requests, sessions, times,
+};
+use kixel_net::path::Error;
+use moq_coding::Order;
+use moq_coding::coding::EncodeError;
+use moq_coding::object::{Property, Value};
+use moq_ietf::{
+    EndLocation, Fill, Filter, FetchSubgroup, GroupFlags, GroupHeader, GroupOrder, Location, RequestOk, Token,
+};
+use moq_lite::{
+    Compression, ControlType, DataType, DatagramsUpdate, Edge, Group, Groups, Largest, Policy, Position, Probe, ProbeLevel, Role,
+    SessionInfo, SubscribeDrop, SubscribeEnd, SubscribeSkip, SubscribeStart, Version,
+};
+use record::{Log, Show, call, shown};
+
+struct Here;
+
+shown! { hidden Decoded, Trace }
+shown! { enum Version { Lite01, Lite02, Lite03, Lite04, Lite05, Lite06, Lite07, Lite08 } }
+shown! { enum EncodeError { BoundsExceeded, TooLarge, Short, InvalidState, TooMany, Version, Unsupported } }
+shown! { enum Error { TooLong, EmptySegment, InvalidEscape, TooDeep, Wildcard, Navigation, ControlChar } }
+shown! { enum ReadError { Short, Version, TooLarge { max }, Invalid } }
+shown! {
+    enum Kind {
+        Group, Probe, Datagram, AuthError, Control, Data, Client, Server, Setup, SessionInfo, AnnounceRequest, AnnounceInit,
+        AnnounceOk, Announce, Subscribe, SubscribeUpdate, SubscribeResponse, Fetch, Track, TrackInfo, TrackProperties, Tracks,
+        TracksEvent, Datagrams, DatagramsUpdate, DatagramsInfo, Goaway, Auth, AuthReply,
+    }
+}
+shown! {
+    enum Message {
+        Group(it), Probe(it), Datagram(it), AuthError(it), Control(it), Data(it), Client(it), Server(it), Setup(it), SessionInfo(it),
+        AnnounceRequest(it), AnnounceInit(it), AnnounceOk(it), Announce(it), Subscribe(it), SubscribeUpdate(it),
+        SubscribeResponse(it), Fetch(it), Track(it), TrackInfo(it), TrackProperties(it), Tracks(it), TracksEvent(it), Datagrams(it),
+        DatagramsUpdate(it), DatagramsInfo(it), Goaway(it), Auth(it), AuthReply(it),
+    }
+}
+shown! { struct Read { message, consumed } }
+shown! { struct Group { subscribe, key, frame_start } }
+shown! { struct Probe { bitrate, rtt } }
+shown! { struct Datagram { subscribe, sequence, timestamp, payload } }
+shown! { struct AuthError { code, reason } }
+shown! { struct AuthOk { publish, subscribe, expires } }
+shown! { enum AuthReply { Ok(it), Error(it) } }
+shown! { enum ControlType { Session, Announce, Subscribe, Fetch, Probe, Goaway, Track, Auth, Tracks, Datagrams } }
+shown! { enum DataType { Group, Setup, Announce } }
+shown! { struct Client { versions, parameters } }
+shown! { struct Server { version, parameters } }
+shown! { struct NodeName { relay, marked } }
+shown! { struct Identity { text, minted } }
+shown! { struct Setup { probe, path, role, cost, hop, node, token, ietf, track_resync, implementation } }
+shown! { enum ProbeLevel { None, Report, Increase } }
+shown! { enum Role { Publisher, Subscriber } }
+shown! { struct SessionInfo { bitrate } }
+shown! { struct AnnounceRequest { prefix, exclude_hop } }
+shown! { struct AnnounceOk { origin, active } }
+shown! { struct PathRef { base, keep, rest } }
+shown! { struct RouteHop { node, session } }
+shown! { struct Offer { path, draining, priority, cost, marked } }
+shown! { struct Claim { epoch, above, cost, priority, draining, unavailable, chain, marked } }
+shown! { struct Interest { prefix, hidden } }
+shown! {
+    enum Announce {
+        Active { suffix, hops, cost }, Ended { suffix, hops }, EndedId { id }, Update { id, hops, cost },
+        Start { suffix, identity, claim }, Change { id, claim }, End { id, lost }, Skipped, Synced { prefix },
+        Request { more, remove, add }, Ok, Route { offer }, RouteEnd { id }, Dead { hop, far }, Drain { node }, Floor { id, revision },
+    }
+}
+shown! { enum Order { Ascending, Descending } }
+shown! { struct Position { group, frame } }
+shown! { struct Policy { priority, order } }
+shown! { enum Anchor { Absolute(at), Time(time), Live { min, max }, Joined { at, max } } }
+shown! { struct Range { start, end, priority, order } }
+shown! { struct Subscribe { id, broadcast, identity, node, track, priority, max_delay, ranges, order, meta } }
+shown! { struct Retune { id, policy, max } }
+shown! { enum RangeEdit { Replace(ranges), Edit { remove, add, retune } } }
+shown! { struct SubscribeUpdate { wanted_group, priority, max_delay, ranges, order } }
+shown! { struct SubscribeOk { priority, max_delay, start_group, end_group } }
+shown! { struct SubscribeStart { id, start, largest } }
+shown! { enum Edge { Unknown, Empty, Largest(it) } }
+shown! { struct Largest { position, ended } }
+shown! { struct SubscribeEnd { group } }
+shown! { struct Groups { start, end } }
+shown! { struct SubscribeDrop { groups } }
+shown! { struct SubscribeSkip { groups } }
+shown! { struct SubscribeOld { groups, max_age } }
+shown! { enum SubscribeResponse { Ok(it), Start(it), End(it), Drop(it), Skip(it), Old(it) } }
+shown! { struct Fetch { broadcast, track, priority, group, start_frame, end_frame } }
+shown! { struct Track { broadcast, identity, node, track } }
+shown! { struct Refresh { ratio, interval } }
+shown! { enum Compression { None, Deflate } }
+shown! { struct TrackInfo { refresh, priority, max_age, timescale, compression } }
+shown! { struct TrackProperties { draft, values } }
+shown! { struct Property { id, value } }
+shown! { enum Value { Int(it), Bytes(it) } }
+shown! { struct Tracks { broadcast, identity, node } }
+shown! { enum TrackKind { Groups, Datagrams } }
+shown! { enum Listed { Groups(it), Datagrams(it) } }
+shown! { enum TracksEvent { Added { name, info }, Removed { kind, name }, Finished { kind, name }, Synced, Incomplete } }
+shown! { struct Datagrams { id, broadcast, identity, node, track, priority } }
+shown! { struct DatagramsUpdate { priority } }
+shown! { struct DatagramsInfo { priority, timescale } }
+
+shown! { enum Draft { Draft18, Draft20, Draft22, Draft23 } }
+shown! {
+    enum DraftKind {
+        Setup, Goaway, RequestOk, RequestError, Subscribe, SubscribeOk, SubscribeUpdate, Publish, PublishOk, PublishDone, Fetch,
+        FetchOk, TrackStatus, TrackStatusOk, PublishNamespace, PublishNamespaceUpdate, SubscribeNamespace, Namespace, NamespaceDone,
+        SubscribeTracks, PublishSkipped, GroupHeader, FetchHeader, FetchObject, Datagram,
+    }
+}
+shown! {
+    enum DraftMessage {
+        Setup(it), Goaway(it), RequestOk(it), RequestError(it), Subscribe(it), SubscribeOk(it), SubscribeUpdate(it), Publish(it),
+        PublishOk(it), PublishDone(it), Fetch(it), FetchOk(it), TrackStatus(it), TrackStatusOk(it), PublishNamespace(it),
+        PublishNamespaceUpdate(it), SubscribeNamespace(it), Namespace(it), NamespaceDone(it), SubscribeTracks(it), PublishSkipped(it),
+        GroupHeader(it), FetchHeader(it), FetchObject(it), Datagram(it),
+    }
+}
+shown! { struct DraftRead { message, consumed } }
+shown! { struct DraftGoaway { uri, timeout, request_id } }
+shown! { struct RequestOk { active, largest } }
+shown! { struct RequestError { error_code, reason_phrase, retry_interval } }
+shown! { struct Token { kind, value } }
+shown! { struct Location { group, object } }
+shown! { struct EndLocation { group, object } }
+shown! { enum Filter { Unfiltered, NextObject, Relative(groups), Absolute { start, end } } }
+shown! { enum GroupOrder { Any, Ascending, Descending } }
+shown! { struct Fill { group_order, filter, range_filters } }
+shown! { struct DraftProperties { max_cache_duration, timescale, priority, group_order, dynamic_groups, compress, unknown } }
+shown! {
+    struct DraftSubscribe {
+        request_id, track_namespace, track_name, subscriber_priority, group_order, filter, fill, properties_wanted, forward,
+        rendezvous, range_filters, authorization_token, new_group,
+    }
+}
+shown! { struct DraftSubscribeOk { track_alias, largest, properties } }
+shown! {
+    struct DraftSubscribeUpdate { request_id, subscriber_priority, forward, filter, authorization_token, new_group, fill }
+}
+shown! {
+    struct Publish {
+        authorization_token, request_id, track_namespace, track_name, track_alias, largest_location, forward, properties,
+        subscriber_priority, group_order, filter,
+    }
+}
+shown! { struct PublishOk { forward, subscriber_priority, group_order, filter, new_group } }
+shown! { struct PublishDone { status_code, stream_count, reason_phrase } }
+shown! {
+    enum FetchType {
+        Standalone { namespace, track, start, end }, RelativeJoining { subscriber_request_id, group_offset },
+        AbsoluteJoining { subscriber_request_id, group_id }, Filtered { namespace, track, filter },
+    }
+}
+shown! {
+    struct DraftFetch {
+        authorization_token, request_id, subscriber_priority, group_order, fetch_type, range_filters, fill_timeout, properties_wanted,
+    }
+}
+shown! { struct FetchOk { end_of_track, end_location, largest, properties } }
+shown! { struct TrackStatus { authorization_token, request_id, track_namespace, track_name, properties_wanted } }
+shown! { struct TrackStatusOk { largest, properties } }
+shown! { struct Route { hops, cost } }
+shown! { struct PublishNamespace { request_id, track_namespace, route, authorization_token } }
+shown! { struct PublishNamespaceUpdate { request_id, hops, cost, authorization_token } }
+shown! { struct SubscribeNamespace { authorization_token, request_id, namespace, hidden } }
+shown! { struct Namespace { suffix, route } }
+shown! { struct SubscribeTracks { request_id, prefix, forward, group_order, properties_wanted, authorization_token } }
+shown! { struct PublishSkipped { suffix, track_name } }
+shown! { struct GroupHeader { track_alias, group_id, sub_group_id, publisher_priority, flags } }
+shown! { struct GroupFlags { has_extensions, has_subgroup, has_subgroup_object, has_end, has_priority, first_object } }
+shown! { enum FetchSubgroup { Zero, Prior, PriorPlusOne, Explicit(id), Datagram } }
+shown! {
+    enum FetchObject { Object { subgroup, group, object, priority, properties }, EndOfRange { reason, group, object }, EndOfGroup { track } }
+}
+shown! { enum DatagramBody { Payload(it), Status(it) } }
+shown! { struct DraftDatagram { track_alias, group_id, object_id, publisher_priority, end_of_group, properties, body } }
+
+pub fn script() -> String {
+    let mut log: Log<Here> = Log::empty();
+    small(&mut log);
+    announcing(&mut log);
+    subscribing(&mut log);
+    tracks(&mut log);
+    refusals(&mut log);
+    drafts(&mut log);
+    draft_tracks(&mut log);
+    draft_objects(&mut log);
+    texts(&mut log);
+    whole(&mut log);
+    log.into_text()
+}
+
+/// Writes a message, and reads it again.
+fn both(log: &mut Log<Here>, version: Version, kind: Kind, message: Message) {
+    if let Ok(bytes) = call!(log, write(version, message)) {
+        call!(log, read(version, kind, bytes.as_slice()));
+    }
+}
+
+fn text(it: &str) -> String {
+    String::from(it)
+}
+
+fn node(relay: u64) -> NodeName {
+    NodeName { relay, marked: false }
+}
+
+fn identity() -> Identity {
+    Identity { text: text("9f"), minted: true }
+}
+
+fn small(log: &mut Log<Here>) {
+    let group = Message::Group(Group { subscribe: 7, key: 0x3fff_ffff_ffff_ffff, frame_start: 0 });
+    both(log, Version::Lite05, Kind::Group, group);
+    both(log, Version::Lite07, Kind::Group, Message::Group(Group { subscribe: 7, key: 900, frame_start: 3 }));
+    both(log, Version::Lite03, Kind::Group, Message::Group(Group { subscribe: 7, key: 900, frame_start: 3 }));
+    both(log, Version::Lite02, Kind::Probe, Message::Probe(Probe { bitrate: Some(1_000_000), rtt: Some(20) }));
+    both(log, Version::Lite03, Kind::Probe, Message::Probe(Probe { bitrate: Some(1_000_000), rtt: Some(20) }));
+    both(log, Version::Lite06, Kind::Probe, Message::Probe(Probe { bitrate: None, rtt: Some(20) }));
+    for version in [Version::Lite04, Version::Lite05, Version::Lite07] {
+        let datagram = Datagram { subscribe: 3, sequence: Some(8), timestamp: 90_000, payload: vec![1, 2, 255] };
+        both(log, version, Kind::Datagram, Message::Datagram(datagram));
+    }
+    let error = AuthError { code: 0x10, reason: text("expired \"yesterday\"") };
+    both(log, Version::Lite07, Kind::AuthError, Message::AuthError(error.clone()));
+    both(log, Version::Lite06, Kind::AuthError, Message::AuthError(error.clone()));
+    both(log, Version::Lite07, Kind::Auth, Message::Auth(vec![0, 1, 2]));
+    both(log, Version::Lite07, Kind::AuthReply, Message::AuthReply(AuthReply::Error(error)));
+    let ok = AuthOk { publish: vec![text("demo/me")], subscribe: vec![text("")], expires: Some(60_000) };
+    both(log, Version::Lite07, Kind::AuthReply, Message::AuthReply(AuthReply::Ok(ok)));
+    both(log, Version::Lite07, Kind::Control, Message::Control(ControlType::Datagrams));
+    both(log, Version::Lite07, Kind::Data, Message::Data(DataType::Announce));
+    let client = Client { versions: vec![0xff0dad02, 0xff0dad01], parameters: vec![0] };
+    both(log, Version::Lite02, Kind::Client, Message::Client(client));
+    both(log, Version::Lite02, Kind::Server, Message::Server(Server { version: 0xff0dad02, parameters: vec![0] }));
+    both(log, Version::Lite02, Kind::SessionInfo, Message::SessionInfo(SessionInfo { bitrate: Some(5_000_000) }));
+    both(log, Version::Lite05, Kind::Goaway, Message::Goaway(text("https://example.com/é")));
+    let setup = Setup {
+        probe: ProbeLevel::Report,
+        path: Some(text("/demo?jwt=x")),
+        role: Some(Role::Publisher),
+        cost: Some(3),
+        hop: None,
+        node: Some(node(77)),
+        token: Some(vec![9, 8]),
+        ietf: true,
+        track_resync: true,
+        implementation: Some(text("test/1.0")),
+    };
+    both(log, Version::Lite07, Kind::Setup, Message::Setup(setup));
+    let setup = Setup {
+        probe: ProbeLevel::None,
+        path: None,
+        role: None,
+        cost: None,
+        hop: Some(12),
+        node: None,
+        token: None,
+        ietf: false,
+        track_resync: false,
+        implementation: None,
+    };
+    both(log, Version::Lite06, Kind::Setup, Message::Setup(setup.clone()));
+    both(log, Version::Lite04, Kind::Setup, Message::Setup(setup));
+}
+
+fn claim() -> Claim {
+    Claim { epoch: 4, above: 1, cost: 6, priority: -3, draining: false, unavailable: false, chain: vec![5], marked: false }
+}
+
+fn announcing(log: &mut Log<Here>) {
+    let request = AnnounceRequest { prefix: text("demo"), exclude_hop: 9 };
+    both(log, Version::Lite05, Kind::AnnounceRequest, Message::AnnounceRequest(request.clone()));
+    both(log, Version::Lite06, Kind::AnnounceRequest, Message::AnnounceRequest(request));
+    both(log, Version::Lite02, Kind::AnnounceInit, Message::AnnounceInit(vec![text("a"), text("b/c")]));
+    both(log, Version::Lite06, Kind::AnnounceOk, Message::AnnounceOk(AnnounceOk { origin: 4, active: 2 }));
+    let whole = PathRef { base: 0, keep: 0, rest: text("a/b") };
+    let older: [Announce; 5] = [
+        Announce::Active { suffix: whole.clone(), hops: vec![1, 0, 2], cost: 5 },
+        Announce::Ended { suffix: text("a/b"), hops: vec![1] },
+        Announce::EndedId { id: 3 },
+        Announce::Update { id: 3, hops: vec![1], cost: 1 },
+        Announce::Skipped,
+    ];
+    for announce in older {
+        both(log, Version::Lite04, Kind::Announce, Message::Announce(announce.clone()));
+        both(log, Version::Lite06, Kind::Announce, Message::Announce(announce));
+    }
+    let hop = RouteHop { node: node(6), session: 0 };
+    let last = RouteHop { node: node(7), session: 21 };
+    let offer = Offer { path: vec![hop, last], draining: false, priority: 2, cost: 8, marked: false };
+    let interests = vec![Interest { prefix: text("demo"), hidden: true }, Interest { prefix: text("live"), hidden: false }];
+    let newer: [Announce; 12] = [
+        Announce::Start { suffix: whole, identity: identity(), claim: claim() },
+        Announce::Start { suffix: PathRef { base: 1, keep: 1, rest: text("c") }, identity: identity(), claim: claim() },
+        Announce::Change { id: 0, claim: claim() },
+        Announce::End { id: 0, lost: true },
+        Announce::Synced { prefix: 1 },
+        Announce::Request { more: false, remove: vec![0, 2], add: interests },
+        Announce::Ok,
+        Announce::Route { offer },
+        Announce::RouteEnd { id: 5 },
+        Announce::Dead { hop: last, far: node(6) },
+        Announce::Drain { node: NodeName { relay: 8, marked: true } },
+        Announce::Floor { id: 5, revision: 44 },
+    ];
+    for announce in newer {
+        both(log, Version::Lite07, Kind::Announce, Message::Announce(announce));
+    }
+}
+
+fn range(start: Option<Anchor>, end: Option<Anchor>) -> Range {
+    Range { start, end, priority: 1, order: Order::Descending }
+}
+
+fn subscribing(log: &mut Log<Here>) {
+    let at = Position { group: 40, frame: 2 };
+    let old = Subscribe {
+        id: 2,
+        broadcast: text("demo/me"),
+        identity: None,
+        node: None,
+        track: text("video"),
+        priority: 1,
+        max_delay: Some(500),
+        ranges: vec![range(Some(Anchor::Absolute(Position { group: 40, frame: 0 })), None)],
+        order: Order::Descending,
+        meta: false,
+    };
+    both(log, Version::Lite03, Kind::Subscribe, Message::Subscribe(old.clone()));
+    both(log, Version::Lite06, Kind::Subscribe, Message::Subscribe(old));
+    let ranges = vec![
+        range(Some(Anchor::Live { min: Some(100), max: Some(2_000) }), None),
+        range(Some(Anchor::Joined { at, max: None }), Some(Anchor::Time(90_000))),
+        range(None, Some(Anchor::Absolute(at))),
+    ];
+    let new = Subscribe {
+        id: 2,
+        broadcast: text("demo/me"),
+        identity: Some(identity()),
+        node: Some(node(7)),
+        track: text("video"),
+        priority: 1,
+        max_delay: None,
+        ranges: ranges.clone(),
+        order: Order::Ascending,
+        meta: true,
+    };
+    both(log, Version::Lite07, Kind::Subscribe, Message::Subscribe(new.clone()));
+    both(log, Version::Lite06, Kind::Subscribe, Message::Subscribe(new));
+    let update = SubscribeUpdate {
+        wanted_group: None,
+        priority: -1,
+        max_delay: Some(700),
+        ranges: RangeEdit::Replace(vec![range(None, None)]),
+        order: Order::Descending,
+    };
+    both(log, Version::Lite06, Kind::SubscribeUpdate, Message::SubscribeUpdate(update));
+    let retune = Retune { id: 0, policy: Policy { priority: 9, order: Order::Ascending }, max: Some(1) };
+    let update = SubscribeUpdate {
+        wanted_group: Some(41),
+        priority: -1,
+        max_delay: None,
+        ranges: RangeEdit::Edit { remove: vec![1], add: ranges, retune: vec![retune] },
+        order: Order::Ascending,
+    };
+    both(log, Version::Lite07, Kind::SubscribeUpdate, Message::SubscribeUpdate(update));
+    let ok = SubscribeOk { priority: 1, max_delay: 500, start_group: Some(4), end_group: None };
+    both(log, Version::Lite02, Kind::SubscribeResponse, Message::SubscribeResponse(SubscribeResponse::Ok(ok)));
+    both(log, Version::Lite04, Kind::SubscribeResponse, Message::SubscribeResponse(SubscribeResponse::Ok(ok)));
+    let groups = Groups { start: 5, end: 9 };
+    let largest = Edge::Largest(Largest { position: at, ended: true });
+    let responses: [SubscribeResponse; 6] = [
+        SubscribeResponse::Start(SubscribeStart { id: 0, start: Some(40), largest }),
+        SubscribeResponse::Start(SubscribeStart { id: 0, start: Some(40), largest: Edge::Unknown }),
+        SubscribeResponse::End(SubscribeEnd { group: 50 }),
+        SubscribeResponse::Drop(SubscribeDrop { groups }),
+        SubscribeResponse::Skip(SubscribeSkip { groups }),
+        SubscribeResponse::Old(SubscribeOld { groups, max_age: 250 }),
+    ];
+    for response in responses {
+        both(log, Version::Lite06, Kind::SubscribeResponse, Message::SubscribeResponse(response.clone()));
+        both(log, Version::Lite07, Kind::SubscribeResponse, Message::SubscribeResponse(response));
+    }
+}
+
+fn track_info() -> TrackInfo {
+    TrackInfo {
+        refresh: Refresh { ratio: Some(4), interval: Some(1_000) },
+        priority: 5,
+        max_age: Some(10_000),
+        timescale: Some(90_000),
+        compression: Compression::Deflate,
+    }
+}
+
+fn tracks(log: &mut Log<Here>) {
+    let fetch = Fetch {
+        broadcast: text("demo/me"),
+        track: text("video"),
+        priority: 0,
+        group: 12,
+        start_frame: 1,
+        end_frame: Some(4),
+    };
+    both(log, Version::Lite05, Kind::Fetch, Message::Fetch(fetch.clone()));
+    both(log, Version::Lite06, Kind::Fetch, Message::Fetch(fetch));
+    let track = Track { broadcast: text("demo/me"), identity: Some(identity()), node: None, track: text("audio") };
+    both(log, Version::Lite07, Kind::Track, Message::Track(track.clone()));
+    both(log, Version::Lite05, Kind::Track, Message::Track(track));
+    both(log, Version::Lite07, Kind::TrackInfo, Message::TrackInfo(track_info()));
+    both(log, Version::Lite06, Kind::TrackInfo, Message::TrackInfo(track_info()));
+    let mut plain = track_info();
+    plain.compression = Compression::None;
+    both(log, Version::Lite05, Kind::TrackInfo, Message::TrackInfo(plain));
+    both(log, Version::Lite07, Kind::TrackProperties, Message::TrackProperties(None));
+    let values = vec![Property { id: 0x100, value: Value::Int(5) }, Property { id: 0x101, value: Value::Bytes(vec![7]) }];
+    let properties = TrackProperties { draft: Draft::Draft22, values };
+    both(log, Version::Lite07, Kind::TrackProperties, Message::TrackProperties(Some(properties)));
+    let list = Tracks { broadcast: text("demo/me"), identity: None, node: Some(node(3)) };
+    both(log, Version::Lite07, Kind::Tracks, Message::Tracks(list));
+    let info = DatagramsInfo { priority: 3, timescale: Some(1_000) };
+    let events: [TracksEvent; 6] = [
+        TracksEvent::Added { name: text("video"), info: Listed::Groups(track_info()) },
+        TracksEvent::Added { name: text("pose"), info: Listed::Datagrams(info) },
+        TracksEvent::Removed { kind: TrackKind::Groups, name: text("video") },
+        TracksEvent::Finished { kind: TrackKind::Datagrams, name: text("pose") },
+        TracksEvent::Synced,
+        TracksEvent::Incomplete,
+    ];
+    for event in events {
+        both(log, Version::Lite07, Kind::TracksEvent, Message::TracksEvent(event));
+    }
+    let datagrams =
+        Datagrams { id: 6, broadcast: text("demo/me"), identity: None, node: None, track: text("pose"), priority: -128 };
+    both(log, Version::Lite07, Kind::Datagrams, Message::Datagrams(datagrams));
+    both(log, Version::Lite07, Kind::DatagramsUpdate, Message::DatagramsUpdate(DatagramsUpdate { priority: 127 }));
+    both(log, Version::Lite07, Kind::DatagramsInfo, Message::DatagramsInfo(info));
+}
+
+/// What can't be read or written.
+fn refusals(log: &mut Log<Here>) {
+    for kind in [Kind::Group, Kind::Datagram, Kind::Subscribe, Kind::Announce, Kind::Control] {
+        call!(log, read(Version::Lite07, kind, &[]));
+        call!(log, read(Version::Lite07, kind, &[0xff, 0xff]));
+        call!(log, read(Version::Lite07, kind, &[2, 1, 1]));
+    }
+    call!(log, read(Version::Lite06, Kind::Group, &[0xc0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]));
+    both(log, Version::Lite02, Kind::AnnounceInit, Message::AnnounceInit(vec![text("a//b")]));
+    both(log, Version::Lite07, Kind::Announce, Message::Announce(Announce::Drain { node: node(0) }));
+    let nobody = Identity { text: text(""), minted: false };
+    let track = Track { broadcast: text("demo"), identity: Some(nobody), node: None, track: text("audio") };
+    both(log, Version::Lite07, Kind::Track, Message::Track(track));
+    let info = DatagramsInfo { priority: 3, timescale: Some(0) };
+    both(log, Version::Lite07, Kind::DatagramsInfo, Message::DatagramsInfo(info));
+}
+
+const DRAFTS: [Draft; 4] = [Draft::Draft18, Draft::Draft20, Draft::Draft22, Draft::Draft23];
+
+/// Writes a message for the oldest draft and the newest, and reads it again.
+fn all(log: &mut Log<Here>, kind: DraftKind, message: DraftMessage) {
+    for draft in [Draft::Draft18, Draft::Draft23] {
+        if let Ok(bytes) = call!(log, write_draft(draft, message.clone())) {
+            let cluster = has_route(&message);
+            call!(log, read_draft(draft, kind, cluster, bytes.as_slice()));
+            if cluster {
+                call!(log, read_draft(draft, kind, false, bytes.as_slice()));
+            }
+        }
+    }
+}
+
+/// Only a session with the MoQ Cluster extension has such a message.
+fn has_route(message: &DraftMessage) -> bool {
+    match message {
+        DraftMessage::PublishNamespace(it) => it.route.is_some(),
+        DraftMessage::Namespace(it) => it.route.is_some(),
+        _ => false,
+    }
+}
+
+fn token() -> Option<Token> {
+    Some(Token { kind: 0, value: vec![1, 2, 3] })
+}
+
+fn drafts(log: &mut Log<Here>) {
+    let controls: [DraftKind; 21] = [
+        DraftKind::Setup, DraftKind::Goaway, DraftKind::RequestOk, DraftKind::RequestError, DraftKind::Subscribe, DraftKind::SubscribeOk,
+        DraftKind::SubscribeUpdate, DraftKind::Publish, DraftKind::PublishOk, DraftKind::PublishDone, DraftKind::Fetch,
+        DraftKind::FetchOk, DraftKind::TrackStatus, DraftKind::TrackStatusOk, DraftKind::PublishNamespace,
+        DraftKind::PublishNamespaceUpdate, DraftKind::SubscribeNamespace, DraftKind::Namespace, DraftKind::NamespaceDone,
+        DraftKind::SubscribeTracks, DraftKind::PublishSkipped,
+    ];
+    for kind in controls {
+        call!(log, message_id(Draft::Draft18, kind));
+        call!(log, message_id(Draft::Draft23, kind));
+    }
+    for draft in DRAFTS {
+        call!(log, read_draft(draft, DraftKind::Goaway, false, &[]));
+        call!(log, read_draft(draft, DraftKind::Datagram, false, &[0]));
+        call!(log, read_draft(draft, DraftKind::RequestOk, false, &[0, 1, 0]));
+    }
+    let options = vec![Property { id: 1, value: Value::Bytes(vec![b'/', b'a']) }, Property { id: 4, value: Value::Int(0) }];
+    all(log, DraftKind::Setup, DraftMessage::Setup(options));
+    let goaway = DraftGoaway { uri: text("https://example.com"), timeout: 5_000, request_id: Some(6) };
+    all(log, DraftKind::Goaway, DraftMessage::Goaway(goaway));
+    let ok = RequestOk { active: Some(3), largest: Some(Location { group: 9, object: 1 }) };
+    all(log, DraftKind::RequestOk, DraftMessage::RequestOk(ok));
+    let error = RequestError { error_code: 0x10, reason_phrase: text("no such track"), retry_interval: 0 };
+    all(log, DraftKind::RequestError, DraftMessage::RequestError(error));
+    let route = Some(Route { hops: vec![3, 0, 4], cost: 2 });
+    let publish =
+        PublishNamespace { request_id: 2, track_namespace: text("demo/me"), route: route.clone(), authorization_token: token() };
+    all(log, DraftKind::PublishNamespace, DraftMessage::PublishNamespace(publish));
+    let update = PublishNamespaceUpdate { request_id: 4, hops: Some(vec![3]), cost: Some(1), authorization_token: None };
+    all(log, DraftKind::PublishNamespaceUpdate, DraftMessage::PublishNamespaceUpdate(update));
+    let subscribe =
+        SubscribeNamespace { authorization_token: token(), request_id: 6, namespace: text("demo"), hidden: true };
+    all(log, DraftKind::SubscribeNamespace, DraftMessage::SubscribeNamespace(subscribe));
+    all(log, DraftKind::Namespace, DraftMessage::Namespace(Namespace { suffix: text("me"), route }));
+    all(log, DraftKind::Namespace, DraftMessage::Namespace(Namespace { suffix: text("me"), route: None }));
+    all(log, DraftKind::NamespaceDone, DraftMessage::NamespaceDone(text("me")));
+}
+
+fn properties() -> DraftProperties {
+    DraftProperties {
+        max_cache_duration: Some(30_000),
+        timescale: Some(90_000),
+        priority: Some(3),
+        group_order: Some(GroupOrder::Descending),
+        dynamic_groups: true,
+        compress: false,
+        unknown: vec![Property { id: 0x100, value: Value::Int(5) }],
+    }
+}
+
+fn draft_tracks(log: &mut Log<Here>) {
+    let start = Location { group: 4, object: 0 };
+    let filter = Filter::Absolute { start, end: Some(EndLocation { group: 9, object: None }) };
+    let fill = Fill { group_order: None, filter: Some(Filter::Relative(2)), range_filters: false };
+    let mut subscribe = DraftSubscribe {
+        request_id: 8,
+        track_namespace: text("demo/me"),
+        track_name: text("video"),
+        subscriber_priority: 100,
+        group_order: GroupOrder::Descending,
+        filter: Filter::NextObject,
+        fill: None,
+        properties_wanted: true,
+        forward: true,
+        rendezvous: false,
+        range_filters: false,
+        authorization_token: token(),
+        new_group: Some(5),
+    };
+    all(log, DraftKind::Subscribe, DraftMessage::Subscribe(subscribe.clone()));
+    subscribe.filter = filter;
+    subscribe.fill = Some(fill);
+    subscribe.properties_wanted = false;
+    subscribe.forward = false;
+    all(log, DraftKind::Subscribe, DraftMessage::Subscribe(subscribe));
+    let ok = DraftSubscribeOk { track_alias: 1, largest: Some(start), properties: properties() };
+    all(log, DraftKind::SubscribeOk, DraftMessage::SubscribeOk(ok));
+    let update = DraftSubscribeUpdate {
+        request_id: 10,
+        subscriber_priority: Some(1),
+        forward: Some(false),
+        filter: None,
+        authorization_token: None,
+        new_group: None,
+        fill: None,
+    };
+    all(log, DraftKind::SubscribeUpdate, DraftMessage::SubscribeUpdate(update));
+    let publish = Publish {
+        authorization_token: None,
+        request_id: 12,
+        track_namespace: text("demo/me"),
+        track_name: text("video"),
+        track_alias: 2,
+        largest_location: Some(start),
+        forward: true,
+        properties: properties(),
+        subscriber_priority: None,
+        group_order: None,
+        filter: None,
+    };
+    all(log, DraftKind::Publish, DraftMessage::Publish(publish));
+    let ok = PublishOk { forward: true, subscriber_priority: Some(9), group_order: None, filter: None, new_group: None };
+    all(log, DraftKind::PublishOk, DraftMessage::PublishOk(ok));
+    let done = PublishDone { status_code: 2, stream_count: 14, reason_phrase: text("ended") };
+    all(log, DraftKind::PublishDone, DraftMessage::PublishDone(done));
+    let whole = FetchType::Standalone {
+        namespace: text("demo/me"),
+        track: text("video"),
+        start,
+        end: Location { group: 6, object: 0 },
+    };
+    let types: [FetchType; 4] = [
+        whole,
+        FetchType::RelativeJoining { subscriber_request_id: 8, group_offset: 2 },
+        FetchType::AbsoluteJoining { subscriber_request_id: 8, group_id: 3 },
+        FetchType::Filtered { namespace: text("demo/me"), track: text("video"), filter },
+    ];
+    for fetch_type in types {
+        let fetch = DraftFetch {
+            authorization_token: None,
+            request_id: 14,
+            subscriber_priority: 128,
+            group_order: GroupOrder::Ascending,
+            fetch_type,
+            range_filters: false,
+            fill_timeout: false,
+            properties_wanted: true,
+        };
+        all(log, DraftKind::Fetch, DraftMessage::Fetch(fetch));
+    }
+    let ok = FetchOk { end_of_track: false, end_location: start, largest: None, properties: properties() };
+    all(log, DraftKind::FetchOk, DraftMessage::FetchOk(ok));
+    let status = TrackStatus {
+        authorization_token: None,
+        request_id: 16,
+        track_namespace: text("demo/me"),
+        track_name: text("video"),
+        properties_wanted: true,
+    };
+    all(log, DraftKind::TrackStatus, DraftMessage::TrackStatus(status));
+    let ok = TrackStatusOk { largest: Some(start), properties: properties() };
+    all(log, DraftKind::TrackStatusOk, DraftMessage::TrackStatusOk(ok));
+    let tracks = SubscribeTracks {
+        request_id: 18,
+        prefix: text("demo"),
+        forward: false,
+        group_order: Some(GroupOrder::Ascending),
+        properties_wanted: true,
+        authorization_token: None,
+    };
+    all(log, DraftKind::SubscribeTracks, DraftMessage::SubscribeTracks(tracks));
+    let skipped = PublishSkipped { suffix: text("me"), track_name: text("audio") };
+    all(log, DraftKind::PublishSkipped, DraftMessage::PublishSkipped(skipped));
+}
+
+fn draft_objects(log: &mut Log<Here>) {
+    let flags = GroupFlags {
+        has_extensions: true,
+        has_subgroup: true,
+        has_subgroup_object: false,
+        has_end: true,
+        has_priority: true,
+        first_object: false,
+    };
+    let header = GroupHeader { track_alias: 1, group_id: 300, sub_group_id: 2, publisher_priority: 7, flags };
+    all(log, DraftKind::GroupHeader, DraftMessage::GroupHeader(header));
+    all(log, DraftKind::FetchHeader, DraftMessage::FetchHeader(14));
+    let object = FetchObject::Object {
+        subgroup: FetchSubgroup::Explicit(2),
+        group: Some(4),
+        object: Some(0),
+        priority: Some(8),
+        properties: Some(vec![2, 5]),
+    };
+    let later =
+        FetchObject::Object { subgroup: FetchSubgroup::Prior, group: None, object: None, priority: None, properties: None };
+    let objects: [FetchObject; 4] =
+        [object, later, FetchObject::EndOfRange { reason: 0x8c, group: 5, object: 1 }, FetchObject::EndOfGroup { track: true }];
+    for object in objects {
+        all(log, DraftKind::FetchObject, DraftMessage::FetchObject(object));
+    }
+    let datagram = DraftDatagram {
+        track_alias: 1,
+        group_id: 5,
+        object_id: Some(2),
+        publisher_priority: Some(4),
+        end_of_group: true,
+        properties: Some(vec![2, 5]),
+        body: DatagramBody::Payload(vec![1, 2, 3]),
+    };
+    all(log, DraftKind::Datagram, DraftMessage::Datagram(datagram));
+    let datagram = DraftDatagram {
+        track_alias: 1,
+        group_id: 5,
+        object_id: None,
+        publisher_priority: None,
+        end_of_group: false,
+        properties: None,
+        body: DatagramBody::Status(3),
+    };
+    all(log, DraftKind::Datagram, DraftMessage::Datagram(datagram));
+}
+
+fn texts(log: &mut Log<Here>) {
+    for path in ["", "a/b", "/a", "a//b", "a\\/b", "a\\b"] {
+        call!(log, check_path(path));
+    }
+    call!(log, join_paths("a", "b/c"));
+    call!(log, join_paths("", "b"));
+    call!(log, join_paths("a", "b/"));
+    call!(log, strip_prefix("a/bc", "a"));
+    call!(log, strip_prefix("a/bc", "a/b"));
+    call!(log, strip_prefix("a/bc", ""));
+    call!(log, resolve_path("a/b/c", "../d"));
+    call!(log, resolve_path("a", "../../b"));
+    call!(log, resolve_path("a", "b/"));
+    call!(log, relative_path("a/d", "a/b/c"));
+    call!(log, relative_path("a", "a"));
+    call!(log, relative_path("a/..", "a"));
+}
+
+fn decoded(log: &mut Log<Here>, it: Option<Decoded>) {
+    if let Some(it) = it {
+        call!(log, Decoded::consumed(log.object("decoded", &it)));
+        call!(log, Decoded::written(log.object("decoded", &it)));
+        log.drops("decoded");
+    }
+}
+
+fn traced(log: &mut Log<Here>, it: Trace) {
+    call!(log, Trace::bytes(log.object("trace", &it)));
+    log.drops("trace");
+}
+
+macro_rules! trace {
+    ($log:ident: $($name:ident)+) => {$(
+        $log.gives("trace");
+        let it = call!($log, $name(&[1, 9, 40, 3, 7, 22, 5, 0, 12, 31, 2, 18, 4]));
+        traced($log, it);
+    )+};
+}
+
+/// Whole messages, and the scripts.
+fn whole(log: &mut Log<Here>) {
+    log.gives("decoded");
+    let it = call!(log, lite(7, 13, &[3, 7, 8, 0, 9]));
+    decoded(log, it);
+    call!(log, lite(9, 13, &[3, 7, 8, 0]));
+    call!(log, lite(7, 13, &[3, 7]));
+    log.gives("decoded");
+    let it = call!(log, ietf(22, 3, &[7, 1]));
+    decoded(log, it);
+    call!(log, ietf(19, 3, &[7]));
+    log.gives("trace");
+    if let Some(it) = call!(log, announces(6, &[1, 4, 2, 1, 97, 0, 0])) {
+        traced(log, it);
+    }
+    call!(log, announces(0, &[]));
+    call!(log, ledger_flow(0, 20));
+    call!(log, ledger_flow(100, 250));
+    trace!(log: clock ledger paths times codes objects options ranges requests adverts sessions);
+}

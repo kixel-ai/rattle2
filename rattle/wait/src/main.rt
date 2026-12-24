@@ -3,7 +3,6 @@
 //!
 //! There is no `#![targets(..)]`, so each goal also holds for a 32-bit `usize`.
 
-pub mod history;
 pub mod state;
 pub mod ticket;
 pub mod table;

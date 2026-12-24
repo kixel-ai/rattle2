@@ -1,3 +1,5 @@
+deps = ["record"]
+
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
 # What safe Rust can call.
@@ -44,6 +46,32 @@ exports = [
 # What Rattle's interpreter runs, for the tests to compare.
 interpreted = ["slab::cases::cache_cases", "slab::cases::store_cases"]
 
+# It prints a line for each call in `mir/calls.txt`.
+calls = "slab::recorded"
+
 # The packages by hand around it, and where they are tested.
 [rs.wrappers]
 rattle-slab = ["host", "asan", "wasm32", "armv7"]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "slab"
+name = "slab"
+pairs = [
+  [
+    "small_slab[*]",
+    "small_moq[*]",
+  ],
+  [
+    "stream_slab[*]",
+    "stream_moq_unsafe[*]",
+  ],
+]
+
+# What it is a port of.
+[oracle.files."moq.cache"]
+"rs/moq-net/src/model/cache.rs" = "2982e825d946f3b91a304397043eacebd4566958"
+"rs/moq-net/src/model/cache/accounting.rs" = "69201fd52d67d7b0bb8be3b906019851578096e7"
+"rs/moq-net/src/model/frame/safe.rs" = "7a2dfd4dda300356a5bca605d2c02b9da54308e5"
+"rs/moq-net/src/model/frame/segment.rs" = "114de209c596dec6e217e7580bd5d1375b4e3ba2"
+"rs/moq-net/src/model/track/state.rs" = "dbd05de0388dbd248c7e8dd3a66f25943b0a0d66"

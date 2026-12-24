@@ -44,6 +44,7 @@ pub fn library(name: &str) -> Crate {
         files: files.into(),
         below: Vec::new(),
         is_foreign: false,
+        of_program: BTreeSet::new(),
     }
 }
 
@@ -76,6 +77,8 @@ pub fn tools() -> Tools {
             "/ours/mirtext/src/main.rt",
             "/ours/interpret/src/main.rt",
         ]),
+        joining: named(&["/ours/steps.py", "/ours/corpus/join/main.rs"]),
+        marking: named(&["/ours/steps.py", "/ours/lines/make.py"]),
     }
 }
 
@@ -94,6 +97,7 @@ pub fn printing() -> Printing {
             shown: Vec::new(),
             exports: list("a::f"),
             interpreted: list("a::f_cases"),
+            calls: None,
         },
         cases: file("cases"),
     }

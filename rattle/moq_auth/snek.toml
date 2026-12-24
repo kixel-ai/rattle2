@@ -1,4 +1,4 @@
-deps = ["kio", "paths", "kixel_net"]
+deps = ["kio", "paths", "kixel_net", "record"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
@@ -62,3 +62,30 @@ interpreted = [
   "moq_auth::lease_cases",
   "moq_auth::leaf::leaf_cases",
 ]
+
+# It prints a line for each call in `mir/calls.txt`.
+calls = "moq_auth::recorded"
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/auth"
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/auth"
+checkout = "moq.auth"
+answers = "moq.txt"
+count = 4000000
+
+[oracle.files."moq.auth"]
+"rs/moq-auth/src/access.rs" = "77e98eccccb010a6e2c208c634a158a5c117b6f2"
+"rs/moq-auth/src/claims.rs" = "78bc49f8f6c3d60086b8ccfe4d3b40d9f814712f"
+"rs/moq-auth/src/error.rs" = "0af3c207d40dfdc81380bcc1db3c96aabc090cfa"
+"rs/moq-auth/src/grant.rs" = "3010b901826c23b74b3c761ee884bcc27cb47f5f"
+"rs/moq-auth/src/lease.rs" = "fe606738193989e059c051622244fa641ab56486"
+"rs/moq-auth/src/path.rs" = "92cb621fe434d5e04eecf04ba84eb300a5c5d177"
+"rs/moq-auth/src/rate.rs" = "992c434e86f92f6e51296d798ec5f8b4f38a9aed"
+"rs/moq-auth/src/refusal.rs" = "f52cda696f421b34abb5f90479c840fd23f8d1a3"
+"rs/moq-auth/src/tier.rs" = "243c3d4873a591ef743922fd168aab47d508b81d"
+"rs/moq-auth/src/token_id.rs" = "623b67e581d42bd6fa253ae72046e4b4f6f95125"
+"rs/moq-auth/src/wire.rs" = "b6a885cf04be4e9158f0247093f77b90f8749fc2"

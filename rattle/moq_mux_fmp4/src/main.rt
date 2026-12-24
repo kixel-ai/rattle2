@@ -1,0 +1,53 @@
+//! The fMP4 writer of moq-mux that needs no IO, for Rust to call: `mux_timing`, `mux_cut` and `mux_write` behind plain types.
+//!
+//! Everything here is total: no frame makes it panic, overflow, read out of bounds or run forever.
+
+#![total]
+#![never_panics]
+
+pub mod cases;
+pub mod heads;
+pub mod streams;
+pub mod writer;
+
+/// Folds bytes into a hash.
+fn mix(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 1;
+    for it in bytes {
+        hash = hash.wrapping_mul(31).wrapping_add(*it as u64);
+    }
+    hash
+}
+
+pub fn write_cases(bytes: &[u8]) -> u64 {
+    mix(cases::write(bytes).as_slice())
+}
+
+pub fn segment_cases(bytes: &[u8]) -> u64 {
+    mix(cases::segment(bytes).as_slice())
+}
+
+pub fn remux_cases(bytes: &[u8]) -> u64 {
+    mix(cases::remux(bytes).as_slice())
+}
+
+pub fn scale_cases(bytes: &[u8]) -> u64 {
+    mix(cases::scale(bytes).as_slice())
+}
+
+pub fn init_cases(bytes: &[u8]) -> u64 {
+    mix(cases::init(bytes).as_slice())
+}
+
+pub fn pass_cases(bytes: &[u8]) -> u64 {
+    mix(cases::pass(bytes).as_slice())
+}
+
+pub fn stream_cases(bytes: &[u8]) -> u64 {
+    mix(cases::stream(bytes).as_slice())
+}
+
+fn main() -> u8 {
+    let bytes = [1, 0, 0, 5, 1, 1, 0, 4, 1, 4, 3, 1, 2, 3];
+    if write_cases(&bytes) ^ segment_cases(&bytes) ^ remux_cases(&bytes) ^ scale_cases(&bytes) ^ init_cases(&bytes) ^ pass_cases(&bytes) ^ stream_cases(&bytes) == 0 { 1 } else { 0 }
+}

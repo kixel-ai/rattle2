@@ -1,0 +1,9 @@
+deps = [
+  "kio",
+  "kixel_net",
+  "moq_coding",
+  "moq_lite",
+  "session_parts",
+  "session_tracks",
+  "track_parts",
+]

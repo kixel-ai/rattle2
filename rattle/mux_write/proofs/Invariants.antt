@@ -1,0 +1,35 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌-◌, ◌^◌
+from RattleGenerated.Prelude use [], ◌++◌, ◌∷◌, ◌≡◌, ◌||◌
+from Rattle.moq_mux_core.specs.Written use any, entries, has_duration, is_moved, total_size
+from Rattle.moq_mux_core.types use written-Entry as Entry
+from Rattle.mux_write.crate.given use emit-entries-given, emit-fields-given, frames-resolve-given, frames-total_size-given
+from Rattle.mux_write.specs use Resolved, of
+from std.List use List
+
+abbrev pub emit-fields {𝓁} : emit-fields-given {𝓁, _}
+emit-fields = record {
+  samples = λ now. (any has_duration now.args.samples.now ≡ now.durations || any has_duration now.samples-iterator)
+      × (any is_moved now.args.samples.now ≡ now.compositions || any is_moved now.samples-iterator);
+}
+
+abbrev pub emit-entries {𝓁} : emit-entries-given {𝓁, _}
+emit-entries = record {
+  samples = λ now. now.args.out.old ++ entries (of now.args.has) now.args.samples.now
+      ≡ now.out.old ++ entries (of now.args.has) now.samples-iterator;
+}
+
+abbrev pub frames-total_size {𝓁} : frames-total_size-given {𝓁, _}
+frames-total_size = record {
+  samples = λ now. min (now.total + total_size now.samples-iterator) (2 ^ 64 - 1) ≡ min (total_size now.args.samples.now) (2 ^ 64 - 1);
+}
+
+abbrev pub frames-resolve {𝓁} : frames-resolve-given {𝓁, _}
+frames-resolve = record {
+  frames = λ now. (rest : List Entry) (end : ℕ)
+      → Resolved now.args.timescale.units now.args.is_video now.at now.frames-iterator rest end
+      → Resolved now.args.timescale.units now.args.is_video now.args.base now.args.frames.now (now.samples ++ rest) end;
+}

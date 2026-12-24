@@ -1,4 +1,4 @@
-deps = ["kio", "kixel_net", "moq_coding", "moq_ietf", "moq_lite"]
+deps = ["kio", "kixel_net", "moq_coding", "moq_ietf", "moq_lite", "record"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
@@ -8,8 +8,17 @@ exports = [
   "moq_wire::ietf",
   "moq_wire::messages::read",
   "moq_wire::messages::write",
+  "moq_wire::drafts::read_draft",
+  "moq_wire::drafts::write_draft",
+  "moq_wire::drafts::message_id",
+  "moq_wire::path::check_path",
+  "moq_wire::path::join_paths",
+  "moq_wire::path::strip_prefix",
+  "moq_wire::path::resolve_path",
+  "moq_wire::path::relative_path",
   "moq_wire::clock",
   "moq_wire::ledger",
+  "moq_wire::ledger_flow",
   "moq_wire::paths",
   "moq_wire::times",
   "moq_wire::codes",
@@ -60,3 +69,31 @@ interpreted = [
   "moq_wire::announces_cases",
   "moq_wire::leaf::leaf_cases",
 ]
+
+# It prints a line for each call in `mir/calls.txt`.
+calls = "moq_wire::recorded"
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/wire"
+
+[[rs.benches]]
+package = "parity/wire"
+name = "wire"
+pairs = [
+  [
+    "read_and_write[*/port]",
+    "read_and_write[*/moq]",
+  ],
+  [
+    "ledger_flow[*/port]",
+    "ledger_flow[*/moq]",
+  ],
+]
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/wire"
+checkout = "moq.wire"
+answers = "moq.txt"
+count = 4000000

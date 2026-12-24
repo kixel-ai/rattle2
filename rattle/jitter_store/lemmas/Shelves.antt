@@ -1,0 +1,179 @@
+-- What a change of one queue does to all of them.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.jitter_store.specs use Keeps, Leaves, Places, Pops, Takes, Within, arrived, entries, entry, front, front_at, lane, only, held_frames, line, queued, spent, stock, waiting, waits, weigh
+from Rattle.jitter_store.specs.Lemmas.Within use spent_append, weigh_append, within_append, within_front, within_refl
+from Rattle.jitter_store.types use queue-Arrival as Arrival, queue-Frame as Frame, queue-Queue as Queue, shelf-Shelf as Shelf
+from Rattle.core.specs.Lemmas.Auto use auto
+from RattleGenerated.Prelude use cond, eqb, false, length, true, ◌≢◌, ℤ
+from native.List use get_elem?, set
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {A : Type 0} where
+  pub same_or_not : (i k : ℕ) → (i ≡ k) ⊎ ((i ≢ k) × (eqb i k ≡ false))
+  same_or_not i k = let cases : (i < k) ⊎ (i ≡ k) ⊎ (k < i) = omega in elim cases [
+    | inl it ↦ inr ((λ same. absurd (omega (it, same))), grind auto)
+    | inr (inl it) ↦ inl it
+    | inr (inr it) ↦ inr ((λ same. absurd (omega (it, same))), grind auto)
+  ]
+
+  pub lane_at : (all : List (Queue A)) (i : ℕ) (it : Queue A) → get_elem? all i ≡ some it → (lane all i ≡ entries it.frames) × (front_at all i ≡ front it.frames)
+  lane_at [] _ _ at = absurd (grind_qf only (at))
+  lane_at (x ∷ _) zero it at = let head : x ≡ it = grind_qf only (at) in (ap (λ q. entries q.frames) head, ap (λ q. front q.frames) head)
+  lane_at (_ ∷ all) (suc i) it at = lane_at all i it at
+
+  pub lane_past : (all : List (Queue A)) (i : ℕ) → get_elem? all i ≡ none → (lane all i ≡ []) × (front_at all i ≡ none)
+  lane_past [] _ _ = (refl, refl)
+  lane_past (_ ∷ _) zero at = absurd (grind_qf only (at))
+  lane_past (_ ∷ all) (suc i) at = lane_past all i at
+
+  pub lane_other : (all : List (Queue A)) (i k : ℕ) (now : Queue A) → i ≢ k → (lane (set all i now) k ≡ lane all k) × (front_at (set all i now) k ≡ front_at all k)
+  lane_other [] _ _ _ _ = (refl, refl)
+  lane_other (_ ∷ _) zero zero _ other = absurd (other refl)
+  lane_other (_ ∷ _) zero (suc _) _ _ = (refl, refl)
+  lane_other (_ ∷ _) (suc _) zero _ _ = (refl, refl)
+  lane_other (_ ∷ all) (suc i) (suc k) now other = lane_other all i k now (λ same. other (ap suc same))
+
+  pub lane_same : (all : List (Queue A)) (i : ℕ) (was now : Queue A) → get_elem? all i ≡ some was → (lane (set all i now) i ≡ entries now.frames) × (front_at (set all i now) i ≡ front now.frames)
+  lane_same [] _ _ _ at = absurd (grind_qf only (at))
+  lane_same (_ ∷ _) zero _ _ _ = (refl, refl)
+  lane_same (_ ∷ all) (suc i) was now at = lane_same all i was now at
+
+  pub queued_set : (w : A → ℕ) (all : List (Queue A)) (i : ℕ) (was now : Queue A) → get_elem? all i ≡ some was
+      → queued w (set all i now) + weigh w (entries was.frames) ≡ queued w all + weigh w (entries now.frames)
+  queued_set _ [] _ _ _ at = absurd (grind_qf only (at))
+  queued_set w (x ∷ all) zero was now at =
+      let head : x ≡ was = grind_qf only (at) in
+      let same = ap (λ (q : Queue A). weigh w (entries q.frames)) head in omega
+  queued_set w (x ∷ all) (suc i) was now at = let more = queued_set w all i was now at in omega
+
+  pub length_set : (all : List (Queue A)) (i : ℕ) (now : Queue A) → length (set all i now) ≡ length all
+  length_set [] _ _ = refl
+  length_set (_ ∷ _) zero _ = refl
+  length_set (_ ∷ all) (suc i) now = ap suc (length_set all i now)
+
+  -- An empty queue at the end is as good as none.
+  pub lane_more : (all : List (Queue A)) (k : ℕ) (more : Queue A) → more.frames ≡ [] → lane (all ++ [ more ]) k ≡ lane all k
+  lane_more [] zero _ empty = ap entries empty
+  lane_more [] (suc _) _ _ = refl
+  lane_more (_ ∷ _) zero _ _ = refl
+  lane_more (_ ∷ all) (suc k) more empty = lane_more all k more empty
+
+  pub queued_more : (w : A → ℕ) (all : List (Queue A)) (more : Queue A) → more.frames ≡ [] → queued w (all ++ [ more ]) ≡ queued w all
+  queued_more w [] more empty = let none = ap (λ l. weigh w (entries l)) empty in omega
+  queued_more w (_ ∷ all) more empty = let same = queued_more w all more empty in omega
+
+  pub waits_append : (k : ℕ) (a b : List (Arrival A)) → waits k (a ++ b) ≡ waits k a ++ waits k b
+  waits_append _ [] _ = refl
+  waits_append k (x ∷ a) b = ap (λ l. only k x ++ l) (waits_append k a b) ∙ sym (append_assoc (only k x) (waits k a) (waits k b))
+
+  pub waiting_append : (w : A → ℕ) (a b : List (Arrival A)) → waiting w (a ++ b) ≡ waiting w a + waiting w b
+  waiting_append _ [] _ = omega
+  waiting_append w (x ∷ a) b = let more = waiting_append w a b in omega
+
+  pub only_same : (it : Arrival A) → only it.track it ≡ [ arrived it ]
+  only_same it = grind auto
+
+  pub only_other : (k : ℕ) (it : Arrival A) → eqb it.track k ≡ false → only k it ≡ []
+  only_other k it other = ap (λ b. cond b [ arrived it ] []) other
+
+  -- One queue took a frame.
+  pub places : (all : List (Queue A)) (was now : Queue A) (before after : List A) (it : Arrival A)
+      → get_elem? all it.track ≡ some was
+      → Within (entries now.frames) (entries was.frames ++ [ arrived it ])
+      → ((w : A → ℕ) → weigh w (entries now.frames) + spent w after ≡ weigh w (entries was.frames) + spent w before + w it.item)
+      → Places all before (set all it.track now) after it
+  places all was now before after it at order same =
+      (length_set all it.track now,
+       (λ k. elim (same_or_not it.track k) [
+         | inl here ↦ subst (λ j. Within (lane (set all it.track now) j) (lane all j ++ only j it)) here
+             (subst (λ (l : List (ℤ × ℕ × A) × List (ℤ × ℕ × A) × List (ℤ × ℕ × A)). Within l.0 (l.1 ++ l.2))
+               (λ i. (sym (lane_same all it.track was now at).0 i, sym (lane_at all it.track was at).0 i, sym (only_same it) i)) order)
+         | inr other ↦ subst (λ l. Within l (lane all k ++ only k it)) (sym (lane_other all it.track k now other.0).0) (within_front (lane all k) (only k it))
+       ]),
+       (λ w. let one = queued_set w all it.track was now at in let two = same w in omega))
+
+  -- One queue gave its first frame, or had none.
+  pub leaves : (all : List (Queue A)) (key : ℕ) (was now : Queue A) (it : Option (Frame A))
+      → get_elem? all key ≡ some was → Pops was.frames it now.frames → Leaves all key it (set all key now)
+  leaves all key was now none at pops =
+      (length_set all key now,
+       (λ k. elim (same_or_not key k) [
+         | inl here ↦ subst (λ j. lane (set all key now) j ≡ lane all j) here ((lane_same all key was now at).0 ∙ ap entries same ∙ sym (lane_at all key was at).0)
+         | inr other ↦ (lane_other all key k now other.0).0
+       ]),
+       (λ k. elim (same_or_not key k) [
+         | inl here ↦ subst (λ j. front_at (set all key now) j ≡ front_at all j) here ((lane_same all key was now at).1 ∙ ap front same ∙ sym (lane_at all key was at).1)
+         | inr other ↦ (lane_other all key k now other.0).1
+       ]),
+       (λ w. let one = queued_set w all key was now at in let two = ap (λ l. weigh w (entries l)) same in omega),
+       (lane_at all key was at).1 ∙ ap front pops.0)
+    where
+      same : now.frames ≡ was.frames
+      same = pops.1 ∙ sym pops.0
+  leaves all key was now (some it) at pops =
+      (length_set all key now,
+       ((lane_at all key was at).0 ∙ ap entries pops ∙ ap (λ l. entry it ∷ l) (sym (lane_same all key was now at).0)),
+       ((lane_at all key was at).1 ∙ ap front pops),
+       (λ k other. (lane_other all key k now (λ same. other (sym same))).0),
+       (λ k other. (lane_other all key k now (λ same. other (sym same))).1),
+       (λ w. let one = queued_set w all key was now at in let two = ap (λ l. weigh w (entries l)) pops in omega))
+
+  -- A track more changes nothing for the others.
+  pub keeps_more : (old new : Shelf A) (more : Queue A) → more.frames ≡ [] → new.queues ≡ old.queues ++ [ more ] → new.held ≡ old.held → Keeps old [] new []
+  keeps_more old new more empty queues held =
+      ((λ k. let same : line new k ≡ line old k
+               = (λ i. lane (queues i) k ++ waits k (held_frames (held i))) ∙ ap (λ l. l ++ waits k (held_frames old.held)) (lane_more old.queues k more empty) in
+             subst (λ l. Within l (line old k)) (sym same) (within_refl (line old k))),
+       (λ w. let one = ap (queued w) queues ∙ queued_more w old.queues more empty in
+             let two = ap (λ h. waiting w (held_frames h)) held in omega))
+
+  pub takes_held : (old new : Shelf A) (it : Arrival A) → new.queues ≡ old.queues → held_frames new.held ≡ held_frames old.held ++ [ it ] → Takes old [] new [] it
+  takes_held old new it queues held =
+      ((λ k. let same : line new k ≡ line old k ++ only k it
+               = (λ i. lane (queues i) k ++ waits k (held i))
+                 ∙ ap (λ l. lane old.queues k ++ l) (waits_append k (held_frames old.held) [ it ] ∙ ap (λ l. waits k (held_frames old.held) ++ l) (append-nil (only k it)))
+                 ∙ sym (append_assoc (lane old.queues k) (waits k (held_frames old.held)) (only k it)) in
+             subst (λ l. Within l (line old k ++ only k it)) (sym same) (within_refl (line old k ++ only k it))),
+       (λ w. let one = ap (queued w) queues in
+             let two = ap (waiting w) held ∙ waiting_append w (held_frames old.held) [ it ] in omega))
+
+  pub front_past : (all : List (Queue A)) (k : ℕ) → length all ≤ k → front_at all k ≡ none
+  front_past [] _ _ = refl
+  front_past (_ ∷ _) zero past = absurd (omega past)
+  front_past (_ ∷ all) (suc k) past = front_past all k (omega past)
+
+  -- No queue is there for the frame.
+  pub places_none : (all : List (Queue A)) (before : List A) (it : Arrival A) → Places all before all (before ++ [ it.item ]) it
+  places_none all before it =
+      (refl, (λ k. within_front (lane all k) (only k it)), (λ w. let more = spent_append w before [ it.item ] in omega))
+
+  pub lane_short : (all : List (Queue A)) (k : ℕ) → length all ≤ k → lane all k ≡ []
+  lane_short [] _ _ = refl
+  lane_short (_ ∷ _) zero past = absurd (omega past)
+  lane_short (_ ∷ all) (suc k) past = lane_short all k (omega past)
+
+  -- One queue lost some frames.
+  pub keeps_less : (old new : Shelf A) (key : ℕ) (was now : Queue A) (before after : List A)
+      → get_elem? old.queues key ≡ some was → new.queues ≡ set old.queues key now → new.held ≡ old.held
+      → Within (entries now.frames) (entries was.frames)
+      → ((w : A → ℕ) → weigh w (entries now.frames) + spent w after ≡ weigh w (entries was.frames) + spent w before)
+      → Keeps old before new after
+  keeps_less old new key was now before after at queues held order same =
+      ((λ k. subst (λ (l : List _ × List _). Within (l.0 ++ l.1) (line old k)) (λ i. (lane (sym queues i) k, waits k (held_frames (sym held i))))
+         (within_append (lane (set old.queues key now) k) (lane old.queues k) (waits k (held_frames old.held)) (waits k (held_frames old.held))
+           (elim (same_or_not key k) [
+             | inl here ↦ subst (λ j. Within (lane (set old.queues key now) j) (lane old.queues j)) here
+                 (subst (λ (l : List _ × List _). Within l.0 l.1) (λ i. (sym (lane_same old.queues key was now at).0 i, sym (lane_at old.queues key was at).0 i)) order)
+             | inr other ↦ subst (λ l. Within l (lane old.queues k)) (sym (lane_other old.queues key k now other.0).0) (within_refl (lane old.queues k))
+           ])
+           (within_refl (waits k (held_frames old.held))))),
+       (λ w. let one = queued_set w old.queues key was now at in let two = same w in
+             let three = ap (queued w) queues in let four = ap (λ h. waiting w (held_frames h)) held in omega))
+
+  pub keeps_same : (old new : Shelf A) (gone after : List A) → new.queues ≡ old.queues → new.held ≡ old.held → after ≡ gone → Keeps old gone new after
+  keeps_same old new gone after queues held same =
+      subst (λ (it : Shelf A × List A). Keeps old gone it.0 it.1)
+        (λ i. (record old { queues = sym queues i; held = sym held i }, sym same i)) ((λ k. within_refl (line old k)), (λ w. refl))

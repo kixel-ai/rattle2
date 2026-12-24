@@ -131,10 +131,11 @@ pub(crate) fn read(bytes: &[u8], kind: Kind) -> Result<Vec<Read>, u8> {
         kind: medium(kind),
         defaults: Defaults::new(Some(&mp4_atom::Trex::default())),
     };
-    let all = fmp4::decode(Bytes::copy_from_slice(bytes), None, track).map_err(|error| match error {
-        isobmff::Error::PtsOverflow | isobmff::Error::TimestampOverflow(_) => 35,
-        other => cmaf(other),
-    })?;
+    let all =
+        fmp4::decode(Bytes::copy_from_slice(bytes), None, track).map_err(|error| match error {
+            isobmff::Error::PtsOverflow | isobmff::Error::TimestampOverflow(_) => 35,
+            other => cmaf(other),
+        })?;
     let one = |it: Frame| Read {
         bytes: it.payload.to_vec(),
         at: it.timestamp.value(),

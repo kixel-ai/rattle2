@@ -1,0 +1,76 @@
+-- What a queue keeps is what it had and what came, in that order.
+from RattleGenerated.Prelude use ThisTarget
+mod Storing ⦃this_target : ThisTarget⦄ where
+
+from Rattle.jitter_store.crate.needs use queue-impl-Queue-T-keep-returns-clause-order-goal, queue-impl-Queue-T-push-returns-clause-order-goal, queue-impl-Queue-T-shed-frames-init-goal, queue-impl-Queue-T-shed-frames-preserved-goal, queue-impl-Queue-T-shift-frames-preserved-goal, queue-impl-Queue-T-take-returns-clause-order-goal
+from Rattle.jitter_store.specs use Within, arrived, entries, entry, weigh
+from Rattle.jitter_store.specs.Lemmas.Within use entries_append, entries_set, within_front, within_nil, within_refl, within_step
+from Prim.Native.Nat use ◌+◌
+from Rattle.std.contracts use collections-vec_deque-VecDeque-read-Hidden
+from native.List use get_elem?, set
+from std.Option use some
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+pub queue-impl-Queue-T-push-returns-clause-order {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → queue-impl-Queue-T-push-returns-clause-order-goal {𝓁}
+queue-impl-Queue-T-push-returns-clause-order generics known =
+    let old = known.args.self.old.frames in
+    let frame = known.args.frame in
+    let all = entries old ++ [ entry frame ] in
+    let end = ap (λ q. entries q.frames) known.end-self in
+    elim known.match-checked_add.branch [
+      | inl way ↦
+          let same : entries known.args.self.new.frames ≡ all
+              = end ∙ ap entries (way.self-frames-is ∙ way.push_back.ensures.value) ∙ entries_append old [ frame ] in
+          subst (λ l. Within l all) (sym same) (within_refl all)
+      | inr way ↦ subst (λ l. Within l all) (sym (end ∙ ap entries way.self-frames-is)) (within_front (entries old) [ entry frame ])
+    ]
+
+pub queue-impl-Queue-T-take-returns-clause-order {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → queue-impl-Queue-T-take-returns-clause-order-goal {𝓁}
+queue-impl-Queue-T-take-returns-clause-order generics known =
+    let old = entries known.args.self.old.frames in
+    let one = [ arrived known.args.arrival ] in
+    elim known.match-fate.branch [
+      | inl way ↦ way.push.ensures.order
+      | inr (inl way) ↦ subst (λ (q : _). Within (entries q.frames) (old ++ one)) (sym way.end-self) (within_front old one)
+      | inr (inr way) ↦ subst (λ l. Within (entries l) (old ++ one)) (sym way.clear.ensures.none) (within_nil (old ++ one))
+    ]
+
+pub queue-impl-Queue-T-keep-returns-clause-order {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → queue-impl-Queue-T-keep-returns-clause-order-goal {𝓁}
+queue-impl-Queue-T-keep-returns-clause-order generics known =
+    let old = entries known.args.self.old.frames in
+    let one = [ entry known.args.frame ] in
+    elim known.if-keep.branch [
+      | inl way ↦ way.push.ensures.order
+      | inr way ↦ subst (λ (q : _). Within (entries q.frames) (old ++ one)) (sym way.end-self) (within_front old one)
+    ]
+
+pub queue-impl-Queue-T-shed-frames-init {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → queue-impl-Queue-T-shed-frames-init-goal {𝓁}
+queue-impl-Queue-T-shed-frames-init generics known =
+    let all = entries known.args.self.old.frames in
+    (grind, grind, subst (λ l. Within (entries l ++ all) all) (sym known.new-kept.ensures.value) (within_refl all), grind)
+
+pub queue-impl-Queue-T-shed-frames-preserved {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → queue-impl-Queue-T-shed-frames-preserved-goal {𝓁}
+queue-impl-Queue-T-shed-frames-preserved generics known =
+    let now = known.frames.invariant in
+    let it = known.in-Some.field-0 in
+    let popped : known.frames.self.frames ≡ it ∷ known.borrow-pop.new.frames = grind_qf only (known.pop.ensures.value, known.in-Some.is) in
+    let before = subst (λ l. Within (entries known.frames.kept.frames ++ entries l) (entries known.args.self.old.frames)) popped now.2 in
+    (grind, grind,
+     within_step (entries known.borrow-keep-in-Some.new.frames) (entries known.frames.kept.frames) (entries known.borrow-pop.new.frames) (entries known.args.self.old.frames)
+       (entry it) known.keep.ensures.order before,
+     λ w. let more = known.keep.ensures.all w in let same = now.3 w in
+       let less : weigh w (entries known.frames.self.frames) ≡ w it.item + weigh w (entries known.borrow-pop.new.frames) = ap (λ l. weigh w (entries l)) popped in
+       omega)
+
+pub queue-impl-Queue-T-shift-frames-preserved {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → queue-impl-Queue-T-shift-frames-preserved-goal {𝓁}
+queue-impl-Queue-T-shift-frames-preserved generics known =
+    elim known.after-match-get_mut.branch [
+      | inl way ↦
+          let it = way.in-Some.field-0 in
+          let lent : (get_elem? known.frames.self-frames known.frames.at ≡ some it.old) × (known.borrow-get_mut.new ≡ set known.frames.self-frames known.frames.at it.new)
+              = grind only (known.get_mut.ensures.value, way.in-Some.is) in
+          ap entries lent.1 ∙ entries_set known.frames.self-frames known.frames.at it.old it.new lent.0 (ap entry way.end-it) ∙ known.frames.invariant
+      | inr way ↦ grind
+    ]

@@ -1,0 +1,143 @@
+-- What a jitter buffer holds, as lists of entries: when a frame decodes, what it costs, and its item.
+pub mod Lemmas
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.jitter_store.types use queue-Arrival as Arrival, queue-Frame as Frame, queue-Queue as Queue, shelf-Hold as Hold, shelf-Shelf as Shelf
+from RattleOwnership.References use RefValue
+from RattleGenerated.Prelude use Bool, cond, eqb, length, ◌<ℤ◌, ◌≤ℤ◌, true, ◌≢◌, ℤ
+from native.List use get_elem?
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- The first list is the second with some left out: nothing is new, nothing is there twice, and the order is the same.
+abbrev pub Within : {A : Type 0} → List A → List A → Type 0
+Within xs [] = xs ≡ []
+Within {A} xs (y ∷ ys) = Within xs ys ⊎ ((rest : List A) × (xs ≡ y ∷ rest) × Within rest ys)
+
+-- Nobody said to pass over this track.
+abbrev pub Open : List Bool → ℕ → Type 0
+Open skips k = get_elem? skips k ≢ some true
+
+mod _ {A : Type 0} where
+  abbrev pub entry : Frame A → ℤ × ℕ × A
+  entry it = (it.decode, it.cost, it.item)
+
+  abbrev pub arrived : Arrival A → ℤ × ℕ × A
+  arrived it = (it.stamp.decode, it.stamp.cost, it.item)
+
+  abbrev pub entries : List (Frame A) → List (ℤ × ℕ × A)
+  entries [] = []
+  entries (it ∷ rest) = entry it ∷ entries rest
+
+  -- What they hold of a budget.
+  abbrev pub cost : List (ℤ × ℕ × A) → ℕ
+  cost [] = 0
+  cost (it ∷ rest) = it.1 + cost rest
+
+  -- What the items weigh. Lists that weigh the same whatever each item does have the same items, each as often.
+  abbrev pub weigh : (A → ℕ) → List (ℤ × ℕ × A) → ℕ
+  weigh _ [] = 0
+  weigh w (it ∷ rest) = w it.2 + weigh w rest
+
+  abbrev pub spent : (A → ℕ) → List A → ℕ
+  spent _ [] = 0
+  spent w (it ∷ rest) = w it + spent w rest
+
+  abbrev pub Pops : List (Frame A) → Option (Frame A) → List (Frame A) → Type 0
+  Pops old none new = (old ≡ []) × (new ≡ [])
+  Pops old (some it) new = old ≡ it ∷ new
+
+  abbrev pub front : List (Frame A) → Option (Frame A)
+  front [] = none
+  front (it ∷ _) = some it
+
+  -- What a track has queued, and what of it waits for a clock.
+  abbrev pub lane : List (Queue A) → ℕ → List (ℤ × ℕ × A)
+  lane [] _ = []
+  lane (it ∷ _) zero = entries it.frames
+  lane (_ ∷ rest) (suc k) = lane rest k
+
+  abbrev pub only : (k : ℕ) → Arrival A → List (ℤ × ℕ × A)
+  only k it = cond (eqb it.track k) [ arrived it ] []
+
+  abbrev pub waits : (k : ℕ) → List (Arrival A) → List (ℤ × ℕ × A)
+  waits _ [] = []
+  waits k (it ∷ rest) = only k it ++ waits k rest
+
+  abbrev pub held_frames : Option (Hold A) → List (Arrival A)
+  held_frames none = []
+  held_frames (some it) = it.frames
+
+  -- All that a track has here, in the order that it leaves.
+  abbrev pub line : Shelf A → ℕ → List (ℤ × ℕ × A)
+  line it k = lane it.queues k ++ waits k (held_frames it.held)
+
+  abbrev pub queued : (A → ℕ) → List (Queue A) → ℕ
+  queued _ [] = 0
+  queued w (it ∷ rest) = weigh w (entries it.frames) + queued w rest
+
+  abbrev pub waiting : (A → ℕ) → List (Arrival A) → ℕ
+  waiting _ [] = 0
+  waiting w (it ∷ rest) = w it.item + waiting w rest
+
+  -- What all items here weigh.
+  abbrev pub stock : (A → ℕ) → Shelf A → ℕ
+  stock w it = queued w it.queues + waiting w (held_frames it.held)
+
+  -- No frame came: each item is still here or gone, and what is left of a track is in the order that it was.
+  abbrev pub Keeps : (old : Shelf A) → List A → (new : Shelf A) → List A → Type 0
+  Keeps old was new gone =
+      ((k : ℕ) → Within (line new k) (line old k)) × ((w : A → ℕ) → stock w new + spent w gone ≡ stock w old + spent w was)
+
+  -- One frame came, which is the last of its track.
+  abbrev pub Takes : (old : Shelf A) → List A → (new : Shelf A) → List A → Arrival A → Type 0
+  Takes old was new gone it =
+      ((k : ℕ) → Within (line new k) (line old k ++ only k it)) × ((w : A → ℕ) → stock w new + spent w gone ≡ stock w old + spent w was + w it.item)
+
+  -- The same of the queues alone.
+  abbrev pub Places : (old : List (Queue A)) → List A → (new : List (Queue A)) → List A → Arrival A → Type 0
+  Places old was new gone it =
+      (length new ≡ length old) × ((k : ℕ) → Within (lane new k) (lane old k ++ only k it))
+        × ((w : A → ℕ) → queued w new + spent w gone ≡ queued w old + spent w was + w it.item)
+
+  abbrev pub front_at : List (Queue A) → ℕ → Option (Frame A)
+  front_at [] _ = none
+  front_at (it ∷ _) zero = front it.frames
+  front_at (_ ∷ rest) (suc k) = front_at rest k
+
+  -- By generation, then by decode time, then by the track's place.
+  abbrev pub GoesBefore : ℕ → Frame A → ℕ → Frame A → Type 0
+  GoesBefore i one j other =
+      (one.generation < other.generation)
+        ⊎ ((one.generation ≡ other.generation) × ((one.decode <ℤ other.decode) ⊎ ((one.decode ≡ other.decode) × (i ≤ j))))
+
+  -- A track's first frame left, and nothing else changed.
+  abbrev pub Leaves : (old : List (Queue A)) → ℕ → Option (Frame A) → (new : List (Queue A)) → Type 0
+  Leaves old key none new =
+      (length new ≡ length old) × ((k : ℕ) → lane new k ≡ lane old k) × ((k : ℕ) → front_at new k ≡ front_at old k)
+        × ((w : A → ℕ) → queued w new ≡ queued w old) × (front_at old key ≡ none)
+  Leaves old key (some it) new =
+      (length new ≡ length old) × (lane old key ≡ entry it ∷ lane new key) × (front_at old key ≡ some it)
+        × ((k : ℕ) → k ≢ key → lane new k ≡ lane old k) × ((k : ℕ) → k ≢ key → front_at new k ≡ front_at old k)
+        × ((w : A → ℕ) → queued w old ≡ w it.item + queued w new)
+
+  abbrev pub seen : Option (RefValue (Frame A)) → Option (Frame A)
+  seen none = none
+  seen (some it) = some it.now
+
+  -- Of the best frame so far, as its track, generation and decode time, and the next track's.
+  abbrev pub Chosen : Option (ℕ × ℕ × ℤ) → ℕ → Option (Frame A) → Option (ℕ × ℕ × ℤ) → Type 0
+  Chosen best key none next = next ≡ best
+  Chosen none key (some it) next = next ≡ some (key, it.generation, it.decode)
+  Chosen (some best) key (some it) next =
+      ((next ≡ some best) × ((best.1 < it.generation) ⊎ ((best.1 ≡ it.generation) × (best.2 ≤ℤ it.decode))))
+        ⊎ ((next ≡ some (key, it.generation, it.decode))
+          × ((it.generation < best.1) ⊎ ((it.generation ≡ best.1) × (it.decode <ℤ best.2))))
+
+  -- The best of the first `upto` tracks that nobody passes over.
+  abbrev pub Best : List (Queue A) → List Bool → (upto : ℕ) → Option (ℕ × ℕ × ℤ) → Type 0
+  Best all skips upto none = (k : ℕ) → k < upto → Open skips k → front_at all k ≡ none
+  Best all skips upto (some best) =
+      (one : Frame A) × (front_at all best.0 ≡ some one) × (best.0 < upto) × (one.generation ≡ best.1) × (one.decode ≡ best.2)
+        × ((k : ℕ) (other : Frame A) → k < upto → Open skips k → front_at all k ≡ some other → GoesBefore best.0 one k other)

@@ -1,0 +1,218 @@
+//! One track's frames that wait for their deadline.
+
+use jitter_clock::pilot::{Admit, Fate, Stamp};
+use std::collections::VecDeque;
+
+/// A frame that waits.
+#[derive(Drop)]
+pub struct Frame<T> {
+    pub generation: u64,
+    pub decode: i128,
+    pub deadline: u64,
+    pub sync: bool,
+    pub leading: bool,
+    /// A frame before it was dropped after one had gone out.
+    pub after_loss: bool,
+    pub cost: usize,
+    pub item: T,
+}
+
+/// A frame and all that is known of it.
+#[derive(Drop)]
+pub struct Arrival<T> {
+    pub track: usize,
+    pub stamp: Stamp,
+    pub item: T,
+}
+
+#[derive(Drop)]
+pub struct Queue<T> {
+    frames: VecDeque<Frame<T>>,
+    bytes: usize,
+    ghost weighed: { bytes ≡ specs.cost (specs.entries frames) },
+}
+
+impl<T> Queue<T> {
+    pub fn new() -> Queue<T>
+        ensures { result.frames ≡ [] }
+    {
+        Queue { frames: VecDeque::new(), bytes: 0 }
+    }
+
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.frames }
+    {
+        self.frames.len()
+    }
+
+    /// What its frames hold of its budget.
+    pub fn bytes(&self) -> usize
+        ensures { result ≡ specs.cost (specs.entries self.now.frames) }
+    {
+        self.bytes
+    }
+
+    pub fn first(&self) -> Option<&Frame<T>>
+        ensures { elim result [ None ↦ self.now.frames ≡ [] | Some it ↦ specs.front self.now.frames ≡ Some it.now ] }
+    {
+        self.frames.front()
+    }
+
+    pub fn last(&self) -> Option<&Frame<T>> {
+        self.frames.back()
+    }
+
+    /// The earliest deadline on this generation.
+    pub fn earliest(&self, generation: u64) -> Option<u64> {
+        let mut least: Option<u64> = None;
+        'frames: for it in self.frames.iter() {
+            if it.generation == generation {
+                least = Some(it.deadline.min(least.unwrap_or(it.deadline)));
+            }
+        }
+        least
+    }
+
+    fn push(&mut self, frame: Frame<T>, gone: &mut Vec<T>)
+        ensures order { specs.Within (specs.entries self.new.frames) (specs.entries self.old.frames ++ [ specs.entry frame ]) }
+        ensures all {
+            (w : T → ℕ) → specs.weigh w (specs.entries self.new.frames) + specs.spent w gone.new
+            ≡ specs.weigh w (specs.entries self.old.frames) + specs.spent w gone.old + w frame.item
+        }
+    {
+        match self.bytes.checked_add(frame.cost) {
+            Some(bytes) => {
+                self.bytes = bytes;
+                self.frames.push_back(frame);
+            }
+            None => {
+                let Frame { item, .. } = frame;
+                gone.push(item);
+            }
+        }
+    }
+
+    /// Queues a frame, or drops it.
+    fn keep(&mut self, frame: Frame<T>, keep: bool, gone: &mut Vec<T>)
+        ensures order { specs.Within (specs.entries self.new.frames) (specs.entries self.old.frames ++ [ specs.entry frame ]) }
+        ensures all {
+            (w : T → ℕ) → specs.weigh w (specs.entries self.new.frames) + specs.spent w gone.new
+            ≡ specs.weigh w (specs.entries self.old.frames) + specs.spent w gone.old + w frame.item
+        }
+    {
+        if keep {
+            self.push(frame, gone);
+        } else {
+            let Frame { item, .. } = frame;
+            gone.push(item);
+        }
+    }
+
+    /// The first frame, if there is one.
+    pub fn pop(&mut self) -> Option<Frame<T>>
+        ensures { specs.Pops self.old.frames result self.new.frames }
+    {
+        let it = self.frames.pop_front()?;
+        self.bytes -= it.cost;
+        Some(it)
+    }
+
+    /// Drops all.
+    pub fn clear(&mut self, gone: &mut Vec<T>)
+        ensures none { self.new.frames ≡ [] }
+        ensures all {
+            (w : T → ℕ) → specs.spent w gone.new ≡ specs.spent w gone.old + specs.weigh w (specs.entries self.old.frames)
+        }
+    {
+        'frames: while let Some(it) = self.pop() {
+            let Frame { item, .. } = it;
+            gone.push(item);
+        }
+    }
+
+    /// Does with a frame what the clock said.
+    pub fn take(&mut self, arrival: Arrival<T>, generation: u64, fate: Fate, gone: &mut Vec<T>)
+        ensures order {
+            specs.Within (specs.entries self.new.frames) (specs.entries self.old.frames ++ [ specs.arrived arrival ])
+        }
+        ensures all {
+            (w : T → ℕ) → specs.weigh w (specs.entries self.new.frames) + specs.spent w gone.new
+            ≡ specs.weigh w (specs.entries self.old.frames) + specs.spent w gone.old + w arrival.item
+        }
+    {
+        let Arrival { track: _, stamp, item } = arrival;
+        match fate {
+            Fate::Keep { deadline, after_loss } => {
+                let frame = Frame {
+                    generation,
+                    decode: stamp.decode,
+                    deadline,
+                    sync: stamp.sync,
+                    leading: stamp.leading,
+                    after_loss,
+                    cost: stamp.cost,
+                    item,
+                };
+                self.push(frame, gone);
+            }
+            Fate::Drop(_) => gone.push(item),
+            Fate::Clear(_) => {
+                self.clear(gone);
+                gone.push(item);
+            }
+        }
+    }
+
+    /// Drops what is due before `before`, and then all up to the next sync frame, with what leads that. It gives how many those
+    /// were, and what the track lets in after them.
+    pub fn shed(&mut self, before: u64, gone: &mut Vec<T>) -> (u64, Admit)
+        ensures order { specs.Within (specs.entries self.new.frames) (specs.entries self.old.frames) }
+        ensures all {
+            (w : T → ℕ) → specs.weigh w (specs.entries self.new.frames) + specs.spent w gone.new
+            ≡ specs.weigh w (specs.entries self.old.frames) + specs.spent w gone.old
+        }
+    {
+        let mut kept = Queue::new();
+        let mut lost = 0u64;
+        let mut admit = Admit::Flowing;
+        'frames: while let Some(it) = self.pop() {
+            let keep = passes(&mut admit, it.deadline < before, it.sync, it.leading);
+            if !keep {
+                lost = lost.saturating_add(1);
+            }
+            kept.keep(it, keep, gone);
+        }
+        let Queue { frames, bytes: _ } = std::mem::replace(self, kept);
+        frames.destroy_empty();
+        (lost, admit)
+    }
+
+    /// Moves every deadline `by` later, and every generation. For those of a publisher that takes over.
+    pub fn shift(&mut self, by: u64, generations: u64)
+        ensures { specs.entries self.new.frames ≡ specs.entries self.old.frames }
+    {
+        let mut at = 0;
+        'frames: while at < self.frames.len() {
+            if let Some(it) = self.frames.get_mut(at) {
+                it.deadline = it.deadline.saturating_add(by);
+                it.generation = it.generation.saturating_add(generations);
+            }
+            at += 1;
+        }
+    }
+}
+
+/// Whether a queued frame stays behind those that were shed.
+fn passes(admit: &mut Admit, is_due: bool, sync: bool, leading: bool) -> bool {
+    if is_due {
+        *admit = Admit::Waiting;
+        return false;
+    }
+    if (*admit == Admit::Waiting && !sync) || (*admit == Admit::Resumed && leading) {
+        return false;
+    }
+    if sync {
+        *admit = admit.synced();
+    }
+    true
+}

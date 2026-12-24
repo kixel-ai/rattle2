@@ -1,0 +1,719 @@
+//! The clock that maps decode times onto ours, what is known of each track, and what becomes of a frame.
+
+use crate::fit::{
+    float, later, nanos, offset, real, seconds, since, span, whole, Leads, Real, Series, MARGIN, MAX_DRIFT, SECOND, STEP, WINDOW,
+};
+
+/// Why a frame or a source is refused.
+#[derive(Clone, Copy, Drop)]
+pub enum JitterError {
+    /// The source's media runs further off our clock than the output may follow.
+    Drift { ppm: Real },
+    /// The source fell the delay behind in a way that no new clock fixes.
+    Lag,
+    /// A publisher that was handed off from pushed a frame.
+    Retired,
+    /// No track has this place.
+    Unknown,
+}
+
+/// All that the clock knows of a frame.
+#[derive(Clone, Copy, Debug, Drop)]
+pub struct Stamp {
+    /// When it reached the reader, which its deadline is judged on.
+    pub arrived: u64,
+    /// When it was read, which its freshness is judged on.
+    pub read: u64,
+    /// It is due no earlier than this. Such a frame doesn't steer the clock.
+    pub floor: Option<u64>,
+    /// When it decodes. That may not go back within a track, unless its source restarted.
+    pub decode: i128,
+    /// How often its source had restarted its timeline.
+    pub restart: u64,
+    /// It decodes without its track's earlier frames.
+    pub sync: bool,
+    /// It is shown before its track's last sync frame, so it needs frames before that one.
+    pub leading: bool,
+    /// What it holds of its track's budget. Never 0, so that a budget bounds how many wait.
+    pub cost: usize,
+    /// It opens an upstream group, so that a relay may let go of the one before.
+    pub opens: bool,
+    /// The upstream skipped media before it.
+    pub gap: bool,
+}
+
+/// Which frames a track lets in.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Admit {
+    /// Each that makes its deadline.
+    Flowing,
+    /// None until the next sync frame.
+    Waiting,
+    /// It resumed at its last sync frame, whose leading frames are dropped too.
+    Resumed,
+}
+
+/// What became of a frame.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Push {
+    Queued,
+    /// It missed its deadline.
+    Late,
+    /// Its track waits for a sync frame, or it leads the one where that resumed.
+    Waiting,
+}
+
+/// What the queue does with a frame.
+#[derive(Clone, Copy, Drop)]
+pub enum Fate {
+    /// It waits until then. `after_loss` says that a frame before it was dropped.
+    Keep { deadline: u64, after_loss: bool },
+    Drop(Push),
+    /// It takes with it what its track holds, since none of that went out.
+    Clear(Push),
+}
+
+/// Decode times on our clock: what decodes at `base` is due the delay after `anchor`.
+#[derive(Clone, Copy, Drop)]
+pub struct Clock {
+    pub generation: u64,
+    pub anchor: u64,
+    pub base: i128,
+    /// How much longer ours runs, as a part of the decode time.
+    pub drift: Real,
+    /// It was set anew on a lag past the delay, and hasn't steered since.
+    pub resynced: bool,
+}
+
+impl Clock {
+    /// When what decodes then goes out, if an instant holds it.
+    pub fn at(&self, delay: u64, decode: i128) -> Option<u64> {
+        let since = decode.saturating_sub(self.base);
+        let drift = whole(float(since) * self.drift);
+        offset(self.anchor, since.saturating_add(drift).saturating_add(delay as i128))
+    }
+}
+
+/// What began an acquisition, which decides how it ends.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub enum Opened {
+    /// The first frames, before any clock.
+    Start,
+    /// A restart or a step moved the timeline, so it opens a generation.
+    Move,
+    /// A frame missed its deadline behind a step in its arrival. It goes back on that clock unless the lag holds as a pause's does.
+    Lag,
+}
+
+/// A clock that is being acquired.
+#[derive(Clone, Copy, Drop)]
+pub struct Acquire {
+    pub generation: u64,
+    /// When its first frame was read.
+    pub since: u64,
+    /// A track went from one group to the next in it.
+    pub grouped: bool,
+    pub opened: Opened,
+}
+
+/// A frame of an acquisition.
+#[derive(Clone, Copy, Drop)]
+pub struct Mark {
+    pub track: usize,
+    pub stamp: Stamp,
+}
+
+/// A track's frame before the step that its frames lag.
+#[derive(Clone, Copy, Drop)]
+pub struct Before {
+    pub arrived: u64,
+    pub decode: i128,
+    /// When the track's last frame decodes.
+    pub last: i128,
+}
+
+/// What an acquisition has of one track.
+#[derive(Clone, Copy, Drop)]
+pub struct Holding {
+    /// It is partway through a group, so its next sync frame starts another.
+    pub mid: bool,
+    pub bytes: usize,
+    /// Its last frame's.
+    pub restart: u64,
+    pub decode: i128,
+    pub arrived: u64,
+    /// The frame that a lag is judged from.
+    pub before: Option<Before>,
+    /// Its frame that was read least behind its decode time.
+    pub fresh: Stamp,
+}
+
+/// A track that lags a step in its source's phase, while that is judged.
+#[derive(Clone, Copy, Drop)]
+pub struct Suspect {
+    /// Its last frame before the step.
+    pub arrived: u64,
+    pub decode: i128,
+    /// When its first and its last frame behind the step decode, in seconds.
+    pub since: Real,
+    pub latest: Real,
+    /// How far its last frame lagged, in seconds.
+    pub lag: Real,
+    /// When its unbroken run of holds began that each found the lag growing.
+    pub growing: Option<u64>,
+}
+
+/// What a track's last frame was.
+#[derive(Clone, Copy, Drop)]
+pub struct Track {
+    pub restart: u64,
+    pub decode: i128,
+    pub arrived: u64,
+    pub generation: u64,
+    pub admit: Admit,
+    /// A frame of it went out.
+    pub started: bool,
+    /// A frame was dropped since then, and none was queued after it.
+    pub lost: bool,
+    /// When its unbroken run of late frames began.
+    pub late: Option<u64>,
+}
+
+/// All that the clock knows of one track.
+#[derive(Drop)]
+pub struct Lane {
+    pub track: Option<Track>,
+    pub leads: Option<Leads>,
+    /// When its last frame that opens an upstream group was read.
+    pub opened: Option<u64>,
+    /// An acquisition waits to hear from it.
+    pub expected: bool,
+    /// An acquisition waits longer for it, as another clock still holds its first frame.
+    pub awaited: bool,
+    /// Every other frame waits behind it.
+    pub behind: bool,
+    /// What it has of the acquisition.
+    pub holding: Option<Holding>,
+    /// Its most slack in this step past the delay, less what the drift moved it, and when that frame decodes.
+    pub floor: Option<(Real, Real)>,
+    pub series: Series,
+    pub suspect: Option<Suspect>,
+    pub shifted: Option<Real>,
+    pub absorbed: Real,
+}
+
+impl Lane {
+    fn new() -> Lane {
+        Lane {
+            track: None,
+            leads: None,
+            opened: None,
+            expected: false,
+            awaited: false,
+            behind: false,
+            holding: None,
+            floor: None,
+            series: Series::new(),
+            suspect: None,
+            shifted: None,
+            absorbed: real(0.0),
+        }
+    }
+
+    pub fn lead(&self) -> Option<Real> {
+        match &self.leads {
+            Some(it) => Some(it.median),
+            None => None,
+        }
+    }
+
+    /// Forgets what the clock was steered on.
+    fn restart(&mut self) {
+        self.floor = None;
+        self.series = Series::new();
+        self.suspect = None;
+        self.shifted = None;
+        self.absorbed = real(0.0);
+    }
+}
+
+/// Where the clock was set anew behind a feed.
+#[derive(Clone, Copy, Drop)]
+pub struct Behind {
+    pub since: u64,
+    pub lagged: Real,
+}
+
+#[derive(Drop)]
+pub struct Pilot {
+    pub delay: u64,
+    /// Each clock starts at its first frame, for a test that writes a broadcast whole.
+    pub replay: bool,
+    pub max_bytes: usize,
+    pub clock: Option<Clock>,
+    /// The generation before, for a track that the restart hasn't reached.
+    pub previous: Option<Clock>,
+    pub lanes: Vec<Lane>,
+    /// The frames of the acquisition, as they arrived.
+    pub marks: Vec<Mark>,
+    /// The latest deadline given out.
+    pub horizon: Option<u64>,
+    /// The latest deadline that went out.
+    pub released: Option<u64>,
+    /// All due before this was shed.
+    pub shed: Option<u64>,
+    /// How far a queue may span while a hold lasts.
+    pub hold: Option<u64>,
+    /// How long an acquisition waits for a track that is awaited.
+    pub awaiting: Option<u64>,
+    /// When this step's first floor was read.
+    pub began: Option<u64>,
+    pub phase: Series,
+    /// How far the drift moved the deadlines, in seconds.
+    pub steered: Real,
+    /// The source's rate off ours. Above 0 it runs fast.
+    pub source: Option<Real>,
+    /// How far the clock is off the source's and the delay, in seconds.
+    pub gap: Option<Real>,
+    pub startup: Option<Real>,
+    /// Where the upstream last skipped media, in seconds.
+    pub skipped: Option<Real>,
+    pub behind: Option<Behind>,
+    pub dropped: u64,
+    pub trimmed: u64,
+    pub out_of_tolerance: u64,
+    pub margin: Option<(Real, Real)>,
+    pub margin_epoch: u64,
+    pub spare: Option<(u64, Real)>,
+    pub failed: Option<JitterError>,
+}
+
+impl Pilot {
+    pub fn new(delay: u64, tracks: usize, max_bytes: usize, replay: bool) -> Pilot
+        ensures { result.delay ≡ delay }
+    {
+        let mut lanes = Vec::new();
+        'lanes: for _ in 0..tracks {
+            lanes.push(Lane::new());
+        }
+        Pilot {
+            delay,
+            replay,
+            max_bytes,
+            clock: None,
+            previous: None,
+            lanes,
+            marks: Vec::new(),
+            horizon: None,
+            released: None,
+            shed: None,
+            hold: None,
+            awaiting: None,
+            began: None,
+            phase: Series::new(),
+            steered: real(0.0),
+            source: None,
+            gap: None,
+            startup: None,
+            skipped: None,
+            behind: None,
+            dropped: 0,
+            trimmed: 0,
+            out_of_tolerance: 0,
+            margin: None,
+            margin_epoch: 0,
+            spare: None,
+            failed: None,
+        }
+    }
+
+    pub fn add(&mut self)
+        ensures { self.new.delay ≡ self.old.delay }
+    {
+        self.lanes.push(Lane::new());
+    }
+
+    /// Forgets all of a track.
+    pub fn forget(&mut self, key: usize)
+        ensures { self.new.delay ≡ self.old.delay }
+    {
+        if let Some(lane) = self.lanes.get_mut(key) {
+            // What a caller waits for stays, and so does the step under way.
+            let next = Lane {
+                awaited: lane.awaited,
+                behind: lane.behind,
+                holding: lane.holding,
+                floor: lane.floor,
+                ..Lane::new()
+            };
+            *lane = next;
+        }
+    }
+
+    pub fn track(&self, key: usize) -> Option<Track> {
+        match self.lanes.get(key) {
+            Some(it) => it.track,
+            None => None,
+        }
+    }
+
+    pub fn holding(&self, key: usize) -> Option<Holding> {
+        match self.lanes.get(key) {
+            Some(it) => it.holding,
+            None => None,
+        }
+    }
+
+    pub fn lead(&self, key: usize) -> Option<Real> {
+        match self.lanes.get(key) {
+            Some(it) => it.lead(),
+            None => None,
+        }
+    }
+
+    /// The lead that a track is ahead by at least 0, in nanoseconds.
+    pub fn ahead(&self, key: usize) -> u64 {
+        nanos(self.lead(key).unwrap_or(real(0.0)).max(real(0.0)))
+    }
+
+    /// How far a frame may lag its track's last past their decode times, as jitter.
+    pub fn step(&self) -> u64 {
+        nanos(span(self.delay) * STEP)
+    }
+
+    /// Starts to steer anew.
+    pub fn resteer(&mut self)
+        ensures { self.new.delay ≡ self.old.delay }
+    {
+        self.began = None;
+        self.phase = Series::new();
+        self.steered = real(0.0);
+        self.source = None;
+        self.gap = None;
+        self.startup = None;
+        'lanes: for lane in self.lanes.iter_mut() {
+            lane.restart();
+        }
+    }
+
+    pub fn deadline(&self, clock: &Clock, decode: i128) -> Option<u64> {
+        clock.at(self.delay, decode)
+    }
+
+    /// The same for a frame, which may have a floor.
+    pub fn due(&self, clock: &Clock, stamp: &Stamp) -> Option<u64> {
+        later(self.deadline(clock, stamp.decode), stamp.floor)
+    }
+
+    /// The latest that a frame may be due and still be on the clock: a delay past its arrival and past all that is queued, and its
+    /// track's lead further.
+    fn bound(&self, key: usize, arrived: u64) -> u64 {
+        let last = arrived.max(self.horizon.unwrap_or(arrived));
+        last.saturating_add(self.delay).saturating_add(self.ahead(key))
+    }
+
+    /// Whether a frame is on the clock: neither late, nor held longer than `bound` allows.
+    pub fn lands(&self, key: usize, deadline: Option<u64>, arrived: u64) -> bool {
+        match deadline {
+            Some(it) => arrived <= it && it <= self.bound(key, arrived),
+            None => false,
+        }
+    }
+
+    /// The previous generation's clock, for a frame of a track that the restart hasn't reached. `first` is the earliest deadline
+    /// queued on the current generation.
+    pub fn lagging(&self, key: usize, stamp: &Stamp, first: Option<u64>) -> Option<Clock> {
+        let previous = self.previous?;
+        let track = self.track(key)?;
+        let deadline = self.deadline(&previous, stamp.decode)?;
+        let lags = track.generation == previous.generation
+            && track.restart == stamp.restart
+            && self.lands(key, Some(deadline), stamp.arrived)
+            && deadline <= first.unwrap_or(deadline);
+        if lags { Some(previous) } else { None }
+    }
+
+    /// Whether a frame moves its track off the clock: by a restart, or by a step with no marker that the delay can't absorb.
+    pub fn jumps(&self, key: usize, stamp: &Stamp, acquire: Option<Acquire>) -> bool {
+        let (Some(clock), Some(track)) = (self.clock, self.track(key)) else { return false };
+        let deadline = self.deadline(&clock, stamp.decode);
+        let went = self.released.is_some();
+        let restarted = track.restart != stamp.restart
+            && (went || stamp.decode < track.decode)
+            && (track.generation == clock.generation || !self.lands(key, deadline, stamp.arrived));
+        let held = match deadline {
+            Some(it) => it > self.bound(key, stamp.arrived),
+            None => false,
+        };
+        let unmarked = went && self.delay != 0 && track.generation == clock.generation;
+        let (decode, arrived) = match (self.holding(key), acquire) {
+            (Some(it), Some(Acquire { opened: Opened::Lag, .. })) => (it.decode, it.arrived),
+            _ => (track.decode, track.arrived),
+        };
+        let elapsed = stamp.decode.saturating_sub(decode);
+        let ahead = elapsed.saturating_sub(since(arrived, stamp.arrived));
+        let drift = whole(float(elapsed.saturating_abs()) * MAX_DRIFT);
+        let forward = held && ahead > (self.delay as i128).saturating_add(drift);
+        let back = elapsed < 0 && is_missed(deadline, stamp.arrived);
+        restarted || (unmarked && (forward || back))
+    }
+
+    /// The frame that one of this track is judged against: the last before a step that is suspected, or the last.
+    pub fn before(&self, key: usize) -> Option<Before> {
+        let lane = self.lanes.get(key)?;
+        let track = lane.track?;
+        let (arrived, decode) = match lane.suspect {
+            Some(it) => (it.arrived, it.decode),
+            None => (track.arrived, track.decode),
+        };
+        Some(Before { arrived, decode, last: track.decode })
+    }
+
+    /// Whether a frame misses its deadline behind a step in its arrival, once frames have gone out.
+    pub fn late(&self, key: usize, stamp: &Stamp) -> bool {
+        let (Some(clock), Some(track), Some(before)) = (self.clock, self.track(key), self.before(key)) else { return false };
+        let deadline = self.due(&clock, stamp);
+        let absorbed = match self.lanes.get(key) {
+            Some(it) => whole(it.absorbed * 1e9),
+            None => 0,
+        };
+        let lag = since(before.arrived, stamp.arrived).saturating_sub(stamp.decode.saturating_sub(before.decode)).saturating_add(absorbed);
+        self.released.is_some()
+            && self.delay != 0
+            && !self.replay
+            && !self.is_shed(deadline)
+            && track.generation == clock.generation
+            && track.restart == stamp.restart
+            && is_missed(deadline, stamp.arrived)
+            && lag > self.step() as i128
+    }
+
+    /// Whether what is due then was shed.
+    pub fn is_shed(&self, deadline: Option<u64>) -> bool {
+        match (deadline, self.shed) {
+            (Some(deadline), Some(shed)) => deadline < shed,
+            _ => false,
+        }
+    }
+
+    /// What becomes of a frame of `generation` that is due at `deadline`. `stale` says that this was before it was read, `queued`
+    /// how many frames its track has, and `fits` whether their bytes and its own can be counted.
+    pub fn queue(
+        &mut self,
+        key: usize,
+        stamp: &Stamp,
+        generation: u64,
+        deadline: Option<u64>,
+        stale: bool,
+        queued: usize,
+        fits: bool,
+    ) -> Fate
+        ensures delay { self.new.delay ≡ self.old.delay }
+    {
+        if let Some(deadline) = deadline {
+            if !stale && self.delay != 0 {
+                self.take_spare(stamp.read, seconds(since(stamp.arrived, deadline)));
+            }
+        }
+        let on_clock = match self.clock {
+            Some(it) => it.generation == generation,
+            None => false,
+        };
+        let has_delay = self.delay != 0;
+        let shed = self.is_shed(deadline);
+        let Some(lane) = self.lanes.get_mut(key) else { return Fate::Drop(Push::Waiting) };
+        let mut track = match lane.track {
+            Some(it) => it,
+            None => Track {
+                restart: 0,
+                decode: 0,
+                arrived: 0,
+                generation,
+                admit: Admit::Flowing,
+                started: false,
+                lost: false,
+                late: None,
+            },
+        };
+        track.restart = stamp.restart;
+        track.decode = stamp.decode;
+        track.arrived = stamp.arrived;
+        track.generation = generation;
+        if stamp.gap && on_clock {
+            self.skipped = Some(seconds(stamp.decode));
+        }
+        let missed = has_delay && is_missed(deadline, stamp.arrived);
+        track.late = if missed { Some(track.late.unwrap_or(stamp.read)) } else { None };
+        let lagged = match track.late {
+            Some(began) => stamp.read.saturating_sub(began) >= WINDOW,
+            None => false,
+        };
+        let on_time = match deadline {
+            Some(it) => (stamp.arrived <= it && !shed) || !has_delay,
+            None => false,
+        };
+        let push = if stale {
+            track.admit = Admit::Waiting;
+            Push::Waiting
+        } else if (track.admit == Admit::Waiting && !stamp.sync) || (track.admit == Admit::Resumed && stamp.leading) {
+            Push::Waiting
+        } else if on_time && fits {
+            if stamp.sync {
+                track.admit = track.admit.synced();
+            }
+            Push::Queued
+        } else {
+            track.admit = Admit::Waiting;
+            Push::Late
+        };
+        let fate = match (push, deadline) {
+            (Push::Queued, Some(deadline)) => {
+                let after_loss = track.lost;
+                track.lost = false;
+                self.horizon = later(self.horizon, Some(deadline));
+                Fate::Keep { deadline, after_loss }
+            }
+            _ if track.started => {
+                self.dropped = self.dropped.saturating_add(1);
+                track.lost = true;
+                if lagged {
+                    self.failed = Some(JitterError::Lag);
+                }
+                Fate::Drop(push)
+            }
+            _ if track.admit != Admit::Waiting => {
+                self.trimmed = self.trimmed.saturating_add(1);
+                Fate::Drop(push)
+            }
+            _ => {
+                self.trimmed = self.trimmed.saturating_add(1).saturating_add(queued as u64);
+                Fate::Clear(push)
+            }
+        };
+        lane.track = Some(track);
+        fate
+    }
+
+    /// Counts a frame that arrived `spare` seconds before its deadline.
+    fn take_spare(&mut self, read: u64, spare: Real)
+        ensures { (self.new.delay ≡ self.old.delay) × (self.new.lanes ≡ self.old.lanes) }
+    {
+        self.spare = match self.spare {
+            Some((start, least)) => {
+                if read.saturating_sub(start) >= MARGIN {
+                    self.margin = Some((least, spare));
+                    self.margin_epoch = self.margin_epoch.saturating_add(1);
+                    None
+                } else {
+                    Some((start, least.min(spare)))
+                }
+            }
+            None => Some((read, spare)),
+        };
+    }
+
+    /// A frame goes out. True if it is its track's first.
+    pub fn release(&mut self, key: usize, generation: u64, deadline: u64) -> bool
+        ensures delay { self.new.delay ≡ self.old.delay }
+        ensures hold { self.new.hold ≡ self.old.hold }
+    {
+        self.released = later(self.released, Some(deadline));
+        // A frame of the generation before would go out after this one.
+        if let Some(clock) = self.clock {
+            if clock.generation == generation {
+                self.previous = None;
+            }
+        }
+        let Some(lane) = self.lanes.get_mut(key) else { return false };
+        let Some(track) = lane.track else { return false };
+        lane.track = Some(Track { started: true, ..track });
+        !track.started
+    }
+
+    /// Counts frames of a track that were dropped, once it started or if frames wait `ahead` of them, and trimmed otherwise.
+    pub fn lose(&mut self, key: usize, count: u64, ahead: bool)
+        ensures { self.new.delay ≡ self.old.delay }
+    {
+        let started = match self.track(key) {
+            Some(it) => it.started,
+            None => false,
+        };
+        if ahead || started {
+            self.dropped = self.dropped.saturating_add(count);
+        } else {
+            self.trimmed = self.trimmed.saturating_add(count);
+        }
+    }
+
+    pub fn set_admit(&mut self, key: usize, admit: Admit)
+        ensures { self.new.delay ≡ self.old.delay }
+    {
+        if let Some(lane) = self.lanes.get_mut(key) {
+            if let Some(track) = lane.track {
+                lane.track = Some(Track { admit, ..track });
+            }
+        }
+    }
+
+    pub fn set_started(&mut self, key: usize, started: bool)
+        ensures { self.new.delay ≡ self.old.delay }
+    {
+        if let Some(lane) = self.lanes.get_mut(key) {
+            if let Some(track) = lane.track {
+                lane.track = Some(Track { started, ..track });
+            }
+        }
+    }
+
+    /// Whether a hold keeps back a frame of this track: another that it waits behind hasn't come as far.
+    pub fn held_back(&self, key: usize, generation: u64, decode: i128) -> bool {
+        let mut at = 0usize;
+        'lanes: for lane in self.lanes.iter() {
+            if at != key && lane.behind {
+                match lane.track {
+                    None => return true,
+                    Some(it) => {
+                        if it.generation < generation || (it.generation == generation && it.decode < decode) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            at = at.saturating_add(1);
+        }
+        false
+    }
+
+    /// When a frame of this generation goes out, on the clock or the one before.
+    pub fn at(&self, generation: u64, decode: i128) -> Option<u64> {
+        if let Some(clock) = self.clock {
+            if clock.generation == generation {
+                return self.deadline(&clock, decode);
+            }
+        }
+        if let Some(clock) = self.previous {
+            if clock.generation == generation {
+                return self.deadline(&clock, decode);
+            }
+        }
+        None
+    }
+}
+
+/// Whether a frame arrived past its deadline, or past what any instant holds.
+pub fn is_missed(deadline: Option<u64>, arrived: u64) -> bool {
+    match deadline {
+        Some(it) => it < arrived,
+        None => true,
+    }
+}
+
+impl Admit {
+    /// After a sync frame that it lets in.
+    pub fn synced(self) -> Admit {
+        match self {
+            Admit::Waiting => Admit::Resumed,
+            _ => Admit::Flowing,
+        }
+    }
+}

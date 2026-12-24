@@ -1,6 +1,7 @@
 //! Compares `rattle/moq_mux_core` and `rattle/moq_mux_fmp4` with moq-mux itself. Both run `src/cases.rt` of each.
 
 mod inputs;
+mod scripts;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::catch_unwind;
@@ -46,19 +47,19 @@ const TARGETS: [Target; 7] = [
         name: "write",
         real: moq_mux::open_writer::write,
         port: moq_mux_fmp4::write,
-        input: inputs::writer,
+        input: scripts::writer,
     },
     Target {
         name: "segment",
         real: moq_mux::open_writer::segment,
         port: moq_mux_fmp4::segment,
-        input: inputs::writer,
+        input: scripts::writer,
     },
     Target {
         name: "remux",
         real: moq_mux::open_writer::remux,
         port: moq_mux_fmp4::remux,
-        input: inputs::remux,
+        input: scripts::remux,
     },
 ];
 
@@ -92,7 +93,9 @@ fn outcome(name: &str, answer: &[u8]) -> String {
 
 /// Every fragment in moq-mux's own files, written again in many ways.
 fn fixtures(target: &Target) {
-    let mut files = vec![std::path::PathBuf::from(".tmp/mux/moq/rs/moq-mux/src/container")];
+    let mut files = vec![std::path::PathBuf::from(
+        ".tmp/mux/moq/rs/moq-mux/src/container",
+    )];
     let mut count = 0;
     let mut written = 0;
     while let Some(path) = files.pop() {
@@ -134,7 +137,10 @@ fn fixtures(target: &Target) {
         }
     }
     assert!(count > 0 && written > 0);
-    println!("{} of moq-mux's {count} fragments: {written} answers with a fragment", target.name);
+    println!(
+        "{} of moq-mux's {count} fragments: {written} answers with a fragment",
+        target.name
+    );
 }
 
 fn fuzz(target: &Target, count: u64) {
@@ -190,11 +196,7 @@ fn record(target: &Target) {
             continue;
         }
         let outcome = outcome(target.name, &(target.real)(&input));
-        let most = if outcome.contains("error") {
-            12
-        } else {
-            250
-        };
+        let most = if outcome.contains("error") { 12 } else { 250 };
         let count = outcomes.entry(outcome).or_default();
         if *count < most && inputs.insert(input) {
             *count += 1;
@@ -211,8 +213,15 @@ fn main() {
     let mut arguments = std::env::args().skip(1);
     let count = arguments.next();
     let names: Vec<String> = arguments.collect();
-    assert!(names.iter().all(|it| TARGETS.iter().any(|target| target.name == it)), "{names:?}");
-    let targets = TARGETS.iter().filter(|it| names.is_empty() || names.iter().any(|name| name == it.name));
+    assert!(
+        names
+            .iter()
+            .all(|it| TARGETS.iter().any(|target| target.name == it)),
+        "{names:?}"
+    );
+    let targets = TARGETS
+        .iter()
+        .filter(|it| names.is_empty() || names.iter().any(|name| name == it.name));
     if count.as_deref() == Some("record") {
         return targets.for_each(record);
     }

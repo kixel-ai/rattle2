@@ -4,8 +4,7 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use super::{
-    Batch, Buffer, Clock, Fmp4Track, Phase, Rendition, declared, emit_fragment,
-    should_flush,
+    Batch, Buffer, Clock, Fmp4Track, Phase, Rendition, declared, emit_fragment, should_flush,
 };
 use crate::container::fmp4::muxer::open::{audio, video};
 use crate::writer::{Given, Kind, Piece, frame, number};
@@ -118,4 +117,3 @@ impl Export {
         Ok(self.all)
     }
 }
-

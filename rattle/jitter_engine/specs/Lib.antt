@@ -1,0 +1,43 @@
+-- What goes into a jitter buffer, and what leaves it and when.
+pub mod Lemmas
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌<◌, ◌≤◌, max
+from Rattle.jitter_engine.types use engine-Engine as Engine
+pub from Rattle.jitter_steer.specs use or_none
+pub from Rattle.jitter_store.specs use GoesBefore, Keeps, Open, Places, Takes, Within, cost, entry, front_at, held_frames, line, queued, spent, stock, waiting, waits, lane
+from Rattle.jitter_store.types use queue-Arrival as Arrival, queue-Frame as Frame, queue-Queue as Queue, shelf-Shelf as Shelf
+from RattleGenerated.Prelude use cond, eqb, ◌≢◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+mod _ {A : Type 0} where
+  -- Frames that waited for a clock go into the queues, each behind its track's others.
+  abbrev pub Sorts : (old : Shelf A) → List A → List (Queue A) → List (Arrival A) → List A → Type 0
+  Sorts old was queues rest gone =
+      ((k : ℕ) → Within (lane queues k ++ waits k rest) (line old k))
+        × ((w : A → ℕ) → queued w queues + waiting w rest + spent w gone ≡ stock w old + spent w was)
+
+  -- A track's first frame left. Before it, some may have been dropped.
+  abbrev pub Releases : (old : Shelf A) → List A → (new : Shelf A) → List A → ℕ → Frame A → Type 0
+  Releases old was new gone key it =
+      ((k : ℕ) → Within (cond (eqb key k) [ entry it ] [] ++ line new k) (line old k))
+        × ((w : A → ℕ) → w it.item + stock w new + spent w gone ≡ stock w old + spent w was)
+
+  -- No track has a frame that goes before this one.
+  abbrev pub IsNext : ℕ → Frame A → List (Queue A) → Type 0
+  IsNext key it all = (k : ℕ) (other : Frame A) → k ≢ key → front_at all k ≡ some other → GoesBefore key it k other
+
+  -- An acquisition is over at that time, which is still to come: it lasts at most two delays, or as long as it was asked to wait.
+  abbrev pub Ends : Engine A → (now : ℕ) → Option ℕ → Type 0
+  Ends it now wake =
+      ((at : ℕ) → wake ≡ some at → now < at)
+        × ((held : _) → it.shelf.held ≡ some held → (at : ℕ) × (wake ≡ some at) × (at ≤ held.about.since + max (2 * it.pilot.delay) (or_none it.pilot.awaiting)))
+
+  -- Nothing is due, and the time to ask again is no later than what comes next: the frame that goes next, or the end of an
+  -- acquisition.
+  abbrev pub Waits : Engine A → (now : ℕ) → Option ℕ → Type 0
+  Waits it now wake =
+      Ends it now wake
+        × (it.pilot.hold ≡ none → (key : ℕ) (one : Frame A) → front_at it.shelf.queues key ≡ some one
+            → (first : ℕ) × (next : Frame A) × (front_at it.shelf.queues first ≡ some next) × GoesBefore first next key one × (now < next.deadline)
+              × (at : ℕ) × (wake ≡ some at) × (at ≤ next.deadline))

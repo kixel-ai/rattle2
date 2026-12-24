@@ -1,0 +1,70 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌^◌, ◌≤◌
+from Rattle.std.contracts use collections-vec_deque-VecDeque-read-Hidden
+from Rattle.jitter_store.crate.given use queue-impl-Queue-T-clear-given, queue-impl-Queue-T-shed-given, queue-impl-Queue-T-shift-given, shelf-impl-Shelf-T-load-given, shelf-impl-Shelf-T-new-given, shelf-impl-Shelf-T-next-given, shelf-impl-Shelf-T-waits-given
+from Rattle.jitter_store.specs use Best, Within, cost, entries, held_frames, lane, line, queued, spent, waits, weigh
+from native.List use length
+from RattleGenerated.Prelude use usize_bits
+from std.List use [], ◌++◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub queue-impl-Queue-T-clear {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → (T : _) → queue-impl-Queue-T-clear-given {𝓁, _} T
+queue-impl-Queue-T-clear T = record {
+  frames = λ now. (now.self.old.bytes ≡ cost (entries now.self.old.frames))
+    × ((w : _ → ℕ) → spent w now.gone.old + weigh w (entries now.self.old.frames)
+      ≡ spent w now.args.gone.old + weigh w (entries now.args.self.old.frames));
+  frames-measure = λ now. length now.self.frames;
+}
+
+abbrev pub queue-impl-Queue-T-shed {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → (T : _) → queue-impl-Queue-T-shed-given {𝓁, _} T
+queue-impl-Queue-T-shed T = record {
+  frames = λ now. (now.self.old.bytes ≡ cost (entries now.self.old.frames)) × (now.kept.bytes ≡ cost (entries now.kept.frames))
+    × Within (entries now.kept.frames ++ entries now.self.old.frames) (entries now.args.self.old.frames)
+    × ((w : _ → ℕ) → weigh w (entries now.kept.frames) + weigh w (entries now.self.old.frames) + spent w now.gone.old
+      ≡ weigh w (entries now.args.self.old.frames) + spent w now.args.gone.old);
+  frames-measure = λ now. length now.self.frames;
+}
+
+abbrev pub queue-impl-Queue-T-shift {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → (T : _) → queue-impl-Queue-T-shift-given {𝓁, _} T
+queue-impl-Queue-T-shift T = record {
+  frames = λ now. entries now.self.old.frames ≡ entries now.args.self.old.frames;
+  frames-measure = λ now. length now.self.frames - now.at;
+}
+
+-- A queue of any type is shorter than there are addresses.
+abbrev pub queue-impl-Queue-T-clear-frames-bound {𝓀} : {A : Type 𝓀} → A → ℕ
+queue-impl-Queue-T-clear-frames-bound _ = 2 ^ 64
+
+abbrev pub queue-impl-Queue-T-shed-frames-bound {𝓀} : {A : Type 𝓀} → A → ℕ
+queue-impl-Queue-T-shed-frames-bound _ = 2 ^ 64
+
+abbrev pub queue-impl-Queue-T-shift-frames-bound {𝓀} : {A : Type 𝓀} → A → ℕ
+queue-impl-Queue-T-shift-frames-bound _ = 2 ^ 64
+
+abbrev pub shelf-impl-Shelf-T-new {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → (T : _) → shelf-impl-Shelf-T-new-given {𝓁, _} T
+shelf-impl-Shelf-T-new T = record {
+  tracks = λ now. ((k : ℕ) → lane now.queues k ≡ []) × ((w : _ → ℕ) → queued w now.queues ≡ 0);
+}
+
+abbrev pub shelf-impl-Shelf-T-waits {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → (T : _) → shelf-impl-Shelf-T-waits-given {𝓁, _} T
+shelf-impl-Shelf-T-waits T = record {
+  frames = λ now. waits now.args.key now.frames-iterator ≡ waits now.args.key (held_frames now.args.self.now.held);
+}
+
+abbrev pub shelf-impl-Shelf-T-load {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → (T : _) → shelf-impl-Shelf-T-load-given {𝓁, _} T
+shelf-impl-Shelf-T-load T = record {
+  frames = λ now. (now.total + cost (waits now.args.key now.frames-iterator) ≡ cost (line now.args.self.now now.args.key))
+    ⊎ (now.total + 1 ≡ 2 ^ usize_bits);
+}
+
+abbrev pub shelf-impl-Shelf-T-next {𝓁} : ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → (T : _) → shelf-impl-Shelf-T-next-given {𝓁, _} T
+shelf-impl-Shelf-T-next T = record {
+  queues = λ now. (now.key ≤ length now.args.self.now.queues) × Best now.args.self.now.queues now.args.skips.now now.key now.best;
+  queues-measure = λ now. length now.self.queues - now.key;
+}
+
+abbrev pub shelf-impl-Shelf-T-next-queues-bound {𝓀} : {A : Type 𝓀} → A → ℕ
+shelf-impl-Shelf-T-next-queues-bound _ = 2 ^ 64

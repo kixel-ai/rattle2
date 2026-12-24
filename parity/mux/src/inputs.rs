@@ -6,7 +6,7 @@ use rand_pcg::Pcg64Mcg;
 /// What a sample's flags may be. The last three each say that it is no sync sample.
 const FLAGS: [u32; 5] = [0, 0x0200_0000, 0x0101_0000, 0x0001_0000, 0x0100_0000];
 
-fn bytes(random: &mut Pcg64Mcg, count: usize) -> Vec<u8> {
+pub fn bytes(random: &mut Pcg64Mcg, count: usize) -> Vec<u8> {
     let mut all = vec![0; count];
     random.fill_bytes(&mut all);
     all
@@ -370,19 +370,4 @@ fn fragment(random: &mut Pcg64Mcg) -> Vec<u8> {
         }
     }
     body
-}
-
-/// A script for frames. Most of the choices are its bytes' own.
-pub fn writer(random: &mut Pcg64Mcg) -> Vec<u8> {
-    let count = random.random_range(20..120);
-    bytes(random, count)
-}
-
-pub fn remux(random: &mut Pcg64Mcg) -> Vec<u8> {
-    // No scale of its own, nor cadence, so that the fragment starts at the same place.
-    let options = random.random::<u8>() & 0b1100_1111 | 0b0010_1000;
-    let mut data = vec![options, random.random(), random.random_range(0..15)];
-    data.extend(bytes(random, 9));
-    data.append(&mut fragment(random));
-    data
 }

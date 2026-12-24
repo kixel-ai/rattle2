@@ -1,0 +1,227 @@
+//! All frames of a buffer: a queue for each track, and those that wait for a clock.
+
+use crate::queue::{Arrival, Frame, Queue};
+use jitter_clock::pilot::{Acquire, Admit, Fate};
+use std::collections::VecDeque;
+
+/// The frames that wait for a clock, as they arrived.
+#[derive(Drop)]
+pub struct Hold<T> {
+    pub about: Acquire,
+    pub frames: VecDeque<Arrival<T>>,
+}
+
+#[derive(Drop)]
+pub struct Shelf<T> {
+    pub queues: Vec<Queue<T>>,
+    pub held: Option<Hold<T>>,
+}
+
+impl<T> Shelf<T> {
+    pub fn new(tracks: usize) -> Shelf<T>
+        ensures empty { (k : ℕ) → specs.line result k ≡ [] }
+        ensures none { (w : T → ℕ) → specs.stock w result ≡ 0 }
+        ensures held { result.held ≡ None }
+    {
+        let mut queues = Vec::new();
+        'tracks: for _ in 0..tracks {
+            queues.push(Queue::new());
+        }
+        Shelf { queues, held: None }
+    }
+
+    pub fn tracks(&self) -> usize
+        ensures { result ≡ length self.now.queues }
+    {
+        self.queues.len()
+    }
+
+    pub fn add(&mut self)
+        ensures { specs.Keeps self.old [] self.new [] }
+        ensures held { self.new.held ≡ self.old.held }
+    {
+        self.queues.push(Queue::new());
+    }
+
+    pub fn about(&self) -> Option<Acquire>
+        ensures { result ≡ elim self.now.held [ Some it ↦ Some it.about | None ↦ None ] }
+    {
+        match &self.held {
+            Some(it) => Some(it.about),
+            None => None,
+        }
+    }
+
+    /// Whether frames of this track wait for a clock.
+    pub fn waits(&self, key: usize) -> bool
+        ensures { result ≡ false → specs.waits key (specs.held_frames self.now.held) ≡ [] }
+    {
+        if let Some(held) = &self.held {
+            'frames: for it in held.frames.iter() {
+                if it.track == key {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// What a track holds of its budget, but no more than a `usize` can say.
+    pub fn load(&self, key: usize) -> usize
+        ensures { result ≡ specs.cost (specs.line self.now key) ⊎ result + 1 ≡ 2 ^ usize_bits }
+    {
+        let mut total = match self.queues.get(key) {
+            Some(it) => it.bytes(),
+            None => 0,
+        };
+        if let Some(held) = &self.held {
+            'frames: for it in held.frames.iter() {
+                if it.track == key {
+                    total = total.saturating_add(it.stamp.cost);
+                }
+            }
+        }
+        total
+    }
+
+    /// What each track has queued, for the clock to judge by.
+    pub fn loads(&self) -> Vec<usize> {
+        let mut all = Vec::with_capacity(self.queues.len());
+        'queues: for it in self.queues.iter() {
+            all.push(it.bytes());
+        }
+        all
+    }
+
+    /// The earliest deadline queued on this generation.
+    pub fn earliest(&self, generation: u64) -> Option<u64> {
+        let mut least: Option<u64> = None;
+        'queues: for it in self.queues.iter() {
+            if let Some(at) = it.earliest(generation) {
+                least = Some(at.min(least.unwrap_or(at)));
+            }
+        }
+        least
+    }
+
+    /// Whether some queue spans more than this of decode time.
+    pub fn spans(&self, span: u64) -> bool {
+        'queues: for it in self.queues.iter() {
+            if let (Some(first), Some(last)) = (it.first(), it.last()) {
+                if last.decode.saturating_sub(first.decode) > span as i128 {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Holds a frame until the clock is found.
+    pub fn hold(&mut self, arrival: Arrival<T>, about: Acquire)
+        ensures { specs.Takes self.old [] self.new [] arrival }
+        ensures held { (it : _) × (self.new.held ≡ Some it) × (it.about ≡ about) }
+    {
+        let mut frames = match self.held.take() {
+            Some(Hold { about: _, frames }) => frames,
+            None => VecDeque::new(),
+        };
+        frames.push_back(arrival);
+        match self.held.replace(Hold { about, frames }) {
+            Some(_taken) => unreachable!(),
+            None => {}
+        }
+    }
+
+    /// Does with a frame what the clock said.
+    pub fn place(&mut self, arrival: Arrival<T>, generation: u64, fate: Fate, gone: &mut Vec<T>)
+        ensures queues { specs.Places self.old.queues gone.old self.new.queues gone.new arrival }
+        ensures held { self.new.held ≡ self.old.held }
+    {
+        match self.queues.get_mut(arrival.track) {
+            Some(it) => it.take(arrival, generation, fate, gone),
+            None => {
+                let Arrival { item, .. } = arrival;
+                gone.push(item);
+            }
+        }
+    }
+
+    /// The track whose frame goes next: by generation, then by decode time, then by its place. It passes over those that `skips`
+    /// names.
+    pub fn next(&self, skips: &Vec<bool>) -> Option<usize>
+        ensures {
+            elim result [
+                | None ↦ (k : ℕ) → specs.Open skips.now k → specs.front_at self.now.queues k ≡ None
+                | Some it ↦ (one : _) × (specs.front_at self.now.queues it ≡ Some one)
+                    × ((k : ℕ) (other : _) → specs.Open skips.now k → specs.front_at self.now.queues k ≡ Some other
+                        → specs.GoesBefore it one k other)
+            ]
+        }
+    {
+        let mut best: Option<(usize, u64, i128)> = None;
+        let mut key = 0;
+        'queues: while key < self.queues.len() {
+            let skipped = match skips.get(key) {
+                Some(it) => *it,
+                None => false,
+            };
+            best = choose(best, key, if skipped { None } else { self.first(key) });
+            key += 1;
+        }
+        match best {
+            Some((key, _, _)) => Some(key),
+            None => None,
+        }
+    }
+
+    pub fn first(&self, key: usize) -> Option<&Frame<T>>
+        ensures { elim result [ None ↦ specs.front_at self.now.queues key ≡ None | Some it ↦ specs.front_at self.now.queues key ≡ Some it.now ] }
+    {
+        match self.queues.get(key) {
+            Some(it) => it.first(),
+            None => None,
+        }
+    }
+
+    /// Takes a track's first frame.
+    pub fn pop(&mut self, key: usize) -> Option<Frame<T>>
+        ensures { specs.Leaves self.old.queues key result self.new.queues }
+        ensures held { self.new.held ≡ self.old.held }
+    {
+        self.queues.get_mut(key)?.pop()
+    }
+
+    /// Drops all that a track has queued.
+    pub fn clear(&mut self, key: usize, gone: &mut Vec<T>)
+        ensures { specs.Keeps self.old gone.old self.new gone.new }
+        ensures held { self.new.held ≡ self.old.held }
+    {
+        if let Some(it) = self.queues.get_mut(key) {
+            it.clear(gone);
+        }
+    }
+
+    /// Drops what a track has queued that is due before then, as [`Queue::shed`] does.
+    pub fn shed(&mut self, key: usize, before: u64, gone: &mut Vec<T>) -> Option<(u64, Admit)>
+        ensures { specs.Keeps self.old gone.old self.new gone.new }
+        ensures held { self.new.held ≡ self.old.held }
+    {
+        match self.queues.get_mut(key) {
+            Some(it) => Some(it.shed(before, gone)),
+            None => None,
+        }
+    }
+}
+
+/// The first of two frames: the best so far, and that of the next track.
+fn choose<T>(best: Option<(usize, u64, i128)>, key: usize, it: Option<&Frame<T>>) -> Option<(usize, u64, i128)>
+    ensures { specs.Chosen best key (specs.seen it) result }
+{
+    let Some(it) = it else { return best };
+    if let Some((_, generation, decode)) = best {
+        if generation < it.generation || (generation == it.generation && decode <= it.decode) {
+            return best;
+        }
+    }
+    Some((key, it.generation, it.decode))
+}

@@ -171,6 +171,10 @@ fanout-bench mode *args:
     parity/fanout/fetch.sh
     nix develop .#bench --command quest gate parity/fanout/bench.sh {{ mode }} {{ args }}
 
+# Compare the audio ring, the write-once cell and Rattle's other ways to share a number with Rust's (sim, bench or threads).
+lock-free-bench mode *args: (fetch "lock_free" "worker")
+    nix develop .#bench --command quest gate parity/lock_free/bench.sh {{ mode }} {{ args }}
+
 # Compare moq's relay on one chat track with the fanout ring, an engine per worker and what moq has (sim), or test the seam (test). It gets moq from GitHub.
 relay-bench mode *args:
     parity/relay/fetch.sh

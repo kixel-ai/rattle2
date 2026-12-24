@@ -5,6 +5,7 @@ from Rattle.history.specs use
     Part, broken, composition, decode, encode, join, listed_in, owner, prefix, same, seen, starts, whole
 from RattleOwnership.Model use Model, listed, number, pair, unlisted
 from native.Bool use eqb
+from native.List use length, take
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
@@ -39,6 +40,15 @@ starts_trans [] _ _ _ _ = refl
 starts_trans (_ ∷ _) [] _ h _ = grind_qf only h
 starts_trans (_ ∷ _) (_ ∷ _) [] _ k = grind_qf only k
 starts_trans (a ∷ s) (b ∷ t) (c ∷ u) h k = grind_qf (same_is a b, starts_trans s t u)
+
+starts_same : (s t : List Model) → starts s t ≡ true → length s ≡ length t → s ≡ t
+starts_same [] [] _ _ = refl
+starts_same [] (_ ∷ _) _ long = absurd (omega long)
+starts_same (_ ∷ _) [] h _ = grind_qf only h
+starts_same (a ∷ s) (b ∷ t) h long =
+    let first : a ≡ b = same_is a b (grind_qf only h) in
+    let rest : s ≡ t = starts_same s t (grind_qf only h) (omega long) in
+    λ i. first i ∷ rest i
 
 starts_antisym : (s t : List Model) → starts s t ≡ true → starts t s ≡ true → s ≡ t
 starts_antisym [] [] _ _ = refl
@@ -182,6 +192,33 @@ fits_same old is =
     subst (λ it. MaySplit composition it (owner (listed_in old), seen (listed_in old))) (sym is)
       (fits_longer (listed_in old) (listed_in old) λ _ h. h)
 
+-- A prefix, and a copy of it.
+copied : (s : List Model) → composed composition (seen s) (seen s) ≡ seen s
+copied s =
+    (λ i. encode (join (seen_kept s i) (seen_kept s i)))
+    ∙ ap (λ b. encode (cond b (prefix s) (cond b (prefix s) broken))) (starts_self s)
+
+pub fits_copied : (old : Model)
+    → old ≡ seen (listed_in old)
+    → MaySplit composition old (seen (listed_in old), seen (listed_in old))
+fits_copied old is =
+    let s = listed_in old in
+    subst (λ it. MaySplit composition it (seen s, seen s)) (sym is)
+      (subst IsValid (sym (copied s)) refl,
+        λ m h. subst (λ it. IsValid (composed composition it m)) (sym (copied s)) h)
+
+-- Two prefixes fit together only if one starts the other, so as long ones are the same.
+pub agreeing : (s t : List Model) → IsValid (composed composition (seen s) (seen t)) → length s ≡ length t → s ≡ t
+agreeing s t valid long =
+    both (starts s t) (starts t s) refl refl
+      (subst IsValid (λ i. encode (join (seen_kept s i) (seen_kept t i))) valid)
+  where
+    both : (b c : Bool) → starts s t ≡ b → starts t s ≡ c
+        → IsValid (encode (cond b (prefix t) (cond c (prefix s) broken))) → s ≡ t
+    both true _ h _ _ = starts_same s t h long
+    both false true _ k _ = sym (starts_same t s k (sym long))
+    both false false _ _ h = absurd (grind only h)
+
 pub items_listed : (s : List Model) → listed_in (owner s) ≡ s
 items_listed = items_kept
 
@@ -195,3 +232,21 @@ pub as_seen : {m : Model} {s : List Model} → m ≡ seen s
     → (m ≡ seen (listed_in m)) × (listed_in m ≡ s)
 as_seen {m} {s} is =
     let listed = ap listed_in is ∙ items_listed s in (is ∙ ap seen (sym listed), listed)
+
+starts_take : (s t : List Model) → starts s t ≡ true → s ≡ take (length s) t
+starts_take [] _ _ = refl
+starts_take (_ ∷ _) [] h = grind_qf only h
+starts_take (a ∷ s) (b ∷ t) h =
+    let first : a ≡ b = same_is a b (grind_qf only h) in
+    let rest = starts_take s t (grind_qf only h) in
+    λ i. first i ∷ rest i
+
+-- A prefix that fits beside the whole starts it, and adds nothing to it.
+pub covering : (s t : List Model) → IsValid (composed composition (owner t) (seen s))
+    → (composed composition (owner t) (seen s) ≡ owner t) × (s ≡ take (length s) t)
+covering s t valid =
+    let (s_2, is, fits) = beside_owner t (seen s) valid in
+    let same : s_2 ≡ s = grind only (sym is ∙ seen_kept s) in
+    let begins : starts s t ≡ true = subst (λ s. starts s t ≡ true) same fits in
+    ((λ i. encode (join (owner_kept t i) (seen_kept s i))) ∙ ap (λ b. encode (cond b (whole t) broken)) begins,
+      starts_take s t begins)

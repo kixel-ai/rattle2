@@ -213,7 +213,13 @@ fn esds(body: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// Adds the boxes of a kind to `out`, and says how many there are.
-fn copy(out: &mut Vec<u8>, data: &[u8], kind: u32) -> Option<usize> {
+fn copy(out: &mut Vec<u8>, data: &[u8], kind: u32) -> Option<usize>
+    ensures {
+        (count : ℕ) → result ≡ Some count →
+            (added : List specs.Item) × (out.new ≡ out.old ++ specs.boxes added) × (length added ≡ count)
+            × specs.Each (specs.Kept data.now) added
+    }
+{
     let mut rest = data;
     let mut count = 0;
     'boxes: while let Some(it) = next(&mut rest) {
@@ -260,7 +266,9 @@ fn pre_skip(record: &[u8]) -> u16 {
 
 impl Entry {
     /// Reads the one entry of an `stsd`.
-    pub fn read(stsd: &[u8]) -> Option<Entry> {
+    pub fn read(stsd: &[u8]) -> Option<Entry>
+        ensures { (it : _) → result ≡ Some it → specs.IsEntry stsd.now it }
+    {
         let mut fields = Fields { rest: stsd };
         if fields.word()? != 0 || fields.word()? != 1 {
             return None;
@@ -317,7 +325,9 @@ impl Entry {
     }
 
     /// Its body. A picture without a shape of its own gets that of the catalog.
-    pub fn body(&self, aspect: Option<(u32, u32)>) -> Option<Vec<u8>> {
+    pub fn body(&self, aspect: Option<(u32, u32)>) -> Option<Vec<u8>>
+        ensures { (out : _) → result ≡ Some out → (shape : _) × (out ≡ specs.entry self.now shape) }
+    {
         let mut out = self.front.clone();
         out.extend_from_slice(self.shape.as_slice());
         if self.is_video && self.shape.is_empty() {

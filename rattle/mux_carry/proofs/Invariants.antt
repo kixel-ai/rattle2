@@ -7,10 +7,10 @@ from RattleGenerated.Prelude use ⊤, ◌++◌, ◌≡◌
 from Rattle.mux_carry.crate.given use
     defaults-given, dropped-is_elst-closure-2-FnMut-call_mut-given, dropped-is_ilst-given, dropped-is_meta-given, dropped-is_udta-given,
     extras-given, impl-Source-read-given, reading-find-given, reading-has_only-given, reading-text-given, sample-copy-given,
-    sample-is_plain-given, tables-given
-from Rattle.mux_carry.specs use Has, IsHeader
+    sample-impl-Entry-read-given, sample-is_plain-given, tables-given
+from Rattle.mux_carry.specs use Each, Has, IsEntry, IsHeader, Item, Kept, boxes
 from native.List use length
-from std.List use List
+from std.List use List, ◌∷◌
 from std.Option use some
 
 abbrev pub reading-text {𝓁} : reading-text-given {𝓁, _}
@@ -50,8 +50,21 @@ dropped-is_elst-closure-2-FnMut-call_mut = record { entries = λ _. ⊤; entries
 
 abbrev pub sample-copy {𝓁} : sample-copy-given {𝓁, _}
 sample-copy = record {
-  boxes = λ now. now.count + length now.rest.now ≤ length now.data.now;
+  boxes = λ now.
+    (now.count + length now.rest.now ≤ length now.data.now)
+    × ((before : List _) × (now.data.now ≡ before ++ now.rest.now))
+    × ((added : List Item) × (now.out.old ≡ now.args.out.old ++ boxes added) × (length added ≡ now.count)
+      × Each (Kept now.data.now) added);
   boxes-measure = λ now. length now.rest;
+}
+
+-- What was added so far are boxes of the entry.
+abbrev pub sample-impl-Entry-read {𝓁} : sample-impl-Entry-read-given {𝓁, _}
+sample-impl-Entry-read = record {
+  front = λ now.
+    (record_ : Item) × (more : List Item) × (now.it.front ≡ now.fields.now ++ boxes (record_ ∷ more))
+    × Each (Kept now.boxes.now) (record_ ∷ more);
+  back = λ now. (all : List Item) × (now.it.back ≡ boxes all) × Each (Kept now.boxes.now) all;
 }
 
 abbrev pub sample-is_plain {𝓁} : sample-is_plain-given {𝓁, _}
@@ -79,6 +92,6 @@ abbrev pub impl-Source-read {𝓁} : impl-Source-read-given {𝓁, _}
 impl-Source-read = record {
   tracks = λ now.
     ((before : List _) × (now.moov.now ≡ before ++ now.rest.now))
-    × ((own : _) → now.found ≡ some own → Has 0x68646c72 own.hdlr now.init.now);
+    × ((own : _) → now.found ≡ some own → Has 0x68646c72 own.hdlr now.init.now × IsEntry now.init.now own.entry);
   tracks-measure = λ now. length now.rest;
 }

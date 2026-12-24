@@ -213,7 +213,10 @@ pub fn files(port: fn(&[u8]) -> Vec<u8>, real: fn(&[u8]) -> Vec<u8>) {
         }
     }
     assert!(taken > 100 * OTHERS.len());
-    println!("pass of {} files of other packagers: {taken} init segments", OTHERS.len());
+    println!(
+        "pass of {} files of other packagers: {taken} init segments",
+        OTHERS.len()
+    );
 }
 
 /// Whether the port says that moq-mux wouldn't publish this segment. Then it matters not what moq-mux makes of it.

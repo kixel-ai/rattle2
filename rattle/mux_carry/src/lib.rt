@@ -13,7 +13,7 @@ pub mod reading;
 pub mod sample;
 pub mod turning;
 
-use mux_init::boxes::{put_box, Defaults, Header, Media, Track};
+use mux_init::boxes::{put, put_box, Defaults, Header, Media, Track};
 use mux_init::entry::Turn;
 use mux_init::language;
 use reading::*;
@@ -189,7 +189,7 @@ const MOVIE: [u32; 6] = [TRAK, MVEX, MVHD, UDTA, META, IODS];
 
 impl Own {
     fn read(trak: &[u8]) -> Option<Own>
-        ensures { (it : _) → result ≡ Some it → specs.Has 0x68646c72 it.hdlr trak.now }
+        ensures { (it : _) → result ≡ Some it → specs.Has 0x68646c72 it.hdlr trak.now × specs.IsEntry trak.now it.entry }
     {
         let mdia = find(trak, MDIA)?;
         let (hdlr, minf) = (find(mdia, HDLR)?, find(mdia, MINF)?);
@@ -225,9 +225,12 @@ impl Own {
     }
 
     /// The boxes of `mdia` after `mdhd`.
-    fn handler(&self, said: Said<'_>) -> Option<Vec<u8>> {
+    fn handler(&self, said: Said<'_>) -> Option<Vec<u8>>
+        ensures { (out : _) → result ≡ Some out → (shape : _) × (language : _) × (out ≡ specs.handler self.now shape language) }
+    {
         let mut entries = Vec::new();
-        entries.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 1]);
+        put(&mut entries, 0);
+        put(&mut entries, 1);
         put_box(&mut entries, self.entry.kind, self.entry.body(said.aspect)?.as_slice())?;
         let mut tables = Vec::new();
         put_box(&mut tables, STSD, entries.as_slice())?;
@@ -288,7 +291,9 @@ impl Source {
     /// Declares the track with this number and scale.
     pub fn track(self, id: u32, scale: u64, said: Said<'_>) -> Result<Track, CarryError>
         ensures {
-            (track : _) → result ≡ Ok track → (track.id ≡ id) × (track.media.scale ≡ scale)
+            (track : _) → result ≡ Ok track →
+                (track.id ≡ id) × (track.media.scale ≡ scale)
+                × ((shape : _) × (language : _) × (track.handler ≡ specs.handler self.own shape language))
         }
     {
         let scale = u32::try_from(scale).map_err(|_| CarryError::Scale)?;

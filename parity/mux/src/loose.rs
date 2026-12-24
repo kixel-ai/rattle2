@@ -42,10 +42,16 @@ struct Atom {
 /// How many bytes are ahead of the boxes in a box, if it has some.
 fn lead(parent: &[u8; 4], kind: &[u8; 4]) -> Option<usize> {
     match kind {
-        b"moov" | b"trak" | b"mdia" | b"minf" | b"stbl" | b"mvex" | b"dinf" | b"edts" | b"udta" => Some(0),
+        b"moov" | b"trak" | b"mdia" | b"minf" | b"stbl" | b"mvex" | b"dinf" | b"edts" | b"udta" => {
+            Some(0)
+        }
         b"meta" => Some(4),
         b"stsd" | b"dref" => Some(8),
-        b"avc1" | b"avc3" | b"hvc1" | b"hev1" | b"av01" | b"vp08" | b"vp09" if parent == b"stsd" => Some(78),
+        b"avc1" | b"avc3" | b"hvc1" | b"hev1" | b"av01" | b"vp08" | b"vp09"
+            if parent == b"stsd" =>
+        {
+            Some(78)
+        }
         b"Opus" | b"mp4a" | b"fLaC" if parent == b"stsd" => Some(28),
         _ => None,
     }
@@ -63,7 +69,12 @@ fn read(parent: &[u8; 4], mut data: &[u8]) -> Vec<Atom> {
             Some(lead) if lead <= body.len() => (body[..lead].to_vec(), read(&kind, &body[lead..])),
             _ => (body.to_vec(), Vec::new()),
         };
-        all.push(Atom { kind, size: Size::Short, fields, inner });
+        all.push(Atom {
+            kind,
+            size: Size::Short,
+            fields,
+            inner,
+        });
     }
     all
 }
@@ -87,7 +98,12 @@ fn write(all: &[Atom], out: &mut Vec<u8>) {
 }
 
 fn atom(kind: &[u8; 4], fields: Vec<u8>) -> Atom {
-    Atom { kind: *kind, size: Size::Short, fields, inner: Vec::new() }
+    Atom {
+        kind: *kind,
+        size: Size::Short,
+        fields,
+        inner: Vec::new(),
+    }
 }
 
 /// How many boxes there are, those in boxes too.
@@ -120,12 +136,32 @@ fn other(random: &mut Pcg64Mcg) -> Atom {
         4 | 5 => atom(b"pssh", bytes(random, long)),
         6 => atom(b"udta", Vec::new()),
         7 => atom(b"iods", bytes(random, 13)),
-        8 => atom(b"elng", b"\0\0\0\0de-CH\0"[..random.random_range(4..=10)].to_vec()),
-        9 => atom(b"pasp", vec![0, 0, 0, 4, 0, 0, 0, random.random_range(1..4)]),
+        8 => atom(
+            b"elng",
+            b"\0\0\0\0de-CH\0"[..random.random_range(4..=10)].to_vec(),
+        ),
+        9 => atom(
+            b"pasp",
+            vec![0, 0, 0, 4, 0, 0, 0, random.random_range(1..4)],
+        ),
         10 => atom(b"btrt", bytes(random, 12)),
         11 => atom(b"fiel", bytes(random, 2)),
-        12 => atom(b"colr", [&b"nclx\0\x01\0\x0d\0\x05"[..], &[random.random_range(0..3) * 64]].concat()),
-        13 => atom(b"sgpd", [&[random.random_range(0..3), 0, 0, 0][..], b"roll\0\0\0\x02\0\0\0\x01\xff\xff"].concat()),
+        12 => atom(
+            b"colr",
+            [
+                &b"nclx\0\x01\0\x0d\0\x05"[..],
+                &[random.random_range(0..3) * 64],
+            ]
+            .concat(),
+        ),
+        13 => atom(
+            b"sgpd",
+            [
+                &[random.random_range(0..3), 0, 0, 0][..],
+                b"roll\0\0\0\x02\0\0\0\x01\xff\xff",
+            ]
+            .concat(),
+        ),
         14 => atom(b"ccst", vec![0, 0, 0, 0, random.random(), 0, 0, 0]),
         15 => atom(b"stss", vec![0; 8]),
         16 => atom(b"co64", vec![0; 8]),
@@ -153,7 +189,11 @@ fn spread(random: &mut Pcg64Mcg, data: &[u8]) -> Vec<u8> {
         let lead = lead.min(body.len());
         let inner = [&body[..lead], &spread(random, &body[lead..])].concat();
         out.push(*tag);
-        let groups = if random.random_bool(0.8) { 4 } else { random.random_range(1..5) };
+        let groups = if random.random_bool(0.8) {
+            4
+        } else {
+            random.random_range(1..5)
+        };
         for at in (1..groups).rev() {
             out.push(0x80 | (inner.len() >> (7 * at)) as u8);
         }
@@ -183,7 +223,11 @@ fn change(random: &mut Pcg64Mcg, all: &mut Vec<Atom>) {
             let it = &mut list[index].fields;
             if !it.is_empty() {
                 let at = random.random_range(0..it.len());
-                it[at] = if random.random_bool(0.5) { random.random_range(0..3) } else { random.random() };
+                it[at] = if random.random_bool(0.5) {
+                    random.random_range(0..3)
+                } else {
+                    random.random()
+                };
             }
         }
         9 => {

@@ -17,7 +17,7 @@ use moq_track::read::Step as Found;
 pub use session_asks::Announced;
 use session_asks::Limits as Caps;
 use session_routes::Link;
-use session_routes::regions::regions;
+use session_routes::regions::regions as widest;
 use std::collections::BTreeSet;
 use std::slot::{self, Slot};
 use std::time::Duration;
@@ -137,12 +137,24 @@ pub struct Limits {
 /// The name of an endpoint that was given none. No random one is this high, and it is told to nobody.
 const UNNAMED: u64 = u64::MAX;
 
-fn paths(prefixes: &[&str]) -> Option<BTreeSet<Path>> {
-    let mut paths = BTreeSet::new();
-    'prefixes: for prefix in prefixes {
-        paths.insert(Path::new(prefix).ok()?);
+/// Paths, each with all that is below it.
+#[derive(Drop)]
+pub struct Regions {
+    paths: BTreeSet<Path>,
+}
+
+impl Regions {
+    /// None.
+    pub fn new() -> Regions {
+        Regions { paths: BTreeSet::new() }
     }
-    Some(regions(paths))
+
+    /// Adds one. The empty path is everything. False if it isn't a path.
+    pub fn insert(&mut self, path: &str) -> bool {
+        let Ok(path) = Path::new(path) else { return false };
+        self.paths.insert(path);
+        true
+    }
 }
 
 struct Both {
@@ -470,38 +482,32 @@ impl Endpoint {
         it.session.routes.is_synced(&prefix)
     }
 
-    /// The peer may be told only what is announced at these paths and below them. What it was told of others is lost to it. The
-    /// session ends if the peer trades routes, unless all is among them. False if one isn't a path.
-    pub fn show(&mut self, prefixes: &[&str]) -> bool {
-        let Some(regions) = paths(prefixes) else { return false };
-        let Some(it) = self.it_mut() else { return false };
-        if let Err(error) = it.session.routes.show(&mut it.node, regions) {
+    /// The peer may be told only what is announced in these regions. What it was told of others is lost to it. The session ends
+    /// if the peer trades routes, unless everything is in them.
+    pub fn show(&mut self, regions: Regions) {
+        let Some(it) = self.it_mut() else { return };
+        if let Err(error) = it.session.routes.show(&mut it.node, widest(regions.paths)) {
             it.session.fail(error);
         }
         it.session.reroute();
-        true
     }
 
-    /// The peer lets this end ask only for these paths and what is below them, as it said when it granted a token.
-    pub fn grant(&mut self, prefixes: &[&str]) -> bool {
-        let Some(regions) = paths(prefixes) else { return false };
-        let Some(it) = self.it_mut() else { return false };
-        if let Err(error) = it.session.routes.grant(regions) {
+    /// The peer lets this end ask only for these regions, as it said when it granted a token.
+    pub fn grant(&mut self, regions: Regions) {
+        let Some(it) = self.it_mut() else { return };
+        if let Err(error) = it.session.routes.grant(widest(regions.paths)) {
             it.session.fail(error);
         }
         it.session.reroute();
-        true
     }
 
-    /// The peer may announce only at these paths and below them. What it announces above is there at each of them.
-    pub fn limit(&mut self, prefixes: &[&str]) -> bool {
-        let Some(regions) = paths(prefixes) else { return false };
-        let Some(it) = self.it_mut() else { return false };
-        if let Err(error) = it.session.routes.limit(&mut it.node, regions) {
+    /// The peer may announce only in these regions. What it announces above one is there at that one.
+    pub fn limit(&mut self, regions: Regions) {
+        let Some(it) = self.it_mut() else { return };
+        if let Err(error) = it.session.routes.limit(&mut it.node, widest(regions.paths)) {
             it.session.fail(error);
         }
         it.session.reroute();
-        true
     }
 
     /// Announces nothing more, and asks for nothing more. The peer loses all that it was told, and the tracks go on.

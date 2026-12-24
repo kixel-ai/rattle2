@@ -5,16 +5,18 @@
 #![total]
 
 mod announce;
+pub mod announcing;
 pub mod cases;
 pub mod edge;
 mod hear;
 pub mod session;
 mod stream;
 
+pub use announcing::announce_cases;
 pub use cases::{pair_cases, peer_cases};
 
 /// 0 if the cases find nothing wrong.
 fn main() -> u8 {
     let bytes = &[80, 73, 91, 45, 12, 200, 36, 71, 28, 7, 100, 14, 254, 246, 9, 16, 83, 3, 33];
-    if pair_cases(bytes) == 0 || peer_cases(bytes) == 0 { 1 } else { 0 }
+    if pair_cases(bytes) == 0 || peer_cases(bytes) == 0 || announce_cases(bytes) == 0 { 1 } else { 0 }
 }

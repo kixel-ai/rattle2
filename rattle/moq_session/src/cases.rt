@@ -1,10 +1,10 @@
 //! What Rattle's interpreter and the translation both run, to compare them. Each says 0 as soon as something is wrong.
 
-use crate::edge::{Endpoint, Event, Group, Limits, Reader, Start, Step, Stream, Track};
+use crate::edge::{Announced, Endpoint, Event, Group, Limits, Origin, Reader, Start, Step, Stream, Track};
 
 /// Bytes that say what to do, and 0 after the last.
-struct Script<'a> {
-    rest: &'a [u8],
+pub(crate) struct Script<'a> {
+    pub(crate) rest: &'a [u8],
 }
 
 impl<'a> Drop for Script<'a> {
@@ -12,7 +12,7 @@ impl<'a> Drop for Script<'a> {
 }
 
 impl<'a> Script<'a> {
-    fn byte(&mut self) -> usize
+    pub(crate) fn byte(&mut self) -> usize
         ensures { result < 256 }
     {
         match self.rest.split_first() {
@@ -25,11 +25,11 @@ impl<'a> Script<'a> {
     }
 }
 
-fn fold(hash: u64, word: u64) -> u64 {
+pub(crate) fn fold(hash: u64, word: u64) -> u64 {
     (hash ^ word).wrapping_mul(0x100000001b3)
 }
 
-const START: u64 = 0xcbf29ce484222325;
+pub(crate) const START: u64 = 0xcbf29ce484222325;
 
 /// One direction of a stream. It holds few bytes, so that writers have to wait.
 #[derive(Drop)]
@@ -74,13 +74,13 @@ impl Lane {
 
 /// Two endpoints, and what is between them.
 #[derive(Drop)]
-struct Pair {
+pub(crate) struct Pair {
     ends: Vec<Endpoint>,
     lanes: Vec<Lane>,
-    hash: u64,
+    pub(crate) hash: u64,
     /// How the subscription ended: 0 if it didn't, or a code after 10.
-    outcome: u64,
-    is_wrong: bool,
+    pub(crate) outcome: u64,
+    pub(crate) is_wrong: bool,
 }
 
 /// The byte at a place of a group.
@@ -89,7 +89,17 @@ fn wanted(key: u64, at: u64) -> u8 {
 }
 
 impl Pair {
-    fn end(&mut self, at: usize) -> Option<&mut Endpoint> {
+    pub(crate) fn new(ends: Vec<Endpoint>) -> Pair {
+        Pair { ends, lanes: Vec::new(), hash: START, outcome: 0, is_wrong: false }
+    }
+
+    /// Lets some bytes of any lane arrive.
+    pub(crate) fn deliver_any(&mut self, which: usize, most: usize) {
+        let lanes = self.lanes.len().max(1);
+        self.deliver(which % lanes, most);
+    }
+
+    pub(crate) fn end(&mut self, at: usize) -> Option<&mut Endpoint> {
         self.ends.get_mut(at)
     }
 
@@ -168,7 +178,7 @@ impl Pair {
     }
 
     /// Does what one end asks for, until it is idle. False if it was.
-    fn drive(&mut self, from: usize) -> bool {
+    pub(crate) fn drive(&mut self, from: usize) -> bool {
         let mut moved = false;
         let mut left: u32 = 100000;
         'events: while left > 0 {
@@ -292,7 +302,7 @@ impl Pair {
     }
 
     /// Lets all arrive.
-    fn settle(&mut self, most: usize) {
+    pub(crate) fn settle(&mut self, most: usize) {
         let mut left: u32 = 2000;
         'rounds: while left > 0 {
             left -= 1;
@@ -361,7 +371,7 @@ pub fn pair_cases(bytes: &[u8]) -> u64 {
     // The slabs are small, so that frames come in chunks.
     ends.push(Endpoint::with_limits(1 << 20, 32, 400, limits));
     ends.push(Endpoint::with_limits(1 << 20, 48, 400, limits));
-    let mut pair = Pair { ends, lanes: Vec::new(), hash: START, outcome: 0, is_wrong: false };
+    let mut pair = Pair::new(ends);
     let setup = script.byte();
     let Some(publisher) = pair.end(0) else { return 0 };
     let Some(source) = publisher.open_track() else { return 0 };
@@ -456,8 +466,7 @@ pub fn pair_cases(bytes: &[u8]) -> u64 {
                 pair.drive(1);
             }
             _ => {
-                let lanes = pair.lanes.len().max(1);
-                pair.deliver(more % lanes, op / 16 * 4 + 1);
+                pair.deliver_any(more, op / 16 * 4 + 1);
             }
         }
         let hash = pair.hash;
@@ -525,10 +534,29 @@ fn hear(end: &mut Endpoint, reader: Reader, hash: u64) -> u64 {
     hash
 }
 
-/// Gives an endpoint with a track and a subscription whatever bytes a peer may send, on any of its streams.
+/// Folds in what is announced.
+fn read_news(end: &mut Endpoint, mut hash: u64) -> u64 {
+    'news: for _ in 0..1000 {
+        let word = match end.announced() {
+            Some(Announced::Live { epoch, above, available }) => fold(fold(1 + available as u64, epoch), above),
+            Some(Announced::Ended) => 3,
+            Some(Announced::Lost) => 4,
+            None => return hash,
+        };
+        hash = fold(fold(hash, word), end.path().len() as u64);
+    }
+    hash
+}
+
+/// Gives an endpoint with a track, a subscription and announcements whatever bytes a peer may send, on any of its streams. The
+/// first byte says whether it forwards announcements.
 pub fn peer_cases(bytes: &[u8]) -> u64 {
     let mut script = Script { rest: bytes };
-    let mut end = Endpoint::new(1 << 16, 64, 64);
+    let origin = Origin { forwards: script.byte() % 2 == 1, claims: 4, bytes: 60, ..Origin::new(7) };
+    let mut end = Endpoint::with_origin(1 << 16, 64, 64, Limits { streams: 256, groups: 32 }, origin);
+    end.announce("a", "i", 1);
+    end.announce("c/d", "i", 2);
+    end.want("b");
     let Some(source) = end.open_track() else { return 0 };
     end.publish("a", "v", source);
     if let Some(group) = end.begin(source, 0) {
@@ -616,6 +644,7 @@ pub fn peer_cases(bytes: &[u8]) -> u64 {
         }
         hash = fold(hash, end.held() as u64);
         hash = hear(&mut end, reader, hash);
+        hash = read_news(&mut end, hash);
     }
     hash.max(1)
 }

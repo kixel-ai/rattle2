@@ -14,8 +14,8 @@ pub const MESSAGE_MAX: usize = 5120;
 /// How many bytes one ANNOUNCE_REQUEST may have for its prefixes, to fit in that room.
 pub const PART_MAX: usize = 4608;
 
-/// The number that starts the stream.
-const ANNOUNCE: u64 = 2;
+/// The number that starts the stream, as [`DataType`](moq_lite::stream::DataType) writes it.
+pub const ANNOUNCE: u64 = 3;
 
 /// What a step that writes came to.
 #[derive(Clone, Copy, Drop, PartialEq, Eq)]

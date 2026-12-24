@@ -32,7 +32,7 @@ impl Lane {
             sender,
             receiver: None,
             is_bidi,
-            is_group: !is_bidi && sender.serial() > 0,
+            is_group: !is_bidi && sender.serial() > 1,
             bytes: Vec::new(),
             is_full: false,
             fin: false,

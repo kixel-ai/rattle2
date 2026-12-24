@@ -29,7 +29,7 @@ macro_rules! agree {
 }
 
 agree! {
-    pair_cases peer_cases
+    pair_cases peer_cases announce_cases
 }
 
 /// Random scripts, which end with 0 if an endpoint is stuck, breaks a rule or gives a wrong byte. Most have so few streams that
@@ -51,5 +51,6 @@ fn any_script_comes_to_rest() {
         let len = next() % 300;
         let script: Vec<u8> = (0..len).map(|_| next() as u8).collect();
         assert_ne!(moq_session::pair_cases(&script), 0, "{script:?}");
+        assert_ne!(moq_session::announce_cases(&script), 0, "{script:?}");
     }
 }

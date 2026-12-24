@@ -1,5 +1,5 @@
 //! Checks with `klaw` that two endpoints come to rest over a bounded transport: whatever order the transport picks, the
-//! subscriber gets the whole track or a reason, and no stream stays open.
+//! subscriber gets the whole track or a reason, each shows what the other announces, and no other stream stays open.
 //!
 //! An endpoint is a function of what it was told, so a state has both lists of inputs and what is under way. Each step
 //! replays an endpoint, so this runs the translated code itself, and no copy of its rules. Orders in which only different
@@ -15,13 +15,18 @@
 use std::collections::BTreeMap;
 
 use klaw::{Disabled, Error, Explore, Fair, Machine, Property, Stats};
-use moq_session::{Endpoint, Event, Limits, Reader, Start, Step, Stream, Track};
+use moq_session::{
+    Announced, Endpoint, Event, Limits, Origin, Reader, Regions, Start, Step, Stream, Track,
+};
 
 const PUBLISHER: usize = 0;
 const SUBSCRIBER: usize = 1;
 
-/// What the subscriber calls its Subscribe Stream, after the one with its SETUP.
-const SUBSCRIBE: u64 = 1;
+/// What both sides call their Announce Stream, after the one with their SETUP.
+const ANNOUNCE: u64 = 1;
+
+/// What the subscriber calls its Subscribe Stream.
+const SUBSCRIBE: u64 = 2;
 
 /// What a peer says that has no such track.
 const NOT_FOUND: u32 = 0x33;
@@ -33,6 +38,7 @@ fn frame(key: u64, size: u64) -> Vec<u8> {
 
 /// The rule that the planted bugs break.
 const NOTHING_SAID: &str = "the subscriber got neither the track nor a reason";
+const OTHER_SHOWN: &str = "an end shows something else than what the other announces";
 
 /// What breaks, as if the publisher had this bug.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -42,6 +48,21 @@ enum Bug {
     LostAnswer,
     /// It resets a group's stream where it should end it.
     EarlyReset,
+    /// Something of its Announce Stream is lost: so many times it writes there before.
+    LostNews(u8),
+}
+
+/// What an application does with announcements. Every broadcast has the path as its identity too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Say {
+    Announce(&'static str, u64),
+    Unannounce(&'static str),
+    Want(&'static str),
+    Unwant(&'static str),
+    Show(&'static [&'static str]),
+    Grant(&'static [&'static str]),
+    Limit(&'static [&'static str]),
+    Leave,
 }
 
 /// Who does what.
@@ -66,6 +87,14 @@ struct Scene {
     at_once: u32,
     /// SETUP may come after anything else, and not only first.
     is_setup_late: bool,
+    /// There is a track.
+    has_track: bool,
+    /// Which ends carry the announcements of others. Two that do trade routes.
+    forwards: [bool; 2],
+    /// What each application says, in this order, and each of it at any time.
+    says: [&'static [Say]; 2],
+    /// The paths that each shows once all was said, with the epochs.
+    shown: [&'static [(&'static str, u64)]; 2],
 }
 
 const SCENE: Scene = Scene {
@@ -81,11 +110,15 @@ const SCENE: Scene = Scene {
     streams: 256,
     at_once: 32,
     is_setup_late: false,
+    has_track: true,
+    forwards: [false; 2],
+    says: [&[]; 2],
+    shown: [&[]; 2],
 };
 
-/// As few streams as an endpoint works with: two of each kind, and one group at once.
+/// As few streams as an endpoint works with: three of each kind, and one group at once.
 const FEW: Scene = Scene {
-    streams: 8,
+    streams: 12,
     at_once: 1,
     ..SCENE
 };
@@ -103,6 +136,7 @@ enum Input {
     End,
     Leave,
     Update(u64),
+    Say(Say),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -150,6 +184,8 @@ enum Act {
     End,
     Leave,
     Update,
+    /// The next thing that this application says of announcements.
+    Say(usize),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -162,6 +198,9 @@ struct World {
     has_left: bool,
     has_updated: bool,
     has_lost: bool,
+    /// How much each application said, and how often the publisher wrote to its Announce Stream if some of it gets lost.
+    said: [usize; 2],
+    news: u8,
     outcome: Option<Ended>,
     /// An endpoint closed the connection, or gave a stream two ends.
     broken: Option<&'static str>,
@@ -180,6 +219,8 @@ struct End {
     bytes: Vec<u8>,
     groups: Vec<u64>,
     is_read: bool,
+    /// What is announced here.
+    shown: BTreeMap<String, u64>,
     broken: Option<&'static str>,
 }
 
@@ -189,10 +230,15 @@ impl End {
             streams: scene.streams,
             groups: scene.at_once,
         };
-        let mut end = Endpoint::with_limits(1 << 16, 256, 16, limits);
+        let origin = Origin {
+            forwards: scene.forwards[side],
+            ..Origin::new(side as u64 + 1)
+        };
+        let mut end = Endpoint::with_origin(1 << 16, 256, 16, limits, origin);
         let track = end.open_track().expect("room");
         let (mut reader, mut subscription) = (None, None);
-        if side == PUBLISHER {
+        if !scene.has_track {
+        } else if side == PUBLISHER {
             if scene.is_offered {
                 assert!(end.publish("a", "v", track));
             }
@@ -216,6 +262,7 @@ impl End {
             bytes: Vec::new(),
             groups: Vec::new(),
             is_read: false,
+            shown: BTreeMap::new(),
             broken: None,
         }
     }
@@ -249,6 +296,36 @@ impl End {
                 self.end
                     .update(self.subscription.expect("it did"), 1, Some(*end));
             }
+            Input::Say(it) => {
+                let regions = |paths: &[&str]| {
+                    let mut regions = Regions::new();
+                    assert!(paths.iter().all(|it| regions.insert(it)));
+                    regions
+                };
+                let is_done = match *it {
+                    Say::Announce(path, epoch) => self.end.announce(path, path, epoch),
+                    Say::Unannounce(path) => self.end.unannounce(path, path),
+                    Say::Want(path) => self.end.want(path),
+                    Say::Unwant(path) => self.end.unwant(path),
+                    Say::Show(paths) => {
+                        self.end.show(regions(paths));
+                        true
+                    }
+                    Say::Grant(paths) => {
+                        self.end.grant(regions(paths));
+                        true
+                    }
+                    Say::Limit(paths) => {
+                        self.end.limit(regions(paths));
+                        true
+                    }
+                    Say::Leave => {
+                        self.end.leave();
+                        true
+                    }
+                };
+                assert!(is_done, "{it:?}");
+            }
         }
         0
     }
@@ -274,6 +351,19 @@ impl End {
 
     /// Reads all that is there, as an application would after each step.
     fn read(&mut self) {
+        while let Some(news) = self.end.announced() {
+            let path = self.end.path().to_string();
+            match news {
+                Announced::Live { epoch, .. } => {
+                    self.shown.insert(path, epoch);
+                }
+                Announced::Ended | Announced::Lost => {
+                    if self.shown.remove(&path).is_none() {
+                        self.broken = Some("something ended that was never announced");
+                    }
+                }
+            }
+        }
         let Some(reader) = self.reader else { return };
         loop {
             match self.end.poll(reader, 0) {
@@ -314,6 +404,8 @@ impl World {
             has_left: false,
             has_updated: false,
             has_lost: false,
+            said: [0; 2],
+            news: 0,
             outcome: None,
             broken: None,
         };
@@ -324,6 +416,12 @@ impl World {
         if !scene.is_setup_late {
             for side in [PUBLISHER, SUBSCRIBER] {
                 world.deliver((side, 0)).expect("it said SETUP");
+            }
+        }
+        // An end that never says anything of announcements opens its Announce Stream all the same.
+        if scene.says == SCENE.says {
+            for side in [PUBLISHER, SUBSCRIBER] {
+                world.deliver((side, ANNOUNCE)).expect("it opened it");
             }
         }
         world
@@ -396,8 +494,7 @@ impl World {
     fn end_lane(&mut self, name: Name, reset: Option<u32>) {
         let bug = self.scene.bug;
         let lane = self.lane(name);
-        // The publisher's first stream has its SETUP.
-        let is_group = name.0 == PUBLISHER && name.1 > 0 && !lane.is_bidi;
+        let is_group = name.0 == PUBLISHER && name.1 > ANNOUNCE && !lane.is_bidi;
         if lane.fin || lane.reset.is_some() {
             self.broken = Some("a stream ended twice");
         } else if reset.is_none() && !(bug == Bug::EarlyReset && is_group) {
@@ -438,7 +535,16 @@ impl World {
             if lane.is_full && count == 0 {
                 return;
             }
-            if self.scene.bug == Bug::LostAnswer && is_answer && !self.has_lost && count > 0 {
+            let is_news = (side, stream.serial()) == (PUBLISHER, ANNOUNCE) && count > 0;
+            let is_lost = match self.scene.bug {
+                Bug::LostAnswer => is_answer && count > 0,
+                Bug::LostNews(before) => is_news && self.news == before,
+                _ => false,
+            };
+            if is_news && matches!(self.scene.bug, Bug::LostNews(_)) {
+                self.news += 1;
+            }
+            if is_lost && !self.has_lost {
                 self.has_lost = true;
             } else {
                 self.lane((side, stream.serial()))
@@ -594,6 +700,7 @@ impl Machine for World {
                 self.write(name.0, &mut end, stream);
                 self.drive(name.0, &mut end);
             }
+            Act::Group | Act::End if !self.scene.has_track => return Err(Disabled),
             Act::Group if self.groups < self.scene.before + self.scene.later && !self.is_ended => {
                 self.act(PUBLISHER, Input::Group);
                 self.groups += 1;
@@ -611,6 +718,12 @@ impl Machine for World {
                 self.has_updated = true;
                 self.act(SUBSCRIBER, Input::Update(end));
             }
+            Act::Say(side) => {
+                let says = self.scene.says[side];
+                let say = says.get(self.said[side]).ok_or(Disabled)?;
+                self.said[side] += 1;
+                self.act(side, Input::Say(*say));
+            }
             _ => return Err(Disabled),
         }
         Ok(())
@@ -622,12 +735,13 @@ impl Machine for World {
 }
 
 impl World {
-    /// Nothing is under way, and no endpoint has a stream.
+    /// Nothing is under way, and no endpoint has a stream but for announcements.
     fn is_at_rest(&self) -> bool {
-        self.lanes
-            .values()
-            .all(|it| it.is_over && it.stop.is_none() && (it.fin || it.reset.is_some()))
-            && [PUBLISHER, SUBSCRIBER]
+        self.lanes.iter().all(|(name, it)| {
+            let is_over = it.is_over && (it.fin || it.reset.is_some());
+            let stays = !it.is_bidi && name.1 == ANNOUNCE && !it.fin && it.reset.is_none();
+            it.stop.is_none() && (is_over || stays && it.bytes.is_empty() && !it.is_full)
+        }) && [PUBLISHER, SUBSCRIBER]
                 .into_iter()
                 .all(|side| self.end(side).end.is_quiet())
     }
@@ -644,15 +758,26 @@ impl Explore for World {
             ]);
         }
         out.extend([Act::Group, Act::End, Act::Leave, Act::Update]);
+        out.extend([Act::Say(PUBLISHER), Act::Say(SUBSCRIBER)]);
     }
 
     fn quiet(&self) -> Result<(), &'static str> {
-        let Some(outcome) = self.outcome else {
+        for (side, shown) in self.scene.shown.into_iter().enumerate() {
+            let shown: BTreeMap<String, u64> =
+                shown.iter().map(|(path, epoch)| ((*path).into(), *epoch)).collect();
+            if self.end(side).shown != shown {
+                return Err(OTHER_SHOWN);
+            }
+        }
+        if self.outcome.is_none() && self.scene.has_track {
             return Err(NOTHING_SAID);
-        };
+        }
         if !self.is_at_rest() {
             return Err("a stream stays open");
         }
+        let Some(outcome) = self.outcome else {
+            return Ok(());
+        };
         let End {
             groups,
             is_read,
@@ -704,7 +829,7 @@ impl Fair for World {
 fn live(scene: Scene) -> Result<Stats, Error<World>> {
     klaw::checker(World::new(scene)).live(&[Property::eventually(
         "the subscription ends and both endpoints come to rest",
-        |it: &World| it.outcome.is_some() && it.is_at_rest(),
+        |it: &World| (it.outcome.is_some() || !it.scene.has_track) && it.is_at_rest(),
     )])
 }
 
@@ -830,6 +955,135 @@ fn a_subscriber_can_ask_for_less() {
     holds(scene, &[Ended::Complete]);
 }
 
+/// Only announcements, on lanes that hold less than most messages.
+const NEWS: Scene = Scene {
+    has_track: false,
+    room: 9,
+    ..FEW
+};
+
+/// Every order keeps the rules and comes to rest with the right broadcasts on both sides.
+fn shows(scene: Scene) {
+    let stats = live(scene).unwrap_or_else(|error| panic!("{scene:?}: {error}"));
+    println!("{scene:?}: {stats:?}");
+}
+
+/// A broadcast comes, another run of it replaces it, and a second one ends again, while the other side asks for them.
+const ONE_WAY: Scene = Scene {
+    says: [
+        &[
+            Say::Announce("a", 1),
+            Say::Announce("b", 1),
+            Say::Announce("a", 2),
+            Say::Unannounce("b"),
+        ],
+        &[Say::Want("")],
+    ],
+    shown: [&[], &[("a", 2)]],
+    ..NEWS
+};
+
+#[test]
+fn announcements_arrive() {
+    shows(ONE_WAY);
+    shows(Scene {
+        forwards: [true, false],
+        is_setup_late: true,
+        ..ONE_WAY
+    });
+}
+
+/// Both sides announce, and want what the other does.
+const BOTH_WAYS: Scene = Scene {
+    says: [
+        &[Say::Announce("a", 1), Say::Want("b")],
+        &[Say::Want("a"), Say::Announce("b", 1)],
+    ],
+    shown: [&[("b", 1)], &[("a", 1)]],
+    ..NEWS
+};
+
+#[test]
+fn announcements_go_both_ways() {
+    shows(BOTH_WAYS);
+}
+
+#[test]
+fn relays_trade_routes() {
+    shows(Scene {
+        forwards: [true; 2],
+        says: [
+            &[Say::Announce("a", 1), Say::Unannounce("a")],
+            &[Say::Announce("b", 1)],
+        ],
+        shown: [&[("b", 1)], &[]],
+        ..NEWS
+    });
+}
+
+/// Each of these edits may cross what the last one led to.
+#[test]
+fn wants_can_change() {
+    shows(Scene {
+        says: [
+            &[Say::Announce("a/b", 1), Say::Announce("c", 1)],
+            &[Say::Want("a"), Say::Want("c"), Say::Unwant("a")],
+        ],
+        shown: [&[], &[("c", 1)]],
+        ..NEWS
+    });
+}
+
+#[test]
+fn grants_can_change() {
+    let publisher: &[Say] = &[
+        Say::Announce("a/b", 1),
+        Say::Show(&["c"]),
+        Say::Show(&["a/b"]),
+    ];
+    shows(Scene {
+        says: [publisher, &[Say::Want("a")]],
+        shown: [&[], &[("a/b", 1)]],
+        ..NEWS
+    });
+    let subscriber: &[Say] = &[Say::Want(""), Say::Grant(&["a"]), Say::Limit(&["a/b"])];
+    shows(Scene {
+        says: [
+            &[Say::Announce("a", 1), Say::Announce("c", 1)],
+            subscriber,
+        ],
+        shown: [&[], &[("a/b", 1)]],
+        ..NEWS
+    });
+}
+
+/// Its stream ends, and with it all that it announced.
+#[test]
+fn an_end_can_leave() {
+    shows(Scene {
+        says: [
+            &[Say::Announce("a", 1), Say::Leave],
+            &[Say::Want(""), Say::Announce("b", 1)],
+        ],
+        ..NEWS
+    });
+}
+
+/// Neither waits for the other: the groups fill the publisher's table of streams, and the announcements go on.
+#[test]
+fn announcements_pass_a_full_table() {
+    let scene = Scene {
+        before: 3,
+        later: 0,
+        is_over: true,
+        at_once: 32,
+        says: [&[Say::Announce("a", 1)], &[Say::Want("a")]],
+        shown: [&[], &[("a", 1)]],
+        ..FEW
+    };
+    holds(scene, &[Ended::Complete]);
+}
+
 /// The model keeps `klaw`'s own rules, and no two states share a fingerprint.
 #[test]
 fn the_model_is_sound() {
@@ -849,6 +1103,21 @@ fn a_lost_answer_is_found() {
     })
     .expect_err("the bug passes");
     assert_eq!(error.rule(), Some(NOTHING_SAID), "{error}");
+}
+
+/// Whichever part of its stream gets lost, one side then shows something else, or the other closes the connection.
+#[test]
+fn lost_news_is_found() {
+    for before in 0..4 {
+        let error = live(Scene {
+            bug: Bug::LostNews(before),
+            room: 64,
+            ..ONE_WAY
+        })
+        .expect_err("the bug passes");
+        let rules = [Some(OTHER_SHOWN), Some("the connection was closed")];
+        assert!(rules.contains(&error.rule()), "{error}");
+    }
 }
 
 /// A reset may overtake the GROUP, and then the subscriber can't tell what it lost.

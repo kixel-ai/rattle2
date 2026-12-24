@@ -1,0 +1,365 @@
+//! What Rattle's interpreter and the translation both run of announcements, to compare them.
+
+use crate::cases::{Pair, Script, fold};
+use crate::edge::{Announced, Endpoint, Limits, Origin, Regions, Start};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The paths that an end announces and wants, by their number.
+fn path(number: usize) -> &'static str {
+    match number % 8 {
+        0 => "",
+        1 => "a",
+        2 => "a/b",
+        3 => "a/b/c",
+        4 => "a/.d",
+        5 => "b",
+        6 => "b/c",
+        _ => "ab",
+    }
+}
+
+/// The regions of a grant, none of which lies in another.
+fn regions(number: usize) -> Vec<&'static str> {
+    let mut regions = Vec::new();
+    match number % 8 {
+        0 | 1 | 2 => regions.push(""),
+        3 => regions.push("a"),
+        4 => {
+            regions.push("a/b");
+            regions.push("b");
+        }
+        5 => {
+            regions.push("a/b/c");
+            regions.push("ab");
+        }
+        6 => regions.push("b/c"),
+        _ => {}
+    }
+    regions
+}
+
+fn granted(paths: &Vec<&'static str>) -> Regions {
+    let mut regions = Regions::new();
+    'paths: for path in paths.iter() {
+        regions.insert(path);
+    }
+    regions
+}
+
+/// The two ends never announce the same, so that each shows only what the other does.
+fn identity(end: usize, number: usize) -> &'static str {
+    match (end % 2, number % 2) {
+        (0, 0) => "one",
+        (0, _) => "two",
+        (_, 0) => "three",
+        _ => "four",
+    }
+}
+
+/// How many segments a path has.
+fn depth(path: &str) -> u64 {
+    if path.is_empty() {
+        return 0;
+    }
+    let mut depth = 1;
+    'bytes: for byte in path.as_bytes().iter() {
+        if *byte == b'/' {
+            depth += 1u64.min(u64::MAX - depth);
+        }
+    }
+    depth
+}
+
+/// Whether a path is another or lies below it.
+fn is_in(path: &str, prefix: &str) -> bool {
+    let Some(rest) = path.strip_prefix(prefix) else { return false };
+    prefix.is_empty() || rest.is_empty() || rest.starts_with('/')
+}
+
+/// Cuts a prefix to some regions: itself if it lies in one, and otherwise those in it.
+fn cut(prefix: &'static str, regions: &Vec<&'static str>) -> Vec<&'static str> {
+    let mut inside = Vec::new();
+    'regions: for region in regions.iter() {
+        if is_in(prefix, region) {
+            let mut only = Vec::new();
+            only.push(prefix);
+            return only;
+        }
+        if is_in(region, prefix) {
+            inside.push(*region);
+        }
+    }
+    inside
+}
+
+/// What an end shows at each path and for each identity: the epoch, and how far above the path it was announced.
+type Shows = BTreeMap<(String, String), (u64, u64)>;
+
+/// What one end was told to do.
+#[derive(Drop)]
+struct Side {
+    /// The numbers of what it announces, with their epochs.
+    live: BTreeMap<(usize, usize), u64>,
+    wants: BTreeSet<usize>,
+    /// What it shows, what it may ask for, and where the peer may announce.
+    show: Vec<&'static str>,
+    grant: Vec<&'static str>,
+    limit: Vec<&'static str>,
+    has_left: bool,
+    /// What it says that there is.
+    shown: Shows,
+}
+
+impl Side {
+    fn new() -> Side {
+        Side {
+            live: BTreeMap::new(),
+            wants: BTreeSet::new(),
+            show: regions(0),
+            grant: regions(0),
+            limit: regions(0),
+            has_left: false,
+            shown: BTreeMap::new(),
+        }
+    }
+
+    /// Takes what is announced. False if something goes that wasn't there.
+    fn read(&mut self, end: &mut Endpoint) -> bool {
+        let mut left: u32 = 1000;
+        'news: while left > 0 {
+            left -= 1;
+            let Some(news) = end.announced() else { return true };
+            let key = (String::from(end.path()), String::from(end.identity()));
+            match news {
+                Announced::Live { epoch, above, available: _ } => {
+                    self.shown.insert(key, (epoch, above));
+                }
+                Announced::Ended | Announced::Lost => {
+                    if self.shown.remove(&key).is_none() {
+                        return false;
+                    }
+                }
+            }
+        }
+        false
+    }
+}
+
+/// Keeps the claim that is made closest to its path, and the newest run of those.
+fn offer(shows: &mut Shows, path: &str, identity: &str, epoch: u64, above: u64) {
+    let key = (String::from(path), String::from(identity));
+    let is_better = match shows.get(&key) {
+        Some((held, over)) => above < *over || above == *over && epoch > *held,
+        None => true,
+    };
+    if is_better {
+        shows.insert(key, (epoch, above));
+    }
+}
+
+/// What `reader` shows once all that `teller` announces arrived.
+fn wanted(teller: &Side, reader: &Side, from: usize, is_routing: bool) -> Shows {
+    let mut told: Shows = BTreeMap::new();
+    if teller.has_left {
+        return told;
+    }
+    // What the reader asks for, and then what of that it is shown.
+    let mut reads: BTreeSet<&'static str> = BTreeSet::new();
+    if is_routing {
+        reads.insert("");
+    } else {
+        'wants: for want in reader.wants.iter() {
+            'asks: for ask in cut(path(*want), &reader.grant) {
+                'reads: for read in cut(ask, &teller.show) {
+                    reads.insert(read);
+                }
+            }
+        }
+    }
+    let mut widest: Vec<&'static str> = Vec::new();
+    'narrow: for read in reads.iter() {
+        let mut is_inside = false;
+        'others: for other in reads.iter() {
+            is_inside = is_inside || other.len() < read.len() && is_in(read, other);
+        }
+        if !is_inside {
+            widest.push(*read);
+        }
+    }
+    'live: for ((number, id), epoch) in teller.live.iter() {
+        let (at, identity) = (path(*number), identity(from, *id));
+        'told: for read in widest.iter() {
+            if is_in(at, read) {
+                offer(&mut told, at, identity, *epoch, 0);
+            } else if is_in(read, at) {
+                offer(&mut told, read, identity, *epoch, depth(read).saturating_sub(depth(at)));
+            }
+        }
+    }
+    let mut filed: Shows = BTreeMap::new();
+    'filed: for ((at, identity), (epoch, above)) in told.iter() {
+        let mut is_whole = false;
+        'regions: for region in reader.limit.iter() {
+            is_whole = is_whole || is_in(at, region);
+        }
+        if is_whole {
+            offer(&mut filed, at, identity, *epoch, *above);
+            continue;
+        }
+        'below: for region in reader.limit.iter() {
+            if is_in(region, at) {
+                offer(&mut filed, region, identity, *epoch, above.saturating_add(depth(region).saturating_sub(depth(at))));
+            }
+        }
+    }
+    filed
+}
+
+/// Two ends announce, want and grant what the script says, over lanes of 40 bytes, while a track goes from one to the other.
+/// Both may forward, or one of them, and there may be few streams. In the end all arrived, each end shows just what the other
+/// announces of what it wants and what the grants let through, and says that it is synced, and the track is whole.
+pub fn announce_cases(bytes: &[u8]) -> u64 {
+    let mut script = Script { rest: bytes };
+    let few = script.byte();
+    let limits = match few % 4 {
+        0 => Limits { streams: 256, groups: 32 },
+        more => Limits { streams: 8 + 4 * more as u32, groups: 1 + (few / 4 % 3) as u32 },
+    };
+    let how = script.byte();
+    // Two that forward trade routes.
+    let is_routing = how % 4 == 0;
+    let mut ends = Vec::new();
+    ends.push(Endpoint::with_origin(1 << 20, 32, 400, limits, Origin { forwards: is_routing || how % 4 == 1, ..Origin::new(7) }));
+    ends.push(Endpoint::with_origin(1 << 20, 48, 400, limits, Origin { forwards: is_routing, cost: Some(3), ..Origin::new(9) }));
+    let mut pair = Pair::new(ends);
+    let mut first = Side::new();
+    let mut second = Side::new();
+    let Some(publisher) = pair.end(0) else { return 0 };
+    let Some(source) = publisher.open_track() else { return 0 };
+    publisher.publish("a/b", "video", source);
+    'groups: for key in 0..(how / 4 % 8) as u64 {
+        if let Some(group) = publisher.begin(source, key) {
+            publisher.finish(group);
+        }
+    }
+    publisher.finish_track(source);
+    let Some(subscriber) = pair.end(1) else { return 0 };
+    let Some(sink) = subscriber.open_track() else { return 0 };
+    if subscriber.subscribe("a/b", "video", Start::Oldest, None, 3, sink).is_none() {
+        return 0;
+    }
+    let mut now: u64 = 0;
+    let mut epoch: u64 = 0;
+    let mut left = bytes.len().min(400);
+    'steps: while left > 0 {
+        left -= 1;
+        let op = script.byte();
+        let more = script.byte();
+        let at = op / 16 % 2;
+        let side = if at == 0 { &mut first } else { &mut second };
+        let Some(end) = pair.end(at) else { return 0 };
+        match op % 16 {
+            0 | 1 => {
+                let (number, id) = (more % 8, more / 8 % 2);
+                epoch = epoch.saturating_add(1);
+                if !end.announce(path(number), identity(at, id), epoch) {
+                    return 0;
+                }
+                side.live.insert((number, id), epoch);
+            }
+            2 => {
+                let (number, id) = (more % 8, more / 8 % 2);
+                end.unannounce(path(number), identity(at, id));
+                side.live.remove(&(number, id));
+            }
+            3 | 4 => {
+                if side.wants.insert(more % 8) != end.want(path(more)) {
+                    return 0;
+                }
+            }
+            5 => {
+                if side.wants.remove(&(more % 8)) != end.unwant(path(more)) {
+                    return 0;
+                }
+            }
+            6 => {
+                // Those that trade routes have to trust each other with all.
+                if !is_routing {
+                    let regions = regions(more);
+                    match more / 8 % 4 {
+                        0 | 1 => {
+                            end.show(granted(&regions));
+                            side.show = regions;
+                        }
+                        2 => {
+                            end.grant(granted(&regions));
+                            side.grant = regions;
+                        }
+                        _ => {
+                            end.limit(granted(&regions));
+                            side.limit = regions;
+                        }
+                    }
+                }
+            }
+            7 => {
+                if more < 8 {
+                    end.leave();
+                    side.has_left = true;
+                } else {
+                    now = now.saturating_add(more as u64 % 25);
+                    end.advance(now);
+                }
+            }
+            8 => {
+                if !side.read(end) {
+                    return 0;
+                }
+            }
+            9 | 10 => {
+                pair.drive(at);
+            }
+            _ => pair.deliver_any(more, op / 16 * 4 + 1),
+        }
+        if pair.is_wrong {
+            return 0;
+        }
+    }
+    // All arrives, and then whatever waited for time to pass.
+    'waits: for _ in 0..4 {
+        pair.settle(24);
+        now = now.saturating_add(60_000);
+        'advance: for at in 0..2 {
+            let Some(end) = pair.end(at) else { return 0 };
+            end.advance(now);
+        }
+    }
+    pair.settle(24);
+    let mut hash = pair.hash;
+    if pair.is_wrong || pair.outcome != 1 {
+        return 0;
+    }
+    'ends: for at in 0..2 {
+        let Some(end) = pair.end(at) else { return 0 };
+        let (side, other) = if at == 0 { (&mut first, &second) } else { (&mut second, &first) };
+        if !side.read(end) || !end.is_quiet() || end.held() > 0 {
+            return 0;
+        }
+        // One that left asks for nothing more, and is told nothing more.
+        if side.has_left {
+            continue;
+        }
+        if side.shown != wanted(other, side, 1 - at.min(1), is_routing) {
+            return 0;
+        }
+        'wants: for want in side.wants.iter() {
+            if !end.is_synced(path(*want)) {
+                return 0;
+            }
+        }
+        'shown: for ((_, _), (epoch, above)) in side.shown.iter() {
+            hash = fold(fold(hash, *epoch), *above);
+        }
+    }
+    hash.max(1)
+}

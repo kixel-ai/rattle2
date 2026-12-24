@@ -121,7 +121,12 @@ impl Routes {
                 return Err(SessionError::Unauthorized);
             }
         }
-        self.key = Some(Routes::join(node, self.tag, self.link, cost, peer)?);
+        let key = Routes::join(node, self.tag, self.link, cost, peer)?;
+        self.key = Some(key);
+        if self.is_silent {
+            // This side left before it knew what the peer is.
+            node.mute(key);
+        }
         Ok(())
     }
 
@@ -141,8 +146,9 @@ impl Routes {
         // A batch ends with its floor, and an edit with its last part, before anything else is said.
         if self.is_leaving && !says.is_batching() && !says.is_editing() {
             self.is_silent = true;
+            self.answer.withdraw();
             if let Some(key) = self.key {
-                self.answer.withdraw(node, key);
+                node.mute(key);
             }
             self.routed.silence();
             says.finish();

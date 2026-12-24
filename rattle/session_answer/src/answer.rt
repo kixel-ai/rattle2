@@ -784,13 +784,9 @@ impl Answer {
 
     // ---- The end
 
-    /// Tells the peer nothing more. The end of the stream ends what it has.
-    pub fn withdraw(&mut self, node: &mut Node, key: Key) {
-        if self.withdrawn {
-            return;
-        }
+    /// Tells the peer nothing more. The end of the stream ends what it has. The node goes on until it is muted.
+    pub fn withdraw(&mut self) {
         self.withdrawn = true;
-        node.mute(key);
         self.regrants = false;
         self.stale = BTreeSet::new();
         self.routes = BTreeMap::new();

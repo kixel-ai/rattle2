@@ -1,12 +1,13 @@
-"""Prints inputs, each as hexadecimal, for both functions of `cases.rt`: random scripts, and conversations of a peer that says
-what it may, in any order and pieces, and much that it may not. The interpreter runs both functions on all of them."""
+"""Prints inputs, each as hexadecimal, for the functions of `cases.rt` and `announcing.rt`: random scripts, and conversations of
+a peer that says what it may, in any order and pieces, and much that it may not. The interpreter runs all functions on all of
+them."""
 
 import random
 
 random.seed(11)
 
 # The streams of `peer_cases` in the order that they get their places: the peer's first, then ours.
-FIRST, SETUP, INFO, ASKED = range(4)
+FIRST, SETUP, ANNOUNCED, INFO, ASKED = range(5)
 
 
 def varint(value):
@@ -67,16 +68,61 @@ ANY = [
 ]  # fmt: skip
 
 
+def path(text):
+    return bytes([len(text)]) + text
+
+
+def claim(epoch, cost=0, above=0, flags=0, chain=()):
+    return varint(epoch), varint(cost) + varint(above) + bytes([flags, 128]) + varint(len(chain)) + b"".join(map(varint, chain))
+
+
+def announced(suffix, identity=b"x", base=0, keep=0, epoch=1, **rest):
+    epoch, rest = claim(epoch, **rest)
+    return typed(0, base, keep, path(suffix), path(identity) + b"\0" + epoch, rest)
+
+
+def changed(id_, epoch, **rest):
+    return typed(2, id_, *claim(epoch, **rest))
+
+
+def requested(remove=(), add=(), more=0):
+    return typed(5, more, len(remove), *remove, len(add), *(path(it) + b"\0" for it in add))
+
+
+def hop(node, session=1):
+    return varint(node) + b"\0" + varint(session)
+
+
+def route(*hops, flags=0, cost=1):
+    return typed(7, len(hops), *hops, bytes([flags, 128]), cost)
+
+
+GONE, FLOOR, SYNCED, OK = 1, 3, 4, typed(6)
+# The peer forwards too, and is node 9.
+NODE = varint(1) + message(1, 5, 2, varint(9) + b"\0")
+NEWS = [
+    OK, OK, typed(SYNCED, 0), typed(SYNCED, 1),
+    announced(b""), announced(b"e"), announced(b"e/f", b"y"), announced(b"g", base=1, keep=1), announced(b"e", chain=[3, 4]),
+    announced(b"e", chain=[7]), announced(b"e" * 50), announced(b"e", epoch=9, cost=5, above=1), announced(b"b/e"),
+    changed(0, 2), changed(1, 1, cost=70), changed(5, 1), typed(GONE, 0, 0), typed(GONE, 0, 1), typed(GONE, 1, 1),
+    requested(add=[b"a"]), requested(add=[b"", b"c"]), requested(add=[b"a", b"c"]), requested([0]), requested([0], [b"c"]),
+    requested([1]), requested(add=[b"a"], more=1), requested(more=0),
+    route(hop(9)), route(hop(5), hop(9)), route(hop(5, 2), hop(9), flags=2), route(hop(7), hop(9)), route(hop(5)), typed(8, 0),
+    typed(8, 1), typed(9, hop(9), varint(5) + b"\0"), typed(10, varint(9) + b"\0"), typed(FLOOR, 0, 1), typed(FLOOR, 0, 7),
+    typed(11, 0), typed(5, 1, 0), bytes([255] * 5),
+]  # fmt: skip
+
+
 class Talk:
-    def __init__(self):
-        self.script = bytearray()
+    def __init__(self, forwards=0):
+        self.script = bytearray([forwards])
         self.streams = 0
 
     def open(self, is_bidi):
         self.script += bytes([0 if is_bidi else 16])
         # Ours come after its first.
-        self.streams += 1 if self.streams else 4
-        return 0 if self.streams == 4 else self.streams - 1
+        self.streams += 1 if self.streams else 5
+        return 0 if self.streams == 5 else self.streams - 1
 
     def send(self, stream, data):
         """In pieces."""
@@ -153,7 +199,49 @@ def anything():
     return bytes(talk.script)
 
 
+def announcing():
+    """The peer announces and asks, in an order that is right more often than not."""
+    forwards = random.randrange(2)
+    talk = Talk(forwards)
+    setup = talk.open(False)
+    said = NODE if forwards and random.random() < 0.7 else SAID
+    stream = talk.open(False)
+    steps = [(setup, said), (stream, varint(3))]
+    news = [requested(add=[random.choice([b"", b"a", b"c"])]), OK]
+    if forwards:
+        news += [route(hop(9)), announced(b"e"), announced(b"g", b"y"), typed(FLOOR, 0, 2), typed(GONE, 0, 0), typed(FLOOR, 0, 3)]
+    else:
+        news += [announced(b"e"), typed(SYNCED, 0), announced(b"e/f", b"y"), changed(0, 2), typed(GONE, 0, 0), typed(GONE, 1, 1)]
+    for index in range(random.randrange(3)):
+        news.insert(random.randrange(2, len(news)), requested(*random.choice([([index], []), ([], [b"c"]), ([index], [b"a/b"])])))
+    for index in range(random.choice([0, 0, 1, 2])):
+        news[random.randrange(len(news))] = random.choice(NEWS)
+    steps += [(stream, it) for it in news[: random.randrange(1, len(news) + 1)]]
+    if random.random() < 0.3:
+        steps[0], steps[1] = steps[1], steps[0]
+    for at, data in steps:
+        talk.send(at, data)
+        if at == setup:
+            talk.end(at)
+    if random.random() < 0.4:
+        random.choice([talk.end, talk.end, talk.reset])(stream)
+    elif random.random() < 0.2:
+        talk.stop(ANNOUNCED)
+    return bytes(talk.script)
+
+
+def saying():
+    """Whole messages of announcements, wherever."""
+    talk = Talk(random.randrange(2))
+    talk.send(talk.open(False), random.choice([SAID, NODE]))
+    stream = talk.open(False)
+    talk.send(stream, varint(3))
+    for _ in range(random.randrange(2, 9)):
+        talk.send(stream, random.choice(NEWS))
+    return bytes(talk.script)
+
+
 cases = [random.randbytes(4 + size) for size in range(0, 150, 2)]
-for make in [subscribed, subscribing, anything]:
+for make in [subscribed, subscribing, anything, announcing, announcing, saying]:
     cases += [make() for _ in range(45)]
 print(*dict.fromkeys(it.hex() for it in cases), sep="\n")

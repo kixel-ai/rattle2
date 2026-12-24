@@ -1,102 +1,25 @@
 //! Has each half of `rattle/moq_session` talk with moq-net's own session over moq-net's in-memory transport.
 
-#[path = "../src/driver.rs"]
-mod driver;
+mod common;
 
-use driver::{Driver, Outcome};
+use common::driver::{Driver, Outcome};
+use common::{Theirs, during, run, until};
 use moq_net::frame::Frame;
 use moq_net::track::{Range, Subscription};
-use moq_net::transport::memory;
-use moq_net::{Client, Error, Server, Session, StreamError, Version, origin, track};
+use moq_net::{Error, Session, StreamError, origin, track};
 use moq_session::{Endpoint, Reader, Start, Step, Track};
-use std::future::poll_fn;
-use std::task::Poll;
-use std::time::Duration;
 
-/// Long enough for any host. Nothing here waits for time to pass.
-const TIMEOUT: Duration = Duration::from_secs(20);
-
-fn run(test: impl Future<Output = ()>) {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    runtime.block_on(async {
-        tokio::time::timeout(TIMEOUT, test)
-            .await
-            .expect("somebody waits for nothing")
-    });
-}
-
-/// A producer that a session serves, or fills.
-fn origin() -> origin::Producer {
-    let (producer, driver) = origin::Producer::new(origin::Config::default());
-    tokio::spawn(moq_net::clock::run(driver));
-    producer
-}
-
-/// moq-net at one end, which dials or accepts, and ours at the other. A stream holds `room` bytes.
 async fn connect(
     publish: Option<&origin::Producer>,
     is_client: bool,
     room: usize,
 ) -> (Session, Driver) {
-    let version: Version = "moq-lite-07".parse().unwrap();
-    let mut config = memory::Config::default();
-    config.protocol = Some(version.alpn().to_string());
-    config.stream_buffer = room;
-    let (theirs, ours) = memory::pair(config);
-    let mut driver = Driver::new(Endpoint::new(1 << 22, 4096, 1024), ours);
-    let now = kio::clock::now();
-    let connecting = async {
-        if is_client {
-            let mut client = Client::new().with_versions(version.into());
-            if let Some(it) = publish {
-                client = client.with_publisher(it.consume());
-            }
-            client.connect(now, theirs).await.unwrap()
-        } else {
-            let mut server = Server::new().with_versions(version.into());
-            if let Some(it) = publish {
-                server = server.with_publisher(it.consume());
-            }
-            server.accept(now, theirs).await.unwrap()
-        }
+    let theirs = Theirs {
+        publish,
+        subscribe: None,
     };
-    let mut connecting = std::pin::pin!(connecting);
-    let (session, theirs) = poll_fn(|cx| {
-        driver.poll(cx);
-        connecting.as_mut().poll(cx)
-    })
-    .await;
-    tokio::spawn(moq_net::clock::run(theirs));
-    (session, driver)
-}
-
-/// Drives our end until `done` gives something.
-async fn until<T>(driver: &mut Driver, mut done: impl FnMut(&mut Driver) -> Option<T>) -> T {
-    poll_fn(|cx| {
-        driver.poll(cx);
-        match done(driver) {
-            Some(it) => Poll::Ready(it),
-            None => {
-                // It may have asked for more.
-                driver.poll(cx);
-                Poll::Pending
-            }
-        }
-    })
-    .await
-}
-
-/// The same while moq-net's end does something.
-async fn during<T>(driver: &mut Driver, theirs: impl Future<Output = T>) -> T {
-    let mut theirs = std::pin::pin!(theirs);
-    poll_fn(|cx| {
-        driver.poll(cx);
-        theirs.as_mut().poll(cx)
-    })
-    .await
+    let endpoint = Endpoint::new(1 << 22, 4096, 1024);
+    common::connect(theirs, is_client, room, endpoint).await
 }
 
 /// The frames of a group. One is longer than a slab, a pipe or the room of a stream, and one is empty.
@@ -218,7 +141,7 @@ async fn read_theirs(track: &mut track::Subscriber) -> Option<u64> {
 
 /// An origin of moq-net's with one track.
 fn published() -> (origin::Producer, origin::Route, track::Producer) {
-    let origin = origin();
+    let origin = common::origin(false);
     let route = origin.route("a/b", origin::RouteOptions::hidden()).unwrap();
     // By default it drops a group as soon as there is a newer one.
     let info = track::Info::default().with_max_age(None);

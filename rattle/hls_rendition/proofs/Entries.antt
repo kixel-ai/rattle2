@@ -143,3 +143,7 @@ entries-start old next now before is none passed =
         nothing : (on : Bool) → cond on [] no_entries ≡ []
         nothing true = refl
         nothing false = refl
+
+pub at-append : (front : List Entry) (it : Entry) (back : List Entry) → get_elem? (front ++ (it ∷ back)) (length front) ≡ Some it
+at-append [] it back = refl
+at-append (_ ∷ front) it back = at-append front it back

@@ -257,6 +257,7 @@ pub record Hands (one : Track) (before : Before) (turn : ℕ) (source : Source) 
   pub low : one.lister.from.1.start ≤ one.lister.next
   pub start : one.lister.next ≤ before.start
   pub count : one.lister.listing.before.discontinuity ≤ before.discontinuity
+  pub fits : before.discontinuity ≤ 18446744073709551615
   pub is_broken : before.is_broken ≡ true
   pub later : one.turn < turn
   pub after : turn ≡ one.turn + 1 → source.track ≡ one.source.track → limit one.lister.share ≡ Some before.after
@@ -352,7 +353,7 @@ Has group (it ∷ rest) = (group ≡ it) ⊎ Has group rest
 -- The count rises where a row starts with a discontinuity, unless it can't be counted, and nowhere else.
 abbrev pub Marks : (one other : Row) → Type 0
 Marks one other = ((other.is_broken ≡ false) × (other.discontinuity ≡ one.discontinuity))
-    ⊎ ((other.is_broken ≡ true) × ((one.discontinuity < other.discontinuity) ⊎ (one.discontinuity ≡ 18446744073709551615)))
+    ⊎ ((other.is_broken ≡ true) × ((one.discontinuity < other.discontinuity) ⊎ (18446744073709551615 ≤ other.discontinuity)))
 
 -- What is true of a row and any later one. If both are of one track, or the later one's directly followed on the same track, then
 -- so do their groups.
@@ -390,8 +391,9 @@ pub record IsPlaylist (it : Tracks) (result : Playlist) : Type 0 where
 abbrev pub Unserved : (tag : List ℕ) (segment : ℕ) → Entry → Type 0
 Unserved tag segment it = it.row.segment ≡ segment → (tag_of it).text ≢ tag
 
--- The row with this number and tag, or `None` if there is none.
+-- The row with this number and tag, which is the only one with this number, or `None` if there is none.
 abbrev pub Finds : (tag : List ℕ) (segment : ℕ) → List Entry → Option Listed → Type 0
 Finds tag segment rows None = Each (Unserved tag segment) rows
 Finds tag segment rows (Some listed) = (index : ℕ) × (get_elem? rows index ≡ Some (shown_as listed))
     × (listed.row.now.segment ≡ segment) × ((tag_of (shown_as listed)).text ≡ tag)
+    × ((other : ℕ) (it : Entry) → get_elem? rows other ≡ Some it → it.row.segment ≡ segment → other ≡ index)

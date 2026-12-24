@@ -80,13 +80,14 @@ limit-some {share = Through last _} _ = refl
 pub hands-on : (one mid : Track) (before : Before) (turn : ℕ) (source : Source) → Passes one mid
     → mid.lister.from.1.start ≤ mid.lister.next → mid.lister.from.1.discontinuity ≤ mid.lister.listing.before.discontinuity
     → mid.lister.next ≤ before.start → mid.lister.listing.before.discontinuity ≤ before.discontinuity
-    → before.is_broken ≡ true → mid.turn < turn → Hands one before turn source
-hands-on one mid before turn source it low rises start count broken later = record {
+    → before.discontinuity ≤ 18446744073709551615 → before.is_broken ≡ true → mid.turn < turn → Hands one before turn source
+hands-on one mid before turn source it low rises start count fits broken later = record {
   sound = it.sound;
   over = it.over;
   low = it.low;
   start = omega (it.start, low, start);
   count = omega (it.count, rises, count);
+  fits = fits;
   is_broken = broken;
   later = omega (it.later, later);
   after = λ next. absurd (omega (next, it.later, later));
@@ -98,8 +99,8 @@ pub goes-on : (before : List Track) (now : Track) (next : Waiting) (claim result
     → (now.is_listing ≡ true → now.lister.from.1.start ≤ now.lister.next) → now.is_listing ≡ true
     → Leaves now next.source claim.before → claim.turn ≡ raised now.turn
     → result ≡ record claim { before = record claim.before { start = result.before.start; is_broken = next.is_broken } }
-    → claim.before.start ≤ result.before.start → next.is_broken ≡ true → Continues before now next.source result
-goes-on before now next claim result chain sound over turn low listing (is_same, leaves, same) later is le broken =
+    → claim.before.start ≤ result.before.start → next.is_broken ≡ true → result.before.discontinuity ≤ 18446744073709551615 → Continues before now next.source result
+goes-on before now next claim result chain sound over turn low listing (is_same, leaves, same) later is le broken fits =
     let start : now.lister.next ≤ result.before.start = omega (ap (λ it. it.start) leaves, le) in
     let count : now.lister.listing.before.discontinuity ≤ result.before.discontinuity
           = omega (ap (λ it. it.before.discontinuity) is, ap (λ it. it.discontinuity) leaves) in
@@ -108,13 +109,14 @@ goes-on before now next claim result chain sound over turn low listing (is_same,
     let less : now.turn < result.turn = omega turns in
     (
       each-map before (λ one passes. hands-on one now result.before result.turn next.source passes (low listing) sound.lists.count start
-          count breaks less) (pairs-with before now chain),
+          count fits breaks less) (pairs-with before now chain),
       λ _. record {
         sound = sound;
         over = over;
         low = low listing;
         start = start;
         count = count;
+        fits = fits;
         is_broken = breaks;
         later = less;
         after = λ _ track. limit-some over ∙ ap Some (sym (ap (λ it. it.before.after) is ∙ ap (λ it. it.after) leaves
@@ -128,8 +130,8 @@ pub goes-after : (before : List Track) (now : Track) (next : Waiting) (claim fol
     → get_elem? before (length before - 1) ≡ Some last.now → 0 < length before
     → Leaves now next.source claim.before → GoesAfter claim follows next.source (Some last)
     → result ≡ record follows { before = record follows.before { start = result.before.start; is_broken = next.is_broken } }
-    → follows.before.start ≤ result.before.start → next.is_broken ≡ true → Continues before now next.source result
-goes-after before now next claim follows result last chain sound turn none is_last some (_, leaves, _) (_, more, counts, later, after) is le broken =
+    → follows.before.start ≤ result.before.start → next.is_broken ≡ true → result.before.discontinuity ≤ 18446744073709551615 → Continues before now next.source result
+goes-after before now next claim follows result last chain sound turn none is_last some (_, leaves, _) (_, more, counts, later, after) is le broken fits =
     let (front, same) = last-of before (length before - 1) is_last (omega some) in
     let chain' : Pairs Passes ((front ++ [ last.now ]) ++ [ now ]) = subst (λ before. Pairs Passes (before ++ [ now ])) same chain in
     let to_now = pairs-with (front ++ [ last.now ]) now chain' in
@@ -145,13 +147,14 @@ goes-after before now next claim follows result last chain sound turn none is_la
       subst (Each (λ one. Hands one result.before result.turn next.source)) (sym same)
           (each-append front [ last.now ]
             (each-map front (λ one it. hands-on one last.now result.before result.turn next.source it passes.low passes.sound.lists.count start
-                count breaks less) to_last)
+                count fits breaks less) to_last)
             (record {
               sound = passes.sound;
               over = passes.over;
               low = passes.low;
               start = start;
               count = count;
+              fits = fits;
               is_broken = breaks;
               later = less;
               after = λ _ track. limit-some passes.over ∙ ap Some (sym (ap (λ it. it.before.after) is ∙ after track));
@@ -164,12 +167,13 @@ pub goes-silent : (before : List Track) (now : Track) (next : Waiting) (claim fo
     → Gets (0 < length before) (λ it. get_elem? before (length before - 1) ≡ Some it.now) last
     → Leaves now next.source claim.before → GoesAfter claim follows next.source last
     → result ≡ record follows { before = record follows.before { start = result.before.start; is_broken = next.is_broken } }
-    → follows.before.start ≤ result.before.start → (before ≢ [] → next.is_broken ≡ true) → Continues before now next.source result
-goes-silent [] now next claim follows result None _ _ _ none _ _ _ _ _ _ = (_, λ any. absurd (any none))
-goes-silent (_ ∷ _) now next claim follows result None _ _ _ _ never _ _ _ _ _ = absurd (never omega)
-goes-silent before now next claim follows result (Some last) chain sound turn none (some, is_last) leaves after is le broken =
+    → follows.before.start ≤ result.before.start → (before ≢ [] → next.is_broken ≡ true)
+    → result.before.discontinuity ≤ 18446744073709551615 → Continues before now next.source result
+goes-silent [] now next claim follows result None _ _ _ none _ _ _ _ _ _ _ = (_, λ any. absurd (any none))
+goes-silent (_ ∷ _) now next claim follows result None _ _ _ _ never _ _ _ _ _ _ = absurd (never omega)
+goes-silent before now next claim follows result (Some last) chain sound turn none (some, is_last) leaves after is le broken fits =
     goes-after before now next claim follows result last chain sound turn none is_last some leaves after is le
-        (broken (λ empty. absurd (omega (some, ap length empty))))
+        (broken (λ empty. absurd (omega (some, ap length empty)))) fits
 
 -- ---- What a call does to the track that is read
 

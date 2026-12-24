@@ -231,6 +231,8 @@ public_fn "moq_reconnect::export::impl-Machine::old" {
 }
 public_fn "moq_reconnect::export::impl-Machine::state" {
     doc All that it knows, but for `told` and the numbers of its sessions and dials.
+    doc
+    doc Only for tests: nothing is proven of what this gives.
     on "Machine" "moq_reconnect::export::Machine"
     total
     receiver "&self" "moq_reconnect::export::Machine"
@@ -238,6 +240,8 @@ public_fn "moq_reconnect::export::impl-Machine::state" {
 }
 public_fn "moq_reconnect::export::impl-Machine::told" {
     doc What the next calls of `next` give, before anything else.
+    doc
+    doc Only for tests: nothing is proven of what this gives.
     on "Machine" "moq_reconnect::export::Machine"
     total
     receiver "&self" "moq_reconnect::export::Machine"
@@ -245,6 +249,8 @@ public_fn "moq_reconnect::export::impl-Machine::told" {
 }
 public_fn "moq_reconnect::export::impl-Machine::set_clock" {
     doc Has one of its times come at `at`, so that a model checker can let the times come in any order.
+    doc
+    doc Only for tests: nothing is proven of what this changes.
     on "Machine" "moq_reconnect::export::Machine"
     total
     receiver "&mut self" "moq_reconnect::export::Machine"
@@ -253,6 +259,8 @@ public_fn "moq_reconnect::export::impl-Machine::set_clock" {
 }
 public_fn "moq_reconnect::export::impl-Machine::forget" {
     doc Forgets the last failure, the trail of redirects, and how many probes failed.
+    doc
+    doc Only for tests: nothing is proven of what this changes.
     on "Machine" "moq_reconnect::export::Machine"
     total
     receiver "&mut self" "moq_reconnect::export::Machine"

@@ -226,14 +226,16 @@ impl Machine {
         Some((id, at.to_nanos()))
     }
 
-    // ---- Only for tests, and no part of what is proven
-
     /// All that it knows, but for `told` and the numbers of its sessions and dials.
+    ///
+    /// Only for tests: nothing is proven of what this gives.
     pub fn state(&self) -> Option<State> {
         Some(self.it()?.state())
     }
 
     /// What the next calls of `next` give, before anything else.
+    ///
+    /// Only for tests: nothing is proven of what this gives.
     pub fn told(&self) -> Vec<Order> {
         let mut orders = Vec::new();
         if let Some(it) = self.it() {
@@ -246,6 +248,8 @@ impl Machine {
     }
 
     /// Has one of its times come at `at`, so that a model checker can let the times come in any order.
+    ///
+    /// Only for tests: nothing is proven of what this changes.
     pub fn set_clock(&mut self, clock: Clock, at: u64) {
         if let Some(it) = self.it_mut() {
             it.set_clock(clock, Instant::from_nanos(at));
@@ -253,6 +257,8 @@ impl Machine {
     }
 
     /// Forgets the last failure, the trail of redirects, and how many probes failed.
+    ///
+    /// Only for tests: nothing is proven of what this changes.
     pub fn forget(&mut self) {
         if let Some(it) = self.it_mut() {
             it.forget();

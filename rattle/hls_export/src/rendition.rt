@@ -312,7 +312,7 @@ impl Rendition {
 
     /// The longest that a part is, in nanoseconds, or an estimate until there is one. See `LowLatency`.
     pub fn part_target_so_far(&self) -> u128 {
-        self.parts.known_target()
+        self.parts.known_target(&self.tracks)
     }
 
     /// Has the playlist's parts follow its segments, after any of them changed. `cutting` then says which are to be cut into parts,
@@ -330,7 +330,7 @@ impl Rendition {
 
     /// The segments that wait for their parts, oldest first, by a name that no other ever has. The number of each is beside it.
     pub fn cutting(&self) -> Vec<(u64, u64)> {
-        self.parts.cutting()
+        self.parts.cutting(&self.tracks)
     }
 
     /// The source and the groups of a segment that waits for its parts, and whether these are all.

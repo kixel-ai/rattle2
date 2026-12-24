@@ -12,7 +12,10 @@ use super::super::driver::Spawner;
 use super::super::renditions;
 use super::super::renditions::open::{register, set_baseline};
 use super::super::segments::open::Reader;
-use super::{At, Follow, Init, Rendition, grid};
+use super::super::playlist::LowLatency;
+use super::parts::open::Cuts;
+use super::{At, Follow, Init, Rendition, grid, part_target};
+use crate::export::api::Part;
 use crate::open::{put, put_all, put_option};
 
 pub(crate) struct Export {
@@ -228,10 +231,15 @@ pub(crate) struct Replaced {
     /// All that the catalog had, as long as anything holds them.
     all: Vec<Weak<Rendition>>,
     runs: u8,
-    /// Closing any of them would end the rendition.
+    /// The parts of the newest one.
+    parts: Cuts,
+    /// What a request that waits had.
+    resets: u64,
+    /// Closing any of them would end the rendition, and without somebody to ask for a track, a fetch fails at once.
     _open: (
         moq_net::origin::Producer,
         moq_net::broadcast::Producer,
+        moq_net::broadcast::Requests,
         super::super::Driver,
     ),
 }
@@ -240,6 +248,7 @@ impl Replaced {
     pub(crate) fn new(config: Config, depth: u64, least: u64) -> Self {
         let (origin, _) = moq_net::origin::Producer::new(moq_net::origin::Config::default());
         let broadcast = moq_net::broadcast::Info::new().produce();
+        let requests = broadcast.requests();
         let source = moq_mux::Source::new(origin.consume(), broadcast.consume());
         let (spawner, driver) = Spawner::new();
         let producer = renditions::Producer::new(Duration::from_nanos(depth), spawner, false);
@@ -249,6 +258,8 @@ impl Replaced {
             Self::rendition(&producer, &source, "video", config),
         );
         let mut it = Self {
+            parts: Cuts::new(&newest),
+            resets: 0,
             producer,
             source,
             newest,
@@ -256,7 +267,7 @@ impl Replaced {
             held: Vec::new(),
             all: Vec::new(),
             runs: 0,
-            _open: (origin, broadcast, driver),
+            _open: (origin, broadcast, requests, driver),
         };
         it.watch();
         it
@@ -351,6 +362,8 @@ impl Replaced {
         drop(handoff);
         self.newest = register(&self.producer, next);
         self.watch();
+        self.parts = Cuts::new(&self.newest);
+        self.hold();
     }
 
     pub(crate) fn retire(&mut self) {
@@ -361,6 +374,8 @@ impl Replaced {
     /// What `sync` does of a name that the catalog has once more.
     pub(crate) fn back(&mut self, config: Config, is_held: bool, is_between: bool) {
         self.watched.clear();
+        // Its readers hold it too.
+        self.parts.clear();
         if is_held {
             self.held.push(self.newest.clone());
         }
@@ -377,6 +392,8 @@ impl Replaced {
             self.newest = register(&self.producer, next);
         }
         self.watch();
+        self.parts = Cuts::new(&self.newest);
+        self.hold();
     }
 
     pub(crate) fn is_waiting(&self) -> bool {
@@ -498,6 +515,11 @@ impl Replaced {
         self.runs = self.runs.wrapping_add(1);
         let name = format!("run{}", self.runs % 8);
         self.producer.fanout().set_generation(Some(name.into()));
+        // Only those that still go on are named anew, and the cuts of others then end. The port is told of each cut that ends, so
+        // give both the same.
+        for previous in self.newest.lineage() {
+            previous.run_mut().generation = self.newest.generation();
+        }
         self.go_on();
     }
 
@@ -547,5 +569,87 @@ impl Replaced {
             }
         }
         out.push((!self.newest.live.lists()).into());
+    }
+}
+
+impl Replaced {
+    pub(crate) fn declare_rate(&mut self, rate: u64) {
+        let target = part_target(self.newest.segment, Some(f64::from_bits(rate)));
+        if let Some(&target) = target.get() {
+            let _ = self.newest.part_target.set(target);
+        }
+    }
+
+    pub(crate) fn hold(&mut self) {
+        self.resets = self.newest.resets();
+    }
+
+    pub(crate) fn follow_parts(&mut self, is_caught_up: bool) {
+        let resets = is_caught_up.then(|| self.newest.resets());
+        *self.newest.caught_up.lock().expect("one thread") = resets;
+        self.parts.follow();
+    }
+
+    pub(crate) fn clear_parts(&mut self) {
+        self.parts.clear();
+    }
+
+    pub(crate) fn add_parts(&mut self, which: usize, parts: Vec<Part>, is_over: bool) {
+        self.parts.add(which, parts, is_over.then_some(true));
+    }
+
+    pub(crate) fn lose_parts(&mut self, which: usize) {
+        self.parts.add(which, Vec::new(), Some(false));
+    }
+
+    pub(crate) fn low_latency(&self, hold_back: u64, is_delta: bool, out: &mut Vec<u8>) {
+        let low_latency = LowLatency {
+            hold_back: Duration::from_nanos(hold_back),
+            skip: is_delta,
+        };
+        if let Ok(Some((text, _))) = self.newest.render_playlist(None, Some(low_latency)) {
+            put_all(text.as_bytes(), out);
+        }
+        out.push(0);
+    }
+
+    pub(crate) fn last_part(&self, out: &mut Vec<u8>) -> (u64, u64) {
+        let target = self.newest.known_playlist_target();
+        put(target.expect("at least an estimate").as_nanos(), out);
+        out.push(self.parts.finished().into());
+        let mut all = vec![self.newest.clone()];
+        all.extend(self.newest.lineage());
+        for (_, tag, segment, _) in self.parts.cutting() {
+            put(segment.into(), out);
+            let row = all.iter().find_map(|one| one.live.row(&tag, segment));
+            let open = self.newest.live.open(&tag, segment);
+            let is_whole = row.is_some();
+            let Some(groups) = row.map(|it| it.groups).or(open.map(|it| it.groups)) else {
+                continue;
+            };
+            let groups = groups.prefix(usize::MAX);
+            groups.iter().for_each(|&it| put(it.into(), out));
+            out.push(is_whole.into());
+        }
+        let last = self.newest.last_part();
+        out.push(last.is_some().into());
+        let (segment, part) = last.unwrap_or_default();
+        put(segment.into(), out);
+        put(part as u128, out);
+        (segment, part as u64)
+    }
+
+    pub(crate) fn reload(&self, asked: Option<(u64, Option<u64>)>, is_held: bool) -> u8 {
+        let resets = if is_held {
+            self.resets
+        } else {
+            self.newest.resets()
+        };
+        let asked = asked.map(|(segment, part)| (segment, part.map(|it| it as usize), resets));
+        match self.newest.poll_reload(&kio::Waiter::noop(), asked) {
+            std::task::Poll::Pending => 0,
+            std::task::Poll::Ready(true) => 1,
+            std::task::Poll::Ready(false) => 2,
+        }
     }
 }

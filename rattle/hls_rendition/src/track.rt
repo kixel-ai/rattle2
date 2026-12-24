@@ -232,8 +232,8 @@ impl Track {
         {
             return None;
         }
-        // The row before it may cover so much of it that nothing is left.
-        if let (Some(covered), Some(start)) = (before.covered, self.grid.open_start())
+        // The row before it covers some of its media, which would count twice.
+        if let (Some(covered), Some(start)) = (before.covered, self.grid.open_pts())
             && covered.saturating_sub(start) > (self.grid.length() / SLACK) as u128
         {
             return None;

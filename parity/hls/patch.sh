@@ -15,11 +15,18 @@ replace() {
 	fi
 	perl -0pi -e 'BEGIN { ($from, $to) = splice @ARGV, 0, 2 } s/\Q$from\E/$to/' -- "$2" "$3" "$hls/$1"
 }
+# What moq-hls gets wrong, and the port doesn't: it hides the open segment if the one before covers it, but only compares the two
+# times if they have the same scale, and with the segment's line instead of its first group. The README says so.
+mistakes() {
+	replace src/export/rendition.rs $'(claim.covered, self.grid.open_start())\n\t\t\t&& let Some(delta) = covered\n\t\t\t\t.checked_sub(start)\n\t\t\t\t.ok()\n\t\t\t\t.and_then(|timestamp| Duration::try_from(timestamp).ok())\n\t\t\t&& delta > ' $'(claim.covered, self.grid.open_pts())\n\t\t\t&& super::span(covered).saturating_sub(super::span(start)) > '
+	replace src/export/grid.rs $'\t/// The groups of the open segment so far.\n' $'\tpub fn open_pts(&self) -> Option<Timestamp> {\n\t\tself.open.as_ref().map(|open| open.pts)\n\t}\n\n\t/// The groups of the open segment so far.\n'
+}
 # What the scripts move. A child sees what is private to its parent, so nothing of moq's own changes.
 scripts() {
 	for it in rendition renditions segments; do
 		printf '\n#[path = "../%s/moq-hls/%s.rs"]\npub(crate) mod open;\n' "$up" "$it" >>"$hls/src/export/$it.rs"
 	done
+	printf '\n#[path = "../../%s/moq-hls/parts.rs"]\npub(crate) mod open;\n' "$up" >>"$hls/src/export/rendition/parts.rs"
 	printf '\n#[path = "../%s/moq-hls/api.rs"]\npub(crate) mod api;\n' "$up" >>"$hls/src/export/mod.rs"
 	cat >>"$hls/src/lib.rs" <<-'RUST'
 
@@ -72,6 +79,7 @@ lockstep() {
 patched=$(sha256sum "$0")
 if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	git -C "$moq" checkout -q -f HEAD -- rs
+	mistakes
 	scripts
 	lockstep
 	echo "$patched" >"$moq/.git/patched"

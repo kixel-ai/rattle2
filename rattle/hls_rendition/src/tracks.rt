@@ -50,7 +50,7 @@ pub struct Tracks {
     is_dropped: bool,
     /// How it ended for good, whatever its tracks still send.
     over: Option<Phase>,
-    /// How often another track came or the publisher restarted.
+    /// How often another track came, or the publisher restarted while one waited.
     changes: u64,
     ghost chain: { specs.Pairs specs.Passes (before ++ [ now ]) },
     ghost waits: { (it : _) → next ≡ Some it → specs.Waits before now is_stale it },
@@ -475,12 +475,14 @@ impl Tracks {
             return;
         }
         self.generation = generation;
-        self.changes = self.changes.wrapping_add(1);
         self.before.clear();
         self.now.restart();
         if let Some(next) = &mut self.next {
             next.init = None;
             self.is_stale = true;
+            if !self.is_dropped {
+                self.changes = self.changes.wrapping_add(1);
+            }
         }
     }
 

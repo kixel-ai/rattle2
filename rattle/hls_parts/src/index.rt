@@ -107,8 +107,8 @@ impl Index {
     }
 
     /// The part target that all renditions of a broadcast hold back for, or an estimate until there is a part.
-    pub fn known_target(&self) -> u128 {
-        let estimate = estimate(self.step);
+    pub fn known_target(&self, tracks: &Tracks) -> u128 {
+        let estimate = estimate(part_step(tracks.length()));
         match self.target {
             Some(target) => target.max(estimate),
             None => estimate,
@@ -231,9 +231,9 @@ impl Index {
     }
 
     /// The cuts that wait for parts, each with its segment, oldest first.
-    pub fn cutting(&self) -> Vec<(u64, u64)> {
+    pub fn cutting(&self, tracks: &Tracks) -> Vec<(u64, u64)> {
         let mut all = Vec::new();
-        for cut in &self.cuts {
+        for cut in self.valid(tracks) {
             if cut.state() == State::Cutting {
                 all.push((cut.id(), cut.segment()));
             }

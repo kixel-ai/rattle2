@@ -34,7 +34,7 @@ arguments=(--target "$(rustc --print host-tuple)")
 export RUSTC_BOOTSTRAP=1 EXTENSION_FLAGS=-Zsanitizer=address
 if [ "$(uname)" = Darwin ]; then
 	run=(env "DYLD_INSERT_LIBRARIES=$(rustc --print target-libdir)/librustc-stable_rt.asan.dylib")
-	link=(-Wl,-undefined,dynamic_lookup)
+	link=("-Wl,-undefined,dynamic_lookup")
 else
 	run=(env "LD_PRELOAD=$(gcc -print-file-name=libasan.so)")
 	link=()

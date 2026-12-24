@@ -1,7 +1,7 @@
 //! When something of a session needs another look.
 
 use kio::clock::Instant;
-use track_parts::table::Id;
+use track_ledger::table::Id;
 
 /// What a timer is for. Each has at most one.
 #[derive(Clone, Copy, PartialEq, Eq)]

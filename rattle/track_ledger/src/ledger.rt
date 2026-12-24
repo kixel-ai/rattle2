@@ -268,7 +268,7 @@ pub struct Unbilled {
 impl Unbilled {
     #[inline]
     #[total]
-    pub(crate) fn new(before: u64, cost: u64) -> Unbilled
+    pub fn new(before: u64, cost: u64) -> Unbilled
         ensures { result.cost ≡ cost }
     {
         Unbilled { cost, freed: before.saturating_sub(cost) }

@@ -7,7 +7,7 @@ use hls_parts::Request;
 use hls_playlist::{Audio, Kind, Video, master};
 use hls_rendition::{Epoch, Size, Source};
 
-use crate::rendition::Rendition;
+use crate::rendition::{Rendition, Served};
 
 /// Part of a URL that needs no escaping. `None` for text with anything but ASCII letters, digits, `-` and `_`.
 pub fn token(text: &[u8]) -> Option<Token> {
@@ -38,6 +38,11 @@ pub fn groups<'a>(rendition: &'a Rendition, tag: &[u8], segment: u64) -> Option<
 {
     let it = rendition.segment(tag, segment)?;
     Some((it.source().id, it.row.groups.starts()))
+}
+
+/// The same for the URL of a part, and which parts of the segment that URL has.
+pub fn part_groups<'a>(rendition: &'a Rendition, tag: &[u8], segment: u64) -> Option<(u64, &'a [u64], Served)> {
+    rendition.part_groups(tag, segment)
 }
 
 /// The same for a segment that waits for its parts, by its name in `cutting`, and whether these are all of its groups. The others

@@ -560,6 +560,11 @@ fn put_low_latency(op: u8, script: &Script<'_>, it: &Replaced, out: &mut Vec<u8>
     };
     it.low_latency(next * 5_000_000, op % 3 == 1, out);
     let (segment, last) = it.last_part(out);
+    // Players ask for parts by the URLs that a playlist had, also once another track took over.
+    for tag in 0..4 {
+        it.part_groups(tag, segment, out);
+        it.part_groups(tag, segment.saturating_add(1), out);
+    }
     out.push(it.reload(None, false));
     for (segment, part) in [
         (segment.saturating_sub(1), Some(next)),

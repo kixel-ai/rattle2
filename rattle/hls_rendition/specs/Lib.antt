@@ -443,6 +443,21 @@ Finds tag segment rows (Some listed) = (index : ℕ) × (get_elem? rows index �
     × (listed.row.now.segment ≡ segment) × ((tag_of (shown_as listed)).text ≡ tag)
     × ((other : ℕ) (it : Entry) → get_elem? rows other ≡ Some it → it.row.segment ≡ segment → other ≡ index)
 
+abbrev pub WasNotOpen : (tag : List ℕ) (segment : ℕ) → Entry → Type 0
+WasNotOpen tag segment it = it.row.segment ≡ segment → it.row.cut ≢ None → it.track.source.tag.text ≢ tag
+
+-- The row with this number that was cut short, and was open under this tag before, or `None` if there is none.
+abbrev pub FindsCut : (tag : List ℕ) (segment : ℕ) → List Entry → Option Listed → Type 0
+FindsCut tag segment rows None = Each (WasNotOpen tag segment) rows
+FindsCut tag segment rows (Some listed) = (index : ℕ) × (get_elem? rows index ≡ Some (shown_as listed))
+    × (listed.row.now.segment ≡ segment) × (listed.row.now.cut ≢ None) × (listed.track.now.source.tag.text ≡ tag)
+
+-- The segment of the track that is read which isn't complete, with its first groups, if it has this number and tag.
+abbrev pub FindsOpen : (tag : List ℕ) (segment : ℕ) → Tracks → Option (RefValue Source × RefValue (List ℕ)) → Type 0
+FindsOpen _ _ _ None = ⊤
+FindsOpen tag segment it (Some (source, groups)) = (one : Open) × HasOpen it.now (Some one) × (one.segment ≡ segment)
+    × (it.now.source.tag.text ≡ tag) × (source.now ≡ it.now.source) × (groups.now ≡ one.groups.now)
+
 -- ---- What a playlist is as a whole
 
 -- Whether more rows arrive.

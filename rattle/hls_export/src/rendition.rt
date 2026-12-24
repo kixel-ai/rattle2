@@ -19,6 +19,17 @@ pub struct LowLatency {
     pub is_delta: bool,
 }
 
+/// Which parts of a segment a URL has.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Served {
+    /// All of them.
+    Whole,
+    /// Those so far, as it isn't complete.
+    SoFar,
+    /// All but the last. Another track took over and cut that one short, so the segment has another URL, whose parts are all there.
+    ButLast,
+}
+
 /// One rendition. Each time is one of its track.
 ///
 /// Its playlist goes on when another track replaces the one it has, or another config of the same.
@@ -173,7 +184,8 @@ impl Rendition {
     /// Whether groups may be missing after the newest, until `break_continuity` says that they are. Until then no playlist lists the
     /// parts of the segment that isn't complete, as it may end without groups that came after those.
     pub fn doubt(&mut self, is_doubtful: bool)
-        ensures { self.new.tracks ≡ record self.old.tracks { is_doubtful = is_doubtful } }
+        ensures { specs.KeepRows self.old.tracks self.new.tracks }
+        ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
         ensures parts { self.new.parts ≡ self.old.parts }
     {
         self.tracks.doubt(is_doubtful);
@@ -386,6 +398,21 @@ impl Rendition {
         let source = self.tracks.newest()?.source();
         let &first = open.groups.first()?;
         if cut.is_of(&source.tag, open.segment, first) { Some((source.id, open.groups, false)) } else { None }
+    }
+
+    /// The source and the groups of the segment that the URL of a part names, and which of its parts that URL has. Unlike `segment`,
+    /// this finds the one that isn't complete, and one that was cut short by the URL it had before.
+    pub fn part_groups(&self, tag: &[u8], segment: u64) -> Option<(u64, &[u64], Served)>
+        ensures { specs.FetchesPart self.now tag.now segment result }
+    {
+        if let Some(it) = self.tracks.find(tag, segment) {
+            return Some((it.source().id, it.row.groups.starts(), Served::Whole));
+        }
+        if let Some(it) = self.tracks.find_cut(tag, segment) {
+            return Some((it.source().id, it.row.groups.starts(), Served::ButLast));
+        }
+        let (source, groups) = self.tracks.find_open(tag, segment)?;
+        Some((source.id, groups, Served::SoFar))
     }
 
     /// The next part of a segment that waits for it: how long it is, in nanoseconds and bytes, and whether a player can start there.

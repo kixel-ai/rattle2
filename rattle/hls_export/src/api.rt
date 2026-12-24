@@ -12,7 +12,7 @@ use crate::cases::{put, put_all, put_option};
 use crate::clock::Clock;
 use crate::counts::Counts;
 use crate::export;
-use crate::rendition::{LowLatency, Rendition};
+use crate::rendition::{LowLatency, Rendition, Served};
 
 pub use hls_grid::Timestamp;
 pub use hls_playlist::{Audio, Open, Part, Segment, Snapshot, Video};
@@ -481,6 +481,22 @@ impl Replaced {
         let low_latency = LowLatency { hold_back: hold_back as u128, is_delta };
         if let Some(text) = self.rendition.media_playlist(None, None, Some(low_latency)) {
             put_all(&text, out);
+        }
+        out.push(0);
+    }
+
+    /// What there is to fetch for the URL of a part.
+    pub fn part_groups(&self, it: u8, segment: u64, out: &mut Vec<u8>) {
+        if let Some((id, groups, served)) = export::part_groups(&self.rendition, tag(it), segment) {
+            put(id as u128, out);
+            for &start in groups {
+                put(start as u128, out);
+            }
+            out.push(match served {
+                Served::Whole => 1,
+                Served::SoFar => 2,
+                Served::ButLast => 3,
+            });
         }
         out.push(0);
     }

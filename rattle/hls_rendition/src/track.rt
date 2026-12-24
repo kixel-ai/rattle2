@@ -130,6 +130,8 @@ pub struct Track {
     resized: Option<Resize>,
     /// Whether it had rows as it was replaced, or was still to get one.
     is_listing: bool,
+    /// Whether it heard nothing since the publisher restarted. What its grid has open is of the run before then.
+    is_anew: bool,
     ghost sound: { specs.Sound grid lister },
     ghost low: { is_listing ≡ true → lister.from.1.start ≤ lister.next },
     ghost silent: { lister.share ≢ types.All → is_listing ≡ false → specs.IsSilent lister.window },
@@ -147,7 +149,7 @@ impl Track {
         let grid = Grid::new(source.interval);
         let lister = Lister::new(Listing::new(grid.length(), target, before), depth, sequence);
         let size = source.size;
-        Track { source, turn, init: None, grid, lister, size, resized: None, is_listing: false }
+        Track { source, turn, init: None, grid, lister, size, resized: None, is_listing: false, is_anew: false }
     }
 
     pub fn source(&self) -> &Source
@@ -223,7 +225,7 @@ impl Track {
     pub fn open(&self) -> Option<Open<'_>>
         ensures { specs.HasOpen self.now result }
     {
-        if self.is_over() {
+        if self.is_over() || self.is_anew {
             return None;
         }
         let (segment, groups, is_whole) = self.grid.open()?;
@@ -288,6 +290,7 @@ impl Track {
         if self.is_over() || self.lister.has_seen(start) {
             return;
         }
+        self.is_anew = false;
         let mut slots = self.grid.group(start, pts, media);
         slots.append(&mut self.grid.reach(reach));
         let at = At { place: pts.nanos(), media: media.nanos() };
@@ -305,6 +308,7 @@ impl Track {
         if self.is_over() {
             return;
         }
+        self.is_anew = false;
         let slots = self.grid.reach(at);
         self.lister.list(&self.grid, &self.source.tag, slots, None);
     }
@@ -323,6 +327,7 @@ impl Track {
             self.grid.declare(at);
             return;
         }
+        self.is_anew = false;
         let slots = self.grid.end(at);
         self.lister.list(&self.grid, &self.source.tag, slots, None);
     }
@@ -339,8 +344,16 @@ impl Track {
             Some(start) => Some((start, None)),
             None => None,
         };
+        self.is_anew = false;
         let slots = self.grid.stop(at);
         self.lister.list(&self.grid, &self.source.tag, slots, group);
+    }
+
+    /// Whether groups are missing was settled, or is in doubt.
+    pub fn hear(&mut self)
+        ensures { specs.Rests self.old self.new }
+    {
+        self.is_anew = false;
     }
 
     /// Groups are missing after the newest.
@@ -350,6 +363,7 @@ impl Track {
         if self.is_over() {
             return;
         }
+        self.is_anew = false;
         let slots = self.grid.break_continuity();
         self.lister.list(&self.grid, &self.source.tag, slots, None);
     }
@@ -394,6 +408,7 @@ impl Track {
     {
         self.lister.restart();
         self.init = None;
+        self.is_anew = true;
     }
 
     /// Another track replaces this one, or none. It goes on with the segment that waits, if that has groups of its own.

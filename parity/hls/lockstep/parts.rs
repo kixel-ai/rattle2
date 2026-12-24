@@ -9,6 +9,7 @@ use std::task::Poll;
 use super::super::Sources;
 use super::super::log::{same, same_text};
 use super::super::playlist::LowLatency;
+use super::open::{Served, part_groups};
 use super::parts::open::{phase, seen};
 use super::twin::{Chain, lock};
 use super::{Config, FetchKey, Follow, Rendition};
@@ -200,6 +201,52 @@ impl Rendition {
         self.same_edge();
     }
 
+    /// Both find the same for the URL of each part, by the tag that a segment has or had, and nothing for others.
+    fn same_part_groups(&self) {
+        let mut asked = Vec::new();
+        let mut all = self.lineage();
+        all.retain(|it| it.live.lists() || !it.live.window().segments.is_empty());
+        for it in all.iter().map(|it| &**it).chain([self]) {
+            for row in it.live.window().segments {
+                asked.extend(row.original.map(|tag| (tag, row.segment)));
+                asked.push((row.tag, row.segment));
+            }
+            let next = asked.last().map_or(0, |(_, segment)| segment + 1);
+            asked.extend([(it.tag.clone(), next), (it.tag.clone(), next + 1)]);
+        }
+        let real: Vec<_> = asked
+            .iter()
+            .map(|(tag, segment)| {
+                let turn = |it: &Rendition| it.twin.place.get().map(|it| it.turn());
+                let (turn, groups, served) = part_groups(self, tag, *segment, turn)?;
+                Some((turn?, groups, served))
+            })
+            .collect();
+        let Some(mut guard) = self.port_to_read() else {
+            return;
+        };
+        let it = &mut *guard;
+        for ((tag, segment), real) in asked.iter().zip(&real) {
+            let port = port::part_groups(&it.port, tag.as_bytes(), *segment);
+            let port = port.map(|(turn, groups, served)| {
+                let served = match served {
+                    port::Served::Whole => Served::Whole,
+                    port::Served::SoFar => Served::SoFar,
+                    port::Served::ButLast => Served::ButLast,
+                };
+                (turn, groups.to_vec(), served)
+            });
+            same("the groups for the URL of a part", real, &port);
+            it.marks.insert(match real {
+                Some((_, _, Served::Whole)) => "parts of a segment that is listed",
+                Some((_, _, Served::SoFar)) => "parts of the segment that isn't complete",
+                Some((_, _, Served::ButLast)) => "parts by the URL before a cut",
+                None => "no parts",
+            });
+        }
+        it.agreed += 1;
+    }
+
     /// Both say the same of the newest part.
     fn same_edge(&self) {
         let last = self
@@ -222,6 +269,7 @@ impl Rendition {
         real: &crate::Result<Option<(String, Sources)>>,
     ) {
         self.same_edge();
+        self.same_part_groups();
         let Some(mut guard) = self.port_to_read() else {
             return;
         };

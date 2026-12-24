@@ -3,7 +3,7 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
 from Rattle.core.specs.Traits.Cmp use list_cmp, nat_cmp
 from Rattle.hls_escape.types use text-Token as Token
-from Rattle.hls_export.types use counts-Counts as Counts, counts-Named as Named, rendition-LowLatency as LowLatency, rendition-Rendition as Rendition
+from Rattle.hls_export.types use counts-Counts as Counts, counts-Named as Named, rendition-LowLatency as LowLatency, rendition-Rendition as Rendition, rendition-Served as Served, ButLast, SoFar, Whole
 from Rattle.hls_mpd.specs use Text, read
 from Rattle.hls_mpd.types use mpd-Span as Span
 pub from Rattle.hls_playlist.specs use Reads, audio_urls, video_urls
@@ -13,8 +13,8 @@ from Rattle.hls_parts.types use cut-Cut as Cut
 from Rattle.hls_playlist.specs use Query, SaysFirst, segment_url
 pub from Rattle.hls_playlist.types use media-Part as Part
 from Rattle.hls_playlist.types use media-Segment as Segment, media-Snapshot as Snapshot
-pub from Rattle.hls_rendition.specs use KeepRows, OnlyLeave, Finds, entries, map, uninit
-from Rattle.hls_rendition.specs use Each, Entry, HasOpen, IsPlaylist, Unserved, newest_track, tag_of
+pub from Rattle.hls_rendition.specs use KeepRows, OnlyLeave, Finds, FindsCut, FindsOpen, entries, map, uninit
+from Rattle.hls_rendition.specs use Each, Entry, HasOpen, IsPlaylist, Unserved, WasNotOpen, newest_track, tag_of
 pub from Rattle.hls_rendition.specs use OnlyGaps, all_shown
 pub from Rattle.hls_window.specs use raised
 pub from Rattle.hls_rendition.specs use counted, epoch_of
@@ -81,6 +81,18 @@ FetchesCut it id (Some (source, groups, is_whole)) = (cut : Cut) × IsIn it.part
   | false ↦ (track : Track) × (one : Unlisted) × (first : ℕ) × (newest_track it.tracks ≡ Some track) × HasOpen track (Some one)
       × (get_elem? one.groups.now 0 ≡ Some first) × (name_of cut ≡ (track.source.tag.text, one.segment, first))
       × (source ≡ track.source.id) × (groups.now ≡ one.groups.now)
+]
+
+-- The source and the groups of the segment that a part's URL names: a row, one that was cut short and had that tag before, or the one
+-- that isn't complete, with its first groups. `None` says that it is neither of the first two.
+abbrev pub FetchesPart : Rendition → (tag : List ℕ) (segment : ℕ) → Option (ℕ × RefValue (List ℕ) × Served) → Type 0
+FetchesPart it tag segment None = Each (Unserved tag segment) (entries it.tracks) × Each (WasNotOpen tag segment) (entries it.tracks)
+FetchesPart it tag segment (Some (source, groups, served)) = elim served [
+  | Whole ↦ Fetches tag segment (entries it.tracks) (Some (source, groups))
+  | ButLast ↦ (index : ℕ) × (row : Entry) × (get_elem? (entries it.tracks) index ≡ Some row) × (row.row.segment ≡ segment)
+      × (row.row.cut ≢ None) × (row.track.source.tag.text ≡ tag)
+      × (source ≡ row.track.source.id) × (groups.now ≡ row.row.groups.starts)
+  | SoFar ↦ (track : _) × FindsOpen tag segment it.tracks (Some (track, groups)) × (source ≡ track.now.id)
 ]
 
 -- ---- The discontinuities by name

@@ -338,6 +338,32 @@ impl Tracks {
         None
     }
 
+    /// The row of segment `segment` that was open under `tag`, until another track took over and cut it short. Its own URL has
+    /// another tag.
+    pub fn find_cut(&self, tag: &[u8], segment: u64) -> Option<Listed<'_>>
+        ensures { specs.FindsCut tag.now segment (specs.entries self.now) result }
+    {
+        'cut: for listed in self.held().0 {
+            if listed.row.segment == segment && listed.row.cut.is_some() && listed.source().tag.bytes() == tag {
+                return Some(listed);
+            }
+        }
+        None
+    }
+
+    /// The segment that isn't complete, if it has this number and tag, by its source and the groups so far. The track that is read has
+    /// one until its end, also once another replaced it and no playlist lists that segment anymore.
+    pub fn find_open(&self, tag: &[u8], segment: u64) -> Option<(&Source, &[u64])>
+        ensures { specs.FindsOpen tag.now segment self.now result }
+    {
+        if self.over.is_some() || self.is_doubtful || self.is_stale {
+            return None;
+        }
+        let open = self.now.open()?;
+        let source = self.now.source();
+        if open.segment == segment && source.tag.bytes() == tag { Some((source, open.groups)) } else { None }
+    }
+
     /// The init segment of the newest track.
     pub fn init(&self) -> &Option<Token>
         ensures { result.now ≡ specs.init_of self.now }
@@ -441,9 +467,11 @@ impl Tracks {
     /// Whether groups may be missing after the newest, until `break_continuity` says that they are. Until then no playlist lists the
     /// segment that isn't complete.
     pub fn doubt(&mut self, is_doubtful: bool)
-        ensures { self.new ≡ record self.old { is_doubtful = is_doubtful } }
+        ensures { specs.KeepRows self.old self.new }
+        ensures count { specs.counted self.old ≤ specs.counted self.new }
     {
         self.is_doubtful = is_doubtful;
+        self.now.hear();
     }
 
     /// Groups are missing after the newest.

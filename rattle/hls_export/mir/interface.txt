@@ -201,6 +201,15 @@ public_fn hls_export::export::groups {
     result "Option<(u64, &'a [u64])>"
     clause "ensures"
 }
+public_fn hls_export::export::part_groups {
+    doc The same for the URL of a part, and which parts of the segment that URL has.
+    total
+    lifetime "'a"
+    parameter rendition "&'a Rendition" "hls_export::rendition::Rendition"
+    parameter tag "&[u8]"
+    parameter segment "u64"
+    result "Option<(u64, &'a [u64], Served)>" "hls_export::rendition::Served"
+}
 public_fn hls_export::export::cut_groups {
     doc The same for a segment that waits for its parts, by its name in `cutting`, and whether these are all of its groups. The others
     doc come later. `None` once the playlist no longer has it.
@@ -264,6 +273,29 @@ public_type hls_export::rendition::LowLatency {
     sync
     implements "Clone"
     drop "hls_export::rendition::LowLatency::impl-Drop::drop"
+}
+public_type hls_export::rendition::Served {
+    doc Which parts of a segment a URL has.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Whole" unit
+    doc All of them.
+    variant "SoFar" unit
+    doc Those so far, as it isn't complete.
+    variant "ButLast" unit
+    doc All but the last. Another track took over and cut that one short, so the segment has another URL, whose parts are all there.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_export::rendition::Served::impl-Drop::drop"
 }
 public_type hls_export::rendition::Rendition {
     doc One rendition. Each time is one of its track.
@@ -445,6 +477,7 @@ public_fn "hls_export::rendition::impl-Rendition::doubt" {
     parameter is_doubtful "bool"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::break_continuity" {
     doc Groups are missing after the newest.
@@ -556,6 +589,17 @@ public_fn "hls_export::rendition::impl-Rendition::cut_groups" {
     receiver "&self" "hls_export::rendition::Rendition"
     parameter id "u64"
     result "Option<(u64, &[u64], bool)>"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::part_groups" {
+    doc The source and the groups of the segment that the URL of a part names, and which of its parts that URL has. Unlike `segment`,
+    doc this finds the one that isn't complete, and one that was cut short by the URL it had before.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    parameter tag "&[u8]"
+    parameter segment "u64"
+    result "Option<(u64, &[u64], Served)>" "hls_export::rendition::Served"
     clause "ensures"
 }
 public_fn "hls_export::rendition::impl-Rendition::part" {
@@ -704,6 +748,7 @@ public_fn hls_export::mpd_cases {
     result "u64"
 }
 public_impl hls_export "crate::fmt::Debug" for "Clock < >"
+public_impl hls_export "crate::fmt::Debug" for "Served < >"
 crate hls_escape
 public_type hls_escape::text::Token {
     doc Text that needs no escaping anywhere: a tag, a hash or a generation. It has no dot, which separates those in a URL.
@@ -1034,6 +1079,8 @@ public_type hls_rendition::track::Track {
     field "resized" "Option<Resize>" private
     field "is_listing" "bool" private invariant
     doc Whether it had rows as it was replaced, or was still to get one.
+    field "is_anew" "bool" private
+    doc Whether it heard nothing since the publisher restarted. What its grid has open is of the run before then.
     ghost "sound"
     ghost "low"
     ghost "silent"

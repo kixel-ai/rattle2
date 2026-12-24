@@ -12,9 +12,10 @@ use super::super::driver::Spawner;
 use super::super::playlist::LowLatency;
 use super::super::renditions;
 use super::super::renditions::open::{register, set_baseline};
+use super::super::segments::Id;
 use super::super::segments::open::Reader;
 use super::parts::open::Cuts;
-use super::{At, Follow, Init, Rendition, grid, part_target};
+use super::{At, Follow, Init, Plan, Rendition, grid, part_target, segments};
 use crate::export::api::Part;
 use crate::open::{put, put_all, put_option};
 
@@ -207,6 +208,42 @@ fn tag(it: u8) -> &'static str {
         2 => "r8-22222222",
         _ => "r8-33333333",
     }
+}
+
+/// Which parts of a segment a URL has, as the port says it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Served {
+    Whole = 1,
+    SoFar,
+    ButLast,
+}
+
+/// Whose groups the URL of a part needs, as `Rendition::share` finds them, and which.
+pub(super) fn part_groups<T>(
+    newest: &Rendition,
+    tag: &str,
+    segment: u64,
+    who: impl Fn(&Rendition) -> T,
+) -> Option<(T, Vec<u64>, Served)> {
+    let id = Id {
+        generation: newest.generation().map(|it| it.to_string()),
+        tag: tag.into(),
+        at: segments::At::Sequence(segment),
+    };
+    let older = newest.lineage();
+    let owner = older.iter().find(|it| it.live.serves(tag, id.at));
+    let owner = owner.map_or(newest, |it| it);
+    let plan = owner.fetch_own(&id, false).ok().flatten()?.plan;
+    let served = match plan {
+        Plan::Row(_) => Served::Whole,
+        Plan::Open { .. } => Served::SoFar,
+        Plan::Cut(_) => Served::ButLast,
+    };
+    Some((
+        who(owner),
+        plan.groups().prefix(usize::MAX).to_vec(),
+        served,
+    ))
 }
 
 /// A rendition whose watcher runs.
@@ -619,6 +656,20 @@ impl Replaced {
         };
         if let Ok(Some((text, _))) = self.newest.render_playlist(None, Some(low_latency)) {
             put_all(text.as_bytes(), out);
+        }
+        out.push(0);
+    }
+
+    pub(crate) fn part_groups(&self, it: u8, segment: u64, out: &mut Vec<u8>) {
+        let who = |one: &Rendition| {
+            self.all
+                .iter()
+                .position(|it| std::ptr::eq(it.as_ptr(), one))
+        };
+        if let Some((id, groups, served)) = part_groups(&self.newest, tag(it), segment, who) {
+            put(id.expect("the catalog had it") as u128, out);
+            groups.iter().for_each(|&it| put(it.into(), out));
+            out.push(served as u8);
         }
         out.push(0);
     }

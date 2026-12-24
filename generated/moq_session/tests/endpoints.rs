@@ -1450,3 +1450,118 @@ fn a_path_is_quoted() {
     pair.settle();
     assert_eq!(pair.ends[0].peer_path(), Some("/caf%C3%A9%201?a=%20"));
 }
+
+/// A pair whose subscriber's slabs are full with a frame that isn't over, once the publisher sent a group of these frames.
+fn starved(frames: &[&[u8]]) -> (Pair, Track, moq_session::Group) {
+    let mut subscriber = Endpoint::new(1 << 16, 64, 4);
+    let mut publisher = endpoint();
+    let source = publisher.open_track().unwrap();
+    assert!(publisher.publish("a", "v", source));
+    let sink = subscriber.open_track().unwrap();
+    let other = subscriber.open_track().unwrap();
+    let hog = subscriber.begin(other, 0).unwrap();
+    assert_eq!(subscriber.write(hog, &[9; 256], 1000), Some(256));
+    assert!(
+        subscriber
+            .subscribe("a", "v", Start::Oldest, None, 0, sink)
+            .is_some()
+    );
+    let group = publisher.begin(source, 0).unwrap();
+    for frame in frames {
+        assert_eq!(publisher.write(group, frame, 0), Some(frame.len()));
+    }
+    assert!(publisher.finish(group));
+    let mut pair = Pair::new(publisher, subscriber);
+    pair.settle();
+    (pair, sink, hog)
+}
+
+/// A subscriber without room leaves the bytes to the stream, whose flow control holds the publisher back, and loses none.
+#[test]
+fn a_group_waits_for_room() {
+    let frames: [&[u8]; 4] = [&[1; 100], &[], &[2; 90], &[3; 1]];
+    let (mut pair, sink, hog) = starved(&frames);
+    let at = pair.group(0);
+    let left = pair.lanes[at].bytes.len();
+    assert!(left > 190, "{left}");
+    // It has bytes of a frame that there is no room for, and an end that comes after those.
+    assert!(pair.lanes[at].fin && !pair.lanes[at].is_over);
+    let reader = pair.ends[1].open_reader(sink, Some(0)).unwrap();
+    assert_eq!(read(&mut pair.ends[1], reader), [Read::Group(0)]);
+    assert_eq!(pair.ends[1].due(), 100);
+    pair.ends[1].abort(hog);
+    // The driver is told to offer the bytes again.
+    let stream = pair.lanes[at].receiver.unwrap().serial();
+    let events: Vec<Event> = std::iter::from_fn(|| match pair.ends[1].next() {
+        Event::Idle => None,
+        event => Some(event),
+    })
+    .collect();
+    let is_read = |it: &Event| matches!(it, Event::Read(it) if it.serial() == stream);
+    assert!(events.iter().any(is_read));
+    pair.settle();
+    let mut all: Vec<Read> = frames.iter().map(|it| Read::Frame(it.to_vec())).collect();
+    all.push(Read::Finished);
+    assert_eq!(read(&mut pair.ends[1], reader), all);
+    assert!(pair.lanes[at].is_over);
+    assert_eq!(pair.lanes[at].reset, None);
+}
+
+/// It doesn't wait for good, for what it holds may be what others wait for.
+#[test]
+fn a_group_waits_for_room_only_so_long() {
+    let (mut pair, sink, _) = starved(&[&[1; 100]]);
+    let at = pair.group(0);
+    let reader = pair.ends[1].open_reader(sink, Some(0)).unwrap();
+    assert_eq!(read(&mut pair.ends[1], reader), [Read::Group(0)]);
+    for now in 1..10 {
+        pair.ends[1].advance(now * 100);
+        pair.settle();
+        assert!(!pair.lanes[at].is_over);
+    }
+    pair.ends[1].advance(1000);
+    pair.settle();
+    assert!(pair.lanes[at].is_over);
+    let stopped = |it: &(usize, Event)| matches!(it, (1, Event::Stop(_, code)) if *code == EVICTED);
+    assert!(pair.events.iter().any(stopped));
+    assert_eq!(read(&mut pair.ends[1], reader), [Read::Lost]);
+}
+
+/// A frame without bytes needs room too, and no byte is left to offer again for it.
+#[test]
+fn the_end_of_a_group_waits_for_an_empty_frame() {
+    if cfg!(miri) {
+        return;
+    }
+    let (mut pair, source, sink, _) = subscribed(0, Start::Oldest);
+    let group = pair.ends[0].begin(source, 0).unwrap();
+    assert_eq!(pair.ends[0].write(group, b"a", 0), Some(1));
+    pair.settle();
+    let subscriber = &mut pair.ends[1];
+    let reader = subscriber.open_reader(sink, Some(0)).unwrap();
+    let first = [Read::Group(0), Read::Frame(vec![b'a'])];
+    assert_eq!(read(subscriber, reader), first);
+    // Tracks whose newest groups stay take all that the engine may use.
+    let mut hogs = Vec::new();
+    while let Some(track) = subscriber.open_track() {
+        let Some(group) = subscriber.begin(track, 0) else {
+            break;
+        };
+        hogs.push(group);
+    }
+    assert_eq!(pair.ends[0].write(group, b"", 0), Some(0));
+    assert!(pair.ends[0].finish(group));
+    pair.settle();
+    let at = pair.group(0);
+    let is_left = !pair.lanes[at].is_over;
+    assert_eq!(read(&mut pair.ends[1], reader), [], "{is_left}");
+    for group in hogs {
+        pair.ends[1].abort(group);
+    }
+    pair.settle();
+    assert_eq!(
+        read(&mut pair.ends[1], reader),
+        [Read::Frame(Vec::new()), Read::Finished]
+    );
+    assert_eq!(pair.lanes[at].reset, None);
+}

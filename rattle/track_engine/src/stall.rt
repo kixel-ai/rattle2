@@ -1,0 +1,198 @@
+//! What a group's writer does when there is no room for a write: it waits in line.
+//!
+//! Whoever is first is woken once there is room, and once a tick to evict what can go by now, if nobody else did.
+//!
+//! What they all wait for may be what one of them holds. So a group whose writer got nowhere for
+//! [`Config::grace`](crate::config::Config) is dropped.
+
+use crate::engine::Engine;
+use crate::parts::Cached;
+use std::collections::BTreeMap;
+use track_ledger::table::Id;
+use track_parts::owed::Paced;
+
+ghost { from Rattle.track_parts.specs use waker_of };
+
+/// That a write found no room.
+#[derive(Clone, Copy)]
+pub(crate) struct Stall {
+    /// When the first one did, of those since the group's last chunk.
+    since: u64,
+    /// Where the group ended then.
+    end: u64,
+    /// What the next chunk can cost.
+    need: u64,
+}
+
+/// A writer in the line.
+pub(crate) struct Queued {
+    turn: u64,
+    writer: Paced,
+}
+
+/// The groups whose writers wait for room, by their turns.
+#[derive(Drop)]
+pub(crate) struct Line {
+    turns: BTreeMap<u64, Id>,
+    next: u64,
+    /// The first one tries again, whether there is room or not.
+    tries: bool,
+}
+
+impl Line {
+    #[total]
+    pub fn new() -> Line {
+        Line { turns: BTreeMap::new(), next: 0, tries: false }
+    }
+
+    #[inline]
+    #[total]
+    pub fn is_empty(&self) -> bool {
+        self.turns.is_empty()
+    }
+
+    #[total]
+    pub fn len(&self) -> usize {
+        self.turns.len()
+    }
+}
+
+impl Cached {
+    /// The writer waits, at this turn if it didn't yet. Gives its turn. There is one writer, so another that waited is woken.
+    /// One that asks again isn't, or it would ask forever.
+    #[total]
+    fn queue(&mut self, turn: u64, waker: u64, woken: &mut Vec<u64>) -> u64
+        ensures waits { elim self.new.queued [ Some it ↦ (it.writer.waker ≡ waker) × (it.turn ≡ result) | None ↦ ⊥ ] }
+        ensures woken {
+            elim self.old.queued [
+                | Some it ↦ (woken.new ≡ woken.old ++ [ it.writer.waker ]) ⊎ ((woken.new ≡ woken.old) × (it.writer.waker ≡ waker))
+                | None ↦ woken.new ≡ woken.old
+            ]
+        }
+    {
+        if let Some(queued) = &mut self.queued {
+            if queued.writer.waker() != waker {
+                std::mem::replace(&mut queued.writer, Paced::new(waker)).settle(woken);
+            }
+            return queued.turn;
+        }
+        if let Some(before) = std::mem::replace(&mut self.queued, Some(Queued { turn, writer: Paced::new(waker) })) {
+            unqueue(before, woken);
+        }
+        turn
+    }
+}
+
+/// Wakes a writer, which is the only way out of the line. Gives its turn.
+#[total]
+pub(crate) fn unqueue(queued: Queued, woken: &mut Vec<u64>) -> u64
+    ensures { (woken.new ≡ woken.old ++ [ queued.writer.waker ]) × (result ≡ queued.turn) }
+{
+    let Queued { turn, writer } = queued;
+    writer.settle(woken);
+    turn
+}
+
+impl Engine {
+    /// A write found no room for these bytes, also after what could go did.
+    #[cold]
+    #[inline(never)]
+    #[total]
+    pub(crate) fn stall(&mut self, id: Id, bytes: &[u8]) {
+        let need = self.need(bytes);
+        let now = self.now;
+        let Some(cached) = self.groups.get_mut(id) else { return };
+        let end = cached.group.end();
+        let since = match cached.stall {
+            Some(before) if before.end == end => before.since,
+            _ => now,
+        };
+        cached.stall = Some(Stall { since, end, need });
+    }
+
+    /// Whether the writer of a group whose last write found no room has to wait for some.
+    #[cold]
+    #[inline(never)]
+    #[total]
+    pub(crate) fn wait_room(&mut self, id: Id, waker: u64) -> bool {
+        if self.has_room(id) {
+            return false;
+        }
+        let next = self.line.next;
+        let Some(cached) = self.groups.get_mut(id) else { return false };
+        if cached.stall.is_none() {
+            return false;
+        }
+        let turn = cached.queue(next, waker, &mut self.woken);
+        if turn == next {
+            self.line.next = next.saturating_add(1);
+            self.line.turns.insert(turn, id);
+        }
+        self.due = self.due.min(self.now.saturating_add(1));
+        true
+    }
+
+    /// Whether a group's writer should try again.
+    #[total]
+    fn has_room(&self, id: Id) -> bool {
+        let Some(cached) = self.groups.get(id) else { return true };
+        let Some(stall) = cached.stall else { return true };
+        !cached.group.is_open()
+            || cached.group.end() != stall.end
+            || (self.ledger.room() >= stall.need && self.store.in_use() < self.config.slabs)
+    }
+
+    /// Wakes the writer whose turn it is, if there is room for it or if it has to try. Whoever finds none waits again, behind the
+    /// others.
+    #[cold]
+    #[inline(never)]
+    #[total]
+    pub(crate) fn free_stalled(&mut self) {
+        let Some((_, id)) = self.line.turns.first_key_value() else { return };
+        let id = *id;
+        if self.line.tries || self.has_room(id) {
+            self.line.tries = false;
+            self.unstall(id);
+        }
+    }
+
+    #[total]
+    fn unstall(&mut self, id: Id) {
+        let Some(cached) = self.groups.get_mut(id) else { return };
+        let queued = cached.queued.take();
+        self.leave_line(queued);
+    }
+
+    /// A group isn't in the line any more, or it is gone.
+    #[total]
+    pub(crate) fn leave_line(&mut self, queued: Option<Queued>)
+        ensures { specs.SameTables self.old self.new }
+    {
+        if let Some(queued) = queued {
+            let turn = unqueue(queued, &mut self.woken);
+            self.line.turns.remove(&turn);
+        }
+    }
+
+    /// Drops the groups whose writers waited for too long, and lets the first of the others try.
+    #[cold]
+    #[inline(never)]
+    #[total]
+    pub(crate) fn expire_stalled(&mut self) {
+        let mut late = Vec::new();
+        'turns: for (_, id) in self.line.turns.iter() {
+            let Some(cached) = self.groups.get(*id) else { continue };
+            let Some(stall) = cached.stall else { continue };
+            if stall.since.saturating_add(self.config.grace) <= self.now {
+                late.push(*id);
+            }
+        }
+        'late: for id in late.iter() {
+            self.abort(*id);
+        }
+        self.line.tries = !self.line.turns.is_empty();
+        if self.line.tries {
+            self.due = self.due.min(self.now.saturating_add(1));
+        }
+    }
+}

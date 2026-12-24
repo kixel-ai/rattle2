@@ -678,3 +678,29 @@ fn a_dropped_group_says_why() {
     tracks.commands().abort(group);
     assert_eq!(patient.poll(&mut tracks), dropped(false));
 }
+
+/// A reader that passed a group as too late hears of it once the track's groups may be older.
+#[test]
+fn a_longer_age_wakes_who_passed_a_late_group() {
+    let mut tracks = Tracks::new(Config::new(1 << 20));
+    let track = tracks.commands().open_track(None, 0, false).expect("room");
+    let age = |wall| Moment {
+        wall,
+        media: u64::MAX,
+    };
+    tracks.commands().set_age(track, age(1));
+    publish(&mut tracks, track, 0, b"0");
+    let pin = tracks.commands().pin(track, 0, 0).expect("room");
+    publish(&mut tracks, track, 1, b"1");
+    tracks.commands().advance(5);
+    // What made it late is evicted, and what comes after that is dropped.
+    let newest = tracks.commands().begin(track, 2).expect("room");
+    tracks.commands().resize(0);
+    tracks.commands().abort(newest);
+    let mut viewer = Viewer::new(&mut tracks, track, Some(0), u64::MAX);
+    assert_eq!(viewer.poll(&mut tracks), None);
+    tracks.commands().set_age(track, age(u64::MAX));
+    assert!(viewer.is_woken());
+    assert_eq!(viewer.poll(&mut tracks), Some(Step::Group(0)));
+    tracks.commands().unpin(pin);
+}

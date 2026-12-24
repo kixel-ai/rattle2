@@ -435,7 +435,7 @@ public_fn "moq_track::edge::impl-Engine::refuse" {
 }
 public_fn "moq_track::edge::impl-Engine::write" {
     doc Writes some of a frame, of which `left` bytes follow later. `None` if the group is gone or finished, or if that isn't
-    doc what the frame's first bytes said. After `Taken::Part`, the rest goes with the same `left`.
+    doc what the frame's first bytes said. After `Taken::Part`, the rest goes with the same `left`, and `hold` says when.
     on "Engine" "moq_track::edge::Engine"
     total
     receiver "&mut self" "moq_track::edge::Engine"
@@ -554,6 +554,10 @@ public_fn "moq_track::edge::impl-Engine::room" {
 public_fn "moq_track::edge::impl-Engine::hold" {
     doc Whether a group's writer has to wait, for it is more than `window` ahead. Then `waker` comes out of `pop_woken` once a
     doc reader takes something, or once none is left to wait for.
+    doc
+    doc It has to wait too if its last write gave `Taken::Part` and there is still no room, however wide the window is. Then
+    doc `waker` comes out once there is, or once the group is gone. The writers wait in line, and the group of one that got
+    doc nowhere for the config's grace is dropped, for it may hold what the others wait for.
     on "Engine" "moq_track::edge::Engine"
     total
     receiver "&mut self" "moq_track::edge::Engine"

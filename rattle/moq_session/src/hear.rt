@@ -208,6 +208,7 @@ impl Session {
 
     /// Writes a group's bytes to the engine. Gives how many are left.
     fn recv_group(&mut self, engine: &mut Engine, id: Id, bytes: &[u8]) -> usize {
+        let waker = self.waker(id);
         let Some(stream) = self.streams.get(id) else { return 0 };
         let Role::GroupIn(group) = &stream.role else { return 0 };
         let at = group.subscription;
@@ -229,7 +230,16 @@ impl Session {
         let Some(stream) = self.streams.get_mut(id) else { return 0 };
         let Role::GroupIn(group) = &mut stream.role else { return 0 };
         match group.hear(engine, &mut stream.inbox, bytes) {
-            Ok(()) => {}
+            Ok(0) if !group.is_owing() => {}
+            Ok(left) => {
+                // So the peer is only held back by the stream's flow control, and loses nothing.
+                stream.is_waiting = group.waits(engine, waker);
+                if !stream.is_waiting {
+                    stream.rereads = left > 0;
+                    self.touch(id);
+                }
+                return left;
+            }
             Err(Broken::Group(error)) => {
                 self.drop_group(engine, id, error);
                 self.lose_group(engine, at, key);
@@ -621,8 +631,11 @@ impl Session {
             return;
         }
         let Some(stream) = self.streams.get_mut(id) else { return };
-        stream.is_ending = false;
         let Role::GroupIn(group) = &mut stream.role else { return };
+        if group.is_owing() {
+            return;
+        }
+        stream.is_ending = false;
         let (key, span) = (group.key, group.span);
         if !group.is_whole(&stream.inbox) {
             self.conclude(engine, at, Outcome::Refused(StreamError::MalformedTrack.to_code()));
@@ -758,7 +771,20 @@ impl Session {
     pub fn woken(&mut self, waker: u64) {
         let slot = (waker % 0x1_0000_0000) as u32;
         if let Some(id) = self.streams.at(slot) {
+            if let Some(stream) = self.streams.get_mut(id) {
+                if stream.is_waiting && matches!(&stream.role, Role::GroupIn(group) if group.is_begun()) {
+                    stream.is_waiting = false;
+                    stream.rereads = !stream.is_deaf;
+                }
+            }
             self.touch(id);
+        }
+    }
+
+    fn is_ending(&self, id: Id) -> bool {
+        match self.streams.get(id) {
+            Some(it) => it.is_ending,
+            None => false,
         }
     }
 
@@ -770,8 +796,11 @@ impl Session {
         let permit = stream.permit;
         match &mut stream.role {
             Role::GroupOut(it) => stream.is_busy = it.pump(engine, waker),
-            Role::GroupIn(_) => {
-                if stream.is_ending {
+            Role::GroupIn(group) => {
+                if group.is_owing() && !stream.is_waiting {
+                    self.recv_group(engine, id, &[]);
+                }
+                if self.is_ending(id) {
                     self.end_group(engine, id);
                 }
             }

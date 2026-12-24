@@ -2,6 +2,7 @@
 
 use crate::config::Config;
 use crate::parts::{Cached, Pinned, Reader, Session, Track, turn};
+use crate::stall::Line;
 use rangemap::one_sided::at_or_before;
 use slab::store::StreamSlab;
 use std::collections::{BTreeMap, VecDeque};
@@ -71,6 +72,8 @@ pub struct Engine {
     tabs: Vec<u32>,
     pub(crate) woken: Vec<u64>,
     pub(crate) events: VecDeque<Event>,
+    /// The writers that wait for room.
+    pub(crate) line: Line,
     pub(crate) now: u64,
     /// When some waiter's time is up, or earlier.
     pub(crate) due: u64,
@@ -126,6 +129,7 @@ impl Engine {
             tabs: Vec::new(),
             woken: Vec::new(),
             events: VecDeque::new(),
+            line: Line::new(),
             now: 0,
             due: u64::MAX,
         }
@@ -135,6 +139,9 @@ impl Engine {
     #[inline]
     #[total]
     pub fn pop_woken(&mut self) -> Option<u64> {
+        if self.woken.is_empty() && !self.line.is_empty() {
+            self.free_stalled();
+        }
         self.woken.pop()
     }
 
@@ -479,6 +486,8 @@ impl Engine {
             arrived: self.now,
             codec: 0,
             is_cut: false,
+            stall: None,
+            queued: None,
         };
         match self.groups.insert(cached) {
             Ok(id) => Some(id),
@@ -517,7 +526,10 @@ impl Engine {
             arrived: _,
             codec: _,
             is_cut: _,
+            stall: _,
+            queued,
         } = cached;
+        self.leave_line(queued);
         group.end_of(&mut self.store, &mut self.woken);
         self.ledger.close(fixed);
         self.ledger.close(content);
@@ -631,11 +643,13 @@ impl Engine {
         let mut rest = bytes;
         let mut is_whole = false;
         let mut squeezes = SQUEEZES;
-        let mut left = bytes.len().saturating_add(SQUEEZES as usize).saturating_add(1);
+        // Each chunk that goes in may need as many again.
+        let mut left = bytes.len().saturating_add(1).saturating_mul(SQUEEZES as usize + 1);
         'chunks: while left > 0 {
             left -= 1;
             match self.write_chunk(id, Frame { bytes: rest, left: more, time }) {
                 Wrote::Took(count) => {
+                    squeezes = SQUEEZES;
                     rest = rest.split_at(rest.len().min(count as usize)).1;
                     if rest.is_empty() {
                         is_whole = true;
@@ -654,13 +668,17 @@ impl Engine {
             }
         }
         self.settle(id);
-        Some(if is_whole { Taken::All } else { Taken::Part(bytes.len() - rest.len()) })
+        if is_whole {
+            return Some(Taken::All);
+        }
+        self.stall(id, rest);
+        Some(Taken::Part(bytes.len() - rest.len()))
     }
 
     /// The most that the next chunk of these bytes can cost.
     #[inline]
     #[total]
-    fn need(&self, bytes: &[u8]) -> u64 {
+    pub(crate) fn need(&self, bytes: &[u8]) -> u64 {
         (bytes.len().min(self.config.slab as usize) as u64).saturating_add(self.config.segment)
     }
 
@@ -988,6 +1006,7 @@ impl Engine {
             tabs: _,
             woken,
             events: _,
+            line: _,
             now: _,
             due: _,
         } = self;

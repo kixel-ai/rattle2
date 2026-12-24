@@ -51,6 +51,9 @@ struct Writer {
     owed: u64,
 }
 
+/// The waker of all writers, which is none of the readers'.
+const WRITER: u64 = 1 << 20;
+
 /// What each byte of a frame has to be, which its group and its place there say.
 #[total]
 fn wanted(track: usize, key: u64, frame: u64) -> u8 {
@@ -80,7 +83,8 @@ pub fn engine_cases(bytes: &[u8]) -> u64 {
     let shape = script.byte() % 256;
     let config = Config::new(400 + script.byte() % 256 * 20)
         .with_max(6000 + shape * 40)
-        .with_slabs(256, 24)
+        // Some have so few that a writer has to wait for room.
+        .with_slabs(256, if shape % 4 == 1 { 5 } else { 24 })
         .with_expiry(40)
         .with_floor(shape % 4 * 3)
         .with_grace(3)
@@ -116,6 +120,7 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
         let at = (op / 16 % 3) as usize;
         let more = script.byte() % 256;
         let Some(writer) = writers.get(at).copied() else { return 0 };
+        let mut stalled: usize = 0;
         let answer = match op % 16 {
             0 | 1 | 2 => start(engine, &mut writers, at, writer.key.saturating_add(if more < 20 { 2 } else { 1 })),
             3 | 4 | 5 | 6 => match writer.group {
@@ -125,10 +130,19 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
                     let len = if op % 2 == 0 && owed > 0 { owed } else { more * 2 };
                     let size = if owed > 0 { owed } else if op % 2 == 0 { len } else { len.saturating_add(more / 3 + 1) };
                     let len = len.min(size);
-                    if let Some(it) = writers.get_mut(at) {
-                        it.owed = size.saturating_sub(len);
+                    let answer = frame(engine, group, at, writer.key, len, size.saturating_sub(len));
+                    if answer >= PART {
+                        engine.hold(group, 0, u64::MAX, WRITER);
                     }
-                    frame(engine, group, at, writer.key, len, size.saturating_sub(len))
+                    let is_inside = match engine.came(group) {
+                        Some(came) => came.bytes > 0,
+                        None => false,
+                    };
+                    let owed = size.saturating_sub(if answer >= PART { answer - PART } else { len });
+                    if let Some(it) = writers.get_mut(at) {
+                        it.owed = if is_inside { owed } else { 0 };
+                    }
+                    answer
                 }
                 None => start(engine, &mut writers, at, writer.key.saturating_add(1)),
             },
@@ -168,6 +182,7 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
                 7
             }
             12 => {
+                stalled = if more % 16 > 0 { engine.stalled() } else { 0 };
                 now = now.saturating_add(more % 16);
                 engine.advance(now);
                 8
@@ -197,7 +212,7 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
                     let key = writer.key.saturating_sub(1);
                     match engine.begin(writer.track, key) {
                         Some(group) => {
-                            frame(engine, group, at, key, 20, 0);
+                            whole(engine, group, at, key, 20);
                             engine.finish(group) as u64
                         }
                         None => 11,
@@ -258,6 +273,7 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
         }
         hash = fold(hash, engine.ledger().used());
         hash = fold(hash, engine.pinned());
+        hash = fold(hash, engine.stalled() as u64);
         if !knows(engine, writer.track, more) {
             return 0;
         }
@@ -268,6 +284,10 @@ fn run(engine: &mut Engine, script: &mut Script<'_>, shape: u64) -> u64 {
         hash = answer_all(engine, &writers, hash, more);
         // Asking also makes a reader wait anew, which would hide that it wasn't woken, so most steps don't.
         hash = read_all(engine, &mut watchers, hash, more % 8 == 0);
+        // One tries each tick, whoever comes last.
+        if stalled > 0 && engine.stalled() >= stalled {
+            return 0;
+        }
         if hash == 0 || !engine.is_billed() {
             return 0;
         }
@@ -374,6 +394,9 @@ fn start(engine: &mut Engine, writers: &mut Vec<Writer>, at: usize, key: u64) ->
     if it.group.is_some() { 20 } else { 21 }
 }
 
+/// What `frame` answers if only so many bytes went in, beside those.
+const PART: u64 = 900;
+
 #[total]
 fn frame(engine: &mut Engine, group: Id, at: usize, key: u64, len: u64, left: u64) -> u64 {
     let Some(came) = engine.came(group) else { return 31 };
@@ -384,12 +407,16 @@ fn frame(engine: &mut Engine, group: Id, at: usize, key: u64, len: u64, left: u6
     }
     match engine.write(group, bytes.as_slice(), left) {
         Some(Taken::All) => 30u64.saturating_add(len.min(600)),
-        // The rest finds no room, so the frame has to be cut here for the script.
-        Some(Taken::Part(count)) => {
-            engine.abort(group);
-            900u64.saturating_add(count as u64)
-        }
+        Some(Taken::Part(count)) => PART.saturating_add(count as u64),
         None => 31,
+    }
+}
+
+/// A frame of a group that can't wait for room.
+#[total]
+fn whole(engine: &mut Engine, group: Id, at: usize, key: u64, len: u64) {
+    if frame(engine, group, at, key, len, 0) >= PART {
+        engine.abort(group);
     }
 }
 
@@ -414,7 +441,7 @@ fn answer_all(engine: &mut Engine, writers: &Vec<Writer>, hash: u64, more: u64) 
                 if more % 3 == 0 {
                     engine.refuse(track, key);
                 } else if let Some(group) = engine.begin(track, key) {
-                    frame(engine, group, at, key, 30, 0);
+                    whole(engine, group, at, key, 30);
                     engine.finish(group);
                 }
             }

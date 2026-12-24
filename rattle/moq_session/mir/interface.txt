@@ -1253,6 +1253,8 @@ public_type track_engine::engine::Engine {
     doc Accounts of sessions that ended.
     field "woken" "Vec<u64>" private
     field "events" "VecDeque<Event>" private
+    field "line" "Line" private
+    doc The writers that wait for room.
     field "now" "u64" private
     field "due" "u64" private
     doc When some waiter's time is up, or earlier.

@@ -270,7 +270,7 @@ impl Engine {
     }
 
     /// Writes some of a frame, of which `left` bytes follow later. `None` if the group is gone or finished, or if that isn't
-    /// what the frame's first bytes said. After `Taken::Part`, the rest goes with the same `left`.
+    /// what the frame's first bytes said. After `Taken::Part`, the rest goes with the same `left`, and `hold` says when.
     #[inline]
     #[total]
     pub fn write(&mut self, group: Group, bytes: &[u8], left: u64) -> Option<Taken> {
@@ -382,6 +382,10 @@ impl Engine {
 
     /// Whether a group's writer has to wait, for it is more than `window` ahead. Then `waker` comes out of `pop_woken` once a
     /// reader takes something, or once none is left to wait for.
+    ///
+    /// It has to wait too if its last write gave `Taken::Part` and there is still no room, however wide the window is. Then
+    /// `waker` comes out once there is, or once the group is gone. The writers wait in line, and the group of one that got
+    /// nowhere for the config's grace is dropped, for it may hold what the others wait for.
     #[total]
     pub fn hold(&mut self, group: Group, partial: u64, window: u64, waker: u64) -> bool {
         match self.it_mut() {

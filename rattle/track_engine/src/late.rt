@@ -157,11 +157,7 @@ impl Engine {
         let Some(it) = self.tracks.get_mut(track) else { return };
         let next = next_time(it, cached);
         if came || asked { it.line.remove(key) } else { it.line.abandon(key, &mut self.woken) };
-        // Who waits past groups that are too late may find now that they aren't, or that they are gone.
-        if it.looks_back {
-            it.looks_back = false;
-            it.line.wake(&mut self.woken);
-        }
+        it.look_back(&mut self.woken);
         it.came.release(key, next);
         let from = match key.checked_sub(1) {
             Some(last) => match at_or_before(it.line.groups(), &last) {
@@ -198,6 +194,9 @@ impl Engine {
             }
         }
         self.due = due;
+        if !self.line.is_empty() {
+            self.expire_stalled();
+        }
     }
 
     /// When `advance` has something to do next.

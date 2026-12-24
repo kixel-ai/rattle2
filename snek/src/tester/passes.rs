@@ -1,0 +1,270 @@
+//! What passed before, by the hash of all that it depends on. A pass is a file in ~/.cache/rattle2-ci, which all checkouts of a host
+//! share.
+
+use super::checkout::{Checkout, Written};
+use super::process::{Environment, Processes, which};
+use anyhow::{Context, Result};
+use snek::Digest;
+use snek::testing::key;
+use snek::testing::target::{Target, Tool};
+use std::ffi::OsStr;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+/// The text of all that builds, runs and judges, as it is in this program. So an edit there makes every host test all crates again.
+/// The targets aren't here, whose settings are in the keys, and neither is what only keeps the passes or decides what is tested.
+pub const DECIDING: [(&str, &str); 9] = [
+    ("testing.rs", include_str!("../testing.rs")),
+    ("testing/cargo.rs", include_str!("../testing/cargo.rs")),
+    ("testing/verdict.rs", include_str!("../testing/verdict.rs")),
+    (
+        "testing/workspace.rs",
+        include_str!("../testing/workspace.rs"),
+    ),
+    ("tester/attempt.rs", include_str!("attempt.rs")),
+    ("tester/checkout.rs", include_str!("checkout.rs")),
+    ("tester/miri.rs", include_str!("miri.rs")),
+    ("tester/process.rs", include_str!("process.rs")),
+    ("tester/scratch.rs", include_str!("scratch.rs")),
+];
+
+const UNUSED_FOR: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+
+/// The tools that build and run the tests.
+const TOOLS: [&str; 6] = ["rustc", "cc", "ld", "wasmtime", "qemu-arm", "qemu-aarch64"];
+
+pub struct Passes {
+    folder: PathBuf,
+    is_off: bool,
+    /// The hash of the tools, and each setting that Cargo and rustc read from the environment and outside the repository.
+    host: Digest,
+    /// Miri's version and what else says how it runs the tests, where a target needs it.
+    miri: Vec<Vec<u8>>,
+}
+
+impl Passes {
+    pub fn new(
+        folder: PathBuf,
+        is_off: bool,
+        checkout: &Checkout,
+        processes: &Processes,
+        rustc: &str,
+        miri: Vec<Vec<u8>>,
+    ) -> Result<Self> {
+        let environment = &processes.environment;
+        let path = |it: Option<PathBuf>| match it {
+            Some(it) => fs::canonicalize(&it).unwrap_or(it).into_os_string(),
+            None => "".into(),
+        };
+        let tools = TOOLS.map(|it| path(which(environment, it)).into_encoded_bytes());
+        let home = match environment.get(OsStr::new("CARGO_HOME")) {
+            Some(it) if !it.is_empty() => PathBuf::from(it),
+            _ => std::env::home_dir()
+                .context("no home folder")?
+                .join(".cargo"),
+        };
+        let mut configs = Vec::new();
+        for it in cargo_configs(&home, &checkout.root) {
+            configs.push(fs::read(it)?);
+        }
+        let host = key(&[
+            [std::env::consts::ARCH, rustc]
+                .map(|it| it.as_bytes().to_vec())
+                .into(),
+            tools.into(),
+            settings(environment, &checkout.root),
+            configs,
+            [manifest(&fs::read_to_string(
+                checkout.root.join("Cargo.toml"),
+            )?)?]
+            .into(),
+            DECIDING.map(|it| it.1.as_bytes().to_vec()).into(),
+        ]);
+        Ok(Passes {
+            folder,
+            is_off,
+            host,
+            miri,
+        })
+    }
+
+    /// How a target builds and runs a crate, besides what each key has.
+    pub fn of_target(&self, target: &Target) -> Vec<Vec<u8>> {
+        let mut parts = vec![target.settings().into_bytes()];
+        if target.tool == Tool::Miri {
+            parts.extend(self.miri.iter().cloned());
+        }
+        parts
+    }
+
+    /// The key for a crate, with the Rust of each generated one below it.
+    pub fn of_crate(
+        &self,
+        checkout: &Checkout,
+        name: &str,
+        written: &Written,
+        how: &[Vec<u8>],
+        what: &[&str],
+    ) -> Result<Digest> {
+        let closure = checkout.workspace.closure(name)?;
+        let mut files = Vec::new();
+        for file in checkout.workspace.inputs(name)? {
+            files.push(checkout.hash(&file)?.as_bytes().to_vec());
+            files.push(file.into_bytes());
+        }
+        let mut rust = Vec::new();
+        for it in &closure.own {
+            if checkout.workspace.is_generated(it) {
+                let digest = written.digests.get(it);
+                let digest = digest.with_context(|| format!("no Rust was written for {it}"))?;
+                rust.push(digest.as_bytes().to_vec());
+                rust.push(it.clone().into_bytes());
+            }
+        }
+        let what = [name].into_iter().chain(what.iter().copied());
+        let others = closure.others.into_iter();
+        Ok(self.key(&[
+            what.map(|it| it.as_bytes().to_vec()).collect(),
+            how.to_vec(),
+            others.map(String::into_bytes).collect(),
+            files,
+            rust,
+        ]))
+    }
+
+    /// The key for the runtime's own tests.
+    pub fn of_runtime(&self, checkout: &Checkout, how: &[Vec<u8>]) -> Result<Digest> {
+        let mut files = Vec::new();
+        for file in checkout.runtime()? {
+            files.push(checkout.hash(file)?.as_bytes().to_vec());
+            files.push(file.as_bytes().to_vec());
+        }
+        Ok(self.key(&[[b"the runtime".to_vec()].into(), how.to_vec(), files]))
+    }
+
+    fn key(&self, lists: &[Vec<Vec<u8>>]) -> Digest {
+        key(&[
+            [self.host.as_bytes().to_vec()].into(),
+            [key(lists).as_bytes().to_vec()].into(),
+        ])
+    }
+
+    pub fn path(&self, key: Digest) -> PathBuf {
+        self.folder.join(key.to_string())
+    }
+
+    pub fn is_off(&self) -> bool {
+        self.is_off
+    }
+
+    /// Whether this passed, which keeps the pass for another month.
+    pub fn has(&self, key: Digest) -> bool {
+        let path = self.path(key);
+        if self.is_off || !path.exists() {
+            return false;
+        }
+        if let Ok(it) = fs::File::options().append(true).open(path) {
+            // One that someone deletes right now is no loss.
+            let _ = it.set_modified(SystemTime::now());
+        }
+        true
+    }
+
+    pub fn record(&self, key: Digest, what: &str) -> Result<()> {
+        if self.is_off {
+            return Ok(());
+        }
+        fs::create_dir_all(&self.folder)?;
+        // The name is the key, so whoever writes it writes the same.
+        Ok(fs::write(self.path(key), format!("{what}\n"))?)
+    }
+
+    /// Removes what nobody asked for in a month.
+    pub fn forget(&self) {
+        for entry in fs::read_dir(&self.folder).into_iter().flatten().flatten() {
+            let used = entry.metadata().and_then(|it| it.modified());
+            let age = used.ok().and_then(|it| it.elapsed().ok());
+            if age.is_some_and(|it| it > UNUSED_FOR) {
+                // Another run may do the same.
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+}
+
+/// The variables that Cargo, rustc and the tools read, without those that only say where or how fast. Nix's dev shell has the
+/// checkout's own path in some, and every checkout shares these passes.
+pub fn settings(environment: &Environment, root: &Path) -> Vec<Vec<u8>> {
+    let read = [
+        "RUST",
+        "MIRI",
+        "NEXTEST",
+        "CARGO_ENCODED_",
+        "CARGO_PROFILE_",
+        "CARGO_BUILD_",
+        "CARGO_TARGET_",
+        "CARGO_UNSTABLE_",
+        "CC",
+        "CFLAGS",
+        "LDFLAGS",
+        "NIX_CFLAGS",
+        "NIX_LDFLAGS",
+        "ASAN_OPTIONS",
+        "TSAN_OPTIONS",
+        "LSAN_OPTIONS",
+        "LOOM_",
+        "QEMU_",
+        "WASMTIME_",
+        "LD_LIBRARY_PATH",
+        "DYLD_",
+    ];
+    let ignored = [
+        "CARGO_TARGET_DIR",
+        "CARGO_BUILD_TARGET_DIR",
+        "CARGO_BUILD_JOBS",
+        "RUST_BACKTRACE",
+    ];
+    let mut found = Vec::new();
+    for (name, value) in environment {
+        let name = name.to_string_lossy();
+        if read.iter().any(|it| name.starts_with(it)) && !ignored.contains(&&*name) {
+            let value = value.to_string_lossy();
+            let value = value.replace(&*root.to_string_lossy(), ".");
+            found.push(format!("{name}={value}").into_bytes());
+        }
+    }
+    found
+}
+
+/// The files of settings that Cargo reads for a checkout: those of its home, and those above the checkout. Below the home
+/// directory one is both, and Cargo reads it once too. So the same files give the same keys wherever a checkout is.
+pub fn cargo_configs(home: &Path, checkout: &Path) -> Vec<PathBuf> {
+    let above = checkout.ancestors().map(|it| it.join(".cargo"));
+    let mut found = Vec::new();
+    for folder in [home.to_owned()].into_iter().chain(above) {
+        // Cargo still reads the first of these, which is older.
+        for name in ["config", "config.toml"] {
+            let Ok(file) = fs::canonicalize(folder.join(name)) else {
+                continue;
+            };
+            if file.is_file() && !found.contains(&file) {
+                found.push(file);
+            }
+        }
+    }
+    found
+}
+
+/// The root's manifest without its lists of members and dependencies. A new member changes none of the others, and Cargo's own
+/// answers say what it resolved.
+fn manifest(text: &str) -> Result<Vec<u8>> {
+    let mut found: toml::Table = toml::from_str(text)?;
+    let workspace = found.get_mut("workspace").and_then(|it| it.as_table_mut());
+    let workspace = workspace.context("the root's Cargo.toml has no workspace")?;
+    for list in ["members", "dependencies"] {
+        let list = workspace.remove(list);
+        list.context("the root's Cargo.toml lacks members or dependencies")?;
+    }
+    Ok(serde_json::to_vec(&found)?)
+}

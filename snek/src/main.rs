@@ -22,6 +22,8 @@ mod sandbox;
 mod store;
 #[cfg(test)]
 mod test;
+#[cfg(unix)]
+mod tester;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Parser, Subcommand};
@@ -202,6 +204,17 @@ enum Task {
     },
     /// Print the pins of Rattle for a shell to evaluate, or the commit of one, such as moq.wire
     Pins { name: Option<String> },
+    /// Test the Rust of our crates, and those that use it, on this host, on others that it can be, and with sanitizers
+    ///
+    /// A crate that passed before with the same Rust, tests, tools and flags isn't tested again. Without a CRATE, tests all, and
+    /// without a TARGET, on each but miri, which takes minutes, and interp, which `just ci` does with `prove --check`. A Rust
+    /// crate that passes is tested, and no proof covers it.
+    ///
+    /// host is the tests in debug and in release, and those of each set of vector registers. asan finds overflows and leaks,
+    /// tsan data races, and miri undefined behavior and leaks. wasm32 and armv7 have 32 bits. interp has Rattle's own interpreter
+    /// give again the answers that all of these compare with, and needs the toolchain.
+    #[cfg(unix)]
+    Test(tester::Words),
     /// Bootstrap through Rust and LLVM, beside Rattle's own compiler: what writes, measures or inspects the Rust that
     /// `mir2rs` makes of MIR
     ///
@@ -1031,6 +1044,34 @@ fn finish(
     }))
 }
 
+/// Has Rattle's interpreter run what the tests compare with, as `prove --check` does.
+#[cfg(unix)]
+fn interpret(words: &tester::Words, limits: Limits) -> Result<ExitCode> {
+    ensure!(words.cargo.is_empty(), "Rattle's interpreter runs no Cargo");
+    let host = Host::open()?;
+    let names = if words.crates.is_empty() {
+        host.manifest.programs().map(|it| it.0.to_owned()).collect()
+    } else {
+        words.crates.clone()
+    };
+    let chains = host.chains(&names)?;
+    for (name, chain) in names.iter().zip(&chains) {
+        ensure!(
+            chain.program.is_some(),
+            "`{name}` has no [rs] in its snek.toml, so no answers"
+        );
+    }
+    let policy = if words.no_cache {
+        Policy::Afresh
+    } else {
+        Policy::Reuse
+    };
+    let mode = Mode::Prove { executable: None };
+    let ran = host.run(&chains, &mode, policy, Answers::Check);
+    tidy(&host.store, limits);
+    finish(ran?, false, false)
+}
+
 fn run(cli: Cli) -> Result<ExitCode> {
     let limits = cli.keep.limits();
     match cli.command {
@@ -1240,6 +1281,23 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 None => print!("{}", Repo::pins(manifest.root(), &caches()?)?.shell),
             }
             Ok(ExitCode::SUCCESS)
+        }
+        #[cfg(unix)]
+        Task::Test(words) => {
+            let interpreted = if words.is_interpreted() {
+                interpret(&words, limits)?
+            } else {
+                ExitCode::SUCCESS
+            };
+            if words.is_only_interpreted() {
+                return Ok(interpreted);
+            }
+            let tested = tester::run(&words, &caches()?)?;
+            Ok(if interpreted == ExitCode::SUCCESS {
+                tested
+            } else {
+                interpreted
+            })
         }
         Task::Rs { task } => rs::run(task).map(|()| ExitCode::SUCCESS),
     }

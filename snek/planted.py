@@ -119,6 +119,41 @@ UNIT = [
     ("mir.rs", "            .filter(|it| it.state == \"uploaded\")\n", ""),
     ("mir.rs", "it.state == \"uploaded\" && it.digest", "it.digest"),
     ("mir.rs", "whole.filter(|it| it.state == \"uploaded\")", "whole.filter(|_| true)"),
+    # What `snek test` tests, and where.
+    ("testing/target.rs", "|| (host.contains(it) && !here.contains(it))", "|| !here.contains(it)"),
+    ("testing/target.rs", "unknown.find(|it| !members.contains(*it))", "unknown.find(|_| false)"),
+    ("testing/target.rs", "        if here.is_empty() {", "        if false {"),
+    ("testing/target.rs", "            Some(why) => chosen.skipped.push((it.name, why)),", "            Some(_) => {}"),
+    ("testing/target.rs", "if !is_build && !meant.iter().any(|it| runs(&it)) {", "if false && !is_build && !meant.iter().any(|it| runs(&it)) {"),
+    ("testing/target.rs", "{triple:?} {environment:?} {emulator:?}", "{triple:?} {emulator:?}"),
+    # What passed.
+    ("testing/verdict.rs", "is_some_and(|it| *it > 0)", "is_some()"),
+    ("testing/verdict.rs", "filter(|it| !ended.failed.contains(*it))", "filter(|_| true)"),
+    ("testing/verdict.rs", "    if (status != 0) == ended.failed.is_empty() {", "    if false {"),
+    ("testing/verdict.rs", "bad.saturating_add(count(\"skipped\")?)", "bad"),
+    ("testing/workspace.rs", "if !matches!(used, \"rt\" | \"simd\") {", "if false {"),
+    # What is in the key of a pass, and what shows that nothing is missing.
+    ("testing/workspace.rs", "it != name && matches!(part, \"examples\" | \"tests\")", "matches!(part, \"examples\" | \"tests\")"),
+    ("testing/workspace.rs", "                found.extend(self.recorded(program));\n", "                let _ = program;\n"),
+    ("testing/workspace.rs", "                Some(TRANSLATOR) if id != first => continue,\n", ""),
+    ("testing/cargo.rs", "if found.is_none() && self.is_whole {", "if false {"),
+    ("testing/cargo.rs", "it == name || !is_test", "!is_test"),
+    ("tester/checkout.rs", "                missed.is_empty(),", "                true || missed.is_empty(),"),
+    ("tester/checkout.rs", "written.digests.get(it) == Some(&digest)", "written.digests.contains_key(it) || Some(&digest).is_none()"),
+    ("tester/checkout.rs", "            !lists.is_empty(),", "            true || !lists.is_empty(),"),
+    ("tester/checkout.rs", "            !found.is_empty(),", "            true || !found.is_empty(),"),
+    ("tester/checkout.rs", "is_ok_and(|it| it == *before)", "is_ok_and(|_| true)"),
+    ("tester/passes.rs", "            tools.into(),\n", ""),
+    ("tester/passes.rs", "            settings(environment, &checkout.root),\n", ""),
+    ("tester/passes.rs", "            configs,\n", ""),
+    ("tester/passes.rs", "            how.to_vec(),\n            others", "            others"),
+    ("tester/passes.rs", "                rust.push(digest.as_bytes().to_vec());\n", "                let _ = digest;\n"),
+    ("tester/passes.rs", "            files.push(checkout.hash(&file)?.as_bytes().to_vec());\n", "            checkout.hash(&file)?;\n"),
+    ("tester/passes.rs", "if self.is_off || !path.exists() {", "if !path.exists() {"),
+    # What `snek test` starts, and leaves.
+    ("tester/process.rs", "let _ = kill_process_group(group, *signal);", "let _ = (group, signal);"),
+    ("tester/process.rs", "ulimit -S -t {MOST_CPU} && ", ""),
+    ("tester/scratch.rs", "try_lock().is_ok()", "try_lock().is_err()"),
 ]
 # The same, and the check of `rattle/test.sh` that sees it.
 WITH_RATTLE = [

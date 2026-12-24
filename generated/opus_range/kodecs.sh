@@ -46,7 +46,8 @@ debug | release)
 	;;
 asan)
 	nix develop --command just fetch-tests
-	nix develop --command "$root/mir2rs/tests/asan.sh" test --locked -p kodecs-opus -p kodecs-opus-harness --tests
+	# It was built above, and that shell may have another Rust.
+	nix develop --command "${CARGO_TARGET_DIR:-$root/target}/debug/snek" test --target asan -- test --locked -p kodecs-opus -p kodecs-opus-harness --tests
 	;;
 sim)
 	printf 'kodecs-opus-harness/benches/opus.rs::%s\n' 'decode[kodecs-opus/celt-fb-stereo]' \

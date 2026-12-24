@@ -1,0 +1,163 @@
+//! Reading and writing the frames of a record.
+
+use kuic_base::coding::{Codec, Reader, get_var, write_var};
+use kuic_base::varint::VarInt;
+use kuic_fields::Field;
+use kuic_frame::{Code, Frames, Stream, TransportError};
+
+/// `\xffQMX\r\n\r\n` on the wire, which no HTTP/1.1 or HTTP/2 connection starts with.
+pub const TRANSPORT_PARAMETERS: u64 = 0x3f5153300d0a0d0a;
+pub const PING_REQUEST: u64 = 0x348c67529ef8c7bd;
+pub const PING_RESPONSE: u64 = 0x348c67529ef8c7be;
+
+/// The largest frame that draft-00 takes, with its header. No version sends a larger one, as peers in the wild refuse it.
+pub const MAX_FRAME_SIZE: usize = 16384;
+
+/// The most bytes of a QX_PING: 8 for its type and 8 for its number.
+pub const PING_SIZE_BOUND: usize = 16;
+
+/// One frame of a record.
+#[derive(Copy, Clone)]
+pub enum Frame<'a> {
+    /// A frame of QUIC. Some have no place in QMux, which the connection checks.
+    Quic(kuic_frame::Frame<'a>),
+    /// A STREAM without an offset goes on where the stream stopped. Older senders never write one.
+    Continue(Stream<'a>),
+    TransportParameters(&'a [u8]),
+    PingRequest(VarInt),
+    PingResponse(VarInt),
+}
+
+pub fn encoding_error(reason: &str) -> TransportError {
+    TransportError::new(Code::FRAME_ENCODING_ERROR, reason)
+}
+
+fn truncated() -> TransportError {
+    encoding_error("truncated frame")
+}
+
+/// Takes the next frame off the front of a record. `None` if there are no more.
+pub fn next_frame<'a>(rest: &mut &'a [u8]) -> Result<Option<Frame<'a>>, TransportError>
+    ensures ends { rest.old.now ≡ [] ↔ result ≡ Ok None }
+    ensures moves { (it : _) → result ≡ Ok (Some it) → length rest.new.now < length rest.old.now }
+    ensures parameters {
+        (bytes after : List ℕ) → length bytes < 2 ^ 62
+        → rest.old.now ≡ specs.varint types.frame-TRANSPORT_PARAMETERS ++ (specs.varint (length bytes) ++ (bytes ++ after))
+        → (result ≡ Ok (Some (types.frame-Frame.TransportParameters (record { now = bytes })))) × (rest.new.now ≡ after)
+    }
+    ensures request {
+        (number : ℕ) (after : List ℕ) → number < 2 ^ 62
+        → rest.old.now ≡ specs.varint types.frame-PING_REQUEST ++ (specs.varint number ++ after)
+        → (result ≡ Ok (Some (types.frame-Frame.PingRequest number))) × (rest.new.now ≡ after)
+    }
+    ensures response {
+        (number : ℕ) (after : List ℕ) → number < 2 ^ 62
+        → rest.old.now ≡ specs.varint types.frame-PING_RESPONSE ++ (specs.varint number ++ after)
+        → (result ≡ Ok (Some (types.frame-Frame.PingResponse number))) × (rest.new.now ≡ after)
+    }
+{
+    if rest.is_empty() {
+        return Ok(None);
+    }
+    let mut buf = Reader::new(*rest);
+    let Ok(ty) = get_var(&mut buf) else { return Err(truncated()) };
+    if ty == TRANSPORT_PARAMETERS {
+        let bytes = next_bytes(&mut buf)?;
+        *rest = buf.rest();
+        return Ok(Some(Frame::TransportParameters(bytes)));
+    }
+    if ty == PING_REQUEST {
+        let number = next_number(&mut buf)?;
+        *rest = buf.rest();
+        return Ok(Some(Frame::PingRequest(number)));
+    }
+    if ty == PING_RESPONSE {
+        let number = next_number(&mut buf)?;
+        *rest = buf.rest();
+        return Ok(Some(Frame::PingResponse(number)));
+    }
+    next_quic(rest, ty)
+}
+
+fn next_bytes<'a>(buf: &mut Reader<'a>) -> Result<&'a [u8], TransportError>
+    ensures inverse {
+        (bytes after : List ℕ) → length bytes < 2 ^ 62 → buf.old.rest.now ≡ specs.varint (length bytes) ++ (bytes ++ after)
+        → (result ≡ Ok (record { now = bytes })) × (buf.new.rest.now ≡ after)
+    }
+    ensures within { (it : _) → result ≡ Ok it → length buf.new.rest.now ≤ length buf.old.rest.now }
+{
+    match Field::read(buf) {
+        Ok(bytes) => Ok(bytes),
+        Err(_) => Err(truncated()),
+    }
+}
+
+fn next_number(buf: &mut Reader<'_>) -> Result<VarInt, TransportError>
+    ensures inverse {
+        (number : ℕ) (after : List ℕ) → number < 2 ^ 62 → buf.old.rest.now ≡ specs.varint number ++ after
+        → (result ≡ Ok number) × (buf.new.rest.now ≡ after)
+    }
+    ensures within { (it : _) → result ≡ Ok it → length buf.new.rest.now ≤ length buf.old.rest.now }
+{
+    match Field::read(buf) {
+        Ok(number) => Ok(number),
+        Err(_) => Err(truncated()),
+    }
+}
+
+/// Takes a frame of QUIC, whose type was already looked at.
+fn next_quic<'a>(rest: &mut &'a [u8], ty: u64) -> Result<Option<Frame<'a>>, TransportError>
+    requires { rest.old.now ≢ [] }
+    ensures some { result ≢ Ok None }
+    ensures moves { (it : _) → result ≡ Ok (Some it) → length rest.new.now < length rest.old.now }
+{
+    let mut frames = Frames::new(*rest, false)?;
+    let frame = match frames.next() {
+        Some(Ok(frame)) => frame,
+        Some(Err(invalid)) => return Err(invalid.error()),
+        None => return Err(truncated()),
+    };
+    *rest = frames.rest();
+    Ok(Some(match frame {
+        kuic_frame::Frame::Stream(stream) if ty < 0x0c => Frame::Continue(stream),
+        frame => Frame::Quic(frame),
+    }))
+}
+
+/// How many bytes [`write_parameters`] appends.
+pub fn parameters_size(params: &[u8]) -> usize
+    ensures { length params.now ≤ result }
+{
+    let size = match VarInt::from_u64(params.len() as u64) {
+        Ok(len) => len.size(),
+        Err(_) => 8,
+    };
+    // The type takes 8 bytes.
+    params.len().saturating_add(8 + size)
+}
+
+pub fn write_parameters(out: &mut Vec<u8>, params: &[u8])
+    requires { length params.now < 2 ^ 62 }
+    ensures {
+        out.new ≡ out.old
+            ++ (specs.varint types.frame-TRANSPORT_PARAMETERS ++ (specs.varint (length params.now) ++ params.now))
+    }
+{
+    write_var(out, TRANSPORT_PARAMETERS);
+    write_var(out, params.len() as u64);
+    out.extend_from_copies(params);
+}
+
+pub fn write_ping_request(out: &mut Vec<u8>, number: VarInt)
+    ensures { out.new ≡ out.old ++ (specs.varint types.frame-PING_REQUEST ++ specs.varint number) }
+{
+    write_var(out, PING_REQUEST);
+    number.encode(out);
+}
+
+pub fn write_ping_response(out: &mut Vec<u8>, number: VarInt)
+    ensures { out.new ≡ out.old ++ (specs.varint types.frame-PING_RESPONSE ++ specs.varint number) }
+{
+    write_var(out, PING_RESPONSE);
+    number.encode(out);
+}

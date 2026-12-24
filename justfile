@@ -396,6 +396,10 @@ session-sim:
     parity/wire/fetch.sh
     cd parity/wire && nix develop ../..#bench --command quest gate swole sim -- --bench session
 
+# Check that Rattle and its interpreter see planted bugs in rattle/moq_session, rattle/session_tracks and rattle/session_parts. `just mir moq_session` proves them.
+session-bugs: toolchain
+    quest gate python3 -I rattle/bugs.py moq_session
+
 # Compare rattle/moq_auth with moq's own crate on every short path and prefix, and this many random inputs of each kind. It gets moq from GitHub.
 auth count="4000000":
     parity/auth/fetch.sh
@@ -530,6 +534,21 @@ kuic-recovery-record:
 # Check that Rattle and its interpreter see planted bugs in the crates below rattle/kuic_recovery. `just mir kuic_recovery` proves them.
 kuic-recovery-bugs: toolchain
     quest gate python3 -I rattle/bugs.py kuic_recovery
+
+# Compare rattle/qmux with moq's own kuic, on this many random scripts of each kind. It gets moq from GitHub.
+qmux count="1000000":
+    parity/qmux/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/qmux/Cargo.toml -- {{ count }}
+
+# Record what kuic itself answers, which `just ci` compares with rattle/qmux. Then run `just mir qmux`.
+qmux-record:
+    parity/qmux/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/qmux/Cargo.toml -- record >.tmp/qmux/moq.txt
+    mv .tmp/qmux/moq.txt rattle/qmux/moq.txt
+
+# Check that Rattle refuses planted bugs in the crates below rattle/qmux. `just mir qmux` proves them.
+qmux-bugs: toolchain
+    quest gate python3 -I rattle/bugs.py qmux
 
 # Check that Rattle refuses planted bugs in rattle/h264_transform, most of them lanes that change places. `just mir` proves it.
 h264-bugs: toolchain

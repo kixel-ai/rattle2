@@ -215,6 +215,7 @@ A proof of "never panics" still allows an abort when an allocation fails, and sa
 - **Reuse a scratch `Vec` with `clear()`, or size it first.** For 4 items, a `Vec` that grows took 281 instructions, a sized one 259, `arena::local::Arena` 187 and a reused `Vec` 130. For 300 items, the last three are within 3%.
 - `arena::Arena<P>` takes every block back at once, and `bump::PerThread` is a global allocator that never frees and costs more in the kernel than it saves. We use neither, and `heap::Heap` is `std`'s allocator already. Neither of the two is in our standard library bundle, so list it as a crate of its own: `just prove $R/library/bump path/to/crate`, with folders and no `snek.toml`. `arena`'s files are links that the sandbox can't follow, so copy it first by `cp -RL`. Use `std::thread_local!`, and not `access::thread_local!`, which isn't in scope. Only `Vec` and `Box` take an allocator.
 
+- **A `static`'s initializer may contain loops.** The compiler evaluates it, and a proof sees only the final value.
 - **A limit counts what a callee may do, not what it does.** `Box::{into_raw, from_raw}` and `Arc::ptr_eq` never allocate, but are limited to `allocations`, which allows waits too. `mem::forget` counts what the drop would do. Under `no_more`, keep the value in a `Vec` of one, whose `into_parts` and `from_raw_parts` are free of that, call `mem::forget_linear`, and tell two owners apart by a ghost name and not by `ptr_eq`.
 
 ### Sharing without a lock
@@ -314,6 +315,7 @@ mask = record {
 - Label every loop. `'scan: while` names its fields `scan` and `scan-measure`, whatever its condition becomes.
 - In a large `match`, write `=> return x`, so that the arms don't join.
 - Put the mathematics in lemmas that cite no goal, and add those to the `default_tactic`.
+- When a goal about a whole record fails, answer it field by field with `grind default_tactic`. An exact clause, such as `self.new ≡ record self.old { .. }`, lets `auto` prove large goals.
 
 ## What an edit costs
 
@@ -364,3 +366,10 @@ Seven of our ports ran their interpreter's cases in a loop, on a busy host. CPU 
 | An index loop where `for x in xs` would do | `now.x-iterator` is the list that is left, which `auto` handles by itself. |
 | `antt` by hand, with an old cache | AnTT has accepted false statements from a stale cache. `just prove` starts each step without one, and only `just check`, which proves nothing, keeps one. Don't go around them. |
 | `Relaxed` | It acts as an acquire or a release, so it can cost more on ARM64. |
+| `==` on your own type, in the dialect | A proof learns nothing of its result. Use `cmp` or `matches!`. |
+| A `Model` for a generic struct | It needs the bounds on the struct itself, and `#[keyed_by(..)]` if the struct holds a keyed type. |
+| `data` or `open` as a name in AnTT | Both are reserved. |
+| An overloaded constructor in a clause | A clause can't name it. |
+| A pattern variable with the name that is being declared | It is refused, so take another name. |
+| A type that `mir2rs` exports with a ghost invariant below it | It is opaque in Rust. Give the exported struct plain fields, and keep its functions in one `impl`. |
+| A linear type in an export of `mir2rs` | It is refused. Export a function that replays encoded steps. |

@@ -17,32 +17,37 @@ work=$PWD/.tmp/wasm2lean/$kind
 # Sets what a leaf has. A proof names what LLVM made of its functions, so another compiler needs another look at it.
 #
 # - lift: the functions to lift. The rest of a module is Rust's panics.
-# - answers: what Rattle's interpreter gave.
+# - program: whose functions these are, and what Rattle's interpreter gave.
+# - exports: the functions that its `module.rs` exports.
 # - theorems: what has to be proven with no axioms but Lean's own.
 # - planted: the comparison that `mir2rs` gets wrong, and what for.
 # - sha256: the module's, and that of the planted one.
 describe() {
 	case $1 in
 	auth)
-		namespace=Auth lift=(0 1 2) answers=moq_auth planted=('Gt => Some(">")' 'Gt => Some(">=")')
+		namespace=Auth lift=(0 1 2) program=moq_auth planted=('Gt => Some(">")' 'Gt => Some(">=")')
+		exports=(moq_auth::leaf::asked moq_auth::leaf::ends moq_auth::leaf::due)
 		theorems=(asked_correct due_correct ends_correct only)
 		sha256=(8e776a812132b8f4b166f06e207e6d166681318a3e30b65de68ed7b06b22de94
 			ec6a09c60271b79079065f36c77d6e299e8628f953362f2ede64aeac3bead198)
 		;;
 	lite)
-		namespace=Lite lift=(0 1 2) answers=moq_wire planted=('Lt => Some(plant!("<",' 'Lt => Some(plant!("<=",')
+		namespace=Lite lift=(0 1 2) program=moq_wire planted=('Lt => Some(plant!("<",' 'Lt => Some(plant!("<=",')
+		exports=(moq_wire::leaf::group moq_wire::leaf::datagram)
 		theorems=(group_reads datagram_reads only fresh)
 		sha256=(0b2d1155a63bf99e27f47de238267929f37674ef839a61bd4de7b38de4c30dc0
 			cb4ad143fb78b51a7f4b9eac491e0f6840672af1ea97a399580b18f1417f45cd)
 		;;
 	packet)
-		namespace=Packet lift=(0 1 2 16) answers=kuic_wire planted=('Lt => Some(plant!("<",' 'Lt => Some(plant!("<=",')
+		namespace=Packet lift=(0 1 2 16) program=kuic_wire planted=('Lt => Some(plant!("<",' 'Lt => Some(plant!("<=",')
+		exports=(kuic_wire::leaf::header)
 		theorems=(reads only fresh)
 		sha256=(7a0b142f8a8a65901902b96c3c7e67e9f335fd3bcbc4c5fa55bbed44ad78a820
 			b1b5a4a5a97dfcbd08dec7a98616cf80764ade166435f696c7052025db9da864)
 		;;
 	varint)
-		namespace=Varint lift=(0 1 3) answers=varint planted=('Lt => Some(plant!("<",' 'Lt => Some(plant!("<=",')
+		namespace=Varint lift=(0 1 3) program=varint planted=('Lt => Some(plant!("<",' 'Lt => Some(plant!("<=",')
+		exports=(varint::value varint::rest)
 		theorems=(value_correct rest_correct only fresh)
 		sha256=(204d2f82744d3270e794b88cf20a48142e2126fe8131da8e92241df2b21f944b
 			ed75be85430ec0b5b34528460fcdd41d29d269663842f65b933613ffb85fa9b3)
@@ -102,7 +107,7 @@ one() {
 		[ "$(grep -cF "$rule" "$checkout/mir2rs/src/ops.rs")" = 1 ]
 		sed -i "s/$rule/$broken/" "$checkout/mir2rs/src/ops.rs"
 	fi
-	wasm2lean/build.sh "$checkout" "$leaf" "$work/$leaf/target"
+	wasm2lean/build.sh "$checkout" "$leaf" "$work/$leaf/target" "$program" "${exports[@]}"
 	sha256sum --check <<<"$pinned  $work/$leaf/target/$leaf.wasm"
 
 	# Only this folder can be written to in the sandbox.
@@ -128,7 +133,7 @@ one() {
 		grep -q '\.lean:.*error' "$proof/proof.log"
 		echo "$leaf: seen, as the proof fails and the claim is proven wrong"
 	else
-		cp "rattle/$answers/mir"/{cases,leaf_cases,value,rest}.txt "$proof" 2>/dev/null || true
+		cp "rattle/$program/mir"/{cases,leaf_cases,value,rest}.txt "$proof" 2>/dev/null || true
 		wasm2lean/sandbox.sh "$proof" lean --run Check.lean
 		SECONDS=0
 		compile "$proof" "${steps[@]}"
@@ -139,6 +144,11 @@ one() {
 
 leaves=("$@")
 if [ ${#leaves[@]} = 0 ]; then leaves=(auth lite packet varint); fi
+# Without this, a host that proves nothing only finds out after minutes that it lacks the MIR.
+for leaf in "${leaves[@]}"; do
+	describe "$leaf"
+	rattle/snek.sh fetch "$program"
+done
 rm -rf "$work"
 mkdir -p "$work/shared"
 cp wasm2lean/*.lean "$work/shared"

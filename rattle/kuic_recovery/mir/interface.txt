@@ -110,12 +110,12 @@ crate kuic_packet
 crate kuic_settings
 crate rand_pcg
 crate kongest
-crate slab
-crate kuic_buffer
 crate kuic_numbers
 crate kuic_resend
 crate kuic_sent
 crate kuic_timing
 crate kuic_probe
+crate slab
+crate kuic_buffer
 crate kuic_spaces
 crate kuic_paths

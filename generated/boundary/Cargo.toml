@@ -3,6 +3,10 @@ name = "boundary"
 version = "0.0.0"
 edition.workspace = true
 publish.workspace = true
+build = "../build.rs"
+
+[lib]
+path = "../lib.rs"
 
 [dependencies]
 stand-ins = { workspace = true }

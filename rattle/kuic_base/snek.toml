@@ -1,0 +1,17 @@
+deps = ["rangemap"]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# What safe Rust can call.
+exports = [
+  "kuic_base::script::sets_cases",
+  "kuic_base::script::varint_cases",
+  "kuic_base::script::codec_cases",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = [
+  "kuic_base::script::sets_cases",
+  "kuic_base::script::varint_cases",
+  "kuic_base::script::codec_cases",
+]

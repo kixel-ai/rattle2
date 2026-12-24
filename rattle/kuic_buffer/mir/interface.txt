@@ -342,6 +342,7 @@ public_fn "kuic_buffer::send_buffer::impl-SendBuffer::allocated" {
     receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
     result "u64"
 }
+crate slab
 crate rangemap
 public_type rangemap::runs::Runs {
     doc Runs of keys, both ends included. Two that touch have different values.
@@ -378,4 +379,3 @@ public_type kuic_base::range_set::RangeSet {
     implements "Clone"
     drop "kuic_base::range_set::RangeSet::impl-Drop::drop"
 }
-crate slab

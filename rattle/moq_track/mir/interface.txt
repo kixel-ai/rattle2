@@ -712,8 +712,8 @@ public_fn moq_track::script::cache_cases {
     parameter bytes "&[u8]"
     result "u64"
 }
-crate slab
 crate rangemap
+crate slab
 crate track_parts
 public_type track_parts::ledger::Ledger {
     derive "Drop"

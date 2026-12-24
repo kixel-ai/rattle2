@@ -25,6 +25,10 @@ You have no training data on Rattle, and it isn't Rust. Before you write any, re
 
 # Development
 
-PRs target `main`. Run `just ci` before pushing (`nix develop --command quest gate just ci`). `just ci` never needs Rattle itself.
+PRs target `main`. Run `just ci` before pushing (`nix develop --command quest gate just ci`). On x86-64 Linux, it proves with Rattle what changed. Other hosts fetch the MIR, which proves nothing there.
+
+- **After an edit in `rattle/`**: `just mir CRATE` proves it and writes the files in `mir/`, then `just upload CRATE` uploads its MIR. `just ci` fails without either.
+- **A new crate** has a `snek.toml` that names its dependencies, and edits no shared list. One that we translate also has an `[rs]`, and a `generated/NAME/Cargo.toml`.
+- **`mir2rs`** is a library for bootstrapping through Rust, behind `snek rs`.
 
 Quests: before any work, run `quest context` and follow it, or read https://github.com/kixel-ai/quest/blob/main/docs/context.md where `quest` is not installed, unless this session already holds its rules.

@@ -1,13 +1,13 @@
 //! This checkout: its crates, its pins, and what a run leaves in it.
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use snek::Digest;
 use snek::answers::Wanted;
 use snek::explain::Record;
 use snek::ledger::Target;
-use snek::manifest::Manifest;
+use snek::manifest::{Entry, Manifest, Root};
 use snek::plan::{Crate, Logic, Tools};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -23,14 +23,22 @@ pub struct Repo {
     pub root: PathBuf,
 }
 
-/// The Rattle that all is proved with, from `rattle/pin.sh`.
+/// The Rattle that all is proved with, from the root's `snek.toml`, and where `rattle/toolchain.sh` puts it.
 pub struct Pins {
     pub commit: String,
     pub compiler: Digest,
     pub stdlib_hash: String,
     pub stdlib: PathBuf,
     pub checkout: PathBuf,
+    /// All of them, as assignments for the scripts.
+    pub shell: String,
 }
+
+/// The file beside a program's answers with the hashes of all that those and its MIR come from.
+pub const SOURCES_FILE: &str = "sources.sha256";
+
+/// The folders in rattle/ with crates that are proved another way: with programs that others wrote, or with another library.
+const OTHERS: [&str; 2] = ["corpus", "stdlib32"];
 
 /// The folders of a crate that Rattle sees.
 const PARTS: [&str; 4] = ["src", "specs", "lemmas", "proofs"];
@@ -58,7 +66,7 @@ impl Repo {
         };
         let root = start
             .ancestors()
-            .find(|it| it.join("rattle/pin.sh").exists());
+            .find(|it| it.join("snek.toml").exists() && it.join("rattle").is_dir());
         let root =
             root.with_context(|| format!("{} is in no checkout of rattle2", start.display()))?;
         Ok(Repo {
@@ -66,39 +74,44 @@ impl Repo {
         })
     }
 
-    pub fn pins(&self) -> Result<Pins> {
-        let script = "source rattle/pin.sh; printf '%s\\n' \"$RATTLE_COMMIT\" \"$RATTLE_SHA256\" \"$STDLIB_SHA256\" \"$STDLIB\" \"$RATTLE_CACHE/src\"";
-        let printed = output(
-            Command::new("bash")
-                .args(["-euc", script])
-                .current_dir(&self.root),
-        )?;
-        let lines: Vec<_> = printed.lines().collect();
-        let [commit, compiler, stdlib_hash, stdlib, checkout] = lines[..] else {
-            bail!("rattle/pin.sh lacks a pin");
+    /// The pins, for the caches in this folder.
+    pub fn pins(root: &Root, caches: &Path) -> Result<Pins> {
+        let (rattle, stdlib) = (&root.rattle, &root.rattle.stdlib);
+        let cache = caches.join("rattle2").join(&rattle.commit);
+        let stdlib_folder = cache.join(format!("stdlib-{}", stdlib.sha256));
+        let quoted = |it: &Path| {
+            let it = it.to_str().context("the cache's folder isn't UTF-8")?;
+            Ok::<_, anyhow::Error>(format!("'{}'", it.replace('\'', "'\\''")))
         };
+        let shell = [
+            ("RATTLE_COMMIT", rattle.commit.clone()),
+            ("RATTLE_SHA256", rattle.compiler.to_string()),
+            ("STDLIB_REPOSITORY", root.repository.clone()),
+            ("STDLIB_RELEASE", stdlib.release.clone()),
+            ("STDLIB_SHA256", stdlib.sha256.to_string()),
+            ("RATTLE_CACHE", quoted(&cache)?),
+            ("STDLIB", quoted(&stdlib_folder)?),
+        ];
         Ok(Pins {
-            commit: commit.to_owned(),
-            compiler: compiler.parse()?,
-            stdlib_hash: stdlib_hash.to_owned(),
-            stdlib: stdlib.into(),
-            checkout: checkout.into(),
+            commit: rattle.commit.clone(),
+            compiler: rattle.compiler,
+            stdlib_hash: stdlib.sha256.to_string(),
+            stdlib: stdlib_folder,
+            checkout: cache.join("src"),
+            shell: shell
+                .map(|(name, value)| format!("{name}={value}\n"))
+                .concat(),
         })
     }
 
-    /// The crates of each program. Only this reads `rattle/crates.sh`, which `snek.toml` is to replace.
+    /// Reads and checks every `snek.toml`.
     pub fn manifest(&self) -> Result<Manifest> {
-        let list = |program: Option<&str>| {
-            let printed = output(
-                Command::new("rattle/crates.sh")
-                    .args(program)
-                    .current_dir(&self.root),
-            )?;
-            Ok::<_, anyhow::Error>(printed.lines().map(str::to_owned).collect::<Vec<_>>())
-        };
-        let programs = list(None)?.into_iter();
-        let listed = programs.map(|it| Ok((it.clone(), list(Some(&it))?)));
-        Ok(Manifest::new(listed.collect::<Result<_>>()?)?)
+        let mut entries = Vec::new();
+        find(&self.root.join("rattle"), "", &mut entries)?;
+        Ok(Manifest::new(
+            read_toml(&self.root.join("snek.toml"))?,
+            entries,
+        )?)
     }
 
     /// Reads a crate once, so that an edit during the run changes nothing.
@@ -123,6 +136,7 @@ impl Repo {
         Ok(Crate {
             folder: shown.to_owned(),
             files,
+            below: Vec::new(),
             is_foreign,
         })
     }
@@ -131,7 +145,7 @@ impl Repo {
     pub fn printing(&self, store: &Store) -> Result<BTreeMap<String, Digest>> {
         let ours = self.root.join("rattle");
         let mut files = BTreeMap::new();
-        for file in ["print.sh", "pin.sh", "steps.py"] {
+        for file in ["print.sh", "steps.py"] {
             files.insert(
                 file.to_owned(),
                 store.add_bytes(&fs::read(ours.join(file))?)?,
@@ -142,32 +156,6 @@ impl Repo {
             .into_iter()
             .map(|it| (format!("/ours/{}", it.0), it.1))
             .collect())
-    }
-
-    /// What `mir2rs` translates of a program, and what the interpreter runs.
-    pub fn wanted(&self, program: &str) -> Result<Wanted> {
-        let path = self
-            .root
-            .join("generated")
-            .join(program)
-            .join("mir2rs.toml");
-        let text =
-            fs::read_to_string(&path).with_context(|| format!("can't read {}", path.display()))?;
-        let config: toml::Table = text.parse()?;
-        let list = |name: &str| -> Result<Vec<String>> {
-            let Some(value) = config.get(name) else {
-                return Ok(Vec::new());
-            };
-            let list = value
-                .as_array()
-                .and_then(|it| it.iter().map(|it| it.as_str().map(str::to_owned)).collect());
-            list.with_context(|| format!("`{name}` of {} is no list of names", path.display()))
-        };
-        Ok(Wanted {
-            shown: list("shown")?,
-            exports: list("exports")?,
-            interpreted: list("interpreted")?,
-        })
     }
 
     /// The inputs for the interpreter, which a script of ours prints.
@@ -186,13 +174,19 @@ impl Repo {
         )
     }
 
-    /// The hashes of all that a program's MIR and answers come from, which `just ci` compares.
-    pub fn sources(&self, program: &str) -> Result<String> {
-        output(
-            Command::new("rattle/sources.sh")
-                .arg(program)
+    /// The files that Git knows or would add, whose changes make a program's MIR and answers stale.
+    pub fn sources(&self) -> Result<Sources<'_>> {
+        let listed = output(
+            Command::new("git")
+                .args(["ls-files", "-coz", "--exclude-standard", "--", "rattle"])
                 .current_dir(&self.root),
-        )
+        )?;
+        let files = listed.split_terminator('\0').map(str::to_owned);
+        Ok(Sources {
+            repo: self,
+            files: files.collect(),
+            hashes: BTreeMap::new(),
+        })
     }
 
     fn state(&self) -> PathBuf {
@@ -246,6 +240,143 @@ impl Repo {
     pub fn log(&self, step: &str) -> PathBuf {
         self.state().join("log").join(format!("{step}.txt"))
     }
+}
+
+/// The files behind each program, each hashed once.
+pub struct Sources<'a> {
+    repo: &'a Repo,
+    files: BTreeSet<String>,
+    hashes: BTreeMap<String, Digest>,
+}
+
+impl Sources<'_> {
+    /// The hashes of all that the MIR and the answers of this folder's program come from, for its `sources.sha256`.
+    pub fn of(&mut self, manifest: &Manifest, folder: &str) -> Result<String> {
+        let chain = manifest.chain(folder).context("it has no snek.toml")?;
+        // A crate inside of another one's folder is no part of it.
+        let owner = |file: &str| {
+            let owners = manifest.crates().filter(|it| is_below(file, it));
+            owners.max_by_key(|it| it.len())
+        };
+        let own_cases = format!("rattle/{folder}/cases.py");
+        let has_own_cases = self.files.contains(&own_cases);
+        let is_source = |file: &str| {
+            let inside = file.strip_prefix("rattle/").unwrap_or(file);
+            if inside == "cases.py" {
+                return !has_own_cases;
+            }
+            if ["print.sh", "steps.py"].contains(&inside) || is_below(inside, "mirtext") {
+                return true;
+            }
+            let Some(own) = owner(inside).filter(|it| chain.iter().any(|used| used == it)) else {
+                return false;
+            };
+            let part = inside
+                .strip_prefix(own)
+                .unwrap_or(inside)
+                .trim_start_matches('/');
+            // What a crate's proof, inputs and MIR don't come from.
+            let is_other =
+                ["bugs.py", "snek.toml", "LICENSE"].contains(&part) || part.ends_with(".md");
+            !is_other && !is_below(part, "mir")
+        };
+        let files: Vec<_> = self
+            .files
+            .iter()
+            .filter(|it| is_source(it))
+            .cloned()
+            .collect();
+        let mut text = format!("{}  snek.toml\n", settings(manifest, &chain, folder));
+        for file in files {
+            let digest = match self.hashes.get(&file) {
+                Some(it) => *it,
+                None => {
+                    let path = self.repo.root.join(&file);
+                    // Git still knows one that was just deleted.
+                    let bytes = match fs::read(&path) {
+                        Err(it) if it.kind() == std::io::ErrorKind::NotFound => continue,
+                        it => it.with_context(|| format!("can't read {}", path.display()))?,
+                    };
+                    let digest = Digest::of(&bytes);
+                    self.hashes.insert(file.clone(), digest);
+                    digest
+                }
+            };
+            text.push_str(&format!("{digest}  {file}\n"));
+        }
+        Ok(text)
+    }
+}
+
+fn is_below(file: &str, folder: &str) -> bool {
+    file.strip_prefix(folder)
+        .is_some_and(|it| it.starts_with('/'))
+}
+
+/// What the manifests say that decides a program's MIR and answers, and nothing of the rest.
+fn settings(manifest: &Manifest, chain: &[String], folder: &str) -> Digest {
+    let rattle = &manifest.root().rattle;
+    let mut parts = vec![
+        rattle.commit.clone(),
+        rattle.compiler.to_string(),
+        rattle.stdlib.sha256.to_string(),
+    ];
+    for it in chain {
+        parts.push(it.clone());
+        parts.push(manifest.chain(it).unwrap_or_default().join(" "));
+    }
+    if let Some(rs) = manifest.rs(folder) {
+        parts.extend([&rs.exports, &rs.interpreted, &rs.shown].map(|it| it.join(" ")));
+    }
+    Digest::of_parts(parts.iter().map(|it| it.as_bytes()))
+}
+
+/// What is printed of a program, and run in the interpreter.
+pub fn wanted(manifest: &Manifest, folder: &str) -> Result<Wanted> {
+    let rs = manifest
+        .rs(folder)
+        .with_context(|| format!("rattle/{folder} has no [rs]"))?;
+    Ok(Wanted {
+        shown: rs.shown.clone(),
+        exports: rs.exports.clone(),
+        interpreted: rs.interpreted.clone(),
+    })
+}
+
+fn read_toml<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
+    let text =
+        fs::read_to_string(path).with_context(|| format!("can't read {}", path.display()))?;
+    toml::from_str(&text).map_err(|it| anyhow!("{}: {it}", path.display()))
+}
+
+/// Finds the crates below a folder, which are the folders with a `snek.toml`.
+fn find(folder: &Path, name: &str, found: &mut Vec<(String, Entry)>) -> Result<()> {
+    let file = folder.join("snek.toml");
+    if file.is_file() {
+        found.push((name.to_owned(), read_toml(&file)?));
+    }
+    // Without this, nobody would notice that a new crate is never proved.
+    ensure!(
+        file.exists() || !folder.join("proofs").exists(),
+        "rattle/{name} has proofs and no snek.toml"
+    );
+    let failed = || format!("can't read {}", folder.display());
+    for entry in fs::read_dir(folder).with_context(failed)? {
+        let entry = entry.with_context(failed)?;
+        // No crate is in a part of another, and a link could lead anywhere.
+        if !entry.file_type().with_context(failed)?.is_dir() {
+            continue;
+        }
+        let is_other = |it: &&str| PARTS.contains(it) || OTHERS.contains(it);
+        if let Some(it) = entry.file_name().to_str().filter(|it| !is_other(it)) {
+            find(
+                &entry.path(),
+                format!("{name}/{it}").trim_start_matches('/'),
+                found,
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// Writes a file whole or not at all. A link in its place, which a sandbox may have left there, isn't followed.

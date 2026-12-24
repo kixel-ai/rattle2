@@ -42,8 +42,8 @@ def main():
     mode, moq = sys.argv[1], Path(sys.argv[2])
     src = moq / "rs/kongest/src"
     with tempfile.TemporaryDirectory() as made:
-        # In our own checkout, whose toolchain builds `mir2rs`.
-        subprocess.run(["cargo", "run", "-q", "-p", "mir2rs", "--", OURS.parent / "mir2rs.toml", made], cwd=OURS, check=True)
+        # In our own checkout, whose toolchain builds `snek`.
+        subprocess.run([OURS.parents[2] / "rattle/snek.sh", "rs", "emit", "kongest", "--out", made], cwd=OURS, check=True)
         for name in ("api.rs", "mir.rs", "rt.rs", "simd.rs"):
             shutil.copyfile(Path(made) / name, src / name)
     shutil.copyfile(OURS / "translated.rs", src / "translated.rs")

@@ -1,0 +1,31 @@
+deps = ["slab"]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# What safe Rust can call.
+exports = [
+  "worker::engine::impl-Engine::allocated",
+  "worker::engine::impl-Engine::bytes",
+  "worker::engine::impl-Engine::close",
+  "worker::engine::impl-Engine::done",
+  "worker::engine::impl-Engine::evict",
+  "worker::engine::impl-Engine::lost",
+  "worker::engine::impl-Engine::new",
+  "worker::engine::impl-Engine::open",
+  "worker::engine::impl-Engine::poll",
+  "worker::engine::impl-Engine::publish",
+  "worker::engine::impl-Engine::receive",
+  "worker::engine::impl-Engine::send",
+  "worker::engine::impl-Engine::sequence",
+  "worker::engine::impl-Engine::switch",
+  "worker::engine::impl-Engine::taken",
+  "worker::engine::impl-Engine::track",
+  "worker::cases::worker_cases",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = ["worker::cases::worker_cases"]
+
+# The packages by hand around it, and where they are tested.
+[rs.wrappers]
+rattle-worker = ["host", "asan", "tsan", "armv7"]

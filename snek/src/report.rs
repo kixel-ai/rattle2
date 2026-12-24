@@ -51,6 +51,8 @@ pub struct Outcome {
     pub notes: Vec<Note>,
     /// The files of this checkout that it wrote.
     pub wrote: Vec<String>,
+    /// Those that have something else than what it proved.
+    pub differs: Vec<String>,
 }
 
 /// Where the sandbox's `/crates/NAME` is for the user.
@@ -200,6 +202,18 @@ impl Outcome {
                 line.folder,
                 describe(&line.standing, folders)
             );
+        }
+        for file in &self.differs {
+            let _ = writeln!(text, "DIFFERS {file} isn't what was proved");
+        }
+        if !self.differs.is_empty() {
+            let folders = self.differs.iter().filter_map(|it| it.split_once("/mir/"));
+            let folders: BTreeSet<_> = folders.map(|it| it.0).collect();
+            let folders = folders
+                .into_iter()
+                .map(|it| it.trim_start_matches("rattle/"));
+            let folders: Vec<_> = folders.collect();
+            let _ = writeln!(text, "`just mir {}` writes these files", folders.join(" "));
         }
         for file in &self.wrote {
             let _ = writeln!(text, "wrote {file}");

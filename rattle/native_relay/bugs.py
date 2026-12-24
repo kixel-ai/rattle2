@@ -11,7 +11,8 @@ sys.path.insert(0, str(HERE.parent))
 
 from mutants import check_all, prove  # noqa: E402
 
-*BELOW, SHARD, RELAY = [Path(it) for it in subprocess.run([HERE / "crates.sh"], capture_output=True, text=True, check=True).stdout.split()]
+CRATES = subprocess.run([HERE.parent / "snek.sh", "list", HERE.name], capture_output=True, text=True, check=True).stdout.split()
+*BELOW, SHARD, RELAY = [HERE.parent / it for it in CRATES]
 
 LOOP = "relay.rt", "        alarm::quiet(self.files.timer.number());\n"
 SHORT = "wire.rt", "        &[kind, ref rest @ ..] => Some((Kind::of(kind)?, rest)),\n        _ => None,\n"

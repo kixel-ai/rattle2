@@ -1,76 +1,170 @@
 use super::*;
 use alloc::string::ToString;
 
-fn listed(programs: &[(&str, &str)]) -> Vec<(String, Vec<String>)> {
-    let folders = |it: &str| it.split_whitespace().map(ToOwned::to_owned).collect();
-    programs
-        .iter()
-        .map(|it| (it.0.to_owned(), folders(it.1)))
-        .collect()
+const ROOT: &str = r#"
+targets = ["host", "wasm32"]
+repository = "kixel-ai/rattle2"
+[rattle]
+commit = "3237c1496bb7566637d2bacf51c67d8c984d4e56"
+compiler = "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0"
+stdlib = { release = "stdlib-3237c149", sha256 = "ed0eff63bc4401008137d0b09a4d79fef21ee8188d606429ac89f46112bdb6aa" }
+[upstream.moq]
+url = "https://github.com/moq-dev/moq"
+pins = { wire = "e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5" }
+"#;
+
+fn root() -> Root {
+    toml::from_str(ROOT).unwrap()
+}
+
+/// Folders, each with what it says.
+fn of(entries: &[(&str, &str)]) -> Result<Manifest, Error> {
+    let read = |it: &(&str, &str)| (it.0.to_owned(), toml::from_str(it.1).unwrap());
+    Manifest::new(root(), entries.iter().map(read).collect())
 }
 
 fn ours() -> Manifest {
-    let programs = [
-        ("wire", "kio paths wire"),
-        ("track", "paths_2 kio paths maps parts track"),
-        ("maps", "maps"),
-        ("kongest", "kio kongest kongest/facade"),
-    ];
-    Manifest::new(listed(&programs)).unwrap()
+    of(&[
+        ("clock", ""),
+        ("kio", "deps = [\"clock\"]"),
+        ("maps", "[rs]\nexports = []\ntargets = [\"host\", \"tsan\"]"),
+        ("track", "deps = [\"maps\", \"kio\"]\n[rs]\nexports = []\nwrappers = { rattle-track = [\"host\"] }"),
+        ("kongest", "deps = [\"kio\"]"),
+        ("kongest/facade", "deps = [\"kongest\", \"kio\"]\n[rs]\npackage = \"kongest\"\nexports = [\"facade::f\"]\nstand-ins = { clock = \"ours::clock\" }"),
+    ])
+    .unwrap()
 }
 
 #[test]
-fn a_crate_brings_those_below_it() {
+fn a_crate_brings_those_that_it_uses() {
     let manifest = ours();
-    assert_eq!(manifest.chain("wire").unwrap(), ["kio", "paths", "wire"]);
-    // The fewest that some program has.
-    assert_eq!(manifest.chain("paths").unwrap(), ["kio", "paths"]);
-    // It is a program too, which needs none.
-    assert_eq!(manifest.chain("maps").unwrap(), ["maps"]);
-    // The program has another folder than the library of that name.
+    let chain = |name: &str| manifest.chain(manifest.folder(name).unwrap()).unwrap();
+    assert_eq!(chain("kio"), ["clock", "kio"]);
+    assert_eq!(chain("maps"), ["maps"]);
+    assert_eq!(chain("track"), ["maps", "clock", "kio", "track"]);
+    // The package has another folder than the library of that name.
+    let facade = ["clock", "kio", "kongest", "kongest/facade"];
+    assert_eq!(chain("kongest"), facade);
+    assert_eq!(chain("facade"), facade);
+    assert_eq!(manifest.chain("kongest").unwrap(), facade[..3]);
+    assert_eq!(manifest.chain("no"), None);
+    let programs: Vec<_> = manifest.programs().collect();
     assert_eq!(
-        manifest.chain("kongest").unwrap(),
-        ["kio", "kongest", "kongest/facade"]
+        programs,
+        [
+            ("kongest", "kongest/facade"),
+            ("maps", "maps"),
+            ("track", "track")
+        ]
     );
+    assert_eq!(manifest.program_in("kongest"), None);
+    assert_eq!(manifest.program_in("kongest/facade"), Some("kongest"));
+}
+
+#[test]
+fn a_package_is_tested_where_its_file_says() {
+    let manifest = ours();
     assert_eq!(
-        manifest.chain_of_folder("kongest").unwrap(),
-        ["kio", "kongest"]
+        manifest.tested_on(Runner::Host),
+        ["kongest", "maps", "track", "rattle-track"]
     );
-    assert_eq!(manifest.chain_of_folder("no"), None);
-    let crates = manifest.crates();
-    assert_eq!(crates.len(), 9);
-    assert!(
-        crates
-            .iter()
-            .all(|(folder, chain)| chain.last() == Some(folder))
+    assert_eq!(manifest.tested_on(Runner::Tsan), ["maps"]);
+    assert_eq!(manifest.tested_on(Runner::Wasm32), ["kongest", "track"]);
+    assert_eq!(
+        manifest.built_for(Runner::Wasm32),
+        ["kongest", "track", "rattle-track"]
     );
 }
 
 #[test]
 fn a_mistake_is_refused_and_named() {
-    let unknown = ours().chain("wires").unwrap_err().to_string();
+    let unknown = ours().folder("wires").unwrap_err().to_string();
     assert!(
-        unknown.starts_with("no crate is named `wires`; there are ") && unknown.ends_with("wire")
+        unknown.starts_with("no crate is named `wires`; there are ") && unknown.ends_with("track")
     );
-    for (programs, expected) in [
-        (&[("a", "")][..], Error::Empty("a".to_owned())),
-        (&[("a", "std a")], Error::BadName("std".to_owned())),
-        (&[("a", "A a")], Error::BadName("A".to_owned())),
-        (&[("a", "../b/. a")], Error::BadName(".".to_owned())),
-        (&[("a", "9a a")], Error::BadName("9a".to_owned())),
+    let same =
+        |name: &str, a: &str, b: &str| Error::Same(name.to_owned(), [a.to_owned(), b.to_owned()]);
+    let rs = "[rs]\nexports = []";
+    for (entries, expected) in [
+        (&[("std", "")][..], Error::BadName("std".to_owned())),
+        (&[("a/A", "")], Error::BadName("A".to_owned())),
+        (&[("9a", "")], Error::BadName("9a".to_owned())),
         (
-            &[("a", "a"), ("a", "b a")],
-            Error::SameProgram("a".to_owned()),
+            &[("a", "[rs]\npackage = \"a-b\"\nexports = []")],
+            Error::BadName("a-b".to_owned()),
+        ),
+        (&[("a/x", ""), ("b/x", "")], same("x", "a/x", "b/x")),
+        (
+            &[("a", rs), ("b", "[rs]\npackage = \"a\"\nexports = []")],
+            same("a", "a", "b"),
         ),
         (
-            &[("a", "x/b y/b a")],
-            Error::Twice {
-                program: "a".to_owned(),
-                name: "b".to_owned(),
-            },
+            &[("a", "deps = [\"b\"]")],
+            Error::NoDep("a".to_owned(), "b".to_owned()),
+        ),
+        (
+            &[("a", "deps = [\"b\"]"), ("b", "deps = [\"a\"]")],
+            Error::Cycle(["a", "b", "a"].map(ToOwned::to_owned).into()),
+        ),
+        (
+            &[("a", "[rs]\nexports = []\nstand-ins = { a = \"x\" }")],
+            Error::NoStandIn("a".to_owned(), "a".to_owned()),
         ),
     ] {
-        assert_eq!(Manifest::new(listed(programs)).unwrap_err(), expected);
+        assert_eq!(of(entries).unwrap_err(), expected);
     }
     assert_eq!(check_chain("a", &[]), Err(Error::Empty("a".to_owned())));
+}
+
+#[test]
+fn an_unknown_key_is_refused() {
+    for text in [
+        "dep = []",
+        "exports = []",
+        "[rs]\nexport = []\nexports = []",
+        "[rs]\nexports = []\nstand_ins = {}",
+        "[rs]\nexports = []\ntargets = [\"wasm64\"]",
+    ] {
+        assert!(toml::from_str::<Entry>(text).is_err(), "{text}");
+    }
+    for more in [
+        "target = []\n",
+        "[rattle.stdlib2]\n",
+        "[upstream.a]\nurl = \"\"\npin = {}\n",
+    ] {
+        let text = if more.starts_with('[') {
+            [ROOT, more].concat()
+        } else {
+            [more, ROOT].concat()
+        };
+        assert!(toml::from_str::<Root>(&text).is_err(), "{more}");
+    }
+}
+
+#[test]
+fn only_a_commit_is_a_pin() {
+    let root = root();
+    assert!(root.pin("moq.wire").unwrap().starts_with("e0c7"));
+    for name in ["wire", "moq", "moq.", "kodecs.wire"] {
+        let refused = root.pin(name).unwrap_err().to_string();
+        assert!(refused.ends_with("there are moq.wire"), "{refused}");
+    }
+    let changed = |from: &str, to: &str| {
+        assert_eq!(ROOT.matches(from).count(), 1, "{from}");
+        Manifest::new(toml::from_str(&ROOT.replace(from, to)).unwrap(), Vec::new()).unwrap_err()
+    };
+    // A script would run it.
+    assert!(matches!(
+        changed("stdlib-3237c149", "$(id)"),
+        Error::BadWord(_)
+    ));
+    assert!(matches!(
+        changed("kixel-ai/rattle2", "--repo"),
+        Error::BadWord(_)
+    ));
+    assert!(matches!(changed("e0c7a57", "main"), Error::BadCommit(_)));
+    assert!(matches!(
+        changed("3237c1496", "3237C1496"),
+        Error::BadCommit(_)
+    ));
 }

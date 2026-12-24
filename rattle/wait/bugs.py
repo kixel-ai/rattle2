@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Plants one bug at a time in a copy of `wait`, and checks that Rattle refuses each for its own reason. The bugs that a
-run can show also have to break `race`, which passes without one."""
+run can show also have to break `wait_race`, which passes without one."""
 
 import shutil
 import subprocess
@@ -15,7 +15,7 @@ from mutants import build, check_all, prove, sandbox  # noqa: E402
 
 NOT_DROPPED = ["a value that can't be dropped is lost here"]
 
-# name: file, what to replace, by what, what Rattle has to say when it refuses it, and whether `race` has to notice.
+# name: file, what to replace, by what, what Rattle has to say when it refuses it, and whether `wait_race` has to notice.
 BUGS = {
     # Trusts the poll, though the state may have changed since.
     "skip_gen": (
@@ -102,13 +102,13 @@ def check(folder, say, name, bug):
             say(f"{name}: refused, with", *bug[3], sep="\n    ")
     if name in RUNS:
         # Without proofs, so that it can run.
-        build(folder, crate, OURS / "race")
+        build(folder, crate, OURS / "wait_race")
         # One run can miss a wake that is lost only sometimes.
-        runs = sandbox(folder, "bash", "-euc", "for _ in {1..20}; do /proofs/race-unproved; done")
+        runs = sandbox(folder, "bash", "-euc", "for _ in {1..20}; do /proofs/wait_race-unproved; done")
         status = subprocess.run(runs, capture_output=True).returncode
-        say(f"{name}: race exits with {status}")
+        say(f"{name}: wait_race exits with {status}")
         if (status == 0) != (name == "none"):
-            failures.append(f"race should have {'passed' if name == 'none' else 'failed'} with {name}")
+            failures.append(f"wait_race should have {'passed' if name == 'none' else 'failed'} with {name}")
     return failures
 
 

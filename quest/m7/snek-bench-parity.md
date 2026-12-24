@@ -47,10 +47,6 @@ A speed is never `proven`, and a comparison is no gate.
 - Decided 2026-12-23: ✅ benchmark both mir2rs -> rustc (via swole) and Rattle's own x86-64 native binary directly (rejected: mir2rs -> rustc only).
 - Decided 2026-12-23: ✅ include .rt source-line mapping in `snek rs inspect` (rejected: generated Rust lines only).
 
-## Required
-
-- [snek.toml](/quest/m7/snek-manifest.md) - holds the pins and `[oracle]`
-
 ## Hosts
 
 - linux - Rattle only runs on x86-64 Linux

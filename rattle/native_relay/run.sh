@@ -9,8 +9,7 @@ cd "$(dirname "$0")/../.."
 if (($#)); then
 	program=$(realpath "$1")
 else
-	mapfile -t crates < <(rattle/native_relay/crates.sh)
-	rattle/snek.sh prove --o3 "${crates[@]}"
+	rattle/snek.sh prove --o3 native_relay
 	program=$PWD/.tmp/proofs/native_relay
 fi
 tests=()

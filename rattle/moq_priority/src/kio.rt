@@ -2,8 +2,8 @@
 
 //! What the queue uses of kio: a waiter, and a place to park its waker.
 //!
-//! A `Waker` runs code of the executor's, which nothing is known of. So only these functions call one, and only they may
-//! panic.
+//! A `Waker` runs code of the executor's, which nothing is known of. So only these functions call one, and only they,
+//! what calls them, and what drops a waker may panic.
 
 use std::task::Waker;
 

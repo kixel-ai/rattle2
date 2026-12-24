@@ -15,17 +15,30 @@ pub fn next(bytes: &[u8], used: usize) -> Option<(u64, usize)>
     Some((value.into_inner(), bytes.len() - reader.remaining()))
 }
 
-pub fn read_varints(bytes: &[u8], values: &mut [u64]) -> Read
-    ensures { specs.ReadsAll bytes.now values.old values.new result.count result.used }
+/// Reads on from where a run came, until there are `stop` values.
+#[inline]
+pub fn read_until(bytes: &[u8], values: &mut [u64], from: Read, stop: usize) -> Read
+    requires so_far { specs.HasRead bytes.now values.old from.count from.used }
+    requires room { (from.count ≤ stop) × (stop ≤ length values.old) }
+    ensures so_far { specs.HasRead bytes.now values.new result.count result.used }
+    ensures room { (length values.new ≡ length values.old) × (from.count ≤ result.count) × (result.count ≤ stop) }
+    ensures ends { result.count < stop → specs.Ends (drop result.used bytes.now) }
 {
-    let (mut count, mut used) = (0, 0);
-    'read: while count < values.len() {
+    let Read { mut count, mut used } = from;
+    'read: while count < stop {
         let Some((value, end)) = next(bytes, used) else { break };
         values[count] = value;
         count += 1;
         used = end;
     }
     Read { count, used }
+}
+
+pub fn read_varints(bytes: &[u8], values: &mut [u64]) -> Read
+    ensures { specs.ReadsAll bytes.now values.old values.new result.count result.used }
+{
+    let room = values.len();
+    read_until(bytes, values, Read { count: 0, used: 0 }, room)
 }
 
 /// Masks the bytes from `at` on.

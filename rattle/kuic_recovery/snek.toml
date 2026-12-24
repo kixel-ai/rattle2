@@ -15,6 +15,7 @@ deps = [
   "kuic_spaces",
   "kuic_paths",
   "kuic_seal",
+  "kuic_keys",
 ]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
@@ -32,10 +33,10 @@ exports = [
   "kuic_recovery::script::path_cases",
   "kuic_recovery::script::bandwidth_cases",
   "kuic_recovery::script::map_cases",
-  "kuic_recovery::script::seal_cases",
   "kuic_recovery::own::own_cases",
   "kuic_recovery::flow::sending",
   "kuic_recovery::flow::receiving",
+  "kuic_recovery::replay::replay",
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.
@@ -51,7 +52,6 @@ interpreted = [
   "kuic_recovery::script::path_cases",
   "kuic_recovery::script::bandwidth_cases",
   "kuic_recovery::script::map_cases",
-  "kuic_recovery::script::seal_cases",
   "kuic_recovery::own::own_cases",
 ]
 

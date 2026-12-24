@@ -1,0 +1,130 @@
+//! What opens packets, and which keys do.
+
+ghost { use Rattle.kuic_packet.specs as kuic_packet_specs };
+
+use kio::clock::Instant;
+use kuic_fields::PathId;
+use kuic_packet::{HeaderKey, Packet, PartialDecode};
+
+/// Opens the packets of one key of the peer. The contract is trusted, as no proof here covers a crypto provider.
+pub trait OpenKey {
+    /// How many bytes a packet has without its header and tag, or none if this key didn't seal it: of its path, its number, how long
+    /// its header is, and its bytes.
+    ghost opens: { Self → ℕ → ℕ → ℕ → List ℕ → Option ℕ };
+
+    /// Decrypts all after the header. If the packet isn't of this key, the payload may have any bytes after.
+    fn decrypt(&self, path: PathId, number: u64, packet: &mut [u8], header_len: usize) -> Option<usize>
+        requires { header_len ≤ length packet.old }
+        ensures { (length packet.new ≡ length packet.old) × (elim result [ Some it ↦ header_len + it ≤ length packet.old | None ↦ ⊤ ]) }
+        ensures opens { result ≡ opens self.now path.field-0 number header_len packet.old };
+
+    /// Whether a packet ends with this token, in a time that doesn't depend on the bytes.
+    fn ends_with(packet: &[u8], token: &[u8; 16]) -> bool;
+}
+
+/// A packet whose header is shown.
+#[derive(Copy, Clone)]
+pub struct Unprotected {
+    /// None if it doesn't decode, which a stateless reset may not.
+    pub packet: Option<Packet>,
+    pub stateless_reset: bool,
+}
+
+/// Shows the header of a packet in place, with the key that its level has. `None` if it's malformed.
+#[inline]
+pub fn show<H: HeaderKey, O: OpenKey>(partial: PartialDecode, packet: &mut [u8], key: Option<&H>, reset_token: Option<&[u8; 16]>) -> Option<Unprotected>
+    requires { length packet.old ≡ partial.len }
+    requires key { kuic_packet_specs.has_number partial.header ≡ true → key ≢ None }
+    ensures { length packet.new ≡ length packet.old }
+    ensures inside { elim result [ Some it ↦ elim it.packet [ Some read ↦ read.header_len ≤ length packet.new | None ↦ ⊤ ] | None ↦ ⊤ ] }
+{
+    // A reset has at least 5 bytes before the token.
+    let stateless_reset = match reset_token {
+        Some(token) => packet.len() >= 16 + 5 && O::ends_with(packet, token),
+        None => false,
+    };
+    match partial.finish(packet, key) {
+        Ok(packet) => Some(Unprotected { packet: Some(packet), stateless_reset }),
+        Err(_) => if stateless_reset { Some(Unprotected { packet: None, stateless_reset }) } else { None },
+    }
+}
+
+/// How a packet arrived.
+#[derive(Copy, Clone, Debug)]
+pub struct Arrival {
+    pub path: PathId,
+    /// The highest number that this path received in the packet's space, if any.
+    pub highest: Option<u64>,
+    /// Where this path began the key phase of now, if another path ended the one before.
+    pub phase_start: Option<u64>,
+    pub at: Instant,
+}
+
+/// A packet that was opened.
+#[derive(Copy, Clone, Debug)]
+pub struct Opened {
+    pub number: u64,
+    /// The bytes after the header, without the tag.
+    pub payload_len: usize,
+    /// It's a 1-RTT packet of the key phase that there was when it came.
+    pub is_current: bool,
+    /// It's the first that shows that the peer uses the keys of our update.
+    pub update_acked: bool,
+    /// The peer started a key phase with it, which we are in now too.
+    pub is_update: bool,
+}
+
+/// Why a packet isn't read.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum Refused {
+    /// There are no keys for it.
+    NoKeys,
+    /// It has no encryption.
+    Unprotected,
+    /// It isn't of the peer, or was changed on its way. This counts.
+    Forged,
+    /// So many were forged that the connection has to end, with AEAD_LIMIT_REACHED.
+    Exhausted,
+    /// The connection closes with PROTOCOL_VIOLATION, for reserved bits.
+    ReservedBits,
+    /// The connection closes with KEY_UPDATE_ERROR.
+    KeyUpdate,
+}
+
+/// The packet of the peer that ended a key phase.
+#[derive(Copy, Clone, Debug)]
+pub struct EndPacket {
+    pub path: PathId,
+    pub number: u64,
+    pub at: Instant,
+}
+
+/// Which keys may open a 1-RTT packet that isn't of the phase of now.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum OtherPhase {
+    Prev,
+    /// It starts the peer's next update.
+    Next,
+    /// It came on a path that had nothing in this phase, so its number doesn't say which (RFC 10069, section 2.5).
+    PrevThenNext,
+}
+
+/// `end` is of the keys before, if they are kept. `phase_start` is where the path began this phase, if another path ended the one
+/// before.
+#[inline]
+pub fn other_phase(end: Option<Option<EndPacket>>, path: PathId, number: u64, phase_start: Option<u64>) -> OtherPhase
+    ensures { result ≡ specs.other_phase end path number phase_start }
+{
+    // Without keys from before, no update of ours waits for an answer.
+    let Some(end) = end else { return OtherPhase::Next };
+    // The peer didn't answer our update, so it can't have made another.
+    let Some(end) = end else { return OtherPhase::Prev };
+    // Numbers order the packets of one path only.
+    if end.path.0 == path.0 {
+        return if number < end.number { OtherPhase::Prev } else { OtherPhase::Next };
+    }
+    match phase_start {
+        Some(start) => if number >= start { OtherPhase::Next } else { OtherPhase::Prev },
+        None => OtherPhase::PrevThenNext,
+    }
+}

@@ -1,0 +1,65 @@
+-- What a connection keeps true of its keys and its paths' numbers, and that every call here keeps it.
+from Prim.Native.Nat use suc, zero
+from Rattle.kuic_keys.specs.State use AllSealed, AnySealed, IsSealed, Keys, NoneNew, sent
+from Rattle.kuic_keys.types use phases-Mark as Mark
+from Rattle.kuic_packet.specs.Nonces use MaySeal, next
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_end, at_front
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], cond, drop, eqb, inl, inr, length, take, ℕ, ◌++◌, ◌+◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌^◌
+from native.List use get_elem?
+from std.Path use subst, sym, ◌∙◌
+
+-- For each key, a path's counter is at or above its next number. So the next number that the path takes is one that the key never
+-- sealed.
+abbrev pub Behind : {O : Type 0} → Keys O → (counter : SpaceId → ℕ → ℕ) → Type 0
+Behind keys counter = (space : SpaceId) (path : ℕ) → next (sent keys space) path ≤ counter space path
+
+-- Whatever isn't a seal keeps that, and so does a path that takes numbers.
+pub behind_kept : {O : Type 0} (old new : Keys O) (before after : SpaceId → ℕ → ℕ) → NoneNew old new
+    → ((space : SpaceId) (path : ℕ) → before space path ≤ after space path) → Behind old before → Behind new after
+behind_kept old new before after none grows behind space path =
+    omega only (none space path, grows space path, behind space path)
+
+-- The number that a path takes next is one that no key of that level sealed, if it fits.
+pub behind_fresh : {O : Type 0} (keys : Keys O) (counter : SpaceId → ℕ → ℕ) (space : SpaceId) (path number : ℕ) → Behind keys counter
+    → counter space path ≤ number → number < 2 ^ 62 → MaySeal (sent keys space) path number
+behind_fresh keys counter space path number behind above fits = (omega only (behind space path, above), fits)
+
+-- ---- The packets that a key sealed stay sealed
+
+pub sealed_grows : (sent more : List (ℕ × ℕ)) (path number : ℕ) → IsSealed sent path number → IsSealed (sent ++ more) path number
+sealed_grows sent more path number (i, is) = (i, at_front sent more i (at_bound sent i is) ∙ is)
+
+pub sealed_last : (sent : List (ℕ × ℕ)) (path number : ℕ) → IsSealed (sent ++ [ (path, number) ]) path number
+sealed_last sent path number = (length sent, at_end sent (path, number))
+
+pub all_grow : (sent more : List (ℕ × ℕ)) (marks : List Mark) → AllSealed sent marks → AllSealed (sent ++ more) marks
+all_grow sent more [] _ = tt
+all_grow sent more (it ∷ rest) (first, others) = (sealed_grows sent more it.path.field-0 it.number first, all_grow sent more rest others)
+
+pub any_grows : (sent more : List (ℕ × ℕ)) (mark : Option Mark) → AnySealed sent mark → AnySealed (sent ++ more) mark
+any_grows sent more None _ = tt
+any_grows sent more (Some it) is = sealed_grows sent more it.path.field-0 it.number is
+
+pub all_with : (sent : List (ℕ × ℕ)) (marks : List Mark) (it : Mark) → AllSealed sent marks → IsSealed sent it.path.field-0 it.number
+    → AllSealed sent (marks ++ [ it ])
+all_with sent [] it _ is = (is, tt)
+all_with sent (first ∷ rest) it (is_first, others) is = (is_first, all_with sent rest it others is)
+
+all_without_next : (sent : List (ℕ × ℕ)) (marks : List Mark) (i : ℕ) → AllSealed sent marks → AllSealed sent (take i marks ++ drop (suc i) marks)
+all_without_next sent [] zero _ = tt
+all_without_next sent [] (suc i) _ = tt
+all_without_next sent (first ∷ rest) zero (_, others) = others
+all_without_next sent (first ∷ rest) (suc i) (is, others) = (is, all_without_next sent rest i others)
+
+pub all_without : (sent : List (ℕ × ℕ)) (marks : List Mark) (i : ℕ) → AllSealed sent marks → AllSealed sent (take i marks ++ drop (i + 1) marks)
+all_without sent marks i all =
+    let next : suc i ≡ i + 1 = omega in
+    subst (λ (n : ℕ). AllSealed sent (take i marks ++ drop n marks)) next (all_without_next sent marks i all)
+
+pub all_at : (sent : List (ℕ × ℕ)) (marks : List Mark) (i : ℕ) (it : Mark) → get_elem? marks i ≡ Some it → AllSealed sent marks
+    → IsSealed sent it.path.field-0 it.number
+all_at sent [] i it found _ = absurd (grind only found)
+all_at sent (first ∷ rest) zero it found (is, _) = subst (AnySealed sent) found is
+all_at sent (first ∷ rest) (suc i) it found (_, others) = all_at sent rest i it found others

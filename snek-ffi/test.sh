@@ -13,9 +13,22 @@ mkdir -p .tmp
 out=$(mktemp -d "$PWD/.tmp/snek-ffi.XXXXXX")
 trap 'rm -rf "$out"' EXIT
 
+# Cargo puts a program and a library at one path, whatever their features, and planted.sh builds others at the same time.
+exec 9>.tmp/snek-ffi.lock
+flock 9
 rattle/snek.sh test --target asan -- build --lib --message-format=json-render-diagnostics -p ffi-replay "$@" >"$out/built.json"
 library=$(jq -ers '[.[] | select(.reason == "compiler-artifact" and .target.name == "ffi_replay") | .filenames[] | select(test("\\.(so|dylib)$"))] | last' "$out/built.json")
-# Its build script put the headers there.
+cp "$library" "$out/"
+library=$out/$(basename "$library")
+# What writes the replays has the same mistakes as the library, and none of its other features.
+planted=()
+[[ " $* " != *planted* ]] || planted=(--features planted)
+cargo build -q -p snek-ffi --example replay "${planted[@]}" --message-format=json-render-diagnostics >"$out/writer.json"
+writer=$(jq -ers '[.[] | select(.reason == "compiler-artifact" and .executable) | .executable] | last' "$out/writer.json")
+cp "$writer" "$out/writer"
+writer=$out/writer
+flock -u 9
+# The library's build script put the headers there.
 headers=$(jq -ers '[.[] | select(.reason == "build-script-executed" and (.package_id | contains("ffi-replay"))) | .out_dir] | last' "$out/built.json")
 crates=(boundary moq_wire slab)
 includes=()
@@ -68,11 +81,6 @@ messages() {
 	"$out/messages"
 }
 
-# What writes the replays has the same mistakes as the library, and none of its other features.
-planted=()
-[[ " $* " != *planted* ]] || planted=(--features planted)
-cargo build -q -p snek-ffi --example replay "${planted[@]}" --message-format=json-render-diagnostics >"$out/built.json"
-writer=$(jq -ers '[.[] | select(.reason == "compiler-artifact" and .executable) | .executable] | last' "$out/built.json")
 jobs=()
 for it in ${PROGRAMS:-"${crates[@]}" handles messages}; do
 	case $it in handles | messages) "$it" & ;; *) replay "$it" & ;; esac

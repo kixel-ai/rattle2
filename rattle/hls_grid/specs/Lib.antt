@@ -440,3 +440,50 @@ waiting (Some group) = [ group.start ]
 
 abbrev pub held : State → List ℕ
 held it = collected it.newest ++ waiting it.pending
+
+-- ---- Two edges
+
+-- The least time that the next group may start at.
+abbrev pub soon : (time : ℕ) → Event → ℕ
+soon _ (Arrives _ group) = group.pts + 1
+soon time (Reaches at) = max time at
+soon time (Declares at) = max time at
+soon time (Ends at) = max time at
+soon time (Stops at) = max time at
+soon time Breaks = time
+soon time (Finishes _ _) = time
+
+abbrev pub Comes : (time : ℕ) → Event → Type 0
+Comes time (Arrives is_back group) = (is_back ≡ false) × (time ≤ group.pts)
+Comes _ (Ends at) = at ≤ early
+Comes _ _ = ⊤
+
+-- Each group starts after the one before it, and none before the frames and the end of that one. Nothing comes after the end.
+abbrev pub Rising : (time : ℕ) → List Event → Type 0
+Rising _ [] = ⊤
+Rising _ (Finishes _ _ ∷ events) = events ≡ []
+Rising time (event ∷ events) = Comes time event × Rising (soon time event) events
+
+-- What an edge lists of its grid's slots: all from the first segment on of which it knows that it has each group.
+abbrev pub from_whole : List Slot → List Slot
+from_whole [] = []
+from_whole (Media it ∷ slots) = cond it.is_whole (Media it ∷ slots) (from_whole slots)
+from_whole (Gap _ _ _ ∷ slots) = from_whole slots
+from_whole (Reset ∷ slots) = from_whole slots
+
+abbrev pub EndsWith : (all tail : List Slot) → Type 0
+EndsWith all tail = (front : List Slot) × (all ≡ front ++ tail)
+
+-- ---- Durations
+
+-- No slot is longer than two segments.
+abbrev pub AreShort : (length : ℕ) → List Slot → Type 0
+AreShort _ [] = ⊤
+AreShort length (Media it ∷ slots) = (it.end ≤ it.start + 2 * length) × AreShort length slots
+AreShort length (Gap _ start end ∷ slots) = (end ≤ start + 2 * length) × AreShort length slots
+AreShort length (Reset ∷ slots) = AreShort length slots
+
+abbrev pub IsLive : List Event → Type 0
+IsLive [] = ⊤
+IsLive (Finishes _ _ ∷ _) = ⊥
+IsLive (_ ∷ events) = IsLive events

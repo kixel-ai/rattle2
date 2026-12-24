@@ -120,11 +120,11 @@ later-behind : (length : ℕ) (newest : Newest) (time later : ℕ) → time ≤ 
 later-behind length newest time later le behind pts end le' = behind pts end (omega (le, le'))
 
 -- A line that an early time has passed is exact, so whatever comes later is in a later segment.
-past-line : (length segment at : ℕ) → at ≤ early → line length segment ≤ at → segment * length ≤ at
+pub past-line : (length segment at : ℕ) → at ≤ early → line length segment ≤ at → segment * length ≤ at
 unfolding rounded
 past-line length segment at soon past = grind (soon, past)
 
-next-segment : (length segment at pts end : ℕ) → 1 ≤ length → segment * length ≤ at → at ≤ pts
+pub next-segment : (length segment at pts end : ℕ) → 1 ≤ length → segment * length ≤ at → at ≤ pts
     → segment ≤ number length pts end
 next-segment length segment at pts end some past le = elim (dec_le segment (pts / length)) [
   | yes there ↦ omega there

@@ -111,6 +111,8 @@ paths = [
   "rattle/native_ffi/native_ffi.verdict.axioms",
   "rust-toolchain.toml",
 ]
+# It tries what the kernel does with UDP, and the code that rind chooses for the CPU, and each host has its own.
+cache = false
 run = """
 cargo test -p rattle-native
 cargo test --release -p rattle-native

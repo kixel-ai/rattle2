@@ -7,7 +7,7 @@
 //!
 //! There are registers on x86-64, with SSE2 or AVX2, on 64-bit ARM with NEON, and on wasm32 with `simd128`. Each function
 //! takes the [`Set`] to use. A build has the one of the compiler's `target-feature`s, [`BUILD`]. One for any x86-64 also has
-//! [`Avx2`], for which `mir2rs` writes a second copy of some functions, and [`pick`] takes that if the CPU can run it.
+//! [`Avx2`], for which `mir2rs` writes a second copy of some functions, and `choice` says whether the CPU can run that.
 //! `--cfg mir2rs_scalar` leaves only the loops.
 
 use Kind::*;
@@ -1619,38 +1619,7 @@ fn bits_in<R: Register, T: Lane, const N: usize>(lanes: &[T; N]) -> Option<u64> 
 
 // ---- Two sets in one build
 
-/// Calls a function of the module `mir`, in its copy for AVX2 if the CPU has all that this was compiled for. It is `unsafe`
-/// as that function is.
-#[cfg(all(
-    target_arch = "x86_64",
-    target_feature = "sse2",
-    not(target_feature = "avx2"),
-    not(mir2rs_scalar)
-))]
-macro_rules! pick {
-    ($function:ident($($argument:expr),*)) => {
-        // SAFETY: the copy asks the same of its caller, and that the CPU has AVX2 and FMA, as it does here.
-        if $crate::simd::choice::has_avx2() {
-            $crate::mir::avx2::$function($($argument),*)
-        } else {
-            $crate::mir::$function($($argument),*)
-        }
-    };
-}
-#[cfg(not(all(
-    target_arch = "x86_64",
-    target_feature = "sse2",
-    not(target_feature = "avx2"),
-    not(mir2rs_scalar)
-)))]
-macro_rules! pick {
-    ($function:ident($($argument:expr),*)) => {
-        $crate::mir::$function($($argument),*)
-    };
-}
-pub(crate) use pick;
-
-/// Which set [`pick`] takes.
+/// Which of both a call takes.
 #[cfg(all(
     target_arch = "x86_64",
     target_feature = "sse2",
@@ -1686,9 +1655,27 @@ pub mod choice {
         has_both
     }
 
-    /// Has this crate run only the build's own set, or again what the CPU has. Says whether it runs the copies for AVX2.
-    pub fn allow_avx2(is_allowed: bool) -> bool {
+    pub fn allow(is_allowed: bool) -> bool {
         CHOSEN.store(if is_allowed { UNKNOWN } else { BUILD }, Relaxed);
         has_avx2()
     }
+}
+
+/// Has this crate run only the build's own set, or again what the CPU has, for the tests to run both. Says whether it runs
+/// the copies for AVX2.
+pub fn allow_avx2(is_allowed: bool) -> bool {
+    #[cfg(all(
+        target_arch = "x86_64",
+        target_feature = "sse2",
+        not(target_feature = "avx2"),
+        not(mir2rs_scalar)
+    ))]
+    return choice::allow(is_allowed);
+    #[cfg(not(all(
+        target_arch = "x86_64",
+        target_feature = "sse2",
+        not(target_feature = "avx2"),
+        not(mir2rs_scalar)
+    )))]
+    return false;
 }

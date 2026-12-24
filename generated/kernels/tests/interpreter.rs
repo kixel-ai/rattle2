@@ -12,13 +12,15 @@ mod cases;
 fn compare(run: fn(&[u8]) -> u64, answers: &str) {
     let cases = include_str!("../../../rattle/kernels/mir/cases.txt");
     assert_eq!(cases.lines().count(), answers.lines().count());
-    for (case, expected) in cases.lines().zip(answers.lines()) {
-        // In a block of its own, so that a sanitizer sees a read past the end.
-        let bytes: Box<[u8]> = (0..case.len() / 2)
-            .map(|it| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).expect("hexadecimal"))
-            .collect();
-        assert_eq!(run(&bytes).to_string(), expected, "{case}");
-    }
+    record::each_set(kernels::allow_avx2, || {
+        for (case, expected) in cases.lines().zip(answers.lines()) {
+            // In a block of its own, so that a sanitizer sees a read past the end.
+            let bytes: Box<[u8]> = (0..case.len() / 2)
+                .map(|it| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).expect("hexadecimal"))
+                .collect();
+            assert_eq!(run(&bytes).to_string(), expected, "{case}");
+        }
+    });
 }
 
 #[test]

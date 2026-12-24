@@ -118,6 +118,7 @@ dependencies = [
 name = "boundary"
 version = "0.0.0"
 dependencies = [
+ "boundary",
  "mir2rs",
  "record",
  "stand-ins",
@@ -456,6 +457,7 @@ dependencies = [
 name = "h264_transform"
 version = "0.0.0"
 dependencies = [
+ "h264_transform",
  "mir2rs",
  "record",
  "swole",
@@ -572,9 +574,11 @@ dependencies = [
 name = "kernels"
 version = "0.0.0"
 dependencies = [
+ "kernels",
  "memchr",
  "mir2rs",
  "moq_mux_core",
+ "record",
  "swole",
 ]
 
@@ -761,7 +765,9 @@ dependencies = [
 name = "loudness"
 version = "0.0.0"
 dependencies = [
+ "loudness",
  "mir2rs",
+ "record",
  "swole",
 ]
 
@@ -2142,6 +2148,7 @@ dependencies = [
  "mir2rs",
  "record",
  "swole",
+ "wire_simd",
 ]
 
 [[package]]

@@ -147,6 +147,9 @@ impl Tester<'_> {
         if let Some(it) = target.emulator {
             command.arg(program).env("RATTLE2_EMULATOR", it);
         }
+        if let Some(it) = target.cpu {
+            command.env("QEMU_CPU", it);
+        }
         command
             .args(arguments)
             .env("CARGO_MANIFEST_DIR", &folder)

@@ -129,6 +129,8 @@ pub struct Request<'t> {
     /// What only unsafe Rust can.
     pub entries: &'t [String],
     pub goal: Goal,
+    /// Whether to compile what reaches a vector for AVX2 and FMA too, and to pick as the program runs.
+    pub avx2: bool,
 }
 
 /// The safe functions, and the module `mir` that they call.
@@ -194,7 +196,7 @@ pub fn emit(types: &mut Types, request: &Request) -> Result<Output> {
         if tables.len() == before {
             let mut folded = fold::fold(items)?;
             return Ok(Output {
-                library: folded.library(&library)?,
+                library: folded.library(&library, request.avx2)?,
                 mir: format!("{check}{}", folded.items),
                 map: folded.map.after(check.lines().count()),
                 api,

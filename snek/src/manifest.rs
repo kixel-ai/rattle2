@@ -40,6 +40,9 @@ pub enum Runner {
     Armv7,
     /// Each set of vector registers.
     Simd,
+    /// Emulated CPUs that lack what `avx2` picks, for each crate that has that.
+    #[serde(skip)]
+    Avx2,
 }
 
 /// The `snek.toml` at the root.
@@ -173,6 +176,9 @@ pub struct Rs {
     /// The Rust module that takes the place of a crate that only the proof needs.
     #[serde(default)]
     pub stand_ins: BTreeMap<String, String>,
+    /// Whether each export that reaches a vector is compiled a second time for AVX2 and FMA. A program picks one as it runs.
+    #[serde(default)]
+    pub avx2: bool,
     /// Where it is tested, if not in the places that the root's file has.
     pub targets: Option<Vec<Runner>>,
     /// The packages by hand around it, and where each is tested.
@@ -724,11 +730,14 @@ impl Manifest {
         let mut found = Vec::new();
         for (package, folder) in self.programs() {
             let Some(rs) = self.rs(folder) else { continue };
-            let is_tested = rs
-                .targets
-                .as_ref()
-                .unwrap_or(&self.root.targets)
-                .contains(&runner);
+            let is_tested = match runner {
+                Runner::Avx2 => rs.avx2,
+                _ => rs
+                    .targets
+                    .as_ref()
+                    .unwrap_or(&self.root.targets)
+                    .contains(&runner),
+            };
             found.extend(is_tested.then_some(package));
             let wrappers = rs.wrappers.iter();
             let chosen = wrappers.filter(|it| it.1.contains(&runner) || (is_build && is_tested));

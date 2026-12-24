@@ -6,6 +6,7 @@ mod calls;
 
 pub use calls::{Log, Show};
 pub use marks::partial;
+use std::sync::{Mutex, PoisonError};
 
 /// Panics on the first call that isn't as it was recorded.
 #[track_caller]
@@ -14,4 +15,37 @@ pub fn assert_same(calls: &str, recorded: &str) {
         assert_eq!(call, expected);
     }
     assert_eq!(calls.lines().count(), recorded.lines().count());
+}
+
+/// Runs the test with each set of vector registers that the build has and this CPU can run, by the crate's own `allow_avx2`.
+/// Its tests share that, so only one at a time does this.
+#[track_caller]
+pub fn each_set(allow_avx2: fn(bool) -> bool, test: impl Fn()) {
+    static ONE: Mutex<()> = Mutex::new(());
+    // Another test that failed leaves nothing half done, as each sets it again.
+    let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+    let has_avx2 = allow_avx2(true);
+    assert_eq!(has_avx2, expects_avx2(), "it picks another set");
+    if has_avx2 {
+        test();
+        assert!(!allow_avx2(false), "it can't pick the build's own set");
+    }
+    test();
+    allow_avx2(true);
+}
+
+/// Whether a build has two sets, and this CPU has AVX2 and FMA.
+fn expects_avx2() -> bool {
+    #[cfg(all(
+        target_arch = "x86_64",
+        not(target_feature = "avx2"),
+        not(mir2rs_scalar)
+    ))]
+    return std::is_x86_feature_detected!("avx2") && std::is_x86_feature_detected!("fma");
+    #[cfg(not(all(
+        target_arch = "x86_64",
+        not(target_feature = "avx2"),
+        not(mir2rs_scalar)
+    )))]
+    return false;
 }

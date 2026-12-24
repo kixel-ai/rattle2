@@ -97,10 +97,52 @@ struct Function {
 
 /// What every function of the second copy has, or a caller into which it is inlined.
 const AVX2: &str = "#[target_feature(enable = \"avx2,fma\")]\n";
+/// All that every x86-64 has.
+#[cfg(feature = "planted")]
+const NOTHING: &str = "#[target_feature(enable = \"sse2\")]\n";
 pub const INLINE_ALWAYS: &str = "#[inline(always)]\n";
 
 /// The build for which there are two sets, as in `simd.rs`.
-const TWO_SETS: &str = "#[cfg(all(target_arch = \"x86_64\", target_feature = \"sse2\", not(target_feature = \"avx2\"), not(mir2rs_scalar)))]\n";
+macro_rules! two_sets {
+    () => {
+        r#"all(target_arch = "x86_64", target_feature = "sse2", not(target_feature = "avx2"), not(mir2rs_scalar))"#
+    };
+}
+
+/// By which the library calls a function that has a copy, and the start of the module with the copies.
+const PICK: &str = concat!(
+    "\
+/// Calls a function, or its copy for AVX2 and FMA if there is one and the CPU has both. It asks the same of its caller as the
+/// function does.
+#[cfg(",
+    two_sets!(),
+    ")]
+macro_rules! pick {
+    ($function:ident($($argument:expr),*)) => {
+        // The copy also asks that the CPU has both.
+        if $crate::simd::choice::has_avx2() { $crate::mir::avx2::$function($($argument),*) } else { $crate::mir::$function($($argument),*) }
+    };
+}
+#[cfg(not(",
+    two_sets!(),
+    "))]
+macro_rules! pick {
+    ($function:ident($($argument:expr),*)) => { $crate::mir::$function($($argument),*) };
+}
+pub(crate) use pick;
+
+/// What reaches a vector, once more, with all that it calls. Only a CPU with AVX2 and FMA can run it.
+#[cfg(",
+    two_sets!(),
+    ")]
+pub mod avx2 {
+use super::*;
+
+// SAFETY: only the functions here use it, which nobody may call where the CPU lacks AVX2.
+const SET: simd::Avx2 = unsafe { simd::Avx2::new() };
+
+"
+);
 
 /// The text between the names, and the names.
 fn split(text: &str) -> (Vec<&str>, Vec<&str>) {
@@ -253,9 +295,11 @@ pub fn fold(mut items: Vec<Item>) -> Result<Folded> {
 }
 
 impl Folded {
-    /// The text of the library with the names that are left. Of each function that it calls and that reaches a vector, the
-    /// items get a second copy for AVX2 and FMA, with all that it calls there.
-    pub fn library(&mut self, text: &str) -> Result<String> {
+    /// The text of the library with the names that are left.
+    ///
+    /// With `avx2`, each function that it calls and that reaches a vector gets a second copy for AVX2 and FMA in the items, with
+    /// all that it calls. If both copies shared what reaches no vector, LLVM would inline less of it into either.
+    pub fn library(&mut self, text: &str, avx2: bool) -> Result<String> {
         let (mut out, mut entries) = (String::new(), BTreeSet::new());
         let mut parts = text.split(CALL);
         out += parts.next().unwrap_or_default();
@@ -263,55 +307,48 @@ impl Folded {
             (parts.next(), parts.next(), parts.next())
         {
             let new = self.text(name)?;
-            if self
-                .functions
-                .get(&new)
-                .is_some_and(|it| it.reaches_vectors)
-            {
-                out += &format!("simd::pick!({name}({arguments}))");
+            if avx2 && self.functions[&new].reaches_vectors {
+                out += &format!("mir::pick!({name}({arguments}))");
                 entries.insert(new);
             } else {
                 out += &format!("mir::{name}({arguments})");
             }
             out += rest;
         }
-        self.copy_for_avx2(entries);
+        if avx2 {
+            self.copy_for_avx2(entries)?;
+        }
         self.text(&out)
     }
 
-    fn copy_for_avx2(&mut self, entries: BTreeSet<String>) {
+    fn copy_for_avx2(&mut self, entries: BTreeSet<String>) -> Result<()> {
         if entries.is_empty() {
-            return;
+            return Err(
+                "no export that could use AVX2 or FMA, so `avx2 = true` does nothing".into(),
+            );
         }
         let mut chosen = entries.clone();
         let mut left: Vec<String> = entries.iter().cloned().collect();
         while let Some(it) = left.pop() {
             for other in &self.functions[&it].others {
-                if self
-                    .functions
-                    .get(other)
-                    .is_some_and(|it| ALL || it.reaches_vectors)
-                    && chosen.insert(other.clone())
-                {
+                // The others are types, of which both copies have the same.
+                if self.functions.contains_key(other) && chosen.insert(other.clone()) {
                     left.push(other.clone());
                 }
             }
         }
-        self.items += "/// What reaches a vector, once more, and what doesn't is the same. Only a CPU with AVX2 and FMA can run these.\n";
-        self.items += TWO_SETS;
-        self.items += "pub mod avx2 {\nuse super::*;\n\n\
-            // SAFETY: only the functions here use it, which nobody may call where the CPU lacks AVX2.\n\
-            const SET: simd::Avx2 = unsafe { simd::Avx2::new() };\n\n";
+        self.items += PICK;
         let mut line = self.items.lines().count() + 1;
         for name in &chosen {
             let Function { text, of, docs, .. } = &self.functions[name];
             // rustc takes no `inline(always)` beside a `target_feature`. A function with it is compiled as a part of its
             // callers, which have the features. Only what the library calls is compiled by itself.
+            let features = plant!(AVX2, "set-feature" => NOTHING);
             let plain = text.strip_prefix(INLINE_ALWAYS);
             let (attributes, text) = match plain {
-                Some(it) if entries.contains(name) => (AVX2.to_owned(), it),
-                Some(it) => (INLINE_ALWAYS.to_owned(), it),
-                None => (AVX2.to_owned(), text.as_str()),
+                Some(it) if entries.contains(name) => (features, it),
+                Some(it) => (INLINE_ALWAYS, it),
+                None => (features, text.as_str()),
             };
             // How many lines are before the function's own, as `statements` counts them.
             let start = docs.lines().count() + 1 - usize::from(plain.is_some());
@@ -323,6 +360,7 @@ impl Folded {
             self.items += &text;
         }
         self.items += "}\n";
+        Ok(())
     }
 
     /// The text with the names that are left.
@@ -340,5 +378,3 @@ impl Folded {
         Ok(out)
     }
 }
-
-const ALL: bool = true;

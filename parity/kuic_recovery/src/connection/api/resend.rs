@@ -135,10 +135,7 @@ impl Queue {
         log: &mut Vec<u64>,
     ) {
         let cids = first..first + count;
-        let retired = self
-            .space
-            .pending
-            .retire_cids(path::Id(path), cids, paths);
+        let retired = self.space.pending.retire_cids(path::Id(path), cids, paths);
         note_flag(log, retired.is_ok());
         log.push(self.space.pending.retire_room(paths));
     }

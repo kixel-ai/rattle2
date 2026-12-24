@@ -34,10 +34,7 @@ impl Frequency {
         parameters.max_ack_delay = var(peer);
         parameters.min_ack_delay = Some(var(least * 1000));
         Self {
-            state: AckFrequencyState::new(
-                Duration::from_millis(peer),
-                Duration::from_millis(own),
-            ),
+            state: AckFrequencyState::new(Duration::from_millis(peer), Duration::from_millis(own)),
             peer: parameters,
             config,
         }

@@ -4,9 +4,7 @@ use super::super::CongestionLimit;
 use super::super::lost_packets::LostPacket;
 use super::super::paths::{Challenge, Path, PathData, Report, same_local};
 use super::super::route::Many;
-use super::super::spaces::{
-    PacketNumberFilter, Retransmits, SentPacket, Spaces, ThinRetransmits,
-};
+use super::super::spaces::{PacketNumberFilter, Retransmits, SentPacket, Spaces, ThinRetransmits};
 use super::super::streams::StreamsState;
 use super::super::timer::PathTimer;
 use super::clock::path_timer;
@@ -186,18 +184,18 @@ impl Trail {
         };
         self.path.remove_in_flight(&packet);
         let data = &self.path.data;
-        let (window, in_flight) = self
-            .path
-            .prev
-            .as_deref()
-            .map_or((0, 0), |(_, prev, _)| {
-                (prev.congestion.window(), prev.in_flight.bytes)
-            });
+        let (window, in_flight) = self.path.prev.as_deref().map_or((0, 0), |(_, prev, _)| {
+            (prev.congestion.window(), prev.in_flight.bytes)
+        });
         let window = data.congestion.window().saturating_add(window);
         let in_flight = data.in_flight.bytes.saturating_add(in_flight);
         let is_here = packet.path_generation == data.generation();
         let answered = packet.congestion.is_some() && is_here && data.challenge.is_none();
-        self.requeue(packet.retransmits, packet.bandwidth_probe, &packet.stream_frames);
+        self.requeue(
+            packet.retransmits,
+            packet.bandwidth_probe,
+            &packet.stream_frames,
+        );
         let lost = &mut self.path.spaces[space].lost_packets;
         let mut forgotten = 0;
         lost.make_room(instant(now), window, in_flight, |_| forgotten += 1);
@@ -258,11 +256,7 @@ impl Trail {
         if prev.challenge.is_none() {
             let first = prev.first_packet;
             prev.challenge = Some(Challenge::new(token ^ 1));
-            self.path.prev = Some(Box::new((
-                ConnectionId::new(&[1; 4]),
-                prev,
-                local_before,
-            )));
+            self.path.prev = Some(Box::new((ConnectionId::new(&[1; 4]), prev, local_before)));
             self.give_up(..first);
         } else {
             let kept = self.path.prev.is_some();
@@ -294,7 +288,11 @@ impl Trail {
     fn give_up(&mut self, range: impl RangeBounds<u64>) {
         for (_, packet) in self.path.spaces.data.sent_packets.take_range(range) {
             self.path.spaces.data.ecn_prior_forgotten += u64::from(packet.ecn);
-            self.requeue(packet.retransmits, packet.bandwidth_probe, &packet.stream_frames);
+            self.requeue(
+                packet.retransmits,
+                packet.bandwidth_probe,
+                &packet.stream_frames,
+            );
         }
     }
 

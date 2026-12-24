@@ -158,11 +158,7 @@ impl Numbers {
     pub(crate) fn remove(&mut self, id: u32, log: &mut Vec<u64>) {
         // `kuic` asserts that it isn't the last.
         let is_last = self.0.len() == 1 && self.0.lowest() == Id(id);
-        let value = if is_last {
-            None
-        } else {
-            self.0.remove(Id(id))
-        };
+        let value = if is_last { None } else { self.0.remove(Id(id)) };
         note_some(log, value);
     }
 

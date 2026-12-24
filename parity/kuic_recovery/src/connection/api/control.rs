@@ -2,7 +2,9 @@
 
 use super::super::paths::PathData;
 use super::resend::address;
-use crate::congestion::{Ack, Ce, Controller, Delivery, Factory, Init, Loss, Metrics, Packet, Sent};
+use crate::congestion::{
+    Ack, Ce, Controller, Delivery, Factory, Init, Loss, Metrics, Packet, Sent,
+};
 use crate::{Instant, instant, transport};
 use std::sync::Arc;
 

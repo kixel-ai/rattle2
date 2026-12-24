@@ -26,7 +26,8 @@ if [ "${1:-}" = --write ]; then
 	sed -E 's/^(---|\+\+\+) ([^\t]+)\t.*/\1 \2/; /^diff /d' "$work/all.patch" >rattle/zlib/changes.patch
 	exit
 fi
-patch --quiet --directory "$work/a" --strip 1 <rattle/zlib/changes.patch
+# A deleted file is an empty one in a patch without times.
+patch --quiet --remove-empty-files --directory "$work/a" --strip 1 <rattle/zlib/changes.patch
 diff -r "$work/a" "$work/b" || {
 	echo "rattle/zlib has changes that its changes.patch hasn't: rattle/zlib/check.sh --write" >&2
 	exit 1

@@ -1,5 +1,5 @@
-//! What Rust keeps of moq-net's model: the DEFLATE codec, whose every step [`moq_model`] checks, and the random numbers that
-//! keep a peer from choosing keys that collide.
+//! What safe Rust gets of moq-net's model: the DEFLATE codec of [`flate`](::flate), and the random numbers that keep a peer
+//! from choosing keys that collide.
 //!
 //! ```
 //! use rattle_model::{Decoder, Encoder};
@@ -12,8 +12,8 @@
 //! # Ok::<(), rattle_model::Error>(())
 //! ```
 //!
-//! Rattle proved the MIR that decides where the codec may write, how long a frame gets and when it is whole. The codec,
-//! this crate and the translation of that MIR to Rust are only tested.
+//! Rattle proved of the codec's MIR that a frame comes back as it was, what an answer or an error says of its bytes, and how
+//! much a frame may allocate. This crate and the translation of that MIR to Rust are only tested.
 
 #![forbid(unsafe_code)]
 #![deny(
@@ -28,7 +28,7 @@ mod error;
 mod flate;
 mod peer;
 
+pub use self::flate::{Decoder, Encoder};
 pub use error::Error;
-pub use flate::{Decoder, Encoder};
 pub use moq_model::bound;
 pub use peer::PeerMap;

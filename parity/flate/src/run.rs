@@ -87,8 +87,9 @@ pub fn inflate(by: By, frames: &[Frame], times: usize) -> usize {
                     }
                     codec.reset();
                 }
-                let frame = codec.frame(&it.sent, it.plain.len()).expect("a frame");
-                total += black_box(frame).len();
+                let mut segments = codec.frame(&it.sent, it.plain.len()).expect("a frame");
+                let segments = std::iter::from_fn(|| segments.next());
+                total += segments.map(|it| black_box(it).len()).sum::<usize>();
             }
         }
         By::ZlibRs | By::ZlibRsNew => {

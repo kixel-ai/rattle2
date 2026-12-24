@@ -180,7 +180,7 @@ flate-impl-Output-append-invariant_of-self known =
           short = omega (made.1, invariant.short, known.with_room-part.ensures.bounded, known.replace-old.ensures.value, known.requires.within,
             known.len.ensures.value, known.min-most.ensures.value, way.if-end-eq1048576.is, ap (λ (l : List (Option ℕ)). length l) known.replace-old.ensures.value);
           fits = omega (written-is, known.requires.fits, known.len.ensures.value);
-          bounded = omega (made.1, invariant.bounded, known.with_room-part.ensures.bounded,
+          bounded = omega (made.1, invariant.bounded, known.with_room-part.ensures.bounded, known.len-2.ensures.value,
             ap (λ (l : List (Option ℕ)). length l) known.replace-old.ensures.value);
         })
     ]

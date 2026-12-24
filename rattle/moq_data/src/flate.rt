@@ -92,9 +92,10 @@ impl Output {
         let (from, end) = (self.filled, self.filled + bytes.len());
         let old = std::mem::replace(&mut self.part, Slots::new());
         self.filled = 0;
+        let before = self.sealed.len() * SEGMENT;
         // More than the frame can still use would stay with it.
-        let most = (self.size - self.sealed.len() * SEGMENT).min(SEGMENT);
-        let mut part = with_room(old, from, end, most);
+        let most = (self.size - before).min(SEGMENT);
+        let mut part = with_room(old, from, end, before, most);
         copy_from(&mut part.as_mut_slice()[from..end], bytes);
         if end == SEGMENT {
             self.sealed.push(part.into_vec(end));
@@ -125,20 +126,21 @@ impl Output {
     }
 }
 
-/// The same bytes, with room for `end`. If it has to grow, it doubles, so a byte moves about once.
-fn with_room(mut part: Slots<u8>, filled: usize, end: usize, most: usize) -> Slots<u8>
+/// The same bytes, with room for `end`. If it has to grow, it doubles, or takes as much as the segments `before` it have, so
+/// only the first one moves.
+fn with_room(mut part: Slots<u8>, filled: usize, end: usize, before: usize, most: usize) -> Slots<u8>
     requires within { filled ≤ length part }
     requires more { filled ≤ end }
     requires fits { end ≤ most }
     requires small { most ≤ types.flate-SEGMENT }
     ensures same { take filled result ≡ take filled part }
     ensures room { end ≤ length result }
-    ensures bounded { length result ≤ max (length part) (min (2 * end) most) }
+    ensures bounded { length result ≤ max (length part) (min (max before (2 * end)) most) }
 {
     if end <= part.capacity() {
         return part;
     }
-    let mut more = Slots::with_capacity((2 * part.capacity()).max(end).min(most));
+    let mut more = Slots::with_capacity((2 * part.capacity()).max(end).max(before).min(most));
     move_from(&mut more.as_mut_slice()[..filled], &mut part.as_mut_slice()[..filled]);
     more
 }

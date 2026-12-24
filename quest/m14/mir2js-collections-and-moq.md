@@ -27,9 +27,14 @@ Not in scope: publishing, and replacing a package of `moq`.
 **Measure**
 
 - For each crate: the gzipped size when a bundler takes all of it and when it takes one function, beside `moq/js`.
+- `moq_wire` has one `read` for all 29 messages of moq-lite, and a bundler can't drop an arm of a `match`. Measure `read` alone against the messages that a player needs. Only if that matters, export a function for each kind from Rattle too.
 - Speed in V8 on Node and in Chromium, with the WebAssembly of `snek rs` in a table of its own.
 - Say for each crate whether it could replace `moq`'s JavaScript, and if not, what stands in the way.
 - The README says what is proven, which is Rattle's MIR alone, and what is tested: `mir2js`, its runtime and V8.
+
+## Closes
+
+- [moq_wire: one read and write for all messages can't be tree-shaken](https://github.com/kixel-ai/rattle2/issues/173)
 
 ## Required
 

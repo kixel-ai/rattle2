@@ -102,7 +102,7 @@ paths = [
 after = ["mir"]
 run = "cargo clippy --workspace --all-targets -- -D warnings"
 
-# The crates that no generated one is below, with `native`. `TOOLS` in mir2rs/tests/gate.py names them, and `crates` tests all others.
+# The crates that no generated one is below, with `native`. `TOOLS` in snek/src/testing/targets.rs names them, and `crates` tests all others.
 [tests.tools]
 tier = "gate"
 paths = [
@@ -168,13 +168,7 @@ cargo test -p rattle-native
 cargo test --release -p rattle-native
 """
 
-# That a pass of gate.py counts for the right crates, targets and checkouts.
-[tests.passes]
-tier = "gate"
-paths = ["mir2rs/tests/*.py"]
-run = "python3 mir2rs/tests/test_gate.py"
-
-# The generated crates and those that use them, on each target that gate.py lists. It skips each crate that passed before
+# The generated crates and those that use them, on each target that `snek` has. It skips each crate that passed before
 # with the same Rust, so what a change reaches here is found crate by crate.
 [tests.crates]
 tier = "gate"
@@ -208,7 +202,7 @@ paths = [
   "worker/**",
 ]
 after = ["mir"]
-run = "mir2rs/tests/gate.py"
+run = "rattle/snek.sh test"
 
 # That the tests above would see a mistake in the translator. It skips what was seen before in the same way.
 [tests.planted]

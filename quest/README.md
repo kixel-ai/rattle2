@@ -27,7 +27,7 @@ Non-goals: readable generated Rust, a source-text `rt2rs` translator, adding lan
 - **m14** adds `snek js`, which turns Rattle's MIR into plain TypeScript without WebAssembly, compiles MoQ's proven cores with it, and then removes rust2 from this repository.
 - **m15** investigates every low-level and non-advertised Rattle feature (lock-free atomics and `KeyedOnce`/`SetOnce`/`TakeOnce`, `specs/Allows.antt` OOM-abort freedom and allocators, `promise`/`Condvar::listen`/`Scope::defer`/thread-locals, pinning and linear `Future`s with `canceled` clauses, verified x86-64 `asm fn` and `*_faithful`/`*_nearest`/bulk primitives, verified Linux syscalls including Landlock/vectored IO/`Signals`/`Logged` FS/DNS, and `#[dialect(Rust)]`/macro contracts/proof modularity/PGO+LTO) to find where `moq`, `moq.pro` and `kodecs` benefit from them.
 - **m16** runs selected moonshots: [linear QUIC packet sealing keys](/README.md#the-key-that-seals) preventing nonce reuse (done), [streaming verified DEFLATE](/README.md#deflate) extending Rattle's `examples/zlib` with sync flush (done), and a native x86-64 QUIC relay combining `kuic`, `moq_track`, `moq_route`, `moq_auth`, `native_ffi`, Landlock and OOM-abort freedom.
-- **m17** holds deferred compiler experiments (`mir2wasm` soundness and `mir2llvm` spike) behind active ports, feature investigations and moonshots. Neither ships anything.
+- **m17** holds deferred compiler experiments (`mir2wasm` soundness and `mir2llvm` spike) behind active ports, feature investigations and moonshots. Neither ships anything. Upkeep that only saves CPU time waits there too.
 
 Rules for every port:
 

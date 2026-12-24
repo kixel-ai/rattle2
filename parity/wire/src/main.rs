@@ -6,7 +6,8 @@ mod scripts;
 /// With a number, compares that many random inputs. With `record`, writes inputs and what the real crates
 /// answer, for the tests that can't download them: `rattle/moq_wire/moq.txt`, or with `record route`
 /// `rattle/moq_route/moq.txt`, with `record model` `rattle/moq_model/moq.txt`, and with `record track`
-/// `rattle/moq_track/moq.txt`. With a script's name and bytes, compares that one.
+/// `rattle/moq_track/moq.txt`. With a script's name and bytes, compares that one. With `trace` and a script's name, gives
+/// what the real crates answer to each line of the input.
 fn main() {
     let argument = std::env::args().nth(1);
     if argument.as_deref() == Some("record") {
@@ -16,6 +17,9 @@ fn main() {
             Some("track") => record::print_track(),
             _ => record::print(),
         };
+    }
+    if argument.as_deref() == Some("trace") {
+        return scripts::trace(&std::env::args().nth(2).expect("a script's name"));
     }
     // One script again, as `fuzz` wrote it.
     if let (Some(name), Some(script)) = (&argument, std::env::args().nth(2))
@@ -42,7 +46,10 @@ fn main() {
     }
     if runs("track") {
         // moq-net's constants are in ours, so nothing else would say that they changed.
-        assert_eq!(moq_net::open::cached::costs(), [1720, 72, 104, 48]);
+        assert_eq!(
+            moq_net::open::cached::costs(),
+            [1720, 72, 160, 104, 48, 12 << 15]
+        );
         scripts::fuzz(&scripts::TRACK, count, 160);
     }
     if runs("wire") {

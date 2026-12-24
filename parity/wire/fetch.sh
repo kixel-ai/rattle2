@@ -60,6 +60,11 @@ if [ "$(cat .tmp/wire/patched 2>/dev/null)" != "$patched" ]; then
 	RUST
 	cat >>"$net/model/group.rs" <<-'RUST'
 
+		/// What a group's codec is billed to.
+		pub(super) fn extra(group: &Handle) -> cache::Extra {
+			group.state.read().charge.extra()
+		}
+
 		/// What the log of a group's frames costs for each slot, and for each segment of them.
 		pub(super) fn slot_costs() -> [u64; 2] {
 			[size_of::<Option<Entry>>() as u64, 2 * size_of::<Vec<Option<Entry>>>() as u64]

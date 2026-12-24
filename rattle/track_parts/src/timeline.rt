@@ -37,6 +37,9 @@ pub struct Timeline {
     tail: Tail,
     /// The oldest first.
     gaps: VecDeque<Gap>,
+    /// The lowest group that landed, and when the first one did.
+    first: u64,
+    began: u64,
     ghost landed: { specs.KeysBelow tail.next groups },
     ghost behind: { specs.GapsBelow tail.next gaps },
     ghost apart: { specs.KeysOutside gaps groups },
@@ -45,7 +48,7 @@ pub struct Timeline {
 impl Timeline {
     #[total]
     pub fn new() -> Timeline {
-        Timeline { groups: BTreeMap::new(), tail: Tail::new(), gaps: VecDeque::new() }
+        Timeline { groups: BTreeMap::new(), tail: Tail::new(), gaps: VecDeque::new(), first: 0, began: 0 }
     }
 
     #[inline]
@@ -90,8 +93,18 @@ impl Timeline {
         let next = self.tail.next();
         if key < next {
             self.close_gap(key, woken);
+            if key < self.first {
+                if let Some(gap) = Gap::new(key + 1, self.first - 1, self.began, 0) {
+                    self.gaps.push_front(gap);
+                }
+                self.first = key;
+            }
             self.groups.insert(key, id);
             return Landed::Late;
+        }
+        if next == 0 {
+            self.first = key;
+            self.began = now;
         }
         self.tail.land(key + 1, woken);
         let mut leaves_gap = false;
@@ -280,7 +293,7 @@ impl Timeline {
     #[total]
     pub fn end_of(mut self, woken: &mut Vec<u64>) {
         self.finish(woken);
-        let Timeline { groups: _, tail, gaps } = self;
+        let Timeline { groups: _, tail, gaps, first: _, began: _ } = self;
         tail.end_of(woken);
         gaps.destroy_empty();
     }

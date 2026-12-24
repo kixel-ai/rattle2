@@ -10,17 +10,22 @@ use track_parts::table::Id;
 /// What moq-net bills on a target of 64 bits, which `cached.rs` checks.
 const ENTRY: u64 = 1720;
 const LOST: u64 = 72;
+const GAP: u64 = 160;
 const SLOT: u64 = 104;
 const SEGMENT: u64 = 48;
+const ENCODER: u64 = 12 << 15;
 
 /// How many of a track's newest groups the steps can name, and the answers tell of.
 const NAMED: u64 = 12;
 
+/// A track, its open group, and a reader with something on record.
 #[derive(Clone, Copy)]
 struct Written {
     track: Id,
     group: Option<Id>,
+    has_codec: bool,
     next: u64,
+    reader: Id,
 }
 
 #[total]
@@ -52,7 +57,7 @@ pub fn cache_trace(bytes: &[u8]) -> Vec<u8> {
         // moq-net remembers what a track that is published here lost, until it has to pay.
         .with_grace(u64::MAX)
         .with_pins(if shape / 2 % 2 == 0 { u64::MAX } else { 9000 })
-        .with_costs(ENTRY, LOST, 0, SLOT, SEGMENT);
+        .with_costs(ENTRY, LOST, GAP, SLOT, SEGMENT);
     let mut engine = Engine::new(config);
     trace(&mut engine, bytes, shape, &mut words);
     engine.close();
@@ -79,7 +84,8 @@ fn trace(engine: &mut Engine, bytes: &[u8], shape: u64, words: &mut Vec<u8>) {
     'opens: for index in 0..3 {
         let session = if index < 2 { local } else { other };
         let Some(track) = engine.open_track(Some(session), index, false) else { return };
-        tracks.push(Written { track, group: None, next: 0 });
+        let Some(reader) = engine.open_reader(track, Some(0), 0, u64::MAX) else { return };
+        tracks.push(Written { track, group: None, has_codec: false, next: 0, reader });
     }
     let mut pins: Vec<Id> = Vec::new();
     let mut now: u64 = 0;
@@ -88,24 +94,25 @@ fn trace(engine: &mut Engine, bytes: &[u8], shape: u64, words: &mut Vec<u8>) {
         let op = at(bytes, step) % 256;
         let more = at(bytes, step.saturating_add(1)) % 256;
         step = step.saturating_add(2);
-        let index = (op / 16 % 3) as usize;
+        let index = (op / 32 % 3) as usize;
         let Some(it) = tracks.get(index).copied() else { return };
+        let mut it = it;
         let size = more * 16;
-        let answer = match op % 16 {
-            0 | 1 | 2 | 3 | 4 | 5 => {
-                // A finished group, or one that stays open.
-                if let Some(open) = it.group {
-                    engine.finish(open);
-                }
-                let group = engine.begin(it.track, it.next);
-                let Some(group) = group else { return };
+        let back = it.next.saturating_sub(more % NAMED + 1);
+        let answer = match op % 32 {
+            0 | 1 | 2 | 3 | 4 | 5 | 16 | 17 => {
+                close(engine, &mut it);
+                // Some are left out, and may still come.
+                let key = it.next.saturating_add(if op % 32 < 6 { 0 } else { more % 3 + 1 });
+                let Some(group) = engine.begin(it.track, key) else { return };
                 write(engine, group, size);
-                let is_open = op % 16 > 3;
-                if !is_open {
+                // A finished group, or one that stays open.
+                if matches!(op % 32, 4 | 5 | 17) {
+                    it.group = Some(group);
+                } else {
                     engine.finish(group);
                 }
-                let now = Written { track: it.track, group: if is_open { Some(group) } else { None }, next: it.next.saturating_add(1) };
-                put(&mut tracks, index, now);
+                it.next = key.saturating_add(1);
                 1
             }
             6 | 7 | 8 => match it.group {
@@ -116,23 +123,17 @@ fn trace(engine: &mut Engine, bytes: &[u8], shape: u64, words: &mut Vec<u8>) {
                 None => 3,
             },
             9 => match it.group {
-                Some(group) => {
-                    put(&mut tracks, index, Written { track: it.track, group: None, next: it.next });
-                    if engine.finish(group) { 4 } else { 3 }
-                }
+                Some(_) => if close(engine, &mut it) { 4 } else { 3 },
                 None => 5,
             },
-            10 => read(engine, it.track, it.next.saturating_sub(more % NAMED + 1)),
-            11 => {
-                let first = it.next.saturating_sub(more % NAMED + 1);
-                match engine.pin(it.track, first, first.saturating_add(more / 64)) {
-                    Some(pin) => {
-                        pins.push(pin);
-                        6
-                    }
-                    None => 7,
+            10 => read(engine, it.track, back, 200),
+            11 => match engine.pin(it.track, back, back.saturating_add(more / 64)) {
+                Some(pin) => {
+                    pins.push(pin);
+                    6
                 }
-            }
+                None => 7,
+            },
             12 => {
                 let len = pins.len();
                 if len > 0 {
@@ -152,11 +153,54 @@ fn trace(engine: &mut Engine, bytes: &[u8], shape: u64, words: &mut Vec<u8>) {
                 engine.resize(more * 256);
                 10
             }
-            _ => {
+            15 => {
                 engine.sweep();
                 11
             }
+            18 | 19 => {
+                // One that was left out, or that is gone.
+                let is_new = it.next > 0 && engine.group_size(it.track, back) == 0;
+                if is_new {
+                    let Some(group) = engine.begin(it.track, back) else { return };
+                    write(engine, group, more * 4);
+                    engine.finish(group);
+                }
+                14 + is_new as u64
+            }
+            // moq-net takes eight at once, and counts them all as read.
+            20 | 21 => read(engine, it.track, back, (more / 64 + 1) * 8),
+            22 => {
+                engine.record(it.reader, more * 32);
+                16u64.saturating_add(engine.owed(it.track))
+            }
+            23 => match it.group {
+                Some(group) => {
+                    if it.has_codec {
+                        engine.stop_encoder(group);
+                    } else {
+                        engine.start_encoder(group, ENCODER);
+                    }
+                    it.has_codec = !it.has_codec;
+                    17
+                }
+                None => 18,
+            },
+            24 => match it.group {
+                Some(group) => {
+                    engine.stop_encoder(group);
+                    engine.abort(group);
+                    it.group = None;
+                    it.has_codec = false;
+                    19
+                }
+                None => 20,
+            },
+            _ => {
+                engine.record(it.reader, 0);
+                21
+            }
         };
+        put(&mut tracks, index, it);
         tell(words, op * 256 + more);
         tell(words, answer);
         tell(words, engine.ledger().used());
@@ -181,6 +225,17 @@ fn put(tracks: &mut Vec<Written>, index: usize, now: Written) {
     }
 }
 
+/// Ends a track's open group, after its encoder.
+#[total]
+fn close(engine: &mut Engine, it: &mut Written) -> bool {
+    let Some(group) = it.group.take() else { return false };
+    if it.has_codec {
+        engine.stop_encoder(group);
+        it.has_codec = false;
+    }
+    engine.finish(group)
+}
+
 #[total]
 fn write(engine: &mut Engine, group: Id, size: u64) {
     let mut bytes = Vec::new();
@@ -188,17 +243,16 @@ fn write(engine: &mut Engine, group: Id, size: u64) {
     engine.write(group, bytes.as_slice(), true);
 }
 
-/// A new reader of one group takes all of its frames. moq-net's takes them in batches, and counts those as read that it
-/// didn't give yet, so after only some of them the two would differ.
+/// A new reader of one group takes so many of its frames.
 #[total]
-fn read(engine: &mut Engine, track: Id, key: u64) -> u64 {
+fn read(engine: &mut Engine, track: Id, key: u64, frames: u64) -> u64 {
     if engine.group_size(track, key) == 0 {
         return 12;
     }
     let Some(reader) = engine.open_reader(track, Some(key), key.saturating_add(1), u64::MAX) else { return 13 };
     engine.poll(reader, 0);
     let mut count: u64 = 0;
-    'frames: while count < 200 {
+    'frames: while count < frames {
         match engine.poll(reader, 0) {
             Step::Chunk { .. } => count = count.saturating_add(1),
             _ => break,

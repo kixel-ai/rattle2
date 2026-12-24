@@ -2,6 +2,7 @@
 
 use crate::engine::{Engine, Event};
 use crate::parts::{Parked, Place, Reader};
+use rangemap::one_sided::at_or_after;
 use track_parts::group::Found;
 use track_parts::ledger::{Entry, RECORDED};
 use track_parts::owed::Ticket;
@@ -290,11 +291,12 @@ impl Engine {
             Spot::Gone(next) => next,
         };
         if track.fills {
-            if track.lost.contains(key) {
-                return self.fetch(reader, id, key);
-            }
-            if let Some(run) = track.lost.overlapping(&(key..=u64::MAX)).next() {
-                found = found.min((*run.start()).max(key));
+            if let Some((lost, _)) = at_or_after(&track.lost, &key) {
+                let lost = *lost;
+                if lost == key {
+                    return self.fetch(reader, id, key);
+                }
+                found = found.min(lost);
             }
         }
         if let Some(it) = self.readers.get_mut(reader) {
@@ -339,10 +341,26 @@ impl Engine {
             return false;
         }
         let track = it.track;
+        let grown = bytes.saturating_sub(before);
         if let Some(it) = self.tracks.get_mut(track) {
             it.recorded = it.recorded.saturating_sub(before).saturating_add(bytes);
             it.folding = it.folding.saturating_sub(before.saturating_sub(bytes));
+            it.written = it.written.saturating_add(grown);
+        }
+        if grown > 0 && self.excess() > 0 {
+            self.charge(track);
         }
         true
+    }
+
+    /// How much a track's readers still have to fold of what they have on record. Nothing once there is room again.
+    #[total]
+    pub fn owed(&mut self, track: Id) -> u64 {
+        let over = self.recorded_over();
+        let Some(it) = self.tracks.get_mut(track) else { return 0 };
+        if over == 0 {
+            it.folding = 0;
+        }
+        it.folding.min(over)
     }
 }

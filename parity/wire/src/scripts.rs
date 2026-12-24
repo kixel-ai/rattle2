@@ -97,6 +97,19 @@ pub const MODEL: [(&str, Run, Run); 8] = [
     }),
 ];
 
+/// Reads scripts in hexadecimal, one on each line, and prints what the real crates give for each, or that they panic.
+pub fn trace(name: &str) {
+    let all = SCRIPTS.iter().chain(&ROUTES).chain(&MODEL).chain(&TRACK);
+    let (_, real, _) = all.into_iter().find(|it| it.0 == name).expect("a script");
+    for line in std::io::stdin().lines() {
+        let script = crate::record::unhex(&line.expect("text"));
+        match std::panic::catch_unwind(|| real(&script)) {
+            Ok(words) => println!("{}", hex(&words)),
+            Err(_) => println!("panic"),
+        }
+    }
+}
+
 /// Whether the two disagree, or either panics.
 fn fails(real: Run, port: Run, script: &[u8]) -> bool {
     let run = |run: Run| std::panic::catch_unwind(|| run(script)).ok();

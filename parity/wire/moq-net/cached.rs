@@ -5,20 +5,60 @@ use std::sync::Arc;
 use std::task::Poll;
 use std::time::Duration;
 
-use super::super::{Timestamp, broadcast, cache, frame::Frame, group};
+use super::super::{Timestamp, broadcast, cache, flate, frame::Frame, group};
 use super::{Info, Producer};
 
 const NAMED: u64 = 12;
 
-/// What a group, a remembered eviction, a frame's slot and a segment of slots cost.
-pub fn costs() -> [u64; 4] {
+/// What a group, a remembered eviction, a gap, a frame's slot, a segment of slots and an encoder cost.
+pub fn costs() -> [u64; 6] {
     let [slot, segment] = group::slot_costs();
     [
         cache::ENTRY_OVERHEAD,
         super::miss::LOST_OVERHEAD,
+        crate::ledger::RUN_OVERHEAD,
         slot,
         segment,
+        flate::ENCODER_HEAP,
     ]
+}
+
+/// One track, and what a script does with it.
+struct Written {
+    track: Producer,
+    open: Option<Open>,
+    next: u64,
+    /// What a reader of it has on record.
+    record: cache::Reader,
+}
+
+/// A group that is being written, and its codec.
+struct Open {
+    group: group::Producer,
+    extra: cache::Extra,
+    encoder: Option<flate::Encoder>,
+}
+
+impl Open {
+    fn new(group: group::Producer) -> Self {
+        let extra = group::extra(&group.handle());
+        Self {
+            group,
+            extra,
+            encoder: None,
+        }
+    }
+
+    fn park(&mut self) {
+        if let Some(encoder) = self.encoder.take() {
+            self.extra.park_encoder(encoder);
+        }
+    }
+
+    fn finish(mut self) -> bool {
+        self.park();
+        self.group.finish().is_ok()
+    }
 }
 
 fn size(track: &Producer, key: u64) -> u64 {
@@ -36,7 +76,8 @@ fn write(group: &mut group::Producer, size: u64) {
         .unwrap();
 }
 
-fn read(track: &Producer, key: u64) -> u64 {
+/// A new reader of one group takes so many of its frames.
+fn read(track: &Producer, key: u64, frames: u64) -> u64 {
     if size(track, key) == 0 {
         return 12;
     }
@@ -46,7 +87,7 @@ fn read(track: &Producer, key: u64) -> u64 {
         return 13;
     };
     let mut count = 0;
-    while count < 200 {
+    while count < frames {
         match group.poll_read_frame(&kio::Waiter::noop()) {
             Poll::Ready(Ok(Some(_))) => count += 1,
             _ => break,
@@ -84,11 +125,14 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
         .map(|index| {
             let of = if index < 2 { &local } else { &other };
             let info = Info::timed().with_priority(i8::try_from(index).unwrap());
-            (
-                Producer::new(of.clone(), format!("{index}"), info),
-                None,
-                0u64,
-            )
+            let track = Producer::new(of.clone(), format!("{index}"), info);
+            let record = track.state.read().cache.reader();
+            Written {
+                track,
+                open: None,
+                next: 0,
+                record,
+            }
         })
         .collect();
     let mut pins = Vec::new();
@@ -96,43 +140,43 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
     while step < bytes.len() {
         let (op, more) = (at(step), at(step + 1));
         step += 2;
-        let (track, open, next) = &mut tracks[(op / 16 % 3) as usize];
-        let answer = match op % 16 {
-            0..=5 => {
-                if let Some(open) = open.take() {
-                    group::Producer::finish(open).ok();
+        let it = &mut tracks[(op / 32 % 3) as usize];
+        let back = it.next.saturating_sub(more % NAMED + 1);
+        let answer = match op % 32 {
+            kind @ (0..=5 | 16 | 17) => {
+                if let Some(open) = it.open.take() {
+                    open.finish();
                 }
-                let mut group = track.append_next().unwrap();
+                // Some are left out, and may still come.
+                let start = it.next + if kind < 6 { 0 } else { more % 3 + 1 };
+                let mut group = it.track.create_empty(group::Info { start }).unwrap();
                 write(&mut group, more * 16);
-                match op % 16 > 3 {
-                    true => *open = Some(group),
+                match matches!(kind, 4 | 5 | 17) {
+                    true => it.open = Some(Open::new(group)),
                     false => drop(group.finish()),
                 }
-                *next += 1;
+                it.next = start + 1;
                 1
             }
-            6..=8 => match open {
-                Some(group) => {
-                    write(group, more * 16);
+            6..=8 => match &mut it.open {
+                Some(open) => {
+                    write(&mut open.group, more * 16);
                     2
                 }
                 None => 3,
             },
-            9 => match open.take() {
-                Some(group) => u64::from(group.finish().is_ok()) + 3,
+            9 => match it.open.take() {
+                Some(open) => u64::from(open.finish()) + 3,
                 None => 5,
             },
-            10 => read(track, next.saturating_sub(more % NAMED + 1)),
-            11 => {
-                let first = next.saturating_sub(more % NAMED + 1);
-                match track.consume().pin(first..=first + more / 64) {
-                    Some(pin) => {
-                        pins.push(pin);
-                        6
-                    }
-                    None => 7,
+            10 => read(&it.track, back, 200),
+            11 => match it.track.consume().pin(back..=back + more / 64) {
+                Some(pin) => {
+                    pins.push(pin);
+                    6
                 }
-            }
+                None => 7,
+            },
             12 => {
                 if !pins.is_empty() {
                     drop(pins.swap_remove(more as usize % pins.len()));
@@ -148,9 +192,47 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                 pool.resize(more * 256);
                 10
             }
-            _ => {
+            15 => {
                 pool.sweep();
                 11
+            }
+            18 | 19 => {
+                // One that was left out, or that is gone.
+                let is_new = it.next > 0 && size(&it.track, back) == 0;
+                if is_new {
+                    let mut group = it.track.create_empty(group::Info { start: back }).unwrap();
+                    write(&mut group, more * 4);
+                    group.finish().unwrap();
+                }
+                14 + u64::from(is_new)
+            }
+            // moq-net takes eight at once, and counts them all as read.
+            20 | 21 => read(&it.track, back, (more / 64 + 1) * 8),
+            22 => {
+                it.record.set(more * 32);
+                16 + it.record.debt()
+            }
+            23 => match &mut it.open {
+                Some(open) => {
+                    match open.encoder {
+                        Some(_) => open.park(),
+                        None => open.encoder = Some(open.extra.take_encoder()),
+                    }
+                    17
+                }
+                None => 18,
+            },
+            24 => match it.open.take() {
+                Some(mut open) => {
+                    open.park();
+                    open.group.abort();
+                    19
+                }
+                None => 20,
+            },
+            _ => {
+                it.record.set(0);
+                21
             }
         };
         let raw = pool.raw_counters();
@@ -162,9 +244,9 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
         tell(raw.floating.unsigned_abs());
         tell(local.edges.used());
         tell(pool.average().unwrap_or(0));
-        for (track, _, next) in &tracks {
-            for back in 0..NAMED.min(*next) {
-                tell(size(track, next - 1 - back));
+        for it in &tracks {
+            for back in 0..NAMED.min(it.next) {
+                tell(size(&it.track, it.next - 1 - back));
             }
         }
     }

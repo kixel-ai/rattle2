@@ -1,7 +1,6 @@
 //! What the engine keeps for each group, track, reader and session.
 
 use crate::engine::READ_BOOST;
-use rangemap::set::RangeInclusiveSet;
 use std::collections::{BTreeMap, VecDeque};
 use track_parts::group::Group;
 use track_parts::ledger::{Bill, Entry, FLOATING, FREE, HELD, Ledger, PINNED, PINS};
@@ -37,6 +36,8 @@ pub(crate) struct Cached {
     pub arrived: u64,
     /// How far its fastest reader is.
     pub taken: u64,
+    /// What its encoder costs, while it has one.
+    pub codec: u64,
 }
 
 impl Cached {
@@ -80,6 +81,7 @@ impl Cached {
     #[total]
     pub fn fixed_entry(&self, bytes: u64) -> Entry {
         let tab = if self.floor { self.tab } else { FREE };
+        let bytes = bytes.saturating_add(self.codec);
         Entry { bytes, class: self.class(self.is_edge), tab, pin: self.pin(), stamp: 0, sampled: false }
     }
 
@@ -100,7 +102,7 @@ impl Cached {
     }
 }
 
-/// An evicted group that a reader can ask for again.
+/// That a group was evicted.
 #[derive(Clone, Copy)]
 pub(crate) struct Lost {
     pub key: u64,
@@ -124,7 +126,9 @@ pub(crate) struct Track {
     pub line: Timeline,
     pub latest: Option<Id>,
     pub gaps_bill: Bill,
-    pub lost: RangeInclusiveSet,
+    /// The evicted groups that a reader can ask for again, and when each was evicted last.
+    pub lost: BTreeMap<u64, u64>,
+    /// Every eviction in order, also of a group that is here again. Each is billed until it is forgotten.
     pub losses: VecDeque<Lost>,
     pub lost_bill: Bill,
     /// What to evict, in this order. Each entry is only a hint, and may be of a group that is gone.
@@ -141,6 +145,21 @@ pub(crate) struct Track {
     /// What its readers have on record, and how much of that they were asked to fold.
     pub recorded: u64,
     pub folding: u64,
+}
+
+impl Track {
+    /// Forgets the oldest eviction, and that its group can be asked for if it wasn't evicted again since. False if there is
+    /// none.
+    #[total]
+    pub fn forget_lost(&mut self) -> bool
+        ensures { cond result (length self.old.losses ≡ length self.new.losses + 1) (self.old.losses ≡ []) }
+    {
+        let Some(first) = self.losses.pop_front() else { return false };
+        if self.lost.get(&first.key).copied() == Some(first.at) {
+            self.lost.remove(&first.key);
+        }
+        true
+    }
 }
 
 /// Where a reader waits.

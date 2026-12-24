@@ -2,7 +2,6 @@
 
 use crate::config::Config;
 use crate::parts::{Cached, Pinned, Reader, Session, Track, turn};
-use rangemap::set::RangeInclusiveSet;
 use slab::store::StreamSlab;
 use std::collections::{BTreeMap, VecDeque};
 use track_parts::group::{Group, Shed};
@@ -205,7 +204,7 @@ impl Engine {
             line: Timeline::new(),
             latest: None,
             gaps_bill,
-            lost: RangeInclusiveSet::new(),
+            lost: BTreeMap::new(),
             losses: VecDeque::new(),
             lost_bill,
             order: VecDeque::new(),
@@ -374,6 +373,7 @@ impl Engine {
             dated: u64::MAX,
             arrived: self.now,
             taken: 0,
+            codec: 0,
         };
         match self.groups.insert(cached) {
             Ok(id) => Some(id),
@@ -407,6 +407,7 @@ impl Engine {
             dated: _,
             arrived: _,
             taken: _,
+            codec: _,
         } = cached;
         group.end_of(&mut self.store, &mut self.woken);
         self.ledger.close(fixed);
@@ -424,6 +425,14 @@ impl Engine {
             // `begin` looked, but if there was one, this one wouldn't stay for nothing.
             Landed::Refused => {
                 self.let_go(track, key, id);
+                return;
+            }
+            // The newest was dropped, and is here again.
+            Landed::Late if key.saturating_add(1) == it.line.next() => {
+                it.latest = Some(id);
+                self.bill_gaps(track);
+                self.promote(id);
+                self.moved(track);
                 return;
             }
             Landed::Late => {
@@ -582,10 +591,22 @@ impl Engine {
         true
     }
 
-    /// Drops a group, which nobody can ask for again.
+    /// Drops a group that this side couldn't finish. A reader can ask for it again if the source has it.
     #[total]
     pub fn abort(&mut self, id: Id) {
-        let Some(cached) = self.groups.get(id) else { return };
+        if let Some((track, key)) = self.give_up(id) {
+            self.lose(track, key);
+            // Nothing that went paid for remembering it, as an eviction does.
+            if let Some(it) = self.tracks.get_mut(track) {
+                it.written = it.written.saturating_add(self.config.lost);
+            }
+        }
+    }
+
+    /// Drops a group that never comes, so nobody can ask for it again. Gives its track and key.
+    #[total]
+    pub fn give_up(&mut self, id: Id) -> Option<(Id, u64)> {
+        let cached = self.groups.get(id)?;
         let (track, key) = (cached.track, cached.key);
         if let Some(it) = self.tracks.get_mut(track) {
             it.line.remove(key);
@@ -594,6 +615,7 @@ impl Engine {
             }
         }
         self.let_go(track, key, id);
+        Some((track, key))
     }
 
     /// Nobody has the group that a `Fetch` asked for.
@@ -603,7 +625,7 @@ impl Engine {
         let Some(id) = it.line.get(key) else { return };
         if let Some(cached) = self.groups.get(id) {
             if cached.asked && cached.group.end() == 0 {
-                self.abort(id);
+                self.give_up(id);
             }
         }
     }
@@ -648,13 +670,22 @@ impl Engine {
     fn settle(&mut self, id: Id) {
         let Some(cached) = self.groups.get(id) else { return };
         let track = cached.track;
-        let Some(it) = self.tracks.get_mut(track) else { return };
+        let Some(it) = self.tracks.get(track) else { return };
         let over = it.limit != u64::MAX && self.ledger.sum(it.tab) > it.limit;
         let pays = it.written >= SETTLE_BYTES;
         let looks = self.now >= it.next_expiry && self.config.expiry != u64::MAX;
         if over || pays || looks {
             self.settle_all(track, over, pays, looks);
         }
+    }
+
+    /// The same without a write.
+    #[total]
+    pub(crate) fn settle_track(&mut self, track: Id) {
+        let Some(it) = self.tracks.get(track) else { return };
+        let over = it.limit != u64::MAX && self.ledger.sum(it.tab) > it.limit;
+        let pays = it.written >= SETTLE_BYTES;
+        self.settle_all(track, over, pays, false);
     }
 
     #[cold]
@@ -689,6 +720,38 @@ impl Engine {
             }
             None => false,
         }
+    }
+
+    /// Bills a group for the encoder that it uses from now on, of so many bytes. `Some(true)` if an unused one is there for it,
+    /// and `None` if the group is gone or has one, or if there is no room.
+    #[total]
+    pub fn start_encoder(&mut self, id: Id, bytes: u64) -> Option<bool> {
+        let cached = self.groups.get(id)?;
+        if cached.codec > 0 {
+            return None;
+        }
+        let is_spare = self.take_encoder();
+        let cached = self.groups.get_mut(id)?;
+        cached.codec = bytes;
+        if !self.ledger.change(&cached.fixed, cached.fixed_entry(self.config.entry)) {
+            cached.codec = 0;
+            return None;
+        }
+        if !is_spare {
+            if let Some(it) = self.tracks.get_mut(cached.track) {
+                it.written = it.written.saturating_add(bytes);
+            }
+        }
+        Some(is_spare)
+    }
+
+    /// The group's encoder isn't used any more. Gives whether it stays for others, or has to go.
+    #[total]
+    pub fn stop_encoder(&mut self, id: Id) -> bool {
+        let Some(cached) = self.groups.get_mut(id) else { return false };
+        let bytes = std::mem::replace(&mut cached.codec, 0);
+        self.refresh(id);
+        bytes > 0 && self.park_encoder(bytes)
     }
 
     /// How many unused encoders there are.

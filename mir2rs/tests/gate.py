@@ -435,9 +435,13 @@ class Passes:
         parts = [platform.machine(), output_of("rustc", "-vV")]
         for tool in ["rustc", "cc", "ld", "wasmtime", "qemu-arm", "qemu-aarch64"]:
             parts.append(os.path.realpath(shutil.which(tool) or ""))
-        read = re.compile(r"(RUST|CARGO_(ENCODED|PROFILE|BUILD|TARGET|UNSTABLE)_|CC|CFLAGS|LDFLAGS|NIX_(CFLAGS|LDFLAGS)|(ASAN|TSAN|LSAN)_OPTIONS)")
+        read = re.compile(
+            r"(RUST|CARGO_(ENCODED|PROFILE|BUILD|TARGET|UNSTABLE)_|CC|CFLAGS|LDFLAGS|NIX_(CFLAGS|LDFLAGS)|(ASAN|TSAN|LSAN)_OPTIONS)"
+        )
         ignored = {"CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_JOBS", "RUST_BACKTRACE"}
-        parts += [f"{name}={value}" for name, value in sorted(os.environ.items()) if read.match(name) and name not in ignored]
+        settings = sorted((name, value) for name, value in os.environ.items() if read.match(name) and name not in ignored)
+        # Nix's dev shell has the checkout's own path in some, and every checkout shares these passes.
+        parts += [f"{name}={value.replace(str(REPO), '.')}" for name, value in settings]
         homes = [Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo")]
         for folder in homes + [it / ".cargo" for it in [REPO, *REPO.parents]]:
             if (config := folder / "config.toml").is_file():
@@ -590,6 +594,19 @@ def has_docs(workspace, translator, name):
     return name in translator.documented or any(map(EXAMPLE.search, texts))
 
 
+def runtime(workspace):
+    """The files that the runtime's own tests are about. The translator is in the same library, and no test in it."""
+    ours = [it for it in workspace.files if it.startswith("mir2rs/src/")]
+    own = [it for it in ours if it.startswith("mir2rs/src/test/") or os.path.basename(it) in ("rt.rs", "simd.rs", "test.rs")]
+    for file in ours:
+        text = (REPO / file).read_text()
+        if file not in own and "#[test]" in text:
+            raise Failure(f"{file} has a test, which has to be in src/test.rs")
+        if file in own and (others := set(re.findall(r"\bcrate::(\w+|\{)", text)) - {"rt", "simd"}):
+            raise Failure(f"{file} uses {sorted(others)}, so the runtime's tests don't only test the runtime")
+    return [*own, "mir2rs/Cargo.toml", "mir2rs/src/lib.rs"]
+
+
 def gate(kind, workspace, translator, passes, folder):
     """Tests what didn't pass before, prints what it did, and says whether all is well."""
     target = TARGETS[kind]
@@ -602,9 +619,8 @@ def gate(kind, workspace, translator, passes, folder):
     settings = repr(target)
     keys = {it: passes.key(workspace, it, digests, kind, settings) for it in names}
     if target.runtime is not None:
-        # Its library is all that these are built from.
-        files = [part for it in workspace.files if it.startswith("mir2rs/src/") for part in (it, workspace.hash(it))]
-        keys["mir2rs"] = sha(passes.host, "mir2rs", kind, settings, *workspace.closure("mir2rs")[1], *files)
+        files = [part for it in runtime(workspace) for part in (it, workspace.hash(it))]
+        keys["mir2rs"] = sha(passes.host, "mir2rs", kind, settings, *files)
     if target.refuses:
         # Its build ends in `build.rs`, before there is any Rust.
         written = translator.digests["speed"][target.refuses]
@@ -629,7 +645,9 @@ def gate(kind, workspace, translator, passes, folder):
         built = build(workspace, target, folder / kind, ["mir2rs"], ("--lib",))
         if not built.is_whole:
             problems.append(built.errors.get("mir2rs") or built.printed)
-        jobs += [("mir2rs", test, path, (target.runtime,) if target.runtime else ()) for test, path in built.tests.get("mir2rs", {}).items()]
+        jobs += [
+            ("mir2rs", test, path, (target.runtime,) if target.runtime else ()) for test, path in built.tests.get("mir2rs", {}).items()
+        ]
         crates += ["mir2rs"] if built.is_whole else []
 
     failed = set()

@@ -2,7 +2,8 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 from Rattle.mir2wasm.crate.proofs.Expressions use Evaluates, chain
-from Rattle.mir2wasm.crate.proofs.Parts use value_right
+from Rattle.mir2wasm.crate.proofs.Parts use is_direct, value_right
+from Rattle.mir2wasm.crate.proofs.Fields use construct_right
 from Rattle.mir2wasm.crate.proofs.Frames use Framed, Stack, crowded, framed-after, has_stack, kept-refl, kept-trans, mirrors-global
 from Rattle.mir2wasm.crate.proofs.Locals use Focus, Stored, at_top, focus, sets_right
 from Rattle.mir2wasm.crate.proofs.Numbers use at, eq_words, the, wide-same
@@ -14,11 +15,11 @@ from Rattle.mir2wasm.crate.proofs.Trees use
 from Rattle.mir2wasm.crate.proofs.Values use apart, both, context_here, holds-length, operand_right, scope_here, slot_at
 from Rattle.mir2wasm.specs.Lower use
     frame_of, frame_of_arms, frame_of_statement, larger,
-    all_vals, arms_code, assign, body_code, constant, count_of, depth_of, is_any, leaves_of, push, push_all, scalar_of,
+    all_vals, arms_code, assign, body_code, constant, construct, count_of, depth_of, is_any, leaves_of, push, push_all, scalar_of,
     set_local, sets, signature_of, slot_of, statement_code, type_of, val_of, value_code, vals_of
 from Rattle.mir2wasm.specs.Means use
-    Crowded, HasStack, HoldAll, Holds, Kept, Mirrors, Names, Reading, arms_of, body_of, covers_all, covers_arms, covers_body, covers_operand, covers_statement, covers_type,
-    covers_value, holds_scalar, is_constant, operand_of, rvalue_of, scalar_for, some_keys, statement_of, whole_of, word
+    Crowded, HasStack, HoldAll, Holds, Kept, Mirrors, Names, Reading, arms_of, body_of, covers_all, covers_arms, covers_body, covers_construct, covers_operand, covers_statement, covers_type,
+    covers_value, holds_scalar, is_constant, operand_of, parts_in, rvalue_of, scalar_for, some_keys, statement_of, whole_of, word
 from Rattle.mir2wasm.specs.Runs use Within
 from Rattle.mir2wasm.types use
     Abort, Addr, AddressOf, Arm, Assign, Cond, Construct, Exit, Extract, Load, Not, Otherwise, Repeat, Return, Seq, SizeOf, Skip,
@@ -30,7 +31,7 @@ from Rattle.wasm.specs.Run use Calls, World, gives, goes, i32, i64, jumps, leave
 from Rattle.wasm.types use
     Branch, GlobalSet, InBlock, InIf, LocalGet, InLoop, Numeric, Plain, Then, code-Code as Code, code-Instr as Instr, types-Signature as Signature
 from RattleIntegers.Integer use ℤ
-from RattleDenotation.Context use Action, Context, as_bits, as_bool, concrete, has_type
+from RattleDenotation.Context use Action, Context, as_bits, as_bool, concrete, gives as gives_value, has_type
 from RattleDenotation.Denotation use
     Flow, after_block, after_iteration, and_then, exiting, finish_with, normally, or_fault, returning, run_action, run_arms, run_body,
     run_rvalue, run_statement, write
@@ -42,7 +43,7 @@ from RattleLanguage.Syntax use AbortKind, IntTy, Ty, user_abort
 use RattleLanguage.Syntax as mir
 from RattleLanguage.Target use Target
 from RattleLanguage.Types use Concrete, Declarations
-from RattleLanguage.Value use Value, bool, fits, int, to_bits, unit
+from RattleLanguage.Value use Value, aggregate, bool, fits, int, to_bits, to_values, unit
 from RattleMemory.Memory use Memory
 from RattleOwnership.References use RefValue
 from RattleTrees.Node use ret, ◌⊕◌
@@ -248,6 +249,27 @@ mod _ (reading : Reading) (functions : List Function) (types : RefValue Types)
     then_right labels Post n used rest memory world wasm.Outcome.unfinished next framed ends _ = ends
     then_right labels Post n used rest memory world wasm.Outcome.stuck next framed ends _ = ends
 
+    -- What is known where a value goes into its variable.
+    abbrev Written : (local : ℕ) (v : Value) (values : ℕ → Option Value) (locals : List wasm.Value) (n : ℕ) (after : Memory)
+        (Post : ℕ → Memory → Flow → Type 0) → Type 0
+    Written local v values locals n after Post =
+        (ty : ℕ) × (it : Focus table base vars values locals local ty 0) × (slot_of scope local ≡ record { ty = ty; first = length it.before })
+        × (has_type context v (reading.name ty) ≡ true) × Post n after (normally (update values local v))
+
+    written : (local : ℕ) (v : Value) (values : ℕ → Option Value) (locals : List wasm.Value) (n : ℕ) (after : Memory)
+        (Post : ℕ → Memory → Flow → Type 0) → Stored table base vars values locals
+        → Runs n after (finish_with context (map reading.name vars) values local v) Post → Written local v values locals n after Post
+    written local v values locals n after Post stored runs =
+        let (flow, found, ended) = within-or_fault target callee Aborts nest n after _ Post runs in
+        let (changed, written, is_flow) = bind-some (write context (map reading.name vars) values local v) _ flow found in
+        let (ty, at_type, typed) = bind-some (get_elem? (map reading.name vars) local) _ changed written in
+        let (fits_type, is_changed) = only_if-some (has_type context v ty) (update values local v) changed typed in
+        let (own_type, at_own, is_type) = get-map reading.name vars local ty at_type in
+        let it = focus table base vars values locals local own_type 0 at_own stored in
+        (own_type, it, slot_at reading types names vars base frame values locals local _ it,
+          subst (λ ty. has_type context v ty ≡ true) (sym is_type) fits_type,
+          subst (Post n after) (sym (ap normally is_changed ∙ the_some is_flow)) ended)
+
     -- A value on the stack goes into its variable.
     puts_right : (local : ℕ) (v : Value) (held : List wasm.Value) (values : ℕ → Option Value) (locals stack : List wasm.Value)
         (labels : List Bool) (n : ℕ) (memory after : Memory) (world : World) (Post : ℕ → Memory → Flow → Type 0) (calls : Calls)
@@ -257,99 +279,35 @@ mod _ (reading : Reading) (functions : List Function) (types : RefValue Types)
         → Runs n after (finish_with context (map reading.name vars) values local v) Post
         → Ends labels Post memory (steps calls signatures (set_local scope local) (at locals (reverse held ++ stack) world))
     puts_right local v held values locals stack labels n memory after world Post calls signatures stored kept holds size runs =
-        let (flow, found, ended) = within-or_fault target callee Aborts nest n after _ Post runs in
-        let (changed, written, is_flow) = bind-some (write context (map reading.name vars) values local v) _ flow found in
-        let (ty, at_type, typed) = bind-some (get_elem? (map reading.name vars) local) _ changed written in
-        let (_, is_changed) = only_if-some (has_type context v ty) (update values local v) changed typed in
-        let (own_type, at_own, _) = get-map reading.name vars local ty at_type in
-        by_focus own_type (focus table base vars values locals local own_type 0 at_own stored)
-          (subst (Post n after) (sym (ap normally is_changed ∙ the_some is_flow)) ended)
-      where
-        at_slot : {ty : ℕ} → (it : Focus table base vars values locals local ty 0)
-            → slot_of scope local ≡ record { ty = ty; first = length it.before }
-        at_slot it = slot_at reading types names vars base frame values locals local _ it
-
-        by_focus : (ty : ℕ) → Focus table base vars values locals local ty 0 → Post n after (normally (update values local v))
-            → Ends labels Post memory (steps calls signatures (set_local scope local) (at locals (reverse held ++ stack) world))
-        by_focus ty it ended =
-            let here = at_slot it in
-            let count_here : length held ≡ count_of table ty = subst (λ slot. length held ≡ count_of table slot.ty) here size in
-            let holds_here : Holds table ty v held = subst (λ slot. Holds table slot.ty v held) here holds in
-            let after_code : steps calls signatures (sets (length it.before) (count_of table ty)) (at locals (reverse held ++ stack) world)
-                  ≡ goes (at (it.before ++ (held ++ it.after)) stack world) =
-                subst
-                  (λ (goal : ℕ × List wasm.Value × List wasm.Value).
-                    steps calls signatures (sets (length it.before) goal.0) (at goal.1 (reverse held ++ stack) world)
-                    ≡ goes (at (it.before ++ (goal.2 ++ it.after)) stack world))
-                  (λ i. (all i, sym it.is i, reverse-reverse held i))
-                  (sets_right calls signatures world (reverse held) it.own it.before it.after stack (it.size ∙ sym count_here ∙ sym (length-reverse held))) in
-            subst (λ slot. Ends labels Post memory (steps calls signatures (sets slot.first (count_of table slot.ty)) (at locals (reverse held ++ stack) world)))
-              (sym here)
-              (subst (Ends labels Post memory) (sym after_code)
-                (n, after, update values local v, ended, it.change v held count_here holds_here, kept))
-          where
-            all : length (reverse held) ≡ count_of table ty
-            all = length-reverse held ∙ subst (λ slot. length held ≡ count_of table slot.ty) (at_slot it) size
+        let (ty, it, here, _, ended) = written local v values locals n after Post stored runs in
+        let count_here : length held ≡ count_of table ty = subst (λ slot. length held ≡ count_of table slot.ty) here size in
+        let holds_here : Holds table ty v held = subst (λ slot. Holds table slot.ty v held) here holds in
+        let all : length (reverse held) ≡ count_of table ty = length-reverse held ∙ count_here in
+        let after_code : steps calls signatures (sets (length it.before) (count_of table ty)) (at locals (reverse held ++ stack) world)
+              ≡ goes (at (it.before ++ (held ++ it.after)) stack world) =
+            subst
+              (λ (goal : ℕ × List wasm.Value × List wasm.Value).
+                steps calls signatures (sets (length it.before) goal.0) (at goal.1 (reverse held ++ stack) world)
+                ≡ goes (at (it.before ++ (goal.2 ++ it.after)) stack world))
+              (λ i. (all i, sym it.is i, reverse-reverse held i))
+              (sets_right calls signatures world (reverse held) it.own it.before it.after stack (it.size ∙ sym all)) in
+        subst (λ slot. Ends labels Post memory (steps calls signatures (sets slot.first (count_of table slot.ty)) (at locals (reverse held ++ stack) world)))
+          (sym here)
+          (subst (Ends labels Post memory) (sym after_code)
+            (n, after, update values local v, ended, it.change v held count_here holds_here, kept))
 
     -- Only a `fetch` is run in another way than its action.
-    plain_action : (local : ℕ) (value : Rvalue) (action : Option Action) → covers_value scope local value ≡ true
-        → run_rvalue target (rvalue_of reading.name value) action ≡ run_action action
-    plain_action local (Use _) action _ = refl
-    plain_action local (Rvalue.Binary _ _ _ _) action _ = refl
-    plain_action local (Not _) action _ = refl
-    plain_action local (Rvalue.Cast _ _ _) action _ = refl
-    plain_action local (Construct _ _ _) action covered = absurd (false≢true covered)
-    plain_action local (Repeat _ _) action _ = refl
-    plain_action local (Extract _ _ _) action _ = refl
-    plain_action local (VariantOf _) action _ = refl
-    plain_action local (SizeOf _) action _ = refl
-    plain_action local (Load _) action covered = absurd (false≢true covered)
-    plain_action local (VariantAt _) action covered = absurd (false≢true covered)
-    plain_action local (AddressOf _) action covered = absurd (false≢true covered)
-    plain_action local (Addr _) action _ = refl
-    plain_action local (WithAddr _ _) action _ = refl
+    plain_action : (value : Rvalue) (action : Option Action) → run_rvalue target (rvalue_of reading.name value) action ≡ run_action action
+    plain_action (Use _) action = refl
+    plain_action (Rvalue.Binary _ _ _ _) action = refl
+    plain_action (Not _) action = refl
+    plain_action (Rvalue.Cast _ _ _) action = refl
+    plain_action _ action = refl
 
-    plain_assign : (ty local : ℕ) (value : Rvalue) → covers_value scope ty value ≡ true
-        → assign scope local value ≡ value_code scope value ++ set_local scope local
-    plain_assign ty local (Use _) _ = refl
-    plain_assign ty local (Rvalue.Binary _ _ _ _) _ = refl
-    plain_assign ty local (Not _) _ = refl
-    plain_assign ty local (Rvalue.Cast _ _ _) _ = refl
-    plain_assign ty local (Construct _ _ _) covered = absurd (false≢true covered)
-    plain_assign ty local (Load _) covered = absurd (false≢true covered)
-    plain_assign ty local _ covered = refl
-
-    mod _ (calls : Calls) (signatures : List Signature) (labels : List Bool) (Post : ℕ → Memory → Flow → Type 0)
-        (used : ℕ) (memory : Memory) (world : World) (framed : Frames used memory world) where
-      assign_right : (local : ℕ) (value : Rvalue) (n : ℕ) (values : ℕ → Option Value) (locals stack : List wasm.Value)
-          → covers_type table (slot_of scope local).ty && covers_value scope (slot_of scope local).ty value ≡ true
-          → Stored table base vars values locals
-          → Runs n memory (run_statement context (map reading.name vars) (mir.assign local (rvalue_of reading.name value)) values) Post
-          → Ends labels Post memory (steps calls signatures (assign scope local value) (at locals stack world))
-      assign_right local value n values locals stack covered stored runs =
-          let (typed, value_covered) = both (covers_type table (slot_of scope local).ty) (covers_value scope (slot_of scope local).ty value) covered in
-          subst (λ code. Ends labels Post memory (steps calls signatures code (at locals stack world)))
-            (sym (plain_assign (slot_of scope local).ty local value value_covered))
-            (by_value typed
-              (within-bind target callee Aborts nest n memory _ _ Post
-                (subst (λ t. Runs n memory (t >>= finish_with context (map reading.name vars) values local) Post)
-                  (plain_action (slot_of scope local).ty value (evaluate context values (rvalue_of reading.name value)) value_covered) runs))
-              (value_right reading types names vars base frame value (slot_of scope local).ty values locals value_covered typed stored))
-        where
-          by_value : covers_type table (slot_of scope local).ty ≡ true
-              → Runs n memory (run_action (evaluate context values (rvalue_of reading.name value)))
-                (λ left after v. Runs left after (finish_with context (map reading.name vars) values local v) Post)
-              → Evaluates reading types names vars base frame (evaluate context values (rvalue_of reading.name value)) (slot_of scope local).ty
-                (value_code scope value) locals
-              → Ends labels Post memory (steps calls signatures (value_code scope value ++ set_local scope local) (at locals stack world))
-          by_value typed runs (inl is_none) =
-              absurd (within-fault target callee Aborts nest n memory _ (rw is_none at runs))
-          by_value typed runs (inr (v, held, found, holds, size, does)) =
-              subst (Ends labels Post memory)
-                (sym (chain calls signatures (value_code scope value) (set_local scope local) _ _ _ (does calls signatures stack world) refl))
-                (puts_right local v held values locals stack labels n memory memory world Post calls signatures stored
-                  (kept-refl large top frame used memory world framed) holds size
-                  (within-pure target callee Aborts nest n memory v _ (rw found at runs)))
+    plain_assign : (local : ℕ) (value : Rvalue) → is_direct value ≡ true → assign scope local value ≡ value_code scope value ++ set_local scope local
+    plain_assign local (Construct _ _ _) direct = absurd (false≢true direct)
+    plain_assign local (Load _) direct = absurd (false≢true direct)
+    plain_assign local _ direct = refl
 
     -- ---- Operands
 
@@ -401,6 +359,119 @@ mod _ (reading : Reading) (functions : List Function) (types : RefValue Types)
       where
         turned : (held rest stack : List wasm.Value) → reverse rest ++ (reverse held ++ stack) ≡ reverse (held ++ rest) ++ stack
         turned held rest stack = sym (append_assoc (reverse rest) (reverse held) stack) ∙ ap (◌++ stack) (sym (reverse-append held rest))
+
+    -- ---- Assignments
+
+    mod _ (calls : Calls) (signatures : List Signature) (labels : List Bool) (Post : ℕ → Memory → Flow → Type 0)
+        (used : ℕ) (memory : Memory) (world : World) (framed : Frames used memory world) where
+      direct_right : (local : ℕ) (value : Rvalue) (n : ℕ) (values : ℕ → Option Value) (locals stack : List wasm.Value)
+          → is_direct value ≡ true → covers_type table (slot_of scope local).ty && covers_value scope (slot_of scope local).ty value ≡ true
+          → Stored table base vars values locals
+          → Runs n memory (run_statement context (map reading.name vars) (mir.assign local (rvalue_of reading.name value)) values) Post
+          → Ends labels Post memory (steps calls signatures (assign scope local value) (at locals stack world))
+      direct_right local value n values locals stack direct covered stored runs =
+          let (typed, value_covered) = both (covers_type table (slot_of scope local).ty) (covers_value scope (slot_of scope local).ty value) covered in
+          subst (λ code. Ends labels Post memory (steps calls signatures code (at locals stack world)))
+            (sym (plain_assign local value direct))
+            (by_value typed
+              (within-bind target callee Aborts nest n memory _ _ Post
+                (subst (λ t. Runs n memory (t >>= finish_with context (map reading.name vars) values local) Post)
+                  (plain_action value (evaluate context values (rvalue_of reading.name value))) runs))
+              (value_right reading types names vars base frame value (slot_of scope local).ty values locals direct value_covered typed stored))
+        where
+          by_value : covers_type table (slot_of scope local).ty ≡ true
+              → Runs n memory (run_action (evaluate context values (rvalue_of reading.name value)))
+                (λ left after v. Runs left after (finish_with context (map reading.name vars) values local v) Post)
+              → Evaluates reading types names vars base frame (evaluate context values (rvalue_of reading.name value)) (slot_of scope local).ty
+                (value_code scope value) locals
+              → Ends labels Post memory (steps calls signatures (value_code scope value ++ set_local scope local) (at locals stack world))
+          by_value typed runs (inl is_none) =
+              absurd (within-fault target callee Aborts nest n memory _ (rw is_none at runs))
+          by_value typed runs (inr (v, held, found, holds, size, does)) =
+              subst (Ends labels Post memory)
+                (sym (chain calls signatures (value_code scope value) (set_local scope local) _ _ _ (does calls signatures stack world) refl))
+                (puts_right local v held values locals stack labels n memory memory world Post calls signatures stored
+                  (kept-refl large top frame used memory world framed) holds size
+                  (within-pure target callee Aborts nest n memory v _ (rw found at runs)))
+
+      construct_parts : (ty variant : ℕ) (sources : List Operand) (local : ℕ) (n : ℕ) (values : ℕ → Option Value) (locals stack : List wasm.Value)
+          → covers_construct table ty variant ≡ true → covers_all scope sources (parts_in table ty variant) ≡ true → (slot_of scope local).ty ≡ ty → Stored table base vars values locals
+          → Runs n memory (run_statement context (map reading.name vars) (mir.assign local (rvalue_of reading.name (Construct ty variant sources))) values) Post
+          → Ends labels Post memory (steps calls signatures (assign scope local (Construct ty variant sources)) (at locals stack world))
+      construct_parts ty variant sources local n values locals stack covered all_covered to stored runs =
+          let runs = within-bind target callee Aborts nest n memory _ _ Post runs in
+          by_type (concrete context (reading.name ty)) refl runs
+        where
+          by_type : (own : Option Concrete) → concrete context (reading.name ty) ≡ own
+              → Runs n memory (run_action (bind own (λ own.
+                  bind (traverse (read context values) (map (operand_of reading.name) sources)) (λ fields. gives_value (aggregate own variant (to_values fields))))))
+                (λ left after v. Runs left after (finish_with context (map reading.name vars) values local v) Post)
+              → Ends labels Post memory (steps calls signatures (assign scope local (Construct ty variant sources)) (at locals stack world))
+          by_type none _ runs = absurd (within-fault target callee Aborts nest n memory _ runs)
+          by_type (some own) _ runs = by_parts (traverse (read context values) (map (operand_of reading.name) sources)) refl runs
+            where
+              by_parts : (found : Option (List Value)) → traverse (read context values) (map (operand_of reading.name) sources) ≡ found
+                  → Runs n memory (run_action (bind found (λ fields. gives_value (aggregate own variant (to_values fields)))))
+                    (λ left after v. Runs left after (finish_with context (map reading.name vars) values local v) Post)
+                  → Ends labels Post memory (steps calls signatures (assign scope local (Construct ty variant sources)) (at locals stack world))
+              by_parts none _ runs = absurd (within-fault target callee Aborts nest n memory _ runs)
+              by_parts (some vs) found runs =
+                  let v = aggregate own variant (to_values vs) in
+                  let (own_ty, it, here, _, ended) =
+                    written local v values locals n memory Post stored (within-pure target callee Aborts nest n memory v _ runs) in
+                  let same : own_ty ≡ ty = sym (ap (λ (slot : Slot). slot.ty) here) ∙ to in
+                  let (held, hold, held_size, does) = operands_right sources (parts_in table ty variant) values locals vs all_covered stored found in
+                  let (new, same_size, _, good, sets_does) =
+                    construct_right table ty variant own vs held it.before it.own it.after covered
+                      (it.size ∙ ap (count_of table) same) hold held_size in
+                  subst (Ends labels Post memory)
+                    (sym (chain calls signatures (push_all scope sources) (construct table (slot_of scope local).first ty variant) _ _ _
+                      (does calls signatures stack world)
+                      (subst (λ (goal : ℕ × List wasm.Value).
+                          steps calls signatures (construct table goal.0 ty variant) (at goal.1 (reverse held ++ stack) world)
+                          ≡ goes (at (it.before ++ (new ++ it.after)) stack world))
+                        (λ i. (sym (ap (λ (slot : Slot). slot.first) here) i, sym it.is i))
+                        (sets_does calls signatures stack world))))
+                    (n, memory, update values local v, ended,
+                      it.change v new (same_size ∙ it.size) (subst (λ ty. Holds table ty v new) (sym same) good),
+                      kept-refl large top frame used memory world framed)
+
+      assign_right : (local : ℕ) (value : Rvalue) (n : ℕ) (values : ℕ → Option Value) (locals stack : List wasm.Value)
+          → covers_type table (slot_of scope local).ty && covers_value scope (slot_of scope local).ty value ≡ true
+          → Stored table base vars values locals
+          → Runs n memory (run_statement context (map reading.name vars) (mir.assign local (rvalue_of reading.name value)) values) Post
+          → Ends labels Post memory (steps calls signatures (assign scope local value) (at locals stack world))
+      assign_right local (Construct ty variant sources) n values locals stack covered stored runs =
+          let (_, value_covered) = both (covers_type table (slot_of scope local).ty) _ covered in
+          let (others, all_covered) = both (eqb ty (slot_of scope local).ty && covers_construct table ty variant) _ value_covered in
+          let (same, made) = both (eqb ty (slot_of scope local).ty) _ others in
+          construct_parts ty variant sources local n values locals stack made all_covered (sym ((eqb-eq-true_iff ty (slot_of scope local).ty).0 same)) stored runs
+      assign_right local (Load _) n values locals stack covered stored runs =
+          absurd (false≢true (both (covers_type table (slot_of scope local).ty) false covered).1)
+      assign_right local (VariantAt _) n values locals stack covered stored runs =
+          absurd (false≢true (both (covers_type table (slot_of scope local).ty) false covered).1)
+      assign_right local (AddressOf _) n values locals stack covered stored runs =
+          absurd (false≢true (both (covers_type table (slot_of scope local).ty) false covered).1)
+      assign_right local (Use source) n values locals stack covered stored runs =
+          direct_right local (Use source) n values locals stack refl covered stored runs
+      assign_right local (Rvalue.Binary op ty left right) n values locals stack covered stored runs =
+          direct_right local (Rvalue.Binary op ty left right) n values locals stack refl covered stored runs
+      assign_right local (Not source) n values locals stack covered stored runs =
+          direct_right local (Not source) n values locals stack refl covered stored runs
+      assign_right local (Rvalue.Cast from to source) n values locals stack covered stored runs =
+          direct_right local (Rvalue.Cast from to source) n values locals stack refl covered stored runs
+      assign_right local (Repeat ty source) n values locals stack covered stored runs =
+          direct_right local (Repeat ty source) n values locals stack refl covered stored runs
+      assign_right local (Extract source variant index) n values locals stack covered stored runs =
+          direct_right local (Extract source variant index) n values locals stack refl covered stored runs
+      assign_right local (VariantOf source) n values locals stack covered stored runs =
+          direct_right local (VariantOf source) n values locals stack refl covered stored runs
+      assign_right local (SizeOf ty) n values locals stack covered stored runs =
+          direct_right local (SizeOf ty) n values locals stack refl covered stored runs
+      assign_right local (Addr pointer) n values locals stack covered stored runs =
+          direct_right local (Addr pointer) n values locals stack refl covered stored runs
+      assign_right local (WithAddr pointer address) n values locals stack covered stored runs =
+          direct_right local (WithAddr pointer address) n values locals stack refl covered stored runs
 
     -- ---- Code with parts
 

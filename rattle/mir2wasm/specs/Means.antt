@@ -391,6 +391,46 @@ covers_variants table (suc ty) =
     is_some (get_elem? table (suc ty)) && not (is_some (element_of table (suc ty))) && covers_parts table (suc ty)
     && not (is_some (scalar_of table (suc ty)))
 
+abbrev pub covers_types : List TypeAt → List ℕ → Bool
+covers_types _ [] = true
+covers_types table (ty ∷ rest) = covers_type table ty && covers_types table rest
+
+abbrev pub covers_all : Scope → List Operand → (types : List ℕ) → Bool
+covers_all _ [] [] = true
+covers_all scope (source ∷ rest) (ty ∷ types) = covers_operand scope source ty && covers_all scope rest types
+covers_all _ _ _ = false
+
+abbrev pub types_in : List FieldAt → List ℕ
+types_in [] = []
+types_in (field ∷ rest) = field.ty ∷ types_in rest
+
+-- This many of one type.
+abbrev pub times : (count ty : ℕ) → List ℕ
+times zero _ = []
+times (suc count) ty = ty ∷ times count ty
+
+-- The types of what an array or a variant is made of.
+abbrev pub parts_in : List TypeAt → (ty variant : ℕ) → List ℕ
+parts_in table ty variant = elim (element_of table ty) [
+  | some (element , count) ↦ times count element
+  | none ↦ types_in (fields_of table ty variant)
+]
+
+abbrev pub covers_construct : List TypeAt → (ty variant : ℕ) → Bool
+covers_construct table ty variant = elim (element_of table ty) [
+  | some _ ↦ eqb variant 0 && covers_parts table ty && not (is_some (scalar_of table ty))
+  | none ↦
+      covers_variants table ty && is_some (get_elem? (variants_of table ty) variant) && covers_types table (types_in (fields_of table ty variant))
+]
+
+-- An array of one value.
+abbrev pub covers_repeat : Scope → (ty : ℕ) → Operand → Bool
+covers_repeat scope ty source = elim (element_of (table_of scope) ty) [
+  | some (element , count) ↦
+      covers_parts (table_of scope) ty && not (is_some (scalar_of (table_of scope) ty)) && covers_operand scope source element
+  | none ↦ false
+]
+
 -- A value for a variable of this type.
 abbrev pub covers_value : Scope → (target : ℕ) → Rvalue → Bool
 covers_value scope target (Use source) = covers_operand scope source target
@@ -412,12 +452,10 @@ covers_value scope target (Addr pointer) =
     holds_scalar (table_of scope) target is_u64 && covers_scalar scope pointer is_address
 covers_value scope target (WithAddr pointer address) =
     holds_scalar (table_of scope) target is_address && covers_scalar scope address is_u64
+covers_value scope target (Construct ty variant sources) =
+    eqb ty target && covers_construct (table_of scope) ty variant && covers_all scope sources (parts_in (table_of scope) ty variant)
+covers_value scope target (Repeat ty source) = eqb ty target && covers_repeat scope ty source
 covers_value _ _ _ = false
-
-abbrev pub covers_all : Scope → List Operand → (types : List ℕ) → Bool
-covers_all _ [] [] = true
-covers_all scope (source ∷ rest) (ty ∷ types) = covers_operand scope source ty && covers_all scope rest types
-covers_all _ _ _ = false
 
 -- A number has this many bits at most, and is one of the scalar's.
 abbrev pub is_key : Scalar → (key : ℕ) → Bool
@@ -464,10 +502,6 @@ mod _ (functions : List Function) (is_covered : ℕ → Bool) (scope : Scope) (r
     covers_arms ty (Arm keys body rest) =
         holds_scalar (table_of scope) ty (λ it. some_keys it keys) && covers_body body && covers_arms ty rest
     covers_arms _ (Otherwise body) = covers_body body
-
-abbrev pub covers_types : List TypeAt → List ℕ → Bool
-covers_types _ [] = true
-covers_types table (ty ∷ rest) = covers_type table ty && covers_types table rest
 
 abbrev pub covers_function : RefValue Types → List Function → (is_covered : ℕ → Bool) → Function → Bool
 covers_function types functions is_covered it =

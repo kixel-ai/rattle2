@@ -7,7 +7,9 @@ pub mod Operators
 pub mod Locals
 pub mod Values
 pub mod Expressions
+pub mod Slices
 pub mod Parts
+pub mod Fields
 pub mod Switches
 pub mod Trees
 pub mod Frames

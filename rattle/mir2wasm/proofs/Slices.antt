@@ -1,0 +1,124 @@
+-- Some of a value's variables in place of the ones that were there.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+use Rattle.wasm.specs.Run as wasm
+from native.List use drop, get_elem?, length, length-append, length-drop, length-take_of_le, take
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The same ones from `first` on and before `past`.
+abbrev pub Same : (a b : List wasm.Value) (first past : ℕ) → Type 0
+Same a b first past = (i : ℕ) → first ≤ i → i < past → get_elem? a i ≡ get_elem? b i
+
+pub same-trans : (a b c : List wasm.Value) (first past : ℕ) → Same a b first past → Same b c first past → Same a c first past
+same-trans a b c first past one two i after before = one i after before ∙ two i after before
+
+pub same-less : (a b : List wasm.Value) (first past from to : ℕ) → first ≤ from → to ≤ past → Same a b first past → Same a b from to
+same-less a b first past from to after before same i above below = same i omega omega
+
+abbrev the_nil : List wasm.Value
+the_nil = []
+
+get-nil : (i : ℕ) → get_elem? {A = wasm.Value} [] i ≡ none
+get-nil zero = refl
+get-nil (suc _) = refl
+
+-- Then they are the same list.
+pub cut-same : (a b : List wasm.Value) (first count : ℕ) → Same a b first (first + count)
+    → take count (drop first a) ≡ take count (drop first b)
+cut-same a b zero zero same = refl
+cut-same [] [] zero (suc count) same = refl
+cut-same [] (y ∷ b) zero (suc count) same = absurd (nothing (same 0 omega omega))
+  where
+    nothing : ◌≡◌ {A = Option wasm.Value} none (some y) → ⊥
+    nothing is = cc
+cut-same (x ∷ a) [] zero (suc count) same = absurd (nothing (same 0 omega omega))
+  where
+    nothing : ◌≡◌ {A = Option wasm.Value} (some x) none → ⊥
+    nothing is = cc
+cut-same (x ∷ a) (y ∷ b) zero (suc count) same =
+    let first_is : x ≡ y = head (same 0 omega omega) in
+    let rest = cut-same a b zero count (λ i above below. same (suc i) omega omega) in
+    λ j. first_is j ∷ rest j
+  where
+    head : ◌≡◌ {A = Option wasm.Value} (some x) (some y) → x ≡ y
+    head is = cc
+cut-same [] [] (suc first) count same = refl
+cut-same [] (y ∷ b) (suc first) count same =
+    from_nil first ∙ cut-same [] b first count (λ i above below. get-nil i ∙ sym (get-nil (suc i)) ∙ same (suc i) omega omega)
+  where
+    from_nil : (first : ℕ) → take count (drop (suc first) (the_nil)) ≡ take count (drop first the_nil)
+    from_nil zero = refl
+    from_nil (suc _) = refl
+cut-same (x ∷ a) [] (suc first) count same =
+    cut-same a [] first count (λ i above below. same (suc i) omega omega ∙ get-nil (suc i) ∙ sym (get-nil i)) ∙ from_nil first
+  where
+    from_nil : (first : ℕ) → take count (drop first the_nil) ≡ take count (drop (suc first) the_nil)
+    from_nil zero = refl
+    from_nil (suc _) = refl
+cut-same (x ∷ a) (y ∷ b) (suc first) count same = cut-same a b first count (λ i above below. same (suc i) omega omega)
+
+pub get-left : (a b : List wasm.Value) (i : ℕ) → i < length a → get_elem? (a ++ b) i ≡ get_elem? a i
+get-left [] b i small = absurd (omega small)
+get-left (x ∷ a) b zero small = refl
+get-left (x ∷ a) b (suc i) small = get-left a b i omega
+
+pub get-right : (a b : List wasm.Value) (i : ℕ) → get_elem? (a ++ b) (length a + i) ≡ get_elem? b i
+get-right [] b i = ap (get_elem? b) omega
+get-right (x ∷ a) b i = ap (get_elem? (x ∷ (a ++ b))) (behind (length a) i) ∙ get-right a b i
+  where
+    behind : (n i : ℕ) → suc n + i ≡ suc (n + i)
+    behind n i = omega
+
+pub get-take : (count : ℕ) (a : List wasm.Value) (i : ℕ) → i < count → get_elem? (take count a) i ≡ get_elem? a i
+get-take zero a i small = absurd (omega small)
+get-take (suc count) [] i small = refl
+get-take (suc count) (x ∷ a) zero small = refl
+get-take (suc count) (x ∷ a) (suc i) small = get-take count a i omega
+
+pub get-drop : (first : ℕ) (a : List wasm.Value) (i : ℕ) → get_elem? (drop first a) i ≡ get_elem? a (first + i)
+get-drop zero a i = ap (get_elem? a) omega
+get-drop (suc first) [] i = get-nil i ∙ sym (get-nil (suc first + i))
+get-drop (suc first) (x ∷ a) i = get-drop first a i ∙ ap (get_elem? (x ∷ a)) (behind first i)
+  where
+    behind : (n i : ℕ) → suc (n + i) ≡ suc n + i
+    behind n i = omega
+
+-- With these from `leaf` on.
+abbrev pub put : (leaf : ℕ) (held own : List wasm.Value) → List wasm.Value
+put leaf held own = take leaf own ++ (held ++ drop (leaf + length held) own)
+
+mod _ (leaf : ℕ) (held own : List wasm.Value) (inside : leaf + length held ≤ length own) where
+  before_is : length (take leaf own) ≡ leaf
+  before_is = length-take_of_le leaf own omega
+
+  pub put-length : length (put leaf held own) ≡ length own
+  put-length =
+      omega (length-append (take leaf own) (held ++ drop (leaf + length held) own), length-append held (drop (leaf + length held) own),
+        length-drop (leaf + length held) own, before_is, inside)
+
+  pub put-below : Same own (put leaf held own) 0 leaf
+  put-below i above below =
+      sym (get-take leaf own i below) ∙ sym (get-left (take leaf own) (held ++ drop (leaf + length held) own) i (omega (before_is, below)))
+
+  behind : (i : ℕ) → get_elem? (put leaf held own) (leaf + i) ≡ get_elem? (held ++ drop (leaf + length held) own) i
+  behind i = ap (λ n. get_elem? (put leaf held own) (n + i)) (sym before_is) ∙ get-right (take leaf own) (held ++ drop (leaf + length held) own) i
+
+  pub put-above : (past : ℕ) → Same own (put leaf held own) (leaf + length held) past
+  put-above past i above below =
+      ap (get_elem? own) (split i above) ∙ sym (get-drop (leaf + length held) own (i - (leaf + length held)))
+      ∙ sym (get-right held (drop (leaf + length held) own) (i - (leaf + length held)))
+      ∙ sym (behind (length held + (i - (leaf + length held)))) ∙ ap (get_elem? (put leaf held own)) (joined i above)
+    where
+      split : (i : ℕ) → leaf + length held ≤ i → i ≡ leaf + length held + (i - (leaf + length held))
+      split i above = omega
+
+      joined : (i : ℕ) → leaf + length held ≤ i → leaf + (length held + (i - (leaf + length held))) ≡ i
+      joined i above = omega
+
+  pub put-is : take (length held) (drop leaf (put leaf held own)) ≡ held
+  put-is =
+      ap (λ n. take (length held) (drop n (put leaf held own))) (sym before_is)
+      ∙ ap (take (length held)) (native.List.drop_left (take leaf own) (held ++ drop (leaf + length held) own))
+      ∙ native.List.take_left held (drop (leaf + length held) own)

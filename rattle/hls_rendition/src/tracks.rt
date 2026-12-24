@@ -66,6 +66,22 @@ fn claim(before: &VecDeque<Track>, now: &Track, next: &Waiting, is_anew: bool) -
     claim.starting(next.start, next.is_broken)
 }
 
+/// Gives the track of source `id` its init segment, if it is one of these.
+fn init_one(tracks: &mut VecDeque<Track>, id: u64, init: Option<Token>)
+    ensures { specs.SameButInit tracks.old tracks.new }
+{
+    let mut at = 0;
+    'tracks: while at < tracks.len() {
+        if tracks[at].source().id == id {
+            if let Some(track) = tracks.get_mut(at) {
+                track.set_init(init);
+            }
+            return;
+        }
+        at += 1;
+    }
+}
+
 impl Tracks {
     /// For a playlist that goes back `depth` nanoseconds, that goes on from this many discontinuities.
     pub fn new(source: Source, depth: u128, discontinuity: u64) -> Tracks
@@ -98,14 +114,18 @@ impl Tracks {
         }
     }
 
-    /// The init segment of the newest track is built.
-    pub fn set_init(&mut self, init: Option<Token>)
+    /// The init segment of source `id` is built, or no longer the one that it had. An older track's may come after it was replaced,
+    /// as it needs media.
+    pub fn set_init(&mut self, id: u64, init: Option<Token>)
         ensures { specs.OnlyLeave (specs.map specs.uninit (specs.entries self.old)) (specs.map specs.uninit (specs.entries self.new)) }
         ensures count { specs.counted self.old ≤ specs.counted self.new }
     {
-        match &mut self.next {
-            Some(next) => next.init = init,
-            None => self.now.set_init(init),
+        if let Some(next) = &mut self.next && next.source.id == id {
+            next.init = init;
+        } else if self.now.source().id == id {
+            self.now.set_init(init);
+        } else {
+            init_one(&mut self.before, id, init);
         }
     }
 

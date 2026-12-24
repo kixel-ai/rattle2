@@ -365,6 +365,12 @@ KeepRows old new = (gone cut : ℕ) × (more : List _)
 abbrev pub uninit : Entry → Entry
 uninit it = record it { track = record it.track { init = None } }
 
+-- Tracks of which one may have another init segment.
+abbrev pub SameButInit : (old new : List Track) → Type 0
+SameButInit [] [] = ⊤
+SameButInit (old ∷ olds) (new ∷ news) = (new ≡ record old { init = new.init }) × SameButInit olds news
+SameButInit _ _ = ⊥
+
 -- ---- What a playlist has
 
 abbrev pub Has : ℕ → List ℕ → Type 0

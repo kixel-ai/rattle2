@@ -532,20 +532,24 @@ pub fn replace(bytes: &[u8]) -> Vec<u8> {
                 if is_listed {
                     again = count;
                     it.replace(feed.config);
-                    it.set_init(script.byte() % 8);
+                    it.set_init(0, script.byte() % 8);
                 } else if is_followed {
                     // The catalog has it once more, with a rendition of its own.
                     again = count;
                     is_listed = true;
                     it.back(feed.config, script.flag(2), script.flag(2));
-                    it.set_init(script.byte() % 8);
+                    it.set_init(0, script.byte() % 8);
                 }
             }
-            26 => it.set_init(script.byte() % 8),
+            26 => {
+                // A track may have been replaced by then.
+                let back = script.byte() % 4;
+                it.set_init(back, script.byte() % 8);
+            }
             27 => {
                 if script.flag(4) && is_followed {
                     it.restart();
-                    it.set_init(script.byte() % 8);
+                    it.set_init(0, script.byte() % 8);
                 }
             }
             28 => match script.byte() % 32 {

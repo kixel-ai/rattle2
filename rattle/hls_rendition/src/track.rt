@@ -17,6 +17,8 @@ pub struct Size {
 /// What the catalog says of a rendition's track.
 #[derive(Clone, Drop)]
 pub struct Source {
+    /// What the caller calls it by, so that it can say later that its init segment is built. No other source of the rendition has it.
+    pub id: u64,
     /// The broadcast and the track, in bytes that are the same only for the same track.
     pub track: Vec<u8>,
     /// The tag of each segment's URL: the track, its config and the rules that number it.

@@ -23,10 +23,11 @@ pub fn size(width: u32, height: u32) -> Size {
     Size { width, height }
 }
 
-/// What the catalog says of a rendition's track. `track` is the broadcast and the track, in bytes that are the same only for the
-/// same track. `tag` names the track, its config and the rules that number it. The join `interval` is in nanoseconds.
-pub fn source(track: Vec<u8>, tag: Token, interval: u64, size: Option<Size>) -> Source {
-    Source { track, tag, interval, size }
+/// What the catalog says of a rendition's track. No two sources of one rendition have the same `id`. `track` is the broadcast and
+/// the track, in bytes that are the same only for the same track. `tag` names the track, its config and the rules that number it.
+/// The join `interval` is in nanoseconds.
+pub fn source(id: u64, track: Vec<u8>, tag: Token, interval: u64, size: Option<Size>) -> Source {
+    Source { id, track, tag, interval, size }
 }
 
 /// The groups to fetch for the URL of a segment, by where each starts in the track's own units. `None` for a segment that isn't

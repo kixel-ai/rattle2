@@ -33,12 +33,13 @@ impl Rendition {
         self.tracks.set_max_age(max_age);
     }
 
-    /// The init segment of the newest track, once it is built.
-    pub fn set_init(&mut self, init: Option<Token>)
+    /// The init segment of the source that `id` names, once it is built. There is no playlist without that of each of its rows, also
+    /// of a track that was replaced since. After a restart, only one that is built from what came after it counts.
+    pub fn set_init(&mut self, id: u64, init: Option<Token>)
         ensures { specs.OnlyLeave (specs.map specs.uninit (specs.entries self.old.tracks)) (specs.map specs.uninit (specs.entries self.new.tracks)) }
         ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
     {
-        self.tracks.set_init(init);
+        self.tracks.set_init(id, init);
     }
 
     /// Names the run of the publisher that is under way.

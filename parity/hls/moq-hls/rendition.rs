@@ -10,9 +10,9 @@ use moq_net::Timestamp;
 
 use super::super::driver::Spawner;
 use super::super::renditions;
+use super::super::renditions::open::{register, set_baseline};
 use super::super::segments::open::Reader;
 use super::{At, Follow, Init, Rendition, grid};
-use super::super::renditions::open::{register, set_baseline};
 use crate::open::{put, put_all, put_option};
 
 pub(crate) struct Export {
@@ -225,6 +225,8 @@ pub(crate) struct Replaced {
     watched: VecDeque<Watched>,
     /// Ones that left the catalog, which a recording still reads.
     held: Vec<Arc<Rendition>>,
+    /// All that the catalog had, as long as anything holds them.
+    all: Vec<Weak<Rendition>>,
     runs: u8,
     /// Closing any of them would end the rendition.
     _open: (
@@ -242,13 +244,17 @@ impl Replaced {
         let (spawner, driver) = Spawner::new();
         let producer = renditions::Producer::new(Duration::from_nanos(depth), spawner, false);
         set_baseline(&producer, least);
-        let newest = register(&producer, Self::rendition(&producer, &source, "video", config));
+        let newest = register(
+            &producer,
+            Self::rendition(&producer, &source, "video", config),
+        );
         let mut it = Self {
             producer,
             source,
             newest,
             watched: VecDeque::new(),
             held: Vec::new(),
+            all: Vec::new(),
             runs: 0,
             _open: (origin, broadcast, driver),
         };
@@ -264,9 +270,15 @@ impl Replaced {
     ) -> Rendition {
         let interval = Duration::from_nanos(config.interval);
         let video = config.video();
-        let mut rendition =
-            Rendition::video(name.into(), &video, source, interval, None, producer.fanout())
-                .expect("a plain config");
+        let mut rendition = Rendition::video(
+            name.into(),
+            &video,
+            source,
+            interval,
+            None,
+            producer.fanout(),
+        )
+        .expect("a plain config");
         rendition.tag = tag(config.tag).into();
         *rendition.max_age.lock().expect("one thread") = config.max_age.map(Duration::from_nanos);
         rendition
@@ -275,6 +287,7 @@ impl Replaced {
     /// As `Step::Start` does it.
     fn watch(&mut self) {
         let rendition = self.newest.clone();
+        self.all.push(Arc::downgrade(&rendition));
         let mut follow = Follow::new(&rendition);
         follow.broken = rendition.claim().broken;
         self.watched.push_back(Watched {
@@ -333,7 +346,8 @@ impl Replaced {
 
     pub(crate) fn replace(&mut self, config: Config) {
         let handoff = self.newest.retire(Some(&config.video()));
-        let next = Self::rendition(&self.producer, &self.source, "video", config).after(Some(&handoff));
+        let next =
+            Self::rendition(&self.producer, &self.source, "video", config).after(Some(&handoff));
         drop(handoff);
         self.newest = register(&self.producer, next);
         self.watch();
@@ -370,8 +384,14 @@ impl Replaced {
         first.is_some_and(|it| !Arc::ptr_eq(&it.rendition, &self.newest))
     }
 
-    pub(crate) fn set_init(&mut self, init: u8) {
-        self.newest.run_mut().init = (init > 0).then(|| {
+    pub(crate) fn set_init(&mut self, back: u8, init: u8) {
+        let Some(at) = self.all.len().checked_sub(1 + usize::from(back)) else {
+            return;
+        };
+        let Some(rendition) = self.all[at].upgrade() else {
+            return;
+        };
+        rendition.run_mut().init = (init > 0).then(|| {
             Arc::new(Init {
                 bytes: Default::default(),
                 hash: format!("0000000{}", init % 8),
@@ -493,7 +513,9 @@ impl Replaced {
         let own = self.newest.live.row(tag(it), segment);
         let row = own.or_else(|| {
             let lineage = self.newest.lineage();
-            lineage.iter().find_map(|one| one.live.row(tag(it), segment))
+            lineage
+                .iter()
+                .find_map(|one| one.live.row(tag(it), segment))
         });
         if let Some(row) = row {
             let groups = row.groups.prefix(usize::MAX);

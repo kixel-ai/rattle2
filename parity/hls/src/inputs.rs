@@ -110,7 +110,7 @@ fn event(random: &mut impl Rng, out: &mut Vec<u8>) {
             // Neither another interval nor a max age.
             out.extend([0, 0, few, random.random_range(0..12)]);
         }
-        45..55 => out.extend([26, any]),
+        45..55 => out.extend([26, few, any]),
         55..62 => out.extend([27, 1, any]),
         62..68 => out.extend([14, any]),
         68..73 => out.extend([19, any]),

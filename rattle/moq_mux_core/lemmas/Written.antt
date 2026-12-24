@@ -146,7 +146,7 @@ entries_end it all = grind only (entries_size it all, narrow it.durations it.is_
     narrow : (d s c : Bool) → cond d 4 0 + (4 + (cond (not s) 4 0 + cond c 4 0)) ≤ 16
     narrow d s c = grind_qf
 
-trun_size : (offset : ℕ) (it : Muxed) → length (trun offset it.samples) + 76 ≡ moof_size it.samples
+pub trun_size : (offset : ℕ) (it : Muxed) → length (trun offset it.samples) + 76 ≡ moof_size it.samples
 trun_size offset it = grind only (length-append (cond (shape it.samples).is_single (word (first_flags it.samples)) [])
     (entries (shape it.samples) it.samples), field_size (shape it.samples).is_single (first_flags it.samples))
 

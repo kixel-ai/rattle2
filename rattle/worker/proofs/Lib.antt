@@ -1,7 +1,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-pub mod Cells
+pub mod Blocks
+pub mod Lending
 pub mod Shelves
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic

@@ -15,7 +15,7 @@ What is committed for each crate has all that a binding needs: the MIR of the fu
 **Answers**
 
 - The interpreter's answers are for whole scripts today, one hash or text for each input. Also record the single calls of each script, one a line: the function, its arguments and its result. Every language then replays the same file, and a failure names the call.
-- Cover each export of these seven crates, `boundary` and `spike` at least once, and fail if one has no call.
+- Cover each export of these seven crates, `boundary`, `spike`, `comb`, `h264_transform` and `wire_simd` at least once, and fail if one has no call. [`mir2js`](/quest/m14/mir2js-core-spike.md) and [`mir2llvm`](/quest/m15/mir2llvm-spike.md) translate the last three, whose scripts aren't in the MIR. `varint`'s answers are single calls already.
 
 **`total`**
 

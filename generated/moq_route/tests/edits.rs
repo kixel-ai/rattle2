@@ -117,9 +117,14 @@ fn costs(prefixes: usize, claims: usize) -> (usize, usize) {
 /// The peer pays for its prefixes as it asks, and for the claims above them only as it reads, a part at a time.
 #[test]
 fn an_edit_costs_the_same_below_any_number_of_claims() {
-    let (few, many) = if cfg!(miri) { (4, 8) } else { (16, 1024) };
-    let [(edited, _), (same, part)] = [1, 64].map(|it| costs(few, it));
+    // Miri is slow, and these still fill a part of 64.
+    let (few, many, claims) = if cfg!(miri) {
+        (4, 8, 16)
+    } else {
+        (16, 1024, 64)
+    };
+    let [(edited, _), (same, part)] = [1, claims].map(|it| costs(few, it));
     assert_eq!(edited, same);
-    let [(edited, _), (same, read)] = [1, 64].map(|it| costs(many, it));
+    let [(edited, _), (same, read)] = [1, claims].map(|it| costs(many, it));
     assert_eq!((edited, part), (same, read));
 }

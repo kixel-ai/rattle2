@@ -316,6 +316,8 @@ pub fn export(bytes: &[u8]) -> Vec<u8> {
     };
     let mut export = Export::new(interval, depth, max_age, clock);
     let mut track = Track::new(&mut script);
+    // The start of the newest group in its track's own units, which only goes up.
+    let mut start: u64 = 0;
     let mut segment = 0;
     for _ in 0..200 {
         if script.rest.is_empty() {
@@ -327,11 +329,13 @@ pub fn export(bytes: &[u8]) -> Vec<u8> {
                 let media = track.late(&mut script);
                 let reach = track.seconds(script.byte() as u64 / 128 * 2).saturating_add(media);
                 if let (Some(pts), Some(media), Some(reach)) = (track.after(0), track.after(media), track.after(reach)) {
-                    export.group(track.now, pts, media, reach);
+                    start += 1;
+                    export.group(start, pts, media, reach);
                     // More groups than one request fetches.
                     let count = if script.is_crowd() { 1_100 } else { 0 };
                     for _ in 0..count {
-                        export.group(track.now, pts, media, reach);
+                        start += 1;
+                        export.group(start, pts, media, reach);
                     }
                 }
             }
@@ -480,7 +484,8 @@ pub fn replace(bytes: &[u8]) -> Vec<u8> {
     };
     let least = script.byte() as u64 % 8;
     let mut it = Replaced::new(feed.config, depth, least);
-    // Whether the catalog still has it, and how many groups the next track gets again.
+    // Whether there still is a catalog, and whether that has the rendition, and how many groups the next track gets again.
+    let mut is_followed = true;
     let mut is_listed = true;
     let mut again = 0;
     for _ in 0..200 {
@@ -521,27 +526,30 @@ pub fn replace(bytes: &[u8]) -> Vec<u8> {
             21 => it.break_continuity(),
             22..=25 => {
                 feed.change(&mut script);
-                again = script.byte() as usize % 8;
+                let count = script.byte() as usize % 8;
                 if is_listed {
+                    again = count;
                     it.replace(feed.config);
                     it.set_init(script.byte() % 8);
                 }
             }
             26 => it.set_init(script.byte() % 8),
             27 => {
-                if script.flag(4) {
+                if script.flag(4) && is_followed {
                     it.restart();
                     it.set_init(script.byte() % 8);
                 }
             }
             28 => match script.byte() % 32 {
                 1 => {
-                    it.retire();
+                    if is_listed {
+                        it.retire();
+                    }
                     is_listed = false;
                 }
                 2 => {
                     it.cut();
-                    is_listed = false;
+                    (is_followed, is_listed) = (false, false);
                 }
                 3 | 4 => it.fail(),
                 5 | 6 => {
@@ -551,7 +559,7 @@ pub fn replace(bytes: &[u8]) -> Vec<u8> {
                 }
                 7 => {
                     it.fail_all();
-                    is_listed = false;
+                    (is_followed, is_listed) = (false, false);
                 }
                 _ => it.playlist(&mut out),
             },

@@ -19,8 +19,6 @@ struct Waiting {
     start: u64,
     /// Whether anything came before it.
     is_broken: bool,
-    /// Whether the catalog dropped it too. Then it never starts.
-    is_over: bool,
 }
 
 /// A row of the playlist.
@@ -71,6 +69,8 @@ pub struct Tracks {
     next: Option<Waiting>,
     /// Whether the rows of `now` are of a run before this one.
     is_stale: bool,
+    /// Whether the catalog dropped the rendition. Then none that waits is ever read.
+    is_dropped: bool,
     /// How it ended for good, whatever its tracks still send.
     over: Option<Phase>,
 }
@@ -86,6 +86,7 @@ impl Tracks {
             now: Track::new(source, claim, depth, 0),
             next: None,
             is_stale: false,
+            is_dropped: false,
             over: None,
         }
     }
@@ -120,7 +121,7 @@ impl Tracks {
 
     /// `EXT-X-TARGETDURATION` in seconds.
     pub fn target_duration(&self) -> u64 {
-        self.now.listing().target()
+        self.now.target()
     }
 
     /// It is at least this, and never less than it was.
@@ -142,7 +143,7 @@ impl Tracks {
     ///
     /// The one before it still lists the segment that waits for its end. Until then, all that comes is of that one.
     pub fn replace(&mut self, source: Source) {
-        if self.over.is_some() {
+        if self.over.is_some() || self.is_dropped {
             return;
         }
         if let Some(next) = &mut self.next {
@@ -153,7 +154,7 @@ impl Tracks {
             if self.is_stale && let Some(mut next) = self.next.take() {
                 // Of the one before it, there is nothing left to wait for.
                 next.is_broken = next.start > 0;
-                let mut claim = self.now.leave(&next.source);
+                let mut claim = self.now.hand_over(&next.source);
                 claim.anew(next.start);
                 self.start(next, claim);
             }
@@ -162,17 +163,18 @@ impl Tracks {
         let is_listing = self.now.retire(Some(&source));
         let start = self.now.next();
         let is_broken = self.before.len() > 0 || is_listing || start > 0;
-        self.next = Some(Waiting { source, init: None, max_age: None, start, is_broken, is_over: false });
+        self.next = Some(Waiting { source, init: None, max_age: None, start, is_broken });
         self.go_on();
     }
 
     /// The catalog no longer has it. It still lists the segment that waits for its end.
     pub fn retire(&mut self) {
-        match &mut self.next {
-            Some(next) => next.is_over = true,
-            None => {
-                self.now.retire(None);
-            }
+        if self.is_dropped {
+            return;
+        }
+        self.is_dropped = true;
+        if self.next.is_none() {
+            self.now.retire(None);
         }
         self.go_on();
     }
@@ -180,7 +182,7 @@ impl Tracks {
     /// Once the track that is read has listed its last segment, the next one is read.
     fn go_on(&mut self) {
         if self.now.is_over() && self.is_ready() && let Some(next) = self.next.take() {
-            let mut claim = self.now.leave(&next.source);
+            let mut claim = self.now.hand_over(&next.source);
             if !self.now.is_listing() {
                 claim.follow(self.before.back(), &next.source);
             }
@@ -203,10 +205,7 @@ impl Tracks {
 
     /// Whether a track waits that is to be read.
     fn is_ready(&self) -> bool {
-        match &self.next {
-            Some(next) => !next.is_over && self.over.is_none(),
-            None => false,
-        }
+        self.next.is_some() && !self.is_dropped && self.over.is_none()
     }
 
     /// Lets go of tracks of which the playlist has no row.
@@ -354,7 +353,7 @@ impl Tracks {
             return over;
         }
         match &self.next {
-            Some(next) if next.is_over => Phase::Ended,
+            Some(_) if self.is_dropped => Phase::Ended,
             Some(_) => Phase::Live,
             None => self.now.window().phase(),
         }

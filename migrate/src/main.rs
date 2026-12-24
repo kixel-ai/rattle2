@@ -26,7 +26,7 @@ migrate strip FROM TO [--on CONDITION | --off CONDITION]...
 migrate drops FOLDER
     gives each type `#[derive(Drop)]` that needs it
 migrate bounds FOLDER [OTHER]... < LOG
-    adds the `Drop` bounds that Rattle asks for in LOG, the output of `rattle/prove.sh`, to parameters, their
+    adds the `Drop` bounds that Rattle asks for in LOG, the output of `snek prove --raw`, to parameters, their
     associated types and each `impl Trait`. OTHER is the folder of a crate that this one uses
 migrate casts FOLDER < LOG
     makes each cast that Rattle can't prove exact in LOG say that it truncates, saturates or rounds

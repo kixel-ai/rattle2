@@ -1,0 +1,28 @@
+-- Settings that may not be set, and how long a connection waits.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.core.specs.Numbers.Int.Duration use nanos
+from Rattle.core.types use time-Duration
+from RattleGenerated.Prelude use None, Option, Some, max, min
+
+abbrev pub All : {A : Type 0} → (A → Type 0) → Option A → Type 0
+All P None = Unit
+All P (Some it) = P it
+
+-- What is set, or a default.
+abbrev pub or : {A : Type 0} → Option A → A → A
+or None default = default
+or (Some it) _ = it
+
+abbrev pub millis : ℕ → ℕ
+millis time = time / 1000000
+
+abbrev pub Before : time-Duration → Option time-Duration → Type 0
+Before interval idle = All (λ timeout. nanos interval < nanos timeout) idle
+
+abbrev pub idle : Option time-Duration → ℕ
+idle None = 30000000000
+idle (Some timeout) = nanos timeout
+
+-- 3/10 of the idle timeout, and never no time.
+abbrev pub derived : Option time-Duration → ℕ
+derived timeout = max 1 (min (idle timeout * 3) (2 ^ 64 * 10 ^ 9 - 1) / 10)

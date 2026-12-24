@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Downloads kuic's files that `rattle/kuic_base`, `rattle/kuic_buffer` and `rattle/kuic_wire` port into `.tmp/kuic`, as they were when `rattle/moq.tsv` pinned them.
+# Downloads kuic's files that `rattle/kuic_base`, `rattle/kuic_buffer`, `rattle/kuic_wire` and `rattle/kuic_ids` port into `.tmp/kuic`, as they were when `rattle/moq.tsv` pinned them.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 # rustfmt and rustc would read any other file there.
-mkdir -p .tmp/kuic/{range_set,connection}
+mkdir -p .tmp/kuic/{range_set,connection,config/transport}
 prefix=rs/kuic/src/
 while read -r commit blob path; do
 	if [[ "$path" != "$prefix"* ]]; then continue; fi
@@ -18,5 +18,7 @@ while read -r commit blob path; do
 		exit 1
 	fi
 done <rattle/moq.tsv
+# Its own keeps what it writes to, which no setting that we port reads.
+echo '#[derive(Clone)] pub struct Stream;' >.tmp/kuic/config/transport/qlog.rs
 # Private there, so it needs a door.
 cat .tmp/kuic/transport_parameters.rs parity/kuic_wire/src/reserved.rs >.tmp/kuic/opened_parameters.rs

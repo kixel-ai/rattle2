@@ -1,0 +1,135 @@
+"""Plants mistakes in `snek`, one at a time, and checks that its tests see each. Those that only show with Rattle need the
+toolchain, for `rattle/test.sh`."""
+
+import os
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+LANES = 6
+
+# A file in src/, what to replace, and by what.
+UNIT = [
+    # What is proven.
+    ("ledger.rs", "(rests_on_proofs(session, aim) && mir", "(true && mir"),
+    ("ledger.rs", "State::Refused | State::Broken(_) => failed.push(name)", "State::Refused => failed.push(name),\n            State::Broken(_) => {}"),
+    ("ledger.rs", "            _ => blocked.push(name),", "            _ => {}"),
+    ("ledger.rs", "has(it, Kind::Bodies)", "true || has(it, Kind::Bodies)"),
+    ("ledger.rs", "(has(it, Kind::Typing) || has(it, Kind::Verdict))", "true"),
+    ("ledger.rs", "        return now;\n    }\n    // The first", "        return now;\n    }\n    if record.was == Was::Proven {\n        return Standing::Proven(Proven { mir: None });\n    }\n    // The first"),
+    # Which steps run, and when.
+    ("session.rs", "if self.policy != Policy::Afresh && step.kind.is_reusable() && !is_missed", "if step.kind.is_reusable() && !is_missed"),
+    ("session.rs", "Found::Whole(outputs) if self.has_all(id, &outputs)", "Found::Whole(outputs)"),
+    ("session.rs", "self.running < self.jobs", "self.running <= self.jobs"),
+    ("session.rs", "                    _ => return None,\n", "                    _ => None,\n"),
+    ("session.rs", "kind(id) < kind(it.0)", "kind(id) > kind(it.0)"),
+    # What is in a key.
+    ("session.rs", "    let files = Digest::of_parts(files);", "    let files: Vec<_> = files.collect();\n    let files = Digest::of_parts(files.into_iter().step_by(2));"),
+    ("session.rs", "let command = Digest::of_parts([command.as_bytes(), outputs.as_bytes()]);", "let _ = outputs;"),
+    ("session.rs", "            self.stdlib.as_bytes(),\n", ""),
+    ("plan.rs", '            draft.reads(own.contracts, format!("{contracts}.records"));\n', '            draft.reads(own.contracts, format!("{contracts}.recorded"));\n'),
+    ("plan.rs", '            draft.add(each("--spec", specs(it)));\n            sees_specs(&mut draft, it);', '            draft.add(each("--spec", specs(it)));'),
+    ("plan.rs", "each(\"--only\", only.iter().cloned())", "each(\"--only\", only.iter().take(1).cloned())"),
+    ("plan.rs", "self != Kind::Trial", "true || self != Kind::Trial"),
+    # What Rattle prints.
+    ("goals.rs", "        reader.take(line);", "        if line.len() < 200 {\n            reader.take(line);\n        }"),
+    ("goals.rs", "            if printed != report.problems.len()", "            if printed < report.problems.len()"),
+    ("goals.rs", "self.known.remove(index);", "let _ = index;"),
+    ("goals.rs", "    reader.unparsed.append(&mut reader.unused);\n", ""),
+    ("goals.rs", "                None => self.unparsed.push(line.to_owned()),", "                None => {}"),
+    # Why a step ran.
+    ("explain.rs", "(State::Reused(_), ..) => Why::Reused", "(State::Reused(_), ..) => Why::New"),
+    ("explain.rs", "        changes.extend(removed.cloned());\n", "        let _ = removed;\n"),
+    # The cache and the files.
+    ("store.rs", "            hashing.digest() == digest,", "            true || hashing.digest() == digest,"),
+    ("store.rs", "ensure!(entry.key == key", "ensure!(true || entry.key == key"),
+    ("store.rs", "        opening.lock()?;\n", ""),
+    # What a run keeps from being deleted.
+    ("store.rs", "        gate.lock_shared()?;\n        let mut file", "        let mut file"),
+    ("store.rs", "        gate.lock_shared()?;\n        // Nothing", "        // Nothing"),
+    ("store.rs", "        self.pin(&gate, entry.objects().into_iter().chain([key]))?;\n", ""),
+    ("store.rs", "entry.objects().into_iter().chain([key])", "[key]"),
+    ("store.rs", "entry.objects().into_iter().chain([key])", "entry.objects()"),
+    ("store.rs", "        self.pin(&gate, outputs.values().copied().chain([key]))?;\n", ""),
+    ("store.rs", "outputs.values().copied().chain([key])", "[key]"),
+    ("store.rs", "        self.stamp(&file);\n        Ok(Some(entry))", "        Ok(Some(entry))"),
+    ("store.rs", "let is_live = lock.try_lock().is_err();", "let is_live = true;"),
+    # What a collection deletes.
+    ("store/collect.rs", "    gate.lock()?;\n", ""),
+    ("store/collect.rs", "    gate.lock()?;\n", "    gate.lock_shared()?;\n"),
+    ("store/collect.rs", " && !it.lock.exists() =>", " =>"),
+    ("store/collect.rs", "            let digest = line.parse().ok();\n", "            let digest = line.parse().ok();\n            if digest.is_none() {\n                continue;\n            }\n"),
+    ("store/collect.rs", "flat_map(|it| &it.objects).chain(pins)", "flat_map(|it| &it.objects)"),
+    ("store/collect.rs", "pins.contains(&entry.key) || ", ""),
+    ("store/collect.rs", "is_old(entry.at, limits, now) || ", ""),
+    ("store/collect.rs", " || left > limits.size", ""),
+    ("store/collect.rs", "is_ok_and(|it| it > limits.age)", "is_ok_and(|it| it >= limits.age)"),
+    ("store/collect.rs", "    entries.sort_by_key(|it| (it.at, it.key));\n", "    entries.sort_by_key(|it| it.key);\n"),
+    ("store/collect.rs", "if let (0, Some(size)) = (*count, objects.get(&digest))", "if let Some(size) = objects.get(&digest)"),
+    ("store/collect.rs", "        if !names.contains_key(digest) {", "        if false && !names.contains_key(digest) {"),
+    ("store/collect.rs", '    for key in entries {\n        fs::remove_file(root.join("steps").join(key.to_string()))?;\n    }\n    for digest in objects {\n        fs::remove_file(root.join("objects").join(format!("{digest}.zst")))?;\n    }\n',
+     '    for digest in objects {\n        fs::remove_file(root.join("objects").join(format!("{digest}.zst")))?;\n    }\n    for key in entries {\n        fs::remove_file(root.join("steps").join(key.to_string()))?;\n    }\n'),
+    ("store.rs", "if it.folder.parent() == Some(runs)", "if true"),
+    ("store.rs", "digest.parse() == Ok(Digest::of(text.as_bytes()))", "digest.len() == 64"),
+    ("repo.rs", "    let kind = fs::symlink_metadata(&whole)", "    let kind = fs::metadata(&whole)"),
+]
+WITH_RATTLE = [
+    (
+        "drive.rs",
+        'Ok((_, _, text)) => ("FAILED", Ended::Refused, text)',
+        'Ok((_, _, text)) => ("FAILED", Ended::Passed(step.outputs.iter().map(|it| (it.clone(), snek::Digest::of(b""))).collect()), text)',
+    ),
+    ("main.rs", 'for name in [program, &format!("{program}.mir")]', 'for name in [&format!("{program}.a"), &format!("{program}.b")]'),
+    ("main.rs", "            outcome.ok &= standing.is_good();\n", ""),
+    ("store.rs", "            for digest in entry.objects() {\n                self.check(digest)?;\n            }\n", ""),
+    ("main.rs", "    if !store.has_grown() {", "    if true {"),
+    ("step.sh", '"$@" 3>&- </dev/null || status=$?', '"$@" 3>&- </dev/null || status=0'),
+    ("main.rs", "if !(is_program && aim.claim == Claim::Proven { mir: None })", "if !is_program || aim.claim == (Claim::Proven { mir: None })"),
+    ("main.rs", "                Kind::Test => goals::of_tests(&text),\n", ""),
+    ("repo.rs", "for part in PARTS {", 'for part in ["src", "specs", "lemmas"] {'),
+]
+
+
+def plant(checkout, test, name, old, new):
+    """What is wrong with the tests, if they don't see it."""
+    path = checkout / "snek/src" / name
+    text = path.read_text()
+    if text.count(old) != 1:
+        return f"{name} doesn't have this exactly once, so update planted.py:\n{old}"
+    path.write_text(text.replace(old, new))
+    done = subprocess.run(test, cwd=checkout, env=os.environ | {"TMPDIR": str(checkout.parent)}, capture_output=True, text=True)
+    path.write_text(text)
+    printed = done.stdout + done.stderr
+    # A mistake that doesn't compile tests nothing.
+    if done.returncode != 0 and ("--- FAILED" in printed or "\nFAIL: " in f"\n{printed}"):
+        return None
+    return f"{name}: no test failed with {new!r}:\n{printed[-2000:]}"
+
+
+def lane(root, index, test, bugs):
+    checkout = root / str(index)
+    checkout.mkdir()
+    listed = subprocess.run(["git", "ls-files", "-z"], cwd=REPO, check=True, capture_output=True).stdout
+    subprocess.run(["xargs", "-0", "cp", "-P", "--parents", "-t", checkout], input=listed, cwd=REPO, check=True)
+    clean = subprocess.run(test, cwd=checkout, env=os.environ | {"TMPDIR": str(root)}, capture_output=True, text=True)
+    if clean.returncode != 0:
+        return [f"the tests fail without a mistake:\n{clean.stderr}"]
+    return [it for bug in bugs if (it := plant(checkout, test, *bug))]
+
+
+def main():
+    has_rattle = sys.argv[1:] == ["--rattle"]
+    bugs, test = (WITH_RATTLE, ["rattle/test.sh"]) if has_rattle else (UNIT, ["cargo", "test", "-q", "-p", "snek"])
+    (REPO / ".tmp").mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=REPO / ".tmp") as root, ThreadPoolExecutor(LANES) as pool:
+        lanes = [pool.submit(lane, Path(root), it, test, bugs[it::LANES]) for it in range(LANES)]
+        missed = [it for lane in lanes for it in lane.result()]
+    if missed:
+        sys.exit("\n".join(missed))
+    print(f"the tests see each of {len(bugs)} mistakes")
+
+
+main()

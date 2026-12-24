@@ -1,6 +1,6 @@
 """compiler.py
 
-Runs the compiler that `rattle/prove.sh` built, inside the sandbox. As a script, it rewrites `modules/`, which `run.py`
+Runs the compiler that `snek` built, inside the sandbox. As a script, it rewrites `modules/`, which `run.py`
 tests without Rattle."""
 
 import json
@@ -18,10 +18,11 @@ class Compiled:
     seconds: float
 
 
-def compile_all(programs, name="mir2wasm", runs=1):
-    """What it makes of each of these, which are pairs of exports and MIR."""
+def compile_all(programs, name="mir2wasm", runs=1, proofs=("--proofs",)):
+    """What it makes of each of these, which are pairs of exports and MIR. `proofs` is the option of `sandbox.sh` for where
+    `snek` built it."""
     lines = [json.dumps({"exports": exports, "mir": mir.hex(), "runs": runs}) for exports, mir in programs]
-    command = [RATTLE / "sandbox.sh", "--offline", "--proofs", "python3", "-I", "/ours/mir2wasm/tests/inside.py", f"/proofs/{name}"]
+    command = [RATTLE / "sandbox.sh", "--offline", *proofs, "python3", "-I", "/ours/mir2wasm/tests/inside.py", f"/proofs/{name}"]
     done = subprocess.run(command, input="\n".join(lines), stdout=subprocess.PIPE, text=True, check=True)
     answers = [json.loads(it) for it in done.stdout.splitlines()]
     assert len(answers) == len(lines)

@@ -5,14 +5,15 @@ Rattle checks a function against the contracts of those it calls, not their code
 """
 
 import re
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from shutil import copytree
 
 OURS = Path(__file__).resolve().parent
 RATTLE = OURS.parent
+sys.path.insert(0, str(RATTLE))
+
+from mutants import prove, prove_below, scratch  # noqa: E402
 
 # What Rattle calls the function: the file, what to replace, by what, and the goal that then can't be proved.
 BUGS = {
@@ -97,7 +98,9 @@ BUGS = {
 
 
 def main():
-    with tempfile.TemporaryDirectory() as root:
+    below = [RATTLE / "kio", RATTLE / "rand_pcg"]
+    prove_below(below)
+    with scratch() as root:
         # The folder gives the crate its name.
         crate = Path(root) / "kongest"
         for part in ["src", "specs", "proofs"]:
@@ -108,16 +111,13 @@ def main():
             if text.count(old) != 1:
                 sys.exit(f"{file} doesn't have this exactly once, so update bugs.py:\n{old}")
             source.write_text(text.replace(old, new))
-        proved = subprocess.run(
-            [RATTLE / "prove.sh", RATTLE / "kio", RATTLE / "rand_pcg", crate], capture_output=True, text=True
-        )
-    printed = proved.stdout + proved.stderr
+        is_proved, printed = prove(root, *below, crate)
     refused = {
         name: re.findall(r"^    goal ([^,\s]+)", block, re.M)
         for name, block in re.findall(r"^error: `([^`]+)` has goals(.*?)(?=^error|\Z)", printed, re.M | re.S)
     }
     failures = [f"{name} has no bug, but was refused for {goals}" for name, goals in refused.items() if name not in BUGS]
-    others = re.findall(r"^error: (?!`[^`]+` has goals|the theorem step of kongest\.theorem failed$).*", printed, re.M)
+    others = re.findall(r"^error: (?!`[^`]+` has goals|kongest\.theorem failed$).*", printed, re.M)
     failures += [f"no bug explains: {it}" for it in others]
     for name, (*_, reason) in BUGS.items():
         goals = refused.get(name, [])
@@ -125,7 +125,7 @@ def main():
             print(f"{name}: refused, with", *goals, sep="\n    ")
         else:
             failures.append(f"{name} should be refused for {reason}, and was for {goals}")
-    if proved.returncode == 0 or failures:
+    if is_proved or failures:
         sys.exit("\n".join([*failures, printed]))
 
 

@@ -20,7 +20,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [127 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [135 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from](generated/boundary/tests/crossing.rs) [Rust](generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2, Node and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
@@ -38,6 +38,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [QUIC's frames, packet headers and transport parameters](#quic-wire) are read without a panic, an overflow or a read out of bounds, whatever a peer sends, and always to an end | **Proven** by Rattle, about their MIR, given what a crypto provider promises |
 | A frame that `kuic_frame` writes reads back | **Proven** for [ACK, STREAM, CRYPTO, both closes and all transport parameters](#quic-wire), and **tested** for the rest |
 | They do the same as moq's own `kuic` | **Tested**, [as below](#quic-wire) |
+| [QUIC's connection IDs, tokens and settings](#quic-ids-and-settings): the peer's IDs always have one in use, an ID of ours that was retired never comes back, a token reads back, and a rate holds | **Proven** by Rattle, about their MIR, given what a crypto provider promises |
+| They answer as moq's own `kuic` does | **Tested**, [as below](#quic-ids-and-settings) |
 | [`qmux`](#qmux), QUIC's streams over a transport that keeps the order, never panics, never sends or takes more than was granted, and stays closed once it is | **Proven** by Rattle, about its MIR, [as below](#qmux) |
 | `qmux` does the same as moq's own `kuic`, and two of its endpoints always come to rest | **Tested**, [as below](#qmux) |
 | [moq's wire codecs](#wire-codecs) never panic, overflow or read out of bounds, whatever a peer sends, and always end | **Proven** by Rattle, about their MIR |
@@ -613,6 +615,36 @@ Five crates on top of it read and write all that `kuic` puts in a datagram, but 
 
 Making an endpoint's own parameters from its settings isn't ported, nor are `kuic`'s `Debug`, type (`Frame::ty`) and `SIZE_BOUND`s of a frame, and `Display` of a close. We haven't compared speeds.
 
+## QUIC IDs and settings
+
+Three more crates hold the small parts that `kuic`'s recovery, connection and endpoint stand on, at [`813cb4c`](https://github.com/moq-dev/moq/tree/813cb4ca85355acf32abde8b81502b746869fc1c/rs/kuic): [`kuic_cids`](rattle/kuic_cids) ports `cid_queue.rs` and `cid_state.rs`, [`kuic_tokens`](rattle/kuic_tokens) `cid_generator.rs` and `token.rs`, and [`kuic_settings`](rattle/kuic_settings) `limits.rs`, `rate.rs` and the plain settings of `config/transport`. [`kuic_ids`](rattle/kuic_ids) is the program that runs them.
+
+| | |
+|---|---|
+| **No panic, overflow or read out of bounds** (`#![never_panics]`), and every method ends (`#[total]`), for a 32-bit and a 64-bit `usize` | **Proven** |
+| **One of the peer's IDs is always in use** ([`CidQueue`](rattle/kuic_cids/src/queue.rt)), for any frame that `kuic_frame` lets through. The queue holds [exactly the IDs that came and weren't retired](rattle/kuic_cids/specs/Queue.antt), at most 5 | **Proven**, as an invariant of its type |
+| **An ID of ours that was retired is never active again** ([`StaysRetired`](rattle/kuic_cids/specs/State.antt)). Those that the peer may still use and those on their way are at most as many as it allowed, plus one while that one's frame retires expired ones ([`Fits`](rattle/kuic_cids/specs/State.antt)), as RFC 9000 lets it | **Proven** |
+| **A token reads back as it was written, and nothing else reads as one** ([`Token`](rattle/kuic_tokens/src/token.rt)). Any other bytes give none. [`IncomingToken::check`](rattle/kuic_tokens/src/incoming.rt) takes one only from its address and in its lifetime | **Proven**, given what a key promises |
+| **A rate holds:** over any run of sends that [`Bucket::delay`](rattle/kuic_settings/src/rate.rt) let through at one rate, all their bytes are at most the rate times the time, plus one second's worth, or the last send if that is larger ([`bounded`](rattle/kuic_settings/lemmas/Bounds.antt)) | **Proven** |
+| `validate` refuses exactly the settings that a peer would, and the defaults are valid | **Proven** |
+| An ID that names a shard is accepted by the generator that made it. [SipHash-2-4](rattle/kuic_tokens/src/siphash.rt) is [its definition](rattle/kuic_tokens/specs) | **Proven** |
+| That definition is the published one | **Tested** on [its 64 vectors](generated/kuic_ids/tests/siphash.rs) and against the [`siphasher`](https://crates.io/crates/siphasher) crate |
+| What a key does. [`HandshakeTokenKey` and `HmacKey`](rattle/kuic_tokens/src/crypto.rt) say what we ask of one, such as that it opens what it sealed and nothing else | Trusted. The tests' keys only mix bytes |
+| What the log of used tokens answers, and the rate over a change of it by `set_rate` | **Tested** |
+| The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on [462 recorded inputs](rattle/kuic_ids/moq.txt) in debug, release, AddressSanitizer, Miri, wasm32 and armv7, and by `just kuic-ids` on 2 million random inputs of each kind |
+
+`just kuic-ids-bugs` plants 38 bugs, such as a queue that retires its last ID, a retired ID that comes back, and a token whose length is trusted. Rattle refuses each in the function that has it.
+
+**It differs from `kuic` in shape, not in its answers:**
+
+- **Randomness and time are arguments.** The caller has to give secure bytes for tokens, reset keys and connection IDs. We prove nothing about them.
+- `CidState` leaves out two branches of `kuic`'s that never run.
+- `Bucket` counts what is missing instead of what is there, so it has no negative numbers.
+- Comparing two reset tokens in constant time stays with the crypto provider.
+- The old tag that `HashedConnectionIdGenerator` still knows is always the 64-bit one. On a 32-bit machine `kuic` computes another.
+
+The congestion controller and `qlog` in a transport's settings aren't ported. We haven't compared speeds.
+
 ## QMux
 
 [`rattle/qmux`](rattle/qmux) is `kuic`'s `connection::mux`: QUIC's streams and datagrams, with credit, priorities, keep-alives and a close, over a transport that keeps the order, such as TCP or a WebSocket. It is a port of moq's [`mux`](https://github.com/moq-dev/moq/tree/4a2530cbbb32d9fbed86c218e14d5bc8bd34b8a0/rs/kuic/src/connection/mux) and [`streams`](https://github.com/moq-dev/moq/tree/4a2530cbbb32d9fbed86c218e14d5bc8bd34b8a0/rs/kuic/src/connection/streams), on drafts 00, 01 and 02. It does no IO, has one owner and takes the time as an argument:
@@ -822,8 +854,57 @@ And with a thread for each worker, in bursts of 16, on the 8 fast cores of a Cor
 
 - **With 16 workers that sleep, the kernel is what costs.** Each message wakes about 15 threads, in any of these designs. A worker that is busy, or that spins, isn't woken.
 - **In a burst, moq's ring is as good.** It registers a waker for each reader and wait, which a burst spreads over 16 messages. Upgrading a `Weak` for each reader costs ours a compare-and-swap.
-- **One reader for each worker is cheapest**, with its messages passed on inside the worker. We haven't compared it with [an engine for each worker](#workers), whose benchmark has other messages and does other work, so we don't know which is better. [A quest](quest/m5/proven-fanout-ring-spike.md) has yet to find out.
-- **This isn't a relay.** moq measured its ring in [a whole relay](https://github.com/moq-dev/moq/pull/13201), where 159k instructions became 110k at 4 workers and 232k became 125k at 16. We haven't put ours in one, so we don't know that it keeps that, and [a quest](quest/m5/proven-fanout-ring-spike.md) has yet to find out. `moq-net`'s track also does what no ring here does, such as groups of many frames, priorities, ranges and fetches.
+- **One reader for each worker is cheapest**, with its messages passed on inside the worker. [In a relay](#in-a-relay) that no longer shows.
+- **This isn't a relay.** `moq-net`'s track also does what no ring here does, such as groups of many frames, priorities, ranges and fetches. What is left of the win in a relay is [below](#in-a-relay).
+
+### In a relay
+
+moq put its own ring in [a whole relay](https://github.com/moq-dev/moq/pull/13201), where 159k instructions for each frame became 110k at 4 workers, and 232k became 125k at 16. We put our designs behind [the same seam](https://github.com/moq-dev/moq/pull/13172), in which a viewer that has caught up takes the next group from a log, and not from the track. The benchmark is moq's `chat`: a group of one 300-byte frame every 100 ms.
+
+`just relay-process` runs moq's own harness on a real `moq-relay`, with a thread for each worker, QUIC and the kernel. These are the instructions of the whole process for each frame that it delivers, by hardware counters, as the median and range of three runs of 5 seconds each:
+
+| A real relay, 2,000 viewers | 1 worker | 4 |
+|---|---|---|
+| `moq-net` as it is | 146,896, 147k to 149k | 157,629, 155k to 161k |
+| moq's ring | 105,202 (−28.4%), 105k to 106k | 107,141 (−32.0%), 106k to 108k |
+| `fanout`, a reader for each viewer | 107,215 (−27.0%), 105k to 111k | 108,826 (−31.0%), 108k to 109k |
+| `fanout`, one reader for each worker | 106,015 (−27.8%), 106k to 109k | 111,926 (−29.0%), 109k to 112k |
+| an engine for each worker | 106,092 (−27.8%), 106k to 111k | 108,715 (−31.0%), 108k to 110k |
+
+`just relay-bench sim` counts in Valgrind only what moq's session code runs, with one thread playing all workers, which repeats to about 0.5%:
+
+| 512 viewers in all | 1 worker | 4 | 16 |
+|---|---|---|---|
+| `moq-net` as it is | 116,486 | 124,426 | 125,992 |
+| moq's ring | 46,626 (−60.0%) | 42,935 (−65.5%) | 42,066 (−66.6%) |
+| `fanout`, a reader for each viewer | 47,000 (−59.7%) | 43,213 (−65.3%) | 42,432 (−66.3%) |
+| `fanout`, one reader for each worker | 47,569 (−59.2%) | 43,626 (−64.9%) | 42,815 (−66.0%) |
+| an engine for each worker | 47,844 (−58.9%) | 44,029 (−64.6%) | 43,347 (−65.6%) |
+
+| 64 viewers in all | 1 worker | 4 | 16 |
+|---|---|---|---|
+| `moq-net` as it is | 108,371 | 115,849 | 115,071 |
+| moq's ring | 47,211 (−56.4%) | 43,677 (−62.3%) | 42,924 (−62.7%) |
+| `fanout`, a reader for each viewer | 47,860 (−55.8%) | 44,360 (−61.7%) | 44,691 (−61.2%) |
+| `fanout`, one reader for each worker | 48,443 (−55.3%) | 44,796 (−61.3%) | 45,208 (−60.7%) |
+| an engine for each worker | 48,681 (−55.1%) | 45,294 (−60.9%) | 46,265 (−59.8%) |
+
+- **The win stays, with any log.** In a real relay all four take 27% to 32% off, about 50k for each frame at 4 workers, as moq's own ring did. That comes from skipping the track's lock, walk and records for each group, and not from which log it is.
+- **The log hardly matters.** In the real relay moq's ring is the cheapest, by 1% to 2% at 1 worker, where the ranges overlap, and by 1% to 5% at 4, where they don't. Ours can't be told apart from each other. In Valgrind, with 512 viewers, `fanout` is within 1% of it and an engine for each worker within 3%. With 4 viewers on each of 16 workers these become 4% and 8%, as fewer share the copies and wakes of a worker.
+- **One reader for each worker doesn't pay here.** It was six times cheaper [alone](#fanout) with one worker, but in a relay it saves nothing.
+- **What is left is moq's.** Taking a group from moq's ring is 351 of the 47,211 instructions with 64 viewers on one worker. Nearly all others serve one viewer: its stream, its group and its tasks. No log can take those away.
+
+**Which to pursue: [an engine for each worker](#workers),** and no ring of our own. This is a judgment, as the counts don't separate our designs. A ring only hands groups over, and that is nearly free by now, so it has nothing left to win. An engine already owns its readers' state, without a lock or atomic, so it can take over more of what serves a viewer. That is where the other instructions are. Whether it makes them fewer is still to be shown. `fanout` stays as a reference, for where an engine's copies hurt: large groups, or few viewers on each of many workers. If moq wants the win before that, its seam is what to land, and its own ring does.
+
+**What a group of many frames becomes.** A message of ours is a whole group, sent when that is finished. If a second frame comes first, or another group, the log closes, and its readers go back to `moq-net`'s own path until they have caught up again. So video gains nothing, and a group that finishes late is late. moq's ring takes groups that have only begun, and has neither limit. Readers also never join if a publisher declares where its groups end, which is a limit of the seam.
+
+| Claim | How we know |
+|---|---|
+| What `fanout` and `worker` promise [above](#fanout) and [below](#workers) | **Proven** by Rattle, about their MIR only |
+| Their translation, [`rattle-worker`](worker)'s queues, and [the wrapper](parity/relay/moq-net/designs.rs) that turns groups into messages and wakes viewers | **Tested** only. On one thread, each viewer gets each frame in order, also [with groups of many frames](parity/relay/tests/groups.rs), at 4 workers. That noticed all six bugs that we planted in the wrapper by hand, which no recipe repeats. With threads, only the real relay ran it, and lost no group in these runs |
+| The counts | **Measured.** In Valgrind the benchmark fails unless every group came through the log. In the real relay 94% did, and the rest came while viewers were still joining |
+
+**Limits.** We ran no real relay with 16 workers, where moq's gain was largest: moq's harness wants a fast core for each, and this Core Ultra 7 270K Plus has 8. In Valgrind no lock is contended and no thread wakes, so its 16 can't stand in for that. It also overstates the win: the logs save 70k to 84k for each frame there with 512 viewers, and 40k to 50k in the real relay. Other work on the machine moves the real counts: an earlier three runs, under a load of up to 78, spread from 104k to 142k for the logs, and lost groups in some. The track's messages never expire: with a `max_age`, `fanout` reads the clock at each poll, about 2,000 instructions for each frame in Valgrind. The wrapper locks each engine, which a relay built for them wouldn't.
 
 ## Slabs
 
@@ -951,7 +1032,7 @@ So 300 bytes cost about 1,000 instructions for each worker, and each of its read
 
 - **The engines beat moq's model at every count of workers,** by 18 to 45 times in instructions and more in time. **Most of that isn't the sharding.** One worker shares nothing, and the gap is there already: moq's readers have ranges, expiry, statistics and groups that still grow, and an engine has none of these. Sharding costs instructions, 2% to 20% at 512 readers. What it gives is that time falls with more workers, by 3.6 times on 4, where moq's rises.
 - **A ring could be faster still,** but only if readers borrow from it. If each takes a `Bytes`, all threads write to the same count, and 4 workers are slower than one. A ring that lends has to know when the last reader is done, which `lent` leaves out, and which is the hard part to prove.
-- **It has little left to win.** Taking a whole relay, moq's [ring spike](https://github.com/moq-dev/moq/pull/13201) counts 110,000 to 125,000 instructions for each frame, on Arm. An engine's 350 are 0.3% of that.
+- **It has little left to win.** Taking a whole relay, moq's [ring spike](https://github.com/moq-dev/moq/pull/13201) counts 110,000 to 125,000 instructions for each frame, on Arm. An engine's 350 are 0.3% of that. [In a real relay](#in-a-relay), engines and rings are within 5% of each other.
 - **A ring would pay** for groups of many kilobytes on many workers, which it doesn't copy, or for tracks with only a few readers on each worker, as with 64 readers on 16.
 
 **Limits.** This is a model, without sockets, QUIC or tokio, and with one track. A group is one frame, and there is no expiry, no priority and no group that still grows. If a track moves twice within a few messages, a reader can lose groups, which it counts. An engine that takes on the rest of moq's features will cost more than 350 instructions.
@@ -1486,27 +1567,39 @@ Less than we expected. Proving `sum` and compiling our Rattle tools both worked 
 
 ## Proving a crate
 
+[`snek`](snek) checks and proves crates. Each command has a short answer that starts with what failed, and `--json`:
+
 ```bash
-just prove path/to/crate          # src/, specs/ and proofs/, with no Bazel and no sudo
-just prove path/to/lib path/to/bin # each can use those before it
-just prove --tests path/to/lib    # prove its #[test] functions with it, and run them
-just prove --unproved path/to/bin # only compile it, to .tmp/proofs/NAME-unproved
+just check moq_ietf --only object  # try the functions whose names start with `object`, in seconds, which proves nothing. Repeat --only for more
+just prove moq_wire                # prove a crate and all below it, by its name or its folder in rattle/
+just prove --write moq_wire        # and rewrite the MIR and answers that we ship, as `just mir` does
+just prove path/to/lib path/to/bin # other folders, first to last. src/, specs/ and proofs/, with no Bazel and no sudo
+just prove --tests path/to/lib     # prove its #[test] functions with it, and run them
+just prove --unproved path/to/bin  # only compile it, to .tmp/proofs/NAME-unproved
+just status                        # what is proven, tested, only tried or stale, without running anything
+just explain moq_wire              # why each step ran the last time, and which input had changed
+just prune --dry-run               # say what is old in the cache of proofs, or delete it without --dry-run
 just migrate path/to/rust path/to/new --off feature=lab --dep path/to/lib # each --dep is a crate of native Rattle that it uses
 ```
 
-`just prove` writes a program's proven MIR to `.tmp/proofs/NAME.mir`. It runs [Rattle's own steps](rattle/steps.py), on a standard library that we proved in advance.
+A program's proven MIR goes to `.tmp/proofs/NAME.mir`. `proven` is only ever Rattle's verdict on its own MIR: a trial says `trial`, Rattle's own binary passing its tests says `tested`, and what an edit made old says `stale`.
 
-| `rattle/spike` | Ubuntu, 24 cores | NixOS, 64 cores, busy with other work |
-|---|---|---|
-| The first time | 2.0 to 2.5 s | 5.3 to 6.5 s |
-| After an edit | 2.0 to 2.1 s | 5.2 to 6.0 s |
-| Nothing changed | 0.1 s | 0.4 to 0.6 s |
+**A step runs once for all checkouts.** `~/.cache/snek` has what each step wrote, by the hash of all that it could read: the compiler, the standard library, the tools in the sandbox, the command and each input. So a comment proves only its own crate again, and a second checkout proves nothing. Only `snek` writes there, never a sandbox, and it checks each file against its hash when it reads it. Steps start once the contracts below them are there, without waiting for proofs, but nothing is proven until all below it is.
 
-The times on Ubuntu are from before each run hashed the compiler, which adds 0.1 to 0.2 s.
+**The cache stays small.** A run that added to it deletes, at its end, what no run used for 30 days, and then what was used longest ago while more than 20 GB are left. `SNEK_CACHE_DAYS` and `SNEK_CACHE_GB` change that, or `--cache-days` and `--cache-gb`. A day of heavy work adds about 1 GB. A run pins what it looks up or makes until it ends, however it does, so another run never deletes that, and the cache can be larger until then. What was deleted is only a miss: its step runs again. We **tested** this with runs and deletions side by side, and with a run that is killed.
 
-`just toolchain` takes about 26 seconds on each, and then 4 GB of disk.
+| `moq_wire` and the 6 crates below it, on NixOS with 64 cores, busy with other work | |
+|---|---|
+| Our first driver, with nothing proven yet | 67 s |
+| `snek`, with nothing proven yet | 28 s |
+| Nothing changed, here or in a second checkout | 0.5 to 0.8 s |
+| A trial of `moq_ietf`, the first and the second time | 17 s, 5 s |
 
-**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](rattle/pin.sh), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step starts without one. [Tests](rattle/test.sh) check that a false contract leaves no verdict, of its crate or of those named after it.
+These are single runs. The MIR had the same bytes each time.
+
+`just toolchain` takes about 26 seconds, and then 4 GB of disk.
+
+**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](rattle/pin.sh), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove: its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [62 mistakes](snek/planted.py) that we planted in `snek`, one at a time.
 
 `just migrate` does the mechanical part of turning Rust into native Rattle. It resolves each `cfg`, drops tests, lints, debug assertions and `?Sized`, derives `Drop`, and then follows Rattle's errors to add `Drop` bounds and to write out what a lossy `as` does. A bound goes to a type parameter, its associated type or an `impl Trait`, and only where one place can be meant. The rest it leaves to you, and names, with each file that only tests used. Those tests still check the original Rust, not what it writes. For a stack of crates, migrate the lowest first, and pass those that a crate uses with `--dep`, in that order. [Its test](rattle/test_migrate.sh) does so with two small ones. Nothing it writes is proven until `just prove` passes. We compare its integer casts with Rust's, but not those from or to floats. It is adapted from [ts-rattle](https://github.com/pingdotgg/ts-rattle) ([MIT](migrate/LICENSE)).
 
@@ -1538,6 +1631,8 @@ just fanout-bench sim           # count the fanout ring's instructions beside mo
 just slab-bugs                  # check that Rattle refuses planted bugs in rattle/slab
 just slab-bench bench           # time the slabs beside moq's frames, or count instructions (sim)
 just worker-bugs                # check that planted bugs in rattle/worker are noticed
+just relay-bench sim            # count what moq's relay runs for each frame with either, with moq's ring and as it is, or test the seam (test)
+just relay-process              # count a real moq-relay's instructions for each frame with each, over QUIC, 20 minutes
 just worker-bench bench         # time an engine per worker beside moq's shared track (or sim, latency 50 1 2048, heap 2048)
 just wait-bench bench           # time the wait core beside kio (or count: sim on x86-64, counts anywhere), or its lock's memory order (order)
 just kongest                    # prove rattle/kongest, and compare it with moq's
@@ -1588,6 +1683,9 @@ just kuic-buffer-bench bench    # time the QUIC buffers beside kuic's own, or co
 just kuic-wire                  # compare the QUIC wire with kuic's own files on random inputs
 just kuic-wire-record           # record kuic's answers again, for `just ci` to compare with
 just kuic-wire-bugs             # check that Rattle refuses planted bugs in the crates below rattle/kuic_wire
+just kuic-ids                   # the same three for the QUIC IDs, tokens and settings
+just kuic-ids-record
+just kuic-ids-bugs
 just qmux                       # compare QMux with moq's own kuic on random scripts
 just qmux-record                # record kuic's answers again, for `just ci` to compare with
 just qmux-bugs                  # check that Rattle refuses planted bugs in the crates below rattle/qmux
@@ -1601,7 +1699,8 @@ just first-programs             # translate Rattle's first programs, and compare
 just mir2rs-corpus              # run Rattle's own tests and random programs through mir2rs, and compare them with its interpreter
 just mir2rs-third-party         # do the same with programs that others wrote, from GitHub
 just miri                       # look for undefined behavior and leaks with Miri
-just test-prove                 # test `just prove` on true and false contracts
+just test-prove                 # test `snek` on true and false contracts, and with a damaged cache
+just snek-bugs                  # check that the tests of `snek` see mistakes in it
 just stdlib                     # prove the standard library from source instead, which takes minutes
 just stdlib32                   # see what fails of it for pointers of 32 bits
 just bootstrap                  # build the compiler from source instead, which takes hours

@@ -12,7 +12,8 @@ license: Apache-2.0
 >
 > | Upstream | Here |
 > |---|---|
-> | `bazel build`, `bazel run ..dev` | `just prove path/to/dep path/to/crate`, dependencies first. It prints open goals and is also the verdict. There is no `--only`, so keep crates small. |
+> | `bazel run ..dev`, `-- --only PREFIX` | `just check path/to/crate`, `--only PREFIX`: a trial, in seconds, which prints open goals and proves nothing. It doesn't look at what those functions call. |
+> | `bazel build` | `just prove path/to/crate`, which is the verdict. A crate that no program in `rattle/crates.sh` uses needs those below it named first: `path/to/dep path/to/crate`. `just status` says what is proven, and `just explain` why a step ran again. |
 > | `bazel test`, `.tests.dev` | `just prove --tests path/to/lib` |
 > | `proved = False`, `o3 = True` | `just prove --unproved path/to/bin`, then `rattle/sandbox.sh --offline --proofs /proofs/NAME-unproved` |
 > | `deps`, `const_eval`, a crate's name | The folders' order, always on, and the folder's name |

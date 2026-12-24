@@ -1,0 +1,21 @@
+error: a value that can't be dropped is lost here; pass it on, or give its type `Drop` by a derive or a bound
+ --> /crates/lost/src/lib.rt:1:39
+  |
+1 | pub fn lose(x: Box<dyn Fn(u8) -> u8>) {}
+  |                                       ^^
+note: the value is at /crates/lost/src/lib.rt:1:13
+  |
+1 | pub fn lose(x: Box<dyn Fn(u8) -> u8>) {}
+  |             ^
+
+error: this is mutably borrowed while it is already borrowed
+ --> /crates/lost/src/lib.rt:2:56
+  |
+2 | pub fn two(v: &mut Vec<u8>) { let a = &mut *v; let b = &mut *v; a.push(1); b.push(2); }
+  |                                                        ^^^^^^^
+note: the borrow is at /crates/lost/src/lib.rt:2:39
+  |
+2 | pub fn two(v: &mut Vec<u8>) { let a = &mut *v; let b = &mut *v; a.push(1); b.push(2); }
+  |                                       ^^^^^^^
+
+found 2 errors

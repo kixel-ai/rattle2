@@ -2,7 +2,7 @@
 
 What stops [Rattle](https://github.com/anthropics/rattle) from accepting `kuic`, `moq`'s QUIC stack, how much there is to prove, where Rust has to stay, and which parts to prove first. It follows [PORTING.md](PORTING.md), which does the same for `moq-net` and `kixel-net`.
 
-**This records compiler and prover measurements.** The first five targets [below](#6-what-to-prove-first) are since ported and proven, in [`rattle/kuic_base`](kuic_base), [the crates of the wire](../README.md#quic-wire) and [`rattle/kuic_buffer`](kuic_buffer). So is `connection/mux` with the `streams` that it drives, without what only QUIC needs, [as QMux](../README.md#qmux).
+**This records compiler and prover measurements.** The first five targets [below](#6-what-to-prove-first) and the queue of connection IDs are since ported and proven, in [`rattle/kuic_base`](kuic_base), [the crates of the wire](../README.md#quic-wire), [`rattle/kuic_buffer`](kuic_buffer) and [those of IDs, tokens and settings](../README.md#quic-ids-and-settings). So is `connection/mux` with the `streams` that it drives, without what only QUIC needs, [as QMux](../README.md#qmux).
 
 ## Summary
 
@@ -95,7 +95,7 @@ A proof then takes the traits' contracts as given. State only what the core uses
 | `kio` | Done: [`rattle/kio`](kio)'s clock, and [`wait`](wait) in place of `Waiter` |
 | `slab`, `lru-slab`, `tinyvec` | Small native crates over `std::slot::Slots` |
 | `rustc-hash` | Native, for the maps in the next section only |
-| `siphasher` | A small native SipHash-2-4, tested against the crate. It signs connection IDs in `cid_generator.rs`. |
+| `siphasher` | Done: [`siphash.rt`](kuic_tokens/src/siphash.rt), tested against the crate. It signs connection IDs in `cid_generator.rs`. |
 | `fastbloom` | Rust, behind the `TokenLog` trait that already hides it |
 | `qlog`, `tracing` | Rust, and macros that do nothing |
 | `thiserror` | Written by hand |
@@ -213,7 +213,7 @@ Imports to cut first, best done in the Rust upstream:
 - `spaces` uses `StreamsState`, and `streams` uses `Retransmits` from `spaces`. Move the retransmit queues down to `kuic-buffer`.
 - `sent_packets` uses `SentPacket` from `spaces`. Move that type down too, or make the container generic, as `slots` is.
 - `bandwidth_probe`, `paths`, `packet_crypto` and `spaces` use `Conn`, `Route` or `StreamsState`. Pass what they need as arguments.
-- The `mtud` and `ack_frequency` settings live in `config`. Move the plain settings types down to `kuic-wire`.
+- The `mtud` and `ack_frequency` settings live in `config`. In the port, the plain settings are in [`kuic_settings`](kuic_settings), below all that uses them.
 
 ## 6. What to prove first
 
@@ -227,7 +227,7 @@ In order. Each takes a peer's bytes or numbers, and is small enough to prove on 
 | **4. `assembler`** ([done](kuic_buffer)) | 20 / 62 | Bytes come out in order, once, and are those that arrived; memory stays within the granted window; both stores behave alike | `Slots` for the dense store's bytes, which then needn't be zeroed. Its bitmap stays, as code has to ask what has arrived, and is proved to match the full slots. `chunks` for merging runs, `zlib`'s slack loop for copying them. |
 | **5. `send_buffer`** ([done](kuic_buffer)) | 9 / 26 | Sent, unsent and acknowledged ranges partition the stream; `get` returns only what is retained; an acknowledgement frees only what it covers | `rangemap` for `acks` and `retransmits`, the slab for segments |
 | **6. `spaces`, `slots`, `sent_packets`** | 28 / 50 | A packet number is accepted at most once; numbers sent only grow; the bytes in flight are the sum of what is outstanding | `Slots` for each 64-entry chunk, with its mask proved to match. `Dedup` is pure bit arithmetic, so prove its window against a set of numbers. |
-| **7. `cid_queue`, `endpoint` maps** | 39 / 115 | The queue always has an active ID; an ID routes to one connection | An array of `Slot`s for the queue, `SeededState` for peers' keys |
+| **7. `cid_queue`** ([done](kuic_cids)), **`endpoint` maps** | 39 / 115 | The queue always has an active ID; an ID routes to one connection | An array of `Slot`s for the queue, `SeededState` for peers' keys |
 
 `assembler` is the best single target: a peer picks the order, overlap and size of what goes in, its goals are the most of any small module, and it had no Kani proof or `klaw` model. The first two come before it because every other crate needs them.
 

@@ -9,7 +9,7 @@ Paths that start with `$R` are in the pinned checkout, `~/.cache/rattle2/<commit
 1. **Write the contract and the plainest version.** That is your oracle.
 2. **Run, test and time it unproved.** `just prove --unproved path/to/bin` writes `.tmp/proofs/NAME-unproved`, which runs by `rattle/sandbox.sh --offline --proofs /proofs/NAME-unproved`. Such a build checks no index and no overflow, so a wrong one is undefined behavior and not a panic: assert each `requires` that you plan.
 3. **Write the fast version under the same contract,** and compare the two.
-4. **Prove once the code's shape holds still,** since each edit renames goals. `just prove path/to/dep path/to/crate`, dependencies first.
+4. **Prove once the code's shape holds still,** since each edit renames goals. `just check CRATE --only FUNCTION` tries one function in seconds and proves nothing. `just prove CRATE` gives the verdict. Name a crate that no program uses by its folder, after those below it.
 5. **Plant bugs, and see each refused.** A weak contract proves too. [`comb/bugs.py`](comb/bugs.py) and [`wait/bugs.py`](wait/bugs.py) show how.
 
 **Rattle's optimizer isn't what ships.** `mir2rs` hands MIR to `rustc`, so time the final claim on the generated Rust, as `just comb sim` does. What carries over, and what doesn't:
@@ -209,5 +209,5 @@ mask = record {
 | `#[never_panics]` on a generic function | It assumes that every method of its bounds never panics, and each caller owes that. If it calls none, write `panics_only_if { ⊥ }`. |
 | `xs.iter().map(\|x\| v.push(*x))` | A captured `&mut` is lost to the proof. Use a `for` loop. |
 | An index loop where `for x in xs` would do | `now.x-iterator` is the list that is left, which `auto` handles by itself. |
-| `antt` by hand, with an old cache | AnTT has accepted false statements from a stale cache. `just prove` starts each step without one, so don't go around it. |
+| `antt` by hand, with an old cache | AnTT has accepted false statements from a stale cache. `just prove` starts each step without one, and only `just check`, which proves nothing, keeps one. Don't go around them. |
 | `Relaxed` | It acts as an acquire or a release, so it can cost more on ARM64. |

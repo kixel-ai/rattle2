@@ -1,0 +1,73 @@
+error: record `needs.path-impl-Path-cut-known-18` has no field `after-if-byte-eq92` (did you mean `after-if-byte-eq47`?)
+   --> /crates/kixel_net/proofs/Path.antt:216:21
+    |
+216 |     let next : known.after-if-byte-eq92.value ≡ escapes known.loop-at.escaping byte = grind_qf only (known.after-if-byte-eq92.branch) in
+    |                     ^^^^^^^^^^^^^^^^^^^
+      the fields that can be named here are `before`, `if-byte-eq92`, `ranges-after-if-byte-eq47`, `after-if-byte-eq47`, `at-in_bounds-bytes`, `element-bytes`, `ranges-byte`, `loop-at-test`, `ranges-loop-at`, `len`, `at-loop-at-init`, `loop-at`, `as_bytes-bytes`, `if-n-eq0`, `this-call`, `args`, `target`, `target-width`, `ranges`, `as_str-text`
+
+error: `path-impl-Path-cut` has goals that its tactic doesn't prove
+   --> /crates/kixel_net/src/path.rt:267:5
+    |
+267 |     fn cut(&self, n: usize) -> Option<(&str, &str)>
+    |     ^
+    given loop-at : path-impl-Path-cut-loop-at → Type κ
+    given loop-at-measure : path-impl-Path-cut-loop-at-measure → ℕ
+      -- path-impl-Path-cut-loop-at is { this-call : ThisCall; args : { self : RefValue path-Path-Value; n : ℕ; }; self : RefValue path-Path-Value; n : ℕ; text : str-RefStr-Value; bytes : slice-RefSlice-Value ℕ; left : ℕ; left-initial : ℕ; escaping : Bool; escaping-initial : Bool; at : ℕ; at-initial : ℕ; target : Target; }
+      -- path-impl-Path-cut-loop-at-measure is { args : { self : path-Path-Value; n : ℕ; }; self : path-Path-Value; text : str-RefStr-Value; bytes : List ℕ; left : ℕ; escaping : Bool; at : ℕ; }
+      this-call : ThisCall
+      args : { self : RefValue path-Path-Value; n : ℕ; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      ranges : { self-invariant : path-Path-invariant-as-written args.self.now; n : args.n < (address_space target); }
+      as_str-text : { result : str-RefStr-Value; ensures : { value : ⟦result.now ≡ self.now.text⟧ where self = args.self, result = as_str-text.result; }; range-facts : str-RefStr-facts target as_str-text.result; }
+      if-n-eq0 : { is : args.n ≡ 0; }
+      -- no longer known: if-n-eq0
+      if-n-eq0 : { is : ¬ (args.n ≡ 0); }
+      as_bytes-bytes : { result : slice-RefSlice-Value ℕ; ensures : ⟦same : result.now ≡ self.now; is_utf8 : specs.utf8.IsUtf8 self.now⟧ where self = as_str-text.result, result = as_bytes-bytes.result; range-length : (2 * (length as_bytes-bytes.result.now)) < (address_space target); range-items : EachItem ℕ (λ item. item < (2 ^ 8)) as_bytes-bytes.result.now; }
+      loop-at : { left : ℕ; escaping : Bool; at : ℕ; invariant : path-impl-Path-cut.loop-at { this-call = this-call; args = args; self = args.self; n = args.n; text = as_str-text.result; bytes = as_bytes-bytes.result; left = loop-at.left; escaping = loop-at.escaping; at = loop-at.at; left-initial = args.n; escaping-initial = false; at-initial = 0; target = target; }; }
+      ranges-loop-at : { left : loop-at.left < (address_space target); at : loop-at.at < (address_space target); }
+      len : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = as_bytes-bytes.result, result = len.result; }; range : len.result < (address_space target); }
+      loop-at-test : { is : loop-at.at < len.result; }
+      element-bytes : { value : ℕ; is : get_elem? as_bytes-bytes.result.now loop-at.at ≡ Some element-bytes.value; }
+      ranges-byte : { byte : element-bytes.value < (2 ^ 8); }
+      if-byte-eq47 : { is : element-bytes.value ≡ 47; }
+      if-not-escaping : { is : loop-at.escaping ≡ false; }
+      left : { result : ℕ; is : left.result ≡ loop-at.left - 1; range : left.result < (address_space target); }
+      if-left-eq0 : { is : left.result ≡ 0; }
+      index : { result : str-RefStr-Value; ensures : { value : ⟦picks self slice result⟧ where self = { end = loop-at.at; }, slice = as_str-text.result, result = index.result; }; range-facts; }
+      index-then-left-eq0 : { result : str-RefStr-Value; ensures : { value : ⟦picks self slice result⟧ where self = { start = loop-at.at + 1; }, slice = as_str-text.result, result = index-then-left-eq0.result; }; range-facts; }
+      -- no longer known: if-byte-eq47, if-not-escaping, left, if-left-eq0, index, index-then-left-eq0
+      after-if-byte-eq47 : { left : ℕ; branch :
+      | inl way
+        if-byte-eq47 : { is : element-bytes.value ≡ 47; }
+        if-not-escaping : { is : loop-at.escaping ≡ false; }
+        left : { result : ℕ; is : left.result ≡ loop-at.left - 1; range : left.result < (address_space target); }
+        if-left-eq0 : { is : ¬ (left.result ≡ 0); }
+        left-is : after-if-byte-eq47.left ≡ left.result
+      | inr way
+        not-then-byte-eq47 : { branch :
+        | inl way
+          if-byte-eq47 : { is : ¬ (element-bytes.value ≡ 47); }
+        | inr way
+          if-byte-eq47 : { is : element-bytes.value ≡ 47; }
+          if-not-escaping : { is : loop-at.escaping ≡ true; }
+        }
+        left-is : after-if-byte-eq47.left ≡ loop-at.left
+      }
+      ranges-after-if-byte-eq47 : { left : after-if-byte-eq47.left < (address_space target); }
+      if-byte-eq92 : { is : element-bytes.value ≡ 92; }
+    goal loop-at-smaller, line 290 : (path-impl-Path-cut.loop-at-measure { args = { self = args.self.now; n = args.n; }; self = args.self.now; text = as_str-text.result; bytes = as_bytes-bytes.result.now; left = after-if-byte-eq47.left; escaping = true; at = loop-at.at; }) < (path-impl-Path-cut.loop-at-measure { args = { self = args.self.now; n = args.n; }; self = args.self.now; text = as_str-text.result; bytes = as_bytes-bytes.result.now; left = loop-at.left; escaping = loop-at.escaping; at = loop-at.at; })
+      -- no longer known: if-byte-eq92
+      if-byte-eq92 : { is : ¬ (element-bytes.value ≡ 92); }
+      at : { result : ℕ; is : at.result ≡ loop-at.at + 1; range : at.result < (address_space target); }
+    goal loop-at-preserved-2, line 280 : path-impl-Path-cut.loop-at { this-call = this-call; args = args; self = args.self; n = args.n; text = as_str-text.result; bytes = as_bytes-bytes.result; left = after-if-byte-eq47.left; escaping = false; at = at.result; left-initial = args.n; escaping-initial = false; at-initial = 0; target = target; }
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.kixel_net.crate.needs use path-impl-Path-cut-loop-at-smaller-goal
+      pub path-impl-Path-cut-loop-at-smaller {𝓁} : path-impl-Path-cut-loop-at-smaller-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      path-impl-Path-cut-loop-at-smaller known = grind_qf
+
+found 2 errors

@@ -10,8 +10,8 @@ kongest() { cargo run -q --release --locked --manifest-path parity/kongest/Cargo
 port() { rattle/sandbox.sh --offline --proofs /proofs/parity-unproved; }
 
 crates=(rattle/kio rattle/rand_pcg rattle/kongest)
-rattle/prove.sh "${crates[@]}"
-rattle/prove.sh --unproved "${crates[@]}" rattle/parity
+rattle/snek.sh prove "${crates[@]}"
+rattle/snek.sh prove --unproved "${crates[@]}" rattle/parity
 
 kongest calls >"$work/calls"
 port <"$work/calls" >"$work/answers"

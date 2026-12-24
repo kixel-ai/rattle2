@@ -1,0 +1,89 @@
+//! What a server makes of the token in a client's first packet.
+
+use crate::crypto::HandshakeTokenKey;
+use crate::token::{Payload, Token};
+use kio::clock::Wall;
+use kuic_fields::ConnectionId;
+use std::net::SocketAddr;
+use std::time::Duration;
+
+/// Keeps the tokens of NEW_TOKEN frames that were used, so that a client can't use one often (RFC 9000, section 8.1.4).
+pub trait TokenLog {
+    /// Adds a token. False, if it may have been used before.
+    fn check_and_insert(&self, nonce: u128, issued: Wall, lifetime: Duration) -> bool;
+}
+
+/// How a server checks a token.
+#[derive_where(Drop)]
+pub struct TokenPolicy<'a, K, L> {
+    /// The key that this server and those like it seal tokens with.
+    pub key: &'a K,
+    /// How long a token of a Retry packet may be used.
+    pub retry_lifetime: Duration,
+    /// How long a token of a NEW_TOKEN frame may be used.
+    pub validation_lifetime: Duration,
+    pub log: &'a L,
+}
+
+/// What is known of a client from its first packet.
+#[derive(Copy, Clone)]
+pub struct IncomingToken {
+    /// The connection ID that this server chose in a Retry packet.
+    pub retry_src_cid: Option<ConnectionId>,
+    /// Where the client's very first packet went.
+    pub orig_dst_cid: ConnectionId,
+    /// If the client showed that its address is its own.
+    pub validated: bool,
+}
+
+/// The token is of a Retry packet, and can't be used. The connection can't start.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct InvalidRetryToken;
+
+impl IncomingToken {
+    /// Of a packet without a token, or to a server without a key for one.
+    pub fn unvalidated(dst_cid: ConnectionId) -> IncomingToken
+        ensures { result ≡ specs.unvalidated dst_cid }
+    {
+        IncomingToken { retry_src_cid: None, orig_dst_cid: dst_cid, validated: false }
+    }
+
+    /// Checks the token of a packet from `remote` to `dst_cid`.
+    ///
+    /// One that this key didn't seal may be from another server, so it counts as none.
+    pub fn check<K: HandshakeTokenKey, L: TokenLog>(
+        policy: &TokenPolicy<'_, K, L>,
+        dst_cid: ConnectionId,
+        token: &[u8],
+        remote: SocketAddr,
+        now: Wall,
+    ) -> Result<IncomingToken, InvalidRetryToken>
+        ensures other {
+            ((it : _) → specs.TokenFits it → token.now ≡ specs.token (K-HandshakeTokenKey.sealed policy.now.key.now) it → ⊥)
+            → result ≡ Ok (specs.unvalidated dst_cid)
+        }
+        ensures own {
+            (it : _) → specs.TokenFits it → token.now ≡ specs.token (K-HandshakeTokenKey.sealed policy.now.key.now) it
+            → specs.Judged (specs.nanos policy.now.retry_lifetime) (specs.nanos policy.now.validation_lifetime)
+                dst_cid remote now.nanos it.payload result
+        }
+    {
+        let Some(it) = Token::decode(policy.key, token) else {
+            return Ok(IncomingToken::unvalidated(dst_cid));
+        };
+        match it.payload {
+            Payload::Retry { ip, port, orig_dst_cid, issued } => {
+                if SocketAddr::new(ip, port) != remote || !issued.lasts(policy.retry_lifetime, now) {
+                    return Err(InvalidRetryToken);
+                }
+                Ok(IncomingToken { retry_src_cid: Some(dst_cid), orig_dst_cid, validated: true })
+            }
+            Payload::Validation { ip, issued } => {
+                let validated = ip == remote.ip()
+                    && issued.lasts(policy.validation_lifetime, now)
+                    && policy.log.check_and_insert(it.nonce, issued.to_wall(), policy.validation_lifetime);
+                Ok(IncomingToken { retry_src_cid: None, orig_dst_cid: dst_cid, validated })
+            }
+        }
+    }
+}

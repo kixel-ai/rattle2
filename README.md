@@ -2049,7 +2049,7 @@ snek_bytes_ref chunk = slab_Cache_chunk_ref(slab_Cache_as_ref(cache), group, 0, 
 
 **A function has up to two forms.** The plain one takes handles and views. `_ref` takes and gives checked borrows, so what it lends isn't copied, and a later use fails with a status once the lender moved on.
 
-**Any thread may use a handle**, and many at once may read one. If its type isn't `Sync`, only one call at a time may use it, and another fails with a status, also one within the first.
+**Any thread may use a handle**, and many at once may read one. If its type isn't `Sync`, only one call at a time may use it, and another fails with a status, also one within the first. So such a call can't get the same handle twice, and what the handle lent can't be used while a call on it runs.
 
 **C++ is a header over C's**, for C++23 with exceptions:
 

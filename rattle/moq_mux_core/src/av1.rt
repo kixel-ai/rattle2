@@ -282,6 +282,7 @@ pub struct Splitter {
 }
 
 impl Splitter {
+    /// One at the start of a stream.
     pub fn new() -> Splitter {
         Splitter {
             bytes: Vec::new(),

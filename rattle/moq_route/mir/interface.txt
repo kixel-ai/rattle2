@@ -1,4 +1,5 @@
 public_type moq_route::Trace {
+    doc Bytes that a script gave.
     derive "Drop"
     field "bytes" "Vec<u8>" private
     send
@@ -11,43 +12,48 @@ public_fn "moq_route::impl-Trace::bytes" {
     result "&[u8]"
 }
 public_fn moq_route::mesh {
-    parameter "&[u8]"
+    doc Runs the script on `mesh.rt`: relays that exchange routes and claims.
+    parameter bytes "&[u8]"
     result "Trace" "moq_route::Trace"
 }
 public_fn moq_route::hub {
-    parameter "&[u8]"
+    doc Runs the script on `hub.rt`: origins whose sessions share a node.
+    parameter bytes "&[u8]"
     result "Trace" "moq_route::Trace"
 }
 public_fn moq_route::drain {
-    parameter "&[u8]"
+    doc Runs the script on `drain.rt`: GOAWAY.
+    parameter bytes "&[u8]"
     result "Trace" "moq_route::Trace"
 }
 public_fn moq_route::tree {
-    parameter "&[u8]"
+    doc Runs the script on `tree.rt`: lookups by prefix.
+    parameter bytes "&[u8]"
     result "Trace" "moq_route::Trace"
 }
 public_fn moq_route::moved {
-    parameter "&[u8]"
+    doc Runs the script on `moved.rt`: where two sets of regions disagree.
+    parameter bytes "&[u8]"
     result "Trace" "moq_route::Trace"
 }
 public_fn moq_route::mesh_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_route::hub_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_route::drain_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_route::tree_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_route::moved_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 crate kio

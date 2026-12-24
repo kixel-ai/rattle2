@@ -1,4 +1,5 @@
 public_type boundary::crossing::Acked {
+    doc A packet that arrived. `unused` needs its invariant.
     derive "Clone"
     derive "Copy"
     field "packet" "u64" private
@@ -6,11 +7,12 @@ public_type boundary::crossing::Acked {
     ghost "fits"
     send
     sync
+    implements "Clone"
 }
 public_fn "boundary::crossing::impl-Acked::new" {
     on "Acked" "boundary::crossing::Acked"
-    parameter "u64"
-    parameter "u16"
+    parameter packet "u64"
+    parameter size "u16"
     result "Option<Acked>" "boundary::crossing::Acked"
 }
 public_fn "boundary::crossing::impl-Acked::packet" {
@@ -24,23 +26,27 @@ public_fn "boundary::crossing::impl-Acked::size" {
     result "u16"
 }
 public_fn boundary::crossing::unused {
-    parameter "&[Acked]" "boundary::crossing::Acked"
+    doc How much more could have been in these packets.
+    parameter acks "&[Acked]" "boundary::crossing::Acked"
     result "u64"
 }
 public_fn boundary::crossing::halve {
-    parameter "&mut [Acked]" "boundary::crossing::Acked"
+    doc Halves each size, and moves each packet by one.
+    parameter acks "&mut [Acked]" "boundary::crossing::Acked"
 }
 public_fn boundary::crossing::after {
-    parameter "&[Acked]" "boundary::crossing::Acked"
-    parameter "usize"
+    doc Without the first ones.
+    parameter acks "&[Acked]" "boundary::crossing::Acked"
+    parameter count "usize"
     result "&[Acked]" "boundary::crossing::Acked"
 }
 public_fn boundary::crossing::after_mut {
-    parameter "&mut [Acked]" "boundary::crossing::Acked"
-    parameter "usize"
+    parameter acks "&mut [Acked]" "boundary::crossing::Acked"
+    parameter count "usize"
     result "&mut [Acked]" "boundary::crossing::Acked"
 }
 public_type boundary::crossing::Signal {
+    doc It has each kind of field that is `Copy`.
     derive "Clone"
     derive "Copy"
     enum
@@ -59,13 +65,16 @@ public_type boundary::crossing::Signal {
     field "0" "u128" private
     send
     sync
+    implements "Clone"
 }
 public_fn "boundary::crossing::impl-Signal::size" {
+    doc How many bytes `encode` adds.
     on "Signal" "boundary::crossing::Signal"
     receiver "&self" "boundary::crossing::Signal"
     result "usize"
 }
 public_type boundary::crossing::Refused {
+    doc Why some bytes aren't a signal. Rust sees these numbers.
     derive "Clone"
     derive "Copy"
     enum
@@ -73,8 +82,10 @@ public_type boundary::crossing::Refused {
     variant "Unknown" unit
     send
     sync
+    implements "Clone"
 }
 public_type boundary::crossing::Only {
+    doc Rattle gives an enum with one variant no tag.
     derive "Clone"
     derive "Copy"
     enum
@@ -83,20 +94,23 @@ public_type boundary::crossing::Only {
     field "1" "u32" private
     send
     sync
+    implements "Clone"
 }
 public_fn boundary::crossing::swapped {
-    parameter "Only" "boundary::crossing::Only"
+    parameter it "Only" "boundary::crossing::Only"
     result "Only" "boundary::crossing::Only"
 }
 public_fn boundary::crossing::encode {
-    parameter "Signal" "boundary::crossing::Signal"
-    parameter "&mut Vec<u8>" "alloc::vec::Vec"
+    parameter signal "Signal" "boundary::crossing::Signal"
+    parameter out "&mut Vec<u8>" "alloc::vec::Vec"
 }
 public_fn boundary::crossing::decode {
-    parameter "&[u8]"
+    doc Makes a signal from its kind and the bytes after that. Missing ones are zeros, but there has to be one.
+    parameter bytes "&[u8]"
     result "Result<Signal, Refused>" "boundary::crossing::Signal" "boundary::crossing::Refused"
 }
 public_type boundary::crossing::Event {
+    doc It owns what it holds.
     derive "Drop"
     enum
     variant "Closed" unit
@@ -110,14 +124,17 @@ public_type boundary::crossing::Event {
     drop "boundary::crossing::Event::impl-Drop::drop"
 }
 public_fn boundary::crossing::turned {
-    parameter "Event" "boundary::crossing::Event"
+    doc Turns bytes into a note and back.
+    parameter event "Event" "boundary::crossing::Event"
     result "Event" "boundary::crossing::Event"
 }
 public_fn boundary::crossing::weight {
-    parameter "Event" "boundary::crossing::Event"
+    doc Drops the event.
+    parameter event "Event" "boundary::crossing::Event"
     result "u64"
 }
 public_type boundary::crossing::Part {
+    doc It borrows what it holds.
     lifetime "'a"
     derive "Clone"
     derive "Copy"
@@ -130,24 +147,29 @@ public_type boundary::crossing::Part {
     field "acks" "&'a [Acked]" private
     send
     sync
+    implements "Clone"
 }
 public_fn boundary::crossing::part {
+    doc The text if it is one.
     lifetime "'a"
-    parameter "&'a [u8]"
-    parameter "&'a [Acked]" "boundary::crossing::Acked"
+    parameter bytes "&'a [u8]"
+    parameter acks "&'a [Acked]" "boundary::crossing::Acked"
     result "Part<'a>" "boundary::crossing::Part"
 }
 public_fn boundary::crossing::extended {
-    parameter "Vec<u8>" "alloc::vec::Vec"
-    parameter "&[u8]"
+    doc Grows the first one's block, which may be Rust's.
+    parameter first "Vec<u8>" "alloc::vec::Vec"
+    parameter second "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"
 }
 public_fn boundary::crossing::cut {
-    parameter "&mut Vec<u8>" "alloc::vec::Vec"
-    parameter "usize"
+    doc Takes what comes after so many bytes, and gives back the room that both have left.
+    parameter bytes "&mut Vec<u8>" "alloc::vec::Vec"
+    parameter at "usize"
     result "Option<Vec<u8>>" "alloc::vec::Vec"
 }
 public_type boundary::crossing::Small {
+    doc Its variant has an invariant, which Rust's enums can't. `mir2rs` refuses it.
     derive "Clone"
     derive "Copy"
     enum
@@ -157,12 +179,14 @@ public_type boundary::crossing::Small {
     variant "Other" unit
     send
     sync
+    implements "Clone"
 }
 public_fn boundary::crossing::small {
-    parameter "u32"
+    parameter value "u32"
     result "Small" "boundary::crossing::Small"
 }
 public_type boundary::crossing::Loud {
+    doc It has a destructor of its own, which Rust wouldn't run. `mir2rs` refuses it.
     enum
     variant "Quiet" unit
     variant "Bytes" tuple
@@ -173,14 +197,16 @@ public_type boundary::crossing::Loud {
 }
 public_impl boundary::crossing "Drop" for "Loud"
 public_fn boundary::crossing::loud {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "Loud" "boundary::crossing::Loud"
 }
 public_fn boundary::crossing::crossing_cases {
-    parameter "&[u8]"
+    doc Does what the bytes say. `tests/crossing.rs` does the same from safe Rust, and has to get the same.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_type boundary::owned::Journal {
+    doc Bytes on the heap.
     derive "Drop"
     field "bytes" "Vec<u8>" private
     send
@@ -194,7 +220,7 @@ public_fn "boundary::owned::impl-Journal::new" {
 public_fn "boundary::owned::impl-Journal::push" {
     on "Journal" "boundary::owned::Journal"
     receiver "&mut self" "boundary::owned::Journal"
-    parameter "u8"
+    parameter byte "u8"
 }
 public_fn "boundary::owned::impl-Journal::bytes" {
     on "Journal" "boundary::owned::Journal"
@@ -207,11 +233,13 @@ public_fn "boundary::owned::impl-Journal::bytes_mut" {
     result "&mut [u8]"
 }
 public_fn "boundary::owned::impl-Journal::append" {
+    doc Takes the other, and drops what is left of it.
     on "Journal" "boundary::owned::Journal"
     receiver "&mut self" "boundary::owned::Journal"
-    parameter "Journal" "boundary::owned::Journal"
+    parameter other "Journal" "boundary::owned::Journal"
 }
 public_fn "boundary::owned::impl-Journal::take" {
+    doc Takes the bytes out, if there are any.
     on "Journal" "boundary::owned::Journal"
     receiver "&mut self" "boundary::owned::Journal"
     result "Option<Self>" "boundary::owned::Journal"
@@ -227,21 +255,24 @@ public_fn "boundary::owned::impl-Journal::reader" {
     result "Reader<'_>" "boundary::owned::Reader"
 }
 public_fn boundary::owned::hash {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn boundary::owned::longer {
+    doc The first if they are of one length.
     lifetime "'a"
-    parameter "&'a Journal" "boundary::owned::Journal"
-    parameter "&'a Journal" "boundary::owned::Journal"
+    parameter left "&'a Journal" "boundary::owned::Journal"
+    parameter right "&'a Journal" "boundary::owned::Journal"
     result "&'a Journal" "boundary::owned::Journal"
 }
 public_fn boundary::owned::joined {
-    parameter "Option<Journal>" "boundary::owned::Journal"
-    parameter "Option<&Journal>" "boundary::owned::Journal"
+    doc Either may be missing.
+    parameter first "Option<Journal>" "boundary::owned::Journal"
+    parameter second "Option<&Journal>" "boundary::owned::Journal"
     result "Journal" "boundary::owned::Journal"
 }
 public_type boundary::owned::Reader {
+    doc Borrows a journal.
     lifetime "'a"
     derive "Drop"
     field "rest" "&'a [u8]" private
@@ -256,12 +287,14 @@ public_fn "boundary::owned::impl-Reader-a::next" {
     result "Option<u8>"
 }
 public_fn "boundary::owned::impl-Reader-a::rest" {
+    doc It outlives the reader.
     on "Reader<'a>" "boundary::owned::Reader"
     on_lifetime "'a"
     receiver "&self" "boundary::owned::Reader"
     result "&'a [u8]"
 }
 public_type boundary::owned::Vault {
+    doc Threads may share it.
     derive "Drop"
     field "amounts" "Mutex<Vec<u64>>" private
     send
@@ -273,12 +306,14 @@ public_fn "boundary::owned::impl-Vault::new" {
     result "Vault" "boundary::owned::Vault"
 }
 public_fn "boundary::owned::impl-Vault::deposit" {
+    doc Gives the total.
     on "Vault" "boundary::owned::Vault"
     receiver "&self" "boundary::owned::Vault"
-    parameter "u64"
+    parameter amount "u64"
     result "u64"
 }
 public_type boundary::owned::Counter {
+    doc It changes through a `&`, so only one thread at a time may have it.
     derive "Drop"
     field "count" "Cell<u32>" private
     send
@@ -291,10 +326,11 @@ public_fn "boundary::owned::impl-Counter::new" {
 public_fn "boundary::owned::impl-Counter::add" {
     on "Counter" "boundary::owned::Counter"
     receiver "&self" "boundary::owned::Counter"
-    parameter "u32"
+    parameter amount "u32"
     result "u32"
 }
 public_type boundary::owned::Shared {
+    doc Its count of owners isn't atomic, so it stays on its thread.
     derive "Drop"
     field "count" "Rc<Cell<u32>>" private
     drop "boundary::owned::Shared::impl-Drop::drop"
@@ -311,10 +347,11 @@ public_fn "boundary::owned::impl-Shared::again" {
 public_fn "boundary::owned::impl-Shared::add" {
     on "Shared" "boundary::owned::Shared"
     receiver "&self" "boundary::owned::Shared"
-    parameter "u32"
+    parameter amount "u32"
     result "u32"
 }
 public_type boundary::owned::Loan {
+    doc It has a destructor of its own, and then a field to drop. It could be `Send`, but isn't.
     field "amount" "u64" private
     field "notes" "Vec<u8>" private
     sync
@@ -323,8 +360,8 @@ public_type boundary::owned::Loan {
 public_impl boundary::owned "Drop" for "Loan"
 public_fn "boundary::owned::impl-Loan::new" {
     on "Loan" "boundary::owned::Loan"
-    parameter "u64"
-    parameter "&[u8]"
+    parameter amount "u64"
+    parameter notes "&[u8]"
     result "Loan" "boundary::owned::Loan"
 }
 public_fn "boundary::owned::impl-Loan::notes" {
@@ -333,13 +370,16 @@ public_fn "boundary::owned::impl-Loan::notes" {
     result "&[u8]"
 }
 public_fn boundary::owned::returned {
+    doc The amounts of all loans that were dropped.
     result "u64"
 }
 public_type boundary::owned::Address {
+    doc Its fields say nothing of threads, and its `unsafe impl` has a proof.
     derive "Clone"
     derive "Copy"
     field "pointer" "*const u8" private
     send
+    implements "Clone"
 }
 public_impl boundary::owned "Send" for "Address"
 public_fn "boundary::owned::impl-Address::none" {
@@ -352,31 +392,92 @@ public_fn "boundary::owned::impl-Address::is_none" {
     result "bool"
 }
 public_type boundary::owned::Bound {
+    doc Only one that lives forever is `Send`, which says nothing of the others.
     lifetime "'a"
     derive "Clone"
     derive "Copy"
     field "pointer" "*const u8" private
     field "of" "std::marker::PhantomData<&'a u8>" private
+    implements "Clone"
 }
 public_impl boundary::owned "Send" for "Bound<'static>"
 public_type boundary::owned::Ticket {
+    doc It has no `Drop`, so it has to be used, which safe Rust can't promise. `mir2rs` refuses it.
     field "number" "u32" private
     send
     sync
 }
 public_fn boundary::owned::ticket {
-    parameter "u32"
+    parameter number "u32"
     result "Ticket" "boundary::owned::Ticket"
 }
 public_fn boundary::owned::redeem {
-    parameter "Ticket" "boundary::owned::Ticket"
+    parameter ticket "Ticket" "boundary::owned::Ticket"
     result "u32"
 }
 public_fn boundary::owned::owned_cases {
-    parameter "&[u8]"
+    doc Does what the bytes say to one of each. `tests/safe.rs` does the same from safe Rust, and has to get the same.
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn boundary::parcels::weighed {
+    doc What a parcel of so many grams weighs, if it isn't too heavy.
+    parameter grams "u16"
+    result "Result<Weight, parcel::Fault>" "parcel::post::Weight" "parcel::post::Fault"
+}
+public_fn boundary::parcels::price {
+    doc The cents to send something. It needs the weight's invariant.
+    parameter weight "Weight" "parcel::post::Weight"
+    result "u16"
+}
+public_fn boundary::parcels::paid {
+    doc Pays for it, and says for which day.
+    doc
+    doc ```
+    doc let stamp = Stamp { is_paid: false, day: 3 };
+    doc assert_eq!(paid(stamp, 4), Stamp { is_paid: true, day: 7 });
+    doc ```
+    parameter stamp "parcel::Stamp" "parcel::post::Stamp"
+    parameter days "u32"
+    result "parcel::Stamp" "parcel::post::Stamp"
+}
+public_fn boundary::parcels::latest {
+    doc The latest day of the paid ones.
+    parameter stamps "&[parcel::Stamp]" "parcel::post::Stamp"
+    result "Result<u32, Fault>" "parcel::post::Fault"
+}
+public_fn boundary::parcels::bag {
+    result "Bag" "parcel::post::Bag"
+}
+public_fn boundary::parcels::put {
+    doc Puts a copy into the bag, and gives how many things that has.
+    parameter bag "&mut Bag" "parcel::post::Bag"
+    parameter thing "&[u8]"
+    result "usize"
+}
+public_fn boundary::parcels::last {
+    doc What was put into the bag last.
+    parameter bag "&Bag" "parcel::post::Bag"
+    result "Option<&[u8]>"
+}
+public_fn boundary::parcels::slip {
+    doc The first byte is the day, and the others are where it goes. Without those it is blank.
+    lifetime "'a"
+    parameter bytes "&'a [u8]"
+    result "Slip<'a>" "parcel::post::Slip"
+}
+public_fn boundary::parcels::slip_number {
+    doc Reads what `slip` gives.
+    parameter slip "Slip<'_>" "parcel::post::Slip"
+    result "u64"
+}
+public_fn boundary::parcels::parcels_cases {
+    doc Does what the bytes say. `tests/parcels.rs` does the same from safe Rust, and has to get the same.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_type boundary::values::Sample {
+    doc The compiler moves its fields around, and Rust has them in the same places.
     derive "Clone"
     derive "Copy"
     field "is_last" "bool" public
@@ -384,25 +485,27 @@ public_type boundary::values::Sample {
     field "level" "i16" public
     send
     sync
+    implements "Clone"
 }
 public_fn "boundary::values::impl-Sample::new" {
     on "Sample" "boundary::values::Sample"
-    parameter "u64"
-    parameter "i16"
+    parameter at "u64"
+    parameter level "i16"
     result "Sample" "boundary::values::Sample"
 }
 public_fn "boundary::values::impl-Sample::moved" {
     on "Sample" "boundary::values::Sample"
     receiver "&self" "boundary::values::Sample"
-    parameter "u64"
+    parameter by "u64"
     result "Sample" "boundary::values::Sample"
 }
 public_fn "boundary::values::impl-Sample::raise" {
     on "Sample" "boundary::values::Sample"
     receiver "&mut self" "boundary::values::Sample"
-    parameter "i16"
+    parameter by "i16"
 }
 public_type boundary::values::Scale {
+    doc Its fields have no names, so they keep their places in Rust, which aren't Rattle's.
     derive "Clone"
     derive "Copy"
     field "0" "u8" public
@@ -410,18 +513,21 @@ public_type boundary::values::Scale {
     field "2" "[u16; 3]" public
     send
     sync
+    implements "Clone"
 }
 public_fn boundary::values::scaled {
-    parameter "Scale" "boundary::values::Scale"
+    parameter it "Scale" "boundary::values::Scale"
     result "Scale" "boundary::values::Scale"
 }
 public_type boundary::values::Wide {
+    doc 32-bit ARM aligns its number to 8 bytes in Rust.
     derive "Clone"
     derive "Copy"
     field "small" "u8" public
     field "number" "u128" public
     send
     sync
+    implements "Clone"
 }
 public_fn "boundary::values::impl-Wide::grow" {
     on "Wide" "boundary::values::Wide"
@@ -433,7 +539,7 @@ public_fn "boundary::values::impl-Wide::low" {
     result "u64"
 }
 public_fn boundary::values::widest {
-    parameter "Vec<Wide>" "alloc::vec::Vec" "boundary::values::Wide"
+    parameter all "Vec<Wide>" "alloc::vec::Vec" "boundary::values::Wide"
     result "Option<Wide>" "boundary::values::Wide"
 }
 public_type boundary::values::Kind {
@@ -450,6 +556,7 @@ public_type boundary::values::Kind {
     drop "boundary::values::Kind::impl-Drop::drop"
 }
 public_type boundary::values::Message {
+    doc It has each kind of field.
     derive "Drop"
     field "name" "String" public
     field "key" "[u8; 4]" public
@@ -463,19 +570,21 @@ public_type boundary::values::Message {
 }
 public_fn "boundary::values::impl-Message::new" {
     on "Message" "boundary::values::Message"
-    parameter "&str"
-    parameter "[u8; 4]"
+    parameter name "&str"
+    parameter key "[u8; 4]"
     result "Message" "boundary::values::Message"
 }
 public_fn "boundary::values::impl-Message::number" {
+    doc It reads what Rust still has.
     on "Message" "boundary::values::Message"
     receiver "&self" "boundary::values::Message"
     result "u64"
 }
 public_fn "boundary::values::impl-Message::push" {
+    doc Any of its blocks may move.
     on "Message" "boundary::values::Message"
     receiver "&mut self" "boundary::values::Message"
-    parameter "u8"
+    parameter byte "u8"
 }
 public_fn "boundary::values::impl-Message::into_parts" {
     on "Message" "boundary::values::Message"
@@ -483,32 +592,36 @@ public_fn "boundary::values::impl-Message::into_parts" {
     result "(String, Vec<u8>, Kind)" "std::string::String" "alloc::vec::Vec" "boundary::values::Kind"
 }
 public_fn boundary::values::samples_number {
-    parameter "&[Sample]" "boundary::values::Sample"
+    parameter samples "&[Sample]" "boundary::values::Sample"
     result "u64"
 }
 public_fn boundary::values::turn {
-    parameter "&mut Kind" "boundary::values::Kind"
+    doc Goes on to the next variant.
+    parameter kind "&mut Kind" "boundary::values::Kind"
 }
 public_fn boundary::values::last_mut {
-    parameter "&mut [Sample]" "boundary::values::Sample"
+    doc The last one, for Rust to change in place.
+    parameter samples "&mut [Sample]" "boundary::values::Sample"
     result "Option<&mut Sample>" "boundary::values::Sample"
 }
 public_fn boundary::values::add_sample {
-    parameter "&mut Vec<Sample>" "alloc::vec::Vec" "boundary::values::Sample"
-    parameter "Sample" "boundary::values::Sample"
+    parameter samples "&mut Vec<Sample>" "alloc::vec::Vec" "boundary::values::Sample"
+    parameter sample "Sample" "boundary::values::Sample"
 }
 public_fn boundary::values::repeat {
-    parameter "&mut String" "std::string::String"
+    parameter text "&mut String" "std::string::String"
 }
 public_fn boundary::values::words {
-    parameter "&str"
+    doc Each needs a `String` of its own, which Rust has in another way.
+    parameter text "&str"
     result "Vec<String>" "alloc::vec::Vec" "std::string::String"
 }
 public_fn boundary::values::sentence {
-    parameter "Vec<String>" "alloc::vec::Vec" "std::string::String"
+    parameter words "Vec<String>" "alloc::vec::Vec" "std::string::String"
     result "String" "std::string::String"
 }
 public_type boundary::values::Shelf {
+    doc It holds types that Rust can't look into.
     derive "Drop"
     field "journal" "Journal" public
     field "column" "Column" public
@@ -519,18 +632,21 @@ public_type boundary::values::Shelf {
 public_fn "boundary::values::impl-Shelf::note" {
     on "Shelf" "boundary::values::Shelf"
     receiver "&mut self" "boundary::values::Shelf"
-    parameter "u8"
+    parameter byte "u8"
     result "&mut Journal" "boundary::owned::Journal"
 }
 public_fn boundary::values::shelves {
-    parameter "&[u8]"
+    doc Rust frees each of them.
+    parameter bytes "&[u8]"
     result "Vec<Shelf>" "alloc::vec::Vec" "boundary::values::Shelf"
 }
 public_fn boundary::values::last_shelf {
-    parameter "Vec<Shelf>" "alloc::vec::Vec" "boundary::values::Shelf"
+    doc Drops all but the last one.
+    parameter shelves "Vec<Shelf>" "alloc::vec::Vec" "boundary::values::Shelf"
     result "Option<Shelf>" "boundary::values::Shelf"
 }
 public_type boundary::values::Noisy {
+    doc Its field is public, but its destructor has to run. So Rust can't look into it.
     field "amount" "u64" public
     send
     sync
@@ -539,7 +655,7 @@ public_type boundary::values::Noisy {
 public_impl boundary::values "Drop" for "Noisy"
 public_fn "boundary::values::impl-Noisy::new" {
     on "Noisy" "boundary::values::Noisy"
-    parameter "u64"
+    parameter amount "u64"
     result "Noisy" "boundary::values::Noisy"
 }
 public_fn "boundary::values::impl-Noisy::amount" {
@@ -548,6 +664,7 @@ public_fn "boundary::values::impl-Noisy::amount" {
     result "u64"
 }
 public_type boundary::values::Code {
+    doc Two bytes, of which the first is less.
     derive "Clone"
     derive "Copy"
     field "low" "u8" private invariant
@@ -555,8 +672,10 @@ public_type boundary::values::Code {
     ghost "ordered"
     send
     sync
+    implements "Clone"
 }
 public_type boundary::values::NoCode {
+    doc Why bytes aren't a code.
     derive "Clone"
     derive "Copy"
     enum
@@ -567,8 +686,10 @@ public_type boundary::values::NoCode {
     field "high" "u8" private
     send
     sync
+    implements "Clone"
 }
 public_fn "boundary::values::impl-Code::gap" {
+    doc It can't overflow, by the invariant.
     on "Code" "boundary::values::Code"
     receiver "&self" "boundary::values::Code"
     result "u8"
@@ -577,96 +698,109 @@ public_impl boundary::values "TryFrom<[u8; 2]>" for "Code"
 public_impl boundary::values "TryFrom<&'a [u8]>" for "Code"
 public_impl boundary::values "From<Code>" for "(u8, u8)"
 public_fn boundary::values::chosen {
-    parameter "Vec<Sample>" "alloc::vec::Vec" "boundary::values::Sample"
-    parameter "&mut (dyn FnMut(Sample, (u8, [u8; 2])) -> Option<Sample> + Unconditional + Drop)" "boundary::values::Sample" "boundary::values::Sample"
+    doc Passes each sample on, and keeps those that come back.
+    parameter samples "Vec<Sample>" "alloc::vec::Vec" "boundary::values::Sample"
+    parameter choose "&mut (dyn FnMut(Sample, (u8, [u8; 2])) -> Option<Sample> + Unconditional + Drop)" "boundary::values::Sample" "boundary::values::Sample"
     result "Vec<Sample>" "alloc::vec::Vec" "boundary::values::Sample"
 }
 public_fn boundary::values::piped {
-    parameter "&[u8]"
-    parameter "&mut (dyn FnMut(Vec<u8>) -> Vec<u8> + Unconditional + Drop)" "alloc::vec::Vec" "alloc::vec::Vec"
+    doc Passes blocks to the callback and back.
+    parameter bytes "&[u8]"
+    parameter pipe "&mut (dyn FnMut(Vec<u8>) -> Vec<u8> + Unconditional + Drop)" "alloc::vec::Vec" "alloc::vec::Vec"
     result "Vec<u8>" "alloc::vec::Vec"
 }
 public_fn boundary::values::sent {
-    parameter "Message" "boundary::values::Message"
-    parameter "&(dyn Fn(Message, Column) -> Result<Message, String> + Unconditional + Drop)" "boundary::values::Message" "boundary::Column" "boundary::values::Message" "std::string::String"
+    doc The callback has the message for itself.
+    parameter message "Message" "boundary::values::Message"
+    parameter send "&(dyn Fn(Message, Column) -> Result<Message, String> + Unconditional + Drop)" "boundary::values::Message" "boundary::Column" "boundary::values::Message" "std::string::String"
     result "Message" "boundary::values::Message"
 }
 public_fn boundary::values::coded {
-    parameter "&[u8]"
-    parameter "[u8; 4]"
-    parameter "usize"
+    doc What the Rust that `codec` stands in for makes of the bytes.
+    parameter bytes "&[u8]"
+    parameter key "[u8; 4]"
+    parameter room "usize"
     result "(u32, Vec<u8>, Result<usize, usize>)" "alloc::vec::Vec"
 }
 public_fn boundary::values::values_cases {
-    parameter "&[u8]"
+    doc Does what the bytes say. `tests/values.rs` does the same from safe Rust, and has to get the same.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn boundary::mask {
-    parameter "Column" "boundary::Column"
+    doc The shift needs the column's invariant.
+    parameter column "Column" "boundary::Column"
     result "u8"
 }
 public_fn boundary::remaining {
-    parameter "u64"
-    parameter "u64"
-    parameter "u64"
+    doc How long until a timeout, by the clock that `clock` stands in for.
+    parameter now "u64"
+    parameter start "u64"
+    parameter timeout "u64"
     result "u64"
 }
 public_fn boundary::count_if {
-    parameter "&[u8]"
-    parameter "&mut (dyn FnMut(u8) -> bool + Unconditional + Drop)"
+    doc `Unconditional` says that the closure has no `requires`, so safe Rust can pass any.
+    parameter bytes "&[u8]"
+    parameter test "&mut (dyn FnMut(u8) -> bool + Unconditional + Drop)"
     result "usize"
 }
 public_fn boundary::deposit {
-    parameter "u64"
+    doc Adds an amount to what every thread has deposited, and gives the total.
+    parameter amount "u64"
     result "u64"
 }
 public_fn boundary::first_digit {
-    parameter "&str"
+    parameter text "&str"
     result "Option<u32>"
 }
 public_fn boundary::reverse {
-    parameter "&mut [u8]"
+    parameter bytes "&mut [u8]"
 }
 public_impl boundary "Shape" for "Square"
 public_impl boundary "Shape" for "Boxes"
 public_fn boundary::zoo {
-    parameter "&[u8]"
+    doc Only tests the translator: it has `Vec`, `Box`, `dyn`, closures, enums, and signed and floating-point numbers.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn boundary::levels {
-    parameter "&[u8]"
+    doc Holds one lock while it takes another. Their levels let Rattle prove that this can't deadlock, and aren't in the MIR.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn boundary::operators {
-    parameter "&[u8]"
+    doc The operators, each on random numbers.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn boundary::vectors {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn boundary::remaining_cases {
-    parameter "&[u8]"
+    doc Each takes its numbers from bytes, for the interpreter to run too.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn boundary::mask_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn boundary::count_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn boundary::deposit_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn boundary::digit_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn boundary::reverse_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_type boundary::Column {
@@ -676,8 +810,79 @@ public_type boundary::Column {
     ghost "below"
     send
     sync
+    implements "Clone"
 }
 public_impl boundary "TryFrom < u32 >" for "Column"
 public_impl boundary "From < Column >" for "u32"
 crate clock
 crate codec
+crate parcel
+public_type parcel::post::Stamp {
+    doc When something was sent. Its module is private, and only its crate's root exports it.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    field "is_paid" "bool" public
+    field "day" "u32" public
+    doc Counts from the first of January, which is 0.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type parcel::post::Fault {
+    doc Why something can't be sent.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Unpaid" unit
+    doc It has no stamp.
+    variant "Heavy" unit
+    doc It has more than the most grams.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type parcel::post::Weight {
+    doc At most 30000 grams. `price` in `boundary` needs its invariant.
+    derive "Clone"
+    derive "Copy"
+    field "grams" "u16" private invariant
+    ghost "light"
+    send
+    sync
+    implements "Clone"
+}
+public_type parcel::post::Bag {
+    doc It owns what is in it.
+    derive "Drop"
+    field "things" "Vec<Vec<u8>>" private
+    send
+    sync
+    drop "parcel::post::Bag::impl-Drop::drop"
+}
+public_type parcel::post::Slip {
+    doc What is written on a parcel, which it borrows.
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Blank" unit
+    variant "Written" named
+    field "to" "&'a [u8]" private
+    doc Where it goes.
+    field "stamp" "Stamp" private
+    send
+    sync
+    implements "Clone"
+}

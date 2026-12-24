@@ -1,5 +1,7 @@
 //! The calls that `measure.ts` and `measure.py` time, from Rust, for what each takes without a binding.
 
+use rattle2_moq::auth::Claims;
+use rattle2_moq::mux::{Defaults, Timescale, Timestamp, Track, annexb_units, fragment_frames};
 use rattle2_moq::{Cache, Datagram, Group, GroupId, Kind, Message, TrackId, Version, read, write};
 use std::hint::black_box;
 use swole::bench;
@@ -100,6 +102,70 @@ fn push_frame(it: &mut Full) {
 #[bench(setup = full)]
 fn read_frame(it: &mut Full) -> usize {
     black_box(it.cache.chunk(it.newest, 0)).map_or(0, <[u8]>::len)
+}
+
+fn sized(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+    let size = 8 + body.len() as u32;
+    [&size.to_be_bytes(), &kind[..], body].concat()
+}
+
+fn words<const N: usize>(all: [u32; N]) -> Vec<u8> {
+    all.iter().flat_map(|it| it.to_be_bytes()).collect()
+}
+
+fn moof(offset: u32) -> Vec<u8> {
+    let track = [
+        sized(b"tfhd", &words([0x0002_0000, 1])),
+        sized(b"tfdt", &words([0, 90_000])),
+        sized(b"trun", &words([0x701, 1, offset, 3000, 1200, 0x0200_0000])),
+    ];
+    let header = sized(b"mfhd", &words([0, 1]));
+    sized(b"moof", &[header, sized(b"traf", &track.concat())].concat())
+}
+
+/// A fragment with one sample.
+fn fragment() -> (Vec<u8>, Timescale) {
+    let start = moof(moof(0).len() as u32 + 8);
+    let scale = Timescale::new(90_000).expect("a timescale");
+    ([start, sized(b"mdat", &[7; 1200])].concat(), scale)
+}
+
+#[bench(setup = fragment)]
+fn read_fragment(it: &mut (Vec<u8>, Timescale)) -> usize {
+    let track = Track::new(it.1, true, Defaults::new(0, 0, 0));
+    fragment_frames(&it.0, None, track).expect("a sample").len()
+}
+
+fn unit() -> Vec<u8> {
+    [&[0, 0, 0, 1, 0x65][..], &[7; 1195]].concat()
+}
+
+#[bench(setup = unit)]
+#[expect(clippy::ptr_arg, reason = "it is what `setup` gives")]
+fn find_unit(it: &mut Vec<u8>) -> usize {
+    annexb_units(it, true).all.len()
+}
+
+fn scale() -> Timescale {
+    Timescale::new(90_000).expect("a timescale")
+}
+
+#[bench(setup = scale)]
+fn rescale_time(it: &mut Timescale) -> Option<u64> {
+    Timestamp::new(black_box(90_000), *it)?.ticks(*it)
+}
+
+fn claims() -> Claims {
+    Claims {
+        root: "customer/room".into(),
+        publish: vec!["camera".into()],
+        subscribe: vec![String::new()],
+    }
+}
+
+#[bench(setup = claims)]
+fn authorize_path(it: &mut Claims) -> bool {
+    it.clone().authorize(black_box("customer/room")).is_ok()
 }
 
 fn main() {

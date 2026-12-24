@@ -16,7 +16,7 @@ from std.Path use subst, sym, ◌∙◌
 
 -- ---- A list with one more
 
-pushed : {A : Type 0} (list : List A) (x : A) (i : ℕ) {it : A} → get_elem? (list ++ [ x ]) i ≡ Some it
+pub pushed : {A : Type 0} (list : List A) (x : A) (i : ℕ) {it : A} → get_elem? (list ++ [ x ]) i ≡ Some it
     → (get_elem? list i ≡ Some it) ⊎ ((i ≡ length list) × (x ≡ it))
 pushed [] x zero found = inr (refl, grind only found)
 pushed [] x (suc i) found = absurd (grind only found)

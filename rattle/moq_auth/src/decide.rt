@@ -1,0 +1,580 @@
+//! The decisions as a language without Rust's types asks for them: texts, numbers and lists in, and the same out.
+//!
+//! Everything here only converts, and leaves the decision to the module that has it. Times are nanoseconds: since 1970 by
+//! the wall clock, and since any fixed moment by the monotonic one.
+
+ghost { use Rattle.kixel_net.specs as net };
+ghost { use Rattle.paths.specs as paths };
+
+use std::fmt;
+use std::time::Duration;
+
+use kio::clock::{Instant, Wall};
+use kixel_net::{Prefix, Prefixes};
+
+use crate::access::Access;
+use crate::error::{Error, shown};
+use crate::grant::{self, Deadline, Link};
+use crate::lease::{self, Bytes, Due};
+use crate::rate::Rate;
+use crate::refusal::{self, Detail, Refusal};
+use crate::token_id::TokenId;
+use crate::{claims, path, tier, wire};
+
+/// Which rule refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Code {
+    /// The token grants neither publish nor subscribe.
+    UselessToken,
+    /// The key's scope allows neither publish nor subscribe.
+    UselessScope,
+    /// A root isn't spelled as a path must be.
+    InvalidRoot,
+    /// The path does not overlap the token's root.
+    RootMismatch,
+    /// The token grants no access to this path.
+    NoAccess,
+    /// The token claims more than the key's scope allows.
+    ScopeExceeded,
+    /// A prefix isn't spelled as one must be, or has a wildcard.
+    InvalidPrefix,
+    /// The grant allows nothing.
+    UselessGrant,
+    /// The grant asks to be revalidated but never expires.
+    UnboundedRevalidate,
+    /// The grant asks to be revalidated more often than once a second.
+    ShortRevalidate,
+    /// The grant has already expired.
+    GrantExpired,
+    /// The grant has a root or a mount that isn't spelled as a path must be.
+    InvalidGrant,
+    /// A stats label isn't spelled as a path must be.
+    InvalidLabel,
+    /// A stats tier has something other than segments of ASCII letters, digits, `.`, `_` and `-`.
+    InvalidTier,
+    /// A grant's metadata is malformed or over a limit.
+    InvalidMetadata,
+    /// A refusal's detail is not 1 to 32 of `a-z`, `0-9`, `_` and `-`.
+    InvalidDetail,
+    /// A token's identifier is not 1 to 128 printable ASCII characters.
+    InvalidTokenId,
+    /// A link is neither `peer` nor `upstream`.
+    InvalidLink,
+    /// A bitrate is zero or past 2^53 - 1.
+    InvalidRate,
+    /// Two fields contradict each other, or are of different releases.
+    Conflict,
+}
+
+/// Why something was refused.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct Refused {
+    /// Which rule it broke.
+    pub code: Code,
+    /// The same for a person, as moq-auth words it.
+    pub message: String,
+}
+
+impl fmt::Display for Refused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+fn refused<T: fmt::Display>(code: Code, error: &T) -> Refused {
+    Refused { code, message: shown(error) }
+}
+
+fn because(error: Error) -> Refused {
+    let code = match &error {
+        Error::UselessToken => Code::UselessToken,
+        Error::InvalidRoot(_) => Code::InvalidRoot,
+        Error::RootMismatch(_) => Code::RootMismatch,
+        Error::NoAccess(_) => Code::NoAccess,
+        Error::UselessScope => Code::UselessScope,
+        Error::ScopeExceeded => Code::ScopeExceeded,
+        Error::Prefix(_) => Code::InvalidPrefix,
+        Error::UselessGrant => Code::UselessGrant,
+        Error::UnboundedRevalidate => Code::UnboundedRevalidate,
+        Error::ShortRevalidate => Code::ShortRevalidate,
+        Error::GrantExpired => Code::GrantExpired,
+        Error::InvalidLabel(_) => Code::InvalidLabel,
+        Error::InvalidTier(_) => Code::InvalidTier,
+        Error::InvalidMetadata(_) => Code::InvalidMetadata,
+        Error::InvalidDetail(_) => Code::InvalidDetail,
+        Error::InvalidGrant(_) => Code::InvalidGrant,
+    };
+    refused(code, &error)
+}
+
+/// What a key may sign: a root, and the prefixes beneath it that a token may name.
+///
+/// A prefix is `foo`, never the pattern `foo/**` that a key's document may have. [`Fields::read`] gives the prefixes of those.
+#[derive(Debug, Clone, Default, Drop, PartialEq, Eq)]
+pub struct Scope {
+    /// The path that the prefixes are relative to.
+    pub root: String,
+    /// What a token may let its holder publish.
+    pub publish: Vec<String>,
+    /// What a token may let its holder subscribe to.
+    pub subscribe: Vec<String>,
+}
+
+/// What a token claims: a root, and the prefixes beneath it that its holder may use.
+#[derive(Debug, Clone, Default, Drop, PartialEq, Eq)]
+pub struct Claims {
+    /// The path that the prefixes are relative to.
+    pub root: String,
+    /// What the holder may publish.
+    pub publish: Vec<String>,
+    /// What the holder may subscribe to.
+    pub subscribe: Vec<String>,
+}
+
+/// What a session may do at a path. Its prefixes are relative to that path, and the empty one is all of it.
+#[derive(Debug, Clone, Default, Drop, PartialEq, Eq)]
+pub struct Permissions {
+    /// What it may publish.
+    pub publish: Vec<String>,
+    /// What it may subscribe to.
+    pub subscribe: Vec<String>,
+}
+
+fn prefixes(texts: Vec<String>) -> Result<Prefixes, Refused>
+    ensures { (it : _) → result ≡ Ok it → specs.Same it.members (specs.named texts) }
+{
+    let mut all = Vec::new();
+    for text in &texts {
+        match Prefix::parse(text) {
+            Ok(prefix) => all.push(prefix),
+            Err(error) => return Err(refused(Code::InvalidPrefix, &error)),
+        }
+    }
+    Ok(Prefixes::from_vec(all))
+}
+
+fn texts(prefixes: &Prefixes) -> Vec<String>
+    ensures { specs.named result ≡ prefixes.now.members }
+{
+    let mut all = Vec::new();
+    for prefix in prefixes.as_slice() {
+        all.push(prefix.as_str().to_string());
+    }
+    all
+}
+
+fn permissions(it: &claims::Permissions) -> Permissions
+    ensures {
+        (specs.named result.publish ≡ it.now.publish.members) × (specs.named result.subscribe ≡ it.now.subscribe.members)
+    }
+{
+    Permissions { publish: texts(&it.publish), subscribe: texts(&it.subscribe) }
+}
+
+impl Scope {
+    fn read(self) -> Result<claims::Scope, Refused>
+        ensures {
+            (it : _) → result ≡ Ok it → (it.root ≡ self.root)
+            × specs.Same it.publish.members (specs.named self.publish)
+            × specs.Same it.subscribe.members (specs.named self.subscribe)
+        }
+    {
+        Ok(claims::Scope {
+            root: self.root,
+            publish: prefixes(self.publish)?,
+            subscribe: prefixes(self.subscribe)?,
+        })
+    }
+
+    /// Refuses a scope that allows nothing, or has a malformed root.
+    pub fn validate(self) -> Result<(), Refused> {
+        self.read()?.validate().map_err(because)
+    }
+
+    /// Whether a key with this scope may sign these claims. With a malformed prefix in either, it may not.
+    pub fn allows(self, claims: Claims) -> bool
+        ensures publish {
+            result ≡ true → (path : _)
+            → net.reaches (paths.names claims.root) (specs.named claims.publish) path ≡ true
+            → net.reaches (paths.names self.root) (specs.named self.publish) path ≡ true
+        }
+        ensures subscribe {
+            result ≡ true → (path : _)
+            → net.reaches (paths.names claims.root) (specs.named claims.subscribe) path ≡ true
+            → net.reaches (paths.names self.root) (specs.named self.subscribe) path ≡ true
+        }
+    {
+        match (self.read(), claims.read()) {
+            (Ok(scope), Ok(claims)) => scope.allows(&claims),
+            _ => false,
+        }
+    }
+
+    /// What a token that a key with this scope signed lets its holder do at a path. Whatever that is, the scope allows it
+    /// too. See [`Claims::authorize`].
+    pub fn authorize(self, claims: Claims, path: &str) -> Result<Permissions, Refused>
+        ensures publish {
+            (it : _) → result ≡ Ok it → (rest : _) → net.grants (specs.named it.publish) rest ≡ true
+            → net.reaches (paths.names self.root) (specs.named self.publish) (paths.names path.now ++ rest) ≡ true
+        }
+        ensures subscribe {
+            (it : _) → result ≡ Ok it → (rest : _) → net.grants (specs.named it.subscribe) rest ≡ true
+            → net.reaches (paths.names self.root) (specs.named self.subscribe) (paths.names path.now ++ rest) ≡ true
+        }
+    {
+        match self.read()?.authorize(&claims.read()?, path) {
+            Ok(it) => Ok(permissions(&it)),
+            Err(error) => Err(because(error)),
+        }
+    }
+}
+
+impl Claims {
+    fn read(self) -> Result<claims::Claims, Refused>
+        ensures {
+            (it : _) → result ≡ Ok it → (it.root ≡ self.root)
+            × specs.Same it.publish.path.members (specs.named self.publish)
+            × specs.Same it.subscribe.path.members (specs.named self.subscribe)
+        }
+    {
+        let mut claims = claims::Claims::default();
+        claims.root = self.root;
+        claims.publish = Access::new(prefixes(self.publish)?);
+        claims.subscribe = Access::new(prefixes(self.subscribe)?);
+        Ok(claims)
+    }
+
+    /// Refuses claims that grant nothing.
+    pub fn validate(self) -> Result<(), Refused> {
+        self.read()?.validate().map_err(because)
+    }
+
+    /// What a token lets its holder do at a path, which has to overlap the token's root.
+    ///
+    /// Verify the token's signature and expiry first: nothing here does.
+    pub fn authorize(self, path: &str) -> Result<Permissions, Refused>
+        ensures publish {
+            (it : _) → result ≡ Ok it → (rest : _) → net.grants (specs.named it.publish) rest
+            ≡ net.reaches (paths.names self.root) (specs.named self.publish) (paths.names path.now ++ rest)
+        }
+        ensures subscribe {
+            (it : _) → result ≡ Ok it → (rest : _) → net.grants (specs.named it.subscribe) rest
+            ≡ net.reaches (paths.names self.root) (specs.named self.subscribe) (paths.names path.now ++ rest)
+        }
+    {
+        match self.read()?.authorize(path) {
+            Ok(it) => Ok(permissions(&it)),
+            Err(error) => Err(because(error)),
+        }
+    }
+}
+
+/// What an auth server grants a session.
+///
+/// A prefix is `foo`, never the pattern `foo/**` that the server's document may have. [`read_pattern`] gives the prefix of one.
+#[derive(Debug, Clone, Default, Drop, PartialEq, Eq)]
+pub struct Grant {
+    /// The prefixes that the session may publish.
+    pub publish: Vec<String>,
+    /// The prefixes that the session may subscribe to.
+    pub subscribe: Vec<String>,
+    /// The prefixes where the session may dial.
+    pub dial: Vec<String>,
+    /// The prefixes where the session may accept.
+    pub accept: Vec<String>,
+    /// The path that the session is rooted at, in place of the one it dialed.
+    pub root: Option<String>,
+    /// Paths of the session that lie somewhere else, and where. Of two with one path, the later counts.
+    pub mounts: Vec<(String, String)>,
+    /// When the session ends, in nanoseconds since 1970.
+    pub expires: Option<u64>,
+    /// After how many nanoseconds the relay asks again.
+    pub revalidate: Option<u64>,
+    /// The stats tier that the session is counted in.
+    pub tier: Option<String>,
+    /// The stats label that the session is counted at.
+    pub label: Option<String>,
+    /// What the auth server says of the session, for logs. Of two with one key, the later counts.
+    pub metadata: Vec<(String, String)>,
+}
+
+impl Grant {
+    /// Refuses a grant that a relay may not admit a session with, when the wall clock reads `wall` nanoseconds since 1970.
+    pub fn validate(self, wall: u64) -> Result<(), Refused> {
+        let mut all = grant::Grant::default();
+        all.publish = grant::Publish::new(prefixes(self.publish)?);
+        all.subscribe = Access::new(prefixes(self.subscribe)?);
+        all.dial = prefixes(self.dial)?;
+        all.accept = prefixes(self.accept)?;
+        all.root = self.root;
+        for (at, target) in self.mounts {
+            let _ = all.mounts.insert(at, target);
+        }
+        all.expires = self.expires.map(|it| Wall::from_nanos(it));
+        all.revalidate = self.revalidate.map(|it| Duration::from_nanos(it));
+        all.tier = self.tier;
+        all.label = self.label;
+        for (key, value) in self.metadata {
+            let _ = all.metadata.insert(key, value);
+        }
+        all.validate(Wall::from_nanos(wall)).map_err(because)
+    }
+}
+
+/// Refuses a prefix that isn't spelled as a grant's must be.
+pub fn check_prefix(prefix: &str) -> Result<(), Refused> {
+    match Prefix::parse(prefix) {
+        Ok(_) => Ok(()),
+        Err(error) => Err(refused(Code::InvalidPrefix, &error)),
+    }
+}
+
+/// Refuses a root that verifying a token does.
+pub fn check_root(root: &str) -> Result<(), Refused> {
+    path::validate(root).map_err(because)
+}
+
+/// Refuses a root that signing a token does, which is stricter than `check_root`.
+pub fn check_signable(root: &str) -> Result<(), Refused> {
+    path::signable(root).map_err(because)
+}
+
+/// Refuses a stats tier that a relay can't use as a metrics label.
+pub fn check_tier(tier: &str) -> Result<(), Refused> {
+    tier::validate(tier).map_err(because)
+}
+
+/// Refuses a token's identifier that isn't 1 to 128 printable ASCII characters.
+pub fn check_token_id(id: &str) -> Result<(), Refused> {
+    match TokenId::decode(id) {
+        Ok(_) => Ok(()),
+        Err(error) => Err(refused(Code::InvalidTokenId, &error)),
+    }
+}
+
+/// Refuses a refusal's detail that isn't 1 to 32 of `a-z`, `0-9`, `_` and `-`.
+pub fn check_detail(detail: &str) -> Result<(), Refused> {
+    match Detail::new(detail) {
+        Ok(_) => Ok(()),
+        Err(error) => Err(because(error)),
+    }
+}
+
+/// Refuses a bitrate cap that is zero, or more than every JSON reader holds exactly.
+pub fn check_rate(bits_per_second: u64) -> Result<(), Refused> {
+    match Rate::from_bps(bits_per_second) {
+        Ok(_) => Ok(()),
+        Err(error) => Err(refused(Code::InvalidRate, &error)),
+    }
+}
+
+/// The root that a refusal counts the session at, without surplus slashes. A malformed one counts nowhere.
+pub fn refused_root(root: &str) -> Option<String> {
+    match Refusal::read(refusal::Reason::Refused, Some(root), None, None) {
+        Ok(refusal) => refusal.root,
+        Err(_) => None,
+    }
+}
+
+/// The prefix that a document's pattern means: `foo/**` is `foo`, and `**` is the empty prefix.
+pub fn read_pattern(pattern: &str) -> Result<String, Refused> {
+    match wire::read(pattern) {
+        Ok(prefix) => Ok(prefix.as_str().to_string()),
+        Err(error) => Err(refused(Code::InvalidPrefix, &error)),
+    }
+}
+
+/// The pattern that a document has for a prefix. Refuses what is a pattern already.
+pub fn write_pattern(prefix: &str) -> Result<String, Refused> {
+    match Prefix::parse(prefix) {
+        Ok(prefix) => Ok(wire::written(&prefix)),
+        Err(error) => Err(refused(Code::InvalidPrefix, &error)),
+    }
+}
+
+/// The fields of a token or a scope that say what it grants.
+#[derive(Debug, Clone, Default, Drop, PartialEq, Eq)]
+pub struct Fields {
+    /// What a release before 0.22 wrote for `publish`.
+    pub put: Option<Vec<String>>,
+    /// What a release before 0.22 wrote for `subscribe`.
+    pub get: Option<Vec<String>>,
+    /// Patterns of what may be published.
+    pub publish: Option<Vec<String>>,
+    /// Patterns of what may be subscribed to.
+    pub subscribe: Option<Vec<String>>,
+}
+
+fn role(patterns: Option<Vec<String>>) -> Result<Option<Access>, Refused> {
+    let Some(patterns) = patterns else { return Ok(None) };
+    let mut all = Vec::new();
+    for pattern in &patterns {
+        match wire::read(pattern) {
+            Ok(prefix) => all.push(prefix),
+            Err(error) => return Err(refused(Code::InvalidPrefix, &error)),
+        }
+    }
+    Ok(Some(Access::new(Prefixes::from_vec(all))))
+}
+
+impl Fields {
+    /// The prefixes that these fields mean. Refuses to mix the two spellings.
+    pub fn read(self) -> Result<Permissions, Refused> {
+        let publish = role(self.publish)?;
+        let subscribe = role(self.subscribe)?;
+        let is_mixed =
+            (self.put.is_some() || self.get.is_some()) && (publish.is_some() || subscribe.is_some());
+        let grants = wire::Grants { put: self.put, get: self.get, publish, subscribe };
+        match grants.decode() {
+            Ok((publish, subscribe)) => {
+                Ok(Permissions { publish: texts(&publish.path), subscribe: texts(&subscribe.path) })
+            }
+            Err(message) => Err(Refused { code: if is_mixed { Code::Conflict } else { Code::InvalidPrefix }, message }),
+        }
+    }
+}
+
+/// The link that a document's text names.
+pub fn parse_link(link: &str) -> Result<Link, Refused> {
+    match link.parse::<Link>() {
+        Ok(link) => Ok(link),
+        Err(message) => Err(Refused { code: Code::InvalidLink, message: message.to_string() }),
+    }
+}
+
+/// The link that a grant's `link` and `peer` name together. A bare `peer` is what a relay before 0.22 reads.
+pub fn read_link(link: Option<Link>, peer: Option<bool>) -> Result<Option<Link>, Refused> {
+    match wire::link(link, peer) {
+        Ok(link) => Ok(link),
+        Err(message) => Err(Refused { code: Code::Conflict, message }),
+    }
+}
+
+/// The nanoseconds of a document's seconds, or nothing if they are too many.
+pub fn from_seconds(seconds: u64) -> Option<u64> {
+    wire::from_seconds(seconds).map(|it| it.to_nanos())
+}
+
+/// The seconds that a document has for an expiry, which are never later than it is.
+pub fn expiry_seconds(expires: u64) -> u64 {
+    wire::seconds(Wall::from_nanos(expires))
+}
+
+/// The seconds that a document has for the time before which a token is refused, which are never earlier than it is.
+pub fn not_before_seconds(not_before: u64) -> u64 {
+    wire::seconds_after(Wall::from_nanos(not_before))
+}
+
+/// The seconds that a document has for a cadence of this many nanoseconds.
+pub fn cadence_seconds(cadence: u64) -> u64 {
+    wire::cadence_seconds(Duration::from_nanos(cadence))
+}
+
+/// How a lease ended.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct Closed {
+    /// Why, as the wire spells it.
+    pub reason: String,
+    /// The bytes that the relay sent to the peer.
+    pub sent: u64,
+    /// The bytes that the relay received from the peer.
+    pub received: u64,
+    /// Which policy refused it.
+    pub detail: Option<String>,
+}
+
+fn ended(closed: &lease::Closed) -> Closed {
+    Closed {
+        reason: shown(&closed.reason),
+        sent: closed.bytes.sent,
+        received: closed.bytes.received,
+        detail: closed.detail.as_ref().map(|it| it.as_str().to_string()),
+    }
+}
+
+/// A grant while a session holds it: when to ask the auth server again, and when it ends. It reads no clock.
+#[derive(Drop)]
+pub struct Lease {
+    inner: lease::Lease,
+}
+
+fn times(expires: Option<u64>, revalidate: Option<u64>) -> grant::Grant {
+    let mut grant = grant::Grant::default();
+    grant.expires = expires.map(|it| Wall::from_nanos(it));
+    grant.revalidate = revalidate.map(|it| Duration::from_nanos(it));
+    grant
+}
+
+impl Lease {
+    /// Of a grant with this expiry and cadence, which came when the monotonic clock read `now` and then the wall clock
+    /// read `wall`.
+    pub fn new(expires: Option<u64>, revalidate: Option<u64>, now: u64, wall: u64) -> Lease {
+        let grant = times(expires, revalidate);
+        Lease { inner: lease::Lease::new(grant, Instant::from_nanos(now), Wall::from_nanos(wall)) }
+    }
+
+    /// The auth server gave another grant. After the end that changes nothing.
+    pub fn renew(&mut self, expires: Option<u64>, revalidate: Option<u64>, now: u64, wall: u64) {
+        let grant = times(expires, revalidate);
+        self.inner.renew(grant, Instant::from_nanos(now), Wall::from_nanos(wall));
+    }
+
+    /// What there is to do now, if anything.
+    pub fn due(&mut self, now: u64) -> Option<Due> {
+        self.inner.due(Instant::from_nanos(now))
+    }
+
+    /// The auth server didn't answer. Asks again after the nanoseconds that this gives, which double with each failure up
+    /// to the cadence or a minute, times `jitter` thousandths. Draw those from 750 to 1250.
+    pub fn failed(&mut self, now: u64, jitter: u32) -> u64 {
+        self.inner.failed(Instant::from_nanos(now), jitter).as_nanos().try_into().unwrap_or(u64::MAX)
+    }
+
+    /// A session asks to have the grant checked again.
+    pub fn revalidate(&mut self) {
+        self.inner.revalidate();
+    }
+
+    /// A check starts now, so none is scheduled.
+    pub fn immediate(&mut self) {
+        self.inner.immediate();
+    }
+
+    /// The session ends it, for a reason as the wire spells it. Gives how it ended, which is what ended it first.
+    pub fn close(&mut self, reason: &str, sent: u64, received: u64) -> Closed {
+        ended(self.inner.close(lease::Reason::read(reason), Bytes { sent, received }))
+    }
+
+    /// The auth server refuses it. Only a forbidden one keeps its detail, if that is well formed.
+    pub fn refuse(&mut self, reason: refusal::Reason, detail: Option<&str>) -> Closed {
+        let detail = match detail {
+            Some(detail) => Detail::new(detail).ok(),
+            None => None,
+        };
+        let refusal = Refusal { reason, root: None, tier: None, detail };
+        ended(self.inner.end(lease::Closed::refused(refusal)))
+    }
+
+    /// How it ended, if it did.
+    pub fn closed(&self) -> Option<Closed> {
+        self.inner.closed().map(|it| ended(it))
+    }
+
+    /// When it asks the auth server again, by the monotonic clock.
+    pub fn next(&self) -> Option<u64> {
+        self.inner.clock().next().map(|it| it.to_nanos())
+    }
+
+    /// When it expires, by the monotonic clock.
+    pub fn expires(&self) -> Option<u64> {
+        match self.inner.clock().expires() {
+            Deadline::At(at) => Some(at.to_nanos()),
+            Deadline::Never | Deadline::OutOfRange => None,
+        }
+    }
+
+    /// How often the grant changed.
+    pub fn epoch(&self) -> u64 {
+        self.inner.epoch()
+    }
+}

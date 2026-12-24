@@ -1,6 +1,6 @@
 -- What the contracts say of bytes.
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
-from Rattle.moq_mux_core.types use annexb-Span as Span, fmp4-Placed as Placed, fmp4-Sample as Sample
+from Rattle.moq_mux_core.types use annexb-Span as Span, fmp4-Placed as Placed, fmp4-Sample as Sample, whole-Frame as Frame, whole-Range as Range
 from Rattle.rangemap.specs use Runs, covers
 from native.List use get_elem?
 from std.Bool use true
@@ -35,3 +35,19 @@ Found mdat taken all = (i : ℕ) (it : Placed) → get_elem? all i ≡ some it
 abbrev pub AllApart : List Placed → Type 0
 AllApart all = (i j : ℕ) (one two : Placed)
     → get_elem? all i ≡ some one → get_elem? all j ≡ some two → i < j → Apart one.payload two.payload
+
+-- Two ranges that share no byte.
+abbrev pub Clear : Range → Range → Type 0
+Clear one two = (one.end ≤ two.start) ⊎ (two.end ≤ one.start)
+
+-- Each range ends at or before `limit`, and where the next one starts or before.
+abbrev pub Row : ℕ → List Range → Type 0
+Row limit all =
+    ((i : ℕ) (it : Range) → get_elem? all i ≡ some it → (it.start ≤ it.end) × (it.end ≤ limit))
+    × ((i j : ℕ) (one two : Range) → get_elem? all i ≡ some one → get_elem? all j ≡ some two → i < j → one.end ≤ two.start)
+
+-- Each frame has its sample's bytes.
+abbrev pub SameRanges : List Sample → List Frame → Type 0
+SameRanges samples all = (i : ℕ) (it : Frame) → get_elem? all i ≡ some it
+    → (from : Sample) × (get_elem? samples i ≡ some from)
+        × (it.payload.start ≡ from.payload.start) × (it.payload.end ≡ from.payload.end)

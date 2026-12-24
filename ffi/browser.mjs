@@ -1,0 +1,65 @@
+// Runs `agree` of `test.ts` in Node and in headless Chromium: `node browser.mjs VECTORS`. Chromium gets the files from here,
+// without their types, and says how it went.
+
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { stripTypeScriptTypes } from "node:module";
+import { tmpdir } from "node:os";
+import { extname, join } from "node:path";
+import { agree } from "./test.ts";
+
+const vectors = readFileSync(process.argv[2]);
+const MIME = { ".js": "text/javascript", ".ts": "text/javascript", ".wasm": "application/wasm" };
+const PAGE = `<!doctype html>
+<script type="importmap">{ "imports": { "@rust2/std": "/node_modules/@rust2/std/std.js" } }</script>
+<script type="module">
+	const run = async () => (await import("/test.ts")).agree(await (await fetch("/vectors")).text());
+	const body = await run().then((it) => "agrees on " + it, (it) => "fails: " + (it.stack ?? it));
+	await fetch("/done", { method: "POST", body });
+</script>`;
+
+const { promise: said, resolve: say, reject: fail } = Promise.withResolvers();
+const server = createServer(async (request, response) => {
+	const path = new URL(request.url, "http://localhost").pathname;
+	if (path === "/done") {
+		let body = "";
+		for await (const it of request) body += it;
+		response.end();
+		say(body);
+	} else if (path === "/") response.setHeader("content-type", "text/html").end(PAGE);
+	else if (path === "/vectors") response.end(vectors);
+	else {
+		const kind = extname(path);
+		try {
+			const file = readFileSync(join(import.meta.dirname, path));
+			response.setHeader("content-type", MIME[kind]).end(kind === ".ts" ? stripTypeScriptTypes(file.toString()) : file);
+		} catch (error) {
+			response.writeHead(404).end();
+			if (path !== "/favicon.ico") fail(error);
+		}
+	}
+}).listen(0, "127.0.0.1");
+await once(server, "listening");
+const { port } = server.address();
+
+const profile = mkdtempSync(join(tmpdir(), "chromium-"));
+// It opens only the page above, and its own sandbox needs user namespaces, which not every host allows.
+const flags = ["--no-sandbox", "--disable-gpu", "--disable-background-networking", `--user-data-dir=${profile}`, "--remote-debugging-port=0"];
+const chromium = spawn("chromium-headless", [...flags, `http://127.0.0.1:${port}/`], { stdio: ["ignore", "ignore", "pipe"] });
+let noise = "";
+chromium.stderr.on("data", (it) => (noise += it));
+chromium.on("error", fail);
+chromium.on("exit", (code) => fail(new Error(`Chromium ended with ${code}:\n${noise}`)));
+
+try {
+	const node = await agree(vectors.toString()).then((it) => `agrees on ${it}`, (it) => `fails: ${it.stack ?? it}`);
+	const answers = { Node: node, Chromium: await said };
+	for (const [where, it] of Object.entries(answers)) console.log(`TypeScript in ${where} ${it}`);
+	if (Object.values(answers).some((it) => !it.startsWith("agrees"))) process.exitCode = 1;
+} finally {
+	if (chromium.exitCode === null && chromium.kill()) await once(chromium, "exit");
+	server.close();
+	rmSync(profile, { recursive: true, force: true });
+}

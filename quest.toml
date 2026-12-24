@@ -66,6 +66,7 @@ paths = [
   "native/src/udp.c",
   "parity/*.txt",
   "rattle/**/cases.rt",
+  "rattle/**/leases.rt",
   "rattle/**/mir/**",
   "rattle/*/*.s16le",
   "rattle/*/*.txt",
@@ -133,6 +134,7 @@ paths = [
   "mux/**",
   "python/**",
   "rattle/**/cases.rt",
+  "rattle/**/leases.rt",
   "rattle/**/mir/**",
   "rattle/*/*.s16le",
   "rattle/*/*.txt",
@@ -159,6 +161,7 @@ paths = [
   "mux/**",
   "python/**",
   "rattle/**/cases.rt",
+  "rattle/**/leases.rt",
   "rattle/**/mir/**",
   "rattle/*/*.s16le",
   "rattle/*/*.txt",
@@ -187,7 +190,7 @@ paths = [
 cache = false
 run = "python/test.sh"
 
-# moq-lite's messages and the frame cache, from TypeScript, Python and C.
+# moq-lite's messages, the frame cache, and what `moq_auth` and `moq_mux_core` export, from TypeScript, Python and C.
 [tests.ffi]
 tier = "gate"
 paths = [
@@ -197,9 +200,20 @@ paths = [
   "flake.*",
   "rust-toolchain.toml",
   "ffi/**",
+  "generated/moq_auth/**",
+  "generated/moq_mux_core/**",
   "generated/moq_wire/**",
   "generated/slab/**",
   "mir2rs/**",
+  "parity/auth/src/inputs.rs",
+  "parity/mux/src/inputs.rs",
+  "rattle/moq_auth/mir/**",
+  "rattle/moq_auth/moq.txt",
+  "rattle/moq_auth/src/cases.rt",
+  "rattle/moq_auth/src/leases.rt",
+  "rattle/moq_mux_core/mir/**",
+  "rattle/moq_mux_core/moq.txt",
+  "rattle/moq_mux_core/src/cases.rt",
   "rattle/moq_wire/mir/**",
   "rattle/moq_wire/moq.txt",
   "rattle/slab/mir/**",

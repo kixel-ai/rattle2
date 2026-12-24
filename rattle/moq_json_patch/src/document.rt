@@ -1,0 +1,49 @@
+//! Patches of whole documents.
+
+use moq_json_doc::{first, OBJECT};
+
+use crate::diff::diff;
+use crate::merge::merge;
+use crate::write::{finish, start};
+
+/// Writes what a patch makes of a document: an object merges into it, and anything else replaces it.
+pub fn apply(old: &[u8], patch: &[u8], out: &mut Vec<u8>)
+    requires old { specs.IsDocument old.now }
+    requires patch { specs.IsDocument patch.now }
+    requires small { length old.now + length patch.now < 0x100000000 }
+    requires empty { out.old ≡ [] }
+    ensures document { specs.IsDocument out.new }
+    ensures applies { specs.Applies old.now patch.now out.new }
+    ensures short { length out.new ≤ length old.now + length patch.now }
+{
+    let change = first(patch);
+    if change.tag != OBJECT {
+        out.extend_from_copies(patch);
+        return;
+    }
+    let was = first(old);
+    let base = if was.tag == OBJECT { was.payload } else { &[] };
+    let at = start(&[], out);
+    merge(base, change.payload, out);
+    finish(out, at, 0);
+}
+
+/// Writes the patch from one document to another, and says whether there is one. There is none if either isn't an object, or
+/// if a value that changed is null or has a null in an object inside, since null deletes.
+pub fn change(old: &[u8], new: &[u8], out: &mut Vec<u8>) -> bool
+    requires old { specs.IsDocument old.now }
+    requires new { specs.IsDocument new.now }
+    requires small { length old.now + length new.now < 0x100000000 }
+    requires empty { out.old ≡ [] }
+    ensures { result ≡ true → specs.Brings old.now out.new new.now }
+{
+    let was = first(old);
+    let is = first(new);
+    if was.tag != OBJECT || is.tag != OBJECT {
+        return false;
+    }
+    let at = start(&[], out);
+    let fits = diff(was.payload, is.payload, out);
+    finish(out, at, 0);
+    fits
+}

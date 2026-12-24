@@ -1,0 +1,28 @@
+-- A reader takes each frame that its limit has room for.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Decoder ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_json.crate.needs use
+    decoder-impl-Decoder-delta-returns-then-is_empty-clause-takes-goal,
+    decoder-impl-Decoder-delta-returns-then-len-max_block-2-clause-takes-goal
+from Rattle.moq_json.specs.Frames use delta
+from Rattle.moq_json.specs.Lemmas.Converges use no_document, one_value
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+from native.List use length
+
+pub decoder-impl-Decoder-delta-returns-then-is_empty-clause-takes {𝓁} :
+    decoder-impl-Decoder-delta-returns-then-is_empty-clause-takes-goal {𝓁}
+decoder-impl-Decoder-delta-returns-then-is_empty-clause-takes known after (reads, _, _) =
+    absurd (no_document _ reads.0 (grind only (known.is_empty.ensures.value, known.if-is_empty.is)))
+
+pub decoder-impl-Decoder-delta-returns-then-len-max_block-2-clause-takes {𝓁} :
+    decoder-impl-Decoder-delta-returns-then-len-max_block-2-clause-takes-goal {𝓁}
+decoder-impl-Decoder-delta-returns-then-len-max_block-2-clause-takes known after (reads, _, small) =
+    let same : known.deref.result.now ≡ known.args.self.old.value = grind only (known.deref.ensures.value) in
+    let is : after ≡ known.borrow-apply.new =
+      one_value _ _ _ (delta known.args.patch.now) reads
+        (reads.0, reads.1, rw (sym same) known.apply.ensures.applies) in
+    absurd (omega (ap length is, small, known.len-2.ensures.value, known.if-len-max_block-2.is))

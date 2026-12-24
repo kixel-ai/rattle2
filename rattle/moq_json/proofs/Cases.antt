@@ -1,0 +1,25 @@
+-- Each step of a script takes some of it.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Cases ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_json.crate.needs use
+    cases-impl-Hash-elements-each-smaller-goal, cases-impl-Hash-members-each-smaller-goal
+from Rattle.moq_json_doc.specs.Lemmas.Headers use one_length
+from Rattle.moq_json_doc.specs.Values use payload, spelled, tag
+from Rattle.moq_json_doc.types use value-Value as Value
+from native.List use length, length-append
+from std.List use List, ◌++◌
+from std.Path use ap, ◌∙◌, ◌≡◌
+
+shorter : (before after key : List ℕ) (value : Value) → before ≡ spelled key value ++ after → length after < length before
+shorter before after key value is =
+    omega (ap length is ∙ length-append (spelled key value) after, one_length key (tag value) (payload value))
+
+pub cases-impl-Hash-elements-each-smaller {𝓁} : cases-impl-Hash-elements-each-smaller-goal {𝓁}
+cases-impl-Hash-elements-each-smaller known = shorter _ _ _ _ (known.next-value.ensures.some _ known.in-Some.is)
+
+pub cases-impl-Hash-members-each-smaller {𝓁} : cases-impl-Hash-members-each-smaller-goal {𝓁}
+cases-impl-Hash-members-each-smaller known = shorter _ _ _ _ (known.next-key.ensures.some _ _ known.in-Some.is)

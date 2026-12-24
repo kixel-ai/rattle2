@@ -3118,10 +3118,11 @@ We planted a length before its address, the rules of another platform for a stru
 
 `c_abi`'s library takes 0.2 s of the processor's time to make. The shared one has 15.6 KB on x86-64 Linux, and the static one 2.4 KB.
 
-**Three limits:**
+**Four limits:**
 
 - A crate can't both call a declared function and have a type that is in its signature, so types and declarations go into a crate below, as `c_abi_raw`.
-- A contract about IO that no body in Rattle could have has no model, so [a program with foreign code](#foreign-calls) stays the only way there.
+- A contract that no body in Rattle can keep has no model, and so no library. That goes for clauses about IO, which Rattle refuses for [foreign code](#foreign-calls) too.
+- Every name that a library needs has to be there when it is linked. So it can't call what only the program has that loads it, as an extension of Python does.
 - `just c` takes several programs for one library, and each brings its own copy of what they share, statics included.
 
 ### What it lacks for a binding

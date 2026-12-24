@@ -58,12 +58,9 @@ impl<'a> Unmapped<'a> {
         None
     }
 
-    /// Whether the peer signed it with its ICE password.
-    pub fn verify<H: Sha1Hmac>(&self, password: &[u8], hmac: &H) -> bool
-        ensures {
-            (result ≡ true) ↔ (H-Sha1Hmac.mac hmac.now password.now (specs.covered self.now.bytes.now self.now.integrity)
-                ≡ specs.signature self.now.bytes.now self.now.integrity)
-        }
+    /// What the peer signs with its ICE password.
+    pub fn message(&self) -> Vec<u8>
+        ensures { result ≡ specs.covered self.now.bytes.now self.now.integrity }
     {
         // The length covers the message up to and including MESSAGE-INTEGRITY, whatever follows.
         let len = (self.integrity + 24 - HEADER) as u16;
@@ -71,8 +68,24 @@ impl<'a> Unmapped<'a> {
         message.extend_from_copies(&self.bytes[..2]);
         message.extend_from_copies(&len.to_be_bytes());
         message.extend_from_copies(&self.bytes[4..self.integrity]);
-        let expected = hmac.sign(password, message);
-        same(&expected, &self.bytes[self.integrity + 4..self.integrity + 24])
+        message
+    }
+
+    /// Whether this is the HMAC that it carries.
+    pub fn has_mac(&self, mac: &[u8; 20]) -> bool
+        ensures { (result ≡ true) ↔ (mac.now ≡ specs.signature self.now.bytes.now self.now.integrity) }
+    {
+        same(mac, &self.bytes[self.integrity + 4..self.integrity + 24])
+    }
+
+    /// Whether the peer signed it with its ICE password.
+    pub fn verify<H: Sha1Hmac>(&self, password: &[u8], hmac: &H) -> bool
+        ensures {
+            (result ≡ true) ↔ (H-Sha1Hmac.mac hmac.now password.now (specs.covered self.now.bytes.now self.now.integrity)
+                ≡ specs.signature self.now.bytes.now self.now.integrity)
+        }
+    {
+        self.has_mac(&hmac.sign(password, self.message()))
     }
 
     /// The transaction ID of the check that it answers.

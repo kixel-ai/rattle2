@@ -1,0 +1,21 @@
+# Not a member of the root's workspace: only `just webrtc` needs moq's repository, which `fetch.sh` downloads.
+[workspace]
+
+[package]
+name = "parity-webrtc"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# With its fuzz corpus.
+moq-webrtc = { path = "../../.tmp/webrtc/moq/rs/moq-webrtc", features = ["_fuzz"] }
+moq_webrtc_port = { package = "moq_webrtc", path = "../../generated/moq_webrtc" }
+rand = "0.10.5"
+rand_pcg = "0.10.3"
+
+# So that overflow and `ub_checks` are checked at a speed that is good for millions of inputs.
+[profile.fuzz]
+inherits = "release"
+debug-assertions = true
+overflow-checks = true

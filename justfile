@@ -368,6 +368,17 @@ mux-record:
     quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- record >.tmp/mux/moq.txt
     mv .tmp/mux/moq.txt rattle/moq_mux_core/moq.txt
 
+# Compare rattle/moq_webrtc with moq-webrtc, on this many random scripts of each kind, or of only one. It gets moq from GitHub.
+webrtc count="1000000" *kind:
+    parity/webrtc/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/webrtc/Cargo.toml -- {{ count }} {{ kind }}
+
+# Record what moq-webrtc answers, which `just ci` compares with rattle/moq_webrtc. Then run `just mir moq_webrtc`.
+webrtc-record:
+    parity/webrtc/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/webrtc/Cargo.toml -- record >.tmp/webrtc/moq.txt
+    mv .tmp/webrtc/moq.txt rattle/moq_webrtc/moq.txt
+
 # Compare rattle/kuic_base with the files of moq's own kuic, on this many random inputs of each kind. It gets them from GitHub.
 kuic-base count="2000000": (kuic "base" count)
 

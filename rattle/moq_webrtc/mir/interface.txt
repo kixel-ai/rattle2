@@ -1,0 +1,911 @@
+crate moq_webrtc "x86_64-linux"
+public_fn moq_webrtc::cases::mux {
+    doc Datagrams and sessions of the shared port. Sessions are 0 to 3, a name that nobody has is 4, and one that can't be is 5.
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn moq_webrtc::cases::paths {
+    doc Which of our addresses a peer's checks reached, and which candidate goes with a source.
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn moq_webrtc::cases::driver {
+    doc A connection's ICE driver.
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn moq_webrtc::cases::mac {
+    doc Stands for HMAC-SHA1, which every side of a comparison has to answer alike.
+    parameter key "&[u8]"
+    parameter message "&[u8]"
+    result "[u8; 20]"
+}
+public_fn moq_webrtc::cases::answer {
+    doc Reads an answer without XOR-MAPPED-ADDRESS, whose peer may have one of two passwords.
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn moq_webrtc::cases::history {
+    doc What a publisher sends: packets and their repairs, on two streams of each of two codecs, one with repairs and one without.
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn moq_webrtc::cases::egress {
+    doc What goes to a subscriber.
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn moq_webrtc::cases::payload {
+    doc The payload of an RTP packet, without padding and the number of the packet that it repairs.
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn moq_webrtc::cases::sdp {
+    doc Reads an offer, and then writes the answer that comes after a byte of 0 so that it matches.
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn moq_webrtc::cases::codec {
+    doc Reads up to three lists of parameter sets, and gives what turns a frame into Annex B.
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_type moq_webrtc::codec::Codec {
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "H264" unit
+    variant "H265" unit
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_webrtc::codec::Sets {
+    doc The parameter sets that a configuration record lists. H.264 has no VPS.
+    derive "Drop"
+    field "vps" "Vec<Vec<u8>>" public
+    field "sps" "Vec<Vec<u8>>" public
+    field "pps" "Vec<Vec<u8>>" public
+    send
+    sync
+    drop "moq_webrtc::codec::Sets::impl-Drop::drop"
+}
+public_type moq_webrtc::codec::Convert {
+    doc Turns the length-prefixed units of a track with a configuration record into Annex B, which str0m packetizes. Each
+    doc keyframe gets the record's parameter sets in front, so a viewer can start there.
+    derive "Drop"
+    field "size" "usize" private
+    field "prefix" "Vec<u8>" private
+    send
+    sync
+    drop "moq_webrtc::codec::Convert::impl-Drop::drop"
+}
+public_fn "moq_webrtc::codec::impl-Convert::new" {
+    doc `size` is how long each length is. None if the record lacks a set that the frames don't carry (`in_band`), as no
+    doc peer could decode that.
+    on "Convert" "moq_webrtc::codec::Convert"
+    parameter codec "Codec" "moq_webrtc::codec::Codec"
+    parameter in_band "bool"
+    parameter size "usize"
+    parameter sets "Sets" "moq_webrtc::codec::Sets"
+    result "Option<Convert>" "moq_webrtc::codec::Convert"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_webrtc::codec::impl-Convert::size" {
+    on "Convert" "moq_webrtc::codec::Convert"
+    receiver "&self" "moq_webrtc::codec::Convert"
+    result "usize"
+    clause "ensures"
+}
+public_fn "moq_webrtc::codec::impl-Convert::prefix" {
+    doc What goes in front of a frame.
+    on "Convert" "moq_webrtc::codec::Convert"
+    receiver "&self" "moq_webrtc::codec::Convert"
+    parameter is_keyframe "bool"
+    result "Option<&[u8]>"
+    clause "ensures"
+    clause "ensures"
+}
+public_type moq_webrtc::codec::Groups {
+    doc Which of a track's frames go out, and which of them start a group.
+    derive "Clone"
+    derive "Copy"
+    field "last" "Option<u64>" private
+    send
+    sync
+    implements "Clone"
+}
+public_fn "moq_webrtc::codec::impl-Groups::new" {
+    on "Groups" "moq_webrtc::codec::Groups"
+    result "Groups" "moq_webrtc::codec::Groups"
+    clause "ensures"
+}
+public_fn "moq_webrtc::codec::impl-Groups::next" {
+    doc Whether this frame is the first to go out of its group. A frame with nothing in it doesn't go, which gives `None`.
+    on "Groups" "moq_webrtc::codec::Groups"
+    receiver "&mut self" "moq_webrtc::codec::Groups"
+    parameter group "u64"
+    parameter bytes "usize"
+    result "Option<bool>"
+    clause "ensures"
+}
+public_fn moq_webrtc::codec::opus_end {
+    doc When an Opus packet ends, in microseconds: it says how many samples it has, at 48 kHz.
+    parameter at "u64"
+    parameter samples "u32"
+    result "u64"
+    clause "ensures"
+}
+public_fn moq_webrtc::codec::is_opus_silence {
+    doc An encoder that falls silent (DTX) sends one packet that is only a header, and then nothing, so its group ends here.
+    parameter bytes "usize"
+    result "bool"
+    clause "ensures"
+}
+public_type moq_webrtc::edge::Addr {
+    doc A UDP address. An IPv4 address is its IPv4-mapped IPv6 one, so each peer has one form.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "ip" "u128" public
+    field "port" "u16" public
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_webrtc::edge::Routed {
+    doc Which sessions a datagram goes to. `signed` says that it is a request that the first one's own peer signed.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "first" "Option<u64>" public
+    field "second" "Option<u64>" public
+    field "signed" "bool" public
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_webrtc::edge::Mux {
+    doc Who gets each datagram of the shared port. `webrtc_mux::registry::Registry` says what is proven of it.
+    derive "Drop"
+    field "registry" "Registry" private
+    send
+    sync
+    drop "moq_webrtc::edge::Mux::impl-Drop::drop"
+}
+public_fn "moq_webrtc::edge::impl-Mux::new" {
+    doc The keys have to be random, and mustn't leave the process.
+    on "Mux" "moq_webrtc::edge::Mux"
+    parameter key0 "u64"
+    parameter key1 "u64"
+    result "Mux" "moq_webrtc::edge::Mux"
+}
+public_fn "moq_webrtc::edge::impl-Mux::register" {
+    doc Adds a session, and gives its number. None if there is one with that ufrag, or after `shut`.
+    on "Mux" "moq_webrtc::edge::Mux"
+    receiver "&mut self" "moq_webrtc::edge::Mux"
+    parameter ufrag "&[u8]"
+    parameter password "Vec<u8>" "alloc::vec::Vec"
+    result "Option<u64>"
+}
+public_fn "moq_webrtc::edge::impl-Mux::password" {
+    doc What to check a request's MESSAGE-INTEGRITY with, by the local half of its USERNAME.
+    on "Mux" "moq_webrtc::edge::Mux"
+    receiver "&self" "moq_webrtc::edge::Mux"
+    parameter ufrag "&[u8]"
+    result "Option<&[u8]>"
+}
+public_fn "moq_webrtc::edge::impl-Mux::is_stun" {
+    doc Whether str0m's parser has to look at it. If so it may be a `request` or an `answer`, or else it is a `datagram`.
+    on "Mux" "moq_webrtc::edge::Mux"
+    parameter data "&[u8]"
+    result "bool"
+}
+public_fn "moq_webrtc::edge::impl-Mux::request" {
+    doc A STUN binding request.
+    on "Mux" "moq_webrtc::edge::Mux"
+    receiver "&mut self" "moq_webrtc::edge::Mux"
+    parameter src "Addr" "moq_webrtc::edge::Addr"
+    parameter ufrag "Option<&[u8]>"
+    parameter signature "&Signature" "moq_webrtc::signature::Signature"
+    result "Routed" "moq_webrtc::edge::Routed"
+}
+public_fn "moq_webrtc::edge::impl-Mux::answer" {
+    doc A successful or failed STUN binding response.
+    on "Mux" "moq_webrtc::edge::Mux"
+    receiver "&mut self" "moq_webrtc::edge::Mux"
+    parameter src "Addr" "moq_webrtc::edge::Addr"
+    result "Routed" "moq_webrtc::edge::Routed"
+}
+public_fn "moq_webrtc::edge::impl-Mux::datagram" {
+    doc Any other datagram.
+    on "Mux" "moq_webrtc::edge::Mux"
+    receiver "&mut self" "moq_webrtc::edge::Mux"
+    parameter src "Addr" "moq_webrtc::edge::Addr"
+    parameter data "&[u8]"
+    result "Routed" "moq_webrtc::edge::Routed"
+}
+public_fn "moq_webrtc::edge::impl-Mux::confirm" {
+    doc The session's ICE connected after this address answered one of its checks. True if that moved the address to it.
+    on "Mux" "moq_webrtc::edge::Mux"
+    receiver "&mut self" "moq_webrtc::edge::Mux"
+    parameter id "u64"
+    parameter src "Addr" "moq_webrtc::edge::Addr"
+    result "bool"
+}
+public_fn "moq_webrtc::edge::impl-Mux::close" {
+    doc Nobody reads the session's inbox any more.
+    on "Mux" "moq_webrtc::edge::Mux"
+    receiver "&mut self" "moq_webrtc::edge::Mux"
+    parameter id "u64"
+}
+public_fn "moq_webrtc::edge::impl-Mux::end" {
+    doc Removes a session and all of its addresses.
+    on "Mux" "moq_webrtc::edge::Mux"
+    receiver "&mut self" "moq_webrtc::edge::Mux"
+    parameter id "u64"
+}
+public_fn "moq_webrtc::edge::impl-Mux::shut" {
+    doc Removes every session, and refuses new ones.
+    on "Mux" "moq_webrtc::edge::Mux"
+    receiver "&mut self" "moq_webrtc::edge::Mux"
+}
+public_fn "moq_webrtc::edge::impl-Mux::sizes" {
+    doc How many sessions and how many addresses it has.
+    on "Mux" "moq_webrtc::edge::Mux"
+    receiver "&self" "moq_webrtc::edge::Mux"
+    result "(usize, usize)"
+}
+public_fn "moq_webrtc::edge::impl-Mux::hold" {
+    doc Who holds an address, and who claims it.
+    on "Mux" "moq_webrtc::edge::Mux"
+    receiver "&self" "moq_webrtc::edge::Mux"
+    parameter src "Addr" "moq_webrtc::edge::Addr"
+    result "(Option<u64>, Option<u64>)"
+}
+public_fn "moq_webrtc::edge::impl-Mux::listed" {
+    doc A session's addresses, the least recently signed first.
+    on "Mux" "moq_webrtc::edge::Mux"
+    receiver "&self" "moq_webrtc::edge::Mux"
+    parameter id "u64"
+    result "Vec<Addr>" "alloc::vec::Vec" "moq_webrtc::edge::Addr"
+}
+public_type moq_webrtc::edge::Paths {
+    doc Which of our addresses each of a peer's checks reached.
+    derive "Drop"
+    field "paths" "paths::Paths" private
+    send
+    sync
+    drop "moq_webrtc::edge::Paths::impl-Drop::drop"
+}
+public_fn "moq_webrtc::edge::impl-Paths::new" {
+    on "Paths" "moq_webrtc::edge::Paths"
+    result "Paths" "moq_webrtc::edge::Paths"
+}
+public_fn "moq_webrtc::edge::impl-Paths::learn" {
+    on "Paths" "moq_webrtc::edge::Paths"
+    receiver "&mut self" "moq_webrtc::edge::Paths"
+    parameter peer "Addr" "moq_webrtc::edge::Addr"
+    parameter candidate "Addr" "moq_webrtc::edge::Addr"
+    parameter ip "u128"
+}
+public_fn "moq_webrtc::edge::impl-Paths::source" {
+    on "Paths" "moq_webrtc::edge::Paths"
+    receiver "&self" "moq_webrtc::edge::Paths"
+    parameter peer "Addr" "moq_webrtc::edge::Addr"
+    parameter candidate "Addr" "moq_webrtc::edge::Addr"
+    result "Option<u128>"
+}
+public_fn moq_webrtc::edge::pick_local {
+    doc The index of the candidate that a datagram from `src` came to: the first of its family, or else the first.
+    parameter locals "Vec<Addr>" "alloc::vec::Vec" "moq_webrtc::edge::Addr"
+    parameter src "Addr" "moq_webrtc::edge::Addr"
+    result "usize"
+}
+public_type moq_webrtc::edge::Reason {
+    doc Why a connection ended.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Closed" unit
+    variant "TimedOut" unit
+    variant "Lost" unit
+    doc ICE disconnected.
+    variant "Other" tuple
+    doc The caller's own number for it.
+    field "0" "u64" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_webrtc::edge::Action {
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Event" tuple
+    doc Hand this event out, by the number that `push` had.
+    field "0" "u64" private
+    variant "Send" unit
+    doc Send `front`, and then call `complete`.
+    variant "Close" unit
+    variant "Timeout" unit
+    variant "Wait" tuple
+    field "0" "u64" private
+    variant "Expired" unit
+    doc Read what already arrived, and then call `expire`.
+    variant "Stop" tuple
+    field "0" "Reason" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_webrtc::edge::Sending {
+    doc What the socket did with a datagram.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Accepted" unit
+    variant "Refused" unit
+    variant "Full" unit
+    doc It is full, so the datagram waits.
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_webrtc::edge::Answer {
+    doc How a binding response belongs to a check, and whether to remember the path it came by.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Unmatched" unit
+    variant "Matched" unit
+    variant "Learn" unit
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_webrtc::edge::State {
+    doc ICE's state, as far as it matters here.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Up" unit
+    variant "Down" unit
+    variant "Between" unit
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_webrtc::edge::Driver {
+    doc What to do next for one connection. `webrtc_ice::driver::Driver` says what is proven of it.
+    derive "Drop"
+    field "driver" "driver::Driver" private
+    send
+    sync
+    drop "moq_webrtc::edge::Driver::impl-Drop::drop"
+}
+public_fn "moq_webrtc::edge::impl-Driver::new" {
+    on "Driver" "moq_webrtc::edge::Driver"
+    parameter now "u64"
+    parameter shared "bool"
+    result "Driver" "moq_webrtc::edge::Driver"
+}
+public_fn "moq_webrtc::edge::impl-Driver::push" {
+    on "Driver" "moq_webrtc::edge::Driver"
+    receiver "&mut self" "moq_webrtc::edge::Driver"
+    parameter event "u64"
+}
+public_fn "moq_webrtc::edge::impl-Driver::queued" {
+    on "Driver" "moq_webrtc::edge::Driver"
+    receiver "&mut self" "moq_webrtc::edge::Driver"
+    result "Option<u64>"
+}
+public_fn "moq_webrtc::edge::impl-Driver::set_timeout" {
+    on "Driver" "moq_webrtc::edge::Driver"
+    receiver "&mut self" "moq_webrtc::edge::Driver"
+    parameter timeout "u64"
+}
+public_fn "moq_webrtc::edge::impl-Driver::close" {
+    on "Driver" "moq_webrtc::edge::Driver"
+    receiver "&mut self" "moq_webrtc::edge::Driver"
+}
+public_fn "moq_webrtc::edge::impl-Driver::next" {
+    on "Driver" "moq_webrtc::edge::Driver"
+    receiver "&mut self" "moq_webrtc::edge::Driver"
+    parameter now "u64"
+    parameter alive "bool"
+    parameter connected "bool"
+    result "Action" "moq_webrtc::edge::Action"
+}
+public_fn "moq_webrtc::edge::impl-Driver::front" {
+    doc The datagram to send, where it goes, and which of our addresses it leaves from.
+    on "Driver" "moq_webrtc::edge::Driver"
+    receiver "&self" "moq_webrtc::edge::Driver"
+    result "Option<(&[u8], Addr, Option<u128>)>" "moq_webrtc::edge::Addr"
+}
+public_fn "moq_webrtc::edge::impl-Driver::transmit" {
+    doc `check` is the transaction ID, if it is a binding request.
+    on "Driver" "moq_webrtc::edge::Driver"
+    receiver "&mut self" "moq_webrtc::edge::Driver"
+    parameter data "&[u8]"
+    parameter dst "Addr" "moq_webrtc::edge::Addr"
+    parameter ip "Option<u128>"
+    parameter check "Option<u128>"
+    parameter sending "Sending" "moq_webrtc::edge::Sending"
+}
+public_fn "moq_webrtc::edge::impl-Driver::complete" {
+    on "Driver" "moq_webrtc::edge::Driver"
+    receiver "&mut self" "moq_webrtc::edge::Driver"
+    parameter accepted "bool"
+}
+public_fn "moq_webrtc::edge::impl-Driver::receive" {
+    doc A binding response with this transaction ID.
+    on "Driver" "moq_webrtc::edge::Driver"
+    receiver "&mut self" "moq_webrtc::edge::Driver"
+    parameter id "u128"
+    parameter src "Addr" "moq_webrtc::edge::Addr"
+    parameter success "bool"
+    result "Answer" "moq_webrtc::edge::Answer"
+}
+public_fn "moq_webrtc::edge::impl-Driver::ice" {
+    doc The addresses to `confirm`, once ICE connects.
+    on "Driver" "moq_webrtc::edge::Driver"
+    receiver "&mut self" "moq_webrtc::edge::Driver"
+    parameter state "State" "moq_webrtc::edge::State"
+    result "Vec<Addr>" "alloc::vec::Vec" "moq_webrtc::edge::Addr"
+}
+public_fn "moq_webrtc::edge::impl-Driver::expire" {
+    on "Driver" "moq_webrtc::edge::Driver"
+    receiver "&mut self" "moq_webrtc::edge::Driver"
+}
+public_fn "moq_webrtc::edge::impl-Driver::fail" {
+    on "Driver" "moq_webrtc::edge::Driver"
+    receiver "&mut self" "moq_webrtc::edge::Driver"
+    parameter reason "Reason" "moq_webrtc::edge::Reason"
+}
+public_fn "moq_webrtc::edge::impl-Driver::fail_output" {
+    on "Driver" "moq_webrtc::edge::Driver"
+    receiver "&mut self" "moq_webrtc::edge::Driver"
+    parameter dtls "bool"
+    parameter reason "Reason" "moq_webrtc::edge::Reason"
+}
+public_fn "moq_webrtc::edge::impl-Driver::failed" {
+    on "Driver" "moq_webrtc::edge::Driver"
+    receiver "&self" "moq_webrtc::edge::Driver"
+    result "Option<Reason>" "moq_webrtc::edge::Reason"
+}
+public_fn "moq_webrtc::edge::impl-Driver::is_connected" {
+    on "Driver" "moq_webrtc::edge::Driver"
+    receiver "&self" "moq_webrtc::edge::Driver"
+    result "bool"
+}
+public_fn "moq_webrtc::edge::impl-Driver::sizes" {
+    doc How many datagrams wait and how many checks it remembers.
+    on "Driver" "moq_webrtc::edge::Driver"
+    receiver "&self" "moq_webrtc::edge::Driver"
+    result "(usize, usize)"
+}
+public_type moq_webrtc::edge::Unmapped {
+    doc A binding success response without XOR-MAPPED-ADDRESS, which str0m refuses.
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "answer" "answer::Unmapped<'a>" private
+    send
+    sync
+    implements "Clone"
+    drop "moq_webrtc::edge::Unmapped::impl-Drop::drop"
+}
+public_fn "moq_webrtc::edge::impl-Unmapped-a::parse" {
+    on "Unmapped<'a>" "moq_webrtc::edge::Unmapped"
+    on_lifetime "'a"
+    parameter data "&'a [u8]"
+    result "Option<Unmapped<'a>>" "moq_webrtc::edge::Unmapped"
+}
+public_fn "moq_webrtc::edge::impl-Unmapped-a::message" {
+    doc What the peer signs with its ICE password, by HMAC-SHA1.
+    on "Unmapped<'a>" "moq_webrtc::edge::Unmapped"
+    on_lifetime "'a"
+    receiver "&self" "moq_webrtc::edge::Unmapped"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn "moq_webrtc::edge::impl-Unmapped-a::has_mac" {
+    doc Whether this is the HMAC that it carries. Only then may it be rewritten for str0m.
+    on "Unmapped<'a>" "moq_webrtc::edge::Unmapped"
+    on_lifetime "'a"
+    receiver "&self" "moq_webrtc::edge::Unmapped"
+    parameter mac "[u8; 20]"
+    result "bool"
+}
+public_fn "moq_webrtc::edge::impl-Unmapped-a::id" {
+    doc The transaction ID, 12 bytes.
+    on "Unmapped<'a>" "moq_webrtc::edge::Unmapped"
+    on_lifetime "'a"
+    receiver "&self" "moq_webrtc::edge::Unmapped"
+    result "&'a [u8]"
+}
+public_type moq_webrtc::edge::Cap {
+    doc Bits per second, and how many nanoseconds' worth of them may go at once.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "bps" "u64" public
+    field "burst" "u64" public
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_fn moq_webrtc::edge::steer {
+    doc The rate to ask a peer for, which leaves room below the limit.
+    parameter bps "u64"
+    result "u64"
+}
+public_type moq_webrtc::edge::Media {
+    doc A packet's codec: one without repairs, or the payload type of one with them, whether or not this packet is one.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Plain" unit
+    variant "Primary" tuple
+    field "0" "u8" private
+    variant "Repair" tuple
+    field "0" "u8" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_webrtc::edge::Publisher {
+    doc The credit of a peer that publishes.
+    derive "Drop"
+    field "meter" "Meter" private
+    field "history" "history::History" private
+    send
+    sync
+    drop "moq_webrtc::edge::Publisher::impl-Drop::drop"
+}
+public_fn "moq_webrtc::edge::impl-Publisher::new" {
+    doc The keys have to be random, and mustn't leave the process.
+    on "Publisher" "moq_webrtc::edge::Publisher"
+    parameter cap "Option<Cap>" "moq_webrtc::edge::Cap"
+    parameter key0 "u64"
+    parameter key1 "u64"
+    parameter now "u64"
+    result "Publisher" "moq_webrtc::edge::Publisher"
+}
+public_fn "moq_webrtc::edge::impl-Publisher::set" {
+    on "Publisher" "moq_webrtc::edge::Publisher"
+    receiver "&mut self" "moq_webrtc::edge::Publisher"
+    parameter cap "Option<Cap>" "moq_webrtc::edge::Cap"
+    parameter now "u64"
+}
+public_fn "moq_webrtc::edge::impl-Publisher::charge" {
+    doc Whether an RTP packet with this payload is within the limit. `related` is the SSRC whose repairs come from this
+    doc one, by str0m, and an exact repeat of a packet from there or from this SSRC itself is free.
+    on "Publisher" "moq_webrtc::edge::Publisher"
+    receiver "&mut self" "moq_webrtc::edge::Publisher"
+    parameter media "Media" "moq_webrtc::edge::Media"
+    parameter seq "u16"
+    parameter timestamp "u32"
+    parameter ssrc "u32"
+    parameter related "Option<u32>"
+    parameter data "&[u8]"
+    parameter now "u64"
+    result "bool"
+}
+public_fn moq_webrtc::edge::payload_size {
+    doc What a packet costs: its payload without padding, and without the number that a repair has in front.
+    parameter payload "&[u8]"
+    parameter padded "bool"
+    parameter resend "bool"
+    result "Option<u64>"
+}
+public_type moq_webrtc::edge::Ready {
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Idle" unit
+    doc Nothing waits. Only a new limit matters.
+    variant "Again" unit
+    doc Something changed, so poll for audio, and ask again.
+    variant "Send" unit
+    doc Send `front`, and then call `sent`.
+    variant "Wait" named
+    doc Wait until one of these, or for a new limit. No `at` means that this limit never lets it go.
+    field "at" "Option<u64>" private
+    field "expires" "Option<u64>" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_webrtc::edge::Egress {
+    doc When each packet to a peer that watches goes. `webrtc_rate::egress::Egress` says what is proven of it.
+    derive "Drop"
+    field "egress" "egress::Egress" private
+    send
+    sync
+    drop "moq_webrtc::edge::Egress::impl-Drop::drop"
+}
+public_fn "moq_webrtc::edge::impl-Egress::new" {
+    on "Egress" "moq_webrtc::edge::Egress"
+    parameter cap "Option<Cap>" "moq_webrtc::edge::Cap"
+    parameter now "u64"
+    result "Egress" "moq_webrtc::edge::Egress"
+}
+public_fn "moq_webrtc::edge::impl-Egress::set_cap" {
+    on "Egress" "moq_webrtc::edge::Egress"
+    receiver "&mut self" "moq_webrtc::edge::Egress"
+    parameter cap "Option<Cap>" "moq_webrtc::edge::Cap"
+    parameter now "u64"
+}
+public_fn "moq_webrtc::edge::impl-Egress::admit" {
+    on "Egress" "moq_webrtc::edge::Egress"
+    receiver "&mut self" "moq_webrtc::edge::Egress"
+    parameter line "u8"
+    parameter start "bool"
+    parameter bytes "u64"
+    parameter now "u64"
+    result "bool"
+}
+public_fn "moq_webrtc::edge::impl-Egress::is_audio_idle" {
+    on "Egress" "moq_webrtc::edge::Egress"
+    receiver "&self" "moq_webrtc::edge::Egress"
+    result "bool"
+}
+public_fn "moq_webrtc::edge::impl-Egress::is_pending" {
+    on "Egress" "moq_webrtc::edge::Egress"
+    receiver "&self" "moq_webrtc::edge::Egress"
+    result "bool"
+}
+public_fn "moq_webrtc::edge::impl-Egress::offer_audio" {
+    on "Egress" "moq_webrtc::edge::Egress"
+    receiver "&mut self" "moq_webrtc::edge::Egress"
+    parameter bytes "u64"
+    parameter expires "u64"
+    parameter now "u64"
+    result "bool"
+}
+public_fn "moq_webrtc::edge::impl-Egress::take_ready_audio" {
+    on "Egress" "moq_webrtc::edge::Egress"
+    receiver "&mut self" "moq_webrtc::edge::Egress"
+    parameter now "u64"
+    result "bool"
+}
+public_fn "moq_webrtc::edge::impl-Egress::push" {
+    doc Queues a packet with this much payload. False if it is of audio that nobody admitted.
+    on "Egress" "moq_webrtc::edge::Egress"
+    receiver "&mut self" "moq_webrtc::edge::Egress"
+    parameter is_audio "bool"
+    parameter data "Vec<u8>" "alloc::vec::Vec"
+    parameter dst "Addr" "moq_webrtc::edge::Addr"
+    parameter ip "Option<u128>"
+    parameter bytes "u64"
+    result "bool"
+}
+public_fn "moq_webrtc::edge::impl-Egress::packetized" {
+    on "Egress" "moq_webrtc::edge::Egress"
+    receiver "&mut self" "moq_webrtc::edge::Egress"
+    parameter is_audio "bool"
+    parameter bill "Option<u64>"
+}
+public_fn "moq_webrtc::edge::impl-Egress::repair" {
+    on "Egress" "moq_webrtc::edge::Egress"
+    receiver "&mut self" "moq_webrtc::edge::Egress"
+    parameter bytes "u64"
+    parameter now "u64"
+    result "bool"
+}
+public_fn "moq_webrtc::edge::impl-Egress::ready" {
+    on "Egress" "moq_webrtc::edge::Egress"
+    receiver "&mut self" "moq_webrtc::edge::Egress"
+    parameter now "u64"
+    result "Ready" "moq_webrtc::edge::Ready"
+}
+public_fn "moq_webrtc::edge::impl-Egress::front" {
+    doc The packet to send, where it goes, and which of our addresses it leaves from.
+    on "Egress" "moq_webrtc::edge::Egress"
+    receiver "&self" "moq_webrtc::edge::Egress"
+    result "Option<(&[u8], Addr, Option<u128>)>" "moq_webrtc::edge::Addr"
+}
+public_fn "moq_webrtc::edge::impl-Egress::sent" {
+    doc The socket took the packet, or failed. Gives what to bill.
+    on "Egress" "moq_webrtc::edge::Egress"
+    receiver "&mut self" "moq_webrtc::edge::Egress"
+    parameter now "u64"
+    parameter accepted "bool"
+    result "Option<u64>"
+}
+public_type moq_webrtc::edge::Flaw {
+    doc Why an offer can't be answered.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Empty" unit
+    doc It has no audio or video section.
+    variant "TooMany" unit
+    doc It has more than 256 of them.
+    variant "NoProtocol" unit
+    doc A refused section lacks its protocol, its format or its name.
+    variant "NoFormat" unit
+    variant "NoMid" unit
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_webrtc::edge::Offer {
+    doc An offer as str0m may take it, and what the answer needs from it beside str0m.
+    derive "Drop"
+    field "text" "Option<String>" private
+    field "sections" "usize" private
+    field "password" "Option<String>" private
+    field "refused" "Refused" private
+    send
+    sync
+    drop "moq_webrtc::edge::Offer::impl-Drop::drop"
+}
+public_fn "moq_webrtc::edge::impl-Offer::parse" {
+    doc `every` accepts each audio and video section, or else only the first of each kind.
+    on "Offer" "moq_webrtc::edge::Offer"
+    parameter body "&str"
+    parameter every "bool"
+    result "Result<Offer, Flaw>" "moq_webrtc::edge::Offer" "moq_webrtc::edge::Flaw"
+}
+public_fn "moq_webrtc::edge::impl-Offer::text" {
+    doc The offer without its refused sections, if it had any.
+    on "Offer" "moq_webrtc::edge::Offer"
+    receiver "&self" "moq_webrtc::edge::Offer"
+    result "Option<&str>"
+}
+public_fn "moq_webrtc::edge::impl-Offer::sections" {
+    doc How many sections str0m has to find.
+    on "Offer" "moq_webrtc::edge::Offer"
+    receiver "&self" "moq_webrtc::edge::Offer"
+    result "usize"
+}
+public_fn "moq_webrtc::edge::impl-Offer::password" {
+    doc The peer's ICE password.
+    on "Offer" "moq_webrtc::edge::Offer"
+    receiver "&self" "moq_webrtc::edge::Offer"
+    result "Option<&str>"
+}
+public_fn "moq_webrtc::edge::impl-Offer::render_answer" {
+    doc str0m's answer, with a rejection for each refused section and the rest as browsers want it.
+    on "Offer" "moq_webrtc::edge::Offer"
+    receiver "&self" "moq_webrtc::edge::Offer"
+    parameter answer "&str"
+    result "String" "std::string::String"
+}
+public_fn moq_webrtc::edge::whole {
+    doc The text with a section behind it that str0m only finds if it read all of the text.
+    parameter text "&str"
+    result "String" "std::string::String"
+}
+public_fn moq_webrtc::edge::cap_answer {
+    doc The answer with a line of bandwidth in each section it accepts.
+    parameter answer "&str"
+    parameter bps "u64"
+    result "String" "std::string::String"
+}
+public_fn moq_webrtc::edge::last_segment {
+    doc The end of a path, which names a session.
+    parameter path "&str"
+    result "Option<&str>"
+}
+public_type moq_webrtc::signature::Signature {
+    doc What str0m found with the password that `Mux::password` gave for the request's name. It holds for that password
+    doc alone, so an answer about another session's counts for nothing.
+    derive "Drop"
+    field "pass" "Vec<u8>" private
+    field "signed" "bool" private
+    send
+    sync
+    drop "moq_webrtc::signature::Signature::impl-Drop::drop"
+}
+public_fn "moq_webrtc::signature::impl-Signature::new" {
+    on "Signature" "moq_webrtc::signature::Signature"
+    parameter pass "Vec<u8>" "alloc::vec::Vec"
+    parameter signed "bool"
+    result "Signature" "moq_webrtc::signature::Signature"
+    clause "ensures"
+}
+public_fn "moq_webrtc::signature::impl-Signature::none" {
+    doc Nobody signed it, or it is no request.
+    on "Signature" "moq_webrtc::signature::Signature"
+    result "Signature" "moq_webrtc::signature::Signature"
+    clause "ensures"
+}
+public_impl moq_webrtc::signature "Integrity" for "Signature"
+public_fn moq_webrtc::mux_cases {
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_webrtc::paths_cases {
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_webrtc::driver_cases {
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_webrtc::answer_cases {
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_webrtc::history_cases {
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_webrtc::egress_cases {
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_webrtc::payload_cases {
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_webrtc::sdp_cases {
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_webrtc::codec_cases {
+    parameter bytes "&[u8]"
+    result "u64"
+}
+crate kio
+crate rand_pcg
+crate kongest
+crate rangemap
+crate kuic_base
+crate kuic_fields
+crate kuic_tokens
+crate moq_data
+crate webrtc_mux "x86_64-linux"
+crate webrtc_ice "x86_64-linux"
+crate webrtc_rate
+crate webrtc_sdp

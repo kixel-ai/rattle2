@@ -74,8 +74,8 @@ answer-impl-Unmapped-a-parse-returns-clause-none known =
     let at = known.attributes.at in
     grind (no_attribute bytes at)
 
-pub answer-impl-Unmapped-a-verify-returns {𝓁} : needs.answer-impl-Unmapped-a-verify-returns-goal {𝓁}
-answer-impl-Unmapped-a-verify-returns _ known =
+pub answer-impl-Unmapped-a-message-returns {𝓁} : needs.answer-impl-Unmapped-a-message-returns-goal {𝓁}
+answer-impl-Unmapped-a-message-returns known =
     let bytes = known.args.self.now.bytes.now in
     let at = known.args.self.now.integrity in
     let head : known.borrow-extend_from_copies.new ≡ take 2 bytes = grind only (known.with_capacity-message.ensures.value, known.index.ensures.value, known.extend_from_copies.ensures.value) in
@@ -83,8 +83,12 @@ answer-impl-Unmapped-a-verify-returns _ known =
     let size : known.borrow-extend_from_copies-2.new ≡ take 2 bytes ++ big_endian 2 (at + 4) =
       grind only (head, len, known.to_be_bytes.ensures.value, known.extend_from_copies-2.ensures.value) in
     let rest : known.index-2.result.now ≡ take (at - 4) (drop 4 bytes) = grind only (known.index-2.ensures.value, drop-take 4 at bytes) in
-    let message : known.borrow-extend_from_copies-3.new ≡ covered bytes at =
-      known.extend_from_copies-3.ensures.value ∙ ap (λ l. l ++ known.index-2.result.now) size ∙ ap (λ l. (take 2 bytes ++ big_endian 2 (at + 4)) ++ l) rest in
-    let signed : known.index-3.result.now ≡ signature bytes at =
-      grind only (known.index-3.ensures.value, drop-take (at + 4) (at + 24) bytes) in
-    grind only (message, signed, known.sign-expected.ensures.value, known.same.ensures.value)
+    known.extend_from_copies-3.ensures.value ∙ ap (λ l. l ++ known.index-2.result.now) size ∙ ap (λ l. (take 2 bytes ++ big_endian 2 (at + 4)) ++ l) rest
+
+pub answer-impl-Unmapped-a-has_mac-returns {𝓁} : needs.answer-impl-Unmapped-a-has_mac-returns-goal {𝓁}
+answer-impl-Unmapped-a-has_mac-returns known =
+    let bytes = known.args.self.now.bytes.now in
+    let at = known.args.self.now.integrity in
+    let signed : known.index.result.now ≡ signature bytes at =
+      grind only (known.index.ensures.value, drop-take (at + 4) (at + 24) bytes) in
+    grind only (signed, known.same.ensures.value)

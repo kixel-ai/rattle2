@@ -230,6 +230,18 @@ impl Registry {
         Some(*id)
     }
 
+    /// The password of the session that a request names, for the caller to check its MESSAGE-INTEGRITY with.
+    pub fn password(&self, name: &[u8]) -> Option<&[u8]>
+        ensures none { specs.named_id self.now.seeds self.now.names name.now ≡ None → result ≡ None }
+        ensures some {
+            (id : ℕ) (it : _) → specs.named_id self.now.seeds self.now.names name.now ≡ Some id
+            → specs.session self.now.sessions id ≡ Some it → (pass : _) × (result ≡ Some pass) × (pass.now ≡ it.pass)
+        }
+    {
+        let id = self.named(name)?;
+        Some(&self.sessions.get(&id)?.pass)
+    }
+
     fn is_signed<I: Integrity>(&self, id: u64, integrity: &I) -> bool
         ensures { result ≡ specs.is_signed (I-Integrity.signs integrity.now) (specs.session self.now.sessions id) }
     {

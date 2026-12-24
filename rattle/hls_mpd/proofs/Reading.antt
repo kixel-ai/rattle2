@@ -1,0 +1,79 @@
+-- How a parser goes through text that is written piece by piece.
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.hls_mpd.specs use
+    Adds, Each, Goes, IsPlain, IsToken, Markup, Place, Reference, Text, Value, entity, plain, read, step, xml
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, refl, true, ◌++◌, ◌∷◌, ◌≡◌
+from std.List use append-nil, append_assoc
+from std.Path use ap, sym, ◌∙◌
+
+infixr 5 ◌▸◌
+
+pub read-append : (it : Option Place) (front back : List ℕ) → read it (front ++ back) ≡ read (read it front) back
+read-append it [] back = refl
+read-append it (x ∷ front) back = read-append (step it x) front back
+
+pub text : {p q : Place} {before after added : List ℕ} → after ≡ before ++ added → read (Some p) added ≡ Some q
+    → Goes p q before after
+text {added} is reads = record { text = added; is = is; reads = reads }
+
+-- One piece after the other.
+pub ◌▸◌ : {p q r : Place} {a b c : List ℕ} → Goes p q a b → Goes q r b c → Goes p r a c
+◌▸◌ {p} {q} {r} {a} front back = record {
+  text = front.text ++ back.text;
+  is = back.is ∙ ap (λ text. text ++ back.text) front.is ∙ append_assoc a front.text back.text;
+  reads = read-append (Some p) front.text back.text ∙ ap (λ it. read it back.text) front.reads ∙ back.reads;
+}
+
+-- To this place and this text, however that is shown.
+pub upto : {p : Place} {before : List ℕ} (q : Place) (after : List ℕ) → Goes p q before after → Goes p q before after
+upto q after goes = goes
+
+-- For a branch that ends with this text.
+pub ends_as : {p q : Place} {before middle after : List ℕ} → after ≡ middle → Goes p q before middle → Goes p q before after
+ends_as is goes = record { text = goes.text; is = is ∙ goes.is; reads = goes.reads }
+
+-- For one that adds nothing.
+pub same : {p : Place} {before after : List ℕ} → after ≡ before → Goes p p before after
+same {before} is = text (is ∙ sym (append-nil before)) refl
+
+-- ---- Text of others
+
+pub value-reads : (added : List ℕ) → IsPlain added → read (Some Value) added ≡ Some Value
+value-reads [] _ = refl
+value-reads (x ∷ added) (is, rest) =
+    let stays : step (Some Value) x ≡ Some Value = grind_qf in
+    ap (λ it. read it added) stays ∙ value-reads added rest
+
+pub markup-reads : (added : List ℕ) → IsToken added → read (Some Markup) added ≡ Some Markup
+markup-reads [] _ = refl
+markup-reads (x ∷ added) (is, rest) =
+    let stays : step (Some Markup) x ≡ Some Markup = grind_qf in
+    ap (λ it. read it added) stays ∙ markup-reads added rest
+
+pub token-value : (added : List ℕ) → IsToken added → read (Some Value) added ≡ Some Value
+token-value [] _ = refl
+token-value (x ∷ added) (is, rest) =
+    let stays : step (Some Value) x ≡ Some Value = grind_qf in
+    ap (λ it. read it added) stays ∙ token-value added rest
+
+-- Each byte that would end a value, or start a reference, is one itself.
+entity-reads : (x : ℕ) → read (Some Value) (entity x) ≡ Some Value
+entity-reads x = grind_qf
+
+-- Any text stays in its value.
+pub xml-reads : (added : List ℕ) → read (Some Value) (xml added) ≡ Some Value
+xml-reads [] = refl
+xml-reads (x ∷ added) = read-append (Some Value) (entity x) (xml added) ∙ ap (λ it. read it (xml added)) (entity-reads x)
+    ∙ xml-reads added
+
+pub escaped : {before after : List ℕ} (added : List ℕ) → after ≡ before ++ xml added → Goes Value Value before after
+escaped added is = text is (xml-reads added)
+
+pub plainly : {before after : List ℕ} → Adds IsPlain before after → Goes Value Value before after
+plainly (added, is, fine) = text is (value-reads added fine)
+
+-- A whole text, from its start.
+pub reads-all : {p q : Place} {before after : List ℕ} → before ≡ [] → Goes p q before after → read (Some p) after ≡ Some q
+reads-all {p} {before} {after} none goes =
+    let is : after ≡ goes.text = goes.is ∙ ap (λ front. front ++ goes.text) none in
+    ap (λ text. read (Some p) text) is ∙ goes.reads

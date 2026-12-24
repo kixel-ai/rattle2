@@ -1,0 +1,18 @@
+-- What each loop keeps true.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+use Rattle.hls_mpd.crate.given as given
+from Rattle.hls_mpd.specs use Goes, Text
+from RattleGenerated.Prelude use ⊤
+
+abbrev pub mpd-representation {𝓁} : given.mpd-representation-given {𝓁, _}
+mpd-representation = record { spans = λ now. Goes Text Text now.args.out.old now.out.old; }
+
+abbrev pub mpd-adaptation_sets {𝓁} : given.mpd-adaptation_sets-given {𝓁, _}
+mpd-adaptation_sets = record {
+  all = λ now. ⊤;
+  groups = λ now. Goes Text Text now.args.out.old now.out.old;
+  members = λ now. Goes Text Text now.args.out.old now.out.old;
+}

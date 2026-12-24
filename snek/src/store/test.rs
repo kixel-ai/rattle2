@@ -49,6 +49,7 @@ fn no_changed_byte_is_taken() {
             .values()
             .map(|it| root.path().join("objects").join(format!("{it}.zst"))),
     );
+    let forget = || fs::remove_dir_all(root.path().join(UNPACKED)).unwrap();
     for (index, path) in files.iter().enumerate() {
         let digest = index
             .checked_sub(1)
@@ -71,6 +72,8 @@ fn no_changed_byte_is_taken() {
                 "byte {at} of {}",
                 path.display()
             );
+            // The copy that this made has the right bytes, whatever the object has.
+            forget();
             fs::write(path, &bytes[..at]).unwrap();
             assert!(
                 !is_whole(root.path(), key, &outputs),
@@ -87,6 +90,170 @@ fn no_changed_byte_is_taken() {
 
 fn is_whole(root: &Path, key: Digest, outputs: &Outputs) -> bool {
     open(root).look(key) == Found::Whole(outputs.clone())
+}
+
+/// Replaces a file, as nobody can write to a copy.
+fn put(path: &Path, bytes: &[u8]) {
+    let _ = fs::remove_file(path);
+    fs::write(path, bytes).unwrap();
+}
+
+/// A cache with one entry and the copy of what it names, and the paths of the object and of the copy.
+fn unpacked(root: &Path, text: &str) -> (Digest, Outputs, PathBuf, PathBuf) {
+    let (key, outputs) = kept(root, &[text]);
+    let digest = Digest::of(text.as_bytes());
+    let store = open(root);
+    store.file(digest).unwrap();
+    let (object, copy) = (store.object(digest), store.copy(digest));
+    assert!(object.exists() && copy.exists());
+    (key, outputs, object, copy)
+}
+
+#[test]
+fn no_changed_byte_of_a_copy_is_taken() {
+    let root = TempDir::new().unwrap();
+    let text = "what a step wrote";
+    let (key, outputs, object, copy) = unpacked(root.path(), text);
+    let packed = fs::read(&object).unwrap();
+    for at in 0..text.len() {
+        let mut other = text.as_bytes().to_vec();
+        other[at] ^= 1;
+        for damaged in [&other, &text.as_bytes()[..at]] {
+            // With its object, it is made again.
+            put(&copy, damaged);
+            let store = open(root.path());
+            assert_eq!(store.look(key), Found::Whole(outputs.clone()));
+            let file = store.file(Digest::of(text.as_bytes())).unwrap();
+            assert_eq!(fs::read_to_string(file).unwrap(), text);
+            assert_eq!(fs::read_to_string(&copy).unwrap(), text);
+            // If that is damaged too, the step runs again.
+            put(&copy, damaged);
+            put(&object, b"junk");
+            let store = open(root.path());
+            assert!(matches!(store.look(key), Found::Damaged(_)));
+            assert!(store.file(Digest::of(text.as_bytes())).is_err());
+            put(&object, &packed);
+        }
+    }
+}
+
+#[test]
+fn a_whole_copy_does_for_a_damaged_object() {
+    let root = TempDir::new().unwrap();
+    let (key, outputs, object, copy) = unpacked(root.path(), "one");
+    put(&object, b"junk");
+    let store = open(root.path());
+    assert_eq!(store.look(key), Found::Whole(outputs.clone()));
+    let file = store.file(Digest::of(b"one")).unwrap();
+    assert_eq!(fs::read(file).unwrap(), b"one");
+    fs::remove_file(copy).unwrap();
+    // This run has what it checked. The next one has neither, and its step runs again.
+    assert_eq!(store.look(key), Found::Whole(outputs.clone()));
+    let store = open(root.path());
+    assert!(matches!(store.look(key), Found::Damaged(_)));
+    store.add_bytes(b"one").unwrap();
+    store.keep(key, "a.step", &outputs).unwrap();
+    assert!(is_whole(root.path(), key, &outputs));
+}
+
+#[cfg(unix)]
+#[test]
+fn runs_link_to_one_copy() {
+    use std::os::unix::fs::MetadataExt;
+    let root = TempDir::new().unwrap();
+    let (key, _) = kept(root.path(), &["one"]);
+    let digest = Digest::of(b"one");
+    let inode = |path: &Path| fs::metadata(path).unwrap().ino();
+    let (first, second) = (open(root.path()), open(root.path()));
+    let copy = first.copy(digest);
+    // Only what needs the file unpacks it.
+    first.look(key);
+    assert!(!copy.exists() && !first.has_grown());
+    let path = first.file(digest).unwrap();
+    assert!(first.has_grown());
+    assert_eq!(inode(&path), inode(&copy));
+    assert_eq!(inode(&second.file(digest).unwrap()), inode(&copy));
+    assert!(!second.has_grown());
+    assert_eq!(fs::metadata(&copy).unwrap().mode() & 0o777, 0o555);
+    drop(first);
+    // Whoever replaces the copy after the check changes nothing for the run that made it.
+    put(&copy, b"two");
+    assert_eq!(fs::read(second.file(digest).unwrap()).unwrap(), b"one");
+}
+
+#[cfg(unix)]
+#[test]
+fn of_runs_that_want_the_same_at_once_only_one_unpacks_it() {
+    use std::os::unix::fs::MetadataExt;
+    let root = TempDir::new().unwrap();
+    let text = "x".repeat(1 << 20);
+    kept(root.path(), &[&text]);
+    let digest = Digest::of(text.as_bytes());
+    let copy = root.path().join(UNPACKED).join(digest.to_string());
+    for _ in 0..20 {
+        let start = Barrier::new(8);
+        std::thread::scope(|scope| {
+            for _ in 0..8 {
+                scope.spawn(|| {
+                    let store = open(root.path());
+                    start.wait();
+                    let file = store.file(digest).unwrap();
+                    assert_eq!(Digest::of(&fs::read(&file).unwrap()), digest);
+                    let inode = |it: &Path| fs::metadata(it).unwrap().ino();
+                    assert_eq!(inode(&file), inode(&copy));
+                });
+            }
+        });
+        fs::remove_file(&copy).unwrap();
+    }
+    assert_eq!(fs::read_dir(root.path().join("runs")).unwrap().count(), 0);
+}
+
+/// Another process gets the first half of an object, and is killed while it waits for the rest.
+#[cfg(unix)]
+#[test]
+fn a_run_that_is_killed_as_it_unpacks_leaves_no_copy() {
+    use std::process::{Command, Stdio};
+    const ROLE: &str = "SNEK_TEST_UNPACKS";
+    let digest = Digest::of(b"one");
+    if let Some(root) = std::env::var_os(ROLE) {
+        open(Path::new(&root)).file(digest).unwrap();
+        return;
+    }
+    let root = TempDir::new().unwrap();
+    kept(root.path(), &["one"]);
+    let object = root.path().join("objects").join(format!("{digest}.zst"));
+    let packed = fs::read(&object).unwrap();
+    fs::remove_file(&object).unwrap();
+    assert!(
+        Command::new("mkfifo")
+            .arg(&object)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "store::test::a_run_that_is_killed_as_it_unpacks_leaves_no_copy",
+        ])
+        .env(ROLE, root.path())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    // It opens once the child reads.
+    let mut pipe = File::options().write(true).open(&object).unwrap();
+    pipe.write_all(&packed[..packed.len() / 2]).unwrap();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let count = |it: &str| fs::read_dir(root.path().join(it)).unwrap().count();
+    assert_eq!((count(UNPACKED), count("runs")), (0, 2));
+
+    put(&object, &packed);
+    let store = open(root.path());
+    assert_eq!(fs::read(store.file(digest).unwrap()).unwrap(), b"one");
+    drop(store);
+    assert_eq!((count(UNPACKED), count("runs")), (1, 0));
 }
 
 #[test]

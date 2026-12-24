@@ -3,6 +3,10 @@
 //! Only this process writes there, never a sandbox. Each file moves into its place whole, and is checked against its hash
 //! whenever it is read, so a damaged one is as good as none.
 //!
+//! `objects` has each file compressed, and `unpacked` a copy of those that a run needed. A run links a copy into its own
+//! folder, and then checks the hash of what it linked, once. So whatever happens to the copy's name after that, the run
+//! keeps the file that it checked. Only a write into that file itself would change it, and nothing here does that.
+//!
 //! A run pins what it looks up or keeps until it ends, and [`collect`] deletes only what no live run pins.
 
 use anyhow::{Context, Result, ensure};
@@ -81,7 +85,8 @@ impl Entry {
 /// The shared cache, and this run's own folder in it.
 pub struct Store {
     root: PathBuf,
-    /// Unpacked files by their hashes, which the sandboxes see. It goes when the run ends.
+    /// Files by their hashes, which the sandboxes see: what this run made, and links to unpacked copies. It goes when the
+    /// run ends.
     scratch: tempfile::TempDir,
     /// Held as long as the folder is in use.
     lock: (PathBuf, File),
@@ -90,8 +95,9 @@ pub struct Store {
     /// When this run started, which is when all that it uses was last used.
     now: SystemTime,
     has_grown: AtomicBool,
-    /// The files that were unpacked, or checked, each once.
+    /// Whether a file is in that folder, with the hash that this run checked.
     unpacked: Slots<bool>,
+    /// What the check of an object said that has no copy.
     checked: Slots<Option<bool>>,
 }
 
@@ -113,7 +119,7 @@ impl Store {
     /// Opens the cache in this folder for a run that starts now, and deletes what runs that were killed left.
     pub fn open(root: &Path, now: SystemTime) -> Result<Self> {
         let runs = root.join("runs");
-        for folder in ["objects", "steps", "roots", "runs"] {
+        for folder in ["objects", UNPACKED, "steps", "roots", "runs"] {
             let folder = root.join(folder);
             fs::create_dir_all(&folder)
                 .with_context(|| format!("can't create {}", folder.display()))?;
@@ -152,6 +158,11 @@ impl Store {
         self.root.join("objects").join(format!("{digest}.zst"))
     }
 
+    /// Where the copy of an object is that all runs link to.
+    fn copy(&self, digest: Digest) -> PathBuf {
+        self.root.join(UNPACKED).join(digest.to_string())
+    }
+
     fn entry(&self, key: Digest) -> PathBuf {
         self.root.join("steps").join(key.to_string())
     }
@@ -161,56 +172,111 @@ impl Store {
         let slot = slot(&self.unpacked, digest);
         let mut is_there = slot.lock().unwrap_or_else(PoisonError::into_inner);
         if !*is_there {
-            // A sandbox may run it, and none can write to it.
-            set_mode(file.path(), 0o555)?;
-            file.persist(self.scratch.path().join(digest.to_string()))?;
+            self.place(digest, file)?;
             *is_there = true;
         }
         Ok(())
     }
 
-    /// The same for bytes.
-    pub fn add_bytes(&self, bytes: &[u8]) -> Result<Digest> {
-        let digest = Digest::of(bytes);
-        let mut file = self.temporary()?;
-        file.write_all(bytes)?;
-        self.add(digest, file)?;
-        Ok(digest)
-    }
-
-    /// Where the file with this hash is, which it unpacks if this run hasn't yet.
-    pub fn file(&self, digest: Digest) -> Result<PathBuf> {
+    fn place(&self, digest: Digest, file: NamedTempFile) -> Result<PathBuf> {
+        // A sandbox may run it, and none can write to it.
+        set_mode(file.path(), 0o555)?;
         let path = self.scratch.path().join(digest.to_string());
-        let is_there = *slot(&self.unpacked, digest)
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if !is_there {
-            let mut file = self.temporary()?;
-            self.unpack(digest, &mut file)?;
-            self.add(digest, file)?;
-        }
+        file.persist(&path)?;
         Ok(path)
     }
 
-    fn unpack(&self, digest: Digest, to: &mut impl Write) -> Result<()> {
-        let packed =
-            File::open(self.object(digest)).with_context(|| format!("the cache lacks {digest}"))?;
-        let mut hashing = Hashing::new(to);
-        let mut unpacked = zstd::Decoder::new(packed)?;
-        copy(&mut unpacked, &mut hashing).with_context(|| format!("{digest} is damaged"))?;
-        ensure!(
-            hashing.digest() == digest,
-            "{digest} has other bytes than it had"
+    /// The same for bytes.
+    pub fn add_bytes(&self, bytes: &[u8]) -> Result<Digest> {
+        let digest = Digest::of(bytes);
+        let slot = slot(&self.unpacked, digest);
+        let mut is_there = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        // Each crate reads those below it again.
+        if !*is_there {
+            let mut file = self.temporary()?;
+            file.write_all(bytes)?;
+            self.place(digest, file)?;
+            *is_there = true;
+        }
+        Ok(digest)
+    }
+
+    /// Where the file with this hash is, which it unpacks if no run has yet.
+    pub fn file(&self, digest: Digest) -> Result<PathBuf> {
+        let slot = slot(&self.unpacked, digest);
+        let mut is_there = slot.lock().unwrap_or_else(PoisonError::into_inner);
+        if !*is_there && !self.link(digest)? {
+            let packed = self.packed(digest)?;
+            // Of the runs that want it at once, one unpacks it, and the others wait for its copy.
+            packed.lock()?;
+            if !self.link(digest)? {
+                let mut file = self.temporary()?;
+                unpack(&packed, digest, &mut file)?;
+                self.share(digest, &self.place(digest, file)?)?;
+            }
+        }
+        *is_there = true;
+        Ok(self.scratch.path().join(digest.to_string()))
+    }
+
+    /// Links the copy into this run's folder, if there is one and it has all bytes as they were.
+    fn link(&self, digest: Digest) -> Result<bool> {
+        let (copy, path) = (
+            self.copy(digest),
+            self.scratch.path().join(digest.to_string()),
         );
+        if !unless(io::ErrorKind::NotFound, fs::hard_link(&copy, &path))? {
+            return Ok(false);
+        }
+        let file = File::open(&path)?;
+        // Not the copy, which another run may have replaced by now.
+        if hash(&file)? == digest {
+            self.stamp(&file);
+            return Ok(true);
+        }
+        fs::remove_file(path)?;
+        // No collection is looking at it now. Another run may have deleted it first, or put a good one there, which then
+        // only has to be unpacked again.
+        let gate = gate(&self.root)?;
+        gate.lock_shared()?;
+        unless(io::ErrorKind::NotFound, fs::remove_file(copy))?;
+        Ok(false)
+    }
+
+    /// Lets all runs link to a file of this run's folder, which is whole.
+    fn share(&self, digest: Digest, path: &Path) -> Result<()> {
+        self.stamp(&File::open(path)?);
+        // If another run was first, its copy is as good.
+        if unless(
+            io::ErrorKind::AlreadyExists,
+            fs::hard_link(path, self.copy(digest)),
+        )? {
+            self.has_grown.store(true, Ordering::Relaxed);
+        }
         Ok(())
     }
 
-    /// Whether the cache has all bytes of this file, as they were.
+    fn packed(&self, digest: Digest) -> Result<File> {
+        File::open(self.object(digest)).with_context(|| format!("the cache lacks {digest}"))
+    }
+
+    /// Whether the cache has all bytes of this file, as they were: in its copy, or else in the object, which this doesn't
+    /// write anywhere.
     fn check(&self, digest: Digest) -> Result<()> {
+        {
+            let slot = slot(&self.unpacked, digest);
+            let mut is_there = slot.lock().unwrap_or_else(PoisonError::into_inner);
+            *is_there = *is_there || self.link(digest)?;
+            if *is_there {
+                return Ok(());
+            }
+        }
         let slot = slot(&self.checked, digest);
         let mut is_whole = slot.lock().unwrap_or_else(PoisonError::into_inner);
         if is_whole.is_none() {
-            let checked = self.unpack(digest, &mut io::sink());
+            let checked = self
+                .packed(digest)
+                .and_then(|it| unpack(&it, digest, &mut io::sink()));
             *is_whole = Some(checked.is_ok());
             return checked;
         }
@@ -263,9 +329,9 @@ impl Store {
         Ok(Some(entry))
     }
 
-    /// Notes that this run used an entry.
+    /// Notes that this run used an entry or a copy.
     fn stamp(&self, file: &File) {
-        // Without it, the entry is only deleted earlier.
+        // Without it, that is only deleted earlier.
         let _ = file.set_modified(self.now);
     }
 
@@ -320,6 +386,18 @@ impl Store {
     }
 }
 
+/// Writes what this object has, if that has its hash.
+fn unpack(packed: &File, digest: Digest, to: &mut impl Write) -> Result<()> {
+    let mut hashing = Hashing::new(to);
+    let mut unpacked = zstd::Decoder::new(packed)?;
+    copy(&mut unpacked, &mut hashing).with_context(|| format!("{digest} is damaged"))?;
+    ensure!(
+        hashing.digest() == digest,
+        "{digest} has other bytes than it had"
+    );
+    Ok(())
+}
+
 /// The text of a file that `seal` wrote, if it is still as it was.
 fn unsealed(bytes: &[u8]) -> Result<&str> {
     let (digest, text) = str::from_utf8(bytes)?
@@ -330,6 +408,21 @@ fn unsealed(bytes: &[u8]) -> Result<&str> {
         "its entry has other bytes than it had"
     );
     Ok(text)
+}
+
+/// Whether it was done, or false if this kept it from that.
+pub fn unless(reason: io::ErrorKind, done: io::Result<()>) -> io::Result<bool> {
+    match done {
+        Err(error) if error.kind() == reason => Ok(false),
+        done => done.map(|()| true),
+    }
+}
+
+/// The hash of what is in a file.
+pub fn hash(mut file: &File) -> Result<Digest> {
+    let mut hashing = Hashing::new(io::sink());
+    copy(&mut file, &mut hashing)?;
+    Ok(hashing.digest())
 }
 
 /// Sets who may write to a file and run it. Windows has no such thing, and proves nothing.
@@ -345,6 +438,9 @@ pub fn set_mode(path: &Path, mode: u32) -> io::Result<()> {
 pub fn copy(from: &mut impl Read, to: &mut impl Write) -> Result<u64> {
     Ok(io::copy(&mut BufReader::with_capacity(1 << 20, from), to)?)
 }
+
+/// The folder of the copies.
+const UNPACKED: &str = "unpacked";
 
 /// The file in a run's folder that lists what it pins. No object has this name.
 const PINS: &str = "pins";

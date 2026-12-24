@@ -90,7 +90,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`moq_track`](#tracks), an engine for a worker's tracks and their cache, strands no reader that waits for a chunk or a group, and never costs more than its maximum | **Proven** by Rattle, about its MIR, [as below](#tracks) |
 | `moq_track` evicts the same groups as `moq-net`'s cache | **Tested**, [as below](#tracks) |
 | [`moq_session`](#sessions), one path of a moq-lite session as steps without IO, never panics whatever a peer sends, has a bound on what it buffers, sends no message where the protocol has none, and ends each stream once | **Proven** by Rattle, about its MIR, [as below](#sessions) |
-| Two of these come to rest, and one talks with `moq-net` | **Tested**, [as below](#sessions) |
+| A session of `moq_session` ends by its deadline, never asks to be woken in the past, and sends nothing of a track without a permit of the rights that its peer has now | **Proven** by Rattle, about its MIR, if the driver comes back at each deadline, [as below](#sessions) |
+| Two of these come to rest, also as time passes and rights end, and one talks with `moq-net` | **Tested**, [as below](#sessions) |
 | [`cancellation`](#cancellation), one subscriber as an `async fn` and as steps, leaves no piece of a slab behind and stops its stream, wherever its executor drops it | **Proven** by Rattle, about its MIR, [as below](#cancellation) |
 | [`mir2wasm`](#straight-to-webassembly), a spike of a compiler in Rattle, always ends, and gives only valid modules of WebAssembly | **Proven** by Rattle, about its MIR, [as below](#straight-to-webassembly) |
 | Those modules compute what the MIR says | **Tested**, [as below](#straight-to-webassembly) |
@@ -2065,26 +2066,31 @@ What we tried and left out:
 
 ## Sessions
 
-One path of a `moq-lite` session, version 07, as steps for one owner: setup, SUBSCRIBE and its answers, groups with their frames, an update, an unsubscribe, and the end of a track, from both sides. Bytes, and what happened to a stream, go in. `next` gives what to open, write, finish, reset or stop. There is no IO, future, lock or clock. It is a spike, to see whether `moq-net`'s session drivers can be ported so. [They can](rattle/PORTING.md#6-session-drivers).
+One path of a `moq-lite` session, version 07, as steps for one owner: setup, SUBSCRIBE and its answers, groups with their frames, an update, an unsubscribe, and the end of a track, from both sides. So are the session's own streams: SETUP, tokens and their grants, probes, and GOAWAY. Bytes, what happened to a stream, and the time go in. `next` gives what to open, write, finish, reset or stop, and `due` when to come back. There is no IO, future, lock or clock. [The plan](rattle/PORTING.md#6-session-drivers) has what is left of `moq-net`'s session drivers.
 
 - [`session_parts`](rattle/session_parts) has the send halves, the buffers and the messages.
 - [`session_tracks`](rattle/session_tracks) publishes a track to a peer or takes one from it, on the [track engine](#tracks), and [codes its messages](#wire-codecs) with `moq_lite`.
+- [`session_control`](rattle/session_control) decides who may do what until when, how long a session goes on, and when a probe is due.
 - [`moq_session`](rattle/moq_session) gives each stream its role.
 
 | Claim | How we know |
 |---|---|
 | Every step ends, and none panics, overflows or reads out of bounds, whatever a peer sends and whatever the order of calls | **Proven** by Rattle |
-| A session has at most 256 streams, and buffers at most 65,553 bytes from the peer and 8,192 for it on each. Its tracks are in the engine, which has a maximum of its own | **Proven** ([`held`](rattle/moq_session/src/session.rt)). That a quarter of the streams is for each kind, ours or the peer's and in one direction or both, is **tested** |
+| A session has at most 256 streams, and buffers at most 65,553 bytes from the peer and 8,192 for it on each. Its tracks are in the engine, which has a maximum of its own | **Proven** ([`held`](rattle/moq_session/src/session.rt)). Its count of each kind, ours or the peer's and in one direction or both, never passes a quarter of the streams ([`Within`](rattle/moq_session/specs/Lib.antt)). That the count is right is **tested** |
+| `due` is later than now, so a driver that sleeps until then never spins. A timer that is reached is taken out and given back, so it isn't forgotten either | **Proven** ([`due`](rattle/moq_session/src/session.rt), [`Timers`](rattle/session_parts/src/timers.rt)). That the session then does the right thing is **tested**. How old a group may get isn't among these timers, and only **tested** |
+| A session that says GOAWAY with a time, or finishes, ends by then. `due` is no later than that. Once `advance` reaches it, each `next` ends a subscription of ours or closes the connection, and does nothing else, so the connection closes after at most one more call than there are subscriptions | **Proven** ([`IsLast`](rattle/moq_session/specs/Lib.antt)), if the driver calls `advance` at `due` and `next` until it is idle |
+| The peer has a right only while something that gives it is live. A token that is refused or withdrawn gives nothing any more, and neither does one whose time is over | **Proven** ([`Access`](rattle/session_control/src/access.rt), [`refuse`](rattle/moq_session/src/control.rt)) |
+| A stream with a track or its groups gives the driver bytes only with a permit of the rights as they are now. A permit is made only for a path that they cover, and is void once they change, also after any number of changes | **Proven** ([`Permitted`](rattle/moq_session/specs/Lib.antt), [`still_covered`](rattle/session_control/specs/Lib.antt)). That a stream's permit is for its own path, and what the driver already took, aren't. The first is **tested** |
 | When a subscription's groups wait for a stream, its newest range has its answer. The subscriber reads no group before that, so the groups that have the streams would never end | **Proven** ([`pump`](rattle/session_tracks/src/publish.rt)) |
-| A message is only written where the protocol allows it: SUBSCRIBE before its updates, at most one START for each range, no DROP before the first one, at most one END, no frame within another or after GROUP_END, and nothing after the end of a stream | **Proven** ([`talk`](rattle/session_parts/src/talk.rt)) |
+| A message is only written where the protocol allows it: no grant after a refusal, one message on a stream with a token or a GOAWAY, no PROBE before the stream has its type, SUBSCRIBE before its updates, at most one START for each range, no DROP before the first one, at most one END, no frame within another or after GROUP_END, and nothing after the end of a stream | **Proven** ([`talk`](rattle/session_parts/src/talk.rt), [`control`](rattle/session_parts/src/control.rt)) |
 | A send half is finished or reset once, or the connection closes, and the driver is told of that once. It isn't finished while bytes wait | **Proven**: [`Half` and `Ending`](rattle/session_parts/src/half.rt) are linear |
 | The driver does what it is told | **Tested**. It is Rust, after the proof |
-| Answers are the right ones: that a range gets its START, which groups are sent, what is called lost or whole, when a subscription is over | **Tested** by the checks below |
+| Answers are the right ones: that a range gets its START, which groups are sent, what is called lost or whole, when a subscription is over, which code a peer hears, and what an estimate is | **Tested** by the checks below |
 | Two endpoints come to rest, and the subscriber gets the whole track or a reason | **Tested** with `klaw` and random scripts, below. **Not proven:** the contract of `pump` rules out one kind of stall, and no contract speaks of the others |
 
-**Two endpoints come to rest.** [`tests/model.rs`](generated/moq_session/tests/model.rs) runs the translated code itself in `klaw`, with one track of at most three groups, over streams that hold 64 bytes or 9. It tries every order of deliveries in ten scenes, which have 8,544 to 236,978 states: a whole track, one without groups, one that isn't there, full streams, a subscriber that leaves, one that asks for another end, and sessions with so few streams that groups wait for one, or for the subscriber to read. A peer takes the streams of a kind in order, and leaves those that it has no room for. The subscriber's reader looks after each step. In each fair run both sides come to rest, and the subscriber gets the track or a reason. It finds a planted START that is lost, and a planted reset of a group that should have ended. This says nothing of longer tracks, of two tracks at once, of time, or of a delivery that takes a part of what waits.
+**Two endpoints come to rest.** [`tests/model.rs`](generated/moq_session/tests/model.rs) runs the translated code itself in `klaw`, with one track of at most three groups, over streams that hold 64 bytes or 9. It tries every order of deliveries in 16 scenes, which have 322 to 236,978 states: a whole track, one without groups, one that isn't there, full streams, a subscriber that leaves, one that asks for another end, and sessions with so few streams that groups wait for one, or for the subscriber to read. In six of them time passes too, and each timer may fire as soon as it is set: rights end, a token is presented again or withdrawn, and either side drains or closes. No group leaves after the rights to it ended, and a session closes in time and with the right code. A peer takes the streams of a kind in order, and leaves those that it has no room for. The subscriber's reader looks after each step. In each fair run both sides come to rest, and the subscriber gets the track or a reason. It finds a planted START that is lost, and a planted reset of a group that should have ended. This says nothing of longer tracks, of two tracks at once, or of a delivery that takes a part of what waits.
 
-[Random scripts](generated/moq_session/tests/interpreter.rs), 5,000 in each run, go further: 40 bytes in each direction, any part of what waits, time that passes, and a session of any of these sizes. Each has to come to rest too.
+[Random scripts](generated/moq_session/tests/interpreter.rs), 5,000 in each run, go further: 40 bytes in each direction, any part of what waits, time that passes, and a session of any of these sizes. Each has to come to rest too. [Another kind](rattle/moq_session/src/life.rt), also 5,000, plays the life of a session: tokens that are granted, refused, changed, expire or are withdrawn, estimates and targets, GOAWAY and its deadline, with time that likes to stop right at a deadline or 1 ms before it. A ledger beside them says what each peer may have, and nothing else may come.
 
 **It talks with `moq-net`.** `just parity moq_session` connects one of ours with one of `moq-net`'s, in memory. Each is publisher and subscriber, and client and server. They exchange whole tracks, 500 groups at once, and groups that `moq-net` ends without saying where. They join a live edge, update, unsubscribe and refuse.
 
@@ -2124,14 +2130,16 @@ So the proof kept out panics, endless loops and buffers without a bound, and non
 
 | Frames of a group | `moq-net` | ours | | steps |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 138,996 | 31,059 | −78% | 19,599 |
-| 30 of 64 B | 471,236 | 83,342 | −82% | 70,440 |
-| 30 of 1200 B | 474,829 | 279,606 | −41% | 151,173 |
-| 30 of 1200 B, each as it comes | 1,260,701 | 412,146 | −67% | 195,612 |
+| 1 of 64 B | 139,576 | 32,962 | −76% | 20,310 |
+| 30 of 64 B | 472,565 | 85,276 | −82% | 71,180 |
+| 30 of 1200 B | 476,160 | 283,473 | −40% | 153,782 |
+| 30 of 1200 B, each as it comes | 1,274,990 | 454,757 | −64% | 200,271 |
 
-These don't do the same work. `moq-net` also has announcements, timestamps, statistics, bandwidth estimates and timers, and works across threads. Ours copies each frame into a slab, which is what most of the third row is, where `moq-net` shares its bytes.
+These don't do the same work. `moq-net` also has announcements, timestamps and statistics, and works across threads. Ours copies each frame into a slab, which is what most of the third row is, where `moq-net` shares its bytes.
 
-**What it can't do:** timestamps, compression, datagrams, more than one range, a start at a time or within a group, announcements, fetches, probes and tokens. It refuses such a SUBSCRIBE with a reason, and resets such a stream. Without announcements our tracks have no identity, so it refuses a request for a certain one too. An update of the priority reaches the groups that start after it, but not those under way. [The plan](rattle/PORTING.md#6-session-drivers) has the rest.
+**What it can't do:** timestamps, compression, datagrams, more than one range, a start at a time or within a group, announcements and fetches. It refuses such a SUBSCRIBE with a reason, and resets such a stream. Without announcements our tracks have no identity, so it refuses a request for a certain one too. An update of the priority reaches the groups that start after it, but not those under way.
+
+The driver measures the bandwidth, and sends the padding that a peer asks for to find more of it. An application decides on tokens, and closes a session whose last right is gone if it wants that, as with `moq-net`. A peer has at most 8,192 bytes to hear of its rights in, a GOAWAY's address and our tokens 8,000, and a reason of over 1,000 is left out. [The plan](rattle/PORTING.md#6-session-drivers) has the rest.
 
 ## Cancellation
 
@@ -2729,9 +2737,22 @@ just migrate path/to/rust path/to/new --rust # keep it in Rattle's dialect of Ru
 
 A program's proven MIR goes to `.tmp/proofs/NAME.mir`. `proven` is only ever Rattle's verdict on its own MIR: a trial says `trial`, Rattle's own binary passing its tests says `tested`, and what an edit made old says `stale`. What rests on contracts of [foreign code](#foreign-calls) says `conditional`, with the names of a program's axioms or of the crates that declare a library's, and never `proven`.
 
-**A step runs once for all checkouts.** `~/.cache/snek` has what each step wrote, by the hash of all that it could read: the compiler, the standard library, the tools in the sandbox, the command and each input. So a comment proves only its own crate again, and a second checkout proves nothing. Only `snek` writes there, never a sandbox, and it checks each file against its hash when it reads it. Steps start once the contracts below them are there, without waiting for proofs, but nothing is proven until all below it is.
+**A step runs once for all checkouts.** `~/.cache/snek` has what each step wrote, by the hash of all that it could read: the compiler, the standard library, the tools in the sandbox, the command and each input. So a comment proves only its own crate again, and a second checkout proves nothing. Only `snek` writes there, never a sandbox, and each run checks each file against its hash, once, before its first use. Steps start once the contracts below them are there, without waiting for proofs, but nothing is proven until all below it is.
 
-**The cache stays small.** A run that added to it deletes, at its end, what no run used for 30 days, and then what was used longest ago while more than 20 GB are left. `SNEK_CACHE_DAYS` and `SNEK_CACHE_GB` change that, or `--cache-days` and `--cache-gb`. A day of heavy work adds about 1 GB. A run pins what it looks up or makes until it ends, however it does, so another run never deletes that, and the cache can be larger until then. What was deleted is only a miss: its step runs again. We **tested** this with runs and deletions side by side, and with a run that is killed.
+**Runs share what they unpack.** The first run that needs a compressed file unpacks it to `~/.cache/snek/unpacked`, read-only, and each run links that copy into a folder of its own and then checks the linked file's hash. MIR that a run would write again byte for byte to `.tmp/proofs` stays the same file. Medians of three runs on a busy host, of `snek` as it was and as it is:
+
+| | Bytes written | CPU time |
+|---|---|---|
+| `snek prove --check` of 52 programs, nothing changed | 1,265 MB to 25 MB | 12.5 s to 11.6 s |
+| The same in two checkouts at once, together | 2,531 MB to 51 MB | 19.2 s to 17.5 s |
+| `just prove slab` after an edit of it | 39 MB to 14 MB | no gain: 30 s, nearly all of it Rattle's |
+
+What is left are the sources that a run reads, and its notes for `just status`. The very first run also writes the copies.
+
+- **Ruled out, and tested**: a copy with another byte, or one that was cut off, by a crash for example, is never used. It is made again, or its step runs again if the compressed file is damaged too. A copy that someone deletes or replaces after a run's check changes nothing for that run, whose link is to the file that it checked.
+- **Trusted**: that nobody writes into that file itself after the check. It is read-only, and no sandbox can write to it, but you can, and so can all that runs as you. That was so before too, but now all runs that go on share the file.
+
+**The cache stays small.** A run that added to it deletes, at its end, what no run used for 30 days, and then, while more than 20 GB are left, first unpacked copies and then steps, from what was used longest ago. `SNEK_CACHE_DAYS` and `SNEK_CACHE_GB` change that, or `--cache-days` and `--cache-gb`. A day of heavy work adds about 1 GB, and copies of what later runs use of that, which are about 5 times as large. All that our tree needs today is 0.6 GB of copies, beside 3.7 GB of compressed files from some days of work. A run pins what it looks up or makes until it ends, however it does, so another run never deletes that, and the cache can be larger until then. What was deleted is only a miss: its step runs again. We **tested** this with runs and deletions side by side, and with a run that is killed.
 
 | `moq_wire` and the 6 crates below it, on NixOS with 64 cores, busy with other work | |
 |---|---|
@@ -2744,7 +2765,7 @@ These are single runs. The MIR had the same bytes each time.
 
 `just toolchain` takes about 26 seconds, and then 4 GB of disk.
 
-**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](snek.toml), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove: its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [141 mistakes](snek/planted.py) that we planted in `snek`, one at a time. For the 15 that need Rattle, a step that already ran with the same command and inputs [gives what it gave then](snek/replay.py), which nothing else does.
+**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](snek.toml), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove: its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [154 mistakes](snek/planted.py) that we planted in `snek`, one at a time. For the 16 that need Rattle, a step that already ran with the same command and inputs [gives what it gave then](snek/replay.py), which nothing else does.
 
 ### How fast a crate is
 

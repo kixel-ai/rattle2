@@ -152,7 +152,10 @@ impl Scalar {
     fn ends(self) -> (i128, u128) {
         let bits = self.bits();
         match self.is_signed() {
-            true => (i128::MIN >> (128 - bits), (i128::MAX >> (128 - bits)) as u128),
+            true => (
+                i128::MIN >> (128 - bits),
+                (i128::MAX >> (128 - bits)) as u128,
+            ),
             false => (0, u128::MAX >> (128 - bits)),
         }
     }
@@ -355,7 +358,10 @@ impl<'o> Code<'o> {
             let [result, overflows] = self.overflowing(name, scalar, a, b);
             let flags = scalar.with(Kind::Bool);
             let ty = flags.text();
-            let fits = self.value(format_args!("xor {ty} {overflows}, {}", flags.number("true")));
+            let fits = self.value(format_args!(
+                "xor {ty} {overflows}, {}",
+                flags.number("true")
+            ));
             self.test(&fits, scalar.lanes);
             return result;
         }
@@ -862,8 +868,7 @@ impl<'o> Code<'o> {
             if from.is_signed() != to.is_signed() && from.bits() == to.bits()
                 || from.is_signed() && !to.is_signed()
             {
-                let has_no_sign =
-                    self.value(format_args!("icmp sge {own} {a}, {}", from.zero()));
+                let has_no_sign = self.value(format_args!("icmp sge {own} {a}, {}", from.zero()));
                 self.test(&has_no_sign, from.lanes);
             }
             if !from.is_signed() && to.is_signed() && from.bits() > to.bits() {

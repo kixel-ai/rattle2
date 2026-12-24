@@ -4,7 +4,8 @@
 //! Only tests check this. Rattle's proof ends at the MIR. It refuses what it has no rule for, and names it.
 //!
 //! Each export is a C function. It takes and gives a number, a `bool` or a pointer by value, and any other type by the address of
-//! memory with the size and alignment that `rattle-ir` says. The address for the result comes first.
+//! memory with the size and alignment that `rattle-ir` says. The address for the result comes first,
+//! and nothing else may use that memory during the call.
 
 #![cfg_attr(
     not(test),

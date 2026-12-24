@@ -11,6 +11,7 @@ MIR to an object, from nothing and after an edit."""
 import json
 import os
 import re
+import resource
 import shutil
 import subprocess
 import sys
@@ -19,7 +20,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / ".tmp/mir2llvm-bench"
+# Both parts can run at once, each in its own folder and on its own core.
+PART = sys.argv[1] if len(sys.argv) > 1 else ""
+OUT = ROOT / ".tmp/mir2llvm-bench" / PART
 MAC = sys.platform == "darwin"
 X64 = os.uname().machine == "x86_64"
 EMIT = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / "release/examples/emit"
@@ -56,7 +59,8 @@ def pinned():
     if MAC:
         return [], ""
     if fast.exists():
-        return ["taskset", "-c", re.split("[-,]", fast.read_text().strip())[-1]], "cpu_core"
+        last = int(re.split("[-,]", fast.read_text().strip())[-1])
+        return ["taskset", "-c", str(last - (PART == "compile"))], "cpu_core"
     return ["taskset", "-c", "1"], ""
 
 
@@ -71,14 +75,17 @@ def measure(*command, stdin=None, inside=()):
         perf = Path(shutil.which("perf")).resolve()
         watch = [perf, "stat", "-j", "--log-fd", "2", "-e", ",".join([*events, "task-clock"]), "--"]
     command = [str(it) for it in [*core, *inside, *watch, *command]]
+    before = resource.getrusage(resource.RUSAGE_CHILDREN)
     with open(stdin or os.devnull, "rb") as source:
         done = subprocess.run(command, stdin=source, capture_output=True, text=True, cwd=ROOT)
     if done.returncode:
         sys.exit(f"{command}: {done.returncode}\n{done.stderr[-4000:]}")
     if MAC:
         found = {name: int(it) for it, name in re.findall(r"(\d+)  (instructions retired|cycles elapsed)", done.stderr)}
-        spent = re.search(r"([\d.]+) user +([\d.]+) sys", done.stderr)
-        return [found["instructions retired"], found["cycles elapsed"], sum(map(float, spent.groups())) * 1e9], done.stdout
+        # What `time` prints of this is in hundredths of a second.
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        clock = after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
+        return [found["instructions retired"], found["cycles elapsed"], clock * 1e9], done.stdout
     lines = [json.loads(it) for it in done.stderr.splitlines() if it.startswith("{")]
     instructions, cycles, clock = [float(it["counter-value"]) for it in lines]
     return [instructions, cycles, clock * 1e6], done.stdout
@@ -176,7 +183,8 @@ def prepare(crate, options=()):
     source = f"rattle/{crate}"
     exports = output(EMIT, source, "--package", folder).split()
     output(EMIT, source, "--rust", folder / "from-mir2rs")
-    return folder, [source, *(word for it in exports for word in ("--export", it))]
+    target = f"{'mac' if MAC else 'linux'}-{'x64' if X64 else 'arm64'}"
+    return folder, [source, "--target", target, *(word for it in exports for word in ("--export", it))]
 
 
 def variants(crate, folder, options, cpu):
@@ -225,7 +233,9 @@ def run(crates, runs):
     for crate in crates:
         folder, options = prepare(crate)
         source = ROOT / "mir2llvm/src/runtime.c"
-        output("clang", "-O2", "-std=c23", "-fPIC", "-ffunction-sections", "-c", source, "-o", folder / "runtime.o")
+        # Nix's `clang` adds a stack protector, which neither compiler here does.
+        flags = ["-O2", "-std=c23", "-fPIC", "-ffunction-sections", "-fno-stack-protector"]
+        output("clang", *flags, "-c", source, "-o", folder / "runtime.o")
         builds = {}
         for cpu in ["", "x86-64-v3"] if X64 else [""]:
             builds |= variants(crate, folder, options, cpu)

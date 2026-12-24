@@ -134,7 +134,7 @@ crypto-bench: toolchain
 # Look for undefined behavior and leaks with Miri in each crate that didn't pass before, or in the tests with these names or of a crate, as with `-E 'package(slab)'`.
 [positional-arguments]
 miri *args:
-    quest gate mir2rs/tests/{{ if args == "" { "gate.py miri miri-scalar" } else { "miri.sh nextest run --no-fail-fast --workspace --exclude migrate --exclude parity --exclude rattle-ir --exclude rattle-native --exclude snek --tests --target x86_64-unknown-linux-gnu" } }} "$@"
+    quest gate mir2rs/tests/{{ if args == "" { "gate.py miri miri-scalar" } else { "miri.sh nextest run --no-fail-fast --workspace --exclude migrate --exclude mir2llvm --exclude parity --exclude rattle-ir --exclude rattle-native --exclude snek --tests --target x86_64-unknown-linux-gnu" } }} "$@"
 
 # Compare the objects that LLVM makes of `mir2llvm`'s text with the answers of Rattle's interpreter. The arguments pick parts, as with `just llvm mistakes spike`.
 llvm *args:

@@ -111,13 +111,13 @@ impl Body<'_, '_, '_> {
                 let result = self.code.widening(*it, a, b, more)?;
                 return self.pair(&named, result);
             }
-            (Intrinsic::FunnelShl | Intrinsic::FunnelShr, [high, low, amount], [it, other, own])
-                if it == other && is_integer(it) && is_integer(own) =>
-            {
+            (
+                Intrinsic::FunnelShl | Intrinsic::FunnelShr,
+                [high, low, amount],
+                [it, other, own],
+            ) if it == other && is_integer(it) && is_integer(own) => {
                 let is_left = *intrinsic == Intrinsic::FunnelShl;
-                let value = self
-                    .code
-                    .funnel(is_left, *it, [high, low], (amount, *own));
+                let value = self.code.funnel(is_left, *it, [high, low], (amount, *own));
                 (value, found[0])
             }
             // Only a hint.
@@ -289,7 +289,9 @@ impl Body<'_, '_, '_> {
         let byte = match (value, own.leaves.as_deref()) {
             (Value::Any, _) => return Ok(result),
             (Value::Leaves(values), Some([only]))
-                if values[0] != "undef" && only.scalar.bytes() == 1 && only.scalar.lanes.is_none() =>
+                if values[0] != "undef"
+                    && only.scalar.bytes() == 1
+                    && only.scalar.lanes.is_none() =>
             {
                 Some(value::to_stored(&mut self.code, only.scalar, &values[0]))
             }
@@ -400,8 +402,9 @@ impl Body<'_, '_, '_> {
             }
             (Intrinsic::Swap(order), [value]) => {
                 let order = ordering(*order, "acq_rel");
-                self.code
-                    .value(format_args!("atomicrmw xchg ptr {at}, {own} {value} {order}"))
+                self.code.value(format_args!(
+                    "atomicrmw xchg ptr {at}, {own} {value} {order}"
+                ))
             }
             (Intrinsic::CompareExchange(order), [old, new]) => {
                 let (success, failure) = (ordering(*order, "acq_rel"), ordering(*order, "acquire"));
@@ -430,8 +433,9 @@ impl Body<'_, '_, '_> {
                     _ => return Err(format!("no translation for an atomic `{op:?}` on {name}")),
                 };
                 let order = ordering(*order, "acq_rel");
-                self.code
-                    .value(format_args!("atomicrmw {how} ptr {at}, {own} {value} {order}"))
+                self.code.value(format_args!(
+                    "atomicrmw {how} ptr {at}, {own} {value} {order}"
+                ))
             }
             _ => return Err(format!("{intrinsic:?} has other operands")),
         };

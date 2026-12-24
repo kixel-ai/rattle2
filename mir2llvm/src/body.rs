@@ -123,7 +123,13 @@ pub fn text(
 }
 
 /// What the allocator gives for a size, as its own `Result`.
-pub fn allocated(emitter: &mut Emitter, size: &str, align: &str, call: &str, result: Id) -> Result<String> {
+pub fn allocated(
+    emitter: &mut Emitter,
+    size: &str,
+    align: &str,
+    call: &str,
+    result: Id,
+) -> Result<String> {
     let mut body = Body::new(emitter, Vec::new(), result);
     let [empty, some, works, fails] = ["empty", "some", "works", "fails"].map(|it| body.label(it));
     let is_empty = body.code.value(format_args!("icmp eq i64 {size}, 0"));
@@ -511,16 +517,18 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
     }
 
     fn ends_storage(&mut self, storage: &str) {
-        self.code
-            .line(format_args!("call void @llvm.lifetime.end.p0(ptr {storage})"));
+        self.code.line(format_args!(
+            "call void @llvm.lifetime.end.p0(ptr {storage})"
+        ));
     }
 
     fn storage(&mut self, local: usize, ty: Ty, body: &[Statement]) -> Result<()> {
         let ty = self.resolve(ty)?;
         let layout = self.emitter.layout(ty)?;
         let room = self.fresh(&layout);
-        self.code
-            .line(format_args!("call void @llvm.lifetime.start.p0(ptr {room})"));
+        self.code.line(format_args!(
+            "call void @llvm.lifetime.start.p0(ptr {room})"
+        ));
         let pointer = self.emitter.types.intern(Type::RawPointer);
         self.assign(local, Value::one(room.clone()), pointer)?;
         self.storages.push(room);
@@ -560,8 +568,9 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
             }
             labels.push(label);
         }
-        self.code
-            .line(format_args!("switch {ty} {value}, label %{other} [{table} ]"));
+        self.code.line(format_args!(
+            "switch {ty} {value}, label %{other} [{table} ]"
+        ));
         let mut is_live = false;
         for (label, (_, body)) in labels.into_iter().zip(arms) {
             is_live |= self.arm(label, body, &end)?;
@@ -790,11 +799,10 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
             Callee::Method(witness, trait_name, index, more) => {
                 let more = self.known(more)?;
                 match self.generic(witness)? {
-                    Witness::Known(witness) => {
-                        self.emitter
-                            .types
-                            .method(witness, trait_name, *index, &more)?
-                    }
+                    Witness::Known(witness) => self
+                        .emitter
+                        .types
+                        .method(witness, trait_name, *index, &more)?,
                     Witness::Table(pointer, part) => {
                         let name = self.emitter.dispatch(Dispatch {
                             trait_name: trait_name.clone(),
@@ -828,11 +836,10 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
             Callee::Method(witness, trait_name, index, more) => {
                 let more = self.known(more)?;
                 match self.generic(witness)? {
-                    Witness::Known(witness) => {
-                        self.emitter
-                            .types
-                            .method(witness, trait_name, *index, &more)?
-                    }
+                    Witness::Known(witness) => self
+                        .emitter
+                        .types
+                        .method(witness, trait_name, *index, &more)?,
                     Witness::Table(pointer, part) => {
                         let result = self.unit();
                         let name = self.emitter.dispatch(Dispatch {
@@ -897,11 +904,7 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
             Kind::Bool if bits < 2 => (bits == 1).to_string(),
             Kind::Bool => return Err(wrong),
             Kind::Int { .. } => number,
-            Kind::Float(_) => format!(
-                "bitcast (i{} {number} to {})",
-                scalar.bits(),
-                scalar.text()
-            ),
+            Kind::Float(_) => format!("bitcast (i{} {number} to {})", scalar.bits(), scalar.text()),
             Kind::Pointer if bits == 0 => "null".into(),
             Kind::Pointer => format!("inttoptr (i64 {number} to ptr)"),
         }))
@@ -1083,9 +1086,7 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
                 self.emitter.compares_tables();
                 let left = self.table_field(&left, 0, U32);
                 let right = self.table_field(&right, 0, U32);
-                let value = self
-                    .code
-                    .value(format_args!("icmp eq i32 {left}, {right}"));
+                let value = self.code.value(format_args!("icmp eq i32 {left}, {right}"));
                 (value, bool)
             }
             Rvalue::FunctionPointer(callee) => (self.function_pointer(callee)?, pointer),
@@ -1312,9 +1313,9 @@ impl<'e, 't, 'p> Body<'e, 't, 'p> {
         }
         // Mostly the numbers go up with the variants.
         let modulus = 1u128 << (8 * size);
-        let is_even = tagged.iter().all(|&(variant, tag)| {
-            tag == (start + (variant - first) as u128) % modulus
-        });
+        let is_even = tagged
+            .iter()
+            .all(|&(variant, tag)| tag == (start + (variant - first) as u128) % modulus);
         let count = tagged.last().map_or(0, |it| it.0) - first + 1;
         if is_even && (layout.untagged.is_none() || count == tagged.len()) {
             let distance = match start {

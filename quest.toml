@@ -111,6 +111,7 @@ paths = [
   "generated/build.rs",
   "generated/lib.rs",
   "migrate/**",
+  "mir2llvm/**",
   "mir2rs/**",
   "parity/*",
   "parity/kongest/Cargo.toml",
@@ -127,7 +128,7 @@ paths = [
   "snek/**",
 ]
 after = ["mir"]
-run = "cargo test -p mir2rs -p migrate -p parity -p rattle-ir -p snek"
+run = "cargo test -p mir2llvm -p mir2rs -p migrate -p parity -p rattle-ir -p snek"
 
 # The contracts of the foreign code that `rattle/native_ffi` calls, tried on that code. It has no Rattle in it.
 [tests.native]

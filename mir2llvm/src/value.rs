@@ -29,7 +29,9 @@ impl Value {
 pub fn at(code: &mut Code, pointer: &str, offset: u64) -> String {
     match offset {
         0 => pointer.into(),
-        _ => code.value(format_args!("getelementptr i8, ptr {pointer}, i64 {offset}")),
+        _ => code.value(format_args!(
+            "getelementptr i8, ptr {pointer}, i64 {offset}"
+        )),
     }
 }
 
@@ -49,7 +51,9 @@ pub fn load_leaf(code: &mut Code, leaf: Leaf, pointer: &str, is_unaligned: bool)
         _ => "",
     };
     let ty = stored.text();
-    let value = code.value(format_args!("load {ty}, ptr {pointer}, align {align}{more}"));
+    let value = code.value(format_args!(
+        "load {ty}, ptr {pointer}, align {align}{more}"
+    ));
     if is_on {
         match leaf.valid {
             Valid::Bool => code.checks(format_args!("icmp ult i8 {value}, 2")),
@@ -194,7 +198,9 @@ pub fn give(code: &mut Code, form: &Form, value: &Value) {
             let types = form.registers().unwrap_or_default().join(", ");
             let mut whole = "undef".to_string();
             for (index, it) in typed.iter().enumerate() {
-                whole = code.value(format_args!("insertvalue {{ {types} }} {whole}, {it}, {index}"));
+                whole = code.value(format_args!(
+                    "insertvalue {{ {types} }} {whole}, {it}, {index}"
+                ));
             }
             code.line(format_args!("ret {{ {types} }} {whole}"));
         }

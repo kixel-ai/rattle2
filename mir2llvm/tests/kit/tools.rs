@@ -16,7 +16,10 @@ pub fn run(command: &mut Command) -> Result<String, String> {
             "{command:?}: {}\n{}{}",
             output.status,
             // Cargo's own messages say nothing to people.
-            text(&output.stdout).lines().filter(|it| !it.starts_with('{')).fold(String::new(), |all, it| all + it + "\n"),
+            text(&output.stdout)
+                .lines()
+                .filter(|it| !it.starts_with('{'))
+                .fold(String::new(), |all, it| all + it + "\n"),
             text(&output.stderr)
         )),
     }
@@ -51,8 +54,13 @@ pub fn data_layout(target: Target, folder: &Path) -> Result<String, String> {
     std::fs::write(&source, "").map_err(|it| it.to_string())?;
     let mut clang = clang(target);
     let text = run(clang.args(["-S", "-emit-llvm", "-o", "-"]).arg(&source))?;
-    let line = text.lines().find_map(|it| it.strip_prefix("target datalayout = "));
-    Ok(line.ok_or("a module without a data layout")?.trim_matches('"').into())
+    let line = text
+        .lines()
+        .find_map(|it| it.strip_prefix("target datalayout = "));
+    Ok(line
+        .ok_or("a module without a data layout")?
+        .trim_matches('"')
+        .into())
 }
 
 /// Makes an object of a module. At level 0 no pass of `opt` runs but what the options need.
@@ -121,7 +129,11 @@ pub const LIBRARY: &str = if cfg!(target_os = "macos") {
 /// Links a library for the replays.
 pub fn link(folder: &Path, objects: &[PathBuf], options: &Options) -> Result<(), String> {
     let mut clang = clang(host());
-    clang.arg("-shared").args(objects).arg("-o").arg(folder.join(LIBRARY));
+    clang
+        .arg("-shared")
+        .args(objects)
+        .arg("-o")
+        .arg(folder.join(LIBRARY));
     // For `ceil` and the like, where the processor has no instruction.
     clang.arg("-lm");
     if cfg!(target_os = "macos") {

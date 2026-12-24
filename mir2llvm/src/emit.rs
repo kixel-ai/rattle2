@@ -149,7 +149,8 @@ pub fn emit(types: &mut Types, request: &Request, options: &Options) -> Result<S
         emitter.check_types_differ()?;
     }
     if emitter.thread_locals.0.contains_key(DROPPED_AT_EXIT) {
-        let why = "no translation for a thread local with a drop, which a thread of C's wouldn't run";
+        let why =
+            "no translation for a thread local with a drop, which a thread of C's wouldn't run";
         return Err(why.to_string());
     }
 
@@ -396,16 +397,22 @@ impl<'p> Emitter<'_, 'p> {
                 .is_some_and(|(first, rest)| first == "non_null" && rest == expected)
         };
         let (size, align, call) = match operation {
-            "allocate" if has(&["usize", "usize"]) => {
-                ("%a1", "%a2", "call ptr @mir2llvm_allocate(i64 %a1, i64 %a2)")
-            }
-            "allocate_zeroed" if has(&["usize", "usize"]) => {
-                ("%a1", "%a2", "call ptr @mir2llvm_allocate_zeroed(i64 %a1, i64 %a2)")
-            }
+            "allocate" if has(&["usize", "usize"]) => (
+                "%a1",
+                "%a2",
+                "call ptr @mir2llvm_allocate(i64 %a1, i64 %a2)",
+            ),
+            "allocate_zeroed" if has(&["usize", "usize"]) => (
+                "%a1",
+                "%a2",
+                "call ptr @mir2llvm_allocate_zeroed(i64 %a1, i64 %a2)",
+            ),
             // The runtime itself handles both sizes of this one, also if they are 0.
-            "reallocate" if has(&["raw_pointer", "usize", "usize", "usize"]) => {
-                ("1", "%a4", "call ptr @mir2llvm_reallocate(ptr %a1, i64 %a2, i64 %a3, i64 %a4)")
-            }
+            "reallocate" if has(&["raw_pointer", "usize", "usize", "usize"]) => (
+                "1",
+                "%a4",
+                "call ptr @mir2llvm_reallocate(ptr %a1, i64 %a2, i64 %a3, i64 %a4)",
+            ),
             "deallocate" if has(&["raw_pointer", "usize", "usize"]) => {
                 let call = planted!(self.options, Leak => "",
                     "  call void @mir2llvm_deallocate(ptr %a1, i64 %a2, i64 %a3)\n");
@@ -628,21 +635,28 @@ impl<'p> Emitter<'_, 'p> {
             let mut arm = Code::new(self.options);
             match &dispatch.purpose {
                 Purpose::Constant(index, ty) => {
-                    let value = self.constant(&mut arm, witness, &dispatch.trait_name, *index, *ty)?;
+                    let value =
+                        self.constant(&mut arm, witness, &dispatch.trait_name, *index, *ty)?;
                     let form = self.form(*ty)?;
                     value::give(&mut arm, &form, &value);
                 }
                 Purpose::Call(method) | Purpose::Pointer(method) => {
-                    let (path, arguments) =
-                        self.types
-                            .method(witness, &dispatch.trait_name, method.index, &method.more)?;
+                    let (path, arguments) = self.types.method(
+                        witness,
+                        &dispatch.trait_name,
+                        method.index,
+                        &method.more,
+                    )?;
                     if let Purpose::Pointer(_) = dispatch.purpose {
                         let name = self.function(&path, &arguments)?;
                         arm.line(format_args!("ret ptr {name}"));
                     } else {
                         let (own, own_result) = self.types_of(&path, &arguments)?;
                         // A call with other types would be undefined, so this table never gets here.
-                        if !self.are_same(&[&own[..], &[own_result]].concat(), &[&parameters[..], &[result]].concat()) {
+                        if !self.are_same(
+                            &[&own[..], &[own_result]].concat(),
+                            &[&parameters[..], &[result]].concat(),
+                        ) {
                             continue;
                         }
                         let name = self.function(&path, &arguments)?;
@@ -652,8 +666,11 @@ impl<'p> Emitter<'_, 'p> {
                             .enumerate()
                             .map(|(index, it)| format!("{it} %a{index}"))
                             .collect();
-                        let call =
-                            format!("tail call fastcc {} {name}({})", signature.result, arguments.join(", "));
+                        let call = format!(
+                            "tail call fastcc {} {name}({})",
+                            signature.result,
+                            arguments.join(", ")
+                        );
                         if signature.result == "void" {
                             arm.line(format_args!("{call}"));
                             arm.line(format_args!("ret void"));
@@ -666,7 +683,10 @@ impl<'p> Emitter<'_, 'p> {
             }
             let _ = write!(arms, " i32 {table}, label %{label}");
             // Each arm has registers of its own names.
-            let text = arm.text.replace('%', &format!("%{label}.")).replace(&format!("%{label}.a"), "%a");
+            let text = arm
+                .text
+                .replace('%', &format!("%{label}."))
+                .replace(&format!("%{label}.a"), "%a");
             let _ = write!(code.text, "{label}:\n{text}");
         }
         let mut names = vec!["ptr %table".to_string()];
@@ -685,7 +705,8 @@ impl<'p> Emitter<'_, 'p> {
 
     /// Whether these are the same types. A pointer that isn't null is a pointer, and Rattle takes `usize` for `u64`.
     pub fn are_same(&mut self, left: &[Id], right: &[Id]) -> bool {
-        let is_pointer = |it: Id, types: &Types| matches!(types.get(it), Type::RawPointer | Type::NonNull);
+        let is_pointer =
+            |it: Id, types: &Types| matches!(types.get(it), Type::RawPointer | Type::NonNull);
         left.len() == right.len()
             && left.iter().zip(right).all(|(&left, &right)| {
                 left == right
@@ -1043,7 +1064,10 @@ impl Image {
         }
         parts.extend(bytes);
         let types: Vec<&str> = parts.iter().map(|it| it.0.as_str()).collect();
-        let both: Vec<String> = parts.iter().map(|it| format!("{} {}", it.0, it.1)).collect();
+        let both: Vec<String> = parts
+            .iter()
+            .map(|it| format!("{} {}", it.0, it.1))
+            .collect();
         format!("<{{ {} }}> <{{ {} }}>", types.join(", "), both.join(", "))
     }
 }
@@ -1058,7 +1082,10 @@ mod test {
                 continue;
             };
             let name = rest.split('(').next().unwrap();
-            assert!(crate::RUNTIME.contains(&format!("mir2llvm_{name}(")), "{name}");
+            assert!(
+                crate::RUNTIME.contains(&format!("mir2llvm_{name}(")),
+                "{name}"
+            );
         }
     }
 }

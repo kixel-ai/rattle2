@@ -113,9 +113,7 @@ impl Body<'_, '_, '_> {
                     .value(format_args!("bitcast <{count} x i1> {flags} to i{count}"));
                 match count {
                     64 => bits,
-                    _ => self
-                        .code
-                        .value(format_args!("zext i{count} {bits} to i64")),
+                    _ => self.code.value(format_args!("zext i{count} {bits} to i64")),
                 }
             }
             (Vector::Select(mask, chosen, a, b), Type::Simd(_, count)) => {
@@ -265,7 +263,9 @@ impl Body<'_, '_, '_> {
         for lane in 0..count {
             let index = self.lane(own, indices, lane);
             let index = self.code.resize(U8, U32, &index);
-            let is_inside = self.code.value(format_args!("icmp ult i32 {index}, {size}"));
+            let is_inside = self
+                .code
+                .value(format_args!("icmp ult i32 {index}, {size}"));
             let byte = self.code.value(format_args!(
                 "extractelement {} {table}, i32 {index}",
                 from.text()
@@ -273,9 +273,9 @@ impl Body<'_, '_, '_> {
             let byte = self
                 .code
                 .value(format_args!("select i1 {is_inside}, i8 {byte}, i8 0"));
-            lanes = self
-                .code
-                .value(format_args!("insertelement {ty} {lanes}, i8 {byte}, i64 {lane}"));
+            lanes = self.code.value(format_args!(
+                "insertelement {ty} {lanes}, i8 {byte}, i64 {lane}"
+            ));
         }
         Ok(lanes)
     }

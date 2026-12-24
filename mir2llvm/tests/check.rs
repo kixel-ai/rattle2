@@ -3,6 +3,7 @@
 //! `just llvm` runs it in a shell with the pinned LLVM. Its arguments pick parts and crates: `answers`, `sanitizers`, `mistakes`
 //! and `targets`, and `spike` or any other.
 
+#[allow(dead_code, reason = "`emit.rs` uses the rest")]
 mod kit;
 
 use kit::replay::{self, SUBJECTS, Subject};
@@ -124,15 +125,27 @@ fn prepare(root: &Path, folder: &Path, picked: &[&'static Subject]) -> Result<Ve
     }
     let members: Vec<String> = SUBJECTS.iter().map(|it| format!("{:?}", it.name)).collect();
     let present = members.iter().filter(|it| {
-        folder.join(it.trim_matches('"')).join("Cargo.toml").exists()
+        folder
+            .join(it.trim_matches('"'))
+            .join("Cargo.toml")
+            .exists()
     });
     let present: Vec<&str> = present.map(String::as_str).collect();
-    let manifest = format!("[workspace]\nmembers = [{}]\nresolver = \"3\"\n", present.join(", "));
+    let manifest = format!(
+        "[workspace]\nmembers = [{}]\nresolver = \"3\"\n",
+        present.join(", ")
+    );
     std::fs::write(folder.join("Cargo.toml"), manifest).map_err(|it| it.to_string())?;
     // The same versions as everywhere else.
-    std::fs::copy(root.join("Cargo.lock"), folder.join("Cargo.lock")).map_err(|it| it.to_string())?;
+    std::fs::copy(root.join("Cargo.lock"), folder.join("Cargo.lock"))
+        .map_err(|it| it.to_string())?;
     let mut cargo = Command::new("cargo");
-    cargo.args(["test", "--no-run", "--offline", "--message-format=json-render-diagnostics"]);
+    cargo.args([
+        "test",
+        "--no-run",
+        "--offline",
+        "--message-format=json-render-diagnostics",
+    ]);
     for replay in &replays {
         cargo.args(["-p", replay.subject.name]);
     }
@@ -142,24 +155,36 @@ fn prepare(root: &Path, folder: &Path, picked: &[&'static Subject]) -> Result<Ve
             continue;
         };
         let path = PathBuf::from(rest.split('"').next().unwrap_or_default());
-        let file = path.file_name().and_then(|it| it.to_str()).unwrap_or_default();
+        let file = path
+            .file_name()
+            .and_then(|it| it.to_str())
+            .unwrap_or_default();
         for replay in &mut replays {
             let is_test = |it: &&str| file.starts_with(&format!("{}_{it}-", replay.subject.name));
-            if replay.subject.tests.iter().any(|it| is_test(&it)) {
+            if replay.subject.tests.iter().any(is_test) {
                 replay.tests.push(path.clone());
             }
         }
     }
     for replay in &replays {
         if replay.tests.len() != replay.subject.tests.len() {
-            return Err(format!("{} has other tests: {:?}", replay.subject.name, replay.tests));
+            return Err(format!(
+                "{} has other tests: {:?}",
+                replay.subject.name, replay.tests
+            ));
         }
     }
     Ok(replays)
 }
 
 /// Makes the library of one variant in this folder.
-fn make(own: &Crate, exports: &[String], options: &Options, level: u32, folder: &Path) -> Result<()> {
+fn make(
+    own: &Crate,
+    exports: &[String],
+    options: &Options,
+    level: u32,
+    folder: &Path,
+) -> Result<()> {
     std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
     let module = folder.join("module.ll");
     std::fs::write(&module, own.translate(exports, options)?).map_err(|it| it.to_string())?;
@@ -169,9 +194,11 @@ fn make(own: &Crate, exports: &[String], options: &Options, level: u32, folder: 
 }
 
 /// What to do in a folder of its own.
+type Run<'t> = dyn Fn(&Path) -> Result<String> + Send + Sync + 't;
+
 struct Job<'t> {
     name: String,
-    run: Box<dyn Fn(&Path) -> Result<String> + Send + Sync + 't>,
+    run: Box<Run<'t>>,
 }
 
 /// Runs them all, some at a time, and fails if any does.
@@ -209,7 +236,13 @@ fn run_all(folder: &Path, jobs: Vec<Job>) -> Result<()> {
 
 /// Makes a variant and runs the crate's tests with it.
 fn replay(replay: &Replay, variant: &Variant, folder: &Path) -> Result<()> {
-    make(&replay.own, &replay.exports, &variant.options, variant.level, folder)?;
+    make(
+        &replay.own,
+        &replay.exports,
+        &variant.options,
+        variant.level,
+        folder,
+    )?;
     for test in &replay.tests {
         let mut command = Command::new(test);
         command.args(["--test-threads", "2"]);
@@ -249,9 +282,27 @@ fn answers(replay: &Replay) -> Vec<Job<'_>> {
     for level in [0, 3] {
         for (name, facts) in [
             ("none", none),
-            ("wraps", Facts { wraps: true, ..none }),
-            ("casts", Facts { casts: true, ..none }),
-            ("values", Facts { values: true, ..none }),
+            (
+                "wraps",
+                Facts {
+                    wraps: true,
+                    ..none
+                },
+            ),
+            (
+                "casts",
+                Facts {
+                    casts: true,
+                    ..none
+                },
+            ),
+            (
+                "values",
+                Facts {
+                    values: true,
+                    ..none
+                },
+            ),
             ("all", Facts::ALL),
         ] {
             jobs.push(job(replay, Variant::new(name, level, facts)));
@@ -357,7 +408,11 @@ fn mistakes(replays: &[Replay]) -> Vec<Job<'_>> {
         jobs.push(Job {
             name: format!("{name}-{mistake:?}"),
             run: Box::new(move |folder| match replay(it, &variant, folder) {
-                Err(error) if error.contains("test result: FAILED") || error.contains("signal") || error.contains("Sanitizer") => {
+                Err(error)
+                    if error.contains("test result: FAILED")
+                        || error.contains("signal")
+                        || error.contains("Sanitizer") =>
+                {
                     Ok(" (seen)".into())
                 }
                 Err(error) => Err(format!("it failed for another reason: {error}")),

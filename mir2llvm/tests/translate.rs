@@ -91,26 +91,38 @@ fn facts_are_off_unless_asked_for() {
         ..none
     };
     for (statement, facts, text) in [
-        ("_2 = load *(_1: u32) _2 = add.strict u32 _2, 1:u32", wraps, "add nuw i32"),
-        ("_6 = load *(_1: i32) _6 = sub.strict i32 _6, 1:i32", wraps, "sub nsw i32"),
+        (
+            "_2 = load *(_1: u32) _2 = add.strict u32 _2, 1:u32",
+            wraps,
+            "add nuw i32",
+        ),
+        (
+            "_6 = load *(_1: i32) _6 = sub.strict i32 _6, 1:i32",
+            wraps,
+            "sub nsw i32",
+        ),
         ("_2 = cast usize -> u32 _0", casts, "trunc nuw i64"),
         ("_3 = load *(_1: bool)", values, "!range !1"),
         ("_1 = load *(_1: non_null)", values, "!nonnull !0"),
-        ("_2 = load *(_1: u32) _2 = div.strict u32 7:u32, _2", values, "@llvm.assume("),
+        (
+            "_2 = load *(_1: u32) _2 = div.strict u32 7:u32, _2",
+            values,
+            "@llvm.assume(",
+        ),
     ] {
         let without = translate(statement, none).expect(statement);
         assert!(!without.contains(text), "{statement}: {without}");
         let with = translate(statement, facts).expect(statement);
         assert!(with.contains(text), "{statement}: {with}");
     }
-    // They may all wrap, push bits out or leave a remainder.
+    // They may all wrap, push bits out or leave a remainder. The runtime's allocator does give a block that is `noalias`.
     for statement in [
         "_2 = load *(_1: u32) _2 = add.wrapping u32 _2, 1:u32",
         "_2 = load *(_1: u32) _2 = shl.strict u32 _2, 1:u32",
         "_2 = load *(_1: u32) _2 = div.strict u32 _2, 3:u32",
     ] {
         let text = translate(statement, Facts::ALL).expect(statement);
-        for flag in [" nuw ", " nsw ", " exact ", "noalias", "inbounds"] {
+        for flag in [" nuw ", " nsw ", " exact ", "noalias %", "inbounds"] {
             assert!(!text.contains(flag), "{statement} has{flag}: {text}");
         }
     }
@@ -129,7 +141,10 @@ fn rust_is_refused_by_name() {
         ("values::piped", "the callback `&mut (dyn FnMut(Vec<u8>)"),
         ("values::sent", "the callback `&(dyn Fn(Message,"),
         ("remaining", "`clock`, which a module of Rust stands in for"),
-        ("values::coded", "`codec`, which a module of Rust stands in for"),
+        (
+            "values::coded",
+            "`codec`, which a module of Rust stands in for",
+        ),
     ] {
         let export = [format!("boundary::{export}")];
         let error = own.translate(&export, &Options::default());

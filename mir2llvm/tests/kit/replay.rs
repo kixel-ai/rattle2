@@ -150,8 +150,14 @@ fn counterpart(name: &str, function: &Function) -> String {
     let (mut outer, mut given) = (Vec::new(), Vec::new());
     for (index, ty) in function.parameters.iter().enumerate() {
         let is_by_value = is_by_value(ty);
-        outer.push(format!("a{index}: {}{ty}", if is_by_value { "" } else { "*const " }));
-        given.push(format!("a{index}{}", if is_by_value { "" } else { ".read()" }));
+        outer.push(format!(
+            "a{index}: {}{ty}",
+            if is_by_value { "" } else { "*const " }
+        ));
+        given.push(format!(
+            "a{index}{}",
+            if is_by_value { "" } else { ".read()" }
+        ));
     }
     let result = function.result;
     let call = format!("crate::mir::{name}({})", given.join(", "));
@@ -190,7 +196,8 @@ pub fn benchmark(root: &Path, name: &str) -> Result<String, String> {
     let path = root.join(format!("mir2llvm/bench/bench_{name}/src/main.rt"));
     let text = std::fs::read_to_string(&path).map_err(|it| format!("{}: {it}", path.display()))?;
     let modules = ["cases", "leaf", "script"];
-    let flat = |text: String, it: &&str| text.replace(&format!("{name}::{it}::"), &format!("{name}::"));
+    let flat =
+        |text: String, it: &&str| text.replace(&format!("{name}::{it}::"), &format!("{name}::"));
     Ok(modules.iter().fold(text, flat))
 }
 
@@ -198,7 +205,8 @@ pub fn benchmark(root: &Path, name: &str) -> Result<String, String> {
 pub fn write_rust(own: &Crate, out: &Path) -> Result<(), String> {
     let files = mir2rs::generate(&own.folder, &own.mir, mir2rs::Goal::Speed, None)?;
     let texts: BTreeMap<&str, String> = files.into_iter().collect();
-    let mut exports = "#![allow(clippy::all, improper_ctypes_definitions)]\nuse crate::mir::*;\n".to_string();
+    let mut exports =
+        "#![allow(clippy::all, improper_ctypes_definitions)]\nuse crate::mir::*;\n".to_string();
     for (name, function) in functions(&texts["mir.rs"]) {
         if texts["api.rs"].contains(&format!("mir::{name}(")) {
             exports += &counterpart(name, &function);
@@ -206,7 +214,10 @@ pub fn write_rust(own: &Crate, out: &Path) -> Result<(), String> {
     }
     std::fs::create_dir_all(out).map_err(|it| it.to_string())?;
     let mut files = vec![
-        (out.join("c.rs"), texts["lib.rs"].clone() + "\nmod exports;\n"),
+        (
+            out.join("c.rs"),
+            texts["lib.rs"].clone() + "\nmod exports;\n",
+        ),
         (out.join("exports.rs"), exports),
     ];
     files.extend(texts.into_iter().map(|(file, text)| (out.join(file), text)));
@@ -224,7 +235,12 @@ fn save(files: Vec<(PathBuf, String)>) -> Result<(), String> {
 }
 
 /// Writes the package, and gives the paths that it calls, which our object has to export.
-pub fn write(own: &Crate, subject: &Subject, root: &Path, out: &Path) -> Result<Vec<String>, String> {
+pub fn write(
+    own: &Crate,
+    subject: &Subject,
+    root: &Path,
+    out: &Path,
+) -> Result<Vec<String>, String> {
     let files = mir2rs::generate(&own.folder, &own.mir, mir2rs::Goal::Speed, None)?;
     let texts: BTreeMap<&str, String> = files.into_iter().collect();
     let functions = functions(&texts["mir.rs"]);

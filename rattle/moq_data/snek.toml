@@ -1,10 +1,10 @@
 # It uses no other crate of ours.
 
 # What it is a port of.
-[oracle.files."moq.wire"]
+[oracle.files."moq.net"]
 "rs/moq-net/src/model/bytes.rs" = "d14c62b0c03cc754fcb33b3c07062dadcc028d02"
 "rs/moq-net/src/model/clock.rs" = "daad19bfc9c9a3648fccc8e3bcc0f4ba7a40e987"
-"rs/moq-net/src/model/flate.rs" = "14a2ca6e0d17d8a5c03ea9ab72c899e91b18b5e7"
+"rs/moq-net/src/model/flate.rs" = "c461088bf984776fbd6b3d92f925f99cb1510dad"
 "rs/moq-net/src/model/ordered.rs" = "8fedd1de84b67e31556aa4ecc5b0cf78341041cc"
 "rs/moq-net/src/model/slots.rs" = "1cb8744e1f486fb10a97fe868a92f17acb16d068"
 "rs/moq-net/src/model/weak_cache.rs" = "403157fac85b3bdd295d31e3c2a217561b568e19"

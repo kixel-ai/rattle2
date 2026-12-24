@@ -83,20 +83,19 @@ doorbell: 94 functions, 74 of the library, 0 only for 64 bits
 fanout: 598 functions, 497 of the library, 2 only for 64 bits
   core::sync::atomic::plain::impl-Atomic-u64-2::fetch_add
   core::sync::atomic::plain::impl-Atomic-u64::swap
-flate: 656 functions, 478 of the library, 0 only for 64 bits
+flate: 692 functions, 502 of the library, 0 only for 64 bits
 h264_transform: 195 functions, 144 of the library, 0 only for 64 bits
 hls: 519 functions, 457 of the library, 0 only for 64 bits
-hls_export: 922 functions, 641 of the library, 0 only for 64 bits
-kernels: 44 functions, 42 of the library, 0 only for 64 bits
-kodecs_h264: 1012 functions, 797 of the library, 0 only for 64 bits
-kodecs_h265: 1127 functions, 838 of the library, 0 only for 64 bits
-kodecs_rtmp_wire: 634 functions, 525 of the library, 0 only for 64 bits
-kongest: 1129 functions, 682 of the library, 0 only for 64 bits
+hls_export: 1314 functions, 859 of the library, 0 only for 64 bits
+kodecs_h264: 1047 functions, 830 of the library, 0 only for 64 bits
+kodecs_h265: 1162 functions, 871 of the library, 0 only for 64 bits
+kodecs_rtmp_wire: 632 functions, 525 of the library, 0 only for 64 bits
+kongest: 1130 functions, 682 of the library, 0 only for 64 bits
 kuic_base: 940 functions, 794 of the library, 0 only for 64 bits
-kuic_buffer: 958 functions, 816 of the library, 0 only for 64 bits
+kuic_buffer: 991 functions, 836 of the library, 0 only for 64 bits
 kuic_ids: 832 functions, 613 of the library, 0 only for 64 bits
-kuic_recovery: 2043 functions, 1132 of the library, 0 only for 64 bits
-kuic_streams: 2040 functions, 1125 of the library, 0 only for 64 bits
+kuic_recovery: 2093 functions, 1133 of the library, 0 only for 64 bits
+kuic_streams: 2067 functions, 1139 of the library, 0 only for 64 bits
 kuic_wire: 1197 functions, 794 of the library, 0 only for 64 bits
 lock_free: 627 functions, 572 of the library, 3 only for 64 bits
   core::sync::atomic::plain::impl-Atomic-u64-2::fetch_add
@@ -105,40 +104,39 @@ lock_free: 627 functions, 572 of the library, 3 only for 64 bits
 loudness: 565 functions, 561 of the library, 1 only for 64 bits
   core::num::elementary::faithful::next_one
 moq_archive: 1150 functions, 795 of the library, 0 only for 64 bits
-moq_auth: 1476 functions, 1147 of the library, 0 only for 64 bits
+moq_auth: 1485 functions, 1149 of the library, 0 only for 64 bits
 moq_ietf_session: 2154 functions, 1172 of the library, 0 only for 64 bits
 moq_jitter: 967 functions, 664 of the library, 0 only for 64 bits
-moq_json: 531 functions, 465 of the library, 0 only for 64 bits
-moq_model: 1925 functions, 1213 of the library, 1 only for 64 bits
+moq_json: 578 functions, 465 of the library, 0 only for 64 bits
+moq_model: 1887 functions, 1182 of the library, 1 only for 64 bits
   core::iter::step::integers::impl-Step-for-usize::greatest
 moq_msf: 1139 functions, 1039 of the library, 0 only for 64 bits
-moq_mux_core: 1031 functions, 811 of the library, 0 only for 64 bits
-moq_mux_fmp4: 1111 functions, 858 of the library, 0 only for 64 bits
-moq_priority: 944 functions, 869 of the library, 2 only for 64 bits
-  core::sync::atomic::plain::impl-Atomic-u64-2::fetch_add
-  core::sync::atomic::plain::impl-Atomic-u64::load
+moq_mux_core: 1069 functions, 847 of the library, 0 only for 64 bits
+moq_mux_fmp4: 1870 functions, 1084 of the library, 0 only for 64 bits
+moq_priority: 789 functions, 707 of the library, 0 only for 64 bits
 moq_reconnect: 764 functions, 587 of the library, 0 only for 64 bits
 moq_relay: 1385 functions, 1110 of the library, 0 only for 64 bits
 moq_route: 2311 functions, 1493 of the library, 0 only for 64 bits
-moq_session: 3546 functions, 1497 of the library, 1 only for 64 bits
+moq_session: 3550 functions, 1497 of the library, 1 only for 64 bits
   core::iter::step::integers::impl-Step-for-usize::greatest
-moq_track: 1209 functions, 843 of the library, 0 only for 64 bits
+moq_track: 1572 functions, 928 of the library, 0 only for 64 bits
 moq_webrtc: 1566 functions, 1182 of the library, 0 only for 64 bits
-moq_wire: 3150 functions, 1534 of the library, 1 only for 64 bits
+moq_wire: 3190 functions, 1551 of the library, 1 only for 64 bits
   core::iter::step::integers::impl-Step-for-usize::greatest
-shard: 2274 functions, 1303 of the library, 0 only for 64 bits
+shard: 2379 functions, 1311 of the library, 0 only for 64 bits
 opus_range: 68 functions, 39 of the library, 0 only for 64 bits
-qmux: 1998 functions, 1084 of the library, 0 only for 64 bits
+qmux: 2009 functions, 1094 of the library, 0 only for 64 bits
 rangemap: 874 functions, 791 of the library, 0 only for 64 bits
-slab: 678 functions, 560 of the library, 0 only for 64 bits
+rbsp: 45 functions, 42 of the library, 0 only for 64 bits
+slab: 688 functions, 569 of the library, 0 only for 64 bits
 snek_ledger: 490 functions, 400 of the library, 0 only for 64 bits
 snek_plan: 607 functions, 422 of the library, 0 only for 64 bits
 spike: 312 functions, 307 of the library, 1 only for 64 bits
   spike::impl-TryFrom-a-u8-for-Summable-a::try_from
 varint: 17 functions, 4 of the library, 0 only for 64 bits
-wait: 597 functions, 480 of the library, 0 only for 64 bits
+wait: 598 functions, 480 of the library, 0 only for 64 bits
 wire_simd: 436 functions, 415 of the library, 0 only for 64 bits
-worker: 643 functions, 545 of the library, 0 only for 64 bits
+worker: 684 functions, 571 of the library, 0 only for 64 bits
 
 # 32 bits, with the library as it is
 error: under `only` the hypotheses are just those that the goal binds: `omega`: the goal does not follow from what it read. All of that holds, and the goal fails, at `width t` = 64, `width t / 8` = 8, `width t % 8` = 0. It read 1 hypothesis about numbers. A fact that it needs may stand in no hypothesis: hand it over in the list, `omega h`

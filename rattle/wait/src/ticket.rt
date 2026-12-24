@@ -21,8 +21,10 @@ pub trait Dispatch {
 }
 
 impl WokenTicket {
+    /// Whoever keeps waiters by number makes one for each that it wakes. One for nobody wakes a task for nothing.
+    #[inline]
     #[total]
-    pub(crate) fn new(waker: u64) -> WokenTicket
+    pub fn new(waker: u64) -> WokenTicket
         ensures { result ≡ waker }
     {
         WokenTicket { waker }
@@ -38,16 +40,26 @@ impl WokenTicket {
     }
 }
 
-/// Wakes every ticket's waiter, in order. A vector of tickets is linear too, so this is the only way to be rid of one.
+/// Wakes every ticket's waiter, in order. A vector of tickets is linear too, so this or `deliver_from` has to be rid of one.
 pub fn deliver_all<D: Dispatch>(tickets: Vec<WokenTicket>, dispatch: &mut D)
     ensures { specs.Delivered D-Dispatch.wakes dispatch.old tickets dispatch.new }
     total_if { specs.WakesEnd D-Dispatch.wakes (D-Dispatch.wake-total_if this-call) dispatch.old }
     panics_only_if { bounds-panic }
 {
     let mut left = tickets;
-    left.reverse();
-    while let Some(ticket) = left.pop() {
+    deliver_from(&mut left, dispatch);
+    left.destroy_empty();
+}
+
+/// The same, but keeps the room of the vector for the next tickets.
+pub fn deliver_from<D: Dispatch>(tickets: &mut Vec<WokenTicket>, dispatch: &mut D)
+    ensures told { specs.Delivered D-Dispatch.wakes dispatch.old tickets.old dispatch.new }
+    ensures none { tickets.new ≡ [] }
+    total_if { specs.WakesEnd D-Dispatch.wakes (D-Dispatch.wake-total_if this-call) dispatch.old }
+    panics_only_if { bounds-panic }
+{
+    tickets.reverse();
+    'left: while let Some(ticket) = tickets.pop() {
         ticket.deliver(dispatch);
     }
-    left.destroy_empty();
 }

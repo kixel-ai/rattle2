@@ -24,12 +24,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bumpalo"
-version = "3.20.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
-
-[[package]]
 name = "bytes"
 version = "1.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -142,13 +136,6 @@ name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
-
-[[package]]
-name = "flate"
-version = "0.0.0"
-dependencies = [
- "mir2rs",
-]
 
 [[package]]
 name = "flate2"
@@ -270,11 +257,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f"
 dependencies = [
  "cfg-if",
- "js-sys",
  "libc",
  "r-efi",
  "rand_core",
- "wasm-bindgen",
 ]
 
 [[package]]
@@ -425,16 +410,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
-name = "js-sys"
-version = "0.3.107"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8dc09d2154098bbf4ef54eab6b117a3c24cbbffe94046b16ee6d6d4510584d3a"
-dependencies = [
- "cfg-if",
- "wasm-bindgen",
-]
-
-[[package]]
 name = "kio"
 version = "0.7.2"
 dependencies = [
@@ -544,13 +519,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "moq_model"
-version = "0.0.0"
-dependencies = [
- "mir2rs",
-]
-
-[[package]]
 name = "moq_route"
 version = "0.0.0"
 dependencies = [
@@ -566,13 +534,6 @@ dependencies = [
 
 [[package]]
 name = "moq_track"
-version = "0.0.0"
-dependencies = [
- "mir2rs",
-]
-
-[[package]]
-name = "moq_wire"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
@@ -627,15 +588,11 @@ dependencies = [
  "kixel-net",
  "moq-net",
  "moq_ietf_session",
- "moq_model",
  "moq_route",
  "moq_session",
  "moq_track",
- "moq_wire",
  "rand",
  "rand_pcg",
- "rattle-model",
- "serde_json",
  "swole",
  "tokio",
 ]
@@ -753,16 +710,6 @@ name = "rattle-ir"
 version = "0.0.0"
 dependencies = [
  "sha2",
-]
-
-[[package]]
-name = "rattle-model"
-version = "0.0.0"
-dependencies = [
- "bytes",
- "flate",
- "getrandom",
- "moq_model",
 ]
 
 [[package]]
@@ -1115,50 +1062,6 @@ name = "utf_types"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
-
-[[package]]
-name = "wasm-bindgen"
-version = "0.2.130"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a0181c14ddd6c7b8b0b0132a5f1ea2f32be0d893cd3ea97b6e3b28886b8a3d1c"
-dependencies = [
- "cfg-if",
- "rustversion",
- "wasm-bindgen-macro",
- "wasm-bindgen-shared",
-]
-
-[[package]]
-name = "wasm-bindgen-macro"
-version = "0.2.130"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e931a02a39abdbf66966fc35902b5ed58344750a70885bed4ebb3d8eaf28ed9"
-dependencies = [
- "quote",
- "wasm-bindgen-macro-support",
-]
-
-[[package]]
-name = "wasm-bindgen-macro-support"
-version = "0.2.130"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2ca4b54280e455bd831e33a6b8e734baf432fe63fbc35c42ac14ce67a043a53a"
-dependencies = [
- "bumpalo",
- "proc-macro2",
- "quote",
- "syn 3.0.10",
- "wasm-bindgen-shared",
-]
-
-[[package]]
-name = "wasm-bindgen-shared"
-version = "0.2.130"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3b1f9c3798725016c6ee5f2f57869ec0831e8bbc0ab0310a86e787e97f41389e"
-dependencies = [
- "unicode-ident",
-]
 
 [[package]]
 name = "windows-link"

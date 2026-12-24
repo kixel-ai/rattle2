@@ -1,7 +1,7 @@
 -- What a recording may still read.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.hls_window.specs use
-    Before, FindsKept, Gaps, Gets, Holds, Keeps, Lacks, NoneAt, Pushes, drop, get_elem?, is_gap, length, media_from, starts_at
+    AllBefore, FindsKept, Gaps, Gets, Holds, Keeps, Lacks, NoneAt, Pushes, drop, get_elem?, is_gap, length, media_from, starts_at
 from Rattle.hls_window.types use Live, listing-Row as Row, window-Kept as Kept, window-Window as Window
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, false, inl, inr, max, min, refl, true, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
@@ -106,7 +106,7 @@ pub record Found (base : ℕ) (gone : List Row) (next : ℕ) (kept : Kept) : Typ
   pub gaps : Gaps base gone next kept.at
 
 pub media-found : (base next : ℕ) (gone : List Row) (before after : List Kept) (kept : Kept)
-    → media_from base gone ≡ before ++ (kept ∷ after) → next ≤ kept.at → Before next before → Found base gone next kept
+    → media_from base gone ≡ before ++ (kept ∷ after) → next ≤ kept.at → AllBefore next before → Found base gone next kept
 media-found base next [] [] after kept is _ _ = absurd (cc (is))
 media-found base next [] (_ ∷ _) after kept is _ _ = absurd (cc (is))
 media-found base next (row ∷ gone) before after kept is le early =
@@ -129,11 +129,11 @@ media-found base next (row ∷ gone) before after kept is le early =
       gaps = gaps-cons base row gone next kept.at
           (λ from _. elim skip [ | inl gap ↦ gap | inr past ↦ absurd (omega (past, from)) ]) later.gaps;
     }
-    go : ((before : List Kept) → media_from (base + 1) gone ≡ before ++ (kept ∷ after) → Before next before
+    go : ((before : List Kept) → media_from (base + 1) gone ≡ before ++ (kept ∷ after) → AllBefore next before
             → Found (base + 1) gone next kept)
         → (test : Bool) → is_gap row ≡ test → (before : List Kept)
         → cond test (media_from (base + 1) gone) (here ∷ media_from (base + 1) gone) ≡ before ++ (kept ∷ after)
-        → Before next before → Found base (row ∷ gone) next kept
+        → AllBefore next before → Found base (row ∷ gone) next kept
     go found true gap before is early = more (inl gap) (found before is early)
     go _ false _ [] is _ =
         let same : here ≡ kept = ap head is in
@@ -148,7 +148,7 @@ media-found base next (row ∷ gone) before after kept is le early =
         let same : here ≡ it = ap head is in
         more (inr (omega (ap (λ it. it.at) same, past))) (found before (ap tail is) early)
 
-pub media-none : (base next : ℕ) (gone : List Row) → Before next (media_from base gone)
+pub media-none : (base next : ℕ) (gone : List Row) → AllBefore next (media_from base gone)
     → Gaps base gone next (base + length gone)
 media-none base next [] _ = gaps-nil
   where
@@ -163,9 +163,9 @@ media-none base next (row ∷ gone) early = go (media-none (base + 1) next gone)
     more skip later = gaps-cons base row gone next (base + length (row ∷ gone))
         (λ from _. elim skip [ | inl gap ↦ gap | inr past ↦ absurd (omega (past, from)) ])
         (subst (Gaps (base + 1) gone next) {x = (base + 1) + length gone} omega later)
-    go : (Before next (media_from (base + 1) gone) → Gaps (base + 1) gone next ((base + 1) + length gone))
+    go : (AllBefore next (media_from (base + 1) gone) → Gaps (base + 1) gone next ((base + 1) + length gone))
         → (test : Bool) → is_gap row ≡ test
-        → Before next (cond test (media_from (base + 1) gone) (here ∷ media_from (base + 1) gone))
+        → AllBefore next (cond test (media_from (base + 1) gone) (here ∷ media_from (base + 1) gone))
         → Gaps base (row ∷ gone) next (base + length (row ∷ gone))
     go none true gap early = more (inl gap) (none early)
     go none false _ (past, early) = more (inr past) (none early)
@@ -203,7 +203,7 @@ pub none-append : (millis : ℕ) (rows : List Row) (row : Row) → NoneAt millis
 none-append millis [] row _ off = (off, _)
 none-append millis (it ∷ rows) row (here, rest) off = (here, none-append millis rows row rest off)
 
-pub before-append : (next : ℕ) (all : List Kept) (kept : Kept) → Before next all → kept.at < next → Before next (all ++ [ kept ])
+pub before-append : (next : ℕ) (all : List Kept) (kept : Kept) → AllBefore next all → kept.at < next → AllBefore next (all ++ [ kept ])
 before-append next [] kept _ early = (early, _)
 before-append next (it ∷ all) kept (here, rest) early = (here, before-append next all kept rest early)
 
@@ -379,7 +379,7 @@ reads-kept {base} {history} {window} next kept it from read (before, after, all,
 
 -- No media is left between the place of a cursor and the playlist.
 pub reads-gaps : {base : ℕ} {history : List Row} {window : Window} (next : ℕ) → Holds base history window → base ≤ next
-    → window.lost_before ≤ next → (window.produced - length window.rows ≤ next) ⊎ Before next window.retained
+    → window.lost_before ≤ next → (window.produced - length window.rows ≤ next) ⊎ AllBefore next window.retained
     → Gaps base history next (max next (window.produced - length window.rows))
 reads-gaps {base} {history} {window} next it from read (inl past) =
     gaps-none base history next (max next (window.produced - length window.rows)) omega
@@ -391,7 +391,7 @@ reads-gaps {base} {history} {window} next it from read (inr early) =
     let first : base + length it.lost + length it.gone ≡ window.produced - length window.rows
           = omega (it.produced, all, some) in
     let inside = gaps-inside base it.lost it.gone window.rows next (base + length it.lost + length it.gone) low omega
-          (media-none (base + length it.lost) next it.gone (subst (Before next) it.retained early)) in
+          (media-none (base + length it.lost) next it.gone (subst (AllBefore next) it.retained early)) in
     λ at row after before is. subst (λ history. Gaps base history next (base + length it.lost + length it.gone)) (sym it.is)
         inside at row after (omega (before, after, first)) is
 

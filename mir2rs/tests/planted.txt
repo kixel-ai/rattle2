@@ -17,7 +17,7 @@ hls-race | race | hls | threads | tsan | data race
 fanout-saturating | saturating | fanout | interpreter | debug | left == right
 fanout-leak | leak | fanout | interpreter | asan | LeakSanitizer
 fanout-race | race | fanout | threads | tsan | data race
-priority-order | order | moq_priority | interpreter | debug | unchecked_sub cannot overflow
+priority-order | order | moq_priority | interpreter | debug | SIGABRT
 priority-leak | leak | moq_priority | interpreter | asan | LeakSanitizer
 lock_free-order | order | lock_free | interpreter | debug | left == right
 lock_free-leak | leak | lock_free | ring | asan | LeakSanitizer
@@ -155,8 +155,8 @@ lane-choice | lane-choice | h264_transform | interpreter | debug | left == right
 lane-fold | lane-fold | h264_transform | interpreter | debug | unsafe precondition
 lane-width | lane-width | wire_simd | interpreter | debug | left == right
 lane-bounds | bounds | wire_simd | interpreter xor_cases | asan | -buffer-overflow
-kernels-bitmask | bitmask | kernels | interpreter start_codes | debug | left == right
-kernels-bounds | bounds | kernels | interpreter start_codes | asan | -buffer-overflow
+rbsp-bitmask | bitmask | rbsp | interpreter start_codes | debug | left == right
+rbsp-bounds | bounds | rbsp | interpreter start_codes | asan | -buffer-overflow
 loudness-float | float | loudness | interpreter levels_of_sound | debug | left == right
 select | select | kongest | interpreter | debug | left == right
 wide | wide | boundary kongest | interpreter | armv7 | another alignment

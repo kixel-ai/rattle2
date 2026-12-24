@@ -28,15 +28,12 @@ impl<'a> BitReader<'a> {
         Ok(BitReader { data, position: 0, end: 8 * data.len() as u32 })
     }
 
-    /// The bits before the last one that is set, which ends a unit. Zeros may come after it only if `padded`.
-    pub fn before_stop(data: &'a [u8], padded: bool) -> Result<BitReader<'a>, Error> {
+    /// The bits before the last one that is set, which ends a unit. Only zeros come after it.
+    pub fn before_stop(data: &'a [u8]) -> Result<BitReader<'a>, Error> {
         if data.len() > MAX_BYTES {
             return Err(Error::Budget);
         }
         let Some(end) = stop_bit(data) else { return Err(Error::NoStopBit) };
-        if !padded && end / 8 + 1 < data.len() as u32 {
-            return Err(Error::Trailing);
-        }
         Ok(BitReader { data, position: 0, end })
     }
 

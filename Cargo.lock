@@ -537,6 +537,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kodecs_h264"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "kodecs_h265"
 version = "0.0.0"
 dependencies = [

@@ -50,7 +50,8 @@ asan)
 	;;
 sim)
 	printf 'kodecs-opus-harness/benches/opus.rs::%s\n' 'decode[kodecs-opus/celt-fb-stereo]' \
-		'decode[kodecs-opus/silk-wb-mono]' >"$copy.benchmarks"
+		'decode[kodecs-opus/silk-wb]' 'decode[kodecs-opus/hybrid-fb]' \
+		'decode[kodecs-opus/celt-fb-stereo/loss]' >"$copy.benchmarks"
 	nix develop .#bench --command swole sim "$commit" --benchmarks "$copy.benchmarks" -- \
 		-p kodecs-opus -p kodecs-opus-harness --bench opus
 	;;

@@ -368,6 +368,18 @@ fn types_whose_invariant_safe_rust_could_break() {
     );
     let missing = with("derive \"Copy\"") + "public_impl c \"From<u32>\" for \"T\"\n";
     cannot_export(&missing, mir, "its MIR has 0 functions for it");
+    // `d` is another crate, and `m` a module.
+    let mir = format!("{mir}\nfn d::g(_0: u32) -> u32 {{ return _0 }}");
+    let of = |path: &str| {
+        with("derive \"Copy\"") + &format!("public_impl c \"From<{path}>\" for \"T\"\n")
+    };
+    let api = export(&of("d::Error"), &mir, "").expect("a type that Rust doesn't have");
+    assert!(!api.contains("Error"), "{api}");
+    cannot_export(
+        &of("m::Error"),
+        &mir,
+        "its `From<m::Error> for T`: its MIR has 0 functions for it",
+    );
 }
 
 /// A type with a destructor, and a function `c::f` that takes a pointer.

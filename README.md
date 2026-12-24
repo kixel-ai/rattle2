@@ -319,6 +319,7 @@ A `BTreeMap` still has code of its own for each size of key and value. Checking 
 | A public type of another Rattle crate | [The same type](#types-of-other-crates), by the rules above |
 | The name of a parameter, and each doc comment | [The same](#names-and-docs) |
 | `TryFrom` and `From` for a type of the crate | The same. For a type of another crate, export a function that calls it |
+| `From` and `TryFrom` for a type of the crate, from one of another crate that no export has | Not written, as Rust has no such type |
 | Any other `impl` of a trait, such as `Display` | Not written, but for the derives of a [plain struct](#plain-structs) or an enum |
 | A generic function or a trait whose laws a proof uses | Refused |
 

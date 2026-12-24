@@ -1,0 +1,1308 @@
+public_impl kodecs_h264::cases "Hasher" for "Fnv"
+public_fn kodecs_h264::cases::stream_cases {
+    doc A hash of all that an Annex B stream says.
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_type kodecs_h264::error::Error {
+    doc Why a NAL unit failed to parse, as `kodecs-h264` names it. It has more names, which only its decoder gives.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    enum
+    variant "Eof" unit
+    doc The RBSP ended before a syntax element it requires.
+    variant "NoStopBit" unit
+    doc The RBSP has no `rbsp_stop_one_bit`.
+    variant "Golomb" unit
+    doc An Exp-Golomb code was longer than 32 bits.
+    variant "Range" unit
+    doc A syntax element was outside the range the specification allows.
+    variant "Budget" unit
+    doc The raw input exceeds the byte budget, or [`rbsp::bits::MAX_BYTES`].
+    variant "Level" unit
+    doc The stream needs more than its level allows (Table A-1).
+    variant "Unsupported" unit
+    doc The stream uses a feature the parser leaves out (slice groups, data partitions B and C, or the SVC and MVC
+    doc extensions), or that [`crate::sps::Sps::check_decoder_scope`] finds outside the decoder's.
+    variant "Missing" unit
+    doc A parameter set refers to one the parser has not seen.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::error::Error::impl-Drop::drop"
+}
+public_impl kodecs_h264::error "From<rbsp::Error>" for "Error"
+public_fn kodecs_h264::error::ensure {
+    parameter valid "bool"
+    parameter error "Error" "kodecs_h264::error::Error"
+    result "Result<(), Error>" "kodecs_h264::error::Error"
+    clause "ensures"
+}
+public_type kodecs_h264::level::Limits {
+    doc What a level allows (Table A-1).
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "max_fs" "u32" public
+    doc `MaxFS`: the most macroblocks in a frame.
+    field "max_dpb_mbs" "u32" public
+    doc `MaxDpbMbs`: the most macroblocks the decoded picture buffer holds.
+    field "max_nal_bytes" "usize" public
+    doc Maximum NAL CPB size in bytes (A.3.1 and Tables A-1 and A-2).
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::level::Limits::impl-Drop::drop"
+}
+public_type kodecs_h264::level::Profile {
+    doc `profile_idc` (Annex A, G, H, and I).
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    enum
+    variant "Baseline" unit
+    doc Baseline, 66, which Constrained Baseline shares.
+    variant "Main" unit
+    doc Main, 77.
+    variant "Extended" unit
+    doc Extended, 88.
+    variant "High" unit
+    doc High, 100.
+    variant "High10" unit
+    doc High 10, 110.
+    variant "High422P" unit
+    doc High 4:2:2, 122.
+    variant "High444P" unit
+    doc High 4:4:4 Predictive, 244.
+    variant "Cavlc444Intra" unit
+    doc CAVLC 4:4:4 Intra, 44.
+    variant "ScalableBaseline" unit
+    doc Scalable Baseline, 83.
+    variant "ScalableHigh" unit
+    doc Scalable High, 86.
+    variant "MultiviewHigh" unit
+    doc Multiview High, 118.
+    variant "StereoHigh" unit
+    doc Stereo High, 128.
+    variant "MfcHigh" unit
+    doc MFC High, 134.
+    variant "MfcDepthHigh" unit
+    doc MFC Depth High, 135.
+    variant "MultiviewDepthHigh" unit
+    doc Multiview Depth High, 138.
+    variant "EnhancedMultiviewDepthHigh" unit
+    doc Enhanced Multiview Depth High, 139.
+    variant "Unknown" tuple
+    doc A value no other variant names.
+    field "0" "u8" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::level::Profile::impl-Drop::drop"
+}
+public_type kodecs_h264::level::Level {
+    doc `level_idc` (Table A-1).
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    enum
+    variant "L1B" unit
+    doc Level 1b as the High profiles code it, 9. Baseline, Main, and Extended code 1b as
+    doc [`Level::L1_1`] with `constraint_set3_flag` (A.3.1).
+    variant "L1" unit
+    doc Level 1.
+    variant "L1_1" unit
+    doc Level 1.1, or 1b in Baseline, Main, and Extended with `constraint_set3_flag`.
+    variant "L1_2" unit
+    doc Level 1.2.
+    variant "L1_3" unit
+    doc Level 1.3.
+    variant "L2" unit
+    doc Level 2.
+    variant "L2_1" unit
+    doc Level 2.1.
+    variant "L2_2" unit
+    doc Level 2.2.
+    variant "L3" unit
+    doc Level 3.
+    variant "L3_1" unit
+    doc Level 3.1.
+    variant "L3_2" unit
+    doc Level 3.2.
+    variant "L4" unit
+    doc Level 4.
+    variant "L4_1" unit
+    doc Level 4.1.
+    variant "L4_2" unit
+    doc Level 4.2.
+    variant "L5" unit
+    doc Level 5.
+    variant "L5_1" unit
+    doc Level 5.1.
+    variant "L5_2" unit
+    doc Level 5.2.
+    variant "L6" unit
+    doc Level 6.
+    variant "L6_1" unit
+    doc Level 6.1.
+    variant "L6_2" unit
+    doc Level 6.2.
+    variant "Unknown" tuple
+    doc A value no other variant names.
+    field "0" "u8" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::level::Level::impl-Drop::drop"
+}
+public_fn "kodecs_h264::level::impl-Profile::new" {
+    doc The profile `profile_idc` names.
+    on "Profile" "kodecs_h264::level::Profile"
+    parameter profile_idc "u8"
+    result "Profile" "kodecs_h264::level::Profile"
+}
+public_fn "kodecs_h264::level::impl-Profile::value" {
+    doc The `profile_idc` value.
+    on "Profile" "kodecs_h264::level::Profile"
+    receiver "self" "kodecs_h264::level::Profile"
+    result "u8"
+}
+public_fn "kodecs_h264::level::impl-Level::new" {
+    doc The level `level_idc` names.
+    on "Level" "kodecs_h264::level::Level"
+    parameter level_idc "u8"
+    result "Level" "kodecs_h264::level::Level"
+}
+public_fn "kodecs_h264::level::impl-Level::value" {
+    doc The `level_idc` value.
+    on "Level" "kodecs_h264::level::Level"
+    receiver "self" "kodecs_h264::level::Level"
+    result "u8"
+}
+public_fn "kodecs_h264::level::impl-Limits::new" {
+    doc The limits of `level`, which for [`Level::L1_1`] depends on the profile (level 1b, A.3.1). An unknown level, or
+    doc [`Level::L1B`] in a profile that codes 1b otherwise, is `Range`.
+    on "Limits" "kodecs_h264::level::Limits"
+    parameter profile "Profile" "kodecs_h264::level::Profile"
+    parameter constraint_set3 "bool"
+    parameter level "Level" "kodecs_h264::level::Level"
+    result "Result<Limits, Error>" "kodecs_h264::level::Limits" "kodecs_h264::error::Error"
+    clause "ensures"
+}
+public_type kodecs_h264::nal::NaluType {
+    doc `nal_unit_type` (Table 7-1).
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    enum
+    variant "Slice" unit
+    doc A slice of a non-IDR picture.
+    variant "SliceDpa" unit
+    doc Slice data partition A.
+    variant "SliceDpb" unit
+    doc Slice data partition B.
+    variant "SliceDpc" unit
+    doc Slice data partition C.
+    variant "SliceIdr" unit
+    doc A slice of an IDR picture.
+    variant "Sei" unit
+    doc Supplemental enhancement information.
+    variant "Sps" unit
+    doc A sequence parameter set.
+    variant "Pps" unit
+    doc A picture parameter set.
+    variant "AuDelimiter" unit
+    doc An access unit delimiter.
+    variant "SeqEnd" unit
+    doc The end of a sequence.
+    variant "StreamEnd" unit
+    doc The end of the stream.
+    variant "FillerData" unit
+    doc Filler data.
+    variant "SpsExt" unit
+    doc A sequence parameter set extension.
+    variant "PrefixUnit" unit
+    doc A prefix NAL unit.
+    variant "SubsetSps" unit
+    doc A subset sequence parameter set.
+    variant "DepthSps" unit
+    doc A depth parameter set.
+    variant "SliceAux" unit
+    doc A slice of an auxiliary coded picture without partitioning.
+    variant "SliceExt" unit
+    doc A coded slice extension.
+    variant "SliceDepth" unit
+    doc A coded slice extension for a depth view component.
+    variant "Reserved" tuple
+    doc A type the specification reserves: 17, 18, 22, or 23.
+    field "0" "u8" private
+    variant "Unspecified" tuple
+    doc A type the specification leaves unspecified: 0 or 24 to 31.
+    field "0" "u8" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::nal::NaluType::impl-Drop::drop"
+}
+public_type kodecs_h264::nal::NaluHeader {
+    doc The one-byte header of a NAL unit (7.3.1).
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "ref_idc" "u8" public
+    doc `nal_ref_idc`: zero when the NAL unit is not used for reference.
+    field "type_" "NaluType" public
+    doc `nal_unit_type`.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::nal::NaluHeader::impl-Drop::drop"
+}
+public_type kodecs_h264::nal::Nalu {
+    doc A borrowed NAL unit without its start code or transport padding.
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "header" "NaluHeader" public
+    doc The reference indication and unit type from the first byte.
+    field "payload" "&'a [u8]" public
+    doc The escaped payload following the header byte.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::nal::Nalu::impl-Drop::drop"
+}
+public_fn "kodecs_h264::nal::impl-NaluType::new" {
+    doc The type a NAL unit header's low five bits name; higher bits are ignored.
+    on "NaluType" "kodecs_h264::nal::NaluType"
+    parameter nal_unit_type "u8"
+    result "NaluType" "kodecs_h264::nal::NaluType"
+}
+public_fn "kodecs_h264::nal::impl-NaluType::value" {
+    doc The `nal_unit_type` value.
+    on "NaluType" "kodecs_h264::nal::NaluType"
+    receiver "self" "kodecs_h264::nal::NaluType"
+    result "u8"
+}
+public_fn "kodecs_h264::nal::impl-Nalu-a::new" {
+    doc Reads a complete NAL unit, trimming trailing transport padding as in Annex B.
+    on "Nalu<'a>" "kodecs_h264::nal::Nalu"
+    on_lifetime "'a"
+    parameter nal "&'a [u8]"
+    parameter max_bytes "usize"
+    result "Result<Nalu<'a>, Error>" "kodecs_h264::nal::Nalu" "kodecs_h264::error::Error"
+}
+public_fn "kodecs_h264::nal::impl-Nalu-a::next" {
+    doc The next Annex B unit whose header parses, skipping empty and malformed ones, and what comes after it. Its bytes except
+    doc the start code count toward the budget. After an error the stream holds no more.
+    on "Nalu<'a>" "kodecs_h264::nal::Nalu"
+    on_lifetime "'a"
+    parameter stream "&'a [u8]"
+    parameter max_bytes "usize"
+    result "Result<Option<(Nalu<'a>, &'a [u8])>, Error>" "kodecs_h264::nal::Nalu" "kodecs_h264::error::Error"
+}
+public_fn kodecs_h264::nal::split_annex_b {
+    doc Splits the next unit off an Annex B stream: the bytes after its start code up to the next start code or the end, less
+    doc trailing zero bytes, and then the rest. The unit may be empty or open with an invalid header; `Ok(None)` means no start code
+    doc remains. Its bytes except the start code count toward the budget. After an error the stream holds no more.
+    parameter stream "&[u8]"
+    parameter max_bytes "usize"
+    result "Result<Option<(&[u8], &[u8])>, Error>" "kodecs_h264::error::Error"
+    clause "ensures"
+}
+public_fn kodecs_h264::nal::unescape {
+    doc Removes emulation prevention bytes (7.4.1), turning a NAL unit's payload into its RBSP, and refuses the byte sequences 7.4.1
+    doc forbids: 0x000000 to 0x000002, and 0x000003 followed by a byte over 3.
+    parameter payload "&[u8]"
+    parameter max_bytes "usize"
+    result "Result<Vec<u8>, Error>" "alloc::vec::Vec" "kodecs_h264::error::Error"
+    clause "ensures"
+}
+public_fn kodecs_h264::nal::unescape_prefix {
+    doc As [`unescape`], but stops at the first sequence 7.4.1 forbids and gives the RBSP before it, and `false`.
+    parameter payload "&[u8]"
+    result "(Vec<u8>, bool)" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_fn kodecs_h264::nal::escape {
+    doc Appends an RBSP to `out` with emulation prevention (7.4.1).
+    parameter rbsp "&[u8]"
+    parameter out "&mut Vec<u8>" "alloc::vec::Vec"
+}
+public_fn kodecs_h264::nal::reader {
+    doc Reads an RBSP, refusing one without a stop bit. Only a slice's may end in zero bytes, its `cabac_zero_word`s (7.3.2.10).
+    parameter rbsp "&[u8]"
+    parameter slice "bool"
+    result "Result<BitReader<'_>, Error>" "rbsp::bits::BitReader" "kodecs_h264::error::Error"
+}
+public_type kodecs_h264::parser::Unit {
+    doc What a NAL unit held.
+    derive "Clone"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    enum
+    variant "Sps" tuple
+    doc A sequence parameter set, now stored under its id.
+    field "0" "Sps" private
+    variant "Pps" tuple
+    doc A picture parameter set, now stored under its id.
+    field "0" "Pps" private
+    variant "Slice" named
+    doc A slice, of the PPS that its header names.
+    field "nal" "NaluHeader" private
+    doc The NAL unit's header, whose type tells data partition A from a whole slice.
+    field "header" "SliceHeader" private
+    doc The slice header.
+    variant "Other" tuple
+    doc Another NAL unit type, unparsed.
+    field "0" "NaluType" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::parser::Unit::impl-Drop::drop"
+}
+public_type kodecs_h264::parser::Parser {
+    doc The parameter sets a stream has sent, by id.
+    derive "Drop"
+    field "max_bytes" "usize" private
+    field "initial_max_bytes" "usize" private
+    field "sps" "BTreeMap<u8, StoredSps>" private
+    field "pps" "BTreeMap<u8, StoredPps>" private
+    send
+    sync
+    drop "kodecs_h264::parser::Parser::impl-Drop::drop"
+}
+public_fn "kodecs_h264::parser::impl-Parser::new" {
+    doc A parser that has seen no parameter sets, for NAL units of at most `max_bytes`.
+    on "Parser" "kodecs_h264::parser::Parser"
+    parameter max_bytes "usize"
+    result "Parser" "kodecs_h264::parser::Parser"
+}
+public_fn "kodecs_h264::parser::impl-Parser::max_nal_bytes" {
+    doc Current raw NAL budget, including transport padding.
+    on "Parser" "kodecs_h264::parser::Parser"
+    receiver "&self" "kodecs_h264::parser::Parser"
+    result "usize"
+}
+public_fn "kodecs_h264::parser::impl-Parser::sps" {
+    doc The SPS stored under `id`.
+    on "Parser" "kodecs_h264::parser::Parser"
+    receiver "&self" "kodecs_h264::parser::Parser"
+    parameter id "u8"
+    result "Option<Sps>" "kodecs_h264::sps::Sps"
+}
+public_fn "kodecs_h264::parser::impl-Parser::pps" {
+    doc The PPS stored under `id`, if the SPS it names can read it.
+    on "Parser" "kodecs_h264::parser::Parser"
+    receiver "&self" "kodecs_h264::parser::Parser"
+    parameter id "u8"
+    result "Option<Pps>" "kodecs_h264::pps::Pps"
+}
+public_fn "kodecs_h264::parser::impl-Parser::next" {
+    doc Frames and parses the next Annex B unit using the current stream budget, skipping empty units, and gives what comes after
+    doc it. A malformed header, which may have been a replacement parameter set, is an error like the unit's other errors, with
+    doc the stream already past it; a unit over the framing budget empties it.
+    on "Parser" "kodecs_h264::parser::Parser"
+    lifetime "'a"
+    receiver "&mut self" "kodecs_h264::parser::Parser"
+    parameter stream "&'a [u8]"
+    result "(Result<Option<Unit>, Error>, &'a [u8])" "kodecs_h264::parser::Unit" "kodecs_h264::error::Error"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "kodecs_h264::parser::impl-Parser::parse" {
+    doc Parses one NAL unit, without its start code, storing any parameter set it holds.
+    on "Parser" "kodecs_h264::parser::Parser"
+    receiver "&mut self" "kodecs_h264::parser::Parser"
+    parameter nal "&[u8]"
+    result "Result<Unit, Error>" "kodecs_h264::parser::Unit" "kodecs_h264::error::Error"
+}
+public_type kodecs_h264::pps::Pps {
+    doc A picture parameter set, without slice groups (7.3.2.2).
+    derive "Clone"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "id" "u8" public
+    doc `pic_parameter_set_id`.
+    field "sps_id" "u8" public
+    doc `seq_parameter_set_id`, up to 31.
+    field "entropy_coding_mode" "bool" public
+    doc `entropy_coding_mode_flag`: CABAC rather than CAVLC.
+    field "bottom_field_pic_order_in_frame_present" "bool" public
+    doc `bottom_field_pic_order_in_frame_present_flag`.
+    field "num_ref_idx_l0_default_active" "u8" public
+    doc `num_ref_idx_l0_default_active_minus1 + 1`, in 1..=32.
+    field "num_ref_idx_l1_default_active" "u8" public
+    doc `num_ref_idx_l1_default_active_minus1 + 1`, in 1..=32.
+    field "weighted_pred" "bool" public
+    doc `weighted_pred_flag`.
+    field "weighted_bipred_idc" "u8" public
+    doc `weighted_bipred_idc`, up to 2.
+    field "pic_init_qp" "i32" public
+    doc `pic_init_qp_minus26 + 26`, in `-QpBdOffsetY..=51`: -36 to 51 at 14 bits.
+    field "pic_init_qs" "i32" public
+    doc `pic_init_qs_minus26 + 26`, in 0..=51.
+    field "chroma_qp_index_offset" "i32" public
+    doc `chroma_qp_index_offset`, in -12..=12.
+    field "deblocking_filter_control_present" "bool" public
+    doc `deblocking_filter_control_present_flag`.
+    field "constrained_intra_pred" "bool" public
+    doc `constrained_intra_pred_flag`.
+    field "redundant_pic_cnt_present" "bool" public
+    doc `redundant_pic_cnt_present_flag`.
+    field "transform_8x8_mode" "bool" public
+    doc `transform_8x8_mode_flag`.
+    field "scaling" "Option<Matrix>" public
+    doc The scaling lists after fall-back rule B, when the PPS carries any.
+    field "second_chroma_qp_index_offset" "i32" public
+    doc `second_chroma_qp_index_offset`, in -12..=12: `chroma_qp_index_offset` when absent.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::pps::Pps::impl-Drop::drop"
+}
+public_fn "kodecs_h264::pps::impl-Pps::ids" {
+    doc Reads the PPS id and the id of the SPS that a PPS needs before parsing the rest.
+    on "Pps" "kodecs_h264::pps::Pps"
+    parameter rbsp "&[u8]"
+    result "Result<(u8, u8), Error>" "kodecs_h264::error::Error"
+    clause "ensures"
+}
+public_fn "kodecs_h264::pps::impl-Pps::read" {
+    doc Parses a PPS RBSP against the SPS it names.
+    on "Pps" "kodecs_h264::pps::Pps"
+    parameter rbsp "&[u8]"
+    parameter sps "&Sps" "kodecs_h264::sps::Sps"
+    result "Result<Pps, Error>" "kodecs_h264::pps::Pps" "kodecs_h264::error::Error"
+    clause "requires"
+    clause "ensures"
+    clause "ensures"
+}
+public_type kodecs_h264::scaling::Matrix {
+    doc The scaling lists: six 4x4, and two 8x8 or, in 4:4:4, six, each in scan order.
+    derive "Clone"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "lists_4x4" "Vec<u8>" public
+    doc Lists 0 to 5, 16 entries each, concatenated.
+    field "lists_8x8" "Vec<u8>" public
+    doc Lists 6 and 7, or 6 to 11 in 4:4:4 (`chroma_format_idc` 3), 64 entries each,
+    doc concatenated.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::scaling::Matrix::impl-Drop::drop"
+}
+public_fn "kodecs_h264::scaling::impl-Matrix::read" {
+    doc Reads `count` present-flagged scaling lists (8 or 12 for an SPS; 6, 8, or 12 for a PPS), resolving absent and default
+    doc ones by fall-back rule A without `fallback` (an SPS's) or rule B with it (a PPS's, falling back to its SPS's lists). The
+    doc matrix holds six 8x8 lists when `chroma_444`, else two.
+    on "Matrix" "kodecs_h264::scaling::Matrix"
+    parameter r "&mut BitReader<'_>" "rbsp::bits::BitReader"
+    parameter count "usize"
+    parameter chroma_444 "bool"
+    parameter fallback "Option<&Matrix>" "kodecs_h264::scaling::Matrix"
+    result "Result<Matrix, Error>" "kodecs_h264::scaling::Matrix" "kodecs_h264::error::Error"
+    clause "requires"
+    clause "ensures"
+}
+public_type kodecs_h264::slice::Modification {
+    doc One `ref_pic_list_modification()` operation (7.3.3.1).
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "idc" "u8" public
+    doc `modification_of_pic_nums_idc`: 0 to 2.
+    field "value" "u32" public
+    doc `abs_diff_pic_num_minus1` for 0 and 1, below `MaxPicNum`; `long_term_pic_num` for 2.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::slice::Modification::impl-Drop::drop"
+}
+public_type kodecs_h264::slice::Weight {
+    doc One reference's explicit weights (7.3.3.2), or their inferred defaults.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "luma_weight" "i32" public
+    doc `luma_weight_lX`, in -128..=127, or `2^luma_log2_weight_denom`.
+    field "luma_offset" "i32" public
+    doc `luma_offset_lX`, in -128..=127.
+    field "chroma_weight" "[i32; 2]" public
+    doc `chroma_weight_lX` for Cb and Cr, each in -128..=127, or `2^chroma_log2_weight_denom`.
+    field "chroma_offset" "[i32; 2]" public
+    doc `chroma_offset_lX` for Cb and Cr, each in -128..=127.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::slice::Weight::impl-Drop::drop"
+}
+public_type kodecs_h264::slice::WeightTable {
+    doc `pred_weight_table()` (7.3.3.2).
+    derive "Clone"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "luma_log2_denom" "u8" public
+    doc `luma_log2_weight_denom`, up to 7.
+    field "chroma_log2_denom" "u8" public
+    doc `chroma_log2_weight_denom`, up to 7.
+    field "l0" "Vec<Weight>" public
+    doc One per list 0 reference.
+    field "l1" "Vec<Weight>" public
+    doc One per list 1 reference; empty outside B slices.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::slice::WeightTable::impl-Drop::drop"
+}
+public_type kodecs_h264::slice::Mmco {
+    doc One `memory_management_control_operation` (7.3.3.3).
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    enum
+    variant "ForgetShort" tuple
+    doc 1: unmark the short-term picture `difference_of_pic_nums_minus1 + 1` back.
+    field "0" "u32" private
+    variant "ForgetLong" tuple
+    doc 2: unmark long-term picture `long_term_pic_num`.
+    field "0" "u32" private
+    variant "ShortToLong" tuple
+    doc 3: make the short-term picture `difference_of_pic_nums_minus1 + 1` back long-term,
+    doc at `long_term_frame_idx`.
+    field "0" "u32" private
+    field "1" "u32" private
+    variant "MaxLong" tuple
+    doc 4: `max_long_term_frame_idx_plus1`.
+    field "0" "u32" private
+    variant "ForgetAll" unit
+    doc 5: unmark every reference picture.
+    variant "CurrentToLong" tuple
+    doc 6: make the current picture long-term at `long_term_frame_idx`.
+    field "0" "u32" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::slice::Mmco::impl-Drop::drop"
+}
+public_type kodecs_h264::slice::Marking {
+    doc `dec_ref_pic_marking()` (7.3.3.3).
+    derive "Clone"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    enum
+    variant "Idr" tuple
+    doc An IDR picture's `no_output_of_prior_pics_flag` and `long_term_reference_flag`.
+    field "0" "bool" private
+    field "1" "bool" private
+    variant "Sliding" unit
+    doc The sliding window.
+    variant "Adaptive" tuple
+    doc Explicit operations, at most `2 * max_num_ref_frames + 3` of them in a frame and
+    doc `4 * max_num_ref_frames + 3` in a field.
+    field "0" "Vec<Mmco>" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::slice::Marking::impl-Drop::drop"
+}
+public_type kodecs_h264::slice::SliceType {
+    doc `slice_type % 5` (Table 7-6).
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    enum
+    variant "P" unit
+    doc P: list 0 prediction.
+    variant "B" unit
+    doc B: list 0 and 1 prediction.
+    variant "I" unit
+    doc I: intra only.
+    variant "Sp" unit
+    doc SP: switching P, in the Extended profile.
+    variant "Si" unit
+    doc SI: switching I, in the Extended profile.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::slice::SliceType::impl-Drop::drop"
+}
+public_type kodecs_h264::slice::SliceHeader {
+    doc A slice header (7.3.3).
+    derive "Clone"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "header_bit_size" "usize" public
+    doc Size of the NAL and slice headers in bits, excluding emulation prevention bytes.
+    field "first_mb_in_slice" "u32" public
+    doc `first_mb_in_slice`, below `PicSizeInMbs`, or half of it in an MBAFF frame.
+    field "slice_type_raw" "u8" public
+    doc `slice_type`, of 0 to 9: over 4 means every slice of the picture has this type.
+    field "slice_type" "SliceType" public
+    doc `slice_type % 5`.
+    field "pps_id" "u8" public
+    doc `pic_parameter_set_id`.
+    field "colour_plane_id" "u8" public
+    doc `colour_plane_id`, up to 2, with separate colour planes; 0 otherwise.
+    field "frame_num" "u32" public
+    doc `frame_num`, below `MaxFrameNum`.
+    field "field_pic" "bool" public
+    doc `field_pic_flag`: the picture is one field.
+    field "bottom_field" "bool" public
+    doc `bottom_field_flag`: the field is the bottom one.
+    field "idr_pic_id" "Option<u32>" public
+    doc `idr_pic_id`, in IDR pictures, up to 65535.
+    field "pic_order_cnt_lsb" "u32" public
+    doc `pic_order_cnt_lsb`, below `MaxPicOrderCntLsb`.
+    field "delta_pic_order_cnt_bottom" "i32" public
+    doc `delta_pic_order_cnt_bottom`, 0 in a field.
+    field "delta_pic_order_cnt" "[i32; 2]" public
+    doc `delta_pic_order_cnt[0]` and `[1]`; `[1]` is 0 in a field.
+    field "redundant_pic_cnt" "u8" public
+    doc `redundant_pic_cnt`, up to 127.
+    field "direct_spatial_mv_pred" "bool" public
+    doc `direct_spatial_mv_pred_flag`.
+    field "num_ref_idx_l0_active" "u8" public
+    doc `num_ref_idx_l0_active_minus1 + 1` for P, SP, and B slices, up to 16 in a frame and 32
+    doc in a field; 0 otherwise.
+    field "num_ref_idx_l1_active" "u8" public
+    doc `num_ref_idx_l1_active_minus1 + 1` for B slices, up to 16 in a frame and 32 in a field;
+    doc 0 otherwise.
+    field "modification_l0" "Option<Vec<Modification>>" public
+    doc List 0's modifications, at most `num_ref_idx_l0_active`, when signalled.
+    field "modification_l1" "Option<Vec<Modification>>" public
+    doc List 1's modifications, at most `num_ref_idx_l1_active`, when signalled.
+    field "weights" "Option<WeightTable>" public
+    doc The explicit weights, when the PPS asks for them.
+    field "marking" "Option<Marking>" public
+    doc Reference marking, in reference pictures.
+    field "cabac_init_idc" "u8" public
+    doc `cabac_init_idc`, up to 2.
+    field "slice_qp" "i32" public
+    doc `SliceQPY`, in `-QpBdOffsetY..=51`.
+    field "sp_for_switch" "bool" public
+    doc `sp_for_switch_flag`, in SP slices.
+    field "slice_qs" "i32" public
+    doc `QSY`, in 0..=51, in SP and SI slices; 0 otherwise.
+    field "disable_deblocking_filter_idc" "u8" public
+    doc `disable_deblocking_filter_idc`, up to 2.
+    field "slice_alpha_c0_offset_div2" "i32" public
+    doc `slice_alpha_c0_offset_div2`, in -6..=6.
+    field "slice_beta_offset_div2" "i32" public
+    doc `slice_beta_offset_div2`, in -6..=6.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::slice::SliceHeader::impl-Drop::drop"
+}
+public_fn "kodecs_h264::slice::impl-SliceType::inter" {
+    doc Whether the slice predicts from reference list 0: P, SP, and B.
+    on "SliceType" "kodecs_h264::slice::SliceType"
+    receiver "self" "kodecs_h264::slice::SliceType"
+    result "bool"
+}
+public_fn "kodecs_h264::slice::impl-SliceHeader::pps_id" {
+    doc Reads the PPS id, to find the parameter sets a slice header needs before parsing the rest.
+    on "SliceHeader" "kodecs_h264::slice::SliceHeader"
+    parameter rbsp "&[u8]"
+    result "Result<u8, Error>" "kodecs_h264::error::Error"
+}
+public_fn "kodecs_h264::slice::impl-SliceHeader::read" {
+    doc Parses a slice's RBSP up to its slice data, against its PPS and that PPS's SPS. A slice data partition A holds the same
+    doc header.
+    on "SliceHeader" "kodecs_h264::slice::SliceHeader"
+    parameter rbsp "&[u8]"
+    parameter nal "NaluHeader" "kodecs_h264::nal::NaluHeader"
+    parameter sps "&Sps" "kodecs_h264::sps::Sps"
+    parameter pps "&Pps" "kodecs_h264::pps::Pps"
+    result "Result<SliceHeader, Error>" "kodecs_h264::slice::SliceHeader" "kodecs_h264::error::Error"
+    clause "requires"
+    clause "ensures"
+}
+public_type kodecs_h264::sps::PicOrderCnt {
+    doc How picture order counts are coded (8.2.1).
+    derive "Clone"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    enum
+    variant "Lsb" named
+    doc Type 0: an LSB in every slice header.
+    field "log2_max_lsb" "u8" private
+    doc `log2_max_pic_order_cnt_lsb_minus4 + 4`, in 4..=16.
+    variant "Cycle" named
+    doc Type 1: deltas from a cycle of expected offsets.
+    field "delta_always_zero" "bool" private
+    doc `delta_pic_order_always_zero_flag`.
+    field "offset_for_non_ref_pic" "i32" private
+    doc `offset_for_non_ref_pic`.
+    field "offset_for_top_to_bottom_field" "i32" private
+    doc `offset_for_top_to_bottom_field`.
+    field "offset_for_ref_frame" "Vec<i32>" private
+    doc `offset_for_ref_frame`, at most 255 of them.
+    variant "Decode" unit
+    doc Type 2: output order is decoding order.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::sps::PicOrderCnt::impl-Drop::drop"
+}
+public_type kodecs_h264::sps::Crop {
+    doc `frame_cropping`, in luma samples (7.4.2.1.1).
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "left" "u32" public
+    doc Columns cropped from the left.
+    field "right" "u32" public
+    doc Columns cropped from the right.
+    field "top" "u32" public
+    doc Rows cropped from the top.
+    field "bottom" "u32" public
+    doc Rows cropped from the bottom.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::sps::Crop::impl-Drop::drop"
+}
+public_type kodecs_h264::sps::SpsMetadata {
+    doc Catalog and timing fields from an SPS, including field-coded pictures.
+    derive "Clone"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "profile" "Profile" public
+    doc `profile_idc`.
+    field "constraint_flags" "u8" public
+    doc Constraint flags in bits 7 through 2.
+    field "level" "Level" public
+    doc `level_idc`.
+    field "id" "u8" public
+    doc Sequence parameter set ID.
+    field "width" "u32" public
+    doc Width after cropping, in luma samples.
+    field "height" "u32" public
+    doc Frame height after cropping, in luma samples.
+    field "frame_mbs_only" "bool" public
+    doc Whether the stream codes every picture as a frame.
+    field "log2_max_frame_num" "u8" public
+    doc Frame number width in bits.
+    field "pic_order_cnt" "PicOrderCnt" public
+    doc Picture order count syntax used for timestamp reconstruction.
+    field "vui" "Result<Option<Vui>, Error>" public
+    doc Optional VUI, or the syntax error after the valid SPS prefix.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::sps::SpsMetadata::impl-Drop::drop"
+}
+public_type kodecs_h264::sps::Sps {
+    doc A sequence parameter set (7.3.2.1.1).
+    derive "Clone"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "profile" "Profile" public
+    doc `profile_idc`.
+    field "constraint_flags" "u8" public
+    doc `constraint_set0_flag` to `constraint_set5_flag` in bits 7 to 2, and `reserved_zero_2bits`.
+    field "level" "Level" public
+    doc `level_idc`.
+    field "limits" "Limits" public
+    doc The level's limits, or level 6.2's when Table A-1 has no such level for the profile.
+    field "id" "u8" public
+    doc `seq_parameter_set_id`, up to 31.
+    field "chroma_format_idc" "u8" public
+    doc `chroma_format_idc`: 0 monochrome, 1 4:2:0, 2 4:2:2, or 3 4:4:4.
+    field "separate_colour_plane" "bool" public
+    doc `separate_colour_plane_flag`: 4:4:4 coded as three monochrome planes.
+    field "bit_depth_luma" "u8" public
+    doc `bit_depth_luma_minus8 + 8`, in 8..=14.
+    field "bit_depth_chroma" "u8" public
+    doc `bit_depth_chroma_minus8 + 8`, in 8..=14.
+    field "transform_bypass" "bool" public
+    doc `qpprime_y_zero_transform_bypass_flag`: lossless macroblocks at QP'Y 0.
+    field "scaling" "Option<Matrix>" public
+    doc The scaling lists, after fall-back rule A (Table 7-2); flat when absent.
+    field "log2_max_frame_num" "u8" public
+    doc `log2_max_frame_num_minus4 + 4`, in 4..=16.
+    field "pic_order_cnt" "PicOrderCnt" public
+    doc `pic_order_cnt_type` and what it brings.
+    field "max_num_ref_frames" "u8" public
+    doc `max_num_ref_frames`, up to 16, the most any level's DPB holds.
+    field "gaps_in_frame_num_allowed" "bool" public
+    doc `gaps_in_frame_num_value_allowed_flag`.
+    field "width_mbs" "u32" public
+    doc `PicWidthInMbs`.
+    field "height_mbs" "u32" public
+    doc `FrameHeightInMbs`: a frame's height, both fields when interlaced.
+    field "frame_mbs_only" "bool" public
+    doc `frame_mbs_only_flag`: false when pictures may be fields or MBAFF frames.
+    field "mb_adaptive_frame_field" "bool" public
+    doc `mb_adaptive_frame_field_flag`: frames may mix frame and field macroblock pairs.
+    field "direct_8x8_inference" "bool" public
+    doc `direct_8x8_inference_flag`.
+    field "crop" "Option<Crop>" public
+    doc `frame_cropping`, when present.
+    field "vui" "Option<Vui>" public
+    doc `vui_parameters`, when present.
+    field "max_dpb_frames" "u8" public
+    doc `MaxDpbFrames` (A.3.1): how many frames the decoded picture buffer holds.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::sps::Sps::impl-Drop::drop"
+}
+public_fn "kodecs_h264::sps::impl-SpsMetadata::parse" {
+    doc Reads catalog fields independently of decoder admission, retaining them on a VUI error.
+    on "SpsMetadata" "kodecs_h264::sps::SpsMetadata"
+    parameter nal "&[u8]"
+    parameter max_bytes "usize"
+    result "Result<SpsMetadata, Error>" "kodecs_h264::sps::SpsMetadata" "kodecs_h264::error::Error"
+}
+public_fn "kodecs_h264::sps::impl-Sps::parse" {
+    doc Parses one SPS NAL unit, starting at its header byte.
+    on "Sps" "kodecs_h264::sps::Sps"
+    parameter nal "&[u8]"
+    parameter max_bytes "usize"
+    result "Result<Sps, Error>" "kodecs_h264::sps::Sps" "kodecs_h264::error::Error"
+    clause "ensures"
+}
+public_fn "kodecs_h264::sps::impl-Sps::read" {
+    doc Parses an SPS RBSP, refusing a frame larger than its level allows, or than level 6.2 allows when Table A-1 has no such
+    doc level for the profile.
+    on "Sps" "kodecs_h264::sps::Sps"
+    parameter rbsp "&[u8]"
+    result "Result<Sps, Error>" "kodecs_h264::sps::Sps" "kodecs_h264::error::Error"
+    clause "ensures"
+}
+public_fn "kodecs_h264::sps::impl-Sps::chroma_array_type" {
+    doc `ChromaArrayType`: `chroma_format_idc`, or 0 for separate colour planes (7.4.2.1.1).
+    on "Sps" "kodecs_h264::sps::Sps"
+    receiver "&self" "kodecs_h264::sps::Sps"
+    result "u8"
+}
+public_fn "kodecs_h264::sps::impl-Sps::qp_bd_offset" {
+    doc `QpBdOffsetY`.
+    on "Sps" "kodecs_h264::sps::Sps"
+    receiver "&self" "kodecs_h264::sps::Sps"
+    result "i32"
+    clause "requires"
+    clause "ensures"
+}
+public_fn "kodecs_h264::sps::impl-Sps::check_decoder_scope" {
+    doc Checks that kodecs-h264's decoder scope covers this sequence: progressive 8-bit 4:2:0 without transform bypass, within
+    doc the limits of a level Table A-1 has. The parser takes more, so a decoder calls this before decoding a sequence. Returns
+    doc `Unsupported` outside that scope, `Range` for a level Table A-1 lacks for the profile, such as `level_idc` 9 outside the
+    doc High profiles, and `Level` over the level's limits.
+    on "Sps" "kodecs_h264::sps::Sps"
+    receiver "&self" "kodecs_h264::sps::Sps"
+    result "Result<(), Error>" "kodecs_h264::error::Error"
+}
+public_type kodecs_h264::vui::Cpb {
+    doc One coded picture buffer's HRD parameters (E.1.2).
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "bit_rate_value_minus1" "u32" public
+    doc `bit_rate_value_minus1`.
+    field "cpb_size_value_minus1" "u32" public
+    doc `cpb_size_value_minus1`.
+    field "cbr" "bool" public
+    doc `cbr_flag`.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::vui::Cpb::impl-Drop::drop"
+}
+public_type kodecs_h264::vui::Hrd {
+    doc Hypothetical reference decoder parameters (E.1.2).
+    derive "Clone"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "bit_rate_scale" "u8" public
+    doc `bit_rate_scale`.
+    field "cpb_size_scale" "u8" public
+    doc `cpb_size_scale`.
+    field "cpbs" "Vec<Cpb>" public
+    doc One per CPB, `cpb_cnt_minus1 + 1` of them: 1 to 32.
+    field "initial_cpb_removal_delay_length_minus1" "u8" public
+    doc `initial_cpb_removal_delay_length_minus1`.
+    field "cpb_removal_delay_length_minus1" "u8" public
+    doc `cpb_removal_delay_length_minus1`.
+    field "dpb_output_delay_length_minus1" "u8" public
+    doc `dpb_output_delay_length_minus1`.
+    field "time_offset_length" "u8" public
+    doc `time_offset_length`.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::vui::Hrd::impl-Drop::drop"
+}
+public_type kodecs_h264::vui::VideoSignal {
+    doc `video_signal_type` (E.1.1).
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "video_format" "u8" public
+    doc `video_format`.
+    field "full_range" "bool" public
+    doc `video_full_range_flag`.
+    field "colour" "Option<Colour>" public
+    doc The colour description, when present.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::vui::VideoSignal::impl-Drop::drop"
+}
+public_type kodecs_h264::vui::Colour {
+    doc `colour_description` (E.1.1).
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "primaries" "u8" public
+    doc `colour_primaries`.
+    field "transfer" "u8" public
+    doc `transfer_characteristics`.
+    field "matrix" "u8" public
+    doc `matrix_coefficients`.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::vui::Colour::impl-Drop::drop"
+}
+public_type kodecs_h264::vui::AspectRatio {
+    doc `aspect_ratio_info` (E.1.1).
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "idc" "u8" public
+    doc `aspect_ratio_idc`.
+    field "sar_width" "u16" public
+    doc `sar_width`, when `idc` is 255 (`Extended_SAR`), else 0.
+    field "sar_height" "u16" public
+    doc `sar_height`, when `idc` is 255, else 0.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::vui::AspectRatio::impl-Drop::drop"
+}
+public_type kodecs_h264::vui::Timing {
+    doc `timing_info` (E.1.1).
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "num_units_in_tick" "u32" public
+    doc `num_units_in_tick`, never zero.
+    field "time_scale" "u32" public
+    doc `time_scale`, never zero.
+    field "fixed_frame_rate" "bool" public
+    doc `fixed_frame_rate_flag`.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::vui::Timing::impl-Drop::drop"
+}
+public_type kodecs_h264::vui::Restriction {
+    doc `bitstream_restriction` (E.1.1).
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "motion_vectors_over_pic_boundaries" "bool" public
+    doc `motion_vectors_over_pic_boundaries_flag`.
+    field "max_bytes_per_pic_denom" "u8" public
+    doc `max_bytes_per_pic_denom`, up to 16.
+    field "max_bits_per_mb_denom" "u8" public
+    doc `max_bits_per_mb_denom`, up to 16.
+    field "log2_max_mv_length_horizontal" "u8" public
+    doc `log2_max_mv_length_horizontal`, up to 16.
+    field "log2_max_mv_length_vertical" "u8" public
+    doc `log2_max_mv_length_vertical`, up to 16.
+    field "max_num_reorder_frames" "u8" public
+    doc `max_num_reorder_frames`, up to `max_dec_frame_buffering`.
+    field "max_dec_frame_buffering" "u8" public
+    doc `max_dec_frame_buffering`, from `max_num_ref_frames` to 16, and to `MaxDpbFrames` within
+    doc the level.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::vui::Restriction::impl-Drop::drop"
+}
+public_type kodecs_h264::vui::Vui {
+    doc Video usability information (E.1.1).
+    derive "Clone"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "aspect_ratio" "Option<AspectRatio>" public
+    doc `aspect_ratio_info`, when present.
+    field "overscan_appropriate" "Option<bool>" public
+    doc `overscan_appropriate_flag`.
+    field "video_signal" "Option<VideoSignal>" public
+    doc `video_signal_type`.
+    field "chroma_loc" "Option<[u8; 2]>" public
+    doc `chroma_sample_loc_type_top_field` and `_bottom_field`, each up to 5.
+    field "timing" "Option<Timing>" public
+    doc `timing_info`.
+    field "nal_hrd" "Option<Hrd>" public
+    doc `nal_hrd_parameters`.
+    field "vcl_hrd" "Option<Hrd>" public
+    doc `vcl_hrd_parameters`.
+    field "low_delay_hrd" "bool" public
+    doc `low_delay_hrd_flag`, false without either HRD.
+    field "pic_struct_present" "bool" public
+    doc `pic_struct_present_flag`.
+    field "restriction" "Option<Restriction>" public
+    doc `bitstream_restriction`.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h264::vui::Vui::impl-Drop::drop"
+}
+public_fn "kodecs_h264::vui::impl-Vui::optional" {
+    doc `vui_parameters_present_flag`'s answer is `present`. Nothing follows them in an SPS.
+    on "Vui" "kodecs_h264::vui::Vui"
+    parameter r "&mut BitReader<'_>" "rbsp::bits::BitReader"
+    parameter present "bool"
+    result "Result<Option<Vui>, Error>" "kodecs_h264::vui::Vui" "kodecs_h264::error::Error"
+    clause "ensures"
+}
+public_impl kodecs_h264 "crate::fmt::Debug" for "Error < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "Limits < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "Profile < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "Level < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "NaluType < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "NaluHeader < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "Nalu < 'a, >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "Unit < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "Pps < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "Matrix < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "Modification < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "Weight < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "WeightTable < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "Mmco < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "Marking < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "SliceType < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "SliceHeader < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "PicOrderCnt < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "Crop < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "SpsMetadata < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "Sps < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "Cpb < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "Hrd < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "VideoSignal < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "Colour < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "AspectRatio < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "Timing < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "Restriction < >"
+public_impl kodecs_h264 "crate::fmt::Debug" for "Vui < >"
+crate rbsp
+public_type rbsp::bits::BitReader {
+    doc A read that fails leaves the position as it was.
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "data" "&'a [u8]" private
+    field "position" "u32" private invariant
+    doc In bits.
+    field "end" "u32" private invariant
+    doc Where the bits end that can be read.
+    ghost "short"
+    ghost "inside"
+    send
+    sync
+    implements "Clone"
+    drop "rbsp::bits::BitReader::impl-Drop::drop"
+}

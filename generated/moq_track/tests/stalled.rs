@@ -104,6 +104,32 @@ fn what_can_go_now_is_tried_each_tick() {
     engine.end();
 }
 
+/// A writer goes on in the slab where it is, also once no other slab is left.
+#[test]
+fn room_in_its_own_slab_counts() {
+    const ENTRY: u64 = 50;
+    let config = Config::new(1 << 20)
+        .with_slabs(SLAB as u32, 2)
+        .with_max(3 * ENTRY + SLAB as u64 + 120)
+        .with_costs(ENTRY, 0, 0, 0, 0)
+        .with_grace(10);
+    let mut engine = Engine::new(config);
+    hog(&mut engine, SLAB);
+    let (_, group) = hog(&mut engine, 100);
+    let other = engine.open_track(None, 0, false).unwrap();
+    engine.begin(other, 0).unwrap();
+    let left = (1 << 20) - 40;
+    assert_eq!(engine.write(group, &[7; 40], left), Some(Taken::Part(0)));
+    assert!(engine.hold(group, 0, u64::MAX, 1));
+    assert_eq!(woken(&mut engine), []);
+    // That frees no slab.
+    engine.close_track(other);
+    assert_eq!(woken(&mut engine), [1]);
+    assert!(!engine.hold(group, 0, u64::MAX, 1));
+    assert_eq!(engine.write(group, &[7; 40], left), Some(Taken::All));
+    engine.end();
+}
+
 #[test]
 fn writers_wait_in_line() {
     let mut engine = engine(2);

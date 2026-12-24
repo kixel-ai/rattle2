@@ -139,7 +139,7 @@ impl Engine {
         let Some(stall) = cached.stall else { return true };
         !cached.group.is_open()
             || cached.group.end() != stall.end
-            || (self.ledger.room() >= stall.need && self.store.in_use() < self.config.slabs)
+            || (self.ledger.room() >= stall.need && self.store.has_room())
     }
 
     /// Wakes the writer whose turn it is, if there is room for it or if it has to try. Whoever finds none waits again, behind the

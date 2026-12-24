@@ -51,6 +51,7 @@ impl Hash {
             Fail::Evicted => self.word(12),
             Fail::TooLarge => self.word(13),
             Fail::Unsupported => self.word(14),
+            Fail::NoGroup => self.word(15),
         }
     }
 

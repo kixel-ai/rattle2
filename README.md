@@ -686,6 +686,8 @@ No proof about one endpoint says that two go on, so `klaw` also has to find two 
 - A send window counts the bytes that weren't acknowledged. `kuic` counts the memory that they keep alive, which our buffers don't share. The comparison has `kuic` count ours.
 - A close's reason stays bytes, where `kuic` replaces what isn't UTF-8.
 - To lease a stream again while a lease is out hands that one back unread, where `kuic` panics.
+- A record that arrives wakes whoever waits to send, as it may ask for an answer or credit. `kuic` counts on one task that receives and then sends. The comparison wakes it too.
+- Groups are numbers, and one that is closed is refused, where `kuic` has handles that closing takes.
 - When it evicts, streams that tie go in order of their IDs, where `kuic` has the order of a hash map.
 - What only QUIC needs isn't there: retransmission, limits on the rate, and to quiesce.
 

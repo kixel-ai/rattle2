@@ -116,6 +116,8 @@ pub enum Fail {
     TooLarge,
     /// One side takes no datagrams, or the peer didn't say yet.
     Unsupported,
+    /// The group was closed, or never opened.
+    NoGroup,
 }
 
 /// How a stream that we sent on ended.
@@ -298,7 +300,7 @@ impl Endpoint {
         self.connection.set_backpressured(backpressured);
     }
 
-    /// The next record to send, or `None` until [`Wake::Transmit`].
+    /// The next record to send, or `None` until [`Wake::Transmit`], which each record that arrives gives too.
 
     pub fn transmit(&mut self, now: u64) -> Option<Vec<u8>> {
         self.connection.transmit(Instant::from_nanos(now))
@@ -310,7 +312,7 @@ impl Endpoint {
         self.connection.transmitted();
     }
 
-    /// When to call [`Self::handle_timeout`].
+    /// When to call [`Self::handle_timeout`]. Any other call may change it.
 
     pub fn timeout(&self) -> Option<u64> {
         match self.connection.timeout() {
@@ -477,6 +479,9 @@ impl Endpoint {
     /// Opens a stream, or waits for room for one.
 
     pub fn open(&mut self, uni: bool, group: Option<u64>, priority: i64) -> Result<Option<VarInt>, Fail> {
+        if !self.connection.is_group_open(group) {
+            return Err(Fail::NoGroup);
+        }
         opened(self.connection.open(dir(uni), group, priority))
     }
 
@@ -546,6 +551,8 @@ impl Endpoint {
         self.connection.open_group(priority)
     }
 
+    /// Lets nothing more join a group. What is in it still goes out.
+
     pub fn close_group(&mut self, group: u64) {
         self.connection.close_group(group);
     }
@@ -555,6 +562,9 @@ impl Endpoint {
     }
 
     pub fn set_group(&mut self, id: VarInt, group: Option<u64>) -> Result<(), Fail> {
+        if !self.connection.is_group_open(group) {
+            return Err(Fail::NoGroup);
+        }
         sent(self.connection.set_group(id.id(), group))
     }
 
@@ -620,6 +630,9 @@ impl Endpoint {
     }
 
     pub fn send_datagram(&mut self, bytes: &[u8], group: Option<u64>, priority: i64) -> Result<(), Fail> {
+        if !self.connection.is_group_open(group) {
+            return Err(Fail::NoGroup);
+        }
         match self.connection.send_datagram(bytes, group, priority) {
             Ok(()) => Ok(()),
             Err(SendFail::Unsupported) => Err(Fail::Unsupported),

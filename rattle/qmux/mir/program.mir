@@ -1028,32 +1028,45 @@ fn "qmux::edge::impl-Endpoint::open"(_0: non_null, _1: bool, _2: t5, _3: i64) ->
     term t3 = core::result::Result<t1, t2>
     term t4 = u64
     term t5 = core::option::Option<t4>
-    term t6 = kuic_fields::stream::StreamId
-    term t7 = core::option::Option<t6>
-    term t8 = qmux_connection::cause::Lost
-    term t9 = core::result::Result<t7, t8>
-    term t10 = kuic_fields::stream::Dir
-    term t11 = qmux::edge::Endpoint
-    term t12 = qmux_connection::connection::Connection
+    term t6 = qmux::edge::Endpoint
+    term t7 = qmux_connection::connection::Connection
+    term t8 = kuic_fields::stream::StreamId
+    term t9 = core::option::Option<t8>
+    term t10 = qmux_connection::cause::Lost
+    term t11 = core::result::Result<t9, t10>
+    term t12 = kuic_fields::stream::Dir
     let _4: t3
-    let _5: t9
-    let _6: non_null
+    let _5: bool
+    let _6: bool
     let _7: non_null
-    let _8: t10
-    let _9: t5
-    let _10: non_null
+    let _8: t3
+    let _9: t2
+    let _10: t11
     let _11: non_null
-    let _12: usize
-    let _13: u32
-    let _14: unit
-    let _15: raw_pointer
+    let _12: non_null
+    let _13: t12
+    let _14: t5
+    let _15: non_null
     let _16: non_null
-    let _17: non_null
-    _8 = call qmux::edge::dir(_1)
-    _9 = _2
-    _7 = address_of *(_0: t11).0.0
-    _5 = call "qmux_connection::calls::impl-Connection::open"(_7, _8, _9, _3)
-    _4 = call qmux::edge::opened(_5)
+    let _17: usize
+    let _18: u32
+    let _19: unit
+    let _20: raw_pointer
+    let _21: non_null
+    let _22: non_null
+    _7 = address_of *(_0: t6).0.0
+    _6 = call "qmux_connection::calls::impl-Connection::is_group_open"(_7, _2)
+    _5 = not bool _6
+    cond _5 {
+        _9 = construct t2.8()
+        _8 = construct t3.1(_9)
+        return _8
+    }
+    _13 = call qmux::edge::dir(_1)
+    _14 = _2
+    _12 = address_of *(_0: t6).0.0
+    _10 = call "qmux_connection::calls::impl-Connection::open"(_12, _13, _14, _3)
+    _4 = call qmux::edge::opened(_10)
     return _4
 }
 
@@ -1410,55 +1423,68 @@ fn "qmux::edge::impl-Endpoint::send_datagram"(_0: non_null, _1: t4, _2: t6, _3: 
     term t4 = core::slice::RefSlice<t3>
     term t5 = u64
     term t6 = core::option::Option<t5>
-    term t7 = qmux_connection::datagrams::SendFail
-    term t8 = core::result::Result<t0, t7>
-    term t9 = qmux::edge::Endpoint
-    term t10 = qmux_connection::connection::Connection
+    term t7 = qmux::edge::Endpoint
+    term t8 = qmux_connection::connection::Connection
+    term t9 = qmux_connection::datagrams::SendFail
+    term t10 = core::result::Result<t0, t9>
     let _4: t2
-    let _5: non_null
-    let _6: non_null
+    let _5: bool
+    let _6: bool
     let _7: non_null
-    let _8: t4
-    let _9: t6
-    let _10: t8
-    let _11: t1
-    let _12: t1
-    let _13: t1
-    let _14: non_null
-    let _15: non_null
-    let _16: usize
-    let _17: u32
-    let _18: unit
-    let _19: raw_pointer
+    let _8: t2
+    let _9: t1
+    let _10: non_null
+    let _11: non_null
+    let _12: non_null
+    let _13: t4
+    let _14: t6
+    let _15: t10
+    let _16: t1
+    let _17: t1
+    let _18: t1
+    let _19: non_null
     let _20: non_null
-    let _21: non_null
-    with_storage _5: t8 {
-        _16 = extract _1.0.1
-        _14 = extract _1.0.0
-        _8 = construct t4.0(_14, _16)
-        _9 = _2
-        _7 = address_of *(_0: t9).0.0
-        _10 = call "qmux_connection::calls::impl-Connection::send_datagram"(_7, _8, _9, _3)
-        store *(_5: t8) = _10
-        _17 = variant_at *(_5: t8)
-        switch _17 {
+    let _21: usize
+    let _22: u32
+    let _23: unit
+    let _24: raw_pointer
+    let _25: non_null
+    let _26: non_null
+    _7 = address_of *(_0: t7).0.0
+    _6 = call "qmux_connection::calls::impl-Connection::is_group_open"(_7, _2)
+    _5 = not bool _6
+    cond _5 {
+        _9 = construct t1.8()
+        _8 = construct t2.1(_9)
+        return _8
+    }
+    with_storage _10: t10 {
+        _21 = extract _1.0.1
+        _19 = extract _1.0.0
+        _13 = construct t4.0(_19, _21)
+        _14 = _2
+        _12 = address_of *(_0: t7).0.0
+        _15 = call "qmux_connection::calls::impl-Connection::send_datagram"(_12, _13, _14, _3)
+        store *(_10: t10) = _15
+        _22 = variant_at *(_10: t10)
+        switch _22 {
             0 => {
                 _4 = construct t2.0(0:unit)
             }
             1 => {
-                _17 = variant_at *(_5: t8).1.0
-                switch _17 {
+                _22 = variant_at *(_10: t10).1.0
+                switch _22 {
                     0 => {
-                        _11 = construct t1.7()
-                        _4 = construct t2.1(_11)
+                        _16 = construct t1.7()
+                        _4 = construct t2.1(_16)
                     }
                     1 => {
-                        _12 = construct t1.6()
-                        _4 = construct t2.1(_12)
+                        _17 = construct t1.6()
+                        _4 = construct t2.1(_17)
                     }
                     2 => {
-                        _13 = construct t1.0()
-                        _4 = construct t2.1(_13)
+                        _18 = construct t1.0()
+                        _4 = construct t2.1(_18)
                     }
                     otherwise => {
                         unreachable
@@ -1498,30 +1524,43 @@ fn "qmux::edge::impl-Endpoint::set_group"(_0: non_null, _1: t3, _2: t5) -> t2 {
     term t3 = qmux::edge::VarInt
     term t4 = u64
     term t5 = core::option::Option<t4>
-    term t6 = qmux_half::sending::Fail
-    term t7 = core::result::Result<t0, t6>
-    term t8 = kuic_fields::stream::StreamId
-    term t9 = qmux::edge::Endpoint
-    term t10 = qmux_connection::connection::Connection
+    term t6 = qmux::edge::Endpoint
+    term t7 = qmux_connection::connection::Connection
+    term t8 = qmux_half::sending::Fail
+    term t9 = core::result::Result<t0, t8>
+    term t10 = kuic_fields::stream::StreamId
     let _3: t2
-    let _4: t7
-    let _5: non_null
+    let _4: bool
+    let _5: bool
     let _6: non_null
-    let _7: t8
-    let _8: t5
-    let _9: non_null
+    let _7: t2
+    let _8: t1
+    let _9: t9
     let _10: non_null
-    let _11: usize
-    let _12: u32
-    let _13: unit
-    let _14: raw_pointer
+    let _11: non_null
+    let _12: t10
+    let _13: t5
+    let _14: non_null
     let _15: non_null
-    let _16: non_null
-    _7 = call "qmux::edge::impl-VarInt::id"(_1)
-    _8 = _2
-    _6 = address_of *(_0: t9).0.0
-    _4 = call "qmux_connection::calls::impl-Connection::set_group"(_6, _7, _8)
-    _3 = call qmux::edge::sent(_4)
+    let _16: usize
+    let _17: u32
+    let _18: unit
+    let _19: raw_pointer
+    let _20: non_null
+    let _21: non_null
+    _6 = address_of *(_0: t6).0.0
+    _5 = call "qmux_connection::calls::impl-Connection::is_group_open"(_6, _2)
+    _4 = not bool _5
+    cond _4 {
+        _8 = construct t1.8()
+        _7 = construct t2.1(_8)
+        return _7
+    }
+    _12 = call "qmux::edge::impl-VarInt::id"(_1)
+    _13 = _2
+    _11 = address_of *(_0: t6).0.0
+    _9 = call "qmux_connection::calls::impl-Connection::set_group"(_11, _12, _13)
+    _3 = call qmux::edge::sent(_9)
     return _3
 }
 
@@ -3020,15 +3059,19 @@ fn "qmux_connection::receive::impl-Connection::handle_record"(_0: non_null, _1: 
     let _21: unit
     let _22: non_null
     let _23: non_null
-    let _24: unit
-    let _25: non_null
+    let _24: t5
+    let _25: unit
     let _26: non_null
-    let _27: usize
-    let _28: u32
-    let _29: unit
-    let _30: raw_pointer
-    let _31: non_null
-    let _32: non_null
+    let _27: non_null
+    let _28: unit
+    let _29: non_null
+    let _30: non_null
+    let _31: usize
+    let _32: u32
+    let _33: unit
+    let _34: raw_pointer
+    let _35: non_null
+    let _36: non_null
     _5 = address_of *(_0: t3)
     _4 = call "qmux_connection::connection::impl-Connection::is_closed"(_5)
     cond _4 {
@@ -3043,14 +3086,14 @@ fn "qmux_connection::receive::impl-Connection::handle_record"(_0: non_null, _1: 
     }
     block {
         block {
-            _27 = extract _1.0.1
-            _25 = extract _1.0.0
-            _15 = construct t1.0(_25, _27)
+            _31 = extract _1.0.1
+            _29 = extract _1.0.0
+            _15 = construct t1.0(_29, _31)
             _16 = _2
             _14 = address_of *(_0: t3)
             _12 = call "qmux_connection::receive::impl-Connection::process"(_14, _15, _16)
-            _28 = variant_of _12
-            switch _28 {
+            _32 = variant_of _12
+            switch _32 {
                 1 => {
                 }
                 otherwise => {
@@ -3064,10 +3107,13 @@ fn "qmux_connection::receive::impl-Connection::handle_record"(_0: non_null, _1: 
             exit 1
         }
     }
-    _22 = address_of *(_0: t3)
-    _3 = call "qmux_connection::connection::impl-Connection::is_closed"(_22)
-    _23 = address_of *(_0: t3).0.2
-    _24 = call "qmux_streams::streams::impl-Streams::observe"(_23, _2, _3)
+    _24 = construct t5.8()
+    _23 = address_of *(_0: t3).0.2.0.2
+    _25 = call "qmux_order::waits::impl-Waits::wake_for"(_23, _24)
+    _26 = address_of *(_0: t3)
+    _3 = call "qmux_connection::connection::impl-Connection::is_closed"(_26)
+    _27 = address_of *(_0: t3).0.2
+    _28 = call "qmux_streams::streams::impl-Streams::observe"(_27, _2, _3)
     return 0:unit
 }
 
@@ -3778,6 +3824,28 @@ fn "qmux_connection::connection::impl-Connection::next_wake"(_0: non_null) -> t1
     _2 = address_of *(_0: t2).0.2.0.2
     _1 = call "qmux_order::waits::impl-Waits::next_wake"(_2)
     return _1
+}
+
+fn "qmux_connection::calls::impl-Connection::is_group_open"(_0: non_null, _1: t1) -> bool {
+    term t0 = u64
+    term t1 = core::option::Option<t0>
+    term t2 = qmux_connection::connection::Connection
+    term t3 = qmux_streams::streams::Streams
+    term t4 = qmux_streams::outbound::Outbound
+    term t5 = qmux_order::schedule::Schedule
+    let _2: bool
+    let _3: non_null
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _3 = address_of *(_0: t2).0.2.0.0.0.1
+    _2 = call "qmux_order::schedule::impl-Schedule::is_open"(_3, _1)
+    return _2
 }
 
 fn "qmux_connection::calls::impl-Connection::open"(_0: non_null, _1: t4, _2: t6, _3: i64) -> t3 {
@@ -9140,6 +9208,45 @@ fn "qmux_order::waits::impl-Waits::next_wake"(_0: non_null) -> t1 {
     _2 = address_of *(_0: t2).0.2
     _1 = call "std::collections::vec_deque::impl-VecDeque-T::pop_front"<t0>(_2)
     return _1
+}
+
+fn "qmux_order::schedule::impl-Schedule::is_open"(_0: non_null, _1: t1) -> bool {
+    term t0 = u64
+    term t1 = core::option::Option<t0>
+    term t2 = i64
+    term t3 = core::option::Option<t2>
+    let _2: bool
+    let _3: u64
+    let _4: non_null
+    let _5: non_null
+    let _6: t3
+    let _7: non_null
+    let _8: non_null
+    let _9: usize
+    let _10: u32
+    let _11: unit
+    let _12: raw_pointer
+    let _13: non_null
+    let _14: non_null
+    _10 = variant_of _1
+    switch _10 {
+        1 => {
+            _3 = extract _1.1.0
+            with_storage _5: t3 {
+                _6 = call "qmux_order::schedule::impl-Schedule::group_priority"(_0, _3)
+                store *(_5: t3) = _6
+                _4 = address_of *(_5: t3)
+                _2 = call "core::option::impl-Option-T::is_some"<t2>(_4)
+            }
+        }
+        0 => {
+            _2 = 1:bool
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    return _2
 }
 
 fn "qmux_streams::streams::impl-Streams::open"(_0: non_null, _1: t2, _2: t4, _3: i64) -> t1 {
@@ -19825,6 +19932,66 @@ fn "alloc::vec::block::impl-Slots-T-2::new"<t0>() -> t1 {
     return _0
 }
 
+fn "qmux_order::schedule::impl-Schedule::group_priority"(_0: non_null, _1: u64) -> t1 {
+    term t0 = i64
+    term t1 = core::option::Option<t0>
+    term t2 = non_null
+    term t3 = core::option::Option<t2>
+    term t4 = qmux_order::schedule::Schedule
+    term t5 = u64
+    term t6 = qmux_order::schedule::Group
+    term t7 = impl "core::cmp::scalars::impl-Ord-for-u64"
+    term t8 = std::collections::btree_map::BTreeMap<t5, t6, t7>
+    term t9 = impl "std::collections::ord_key::impl-OrdQuery-for-q-T"<t5, t7>
+    term t10 = impl "std::collections::ord_key::impl-OrdKey-q-T-for-T"<t5, t7>
+    let _2: non_null
+    let _3: t1
+    let _4: non_null
+    let _5: t3
+    let _6: non_null
+    let _7: non_null
+    let _8: non_null
+    let _9: t1
+    let _10: bool
+    let _11: i64
+    let _12: non_null
+    let _13: non_null
+    let _14: usize
+    let _15: u32
+    let _16: unit
+    let _17: raw_pointer
+    let _18: non_null
+    let _19: non_null
+    with_storage _2: u64 {
+        store *(_2: u64) = _1
+        _6 = address_of *(_0: t4).0.1
+        _7 = address_of *(_2: u64)
+        _5 = call "std::collections::btree_map::impl-BTreeMap-K-V::get"<t5, t6, t7, t2, t9, t10>(_6, _7)
+        _15 = variant_of _5
+        switch _15 {
+            1 => {
+                _8 = extract _5.1.0
+                _4 = _8
+            }
+            0 => {
+                _9 = construct t1.0()
+                return _9
+            }
+            otherwise => {
+                unreachable
+            }
+        }
+        _10 = load *(_4: t6).0.6
+        cond _10 {
+            _3 = construct t1.0()
+        } else {
+            _11 = load *(_4: t6).0.0
+            _3 = construct t1.1(_11)
+        }
+        return _3
+    }
+}
+
 fn "qmux_streams::ids::impl-Ids::open"(_0: non_null, _1: t1) -> t0 {
     term t0 = qmux_streams::ids::Open
     term t1 = kuic_fields::stream::Dir
@@ -25511,15 +25678,17 @@ fn "qmux::steps::impl-Hash::fail"(_0: non_null, _1: t0) -> unit {
     let _28: non_null
     let _29: unit
     let _30: non_null
-    let _31: non_null
-    let _32: usize
-    let _33: u32
-    let _34: unit
-    let _35: raw_pointer
-    let _36: non_null
-    let _37: non_null
-    _33 = variant_of _1
-    switch _33 {
+    let _31: unit
+    let _32: non_null
+    let _33: non_null
+    let _34: usize
+    let _35: u32
+    let _36: unit
+    let _37: raw_pointer
+    let _38: non_null
+    let _39: non_null
+    _35 = variant_of _1
+    switch _35 {
         0 => {
             _2 = address_of *(_0: t1)
             _3 = call "qmux::steps::impl-Hash::word"(_2, 10:u64)
@@ -25560,6 +25729,10 @@ fn "qmux::steps::impl-Hash::fail"(_0: non_null, _1: t0) -> unit {
         7 => {
             _28 = address_of *(_0: t1)
             _29 = call "qmux::steps::impl-Hash::word"(_28, 14:u64)
+        }
+        8 => {
+            _30 = address_of *(_0: t1)
+            _31 = call "qmux::steps::impl-Hash::word"(_30, 15:u64)
         }
         otherwise => {
             unreachable
@@ -32827,9 +33000,9 @@ fn "qmux_order::schedule::impl-Schedule::join"(_0: non_null, _1: u64, _2: non_nu
     term t0 = u64
     term t1 = core::option::Option<t0>
     term t2 = qmux_order::schedule::Slot
-    term t3 = qmux_order::schedule::Queued
-    term t4 = core::option::Option<t3>
-    term t5 = qmux_order::schedule::Schedule
+    term t3 = qmux_order::schedule::Schedule
+    term t4 = qmux_order::schedule::Queued
+    term t5 = core::option::Option<t4>
     term t6 = non_null
     term t7 = core::option::Option<t6>
     term t8 = qmux_order::schedule::Group
@@ -32842,109 +33015,132 @@ fn "qmux_order::schedule::impl-Schedule::join"(_0: non_null, _1: u64, _2: non_nu
     let _5: non_null
     let _6: bool
     let _7: bool
-    let _8: non_null
+    let _8: bool
     let _9: non_null
     let _10: non_null
-    let _11: non_null
+    let _11: bool
     let _12: non_null
-    let _13: non_null
-    let _14: unit
+    let _13: t1
+    let _14: non_null
     let _15: non_null
-    let _16: u64
+    let _16: non_null
     let _17: non_null
-    let _18: i64
-    let _19: bool
-    let _20: t7
+    let _18: unit
+    let _19: non_null
+    let _20: u64
     let _21: non_null
-    let _22: non_null
-    let _23: non_null
-    let _24: t1
-    let _25: u64
-    let _26: u64
-    let _27: u64
-    let _28: u64
+    let _22: i64
+    let _23: bool
+    let _24: t7
+    let _25: non_null
+    let _26: non_null
+    let _27: non_null
+    let _28: t1
     let _29: u64
-    let _30: non_null
-    let _31: unit
-    let _32: non_null
-    let _33: non_null
+    let _30: u64
+    let _31: u64
+    let _32: u64
+    let _33: u64
     let _34: non_null
     let _35: unit
     let _36: non_null
     let _37: non_null
-    let _38: usize
-    let _39: u32
-    let _40: unit
-    let _41: raw_pointer
-    let _42: non_null
-    let _43: non_null
+    let _38: non_null
+    let _39: unit
+    let _40: non_null
+    let _41: non_null
+    let _42: usize
+    let _43: u32
+    let _44: unit
+    let _45: raw_pointer
+    let _46: non_null
+    let _47: non_null
     with_storage _5: t1 {
         store *(_5: t1) = _3
-        _8 = address_of *(_2: t2).0.0
-        _9 = address_of *(_5: t1)
-        _7 = call "core::option::Option::impl-PartialEq::eq"<t0, t11>(_8, _9)
-        cond _7 {
-            return 0:unit
-        }
-        _10 = address_of *(_2: t2).0.1
-        _6 = call "core::option::impl-Option-T::is_some"<t3>(_10)
-        _13 = address_of *(_2: t2)
-        _12 = address_of *(_0: t5)
-        _14 = call "qmux_order::schedule::impl-Schedule::leave"(_12, _13)
         block {
             block {
-                with_storage _15: u64 {
-                    _39 = variant_at *(_5: t1)
-                    switch _39 {
+                block {
+                    block {
+                        _9 = address_of *(_2: t2).0.0
+                        _10 = address_of *(_5: t1)
+                        _7 = call "core::option::Option::impl-PartialEq::eq"<t0, t11>(_9, _10)
+                        cond _7 {
+                        } else {
+                            exit 0
+                        }
+                        exit 1
+                    }
+                    _12 = address_of *(_0: t3)
+                    _13 = load *(_5: t1)
+                    _11 = call "qmux_order::schedule::impl-Schedule::is_open"(_12, _13)
+                    _8 = not bool _11
+                    cond _8 {
+                    } else {
+                        exit 1
+                    }
+                }
+                return 0:unit
+            }
+        }
+        _14 = address_of *(_2: t2).0.1
+        _6 = call "core::option::impl-Option-T::is_some"<t4>(_14)
+        _17 = address_of *(_2: t2)
+        _16 = address_of *(_0: t3)
+        _18 = call "qmux_order::schedule::impl-Schedule::leave"(_16, _17)
+        block {
+            block {
+                with_storage _19: u64 {
+                    _43 = variant_at *(_5: t1)
+                    switch _43 {
                         1 => {
                         }
                         otherwise => {
                             exit 0
                         }
                     }
-                    _16 = load *(_5: t1).1.0
-                    store *(_15: u64) = _16
+                    _20 = load *(_5: t1).1.0
+                    store *(_19: u64) = _20
                     block {
                         block {
-                            _23 = address_of *(_15: u64)
-                            _22 = address_of *(_0: t5).0.1
-                            _20 = call "std::collections::btree_map::impl-BTreeMap-K-V::get_mut"<t0, t8, t9, t6, t13, t14>(_22, _23)
-                            _39 = variant_of _20
-                            switch _39 {
+                            _27 = address_of *(_19: u64)
+                            _26 = address_of *(_0: t3).0.1
+                            _24 = call "std::collections::btree_map::impl-BTreeMap-K-V::get_mut"<t0, t8, t9, t6, t13, t14>(_26, _27)
+                            _43 = variant_of _24
+                            switch _43 {
                                 1 => {
                                 }
                                 otherwise => {
                                     exit 0
                                 }
                             }
-                            _17 = extract _20.1.0
+                            _21 = extract _24.1.0
                             exit 1
                         }
                         return 0:unit
                     }
-                    _24 = load *(_5: t1)
-                    store *(_2: t2).0.0 = _24
-                    _18 = load *(_17: t8).0.0
-                    _25 = load *(_17: t8).0.5
-                    _19 = eq u64 _25, 0:u64
-                    _27 = load *(_17: t8).0.5
-                    _26 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_27, 1:u64)
-                    store *(_17: t8).0.5 = _26
-                    _29 = load *(_0: t5).0.8
-                    _28 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_29, 1:u64)
-                    store *(_0: t5).0.8 = _28
-                    cond _19 {
-                        _30 = address_of *(_0: t5)
-                        _31 = call "qmux_order::schedule::impl-Schedule::count_level"(_30, _18, 1:bool)
+                    _28 = load *(_5: t1)
+                    store *(_2: t2).0.0 = _28
+                    _22 = load *(_21: t8).0.0
+                    _29 = load *(_21: t8).0.5
+                    _23 = eq u64 _29, 0:u64
+                    _31 = load *(_21: t8).0.5
+                    _30 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_31, 1:u64)
+                    store *(_21: t8).0.5 = _30
+                    _33 = load *(_0: t3).0.8
+                    _32 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_33, 1:u64)
+                    store *(_0: t3).0.8 = _32
+                    cond _23 {
+                        _34 = address_of *(_0: t3)
+                        _35 = call "qmux_order::schedule::impl-Schedule::count_level"(_34, _22, 1:bool)
                     }
                 }
                 exit 1
             }
         }
         cond _6 {
-            _34 = address_of *(_2: t2)
-            _33 = address_of *(_0: t5)
-            _35 = call "qmux_order::schedule::impl-Schedule::push"(_33, _1, _34, _4)
+            _38 = address_of *(_2: t2)
+            _37 = address_of *(_0: t3)
+            _39 = call "qmux_order::schedule::impl-Schedule::push"(_37, _1, _38, _4)
         }
         return 0:unit
     }
@@ -34394,66 +34590,6 @@ fn "qmux_order::admission::impl-Admission::rerank"(_0: non_null, _1: u64, _2: t0
             }
             return 0:unit
         }
-    }
-}
-
-fn "qmux_order::schedule::impl-Schedule::group_priority"(_0: non_null, _1: u64) -> t1 {
-    term t0 = i64
-    term t1 = core::option::Option<t0>
-    term t2 = non_null
-    term t3 = core::option::Option<t2>
-    term t4 = qmux_order::schedule::Schedule
-    term t5 = u64
-    term t6 = qmux_order::schedule::Group
-    term t7 = impl "core::cmp::scalars::impl-Ord-for-u64"
-    term t8 = std::collections::btree_map::BTreeMap<t5, t6, t7>
-    term t9 = impl "std::collections::ord_key::impl-OrdQuery-for-q-T"<t5, t7>
-    term t10 = impl "std::collections::ord_key::impl-OrdKey-q-T-for-T"<t5, t7>
-    let _2: non_null
-    let _3: t1
-    let _4: non_null
-    let _5: t3
-    let _6: non_null
-    let _7: non_null
-    let _8: non_null
-    let _9: t1
-    let _10: bool
-    let _11: i64
-    let _12: non_null
-    let _13: non_null
-    let _14: usize
-    let _15: u32
-    let _16: unit
-    let _17: raw_pointer
-    let _18: non_null
-    let _19: non_null
-    with_storage _2: u64 {
-        store *(_2: u64) = _1
-        _6 = address_of *(_0: t4).0.1
-        _7 = address_of *(_2: u64)
-        _5 = call "std::collections::btree_map::impl-BTreeMap-K-V::get"<t5, t6, t7, t2, t9, t10>(_6, _7)
-        _15 = variant_of _5
-        switch _15 {
-            1 => {
-                _8 = extract _5.1.0
-                _4 = _8
-            }
-            0 => {
-                _9 = construct t1.0()
-                return _9
-            }
-            otherwise => {
-                unreachable
-            }
-        }
-        _10 = load *(_4: t6).0.6
-        cond _10 {
-            _3 = construct t1.0()
-        } else {
-            _11 = load *(_4: t6).0.0
-            _3 = construct t1.1(_11)
-        }
-        return _3
     }
 }
 
@@ -103628,6 +103764,7 @@ type qmux::edge::Fail {
     variant(t0)
     variant(t0)
     variant(t0)
+    variant()
     variant()
     variant()
     variant()

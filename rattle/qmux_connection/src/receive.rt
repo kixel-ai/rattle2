@@ -48,6 +48,8 @@ impl Connection {
         if let Err(error) = self.process(record, now) {
             self.terminate(Cause::Transport(error), true);
         }
+        // It may ask for an answer, or for more credit.
+        self.streams.waits.wake_for(Wake::Transmit);
         let closed = self.is_closed();
         self.streams.observe(now, closed);
     }

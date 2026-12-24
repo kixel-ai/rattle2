@@ -190,6 +190,14 @@ impl Schedule {
         if state.closed { None } else { Some(state.priority) }
     }
 
+    /// Whether streams may join it. They always may be in none.
+    pub fn is_open(&self, group: Option<u64>) -> bool {
+        match group {
+            Some(group) => self.group_priority(group).is_some(),
+            None => true,
+        }
+    }
+
     pub fn any_grouped(&self) -> bool {
         self.grouped > 0
     }
@@ -249,9 +257,10 @@ impl Schedule {
         self.index(Some(group));
     }
 
-    /// Moves a stream to a group, or to none. If it is queued, it goes behind those that it ties with there.
+    /// Moves a stream to a group, or to none. If it is queued, it goes behind those that it ties with there. It stays where it
+    /// is if that group isn't open.
     pub fn join(&mut self, id: u64, slot: &mut Slot, group: Option<u64>, priority: i64) {
-        if slot.group == group {
+        if slot.group == group || !self.is_open(group) {
             return;
         }
         let queued = slot.queued.is_some();

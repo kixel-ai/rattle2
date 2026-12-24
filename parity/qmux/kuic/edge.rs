@@ -149,6 +149,9 @@ pub enum Fail {
     Evicted,
     TooLarge,
     Unsupported,
+    /// Its groups are handles, which closing one takes.
+    #[allow(dead_code)]
+    NoGroup,
 }
 
 impl From<send::Error> for Fail {
@@ -326,9 +329,14 @@ impl Endpoint {
             .clone()
     }
 
+    /// The task that drives kuic polls for a record after each that arrives. Ours is woken to do so.
     pub fn handle_record(&mut self, record: &[u8], now: u64) {
+        let closed = self.conn.is_closed();
         self.conn
             .handle_record(Bytes::copy_from_slice(record), instant(now));
+        if !closed {
+            self.conn.wake_transmit();
+        }
     }
 
     pub fn handle_violation(&mut self, code: VarInt, reason: &str) {

@@ -43,8 +43,8 @@ if [ "$(cat .tmp/qmux/patched 2>/dev/null)" != "$patched" ]; then
 	replace connection/send_buffer.rs $'\t\tlet data = self.offset - self.held;\n' $'\t\treturn self.unacked_len as u64;\n\t\t#[allow(unreachable_code)]\n\t\tlet data = self.offset - self.held;\n'
 	# Only for its own tests.
 	replace connection/streams/send.rs $'#[cfg(any(test, feature = "_fuzz"))]\n\tpub(crate) fn rewind' 'pub(crate) fn rewind'
-	# What a script asks without a change.
-	replace connection/mux/mod.rs 'fn budget(&self)' $'pub(crate) fn progress(&self, id: crate::StreamId) -> (u64, u64, u64) {\n\t\tself.streams.progress(id)\n\t}\n\n\tpub(crate) fn max_datagram_size(&self) -> Option<usize> {\n\t\tlet peer = self.peer.as_ref()?.tp.max_datagram_frame_size?;\n\t\tself.config.max_datagram_frame_size?;\n\t\tDatagram::max_payload(peer.into_inner().min(self.budget() as u64)).map(|size| size as usize)\n\t}\n\n\tfn budget(&self)'
+	# What a script asks without a change, and what the task that drives it would do.
+	replace connection/mux/mod.rs 'fn budget(&self)' $'pub(crate) fn wake_transmit(&mut self) {\n\t\tself.streams.waits.wake_transmit();\n\t}\n\n\tpub(crate) fn progress(&self, id: crate::StreamId) -> (u64, u64, u64) {\n\t\tself.streams.progress(id)\n\t}\n\n\tpub(crate) fn max_datagram_size(&self) -> Option<usize> {\n\t\tlet peer = self.peer.as_ref()?.tp.max_datagram_frame_size?;\n\t\tself.config.max_datagram_frame_size?;\n\t\tDatagram::max_payload(peer.into_inner().min(self.budget() as u64)).map(|size| size as usize)\n\t}\n\n\tfn budget(&self)'
 	cat >>"$kuic/connection/streams/state.rs" <<-'RUST'
 
 		impl StreamsState {

@@ -1245,3 +1245,48 @@ fn unflushed_ends_hold_slots() {
         assert!(!pair.client.is_closed(), "{version:?}");
     }
 }
+
+// ---- Where it differs from kuic, whose own tests can't ask this
+
+/// kuic's driver polls for a record after each that arrives. Ours only goes by what it is woken for.
+#[test]
+fn a_record_that_asks_for_something_wakes_the_transmitter() {
+    let mut pair = Pair::new(Config {
+        rtt_interval: None,
+        ..config(Version::QMux02)
+    });
+    probe_every(&mut pair.server, SECOND);
+    pair.drive();
+    pair.advance(SECOND);
+    let probe = take(&mut pair.server, pair.now).expect("a probe is due");
+    assert_eq!(frames(&probe), [Frame::Ping]);
+    assert!(pair.client.transmit(pair.now).is_none());
+    wakes(&mut pair.client);
+    pair.client.handle_record(&probe, pair.now);
+    let woken = wakes(&mut pair.client);
+    assert!(woken.iter().any(|it| matches!(it, Wake::Transmit)));
+    assert!(take(&mut pair.client, pair.now).is_some());
+}
+
+/// kuic's groups are handles, which closing one takes. Ours are numbers, which a caller can still have.
+#[test]
+fn a_closed_group_is_refused_and_loses_nothing() {
+    let mut pair = Pair::new(config(Version::QMux02));
+    let group = pair.client.open_group(0);
+    pair.client.close_group(group);
+    for group in [Some(group), Some(group + 1)] {
+        let client = &mut pair.client;
+        assert!(matches!(client.open(true, group, 0), Err(Fail::NoGroup)));
+        assert!(matches!(
+            client.send_datagram(b"lost", group, 0),
+            Err(Fail::NoGroup)
+        ));
+        let id = open(client, true);
+        assert_eq!(write(client, id, b"data"), 4);
+        assert!(matches!(client.set_group(id, group), Err(Fail::NoGroup)));
+        assert!(client.finish(id).is_ok());
+        pair.drive();
+        let id = accept(&mut pair.server, true).expect("it arrived");
+        assert_eq!(read_all(&mut pair.server, id), (b"data".to_vec(), true));
+    }
+}

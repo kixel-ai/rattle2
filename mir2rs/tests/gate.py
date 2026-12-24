@@ -413,7 +413,7 @@ def is_out_of_room(output):
     """Whether something failed that no test is about, such as a full disk."""
     return re.search(
         r"No space left on device|Disk quota exceeded|Cannot allocate memory|Too many open files|Resource temporarily unavailable"
-        r"|Input/output error|Read-only file system|\(signal: 9, SIGKILL|out of memory",
+        r"|Input/output error|Read-only file system|signal: 9, SIGKILL|out of memory",
         output,
     )
 
@@ -616,15 +616,15 @@ def gate(kind, workspace, translator, passes, folder):
             raise Failure(f"there is no {sorted(missing)}")
         names = sorted(target.only)
     digests = translator.digests[target.goal]
-    settings = repr(target)
-    keys = {it: passes.key(workspace, it, digests, kind, settings) for it in names}
+    # What the target is needs no place in them, as `Passes` has the text of this file.
+    keys = {it: passes.key(workspace, it, digests, kind) for it in names}
     if target.runtime is not None:
         files = [part for it in runtime(workspace) for part in (it, workspace.hash(it))]
-        keys["mir2rs"] = sha(passes.host, "mir2rs", kind, settings, *files)
+        keys["mir2rs"] = sha(passes.host, "mir2rs", kind, *files)
     if target.refuses:
         # Its build ends in `build.rs`, before there is any Rust.
         written = translator.digests["speed"][target.refuses]
-        keys[f"no {target.refuses}"] = passes.key(workspace, target.refuses, {target.refuses: written}, kind, settings, "refused")
+        keys[f"no {target.refuses}"] = passes.key(workspace, target.refuses, {target.refuses: written}, kind, "refused")
     missing = [it for it in keys if not passes.has(keys[it])]
     if not missing:
         print(f"{kind}: all {len(keys)} passed before", flush=True)

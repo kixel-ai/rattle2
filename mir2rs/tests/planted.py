@@ -129,9 +129,7 @@ def main(names):
             if not changed:
                 problems[row] = "it changes the Rust of none of its crates, so it tests nothing"
                 continue
-            parts = [
-                passes.key(workspace, it, shipped | {it: planted[it, row.mistake]}, program, repr(TARGETS[row.target])) for it in changed
-            ]
+            parts = [passes.key(workspace, it, shipped | {it: planted[it, row.mistake]}, program, row.target) for it in changed]
             key = sha(repr(row), *parts)
         if passes.has(key):
             before.append(row)

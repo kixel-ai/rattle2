@@ -6,7 +6,6 @@
 #![total]
 #![never_panics]
 
-mod bits;
 pub mod cases;
 pub mod error;
 mod hrd;

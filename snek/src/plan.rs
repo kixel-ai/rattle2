@@ -1339,9 +1339,8 @@ impl Plan {
         let printed = own.file("printed");
         let wanted = &printing.wanted;
         let slices: Vec<_> = wanted
-            .interpreted
-            .iter()
-            .map(|it| (it, own.file(&format!("{}.slice", answers::short(it)))))
+            .ran()
+            .map(|(it, name)| (it, name, own.file(&format!("{}.slice", answers::short(it)))))
             .collect();
         // `print.sh` names each crate by its folder in rattle/.
         let folders: Vec<_> = crates
@@ -1357,6 +1356,7 @@ impl Plan {
         command.push(libraries);
         command
             .extend([&wanted.shown, &wanted.exports, &wanted.interpreted].map(|it| it.join(" ")));
+        command.push(wanted.calls.clone().unwrap_or_default());
         let mut draft = Draft {
             kind: Kind::Print,
             crate_name: own.stem.clone(),
@@ -1381,27 +1381,31 @@ impl Plan {
         for it in below {
             draft.reads(it.interface, it.file("rti"));
         }
-        let outputs = slices.iter().map(|it| it.1.clone());
+        let outputs = slices.iter().map(|it| it.2.clone());
         let print = self.push(draft.done([printed.clone()].into_iter().chain(outputs).collect()));
 
         // It sees nothing else of the program, so an edit that a function doesn't reach leaves its answers as they were.
         let interpret = self.tool("interpret", tools);
         let mut ran = Vec::new();
-        for (function, slice) in slices {
-            let name = answers::short(function);
-            let output = own.file(&format!("{name}.txt"));
-            let run = format!("bash /ours/interpret.sh \"$@\" /proofs/cases.txt >{output}");
+        for (function, name, slice) in slices {
+            let output = own.file(&name);
+            // One that makes its own calls has no cases.
+            let has_cases = wanted.calls.as_ref() != Some(function);
+            let cases = if has_cases { " /proofs/cases.txt" } else { "" };
+            let run = format!("bash /ours/interpret.sh \"$@\"{cases} >{output}");
             let mut draft = Draft {
                 kind: Kind::Answers,
-                crate_name: format!("{}.{name}", own.stem),
+                crate_name: format!("{}.{}", own.stem, answers::short(function)),
                 command: words(["bash", "-euo", "pipefail", "-c", &run, "interpret"]),
                 inputs: BTreeMap::new(),
             };
             draft.command.extend([slice.clone(), function.clone()]);
             draft.inputs.extend(script("/ours/interpret.sh"));
-            draft
-                .inputs
-                .insert("/proofs/cases.txt".to_owned(), From::File(printing.cases));
+            if has_cases {
+                draft
+                    .inputs
+                    .insert("/proofs/cases.txt".to_owned(), From::File(printing.cases));
+            }
             draft
                 .reads(Some(print), slice)
                 .reads(Some(interpret), "/proofs/interpret".to_owned());

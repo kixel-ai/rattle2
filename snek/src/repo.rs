@@ -424,6 +424,7 @@ fn settings(manifest: &Manifest, chain: &[String], folder: &str) -> Digest {
     }
     if let Some(rs) = manifest.rs(folder) {
         parts.extend([&rs.exports, &rs.interpreted, &rs.shown].map(|it| it.join(" ")));
+        parts.extend(rs.calls.clone());
     }
     Digest::of_parts(parts.iter().map(|it| it.as_bytes()))
 }
@@ -437,6 +438,7 @@ pub fn wanted(manifest: &Manifest, folder: &str) -> Result<Wanted> {
         shown: rs.shown.clone(),
         exports: rs.exports.clone(),
         interpreted: rs.interpreted.clone(),
+        calls: rs.calls.clone(),
     })
 }
 

@@ -66,6 +66,16 @@ pub struct Parameters {
 }
 
 impl Parameters {
+    /// These pairs. An even number has a varint, and an odd one bytes.
+    pub fn new(pairs: Vec<Property>) -> Parameters {
+        Parameters { pairs }
+    }
+
+    /// The pairs, in the order they were set or decoded.
+    pub fn as_slice(&self) -> &[Property] {
+        &self.pairs
+    }
+
     /// Reads pairs up to the end of the buffer.
     pub fn decode(r: &mut Decoder<'_>, version: Version) -> Result<Parameters, DecodeError> {
         let mut params = Parameters::default();

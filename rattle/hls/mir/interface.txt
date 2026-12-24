@@ -28,6 +28,7 @@ public_type hls::fanout::Live {
 }
 public_fn "hls::fanout::impl-Live::new" {
     on "Live" "hls::fanout::Live"
+    total
     result "Live" "hls::fanout::Live"
 }
 public_fn "hls::fanout::impl-Live::push" {
@@ -89,6 +90,7 @@ public_type hls::fanout::Target {
 }
 public_fn "hls::fanout::impl-Target::new" {
     on "Target" "hls::fanout::Target"
+    total
     parameter key "u64"
     parameter lineage "Vec<Arc<Live>>" "alloc::vec::Vec" "hls::fanout::Live"
     result "Target" "hls::fanout::Target"
@@ -132,6 +134,7 @@ public_type hls::fanout::Fanout {
 }
 public_fn "hls::fanout::impl-Fanout::new" {
     on "Fanout" "hls::fanout::Fanout"
+    total
     parameter most "usize"
     result "Fanout" "hls::fanout::Fanout"
 }
@@ -212,6 +215,7 @@ public_fn "hls::rendition::impl-Rendition::new" {
 }
 public_fn "hls::rendition::impl-Rendition::key" {
     on "Rendition" "hls::rendition::Rendition"
+    total
     receiver "&self" "hls::rendition::Rendition"
     result "u64"
 }
@@ -283,12 +287,14 @@ public_type hls::export::Snapshot {
 }
 public_fn "hls::export::impl-Snapshot::words" {
     on "Snapshot" "hls::export::Snapshot"
+    total
     receiver "&self" "hls::export::Snapshot"
     result "&[u64]"
 }
 public_fn "hls::export::impl-Exporter::new" {
     doc A playlist lists up to `most` rows.
     on "Exporter" "hls::export::Exporter"
+    total
     parameter most "usize"
     result "Exporter" "hls::export::Exporter"
 }

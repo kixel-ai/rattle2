@@ -1,0 +1,289 @@
+//! The calls in `mir/calls.txt`. The tests in `generated/moq_mux_core` compile this same file as Rust.
+
+use crate::annexb::{
+    Codec, NalError, SeiMessage, Span, StartCode, after_start_code, find_start_code, from_length_prefixed, is_config_record, next_prefixed,
+    next_sei, next_unit, rbsp, rbsp_prefix, to_length_prefixed,
+};
+use crate::av1::{Lead, ObuError, Splitter, TemporalUnit, find_sequence_header, is_av1c, lead, next_obu};
+use crate::cases::{annexb, av1, fmp4, times};
+use crate::edit::{Edit, EditEntry, EditOverflow, EditProblem};
+use crate::fmp4::{BoxHeader, Defaults, Fragment, FragmentError, Sample, Track};
+use crate::time::{DurationError, Offset, ShiftError, Timescale, Timestamp};
+use crate::whole::{Frame, Range, Sei, Units, annexb_units, fragment_frames, prefixed_units, sei_messages, sequence_header};
+use record::{Log, Show, call, shown};
+
+struct Here;
+
+shown! {
+    hidden BoxHeader, Defaults, Edit, EditEntry, Fragment, Offset, Sample, SeiMessage, Span, Splitter, StartCode, TemporalUnit, Timescale,
+    Timestamp, Track
+}
+shown! { struct EditOverflow {} }
+shown! { struct Frame { payload, at, duration, is_keyframe } }
+shown! { struct Range { start, end } }
+shown! { struct Sei { kind, payload } }
+shown! { struct Units { all, error } }
+shown! { enum Codec { H264, H265 } }
+shown! { enum DurationError { TooSmall, Inexact, TooLarge } }
+shown! { enum EditProblem { NoMedia, Splice, Rate, MovieTimescale } }
+shown! { enum Lead { Short(least), Carries(header), Lacks(at), Unreadable } }
+shown! { enum NalError { MissingStartCode, InvalidStartCode, InvalidLengthSize, Truncated, TooLarge } }
+shown! { enum ObuError { SizeTooLarge, Header } }
+shown! { enum ShiftError { Unmappable, Overflow } }
+shown! {
+    enum FragmentError {
+        Malformed, BoxTooLarge, TooManySamples, NoMoof, NoMdat, NoTraf, NoTfdt, NoSamples, BaseDataOffset, DataOffset, EmptySample,
+        SampleOutOfBounds, NoDuration, TimeOverflow,
+    }
+}
+
+pub fn script() -> String {
+    let mut log: Log<Here> = Log::empty();
+    units(&mut log);
+    messages(&mut log);
+    obus(&mut log);
+    clocks(&mut log);
+    edits(&mut log);
+    fragments(&mut log);
+    call!(log, annexb(&[0, 0, 1, 103]));
+    call!(log, av1(&[18, 0]));
+    call!(log, fmp4(&[1, 2]));
+    call!(log, times(&[1, 2]));
+    log.into_text()
+}
+
+fn units(log: &mut Log<Here>) {
+    let stream = [0, 0, 0, 1, 103, 1, 0, 0, 3, 1, 0, 0, 1, 101, 9];
+    call!(log, after_start_code(&stream));
+    call!(log, after_start_code(&[0, 0, 2]));
+    call!(log, after_start_code(&[0]));
+    log.gives("code");
+    if let Some(code) = call!(log, find_start_code(&[7, 0, 0, 1, 9])) {
+        call!(log, StartCode::at(log.object("code", code)));
+        call!(log, StartCode::len(log.object("code", code)));
+    }
+    call!(log, find_start_code(&[7, 0, 0]));
+    log.gives("unit");
+    if let Ok(Some(span)) = call!(log, next_unit(&stream, false)) {
+        call!(log, Span::start(log.object("unit", span)));
+        call!(log, Span::end(log.object("unit", span)));
+    }
+    call!(log, next_unit(&[0, 0, 1, 101], false));
+    log.gives("prefixed");
+    if let Ok(Some(span)) = call!(log, next_prefixed(&[0, 2, 101, 9, 0], 2)) {
+        call!(log, Span::start(log.object("prefixed", span)));
+        call!(log, Span::end(log.object("prefixed", span)));
+    }
+    call!(log, next_prefixed(&[0, 2, 101], 2));
+    call!(log, next_prefixed(&[1], 5));
+    call!(log, annexb_units(&stream, true));
+    call!(log, annexb_units(&stream, false));
+    call!(log, annexb_units(&[1, 2, 3, 4], true));
+    call!(log, prefixed_units(&[1, 9, 2, 8, 7, 3], 1));
+    call!(log, from_length_prefixed(&[0, 2, 101, 9], 2, Some(&[0, 0, 0, 1, 103][..])));
+    call!(log, from_length_prefixed(&[0, 3, 101, 9], 2, None));
+    call!(log, to_length_prefixed(&stream));
+    call!(log, to_length_prefixed(&[5]));
+    call!(log, is_config_record(&[1, 100, 0, 31]));
+    call!(log, is_config_record(&[0, 0, 0, 1]));
+
+    for it in [103, 66, 0] {
+        call!(log, Codec::of_parameter_set(it));
+    }
+    for it in [Codec::H264, Codec::H265] {
+        call!(log, Codec::unit_type(it, 101));
+        call!(log, Codec::is_slice(it, 5));
+        call!(log, Codec::is_slice(it, 33));
+        call!(log, Codec::delimiter(it));
+    }
+}
+
+fn messages(log: &mut Log<Here>) {
+    call!(log, rbsp(&[6, 5, 0, 0, 3, 1, 128], 1));
+    call!(log, rbsp(&[6], 2));
+    call!(log, rbsp_prefix(&[6, 5, 0, 0, 3, 1, 128], 1));
+    let messages = [5, 2, 8, 9, 255, 1, 1, 7, 128];
+    log.gives("message");
+    if let Some(it) = call!(log, next_sei(&messages)) {
+        call!(log, SeiMessage::kind(log.object("message", it)));
+        log.gives("payload");
+        let span = call!(log, SeiMessage::payload(log.object("message", it)));
+        call!(log, Span::start(log.object("payload", span)));
+        call!(log, Span::end(log.object("payload", span)));
+    }
+    call!(log, next_sei(&[128]));
+    call!(log, sei_messages(&messages));
+}
+
+fn obus(log: &mut Log<Here>) {
+    // A temporal delimiter, a sequence header and a frame.
+    let stream = [18, 0, 10, 3, 1, 2, 3, 50, 2, 16, 9];
+    call!(log, next_obu(&stream));
+    call!(log, next_obu(&[10, 3, 1]));
+    call!(log, next_obu(&[128, 0]));
+    call!(log, is_av1c(&[129, 0, 12, 0]));
+    call!(log, is_av1c(&stream));
+    log.gives("header");
+    if let Some(span) = call!(log, find_sequence_header(&stream)) {
+        call!(log, Span::start(log.object("header", span)));
+        call!(log, Span::end(log.object("header", span)));
+    }
+    call!(log, find_sequence_header(&[18, 0]));
+    call!(log, sequence_header(&stream));
+    log.gives("leading header");
+    call!(log, lead(&stream, 11));
+    call!(log, lead(&[18, 0], 2));
+    call!(log, lead(&[18, 0], 9));
+    call!(log, lead(&[128], 9));
+
+    log.gives("splitter");
+    let mut splitter = call!(log, Splitter::new());
+    log.gives("milliseconds");
+    let Some(scale) = call!(log, Timescale::new(1000)) else { return };
+    log.gives("first time");
+    let Some(first) = call!(log, Timestamp::new(20, log.object("milliseconds", scale))) else { return };
+    log.gives("second time");
+    let Some(second) = call!(log, Timestamp::new(40, log.object("milliseconds", scale))) else { return };
+    let to = log.object("splitter", &mut splitter);
+    call!(log, Splitter::push(to, &stream, log.object("first time", first)));
+    call!(log, Splitter::next(log.object("splitter", &mut splitter)));
+    let to = log.object("splitter", &mut splitter);
+    call!(log, Splitter::push(to, &[18, 0, 50, 2, 48, 7], log.object("second time", second)));
+    log.gives("unit of time");
+    if let Some(unit) = call!(log, Splitter::next(log.object("splitter", &mut splitter))) {
+        call!(log, TemporalUnit::bytes(log.object("unit of time", &unit)));
+        log.gives("first time");
+        call!(log, TemporalUnit::at(log.object("unit of time", &unit)));
+        call!(log, TemporalUnit::is_keyframe(log.object("unit of time", &unit)));
+    }
+    let to = log.object("splitter", &mut splitter);
+    call!(log, Splitter::flush(to, log.object("second time", second)));
+    log.gives("last unit");
+    if let Some(unit) = call!(log, Splitter::next(log.object("splitter", &mut splitter))) {
+        call!(log, TemporalUnit::bytes(log.object("last unit", &unit)));
+        call!(log, TemporalUnit::is_keyframe(log.object("last unit", &unit)));
+    }
+    let to = log.object("splitter", &mut splitter);
+    call!(log, Splitter::push(to, &[128, 0], log.object("second time", second)));
+    call!(log, Splitter::reset(log.object("splitter", &mut splitter)));
+    call!(log, Splitter::next(log.object("splitter", &mut splitter)));
+}
+
+fn clocks(log: &mut Log<Here>) {
+    call!(log, Timescale::new(0));
+    log.gives("video clock");
+    let Some(video) = call!(log, Timescale::new(90000)) else { return };
+    log.gives("audio clock");
+    let Some(audio) = call!(log, Timescale::new(48000)) else { return };
+    call!(log, Timescale::units(log.object("video clock", video)));
+    call!(log, Timestamp::new(18446744073709551615, log.object("video clock", video)));
+    log.gives("frame");
+    let Some(at) = call!(log, Timestamp::new(3000, log.object("video clock", video))) else { return };
+    call!(log, Timestamp::value(log.object("frame", at)));
+    log.gives("video clock");
+    call!(log, Timestamp::scale(log.object("frame", at)));
+    let it = log.object("frame", at);
+    call!(log, Timestamp::ticks(it, log.object("audio clock", audio)));
+    let it = log.object("frame", at);
+    call!(log, Timestamp::exact_ticks(it, log.object("audio clock", audio)));
+    log.gives("odd frame");
+    if let Some(odd) = call!(log, Timestamp::new(3001, log.object("video clock", video))) {
+        let it = log.object("odd frame", odd);
+        call!(log, Timestamp::exact_ticks(it, log.object("audio clock", audio)));
+    }
+    log.gives("offset");
+    let offset = call!(log, Offset::new(1000000));
+    let it = log.object("offset", offset);
+    log.gives("shifted");
+    if let Ok(shifted) = call!(log, Offset::shift(it, log.object("frame", at))) {
+        call!(log, Timestamp::value(log.object("shifted", shifted)));
+    }
+    log.gives("backwards");
+    let offset = call!(log, Offset::new(-1000000));
+    let it = log.object("backwards", offset);
+    call!(log, Offset::shift(it, log.object("frame", at)));
+}
+
+fn edits(log: &mut Log<Here>) {
+    log.gives("empty edit");
+    let empty = call!(log, EditEntry::new(100, None, true));
+    log.gives("media edit");
+    let media = call!(log, EditEntry::new(500, Some(1024), true));
+    let list = [empty, media];
+    let list = log.object("empty edit", &list);
+    let list = log.object("media edit", list);
+    log.gives("edit");
+    if let Ok(edit) = call!(log, Edit::new(list, 1000, 48000, Some(312))) {
+        call!(log, Edit::problem(log.object("edit", edit)));
+        call!(log, Edit::delay(log.object("edit", edit)));
+        call!(log, Edit::end(log.object("edit", edit)));
+        call!(log, Edit::present(log.object("edit", edit), 2000));
+        call!(log, Edit::present(log.object("edit", edit), 0));
+        call!(log, Edit::present(log.object("edit", edit), 18446744073709551615));
+        call!(log, Edit::decode(log.object("edit", edit), -5));
+        call!(log, Edit::decode(log.object("edit", edit), 9223372036854775807));
+    }
+    let list = [empty];
+    let list = log.object("empty edit", &list);
+    log.gives("edit of nothing");
+    if let Ok(edit) = call!(log, Edit::new(list, 1000, 48000, None)) {
+        call!(log, Edit::problem(log.object("edit of nothing", edit)));
+    }
+}
+
+fn fragments(log: &mut Log<Here>) {
+    let mut data = Vec::new();
+    data.extend_from_slice(&[0, 0, 0, 100, 109, 111, 111, 102]); // moof
+    data.extend_from_slice(&[0, 0, 0, 16, 109, 102, 104, 100, 0, 0, 0, 0, 0, 0, 0, 1]); // mfhd
+    data.extend_from_slice(&[0, 0, 0, 76, 116, 114, 97, 102]); // traf
+    data.extend_from_slice(&[0, 0, 0, 16, 116, 102, 104, 100, 0, 2, 0, 0, 0, 0, 0, 1]); // tfhd
+    data.extend_from_slice(&[0, 0, 0, 16, 116, 102, 100, 116, 0, 0, 0, 0, 0, 0, 0, 90]); // tfdt
+    // trun, with how long and how large each of the two samples is.
+    data.extend_from_slice(&[0, 0, 0, 36, 116, 114, 117, 110, 0, 0, 3, 1, 0, 0, 0, 2, 0, 0, 0, 108]);
+    data.extend_from_slice(&[0, 0, 0, 30, 0, 0, 0, 2, 0, 0, 0, 30, 0, 0, 0, 3]);
+    data.extend_from_slice(&[0, 0, 0, 13, 109, 100, 97, 116, 1, 2, 3, 4, 5]); // mdat
+
+    log.gives("box");
+    if let Ok(Some(it)) = call!(log, BoxHeader::read(&data)) {
+        call!(log, BoxHeader::kind(log.object("box", it)));
+        call!(log, BoxHeader::len(log.object("box", it)));
+        call!(log, BoxHeader::size(log.object("box", it)));
+    }
+    call!(log, BoxHeader::read(&[0, 0, 0, 4, 1, 1, 1, 1]));
+    call!(log, BoxHeader::read(&[0, 0]));
+
+    log.gives("movie clock");
+    let Some(scale) = call!(log, Timescale::new(90)) else { return };
+    log.gives("defaults");
+    let defaults = call!(log, Defaults::new(0, 0, 0));
+    let to = log.object("movie clock", scale);
+    log.gives("video");
+    let video = call!(log, Track::new(to, true, log.object("defaults", defaults)));
+    call!(log, fragment_frames(&data, None, log.object("video", video)));
+    log.gives("fragment");
+    if let Ok(fragment) = call!(log, Fragment::read(&data, None, log.object("video", video))) {
+        call!(log, Fragment::len(log.object("fragment", &fragment)));
+        call!(log, Fragment::sample(log.object("fragment", &fragment), 2));
+        log.gives("sample");
+        if let Some(sample) = call!(log, Fragment::sample(log.object("fragment", &fragment), 1)) {
+            log.gives("sample payload");
+            let span = call!(log, Sample::payload(log.object("sample", sample)));
+            call!(log, Span::start(log.object("sample payload", span)));
+            call!(log, Span::end(log.object("sample payload", span)));
+            log.gives("sample time");
+            let at = call!(log, Sample::at(log.object("sample", sample)));
+            call!(log, Timestamp::value(log.object("sample time", at)));
+            log.gives("sample duration");
+            if let Some(it) = call!(log, Sample::duration(log.object("sample", sample))) {
+                call!(log, Timestamp::value(log.object("sample duration", it)));
+            }
+            call!(log, Sample::is_keyframe(log.object("sample", sample)));
+        }
+    }
+    log.gives("shown");
+    if let Some(shown) = call!(log, Timestamp::new(7, log.object("movie clock", scale))) {
+        let shown = log.object("shown", Some(shown));
+        call!(log, fragment_frames(&data, shown, log.object("video", video)));
+    }
+    call!(log, fragment_frames(&[], None, log.object("video", video)));
+}

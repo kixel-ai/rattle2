@@ -1,0 +1,138 @@
+{"call":"after_start_code","args":["000000016701000003010000016509"],"result":{"Ok":"4"}}
+{"call":"after_start_code","args":["000002"],"result":{"Err":"InvalidStartCode"}}
+{"call":"after_start_code","args":["00"],"result":{"Ok":null}}
+{"call":"find_start_code","args":["0700000109"],"result":{"object":"code"}}
+{"call":"StartCode::at","args":[{"object":"code"}],"result":"1"}
+{"call":"StartCode::len","args":[{"object":"code"}],"result":"3"}
+{"call":"find_start_code","args":["070000"],"result":null}
+{"call":"next_unit","args":["000000016701000003010000016509",false],"result":{"Ok":{"object":"unit"}}}
+{"call":"Span::start","args":[{"object":"unit"}],"result":"4"}
+{"call":"Span::end","args":[{"object":"unit"}],"result":"10"}
+{"call":"next_unit","args":["00000165",false],"result":{"Ok":null}}
+{"call":"next_prefixed","args":["0002650900","2"],"result":{"Ok":{"object":"prefixed"}}}
+{"call":"Span::start","args":[{"object":"prefixed"}],"result":"2"}
+{"call":"Span::end","args":[{"object":"prefixed"}],"result":"4"}
+{"call":"next_prefixed","args":["000265","2"],"result":{"Err":"Truncated"}}
+{"call":"next_prefixed","args":["01","5"],"result":{"Err":"InvalidLengthSize"}}
+{"call":"annexb_units","args":["000000016701000003010000016509",true],"result":{"all":[{"start":"4","end":"10"},{"start":"13","end":"15"}],"error":null}}
+{"call":"annexb_units","args":["000000016701000003010000016509",false],"result":{"all":[{"start":"4","end":"10"}],"error":null}}
+{"call":"annexb_units","args":["01020304",true],"result":{"all":[],"error":"MissingStartCode"}}
+{"call":"prefixed_units","args":["010902080703","1"],"result":{"all":[{"start":"1","end":"2"},{"start":"3","end":"5"}],"error":"Truncated"}}
+{"call":"from_length_prefixed","args":["00026509","2","0000000167"],"result":{"Ok":"0000000167000000016509"}}
+{"call":"from_length_prefixed","args":["00036509","2",null],"result":{"Err":"Truncated"}}
+{"call":"to_length_prefixed","args":["000000016701000003010000016509"],"result":{"Ok":"00000006670100000301000000026509"}}
+{"call":"to_length_prefixed","args":["05"],"result":{"Ok":""}}
+{"call":"is_config_record","args":["0164001f"],"result":true}
+{"call":"is_config_record","args":["00000001"],"result":false}
+{"call":"Codec::of_parameter_set","args":[103],"result":"H264"}
+{"call":"Codec::of_parameter_set","args":[66],"result":"H265"}
+{"call":"Codec::of_parameter_set","args":[0],"result":null}
+{"call":"Codec::unit_type","args":["H264",101],"result":5}
+{"call":"Codec::is_slice","args":["H264",5],"result":true}
+{"call":"Codec::is_slice","args":["H264",33],"result":false}
+{"call":"Codec::delimiter","args":["H264"],"result":9}
+{"call":"Codec::unit_type","args":["H265",101],"result":50}
+{"call":"Codec::is_slice","args":["H265",5],"result":true}
+{"call":"Codec::is_slice","args":["H265",33],"result":false}
+{"call":"Codec::delimiter","args":["H265"],"result":35}
+{"call":"rbsp","args":["06050000030180","1"],"result":"0500000180"}
+{"call":"rbsp","args":["06","2"],"result":""}
+{"call":"rbsp_prefix","args":["06050000030180","1"],"result":"0500000180"}
+{"call":"next_sei","args":["05020809ff01010780"],"result":{"object":"message"}}
+{"call":"SeiMessage::kind","args":[{"object":"message"}],"result":5}
+{"call":"SeiMessage::payload","args":[{"object":"message"}],"result":{"object":"payload"}}
+{"call":"Span::start","args":[{"object":"payload"}],"result":"2"}
+{"call":"Span::end","args":[{"object":"payload"}],"result":"4"}
+{"call":"next_sei","args":["80"],"result":null}
+{"call":"sei_messages","args":["05020809ff01010780"],"result":[{"kind":5,"payload":{"start":"2","end":"4"}},{"kind":256,"payload":{"start":"7","end":"8"}}]}
+{"call":"next_obu","args":["12000a0301020332021009"],"result":{"Ok":"2"}}
+{"call":"next_obu","args":["0a0301"],"result":{"Ok":null}}
+{"call":"next_obu","args":["8000"],"result":{"Ok":"2"}}
+{"call":"is_av1c","args":["81000c00"],"result":true}
+{"call":"is_av1c","args":["12000a0301020332021009"],"result":false}
+{"call":"find_sequence_header","args":["12000a0301020332021009"],"result":{"object":"header"}}
+{"call":"Span::start","args":[{"object":"header"}],"result":"2"}
+{"call":"Span::end","args":[{"object":"header"}],"result":"7"}
+{"call":"find_sequence_header","args":["1200"],"result":null}
+{"call":"sequence_header","args":["12000a0301020332021009"],"result":{"start":"2","end":"7"}}
+{"call":"lead","args":["12000a0301020332021009","11"],"result":{"Carries":{"object":"leading header"}}}
+{"call":"lead","args":["1200","2"],"result":{"Lacks":"2"}}
+{"call":"lead","args":["1200","9"],"result":{"Short":"3"}}
+{"call":"lead","args":["80","9"],"result":"Unreadable"}
+{"call":"Splitter::new","args":[],"result":{"object":"splitter"}}
+{"call":"Timescale::new","args":["1000"],"result":{"object":"milliseconds"}}
+{"call":"Timestamp::new","args":["20",{"object":"milliseconds"}],"result":{"object":"first time"}}
+{"call":"Timestamp::new","args":["40",{"object":"milliseconds"}],"result":{"object":"second time"}}
+{"call":"Splitter::push","args":[{"object":"splitter"},"12000a0301020332021009",{"object":"first time"}],"result":{"Ok":null}}
+{"call":"Splitter::next","args":[{"object":"splitter"}],"result":null}
+{"call":"Splitter::push","args":[{"object":"splitter"},"120032023007",{"object":"second time"}],"result":{"Ok":null}}
+{"call":"Splitter::next","args":[{"object":"splitter"}],"result":{"object":"unit of time"}}
+{"call":"TemporalUnit::bytes","args":[{"object":"unit of time"}],"result":"12000a0301020332021009"}
+{"call":"TemporalUnit::at","args":[{"object":"unit of time"}],"result":{"object":"first time"}}
+{"call":"TemporalUnit::is_keyframe","args":[{"object":"unit of time"}],"result":true}
+{"call":"Splitter::flush","args":[{"object":"splitter"},{"object":"second time"}],"result":null}
+{"call":"Splitter::next","args":[{"object":"splitter"}],"result":{"object":"last unit"}}
+{"call":"TemporalUnit::bytes","args":[{"object":"last unit"}],"result":"120032023007"}
+{"call":"TemporalUnit::is_keyframe","args":[{"object":"last unit"}],"result":false}
+{"call":"Splitter::push","args":[{"object":"splitter"},"8000",{"object":"second time"}],"result":{"Err":"Header"}}
+{"call":"Splitter::reset","args":[{"object":"splitter"}],"result":null}
+{"call":"Splitter::next","args":[{"object":"splitter"}],"result":null}
+{"call":"Timescale::new","args":["0"],"result":null}
+{"call":"Timescale::new","args":["90000"],"result":{"object":"video clock"}}
+{"call":"Timescale::new","args":["48000"],"result":{"object":"audio clock"}}
+{"call":"Timescale::units","args":[{"object":"video clock"}],"result":"90000"}
+{"call":"Timestamp::new","args":["18446744073709551615",{"object":"video clock"}],"result":null}
+{"call":"Timestamp::new","args":["3000",{"object":"video clock"}],"result":{"object":"frame"}}
+{"call":"Timestamp::value","args":[{"object":"frame"}],"result":"3000"}
+{"call":"Timestamp::scale","args":[{"object":"frame"}],"result":{"object":"video clock"}}
+{"call":"Timestamp::ticks","args":[{"object":"frame"},{"object":"audio clock"}],"result":"1600"}
+{"call":"Timestamp::exact_ticks","args":[{"object":"frame"},{"object":"audio clock"}],"result":{"Ok":1600}}
+{"call":"Timestamp::new","args":["3001",{"object":"video clock"}],"result":{"object":"odd frame"}}
+{"call":"Timestamp::exact_ticks","args":[{"object":"odd frame"},{"object":"audio clock"}],"result":{"Err":"Inexact"}}
+{"call":"Offset::new","args":["1000000"],"result":{"object":"offset"}}
+{"call":"Offset::shift","args":[{"object":"offset"},{"object":"frame"}],"result":{"Ok":{"object":"shifted"}}}
+{"call":"Timestamp::value","args":[{"object":"shifted"}],"result":"93000"}
+{"call":"Offset::new","args":["-1000000"],"result":{"object":"backwards"}}
+{"call":"Offset::shift","args":[{"object":"backwards"},{"object":"frame"}],"result":{"Err":"Unmappable"}}
+{"call":"EditEntry::new","args":["100",null,true],"result":{"object":"empty edit"}}
+{"call":"EditEntry::new","args":["500","1024",true],"result":{"object":"media edit"}}
+{"call":"Edit::new","args":[[{"object":"empty edit"},{"object":"media edit"}],1000,48000,312],"result":{"Ok":{"object":"edit"}}}
+{"call":"Edit::problem","args":[{"object":"edit"}],"result":null}
+{"call":"Edit::delay","args":[{"object":"edit"}],"result":"4800"}
+{"call":"Edit::end","args":[{"object":"edit"}],"result":"25024"}
+{"call":"Edit::present","args":[{"object":"edit"},"2000"],"result":{"Ok":"6088"}}
+{"call":"Edit::present","args":[{"object":"edit"},"0"],"result":{"Ok":null}}
+{"call":"Edit::present","args":[{"object":"edit"},"18446744073709551615"],"result":{"Err":{}}}
+{"call":"Edit::decode","args":[{"object":"edit"},"-5"],"result":{"Ok":"4083"}}
+{"call":"Edit::decode","args":[{"object":"edit"},"9223372036854775807"],"result":{"Err":{}}}
+{"call":"Edit::new","args":[[{"object":"empty edit"}],1000,48000,null],"result":{"Ok":{"object":"edit of nothing"}}}
+{"call":"Edit::problem","args":[{"object":"edit of nothing"}],"result":"NoMedia"}
+{"call":"BoxHeader::read","args":["000000646d6f6f66000000106d66686400000000000000010000004c74726166000000107466686400020000000000010000001074666474000000000000005a000000247472756e00000301000000020000006c0000001e000000020000001e000000030000000d6d6461740102030405"],"result":{"Ok":{"object":"box"}}}
+{"call":"BoxHeader::kind","args":[{"object":"box"}],"result":1836019558}
+{"call":"BoxHeader::len","args":[{"object":"box"}],"result":"8"}
+{"call":"BoxHeader::size","args":[{"object":"box"}],"result":"92"}
+{"call":"BoxHeader::read","args":["0000000401010101"],"result":{"Err":"Malformed"}}
+{"call":"BoxHeader::read","args":["0000"],"result":{"Ok":null}}
+{"call":"Timescale::new","args":["90"],"result":{"object":"movie clock"}}
+{"call":"Defaults::new","args":[0,0,0],"result":{"object":"defaults"}}
+{"call":"Track::new","args":[{"object":"movie clock"},true,{"object":"defaults"}],"result":{"object":"video"}}
+{"call":"fragment_frames","args":["000000646d6f6f66000000106d66686400000000000000010000004c74726166000000107466686400020000000000010000001074666474000000000000005a000000247472756e00000301000000020000006c0000001e000000020000001e000000030000000d6d6461740102030405",null,{"object":"video"}],"result":{"Ok":[{"payload":{"start":"108","end":"110"},"at":"90","duration":"30","is_keyframe":true},{"payload":{"start":"110","end":"113"},"at":"120","duration":"30","is_keyframe":true}]}}
+{"call":"Fragment::read","args":["000000646d6f6f66000000106d66686400000000000000010000004c74726166000000107466686400020000000000010000001074666474000000000000005a000000247472756e00000301000000020000006c0000001e000000020000001e000000030000000d6d6461740102030405",null,{"object":"video"}],"result":{"Ok":{"object":"fragment"}}}
+{"call":"Fragment::len","args":[{"object":"fragment"}],"result":"2"}
+{"call":"Fragment::sample","args":[{"object":"fragment"},"2"],"result":null}
+{"call":"Fragment::sample","args":[{"object":"fragment"},"1"],"result":{"object":"sample"}}
+{"call":"Sample::payload","args":[{"object":"sample"}],"result":{"object":"sample payload"}}
+{"call":"Span::start","args":[{"object":"sample payload"}],"result":"110"}
+{"call":"Span::end","args":[{"object":"sample payload"}],"result":"113"}
+{"call":"Sample::at","args":[{"object":"sample"}],"result":{"object":"sample time"}}
+{"call":"Timestamp::value","args":[{"object":"sample time"}],"result":"120"}
+{"call":"Sample::duration","args":[{"object":"sample"}],"result":{"object":"sample duration"}}
+{"call":"Timestamp::value","args":[{"object":"sample duration"}],"result":"30"}
+{"call":"Sample::is_keyframe","args":[{"object":"sample"}],"result":true}
+{"call":"Timestamp::new","args":["7",{"object":"movie clock"}],"result":{"object":"shown"}}
+{"call":"fragment_frames","args":["000000646d6f6f66000000106d66686400000000000000010000004c74726166000000107466686400020000000000010000001074666474000000000000005a000000247472756e00000301000000020000006c0000001e000000020000001e000000030000000d6d6461740102030405",{"object":"shown"},{"object":"video"}],"result":{"Ok":[{"payload":{"start":"108","end":"110"},"at":"7","duration":"30","is_keyframe":true},{"payload":{"start":"110","end":"113"},"at":"37","duration":"30","is_keyframe":true}]}}
+{"call":"fragment_frames","args":["",null,{"object":"video"}],"result":{"Err":"NoMoof"}}
+{"call":"annexb","args":["00000167"],"result":"010107000933002300000900000000000000000000000000000000000000000000000000000303030000000000000000000100000000000000670100000000000000670000000000000000"}
+{"call":"av1","args":["1200"],"result":"000902000000000000000000000000000000000000000000000000"}
+{"call":"fmp4","args":["0102"],"result":"0004"}
+{"call":"times","args":["0102"],"result":"01000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000001000000000000000000000000000000000100000000000000000000000000000000"}

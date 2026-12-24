@@ -1,0 +1,22 @@
+{"call":"satd4x4","args":["09c81f045aff00ff005a0c0d0e0f5a00804020","5","080706050403020100ff00ff64656667","4"],"result":2864}
+{"call":"scalar_satd4x4","args":["09c81f045aff00ff005a0c0d0e0f5a00804020","5","080706050403020100ff00ff64656667","4"],"result":2864}
+{"call":"satd4x4","args":["09c81f045aff00ff005a0c0d0e0f5a00804020","6","080706050403020100ff00ff64656667","4"],"result":null}
+{"call":"scalar_satd4x4","args":["09c81f045aff00ff005a0c0d0e0f5a00804020","5","080706050403020100ff00ff64656667","5"],"result":null}
+{"call":"forward4x4","args":["09c81f045aff00ff005a0c0d0e0f5a00804020","6","080706050403020100ff00ff64656667","4"],"result":null}
+{"call":"scalar_forward4x4","args":["09c81f045aff00ff005a0c0d0e0f5a00804020","6","080706050403020100ff00ff64656667","4"],"result":null}
+{"call":"forward4x4","args":["09c81f045aff00ff005a0c0d0e0f5a00804020","5","080706050403020100ff00ff64656667","4"],"result":{"object":"coefficients"}}
+{"call":"Coefficients::raster","args":[{"object":"coefficients"}],"result":[80,675,-378,1035,1756,330,-116,-350,-8,-317,-378,-2021,-1512,165,-58,-175]}
+{"call":"quant4x4","args":[{"object":"coefficients"},0,false],"result":{"object":"levels"}}
+{"call":"Levels::scan","args":[{"object":"levels"}],"result":[32,166,432,-3,53,-151,255,-28,-78,-372,26,-151,-56,-497,-14,-28]}
+{"call":"Levels::nonzero","args":[{"object":"levels"}],"result":16}
+{"call":"quant4x4","args":[{"object":"coefficients"},28,true],"result":{"object":"levels"}}
+{"call":"Levels::scan","args":[{"object":"levels"}],"result":[7,17,0,2,-6,10,-1,-3,-15,1,-6,-2,-20,0,-1,0]}
+{"call":"Levels::nonzero","args":[{"object":"levels"}],"result":13}
+{"call":"quant4x4","args":[{"object":"coefficients"},51,false],"result":{"object":"levels"}}
+{"call":"Levels::scan","args":[{"object":"levels"}],"result":[0,0,1,0,0,0,1,0,0,-1,0,0,0,-1,0,0]}
+{"call":"Levels::nonzero","args":[{"object":"levels"}],"result":4}
+{"call":"scalar_forward4x4","args":["09c81f045aff00ff005a0c0d0e0f5a00804020","5","080706050403020100ff00ff64656667","4"],"result":{"object":"scalar coefficients"}}
+{"call":"Coefficients::raster","args":[{"object":"scalar coefficients"}],"result":[80,675,-378,1035,1756,330,-116,-350,-8,-317,-378,-2021,-1512,165,-58,-175]}
+{"call":"scalar_quant4x4","args":[{"object":"scalar coefficients"},28,true],"result":{"object":"scalar levels"}}
+{"call":"Levels::scan","args":[{"object":"scalar levels"}],"result":[7,17,0,2,-6,10,-1,-3,-15,1,-6,-2,-20,0,-1,0]}
+{"call":"Levels::nonzero","args":[{"object":"scalar levels"}],"result":13}

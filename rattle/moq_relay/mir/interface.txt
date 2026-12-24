@@ -1,4 +1,3 @@
-crate moq_relay "x86_64-linux"
 public_type moq_relay::export::Old {
     doc The relay that is replaced.
     derive "Drop"
@@ -155,8 +154,8 @@ public_fn moq_relay::link_cases {
 }
 crate kio
 crate rangemap
-crate moq_drain "x86_64-linux"
-crate moq_handoff "x86_64-linux"
+crate moq_drain
+crate moq_handoff
 public_type moq_handoff::giver::Successor {
     doc Where the relay that replaces this one is.
     derive "Debug"
@@ -204,4 +203,4 @@ public_type moq_handoff::giver::Act {
     implements "PartialEq"
     implements "Eq"
 }
-crate moq_rotate "x86_64-linux"
+crate moq_rotate

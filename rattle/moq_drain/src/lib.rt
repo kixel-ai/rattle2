@@ -3,7 +3,6 @@
 //! Sockets, GOAWAYs on the wire, tasks and clocks stay in Rust, which carries out each [`Step`](drain::Step).
 
 #![total]
-#![targets("x86_64-linux")]
 
 pub mod drain;
 pub mod table;

@@ -4,7 +4,6 @@
 //! runs with the real relay too. Only a program has the MIR that `mir2rs` translates to `generated/moq_relay`.
 
 #![total]
-#![targets("x86_64-linux")]
 
 mod drains;
 pub mod export;

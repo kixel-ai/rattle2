@@ -4,7 +4,6 @@
 //! a socket. Nothing here knows that an `S` can be dropped or copied, so the compiler already refuses code that loses one.
 
 #![total]
-#![targets("x86_64-linux")]
 
 pub mod giver;
 pub mod taker;

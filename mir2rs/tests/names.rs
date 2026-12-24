@@ -289,3 +289,17 @@ fn a_function_of_another_crate() {
     let error = export("clause \"requires\"\n").expect_err("a condition");
     assert!(error.contains("can't export d::g: "), "{error}");
 }
+
+/// The program has a body for it, which may only be a model of what C does.
+#[test]
+fn a_function_that_is_only_declared() {
+    let (interface, mir) = other("m::T", "d::m::T", "");
+    export(&interface, &mir, "").expect("without one");
+    let interface = interface + "public_import c::raw::g {\nsource pub safe fn g();\n}\n";
+    refuses(
+        &interface,
+        &mir,
+        "",
+        "no translation for c::raw::g, which its crate only declares",
+    );
+}

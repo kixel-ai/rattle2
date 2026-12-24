@@ -1,0 +1,96 @@
+//! What `c_abi` calls in C, and the types that cross to C. No crate can both call one of these functions and have a type that is in
+//! its signature: the body comes from a crate that is linked before the caller, and needs the type. So this is a crate of its own.
+
+#![targets("x86_64-linux")]
+#![total]
+#![never_panics]
+
+ghost { from native.List use get_elem? };
+
+use core::marker::PhantomData;
+
+/// 16 bytes with a float that shares its word with a number.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Sample {
+    pub time: u64,
+    pub level: f32,
+    pub channel: u16,
+}
+
+/// Only floats, which most platforms pass as such.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Point {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// 24 bytes, so an address on every platform.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Span {
+    pub start: u64,
+    pub end: u64,
+    pub side: Side,
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy)]
+pub enum Side {
+    Left,
+    Right,
+}
+
+/// A function of C's that takes a [`Context`]. Nothing here can look into either.
+pub struct Function {
+    set: (),
+}
+
+/// What a function of C's wants to get. It stays C's, which alone knows what is in it and frees it.
+pub struct Context {
+    set: (),
+}
+
+/// A function of C's with its context, which C lends for `'a`: nothing here can keep it for longer, or give it to another function.
+#[repr(C)]
+#[derive(Drop)]
+pub struct Visit<'a> {
+    function: *const Function,
+    context: *mut Context,
+    lent: PhantomData<&'a mut Context>,
+}
+
+unsafe extern "Rattle" {
+    /// Calls the function with its context, unless it is null. No proof covers what that does.
+    pub safe fn call(visit: &mut Visit<'_>);
+
+    pub safe fn is_odd(small: i8) -> bool;
+
+    pub safe fn first(values: &[u32]) -> u32
+        requires { 0 < length values.now }
+        ensures { get_elem? values.now 0 ≡ Some result };
+
+    pub safe fn later(sample: Sample, by: u64) -> Sample
+        requires { sample.time + by < 2 ^ 64 }
+        ensures { result.time ≡ sample.time + by };
+
+    pub safe fn swapped(point: Point) -> Point
+        ensures { (result.x ≡ point.y) × (result.y ≡ point.x) };
+
+    pub safe fn shifted(by: u64, span: Span) -> Span
+        requires { (span.start + by < 2 ^ 64) × (span.end + by < 2 ^ 64) }
+        ensures { (result.start ≡ span.start + by) × (result.end ≡ span.end + by) };
+}
+
+/// For the program that has Rattle's interpreter run these functions, where no C is.
+pub mod model {
+    use super::Visit;
+    use core::marker::PhantomData;
+
+    pub unsafe fn visit() -> Visit<'static>
+        requires { ⊤ }
+    {
+        Visit { function: std::ptr::null(), context: std::ptr::null_mut(), lent: PhantomData }
+    }
+}

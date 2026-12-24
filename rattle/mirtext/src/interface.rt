@@ -10,13 +10,16 @@
 //! refused later.
 //!
 //! A function that always ends has the line `total`. One with a `total_if` ends only under its condition, so that has none.
+//!
+//! Each function that one of our crates only declares, in an `unsafe extern "Rattle"`, is a `public_import`, whether or not it is
+//! public. That has its source too, which is what a proof took as given of it.
 
 use crate::checked::{Checked, Crates, last};
 use crate::docs;
 use crate::written::{self, Written};
 use std::fs;
 use syntax::{
-    Expr, ExprKind, FieldKind, Fields, File, Function, Generic, GenericKind, Impl, Item, ItemKind, List, Literal, Parameter, Pattern, PatternKind,
+    Expr, ExprKind, FieldKind, Fields, File, Function, Generic, GenericKind, Impl, Item, ItemKind, List, Literal, LiteralToken, Parameter, Pattern, PatternKind,
     Polarity, Type, Visibility,
 };
 
@@ -162,6 +165,8 @@ impl Printer {
             before = docs::end(item.span());
             let is_public_module = is_public;
             let is_library = self.only.is_some();
+            // Each file is read once for these.
+            let prints_imports = !is_library || self.functions.is_some();
             let is_public = is_public && is_pub(item);
             let is_type = |name: &str| match is_library {
                 true => is_pub(item) && self.functions.is_none() && self.wanted.contains(&format!("{module}::{name}")),
@@ -185,7 +190,7 @@ impl Printer {
                 }
                 ItemKind::Struct(it) if is_type(it.name().as_str()) => {
                     let lines = docs::before(text, from, docs::start(it.name().span()), item.attributes())?;
-                    self.type_head(module, item, it.name().as_str(), it.generics(), it.predicates().is_empty(), lines)?;
+                    self.type_head(module, item, it.name().as_str(), it.generics(), it.predicates().is_empty(), lines, text)?;
                     let fields = match it.fields() {
                         Fields::Unit => None,
                         Fields::Named(fields) | Fields::Tuple(fields) => Some(fields),
@@ -198,7 +203,7 @@ impl Printer {
                 }
                 ItemKind::Enum(it) if is_type(it.name().as_str()) => {
                     let lines = docs::before(text, from, docs::start(it.name().span()), item.attributes())?;
-                    self.type_head(module, item, it.name().as_str(), it.generics(), it.predicates().is_empty(), lines)?;
+                    self.type_head(module, item, it.name().as_str(), it.generics(), it.predicates().is_empty(), lines, text)?;
                     self.line("    enum");
                     let mut index = 0;
                     let mut before = docs::end(it.name().span());
@@ -223,6 +228,7 @@ impl Printer {
                     self.type_end(module, it.name().as_str());
                 }
                 ItemKind::Impl(it) => self.implementation(module, it, is_public_module, text)?,
+                ItemKind::Extern { abi, items } if prints_imports && is_rattle(abi) => self.imports(module, item, items, text)?,
                 ItemKind::Module { name, items } => {
                     let start = docs::end(name.span());
                     let name = name.as_str();
@@ -260,6 +266,44 @@ impl Printer {
         };
         let texts = self.texts(it, found);
         self.signature(item, it, types, &texts)
+    }
+
+    /// The functions that a crate declares and doesn't define.
+    fn imports(&mut self, module: &str, block: Item<'_>, items: List<'_, Item<'_>>, text: &str) -> Result<(), String> {
+        let mut at = 0;
+        while let Some(item) = items.get(at) {
+            at += 1;
+            let ItemKind::Function(it) = item.kind() else { continue };
+            let path = format!("{module}::{}", it.name().as_str());
+            self.line(&format!("public_import {path} {{"));
+            // A block's attributes are its functions' too.
+            let mut index = 0;
+            while let Some(attribute) = block.attributes().get(index) {
+                index += 1;
+                self.source(text, attribute.span(), None);
+            }
+            self.source(text, item.span(), item.attributes().get(0).map(|it| it.span()));
+            // The compiler has the declaration by the name that a definition gets.
+            let found = self.checked().find(&format!("{module}::extern-{}", it.name().as_str()));
+            let types = match found {
+                Some(found) => Some(self.crates.types_of(found)?),
+                None => return Err(format!("the compiler's interface has no {path}, which is declared")),
+            };
+            let texts = self.texts(it, found);
+            self.signature(item, it, types, &texts)?;
+        }
+        Ok(())
+    }
+
+    /// The source of something, with its first attribute if it has one, as far to the left as its first line.
+    fn source(&mut self, text: &str, whole: base::Span, first: Option<base::Span>) {
+        let start = first.map_or(docs::start(whole), |it| docs::start(it).min(docs::start(whole)));
+        let line = text[..start].rfind('\n').map_or(0, |it| it + 1);
+        let indent = &text[line..start];
+        for it in text[start..docs::end(whole)].lines() {
+            let line = format!("    source {}", it.strip_prefix(indent).unwrap_or(it));
+            self.line(line.trim_end());
+        }
     }
 
     /// The types that a function's source has, of its result and then of each parameter, if they are written there.
@@ -382,6 +426,7 @@ impl Printer {
         generics: List<'_, Generic<'_>>,
         has_no_bounds: bool,
         lines: Vec<String>,
+        text: &str,
     ) -> Result<(), String> {
         self.line(&format!("public_type {module}::{name} {{"));
         self.docs(&lines);
@@ -397,6 +442,15 @@ impl Printer {
                 while let Some(it) = attribute.arguments().get(at) {
                     at += 1;
                     self.line(&format!("    derive \"{}\"", expression(it)?));
+                }
+            }
+            if attribute.name().as_str() == "repr" {
+                let mut at = 0;
+                while let Some(it) = attribute.arguments().get(at) {
+                    at += 1;
+                    let span = it.span();
+                    let written = format!("{}", &text[docs::start(span)..docs::end(span)]);
+                    self.line(&format!("    repr {}", quoted(&written)?));
                 }
             }
         }
@@ -596,6 +650,11 @@ fn expression(it: Expr<'_>) -> Result<String, String> {
         ExprKind::Path(path) => Ok(String::from(path.written().as_str())),
         _ => Err(String::from("no translation for an attribute whose argument is neither a name nor a string")),
     }
+}
+
+/// Whether an `extern` block is for functions of Rattle's own.
+fn is_rattle(abi: LiteralToken<'_>) -> bool {
+    matches!(abi.value(), Ok(Literal::String(it)) if format!("{it}") == "Rattle")
 }
 
 fn has(item: Item<'_>, name: &str) -> bool {

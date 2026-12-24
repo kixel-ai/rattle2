@@ -1,0 +1,76 @@
+//! Functions for C to call, which call others in C, to test how `mir2llvm` crosses that boundary. Each is there for a way in which
+//! some platform passes a value, and each value goes on to C, so a C program sees every field again.
+//!
+//! What C calls is a plain function with a `requires`, which holds all that C has to keep. What this calls in C is only declared, in
+//! `c_abi_raw`, so a proof of this crate holds for any code that keeps those contracts. `c_abi_models` shows that they can be kept.
+
+#![targets("x86_64-linux")]
+#![total]
+#![never_panics]
+
+use c_abi_raw::{self as raw, Point, Sample, Side, Span, Visit};
+
+/// Numbers that are smaller than a register, which some platforms extend.
+pub unsafe fn picked(is_small: bool, small: i8, short: u16) -> i32
+    requires { short < 2 ^ 15 }
+{
+    if is_small || raw::is_odd(small) { small as i32 } else { short as i32 }
+}
+
+pub unsafe fn loudest(left: f32, right: f32) -> f32
+    requires { ⊤ }
+{
+    if left < right { right } else { left }
+}
+
+/// A null address is a `None`.
+pub unsafe fn peeked(value: Option<&u32>, otherwise: u32) -> u32
+    requires { ⊤ }
+{
+    match value {
+        Some(it) => *it,
+        None => otherwise,
+    }
+}
+
+/// Goes through the callback once, and then through a slice in C.
+pub unsafe fn nth(values: &[u32], index: usize, mut visit: Visit<'_>) -> u32
+    requires { index < length values.now }
+{
+    raw::call(&mut visit);
+    raw::first(&values[index..])
+}
+
+pub unsafe fn retimed(sample: Sample, by: u64) -> Sample
+    requires { sample.time + by < 2 ^ 64 }
+    ensures { result.time ≡ sample.time + by }
+{
+    raw::later(sample, by)
+}
+
+pub unsafe fn turned(point: Point) -> Point
+    requires { ⊤ }
+    ensures { (result.x ≡ point.y) × (result.y ≡ point.x) }
+{
+    raw::swapped(point)
+}
+
+pub unsafe fn moved(span: Span, by: u64) -> Span
+    requires { (span.start + by < 2 ^ 64) × (span.end + by < 2 ^ 64) }
+    ensures { (result.start ≡ span.start + by) × (result.end ≡ span.end + by) }
+{
+    raw::shifted(by, span)
+}
+
+/// Each value after the first few is in memory, where C also puts it.
+pub unsafe fn crowded(a: u64, b: u64, c: u64, d: u64, mut visit: Visit<'_>, sample: Sample, side: Side, last: u8) -> Sample
+    requires { sample.time < 2 ^ 63 }
+{
+    raw::call(&mut visit);
+    let mixed = a ^ b.rotate_left(1) ^ c.rotate_left(2) ^ d.rotate_left(3) ^ last as u64;
+    let sample = raw::later(sample, mixed >> 1);
+    match side {
+        Side::Left => sample,
+        Side::Right => Sample { channel: sample.channel ^ last as u16, ..sample },
+    }
+}

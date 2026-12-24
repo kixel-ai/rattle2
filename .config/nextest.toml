@@ -1,4 +1,8 @@
-# What `cargo miri nextest` runs, for mir2rs/tests/miri.sh.
+# What `cargo miri nextest` runs, for mir2rs/tests/gate.py and `just miri`.
 [profile.default-miri]
 # The other tests of `mir2rs` start programs, which Miri can't.
 default-filter = "not package(mir2rs) or kind(lib)"
+
+# gate.py reads there which crates passed.
+[profile.default-miri.junit]
+path = "junit.xml"

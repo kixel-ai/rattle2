@@ -28,68 +28,68 @@ impl State {
         instr: Instr,
         signatures: &[Signature],
         locals: &[Val],
-        gives: Option<Val>,
+        gives: &[Val],
     ) -> Result<(), Invalid>
         ensures {
-            specs.Does result (specs.Step record { signatures = signatures.now; locals = locals.now; result = gives } instr)
+            specs.Does result (specs.Step record { signatures = signatures.now; locals = locals.now; results = gives.now } instr)
               self.old self.new
         }
     {
         match instr {
-            Instr::Unreachable => self.jump(None),
+            Instr::Unreachable => self.jump(&[]),
             Instr::Block | Instr::Loop => self.enter(false),
             Instr::If => self.enter(true),
             Instr::Else => self.otherwise(),
             Instr::End => self.end(),
             Instr::Branch(depth) => {
                 self.reach(depth)?;
-                self.jump(None)
+                self.jump(&[])
             }
             Instr::BranchIf(depth) => {
                 self.reach(depth)?;
-                self.apply(&[Val::I32], None)
+                self.apply(&[Val::I32], &[])
             }
             Instr::Return => self.jump(gives),
             Instr::Call(function) => {
                 let it = signatures.get(function as usize).ok_or(Invalid)?;
-                self.apply(&it.params, it.result)
+                self.apply(&it.params, &it.results)
             }
             Instr::Drop => {
                 let val = *self.stack.last().ok_or(Invalid)?;
-                self.apply(&[val], None)
+                self.apply(&[val], &[])
             }
             Instr::LocalGet(local) => {
                 let val = *locals.get(local as usize).ok_or(Invalid)?;
-                self.apply(&[], Some(val))
+                self.apply(&[], &[val])
             }
             Instr::LocalSet(local) => {
                 let val = *locals.get(local as usize).ok_or(Invalid)?;
-                self.apply(&[val], None)
+                self.apply(&[val], &[])
             }
-            Instr::GlobalGet => self.apply(&[], Some(Val::I32)),
-            Instr::GlobalSet => self.apply(&[Val::I32], None),
+            Instr::GlobalGet => self.apply(&[], &[Val::I32]),
+            Instr::GlobalSet => self.apply(&[Val::I32], &[]),
             Instr::Load(opcode, _) => {
                 let val = load(opcode).ok_or(Invalid)?;
-                self.apply(&[Val::I32], Some(val))
+                self.apply(&[Val::I32], &[val])
             }
             Instr::Store(opcode, _) => {
                 let val = store(opcode).ok_or(Invalid)?;
-                self.apply(&[Val::I32, val], None)
+                self.apply(&[Val::I32, val], &[])
             }
-            Instr::ConstI32(_) => self.apply(&[], Some(Val::I32)),
-            Instr::ConstI64(_) => self.apply(&[], Some(Val::I64)),
-            Instr::ConstF32(_) => self.apply(&[], Some(Val::F32)),
-            Instr::ConstF64(_) => self.apply(&[], Some(Val::F64)),
+            Instr::ConstI32(_) => self.apply(&[], &[Val::I32]),
+            Instr::ConstI64(_) => self.apply(&[], &[Val::I64]),
+            Instr::ConstF32(_) => self.apply(&[], &[Val::F32]),
+            Instr::ConstF64(_) => self.apply(&[], &[Val::F64]),
             Instr::Numeric(opcode) => {
                 let it = numeric(opcode).ok_or(Invalid)?;
-                if it.is_binary { self.apply(&[it.from, it.from], Some(it.to)) } else { self.apply(&[it.from], Some(it.to)) }
+                if it.is_binary { self.apply(&[it.from, it.from], &[it.to]) } else { self.apply(&[it.from], &[it.to]) }
             }
         }
     }
 
     /// Takes the operands off the stack, if they are on top of it, and puts the result there.
-    fn apply(&mut self, params: &[Val], gives: Option<Val>) -> Result<(), Invalid>
-        ensures { specs.Does result (specs.Applies params.now (specs.list gives)) self.old self.new }
+    fn apply(&mut self, params: &[Val], gives: &[Val]) -> Result<(), Invalid>
+        ensures { specs.Does result (specs.Applies params.now gives.now) self.old self.new }
     {
         if self.is_dead || self.stack.len() < params.len() {
             return Err(Invalid);
@@ -99,9 +99,7 @@ impl State {
             return Err(Invalid);
         }
         self.stack.truncate(base);
-        if let Some(val) = gives {
-            self.stack.push(val);
-        }
+        self.stack.extend_from_copies(gives);
         Ok(())
     }
 
@@ -113,7 +111,7 @@ impl State {
         if self.stack.len() != condition.len() {
             return Err(Invalid);
         }
-        self.apply(condition, None)?;
+        self.apply(condition, &[])?;
         self.nesting.push(is_if);
         Ok(())
     }
@@ -147,14 +145,11 @@ impl State {
         if (depth as usize) < self.nesting.len() { Ok(()) } else { Err(Invalid) }
     }
 
-    /// Takes an operand. What follows doesn't run until the construct ends.
-    fn jump(&mut self, param: Option<Val>) -> Result<(), Invalid>
-        ensures { specs.Does result (specs.Jumps (specs.list param)) self.old self.new }
+    /// Takes the operands. What follows doesn't run until the construct ends.
+    fn jump(&mut self, params: &[Val]) -> Result<(), Invalid>
+        ensures { specs.Does result (specs.Jumps params.now) self.old self.new }
     {
-        match param {
-            Some(val) => self.apply(&[val], None)?,
-            None => self.apply(&[], None)?,
-        }
+        self.apply(params, &[])?;
         self.stack = Vec::new();
         self.is_dead = true;
         Ok(())

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""random_modules.py [COUNT] [SEED]
+"""random_modules.py [COUNT] [SEED], or random_modules.py --planted
 
 Compares `specs/Run.antt` with wasmtime and V8. It makes random modules that are valid and always end, runs each in both
 engines, and has AnTT compute the same from the definition: that this code has the bytes that the engines got, and that it
-gives what they gave, or traps where they did."""
+gives what they gave, or traps where they did. With --planted, it checks that this notices wrong definitions."""
 
 import json
 import random
@@ -43,8 +43,10 @@ UNARY = [(0x45, "i32", "i32"), (0xA7, "i64", "i32"), (0xAC, "i32", "i64"), (0xAD
 LOADS = {0x28: ("i32", 4), 0x29: ("i64", 8), 0x2A: ("f32", 4), 0x2B: ("f64", 8), 0x2C: ("i32", 1), 0x2D: ("i32", 1), 0x2E: ("i32", 2), 0x2F: ("i32", 2)}
 STORES = {0x36: ("i32", 4), 0x37: ("i64", 8), 0x38: ("f32", 4), 0x39: ("f64", 8), 0x3A: ("i32", 1), 0x3B: ("i32", 2)}
 ALIGN = {1: 0, 2: 1, 4: 2, 8: 3}
-# The words that both sides read afterwards.
+# The words that code mostly accesses, and those where a function leaves its variables.
 WINDOWS = [0, 8, 16, 24, PAGE - 16, PAGE - 8]
+LEFT = [64 + 8 * it for it in range(16)]
+SEEN = [*WINDOWS, *LEFT]
 
 
 def unsigned(n):
@@ -89,8 +91,9 @@ def interesting(source, kind):
 class Function:
     """Makes the code of a function, as pairs of what AnTT and an engine read."""
 
-    def __init__(self, source, params, result, callees):
-        self.source, self.params, self.result, self.callees = source, params, result, callees
+    def __init__(self, source, params, results, callees, is_called=True):
+        self.source, self.params, self.results, self.callees = source, params, results, callees
+        self.is_called = is_called
         self.locals = [*params, *(source.choice(["i32", "i64", "f32", "f64"]) for _ in range(source.randrange(2, 6)))]
         self.used = set()
         self.code = self.body()
@@ -106,8 +109,8 @@ class Function:
 
     def plain(self, name, *words, bytes):
         self.used.add(bytes[0])
-        term = name if not words else f"({name} {' '.join(words)})"
-        return [(f"plain {term}", bytes)]
+        term = name if not words else f"{name} {' '.join(words)}"
+        return [(term, bytes)]
 
     def get(self, index):
         return self.plain("LocalGet", str(index), bytes=[0x20, *unsigned(index)])
@@ -127,21 +130,21 @@ class Function:
 
     def nested(self, name, *bodies):
         """A construct, whose bytes each engine reads flat."""
-        opening = {"block": 0x02, "loop": 0x03, "if_else": 0x04}[name]
+        opening = {"InBlock": 0x02, "InLoop": 0x03, "InIf": 0x04}[name]
         self.used.add(opening)
         parts = [[opening, 0x40]]
         for index, body in enumerate(bodies):
             parts += [[0x05]] * (index > 0) + [[it for _, bytes in body for it in bytes]]
-        return [(f"{name} {' '.join(sequence(it) for it in bodies)}", [it for part in [*parts, [0x0B]] for it in part])]
+        return [(nested(name, *bodies), [it for part in [*parts, [0x0B]] for it in part])]
 
     def address(self, count, depth):
         """Mostly inside of the windows, and sometimes past the end of memory. Gives the offset too."""
         window = self.source.choice(WINDOWS)
         at = window + self.source.randrange(0, 9 - count)
-        if self.source.randrange(12) == 0:
+        if self.source.randrange(30) == 0:
             at = PAGE - self.source.randrange(0, count + 1)
         offset = self.source.randrange(0, at + 1) if self.source.randrange(2) else 0
-        if self.source.randrange(40) == 0:
+        if self.source.randrange(100) == 0:
             offset = 0xFFFFFFFF - self.source.randrange(3)
         return self.const("i32", at - offset if offset <= at else at), offset
 
@@ -160,19 +163,22 @@ class Function:
             return address + self.plain("Load", str(opcode), str(offset), bytes=[opcode, ALIGN[count], *unsigned(offset)])
         if choice == 3 and kind == "i32":
             return self.plain("GlobalGet", bytes=[0x23, 0x00])
-        if choice == 4 and (callees := [index for index, it in enumerate(self.callees) if it.result == kind]):
+        if choice == 4 and (callees := [index for index, it in enumerate(self.callees) if it.results == [kind]]):
             return self.call(source.choice(callees), depth)
         if choice == 5 and (rows := [it for it in UNARY if it[2] == kind]):
             opcode, takes, _ = source.choice(rows)
             return self.value(takes, depth - 1) + self.numeric(opcode)
         opcode, takes, gives = source.choice([it for it in BINARY if it[2] == kind])
-        code = self.value(takes, depth - 1) + self.value(takes, depth - 1) + self.numeric(opcode)
+        left = self.value(takes, depth - 1)
+        # Comparisons differ most where both are equal.
+        right = left if source.randrange(6) == 0 else self.value(takes, depth - 1)
+        code = left + right + self.numeric(opcode)
         if gives[0] == "f":
             # Which NaN it is differs from engine to engine, so this makes them one.
             local = self.add(gives)
             differs = {"f32": 0x5C, "f64": 0x62}[gives]
             code += self.set(local) + self.get(local) + self.get(local) + self.numeric(differs)
-            code += self.nested("if_else", self.const(gives, NAN[gives]) + self.set(local), []) + self.get(local)
+            code += self.nested("InIf", self.const(gives, NAN[gives]) + self.set(local), []) + self.get(local)
         return code
 
     def call(self, index, depth):
@@ -182,7 +188,7 @@ class Function:
     def statement(self, depth, labels):
         """`labels` has whether each construct that this is in, from the innermost out, may be jumped to."""
         source = self.source
-        choice = source.randrange(12) if depth > 0 else source.randrange(6)
+        choice = source.randrange(16) if depth > 0 else source.randrange(6)
         targets = [index for index, may in enumerate(labels) if may]
         if choice < 3:
             # It leaves the counters of the loops around it alone.
@@ -198,19 +204,23 @@ class Function:
                 return self.value("i32", 1) + self.plain("GlobalSet", bytes=[0x24, 0x00])
             return self.value(source.choice(list(WIDTH)), 1) + self.plain("Drop", bytes=[0x1A])
         if choice == 6:
-            return self.nested("block", self.statements(depth - 1, [True, *labels]))
-        if choice == 7:
+            return self.nested("InBlock", self.statements(depth - 1, [True, *labels]))
+        if choice in (7, 14, 15):
             return self.loop(depth, labels)
         if choice < 10:
             condition = self.value("i32", 2)
             sides = [self.statements(depth - 1, [True, *labels]) for _ in range(2)]
-            return condition + self.nested("if_else", *sides)
-        if choice == 10 and targets:
+            return condition + self.nested("InIf", *sides)
+        if choice in (10, 12, 13) and targets:
             to = source.choice(targets)
             return self.value("i32", 1) + self.plain("BranchIf", str(to), bytes=[0x0D, *unsigned(to)])
-        without = [index for index, it in enumerate(self.callees) if it.result is None]
-        if choice == 11 and without:
-            return self.call(source.choice(without), 1)
+        if choice == 11 and self.callees:
+            index = source.randrange(len(self.callees))
+            code = self.call(index, 1)
+            # The last result is on top.
+            for kind in reversed(self.callees[index].results):
+                code += self.set(self.local(kind))
+            return code
         return []
 
     def loop(self, depth, labels):
@@ -226,7 +236,7 @@ class Function:
         self.locals[counter] = "i32"
         if self.source.randrange(3):
             body = body + self.leaving([True, True, *labels], 0)
-        return start + self.nested("block", self.nested("loop", counts + body))
+        return start + self.nested("InBlock", self.nested("InLoop", counts + body))
 
     def leaving(self, labels, to=None):
         """What nothing may follow."""
@@ -235,20 +245,30 @@ class Function:
             to = self.source.choice(targets)
         if to is not None:
             return self.plain("Branch", str(to), bytes=[0x0C, *unsigned(to)])
-        if self.source.randrange(6) == 0:
+        if self.source.randrange(12) == 0:
             return self.plain("Unreachable", bytes=[0x00])
         return self.returning()
 
     def returning(self):
-        return (self.value(self.result, 2) if self.result else []) + self.plain("Return", bytes=[0x0F])
+        """After it has left its variables where both sides see them."""
+        code = []
+        for index, (kind, at) in enumerate(zip(self.locals, LEFT)):
+            if kind in WIDTH:
+                opcode = {"i32": 0x36, "i64": 0x37, "f32": 0x38, "f64": 0x39}[kind]
+                code += self.const("i32", at) + self.get(index) + self.plain("Store", str(opcode), "0", bytes=[opcode, ALIGN[WIDTH[kind] // 8], 0])
+        return code + [it for kind in self.results for it in self.value(kind, 2)] + self.plain("Return", bytes=[0x0F])
 
     def statements(self, depth, labels):
         code = [it for _ in range(self.source.randrange(1, 4)) for it in self.statement(depth, labels)]
         return code
 
     def body(self):
-        code = [it for _ in range(self.source.randrange(2, 5)) for it in self.statement(3, [])]
+        code = [] if self.is_called else [it for at in WINDOWS for it in self.fill(at)]
+        code += [it for _ in range(self.source.randrange(2, 5)) for it in self.statement(3, [])]
         return code + self.returning()
+
+    def fill(self, at):
+        return self.const("i32", at) + self.const("i64", self.source.getrandbits(64)) + self.plain("Store", str(0x37), "0", bytes=[0x37, 3, 0])
 
     def bytes(self):
         own = self.locals[len(self.params) :]
@@ -257,10 +277,23 @@ class Function:
         return [*unsigned(len(body)), *body]
 
 
+def nested(name, *bodies):
+    """A construct as AnTT has it."""
+    return f"({name} {' '.join(sequence(it) for it in bodies)})"
+
+
 def sequence(code):
-    text = "skip"
-    for term, _ in reversed(code):
-        text = f"(seq ({term}) {text})"
+    """The instructions between two constructs are one list."""
+    parts, plain = [], []
+    for term, _ in code:
+        if term.startswith("("):
+            parts += [f"(Plain [ {', '.join(plain)} ])"] * bool(plain) + [term]
+            plain = []
+        else:
+            plain.append(term)
+    text = f"(Plain [ {', '.join(plain)} ])" if plain else "(Plain [])"
+    for part in reversed(parts):
+        text = f"(Then {part} {text})"
     return text
 
 
@@ -273,15 +306,15 @@ class Module:
         self.functions = []
         for _ in range(source.randrange(0, 3)):
             params = [source.choice(list(WIDTH)) for _ in range(source.randrange(0, 4))]
-            result = source.choice([None, *WIDTH])
-            self.functions.append(Function(source, params, result, list(self.functions)))
-        self.functions.append(Function(source, ["i64", "i64", "i32"], "i64", list(self.functions)))
+            results = [source.choice(list(WIDTH)) for _ in range(source.choice([0, 1, 1, 2, 3]))]
+            self.functions.append(Function(source, params, results, list(self.functions)))
+        self.functions.append(Function(source, ["i64", "i64", "i32"], ["i64"], list(self.functions), is_called=False))
         self.arguments = [interesting(source, it) for it in self.functions[-1].params]
         self.used = set().union(*(it.used for it in self.functions))
 
     def bytes(self):
         """With `f`, the last function, and `memory`."""
-        types = [[0x60, *vector([[CODES[p]] for p in it.params]), *vector([[CODES[it.result]]] if it.result else [])] for it in self.functions]
+        types = [[0x60, *vector([[CODES[p]] for p in it.params]), *vector([[CODES[p]] for p in it.results])] for it in self.functions]
         count = len(self.functions)
         sections = {
             1: vector(types),
@@ -309,7 +342,7 @@ class Module:
                 "",
             ]
         signatures = ", ".join(
-            f"record {{ params = {kinds(it.params)}; result = {f'some {it.result.upper()}' if it.result else 'none'} }}" for it in self.functions
+            f"record {{ params = {kinds(it.params)}; results = {kinds(it.results)} }}" for it in self.functions
         )
         functions = ", ".join(
             f"record {{ locals = {kinds(it.locals[len(it.params) :])}; code = code-{index}-{at} }}" for at, it in enumerate(self.functions)
@@ -329,15 +362,13 @@ class Module:
 HEADER = """-- Written by tests/random_modules.py.
 
 from Prim.Native.Nat use suc, zero, ℕ
-from Rattle.wasm.specs.Instr use encode_all
-from Rattle.wasm.specs.Run use
-    Code, Ended, World, block, flatten, gives, i32, i64, if_else, invoke, loop, plain, raw, read, seq, skip
+from Rattle.wasm.specs.Instr use encode_all, flatten
+from Rattle.wasm.specs.Run use Ended, World, gives, i32, i64, invoke, raw, read
 from Rattle.wasm.types use
-    Branch, BranchIf, Call, ConstF32, ConstF64, ConstI32, ConstI64, Drop, F32, F64, GlobalGet, GlobalSet, I32, I64, Load,
-    LocalGet, LocalSet, Numeric, Return, Store, Unreachable
+    Branch, BranchIf, Call, ConstF32, ConstF64, ConstI32, ConstI64, Drop, F32, F64, GlobalGet, GlobalSet, I32, I64,
+    InBlock, InIf, InLoop, Load, LocalGet, LocalSet, Numeric, Plain, Return, Store, Then, Unreachable, code-Code as Code
 from RattleIntegers.Integer use negsuc, pos
 from std.List use List, [], map, ◌++◌, ◌∷◌
-from std.Option use none, some
 from std.Path use refl, ◌≡◌
 
 before : World
@@ -345,8 +376,8 @@ before = record { global = 0; memory = λ _. 0; size = 65536; nans = λ _. 0 }
 
 -- The result, the global and the windows, or nothing if it trapped.
 seen : Ended → List ℕ
-seen (gives (some value) world) =
-    raw value ∷ world.global ∷ map (λ at. read 8 world.memory at) [ WINDOWS ]
+seen (gives results world) =
+    map raw results ++ world.global ∷ map (λ at. read 8 world.memory at) [ WINDOWS ]
 seen _ = []
 
 """
@@ -357,7 +388,7 @@ def in_wasmtime(modules):
     script.append('(register "print" $print)')
     for index, it in enumerate(modules):
         first, second, third = it.arguments
-        reads = " ".join(f"(call $p (i64.load (i32.const {at})))" for at in WINDOWS)
+        reads = " ".join(f"(call $p (i64.load (i32.const {at})))" for at in SEEN)
         script += [
             f'(module $m{index} binary "{text(it.bytes())}")',
             f'(register "m{index}" $m{index})',
@@ -381,8 +412,8 @@ def in_wasmtime(modules):
         assert words[at : at + 2] == [-1, index], (index, words[at : at + 4])
         at += 2
         if at < len(words) and words[at] == -2:
-            answers.append([it % (1 << 64) for it in words[at + 1 : at + 3 + len(WINDOWS)]])
-            at += 3 + len(WINDOWS)
+            answers.append([it % (1 << 64) for it in words[at + 1 : at + 3 + len(SEEN)]])
+            at += 3 + len(SEEN)
         else:
             answers.append([])
     return answers
@@ -410,21 +441,23 @@ def in_v8(modules):
     lines = []
     for it in modules:
         first, second, third = it.arguments
-        lines.append(json.dumps({"module": it.bytes().hex(), "first": str(first), "second": str(second), "third": third, "windows": WINDOWS}))
+        lines.append(json.dumps({"module": it.bytes().hex(), "first": str(first), "second": str(second), "third": third, "windows": SEEN}))
     done = subprocess.run(["node", "--input-type=module", "-e", NODE], input="\n".join(lines), capture_output=True, text=True)
     if done.returncode != 0:
         sys.exit(f"V8 didn't run them: {done.stderr[-2000:]}")
     return [[int(word) for word in json.loads(it)] for it in done.stdout.splitlines()]
 
 
-def in_antt(modules, answers):
-    """What AnTT says of the cases that the definition gets wrong."""
+def in_antt(modules, answers, change=lambda text: text):
+    """What AnTT says of the cases that the definition gets wrong, after a change to it."""
     (RATTLE.parent / ".tmp").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=RATTLE.parent / ".tmp", prefix="wasm-random.") as root:
         crate = Path(root) / "wasm"
         for part in ("src", "specs", "proofs"):
             copytree(RATTLE / "wasm" / part, crate / part)
-        lines = [HEADER.replace("WINDOWS", ", ".join(map(str, WINDOWS)))]
+        definition = crate / "specs/Run.antt"
+        definition.write_text(change(definition.read_text()))
+        lines = [HEADER.replace("WINDOWS", ", ".join(map(str, SEEN)))]
         for index, (it, answer) in enumerate(zip(modules, answers)):
             lines += it.terms(index, answer)
         (crate / "proofs/Random.antt").write_text("\n".join(lines))
@@ -435,8 +468,8 @@ def in_antt(modules, answers):
         return done.returncode, done.stdout + done.stderr
 
 
-def main():
-    count, seed = (int(it) for it in [*sys.argv[1:], *["300", "1"][len(sys.argv) - 1 :]])
+def checked(count, seed):
+    """Modules, and what both engines say of them."""
     source = random.Random(seed)
     modules = [Module(source) for _ in range(count)]
     with ThreadPoolExecutor(2) as pool:
@@ -445,6 +478,51 @@ def main():
         for index, (ours, theirs) in enumerate(zip(answers, v8.result(), strict=True)):
             if ours != theirs:
                 sys.exit(f"the engines differ on module {index}: {ours} and {theirs}\n{modules[index].bytes().hex()}")
+    return modules, answers
+
+
+PLANTED = [
+    # What an instruction computes.
+    ("shl a b = some (a * 2 ^ (b % width) % 2 ^ width)", "shl a b = some (a * 2 ^ b % 2 ^ width)"),
+    ("compares _ lt_u a b = ltb a b", "compares _ lt_u a b = leb a b"),
+    ("push (i64 (bits_of 64 (as_signed 32 a))) machine", "push (i64 a) machine"),
+    ("binary operator a b others)", "binary operator b a others)"),
+    # Memory.
+    ("cond (leb (at + count) rest.world.size) (push", "cond (leb at rest.world.size) (push"),
+    ("(2 , λ n. i32 (bits_of 32 (as_signed 16 n)))", "(2 , i32)"),
+    # Jumps and calls.
+    ("leave outer (jumps zero machine) = goes (record machine { stack = outer })", "leave outer (jumps zero machine) = jumps zero machine"),
+    ("suc less ↦ jumps less after ]", "suc less ↦ goes (record after { stack = outer }) ]"),
+    ("(calls function (reverse (take count machine.stack)) machine.world)", "(calls function (take count machine.stack) machine.world)"),
+    ("gives (reverse (take count machine.stack)) machine.world", "gives (take count machine.stack) machine.world"),
+]
+
+
+def planted():
+    """Has AnTT compare copies of the definition, each with an error."""
+    modules, answers = checked(200, 1)
+    text = (RATTLE / "wasm/specs/Run.antt").read_text()
+    for old, _ in PLANTED:
+        if text.count(old) != 1:
+            sys.exit(f"specs/Run.antt doesn't have this exactly once, so update PLANTED:\n{old}")
+    with ThreadPoolExecutor(4) as pool:
+        runs = [pool.submit(in_antt, modules, answers, lambda text, it=it: text.replace(*it)) for it in PLANTED]
+        failures = []
+        for (_, new), run in zip(PLANTED, runs):
+            status, printed = run.result()
+            if status == 0 or "proofs/Random.antt" not in printed:
+                failures.append(f"nothing sees this error, or it is no definition: {new}\n{printed[:2000]}")
+            else:
+                print(f"seen: {new}")
+    if failures:
+        sys.exit("\n".join(failures))
+
+
+def main():
+    if sys.argv[1:] == ["--planted"]:
+        return planted()
+    count, seed = (int(it) for it in [*sys.argv[1:], *["300", "1"][len(sys.argv) - 1 :]])
+    modules, answers = checked(count, seed)
     status, printed = in_antt(modules, answers)
     trapped = sum(not it for it in answers)
     uses = Counter(byte for it in modules for byte in it.used)

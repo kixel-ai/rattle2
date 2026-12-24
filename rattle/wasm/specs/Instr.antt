@@ -7,8 +7,8 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌, ◌<◌
 from Rattle.wasm.specs.Leb use little_endian, signed, unsigned
 from Rattle.wasm.types use
     Block, Branch, BranchIf, Call, ConstF32, ConstF64, ConstI32, ConstI64, Drop, Else, End, F32, F64, GlobalGet, GlobalSet,
-    I32, I64, If, Load, LocalGet, LocalSet, Loop, Numeric, Return, Store, Unreachable,
-    code-Instr as Instr, state-State as State, types-Operator as Operator, types-Signature as Signature,
+    I32, I64, If, InBlock, InIf, InLoop, Load, LocalGet, LocalSet, Loop, Numeric, Plain, Return, Store, Then, Unreachable,
+    code-Code as Code, code-Instr as Instr, state-State as State, types-Operator as Operator, types-Signature as Signature,
     types-Val as Val
 from RattleGenerated.Prelude use Err, Ok, Result
 from RattleIntegers.Integer use negsuc, pos, ℤ
@@ -108,6 +108,14 @@ encode (ConstF32 bits) = 0x43 ∷ little_endian 4 bits
 encode (ConstF64 bits) = 0x44 ∷ little_endian 8 bits
 encode (Numeric opcode) = [ opcode ]
 
+-- The nested code as a module has it.
+abbrev pub flatten : Code → List Instr
+flatten (Plain instrs) = instrs
+flatten (Then first rest) = flatten first ++ flatten rest
+flatten (InBlock body) = Block ∷ flatten body ++ [ End ]
+flatten (InLoop body) = Loop ∷ flatten body ++ [ End ]
+flatten (InIf on_true on_false) = If ∷ (flatten on_true ++ (Else ∷ (flatten on_false ++ [ End ])))
+
 abbrev pub encode_all : List Instr → List ℕ
 encode_all [] = []
 encode_all (instr ∷ rest) = encode instr ++ encode_all rest
@@ -141,11 +149,7 @@ pub record Scope : Type 0 where
   pub signatures : List Signature
   -- The parameters, and then the variables.
   pub locals : List Val
-  pub result : Option Val
-
-abbrev pub list : {A : Type 0} → Option A → List A
-list none = []
-list (some it) = [ it ]
+  pub results : List Val
 
 -- It takes these off the stack, and puts these there.
 abbrev pub Applies : (params results : List Val) → (before after : State) → Type 0
@@ -198,11 +202,11 @@ Step _ Else before after = Turns before after
 Step _ End before after = Closes before after
 Step _ (Branch depth) before after = (depth < length before.nesting) × Jumps [] before after
 Step _ (BranchIf depth) before after = (depth < length before.nesting) × Applies [ I32 ] [] before after
-Step scope Return before after = Jumps (list scope.result) before after
+Step scope Return before after = Jumps scope.results before after
 Step scope (Call function) before after =
     (it : Signature)
     × (get_elem? scope.signatures function ≡ some it)
-    × Applies it.params (list it.result) before after
+    × Applies it.params it.results before after
 Step _ Drop before after = (val : Val) × Applies [ val ] [] before after
 Step scope (LocalGet local) before after =
     (val : Val) × (get_elem? scope.locals local ≡ some val) × Applies [] [ val ] before after

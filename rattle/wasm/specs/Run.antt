@@ -1,4 +1,4 @@
--- What instructions do to the variables, the stack, memory and the global, and when they trap.
+-- What code does to the variables, the stack, memory and the global, and when it traps.
 --
 -- https://webassembly.github.io/spec/core/exec/instructions.html
 -- https://webassembly.github.io/spec/core/exec/numerics.html
@@ -6,12 +6,11 @@
 -- `tests/random_modules.py` compares this with wasmtime and V8.
 
 from Prim.Native.Nat use bit_and, bit_or, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
-from Rattle.wasm.specs.Instr use find, list
-from Rattle.wasm.specs.Module use Function, Module
+from Rattle.wasm.specs.Instr use find
 from Rattle.wasm.types use
-    Block, Branch, BranchIf, Call, ConstF32, ConstF64, ConstI32, ConstI64, Drop, Else, End, F32, F64, GlobalGet, GlobalSet,
-    I32, I64, If, Load, LocalGet, LocalSet, Loop, Numeric, Return, Store, Unreachable,
-    code-Instr as Instr, types-Signature as Signature, types-Val as Val
+    Branch, BranchIf, Call, ConstF32, ConstF64, ConstI32, ConstI64, Drop, F32, F64, GlobalGet, GlobalSet, I32, I64,
+    InBlock, InIf, InLoop, Load, LocalGet, LocalSet, Numeric, Plain, Return, Store, Then, Unreachable,
+    code-Code as Code, code-Instr as Instr, module-Function as Function, types-Signature as Signature, types-Val as Val
 use RattleIeee.Arithmetic as ieee
 from RattleIeee.Bits use of_bits, to_bits
 use RattleIeee.Compare as ordered
@@ -23,7 +22,6 @@ from native.List use drop, get_elem?, length, set, take
 from std.Bool use Bool, cond, false, not, true, ◌&&◌
 from std.List use List, [], map, reverse, ◌++◌, ◌∷◌
 from std.Option use Option, none, some
-from std.Path use ◌≡◌
 
 -- ---- Numbers
 
@@ -144,22 +142,6 @@ float_computes _ _ _ _ = none
 
 -- ---- Code
 
--- Instructions with their nesting, which a module has as a flat list.
-pub data Code : Type 0 where
-  skip : Code
-  plain : Instr → Code
-  seq : Code → Code → Code
-  block loop : Code → Code
-  if_else : (on_true on_false : Code) → Code
-
-abbrev pub flatten : Code → List Instr
-flatten skip = []
-flatten (plain instr) = [ instr ]
-flatten (seq first rest) = flatten first ++ flatten rest
-flatten (block body) = Block ∷ flatten body ++ [ End ]
-flatten (loop body) = Loop ∷ flatten body ++ [ End ]
-flatten (if_else on_true on_false) = If ∷ flatten on_true ++ Else ∷ flatten on_false ++ [ End ]
-
 -- What functions share.
 pub record World : Type 0 where
   pub global : ℕ
@@ -187,7 +169,8 @@ pub data Outcome : Type 0 where
   stuck : Outcome
 
 pub data Ended : Type 0 where
-  gives : Option Value → World → Ended
+  -- The first result comes first.
+  gives : (results : List Value) → World → Ended
   traps unfinished stuck : Ended
 
 abbrev pub push : Value → Machine → Outcome
@@ -323,8 +306,8 @@ call calls signatures function machine = elim (get_elem? signatures function) [
   | some signature ↦
       let count = length signature.params in
       elim (calls function (reverse (take count machine.stack)) machine.world) [
-        | gives result world ↦
-            goes (record machine { stack = list result ++ drop count machine.stack; world = world })
+        | gives results world ↦
+            goes (record machine { stack = reverse results ++ drop count machine.stack; world = world })
         | traps ↦ traps
         | unfinished ↦ unfinished
         | stuck ↦ stuck
@@ -388,16 +371,20 @@ repeat (suc turns) once outer machine = elim (once machine) [
   | stuck ↦ stuck
 ]
 
+abbrev pub steps : Calls → List Signature → List Instr → Machine → Outcome
+steps _ _ [] machine = goes machine
+steps calls signatures (instr ∷ rest) machine =
+    and_then (step calls signatures instr machine) (steps calls signatures rest)
+
 abbrev pub run : Calls → List Signature → (turns : ℕ) → Code → Machine → Outcome
-run _ _ _ skip machine = goes machine
-run calls signatures _ (plain instr) machine = step calls signatures instr machine
-run calls signatures turns (seq first rest) machine =
+run calls signatures _ (Plain instrs) machine = steps calls signatures instrs machine
+run calls signatures turns (Then first rest) machine =
     and_then (run calls signatures turns first machine) (run calls signatures turns rest)
-run calls signatures turns (block body) machine =
+run calls signatures turns (InBlock body) machine =
     leave machine.stack (run calls signatures turns body (fresh machine))
-run calls signatures turns (loop body) machine =
+run calls signatures turns (InLoop body) machine =
     repeat turns (run calls signatures turns body) machine.stack (fresh machine)
-run calls signatures turns (if_else on_true on_false) machine = pop machine λ value rest. elim value [
+run calls signatures turns (InIf on_true on_false) machine = pop machine λ value rest. elim value [
   | i32 condition ↦
       leave rest.stack
         (cond (eqb condition 0) (run calls signatures turns on_false (fresh rest))
@@ -411,24 +398,15 @@ zero_of I64 = i64 0
 zero_of F32 = f32 0
 zero_of F64 = f64 0
 
--- A function returns what its signature says, from the top of the stack.
-abbrev pub result_of : Option Val → Outcome → Ended
-result_of none (returns machine) = gives none machine.world
-result_of (some _) (returns machine) = elim machine.stack [
-  | value ∷ _ ↦ gives (some value) machine.world
-  | [] ↦ stuck
-]
+-- A function returns as many values as its signature says, from the top of the stack.
+abbrev pub result_of : (count : ℕ) → Outcome → Ended
+result_of count (returns machine) = gives (reverse (take count machine.stack)) machine.world
 result_of _ traps = traps
 result_of _ unfinished = unfinished
 result_of _ _ = stuck
 
--- A module's functions with their nesting.
-pub record Structured : Type 0 where
-  pub locals : List Val
-  pub code : Code
-
 -- Calls a function, with this many calls inside each other and turns of each loop at most.
-abbrev pub invoke : List Signature → List Structured → (depth : ℕ) → Calls
+abbrev pub invoke : List Signature → List Function → (depth : ℕ) → Calls
 invoke _ _ zero _ _ _ = unfinished
 invoke signatures functions (suc depth) function arguments world =
     elim (get_elem? signatures function) [
@@ -436,7 +414,7 @@ invoke signatures functions (suc depth) function arguments world =
       | some signature ↦ elim (get_elem? functions function) [
         | none ↦ stuck
         | some it ↦
-            result_of signature.result (
+            result_of (length signature.results) (
               run (invoke signatures functions depth) signatures (suc depth) it.code (record {
                 locals = arguments ++ map zero_of it.locals;
                 stack = [];
@@ -444,9 +422,3 @@ invoke signatures functions (suc depth) function arguments world =
               }))
       ]
     ]
-
--- These are a module's functions.
-abbrev pub Structures : Module → List Structured → Type 0
-Structures it functions =
-    (map (λ (function : Function). function.locals) it.functions ≡ map (λ (function : Structured). function.locals) functions)
-    × (map (λ (function : Function). function.code) it.functions ≡ map (λ (function : Structured). flatten function.code) functions)

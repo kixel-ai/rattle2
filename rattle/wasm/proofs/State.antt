@@ -6,7 +6,6 @@ mod State ⦃this_target : ThisTarget⦄ where
 use Rattle.wasm.crate.needs as needs
 from native.List use drop, take, take-append-drop
 from Rattle.wasm.contracts use types-Val-impl-PartialEq-members
-from Rattle.wasm.specs.Instr use list
 from Rattle.wasm.types use F32, F64, I32, I64, types-Val as Val
 from RattleGenerated.Prelude use Some, eqb, inl, inr, length, true
 from std.List use List, [], append-nil, ◌++◌, ◌∷◌
@@ -39,12 +38,7 @@ state-impl-State-apply-returns it =
       sym (rw it.deref.ensures.value at it.index.ensures.value) ∙ same_if_list_eq _ _ _ are (same_val {𝓁})) in
     let stack : it.args.self.old.stack ≡ take base it.args.self.old.stack ++ it.args.params.now =
       sym (take-append-drop base it.args.self.old.stack) ∙ ap (take base it.args.self.old.stack ++◌) same in
-    let pushed : it.after-match-gives.self-stack ≡ take base it.args.self.old.stack ++ list it.args.gives =
-      elim it.after-match-gives.branch [
-        | inl way ↦ rw way.in-Some.is
-            (way.self-stack-is ∙ way.push.ensures.value ∙ ap (◌++ [ way.in-Some.field-0 ]) it.truncate.ensures.keeps)
-        | inr way ↦ rw way.in-None.is (way.self-stack-is ∙ it.truncate.ensures.keeps ∙ sym (append-nil _))
-      ] in
+    let pushed = it.extend_from_copies.ensures.value ∙ ap (◌++ it.args.gives.now) it.truncate.ensures.keeps in
     (it.if-is_dead.is, take base it.args.self.old.stack, stack, it.end-self ∙ rw (pushed, it.if-is_dead.is) refl)
 
 pub state-impl-State-otherwise-returns {𝓁} : needs.state-impl-State-otherwise-returns-goal {𝓁}

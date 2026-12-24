@@ -20,6 +20,10 @@ mod test;
 const RATTLE: &str = "/stdlib/rattle";
 /// The threads that Rattle's Bazel rules give a proof.
 const THREADS: &str = "12";
+/// Where a step has the result of linking the foreign code.
+const IMAGE: &str = "/image";
+/// How many bytes of stack that code can count on. A TLS handshake needs more than Rattle's own 100 KiB.
+const FOREIGN_STACK: &str = "1048576";
 
 /// Something that can be proved: a folder with src/, specs/, lemmas/ and proofs/.
 #[derive(Debug, Clone)]
@@ -28,6 +32,8 @@ pub struct Crate {
     pub folder: String,
     /// All files that Rattle may see, by their paths in the folder.
     pub files: BTreeMap<String, Digest>,
+    /// Whether it may declare functions of C or Rust. Its proof takes their contracts as given.
+    pub is_foreign: bool,
 }
 
 impl Crate {
@@ -55,19 +61,38 @@ impl Crate {
     }
 }
 
+/// How Rattle compiles a program from its proven MIR.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Level {
+    /// As it does by default.
+    Default,
+    /// To run as fast as it can.
+    O3,
+}
+
 /// What to do with some crates.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Mode {
     /// Prove them.
     Prove {
-        /// Whether to compile the last one, a program, from its proven MIR too.
-        executable: bool,
+        /// How to compile the last one, a program, from its proven MIR too, if at all.
+        executable: Option<Level>,
     },
     /// Prove the last one, a library, with its tests, and run those.
     Tests,
     /// Compile the last one, a program, and prove nothing.
     Unproved,
+    /// Compile the last one, and write what its foreign code is linked with. This proves nothing.
+    Foreign,
+    /// Add the last one to its image, which is the result of that link.
+    Joined {
+        /// That file.
+        image: Digest,
+        /// The crates or functions whose contracts a verdict may take as axioms. Without a list, nothing is proved.
+        axioms: Option<Vec<String>>,
+    },
     /// Try the proofs of the last one.
     Trial {
         /// Only of the functions whose names start with one of these, if there are any, and not of what those call.
@@ -103,6 +128,14 @@ pub enum Kind {
     Expand,
     /// Prints what we translate, and runs the interpreter.
     Answers,
+    /// Compiles a program or a library with exports, for the link of its foreign code.
+    Object,
+    /// Lists the names that the foreign code has to have.
+    Imports,
+    /// Writes the Rust that a crate's calls to Rust go through.
+    Shims,
+    /// Adds what an `Object` step compiled to its image.
+    Link,
 }
 
 impl Kind {
@@ -177,6 +210,10 @@ impl Step {
             Kind::Test => "test",
             Kind::Expand => "expand",
             Kind::Answers => "answers",
+            Kind::Object => "object",
+            Kind::Imports => "imports",
+            Kind::Shims => "shims",
+            Kind::Link => "link",
         };
         format!("{}.{kind}", self.crate_name)
     }
@@ -190,6 +227,11 @@ pub enum Claim {
     Proven {
         /// Where the MIR of a program is, which the verdict wrote.
         mir: Option<(StepId, String)>,
+    },
+    /// Rattle proves the crate's MIR, given contracts of foreign functions that nothing proves.
+    Conditional {
+        /// Where the list of them is, which the verdict wrote for a program.
+        axioms: Option<(StepId, String)>,
     },
     /// Rattle's own binary passes the crate's tests.
     Tested {
@@ -553,12 +595,29 @@ impl Plan {
             Mode::Tests if !last.has("src/lib.rt") => {
                 return Err(Error::NotALibrary(last.folder.clone()));
             }
-            Mode::Unproved | Mode::Prove { executable: true } if !last.has("src/main.rt") => {
+            Mode::Unproved
+            | Mode::Prove {
+                executable: Some(_),
+            } if !last.has("src/main.rt") => {
                 return Err(Error::NotAProgram(last.folder.clone()));
             }
             Mode::Unproved => {
                 self.build(crates, last);
                 return Ok(());
+            }
+            Mode::Foreign => {
+                self.foreign(crates, last);
+                return Ok(());
+            }
+            Mode::Joined {
+                image,
+                axioms: None,
+            } => {
+                self.link(crates, last, *image);
+                return Ok(());
+            }
+            Mode::Joined { .. } if !last.has("src/main.rt") => {
+                return Err(Error::NotAProgram(last.folder.clone()));
             }
             _ => {}
         }
@@ -567,11 +626,18 @@ impl Plan {
         // All that has to pass for the last of them to be proven.
         let mut proof = Vec::new();
         let is_trial = matches!(mode, Mode::Trial { .. });
+        // A library's proof takes the contracts of the foreign functions that it or those below it call as given.
+        let mut is_foreign = false;
+        let claim = |is_foreign| match is_foreign {
+            true => Claim::Conditional { axioms: None },
+            false => Claim::Proven { mir: None },
+        };
         for it in below {
+            is_foreign |= it.is_foreign;
             let mut own = self.plan(it, Role::Library, &planned, logic, is_trial);
             if !is_trial {
                 self.prove(it, &mut own, &planned, logic, &mut proof);
-                self.aim(&it.folder, Claim::Proven { mir: None }, proof.clone());
+                self.aim(&it.folder, claim(is_foreign), proof.clone());
             }
             planned.push(own);
         }
@@ -581,6 +647,14 @@ impl Plan {
                 let mut own = self.plan(last, Role::Tested, &planned, logic, false);
                 self.prove(last, &mut own, &planned, logic, &mut proof);
                 self.test(last, own, planned, logic, tools, proof);
+            }
+            Mode::Joined {
+                image,
+                axioms: Some(axioms),
+            } => {
+                let mut own = self.plan(last, Role::Program, &planned, logic, false);
+                self.prove(last, &mut own, &planned, logic, &mut proof);
+                self.join(last, &own, &planned, logic, proof, *image, axioms);
             }
             _ if last.has("src/main.rt") => {
                 let mut own = self.plan(last, Role::Program, &planned, logic, false);
@@ -592,7 +666,7 @@ impl Plan {
             _ => {
                 let mut own = self.plan(last, Role::Library, &planned, logic, false);
                 self.prove(last, &mut own, &planned, logic, &mut proof);
-                self.aim(&last.folder, Claim::Proven { mir: None }, proof);
+                self.aim(&last.folder, claim(is_foreign || last.is_foreign), proof);
             }
         }
         Ok(())
@@ -607,6 +681,29 @@ impl Plan {
         logic: &Logic,
         is_trial: bool,
     ) -> Planned {
+        let mut own = self.start(it, role, below);
+        if !is_trial {
+            self.bodies(it, &mut own, below);
+        }
+        if role != Role::Program {
+            let contracts = own.file("contracts");
+            let mut draft = Draft::proof(Kind::Contracts, "contracts", &own, &contracts);
+            draft.named(&own, &library());
+            common_words(&mut draft, below, logic);
+            draft
+                .add(each("--antt", specs(it)))
+                .add(vec![root_of(it, role)])
+                .sees(&at(it), it.below("src"));
+            sees_specs(&mut draft, it);
+            let beside = ["below", "layouts", "records"].map(|part| format!("{contracts}.{part}"));
+            let outputs = [contracts].into_iter().chain(beside).collect();
+            own.contracts = Some(self.push(draft.done(outputs)));
+        }
+        own
+    }
+
+    /// A crate with its interface.
+    fn start(&mut self, it: &Crate, role: Role, below: &[Planned]) -> Planned {
         let stem = match role {
             Role::Tested => format!("{}-tests", it.name()),
             _ => it.name().to_owned(),
@@ -621,7 +718,6 @@ impl Plan {
             theorem: None,
             typing: None,
         };
-        let root = root_of(it, role);
 
         let (interface, layouts) = (own.file("rti"), own.file("rtc"));
         let mut draft = Draft::new(Kind::Interface, "interface", &own, &interface);
@@ -629,35 +725,25 @@ impl Plan {
             .named(&own, &[])
             .add(vec!["--codegen-output".to_owned(), layouts.clone()]);
         source_words(&mut draft, below);
-        draft.add(vec![root.clone()]).sees(&at(it), it.below("src"));
+        draft
+            .add(vec![root_of(it, role)])
+            .sees(&at(it), it.below("src"));
         own.interface = Some(self.push(draft.done(vec![interface, layouts])));
-
-        if !is_trial {
-            let (bodies, exported) = (own.file("rtb"), own.file("rtg"));
-            let mut draft = Draft::new(Kind::Bodies, "bodies", &own, &bodies);
-            draft
-                .named(&own, &[])
-                .add(vec!["--export-output".to_owned(), exported.clone()]);
-            source_words(&mut draft, below);
-            draft.add(vec![root.clone()]).sees(&at(it), it.below("src"));
-            own.bodies = Some(self.push(draft.done(vec![bodies, exported])));
-        }
-
-        if role != Role::Program {
-            let contracts = own.file("contracts");
-            let mut draft = Draft::proof(Kind::Contracts, "contracts", &own, &contracts);
-            draft.named(&own, &library());
-            common_words(&mut draft, below, logic);
-            draft
-                .add(each("--antt", specs(it)))
-                .add(vec![root])
-                .sees(&at(it), it.below("src"));
-            sees_specs(&mut draft, it);
-            let beside = ["below", "layouts", "records"].map(|part| format!("{contracts}.{part}"));
-            let outputs = [contracts].into_iter().chain(beside).collect();
-            own.contracts = Some(self.push(draft.done(outputs)));
-        }
         own
+    }
+
+    /// Compiles its MIR.
+    fn bodies(&mut self, it: &Crate, own: &mut Planned, below: &[Planned]) {
+        let (bodies, exported) = (own.file("rtb"), own.file("rtg"));
+        let mut draft = Draft::new(Kind::Bodies, "bodies", own, &bodies);
+        draft
+            .named(own, &[])
+            .add(vec!["--export-output".to_owned(), exported.clone()]);
+        source_words(&mut draft, below);
+        draft
+            .add(vec![root_of(it, own.role)])
+            .sees(&at(it), it.below("src"));
+        own.bodies = Some(self.push(draft.done(vec![bodies, exported])));
     }
 
     /// The steps that prove a crate, and that nothing after it waits for.
@@ -729,6 +815,7 @@ impl Plan {
         logic: &Logic,
         output: &str,
         options: Vec<String>,
+        image: Option<Digest>,
     ) -> StepId {
         let mut draft = Draft::proof(Kind::Verdict, "verdict", own, output);
         draft
@@ -759,7 +846,141 @@ impl Plan {
         draft
             .add(vec![own.file("theorem")])
             .reads(own.theorem, own.file("theorem"));
-        self.push(draft.done(vec![output.to_owned()]))
+        let mut outputs = vec![output.to_owned()];
+        if let Some(image) = image {
+            draft.inputs.insert(IMAGE.to_owned(), From::File(image));
+            outputs.push(format!("{output}.axioms"));
+        }
+        self.push(draft.done(outputs))
+    }
+
+    /// Adds a program to its foreign code, with a verdict that takes these axioms.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one caller, which has them all by these names"
+    )]
+    fn join(
+        &mut self,
+        last: &Crate,
+        own: &Planned,
+        below: &[Planned],
+        logic: &Logic,
+        mut proof: Vec<StepId>,
+        image: Digest,
+        axioms: &[String],
+    ) {
+        let executable = format!("/proofs/{}", own.stem);
+        let list = format!("{executable}.axioms");
+        let mut options = words(["-O3", "--image", IMAGE, "--foreign-stack", FOREIGN_STACK]);
+        options.extend(each("--axiom", axioms.iter().cloned()));
+        let joined = self.verdict(own, below, logic, &executable, options, Some(image));
+        proof.push(joined);
+        self.export(own.stem.clone(), joined, executable);
+        self.export(format!("{}.axioms", own.stem), joined, list.clone());
+        let claim = Claim::Conditional {
+            axioms: Some((joined, list)),
+        };
+        self.aim(&last.folder, claim, proof);
+    }
+
+    /// Compiles all crates into one object, whose last may be a library with exports, and proves nothing.
+    fn object(&mut self, crates: &[Crate], last: &Crate) -> (Vec<Planned>, StepId, String) {
+        let mut planned: Vec<Planned> = Vec::new();
+        for it in crates {
+            let is_program = it.folder == last.folder && it.has("src/main.rt");
+            let role = if is_program {
+                Role::Program
+            } else {
+                Role::Library
+            };
+            let mut own = self.start(it, role, &planned);
+            self.bodies(it, &mut own, &planned);
+            planned.push(own);
+        }
+        let object = format!("/proofs/{}.o", last.name());
+        let mut command = words([RATTLE, "object", "--output", &object]);
+        command.extend(words(["--crate-name", last.name()]));
+        command.extend(words(["--library-crates", &library().join(",")]));
+        command.extend(words(["-O3", "--whole-program"]));
+        let mut inputs = BTreeMap::new();
+        // The crate that the object is of comes first.
+        let own = planned.iter().rev().take(1);
+        for it in own.chain(planned.iter().take(planned.len().saturating_sub(1))) {
+            command.push(it.file("rtb"));
+            inputs.extend(it.bodies.map(|step| (it.file("rtb"), From::Step(step))));
+        }
+        command.extend(library().into_iter().map(|it| in_library(it, "rtb")));
+        let step = self.push(Step {
+            kind: Kind::Object,
+            crate_name: last.name().to_owned(),
+            command,
+            inputs,
+            outputs: vec![object.clone()],
+            has_checkout: false,
+            kept: None,
+        });
+        (planned, step, object)
+    }
+
+    /// Writes what the foreign code is linked with: the names that the crates import, and the Rust that calls Rust.
+    fn foreign(&mut self, crates: &[Crate], last: &Crate) {
+        let (planned, compiled, object) = self.object(crates, last);
+        let folder = format!("{}.foreign", last.name());
+        let imports = "/proofs/imports.o".to_owned();
+        let command = words([RATTLE, "imports", "--output", &imports]);
+        let named = words(["--crate-name", last.name(), &object]);
+        let listed = self.push(Step {
+            kind: Kind::Imports,
+            crate_name: last.name().to_owned(),
+            command: command.into_iter().chain(named).collect(),
+            inputs: [(object, From::Step(compiled))].into(),
+            outputs: vec![imports.clone()],
+            has_checkout: false,
+            kept: None,
+        });
+        self.export(format!("{folder}/imports.o"), listed, imports);
+        let mut needs = vec![compiled, listed];
+        for (index, it) in crates.iter().enumerate().filter(|it| it.1.is_foreign) {
+            let Some((own, below)) = planned.get(..=index).and_then(|it| it.split_last()) else {
+                continue;
+            };
+            let shims = own.file("rs");
+            let mut draft = Draft::new(Kind::Shims, "shims", own, &shims);
+            draft.named(own, &[]);
+            source_words(&mut draft, below);
+            draft
+                .add(vec![root_of(it, own.role)])
+                .sees(&at(it), it.below("src"));
+            let step = self.push(draft.done(vec![shims.clone()]));
+            self.export(format!("{folder}/{}.rs", own.name), step, shims);
+            needs.push(step);
+        }
+        self.aim(&last.folder, Claim::Unproved, needs);
+    }
+
+    /// Adds what is compiled to its foreign code, with no proof.
+    fn link(&mut self, crates: &[Crate], last: &Crate, image: Digest) {
+        let (_, compiled, object) = self.object(crates, last);
+        let stem = format!("{}-unproved", last.name());
+        let output = format!("/proofs/{stem}");
+        let mut command = words([RATTLE, "link", "--output", &output, "--unproved"]);
+        command.extend(words(["--crate-name", last.name(), "--image", IMAGE]));
+        command.extend(words(["--foreign-stack", FOREIGN_STACK, &object]));
+        let step = self.push(Step {
+            kind: Kind::Link,
+            crate_name: last.name().to_owned(),
+            command,
+            inputs: [
+                (object, From::Step(compiled)),
+                (IMAGE.to_owned(), From::File(image)),
+            ]
+            .into(),
+            outputs: vec![output.clone()],
+            has_checkout: false,
+            kept: None,
+        });
+        self.export(stem, step, output);
+        self.aim(&last.folder, Claim::Unproved, vec![compiled, step]);
     }
 
     #[expect(
@@ -779,17 +1000,24 @@ impl Plan {
         printing: Option<&Printing>,
     ) {
         let path = own.file("mir");
-        let mir = self.verdict(&own, below, logic, &path, words(["--mir"]));
+        let mir = self.verdict(&own, below, logic, &path, words(["--mir"]), None);
         proof.push(mir);
         self.export(format!("{}.mir", own.stem), mir, path.clone());
-        let is_executable = *mode == Mode::Prove { executable: true };
+        let level = match mode {
+            Mode::Prove { executable } => *executable,
+            _ => None,
+        };
         let executable = format!("/proofs/{}", own.stem);
-        let compiled = (is_executable || printing.is_some()).then(|| {
-            let compiled = self.verdict(&own, below, logic, &executable, Vec::new());
+        let compiled = (level.is_some() || printing.is_some()).then(|| {
+            let options = match level {
+                Some(Level::O3) => words(["-O3", "--whole-program"]),
+                _ => Vec::new(),
+            };
+            let compiled = self.verdict(&own, below, logic, &executable, options, None);
             self.export(own.stem.clone(), compiled, executable.clone());
             compiled
         });
-        proof.extend(compiled.filter(|_| is_executable));
+        proof.extend(compiled.filter(|_| level.is_some()));
         let claim = Claim::Proven {
             mir: Some((mir, path.clone())),
         };
@@ -904,13 +1132,14 @@ impl Plan {
                 .filter(|it| it.0.starts_with("src/"))
                 .map(|(path, digest)| (path.clone(), *digest))
                 .collect(),
+            is_foreign: false,
         };
         let (stem, list) = (own.stem.clone(), own.file("test-list"));
         below.push(own);
         let mut runner = self.plan(&harness, Role::Program, &below, logic, false);
         self.prove(&harness, &mut runner, &below, logic, &mut proof);
         let executable = format!("/proofs/{}", runner.stem);
-        let compiled = self.verdict(&runner, &below, logic, &executable, Vec::new());
+        let compiled = self.verdict(&runner, &below, logic, &executable, Vec::new(), None);
 
         // The second program is for tests with `io` clauses, which we don't support. An empty one fails them.
         let report = format!("/proofs/{stem}.report");

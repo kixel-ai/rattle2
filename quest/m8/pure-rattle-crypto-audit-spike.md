@@ -19,7 +19,7 @@ Decide whether a relay's TLS and token checks could run on cryptography written 
 
 ## Related
 
-- [Foreign calls for cryptography and UDP](/quest/m8/native-ffi-crypto-udp-spike.md) - the alternative, with axioms
+- [Foreign calls for cryptography and UDP](/README.md#foreign-calls) - the alternative, with axioms
 
 ## Hosts
 

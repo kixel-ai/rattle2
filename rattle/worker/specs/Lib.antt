@@ -1,3 +1,4 @@
+pub mod Allows
 from RattleGenerated.Prelude use List, None, Option, Some, [], ℕ, ◌++◌, ◌∷◌
 from Rattle.slab.specs use Accounts, content
 from Rattle.slab.types use store-Slab, store-SliceRef

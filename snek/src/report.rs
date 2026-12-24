@@ -85,6 +85,9 @@ fn describe(standing: &Standing, folders: &BTreeMap<String, String>) -> String {
             Some(mir) => format!("proven (Rattle's MIR, {:.12})", mir.to_string()),
             None => "proven (Rattle's MIR)".to_owned(),
         },
+        Standing::Conditional(_) => {
+            "proven only if what it assumes of foreign code holds (Rattle's MIR)".to_owned()
+        }
         Standing::Tested(_) => "tested (Rattle's own binary)".to_owned(),
         Standing::Trial(it) if it.only().is_empty() => {
             "trial passed, which proves nothing".to_owned()

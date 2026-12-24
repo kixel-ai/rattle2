@@ -1,0 +1,13 @@
+[package]
+name = "native-bench-image"
+description = "The foreign code of rattle/native_bench, as a shared object that Rattle's linker adds the library to"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+native-bench = { path = ".." }
+rattle-native = { path = "../.." }

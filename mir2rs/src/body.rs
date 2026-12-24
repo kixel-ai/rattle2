@@ -1607,8 +1607,7 @@ fn interleaves(
                     let from = if at / unit % 2 == 0 { a } else { b };
                     *index == from * lanes + start + at / (2 * unit) * unit + at % unit
                 });
-                let is_high = plant!(is_high, "lane-half" => !is_high);
-                is_it.then_some((unit, is_high, a, b))
+                is_it.then_some((unit, plant!(is_high, "lane-half" => !is_high), a, b))
             })
     };
     indices.chunks(lanes).map(register).collect()

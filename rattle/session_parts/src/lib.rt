@@ -6,8 +6,11 @@
 //! allows its message.
 #![total]
 
+pub mod control;
 pub mod cover;
 pub mod half;
 pub mod inbox;
 pub mod pipe;
+pub mod read;
 pub mod talk;
+pub mod timers;

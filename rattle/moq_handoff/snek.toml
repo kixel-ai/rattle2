@@ -1,1 +1,5 @@
 deps = ["kio"]
+
+# What it is a port of.
+[oracle.files."moq.handoff"]
+"rs/moq-relay/src/handoff.rs" = "7170c84d7035e73e35d47619e4a56d1e9bdebc39"

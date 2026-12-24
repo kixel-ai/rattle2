@@ -1,4 +1,4 @@
-//! Compares the translation with the answers of moq-mux, which `just mux-record` wrote.
+//! Compares the translation with the answers of moq-mux, which `just record moq_jitter` wrote.
 
 const RECORDED: &str = include_str!("../../../rattle/moq_jitter/moq.txt");
 

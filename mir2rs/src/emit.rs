@@ -8,6 +8,7 @@ use crate::body;
 use crate::fold::{self, Item as Written};
 use crate::interface::Interface;
 use crate::layout::{Layout, Width};
+use crate::map::Map;
 use crate::ops::{self, Scalar};
 use crate::surface::{Callback, Kind, Wrapped};
 use crate::syntax::{Constant, Inline, Term, Ty};
@@ -134,6 +135,8 @@ pub struct Request<'t> {
 pub struct Output {
     pub library: String,
     pub mir: String,
+    /// Of the module `mir`.
+    pub map: Map,
     pub api: Api,
 }
 
@@ -188,10 +191,11 @@ pub fn emit(types: &mut Types, request: &Request) -> Result<Output> {
         items.append(&mut emitter.items);
         let api = std::mem::take(&mut emitter.api);
         if tables.len() == before {
-            let folded = fold::fold(&items)?;
+            let folded = fold::fold(items)?;
             return Ok(Output {
                 library: folded.text(&library)?,
-                mir: check + &folded.items,
+                mir: format!("{check}{}", folded.items),
+                map: folded.map.after(check.lines().count()),
                 api,
             });
         }
@@ -220,6 +224,7 @@ impl Emitter<'_, '_> {
                     // Unsafe Rust calls an entry by its own name.
                     name: (!self.is_entry(&path)).then_some(name),
                     doc: format!("/// `{own}`\n"),
+                    path: Some(path),
                 }
             }
             Item::Dispatch(number, dispatch) => self.dispatch_text(number, &dispatch)?,
@@ -501,6 +506,7 @@ impl Emitter<'_, '_> {
                 "/// The {kind} of a `dyn` of the trait `{}`\n",
                 dispatch.trait_name
             ),
+            path: None,
         })
     }
 
@@ -589,6 +595,7 @@ impl Emitter<'_, '_> {
         Ok(Written {
             name: None,
             doc: format!("/// `{path}`\n"),
+            path: None,
             text: format!(
                 "pub static {name}: rt::Static<{ty}> = rt::Static::new(unsafe {{ {initial} }});\n"
             ),
@@ -607,6 +614,7 @@ impl Emitter<'_, '_> {
         Ok(Written {
             name: None,
             doc: String::new(),
+            path: None,
             text,
         })
     }
@@ -842,6 +850,7 @@ impl Emitter<'_, '_> {
                     self.definitions.push(Written {
                         name: Some(name.clone()),
                         doc: format!("/// `{own}`\n"),
+                        path: None,
                         text,
                     });
                 }

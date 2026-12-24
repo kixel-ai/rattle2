@@ -1,4 +1,4 @@
-# Not a member of the root's workspace: only `just kuic-recovery` needs moq's files, which `parity/kuic/fetch.sh` downloads.
+# Not a member of the root's workspace: only `just parity kuic_recovery` needs moq's files, which `snek` gets.
 [workspace]
 
 [package]
@@ -25,6 +25,10 @@ tracing = "0.1"
 
 [dev-dependencies]
 swole = "=0.2.0"
+
+[[bench]]
+name = "cases"
+harness = false
 
 [[bench]]
 name = "recovery"

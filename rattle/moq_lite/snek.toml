@@ -1,1 +1,28 @@
 deps = ["kixel_net", "moq_coding", "moq_ietf"]
+
+# What it is a port of.
+[oracle.files."moq.subscribe"]
+"rs/moq-net/src/lite/subscribe.rs" = "d6310d731865cd382384f9fefff7270f11199b82"
+
+[oracle.files."moq.wire"]
+"rs/moq-net/src/lite/announce.rs" = "97cf79f97eb023ac4cb7d3d270d7ba9926eb0c55"
+"rs/moq-net/src/lite/auth.rs" = "c63f0e48fccd7d391e4f8d0a28b4e53f6cf63801"
+"rs/moq-net/src/lite/compress.rs" = "8df98818fa1265fb5e9ff8971c002993bd218399"
+"rs/moq-net/src/lite/datagram.rs" = "2991edd8a66bd6e5f4adb2242473543a0d46abba"
+"rs/moq-net/src/lite/error.rs" = "40655e32a9f8bdfb9ab571aec0ba0023ab36d47f"
+"rs/moq-net/src/lite/fetch.rs" = "ecd9cef519c2e8f0f2a1156435fd1b7dde067455"
+"rs/moq-net/src/lite/goaway.rs" = "f56efc182e7a2f4314f72028d56509ed5c4c8aaf"
+"rs/moq-net/src/lite/group.rs" = "8361fc1cb70968a7020935fd9239f071fbe8b45a"
+"rs/moq-net/src/lite/identity.rs" = "174bacdf3b504be6d2c00ddd3076ff6aa8301041"
+"rs/moq-net/src/lite/ietf.rs" = "b4e0ebf88848f2a34781ccc2b8325cf418a6845c"
+"rs/moq-net/src/lite/info.rs" = "a8083aca0418b9278eeb763474dac3ea3963105f"
+"rs/moq-net/src/lite/message.rs" = "b15efb4a9d353e57d455dd9ccafe032d92afdd1a"
+"rs/moq-net/src/lite/parameters.rs" = "4ff4f909f224265ea030e5043163fa18a6f3d36f"
+"rs/moq-net/src/lite/priority.rs" = "45b976fe8874f66e3d382c9512fb2f10542e093a"
+"rs/moq-net/src/lite/probe.rs" = "bcb62c2df09cdd9ad62c8f55bec5cdaa693336a5"
+"rs/moq-net/src/lite/setup.rs" = "34db3c667cde52e4aa55246239d9206dd667cd2e"
+"rs/moq-net/src/lite/stream.rs" = "f7ceb62bfcdf94de0ac4927707c2d5bf30ecd0e7"
+"rs/moq-net/src/lite/track.rs" = "94e5f28515dbcc717b97c79ed8ff8a546f7c2e6c"
+"rs/moq-net/src/lite/tracks.rs" = "c62d4322260c4bb46a38ae823363240b7fe2325e"
+"rs/moq-net/src/lite/version.rs" = "8d7fb18e394068f6fb76d1f2abfcf5e2653c000f"
+"rs/moq-net/src/setup.rs" = "109d337e6abfa8af5a7cda5fca251e265140fb24"

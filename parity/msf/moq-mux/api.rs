@@ -1,4 +1,4 @@
-//! What the cases call, by the names that `rattle/moq_msf/src/api.rt` has for the port. `../fetch.sh` makes this a module of
+//! What the cases call, by the names that `rattle/moq_msf/src/api.rt` has for the port. `../patch.sh` makes this a module of
 //! moq-mux. Each answer is moq's own, from `Catalog`'s serde and `from_msf`.
 
 use std::str::FromStr;

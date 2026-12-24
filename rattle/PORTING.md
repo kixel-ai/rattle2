@@ -257,8 +257,9 @@ Stage 5 started with one single-owner [track engine](/README.md#tracks) for the 
 This page kept the drivers of `lite/` and `ietf/` in Rust, since they are `kio` tasks. [One path of a `moq-lite` session](/README.md#sessions) shows that they needn't be. What it says for a port:
 
 - **The proof is cheap.** `session_parts`, `session_tracks` and `moq_session` have 2,909 lines of code without their cases and their edge to Rust, 109 of contracts and ghost state, and 177 of AnTT: 0.1 lines of proof for each line of code. The [engine's parts](/README.md#tracks) took 1.4. Types carry most of it, for a linear `Half` can't be forgotten, and the rest are the bounds of loops.
+- **Deadlines and rights cost more of it.** Tokens, probes and GOAWAY added 1,767 lines of code, 134 of contracts and ghost state, and 296 of AnTT, 0.2 lines for each. That is for contracts about what a session means, such as that a drain ends in time.
 - **It does what was asked.** No bytes from a peer cause a panic, each step ends, a session has a bound, and a stream ends once.
-- **It is no slower**, with 41% to 82% fewer instructions than `moq-net` for a group, though it also does less.
+- **It is no slower**, with 40% to 82% fewer instructions than `moq-net` for a group, though it also does less.
 
 And against it:
 
@@ -270,7 +271,7 @@ So port them, in this order. "Lines" are `moq-net`'s, of code, at `e0c7a57f`, wi
 
 | Part | Lines | Crates | Needs | Ready to plan |
 |---|---:|---:|---|---|
-| `lite`: tokens, probes, bandwidth, GOAWAY, and who may open what | 2,497 | 1 to 2 | [`moq_auth`](/rattle/moq_auth), [`moq_pace`](/rattle/moq_pace) | [Yes](https://github.com/kixel-ai/rattle2/issues/108) |
+| `lite`: tokens, probes, bandwidth, GOAWAY, and who may open what | 2,497 | [`session_control`](/rattle/session_control) | | [Done](/README.md#sessions) |
 | `lite`: announcements that go out | 1,544 | 1 | [`kixel_node`](/rattle/kixel_node) | [Yes](https://github.com/kixel-ai/rattle2/issues/107) |
 | `lite`: announcements that come in, and what tracks a peer has | 2,632 | 2 | [`kixel_node`](/rattle/kixel_node) | [Yes](https://github.com/kixel-ai/rattle2/issues/107) |
 | `lite`: subscriptions with any ranges that change, in both directions | 5,947 | 3 | the engine | After it |
@@ -289,7 +290,8 @@ So port them, in this order. "Lines" are `moq-net`'s, of code, at `e0c7a57f`, wi
 
 **What they share:**
 
-- `session_parts`: `half`, `pipe`, `inbox` and `cover` know no protocol. `talk` has `lite`'s messages, and moves out once `ietf` has its own.
+- `session_parts`: `half`, `pipe`, `inbox`, `cover` and `timers` know no protocol. `talk` and `control` have `lite`'s messages, and move out once `ietf` has its own.
+- `session_control`: `access` and `leave` know no protocol but how long a grant of `lite` is. Neither needs [`moq_auth`](/rattle/moq_auth), which decides for a relay what a token grants, before a session hears of it, nor [`moq_pace`](/rattle/moq_pace), which has no bitrates. `moq-net` doesn't have the first either.
 - `moq_session`'s table of streams, its limits, and its loop over `next`. Its roles become an enum of each protocol.
 - What a publisher counts for a range, in `session_tracks`: which groups went out, and which are lost.
 - The engine, the route layer, and the drivers in Rust, which only see streams and bytes.

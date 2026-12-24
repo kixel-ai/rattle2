@@ -16,6 +16,7 @@ rand_pcg = "0.10.3"
 [dev-dependencies]
 snek = { path = "../snek" }
 snek_ledger = { path = "../generated/snek_ledger" }
+snek_plan = { path = "../generated/snek_plan" }
 
 [lints]
 workspace = true

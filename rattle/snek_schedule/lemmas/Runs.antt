@@ -1,13 +1,14 @@
 -- What a run comes to: a step starts once, after all below it, and never above one that failed, and each run ends.
 from Prim.Native.Nat use ℕ, suc, zero, ◌*◌, ◌+◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use same_or_not
-from Rattle.snek_ledger.specs.Steps use at
-from Rattle.snek_ledger.types use ledger-Step as Step
+from Rattle.snek_ledger.specs.Steps use Has, at, written
+from Rattle.snek_ledger.types use ledger-Input as Input, ledger-Step as Step
+use Rattle.snek_ledger.types as ledger
 from Rattle.snek_schedule.specs.Lemmas.Stories use stays
-from Rattle.snek_schedule.specs.Marks use IsOver, Reads, is_over
+from Rattle.snek_schedule.specs.Marks use IsOver, Reads, Sound, is_gone, is_over
 from Rattle.snek_schedule.specs.Story use
     AllCame, Event, Held, IsFair, What, absent, failed, fits, found, has_come, is_order, last, looked, may_follow, passed, started
-from Rattle.snek_schedule.types use Blocked, Missing, schedule-Mark as Mark, schedule-Schedule as Schedule
+from Rattle.snek_schedule.types use Blocked, Missing, OnlyLook, schedule-Mark as Mark, schedule-Schedule as Schedule
 from RattleGenerated.Prelude use Bool, None, Option, Some, cond, eqb, false, true, ◌&&◌
 from native.List use length
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -149,6 +150,40 @@ is_reported h it id from mark held ended above failed_now is =
     came all (over {between = between} reads more) =
         let said = some_said (last h between) (all between reads) in
         all_below_came it.ledger.steps h said.0 held.fair said.1 more
+
+-- ---- And no other is left out
+
+abbrev pub has_ended : Option What → Bool
+has_ended (Some found) = true
+has_ended (Some passed) = true
+has_ended (Some failed) = true
+has_ended _ = false
+
+ended_or_given_up : (mark : Mark) (said : Option What) → is_over mark ≡ true → fits mark said ≡ true
+    → (has_ended said ≡ true) ⊎ (mark ≡ Blocked) ⊎ (mark ≡ Missing)
+ended_or_given_up mark said ends fit = grind_qf
+
+gone_never_came : (mark : Mark) (said : Option What) → fits mark said ≡ true → is_gone mark ≡ true → has_come said ≡ true → ⊥
+gone_never_came mark said fit gone came = grind_qf
+
+-- Once the schedule is over, a step whose files all came, and which may run, was found or ran to its end.
+pub none_is_forgotten : (h : List Event) (it : Schedule) (id : ℕ) (mark : Mark) → Held h it → Sound it → IsOver it.marks
+    → (it.policy ≡ OnlyLook → ⊥) → at it.marks id ≡ Some mark
+    → ((step : Step) (input : Input) (from : ℕ) → at it.ledger.steps id ≡ Some step → Has step.inputs input → input.source ≡ ledger.Step from
+        → (has_come (last h from) ≡ true) × (written it.ledger.states from input.path ≡ None → ⊥))
+    → has_ended (last h id) ≡ true
+none_is_forgotten h it id mark held sound ended may_run is all =
+    elim (ended_or_given_up mark (last h id) (ended id mark is) (held.fit id mark is)) [
+    | inl so ↦ so
+    | inr (inl blocked) ↦
+      let cause = sound.blocked id (is ∙ ap Some blocked) in
+      let came = all cause.step cause.input cause.from cause.is_step cause.is_input cause.is_from in
+      elim cause.lost [
+      | inl gone ↦ absurd (gone_never_came gone.0 (last h cause.from) (held.fit cause.from gone.0 gone.1) gone.2 came.0)
+      | inr nothing ↦ absurd (came.1 nothing.1)
+      ]
+    | inr (inr missing) ↦ absurd (may_run (sound.missing id (is ∙ ap Some missing)))
+    ]
 
 -- ---- Each run ends
 

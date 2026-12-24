@@ -107,7 +107,7 @@ pub struct Schedule {
     /// How many steps may run at once.
     pub jobs: usize,
     pub running: usize,
-    ghost sound: { specs.IsSound ledger.steps kinds marks jobs running },
+    ghost sound: { specs.IsSound ledger marks policy jobs running },
 }
 
 impl Schedule {
@@ -131,7 +131,7 @@ impl Schedule {
         ensures story { (h : List specs.Event) → specs.Held h self.old → specs.Held (specs.ordered result h) self.new }
         ensures asked { (id : ℕ) → specs.is_for result id ≡ true → (r : specs.Request) × (specs.asked self.new.ledger id ≡ Some r) }
         ensures over { result ≡ None → specs.IsIdle self.new.marks → specs.IsOver self.new.marks }
-        ensures ledger { self.new.ledger ≡ self.old.ledger }
+        ensures ledger { (h : List specs.Run) → specs.Grounded h self.old.ledger → specs.Grounded h self.new.ledger }
     {
         let mut best: Option<usize> = None;
         let mut id = 0;
@@ -230,6 +230,7 @@ impl Schedule {
             return Turn::Look;
         }
         if is_only_look(self.policy) {
+            self.ledger.missed(id);
             self.put(id, Mark::Missing);
             return Turn::Nothing;
         }
@@ -241,6 +242,8 @@ impl Schedule {
         requires is_there { id < length self.old.marks }
         requires goes { (from : _) → specs.at self.old.marks id ≡ Some from → specs.goes from to ≡ true }
         requires few { specs.is_running to ≡ true → self.old.running < self.old.jobs }
+        requires blocked { to ≡ types.Blocked → specs.HasCause self.old.ledger self.old.marks id }
+        requires missing { to ≡ types.Missing → self.old.policy ≡ types.OnlyLook }
         ensures { self.new ≡ specs.moved self.old id to }
     {
         if is_running(to) {
@@ -280,6 +283,7 @@ impl Schedule {
     fn need(&self, id: usize) -> Need
         ensures whole { result ≡ types.Whole → specs.IsReady self.now id }
         ensures later { result ≡ types.Later → specs.Waits self.now.ledger.steps self.now.marks id }
+        ensures never { result ≡ types.Never → id < length self.now.marks → specs.HasCause self.now.ledger self.now.marks id }
     {
         if id >= self.ledger.steps.len() {
             return Need::Never;
@@ -363,7 +367,9 @@ fn is_done(states: &[State], id: usize) -> bool {
     }
 }
 
-fn is_only_look(policy: Policy) -> bool {
+fn is_only_look(policy: Policy) -> bool
+    ensures { result ≡ true → policy ≡ types.OnlyLook }
+{
     match policy {
         Policy::OnlyLook => true,
         _ => false,

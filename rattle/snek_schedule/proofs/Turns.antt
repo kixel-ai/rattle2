@@ -6,13 +6,14 @@ from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, drop_next, has_some, same_or_not
 use Rattle.snek_schedule.crate.needs as needs
 from Rattle.snek_ledger.specs.Lemmas.Trees use at_pushed, same_some
-from Rattle.snek_ledger.specs.Steps use ask, at, put, read, read_all, request
+from Rattle.snek_ledger.specs.Steps use Has, ask, at, put, read, read_all, request
 from Rattle.snek_ledger.types use ledger-Input as Input, ledger-State as State
 from Rattle.snek_key.types use request-Entry as Entry
+from Rattle.snek_schedule.specs.Lemmas.Scans use cause_stays
 from Rattle.snek_schedule.specs.Lemmas.Stories use at_least, sum_pushed, sum_set
 from Rattle.snek_schedule.specs.Marks use
-    IsSound, goes, how_many_run, is_running, now_running, one_if, sum, to_come
-from Rattle.snek_schedule.types use Running, Waiting, schedule-Mark as Mark
+    HasCause, HasInput, IsOrdered, IsSound, goes, how_many_run, is_gone, is_over, is_running, is_there, now_running, one_if, sum, to_come
+from Rattle.snek_schedule.types use Blocked, Missing, Running, Waiting, schedule-Mark as Mark
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, false, inl, inr, length, true, ℕ, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
 from native.List use get_elem?-eq-none, lengths, set
@@ -60,6 +61,17 @@ fewer one jobs running from true few less is = omega (few refl, is)
 fewer one jobs running (Some Running) false few less is = omega (less, is)
 fewer one jobs running from false few less is = grind
 
+goes_on_its_way : (from to : Mark) → goes from to ≡ true → is_over from ≡ false
+goes_on_its_way from to goes = grind_qf
+
+marked_now : (marks : List Mark) (id k : ℕ) (from to one : Mark) → at marks id ≡ Some from → at (set marks id to) k ≡ Some one
+    → ((k ≡ id) × (to ≡ one)) ⊎ ((k ≡ id → ⊥) × (at marks k ≡ Some one))
+marked_now marks id k from to one there is = elim (same_or_not k id) [
+  | inl same ↦
+    inl (same, same_some (sym (at_set_same marks id to (at_bound marks id there)) ∙ sym (ap (at (set marks id to)) same) ∙ is))
+  | inr other ↦ inr (other, sym (at_set_other marks id k to other) ∙ is)
+]
+
 pub schedule-impl-Schedule-put-invariant_of-self {𝓁} : needs.schedule-impl-Schedule-put-invariant_of-self-goal {𝓁}
 schedule-impl-Schedule-put-invariant_of-self known =
     let old = known.args.self.old in let id = known.args.id in let to = known.args.to in
@@ -76,7 +88,18 @@ schedule-impl-Schedule-put-invariant_of-self known =
           ∙ counts old.marks id from.0 to old.running from.1 (known.requires.goes from.0 from.1) sound.counted
           ∙ sym (ap how_many_run marks);
         few = fewer known.if-is_running.self-running old.jobs old.running (at old.marks id) (is_running to) known.requires.few sound.few running;
-        some = sound.some
+        some = sound.some;
+        blocked = subst (λ marks. (k : ℕ) → at marks k ≡ Some Blocked → HasCause old.ledger marks k) (sym marks) (λ k is.
+          cause_stays old.ledger old.ledger old.marks id k from.0 to from.1 (goes_on_its_way from.0 to (known.requires.goes from.0 from.1))
+            refl (λ _ _. refl)
+            (elim (marked_now old.marks id k from.0 to Blocked from.1 is) [
+              | inl own ↦ subst (HasCause old.ledger old.marks) (sym own.0) (known.requires.blocked own.1)
+              | inr before ↦ sound.blocked k before.1
+            ]));
+        missing = λ k is. elim (marked_now old.marks id k from.0 to Missing from.1 (sym (ap (λ it. at it k) marks) ∙ is)) [
+          | inl own ↦ known.requires.missing own.1
+          | inr before ↦ sound.missing k before.1
+        ]
       }
     }
 
@@ -127,3 +150,34 @@ schedule-impl-Schedule-new-steps-preserved known =
         left = ap (sum to_come) now ∙ grind only (sum_pushed to_come marks Waiting, before.left, ap length now, lengths);
         none = ap how_many_run now ∙ grind only (sum_pushed (λ it. one_if (is_running it)) marks Waiting, before.none)
       }, grind auto)
+
+blocked_isnt_new : Blocked ≡ Waiting → ⊥
+blocked_isnt_new is = grind_qf
+
+missing_isnt_new : Missing ≡ Waiting → ⊥
+missing_isnt_new is = grind_qf
+
+pub schedule-impl-Schedule-new-invariant_of-result {𝓁} : needs.schedule-impl-Schedule-new-invariant_of-result-goal {𝓁}
+schedule-impl-Schedule-new-invariant_of-result known =
+    let steps = known.args.steps in let same = known.new.ensures.plan.1 in let marks = known.steps.invariant.0 in
+    record {
+      sound = record {
+        marked = grind auto; ordered = subst IsOrdered (known.deref.ensures.value ∙ sym same) (known.is_ordered.ensures.value known.if-not-is_ordered.is); counted = sym marks.none; few = omega; some = grind auto;
+        blocked = λ id is. absurd (blocked_isnt_new (marks.all id Blocked is));
+        missing = λ id is. absurd (missing_isnt_new (marks.all id Missing is))
+      }
+    }
+
+pub schedule-impl-Schedule-need-returns-in-Never-clause-never {𝓁} :
+    needs.schedule-impl-Schedule-need-returns-in-Never-clause-never-goal {𝓁}
+schedule-impl-Schedule-need-returns-in-Never-clause-never known _ below =
+    let it = known.args.self.now in let id = known.args.id in let step = known.element-value.value in
+    let input = known.element-value-2.value in let sound = known.ranges.self-invariant.sound in
+    let is_step : at it.ledger.steps id ≡ Some step =
+      ap (λ list. at list id) (sym known.deref-step.ensures.value) ∙ known.element-value.is in
+    let there : Has step.inputs input = (known.inputs.i, ap (λ list. at list known.inputs.i) (sym known.deref.ensures.value) ∙ known.element-value-2.is) in
+    let lost = subst (HasInput it.ledger.states it.marks input) known.in-Never.is known.has.ensures.value in
+    let before = sound.ordered id step is_step input lost.0 there lost.1 in
+    record {
+      step = step; input = input; from = lost.0; is_step = is_step; is_input = there; is_from = lost.1; lost = lost.2 (omega (before, below))
+    }

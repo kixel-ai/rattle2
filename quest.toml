@@ -127,6 +127,7 @@ paths = [
   "rattle/slab/mir/**",
   "rattle/snek_ledger/mir/**",
   "rattle/snek_plan/mir/**",
+  "rattle/snek_schedule/mir/**",
   "rust-toolchain.toml",
   "snek-ffi/*/Cargo.toml",
   "snek.toml",

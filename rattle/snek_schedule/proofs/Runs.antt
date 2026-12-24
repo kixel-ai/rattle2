@@ -7,9 +7,9 @@ from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set
 use Rattle.snek_schedule.crate.needs as needs
 from Rattle.snek_ledger.specs.Lemmas.Trees use same_some
 from Rattle.snek_ledger.specs.Steps use at
-from Rattle.snek_schedule.specs.Lemmas.Scans use Scanned, all_over, goes_by, looks, none_run, runs, settles
+from Rattle.snek_schedule.specs.Lemmas.Scans use Scanned, all_over, goes_by, hears, looks, none_run, runs, settles
 from Rattle.snek_schedule.specs.Lemmas.Stories use answered, same_keeps
-from Rattle.snek_schedule.specs.Marks use IsIdle, IsOver, IsSound, Starts, Turned, goes, is_looking, is_open, is_running
+from Rattle.snek_schedule.specs.Marks use IsIdle, IsOver, Sound, Starts, Turned, goes, is_looking, is_open, is_over, is_running
 from Rattle.snek_schedule.specs.Story use Held, event, looked, started
 from Rattle.snek_schedule.types use
     Broken, Lacking, Looking, Passed, Refused, Reused, Running, schedule-Mark as Mark, schedule-Schedule as Schedule
@@ -47,6 +47,39 @@ schedule-impl-Schedule-ended-returns-clause-story known h held =
     same_keeps _ (ap (λ it. it.ledger.steps) now ∙ steps) (ap (λ it. it.marks) now)
       (answered h old.ledger.steps old.marks id from to held there goes_there.0 goes_there.1)
 
+on_its_way : (mark : Mark) → (is_looking mark ≡ true) ⊎ (is_running mark ≡ true) → is_over mark ≡ false
+on_its_way mark (inl looks) = grind_qf
+on_its_way mark (inr runs) = grind_qf
+
+pub schedule-impl-Schedule-found-invariant_of-self {𝓁} : needs.schedule-impl-Schedule-found-invariant_of-self-goal {𝓁}
+schedule-impl-Schedule-found-invariant_of-self known =
+    let old = known.args.self.old in let id = known.args.id in let from = known.element-value.value in
+    let there : at old.marks id ≡ Some from = ap (λ it. at it id) (sym known.deref.ensures.value) ∙ known.element-value.is in
+    let looks = on_its_way from (inl (sym known.is_looking.ensures.value ∙ known.if-not-is_looking.is)) in
+    record {
+      sound = hears old.ledger known.match-found.self-ledger old.marks old.policy old.jobs old.running id from
+        known.ranges.self-invariant.sound there looks grind_qf
+        (elim known.match-found.branch [
+          | inl way ↦ λ k other. ap (λ it. at it.states k) way.self-ledger-is ∙ way.found-is_there.ensures.others k other
+          | inr way ↦ λ k other. ap (λ it. at it.states k) way.self-ledger-is
+        ])
+    }
+
+pub schedule-impl-Schedule-ended-invariant_of-self {𝓁} : needs.schedule-impl-Schedule-ended-invariant_of-self-goal {𝓁}
+schedule-impl-Schedule-ended-invariant_of-self known =
+    let old = known.args.self.old in let id = known.args.id in let from = known.element-value.value in
+    let there : at old.marks id ≡ Some from = ap (λ it. at it id) (sym known.deref.ensures.value) ∙ known.element-value.is in
+    let runs = on_its_way from (inr (sym known.is_running.ensures.value ∙ known.if-not-is_running.is)) in
+    record {
+      sound = hears old.ledger known.match-ended.self-ledger old.marks old.policy old.jobs old.running id from
+        known.ranges.self-invariant.sound there runs grind_qf
+        (elim known.match-ended.branch [
+          | inl way ↦ λ k other. ap (λ it. at it.states k) way.self-ledger-is ∙ way.passed.ensures.others k other
+          | inr (inl way) ↦ λ k other. ap (λ it. at it.states k) way.self-ledger-is ∙ way.failed.ensures.others k other
+          | inr (inr way) ↦ λ k other. ap (λ it. at it.states k) way.self-ledger-is ∙ way.failed-in-Broken.ensures.others k other
+        ])
+    }
+
 -- ---- What is next
 
 some_best : (before now : Option ℕ) (id : ℕ) → now ≡ None → (now ≡ Some id) ⊎ ((now ≡ before) × (before ≡ None → ⊥)) → ⊥
@@ -75,9 +108,9 @@ schedule-impl-Schedule-next-steps-preserved known =
               (goes_by old it best best id known.id.result next scanned
                 (λ one is. let before = scanned.starts one is in (omega (next, before.0), before.1)) (λ none. (none, idle.1)))
           | inr settled ↦
-            subst (λ it. Scanned old it best known.id.result) (sym settled.1)
-              (settles old it best id known.id.result settled.3.0 settled.0 next scanned settled.3.1 settled.3.2 settled.2 settled.4
-                (subst (λ it. IsSound it.ledger.steps it.kinds it.marks it.jobs it.running) settled.1 sound))
+            subst (λ it. Scanned old it best known.id.result) (sym settled.2)
+              (settles old it best id known.id.result settled.5.0 settled.0 settled.1 next scanned settled.5.1 settled.5.2 settled.4 settled.6
+                settled.3 (subst Sound settled.2 sound))
         ])
     | inr way ↦
       let turned = subst (λ turn. Turned it id turn new) way.in-Run.is known.turn.ensures.value in

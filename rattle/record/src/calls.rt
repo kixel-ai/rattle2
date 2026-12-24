@@ -20,6 +20,9 @@ use std::marker::PhantomData;
 /// What was recorded, and what stands for the next values that can't be seen.
 pub struct Log<Here> {
     here: PhantomData<Here>,
+    /// The lines that ended.
+    lines: String,
+    /// The line so far. Miri looks at all of a text each time that we ask for its end, so this one is short.
     text: String,
     hidden: Vec<String>,
     given: Vec<String>,
@@ -29,12 +32,13 @@ pub struct Log<Here> {
 
 impl<Here> Log<Here> {
     pub fn empty() -> Log<Here> {
-        Log { here: PhantomData, text: String::new(), hidden: Vec::new(), given: Vec::new(), is_after: false, is_digits: false }
+        Log { here: PhantomData, lines: String::new(), text: String::new(), hidden: Vec::new(), given: Vec::new(), is_after: false, is_digits: false }
     }
 
     pub fn into_text(self) -> String {
-        let Log { text, .. } = self;
-        text
+        let Log { mut lines, text, .. } = self;
+        lines.push_str(&text);
+        lines
     }
 
     /// Starts a line. Rust and Rattle put different spaces into the text of a path.
@@ -53,7 +57,8 @@ impl<Here> Log<Here> {
     pub fn drops(&mut self, name: &str) {
         self.text.push_str("{\"drop\":");
         self.quoted(name);
-        self.text.push_str("}\n");
+        self.text.push('}');
+        self.ends_line();
     }
 
     pub fn argument<T: Show<Here>>(&mut self, it: T) -> T {
@@ -78,7 +83,14 @@ impl<Here> Log<Here> {
     }
 
     pub fn end(&mut self) {
-        self.text.push_str(if self.is_after { "]}\n" } else { "}\n" });
+        self.text.push_str(if self.is_after { "]}" } else { "}" });
+        self.ends_line();
+    }
+
+    fn ends_line(&mut self) {
+        self.text.push('\n');
+        self.lines.push_str(&self.text);
+        self.text.clear();
     }
 
     /// Names the next object that a call gives or leaves in an argument, or says which of the known ones it is.

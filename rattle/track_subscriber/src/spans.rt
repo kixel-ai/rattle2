@@ -32,6 +32,8 @@ pub struct Span {
 pub fn budget_of(range: Range) -> u64 {
     match range.start {
         Start::Live { max, .. } => max.unwrap_or(u64::MAX),
+        // It has no group.
+        Start::Time(time) if range.end.is_some_and(|end| end < time) => 0,
         Start::Oldest | Start::Time(_) => u64::MAX,
     }
 }

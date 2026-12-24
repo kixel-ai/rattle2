@@ -1,5 +1,6 @@
 //! What moq-net's own track runs too, in `parity/wire/moq-net/wanted.rs`: one subscriber whose ranges overlap, change and end,
-//! over groups that come late, end, fail and expire. It has to get the same groups in the same order, and be woken for each.
+//! over groups that come late, end, fail, come again and expire. It has to get the same groups in the same order, and be woken for
+//! each.
 
 use crate::words::{at, mixed, pair};
 use track_demand::demand::{Order, Range, Start};
@@ -128,6 +129,13 @@ fn is_forgotten(it: &Reader, made: &Vec<Made>, key: u64) -> bool {
         }
     }
     false
+}
+
+/// Whether this one was dropped, and may have been too late before. If it comes again, and what made it late is dropped too,
+/// moq-net gives it. Ours remembers that it was late.
+#[total]
+fn was_late(it: &Reader, made: &Vec<Made>, key: u64) -> bool {
+    it.is_impatient && it.had.iter().any(|(had, _)| *had > key) && made.iter().any(|it| it.key == key && it.is_dropped)
 }
 
 /// Notes that these came, or never do.
@@ -278,6 +286,7 @@ fn drain(engine: &mut Engine, reader: &mut Reader, made: &Vec<Made>, most: usize
 fn steps(engine: &mut Engine, track: Id, bytes: &[u8], from: usize, reader: &mut Reader, made: &mut Vec<Made>, words: &mut Vec<u8>) {
     let mut now: u64 = 0;
     let mut step = from;
+    let mut has_late = false;
     'steps: while step < bytes.len() && !reader.is_over {
         let op = at(bytes, step) % 256;
         let more = at(bytes, step.saturating_add(1)) % 256;
@@ -306,8 +315,9 @@ fn steps(engine: &mut Engine, track: Id, bytes: &[u8], from: usize, reader: &mut
             }
             3 | 4 => {
                 let key = next_key.saturating_sub(more % 32 + 1);
-                if !is_forgotten(reader, made, key) {
-                    create_late(engine, track, made, &mut reader.settled, key, more < 192, words);
+                let is_lost = was_late(reader, made, key) || is_forgotten(reader, made, key);
+                if !is_lost && !again(engine, track, made, key, words) {
+                    has_late = create_late(engine, track, made, &mut reader.settled, key, more < 192, words) || has_late;
                 }
             }
             9 if !fails(bytes) => {}
@@ -335,9 +345,9 @@ fn steps(engine: &mut Engine, track: Id, bytes: &[u8], from: usize, reader: &mut
             }
             12 => {
                 let count = (more % 5) as usize;
-                // If a later one failed, and the ranges left it and came back, moq-net may give a group that was too late for its
-                // publisher's limit. Ours doesn't.
-                if reader.updates == 0 || at(bytes, 1) < 192 || !fails(bytes) {
+                // If a later one failed, or came late, and the ranges left it and came back, moq-net may give a group that was too
+                // late for its publisher's limit. Ours doesn't.
+                if reader.updates == 0 || at(bytes, 1) < 192 || !fails(bytes) && !has_late {
                     reader.groups.update(engine, ranges(bytes, step, count, next_key));
                     reader.updates = reader.updates.saturating_add(1);
                     reader.is_impatient = reader.is_impatient || is_impatient(bytes, step, count);
@@ -350,9 +360,9 @@ fn steps(engine: &mut Engine, track: Id, bytes: &[u8], from: usize, reader: &mut
     }
 }
 
-/// A group below another, where there is room between their times.
+/// A group below another, where there is room between their times. False if there is none.
 #[total]
-fn create_late(engine: &mut Engine, track: Id, made: &mut Vec<Made>, settled: &mut Vec<bool>, key: u64, writes: bool, words: &mut Vec<u8>) {
+fn create_late(engine: &mut Engine, track: Id, made: &mut Vec<Made>, settled: &mut Vec<bool>, key: u64, writes: bool, words: &mut Vec<u8>) -> bool {
     let mut index: usize = 0;
     let mut is_free = false;
     'sorted: for it in made.iter() {
@@ -363,7 +373,7 @@ fn create_late(engine: &mut Engine, track: Id, made: &mut Vec<Made>, settled: &m
         index = index.saturating_add(1);
     }
     if !is_free {
-        return;
+        return false;
     }
     let mut it = Made { key, high: key, is_dropped: false, is_next: false, group: engine.begin(track, key) };
     settle(settled, key, key.saturating_add(1));
@@ -374,6 +384,22 @@ fn create_late(engine: &mut Engine, track: Id, made: &mut Vec<Made>, settled: &m
     if index < made.len() {
         made.insert(index, it);
     }
+    true
+}
+
+/// The publisher of a group that it dropped tries again.
+#[total]
+fn again(engine: &mut Engine, track: Id, made: &mut Vec<Made>, key: u64, words: &mut Vec<u8>) -> bool {
+    'made: for it in made.iter_mut() {
+        if it.key == key && it.is_dropped {
+            it.group = engine.begin(track, key);
+            it.is_dropped = false;
+            pair(words, 21, key);
+            write(engine, it, it.high, words);
+            return true;
+        }
+    }
+    false
 }
 
 /// Whether the group before this one is over by `key`, and none from it on was dropped. moq-net still counts where those start.

@@ -117,6 +117,22 @@ impl Engine {
         }
     }
 
+    /// As `gone_until`, but it also stops at a group that was dropped, for that one may come again.
+    #[total]
+    pub fn over_until(&self, track: Id, key: u64) -> u64
+        ensures { (key ≤ result) × specs.NoneIn key result (specs.groups_of self.now track) }
+    {
+        let next = self.gone_until(track, key);
+        if next == key {
+            return key;
+        }
+        let Some(it) = self.tracks.get(track) else { return key };
+        match at_or_after(&it.lost, &key) {
+            Some((lost, _)) => next.min(*lost).max(key),
+            None => next,
+        }
+    }
+
     /// The group that has this time: where a range from it starts. If the last one before it ended by then, that is where it
     /// ended. `None` if no group that is here starts by this time.
     #[total]

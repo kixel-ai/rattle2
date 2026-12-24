@@ -1,5 +1,5 @@
 //! What `rattle/moq_track/src/wanted.rt` does, with moq-net's own track: one subscriber whose ranges overlap, change and end,
-//! over groups that come late, end, fail and expire. `../patch.sh` makes this a module of `model/track.rs`.
+//! over groups that come late, end, fail, come again and expire. `../patch.sh` makes this a module of `model/track.rs`.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -150,6 +150,12 @@ fn is_forgotten(it: &Reader, made: &[Made], key: u64) -> bool {
     it.is_impatient && it.had.keys().any(|had| key < *had && *had < newest)
 }
 
+/// Whether a group that was dropped may have been too late before. If it comes again, and what made it late is dropped too,
+/// moq-net gives it. Ours remembers that it was late.
+fn was_late(it: &Reader, key: u64) -> bool {
+    it.is_impatient && it.had.keys().any(|had| *had > key)
+}
+
 /// Notes that these came, or never do.
 fn settle(settled: &mut Vec<bool>, first: u64, end: u64) {
     settled.resize(settled.len().max(end as usize), false);
@@ -249,6 +255,7 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
     };
     let mut made: Vec<Made> = Vec::new();
     let mut step = HEAD + RANGE * count;
+    let mut has_late = false;
     while step < bytes.len() && !reader.is_over {
         let (op, more) = (at(step), at(step + 1));
         step += 2;
@@ -286,6 +293,21 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                 // One below another, where there is room between their times.
                 let key = next_key.saturating_sub(more % 32 + 1);
                 let index = made.partition_point(|it| it.key < key);
+                // The publisher of a group that it dropped tries again.
+                if let Some(it) = made
+                    .get_mut(index)
+                    .filter(|it| it.key == key && it.is_dropped)
+                {
+                    if was_late(&reader, key) {
+                        continue;
+                    }
+                    it.group = Some(track.create_empty(group::Info { start: key }).unwrap());
+                    it.is_dropped = false;
+                    tell(21, key);
+                    let time = it.high;
+                    tell(22, write(it, time).into());
+                    continue;
+                }
                 let is_free = index < made.len()
                     && made[index].key != key
                     && !made[index].is_next
@@ -309,6 +331,7 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                         tell(22, write(&mut it, key).into());
                     }
                     made.insert(index, it);
+                    has_late = true;
                 }
             }
             5 | 6 => {
@@ -364,9 +387,9 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
             11 => pool.step(TICK * (more % 16) as u32),
             12 => {
                 let count = (more % 5) as usize;
-                // If a later one failed, and the ranges left it and came back, moq-net may give a group that was too late for its
-                // publisher's limit. Ours doesn't.
-                if reader.updates == 0 || at(1) < 192 || !fails(at) {
+                // If a later one failed, or came late, and the ranges left it and came back, moq-net may give a group that was too
+                // late for its publisher's limit. Ours doesn't.
+                if reader.updates == 0 || at(1) < 192 || !fails(at) && !has_late {
                     let _ = reader.groups.update(ranges(at, step, count, next_key));
                     reader.updates += 1;
                     reader.is_impatient |= is_impatient(at, step, count);

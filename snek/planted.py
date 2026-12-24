@@ -120,26 +120,28 @@ UNIT = [
     ("mir.rs", "it.state == \"uploaded\" && it.digest", "it.digest"),
     ("mir.rs", "whole.filter(|it| it.state == \"uploaded\")", "whole.filter(|_| true)"),
 ]
+# The same, and the check of `rattle/test.sh` that sees it.
 WITH_RATTLE = [
     (
         "drive.rs",
         'Ok((_, _, text)) => ("FAILED", Ended::Refused, text)',
         'Ok((_, _, text)) => ("FAILED", Ended::Passed(step.outputs.iter().map(|it| (it.clone(), snek::Digest::of(b""))).collect()), text)',
+        "snek.toml names the functions that it prints and runs",
     ),
-    ("main.rs", 'for name in [program, &format!("{program}.mir")]', 'for name in [&format!("{program}.a"), &format!("{program}.b")]'),
-    ("main.rs", "            outcome.ok &= standing.is_good();\n", ""),
-    ("store.rs", "            for digest in entry.objects() {\n                self.check(digest)?;\n            }\n", ""),
-    ("main.rs", "    if !store.has_grown() {", "    if true {"),
-    ("step.sh", '"$@" 3>&- </dev/null || status=$?', '"$@" 3>&- </dev/null || status=0'),
-    ("main.rs", "if !(is_program && is_library)", "if !is_program || is_library"),
-    ("main.rs", "                Kind::Test => goals::of_tests(&text),\n", ""),
-    ("main.rs", "        outcome.ok &= outcome.differs.is_empty();\n", ""),
-    ("main.rs", "if was != sources.of(&manifest, folder)? {", "if was.is_empty() {"),
-    ("mir.rs", "        text == expected,", "        text.lines().count() == expected.lines().count(),"),
-    ("main.rs", "                continue;\n            }\n            let shown = format!(\"{folder}/mir/{name}\");\n            if answers == Answers::Check {", "                continue;\n            }\n            let shown = format!(\"{folder}/mir/{name}\");\n            if answers == Answers::Check && name != mir::HASH_FILE {"),
-    ("main.rs", "!repo.root.join(&old).exists()", "true"),
-    ("main.rs", "others.filter(|it| beside.iter().all(|new| new.0 != *it))", "others.filter(|_| false)"),
-    ("repo.rs", "for part in PARTS {", 'for part in ["src", "specs", "lemmas"] {'),
+    ("main.rs", 'for name in [program, &format!("{program}.mir")]', 'for name in [&format!("{program}.a"), &format!("{program}.b")]', "the executable of an older verdict is still there"),
+    ("main.rs", "            outcome.ok &= standing.is_good();\n", "", "--check passed an export of nothing"),
+    ("store.rs", "            for digest in entry.objects() {\n                self.check(digest)?;\n            }\n", "", "it is proven"),
+    ("main.rs", "    if !store.has_grown() {", "    if true {", "it doesn't say: test_double.theorem"),
+    ("step.sh", '"$@" 3>&- </dev/null || status=$?', '"$@" 3>&- </dev/null || status=0', "snek.toml names the functions that it prints and runs"),
+    ("main.rs", "if !(is_program && is_library)", "if !is_program || is_library", "it doesn't say: rattle/test_program mir: stale"),
+    ("main.rs", "                Kind::Test => goals::of_tests(&text),\n", "", "it says: can't read"),
+    ("main.rs", "        outcome.ok &= outcome.differs.is_empty();\n", "", "--check passed a wrong hash"),
+    ("main.rs", "if was != sources.of(&manifest, folder)? {", "if was.is_empty() {", "a fetch took the MIR of other sources"),
+    ("mir.rs", "        text == expected,", "        text.lines().count() == expected.lines().count(),", "a fetch took the interface of another proof"),
+    ("main.rs", "                continue;\n            }\n            let shown = format!(\"{folder}/mir/{name}\");\n            if answers == Answers::Check {", "                continue;\n            }\n            let shown = format!(\"{folder}/mir/{name}\");\n            if answers == Answers::Check && name != mir::HASH_FILE {", "--check passed a wrong hash"),
+    ("main.rs", "!repo.root.join(&old).exists()", "true", "a fetch took a package with an old config"),
+    ("main.rs", "others.filter(|it| beside.iter().all(|new| new.0 != *it))", "others.filter(|_| false)", "--check passed a file that no proof writes"),
+    ("repo.rs", "for part in PARTS {", 'for part in ["src", "specs", "lemmas"] {', "a true contract across two crates"),
 ]
 
 
@@ -158,20 +160,20 @@ def tests_of(checkout, name):
     return [[*TEST, *target, "--", f"{module}::"], TEST]
 
 
-def plant(checkout, has_rattle, name, old, new):
-    """What the tests say of a mistake, and whether they see it."""
+def plant(checkout, name, old, new, message=None):
+    """Whether the tests see a mistake, and what they say of it. With a message, `rattle/test.sh` has to say that."""
     path = checkout / "snek/src" / name
     text = path.read_text()
     if text.count(old) != 1:
         return False, f"{name} doesn't have this exactly once, so update planted.py:\n{old}"
     path.write_text(text.replace(old, new))
     try:
-        for test in [["rattle/test.sh"]] if has_rattle else tests_of(checkout, name):
+        for test in [["rattle/test.sh"]] if message else tests_of(checkout, name):
             status, printed = run(checkout, test)
             # A mistake that doesn't compile tests nothing.
             if status != 0:
-                failed = re.search(r"^(FAIL: .*|.* --- FAILED)$", printed, re.M)
-                return bool(failed), f"{name}: {failed[1] if failed else printed[-2000:]}"
+                failed = re.search(rf"^(FAIL: .*{re.escape(message)}.*)$" if message else r"^(.* --- FAILED)$", printed, re.M)
+                return bool(failed), f"{name}: {failed[1] if failed else printed[-4000:]}"
     finally:
         path.write_text(text)
     return False, f"{name}: no test failed with {new!r}"
@@ -190,7 +192,12 @@ def replay(checkout, root):
     """Has the sandbox of this checkout give what it gave before for the same step."""
     sandbox = checkout / "rattle/sandbox.sh"
     first, rest = sandbox.read_text().split("\n", 1)
-    command = shlex.join(["python3", "-I", str(checkout / "snek/replay.py"), str(root / "replayed")])
+    # https://github.com/kixel-ai/rattle2/issues/172: the lanes would meet it often, and its fix proves everything again.
+    replacing = 'mv -T "$new" "$libraries"'
+    assert rest.count(replacing) == 1, "sandbox.sh has changed, so this may be fixed there"
+    rest = rest.replace(replacing, 'ln -T "$new" "$libraries" 2>/dev/null || [ -e "$libraries" ]')
+    # The same text in each lane, as it is part of what the records go by.
+    command = shlex.join(["python3", "-I", str(REPO / "snek/replay.py"), str(root / "replayed")])
     sandbox.write_text(f'{first}\nif [ "${{1:-}}" = --sealed ] && [ -z "${{REPLAY:-}}" ]; then exec {command} "$0" "$@"; fi\n{rest}')
 
 
@@ -212,7 +219,7 @@ def main():
         status, printed = run(checkouts[0], ["rattle/test.sh"] if has_rattle else TEST)
         if status != 0:
             sys.exit(f"the tests fail without a mistake:\n{printed}")
-        lanes = pool.map(lambda at: [plant(checkouts[at], has_rattle, *it) for it in bugs[at :: len(checkouts)]], range(len(checkouts)))
+        lanes = pool.map(lambda at: [plant(checkouts[at], *it) for it in bugs[at :: len(checkouts)]], range(len(checkouts)))
         found = [it for lane in lanes for it in lane]
     for is_seen, said in sorted(found):
         print("seen, by" if is_seen else "NOT SEEN:", said)

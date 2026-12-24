@@ -24,8 +24,8 @@ def key_of(sandbox, arguments):
         if word == "--ro-bind":
             source, at = Path(next(options)), next(options)
             add(at.encode())
-            # The only folders are the pinned Rattle and its library, whose paths have their hashes.
-            add(str(source).encode() if source.is_dir() else hashlib.sha256(source.read_bytes()).digest())
+            # The only folders are the pinned Rattle and its library, whose real paths have their hashes.
+            add(str(source.resolve()).encode() if source.is_dir() else hashlib.sha256(source.read_bytes()).digest())
         elif word != "--sealed":
             break
         else:

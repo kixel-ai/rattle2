@@ -41810,320 +41810,241 @@ fn kuic_packet::decode::read_header<t0, t1>(_0: t6, _1: non_null, _2: bool) -> t
     term t4 = core::result::Result<t2, t3>
     term t5 = u8
     term t6 = core::slice::RefSlice<t5>
-    term t7 = kuic_base::coding::Reader
+    term t7 = kuic_packet::decode::Long
     term t8 = kuic_fields::id::ConnectionId
     term t9 = kuic_packet::decode::Protected
     term t10 = core::option::Option<t9>
-    term t11 = const 1
-    term t12 = [t5; t11]
-    term t13 = kuic_base::coding::UnexpectedEnd
-    term t14 = core::result::Result<t12, t13>
-    term t15 = core::str::RefStr
+    term t11 = kuic_packet::decode::Layout
+    term t12 = core::result::Result<t11, t3>
+    term t13 = kuic_base::coding::Reader
+    term t14 = usize
+    term t15 = core::ops::range::RangeFrom<t14>
     term t16 = core::result::Result<t8, t3>
-    term t17 = u32
-    term t18 = kuic_fields::error::Error
-    term t19 = core::result::Result<t17, t18>
-    term t20 = core::result::Result<t10, t3>
-    term t21 = impl "kuic_packet::error::impl-From-UnexpectedEnd-for-PacketError"
-    term t22 = impl "kuic_base::coding::Reader::impl-Drop"
-    term t23 = const 15
-    term t24 = impl "kuic_fields::field::impl-Field-a-for-u32"
-    term t25 = impl "kuic_packet::error::impl-From-Error-for-PacketError"
+    term t17 = core::ops::range::Range<t14>
+    term t18 = kuic_packet::decode::Span
+    term t19 = kuic_packet::decode::Kind
+    term t20 = impl "core::slice::index::impl-SliceIndex-a-T-for-RangeFrom-usize"<t5>
+    term t21 = impl "kuic_base::coding::Reader::impl-Drop"
+    term t22 = impl "core::slice::index::impl-SliceIndex-a-T-for-Range-usize"<t5>
     let _3: t4
     let _4: non_null
-    let _5: u8
-    let _6: u32
+    let _5: u32
+    let _6: t8
     let _7: t8
-    let _8: t8
-    let _9: t10
-    let _10: t6
-    let _11: t7
-    let _12: non_null
-    let _13: t14
-    let _14: non_null
-    let _15: usize
-    let _16: usize
-    let _17: t12
-    let _18: t13
-    let _19: t4
-    let _20: t3
-    let _21: bool
-    let _22: bool
-    let _23: u8
-    let _24: t4
-    let _25: t3
-    let _26: t15
-    let _27: non_null
-    let _28: t6
-    let _29: bool
-    let _30: u8
-    let _31: t8
-    let _32: t9
-    let _33: t16
-    let _34: non_null
-    let _35: t8
-    let _36: t3
-    let _37: t4
-    let _38: bool
-    let _39: u8
-    let _40: t4
-    let _41: t2
-    let _42: t10
+    let _8: t10
+    let _9: t11
+    let _10: t12
+    let _11: t6
+    let _12: t11
+    let _13: t3
+    let _14: t4
+    let _15: bool
+    let _16: non_null
+    let _17: t8
+    let _18: t6
+    let _19: t6
+    let _20: t6
+    let _21: t15
+    let _22: t13
+    let _23: t16
+    let _24: non_null
+    let _25: t8
+    let _26: t3
+    let _27: t4
+    let _28: t4
+    let _29: t2
+    let _30: t10
+    let _31: t9
+    let _32: usize
+    let _33: usize
+    let _34: usize
+    let _35: non_null
+    let _36: t7
+    let _37: t6
+    let _38: t6
+    let _39: t6
+    let _40: t17
+    let _41: usize
+    let _42: usize
     let _43: usize
     let _44: usize
-    let _45: usize
-    let _46: non_null
-    let _47: t19
-    let _48: non_null
-    let _49: u32
-    let _50: t18
-    let _51: t4
-    let _52: t3
-    let _53: t16
-    let _54: non_null
-    let _55: t8
-    let _56: t3
-    let _57: t4
-    let _58: t16
-    let _59: non_null
-    let _60: t8
-    let _61: t3
-    let _62: t4
-    let _63: bool
+    let _45: t6
+    let _46: t6
+    let _47: t6
+    let _48: t17
+    let _49: usize
+    let _50: usize
+    let _51: usize
+    let _52: usize
+    let _53: t18
+    let _54: u64
+    let _55: t9
+    let _56: t8
+    let _57: t8
+    let _58: usize
+    let _59: usize
+    let _60: u64
+    let _61: t9
+    let _62: t9
+    let _63: u8
     let _64: t9
-    let _65: u8
-    let _66: t4
+    let _65: t4
+    let _66: t3
     let _67: t2
     let _68: t10
     let _69: usize
-    let _70: usize
-    let _71: usize
-    let _72: non_null
-    let _73: bool
-    let _74: t4
-    let _75: t3
-    let _76: t20
+    let _70: non_null
+    let _71: non_null
+    let _72: usize
+    let _73: u32
+    let _74: unit
+    let _75: raw_pointer
+    let _76: non_null
     let _77: non_null
-    let _78: usize
-    let _79: t10
-    let _80: t3
-    let _81: t4
-    let _82: t2
-    let _83: t10
-    let _84: usize
-    let _85: usize
-    let _86: usize
-    let _87: non_null
-    let _88: non_null
-    let _89: non_null
-    let _90: usize
-    let _91: u32
-    let _92: unit
-    let _93: raw_pointer
-    let _94: non_null
-    let _95: non_null
     with_storage _4: t7 {
-        _90 = extract _0.0.1
-        _88 = extract _0.0.0
-        _10 = construct t6.0(_88, _90)
-        _11 = call "kuic_base::coding::impl-Reader-a::new"(_10)
-        store *(_4: t7) = _11
-        with_storage _12: t12 {
-            _14 = address_of *(_4: t7)
-            _13 = call "kuic_base::coding::impl-Reader-a::array"<t11>(_14)
-            _91 = variant_of _13
-            switch _91 {
-                0 => {
-                    _17 = extract _13.0.0
-                    store *(_12: t12) = _17
-                }
-                1 => {
-                    _18 = extract _13.1.0
-                    _20 = call "kuic_packet::error::impl-From-UnexpectedEnd-for-PacketError::from"(_18)
-                    _19 = construct t4.1(_20)
-                    _88 = address_of *(_4: t7)
-                    _92 = call "kuic_base::coding::Reader::impl-Drop::drop"(_88)
-                    return _19
-                }
-                otherwise => {
-                    unreachable
-                }
-            }
-            _15 = 0:usize
-            _16 = 0:usize
-            _94 = address_of *(_12: t12)[_16]
-            _5 = load *(_94: u8)
-        }
-        block {
-            block {
-                _21 = not bool _2
-                cond _21 {
-                } else {
-                    exit 0
-                }
-                _23 = bit_and u8 _5, 64:u8
-                _22 = eq u8 _23, 0:u8
-                cond _22 {
-                } else {
-                    exit 0
-                }
-                _27 = static_pointer "kuic_packet::decode::read_header::string-0"
-                _90 = const_value t23
-                _28 = construct t6.0(_27, _90)
-                _26 = construct t15.0(_28)
-                _25 = construct t3.1(_26)
-                _24 = construct t4.1(_25)
-                _88 = address_of *(_4: t7)
-                _92 = call "kuic_base::coding::Reader::impl-Drop::drop"(_88)
-                return _24
-            }
-        }
-        _30 = bit_and u8 _5, 128:u8
-        _29 = eq u8 _30, 0:u8
-        cond _29 {
-            _34 = address_of *(_4: t7)
-            _33 = call method t1.#ed75f3bf7b52b806.0(_1, _34)
-            _91 = variant_of _33
-            switch _91 {
-                0 => {
-                    _35 = extract _33.0.0
-                    _31 = _35
-                }
-                1 => {
-                    _36 = extract _33.1.0
-                    _37 = construct t4.1(_36)
-                    _88 = address_of *(_4: t7)
-                    _92 = call "kuic_base::coding::Reader::impl-Drop::drop"(_88)
-                    return _37
-                }
-                otherwise => {
-                    unreachable
-                }
-            }
-            _39 = bit_and u8 _5, 32:u8
-            _38 = ne u8 _39, 0:u8
-            _32 = construct t9.3(_38, _31)
-            _42 = construct t10.1(_32)
-            _44 = call "core::slice::impl-RefSlice-a-T-3::len"<t5>(_0)
-            _46 = address_of *(_4: t7)
-            _45 = call "kuic_base::coding::impl-Reader-a::remaining"(_46)
-            _43 = sub.strict usize _44, _45
-            _41 = construct t2.0(_42, _43)
-            _40 = construct t4.0(_41)
-            _88 = address_of *(_4: t7)
-            _92 = call "kuic_base::coding::Reader::impl-Drop::drop"(_88)
-            return _40
-        }
-        _48 = address_of *(_4: t7)
-        _47 = call "kuic_fields::field::impl-Field-a-for-u32::read"(_48)
-        _91 = variant_of _47
-        switch _91 {
+        _72 = extract _0.0.1
+        _70 = extract _0.0.0
+        _11 = construct t6.0(_70, _72)
+        _10 = call kuic_packet::decode::read_layout(_11, _2)
+        _73 = variant_of _10
+        switch _73 {
             0 => {
-                _49 = extract _47.0.0
-                _6 = _49
+                _12 = extract _10.0.0
+                _9 = _12
             }
             1 => {
-                _50 = extract _47.1.0
-                _52 = call "kuic_packet::error::impl-From-Error-for-PacketError::from"(_50)
-                _51 = construct t4.1(_52)
-                _88 = address_of *(_4: t7)
-                _92 = call "kuic_base::coding::Reader::impl-Drop::drop"(_88)
-                return _51
+                _13 = extract _10.1.0
+                _14 = construct t4.1(_13)
+                return _14
             }
             otherwise => {
                 unreachable
             }
         }
-        _54 = address_of *(_4: t7)
-        _53 = call kuic_packet::decode::long_cid(_54)
-        _91 = variant_of _53
-        switch _91 {
+        _73 = variant_of _9
+        switch _73 {
             0 => {
-                _55 = extract _53.0.0
-                _7 = _55
+                _15 = extract _9.0.0
+                with_storage _16: t13 {
+                    _72 = extract _0.0.1
+                    _70 = extract _0.0.0
+                    _20 = construct t6.0(_70, _72)
+                    _21 = construct t15.0(1:usize)
+                    _19 = call "core::slice::index::impl-SliceIndex-a-T-for-RangeFrom-usize::index"<t5>(_21, _20)
+                    _72 = extract _19.0.1
+                    _70 = extract _19.0.0
+                    _18 = construct t6.0(_70, _72)
+                    _22 = call "kuic_base::coding::impl-Reader-a::new"(_18)
+                    store *(_16: t13) = _22
+                    _24 = address_of *(_16: t13)
+                    _23 = call method t1.#ed75f3bf7b52b806.0(_1, _24)
+                    _73 = variant_of _23
+                    switch _73 {
+                        0 => {
+                            _25 = extract _23.0.0
+                            _17 = _25
+                        }
+                        1 => {
+                            _26 = extract _23.1.0
+                            _27 = construct t4.1(_26)
+                            _70 = address_of *(_16: t13)
+                            _74 = call "kuic_base::coding::Reader::impl-Drop::drop"(_70)
+                            return _27
+                        }
+                        otherwise => {
+                            unreachable
+                        }
+                    }
+                    _31 = construct t9.3(_15, _17)
+                    _30 = construct t10.1(_31)
+                    _33 = call "core::slice::impl-RefSlice-a-T-3::len"<t5>(_0)
+                    _35 = address_of *(_16: t13)
+                    _34 = call "kuic_base::coding::impl-Reader-a::remaining"(_35)
+                    _32 = sub.strict usize _33, _34
+                    _29 = construct t2.0(_30, _32)
+                    _28 = construct t4.0(_29)
+                    _70 = address_of *(_16: t13)
+                    _74 = call "kuic_base::coding::Reader::impl-Drop::drop"(_70)
+                    return _28
+                }
             }
             1 => {
-                _56 = extract _53.1.0
-                _57 = construct t4.1(_56)
-                _88 = address_of *(_4: t7)
-                _92 = call "kuic_base::coding::Reader::impl-Drop::drop"(_88)
-                return _57
+                _36 = extract _9.1.0
+                store *(_4: t7) = _36
             }
             otherwise => {
                 unreachable
             }
         }
-        _59 = address_of *(_4: t7)
-        _58 = call kuic_packet::decode::long_cid(_59)
-        _91 = variant_of _58
-        switch _91 {
+        _5 = load *(_4: t7).0.1
+        _72 = extract _0.0.1
+        _70 = extract _0.0.0
+        _39 = construct t6.0(_70, _72)
+        _41 = load *(_4: t7).0.2.0.0
+        _43 = load *(_4: t7).0.2.0.0
+        _44 = load *(_4: t7).0.2.0.1
+        _42 = add.strict usize _43, _44
+        _40 = construct t17.0(_41, _42)
+        _38 = call "core::slice::index::impl-SliceIndex-a-T-for-Range-usize::index"<t5>(_40, _39)
+        _72 = extract _38.0.1
+        _70 = extract _38.0.0
+        _37 = construct t6.0(_70, _72)
+        _6 = call "kuic_fields::id::impl-ConnectionId::new"(_37)
+        _72 = extract _0.0.1
+        _70 = extract _0.0.0
+        _47 = construct t6.0(_70, _72)
+        _49 = load *(_4: t7).0.3.0.0
+        _51 = load *(_4: t7).0.3.0.0
+        _52 = load *(_4: t7).0.3.0.1
+        _50 = add.strict usize _51, _52
+        _48 = construct t17.0(_49, _50)
+        _46 = call "core::slice::index::impl-SliceIndex-a-T-for-Range-usize::index"<t5>(_48, _47)
+        _72 = extract _46.0.1
+        _70 = extract _46.0.0
+        _45 = construct t6.0(_70, _72)
+        _7 = call "kuic_fields::id::impl-ConnectionId::new"(_45)
+        _73 = variant_at *(_4: t7).0.0
+        switch _73 {
             0 => {
-                _60 = extract _58.0.0
-                _8 = _60
+                _53 = load *(_4: t7).0.0.0.0
+                _54 = load *(_4: t7).0.0.0.1
+                _56 = _6
+                _57 = _7
+                _58 = extract _53.0.0
+                _59 = extract _53.0.1
+                _55 = construct t9.0(_56, _57, _58, _59, _54, _5)
+                _8 = construct t10.1(_55)
             }
             1 => {
-                _61 = extract _58.1.0
-                _62 = construct t4.1(_61)
-                _88 = address_of *(_4: t7)
-                _92 = call "kuic_base::coding::Reader::impl-Drop::drop"(_88)
-                return _62
+                _8 = construct t10.0()
+            }
+            2 => {
+                _60 = load *(_4: t7).0.0.2.0
+                _61 = construct t9.1(_6, _7, _60, _5)
+                _8 = construct t10.1(_61)
+            }
+            3 => {
+                _62 = construct t9.2(_6, _7, _5)
+                _8 = construct t10.1(_62)
+            }
+            4 => {
+                _63 = load *(_4: t7).0.0.4.0
+                _64 = construct t9.4(_63, _6, _7)
+                _8 = construct t10.1(_64)
+            }
+            5 => {
+                _66 = construct t3.0(_7, _6, _5)
+                _65 = construct t4.1(_66)
+                return _65
             }
             otherwise => {
                 unreachable
             }
         }
-        _63 = eq u32 _6, 0:u32
-        cond _63 {
-            _65 = rem.strict u8 _5, 128:u8
-            _64 = construct t9.4(_65, _7, _8)
-            _68 = construct t10.1(_64)
-            _70 = call "core::slice::impl-RefSlice-a-T-3::len"<t5>(_0)
-            _72 = address_of *(_4: t7)
-            _71 = call "kuic_base::coding::impl-Reader-a::remaining"(_72)
-            _69 = sub.strict usize _70, _71
-            _67 = construct t2.0(_68, _69)
-            _66 = construct t4.0(_67)
-            _88 = address_of *(_4: t7)
-            _92 = call "kuic_base::coding::Reader::impl-Drop::drop"(_88)
-            return _66
-        }
-        _73 = ne u32 _6, 1:u32
-        cond _73 {
-            _75 = construct t3.0(_8, _7, _6)
-            _74 = construct t4.1(_75)
-            _88 = address_of *(_4: t7)
-            _92 = call "kuic_base::coding::Reader::impl-Drop::drop"(_88)
-            return _74
-        }
-        _77 = address_of *(_4: t7)
-        _78 = call "core::slice::impl-RefSlice-a-T-3::len"<t5>(_0)
-        _76 = call kuic_packet::decode::read_type(_77, _78, _5, _7, _8)
-        _91 = variant_of _76
-        switch _91 {
-            0 => {
-                _79 = extract _76.0.0
-                _9 = _79
-            }
-            1 => {
-                _80 = extract _76.1.0
-                _81 = construct t4.1(_80)
-                _88 = address_of *(_4: t7)
-                _92 = call "kuic_base::coding::Reader::impl-Drop::drop"(_88)
-                return _81
-            }
-            otherwise => {
-                unreachable
-            }
-        }
-        _83 = _9
-        _85 = call "core::slice::impl-RefSlice-a-T-3::len"<t5>(_0)
-        _87 = address_of *(_4: t7)
-        _86 = call "kuic_base::coding::impl-Reader-a::remaining"(_87)
-        _84 = sub.strict usize _85, _86
-        _82 = construct t2.0(_83, _84)
-        _3 = construct t4.0(_82)
-        _88 = address_of *(_4: t7)
-        _92 = call "kuic_base::coding::Reader::impl-Drop::drop"(_88)
+        _68 = _8
+        _69 = load *(_4: t7).0.4
+        _67 = construct t2.0(_68, _69)
+        _3 = construct t4.0(_67)
     }
     return _3
 }
@@ -55836,464 +55757,279 @@ static "kuic_packet::decode::impl-CidParser-for-FixedLength::parse::string-0": t
     initial bytes t0.0 "7061636b657420746f6f20736d616c6c"
 }
 
-impl "kuic_packet::error::impl-From-UnexpectedEnd-for-PacketError" {
-    trait #cb2c2947990be400
-    term t0 = kuic_packet::error::PacketError
-    term t1 = kuic_base::coding::UnexpectedEnd
-    term t2 = impl "kuic_packet::error::impl-From-UnexpectedEnd-for-PacketError"
-    part t0
-    part t1
-    method "kuic_packet::error::impl-From-UnexpectedEnd-for-PacketError::from"
-}
-
-impl "kuic_fields::field::impl-Field-a-for-u32" {
-    trait #94ce2fd3f115e018
-    term t0 = u32
-    term t1 = impl "kuic_fields::field::impl-Field-a-for-u32"
-    part t0
-    method "kuic_fields::field::impl-Field-a-for-u32::read"
-    method "kuic_fields::field::impl-Field-a-for-u32::write"
-}
-
-impl "kuic_packet::error::impl-From-Error-for-PacketError" {
-    trait #cb2c2947990be400
-    term t0 = kuic_packet::error::PacketError
-    term t1 = kuic_fields::error::Error
-    term t2 = impl "kuic_packet::error::impl-From-Error-for-PacketError"
-    part t0
-    part t1
-    method "kuic_packet::error::impl-From-Error-for-PacketError::from"
-}
-
-fn "kuic_base::coding::impl-Reader-a::array"<t0>(_0: non_null) -> t4 {
-    term t1 = u8
-    term t2 = [t1; t0]
-    term t3 = kuic_base::coding::UnexpectedEnd
-    term t4 = core::result::Result<t2, t3>
-    term t5 = core::slice::RefSlice<t1>
-    term t6 = non_null
-    term t7 = generated_5515cc7a453fbe40<t6, t5>
-    term t8 = core::option::Option<t7>
-    term t9 = kuic_base::coding::Reader
-    let _1: t4
-    let _2: non_null
-    let _3: t5
-    let _4: non_null
-    let _5: t5
-    let _6: t8
-    let _7: t4
-    let _8: t3
-    let _9: t5
-    let _10: t2
-    let _11: non_null
-    let _12: non_null
-    let _13: usize
-    let _14: u32
-    let _15: unit
-    let _16: raw_pointer
-    let _17: non_null
-    let _18: non_null
-    block {
-        block {
-            with_storage _4: t8 {
-                _5 = load *(_0: t9).0.0
-                _6 = call "core::slice::arrays::impl-RefSlice-a-T::split_first_chunk"<t1, t0>(_5)
-                store *(_4: t8) = _6
-                _14 = variant_at *(_4: t8)
-                switch _14 {
-                    1 => {
-                    }
-                    otherwise => {
-                        exit 0
-                    }
-                }
-                _2 = load *(_4: t8).1.0.0.0
-                _3 = load *(_4: t8).1.0.0.1
-            }
-            exit 1
-        }
-        _8 = construct t3.0()
-        _7 = construct t4.1(_8)
-        return _7
-    }
-    _13 = extract _3.0.1
-    _11 = extract _3.0.0
-    _9 = construct t5.0(_11, _13)
-    store *(_0: t9).0.0 = _9
-    _10 = load *(_2: t2)
-    _1 = construct t4.0(_10)
-    return _1
-}
-
-fn "kuic_packet::error::impl-From-UnexpectedEnd-for-PacketError::from"(_0: t1) -> t0 {
-    term t0 = kuic_packet::error::PacketError
-    term t1 = kuic_base::coding::UnexpectedEnd
-    let _1: t0
-    let _2: non_null
-    let _3: non_null
-    let _4: usize
-    let _5: u32
-    let _6: unit
-    let _7: raw_pointer
-    let _8: non_null
-    let _9: non_null
-    _1 = call kuic_packet::error::SHORT()
-    return _1
-}
-
-static "kuic_packet::decode::read_header::string-0": t0 {
-    term t0 = [u8; 15]
-    initial bytes t0.0 "66697865642062697420756e736574"
-}
-
-fn "kuic_fields::field::impl-Field-a-for-u32::read"(_0: non_null) -> t2 {
-    term t0 = u32
-    term t1 = kuic_fields::error::Error
-    term t2 = core::result::Result<t0, t1>
-    term t3 = kuic_base::coding::UnexpectedEnd
-    term t4 = core::result::Result<t0, t3>
-    term t5 = kuic_base::coding::Reader
-    term t6 = impl "kuic_base::coding::impl-Codec-for-u32"
-    term t7 = impl "kuic_fields::error::impl-From-UnexpectedEnd-for-Error"
-    let _1: t2
-    let _2: u32
-    let _3: t4
-    let _4: non_null
-    let _5: u32
-    let _6: t3
-    let _7: t2
-    let _8: t1
-    let _9: non_null
-    let _10: non_null
-    let _11: usize
-    let _12: u32
-    let _13: unit
-    let _14: raw_pointer
-    let _15: non_null
-    let _16: non_null
-    _4 = address_of *(_0: t5)
-    _3 = call "kuic_base::coding::impl-Codec-for-u32::decode"(_4)
-    _12 = variant_of _3
-    switch _12 {
-        0 => {
-            _5 = extract _3.0.0
-            _2 = _5
-        }
-        1 => {
-            _6 = extract _3.1.0
-            _8 = call "kuic_fields::error::impl-From-UnexpectedEnd-for-Error::from"(_6)
-            _7 = construct t2.1(_8)
-            return _7
-        }
-        otherwise => {
-            unreachable
-        }
-    }
-    _1 = construct t2.0(_2)
-    return _1
-}
-
-fn "kuic_packet::error::impl-From-Error-for-PacketError::from"(_0: t1) -> t0 {
-    term t0 = kuic_packet::error::PacketError
-    term t1 = kuic_fields::error::Error
-    let _1: t0
-    let _2: non_null
-    let _3: non_null
-    let _4: usize
-    let _5: u32
-    let _6: unit
-    let _7: raw_pointer
-    let _8: non_null
-    let _9: non_null
-    _1 = call kuic_packet::error::SHORT()
-    return _1
-}
-
-fn kuic_packet::decode::long_cid(_0: non_null) -> t2 {
-    term t0 = kuic_fields::id::ConnectionId
+fn kuic_packet::decode::read_layout(_0: t4, _1: bool) -> t2 {
+    term t0 = kuic_packet::decode::Layout
     term t1 = kuic_packet::error::PacketError
     term t2 = core::result::Result<t0, t1>
-    term t3 = kuic_fields::error::Error
-    term t4 = core::result::Result<t0, t3>
+    term t3 = u8
+    term t4 = core::slice::RefSlice<t3>
     term t5 = kuic_base::coding::Reader
-    term t6 = core::str::RefStr
-    term t7 = u8
-    term t8 = core::slice::RefSlice<t7>
-    term t9 = impl "kuic_fields::id::impl-Field-a-for-ConnectionId"
-    term t10 = const 13
-    let _1: t2
-    let _2: t4
+    term t6 = kuic_packet::decode::Span
+    term t7 = kuic_packet::decode::Kind
+    term t8 = const 1
+    term t9 = [t3; t8]
+    term t10 = kuic_base::coding::UnexpectedEnd
+    term t11 = core::result::Result<t9, t10>
+    term t12 = core::str::RefStr
+    term t13 = u32
+    term t14 = kuic_fields::error::Error
+    term t15 = core::result::Result<t13, t14>
+    term t16 = core::result::Result<t6, t1>
+    term t17 = core::result::Result<t7, t1>
+    term t18 = kuic_packet::decode::Long
+    term t19 = impl "kuic_packet::error::impl-From-UnexpectedEnd-for-PacketError"
+    term t20 = impl "kuic_base::coding::Reader::impl-Drop"
+    term t21 = const 15
+    term t22 = impl "kuic_fields::field::impl-Field-a-for-u32"
+    term t23 = impl "kuic_packet::error::impl-From-Error-for-PacketError"
+    let _2: t2
     let _3: non_null
-    let _4: t0
-    let _5: t1
+    let _4: u8
+    let _5: u32
     let _6: t6
-    let _7: non_null
-    let _8: t8
-    let _9: non_null
-    let _10: non_null
-    let _11: usize
-    let _12: u32
-    let _13: unit
-    let _14: raw_pointer
-    let _15: non_null
-    let _16: non_null
-    _3 = address_of *(_0: t5)
-    _2 = call "kuic_fields::id::impl-Field-a-for-ConnectionId::read"(_3)
-    _12 = variant_of _2
-    switch _12 {
-        0 => {
-            _4 = extract _2.0.0
-            _1 = construct t2.0(_4)
-        }
-        1 => {
-            _7 = static_pointer "kuic_packet::decode::long_cid::string-0"
-            _11 = const_value t10
-            _8 = construct t8.0(_7, _11)
-            _6 = construct t6.0(_8)
-            _5 = construct t1.1(_6)
-            _1 = construct t2.1(_5)
-        }
-        otherwise => {
-            unreachable
-        }
-    }
-    return _1
-}
-
-fn kuic_packet::decode::read_type(_0: non_null, _1: usize, _2: u8, _3: t4, _4: t4) -> t3 {
-    term t0 = kuic_packet::decode::Protected
-    term t1 = core::option::Option<t0>
-    term t2 = kuic_packet::error::PacketError
-    term t3 = core::result::Result<t1, t2>
-    term t4 = kuic_fields::id::ConnectionId
-    term t5 = u8
-    term t6 = core::slice::RefSlice<t5>
-    term t7 = u64
-    term t8 = kuic_base::coding::UnexpectedEnd
-    term t9 = core::result::Result<t7, t8>
-    term t10 = kuic_base::coding::Reader
-    term t11 = kuic_fields::error::Error
-    term t12 = core::result::Result<t6, t11>
-    term t13 = core::str::RefStr
-    term t14 = impl "kuic_packet::error::impl-From-UnexpectedEnd-for-PacketError"
-    term t15 = const 19
-    term t16 = const 42
-    let _5: t3
-    let _6: u32
-    let _7: u8
-    let _8: u8
-    let _9: u8
-    let _10: u64
-    let _11: usize
-    let _12: t6
-    let _13: u64
-    let _14: t9
-    let _15: non_null
-    let _16: u64
-    let _17: t8
-    let _18: t3
-    let _19: t2
-    let _20: usize
-    let _21: non_null
-    let _22: t12
-    let _23: non_null
-    let _24: t6
-    let _25: t3
-    let _26: t2
-    let _27: t13
-    let _28: non_null
-    let _29: t6
-    let _30: t9
-    let _31: non_null
-    let _32: u64
-    let _33: t8
-    let _34: t3
-    let _35: t2
-    let _36: t1
-    let _37: t0
-    let _38: t4
-    let _39: t4
-    let _40: usize
-    let _41: u64
-    let _42: t9
-    let _43: non_null
-    let _44: u64
-    let _45: t8
-    let _46: t3
-    let _47: t2
-    let _48: t12
-    let _49: non_null
+    let _7: t6
+    let _8: t7
+    let _9: t4
+    let _10: t5
+    let _11: non_null
+    let _12: t11
+    let _13: non_null
+    let _14: usize
+    let _15: usize
+    let _16: t9
+    let _17: t10
+    let _18: t2
+    let _19: t1
+    let _20: bool
+    let _21: bool
+    let _22: u8
+    let _23: t2
+    let _24: t1
+    let _25: t12
+    let _26: non_null
+    let _27: t4
+    let _28: bool
+    let _29: u8
+    let _30: t2
+    let _31: t0
+    let _32: bool
+    let _33: u8
+    let _34: t15
+    let _35: non_null
+    let _36: u32
+    let _37: t14
+    let _38: t2
+    let _39: t1
+    let _40: t16
+    let _41: non_null
+    let _42: usize
+    let _43: t6
+    let _44: t1
+    let _45: t2
+    let _46: t16
+    let _47: non_null
+    let _48: usize
+    let _49: t6
     let _50: t1
     let _51: t2
-    let _52: t13
-    let _53: non_null
-    let _54: t6
-    let _55: t1
-    let _56: t0
-    let _57: t4
-    let _58: t4
-    let _59: u64
-    let _60: t9
-    let _61: non_null
-    let _62: u64
-    let _63: t8
-    let _64: t3
-    let _65: t2
-    let _66: t1
-    let _67: t0
-    let _68: non_null
+    let _52: bool
+    let _53: u8
+    let _54: bool
+    let _55: t17
+    let _56: non_null
+    let _57: usize
+    let _58: t7
+    let _59: t1
+    let _60: t2
+    let _61: t0
+    let _62: t18
+    let _63: t7
+    let _64: t6
+    let _65: t6
+    let _66: usize
+    let _67: usize
+    let _68: usize
     let _69: non_null
-    let _70: usize
-    let _71: u32
-    let _72: unit
-    let _73: raw_pointer
-    let _74: non_null
-    let _75: non_null
-    _6 = 1:u32
-    _8 = div.strict u8 _2, 16:u8
-    _7 = rem.strict u8 _8, 4:u8
-    _9 = _7
-    switch _9 {
-        0 => {
-            _15 = address_of *(_0: t10)
-            _14 = call kuic_base::coding::get_var(_15)
-            _71 = variant_of _14
-            switch _71 {
+    let _70: non_null
+    let _71: non_null
+    let _72: usize
+    let _73: u32
+    let _74: unit
+    let _75: raw_pointer
+    let _76: non_null
+    let _77: non_null
+    with_storage _3: t5 {
+        _72 = extract _0.0.1
+        _70 = extract _0.0.0
+        _9 = construct t4.0(_70, _72)
+        _10 = call "kuic_base::coding::impl-Reader-a::new"(_9)
+        store *(_3: t5) = _10
+        with_storage _11: t9 {
+            _13 = address_of *(_3: t5)
+            _12 = call "kuic_base::coding::impl-Reader-a::array"<t8>(_13)
+            _73 = variant_of _12
+            switch _73 {
                 0 => {
-                    _16 = extract _14.0.0
-                    _10 = _16
+                    _16 = extract _12.0.0
+                    store *(_11: t9) = _16
                 }
                 1 => {
-                    _17 = extract _14.1.0
+                    _17 = extract _12.1.0
                     _19 = call "kuic_packet::error::impl-From-UnexpectedEnd-for-PacketError::from"(_17)
-                    _18 = construct t3.1(_19)
+                    _18 = construct t2.1(_19)
+                    _70 = address_of *(_3: t5)
+                    _74 = call "kuic_base::coding::Reader::impl-Drop::drop"(_70)
                     return _18
                 }
                 otherwise => {
                     unreachable
                 }
             }
-            _21 = address_of *(_0: t10)
-            _20 = call "kuic_base::coding::impl-Reader-a::remaining"(_21)
-            _11 = sub.strict usize _1, _20
-            _23 = address_of *(_0: t10)
-            _22 = call kuic_fields::field::take(_23, _10)
-            _71 = variant_of _22
-            switch _71 {
-                0 => {
-                    _24 = extract _22.0.0
-                    _12 = _24
-                }
-                1 => {
-                    _28 = static_pointer "kuic_packet::decode::read_type::string-0"
-                    _70 = const_value t15
-                    _29 = construct t6.0(_28, _70)
-                    _27 = construct t13.0(_29)
-                    _26 = construct t2.1(_27)
-                    _25 = construct t3.1(_26)
-                    return _25
-                }
-                otherwise => {
-                    unreachable
-                }
-            }
-            _31 = address_of *(_0: t10)
-            _30 = call kuic_base::coding::get_var(_31)
-            _71 = variant_of _30
-            switch _71 {
-                0 => {
-                    _32 = extract _30.0.0
-                    _13 = _32
-                }
-                1 => {
-                    _33 = extract _30.1.0
-                    _35 = call "kuic_packet::error::impl-From-UnexpectedEnd-for-PacketError::from"(_33)
-                    _34 = construct t3.1(_35)
-                    return _34
-                }
-                otherwise => {
-                    unreachable
-                }
-            }
-            _38 = _3
-            _39 = _4
-            _40 = call "core::slice::impl-RefSlice-a-T-3::len"<t5>(_12)
-            _37 = construct t0.0(_38, _39, _11, _40, _13, _6)
-            _36 = construct t1.1(_37)
-            _5 = construct t3.0(_36)
+            _14 = 0:usize
+            _15 = 0:usize
+            _76 = address_of *(_11: t9)[_15]
+            _4 = load *(_76: u8)
         }
-        1 => {
-            _43 = address_of *(_0: t10)
-            _42 = call kuic_base::coding::get_var(_43)
-            _71 = variant_of _42
-            switch _71 {
-                0 => {
-                    _44 = extract _42.0.0
-                    _41 = _44
+        block {
+            block {
+                _20 = not bool _1
+                cond _20 {
+                } else {
+                    exit 0
                 }
-                1 => {
-                    _45 = extract _42.1.0
-                    _47 = call "kuic_packet::error::impl-From-UnexpectedEnd-for-PacketError::from"(_45)
-                    _46 = construct t3.1(_47)
-                    return _46
+                _22 = bit_and u8 _4, 64:u8
+                _21 = eq u8 _22, 0:u8
+                cond _21 {
+                } else {
+                    exit 0
                 }
-                otherwise => {
-                    unreachable
-                }
-            }
-            _49 = address_of *(_0: t10)
-            _48 = call kuic_fields::field::take(_49, _41)
-            _71 = variant_of _48
-            switch _71 {
-                0 => {
-                    _50 = construct t1.0()
-                    _5 = construct t3.0(_50)
-                }
-                1 => {
-                    _53 = static_pointer "kuic_packet::decode::read_type::string-1"
-                    _70 = const_value t16
-                    _54 = construct t6.0(_53, _70)
-                    _52 = construct t13.0(_54)
-                    _51 = construct t2.1(_52)
-                    _5 = construct t3.1(_51)
-                }
-                otherwise => {
-                    unreachable
-                }
+                _26 = static_pointer "kuic_packet::decode::read_layout::string-0"
+                _72 = const_value t21
+                _27 = construct t4.0(_26, _72)
+                _25 = construct t12.0(_27)
+                _24 = construct t1.1(_25)
+                _23 = construct t2.1(_24)
+                _70 = address_of *(_3: t5)
+                _74 = call "kuic_base::coding::Reader::impl-Drop::drop"(_70)
+                return _23
             }
         }
-        2 => {
-            _57 = _3
-            _58 = _4
-            _61 = address_of *(_0: t10)
-            _60 = call kuic_base::coding::get_var(_61)
-            _71 = variant_of _60
-            switch _71 {
-                0 => {
-                    _62 = extract _60.0.0
-                    _59 = _62
-                }
-                1 => {
-                    _63 = extract _60.1.0
-                    _65 = call "kuic_packet::error::impl-From-UnexpectedEnd-for-PacketError::from"(_63)
-                    _64 = construct t3.1(_65)
-                    return _64
-                }
-                otherwise => {
-                    unreachable
+        _29 = bit_and u8 _4, 128:u8
+        _28 = eq u8 _29, 0:u8
+        cond _28 {
+            _33 = bit_and u8 _4, 32:u8
+            _32 = ne u8 _33, 0:u8
+            _31 = construct t0.0(_32)
+            _30 = construct t2.0(_31)
+            _70 = address_of *(_3: t5)
+            _74 = call "kuic_base::coding::Reader::impl-Drop::drop"(_70)
+            return _30
+        }
+        _35 = address_of *(_3: t5)
+        _34 = call "kuic_fields::field::impl-Field-a-for-u32::read"(_35)
+        _73 = variant_of _34
+        switch _73 {
+            0 => {
+                _36 = extract _34.0.0
+                _5 = _36
+            }
+            1 => {
+                _37 = extract _34.1.0
+                _39 = call "kuic_packet::error::impl-From-Error-for-PacketError::from"(_37)
+                _38 = construct t2.1(_39)
+                _70 = address_of *(_3: t5)
+                _74 = call "kuic_base::coding::Reader::impl-Drop::drop"(_70)
+                return _38
+            }
+            otherwise => {
+                unreachable
+            }
+        }
+        _41 = address_of *(_3: t5)
+        _42 = call "core::slice::impl-RefSlice-a-T-3::len"<t3>(_0)
+        _40 = call kuic_packet::decode::find_cid(_41, _42)
+        _73 = variant_of _40
+        switch _73 {
+            0 => {
+                _43 = extract _40.0.0
+                _6 = _43
+            }
+            1 => {
+                _44 = extract _40.1.0
+                _45 = construct t2.1(_44)
+                _70 = address_of *(_3: t5)
+                _74 = call "kuic_base::coding::Reader::impl-Drop::drop"(_70)
+                return _45
+            }
+            otherwise => {
+                unreachable
+            }
+        }
+        _47 = address_of *(_3: t5)
+        _48 = call "core::slice::impl-RefSlice-a-T-3::len"<t3>(_0)
+        _46 = call kuic_packet::decode::find_cid(_47, _48)
+        _73 = variant_of _46
+        switch _73 {
+            0 => {
+                _49 = extract _46.0.0
+                _7 = _49
+            }
+            1 => {
+                _50 = extract _46.1.0
+                _51 = construct t2.1(_50)
+                _70 = address_of *(_3: t5)
+                _74 = call "kuic_base::coding::Reader::impl-Drop::drop"(_70)
+                return _51
+            }
+            otherwise => {
+                unreachable
+            }
+        }
+        _52 = eq u32 _5, 0:u32
+        cond _52 {
+            _53 = rem.strict u8 _4, 128:u8
+            _8 = construct t7.4(_53)
+        } else {
+            _54 = ne u32 _5, 1:u32
+            cond _54 {
+                _8 = construct t7.5()
+            } else {
+                _56 = address_of *(_3: t5)
+                _57 = call "core::slice::impl-RefSlice-a-T-3::len"<t3>(_0)
+                _55 = call kuic_packet::decode::read_kind(_56, _57, _4)
+                _73 = variant_of _55
+                switch _73 {
+                    0 => {
+                        _58 = extract _55.0.0
+                        _8 = _58
+                    }
+                    1 => {
+                        _59 = extract _55.1.0
+                        _60 = construct t2.1(_59)
+                        _70 = address_of *(_3: t5)
+                        _74 = call "kuic_base::coding::Reader::impl-Drop::drop"(_70)
+                        return _60
+                    }
+                    otherwise => {
+                        unreachable
+                    }
                 }
             }
-            _56 = construct t0.1(_57, _58, _59, _6)
-            _55 = construct t1.1(_56)
-            _5 = construct t3.0(_55)
         }
-        otherwise => {
-            _67 = construct t0.2(_3, _4, _6)
-            _66 = construct t1.1(_67)
-            _5 = construct t3.0(_66)
-        }
+        _63 = _8
+        _64 = _6
+        _65 = _7
+        _67 = call "core::slice::impl-RefSlice-a-T-3::len"<t3>(_0)
+        _69 = address_of *(_3: t5)
+        _68 = call "kuic_base::coding::impl-Reader-a::remaining"(_69)
+        _66 = sub.strict usize _67, _68
+        _62 = construct t18.0(_63, _5, _64, _65, _66)
+        _61 = construct t0.1(_62)
+        _2 = construct t2.0(_61)
+        _70 = address_of *(_3: t5)
+        _74 = call "kuic_base::coding::Reader::impl-Drop::drop"(_70)
     }
-    return _5
+    return _2
 }
 
 fn "kuic_spaces::spaces::impl-PacketSpaces-H-P::get"<t0, t1, t2, t3, t4>(_0: non_null, _1: t7) -> t6 {
@@ -57124,6 +56860,66 @@ fn "kuic_base::varint::impl-Codec-for-VarInt::encode"(_0: non_null, _1: non_null
         }
     }
     return 0:unit
+}
+
+fn "kuic_base::coding::impl-Reader-a::array"<t0>(_0: non_null) -> t4 {
+    term t1 = u8
+    term t2 = [t1; t0]
+    term t3 = kuic_base::coding::UnexpectedEnd
+    term t4 = core::result::Result<t2, t3>
+    term t5 = core::slice::RefSlice<t1>
+    term t6 = non_null
+    term t7 = generated_5515cc7a453fbe40<t6, t5>
+    term t8 = core::option::Option<t7>
+    term t9 = kuic_base::coding::Reader
+    let _1: t4
+    let _2: non_null
+    let _3: t5
+    let _4: non_null
+    let _5: t5
+    let _6: t8
+    let _7: t4
+    let _8: t3
+    let _9: t5
+    let _10: t2
+    let _11: non_null
+    let _12: non_null
+    let _13: usize
+    let _14: u32
+    let _15: unit
+    let _16: raw_pointer
+    let _17: non_null
+    let _18: non_null
+    block {
+        block {
+            with_storage _4: t8 {
+                _5 = load *(_0: t9).0.0
+                _6 = call "core::slice::arrays::impl-RefSlice-a-T::split_first_chunk"<t1, t0>(_5)
+                store *(_4: t8) = _6
+                _14 = variant_at *(_4: t8)
+                switch _14 {
+                    1 => {
+                    }
+                    otherwise => {
+                        exit 0
+                    }
+                }
+                _2 = load *(_4: t8).1.0.0.0
+                _3 = load *(_4: t8).1.0.0.1
+            }
+            exit 1
+        }
+        _8 = construct t3.0()
+        _7 = construct t4.1(_8)
+        return _7
+    }
+    _13 = extract _3.0.1
+    _11 = extract _3.0.0
+    _9 = construct t5.0(_11, _13)
+    store *(_0: t9).0.0 = _9
+    _10 = load *(_2: t2)
+    _1 = construct t4.0(_10)
+    return _1
 }
 
 impl "kuic_fields::field::impl-Field-a-for-VarInt" {
@@ -66923,153 +66719,73 @@ fn "core::slice::ends::impl-RefSlice-a-T::split_at_checked"<t0>(_0: t1, _1: usiz
     return _2
 }
 
-fn "kuic_fields::field::impl-Field-a-for-u32::write"(_0: non_null, _1: non_null) -> unit {
-    term t0 = u8
-    term t1 = alloc::alloc::Global
-    term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t3 = alloc::vec::Vec<t0, t1, t2>
-    term t4 = impl "kuic_base::coding::impl-Codec-for-u32"
-    let _2: non_null
-    let _3: unit
-    let _4: non_null
-    let _5: non_null
-    let _6: usize
-    let _7: u32
-    let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
-    let _11: non_null
-    _2 = address_of *(_1: t3)
-    _3 = call "kuic_base::coding::impl-Codec-for-u32::encode"(_0, _2)
-    return 0:unit
+impl "kuic_packet::error::impl-From-UnexpectedEnd-for-PacketError" {
+    trait #cb2c2947990be400
+    term t0 = kuic_packet::error::PacketError
+    term t1 = kuic_base::coding::UnexpectedEnd
+    term t2 = impl "kuic_packet::error::impl-From-UnexpectedEnd-for-PacketError"
+    part t0
+    part t1
+    method "kuic_packet::error::impl-From-UnexpectedEnd-for-PacketError::from"
 }
 
-fn "core::slice::arrays::impl-RefSlice-a-T::split_first_chunk"<t0, t1>(_0: t3) -> t5 {
-    term t2 = non_null
-    term t3 = core::slice::RefSlice<t0>
-    term t4 = generated_5515cc7a453fbe40<t2, t3>
-    term t5 = core::option::Option<t4>
-    term t6 = generated_5515cc7a453fbe40<t3, t3>
-    term t7 = core::option::Option<t6>
-    term t8 = core::option::Option<t2>
-    let _1: t5
-    let _2: t3
-    let _3: t3
-    let _4: t6
-    let _5: t7
-    let _6: t3
-    let _7: usize
-    let _8: t6
-    let _9: t5
-    let _10: t4
-    let _11: non_null
-    let _12: t8
-    let _13: t3
-    let _14: non_null
-    let _15: t5
-    let _16: non_null
-    let _17: non_null
-    let _18: usize
-    let _19: u32
-    let _20: unit
-    let _21: raw_pointer
-    let _22: non_null
-    let _23: non_null
-    _6 = _0
-    _7 = const_value t1
-    _5 = call "core::slice::ends::impl-RefSlice-a-T::split_at_checked"<t0>(_6, _7)
-    _19 = variant_of _5
-    switch _19 {
-        1 => {
-            _8 = extract _5.1.0
-            _4 = _8
-        }
-        0 => {
-            _9 = construct t5.0()
-            return _9
-        }
-        otherwise => {
-            unreachable
-        }
-    }
-    _2 = extract _4.0.0
-    _3 = extract _4.0.1
-    _12 = call "core::slice::arrays::impl-RefSlice-a-T::as_array"<t0, t1>(_2)
-    _19 = variant_of _12
-    switch _19 {
-        1 => {
-            _14 = extract _12.1.0
-            _11 = _14
-        }
-        0 => {
-            _15 = construct t5.0()
-            return _15
-        }
-        otherwise => {
-            unreachable
-        }
-    }
-    _18 = extract _3.0.1
-    _16 = extract _3.0.0
-    _13 = construct t3.0(_16, _18)
-    _10 = construct t4.0(_11, _13)
-    _1 = construct t5.1(_10)
+impl "kuic_fields::field::impl-Field-a-for-u32" {
+    trait #94ce2fd3f115e018
+    term t0 = u32
+    term t1 = impl "kuic_fields::field::impl-Field-a-for-u32"
+    part t0
+    method "kuic_fields::field::impl-Field-a-for-u32::read"
+    method "kuic_fields::field::impl-Field-a-for-u32::write"
+}
+
+impl "kuic_packet::error::impl-From-Error-for-PacketError" {
+    trait #cb2c2947990be400
+    term t0 = kuic_packet::error::PacketError
+    term t1 = kuic_fields::error::Error
+    term t2 = impl "kuic_packet::error::impl-From-Error-for-PacketError"
+    part t0
+    part t1
+    method "kuic_packet::error::impl-From-Error-for-PacketError::from"
+}
+
+fn "kuic_packet::error::impl-From-UnexpectedEnd-for-PacketError::from"(_0: t1) -> t0 {
+    term t0 = kuic_packet::error::PacketError
+    term t1 = kuic_base::coding::UnexpectedEnd
+    let _1: t0
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = call kuic_packet::error::SHORT()
     return _1
 }
 
-fn kuic_packet::error::SHORT() -> t0 {
-    hint inline
-    term t0 = kuic_packet::error::PacketError
-    term t1 = core::str::RefStr
-    term t2 = u8
-    term t3 = core::slice::RefSlice<t2>
-    term t4 = const 24
-    let _0: t0
-    let _1: t1
-    let _2: non_null
-    let _3: t3
-    let _4: non_null
-    let _5: non_null
-    let _6: usize
-    let _7: u32
-    let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
-    let _11: non_null
-    _2 = static_pointer "kuic_packet::error::SHORT::string-0"
-    _6 = const_value t4
-    _3 = construct t3.0(_2, _6)
-    _1 = construct t1.0(_3)
-    _0 = construct t0.1(_1)
-    return _0
+static "kuic_packet::decode::read_layout::string-0": t0 {
+    term t0 = [u8; 15]
+    initial bytes t0.0 "66697865642062697420756e736574"
 }
 
-impl "kuic_base::coding::impl-Codec-for-u32" {
-    trait #37bd365e27d19ce8
+fn "kuic_fields::field::impl-Field-a-for-u32::read"(_0: non_null) -> t2 {
     term t0 = u32
-    term t1 = impl "kuic_base::coding::impl-Codec-for-u32"
-    part t0
-    method "kuic_base::coding::impl-Codec-for-u32::decode"
-    method "kuic_base::coding::impl-Codec-for-u32::encode"
-}
-
-fn "kuic_base::coding::impl-Codec-for-u32::decode"(_0: non_null) -> t2 {
-    term t0 = u32
-    term t1 = kuic_base::coding::UnexpectedEnd
+    term t1 = kuic_fields::error::Error
     term t2 = core::result::Result<t0, t1>
-    term t3 = u8
-    term t4 = const 4
-    term t5 = [t3; t4]
-    term t6 = core::result::Result<t5, t1>
-    term t7 = kuic_base::coding::Reader
+    term t3 = kuic_base::coding::UnexpectedEnd
+    term t4 = core::result::Result<t0, t3>
+    term t5 = kuic_base::coding::Reader
+    term t6 = impl "kuic_base::coding::impl-Codec-for-u32"
+    term t7 = impl "kuic_fields::error::impl-From-UnexpectedEnd-for-Error"
     let _1: t2
     let _2: u32
-    let _3: t5
-    let _4: t6
-    let _5: non_null
-    let _6: t5
-    let _7: t1
-    let _8: t2
+    let _3: t4
+    let _4: non_null
+    let _5: u32
+    let _6: t3
+    let _7: t2
+    let _8: t1
     let _9: non_null
     let _10: non_null
     let _11: usize
@@ -67078,139 +66794,386 @@ fn "kuic_base::coding::impl-Codec-for-u32::decode"(_0: non_null) -> t2 {
     let _14: raw_pointer
     let _15: non_null
     let _16: non_null
-    _5 = address_of *(_0: t7)
-    _4 = call "kuic_base::coding::impl-Reader-a::array"<t4>(_5)
-    _12 = variant_of _4
-    switch _12 {
-        0 => {
-            _6 = extract _4.0.0
-            _3 = _6
-        }
-        1 => {
-            _7 = extract _4.1.0
-            _8 = construct t2.1(_7)
-            return _8
-        }
-        otherwise => {
-            unreachable
-        }
-    }
-    _2 = call "core::num::bytes::impl-u32::from_be_bytes"(_3)
-    _1 = construct t2.0(_2)
-    return _1
-}
-
-impl "kuic_fields::id::impl-Field-a-for-ConnectionId" {
-    trait #94ce2fd3f115e018
-    term t0 = kuic_fields::id::ConnectionId
-    term t1 = impl "kuic_fields::id::impl-Field-a-for-ConnectionId"
-    part t0
-    method "kuic_fields::id::impl-Field-a-for-ConnectionId::read"
-    method "kuic_fields::id::impl-Field-a-for-ConnectionId::write"
-}
-
-fn "kuic_fields::id::impl-Field-a-for-ConnectionId::read"(_0: non_null) -> t2 {
-    term t0 = kuic_fields::id::ConnectionId
-    term t1 = kuic_fields::error::Error
-    term t2 = core::result::Result<t0, t1>
-    term t3 = u8
-    term t4 = core::result::Result<t3, t1>
-    term t5 = kuic_base::coding::Reader
-    term t6 = core::slice::RefSlice<t3>
-    term t7 = core::result::Result<t6, t1>
-    term t8 = impl "kuic_fields::field::impl-Field-a-for-u8"
-    let _1: t2
-    let _2: u8
-    let _3: t4
-    let _4: non_null
-    let _5: u8
-    let _6: t1
-    let _7: t2
-    let _8: bool
-    let _9: usize
-    let _10: t2
-    let _11: t1
-    let _12: t0
-    let _13: t6
-    let _14: t6
-    let _15: t7
-    let _16: non_null
-    let _17: non_null
-    let _18: u64
-    let _19: t6
-    let _20: t1
-    let _21: t2
-    let _22: non_null
-    let _23: non_null
-    let _24: usize
-    let _25: u32
-    let _26: unit
-    let _27: raw_pointer
-    let _28: non_null
-    let _29: non_null
     _4 = address_of *(_0: t5)
-    _3 = call "kuic_fields::field::impl-Field-a-for-u8::read"(_4)
-    _25 = variant_of _3
-    switch _25 {
+    _3 = call "kuic_base::coding::impl-Codec-for-u32::decode"(_4)
+    _12 = variant_of _3
+    switch _12 {
         0 => {
             _5 = extract _3.0.0
             _2 = _5
         }
         1 => {
             _6 = extract _3.1.0
-            _7 = construct t2.1(_6)
+            _8 = call "kuic_fields::error::impl-From-UnexpectedEnd-for-Error::from"(_6)
+            _7 = construct t2.1(_8)
             return _7
         }
         otherwise => {
             unreachable
         }
     }
-    _9 = cast u8 -> usize _2
-    _8 = gt usize _9, 20:usize
-    cond _8 {
-        _11 = construct t1.2()
+    _1 = construct t2.0(_2)
+    return _1
+}
+
+fn "kuic_packet::error::impl-From-Error-for-PacketError::from"(_0: t1) -> t0 {
+    term t0 = kuic_packet::error::PacketError
+    term t1 = kuic_fields::error::Error
+    let _1: t0
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = call kuic_packet::error::SHORT()
+    return _1
+}
+
+fn kuic_packet::decode::find_cid(_0: non_null, _1: usize) -> t2 {
+    term t0 = kuic_packet::decode::Span
+    term t1 = kuic_packet::error::PacketError
+    term t2 = core::result::Result<t0, t1>
+    term t3 = u8
+    term t4 = const 1
+    term t5 = [t3; t4]
+    term t6 = kuic_base::coding::UnexpectedEnd
+    term t7 = core::result::Result<t5, t6>
+    term t8 = kuic_base::coding::Reader
+    term t9 = core::str::RefStr
+    term t10 = core::slice::RefSlice<t3>
+    term t11 = kuic_fields::error::Error
+    term t12 = core::result::Result<t10, t11>
+    term t13 = const 13
+    let _2: t2
+    let _3: u8
+    let _4: usize
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: usize
+    let _9: t7
+    let _10: t2
+    let _11: t1
+    let _12: t9
+    let _13: non_null
+    let _14: t10
+    let _15: bool
+    let _16: usize
+    let _17: t2
+    let _18: t1
+    let _19: t9
+    let _20: non_null
+    let _21: t10
+    let _22: usize
+    let _23: non_null
+    let _24: t12
+    let _25: non_null
+    let _26: non_null
+    let _27: u64
+    let _28: t0
+    let _29: usize
+    let _30: t1
+    let _31: t9
+    let _32: non_null
+    let _33: t10
+    let _34: non_null
+    let _35: non_null
+    let _36: usize
+    let _37: u32
+    let _38: unit
+    let _39: raw_pointer
+    let _40: non_null
+    let _41: non_null
+    block {
+        block {
+            with_storage _5: t7 {
+                _6 = address_of *(_0: t8)
+                _9 = call "kuic_base::coding::impl-Reader-a::array"<t4>(_6)
+                store *(_5: t7) = _9
+                _37 = variant_at *(_5: t7)
+                switch _37 {
+                    0 => {
+                    }
+                    otherwise => {
+                        exit 0
+                    }
+                }
+                _7 = 0:usize
+                _8 = 0:usize
+                _40 = address_of *(_5: t7).0.0[_8]
+                _3 = load *(_40: u8)
+            }
+            exit 1
+        }
+        _13 = static_pointer "kuic_packet::decode::find_cid::string-0"
+        _36 = const_value t13
+        _14 = construct t10.0(_13, _36)
+        _12 = construct t9.0(_14)
+        _11 = construct t1.1(_12)
         _10 = construct t2.1(_11)
         return _10
     }
-    _18 = cast u8 -> u64 _2
-    _17 = address_of *(_0: t5)
-    _15 = call kuic_fields::field::take(_17, _18)
-    _25 = variant_of _15
-    switch _25 {
+    _16 = cast u8 -> usize _3
+    _15 = gt usize _16, 20:usize
+    cond _15 {
+        _20 = static_pointer "kuic_packet::decode::find_cid::string-0"
+        _36 = const_value t13
+        _21 = construct t10.0(_20, _36)
+        _19 = construct t9.0(_21)
+        _18 = construct t1.1(_19)
+        _17 = construct t2.1(_18)
+        return _17
+    }
+    _23 = address_of *(_0: t8)
+    _22 = call "kuic_base::coding::impl-Reader-a::remaining"(_23)
+    _4 = sub.strict usize _1, _22
+    _27 = cast u8 -> u64 _3
+    _26 = address_of *(_0: t8)
+    _24 = call kuic_fields::field::take(_26, _27)
+    _37 = variant_of _24
+    switch _37 {
         0 => {
-            _19 = extract _15.0.0
-            _14 = _19
+            _29 = cast u8 -> usize _3
+            _28 = construct t0.0(_4, _29)
+            _2 = construct t2.0(_28)
         }
         1 => {
-            _20 = extract _15.1.0
-            _21 = construct t2.1(_20)
-            return _21
+            _32 = static_pointer "kuic_packet::decode::find_cid::string-0"
+            _36 = const_value t13
+            _33 = construct t10.0(_32, _36)
+            _31 = construct t9.0(_33)
+            _30 = construct t1.1(_31)
+            _2 = construct t2.1(_30)
         }
         otherwise => {
             unreachable
         }
     }
-    _24 = extract _14.0.1
-    _22 = extract _14.0.0
-    _13 = construct t6.0(_22, _24)
-    _12 = call "kuic_fields::id::impl-ConnectionId::new"(_13)
-    _1 = construct t2.0(_12)
-    return _1
+    return _2
 }
 
-static "kuic_packet::decode::long_cid::string-0": t0 {
-    term t0 = [u8; 13]
-    initial bytes t0.0 "6d616c666f726d656420636964"
-}
-
-static "kuic_packet::decode::read_type::string-0": t0 {
-    term t0 = [u8; 19]
-    initial bytes t0.0 "746f6b656e206f7574206f6620626f756e6473"
-}
-
-static "kuic_packet::decode::read_type::string-1": t0 {
-    term t0 = [u8; 42]
-    initial bytes t0.0 "7061636b657420746f6f2073686f727420746f20636f6e7461696e207061796c6f6164206c656e677468"
+fn kuic_packet::decode::read_kind(_0: non_null, _1: usize, _2: u8) -> t2 {
+    term t0 = kuic_packet::decode::Kind
+    term t1 = kuic_packet::error::PacketError
+    term t2 = core::result::Result<t0, t1>
+    term t3 = kuic_packet::decode::Span
+    term t4 = u64
+    term t5 = kuic_base::coding::UnexpectedEnd
+    term t6 = core::result::Result<t4, t5>
+    term t7 = kuic_base::coding::Reader
+    term t8 = u8
+    term t9 = core::slice::RefSlice<t8>
+    term t10 = kuic_fields::error::Error
+    term t11 = core::result::Result<t9, t10>
+    term t12 = core::str::RefStr
+    term t13 = impl "kuic_packet::error::impl-From-UnexpectedEnd-for-PacketError"
+    term t14 = const 19
+    term t15 = const 42
+    let _3: t2
+    let _4: u8
+    let _5: u8
+    let _6: u8
+    let _7: u64
+    let _8: usize
+    let _9: t3
+    let _10: t6
+    let _11: non_null
+    let _12: u64
+    let _13: t5
+    let _14: t2
+    let _15: t1
+    let _16: usize
+    let _17: non_null
+    let _18: t11
+    let _19: non_null
+    let _20: t9
+    let _21: usize
+    let _22: t2
+    let _23: t1
+    let _24: t12
+    let _25: non_null
+    let _26: t9
+    let _27: t0
+    let _28: t3
+    let _29: u64
+    let _30: t6
+    let _31: non_null
+    let _32: u64
+    let _33: t5
+    let _34: t2
+    let _35: t1
+    let _36: u64
+    let _37: t6
+    let _38: non_null
+    let _39: u64
+    let _40: t5
+    let _41: t2
+    let _42: t1
+    let _43: t11
+    let _44: non_null
+    let _45: t0
+    let _46: t1
+    let _47: t12
+    let _48: non_null
+    let _49: t9
+    let _50: t0
+    let _51: u64
+    let _52: t6
+    let _53: non_null
+    let _54: u64
+    let _55: t5
+    let _56: t2
+    let _57: t1
+    let _58: t0
+    let _59: non_null
+    let _60: non_null
+    let _61: usize
+    let _62: u32
+    let _63: unit
+    let _64: raw_pointer
+    let _65: non_null
+    let _66: non_null
+    _5 = div.strict u8 _2, 16:u8
+    _4 = rem.strict u8 _5, 4:u8
+    _6 = _4
+    switch _6 {
+        0 => {
+            _11 = address_of *(_0: t7)
+            _10 = call kuic_base::coding::get_var(_11)
+            _62 = variant_of _10
+            switch _62 {
+                0 => {
+                    _12 = extract _10.0.0
+                    _7 = _12
+                }
+                1 => {
+                    _13 = extract _10.1.0
+                    _15 = call "kuic_packet::error::impl-From-UnexpectedEnd-for-PacketError::from"(_13)
+                    _14 = construct t2.1(_15)
+                    return _14
+                }
+                otherwise => {
+                    unreachable
+                }
+            }
+            _17 = address_of *(_0: t7)
+            _16 = call "kuic_base::coding::impl-Reader-a::remaining"(_17)
+            _8 = sub.strict usize _1, _16
+            _19 = address_of *(_0: t7)
+            _18 = call kuic_fields::field::take(_19, _7)
+            _62 = variant_of _18
+            switch _62 {
+                0 => {
+                    _20 = extract _18.0.0
+                    _21 = call "core::slice::impl-RefSlice-a-T-3::len"<t8>(_20)
+                    _9 = construct t3.0(_8, _21)
+                }
+                1 => {
+                    _25 = static_pointer "kuic_packet::decode::read_kind::string-0"
+                    _61 = const_value t14
+                    _26 = construct t9.0(_25, _61)
+                    _24 = construct t12.0(_26)
+                    _23 = construct t1.1(_24)
+                    _22 = construct t2.1(_23)
+                    return _22
+                }
+                otherwise => {
+                    unreachable
+                }
+            }
+            _28 = _9
+            _31 = address_of *(_0: t7)
+            _30 = call kuic_base::coding::get_var(_31)
+            _62 = variant_of _30
+            switch _62 {
+                0 => {
+                    _32 = extract _30.0.0
+                    _29 = _32
+                }
+                1 => {
+                    _33 = extract _30.1.0
+                    _35 = call "kuic_packet::error::impl-From-UnexpectedEnd-for-PacketError::from"(_33)
+                    _34 = construct t2.1(_35)
+                    return _34
+                }
+                otherwise => {
+                    unreachable
+                }
+            }
+            _27 = construct t0.0(_28, _29)
+            _3 = construct t2.0(_27)
+        }
+        1 => {
+            _38 = address_of *(_0: t7)
+            _37 = call kuic_base::coding::get_var(_38)
+            _62 = variant_of _37
+            switch _62 {
+                0 => {
+                    _39 = extract _37.0.0
+                    _36 = _39
+                }
+                1 => {
+                    _40 = extract _37.1.0
+                    _42 = call "kuic_packet::error::impl-From-UnexpectedEnd-for-PacketError::from"(_40)
+                    _41 = construct t2.1(_42)
+                    return _41
+                }
+                otherwise => {
+                    unreachable
+                }
+            }
+            _44 = address_of *(_0: t7)
+            _43 = call kuic_fields::field::take(_44, _36)
+            _62 = variant_of _43
+            switch _62 {
+                0 => {
+                    _45 = construct t0.1()
+                    _3 = construct t2.0(_45)
+                }
+                1 => {
+                    _48 = static_pointer "kuic_packet::decode::read_kind::string-1"
+                    _61 = const_value t15
+                    _49 = construct t9.0(_48, _61)
+                    _47 = construct t12.0(_49)
+                    _46 = construct t1.1(_47)
+                    _3 = construct t2.1(_46)
+                }
+                otherwise => {
+                    unreachable
+                }
+            }
+        }
+        2 => {
+            _53 = address_of *(_0: t7)
+            _52 = call kuic_base::coding::get_var(_53)
+            _62 = variant_of _52
+            switch _62 {
+                0 => {
+                    _54 = extract _52.0.0
+                    _51 = _54
+                }
+                1 => {
+                    _55 = extract _52.1.0
+                    _57 = call "kuic_packet::error::impl-From-UnexpectedEnd-for-PacketError::from"(_55)
+                    _56 = construct t2.1(_57)
+                    return _56
+                }
+                otherwise => {
+                    unreachable
+                }
+            }
+            _50 = construct t0.2(_51)
+            _3 = construct t2.0(_50)
+        }
+        otherwise => {
+            _58 = construct t0.3()
+            _3 = construct t2.0(_58)
+        }
+    }
+    return _3
 }
 
 static "kuic_packet::decode::show::string-0": t0 {
@@ -67702,6 +67665,79 @@ fn "core::num::bytes::impl-u32::to_be_bytes"(_0: u32) -> t2 {
     let _10: non_null
     _2 = call "core::num::bits::impl-u32-2::swap_bytes"(_0)
     _1 = call "core::num::bits::impl-u32-3::to_le_bytes"(_2)
+    return _1
+}
+
+fn "core::slice::arrays::impl-RefSlice-a-T::split_first_chunk"<t0, t1>(_0: t3) -> t5 {
+    term t2 = non_null
+    term t3 = core::slice::RefSlice<t0>
+    term t4 = generated_5515cc7a453fbe40<t2, t3>
+    term t5 = core::option::Option<t4>
+    term t6 = generated_5515cc7a453fbe40<t3, t3>
+    term t7 = core::option::Option<t6>
+    term t8 = core::option::Option<t2>
+    let _1: t5
+    let _2: t3
+    let _3: t3
+    let _4: t6
+    let _5: t7
+    let _6: t3
+    let _7: usize
+    let _8: t6
+    let _9: t5
+    let _10: t4
+    let _11: non_null
+    let _12: t8
+    let _13: t3
+    let _14: non_null
+    let _15: t5
+    let _16: non_null
+    let _17: non_null
+    let _18: usize
+    let _19: u32
+    let _20: unit
+    let _21: raw_pointer
+    let _22: non_null
+    let _23: non_null
+    _6 = _0
+    _7 = const_value t1
+    _5 = call "core::slice::ends::impl-RefSlice-a-T::split_at_checked"<t0>(_6, _7)
+    _19 = variant_of _5
+    switch _19 {
+        1 => {
+            _8 = extract _5.1.0
+            _4 = _8
+        }
+        0 => {
+            _9 = construct t5.0()
+            return _9
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    _2 = extract _4.0.0
+    _3 = extract _4.0.1
+    _12 = call "core::slice::arrays::impl-RefSlice-a-T::as_array"<t0, t1>(_2)
+    _19 = variant_of _12
+    switch _19 {
+        1 => {
+            _14 = extract _12.1.0
+            _11 = _14
+        }
+        0 => {
+            _15 = construct t5.0()
+            return _15
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    _18 = extract _3.0.1
+    _16 = extract _3.0.0
+    _13 = construct t3.0(_16, _18)
+    _10 = construct t4.0(_11, _13)
+    _1 = construct t5.1(_10)
     return _1
 }
 
@@ -74860,170 +74896,80 @@ fn core::slice::slots::put_blocks<t0>(_0: t2, _1: t0) -> usize {
     return _2
 }
 
-fn "kuic_base::coding::impl-Codec-for-u32::encode"(_0: non_null, _1: non_null) -> unit {
+fn "kuic_fields::field::impl-Field-a-for-u32::write"(_0: non_null, _1: non_null) -> unit {
     term t0 = u8
-    term t1 = core::slice::RefSlice<t0>
-    term t2 = const 4
-    term t3 = [t0; t2]
-    term t4 = alloc::alloc::Global
-    term t5 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t6 = alloc::vec::Vec<t0, t4, t5>
+    term t1 = alloc::alloc::Global
+    term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t3 = alloc::vec::Vec<t0, t1, t2>
+    term t4 = impl "kuic_base::coding::impl-Codec-for-u32"
     let _2: non_null
-    let _3: non_null
-    let _4: t1
+    let _3: unit
+    let _4: non_null
     let _5: non_null
-    let _6: non_null
-    let _7: non_null
-    let _8: unit
-    let _9: u32
-    let _10: t3
-    let _11: non_null
-    let _12: non_null
-    let _13: usize
-    let _14: u32
-    let _15: unit
-    let _16: raw_pointer
-    let _17: non_null
-    let _18: non_null
-    with_storage _7: t3 {
-        _9 = load *(_0: u32)
-        _10 = call "core::num::bytes::impl-u32::to_be_bytes"(_9)
-        store *(_7: t3) = _10
-        _6 = address_of *(_7: t3)
-        _5 = address_of *(_6: t3)
-        _13 = const_value t2
-        _4 = construct t1.0(_5, _13)
-        _3 = address_of *(_1: t6)
-        _8 = call "alloc::vec::copying::impl-Vec-T::extend_from_copies"<t0>(_3, _4)
-    }
-    return 0:unit
-}
-
-fn "core::slice::arrays::impl-RefSlice-a-T::as_array"<t0, t1>(_0: t4) -> t3 {
-    hint inline
-    term t2 = non_null
-    term t3 = core::option::Option<t2>
-    term t4 = core::slice::RefSlice<t0>
-    term t5 = [t0; t1]
-    term t6 = core::slice::RefSlice<t5>
-    let _1: t3
-    let _2: bool
-    let _3: usize
-    let _4: usize
-    let _5: t3
-    let _6: t6
-    let _7: t4
-    let _8: non_null
-    let _9: non_null
-    let _10: usize
-    let _11: u32
-    let _12: unit
-    let _13: raw_pointer
-    let _14: non_null
-    let _15: non_null
-    _3 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_0)
-    _4 = const_value t1
-    _2 = ne usize _3, _4
-    cond _2 {
-        _5 = construct t3.0()
-        return _5
-    }
-    _10 = extract _0.0.1
-    _8 = extract _0.0.0
-    _7 = construct t4.0(_8, _10)
-    _6 = call core::slice::nested::group<t0, t1>(_7, 1:usize)
-    _1 = call "core::slice::ends::impl-RefSlice-a-T::first"<t5>(_6)
-    return _1
-}
-
-static "kuic_packet::error::SHORT::string-0": t0 {
-    term t0 = [u8; 24]
-    initial bytes t0.0 "756e657870656374656420656e64206f66207061636b6574"
-}
-
-fn "core::num::bytes::impl-u32::from_be_bytes"(_0: t2) -> u32 {
-    hint inline
-    term t0 = u8
-    term t1 = const 4
-    term t2 = [t0; t1]
-    let _1: u32
-    let _2: u32
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _2 = call "core::num::bits::impl-u32-3::from_le_bytes"(_0)
-    _1 = call "core::num::bits::impl-u32-2::swap_bytes"(_2)
-    return _1
-}
-
-fn "kuic_fields::id::impl-Field-a-for-ConnectionId::write"(_0: non_null, _1: non_null) -> unit {
-    term t0 = u8
-    term t1 = core::slice::RefSlice<t0>
-    term t2 = alloc::alloc::Global
-    term t3 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t4 = alloc::vec::Vec<t0, t2, t3>
-    let _2: t1
-    let _3: non_null
-    let _4: non_null
-    let _5: u8
     let _6: usize
-    let _7: unit
-    let _8: non_null
-    let _9: non_null
-    let _10: t1
-    let _11: unit
-    let _12: non_null
-    let _13: non_null
-    let _14: usize
-    let _15: u32
-    let _16: unit
-    let _17: raw_pointer
-    let _18: non_null
-    let _19: non_null
-    _2 = call "kuic_fields::id::impl-ConnectionId::as_slice"(_0)
-    _6 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_2)
-    _5 = cast usize -> u8 _6
-    _4 = address_of *(_1: t4)
-    _7 = call "alloc::vec::impl-Vec-T-A::push"<t0, t2, t3>(_4, _5)
-    _14 = extract _2.0.1
-    _12 = extract _2.0.0
-    _10 = construct t1.0(_12, _14)
-    _9 = address_of *(_1: t4)
-    _11 = call "alloc::vec::copying::impl-Vec-T::extend_from_copies"<t0>(_9, _10)
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _2 = address_of *(_1: t3)
+    _3 = call "kuic_base::coding::impl-Codec-for-u32::encode"(_0, _2)
     return 0:unit
 }
 
-impl "kuic_fields::field::impl-Field-a-for-u8" {
-    trait #94ce2fd3f115e018
-    term t0 = u8
-    term t1 = impl "kuic_fields::field::impl-Field-a-for-u8"
-    part t0
-    method "kuic_fields::field::impl-Field-a-for-u8::read"
-    method "kuic_fields::field::impl-Field-a-for-u8::write"
+fn kuic_packet::error::SHORT() -> t0 {
+    hint inline
+    term t0 = kuic_packet::error::PacketError
+    term t1 = core::str::RefStr
+    term t2 = u8
+    term t3 = core::slice::RefSlice<t2>
+    term t4 = const 24
+    let _0: t0
+    let _1: t1
+    let _2: non_null
+    let _3: t3
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _2 = static_pointer "kuic_packet::error::SHORT::string-0"
+    _6 = const_value t4
+    _3 = construct t3.0(_2, _6)
+    _1 = construct t1.0(_3)
+    _0 = construct t0.1(_1)
+    return _0
 }
 
-fn "kuic_fields::field::impl-Field-a-for-u8::read"(_0: non_null) -> t2 {
-    term t0 = u8
-    term t1 = kuic_fields::error::Error
+impl "kuic_base::coding::impl-Codec-for-u32" {
+    trait #37bd365e27d19ce8
+    term t0 = u32
+    term t1 = impl "kuic_base::coding::impl-Codec-for-u32"
+    part t0
+    method "kuic_base::coding::impl-Codec-for-u32::decode"
+    method "kuic_base::coding::impl-Codec-for-u32::encode"
+}
+
+fn "kuic_base::coding::impl-Codec-for-u32::decode"(_0: non_null) -> t2 {
+    term t0 = u32
+    term t1 = kuic_base::coding::UnexpectedEnd
     term t2 = core::result::Result<t0, t1>
-    term t3 = kuic_base::coding::UnexpectedEnd
-    term t4 = core::result::Result<t0, t3>
-    term t5 = kuic_base::coding::Reader
-    term t6 = impl "kuic_base::coding::impl-Codec-for-u8"
-    term t7 = impl "kuic_fields::error::impl-From-UnexpectedEnd-for-Error"
+    term t3 = u8
+    term t4 = const 4
+    term t5 = [t3; t4]
+    term t6 = core::result::Result<t5, t1>
+    term t7 = kuic_base::coding::Reader
     let _1: t2
-    let _2: u8
-    let _3: t4
-    let _4: non_null
-    let _5: u8
-    let _6: t3
-    let _7: t2
-    let _8: t1
+    let _2: u32
+    let _3: t5
+    let _4: t6
+    let _5: non_null
+    let _6: t5
+    let _7: t1
+    let _8: t2
     let _9: non_null
     let _10: non_null
     let _11: usize
@@ -75032,26 +74978,41 @@ fn "kuic_fields::field::impl-Field-a-for-u8::read"(_0: non_null) -> t2 {
     let _14: raw_pointer
     let _15: non_null
     let _16: non_null
-    _4 = address_of *(_0: t5)
-    _3 = call "kuic_base::coding::impl-Codec-for-u8::decode"(_4)
-    _12 = variant_of _3
+    _5 = address_of *(_0: t7)
+    _4 = call "kuic_base::coding::impl-Reader-a::array"<t4>(_5)
+    _12 = variant_of _4
     switch _12 {
         0 => {
-            _5 = extract _3.0.0
-            _2 = _5
+            _6 = extract _4.0.0
+            _3 = _6
         }
         1 => {
-            _6 = extract _3.1.0
-            _8 = call "kuic_fields::error::impl-From-UnexpectedEnd-for-Error::from"(_6)
-            _7 = construct t2.1(_8)
-            return _7
+            _7 = extract _4.1.0
+            _8 = construct t2.1(_7)
+            return _8
         }
         otherwise => {
             unreachable
         }
     }
+    _2 = call "core::num::bytes::impl-u32::from_be_bytes"(_3)
     _1 = construct t2.0(_2)
     return _1
+}
+
+static "kuic_packet::decode::find_cid::string-0": t0 {
+    term t0 = [u8; 13]
+    initial bytes t0.0 "6d616c666f726d656420636964"
+}
+
+static "kuic_packet::decode::read_kind::string-0": t0 {
+    term t0 = [u8; 19]
+    initial bytes t0.0 "746f6b656e206f7574206f6620626f756e6473"
+}
+
+static "kuic_packet::decode::read_kind::string-1": t0 {
+    term t0 = [u8; 42]
+    initial bytes t0.0 "7061636b657420746f6f2073686f727420746f20636f6e7461696e207061796c6f6164206c656e677468"
 }
 
 fn "core::str::impl-RefStr-a::as_bytes"(_0: t2) -> t1 {
@@ -75248,6 +75209,43 @@ fn "core::num::bits::impl-u32-3::to_le_bytes"(_0: u32) -> t2 {
             _1 = call "core::num::bits::impl-u32::scatter"(_0)
         }
     }
+    return _1
+}
+
+fn "core::slice::arrays::impl-RefSlice-a-T::as_array"<t0, t1>(_0: t4) -> t3 {
+    hint inline
+    term t2 = non_null
+    term t3 = core::option::Option<t2>
+    term t4 = core::slice::RefSlice<t0>
+    term t5 = [t0; t1]
+    term t6 = core::slice::RefSlice<t5>
+    let _1: t3
+    let _2: bool
+    let _3: usize
+    let _4: usize
+    let _5: t3
+    let _6: t6
+    let _7: t4
+    let _8: non_null
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
+    _3 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_0)
+    _4 = const_value t1
+    _2 = ne usize _3, _4
+    cond _2 {
+        _5 = construct t3.0()
+        return _5
+    }
+    _10 = extract _0.0.1
+    _8 = extract _0.0.0
+    _7 = construct t4.0(_8, _10)
+    _6 = call core::slice::nested::group<t0, t1>(_7, 1:usize)
+    _1 = call "core::slice::ends::impl-RefSlice-a-T::first"<t5>(_6)
     return _1
 }
 
@@ -75564,6 +75562,15 @@ fn "kuic_fields::field::impl-Field-a-for-Ipv6Addr::write"(_0: non_null, _1: non_
     return 0:unit
 }
 
+impl "kuic_fields::id::impl-Field-a-for-ConnectionId" {
+    trait #94ce2fd3f115e018
+    term t0 = kuic_fields::id::ConnectionId
+    term t1 = impl "kuic_fields::id::impl-Field-a-for-ConnectionId"
+    part t0
+    method "kuic_fields::id::impl-Field-a-for-ConnectionId::read"
+    method "kuic_fields::id::impl-Field-a-for-ConnectionId::write"
+}
+
 impl "kuic_fields::id::impl-Field-a-for-ResetToken" {
     trait #94ce2fd3f115e018
     term t0 = kuic_fields::id::ResetToken
@@ -75571,6 +75578,95 @@ impl "kuic_fields::id::impl-Field-a-for-ResetToken" {
     part t0
     method "kuic_fields::id::impl-Field-a-for-ResetToken::read"
     method "kuic_fields::id::impl-Field-a-for-ResetToken::write"
+}
+
+fn "kuic_fields::id::impl-Field-a-for-ConnectionId::read"(_0: non_null) -> t2 {
+    term t0 = kuic_fields::id::ConnectionId
+    term t1 = kuic_fields::error::Error
+    term t2 = core::result::Result<t0, t1>
+    term t3 = u8
+    term t4 = core::result::Result<t3, t1>
+    term t5 = kuic_base::coding::Reader
+    term t6 = core::slice::RefSlice<t3>
+    term t7 = core::result::Result<t6, t1>
+    term t8 = impl "kuic_fields::field::impl-Field-a-for-u8"
+    let _1: t2
+    let _2: u8
+    let _3: t4
+    let _4: non_null
+    let _5: u8
+    let _6: t1
+    let _7: t2
+    let _8: bool
+    let _9: usize
+    let _10: t2
+    let _11: t1
+    let _12: t0
+    let _13: t6
+    let _14: t6
+    let _15: t7
+    let _16: non_null
+    let _17: non_null
+    let _18: u64
+    let _19: t6
+    let _20: t1
+    let _21: t2
+    let _22: non_null
+    let _23: non_null
+    let _24: usize
+    let _25: u32
+    let _26: unit
+    let _27: raw_pointer
+    let _28: non_null
+    let _29: non_null
+    _4 = address_of *(_0: t5)
+    _3 = call "kuic_fields::field::impl-Field-a-for-u8::read"(_4)
+    _25 = variant_of _3
+    switch _25 {
+        0 => {
+            _5 = extract _3.0.0
+            _2 = _5
+        }
+        1 => {
+            _6 = extract _3.1.0
+            _7 = construct t2.1(_6)
+            return _7
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    _9 = cast u8 -> usize _2
+    _8 = gt usize _9, 20:usize
+    cond _8 {
+        _11 = construct t1.2()
+        _10 = construct t2.1(_11)
+        return _10
+    }
+    _18 = cast u8 -> u64 _2
+    _17 = address_of *(_0: t5)
+    _15 = call kuic_fields::field::take(_17, _18)
+    _25 = variant_of _15
+    switch _25 {
+        0 => {
+            _19 = extract _15.0.0
+            _14 = _19
+        }
+        1 => {
+            _20 = extract _15.1.0
+            _21 = construct t2.1(_20)
+            return _21
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    _24 = extract _14.0.1
+    _22 = extract _14.0.0
+    _13 = construct t6.0(_22, _24)
+    _12 = call "kuic_fields::id::impl-ConnectionId::new"(_13)
+    _1 = construct t2.0(_12)
+    return _1
 }
 
 fn "kuic_fields::id::impl-ConnectionId::is_empty"(_0: non_null) -> bool {
@@ -80063,112 +80159,67 @@ fn core::slice::slots::put_block<t0>(_0: t2, _1: usize, _2: non_null) -> unit {
     return 0:unit
 }
 
-fn core::slice::nested::group<t0, t1>(_0: t4, _1: usize) -> t3 {
-    hint inline
-    term t2 = [t0; t1]
-    term t3 = core::slice::RefSlice<t2>
-    term t4 = core::slice::RefSlice<t0>
-    term t5 = non_null
-    let _2: t3
-    let _3: t3
-    let _4: non_null
-    let _5: usize
-    let _6: t3
-    let _7: non_null
-    let _8: non_null
-    let _9: non_null
-    let _10: usize
-    let _11: u32
-    let _12: unit
-    let _13: raw_pointer
-    let _14: non_null
-    let _15: non_null
-    _5 = size_of t2
-    _4 = extract _0.0.0
-    _7 = _4
-    _6 = construct t3.0(_7, _1)
-    _10 = extract _6.0.1
-    _8 = extract _6.0.0
-    _3 = construct t3.0(_8, _10)
-    _10 = extract _3.0.1
-    _8 = extract _3.0.0
-    _2 = construct t3.0(_8, _10)
-    return _2
-}
-
-fn "kuic_fields::field::impl-Field-a-for-u8::write"(_0: non_null, _1: non_null) -> unit {
+fn "kuic_base::coding::impl-Codec-for-u32::encode"(_0: non_null, _1: non_null) -> unit {
     term t0 = u8
-    term t1 = alloc::alloc::Global
-    term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t3 = alloc::vec::Vec<t0, t1, t2>
-    term t4 = impl "kuic_base::coding::impl-Codec-for-u8"
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = const 4
+    term t3 = [t0; t2]
+    term t4 = alloc::alloc::Global
+    term t5 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t6 = alloc::vec::Vec<t0, t4, t5>
     let _2: non_null
-    let _3: unit
-    let _4: non_null
+    let _3: non_null
+    let _4: t1
     let _5: non_null
-    let _6: usize
-    let _7: u32
+    let _6: non_null
+    let _7: non_null
     let _8: unit
-    let _9: raw_pointer
-    let _10: non_null
+    let _9: u32
+    let _10: t3
     let _11: non_null
-    _2 = address_of *(_1: t3)
-    _3 = call "kuic_base::coding::impl-Codec-for-u8::encode"(_0, _2)
+    let _12: non_null
+    let _13: usize
+    let _14: u32
+    let _15: unit
+    let _16: raw_pointer
+    let _17: non_null
+    let _18: non_null
+    with_storage _7: t3 {
+        _9 = load *(_0: u32)
+        _10 = call "core::num::bytes::impl-u32::to_be_bytes"(_9)
+        store *(_7: t3) = _10
+        _6 = address_of *(_7: t3)
+        _5 = address_of *(_6: t3)
+        _13 = const_value t2
+        _4 = construct t1.0(_5, _13)
+        _3 = address_of *(_1: t6)
+        _8 = call "alloc::vec::copying::impl-Vec-T::extend_from_copies"<t0>(_3, _4)
+    }
     return 0:unit
 }
 
-impl "kuic_base::coding::impl-Codec-for-u8" {
-    trait #37bd365e27d19ce8
-    term t0 = u8
-    term t1 = impl "kuic_base::coding::impl-Codec-for-u8"
-    part t0
-    method "kuic_base::coding::impl-Codec-for-u8::decode"
-    method "kuic_base::coding::impl-Codec-for-u8::encode"
+static "kuic_packet::error::SHORT::string-0": t0 {
+    term t0 = [u8; 24]
+    initial bytes t0.0 "756e657870656374656420656e64206f66207061636b6574"
 }
 
-fn "kuic_base::coding::impl-Codec-for-u8::decode"(_0: non_null) -> t2 {
+fn "core::num::bytes::impl-u32::from_be_bytes"(_0: t2) -> u32 {
+    hint inline
     term t0 = u8
-    term t1 = kuic_base::coding::UnexpectedEnd
-    term t2 = core::result::Result<t0, t1>
-    term t3 = const 1
-    term t4 = [t0; t3]
-    term t5 = core::result::Result<t4, t1>
-    term t6 = kuic_base::coding::Reader
-    let _1: t2
-    let _2: u8
-    let _3: t4
-    let _4: t5
-    let _5: non_null
-    let _6: t4
-    let _7: t1
-    let _8: t2
+    term t1 = const 4
+    term t2 = [t0; t1]
+    let _1: u32
+    let _2: u32
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
     let _9: non_null
     let _10: non_null
-    let _11: usize
-    let _12: u32
-    let _13: unit
-    let _14: raw_pointer
-    let _15: non_null
-    let _16: non_null
-    _5 = address_of *(_0: t6)
-    _4 = call "kuic_base::coding::impl-Reader-a::array"<t3>(_5)
-    _12 = variant_of _4
-    switch _12 {
-        0 => {
-            _6 = extract _4.0.0
-            _3 = _6
-        }
-        1 => {
-            _7 = extract _4.1.0
-            _8 = construct t2.1(_7)
-            return _8
-        }
-        otherwise => {
-            unreachable
-        }
-    }
-    _2 = call "core::num::bytes::impl-u8::from_be_bytes"(_3)
-    _1 = construct t2.0(_2)
+    _2 = call "core::num::bits::impl-u32-3::from_le_bytes"(_0)
+    _1 = call "core::num::bits::impl-u32-2::swap_bytes"(_2)
     return _1
 }
 
@@ -80313,6 +80364,39 @@ fn "core::num::bits::impl-u32::scatter"(_0: u32) -> t2 {
     _7 = truncating_cast u32 -> u8 _8
     _1 = construct t2.0(_2, _3, _5, _7)
     return _1
+}
+
+fn core::slice::nested::group<t0, t1>(_0: t4, _1: usize) -> t3 {
+    hint inline
+    term t2 = [t0; t1]
+    term t3 = core::slice::RefSlice<t2>
+    term t4 = core::slice::RefSlice<t0>
+    term t5 = non_null
+    let _2: t3
+    let _3: t3
+    let _4: non_null
+    let _5: usize
+    let _6: t3
+    let _7: non_null
+    let _8: non_null
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
+    _5 = size_of t2
+    _4 = extract _0.0.0
+    _7 = _4
+    _6 = construct t3.0(_7, _1)
+    _10 = extract _6.0.1
+    _8 = extract _6.0.0
+    _3 = construct t3.0(_8, _10)
+    _10 = extract _3.0.1
+    _8 = extract _3.0.0
+    _2 = construct t3.0(_8, _10)
+    return _2
 }
 
 fn "kuic_base::coding::impl-Codec-for-u64::encode"(_0: non_null, _1: non_null) -> unit {
@@ -80623,6 +80707,43 @@ fn "kuic_base::coding::impl-Codec-for-Ipv6Addr::encode"(_0: non_null, _1: non_nu
     return 0:unit
 }
 
+fn "kuic_fields::id::impl-Field-a-for-ConnectionId::write"(_0: non_null, _1: non_null) -> unit {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = alloc::alloc::Global
+    term t3 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t4 = alloc::vec::Vec<t0, t2, t3>
+    let _2: t1
+    let _3: non_null
+    let _4: non_null
+    let _5: u8
+    let _6: usize
+    let _7: unit
+    let _8: non_null
+    let _9: non_null
+    let _10: t1
+    let _11: unit
+    let _12: non_null
+    let _13: non_null
+    let _14: usize
+    let _15: u32
+    let _16: unit
+    let _17: raw_pointer
+    let _18: non_null
+    let _19: non_null
+    _2 = call "kuic_fields::id::impl-ConnectionId::as_slice"(_0)
+    _6 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_2)
+    _5 = cast usize -> u8 _6
+    _4 = address_of *(_1: t4)
+    _7 = call "alloc::vec::impl-Vec-T-A::push"<t0, t2, t3>(_4, _5)
+    _14 = extract _2.0.1
+    _12 = extract _2.0.0
+    _10 = construct t1.0(_12, _14)
+    _9 = address_of *(_1: t4)
+    _11 = call "alloc::vec::copying::impl-Vec-T::extend_from_copies"<t0>(_9, _10)
+    return 0:unit
+}
+
 fn "kuic_fields::id::impl-Field-a-for-ResetToken::write"(_0: non_null, _1: non_null) -> unit {
     term t0 = u8
     term t1 = core::slice::RefSlice<t0>
@@ -80653,6 +80774,62 @@ fn "kuic_fields::id::impl-Field-a-for-ResetToken::write"(_0: non_null, _1: non_n
     _3 = address_of *(_1: t4)
     _7 = call "alloc::vec::copying::impl-Vec-T::extend_from_copies"<t0>(_3, _4)
     return 0:unit
+}
+
+impl "kuic_fields::field::impl-Field-a-for-u8" {
+    trait #94ce2fd3f115e018
+    term t0 = u8
+    term t1 = impl "kuic_fields::field::impl-Field-a-for-u8"
+    part t0
+    method "kuic_fields::field::impl-Field-a-for-u8::read"
+    method "kuic_fields::field::impl-Field-a-for-u8::write"
+}
+
+fn "kuic_fields::field::impl-Field-a-for-u8::read"(_0: non_null) -> t2 {
+    term t0 = u8
+    term t1 = kuic_fields::error::Error
+    term t2 = core::result::Result<t0, t1>
+    term t3 = kuic_base::coding::UnexpectedEnd
+    term t4 = core::result::Result<t0, t3>
+    term t5 = kuic_base::coding::Reader
+    term t6 = impl "kuic_base::coding::impl-Codec-for-u8"
+    term t7 = impl "kuic_fields::error::impl-From-UnexpectedEnd-for-Error"
+    let _1: t2
+    let _2: u8
+    let _3: t4
+    let _4: non_null
+    let _5: u8
+    let _6: t3
+    let _7: t2
+    let _8: t1
+    let _9: non_null
+    let _10: non_null
+    let _11: usize
+    let _12: u32
+    let _13: unit
+    let _14: raw_pointer
+    let _15: non_null
+    let _16: non_null
+    _4 = address_of *(_0: t5)
+    _3 = call "kuic_base::coding::impl-Codec-for-u8::decode"(_4)
+    _12 = variant_of _3
+    switch _12 {
+        0 => {
+            _5 = extract _3.0.0
+            _2 = _5
+        }
+        1 => {
+            _6 = extract _3.1.0
+            _8 = call "kuic_fields::error::impl-From-UnexpectedEnd-for-Error::from"(_6)
+            _7 = construct t2.1(_8)
+            return _7
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    _1 = construct t2.0(_2)
+    return _1
 }
 
 fn "kuic_fields::id::impl-ConnectionId::len"(_0: non_null) -> usize {
@@ -84467,65 +84644,6 @@ fn "std::collections::btree_map::position::impl-Position::before"(_0: t0) -> t0 
     return _1
 }
 
-fn "kuic_base::coding::impl-Codec-for-u8::encode"(_0: non_null, _1: non_null) -> unit {
-    term t0 = u8
-    term t1 = core::slice::RefSlice<t0>
-    term t2 = const 1
-    term t3 = [t0; t2]
-    term t4 = alloc::alloc::Global
-    term t5 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t6 = alloc::vec::Vec<t0, t4, t5>
-    let _2: non_null
-    let _3: non_null
-    let _4: t1
-    let _5: non_null
-    let _6: non_null
-    let _7: non_null
-    let _8: unit
-    let _9: u8
-    let _10: t3
-    let _11: non_null
-    let _12: non_null
-    let _13: usize
-    let _14: u32
-    let _15: unit
-    let _16: raw_pointer
-    let _17: non_null
-    let _18: non_null
-    with_storage _7: t3 {
-        _9 = load *(_0: u8)
-        _10 = call "core::num::bytes::impl-u8::to_be_bytes"(_9)
-        store *(_7: t3) = _10
-        _6 = address_of *(_7: t3)
-        _5 = address_of *(_6: t3)
-        _13 = const_value t2
-        _4 = construct t1.0(_5, _13)
-        _3 = address_of *(_1: t6)
-        _8 = call "alloc::vec::copying::impl-Vec-T::extend_from_copies"<t0>(_3, _4)
-    }
-    return 0:unit
-}
-
-fn "core::num::bytes::impl-u8::from_be_bytes"(_0: t2) -> u8 {
-    hint inline
-    term t0 = u8
-    term t1 = const 1
-    term t2 = [t0; t1]
-    let _1: u8
-    let _2: u8
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _2 = call "core::num::bits::impl-u8::from_le_bytes"(_0)
-    _1 = call "core::num::bits::impl-u8-2::swap_bytes"(_2)
-    return _1
-}
-
 fn "std::net::ipv4::impl-Ipv4Addr::to_bits"(_0: t0) -> u32 {
     hint inline
     term t0 = std::net::ipv4::Ipv4Addr
@@ -84685,6 +84803,82 @@ fn "kuic_base::coding::impl-Codec-for-u128::encode"(_0: non_null, _1: non_null) 
         _8 = call "alloc::vec::copying::impl-Vec-T::extend_from_copies"<t0>(_3, _4)
     }
     return 0:unit
+}
+
+fn "kuic_fields::field::impl-Field-a-for-u8::write"(_0: non_null, _1: non_null) -> unit {
+    term t0 = u8
+    term t1 = alloc::alloc::Global
+    term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t3 = alloc::vec::Vec<t0, t1, t2>
+    term t4 = impl "kuic_base::coding::impl-Codec-for-u8"
+    let _2: non_null
+    let _3: unit
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _2 = address_of *(_1: t3)
+    _3 = call "kuic_base::coding::impl-Codec-for-u8::encode"(_0, _2)
+    return 0:unit
+}
+
+impl "kuic_base::coding::impl-Codec-for-u8" {
+    trait #37bd365e27d19ce8
+    term t0 = u8
+    term t1 = impl "kuic_base::coding::impl-Codec-for-u8"
+    part t0
+    method "kuic_base::coding::impl-Codec-for-u8::decode"
+    method "kuic_base::coding::impl-Codec-for-u8::encode"
+}
+
+fn "kuic_base::coding::impl-Codec-for-u8::decode"(_0: non_null) -> t2 {
+    term t0 = u8
+    term t1 = kuic_base::coding::UnexpectedEnd
+    term t2 = core::result::Result<t0, t1>
+    term t3 = const 1
+    term t4 = [t0; t3]
+    term t5 = core::result::Result<t4, t1>
+    term t6 = kuic_base::coding::Reader
+    let _1: t2
+    let _2: u8
+    let _3: t4
+    let _4: t5
+    let _5: non_null
+    let _6: t4
+    let _7: t1
+    let _8: t2
+    let _9: non_null
+    let _10: non_null
+    let _11: usize
+    let _12: u32
+    let _13: unit
+    let _14: raw_pointer
+    let _15: non_null
+    let _16: non_null
+    _5 = address_of *(_0: t6)
+    _4 = call "kuic_base::coding::impl-Reader-a::array"<t3>(_5)
+    _12 = variant_of _4
+    switch _12 {
+        0 => {
+            _6 = extract _4.0.0
+            _3 = _6
+        }
+        1 => {
+            _7 = extract _4.1.0
+            _8 = construct t2.1(_7)
+            return _8
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    _2 = call "core::num::bytes::impl-u8::from_be_bytes"(_3)
+    _1 = construct t2.0(_2)
+    return _1
 }
 
 fn core::cmp::blocks::pass_unequal<t0, t1>(_0: t5, _1: non_null) -> t4 {
@@ -88424,71 +88618,6 @@ fn "std::collections::btree_map::node::impl-Node-K-V-2::shrink"<t0, t1, t2, t3>(
     return _1
 }
 
-fn "core::num::bytes::impl-u8::to_be_bytes"(_0: u8) -> t2 {
-    hint inline
-    term t0 = u8
-    term t1 = const 1
-    term t2 = [t0; t1]
-    let _1: t2
-    let _2: u8
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _2 = call "core::num::bits::impl-u8-2::swap_bytes"(_0)
-    _1 = call "core::num::bits::impl-u8::to_le_bytes"(_2)
-    return _1
-}
-
-fn "core::num::bits::impl-u8::from_le_bytes"(_0: t2) -> u8 {
-    hint inline
-    term t0 = u8
-    term t1 = const 1
-    term t2 = [t0; t1]
-    let _1: non_null
-    let _2: u8
-    let _3: u8
-    let _4: usize
-    let _5: usize
-    let _6: non_null
-    let _7: non_null
-    let _8: usize
-    let _9: u32
-    let _10: unit
-    let _11: raw_pointer
-    let _12: non_null
-    let _13: non_null
-    with_storage _1: t2 {
-        store *(_1: t2) = _0
-        _4 = 0:usize
-        _5 = 0:usize
-        _12 = address_of *(_1: t2)[_5]
-        _3 = load *(_12: u8)
-        _2 = _3
-        return _2
-    }
-}
-
-fn "core::num::bits::impl-u8-2::swap_bytes"(_0: u8) -> u8 {
-    hint inline
-    term t0 = u8
-    let _1: u8
-    let _2: non_null
-    let _3: non_null
-    let _4: usize
-    let _5: u32
-    let _6: unit
-    let _7: raw_pointer
-    let _8: non_null
-    let _9: non_null
-    _1 = swap_bytes u8 _0
-    return _1
-}
-
 fn "core::num::bits::impl-u16-3::from_le_bytes"(_0: t2) -> u16 {
     hint inline
     term t0 = u8
@@ -88559,6 +88688,65 @@ fn "core::num::bytes::impl-u128::to_be_bytes"(_0: u128) -> t2 {
     let _10: non_null
     _2 = call "core::num::wide::impl-u128::swap_bytes"(_0)
     _1 = call "core::num::wide::impl-u128::to_le_bytes"(_2)
+    return _1
+}
+
+fn "kuic_base::coding::impl-Codec-for-u8::encode"(_0: non_null, _1: non_null) -> unit {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = const 1
+    term t3 = [t0; t2]
+    term t4 = alloc::alloc::Global
+    term t5 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t6 = alloc::vec::Vec<t0, t4, t5>
+    let _2: non_null
+    let _3: non_null
+    let _4: t1
+    let _5: non_null
+    let _6: non_null
+    let _7: non_null
+    let _8: unit
+    let _9: u8
+    let _10: t3
+    let _11: non_null
+    let _12: non_null
+    let _13: usize
+    let _14: u32
+    let _15: unit
+    let _16: raw_pointer
+    let _17: non_null
+    let _18: non_null
+    with_storage _7: t3 {
+        _9 = load *(_0: u8)
+        _10 = call "core::num::bytes::impl-u8::to_be_bytes"(_9)
+        store *(_7: t3) = _10
+        _6 = address_of *(_7: t3)
+        _5 = address_of *(_6: t3)
+        _13 = const_value t2
+        _4 = construct t1.0(_5, _13)
+        _3 = address_of *(_1: t6)
+        _8 = call "alloc::vec::copying::impl-Vec-T::extend_from_copies"<t0>(_3, _4)
+    }
+    return 0:unit
+}
+
+fn "core::num::bytes::impl-u8::from_be_bytes"(_0: t2) -> u8 {
+    hint inline
+    term t0 = u8
+    term t1 = const 1
+    term t2 = [t0; t1]
+    let _1: u8
+    let _2: u8
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = call "core::num::bits::impl-u8::from_le_bytes"(_0)
+    _1 = call "core::num::bits::impl-u8-2::swap_bytes"(_2)
     return _1
 }
 
@@ -92781,24 +92969,6 @@ fn "alloc::vec::editing::impl-Vec-T-A::swap_remove"<t0, t1, t2>(_0: non_null, _1
     return _3
 }
 
-fn "core::num::bits::impl-u8::to_le_bytes"(_0: u8) -> t2 {
-    hint inline
-    term t0 = u8
-    term t1 = const 1
-    term t2 = [t0; t1]
-    let _1: t2
-    let _2: non_null
-    let _3: non_null
-    let _4: usize
-    let _5: u32
-    let _6: unit
-    let _7: raw_pointer
-    let _8: non_null
-    let _9: non_null
-    _1 = construct t2.0(_0)
-    return _1
-}
-
 fn core::slice::loading::join_u16(_0: t4) -> t1 {
     hint inline_always
     term t0 = u16
@@ -93182,6 +93352,71 @@ fn "core::num::wide::impl-u128::to_le_bytes"(_0: u128) -> t2 {
         _19 = load *(_63: u8)
     }
     _1 = construct t2.0(_4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, _16, _17, _18, _19)
+    return _1
+}
+
+fn "core::num::bytes::impl-u8::to_be_bytes"(_0: u8) -> t2 {
+    hint inline
+    term t0 = u8
+    term t1 = const 1
+    term t2 = [t0; t1]
+    let _1: t2
+    let _2: u8
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = call "core::num::bits::impl-u8-2::swap_bytes"(_0)
+    _1 = call "core::num::bits::impl-u8::to_le_bytes"(_2)
+    return _1
+}
+
+fn "core::num::bits::impl-u8::from_le_bytes"(_0: t2) -> u8 {
+    hint inline
+    term t0 = u8
+    term t1 = const 1
+    term t2 = [t0; t1]
+    let _1: non_null
+    let _2: u8
+    let _3: u8
+    let _4: usize
+    let _5: usize
+    let _6: non_null
+    let _7: non_null
+    let _8: usize
+    let _9: u32
+    let _10: unit
+    let _11: raw_pointer
+    let _12: non_null
+    let _13: non_null
+    with_storage _1: t2 {
+        store *(_1: t2) = _0
+        _4 = 0:usize
+        _5 = 0:usize
+        _12 = address_of *(_1: t2)[_5]
+        _3 = load *(_12: u8)
+        _2 = _3
+        return _2
+    }
+}
+
+fn "core::num::bits::impl-u8-2::swap_bytes"(_0: u8) -> u8 {
+    hint inline
+    term t0 = u8
+    let _1: u8
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = swap_bytes u8 _0
     return _1
 }
 
@@ -96424,6 +96659,24 @@ fn "core::num::wide::impl-u128::halves"(_0: u128) -> t1 {
     _2 = truncating_cast u128 -> u64 _3
     _4 = truncating_cast u128 -> u64 _0
     _1 = construct t1.0(_2, _4)
+    return _1
+}
+
+fn "core::num::bits::impl-u8::to_le_bytes"(_0: u8) -> t2 {
+    hint inline
+    term t0 = u8
+    term t1 = const 1
+    term t2 = [t0; t1]
+    let _1: t2
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = construct t2.0(_0)
     return _1
 }
 
@@ -101779,6 +102032,39 @@ type std::net::unaligned::Bits32 {
     term t1 = const 4
     term t2 = [t0; t1]
     variant(t2)
+}
+
+type kuic_packet::decode::Long {
+    term t0 = kuic_packet::decode::Kind
+    term t1 = kuic_packet::decode::Span
+    variant(t0, u32, t1, t1, usize)
+    order [0, 2, 3, 4, 1]
+}
+
+type kuic_packet::decode::Layout {
+    term t0 = kuic_packet::decode::Long
+    variant(bool)
+    variant(t0)
+}
+
+type kuic_packet::decode::Span {
+    variant(usize, usize)
+}
+
+type kuic_packet::decode::Kind {
+    term t0 = kuic_packet::decode::Span
+    variant(t0, u64)
+    variant()
+    variant(u64)
+    variant()
+    variant(u8)
+    variant()
+    order [1, 0]
+    order []
+    order [0]
+    order []
+    order [0]
+    order []
 }
 
 type kuic_spaces::keys::OtherPhase {

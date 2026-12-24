@@ -1,13 +1,16 @@
 public_impl kuic_recovery::control "Controller" for "Control"
 public_fn kuic_recovery::flow::sending {
-    parameter "u64"
-    parameter "u64"
-    parameter "u64"
-    parameter "bool"
+    doc Sends packets, with data of a stream or only something to acknowledge. Once so many are in flight, the peer acknowledges the oldest for each one that goes out, or
+    doc with `lost` one in so many is lost.
+    parameter packets "u64"
+    parameter in_flight "u64"
+    parameter lost "u64"
+    parameter has_data "bool"
     result "u64"
 }
 public_fn kuic_recovery::flow::receiving {
-    parameter "u64"
+    doc Takes packets, and sends an ACK for every other one. The peer has each ACK before the 64th packet after it.
+    parameter packets "u64"
     result "u64"
 }
 public_impl kuic_recovery::keys "HeaderKey" for "Mask"
@@ -15,69 +18,84 @@ public_impl kuic_recovery::keys "PacketKey" for "Seal"
 public_impl kuic_recovery::keys "OpenKey" for "Seal"
 public_impl kuic_recovery::numbers "Random" for "Draw"
 public_fn kuic_recovery::own::own_cases {
-    parameter "&[u8]"
+    doc The first byte says which test, and the others change it.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn kuic_recovery::script::fold {
-    parameter "&[u64]"
+    parameter log "&[u64]"
     result "u64"
 }
 public_fn kuic_recovery::script::byte {
-    parameter "&mut &[u8]"
+    doc Takes a byte, or 0 if none is left.
+    parameter rest "&mut &[u8]"
     result "u8"
 }
 public_fn kuic_recovery::script::below {
-    parameter "&mut &[u8]"
-    parameter "u64"
+    doc Takes a number below `end`, which isn't 0.
+    parameter rest "&mut &[u8]"
+    parameter end "u64"
     result "u64"
 }
 public_fn kuic_recovery::script::small {
-    parameter "&mut &[u8]"
-    parameter "u8"
+    doc Like [`below`], in the type that shows how small it is.
+    parameter rest "&mut &[u8]"
+    parameter end "u8"
     result "u8"
 }
 public_fn kuic_recovery::script::number_cases {
-    parameter "&[u8]"
+    doc Packets come and are acknowledged, and others get their numbers.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn kuic_recovery::script::sent_cases {
-    parameter "&[u8]"
+    doc Packets are sent, and are answered or given up.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn kuic_recovery::script::lost_cases {
-    parameter "&[u8]"
+    doc Packets are lost, and some come after all. The peer counts marks.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn kuic_recovery::script::queue_cases {
-    parameter "&[u8]"
+    doc Frames are lost with their packets, and wait to be sent again.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn kuic_recovery::script::key_cases {
-    parameter "&[u8]"
+    doc Packets are opened while keys change.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn kuic_recovery::script::clock_cases {
-    parameter "&[u8]"
+    doc Timers are set and stopped, round trips are measured, and the peer is heard or not. A connection ends.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn kuic_recovery::script::frequency_cases {
-    parameter "&[u8]"
+    doc Each end asks the other to acknowledge less.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn kuic_recovery::script::mtu_cases {
-    parameter "&[u8]"
+    doc Probes look for the largest packet that a path carries, and then it carries less.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn kuic_recovery::script::path_cases {
-    parameter "&[u8]"
+    doc Packets of a path are sent, acknowledged and lost, while its address changes.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn kuic_recovery::script::bandwidth_cases {
-    parameter "&[u8]"
+    doc Data in flight is sent again while the congestion controller probes.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn kuic_recovery::script::map_cases {
-    parameter "&[u8]"
+    doc Paths come and go.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_impl kuic_recovery::streams "kuic_resend::Streams" for "Toy"

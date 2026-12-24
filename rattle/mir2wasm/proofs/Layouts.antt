@@ -10,12 +10,12 @@ from RattleLanguage.Bytes use Bytes, from_offset, range, read_number
 from RattleLanguage.Layout use Layout, arrange, composite_layout, extent_of, if_small, is_vector, layout_of, layout_within, scalar_layout, shape_by, shape_of
 from RattleLanguage.Layout.Rules use arrangement_of
 from RattleLanguage.Layout.Scalars use Niche, if_outside, niche, maybe_uninit_layout, no_niche, restricted
-from RattleLanguage.Layout.Shapes use Field as Placed, Shape, aggregate_layout, array_shape, decode_aggregate, elements
+from RattleLanguage.Layout.Shapes use Field as Placed, Shape, aggregate_layout, array_shape, decode_aggregate, decode_fields, elements, read_variant
 from RattleLanguage.Options use bind, only_if, pair_up, repeat, traverse, ◌>>=◌
 from RattleLanguage.Syntax use Ty
 from RattleLanguage.Target use Target
 from RattleLanguage.Types use Concrete, Declarations, GenericArgs, array_of, instance_of, maybe_uninit_of, scalar, simd_of, variants_of
-from RattleLanguage.Value use Value
+from RattleLanguage.Value use Value, Values, aggregate
 from native.List use get_elem?, length
 from std.Bool use cond
 from std.List use List, [], map, ◌∷◌
@@ -303,6 +303,29 @@ mod _ (reading : Reading) where
           like = like;
         }
 
+  -- An array's layout from that of its elements.
+  pub record Elements (element count : ℕ) (own : Concrete) (layout : Layout) : Type 0 where
+    pub kind : Concrete
+    pub inner : Layout
+    pub at_element : concrete (context_of reading) (reading.name element) ≡ some kind
+    pub at_inner : layout_of reading.declarations kind ≡ some inner
+    pub like : Like reading.declarations.target own (array_shape inner count) layout
+
+  pub elements_of : (table : List TypeAt) (names : Names reading table) (ty element count : ℕ) (own : Concrete) (layout : Layout)
+      → element_of table ty ≡ some (element , count) → concrete (context_of reading) (reading.name ty) ≡ some own → layout_of reading.declarations own ≡ some layout
+      → Elements element count own layout
+  elements_of table names ty element count own layout is at_own at_layout =
+      let (kind, at_element, at_array) = names.arrays ty element count is in
+      let same : array_of kind count ≡ own = the_some (sym at_array ∙ at_own) in
+      let (inner, at_inner, _, like) = like-array reading.declarations kind count layout (ap (layout_of reading.declarations) same ∙ at_layout) in
+      record {
+        kind = kind;
+        inner = inner;
+        at_element = at_element;
+        at_inner = at_inner;
+        like = subst (λ own. Like reading.declarations.target own (array_shape inner count) layout) same like;
+      }
+
   -- The same in the table's own words.
   pub record Aggregate (table : List TypeAt) (ty : ℕ) (own : Concrete) (layout : Layout) : Type 0 where
     pub shape : Shape
@@ -363,6 +386,27 @@ mod _ (reading : Reading) where
       field_at fields placed types index field at_place own same is placed_is type_is
   variant_at (_ ∷ variants) (_ ∷ placed) (_ ∷ types) (suc variant) index field at_place own (_ , same) is placed_is type_is =
       variant_at variants placed types variant index field at_place own same is placed_is type_is
+
+-- An array has one variant.
+pub only-one : {A : Type 0} (one other : A) (variant : ℕ) → get_elem? [ one ] variant ≡ some other → one ≡ other
+only-one one other zero is = the_some is
+only-one one other (suc variant) is = absurd cc
+
+shape-decodes : (target : Target) (own : Concrete) (shape : Shape) (bytes : Bytes) (v : Value) → decode_aggregate target own shape bytes ≡ some v
+    → (variant : ℕ) × (these : List Placed) × (values : Values) × (get_elem? shape.variants variant ≡ some these) × (decode_fields these bytes ≡ some values)
+      × (aggregate own variant values ≡ v)
+shape-decodes target own shape bytes v is =
+    let (variant, _, is) = bind-some (read_variant shape target (from_offset shape.tag.start bytes)) _ v is in
+    let (these, at_these, is) = bind-some (get_elem? shape.variants variant) _ v is in
+    let (values, at_values, is) = bind-some (decode_fields these bytes) _ v is in
+    (variant, these, values, at_these, at_values, the_some is)
+
+pub array-decodes : (target : Target) (own : Concrete) (inner : Layout) (count : ℕ) (bytes : Bytes) (v : Value)
+    → decode_aggregate target own (array_shape inner count) bytes ≡ some v
+    → (variant : ℕ) × (values : Values) × (aggregate own variant values ≡ v) × (decode_fields (elements inner 0 count) bytes ≡ some values)
+array-decodes target own inner count bytes v is =
+    let (variant, these, values, at_these, at_values, value_is) = shape-decodes target own (array_shape inner count) bytes v is in
+    (variant, values, value_is, ap (λ these. decode_fields these bytes) (only-one (elements inner 0 count) these variant at_these) ∙ at_values)
 
 -- An array's elements lie behind each other.
 pub element_place : (layout : Layout) (start count index : ℕ) (it : Placed) → get_elem? (elements layout start count) index ≡ some it

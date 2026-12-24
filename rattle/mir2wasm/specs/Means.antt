@@ -560,17 +560,28 @@ lays_variants table ty =
 abbrev pub lays_scalar : List TypeAt → (ty : ℕ) → Scalar → Bool
 lays_scalar table ty it = not (is_float it) && eqb (count_of table ty) 1 && eqb (length (variants_of table ty)) 0
 
--- The same down to its scalars. Arrays are left out.
+-- An array in memory, whose elements have variables: the code skips any others.
+abbrev pub lays_array : List TypeAt → (ty element : ℕ) → Bool
+lays_array table ty element = covers_parts table ty && not (is_some (scalar_of table ty)) && ltb 0 (count_of table element)
+
+-- The same down to its scalars.
 abbrev pub lays : List TypeAt → (depth ty : ℕ) → Bool
 lays _ zero _ = false
 lays table (suc depth) ty =
-    is_some (get_elem? table ty) && not (is_some (element_of table ty))
-    && elim (scalar_of table ty) [
-      | some it ↦ lays_scalar table ty it
-      | none ↦
-          cond (eqb ty 0) (eqb (count_of table ty) 0 && eqb (length (variants_of table ty)) 0)
-            (lays_variants table ty && all (λ field. lays table depth field.ty) (all_fields (variants_of table ty)))
+    is_some (get_elem? table ty)
+    && elim (element_of table ty) [
+      | some (element , _) ↦ lays_array table ty element && lays table depth element
+      | none ↦ elim (scalar_of table ty) [
+        | some it ↦ lays_scalar table ty it
+        | none ↦
+            cond (eqb ty 0) (eqb (count_of table ty) 0 && eqb (length (variants_of table ty)) 0)
+              (lays_variants table ty && all (λ field. lays table depth field.ty) (all_fields (variants_of table ty)))
+      ]
     ]
+
+-- As deep as the compiler goes. Proof search would unfold all of its depth in an `abbrev`.
+unfoldable pub lays_whole : List TypeAt → (ty : ℕ) → Bool
+lays_whole table ty = lays table most_depth ty
 
 abbrev pub lays_fields : List TypeAt → (depth : ℕ) → List FieldAt → Bool
 lays_fields table depth fields = all (λ field. lays table depth field.ty) fields
@@ -602,7 +613,7 @@ covers_value scope target (Construct ty variant sources) =
     eqb ty target && covers_construct (table_of scope) ty variant && covers_all scope sources (parts_in (table_of scope) ty variant)
 covers_value scope target (Repeat ty source) = eqb ty target && covers_repeat scope ty source
 covers_value scope target (Load place) =
-    covers_place scope place && eqb (type_at scope place) target && lays (table_of scope) most_depth (type_at scope place)
+    covers_place scope place && eqb (type_at scope place) target && lays_whole (table_of scope) (type_at scope place)
 covers_value scope target (AddressOf place) = holds_scalar (table_of scope) target is_address && covers_place scope place
 covers_value scope target (VariantAt place) =
     holds_scalar (table_of scope) target is_u32 && covers_place scope place && is_some (get_elem? (table_of scope) (type_at scope place))
@@ -651,7 +662,7 @@ mod _ (functions : List Function) (is_covered : ℕ → Bool) (scope : Scope) (r
     covers_statement (Statement.Block body) = covers_body body
     covers_statement (Statement.Loop body) = covers_body body
     covers_statement (Store place source) =
-        covers_place scope place && covers_operand scope source (type_at scope place) && lays (table_of scope) most_depth (type_at scope place)
+        covers_place scope place && covers_operand scope source (type_at scope place) && lays_whole (table_of scope) (type_at scope place)
     covers_statement (Return source) = covers_operand scope source result
     covers_statement (Exit _) = true
     covers_statement Abort = true

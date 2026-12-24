@@ -266,13 +266,24 @@ fn lays_variants(types: &Types, ty: usize) -> Result<(), Gap>
     check(at <= it.leaves.len(), "variants that share variables")
 }
 
+fn lays_array(types: &Types, ty: usize, element: usize) -> Result<(), Gap>
+    ensures { specs.Gives (λ _. means.lays_array types.now.types ty element ≡ true) result }
+{
+    covers_parts(types, ty)?;
+    check(!types.is_scalar(ty), "a number that is an array")?;
+    check(!types.get(element)?.leaves.is_empty(), "an array in memory of values without variables")
+}
+
 /// Whether each scalar in a value has its own variables and its own bytes, down to this depth.
 fn lays(types: &Types, depth: u32, ty: usize) -> Result<(), Gap>
     ensures { specs.Gives (λ _. means.lays types.now.types depth ty ≡ true) result }
 {
     check(depth > 0, "too many types that nest")?;
     let it = types.get(ty)?;
-    check(it.element.is_none(), "an array in memory")?;
+    if let Some((element, _)) = it.element {
+        lays_array(types, ty, element)?;
+        return lays(types, depth - 1, element);
+    }
     if types.is_scalar(ty) {
         is_number(types, ty)?;
         return check(it.leaves.len() == 1 && it.variants.is_empty(), "a number with fields");
@@ -285,6 +296,12 @@ fn lays(types: &Types, depth: u32, ty: usize) -> Result<(), Gap>
         lays_fields(types, depth - 1, fields)?;
     }
     Ok(())
+}
+
+fn lays_whole(types: &Types, ty: usize) -> Result<(), Gap>
+    ensures { specs.Gives (λ _. means.lays_whole types.now.types ty ≡ true) result }
+{
+    lays(types, MOST_DEPTH, ty)
 }
 
 fn lays_fields(types: &Types, depth: u32, fields: &[Field]) -> Result<(), Gap>
@@ -517,7 +534,7 @@ impl<'a> Covers<'a> {
             Rvalue::Load(place) => {
                 let ty = self.place(place)?;
                 check(ty == target, "a value of another type")?;
-                lays(types, MOST_DEPTH, ty)
+                lays_whole(types, ty)
             }
             Rvalue::AddressOf(place) => {
                 self.place(place)?;
@@ -572,7 +589,7 @@ impl<'a> Covers<'a> {
             Statement::Store(place, source) => {
                 let ty = self.place(place)?;
                 self.operand(*source, ty)?;
-                lays(types, MOST_DEPTH, ty)
+                lays_whole(types, ty)
             }
             Statement::Call(local, function, sources) => {
                 let ty = self.target(*local)?;

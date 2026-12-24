@@ -4,17 +4,17 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌
 from Rattle.mir2wasm.crate.proofs.Bytes use Scales, loaded, loads_scalar, number_is
 from Rattle.mir2wasm.crate.proofs.Expressions use chain
 from Rattle.mir2wasm.crate.proofs.Fields use fit-past
-from Rattle.mir2wasm.crate.proofs.Layouts use Aggregate, All_laid, Laid, aggregate_of
+from Rattle.mir2wasm.crate.proofs.Layouts use Aggregate, All_laid, Laid, aggregate_of, array-decodes, elements_of
 from Rattle.mir2wasm.crate.proofs.Memory use Agrees
 from Rattle.mir2wasm.crate.proofs.Numbers use at, the
 from Rattle.mir2wasm.crate.proofs.Operators use One, bind-some, only_if-some, the_some
 from Rattle.mir2wasm.crate.proofs.Parts use each, is_none
-from Rattle.mir2wasm.crate.proofs.Slices use Same, cut, cut-cut, cut-length, cut-same, cut-set, get-cut, get-set, get-small, same-less, same-trans, set-same, set-there
-from Rattle.mir2wasm.crate.proofs.Values use apart, both, constant_int, not_true, one_holds
+from Rattle.mir2wasm.crate.proofs.Slices use Same, cut, cut-add, cut-cut, cut-length, cut-same, cut-set, get-cut, get-set, get-small, same-less, same-trans, set-same, set-there
+from Rattle.mir2wasm.crate.proofs.Values use apart, both, constant_int, not_true, holds_one, one_holds
 from Rattle.mir2wasm.specs.Lower use
-    constant, count_of, element_of, first_scalar, is_float, leaves_of, load_code, load_fields, load_opcode, load_tag, load_variants, scalar_of, size_of, tag_load, tag_of, variants_of
+    constant, count_of, element_of, first_scalar, is_float, leaves_of, load_code, load_elements, load_fields, load_opcode, load_tag, load_variants, most_depth, scalar_of, size_of, tag_load, tag_of, variants_of
 from Rattle.mir2wasm.specs.Means use
-    HoldFields, Holds, Is, Names, Reading, all_fields, are_apart, bytes_of, context_of, covers_parts, fields_fit, is_apart_from, is_enum, is_tag_size, lays, lays_scalar, lays_tag, lays_variants, tag_number, tag_numbers, tag_range, untagged_of, word
+    HoldElements, HoldFields, Holds, Is, Names, Reading, all_fields, are_apart, bytes_of, context_of, covers_parts, fields_fit, is_apart_from, is_enum, is_tag_size, lays, lays_array, lays_scalar, lays_tag, lays_variants, lays_whole, tag_number, tag_numbers, tag_range, untagged_of, word
 from Rattle.mir2wasm.types use layout-Guests as Guests, layout-Tag as Tag, types-Field as FieldAt, types-Key as Key, types-Scalar as Scalar, types-Type as TypeAt
 use Rattle.wasm.specs.Run as wasm
 from Rattle.wasm.specs.Run use Calls, World, goes, i32, i64, steps, truth
@@ -23,7 +23,7 @@ from RattleDenotation.Context use Context, concrete, type_layout
 from RattleLanguage.Bytes use Bytes, Range, from_offset, read_number
 from RattleLanguage.Layout use Layout, layout_of, shape_of
 from RattleLanguage.Layout.Scalars use pointer_layout, unit_layout
-from RattleLanguage.Layout.Shapes use Field as Placed, Shape, decode_fields, index_of_tag, is_number, read_variant
+from RattleLanguage.Layout.Shapes use Field as Placed, Shape, array_shape, decode_fields, elements, index_of_tag, is_number, read_variant
 from RattleLanguage.Options use all, bind, is_some, only_if, ◌>>=◌
 from RattleLanguage.Syntax use u32, u64
 use RattleLanguage.Syntax as mir
@@ -38,6 +38,10 @@ from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use Option, get_or, none, some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub whole : (table : List TypeAt) (ty : ℕ) → lays_whole table ty ≡ lays table most_depth ty
+unfolding lays_whole
+whole table ty = refl
 
 -- Code that puts something into the variables from `first` on and before `past`, and leaves the others.
 abbrev pub Puts : (locals : List wasm.Value) (code : List Instr) (first past : ℕ) → World → (Good : List wasm.Value → Type 0) → Type 0
@@ -424,7 +428,45 @@ mod _ (reading : Reading) (table : List TypeAt) (names : Names reading table) (w
 
   pub lays-known : (depth ty : ℕ) → lays table depth ty ≡ true → is_some (get_elem? table ty) ≡ true
   lays-known zero ty covered = absurd (false≢true covered)
-  lays-known (suc depth) ty covered = (both _ _ (both (is_some (get_elem? table ty) && not (is_some (element_of table ty))) _ covered).0).0
+  lays-known (suc depth) ty covered = (both (is_some (get_elem? table ty)) _ covered).0
+
+  -- A value has as many variables as its type.
+  pub laid-length : (depth ty : ℕ) (v : Value) (held : List wasm.Value) → lays table depth ty ≡ true → Holds table ty v held → length held ≡ count_of table ty
+  laid-length zero ty v held covered holds = absurd (false≢true covered)
+  laid-length (suc depth) ty v held covered holds = by_scalar (scalar_of table ty) refl
+    where
+      by_scalar : (found : Option Scalar) → scalar_of table ty ≡ found → length held ≡ count_of table ty
+      by_scalar none is = no_scalar v holds
+        where
+          no_scalar : (v : Value) → Holds table ty v held → length held ≡ count_of table ty
+          no_scalar unit (empty , all) = ap length all ∙ sym empty
+          no_scalar (Value.bool _) (kind , _) = absurd (apart (sym is ∙ kind))
+          no_scalar (Value.int _ _) (_ , _ , kind , _ , _) = absurd (apart (sym is ∙ kind))
+          no_scalar (Value.ptr _) (kind , _ , _) = absurd (apart (sym is ∙ kind))
+          no_scalar (aggregate _ _ _) (_ , size , _) = size
+          no_scalar (Value.float _ _) holds = absurd holds
+          no_scalar (Value.maybe_nan _ _) holds = absurd holds
+          no_scalar (Value.any_bytes _ _) holds = absurd holds
+      by_scalar (some it) is =
+          let (x, all, _) = holds_one table ty it v held is holds in ap length all ∙ sym (one_count (element_of table ty) (both (is_some (get_elem? table ty)) _ covered).1)
+        where
+          one_count : (found : Option (ℕ × ℕ))
+              → elim found [
+                | some (element , _) ↦ lays_array table ty element && lays table depth element
+                | none ↦ elim (scalar_of table ty) [
+                  | some it ↦ lays_scalar table ty it
+                  | none ↦
+                      cond (eqb ty 0) (eqb (count_of table ty) 0 && eqb (length (variants_of table ty)) 0)
+                        (lays_variants table ty && all (λ (field : FieldAt). lays table depth field.ty) (all_fields (variants_of table ty)))
+                ]
+              ] ≡ true → count_of table ty ≡ 1
+          one_count (some (element , _)) covered =
+              let (here, _) = both (lays_array table ty element) _ covered in
+              let (here, _) = both (covers_parts table ty && not (is_some (scalar_of table ty))) _ here in
+              absurd (false≢true (rw is at (both (covers_parts table ty) (not (is_some (scalar_of table ty))) here).1))
+          one_count none covered =
+              let covered : lays_scalar table ty it ≡ true = rw is at covered in
+              (eqb-eq-true_iff (count_of table ty) 1).0 (both (not (is_float it)) (eqb (count_of table ty) 1) (both (not (is_float it) && eqb (count_of table ty) 1) _ covered).0).1
 
   fields_right : (depth : ℕ) → Loads depth → (fields : List FieldAt) (placed : List Placed) → Laid reading fields placed
       → (locals : List wasm.Value) (address first offset start low past size : ℕ) → fields_fit table low past fields ≡ true
@@ -626,6 +668,89 @@ mod _ (reading : Reading) (table : List TypeAt) (names : Names reading table) (w
       some_bytes Scalar.Bool bound = bound omega
       some_bytes _ bound = bound omega
 
+  -- ---- Arrays
+
+  -- What was found of an array's elements from the byte `from` on.
+  abbrev Elements_found : (element : ℕ) (inner : Layout) (at_byte total count from first : ℕ) → List wasm.Value → Type 0
+  Elements_found element inner at_byte total count from first new =
+      (bytes : Bytes) (vs : Values) → Agrees world.memory at_byte total bytes → decode_fields (elements inner from count) bytes ≡ some vs
+      → HoldElements table element count vs (cut first (count * count_of table element) new)
+
+  elements_right : (depth : ℕ) → Loads depth → (element : ℕ) (own : Concrete) (inner : Layout) → lays table depth element ≡ true
+      → concrete (context_of reading) (reading.name element) ≡ some own → layout_of reading.declarations own ≡ some inner → inner.size ≡ size_of table element
+      → (locals : List wasm.Value) (address offset start total count from first : ℕ) → get_elem? locals address ≡ some (i32 start)
+      → first + count * count_of table element ≤ address → from + count * inner.size ≤ total → (0 < total → start + offset + total ≤ world.size)
+      → Puts locals (load_elements (load_code table address depth element) (count_of table element) (size_of table element) count first (offset + from)) first
+        (first + count * count_of table element) world (Elements_found element inner (start + offset) total count from first)
+  elements_right depth one element own inner element_lays at_own at_layout size_is locals address offset start total zero from first here before inside bound =
+      puts-none locals first (first + zero * count_of table element) world _
+        (λ bytes vs _ is. subst (λ vs. HoldElements table element zero vs (cut first (zero * count_of table element) locals)) (the_some is)
+          (ap (λ count. cut first count locals) (none_left (count_of table element))))
+    where
+      none_left : (width : ℕ) → zero * width ≡ 0
+      none_left width = grind_qf
+  elements_right depth one element own inner element_lays at_own at_layout size_is locals address offset start total (suc count) from first here before inside bound =
+      let width : ℕ = count_of table element in
+      let more : suc count * width ≡ width + count * width = grind_qf in
+      let further : suc count * inner.size ≡ inner.size + count * inner.size = grind_qf in
+      let load = load_code table address depth element in
+      let rest_code = load_elements load width (size_of table element) count (first + width) in
+      subst (λ at_next. Puts locals (load first (offset + from) ++ rest_code at_next) first (first + suc count * width) world
+          (Elements_found element inner (start + offset) total (suc count) from first)) (omega size_is)
+        (puts-both locals (load first (offset + from)) (rest_code (offset + (from + inner.size))) first (first + width) (first + width) (first + suc count * width) world
+          (Found element inner (start + (offset + from)) first) (Elements_found element inner (start + offset) total count (from + inner.size) (first + width))
+          (Elements_found element inner (start + offset) total (suc count) from first)
+          omega omega (omega more)
+          (one element own inner locals address first (offset + from) start element_lays at_own at_layout here (omega (more, before))
+            (λ some_size. omega (bound (omega (some_size, inside, further)), inside, further)))
+          (λ new same_length high _.
+            subst (λ past. Puts new (rest_code (offset + (from + inner.size))) (first + width) past world
+                (Elements_found element inner (start + offset) total count (from + inner.size) (first + width))) (omega more)
+              (elements_right depth one element own inner element_lays at_own at_layout size_is new address offset start total count (from + inner.size) (first + width)
+                (sym (high address (omega (more, before)) (get-small locals address (i32 start) here)) ∙ here) (omega (more, before)) (omega (further, inside)) bound))
+          (λ new last low_same found all_found bytes vs agrees is.
+            let (value, at_value, is) = bind-some (inner.decode (from_offset from bytes)) _ vs is in
+            let (values, at_values, is) = bind-some (decode_fields (elements inner (from + inner.size) count) bytes) _ vs is in
+            let holds = found (from_offset from bytes) value
+              (subst (λ at_byte. Agrees world.memory at_byte inner.size (from_offset from bytes)) omega
+                (agrees-part world.memory (start + offset) total from inner.size bytes (omega (further, inside)) agrees)) at_value in
+            subst (λ vs. HoldElements table element (suc count) vs (cut first (suc count * width) last)) (the_some is)
+              (cut first width last, cut (first + width) (count * width) last, cut-add last first width (count * width) (suc count * width) more,
+                subst (Holds table element value) (cut-same new last first width (same-less new last 0 (first + width) first (first + width) omega omega low_same)) holds,
+                all_found bytes values agrees at_values)))
+
+  array_right : (depth : ℕ) → Loads depth → (ty element count : ℕ) (own : Concrete) (layout : Layout) (locals : List wasm.Value) (address first offset start : ℕ)
+      → element_of table ty ≡ some (element , count) → lays_array table ty element ≡ true → lays table depth element ≡ true
+      → concrete (context_of reading) (reading.name ty) ≡ some own → layout_of reading.declarations own ≡ some layout
+      → get_elem? locals address ≡ some (i32 start) → first + count_of table ty ≤ address
+      → (0 < layout.size → start + offset + layout.size ≤ world.size)
+      → Puts locals (load_code table address (suc depth) ty first offset) first (first + count_of table ty) world (Found ty layout (start + offset) first)
+  array_right depth one ty element count own layout locals address first offset start is covered element_lays at_own at_layout here before bound =
+      let (covered, some_leaf) = both (covers_parts table ty && not (is_some (scalar_of table ty))) (ltb 0 (count_of table element)) covered in
+      let (parts, no_scalar) = both (covers_parts table ty) (not (is_some (scalar_of table ty))) covered in
+      let no_scalar = is_none (scalar_of table ty) (not_true _ no_scalar) in
+      let total : count_of table ty ≡ count * count_of table element = (eqb-eq-true_iff _ _).0 (rw is at parts) in
+      let it = elements_of reading table names ty element count own layout is at_own at_layout in
+      let size_is = placed_size element it.inner (lays-known depth element element_lays) (ap (λ found. bind found (layout_of reading.declarations)) it.at_element ∙ it.at_inner) in
+      let some_leaf : eqb (count_of table element) 0 ≡ false = grind_qf only some_leaf in
+      let code_is : load_code table address (suc depth) ty first offset
+          ≡ load_elements (load_code table address depth element) (count_of table element) (size_of table element) count first (offset + 0) =
+        rw (is, some_leaf) (ap (load_elements (load_code table address depth element) (count_of table element) (size_of table element) count first) omega) in
+      subst (λ code. Puts locals code first (first + count_of table ty) world (Found ty layout (start + offset) first)) (sym code_is)
+        (puts-wider locals (load_elements (load_code table address depth element) (count_of table element) (size_of table element) count first (offset + 0)) first
+          (first + count * count_of table element) first (first + count_of table ty) world
+          (Elements_found element it.inner (start + offset) layout.size count 0 first) (Found ty layout (start + offset) first) omega (omega total)
+          (λ new same_length _ found bytes v agrees decoded.
+            let (variant, values, value_is, at_values) = array-decodes reading.declarations.target own it.inner count bytes v (it.like.decodes bytes v decoded) in
+            let hold = found bytes values agrees at_values in
+            let room : first + count_of table ty ≤ length new = omega (before, same_length, get-small locals address (i32 start) here) in
+            let holds : Holds table ty (aggregate own variant values) (cut first (count_of table ty) new) =
+              (no_scalar, cut-length new first (count_of table ty) room,
+                rw is (subst (λ size. HoldElements table element count values (cut first size new)) (sym total) hold)) in
+            subst (λ v. Holds table ty v (cut first (count_of table ty) new)) value_is holds)
+          (elements_right depth one element it.kind it.inner element_lays it.at_element it.at_inner size_is locals address offset start layout.size count 0 first here
+            (omega (total, before)) (omega it.like.size) bound))
+
   nothing_right : (depth : ℕ) (own : Concrete) (layout : Layout) (locals : List wasm.Value) (address first offset start : ℕ)
       → element_of table 0 ≡ none → count_of table 0 ≡ 0 → variants_of table 0 ≡ []
       → concrete (context_of reading) (reading.name 0) ≡ some own → layout_of reading.declarations own ≡ some layout
@@ -779,9 +904,7 @@ mod _ (reading : Reading) (table : List TypeAt) (names : Names reading table) (w
   pub loads_right : (depth : ℕ) → Loads depth
   loads_right zero ty own layout locals address first offset start covered at_own at_layout here before bound = absurd (false≢true covered)
   loads_right (suc depth) ty own layout locals address first offset start covered at_own at_layout here before bound =
-      let (known, covered) = both (is_some (get_elem? table ty) && not (is_some (element_of table ty))) _ covered in
-      let no_element = is_none (element_of table ty) (not_true _ (both (is_some (get_elem? table ty)) _ known).1) in
-      by_scalar (loads_right depth) no_element (scalar_of table ty) refl covered
+      by_element (loads_right depth) (element_of table ty) refl (both (is_some (get_elem? table ty)) _ covered).1
     where
       by_scalar : Loads depth → element_of table ty ≡ none → (found : Option Scalar) → scalar_of table ty ≡ found
           → elim found [
@@ -814,3 +937,19 @@ mod _ (reading : Reading) (table : List TypeAt) (names : Names reading table) (w
             where
               some_variants : lays_variants table ty ≡ true → 0 < length (variants_of table ty)
               some_variants covered = (lays-parts table ty covered).0
+
+      by_element : Loads depth → (found : Option (ℕ × ℕ)) → element_of table ty ≡ found
+          → elim found [
+            | some (element , _) ↦ lays_array table ty element && lays table depth element
+            | none ↦ elim (scalar_of table ty) [
+              | some it ↦ lays_scalar table ty it
+              | none ↦
+                  cond (eqb ty 0) (eqb (count_of table ty) 0 && eqb (length (variants_of table ty)) 0)
+                    (lays_variants table ty && all (λ (field : FieldAt). lays table depth field.ty) (all_fields (variants_of table ty)))
+            ]
+          ] ≡ true
+          → Puts locals (load_code table address (suc depth) ty first offset) first (first + count_of table ty) world (Found ty layout (start + offset) first)
+      by_element one (some (element , count)) is covered =
+          let (here_lays, element_lays) = both (lays_array table ty element) (lays table depth element) covered in
+          array_right depth one ty element count own layout locals address first offset start is here_lays element_lays at_own at_layout here before bound
+      by_element one none is covered = by_scalar one is (scalar_of table ty) refl covered

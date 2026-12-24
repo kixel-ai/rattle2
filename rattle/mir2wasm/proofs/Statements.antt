@@ -6,7 +6,7 @@ from Rattle.mir2wasm.crate.proofs.Parts use is_direct, is_none, only_u32, value_
 from Rattle.mir2wasm.crate.proofs.Fields use construct_right
 from Rattle.mir2wasm.crate.proofs.Frames use Framed, Stack, crowded, reserved, framed-after, has_stack, kept-refl, kept-trans, mirrors-global
 from Rattle.mir2wasm.crate.proofs.Layouts use aggregate_of, layout_at
-from Rattle.mir2wasm.crate.proofs.Loads use by_tag_size, lays-known, lays-parts, loads_right, tag_right
+from Rattle.mir2wasm.crate.proofs.Loads use by_tag_size, lays-known, lays-parts, loads_right, tag_right, whole
 from Rattle.mir2wasm.crate.proofs.Locals use Focus, Stored, at_address, at_top, focus, outside, set_address, sets_right
 from Rattle.mir2wasm.crate.proofs.Memory use Agrees, allocate-right, allocated, free-right, live_after, load-right, new_at, store-right
 from Rattle.mir2wasm.crate.proofs.Numbers use at, eq_words, the, wide-same
@@ -27,7 +27,7 @@ from Rattle.mir2wasm.specs.Lower use
 from Rattle.mir2wasm.specs.Means use
     arms_of, body_of, Clear, covers_all, covers_arms, covers_body, covers_constant, covers_construct, covers_operand, covers_place, covers_statement,
     covers_storage, covers_type, covers_value, Crowded, HasStack, HoldAll, Holds, holds_scalar, is_address, is_apart_from, is_constant,
-    is_frame_align, is_number, is_tag_size, is_u32, Kept, lays, lays_tag, lays_variants, Mirrors, Names, operand_of, parts_in, place_of, Reading,
+    is_frame_align, is_number, is_tag_size, is_u32, Kept, lays, lays_tag, lays_variants, lays_whole, Mirrors, Names, operand_of, parts_in, place_of, Reading,
     rvalue_of, scalar_for, some_keys, statement_of, tag_numbers, tag_range, untagged_of, whole_of, word
 from Rattle.mir2wasm.specs.Runs use Within
 from Rattle.mir2wasm.types use
@@ -731,9 +731,10 @@ mod _ (reading : Reading) (functions : List Function) (types : RefValue Types)
           construct_parts ty variant sources local n values locals stack made all_covered (sym ((eqb-eq-true_iff ty (slot_of scope local).ty).0 same)) stored runs
       assign_right local (Load place) n values locals stack covered stored runs =
           let (_, value_covered) = both (covers_type table (slot_of scope local).ty) _ covered in
-          let (others, lay) = both _ (lays table most_depth (type_at scope place)) value_covered in
+          let (others, lay) = both _ (lays_whole table (type_at scope place)) value_covered in
           let (at_place, same) = both (covers_place scope place) (eqb (type_at scope place) (slot_of scope local).ty) others in
-          load_right place local n values locals stack at_place ((eqb-eq-true_iff (type_at scope place) (slot_of scope local).ty).0 same) lay stored runs
+          load_right place local n values locals stack at_place ((eqb-eq-true_iff (type_at scope place) (slot_of scope local).ty).0 same)
+            (sym (whole table (type_at scope place)) ∙ lay) stored runs
       assign_right local (AddressOf place) n values locals stack covered stored runs =
           let (typed, value_covered) = both (covers_type table (slot_of scope local).ty) _ covered in
           let (is_pointer, at_place) = both (holds_scalar table (slot_of scope local).ty is_address) (covers_place scope place) value_covered in
@@ -923,6 +924,7 @@ mod _ (reading : Reading) (functions : List Function) (types : RefValue Types)
           → Ends labels Post memory (runs_code (statement_code scope (Store place source) labels used) (at locals stack world))
       store_right place source labels used Post n memory world values locals stack covered stored framed runs =
           let (covered, lay) = both (covers_place scope place && covers_operand scope source (type_at scope place)) _ covered in
+          let lay = sym (whole table (type_at scope place)) ∙ lay in
           let (at_place, source_covered) = both (covers_place scope place) _ covered in
           let (same, constant) = both (eqb (type_of scope source) (type_at scope place)) (is_constant table source) source_covered in
           let same = (eqb-eq-true_iff (type_of scope source) (type_at scope place)).0 same in

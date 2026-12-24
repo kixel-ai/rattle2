@@ -4,19 +4,19 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌
 from Rattle.mir2wasm.crate.proofs.Bytes use stores_scalar, write-in, write-out, write-small
 from Rattle.mir2wasm.crate.proofs.Expressions use chain
 from Rattle.mir2wasm.crate.proofs.Fields use fit-past
-from Rattle.mir2wasm.crate.proofs.Layouts use Aggregate, All_laid, Laid, aggregate_of
-from Rattle.mir2wasm.crate.proofs.Loads use by_tag_size, first_leaf, laid-variant, lays-known, lays-parts, no_items, of_variant, placed_size, scales_of
+from Rattle.mir2wasm.crate.proofs.Layouts use Aggregate, All_laid, Elements, Laid, aggregate_of, elements_of, only-one
+from Rattle.mir2wasm.crate.proofs.Loads use by_tag_size, first_leaf, laid-length, laid-variant, lays-known, lays-parts, no_items, of_variant, placed_size, scales_of
 from Rattle.mir2wasm.crate.proofs.Memory use Agrees, overwrite-in, overwrite-out
 from Rattle.mir2wasm.crate.proofs.Numbers use at, the
 from Rattle.mir2wasm.crate.proofs.Operators use One, bind-some, only_if-some, the_some
 from Rattle.mir2wasm.crate.proofs.Parts use each, is_none
-from Rattle.mir2wasm.crate.proofs.Slices use cut, cut-cut, get-cut
+from Rattle.mir2wasm.crate.proofs.Slices use append-both, cut, cut-add, cut-cut, cut-length, get-cut
 from Rattle.mir2wasm.crate.proofs.Values use apart, both, constant_int, holds_one, not_true, scope_here
 from Rattle.mir2wasm.specs.Lower use
-    address_of, constant, count_of, element_of, if_variant, is_float, leaves_of, push_leaf, scalar_of, size_of, store_code, store_fields, store_opcode, store_tag,
+    address_of, constant, count_of, element_of, if_variant, is_float, leaves_of, push_leaf, scalar_of, size_of, store_code, store_elements, store_fields, store_opcode, store_tag,
     store_variants, tag_of, tag_store, variants_of
 from Rattle.mir2wasm.specs.Means use
-    HoldFields, Holds, Is, Names, Reading, all_fields, are_apart, bytes_of, context_of, covers_parts, fields_fit, is_apart, is_apart_from, is_enum, is_tag_size, lays, lays_scalar,
+    HoldElements, HoldFields, Holds, Is, Names, Reading, all_fields, are_apart, bytes_of, context_of, covers_parts, fields_fit, is_apart, is_apart_from, is_enum, is_tag_size, lays, lays_array, lays_scalar,
     lays_tag, lays_variants, tag_number, tag_numbers, tag_range, untagged_of, word
 from Rattle.mir2wasm.types use
     layout-Guests as Guests, layout-Tag as Tag, lower-Lower as Scope, mir-Operand as Operand, types-Field as FieldAt, types-Scalar as Scalar, types-Type as TypeAt,
@@ -28,7 +28,7 @@ from RattleDenotation.Context use concrete, type_layout
 from RattleLanguage.Bytes use Bytes, Range, digits, in_range, number_bytes, overwrite, range
 from RattleLanguage.Layout use Layout, layout_of
 from RattleLanguage.Layout.Scalars use unit_layout
-from RattleLanguage.Layout.Shapes use Field as Placed, Shape, aggregate_layout, encode_fields, encode_variant, field_range, is_number, tag_of_variant, with_tag
+from RattleLanguage.Layout.Shapes use Field as Placed, Shape, aggregate_layout, array_shape, elements, encode_fields, encode_variant, field_range, is_number, tag_of_variant, with_tag
 from RattleLanguage.Options use all, bind, is_some, only_if
 from RattleLanguage.Syntax use u32, u64
 use RattleLanguage.Syntax as mir
@@ -66,6 +66,10 @@ wrote-both first second third P Q Away away one two = record {
   outside = λ address is. two.outside address (away address is).1 ∙ one.outside address (away address is).0;
   small = two.small;
 }
+
+wrote-wider : (P Away : ℕ → Type 0) (world changed : World) → ((address : ℕ) → Away address → P address) → Wrote world changed P → Wrote world changed Away
+wrote-wider P Away world changed away wrote =
+    record { global = wrote.global; size_is = wrote.size_is; outside = λ address is. wrote.outside address (away address is); small = wrote.small }
 
 store_table : (it : Scalar) → is_float it ≡ false → wasm.store_of (store_opcode it) ≡ some (bytes_of it)
 store_table Scalar.Bool _ = refl
@@ -695,12 +699,123 @@ mod _ (reading : Reading) (types : RefValue Types) (names : Names reading types.
         by_value unit is _ = absurd (apart is)
         by_value _ is _ = absurd (apart is)
 
+    -- ---- Arrays
+
+    elements_store : (depth : ℕ) → Stores depth → (element : ℕ) (own : Concrete) (inner : Layout) → lays table depth element ≡ true
+        → concrete (context_of reading) (reading.name element) ≡ some own → layout_of reading.declarations own ≡ some inner → inner.size ≡ size_of table element
+        → (count from leaf offset nans total : ℕ) (vs : Values) (bytes : Bytes) (before : Code) (first world : World)
+        → encode_fields nans (elements inner from count) vs ≡ some bytes → leaf + count * count_of table element ≤ length held
+        → HoldElements table element count vs (cut leaf (count * count_of table element) held) → from + count * inner.size ≤ total
+        → Goes before first world → ((address : ℕ) → world.memory address < 256) → (0 < total → start + offset + total ≤ world.size)
+        → (changed : World) × Wrote world changed (Outside (start + offset + from) (count * inner.size)) × Agrees changed.memory (start + offset) total bytes
+          × Goes (store_elements (store_code scope source depth element) (count_of table element) (size_of table element) count leaf (offset + from) before) first changed
+    elements_store depth one element own inner element_lays at_own at_layout size_is zero from leaf offset nans total no_values bytes before first world is room hold inside does small bound =
+        (world, wrote-none world _ small, (λ i n p below is_byte. absurd (no_byte n p (ap (λ (bytes : Bytes). bytes i) (the_some is) ∙ is_byte))), does)
+      where
+        no_byte : (n : ℕ) (p : Provenance) → uninit ≡ byte n p → ⊥
+        no_byte n p is = cc
+    elements_store depth one element own inner element_lays at_own at_layout size_is zero from leaf offset nans total (next_value _ _) bytes before first world is room hold inside does small bound = absurd hold
+    elements_store depth one element own inner element_lays at_own at_layout size_is (suc count) from leaf offset nans total no_values bytes before first world is room hold inside does small bound = absurd hold
+    elements_store depth one element own inner element_lays at_own at_layout size_is (suc count) from leaf offset nans total (next_value v vs) bytes before first world is room
+          (here , rest , all , holds , hold) inside does small bound =
+        let width : ℕ = count_of table element in
+        let more : suc count * width ≡ width + count * width = grind_qf in
+        let further : suc count * inner.size ≡ inner.size + count * inner.size = grind_qf in
+        let here_size : length here ≡ width = laid-length reading table names world small depth element v here element_lays holds in
+        let split = sym all ∙ cut-add held leaf width (count * width) (suc count * width) more in
+        let (is_here, is_rest) = append-both here (cut leaf width held) rest (cut (leaf + width) (count * width) held)
+          (here_size ∙ sym (cut-length held leaf width (omega (more, room)))) split in
+        let (here_bytes, at_here, is) = bind-some (inner.encode (nans / 256 ^ from) v) _ bytes is in
+        let (rest_bytes, at_rest, is) = bind-some (encode_fields nans (elements inner (from + inner.size) count) vs) _ bytes is in
+        let (mid, wrote, agrees, stored) = one element own inner leaf (offset + from) (nans / 256 ^ from) v here_bytes world element_lays at_own at_layout at_here (omega (more, room))
+          (subst (Holds table element v) is_here holds) small (λ some_size. omega (bound (omega (some_size, inside, further)), inside, further)) in
+        let (changed, wrote_rest, agrees_rest, stored_rest) = elements_store depth one element own inner element_lays at_own at_layout size_is count (from + inner.size) (leaf + width) offset nans total
+          vs rest_bytes (Then before (store_code scope source depth element leaf (offset + from))) first mid at_rest (omega (more, room))
+          (subst (HoldElements table element count vs) is_rest hold) (omega (further, inside))
+          (goes-then before (store_code scope source depth element leaf (offset + from)) first world mid does stored) wrote.small
+          (λ some_size. omega (bound some_size, wrote.size_is)) in
+        (changed,
+          wrote-both world mid changed (Outside (start + (offset + from)) inner.size) (Outside (start + offset + (from + inner.size)) (count * inner.size))
+            (Outside (start + offset + from) (suc count * inner.size))
+            (λ address away. elim away [ inl below ↦ (inl (omega below), inl (omega below)) | inr above ↦ (inr (omega (above, further)), inr (omega (above, further))) ]) wrote wrote_rest,
+          (λ i n p below is_byte.
+            by_place mid changed here_bytes rest_bytes wrote_rest agrees agrees_rest i n p below (in_range (range from inner.size) i) refl
+              (ap (λ (bytes : Bytes). bytes i) (the_some is) ∙ is_byte)),
+          subst (λ at_next. Goes (store_elements (store_code scope source depth element) width (size_of table element) count (leaf + width) at_next
+              (Then before (store_code scope source depth element leaf (offset + from)))) first changed) (omega size_is) stored_rest)
+      where
+        by_place : (mid changed : World) (here_bytes rest_bytes : Bytes) → Wrote mid changed (Outside (start + offset + (from + inner.size)) (count * inner.size))
+            → Agrees mid.memory (start + (offset + from)) inner.size here_bytes → Agrees changed.memory (start + offset) total rest_bytes
+            → (i n : ℕ) (p : Provenance) → i < total → (within : Bool) → in_range (range from inner.size) i ≡ within
+            → overwrite (range from inner.size) here_bytes rest_bytes i ≡ byte n p → changed.memory (start + offset + i) ≡ n
+        by_place mid changed here_bytes rest_bytes wrote agrees agrees_rest i n p below false within is =
+            agrees_rest i n p below (sym (overwrite-out (range from inner.size) here_bytes rest_bytes i within) ∙ is)
+        by_place mid changed here_bytes rest_bytes wrote agrees agrees_rest i n p below true within is =
+            let after : from ≤ i = grind_qf only within in
+            let ends : i < from + inner.size = grind_qf only within in
+            wrote.outside (start + offset + i) (inl (omega ends)) ∙ ap mid.memory (omega after)
+            ∙ agrees (i - from) n p (omega (after, ends)) (sym (overwrite-in (range from inner.size) here_bytes rest_bytes i within) ∙ is)
+
+    array_store : (depth ty element count : ℕ) → Stores depth → (own : Concrete) (layout : Layout) (leaf offset nans : ℕ) (v : Value) (bytes : Bytes) (world : World)
+        → element_of table ty ≡ some (element , count) → lays_array table ty element ≡ true → lays table depth element ≡ true
+        → concrete (context_of reading) (reading.name ty) ≡ some own → layout_of reading.declarations own ≡ some layout → layout.encode nans v ≡ some bytes
+        → leaf + count_of table ty ≤ length held → Holds table ty v (cut leaf (count_of table ty) held) → ((address : ℕ) → world.memory address < 256)
+        → (0 < layout.size → start + offset + layout.size ≤ world.size)
+        → (changed : World) × Wrote world changed (Outside (start + offset) layout.size) × Agrees changed.memory (start + offset) layout.size bytes
+          × Goes (store_code scope source (suc depth) ty leaf offset) world changed
+    array_store depth ty element count one own layout leaf offset nans v bytes world is covered element_lays at_own at_layout encoded room holds small bound =
+        by_value v (it.like.encodes nans v bytes encoded) holds
+      where
+        it : Elements reading element count own layout
+        it = elements_of reading table names ty element count own layout is at_own at_layout
+
+        size_is : it.inner.size ≡ size_of table element
+        size_is =
+            placed_size reading table names world small element it.inner (lays-known reading table names world small depth element element_lays)
+              (ap (λ found. bind found (layout_of reading.declarations)) it.at_element ∙ it.at_inner)
+
+        split : (covers_parts table ty && not (is_some (scalar_of table ty)) ≡ true) × (ltb 0 (count_of table element) ≡ true)
+        split = both (covers_parts table ty && not (is_some (scalar_of table ty))) (ltb 0 (count_of table element)) covered
+
+        total : count_of table ty ≡ count * count_of table element
+        total = (eqb-eq-true_iff _ _).0 (rw is at (both (covers_parts table ty) (not (is_some (scalar_of table ty))) split.0).0)
+
+        code_is : store_code scope source (suc depth) ty leaf offset
+            ≡ store_elements (store_code scope source depth element) (count_of table element) (size_of table element) count leaf (offset + 0) (Plain [])
+        code_is =
+            let some_leaf : eqb (count_of table element) 0 ≡ false = grind_qf only split.1 in
+            rw (is, some_leaf)
+              (ap (λ offset. store_elements (store_code scope source depth element) (count_of table element) (size_of table element) count leaf offset (Plain [])) omega)
+
+        Done : Type 0
+        Done =
+            (changed : World) × Wrote world changed (Outside (start + offset) layout.size) × Agrees changed.memory (start + offset) layout.size bytes
+            × Goes (store_code scope source (suc depth) ty leaf offset) world changed
+
+        by_value : (v : Value) → (aggregate_layout target own (array_shape it.inner count)).encode nans v ≡ some bytes → Holds table ty v (cut leaf (count_of table ty) held) → Done
+        by_value (aggregate own_ty variant vs) encoded (_ , _ , hold) =
+            by_same (same_type own_ty own) encoded (rw is at hold)
+          where
+            by_same : (same : Bool) → cond same (encode_variant target own (array_shape it.inner count) nans variant vs) none ≡ some bytes
+                → HoldElements table element count vs (cut leaf (count_of table ty) held) → Done
+            by_same false encoded hold = absurd (apart encoded)
+            by_same true encoded hold =
+                let (these, at_these, encoded) = bind-some (get_elem? [ elements it.inner 0 count ] variant) _ bytes encoded in
+                let (field_bytes, at_bytes, encoded) = bind-some (encode_fields nans these vs) _ bytes encoded in
+                let (_, is_bytes) = only_if-some (is_number variant (some 0)) field_bytes bytes encoded in
+                let at_bytes = ap (λ these. encode_fields nans these vs) (only-one (elements it.inner 0 count) these variant at_these) ∙ at_bytes ∙ ap some is_bytes in
+                let (changed, wrote, agrees, does) = elements_store depth one element it.kind it.inner element_lays it.at_element it.at_inner size_is count 0 leaf offset nans layout.size vs bytes
+                  (Plain []) world world at_bytes (omega (total, room)) (subst (λ size. HoldElements table element count vs (cut leaf size held)) total hold) (omega it.like.size) (λ stack. refl) small bound in
+                (changed, wrote-wider (Outside (start + offset + 0) (count * it.inner.size)) (Outside (start + offset) layout.size) world changed
+                    (λ address away. elim away [ inl below ↦ inl (omega below) | inr above ↦ inr (omega (above, it.like.size)) ]) wrote,
+                  agrees, subst (λ code. Goes code world changed) (sym code_is) does)
+        by_value unit is _ = absurd (apart is)
+        by_value _ is _ = absurd (apart is)
+
     pub stores_right : (depth : ℕ) → Stores depth
     stores_right zero ty own layout leaf offset nans v bytes world covered at_own at_layout encoded room holds small bound = absurd (false≢true covered)
     stores_right (suc depth) ty own layout leaf offset nans v bytes world covered at_own at_layout encoded room holds small bound =
-        let (known, covered) = both (is_some (get_elem? table ty) && not (is_some (element_of table ty))) _ covered in
-        let no_element = is_none (element_of table ty) (not_true _ (both (is_some (get_elem? table ty)) _ known).1) in
-        by_scalar (stores_right depth) no_element (scalar_of table ty) refl covered
+        by_element (stores_right depth) (element_of table ty) refl (both (is_some (get_elem? table ty)) _ covered).1
       where
         Done : Type 0
         Done =
@@ -736,3 +851,18 @@ mod _ (reading : Reading) (types : RefValue Types) (names : Names reading types.
                 let (here_lays, all_lay) = both (lays_variants table ty) _ covered in
                 aggregate_store depth ty one own layout (aggregate_of reading table names ty own layout no_element (lays-parts table ty here_lays).0 at_own at_layout) leaf offset nans v bytes
                   world no_element here_lays all_lay encoded room holds small bound
+
+        by_element : Stores depth → (found : Option (ℕ × ℕ)) → element_of table ty ≡ found
+            → elim found [
+              | some (element , _) ↦ lays_array table ty element && lays table depth element
+              | none ↦ elim (scalar_of table ty) [
+                | some it ↦ lays_scalar table ty it
+                | none ↦
+                    cond (eqb ty 0) (eqb (count_of table ty) 0 && eqb (length (variants_of table ty)) 0)
+                      (lays_variants table ty && all (λ (field : FieldAt). lays table depth field.ty) (all_fields (variants_of table ty)))
+              ]
+            ] ≡ true → Done
+        by_element one (some (element , count)) is covered =
+            let (here_lays, element_lays) = both (lays_array table ty element) (lays table depth element) covered in
+            array_store depth ty element count one own layout leaf offset nans v bytes world is here_lays element_lays at_own at_layout encoded room holds small bound
+        by_element one none is covered = by_scalar one is (scalar_of table ty) refl covered

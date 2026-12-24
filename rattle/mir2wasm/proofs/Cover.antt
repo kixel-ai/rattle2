@@ -7,6 +7,7 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌%◌, ◌^◌, ◌
 use Rattle.mir2wasm.crate.needs as needs
 from Rattle.mir2wasm.crate.proofs.Parts use only_variant
 from Rattle.mir2wasm.crate.proofs.Values use both
+from Rattle.mir2wasm.crate.proofs.Loads use whole
 from Rattle.mir2wasm.specs.Lower use element_of, fields_of, first_scalar, scalar_of, size_of
 use Rattle.mir2wasm.specs.Means as means
 from Rattle.mir2wasm.types use
@@ -85,11 +86,14 @@ cover-lays_variants-variants-preserved it =
       λ on_rest. apart (rw next.lower (rw fields_apart on_rest)),
       λ on_rest. inside (rw next.lower (all-append (λ field. leb (field.offset + size_of table field.ty) size) fields _ fields_inside on_rest)))
 
+pub cover-lays_whole-returns {𝓁} : needs.cover-lays_whole-returns-goal {𝓁}
+cover-lays_whole-returns it = rw (whole it.args.types.now.types it.args.ty) it.lays.ensures.value
+
 pub cover-lays-variants-preserved {𝓁} : needs.cover-lays-variants-preserved-goal {𝓁}
 cover-lays-variants-preserved it on_rest =
-    let next = rw it.in-Some.is at it.next.ensures.value in
+    let next = rw it.in-Some-next.is at it.next.ensures.value in
     let table = it.args.types.now.types in
-    let fields = it.in-Some.field-0.now in
+    let fields = it.in-Some-next.field-0.now in
     let laid : means.lays_fields table (it.args.depth - 1) fields ≡ true = rw it.deref.ensures.value at (it.lays_fields.ensures.value _ it.in_ok-lays_fields.is) in
     it.variants.invariant (rw next.lower (all-append (λ field. means.lays table (it.args.depth - 1) field.ty) fields _ laid on_rest))
 

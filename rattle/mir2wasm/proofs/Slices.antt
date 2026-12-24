@@ -4,7 +4,7 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 use Rattle.wasm.specs.Run as wasm
 from native.Bool use eqb
 from native.List use
-    drop, drop-drop, drop-take, drop_left, get_elem?, length, length-append, length-drop, length-take_of_le, set, take, take-append-drop, take-length,
+    drop, drop-drop, drop-take, drop_left, get_elem?, length, length-append, length-drop, length-take_of_le, set, take, take-add, take-append-drop, take-length,
     take-take, take_left, take_of_length-le
 from native.Nat use min-eq_left
 from std.Bool use cond, false, true
@@ -163,6 +163,18 @@ pub cut-cut : (list : List wasm.Value) (first count leaf size : ℕ) → leaf + 
 cut-cut list first count leaf size inside =
     ap (take size) (drop-take leaf count (drop first list) ∙ ap (take (count - leaf)) (drop-drop leaf first list))
     ∙ take-take size (count - leaf) (drop (first + leaf) list) ∙ ap (λ n. take n (drop (first + leaf) list)) (min-eq_left (omega inside))
+
+pub cut-add : (list : List wasm.Value) (first one other count : ℕ) → count ≡ one + other
+    → cut first count list ≡ cut first one list ++ cut (first + one) other list
+cut-add list first one other count is =
+    ap (λ count. cut first count list) is ∙ take-add one other (drop first list)
+    ∙ ap (λ rest. cut first one list ++ take other rest) (drop-drop one first list)
+
+-- Two ways to split a list at the same place.
+pub append-both : (a b rest others : List wasm.Value) → length a ≡ length b → a ++ rest ≡ b ++ others → (a ≡ b) × (rest ≡ others)
+append-both a b rest others same is =
+    (sym (take_left a rest) ∙ ap (λ size. take size (a ++ rest)) same ∙ ap (take (length b)) is ∙ take_left b others,
+      sym (drop_left a rest) ∙ ap (λ size. drop size (a ++ rest)) same ∙ ap (drop (length b)) is ∙ drop_left b others)
 
 pub cut-length : (list : List wasm.Value) (first count : ℕ) → first + count ≤ length list → length (cut first count list) ≡ count
 cut-length list first count inside = length-take_of_le count (drop first list) (omega (length-drop first list, inside))

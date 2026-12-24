@@ -3717,6 +3717,88 @@ fn "moq_session::edge::impl-Drop-for-Endpoint::drop"(_0: non_null) -> unit {
     return 0:unit
 }
 
+fn "moq_coding::Order::impl-Drop::drop"(_0: non_null) -> unit {
+    hint inline
+    term t0 = moq_coding::Order
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    _4 = variant_at *(_0: t0)
+    switch _4 {
+        0 => {
+            return 0:unit
+        }
+        1 => {
+            return 0:unit
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+}
+
+fn "moq_lite::ranges::Position::impl-Drop::drop"(_0: non_null) -> unit {
+    hint inline
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    return 0:unit
+}
+
+fn "moq_lite::ranges::Anchor::impl-Drop::drop"(_0: non_null) -> unit {
+    hint inline
+    term t0 = moq_lite::ranges::Anchor
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    _4 = variant_at *(_0: t0)
+    switch _4 {
+        0 => {
+            return 0:unit
+        }
+        1 => {
+            return 0:unit
+        }
+        2 => {
+            return 0:unit
+        }
+        3 => {
+            return 0:unit
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+}
+
+fn "moq_lite::ranges::Range::impl-Drop::drop"(_0: non_null) -> unit {
+    hint inline
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    return 0:unit
+}
+
 fn "moq_session::edge::impl-Endpoint::it_mut"(_0: non_null) -> t1 {
     term t0 = non_null
     term t1 = core::option::Option<t0>
@@ -48612,19 +48694,6 @@ fn "moq_lite::subscribe::impl-Message-a-for-Subscribe-a::decode_msg"(_0: non_nul
         }
     }
     return _2
-}
-
-fn "moq_lite::ranges::Range::impl-Drop::drop"(_0: non_null) -> unit {
-    hint inline
-    let _1: non_null
-    let _2: non_null
-    let _3: usize
-    let _4: u32
-    let _5: unit
-    let _6: raw_pointer
-    let _7: non_null
-    let _8: non_null
-    return 0:unit
 }
 
 impl "core::cmp::scalars::impl-Ord-for-u8" {

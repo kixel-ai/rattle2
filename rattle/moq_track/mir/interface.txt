@@ -210,9 +210,10 @@ public_type moq_track::edge::Step {
     doc A group starts.
     field "0" "u64" private
     variant "Finished" tuple
-    doc The group ends.
+    doc The group ends, and that was all of it.
     field "0" "u64" private
     variant "Cut" tuple
+    doc The group ends, but its publisher may have had more of it.
     field "0" "u64" private
     variant "Shed" tuple
     doc The group's frames up to here are gone.
@@ -383,9 +384,10 @@ public_fn "moq_track::edge::impl-Engine::finish" {
     result "bool"
 }
 public_fn "moq_track::edge::impl-Engine::cut" {
+    doc Ends a group that may have had more than what came.
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
-    parameter "Group" "moq_track::edge::Group"
+    parameter group "Group" "moq_track::edge::Group"
     result "bool"
 }
 public_fn "moq_track::edge::impl-Engine::abort" {
@@ -641,16 +643,18 @@ public_fn "moq_track::engine::impl-Engine::begin" {
     result "Option<Id>" "track_parts::table::Id"
 }
 public_fn "moq_track::engine::impl-Engine::expect" {
+    doc The track starts at this group, so a reader waits for it even if later ones come first.
     on "Engine" "moq_track::engine::Engine"
     receiver "&mut self" "moq_track::engine::Engine"
-    parameter "Id"
-    parameter "u64"
+    parameter track "Id" "track_parts::table::Id"
+    parameter first "u64"
 }
 public_fn "moq_track::engine::impl-Engine::passed" {
+    doc When a later group came, or `u64::MAX` if none did or the group is gone.
     on "Engine" "moq_track::engine::Engine"
     receiver "&self" "moq_track::engine::Engine"
-    parameter "Id"
-    parameter "u64"
+    parameter track "Id" "track_parts::table::Id"
+    parameter key "u64"
     result "u64"
 }
 public_fn "moq_track::engine::impl-Engine::now" {
@@ -682,9 +686,10 @@ public_fn "moq_track::engine::impl-Engine::finish" {
     result "bool"
 }
 public_fn "moq_track::engine::impl-Engine::cut" {
+    doc Ends a group that may have had more than what came. Its readers get all that did, and then `Step::Cut`.
     on "Engine" "moq_track::engine::Engine"
     receiver "&mut self" "moq_track::engine::Engine"
-    parameter "Id"
+    parameter id "Id" "track_parts::table::Id"
     result "bool"
 }
 public_fn "moq_track::engine::impl-Engine::abort" {
@@ -735,64 +740,84 @@ public_fn "moq_track::engine::impl-Engine::close" {
     result "Vec<u64>" "alloc::vec::Vec"
 }
 public_type moq_track::read::Step {
+    doc What a reader finds next.
     derive "Clone"
     derive "Copy"
     derive "PartialEq"
     derive "Eq"
     enum
     variant "Wait" tuple
+    doc Nothing yet. Its waker comes out of `pop_woken` once it is worth another call. Only parking makes a ticket.
     field "0" "Ticket" private
     variant "Chunk" named
+    doc Some bytes of a frame, which `bytes` gives until the engine's next command. `last` says that the frame ends.
     field "len" "u32" private
     field "last" "bool" private
     variant "Group" tuple
+    doc A group starts.
     field "0" "u64" private
     variant "Finished" tuple
+    doc The group ends, and that was all of it.
     field "0" "u64" private
     variant "Cut" tuple
+    doc The group ends, but its publisher may have had more of it.
     field "0" "u64" private
     variant "Shed" tuple
+    doc The group's frames up to here are gone.
     field "0" "u64" private
     variant "Dropped" tuple
+    doc The group is gone, or it took too long, so its rest is left out.
     field "0" "u64" private
     variant "Skipped" tuple
+    doc The groups up to this one won't come.
     field "0" "u64" private
     variant "End" unit
+    doc The track or the reader's range ends.
     send
     sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
 }
 public_fn "moq_track::read::impl-Engine::open_reader" {
+    doc Reads a track's groups from `start` on, or from its newest one, to before `end`. Once there is a later group, it
+    doc waits for `budget` ticks for each one.
     on "Engine" "moq_track::engine::Engine"
     receiver "&mut self" "moq_track::engine::Engine"
-    parameter "Id"
-    parameter "Option<u64>"
-    parameter "u64"
-    parameter "u64"
-    result "Option<Id>"
+    parameter track "Id" "track_parts::table::Id"
+    parameter start "Option<u64>"
+    parameter end "u64"
+    parameter budget "u64"
+    result "Option<Id>" "track_parts::table::Id"
 }
 public_fn "moq_track::read::impl-Engine::close_reader" {
+    doc Ends a reader. If it was parked, its waker comes out once more.
     on "Engine" "moq_track::engine::Engine"
     receiver "&mut self" "moq_track::engine::Engine"
-    parameter "Id"
+    parameter reader "Id" "track_parts::table::Id"
 }
 public_fn "moq_track::read::impl-Engine::poll" {
+    doc What the reader gets next. `End` too if there is no such reader. After `Wait`, `waker` comes out of `pop_woken`
+    doc when it has to be called again.
     on "Engine" "moq_track::engine::Engine"
     receiver "&mut self" "moq_track::engine::Engine"
-    parameter "Id"
-    parameter "u64"
+    parameter reader "Id" "track_parts::table::Id"
+    parameter waker "u64"
     result "Step" "moq_track::read::Step"
 }
 public_fn "moq_track::read::impl-Engine::bytes" {
+    doc The bytes of the chunk that `poll` gave last.
     on "Engine" "moq_track::engine::Engine"
     receiver "&self" "moq_track::engine::Engine"
-    parameter "Id"
+    parameter reader "Id" "track_parts::table::Id"
     result "Option<&[u8]>"
 }
 public_fn "moq_track::read::impl-Engine::record" {
+    doc Bills a reader for what it has on record elsewhere. False if there is no room for more.
     on "Engine" "moq_track::engine::Engine"
     receiver "&mut self" "moq_track::engine::Engine"
-    parameter "Id"
-    parameter "u64"
+    parameter reader "Id" "track_parts::table::Id"
+    parameter bytes "u64"
     result "bool"
 }
 public_fn moq_track::script::cache_trace {
@@ -827,6 +852,19 @@ public_type track_parts::ledger::Ledger {
     send
     sync
     drop "track_parts::ledger::Ledger::impl-Drop::drop"
+}
+public_type track_parts::owed::Ticket {
+    doc Says that somebody parked. Only what keeps an [`Owed`] makes one, so nobody can be told to wait without it.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "epoch" "u64" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
 }
 public_type track_parts::table::Id {
     doc One value, until it is taken out. No later value has the same id.

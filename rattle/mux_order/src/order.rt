@@ -125,7 +125,7 @@ impl Order {
 
     /// Nothing of a track is left to give out.
     pub fn is_spent(&self, track: usize) -> bool
-        ensures { result ≡ true → (who : _) (frames bytes : _) → specs.Left self.now track who frames bytes → (frames ≡ []) × (bytes ≡ []) }
+        ensures { result ≡ true → specs.Spent self.now track }
     {
         self.is_drained(track) && !self.is_queued(track)
     }
@@ -205,14 +205,18 @@ impl Order {
     }
 
     /// The number of a track in the file.
-    pub fn number(&self, track: usize) -> u32 {
+    pub fn number(&self, track: usize) -> Option<u32>
+        ensures { (it : ℕ) → result ≡ Some it → specs.Numbers self.now track it }
+    {
         match self.lanes.get(track) {
-            Some(lane) => lane.number(),
-            None => 0,
+            Some(lane) => Some(lane.number()),
+            None => None,
         }
     }
 
-    pub fn is_written(&self) -> bool {
+    pub fn is_written(&self) -> bool
+        ensures { result ≡ self.now.is_written }
+    {
         self.is_written
     }
 
@@ -247,7 +251,8 @@ impl Order {
 
     /// No other track comes.
     pub fn end(&mut self)
-        ensures { specs.Keeps self.old self.new }
+        ensures kept { specs.Keeps self.old self.new }
+        ensures written { self.new.is_written ≡ self.old.is_written }
     {
         if self.catalog == Catalog::Live {
             self.catalog = Catalog::Ended;
@@ -256,7 +261,8 @@ impl Order {
 
     /// Reads no more, and writes what was read if the init segment was written.
     pub fn stop(&mut self)
-        ensures { specs.Keeps self.old self.new }
+        ensures kept { specs.Keeps self.old self.new }
+        ensures written { self.new.is_written ≡ self.old.is_written }
     {
         self.catalog = Catalog::Stopped;
         let mut track = 0;
@@ -267,7 +273,8 @@ impl Order {
     }
 
     pub fn begin(&mut self) -> Result<(), Refusal>
-        ensures { (it : _) → result ≡ Ok it → specs.Keeps self.old self.new }
+        ensures kept { (it : _) → result ≡ Ok it → specs.Keeps self.old self.new }
+        ensures written { self.new.is_written ≡ self.old.is_written }
     {
         let share = if self.is_written { None } else { Some(self.share) };
         let mut track = 0;
@@ -290,6 +297,7 @@ impl Order {
     pub fn push(&mut self, track: usize, event: Event<'_>) -> Result<bool, Refusal>
         ensures taken { result ≡ Ok true → specs.Gets self.old track event self.new }
         ensures left { result ≡ Ok false → specs.Keeps self.old self.new }
+        ensures written { self.new.is_written ≡ self.old.is_written }
     {
         if track >= self.lanes.len() {
             return Err(Refusal::NoTrack);
@@ -421,6 +429,7 @@ impl Order {
         ensures init { result ≡ Ok (Some types.Init) → specs.Keeps self.old self.new }
         ensures done { result ≡ Ok (Some types.Done) → self.new.is_written ≡ false }
         ensures none { result ≡ Ok None → specs.Keeps self.old self.new × (self.new.is_written ≡ self.old.is_written) }
+        ensures written { self.old.is_written ≡ true → self.new.is_written ≡ true }
         ensures settled { result ≡ Ok None → self.new.is_written ≡ true → self.new.queued ≡ [] }
     {
         if self.is_written {
@@ -445,6 +454,7 @@ impl Order {
     /// What is next, once no fragment waits for the init segment that is written.
     pub fn choose(&mut self) -> Result<Step, Refusal>
         requires { self.old.is_written ≡ true → self.old.queued ≡ [] }
+        ensures written { self.new.is_written ≡ self.old.is_written }
         ensures fragment { (track : ℕ) (cut : _) → result ≡ Ok (types.Fragment track cut) → specs.Gives self.old track cut self.new }
         ensures again { result ≡ Ok types.Again → specs.Keeps self.old self.new }
         ensures init { result ≡ Ok types.Init → specs.Keeps self.old self.new }
@@ -473,6 +483,7 @@ impl Order {
     fn advance(&mut self, track: usize, is_ended: bool) -> Result<Step, Refusal>
         requires { track < length self.old.lanes }
         requires { self.old.is_written ≡ true → self.old.queued ≡ [] }
+        ensures written { self.new.is_written ≡ self.old.is_written }
         ensures fragment { (track : ℕ) (cut : _) → result ≡ Ok (types.Fragment track cut) → specs.Gives self.old track cut self.new }
         ensures again { result ≡ Ok types.Again → specs.Keeps self.old self.new }
         ensures step { (it : _) → result ≡ Ok it → (it ≡ types.Again) ⊎ ((track : ℕ) × (cut : _) × (it ≡ types.Fragment track cut)) }

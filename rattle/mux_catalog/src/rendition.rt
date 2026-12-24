@@ -42,7 +42,9 @@ pub struct Rendition {
 }
 
 impl Rendition {
-    pub fn is_video(&self) -> bool {
+    pub fn is_video(&self) -> bool
+        ensures { result ≡ specs.is_video self.now }
+    {
         self.codec < 5 || self.codec == 8
     }
 }
@@ -215,7 +217,9 @@ pub fn declared(id: u32, scale: u64, it: &Rendition) -> Result<Declared, Declare
 const BRANDS: &[u8] = b"isom\x00\x00\x02\x00isomiso6mp41";
 
 /// The init segment of a file with these tracks, or `None` if a box would be too large to say.
-pub fn segment(all: Vec<Declared>) -> Option<Vec<u8>> {
+pub fn segment(all: Vec<Declared>) -> Option<Vec<u8>>
+    ensures { (out : _) → result ≡ Some out → specs.IsSegment all out }
+{
     let mut brands = None;
     let mut tracks = Vec::with_capacity(all.len());
     'all: for it in all {

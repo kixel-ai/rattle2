@@ -3,8 +3,9 @@
 
 use crate::heads::{self, Rendition};
 use crate::writer::{frame, piece, refusal, time, Given, Piece, PASSES};
+use mux_catalog::entry::{self, Origin};
 use mux_catalog::rendition;
-use mux_catalog::tracks::{self, Act, Event, Origin, Refusal, Stage, Step, Tracks};
+use mux_catalog::tracks::{self, Act, Event, Refusal, Stage, Step, Tracks};
 use mux_order::order::INIT_SHARE;
 use mux_timing::timing::nanos;
 use std::collections::VecDeque;
@@ -166,7 +167,7 @@ fn derived(it: &Rendition) -> Option<Vec<u8>> {
 }
 
 /// What a subscription to this rendition knows at once.
-fn fresh(it: &Rendition) -> tracks::Learnt {
+fn fresh(it: &Rendition) -> entry::Learnt {
     let size = match (it.width, it.height) {
         (Some(width), Some(height)) if width != 0 && height != 0 => Some((width, height)),
         _ => None,
@@ -175,7 +176,7 @@ fn fresh(it: &Rendition) -> tracks::Learnt {
     let is_derived = derived.is_some();
     let record = if is_derived { derived } else { it.record.clone() };
     let is_ready = !(it.codec < 2) || record.is_some();
-    tracks::Learnt { record, size, is_ready, is_derived }
+    entry::Learnt { record, size, is_ready, is_derived }
 }
 
 impl Broadcast {
@@ -322,14 +323,14 @@ impl Broadcast {
         None
     }
 
-    fn learnt(&self, id: u64, it: Learnt) -> tracks::Learnt {
+    fn learnt(&self, id: u64, it: Learnt) -> entry::Learnt {
         for source in self.sources.iter() {
             if source.id == id {
                 let is_ready = !source.needs_record || it.record.is_some();
-                return tracks::Learnt { record: it.record, size: it.size, is_ready, is_derived: source.is_derived };
+                return entry::Learnt { record: it.record, size: it.size, is_ready, is_derived: source.is_derived };
             }
         }
-        tracks::Learnt { record: it.record, size: it.size, is_ready: true, is_derived: false }
+        entry::Learnt { record: it.record, size: it.size, is_ready: true, is_derived: false }
     }
 
     fn feed(&mut self, at: usize) -> Result<bool, u8> {

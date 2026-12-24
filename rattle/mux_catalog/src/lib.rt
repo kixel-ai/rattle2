@@ -4,5 +4,6 @@
 #![total]
 #![never_panics]
 
+pub mod entry;
 pub mod rendition;
 pub mod tracks;

@@ -81,6 +81,10 @@ Has lanes queued track who frames bytes =
 abbrev pub Left : Order → (track : ℕ) → Info → (frames bytes : List ℕ) → Type 0
 Left it = Has it.lanes it.queued
 
+-- What a file calls this track.
+abbrev pub Numbers : Order → (track number : ℕ) → Type 0
+Numbers it track number = (who : Info) (frames bytes : List ℕ) → Left it track who frames bytes → who.track ≡ number
+
 -- No track got a frame or gave one out.
 abbrev pub Keeps : (old new : Order) → Type 0
 Keeps old new = (track : ℕ) (who : Info) (frames bytes : List ℕ) → Left old track who frames bytes → Left new track who frames bytes
@@ -95,6 +99,10 @@ Survives old new =
 abbrev pub Others : (old : Order) → (gone : ℕ) → (new : Order) → Type 0
 Others old gone new =
     (track : ℕ) (who : Info) (frames bytes : List ℕ) → track ≢ gone → Left old track who frames bytes → Left new track who frames bytes
+
+-- Nothing of this track is left to give out.
+abbrev pub Spent : Order → (track : ℕ) → Type 0
+Spent it track = (who : Info) (frames bytes : List ℕ) → Left it track who frames bytes → (frames ≡ []) × (bytes ≡ [])
 
 -- No fragment of this track waits for the init segment.
 abbrev pub Unqueued : List Queued → (track : ℕ) → Type 0

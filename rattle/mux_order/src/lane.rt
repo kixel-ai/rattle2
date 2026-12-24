@@ -105,8 +105,10 @@ impl Lane {
     }
 
     /// The track's number in the file.
-    pub fn number(&self) -> u32 {
-        self.muxer.track
+    pub fn number(&self) -> u32
+        ensures { result ≡ (specs.track_of self.now.track.muxer).track }
+    {
+        self.track.number()
     }
 
     pub fn is_gone(&self) -> bool {

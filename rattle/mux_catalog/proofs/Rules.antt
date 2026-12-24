@@ -1,0 +1,202 @@
+-- What steps of the tracks add up to.
+from RattleGenerated.Prelude use ThisTarget
+mod Rules ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use [], drop, inl, inr, length, refl, take, true, ℕ, ◌+◌, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, same_or_not
+from Prim.Native.Nat use suc, zero
+from Rattle.mux_catalog.specs use Becomes, Chain, Comes, Follows, Goes, Numbered, Survives, Turns
+from Rattle.mux_catalog.types use entry-Entry as Entry, tracks-Tracks as Tracks
+from Rattle.mux_order.specs use Keeps, Left, Others, Spent
+from Rattle.mux_order.types use order-Order as Order
+from native.List use get_elem?, set
+from std.List use List
+from std.Option use some
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- What a track becomes
+
+pub stays : (it : Entry) → Becomes it it
+stays it = ([], refl)
+
+chains : (one two : List Entry) (a b c : Entry) → Chain one a b → Chain two b c → Chain (one ++ two) a c
+chains [] two a b c first second = subst (λ it. Chain two it c) first second
+chains (mid ∷ one) two a b c first second = (first.0, chains one two mid b c first.1 second)
+
+number_of : (steps : List Entry) (a b : Entry) → Chain steps a b → b.number ≡ a.number
+number_of [] a b steps_ = ap (λ (it : Entry). it.number) steps_
+number_of (mid ∷ rest) a b steps_ = number_of rest mid b steps_.1 ∙ steps_.0.0
+
+pub comes_on : (old mid : List Entry) (next later : ℕ) (it : Entry) → next ≤ later
+    → ((at : ℕ) (it : Entry) → get_elem? mid at ≡ some it → Comes old next it) → Comes mid later it → Comes old next it
+comes_on old mid next later it less before comes = elim comes [
+    inl new_ ↦ inl omega
+    | inr from ↦ elim (before from.0 from.1 from.2) [
+        inl new_ ↦
+          let same = number_of from.3.0 from.1 it from.3.1 in
+          inl (subst (λ n. next ≤ n) (sym same) new_)
+        | inr first ↦ inr (first.0, first.1, first.2, (first.3.0 ++ from.3.0, chains first.3.0 from.3.0 first.1 from.1 it first.3.1 from.3.1))
+      ]
+  ]
+
+-- ---- What the tracks do
+
+pub survives_same : (it : Order) → Survives it it
+survives_same it track who frames bytes left = inl left
+
+pub kept : (old new : Order) → Keeps old new → Survives old new
+kept old new keeps track who frames bytes left = inl (keeps track who frames bytes left)
+
+pub survives_on : (a b c : Order) → Survives a b → Survives b c → Survives a c
+survives_on a b c first second track who frames bytes left = elim (first track who frames bytes left) [
+    inl still ↦ second track who frames bytes still
+    | inr none_ ↦ inr none_
+  ]
+
+pub follows_on : (a b c : Tracks) → Follows a b → Follows b c → Follows a c
+follows_on a b c first second =
+    (omega,
+     (λ at it is. comes_on a.entries b.entries a.next_number b.next_number it first.0 first.1 (second.1 at it is)),
+     (λ limit is. second.2 limit (first.2 limit is)),
+     second.3 ∙ first.3,
+     (λ is.
+       let one = first.4 is in
+       let two = second.4 one.0 in
+       (two.0, λ early. two.1 (first.3 ∙ early) ∙ one.1 early)))
+
+pub goes_on : (a b c : Tracks) → Goes a b → Goes b c → Goes a c
+goes_on a b c first second =
+    (follows_on a b c first.0 second.0,
+     λ is. survives_on a.order b.order c.order (first.1 is) (second.1 (first.0.4 is).0))
+
+-- The tracks but for their entries.
+abbrev pub Steady : (old new : Tracks) → Type 0
+Steady old new =
+    (new.next_number ≡ old.next_number) × (new.deadline ≡ old.deadline) × (new.takes_late ≡ old.takes_late)
+    × (new.order.is_written ≡ old.order.is_written) × (old.order.is_written ≡ true → Survives old.order new.order)
+
+-- Only one of them turned, if any.
+abbrev pub Changes : (old new : List Entry) → Type 0
+Changes old new = (new ≡ old) ⊎ ((at : ℕ) × (a b : Entry) × (get_elem? old at ≡ some a) × (new ≡ set old at b) × Turns a b)
+
+pub steady_goes : (old new : Tracks) → Changes old.entries new.entries → Steady old new → Goes old new
+steady_goes old new changes steady =
+    ((subst (λ n. old.next_number ≤ n) (sym steady.0) omega,
+      (λ at it is. elim changes [
+          inl same ↦ inr (at, it, sym (ap (λ l. get_elem? l at) same) ∙ is, stays it)
+          | inr one ↦ elim (at_set old.entries one.0 at one.2 (sym (ap (λ l. get_elem? l at) one.4) ∙ is)) [
+              inl here ↦ inr (one.0, one.1, one.3, ([ it ], (subst (λ e. Turns one.1 e) (sym here.1) one.5, refl)))
+              | inr other ↦ inr (at, it, other.1, stays it)
+            ]
+        ]),
+      (λ limit is. steady.1 ∙ is),
+      steady.2,
+      (λ is. (steady.3 ∙ is, λ _. steady.0))),
+     steady.4)
+
+-- The two ways to say what is after a place.
+pub without : (old new : List Entry) (gone : ℕ) → new ≡ take gone old ++ drop (gone + 1) old → new ≡ take gone old ++ drop (suc gone) old
+without old new gone is =
+    let same : gone + 1 ≡ suc gone = omega in
+    subst (λ n. new ≡ take gone old ++ drop n old) same is
+
+at_pushed : (all : List Entry) (last : Entry) (at : ℕ) {it : Entry} → get_elem? (all ++ [ last ]) at ≡ some it
+    → (get_elem? all at ≡ some it) ⊎ ((at ≡ length all) × (it ≡ last))
+at_pushed [] last at is = inr (grind (at_bound [ last ] at is), grind_qf only (is, at_bound [ last ] at is))
+at_pushed (first ∷ all) last zero is = inl is
+at_pushed (first ∷ all) last (suc at) is = elim (at_pushed all last at is) [ inl there_ ↦ inl there_ | inr end ↦ inr (ap suc end.0, end.1) ]
+
+at_removed : (all : List Entry) (gone at : ℕ) {it : Entry} → get_elem? (take gone all ++ drop (suc gone) all) at ≡ some it
+    → (from : ℕ) × (get_elem? all from ≡ some it) × (((at < gone) × (from ≡ at)) ⊎ ((gone ≤ at) × (from ≡ suc at)))
+at_removed [] gone at is = absurd (grind (is))
+at_removed (first ∷ all) zero at is = (suc at, is, inr (omega, refl))
+at_removed (first ∷ all) (suc gone) zero is = (zero, is, inl (omega, refl))
+at_removed (first ∷ all) (suc gone) (suc at) is =
+    let rest = at_removed all gone at is in
+    (suc rest.0, rest.1, elim rest.2 [ inl before ↦ inl (omega, ap suc before.1) | inr after ↦ inr (omega, ap suc after.1) ])
+
+pub added_goes : (old new : Tracks) (last : Entry) → new.entries ≡ old.entries ++ [ last ] → last.number ≡ old.next_number
+    → new.next_number ≡ old.next_number + 1 → new.deadline ≡ old.deadline → new.takes_late ≡ old.takes_late
+    → new.order.is_written ≡ old.order.is_written → (old.order.is_written ≡ true → old.takes_late ≡ true) → Survives old.order new.order
+    → Goes old new
+added_goes old new last entries number next deadline late written allowed survives =
+    ((omega,
+      (λ at it is. elim (at_pushed old.entries last at (sym (ap (λ l. get_elem? l at) entries) ∙ is)) [
+          inl there_ ↦ inr (at, it, there_, stays it)
+          | inr end ↦ inl (subst (λ n. old.next_number ≤ n) (sym (ap (λ (e : Entry). e.number) end.1 ∙ number)) omega)
+        ]),
+      (λ limit is. deadline ∙ is),
+      late,
+      (λ is. (written ∙ is, λ early. absurd (grind_qf only (early, allowed is))))),
+     λ _. survives)
+
+pub added_numbered : (old : List Entry) (last : Entry) (next : ℕ) → last.number ≡ next → Numbered old next → Numbered (old ++ [ last ]) (next + 1)
+added_numbered old last next number numbered =
+    ((λ at it is. elim (at_pushed old last at is) [
+          inl there_ ↦ (let less = numbered.0 at it there_ in omega)
+          | inr end ↦ subst (λ n. n < next + 1) (sym (ap (λ (e : Entry). e.number) end.1 ∙ number)) omega
+        ]),
+     (λ one other a b is_a is_b same. elim (at_pushed old last one is_a) [
+          inl here ↦ elim (at_pushed old last other is_b) [
+            inl there_ ↦ numbered.1 one other a b here there_ same
+            | inr end ↦ absurd (let less = numbered.0 one a here in let is = ap (λ (e : Entry). e.number) end.1 ∙ number in omega)
+          ]
+          | inr here ↦ elim (at_pushed old last other is_b) [
+            inl there_ ↦ absurd (let less = numbered.0 other b there_ in let is = ap (λ (e : Entry). e.number) here.1 ∙ number in omega)
+            | inr end ↦ here.0 ∙ sym end.0
+          ]
+        ]))
+
+pub removed_goes : (old new : Tracks) (gone : ℕ) → new.entries ≡ take gone old.entries ++ drop (suc gone) old.entries → Steady old new → Goes old new
+removed_goes old new gone entries steady =
+    ((subst (λ n. old.next_number ≤ n) (sym steady.0) omega,
+      (λ at it is.
+        let from = at_removed old.entries gone at (sym (ap (λ l. get_elem? l at) entries) ∙ is) in
+        inr (from.0, it, from.1, stays it)),
+      (λ limit is. steady.1 ∙ is),
+      steady.2,
+      (λ is. (steady.3 ∙ is, λ _. steady.0))),
+     steady.4)
+
+pub removed_numbered : (old : List Entry) (gone next : ℕ) → Numbered old next → Numbered (take gone old ++ drop (suc gone) old) next
+removed_numbered old gone next numbered =
+    ((λ at it is. let from = at_removed old gone at is in numbered.0 from.0 it from.1),
+     (λ one other a b is_a is_b same.
+       let first = at_removed old gone one is_a in
+       let second = at_removed old gone other is_b in
+       let here = numbered.1 first.0 second.0 a b first.1 second.1 same in
+       elim first.2 [
+         inl low ↦ elim second.2 [ inl too ↦ omega | inr high ↦ omega ]
+         | inr high ↦ elim second.2 [ inl low ↦ omega | inr too ↦ omega ]
+       ]))
+
+pub others_survive : (old new : Order) (gone : ℕ) → Others old gone new → Spent old gone → Survives old new
+others_survive old new gone others spent track who frames bytes left = elim (same_or_not track gone) [
+    inl here ↦ inr (spent who frames bytes (subst (λ n. Left old n who frames bytes) here left))
+    | inr other ↦ inl (others track who frames bytes other left)
+  ]
+
+pub same_goes : (it : Tracks) → Goes it it
+same_goes it = steady_goes it it (inl refl) (refl, refl, refl, refl, λ _. survives_same it.order)
+
+-- ---- Numbers
+
+pub still_numbered : (old new : List Entry) (next : ℕ) → Changes old new → Numbered old next → Numbered new next
+still_numbered old new next changes numbered = elim changes [
+    inl same ↦ subst (λ l. Numbered l next) (sym same) numbered
+    | inr one ↦ subst (λ l. Numbered l next) (sym one.4)
+      ((λ at it is. elim (at_set old one.0 at one.2 is) [
+            inl here ↦ subst (λ n. n < next) (sym (ap (λ (e : Entry). e.number) here.1 ∙ one.5.0)) (numbered.0 one.0 one.1 one.3)
+            | inr other ↦ numbered.0 at it other.1
+          ]),
+       (λ first other a b is_a is_b same. elim (at_set old one.0 first one.2 is_a) [
+            inl here ↦ elim (at_set old one.0 other one.2 is_b) [
+              inl there_ ↦ here.0 ∙ sym there_.0
+              | inr there_ ↦ here.0 ∙ numbered.1 one.0 other one.1 b one.3 there_.1 (sym one.5.0 ∙ sym (ap (λ (e : Entry). e.number) here.1) ∙ same)
+            ]
+            | inr here ↦ elim (at_set old one.0 other one.2 is_b) [
+              inl there_ ↦ numbered.1 first one.0 a one.1 here.1 one.3 (same ∙ ap (λ (e : Entry). e.number) there_.1 ∙ one.5.0) ∙ sym there_.0
+              | inr there_ ↦ numbered.1 first other a b here.1 there_.1 same
+            ]
+          ]))
+  ]

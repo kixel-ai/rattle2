@@ -1,0 +1,128 @@
+-- Which number each track has, and what goes on under it.
+from Prim.Native.Nat use ◌<◌, ◌≤◌, ℕ
+from Rattle.mux_catalog.types use
+    entry-Phase as Phase, entry-State as State, tracks-Event as Event, rendition-Declared as Declared, rendition-Rendition as Rendition, entry-Entry as Entry,
+    tracks-Tracks as Tracks
+use Rattle.mux_init.specs as init
+from Rattle.mux_init.types use boxes-Track as Track
+from Rattle.mux_cut.types use export-Cut as Cut
+pub from Rattle.mux_order.specs use Numbers, Spent, Survives
+from Rattle.mux_order.specs use Gets, Gives, Keeps, Over, event_bytes
+from Rattle.mux_order.types use lane-Event as LaneEvent, order-Order as Order
+pub from native.List use get_elem?
+from RattleGenerated.Prelude use Bool, eqb, false, ltb, true, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, some
+from std.Path use ◌≡◌
+
+abbrev pub is_video : Rendition → Bool
+is_video it = ltb it.codec 5 || eqb it.codec 8
+
+-- ---- Numbers
+
+-- Each track has its own number, and the next one is past them all.
+abbrev pub Numbered : List Entry → (next : ℕ) → Type 0
+Numbered all next =
+    ((at : ℕ) (it : Entry) → get_elem? all at ≡ some it → it.number < next)
+    × ((one other : ℕ) (a b : Entry) → get_elem? all one ≡ some a → get_elem? all other ≡ some b → a.number ≡ b.number → one ≡ other)
+
+-- ---- What goes on as what
+
+-- It failed, or its rendition left the catalog.
+abbrev pub IsFree : Phase → Type 0
+IsFree (Phase.Subscribed it) = it.state ≡ State.Lost
+IsFree (Phase.Departed _) = Unit {0}
+IsFree Phase.Stopped = ⊥
+
+-- A track keeps its number, its place in the order and its kind. It only goes on by another name if it failed or left.
+abbrev pub Turns : (old new : Entry) → Type 0
+Turns old new = (new.number ≡ old.number) × (new.lane ≡ old.lane) × (is_video new.config ≡ is_video old.config) × ((new.name ≡ old.name) ⊎ IsFree old.phase)
+
+abbrev pub Chain : List Entry → (old new : Entry) → Type 0
+Chain [] old new = new ≡ old
+Chain (mid ∷ rest) old new = Turns old mid × Chain rest mid new
+
+abbrev pub Becomes : (old new : Entry) → Type 0
+Becomes old new = (steps : List Entry) × Chain steps old new
+
+-- This track was one of them, or it has a new number.
+abbrev pub Comes : List Entry → (next : ℕ) → Entry → Type 0
+Comes all next it = (next ≤ it.number) ⊎ ((at : ℕ) × (old : Entry) × (get_elem? all at ≡ some old) × Becomes old it)
+
+-- What each step does to the tracks. The time limit never moves once it's set. After the init segment there is no new number, unless
+-- the caller takes late tracks.
+abbrev pub Follows : (old new : Tracks) → Type 0
+Follows old new =
+    (old.next_number ≤ new.next_number)
+    × ((at : ℕ) (it : Entry) → get_elem? new.entries at ≡ some it → Comes old.entries old.next_number it)
+    × ((limit : ℕ) → old.deadline ≡ some limit → new.deadline ≡ some limit)
+    × (new.takes_late ≡ old.takes_late)
+    × (old.order.is_written ≡ true → (new.order.is_written ≡ true) × (old.takes_late ≡ false → new.next_number ≡ old.next_number))
+
+-- No frame came or was written, and after the init segment none is lost.
+abbrev pub Goes : (old new : Tracks) → Type 0
+Goes old new = Follows old new × (old.order.is_written ≡ true → Survives old.order new.order)
+
+abbrev pub bytes_of : Event → List ℕ
+bytes_of (Event.Frame _ bytes _ _) = bytes.now
+bytes_of _ = []
+
+-- The track at this place got what the event has, and no other one got anything. Or nothing described the track yet, and the frame
+-- isn't written.
+abbrev pub Pushes : (old : Tracks) → (at : ℕ) → Event → (new : Tracks) → Type 0
+Pushes old at event new =
+    (it : Entry) × (get_elem? old.entries at ≡ some it)
+    × (((own : LaneEvent) × (event_bytes own ≡ bytes_of event) × Gets old.order it.lane own new.order) ⊎ Keeps old.order new.order)
+
+-- This fragment has the number of a track that is there, and that track's first frames. No other frame is gone.
+abbrev pub Writes : (old : Tracks) → (number : ℕ) → Cut → (new : Tracks) → Type 0
+Writes old number cut new =
+    (lane : ℕ) × Numbers new.order lane number
+    × ((at : ℕ) × (it : Entry) × (get_elem? new.entries at ≡ some it) × (it.number ≡ number))
+    × (mid : Order) × (old.order.is_written ≡ true → Survives old.order mid) × Gives mid lane cut new.order
+
+-- Every frame was written.
+abbrev pub Ends : (old : Tracks) → Type 0
+Ends old = (mid : Order) × (old.order.is_written ≡ true → Survives old.order mid) × Over mid
+
+-- Nothing of this track is left to write.
+abbrev pub IsDone : Tracks → (at : ℕ) → Type 0
+IsDone it at = (entry : Entry) → get_elem? it.entries at ≡ some entry → Spent it.order entry.lane
+
+-- It can go on by this name.
+abbrev pub Takes : Tracks → (at : ℕ) → (name : List ℕ) → Type 0
+Takes it at name = (entry : Entry) → get_elem? it.entries at ≡ some entry → (name ≡ entry.name) ⊎ IsFree entry.phase
+
+-- ---- The init segment
+
+abbrev pub tracks_of : List Declared → List Track
+tracks_of [] = []
+tracks_of (it ∷ rest) = it.track ∷ tracks_of rest
+
+-- One of them has this number.
+abbrev pub Listed : List Declared → (number : ℕ) → Type 0
+Listed all number = (place : ℕ) × (own : Declared) × (get_elem? all place ≡ some own) × (own.track.id ≡ number)
+
+abbrev pub From : List Entry → Declared → Type 0
+From entries own = (at : ℕ) × (it : Entry) × (get_elem? entries at ≡ some it) × (own.track.id ≡ it.number)
+
+-- The first tracks were added, if they are of this kind.
+abbrev pub Adds : List Entry → (kind : Bool) → (end : ℕ) → (old new : List Declared) → Type 0
+Adds entries kind end old new =
+    ((number : ℕ) → Listed old number → Listed new number)
+    × ((at : ℕ) (it : Entry) → at < end → get_elem? entries at ≡ some it → is_video it.config ≡ kind → Listed new it.number)
+    × ((place : ℕ) (own : Declared) → get_elem? new place ≡ some own → From entries own ⊎ ((at : ℕ) × (get_elem? old at ≡ some own)))
+
+-- These are the tracks that have an entry, and no others.
+abbrev pub Lists : List Entry → List Declared → Type 0
+Lists entries all =
+    ((at : ℕ) (it : Entry) → get_elem? entries at ≡ some it → Listed all it.number)
+    × ((place : ℕ) (own : Declared) → get_elem? all place ≡ some own → From entries own)
+
+abbrev pub IsSegment : List Declared → (out : List ℕ) → Type 0
+IsSegment all out = (brands : List ℕ) × (out ≡ init.init brands (tracks_of all))
+
+-- An init segment that declares just the numbers of these tracks.
+abbrev pub Declares : List Entry → (out : List ℕ) → Type 0
+Declares entries out = (all : List Declared) × Lists entries all × IsSegment all out

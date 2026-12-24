@@ -3,6 +3,7 @@
 use kio::clock::Instant;
 
 /// A connection that another one replaced. Its peer was told, and moves what it reads.
+#[derive(Drop)]
 pub struct Leg<L> {
     pub id: u64,
     pub link: L,
@@ -11,6 +12,7 @@ pub struct Leg<L> {
 }
 
 /// All that still leave.
+#[derive(Drop)]
 pub struct Leaving<L> {
     legs: Vec<Leg<L>>,
 }

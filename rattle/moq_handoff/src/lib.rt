@@ -1,7 +1,7 @@
 //! How a relay hands its listening sockets to the one that replaces it: what moq-relay's `handoff.rs` decides.
 //!
 //! The Unix socket between the two, its JSON, and the descriptors that ride on it stay in Rust. Here `S` is whatever stands for
-//! a socket. No `S` can be dropped or copied here, so the compiler already refuses code that loses one.
+//! a socket. Nothing here knows that an `S` can be dropped or copied, so the compiler already refuses code that loses one.
 
 #![total]
 #![targets("x86_64-linux")]

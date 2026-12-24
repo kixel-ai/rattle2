@@ -50,12 +50,14 @@ pub struct Entry {
 }
 
 /// A listener with its sockets.
+#[derive(Clone, Drop)]
 pub struct Held<S> {
     pub entry: Entry,
     pub sockets: Vec<S>,
 }
 
 /// Sockets on their way from the old relay.
+#[derive(Clone, Drop)]
 pub struct Arriving<S> {
     entries: Vec<Entry>,
     /// Whether one more follows, to run a link between the two relays over. It may not come.
@@ -64,12 +66,14 @@ pub struct Arriving<S> {
 }
 
 /// What a new relay got. It can confirm that it took over only once it has one, so never before all sockets are there.
+#[derive(Clone, Drop)]
 pub struct Taker<S> {
     held: Vec<Held<S>>,
     link: Option<S>,
 }
 
 /// What a listener starts from.
+#[derive(Clone, Drop)]
 pub enum Claim<S> {
     /// The old relay's sockets.
     Adopt(Held<S>),

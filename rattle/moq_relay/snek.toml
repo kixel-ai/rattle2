@@ -1,0 +1,40 @@
+deps = ["kio", "rangemap", "moq_drain", "moq_handoff", "moq_rotate"]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# What safe Rust can call.
+exports = [
+  "moq_relay::drain",
+  "moq_relay::giver",
+  "moq_relay::taker",
+  "moq_relay::link",
+  "moq_relay::drain_cases",
+  "moq_relay::giver_cases",
+  "moq_relay::taker_cases",
+  "moq_relay::link_cases",
+  "moq_relay::impl-Answer::bytes",
+  "moq_relay::export::impl-New::arrive",
+  "moq_relay::export::impl-New::copy",
+  "moq_relay::export::impl-New::exit",
+  "moq_relay::export::impl-New::finish",
+  "moq_relay::export::impl-New::held",
+  "moq_relay::export::impl-New::new",
+  "moq_relay::export::impl-Old::accepts",
+  "moq_relay::export::impl-Old::alone",
+  "moq_relay::export::impl-Old::answered",
+  "moq_relay::export::impl-Old::batch",
+  "moq_relay::export::impl-Old::connected",
+  "moq_relay::export::impl-Old::copy",
+  "moq_relay::export::impl-Old::exit",
+  "moq_relay::export::impl-Old::gone",
+  "moq_relay::export::impl-Old::new",
+  "moq_relay::export::impl-Old::successor",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = [
+  "moq_relay::drain_cases",
+  "moq_relay::giver_cases",
+  "moq_relay::taker_cases",
+  "moq_relay::link_cases",
+]

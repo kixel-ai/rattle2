@@ -8,12 +8,14 @@ use crate::backoff::Backoff;
 use crate::leaving::{Leaving, Leg, earlier};
 
 /// A connection, by the number that `dialed` gave it.
+#[derive(Drop)]
 pub struct Dialed<L> {
     pub id: u64,
     pub link: L,
 }
 
 /// How far the newest token has come.
+#[derive(Drop)]
 pub enum Renewal<L> {
     /// The live connection has it.
     Settled,
@@ -38,6 +40,7 @@ pub enum Act {
 }
 
 /// A link that serves on one connection while the next one is set up.
+#[derive(Drop)]
 pub struct Rotation<L> {
     live: Dialed<L>,
     renewal: Renewal<L>,
@@ -48,6 +51,7 @@ pub struct Rotation<L> {
 }
 
 /// What is left of a link whose live connection ended.
+#[derive(Drop)]
 pub enum Lost<L> {
     /// The one that was being set up carries on.
     Carries(Rotation<L>, L),
@@ -85,6 +89,13 @@ impl<L> Rotation<L> {
         ensures { result.now ≡ self.now.leaving }
     {
         &self.leaving
+    }
+
+    /// The number that `dialed` gives next.
+    pub fn next_id(&self) -> u64
+        ensures { result ≡ self.now.next }
+    {
+        self.next
     }
 
     /// The token changed. `asks` says whether the live connection can take one. A replacement that is being set up has the old

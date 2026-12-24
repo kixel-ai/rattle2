@@ -34,6 +34,7 @@ pub enum Act {
 }
 
 /// A relay's listening sockets, and who else has them.
+#[derive(Clone, Drop)]
 pub struct Giver<S> {
     sockets: Vec<S>,
     successor: Successor,

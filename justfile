@@ -181,7 +181,7 @@ relay-process *args:
     parity/relay/fetch.sh
     cd .tmp/relay/moq && nix develop --command quest gate {{ justfile_directory() }}/parity/relay/process.sh {{ args }}
 
-# Prove rattle/native_ffi, which calls rustls, rind and UDP in C, with the pinned Rattle. Compare its axioms with the committed ones, and run it.
+# Prove rattle/native_ffi, which calls rustls, rind and UDP in C, given just the committed axioms, as `just ci` does too. Then run it.
 native-ffi: toolchain
     quest gate rattle/native_ffi.sh
 

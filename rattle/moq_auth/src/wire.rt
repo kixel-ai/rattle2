@@ -12,6 +12,20 @@ use crate::error::shown;
 use crate::grant::Link;
 use crate::path;
 
+/// The most prefixes that one list of a token, a scope or a grant may name, as it is written. Rooting a list copies the
+/// root into each of them, so this bounds that.
+pub const MAX_PREFIXES: usize = 1024;
+
+/// Refuses a list of more prefixes than that.
+pub fn bounded(count: usize) -> Result<(), String>
+    ensures { (done : _) → result ≡ Ok done → count ≤ 1024 }
+{
+    if count > MAX_PREFIXES {
+        return Err(format!("more than {MAX_PREFIXES} prefixes"));
+    }
+    Ok(())
+}
+
 /// The grants of a token or scope: `put` and `get` are what a release before 0.22 wrote.
 #[derive(Default, Drop)]
 pub struct Grants {
@@ -47,7 +61,9 @@ impl Grants {
 /// A legacy prefix had its slashes trimmed and collapsed, as a broadcast path does.
 fn legacy(texts: Option<Vec<String>>) -> Result<Access, String> {
     let mut prefixes = Vec::new();
-    for text in &texts.unwrap_or_default() {
+    let texts = texts.unwrap_or_default();
+    bounded(texts.len())?;
+    for text in &texts {
         match Prefix::parse(&path::normalize(text)) {
             Ok(prefix) => prefixes.push(prefix),
             Err(error) => return Err(format!("legacy prefix {text:?}: {}", shown(&error))),

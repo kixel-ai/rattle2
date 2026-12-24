@@ -24,7 +24,6 @@ exports = [
   "kodecs_rtmp_wire::chunk::impl-Message::stream",
   "kodecs_rtmp_wire::chunk::impl-Message::data",
   "kodecs_rtmp_wire::serializer::impl-Outgoing-a::new",
-  "kodecs_rtmp_wire::serializer::impl-Options::new",
   "kodecs_rtmp_wire::serializer::impl-Encoder::new",
   "kodecs_rtmp_wire::serializer::impl-Encoder::set_max_chunk",
   "kodecs_rtmp_wire::serializer::impl-Encoder::encode",
@@ -60,9 +59,9 @@ answers = "kodecs.txt"
 count = 100000
 
 [oracle.files."kodecs.parsers"]
-"kodecs-rtmp/src/amf0/deserialization.rs" = "e8f32ad81c40c89053f1cd6078b2ca79d764b1fb"
+"kodecs-rtmp/src/amf0/deserialization.rs" = "ed95d57c055ea45d678716332084d68dd13acfca"
 "kodecs-rtmp/src/amf0/serialization.rs" = "1bc62d624d14f2ab3b3eebcd62a9a15fade35ac6"
-"kodecs-rtmp/src/chunk_io/chunk_header.rs" = "c344229c1dd4b1dea33939d3727a7953f2bdc683"
-"kodecs-rtmp/src/chunk_io/deserializer.rs" = "ba6cbb115e01185a00b627f0cea96a37d1a540ee"
-"kodecs-rtmp/src/chunk_io/serializer.rs" = "33df91d43e4492197ce28c085121baf6689bdf5d"
-"kodecs-rtmp/src/handshake/mod.rs" = "364a1baef73067f522c1e1cb4be8892720bd0a1f"
+"kodecs-rtmp/src/chunk_io/chunk_header.rs" = "235e4f9384b305dc7ff680d53efa61a1b649c917"
+"kodecs-rtmp/src/chunk_io/deserializer.rs" = "848ba7a0b5b6fdb81870a06fa6ccf5e305887ddc"
+"kodecs-rtmp/src/chunk_io/serializer.rs" = "b4e0a705755c6fba310ad3e3d43899fa59df1060"
+"kodecs-rtmp/src/handshake/mod.rs" = "320228fe0684f325a04bbf1e91c1f346ce4a8a27"

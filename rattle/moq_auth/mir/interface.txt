@@ -248,7 +248,7 @@ public_type moq_auth::decide::Code {
     variant "GrantExpired" unit
     doc The grant has already expired.
     variant "InvalidGrant" unit
-    doc The grant has a root or a mount that isn't spelled as a path must be.
+    doc The grant has a root or a mount that isn't spelled as a path must be, or more than 1,024 prefixes for one role.
     variant "InvalidLabel" unit
     doc A stats label isn't spelled as a path must be.
     variant "InvalidTier" unit
@@ -265,6 +265,8 @@ public_type moq_auth::decide::Code {
     doc A bitrate is zero or past 2^53 - 1.
     variant "Conflict" unit
     doc Two fields contradict each other, or are of different releases.
+    variant "TooManyPrefixes" unit
+    doc A list names more than 1,024 prefixes.
     send
     sync
     implements "Clone"
@@ -945,6 +947,7 @@ public_fn "moq_auth::grant::impl-Grant::validate" {
     result "Result<(), Error>" "moq_auth::error::Error"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn moq_auth::leaf::asked {
     doc Which of two grants is asked for a role, by numbers that stand for them.
@@ -1392,6 +1395,8 @@ public_type moq_auth::refusal::Reason {
     doc The credential has expired.
     variant "Malformed" unit
     doc The request could not be read.
+    variant "Limit" unit
+    doc The credential or address has as many sessions as it may, so a later attempt may be admitted.
     variant "Refused" unit
     doc Anything else, a reason this reader does not know included.
     send
@@ -1546,6 +1551,13 @@ public_fn "moq_auth::token_id::impl-TokenId::as_str" {
     clause "ensures"
 }
 public_impl moq_auth::token_id "fmt::Display" for "TokenIdError"
+public_fn moq_auth::wire::bounded {
+    doc Refuses a list of more prefixes than that.
+    total
+    parameter count "usize"
+    result "Result<(), String>" "std::string::String"
+    clause "ensures"
+}
 public_type moq_auth::wire::Grants {
     doc The grants of a token or scope: `put` and `get` are what a release before 0.22 wrote.
     derive "Default"

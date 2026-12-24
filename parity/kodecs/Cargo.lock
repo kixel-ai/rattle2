@@ -154,14 +154,14 @@ dependencies = [
 
 [[package]]
 name = "kodecs-h264"
-version = "0.5.3"
+version = "0.6.1"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "kodecs-h265"
-version = "0.4.1"
+version = "0.4.3"
 dependencies = [
  "kodecs-h264",
  "thiserror",
@@ -169,7 +169,7 @@ dependencies = [
 
 [[package]]
 name = "kodecs-rtmp"
-version = "0.4.2"
+version = "0.6.0"
 dependencies = [
  "byteorder",
  "bytes",
@@ -240,7 +240,6 @@ dependencies = [
 name = "parity-kodecs"
 version = "0.0.0"
 dependencies = [
- "bytes",
  "kodecs-h265",
  "kodecs-rtmp",
  "kodecs_h265",

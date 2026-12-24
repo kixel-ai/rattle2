@@ -1,4 +1,6 @@
-//! SHA-256 (FIPS 180-4), and that it is what `specs/Sha256.antt` says.
+//! SHA-256 (FIPS 180-4), and that it is what `specs/Lib.antt` says.
+#![total]
+#![never_panics]
 
 use core::slice::copy_chunk_at;
 

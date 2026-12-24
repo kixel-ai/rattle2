@@ -1,7 +1,7 @@
 -- SHA-256 as FIPS 180-4 has it: words are numbers below 2^32, and a message is a list of bytes.
 from Prim.Native.Nat use bit_and, bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian, rotate_right
-from Rattle.snek_key.types use sha256-K as K, sha256-State as State
+from Rattle.sha256.types use K, State
 from native.List use drop, get_or, length, replicate, take
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use ◌≡◌

@@ -1,0 +1,251 @@
+-- How a track starts, how the publisher restarts it, and how another one replaces it.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Numbers.Int use SomeIf
+from Rattle.hls_grid.specs use Opens, UpTo, all_counted, anew, empty, held, state, Count
+from Rattle.hls_grid.specs.Lemmas.Numbers use Agrees, after
+from Rattle.hls_grid.types use Open, grid-Grid as Grid, grid-Newest as Newest, groups-Groups as Groups, Clean, Broken, Nothing
+from Rattle.hls_rendition.crate.proofs.Groups use ends-none, ends-within
+from Rattle.hls_rendition.crate.proofs.Slots use front-within
+from Rattle.hls_rendition.crate.proofs.Sounds use lists-to, runs-to, drop-all, runs-drop
+from Rattle.hls_rendition.specs use
+    AreRows, Begins, Below, Ends, IsAlike, IsLive, IsPast, Lists, Restarts, Rises, Runs, Shares, Sound, groups_of
+from Rattle.hls_rendition.types use All, Through, lister-Lister as Lister, share-Share as Share
+from Rattle.hls_window.specs use drop, get_elem?, length, raised, upcoming
+from Rattle.hls_window.specs.Lemmas.Numbered use follows-none
+from Rattle.hls_window.types use Ended, Failed, Live, listing-Before as Before, listing-Listing as Listing, listing-Row as Row, window-Phase as Phase
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, inl, inr, min, refl, true, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleOwnership.References use RefValue
+from std.Path use ap, subst, sym, ◌∙◌
+
+some-is : {one other : ℕ} → Some one ≡ Some other → one ≡ other
+some-is {one} is = ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is
+
+some-of : {one other : Count} → Some one ≡ Some other → one ≡ other
+some-of {one} is = ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is
+
+pub sound-new : (it : Lister) → Begins it.listing.before it → it.listing.is_started ≡ false → (grid : Grid) → state grid ≡ empty
+    → Sound grid it
+sound-new it (from, _, share, next, seen, none, live) off grid new =
+    let nothing : held (state grid) ≡ [] = ap held new in
+    let lists : Lists it.from.1 it.listing.before it.share it.next it.window.rows = record {
+      start = ap (λ it. it.start) (sym from);
+      after = ap (λ it. it.after) (sym from);
+      count = omega (ap (λ it. it.discontinuity) from);
+      coming = omega (ap upcoming from);
+      marks = 0;
+      are = rw none _;
+      most = omega;
+      below = rw none _;
+      groups = rw none _;
+      shares = rw share _;
+    } in
+    record {
+      lists = lists;
+      left = inl (omega (next, ap (λ it. it.start) from));
+      turn = rw none (0, _);
+      few = omega (ap length none);
+      runs = inl (record {
+        count = anew;
+        last = anew;
+        counts = refl;
+        agrees = (refl, λ next is. absurd (cc (is)));
+        left = omega (next, ap (λ it. it.start) from);
+        follows = rw none (follows-none anew);
+        lists = lists;
+        below = λ next _. rw none _;
+        exact = λ _. inl none;
+        waits = λ _. none;
+        stopped = λ _. none;
+        started = λ on. absurd (cc (on, off));
+        whole = λ whole. inr (ap (λ it. it.is_broken) from ∙ whole);
+        fresh = λ on. absurd (cc (on, off));
+        rises = rw (off, none, nothing) _;
+        ends = rw (seen, none, nothing) refl;
+      });
+    }
+
+-- ---- Another run of the publisher
+
+raised-most : (is_broken : Bool) (count : ℕ) → count ≤ 18446744073709551615
+    → cond is_broken (raised count) count ≤ cond is_broken (raised (raised count)) (raised count)
+raised-most true count _ = grind
+raised-most false count fits = grind (fits)
+
+-- More discontinuities may come before the next row.
+abbrev Raises : (old new : Before) → Type 0
+Raises old new = (new ≡ record old { discontinuity = new.discontinuity }) × (old.discontinuity ≤ new.discontinuity)
+    × (upcoming old ≤ upcoming new)
+
+lists-raised : {from now : Before} {share : Share} {next : ℕ} {rows : List Row} (new : Before) → Raises now new
+    → Lists from now share next rows → Lists from new share next rows
+lists-raised new (is, more, coming) it = record {
+  start = ap (λ it. it.start) is ∙ it.start;
+  after = ap (λ it. it.after) is ∙ it.after;
+  count = omega (it.count, more);
+  coming = omega (it.coming, coming);
+  marks = it.marks;
+  are = it.are;
+  most = omega (it.most, more);
+  below = it.below;
+  groups = it.groups;
+  shares = it.shares;
+}
+
+-- If so, there is no row, or there will be no other.
+runs-raised : {grid : Grid} {seen : Option ℕ} {from : Before} {share : Share} {listing : Listing} {next : ℕ} {phase : Phase}
+    {rows : List Row} (new : Listing) → Raises listing.before new.before → new.is_started ≡ listing.is_started
+    → (rows ≡ []) ⊎ ((phase ≢ Live) ⊎ (listing.before.discontinuity ≡ new.before.discontinuity))
+    → Runs grid seen from share listing next phase rows [] → Runs grid seen from share new next phase rows []
+unfolding lists-raised
+runs-raised new raises started how it = record {
+  count = it.count;
+  last = it.last;
+  counts = it.counts;
+  agrees = it.agrees;
+  left = it.left;
+  follows = it.follows;
+  lists = lists-raised new.before raises it.lists;
+  below = it.below;
+  exact = λ live. elim how [
+    | inl none ↦ inl none
+    | inr (inl closed) ↦ absurd (closed live)
+    | inr (inr same) ↦ elim (it.exact live) [ inl none ↦ inl none | inr exact ↦ inr (exact ∙ same) ]
+  ];
+  waits = λ broken. it.waits (sym (ap (λ it. it.is_broken) raises.0) ∙ broken);
+  stopped = λ off. it.stopped (sym started ∙ off);
+  started = λ on. it.started (sym started ∙ on);
+  whole = λ whole. rw started (it.whole (sym (ap (λ it. it.is_broken) raises.0) ∙ whole));
+  fresh = λ on. it.fresh (sym started ∙ on);
+  rises = rw started it.rises;
+  ends = it.ends;
+}
+
+pub sound-restart : (old new : Lister) → Restarts old new → new.listing.is_started ≡ old.listing.is_started
+    → old.listing.before.discontinuity ≤ 18446744073709551615 → (grid : Grid) → Sound grid old → Sound grid new
+sound-restart old new (same, raised', phase, gone, stays) started fits grid it =
+    subst (Sound grid) (sym same) (go old.window.phase refl)
+  where
+    more : Raises old.listing.before new.listing.before
+    more = (raised' ∙ ap (λ count. record old.listing.before { discontinuity = count }) (sym (ap (λ it. it.discontinuity) raised')),
+        grind (ap (λ it. it.discontinuity) raised', fits),
+        omega (raised-most old.listing.before.is_broken old.listing.before.discontinuity fits, ap upcoming raised'))
+    over : (IsLive old.window → ⊥) → Sound grid (record old { listing = new.listing; window = new.window })
+    over closed = rw (stays closed) (record {
+      lists = lists-raised new.listing.before more it.lists;
+      left = it.left;
+      turn = it.turn;
+      few = it.few;
+      runs = elim it.runs [
+        | inl runs ↦ inl (runs-raised new.listing more started (inr (inl closed)) runs)
+        | inr ended ↦ inr ended
+      ];
+    })
+    go : (is : Phase) → old.window.phase ≡ is → Sound grid (record old { listing = new.listing; window = new.window })
+    go Ended is = over (λ live. absurd (cc (is, live)))
+    go Failed is = over (λ live. absurd (cc (is, live)))
+    go Live live =
+        let none = gone live in
+        let rows = old.window.rows in
+        let runs : Runs grid old.seen old.from.1 old.share old.listing old.next old.window.phase rows []
+              = elim it.runs [ inl runs ↦ runs | inr (_, closed) ↦ absurd (closed live) ] in
+        let dropped = subst (λ rows. Runs grid old.seen old.from.1 old.share old.listing old.next old.window.phase rows [])
+              (drop-all rows) (runs-drop (length rows) runs) in
+        let anew = runs-raised new.listing more started (inl refl) dropped in
+        rw (none, phase) (record {
+          lists = anew.lists;
+          left = inl runs.left;
+          turn = (0, _);
+          few = omega;
+          runs = inl anew;
+        })
+
+-- The playlist's target is another.
+pub sound-target : (old : Lister) (listing : Listing) → listing.before ≡ old.listing.before
+    → listing.is_started ≡ old.listing.is_started → (grid : Grid) → Sound grid old → Sound grid (record old { listing = listing })
+sound-target old listing same started grid it =
+    let raises : Raises old.listing.before listing.before = (same ∙ ap (λ it. record old.listing.before { discontinuity = it.discontinuity }) (sym same),
+          omega (ap (λ it. it.discontinuity) same), omega (ap upcoming same)) in
+    record {
+      lists = lists-raised listing.before raises it.lists;
+      left = it.left;
+      turn = it.turn;
+      few = it.few;
+      runs = elim it.runs [
+        | inl runs ↦ inl (runs-raised listing raises started (inr (inr (sym (ap (λ it. it.discontinuity) same)))) runs)
+        | inr over ↦ inr over
+      ];
+    }
+
+-- ---- Another track replaces it
+
+past-head : (group : ℕ) (front back : List ℕ) (first : ℕ) → Rises (Some group) (front ++ back) → get_elem? back 0 ≡ Some first
+    → group < first
+past-head group [] [] first _ is = absurd (cc (is))
+past-head group [] (it ∷ back) first (past, _) is = grind (past, is)
+past-head group (next ∷ front) back first (past, rest) is = omega (past, past-head next front back first rest is)
+
+up-front : (last : Option ℕ) (end : ℕ) (front back : List ℕ) (first : ℕ) → Rises last (front ++ back)
+    → get_elem? back 0 ≡ Some first → first ≤ end + 1 → UpTo end front
+up-front last end [] back first _ _ _ = _
+up-front last end (group ∷ front) back first (_, rest) is le =
+    (omega (past-head group front back first rest is, le), up-front (Some group) end front back first rest is le)
+
+-- Rows whose groups come before the open one of these have only groups before `group`.
+pub ends-front : (last end : Option ℕ) (front back : List ℕ) (first group : ℕ) → Rises last (front ++ back)
+    → get_elem? back 0 ≡ Some first → first ≤ group → SomeIf end (1 ≤ group) (group - 1) → Ends end front
+ends-front last end [] back first group _ _ _ _ = ends-none end
+ends-front last None (it ∷ front) back first group (_, rest) is le never = absurd (never (omega (past-head it front back first rest is, le)))
+ends-front last (Some end) (it ∷ front) back first group rises is le (some, same) =
+    up-front last end (it ∷ front) back first rises is (omega (le, some, same))
+
+-- Each row is before the open segment.
+pub below-open : {grid : Grid} {seen : Option ℕ} {from : Before} {share : Share} {listing : Listing} {next : ℕ} {phase : Phase}
+    {rows : List Row} {result : Option (ℕ × RefValue Groups × Bool)} (it : ℕ × RefValue Groups × Bool)
+    → Runs grid seen from share listing next phase rows [] → Opens grid.newest result → result ≡ Some it → Below it.0 rows
+below-open {grid} {rows = rows} it runs opens is = go grid.newest refl runs.count.next refl runs.follows.next
+  where
+    go : (newest : Newest) → grid.newest ≡ newest → (next : Option ℕ) → runs.count.next ≡ next
+        → elim next [ None ↦ rows ≡ [] | Some next ↦ runs.follows.first + length runs.follows.recent ≡ next ] → Below it.0 rows
+    go _ _ None _ none = rw none _
+    go newest here (Some next) at _ =
+        let agrees : after newest ≡ Some next = subst (λ newest. after newest ≡ Some next) here
+              (runs.agrees.1 next (ap (λ count. count.next) (some-of (sym runs.counts)) ∙ at)) in
+        let opened = subst (Opens newest) is (subst (λ newest. Opens newest _) here opens) in
+        subst (λ next. Below next rows) (same newest agrees opened) (runs.below next at)
+      where
+        same : (newest : Newest) → after newest ≡ Some next → Opens newest (Some it) → next ≡ it.0
+        same (Open _) agrees (at, _, _) = some-is (sym agrees) ∙ sym at
+        same Nothing _ none = absurd (cc (none))
+        same (Clean _) _ none = absurd (cc (none))
+        same (Broken _ _) _ none = absurd (cc (none))
+
+pub sound-turned : (grid : Grid) (old new : Lister) → old.share ≡ All → Sound grid old → new.share ≢ All
+    → new ≡ record old { window = new.window; next = new.next; is_pending = new.is_pending; share = new.share }
+    → new.window.rows ≡ old.window.rows → Shares new.share (groups_of old.window.rows) → Below new.next old.window.rows
+    → (IsLive new.window → IsLive old.window) → (IsLive new.window → new.next ≡ old.next)
+    → (old.window.rows ≢ [] → old.from.1.start ≤ new.next) → Sound grid new
+sound-turned grid old new all it other same alike own below live still low =
+    subst (Sound grid) (sym same) (record {
+      lists = rw alike (lists-to new.share new.next below own it.lists);
+      left = go old.window.rows refl;
+      turn = rw alike it.turn;
+      few = rw alike it.few;
+      runs = closed new.window.phase refl;
+    })
+  where
+    go : (is : List Row) → old.window.rows ≡ is → (old.from.1.start ≤ new.next) ⊎ (new.window.rows ≡ [])
+    go [] none = inr (alike ∙ none)
+    go (row ∷ more) is = inl (low (λ none. absurd (cc (is, none))))
+    runs : Runs grid old.seen old.from.1 old.share old.listing old.next old.window.phase old.window.rows []
+    runs = elim it.runs [ inl on ↦ on | inr (over, _) ↦ absurd (over all) ]
+    Goes : Type 0
+    Goes = Runs grid old.seen old.from.1 new.share old.listing new.next new.window.phase new.window.rows []
+    closed : (is : Phase) → new.window.phase ≡ is → Goes ⊎ ((new.share ≢ All) × (new.window.phase ≢ Live))
+    closed Ended is = inr (other, λ live. absurd (cc (is, live)))
+    closed Failed is = inr (other, λ live. absurd (cc (is, live)))
+    closed Live is = inl (rw alike (runs-to new.share new.next new.window.phase (omega (runs.left, still is)) below own live runs))
+
+pub rows-below : (from : Before) (marks next : ℕ) (rows : List Row) → AreRows from marks rows → Below next rows → rows ≢ []
+    → from.start ≤ next
+rows-below from marks next [] _ _ some = absurd (some refl)
+rows-below from marks next (row ∷ rows) ((le, _, _), _, _) (less, _) _ = omega (le, less)

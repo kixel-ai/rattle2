@@ -2,8 +2,8 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌, ◌-◌, ◌^◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take, written_next
 from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
-from Rattle.snek_key.specs.Sha256 use blocks, bytes, compress, loaded, mix, next_word, pad, round, rounds, schedule, sha256, sum
-from Rattle.snek_key.types use sha256-K as K, sha256-State as State
+from Rattle.sha256.specs use blocks, bytes, compress, loaded, mix, next_word, pad, round, rounds, schedule, sha256, sum
+from Rattle.sha256.types use K, State
 from native.List use drop, get_elem?, get_or, length, replicate, replicate-append-replicate, set, take
 from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
 from std.Option use some

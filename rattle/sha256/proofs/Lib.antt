@@ -1,24 +1,27 @@
--- The goals of `src/sha256.rt`.
 from RattleGenerated.Prelude use ThisTarget
-mod Sha256 ⦃this_target : ThisTarget⦄ where
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Hashing
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌≤◌
-use Rattle.snek_key.crate.needs as needs
-from Rattle.snek_key.crate.proofs.Hashing use one_block, one_loaded, one_mixed, one_round, one_zero, finished, hashed, summed
+use Rattle.sha256.crate.needs as needs
+from Rattle.sha256.crate.proofs.Hashing use one_block, one_loaded, one_mixed, one_round, one_zero, finished, hashed, summed
 from Rattle.core.specs.Numbers.Bits use of_big_endian
-from Rattle.snek_key.specs.Sha256 use blocks, bytes, compress, loaded, pad, rounds, schedule, sha256
+from Rattle.sha256.specs use blocks, bytes, compress, loaded, pad, rounds, schedule, sha256
 from native.List use length-set, drop, replicate, set, take, take_of_length-le
 from std.List use append-nil, append_assoc, ◌++◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
-pub sha256-compress-rounds-preserved {𝓁} : needs.sha256-compress-rounds-preserved-goal {𝓁}
-sha256-compress-rounds-preserved known =
+pub compress-rounds-preserved {𝓁} : needs.compress-rounds-preserved-goal {𝓁}
+compress-rounds-preserved known =
     (known.round-now.ensures.value
       ∙ one_round known.rounds.t _ _ _ _ known.rounds.invariant.0 known.element-value.is known.element-words.is known.t.is,
       omega)
 
-pub sha256-compress-returns {𝓁} : needs.sha256-compress-returns-goal {𝓁}
-sha256-compress-returns known =
+pub compress-returns {𝓁} : needs.compress-returns-goal {𝓁}
+compress-returns known =
     (λ i. record {
       a = known.wrapping_add.ensures.value i; b = known.wrapping_add-2.ensures.value i;
       c = known.wrapping_add-3.ensures.value i; d = known.wrapping_add-4.ensures.value i;
@@ -27,14 +30,14 @@ sha256-compress-returns known =
     })
     ∙ summed known.rounds.t _ _ _ _ known.rounds.invariant.0 omega known.schedule-words.ensures.value
 
-pub sha256-schedule-load-preserved {𝓁} : needs.sha256-schedule-load-preserved-goal {𝓁}
-sha256-schedule-load-preserved known =
+pub schedule-load-preserved {𝓁} : needs.schedule-load-preserved-goal {𝓁}
+schedule-load-preserved known =
     (one_loaded known.load.i _ _ _ _ known.load.invariant.0 omega
       (known.from_be_bytes-words.ensures.value.0 ∙ ap of_big_endian known.copy_chunk_at.ensures.value) known.i.is,
       omega, length-set _ _ _ ∙ known.ranges-load.words-length)
 
-pub sha256-schedule-extend-preserved {𝓁} : needs.sha256-schedule-extend-preserved-goal {𝓁}
-sha256-schedule-extend-preserved known =
+pub schedule-extend-preserved {𝓁} : needs.schedule-extend-preserved-goal {𝓁}
+schedule-extend-preserved known =
     let n = known.extend.i - 16 in
     (ap (λ it. take known.i.result (set known.extend.words known.extend.i it)) known.mix-words.ensures.value
       ∙ one_mixed n known.extend.i _ _ _ _ _ _ _ omega (omega, omega, omega, omega) known.extend.invariant.0 omega
@@ -42,29 +45,29 @@ sha256-schedule-extend-preserved known =
       ∙ ap (λ n. schedule n known.args.block.now) {x = suc n} {y = known.i.result - 16} omega,
       omega, omega, length-set _ _ _ ∙ known.ranges-extend.words-length)
 
-pub sha256-schedule-returns {𝓁} : needs.sha256-schedule-returns-goal {𝓁}
-sha256-schedule-returns known =
+pub schedule-returns {𝓁} : needs.schedule-returns-goal {𝓁}
+schedule-returns known =
     sym (take_of_length-le known.extend.words {i = 64} omega)
     ∙ ap (λ n. take n known.extend.words) {x = 64} {y = known.extend.i} omega
     ∙ known.extend.invariant.0
     ∙ ap (λ n. schedule n known.args.block.now) {x = known.extend.i - 16} {y = 48} omega
 
-pub sha256-sha256-pad-init {𝓁} : needs.sha256-sha256-pad-init-goal {𝓁}
+pub sha256-pad-init {𝓁} : needs.sha256-pad-init-goal {𝓁}
 unfolding replicate
-sha256-sha256-pad-init known = (known.push.ensures.value ∙ sym (append-nil _), omega)
+sha256-pad-init known = (known.push.ensures.value ∙ sym (append-nil _), omega)
 
-pub sha256-sha256-pad-preserved {𝓁} : needs.sha256-sha256-pad-preserved-goal {𝓁}
-sha256-sha256-pad-preserved known = (one_zero known.pad.written _ _ _ _ known.pad.invariant.0 known.push-2.ensures.value known.written.is, omega)
+pub sha256-pad-preserved {𝓁} : needs.sha256-pad-preserved-goal {𝓁}
+sha256-pad-preserved known = (one_zero known.pad.written _ _ _ _ known.pad.invariant.0 known.push-2.ensures.value known.written.is, omega)
 
-pub sha256-sha256-blocks-preserved {𝓁} : needs.sha256-sha256-blocks-preserved-goal {𝓁}
-sha256-sha256-blocks-preserved known =
+pub sha256-blocks-preserved {𝓁} : needs.sha256-blocks-preserved-goal {𝓁}
+sha256-blocks-preserved known =
     (known.compress-state.ensures.value
       ∙ one_block known.blocks.n _ _ _ _ known.blocks.invariant.0
         (known.copy_chunk_at-block.ensures.value ∙ ap (λ it. take 64 (drop (64 * known.blocks.n) it)) known.deref.ensures.value) known.n.is,
       omega)
 
-pub sha256-sha256-returns {𝓁} : needs.sha256-sha256-returns-goal {𝓁}
-sha256-sha256-returns known =
+pub sha256-returns {𝓁} : needs.sha256-returns-goal {𝓁}
+sha256-returns known =
     known.bytes.ensures.value
     ∙ hashed known.blocks.n known.count.result known.args.message _ _ known.blocks.invariant.0 omega (known.count.is ∙ ap (λ n. n / 64) known.len.ensures.value)
       (finished known.pad.written known.len-length.result _ _ _ _ _ known.pad.invariant.0

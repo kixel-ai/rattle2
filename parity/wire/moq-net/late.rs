@@ -1,0 +1,237 @@
+//! What `rattle/moq_track/src/drift.rt` does, with moq-net's own track: groups that come late or never, the times of their
+//! frames, and ordered readers that give up on them. `../fetch.sh` makes this a module of `model/track.rs`.
+
+use std::sync::Arc;
+use std::task::Poll;
+use std::time::Duration;
+
+use super::super::subscription::{Range, Start, Subscription};
+use super::super::{Timescale, Timestamp, broadcast, cache, frame::Frame, group};
+use super::{Info, Item, Ordered, Producer};
+
+/// One tick is a second, and so is the track's unit of time. moq-net also looks at the host's clock, which goes on by itself,
+/// so a budget is half a tick less.
+const TICK: Duration = Duration::from_secs(1);
+/// The widest budget, which is also how long a track waits for a group that never came.
+const WIDEST: u64 = 24;
+const READERS: usize = 4;
+const CAPACITY: u64 = 1 << 30;
+
+/// A group's key, how far its frames got, and the group while it is open.
+struct Made {
+    key: u64,
+    high: u64,
+    is_dropped: bool,
+    group: Option<group::Producer>,
+}
+
+struct Reader {
+    groups: Ordered,
+    end: Option<u64>,
+    now: Option<group::Consumer>,
+}
+
+fn within(budget: u64, end: Option<u64>) -> Subscription {
+    Subscription::default().with_ranges([Range {
+        start: Start::Live { min: None, max: Some((TICK * budget as u32).saturating_sub(TICK / 2)) },
+        end,
+        ..Default::default()
+    }])
+}
+
+/// Writes a frame, unless its time isn't one that the group can have now.
+fn write(it: &mut Made, time: u64) -> bool {
+    let Some(group) = &mut it.group else { return false };
+    let frame = Frame::new(Timestamp::new(time, Timescale::SECOND).unwrap(), bytes::Bytes::from_static(b"x"));
+    let is_right = group.write_frame(frame).is_ok();
+    if is_right {
+        it.high = time.max(it.key);
+    }
+    is_right
+}
+
+/// Ends a group at a time, which drops it if that isn't one that it can have now.
+fn finish_at(it: &mut Made, end: u64) -> bool {
+    let is_right = it.group.take().unwrap().finish_at(end).is_ok();
+    it.is_dropped = !is_right;
+    if is_right {
+        it.high = it.high.max(end.max(1) - 1);
+    }
+    is_right
+}
+
+/// The next thing that a reader finds.
+fn next(it: &mut Reader, tell: &mut impl FnMut(u64, u64)) -> bool {
+    let waiter = kio::Waiter::noop();
+    loop {
+        let Some(group) = &mut it.now else {
+            match it.groups.poll_next_item(&waiter) {
+                Poll::Ready(Ok(Some(Item::Group(group)))) => {
+                    tell(1, group.start);
+                    it.now = Some(group);
+                    return true;
+                }
+                // Which groups never came shows in those that did.
+                Poll::Ready(Ok(Some(Item::Gap { .. }))) => continue,
+                Poll::Ready(Ok(None)) => tell(7, 0),
+                Poll::Ready(Err(_)) => tell(8, 0),
+                Poll::Pending => tell(6, 0),
+            }
+            return false;
+        };
+        let start = group.start;
+        match group.poll_read_frame(&waiter) {
+            Poll::Ready(Ok(Some(frame))) => {
+                // It has taken more of them at once, and still gives those if the group is aborted. So a reader takes all.
+                tell(2, frame.timestamp.value());
+                continue;
+            }
+            Poll::Ready(Ok(None)) => tell(3, start),
+            Poll::Ready(Err(_)) => tell(4, start),
+            Poll::Pending => {
+                tell(6, 0);
+                return false;
+            }
+        }
+        it.now = None;
+        return true;
+    }
+}
+
+pub fn trace(bytes: &[u8]) -> Vec<u8> {
+    let at = |index: usize| bytes.get(index).map_or(0, |it| u64::from(*it));
+    let mut words = Vec::new();
+    let mut tell = |word: u64, more: u64| {
+        words.extend_from_slice(&word.to_le_bytes());
+        words.extend_from_slice(&more.to_le_bytes());
+    };
+    let pool = cache::Pool::new(cache::Config::default().with_capacity(CAPACITY).with_expiry(None));
+    let info = broadcast::Info { pool: pool.clone(), ..Default::default() };
+    // Not from the host's clock, which would move by itself.
+    pool.step(Duration::ZERO);
+    let track = Producer::new(Arc::new(info), "late".to_string(), Info::timed().with_timescale(Timescale::SECOND));
+    track.received();
+    track.anchored();
+    let mut readers: Vec<_> = (0..READERS)
+        .map(|index| {
+            let budget = if index == 0 { WIDEST } else { at(index) % WIDEST };
+            let end = (index == 3).then_some(at(0));
+            Reader { groups: track.subscribe(within(budget, end)).ordered(), end, now: None }
+        })
+        .collect();
+    // A live join starts at the first group to come.
+    let group = track.create_empty(group::Info { start: 0 }).unwrap();
+    let mut made = vec![Made { key: 0, high: 0, is_dropped: false, group: Some(group) }];
+    let mut step = 4;
+    while step < bytes.len() {
+        let (op, more) = (at(step), at(step + 1));
+        step += 2;
+        tell(op, more);
+        // The newest group's place, and how far its frames got.
+        let next_key = made.last().map_or(0, |it| it.high + 1);
+        let open: Vec<usize> = (0..made.len()).filter(|index| made[*index].group.is_some()).collect();
+        let chosen = (!open.is_empty()).then(|| open[open.len() - 1 - (more % 16) as usize % open.len()]);
+        match op % 16 {
+            kind @ 0..=2 => {
+                let key = next_key + if kind == 0 { 0 } else { more % 8 };
+                let group = track.create_empty(group::Info { start: key }).unwrap();
+                made.push(Made { key, high: key, is_dropped: false, group: Some(group) });
+                if more < 192 {
+                    tell(22, write(made.last_mut().unwrap(), key + more / 8 % 4).into());
+                }
+            }
+            3 | 4 => {
+                // A reader of a group that was dropped would go on in the new one, and ours doesn't.
+                for it in readers.iter_mut() {
+                    next(it, &mut tell);
+                }
+                // One below another, where there is room between their times.
+                let key = next_key.saturating_sub(more % 32 + 1);
+                let index = made.partition_point(|it| it.key < key);
+                let is_free = index < made.len() && made[index].key != key;
+                if index < made.len() && made[index].key == key && made[index].is_dropped {
+                    // Its publisher tries again.
+                    let it = &mut made[index];
+                    it.group = Some(track.create_empty(group::Info { start: key }).unwrap());
+                    it.is_dropped = false;
+                    tell(21, key);
+                    tell(22, write(it, it.high).into());
+                } else if made[index..].iter().any(|it| it.is_dropped) {
+                    // moq-net still counts the start of what was dropped, as long as nothing else needs its room.
+                } else if is_free && (index == 0 || made[index - 1].high < key) {
+                    let group = track.create_empty(group::Info { start: key }).unwrap();
+                    made.insert(index, Made { key, high: key, is_dropped: false, group: Some(group) });
+                    tell(20, key);
+                    if more < 192 {
+                        tell(22, write(&mut made[index], key).into());
+                    }
+                }
+            }
+            5..=7 => {
+                if let Some(index) = chosen {
+                    let most = made.get(index + 1).map_or(u64::MAX, |it| it.key - 1);
+                    let time = (made[index].high + more / 16).min(most);
+                    tell(22, write(&mut made[index], time).into());
+                }
+            }
+            8 => {
+                if let Some(index) = chosen {
+                    made[index].group.take().unwrap().finish().unwrap();
+                }
+            }
+            9 => {
+                if let Some(index) = chosen {
+                    let most = made.get(index + 1).map_or(u64::MAX, |it| it.key);
+                    let end = (made[index].high + more / 16).min(most);
+                    tell(22, finish_at(&mut made[index], end).into());
+                }
+            }
+            10 => {
+                if let Some(index) = chosen {
+                    made[index].group.take().unwrap().abort();
+                    made[index].is_dropped = true;
+                }
+            }
+            // A time that may be wrong.
+            14 => {
+                if let Some(index) = chosen {
+                    let time = (next_key + 4).saturating_sub(more / 32 * 2);
+                    let is_right = match more % 32 < 24 {
+                        true => write(&mut made[index], time),
+                        false => finish_at(&mut made[index], time),
+                    };
+                    tell(22, is_right.into());
+                }
+            }
+            11 => pool.step(TICK * (more % 16) as u32),
+            15 => {
+                let index = (more % 2) as usize + 1;
+                let it = &mut readers[index];
+                it.groups.update(within(more / 8 % WIDEST, it.end)).unwrap();
+            }
+            _ => {
+                let it = &mut readers[(more % 4) as usize];
+                for _ in 0..more / 16 + 1 {
+                    if !next(it, &mut tell) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    // Whatever still waits has nothing to wait for in the end.
+    for it in made.iter_mut() {
+        if let Some(group) = it.group.take() {
+            group.finish().unwrap();
+        }
+    }
+    pool.step(TICK * 2 * WIDEST as u32);
+    for it in readers.iter_mut() {
+        for _ in 0..4 * bytes.len() {
+            if !next(it, &mut tell) {
+                break;
+            }
+        }
+    }
+    words
+}

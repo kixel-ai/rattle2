@@ -4,9 +4,11 @@ use crate::config::Config;
 use crate::parts::{Cached, Pinned, Reader, Session, Track, turn};
 use slab::store::StreamSlab;
 use std::collections::{BTreeMap, VecDeque};
-use track_parts::group::{Group, Shed};
-use track_parts::ledger::{Bill, Entry, FREE, Ledger, PINNED};
-use track_parts::table::{Id, Table};
+use track_parts::group::{Frame, Group, Shed};
+use track_parts::owed::Moment;
+use track_late::arrivals::Arrivals;
+use track_ledger::ledger::{Bill, Entry, FREE, Ledger, PINNED};
+use track_ledger::table::{Id, Table};
 use track_parts::timeline::{Landed, Timeline};
 
 /// A frame write outranks what was only inserted in the same tick, and a read outranks both.
@@ -33,8 +35,8 @@ pub(crate) const ORDER_SLACK: usize = 16;
 pub enum Event {
     /// Ask the source for this group, and answer with `begin` or `refuse`.
     Fetch { track: Id, key: u64 },
-    /// This group is gone.
-    Evicted { track: Id, key: u64 },
+    /// This group is gone. `passed` is when a later one came, or `u64::MAX`.
+    Evicted { track: Id, key: u64, passed: u64 },
     /// The track's readers have to fold so many bytes of what they have on record.
     Fold { track: Id, bytes: u64 },
 }
@@ -202,6 +204,8 @@ impl Engine {
             listed: false,
             fills,
             line: Timeline::new(),
+            came: Arrivals::new(),
+            age: Moment::never(),
             latest: None,
             gaps_bill,
             lost: BTreeMap::new(),
@@ -214,7 +218,7 @@ impl Engine {
             written: 0,
             next_expiry: 0,
             cursor: 0,
-            due: u64::MAX,
+            due: Moment::never(),
             recorded: 0,
             folding: 0,
         };
@@ -242,6 +246,8 @@ impl Engine {
             listed: _,
             fills: _,
             line,
+            came: _,
+            age: _,
             latest: _,
             gaps_bill,
             lost: _,
@@ -333,6 +339,39 @@ impl Engine {
         Some(id)
     }
 
+    /// The track starts at this group, so a reader waits for it even if later ones come first.
+    #[total]
+    pub fn expect(&mut self, track: Id, first: u64) {
+        if let Some(it) = self.tracks.get_mut(track) {
+            it.line.expect(first);
+        }
+    }
+
+    /// The groups from `from` to before `end` aren't late: they came, or never will. Nobody waits for them any more.
+    #[total]
+    pub fn skip(&mut self, track: Id, from: u64, end: u64) {
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        if from >= end || it.line.gaps() == 0 {
+            return;
+        }
+        it.line.close_gaps(from, end - 1, &mut self.woken);
+        self.bill_gaps(track);
+    }
+
+    /// When the group after this one came, or `u64::MAX` if none did.
+    #[total]
+    pub fn passed(&self, track: Id, key: u64) -> u64 {
+        match self.tracks.get(track) {
+            Some(it) => it.came.passed(key, u64::MAX).unwrap_or(u64::MAX),
+            None => u64::MAX,
+        }
+    }
+
+    #[total]
+    pub fn now(&self) -> u64 {
+        self.now
+    }
+
     /// The newest key that a track had, plus one.
     #[total]
     pub fn next_key(&self, track: Id) -> Option<u64> {
@@ -361,7 +400,6 @@ impl Engine {
             content,
             track,
             key,
-            passed: u64::MAX,
             is_edge: false,
             pins: 0,
             floor: false,
@@ -374,6 +412,7 @@ impl Engine {
             arrived: self.now,
             taken: 0,
             codec: 0,
+            is_cut: false,
         };
         match self.groups.insert(cached) {
             Ok(id) => Some(id),
@@ -395,7 +434,6 @@ impl Engine {
             content,
             track: _,
             key: _,
-            passed: _,
             is_edge: _,
             pins: _,
             floor: _,
@@ -408,6 +446,7 @@ impl Engine {
             arrived: _,
             taken: _,
             codec: _,
+            is_cut: _,
         } = cached;
         group.end_of(&mut self.store, &mut self.woken);
         self.ledger.close(fixed);
@@ -421,7 +460,13 @@ impl Engine {
         let now = self.now;
         let grace = self.config.grace;
         let Some(it) = self.tracks.get_mut(track) else { return };
-        let leaves_gap = match it.line.land(key, id, now, &mut self.woken) {
+        let landed = it.line.land(key, id, now, &mut self.woken);
+        if !matches!(landed, Landed::Refused) {
+            let below = it.came.land(key, now);
+            self.wake_between(track, below, key);
+        }
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        let leaves_gap = match landed {
             // `begin` looked, but if there was one, this one wouldn't stay for nothing.
             Landed::Refused => {
                 self.let_go(track, key, id);
@@ -437,7 +482,6 @@ impl Engine {
             }
             Landed::Late => {
                 it.order.push_back(id);
-                self.pass(id);
                 self.refresh(id);
                 self.bill_gaps(track);
                 return;
@@ -446,12 +490,11 @@ impl Engine {
         };
         let before = it.latest.replace(id);
         if leaves_gap {
-            it.due = it.due.min(now.saturating_add(grace));
-            self.due = self.due.min(it.due);
+            it.due.wall = it.due.wall.min(now.saturating_add(grace));
+            self.due = self.due.min(it.due.wall);
         }
         if let Some(before) = before {
             it.order.push_back(before);
-            self.pass(before);
             self.retire(before);
         }
         self.bill_gaps(track);
@@ -459,15 +502,6 @@ impl Engine {
         self.moved(track);
         if let Some(before) = before {
             self.floor_moved(track, before, id);
-        }
-    }
-
-    /// The track has a later group. Its readers only stay for as long as they like from now on, so each has to look again.
-    #[total]
-    fn pass(&mut self, id: Id) {
-        if let Some(cached) = self.groups.get_mut(id) {
-            cached.passed = cached.passed.min(self.now);
-            cached.group.expire(u64::MAX, &mut self.woken);
         }
     }
 
@@ -501,13 +535,31 @@ impl Engine {
     /// Writes some of a frame, whose end `last` says that it is. `None` if the group is gone or finished.
     #[total]
     pub fn write(&mut self, id: Id, bytes: &[u8], last: bool) -> Option<Taken> {
+        self.write_frame(id, Frame { bytes, last, time: None })
+    }
+
+    /// The same with the frame's time, in the units of its track. `None` too if that is before the last one's, or if it isn't
+    /// between the groups below and above. Both are the publisher's mistake.
+    #[total]
+    pub fn write_frame(&mut self, id: Id, frame: Frame<'_>) -> Option<Taken> {
+        let Frame { bytes, last, time } = frame;
+        let cached = self.groups.get(id)?;
+        if !cached.group.takes(time) {
+            return None;
+        }
+        if let Some(time) = time {
+            let starts = cached.group.started().is_none();
+            if (starts || !cached.is_edge) && !self.fits(id, time, starts) {
+                return None;
+            }
+        }
         let mut rest = bytes;
         let mut is_whole = false;
         let mut squeezes = SQUEEZES;
         let mut left = bytes.len().saturating_add(SQUEEZES as usize).saturating_add(1);
         'chunks: while left > 0 {
             left -= 1;
-            match self.write_chunk(id, rest, last) {
+            match self.write_chunk(id, Frame { bytes: rest, last, time }) {
                 Wrote::Took(count) => {
                     rest = rest.split_at(rest.len().min(count as usize)).1;
                     if rest.is_empty() {
@@ -531,17 +583,18 @@ impl Engine {
 
     #[inline]
     #[total]
-    fn write_chunk(&mut self, id: Id, bytes: &[u8], last: bool) -> Wrote {
+    fn write_chunk(&mut self, id: Id, frame: Frame<'_>) -> Wrote {
         let Some(cached) = self.groups.get_mut(id) else { return Wrote::Gone };
         if !cached.group.is_open() {
             return Wrote::Gone;
         }
-        let most = bytes.len().min(self.config.slab as usize) as u64;
+        let most = frame.bytes.len().min(self.config.slab as usize) as u64;
         if self.ledger.room() < most.saturating_add(self.config.segment) {
             return Wrote::Full;
         }
         let before = cached.group.cost();
-        let Some((count, unbilled)) = cached.group.write(&mut self.store, bytes, last, &mut self.woken) else {
+        let starts = frame.time.is_some() && cached.group.started().is_none() && !cached.asked;
+        let Some((count, unbilled)) = cached.group.write(&mut self.store, frame, &mut self.woken) else {
             return Wrote::Full;
         };
         let cost = unbilled.cost();
@@ -552,7 +605,7 @@ impl Engine {
             self.abort(id);
             return Wrote::Gone;
         }
-        let track = cached.track;
+        let (track, key) = (cached.track, cached.key);
         let is_edge = cached.is_edge;
         if let Some(it) = self.tracks.get_mut(track) {
             it.written = it.written.saturating_add(cost.saturating_sub(before));
@@ -562,6 +615,9 @@ impl Engine {
         }
         if cost > self.config.tail {
             self.trim_front(id);
+        }
+        if let Some(time) = frame.time {
+            self.show(track, key, time, starts);
         }
         Wrote::Took(count)
     }
@@ -591,6 +647,32 @@ impl Engine {
         true
     }
 
+    /// The same, and says at what time the group ends. Once there are later groups, its age counts from there, and none starts
+    /// before it. If it is before one of its frames, or after another group's start, the group is dropped.
+    #[total]
+    pub fn finish_at(&mut self, id: Id, end: u64) -> bool {
+        let Some(cached) = self.groups.get_mut(id) else { return false };
+        let (track, key) = (cached.track, cached.key);
+        if !cached.group.close_at(end) || !self.fits_end(id, end) {
+            self.abort(id);
+            return false;
+        }
+        let Some(it) = self.tracks.get_mut(track) else { return false };
+        it.line.reach(key, end, &mut self.woken);
+        self.bill_gaps(track);
+        self.finish(id)
+    }
+
+    /// Ends a group that may have had more than what came. Its readers get all that did, and then `Step::Cut`. As with
+    /// `finish`, its last frame has to be whole, or the group is dropped.
+    #[total]
+    pub fn cut(&mut self, id: Id) -> bool {
+        if let Some(cached) = self.groups.get_mut(id) {
+            cached.is_cut = cached.is_cut || cached.group.is_open();
+        }
+        self.finish(id)
+    }
+
     /// Drops a group that this side couldn't finish. A reader can ask for it again if the source has it.
     #[total]
     pub fn abort(&mut self, id: Id) {
@@ -608,8 +690,8 @@ impl Engine {
     pub fn give_up(&mut self, id: Id) -> Option<(Id, u64)> {
         let cached = self.groups.get(id)?;
         let (track, key) = (cached.track, cached.key);
+        self.withdraw(id, false);
         if let Some(it) = self.tracks.get_mut(track) {
-            it.line.remove(key);
             if it.latest == Some(id) {
                 it.latest = None;
             }
@@ -633,10 +715,11 @@ impl Engine {
     /// Ends a group that its track's map doesn't have any more.
     #[total]
     pub(crate) fn let_go(&mut self, track: Id, key: u64, id: Id) {
-        self.events.push_back(Event::Evicted { track, key });
+        let passed = self.passed(track, key);
         if let Some(cached) = self.groups.take(id) {
             self.end_group(cached);
         }
+        self.events.push_back(Event::Evicted { track, key, passed });
     }
 
     /// Someone used the group, so it is evicted later.

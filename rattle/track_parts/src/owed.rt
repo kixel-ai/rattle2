@@ -1,5 +1,40 @@
 //! The duty to wake a reader that parked.
 
+/// A time on the two clocks that a reader's patience goes by.
+#[derive(Clone, Copy)]
+pub struct Moment {
+    /// In the caller's ticks, or `u64::MAX` for never.
+    pub wall: u64,
+    /// How far the track's media is, in the units of its frames' times. `u64::MAX` for never.
+    pub media: u64,
+}
+
+impl Moment {
+    #[inline]
+    #[total]
+    pub fn never() -> Moment {
+        Moment { wall: u64::MAX, media: u64::MAX }
+    }
+
+    /// The earlier one on each clock.
+    #[inline]
+    #[total]
+    pub fn min(self, other: Moment) -> Moment
+        ensures { (result.wall ≡ min self.wall other.wall) × (result.media ≡ min self.media other.media) }
+    {
+        Moment { wall: self.wall.min(other.wall), media: self.media.min(other.media) }
+    }
+
+    /// Whether either clock is there at `now`.
+    #[inline]
+    #[total]
+    pub fn is_due(self, now: Moment) -> bool
+        ensures { result ≡ leb self.wall now.wall || leb self.media now.media }
+    {
+        self.wall <= now.wall || self.media <= now.media
+    }
+}
+
 /// A reader that waits for a `T`. It is linear: whoever has one has to [`settle`](Owed::settle) it, or keep it where a
 /// reader may wait.
 pub struct Owed<T> {
@@ -10,7 +45,7 @@ pub struct Owed<T> {
     /// The caller's name for the task to wake.
     pub waker: u64,
     /// When it is woken even if nothing comes.
-    pub until: u64,
+    pub until: Moment,
 }
 
 impl<T: Drop> Owed<T> {
@@ -65,10 +100,10 @@ pub fn settle_all<T: Drop>(owed: &mut Vec<Owed<T>>, woken: &mut Vec<u64>)
 /// The first time at which one of them is woken even if nothing comes.
 #[inline]
 #[total]
-pub fn due(owed: &[Owed<u64>]) -> u64
-    ensures { (now : ℕ) → now < result → specs.AllAfter now owed.now }
+pub fn due(owed: &[Owed<u64>]) -> Moment
+    ensures { (now : types.Moment) → now.wall < result.wall → now.media < result.media → specs.AllAfter now owed.now }
 {
-    let mut due = u64::MAX;
+    let mut due = Moment::never();
     'owed: for one in owed {
         due = due.min(one.until);
     }

@@ -3,9 +3,10 @@
 use crate::engine::READ_BOOST;
 use std::collections::{BTreeMap, VecDeque};
 use track_parts::group::Group;
-use track_parts::ledger::{Bill, Entry, FLOATING, FREE, HELD, Ledger, PINNED, PINS};
-use track_parts::owed::Ticket;
-use track_parts::table::Id;
+use track_late::arrivals::Arrivals;
+use track_ledger::ledger::{Bill, Entry, FLOATING, FREE, HELD, Ledger, PINNED, PINS};
+use track_parts::owed::{Moment, Ticket};
+use track_ledger::table::Id;
 use track_parts::timeline::Timeline;
 
 ghost { from Rattle.track_parts.specs use cost_of };
@@ -18,8 +19,6 @@ pub(crate) struct Cached {
     pub content: Bill,
     pub track: Id,
     pub key: u64,
-    /// When a later group landed, or `u64::MAX`.
-    pub passed: u64,
     /// Whether it is its track's newest.
     pub is_edge: bool,
     pub pins: u32,
@@ -38,6 +37,8 @@ pub(crate) struct Cached {
     pub taken: u64,
     /// What its encoder costs, while it has one.
     pub codec: u64,
+    /// It ended, but its publisher may have had more of it.
+    pub is_cut: bool,
 }
 
 impl Cached {
@@ -124,6 +125,10 @@ pub(crate) struct Track {
     /// Whether evicted groups can be asked for again.
     pub fills: bool,
     pub line: Timeline,
+    /// When its groups came, and at what time each starts.
+    pub came: Arrivals,
+    /// How old a group may get for anyone.
+    pub age: Moment,
     pub latest: Option<Id>,
     pub gaps_bill: Bill,
     /// The evicted groups that a reader can ask for again, and when each was evicted last.
@@ -141,7 +146,7 @@ pub(crate) struct Track {
     pub next_expiry: u64,
     pub cursor: usize,
     /// When some waiter's time is up, or earlier.
-    pub due: u64,
+    pub due: Moment,
     /// What its readers have on record, and how much of that they were asked to fold.
     pub recorded: u64,
     pub folding: u64,
@@ -182,8 +187,8 @@ pub(crate) struct Reader {
     pub track: Id,
     pub next: u64,
     pub end: u64,
-    /// How long it stays with a group once there is a later one.
-    pub budget: u64,
+    /// How long it stays with a group once there is a later one, and how far the media may be past it.
+    pub budget: Moment,
     pub group: Option<Id>,
     pub position: u64,
     pub parked: Option<Parked>,

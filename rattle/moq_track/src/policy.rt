@@ -8,8 +8,8 @@ use crate::engine::{Engine, Event, ORDER_SLACK};
 use crate::parts::Lost;
 use std::collections::VecDeque;
 use track_parts::group::Shed;
-use track_parts::ledger::{Entry, FLOATING, FREE, HELD, PINNED, RECORDED};
-use track_parts::table::Id;
+use track_ledger::ledger::{Entry, FLOATING, FREE, HELD, PINNED, RECORDED};
+use track_ledger::table::Id;
 
 /// How many groups a write looks at to pay its debt, or for unused ones.
 const SCAN: usize = 4;
@@ -209,9 +209,7 @@ impl Engine {
     fn evict(&mut self, track: Id, id: Id, lose: bool) {
         let Some(cached) = self.groups.get(id) else { return };
         let key = cached.key;
-        if let Some(it) = self.tracks.get_mut(track) {
-            it.line.remove(key);
-        }
+        self.withdraw(id, true);
         self.let_go(track, key, id);
         // Afterwards, so that what the group cost has room for it.
         if lose {
@@ -534,47 +532,5 @@ impl Engine {
             }
         }
         it.longest = it.order.len().saturating_mul(2).max(ORDER_SLACK);
-    }
-
-    /// The time. It never goes back. Wakes the readers that waited for long enough.
-    #[total]
-    pub fn advance(&mut self, now: u64) {
-        self.now = self.now.max(now);
-        if self.now < self.due {
-            return;
-        }
-        let mut due = u64::MAX;
-        'tracks: for slot in 0..self.tracks.slots() {
-            if let Some(track) = self.tracks.at(slot) {
-                due = due.min(self.wake_late(track));
-            }
-        }
-        self.due = due;
-    }
-
-    /// When `advance` has something to do next.
-    #[total]
-    pub fn due(&self) -> u64 {
-        self.due
-    }
-
-    /// Wakes a track's readers whose time is up, and gives up on late groups. Gives when to look again.
-    #[total]
-    fn wake_late(&mut self, track: Id) -> u64 {
-        let now = self.now;
-        let grace = self.config.grace;
-        let Some(it) = self.tracks.get_mut(track) else { return u64::MAX };
-        if it.due > now {
-            return it.due;
-        }
-        let mut due = it.line.expire(now, grace, &mut self.woken);
-        'groups: for (_, id) in it.line.groups().iter() {
-            if let Some(cached) = self.groups.get_mut(*id) {
-                due = due.min(cached.group.expire(now, &mut self.woken));
-            }
-        }
-        it.due = due;
-        self.bill_gaps(track);
-        due
     }
 }

@@ -57,6 +57,8 @@ if [ "$(cat .tmp/wire/patched 2>/dev/null)" != "$patched" ]; then
 
 		#[path = "../../../../../../../parity/wire/moq-net/cached.rs"]
 		pub mod cached;
+		#[path = "../../../../../../../parity/wire/moq-net/late.rs"]
+		pub mod late;
 	RUST
 	cat >>"$net/model/group.rs" <<-'RUST'
 

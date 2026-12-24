@@ -1,0 +1,214 @@
+//! When a track's groups came, and at what time their media starts: moq-net's `Slot::arrived`, `stamps` and `departed`.
+//!
+//! A group is late once the next one came long ago, or once the newest frame is far past what it can still give. Since no
+//! frame of a group is later than the start of the next one, that start says how far the group reaches.
+//!
+//! Only what the publisher sent counts, and no group that a reader asked for again.
+
+use rangemap::one_sided::{at_or_after, at_or_before};
+use std::collections::BTreeMap;
+
+/// When one group came or started.
+#[derive(Clone, Copy)]
+struct Mark {
+    at: u64,
+    /// It was evicted. Of those between two groups that are here, only the lowest is remembered.
+    gone: bool,
+}
+
+/// Where a group starts that isn't here any more, and the first time after it.
+#[derive(Clone, Copy)]
+struct Past {
+    key: u64,
+    start: u64,
+    next: u64,
+}
+
+/// Where the groups beside one leave room for it: none starts before the one below it ends.
+#[derive(Clone, Copy)]
+pub struct Room {
+    /// The one below it that is here. The first time after that is for its owner to say.
+    pub below: Option<u64>,
+    /// The first time after those that aren't here any more.
+    pub floor: u64,
+    pub ceiling: Option<u64>,
+    /// What was below it may be gone, so nothing says that its start is right.
+    pub is_late: bool,
+}
+
+/// What is known of the groups of a track, also of some that were evicted.
+#[derive(Drop)]
+pub struct Arrivals {
+    came: BTreeMap<u64, Mark>,
+    /// Those that have a frame with a time.
+    starts: BTreeMap<u64, Mark>,
+    /// Where the groups that are here start, if nothing is wrong with that. moq-net's `Spans`.
+    bounds: BTreeMap<u64, u64>,
+    /// The highest one of those that aren't here any more.
+    past: Option<Past>,
+}
+
+impl Arrivals {
+    #[total]
+    pub fn new() -> Arrivals {
+        Arrivals { came: BTreeMap::new(), starts: BTreeMap::new(), bounds: BTreeMap::new(), past: None }
+    }
+
+    /// A group came. Gives the one below it, whose readers have to look again, as do those that wait between the two.
+    #[total]
+    pub fn land(&mut self, key: u64, now: u64) -> u64 {
+        self.came.insert(key, Mark { at: now, gone: false });
+        self.starts.remove(&key);
+        below(&self.came, key)
+    }
+
+    /// Between which times the group has to be.
+    #[total]
+    pub fn room(&self, key: u64) -> Room {
+        let below = match key.checked_sub(1) {
+            Some(last) => match at_or_before(&self.bounds, &last) {
+                Some((below, _)) => Some(*below),
+                None => None,
+            },
+            None => None,
+        };
+        let ceiling = match at_or_after(&self.bounds, &key.saturating_add(1)) {
+            Some((_, start)) => Some(*start),
+            None => None,
+        };
+        match self.past {
+            Some(past) if key < past.key => {
+                Room { below, floor: 0, ceiling: Some(ceiling.unwrap_or(past.start).min(past.start)), is_late: true }
+            }
+            Some(past) if key == past.key => Room { below, floor: 0, ceiling, is_late: true },
+            Some(past) => Room { below, floor: past.next, ceiling, is_late: false },
+            None => Room { below, floor: 0, ceiling, is_late: false },
+        }
+    }
+
+    /// The group starts at this time, which fits between its neighbours.
+    #[total]
+    pub fn bind(&mut self, key: u64, start: u64) {
+        self.bounds.insert(key, start);
+    }
+
+    #[total]
+    pub fn is_bound(&self, key: u64) -> bool {
+        self.bounds.contains_key(&key)
+    }
+
+    /// The group isn't here any more. The next one starts at `next` or later.
+    #[total]
+    pub fn release(&mut self, key: u64, next: u64) {
+        let Some(start) = self.bounds.remove(&key) else { return };
+        if self.past.is_none_or(|it| it.key < key) {
+            self.past = Some(Past { key, start, next });
+        }
+    }
+
+    /// The first frame of a group came. Gives the one below it that has a time, as `land` does.
+    #[total]
+    pub fn start(&mut self, key: u64, time: u64) -> u64 {
+        self.starts.insert(key, Mark { at: time, gone: false });
+        below(&self.starts, key)
+    }
+
+    /// The group didn't work out, so it is as if it hadn't come. `from` and `to` are the ends of the gap that it leaves among
+    /// those that are here, both not in it.
+    #[total]
+    pub fn fail(&mut self, key: u64, from: Option<u64>, to: Option<u64>) {
+        self.came.remove(&key);
+        self.starts.remove(&key);
+        self.trim(from, to);
+    }
+
+    /// The group was evicted, which changes nothing for the ones before it.
+    #[total]
+    pub fn depart(&mut self, key: u64, from: Option<u64>, to: Option<u64>) {
+        leave(&mut self.came, key);
+        leave(&mut self.starts, key);
+        self.trim(from, to);
+    }
+
+    /// Forgets all evicted groups between these two but the lowest.
+    #[total]
+    pub fn trim(&mut self, from: Option<u64>, to: Option<u64>) {
+        trim(&mut self.came, from, to);
+        trim(&mut self.starts, from, to);
+    }
+
+    /// When the next group after this one came, if there is one before `end`.
+    #[inline]
+    #[total]
+    pub fn passed(&self, key: u64, end: u64) -> Option<u64> {
+        after(&self.came, key, end)
+    }
+
+    /// The first time that this group can't have, if one before `end` has a frame.
+    #[inline]
+    #[total]
+    pub fn reach(&self, key: u64, end: u64) -> Option<u64> {
+        after(&self.starts, key, end)
+    }
+
+    /// The highest group before `end` that is here and has a frame with a time.
+    #[total]
+    pub fn newest(&self, end: u64) -> Option<u64> {
+        let mut end = end;
+        'marks: while let Some(last) = end.checked_sub(1) {
+            let (key, mark) = at_or_before(&self.starts, &last)?;
+            if !mark.gone {
+                return Some(*key);
+            }
+            end = *key;
+        }
+        None
+    }
+}
+
+#[total]
+fn leave(marks: &mut BTreeMap<u64, Mark>, key: u64) {
+    if let Some(mark) = marks.get_mut(&key) {
+        mark.gone = true;
+    }
+}
+
+#[inline]
+#[total]
+fn after(marks: &BTreeMap<u64, Mark>, key: u64, end: u64) -> Option<u64> {
+    let (next, mark) = at_or_after(marks, &key.checked_add(1)?)?;
+    if *next < end { Some(mark.at) } else { None }
+}
+
+#[total]
+fn below(marks: &BTreeMap<u64, Mark>, key: u64) -> u64 {
+    match key.checked_sub(1) {
+        Some(last) => match at_or_before(marks, &last) {
+            Some((key, _)) => *key,
+            None => 0,
+        },
+        None => 0,
+    }
+}
+
+/// Leaves only the lowest between these.
+#[total]
+fn trim(marks: &mut BTreeMap<u64, Mark>, from: Option<u64>, to: Option<u64>) {
+    let from = match from {
+        Some(from) => from.saturating_add(1),
+        None => 0,
+    };
+    let to = to.unwrap_or(u64::MAX);
+    let Some((first, _)) = at_or_after(marks, &from) else { return };
+    let Some(second) = first.checked_add(1) else { return };
+    let mut left = marks.len();
+    'marks: while left > 0 {
+        left -= 1;
+        let Some((key, _)) = at_or_after(marks, &second) else { return };
+        if second > to || *key >= to {
+            return;
+        }
+        let key = *key;
+        marks.remove(&key);
+    }
+}

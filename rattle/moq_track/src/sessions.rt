@@ -5,8 +5,8 @@ use crate::parts::{Pinned, turn};
 use rangemap::one_sided::at_or_after;
 use std::collections::VecDeque;
 use track_parts::group::Shed;
-use track_parts::ledger::PINS;
-use track_parts::table::Id;
+use track_ledger::ledger::PINS;
+use track_ledger::table::Id;
 
 /// All of a turn's low half.
 const LAST_SEQ: u128 = (1 << 64) - 1;

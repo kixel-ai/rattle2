@@ -25,7 +25,7 @@ use super::skips::Skips;
 use super::slots::Slots;
 use super::subscription::{Budget, Cover};
 use super::track::Hole;
-pub use super::track::cached;
+pub use super::track::{cached, late};
 use super::weak_cache::{WeakCache, WeakEntry};
 use super::{Timestamp, cache, clock, flate, frame, group, pace, record, skips};
 use crate::clock::Instant;

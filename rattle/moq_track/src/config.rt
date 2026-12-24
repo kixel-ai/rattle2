@@ -1,6 +1,6 @@
 //! How much an engine keeps, for how long, and what it bills.
 
-use track_parts::slots::Price;
+use track_ledger::slots::Price;
 
 /// How much is kept, and for how long. Times are in the caller's ticks, of which moq-net has ten a second.
 #[derive(Clone, Copy)]

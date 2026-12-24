@@ -1,8 +1,8 @@
 //! One group: its chunks, and the readers that wait at its end.
 
-use crate::ledger::Unbilled;
-use crate::owed::{Owed, Ticket, due, settle_all};
-use crate::slots::{Price, Slots};
+use track_ledger::ledger::Unbilled;
+use crate::owed::{Moment, Owed, Ticket, due, settle_all};
+use track_ledger::slots::{Price, Slots};
 use crate::tail::cancel;
 use slab::store::{SliceRef, StreamSlab};
 use std::collections::VecDeque;
@@ -15,6 +15,9 @@ pub struct Chunk {
     piece: SliceRef,
     /// Whether the frame ends here.
     last: bool,
+    /// The frame's time, if it has one.
+    timed: bool,
+    time: u64,
 }
 
 impl Chunk {
@@ -29,6 +32,22 @@ impl Chunk {
     pub fn is_last(&self) -> bool {
         self.last
     }
+
+    #[inline]
+    #[total]
+    pub fn time(&self) -> Option<u64> {
+        if self.timed { Some(self.time) } else { None }
+    }
+}
+
+/// The times of a group's frames, which never go back.
+#[derive(Clone, Copy)]
+struct Times {
+    /// The first frame's. `None` until one has a time.
+    first: Option<u64>,
+    latest: u64,
+    /// Where its publisher says that it ends.
+    end: Option<u64>,
 }
 
 /// What a group has at a position.
@@ -51,6 +70,16 @@ pub struct Shed {
     pub debt: u64,
     /// None once so many bytes went.
     pub cap: u64,
+}
+
+/// Some of a frame, or all of it.
+#[derive(Clone, Copy)]
+pub struct Frame<'a> {
+    pub bytes: &'a [u8],
+    /// Whether the frame ends with them.
+    pub last: bool,
+    /// The frame's time, in the units of its track.
+    pub time: Option<u64>,
 }
 
 /// Writes some of a frame to a slab. A small one that comes whole shares its slab with others, so that a quiet group doesn't
@@ -92,6 +121,7 @@ pub struct Group {
     price: Price,
     slots: Slots,
     slots_cost: u64,
+    times: Times,
     ghost counted: { base + length chunks ≡ end },
     ghost weighed: { bytes ≡ specs.size chunks + specs.size head },
     ghost parked: { specs.AllFor end waiters },
@@ -116,6 +146,7 @@ impl Group {
             price,
             slots: Slots::new(0),
             slots_cost: 0,
+            times: Times { first: None, latest: 0, end: None },
         }
     }
 
@@ -149,6 +180,56 @@ impl Group {
         self.base
     }
 
+    /// The time of its first frame that has one.
+    #[inline]
+    #[total]
+    pub fn started(&self) -> Option<u64> {
+        self.times.first
+    }
+
+    /// The time of its last one.
+    #[inline]
+    #[total]
+    pub fn latest(&self) -> u64 {
+        self.times.latest
+    }
+
+    /// Where its publisher says that it ends.
+    #[inline]
+    #[total]
+    pub fn closes(&self) -> Option<u64> {
+        self.times.end
+    }
+
+    /// The first time at which the next group may start.
+    #[total]
+    pub fn next(&self) -> u64 {
+        let next = if self.times.first.is_some() { self.times.latest.saturating_add(1) } else { 0 };
+        next.max(self.times.end.unwrap_or(0))
+    }
+
+    /// Says where it ends. False if that is before one of its frames.
+    #[total]
+    pub fn close_at(&mut self, end: u64) -> bool
+        ensures { self.new ≡ record self.old { times = self.new.times } }
+    {
+        if end < self.times.latest {
+            return false;
+        }
+        self.times.end = Some(end);
+        true
+    }
+
+    /// Whether a frame of this time may come next.
+    #[inline]
+    #[total]
+    pub fn takes(&self, time: Option<u64>) -> bool {
+        match time {
+            Some(time) => time >= self.times.latest,
+            None => true,
+        }
+    }
+
     /// Changes whenever its waiters are woken, all of them at once.
     #[inline]
     #[total]
@@ -180,10 +261,10 @@ impl Group {
     }
 
     /// Writes as much of a frame as fits in a slab, and wakes whoever waited for it. `last` says that the frame ends with
-    /// `bytes`. `None` if the group takes no more, or if there is no slab.
+    /// `bytes`. `None` if the group takes no more, if there is no slab, or if `time` goes back.
     #[inline]
     #[total]
-    pub fn write(&mut self, store: &mut StreamSlab, bytes: &[u8], last: bool, woken: &mut Vec<u64>) -> Option<(u32, Unbilled)>
+    pub fn write(&mut self, store: &mut StreamSlab, frame: Frame<'_>, woken: &mut Vec<u64>) -> Option<(u32, Unbilled)>
         ensures {
             elim result [
                 | Some it ↦ (it.1.cost ≡ specs.cost_of self.new) × (self.new.end ≡ self.old.end + 1) × (self.new.waiters ≡ [])
@@ -192,7 +273,8 @@ impl Group {
             ]
         }
     {
-        if !self.grows || self.end == u64::MAX || self.bytes > u64::MAX - u32::MAX as u64 {
+        let Frame { bytes, last, time } = frame;
+        if !self.grows || self.end == u64::MAX || self.bytes > u64::MAX - u32::MAX as u64 || !self.takes(time) {
             return None;
         }
         let before = self.cost();
@@ -204,9 +286,15 @@ impl Group {
         if self.slots.reserve(end) {
             self.slots_cost = self.slots.cost(self.base, self.head.len(), self.price);
         }
-        self.chunks.push_back(Chunk { piece, last });
+        self.chunks.push_back(Chunk { piece, last, timed: time.is_some(), time: time.unwrap_or(0) });
         self.end = end + 1;
         self.bytes += count as u64;
+        if let Some(time) = time {
+            self.times.latest = time;
+            if self.times.first.is_none() {
+                self.times.first = Some(time);
+            }
+        }
         if last {
             self.newest = self.partial;
             self.partial = self.end;
@@ -217,7 +305,7 @@ impl Group {
     /// Wakes all.
     #[inline]
     #[total]
-    fn wake(&mut self, woken: &mut Vec<u64>)
+    pub fn wake(&mut self, woken: &mut Vec<u64>)
         ensures none { self.new.waiters ≡ [] }
         ensures woken { woken.new ≡ woken.old ++ specs.wakers self.old.waiters }
         ensures same { specs.SameChunks self.old self.new }
@@ -242,7 +330,7 @@ impl Group {
     /// Waits for the next chunk. `None` if none comes.
     #[inline]
     #[total]
-    pub fn park(&mut self, reader: u32, waker: u64, until: u64) -> Option<Ticket>
+    pub fn park(&mut self, reader: u32, waker: u64, until: Moment) -> Option<Ticket>
         ensures {
             elim result [
                 | Some _ ↦
@@ -266,15 +354,15 @@ impl Group {
 
     /// Wakes all if one of them waited until now. Gives when to call this next.
     #[total]
-    pub fn expire(&mut self, now: u64, woken: &mut Vec<u64>) -> u64
+    pub fn expire(&mut self, now: Moment, woken: &mut Vec<u64>) -> Moment
         ensures { specs.AllAfter now self.new.waiters }
     {
         let due = due(&self.waiters);
-        if due > now {
+        if !due.is_due(now) {
             return due;
         }
         self.wake(woken);
-        u64::MAX
+        Moment::never()
     }
 
     #[inline]
@@ -368,7 +456,7 @@ impl Group {
             return;
         }
         self.bytes -= bytes;
-        let Chunk { piece, last: _ } = chunk;
+        let Chunk { piece, last: _, timed: _, time: _ } = chunk;
         store.release(piece);
     }
 
@@ -392,7 +480,7 @@ impl Group {
     {
         'head: while let Some(chunk) = self.head.pop() {
             self.bytes -= chunk.piece.len() as u64;
-            let Chunk { piece, last: _ } = chunk;
+            let Chunk { piece, last: _, timed: _, time: _ } = chunk;
             store.release(piece);
         }
         self.head_cost = 0;
@@ -435,6 +523,7 @@ impl Group {
             price: _,
             slots: _,
             slots_cost: _,
+            times: _,
         } = self;
         chunks.destroy_empty();
         head.destroy_empty();

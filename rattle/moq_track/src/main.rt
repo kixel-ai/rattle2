@@ -6,15 +6,18 @@
 
 pub mod cases;
 pub mod config;
+pub mod drift;
 pub mod edge;
 pub mod engine;
+mod late;
 mod parts;
 mod policy;
-mod read;
+pub mod read;
 pub mod script;
 mod sessions;
 
 pub use cases::engine_cases;
+pub use drift::late_cases;
 pub use script::cache_cases;
 
 /// 0 if the cases find nothing wrong.

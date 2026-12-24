@@ -17,14 +17,14 @@ impl Price {
 
     /// What so many slots cost by themselves.
     #[total]
-    pub(crate) fn slots(&self, count: usize) -> u64 {
+    pub fn slots(&self, count: usize) -> u64 {
         self.slot.saturating_mul(count as u64)
     }
 }
 
 /// Positions are the group's. One past the last that has a slot is `room`, and `inline` has one for free.
 #[derive(Clone, Copy)]
-pub(crate) struct Slots {
+pub struct Slots {
     inline: u64,
     room: u64,
 }

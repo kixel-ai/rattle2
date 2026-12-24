@@ -1,47 +1,8 @@
 pub mod Allows
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, length, min, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
-from Rattle.track_parts.types use group-Chunk, group-Group, ledger-Entry, owed-Owed, table-Id, tail-Gap, timeline-Timeline
-from native.List use get_or
-
--- ---- The ledger
-
-abbrev pub at : List ℕ → ℕ → ℕ
-at sums account = get_or sums account 0
-
--- What bytes of one account add to another.
-abbrev pub hit : (account asked bytes : ℕ) → ℕ
-hit account asked bytes = cond (eqb account asked) bytes 0
-
-abbrev pub part_of : ℕ → ledger-Entry → ℕ
-part_of account entry =
-    hit entry.class account entry.bytes + hit entry.tab account entry.bytes + hit entry.pin account entry.bytes
-
-abbrev pub share_of : ℕ → List ledger-Entry → ℕ
-share_of _ [] = 0
-share_of account (entry ∷ rest) = part_of account entry + share_of account rest
-
-abbrev pub used_by : List ledger-Entry → ℕ
-used_by [] = 0
-used_by (entry ∷ rest) = entry.bytes + used_by rest
-
-abbrev pub stamp_in : ledger-Entry → ℕ
-stamp_in entry = cond entry.sampled entry.stamp 0
-
-abbrev pub stamps_of : List ledger-Entry → ℕ
-stamps_of [] = 0
-stamps_of (entry ∷ rest) = stamp_in entry + stamps_of rest
-
-abbrev pub count_in : ledger-Entry → ℕ
-count_in entry = cond entry.sampled 1 0
-
-abbrev pub count_of : List ledger-Entry → ℕ
-count_of [] = 0
-count_of (entry ∷ rest) = count_in entry + count_of rest
-
--- All of its accounts are open.
-abbrev pub Known : ledger-Entry → ℕ → Type 0
-Known entry most = (entry.class < most) × (entry.tab < most) × (entry.pin < most)
+from Rattle.track_ledger.types use table-Id
+from Rattle.track_parts.types use group-Chunk, group-Group, owed-Owed, tail-Gap, timeline-Timeline
 
 -- ---- Who waits
 
@@ -104,9 +65,13 @@ GapsBelow _ [] = ⊤
 GapsBelow next (gap ∷ rest) =
     (gap.first ≤ gap.last) × (gap.last < next) × AllIn gap.first gap.last gap.waiters × GapsBelow next rest
 
+-- None of them has a group between these two.
+abbrev pub Past : (from to : ℕ) → List tail-Gap → Type 0
+Past _ _ [] = ⊤
+Past from to (gap ∷ rest) = ((to < gap.first) ⊎ (gap.last < from)) × Past from to rest
+
 abbrev pub Outside : ℕ → List tail-Gap → Type 0
-Outside _ [] = ⊤
-Outside key (gap ∷ rest) = ((key < gap.first) ⊎ (gap.last < key)) × Outside key rest
+Outside key = Past key key
 
 abbrev pub KeysOutside : List tail-Gap → Keys → Type 0
 KeysOutside _ [] = ⊤

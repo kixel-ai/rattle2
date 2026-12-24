@@ -430,6 +430,23 @@ mux-record:
     quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- record jitter >.tmp/mux/moq.txt
     mv .tmp/mux/moq.txt rattle/moq_jitter/moq.txt
 
+# Compare rattle/moq_webrtc with moq-webrtc, on this many random scripts of each kind, or of only one. It gets moq from GitHub.
+webrtc count="1000000" *kind:
+    parity/webrtc/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/webrtc/Cargo.toml -- {{ count }} {{ kind }}
+
+# Run moq-webrtc's own tests, with real WHIP and WHEP handshakes, while the port runs beside each part that it has and has to do
+# the same. Without two tests that fill its routing table by hand.
+webrtc-lockstep *args:
+    parity/webrtc/fetch.sh lockstep
+    cd .tmp/webrtc/moq && nix shell --inputs-from ../../.. nixpkgs#ffmpeg-headless --command quest gate cargo test -p moq-webrtc -- --skip model::routing --skip model::guards_matter {{ args }}
+
+# Record what moq-webrtc answers, which `just ci` compares with rattle/moq_webrtc. Then run `just mir moq_webrtc`.
+webrtc-record:
+    parity/webrtc/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/webrtc/Cargo.toml -- record >.tmp/webrtc/moq.txt
+    mv .tmp/webrtc/moq.txt rattle/moq_webrtc/moq.txt
+
 # Compare rattle/kuic_base with the files of moq's own kuic, on this many random inputs of each kind. It gets them from GitHub.
 kuic-base count="2000000": (kuic "base" count)
 

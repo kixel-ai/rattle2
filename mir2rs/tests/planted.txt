@@ -135,6 +135,9 @@ lane-choice | lane-choice | h264_transform | interpreter | debug | left == right
 lane-fold | lane-fold | h264_transform | interpreter | debug | unsafe precondition
 lane-width | lane-width | wire_simd | interpreter | debug | left == right
 lane-bounds | bounds | wire_simd | interpreter xor_cases | asan | -buffer-overflow
+kernels-bitmask | bitmask | kernels | interpreter start_codes | debug | left == right
+kernels-bounds | bounds | kernels | interpreter start_codes | asan | -buffer-overflow
+loudness-float | float | loudness | interpreter levels_of_sound | debug | left == right
 select | select | kongest | interpreter | debug | left == right
 wide | wide | boundary kongest | interpreter | armv7 | another alignment
 wide-slice | wide-slice | mir2rs | refuse | debug | it has another alignment

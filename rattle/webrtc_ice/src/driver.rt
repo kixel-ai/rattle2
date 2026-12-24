@@ -1,0 +1,426 @@
+//! What an agent does next, and which addresses its peer proved. moq-webrtc's `ice/agent.rs` says why.
+
+use std::collections::VecDeque;
+use webrtc_mux::key::Addr;
+
+/// How long ICE may take to connect, 30 s in nanoseconds.
+pub const ESTABLISH_TIMEOUT: u64 = 30_000_000_000;
+/// How many of its latest checks an agent remembers, and how many addresses that answered one.
+pub const CHECKS: usize = 64;
+/// How many datagrams wait for a full socket.
+pub const OUTBOX: usize = 256;
+
+/// Why an agent stopped.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Reason {
+    /// str0m finished draining the connection.
+    Closed,
+    /// ICE didn't connect in time.
+    TimedOut,
+    /// The peer stopped answering.
+    Lost,
+    /// An error of the caller's, by a number that it gave.
+    Other(u64),
+}
+
+/// A binding request that the socket took: its transaction ID, and where it went.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Check {
+    pub id: u128,
+    pub dst: Addr,
+}
+
+/// A datagram that waits for the socket.
+#[derive(Drop)]
+pub struct Outgoing {
+    pub data: Vec<u8>,
+    pub dst: Addr,
+    /// Which of our addresses it leaves from.
+    pub ip: Option<u128>,
+    /// Its transaction ID, if it is a binding request.
+    pub check: Option<u128>,
+}
+
+#[derive(Drop)]
+pub enum Phase {
+    /// ICE has yet to connect. `answered` has the addresses that answered a check, if the port is shared.
+    Establishing { started: u64, answered: Option<Vec<Addr>>, closing: bool },
+    Connected { closing: bool },
+    /// Every later call to `next` says why.
+    Failed(Reason),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    /// Hand this event out, by the number that `push` had.
+    Event(u64),
+    /// Send `front`, and then call `complete`.
+    Send,
+    Close,
+    Timeout,
+    Wait(u64),
+    /// Read what already arrived, and then call `expire`.
+    Expired,
+    Stop(Reason),
+}
+
+/// What the socket did with a datagram.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Sending {
+    Accepted,
+    Refused,
+    /// It is full, so the datagram waits.
+    Full,
+}
+
+/// How a binding response belongs to a check, and whether to remember the path it came by.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    Unmatched,
+    Matched,
+    Learn,
+}
+
+/// ICE's state, as far as it matters here.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Up,
+    Down,
+    Between,
+}
+
+#[derive(Drop)]
+pub struct Driver {
+    events: VecDeque<u64>,
+    /// When str0m wants to be called again.
+    timeout: u64,
+    /// Sent first the next time.
+    outbox: VecDeque<Outgoing>,
+    /// The latest checks, the oldest first.
+    recent: VecDeque<Check>,
+    phase: Phase,
+    ghost bounded: { specs.IsBounded outbox recent phase },
+}
+
+impl Driver {
+    pub fn new(now: u64, shared: bool) -> Driver
+        ensures { specs.Justified [] result }
+    {
+        let answered = if shared { Some(Vec::new()) } else { None };
+        Driver {
+            events: VecDeque::new(),
+            timeout: now,
+            outbox: VecDeque::new(),
+            recent: VecDeque::new(),
+            phase: Phase::Establishing { started: now, answered, closing: false },
+        }
+    }
+
+    /// Queues an event of str0m's.
+    pub fn push(&mut self, event: u64)
+        ensures keeps { (trace : _) → specs.Justified trace self.old → specs.Justified trace self.new }
+        ensures { (self.new.events ≡ self.old.events ++ [ event ]) × (self.new.phase ≡ self.old.phase) }
+    {
+        self.events.push_back(event);
+    }
+
+    /// An event that is there already.
+    pub fn queued(&mut self) -> Option<u64>
+        ensures keeps { (trace : _) → specs.Justified trace self.old → specs.Justified trace self.new }
+    {
+        self.events.pop_front()
+    }
+
+    pub fn set_timeout(&mut self, timeout: u64)
+        ensures keeps { (trace : _) → specs.Justified trace self.old → specs.Justified trace self.new }
+        ensures { (self.new.timeout ≡ timeout) × (self.new.phase ≡ self.old.phase) }
+    {
+        self.timeout = timeout;
+    }
+
+    /// Closes the connection once it has sent everything.
+    pub fn close(&mut self)
+        ensures keeps { (trace : _) → specs.Justified trace self.old → specs.Justified trace self.new }
+        ensures phase { specs.reason self.new.phase ≡ specs.reason self.old.phase }
+    {
+        match &mut self.phase {
+            Phase::Establishing { closing, .. } => *closing = true,
+            Phase::Connected { closing } => *closing = true,
+            Phase::Failed(_) => {}
+        }
+    }
+
+    /// What to do now. `alive` and `connected` are what str0m says of itself, and no frame waits when it is connected.
+    pub fn next(&mut self, now: u64, alive: bool, connected: bool) -> Action
+        ensures keeps { (trace : _) → specs.Justified trace self.old → specs.Justified trace self.new }
+        ensures action { result ≡ specs.next self.old now alive connected }
+        ensures reason { specs.reason self.new.phase ≡ specs.reason_after self.old alive }
+        ensures queues { (self.new.events ≡ drop 1 self.old.events) × (self.new.outbox ≡ self.old.outbox) }
+        ensures waits { (deadline : ℕ) → result ≡ types.Wait deadline → now < deadline }
+    {
+        if let Some(event) = self.events.pop_front() {
+            return Action::Event(event);
+        }
+        if !self.outbox.is_empty() {
+            return Action::Send;
+        }
+        if let Phase::Failed(reason) = &self.phase {
+            return Action::Stop(*reason);
+        }
+        if !alive {
+            self.phase = Phase::Failed(Reason::Closed);
+            return Action::Stop(Reason::Closed);
+        }
+        let mut deadline = self.timeout;
+        if let Phase::Establishing { started, .. } = &self.phase {
+            let establish = started.saturating_add(ESTABLISH_TIMEOUT);
+            if establish <= now {
+                return Action::Expired;
+            }
+            deadline = deadline.min(establish);
+        }
+        if deadline <= now {
+            return Action::Timeout;
+        }
+        if connected && self.take_closing() {
+            return Action::Close;
+        }
+        Action::Wait(deadline)
+    }
+
+    fn take_closing(&mut self) -> bool
+        ensures keeps { (trace : _) → specs.Justified trace self.old → specs.Justified trace self.new }
+        ensures value { result ≡ specs.is_closing self.old.phase }
+        ensures rest {
+            (specs.reason self.new.phase ≡ specs.reason self.old.phase) × (self.new.events ≡ self.old.events)
+            × (self.new.outbox ≡ self.old.outbox)
+        }
+    {
+        match &mut self.phase {
+            Phase::Establishing { closing, .. } => std::mem::replace(closing, false),
+            Phase::Connected { closing } => std::mem::replace(closing, false),
+            Phase::Failed(_) => false,
+        }
+    }
+
+    /// The datagram to send first.
+    pub fn front(&self) -> Option<&Outgoing>
+        ensures { specs.referent result ≡ specs.first self.now.outbox }
+    {
+        self.outbox.front()
+    }
+
+    /// What the socket did with a datagram that didn't wait. If it is full, the datagram waits, or is lost past 256.
+    pub fn transmit(&mut self, data: &[u8], dst: Addr, ip: Option<u128>, check: Option<u128>, sending: Sending)
+        ensures keeps {
+            (trace : _) → specs.Justified trace self.old
+            → specs.Justified (specs.sent sending check dst trace) self.new
+        }
+        ensures phase { self.new.phase ≡ self.old.phase }
+    {
+        match sending {
+            Sending::Full => {
+                if self.outbox.len() < OUTBOX {
+                    self.outbox.push_back(Outgoing { data: data.to_vec(), dst, ip, check });
+                }
+            }
+            Sending::Accepted => self.sent(dst, check),
+            Sending::Refused => {}
+        }
+    }
+
+    /// The socket took `front`, or refused it.
+    pub fn complete(&mut self, accepted: bool)
+        ensures keeps {
+            (trace : _) → specs.Justified trace self.old
+            → specs.Justified (specs.completed accepted (specs.first self.old.outbox) trace) self.new
+        }
+        ensures rest { (self.new.outbox ≡ drop 1 self.old.outbox) × (self.new.phase ≡ self.old.phase) × (self.new.events ≡ self.old.events) }
+    {
+        if let Some(packet) = self.outbox.pop_front() {
+            if accepted {
+                self.sent(packet.dst, packet.check);
+            }
+        }
+    }
+
+    /// Only a check that the socket took can prove a path. One that waits may still be lost.
+    fn sent(&mut self, dst: Addr, check: Option<u128>)
+        ensures keeps {
+            (trace : _) → specs.Justified trace self.old
+            → specs.Justified (specs.sent types.Accepted check dst trace) self.new
+        }
+        ensures rest { (self.new.outbox ≡ self.old.outbox) × (self.new.phase ≡ self.old.phase) × (self.new.events ≡ self.old.events) }
+    {
+        if let Some(id) = check {
+            if self.recent.len() == CHECKS {
+                self.recent.pop_front();
+            }
+            self.recent.push_back(Check { id, dst });
+        }
+    }
+
+    /// A binding response came from `src`, to a request with this transaction ID. str0m checks its integrity later, and
+    /// refuses to connect ICE by a forged one, so what `ice` gives is proven only once str0m says that it is connected.
+    pub fn receive(&mut self, id: u128, src: Addr, success: bool) -> Answer
+        ensures keeps {
+            (trace : _) → specs.Justified trace self.old
+            → specs.Justified (cond success (types.Answered id src ∷ trace) trace) self.new
+        }
+        ensures unmatched { (result ≡ types.Unmatched) ↔ (specs.has_check self.old.recent id src ≡ false) }
+        ensures learns { result ≡ types.Learn → success ≡ true }
+        ensures phase { specs.reason self.new.phase ≡ specs.reason self.old.phase }
+    {
+        if !self.is_recent(id, src) {
+            return Answer::Unmatched;
+        }
+        if success {
+            if let Phase::Establishing { answered: Some(answered), .. } = &mut self.phase {
+                if answered.len() < CHECKS && !is_among(answered, src) {
+                    answered.push(src);
+                    return Answer::Learn;
+                }
+            }
+        }
+        Answer::Matched
+    }
+
+    fn is_recent(&self, id: u128, dst: Addr) -> bool
+        ensures { result ≡ specs.has_check self.now.recent id dst }
+    {
+        let mut i = 0;
+        while i < self.recent.len() {
+            let Some(check) = self.recent.get(i) else { unreachable!() };
+            if check.id == id && check.dst == dst {
+                return true;
+            }
+            i += 1;
+        }
+        false
+    }
+
+    /// ICE's state changed. Only the first connection gives the addresses that answered a check, to `confirm` them.
+    pub fn ice(&mut self, state: State) -> Vec<Addr>
+        ensures keeps { (trace : _) → specs.Justified trace self.old → specs.Justified trace self.new }
+        ensures proven {
+            (trace : _) → specs.Justified trace self.old
+            → (addr : _) → specs.among result addr ≡ true → specs.is_proven trace addr ≡ true
+        }
+        ensures bound { length result ≤ 64 }
+        ensures once { specs.is_establishing self.old.phase ≡ false → result ≡ [] }
+        ensures connects { state ≡ types.Up → specs.is_establishing self.new.phase ≡ false }
+        ensures fails { state ≡ types.Down → specs.reason self.new.phase ≡ specs.first_reason self.old.phase types.Lost }
+    {
+        match state {
+            State::Down => {
+                self.fail(Reason::Lost);
+                Vec::new()
+            }
+            State::Up => self.connect(),
+            State::Between => Vec::new(),
+        }
+    }
+
+    fn connect(&mut self) -> Vec<Addr>
+        ensures keeps { (trace : _) → specs.Justified trace self.old → specs.Justified trace self.new }
+        ensures proven {
+            (trace : _) → specs.Justified trace self.old
+            → (addr : _) → specs.among result addr ≡ true → specs.is_proven trace addr ≡ true
+        }
+        ensures bound { length result ≤ 64 }
+        ensures once { specs.is_establishing self.old.phase ≡ false → result ≡ [] }
+        ensures connects { specs.is_establishing self.new.phase ≡ false }
+    {
+        let Phase::Establishing { answered, closing, .. } = &mut self.phase else {
+            return Vec::new();
+        };
+        let answered = answered.take();
+        let closing = *closing;
+        self.phase = Phase::Connected { closing };
+        match answered {
+            Some(answered) => answered,
+            None => Vec::new(),
+        }
+    }
+
+    /// The deadline passed, and what came before it was read.
+    pub fn expire(&mut self)
+        ensures keeps { (trace : _) → specs.Justified trace self.old → specs.Justified trace self.new }
+        ensures value { specs.is_establishing self.new.phase ≡ false }
+    {
+        if let Phase::Establishing { .. } = &self.phase {
+            self.phase = Phase::Failed(Reason::TimedOut);
+        }
+    }
+
+    /// Ends the connection. The first reason stays.
+    pub fn fail(&mut self, reason: Reason)
+        ensures keeps { (trace : _) → specs.Justified trace self.old → specs.Justified trace self.new }
+        ensures value { specs.reason self.new.phase ≡ specs.first_reason self.old.phase reason }
+    {
+        if let Phase::Failed(_) = &self.phase {
+            return;
+        }
+        self.phase = Phase::Failed(reason);
+    }
+
+    /// str0m failed. Before ICE connects, no DTLS record can reach the peer, so a handshake that gives up is a timeout.
+    pub fn fail_output(&mut self, dtls: bool, reason: Reason)
+        ensures keeps { (trace : _) → specs.Justified trace self.old → specs.Justified trace self.new }
+        ensures value {
+            specs.reason self.new.phase
+            ≡ specs.first_reason self.old.phase (cond (dtls && specs.is_establishing self.old.phase) types.TimedOut reason)
+        }
+    {
+        if dtls {
+            if let Phase::Establishing { .. } = &self.phase {
+                self.phase = Phase::Failed(Reason::TimedOut);
+                return;
+            }
+        }
+        self.fail(reason);
+    }
+
+    pub fn failed(&self) -> Option<Reason>
+        ensures { result ≡ specs.reason self.now.phase }
+    {
+        match &self.phase {
+            Phase::Failed(reason) => Some(*reason),
+            _ => None,
+        }
+    }
+
+    pub fn is_connected(&self) -> bool {
+        match &self.phase {
+            Phase::Connected { .. } => true,
+            _ => false,
+        }
+    }
+
+    /// How many datagrams wait and how many checks it remembers.
+    pub fn sizes(&self) -> (usize, usize)
+        ensures { (result.0 ≤ 256) × (result.1 ≤ 64) }
+    {
+        (self.outbox.len(), self.recent.len())
+    }
+}
+
+fn is_among(addrs: &[Addr], addr: Addr) -> bool
+    ensures { result ≡ specs.among addrs.now addr }
+{
+    for other in addrs {
+        if *other == addr {
+            return true;
+        }
+    }
+    false
+}
+
+/// What happened, for the contracts alone. No program makes one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// The socket took a check.
+    Sent(u128, Addr),
+    /// A successful response with this ID came from this address.
+    Answered(u128, Addr),
+}

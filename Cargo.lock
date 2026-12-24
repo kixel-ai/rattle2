@@ -523,6 +523,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kernels"
+version = "0.0.0"
+dependencies = [
+ "memchr",
+ "mir2rs",
+ "moq_mux_core",
+ "swole",
+]
+
+[[package]]
 name = "kio"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -695,6 +705,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "loudness"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+ "swole",
+]
+
+[[package]]
 name = "marks"
 version = "0.0.0"
 
@@ -829,6 +847,13 @@ version = "0.0.0"
 dependencies = [
  "mir2rs",
  "record",
+]
+
+[[package]]
+name = "moq_webrtc"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
 ]
 
 [[package]]

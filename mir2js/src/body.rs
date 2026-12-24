@@ -13,6 +13,7 @@ use crate::vars::{Target, Var};
 use rattle_ir::plant;
 use rattle_ir::syntax::*;
 use rattle_ir::types::{Environment, Id, Result, Type, lookup};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 /// What stands for an address until nothing reads it. A block has none, so a program that needs the number is refused.
@@ -101,6 +102,8 @@ pub struct Body<'e, 't, 'p> {
     pub environment: Environment,
     pub locals: Vec<Id>,
     pub flow: Rc<Flow>,
+    /// What each storage has that is variables and not memory, by the local with its address.
+    pub plain: HashMap<usize, Value>,
     /// What the pointers of each variable lead to.
     pub vars: Vec<Vec<Var>>,
     pub result: Id,
@@ -125,6 +128,7 @@ impl Body<'_, '_, '_> {
         self.scopes.clear();
         self.labels = 0;
         self.facts.clear();
+        self.plain.clear();
         self.statements(statements)?;
         // Rattle proved that every way through the body returns.
         if !ends(statements) {
@@ -277,6 +281,17 @@ impl Body<'_, '_, '_> {
                 let value = self.rvalue(rvalue, hint)?;
                 self.set(statement, *local, value)?;
             }
+            Statement::Store(place, operand) if self.is_plain(place) => {
+                let own = self.plain_at(place)?;
+                let value = self.operand(operand)?;
+                self.same(value.ty, own.ty)?;
+                self.unify(&own.vars, &value.vars)?;
+                // No value reads one of these: the statements that load from them give it to a local.
+                self.facts.sets(&own.parts, &value.parts, None);
+                for (name, value) in own.parts.into_iter().zip(value.parts) {
+                    self.lines.push(Line::Set(name, value));
+                }
+            }
             Statement::Store(place, operand) => {
                 let at = self.place(place)?;
                 let value = self.operand(operand)?;
@@ -305,6 +320,22 @@ impl Body<'_, '_, '_> {
                 let ty = self.resolve(*ty)?;
                 let form = self.form(ty)?;
                 let own = self.fresh(form.pointers);
+                let has_array = form.parts.iter().any(|it| matches!(it, Part::Array(..)));
+                if self.flow.plain.contains(local) && !has_array {
+                    let names = 0..form.parts.len();
+                    let names: Vec<String> = names.map(|it| format!("_{local}$s{it}")).collect();
+                    for (name, &part) in names.iter().zip(&form.parts) {
+                        self.declare(name, part, &own)?;
+                    }
+                    let value = Value {
+                        ty,
+                        parts: names,
+                        vars: own,
+                        sum: None,
+                    };
+                    self.plain.insert(*local, value);
+                    return self.statements(body);
+                }
                 let var = self.emitter.vars.fresh();
                 self.leads_to(var, ty, &own)?;
                 let pointer = self.intern(Type::RawPointer);
@@ -552,6 +583,27 @@ impl Body<'_, '_, '_> {
             self.emitter.vars.leads_to(var, Target { unit, vars })?;
         }
         Ok(())
+    }
+
+    /// Whether a place is in a storage that is variables.
+    fn is_plain(&self, place: &Place) -> bool {
+        matches!(&place.pointer, Operand::Copy(local) if self.plain.contains_key(local))
+    }
+
+    /// The variables of a place in such a storage.
+    fn plain_at(&mut self, place: &Place) -> Result<Value> {
+        let own = match &place.pointer {
+            Operand::Copy(local) => self.plain.get(local).cloned(),
+            _ => None,
+        };
+        let mut value = own.ok_or("a storage isn't variables")?;
+        for it in &place.projections {
+            let Projection::Field(variant, index) = it else {
+                return Err("a storage of variables has only fields".into());
+            };
+            value = self.extract(&value, *variant, *index)?;
+        }
+        Ok(value)
     }
 
     fn place(&mut self, place: &Place) -> Result<Address> {
@@ -988,6 +1040,15 @@ impl Body<'_, '_, '_> {
                 };
                 one(u32, text)
             }
+            Rvalue::VariantAt(place) if self.is_plain(place) => {
+                let value = self.plain_at(place)?;
+                let text = match self.has_tag(value.ty)? {
+                    true => value.parts[0].clone(),
+                    false => "0".into(),
+                };
+                one(u32, text)
+            }
+            Rvalue::Load(place) if self.is_plain(place) => self.plain_at(place)?,
             Rvalue::VariantAt(place) => {
                 let at = self.place(place)?;
                 let text = match (self.has_tag(at.ty)?, at.kind) {

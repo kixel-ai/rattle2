@@ -272,10 +272,37 @@ fn without_zeros(text: &str) -> String {
     for before in ["[", "(", ", ", " = "] {
         text = text.replace(&format!("{before}0 + "), before);
     }
+    text = with_constant_indexes(text);
     match text.strip_prefix("0 + ") {
         Some(rest) => rest.to_string(),
         None => text,
     }
+}
+
+/// An index that is a constant needs no call, and one of 0 no sum. Only indexes are in these calls, so this leaves each other
+/// `+ 0` alone, which makes a -0 a 0.
+fn with_constant_indexes(mut text: String) -> String {
+    let call = "rs.index(";
+    let mut from = 0;
+    while let Some(at) = text[from..].find(call).map(|it| from + it) {
+        from = at + call.len();
+        let rest = &text[from..];
+        let digits = rest.chars().take_while(char::is_ascii_digit).count();
+        let (index, Some(after)) = (&rest[..digits], rest[digits..].strip_prefix(')')) else {
+            continue;
+        };
+        if digits == 0 {
+            continue;
+        }
+        let before = &text[..at];
+        let ends = after.is_empty() || after.starts_with([']', ',', ')', ';']);
+        text = match before.strip_suffix(" + ") {
+            Some(sum) if index == "0" && ends => format!("{sum}{after}"),
+            _ => format!("{before}{index}{after}"),
+        };
+        from = 0;
+    }
+    text
 }
 
 /// The text with something else in place of some variables, in parentheses where it needs them.

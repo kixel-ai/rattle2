@@ -5,7 +5,7 @@
 
 use rattle_ir::syntax::*;
 use rattle_ir::types::Result;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 /// The assignments that may have been the last one, for each local.
@@ -20,6 +20,8 @@ pub struct Flow {
     pub variables: Vec<(usize, usize)>,
     /// The variables that the parameters start in.
     pub parameters: Vec<usize>,
+    /// The locals with the address of a storage that only loads and stores of its own fields use. It can be variables.
+    pub plain: HashSet<usize>,
 }
 
 impl Flow {
@@ -72,7 +74,10 @@ pub fn flow(function: &Function, body: &[Statement]) -> Result<Flow> {
             }
         }
     }
-    let mut flow = Flow::default();
+    let mut flow = Flow {
+        plain: plain(body),
+        ..Flow::default()
+    };
     let mut numbers = HashMap::new();
     let mut of_local = vec![0; count];
     let mut variable = |flow: &mut Flow, parents: &mut Vec<usize>, it: usize| {
@@ -101,6 +106,101 @@ pub fn flow(function: &Function, body: &[Statement]) -> Result<Flow> {
         }
     }
     Ok(flow)
+}
+
+/// How something uses a local.
+#[derive(Default)]
+struct Uses<'a> {
+    /// The type of the storage whose address it is.
+    storage: Option<Ty>,
+    places: Vec<&'a Place>,
+    /// Anything but a load or a store there, or a second storage.
+    has_other: bool,
+}
+
+fn plain(body: &[Statement]) -> HashSet<usize> {
+    let mut uses = HashMap::new();
+    find_uses(body, &mut uses);
+    let is_plain = |it: &Uses| {
+        !it.has_other
+            && it.storage.is_some_and(|ty| {
+                it.places.iter().all(|place| {
+                    let mut projections = place.projections.iter();
+                    place.ty == ty && projections.all(|it| matches!(it, Projection::Field(..)))
+                })
+            })
+    };
+    uses.iter()
+        .filter(|(_, it)| is_plain(it))
+        .map(|(&local, _)| local)
+        .collect()
+}
+
+fn find_uses<'a>(body: &'a [Statement], uses: &mut HashMap<usize, Uses<'a>>) {
+    for statement in body {
+        let mut read = Vec::new();
+        let mut set = None;
+        match statement {
+            Statement::Assign(local, rvalue) => {
+                set = Some(*local);
+                in_rvalue(rvalue, &mut read);
+                if let Rvalue::Load(place) | Rvalue::VariantAt(place) = rvalue {
+                    read.remove(0);
+                    at_place(place, uses);
+                }
+            }
+            Statement::Store(place, operand) => {
+                in_place(place, &mut read);
+                read.remove(0);
+                read.push(operand);
+                at_place(place, uses);
+            }
+            Statement::Bulk(local, _, operands) => {
+                set = Some(*local);
+                read.extend(operands);
+            }
+            Statement::Call(local, callee, operands) => {
+                set = Some(*local);
+                in_callee(callee, &mut read);
+                read.extend(operands);
+            }
+            Statement::Storage(local, ty, body) => {
+                let own = uses.entry(*local).or_default();
+                own.has_other |= own.storage.replace(*ty).is_some();
+                find_uses(body, uses);
+            }
+            Statement::Cond(condition, on_true, on_false) => {
+                read.push(condition);
+                find_uses(on_true, uses);
+                find_uses(on_false, uses);
+            }
+            Statement::Switch(operand, arms, otherwise) => {
+                read.push(operand);
+                arms.iter().for_each(|(_, body)| find_uses(body, uses));
+                find_uses(otherwise, uses);
+            }
+            Statement::Block(body) | Statement::Loop(body) => find_uses(body, uses),
+            Statement::Return(operand) => read.push(operand),
+            Statement::ReadConstant(local, ..) | Statement::Vector(local, ..) => set = Some(*local),
+            Statement::WithWitness(_)
+            | Statement::Exit(_)
+            | Statement::Abort
+            | Statement::Unreachable => {}
+        }
+        let locals = read.into_iter().filter_map(|it| match it {
+            Operand::Copy(local) => Some(*local),
+            _ => None,
+        });
+        for local in locals.chain(set) {
+            uses.entry(local).or_default().has_other = true;
+        }
+    }
+}
+
+fn at_place<'a>(place: &'a Place, uses: &mut HashMap<usize, Uses<'a>>) {
+    if let Operand::Copy(local) = place.pointer {
+        uses.entry(local).or_default().places.push(place);
+    }
 }
 
 fn join(left: Option<State>, right: Option<State>) -> Option<State> {

@@ -332,6 +332,7 @@ impl<'t, 'p> Emitter<'t, 'p> {
             environment,
             locals,
             flow: flow.clone(),
+            plain: HashMap::new(),
             vars: own,
             result,
             result_vars: given.to_vec(),

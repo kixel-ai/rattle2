@@ -1,0 +1,215 @@
+//! One size from a codec, its record and a frame. It's never 0 in either direction.
+
+use av1_sequence::error::Error as SequenceError;
+use av1_sequence::frame;
+use av1_sequence::obu::ObuHeader;
+use av1_sequence::sequence::SequenceHeader;
+use kodecs_h264::sps::SpsMetadata;
+use moq_mux_core::annexb::{is_config_record, next_prefixed, next_unit, within, NalError};
+use moq_mux_core::av1::{find_sequence_header, next_obu};
+use mux_sets::records::parse_sps;
+
+use crate::record::{self, Record};
+use crate::vpx::{self, VpxError};
+
+/// A codec whose streams say how large their pictures are.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Codec {
+    H264,
+    H265,
+    Av1,
+    Vp8,
+    Vp9,
+}
+
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Error {
+    /// The record is no `avcC` or `hvcC`, or ends too soon.
+    Record,
+    /// The record has no SPS.
+    NoSps,
+    /// The SPS that counts can't be read.
+    Sps,
+    Unit(NalError),
+    Vpx(VpxError),
+    Sequence(SequenceError),
+}
+
+/// `None` if there is nothing in one direction.
+fn real(width: u32, height: u32) -> Option<(u32, u32)>
+    ensures { (w h : ℕ) → result ≡ Some (w, h) → (1 ≤ w) × (1 ≤ h) }
+{
+    if width == 0 || height == 0 { None } else { Some((width, height)) }
+}
+
+/// The part that an H.264 SPS shows.
+fn h264_size(unit: &[u8]) -> Option<(u32, u32)> {
+    let sps = SpsMetadata::parse(unit, unit.len()).ok()?;
+    Some((sps.width, sps.height))
+}
+
+/// The part that an H.265 SPS shows.
+fn h265_size(unit: &[u8]) -> Option<(u32, u32)> {
+    let shown = parse_sps(unit)?.visible_rectangle();
+    Some((shown.max.x.saturating_sub(shown.min.x), shown.max.y.saturating_sub(shown.min.y)))
+}
+
+/// Whether this is an H.265 unit of the base layer. The others have parameter sets of another form.
+fn is_base(unit: &[u8]) -> bool {
+    let [first, second, ..] = unit else { return false };
+    first % 2 == 0 && second / 8 == 0
+}
+
+fn is_sps(is_h265: bool, unit: &[u8]) -> bool {
+    let Some(header) = unit.first() else { return false };
+    if is_h265 { header / 2 % 64 == 33 } else { header % 32 == 7 }
+}
+
+/// The SPS that counts: the first one, and of H.265 the first one of the base layer.
+fn first_sps<'a>(is_h265: bool, sequences: &[&'a [u8]]) -> Result<&'a [u8], Error> {
+    'sequences: for it in sequences {
+        if !is_h265 || is_base(it) {
+            return Ok(*it);
+        }
+    }
+    Err(Error::NoSps)
+}
+
+/// The size in a record, or in parameter sets that have start codes.
+fn recorded(is_h265: bool, record: &[u8]) -> Result<Option<(u32, u32)>, Error> {
+    if is_config_record(record) {
+        if is_h265 {
+            let Record { sequences, .. } = record::hvcc(record).ok_or(Error::Record)?;
+            return Ok(Some(h265_size(first_sps(true, sequences.as_slice())?).ok_or(Error::Sps)?));
+        }
+        let Record { sequences, .. } = record::avcc(record).ok_or(Error::Record)?;
+        'sequences: for it in sequences.iter() {
+            if let Some(size) = h264_size(it) {
+                return Ok(Some(size));
+            }
+        }
+        return Ok(None);
+    }
+    let mut rest = record;
+    'units: while let Ok(Some(span)) = next_unit(rest, true) {
+        let unit = within(rest, span);
+        if is_sps(is_h265, unit) && (!is_h265 || is_base(unit)) {
+            return Ok(Some(if is_h265 { h265_size(unit) } else { h264_size(unit) }.ok_or(Error::Sps)?));
+        }
+        rest = rest.split_at(span.end()).1;
+    }
+    Err(Error::NoSps)
+}
+
+/// The size in the last SPS of a sample, whose units have their length ahead in as many bytes as the record says.
+fn in_band(is_h265: bool, record: &[u8], sample: &[u8]) -> Result<Option<(u32, u32)>, Error> {
+    let Record { size, .. } = if is_h265 { record::hvcc(record) } else { record::avcc(record) }.ok_or(Error::Record)?;
+    let mut last = None;
+    let mut rest = sample;
+    // A unit that isn't whole ends the sample.
+    'units: while let Ok(Some(span)) = next_prefixed(rest, size) {
+        let unit = within(rest, span);
+        if is_sps(is_h265, unit) && (!is_h265 || is_base(unit)) {
+            last = Some(unit);
+        }
+        rest = rest.split_at(span.end()).1;
+    }
+    let Some(unit) = last else { return Ok(None) };
+    Ok(if is_h265 { h265_size(unit) } else { h264_size(unit) })
+}
+
+/// More than the longest header of a unit has. So a long one costs no more.
+const LEAD: usize = 1024;
+
+fn lead(unit: &[u8]) -> &[u8] {
+    unit.split_at(unit.len().min(LEAD)).0
+}
+
+/// The last sequence header, if it can be read.
+fn sequence(units: &[u8]) -> Option<SequenceHeader>
+    ensures { (it : _) → result ≡ Some it → specs.SequenceWithin it }
+{
+    let span = find_sequence_header(units)?;
+    SequenceHeader::parse(lead(within(units, span))).ok()
+}
+
+/// The most that the last sequence header allows.
+fn av1_most(units: &[u8]) -> Option<(u32, u32)> {
+    let it = sequence(units)?;
+    Some((it.max_frame_width, it.max_frame_height))
+}
+
+/// The size of the first frame, by the last sequence header in the frame or else in `config`. `None` if it takes another one's.
+fn av1_shown(units: &[u8], config: &[u8]) -> Result<Option<(u32, u32)>, Error> {
+    let own = if find_sequence_header(units).is_some() { units } else { config };
+    let Some(sequence) = sequence(own) else { return Ok(None) };
+    let mut rest = units;
+    'units: while !rest.is_empty() {
+        // What is left behind the last whole unit counts as one.
+        let len = match next_obu(rest) {
+            Ok(Some(len)) => len,
+            _ => rest.len(),
+        };
+        let (unit, more) = rest.split_at(len);
+        let unit = lead(unit);
+        let header = ObuHeader::parse(unit).map_err(Error::Sequence)?;
+        // `OBU_FRAME_HEADER` and `OBU_FRAME`.
+        if header.kind == 3 || header.kind == 6 {
+            return Ok(frame::intra_size(&sequence, unit));
+        }
+        rest = more;
+    }
+    Ok(None)
+}
+
+/// What the record says, or else a keyframe with its own header. An empty record is none, and an empty frame isn't read.
+///
+/// H.264 and H.265 are only read from the record, which is made of a keyframe where the catalog has none. A frame costs a scan of
+/// its units at most, and a record that of its parameter sets.
+pub fn declared(codec: Codec, record: &[u8], frame: &[u8]) -> Result<Option<(u32, u32)>, Error>
+    ensures { (w h : ℕ) → result ≡ Ok (Some (w, h)) → (1 ≤ w) × (1 ≤ h) }
+{
+    let size = match codec {
+        Codec::H264 | Codec::H265 => {
+            if record.is_empty() {
+                return Ok(None);
+            }
+            recorded(codec == Codec::H265, record)?
+        }
+        _ => {
+            if frame.is_empty() {
+                return Ok(None);
+            }
+            match codec {
+                Codec::Vp8 => vpx::vp8(frame).map_err(Error::Vpx)?,
+                Codec::Vp9 => vpx::vp9(frame).map_err(Error::Vpx)?,
+                _ => av1_most(frame),
+            }
+        }
+    };
+    let Some((width, height)) = size else { return Ok(None) };
+    Ok(real(width, height))
+}
+
+/// How large this keyframe's picture is. Its own parameter sets or header count more than the record.
+///
+/// `is_in_band` says that H.264 or H.265 has parameter sets in its samples, which have lengths ahead of their units.
+pub fn shown(codec: Codec, is_in_band: bool, record: &[u8], frame: &[u8]) -> Result<Option<(u32, u32)>, Error>
+    ensures { (w h : ℕ) → result ≡ Ok (Some (w, h)) → (1 ≤ w) × (1 ≤ h) }
+{
+    let own = match codec {
+        // Ahead of its units, an `av1C` has 4 bytes.
+        Codec::Av1 => av1_shown(frame, match record.split_at_checked(4) {
+            Some((_, units)) => units,
+            None => &[],
+        })?,
+        Codec::H264 | Codec::H265 if is_in_band && !record.is_empty() => in_band(codec == Codec::H265, record, frame)?,
+        _ => None,
+    };
+    if let Some((width, height)) = own {
+        if let Some(size) = real(width, height) {
+            return Ok(Some(size));
+        }
+    }
+    declared(codec, record, frame)
+}

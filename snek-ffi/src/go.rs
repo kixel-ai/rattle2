@@ -589,8 +589,8 @@ impl Writer<'_> {
 
     fn object(&mut self, i: usize) -> Result<()> {
         let it = &self.abi.api.objects[i];
-        if !(it.send && it.sync) {
-            return Err("Go has no binding for a type that isn't `Send` and `Sync` yet".into());
+        if !it.sync {
+            return Err("Go has no binding for a type that isn't `Sync` yet".into());
         }
         if it.lifetimes != 0 {
             return Err("Go has no binding for a type that borrows yet".into());
@@ -632,8 +632,7 @@ impl Writer<'_> {
             ty => ty,
         };
         if let Type::Ref(m, lent) = borrow {
-            let lenders = function.loans.iter().flat_map(|it| &it.lenders);
-            let is_own = lenders.eq(&[Arg::Receiver])
+            let is_own = function.loans[0].lender == Some(Arg::Receiver)
                 && function.receiver != Some(Receiver::Owned)
                 && function.err.is_none();
             if **lent != Type::Slice || !is_own {

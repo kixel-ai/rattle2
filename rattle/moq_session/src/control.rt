@@ -166,15 +166,15 @@ impl Session {
         }
     }
 
-    /// The rights changed: ends the subscriptions of the peer that they don't cover any more, and gives the others a permit
-    /// that is current.
+    /// The rights changed: ends the subscriptions and listings of the peer that they don't cover any more, and gives the others
+    /// a permit that is current.
     fn recheck(&mut self, engine: &mut Engine)
         ensures keeps { specs.Keeps self.old self.new }
     {
         'publications: for slot in 0..self.streams.slots() {
             let Some(id) = self.streams.at(slot) else { continue };
             let Some(stream) = self.streams.get_mut(id) else { continue };
-            if !matches!(stream.role, Role::Publication(_)) {
+            if !matches!(stream.role, Role::Publication(_) | Role::Listing(_)) {
                 continue;
             }
             let permit = match &stream.broadcast {
@@ -274,6 +274,7 @@ impl Session {
         stream.notice = Some(Notice::Setup);
         self.peer = Some(msg.setup);
         self.reroute();
+        self.meet_listings();
         self.try_ask(engine);
         Ok(true)
     }

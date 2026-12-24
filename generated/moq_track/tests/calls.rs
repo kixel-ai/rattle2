@@ -6,9 +6,11 @@ extern crate moq_track as below;
 extern crate moq_track as config;
 extern crate moq_track as drift;
 extern crate moq_track as edge;
+extern crate moq_track as given;
 extern crate moq_track as heads;
 extern crate moq_track as moves;
 extern crate moq_track as script;
+extern crate moq_track as wanted;
 
 #[path = "../../../rattle/moq_track/src/calls.rt"]
 #[rustfmt::skip]

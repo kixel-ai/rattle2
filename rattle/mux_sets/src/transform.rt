@@ -1,0 +1,136 @@
+//! Frames with start codes in, and samples with lengths out.
+
+use moq_mux_core::annexb::{Codec, NalError};
+
+use crate::records;
+use crate::sets::Sets;
+use crate::units::{has_slice, put_units, split, Which, PPS, SPS, VPS};
+
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Error {
+    Unit(NalError),
+    /// A parameter set of this kind ends before its number.
+    Number(u8),
+    /// A keyframe has no set of this kind, and there was none before.
+    Missing(u8),
+    /// The sets take more bytes than they may.
+    Budget,
+    /// No SPS of the base layer.
+    NoSps,
+    /// The SPS that the record is about can't be read.
+    Sps,
+    /// A length or a count doesn't fit where it's written.
+    TooLarge,
+}
+
+/// Where the parameter sets go.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Keep {
+    /// Out of the samples, into a record: `avc1` and `hvc1`.
+    Record,
+    /// To the front of each keyframe: `avc3` and `hev1`.
+    Samples,
+}
+
+/// A track's way from start codes to lengths.
+#[derive(Debug, Drop)]
+pub struct Transform {
+    codec: Codec,
+    keep: Keep,
+    sets: Sets,
+    made: Option<Vec<u8>>,
+    /// How often the record was made.
+    version: u64,
+    ghost small: { (it : _) → made ≡ Some it → length it ≤ sets.max_bytes + 32 },
+}
+
+impl Transform {
+    /// `max_bytes` is what the parameter sets may take, so a keyframe grows by no more, and a record has at most 32 bytes more.
+    pub fn new(codec: Codec, keep: Keep, max_bytes: usize) -> Transform {
+        Transform { codec, keep, sets: Sets::new(max_bytes), made: None, version: 0 }
+    }
+
+    /// The record of the last sets, once there was one of each kind. Always `None` if they stay in the samples.
+    pub fn record(&self) -> Option<&[u8]>
+        ensures { (it : _) → result ≡ Some it → length it.now ≤ self.now.sets.max_bytes + 32 }
+    {
+        match &self.made {
+            Some(it) => Some(it.as_slice()),
+            None => None,
+        }
+    }
+
+    /// Another number each time that the record is made anew.
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
+    fn renew(&mut self) -> Result<(), Error>
+        ensures { (self.new.codec ≡ self.old.codec) × (self.new.keep ≡ self.old.keep) × (self.new.sets ≡ self.old.sets) }
+    {
+        let sets = &self.sets;
+        if !sets.has(SPS) || !sets.has(PPS) {
+            return Ok(());
+        }
+        let record = match self.codec {
+            Codec::H264 => records::avcc(sets)?,
+            Codec::H265 => {
+                if !sets.has(VPS) {
+                    return Ok(());
+                }
+                records::hvcc(sets)?
+            }
+        };
+        self.made = Some(record);
+        self.version = self.version.wrapping_add(1);
+        Ok(())
+    }
+
+    /// The sample of a frame, or `None` if it has only what the next one needs.
+    pub fn take(&mut self, data: &[u8], is_keyframe: bool) -> Result<Option<Vec<u8>>, Error>
+        ensures same { (self.new.codec ≡ self.old.codec) × (self.new.keep ≡ self.old.keep) }
+        ensures whole { (out : _) → result ≡ Ok (Some out) → specs.Kept self.new is_keyframe data.now out }
+        ensures nothing { result ≡ Ok None → specs.Skipped self.new data.now }
+        ensures joins {
+            (out : _) → result ≡ Ok (Some out) → self.new.keep ≡ types.transform-Keep.Samples → is_keyframe ≡ true
+                → specs.HasEach self.new
+        }
+    {
+        let units = split(data).map_err(Error::Unit)?;
+        let units = units.as_slice();
+        let is_changed = self.sets.adopt(self.codec, data, units)?;
+        // A length takes at most a byte more than the start code did.
+        let len = data.len().saturating_add(units.len());
+        let codec = self.codec;
+        if self.keep == Keep::Record {
+            if is_changed {
+                self.renew()?;
+            }
+            let mut out = Vec::with_capacity(len);
+            put_units(&mut out, Which::NoSets, codec, data, units).ok_or(Error::TooLarge)?;
+            return Ok(if out.is_empty() { None } else { Some(out) });
+        }
+        if !has_slice(codec, data, units) {
+            return Ok(None);
+        }
+        if !is_keyframe {
+            let mut out = Vec::with_capacity(len);
+            put_units(&mut out, Which::All, codec, data, units).ok_or(Error::TooLarge)?;
+            return Ok(Some(out));
+        }
+        if codec == Codec::H265 && !self.sets.has(VPS) {
+            return Err(Error::Missing(VPS));
+        }
+        if !self.sets.has(SPS) {
+            return Err(Error::Missing(SPS));
+        }
+        if !self.sets.has(PPS) {
+            return Err(Error::Missing(PPS));
+        }
+        let mut out = Vec::with_capacity(len.saturating_add(self.sets.held()));
+        put_units(&mut out, Which::Delimiters, codec, data, units).ok_or(Error::TooLarge)?;
+        self.sets.put(&mut out).ok_or(Error::TooLarge)?;
+        put_units(&mut out, Which::Others, codec, data, units).ok_or(Error::TooLarge)?;
+        Ok(Some(out))
+    }
+}

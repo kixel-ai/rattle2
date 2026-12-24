@@ -1,0 +1,17 @@
+-- Start codes in the rest of a buffer.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_drop
+from Rattle.moq_mux_core.specs use IsCode
+from native.List use drop, drop-drop, get_elem?
+from std.List use List
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+pub at_dropped : (all : List ℕ) (from i : ℕ) → get_elem? (drop from all) i ≡ get_elem? all (from + i)
+at_dropped all from i =
+    sym (at_drop (drop from all) i) ∙ ap (λ rest. get_elem? rest 0) (drop-drop i from all) ∙ at_drop all (from + i)
+
+pub behind : (all : List ℕ) (from i : ℕ) → from ≤ i → IsCode all i → IsCode (drop from all) (i - from)
+behind all from i after code = (
+    grind (at_dropped all from (i - from), code.0),
+    grind (at_dropped all from (i - from + 1), code.1),
+    grind (at_dropped all from (i - from + 2), code.2))

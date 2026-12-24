@@ -716,6 +716,53 @@ public_fn "moq_track::edge::impl-Engine::sweep" {
     total
     receiver "&mut self" "moq_track::edge::Engine"
 }
+public_fn moq_track::given::given_groups {
+    doc Makes so many groups of a frame each, and gives each at once, or all in the end if there `is_backlog`. `by` is 0 for nobody,
+    doc 1 for a subscription, and else a finder. Gives how many were given.
+    total
+    parameter count "u64"
+    parameter by "u64"
+    parameter is_backlog "bool"
+    result "u64"
+}
+public_fn moq_track::given::folded_groups {
+    doc What a subscription does that has more groups on record than it tells apart. It gets `count` groups with a gap below each, in
+    doc which one may still come, and then frees so many bytes. Then one comes to the lowest gap, and one to the highest.
+    total
+    parameter count "u64"
+    parameter freed "u64"
+    result "Folded" "moq_track::given::Folded"
+}
+public_type moq_track::given::Folded {
+    doc How many groups it was given, and whether each of the last two was one.
+    derive "Clone"
+    derive "Copy"
+    field "given" "u64" public
+    field "lowest" "bool" public
+    field "highest" "bool" public
+    send
+    sync
+    implements "Clone"
+}
+public_fn moq_track::given::late_groups {
+    doc What a subscription does that finds only groups that are too late: `count` of them, with a gap below each, in which one may
+    doc still come. It waits for `patience`. Then its range moves away from them.
+    total
+    parameter count "u64"
+    parameter patience "u64"
+    result "Late" "moq_track::given::Late"
+}
+public_type moq_track::given::Late {
+    doc How many groups it was given, what it is billed for the rest, and how long it waits for one of them that it left.
+    derive "Clone"
+    derive "Copy"
+    field "given" "u64" public
+    field "billed" "u64" public
+    field "patience" "u64" public
+    send
+    sync
+    implements "Clone"
+}
 public_fn moq_track::heads::heads_trace {
     doc Does what the bytes say, two for each step, and gives what that changed.
     total
@@ -757,6 +804,18 @@ public_fn moq_track::script::cache_cases {
     parameter bytes "&[u8]"
     result "u64"
 }
+public_fn moq_track::wanted::wanted_trace {
+    doc Does what the bytes say, two for each step, and gives what the subscriber found.
+    total
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn moq_track::wanted::wanted_cases {
+    doc The same as one number, for the tests.
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
 public_impl moq_track "Show < Here >" for "Config"
 public_impl moq_track "Show < Here >" for "Engine"
 public_impl moq_track "Show < Here >" for "Group"
@@ -768,6 +827,8 @@ public_impl moq_track "Show < Here >" for "Event"
 public_impl moq_track "Show < Here >" for "Step"
 public_impl moq_track "Show < Here >" for "Ended"
 public_impl moq_track "Show < Here >" for "Taken"
+public_impl moq_track "Show < Here >" for "Folded"
+public_impl moq_track "Show < Here >" for "Late"
 public_impl moq_track "Show < Here >" for "Moment"
 public_impl moq_track "Show < Here >" for "Came"
 public_impl moq_track "Show < Here >" for "Newest"
@@ -921,3 +982,4 @@ public_type track_engine::read::Ended {
     implements "PartialEq"
     implements "Eq"
 }
+crate track_subscriber

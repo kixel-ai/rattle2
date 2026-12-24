@@ -76,7 +76,7 @@ fn types() {
 #[test]
 fn objects() {
     let error = refused(|api| api.objects[0].sync = false);
-    assert!(error.contains("isn't `Send` and `Sync`"), "{error}");
+    assert!(error.contains("isn't `Sync`"), "{error}");
     let error = refused(|api| api.objects[0].lifetimes = 1);
     assert!(error.contains("a type that borrows"), "{error}");
 }
@@ -149,8 +149,8 @@ fn borrows() {
         change(method(api, "chunk"));
     };
     for change in [
-        (|it| it.loans[0].lenders = vec![Arg::Param(0)]) as fn(&mut crate::ir::Function),
-        |it| it.loans[0].lenders.push(Arg::Param(0)),
+        (|it| it.loans[0].lender = Some(Arg::Param(0))) as fn(&mut crate::ir::Function),
+        |it| it.loans[0].lender = None,
         |it| it.receiver = Some(Receiver::Owned),
         |it| it.ok = Type::Ref(Mutability::Not, Box::new(Type::Str)),
     ] {

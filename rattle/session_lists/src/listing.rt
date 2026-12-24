@@ -1,0 +1,102 @@
+//! What one peer is told of the tracks of one broadcast.
+
+use std::collections::VecDeque;
+
+use moq_coding::SessionError;
+use moq_lite::Version;
+use session_parts::listing::Lists;
+use session_parts::pipe::Pipe;
+
+use crate::shelf::{Gone, Shelf};
+
+/// The answer to one TRACKS. The peer has the first tracks of the [`Shelf`], but for what left it since.
+///
+/// It keeps no message for a peer that doesn't read. A track that comes and goes meanwhile is never told of.
+pub struct Listing {
+    says: Lists,
+    shelf: u64,
+    /// So many of the first tracks were told, and are there.
+    told: usize,
+    /// The peer has all once it has so many.
+    mark: usize,
+    /// These were told, and are there no more.
+    gone: VecDeque<Gone>,
+    ghost few: { length gone + told ≤ types.shelf-TRACKS_MAX },
+}
+
+/// A message goes only if there is room for any, so it always does.
+fn said(is_said: bool) -> Result<bool, SessionError>
+    ensures { result ≡ Ok false → ⊥ }
+{
+    if is_said { Ok(true) } else { Err(SessionError::Internal) }
+}
+
+impl Listing {
+    pub fn new(pipe: Pipe, version: Version, shelf: &Shelf) -> Listing {
+        Listing { says: Lists::new(pipe, version), shelf: shelf.number(), told: 0, mark: shelf.len(), gone: VecDeque::new() }
+    }
+
+    /// The number of its broadcast.
+    pub fn shelf(&self) -> u64 {
+        self.shelf
+    }
+
+    pub fn pipe(&self) -> &Pipe {
+        self.says.pipe()
+    }
+
+    pub fn pipe_mut(&mut self) -> &mut Pipe {
+        self.says.pipe_mut()
+    }
+
+    pub fn into_pipe(self) -> Pipe {
+        let Listing { says, shelf: _, told: _, mark: _, gone: _ } = self;
+        says.into_pipe()
+    }
+
+    /// A track left a broadcast. It is for the session to say this of each one.
+    pub fn lose(&mut self, gone: &Gone) {
+        if gone.shelf != self.shelf {
+            return;
+        }
+        if gone.at < self.mark {
+            self.mark -= 1;
+        }
+        if gone.at < self.told {
+            self.told -= 1;
+            self.gone.push_back(gone.clone());
+        }
+    }
+
+    /// Writes the next message, if there is one and room for it. `shelf` is its broadcast, or none if that ended, and `resync`
+    /// says whether both SETUPs allow a TRACKS_INCOMPLETE. Says whether it did something. If it didn't, then either the peer
+    /// has to read first, or it has all.
+    pub fn write(&mut self, shelf: Option<&Shelf>, resync: bool) -> Result<bool, SessionError>
+        ensures { result ≡ Ok false → specs.Rests self.new shelf resync }
+    {
+        if !self.says.has_room() {
+            return Ok(false);
+        }
+        if let Some(shelf) = shelf {
+            if resync && self.says.is_synced() && !shelf.is_complete() {
+                return said(self.says.unsync());
+            }
+        }
+        // A name that came again was gone before.
+        if let Some(gone) = self.gone.pop_front() {
+            return said(self.says.remove(gone.kind, gone.name.as_str(), gone.is_finished));
+        }
+        let Some(shelf) = shelf else {
+            self.says.finish();
+            return Ok(true);
+        };
+        // What came after that may never end.
+        let all = self.mark.max(shelf.whole()).min(shelf.len());
+        if shelf.is_complete() && !self.says.is_synced() && self.told >= all {
+            return said(self.says.sync());
+        }
+        let Some(track) = shelf.get(self.told) else { return Ok(false) };
+        self.told += 1;
+        said(self.says.add(track.name.as_str(), track.info))
+    }
+}

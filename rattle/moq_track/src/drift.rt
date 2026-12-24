@@ -177,7 +177,7 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
             // moq-net's live join starts at the first group that stays, and our readers know where they start. So that one is
             // never dropped, which an end can do too.
             9 | 10 | 14 if choose(&made, more % 16) == Some(0) => {}
-            10 | 14 if is_beyond(&made, more, settled.low) => {}
+            10 | 14 if is_beyond(&made, more, settled.low) || is_above_again(&made, more) => {}
             5 | 6 | 7 | 8 | 9 | 10 => {
                 if let Some(index) = choose(&made, more % 16) {
                     change(engine, &mut made, index, op % 16, more / 16, words);
@@ -344,6 +344,19 @@ fn is_beyond(made: &Vec<Made>, more: u64, end: u64) -> bool {
         Some(it) => it.key >= end,
         None => false,
     }
+}
+
+/// Whether a step is about a group above one that came again. moq-net's reader still knows that this one was dropped. If it was
+/// too late when the reader came to it, it isn't given any more, even once the group that made it late is dropped. Ours is.
+#[total]
+fn is_above_again(made: &Vec<Made>, more: u64) -> bool {
+    let Some(index) = choose(made, more % 16) else { return false };
+    'below: for (at, it) in made.iter().enumerate() {
+        if at < index && it.came_again && !it.is_dropped {
+            return true;
+        }
+    }
+    false
 }
 
 /// The publisher of a group that it dropped tries again. `end` is where the range of a reader ends.

@@ -1,0 +1,740 @@
+//! The streams that we send on.
+
+use crate::observe::Observations;
+use crate::sending::Sending;
+use kio::clock::Instant;
+use kuic_base::varint::VarInt;
+use kuic_fields::{Dir, StreamId};
+use kuic_resend::Retransmits;
+use qmux_half::{End, Fail, Outbox, Writes};
+use qmux_order::{Admission, LEVELS, Rank, Schedule, SendStalls, Wait, Waits, Wake, headroom, max_headroom};
+use qmux_streams::{Limits, Written};
+use std::collections::BTreeMap;
+
+/// How a stream that is gone ended, and up to where it was acknowledged and sent.
+#[derive(Copy, Clone)]
+pub struct Ended {
+    pub end: End,
+    pub acked: u64,
+    pub sent: u64,
+}
+
+#[derive(Drop)]
+pub struct Outbound {
+    pub book: Outbox<Sending>,
+    pub order: Schedule<true>,
+    line: Admission,
+    stalls: SendStalls,
+    /// Each stream that is gone, until its ID is released.
+    ends: BTreeMap<u64, Ended>,
+    /// The most that the buffers may hold.
+    window: u64,
+    limits: Limits,
+    /// The limit that the last DATA_BLOCKED was about.
+    blocked_at: Option<u64>,
+    /// Whether an acknowledgement freed something, which may let someone write.
+    freed: bool,
+    pub observations: Observations,
+}
+
+impl Outbound {
+    pub fn new(window: u64) -> Outbound {
+        Outbound {
+            book: Outbox::new(),
+            order: Schedule::new(),
+            line: Admission::new(),
+            stalls: SendStalls::new(),
+            ends: BTreeMap::new(),
+            window,
+            limits: Limits { bidi_local: 0, bidi_remote: 0, uni: 0, reset_at: false },
+            blocked_at: None,
+            freed: false,
+            observations: Observations::new(),
+        }
+    }
+
+    pub fn takes_reset_at(&self) -> bool {
+        self.limits.reset_at
+    }
+
+    pub fn set_limits(&mut self, limits: Limits, max_data: u64, waits: &mut Waits) {
+        self.limits = limits;
+        self.raise_all(max_data, waits);
+    }
+
+    /// Gives an open stream its state, with what the peer first allows on it. Says whether it is open.
+    pub fn start(&mut self, id: StreamId, ours: bool) -> bool {
+        let max_data = match id.dir() {
+            Dir::Uni => self.limits.uni,
+            // The peer names them from where it stands.
+            Dir::Bi if ours => self.limits.bidi_remote,
+            Dir::Bi => self.limits.bidi_local,
+        };
+        self.book.start(id.0.into_inner(), max_data)
+    }
+
+    /// The same for a call of the application, which can't use an ID that it released.
+    fn use_stream(&mut self, id: StreamId, ours: bool) -> bool {
+        if !self.start(id, ours) {
+            return false;
+        }
+        match self.book.get(id.0.into_inner()) {
+            Some(slot) => !slot.sending.released,
+            None => false,
+        }
+    }
+
+    fn room(&self) -> u64 {
+        self.window.saturating_sub(self.book.buffered())
+    }
+
+    /// What may be written now, over all streams.
+    fn limit(&self) -> u64 {
+        self.book.credit().min(self.room())
+    }
+
+    fn rank(&self, id: u64) -> Rank {
+        match self.book.get(id) {
+            Some(slot) => Rank { group: self.order.slot_group(slot.sending.slot), stream: slot.sending.priority },
+            None => Rank { group: None, stream: 0 },
+        }
+    }
+
+    fn headroom(&self, rank: Rank) -> u64 {
+        match rank.group {
+            Some((priority, _)) => headroom(rank, self.window, self.order.levels_above(priority, LEVELS)),
+            None => 0,
+        }
+    }
+
+    /// Why a stream without state can't be used.
+    fn gone(&self, id: u64) -> Fail {
+        match self.ends.get(&id) {
+            Some(Ended { end: End::Stopped(code), .. }) => Fail::Stopped(*code),
+            _ => Fail::Closed,
+        }
+    }
+
+    pub fn write(&mut self, id: StreamId, ours: bool, bytes: &[u8], waits: &mut Waits, pending: &mut Retransmits) -> Result<Written, Fail> {
+        let key = id.0.into_inner();
+        let demand = bytes.len() as u64;
+        let total = self.limit();
+        // Mostly nobody waits, and either no stream has a group or there is more than any group leaves free.
+        let easy = self.line.is_idle() && (!self.order.any_grouped() || total >= demand.saturating_add(max_headroom(self.window)));
+        let mut own = 0;
+        let mut limit = total;
+        let mut turn = None;
+        if !easy {
+            turn = self.line.end_wait(key);
+            let need = match self.book.get(key) {
+                Some(slot) => demand.min(slot.out.room()),
+                None => demand,
+            };
+            if self.line.trim(key, need) {
+                self.pass_credit(waits);
+            }
+            let headroom = self.headroom(self.rank(key));
+            let admitted = self.line.admit(key, total, self.room(), headroom);
+            own = admitted.own;
+            limit = admitted.limit;
+        }
+        let refusal = if self.use_stream(id, ours) {
+            match self.book.get(key) {
+                Some(slot) => slot.sending.refusal(),
+                None => Some(Fail::Closed),
+            }
+        } else {
+            Some(self.gone(key))
+        };
+        if let Some(fail) = refusal {
+            if own > 0 {
+                self.pass_credit(waits);
+            }
+            return Err(fail);
+        }
+        if bytes.is_empty() {
+            return Ok(Written::Bytes(0));
+        }
+        let Some((out, sending)) = self.book.parts(key) else { return Err(Fail::Closed) };
+        if out.room() == 0 || limit == 0 {
+            // Both limits are told, as one may rise while the other still blocks.
+            let max = out.max_data();
+            if out.room() == 0 && sending.blocked_at != Some(max) {
+                sending.blocked_at = Some(max);
+                pending.stream_data_blocked.insert(key);
+                waits.wake_for(Wake::Transmit);
+            }
+            if limit == 0 {
+                self.wait(key, demand, turn, waits, pending);
+            }
+            waits.wait(key, Wait::Write);
+            return Ok(Written::Blocked);
+        }
+        let was_pending = sending.is_pending(out);
+        let count = self.book.write(key, bytes, limit);
+        if count > 0 && !was_pending {
+            self.queue(key);
+        }
+        waits.wake_for(Wake::Transmit);
+        Ok(Written::Bytes(count))
+    }
+
+    /// Waits for the connection's credit.
+    fn wait(&mut self, id: u64, demand: u64, turn: Option<u64>, waits: &mut Waits, pending: &mut Retransmits) {
+        self.line.wait(id, self.rank(id), demand, turn);
+        // It may be the first that a grant's end matters to.
+        if turn.is_none() && self.line.granted() > 0 {
+            waits.wake_timer();
+        }
+        let max = self.book.max_data();
+        // The peer hears of its own limit only, not of ours.
+        if self.book.sent() != max {
+            return;
+        }
+        let mut wake = self.stalls.blocked();
+        if self.blocked_at != Some(max) {
+            self.blocked_at = Some(max);
+            pending.data_blocked = true;
+            wake = true;
+        }
+        if wake {
+            waits.wake_for(Wake::Transmit);
+        }
+    }
+
+    /// Queues a stream that has something to send.
+    fn queue(&mut self, id: u64) {
+        let Some((_, sending)) = self.book.parts(id) else { return };
+        let priority = sending.priority;
+        self.order.push(id, &mut sending.slot, priority);
+    }
+
+    /// Takes a stream out of the order if it has nothing left to send.
+    fn unqueue(&mut self, id: u64) {
+        let Some((out, sending)) = self.book.parts(id) else { return };
+        if !sending.is_pending(out) {
+            self.order.remove(&mut sending.slot);
+        }
+    }
+
+    /// Hands on credit after a call of the application, which may grant some without a clock.
+    pub fn pass_credit(&mut self, waits: &mut Waits) {
+        if self.line.is_empty() {
+            return;
+        }
+        let armed = self.line.deadline().is_some();
+        self.grant(waits);
+        if !armed && self.line.deadline().is_some() {
+            waits.wake_timer();
+        }
+    }
+
+    /// Grants the credit that nobody holds to those that wait, from the first on, and wakes them.
+    ///
+    /// It stops at the first who may get nothing, as all after it leave at least as much free.
+    pub(crate) fn grant(&mut self, waits: &mut Waits) {
+        // Each turn takes one out of the line, or grants all there is to those with its rank.
+        let mut left = self.line.len().saturating_add(2);
+        'grant: while left > 0 {
+            left -= 1;
+            let Some((rank, id)) = self.line.top() else { return };
+            let granted = self.line.granted();
+            let free = self.limit().saturating_sub(granted);
+            let room = self.room().saturating_sub(granted).saturating_sub(self.headroom(rank));
+            let allowed = free.min(room);
+            if allowed == 0 {
+                return;
+            }
+            let writable = match self.book.get(id) {
+                Some(slot) => slot.sending.takes_credit() && slot.out.room() > 0,
+                None => false,
+            };
+            if writable && (waits.is_waiting(id, Wait::Write) || self.line.holds_grant(id)) {
+                self.line.grant_top(allowed);
+                waits.wake(id, Wait::Write);
+            } else {
+                self.line.remove(id);
+            }
+        }
+    }
+
+    pub fn finish(&mut self, id: StreamId, ours: bool, waits: &mut Waits, pending: &mut Retransmits) -> Result<(), Fail> {
+        let key = id.0.into_inner();
+        if !self.use_stream(id, ours) {
+            return Err(self.gone(key));
+        }
+        let Some((out, sending)) = self.book.parts(key) else { return Err(Fail::Closed) };
+        let was_pending = sending.is_pending(out);
+        sending.finish()?;
+        pending.stream_data_blocked.remove(&key);
+        if !was_pending {
+            self.queue(key);
+        }
+        if self.line.remove(key) {
+            self.pass_credit(waits);
+        }
+        waits.wake(key, Wait::Write);
+        waits.wake_for(Wake::Transmit);
+        Ok(())
+    }
+
+    /// Resets a stream. What comes before `keep` is still delivered, if the peer takes RESET_STREAM_AT and still reads. As the
+    /// session ends, all that was written is.
+    pub fn reset(&mut self, id: StreamId, ours: bool, keep: u64, code: VarInt, waits: &mut Waits, pending: &mut Retransmits) -> Result<(), Fail> {
+        let key = id.0.into_inner();
+        if !self.use_stream(id, ours) {
+            return Err(Fail::Closed);
+        }
+        let Some((out, sending)) = self.book.parts(key) else { return Err(Fail::Closed) };
+        if sending.is_reset() {
+            return Err(Fail::Closed);
+        }
+        let reliable = if sending.quiesced().is_some() {
+            out.offset()
+        } else if self.limits.reset_at && !sending.is_peer_stopped() {
+            keep.min(out.offset())
+        } else {
+            0
+        };
+        self.book.truncate(key, reliable);
+        let Some((out, sending)) = self.book.parts(key) else { return Err(Fail::Closed) };
+        let now = sending.start_reset(code, reliable);
+        let drained = out.is_fully_acked();
+        let waiting = sending.take_waiting();
+        pending.stream_data_blocked.remove(&key);
+        self.line.remove(key);
+        self.unqueue(key);
+        if now {
+            pending.reset_stream.insert(key, reliable);
+            waits.wake_for(Wake::Transmit);
+        }
+        if waiting {
+            waits.wake(key, Wait::Acked);
+        }
+        if drained {
+            // All that was written to it arrived, or is dropped.
+            waits.wake_for(Wake::Ended);
+        }
+        waits.wake(key, Wait::End);
+        waits.wake(key, Wait::Write);
+        self.pass_credit(waits);
+        Ok(())
+    }
+
+    /// Puts a stream of ours that just opened in the order.
+    pub fn place(&mut self, id: StreamId, group: Option<u64>, priority: i64) {
+        let key = id.0.into_inner();
+        self.start(id, true);
+        let Some((_, sending)) = self.book.parts(key) else { return };
+        sending.priority = priority;
+        self.order.join(key, &mut sending.slot, group, priority);
+    }
+
+    pub fn set_priority(&mut self, id: StreamId, ours: bool, priority: i64) -> Result<(), Fail> {
+        let key = id.0.into_inner();
+        if !self.use_stream(id, ours) {
+            return Err(Fail::Closed);
+        }
+        let Some((_, sending)) = self.book.parts(key) else { return Err(Fail::Closed) };
+        sending.priority = priority;
+        self.order.set_stream_priority(key, &mut sending.slot, priority);
+        self.line.rerank(key, self.rank(key));
+        Ok(())
+    }
+
+    /// Moves a stream to a group, or to none.
+    pub fn set_group(&mut self, id: StreamId, ours: bool, group: Option<u64>, waits: &mut Waits) -> Result<(), Fail> {
+        let key = id.0.into_inner();
+        if !self.use_stream(id, ours) {
+            return Err(Fail::Closed);
+        }
+        let Some((_, sending)) = self.book.parts(key) else { return Err(Fail::Closed) };
+        let priority = sending.priority;
+        self.order.join(key, &mut sending.slot, group, priority);
+        self.line.rerank(key, self.rank(key));
+        // With other levels, others may leave less free.
+        self.pass_credit(waits);
+        Ok(())
+    }
+
+    pub fn set_group_priority(&mut self, group: u64, priority: i64, waits: &mut Waits) {
+        match self.order.group_priority(group) {
+            Some(old) if old != priority => {}
+            _ => return,
+        }
+        self.order.set_group_priority(group, priority);
+        self.line.set_group_priority(group, priority);
+        self.pass_credit(waits);
+    }
+
+    pub fn set_window(&mut self, window: u64, waits: &mut Waits) {
+        self.window = window;
+        self.pass_credit(waits);
+    }
+
+    /// The peer raises its limit for all streams.
+    pub fn raise_all(&mut self, max_data: u64, waits: &mut Waits) {
+        self.book.raise_all(max_data);
+        self.grant(waits);
+    }
+
+    /// The peer raises its limit for a stream.
+    pub fn raise(&mut self, id: StreamId, ours: bool, max_data: u64, waits: &mut Waits, pending: &mut Retransmits) {
+        let key = id.0.into_inner();
+        if !self.start(id, ours) || !self.book.raise(key, max_data) {
+            return;
+        }
+        pending.stream_data_blocked.remove(&key);
+        let Some(slot) = self.book.get(key) else { return };
+        if !slot.sending.takes_credit() {
+            return;
+        }
+        // How much it tried to write isn't known, but no more than this fits.
+        let demand = slot.out.room();
+        if waits.is_waiting(key, Wait::Write) {
+            self.line.wait(key, self.rank(key), demand, None);
+        }
+        self.grant(waits);
+    }
+
+    /// The peer doesn't want more of a stream.
+    pub fn stop(&mut self, id: StreamId, ours: bool, code: VarInt, waits: &mut Waits, pending: &mut Retransmits) {
+        let key = id.0.into_inner();
+        if !self.start(id, ours) {
+            return;
+        }
+        pending.stream_data_blocked.remove(&key);
+        self.line.remove(key);
+        let Some((out, sending)) = self.book.parts(key) else { return };
+        // It was to be reset once all of it arrived, but the peer reads no more of it.
+        let quiesced = if sending.is_reset() || sending.released { None } else { sending.quiesced() };
+        let news = sending.stop(code);
+        let waiting = sending.take_waiting();
+        // It won't read what a reset still delivers either.
+        let resets = match quiesced {
+            Some(code) => sending.start_reset(code, 0),
+            None => sending.abandon(out),
+        };
+        if resets {
+            self.book.truncate(key, 0);
+            pending.reset_stream.insert(key, 0);
+            waits.wake_for(Wake::Ended);
+        }
+        self.unqueue(key);
+        if news {
+            waits.wake(key, Wait::Write);
+            waits.wake(key, Wait::End);
+        }
+        if waiting {
+            waits.wake(key, Wait::Acked);
+        }
+        self.grant(waits);
+    }
+
+    /// The peer acknowledged a reset that promised the bytes before `reliable`. Says whether the stream is gone with that.
+    pub fn reset_acked(&mut self, id: u64, reliable: u64, pending: &mut Retransmits) -> bool {
+        let Some((out, sending)) = self.book.parts(id) else { return false };
+        if !sending.reset_acked(reliable, out) {
+            return false;
+        }
+        pending.reset_stream.remove(&id);
+        self.free(id);
+        true
+    }
+
+    /// The peer acknowledged bytes of a stream, and its end if `fin`. Says whether the stream is gone with that.
+    pub fn acked(&mut self, id: u64, start: u64, end: u64, fin: bool, waits: &mut Waits, pending: &mut Retransmits) -> bool {
+        let Some((out, sending)) = self.book.parts(id) else { return false };
+        let was_pending = sending.is_pending(out);
+        self.observations.ack(id, start, end);
+        self.book.ack(id, start, end);
+        let Some((out, sending)) = self.book.parts(id) else { return false };
+        let finished = sending.acked(fin, out);
+        if was_pending && !sending.is_pending(out) {
+            // What was lost arrived after all.
+            self.order.remove(&mut sending.slot);
+        }
+        if sending.take_reached(out) {
+            waits.wake(id, Wait::Acked);
+        }
+        if out.is_fully_acked() {
+            waits.wake_for(Wake::Ended);
+        }
+        self.freed = true;
+        if finished {
+            pending.reset_stream.remove(&id);
+            self.free(id);
+        }
+        finished
+    }
+
+    /// A frame of a stream was lost, so what of it is still of use is sent again. Says whether the stream has something to send.
+    pub fn retransmit(&mut self, id: u64, start: u64, end: u64, fin: bool, waits: &mut Waits) -> bool {
+        let Some((out, sending)) = self.book.parts(id) else { return false };
+        let was_pending = sending.is_pending(out);
+        if fin {
+            sending.lost_end();
+        }
+        let before = self.book.buffered();
+        self.book.retransmit(id, start, end);
+        let Some((out, sending)) = self.book.parts(id) else { return false };
+        let is_pending = sending.is_pending(out);
+        if !was_pending && is_pending {
+            self.queue(id);
+        }
+        if self.book.buffered() < before {
+            // It joined two lost ranges, and there may be no acknowledgement to hand that on.
+            self.grant(waits);
+        }
+        is_pending
+    }
+
+    /// Hands on what all that was acknowledged at once freed.
+    pub fn end_ack_batch(&mut self, waits: &mut Waits) {
+        if self.freed {
+            self.freed = false;
+            self.grant(waits);
+        }
+    }
+
+    /// Forgets a stream, but for how it ended.
+    fn free(&mut self, id: u64) {
+        let Some(mut slot) = self.book.remove(id) else { return };
+        self.observations.remove(id);
+        self.order.leave(&mut slot.sending.slot);
+        self.line.remove(id);
+        self.freed = true;
+        if slot.sending.released {
+            return;
+        }
+        if let Some(end) = slot.sending.end(&slot.out) {
+            self.ends.insert(id, Ended { end, acked: slot.out.acked(), sent: slot.out.sent() });
+        }
+    }
+
+    /// Gives up a stream's ID, so how it ended isn't kept.
+    pub fn release(&mut self, id: StreamId, ours: bool, waits: &mut Waits) {
+        let key = id.0.into_inner();
+        if self.ends.remove(&key).is_some() || !self.use_stream(id, ours) {
+            return;
+        }
+        let Some((_, sending)) = self.book.parts(key) else { return };
+        sending.released = true;
+        waits.wake(key, Wait::Write);
+        waits.wake(key, Wait::End);
+        waits.wake(key, Wait::Acked);
+    }
+
+    /// How a stream ended, and `None` while it goes on.
+    pub fn end(&self, id: u64) -> Result<Option<End>, Fail> {
+        if let Some(slot) = self.book.get(id) {
+            return if slot.sending.released { Err(Fail::Closed) } else { Ok(slot.sending.end(&slot.out)) };
+        }
+        if self.book.contains(id) {
+            return Ok(None);
+        }
+        match self.ends.get(&id) {
+            Some(ended) => Ok(Some(ended.end)),
+            None => Err(Fail::Closed),
+        }
+    }
+
+    /// Whether all of a stream before `offset` was acknowledged. If not, and unless the connection is `lost`, the caller waits.
+    pub fn check_acked(&mut self, id: u64, offset: u64, lost: bool, waits: &mut Waits) -> Result<bool, Fail> {
+        let gone = self.gone(id);
+        let answer = if let Some((out, sending)) = self.book.parts(id) {
+            if sending.released { Err(Fail::Closed) } else { sending.check_acked(offset, out) }
+        } else if self.book.contains(id) {
+            Ok(true)
+        } else {
+            match self.ends.get(&id) {
+                Some(Ended { end: End::Finished, .. }) => Ok(true),
+                Some(Ended { end: End::Reset(_), acked, .. }) if offset <= *acked => Ok(true),
+                _ => Err(gone),
+            }
+        };
+        match answer {
+            Ok(false) if lost => match self.end(id) {
+                Ok(Some(End::Stopped(code))) => Err(Fail::Stopped(code)),
+                _ => Err(Fail::ConnectionLost),
+            },
+            Err(Fail::Closed) if lost => Err(Fail::ConnectionLost),
+            Ok(false) => {
+                waits.wait(id, Wait::Acked);
+                Ok(false)
+            }
+            answer => answer,
+        }
+    }
+
+    /// How many of a stream's bytes before `offset` are yet to be sent, and to be acknowledged. Reports follow as that changes,
+    /// but only for what was sent until now, and if there is room to watch it.
+    pub fn observe_acks(&mut self, id: u64, offset: u64, lost: bool) -> (u64, u64) {
+        let (_, acked, sent) = self.progress(id);
+        if acked < sent.min(offset) && !lost {
+            if let Some(slot) = self.book.get(id) {
+                self.observations.watch(id, &slot.out, offset, self.window);
+            }
+        }
+        (offset.saturating_sub(sent), offset.saturating_sub(acked))
+    }
+
+    /// Where the next write starts, and up to where the stream was acknowledged and sent.
+    pub fn progress(&self, id: u64) -> (u64, u64, u64) {
+        if let Some(slot) = self.book.get(id) {
+            return (slot.out.offset(), slot.out.acked(), slot.out.sent());
+        }
+        match self.ends.get(&id) {
+            Some(ended) => (0, ended.acked, ended.sent),
+            None => (0, 0, 0),
+        }
+    }
+
+    /// The limit for a DATA_BLOCKED, if it didn't rise since.
+    pub fn blocked_limit(&self) -> Option<u64> {
+        let max = self.book.max_data();
+        if self.blocked_at == Some(max) { Some(max) } else { None }
+    }
+
+    /// The limit for a stream's STREAM_DATA_BLOCKED, if that still matters.
+    pub fn stream_blocked_limit(&self, id: u64) -> Option<u64> {
+        let slot = self.book.get(id)?;
+        let max = slot.out.max_data();
+        if slot.sending.takes_credit() && slot.sending.blocked_at == Some(max) { Some(max) } else { None }
+    }
+
+    /// Whether a stream was reset, and its reset may still have to be sent.
+    pub fn is_reset(&self, id: u64) -> bool {
+        match self.book.get(id) {
+            Some(slot) => slot.sending.is_reset(),
+            None => false,
+        }
+    }
+
+    /// Whether our own window keeps the application from writing, so that it is not to blame for sending less than the path
+    /// takes. To be asked before the packets are built, as sending only frees some of it.
+    pub fn prepare_transmit(&mut self, now: Instant, closed: bool, waits: &mut Waits) -> bool {
+        if self.line.is_idle() {
+            return self.room() == 0;
+        }
+        if !closed {
+            self.settle(now, waits);
+        }
+        self.room() == 0 || self.is_headroom_blocked(waits)
+    }
+
+    /// Whether what a writer has to leave free for others is all that is left.
+    fn is_headroom_blocked(&self, waits: &Waits) -> bool {
+        let room = self.room().saturating_sub(self.line.granted());
+        if room > max_headroom(self.window) {
+            return false;
+        }
+        if let Some(rank) = self.line.lowest_waiting(waits) {
+            if self.is_capped(rank, room) {
+                return true;
+            }
+        }
+        let mut left = self.line.grantees();
+        let mut last = None;
+        'grantees: while left > 0 {
+            left -= 1;
+            // A writer that was woken may not have run yet.
+            last = self.line.next_grantee(last);
+            let Some(id) = last else { return false };
+            if self.is_capped(self.rank(id), room) {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn is_capped(&self, rank: Rank, room: u64) -> bool {
+        let headroom = self.headroom(rank);
+        headroom > 0 && room <= headroom
+    }
+
+    // ---- The session ends all streams together
+
+    /// Has a stream's writer see it as stopped with `code`, while the peer still gets what was written. Says whether some of that
+    /// is yet to be acknowledged.
+    pub fn quiesce(&mut self, id: StreamId, ours: bool, code: VarInt, waits: &mut Waits) -> bool {
+        let key = id.0.into_inner();
+        if !self.start(id, ours) {
+            return false;
+        }
+        let Some((out, sending)) = self.book.parts(key) else { return false };
+        if !sending.is_reset() && !sending.released && !sending.is_stopped() {
+            sending.quiesce(code);
+            waits.wake(key, Wait::Write);
+            waits.wake(key, Wait::End);
+        }
+        !out.is_fully_acked()
+    }
+
+    /// Whether the end of the session still has to reset a stream. One that its application gave up runs to its end.
+    pub fn is_resettable(&self, id: u64) -> bool {
+        match self.book.get(id) {
+            Some(slot) => !slot.sending.is_reset() && !slot.sending.released,
+            None => false,
+        }
+    }
+
+    /// The code that a stream was stopped with as the session ends, unless the peer stopped it since.
+    pub fn quiesced(&self, id: u64) -> Option<VarInt> {
+        self.book.get(id)?.sending.quiesced()
+    }
+
+    /// Sends all resets that waited for each other.
+    pub fn release_resets(&mut self, waits: &mut Waits, pending: &mut Retransmits) {
+        let mut any = false;
+        'held: for id in self.book.ids() {
+            let Some((_, sending)) = self.book.parts(id) else { continue };
+            if let Some(reliable) = sending.take_held() {
+                pending.reset_stream.insert(id, reliable);
+                any = true;
+            }
+        }
+        if any {
+            waits.wake_for(Wake::Transmit);
+        }
+    }
+
+    /// Ends a stream that was opened after the session began to end. Only its reset goes out.
+    #[cold]
+    #[inline(never)]
+    pub fn open_quiesced(&mut self, id: StreamId, code: VarInt, waits: &mut Waits, pending: &mut Retransmits) {
+        let key = id.0.into_inner();
+        self.start(id, true);
+        let Some((_, sending)) = self.book.parts(key) else { return };
+        sending.start_reset(code, 0);
+        sending.quiesce(code);
+        self.order.remove(&mut sending.slot);
+        pending.reset_stream.insert(key, 0);
+        waits.wake_for(Wake::Transmit);
+    }
+
+    /// Ends the grants that nobody used.
+    pub fn settle(&mut self, now: Instant, waits: &mut Waits) {
+        if self.line.settle(now) {
+            self.grant(waits);
+            // What was handed on gets a full turn.
+            self.line.settle(now);
+        }
+    }
+
+    pub fn deadline(&self) -> Option<Instant> {
+        self.line.deadline()
+    }
+
+    /// Counts how long writers wait for the peer's credit.
+    pub fn observe(&mut self, now: Instant, closed: bool)
+        ensures { self.new ≡ record self.old { stalls = self.new.stalls } }
+    {
+        let waiting = !closed && self.book.credit() == 0 && !self.line.is_empty();
+        self.stalls.observe(now, waiting);
+    }
+
+    pub fn stalls(&self) -> SendStalls {
+        self.stalls
+    }
+}

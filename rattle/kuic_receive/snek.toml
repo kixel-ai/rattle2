@@ -1,0 +1,16 @@
+deps = [
+  "kio",
+  "kuic_base",
+  "kuic_buffer",
+  "kuic_fields",
+  "kuic_frame",
+  "kuic_resend",
+  "kuic_settings",
+  "qmux_half",
+  "qmux_order",
+  "qmux_streams",
+]
+
+# What it is a port of.
+[oracle.files."moq.quic-streams"]
+"rs/kuic/src/connection/streams/recv.rs" = "c50ec094183471ba6c92b52865c53f0e7eae0808"

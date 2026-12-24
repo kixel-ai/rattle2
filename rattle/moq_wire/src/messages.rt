@@ -1,10 +1,23 @@
 //! Messages of moq-lite as values, so that any language can make one and take one apart.
 //!
-//! [`Datagram`] and [`AuthError`] own what moq_lite's borrow, since rust2 gives other languages no value that borrows. The
-//! other types are those of the crates that read and write them. The bytes are those of [`lite`](crate::lite).
+//! The types here have plain texts, numbers and lists where moq_lite's borrow or keep an invariant, since rust2 gives other
+//! languages no value that borrows. The other types are those of the crates that read and write them. The bytes are those of
+//! [`lite`](crate::lite). A time without another unit is in whole milliseconds, as on the wire.
 
-use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
-use moq_lite::{self as wire, Group, Probe, Version, message};
+use std::time::Duration;
+
+use kixel_net::identity::wire::decoded;
+use kixel_net::{self as net, NodeId, Path, Prefix, Prefixes};
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder, Versions};
+use moq_coding::object::{self, Property};
+use moq_coding::{Hop, Hops, Order, Timescale, Version as Either};
+use moq_ietf::Token;
+use moq_lite::{
+    self as wire, Compression, ControlType, DataType, DatagramsUpdate, Edge, Group, Groups, Policy, Position, Probe, ProbeLevel,
+    Role, SessionInfo, SubscribeDrop, SubscribeEnd, SubscribeSkip, SubscribeStart, Version, handshake, message, route,
+};
+
+use crate::drafts::Draft;
 
 /// Which message to read. The stream it comes on says so, and not its bytes.
 #[derive(Clone, Copy, Drop, PartialEq, Eq)]
@@ -13,34 +26,71 @@ pub enum Kind {
     Probe,
     Datagram,
     AuthError,
+    /// What a bidirectional stream is for, which it starts with.
+    Control,
+    /// What a unidirectional stream is for, which it starts with.
+    Data,
+    Client,
+    Server,
+    Setup,
+    SessionInfo,
+    AnnounceRequest,
+    AnnounceInit,
+    AnnounceOk,
+    Announce,
+    Subscribe,
+    SubscribeUpdate,
+    SubscribeResponse,
+    Fetch,
+    Track,
+    TrackInfo,
+    TrackProperties,
+    Tracks,
+    TracksEvent,
+    Datagrams,
+    DatagramsUpdate,
+    DatagramsInfo,
+    Goaway,
+    Auth,
+    AuthReply,
 }
 
-/// The body of a QUIC datagram.
-#[derive(Clone, Drop, PartialEq, Eq)]
-pub struct Datagram {
-    /// The subscription that it is for.
-    pub subscribe: u64,
-    /// Its group, which lite-05 and lite-06 need. Not written for later versions, which have none.
-    pub sequence: Option<u64>,
-    /// Its time, in the track's timescale.
-    pub timestamp: u64,
-    pub payload: Vec<u8>,
-}
-
-/// AUTH_ERROR: why a token was refused.
-#[derive(Clone, Drop, PartialEq, Eq)]
-pub struct AuthError {
-    pub code: u64,
-    pub reason: String,
-}
-
-/// A message of one of the four kinds.
+/// A message of moq-lite.
 #[derive(Clone, Drop, PartialEq, Eq)]
 pub enum Message {
     Group(Group),
     Probe(Probe),
     Datagram(Datagram),
     AuthError(AuthError),
+    Control(ControlType),
+    Data(DataType),
+    Client(Client),
+    Server(Server),
+    Setup(Setup),
+    SessionInfo(SessionInfo),
+    AnnounceRequest(AnnounceRequest),
+    /// The paths below the prefix that are there already.
+    AnnounceInit(Vec<String>),
+    AnnounceOk(AnnounceOk),
+    Announce(Announce),
+    Subscribe(Subscribe),
+    SubscribeUpdate(SubscribeUpdate),
+    SubscribeResponse(SubscribeResponse),
+    Fetch(Fetch),
+    Track(Track),
+    TrackInfo(TrackInfo),
+    /// The moq-transport properties of a track, or `None` for one published over moq-lite.
+    TrackProperties(Option<TrackProperties>),
+    Tracks(Tracks),
+    TracksEvent(TracksEvent),
+    Datagrams(Datagrams),
+    DatagramsUpdate(DatagramsUpdate),
+    DatagramsInfo(DatagramsInfo),
+    /// Where to connect instead, or empty for the same place.
+    Goaway(String),
+    /// A token, or an empty one to name that of the SETUP.
+    Auth(Vec<u8>),
+    AuthReply(AuthReply),
 }
 
 /// A message, and how many bytes it had.
@@ -63,7 +113,993 @@ pub enum ReadError {
     Invalid,
 }
 
-fn read_error(error: DecodeError) -> ReadError {
+/// The body of a QUIC datagram.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct Datagram {
+    /// The subscription that it is for.
+    pub subscribe: u64,
+    /// Its group, which lite-05 and lite-06 need. Not written for later versions, which have none.
+    pub sequence: Option<u64>,
+    /// Its time, in the track's timescale.
+    pub timestamp: u64,
+    pub payload: Vec<u8>,
+}
+
+/// AUTH_ERROR: why a token was refused.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct AuthError {
+    pub code: u64,
+    pub reason: String,
+}
+
+/// AUTH_OK: what a token grants.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct AuthOk {
+    /// The prefixes that the opener may publish to the acceptor.
+    pub publish: Vec<String>,
+    /// The prefixes that the opener may subscribe to from the acceptor.
+    pub subscribe: Vec<String>,
+    /// How long until the grant lapses, or `None` for never.
+    pub expires: Option<u64>,
+}
+
+/// The answer to an AUTH.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub enum AuthReply {
+    Ok(AuthOk),
+    Error(AuthError),
+}
+
+/// The client's SETUP before lite-05.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct Client {
+    /// The numbers of the versions that the client supports, the one it prefers first.
+    pub versions: Vec<u64>,
+    /// Parameters, unparsed: moq-lite defines none here.
+    pub parameters: Vec<u8>,
+}
+
+/// The server's SETUP before lite-05.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct Server {
+    /// The number of the version that the server selected.
+    pub version: u64,
+    /// Parameters, unparsed: moq-lite defines none here.
+    pub parameters: Vec<u8>,
+}
+
+/// A forwarding node.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub struct NodeName {
+    /// Its number, which is never 0.
+    pub relay: u64,
+    /// Whether it is known only across a marked link.
+    pub marked: bool,
+}
+
+/// Which stream of a broadcast this is. It stays the same on every route.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct Identity {
+    /// 1 to 256 bytes.
+    pub text: String,
+    /// Whether a session made it up, for a route that carries none.
+    pub minted: bool,
+}
+
+/// SETUP, from lite-05 on.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct Setup {
+    /// What the sender can probe.
+    pub probe: ProbeLevel,
+    /// The path and query that the client asks for, on a transport that has no URI.
+    pub path: Option<String>,
+    /// The only direction that the client will use, or `None` for both.
+    pub role: Option<Role>,
+    /// What it costs to subscribe from the sender, or `None` for 1. From lite-06 on.
+    pub cost: Option<u64>,
+    /// The sender's hop, which lite-05 and lite-06 have.
+    pub hop: Option<u64>,
+    /// The sender's name if it forwards. From lite-07 on.
+    pub node: Option<NodeName>,
+    /// The client's token. From lite-07 on.
+    pub token: Option<Vec<u8>>,
+    /// Whether the sender offers the `ietf` extension. From lite-07 on.
+    pub ietf: bool,
+    /// Whether the sender offers track resync. From lite-07 on.
+    pub track_resync: bool,
+    /// The sender's implementation, such as `moq-net-rs/0.3.10`.
+    pub implementation: Option<String>,
+}
+
+/// ANNOUNCE_REQUEST before lite-07: which broadcasts the sender wants to hear of.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct AnnounceRequest {
+    pub prefix: String,
+    /// Skip what passed this hop, unless it is 0. Only lite-04 and lite-05 have it.
+    pub exclude_hop: u64,
+}
+
+/// ANNOUNCE_OK before lite-07.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub struct AnnounceOk {
+    /// The sender's hop, or 0.
+    pub origin: u64,
+    /// How many broadcasts follow that are there already.
+    pub active: u64,
+}
+
+/// A path as it travels: the first segments of an earlier one, and then the rest.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct PathRef {
+    /// 1 for the latest announcement, 2 for the one before it, and 0 for none. Always 0 before lite-07.
+    pub base: u64,
+    /// How many of that path's segments to keep. 0 without one.
+    pub keep: u64,
+    pub rest: String,
+}
+
+/// One session on a route: the node at its near end, and the node's number for it.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub struct RouteHop {
+    pub node: NodeName,
+    /// 0 for the first hop.
+    pub session: u64,
+}
+
+/// A route to the node that its path begins with.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct Offer {
+    pub path: Vec<RouteHop>,
+    pub draining: bool,
+    pub priority: i8,
+    pub cost: u64,
+    pub marked: bool,
+}
+
+/// How a node serves a broadcast.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct Claim {
+    pub epoch: u64,
+    pub above: u64,
+    pub cost: u64,
+    pub priority: i8,
+    pub draining: bool,
+    pub unavailable: bool,
+    /// Each relay by which it entered or left a routing domain.
+    pub chain: Vec<u64>,
+    pub marked: bool,
+}
+
+/// A prefix that the sender wants claims for.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct Interest {
+    pub prefix: String,
+    /// Whether it wants hidden claims too.
+    pub hidden: bool,
+}
+
+/// What an announce stream says.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub enum Announce {
+    /// A broadcast is there, and takes the next announce id. Before lite-07.
+    Active { suffix: PathRef, hops: Vec<u64>, cost: u64 },
+    /// A broadcast is gone. Before lite-06.
+    Ended { suffix: String, hops: Vec<u64> },
+    /// The broadcast with this id is gone. Lite-06.
+    EndedId { id: u64 },
+    /// The broadcast with this id has other hops and another cost. Lite-06.
+    Update { id: u64, hops: Vec<u64>, cost: u64 },
+    /// A claim, which takes the next announce id. From lite-07 on, as all that follow.
+    Start { suffix: PathRef, identity: Identity, claim: Claim },
+    /// The claim with this id is now another.
+    Change { id: u64, claim: Claim },
+    /// The claim with this id is gone. Its publisher withdrew it unless `lost`, when the sender only lost its way to it.
+    End { id: u64, lost: bool },
+    /// A type that lite-06 doesn't know, which was skipped. It can't be written.
+    Skipped,
+    /// All that was there below the prefix with this id was sent.
+    Synced { prefix: u64 },
+    /// Removes the prefixes with these ids, and then adds others. With `more`, the next message continues.
+    Request { more: bool, remove: Vec<u64>, add: Vec<Interest> },
+    /// The oldest request without an answer takes effect here.
+    Ok,
+    /// The sender's route to a node.
+    Route { offer: Offer },
+    /// The route with this id is gone, and each claim under it.
+    RouteEnd { id: u64 },
+    /// A session closed, whose far end was at `far`.
+    Dead { hop: RouteHop, far: NodeName },
+    /// The node sent GOAWAY.
+    Drain { node: NodeName },
+    /// The claims under the route with this id are complete as of this revision.
+    Floor { id: u64, revision: u64 },
+}
+
+/// One end of a range.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub enum Anchor {
+    /// A frame. A range starts with it, and ends before it.
+    Absolute(Position),
+    /// The group that has this time, in the track's timescale. From lite-07 on.
+    Time(u64),
+    /// Only as a start: the group `min` behind the newest, or the oldest for `None`. Groups expire `max` behind it. From
+    /// lite-07 on.
+    Live { min: Option<u64>, max: Option<u64> },
+    /// Only as a start: a live start that was placed already. From lite-07 on.
+    Joined { at: Position, max: Option<u64> },
+}
+
+/// The groups that a subscriber wants.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct Range {
+    /// `None` for the oldest group that is young enough.
+    pub start: Option<Anchor>,
+    /// `None` for no end.
+    pub end: Option<Anchor>,
+    /// Higher goes out first.
+    pub priority: i8,
+    pub order: Order,
+}
+
+/// SUBSCRIBE.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct Subscribe {
+    pub id: u64,
+    pub broadcast: String,
+    /// The stream that the subscriber expects. From lite-07 on.
+    pub identity: Option<Identity>,
+    /// The node whose claim it follows. From lite-07 on.
+    pub node: Option<NodeName>,
+    pub track: String,
+    pub priority: i8,
+    /// How old a group may be, or `None` for no limit. Before lite-07, whose ranges say it.
+    pub max_delay: Option<u64>,
+    /// At least one, and only one before lite-07.
+    pub ranges: Vec<Range>,
+    pub order: Order,
+    /// Whether to send the headers of frames alone. From lite-07 on.
+    pub meta: bool,
+}
+
+/// The new order of a range.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Retune {
+    /// Which of the subscription's ranges.
+    pub id: u64,
+    pub policy: Policy,
+    /// How old a group of a live start may be, or `None` for no limit.
+    pub max: Option<u64>,
+}
+
+/// How a subscription's ranges change.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub enum RangeEdit {
+    /// These are all. Before lite-07.
+    Replace(Vec<Range>),
+    /// Removes the ranges with these ids, adds others, and then retunes some. From lite-07 on.
+    Edit { remove: Vec<u64>, add: Vec<Range>, retune: Vec<Retune> },
+}
+
+/// SUBSCRIBE_UPDATE.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct SubscribeUpdate {
+    /// Asks for this group or a later one.
+    pub wanted_group: Option<u64>,
+    pub priority: i8,
+    /// As in [`Subscribe`].
+    pub max_delay: Option<u64>,
+    pub ranges: RangeEdit,
+    pub order: Order,
+}
+
+/// SUBSCRIBE_OK, before lite-07.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub struct SubscribeOk {
+    pub priority: i8,
+    pub max_delay: u64,
+    pub start_group: Option<u64>,
+    pub end_group: Option<u64>,
+}
+
+/// Groups that were too old to send.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub struct SubscribeOld {
+    pub groups: Groups,
+    /// How old they could have been.
+    pub max_age: u64,
+}
+
+/// What a publisher answers on a subscription.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub enum SubscribeResponse {
+    Ok(SubscribeOk),
+    Start(SubscribeStart),
+    End(SubscribeEnd),
+    Drop(SubscribeDrop),
+    Skip(SubscribeSkip),
+    Old(SubscribeOld),
+}
+
+/// FETCH: one group.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct Fetch {
+    pub broadcast: String,
+    pub track: String,
+    pub priority: i8,
+    pub group: u64,
+    /// The first frame. From lite-06 on.
+    pub start_frame: u64,
+    /// The last frame, or `None` for all. From lite-06 on.
+    pub end_frame: Option<u64>,
+}
+
+/// TRACK: asks for a track's info.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct Track {
+    pub broadcast: String,
+    /// The stream that the subscriber expects. From lite-07 on.
+    pub identity: Option<Identity>,
+    /// The node whose claim it follows. From lite-07 on.
+    pub node: Option<NodeName>,
+    pub track: String,
+}
+
+/// When a reader asks for a new group.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Refresh {
+    /// Once a group has this many times the bytes of its first frame after it.
+    pub ratio: Option<u32>,
+    /// How long after the newest group.
+    pub interval: Option<u64>,
+}
+
+/// TRACK_INFO.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub struct TrackInfo {
+    /// From lite-07 on.
+    pub refresh: Refresh,
+    /// Breaks a tie between tracks.
+    pub priority: i8,
+    /// How long the publisher keeps a group that isn't the newest, or `None` for no limit.
+    pub max_age: Option<u64>,
+    /// The units per second of its timestamps, or `None` if it has none.
+    pub timescale: Option<u64>,
+    /// From lite-07 on.
+    pub compression: Compression,
+}
+
+/// The properties that a track published over moq-transport has.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct TrackProperties {
+    /// The draft that its publisher spoke.
+    pub draft: Draft,
+    /// Those that a relay doesn't interpret, in the order of their numbers.
+    pub values: Vec<Property>,
+}
+
+/// TRACKS: asks which tracks a broadcast has.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct Tracks {
+    pub broadcast: String,
+    /// The stream that the subscriber expects.
+    pub identity: Option<Identity>,
+    /// The node whose claim it follows.
+    pub node: Option<NodeName>,
+}
+
+/// What a listed track sends.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub enum TrackKind {
+    Groups,
+    Datagrams,
+}
+
+/// A listed track's info, as its own stream would have it.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Listed {
+    Groups(TrackInfo),
+    Datagrams(DatagramsInfo),
+}
+
+/// How a broadcast's list of tracks changes.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub enum TracksEvent {
+    Added { name: String, info: Listed },
+    /// It isn't listed any more, but didn't finish.
+    Removed { kind: TrackKind, name: String },
+    /// It finished.
+    Finished { kind: TrackKind, name: String },
+    /// Every track that was there already was sent.
+    Synced,
+    /// The list isn't complete, so keep the tracks that it had.
+    Incomplete,
+}
+
+/// DATAGRAMS: subscribes to a track of datagrams.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub struct Datagrams {
+    /// The number that its datagrams have.
+    pub id: u64,
+    pub broadcast: String,
+    /// The stream that the subscriber expects.
+    pub identity: Option<Identity>,
+    /// The node whose claim it follows.
+    pub node: Option<NodeName>,
+    pub track: String,
+    pub priority: i8,
+}
+
+/// DATAGRAMS_INFO.
+#[derive(Clone, Copy, Drop, PartialEq, Eq)]
+pub struct DatagramsInfo {
+    /// Breaks a tie between tracks.
+    pub priority: i8,
+    /// The units per second of its timestamps, or `None` if it has none.
+    pub timescale: Option<u64>,
+}
+
+/// A path that isn't one can't be written.
+pub(crate) fn path(text: &str) -> Result<Path, EncodeError> {
+    Path::new(text).map_err(|_| EncodeError::InvalidState)
+}
+
+/// A decoded time has whole milliseconds, which fit.
+pub(crate) fn millis(time: Duration) -> u64 {
+    u64::try_from(time.as_millis()).unwrap_or(u64::MAX)
+}
+
+pub(crate) fn timescale(units: Option<u64>) -> Result<Option<Timescale>, EncodeError> {
+    match units {
+        Some(units) => Ok(Some(Timescale::new(units).map_err(|_| EncodeError::InvalidState)?)),
+        None => Ok(None),
+    }
+}
+
+pub(crate) fn hop_ids(hops: &Hops) -> Vec<u64> {
+    let mut ids = Vec::new();
+    for hop in hops.as_slice() {
+        ids.push(hop.id());
+    }
+    ids
+}
+
+pub(crate) fn hops(ids: &[u64]) -> Result<Hops, EncodeError> {
+    let mut hops = Hops::new();
+    for id in ids {
+        hops.push(Hop::from_wire(*id)).map_err(|_| EncodeError::InvalidState)?;
+    }
+    Ok(hops)
+}
+
+fn node_id(id: u64) -> Result<NodeId, EncodeError> {
+    NodeId::new(id).ok_or(EncodeError::InvalidState)
+}
+
+fn prefixes(texts: &[String]) -> Result<Prefixes, EncodeError> {
+    let mut all = Vec::new();
+    for text in texts {
+        all.push(Prefix::parse(text).map_err(|_| EncodeError::InvalidState)?);
+    }
+    Ok(Prefixes::from_vec(all))
+}
+
+fn prefix_texts(prefixes: &Prefixes) -> Vec<String> {
+    let mut texts = Vec::new();
+    for prefix in prefixes.as_slice() {
+        texts.push(prefix.as_str().to_string());
+    }
+    texts
+}
+
+impl Identity {
+    fn read(it: Option<net::Identity>) -> Option<Identity> {
+        let it = it?;
+        Some(Identity { text: it.as_str().to_string(), minted: it.is_minted() })
+    }
+
+    fn wire(it: &Option<Identity>) -> Result<Option<net::Identity>, EncodeError> {
+        match it {
+            Some(it) => Ok(Some(decoded(&it.text, it.minted).map_err(|_| EncodeError::InvalidState)?)),
+            None => Ok(None),
+        }
+    }
+}
+
+impl NodeName {
+    fn read(it: route::NodeName) -> NodeName {
+        NodeName { relay: it.relay.get(), marked: it.marked }
+    }
+
+    fn read_option(it: Option<route::NodeName>) -> Option<NodeName> {
+        Some(NodeName::read(it?))
+    }
+
+    fn wire(self) -> Result<route::NodeName, EncodeError> {
+        Ok(route::NodeName { relay: node_id(self.relay)?, marked: self.marked })
+    }
+
+    fn wire_option(it: Option<NodeName>) -> Result<Option<route::NodeName>, EncodeError> {
+        match it {
+            Some(it) => Ok(Some(it.wire()?)),
+            None => Ok(None),
+        }
+    }
+}
+
+impl RouteHop {
+    fn read(it: route::Hop) -> RouteHop {
+        RouteHop { node: NodeName::read(it.node), session: it.session }
+    }
+
+    fn wire(self) -> Result<route::Hop, EncodeError> {
+        Ok(route::Hop { node: self.node.wire()?, session: self.session })
+    }
+}
+
+impl Offer {
+    fn read(it: route::Offer) -> Offer {
+        let mut path = Vec::new();
+        for hop in it.path.iter() {
+            path.push(RouteHop::read(*hop));
+        }
+        Offer { path, draining: it.draining, priority: it.priority, cost: it.cost, marked: it.marked }
+    }
+
+    fn wire(&self) -> Result<route::Offer, EncodeError> {
+        let mut path = Vec::new();
+        for hop in self.path.iter() {
+            path.push(hop.wire()?);
+        }
+        Ok(route::Offer { path, draining: self.draining, priority: self.priority, cost: self.cost, marked: self.marked })
+    }
+}
+
+impl Claim {
+    fn read(it: route::Claim) -> Claim {
+        let mut chain = Vec::new();
+        for relay in it.chain.iter() {
+            chain.push(relay.get());
+        }
+        Claim {
+            epoch: it.epoch,
+            above: it.above,
+            cost: it.cost,
+            priority: it.priority,
+            draining: it.draining,
+            unavailable: it.unavailable,
+            chain,
+            marked: it.marked,
+        }
+    }
+
+    fn wire(&self) -> Result<route::Claim, EncodeError> {
+        let mut chain = Vec::new();
+        for relay in self.chain.iter() {
+            chain.push(node_id(*relay)?);
+        }
+        Ok(route::Claim {
+            epoch: self.epoch,
+            above: self.above,
+            cost: self.cost,
+            priority: self.priority,
+            draining: self.draining,
+            unavailable: self.unavailable,
+            chain,
+            marked: self.marked,
+        })
+    }
+}
+
+impl PathRef {
+    fn read(it: wire::PathRef) -> PathRef {
+        PathRef { base: it.base, keep: it.keep, rest: it.rest.as_str().to_string() }
+    }
+
+    fn wire(&self) -> Result<wire::PathRef, EncodeError> {
+        Ok(wire::PathRef { base: self.base, keep: self.keep, rest: path(&self.rest)? })
+    }
+}
+
+impl Announce {
+    fn read(it: wire::AnnounceBroadcast) -> Announce {
+        match it {
+            wire::AnnounceBroadcast::Active { suffix, hops, cost } => {
+                Announce::Active { suffix: PathRef::read(suffix), hops: hop_ids(&hops), cost: cost.value() }
+            }
+            wire::AnnounceBroadcast::Ended { suffix, hops } => {
+                Announce::Ended { suffix: suffix.as_str().to_string(), hops: hop_ids(&hops) }
+            }
+            wire::AnnounceBroadcast::EndedId { id } => Announce::EndedId { id },
+            wire::AnnounceBroadcast::Update { id, hops, cost } => {
+                Announce::Update { id, hops: hop_ids(&hops), cost: cost.value() }
+            }
+            wire::AnnounceBroadcast::Start { suffix, identity, claim } => Announce::Start {
+                suffix: PathRef::read(suffix),
+                identity: Identity { text: identity.as_str().to_string(), minted: identity.is_minted() },
+                claim: Claim::read(claim),
+            },
+            wire::AnnounceBroadcast::Change { id, claim } => Announce::Change { id, claim: Claim::read(claim) },
+            wire::AnnounceBroadcast::End { id, lost } => Announce::End { id, lost },
+            wire::AnnounceBroadcast::Skipped => Announce::Skipped,
+            wire::AnnounceBroadcast::Synced { prefix } => Announce::Synced { prefix },
+            wire::AnnounceBroadcast::Request { more, remove, add } => {
+                let mut interests = Vec::new();
+                for (prefix, hidden) in add {
+                    interests.push(Interest { prefix: prefix.as_str().to_string(), hidden });
+                }
+                Announce::Request { more, remove, add: interests }
+            }
+            wire::AnnounceBroadcast::Ok => Announce::Ok,
+            wire::AnnounceBroadcast::Route { offer } => Announce::Route { offer: Offer::read(offer) },
+            wire::AnnounceBroadcast::RouteEnd { id } => Announce::RouteEnd { id },
+            wire::AnnounceBroadcast::Dead { hop, far } => {
+                Announce::Dead { hop: RouteHop::read(hop), far: NodeName::read(far) }
+            }
+            wire::AnnounceBroadcast::Drain { node } => Announce::Drain { node: NodeName::read(node) },
+            wire::AnnounceBroadcast::Floor { id, revision } => Announce::Floor { id, revision },
+        }
+    }
+
+    fn wire(&self) -> Result<wire::AnnounceBroadcast, EncodeError> {
+        Ok(match self {
+            Announce::Active { suffix, hops: ids, cost } => wire::AnnounceBroadcast::Active {
+                suffix: suffix.wire()?,
+                hops: hops(ids)?,
+                cost: route::Cost::new(*cost),
+            },
+            Announce::Ended { suffix, hops: ids } => {
+                wire::AnnounceBroadcast::Ended { suffix: path(suffix)?, hops: hops(ids)? }
+            }
+            Announce::EndedId { id } => wire::AnnounceBroadcast::EndedId { id: *id },
+            Announce::Update { id, hops: ids, cost } => {
+                wire::AnnounceBroadcast::Update { id: *id, hops: hops(ids)?, cost: route::Cost::new(*cost) }
+            }
+            Announce::Start { suffix, identity, claim } => wire::AnnounceBroadcast::Start {
+                suffix: suffix.wire()?,
+                identity: decoded(&identity.text, identity.minted).map_err(|_| EncodeError::InvalidState)?,
+                claim: claim.wire()?,
+            },
+            Announce::Change { id, claim } => wire::AnnounceBroadcast::Change { id: *id, claim: claim.wire()? },
+            Announce::End { id, lost } => wire::AnnounceBroadcast::End { id: *id, lost: *lost },
+            Announce::Skipped => wire::AnnounceBroadcast::Skipped,
+            Announce::Synced { prefix } => wire::AnnounceBroadcast::Synced { prefix: *prefix },
+            Announce::Request { more, remove, add } => {
+                let mut prefixes = Vec::new();
+                for interest in add.iter() {
+                    prefixes.push((path(&interest.prefix)?, interest.hidden));
+                }
+                wire::AnnounceBroadcast::Request { more: *more, remove: remove.clone(), add: prefixes }
+            }
+            Announce::Ok => wire::AnnounceBroadcast::Ok,
+            Announce::Route { offer } => wire::AnnounceBroadcast::Route { offer: offer.wire()? },
+            Announce::RouteEnd { id } => wire::AnnounceBroadcast::RouteEnd { id: *id },
+            Announce::Dead { hop, far } => wire::AnnounceBroadcast::Dead { hop: hop.wire()?, far: far.wire()? },
+            Announce::Drain { node } => wire::AnnounceBroadcast::Drain { node: node.wire()? },
+            Announce::Floor { id, revision } => wire::AnnounceBroadcast::Floor { id: *id, revision: *revision },
+        })
+    }
+}
+
+impl Setup {
+    fn read(it: wire::Setup) -> Setup {
+        Setup {
+            probe: it.probe,
+            path: it.path,
+            role: it.role,
+            cost: it.cost,
+            hop: it.hop.map(|it| it.id()),
+            node: NodeName::read_option(it.node),
+            token: it.token.map(|it| it.value),
+            ietf: it.ietf,
+            track_resync: it.track_resync,
+            implementation: it.implementation,
+        }
+    }
+
+    fn wire(&self) -> Result<wire::Setup, EncodeError> {
+        let mut setup = wire::Setup::default();
+        setup.probe = self.probe;
+        setup.path = self.path.clone();
+        setup.role = self.role;
+        setup.cost = self.cost;
+        setup.hop = self.hop.map(|it| Hop::from_wire(it));
+        setup.node = NodeName::wire_option(self.node)?;
+        setup.token = match &self.token {
+            Some(value) => Some(Token { kind: Token::OUT_OF_BAND, value: value.clone() }),
+            None => None,
+        };
+        setup.ietf = self.ietf;
+        setup.track_resync = self.track_resync;
+        setup.implementation = self.implementation.clone();
+        Ok(setup)
+    }
+}
+
+impl Anchor {
+    fn read(it: wire::Anchor) -> Anchor {
+        match it {
+            wire::Anchor::Absolute(at) => Anchor::Absolute(at),
+            wire::Anchor::Time(time) => Anchor::Time(time),
+            wire::Anchor::Live { min, max } => Anchor::Live { min: min.map(millis), max: max.map(millis) },
+            wire::Anchor::Joined { at, max } => Anchor::Joined { at, max: max.map(millis) },
+        }
+    }
+
+    fn wire(&self) -> wire::Anchor {
+        match self {
+            Anchor::Absolute(at) => wire::Anchor::Absolute(*at),
+            Anchor::Time(time) => wire::Anchor::Time(*time),
+            Anchor::Live { min, max } => {
+                wire::Anchor::Live { min: min.map(Duration::from_millis), max: max.map(Duration::from_millis) }
+            }
+            Anchor::Joined { at, max } => wire::Anchor::Joined { at: *at, max: max.map(Duration::from_millis) },
+        }
+    }
+}
+
+impl Range {
+    fn read(it: wire::Range) -> Range {
+        Range { start: it.start.map(Anchor::read), end: it.end.map(Anchor::read), priority: it.priority, order: it.order }
+    }
+
+    fn wire(&self) -> wire::Range {
+        let start = match &self.start {
+            Some(start) => Some(start.wire()),
+            None => None,
+        };
+        let end = match &self.end {
+            Some(end) => Some(end.wire()),
+            None => None,
+        };
+        wire::Range { start, end, priority: self.priority, order: self.order }
+    }
+
+    fn read_all(ranges: Vec<wire::Range>) -> Vec<Range> {
+        let mut all = Vec::new();
+        for range in ranges {
+            all.push(Range::read(range));
+        }
+        all
+    }
+
+    fn wire_all(ranges: &[Range]) -> Vec<wire::Range> {
+        let mut all = Vec::new();
+        for range in ranges {
+            all.push(range.wire());
+        }
+        all
+    }
+}
+
+impl Subscribe {
+    fn read(it: wire::Subscribe<'_>) -> Subscribe {
+        Subscribe {
+            id: it.id,
+            broadcast: it.broadcast.as_str().to_string(),
+            identity: Identity::read(it.identity),
+            node: NodeName::read_option(it.node),
+            track: it.track.to_string(),
+            priority: it.priority,
+            max_delay: it.max_delay.map(millis),
+            ranges: Range::read_all(it.ranges),
+            order: it.order,
+            meta: it.meta,
+        }
+    }
+
+    fn wire(&self) -> Result<wire::Subscribe<'_>, EncodeError> {
+        Ok(wire::Subscribe {
+            id: self.id,
+            broadcast: path(&self.broadcast)?,
+            identity: Identity::wire(&self.identity)?,
+            node: NodeName::wire_option(self.node)?,
+            track: &self.track,
+            priority: self.priority,
+            max_delay: self.max_delay.map(Duration::from_millis),
+            ranges: Range::wire_all(&self.ranges),
+            order: self.order,
+            meta: self.meta,
+        })
+    }
+}
+
+impl SubscribeUpdate {
+    fn read(it: wire::SubscribeUpdate) -> SubscribeUpdate {
+        let ranges = match it.ranges {
+            wire::RangeEdit::Replace(ranges) => RangeEdit::Replace(Range::read_all(ranges)),
+            wire::RangeEdit::Edit { remove, add, retune } => {
+                let mut all = Vec::new();
+                for (id, retune) in retune {
+                    all.push(Retune { id, policy: retune.policy, max: retune.max.map(millis) });
+                }
+                RangeEdit::Edit { remove, add: Range::read_all(add), retune: all }
+            }
+        };
+        SubscribeUpdate {
+            wanted_group: it.wanted_group,
+            priority: it.priority,
+            max_delay: it.max_delay.map(millis),
+            ranges,
+            order: it.order,
+        }
+    }
+
+    fn wire(&self) -> wire::SubscribeUpdate {
+        let ranges = match &self.ranges {
+            RangeEdit::Replace(ranges) => wire::RangeEdit::Replace(Range::wire_all(ranges)),
+            RangeEdit::Edit { remove, add, retune } => {
+                let mut all = Vec::new();
+                for it in retune.iter() {
+                    all.push((it.id, wire::Retune { policy: it.policy, max: it.max.map(Duration::from_millis) }));
+                }
+                wire::RangeEdit::Edit { remove: remove.clone(), add: Range::wire_all(add), retune: all }
+            }
+        };
+        wire::SubscribeUpdate {
+            wanted_group: self.wanted_group,
+            priority: self.priority,
+            max_delay: self.max_delay.map(Duration::from_millis),
+            ranges,
+            order: self.order,
+        }
+    }
+}
+
+impl SubscribeResponse {
+    fn read(it: wire::SubscribeResponse) -> SubscribeResponse {
+        match it {
+            wire::SubscribeResponse::Ok(it) => SubscribeResponse::Ok(SubscribeOk {
+                priority: it.priority,
+                max_delay: millis(it.max_delay),
+                start_group: it.start_group,
+                end_group: it.end_group,
+            }),
+            wire::SubscribeResponse::Start(it) => SubscribeResponse::Start(it),
+            wire::SubscribeResponse::End(it) => SubscribeResponse::End(it),
+            wire::SubscribeResponse::Drop(it) => SubscribeResponse::Drop(it),
+            wire::SubscribeResponse::Skip(it) => SubscribeResponse::Skip(it),
+            wire::SubscribeResponse::Old(it) => {
+                SubscribeResponse::Old(SubscribeOld { groups: it.groups, max_age: millis(it.max_age) })
+            }
+        }
+    }
+
+    fn wire(&self) -> wire::SubscribeResponse {
+        match self {
+            SubscribeResponse::Ok(it) => wire::SubscribeResponse::Ok(wire::SubscribeOk {
+                priority: it.priority,
+                max_delay: Duration::from_millis(it.max_delay),
+                start_group: it.start_group,
+                end_group: it.end_group,
+            }),
+            SubscribeResponse::Start(it) => wire::SubscribeResponse::Start(it.clone()),
+            SubscribeResponse::End(it) => wire::SubscribeResponse::End(it.clone()),
+            SubscribeResponse::Drop(it) => wire::SubscribeResponse::Drop(it.clone()),
+            SubscribeResponse::Skip(it) => wire::SubscribeResponse::Skip(it.clone()),
+            SubscribeResponse::Old(it) => wire::SubscribeResponse::Old(wire::SubscribeOld {
+                groups: it.groups.clone(),
+                max_age: Duration::from_millis(it.max_age),
+            }),
+        }
+    }
+}
+
+impl TrackInfo {
+    fn read(it: wire::TrackInfo) -> TrackInfo {
+        TrackInfo {
+            refresh: Refresh { ratio: it.refresh.ratio, interval: it.refresh.interval.map(millis) },
+            priority: it.priority,
+            max_age: it.max_age.map(millis),
+            timescale: it.timescale.map(|it| it.as_u64()),
+            compression: it.compression,
+        }
+    }
+
+    fn wire(&self) -> Result<wire::TrackInfo, EncodeError> {
+        Ok(wire::TrackInfo {
+            refresh: wire::Refresh {
+                ratio: self.refresh.ratio,
+                interval: self.refresh.interval.map(Duration::from_millis),
+            },
+            priority: self.priority,
+            max_age: self.max_age.map(Duration::from_millis),
+            timescale: timescale(self.timescale)?,
+            compression: self.compression,
+        })
+    }
+}
+
+impl DatagramsInfo {
+    fn read(it: wire::DatagramsInfo) -> DatagramsInfo {
+        DatagramsInfo { priority: it.priority, timescale: it.timescale.map(|it| it.as_u64()) }
+    }
+
+    fn wire(&self) -> Result<wire::DatagramsInfo, EncodeError> {
+        Ok(wire::DatagramsInfo { priority: self.priority, timescale: timescale(self.timescale)? })
+    }
+}
+
+impl TrackKind {
+    fn read(it: wire::Kind) -> TrackKind {
+        match it {
+            wire::Kind::Track => TrackKind::Groups,
+            wire::Kind::Datagrams => TrackKind::Datagrams,
+        }
+    }
+
+    fn wire(self) -> wire::Kind {
+        match self {
+            TrackKind::Groups => wire::Kind::Track,
+            TrackKind::Datagrams => wire::Kind::Datagrams,
+        }
+    }
+}
+
+impl TracksEvent {
+    fn read(it: wire::TracksEvent<'_>) -> TracksEvent {
+        match it {
+            wire::TracksEvent::Added { name, info } => TracksEvent::Added {
+                name: name.to_string(),
+                info: match info {
+                    wire::Listed::Track(it) => Listed::Groups(TrackInfo::read(it)),
+                    wire::Listed::Datagrams(it) => Listed::Datagrams(DatagramsInfo::read(it)),
+                },
+            },
+            wire::TracksEvent::Removed { kind, name } => {
+                TracksEvent::Removed { kind: TrackKind::read(kind), name: name.to_string() }
+            }
+            wire::TracksEvent::Finished { kind, name } => {
+                TracksEvent::Finished { kind: TrackKind::read(kind), name: name.to_string() }
+            }
+            wire::TracksEvent::Synced => TracksEvent::Synced,
+            wire::TracksEvent::Incomplete => TracksEvent::Incomplete,
+        }
+    }
+
+    fn wire(&self) -> Result<wire::TracksEvent<'_>, EncodeError> {
+        Ok(match self {
+            TracksEvent::Added { name, info } => wire::TracksEvent::Added {
+                name: name.as_str(),
+                info: match info {
+                    Listed::Groups(it) => wire::Listed::Track(it.wire()?),
+                    Listed::Datagrams(it) => wire::Listed::Datagrams(it.wire()?),
+                },
+            },
+            TracksEvent::Removed { kind, name } => wire::TracksEvent::Removed { kind: kind.wire(), name: name.as_str() },
+            TracksEvent::Finished { kind, name } => wire::TracksEvent::Finished { kind: kind.wire(), name: name.as_str() },
+            TracksEvent::Synced => wire::TracksEvent::Synced,
+            TracksEvent::Incomplete => wire::TracksEvent::Incomplete,
+        })
+    }
+}
+
+impl AuthReply {
+    fn read(it: wire::AuthReply<'_>) -> AuthReply {
+        match it {
+            wire::AuthReply::Ok(it) => AuthReply::Ok(AuthOk {
+                publish: prefix_texts(&it.publish),
+                subscribe: prefix_texts(&it.subscribe),
+                expires: it.expires.map(millis),
+            }),
+            wire::AuthReply::Error(it) => {
+                AuthReply::Error(AuthError { code: it.code, reason: String::from(it.reason) })
+            }
+        }
+    }
+
+    fn wire(&self) -> Result<wire::AuthReply<'_>, EncodeError> {
+        Ok(match self {
+            AuthReply::Ok(it) => wire::AuthReply::Ok(wire::AuthOk {
+                publish: prefixes(&it.publish)?,
+                subscribe: prefixes(&it.subscribe)?,
+                expires: it.expires.map(Duration::from_millis),
+            }),
+            AuthReply::Error(it) => wire::AuthReply::Error(wire::AuthError { code: it.code, reason: it.reason.as_str() }),
+        })
+    }
+}
+
+pub(crate) fn read_error(error: DecodeError) -> ReadError {
     match error {
         DecodeError::Short => ReadError::Short,
         DecodeError::Version => ReadError::Version,
@@ -73,6 +1109,7 @@ fn read_error(error: DecodeError) -> ReadError {
 }
 
 fn decode(version: Version, kind: Kind, bytes: &[u8]) -> Result<Read, DecodeError> {
+    let either = Either::Lite(version);
     let mut r = Decoder::new(bytes, version.form());
     let message = match kind {
         Kind::Group => Message::Group(message::decode(&mut r, version)?),
@@ -90,16 +1127,114 @@ fn decode(version: Version, kind: Kind, bytes: &[u8]) -> Result<Read, DecodeErro
             let it = message::decode::<wire::AuthError>(&mut r, version)?;
             Message::AuthError(AuthError { code: it.code, reason: String::from(it.reason) })
         }
+        Kind::Control => Message::Control(ControlType::decode(&mut r)?),
+        Kind::Data => Message::Data(DataType::decode(&mut r)?),
+        Kind::Client => {
+            let it = handshake::Client::decode(&mut r, either)?;
+            Message::Client(Client { versions: it.versions.codes().to_vec(), parameters: it.parameters.to_vec() })
+        }
+        Kind::Server => {
+            let it = handshake::Server::decode(&mut r, either)?;
+            Message::Server(Server { version: it.version, parameters: it.parameters.to_vec() })
+        }
+        Kind::Setup => Message::Setup(Setup::read(message::decode(&mut r, version)?)),
+        Kind::SessionInfo => Message::SessionInfo(message::decode(&mut r, version)?),
+        Kind::AnnounceRequest => {
+            let it = message::decode::<wire::AnnounceRequest>(&mut r, version)?;
+            Message::AnnounceRequest(AnnounceRequest {
+                prefix: it.prefix.as_str().to_string(),
+                exclude_hop: it.exclude_hop.id(),
+            })
+        }
+        Kind::AnnounceInit => {
+            let it = message::decode::<wire::AnnounceInit>(&mut r, version)?;
+            let mut suffixes = Vec::new();
+            for suffix in it.suffixes.iter() {
+                suffixes.push(suffix.as_str().to_string());
+            }
+            Message::AnnounceInit(suffixes)
+        }
+        Kind::AnnounceOk => {
+            let it = message::decode::<wire::AnnounceOk>(&mut r, version)?;
+            Message::AnnounceOk(AnnounceOk { origin: it.origin.id(), active: it.active })
+        }
+        Kind::Announce => Message::Announce(Announce::read(wire::AnnounceBroadcast::decode(&mut r, version)?)),
+        Kind::Subscribe => Message::Subscribe(Subscribe::read(message::decode(&mut r, version)?)),
+        Kind::SubscribeUpdate => Message::SubscribeUpdate(SubscribeUpdate::read(message::decode(&mut r, version)?)),
+        Kind::SubscribeResponse => {
+            Message::SubscribeResponse(SubscribeResponse::read(wire::SubscribeResponse::decode(&mut r, version)?))
+        }
+        Kind::Fetch => {
+            let it = message::decode::<wire::Fetch>(&mut r, version)?;
+            Message::Fetch(Fetch {
+                broadcast: it.broadcast.as_str().to_string(),
+                track: it.track.to_string(),
+                priority: it.priority,
+                group: it.group,
+                start_frame: it.start_frame,
+                end_frame: it.end_frame,
+            })
+        }
+        Kind::Track => {
+            let it = message::decode::<wire::Track>(&mut r, version)?;
+            Message::Track(Track {
+                broadcast: it.broadcast.as_str().to_string(),
+                identity: Identity::read(it.identity),
+                node: NodeName::read_option(it.node),
+                track: it.track.to_string(),
+            })
+        }
+        Kind::TrackInfo => Message::TrackInfo(TrackInfo::read(message::decode(&mut r, version)?)),
+        Kind::TrackProperties => {
+            let it = message::decode::<wire::ietf::TrackProperties>(&mut r, version)?;
+            Message::TrackProperties(match it.0 {
+                Some(it) => Some(TrackProperties { draft: Draft::read(it.version), values: it.values }),
+                None => None,
+            })
+        }
+        Kind::Tracks => {
+            let it = message::decode::<wire::Tracks>(&mut r, version)?;
+            Message::Tracks(Tracks {
+                broadcast: it.broadcast.as_str().to_string(),
+                identity: Identity::read(it.identity),
+                node: NodeName::read_option(it.node),
+            })
+        }
+        Kind::TracksEvent => Message::TracksEvent(TracksEvent::read(wire::TracksEvent::decode(&mut r, version)?)),
+        Kind::Datagrams => {
+            let it = message::decode::<wire::Datagrams>(&mut r, version)?;
+            Message::Datagrams(Datagrams {
+                id: it.id,
+                broadcast: it.broadcast.as_str().to_string(),
+                identity: Identity::read(it.identity),
+                node: NodeName::read_option(it.node),
+                track: it.track.to_string(),
+                priority: it.priority,
+            })
+        }
+        Kind::DatagramsUpdate => Message::DatagramsUpdate(message::decode(&mut r, version)?),
+        Kind::DatagramsInfo => Message::DatagramsInfo(DatagramsInfo::read(message::decode(&mut r, version)?)),
+        Kind::Goaway => {
+            let it = message::decode::<wire::Goaway>(&mut r, version)?;
+            Message::Goaway(it.uri.to_string())
+        }
+        Kind::Auth => {
+            let it = message::decode::<wire::Auth>(&mut r, version)?;
+            Message::Auth(it.token.to_vec())
+        }
+        Kind::AuthReply => Message::AuthReply(AuthReply::read(wire::AuthReply::decode(&mut r, version)?)),
     };
     Ok(Read { message, consumed: r.position() })
 }
 
 /// Writes a message, as [`read`] takes it.
 ///
-/// `Version` says that the version has no such message, can't start a group at `frame_start`, or needs a `sequence`.
-pub fn write(version: Version, message: &Message) -> Result<Vec<u8>, EncodeError> {
+/// `Version` says that the version has no such message, or not with these fields. `InvalidState` also says that a path, an
+/// identity, a node's number, a hop or a timescale isn't one.
+pub fn write(version: Version, message: Message) -> Result<Vec<u8>, EncodeError> {
+    let either = Either::Lite(version);
     let mut w = Encoder::new(Vec::new(), version.form());
-    match message {
+    match &message {
         Message::Group(it) => message::encode(it, &mut w, version)?,
         Message::Probe(it) => message::encode(it, &mut w, version)?,
         Message::Datagram(it) => {
@@ -114,6 +1249,89 @@ pub fn write(version: Version, message: &Message) -> Result<Vec<u8>, EncodeError
         Message::AuthError(it) => {
             message::encode(&wire::AuthError { code: it.code, reason: it.reason.as_str() }, &mut w, version)?
         }
+        Message::Control(it) => it.encode(&mut w)?,
+        Message::Data(it) => it.encode(&mut w)?,
+        Message::Client(it) => {
+            let versions = Versions::new(it.versions.clone());
+            handshake::Client { versions, parameters: it.parameters.as_slice() }.encode(&mut w, either)?
+        }
+        Message::Server(it) => {
+            handshake::Server { version: it.version, parameters: it.parameters.as_slice() }.encode(&mut w, either)?
+        }
+        Message::Setup(it) => message::encode(&it.wire()?, &mut w, version)?,
+        Message::SessionInfo(it) => message::encode(it, &mut w, version)?,
+        Message::AnnounceRequest(it) => {
+            let it = wire::AnnounceRequest { prefix: path(&it.prefix)?, exclude_hop: Hop::from_wire(it.exclude_hop) };
+            message::encode(&it, &mut w, version)?
+        }
+        Message::AnnounceInit(texts) => {
+            let mut suffixes = Vec::new();
+            for text in texts.iter() {
+                suffixes.push(path(text)?);
+            }
+            message::encode(&wire::AnnounceInit { suffixes }, &mut w, version)?
+        }
+        Message::AnnounceOk(it) => {
+            let it = wire::AnnounceOk { origin: Hop::from_wire(it.origin), active: it.active };
+            message::encode(&it, &mut w, version)?
+        }
+        Message::Announce(it) => it.wire()?.encode(&mut w, version)?,
+        Message::Subscribe(it) => message::encode(&it.wire()?, &mut w, version)?,
+        Message::SubscribeUpdate(it) => message::encode(&it.wire(), &mut w, version)?,
+        Message::SubscribeResponse(it) => it.wire().encode(&mut w, version)?,
+        Message::Fetch(it) => {
+            let it = wire::Fetch {
+                broadcast: path(&it.broadcast)?,
+                track: it.track.as_str(),
+                priority: it.priority,
+                group: it.group,
+                start_frame: it.start_frame,
+                end_frame: it.end_frame,
+            };
+            message::encode(&it, &mut w, version)?
+        }
+        Message::Track(it) => {
+            let it = wire::Track {
+                broadcast: path(&it.broadcast)?,
+                identity: Identity::wire(&it.identity)?,
+                node: NodeName::wire_option(it.node)?,
+                track: it.track.as_str(),
+            };
+            message::encode(&it, &mut w, version)?
+        }
+        Message::TrackInfo(it) => message::encode(&it.wire()?, &mut w, version)?,
+        Message::TrackProperties(it) => {
+            let it = match it {
+                Some(it) => Some(object::TrackProperties { version: it.draft.version(), values: it.values.clone() }),
+                None => None,
+            };
+            message::encode(&wire::ietf::TrackProperties(it), &mut w, version)?
+        }
+        Message::Tracks(it) => {
+            let it = wire::Tracks {
+                broadcast: path(&it.broadcast)?,
+                identity: Identity::wire(&it.identity)?,
+                node: NodeName::wire_option(it.node)?,
+            };
+            message::encode(&it, &mut w, version)?
+        }
+        Message::TracksEvent(it) => it.wire()?.encode(&mut w, version)?,
+        Message::Datagrams(it) => {
+            let it = wire::Datagrams {
+                id: it.id,
+                broadcast: path(&it.broadcast)?,
+                identity: Identity::wire(&it.identity)?,
+                node: NodeName::wire_option(it.node)?,
+                track: it.track.as_str(),
+                priority: it.priority,
+            };
+            message::encode(&it, &mut w, version)?
+        }
+        Message::DatagramsUpdate(it) => message::encode(it, &mut w, version)?,
+        Message::DatagramsInfo(it) => message::encode(&it.wire()?, &mut w, version)?,
+        Message::Goaway(uri) => message::encode(&wire::Goaway { uri: uri.as_str() }, &mut w, version)?,
+        Message::Auth(token) => message::encode(&wire::Auth { token: token.as_slice() }, &mut w, version)?,
+        Message::AuthReply(it) => it.wire()?.encode(&mut w, version)?,
     }
     Ok(w.finish())
 }

@@ -1,0 +1,842 @@
+//! The node that the sessions of one origin share, and GOAWAY, as moq-net's sessions call them.
+//!
+//! Everything here only converts: a path, an identity and a node's number are plain texts and numbers, and the crates below
+//! decide. Times are nanoseconds since any fixed moment.
+
+use std::collections::BTreeSet;
+use std::time::Duration;
+
+use kio::clock::Instant;
+use kixel_net::identity::wire::decoded;
+use kixel_net::{Identity, NodeId, Path, Prefix, Prefixes};
+use kixel_node::goaway;
+use kixel_node::{self as shared, Filing, Gone, Report};
+use kixel_route::{self as rule, Attr, Error};
+use moq_net::route::{self, Moved, RouteClose};
+
+/// Why a call was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refused {
+    /// A path isn't spelled as one must be.
+    Path,
+    /// An identity is empty, or longer than 256 bytes.
+    Identity,
+    /// A node has the number 0.
+    Node,
+    /// The rule refuses it, which closes a session whose peer sent it.
+    Rule(Error),
+}
+
+/// A forwarding node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NodeName {
+    /// Its number, which is never 0.
+    pub relay: u64,
+    /// Whether it is known only across a marked link.
+    pub marked: bool,
+}
+
+/// One session on a route: the node at its near end, and the node's number for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hop {
+    pub node: NodeName,
+    /// 0 for the first hop.
+    pub session: u64,
+}
+
+/// A stream at a path.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct Broadcast {
+    pub path: String,
+    /// Which stream it is, which stays the same on every route. 1 to 256 bytes.
+    pub identity: String,
+    /// Whether a session made the identity up, for a route that carries none.
+    pub minted: bool,
+}
+
+/// A route to the node that its path begins with.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct Offer {
+    pub path: Vec<Hop>,
+    pub draining: bool,
+    /// The lowest priority of a link on the way.
+    pub priority: i8,
+    /// The sum of the links' costs.
+    pub cost: u64,
+    /// Whether the way crosses a marked link.
+    pub marked: bool,
+}
+
+/// How a node serves a broadcast.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct Claim {
+    pub item: Attr,
+    /// From the node that claims it to the publisher.
+    pub cost: u64,
+    pub priority: i8,
+    pub draining: bool,
+    /// Whether no route reaches it.
+    pub unavailable: bool,
+    /// Each relay by which it entered or left a routing domain.
+    pub chain: Vec<u64>,
+    pub marked: bool,
+}
+
+/// How a claim changed.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub enum Change {
+    /// It stands as this.
+    Live(Claim),
+    /// Its publisher withdrew it.
+    Ended,
+    /// The sender lost its way to it.
+    Lost,
+}
+
+/// A broadcast whose claim changed.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct Changed {
+    pub broadcast: Broadcast,
+    pub change: Change,
+}
+
+/// One of the origin's own broadcasts that changed.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct Own {
+    pub filing: Filing,
+    pub changed: Changed,
+}
+
+/// How the prefixes that a peer asks for change.
+#[derive(Debug, Clone, Default, Drop, PartialEq, Eq)]
+pub struct Edit {
+    pub remove: Vec<String>,
+    pub add: Vec<String>,
+}
+
+/// What an announce stream carries, either way.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub enum Msg {
+    /// The sender's route to `origin`, or `None` for no more.
+    Route { origin: NodeName, offer: Option<Offer> },
+    /// Claims of `origin`, which are complete as of the revision `floor`.
+    Claims { origin: NodeName, changes: Vec<Changed>, floor: u64 },
+    /// A session closed, whose far end was at `far`.
+    Dead { hop: Hop, far: NodeName },
+    /// The node sent GOAWAY.
+    Drain { node: NodeName },
+    /// Claims of the sender's own, on a session that has no routes.
+    Announce { changes: Vec<Changed> },
+    /// Asks for other prefixes.
+    Ask(Edit),
+    /// The oldest edit without an answer takes effect here.
+    Edited,
+    /// All that was there below this prefix was sent.
+    Synced(String),
+}
+
+/// What the peer of a session is.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub enum Role {
+    /// Another forwarding node.
+    Routing(NodeName),
+    /// It asks for what is below these prefixes.
+    Scoped(Vec<String>),
+    /// It gives claims, and is told nothing that it doesn't ask for.
+    Endpoint,
+}
+
+/// A session's link.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct Port {
+    /// What crossing it costs.
+    pub cost: u64,
+    pub priority: i8,
+    /// Whether the peer is an upstream, whose link is marked.
+    pub upstream: bool,
+    /// Whether what it gives counts as local.
+    pub local: bool,
+    /// Whether it is told only what is local.
+    pub view_local: bool,
+    pub role: Role,
+}
+
+/// How a session serves a claim into the origin.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct Served {
+    pub attr: Attr,
+    /// From this node to the publisher.
+    pub cost: u64,
+    /// The lowest priority of a link on the way.
+    pub priority: i8,
+    /// Whether the way crosses a node that sent GOAWAY.
+    pub draining: bool,
+    /// Whether a route reaches it. Without one it stays shown, and serves nothing.
+    pub available: bool,
+    /// Whether a reader here follows it, and a request that names no node.
+    pub primary: bool,
+    /// Whether this node tells its neighbours of this way.
+    pub exported: bool,
+    /// Each relay by which it entered or left a routing domain.
+    pub chain: Vec<u64>,
+    /// Whether the way crosses a marked link.
+    pub marked: bool,
+    /// The node that a request through the session names, or `None` when the peer selects.
+    pub named: Option<NodeName>,
+    /// Which showing of the claim this is. One that is shown again gets a new number.
+    pub lifecycle: u64,
+}
+
+/// A change to what a session serves into the origin.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub enum Output {
+    /// Serve `origin`'s claim, or change how. Answer with [`Node::serving`].
+    Serve { origin: NodeName, broadcast: Broadcast, served: Served },
+    /// Stop serving it.
+    Unserve { origin: NodeName, broadcast: Broadcast, gone: Gone },
+}
+
+/// Where a request goes that a peer sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Forward {
+    /// Ask again once [`Node::moved`] changes.
+    Wait,
+    /// Nothing reaches it, or the way would lead back to the peer.
+    Nowhere,
+    /// The origin serves it itself.
+    Here,
+    /// Along the claim that the origin serves for this node.
+    To(NodeName),
+}
+
+/// What a session left behind that nothing needs any more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Released {
+    /// The caller's number for it, from [`Node::orphan`].
+    pub orphan: u64,
+    pub gone: Gone,
+}
+
+fn path(text: &str) -> Result<Path, Refused> {
+    Path::new(text).map_err(|_| Refused::Path)
+}
+
+fn paths(texts: &[String]) -> Result<Vec<Path>, Refused> {
+    let mut paths = Vec::new();
+    for text in texts {
+        paths.push(path(text)?);
+    }
+    Ok(paths)
+}
+
+fn relay(id: u64) -> Result<NodeId, Refused> {
+    NodeId::new(id).ok_or(Refused::Node)
+}
+
+fn relays(ids: &[u64]) -> Result<Vec<NodeId>, Refused> {
+    let mut relays = Vec::new();
+    for id in ids {
+        relays.push(relay(*id)?);
+    }
+    Ok(relays)
+}
+
+fn relay_ids(relays: &[NodeId]) -> Vec<u64> {
+    let mut ids = Vec::new();
+    for relay in relays {
+        ids.push(relay.get());
+    }
+    ids
+}
+
+fn ruled<T>(result: Result<T, Error>) -> Result<T, Refused> {
+    result.map_err(|error| Refused::Rule(error))
+}
+
+impl NodeName {
+    fn rule(self) -> Result<rule::NodeName, Refused> {
+        Ok(rule::NodeName { relay: relay(self.relay)?, marked: self.marked })
+    }
+
+    fn read(it: rule::NodeName) -> NodeName {
+        NodeName { relay: it.relay.get(), marked: it.marked }
+    }
+}
+
+impl Hop {
+    fn rule(self) -> Result<rule::Hop, Refused> {
+        Ok(rule::Hop { node: self.node.rule()?, session: self.session })
+    }
+
+    fn read(it: rule::Hop) -> Hop {
+        Hop { node: NodeName::read(it.node), session: it.session }
+    }
+}
+
+impl Broadcast {
+    fn rule(&self) -> Result<(Path, Identity), Refused> {
+        let identity = decoded(&self.identity, self.minted).map_err(|_| Refused::Identity)?;
+        Ok((path(&self.path)?, identity))
+    }
+
+    fn read(path: &Path, identity: &Identity) -> Broadcast {
+        Broadcast {
+            path: path.as_str().to_string(),
+            identity: identity.as_str().to_string(),
+            minted: identity.is_minted(),
+        }
+    }
+}
+
+impl Offer {
+    fn rule(&self) -> Result<rule::Offer, Refused> {
+        let mut path = Vec::new();
+        for hop in self.path.iter() {
+            path.push(hop.rule()?);
+        }
+        Ok(rule::Offer { path, draining: self.draining, priority: self.priority, cost: self.cost, marked: self.marked })
+    }
+
+    fn read(it: &rule::Offer) -> Offer {
+        let mut path = Vec::new();
+        for hop in it.path.iter() {
+            path.push(Hop::read(*hop));
+        }
+        Offer { path, draining: it.draining, priority: it.priority, cost: it.cost, marked: it.marked }
+    }
+}
+
+impl Changed {
+    fn rule(&self) -> Result<((Path, Identity), rule::Change), Refused> {
+        let change = match &self.change {
+            Change::Live(claim) => rule::Change::Live(rule::Claim {
+                item: claim.item,
+                cost: claim.cost,
+                priority: claim.priority,
+                draining: claim.draining,
+                unavailable: claim.unavailable,
+                chain: relays(&claim.chain)?,
+                marked: claim.marked,
+            }),
+            Change::Ended => rule::Change::Ended,
+            Change::Lost => rule::Change::Lost,
+        };
+        Ok((self.broadcast.rule()?, change))
+    }
+
+    fn rule_all(all: &[Changed]) -> Result<Vec<((Path, Identity), rule::Change)>, Refused> {
+        let mut changes = Vec::new();
+        for changed in all {
+            changes.push(changed.rule()?);
+        }
+        Ok(changes)
+    }
+
+    fn read_all(changes: &[((Path, Identity), rule::Change)]) -> Vec<Changed> {
+        let mut all = Vec::new();
+        for (broadcast, change) in changes {
+            let change = match change {
+                rule::Change::Live(claim) => Change::Live(Claim {
+                    item: claim.item,
+                    cost: claim.cost,
+                    priority: claim.priority,
+                    draining: claim.draining,
+                    unavailable: claim.unavailable,
+                    chain: relay_ids(&claim.chain),
+                    marked: claim.marked,
+                }),
+                rule::Change::Ended => Change::Ended,
+                rule::Change::Lost => Change::Lost,
+            };
+            all.push(Changed { broadcast: Broadcast::read(&broadcast.0, &broadcast.1), change });
+        }
+        all
+    }
+}
+
+impl Edit {
+    fn rule(&self) -> Result<rule::Edit, Refused> {
+        Ok(rule::Edit { remove: paths(&self.remove)?, add: paths(&self.add)? })
+    }
+
+    fn read(it: &rule::Edit) -> Edit {
+        Edit { remove: texts(&it.remove), add: texts(&it.add) }
+    }
+}
+
+fn texts(paths: &[Path]) -> Vec<String> {
+    let mut texts = Vec::new();
+    for path in paths {
+        texts.push(path.as_str().to_string());
+    }
+    texts
+}
+
+impl Msg {
+    fn rule(&self) -> Result<rule::Msg, Refused> {
+        Ok(match self {
+            Msg::Route { origin, offer } => rule::Msg::Route {
+                origin: origin.rule()?,
+                offer: match offer {
+                    Some(offer) => Some(offer.rule()?),
+                    None => None,
+                },
+            },
+            Msg::Claims { origin, changes, floor } => {
+                rule::Msg::Claims { origin: origin.rule()?, changes: Changed::rule_all(changes)?, floor: *floor }
+            }
+            Msg::Dead { hop, far } => rule::Msg::Dead { hop: hop.rule()?, far: far.rule()? },
+            Msg::Drain { node } => rule::Msg::Drain { node: node.rule()? },
+            Msg::Announce { changes } => rule::Msg::Announce { changes: Changed::rule_all(changes)? },
+            Msg::Ask(edit) => rule::Msg::Ask(edit.rule()?),
+            Msg::Edited => rule::Msg::Edited,
+            Msg::Synced(prefix) => rule::Msg::Synced(path(prefix)?),
+        })
+    }
+
+    fn read(it: &rule::Msg) -> Msg {
+        match it {
+            rule::Msg::Route { origin, offer } => Msg::Route {
+                origin: NodeName::read(*origin),
+                offer: match offer {
+                    Some(offer) => Some(Offer::read(offer)),
+                    None => None,
+                },
+            },
+            rule::Msg::Claims { origin, changes, floor } => {
+                Msg::Claims { origin: NodeName::read(*origin), changes: Changed::read_all(changes), floor: *floor }
+            }
+            rule::Msg::Dead { hop, far } => Msg::Dead { hop: Hop::read(*hop), far: NodeName::read(*far) },
+            rule::Msg::Drain { node } => Msg::Drain { node: NodeName::read(*node) },
+            rule::Msg::Announce { changes } => Msg::Announce { changes: Changed::read_all(changes) },
+            rule::Msg::Ask(edit) => Msg::Ask(Edit::read(edit)),
+            rule::Msg::Edited => Msg::Edited,
+            rule::Msg::Synced(prefix) => Msg::Synced(prefix.as_str().to_string()),
+        }
+    }
+}
+
+impl Port {
+    fn rule(&self) -> Result<rule::Port, Refused> {
+        let role = match &self.role {
+            Role::Routing(node) => rule::Role::Routing(node.rule()?),
+            Role::Scoped(prefixes) => rule::Role::Scoped(paths(prefixes)?),
+            Role::Endpoint => rule::Role::Endpoint,
+        };
+        Ok(rule::Port {
+            cost: self.cost,
+            priority: self.priority,
+            upstream: self.upstream,
+            local: self.local,
+            view_local: self.view_local,
+            role,
+        })
+    }
+}
+
+impl Output {
+    fn read(it: &shared::Output) -> Output {
+        match it {
+            shared::Output::Serve { origin, path, identity, served } => Output::Serve {
+                origin: NodeName::read(*origin),
+                broadcast: Broadcast::read(path, identity),
+                served: Served {
+                    attr: served.attr,
+                    cost: served.cost,
+                    priority: served.priority,
+                    draining: served.draining,
+                    available: served.available,
+                    primary: served.primary,
+                    exported: served.exported,
+                    chain: relay_ids(&served.chain),
+                    marked: served.marked,
+                    named: served.named.map(|it| NodeName::read(it)),
+                    lifecycle: served.lifecycle,
+                },
+            },
+            shared::Output::Unserve { origin, path, identity, gone } => Output::Unserve {
+                origin: NodeName::read(*origin),
+                broadcast: Broadcast::read(path, identity),
+                gone: *gone,
+            },
+        }
+    }
+}
+
+/// The node that every session of one origin shares. It does no I/O: it takes what each peer sent, and has the messages and
+/// the changes for each session. A session has a key, which [`Node::connect`] gives.
+#[derive(Drop)]
+pub struct Node {
+    node: shared::Node,
+}
+
+impl Node {
+    /// A node with this name, which carries claims between its peers if it `forwards`, as a relay does.
+    pub fn new(me: NodeName, forwards: bool, now: u64) -> Result<Node, Refused> {
+        Ok(Node { node: shared::Node::new(me.rule()?, forwards, Instant::from_nanos(now)) })
+    }
+
+    /// Its name.
+    pub fn me(&self) -> NodeName {
+        NodeName::read(self.node.me())
+    }
+
+    /// What it is told from here on happened `now`. The clock never goes back.
+    pub fn clock(&mut self, now: u64) {
+        self.node.clock(Instant::from_nanos(now));
+    }
+
+    /// When to call [`Node::timeout`].
+    pub fn deadline(&self) -> Option<u64> {
+        Some(self.node.deadline()?.to_nanos())
+    }
+
+    /// Fires the timers that are due `now`.
+    pub fn timeout(&mut self, now: u64) {
+        self.node.timeout(Instant::from_nanos(now));
+    }
+
+    /// How many times what the origin serves changed, for requests that wait.
+    pub fn moved(&self) -> u64 {
+        self.node.moved()
+    }
+
+    /// Takes what sessions left behind that nothing needs any more.
+    pub fn released(&mut self) -> Vec<Released> {
+        let mut all = Vec::new();
+        for (orphan, gone) in self.node.released() {
+            all.push(Released { orphan, gone });
+        }
+        all
+    }
+
+    /// Takes what observers are to be told, in order.
+    pub fn reports(&mut self) -> Vec<Report> {
+        self.node.reports()
+    }
+
+    /// Broadcasts of the origin's own changed.
+    pub fn own(&mut self, changes: Vec<Own>) -> Result<(), Refused> {
+        let mut all = Vec::new();
+        for own in changes.iter() {
+            let (broadcast, change) = own.changed.rule()?;
+            all.push((own.filing, broadcast, change));
+        }
+        self.node.own_batch(all);
+        Ok(())
+    }
+
+    /// Adds an announce stream of the session `tag`, and gives its key.
+    pub fn connect(&mut self, tag: u64, port: Port) -> Result<u64, Refused> {
+        let port = port.rule()?;
+        ruled(self.node.connect(tag, port))
+    }
+
+    /// Adds a key that answers a part of what the peer of `main` asks for.
+    pub fn mount(&mut self, main: u64) -> Result<u64, Refused> {
+        ruled(self.node.mount(main))
+    }
+
+    /// Reports the route changes that the session's peer causes under this number.
+    pub fn observe(&mut self, key: u64, observer: u64) {
+        self.node.observe(key, observer);
+    }
+
+    /// The session closed, which also closes its mounts.
+    pub fn disconnect(&mut self, key: u64) {
+        self.node.disconnect(key);
+    }
+
+    /// Where a request of the session `tag` goes, which may name the node to ask.
+    pub fn forward(&self, tag: u64, named: Option<NodeName>, broadcast: &Broadcast) -> Result<Forward, Refused> {
+        let named = match named {
+            Some(named) => Some(named.rule()?),
+            None => None,
+        };
+        Ok(match self.node.forward(tag, named, &broadcast.rule()?) {
+            shared::Forward::Wait => Forward::Wait,
+            shared::Forward::Nowhere => Forward::Nowhere,
+            shared::Forward::To(shared::Via::Here) => Forward::Here,
+            shared::Forward::To(shared::Via::Route { node }) => Forward::To(NodeName::read(node)),
+        })
+    }
+
+    /// Whether a request for the broadcast has to wait.
+    pub fn blocks(&self, broadcast: &Broadcast) -> Result<bool, Refused> {
+        Ok(self.node.blocks(&broadcast.rule()?))
+    }
+
+    /// Whether a request of the session `tag` for the broadcast has to wait.
+    pub fn blocks_for(&self, tag: u64, broadcast: &Broadcast) -> Result<bool, Refused> {
+        Ok(self.node.blocks_for(tag, &broadcast.rule()?))
+    }
+
+    /// Releases all that sessions left behind.
+    pub fn release_orphans(&mut self) {
+        self.node.release_orphans();
+    }
+
+    /// The next message for the peer. One that reads slowly gets fewer, and never falls further behind.
+    pub fn wire(&mut self, key: u64) -> Option<Msg> {
+        Some(Msg::read(&self.node.wire(key)?))
+    }
+
+    /// The next change to what the session serves into the origin.
+    pub fn serve(&mut self, key: u64) -> Option<Output> {
+        Some(Output::read(&self.node.serve(key)?))
+    }
+
+    /// Takes a message that the peer sent. An error closes the session. The other sessions hear of it at the next
+    /// [`Node::flush`].
+    pub fn recv(&mut self, key: u64, msg: Msg) -> Result<(), Refused> {
+        let msg = msg.rule()?;
+        ruled(self.node.recv(key, msg))
+    }
+
+    /// Changes what the peer asks for, without telling it. The other sessions hear of it at the next [`Node::flush`].
+    pub fn reshape(&mut self, key: u64, edit: Edit) -> Result<(), Refused> {
+        let edit = edit.rule()?;
+        ruled(self.node.reshape(key, edit))
+    }
+
+    /// Sets what the session's link costs, before the peer answers anything.
+    pub fn price(&mut self, key: u64, cost: u64) -> Result<(), Refused> {
+        ruled(self.node.price(key, cost))
+    }
+
+    /// Changes what this node asks the peer for.
+    pub fn ask(&mut self, key: u64, edit: Edit) -> Result<(), Refused> {
+        let edit = edit.rule()?;
+        ruled(self.node.ask(key, edit))
+    }
+
+    /// The prefixes that this node asks the peer for, in order.
+    pub fn asking(&self, key: u64) -> Vec<String> {
+        let mut texts = Vec::new();
+        for prefix in self.node.asking(key).iter() {
+            texts.push(prefix.as_str().to_string());
+        }
+        texts
+    }
+
+    /// Whether the peer answered every change to that.
+    pub fn answered(&self, key: u64) -> bool {
+        self.node.answered(key)
+    }
+
+    /// The peer sent GOAWAY, so what it gave ranks last.
+    pub fn goaway(&mut self, key: u64) {
+        self.node.goaway(key);
+    }
+
+    /// This side leaves the session, so every route over it ranks last.
+    pub fn leave(&mut self, key: u64) {
+        self.node.leave(key);
+    }
+
+    /// The peer is stale, or live again. While it is stale, what it gave ranks last.
+    pub fn stale(&mut self, key: u64, stale: bool) {
+        self.node.stale(key, stale);
+    }
+
+    /// The session is leaving, so nothing more is sent to its peer.
+    pub fn mute(&mut self, key: u64) {
+        self.node.mute(key);
+    }
+
+    /// The peer finished its stream, so all that it gave goes.
+    pub fn finished(&mut self, key: u64) {
+        self.node.finished(key);
+    }
+
+    /// Whether the session now serves `origin`'s claim as [`Node::serve`] said last. Gives whether this newly refuses it.
+    pub fn serving(&mut self, key: u64, origin: NodeName, broadcast: &Broadcast, ok: bool) -> Result<bool, Refused> {
+        let origin = origin.rule()?;
+        let broadcast = broadcast.rule()?;
+        Ok(self.node.serving(key, origin, &broadcast, ok))
+    }
+
+    /// A session that closes leaves behind what it serves of `origin`'s claim, under a number of the caller's. The node
+    /// releases it once another session serves the claim.
+    pub fn orphan(&mut self, key: u64, origin: NodeName, broadcast: &Broadcast, orphan: u64) -> Result<(), Refused> {
+        let origin = origin.rule()?;
+        let broadcast = broadcast.rule()?;
+        self.node.orphan(key, origin, &broadcast, orphan);
+        Ok(())
+    }
+
+    /// Tells the other sessions what changed since the last call.
+    pub fn flush(&mut self) {
+        self.node.flush();
+    }
+}
+
+/// How a session that this error closes counts in its stats.
+pub fn close_reason(error: Error) -> RouteClose {
+    route::close(error)
+}
+
+fn path_set(texts: &[String]) -> Result<BTreeSet<Path>, Refused> {
+    let mut set = BTreeSet::new();
+    for text in texts {
+        set.insert(path(text)?);
+    }
+    Ok(set)
+}
+
+fn reached(moved: &[Moved], held: &[String]) -> Result<Vec<String>, Refused> {
+    let mut map = std::collections::BTreeMap::new();
+    for text in held {
+        map.insert(path(text)?, ());
+    }
+    let mut all: BTreeSet<Path> = BTreeSet::new();
+    for region in moved {
+        for (path, _) in region.reach(&map) {
+            all.insert(path.clone());
+        }
+    }
+    let mut texts = Vec::new();
+    for path in all.iter() {
+        texts.push(path.as_str().to_string());
+    }
+    Ok(texts)
+}
+
+/// Which of the paths in `held` can read otherwise once a session's prefixes change from `before` to `after`, in order.
+pub fn moved_paths(before: Vec<String>, after: Vec<String>, held: Vec<String>) -> Result<Vec<String>, Refused> {
+    reached(&Moved::between(&path_set(&before)?, &path_set(&after)?), &held)
+}
+
+fn prefixes(texts: &[String]) -> Result<Prefixes, Refused> {
+    let mut all = Vec::new();
+    for text in texts {
+        all.push(Prefix::parse(text).map_err(|_| Refused::Path)?);
+    }
+    Ok(Prefixes::from_vec(all))
+}
+
+/// The same for a grant at `root`, whose prefixes are relative to it: it had `gone`, and now has `came` in its place.
+pub fn moved_grant(root: &str, gone: Vec<String>, came: Vec<String>, held: Vec<String>) -> Result<Vec<String>, Refused> {
+    reached(&Moved::scopes(&path(root)?, &prefixes(&gone)?, &prefixes(&came)?), &held)
+}
+
+/// A GOAWAY: its sender soon closes the session, and the peer should move.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct Goaway {
+    /// Where to connect instead, or empty for the same place. It can have credentials.
+    pub uri: String,
+    /// In how many nanoseconds the sender closes the session, or `None` for no limit. Whole milliseconds, rounded up.
+    pub timeout: Option<u64>,
+}
+
+/// Why a GOAWAY was refused, or never came.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DrainError {
+    /// The session closed before one came.
+    Closed,
+    /// It is the second.
+    Duplicate,
+    /// A client named another place, or the text is longer than 8192 bytes.
+    ProtocolViolation,
+}
+
+fn drained(error: goaway::Error) -> DrainError {
+    match error {
+        goaway::Error::Closed => DrainError::Closed,
+        goaway::Error::Duplicate => DrainError::Duplicate,
+        goaway::Error::ProtocolViolation => DrainError::ProtocolViolation,
+    }
+}
+
+impl Goaway {
+    fn read(it: &goaway::Goaway) -> Goaway {
+        Goaway { uri: it.uri().to_string(), timeout: it.timeout().map(|it| nanos(it)) }
+    }
+}
+
+fn nanos(time: Duration) -> u64 {
+    u64::try_from(time.as_nanos()).unwrap_or(u64::MAX)
+}
+
+/// Both directions of one session's GOAWAY, and whether its peer is stale.
+#[derive(Drop)]
+pub struct Drain {
+    drain: goaway::Drain,
+    /// Once this side sent a GOAWAY and [`Drain::expires`] saw it.
+    deadline: Option<u64>,
+}
+
+impl Drain {
+    /// Whether this side may name another place in its GOAWAY, as only a server may.
+    pub fn new(redirect: bool) -> Drain {
+        Drain { drain: goaway::Drain::new(redirect), deadline: None }
+    }
+
+    /// Sends this side's GOAWAY.
+    pub fn send(&mut self, goaway: &Goaway) -> Result<(), DrainError> {
+        self.drain.send(message(goaway)).map_err(drained)
+    }
+
+    /// Leaves for another session to the same peer, without telling it. That is for a session between two relays, where a
+    /// GOAWAY would name this whole node. Any other peer has no other way to learn of it, so send it one.
+    pub fn leave(&mut self) {
+        self.drain.leave();
+    }
+
+    /// Takes the peer's GOAWAY. A second one is refused.
+    pub fn record(&mut self, goaway: &Goaway) -> Result<(), DrainError> {
+        self.drain.record(message(goaway)).map_err(drained)
+    }
+
+    /// The caller lets go of the session.
+    pub fn release(&mut self) {
+        self.drain.release();
+    }
+
+    /// The session closed.
+    pub fn close(&mut self) {
+        self.drain.close();
+    }
+
+    /// The peer's transport is stale, or live again.
+    pub fn stale(&mut self, stale: bool) {
+        self.drain.set_stale(stale);
+    }
+
+    /// The GOAWAY to write, if there is one.
+    pub fn sending(&self) -> Option<Goaway> {
+        Some(Goaway::read(&self.drain.triggered()??))
+    }
+
+    /// The peer's GOAWAY, if it came. Fails once the session closed without one.
+    pub fn received(&self) -> Result<Option<Goaway>, DrainError> {
+        match self.drain.received() {
+            Some(Ok(goaway)) => Ok(Some(Goaway::read(&goaway))),
+            Some(Err(error)) => Err(drained(error)),
+            None => Ok(None),
+        }
+    }
+
+    /// Whether either side leaves.
+    pub fn is_draining(&self) -> bool {
+        self.drain.is_draining()
+    }
+
+    /// Whether the session's routes rank last now, as either side leaves or the peer is stale.
+    pub fn is_demoted(&self) -> bool {
+        self.drain.is_demoted()
+    }
+
+    /// When to close the session, if this side's GOAWAY says so. The time runs from the first call after it was sent.
+    pub fn expires(&mut self, now: u64) -> Option<u64> {
+        if self.deadline.is_none() {
+            let timeout = self.drain.triggered()??.timeout()?;
+            self.deadline = Some(now.saturating_add(nanos(timeout)));
+        }
+        self.deadline
+    }
+}
+
+fn message(it: &Goaway) -> goaway::Goaway {
+    goaway::Goaway::redirect(it.uri.clone()).with_timeout(it.timeout.map(|it| Duration::from_nanos(it)))
+}

@@ -11,6 +11,16 @@ pub struct Written {
     pub paths: Vec<String>,
 }
 
+/// What stands in the way of a type that names one of these.
+pub fn refuse_alias(aliases: &[String]) -> Result<()> {
+    match aliases {
+        [] => Ok(()),
+        [it, ..] => Err(format!(
+            "`{it}` is a type alias, and `mirtext` can't write what it stands for"
+        )),
+    }
+}
+
 impl Written {
     fn new(text: &str, paths: &[&str]) -> Written {
         Written {
@@ -39,6 +49,10 @@ pub struct Parameter {
 pub struct Signature {
     pub docs: Vec<String>,
     pub is_unsafe: bool,
+    /// Rattle proved that each call of it ends, whatever it gets.
+    pub is_total: bool,
+    /// The type aliases that `mirtext` left in its types, as it can't write what they stand for.
+    pub aliases: Vec<String>,
     pub owner: Option<Owner>,
     /// Such as `&mut self`.
     pub receiver: Option<Written>,
@@ -101,6 +115,8 @@ pub struct Shape {
     pub is_sync: bool,
     /// The function that drops a value and all that it holds.
     pub drop: Option<String>,
+    /// The type aliases that `mirtext` left in its fields.
+    pub aliases: Vec<String>,
 }
 
 /// An `impl` of a trait for a type.
@@ -220,6 +236,8 @@ fn read(interface: &mut Interface, open: &mut Open, line: &str) -> Result<()> {
         }
         (Open::Function(_, it), words) => match words {
             ["unsafe"] => it.is_unsafe = true,
+            ["total"] if !it.is_total => it.is_total = true,
+            ["alias", name] => it.aliases.push(name.to_string()),
             ["lifetime", name] => it.lifetimes.push(name.to_string()),
             ["generic", name] => it.generics.push(name.to_string()),
             ["on", ty, path] if it.owner.is_none() => {
@@ -295,6 +313,7 @@ fn read(interface: &mut Interface, open: &mut Open, line: &str) -> Result<()> {
             ["send"] => it.is_send = true,
             ["sync"] => it.is_sync = true,
             ["drop", path] => it.drop = Some(path.to_string()),
+            ["alias", name] => it.aliases.push(name.to_string()),
             _ => return Err(format!("no rule for `{line}` in a type")),
         },
         _ => return Err(format!("no rule for `{line}`")),

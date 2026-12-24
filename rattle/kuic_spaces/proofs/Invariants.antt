@@ -5,6 +5,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.kuic_spaces.crate.given use lost-impl-LostPackets-all_spurious-given, lost-impl-LostPackets-expire-given, lost-impl-Records-2-shrink-given, lost-impl-Records-has_any-given, lost-impl-Records-take-given
 from Rattle.kuic_spaces.crate.given use numbers-add_tracked-given, numbers-impl-NumberSpace-newly_acked-given, numbers-requeue_oldest-given, numbers-resend_in_flight-given, numbers-retransmit_all-given, numbers-retransmit_oldest-given
 from Rattle.std.contracts use collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, collections-vec_deque-VecDeque-read-Hidden
+from Rattle.kuic_sent.specs.Flight use SameFlight
 from Rattle.kuic_spaces.specs.Lemmas.Lost use Turned
 from Rattle.kuic_spaces.specs.Lost use Rising, Sized, sizes
 from RattleGenerated.Prelude use None, Some, length, ◌+◌, ◌-◌, ◌^◌, ◌≡◌, ◌≤◌
@@ -78,7 +79,7 @@ numbers-retransmit_all generics = record {
 abbrev pub numbers-requeue_oldest {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ →
     (generics : _) → numbers-requeue_oldest-given {𝓁, _} generics
 numbers-requeue_oldest generics = record {
-  packets = λ now. now.taken ≤ now.args.most;
+  packets = λ now. (now.taken ≤ now.args.most) × SameFlight now.args.tracked.old now.tracked.old;
   packets-measure = λ now. 2 ^ 64 - now.low;
 }
 
@@ -92,6 +93,6 @@ numbers-retransmit_oldest generics = record {
 abbrev pub numbers-resend_in_flight {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ →
     (generics : _) → numbers-resend_in_flight-given {𝓁, _} generics
 numbers-resend_in_flight generics = record {
-  packets = λ now. ⊤;
+  packets = λ now. SameFlight now.args.tracked.old now.tracked.old;
   packets-measure = λ now. 2 ^ 64 - now.low;
 }

@@ -103,4 +103,13 @@ impl Observations {
         let (_, report) = self.reports.pop_first()?;
         Some(report)
     }
+
+    /// All reports that nobody took yet.
+    pub fn take_reports(&mut self) -> Vec<Report> {
+        let mut all = Vec::new();
+        'reports: while let Some((_, report)) = self.reports.pop_first() {
+            all.push(report);
+        }
+        all
+    }
 }

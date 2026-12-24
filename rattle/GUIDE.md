@@ -326,6 +326,7 @@ mask = record {
 - Label every loop. `'scan: while` names its fields `scan` and `scan-measure`, whatever its condition becomes.
 - In a large `match`, write `=> return x`, so that the arms don't join.
 - Put the mathematics in lemmas that cite no goal, and add those to the `default_tactic`.
+- Declare a relation that has to hold over many calls as `unfoldable`, and put its reflexivity and transitivity lemmas in the `default_tactic`. Callers then need almost no proof by hand, as with `Drains` of [`kuic_sent`](kuic_sent/lemmas/Drains.antt).
 - When a goal about a whole record fails, answer it field by field with `grind default_tactic`. An exact clause, such as `self.new ≡ record self.old { .. }`, lets `auto` prove large goals.
 
 ## What an edit costs
@@ -360,6 +361,7 @@ Seven of our ports ran their interpreter's cases in a loop, on a busy host. CPU 
 | `m-default_tactic` for one module | It works, but took as much CPU in 3 crates, and could replace 169 of 42,657 lines of proofs. A wide set isn't what makes a proof slow. |
 | Fewer threads for a proof | As much CPU with 1 as with 4. |
 | `grind` with a callee's clause that starts `(rest : List ℕ) →` | It finds no instance. Name it: `let one = known.varint.ensures.inverse x [] .. in`. |
+| `grind` with a contract that quantifies over a bound | It fails. Pass the bound as an argument. |
 | `--processor x86-64-v4` | It only picks the code of an `asm fn`, and we have none. |
 | `NAME-short_slices`, `Model`'s `given`, `facts`, `spec defaults`, a `spec` of many triples, `Brand`, `#[may_dangle]`, `X-first_value`, `#[dyn_form]`, `#[tail_form]`, `ArcTail` | Not tried: no port has a place for one yet. |
 | `tools/frames` | Not tried: it takes another patched compiler. |
@@ -377,6 +379,7 @@ Seven of our ports ran their interpreter's cases in a loop, on a busy host. CPU 
 | An index loop where `for x in xs` would do | `now.x-iterator` is the list that is left, which `auto` handles by itself. |
 | `antt` by hand, with an old cache | AnTT has accepted false statements from a stale cache. `just prove` starts each step without one, and only `just check`, which proves nothing, keeps one. Don't go around them. |
 | `Relaxed` | It acts as an acquire or a release, so it can cost more on ARM64. |
+| A mistake that you plant in `rattle/` | `just mir` leaves its hashes in `mir/`. Run it again once the mistake is gone. |
 | `==` on your own type, in the dialect | A proof learns nothing of its result. Use `cmp` or `matches!`. |
 | A `Model` for a generic struct | It needs the bounds on the struct itself, and `#[keyed_by(..)]` if the struct holds a keyed type. |
 | `data` or `open` as a name in AnTT | Both are reserved. |

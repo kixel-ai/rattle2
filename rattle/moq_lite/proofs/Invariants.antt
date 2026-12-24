@@ -12,6 +12,7 @@ from Rattle.moq_lite.crate.given use
     ietf-decode_list-given,
     parameters-impl-Parameters-decode-given,
     parameters-impl-Parameters-encode-given,
+    path-impl-Message-a-for-RelayPath-encode_msg-given,
     ranges-decode_range_list-given,
     ranges-encode_range_list-given,
     ranges-impl-Policy-of-given,
@@ -29,6 +30,11 @@ from std.Path use ◌≡◌
 abbrev pub announce-encode_offer {𝓁} : announce-encode_offer-given {𝓁, _}
 announce-encode_offer = record {
   loop-hop = λ now. (now.w.old.form ≡ now.args.w.old.form) × (length now.args.w.old.buf ≤ length now.w.old.buf);
+}
+
+abbrev pub path-impl-Message-a-for-RelayPath-encode_msg {𝓁} : path-impl-Message-a-for-RelayPath-encode_msg-given {𝓁, _}
+path-impl-Message-a-for-RelayPath-encode_msg = record {
+  loop-relay = λ now. (now.w.old.form ≡ now.args.w.old.form) × (length now.args.w.old.buf ≤ length now.w.old.buf);
 }
 
 abbrev pub announce-encode_claim {𝓁} : announce-encode_claim-given {𝓁, _}

@@ -162,6 +162,14 @@ fn exhaustive() {
         compare(name, input);
     }
     println!("the same answers to {} of moq-auth's corpus", corpus.len());
+    let limits = inputs::limits();
+    let refused = limits.iter().map(|(name, input)| compare(name, input));
+    let refused = refused.filter(|it| it.contains("more than 1024 prefixes"));
+    println!(
+        "the same answers to {} lists about the limit, of them {} refused",
+        limits.len(),
+        refused.count()
+    );
 }
 
 fn fuzz(count: usize) {
@@ -226,6 +234,7 @@ fn record() {
             }
         }
     }
+    inputs.extend(inputs::limits());
     // A line of the cases can't be empty.
     inputs.retain(|it| !it.1.is_empty());
     for (name, input) in inputs {

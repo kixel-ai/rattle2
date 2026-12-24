@@ -1,9 +1,35 @@
 -- Which spaces a path has.
+from Rattle.kio.types use clock-Instant
 from Rattle.kuic_packet.types use SpaceId
-from Rattle.kuic_spaces.types use spaces-Spaces
-from RattleGenerated.Prelude use Bool, None, Some, false, true
+from Rattle.kuic_spaces.types use numbers-NumberSpace, spaces-Spaces
+from RattleGenerated.Prelude use Bool, None, Option, Some, false, true, ◌≡◌, ◌≢◌
+from RattleOwnership.References use MutValue, RefValue
 
 abbrev pub has : spaces-Spaces → SpaceId → Bool
 has it SpaceId.Data = true
 has it SpaceId.Initial = elim it.handshake [ Some _ ↦ true | None ↦ false ]
 has it SpaceId.Handshake = elim it.handshake [ Some _ ↦ true | None ↦ false ]
+
+abbrev pub numbers_at : spaces-Spaces → SpaceId → Option numbers-NumberSpace
+numbers_at it SpaceId.Data = Some it.data
+numbers_at it SpaceId.Initial = elim it.handshake [ Some both ↦ Some both.initial | None ↦ None ]
+numbers_at it SpaceId.Handshake = elim it.handshake [ Some both ↦ Some both.handshake | None ↦ None ]
+
+abbrev pub Shows : spaces-Spaces → SpaceId → Option (RefValue numbers-NumberSpace) → Type 0
+Shows it space (Some numbers) = numbers_at it space ≡ Some numbers.now
+Shows it space None = numbers_at it space ≡ None
+
+-- The numbers of a space are lent, if the path has it.
+abbrev pub Lends : (old new : spaces-Spaces) → SpaceId → Option (MutValue numbers-NumberSpace) → Type 0
+Lends old new space (Some numbers) =
+    (numbers_at old space ≡ Some numbers.old) × (numbers_at new space ≡ Some numbers.new)
+    × ((other : SpaceId) → other ≢ space → numbers_at new other ≡ numbers_at old other)
+Lends old new space None = (numbers_at old space ≡ None) × (new ≡ old)
+
+-- When something that the peer has to acknowledge was last sent in a space.
+abbrev pub last_asked : spaces-Spaces → SpaceId → Option clock-Instant
+last_asked it space = elim (numbers_at it space) [ Some numbers ↦ numbers.time_of_last_ack_eliciting | None ↦ None ]
+
+-- That is as before in each space.
+unfoldable pub SameDates : (old new : spaces-Spaces) → Type 0
+SameDates old new = (space : SpaceId) → last_asked new space ≡ last_asked old space

@@ -145,10 +145,10 @@ impl Body<'_> {
     fn write(self, w: &mut Encoder) -> bool {
         match self {
             Body::Subscribe(it) => {
-                moq_lite::ControlType::Subscribe.encode(w).is_ok() && message::encode(it, w, VERSION).is_ok()
+                moq_lite::ControlType::Subscribe.encode(w, VERSION).is_ok() && message::encode(it, w, VERSION).is_ok()
             }
             Body::Datagrams(it) => {
-                moq_lite::ControlType::Datagrams.encode(w).is_ok() && message::encode(it, w, VERSION).is_ok()
+                moq_lite::ControlType::Datagrams.encode(w, VERSION).is_ok() && message::encode(it, w, VERSION).is_ok()
             }
             Body::Response(id, it) => w.varint(id).is_ok() && it.encode(w, VERSION).is_ok(),
             Body::End(id) => w.varint(id).is_ok(),
@@ -196,7 +196,7 @@ pub fn head(out: &mut Vec<u8>, subscribe: u64, tail: &[u8]) -> bool {
     out.extend_from_slice(&[0, 0, 0, 0, Kind::Stream.byte()]);
     let mut w = Encoder::new(std::mem::take(out), VERSION.form());
     let size = varint::size(subscribe, VERSION.form()).unwrap_or(0).saturating_add(rest);
-    let is_written = DataType::Group.encode(&mut w).is_ok() && w.varint(size as u64).is_ok() && w.varint(subscribe).is_ok();
+    let is_written = DataType::Group.encode(&mut w, VERSION).is_ok() && w.varint(size as u64).is_ok() && w.varint(subscribe).is_ok();
     *out = w.finish();
     let size = out.len().saturating_sub(start).saturating_sub(PREFIX).saturating_add(tail.len());
     if !is_written {

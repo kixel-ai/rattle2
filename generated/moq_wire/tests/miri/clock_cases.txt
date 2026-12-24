@@ -1,6 +1,6 @@
 # `just miri-cases moq_wire clock_cases` chose these cases for Miri: the index of each, a hash of its input, and where its lines start.
 command just miri-cases moq_wire clock_cases
-recorded ab86125962beba71
+recorded 46d31e64daf271b5
 cases 2486
 104 eb589ff90f6cf081 23472 2071
 190 08dd837127b0d247 30544 3789

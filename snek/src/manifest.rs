@@ -686,7 +686,7 @@ impl Manifest {
         Ok(found.map(|it| it.1))
     }
 
-    /// The files that any crate ports from these pins.
+    /// The files that any crate ports from these pins. Several crates may port parts of the same one.
     fn files_of(
         &self,
         folder: &str,
@@ -697,7 +697,9 @@ impl Manifest {
             .ported()
             .filter(|it| pins.iter().any(|pin| pin == it.pin))
         {
-            if files.insert(it.path, (it.pin, it.blob)).is_some() {
+            let new = (it.pin, it.blob);
+            let before = files.insert(it.path, new);
+            if before.is_some_and(|before| before != new) {
                 let why = format!("wants {} of two commits", it.path);
                 return Err(Error::BadOracle(folder.to_owned(), why));
             }

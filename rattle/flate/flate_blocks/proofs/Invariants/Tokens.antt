@@ -1,0 +1,7 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Tokens {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.flate_blocks.crate.given {𝓁} use tokens-count-given
+from Rattle.lemmas.specs.Base use length, ◌-◌
+
+abbrev pub tokens-count : tokens-count-given
+tokens-count = record { tokens = λ _. Unit {0}; tokens-measure = λ now. length now.tokens - now.i }

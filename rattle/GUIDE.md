@@ -4,6 +4,19 @@ What the [`rattle`](../.agents/skills/rattle/SKILL.md) and [`antt`](../.agents/s
 
 Paths that start with `$R` are in the pinned checkout, `~/.cache/rattle2/<commit>/src/rattle`. Each Rattle block here was proven once, inside a small crate at the pinned commit, and no test repeats that.
 
+## Port in the dialect of Rust first
+
+`just migrate FROM TO --rust` keeps a Rust crate nearly as it is, in `.rt` files with `#![dialect(Rust)]`, and proves it memory-safe with no proof written. Of the 19 files in moq that use only `std`, that took 17 with no edit, where plain `just migrate` took 3. [`moq_priority`](moq_priority) is one such port. Then tighten it:
+
+1. **Import what has laws.** `use std::lang::rust::native::{BTreeMap, HashMap, Ord, ..}` gives native Rattle's in place of the loose ones, whose methods may all panic. In one file that cut the goals under `#![never_panics]` from 54 to 14. A hand-written `Ord` or `Eq` then owes its laws.
+2. **Put `#![total(derives)]` on the crate,** and `#![never_panics]` once its goals close.
+3. **Add `#[total]`, clauses and ghost state** to one function at a time. Native crates can call the module all along.
+
+- **The first verdict is only memory safety.** Overflow, a bad index and `unwrap` on `None` panic, a cast truncates, and a loop may never end.
+- Use `.rt` and not `.rs`, which can hold no contract, and which `mirtext` doesn't read. Keep the crate's root to `mod` lines, since a root in the dialect counts as doing any IO.
+- The dialect costs nothing at run time: `ledger.rs` came out within 2% of native Rattle, in instructions of our Rust. `mir2rs` makes `Arc<Mutex>`, `Waker` and `Drop` as well, but moq's `priority.rs` came out 1.4 to 2.1 times as slow as moq's.
+- **Keep `#[derive(thiserror::Error)]`,** and pass `--dep rattle/thiserror`. [It](thiserror/src/lib.rt) takes `#[error(..)]`, `#[from]` and `#[source]` as they are, but no `#[from]` on a field with a name, and no field named by `.0` after the text. Outside the dialect, the type also derives `Drop`.
+
 ## Work in this order
 
 1. **Write the contract and the plainest version.** That is your oracle.
@@ -17,7 +30,6 @@ Paths that start with `$R` are in the pinned checkout, `~/.cache/rattle2/<commit
 |---|---|
 | Data layout, fewer branches, fixed-width loads, `Simd`, no bounds checks | A `&mut` that is unique: MIR passes raw pointers, so LLVM can't assume that. Copy fields to locals, and look a thing up once: [that gave more](../README.md#what-each-lever-is-worth) than `noalias` could |
 | `#[inline]`, `#[inline(always)]`, `#[inline(never)]` and `#[cold]` | |
-| `core::hint::select_unpredictable`, which Rattle's own compiler makes an ordinary `if` for now | |
 
 `mir2rs` also refuses to spawn a thread (so `thread::join` and `Promise::spawn` too), a `std::thread_local!` whose value has a drop (in a crate that Rust calls), files, the network and other system calls. Keep those in Rust.
 
@@ -159,7 +171,32 @@ index.insert(seeds.tag(key), node);
 - **An `as` between integers never truncates. It is a goal that the value fits.** The default tactic closes a widening `as` and a masked `(x & 0xff) as u8`. For the rest use `cast_signed` and `cast_unsigned` for a change of sign, `to_be_bytes` for bytes, and `try_from` for input.
 - `+`, `-`, `*`, `<<`, `/` and `[i]` are goals too. For input from a peer, use `checked_` or `saturating_`, or parse once into a type with the bound as an invariant.
 - Each operator on an `f32` or `f64` owes that the result isn't a NaN, even `x * 2.0`. `MaybeNan<f32>` and `Simd<T, N>` (up to 64 lanes) owe nothing: integer lanes wrap, and float lanes may be NaN. An integer lane's `/` or `%` by zero still panics.
-- `exp2_nearest`, `log2_nearest` and their kin give the nearest float, so the answer is the same everywhere. They are slower than `exp2`.
+- `exp2_nearest`, `log2_nearest` and their kin give the nearest float, so the answer is the same everywhere. `cbrt_nearest` takes 1.6 times the instructions of glibc's `cbrt`, and about as many with FMA.
+
+### Core's low-level helpers
+
+What each gave through `mir2rs`, in instructions on SSE2, beside the plainest Rattle. [The experiments](https://github.com/kixel-ai/rattle2/blob/adc3fb55dae9e1c1d8718bcff135cd8162edac14/rattle/kernels/src/helpers.rt) was measured once, at one commit.
+
+| Helper | Use it? |
+|---|---|
+| `Simd` with `first_set`, to find a pattern of a few bytes | **Yes.** A start code after 30,000 bytes takes 23,534 instructions and not 110,375 ([`kernels`](kernels/src/start_code.rt)). Compare a chunk at each offset, `&` the masks, and leave the last bytes to a loop |
+| `words::find_byte`, `rfind_byte` | **Yes, for one search:** 478 and not 8,439 for 1,200 bytes. **Not in a loop that goes on after each hit,** since a peer can make every byte one: that takes 6 times the plain loop's instructions, and 17 times its time. `str::find(char)` has it already |
+| `extend_from_copies`, `extend_from_slice`, `slot::copy_from`, `clone` | **Yes,** and never a loop of `push`: 546 and not 12,396 for 1,200 bytes. These reach `clone_in_bulk` by themselves |
+| `slot::move_from` | **Yes,** to move a run of slots: 172 ns and not 585 for 1,200 words, [each with one more copy](https://github.com/kixel-ai/rattle2/blob/3906eab8eac1d37fc80457be82ec66df69ac56ea/rattle/kernels/src/slots.rt) |
+| `fill_in_bulk`, `with_slots` | **No need to call them:** `[T]::fill` has both, and takes 1,541 instructions where a loop takes 1,557, as LLVM makes the same of it |
+| `==` on slices | **Yes:** it reaches `eq_in_bulk` by itself, which takes 60% of a loop's instructions, and a sixth with AVX2 |
+| `*_faithful` on lanes | **Only with FMA:** ARM64, native Rattle, or x86-64 with `+fma`. Else it is slower than one scalar call for each lane. It doesn't build for wasm32 or another 32-bit target ([the numbers](../README.md#a-start-code-and-the-low-level-helpers)) |
+| `*_nearest` | **Only where every machine has to give the same bits,** as in `kongest` |
+| `FloatCast` | **Yes, for Rust's `as` from a float.** It isn't faster |
+| `carrying_mul` and its kin | For clearer contracts. `u128` takes the same instructions |
+| `lowest_one`, `highest_one` | **Not in a hot loop:** a walk over set bits takes a third more than with `trailing_zeros` and a test for 0 |
+| `get_disjoint_mut` | **For its proof, not for speed:** 27% more than `split_at_mut` for two items |
+| `NonZero<T>` | For the size of an `Option`. A proven divisor has no check to save |
+| `are_bytes` | For a proof that needs `< 256`. It runs nothing |
+| `select_unpredictable` | **No:** the same instructions as an `if` in the loop that we tried. `mir2rs` makes Rust's own of it, and Rattle's compiler an ordinary `if` for now |
+| `asm fn` | **No, unless `Simd` can't say it.** The same loop was no faster by hand, needs a proof of its own, doesn't translate, and can't be in a program whose MIR we write. That rules out BMI2 and AVX-512 for our crates too, so we didn't time those |
+
+MIR also has `carryless_mul`, `bit_deposit`, `sha256_*`, `gather` and `masked_load`, which `core` doesn't expose. Nothing here waits for them: AES-GCM and SHA-256 are foreign, and no loop of ours reads from scattered places.
 
 ### Memory
 
@@ -173,9 +210,42 @@ A proof of "never panics" still allows an abort when an allocation fails, and sa
 - **Reuse a scratch `Vec` with `clear()`, or size it first.** For 4 items, a `Vec` that grows took 281 instructions, a sized one 259, `arena::local::Arena` 187 and a reused `Vec` 130. For 300 items, the last three are within 3%.
 - `arena::Arena<P>` takes every block back at once, and `bump::PerThread` is a global allocator that never frees and costs more in the kernel than it saves. We use neither, and `heap::Heap` is `std`'s allocator already. Neither of the two is in our standard library bundle, so list it as a crate of its own: `just prove $R/library/bump path/to/crate`, with folders and no `snek.toml`. `arena`'s files are links that the sandbox can't follow, so copy it first by `cp -RL`. Use `std::thread_local!`, and not `access::thread_local!`, which isn't in scope. Only `Vec` and `Box` take an allocator.
 
+- **A limit counts what a callee may do, not what it does.** `Box::{into_raw, from_raw}` and `Arc::ptr_eq` never allocate, but are limited to `allocations`, which allows waits too. `mem::forget` counts what the drop would do. Under `no_more`, keep the value in a `Vec` of one, whose `into_parts` and `from_raw_parts` are free of that, call `mem::forget_linear`, and tell two owners apart by a ghost name and not by `ptr_eq`.
+
+### Sharing without a lock
+
+Prefer one owner. Where a thread may never wait, or many read what one wrote, [`lock_free`](lock_free) has what worked, and the [README](../README.md#without-a-lock) what each costs.
+
+- **Never leave a shared place empty.** Let both sides only swap, each a value of its own. Then the invariant of the `AtomicPtr` is that it owns a value, `keeping_only_latest` proves the swap by hand once, and all above it is safe code.
+- **Say what must not change by a ghost key.** What comes out of a swap is any value that was put in, so its contract can only say that the first field is the same. Put a `std::cell::Seen` there.
+- **To show that a reader gets what a writer wrote,** give the writer a `history::Ledger` and each message a `Seen` of it. `Ledger::covers` then says that what was seen is how the log starts. It says nothing of what never arrives: test that with `loom`.
+- **Derive once, and prove that it fits.** `KeyedOnce<K, T>` with `Suits` holds only what suits its key, as in [`Derived`](lock_free/src/derived.rt). `set` gives the value back while another thread stores its own, so use that and don't wait.
+- **Give each writer a count of its own,** and have the reader add them up. With 4 threads that is over 100 times cheaper than a `fetch_add` that they share.
+- Write the order that you need, though Rattle makes `Relaxed` stronger: that is what a port to Rust would copy. On ARM64 the stronger one costs a writer about 3 ns, and a load nothing.
+
 ### Non-advertised low-level features
 
 Before reaching for a `Mutex`, `unsafe`, or foreign glue, check [`.agents/skills/rattle/references/features.md`](../.agents/skills/rattle/references/features.md) for the full table of low-level Rattle primitives (`Atomic<T>`, `KeyedOnce`/`SetOnce`/`TakeOnce`, `specs/Allows.antt` OOM-abort freedom, fallible/arena allocators, slice/bulk/math helpers, proof modularity, and native-only `asm fn`, linear `Future`s, and `std::os::linux` syscalls) with exact APIs, caveats, and `mir2rs` support.
+
+### Which system calls, and in what order
+
+`specs/Allows.antt` lists the calls that a function may make, in any order. Clauses about IO say more: the order, the arguments and the answers. [`native_relay`](native_relay/specs/Lib.antt) has both, and [`lockdown`](lockdown) is the smallest example.
+
+```rattle
+#[partial]
+#[unconfined]
+pub fn run(files: Files, mail: &Mail) -> &'static str
+    requires io { io.old ≡ [] }
+    always io { specs.Own specs.LocksFirst io.log }
+```
+
+- **`Allows` passes over a function with clauses about IO.** So put the list of names into the claim itself.
+- **With `#[unconfined]`, Rattle proves the function twice,** as `run` and `run-io`. Threads call the first, and only the crate's theorem has the second. Without it, only one thread can call the function.
+- **Write the claim as a function on the list of calls,** which computes. Prove one lemma for one more call, and add it to the `default_tactic`. Then each call closes by itself, and a loop needs only the claim about `now.io.now` as its invariant.
+- **`std::net` has no such clauses,** nor has `Resolver`. `std::os::linux`, `io::send_message` and `Signals` do.
+- **Keep locks and closures out of these functions.** Rattle makes no `-io` proof for the `unlock()` of a leveled mutex, nor for a closure. Let one function take what it needs from under the lock, and another do the IO.
+- **Make a descriptor linear, with a `close(self)`.** A `Drop` that closes is a call that the claim has to allow everywhere.
+- **See it fail:** move the first call behind the loop, and prove an unchanged copy beside it. A typo fails too, which looks the same.
 
 ### Foreign calls
 
@@ -239,6 +309,43 @@ mask = record {
 - Label every loop. `'scan: while` names its fields `scan` and `scan-measure`, whatever its condition becomes.
 - In a large `match`, write `=> return x`, so that the arms don't join.
 - Put the mathematics in lemmas that cite no goal, and add those to the `default_tactic`.
+
+## What an edit costs
+
+An edit to `kuic_base`, and the CPU time of `just prove kuic_wire kuic_recovery` after it. 16 crates are above it:
+
+| Edit | Crates above that run again | CPU |
+|---|---:|---:|
+| The proof of a lemma or a goal | 0 | 7 to 16 s |
+| A function's body | 0 | 24 s |
+| A new clause, lemma in `lemmas/` or definition in `specs/` | 16 | 430 to 451 s |
+
+- **Keep a lemma in `proofs/` until another crate needs it,** and then put it in the highest crate that all its users have below them. Add what a low crate exports in one go.
+- `#![total(derives)]` stands in for `#[total]` on each type with a derive.
+
+## Native builds
+
+Seven of our ports ran their interpreter's cases in a loop, on a busy host. CPU time, as a geometric mean, against `mir2rs` and `rustc -O3`:
+
+| `rustc -O3` | with `lto = "fat"` | and mimalloc | Rattle `-O3` | `--whole-program` | and `--profile` |
+|---:|---:|---:|---:|---:|---:|
+| 1.00 | 0.95 | 0.92 | **0.83** | 0.86 | **0.74** |
+
+- **A profile pays:** 10 to 11% less than `-O3` alone over two runs, and 24 to 33% on `moq_priority` and `kuic_recovery`. It was measured on the cases that trained it, so expect less. No theorem depends on a profile, so a stale one costs only speed. Making one takes Rattle's compiler with `$R/tools/profile/counting.patch`, half an hour of building, and we have no recipe for that yet.
+- **`--whole-program` doesn't, on average:** 0 to 4% slower than `-O3` alone over three runs. `just prove --o3` passes it, so time both.
+- `rattle build --unproved --incremental` takes 0.03 s of CPU for an edit, but a plain `-O3` build takes only 2.6 s.
+
+## Tried, and not worth it here
+
+| Feature | What we saw |
+|---|---|
+| `m-default_tactic` for one module | It works, but took as much CPU in 3 crates, and could replace 169 of 42,657 lines of proofs. A wide set isn't what makes a proof slow. |
+| Fewer threads for a proof | As much CPU with 1 as with 4. |
+| `grind` with a callee's clause that starts `(rest : List ℕ) →` | It finds no instance. Name it: `let one = known.varint.ensures.inverse x [] .. in`. |
+| `--processor x86-64-v4` | It only picks the code of an `asm fn`, and we have none. |
+| `NAME-short_slices`, `Model`'s `given`, `facts`, `spec defaults`, a `spec` of many triples, `Brand`, `#[may_dangle]`, `X-first_value`, `#[dyn_form]`, `#[tail_form]`, `ArcTail` | Not tried: no port has a place for one yet. |
+| `tools/frames` | Not tried: it takes another patched compiler. |
+| `Prim.Axiom.{lem,ac}` | No proof of ours needs them. A verdict lists each axiom, so keep to none. |
 
 ## Pitfalls
 

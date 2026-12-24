@@ -1,10 +1,10 @@
-# Deferred compiler experiments
+# Deferred compiler experiments and upkeep
 
 ## Goal
 
 Keep `mir2wasm` soundness and `mir2llvm` on record without running them ahead of core `moq`/`kuic` ports, `snek ffi`, `snek js`, Rattle feature investigations, or moonshots.
 
-Neither ships anything. `mir2rs` stays the backend for native code and `snek js` for the web until the maintainer decides otherwise.
+Neither ships anything. Upkeep that only saves CPU time waits here too. `mir2rs` stays the backend for native code and `snek js` for the web until the maintainer decides otherwise.
 
 ## Plan
 

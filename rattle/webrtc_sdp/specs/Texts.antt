@@ -1,0 +1,42 @@
+-- A description as the bytes of its lines.
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.webrtc_sdp.types use lines-Description as Description
+from RattleOwnership.References use RefValue
+from native.Bool use eqb, ltb
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+
+abbrev pub is_media : List ℕ → Bool
+is_media (one ∷ two ∷ _) = eqb one 0x6d && eqb two 0x3d
+is_media (_ ∷ []) = false
+is_media [] = false
+
+abbrev pub text_of : List (RefValue (List ℕ)) → List ℕ
+text_of [] = []
+text_of (line ∷ rest) = line.now ++ text_of rest
+
+abbrev pub texts_of : List (List (RefValue (List ℕ))) → List ℕ
+texts_of [] = []
+texts_of (section ∷ rest) = text_of section ++ texts_of rest
+
+-- All that a description says, in its order.
+abbrev pub all_text : Description → List ℕ
+all_text it = text_of it.session ++ texts_of it.sections
+
+abbrev pub starts : List (List (RefValue (List ℕ))) → Bool
+starts [] = true
+starts ([] ∷ _) = false
+starts ((line ∷ _) ∷ rest) = is_media line.now && starts rest
+
+abbrev pub is_rising : List (ℕ × List ℕ) → Bool
+is_rising [] = true
+is_rising (_ ∷ []) = true
+is_rising ((one, _) ∷ (two, answer) ∷ rest) = ltb one two && is_rising ((two, answer) ∷ rest)
+
+abbrev pub all_under : ℕ → List (ℕ × List ℕ) → Bool
+all_under _ [] = true
+all_under limit ((at, _) ∷ rest) = ltb at limit && all_under limit rest
+
+abbrev pub bit : Bool → ℕ
+bit false = 0
+bit true = 1

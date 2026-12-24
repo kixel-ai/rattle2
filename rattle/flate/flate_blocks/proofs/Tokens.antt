@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Tokens {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.flate_blocks.crate.needs {𝓁} use tokens-literal-returns-goal, tokens-repeat-returns-goal
+from Rattle.flate_blocks.crate.proofs.TokenLaws use stands
+from Rattle.flate_blocks.specs.Tokens use copy, one
+from Rattle.lemmas.specs.Base use refl
+
+pub tokens-literal-returns : tokens-literal-returns-goal
+tokens-literal-returns k input at there = stands input at _ (one k.args.byte) refl k.ranges.byte there
+
+pub tokens-repeat-returns : tokens-repeat-returns-goal
+tokens-repeat-returns k input at there =
+    let r = k.requires in
+    let d = k.distance_symbol in
+    stands input at _ (copy k.args.len d.result k.args.distance) omega
+      (r.2, r.3, d.ensures.bound, d.ensures.holds) there

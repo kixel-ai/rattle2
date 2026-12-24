@@ -1,0 +1,23 @@
+-- The paths that peers taught, the last one first.
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.webrtc_mux.types use key-Addr as Addr, paths-Path as Path
+from std.Bool use Bool, cond, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+
+-- As `Addr` derives it.
+abbrev pub is_same : Addr → Addr → Bool
+is_same x y = is_eq (nat_cmp x.ip y.ip) && (is_eq (nat_cmp x.port y.port) && true)
+
+abbrev pub is_pair : (peer candidate : Addr) → Path → Bool
+is_pair peer candidate path = is_same path.peer peer && is_same path.candidate candidate
+
+-- The paths of every other pair.
+abbrev pub elsewhere : Path → List Path → List Path
+elsewhere _ [] = []
+elsewhere path (first ∷ rest) = cond (is_pair path.peer path.candidate first) (elsewhere path rest) (first ∷ elsewhere path rest)
+
+abbrev pub source : (peer candidate : Addr) → List Path → Option ℕ
+source _ _ [] = none
+source peer candidate (first ∷ rest) = cond (is_pair peer candidate first) (some first.ip) (source peer candidate rest)

@@ -1,0 +1,17 @@
+//! Which session a datagram on the shared WebRTC port goes to: the `Registry` of moq-webrtc's `server/mux.rs`.
+//!
+//! The socket, the inboxes and the lock stay in Rust, and so does str0m, which parses STUN. A session is a number here,
+//! which is never used again.
+#![targets("x86_64-linux")]
+#![total]
+
+pub mod addrs;
+pub mod datagram;
+pub mod key;
+pub mod paths;
+pub mod registry;
+
+pub use datagram::{Datagram, First, Integrity};
+pub use key::{Addr, Seeds};
+pub use paths::{Path, Paths};
+pub use registry::{Hold, Registry, Routed, Sizes};

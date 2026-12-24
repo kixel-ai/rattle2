@@ -1,0 +1,21 @@
+-- Which bytes of an init segment a track keeps.
+from Prim.Native.Nat use ℕ
+from Rattle.moq_mux_core.specs.Written use boxes, item
+pub from Rattle.moq_mux_core.specs.Written use box, word
+pub from Rattle.core.specs.Numbers.Int use Fits
+from Rattle.mux_carry.types use Source
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
+
+-- These bytes are somewhere in those.
+abbrev pub Within : (part all : List ℕ) → Type 0
+Within part all = (before : List ℕ) × (after : List ℕ) × (all ≡ before ++ (part ++ after))
+
+-- Its brands and the boxes that say how to read its samples are the segment's own, byte for byte.
+pub record Carries (init : List ℕ) (it : Source) : Type 0 where
+  pub brands_are : Within (box 0x66747970 it.brands) init
+  pub hdlr : List ℕ
+  pub minf : List ℕ
+  pub handler_is : it.handler ≡ boxes [ item 0x68646c72 hdlr, item 0x6d696e66 minf ]
+  pub has_hdlr : Within (box 0x68646c72 hdlr) init
+  pub has_minf : Within (box 0x6d696e66 minf) init

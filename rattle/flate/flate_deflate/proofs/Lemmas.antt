@@ -1,0 +1,75 @@
+-- What a frame gives, by what its parts add.
+from Rattle.flate_blocks.specs use Closes
+from Rattle.flate_deflate.specs use AddsPart, Gives
+from Rattle.flate_flush.specs.Adds use Adds, adds_both, adds_whole
+from Rattle.flate_flush.specs.Frames use is_flush, keeps_more, of_nothing
+from Rattle.flate_flush.specs.Keeps use Keeps, keeps_less
+from Rattle.lemmas.specs.Base use
+    List, [], ap, append_assoc, drop, length, lengths, refl, subst, sym, take, take-append-drop, take-append-le,
+    take-take, take_all, ℕ, ◌++◌, ◌+◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌≤◌
+from Rattle.lemmas.specs.Paste use paste, take-paste, take-paste_below
+
+-- The part was written over the window from `at` on. `middle` is what was kept there.
+pub part_adds : {old new before after : List ℕ} (w part : List ℕ) (at to : ℕ)
+    → at + length part ≤ length w
+    → to ≡ at + length part
+    → Keeps before (take at w)
+    → after ≡ take to (paste at w part)
+    → Adds old new (take at (paste at w part)) (take to (paste at w part))
+    → AddsPart part before after old new
+part_adds {old} {new} {before} {after} w part at to room end kept is adds past k =
+    let middle = take at w in
+    let near : Keeps past middle = keeps_less past before middle k kept in
+    let all : take to (paste at w part) ≡ middle ++ part = take-paste at w part room to end in
+    let adds' : Adds old new middle (middle ++ part) =
+      subst (λ x. Adds old new x (middle ++ part)) (take-paste_below at w part room at omega)
+        (subst (Adds old new (take at (paste at w part))) all adds) in
+    (adds_whole past middle part near adds',
+      subst (Keeps (past ++ part)) (sym (is ∙ all)) (keeps_more past middle part near))
+
+mod _ (content first : List ℕ) where
+  -- The first `at` bytes of the content were written.
+  abbrev Done : (sink now : List ℕ) (at : ℕ) → Type 0
+  Done sink now at =
+      (past : List ℕ)
+      → Keeps past first
+      → Adds [] sink past (past ++ take at content) × Keeps (past ++ take at content) now
+
+  pub next_part : (part sink sink' now now' : List ℕ) (at next : ℕ)
+      → at ≤ next
+      → part ≡ drop at (take next content)
+      → Done sink now at
+      → AddsPart part now now' sink sink'
+      → Done sink' now' next
+  next_part part sink sink' now now' at next h is done adds past k =
+      let (a, near) = done past k in
+      let (b, near') = adds (past ++ take at content) near in
+      let all : past ++ take at content ++ part ≡ past ++ take next content =
+        append_assoc past (take at content) part
+        ∙ ap (λ (x : List ℕ). past ++ x)
+            (ap (λ (x : List ℕ). take at content ++ x) is
+              ∙ ap (λ (x : List ℕ). x ++ drop at (take next content)) (sym (take-take at next content h))
+              ∙ take-append-drop at (take next content)) in
+      (subst (Adds [] sink' past) all (adds_both {a = []} {b = sink} {v = past ++ take at content} a b), subst (λ x. Keeps x now') all near')
+
+  pub closed_gives : (sink now sent : List ℕ) (at : ℕ)
+      → length content ≤ at
+      → Done sink now at
+      → Closes sink sent
+      → Gives content first now sent
+  closed_gives sink now sent at end done closes past k =
+      let (a, near) = subst (λ x. Adds [] sink past (past ++ x) × Keeps (past ++ x) now) (take_all at content end) (done past k) in
+      (is_flush sent past closes.0 ∙ closes.2 past (past ++ content) a, near)
+
+pub nothing_gives : (content sent w : List ℕ) → length content ≡ 0 → sent ≡ [] → Gives content w w sent
+nothing_gives [] sent w e is past k = of_nothing sent past w (ap (λ (x : List ℕ). length x) is) k
+nothing_gives (x ∷ xs) sent w e is past k = absurd omega
+
+-- The first bytes stay when more follow.
+pub first_stay : (old new more : List ℕ) (n len : ℕ)
+    → n ≤ length old
+    → n ≤ len
+    → new ≡ take len old ++ more
+    → take n new ≡ take n old
+first_stay old new more n len h k is =
+    ap (λ (x : List ℕ). take n x) is ∙ take-append-le n (take len old) more (omega lengths) ∙ take-take n len old k

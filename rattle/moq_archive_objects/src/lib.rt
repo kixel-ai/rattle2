@@ -1,0 +1,12 @@
+//! What a recorder and a reader of an archive decide besides `moq_archive`: an object's bytes, what is too old, which objects
+//! hold a group or are around a time, and what became of groups that none has. Reading and writing the store is left to Rust.
+
+#![total]
+#![never_panics]
+
+pub mod cases;
+pub mod ledger;
+pub mod retain;
+pub mod shelf;
+pub mod track;
+pub mod write;

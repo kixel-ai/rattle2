@@ -37,7 +37,7 @@ The unmodified crate stops at its first proc macros, in either dialect.
 |---|---|---|
 | `Serialize`, `Deserialize`, `#[serde(..)]` | `access`, `claims`, `grant`, `rate`, `refusal`, `token_id`, `wire` | Keep in thin Rust |
 | `#[serde_with::skip_serializing_none]`, `#[serde_as]` | `wire`, `refusal` | The same |
-| `thiserror::Error` | `error`, `rate`, `refusal`, `token_id` | Write `Display`, `Error` and `From` by hand |
+| `thiserror::Error` | `error`, `rate`, `refusal`, `token_id` | [`rattle/thiserror`](thiserror/src/lib.rt) derives it. The port wrote `Display`, `Error` and `From` by hand |
 | `kio::wrapper` | 4 `poll_*` in `lease`, only with `async` | Goes away with the feature |
 
 ### The language and the library

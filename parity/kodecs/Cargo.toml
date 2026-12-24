@@ -9,9 +9,10 @@ publish = false
 
 [dependencies]
 bytes = "1.10"
-kodecs-h265 = { path = "../../.tmp/kodecs/kodecs-h265" }
+# First by its name, or cargo takes our workspace for its own.
+kodecs = { package = "kodecs-h265", path = "../../.tmp/kodecs/kodecs-h265" }
 kodecs-rtmp = { path = "../../.tmp/kodecs/kodecs-rtmp" }
-kodecs_h265_wire = { package = "kodecs_h265", path = "../../generated/kodecs_h265" }
+kodecs_h265 = { path = "../../generated/kodecs_h265" }
 kodecs_rtmp_wire = { path = "../../generated/kodecs_rtmp_wire" }
 rand = "0.10.1"
 

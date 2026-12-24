@@ -1,0 +1,194 @@
+//! Reads boxes, and the fields of the few that change.
+
+use mux_init::boxes::{Defaults, Header, Matrix, Media};
+
+/// Reads big-endian fields.
+#[derive(Clone, Copy, Drop)]
+pub struct Fields<'a> {
+    pub rest: &'a [u8],
+}
+
+impl<'a> Fields<'a> {
+    pub fn half(&mut self) -> Option<u16> {
+        match self.rest {
+            &[a, b, ref rest @ ..] => {
+                self.rest = rest;
+                Some(u16::from_be_bytes([a, b]))
+            }
+            _ => None,
+        }
+    }
+
+    pub fn word(&mut self) -> Option<u32>
+        ensures {
+            (it : ℕ) → result ≡ Some it →
+                (self.old.rest.now ≡ specs.word it ++ self.new.rest.now) × (it < 2 ^ 32)
+        }
+    {
+        match self.rest {
+            &[a, b, c, d, ref rest @ ..] => {
+                self.rest = rest;
+                Some(u32::from_be_bytes([a, b, c, d]))
+            }
+            _ => None,
+        }
+    }
+
+    pub fn long(&mut self) -> Option<u64> {
+        let (high, low) = (self.word()?, self.word()?);
+        Some(((high as u64) << 32) | low as u64)
+    }
+
+    /// 64 bits in the first version of a box, and 32 in the one before.
+    fn wide(&mut self, version: u32) -> Option<u64> {
+        if version == 1 { self.long() } else { Some(self.word()? as u64) }
+    }
+
+    /// Whether nothing is left.
+    fn is_empty(self) -> bool {
+        self.rest.is_empty()
+    }
+}
+
+/// What a box has after its header.
+#[derive(Clone, Copy, Drop)]
+pub struct Found<'a> {
+    pub kind: u32,
+    pub body: &'a [u8],
+}
+
+/// Takes the first box, if it's whole and says its size in 32 bits.
+pub fn next<'a>(rest: &mut &'a [u8]) -> Option<Found<'a>>
+    ensures {
+        (it : _) → result ≡ Some it → rest.old.now ≡ specs.box it.kind it.body.now ++ rest.new.now
+    }
+{
+    let mut fields = Fields { rest: *rest };
+    let size = fields.word()?;
+    let kind = fields.word()?;
+    let (body, after) = fields.rest.split_at_checked(size.checked_sub(8)? as usize)?;
+    *rest = after;
+    Some(Found { kind, body })
+}
+
+/// Whether this is boxes, and each of one of these kinds. Only `many` may be there more than once.
+pub fn has_only(data: &[u8], kinds: &[u32], many: Option<u32>) -> bool {
+    let mut rest = data;
+    let mut seen = 0_u32;
+    'boxes: while !rest.is_empty() {
+        let Some(it) = next(&mut rest) else { return false };
+        let mut at = 0;
+        'kinds: while at < kinds.len() && kinds[at] != it.kind {
+            at += 1;
+        }
+        if at >= kinds.len() || at >= 32 {
+            return false;
+        }
+        let bit = 1_u32 << at as u32;
+        if seen & bit != 0 && many != Some(it.kind) {
+            return false;
+        }
+        seen |= bit;
+    }
+    true
+}
+
+/// The last box of a kind.
+pub fn find<'a>(data: &'a [u8], kind: u32) -> Option<&'a [u8]>
+    ensures {
+        (body : _) → result ≡ Some body → specs.Within (specs.box kind body.now) data.now
+    }
+{
+    let mut rest = data;
+    let mut found = None;
+    'boxes: while let Some(it) = next(&mut rest) {
+        if it.kind == kind {
+            found = Some(it.body);
+        }
+    }
+    found
+}
+
+/// How many boxes of a kind there are.
+pub fn count(data: &[u8], kind: u32) -> usize {
+    let mut rest = data;
+    let mut count = 0;
+    'boxes: while let Some(it) = next(&mut rest) {
+        if it.kind == kind {
+            count += 1;
+        }
+    }
+    count
+}
+
+fn matrix(fields: &mut Fields<'_>) -> Option<Matrix> {
+    Some(Matrix {
+        a: fields.word()?,
+        b: fields.word()?,
+        u: fields.word()?,
+        c: fields.word()?,
+        d: fields.word()?,
+        v: fields.word()?,
+        x: fields.word()?,
+        y: fields.word()?,
+        w: fields.word()?,
+    })
+}
+
+/// Reads `tkhd`, but for its number and duration. Its flags are those that have a meaning.
+pub fn tkhd(body: &[u8]) -> Option<Header> {
+    let mut fields = Fields { rest: body };
+    let word = fields.word()?;
+    let version = word >> 24;
+    if version > 1 {
+        return None;
+    }
+    // Enabled, in the movie, and whether the size is only a ratio. In the preview if in the movie.
+    let word = 0x0100_0000 | (word & 0b1011) | ((word & 0b10) << 1);
+    let (created, modified) = (fields.wide(version)?, fields.wide(version)?);
+    let (_id, _) = (fields.word()?, fields.word()?);
+    let _duration = fields.wide(version)?;
+    let _ = fields.long()?;
+    let layer = fields.word()?;
+    let volume = fields.word()? & 0xffff_0000;
+    let matrix = matrix(&mut fields)?;
+    let (width, height) = (fields.word()?, fields.word()?);
+    if !fields.is_empty() {
+        return None;
+    }
+    Some(Header { word, created, modified, layer, volume, matrix, width, height })
+}
+
+/// Reads `mdhd`.
+pub fn mdhd(body: &[u8]) -> Option<Media> {
+    let mut fields = Fields { rest: body };
+    let version = fields.word()? >> 24;
+    if version > 1 {
+        return None;
+    }
+    let (created, modified) = (fields.wide(version)?, fields.wide(version)?);
+    let scale = fields.word()?;
+    let duration = fields.wide(version)?;
+    let language = fields.half()? & 0x7fff;
+    let _ = fields.half()?;
+    if !fields.is_empty() {
+        return None;
+    }
+    Some(Media { created, modified, scale, duration, language })
+}
+
+/// Reads `trex`, but for the track's number.
+pub fn trex(body: &[u8]) -> Option<Defaults> {
+    let mut fields = Fields { rest: body };
+    let (_, _id) = (fields.word()?, fields.word()?);
+    let it = Defaults { entry: fields.word()?, duration: fields.word()?, size: fields.word()?, flags: fields.word()? };
+    if fields.is_empty() { Some(it) } else { None }
+}
+
+/// Whether this is the body of an `mvhd`, of which nothing is kept.
+pub fn is_mvhd(body: &[u8]) -> bool {
+    match (body.first(), body.len()) {
+        (Some(0), 100) | (Some(1), 112) => true,
+        _ => false,
+    }
+}

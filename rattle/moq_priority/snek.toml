@@ -1,0 +1,10 @@
+# It uses no other crate of ours.
+deps = []
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# What safe Rust can call.
+exports = ["moq_priority::cases::queue_cases", "moq_priority::cases::churn"]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = ["moq_priority::cases::queue_cases"]

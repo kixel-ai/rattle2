@@ -1,0 +1,370 @@
+-- `shelf.rt`: the objects that hold a group, and until when.
+from RattleGenerated.Prelude use ThisTarget
+mod Holding ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, has_some, take_next
+from Rattle.moq_archive.specs.Lemmas.Indexes use rising_drop, rising_weaker
+from Rattle.moq_archive.types use key-Start
+from Rattle.moq_archive_objects.crate.needs use
+    shelf-impl-Shelf-around-each-init-goal,
+    shelf-impl-Shelf-around-each-preserved-goal,
+    shelf-impl-Shelf-around-returns-goal,
+    shelf-impl-Shelf-deadline-each-init-goal,
+    shelf-impl-Shelf-deadline-each-preserved-goal,
+    shelf-impl-Shelf-deadline-returns-goal,
+    shelf-impl-Shelf-deadline-returns-then-count-eq0-goal,
+    shelf-impl-Shelf-deadline-returns-then-sequence-group-goal,
+    shelf-impl-Shelf-holding-each-init-goal,
+    shelf-impl-Shelf-holding-each-preserved-goal,
+    shelf-impl-Shelf-holding-returns-then-group-sequence-clause-after-goal,
+    shelf-impl-Shelf-holding-returns-then-group-sequence-clause-objects-goal
+from Rattle.moq_archive_objects.crate.proofs.Shelves use last_found
+from Rattle.moq_archive_objects.specs.Lemmas.Shelves use
+    between_from, between_over, between_take, drop_end, first_after_drop, held_from, held_over, in_group, last_by_low, last_by_none, last_of_at,
+    newest_snoc, past_group, rising_from, sooner_assoc, starts_append, starts_at, starts_drop, starts_length, starts_take, under_here
+from Rattle.moq_archive_objects.specs.Shelves use
+    Over, Rising, Under, around, around_from, at, between, deadline, first_after, from_frame, goes_on, group_end, held_between, holding,
+    last_by, last_of, newest_first, place, sooner, soonest, starts_of, until
+from Rattle.moq_archive_objects.types use shelf-Deadline, shelf-Held
+from Rattle.moq_archive_objects.types.shelf-Deadline use At, Gone, Never
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], drop, inl, inr, length, refl, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use get_elem?
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- The item that a loop reads, and what is left after it.
+here : (objects slice : List shelf-Held) (n : ℕ) (x : shelf-Held) → slice ≡ objects → get_elem? slice n ≡ Some x → get_elem? objects n ≡ Some x
+here objects slice n x same is = ap (λ o. get_elem? o n) (sym same) ∙ is
+
+-- ---- Holding
+
+low_from : (sequence frame : ℕ) (starts : List key-Start) → from_frame sequence frame starts ≤ at sequence frame
+low_from sequence frame starts = cases (last_by (at sequence frame) starts) refl
+  where
+    cases : (first : Option key-Start) → last_by (at sequence frame) starts ≡ first → from_frame sequence frame starts ≤ at sequence frame
+    cases None is = omega only (ap (λ f. elim f [ Some first ↦ place first | None ↦ at sequence frame ]) is)
+    cases (Some x) is =
+        omega only (ap (λ f. elim f [ Some first ↦ place first | None ↦ at sequence frame ]) is, last_by_low (at sequence frame) starts x is)
+
+pub shelf-impl-Shelf-holding-each-init {𝓁} : shelf-impl-Shelf-holding-each-init-goal {𝓁}
+shelf-impl-Shelf-holding-each-init known =
+    let objects = known.args.self.now.objects in
+    let starts = starts_of objects in
+    let sequence = known.args.sequence in
+    let frame = known.args.frame in
+    let key = at sequence frame in
+    let high = group_end sequence in
+    let count = known.search-count.result in
+    let same = known.deref.ensures.value in
+    let inside : count ≤ length objects = subst (λ o. count ≤ length o) same known.search-count.ensures.value.0 in
+    let under : Under count starts key = subst (λ o. Under count (starts_of o) key) same known.search-count.ensures.value.1 in
+    let over : Over count starts key = subst (λ o. Over count (starts_of o) key) same known.search-count.ensures.value.2 in
+    let rising = known.ranges.self-invariant.rising.0 in
+    let fits : key ≤ high = omega only known.ranges.frame in
+    record {
+      inside = inside;
+      rising = subst (Rising (key + 1)) (sym (starts_drop count objects)) (rising_drop 0 starts count key rising over);
+      objects = elim known.if-count-gt0.branch [
+          inl way ↦ (let x = way.element-value.value in
+            let is = here objects way.deref-then-count-gt0.result.now (count - 1) x way.deref-then-count-gt0.ensures.value way.element-value.is in
+            let first : last_by key starts ≡ Some x.start = last_found objects count key x way.if-count-gt0.is is under over in
+            let next : (count - 1) + 1 ≡ count = omega only way.if-count-gt0.is in
+            let low : place x.start ≤ high = omega only (last_by_low key starts x.start first, fits) in
+            let from : from_frame sequence frame starts ≡ place x.start =
+              ap (λ f. elim f [ Some first ↦ place first | None ↦ at sequence frame ]) first in
+            let split : drop (count - 1) objects ≡ x ∷ drop count objects =
+              drop_next objects (count - 1) is ∙ ap (λ n. x ∷ drop n objects) next in
+            let all : between (place x.start) high (starts_of (x ∷ drop count objects)) ≡ between (place x.start) high starts =
+              ap (λ o. between (place x.start) high (starts_of o)) (sym split)
+                ∙ ap (between (place x.start) high) (starts_drop (count - 1) objects)
+                ∙ between_from 0 high starts (count - 1) x.start rising (starts_at objects (count - 1) x is) in
+            let one : between (place x.start) high (starts_of (x ∷ drop count objects))
+                ≡ x.start ∷ between (place x.start) high (starts_of (drop count objects)) = grind_qf only low in
+            let had : known.if-count-gt0.objects ≡ [ x.start ] =
+              way.objects-is ∙ way.push.ensures.value ∙ ap (λ o. o ++ [ x.start ]) known.new-objects.ensures.value in
+            ap (λ o. o ++ between (from_frame sequence frame starts) high (starts_of (drop count objects))) had
+              ∙ ap (λ f. x.start ∷ between f high (starts_of (drop count objects))) from
+              ∙ sym one ∙ all ∙ ap (λ f. between f high starts) (sym from))
+          | inr way ↦ (let zero : count ≡ 0 = omega only way.if-count-gt0.is in
+            ap (λ o. o ++ between (from_frame sequence frame starts) high (starts_of (drop count objects)))
+              (way.objects-is ∙ known.new-objects.ensures.value)
+              ∙ ap (λ n. between (from_frame sequence frame starts) high (starts_of (drop n objects))) zero)
+        ];
+      after = ap (first_after high) (starts_drop count objects) ∙ first_after_drop count starts key high under fits;
+    }
+
+pub shelf-impl-Shelf-holding-returns-then-group-sequence-clause-objects {𝓁} : shelf-impl-Shelf-holding-returns-then-group-sequence-clause-objects-goal {𝓁}
+shelf-impl-Shelf-holding-returns-then-group-sequence-clause-objects known =
+    let objects = known.args.self.now.objects in
+    let sequence = known.args.sequence in
+    let frame = known.args.frame in
+    let was = known.each.invariant in
+    let x = known.element-value.value in
+    let is = here objects known.deref-start.result.now known.each.at x known.deref-start.ensures.value known.element-value.is in
+    let split = drop_next objects known.each.at is in
+    let rising : Rising (at sequence frame + 1) (starts_of (x ∷ drop (known.each.at + 1) objects)) =
+      subst (λ o. Rising (at sequence frame + 1) (starts_of o)) split was.rising in
+    let over = past_group x.start sequence frame (omega only known.ranges-value-start.start-invariant.small.1)
+      (λ same. known.if-group-sequence.is (known.group.ensures.value ∙ same)) (omega only rising.0) in
+    let low = from_frame sequence frame (starts_of objects) in
+    let none : between low (group_end sequence) (starts_of (drop known.each.at objects)) ≡ [] =
+      ap (λ o. between low (group_end sequence) (starts_of o)) split
+        ∙ between_over low (group_end sequence) (place x.start) (starts_of (x ∷ drop (known.each.at + 1) objects)) (omega, rising.1) over in
+    sym (append-nil known.each.objects) ∙ ap (λ o. known.each.objects ++ o) (sym none) ∙ was.objects
+
+pub shelf-impl-Shelf-holding-returns-then-group-sequence-clause-after {𝓁} : shelf-impl-Shelf-holding-returns-then-group-sequence-clause-after-goal {𝓁}
+shelf-impl-Shelf-holding-returns-then-group-sequence-clause-after known =
+    let objects = known.args.self.now.objects in
+    let sequence = known.args.sequence in
+    let frame = known.args.frame in
+    let was = known.each.invariant in
+    let x = known.element-value.value in
+    let is = here objects known.deref-start.result.now known.each.at x known.deref-start.ensures.value known.element-value.is in
+    let split = drop_next objects known.each.at is in
+    let rising : Rising (at sequence frame + 1) (starts_of (x ∷ drop (known.each.at + 1) objects)) =
+      subst (λ o. Rising (at sequence frame + 1) (starts_of o)) split was.rising in
+    let over = past_group x.start sequence frame (omega only known.ranges-value-start.start-invariant.small.1)
+      (λ same. known.if-group-sequence.is (known.group.ensures.value ∙ same)) (omega only rising.0) in
+    let first : first_after (group_end sequence) (starts_of (x ∷ drop (known.each.at + 1) objects)) ≡ Some x.start = grind_qf only over in
+    sym first ∙ ap (λ o. first_after (group_end sequence) (starts_of o)) (sym split) ∙ was.after
+
+pub shelf-impl-Shelf-holding-each-preserved {𝓁} : shelf-impl-Shelf-holding-each-preserved-goal {𝓁}
+shelf-impl-Shelf-holding-each-preserved known =
+    let objects = known.args.self.now.objects in
+    let sequence = known.args.sequence in
+    let frame = known.args.frame in
+    let high = group_end sequence in
+    let was = known.each.invariant in
+    let x = known.element-value.value in
+    let is = here objects known.deref-start.result.now known.each.at x known.deref-start.ensures.value known.element-value.is in
+    let split : drop known.each.at objects ≡ x ∷ drop known.at.result objects =
+      drop_next objects known.each.at is ∙ ap (λ n. x ∷ drop n objects) (sym known.at.is) in
+    let rest = drop known.at.result objects in
+    let rising : Rising (at sequence frame + 1) (starts_of (x ∷ rest)) = subst (λ o. Rising (at sequence frame + 1) (starts_of o)) split was.rising in
+    let inside = in_group x.start sequence (omega only known.ranges-value-start.start-invariant.small.1) (sym known.group.ensures.value ∙ known.if-group-sequence.is) in
+    let low = from_frame sequence frame (starts_of objects) in
+    let above : low ≤ place x.start = omega only (low_from sequence frame (starts_of objects), rising.0) in
+    let one : between low high (starts_of (x ∷ rest)) ≡ x.start ∷ between low high (starts_of rest) = grind_qf only (inside, above) in
+    let none : first_after high (starts_of (x ∷ rest)) ≡ first_after high (starts_of rest) = grind_qf only inside in
+    record {
+      inside = omega only (known.at.is, known.each-test.is, known.len.ensures.value);
+      rising = rising_weaker (at sequence frame + 1) (place x.start + 1) (starts_of rest) (omega only rising.0) rising.1;
+      objects = ap (λ o. o ++ between low high (starts_of rest)) known.push-2.ensures.value
+        ∙ append_assoc known.each.objects [ x.start ] (between low high (starts_of rest))
+        ∙ ap (λ o. known.each.objects ++ o) (sym one ∙ ap (λ o. between low high (starts_of o)) (sym split)) ∙ was.objects;
+      after = sym none ∙ ap (λ o. first_after high (starts_of o)) (sym split) ∙ was.after;
+    }
+
+-- ---- A group's end
+
+last_is : (objects slice : List shelf-Held) (x : shelf-Held) → slice ≡ objects → get_elem? slice (length slice - 1) ≡ Some x
+    → last_of (starts_of objects) ≡ Some x.start
+last_is objects slice x same is =
+    last_of_at (starts_of objects) x.start
+      (ap (λ n. get_elem? (starts_of objects) (n - 1)) (starts_length objects)
+        ∙ starts_at objects (length objects - 1) x (ap (λ o. get_elem? o (length o - 1)) (sym same) ∙ is))
+
+pub shelf-impl-Shelf-deadline-returns-then-sequence-group {𝓁} : shelf-impl-Shelf-deadline-returns-then-sequence-group-goal {𝓁}
+shelf-impl-Shelf-deadline-returns-then-sequence-group known =
+    let last = known.in-Some-last.field-0.now in
+    let is : last_of (starts_of known.args.self.now.objects) ≡ Some last.start =
+      last_is known.args.self.now.objects known.deref.result.now last known.deref.ensures.value
+        (grind_qf only (known.last-last.ensures.value, known.in-Some-last.is)) in
+    grind_qf only (is, known.in-Some.is, known.group.ensures.value, known.if-sequence-group.is)
+
+pub shelf-impl-Shelf-deadline-returns-then-count-eq0 {𝓁} : shelf-impl-Shelf-deadline-returns-then-count-eq0-goal {𝓁}
+shelf-impl-Shelf-deadline-returns-then-count-eq0 known =
+    let objects = known.args.self.now.objects in
+    let last = known.in-Some-last.field-0.now in
+    let is : last_of (starts_of objects) ≡ Some last.start =
+      last_is objects known.deref.result.now last known.deref.ensures.value
+        (grind_qf only (known.last-last.ensures.value, known.in-Some-last.is)) in
+    let none : last_by (at known.args.sequence 0) (starts_of objects) ≡ None =
+      last_by_none (starts_of objects) (at known.args.sequence 0)
+        (subst (λ n. Over n (starts_of objects) (at known.args.sequence 0)) known.if-count-eq0.is
+          (subst (λ o. Over known.search-count.result (starts_of o) (at known.args.sequence 0)) known.deref-2.ensures.value known.search-count.ensures.value.2)) in
+    grind_qf only (is, none, known.in-Some.is, known.group.ensures.value, known.if-sequence-group.is)
+
+pub shelf-impl-Shelf-deadline-each-init {𝓁} : shelf-impl-Shelf-deadline-each-init-goal {𝓁}
+shelf-impl-Shelf-deadline-each-init known =
+    let objects = known.args.self.now.objects in
+    let starts = starts_of objects in
+    let key = at known.args.sequence 0 in
+    let high = group_end known.args.sequence in
+    let count = known.search-count.result in
+    let same = known.deref-2.ensures.value in
+    let some : 0 < count = omega only known.if-count-eq0.is in
+    let inside : count ≤ length objects = subst (λ o. count ≤ length o) same known.search-count.ensures.value.0 in
+    let it = has_some objects (count - 1) (omega only (some, inside)) in
+    let x = it.0 in
+    let first = last_found objects count key x some it.1
+      (subst (λ o. Under count (starts_of o) key) same known.search-count.ensures.value.1)
+      (subst (λ o. Over count (starts_of o) key) same known.search-count.ensures.value.2) in
+    let rising = known.ranges.self-invariant.rising.0 in
+    let is : known.at.result ≡ count - 1 = known.at.is in
+    ( omega only (is, inside), x.start, first,
+      subst (λ n. Rising (place x.start) (starts_of (drop n objects))) (sym is)
+        (subst (Rising (place x.start)) (sym (starts_drop (count - 1) objects))
+          (rising_from 0 starts (count - 1) x.start rising (starts_at objects (count - 1) x it.1))),
+      ap (λ n. soonest known.in-Some.field-0 (held_between (place x.start) high (drop n objects))) is
+        ∙ ap (soonest known.in-Some.field-0) (held_from 0 high objects (count - 1) x rising it.1),
+      λ gone. never_gone gone )
+  where
+    never_gone : Never ≢ Gone
+    never_gone is = absurd (grind_qf only is)
+
+pub shelf-impl-Shelf-deadline-each-preserved {𝓁} : shelf-impl-Shelf-deadline-each-preserved-goal {𝓁}
+shelf-impl-Shelf-deadline-each-preserved known =
+    let objects = known.args.self.now.objects in
+    let age = known.in-Some.field-0 in
+    let high = group_end known.args.sequence in
+    let was = known.each.invariant in
+    let first = was.1 in
+    let old = known.each.soonest in
+    let new = known.after-match-checked_add.soonest in
+    let y = known.element-value.value in
+    let x = known.element-value-2.value in
+    let is = here objects known.deref-then-is_by.result.now known.each.at x known.deref-then-is_by.ensures.value known.element-value-2.is in
+    let is-y = here objects known.deref-then-at-len.result.now known.each.at y known.deref-then-at-len.ensures.value known.element-value.is in
+    let same : y ≡ x = grind_qf only (is, is-y) in
+    let split : drop known.each.at objects ≡ x ∷ drop known.at-2.result objects =
+      drop_next objects known.each.at is ∙ ap (λ n. x ∷ drop n objects) (sym known.at-2.is) in
+    let rest = drop known.at-2.result objects in
+    let rising : Rising (place first) (starts_of (x ∷ rest)) = subst (λ o. Rising (place first) (starts_of o)) split was.3 in
+    let inside : place x.start ≤ high = subst (λ y. place y.start ≤ high) same (grind_qf only (known.is_by.ensures.value, known.if-is_by.is)) in
+    let one : held_between (place first) high (x ∷ rest) ≡ x ∷ held_between (place first) high rest = grind_qf only (inside, rising.0) in
+    let step : new ≡ sooner old (until age x) = elim known.after-match-checked_add.branch [
+        inl way ↦ (let due : until age x ≡ At way.in-Some-checked_add.field-0 = grind_qf only (known.checked_add.ensures.value, way.in-Some-checked_add.is) in
+          way.soonest-is ∙ (elim way.after-match-soonest.branch [
+              inl sooner ↦ grind_qf only (due, sooner.value-is, sooner.in-At.is, sooner.if-soonest-until.is)
+              | inr later ↦ (elim later.not-in-At.branch [
+                  inl none ↦ grind_qf only (due, later.value-is, none.in_default.is)
+                  | inr some ↦ grind_qf only (due, later.value-is, some.in-At.is, some.if-soonest-until.is)
+                ])
+            ]))
+        | inr way ↦ (let due : until age x ≡ Never = grind_qf only (known.checked_add.ensures.value, way.in-None-checked_add.is) in
+          way.soonest-is ∙ sym (never_later old was.5) ∙ ap (sooner old) (sym due))
+      ] in
+    ( omega only (known.at-2.is, known.if-at-len.is, known.len.ensures.value), first, was.2,
+      rising_weaker (place first) (place x.start + 1) (starts_of rest) (omega only rising.0) rising.1,
+      ap (λ s. sooner s (soonest age (held_between (place first) high rest))) step
+        ∙ sooner_assoc old (until age x) (soonest age (held_between (place first) high rest))
+        ∙ ap (λ h. sooner old (soonest age h)) (sym one) ∙ ap (λ o. sooner old (soonest age (held_between (place first) high o))) (sym split) ∙ was.4,
+      subst (λ s. s ≢ Gone) (sym step) (stays old (until age x) was.5 (never_until age x)) )
+  where
+    never_later : (one : shelf-Deadline) → one ≢ Gone → sooner one Never ≡ one
+    never_later Never _ = refl
+    never_later Gone not = absurd (not refl)
+    never_later (At one) _ = refl
+    never_until : (age : ℕ) (x : shelf-Held) → until age x ≢ Gone
+    never_until age x = grind_qf
+    stays : (a b : shelf-Deadline) → a ≢ Gone → b ≢ Gone → sooner a b ≢ Gone
+    stays Never b _ b' = b'
+    stays Gone b a' _ = absurd (a' refl)
+    stays (At a) Never _ _ = grind_qf
+    stays (At a) Gone _ b' = absurd (b' refl)
+    stays (At a) (At b) _ _ = grind_qf
+
+pub shelf-impl-Shelf-deadline-returns {𝓁} : shelf-impl-Shelf-deadline-returns-goal {𝓁}
+shelf-impl-Shelf-deadline-returns known =
+    let objects = known.args.self.now.objects in
+    let age = known.in-Some.field-0 in
+    let high = group_end known.args.sequence in
+    let was = known.each.invariant in
+    let first = was.1 in
+    let last = known.in-Some-last.field-0.now in
+    let last_one : last_of (starts_of objects) ≡ Some last.start =
+      last_is objects known.deref.result.now last known.deref.ensures.value
+        (grind_qf only (known.last-last.ensures.value, known.in-Some-last.is)) in
+    let none : held_between (place first) high (drop known.each.at objects) ≡ [] = elim known.not-then-at-len.branch [
+        inl way ↦ ap (held_between (place first) high) (drop_end known.each.at objects (omega only (way.if-at-len.is, known.len.ensures.value)))
+        | inr way ↦ (let x = way.element-value.value in
+          let split = drop_next objects known.each.at
+            (here objects way.deref-then-at-len.result.now known.each.at x way.deref-then-at-len.ensures.value way.element-value.is) in
+          let rising : Rising (place first) (starts_of (x ∷ drop (known.each.at + 1) objects)) =
+            subst (λ o. Rising (place first) (starts_of o)) split was.3 in
+          let over : high < place x.start = grind_qf only (way.is_by.ensures.value, way.if-is_by.is) in
+          ap (held_between (place first) high) split
+            ∙ held_over (place first) high (place x.start) (x ∷ drop (known.each.at + 1) objects) (omega, rising.1) over)
+      ] in
+    let is : known.each.soonest ≡ soonest age (held_between (place first) high objects) =
+      sym (never_later known.each.soonest was.5) ∙ ap (λ h. sooner known.each.soonest (soonest age h)) (sym none) ∙ was.4 in
+    grind_qf only (is, last_one, was.2, known.in-Some.is, known.group.ensures.value, known.if-sequence-group.is)
+  where
+    never_later : (one : shelf-Deadline) → one ≢ Gone → sooner one Never ≡ one
+    never_later Never _ = refl
+    never_later Gone not = absurd (not refl)
+    never_later (At one) _ = refl
+
+-- ---- Around a time
+
+pub shelf-impl-Shelf-around-each-init {𝓁} : shelf-impl-Shelf-around-each-init-goal {𝓁}
+shelf-impl-Shelf-around-each-init known =
+    let objects = known.args.self.now.objects in
+    let starts = starts_of objects in
+    let high = group_end known.args.limit in
+    let count = known.search-at.result in
+    let same = known.deref.ensures.value in
+    let taken : between 0 high starts ≡ take count starts =
+      between_take count 0 high starts known.ranges.self-invariant.rising.0
+        (subst (λ o. Under count (starts_of o) high) same known.search-at.ensures.value.1)
+        (subst (λ o. Over count (starts_of o) high) same known.search-at.ensures.value.2) in
+    ( subst (λ o. count ≤ length o) same known.search-at.ensures.value.0,
+      ap (λ o. o ++ around_from None (newest_first (starts_of (take count objects)))) known.new-around.ensures.value
+        ∙ ap (λ o. around_from None (newest_first o)) (starts_take count objects ∙ sym taken) )
+
+-- The newest of the first `n`.
+newest : (objects : List shelf-Held) (n i : ℕ) (x : shelf-Held) → 0 < n → i ≡ n - 1 → get_elem? objects i ≡ Some x
+    → newest_first (starts_of (take n objects)) ≡ x.start ∷ newest_first (starts_of (take i objects))
+newest objects n i x some is there =
+    let next : n ≡ i + 1 = omega only (some, is) in
+    ap (λ n. newest_first (starts_of (take n objects))) next
+      ∙ ap (λ o. newest_first (starts_of o)) (take_next objects i there)
+      ∙ ap newest_first (starts_append (take i objects) [ x ]) ∙ newest_snoc (starts_of (take i objects)) x.start
+
+pub shelf-impl-Shelf-around-each-preserved {𝓁} : shelf-impl-Shelf-around-each-preserved-goal {𝓁}
+shelf-impl-Shelf-around-each-preserved known =
+    let objects = known.args.self.now.objects in
+    let was = known.each.invariant in
+    let i = known.at.result in
+    let x = known.element-value.value in
+    let is = here objects known.deref-start.result.now i x known.deref-start.ensures.value known.element-value.is in
+    let rest = newest_first (starts_of (take i objects)) in
+    let split = newest objects known.each.at i x known.each-test.is known.at.is is in
+    let whole : known.each.around ++ around_from known.each.next (x.start ∷ rest) ≡ around (group_end known.args.limit) (starts_of objects) =
+      ap (λ r. known.each.around ++ around_from known.each.next r) (sym split) ∙ was.1 in
+    let frame : x.start.frame ≢ 0 = λ zero. known.if-frame-eq0.is (known.frame.ensures.value ∙ zero) in
+    let goes : known.match-next.is_continued ≡ goes_on known.each.next x.start = elim known.match-next.branch [
+        inl way ↦ grind_qf only (way.is_continued-is, way.is_continued.is, way.in-Some.is, way.group.ensures.value, way.group-in-Some.ensures.value)
+        | inr way ↦ grind_qf only (way.is_continued-is, way.in-None.is)
+      ] in
+    ( omega only (known.at.is, was.0),
+      (elim known.if-not-is_continued.branch [
+          inl way ↦ (let one : around_from known.each.next (x.start ∷ rest) ≡ x.start ∷ around_from (Some x.start) rest =
+              grind_qf only (frame, goes, way.if-not-is_continued.is) in
+            ap (λ o. o ++ around_from (Some x.start) rest) (way.around-is ∙ way.push-then-not-is_continued.ensures.value)
+              ∙ append_assoc known.each.around [ x.start ] (around_from (Some x.start) rest)
+              ∙ ap (λ r. known.each.around ++ r) (sym one))
+          | inr way ↦ (let none : around_from known.each.next (x.start ∷ rest) ≡ around_from (Some x.start) rest =
+              grind_qf only (frame, goes, way.if-not-is_continued.is) in
+            ap (λ o. o ++ around_from (Some x.start) rest) way.around-is ∙ ap (λ r. known.each.around ++ r) (sym none))
+        ]) ∙ whole )
+
+pub shelf-impl-Shelf-around-returns {𝓁} : shelf-impl-Shelf-around-returns-goal {𝓁}
+shelf-impl-Shelf-around-returns known =
+    let objects = known.args.self.now.objects in
+    let was = known.each.invariant in
+    elim known.after-each.branch [
+      inl way ↦ (let i = way.at.result in
+        let x = way.element-value.value in
+        let is = here objects way.deref-start.result.now i x way.deref-start.ensures.value way.element-value.is in
+        let split = newest objects known.each.at i x way.each-test.is way.at.is is in
+        let frame : x.start.frame ≡ 0 = sym way.frame.ensures.value ∙ way.if-frame-eq0.is in
+        let one : around_from known.each.next (x.start ∷ newest_first (starts_of (take i objects))) ≡ [ x.start ] = grind_qf only frame in
+        way.around-is ∙ way.push.ensures.value
+          ∙ ap (λ r. known.each.around ++ r) (sym (ap (around_from known.each.next) split ∙ one)) ∙ was.1)
+      | inr way ↦ (let zero : known.each.at ≡ 0 = omega only way.each-test.is in
+        way.around-is ∙ sym (append-nil known.each.around)
+          ∙ ap (λ n. known.each.around ++ around_from known.each.next (newest_first (starts_of (take n objects)))) (sym zero) ∙ was.1)
+    ]

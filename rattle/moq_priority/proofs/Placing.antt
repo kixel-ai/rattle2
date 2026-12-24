@@ -1,0 +1,292 @@
+-- What `place`, `extract` and `remove` do in each case, from the steps in `Queues.antt`.
+from Prim.Native.Nat use suc, zero
+use Rattle.core.specs.Lemmas.Traits.Cmp as laws
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_at
+from Rattle.core.specs.Sequences.Search use Finds
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.core.specs.Traits.Cmp use Greater, Less
+from Rattle.moq_priority.crate.impl_proofs use priority-impl-Ord-for-PriorityItem-total
+from Rattle.moq_priority.crate.proofs.Homes use
+    counts_set, homes_at, homes_none, homes_set, moved_away, moved_counts, moved_here, moved_is_set
+from Rattle.moq_priority.crate.proofs.Lists use added, added_in, at_set_here, each_at, with_one, with_one_cases
+from Rattle.moq_priority.crate.proofs.Queues use
+    Item, entry_set, into_list, into_overflow, off_list, off_overflow, onto_list, one_first, overflow_has_not, swapped,
+    then_before, tied_ids
+from Rattle.moq_priority.specs.Orders use item_cmp
+from Rattle.moq_priority.specs.Queue use
+    Among, Before, HasEntry, Home, IsFor, Queue, counts, home, homes, moved, renumbered
+from Rattle.moq_priority.specs.Slab use at, seen
+from Rattle.moq_priority.types use
+    Overflow, Vec, priority-Location, priority-Priority, priority-PriorityEntry, priority-PriorityItem
+from Rattle.core.specs.Sequences.Slice use Gets
+from Rattle.core.specs.Traits.Iterator use YieldsFirst
+use Rattle.std.specs.Collections.BTree as btree
+from Rattle.std.specs.Collections.BTree use Ascends, is_some, keys, lookup
+from RattleGenerated.Prelude use
+    Err, List, None, Ok, Option, Some, [], drop, false, inl, inr, length, refl, take, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌,
+    ◌∷◌
+from RattleOwnership.References use MutValue, RefValue
+from native.List use get_elem?, set
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- The same queue, read from other names.
+pub renamed : {out : List ℕ} {hs hs_new : List (Option Home)} {list list_new : List Item} {over over_new : List (Item × ⊤)}
+    → hs_new ≡ hs → list_new ≡ list → over_new ≡ over → Queue out hs list over → Queue out hs_new list_new over_new
+renamed {out = out} hs_is list_is over_is q =
+    subst (λ h. Queue out h _ _) (sym hs_is) (subst (λ l. Queue out _ l _) (sym list_is) (subst (λ o. Queue out _ _ o) (sym over_is) q))
+
+-- ---- An entry that is lent
+
+-- What the slab's `get_mut` gives.
+abbrev pub Lent : (es new : List (Option priority-PriorityEntry)) (k : ℕ) → Option (MutValue priority-PriorityEntry) → Type 0
+Lent es new k (Some it) = (at es k ≡ Some it.old) × (new ≡ set es k (Some it.new))
+Lent es new k None = (at es k ≡ None) × (new ≡ es)
+
+pub lends : (es new : List (Option priority-PriorityEntry)) (k : ℕ) (r : Option (MutValue priority-PriorityEntry))
+    → Lent es new k r → HasEntry (homes es) k → r ≢ None
+lends es new k r lent (it, has) none =
+    let (gone, _) = subst (Lent es new k) none lent in grind only (homes_none es k gone, has)
+
+pub lent_homes : (es new : List (Option priority-PriorityEntry)) (k : ℕ) (r : Option (MutValue priority-PriorityEntry))
+    (it : MutValue priority-PriorityEntry) → Lent es new k r → r ≡ Some it
+    → (homes new ≡ set (homes es) k (Some (home it.new))) × (at (homes es) k ≡ Some (home it.old))
+lent_homes es new k r it lent is =
+    let (there, set_is) = subst (Lent es new k) is lent in
+    (ap homes set_is ∙ homes_set es k it.new, homes_at es k it.old there)
+
+pub lent_moves : (es new : List (Option priority-PriorityEntry)) (k : ℕ) (r : Option (MutValue priority-PriorityEntry))
+    (it : MutValue priority-PriorityEntry) (l : priority-Location) → Lent es new k r → r ≡ Some it
+    → it.new.location ≡ l → it.new.priority ≡ it.old.priority → homes new ≡ moved (homes es) k l
+lent_moves es new k r it l lent is l_is p_is =
+    let (homes_is, there) = lent_homes es new k r it lent is in
+    homes_is
+    ∙ ap (λ h. set (homes es) k (Some h)) (λ i. record { location = l_is i; priority = p_is i })
+    ∙ sym (moved_is_set (homes es) k l (home it.old) there)
+
+-- One that ends with its location and its priority leaves the homes.
+pub lent_same : (es new : List (Option priority-PriorityEntry)) (k : ℕ) (r : Option (MutValue priority-PriorityEntry))
+    (it : MutValue priority-PriorityEntry) → Lent es new k r → r ≡ Some it → home it.new ≡ home it.old
+    → homes new ≡ homes es
+lent_same es new k r it lent is same =
+    let (homes_is, there) = lent_homes es new k r it lent is in
+    homes_is ∙ ap (λ h. set (homes es) k (Some h)) same ∙ set_same (homes es) k (home it.old) there
+  where
+    set_same : (hs : List (Option Home)) (k : ℕ) (h : Home) → at hs k ≡ Some h → set hs k (Some h) ≡ hs
+    set_same [] _ _ _ = refl
+    set_same (None ∷ _) zero _ h = absurd (grind only h)
+    set_same (Some _ ∷ _) zero _ h = grind only h
+    set_same (first ∷ hs) (suc k) h is = ap (λ l. first ∷ l) (set_same hs k h is)
+
+-- `place` first writes the item's priority to its entry.
+pub prioritized : (es new : List (Option priority-PriorityEntry)) (x : Item) (r : Option (MutValue priority-PriorityEntry))
+    (it : MutValue priority-PriorityEntry) (list : List Item) (over : List (Item × ⊤))
+    → Lent es new x.id r → r ≡ Some it → it.new.priority ≡ x.priority → Queue [ x.id ] (homes es) list over
+    → Queue [ x.id ] (homes new) list over × IsFor (homes new) x × (counts (homes new) ≡ counts (homes es))
+prioritized es new x r it list over lent is p_is q =
+    let (homes_is, there) = lent_homes es new x.id r it lent is in
+    let h = home it.new in
+    (renamed homes_is refl refl (entry_set x.id h q),
+      (it.new.location,
+        ap (λ hs. at hs x.id) homes_is ∙ at_set_here (homes es) x.id (Some h) (home it.old) there
+        ∙ ap (λ p. Some (record { location = it.new.location; priority = p })) p_is),
+      ap counts homes_is ∙ counts_set (homes es) x.id h (home it.old, there))
+
+-- ---- place
+
+-- The first of the overflow is before the rest of it.
+first_leads : (over : List (Item × ⊤)) (x : Item) → Ascends item_cmp over → Some x ≡ get_elem? (keys over) 0
+    → (y : Item) → Among y (keys over) → (y ≡ x) ⊎ Before x y
+first_leads [] _ _ _ _ among = absurd among
+first_leads (first ∷ rest) x ascends is y among =
+    let same : x ≡ first.0 = grind only is in
+    elim among [
+      | inl it ↦ inl (it ∙ sym same)
+      | inr later ↦ inr (subst (λ x. Before x y) (sym same) (each_at item_cmp (λ it. Before first.0 it.0) rest y ascends.0 later))
+    ]
+
+mod _ {hs : List (Option Home)} {list : List Item} {over : List (Item × ⊤)} where
+  -- The first of the overflow goes ahead of `x`, so it takes the room, and `x` goes to the overflow.
+  abbrev pub Swap : (x top : Item) → List (Item × ⊤) → Type 0
+  Swap x top rest = Queue [ top.id ] (moved hs x.id Overflow) list (added item_cmp x rest)
+      × IsFor (moved hs x.id Overflow) top
+      × ((y : Item) → Among y (keys (added item_cmp x rest)) → Before top y)
+
+  first_among : (top : Item) (rest : List (Item × ⊤)) → keys over ≡ top ∷ keys rest → Among top (keys over)
+  first_among top _ is = subst (Among top) (sym is) (inl refl)
+
+  pub swap_is_new : (x top : Item) (rest : List (Item × ⊤)) → Queue [ x.id ] hs list over → keys over ≡ top ∷ keys rest
+      → is_some (lookup (item_cmp x) rest) ≡ false
+  swap_is_new x top rest q is = overflow_has_not x (off_overflow top rest q is).0 (inr (inl refl))
+
+  pub swap : (x top : Item) (rest : List (Item × ⊤)) → Queue [ x.id ] hs list over → IsFor hs x
+      → keys over ≡ top ∷ keys rest → Before top x → Ascends item_cmp (added item_cmp x rest) → Swap x top rest
+  swap x top rest q is_for is leads ascends =
+      let first = first_among top rest is in
+      let (taken, behind, ahead) = off_overflow top rest q is in
+      let differ : top.id ≢ x.id = λ e. q.out_of_overflow top first (inl e) in
+      (into_overflow x (swapped taken) (λ is_out. elim is_out [ inl e ↦ differ (sym e) | inr no_more ↦ no_more ]) is_for
+        (λ i y at_i. then_before y top x (ahead i y at_i) leads) ascends,
+      (Overflow, moved_away hs x.id Overflow top.id differ ∙ q.overflowed top first),
+      λ y among. elim (added_in item_cmp x rest y among) [
+        | inl same ↦ subst (Before top) (sym same) leads
+        | inr was ↦ behind y was
+      ])
+
+  -- `x` is before the overflow if it is not behind its first.
+  pub leads_overflow : (x : Item) → Queue [ x.id ] hs list over
+      → ((top : Item) → Some top ≡ get_elem? (keys over) 0 → ¬ (Before top x))
+      → (y : Item) → Among y (keys over) → Before x y
+  leads_overflow x q not_behind y among =
+      let (top, is) = some_first (keys over) y among in
+      let top_among : Among top (keys over) = first_in (keys over) top is in
+      let leads : Before x top = one_first top x (λ e. q.out_of_overflow top top_among (inl e)) (not_behind top is) in
+      elim (first_leads over top q.overflow_in_order is y among) [
+        | inl same ↦ subst (Before x) (sym same) leads
+        | inr later ↦ then_before x top y leads later
+      ]
+    where
+      some_first : (l : List Item) (y : Item) → Among y l → (top : Item) × (Some top ≡ get_elem? l 0)
+      some_first [] _ among = absurd among
+      some_first (first ∷ _) _ _ = (first, refl)
+      first_in : (l : List Item) (top : Item) → Some top ≡ get_elem? l 0 → Among top l
+      first_in [] _ is = absurd (grind only is)
+      first_in (first ∷ _) _ is = inl (grind only is)
+
+  -- All of the list is at most its last.
+  up_to_last : {out : List ℕ} → Queue out hs list over → (p : ℕ) (last : Item) → length list ≡ suc p → HasAt list p last
+      → (i : ℕ) (y : Item) → HasAt list i y → (y ≡ last) ⊎ ((i < p) × Before y last)
+  up_to_last q p last is_last there i y at_i =
+      let inside : i < length list = at_bound list i at_i in
+      let cases : (i ≡ p) ⊎ (i < p) = omega (inside, is_last) in
+      elim cases [
+        | inl same ↦ inl (grind only (subst (λ i. HasAt list i y) same at_i, there))
+        | inr lt ↦ inr (lt, q.in_order i p y last lt at_i there)
+      ]
+
+  -- The list is full, and `x` goes behind its last.
+  pub behind_list : (x last : Item) (p : ℕ) → Queue [ x.id ] hs list over → IsFor hs x → length list ≡ suc p
+      → HasAt list p last → Before last x → Ascends item_cmp (added item_cmp x over)
+      → Queue [] (moved hs x.id Overflow) list (added item_cmp x over)
+  behind_list x last p q is_for is_last there leads ascends =
+      into_overflow x q (λ no_more. no_more) is_for
+        (λ i y at_i. elim (up_to_last q p last is_last there i y at_i) [
+          | inl same ↦ subst (λ y. Before y x) (sym same) leads
+          | inr it ↦ then_before y last x it.1 leads
+        ]) ascends
+
+  -- The list is full, and `x` goes ahead of its last, which goes to the overflow.
+  abbrev pub Demote : (x last : Item) (p : ℕ) → Type 0
+  Demote x last p = Queue [ x.id ] (moved hs last.id Overflow) (take p list) (added item_cmp last over)
+      × IsFor (moved hs last.id Overflow) x
+      × ((y : Item) → Among y (keys (added item_cmp last over)) → Before x y)
+
+  pub demote : (x last : Item) (p : ℕ) → Queue [ x.id ] hs list over → IsFor hs x → length list ≡ suc p
+      → HasAt list p last → ¬ (Before last x) → Ascends item_cmp (added item_cmp last over) → Demote x last p
+  demote x last p q (l, is_for) is_last there not_behind ascends =
+      let differ : last.id ≢ x.id = λ e. q.out_of_list p last there (inl e) in
+      let leads : Before x last = one_first last x differ not_behind in
+      (into_overflow last (off_list last p q is_last there)
+        (λ is_out. elim is_out [ inl e ↦ differ e | inr no_more ↦ no_more ])
+        (Vec p, q.listed p last there)
+        (λ i y at_i. let (lt, was) = in_taken list p i y at_i in q.in_order i p y last lt was there) ascends,
+      (l, moved_away hs last.id Overflow x.id (λ e. differ (sym e)) ∙ is_for),
+      λ y among. elim (added_in item_cmp last over y among) [
+        | inl same ↦ subst (Before x) (sym same) leads
+        | inr was ↦ then_before x last y leads (q.overflow_after p last y there was)
+      ])
+    where
+      in_taken : (l : List Item) (p i : ℕ) (y : Item) → HasAt (take p l) i y → (i < p) × HasAt l i y
+      in_taken _ zero i y h = absurd (grind only h)
+      in_taken [] (suc _) i y h = absurd (grind only h)
+      in_taken (_ ∷ _) (suc _) zero y h = (omega, h)
+      in_taken (_ ∷ l) (suc p) (suc i) y h = let it = in_taken l p i y h in (omega (it.0), it.1)
+
+  -- ---- place_in_vec
+
+  -- Where the search says that it belongs.
+  pub placed : (x : Item) (p : ℕ) → Queue [ x.id ] hs list over → IsFor hs x
+      → ((y : Item) → Among y (keys over) → Before x y) → p ≤ length list
+      → Finds (λ y. item_cmp y x) list (Ok p) ⊎ Finds (λ y. item_cmp y x) list (Err p)
+      → Queue [] (renumbered hs (drop p (with_one list p x)) p) (with_one list p x) over
+  placed x p q _ _ _ (inl ((y, there, tie), _)) = absurd (q.out_of_list p y there (inl (tied_ids y x tie)))
+  placed x p q is_for above inside (inr (before, after)) =
+      into_list x p q (λ no_more. no_more) is_for inside (λ i y lt at_i. before i y lt at_i)
+        (λ i y ge at_i. laws.flipped priority-impl-Ord-for-PriorityItem-total {x = y} {y = x} (after i y ge at_i)) above
+
+  pub placed_entries : (x : Item) (p : ℕ) → Queue [ x.id ] hs list over → IsFor hs x → p ≤ length list
+      → (i : ℕ) (y : Item) → HasAt (with_one list p x) i y → HasEntry hs y.id
+  placed_entries x p q (l, is_for) inside i y at_i = elim (with_one_cases list p x i y inside at_i) [
+      | inl it ↦ (_, q.listed i y it.1)
+      | inr (inl it) ↦ subst (λ (y : Item). HasEntry hs y.id) (sym it.1) (_, is_for)
+      | inr (inr it) ↦ (_, q.listed it.0 y it.3)
+    ]
+
+  -- ---- extract
+
+  pub found_listed : (id p : ℕ) (priority : priority-Priority) → Queue [] hs list over
+      → at hs id ≡ Some (record { location = Vec p; priority = priority }) → (x : Item) × (x.id ≡ id) × HasAt list p x
+  found_listed id p priority q is = elim (q.found id (_, is)) [
+      | inl no_more ↦ absurd no_more
+      | inr (x, same, inl (i, at_i)) ↦
+        let at_p : i ≡ p = grind only (q.listed i x at_i, ap (at hs) same, is) in
+        (x, same, subst (λ i. HasAt list i x) at_p at_i)
+      | inr (x, same, inr among) ↦ absurd (grind only (q.overflowed x among, ap (at hs) same, is))
+    ]
+
+  pub found_overflowed : (id : ℕ) (priority : priority-Priority) → Queue [] hs list over
+      → at hs id ≡ Some (record { location = Overflow; priority = priority })
+      → Among (record { id = id; priority = priority }) (keys over)
+  found_overflowed id priority q is = elim (q.found id (_, is)) [
+      | inl no_more ↦ absurd no_more
+      | inr (x, same, inl (i, at_i)) ↦ absurd (grind only (q.listed i x at_i, ap (at hs) same, is))
+      | inr (x, same, inr among) ↦
+        let p_is : x.priority ≡ priority = grind only (q.overflowed x among, ap (at hs) same, is) in
+        subst (λ x. Among x (keys over)) (λ i. record { id = same i; priority = p_is i }) among
+    ]
+
+  -- ---- remove
+
+  -- The first of the overflow goes to the end of the list.
+  pub backfilled : (top : Item) (rest : List (Item × ⊤)) → Queue [] hs list over → keys over ≡ top ∷ keys rest
+      → Queue [] (moved hs top.id (Vec (length list))) (list ++ [ top ]) rest
+  backfilled top rest q is =
+      let (taken, behind, ahead) = off_overflow top rest q is in
+      onto_list top taken (λ no_more. no_more) (Overflow, q.overflowed top (first_among top rest is)) ahead behind
+
+-- ---- What the calls of the library say, in these words
+
+-- What `place_in_vec` asks for.
+abbrev pub Ready : (hs : List (Option Home)) (list : List Item) (over : List (Item × ⊤)) → Item → Type 0
+Ready hs list over x = Queue [ x.id ] hs list over × IsFor hs x × ((y : Item) → Among y (keys over) → Before x y)
+
+pub ready : {hs hs_new : List (Option Home)} {list list_new : List Item} {over over_new : List (Item × ⊤)} {x : Item}
+    → hs_new ≡ hs → list_new ≡ list → over_new ≡ over → Ready hs list over x → Ready hs_new list_new over_new x
+ready {x = x} hs_is list_is over_is q =
+    subst (λ h. Ready h _ _ x) (sym hs_is) (subst (λ l. Ready _ l _ x) (sym list_is) (subst (λ o. Ready _ _ o x) (sym over_is) q))
+
+pub popped : {before after : List Item} {r : Option Item} {top : Item} → YieldsFirst before r after → r ≡ Some top
+    → before ≡ top ∷ after
+popped {before = before} {after = after} yields is = subst (λ r. YieldsFirst before r after) is yields
+
+pub popped_none : {before after : List Item} {r : Option Item} → YieldsFirst before r after → r ≡ None → after ≡ before
+popped_none {before = before} {after = after} yields is =
+    let (one, other) = subst (λ r. YieldsFirst before r after) is yields in grind only (one, other)
+
+pub first_is : {l : List Item} {r : Option (RefValue Item)} {f : RefValue Item} → btree.seen r ≡ get_elem? l 0
+    → r ≡ Some f → Some f.now ≡ get_elem? l 0
+first_is seen is = sym (ap btree.seen is) ∙ seen
+
+pub last_is : {l now : List Item} {r : Option (RefValue Item)} {it : RefValue Item} → now ≡ l
+    → Gets (0 < length now) (λ (it : RefValue Item). HasAt now (length now - 1) it.now) r → r ≡ Some it
+    → HasAt l (length l - 1) it.now
+last_is {now = now} {it = it} same gets is =
+    let has = subst (Gets (0 < length now) (λ (it : RefValue Item). HasAt now (length now - 1) it.now)) is gets in
+    subst (λ l. HasAt l (length l - 1) it.now) same has.1
+
+-- An entry that is seen, and where it says that its item is.
+pub entry_there : (es : List (Option priority-PriorityEntry)) (k : ℕ) (r : Option (RefValue priority-PriorityEntry))
+    (it : RefValue priority-PriorityEntry) (l : priority-Location) → seen r ≡ at es k → r ≡ Some it → it.now.location ≡ l
+    → at (homes es) k ≡ Some (record { location = l; priority = it.now.priority })
+entry_there es k r it l is found l_is =
+    homes_at es k it.now (sym is ∙ ap seen found)
+    ∙ ap (λ l. Some (record { location = l; priority = it.now.priority })) l_is

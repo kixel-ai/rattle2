@@ -5,12 +5,14 @@ from Prim.Native.Nat use suc, zero
 from Rattle.moq_priority.contracts {𝓁} use slab-Entry-read
 from Rattle.moq_priority.crate.given {𝓁} use
     claims-impl-Roll-check-given, claims-impl-Roll-claim-given, claims-impl-Roll-new-given, claims-impl-Roll-release-given,
+    priority-impl-PriorityState-update_indices_from-given,
     slab-Slab-is_parametric-goal
 from Rattle.moq_priority.specs.Claims use add, claimed, less, live_in, one, rest_in, whole
+from Rattle.moq_priority.specs.Queue use counts, homes, renumbered
 from Rattle.moq_priority.specs.Slab use Chain, link, links, occupied
 from Rattle.moq_priority.types use slab-Entry
 from RattleGenerated.Logic.Types.Forms {𝓁} use read_code
-from RattleGenerated.Prelude use List, [], refl, ◌≡◌, ℕ, ◌∷◌
+from RattleGenerated.Prelude use List, [], drop, refl, ℕ, ◌≡◌, ◌≤◌, ◌∷◌
 from RattleOwnership.Ends use Ends
 from RattleOwnership.Model use Model, left_of, number, number_of, pair, right_of, unlisted
 from std.List use map
@@ -45,10 +47,10 @@ slab-Slab-is_parametric a b π read e =
 abbrev pub claims-impl-Roll-new : claims-impl-Roll-new-given
 claims-impl-Roll-new = record { new-ghosts = record { part = whole [] } }
 
-abbrev pub claims-impl-Roll-claim : (ghosts : _) → claims-impl-Roll-claim-given ghosts
-claims-impl-Roll-claim ghosts = record {
-  new-spare-ghosts = record { part = whole [] };
-  split-whole-ghosts = record { parts = λ old. (whole (add (live_in old) (one ghosts.slot)), claimed (one ghosts.slot)) };
+abbrev pub claims-impl-Roll-claim : claims-impl-Roll-claim-given
+claims-impl-Roll-claim = record {
+  new-spare-ghosts = λ _. record { part = whole [] };
+  split-whole-ghosts = λ args. record { parts = λ old. (whole (add (live_in old) (one args.slot)), claimed (one args.slot)) };
 }
 
 abbrev pub claims-impl-Roll-check : claims-impl-Roll-check-given
@@ -59,4 +61,14 @@ claims-impl-Roll-check = record {
 abbrev pub claims-impl-Roll-release : claims-impl-Roll-release-given
 claims-impl-Roll-release = record {
   exchange-ghosts = record { parts = λ both. (whole (less (live_in both) (rest_in both)), claimed []) };
+}
+
+-- What is left to renumber would give what renumbering all of it from the start does.
+abbrev pub priority-impl-PriorityState-update_indices_from : priority-impl-PriorityState-update_indices_from-given
+priority-impl-PriorityState-update_indices_from = record {
+  loop-idx = λ now.
+      (now.args.start ≤ now.idx)
+      × (renumbered (homes now.self.old.entries) (drop now.idx now.args.self.old.vec) now.idx
+          ≡ renumbered (homes now.args.self.old.entries) (drop now.args.start now.args.self.old.vec) now.args.start)
+      × (counts (homes now.self.old.entries) ≡ counts (homes now.args.self.old.entries));
 }

@@ -24,7 +24,7 @@ from RattleGenerated.Prelude use
 from native.List use get_elem?, set
 from std.Path use ap, subst, sym, ◌∙◌
 
-abbrev Item : Type 0
+abbrev pub Item : Type 0
 Item = priority-PriorityItem
 
 order : IsTotalOrder item_cmp

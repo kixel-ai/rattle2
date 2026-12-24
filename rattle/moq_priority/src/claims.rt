@@ -46,8 +46,7 @@ impl Roll {
 
     #[total]
     #[inline(always)]
-    pub fn claim(&mut self) -> Claim
-        ghost slot: { ℕ }
+    pub fn claim(&mut self, slot: usize) -> Claim
         ensures roll { self.new ≡ specs.claims.more self.old (specs.claims.one slot) }
         ensures claim { result ≡ record { name = self.old.name; counts = specs.claims.one slot } }
     {

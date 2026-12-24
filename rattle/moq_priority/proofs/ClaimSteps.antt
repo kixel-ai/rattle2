@@ -26,11 +26,11 @@ claims-impl-Roll-new = record {
   returns = λ known. (as_whole {l = []} known.new.ensures.value).1;
 }
 
-pub claims-impl-Roll-claim {𝓁} : (ghosts : _) → claims-impl-Roll-claim-needs {𝓁} ghosts
-claims-impl-Roll-claim ghosts = record {
+pub claims-impl-Roll-claim {𝓁} : claims-impl-Roll-claim-needs {𝓁}
+claims-impl-Roll-claim = record {
   split-whole-requires-clause-laws = λ _. laws;
   split-whole-requires-clause-fits = λ known.
-      may_claim _ ghosts.slot (moved known.swap.ensures.unnamed-2 known.invariant_of-self.is_whole);
+      may_claim _ known.args.slot (moved known.swap.ensures.unnamed-2 known.invariant_of-self.is_whole);
   invariant_of-result = λ known. record { is_claim = (as_claim (part_of known.split-whole.ensures.right)).0 };
   invariant_of-self = λ known. record { is_whole = (as_whole (part_of known.split-whole.ensures.left)).0 };
   returns-clause-roll = λ known. grind only (

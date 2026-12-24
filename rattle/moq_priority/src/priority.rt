@@ -515,7 +515,7 @@ impl PriorityQueue {
             }
 		{
 			let id = shared.state.insert(priority);
-			let claim = shared.roll.claim();
+			let claim = shared.roll.claim(id);
 			(id, claim, std::mem::take(&mut shared.state.pending))
 		});
 		let handle = PriorityHandle {

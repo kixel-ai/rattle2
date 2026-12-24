@@ -192,7 +192,7 @@ fn drive(mtu: &mut api::Mtu, now: u64, first: u64, most: u16, log: &mut Vec<u64>
 
 /// The searches for an MTU, and how they start again.
 fn search(rest: &mut &[u8], log: &mut Vec<u64>) {
-    let highest = match (small(rest, 5) as u64) {
+    let highest = match small(rest, 5) as u64 {
         0 => 1452,
         1 => 9000,
         2 => 10_000,
@@ -284,7 +284,7 @@ fn flights(rest: &mut &[u8], log: &mut Vec<u64>) {
     let mut path = api::Trail::new(0, 12_000, true, START);
     for _ in 0..5 {
         let last = path.next(2).saturating_sub(1);
-        match (small(rest, 7) as u64) {
+        match small(rest, 7) as u64 {
             0 => path.send(2, START, 1200, 1, log),
             1 => path.send(2, START, 1300, 2, log),
             2 => path.send(2, START, 1200, 0, log),

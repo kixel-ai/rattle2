@@ -1,4 +1,15 @@
 public_impl kuic_recovery::control "Controller" for "Control"
+public_fn kuic_recovery::flow::sending {
+    parameter "u64"
+    parameter "u64"
+    parameter "u64"
+    parameter "bool"
+    result "u64"
+}
+public_fn kuic_recovery::flow::receiving {
+    parameter "u64"
+    result "u64"
+}
 public_impl kuic_recovery::keys "HeaderKey" for "Mask"
 public_impl kuic_recovery::keys "PacketKey" for "Seal"
 public_impl kuic_recovery::keys "OpenKey" for "Seal"

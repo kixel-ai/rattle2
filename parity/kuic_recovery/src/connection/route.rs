@@ -11,6 +11,7 @@ pub(super) trait Route: Sized + 'static {
     type PathState: PathState;
 
     fn id(path: Self::Path) -> Id;
+    #[expect(dead_code, reason = "`kuic` asks for it elsewhere")]
     fn data_path(conn: &Conn<Self>) -> Self::Path;
 }
 

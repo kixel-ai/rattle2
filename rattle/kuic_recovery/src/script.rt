@@ -58,20 +58,6 @@ fn number(rest: &mut &[u8]) -> u64 {
     }
 }
 
-/// Takes a number that may be missing.
-fn maybe(rest: &mut &[u8]) -> Option<u64> {
-    if byte(rest) < 96 { None } else { Some(number(rest)) }
-}
-
-/// Makes so many bytes of one.
-fn spread(seed: u8, len: usize) -> Vec<u8> {
-    let mut out = Vec::new();
-    for at in 0..len {
-        out.push(seed.wrapping_add((at % 256) as u8).wrapping_mul(17));
-    }
-    out
-}
-
 /// Changes bits of a byte, if there is one.
 fn flip(bytes: &mut Vec<u8>, at: usize, bits: u8) {
     if let Some(it) = bytes.get_mut(at) {

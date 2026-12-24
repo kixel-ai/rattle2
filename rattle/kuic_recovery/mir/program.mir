@@ -4921,6 +4921,306 @@ fn kuic_recovery::own::own_cases(_0: t1) -> u64 {
     return _1
 }
 
+fn kuic_recovery::flow::sending(_0: u64, _1: u64, _2: u64, _3: bool) -> u64 {
+    term t0 = u64
+    term t1 = alloc::alloc::Global
+    term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t3 = alloc::vec::Vec<t0, t1, t2>
+    term t4 = kuic_recovery::trail::Trail
+    term t5 = core::option::Option<t0>
+    term t6 = core::slice::RefSlice<t0>
+    term t7 = impl "core::ops::impl-Drop-for-T"<t0>
+    term t8 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t0, t1, t2>
+    term t9 = impl "kuic_recovery::trail::Trail::impl-Drop"
+    term t10 = impl "core::ops::impl-Drop-for-T"<t1>
+    term t11 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t0, t1, t7, t2, t10>
+    let _4: u64
+    let _5: non_null
+    let _6: non_null
+    let _7: t3
+    let _8: t4
+    let _9: u64
+    let _10: u64
+    let _11: u64
+    let _12: bool
+    let _13: u64
+    let _14: u64
+    let _15: u64
+    let _16: u64
+    let _17: non_null
+    let _18: unit
+    let _19: non_null
+    let _20: non_null
+    let _21: u64
+    let _22: u64
+    let _23: u64
+    let _24: unit
+    let _25: non_null
+    let _26: non_null
+    let _27: non_null
+    let _28: unit
+    let _29: t5
+    let _30: u64
+    let _31: bool
+    let _32: bool
+    let _33: u64
+    let _34: non_null
+    let _35: non_null
+    let _36: non_null
+    let _37: unit
+    let _38: non_null
+    let _39: non_null
+    let _40: t5
+    let _41: non_null
+    let _42: unit
+    let _43: non_null
+    let _44: non_null
+    let _45: non_null
+    let _46: unit
+    let _47: t6
+    let _48: non_null
+    let _49: non_null
+    let _50: non_null
+    let _51: non_null
+    let _52: usize
+    let _53: u32
+    let _54: unit
+    let _55: raw_pointer
+    let _56: non_null
+    let _57: non_null
+    with_storage _5: t3 {
+        with_storage _6: t4 {
+            _7 = call "alloc::vec::impl-Vec-T::new"<t0>()
+            store *(_5: t3) = _7
+            _8 = call "kuic_recovery::trail::impl-Trail::new"(8:u64, 1000000000:u64, 0:bool, 1000000000:u64)
+            store *(_6: t4) = _8
+            _9 = 0:u64
+            block {
+                block {
+                    _10 = _9
+                    block {
+                        block {
+                            _11 = _0
+                            block {
+                                loop {
+                                    _12 = lt u64 _10, _11
+                                    cond _12 {
+                                        _13 = _10
+                                        _14 = add.wrapping u64 _10, 1:u64
+                                        _10 = _14
+                                        _16 = call "core::num::unsigned::arithmetic::impl-u64::saturating_mul"(_13, 1000:u64)
+                                        _15 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(1000000000:u64, _16)
+                                        _17 = address_of *(_5: t3)
+                                        _18 = call "alloc::vec::editing::impl-Vec-T-A::clear"<t0, t1, t2, t7>(_17)
+                                        cond _3 {
+                                            _22 = call "core::num::unsigned::arithmetic::impl-u64::saturating_mul"(_13, 1200:u64)
+                                            _23 = shl.strict u64 1:u64, 40:i32
+                                            _21 = call "core::cmp::impl-u64::min"(_22, _23)
+                                            _20 = address_of *(_6: t4)
+                                            _24 = call "kuic_recovery::trail::impl-Trail::stream"(_20, 0:u64, _21, 1200:u64)
+                                        }
+                                        _27 = address_of *(_5: t3)
+                                        _26 = address_of *(_6: t4)
+                                        _28 = call "kuic_recovery::trail::impl-Trail::send"(_26, 2:u8, _15, 1200:u16, 1:u8, _27)
+                                        block {
+                                            block {
+                                                _29 = call "core::num::unsigned::arithmetic::impl-u64::checked_sub"(_13, _1)
+                                                _53 = variant_of _29
+                                                switch _53 {
+                                                    1 => {
+                                                    }
+                                                    otherwise => {
+                                                        exit 0
+                                                    }
+                                                }
+                                                _30 = extract _29.1.0
+                                                block {
+                                                    block {
+                                                        _31 = ne u64 _2, 0:u64
+                                                        cond _31 {
+                                                        } else {
+                                                            exit 0
+                                                        }
+                                                        _33 = rem.strict u64 _13, _2
+                                                        _32 = eq u64 _33, 0:u64
+                                                        cond _32 {
+                                                        } else {
+                                                            exit 0
+                                                        }
+                                                        _36 = address_of *(_5: t3)
+                                                        _35 = address_of *(_6: t4)
+                                                        _37 = call "kuic_recovery::trail::impl-Trail::lose"(_35, 2:u8, _15, _36)
+                                                        exit 1
+                                                    }
+                                                    _40 = construct t5.0()
+                                                    _41 = address_of *(_5: t3)
+                                                    _39 = address_of *(_6: t4)
+                                                    _42 = call "kuic_recovery::trail::impl-Trail::acked"(_39, 2:u8, _30, _40, _41)
+                                                }
+                                                exit 1
+                                            }
+                                        }
+                                    } else {
+                                        exit 1
+                                    }
+                                }
+                            }
+                            exit 1
+                        }
+                    }
+                    exit 1
+                }
+            }
+            _45 = address_of *(_5: t3)
+            _44 = address_of *(_6: t4)
+            _46 = call "kuic_recovery::trail::impl-Trail::note"(_44, 0:u64, _45)
+            _48 = address_of *(_5: t3)
+            _49 = address_of *(_48: t3)
+            _47 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t1, t2>(_49)
+            _4 = call kuic_recovery::script::fold(_47)
+            _50 = address_of *(_6: t4)
+            _54 = call "kuic_recovery::trail::Trail::impl-Drop::drop"(_50)
+            _50 = address_of *(_5: t3)
+            _54 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t1, t7, t2, t10>(_50)
+        }
+    }
+    return _4
+}
+
+fn kuic_recovery::flow::receiving(_0: u64) -> u64 {
+    term t0 = u64
+    term t1 = alloc::alloc::Global
+    term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t3 = alloc::vec::Vec<t0, t1, t2>
+    term t4 = kuic_recovery::numbers::Received
+    term t5 = core::option::Option<t0>
+    term t6 = core::slice::RefSlice<t0>
+    term t7 = impl "core::ops::impl-Drop-for-T"<t0>
+    term t8 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t0, t1, t2>
+    term t9 = impl "kuic_recovery::numbers::Received::impl-Drop"
+    term t10 = impl "core::ops::impl-Drop-for-T"<t1>
+    term t11 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t0, t1, t7, t2, t10>
+    let _1: u64
+    let _2: non_null
+    let _3: non_null
+    let _4: t3
+    let _5: t4
+    let _6: u64
+    let _7: u64
+    let _8: u64
+    let _9: bool
+    let _10: u64
+    let _11: u64
+    let _12: non_null
+    let _13: unit
+    let _14: non_null
+    let _15: non_null
+    let _16: u64
+    let _17: u64
+    let _18: non_null
+    let _19: unit
+    let _20: bool
+    let _21: u64
+    let _22: non_null
+    let _23: non_null
+    let _24: non_null
+    let _25: unit
+    let _26: t5
+    let _27: u64
+    let _28: non_null
+    let _29: unit
+    let _30: non_null
+    let _31: non_null
+    let _32: unit
+    let _33: t6
+    let _34: non_null
+    let _35: non_null
+    let _36: non_null
+    let _37: non_null
+    let _38: usize
+    let _39: u32
+    let _40: unit
+    let _41: raw_pointer
+    let _42: non_null
+    let _43: non_null
+    with_storage _2: t3 {
+        with_storage _3: t4 {
+            _4 = call "alloc::vec::impl-Vec-T::new"<t0>()
+            store *(_2: t3) = _4
+            _5 = call "kuic_recovery::numbers::impl-Received::new"(0:u64, 0:u8)
+            store *(_3: t4) = _5
+            _6 = 0:u64
+            block {
+                block {
+                    _7 = _6
+                    block {
+                        block {
+                            _8 = _0
+                            block {
+                                loop {
+                                    _9 = lt u64 _7, _8
+                                    cond _9 {
+                                        _10 = _7
+                                        _11 = add.wrapping u64 _7, 1:u64
+                                        _7 = _11
+                                        _12 = address_of *(_2: t3)
+                                        _13 = call "alloc::vec::editing::impl-Vec-T-A::clear"<t0, t1, t2, t7>(_12)
+                                        _17 = call "core::num::unsigned::arithmetic::impl-u64::saturating_mul"(_10, 1000:u64)
+                                        _16 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(1000000000:u64, _17)
+                                        _18 = address_of *(_2: t3)
+                                        _15 = address_of *(_3: t4)
+                                        _19 = call "kuic_recovery::numbers::impl-Received::take"(_15, _10, _16, 1:bool, _18)
+                                        _21 = rem.strict u64 _10, 2:u64
+                                        _20 = eq u64 _21, 1:u64
+                                        cond _20 {
+                                            _24 = address_of *(_2: t3)
+                                            _23 = address_of *(_3: t4)
+                                            _25 = call "kuic_recovery::numbers::impl-Received::send"(_23, 20:usize, _24)
+                                        }
+                                        block {
+                                            block {
+                                                _26 = call "core::num::unsigned::arithmetic::impl-u64::checked_sub"(_10, 64:u64)
+                                                _39 = variant_of _26
+                                                switch _39 {
+                                                    1 => {
+                                                    }
+                                                    otherwise => {
+                                                        exit 0
+                                                    }
+                                                }
+                                                _27 = extract _26.1.0
+                                                _28 = address_of *(_3: t4)
+                                                _29 = call "kuic_recovery::numbers::impl-Received::forget"(_28, _27)
+                                                exit 1
+                                            }
+                                        }
+                                    } else {
+                                        exit 1
+                                    }
+                                }
+                            }
+                            exit 1
+                        }
+                    }
+                    exit 1
+                }
+            }
+            _30 = address_of *(_3: t4)
+            _31 = address_of *(_2: t3)
+            _32 = call "kuic_recovery::numbers::impl-Received::note"(_30, 1000000000:u64, _31)
+            _34 = address_of *(_2: t3)
+            _35 = address_of *(_34: t3)
+            _33 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t0, t1, t2>(_35)
+            _1 = call kuic_recovery::script::fold(_33)
+            _36 = address_of *(_3: t4)
+            _40 = call "kuic_recovery::numbers::Received::impl-Drop::drop"(_36)
+            _36 = address_of *(_2: t3)
+            _40 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t0, t1, t7, t2, t10>(_36)
+        }
+    }
+    return _1
+}
+
 impl "alloc::alloc::impl-Allocator-for-Global" {
     trait #1f7efd5383b70dbd
     term t0 = alloc::alloc::Global
@@ -10776,12 +11076,13 @@ fn "kuic_recovery::trail::impl-Trail::new"(_0: u64, _1: u64, _2: bool, _3: u64) 
     term t10 = kuic_resend::retransmits::Retransmits
     term t11 = std::net::ip::IpAddr
     term t12 = core::option::Option<t11>
-    term t13 = kuic_frame::data::StreamMeta
-    term t14 = alloc::alloc::Global
-    term t15 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t16 = alloc::vec::Vec<t13, t14, t15>
-    term t17 = impl "kuic_recovery::numbers::impl-Random-for-Draw"
-    term t18 = impl "kuic_recovery::control::impl-Controller-for-Control"
+    term t13 = core::option::Option<t10>
+    term t14 = kuic_frame::data::StreamMeta
+    term t15 = alloc::alloc::Global
+    term t16 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t17 = alloc::vec::Vec<t14, t15, t16>
+    term t18 = impl "kuic_recovery::numbers::impl-Random-for-Draw"
+    term t19 = impl "kuic_recovery::control::impl-Controller-for-Control"
     let _4: t0
     let _5: t1
     let _6: t2
@@ -10795,8 +11096,8 @@ fn "kuic_recovery::trail::impl-Trail::new"(_0: u64, _1: u64, _2: bool, _3: u64) 
     let _14: t9
     let _15: t10
     let _16: t12
-    let _17: t10
-    let _18: t16
+    let _17: t13
+    let _18: t17
     let _19: t8
     let _20: non_null
     let _21: non_null
@@ -10819,13 +11120,13 @@ fn "kuic_recovery::trail::impl-Trail::new"(_0: u64, _1: u64, _2: bool, _3: u64) 
         _19 = construct t8.0(0:u64)
         store *(_13: t8) = _19
         _12 = address_of *(_13: t8)
-        _11 = call "kuic_numbers::filter::impl-PacketNumberFilter::new"<t8, t17>(_12)
-        _7 = call "kuic_paths::path::impl-Path-C::new"<t3, t18>(_8, _10, _11)
+        _11 = call "kuic_numbers::filter::impl-PacketNumberFilter::new"<t8, t18>(_12)
+        _7 = call "kuic_paths::path::impl-Path-C::new"<t3, t19>(_8, _10, _11)
         _14 = call "kuic_recovery::streams::impl-Toy::new"(_0)
         _15 = call "kuic_resend::retransmits::impl-Retransmits::new"()
         _16 = construct t12.0()
-        _17 = call "kuic_resend::retransmits::impl-Retransmits::new"()
-        _18 = call "alloc::vec::impl-Vec-T::new"<t13>()
+        _17 = construct t13.0()
+        _18 = call "alloc::vec::impl-Vec-T::new"<t14>()
         _4 = construct t0.0(_7, _14, _15, _16, _17, _18)
     }
     return _4
@@ -10876,20 +11177,53 @@ fn "kuic_recovery::trail::impl-Trail::next"(_0: non_null, _1: u8) -> u64 {
 }
 
 fn "kuic_recovery::trail::impl-Trail::carry"(_0: non_null, _1: u8, _2: u64, _3: u64) -> unit {
-    term t0 = kuic_recovery::trail::Trail
-    term t1 = kuic_resend::retransmits::Retransmits
+    term t0 = kuic_resend::retransmits::Retransmits
+    term t1 = core::option::Option<t0>
+    term t2 = kuic_recovery::trail::Trail
+    term t3 = impl "kuic_resend::retransmits::Retransmits::impl-Drop"
+    term t4 = impl "core::option::Option::impl-Drop"<t0, t3>
     let _4: non_null
-    let _5: unit
+    let _5: t1
     let _6: non_null
-    let _7: non_null
-    let _8: usize
-    let _9: u32
+    let _7: t0
+    let _8: t0
+    let _9: non_null
     let _10: unit
-    let _11: raw_pointer
-    let _12: non_null
+    let _11: t1
+    let _12: t0
     let _13: non_null
-    _4 = address_of *(_0: t0).0.4
-    _5 = call kuic_recovery::resend::carry(_4, _1, _2, _3)
+    let _14: non_null
+    let _15: usize
+    let _16: u32
+    let _17: unit
+    let _18: raw_pointer
+    let _19: non_null
+    let _20: non_null
+    with_storage _4: t0 {
+        _6 = address_of *(_0: t2).0.4
+        _5 = call "core::option::impl-Option-T::take"<t0>(_6)
+        _16 = variant_of _5
+        switch _16 {
+            1 => {
+                _7 = extract _5.1.0
+                store *(_4: t0) = _7
+            }
+            0 => {
+                _8 = call "kuic_resend::retransmits::impl-Retransmits::new"()
+                store *(_4: t0) = _8
+            }
+            otherwise => {
+                unreachable
+            }
+        }
+        _9 = address_of *(_4: t0)
+        _10 = call kuic_recovery::resend::carry(_9, _1, _2, _3)
+        _12 = load *(_4: t0)
+        _11 = construct t1.1(_12)
+        _13 = address_of *(_0: t2).0.4
+        _17 = call "core::option::Option::impl-Drop::drop"<t0, t3>(_13)
+        store *(_13: t1) = _11
+    }
     return 0:unit
 }
 
@@ -10941,11 +11275,12 @@ fn "kuic_recovery::trail::impl-Trail::send"(_0: non_null, _1: u8, _2: u64, _3: u
     term t20 = impl "alloc::alloc::impl-Allocator-for-Global"
     term t21 = alloc::vec::Vec<t12, t19, t20>
     term t22 = kuic_resend::retransmits::Retransmits
-    term t23 = kuic_frame::data::StreamMeta
-    term t24 = alloc::vec::Vec<t23, t19, t20>
-    term t25 = core::option::Option<t0>
-    term t26 = impl "kuic_recovery::control::impl-Controller-for-Control"
-    term t27 = impl "kuic_packet::SpaceId::impl-PartialEq"
+    term t23 = core::option::Option<t22>
+    term t24 = kuic_frame::data::StreamMeta
+    term t25 = alloc::vec::Vec<t24, t19, t20>
+    term t26 = core::option::Option<t0>
+    term t27 = impl "kuic_recovery::control::impl-Controller-for-Control"
+    term t28 = impl "kuic_packet::SpaceId::impl-PartialEq"
     let _6: t0
     let _7: non_null
     let _8: non_null
@@ -10980,55 +11315,54 @@ fn "kuic_recovery::trail::impl-Trail::send"(_0: non_null, _1: u8, _2: u64, _3: u
     let _37: non_null
     let _38: unit
     let _39: t4
-    let _40: non_null
+    let _40: t23
     let _41: non_null
     let _42: t22
     let _43: non_null
-    let _44: t22
-    let _45: unit
-    let _46: u64
+    let _44: unit
+    let _45: u64
+    let _46: non_null
     let _47: non_null
     let _48: non_null
-    let _49: non_null
-    let _50: t0
-    let _51: t3
-    let _52: t13
-    let _53: t4
-    let _54: t24
-    let _55: non_null
-    let _56: t24
-    let _57: bool
+    let _49: t0
+    let _50: t3
+    let _51: t13
+    let _52: t4
+    let _53: t25
+    let _54: non_null
+    let _55: t25
+    let _56: bool
+    let _57: u8
     let _58: u8
-    let _59: u8
+    let _59: bool
     let _60: bool
     let _61: bool
-    let _62: bool
+    let _62: u8
     let _63: u8
-    let _64: u8
+    let _64: non_null
     let _65: non_null
-    let _66: non_null
-    let _67: bool
-    let _68: non_null
-    let _69: unit
-    let _70: t1
-    let _71: bool
-    let _72: t7
+    let _66: bool
+    let _67: non_null
+    let _68: unit
+    let _69: t1
+    let _70: bool
+    let _71: t7
+    let _72: non_null
     let _73: non_null
-    let _74: non_null
-    let _75: t1
-    let _76: t25
-    let _77: bool
+    let _74: t1
+    let _75: t26
+    let _76: bool
+    let _77: non_null
     let _78: non_null
     let _79: non_null
     let _80: non_null
     let _81: non_null
-    let _82: non_null
-    let _83: usize
-    let _84: u32
-    let _85: unit
-    let _86: raw_pointer
+    let _82: usize
+    let _83: u32
+    let _84: unit
+    let _85: raw_pointer
+    let _86: non_null
     let _87: non_null
-    let _88: non_null
     with_storage _7: t1 {
         with_storage _13: t4 {
             _6 = call "kio::clock::impl-Instant::from_nanos"(_2)
@@ -11039,8 +11373,8 @@ fn "kuic_recovery::trail::impl-Trail::send"(_0: non_null, _1: u8, _2: u64, _3: u
                     _17 = address_of *(_0: t8).0.0.0.1
                     _18 = load *(_7: t1)
                     _16 = call "kuic_spaces::spaces::impl-Spaces::get_mut"(_17, _18)
-                    _84 = variant_of _16
-                    switch _84 {
+                    _83 = variant_of _16
+                    switch _83 {
                         1 => {
                         }
                         otherwise => {
@@ -11056,8 +11390,8 @@ fn "kuic_recovery::trail::impl-Trail::send"(_0: non_null, _1: u8, _2: u64, _3: u
                 block {
                     _20 = address_of *(_8: t14).0.3
                     _19 = call "kuic_numbers::filter::impl-SentNumbers::take"(_20)
-                    _84 = variant_of _19
-                    switch _84 {
+                    _83 = variant_of _19
+                    switch _83 {
                         1 => {
                         }
                         otherwise => {
@@ -11098,7 +11432,7 @@ fn "kuic_recovery::trail::impl-Trail::send"(_0: non_null, _1: u8, _2: u64, _3: u
             _25 = ne u16 _11, 0:u16
             cond _25 {
                 _30 = address_of *(_0: t8).0.0
-                _29 = call "kuic_paths::path::impl-Path-C::tracked"<t9, t26>(_30)
+                _29 = call "kuic_paths::path::impl-Path-C::tracked"<t9, t27>(_30)
                 _28 = call "kuic_sent::flight::impl-Outstanding::current"(_29)
                 _27 = call "kuic_sent::flight::impl-Flight::bytes"(_28)
                 _31 = cast u16 -> u64 _11
@@ -11113,54 +11447,67 @@ fn "kuic_recovery::trail::impl-Trail::send"(_0: non_null, _1: u8, _2: u64, _3: u
             _38 = call kuic_recovery::sent::note_stamp(_37, _12)
             _39 = call "kuic_resend::retransmits::impl-ThinRetransmits::new"()
             store *(_13: t4) = _39
-            _43 = address_of *(_0: t8).0.4
-            _44 = call "kuic_resend::retransmits::impl-Retransmits::new"()
-            _42 = call core::mem::replace<t22>(_43, _44)
-            _41 = address_of *(_13: t4)
-            _45 = call "kuic_resend::retransmits::impl-ThinRetransmits::set"(_41, _42)
-            _49 = address_of *(_0: t8).0.0
-            _48 = call "kuic_paths::path::impl-Path-C::tracked"<t9, t26>(_49)
-            _47 = call "kuic_sent::flight::impl-Outstanding::current"(_48)
-            _46 = call "kuic_sent::flight::impl-Flight::generation"(_47)
-            _50 = _6
-            _51 = _12
-            _52 = construct t13.0()
-            _53 = load *(_13: t4)
-            _55 = address_of *(_0: t8).0.5
-            _56 = call "alloc::vec::impl-Vec-T::new"<t23>()
-            _54 = call core::mem::replace<t24>(_55, _56)
-            _59 = div.strict u8 _4, 4:u8
-            _58 = rem.strict u8 _59, 2:u8
-            _57 = eq u8 _58, 1:u8
             block {
                 block {
-                    _61 = load *(_0: t8).0.0.0.0.0.3
+                    _41 = address_of *(_0: t8).0.4
+                    _40 = call "core::option::impl-Option-T::take"<t22>(_41)
+                    _83 = variant_of _40
+                    switch _83 {
+                        1 => {
+                        }
+                        otherwise => {
+                            exit 0
+                        }
+                    }
+                    _42 = extract _40.1.0
+                    _43 = address_of *(_13: t4)
+                    _44 = call "kuic_resend::retransmits::impl-ThinRetransmits::set"(_43, _42)
+                    exit 1
+                }
+            }
+            _48 = address_of *(_0: t8).0.0
+            _47 = call "kuic_paths::path::impl-Path-C::tracked"<t9, t27>(_48)
+            _46 = call "kuic_sent::flight::impl-Outstanding::current"(_47)
+            _45 = call "kuic_sent::flight::impl-Flight::generation"(_46)
+            _49 = _6
+            _50 = _12
+            _51 = construct t13.0()
+            _52 = load *(_13: t4)
+            _54 = address_of *(_0: t8).0.5
+            _55 = call "alloc::vec::impl-Vec-T::new"<t24>()
+            _53 = call core::mem::replace<t25>(_54, _55)
+            _58 = div.strict u8 _4, 4:u8
+            _57 = rem.strict u8 _58, 2:u8
+            _56 = eq u8 _57, 1:u8
+            block {
+                block {
+                    _60 = load *(_0: t8).0.0.0.0.0.3
+                    cond _60 {
+                    } else {
+                        exit 0
+                    }
+                    _63 = div.strict u8 _4, 8:u8
+                    _62 = rem.strict u8 _63, 2:u8
+                    _61 = eq u8 _62, 0:u8
                     cond _61 {
                     } else {
                         exit 0
                     }
-                    _64 = div.strict u8 _4, 8:u8
-                    _63 = rem.strict u8 _64, 2:u8
-                    _62 = eq u8 _63, 0:u8
-                    cond _62 {
-                    } else {
-                        exit 0
-                    }
-                    _60 = 1:bool
+                    _59 = 1:bool
                     exit 1
                 }
-                _60 = 0:bool
+                _59 = 0:bool
             }
-            _14 = construct t5.0(_46, _50, _11, _10, _51, _52, _53, _54, _57, _60)
-            _68 = address_of *(_0: t8).0.0
-            _70 = load *(_7: t1)
-            _67 = call "kuic_paths::path::impl-Path-C::sent"<t9, t26>(_68, _70, _9, _14)
-            _66 = address_of *(_5: t21)
-            _69 = call kuic_recovery::log::note_flag(_66, _67)
+            _14 = construct t5.0(_45, _49, _11, _10, _50, _51, _52, _53, _56, _59)
+            _67 = address_of *(_0: t8).0.0
+            _69 = load *(_7: t1)
+            _66 = call "kuic_paths::path::impl-Path-C::sent"<t9, t27>(_67, _69, _9, _14)
+            _65 = address_of *(_5: t21)
+            _68 = call kuic_recovery::log::note_flag(_65, _66)
             block {
                 block {
-                    _71 = ne u16 _11, 0:u16
-                    cond _71 {
+                    _70 = ne u16 _11, 0:u16
+                    cond _70 {
                     } else {
                         exit 0
                     }
@@ -11170,28 +11517,28 @@ fn "kuic_recovery::trail::impl-Trail::send"(_0: non_null, _1: u8, _2: u64, _3: u
                     }
                     block {
                         block {
-                            _73 = address_of *(_0: t8).0.0.0.1
-                            _75 = load *(_7: t1)
-                            _72 = call "kuic_spaces::spaces::impl-Spaces::get_mut"(_73, _75)
-                            _84 = variant_of _72
-                            switch _84 {
+                            _72 = address_of *(_0: t8).0.0.0.1
+                            _74 = load *(_7: t1)
+                            _71 = call "kuic_spaces::spaces::impl-Spaces::get_mut"(_72, _74)
+                            _83 = variant_of _71
+                            switch _83 {
                                 1 => {
                                 }
                                 otherwise => {
                                     exit 0
                                 }
                             }
-                            _74 = extract _72.1.0
-                            _76 = construct t25.1(_6)
-                            store *(_74: t14).0.10 = _76
+                            _73 = extract _71.1.0
+                            _75 = construct t26.1(_6)
+                            store *(_73: t14).0.10 = _75
                             exit 1
                         }
                     }
-                    _78 = address_of *(_7: t1)
-                    _80 = static_pointer "kuic_recovery::trail::impl-Trail::send::promoted-0"
-                    _79 = address_of *(_80: t1)
-                    _77 = call "kuic_packet::SpaceId::impl-PartialEq::eq"(_78, _79)
-                    cond _77 {
+                    _77 = address_of *(_7: t1)
+                    _79 = static_pointer "kuic_recovery::trail::impl-Trail::send::promoted-0"
+                    _78 = address_of *(_79: t1)
+                    _76 = call "kuic_packet::SpaceId::impl-PartialEq::eq"(_77, _78)
+                    cond _76 {
                         store *(_0: t8).0.0.0.7 = 0:bool
                     }
                     exit 1
@@ -13172,16 +13519,18 @@ fn "kuic_recovery::trail::Trail::impl-Drop::drop"(_0: non_null) -> unit {
     term t1 = kuic_recovery::control::Control
     term t2 = kuic_paths::path::Path<t1>
     term t3 = kuic_resend::retransmits::Retransmits
-    term t4 = kuic_frame::data::StreamMeta
-    term t5 = alloc::alloc::Global
-    term t6 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t7 = alloc::vec::Vec<t4, t5, t6>
-    term t8 = impl "core::ops::impl-Drop-for-T"<t1>
-    term t9 = impl "kuic_paths::path::Path::impl-Drop"<t1, t8>
-    term t10 = impl "kuic_resend::retransmits::Retransmits::impl-Drop"
-    term t11 = impl "core::ops::impl-Drop-for-T"<t4>
-    term t12 = impl "core::ops::impl-Drop-for-T"<t5>
-    term t13 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t4, t5, t11, t6, t12>
+    term t4 = core::option::Option<t3>
+    term t5 = kuic_frame::data::StreamMeta
+    term t6 = alloc::alloc::Global
+    term t7 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t8 = alloc::vec::Vec<t5, t6, t7>
+    term t9 = impl "core::ops::impl-Drop-for-T"<t1>
+    term t10 = impl "kuic_paths::path::Path::impl-Drop"<t1, t9>
+    term t11 = impl "kuic_resend::retransmits::Retransmits::impl-Drop"
+    term t12 = impl "core::option::Option::impl-Drop"<t3, t11>
+    term t13 = impl "core::ops::impl-Drop-for-T"<t5>
+    term t14 = impl "core::ops::impl-Drop-for-T"<t6>
+    term t15 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t5, t6, t13, t7, t14>
     let _1: non_null
     let _2: non_null
     let _3: usize
@@ -13191,13 +13540,13 @@ fn "kuic_recovery::trail::Trail::impl-Drop::drop"(_0: non_null) -> unit {
     let _7: non_null
     let _8: non_null
     _1 = address_of *(_0: t0).0.0
-    _5 = call "kuic_paths::path::Path::impl-Drop::drop"<t1, t8>(_1)
+    _5 = call "kuic_paths::path::Path::impl-Drop::drop"<t1, t9>(_1)
     _1 = address_of *(_0: t0).0.2
     _5 = call "kuic_resend::retransmits::Retransmits::impl-Drop::drop"(_1)
     _1 = address_of *(_0: t0).0.4
-    _5 = call "kuic_resend::retransmits::Retransmits::impl-Drop::drop"(_1)
+    _5 = call "core::option::Option::impl-Drop::drop"<t3, t11>(_1)
     _1 = address_of *(_0: t0).0.5
-    _5 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t4, t5, t11, t6, t12>(_1)
+    _5 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t5, t6, t13, t7, t14>(_1)
     return 0:unit
 }
 
@@ -16966,6 +17315,49 @@ fn kuic_recovery::own::stalls(_0: non_null, _1: non_null) -> unit {
         _85 = call "kuic_recovery::duplicates::Probing::impl-Drop::drop"(_81)
     }
     return 0:unit
+}
+
+fn "alloc::vec::editing::impl-Vec-T-A::clear"<t0, t1, t2, t3>(_0: non_null) -> unit {
+    hint inline
+    term t4 = alloc::vec::Vec<t0, t1, t2>
+    let _1: non_null
+    let _2: unit
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _1 = address_of *(_0: t4)
+    _2 = call "alloc::vec::impl-Vec-T-A-2::truncate"<t0, t1, t2, t3>(_1, 0:usize)
+    return 0:unit
+}
+
+fn "core::num::unsigned::arithmetic::impl-u64::checked_sub"(_0: u64, _1: u64) -> t1 {
+    hint inline
+    term t0 = u64
+    term t1 = core::option::Option<t0>
+    let _2: t1
+    let _3: bool
+    let _4: u64
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _3 = lt u64 _0, _1
+    cond _3 {
+        _2 = construct t1.0()
+    } else {
+        _4 = sub.strict u64 _0, _1
+        _2 = construct t1.1(_4)
+    }
+    return _2
 }
 
 fn "alloc::alloc::impl-Allocator-for-Global::allocate"(_0: non_null, _1: usize, _2: usize) -> t2 {
@@ -29585,6 +29977,27 @@ fn kuic_recovery::trail::space(_0: u8) -> t0 {
     return _1
 }
 
+fn "core::option::impl-Option-T::take"<t0>(_0: non_null) -> t1 {
+    hint inline
+    term t1 = core::option::Option<t0>
+    let _1: t1
+    let _2: non_null
+    let _3: non_null
+    let _4: t1
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _4 = construct t1.0()
+    _3 = address_of *(_0: t1)
+    _1 = call core::mem::replace<t1>(_3, _4)
+    return _1
+}
+
 fn kuic_recovery::streams::meta(_0: u64, _1: u64, _2: u64) -> t0 {
     term t0 = kuic_frame::data::StreamMeta
     term t1 = kuic_fields::stream::StreamId
@@ -37257,27 +37670,6 @@ impl "kuic_spaces::lost::Records::impl-Drop" {
     part t0
     method "kuic_spaces::lost::Records::impl-Drop::drop"
     method core::ops::Drop::drops_nothing<t0, t1>
-}
-
-fn "core::option::impl-Option-T::take"<t0>(_0: non_null) -> t1 {
-    hint inline
-    term t1 = core::option::Option<t0>
-    let _1: t1
-    let _2: non_null
-    let _3: non_null
-    let _4: t1
-    let _5: non_null
-    let _6: non_null
-    let _7: usize
-    let _8: u32
-    let _9: unit
-    let _10: raw_pointer
-    let _11: non_null
-    let _12: non_null
-    _4 = construct t1.0()
-    _3 = address_of *(_0: t1)
-    _1 = call core::mem::replace<t1>(_3, _4)
-    return _1
 }
 
 fn "kuic_spaces::lost::impl-Records::new"() -> t0 {
@@ -52183,31 +52575,6 @@ fn "kuic_fields::error::impl-From-UnexpectedEnd-for-Error::from"(_0: t1) -> t0 {
     return _1
 }
 
-fn "core::num::unsigned::arithmetic::impl-u64::checked_sub"(_0: u64, _1: u64) -> t1 {
-    hint inline
-    term t0 = u64
-    term t1 = core::option::Option<t0>
-    let _2: t1
-    let _3: bool
-    let _4: u64
-    let _5: non_null
-    let _6: non_null
-    let _7: usize
-    let _8: u32
-    let _9: unit
-    let _10: raw_pointer
-    let _11: non_null
-    let _12: non_null
-    _3 = lt u64 _0, _1
-    cond _3 {
-        _2 = construct t1.0()
-    } else {
-        _4 = sub.strict u64 _0, _1
-        _2 = construct t1.1(_4)
-    }
-    return _2
-}
-
 fn "kuic_base::coding::impl-Reader-a::remaining"(_0: non_null) -> usize {
     term t0 = kuic_base::coding::Reader
     term t1 = u8
@@ -55467,24 +55834,6 @@ fn kuic_fields::field::take(_0: non_null, _1: u64) -> t3 {
 static "kuic_packet::decode::impl-CidParser-for-FixedLength::parse::string-0": t0 {
     term t0 = [u8; 16]
     initial bytes t0.0 "7061636b657420746f6f20736d616c6c"
-}
-
-fn "alloc::vec::editing::impl-Vec-T-A::clear"<t0, t1, t2, t3>(_0: non_null) -> unit {
-    hint inline
-    term t4 = alloc::vec::Vec<t0, t1, t2>
-    let _1: non_null
-    let _2: unit
-    let _3: non_null
-    let _4: non_null
-    let _5: usize
-    let _6: u32
-    let _7: unit
-    let _8: raw_pointer
-    let _9: non_null
-    let _10: non_null
-    _1 = address_of *(_0: t4)
-    _2 = call "alloc::vec::impl-Vec-T-A-2::truncate"<t0, t1, t2, t3>(_1, 0:usize)
-    return 0:unit
 }
 
 impl "kuic_packet::error::impl-From-UnexpectedEnd-for-PacketError" {
@@ -100149,11 +100498,12 @@ type kuic_recovery::trail::Trail {
     term t3 = kuic_resend::retransmits::Retransmits
     term t4 = std::net::ip::IpAddr
     term t5 = core::option::Option<t4>
-    term t6 = kuic_frame::data::StreamMeta
-    term t7 = alloc::alloc::Global
-    term t8 = impl "alloc::alloc::impl-Allocator-for-Global"
-    term t9 = alloc::vec::Vec<t6, t7, t8>
-    variant(t1, t2, t3, t5, t3, t9)
+    term t6 = core::option::Option<t3>
+    term t7 = kuic_frame::data::StreamMeta
+    term t8 = alloc::alloc::Global
+    term t9 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t10 = alloc::vec::Vec<t7, t8, t9>
+    variant(t1, t2, t3, t5, t6, t10)
 }
 
 type kuic_recovery::duplicates::Probing {

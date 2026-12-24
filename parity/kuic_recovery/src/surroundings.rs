@@ -48,7 +48,7 @@ impl Version {
 
 #[derive(Debug)]
 pub(crate) enum ConfigError {
-    Limits(crate::LimitsError),
+    Limits(#[expect(dead_code, reason = "`kuic` prints it")] crate::LimitsError),
     IdleTimeout,
     MaxAckDelay,
 }

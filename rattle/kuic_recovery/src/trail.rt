@@ -64,8 +64,8 @@ pub struct Trail {
     streams: Toy,
     pending: Retransmits,
     local: Option<IpAddr>,
-    /// What the next packet carries.
-    sent: Retransmits,
+    /// What the next packet carries, if it's more than data.
+    sent: Option<Retransmits>,
     frames: Vec<StreamMeta>,
 }
 
@@ -78,7 +78,7 @@ impl Trail {
             streams: Toy::new(streams),
             pending: Retransmits::new(),
             local: None,
-            sent: Retransmits::new(),
+            sent: None,
             frames: Vec::new(),
         }
     }
@@ -93,7 +93,12 @@ impl Trail {
 
     /// The next packet carries a control frame.
     pub fn carry(&mut self, kind: u8, a: u64, b: u64) {
-        carry(&mut self.sent, kind, a, b);
+        let mut sent = match self.sent.take() {
+            Some(sent) => sent,
+            None => Retransmits::new(),
+        };
+        carry(&mut sent, kind, a, b);
+        self.sent = Some(sent);
     }
 
     /// The next packet carries data of a stream.
@@ -117,7 +122,9 @@ impl Trail {
         }
         note_stamp(log, congestion);
         let mut retransmits = ThinRetransmits::new();
-        retransmits.set(std::mem::replace(&mut self.sent, Retransmits::new()));
+        if let Some(sent) = self.sent.take() {
+            retransmits.set(sent);
+        }
         let packet = SentPacket {
             generation: self.path.tracked().current().generation(),
             time_sent: now,

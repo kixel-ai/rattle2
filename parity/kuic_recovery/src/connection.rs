@@ -1,53 +1,128 @@
 //! The files of `kuic` that only its connection can name, with what they take from the rest of it, and the doors that the scripts use.
 
-#[allow(dead_code, unused_imports, unfulfilled_lint_expectations, reason = "kuic uses all of it")]
+#[allow(
+    dead_code,
+    unused_imports,
+    unfulfilled_lint_expectations,
+    reason = "kuic uses all of it"
+)]
 #[path = "../../../.tmp/kuic/connection/ack_frequency.rs"]
 mod ack_frequency;
-#[allow(dead_code, unused_imports, unfulfilled_lint_expectations, reason = "kuic uses all of it")]
+pub(crate) mod api;
+#[allow(
+    dead_code,
+    unused_imports,
+    unfulfilled_lint_expectations,
+    reason = "kuic uses all of it"
+)]
 #[path = "../../../.tmp/kuic/connection/assembler.rs"]
 mod assembler;
-#[allow(dead_code, unused_imports, unfulfilled_lint_expectations, reason = "kuic uses all of it")]
+#[allow(
+    dead_code,
+    unused_imports,
+    unfulfilled_lint_expectations,
+    reason = "kuic uses all of it"
+)]
 #[path = "../../../.tmp/kuic/connection/bandwidth_probe.rs"]
 mod bandwidth_probe;
-#[allow(dead_code, unused_imports, unfulfilled_lint_expectations, reason = "kuic uses all of it")]
+#[allow(
+    dead_code,
+    unused_imports,
+    unfulfilled_lint_expectations,
+    reason = "kuic uses all of it"
+)]
 #[path = "../../../.tmp/kuic/connection/keep_alive.rs"]
 mod keep_alive;
-#[allow(dead_code, unused_imports, unfulfilled_lint_expectations, reason = "kuic uses all of it")]
+#[allow(
+    dead_code,
+    unused_imports,
+    unfulfilled_lint_expectations,
+    reason = "kuic uses all of it"
+)]
 #[path = "../../../.tmp/kuic/connection/lost_packets.rs"]
 mod lost_packets;
-#[allow(dead_code, unused_imports, unfulfilled_lint_expectations, reason = "kuic uses all of it")]
+#[allow(
+    dead_code,
+    unused_imports,
+    unfulfilled_lint_expectations,
+    reason = "kuic uses all of it"
+)]
 #[path = "../../../.tmp/kuic/connection/mtud.rs"]
 mod mtud;
-#[allow(dead_code, unused_imports, unfulfilled_lint_expectations, reason = "kuic uses all of it")]
+#[allow(
+    dead_code,
+    unused_imports,
+    unfulfilled_lint_expectations,
+    reason = "kuic uses all of it"
+)]
 #[path = "../../../.tmp/kuic/connection/packet_crypto.rs"]
 mod packet_crypto;
-#[allow(dead_code, unused_imports, unfulfilled_lint_expectations, reason = "kuic uses all of it")]
+#[allow(
+    dead_code,
+    unused_imports,
+    unfulfilled_lint_expectations,
+    reason = "kuic uses all of it"
+)]
 #[path = "../../../.tmp/kuic/connection/paths.rs"]
 mod paths;
-#[allow(dead_code, unused_imports, unfulfilled_lint_expectations, reason = "kuic uses all of it")]
+#[allow(
+    dead_code,
+    unused_imports,
+    unfulfilled_lint_expectations,
+    reason = "kuic uses all of it"
+)]
 #[path = "../../../.tmp/kuic/connection/receive_timestamps.rs"]
 mod receive_timestamps;
-#[allow(dead_code, unused_imports, unfulfilled_lint_expectations, reason = "kuic uses all of it")]
+mod route;
+#[allow(
+    dead_code,
+    unused_imports,
+    unfulfilled_lint_expectations,
+    reason = "kuic uses all of it"
+)]
 #[path = "../../../.tmp/kuic/connection/sent_packets.rs"]
 mod sent_packets;
-#[allow(dead_code, unused_imports, unfulfilled_lint_expectations, reason = "kuic uses all of it")]
+#[allow(
+    dead_code,
+    unused_imports,
+    unfulfilled_lint_expectations,
+    reason = "kuic uses all of it"
+)]
 #[path = "../../../.tmp/kuic/connection/slots.rs"]
 mod slots;
-#[allow(dead_code, unused_imports, unfulfilled_lint_expectations, reason = "kuic uses all of it")]
+#[allow(
+    dead_code,
+    unused_imports,
+    unfulfilled_lint_expectations,
+    reason = "kuic uses all of it"
+)]
 #[path = "../../../.tmp/kuic/connection/opened_spaces.rs"]
 mod spaces;
-#[allow(dead_code, unused_imports, unfulfilled_lint_expectations, reason = "kuic uses all of it")]
+#[allow(
+    dead_code,
+    unused_imports,
+    unfulfilled_lint_expectations,
+    reason = "kuic uses all of it"
+)]
 #[path = "../../../.tmp/kuic/connection/state.rs"]
 mod state;
-#[allow(dead_code, unused_imports, unfulfilled_lint_expectations, reason = "kuic uses all of it")]
+#[allow(
+    dead_code,
+    unused_imports,
+    unfulfilled_lint_expectations,
+    reason = "kuic uses all of it"
+)]
 #[path = "../../../.tmp/kuic/connection/stats.rs"]
 mod stats;
-#[allow(dead_code, unused_imports, unfulfilled_lint_expectations, reason = "kuic uses all of it")]
+mod streams;
+#[allow(
+    dead_code,
+    unused_imports,
+    unfulfilled_lint_expectations,
+    reason = "kuic uses all of it"
+)]
 #[path = "../../../.tmp/kuic/connection/timer.rs"]
 mod timer;
-pub(crate) mod api;
-mod route;
-mod streams;
 
 use paths::PathData;
 use route::Route;

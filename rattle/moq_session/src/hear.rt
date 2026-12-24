@@ -816,6 +816,11 @@ impl Session {
                     stream.is_waiting = false;
                     stream.rereads = !stream.is_deaf;
                 }
+                if matches!(stream.role, Role::DatagramsOut(_, _)) {
+                    // One `feed` goes on with all that a datagram woke.
+                    self.wake_datagrams(id);
+                    return;
+                }
             }
             self.streams.touch(id);
         }

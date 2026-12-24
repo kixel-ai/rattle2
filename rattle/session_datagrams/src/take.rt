@@ -1,5 +1,6 @@
 //! The subscriber's half: one subscription of ours to a track of datagrams, which go to a track of this side.
 
+use crate::body::is_time;
 use lite_parts::write::message;
 use moq_lite::{Datagrams as Asked, DatagramsInfo, DatagramsUpdate, Version};
 use session_parts::pipe::{Pen, Pipe};
@@ -97,11 +98,13 @@ impl Taking {
         self.info
     }
 
-    /// Where a datagram goes that comes now. `None` if it has to be dropped: DATAGRAMS_INFO didn't come yet, or it is over.
-    pub fn track(&self) -> Option<Id>
+    /// Where a datagram of this time goes that comes now. `None` if it has to be dropped: DATAGRAMS_INFO didn't come yet, it is
+    /// over, or no datagram of the track has that time.
+    pub fn track(&self, time: u64) -> Option<Id>
         ensures { result ≢ None → specs.Takes self.now }
     {
-        if self.info.is_some() && self.outcome.is_none() { Some(self.track) } else { None }
+        let info = self.info?;
+        if self.outcome.is_none() && is_time(time, info.timescale) { Some(self.track) } else { None }
     }
 
     /// DATAGRAMS_INFO came. False if it did before.

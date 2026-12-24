@@ -22,6 +22,9 @@ const UNAUTHORIZED: u32 = 0x3b;
 /// The largest datagram, with all before its payload.
 const LIMIT: usize = 1200;
 
+/// The last time of a track with units.
+const MAX_TIME: u64 = (1 << 61) - 1;
+
 /// DATAGRAMS_INFO with a priority of 0 and 1,000 units per second.
 const INFO: &[u8] = &[3, 128, 0x83, 0xe8];
 
@@ -273,10 +276,13 @@ fn a_subscriber_gets_what_comes_from_then_on() {
     let said = [&[3, 125][..], &INFO[2..]].concat();
     assert_eq!(peer.said[&stream.serial()], said);
     assert_eq!(peer.sent(), [[0; 0]; 0]);
-    let times = [0, 127, 128, 1 << 14, (1 << 56) - 1, 1 << 56, u64::MAX];
+    let times = [0, 127, 128, 1 << 14, (1 << 56) - 1, 1 << 56, MAX_TIME];
     for time in times {
         peer.put(track, time, b"one");
     }
+    // `moq-net` has no such time, but for a track without units.
+    peer.put(track, MAX_TIME + 1, b"late");
+    peer.put(track, u64::MAX, b"late");
     peer.put(track, 5, b"");
     let mut wanted: Vec<_> = times.iter().map(|it| datagram(300, *it, b"one")).collect();
     wanted.push(datagram(300, 5, b""));
@@ -298,7 +304,7 @@ fn a_subscriber_gets_what_comes_from_then_on() {
 #[test]
 fn only_what_fits_leaves() {
     for most in [100, LIMIT - 1, LIMIT, LIMIT + 1, 65_535, usize::MAX] {
-        for time in [0, 1 << 20, u64::MAX] {
+        for time in [0, 1 << 20, MAX_TIME] {
             let mut peer = Peer::new();
             peer.end.set_datagram_max(most);
             let track = peer.offer("v", 0);
@@ -671,7 +677,7 @@ fn a_track_comes_from_a_peer() {
     assert!(peer.end.datagrams_info(stream) == Some(info));
     assert_eq!(peer.read(reader), (vec![], None));
     // They come in any order, and as often as they do.
-    for time in [9, 3, 3, u64::MAX] {
+    for time in [9, 3, 3, MAX_TIME] {
         peer.end.recv_datagram(&datagram(0, time, b"one"));
         assert_eq!(peer.end.pop_woken(), None);
         peer.drive();
@@ -694,6 +700,21 @@ fn a_track_comes_from_a_peer() {
     assert_eq!(peer.end.held(), 0);
 }
 
+/// The times of a track without units are only names, so it has all of them.
+#[test]
+fn a_track_without_units_has_any_time() {
+    let mut peer = Peer::new();
+    let (stream, _, reader) = peer.subscribe();
+    peer.say(stream, &[2, 128, 0]);
+    peer.end.recv_datagram(&datagram(0, u64::MAX, b"x"));
+    assert_eq!(peer.read(reader).0, [(u64::MAX, b"x".to_vec())]);
+    let track = peer.end.open_datagrams().unwrap();
+    assert!((peer.end).publish_datagrams("a", &named("i"), "v", 0, None, track));
+    peer.ask(&asking(0, "a", "v", 0));
+    peer.put(track, u64::MAX, b"x");
+    assert_eq!(peer.sent(), [datagram(0, u64::MAX, b"x")]);
+}
+
 #[test]
 fn what_nobody_waits_for_is_dropped() {
     let mut peer = Peer::new();
@@ -713,6 +734,8 @@ fn what_nobody_waits_for_is_dropped() {
         &[0x80, 0x80, 0, 0, 1],
         &datagram(1, 0, b"x"),
         &datagram(u64::MAX, 0, b"x"),
+        // Its time is none of the track's.
+        &datagram(0, MAX_TIME + 1, b"x"),
     ] {
         peer.end.recv_datagram(wire);
     }

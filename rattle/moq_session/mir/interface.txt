@@ -1106,8 +1106,8 @@ public_fn "moq_session::edge::impl-Endpoint::open_datagrams" {
 }
 public_fn "moq_session::edge::impl-Endpoint::write_datagram" {
     doc Gives a datagram to those that read its track now, which copies it. `time` is in the units that the track was offered
-    doc with. A peer's subscription drops one that is too large for the transport, or has more than 1,200 bytes with the up to 19
-    doc before its payload.
+    doc with, and below 2^61 if there are any. A peer's subscription drops one that is too late for that, that is too large for the
+    doc transport, or that has more than 1,200 bytes with the up to 19 before its payload.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"

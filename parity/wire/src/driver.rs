@@ -26,6 +26,9 @@ pub enum Outcome {
 
 /// What an endpoint does with datagrams, if it does anything.
 pub trait Feeds {
+    /// Whether the driver asks the transport for datagrams, which costs a lock each time.
+    const TAKES: bool = false;
+
     fn set_datagram_max(&mut self, _most: usize) {}
 
     fn recv_datagram(&mut self, _bytes: &[u8]) {}
@@ -94,6 +97,9 @@ pub struct Driver {
 
 /// Gives the endpoint all datagrams that came.
 fn take_datagrams(session: &memory::Session, waiter: &kio::Waiter, endpoint: &mut Endpoint) {
+    if !<Endpoint as Feeds>::TAKES {
+        return;
+    }
     while let Poll::Ready(Ok(bytes)) = session.poll_recv_datagram(waiter) {
         Feeds::recv_datagram(endpoint, &bytes);
     }

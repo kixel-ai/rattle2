@@ -1127,8 +1127,8 @@ impl Endpoint {
     }
 
     /// Gives a datagram to those that read its track now, which copies it. `time` is in the units that the track was offered
-    /// with. A peer's subscription drops one that is too large for the transport, or has more than 1,200 bytes with the up to 19
-    /// before its payload.
+    /// with, and below 2^61 if there are any. A peer's subscription drops one that is too late for that, that is too large for the
+    /// transport, or that has more than 1,200 bytes with the up to 19 before its payload.
     pub fn write_datagram(&mut self, track: DatagramTrack, time: u64, bytes: &[u8]) -> Written {
         let Some(it) = self.it_mut() else { return Written::Refused };
         match it.datagrams.write(track.id(), time, bytes) {

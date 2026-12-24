@@ -1,11 +1,20 @@
 //! A datagram as the transport has it.
 
 use moq_coding::coding::{Decoder, Encoder, Form};
+use moq_coding::{Timescale, Timestamp};
 use moq_lite::Datagram;
 use session_tracks::wire::VERSION;
 
 /// The most bytes of one, with its head. Neither side takes a larger one, whatever the transport has room for.
 pub const BODY_MAX: usize = 1200;
+
+/// Whether a datagram may have this time. That of a track with units is below 2^61, as in `moq-net`, and any other is only a name.
+pub fn is_time(time: u64, timescale: Option<Timescale>) -> bool {
+    match timescale {
+        Some(it) => Timestamp::new(time, it).is_ok(),
+        None => true,
+    }
+}
 
 /// The last one that was written, whose room the next one gets.
 #[derive(Drop)]

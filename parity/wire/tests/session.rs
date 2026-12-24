@@ -26,6 +26,8 @@ mod port {
 }
 
 impl driver::Feeds for port::Endpoint {
+    const TAKES: bool = true;
+
     fn set_datagram_max(&mut self, most: usize) {
         self.set_datagram_max(most);
     }

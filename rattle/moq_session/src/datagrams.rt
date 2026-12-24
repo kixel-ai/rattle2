@@ -343,7 +343,7 @@ impl Session {
         let it = body::read(bytes)?;
         let id = *self.subscriptions.get(&it.subscribe)?;
         let track = match &self.streams.get(id)?.role {
-            Role::DatagramsIn(taking) => taking.track()?,
+            Role::DatagramsIn(taking) => taking.track(it.timestamp)?,
             _ => return None,
         };
         Some((id, track, it))

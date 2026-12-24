@@ -2,7 +2,7 @@
 //!
 //! It says DATAGRAMS_INFO, gives what is written from then on, and ends with the track.
 
-use crate::body::Body;
+use crate::body::{Body, is_time};
 use lite_parts::talk::Once;
 use moq_lite::DatagramsInfo;
 use session_parts::pipe::Pipe;
@@ -15,7 +15,7 @@ use track_ledger::table::Id;
 pub enum Served {
     /// There is one in the body.
     Datagram,
-    /// The next one was too large, so it is gone. There may be more.
+    /// The next one was too large, or its time was, so it is gone. There may be more.
     Dropped,
     /// None, until something changes.
     Wait,
@@ -175,7 +175,7 @@ impl Serving {
                 self.turn = turn;
                 // The track may have let go of it for its limit.
                 let Some(payload) = all.bytes(reader) else { return Served::Dropped };
-                if body.write(self.id, time, payload, most) { Served::Datagram } else { Served::Dropped }
+                if is_time(time, self.says.timescale) && body.write(self.id, time, payload, most) { Served::Datagram } else { Served::Dropped }
             }
             Got::End => {
                 self.is_ready = false;

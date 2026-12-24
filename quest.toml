@@ -148,6 +148,12 @@ cargo test -p rattle-native
 cargo test --release -p rattle-native
 """
 
+# That a pass of gate.py counts for the right crates, targets and checkouts.
+[tests.passes]
+tier = "gate"
+paths = ["mir2rs/tests/*.py"]
+run = "python3 mir2rs/tests/test_gate.py"
+
 # The generated crates and those that use them, on each target that gate.py lists. It skips each crate that passed before
 # with the same Rust, so what a change reaches here is found crate by crate.
 [tests.crates]

@@ -4,7 +4,7 @@
 //!
 //! moq-hls has one `Rendition` for each track that a playlist goes through. The port has one for all of them.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Deref;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
@@ -105,9 +105,37 @@ const MARKS: [&str; 5] = [
     "DATE-TIME",
 ];
 
+/// What the playlists of a broadcast share.
+pub(crate) struct Names {
+    counts: port::Counts,
+    /// The newest playlist of each name, and whether one before it had a discontinuity since. moq-hls counts that for both, and
+    /// the port for its own.
+    newest: BTreeMap<Vec<u8>, (u64, bool)>,
+}
+
+impl Names {
+    pub(crate) fn new() -> Self {
+        Self {
+            counts: port::Counts::new(),
+            newest: BTreeMap::new(),
+        }
+    }
+
+    pub(crate) fn restart(&mut self) {
+        self.counts.restart();
+    }
+
+    pub(crate) fn forget(&mut self) {
+        self.counts.forget();
+    }
+}
+
 /// The port of one playlist, whatever tracks it goes through.
 struct Chain {
+    id: u64,
     port: port::Rendition,
+    /// How many discontinuities it had.
+    count: u64,
     /// Which of its renditions is read, and which is the newest. Each has the number of its source.
     reading: u64,
     newest: u64,
@@ -117,10 +145,12 @@ struct Chain {
     tag: Arc<str>,
     /// The newest left the catalog, and the port hasn't heard of it, as another may replace it at once.
     is_retired: bool,
+    /// The catalog failed, so no playlist lists what moq-hls still reads.
+    is_over: bool,
     /// Why the port no longer goes along.
     apart: Option<&'static str>,
     name: Vec<u8>,
-    counts: Arc<Mutex<port::Counts>>,
+    names: Arc<Mutex<Names>>,
     agreed: u64,
     marks: BTreeSet<&'static str>,
 }
@@ -131,7 +161,25 @@ impl Chain {
         if !self.port.is_waiting() {
             self.reading = self.newest;
         }
-        lock(&self.counts).reach(&self.name, self.port.discontinuity());
+        let count = self.port.discontinuity();
+        let mut names = lock(&self.names);
+        names.counts.reach(&self.name, count);
+        if let Some((newest, is_changed)) = names.newest.get_mut(&self.name) {
+            if *newest != self.id {
+                *is_changed |= count > self.count;
+            } else if *is_changed {
+                self.apart
+                    .get_or_insert("one before it had a discontinuity");
+            }
+        }
+        self.count = count;
+    }
+
+    fn restart(&mut self, generation: Option<port::Token>) {
+        self.port.restart(generation);
+        // That one is in all.
+        self.count = self.port.discontinuity();
+        self.go_on();
     }
 
     /// The newest left the catalog, and none replaced it.
@@ -152,8 +200,8 @@ impl Chain {
 
 impl Drop for Chain {
     fn drop(&mut self) {
-        if let Ok(mut counts) = self.counts.lock() {
-            counts.leave(&self.name);
+        if let Ok(mut names) = self.names.lock() {
+            names.counts.leave(&self.name);
         }
         note("playlist", self.agreed, self.apart.unwrap_or("to the end"));
         for mark in &self.marks {
@@ -259,14 +307,12 @@ impl Follow {
             *lock(&rendition.twin.end) = Some(end);
         }
         let turn = place.turn();
-        if turn > it.reading {
+        // moq-hls also reads on what no playlist lists after a restart.
+        if !it.is_over && turn >= it.reading {
             same("the track that is read", &turn, &it.reading);
-        }
-        if turn == it.reading {
             step(&mut it.port, calls, read, size);
             it.go_on();
         }
-        // moq-hls reads on what no playlist lists after a restart.
         drop(guard);
         rendition.port_reset();
         // As `poll_retired` says. Then it ends, before anything else happens.
@@ -289,24 +335,32 @@ impl Rendition {
     /// Its place beside the port, which it gets here if nothing had it join.
     fn place(self: &Arc<Self>) -> &Place {
         self.twin.place.get_or_init(|| {
-            let counts = self.fanout.counts.clone();
+            static IDS: AtomicU64 = AtomicU64::new(1);
+            let id = IDS.fetch_add(1, Ordering::Relaxed);
+            let names = self.fanout.names.clone();
             let name = format!("{}/{}", self.kind.as_str(), self.name).into_bytes();
-            let count = lock(&counts).join(name.clone());
+            let mut all = lock(&names);
+            let count = all.counts.join(name.clone());
+            all.newest.insert(name.clone(), (id, false));
+            drop(all);
             let source = self.port_source(0, &self.tag);
             let mut port = port::Rendition::new(source, self.fanout.window.as_nanos(), count);
             port.raise_target_duration(self.target_duration);
             port.label(self.generation().as_deref().map(token));
             Place {
                 chain: Arc::new(Mutex::new(Chain {
+                    id,
                     port,
+                    count,
                     reading: 0,
                     newest: 0,
                     rendition: Arc::downgrade(self),
                     tag: self.tag.clone(),
                     is_retired: false,
+                    is_over: false,
                     apart: None,
                     name,
-                    counts,
+                    names,
                     agreed: 0,
                     marks: BTreeSet::new(),
                 })),
@@ -403,8 +457,7 @@ impl Rendition {
         let generation = self.generation();
         if let Some(mut chain) = self.port_as_newest() {
             chain.retire();
-            chain.port.restart(generation.as_deref().map(token));
-            chain.go_on();
+            chain.restart(generation.as_deref().map(token));
         }
     }
 
@@ -440,9 +493,11 @@ impl Rendition {
 
     pub(super) fn port_failed(&self, err: &crate::Error) {
         if let crate::Error::CatalogFailed { .. } = err {
-            // All renditions fail, and then they are compared.
-            if let Some(mut chain) = self.port_as_newest() {
+            // All renditions fail, in any order, and then they are compared.
+            if let Some(place) = self.twin.place.get() {
+                let mut chain = lock(&place.chain);
                 chain.port.fail_all();
+                chain.is_over = true;
             }
         } else {
             self.port_done(port::Rendition::fail);
@@ -479,7 +534,7 @@ impl Rendition {
         };
         let mut chain = lock(&place.chain);
         if place.turn() == chain.reading && !chain.port.is_finished() {
-            chain.apart.get_or_insert("its track may not be read");
+            chain.apart.get_or_insert("it closed without an end");
         }
     }
 
@@ -532,6 +587,9 @@ impl Rendition {
         if self.is_cleared() {
             return self.apart("a test took its rows");
         }
+        // The port lets go at once of an older track that has no row left, and moq-hls as it writes a playlist, which it doesn't for
+        // a track that failed.
+        self.inherited(&self.live.window().segments);
         let run = self.run();
         let init = run.init.as_ref().map_or(INIT, |it| &it.hash);
         let real = self

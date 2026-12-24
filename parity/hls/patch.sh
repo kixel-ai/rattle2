@@ -49,16 +49,16 @@ lockstep() {
 	replace $rendition $'\t\trendition.media.handle.lock().expect("media lock poisoned").capture = Capture::Idle;\n' $'\t\t#[cfg(test)]\n\t\trendition.apart("nothing read it for a while");\n\t\trendition.media.handle.lock().expect("media lock poisoned").capture = Capture::Idle;\n'
 	replace $rendition $'\t\tOk(Some((super::render_media(&snapshot, &init, query), sources)))' $'\t\tlet text = super::render_media(&snapshot, &init, query);\n\t\t#[cfg(test)]\n\t\tif low_latency.is_none() {\n\t\t\tself.same_playlist(query, &text);\n\t\t}\n\t\tOk(Some((text, sources)))'
 	replace $rendition $'\t\tlet (framerate, sample_rate, channel_count) = match &self.config {\n' $'\t\t#[cfg(test)]\n\t\tself.same_timeline(&segments, depth);\n\t\tlet (framerate, sample_rate, channel_count) = match &self.config {\n'
-	printf '\n#[cfg(test)]\n#[path = "../%s/lockstep/twin.rs"]\nmod twin;\n' "$up" >>"$hls/$rendition"
+	printf '\n#[cfg(test)]\n#[path = "../%s/lockstep/twin.rs"]\npub(super) mod twin;\n' "$up" >>"$hls/$rendition"
 	local renditions=src/export/renditions.rs
 	local same=$'\t\t#[cfg(test)]\n\t\tfor rendition in &live {\n\t\t\trendition.port_same();\n\t\t}\n'
-	replace $renditions $'pub(crate) struct Fanout {\n' $'pub(crate) struct Fanout {\n\t#[cfg(test)]\n\tpub(super) counts: Arc<std::sync::Mutex<port::Counts>>,\n'
-	replace $renditions $'\t\t\tfanout: Arc::new(Fanout {\n' $'\t\t\tfanout: Arc::new(Fanout {\n\t\t\t\t#[cfg(test)]\n\t\t\t\tcounts: Arc::new(std::sync::Mutex::new(port::Counts::new())),\n'
-	replace $renditions $'\t\t\tfeed.discontinuities.restart();\n' $'\t\t\tfeed.discontinuities.restart();\n\t\t\t#[cfg(test)]\n\t\t\tself.counts.lock().expect("counts lock poisoned").restart();\n'
+	replace $renditions $'pub(crate) struct Fanout {\n' $'pub(crate) struct Fanout {\n\t#[cfg(test)]\n\tpub(super) names: Arc<std::sync::Mutex<super::rendition::twin::Names>>,\n'
+	replace $renditions $'\t\t\tfanout: Arc::new(Fanout {\n' $'\t\t\tfanout: Arc::new(Fanout {\n\t\t\t\t#[cfg(test)]\n\t\t\t\tnames: Arc::new(std::sync::Mutex::new(super::rendition::twin::Names::new())),\n'
+	replace $renditions $'\t\t\tfeed.discontinuities.restart();\n' $'\t\t\tfeed.discontinuities.restart();\n\t\t\t#[cfg(test)]\n\t\t\tself.names.lock().expect("names lock poisoned").restart();\n'
 	replace $renditions $'\t\t\t\trendition.label_run(generation.clone());\n\t\t\t}\n\t\t}\n\t\tdrop(feed);\n' $'\t\t\t\trendition.label_run(generation.clone());\n\t\t\t}\n\t\t}\n\t\tdrop(feed);\n'"$same"
 	replace $renditions $'\t\t\trendition.cut();\n\t\t}\n\t\tdrop(feed);\n' $'\t\t\trendition.cut();\n\t\t}\n\t\tdrop(feed);\n'"$same"
 	replace $renditions $'\t\t\trendition.close();\n\t\t}\n\t\tdrop(feed);\n' $'\t\t\trendition.close();\n\t\t}\n\t\tdrop(feed);\n'"$same"
-	replace $renditions $'\t\tif !failed && !self.fanout.lazy {\n' $'\t\t#[cfg(test)]\n\t\t{\n\t\t\tadded.iter().for_each(Rendition::port_joined);\n\t\t\tself.fanout.counts.lock().expect("counts lock poisoned").forget();\n\t\t}\n\t\tif !failed && !self.fanout.lazy {\n'
+	replace $renditions $'\t\tif !failed && !self.fanout.lazy {\n' $'\t\t#[cfg(test)]\n\t\t{\n\t\t\tadded.iter().for_each(Rendition::port_joined);\n\t\t\tself.fanout.names.lock().expect("names lock poisoned").forget();\n\t\t}\n\t\tif !failed && !self.fanout.lazy {\n'
 	for it in 'master render_live' 'master rendition_uri' 'mpd render_manifest'; do
 		read -r file name <<<"$it"
 		replace "src/export/$file.rs" "pub(crate) fn $name(" "pub(crate) fn ${name}_alone("

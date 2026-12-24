@@ -274,7 +274,7 @@ So port them, in this order. "Lines" are `moq-net`'s, of code, at `e0c7a57f`, wi
 | `lite`: tokens, probes, bandwidth, GOAWAY, and who may open what | 2,497 | [`session_control`](/rattle/session_control) | | [Done](/README.md#sessions) |
 | `lite`: announcements that go out | 1,544 | 1 | [`kixel_node`](/rattle/kixel_node) | [Yes](https://github.com/kixel-ai/rattle2/issues/107) |
 | `lite`: announcements that come in, and what tracks a peer has | 2,632 | 2 | [`kixel_node`](/rattle/kixel_node) | [Yes](https://github.com/kixel-ai/rattle2/issues/107) |
-| `lite`: subscriptions with any ranges that change, in both directions | 5,947 | 3 | the engine | After [the rest of it](/quest/m11/moq-track-session-api.md) |
+| `lite`: subscriptions with any ranges that change, in both directions | 5,947 | 3 | the engine | After [the rest of it](/quest/m11/moq-track-session-api.md) and [the newest group first](https://github.com/kixel-ai/rattle2/issues/206) |
 | `lite`: groups with timestamps and compression | 1,536 | 1 | the engine, [`moq_data`](/rattle/moq_data) | After [the rest of it](/quest/m11/moq-track-session-api.md) |
 | `lite`: fetches, fills and what a track says of itself | 2,107 | 1 to 2 | the engine | After [the rest of it](/quest/m11/moq-track-session-api.md) |
 | `lite`: datagrams | 793 | 1 | [`track_datagrams`](/rattle/track_datagrams) | Yes |

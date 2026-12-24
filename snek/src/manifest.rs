@@ -91,7 +91,7 @@ pub struct Upstream {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Entry {
-    /// The crates that it uses, by their folders in rattle/.
+    /// The crates that it uses, by their folders in rattle/. It can also use all that those use.
     #[serde(default)]
     pub deps: Vec<String>,
     /// What Rust is made of its MIR, if any is.
@@ -342,7 +342,8 @@ impl Manifest {
             let is_open = open.iter().any(|it| it == folder);
             open.push(folder.to_owned());
             if is_open {
-                return Err(Error::Cycle(open.clone()));
+                let cycle = open.iter().skip_while(|it| *it != folder);
+                return Err(Error::Cycle(cycle.cloned().collect()));
             }
             for dep in all.get(folder).into_iter().flat_map(|it| &it.deps) {
                 if !all.contains_key(dep) {

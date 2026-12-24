@@ -45,8 +45,8 @@ pub fn build() -> ExitCode {
         for input in ["snek.toml", HASH, INTERFACE] {
             println!("cargo::rerun-if-changed={}", folder.join(input).display());
         }
+        // The MIR isn't one of them: its hash is in `HASH`, and `snek` gives it a new time whenever it is used.
         println!("cargo::rerun-if-env-changed=XDG_CACHE_HOME");
-        println!("cargo::rerun-if-changed={}", stored(&folder)?.0.display());
         // The crate's own level, not that of its build script.
         let goal = match variable("OPT_LEVEL")?.to_str() {
             Some("s" | "z") => Goal::Size,

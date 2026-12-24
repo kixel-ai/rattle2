@@ -539,7 +539,9 @@ impl Host {
             failures: Vec::new(),
             notes: Vec::new(),
             wrote: Vec::new(),
+            deleted: Vec::new(),
             differs: Vec::new(),
+            outdated: BTreeSet::new(),
         };
         for (id, step) in plan.steps() {
             let text = printed.texts.get(&id).cloned().unwrap_or_default();
@@ -735,18 +737,37 @@ impl Host {
             .map(|(name, text)| (name.clone(), snek::Digest::of(text.as_bytes())));
         let hashes = mir::hash_file(program.context("print.sh gave no MIR")?, &hashes.collect());
         beside.push((mir::HASH_FILE.to_owned(), hashes));
+        let place = self.repo.root.join(&folder).join("mir");
+        let mut differs = Vec::new();
+        // Such as the answers of a function that has another name now.
+        let others = mir::files(&place)?.into_iter();
+        for name in others.filter(|it| beside.iter().all(|new| new.0 != *it)) {
+            let shown = format!("{folder}/mir/{name}");
+            if answers == Answers::Check {
+                differs.push(shown);
+            } else {
+                fs::remove_file(place.join(name))
+                    .with_context(|| format!("can't delete {shown}"))?;
+                outcome.deleted.push(shown);
+            }
+        }
         for (name, text) in beside {
-            let path = self.repo.root.join(&folder).join("mir").join(&name);
+            let path = place.join(&name);
             if fs::read(&path).ok().as_deref() == Some(text.as_bytes()) {
                 continue;
             }
             let shown = format!("{folder}/mir/{name}");
             if answers == Answers::Check {
-                outcome.differs.push(shown);
+                differs.push(shown);
             } else {
                 repo::write(&path, text.as_bytes())?;
                 outcome.wrote.push(shown);
             }
+        }
+        if !differs.is_empty() {
+            let name = self.manifest.program_in(&before.folder);
+            outcome.outdated.extend(name.map(str::to_owned));
+            outcome.differs.extend(differs);
         }
         Ok(())
     }
@@ -793,6 +814,16 @@ fn fetch(words: &[String]) -> Result<()> {
     let manifest = repo.manifest()?;
     let folders = programs(&manifest, words)?;
     let (mut sources, mut stale) = (repo.sources()?, Vec::new());
+    for package in folders.iter().filter_map(|it| manifest.program_in(it)) {
+        // Cargo would ignore these, or take them for the shared ones.
+        for old in ["build.rs", "mir2rs.toml", "src/lib.rs"] {
+            let old = format!("generated/{package}/{old}");
+            ensure!(
+                !repo.root.join(&old).exists(),
+                "delete {old}, which an older branch left: generated/build.rs and generated/lib.rs are for all packages, and a snek.toml has the rest"
+            );
+        }
+    }
     for folder in &folders {
         let path = repo
             .root

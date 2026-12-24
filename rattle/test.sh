@@ -31,7 +31,7 @@ for crate in test_double test_program test_shipped; do
 done
 touch rattle/test_double/snek.toml
 echo 'deps = ["test_double"]' >rattle/test_program/snek.toml
-printf '%s\n' 'deps = ["test_double"]' '[rs]' 'exports = ["test_shipped::main"]' >rattle/test_shipped/snek.toml
+printf '%s\n' 'deps = ["test_double"]' '[rs]' 'package = "shipped"' 'exports = ["test_shipped::main"]' >rattle/test_shipped/snek.toml
 cat >rattle/test_double/src/lib.rt <<'RATTLE'
 #[total]
 pub fn double(x: u32) -> u64
@@ -49,7 +49,7 @@ fn main() -> u8
     double(3) as u8
 }
 RATTLE
-# One that we would translate, which has to end well.
+# One that we would translate, to a package of another name, and which has to end well.
 cat >rattle/test_shipped/src/main.rt <<'RATTLE'
 use test_double::double;
 
@@ -135,9 +135,9 @@ says 'wrote rattle/test_shipped/mir/program.sha256'
 silent 'DIFFERS'
 if "$snek" upload --check >"$work/log" 2>&1; then fail "a release has what nobody uploaded"; fi
 # shellcheck disable=SC2016 # They quote a command.
-says '`just upload test_shipped` uploads it'
+says '`just upload shipped` uploads it'
 "$snek" upload >"$work/log" 2>&1 || fail "an upload"
-says 'uploaded the MIR of test_shipped'
+says 'uploaded the MIR of shipped'
 "$snek" upload --check >"$work/log" 2>&1 || fail "a release lacks what was uploaded"
 "$snek" mir test_shipped >"$work/program.mir"
 
@@ -146,7 +146,7 @@ elsewhere() { XDG_CACHE_HOME=$work/elsewhere "$snek" "$@" >"$work/log" 2>&1; }
 mkdir "$work/elsewhere"
 ln -s "$work/cache/rattle2" "$work/elsewhere/rattle2"
 elsewhere fetch || fail "a fetch"
-says 'fetched the MIR of test_shipped, which proves nothing here'
+says 'fetched the MIR of shipped, which proves nothing here'
 elsewhere mir test_shipped || fail "it isn't there"
 cmp "$work/log" "$work/program.mir" || fail "it fetched other bytes"
 cp -r . "$work/clone"
@@ -166,6 +166,13 @@ if elsewhere fetch; then fail "a fetch found what isn't there"; fi
 says 'no release of'
 mv "$work/asset" "$asset"
 
+# What a branch from before `snek.toml` brings.
+mkdir -p generated/shipped
+touch generated/shipped/mir2rs.toml
+if elsewhere fetch; then fail "a fetch took a package with an old config"; fi
+says 'delete generated/shipped/mir2rs.toml'
+rm -r generated
+
 # A hash that no proof gave, and an edit that nobody proved.
 beside=rattle/test_shipped/mir
 cp -r "$beside" "$work/beside"
@@ -173,7 +180,7 @@ sha256sum </dev/null | sed 's/-$/program.mir/' >"$beside/program.sha256"
 if "$snek" prove --check >"$work/log" 2>&1; then fail "--check passed a wrong hash"; fi
 says 'DIFFERS rattle/test_shipped/mir/program.sha256'
 # shellcheck disable=SC2016 # They quote a command.
-says '`just mir test_shipped` writes'
+says '`just mir shipped` writes'
 if elsewhere fetch; then fail "a fetch found a wrong hash"; fi
 rm -r "$beside" && cp -r "$work/beside" "$beside"
 # A merge can leave the interface of one proof beside the sources of another.
@@ -185,9 +192,24 @@ says "aren't those that one proof wrote"
 if "$snek" rs emit test_shipped --out "$work/emitted" >"$work/log" 2>&1; then fail "the interface of another proof was translated"; fi
 says "didn't come with this MIR"
 rm -r "$beside" && cp -r "$work/beside" "$beside"
+# Nor is a function that isn't there exported.
+cp rattle/test_shipped/snek.toml "$work/snek.toml"
+sed -i 's/::main/::no_such/' rattle/test_shipped/snek.toml
+if "$snek" prove --check >"$work/log" 2>&1; then fail "--check passed an export of nothing"; fi
+says 'rattle/test_shipped/snek.toml names the functions that it prints and runs'
+cp "$work/snek.toml" rattle/test_shipped/snek.toml
+# The answers of a function that the interpreter doesn't run any more.
+echo 00 >"$beside/old.txt"
+if "$snek" prove --check >"$work/log" 2>&1; then fail "--check passed a file that no proof writes"; fi
+says 'DIFFERS rattle/test_shipped/mir/old.txt'
+if elsewhere fetch; then fail "a fetch took a file that no proof writes"; fi
+says 'as a merge can leave them: old.txt.'
+"$snek" prove --write >"$work/log" 2>&1 || fail "--write with an old file there"
+says 'deleted rattle/test_shipped/mir/old.txt'
+diff -r "$beside" "$work/beside" >&2 || fail "--write left another file"
 sed -i '1i // An edit.' "$double"
 if elsewhere fetch; then fail "a fetch took the MIR of other sources"; fi
-says 'the MIR that Git has of test_shipped is of other sources than these'
+says 'the MIR that Git has of shipped is of other sources than these'
 if "$snek" upload >"$work/log" 2>&1; then fail "an upload of other sources"; fi
 if "$snek" prove --check >"$work/log" 2>&1; then fail "--check passed other sources"; fi
 says 'DIFFERS rattle/test_shipped/mir/sources.sha256'

@@ -6,7 +6,7 @@
 # prints what is left. That may still not compile, and none of it is proven until `just prove` passes.
 #
 # Each --dep is the folder of a crate of native Rattle that FROM uses, such as an earlier TO, after those that it uses
-# itself. They are proven with TO, and stay as they are.
+# itself. They are proven with TO, and stay as they are. If TO is in rattle/, its new `snek.toml` names them.
 set -euo pipefail
 
 from=$(realpath -e "$1")
@@ -23,6 +23,15 @@ while [ $# -gt 0 ]; do
 done
 cd "$(dirname "$0")/.."
 
+ours=$(realpath rattle)/
+names=()
+if [[ $to = "$ours"* ]]; then
+	for dep in "${deps[@]}"; do
+		if [[ $dep != "$ours"* ]]; then echo "error: $dep isn't in rattle/, as $to is" >&2 && exit 1; fi
+		names+=("${dep#"$ours"}")
+	done
+fi
+
 cargo build -q -p migrate
 migrate() { cargo run -q -p migrate -- "$@"; }
 work=$(mktemp -d)
@@ -34,6 +43,15 @@ migrate drops "$to" || [ $? = 3 ]
 mkdir -p "$to/proofs"
 if [ ! -e "$to/proofs/Lib.antt" ]; then
 	echo 'pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic' >"$to/proofs/Lib.antt"
+fi
+
+# `snek` refuses proofs in rattle/ without it.
+if [[ $to = "$ours"* ]] && [ ! -e "$to/snek.toml" ]; then
+	{
+		echo 'deps = ['
+		for name in "${names[@]}"; do echo "  \"$name\","; done
+		echo ']'
+	} >"$to/snek.toml"
 fi
 
 # Rattle prints only its first errors, and a bound may need another one where it is used. Each turn adds a bound or makes

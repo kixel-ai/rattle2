@@ -124,6 +124,9 @@ fn an_upload_that_was_cut_off_counts_as_none() {
         "{refused}"
     );
     assert!(releases.check(&named).is_err());
+    // Nor does the next one take what that left for whole.
+    let refused = format!("{:#}", releases.upload(&named, &first).unwrap_err());
+    assert!(refused.contains("delete it there"), "{refused}");
 }
 
 #[test]

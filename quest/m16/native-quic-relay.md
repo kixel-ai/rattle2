@@ -16,7 +16,7 @@ This is an experimental benchmark binary; adopting it as a shipping backend outs
   - Adopt [linear packet sealing keys](/quest/m16/linear-packet-keys.md) if landed.
 - **Verify & measure:**
   - Interoperate end-to-end with a stock `moq` client publishing and subscribing over QUIC/WebTransport.
-  - Measure instructions per frame and throughput on `moq`'s `chat` benchmark against `moq-relay` (~150k instructions/frame today) and against the same cores compiled via `mir2rs` + `rustc`, with native PGO/LTO findings from [m15](/quest/m15/prover-dialect-and-pgo.md).
+  - Measure instructions per frame and throughput on `moq`'s `chat` benchmark against `moq-relay` (~150k instructions/frame today) and against the same cores compiled via `mir2rs` + `rustc`, with native PGO/LTO findings from [the guide](/rattle/GUIDE.md#native-builds).
   - State clearly what is proven (MIR + syscall allowlist modulo foreign axioms) and what is only tested (foreign `rustls`/`rind`/UDP axioms, interop, performance).
 
 ## Required

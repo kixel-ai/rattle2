@@ -9,18 +9,21 @@ public_type flate::Encoder {
 public_fn "flate::impl-Encoder::new" {
     doc For a new group.
     on "Encoder" "flate::Encoder"
+    total
     result "Encoder" "flate::Encoder"
     clause "ensures"
 }
 public_fn "flate::impl-Encoder::reset" {
     doc Starts another group in the same memory.
     on "Encoder" "flate::Encoder"
+    total
     receiver "&mut self" "flate::Encoder"
     clause "ensures"
 }
 public_fn "flate::impl-Encoder::frame" {
     doc Writes the next frame. An empty one stays empty.
     on "Encoder" "flate::Encoder"
+    total
     receiver "&mut self" "flate::Encoder"
     parameter frame "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"
@@ -30,6 +33,7 @@ public_fn "flate::impl-Encoder::frame" {
 public_fn "flate::impl-Encoder::held" {
     doc How many bytes it keeps of what the group had, which are 64 KiB at most.
     on "Encoder" "flate::Encoder"
+    total
     receiver "&self" "flate::Encoder"
     result "usize"
     clause "ensures"
@@ -64,12 +68,14 @@ public_type flate::Decoder {
 public_fn "flate::impl-Decoder::new" {
     doc For a new group.
     on "Decoder" "flate::Decoder"
+    total
     result "Decoder" "flate::Decoder"
     clause "ensures"
 }
 public_fn "flate::impl-Decoder::reset" {
     doc Starts another group in the same memory.
     on "Decoder" "flate::Decoder"
+    total
     receiver "&mut self" "flate::Decoder"
     clause "ensures"
 }
@@ -78,6 +84,7 @@ public_fn "flate::impl-Decoder::frame" {
     doc
     doc A size that no frame this long can have is refused before anything is allocated for it.
     on "Decoder" "flate::Decoder"
+    total
     receiver "&mut self" "flate::Decoder"
     parameter sent "&[u8]"
     parameter size "usize"
@@ -87,6 +94,7 @@ public_fn "flate::impl-Decoder::frame" {
 public_fn "flate::impl-Decoder::held" {
     doc How many bytes it keeps of what the group had, which are 65,858 at most.
     on "Decoder" "flate::Decoder"
+    total
     receiver "&self" "flate::Decoder"
     result "usize"
     clause "ensures"

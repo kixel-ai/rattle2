@@ -2,9 +2,11 @@
 
 ## Goal
 
-`snek js CRATE --out FOLDER` translates `spike`, `boundary`, `varint`, `kuic_base` and `comb` to strict TypeScript. It gives what Rattle's interpreter gives, and we know how fast and how large that is beside WebAssembly and handwritten JavaScript.
+`snek js CRATE --out FOLDER` translates `spike`, `varint`, `comb`, and what `boundary` and `kuic_base` have without maps, `dyn`, vectors, locks or stand-ins, to strict TypeScript. It gives what Rattle's interpreter gives, and we know how fast and how large that is beside WebAssembly and handwritten JavaScript.
 
 ## Plan
+
+**What waits for [the next quest](/quest/m14/mir2js-collections-and-moq.md):** `kuic_base`'s range sets, which use a `BTreeMap`, and `boundary`'s `zoo`, `count_if` and `vectors`. `boundary`'s `Mutex` and stand-ins aren't planned at all. Refuse each by name until then, and test that.
 
 **The translator, `mir2js`**
 
@@ -24,7 +26,7 @@
 
 **Checks**
 
-- Compare each translated function with the interpreter's answers in Node and Bun, and `boundary`'s and `kuic_base`'s on random inputs with `mir2rs`.
+- Compare each translated function with the interpreter's answers in Node and Bun, and those of `boundary` and `kuic_base` on random inputs with `mir2rs`.
 - `tsc --strict` accepts the output, with no `any` and no cast that isn't in the runtime.
 - Plant bugs in `mir2js` as [`planted.sh`](/mir2rs/tests/planted.sh) does for `mir2rs`, such as `<=` for `<`, a lost carry between limbs, a slice that forgets its offset, a wrong enum tag, an `exit` one level short, and a struct shared where MIR copies it. Every one is seen by a test.
 - **Measure**, each in a table of its own: `mir2js` in V8 and in Bun, the WebAssembly of `snek rs` in V8, and handwritten JavaScript from a pinned `moq/js` where it has the same function. `mir2rs` refuses `spike` for wasm32, so it has no row there. Give the gzipped size of each too.

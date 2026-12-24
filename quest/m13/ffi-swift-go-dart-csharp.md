@@ -13,7 +13,7 @@ Not in scope: `async` in these languages, since Rattle has no futures.
 - **Dart:** rust2 [dropped it](https://github.com/kixel-ai/rust2/pull/1595). Take `ffi/src/dart.rs`, `ffi/runtime/{rt,hook}.dart`, `ffi/runtime/rust2_std` and `ffi/runtime/std/dart.rs` from the last commit that has them, [`347f3c1a`](https://github.com/kixel-ai/rust2/tree/347f3c1a0684899c5d8bb5cebff55387287d2d94/ffi). It uses `@Native` of `dart:ffi` and a build hook.
 - **C#:** rust2 [dropped it](https://github.com/kixel-ai/rust2/pull/1597) with Unity. Take `ffi/src/csharp.rs` and `ffi/runtime/std.cs` from [`54aca9e5`](https://github.com/kixel-ai/rust2/tree/54aca9e513c75d4eb2a312d1981ba06377789cd5/ffi). It uses `DllImport` with blittable types only, and lends bytes through a `MemoryManager<byte>`. Test it on .NET, JIT and NativeAOT, and leave Unity's player out.
 - The two old generators read an older `Api`. Bring them up to the core's, and drop what only futures needed.
-- **Leaf calls:** Dart's garbage collector waits for an `isLeaf` call, as ART's does for a fast one. So a function gets it only if it is `total`, waits on nothing, calls nothing of the host and has no loop.
+- **`isLeaf`:** Dart's garbage collector waits for such a call, so only [a leaf](/quest/m13/rattle-ir-and-ffi-core.md) gets it.
 - Add each toolchain to the flake as a shell of its own, so that a change to one language builds no other.
 
 **Checks**

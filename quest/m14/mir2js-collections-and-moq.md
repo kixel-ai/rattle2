@@ -19,7 +19,8 @@ Not in scope: publishing, and replacing a package of `moq`.
 **Checks**
 
 - Compare every export with the interpreter's recorded answers, in Node, Bun and headless Chromium.
-- Compare with `moq/js` at a pinned commit on the recorded inputs and on random ones. List what differs, and don't copy its bugs.
+- Compare with `moq/js` at a pinned commit on the recorded inputs and on random ones. [An earlier quest](/quest/m9/mir2rs-ffi-browser-parity.md) builds that comparison and its Chromium run for auth and media, on rust2's WebAssembly. Reuse both and extend them, and don't write them again.
+- `qmux` lands after [the exports](/quest/m13/exports-and-total.md) of the others. If its own quest recorded no API and no calls, do that first with `rattle/on.sh fedora`.
 - Run whole scripts through `moq_track` and `moq_route`, and check after each step, so a value that is shared where MIR copies it shows.
 - Plant bugs in the collections and in `dyn`: a node that is split one key late, an iteration out of order, a wrong case, and a key that two values share. Every one is seen.
 
@@ -37,7 +38,7 @@ Not in scope: publishing, and replacing a package of `moq`.
 
 ## Related
 
-- [Auth and media cores in every language](/quest/m9/mir2rs-ffi-browser-parity.md) - compares the same cores with `moq/js`, through WebAssembly
+- [Auth and media cores in every language](/quest/m9/mir2rs-ffi-browser-parity.md) - builds the comparison with `moq/js` that this extends
 
 ## Hosts
 

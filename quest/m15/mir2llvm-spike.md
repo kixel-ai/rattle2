@@ -11,7 +11,7 @@ It ships nothing.
 **The translator**
 
 - A library crate on [`rattle-ir`](/quest/m13/rattle-ir-and-ffi-core.md) that writes `.ll` text, with no binding to LLVM's libraries. The flake pins one LLVM, whose `opt` and `llc` make the objects.
-- Take layouts from `rattle-ir`, for 64-bit targets only. Refuse any construct without a rule by name, as `mir2rs` does.
+- Take layouts from `rattle-ir`, for 64-bit targets only. Refuse any construct without a rule by name, as `mir2rs` does, and also `boundary`'s stand-ins, which are Rust.
 - The runtime is a small C file: allocation, abort and the futex. Exports are plain C functions.
 - Vectors become LLVM's vector types. That should need far less than the 1,297 lines of [`simd.rs`](/mir2rs/src/simd.rs).
 
@@ -21,17 +21,18 @@ It ships nothing.
 
 | Attribute | Where it comes from |
 |---|---|
-| `nuw`, `nsw`, `exact` | MIR's `strict` operations |
+| `nuw` for unsigned, `nsw` for signed | `strict` addition, subtraction and multiplication |
 | `!range`, `llvm.assume` | Values that a type can't have, such as an enum's tag, and divisors that Rattle proved aren't 0 |
 | `noalias` | A parameter that was a `&mut` in the source |
 
+- **`strict` promises less elsewhere.** A `div.strict` only has a divisor that isn't 0 and doesn't overflow, so never write `exact`: `varint` divides by 256 to drop a byte. A `strict` shift only stays below the width, so it gets no `nuw` or `nsw`.
 - **`noalias` isn't in the MIR.** It has only raw pointers. `interface.txt` names the `&mut` of public functions, so start with those. The reason has to cover LLVM's rule, which holds for the whole call, also where Rattle's borrow ends earlier. If it doesn't, leave `noalias` out and say why.
 - If it does hold, and wins there, say what `mirtext` would have to print for private functions.
 
 **Checks**
 
 - Compare every export with the interpreter's recorded answers, at `-O0` and `-O3`, with every attribute off and on. Run ASan and UBSan, and LLVM's own verifier.
-- Plant bugs: `<=` for `<`, a wrong offset, a swapped lane, `nsw` on an operation that wraps, a `!range` that is one too small, and `noalias` on two pointers that are the same. A test sees every one, or the README says that none can.
+- Plant bugs: `<=` for `<`, a wrong offset, a swapped lane, `nsw` on an operation that wraps, `exact` on a division with a remainder, a `!range` that is one too small, and `noalias` on two pointers that are the same. A test sees every one, or the README says that none can.
 - Build objects for Linux and macOS on ARM64 and x86-64, iOS, Android and Windows. Run them on Linux and macOS, and say that the others are only compiled.
 
 **Measure**, in a table for each compiler and never one for all:

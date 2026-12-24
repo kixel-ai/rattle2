@@ -1902,7 +1902,7 @@ snek_bytes_ref chunk = slab_Cache_chunk_ref(slab_Cache_as_ref(cache), group, 0, 
 |---|---|
 | The crate's MIR has what [its section](#what-is-proven-and-what-is-only-tested) says | **Proven** by Rattle. That ends at the MIR: no proof covers the Rust, the glue, the runtime, C or C++ |
 | Each of the 721 C functions of `boundary`, `moq_wire`, `slab` and [a small library written by hand](snek-ffi/replay/src/lent.rs) does what Rattle's interpreter does | **Tested** by [`snek-ffi/test.sh`](snek-ffi/test.sh), with AddressSanitizer in C and Rust: each call that the interpreter recorded, in each form that the function has. It fails if no test calls a function |
-| Each of the 1,328 C++ functions over them does too, and every object and buffer is freed once | **Tested** by the same calls [from C++](snek-ffi/examples/replay/cpp.rs), also with AddressSanitizer |
+| Each of the 1,300 or so C++ functions over them does too, and every object and buffer is freed once | **Tested** by the same calls [from C++](snek-ffi/examples/replay/cpp.rs), also with AddressSanitizer |
 | A borrow that C kept too long is refused, and not read | **Tested** there too, from [C](snek-ffi/replay/handles.c) and [C++](snek-ffi/replay/handles.cpp), with handles used after they moved or were freed, from several threads |
 | The checks behind that hold in every order of a few threads | **Tested** with [`loom`](snek-std/tests/models.rs), about small models of the runtime's own code |
 | Those tests see mistakes | [`snek-ffi/planted.sh`](snek-ffi/planted.sh) plants 25, one at a time: swapped arguments, a wrong discriminant and a missing free in either language, a freed lender, an ignored status and [wrong leaves](#leaf-calls) among them. None hangs |

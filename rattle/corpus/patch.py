@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-"""patch.py
+"""patch.py [labels]
 
 Puts a copy of each third-party program that reads stdin beside it, in a folder whose name ends in `_patched`. The copy
 gets its input from constants, the lines of requests/PROGRAM.txt, because `mir2rs` has no `read`. That is all that is
 different: it is still their code that parses each line and answers it. Fails if a program doesn't read as we expect.
+
+Also puts bench/ beside the repositories, with what its operations take from their tests. With `labels` it only prints the
+label of bench/ and of each program as it was, for prove.py.
 """
 
 import json
 import re
 import shutil
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -29,6 +33,9 @@ PROGRAMS = {
     "tlscli": "rattle_tls/cli",
     "x25519cli": "rattle_x25519/cli",
 }
+# These read arguments or the network instead.
+UNPATCHED = {"ca": "rattle_cat/app/ca", "enroll": "rattle_cat/app/enroll", "https_check": "rattle_cat/app/https/check"}
+REPOSITORIES = [it.split("\t") for it in (HERE / "third_party.tsv").read_text().splitlines()]
 LINES = ("let input = io::stdin();", "let mut input = crate::requests::Requests::new();")
 WHOLE = ("io::stdin()", "crate::requests::Requests::new()")
 OTHER = {
@@ -95,5 +102,41 @@ def patch(program, folder):
     root.with_name(f"requests{root.suffix}").write_text(MODULE % (constants, READ_TO_END if program == "memrun" else READ_LINE))
 
 
-for program, folder in PROGRAMS.items():
-    patch(program, folder)
+def bench():
+    """bench/, and in its fixtures/ the same bytes for the other programs that bench.py times."""
+    new = SOURCES / "bench"
+    shutil.rmtree(new, ignore_errors=True)
+    shutil.copytree(HERE / "bench", new)
+    chain = SOURCES / "rattle_tls/testdata/pki/chain2"
+    # Their test of a JWS from an account that the server knows.
+    requests = (HERE / "requests/josecli.txt").read_text().splitlines()
+    (_, _, body, url, _, _, key) = next(it for it in map(str.split, requests) if it[0] == "jwsverify" and it[4] == "kid")
+    fixtures = {
+        "ROOT": (chain / "root.der").read_bytes(),
+        "INTERMEDIATE": (chain / "int.der").read_bytes(),
+        "LEAF": (chain / "leaf.der").read_bytes(),
+        "NAME": b"example.test",
+        "BODY": bytes.fromhex(body),
+        "URL": bytes.fromhex(url),
+        "KEY": bytes.fromhex(key),
+    }
+    text = "/// When the chain is valid, in seconds since 1970.\npub const NOW: u64 = 1797771600;\n"
+    (new / "fixtures").mkdir()
+    for name, data in fixtures.items():
+        (new / "fixtures" / name).write_bytes(data)
+        kind = f"[u8; {len(data)}]" if name == "KEY" else "&[u8]"
+        text += f"pub const {name}: {kind} = {'' if name == 'KEY' else '&'}{list(data)};\n"
+    (new / "src/fixtures.rs").write_text(text)
+
+
+def label(program, folder):
+    name, _, _, module = next(it for it in REPOSITORIES if folder.startswith(f"{it[0]}/"))
+    return f"@{name}//{folder.removeprefix(f'{name}/').removeprefix(module).strip('/')}:{program}"
+
+
+if sys.argv[1:] == ["labels"]:
+    print(*(label(*it) for it in (PROGRAMS | UNPATCHED).items()), "@bench//:bench")
+else:
+    for program, folder in PROGRAMS.items():
+        patch(program, folder)
+    bench()

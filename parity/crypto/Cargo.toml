@@ -1,0 +1,23 @@
+# Not a member of the root's workspace: only `just crypto-check` and `just crypto-bench` need rind and aws-lc.
+[workspace]
+
+[package]
+name = "parity-crypto"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+aws-lc-rs = "1.20"
+base64 = "0.22"
+hex = "0.4"
+rand = "0.10"
+rind = "0.5"
+rind-rustls = "0.23.5"
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+codegen-units = 1
+lto = true

@@ -66,7 +66,7 @@ def picked(program):
         if len(kinds) > KINDS and "valid" not in kinds:
             kinds = {"data": set().union(*kinds.values())}
         # A command's successes come first, so that they are there.
-        order = sorted(kinds, key=lambda it: (it not in ("valid", "data", "true"), it))
+        order = sorted(kinds, key=lambda it: (it not in ("data", "ok", "true", "valid"), it))
         groups = [sorted(kinds[it], key=lambda it: (len(it), it)) for it in order]
         size = 0
         for request in dict.fromkeys(it for group in groups for it in (group[0], group[len(group) // 2])):

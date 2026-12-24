@@ -1,0 +1,17 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "bench",
+    deps = [
+        "@rattle//library/std",
+        "@rattle_http_shared//rattle_http_shared",
+        "@rattle_jose//jws:jose_jws",
+        "@rattle_pki//validate:pki_validate",
+        "@rattle_sha2//sha2",
+        "@rattle_tls//gcm:aesgcm",
+        "@rattle_tls//tls/engine:tls_engine",
+        "@rattle_x25519//x25519",
+    ],
+    o3 = True,
+    whole_program = True,
+)

@@ -27,7 +27,7 @@ THIRD_PARTY = Path("/third_party")
 # The interpreter's choices, such as addresses and the threads' schedule. A program whose answer depends on them has
 # more than one right answer.
 SEEDS = [0, 1, 2]
-# The most of a run that is worth waiting for. A step takes about 100 ns.
+# The most of a run that is worth waiting for, by the clock and in steps. A step takes about 100 ns.
 SECONDS = 240
 STEPS = 2_000_000_000
 # How often a random program may lose the lines that Rattle refuses.
@@ -88,7 +88,8 @@ def absolute(label, package):
 def repositories():
     """The folder of each repository, by its name in a label."""
     lines = Path("/ours/corpus/third_party.tsv").read_text().splitlines()
-    return {f"@{name}": THIRD_PARTY / name / folder for name, _, _, folder in (line.split("\t") for line in lines)}
+    # The last is our own, which patch.py puts beside them.
+    return {f"@{name}": THIRD_PARTY / name / folder for name, _, _, folder in (line.split("\t") for line in lines)} | {"@bench": THIRD_PARTY / "bench"}
 
 
 def folder(package):

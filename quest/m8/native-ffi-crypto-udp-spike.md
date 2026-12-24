@@ -20,7 +20,7 @@ It ships nothing, and ports no part of `kuic`'s connection.
 
 ## Related
 
-- [Audit of pure-Rattle cryptography](/quest/m8/pure-rattle-crypto-audit-spike.md) - the alternative with no foreign cryptography
+- [Audit of pure-Rattle cryptography](/README.md#cryptography-in-rattle) - why TLS needs foreign cryptography
 
 ## Hosts
 

@@ -1,21 +1,262 @@
--- The goal of `flate.rt`: a frame that ends in the flush's bytes is what is left, and those.
+-- The goals of `flate.rt`.
 from RattleGenerated.Prelude use ThisTarget
 mod Flates ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌-◌
-from Rattle.core.specs.Lemmas.Text.Pattern use same_bytes
-from Rattle.moq_data.crate.needs use flate-strip-returns-goal
-from native.List use drop, length, take, take-append-drop
-from std.List use List, [], ◌∷◌, ◌++◌
-from std.Path use ap, sym, ◌∙◌, ◌≡◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Holes use are_full, contents_filled, is_filled
+from Rattle.core.specs.Unsafe.Slot use AreFull, contents, filled, vacant
+from Rattle.moq_data.specs.Flate use AreSegments, IsFilled, joined, written
+from Rattle.moq_data.types use flate-Output as Output
+from RattleGenerated.Prelude use None, Some, inl, inr
+from native.List use
+    drop, drop-append, length, length-append, length-drop, length-map, length-take_of_le, lengths, take, take-append,
+    take-append_of_le, take-append-drop, take_left, take_of_length-le, take-take
+from std.Bool use false, true
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Option use Option, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+use Rattle.moq_data.crate.needs as needs
 
-mod _ {𝓁} where
-  pub flate-strip-returns : flate-strip-returns-goal {𝓁}
-  flate-strip-returns known =
-      let old = known.args.frame.old in
-      let len = length old - 4 in
-      let tail : [ 0, 0, 255, 255 ] ≡ drop len old = (same_bytes _ _).0
-          (grind only (known.ends_with.ensures.value, known.deref.ensures, known.if-not-ends_with.is)) in
-      let front : known.args.frame.new ≡ take len old = known.truncate.ensures.keeps
-          ∙ ap (λ n. take n old) (known.len-3.is ∙ grind only (known.len.ensures.value, known.len-2.ensures.value)) in
-      sym (take-append-drop len old) ∙ (λ i. sym front i ++ sym tail i)
+-- ---- Segments
+
+pub joined-push : (xs : List (List ℕ)) (x : List ℕ) → joined (xs ++ [ x ]) ≡ joined xs ++ x
+unfolding joined
+joined-push [] x = append-nil x
+joined-push (y ∷ xs) x = ap (λ (l : List ℕ). y ++ l) (joined-push xs x) ∙ sym (append_assoc y (joined xs) x)
+
+pub joined-length : (xs : List (List ℕ)) → AreSegments xs → length (joined xs) ≡ length xs * 1048576
+unfolding joined
+joined-length [] h = refl
+joined-length (x ∷ xs) h = omega (length-append x (joined xs), h.0, joined-length xs h.1)
+
+pub segments-push : (xs : List (List ℕ)) (x : List ℕ) → AreSegments xs → length x ≡ 1048576 → AreSegments (xs ++ [ x ])
+segments-push [] x h l = (l, tt)
+segments-push (y ∷ xs) x h l = (h.0, segments-push xs x h.1 l)
+
+-- ---- Slots of which the first are full
+
+filled-append : (xs ys : List ℕ) → filled (xs ++ ys) ≡ filled xs ++ filled ys
+filled-append [] ys = refl
+filled-append (x ∷ xs) ys = ap (λ (l : List (Option ℕ)). some x ∷ l) (filled-append xs ys)
+
+count : (slots : List (Option ℕ)) (n : ℕ) → IsFilled (take n slots) → n ≤ length slots → length (contents (take n slots)) ≡ n
+count slots n full h =
+    sym (length-map (contents (take n slots)) some) ∙ sym (ap (λ (l : List (Option ℕ)). length l) full)
+    ∙ length-take_of_le n slots h
+
+mod _ (o : Output) (segments : AreSegments o.sealed) (whole : IsFilled (take o.filled o.part)) (within : o.filled ≤ length o.part) where
+  pub length-written : length (written o) ≡ length o.sealed * 1048576 + o.filled
+  length-written = omega (length-append (joined o.sealed) (contents (take o.filled o.part)), joined-length o.sealed segments,
+      count o.part o.filled whole within)
+
+-- Bytes that were copied behind the first ones.
+mod _ (old new : List (Option ℕ)) (from end : ℕ) (bytes : List ℕ)
+    (is : new ≡ (take from (take end old) ++ filled bytes) ++ drop end old)
+    (full : IsFilled (take from old))
+    (within : from ≤ length old)
+    (sum : end ≡ from + length bytes) where
+  pub copied : take end new ≡ filled (contents (take from old) ++ bytes)
+  copied =
+      let first : length (take from old ++ filled bytes) ≡ end =
+        omega (length-append (take from old) (filled bytes), length-take_of_le from old within, length-map bytes some, sum) in
+      ap (λ (l : List (Option ℕ)). take end l) is
+      ∙ ap (λ (l : List (Option ℕ)). take end ((l ++ filled bytes) ++ drop end old)) (take-take from end old)
+      ∙ ap (λ (n : ℕ). take end ((take n old ++ filled bytes) ++ drop end old)) (omega sum)
+      ∙ ap (λ (n : ℕ). take n ((take from old ++ filled bytes) ++ drop end old)) (sym first)
+      ∙ take_left (take from old ++ filled bytes) (drop end old)
+      ∙ ap (λ (l : List (Option ℕ)). l ++ filled bytes) full
+      ∙ sym (filled-append (contents (take from old)) bytes)
+
+  pub copied-full : IsFilled (take end new)
+  copied-full = is_filled (contents (take from old) ++ bytes) copied
+
+  pub copied-contents : contents (take end new) ≡ contents (take from old) ++ bytes
+  copied-contents = ap contents copied ∙ contents_filled (contents (take from old) ++ bytes)
+
+-- What `append` leaves in the segment, from what each step of it says.
+abbrev Appended : (old new : List (Option ℕ)) (from end : ℕ) (bytes : List ℕ) → Type 0
+Appended old new from end bytes =
+    IsFilled (take end new) × (contents (take end new) ≡ contents (take from old) ++ bytes) × end ≤ length new
+
+appended : {old taken ready lent new back : List (Option ℕ)} (from end : ℕ) {bytes : List ℕ}
+    → IsFilled (take from old) → taken ≡ old → take from ready ≡ take from taken → end ≤ length ready → end ≡ from + length bytes
+    → lent ≡ ready → new ≡ (take from (take end lent) ++ back) ++ drop end lent → back ≡ filled bytes
+    → Appended old new from end bytes × (length new ≡ length ready)
+appended {old} {taken} {ready} {lent} {new} {back} from end {bytes} full is same room sum before after put =
+    let first : take from ready ≡ take from old = same ∙ ap (λ (l : List (Option ℕ)). take from l) is in
+    let made : new ≡ (take from (take end ready) ++ filled bytes) ++ drop end ready =
+      after ∙ ap₂ (λ (l b : List (Option ℕ)). (take from (take end l) ++ b) ++ drop end l) before put in
+    let ready-full : IsFilled (take from ready) = subst IsFilled (sym first) full in
+    let within : from ≤ length ready = omega (room, sum) in
+    let long : length new ≡ length ready =
+      ap (λ (l : List (Option ℕ)). length l) made
+      ∙ omega (length-append (take from (take end ready) ++ filled bytes) (drop end ready),
+        length-append (take from (take end ready)) (filled bytes), length-map bytes some, length-drop end ready,
+        length-take_of_le end ready room, length-take_of_le from (take end ready), sum, room) in
+    ( ( copied-full ready new from end bytes made ready-full within sum
+      , copied-contents ready new from end bytes made ready-full within sum ∙ ap (λ (l : List (Option ℕ)). contents l ++ bytes) first
+      , omega (long, room))
+    , long)
+
+vec-is : {slots : List (Option ℕ)} {values : List ℕ} → slots ≡ filled values → values ≡ contents slots
+vec-is {slots} {values} is = sym (ap contents is ∙ contents_filled values)
+
+-- ---- The goals
+
+pub flate-impl-Output-new-returns {𝓁} : needs.flate-impl-Output-new-returns-goal {𝓁}
+unfolding joined
+flate-impl-Output-new-returns known = rw known.new.ensures.value (refl, refl)
+
+pub flate-impl-Output-left-returns {𝓁} : needs.flate-impl-Output-left-returns-goal {𝓁}
+flate-impl-Output-left-returns known =
+    let it = known.ranges.self-invariant in
+    omega (length-written known.args.self.now it.full it.whole it.within, known.len.ensures.value)
+
+pub flate-impl-Output-left-returns-clause-fits {𝓁} : needs.flate-impl-Output-left-returns-clause-fits-goal {𝓁}
+flate-impl-Output-left-returns-clause-fits known =
+    let it = known.ranges.self-invariant in
+    omega (length-written known.args.self.now it.full it.whole it.within, it.fits)
+
+-- ---- `append`
+
+pub flate-impl-Output-append-with_room-part-requires-clause-fits {𝓁} : needs.flate-impl-Output-append-with_room-part-requires-clause-fits-goal {𝓁}
+flate-impl-Output-append-with_room-part-requires-clause-fits known =
+    let old = known.args.self.old in
+    let it = known.ranges.self-invariant in
+    omega (length-written old it.full it.whole it.within, known.requires.within, known.requires.fits, known.len.ensures.value,
+      known.min-most.ensures.value, known.len-2.ensures.value)
+
+pub flate-impl-Output-append-into_vec-requires-clause-full {𝓁} : needs.flate-impl-Output-append-into_vec-requires-clause-full-goal {𝓁}
+flate-impl-Output-append-into_vec-requires-clause-full known =
+    let old = known.args.self.old in
+    let invariant = known.ranges.self-invariant in
+    let from = old.filled in
+    let end = from + known.len.result in
+    let made =
+      (appended from end invariant.whole known.replace-old.ensures.value known.with_room-part.ensures.same
+        known.with_room-part.ensures.room (ap (λ n. from + n) known.len.ensures.value) known.as_mut_slice.ensures.before
+        (known.as_mut_slice.ensures.after ∙ known.end-value-2 ∙ known.index.ensures.value.1) (known.end-value ∙ known.copy_from.ensures.value)) in
+    are_full made.0.0
+
+pub flate-impl-Output-append-returns {𝓁} : needs.flate-impl-Output-append-returns-goal {𝓁}
+flate-impl-Output-append-returns known =
+    let old = known.args.self.old in
+    let invariant = known.ranges.self-invariant in
+    let from = old.filled in
+    let end = from + known.len.result in
+    let bytes = known.args.bytes.now in
+    let made =
+      (appended from end invariant.whole known.replace-old.ensures.value known.with_room-part.ensures.same
+        known.with_room-part.ensures.room (ap (λ n. from + n) known.len.ensures.value) known.as_mut_slice.ensures.before
+        (known.as_mut_slice.ensures.after ∙ known.end-value-2 ∙ known.index.ensures.value.1) (known.end-value ∙ known.copy_from.ensures.value)) in
+    elim known.if-end-eq1048576.branch [
+      inl way ↦
+        rw (known.end-self, way.self-filled-is, way.self-sealed-is, way.push.ensures.value) (
+          append-nil (joined (old.sealed ++ [ way.into_vec.result ])) ∙ joined-push old.sealed way.into_vec.result
+          ∙ ap (λ (l : List ℕ). joined old.sealed ++ l) (vec-is way.into_vec.ensures.value ∙ made.0.1)
+          ∙ sym (append_assoc (joined old.sealed) (contents (take from old.part)) bytes))
+      | inr way ↦
+        rw (known.end-self, way.self-filled-is, way.self-sealed-is, way.self-part-is) (
+          ap (λ (l : List ℕ). joined old.sealed ++ l) made.0.1
+          ∙ sym (append_assoc (joined old.sealed) (contents (take from old.part)) bytes))
+    ]
+
+pub flate-impl-Output-append-invariant_of-self {𝓁} : needs.flate-impl-Output-append-invariant_of-self-goal {𝓁}
+flate-impl-Output-append-invariant_of-self known =
+    let old = known.args.self.old in
+    let invariant = known.ranges.self-invariant in
+    let from = old.filled in
+    let end = from + known.len.result in
+    let made =
+      (appended from end invariant.whole known.replace-old.ensures.value known.with_room-part.ensures.same
+        known.with_room-part.ensures.room (ap (λ n. from + n) known.len.ensures.value) known.as_mut_slice.ensures.before
+        (known.as_mut_slice.ensures.after ∙ known.end-value-2 ∙ known.index.ensures.value.1) (known.end-value ∙ known.copy_from.ensures.value)) in
+    let written-is = length-written old invariant.full invariant.whole invariant.within in
+    elim known.if-end-eq1048576.branch [
+      inl way ↦
+        let long : length way.into_vec.result ≡ 1048576 =
+          ap (λ (l : List ℕ). length l) (vec-is way.into_vec.ensures.value)
+          ∙ count known.borrow-as_mut_slice.new end made.0.0 made.0.2 ∙ way.if-end-eq1048576.is in
+        let more : length (old.sealed ++ [ way.into_vec.result ]) ≡ length old.sealed + 1 = length-append old.sealed [ way.into_vec.result ] in
+        rw (way.self-filled-is, way.self-sealed-is, way.push.ensures.value, way.self-part-is, known.replace-old.ensures.unnamed-2, known.new.ensures.value) (record {
+          full = segments-push old.sealed way.into_vec.result invariant.full long;
+          whole = refl;
+          within = omega;
+          short = omega;
+          fits = omega (more, written-is, known.requires.fits, known.len.ensures.value, way.if-end-eq1048576.is);
+          bounded = omega (more);
+        })
+      | inr way ↦
+        rw (way.self-filled-is, way.self-sealed-is, way.self-part-is) (record {
+          full = invariant.full;
+          whole = made.0.0;
+          within = made.0.2;
+          short = omega (made.1, invariant.short, known.with_room-part.ensures.bounded, known.replace-old.ensures.value, known.requires.within,
+            known.len.ensures.value, known.min-most.ensures.value, way.if-end-eq1048576.is, ap (λ (l : List (Option ℕ)). length l) known.replace-old.ensures.value);
+          fits = omega (written-is, known.requires.fits, known.len.ensures.value);
+          bounded = omega (made.1, invariant.bounded, known.with_room-part.ensures.bounded,
+            ap (λ (l : List (Option ℕ)). length l) known.replace-old.ensures.value);
+        })
+    ]
+
+-- ---- `finish`
+
+pub flate-impl-Output-finish-into_vec-requires-clause-full {𝓁} : needs.flate-impl-Output-finish-into_vec-requires-clause-full-goal {𝓁}
+flate-impl-Output-finish-into_vec-requires-clause-full known = are_full known.ranges.self-invariant.whole
+
+pub flate-impl-Output-finish-returns {𝓁} : needs.flate-impl-Output-finish-returns-goal {𝓁}
+flate-impl-Output-finish-returns known =
+    let self = known.args.self in
+    let long : length (written self) ≡ self.size = omega (known.left.ensures, known.if-left-gt0.is) in
+    elim known.if-filled-gt0.branch [
+      inl way ↦
+        rw (way.sealed-is, way.push.ensures.value)
+          ( joined-push self.sealed way.into_vec.result
+            ∙ ap (λ (l : List ℕ). joined self.sealed ++ l) (vec-is way.into_vec.ensures.value)
+          , long)
+      | inr way ↦
+        let none : self.filled ≡ 0 = omega way.if-filled-gt0.is in
+        rw way.sealed-is
+          ( sym (ap (λ (n : ℕ). joined self.sealed ++ contents (take n self.part)) none ∙ append-nil (joined self.sealed))
+          , long)
+    ]
+
+pub flate-with_room-returns-clause-same {𝓁} : needs.flate-with_room-returns-clause-same-goal {𝓁}
+flate-with_room-returns-clause-same known =
+    let part = known.args.part in
+    let filled = known.args.filled in
+    let first = known.index-2.ensures.value.0 ∙ ap (λ (l : List (Option ℕ)). take filled l) known.as_mut_slice-2.ensures.before in
+    let gained = known.end-value-3 ∙ known.move_from.ensures.gains ∙ first in
+    let long : length known.index.result.new ≡ filled =
+      ap (λ (l : List (Option ℕ)). length l) gained ∙ length-take_of_le filled part known.requires.within in
+    ap (λ (l : List (Option ℕ)). take filled l) (known.as_mut_slice.ensures.after ∙ known.end-value-4 ∙ known.index.ensures.value.1)
+    ∙ ap (λ (n : ℕ). take n (known.index.result.new ++ drop filled known.as_mut_slice.result.old)) (sym long)
+    ∙ take_left known.index.result.new (drop filled known.as_mut_slice.result.old) ∙ gained
+
+-- ---- `put`
+
+nothing : (l : List ℕ) → length l ≤ 0 → l ≡ []
+nothing [] _ = refl
+nothing (x ∷ l) h = absurd (omega h)
+
+pub flate-impl-Output-put-segments-preserved {𝓁} : needs.flate-impl-Output-put-segments-preserved-goal {𝓁}
+flate-impl-Output-put-segments-preserved known =
+    let rest = known.segments.rest.now in
+    let first = known.split_at-first.result.0.now in
+    let halves : first ++ known.split_at-first.result.1.now ≡ rest =
+      ap₂ (λ (l r : List ℕ). l ++ r) known.split_at-first.ensures.front known.split_at-first.ensures.rest
+      ∙ take-append-drop known.min.result rest in
+    let before = written known.segments.self in
+    ( ap (λ (l : List ℕ). l ++ known.split_at-first.result.1.now) known.append.ensures.value
+      ∙ append_assoc before first known.split_at-first.result.1.now
+      ∙ ap (λ (l : List ℕ). before ++ l) halves ∙ known.segments.invariant.0
+    , known.append.ensures.size ∙ known.segments.invariant.1
+    , omega (ap (λ (l : List ℕ). length l) known.append.ensures.value, length-append before first,
+        ap (λ (l : List ℕ). length l) halves, length-append first known.split_at-first.result.1.now, known.append.ensures.size,
+        known.segments.invariant.2))
+
+pub flate-impl-Output-put-returns-clause-gives {𝓁} : needs.flate-impl-Output-put-returns-clause-gives-goal {𝓁}
+flate-impl-Output-put-returns-clause-gives known =
+    let none : known.segments.rest.now ≡ [] = nothing known.segments.rest.now (omega (known.segments-test.is, known.len-2.ensures.value)) in
+    ap written known.end-self ∙ sym (ap (λ (l : List ℕ). written known.segments.self ++ l) none ∙ append-nil (written known.segments.self))
+    ∙ known.segments.invariant.0

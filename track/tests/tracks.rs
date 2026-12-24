@@ -226,7 +226,9 @@ fn never_costs_more_than_its_limit() {
     let max = 4096;
     let (mut tracks, track) = open(Config::new(1 << 20).with_max(max).with_slabs(1024, 1 << 12));
     let mut short = 0;
-    for key in 0..200 {
+    // Each length five times. The 50 reach all the code that the 200 do, and 45 don't: the short ones after the first 40 do more.
+    let groups = if cfg!(miri) { 50 } else { 200 };
+    for key in 0..groups {
         let mut commands = tracks.commands();
         let Some(group) = commands.begin(track, key) else {
             continue;

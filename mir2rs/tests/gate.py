@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """gate.py [TARGET...]
 
-Builds and tests the crates in generated/ and those that use them, for each of these targets, or for all that this host runs.
+Builds and tests the crates in generated/ and those that use them, for each of these targets, or for all that this host runs
+but Miri's, which `just miri` runs.
 
 A crate that passed before with the same inputs isn't built again. Its inputs are the Rust that `mir2rs` writes for it, and
 not `mir2rs` or the MIR, so neither an edit of another crate nor one of `mir2rs` that changes no Rust runs it again. A pass
@@ -23,6 +24,7 @@ import tempfile
 import threading
 import time
 import tomllib
+import xml.etree.ElementTree
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -77,6 +79,10 @@ class Target:
     is_only_built: bool = False
     # Also checks that it refuses this crate.
     refuses: str | None = None
+    # The tests run in Miri, each in a process of its own. That takes minutes, so it runs only when asked for.
+    is_miri: bool = False
+    # Only these crates.
+    only: tuple = ()
 
     @property
     def goal(self):
@@ -156,6 +162,16 @@ TARGETS = {
         is_chosen=True,
         runtime="simd",
     ),
+    # For undefined behavior that no other target sees, and for leaks.
+    "miri": Target(cargo=f"{TESTS}/miri.sh", without=frozenset(), runtime="", is_miri=True),
+    # Miri has the host's own vector registers. This is the loops that a target without them gets.
+    "miri-scalar": Target(
+        cargo=f"{TESTS}/miri.sh",
+        environment={"RUSTFLAGS": "--cfg mir2rs_scalar"},
+        select=("--test", "interpreter"),
+        only=("h264_transform", "wire_simd"),
+        is_miri=True,
+    ),
 }
 
 # Of these, AVX2 needs such a machine, and QEMU runs Linux programs only on Linux.
@@ -168,12 +184,13 @@ class Failure(Exception):
 
 # ---- Processes
 
-RUNNING = set()
+# Each with the signal that ends it.
+RUNNING = {}
 # A signal may come while the main thread has it.
 RUNNING_LOCK = threading.RLock()
 
 
-def execute(command, environment=None, folder=REPO, split=False):
+def execute(command, environment=None, folder=REPO, split=False, ends_with=signal.SIGKILL):
     """Runs a command, and gives its status and what it printed, or with `split` its stdout and stderr."""
     with RUNNING_LOCK:
         process = subprocess.Popen(
@@ -188,12 +205,12 @@ def execute(command, environment=None, folder=REPO, split=False):
             # So that `stop` also reaches what it starts.
             start_new_session=True,
         )
-        RUNNING.add(process)
+        RUNNING[process] = ends_with
     try:
         output, errors = process.communicate()
     finally:
         with RUNNING_LOCK:
-            RUNNING.discard(process)
+            del RUNNING[process]
     return (process.returncode, output, errors) if split else (process.returncode, output)
 
 
@@ -206,9 +223,9 @@ def output_of(*command):
 
 def stop(*_):
     with RUNNING_LOCK:
-        for process in RUNNING:
+        for process, ends_with in RUNNING.items():
             try:
-                os.killpg(process.pid, signal.SIGKILL)
+                os.killpg(process.pid, ends_with)
             except ProcessLookupError:
                 pass
         # Nothing starts anymore, as this keeps the lock.
@@ -304,6 +321,8 @@ class Workspace:
 
     def tested(self, target):
         """The crates to test there."""
+        if target.only:
+            return sorted(target.only)
         if target.is_chosen:
             return sorted(self.listed(target))
         return sorted(set(self.members) - TOOLS - target.without - (self.listed(TARGETS["debug"]) - self.listed(target)))
@@ -454,6 +473,8 @@ class Passes:
         self.folder = Path(cache) / "rattle2-ci"
         self.is_off = bool(os.environ.get("RATTLE2_NO_CACHE"))
         self.host = self.of_host()
+        # What `of_miri` gives, where a target needs it.
+        self.miri = []
 
     def of_host(self):
         """The tools, and each setting that Cargo and rustc read from the environment and outside the repository."""
@@ -461,7 +482,7 @@ class Passes:
         for tool in ["rustc", "cc", "ld", "wasmtime", "qemu-arm", "qemu-aarch64"]:
             parts.append(os.path.realpath(shutil.which(tool) or ""))
         read = re.compile(
-            r"(RUST|CARGO_(ENCODED|PROFILE|BUILD|TARGET|UNSTABLE)_|CC|CFLAGS|LDFLAGS|NIX_(CFLAGS|LDFLAGS)|(ASAN|TSAN|LSAN)_OPTIONS)"
+            r"(RUST|MIRI|NEXTEST|CARGO_(ENCODED|PROFILE|BUILD|TARGET|UNSTABLE)_|CC|CFLAGS|LDFLAGS|NIX_(CFLAGS|LDFLAGS)|(ASAN|TSAN|LSAN)_OPTIONS)"
         )
         ignored = {"CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR", "CARGO_BUILD_JOBS", "RUST_BACKTRACE"}
         settings = sorted((name, value) for name, value in os.environ.items() if read.match(name) and name not in ignored)
@@ -477,6 +498,15 @@ class Passes:
         parts.append(json.dumps(manifest, sort_keys=True))
         parts += [(REPO / TESTS / it).read_bytes() for it in ["gate.py", "asan.sh", "tsan.sh"]]
         return sha(*parts)
+
+    @staticmethod
+    def of_miri():
+        """Its version, which has the commit of rustc and `core` too, and what says how it runs the tests. It also builds that
+        `core`, so that no two do at once."""
+        script = f"{TESTS}/miri.sh"
+        output_of(script, "setup")
+        asked = [output_of(script, *it) for it in [("--version",), ("nextest", "--version")]]
+        return [*asked, *((REPO / it).read_bytes() for it in [script, ".config/nextest.toml"])]
 
     def key(self, workspace, name, digests, *parts):
         """`digests` has that of the Rust of each generated crate below this one."""
@@ -640,16 +670,40 @@ def runtime(workspace):
     return [*own, "mir2rs/Cargo.toml", "mir2rs/src/lib.rs"]
 
 
+def interpret(target, folder, names):
+    """Runs the tests of these crates in Miri, and gives how many of each passed, the crates where one failed, and the output.
+    Miri has one core for a program, so nextest starts one for each test."""
+    report = folder / "miri/nextest/default-miri/junit.xml"
+    command = [target.cargo, "nextest", "run", "--no-fail-fast", "--status-level=fail", "--final-status-level=fail"]
+    command += [*target.select, "--target-dir", folder, *map(spec, names)]
+    # nextest has its tests in process groups of their own, and ends them when it is asked to end.
+    status, output = execute(command, target.environment, ends_with=signal.SIGTERM)
+    # 100 says that a test failed.
+    if status not in (0, 100) or not report.is_file():
+        raise Failure(f"nextest ended with {status}:\n{output[-20000:]}")
+    counts, failed = {}, set()
+    for suite in xml.etree.ElementTree.parse(report).getroot().iter("testsuite"):
+        name = suite.get("name").split("::")[0]
+        bad = sum(int(suite.get(it)) for it in ("errors", "failures"))
+        counts[name] = counts.get(name, 0) + int(suite.get("tests")) - int(suite.get("disabled")) - bad
+        if bad:
+            failed.add(name)
+    if bool(status) != bool(failed) or counts.keys() - set(names):
+        raise Failure(f"nextest ended with {status}, but its report has {sorted(failed)} failed of {sorted(counts)}:\n{output[-20000:]}")
+    return counts, failed, output
+
+
 def gate(kind, workspace, translator, passes, folder):
     """Tests what didn't pass before, prints what it did, and says whether all is well."""
     target = TARGETS[kind]
     names = workspace.tested(target)
     digests = translator.digests[target.goal]
     # What the target is needs no place in them, as `Passes` has the text of this file.
-    keys = {it: passes.key(workspace, it, digests, kind) for it in names}
+    tools = passes.miri if target.is_miri else []
+    keys = {it: passes.key(workspace, it, digests, kind, *tools) for it in names}
     if target.runtime is not None:
         files = [part for it in runtime(workspace) for part in (it, workspace.hash(it))]
-        keys["mir2rs"] = sha(passes.host, "mir2rs", kind, *files)
+        keys["mir2rs"] = sha(passes.host, "mir2rs", kind, *tools, "|", *files)
     if target.refuses:
         # Its build ends in `build.rs`, before there is any Rust.
         written = translator.digests["speed"][target.refuses]
@@ -680,6 +734,11 @@ def gate(kind, workspace, translator, passes, folder):
         crates += ["mir2rs"] if built.is_whole else []
 
     failed = set()
+    if target.is_miri:
+        jobs = []
+        if crates:
+            counts, failed, output = interpret(target, folder / kind, crates)
+            problems += [output] if failed else []
     with ThreadPoolExecutor(LANES) as pool:
         results = pool.map(lambda it: run_test(workspace, target, it[0], it[2], it[3]), jobs)
         for (name, test, *_), (status, output) in zip(jobs, results):
@@ -715,6 +774,8 @@ def gate(kind, workspace, translator, passes, folder):
     if workspace.is_unchanged():
         for name in passed:
             passes.record(keys[name], f"{kind} {name}")
+    elif passed:
+        print(f"{kind}: a file changed meanwhile, so none of these passes count for a later run", flush=True)
     if problems:
         print(f"{kind}: FAILED\n" + "\n".join(problems), flush=True)
         return False
@@ -737,9 +798,11 @@ def digests_of(translator, goals):
 def main(kinds):
     if set(kinds) - set(TARGETS):
         sys.exit(f"{__doc__}\n\nThe targets are {', '.join(TARGETS)}.")
-    kinds = kinds or [it for it in TARGETS if it not in FOREIGN]
+    kinds = kinds or [it for it in TARGETS if it not in FOREIGN and not TARGETS[it].is_miri]
     folder = scratch()
     workspace, passes = Workspace(), Passes()
+    if any(TARGETS[it].is_miri for it in kinds):
+        passes.miri = passes.of_miri()
     translator = Translator(workspace, folder)
     translator.digests = digests_of(translator, sorted({TARGETS[it].goal for it in kinds} | {"speed"}))
     with ThreadPoolExecutor(len(kinds)) as pool:

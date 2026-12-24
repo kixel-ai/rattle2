@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Adds our tests to the crate `moq-relay` of the moq that `rattle/moq_drain`, `moq_handoff` and `moq_rotate` port, since what they
-# call is private to it. `snek` gets that moq into `.tmp/handoff`.
+# Adds our tests to the crate `moq-relay` of the moq that `rattle/moq_drain`, `moq_dial`, `moq_handoff` and `moq_rotate` port, since
+# what they call is private to it. `snek` gets that moq into `.tmp/handoff`.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."

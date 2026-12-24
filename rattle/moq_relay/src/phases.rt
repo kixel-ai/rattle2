@@ -52,7 +52,7 @@ pub fn run(script: &[u8]) -> String {
             0 | 1 => {
                 let until = now.saturating_add(Duration::from_millis(50 * (rest + 1)));
                 // Two drains wake once each, and so does each session that has to reconnect.
-                for _ in 0..ids.len() + 2 {
+                for _ in 0..ids.len().saturating_add(2) {
                     match drains.wake() {
                         Some(at) if at <= until => now = at,
                         _ => break,
@@ -94,7 +94,7 @@ pub fn run(script: &[u8]) -> String {
 /// Does all that the drains say.
 fn act(out: &mut String, drains: &mut Drains, ids: &[Id], now: Instant) {
     // A session gives at most two steps, and a pending one gives one.
-    let most = 2 * ids.len() + 1;
+    let most = ids.len().saturating_mul(2).saturating_add(1);
     for _ in 0..most {
         let Some((side, step)) = drains.next(now) else { break };
         match step {

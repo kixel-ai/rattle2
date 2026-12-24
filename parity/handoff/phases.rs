@@ -23,7 +23,7 @@ thread_local! {
     static REPORTS: RefCell<HashMap<usize, oneshot::Receiver<()>>> = RefCell::default();
 }
 
-/// Holds the end report of a session until the script lets it go. `fetch.sh` has `connection.rs` wait for this once the report is sent.
+/// Holds the end report of a session until the script lets it go. `patch.sh` has `connection.rs` wait for this once the report is sent.
 pub(crate) async fn reported() {
     let Some(at) = RUNS.get() else { return };
     let waits = REPORTS.with_borrow_mut(|it| it.remove(&at));

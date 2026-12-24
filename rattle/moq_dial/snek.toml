@@ -1,1 +1,5 @@
 deps = ["kio", "kuic_base", "kuic_fields", "kuic_tokens", "rangemap", "moq_data"]
+
+# What it is a port of.
+[oracle.files."moq.handoff"]
+"rs/moq-relay/src/cluster.rs" = "1e61a3fe4e31964f0a42e7b620d2ec6a10a78cf3"

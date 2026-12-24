@@ -76,7 +76,8 @@ fn number(target: &Target) -> u64 {
         Some(it) => first(it),
         None => 0,
     };
-    first(&target.rights) + 3 * first(&target.address) + 12 * token
+    let place = first(&target.rights).saturating_add(first(&target.address).saturating_mul(3));
+    place.saturating_add(token.saturating_mul(12))
 }
 
 fn first(bytes: &[u8]) -> u64 {
@@ -86,23 +87,31 @@ fn first(bytes: &[u8]) -> u64 {
     }
 }
 
+/// The next byte.
+fn take(script: &[u8], at: &mut usize) -> Option<u8> {
+    let byte = script.get(*at)?;
+    *at = at.saturating_add(1);
+    Some(*byte)
+}
+
 pub fn run(script: &[u8]) -> String {
     let mut out = String::new();
-    let mut steps = script.iter();
-    let Some(most) = steps.next() else { return out };
-    let most = if *most == 0 { usize::MAX } else { *most as usize };
+    let mut at = 0;
+    let Some(most) = take(script, &mut at) else { return out };
+    let most = if most == 0 { usize::MAX } else { most as usize };
     let mut phone = Phone { started: vec![0; PEERS as usize], running: 0 };
     let mut dials: Dials<Call> = Dials::new(Seeds { key0: 1, key1: 2 }, Some(vec![PEERS - 1]), most);
-    'steps: while let Some(byte) = steps.next() {
-        let rest = *byte / 8;
-        match *byte % 8 {
+    for _ in 0..script.len() {
+        let Some(byte) = take(script, &mut at) else { break };
+        let rest = byte / 8;
+        match byte % 8 {
             kind @ (0 | 1 | 6) => {
                 let mut desired = BTreeMap::new();
                 for peer in 0..PEERS {
                     // Five bits, of which the last is for two peers: one that is there, and this relay itself.
                     if (rest >> peer.min(4)) % 2 == 1 {
-                        let Some(to) = steps.next() else { break };
-                        desired.insert(vec![peer], target(*to));
+                        let Some(to) = take(script, &mut at) else { break };
+                        desired.insert(vec![peer], target(to));
                     }
                 }
                 let source = match kind {
@@ -113,8 +122,8 @@ pub fn run(script: &[u8]) -> String {
                 dials.list(&mut phone, source, desired);
             }
             2 | 3 => {
-                let Some(to) = steps.next() else { break };
-                if !dials.found(&mut phone, vec![rest % PEERS], target(*to)) {
+                let Some(to) = take(script, &mut at) else { break };
+                if !dials.found(&mut phone, vec![rest % PEERS], target(to)) {
                     put_word(&mut out, "no");
                 }
             }

@@ -2,5 +2,7 @@ deps = ["kio", "rangemap"]
 
 # What it is a port of.
 [oracle.files."moq.handoff"]
+"rs/moq-relay/src/connection.rs" = "8bf4d27e268da7dcc305466d71958107b3ddd823"
+"rs/moq-relay/src/relay.rs" = "145128e5757d0da0b6134c0409070eee66956915"
 "rs/moq-relay/src/shutdown.rs" = "92ed205a4e7b3b8382a9f904c1a7824cb1ec9177"
 "rs/moq-relay/src/shutdown/model.rs" = "0fadb7bb623d3db5c8ca34df24648fd36df0ebc9"

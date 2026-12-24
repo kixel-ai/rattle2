@@ -749,6 +749,17 @@ public_type track_engine::engine::Engine {
     sync
 }
 crate session_parts
+crate format
+crate lemmas
+crate flate_flush
+crate bytes
+crate common
+crate flate_blocks
+crate flate_deflate
+crate moq_data
+crate inflate
+crate flate_inflate
+crate session_frames
 crate session_tracks
 public_type session_tracks::subscribe::Outcome {
     doc Why a subscription is over.

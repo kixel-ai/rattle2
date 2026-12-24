@@ -1,0 +1,75 @@
+-- HMAC's blocks: a copy of the secret among zeros, each byte of which is XORed in place.
+from RattleGenerated.Prelude use ThisTarget, min
+mod Pads ⦃this_target : ThisTarget⦄ where
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌-◌, ◌<◌, ◌≤◌
+use Rattle.lock_free.crate.needs as needs
+from Rattle.lock_free.specs.Pads use mixed, padded
+from native.List use
+    drop, drop_of_length-le, drop-replicate, get_elem?, length, replicate, set, take, take_of_length-le
+from std.List use List, [], append-nil, map, ◌++◌, ◌∷◌
+from std.Option use none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+mix_one : (with : ℕ) (bytes : List ℕ) (at : ℕ) {byte : ℕ}
+    → at < length bytes
+    → get_elem? (mixed with (take at bytes) ++ drop at bytes) at ≡ some byte
+    → set (mixed with (take at bytes) ++ drop at bytes) at (bit_xor byte with)
+        ≡ mixed with (take (suc at) bytes) ++ drop (suc at) bytes
+mix_one _ [] _ below _ = absurd (omega only below)
+mix_one with (it ∷ rest) zero _ found =
+    let is : it ≡ _ = grind only found in
+    ap (λ byte. bit_xor byte with ∷ rest) (sym is)
+mix_one with (it ∷ rest) (suc at) below found =
+    ap (λ all. bit_xor it with ∷ all) (mix_one with rest at (omega only below) found)
+
+zeros : (n m : ℕ) → n ≤ m → replicate {A = ℕ} n 0 ≡ take n (replicate m 0)
+unfolding replicate
+zeros zero _ _ = refl
+zeros (suc _) zero fits = absurd (omega only fits)
+zeros (suc n) (suc m) fits = ap (λ all. 0 ∷ all) (zeros n m (omega only fits))
+
+among : (secret : List ℕ) (len n m : ℕ) → n ≤ m → len ≤ length secret → len ≤ n → (len < n → length secret ≤ len)
+    → take len secret ++ drop len (replicate n 0) ≡ take n (secret ++ replicate m 0)
+unfolding replicate
+among [] zero n m fits _ _ _ = zeros n m fits
+among [] (suc _) _ _ _ short _ _ = absurd (omega only short)
+among (_ ∷ _) zero zero _ _ _ _ _ = refl
+among (_ ∷ _) zero (suc _) _ _ _ _ full = absurd (omega only (full (omega only)))
+among (_ ∷ _) (suc _) zero _ _ _ inside _ = absurd (omega only inside)
+among (it ∷ rest) (suc len) (suc n) m fits short inside full =
+    ap (λ all. it ∷ all)
+      (among rest len n m (omega only fits) (omega only short) (omega only inside)
+        (λ below. omega only (full (omega only below))))
+
+pub secret-pad-bytes-preserved {𝓁} : needs.secret-pad-bytes-preserved-goal {𝓁}
+secret-pad-bytes-preserved known =
+    let bytes = known.borrow-index.new in
+    let at = known.bytes.at in
+    let with = known.args.with in
+    let done = known.bytes.invariant.done in
+    let next : suc at ≡ known.at.result = omega (known.at.is) in
+    record {
+      fits = omega (known.at.is, known.bytes-test.is);
+      done =
+          ap (λ all. set all at (bit_xor known.element-block.value with)) done
+          ∙ mix_one with bytes at (omega (known.ranges-returned-block.block-length, known.bytes-test.is))
+            (ap (λ all. get_elem? all at) (sym done) ∙ known.element-block.is)
+          ∙ ap (λ n. mixed with (take n bytes) ++ drop n bytes) next;
+    }
+
+pub secret-pad-returns {𝓁} : needs.secret-pad-returns-goal {𝓁}
+secret-pad-returns known =
+    let bytes = known.borrow-index.new in
+    let at = known.bytes.at in
+    let with = known.args.with in
+    let secret = known.args.secret.now in
+    let len = known.min-len.result in
+    let long = known.ranges-returned-block.block-length in
+    let past : length bytes ≤ at = omega (long, known.bytes-test.is) in
+    let is_len : len ≡ min (length secret) 64 = grind (known.min-len.ensures.value, known.len.ensures.value) in
+    let copied : bytes ≡ take len secret ++ drop len (replicate 64 0) =
+        grind (known.index.ensures.value, known.index-2.ensures.value, known.copy_from_slice.ensures.value) in
+    known.bytes.invariant.done
+    ∙ (λ i. mixed with (take_of_length-le bytes {i = at} past i) ++ drop_of_length-le bytes {i = at} past i)
+    ∙ append-nil _
+    ∙ ap (mixed with) (copied ∙ among secret len 64 64 omega (omega is_len) (omega is_len) (omega is_len))

@@ -1,0 +1,33 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Window {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
+from Rattle.flate_flush.specs.Flush use tail
+from Rattle.flate_flush.specs.Keeps use keeps_all
+from Rattle.flate_flush.specs.Frames use moved, reached
+from Rattle.flate_inflate.crate.proofs.Lemmas use copied
+from Rattle.lemmas.specs.Base use List, ap, drop, refl, take, ℕ, ◌++◌, ◌-◌, ◌∙◌, ◌≡◌
+use Rattle.flate_inflate.crate.needs {𝓁} as needs
+
+pub recent-returns-clause-keeps : needs.recent-returns-clause-keeps-goal
+recent-returns-clause-keeps known =
+    let whole : known.borrow-extend_from_slice.new ≡ drop (known.args.end - known.min.result) (take known.args.end known.args.window.now) =
+      equal_appends known.extend_from_slice.ensures.value ∙ grind in
+    rw (← known.min.ensures.value)
+      (reached _ _ _ known.min.result known.requires.inside known.min.ensures.value
+        (copied _ _ known.resize.ensures.value.0 known.args.end known.min.result known.args.len known.requires.inside omega omega
+          (known.resize.ensures.value.2
+            ∙ ap (λ (x : List ℕ). take known.args.len x ++ known.resize.ensures.value.0) whole)))
+
+pub whole-returns : needs.whole-returns-goal
+whole-returns known =
+    equal_appends known.extend_from_slice-2.ensures.value
+    ∙ ap (λ (x : List ℕ). x ++ tail)
+        (equal_appends known.extend_from_slice.ensures.value ∙ rw known.with_capacity-input.ensures.value refl)
+
+pub small-returns-then-len-le65858-clause-keeps : needs.small-returns-then-len-le65858-clause-keeps-goal
+small-returns-then-len-le65858-clause-keeps known = keeps_all _
+
+pub room-returns-clause-keeps : needs.room-returns-clause-keeps-goal
+room-returns-clause-keeps known =
+    reached _ _ _ _ known.requires.inside known.min-keep.ensures.value
+      (moved _ _ _ _ known.requires.inside omega grind)

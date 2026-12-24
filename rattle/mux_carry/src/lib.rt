@@ -1,0 +1,166 @@
+//! Declares a track by the init segment that its catalog entry carries, as `Export::declaration` and `extract_init` of moq-mux's
+//! `container/fmp4/export.rs` do, and turns its picture as `container/rotation.rs` does.
+//!
+//! moq-mux decodes that segment with mp4-atom, and encodes it again. This copies the boxes that say what a sample is instead. So it
+//! only takes a segment of the form that moq-mux's own importer publishes, and refuses any other.
+
+#![total]
+#![never_panics]
+
+pub mod reading;
+pub mod turning;
+
+use mux_init::boxes::{put_box, Defaults, Header, Media, Track};
+use mux_init::entry::Turn;
+use mux_init::language;
+use reading::{count, find, has_only, is_mvhd, mdhd, tkhd, trex, Fields};
+
+const FTYP: u32 = 0x6674_7970;
+const MOOV: u32 = 0x6d6f_6f76;
+const MVHD: u32 = 0x6d76_6864;
+const MVEX: u32 = 0x6d76_6578;
+const MEHD: u32 = 0x6d65_6864;
+const TREX: u32 = 0x7472_6578;
+const TRAK: u32 = 0x7472_616b;
+const TKHD: u32 = 0x746b_6864;
+const EDTS: u32 = 0x6564_7473;
+const META: u32 = 0x6d65_7461;
+const SENC: u32 = 0x7365_6e63;
+const TREF: u32 = 0x7472_6566;
+const UDTA: u32 = 0x7564_7461;
+const MDIA: u32 = 0x6d64_6961;
+const MDHD: u32 = 0x6d64_6864;
+const HDLR: u32 = 0x6864_6c72;
+const MINF: u32 = 0x6d69_6e66;
+const STBL: u32 = 0x7374_626c;
+const STSD: u32 = 0x7374_7364;
+const OPUS: u32 = 0x4f70_7573;
+const DOPS: u32 = 0x644f_7073;
+
+/// Why a segment can't be carried over.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum CarryError {
+    /// moq-mux takes none of these either.
+    NoTracks,
+    MultipleTracks,
+    /// The track's box has 32 bits for its scale.
+    Scale,
+    /// It isn't of the form that moq-mux publishes, and moq-mux may take it.
+    Unsupported,
+}
+
+/// What the init segment of one track says.
+#[derive(Drop)]
+pub struct Source {
+    /// The body of its `ftyp`.
+    pub brands: Vec<u8>,
+    header: Header,
+    media: Media,
+    handler: Vec<u8>,
+    rest: Vec<u8>,
+    /// The samples of an Opus track that only warm its decoder up, of 48,000 a second.
+    pre_skip: u16,
+    defaults: Defaults,
+}
+
+/// How many samples an Opus track skips, or 0 of any other.
+fn pre_skip(minf: &[u8]) -> Option<u16> {
+    let mut fields = Fields { rest: find(find(minf, STBL)?, STSD)? };
+    let (_, count) = (fields.word()?, fields.word()?);
+    if count != 1 {
+        return Some(0);
+    }
+    let Some(record) = find(fields.rest, OPUS) else { return Some(0) };
+    let mut fields = Fields { rest: find(record.get(28..)?, DOPS)? };
+    let _version_and_channels = fields.half()?;
+    fields.half()
+}
+
+impl Source {
+    /// Reads the init segment of a catalog's entry.
+    pub fn read(init: &[u8]) -> Result<Source, CarryError>
+        ensures { (it : _) → result ≡ Ok it → specs.Carries init.now it }
+    {
+        let moov = find(init, MOOV).ok_or(CarryError::Unsupported)?;
+        if !has_only(init, &[FTYP, MOOV], None) || !has_only(moov, &[MVHD, MVEX, TRAK], Some(TRAK)) {
+            return Err(CarryError::Unsupported);
+        }
+        match count(moov, TRAK) {
+            0 => return Err(CarryError::NoTracks),
+            1 => {}
+            _ => return Err(CarryError::MultipleTracks),
+        }
+        Source::of(init, moov).ok_or(CarryError::Unsupported)
+    }
+
+    fn of(init: &[u8], moov: &[u8]) -> Option<Source>
+        requires { specs.Within (specs.box 0x6d6f6f76 moov.now) init.now }
+        ensures { (it : _) → result ≡ Some it → specs.Carries init.now it }
+    {
+        let brands = find(init, FTYP)?;
+        let mvex = find(moov, MVEX)?;
+        let trak = find(moov, TRAK)?;
+        let mdia = find(trak, MDIA)?;
+        let (hdlr, minf) = (find(mdia, HDLR)?, find(mdia, MINF)?);
+        if !has_only(mvex, &[MEHD, TREX], None)
+            || !has_only(trak, &[TKHD, MDIA, EDTS, META, SENC, TREF, UDTA], None)
+            || !has_only(mdia, &[MDHD, HDLR, MINF], None)
+            || !is_mvhd(find(moov, MVHD)?)
+            || brands.len() < 8
+            || brands.len() % 4 != 0
+        {
+            return None;
+        }
+        let mut handler = Vec::new();
+        put_box(&mut handler, HDLR, hdlr)?;
+        put_box(&mut handler, MINF, minf)?;
+        // In this order.
+        let mut rest = Vec::new();
+        'kinds: for kind in [META, SENC, TREF, UDTA] {
+            if let Some(body) = find(trak, kind) {
+                put_box(&mut rest, kind, body)?;
+            }
+        }
+        Some(Source {
+            brands: brands.to_vec(),
+            header: tkhd(find(trak, TKHD)?)?,
+            media: mdhd(find(mdia, MDHD)?)?,
+            handler,
+            rest,
+            pre_skip: pre_skip(minf)?,
+            defaults: trex(find(mvex, TREX)?)?,
+        })
+    }
+
+    /// Its ticks per second.
+    pub fn scale(&self) -> u32 {
+        self.media.scale
+    }
+
+    /// Declares the track with this number and scale. The catalog's language and turn count more than the source's, if it says any.
+    pub fn track(self, id: u32, scale: u64, language: Option<&[u8]>, turn: Option<Turn>) -> Result<Track, CarryError>
+        ensures {
+            (track : _) → result ≡ Ok track →
+                (track.id ≡ id) × (track.media.scale ≡ scale) × (track.handler ≡ self.handler) × (track.rest ≡ self.rest)
+        }
+    {
+        let scale = u32::try_from(scale).map_err(|_| CarryError::Scale)?;
+        let mut header = self.header;
+        if let Some(turn) = turn {
+            header.matrix = turning::turned(turn, header);
+        }
+        let mut media = Media { scale, ..self.media };
+        if language.is_some() || !language::is_named(media.language) {
+            media.language = language::packed(language);
+        }
+        Ok(Track {
+            id,
+            header,
+            media,
+            handler: self.handler,
+            skipped: self.pre_skip as u64 * scale as u64 / 48_000,
+            rest: self.rest,
+            defaults: self.defaults,
+        })
+    }
+}

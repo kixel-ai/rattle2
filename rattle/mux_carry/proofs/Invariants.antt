@@ -1,0 +1,34 @@
+-- What each loop keeps true, and why it ends.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
+from RattleGenerated.Prelude use ◌++◌, ◌≡◌
+from Rattle.mux_carry.crate.given use reading-count-given, reading-find-given, reading-has_only-given
+from Rattle.mux_carry.specs use Within, box
+from native.List use length
+from std.List use List
+from std.Option use some
+
+abbrev pub reading-has_only {𝓁} : reading-has_only-given {𝓁, _}
+reading-has_only = record {
+  boxes = λ now. now.kinds ≡ now.args.kinds;
+  boxes-measure = λ now. length now.rest;
+  kinds = λ now. now.at ≤ length now.kinds.now;
+  kinds-measure = λ now. length now.kinds - now.at;
+}
+
+abbrev pub reading-count {𝓁} : reading-count-given {𝓁, _}
+reading-count = record {
+  boxes = λ now. now.count + length now.rest.now ≤ length now.data.now;
+  boxes-measure = λ now. length now.rest;
+}
+
+-- What was read and what is left is all, and the box that was found is in it.
+abbrev pub reading-find {𝓁} : reading-find-given {𝓁, _}
+reading-find = record {
+  boxes = λ now.
+    ((before : List _) × (now.data.now ≡ before ++ now.rest.now))
+    × ((body : _) → now.found ≡ some body → Within (box now.kind body.now) now.data.now);
+  boxes-measure = λ now. length now.rest;
+}

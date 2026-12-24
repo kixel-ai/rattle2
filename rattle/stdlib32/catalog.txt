@@ -62,7 +62,7 @@ word std::thread-parallelism-available_parallelism
 word std::thread-sleeping-try_sleep
 
 # What our programs have of those, and of their own
-boundary: 1974 functions, 1755 of the library, 14 only for 64 bits
+boundary: 1981 functions, 1756 of the library, 14 only for 64 bits
   boundary::numbers::i128s
   boundary::numbers::i16s
   boundary::numbers::i32s
@@ -78,28 +78,52 @@ boundary: 1974 functions, 1755 of the library, 14 only for 64 bits
   core::sync::atomic::plain::impl-Atomic-u64::load
   core::sync::atomic::plain::impl-Atomic-u64::swap
 comb: 13 functions, 3 of the library, 0 only for 64 bits
+doorbell: 94 functions, 74 of the library, 0 only for 64 bits
 fanout: 598 functions, 497 of the library, 2 only for 64 bits
   core::sync::atomic::plain::impl-Atomic-u64-2::fetch_add
   core::sync::atomic::plain::impl-Atomic-u64::swap
+flate: 656 functions, 478 of the library, 0 only for 64 bits
 h264_transform: 160 functions, 126 of the library, 0 only for 64 bits
 hls: 519 functions, 457 of the library, 0 only for 64 bits
-kodecs_h265: 1076 functions, 765 of the library, 0 only for 64 bits
+kernels: 44 functions, 42 of the library, 0 only for 64 bits
+kodecs_h264: 1012 functions, 797 of the library, 0 only for 64 bits
+kodecs_h265: 1090 functions, 772 of the library, 0 only for 64 bits
 kodecs_rtmp_wire: 634 functions, 525 of the library, 0 only for 64 bits
 kongest: 1129 functions, 682 of the library, 0 only for 64 bits
-kuic_base: 908 functions, 787 of the library, 0 only for 64 bits
+kuic_base: 938 functions, 793 of the library, 0 only for 64 bits
 kuic_buffer: 956 functions, 816 of the library, 0 only for 64 bits
 kuic_ids: 832 functions, 613 of the library, 0 only for 64 bits
-kuic_wire: 1185 functions, 790 of the library, 0 only for 64 bits
+kuic_recovery: 2041 functions, 1131 of the library, 0 only for 64 bits
+kuic_streams: 2039 functions, 1125 of the library, 0 only for 64 bits
+kuic_wire: 1195 functions, 793 of the library, 0 only for 64 bits
+lock_free: 627 functions, 572 of the library, 3 only for 64 bits
+  core::sync::atomic::plain::impl-Atomic-u64-2::fetch_add
+  core::sync::atomic::plain::impl-Atomic-u64::load
+  core::sync::atomic::plain::impl-Atomic-u64::store
+loudness: 565 functions, 561 of the library, 1 only for 64 bits
+  core::num::elementary::faithful::next_one
 moq_archive: 993 functions, 778 of the library, 0 only for 64 bits
 moq_auth: 1476 functions, 1147 of the library, 0 only for 64 bits
+moq_jitter: 967 functions, 664 of the library, 0 only for 64 bits
 moq_model: 1925 functions, 1213 of the library, 1 only for 64 bits
   core::iter::step::integers::impl-Step-for-usize::greatest
-moq_mux_core: 1030 functions, 811 of the library, 0 only for 64 bits
-moq_route: 2196 functions, 1489 of the library, 0 only for 64 bits
-moq_track: 1203 functions, 842 of the library, 0 only for 64 bits
-moq_wire: 2921 functions, 1534 of the library, 1 only for 64 bits
+moq_msf: 1139 functions, 1039 of the library, 0 only for 64 bits
+moq_mux_core: 1031 functions, 811 of the library, 0 only for 64 bits
+moq_mux_fmp4: 1111 functions, 858 of the library, 0 only for 64 bits
+moq_priority: 944 functions, 869 of the library, 2 only for 64 bits
+  core::sync::atomic::plain::impl-Atomic-u64-2::fetch_add
+  core::sync::atomic::plain::impl-Atomic-u64::load
+moq_relay: 1006 functions, 833 of the library, 0 only for 64 bits
+moq_route: 2311 functions, 1493 of the library, 0 only for 64 bits
+moq_session: 1921 functions, 1067 of the library, 1 only for 64 bits
   core::iter::step::integers::impl-Step-for-usize::greatest
-shard: 2271 functions, 1303 of the library, 0 only for 64 bits
+moq_track: 1209 functions, 843 of the library, 0 only for 64 bits
+moq_webrtc: 1566 functions, 1182 of the library, 0 only for 64 bits
+moq_wire: 3150 functions, 1534 of the library, 1 only for 64 bits
+  core::iter::step::integers::impl-Step-for-usize::greatest
+shard: 2274 functions, 1303 of the library, 0 only for 64 bits
+opus_range: 68 functions, 39 of the library, 0 only for 64 bits
+qmux: 1972 functions, 1080 of the library, 0 only for 64 bits
 rangemap: 874 functions, 791 of the library, 0 only for 64 bits
 slab: 678 functions, 560 of the library, 0 only for 64 bits
 spike: 312 functions, 307 of the library, 1 only for 64 bits

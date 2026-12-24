@@ -1,0 +1,60 @@
+--- a/inflate/src/lib.rt
++++ b/inflate/src/lib.rt
+@@ -1,5 +1,6 @@
+ // Copyright 2026 Anthropic PBC
+ // SPDX-License-Identifier: Apache-2.0
++// Modified by Kixel, 2026-12-24
+ 
+ //! A decoder of deflate streams.
+ 
+@@ -11,10 +12,10 @@
+ mod tables;
+ 
+ use common::{Bits, Error, stored};
+-use tables::Tables;
++pub use tables::Tables;
+ 
+ /// It makes the tables for each kind of block when it first needs them.
+-fn block(
++pub fn block(
+     kind: u64,
+     fixed: &mut Option<Tables>,
+     own: &mut Option<Tables>,
+--- a/lemmas/specs/Ratio.antt
++++ b/lemmas/specs/Ratio.antt
+@@ -1,5 +1,6 @@
+ -- Copyright 2026 Anthropic PBC
+ -- SPDX-License-Identifier: Apache-2.0
++-- Modified by Kixel, 2026-12-24
+ 
+ -- A bit gives 129 bytes at most, since a match of 258 takes two bits at least.
+ 
+@@ -37,8 +38,8 @@
+ after [] r h = h
+ after (b ∷ w) r h = after w r h.1
+ 
+-record Has {X : Type 0} (P : X → Type 0) (x : Option X) : Type 0 where
+-  holds : Holds P x
++pub record Has {X : Type 0} (P : X → Type 0) (x : Option X) : Type 0 where
++  pub holds : Holds P x
+ 
+ no : {X : Type 0} {P : X → Type 0} → Has P none
+ no = record { holds = tt }
+@@ -168,7 +169,7 @@
+ 
+ -- ---- blocks
+ 
+-abbrev Paid : (bs out : List ℕ) → List ℕ × List ℕ → Type 0
++abbrev pub Paid : (bs out : List ℕ) → List ℕ × List ℕ → Type 0
+ Paid bs out p = IsBits p.1 × (length p.0 + 129 * length p.1 ≤ length out + 129 * length bs)
+ 
+ coded_paid : (ws ds : List (List ℕ)) (f : ℕ) (bs out : List ℕ)
+@@ -223,7 +224,7 @@
+     weaker (Paid bs out) _ (coded_paid (words h.0) (words h.1) (suc (length h.2)) h.2 out l.holds.0)
+       λ p k. (k.0, omega (k.1, l.holds.1))
+ 
+-block_paid : (kind : ℕ) (bs out : List ℕ) → IsBits bs → Has (Paid bs out) (block kind bs out)
++pub block_paid : (kind : ℕ) (bs out : List ℕ) → IsBits bs → Has (Paid bs out) (block kind bs out)
+ unfolding block
+ block_paid zero bs out is = stored_paid bs out is
+ block_paid (suc zero) bs out is =

@@ -67,6 +67,7 @@ cache = false
 run = """
 if [ "$(uname -sm)" = "Linux x86_64" ]; then
   rattle/toolchain.sh
+  rattle/zlib/check.sh
   rattle/snek.sh prove --check
   # Or no other host could test the Rust.
   rattle/snek.sh upload --check
@@ -101,7 +102,7 @@ paths = [
 after = ["mir"]
 run = "cargo clippy --workspace --all-targets -- -D warnings"
 
-# The crates that no generated one is below, with `native`. `TOOLS` in mir2rs/tests/gate.py names them, and `crates` tests all others.
+# The crates that no generated one is below, with `native`. `TOOLS` in snek/src/testing/targets.rs names them, and `crates` tests all others.
 [tests.tools]
 tier = "gate"
 paths = [
@@ -129,6 +130,54 @@ paths = [
 after = ["mir"]
 run = "cargo test -p mir2rs -p migrate -p parity -p rattle-ir -p snek"
 
+# That the 32-bit catalog names every program that we translate, and no other.
+[tests.catalog]
+tier = "gate"
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "generated/*/Cargo.toml",
+  "rattle/**/snek.toml",
+  "rattle/snek.sh",
+  "rattle/stdlib32/catalog.txt",
+  "rattle/stdlib32/reach.py",
+  "rust-toolchain.toml",
+  "snek.toml",
+  "snek/**",
+]
+run = "python3 -I rattle/stdlib32/reach.py --check"
+
+# That `mir2rs` takes each crate that has an `[rs]`. `crates` only sees those that a package in generated/ builds, and not
+# `native_relay/shard`, which `just native-relay-bench` does.
+[tests.emit]
+tier = "gate"
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "generated/*/Cargo.toml",
+  "mir2rs/**",
+  "rattle-ir/**",
+  "rattle/**/mir/**",
+  "rattle/**/snek.toml",
+  "rust-toolchain.toml",
+  "snek.toml",
+  "snek/**",
+]
+after = ["mir"]
+run = '''
+set -euo pipefail
+found=$(git ls-files -co --exclude-standard -- 'rattle/**/snek.toml' | xargs grep -l '^\[rs\]')
+[ -n "$found" ]
+# As `crates` builds it, with an optimized `mir2rs`.
+cargo build -q -p snek
+failed=0
+for it in $found; do
+  it=$(dirname "${it#rattle/}")
+  "${CARGO_TARGET_DIR:-target}/debug/snek" rs emit "$it" || { echo "mir2rs refuses rattle/$it" >&2 && failed=1; }
+done
+exit $failed
+'''
+
 # The contracts of the foreign code that `rattle/native_ffi` calls, tried on that code. It has no Rattle in it.
 [tests.native]
 tier = "gate"
@@ -150,13 +199,7 @@ cargo test -p rattle-native
 cargo test --release -p rattle-native
 """
 
-# That a pass of gate.py counts for the right crates, targets and checkouts.
-[tests.passes]
-tier = "gate"
-paths = ["mir2rs/tests/*.py"]
-run = "python3 mir2rs/tests/test_gate.py"
-
-# The generated crates and those that use them, on each target that gate.py lists. It skips each crate that passed before
+# The generated crates and those that use them, on each target that `snek` has. It skips each crate that passed before
 # with the same Rust, so what a change reaches here is found crate by crate.
 [tests.crates]
 tier = "gate"
@@ -190,7 +233,7 @@ paths = [
   "worker/**",
 ]
 after = ["mir"]
-run = "mir2rs/tests/gate.py"
+run = "rattle/snek.sh test"
 
 # That the tests above would see a mistake in the translator. It skips what was seen before in the same way.
 [tests.planted]

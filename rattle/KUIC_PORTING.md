@@ -98,7 +98,7 @@ A proof then takes the traits' contracts as given. State only what the core uses
 | `siphasher` | Done: [`siphash.rt`](kuic_tokens/src/siphash.rt), tested against the crate. It signs connection IDs in `cid_generator.rs`. |
 | `fastbloom` | Rust, behind the `TokenLog` trait that already hides it |
 | `qlog`, `tracing` | Rust, and macros that do nothing |
-| `thiserror` | Written by hand |
+| `thiserror` | [`rattle/thiserror`](thiserror/src/lib.rt), by the same attributes |
 
 ### Hash maps
 

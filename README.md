@@ -47,6 +47,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | It answers as moq's own `kuic` does | **Tested**, [as below](#quic-recovery) |
 | [`qmux`](#qmux), QUIC's streams over a transport that keeps the order, never panics, never sends or takes more than was granted, and stays closed once it is | **Proven** by Rattle, about its MIR, [as below](#qmux) |
 | `qmux` does the same as moq's own `kuic`, and two of its endpoints come to rest on every small schedule | **Tested**, [as below](#qmux) |
+| [QUIC's streams](#quic-streams) over a network that loses, repeats and reorders packets never panic, never send or take more than was granted, and give a stream's reader each byte once and in order | **Proven** by Rattle, about their MIR, [as below](#quic-streams) |
+| They do the same as moq's own `kuic`, and two endpoints get every byte across | **Tested**, [as below](#quic-streams) |
 | [moq's wire codecs](#wire-codecs) never panic, overflow or read out of bounds, whatever a peer sends, and always end | **Proven** by Rattle, about their MIR |
 | A message reads back as it was written | **Proven** for [22 of their messages](#wire-codecs), and **tested** for the rest |
 | The codecs do the same as moq's own | **Tested**, [as below](#wire-codecs) |
@@ -959,7 +961,28 @@ It shares the order, the line of writers and the credit with [QMux](#qmux), in `
 - **`discard_unread`** also gives back the credit of what it forgets, of which nobody hears, as the connection ended.
 - What a packet carried is counted by whoever reads its frames, and not by the streams.
 
-COSTS
+`just kuic-streams-bench sim` counts the instructions that a packet costs both endpoints together, once the flow is steady, beside `kuic`'s own streams. This is measured, and not proven.
+
+| Instructions for each packet | `kuic` | Ours | |
+|---|---|---|---|
+| 1 stream, 10 in flight | 10,280 | 7,922 | −23% |
+| 1 stream, 1,000 in flight | 10,404 | 7,977 | −23% |
+| The same, 1 in 10 lost | 13,409 | 10,958 | −18% |
+| 1,000 streams, 10 in flight | 10,549 | 10,964 | +4% |
+| 1,000 streams, 1,000 in flight, 1 in 10 lost | 11,475 | 11,911 | +4% |
+| A stream for each packet, 10 in flight | 12,433 | 14,575 | +17% |
+| A stream for each packet, 1,000 in flight | 12,497 | 15,300 | +22% |
+| The same, 1 in 10 lost | 13,972 | 18,635 | +33% |
+| Datagrams, 10 in flight | 8,198 | 5,182 | −37% |
+| Datagrams, 1,000 in flight, 1 in 10 lost | 7,664 | 5,159 | −33% |
+
+`kuic` hands each waiting task a waker. The comparison's table of those tasks takes 348 to 3,931 instructions, which are left out here. Ours has its own table of who waits, and the numbers have what that costs.
+
+**An ACK walks no lost packet that it isn't about.** On a single stream, to lose one packet in ten adds 3,000 instructions to each packet on either side, with 1,000 in flight.
+
+**Short streams cost more than `kuic`'s.** Each new one zeroes a 4 KiB slab for its first bytes, and Valgrind counts one instruction for each byte of that, 4,123 in all. A CPU writes many at a time, but we took no times. The rest is that we look a stream up in trees, where `kuic` has hash maps. Losses keep about a hundred streams open at the receiver instead of one, so its trees get deeper.
+
+**Sharing its crates costs QMux nothing:** a record takes at most 5 instructions more or fewer than before, of 5,793 to 14,801.
 
 ## Foreign calls
 

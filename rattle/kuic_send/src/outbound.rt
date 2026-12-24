@@ -22,7 +22,7 @@ pub struct Ended {
 #[derive(Drop)]
 pub struct Outbound {
     pub book: Outbox<Sending>,
-    pub order: Schedule,
+    pub order: Schedule<true>,
     line: Admission,
     stalls: SendStalls,
     /// Each stream that is gone, until its ID is released.

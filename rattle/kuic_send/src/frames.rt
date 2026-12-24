@@ -38,7 +38,7 @@ impl Outbound {
         'frames: while out.len().saturating_add(STREAM_SIZE) < end {
             let before = out.len();
             // A datagram that no such packet has room for steps aside.
-            match self.order.pop(most) {
+            match self.order.pop_within(most) {
                 None => break,
                 Some(Next::Datagram(group, frame)) => {
                     // It can't be split, so it leads the next packet.

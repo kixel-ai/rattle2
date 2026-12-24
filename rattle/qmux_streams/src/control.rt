@@ -139,7 +139,7 @@ impl Streams {
     fn write_data(&mut self, out: &mut Vec<u8>, budget: usize, fair: bool, sent: &mut Sent) {
         'frames: while out.len().saturating_add(STREAM_SIZE) < budget {
             let before = out.len();
-            match self.outbound.order.pop(budget) {
+            match self.outbound.order.pop() {
                 None => return,
                 Some(Next::Datagram(group, frame)) => {
                     // It can't be split, so it leads the next record.

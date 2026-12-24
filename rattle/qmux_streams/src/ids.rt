@@ -127,9 +127,11 @@ impl Way {
 
     /// Takes it.
     pub fn take_blocked(&mut self) -> bool {
-        let blocked = self.blocked;
+        if !self.blocked {
+            return false;
+        }
         self.blocked = false;
-        blocked
+        true
     }
 
     /// Whether a STREAMS_BLOCKED is due, which this keeps until [`Self::send_blocked`].

@@ -5,8 +5,8 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ℕ, max, ◌-◌, ◌≤◌
 from RattleGenerated.Prelude use ◌++◌, ◌≡◌
 from Rattle.mux_init.crate.given use
-    boxes-extends-given, boxes-largest-given, boxes-put_tracks-given, language-find-given, language-primary-given
-from Rattle.mux_init.specs use boxes, extends, largest, traks
+    boxes-extends-given, boxes-largest-given, boxes-put_tracks-given, entry-divisor-given, language-find-given, language-primary-given
+from Rattle.mux_init.specs use Divides, boxes, extends, largest, traks
 from native.List use length
 
 abbrev pub language-find {𝓁} : language-find-given {𝓁, _}
@@ -32,4 +32,11 @@ boxes-extends = record {
 abbrev pub boxes-put_tracks {𝓁} : boxes-put_tracks-given {𝓁, _}
 boxes-put_tracks = record {
   tracks = λ now. now.out.old ++ boxes (traks now.tracks-iterator) ≡ now.args.out.old ++ boxes (traks now.args.tracks.now);
+}
+
+-- What divides both of what is left divides both of what was given.
+abbrev pub entry-divisor {𝓁} : entry-divisor-given {𝓁, _}
+entry-divisor = record {
+  steps = λ now. (it : ℕ) → Divides it now.a → Divides it now.b → Divides it now.args.a × Divides it now.args.b;
+  steps-measure = λ now. now.b;
 }

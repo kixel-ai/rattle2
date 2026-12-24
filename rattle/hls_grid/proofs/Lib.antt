@@ -1,0 +1,25 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌/◌, ◌*◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.hls_grid.crate.needs use
+    grid-segment_length-returns-clause-least-goal, grid-segment_length-returns-clause-whole-goal, time-rounded-returns-goal
+from Rattle.hls_grid.specs.Lemmas.Lines use least_multiple
+from Rattle.hls_grid.specs use rounded
+from RattleGenerated.Prelude use List, [], refl, ◌++◌, ◌∷◌, ◌≡◌
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+pub time-rounded-returns {𝓁} : time-rounded-returns-goal {𝓁}
+unfolding rounded
+time-rounded-returns known = grind
+
+pub grid-segment_length-returns-clause-whole {𝓁} : grid-segment_length-returns-clause-whole-goal {𝓁}
+grid-segment_length-returns-clause-whole known some =
+    (((1000000000 + known.max-interval.result) - 1) / known.max-interval.result, grind)
+
+pub grid-segment_length-returns-clause-least {𝓁} : grid-segment_length-returns-clause-least-goal {𝓁}
+grid-segment_length-returns-clause-least known count enough some =
+    grind (least_multiple 1000000000 known.max-interval.result count)

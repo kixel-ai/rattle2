@@ -1163,14 +1163,13 @@ pub fn receive_window(stream: Option<u64>, connection: Option<u64>) -> u64 {
     }
 }
 
-/// What a run costs in a record and in the skips, how far a local writer goes ahead, and the sizes of the codec's buffers.
-pub fn constants() -> [u64; 6] {
+/// What a run costs in a record and in the skips, how far a local writer goes ahead, and the size of a frame's segments.
+pub fn constants() -> [u64; 5] {
     [
         moq_record::record::RUN_OVERHEAD,
         moq_record::skips::RUN_OVERHEAD,
         moq_pace::pace::LOCAL,
         moq_data::flate::SEGMENT as u64,
-        moq_data::flate::CHUNK as u64,
         ENTRY_HEAP,
     ]
 }

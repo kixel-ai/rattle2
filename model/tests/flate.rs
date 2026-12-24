@@ -69,7 +69,56 @@ fn what_is_not_deflate_is_refused() {
     assert_eq!(Decoder::new().frame(&[0xff; 8], 100), malformed);
     // A last block, empty and with fixed codes, and then more.
     assert_eq!(Decoder::new().frame(&[0x03, 0x00, 7], 0), malformed);
-    let sent = &sent(&[noise(100, 1)])[0];
-    let cut = Decoder::new().frame(&sent[..50], 100);
-    assert!(cut.is_err(), "half of it is there");
+    // Each is made by hand. They reach one byte before the first, and as far as a distance goes.
+    for sent in [
+        &[0x4a, 4, 0x42, 0, 0][..],
+        &[2, 2, 0, 0],
+        &[2, 0xde, 0xff, 0xf, 0],
+    ] {
+        assert_eq!(Decoder::new().frame(sent, 4), malformed);
+    }
+    let near = Decoder::new().frame(&[0x4a, 4, 2, 0, 0], 4);
+    assert_eq!(near, Ok(vec![Bytes::from("aaaa")]));
+}
+
+#[test]
+fn a_frame_cut_short_is_refused() {
+    for frame in [
+        b"abc".repeat(100),
+        b"moq".to_vec(),
+        b"{\"seq\":17}".to_vec(),
+    ] {
+        let sent = &sent(std::slice::from_ref(&frame))[0];
+        for end in 0..sent.len() {
+            let cut = Decoder::new().frame(&sent[..end], frame.len());
+            assert!(cut.is_err(), "{end} bytes of {}", sent.len());
+        }
+    }
+    // It gives all that it says, but stops before its block does. zlib-rs takes it.
+    let sent = [0x4a, 4, 2, 0, 0];
+    assert_eq!(Decoder::new().frame(&sent[..3], 4), Err(Error::Malformed));
+}
+
+/// DEFLATE has no checksum, and both sides know the four bytes that every frame ends in, so those aren't sent. A stored
+/// block that lacks exactly its last four gets them instead, and zlib-rs reads the same.
+#[test]
+fn one_cut_is_another_frame() {
+    let frame = noise(100, 1);
+    let sent = &sent(std::slice::from_ref(&frame))[0];
+    for end in 0..sent.len() {
+        let cut = Decoder::new().frame(&sent[..end], 100);
+        if end == 5 + 96 {
+            let other = [&frame[..96], &[0, 0, 0xff, 0xff]].concat();
+            assert_eq!(cut, Ok(vec![other.into()]));
+        } else {
+            assert!(cut.is_err(), "{end} bytes of {}", sent.len());
+        }
+    }
+}
+
+#[test]
+fn both_can_move_to_another_thread() {
+    fn is_send_and_sync<T: Send + Sync>() {}
+    is_send_and_sync::<Encoder>();
+    is_send_and_sync::<Decoder>();
 }

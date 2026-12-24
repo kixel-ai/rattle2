@@ -57,6 +57,22 @@ public_type flate::Refused {
     implements "Eq"
     drop "flate::Refused::impl-Drop::drop"
 }
+public_type flate::Segments {
+    doc The parts of a frame, each of 1 MiB but the last.
+    derive "Drop"
+    field "of" "std::vec::IntoIter<Vec<u8>>" private
+    send
+    sync
+    drop "flate::Segments::impl-Drop::drop"
+}
+public_fn "flate::impl-Segments::next" {
+    doc Takes the next part.
+    on "Segments" "flate::Segments"
+    total
+    receiver "&mut self" "flate::Segments"
+    result "Option<Vec<u8>>" "alloc::vec::Vec"
+    clause "ensures"
+}
 public_type flate::Decoder {
     doc Reads them.
     derive "Drop"
@@ -82,13 +98,15 @@ public_fn "flate::impl-Decoder::reset" {
 public_fn "flate::impl-Decoder::frame" {
     doc Reads the next frame, which says that it has `size` bytes. After an error, the rest of the group is refused too.
     doc
-    doc A size that no frame this long can have is refused before anything is allocated for it.
+    doc A size that no frame this long can have is refused before anything is allocated for it. Any other costs a copy of
+    doc `sent`, a window of 98,625 bytes at most, and segments with room for twice what the frame gives before it ends or
+    doc is refused.
     on "Decoder" "flate::Decoder"
     total
     receiver "&mut self" "flate::Decoder"
     parameter sent "&[u8]"
     parameter size "usize"
-    result "Result<Vec<u8>, Refused>" "alloc::vec::Vec" "flate::Refused"
+    result "Result<Segments, Refused>" "flate::Segments" "flate::Refused"
     clause "ensures"
 }
 public_fn "flate::impl-Decoder::held" {
@@ -106,6 +124,6 @@ crate bytes
 crate common
 crate flate_blocks
 crate flate_deflate
+crate moq_data
 crate inflate
 crate flate_inflate
-crate moq_data

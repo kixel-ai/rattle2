@@ -11,6 +11,8 @@ use kio::clock::{Instant, sim};
 use super::{Observer, Serving};
 use crate::parity::{Random, check, with_stack};
 
+pub(crate) mod phases;
+
 const WINDOW: Duration = Duration::from_millis(1000);
 
 /// Lets all others go on for as long as they can, while time stands still.
@@ -85,6 +87,22 @@ async fn pair() -> Pair {
         remote,
         _keep: vec![Box::new((published, route, track))],
     }
+}
+
+/// The peer reads through the link.
+async fn read(pair: &mut Pair) {
+    let mut broadcast = pair
+        .remote
+        .consume()
+        .follow("b", None)
+        .expect("a broadcast");
+    let broadcast = broadcast
+        .available()
+        .await
+        .expect("open")
+        .expect("announced");
+    let track = broadcast.track("t").expect("a track");
+    pair.reader = Some(track.subscribe(None).await.expect("a reader"));
 }
 
 /// A link whose first dial is still running, as `cluster.rs` has it, until the sender is dropped.
@@ -266,18 +284,7 @@ async fn run(script: &[u8]) -> String {
                 let pair = relay.all[at].pair.as_mut().expect("a session");
                 pair.reader = None;
                 if step == 6 {
-                    let mut broadcast = pair
-                        .remote
-                        .consume()
-                        .follow("b", None)
-                        .expect("a broadcast");
-                    let broadcast = broadcast
-                        .available()
-                        .await
-                        .expect("open")
-                        .expect("announced");
-                    let track = broadcast.track("t").expect("a track");
-                    pair.reader = Some(track.subscribe(None).await.expect("a reader"));
+                    read(pair).await;
                 }
             }
             4 if matches!(relay.all[at].phase, Phase::Closed) => {}

@@ -164,9 +164,9 @@ impl Ear {
             phase_start: None,
             frequency: &self.end.frequency,
         };
-        let mut reader = Reader { session: &mut self.end.session, timers: &mut self.end.timers, kept: &mut self.kept };
+        let reader = Reader { session: &mut self.end.session, timers: &mut self.end.timers, kept: &mut self.kept };
         let phase = self.end.ring.phase();
-        let step = open(&mut self.end.path, &mut self.end.ring, &reading, &mut reader, arrived, sealed);
+        let step = open(&mut self.end.path, &mut self.end.ring, &reading, reader, arrived, sealed);
         self.tally.updates += (phase != self.end.ring.phase()) as u64;
         match step {
             Step::Dropped(Why::Forged) => self.tally.forged += 1,

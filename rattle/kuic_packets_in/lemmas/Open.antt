@@ -96,13 +96,14 @@ mod _ {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option 
       subst (Judged opens reading arrived old new it) (sym becomes) (same, inr tells.3)
   judged_refused old new it high Refused.Unprotected step is protected path timers kept phases counts tells becomes = absurd (protected tells.3)
   judged_refused old new it high Refused.Exhausted step is protected path timers kept phases counts tells becomes =
-      subst (Judged opens reading arrived old new it) (sym becomes.1) (kept, grind only (path), inl (grind_qf only (counts)))
+      subst (Judged opens reading arrived old new it) (sym becomes.1)
+        (inl (grind_qf only (path, timers, kept, phases, counts), inl (grind_qf only (counts))))
   judged_refused old new it high Refused.ReservedBits step is protected path timers kept phases counts tells becomes =
       subst (Judged opens reading arrived old new it) (sym becomes.1)
-        (kept, grind only (path), inr (by_peer old it high tells.0 is tells.1 tells.2))
+        (inl (grind_qf only (path, timers, kept, phases, counts), inr (by_peer old it high tells.0 is tells.1 tells.2)))
   judged_refused old new it high Refused.KeyUpdate step is protected path timers kept phases counts tells becomes =
       subst (Judged opens reading arrived old new it) (sym becomes.1)
-        (kept, grind only (path), inr (by_peer old it high tells.0 is tells.1 tells.2))
+        (inl (grind_qf only (path, timers, kept, phases, counts), inr (by_peer old it high tells.0 is tells.1 tells.2)))
 
   -- A packet whose header is shown comes as its keys judge it.
   pub comes_judged : (old new : State C O) (sealed : datagram-Sealed) (it : Shown) (step : Step) → Shows sealed.partial.header it.header

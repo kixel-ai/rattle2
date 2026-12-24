@@ -1,10 +1,7 @@
 -- What follows for all spaces.
-from Prim.Native.Nat use ℕ
-from Rattle.kio.types use clock-Instant
 from Rattle.kuic_packet.types use SpaceId
-from Rattle.kuic_packets_in.specs.Numbers use At, Hears, HearsAt
-from Rattle.kuic_packets_in.types use datagram-Mark as Mark
-from Rattle.kuic_spaces.specs.Spaces use Lends, SameDates, SameNumbers, last_asked, next_of, numbers_at
+from Rattle.kuic_packets_in.specs.Numbers use At
+from Rattle.kuic_spaces.specs.Spaces use Lends, SameDates, SameNumbers, numbers_at
 from Rattle.kuic_spaces.types use numbers-NumberSpace as NumberSpace, spaces-Spaces as Spaces
 from RattleGenerated.Prelude use None, Option, Some, inl, inr, refl, ◌≡◌, ◌≢◌, ◌⊎◌
 from RattleOwnership.References use MutValue
@@ -20,20 +17,34 @@ lends_at old new space it Changes (was, is, others) changes =
     (subst (λ at. elim at [ Some before ↦ elim (numbers_at new space) [ Some after ↦ Changes before after | None ↦ ⊥ ] | None ↦ ⊥ ]) (sym was)
       (subst (λ at. elim at [ Some after ↦ Changes it.old after | None ↦ ⊥ ]) (sym is) changes), others)
 
--- What no change of the space touches is as before in all of them.
-kept : {A : Type 0} (of : Option NumberSpace → A) (old new : Spaces) (space : SpaceId) (Changes : (before after : NumberSpace) → Type 0)
-    → ((before after : NumberSpace) → Changes before after → of (Some after) ≡ of (Some before)) → At old new space Changes
-    → (at : SpaceId) → of (numbers_at new at) ≡ of (numbers_at old at)
-kept of old new space Changes keeps (here, others) at = elim (same at space) [
-    inl is ↦ subst (λ at. of (numbers_at new at) ≡ of (numbers_at old at)) (sym is) (both (numbers_at old space) (numbers_at new space) here)
-    | inr apart ↦ grind only (others at apart)
+-- What holds between the numbers of each space before and after, if it holds of those that changed, and of any that didn't.
+pub at_each : {A : Type 0} (of : Option NumberSpace → A) (Holds : A → A → Type 0) (old new : Spaces) (space : SpaceId)
+    (Changes : (before after : NumberSpace) → Type 0) → ((before after : NumberSpace) → Changes before after → Holds (of (Some before)) (of (Some after)))
+    → ((it : A) → Holds it it) → At old new space Changes → (at : SpaceId) → Holds (of (numbers_at old at)) (of (numbers_at new at))
+at_each of Holds old new space Changes changed kept (here, others) at = elim (same at space) [
+    inl is ↦ subst (λ at. Holds (of (numbers_at old at)) (of (numbers_at new at))) (sym is) (both (numbers_at old space) (numbers_at new space) here)
+    | inr apart ↦ subst (λ it. Holds (of (numbers_at old at)) (of it)) (sym (others at apart)) (kept (of (numbers_at old at)))
   ]
   where
     both : (before after : Option NumberSpace) → elim before [ Some before ↦ elim after [ Some after ↦ Changes before after | None ↦ ⊥ ] | None ↦ ⊥ ]
-        → of after ≡ of before
-    both (Some before) (Some after) here = keeps before after here
+        → Holds (of before) (of after)
+    both (Some before) (Some after) here = changed before after here
     both (Some before) None here = elim here [ ]
     both None _ here = elim here [ ]
+
+-- When something was last sent, and the next number to send, are as before if the change of the space keeps them.
+pub at_dates : (old new : Spaces) (space : SpaceId) (Changes : (before after : NumberSpace) → Type 0)
+    → ((before after : NumberSpace) → Changes before after → after.time_of_last_ack_eliciting ≡ before.time_of_last_ack_eliciting) → At old new space Changes
+    → SameDates old new
+unfolding SameDates
+at_dates old new space Changes keeps there =
+    at_each (λ it. elim it [ Some it ↦ it.time_of_last_ack_eliciting | None ↦ None ]) (λ before after. after ≡ before) old new space Changes keeps (λ it. refl) there
+
+pub at_numbers : (old new : Spaces) (space : SpaceId) (Changes : (before after : NumberSpace) → Type 0)
+    → ((before after : NumberSpace) → Changes before after → after.sent.next ≡ before.sent.next) → At old new space Changes → SameNumbers old new
+unfolding SameNumbers
+at_numbers old new space Changes keeps there =
+    at_each (λ it. elim it [ Some it ↦ it.sent.next | None ↦ 0 ]) (λ before after. after ≡ before) old new space Changes keeps (λ it. refl) there
 
 pub at_of : (old new : Spaces) (space of : SpaceId) (lent : Option (MutValue NumberSpace)) (it : MutValue NumberSpace) (Changes : (before after : NumberSpace) → Type 0)
     → Lends old new of lent → lent ≡ Some it → of ≡ space → Changes it.old it.new → At old new space Changes

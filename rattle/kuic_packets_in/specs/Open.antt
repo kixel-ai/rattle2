@@ -102,10 +102,11 @@ mod _ {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option 
   Judged old new it (Step.Data packet) =
       Accepted old new it packet.contents.about × (new.kept ≡ old.kept) × Unread it packet.contents × (space_of it.header ≡ SpaceId.Data)
       × (reading.handshaking ≡ false)
-  -- Only the peer ends the connection, or too many forged packets do.
+  -- Only the peer ends the connection, by a packet that breaks the rules or that has no frame, or too many forged packets do.
   Judged old new it (Step.Fault _) =
-      (new.kept ≡ old.kept) × (new.path ≡ record old.path { spaces = new.path.spaces })
-      × ((old.keys.most_failures < new.keys.failures) ⊎ ((number len : ℕ) × Read old it number len))
+      ((new ≡ record old { keys = record old.keys { failures = new.keys.failures } })
+        × ((old.keys.most_failures < new.keys.failures) ⊎ ((number len : ℕ) × Read old it number len)))
+      ⊎ ((new.kept ≡ old.kept) × ((about : packet-About) × Accepted old new it about × (about.size ≡ it.header_len)))
   Judged old new it _ = ⊥
 
   -- One whose header isn't looked at, or can't be shown.

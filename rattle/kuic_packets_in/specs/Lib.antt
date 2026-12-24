@@ -7,6 +7,7 @@ pub mod Frames
 pub mod Kept
 pub mod Lemmas
 pub mod Numbers
+pub mod Once
 pub mod Open
 pub mod Shown
 pub from Contents use AcksLater, Notes, read, refuses, sizeless, unread
@@ -14,6 +15,7 @@ pub from Datagram use Splits, clipped
 pub from Frames use asks, asks_early, in_handshake, may_send, probes, probes_early, says
 pub from Kept use Keeps, Locks, Unlocks, early, locked, rank
 pub from Numbers use Accepts, At, Hears, HearsAt, Repeats, highest, is_newest, marked
+pub from Once use Remembers, Runs, Went, times
 pub from Open {𝓁} use Comes, Judged, State, state
 pub from Shown use Refuses, Turns, shown
 pub from Rattle.kuic_base.specs.Sets use covers

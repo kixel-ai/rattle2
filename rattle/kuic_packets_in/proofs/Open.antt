@@ -162,6 +162,44 @@ open-judge-returns generics known =
             (accepted, kept, (refl, grind only (rest, len), grind only (rest)), grind_qf only (of, known.eq-3.ensures.value, way.if-eq-3.is)))
     ]
 
+pub open-judge-returns-in-Err-2 {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄
+    → needs.open-judge-returns-in-Err-2-goal {𝓁}
+open-judge-returns-in-Err-2 generics known =
+    let opens = generics.O-OpenKey.opens in
+    let reading = known.args.reading.now in
+    let arrived = known.args.arrived in
+    let opened = known.in-Ok.field-0 in
+    let old = state known.args.path.old known.args.ring.old known.args.reader.timers.old known.args.reader.kept.old in
+    let new = state known.args.path.new known.args.ring.new known.args.reader.timers.new known.args.reader.kept.new in
+    let it = shown known.args.read known.args.bytes.old in
+    let of : known.space-space.result ≡ space_of it.header = known.space-space.ensures.value in
+    let high : known.if-any.highest ≡ highest old.path.spaces (space_of it.header) =
+      grind_qf only (known.if-any, known.any.ensures.value, known.get-numbers.ensures.shows, known.in-Some.is, of) in
+    let by : OpensWith opens old.keys new.keys reading.context.path.field-0 it.header_len it.bytes (Ok opened) =
+      subst (OpensWith opens old.keys new.keys reading.context.path.field-0 it.header_len it.bytes) known.in-Ok.is known.open.ensures.phase in
+    let counts : Counts old.keys new.keys (Ok opened) = subst (Counts old.keys new.keys) known.in-Ok.is known.open.ensures.failures in
+    let tells : Tells opens old.keys it.header reading.context.path.field-0 known.if-any.highest it.header_len it.bytes (Ok opened) =
+      subst (Tells opens old.keys it.header reading.context.path.field-0 known.if-any.highest it.header_len it.bytes) known.in-Ok.is known.open.ensures.tells in
+    let read : Read opens reading arrived old it opened.number opened.payload_len = read_of opens reading arrived old it known.if-any.highest opened high tells in
+    let sets : Sets opens reading arrived old new opened = grind_qf only (known.after-if-update_acked, known.end-reader) in
+    let takes : Takes opens reading arrived old new it = takes_of opens reading arrived old new it opened by counts sets (grind only (known.end-path)) in
+    let there : At old.path.spaces new.path.spaces (space_of it.header) (Accepts opened.number) =
+      at_of old.path.spaces new.path.spaces (space_of it.header) known.space-space.result known.get_mut-numbers.result known.in-Some-get_mut.field-0 (Accepts opened.number)
+        (grind only (known.get_mut-numbers.ensures.lends, known.end-path)) known.in-Some-get_mut.is of
+        (grind only (known.insert.ensures.value, known.if-insert.is, known.end-numbers)) in
+    let about : packet-About = record {
+      header = it.header; number = opened.number; size = it.header_len + opened.payload_len; arrived = arrived;
+      } in
+    let accepted : Accepted opens reading arrived old new it about = accepted_of opens reading arrived old new it opened about refl refl refl refl takes read there in
+    let part : known.index-payload.result.now ≡ between known.borrow-open-3.new it.header_len (it.header_len + opened.payload_len) =
+      grind_qf only (known.index-payload.ensures) in
+    let within : it.header_len + opened.payload_len ≤ length known.borrow-open-3.new = known.open.ensures.inside opened known.in-Ok.is in
+    let len : length known.index-payload.result.now ≡ opened.payload_len =
+      grind_qf only (part, within, length-drop it.header_len (take (it.header_len + opened.payload_len) known.borrow-open-3.new),
+        length-take (it.header_len + opened.payload_len) known.borrow-open-3.new) in
+    let empty : it.header_len + opened.payload_len ≡ it.header_len = grind only (known.new.ensures.value, known.in-Err-new.is, len) in
+    inr (grind only (known.end-reader), (about, accepted, empty))
+
 pub open-open-returns {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄
     → needs.open-open-returns-goal {𝓁}
 open-open-returns generics known =

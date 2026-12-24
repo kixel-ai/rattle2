@@ -146,8 +146,8 @@ impl Scene {
             phase_start: None,
             frequency: &self.end.frequency,
         };
-        let mut reader = Reader { session: &mut self.end.session, timers: &mut self.end.timers, kept: &mut self.kept };
-        let step = open(&mut self.end.path, &mut self.end.ring, &reading, &mut reader, arrived, sealed);
+        let reader = Reader { session: &mut self.end.session, timers: &mut self.end.timers, kept: &mut self.kept };
+        let step = open(&mut self.end.path, &mut self.end.ring, &reading, reader, arrived, sealed);
         let mut stats = FrameStats::ZERO;
         text.push(' ');
         match step {

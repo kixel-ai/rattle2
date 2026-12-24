@@ -1,0 +1,64 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_cids.crate.given use
+    queue-impl-CidQueue-insert-given, queue-impl-CidQueue-next-given, state-any_within-given, state-forget-given, state-issue-given, state-position-given
+from Rattle.kuic_cids.specs.Queue use held, held_in
+from Rattle.kuic_cids.specs.State use Within, any_within, ends_first, has, pruned, upto, without
+from RattleGenerated.Prelude use None, drop, false, length, take, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌⊎◌
+
+-- No ID before `active` is there, so it stops at the new one at the latest.
+abbrev pub queue-impl-CidQueue-insert {𝓁} : queue-impl-CidQueue-insert-given {𝓁, _}
+queue-impl-CidQueue-insert = record {
+  find = λ now.
+      let self = now.self.old in
+      (now.retire ≤ now.active) × (now.active ≤ now.sequence)
+      × ((at : ℕ) → now.retire ≤ at → at < now.active → held_in self.slots self.ends now.retire at ≡ None);
+  find-measure = λ now. now.frame.sequence + 1 - now.active;
+}
+
+abbrev pub queue-impl-CidQueue-next {𝓁} : queue-impl-CidQueue-next-given {𝓁, _}
+queue-impl-CidQueue-next = record {
+  find = λ now.
+      let self = now.args.self.old in
+      (self.offset < now.at) × (now.at ≤ now.end) × ((at : ℕ) → self.offset < at → at < now.at → held self at ≡ None);
+  find-measure = λ now. now.end - now.at;
+}
+
+-- What is left decides.
+abbrev pub state-position {𝓁} : state-position-given {𝓁, _}
+state-position = record {
+  scan = λ now.
+      let all = now.numbers.now in
+      (now.at ≤ length all) × (has now.number (drop now.at all) ≡ has now.number all)
+      × (take now.at all ++ without now.number (drop now.at all) ≡ without now.number all);
+  scan-measure = λ now. length now.numbers - now.at;
+}
+
+abbrev pub state-any_within {𝓁} : state-any_within-given {𝓁, _}
+state-any_within = record {
+  scan = λ now.
+      let all = now.numbers.now in
+      (now.at ≤ length all) × (any_within now.low now.last (drop now.at all) ≡ any_within now.low now.last all);
+  scan-measure = λ now. length now.numbers - now.at;
+}
+
+abbrev pub state-forget {𝓁} : state-forget-given {𝓁, _}
+state-forget = record {
+  find = λ now.
+      let all = now.batches.old in
+      let left = drop now.at all in
+      let active = now.active.now in
+      (now.at ≤ length all)
+      × ((high : ℕ) × Within now.start left high × (high < 2 ^ 63))
+      × (take now.at all ++ pruned now.sequence now.start left active ≡ pruned now.sequence now.retire_seq all active)
+      × (((now.at ≡ 0) × (now.start ≡ now.retire_seq)) ⊎ ((0 < now.at) × (ends_first now.sequence now.retire_seq all active ≡ false)));
+  find-measure = λ now. length now.batches - now.at;
+}
+
+abbrev pub state-issue {𝓁} : state-issue-given {𝓁, _}
+state-issue = record {
+  issue = λ now. (now.done ≤ now.count) × (now.active.old ≡ now.args.active.old ++ upto now.first now.done);
+  issue-measure = λ now. now.count - now.done;
+}

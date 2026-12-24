@@ -1,0 +1,240 @@
+-- A token is read as what it was written from, and as nothing else.
+from RattleGenerated.Prelude use ThisTarget
+mod Tokens ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_tokens.crate.needs as needs
+from Prim.Native.Nat use suc, zero, ◌/◌, ◌*◌
+from Rattle.core.specs.Numbers.Bits use big_endian, little_endian, of_little_endian
+from Rattle.kuic_fields.specs.Lemmas.Lists use splits
+from Rattle.kuic_tokens.specs.Tokens use IpFits, IssuedFits, PayloadFits, TokenFits, ip, payload, token
+from Rattle.kuic_tokens.types use token-Issued, token-Payload, token-Token
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], drop, false, inl, inr, length, refl, take, true, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌^◌, ◌⊎◌
+from native.List use length-append, length-drop, replicate, take-append-drop, take-append_of_le, take_of_length-le
+from native.Nat use div-add-mod
+from std.List use append-nil
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- What a token says
+
+-- Which of the two it is, and what is after its tag.
+abbrev RetryIs : (it : token-Payload) (after : List ℕ) → Type 0
+RetryIs it after =
+    (address : ℕ ⊎ ℕ) × (port : ℕ) × (cid : List ℕ) × (issued : token-Issued)
+    × (it ≡ token-Payload.Retry address port cid issued)
+    × (IpFits address × ((port < 256 ^ 2) × ((length cid ≤ 20) × IssuedFits issued)))
+    × (after ≡ ip address ++ (big_endian 2 port ++ ((length cid ∷ cid) ++ big_endian 8 issued.secs)))
+
+abbrev ValidationIs : (it : token-Payload) (after : List ℕ) → Type 0
+ValidationIs it after =
+    (address : ℕ ⊎ ℕ) × (issued : token-Issued) × (it ≡ token-Payload.Validation address issued)
+    × (IpFits address × IssuedFits issued) × (after ≡ ip address ++ big_endian 8 issued.secs)
+
+shape : (it : token-Payload) → PayloadFits it
+    → (after : List ℕ) × (((payload it ≡ 0 ∷ after) × RetryIs it after) ⊎ ((payload it ≡ 1 ∷ after) × ValidationIs it after))
+shape (token-Payload.Retry address port cid issued) fits =
+    (_, inl (refl, (address, port, cid, issued, refl, (fits.0, (fits.1, (fits.2, fits.3))), refl)))
+shape (token-Payload.Validation address issued) fits = (_, inr (refl, (address, issued, refl, fits, refl)))
+
+pub token-impl-Part-for-Payload-read-returns-else-read {𝓁} : needs.token-impl-Part-for-Payload-read-returns-else-read-goal {𝓁}
+token-impl-Part-for-Payload-read-returns-else-read known = record {
+    reads = λ it is. absurd (grind only (is));
+    inverse = λ it rest fits is.
+      let of = shape it fits in
+      absurd (elim of.1 [
+        inl way ↦
+          let next = known.tag.ensures.inverse 0 (of.0 ++ rest) (is ∙ ap (λ l. l ++ rest) way.0) in
+          let parts = way.1 in
+          grind only (known.read-ip.ensures.inverse (parts.0, (parts.1, (parts.2, parts.3))) rest parts.5 (next.1 ∙ ap (λ l. l ++ rest) parts.6), known.in-None.is)
+        | inr way ↦
+          let next = known.tag.ensures.inverse 1 (of.0 ++ rest) (is ∙ ap (λ l. l ++ rest) way.0) in
+          grind only (next.0, known.in-Some.is, known.in_0.is)
+      ]) }
+
+pub token-impl-Part-for-Payload-read-returns-else-read-2 {𝓁} : needs.token-impl-Part-for-Payload-read-returns-else-read-2-goal {𝓁}
+token-impl-Part-for-Payload-read-returns-else-read-2 known = record {
+    reads = λ it is. absurd (grind only (is));
+    inverse = λ it rest fits is.
+      let of = shape it fits in
+      absurd (elim of.1 [
+        inl way ↦
+          let next = known.tag.ensures.inverse 0 (of.0 ++ rest) (is ∙ ap (λ l. l ++ rest) way.0) in
+          grind only (next.0, known.in-Some.is, known.in_1.is)
+        | inr way ↦
+          let next = known.tag.ensures.inverse 1 (of.0 ++ rest) (is ∙ ap (λ l. l ++ rest) way.0) in
+          let parts = way.1 in
+          grind only (known.read-ip-in_1.ensures.inverse (parts.0, parts.1) rest parts.3 (next.1 ∙ ap (λ l. l ++ rest) parts.4), known.in-None-read.is)
+      ]) }
+
+some_is : {A : Type 0} {a b : A} → Some a ≡ Some b → a ≡ b
+some_is is = grind only (is)
+
+pub token-impl-Part-for-Payload-read-returns {𝓁} : needs.token-impl-Part-for-Payload-read-returns-goal {𝓁}
+token-impl-Part-for-Payload-read-returns known = record {
+    reads = λ it is. elim known.after-match-tag.branch [
+      inl way ↦
+        let of = way.in-Some-read.field-0 in
+        let same : token-Payload.Retry of.0 of.1.0 of.1.1.0 of.1.1.1 ≡ it = some_is (sym way.value-is ∙ is) in
+        let found = way.read-ip.ensures.reads of way.in-Some-read.is in
+        let first = known.tag.ensures.reads way.in-Some.field-0 way.in-Some.is in
+        subst (λ k. known.args.buf.old.rest.now ≡ payload k ++ known.args.buf.new.rest.now × PayloadFits k) same
+          (first ∙ ap (λ n. n ∷ known.borrow-tag.new.rest.now) way.in_0.is ∙ ap (λ l. 0 ∷ l) found.0,
+           (found.1.0, found.1.1.0, found.1.1.1.0, found.1.1.1.1))
+      | inr (inl way) ↦
+        let of = way.in-Some-read-2.field-0 in
+        let same : token-Payload.Validation of.0 of.1 ≡ it = some_is (sym way.value-is ∙ is) in
+        let found = way.read-ip-in_1.ensures.reads of way.in-Some-read-2.is in
+        let first = known.tag.ensures.reads way.in-Some.field-0 way.in-Some.is in
+        subst (λ k. known.args.buf.old.rest.now ≡ payload k ++ known.args.buf.new.rest.now × PayloadFits k) same
+          (first ∙ ap (λ n. n ∷ known.borrow-tag.new.rest.now) way.in_1.is ∙ ap (λ l. 1 ∷ l) found.0, found.1)
+      | inr (inr way) ↦ absurd (grind only (way.value-is, is))
+    ];
+    inverse = λ it rest fits is.
+      let of = shape it fits in
+      elim of.1 [
+        inl kind ↦
+          let next = known.tag.ensures.inverse 0 (of.0 ++ rest) (is ∙ ap (λ l. l ++ rest) kind.0) in
+          let parts = kind.1 in
+          elim known.after-match-tag.branch [
+            inl way ↦
+              let found = way.read-ip.ensures.inverse (parts.0, (parts.1, (parts.2, parts.3))) rest parts.5 (next.1 ∙ ap (λ l. l ++ rest) parts.6) in
+              let same = some_is (sym way.in-Some-read.is ∙ found.0) in
+              (way.value-is ∙ ap (λ p. Some (token-Payload.Retry p.0 p.1.0 p.1.1.0 p.1.1.1)) same ∙ ap Some (sym parts.4), found.1)
+            | inr (inl way) ↦ absurd (grind only (next.0, way.in-Some.is, way.in_1.is))
+            | inr (inr way) ↦ absurd (elim way.match-tag.branch [
+                inl some ↦ grind only (next.0, some.in-Some.is, some.in_default.is)
+                | inr none ↦ grind only (next.0, none.in-None-tag.is)
+              ])
+          ]
+        | inr kind ↦
+          let next = known.tag.ensures.inverse 1 (of.0 ++ rest) (is ∙ ap (λ l. l ++ rest) kind.0) in
+          let parts = kind.1 in
+          elim known.after-match-tag.branch [
+            inl way ↦ absurd (grind only (next.0, way.in-Some.is, way.in_0.is))
+            | inr (inl way) ↦
+              let found = way.read-ip-in_1.ensures.inverse (parts.0, parts.1) rest parts.3 (next.1 ∙ ap (λ l. l ++ rest) parts.4) in
+              let same = some_is (sym way.in-Some-read-2.is ∙ found.0) in
+              (way.value-is ∙ ap (λ p. Some (token-Payload.Validation p.0 p.1)) same ∙ ap Some (sym parts.2), found.1)
+            | inr (inr way) ↦ absurd (elim way.match-tag.branch [
+                inl some ↦ grind only (next.0, some.in-Some.is, some.in_default.is)
+                | inr none ↦ grind only (next.0, none.in-None-tag.is)
+              ])
+          ]
+      ] }
+
+-- ---- A sealed token
+
+-- Where a token's text ends and its nonce starts.
+parts : (sealed : (nonce plain : List ℕ) → List ℕ) (it : token-Token) (bytes : List ℕ) (end : ℕ)
+    → bytes ≡ token sealed it → length bytes ≡ end + 16
+    → (take end bytes ≡ sealed (little_endian 16 it.nonce) (payload it.payload)) × (drop end bytes ≡ little_endian 16 it.nonce)
+parts sealed it bytes end is sized =
+    let front : List ℕ = sealed (little_endian 16 it.nonce) (payload it.payload) in
+    let both = splits end bytes front (little_endian 16 it.nonce) is
+      (omega (ap length is, length-append front (little_endian 16 it.nonce), sized)) in
+    (both.0, both.1)
+
+number_back : (count n : ℕ) → n < 256 ^ count → of_little_endian (little_endian count n) ≡ n
+number_back zero n below = omega below
+number_back (suc count) n below =
+    let power : 256 ^ suc count ≡ 256 * 256 ^ count = grind in
+    let less : n / 256 < 256 ^ count = omega (below, power) in
+    let rest = number_back count (n / 256) less in
+    omega (rest, div-add-mod n 256)
+
+nothing : (list : List ℕ) → length list ≤ 0 → list ≡ []
+nothing [] none = refl
+nothing (first ∷ rest) none = absurd (omega none)
+
+-- The key opens it to what the token says.
+opened : (sealed : (nonce plain : List ℕ) → List ℕ) (it : token-Token) (bytes front back held plain : List ℕ) (own : Bool) (end : ℕ)
+    → bytes ≡ token sealed it → length bytes ≡ end + 16 → front ≡ take end bytes → back ≡ drop end bytes → held ≡ front
+    → ((text : List ℕ) → held ≡ sealed back text → (own ≡ true) × (plain ≡ text))
+    → (own ≡ true) × (plain ≡ payload it.payload) × (back ≡ little_endian 16 it.nonce)
+opened sealed it bytes front back held plain own end is sized one two same opens =
+    let cut = parts sealed it bytes end is sized in
+    let nonce : back ≡ little_endian 16 it.nonce = two ∙ cut.1 in
+    let both = opens (payload it.payload) (same ∙ one ∙ cut.0 ∙ ap (λ n. sealed n (payload it.payload)) (sym nonce)) in
+    (both.0, both.1, nonce)
+
+pub token-impl-Token-decode-returns-then-not-open-clause-inverse {𝓁} : needs.token-impl-Token-decode-returns-then-not-open-clause-inverse-goal {𝓁}
+token-impl-Token-decode-returns-then-not-open-clause-inverse generics known it fits is =
+    let all = opened (generics.K-HandshakeTokenKey.sealed known.args.key.now) it known.args.bytes.now _ _ known.borrow-extend_from_copies.new
+      known.borrow-open.new known.open.result known.in-Some.field-0 is (grind (known.len.ensures.value, known.checked_sub-end.ensures.value, known.in-Some.is))
+      known.split_at-sealed.ensures.front known.split_at-sealed.ensures.rest (grind only (known.extend_from_copies.ensures.value, known.new-data.ensures.value))
+      known.open.ensures.opens in
+    absurd (grind only (all.0, known.if-not-open.is))
+
+pub token-impl-Token-decode-returns-else-read-clause-inverse {𝓁} : needs.token-impl-Token-decode-returns-else-read-clause-inverse-goal {𝓁}
+token-impl-Token-decode-returns-else-read-clause-inverse generics known it fits is =
+    let all = opened (generics.K-HandshakeTokenKey.sealed known.args.key.now) it known.args.bytes.now _ _ known.borrow-extend_from_copies.new
+      known.borrow-open.new known.open.result known.in-Some.field-0 is (grind (known.len.ensures.value, known.checked_sub-end.ensures.value, known.in-Some.is))
+      known.split_at-sealed.ensures.front known.split_at-sealed.ensures.rest (grind only (known.extend_from_copies.ensures.value, known.new-data.ensures.value))
+      known.open.ensures.opens in
+    let start : known.new-buf.result.rest.now ≡ payload it.payload ++ [] =
+      grind only (known.new-buf.ensures.value, known.deref.ensures.value, all.1, append-nil (payload it.payload)) in
+    let found = known.read-payload.ensures.inverse it.payload [] fits.0 start in
+    absurd (grind only (found.0, known.in-None-read.is))
+
+pub token-impl-Token-decode-returns-then-remaining-gt0-clause-inverse {𝓁} : needs.token-impl-Token-decode-returns-then-remaining-gt0-clause-inverse-goal {𝓁}
+token-impl-Token-decode-returns-then-remaining-gt0-clause-inverse generics known it fits is =
+    let all = opened (generics.K-HandshakeTokenKey.sealed known.args.key.now) it known.args.bytes.now _ _ known.borrow-extend_from_copies.new
+      known.borrow-open.new known.open.result known.in-Some.field-0 is (grind (known.len.ensures.value, known.checked_sub-end.ensures.value, known.in-Some.is))
+      known.split_at-sealed.ensures.front known.split_at-sealed.ensures.rest (grind only (known.extend_from_copies.ensures.value, known.new-data.ensures.value))
+      known.open.ensures.opens in
+    let start : known.new-buf.result.rest.now ≡ payload it.payload ++ [] =
+      grind only (known.new-buf.ensures.value, known.deref.ensures.value, all.1, append-nil (payload it.payload)) in
+    let found = known.read-payload.ensures.inverse it.payload [] fits.0 start in
+    let none : length known.borrow-read.new.rest.now ≡ 0 = ap length found.1 in
+    absurd (omega (none, known.remaining.ensures.value, known.if-remaining-gt0.is))
+
+pub token-impl-Token-decode-returns-clause-inverse {𝓁} : needs.token-impl-Token-decode-returns-clause-inverse-goal {𝓁}
+token-impl-Token-decode-returns-clause-inverse generics known it fits is =
+    let all = opened (generics.K-HandshakeTokenKey.sealed known.args.key.now) it known.args.bytes.now _ _ known.borrow-extend_from_copies.new
+      known.borrow-open.new known.open.result known.in-Some.field-0 is (grind (known.len.ensures.value, known.checked_sub-end.ensures.value, known.in-Some.is))
+      known.split_at-sealed.ensures.front known.split_at-sealed.ensures.rest (grind only (known.extend_from_copies.ensures.value, known.new-data.ensures.value))
+      known.open.ensures.opens in
+    let start : known.new-buf.result.rest.now ≡ payload it.payload ++ [] =
+      grind only (known.new-buf.ensures.value, known.deref.ensures.value, all.1, append-nil (payload it.payload)) in
+    let found = known.read-payload.ensures.inverse it.payload [] fits.0 start in
+    let said : known.in-Some-read.field-0 ≡ it.payload = some_is (sym known.in-Some-read.is ∙ found.0) in
+    let nonce : known.from_le_bytes.result ≡ it.nonce =
+      known.from_le_bytes.ensures.value.0 ∙ ap of_little_endian (grind only (known.first_chunk-nonce.ensures.value, known.in-Some-first_chunk.is) ∙ ap (take 16) all.2) ∙ number_back 16 it.nonce fits.1 in
+    ap Some (grind only (said, nonce))
+
+pub token-impl-Token-decode-returns-clause-reads {𝓁} : needs.token-impl-Token-decode-returns-clause-reads-goal {𝓁}
+token-impl-Token-decode-returns-clause-reads generics known it is =
+    let sealed = generics.K-HandshakeTokenKey.sealed known.args.key.now in
+    let bytes = known.args.bytes.now in
+    let mine : token-Token = record { payload = known.in-Some-read.field-0; nonce = known.from_le_bytes.result } in
+    let end = known.in-Some.field-0 in
+    let sized : length bytes ≡ end + 16 = grind (known.len.ensures.value, known.checked_sub-end.ensures.value, known.in-Some.is) in
+    let last = known.split_at-sealed.result.1.now in
+    let short : length last ≤ 16 = omega (ap length known.split_at-sealed.ensures.rest, length-drop end bytes, sized) in
+    let chunk : known.in-Some-first_chunk.field-0.now ≡ take 16 last = grind only (known.first_chunk-nonce.ensures.value, known.in-Some-first_chunk.is) in
+    let back : last ≡ little_endian 16 mine.nonce =
+      sym (known.from_le_bytes.ensures.value.1 ∙ chunk ∙ take_of_length-le last {i = 16} short) in
+    let found = known.read-payload.ensures.reads mine.payload known.in-Some-read.is in
+    let text : known.borrow-open.new ≡ payload mine.payload =
+      sym known.deref.ensures.value ∙ sym (ap (λ r. r.now) known.new-buf.ensures.value) ∙ found.0
+      ∙ ap (λ l. payload mine.payload ++ l) (nothing known.borrow-read.new.rest.now (omega (known.remaining.ensures.value, known.if-remaining-gt0.is)))
+      ∙ append-nil (payload mine.payload) in
+    let own = known.open.ensures.own known.if-not-open.is in
+    let sealed_is : known.split_at-sealed.result.0.now ≡ sealed (little_endian 16 mine.nonce) (payload mine.payload) =
+      sym (known.extend_from_copies.ensures.value ∙ ap (λ l. l ++ known.split_at-sealed.result.0.now) known.new-data.ensures.value)
+      ∙ own ∙ ap (λ n. sealed n known.borrow-open.new) back ∙ ap (sealed (little_endian 16 mine.nonce)) text in
+    let whole : bytes ≡ token sealed mine =
+      sym (take-append-drop end bytes)
+      ∙ ap (λ l. l ++ drop end bytes) (sym known.split_at-sealed.ensures.front ∙ sealed_is)
+      ∙ ap (λ l. sealed (little_endian 16 mine.nonce) (payload mine.payload) ++ l) (sym known.split_at-sealed.ensures.rest ∙ back) in
+    subst (λ k. (bytes ≡ token sealed k) × TokenFits k) (some_is is) (whole, (found.1, known.from_le_bytes.range))
+
+pub token-reset_token-returns {𝓁} : needs.token-reset_token-returns-goal {𝓁}
+token-reset_token-returns generics known =
+    let signed = generics.K-HmacKey.signature known.args.key.now known.args.id.now in
+    let long : 16 ≤ length signed = omega (known.signature_len-len.ensures.sized known.args.id.now, known.signature_len-len.ensures.value) in
+    let first : known.in-Some.field-0.now ≡ take 16 known.borrow-index.new = grind only (known.first_chunk-token.ensures.value, known.in-Some.is) in
+    let left : List ℕ = drop known.signature_len-len.result (replicate 64 0) in
+    let sign : known.index.result.new ≡ signed =
+      known.end-value ∙ known.sign.ensures.value ∙ ap (generics.K-HmacKey.signature known.args.key.now) known.as_slice.ensures.value in
+    first ∙ ap (take 16) (known.index.ensures.value.1 ∙ ap (λ l. l ++ left) sign) ∙ take-append_of_le 16 signed left long

@@ -1,0 +1,61 @@
+-- The last word is what the paper pads the message to.
+from RattleGenerated.Prelude use ThisTarget
+mod Siphash ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_tokens.crate.needs as needs
+from Prim.Native.Nat use bit_xor, suc, zero
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from Rattle.kuic_tokens.specs.Hashes use sip_finish, sip_last, sip_round, sip_start, sip_word, sip_words
+from Rattle.kuic_tokens.types use siphash-State
+from RattleGenerated.Prelude use List, [], drop, length, refl, take, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌/◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use length-drop, replicate, set
+from std.Path use ap, sym, ◌∙◌
+
+zeros_left : (count total : ℕ) → drop {A = ℕ} count (replicate total 0) ≡ replicate (total - count) 0
+unfolding replicate
+zeros_left zero total = let same : total ≡ total - 0 = omega in ap (λ n. replicate {A = ℕ} n 0) same
+zeros_left (suc count) zero = let same : 0 ≡ 0 - suc count = omega in ap (λ n. replicate {A = ℕ} n 0) same
+zeros_left (suc count) (suc total) =
+    let same : total - count ≡ suc total - suc count = omega in
+    zeros_left count total ∙ ap (λ n. replicate {A = ℕ} n 0) same
+
+last_zero : (room last : ℕ) → set (replicate (suc room) 0) room last ≡ replicate room 0 ++ [ last ]
+unfolding replicate
+last_zero zero last = refl
+last_zero (suc room) last = ap (λ it. 0 ∷ it) (last_zero room last)
+
+padded : (left : List ℕ) (room at last : ℕ) → at ≡ length left + room
+    → set (left ++ replicate (suc room) 0) at last ≡ left ++ replicate room 0 ++ [ last ]
+padded [] room at last is =
+    let here : at ≡ room = omega is in ap (λ n. set (replicate {A = ℕ} (suc room) 0) n last) here ∙ last_zero room last
+padded (first ∷ rest) room at last is =
+    let here : at ≡ suc (length rest + room) = omega is in
+    ap (λ n. set (first ∷ (rest ++ replicate (suc room) 0)) n last) here ∙ ap (λ it. first ∷ it) (padded rest room (length rest + room) last refl)
+
+pub siphash-siphash24-returns {𝓁} : needs.siphash-siphash24-returns-goal {𝓁}
+siphash-siphash24-returns known =
+    let bytes = known.args.bytes.now in
+    let left : List ℕ = drop (8 * (length bytes / 8)) bytes in
+    let words : known.words.result ≡ length bytes / 8 = omega (known.words.is, known.len.ensures.value) in
+    let short : length left < 8 = omega (length-drop (8 * (length bytes / 8)) bytes) in
+    let rest : known.index-left.result.now ≡ left = known.index-left.ensures.value ∙ ap (λ n. drop (8 * n) bytes) words in
+    let sized : known.len-2.result ≡ length left = known.len-2.ensures.value ∙ ap length rest in
+    let room : 8 - known.len-2.result ≡ suc (7 - length left) = omega (short, sized) in
+    let buffer : known.borrow-index.new ≡ left ++ replicate (suc (7 - length left)) 0 =
+      known.index-2.ensures.value.1 ∙ ap (λ it. it ++ drop known.len-2.result (replicate 8 0)) (known.copy_from_slice.ensures.value ∙ rest)
+        ∙ ap (λ it. left ++ it) (zeros_left known.len-2.result 8 ∙ ap (λ n. replicate {A = ℕ} n 0) room) in
+    let size : known.len-3.result % 256 ≡ length bytes % 256 = ap (λ n. n % 256) known.len-3.ensures.value in
+    let word : set known.borrow-index.new 7 (known.len-3.result % 256) ≡ sip_last bytes =
+      ap (λ it. set it 7 (known.len-3.result % 256)) buffer ∙ padded left (7 - length left) 7 (known.len-3.result % 256) (omega short)
+        ∙ ap (λ n. left ++ replicate (7 - length left) 0 ++ [ n ]) size in
+    let all : known.words-2.done ≡ length bytes / 8 = omega (known.words-2.invariant.0, known.words-test.is, words) in
+    let state : known.words-2.state ≡ sip_words (sip_start known.args.key.0 known.args.key.1) bytes (length bytes / 8) =
+      known.words-2.invariant.1 ∙ ap (sip_words (sip_start known.args.key.0 known.args.key.1) bytes) all in
+    let absorbed : known.absorb-state-2.result
+        ≡ sip_word (sip_words (sip_start known.args.key.0 known.args.key.1) bytes (length bytes / 8)) (of_little_endian (sip_last bytes)) =
+      known.absorb-state-2.ensures.value ∙ ap (λ it. sip_word it known.from_le_bytes-2.result) state
+        ∙ ap (sip_word (sip_words (sip_start known.args.key.0 known.args.key.1) bytes (length bytes / 8)))
+          (known.from_le_bytes-2.ensures.value.0 ∙ ap of_little_endian word) in
+    let last = known.round-last.ensures.value ∙ ap sip_round (known.round-3.ensures.value
+      ∙ ap sip_round (known.round-2.ensures.value ∙ ap sip_round known.round.ensures.value)) in
+    ap (λ (it : siphash-State). bit_xor (bit_xor (bit_xor it.v0 it.v1) it.v2) it.v3) last ∙ ap sip_finish absorbed

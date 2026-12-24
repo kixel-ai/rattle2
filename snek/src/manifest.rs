@@ -96,6 +96,8 @@ pub struct Entry {
     pub deps: Vec<String>,
     /// What Rust is made of its MIR, if any is.
     pub rs: Option<Rs>,
+    /// What TypeScript is made of its MIR, if any is.
+    pub js: Option<Js>,
     /// The foreign code of a program, if it calls any.
     pub foreign: Option<Foreign>,
 }
@@ -140,6 +142,15 @@ pub struct Rs {
     /// The packages by hand around it, and where each is tested.
     #[serde(default)]
     pub wrappers: BTreeMap<String, Vec<Runner>>,
+}
+
+/// The TypeScript of a program, which has the exports of its `[rs]`. The `mir2js` library reads this too.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Js {
+    /// The exports that `mir2js` has no translation for, each with a part of what it says of them.
+    #[serde(default)]
+    pub refused: BTreeMap<String, String>,
 }
 
 /// All of them, checked.

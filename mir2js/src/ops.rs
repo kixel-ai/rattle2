@@ -289,9 +289,12 @@ fn shift(
 fn small(op: Binary, int: Int, a: &str, b: &str, is_debug: bool) -> Result<String> {
     let (least, greatest) = range(int);
     let signed = int.is_signed();
-    // Every sum is exact, and so is every product that has room.
+    // Every sum is exact, and so is every product that has room. A product can be -0, which `+ 0` makes a 0.
     let by_mode = |sign: char, mode: Mode| -> Result<String> {
-        let exact = format!("{a} {sign} {b}");
+        let exact = match sign {
+            '*' if signed => format!("{a} * {b} + 0"),
+            _ => format!("{a} {sign} {b}"),
+        };
         Ok(match mode {
             Mode::Strict => strict(
                 int,
@@ -312,8 +315,6 @@ fn small(op: Binary, int: Int, a: &str, b: &str, is_debug: bool) -> Result<Strin
         false => b.to_string(),
     };
     Ok(match op {
-        // `+ 0` makes a -0 a 0.
-        Binary::Mul(Mode::Strict) if signed => strict(int, format!("{a} * {b} + 0"), is_debug),
         Binary::Add(mode) => by_mode('+', mode)?,
         Binary::Sub(mode) => by_mode('-', mode)?,
         Binary::Mul(mode) => by_mode('*', mode)?,

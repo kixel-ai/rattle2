@@ -734,6 +734,7 @@ dependencies = [
 name = "mir2js"
 version = "0.0.0"
 dependencies = [
+ "mir2rs",
  "rattle-ir",
  "serde",
  "serde_json",
@@ -1499,6 +1500,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "clap",
+ "mir2js",
  "mir2rs",
  "serde",
  "serde_json",

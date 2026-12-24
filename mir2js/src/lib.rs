@@ -28,5 +28,5 @@ mod planted;
 mod runtime;
 mod vars;
 
-pub use config::{Output, exports, generate, write};
+pub use config::{Output, exports, generate, translate, write};
 pub use describe::{Described, Description, Function, Holds, Is, Member, Place};

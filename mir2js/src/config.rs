@@ -115,6 +115,31 @@ pub fn generate(folder: &Path, exports: &[String], is_debug: bool) -> Result<Out
         }
     }
     emitter.finish()?;
+    let files = module(&emitter, is_debug);
+    Ok(Output {
+        files,
+        description: describer.description,
+    })
+}
+
+/// Translates the functions at these paths, whose pointers have to say themselves what they lead to. Tests want this, for MIR
+/// of their own. The exports have the functions' paths as names, with a `_` for all that a name can't have.
+pub fn translate(mir: &str, entries: &[&str], is_debug: bool) -> Result<Vec<(String, String)>> {
+    let program = parse::parse(mir)?;
+    let mut types = Types::new(&program);
+    let mut emitter = Emitter::new(&mut types, is_debug);
+    for path in entries {
+        let name = path
+            .replace("::", "_")
+            .replace(|it: char| !it.is_ascii_alphanumeric(), "_");
+        emitter.export(path, &name)?;
+    }
+    emitter.finish()?;
+    Ok(module(&emitter, is_debug))
+}
+
+/// All files of what this wrote.
+fn module(emitter: &Emitter, is_debug: bool) -> Vec<(String, String)> {
     let index = format!(
         "// Written by mir2js. Don't edit it.\n\nimport * as rs from \"./rs.ts\";\n\n{}\n{}\n",
         emitter.constants,
@@ -124,10 +149,7 @@ pub fn generate(folder: &Path, exports: &[String], is_debug: bool) -> Result<Out
     files.push(("index.ts".into(), index));
     let package = "{\n\t\"private\": true,\n\t\"type\": \"module\",\n\t\"sideEffects\": false,\n\t\"exports\": \"./index.ts\"\n}\n";
     files.push(("package.json".into(), package.into()));
-    Ok(Output {
-        files,
-        description: describer.description,
-    })
+    files
 }
 
 fn export(emitter: &mut Emitter, describer: &mut Describer, path: &str) -> Result<Function> {

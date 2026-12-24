@@ -70,6 +70,10 @@ upload *programs: toolchain
 fetch *programs:
     rattle/snek.sh fetch {{ programs }}
 
+# Write the TypeScript that `mir2js` makes of a program's MIR to .tmp/typescript/PROGRAM.
+js program *options:
+    rattle/snek.sh js {{ program }} {{ options }}
+
 # Write the Rust that a program's build makes of its MIR to .tmp/generated/PROGRAM, to read it.
 rs program:
     rattle/snek.sh rs emit {{ program }}

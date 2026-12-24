@@ -14,6 +14,7 @@
 mod cores;
 mod drive;
 mod image;
+mod js;
 mod mir;
 mod repo;
 mod report;
@@ -210,6 +211,10 @@ enum Task {
         #[command(subcommand)]
         task: rs::Task,
     },
+    /// Write the TypeScript that `mir2js` makes of a program's MIR
+    ///
+    /// It is tested, and no proof covers it.
+    Js(js::Emit),
     /// Tidy the cache that all checkouts of this host share
     #[command(subcommand)]
     Cache(Cache),
@@ -1242,6 +1247,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Task::Rs { task } => rs::run(task).map(|()| ExitCode::SUCCESS),
+        Task::Js(it) => js::run(it).map(|()| ExitCode::SUCCESS),
     }
 }
 

@@ -133,9 +133,10 @@ fn plans() -> Vec<Planned> {
             older,
         });
     };
-    // One crate doesn't use the first, so a claim about it is about fewer crates than the plan has.
-    let mut crates = stacked(&[library("a"), library("b"), program("c")]);
+    // Some crates use only some of those before them, so a claim about one of those is about fewer crates than the plan has.
+    let mut crates = stacked(&[library("a"), library("b"), library("d"), program("c")]);
     crates[1].below.clear();
+    crates[2].below.remove(0);
     add(&[&crates]);
     // An edit, after which each step is there twice.
     let mut edited = crates.clone();

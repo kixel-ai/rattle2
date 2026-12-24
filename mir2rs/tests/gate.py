@@ -36,7 +36,8 @@ LANES = max(2, CPUS // 8)
 # would keep the host busy until someone looks. The most that one uses is 40, for the runtime on armv7 in QEMU.
 MOST_CPU = 200
 UNUSED_FOR = 30 * 24 * 60 * 60
-IS_ARM = platform.machine() == "aarch64"
+# A Mac says `arm64`.
+IS_ARM_LINUX = platform.machine() == "aarch64"
 
 # These have tests that no generated crate is in, which `quest.toml` runs by themselves.
 TOOLS = {"migrate", "mir2rs", "parity", "rattle-native", "snek"}
@@ -51,8 +52,9 @@ READ_BY_MIR2RS = {
     "rattle/slab/mir/program.sha256",
     "rattle/slab/snek.toml",
 }
-# `loom` switches stacks, which AddressSanitizer takes for an overflow on aarch64. This is a model without our code.
-SKIPPED = {("asan", "fanout", "wakes")} if IS_ARM else set()
+# `loom` switches stacks, which AddressSanitizer takes for an overflow on ARM64 Linux, and not on a Mac. This is a model without
+# our code.
+SKIPPED = {("asan", "fanout", "wakes")} if IS_ARM_LINUX else set()
 
 
 @dataclass(frozen=True)
@@ -151,7 +153,7 @@ TARGETS = {
     "neon": Target(
         triple=NEON,
         environment=optimized("2") | linker(NEON),
-        runner=None if IS_ARM else "qemu-aarch64",
+        runner=None if IS_ARM_LINUX else "qemu-aarch64",
         listed="simd",
         is_chosen=True,
         runtime="simd",

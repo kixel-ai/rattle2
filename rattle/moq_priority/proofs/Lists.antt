@@ -1,0 +1,250 @@
+-- Lists, by position, and the set's list of entries.
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Traits.Cmp use flipped
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_other
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsTotalOrder, Less, Ordering, reversed
+from Rattle.moq_priority.specs.Queue use Among
+from Rattle.moq_priority.specs.Slab use at, joined, put
+from Rattle.std.specs.Collections.BTree use Ascends, Each, altered, has, is_some, keys, lookup, pick
+use Rattle.std.specs.Collections.BTree as btree
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], drop, false, inl, inr, length, refl, take, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌,
+    ◌⊎◌, ◌∷◌
+from native.List use get_elem?, set
+from std.Path use ap, subst, sym, ◌∙◌
+
+mod _ {A : Type 0} where
+  pub at_nil : {P : Type 0} (i : ℕ) (x : A) → HasAt [] i x → P
+  at_nil i x h = absurd (grind only h)
+
+  -- ---- One more, at position `p`
+
+  abbrev pub with_one : List A → ℕ → A → List A
+  with_one l p x = take p l ++ x ∷ drop p l
+
+  pub with_one_cases : (l : List A) (p : ℕ) (x : A) (i : ℕ) (y : A) → p ≤ length l → HasAt (with_one l p x) i y
+      → ((i < p) × HasAt l i y) ⊎ ((i ≡ p) × (y ≡ x)) ⊎ ((j : ℕ) × (i ≡ suc j) × (p ≤ j) × HasAt l j y)
+  with_one_cases l zero x zero y _ h = inr (inl (refl, grind only h))
+  with_one_cases l zero x (suc i) y _ h = inr (inr (i, refl, omega, h))
+  with_one_cases [] (suc p) x i y inside h = absurd (omega inside)
+  with_one_cases (a ∷ l) (suc p) x zero y _ h = inl (omega, h)
+  with_one_cases (a ∷ l) (suc p) x (suc i) y inside h = elim (with_one_cases l p x i y (omega inside) h) [
+    | inl it ↦ inl (omega (it.0), it.1)
+    | inr (inl it) ↦ inr (inl (ap suc it.0, it.1))
+    | inr (inr it) ↦ inr (inr (suc it.0, ap suc it.1, omega (it.2), it.3))
+  ]
+
+  pub with_one_before : (l : List A) (p : ℕ) (x : A) (i : ℕ) (y : A) → i < p → HasAt l i y → HasAt (with_one l p x) i y
+  with_one_before l zero _ i _ before _ = absurd (omega before)
+  with_one_before [] (suc _) _ i y _ h = at_nil i y h
+  with_one_before (_ ∷ _) (suc _) _ zero _ _ h = h
+  with_one_before (_ ∷ l) (suc p) x (suc i) y before h = with_one_before l p x i y (omega before) h
+
+  pub with_one_here : (l : List A) (p : ℕ) (x : A) → p ≤ length l → HasAt (with_one l p x) p x
+  with_one_here _ zero _ _ = refl
+  with_one_here [] (suc _) _ inside = absurd (omega inside)
+  with_one_here (_ ∷ l) (suc p) x inside = with_one_here l p x (omega inside)
+
+  pub with_one_after : (l : List A) (p : ℕ) (x : A) (i : ℕ) (y : A) → p ≤ i → HasAt l i y → HasAt (with_one l p x) (suc i) y
+  with_one_after _ zero _ _ _ _ h = h
+  with_one_after [] (suc _) _ i y _ h = at_nil i y h
+  with_one_after (_ ∷ _) (suc _) _ zero _ after _ = absurd (omega after)
+  with_one_after (_ ∷ l) (suc p) x (suc i) y after h = with_one_after l p x i y (omega after) h
+
+  pub with_last : (l : List A) (x : A) → l ++ [ x ] ≡ with_one l (length l) x
+  with_last [] _ = refl
+  with_last (a ∷ l) x = ap (λ l. a ∷ l) (with_last l x)
+
+  -- ---- One fewer
+
+  abbrev pub without : List A → ℕ → List A
+  without l p = take p l ++ drop (suc p) l
+
+  pub without_cases : (l : List A) (p i : ℕ) (y : A) → HasAt (without l p) i y
+      → ((i < p) × HasAt l i y) ⊎ ((p ≤ i) × HasAt l (suc i) y)
+  without_cases [] zero i y h = at_nil i y h
+  without_cases [] (suc p) i y h = at_nil i y h
+  without_cases (_ ∷ l) zero i y h = inr (omega, h)
+  without_cases (_ ∷ l) (suc p) zero y h = inl (omega, h)
+  without_cases (_ ∷ l) (suc p) (suc i) y h = elim (without_cases l p i y h) [
+    | inl it ↦ inl (omega (it.0), it.1)
+    | inr it ↦ inr (omega (it.0), it.1)
+  ]
+
+  pub without_before : (l : List A) (p i : ℕ) (y : A) → i < p → HasAt l i y → HasAt (without l p) i y
+  without_before _ zero _ _ before _ = absurd (omega before)
+  without_before [] (suc _) i y _ h = at_nil i y h
+  without_before (_ ∷ _) (suc _) zero _ _ h = h
+  without_before (_ ∷ l) (suc p) (suc i) y before h = without_before l p i y (omega before) h
+
+  pub without_after : (l : List A) (p i : ℕ) (y : A) → p ≤ i → HasAt l (suc i) y → HasAt (without l p) i y
+  without_after [] zero i y _ h = at_nil (suc i) y h
+  without_after [] (suc _) i y _ h = at_nil (suc i) y h
+  without_after (_ ∷ _) zero _ _ _ h = h
+  without_after (_ ∷ _) (suc _) zero _ after _ = absurd (omega after)
+  without_after (_ ∷ l) (suc p) (suc i) y after h = without_after l p i y (omega after) h
+
+  pub without_last : (l : List A) (p : ℕ) → length l ≡ suc p → without l p ≡ take p l
+  without_last [] _ h = absurd (omega h)
+  without_last [ _ ] zero _ = refl
+  without_last (_ ∷ _ ∷ _) zero h = absurd (omega h)
+  without_last (a ∷ l) (suc p) h = ap (λ l. a ∷ l) (without_last l p (omega h))
+
+  pub dropped_at : (l : List A) (p i : ℕ) → get_elem? (drop p l) i ≡ get_elem? l (p + i)
+  dropped_at l zero i = ap (get_elem? l) omega
+  dropped_at [] (suc p) i = grind
+  dropped_at (a ∷ l) (suc p) i = let next : suc p + i ≡ suc (p + i) = omega in
+      dropped_at l p i ∙ ap (get_elem? (a ∷ l)) (sym next)
+
+  pub nothing_past : (l : List A) → drop (length l) l ≡ []
+  nothing_past [] = refl
+  nothing_past (_ ∷ l) = nothing_past l
+
+  -- ---- Slots
+
+  pub at_set_here : (l : List (Option A)) (k : ℕ) (v : Option A) (old : A) → at l k ≡ Some old → at (set l k v) k ≡ v
+  at_set_here [] _ _ _ h = absurd (grind only h)
+  at_set_here (_ ∷ _) zero _ _ _ = refl
+  at_set_here (_ ∷ l) (suc k) v old h = at_set_here l k v old h
+
+  pub at_set_away : (l : List (Option A)) (k j : ℕ) (v : Option A) → j ≢ k → at (set l k v) j ≡ at l j
+  at_set_away l k j v differ = ap joined (at_set_other l k j v differ)
+
+  pub at_put_here : (l : List (Option A)) (k : ℕ) (v : A) → k ≤ length l → at (put l k v) k ≡ Some v
+  at_put_here [] zero _ _ = refl
+  at_put_here [] (suc _) _ h = absurd (omega h)
+  at_put_here (_ ∷ _) zero _ _ = refl
+  at_put_here (_ ∷ l) (suc k) v h = at_put_here l k v (omega h)
+
+  pub at_put_away : (l : List (Option A)) (k j : ℕ) (v : A) → k ≤ length l → j ≢ k → at (put l k v) j ≡ at l j
+  at_put_away [] zero zero _ _ differ = absurd (differ refl)
+  at_put_away [] zero (suc _) _ _ _ = refl
+  at_put_away [] (suc _) _ _ h _ = absurd (omega h)
+  at_put_away (_ ∷ _) zero zero _ _ differ = absurd (differ refl)
+  at_put_away (_ ∷ _) zero (suc _) _ _ _ = refl
+  at_put_away (_ ∷ _) (suc _) zero _ _ _ = refl
+  at_put_away (_ ∷ l) (suc k) (suc j) v h differ = at_put_away l k j v (omega h) λ e. differ (ap suc e)
+
+-- ---- The entries of a set, which has a key at most once
+
+mod _ {K : Type 0} (cmp : K → K → Ordering) where
+  abbrev pub added : K → List (K × ⊤) → List (K × ⊤)
+  added key set = altered (cmp key) (Some (key, tt)) (Some tt) set
+
+  abbrev pub removed : K → List (K × ⊤) → List (K × ⊤)
+  removed key set = altered (cmp key) None None set
+
+  -- What the head's comparison leaves, with that as an equation.
+  pub has_finds : (key : K) (set : List (K × ⊤)) → is_some (lookup (cmp key) set) ≡ true
+      → (y : K) × Among y (keys set) × (cmp key y ≡ Equal)
+  has_finds key [] h = absurd (grind only h)
+  has_finds key (first ∷ rest) h = by (cmp key first.0) refl h (has_finds key rest)
+    where
+      by : (r : Ordering) → cmp key first.0 ≡ r
+          → is_some (pick r None (Some first.1) (lookup (cmp key) rest)) ≡ true
+          → (is_some (lookup (cmp key) rest) ≡ true → (y : K) × Among y (keys rest) × (cmp key y ≡ Equal))
+          → (y : K) × Among y (keys (first ∷ rest)) × (cmp key y ≡ Equal)
+      by Less _ k _ = absurd (grind only k)
+      by Equal is _ _ = (first.0, inl refl, is)
+      by Greater _ k deeper = let (y, among, tie) = deeper k in (y, inr among, tie)
+
+  pub each_at : (P : K × ⊤ → Type 0) (set : List (K × ⊤)) (y : K) → Each P set → Among y (keys set) → P (y, tt)
+  each_at _ [] _ _ among = absurd among
+  each_at P (first ∷ rest) y all (inl is) = subst (λ y. P (y, tt)) (sym is) all.0
+  each_at P (first ∷ rest) y all (inr among) = each_at P rest y all.1 among
+
+  pub in_has : IsTotalOrder cmp → (key : K) (set : List (K × ⊤)) → Ascends cmp set
+      → (y : K) → Among y (keys set) → cmp key y ≡ Equal → is_some (lookup (cmp key) set) ≡ true
+  in_has _ _ [] _ _ among _ = absurd among
+  in_has order key (first ∷ rest) ascends y among tie =
+      by (cmp key first.0) refl among λ behind. in_has order key rest ascends.1 y behind tie
+    where
+      by : (r : Ordering) → cmp key first.0 ≡ r → Among y (keys (first ∷ rest))
+          → (Among y (keys rest) → is_some (lookup (cmp key) rest) ≡ true)
+          → is_some (pick r None (Some first.1) (lookup (cmp key) rest)) ≡ true
+      by Equal _ _ _ = refl
+      by Less is (inl same) _ = absurd (grind only (is, tie, same))
+      by Less is (inr behind) _ =
+          let less : cmp first.0 y ≡ Less = each_at (λ it. cmp first.0 it.0 ≡ Less) rest y ascends.0 behind in
+          absurd (grind only (order.trans key first.0 y is less, tie))
+      by Greater is (inl same) _ = absurd (grind only (is, tie, same))
+      by Greater _ (inr behind) deeper = deeper behind
+
+  pub added_in : (key : K) (set : List (K × ⊤)) (y : K) → Among y (keys (added key set)) → (y ≡ key) ⊎ Among y (keys set)
+  added_in key [] y (inl is) = inl is
+  added_in key [] y (inr h) = absurd h
+  added_in key (first ∷ rest) y h = by (cmp key first.0) h (added_in key rest y)
+    where
+      by : (r : Ordering)
+          → Among y (keys (pick r (btree.put (Some (key, tt)) (first ∷ rest)) (btree.put (btree.keyed first.0 (Some tt)) rest)
+              (first ∷ added key rest)))
+          → (Among y (keys (added key rest)) → (y ≡ key) ⊎ Among y (keys rest))
+          → (y ≡ key) ⊎ Among y (keys (first ∷ rest))
+      by Less (inl is) _ = inl is
+      by Less (inr k) _ = inr k
+      by Equal k _ = inr k
+      by Greater (inl is) _ = inr (inl is)
+      by Greater (inr k) deeper = elim (deeper k) [ inl is ↦ inl is | inr deep ↦ inr (inr deep) ]
+
+  pub added_keeps : (key : K) (set : List (K × ⊤)) (y : K) → Among y (keys set) → Among y (keys (added key set))
+  added_keeps _ [] _ h = absurd h
+  added_keeps key (first ∷ rest) y h = by (cmp key first.0) h (added_keeps key rest y)
+    where
+      by : (r : Ordering) → Among y (keys (first ∷ rest))
+          → (Among y (keys rest) → Among y (keys (added key rest)))
+          → Among y (keys (pick r (btree.put (Some (key, tt)) (first ∷ rest)) (btree.put (btree.keyed first.0 (Some tt)) rest)
+              (first ∷ added key rest)))
+      by Less k _ = inr k
+      by Equal k _ = k
+      by Greater (inl is) _ = inl is
+      by Greater (inr k) deeper = inr (deeper k)
+
+  pub added_has : (key : K) (set : List (K × ⊤)) → is_some (lookup (cmp key) set) ≡ false → Among key (keys (added key set))
+  added_has key [] _ = inl refl
+  added_has key (first ∷ rest) h = by (cmp key first.0) h (added_has key rest)
+    where
+      by : (r : Ordering) → is_some (pick r None (Some first.1) (lookup (cmp key) rest)) ≡ false
+          → (is_some (lookup (cmp key) rest) ≡ false → Among key (keys (added key rest)))
+          → Among key (keys (pick r (btree.put (Some (key, tt)) (first ∷ rest)) (btree.put (btree.keyed first.0 (Some tt)) rest)
+              (first ∷ added key rest)))
+      by Less _ _ = inl refl
+      by Equal k _ = absurd (grind only k)
+      by Greater k deeper = inr (deeper k)
+
+  pub removed_in : (key : K) (set : List (K × ⊤)) (y : K) → Among y (keys (removed key set)) → Among y (keys set)
+  removed_in _ [] _ h = h
+  removed_in key (first ∷ rest) y h = by (cmp key first.0) h (removed_in key rest y)
+    where
+      by : (r : Ordering)
+          → Among y (keys (pick r (first ∷ rest) rest (first ∷ removed key rest)))
+          → (Among y (keys (removed key rest)) → Among y (keys rest))
+          → Among y (keys (first ∷ rest))
+      by Less k _ = k
+      by Equal k _ = inr k
+      by Greater (inl is) _ = inl is
+      by Greater (inr k) deeper = inr (deeper k)
+
+  pub removed_keeps : (key : K) (set : List (K × ⊤)) (y : K) → Among y (keys set) → cmp key y ≢ Equal
+      → Among y (keys (removed key set))
+  removed_keeps _ [] _ h _ = h
+  removed_keeps key (first ∷ rest) y h differ = by (cmp key first.0) refl h λ k. removed_keeps key rest y k differ
+    where
+      by : (r : Ordering) → cmp key first.0 ≡ r → Among y (keys (first ∷ rest))
+          → (Among y (keys rest) → Among y (keys (removed key rest)))
+          → Among y (keys (pick r (first ∷ rest) rest (first ∷ removed key rest)))
+      by Less _ k _ = k
+      by Equal is (inl same) _ = absurd (differ (ap (cmp key) same ∙ is))
+      by Equal _ (inr k) _ = k
+      by Greater _ (inl is) _ = inl is
+      by Greater _ (inr k) deeper = inr (deeper k)
+
+  -- Its keys are all that there is to it.
+  pub same_keys : (one other : List (K × ⊤)) → keys one ≡ keys other → one ≡ other
+  same_keys [] [] _ = refl
+  same_keys [] (_ ∷ _) h = absurd (grind only h)
+  same_keys (_ ∷ _) [] h = absurd (grind only h)
+  same_keys (a ∷ one) (b ∷ other) h =
+      let first : a.0 ≡ b.0 = grind only h in
+      let rest : keys one ≡ keys other = grind only h in
+      λ i. (first i, tt) ∷ same_keys one other rest i

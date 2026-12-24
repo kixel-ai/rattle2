@@ -9,6 +9,17 @@ exports = ["moq_priority::cases::queue_cases", "moq_priority::cases::churn"]
 # What Rattle's interpreter runs, for the tests to compare.
 interpreted = ["moq_priority::cases::queue_cases"]
 
-# What it is a port of.
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/priority"
+name = "churn"
+pairs = [["churn[*/port]", "churn[*/moq]"]]
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/priority"
+checkout = "moq.priority"
+count = 2000
+
 [oracle.files."moq.priority"]
 "rs/moq-net/src/priority.rs" = "04b4930b980738c0738b11ae71e3e680dc0d7449"

@@ -1,12 +1,19 @@
 #![dialect(Rust)]
 
 use std::{
+	cell::HasKey,
 	cmp::Ordering,
-	collections::BTreeSet,
+	lang::rust::native::{BTreeSet, Eq, Ord, PartialEq, PartialOrd, sync::KeyedMutex},
+	sync::Arc,
 	task::{Poll, Waker},
 };
 
-use crate::{kio, slab::Slab};
+use crate::{
+	claims::{Claim, Roll},
+	kio,
+	search::position,
+	slab::Slab,
+};
 
 use crate::track::Order;
 
@@ -38,7 +45,7 @@ use crate::track::Order;
 ///
 /// `start` only splits two streams of one group: the one starting earlier goes first,
 /// since the rest of a group is undecodable without its start.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 pub struct Priority {
 	track: i8,
 	publisher: i8,
@@ -84,6 +91,15 @@ impl Priority {
 	}
 }
 
+// Not derived, so that its law is the order's.
+impl PartialEq for Priority {
+	fn eq(&self, other: &Self) -> bool {
+		self.cmp(other).is_eq()
+	}
+}
+
+impl Eq for Priority {}
+
 impl Ord for Priority {
 	fn cmp(&self, other: &Self) -> Ordering {
 		// Reverse ordering so highest priority sorts first (index 0)
@@ -97,7 +113,7 @@ impl Ord for Priority {
 			.then(self.subscribe.cmp(&other.subscribe))
 			// Only an update in flight leaves one subscription's groups in two orders, and
 			// keeping the two apart keeps the comparison total meanwhile.
-			.then((self.order == Order::Ascending).cmp(&(other.order == Order::Ascending)))
+			.then(matches!(self.order, Order::Ascending).cmp(&matches!(other.order, Order::Ascending)))
 			// The subscription's own direction: newest first sheds a congested backlog
 			// rather than the live edge, oldest first drains it.
 			.then(match self.order {
@@ -149,7 +165,7 @@ struct PriorityItem {
 
 impl PartialEq for PriorityItem {
 	fn eq(&self, other: &Self) -> bool {
-		self.priority == other.priority && self.id == other.id
+		self.cmp(other).is_eq()
 	}
 }
 
@@ -164,83 +180,6 @@ impl PartialOrd for PriorityItem {
 impl Ord for PriorityItem {
 	fn cmp(&self, other: &Self) -> Ordering {
 		self.priority.cmp(&other.priority).then(self.id.cmp(&other.id))
-	}
-}
-
-// One lock for the whole queue, and the wakes are the entries' own business, so this
-// is `kio::Lock` rather than a watch channel: there is no single "the state changed"
-// event to publish. A reorder shifts a run of entries but changes the rank of only
-// some of them, and each entry wakes its own group when its rank actually moves.
-#[derive(Clone)]
-pub struct PriorityQueue {
-	state: kio::Lock<PriorityState>,
-}
-
-impl Default for PriorityQueue {
-	fn default() -> Self {
-		Self {
-			state: kio::Lock::new(PriorityState::default()),
-		}
-	}
-}
-
-impl PriorityQueue {
-	// TODO Implement some sort of round robin between tracks with the same priority.
-	pub fn insert(&self, priority: Priority) -> PriorityHandle {
-		self.lock().insert(priority, self.clone())
-	}
-
-	/// Lock the queue for a mutation, waking whatever it reranked once the lock is back
-	/// open. Every caller goes through this, so a rerank can't leave a group parked.
-	fn lock(&self) -> Guard<'_> {
-		Guard {
-			lock: &self.state,
-			state: Some(self.state.lock()),
-		}
-	}
-}
-
-/// A locked queue whose drop wakes the groups the mutation reranked.
-///
-/// The wake has to happen with the lock open. A [`Waker`] is allowed to poll its task
-/// inline, and that task's first move is [`PriorityHandle::poll_next`], which takes this
-/// same non-reentrant lock. kio's own channels drain before waking for the same reason.
-struct Guard<'a> {
-	lock: &'a kio::Lock<PriorityState>,
-	// An Option so the lock can be released before the wakers run.
-	state: Option<kio::LockGuard<'a, PriorityState>>,
-}
-
-impl Drop for Guard<'_> {
-	fn drop(&mut self) {
-		let mut state = self.state.take().expect("guard already dropped");
-		if state.pending.is_empty() {
-			return;
-		}
-
-		let mut pending = std::mem::take(&mut state.pending);
-		drop(state);
-
-		for waker in pending.drain(..) {
-			waker.wake();
-		}
-
-		// Hand the buffer back so the next reorder reuses its capacity.
-		self.lock.lock().pending = pending;
-	}
-}
-
-impl std::ops::Deref for Guard<'_> {
-	type Target = PriorityState;
-
-	fn deref(&self) -> &Self::Target {
-		self.state.as_ref().expect("guard already dropped")
-	}
-}
-
-impl std::ops::DerefMut for Guard<'_> {
-	fn deref_mut(&mut self) -> &mut Self::Target {
-		self.state.as_mut().expect("guard already dropped")
 	}
 }
 
@@ -263,7 +202,6 @@ struct PriorityEntry {
 	waker: Option<Waker>,
 }
 
-#[derive(Default)]
 struct PriorityState {
 	// Sorted vec for top 255 items (index 0 = highest priority)
 	vec: Vec<PriorityItem>,
@@ -272,13 +210,28 @@ struct PriorityState {
 	overflow: BTreeSet<PriorityItem>,
 	// Track location and priority for each reusable ID.
 	entries: Slab<PriorityEntry>,
-	// Wakers the mutation in progress pulled out, woken by `Guard::drop` once the lock
-	// is open. Kept here so its capacity survives across reorders.
+	// Wakers the mutation in progress pulled out, woken once the lock is open. Kept
+	// here so its capacity survives across reorders.
 	pending: Vec<Waker>,
 }
 
 impl PriorityState {
-	pub fn insert(&mut self, priority: Priority, myself: PriorityQueue) -> PriorityHandle {
+	fn new() -> Self
+		ensures { specs.queue.Rests result.entries result.vec result.overflow }
+		ensures none { result.entries ≡ [] }
+		ensures quiet { result.pending ≡ [] }
+	{
+		Self { vec: Vec::new(), overflow: BTreeSet::new(), entries: Slab::default(), pending: Vec::new() }
+	}
+
+	fn insert(&mut self, priority: Priority) -> usize
+		requires { specs.queue.Rests self.old.entries self.old.vec self.old.overflow }
+		ensures rests { specs.queue.Rests self.new.entries self.new.vec self.new.overflow }
+		ensures counts {
+            specs.queue.counts (specs.queue.homes self.new.entries)
+            ≡ specs.claims.add (specs.queue.counts (specs.queue.homes self.old.entries)) (specs.claims.one result)
+        }
+	{
 		let id = self.entries.insert(PriorityEntry {
 			location: Location::Overflow,
 			priority,
@@ -286,19 +239,25 @@ impl PriorityState {
 			waker: None,
 		});
 		self.place(PriorityItem { id, priority });
-
-		PriorityHandle {
-			id,
-			track: priority.track,
-			order: priority.order,
-			seen: u8::MAX,
-			queue: myself,
-		}
+		id
 	}
 
-	fn update_indices_from(&mut self, start: usize) {
-		for (idx, item) in self.vec.iter().enumerate().skip(start) {
-			Self::update_location(&mut self.entries, &mut self.pending, item.id, Location::Vec(idx));
+	fn update_indices_from(&mut self, start: usize)
+		requires {
+            (i : ℕ) (x : _) → start ≤ i → specs.queue.HasAt self.old.vec i x
+            → specs.queue.HasEntry (specs.queue.homes self.old.entries) x.id
+        }
+		ensures same { (self.new.vec ≡ self.old.vec) × (self.new.overflow ≡ self.old.overflow) }
+		ensures moves {
+            specs.queue.homes self.new.entries
+            ≡ specs.queue.renumbered (specs.queue.homes self.old.entries) (drop start self.old.vec) start
+        }
+	{
+		let items = &self.vec[..];
+		let mut idx = start;
+		while idx < items.len() {
+			Self::update_location(&mut self.entries, &mut self.pending, items[idx].id, Location::Vec(idx));
+			idx += 1;
 		}
 	}
 
@@ -309,14 +268,19 @@ impl PriorityState {
 	/// rank lands somewhere new, which is what keeps a shift from re-polling the session's
 	/// every stream machine.
 	#[inline(always)]
-	fn update_location(entries: &mut Slab<PriorityEntry>, pending: &mut Vec<Waker>, id: usize, location: Location) {
+	fn update_location(entries: &mut Slab<PriorityEntry>, pending: &mut Vec<Waker>, id: usize, location: Location)
+		requires { specs.queue.HasEntry (specs.queue.homes entries.old) id }
+		ensures { specs.queue.homes entries.new ≡ specs.queue.moved (specs.queue.homes entries.old) id location }
+	{
 		let entry = entries.get_mut(id).expect("item not in entries");
 		entry.location = location;
 
 		let rank = Self::rank_of(&entry.location);
 		if entry.rank != rank {
 			entry.rank = rank;
-			pending.extend(entry.waker.take());
+			if let Some(waker) = entry.waker.take() {
+				pending.push(waker);
+			}
 		}
 	}
 
@@ -328,16 +292,28 @@ impl PriorityState {
 		}
 	}
 
-	fn rank(&self, id: usize) -> u8 {
+	fn rank(&self, id: usize) -> u8
+		requires { specs.queue.HasEntry (specs.queue.homes self.now.entries) id }
+	{
 		Self::rank_of(&self.entries.get(id).expect("item not in entries").location)
 	}
 
 	// Place an item into vec or overflow based on its priority, updating the entry
 	// location and waking whatever that reranked. The item's id must already be present
 	// in `self.entries`; the entry's location is overwritten here.
-	fn place(&mut self, item: PriorityItem) {
+	fn place(&mut self, item: PriorityItem)
+		requires {
+            specs.queue.Queue [ item.id ] (specs.queue.homes self.old.entries) self.old.vec self.old.overflow
+            × specs.queue.HasEntry (specs.queue.homes self.old.entries) item.id
+        }
+		ensures rests { specs.queue.Rests self.new.entries self.new.vec self.new.overflow }
+		ensures counts {
+            specs.queue.counts (specs.queue.homes self.new.entries)
+            ≡ specs.queue.counts (specs.queue.homes self.old.entries)
+        }
+	{
 		let id = item.id;
-		self.entries[id].priority = item.priority;
+		self.entries.get_mut(id).expect("invalid key").priority = item.priority;
 
 		if self.vec.len() < MAX_VEC_SIZE {
 			// Note: Ord is reversed (higher priority = "less than"), so `top < item`
@@ -347,36 +323,23 @@ impl PriorityState {
 			// here with non-empty overflow because the invariant "every overflow
 			// item has lower priority than every vec item" is maintained on insert.
 			if let Some(top) = self.overflow.first()
-				&& *top < item
+				&& Ord::cmp(top, &item).is_lt()
 			{
 				let promoted = self.overflow.pop_first().unwrap();
 				assert!(self.overflow.insert(item));
 				Self::update_location(&mut self.entries, &mut self.pending, id, Location::Overflow);
-
-				let insert_pos = self.vec.binary_search(&promoted).unwrap_or_else(|pos| pos);
-				let promoted_id = promoted.id;
-				self.vec.insert(insert_pos, promoted);
-				Self::update_location(
-					&mut self.entries,
-					&mut self.pending,
-					promoted_id,
-					Location::Vec(insert_pos),
-				);
-				self.update_indices_from(insert_pos + 1);
+				self.place_in_vec(promoted);
 				return;
 			}
 
-			let insert_pos = self.vec.binary_search(&item).unwrap_or_else(|pos| pos);
-			self.vec.insert(insert_pos, item);
-			Self::update_location(&mut self.entries, &mut self.pending, id, Location::Vec(insert_pos));
-			self.update_indices_from(insert_pos + 1);
+			self.place_in_vec(item);
 			return;
 		}
 
 		// Note: Ord is reversed for sorting (higher priority = "less than"),
 		// so item > lowest_in_vec means item has lower priority than the tail.
 		let lowest_in_vec = self.vec.last().unwrap();
-		if item > *lowest_in_vec {
+		if Ord::cmp(&item, lowest_in_vec).is_gt() {
 			assert!(self.overflow.insert(item));
 			Self::update_location(&mut self.entries, &mut self.pending, id, Location::Overflow);
 			return;
@@ -387,64 +350,255 @@ impl PriorityState {
 		let removed_id = removed.id;
 		assert!(self.overflow.insert(removed));
 		Self::update_location(&mut self.entries, &mut self.pending, removed_id, Location::Overflow);
+		self.place_in_vec(item);
+	}
 
-		let insert_pos = self.vec.binary_search(&item).unwrap_or_else(|pos| pos);
+	/// Put an item that ranks above the overflow into vec, where its rank says.
+	fn place_in_vec(&mut self, item: PriorityItem)
+		requires {
+            specs.queue.Queue [ item.id ] (specs.queue.homes self.old.entries) self.old.vec self.old.overflow
+            × specs.queue.IsFor (specs.queue.homes self.old.entries) item
+            × ((x : _) → specs.queue.Among x (specs.btree.keys self.old.overflow) → specs.queue.Before item x)
+        }
+		ensures rests { specs.queue.Rests self.new.entries self.new.vec self.new.overflow }
+		ensures counts {
+            specs.queue.counts (specs.queue.homes self.new.entries)
+            ≡ specs.queue.counts (specs.queue.homes self.old.entries)
+        }
+	{
+		let insert_pos = position(&self.vec, &item);
 		self.vec.insert(insert_pos, item);
-		Self::update_location(&mut self.entries, &mut self.pending, id, Location::Vec(insert_pos));
-		self.update_indices_from(insert_pos + 1);
+		self.update_indices_from(insert_pos);
 	}
 
 	// Pull an item out of vec/overflow, returning it. The slab entry is left in place;
 	// callers must either drop it (true removal) or call `place` again (reinsertion).
-	fn extract(&mut self, id: usize) -> PriorityItem {
-		let location = &self.entries.get(id).expect("item not in entries").location;
+	fn extract(&mut self, id: usize) -> PriorityItem
+		requires {
+            specs.queue.Rests self.old.entries self.old.vec self.old.overflow
+            × specs.queue.HasEntry (specs.queue.homes self.old.entries) id
+        }
+		ensures out { specs.queue.Queue [ id ] (specs.queue.homes self.new.entries) self.new.vec self.new.overflow }
+		ensures counts {
+            specs.queue.counts (specs.queue.homes self.new.entries)
+            ≡ specs.queue.counts (specs.queue.homes self.old.entries)
+        }
+		ensures is { result.id ≡ id }
+	{
+		let entry = self.entries.get(id).expect("item not in entries");
 
-		match location {
+		match entry.location {
 			Location::Vec(idx) => {
-				let idx = *idx;
 				let item = self.vec.remove(idx);
 				self.update_indices_from(idx);
 				item
 			}
 			Location::Overflow => {
-				let priority = self.entries[id].priority;
-				self.overflow
-					.take(&PriorityItem { id, priority })
-					.expect("item not found in overflow set")
+				let item = PriorityItem { id, priority: entry.priority };
+				assert!(self.overflow.remove(&item), "item not found in overflow set");
+				item
 			}
 		}
 	}
 
 	/// Change one item's track priority and order, leaving the rest of its rank alone.
-	fn steer(&mut self, id: usize, track: i8, order: Order) {
+	fn steer(&mut self, id: usize, track: i8, order: Order)
+		requires {
+            specs.queue.Rests self.old.entries self.old.vec self.old.overflow
+            × specs.queue.HasEntry (specs.queue.homes self.old.entries) id
+        }
+		ensures rests { specs.queue.Rests self.new.entries self.new.vec self.new.overflow }
+		ensures counts {
+            specs.queue.counts (specs.queue.homes self.new.entries)
+            ≡ specs.queue.counts (specs.queue.homes self.old.entries)
+        }
+	{
 		let mut item = self.extract(id);
 		item.priority.track = track;
 		item.priority.order = order;
 		self.place(item);
 	}
 
-	fn remove(&mut self, id: usize) {
+	/// Take an item out for good, returning its waker, which is dropped once the lock is open.
+	fn remove(&mut self, id: usize) -> Option<Waker>
+		requires {
+            specs.queue.Rests self.old.entries self.old.vec self.old.overflow
+            × specs.queue.HasEntry (specs.queue.homes self.old.entries) id
+        }
+		ensures rests { specs.queue.Rests self.new.entries self.new.vec self.new.overflow }
+		ensures counts {
+            specs.queue.counts (specs.queue.homes self.new.entries)
+            ≡ specs.claims.less (specs.queue.counts (specs.queue.homes self.old.entries)) (specs.claims.one id)
+        }
+	{
 		let was_in_vec = matches!(
 			self.entries.get(id).map(|entry| &entry.location),
 			Some(Location::Vec(_))
 		);
 		self.extract(id);
-		self.entries.remove(id);
+		let PriorityEntry { waker, location: _, priority: _, rank: _ } = self.entries.remove(id);
 
 		// If we removed from vec, promote the highest-priority overflow item to backfill.
 		// The overflow item still has lower priority than every existing vec entry, so it
 		// belongs at the tail and the vec stays sorted.
 		if was_in_vec && let Some(overflow_item) = self.overflow.pop_first() {
 			let overflow_id = overflow_item.id;
+			let tail = self.vec.len();
 			self.vec.push(overflow_item);
-			let tail = self.vec.len() - 1;
 			Self::update_location(&mut self.entries, &mut self.pending, overflow_id, Location::Vec(tail));
 		}
+		waker
+	}
+}
+
+/// What the lock holds. Each entry has one claim, which its handle owns.
+struct Shared {
+	state: PriorityState,
+	roll: Roll,
+	ghost rests: { specs.queue.Rests state.entries state.vec state.overflow },
+	ghost claimed: { roll.counts ≡ specs.queue.counts (specs.queue.homes state.entries) },
+	// No wake is left behind.
+	ghost quiet: { state.pending ≡ [] },
+}
+
+impl Shared {
+	/// An entry's rank, and where its group's waker is parked.
+	fn parked(&mut self, id: usize, claim: &mut Claim) -> (u8, &mut Option<Waker>)
+		requires {
+            claim.old ≡ record { name = self.old.roll.name; counts = specs.claims.one id }
+        }
+		ensures key { self.new.roll.name ≡ self.old.roll.name }
+		ensures kept { claim.new ≡ claim.old }
+	{
+		self.roll.check(claim);
+		let entry = self.state.entries.get_mut(id).expect("item not in entries");
+		(entry.rank, &mut entry.waker)
+	}
+}
+
+impl HasKey for Shared {
+	ghost Key = { ℕ };
+	ghost key = { λ shared. shared.roll.name };
+}
+
+// One lock for the whole queue, and the wakes are the entries' own business, so this
+// is a lock rather than a watch channel: there is no single "the state changed"
+// event to publish. A reorder shifts a run of entries but changes the rank of only
+// some of them, and each entry wakes its own group when its rank actually moves.
+#[derive(Clone)]
+pub struct PriorityQueue {
+	state: Arc<KeyedMutex<Shared>>,
+}
+
+impl Default for PriorityQueue {
+	fn default() -> Self {
+		let shared = Shared { state: PriorityState::new(), roll: Roll::new() };
+		Self { state: Arc::new(KeyedMutex::new(shared)) }
+	}
+}
+
+impl PriorityQueue {
+	// TODO Implement some sort of round robin between tracks with the same priority.
+	pub fn insert(&self, priority: Priority) -> PriorityHandle
+		panics_only_if { specs.kio.AWakerPanics }
+	{
+		let (handle, pending) = self.queued(priority);
+		self.wake(pending);
+		handle
+	}
+
+	fn queued(&self, priority: Priority) -> (PriorityHandle, Vec<Waker>) {
+		let (id, claim, pending) = self.state.with(|shared|
+			ensures key { shared.new.roll.name ≡ shared.old.roll.name }
+			ensures claims {
+                result.1 ≡ record { name = shared.old.roll.name; counts = specs.claims.one result.0 }
+            }
+		{
+			let id = shared.state.insert(priority);
+			let claim = shared.roll.claim(id);
+			(id, claim, std::mem::take(&mut shared.state.pending))
+		});
+		let handle = PriorityHandle {
+			place: Place { id, queue: Some(self.clone()), claim },
+			track: priority.track,
+			order: priority.order,
+			seen: u8::MAX,
+		};
+		(handle, pending)
+	}
+
+	/// Take out the claim's entry. Its waker is only dropped once the lock is open, as that may run code too.
+	fn removed(&self, id: usize, claim: &mut Claim) -> (Option<Waker>, Vec<Waker>)
+		requires {
+            claim.old ≡ record { name = self.now.state.first.roll.name; counts = specs.claims.one id }
+        }
+	{
+		self.state.with(move |shared|
+			requires {
+                claim.old ≡ record { name = shared.old.roll.name; counts = specs.claims.one id }
+            }
+			ensures key { shared.new.roll.name ≡ shared.old.roll.name }
+		{
+			shared.roll.release(claim);
+			(shared.state.remove(id), std::mem::take(&mut shared.state.pending))
+		})
+	}
+
+	/// Wake the groups that a mutation reranked. Every caller of one goes through this, so a
+	/// rerank can't leave a group parked.
+	///
+	/// The wake has to happen with the lock open. A [`Waker`] is allowed to poll its task
+	/// inline, and that task's first move is [`PriorityHandle::poll_next`], which takes this
+	/// same non-reentrant lock. kio's own channels drain before waking for the same reason.
+	fn wake(&self, mut pending: Vec<Waker>)
+		panics_only_if { specs.kio.AWakerPanics }
+	{
+		if pending.is_empty() {
+			return;
+		}
+		kio::wake_all(&mut pending);
+		self.reuse(pending);
+	}
+
+	/// Hand the buffer back so the next reorder reuses its capacity.
+	fn reuse(&self, pending: Vec<Waker>)
+		requires { pending ≡ [] }
+	{
+		self.state.with(|shared|
+			requires { pending ≡ [] }
+			ensures key { shared.new.roll.name ≡ shared.old.roll.name }
+		{
+			shared.state.pending = pending;
+		});
+	}
+}
+
+/// An entry of the queue's, which goes when this does.
+struct Place {
+	id: usize,
+	/// `None` once its drop has taken the entry out.
+	queue: Option<PriorityQueue>,
+	claim: Claim,
+	ghost owns: {
+        elim queue [
+            | Some it ↦ claim ≡ record { name = it.state.first.roll.name; counts = specs.claims.one id }
+            | None ↦ ⊤
+        ]
+    },
+}
+
+impl Drop for Place {
+	fn drop(&mut self)
+		panics_only_if { specs.kio.AWakerPanics }
+	{
+		let Some(queue) = self.queue.take() else { return };
+		let (_waker, pending) = queue.removed(self.id, &mut self.claim);
+		queue.wake(pending);
 	}
 }
 
 pub struct PriorityHandle {
-	id: usize,
+	place: Place,
 	/// This item's track priority and order, the only parts of its rank a handle owns;
 	/// the rest is fixed when the item is queued.
 	track: i8,
@@ -452,18 +606,54 @@ pub struct PriorityHandle {
 	/// Last value observed via [`current`](Self::current)/[`next`](Self::next), so
 	/// `next` fires only on a real change.
 	seen: u8,
-	queue: PriorityQueue,
+	ghost is_queued: { place.queue ≢ None },
+}
+
+// These drop their parts, a waker among them, which may run its executor's code.
+impl Drop for PriorityEntry {
+	#[partial]
+	fn drop(&mut self)
+		panics_only_if { specs.kio.AWakerPanics };
+}
+
+impl Drop for PriorityState {
+	#[partial]
+	fn drop(&mut self)
+		panics_only_if { specs.kio.AWakerPanics };
+}
+
+impl Drop for Shared {
+	#[partial]
+	fn drop(&mut self)
+		panics_only_if { specs.kio.AWakerPanics };
+}
+
+impl Drop for PriorityQueue {
+	#[partial]
+	fn drop(&mut self)
+		panics_only_if { specs.kio.AWakerPanics };
 }
 
 impl Drop for PriorityHandle {
-	fn drop(&mut self) {
-		self.queue.lock().remove(self.id);
-	}
+	#[partial]
+	fn drop(&mut self)
+		panics_only_if { specs.kio.AWakerPanics };
 }
 
 impl PriorityHandle {
 	pub fn current(&mut self) -> u8 {
-		let rank = self.queue.state.lock().rank(self.id);
+		let Place { id, queue: Some(queue), claim } = &mut self.place else { unreachable!() };
+		let id = *id;
+		let rank = queue.state.with(move |shared|
+			requires {
+                claim.old ≡ record { name = shared.old.roll.name; counts = specs.claims.one id }
+            }
+			ensures key { shared.new.roll.name ≡ shared.old.roll.name }
+			ensures kept { claim.new ≡ claim.old }
+		{
+			shared.roll.check(claim);
+			shared.state.rank(id)
+		});
 		self.seen = rank;
 		rank
 	}
@@ -484,22 +674,32 @@ impl PriorityHandle {
 	}
 
 	/// Observe the rank and wake on its next change, including while waiting for stream credit.
-	pub fn watch(&mut self, waiter: &kio::Waiter) -> u8 {
-		// A plain read lock: parking stores a waker, which is not a rerank, so nothing
-		// here can queue a wake and the `Guard` would have nothing to do.
-		let mut state = self.queue.state.lock();
-		let entry = state.entries.get_mut(self.id).expect("item not in entries");
-
-		let waker = waiter.waker();
-		if !entry.waker.as_ref().is_some_and(|parked| parked.will_wake(waker)) {
-			entry.waker = Some(waker.clone());
-		}
-		self.seen = entry.rank;
-		entry.rank
+	pub fn watch(&mut self, waiter: &kio::Waiter) -> u8
+		panics_only_if { specs.kio.AWakerPanics }
+	{
+		// Parking stores a waker, which is not a rerank, so nothing here can queue a wake.
+		// `is_queued` says that there is one. Rattle checks no panic in a function that may, so this has none.
+		let Place { id, queue: Some(queue), claim } = &mut self.place else { return self.seen };
+		let id = *id;
+		let (rank, _replaced) = queue.state.with(move |shared|
+			requires {
+                claim.old ≡ record { name = shared.old.roll.name; counts = specs.claims.one id }
+            }
+			ensures key { shared.new.roll.name ≡ shared.old.roll.name }
+			ensures kept { claim.new ≡ claim.old }
+			panics_only_if { specs.kio.AWakerPanics }
+		{
+			let (rank, parked) = shared.parked(id, claim);
+			(rank, waiter.park(parked))
+		});
+		self.seen = rank;
+		rank
 	}
 
 	/// Poll for a rank change since the last observed value.
-	pub fn poll_next(&mut self, waiter: &kio::Waiter) -> Poll<u8> {
+	pub fn poll_next(&mut self, waiter: &kio::Waiter) -> Poll<u8>
+		panics_only_if { specs.kio.AWakerPanics }
+	{
 		let last = self.seen;
 		match self.watch(waiter) {
 			rank if rank != last => Poll::Ready(rank),
@@ -509,21 +709,38 @@ impl PriorityHandle {
 
 	/// Change this item's track priority and order and re-sort the queue, returning its
 	/// new rank. No-op if neither changed.
-	pub fn steer(&mut self, track: i8, order: Order) -> u8 {
+	pub fn steer(&mut self, track: i8, order: Order) -> u8
+		panics_only_if { specs.kio.AWakerPanics }
+	{
 		if self.track == track && self.order == order {
 			return self.current();
 		}
+		let (rank, pending) = self.steered(track, order);
+		if let Some(queue) = &self.place.queue {
+			queue.wake(pending);
+		}
+		rank
+	}
+
+	fn steered(&mut self, track: i8, order: Order) -> (u8, Vec<Waker>) {
 		self.track = track;
 		self.order = order;
 
-		let rank = {
-			let mut state = self.queue.lock();
-			state.steer(self.id, track, order);
-			state.rank(self.id)
-		};
-
+		let Place { id, queue: Some(queue), claim } = &mut self.place else { unreachable!() };
+		let id = *id;
+		let (rank, pending) = queue.state.with(move |shared|
+			requires {
+                claim.old ≡ record { name = shared.old.roll.name; counts = specs.claims.one id }
+            }
+			ensures key { shared.new.roll.name ≡ shared.old.roll.name }
+			ensures kept { claim.new ≡ claim.old }
+		{
+			shared.roll.check(claim);
+			shared.state.steer(id, track, order);
+			(shared.state.rank(id), std::mem::take(&mut shared.state.pending))
+		});
 		self.seen = rank;
-		rank
+		(rank, pending)
 	}
 }
 

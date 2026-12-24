@@ -1,4 +1,4 @@
-//! What a relay does for each message that a viewer of a chat track gets, for `just relay-bench`.
+//! What a relay does for each message that a viewer of a chat track gets, for `just rs-bench worker`.
 
 use moq_net::designs::Design;
 use parity_relay::Relay;

@@ -1,0 +1,40 @@
+-- What a value that the reader gives says of the block.
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.moq_json_doc.specs.Document use Members, one
+from Rattle.moq_json_doc.specs.Reading use Is
+from Rattle.moq_json_doc.types use
+    Array, Boolean, Float, Negative, Null, Object, String, Unsigned, value-Value as Value
+from RattleOwnership.References use RefValue
+from native.List use length
+from std.Bool use cond
+from std.List use List, []
+
+-- What is left in a container.
+abbrev pub Contents : (container : ℕ) → List ℕ → Type 0
+Contents container bytes = (m : Members) × Is container 126 m bytes
+
+abbrev pub tag : Value → ℕ
+tag Null = 0
+tag (Boolean value) = cond value 2 1
+tag (Unsigned _) = 3
+tag (Negative _) = 4
+tag (Float _) = 5
+tag (String _) = 6
+tag (Array _) = 7
+tag (Object _) = 8
+
+abbrev pub payload : Value → List ℕ
+payload Null = []
+payload (Boolean _) = []
+payload (Unsigned value) = little_endian 8 value
+payload (Negative value) = little_endian 8 value
+payload (Float value) = little_endian 8 value
+payload (String value) = value.now
+payload (Array value) = value.rest.now
+payload (Object value) = value.rest.now
+
+-- The bytes of a value under a key, so what is read spells the block.
+abbrev pub spelled : (key : List ℕ) → Value → List ℕ
+spelled key value = one key (tag value) (payload value)

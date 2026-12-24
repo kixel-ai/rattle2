@@ -8,7 +8,7 @@ Not in scope: URLs, DNS, TLS and the dials themselves, tokens and the queue of [
 
 ## Plan
 
-- **Port** [`reconnect.rs`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-net/src/reconnect.rs) and [`redirect.rs`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-net/src/reconnect/redirect.rs) from what is on `main` then, as `moq` plans to replace `once` by a mode, and pin both in [`moq.tsv`](/rattle/moq.tsv). Its private `Core` has one owner already, and asks for sessions and tokens by two traits. Port that, and leave `Reconnect` around it in Rust. Where it asks for tokens, ours asks Rust by an action and waits for the answer as an event.
+- **Port** [`reconnect.rs`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-net/src/reconnect.rs) and [`redirect.rs`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-net/src/reconnect/redirect.rs) from what is on `main` then, as `moq` plans to replace `once` by a mode, and pin both in the `[oracle]` of its crate's `snek.toml`. Its private `Core` has one owner already, and asks for sessions and tokens by two traits. Port that, and leave `Reconnect` around it in Rust. Where it asks for tokens, ours asks Rust by an action and waits for the answer as an event.
 - **Start** with `just migrate FROM TO --rust`, as [the guide](/rattle/GUIDE.md#port-in-the-dialect-of-rust-first) says. That proves memory safety only, and all below comes on top. Split it into two crates under 1,000 lines each: the waits and the redirect rule, and the policy itself.
 - **Shape:** events come in, and `next(now)` gives one action. Sessions are linear handles that the policy gives back, as the links of [`moq_rotate`](/rattle/moq_rotate). An address is a number and the facts that Rust parsed from its URL. Time and dice are arguments. `moq_rotate`'s own `Backoff` has fixed limits and another jitter, so it doesn't fit as it is.
 - **Prove**, besides `#![never_panics]` and `#![total]`:
@@ -19,13 +19,12 @@ Not in scope: URLs, DNS, TLS and the dials themselves, tokens and the queue of [
   - **No lost end:** a GOAWAY or close that arrived is acted on, or its session is already on its way out. `Done` comes exactly once, with no session or dial left behind, and nothing is asked after it.
   - **Fail fast:** before the first established session, a failed walk or a close ends the policy, unless the caller asked for retries.
   - **Where it dials:** only the addresses it was given, or one that an accepted redirect named. A redirect is accepted only within its rule: no weaker scheme, and the limits on hosts, local addresses and pinned certificates. One that the live session's peer names against that rule ends the policy. A loop is reported only where an address really came twice.
-- **Compare** with `moq-net` on random scripts of answers, GOAWAYs, closes and times, with the same dice for both. Then put the port under `moq-net`'s own `reconnect/tests.rs` and its `klaw` model, as `just handoff` does for the relay, and see both fail on a planted mistake. The Rust is only tested: in debug and release, under ASan and Miri, and on `wasm32` and `armv7`.
+- **Compare** with `moq-net` on random scripts of answers, GOAWAYs, closes and times, with the same dice for both. Then put the port under `moq-net`'s own `reconnect/tests.rs` and its `klaw` model, as `just parity moq_relay` does for the relay, and see both fail on a planted mistake. The Rust is only tested: in debug and release, under ASan and Miri, and on `wasm32` and `armv7`.
 - **Say in the README** what holds only if the caller does its part: polls by the time of each `Wait`, and reports each answer, GOAWAY and close.
 - **Later:** browsers have a second policy by hand, `js/net/src/connection/reload.ts`. Once [Rattle becomes plain TypeScript](/quest/m14/README.md), the same core can replace it. Shape the actions for that, with no Rust types in them.
 
 ## Related
 
-- [moq-lite's control streams](/quest/m11/moq-lite-control.md) - reads the GOAWAY that this policy follows
 - [Resume an origin](/quest/m11/moq-origin-resume.md) - keeps tracks going over the handover
 
 ## Hosts

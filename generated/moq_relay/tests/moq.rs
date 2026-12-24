@@ -1,4 +1,4 @@
-//! Compares the translation with the answers of moq-relay, which `just handoff-record` wrote. The inputs are random scripts.
+//! Compares the translation with the answers of moq-relay, which `just record moq_relay` wrote. The inputs are random scripts.
 
 const RECORDED: &str = include_str!("../../../rattle/moq_relay/moq.txt");
 
@@ -22,6 +22,8 @@ fn the_real_crate_agrees() {
             "giver" => moq_relay::giver_cases,
             "taker" => moq_relay::taker_cases,
             "link" => moq_relay::link_cases,
+            "phases" => moq_relay::phases_cases,
+            "dial" => moq_relay::dial_cases,
             other => panic!("{other} is new"),
         };
         assert_eq!(function(&bytes).to_string(), answer, "{line}");

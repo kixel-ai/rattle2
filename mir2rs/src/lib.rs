@@ -11,11 +11,13 @@
 #[macro_use(plant)]
 extern crate rattle_ir;
 
+pub mod api;
 mod body;
 mod boundary;
 mod config;
 mod emit;
 mod fold;
+mod map;
 mod ops;
 mod planted;
 #[cfg(test)]
@@ -31,8 +33,9 @@ mod surface;
 #[cfg(test)]
 mod test;
 
-pub use config::{build, generate, write};
+pub use config::{MAP, build, generate, write};
 pub use emit::Goal;
+pub use map::{Map, functions, marks};
 pub use rattle_ir::proof::{mir, store};
 use rattle_ir::{arms, interface, layout, parse, syntax, types};
 

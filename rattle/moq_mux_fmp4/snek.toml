@@ -49,3 +49,14 @@ interpreted = [
   "moq_mux_fmp4::pass_cases",
   "moq_mux_fmp4::stream_cases",
 ]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/mux"
+
+# What compares it with what `mux_cut` and `mux_timing` are ports of.
+[oracle]
+harness = "parity/mux"
+checkout = "moq.mux"
+answers = "moq.txt"
+count = 4000000

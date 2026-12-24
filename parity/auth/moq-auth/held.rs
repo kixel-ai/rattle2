@@ -1,4 +1,4 @@
-//! A lease of moq-auth, driven by a clock of ours. `../fetch.sh` makes this a module of `lease`, whose fields it reads.
+//! A lease of moq-auth, driven by a clock of ours. `../patch.sh` makes this a module of `lease`, whose fields it reads.
 
 use std::cell::Cell;
 use std::task::Poll;

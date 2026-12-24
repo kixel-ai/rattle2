@@ -1,1 +1,7 @@
 deps = ["kuic_base"]
+
+# What it is a port of.
+[oracle.files."moq.quic-wire"]
+"rs/kuic/src/path.rs" = "2e4dc4ff80e8c37ad2f4d418c4a2d62ce8476895"
+"rs/kuic/src/shared.rs" = "5ae78aec86f91af9d5d9dd72a2c41af3b2981b1f"
+"rs/kuic/src/stream.rs" = "8d71540bd0899893a8aa0936eed0a0b7e531d1c1"

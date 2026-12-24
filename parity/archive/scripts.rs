@@ -1,4 +1,4 @@
-//! What `rattle/moq_archive/src/cases.rt` does with keys and objects, with moq's own code. `fetch.sh` adds it to moq-archive.
+//! What `rattle/moq_archive/src/cases.rt` does with keys and objects, with moq's own code. `patch.sh` adds it to moq-archive.
 
 use std::fmt::Write as _;
 

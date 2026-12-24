@@ -1,0 +1,38 @@
+-- What the clauses of the set mean together. `turned` is what each step does to the wishes for a peer.
+from RattleGenerated.Prelude use None, Option, Some, false, refl, ◌≡◌, ◌≢◌
+from Rattle.moq_dial.specs.Dials use Wish, following, turned, wanted
+from Rattle.moq_dial.specs.Targets use first, in_turn, leads, put, same_bytes, want
+from Rattle.moq_dial.specs.Wishes use IsLed
+from Rattle.moq_dial.types use target-Source as Source, target-Target as Target
+from std.Bool use Bool
+from std.Path use ap, ◌∙◌
+
+-- A peer that is dialed is wanted. So one that no source wants isn't here.
+pub gone_unless_wanted : (it : Option Wish) → IsLed it → ((source : Source) → wanted it source ≡ None) → it ≡ None
+gone_unless_wanted None _ _ = refl
+gone_unless_wanted (Some it) (to, led) none = absurd (grind only (led, none it.active))
+
+-- And one that a source wants is here.
+pub here_while_wanted : (it : Option Wish) (source : Source) → wanted it source ≢ None → it ≢ None
+here_while_wanted None _ some _ = some refl
+here_while_wanted (Some _) _ _ e = grind only e
+
+-- While the source that the dial follows wants the peer, no other source changes which one that is.
+pub keeps_its_source : (it : Wish) (source : Source) (to : Option Target) (own : Target)
+    → want (put it.wants source to) it.active ≡ Some own
+    → turned (Some it) source to ≡ Some (record { wants = put it.wants source to; active = it.active })
+keeps_its_source it source to own still =
+    ap (λ o. following (in_turn o it.active (first (put it.wants source to))) (put it.wants source to)) still
+
+-- Once that one lets go, the dial follows the first that is left: the configuration, the API's list, a handle, and then the
+-- local network.
+pub most_durable_next : (it : Wish) (source : Source) (to : Option Target)
+    → want (put it.wants source to) it.active ≡ None
+    → turned (Some it) source to ≡ following (first (put it.wants source to)) (put it.wants source to)
+most_durable_next it source to gone =
+    ap (λ o. following (in_turn o it.active (first (put it.wants source to))) (put it.wants source to)) gone
+
+-- No dial goes on with other rights, whether it gave up or not.
+pub rights_replace : (was to : Target) (has_ended : Bool) → same_bytes was.rights to.rights ≡ false
+    → leads was to has_ended ≡ false
+rights_replace was to has_ended other = grind only other

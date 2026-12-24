@@ -1,0 +1,45 @@
+//! Finding what a container already had, so that it isn't checked again.
+
+use core::cmp::Ordering;
+
+use crate::{first, is_same, Member, OBJECT};
+
+/// What a valid container has in the place of a member.
+#[derive(Clone, Copy, Drop)]
+pub struct Place<'a> {
+    /// It has the same member.
+    pub is_same: bool,
+    /// The contents of the container there, if the member is one of that kind too.
+    pub inside: &'a [u8],
+    /// The members after the place.
+    pub rest: &'a [u8],
+}
+
+/// Finds the place of `it`: the one of its key in an object, and otherwise the first.
+#[inline(always)]
+pub fn place<'a>(container: u64, known: &'a [u8], it: Member<'_>) -> Place<'a>
+    requires valid { (depth : _) × specs.Known container depth known.now }
+    requires member { (bytes : _) × specs.IsFirst bytes it }
+    ensures { (depth : _) → specs.Known container depth known.now → specs.IsPlace container depth it result }
+{
+    let mut rest = known;
+    'passed: while !rest.is_empty() {
+        let was = first(rest);
+        if is_same(was.all, it.all) {
+            return Place { is_same: true, inside: &[], rest: was.rest };
+        }
+        if container == OBJECT {
+            match was.key.cmp(&it.key) {
+                Ordering::Less => {
+                    rest = was.rest;
+                    continue;
+                }
+                Ordering::Greater => break,
+                Ordering::Equal => {}
+            }
+        }
+        let inside = if was.tag == it.tag { was.payload } else { &[] };
+        return Place { is_same: false, inside, rest: was.rest };
+    }
+    Place { is_same: false, inside: &[], rest }
+}

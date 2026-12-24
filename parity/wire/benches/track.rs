@@ -1,4 +1,4 @@
-//! What a group costs to write and to read, in the translated engine and in moq-net, for `just track-sim`.
+//! What a group costs to write and to read, in the translated engine and in moq-net, for `just rs-bench moq_track`.
 //!
 //! Both write the same frames to one track and evict old groups, and every reader takes every frame. Whoever is woken
 //! asks until it has to wait, after each write, as its task would.
@@ -174,8 +174,8 @@ struct Port {
 impl Port {
     fn new(case: &Case) -> Self {
         // What moq-net bills, so that both keep the same groups.
-        let [entry, lost, slot, segment] = moq_net::open::cached::costs();
-        let config = Config::new(CAPACITY).with_costs(entry, lost, 64, slot, segment);
+        let [entry, lost, gap, slot, segment, _] = moq_net::open::cached::costs();
+        let config = Config::new(CAPACITY).with_costs(entry, lost, gap, slot, segment);
         let mut engine = Engine::new(config);
         let track = engine.open_track(None, 0, false).unwrap();
         let readers =

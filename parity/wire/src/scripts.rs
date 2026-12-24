@@ -66,8 +66,20 @@ pub const ROUTES: [(&str, Run, Run); 5] = [
     }),
 ];
 
-/// The same for the track engine, whose script `parity/wire/moq-net/cached.rs` has for moq-net's cache.
-pub const TRACK: [(&str, Run, Run); 1] = [("cache", open::cached::trace, moq_track::cache_trace)];
+/// The same for the track engine, whose scripts `parity/wire/moq-net` has for moq-net's cache and track.
+pub const TRACK: [(&str, Run, Run); 7] = [
+    ("cache", open::cached::trace, moq_track::cache_trace),
+    ("late", open::late::trace, moq_track::late_trace),
+    ("ahead", open::ahead::trace, moq_track::ahead_trace),
+    ("moves", open::moves::trace, moq_track::moves_trace),
+    ("heads", open::heads::trace, moq_track::heads_trace),
+    ("asked", open::asked::trace, moq_track::asked_trace),
+    (
+        "datagrams",
+        open::datagrams::trace,
+        moq_track::datagram_trace,
+    ),
+];
 
 /// The same for the parts of moq-net's model.
 pub const MODEL: [(&str, Run, Run); 8] = [
@@ -97,6 +109,19 @@ pub const MODEL: [(&str, Run, Run); 8] = [
     }),
 ];
 
+/// Reads scripts in hexadecimal, one on each line, and prints what the real crates give for each, or that they panic.
+pub fn trace(name: &str) {
+    let all = SCRIPTS.iter().chain(&ROUTES).chain(&MODEL).chain(&TRACK);
+    let (_, real, _) = all.into_iter().find(|it| it.0 == name).expect("a script");
+    for line in std::io::stdin().lines() {
+        let script = crate::record::unhex(&line.expect("text"));
+        match std::panic::catch_unwind(|| real(&script)) {
+            Ok(words) => println!("{}", hex(&words)),
+            Err(_) => println!("panic"),
+        }
+    }
+}
+
 /// Whether the two disagree, or either panics.
 fn fails(real: Run, port: Run, script: &[u8]) -> bool {
     let run = |run: Run| std::panic::catch_unwind(|| run(script)).ok();
@@ -106,7 +131,8 @@ fn fails(real: Run, port: Run, script: &[u8]) -> bool {
 
 /// A shorter and plainer script that still fails.
 fn shrink(real: Run, port: Run, mut script: Vec<u8>) -> Vec<u8> {
-    let mut size = script.len();
+    // Down to one step of two bytes, or of four.
+    let mut size = script.len().next_power_of_two();
     while size > 0 {
         let mut at = 0;
         while at < script.len() {
@@ -129,15 +155,15 @@ fn shrink(real: Run, port: Run, mut script: Vec<u8>) -> Vec<u8> {
     script
 }
 
-/// Runs `count / 8` scripts of each, up to `longest` bytes long.
+/// Runs `count` scripts of each, up to `longest` bytes long.
 pub fn fuzz(scripts: &[(&str, Run, Run)], count: u64, longest: usize) {
-    let threads = 8;
+    let threads = 2;
     std::thread::scope(|scope| {
         for (index, (name, real, port)) in scripts.iter().copied().enumerate() {
-            for part in 0..threads / 4 {
+            for part in 0..threads {
                 scope.spawn(move || {
                     let mut random = Pcg64Mcg::seed_from_u64(index as u64 * 100 + part);
-                    for _ in 0..count / 8 / (threads / 4) {
+                    for _ in 0..count / threads {
                         let mut script = vec![0; random.random_range(0..longest)];
                         random.fill_bytes(&mut script);
                         if fails(real, port, &script) {
@@ -158,8 +184,7 @@ pub fn fuzz(scripts: &[(&str, Run, Run)], count: u64, longest: usize) {
         }
     });
     println!(
-        "scripts: the same answers to {} of each of {:?}",
-        count / 8,
+        "scripts: the same answers to {count} of each of {:?}",
         scripts.iter().map(|it| it.0).collect::<Vec<_>>()
     );
 }

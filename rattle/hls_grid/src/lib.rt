@@ -1,0 +1,14 @@
+//! Numbers a rendition's groups into HLS segments, from their timestamps alone. It follows moq-hls's `export/grid.rs`.
+//!
+//! There is a line at each multiple of the segment length, and segment N starts at the group that contains line N. So each
+//! rendition, on each edge and after each reload, gives a group the same number.
+#![total]
+#![never_panics]
+
+pub mod grid;
+pub mod groups;
+pub mod time;
+
+pub use grid::{ContentEnd, Grid, MAX_GAPS, Media, Slot, part_step, segment_length};
+pub use groups::Groups;
+pub use time::{MAX_NANOS, Timestamp, rounded};

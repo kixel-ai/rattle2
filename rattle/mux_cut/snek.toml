@@ -1,1 +1,7 @@
 deps = ["moq_mux_core", "mux_timing", "mux_write", "rangemap"]
+
+# What it is a port of.
+[oracle.files."moq.mux"]
+"rs/moq-mux/src/container/fmp4/export.rs" = "2010fa3cf1c75131e08486d0cd377207034c111f"
+"rs/moq-mux/src/container/fmp4/muxer.rs" = "2dc695981f9ab5eca30c4e6382115a6f0945d232"
+"rs/moq-mux/src/container/fmp4/parts.rs" = "9e4852980e9748f8a3f38e0880feaaaa6f33e38e"

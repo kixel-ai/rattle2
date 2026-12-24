@@ -1,4 +1,4 @@
-//! What `rattle/moq_model/src/facade.rt` has, for moq-net's own model. `../fetch.sh` makes this a module of `model`, whose
+//! What `rattle/moq_model/src/facade.rt` has, for moq-net's own model. `../patch.sh` makes this a module of `model`, whose
 //! parts it can then call.
 
 use std::borrow::Cow;
@@ -14,6 +14,7 @@ use kio::{Waiter, WaiterList};
 use rangemap::RangeSet;
 
 use super::bytes::IntoBytes;
+pub use super::datagram::datagrams;
 use super::delivered::Delivered;
 use super::expiry::Wakes;
 use super::frame::Payload;
@@ -25,7 +26,7 @@ use super::skips::Skips;
 use super::slots::Slots;
 use super::subscription::{Budget, Cover};
 use super::track::Hole;
-pub use super::track::cached;
+pub use super::track::{ahead, asked, cached, heads, late, moves};
 use super::weak_cache::{WeakCache, WeakEntry};
 use super::{Timestamp, cache, clock, flate, frame, group, pace, record, skips};
 use crate::clock::Instant;
@@ -1029,13 +1030,12 @@ pub fn receive_window(stream: Option<u64>, connection: Option<u64>) -> u64 {
     pace::window(stream.map(|stream| ReceiveWindow::new(connection, stream)))
 }
 
-pub fn constants() -> [u64; 6] {
+pub fn constants() -> [u64; 5] {
     [
         record::RUN_OVERHEAD,
         skips::RUN_OVERHEAD,
         pace::LOCAL,
         frame::SEGMENT as u64,
-        flate::CHUNK as u64,
         group::ENTRY_HEAP,
     ]
 }

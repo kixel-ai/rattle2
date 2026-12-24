@@ -1,0 +1,4 @@
+//! When a track's groups came and how far their media goes, which says how late one of them is.
+#![never_panics]
+
+pub mod arrivals;

@@ -21,3 +21,26 @@ interpreted = ["h264_transform::cases::transform_cases"]
 
 # It prints a line for each call in `mir/calls.txt`.
 calls = "h264_transform::recorded"
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "generated/h264_transform"
+name = "transform"
+pairs = [
+  [
+    "forward_port",
+    "forward_kodecs_scalar",
+  ],
+  [
+    "quant_port",
+    "quant_kodecs_scalar",
+  ],
+  [
+    "satd_port",
+    "satd_kodecs",
+  ],
+  [
+    "transform_port",
+    "transform_kodecs",
+  ],
+]

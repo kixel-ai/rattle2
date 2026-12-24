@@ -1,1 +1,6 @@
 deps = ["kio", "kuic_fields", "kuic_frame"]
+
+# What it is a port of.
+[oracle.files."moq.quic-ids"]
+"rs/kuic/src/cid_queue.rs" = "56cd9e37a03f560017f233db2fb97c1ec1e0348a"
+"rs/kuic/src/connection/cid_state.rs" = "062538f93ea4a810c38b3874a2ec43303abc7f97"

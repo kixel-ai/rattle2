@@ -1,0 +1,624 @@
+//! What is about the session itself: the peer's tokens and ours, probes, and how it ends.
+
+ghost { use Rattle.session_control.specs as ending };
+ghost { use Rattle.session_control.types as rights };
+
+use crate::session::{CONTROLS, Session};
+use crate::stream::{Notice, Role, Stream};
+use kio::clock::Instant;
+use moq_coding::{SessionError, StreamError};
+use moq_ietf::Token as Credential;
+use moq_lite::{Auth, Goaway, Probe, ProbeLevel, Setup};
+use moq_lite::setup::ReceivedSetup;
+use track_engine::engine::Engine;
+use session_control::access::{Rights, Source};
+use session_control::answer::Heard as Presented;
+use session_control::leave::Why;
+use session_control::present::Replied;
+use session_control::probe::{Ask, UNKNOWN};
+use session_parts::pipe::Pipe;
+use session_parts::read;
+use session_parts::talk::Once;
+use session_parts::timers::Alarm;
+use session_tracks::wire::VERSION;
+use std::time::Duration;
+use track_ledger::table::Id;
+
+/// How long a session that closes itself waits until all is sent that it owes.
+const CLOSE_MAX: Duration = Duration::from_secs(1);
+
+/// How long it waits for a stream for a token, if there is none.
+const ROOM: Duration = Duration::from_secs(1);
+
+const EXPIRED: &str = "expired";
+
+impl Session {
+    // ---- What the peer may do
+
+    /// The connection itself gives the peer these rights until then, in place of those that it gave before.
+    pub fn permit(&mut self, engine: &mut Engine, rights: Rights, until: Option<Instant>) {
+        if self.access.give(Source::Connection, rights, until) {
+            self.tell_connection();
+            self.recheck(engine);
+        } else {
+            self.expire_one(Source::Connection);
+            self.recheck(engine);
+        }
+    }
+
+    /// Tells the peer what the connection itself may do, wherever it asked that.
+    fn tell_connection(&mut self) {
+        'streams: for slot in 0..self.streams.slots() {
+            let Some(id) = self.streams.at(slot) else { continue };
+            self.tell_rights(id);
+        }
+    }
+
+    /// The same on one stream, if it asked.
+    fn tell_rights(&mut self, id: Id) {
+        let (rights, until) = match self.access.of(Source::Connection) {
+            Some((rights, until)) => (rights.clone(), until),
+            None => (Rights::default(), None),
+        };
+        let Some(stream) = self.streams.get_mut(id) else { return };
+        if let Role::Answer(it) = &mut stream.role {
+            if it.is_connection() && it.grant(rights, until) {
+                self.touch(id);
+            }
+        }
+    }
+
+    /// The token that the peer presents on a stream, for the application to decide on.
+    pub fn token(&self, id: Id) -> Option<&[u8]> {
+        match &self.streams.get(id)?.role {
+            Role::Answer(it) if !it.is_over() && !it.is_connection() => it.token(),
+            _ => None,
+        }
+    }
+
+    /// Gives a token these rights until then, in place of those that it had. False if the peer presents it no more, or it was
+    /// refused.
+    pub fn grant(&mut self, engine: &mut Engine, id: Id, rights: Rights, until: Option<Instant>) -> bool {
+        if self.token(id).is_none() {
+            return false;
+        }
+        // It may do so before it hears of it.
+        if self.access.give(Source::Token(id), rights.clone(), until) {
+            if let Some(stream) = self.streams.get_mut(id) {
+                if let Role::Answer(it) = &mut stream.role {
+                    it.grant(rights, until);
+                }
+            }
+            self.touch(id);
+        } else {
+            self.expire_one(Source::Token(id));
+        }
+        self.recheck(engine);
+        true
+    }
+
+    /// Gives a token no rights any more. False if the peer presents it no more, or it was refused already.
+    ///
+    /// What it alone gave is sent no more: [`Stream::bytes`] needs a permit of now, which `recheck` gives to what is still
+    /// covered.
+    pub fn refuse(&mut self, engine: &mut Engine, id: Id, code: u32, reason: &str) -> bool
+        ensures { result ≡ true → ending.Without (rights.Token id) self.new.access.held }
+    {
+        if self.token(id).is_none() {
+            return false;
+        }
+        self.refuse_one(id, code, reason);
+        self.revoke(engine, id);
+        true
+    }
+
+    fn refuse_one(&mut self, id: Id, code: u32, reason: &str)
+        ensures keeps { specs.Keeps self.old self.new }
+    {
+        if let Some(stream) = self.streams.get_mut(id) {
+            if let Role::Answer(it) = &mut stream.role {
+                it.refuse(code, reason);
+            }
+        }
+        self.touch(id);
+    }
+
+    /// Takes the rights of a token away, if it has any.
+    pub(crate) fn revoke(&mut self, engine: &mut Engine, id: Id)
+        ensures { ending.Without (rights.Token id) self.new.access.held }
+    {
+        if self.access.of(Source::Token(id)).is_some() {
+            self.access.take(Source::Token(id));
+            self.recheck(engine);
+        }
+    }
+
+    /// Tells the peer that the time of these rights is over.
+    pub(crate) fn expire(&mut self, engine: &mut Engine, over: Vec<Source>) {
+        if over.is_empty() {
+            return;
+        }
+        'over: for source in over.iter() {
+            self.expire_one(*source);
+        }
+        self.recheck(engine);
+    }
+
+    fn expire_one(&mut self, source: Source) {
+        let code = SessionError::Expired.to_code();
+        match source {
+            Source::Token(id) => self.refuse_one(id, code, EXPIRED),
+            Source::Connection => {
+                'streams: for slot in 0..self.streams.slots() {
+                    let Some(id) = self.streams.at(slot) else { continue };
+                    let is_its = match self.streams.get(id) {
+                        Some(stream) => matches!(&stream.role, Role::Answer(it) if it.is_connection()),
+                        None => false,
+                    };
+                    if is_its {
+                        self.refuse_one(id, code, EXPIRED);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The rights changed: ends the subscriptions of the peer that they don't cover any more, and gives the others a permit
+    /// that is current.
+    fn recheck(&mut self, engine: &mut Engine)
+        ensures keeps { specs.Keeps self.old self.new }
+    {
+        'publications: for slot in 0..self.streams.slots() {
+            let Some(id) = self.streams.at(slot) else { continue };
+            let Some(stream) = self.streams.get_mut(id) else { continue };
+            if !matches!(stream.role, Role::Publication(_)) {
+                continue;
+            }
+            let permit = match &stream.broadcast {
+                Some(it) => self.access.allows(it.as_str()),
+                None => None,
+            };
+            stream.permit = permit;
+            if permit.is_none() {
+                self.withdraw(engine, id, StreamError::Unauthorized);
+            }
+        }
+        'groups: for slot in 0..self.streams.slots() {
+            let Some(id) = self.streams.at(slot) else { continue };
+            let publication = match self.streams.get(id) {
+                Some(stream) => match &stream.role {
+                    Role::GroupOut(it) => it.publication,
+                    _ => continue,
+                },
+                None => continue,
+            };
+            let permit = match self.streams.get(publication) {
+                Some(it) => it.permit,
+                None => None,
+            };
+            if let Some(stream) = self.streams.get_mut(id) {
+                stream.permit = permit;
+            }
+        }
+    }
+
+    // ---- The peer's streams
+
+    /// Reads a token. The connection's own has its answer at once.
+    pub(crate) fn hear_token(&mut self, id: Id) -> Result<bool, SessionError> {
+        let Some(stream) = self.streams.get_mut(id) else { return Ok(false) };
+        let Role::Answer(it) = &mut stream.role else { return Ok(false) };
+        match it.hear(&mut stream.inbox)? {
+            Presented::Nothing => Ok(false),
+            Presented::Connection => {
+                self.tell_rights(id);
+                Ok(true)
+            }
+            Presented::Token => {
+                if self.takes_tokens {
+                    stream.notice = Some(Notice::Token);
+                } else {
+                    it.refuse(SessionError::Unsupported.to_code(), "no tokens are taken");
+                }
+                self.touch(id);
+                Ok(true)
+            }
+        }
+    }
+
+    /// The peer withdrew its token, or its stream is gone.
+    pub(crate) fn end_token(&mut self, engine: &mut Engine, id: Id) {
+        if let Some(stream) = self.streams.get_mut(id) {
+            if let Role::Answer(it) = &mut stream.role {
+                it.end();
+            }
+        }
+        self.revoke(engine, id);
+        self.touch(id);
+    }
+
+    /// Reads the peer's GOAWAY.
+    pub(crate) fn hear_goaway(&mut self, id: Id) -> Result<bool, SessionError> {
+        let Some(stream) = self.streams.get_mut(id) else { return Ok(false) };
+        let Role::GoawayIn(_, heard) = &mut stream.role else { return Ok(false) };
+        if *heard {
+            return Err(SessionError::ProtocolViolation);
+        }
+        let read: Option<(Goaway<'_>, usize)> = read::next(&stream.inbox, VERSION)?;
+        let Some((msg, count)) = read else { return Ok(false) };
+        self.leave.hear(msg.uri)?;
+        *heard = true;
+        stream.inbox.skip(count);
+        stream.notice = Some(Notice::Goaway);
+        Ok(true)
+    }
+
+    /// Reads the peer's SETUP.
+    pub(crate) fn hear_setup(&mut self, engine: &mut Engine, id: Id) -> Result<bool, SessionError> {
+        let Some(stream) = self.streams.get_mut(id) else { return Ok(false) };
+        let read: Option<(ReceivedSetup, usize)> = read::next(&stream.inbox, VERSION)?;
+        let Some((msg, count)) = read else { return Ok(false) };
+        stream.inbox.skip(count);
+        match stream.take() {
+            Role::SetupIn(_) => stream.put(Role::SetupIn(true)),
+            role => stream.put(role),
+        }
+        // Only a client says these.
+        if self.leave.is_client() && (msg.role_present || msg.setup.path.is_some() || msg.setup.token.is_some()) {
+            return Err(SessionError::ProtocolViolation);
+        }
+        stream.notice = Some(Notice::Setup);
+        self.peer = Some(msg.setup);
+        self.try_ask(engine);
+        Ok(true)
+    }
+
+    /// The path that the peer's SETUP asked for.
+    pub fn peer_path(&self) -> Option<&str> {
+        let path = self.peer.as_ref()?.path.as_ref()?;
+        Some(path.as_str())
+    }
+
+    /// The credential that it had.
+    pub fn peer_token(&self) -> Option<&[u8]> {
+        let Credential { kind: _, value } = self.peer.as_ref()?.token.as_ref()?;
+        Some(value.as_slice())
+    }
+
+    // ---- Our tokens
+
+    /// Presents a token until it is withdrawn, or the connection's own credential if it is empty. Gives its number. `None` if
+    /// there are too many tokens or streams, it is too long, or the session is going away.
+    pub fn present(&mut self, engine: &mut Engine, token: &[u8]) -> Option<u64> {
+        if self.is_closed || self.leave.is_going() || self.room(false, true) == 0 {
+            return None;
+        }
+        let number = self.credentials.add(token)?;
+        if !self.present_now(engine, number) {
+            self.credentials.remove(number);
+            return None;
+        }
+        Some(number)
+    }
+
+    /// Opens an Auth Stream for a token. False if there is none.
+    fn present_now(&mut self, engine: &mut Engine, number: u64) -> bool {
+        let mut once = Once::new(Pipe::new());
+        let is_said = match self.credentials.get(number) {
+            Some(it) => once.say(Some(7), &Auth { token: it.token() }, VERSION),
+            None => false,
+        };
+        if !is_said {
+            once.into_pipe().abandon(0);
+            return false;
+        }
+        let Some(id) = self.add(engine, Stream::ours(Role::Token(once, number), CONTROLS)) else { return false };
+        if let Some(it) = self.credentials.get_mut(number) {
+            it.stream = Some(id);
+        }
+        true
+    }
+
+    /// The peer had no verdict on it before, and gets another chance.
+    pub(crate) fn present_again(&mut self, engine: &mut Engine, number: u64) {
+        if self.is_closed || self.credentials.get(number).is_none() {
+            return;
+        }
+        if self.leave.is_going() {
+            self.credentials.end(number, SessionError::Unsupported.to_code(), "the session is going away");
+            return;
+        }
+        if !self.present_now(engine, number) {
+            let at = self.timers.now().saturating_add(ROOM);
+            self.timers.set(Alarm::Token(number), at);
+        }
+    }
+
+    /// With which code the peer grants a token nothing, if that was its last verdict.
+    pub fn denied(&self, number: u64) -> Option<u32> {
+        self.credentials.get(number)?.denied()
+    }
+
+    /// With which code and why the peer refused a token.
+    pub fn refusal(&self, number: u64) -> Option<(u32, &str)> {
+        self.credentials.get(number)?.refusal()
+    }
+
+    /// Whether the peer lets us publish to a path, or subscribe to it, as far as we know.
+    pub fn may(&self, path: &str, is_publish: bool) -> bool {
+        self.credentials.allows(path, is_publish, self.timers.now())
+    }
+
+    /// Presents a token no more.
+    pub fn withdraw_token(&mut self, number: u64) {
+        self.timers.clear(Alarm::Token(number));
+        if let Some(id) = self.credentials.remove(number) {
+            self.cut(id, StreamError::Cancel);
+        }
+    }
+
+    /// Reads what the peer says of a token.
+    pub(crate) fn hear_verdict(&mut self, id: Id) -> Result<bool, SessionError> {
+        let now = self.timers.now();
+        let Some(stream) = self.streams.get_mut(id) else { return Ok(false) };
+        let Role::Token(once, number) = &mut stream.role else { return Ok(false) };
+        let number = *number;
+        // Nothing follows a refusal.
+        let Some(it) = self.credentials.get_mut(number) else { return Err(SessionError::ProtocolViolation) };
+        if it.stream != Some(id) {
+            return Err(SessionError::ProtocolViolation);
+        }
+        let replied = it.hear(&mut stream.inbox, now)?;
+        match replied {
+            Replied::Nothing => return Ok(false),
+            Replied::Granted => return Ok(true),
+            Replied::Refused(_) => {}
+            Replied::Undecided(delay) => {
+                let at = now.saturating_add(delay);
+                self.timers.set(Alarm::Token(number), at);
+            }
+        }
+        if once.is_said() {
+            once.finish();
+        }
+        self.touch(id);
+        Ok(true)
+    }
+
+    /// The stream of a token of ours ended without a refusal.
+    pub(crate) fn lose_verdict(&mut self, id: Id) {
+        let number = match self.streams.get(id) {
+            Some(stream) => match &stream.role {
+                Role::Token(_, number) => *number,
+                _ => return,
+            },
+            None => return,
+        };
+        let Some(it) = self.credentials.get(number) else { return };
+        if it.stream != Some(id) {
+            return;
+        }
+        if it.is_undecided() {
+            // It doesn't know what a token is.
+            self.credentials.end(number, SessionError::Unsupported.to_code(), "the peer takes no tokens");
+        } else {
+            self.credentials.end(number, SessionError::Cancel.to_code(), "the peer ended the grant");
+        }
+        self.cut(id, StreamError::Cancel);
+    }
+
+    // ---- Probes
+
+    /// What the path to the peer holds now, as the transport says: bits per second, and milliseconds.
+    pub fn set_estimate(&mut self, bitrate: Option<u64>, rtt: Option<u64>) {
+        let estimate = Probe { bitrate, rtt };
+        if estimate == self.estimate {
+            return;
+        }
+        self.estimate = estimate;
+        'streams: for slot in 0..self.streams.slots() {
+            let Some(id) = self.streams.at(slot) else { continue };
+            let is_its = match self.streams.get(id) {
+                Some(stream) => matches!(stream.role, Role::Report(_)),
+                None => false,
+            };
+            if is_its {
+                self.touch(id);
+            }
+        }
+    }
+
+    /// The bitrate that the peer wants us to probe for: what it asked last on the newest stream that has one.
+    pub fn peer_target(&self) -> Option<u64> {
+        let mut newest: Option<(u64, u64)> = None;
+        'streams: for slot in 0..self.streams.slots() {
+            let Some(id) = self.streams.at(slot) else { continue };
+            let target = match self.streams.get(id) {
+                Some(stream) => match &stream.role {
+                    Role::Report(it) => it.target(),
+                    _ => None,
+                },
+                None => None,
+            };
+            if let Some(target) = target {
+                let is_newer = match newest {
+                    Some((serial, _)) => id.serial() > serial,
+                    None => true,
+                };
+                if is_newer {
+                    newest = Some((id.serial(), target));
+                }
+            }
+        }
+        match newest {
+            Some((_, target)) => Some(target),
+            None => None,
+        }
+    }
+
+    /// Asks the peer for its estimate from now on, or doesn't any more.
+    pub fn want_estimate(&mut self, engine: &mut Engine, wants: bool) {
+        self.wants_estimate = wants;
+        if wants {
+            self.try_ask(engine);
+        } else if let Some(id) = self.ask.take() {
+            self.cut(id, StreamError::Cancel);
+        }
+    }
+
+    /// The bitrate that the peer should probe for, if it does that.
+    pub fn set_target(&mut self, target: Option<u64>) {
+        self.target = target;
+        if let Some(id) = self.ask {
+            self.touch(id);
+        }
+    }
+
+    /// What the peer estimates.
+    pub fn peer_estimate(&self) -> Probe {
+        let Some(id) = self.ask else { return UNKNOWN };
+        match self.streams.get(id) {
+            Some(stream) => match &stream.role {
+                Role::Ask(it) => it.estimate(),
+                _ => UNKNOWN,
+            },
+            None => UNKNOWN,
+        }
+    }
+
+    fn peer_level(&self) -> ProbeLevel {
+        match &self.peer {
+            Some(it) => it.probe,
+            None => ProbeLevel::None,
+        }
+    }
+
+    /// Opens a Probe Stream if there is a use for one, and it may.
+    pub(crate) fn try_ask(&mut self, engine: &mut Engine) {
+        let is_known = !matches!(self.peer_level(), ProbeLevel::None);
+        if !self.wants_estimate || !is_known || self.ask.is_some() || self.has_no_estimate || self.leave.is_going() || self.is_closed {
+            return;
+        }
+        if self.room(false, true) == 0 {
+            // Once one ended, it tries again.
+            return;
+        }
+        self.ask = self.add(engine, Stream::ours(Role::Ask(Ask::new(Pipe::new())), CONTROLS));
+    }
+
+    /// The peer ended our Probe Stream, and gets no other.
+    pub(crate) fn lose_estimate(&mut self, id: Id) {
+        if self.ask == Some(id) {
+            self.ask = None;
+            self.has_no_estimate = true;
+            if let Some(stream) = self.streams.get_mut(id) {
+                stream.notice = Some(Notice::Estimate);
+            }
+        }
+        self.cut(id, StreamError::Cancel);
+    }
+
+    /// Goes on with a Probe Stream.
+    pub(crate) fn work_probe(&mut self, id: Id) {
+        let now = self.timers.now();
+        let target = match self.peer_level() {
+            ProbeLevel::Increase => self.target,
+            ProbeLevel::None | ProbeLevel::Report => None,
+        };
+        let estimate = self.estimate;
+        let Some(stream) = self.streams.get_mut(id) else { return };
+        match &mut stream.role {
+            Role::Report(it) => match it.work(estimate, now) {
+                Some(at) => self.sleep(id, at),
+                None => self.timers.clear(Alarm::Stream(id)),
+            },
+            Role::Ask(it) => it.work(target),
+            _ => {}
+        }
+    }
+
+    // ---- The end
+
+    /// Says GOAWAY, and ends the session after this time at the latest. False if it can't: it said so before, the URI is too
+    /// long, or this side is a client and has one. If all streams are taken, it waits for one.
+    pub fn goaway(&mut self, engine: &mut Engine, uri: &str, time: Option<Duration>) -> bool
+        ensures ends {
+            (time' : _) (at : ℕ) → result ≡ true → time ≡ Some time' → at ≡ self.old.leave.now.nanos + ending.nanos time'
+            → at < 2 ^ 64 → ending.EndsBy at self.new.leave.course
+        }
+    {
+        if self.is_closed || !self.leave.say(uri) {
+            return false;
+        }
+        if let Some(time) = time {
+            self.leave.limit(time, Why::Goaway);
+        }
+        self.farewell = Some(String::from(uri));
+        self.try_goaway(engine);
+        true
+    }
+
+    /// Says GOAWAY, if that is left to say and there is a stream for it.
+    pub(crate) fn try_goaway(&mut self, engine: &mut Engine)
+        ensures keeps { specs.Keeps self.old self.new }
+    {
+        if self.is_closed || self.room(false, true) == 0 {
+            // Once one ended, it tries again.
+            return;
+        }
+        let Some(uri) = self.farewell.take() else { return };
+        let mut once = Once::new(Pipe::new());
+        if once.say(Some(5), &Goaway { uri: uri.as_str() }, VERSION) {
+            once.finish();
+            self.add(engine, Stream::ours(Role::GoawayOut(once), CONTROLS));
+        } else {
+            once.into_pipe().abandon(0);
+        }
+    }
+
+    /// Where the peer's GOAWAY sends us, once it came. Nowhere else if that is empty.
+    pub fn goaway_uri(&self) -> Option<&str> {
+        self.leave.uri()
+    }
+
+    /// Ends the session once it owes the peer nothing, or after a second.
+    pub fn finish(&mut self)
+        ensures ends {
+            (at : ℕ) → self.old.is_leaving ≡ false → at ≡ self.old.leave.now.nanos + 1000000000
+            → at < 2 ^ 64 → ending.EndsBy at self.new.leave.course
+        }
+    {
+        if !self.is_leaving {
+            self.is_leaving = true;
+            self.leave.limit(CLOSE_MAX, Why::Close);
+        }
+    }
+
+    /// Ends it now.
+    pub fn abort(&mut self, error: SessionError) {
+        self.fail(error);
+    }
+
+    /// Whether the peer still gets something that it asked for.
+    pub(crate) fn owes(&self) -> bool {
+        'streams: for slot in 0..self.streams.slots() {
+            let Some(id) = self.streams.at(slot) else { continue };
+            if let Some(stream) = self.streams.get(id) {
+                if matches!(stream.role, Role::Publication(_) | Role::GroupOut(_) | Role::InfoOut(_) | Role::Asked(_)) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// What a token of a stream came to, once the peer can be told.
+    pub(crate) fn work_token(&mut self, id: Id) {
+        let now = self.timers.now();
+        let Some(stream) = self.streams.get_mut(id) else { return };
+        let Role::Answer(it) = &mut stream.role else { return };
+        if let Err(error) = it.work(now) {
+            self.fail(error);
+        }
+    }
+}

@@ -77,13 +77,22 @@ impl Way {
     }
 
     /// Whether a new limit is worth a frame: for an eighth of all, or for anything once the peer opened all it may.
-    fn plan_raise(&mut self) -> bool {
+    pub fn is_raise_due(&self) -> bool {
         let more = self.peer_max.saturating_sub(self.peer_max_sent);
-        let due = more > 0 && (more > self.limit / 8 || self.peer_opened >= self.peer_max_sent);
+        more > 0 && (more > self.limit / 8 || self.peer_opened >= self.peer_max_sent)
+    }
+
+    fn plan_raise(&mut self) -> bool {
+        let due = self.is_raise_due();
         if due {
             self.raise = true;
         }
         due
+    }
+
+    fn forget_unaccepted(&mut self) {
+        self.skipped = RangeSet::new();
+        self.accepted = self.peer_opened;
     }
 
     /// Whether ours use up our own limit.
@@ -97,14 +106,37 @@ impl Way {
             return None;
         }
         self.raise = false;
+        Some(self.tell())
+    }
+
+    /// The limit for a MAX_STREAMS that is sent now.
+    pub fn tell(&mut self) -> u64 {
         self.peer_max_sent = self.peer_max;
-        Some(self.peer_max)
+        self.peer_max
+    }
+
+    /// How many the peer lets us open in all.
+    pub fn max(&self) -> u64 {
+        self.max
+    }
+
+    /// Whether a STREAMS_BLOCKED is due that nobody took yet.
+    pub fn owes_blocked(&self) -> bool {
+        self.blocked
+    }
+
+    /// Takes it.
+    pub fn take_blocked(&mut self) -> bool {
+        if !self.blocked {
+            return false;
+        }
+        self.blocked = false;
+        true
     }
 
     /// Whether a STREAMS_BLOCKED is due, which this keeps until [`Self::send_blocked`].
     pub fn is_blocked(&mut self) -> bool {
-        if self.blocked {
-            self.blocked = false;
+        if self.take_blocked() {
             self.blocked_left = true;
         }
         self.blocked_left
@@ -117,8 +149,9 @@ impl Way {
 }
 
 impl Ids {
-    pub fn new(side: Side, limit: u64) -> Ids {
-        Ids { side, bi: Way::new(limit), uni: Way::new(limit) }
+    /// Each side may have `bi` streams open that go both ways, and `uni` that go one.
+    pub fn new(side: Side, bi: u64, uni: u64) -> Ids {
+        Ids { side, bi: Way::new(bi), uni: Way::new(uni) }
     }
 
     pub fn way(&self, dir: Dir) -> &Way {
@@ -216,6 +249,22 @@ impl Ids {
         let id = StreamId::new(peer, dir, index)?;
         way.accepted = index + 1;
         Some((id, way.skipped.remove(index..index + 1)))
+    }
+
+    /// Whether the peer opened it, or may, and the application didn't accept it yet.
+    pub fn is_unaccepted(&self, id: StreamId) -> bool {
+        !self.is_ours(id) && id.index() >= self.way(id.dir()).accepted
+    }
+
+    /// Whether the peer opened any without sending anything on it, that the application didn't accept either.
+    pub fn has_skipped(&self) -> bool {
+        !self.bi.skipped.is_empty() || !self.uni.skipped.is_empty()
+    }
+
+    /// Nobody accepts what the peer opened so far any more.
+    pub fn forget_unaccepted(&mut self) {
+        self.bi.forget_unaccepted();
+        self.uni.forget_unaccepted();
     }
 
     /// Opens a stream of ours, if both limits have room for it.

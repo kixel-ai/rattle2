@@ -1,5 +1,5 @@
 """Prints inputs for `flate_cases`, each as hexadecimal: the steps of a group or two, as `src/cases.rt` reads them. `frames.txt`
-has a few of moq's frames as zlib-rs sends them, which `just flate-record` wrote."""
+has a few of moq's frames as zlib-rs sends them, which `just record flate` wrote."""
 
 import pathlib
 import random
@@ -24,6 +24,11 @@ def relay(given, size=None):
 def read(sent, size):
     """These bytes to our decoder."""
     return step(2, size, sent)
+
+
+def read_large(sent, size):
+    """The same for 16 times this size."""
+    return step(3, size, sent)
 
 
 # ---- Our encoder's frames.
@@ -111,5 +116,29 @@ for sent, size in (
     cases.append(read(sent, size) + read(b"", 0))
 for size in range(1, 41):
     cases.append(read(bytes([random.randrange(128) * 2]) + random.randbytes(size - 1), random.randrange(300)))
+
+# ---- Frames that are larger than the window, which has to move in the middle of a block.
+
+
+def zeros(runs, literals):
+    """A block with fixed codes that gives 258 zeros for each run and one for each literal, and then an empty stored one."""
+    bits = "010" + "00110000" * literals + ("11000101" + "00000") * runs + "0000000" + "000"
+    bits += "0" * (-len(bits) % 8)
+    return bytes(int(bits[at : at + 8][::-1], 2) for at in range(0, len(bits), 8))
+
+
+def stores(given):
+    """A stored block of these bytes, after the rest of an empty one."""
+    head = b"\0\0\xff\xff\0"
+    return head + len(given).to_bytes(2, "little") + (len(given) ^ 0xFFFF).to_bytes(2, "little") + given
+
+
+# 258 * 632 + 16 zeros and then 16 * 2500 bytes, which are stored where the window has no room for them.
+large = zeros(632, 16) + stores(random.randbytes(40000)) + b"\0"
+sizes = (258 * 632 + 16) // 16 + 2500
+assert (258 * 632 + 16) % 16 == 0
+for size in (sizes, sizes - 1, sizes + 1, 4000, 4096):
+    cases.append(relay(b"before") + read_large(large, size) + relay(b"before"))
+cases.append(read_large(large[:-1], sizes) + reset() + read_large(large[:200], sizes))
 
 print(*(it.hex() or "00" * 5 for it in dict.fromkeys(cases)), sep="\n")

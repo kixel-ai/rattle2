@@ -9,8 +9,11 @@ cd "$(dirname "$0")/.."
 host=$1
 shift
 copy=.cache/rattle2/remote/$(hostname)-$(sha256sum <<<"$PWD" | head -c 12)
+# macOS has no `flock`, but Perl can take the same lock.
+# shellcheck disable=SC2016
+take='if command -v flock >/dev/null; then flock -n 9; else perl -e '\''use Fcntl ":flock"; open my $f, ">&=", 9 or die; exit !flock $f, LOCK_EX | LOCK_NB'\''; fi'
 # The next copy would replace files that a command still reads.
-lock="mkdir -p $copy && exec 9>$copy.lock && { flock -n 9 || { echo 'error: another command of this worktree runs there' >&2; exit 1; }; } && cd $copy"
+lock="mkdir -p $copy && exec 9>$copy.lock && { { $take; } || { echo 'error: another command of this worktree runs there' >&2; exit 1; }; } && cd $copy"
 git ls-files --cached --others --exclude-standard -z |
 	while IFS= read -r -d '' file; do if [ -e "$file" ]; then printf '%s\0' "$file"; fi; done |
 	tar --create --null --files-from - |

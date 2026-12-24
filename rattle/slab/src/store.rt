@@ -1,4 +1,4 @@
-//! Bytes in slabs of one size. Each slab has a published front, which nobody changes while anyone holds a part of it, and
+//! Bytes in slabs, of one size unless `set_size` changes it. Each slab has a published front, which nobody changes while anyone holds a part of it, and
 //! a writable rest. One owner has the store by `&mut`, so there is no lock and no atomic.
 
 /// Some bytes of a slab. It can't be copied, so none is given back twice. A lost one only keeps its slab from being used
@@ -105,6 +105,8 @@ pub struct StreamSlab {
     limit: u32,
     /// How many slabs have readers.
     in_use: u32,
+    /// The bytes that all slabs take.
+    heap: u64,
 }
 
 impl StreamSlab {
@@ -113,17 +115,13 @@ impl StreamSlab {
     pub fn new(size: u32, limit: u32) -> StreamSlab
         ensures { result.slabs ≡ [] }
     {
-        StreamSlab { slabs: Vec::new(), free: Vec::new(), stream: None, small: None, tail: None, size, limit, in_use: 0 }
+        StreamSlab { slabs: Vec::new(), free: Vec::new(), stream: None, small: None, tail: None, size, limit, in_use: 0, heap: 0 }
     }
 
-    /// Bytes on the heap for payload: exactly the slabs.
+    /// Bytes on the heap for payload: the slabs.
     #[total]
     pub fn allocated(&self) -> u64 {
-        let mut all: u64 = 0;
-        'slabs: for slab in self.slabs.iter() {
-            all = all.saturating_add(slab.bytes.len() as u64);
-        }
-        all
+        self.heap
     }
 
     /// Whether `append_whole` can ever take so many bytes.
@@ -132,8 +130,11 @@ impl StreamSlab {
         len <= self.size as usize
     }
 
+    /// How many slabs have readers.
     #[total]
-    pub(crate) fn in_use(&self) -> u32 {
+    pub fn in_use(&self) -> u32
+        ensures { result ≡ self.now.in_use }
+    {
         self.in_use
     }
 
@@ -147,6 +148,15 @@ impl StreamSlab {
         ensures { self.new.slabs ≡ self.old.slabs }
     {
         self.limit = limit;
+    }
+
+    /// How large each slab is that `append` or `append_whole` opens from now on. One that is there stays as large as it is, and
+    /// is used again if it is large enough.
+    #[total]
+    pub fn set_size(&mut self, size: u32)
+        ensures { self.new.slabs ≡ self.old.slabs }
+    {
+        self.size = size;
     }
 
     /// Publishes the front of `bytes`, as much as fits in one slab. `None` if there is no room for a single byte.
@@ -394,6 +404,7 @@ impl StreamSlab {
         if slab.readers != 0 {
             return false;
         }
+        self.heap = self.heap.saturating_sub(slab.bytes.len() as u64);
         slab.bytes = Vec::new();
         slab.published = 0;
         self.leave(index);
@@ -504,6 +515,7 @@ impl StreamSlab {
             return None;
         }
         self.slabs.push(Slab::new(self.size));
+        self.heap = self.heap.saturating_add(self.size as u64);
         Some(index as u32)
     }
 
@@ -535,6 +547,7 @@ impl StreamSlab {
             return false;
         }
         if slab.bytes.len() < size {
+            self.heap = self.heap.saturating_sub(slab.bytes.len() as u64).saturating_add(size as u64);
             slab.bytes = Vec::zeroed(size);
         }
         slab.published = 0;

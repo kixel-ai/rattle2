@@ -9,6 +9,8 @@ use std::time::Duration;
 use futures::FutureExt;
 use kio::clock::{Instant, sim};
 
+mod dials;
+
 use super::{Cluster, Credential, DialTarget};
 use crate::auth::Admission;
 use crate::parity::{Random, check, with_stack};

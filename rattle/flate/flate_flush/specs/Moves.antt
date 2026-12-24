@@ -1,0 +1,53 @@
+-- What the rest of a frame gives where the front of the output is out of reach and was taken away: the same without it. It
+-- holds between blocks and in the middle of one.
+from Rattle.flate_flush.specs.Flush use flush, flushed
+from Rattle.flate_flush.specs.Grows use Agree, Both, Reaches, block_grows, chained, coded_grows, flushed_grows, number_on, reaches_on
+from Rattle.flate_flush.specs.Steps use unless_last
+from Rattle.format.specs.Parser use and_then, if◌then◌else◌
+from Rattle.lemmas.specs.Base use
+    List, ap, length, lengths, none, refl, some, suc, zero, ℕ, drop, ◌%◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌==◌, ◌^◌, ◌≡◌, ◌≤◌
+from Rattle.lemmas.specs.BitLaws use IsBits, drop-IsBits
+from Rattle.lemmas.specs.Chained.Bits use bytes_of
+from Rattle.lemmas.specs.Chained.Deflate use Decoded, block, stored_block
+from Rattle.lemmas.specs.Readers use Alike, bits_both, both, held, neither, pick_both
+from Rattle.lemmas.specs.Steps use coded
+
+mod _ (bs p w : List ℕ) (b : IsBits bs) (far : Reaches p w) where
+  goes_on : (x y : Decoded) → Both p w x y → Agree p w (and_then x (unless_last 0)) (and_then y (unless_last 0))
+  unfolding if◌then◌else◌ flushed
+  goes_on x y h =
+      chained p w x y (unless_last 0) (unless_last 0) h λ t r b'.
+        flushed_grows (length r) r p (w ++ t) b' (reaches_on p w t far)
+
+  pub flush_move : Agree p w (flush bs (p ++ w)) (flush bs w)
+  flush_move = flushed_grows (length bs) bs p w b far
+
+  pub block_move : (kind : ℕ)
+      → Agree p w (and_then (block kind bs (p ++ w)) (unless_last 0)) (and_then (block kind bs w) (unless_last 0))
+  block_move kind = goes_on _ _ (block_grows kind bs p w b far)
+
+  pub coded_move : (ws ds : List (List ℕ))
+      → Agree p w (and_then (coded ws ds bs (p ++ w)) (unless_last 0)) (and_then (coded ws ds bs w) (unless_last 0))
+  coded_move ws ds = goes_on _ _ (coded_grows ws ds (suc (length bs)) bs p w b far)
+
+length-bytes_of : (n : ℕ) (bs : List ℕ) → length (bytes_of n bs) ≡ n
+unfolding bytes_of
+length-bytes_of zero bs = refl
+length-bytes_of (suc n) bs = ap suc (length-bytes_of n _)
+
+-- A stored block has 16 bits for its length.
+pub stored_few : (bs out : List ℕ) (q : List ℕ × List ℕ)
+    → IsBits bs
+    → block 0 bs out ≡ some q
+    → length q.0 ≤ length out + 65535
+unfolding block stored_block
+stored_few bs out q b e = held here q e
+  where
+    here : Alike (λ (q : List ℕ × List ℕ). length q.0 ≤ length out + 65535) (block 0 bs out) (block 0 bs out)
+    here =
+        let R = Alike (λ (q : List ℕ × List ℕ). length q.0 ≤ length out + 65535) in
+        number_on R neither 16 (drop (length bs % 8) bs) _ _ (drop-IsBits (length bs % 8) bs b) λ len r₁ small b₁ _.
+          number_on R neither 16 r₁ _ _ b₁ λ nlen r₂ _ b₂ _.
+            pick_both R (len + nlen == 2 ^ 16 - 1)
+              (bits_both R neither (len * 8) r₂ _ _ λ xs r₃ _. both (out ++ bytes_of len xs, r₃) (omega (lengths, length-bytes_of len xs, small)))
+              neither

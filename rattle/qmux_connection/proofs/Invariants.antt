@@ -2,16 +2,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.qmux_connection.crate.given use datagrams-impl-Arrived-push-given, receive-impl-Connection-process-given,
-  transmit-impl-Connection-split-given
+from Rattle.qmux_connection.crate.given use receive-impl-Connection-process-given, transmit-impl-Connection-split-given
 from RattleGenerated.Prelude use ⊤, ◌≡◌
 from native.List use length
-
-abbrev pub datagrams-impl-Arrived-push {𝓁} : datagrams-impl-Arrived-push-given {𝓁, _}
-datagrams-impl-Arrived-push = record {
-  full = λ _. ⊤;
-  full-measure = λ now. length now.self.queue;
-}
 
 abbrev pub receive-impl-Connection-process {𝓁} : receive-impl-Connection-process-given {𝓁, _}
 receive-impl-Connection-process = record {

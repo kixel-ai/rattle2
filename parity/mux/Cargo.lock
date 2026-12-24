@@ -484,6 +484,7 @@ dependencies = [
  "serde_json",
  "serde_with",
  "thiserror 2.0.23",
+ "tracing",
 ]
 
 [[package]]
@@ -674,6 +675,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "inventory"
+version = "0.3.27"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e1441be27a32db5bbd5cc938e6f105fb6b3b89a00b89640c85faed43d1287fe"
+dependencies = [
+ "rustversion",
+]
+
+[[package]]
 name = "isolang"
 version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -836,6 +846,7 @@ dependencies = [
  "rand",
  "serde",
  "thiserror 2.0.23",
+ "tracing",
 ]
 
 [[package]]
@@ -848,12 +859,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "kodecs-h264"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "16c6e9e94c620692dd7700d819501bd7a7b0b180d797a1adacfd44f10d707bf6"
+dependencies = [
+ "thiserror 2.0.23",
+]
+
+[[package]]
 name = "kodecs-h265"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4488e91672d9cd2e38f7d743fe4904e36ff7adbdc0f351a06afd0ebddc329f96"
 dependencies = [
- "kodecs-h264",
+ "kodecs-h264 0.5.3",
  "thiserror 2.0.23",
 ]
 
@@ -934,7 +954,7 @@ dependencies = [
  "hang",
  "isolang",
  "kio",
- "kodecs-h264",
+ "kodecs-h264 0.6.1",
  "kodecs-h265",
  "memchr",
  "moq-json",
@@ -997,9 +1017,9 @@ dependencies = [
 
 [[package]]
 name = "mp4-atom"
-version = "0.17.1"
+version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "327faeb7d11fc3735194fdaeaa82af72167801bf39dd3d6b2684c8fc5cd7fc19"
+checksum = "bf59a3b55b78fa7b0eeddb49f028a3d120e7582c613e5763719a25ac00531691"
 dependencies = [
  "bytes",
  "derive_more",
@@ -1149,6 +1169,7 @@ dependencies = [
  "mp4-atom",
  "rand",
  "rand_pcg",
+ "swole",
 ]
 
 [[package]]
@@ -1579,6 +1600,27 @@ name = "strsim"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
+
+[[package]]
+name = "swole"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8c1b0f512f69c65837a1100b134d3e199845d6ee68215c11e74a86406d47ee94"
+dependencies = [
+ "inventory",
+ "swole-macros",
+]
+
+[[package]]
+name = "swole-macros"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7441114e85709e13e3f25174ae9ab3fd1bddbab76f2518faf9b80ee83bce5c89"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
 
 [[package]]
 name = "syn"

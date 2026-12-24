@@ -1,5 +1,6 @@
 deps = [
   "flate/flate_flush",
+  "moq_data",
   "zlib/bytes",
   "zlib/common",
   "zlib/format",

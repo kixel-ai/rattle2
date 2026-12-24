@@ -1,0 +1,120 @@
+//! What moq-net's own track runs too, in `parity/wire/moq-net/asked.rs`: readers that come, change what they ask for, and go.
+//! What the publisher is told after each has to be the same.
+
+use crate::demand::{Demand, Order, Range, Start};
+
+#[total]
+fn at(bytes: &[u8], index: usize) -> u64
+    ensures { result < 256 }
+{
+    match bytes.get(index) {
+        Some(it) => *it as u64,
+        None => 0,
+    }
+}
+
+/// A range in five bytes. Its numbers are small, so that ranges overlap, touch or are the same.
+#[total]
+fn read(bytes: &[u8], from: usize) -> Range {
+    let (kind, start) = (at(bytes, from), at(bytes, from.saturating_add(1)));
+    let (end, how) = (at(bytes, from.saturating_add(2)), at(bytes, from.saturating_add(3)));
+    let max = at(bytes, from.saturating_add(4));
+    Range {
+        start: match kind % 8 {
+            0 => Start::Oldest,
+            1 | 2 | 3 | 4 => Start::Time(start % 16),
+            _ => Start::Live {
+                min: if start % 3 == 0 { None } else { Some(start % 3) },
+                max: if max % 5 == 0 { None } else { Some(max % 5) },
+            },
+        },
+        end: if end % 8 == 0 { None } else { Some(end % 20) },
+        priority: (how % 3) as i8 - 1,
+        order: if how % 8 < 4 { Order::Ascending } else { Order::Descending },
+    }
+}
+
+#[total]
+fn tell(words: &mut Vec<u8>, word: u64) {
+    words.extend_from_slice(&word.to_le_bytes());
+}
+
+#[total]
+fn tell_some(words: &mut Vec<u8>, word: Option<u64>) {
+    tell(words, match word {
+        Some(it) => it.saturating_add(1),
+        None => 0,
+    });
+}
+
+#[total]
+fn show(words: &mut Vec<u8>, sum: &Vec<Range>) {
+    tell(words, 1000);
+    tell(words, sum.len() as u64);
+    'ranges: for it in sum.iter() {
+        match it.start {
+            Start::Oldest => tell(words, 1),
+            Start::Time(start) => {
+                tell(words, 2);
+                tell(words, start);
+            }
+            Start::Live { min, max } => {
+                tell(words, 3);
+                tell_some(words, min);
+                tell_some(words, max);
+            }
+        }
+        tell_some(words, it.end);
+        tell(words, (it.priority as i16 + 128) as u64);
+        tell(words, if it.order == Order::Ascending { 0 } else { 1 });
+    }
+}
+
+/// Does what the bytes say, 12 for each step, and gives what the publisher sees after it.
+#[total]
+pub fn asked_trace(bytes: &[u8]) -> Vec<u8> {
+    let mut words = Vec::new();
+    let mut demand = Demand::new();
+    // The ranges of each reader, at most two.
+    let mut readers: Vec<Option<(Range, Option<Range>)>> = Vec::new();
+    let mut last: Vec<Range> = Vec::new();
+    let mut step = 0;
+    'steps: while step < bytes.len() {
+        let (op, which) = (at(bytes, step), at(bytes, step.saturating_add(1)) as usize);
+        let first = read(bytes, step.saturating_add(2));
+        let second = if op % 4 == 3 { Some(read(bytes, step.saturating_add(7))) } else { None };
+        step = step.saturating_add(12);
+        let place = if readers.is_empty() { 0 } else { which % readers.len() };
+        if op % 8 == 0 || op % 8 == 3 || readers.is_empty() {
+            change(&mut demand, None, Some((first, second)));
+            readers.push(Some((first, second)));
+        } else if let Some(reader) = readers.get_mut(place) {
+            let to = if op % 8 < 3 { None } else if reader.is_some() { Some((first, second)) } else { None };
+            change(&mut demand, *reader, to);
+            *reader = to;
+        }
+        if let Some(sum) = demand.take() {
+            last = sum;
+        }
+        show(&mut words, &last);
+        tell_some(&mut words, demand.widest());
+    }
+    words
+}
+
+/// The new ranges first, so that what stays the same is never gone.
+#[total]
+fn change(demand: &mut Demand, from: Option<(Range, Option<Range>)>, to: Option<(Range, Option<Range>)>) {
+    if let Some((first, second)) = to {
+        demand.add(first);
+        if let Some(second) = second {
+            demand.add(second);
+        }
+    }
+    if let Some((first, second)) = from {
+        demand.remove(first);
+        if let Some(second) = second {
+            demand.remove(second);
+        }
+    }
+}

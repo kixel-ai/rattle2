@@ -124,8 +124,12 @@ says 'rattle/test_program: proven'
 runs test_program
 cp "$mir" "$work/mir"
 
+# The same again writes neither the MIR, nor an executable, nor an unpacked object.
+inodes() { find .tmp/proofs "$work/cache/snek/unpacked" -type f -printf '%p %i\n' | sort; }
+inodes >"$work/inodes"
 prove --executable || fail "the same again"
 says '0 steps ran'
+inodes | diff "$work/inodes" - >"$work/log" || fail "the same again wrote files"
 
 # Another checkout has the same cache.
 cp -r . "$work/two"
@@ -284,7 +288,8 @@ sed -i 's/3 \* (x as u64)/2 * (x as u64)/' "$double"
 prove || fail "the true body again"
 
 # Each file in the cache is checked, whether a step still needs it or not.
-objects=("$work/cache/snek/objects"/*)
+objects=("$work/cache/snek/objects"/* "$work/cache/snek/unpacked"/*)
+chmod u+w "${objects[@]}"
 for object in "${objects[@]}"; do
 	printf X | dd of="$object" bs=1 seek="$(($(stat -c %s "$object") / 2))" conv=notrunc status=none
 done

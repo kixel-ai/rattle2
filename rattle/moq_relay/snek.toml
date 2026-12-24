@@ -1,4 +1,15 @@
-deps = ["kio", "rangemap", "moq_drain", "moq_handoff", "moq_rotate"]
+deps = [
+  "kio",
+  "kuic_base",
+  "kuic_fields",
+  "kuic_tokens",
+  "rangemap",
+  "moq_data",
+  "moq_dial",
+  "moq_drain",
+  "moq_handoff",
+  "moq_rotate",
+]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
@@ -8,10 +19,14 @@ exports = [
   "moq_relay::giver",
   "moq_relay::taker",
   "moq_relay::link",
+  "moq_relay::phases",
+  "moq_relay::dial",
   "moq_relay::drain_cases",
   "moq_relay::giver_cases",
   "moq_relay::taker_cases",
   "moq_relay::link_cases",
+  "moq_relay::phases_cases",
+  "moq_relay::dial_cases",
   "moq_relay::impl-Answer::bytes",
   "moq_relay::export::impl-New::arrive",
   "moq_relay::export::impl-New::copy",
@@ -41,4 +56,13 @@ interpreted = [
   "moq_relay::giver_cases",
   "moq_relay::taker_cases",
   "moq_relay::link_cases",
+  "moq_relay::phases_cases",
+  "moq_relay::dial_cases",
 ]
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/handoff"
+checkout = "moq.handoff"
+answers = "moq.txt"
+count = 1000

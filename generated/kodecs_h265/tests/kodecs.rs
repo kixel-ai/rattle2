@@ -1,4 +1,4 @@
-//! Compares the translation with what the real `kodecs-h265` answers, which `just kodecs-record` wrote.
+//! Compares the translation with what the real `kodecs-h265` answers, which `just record kodecs_h265` wrote.
 
 use kodecs_h265::{Nalu, ParseError, Parser, Sps, Units};
 

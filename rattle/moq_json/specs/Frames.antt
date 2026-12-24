@@ -1,0 +1,39 @@
+-- The frames of a track, and what a reader makes of them.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌≤◌
+from Rattle.moq_json_doc.specs.Reading use IsDocument
+from Rattle.moq_json_patch.specs.Documents use Applies
+from native.List use length
+from std.List use List, ◌∷◌, []
+from std.Path use ◌≡◌
+
+-- A value as a block, or the patch to it.
+pub data Frame : Type 0 where
+  snapshot : (block : List ℕ) → Frame
+  delta : (block : List ℕ) → Frame
+
+abbrev pub block_of : Frame → List ℕ
+block_of (snapshot block) = block
+block_of (delta block) = block
+
+-- A reader whose value is `before` has `after` from this frame.
+abbrev pub Reads : (before : List ℕ) → Frame → (after : List ℕ) → Type 0
+Reads _ (snapshot block) after = IsDocument block × (after ≡ block)
+Reads before (delta block) after = IsDocument before × IsDocument block × Applies before block after
+
+-- And it does so with this limit.
+abbrev pub Fits : (limit : ℕ) (before : List ℕ) → Frame → (after : List ℕ) → Type 0
+Fits limit before (snapshot block) after = Reads before (snapshot block) after × (length after ≤ limit)
+Fits limit before (delta block) after =
+    Reads before (delta block) after × (length block ≤ 2 * limit) × (length after ≤ limit)
+
+-- The writer whose last value was `before` has sent this frame, and its last value is `after`.
+abbrev pub Sent : (before : List ℕ) → Frame → (after : List ℕ) → Type 0
+Sent before (snapshot block) after = Reads before (snapshot block) after
+Sent before (delta block) after = Reads before (delta block) after × (length block ≤ length before + length after)
+
+-- Frames one after another, by either rule.
+pub data Run (Each : List ℕ → Frame → List ℕ → Type 0) : (before : List ℕ) → List Frame → (after : List ℕ) → Type 0 where
+  stop : (value : List ℕ) → Run Each value [] value
+  more : (before value after : List ℕ) (frame : Frame) (frames : List Frame)
+      → Each before frame value → Run Each value frames after → Run Each before (frame ∷ frames) after

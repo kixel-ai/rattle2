@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by Kixel, 2026-12-24
 
 -- From an entry to what the decoder does with it.
 from Rattle.common.specs.Codes use lengths_of
@@ -283,4 +284,4 @@ mod _ (t : Tables) (s : List ℕ) (b : Bits) (out : List ℕ) where
       → p.end + put ≤ length w'
       → Running m w' q
   running_on r v room =
-      ((v.reads, omega (r.0.1, v.bits), omega v.end, r.0.3 ∙ v.same), v.looked, omega (r.2, v.end))
+      ((v.reads, omega (r.0.1, v.bits), omega v.end, r.0.3 ∙ v.same, omega (r.0.4, v.end)), v.looked, omega (r.2, v.end))

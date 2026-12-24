@@ -1,0 +1,106 @@
+//! When something of a session needs another look.
+
+use kio::clock::Instant;
+use track_ledger::table::Id;
+
+/// What a timer is for. Each has at most one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Alarm {
+    Stream(Id),
+    /// One of our tokens, by its number, which has no stream until then.
+    Token(u64),
+}
+
+/// When to look at something.
+#[derive(Clone, Copy)]
+pub struct Timer {
+    alarm: Alarm,
+    at: Instant,
+}
+
+/// The time of a session, and its timers.
+///
+/// No timer that is set is in the past: [`set`](Timers::set) refuses it, and [`advance`](Timers::advance) gives back all that
+/// it reaches. So what [`due`](Timers::due) gives is later than now, and a driver that sleeps until then never spins.
+#[derive(Drop)]
+pub struct Timers {
+    now: Instant,
+    set: Vec<Timer>,
+    ghost later: { specs.Later now.nanos set },
+}
+
+impl Timers {
+    pub fn new(now: Instant) -> Timers
+        ensures { (result.now ≡ now) × (result.set ≡ []) }
+    {
+        Timers { now, set: Vec::new() }
+    }
+
+    pub fn now(&self) -> Instant
+        ensures { result ≡ self.now.now }
+    {
+        self.now
+    }
+
+    /// Looks at it then, and not when it was set to before. False if that isn't later than now: then it has to be done
+    /// now, and nothing is set.
+    pub fn set(&mut self, alarm: Alarm, at: Instant) -> bool
+        ensures same { self.new.now ≡ self.old.now }
+        ensures set { result ≡ true → specs.Has self.new.set alarm at }
+        ensures passed { result ≡ false → at.nanos ≤ self.old.now.nanos }
+    {
+        self.clear(alarm);
+        if at <= self.now {
+            return false;
+        }
+        self.set.push(Timer { alarm, at });
+        true
+    }
+
+    /// Doesn't look at it any more.
+    pub fn clear(&mut self, alarm: Alarm)
+        ensures { self.new.now ≡ self.old.now }
+    {
+        let set = std::mem::take(&mut self.set);
+        'timers: for timer in set {
+            if timer.alarm != alarm {
+                self.set.push(timer);
+            }
+        }
+    }
+
+    /// The first instant at which something needs a look. It is later than now, and none is set to an earlier one.
+    pub fn due(&self) -> Option<Instant>
+        ensures later { (at : _) → result ≡ Some at → self.now.now.nanos < at.nanos }
+        ensures first { elim result [ Some at ↦ specs.NoneBefore at.nanos self.now.set | None ↦ self.now.set ≡ [] ] }
+    {
+        let mut due: Option<Instant> = None;
+        'timers: for timer in self.set.iter() {
+            due = match due {
+                Some(at) => Some(if timer.at < at { timer.at } else { at }),
+                None => Some(timer.at),
+            };
+        }
+        due
+    }
+
+    /// Moves to `now`, unless that is earlier. Gives what it reached, each once.
+    pub fn advance(&mut self, now: Instant) -> Vec<Alarm>
+        ensures moved { self.new.now.nanos ≡ max self.old.now.nanos now.nanos }
+        ensures all { length self.old.set ≡ length result + length self.new.set }
+    {
+        let set = std::mem::take(&mut self.set);
+        if now > self.now {
+            self.now = now;
+        }
+        let mut reached = Vec::new();
+        'timers: for timer in set {
+            if timer.at <= self.now {
+                reached.push(timer.alarm);
+            } else {
+                self.set.push(timer);
+            }
+        }
+        reached
+    }
+}

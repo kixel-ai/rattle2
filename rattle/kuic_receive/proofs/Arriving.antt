@@ -1,0 +1,411 @@
+-- The goals of `Arriving`.
+from RattleGenerated.Prelude use ThisTarget
+mod Arriving ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take
+from Rattle.kuic_buffer.specs.Lemmas use
+    at_dropped, byte_after, byte_before, byte_from, byte_none, byte_some, cases, cond_same, either, if_ge, if_lt, not_none, or_none, or_same
+from Rattle.kuic_buffer.specs use Spans, arrives, byte_at, or_else, stored
+from Rattle.kuic_buffer.types use assembler-Assembler
+from Rattle.kuic_receive.crate.needs use
+    arriving-fill-fill-preserved-goal,
+    arriving-impl-Arriving-clear-invariant_of-self-goal,
+    arriving-impl-Arriving-leased-returns-goal,
+    arriving-impl-Arriving-look-returns-clause-all-goal,
+    arriving-impl-Arriving-push-fill-requires-goal,
+    arriving-impl-Arriving-push-invariant_of-self-then-offset-stored-goal,
+    arriving-impl-Arriving-push-returns-else-later-goal,
+    arriving-impl-Arriving-push-returns-goal,
+    arriving-impl-Arriving-push_later-invariant_of-self-goal,
+    arriving-impl-Arriving-take-returns-goal,
+    arriving-impl-Arriving-truncate-returns-goal
+from Rattle.kuic_receive.crate.proofs.Bytes use
+    added, bounded, cut_here, gap, gap_empty, gap_from, gap_none, hides, inserted, moved, pushed, took, view
+from Rattle.kuic_receive.specs use Joins, JoinsAny, arrived, behind, behind_any, front, here
+from Rattle.kuic_receive.types use arriving-Arriving, arriving-Later
+from Rattle.qmux_half.specs use unread
+from Rattle.qmux_half.types use receiving-Receiving
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, false, inl, inr, length, max, min, refl, take, true, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌^◌
+from native.Bool use ltb
+from native.List use drop-append_of_le, get_elem?, length-append, length-drop, length-take, take_of_length-le
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- What a push adds behind what the reader has yet to take.
+grown : (old new : receiving-Receiving) (bytes : List ℕ) → old.start + old.seen ≤ length old.bytes
+    → new ≡ record old { bytes = old.bytes ++ bytes } → (new.taken ≡ old.taken) × (unread new ≡ unread old ++ bytes)
+grown old new bytes within is =
+    (ap (λ (it : receiving-Receiving). it.taken) is,
+      ap (λ (it : receiving-Receiving). unread it) is ∙ drop-append_of_le old.start old.bytes bytes (omega within))
+
+pub arriving-fill-fill-preserved {𝓁} : arriving-fill-fill-preserved-goal {𝓁}
+arriving-fill-fill-preserved known =
+    let was = known.fill.invariant in
+    let reading = known.fill.reading in
+    let new = known.borrow-push.new in
+    let bytes = known.in-Some.field-0 in
+    let b = known.args.later.old.base in
+    let old = known.fill.later-bytes in
+    let (reads, _, some) = rw known.in-Some.is at known.read.ensures.value in
+    let u = unread reading in
+    let now = grown reading new bytes known.ranges-fill.reading-invariant.here
+      (known.push.ensures.value ∙ ap (λ (more : List ℕ). record reading { bytes = reading.bytes ++ more }) known.deref.ensures.value) in
+    let size = ap (λ (it : List ℕ). length it) now.1 ∙ length-append u bytes in
+    let to = known.borrow-read.new.read in
+    let more : 0 < length bytes = some omega in
+    let last : stored old (to - 1) ≢ None = λ none.
+      byte_some old.read bytes (to - 1) (omega (reads.0, more)) (omega (reads.0, more)) (sym (reads.1 (to - 1) (omega (reads.0, more))) ∙ none) in
+    let ends = was.3 (to - 1) last in
+    (omega (now.0, size, reads.0, was.1, ends, more),
+      omega (now.0, size, reads.0, was.1),
+      (λ i lt. reads.2 i ∙ if_lt i to None (stored old i) lt),
+      (λ i is. was.3 i (λ none. is (reads.2 i ∙ ap (cond (ltb i to) None) none ∙ cond_same (ltb i to) None))),
+      now.0 ∙ was.4,
+      ap (λ (it : receiving-Receiving). it.seen) known.push.ensures.value ∙ was.5,
+      λ o. ap (λ n. or_else (byte_at n (unread new) o) (gap b (stored known.borrow-read.new) o)) now.0
+        ∙ ap (λ (list : List ℕ). or_else (byte_at reading.taken list o) (gap b (stored known.borrow-read.new) o)) now.1
+        ∙ moved reading.taken u bytes b old.read to (stored old) (stored known.borrow-read.new) o was.1 reads.0 reads.1 reads.2
+        ∙ was.6 o)
+
+pub arriving-impl-Arriving-clear-invariant_of-self {𝓁} : arriving-impl-Arriving-clear-invariant_of-self-goal {𝓁}
+arriving-impl-Arriving-clear-invariant_of-self known =
+    let new = known.borrow-clear.new in
+    let none : unread new ≡ [] = grind only (known.clear.ensures.value) in
+    record {
+      fits = omega (ap (λ (it : List ℕ). length it) none, known.ranges-returned-self-reading.self-reading-invariant.counts);
+      joins = _;
+    }
+
+-- Nothing that waits behind a gap is for an offset that the reader had.
+none_behind : (reading : receiving-Receiving) (later : Option arriving-Later) (o : ℕ) → JoinsAny reading later → o ≤ front reading → behind_any later o ≡ None
+none_behind _ None _ _ _ = refl
+none_behind reading (Some later) o joins before = elim (cases o later.base) [
+    | inl lt ↦ if_lt o later.base None (stored later.bytes (o - later.base)) lt
+    | inr ge ↦ gap_from later.base (stored later.bytes) o ge ∙ joins.1 (o - later.base) (omega (joins.0, before, ge))
+  ]
+
+pub arriving-impl-Arriving-look-returns-clause-all {𝓁} : arriving-impl-Arriving-look-returns-clause-all-goal {𝓁}
+arriving-impl-Arriving-look-returns-clause-all known =
+    let it = known.args.self.old in
+    let new = known.borrow-look.new in
+    let (taken, same, seen, _) = known.look.ensures.value in
+    let at = new.taken + new.seen in
+    ap (λ (self : arriving-Arriving). arrived self (self.reading.taken + self.reading.seen)) known.end-self
+      ∙ either (byte_at new.taken (unread new) at) (behind_any it.later at) None None (byte_after new.taken (unread new) at (omega seen))
+        (none_behind it.reading it.later at known.ranges.self-invariant.joins
+          (omega (taken, seen, ap (λ (it : List ℕ). length it) same)))
+
+-- What is lent is the front of what waits.
+leads : (out : Bool) (seen : ℕ) (u result : List ℕ) (i : ℕ) → result ≡ cond out (take seen u) [] → i < length result
+    → (i < length u) × (get_elem? u i ≡ get_elem? result i)
+leads true seen u result i is lt =
+    let size = ap (λ (list : List ℕ). length list) is ∙ length-take seen u in
+    (omega (size, lt), sym (ap (λ (list : List ℕ). get_elem? list i) is ∙ at_take u seen i (omega (size, lt))))
+leads false _ _ _ _ is lt = absurd (omega (ap (λ (list : List ℕ). length list) is, lt))
+
+pub arriving-impl-Arriving-leased-returns {𝓁} : arriving-impl-Arriving-leased-returns-goal {𝓁}
+arriving-impl-Arriving-leased-returns known i lt =
+    let it = known.args.self.now in
+    let reading = it.reading in
+    let u = unread reading in
+    let gives = known.leased.ensures.value in
+    let (within, same) = leads reading.out reading.seen u known.leased.result.now i gives lt in
+    let at = reading.taken + i in
+    let is : at - reading.taken ≡ i = omega in
+    or_same (byte_at reading.taken u at) (behind_any it.later at) (byte_some reading.taken u at omega (omega within))
+      ∙ byte_from reading.taken u at omega ∙ ap (get_elem? u) is ∙ same
+
+pub arriving-impl-Arriving-take-returns {𝓁} : arriving-impl-Arriving-take-returns-goal {𝓁}
+arriving-impl-Arriving-take-returns known o =
+    let it = known.args.self.old in
+    let reading = it.reading in
+    let new = known.borrow-take.new in
+    let u = unread reading in
+    let count = min known.args.count reading.seen in
+    let (taken, _, left) = known.take.ensures.value in
+    let is = known.ranges.self-invariant in
+    let within : count ≤ length u = omega (known.ranges.self-reading-invariant.here, length-drop reading.start reading.bytes) in
+    let to = reading.taken + count in
+    let at : new.taken ≡ to = omega (taken, within, is.fits) in
+    let end = ap (λ (self : arriving-Arriving). self.reading.taken) known.end-self ∙ at in
+    let a = byte_at reading.taken u o in
+    let b = behind_any it.later o in
+    ap (λ (self : arriving-Arriving). arrived self o) known.end-self
+      ∙ ap (λ n. or_else (byte_at n (unread new) o) b) at
+      ∙ ap (λ (list : List ℕ). or_else (byte_at to list o) b) left
+      ∙ ap (λ a. or_else a b) (took reading.taken count u o)
+      ∙ elim (cases o to) [
+        | inl lt ↦ either (cond (ltb o to) None a) b None None (if_lt o to None a lt)
+              (none_behind reading it.later o is.joins (omega (lt, within)))
+            ∙ sym (if_lt o to None (or_else a b) lt)
+        | inr ge ↦ ap (λ a. or_else a b) (if_ge o to None a ge) ∙ sym (if_ge o to None (or_else a b) ge)
+      ]
+      ∙ ap (λ n. cond (ltb o n) None (or_else a b)) (sym end)
+
+-- ---- What comes after a gap
+
+abbrev Inserts : (later : arriving-Later) (now : assembler-Assembler Spans) (offset : ℕ) → List ℕ → Type 0
+Inserts later now offset bytes =
+    (now.read ≡ later.bytes.read)
+    × ((o : ℕ) → stored now o
+        ≡ or_else (stored later.bytes o) (arrives later.bytes.read (offset - later.base) (drop (later.base - offset) bytes) o))
+
+-- The assembler takes what ends before the limit, as its window was widened up to that.
+takes : (later : arriving-Later) (wide now : assembler-Assembler Spans) (offset limit : ℕ) (bytes new : List ℕ) (ok : Bool)
+    → wide ≡ record later.bytes { window = max later.bytes.window (limit - later.base) }
+    → new ≡ drop (later.base - offset) bytes
+    → cond ok ((o : ℕ) → stored now o ≡ or_else (stored wide o) (arrives wide.read (offset - later.base) new o)) (now ≡ wide)
+    → (ok ≡ false → (wide.read + wide.window < offset - later.base + length new) ⊎ (2 ^ 64 ≤ offset - later.base + length new))
+    → now.read ≡ wide.read → offset + length bytes ≤ limit → limit < 2 ^ 64 → Inserts later now offset bytes
+takes later wide now offset limit bytes new true widened cut is _ reads _ _ =
+    (reads ∙ ap (λ (it : assembler-Assembler Spans). it.read) widened,
+      λ o. is o ∙ ap (λ (it : assembler-Assembler Spans). or_else (stored it o) (arrives it.read (offset - later.base) new o)) widened
+        ∙ ap (λ (list : List ℕ). or_else (stored later.bytes o) (arrives later.bytes.read (offset - later.base) list o)) cut)
+takes later wide now offset limit bytes new false widened cut _ refuses _ within small =
+    let size = ap (λ (list : List ℕ). length list) cut ∙ length-drop (later.base - offset) bytes in
+    let window = ap (λ (it : assembler-Assembler Spans). it.window) widened in
+    absurd (elim (refuses refl) [
+      | inl beyond ↦ omega (beyond, size, window, within)
+      | inr large ↦ omega (large, size, within, small)
+    ])
+
+-- If there still is a gap, the two join as before.
+joined : (reading : receiving-Receiving) (later : arriving-Later) (now : assembler-Assembler Spans) (offset limit : ℕ) (bytes : List ℕ)
+    → Joins reading later → Inserts later now offset bytes → front reading < offset → offset + length bytes ≤ limit → limit < 2 ^ 64
+    → Joins reading (record { base = later.base; bytes = now })
+joined reading later now offset limit bytes was (reads, is) gap_left within small =
+    let new = drop (later.base - offset) bytes in
+    let read = later.bytes.read in
+    (omega (was.0, reads),
+      (λ o before.
+        is o ∙ either (stored later.bytes o) (arrives read (offset - later.base) new o) None None (was.1 o (omega (before, reads)))
+          (ap (cond (ltb o read) None) (byte_before (offset - later.base) new o (omega (before, reads, was.0, gap_left))) ∙ cond_same (ltb o read) None)),
+      bounded later.base read offset limit bytes (stored later.bytes) (stored now) within small was.2 is)
+
+pub arriving-impl-Arriving-push-invariant_of-self-then-offset-stored {𝓁} : arriving-impl-Arriving-push-invariant_of-self-then-offset-stored-goal {𝓁}
+arriving-impl-Arriving-push-invariant_of-self-then-offset-stored known =
+    let it = known.args.self.old in
+    let later = known.in-Some.field-0 in
+    let now = known.borrow-insert.new in
+    let was = known.ranges.self-invariant in
+    let within : known.args.offset + length known.args.bytes.now ≤ known.args.limit =
+      omega (known.if-offset-limit.is, known.if-len-limit.is, known.len.ensures.value) in
+    let is : Inserts later now known.args.offset known.args.bytes.now =
+      takes later known.borrow-widen.new now known.args.offset known.args.limit known.args.bytes.now known.after-new.result.now known.insert.result
+        grind grind grind grind grind within known.ranges.limit in
+    let ends : known.borrow-later.new ≡ Some (record { base = later.base; bytes = now }) = grind in
+    record {
+      fits = was.fits;
+      joins = subst (JoinsAny it.reading) (sym ends)
+        (joined it.reading later now known.args.offset known.args.limit known.args.bytes.now (subst (JoinsAny it.reading) known.in-Some.is was.joins) is
+          (omega (known.if-offset-stored-2.is, known.stored-stored.ensures.value, was.fits)) within known.ranges.limit);
+    }
+
+pub arriving-impl-Arriving-push_later-invariant_of-self {𝓁} : arriving-impl-Arriving-push_later-invariant_of-self-goal {𝓁}
+arriving-impl-Arriving-push_later-invariant_of-self known =
+    let reading = known.args.self.old.reading in
+    let offset = known.args.offset in
+    let base = known.args.stored in
+    let bytes = known.args.bytes.now in
+    let now = known.borrow-insert.new in
+    let fresh = known.new-later.result in
+    let none = known.new-later.ensures.value in
+    let (_, at, after, within) = known.requires in
+    let sizes = known.new-later.ensures.read in
+    let is : (o : ℕ) → stored now o ≡ byte_at (offset - base) bytes o =
+      first fresh now (offset - base) bytes known.insert.result none sizes.0 known.insert.ensures.value
+        (λ no. elim (known.insert.ensures.refuses no) [
+          | inl beyond ↦ omega (beyond, sizes, within, after)
+          | inr large ↦ omega (large, within, known.ranges.limit)
+        ]) in
+    let reads : now.read ≡ 0 = known.insert.ensures.read.0 ∙ sizes.0 in
+    let some : Joins reading (record { base = base; bytes = now }) =
+      (omega (reads, at),
+        (λ o before. is o ∙ byte_before (offset - base) bytes o (omega (before, reads, after))),
+        (λ o some. elim (cases o (offset - base + length bytes)) [
+          | inl lt ↦ omega (lt, within, after, known.ranges.limit)
+          | inr past ↦ absurd (some (is o ∙ byte_after (offset - base) bytes o past))
+        ])) in
+    record {
+      fits = known.ranges.self-invariant.fits;
+      joins = subst (λ (it : arriving-Later). Joins reading it) (sym known.new.ensures.value) some;
+    }
+  where
+    first : (fresh now : assembler-Assembler Spans) (offset : ℕ) (bytes : List ℕ) (ok : Bool) → ((o : ℕ) → stored fresh o ≡ None) → fresh.read ≡ 0
+        → cond ok ((o : ℕ) → stored now o ≡ or_else (stored fresh o) (arrives fresh.read offset bytes o)) (now ≡ fresh)
+        → ¬ (ok ≡ false) → (o : ℕ) → stored now o ≡ byte_at offset bytes o
+    first fresh now offset bytes true none zero is _ o =
+        is o ∙ either (stored fresh o) (arrives fresh.read offset bytes o) None (byte_at offset bytes o) (none o)
+          (if_ge o fresh.read None (byte_at offset bytes o) (omega zero))
+    first _ _ _ _ false _ _ _ refused _ = absurd (refused refl)
+
+pub arriving-impl-Arriving-push-fill-requires {𝓁} : arriving-impl-Arriving-push-fill-requires-goal {𝓁}
+arriving-impl-Arriving-push-fill-requires known =
+    let it = known.args.self.old in
+    let later = known.in-Some.field-0 in
+    let now = known.borrow-insert.new in
+    let offset = known.args.offset in
+    let bytes = known.args.bytes.now in
+    let was = known.ranges.self-invariant in
+    let within : offset + length bytes ≤ known.args.limit = omega (known.if-offset-limit.is, known.if-len-limit.is, known.len.ensures.value) in
+    let is : Inserts later now offset bytes =
+      takes later known.borrow-widen.new now offset known.args.limit bytes known.after-new.result.now known.insert.result
+        grind grind grind grind grind within known.ranges.limit in
+    let ends : known.deref_mut-later-3.result.old ≡ record { base = later.base; bytes = now } = grind in
+    let joins : Joins it.reading later = subst (JoinsAny it.reading) known.in-Some.is was.joins in
+    let read = later.bytes.read in
+    let new = drop (later.base - offset) bytes in
+    subst (λ (it : arriving-Later).
+        (front known.args.self.old.reading < 2 ^ 64) × (it.base + it.bytes.read ≡ front known.args.self.old.reading)
+          × ((at : ℕ) → at < it.bytes.read → stored it.bytes at ≡ None) × ((at : ℕ) → stored it.bytes at ≢ None → it.base + at + 1 < 2 ^ 64)) (sym ends)
+      (was.fits, omega (joins.0, is.0),
+        (λ o before.
+          let lt : o < read = omega (before, is.0) in
+          is.1 o ∙ either (stored later.bytes o) (arrives read (offset - later.base) new o) None None (joins.1 o (omega lt))
+            (if_lt o read None (byte_at (offset - later.base) new o) lt)),
+        bounded later.base read offset known.args.limit bytes (stored later.bytes) (stored now) within known.ranges.limit joins.2 is.1)
+
+pub arriving-impl-Arriving-push-returns {𝓁} : arriving-impl-Arriving-push-returns-goal {𝓁}
+arriving-impl-Arriving-push-returns known within o =
+    let it = known.args.self.old in
+    let reading = it.reading in
+    let later = known.in-Some.field-0 in
+    let now = known.borrow-insert.new in
+    let offset = known.args.offset in
+    let bytes = known.args.bytes.now in
+    let is : Inserts later now offset bytes =
+      takes later known.borrow-widen.new now offset known.args.limit bytes known.after-new.result.now known.insert.result
+        grind grind grind grind grind within known.ranges.limit in
+    let starts : known.deref_mut-later-3.result.old ≡ record { base = later.base; bytes = now } = grind in
+    let joins : Joins reading later = subst (JoinsAny reading) known.in-Some.is known.ranges.self-invariant.joins in
+    let filled = known.deref_mut-later-3.result.new in
+    let a = here known.borrow-fill.new o in
+    let left : behind_any known.if-buffered-eq0.self-later o ≡ behind filled o = elim known.if-buffered-eq0.branch [
+      | inl way ↦
+        let same : known.deref-later-2.result.now ≡ filled = grind only (known.deref-later-2.ensures, known.deref_mut-later-3.ensures) in
+        let none : (i : ℕ) → stored filled.bytes i ≡ None = λ i.
+          ap (λ (it : arriving-Later). stored it.bytes i) (sym same) ∙ known.buffered.ensures.none way.if-buffered-eq0.is i in
+        ap (λ (it : Option arriving-Later). behind_any it o) way.self-later-is ∙ sym (gap_empty filled.base (stored filled.bytes) o none)
+      | inr way ↦
+        let same : known.if-buffered-eq0.self-later ≡ Some filled = grind in
+        ap (λ (it : Option arriving-Later). behind_any it o) same
+    ] in
+    ap (λ (self : arriving-Arriving). arrived self o) known.end-self ∙ ap (or_else a) left ∙ known.fill.ensures.bytes o
+      ∙ ap (λ (it : arriving-Later). or_else (here reading o) (behind it o)) starts
+      ∙ inserted reading.taken offset (unread reading) bytes later.base later.bytes.read (stored later.bytes) (stored now) o joins.0 is.1
+      ∙ ap (λ (it : Option arriving-Later). or_else (or_else (here reading o) (behind_any it o)) (arrives reading.taken offset bytes o))
+        (sym known.in-Some.is)
+
+pub arriving-impl-Arriving-push-returns-else-later {𝓁} : arriving-impl-Arriving-push-returns-else-later-goal {𝓁}
+arriving-impl-Arriving-push-returns-else-later known within o =
+    let it = known.args.self.old in
+    let reading = it.reading in
+    let offset = known.args.offset in
+    let bytes = known.args.bytes.now in
+    let was = known.ranges.self-invariant in
+    let stored_is : known.stored-stored.result ≡ front reading = omega (known.stored-stored.ensures.value, was.fits) in
+    let came = byte_at offset bytes o in
+    ap (λ (self : arriving-Arriving). arrived self o) known.end-self ∙ elim known.if-offset-stored.branch [
+      | inl way ↦
+        let same : arrives reading.taken offset bytes o ≡ came = elim (cases o reading.taken) [
+          | inl lt ↦ if_lt o reading.taken None came lt ∙ sym (byte_before offset bytes o (omega (lt, way.if-offset-stored.is, stored_is)))
+          | inr ge ↦ if_ge o reading.taken None came ge
+        ] in
+        ap (λ (it : receiving-Receiving). or_else (here it o) (behind_any known.if-offset-stored.self-later o)) way.self-reading-is
+          ∙ ap (λ (later : Option arriving-Later). or_else (here way.borrow-push_later.new.reading o) (behind_any later o)) way.self-later-is
+          ∙ way.push_later.ensures.value.1 o
+          ∙ ap (λ (later : Option arriving-Later). or_else (or_else (here reading o) (behind_any later o)) came) known.end-value
+          ∙ ap (or_else (arrived it o)) (sym same)
+      | inr way ↦
+        let new = way.borrow-push.new in
+        let now = grown reading new way.after.result.now known.ranges.self-reading-invariant.here way.push.ensures.value in
+        let left : known.if-offset-stored.self-later ≡ None = way.self-later-is ∙ known.end-value ∙ known.in-None.is in
+        let none : behind_any it.later o ≡ None = ap (λ (later : Option arriving-Later). behind_any later o) known.in-None.is in
+        ap (λ (it : receiving-Receiving). or_else (here it o) (behind_any known.if-offset-stored.self-later o)) way.self-reading-is
+          ∙ ap (λ (later : Option arriving-Later). or_else (here new o) (behind_any later o)) left
+          ∙ or_none (here new o)
+          ∙ ap (λ n. byte_at n (unread new) o) now.0
+          ∙ ap (λ (list : List ℕ). byte_at reading.taken list o)
+            (now.1 ∙ ap (λ (list : List ℕ). unread reading ++ list) way.after.ensures.value
+              ∙ ap (λ n. unread reading ++ drop (n - offset) bytes) stored_is)
+          ∙ pushed reading.taken offset (unread reading) bytes o (omega (way.if-offset-stored.is, stored_is))
+          ∙ ap (λ a. or_else a (arrives reading.taken offset bytes o))
+            (sym (ap (or_else (here reading o)) none ∙ or_none (here reading o)))
+    ]
+
+pub arriving-impl-Arriving-truncate-returns {𝓁} : arriving-impl-Arriving-truncate-returns-goal {𝓁}
+arriving-impl-Arriving-truncate-returns known o =
+    let it = known.args.self.old in
+    let reading = it.reading in
+    let u = unread reading in
+    let t = reading.taken in
+    let end = known.args.end in
+    let to = max end (t + reading.seen) in
+    let new = known.borrow-truncate-2.new in
+    let (taken, _, left) = known.truncate-2.ensures.value in
+    let was = known.ranges.self-invariant in
+    let seen : reading.seen ≤ length u = omega (known.ranges.self-reading-invariant.here, length-drop reading.start reading.bytes) in
+    let stored_is : known.stored.result ≡ front reading = omega (known.stored.ensures.value, was.fits) in
+    let a = here reading o in
+    let b = behind_any it.later o in
+    let cut = take (max (end - t) reading.seen) u in
+    ap (λ (self : arriving-Arriving). arrived self o) known.end-self
+      ∙ ap (λ n. or_else (byte_at n (unread new) o) (behind_any known.if-end-stored.self-later o)) taken
+      ∙ ap (λ (list : List ℕ). or_else (byte_at t list o) (behind_any known.if-end-stored.self-later o)) left
+      ∙ elim known.if-end-stored.branch [
+        | inl way ↦
+          let none : behind_any known.if-end-stored.self-later o ≡ None =
+            ap (λ (later : Option arriving-Later). behind_any later o) way.self-later-is in
+          let near : end ≤ front reading = omega (way.if-end-stored.is, stored_is) in
+          ap (or_else (byte_at t cut o)) none ∙ or_none (byte_at t cut o) ∙ cut_here t end reading.seen u o seen near
+            ∙ elim (cases o to) [
+              | inl lt ↦ if_lt o to a None lt
+                  ∙ sym (if_lt o to (or_else a b) None lt
+                    ∙ ap (or_else a) (none_behind reading it.later o was.joins (omega (lt, near, seen))) ∙ or_none a)
+              | inr ge ↦ if_ge o to a None ge ∙ sym (if_ge o to (or_else a b) None ge)
+            ]
+        | inr way ↦
+          let far : front reading < end = omega (way.if-end-stored.is, stored_is) in
+          let is : to ≡ end = omega (far, seen) in
+          let all : cut ≡ u = take_of_length-le u (omega far) in
+          let kept : behind_any known.if-end-stored.self-later o ≡ cond (ltb o end) b None =
+            ap (λ (later : Option arriving-Later). behind_any later o) way.self-later-is ∙ elim way.after-match-later.branch [
+              | inl some ↦
+                let later = some.in-Some.field-0 in
+                let now = some.borrow-truncate.new in
+                let base = later.base in
+                let joins : Joins reading later = subst (JoinsAny reading) some.in-Some.is was.joins in
+                let near : base ≤ end = omega (joins.0, far) in
+                let cuts : (i : ℕ) → stored now i ≡ cond (ltb i (end - base)) (stored later.bytes i) None = grind in
+                let ends : gap base (stored now) o ≡ cond (ltb o end) (gap base (stored later.bytes) o) None = elim (cases o base) [
+                  | inl lt ↦ if_lt o base None (stored now (o - base)) lt
+                      ∙ sym (ap (λ x. cond (ltb o end) x None) (if_lt o base None (stored later.bytes (o - base)) lt) ∙ cond_same (ltb o end) None)
+                  | inr ge ↦ gap_from base (stored now) o ge ∙ cuts (o - base) ∙ elim (cases o end) [
+                      | inl lt ↦ if_lt (o - base) (end - base) (stored later.bytes (o - base)) None (omega (lt, ge))
+                          ∙ sym (if_lt o end (gap base (stored later.bytes) o) None lt ∙ gap_from base (stored later.bytes) o ge)
+                      | inr past ↦ if_ge (o - base) (end - base) (stored later.bytes (o - base)) None (omega (past, near))
+                          ∙ sym (if_ge o end (gap base (stored later.bytes) o) None past)
+                    ]
+                ] in
+                ap (λ (later : Option arriving-Later). behind_any later o) some.self-later-is ∙ elim some.if-buffered-eq0.branch [
+                  | inl none ↦
+                    let same : some.deref-later.result.now ≡ record { base = base; bytes = now } = grind in
+                    ap (λ (later : Option arriving-Later). behind_any later o) none.self-later-is
+                      ∙ sym (gap_empty base (stored now) o (λ i.
+                        ap (λ (it : arriving-Later). stored it.bytes i) (sym same) ∙ some.buffered.ensures.none none.if-buffered-eq0.is i))
+                  | inr more ↦
+                    let same : some.if-buffered-eq0.self-later ≡ Some (record { base = base; bytes = now }) = grind in
+                    ap (λ (later : Option arriving-Later). behind_any later o) same
+                ] ∙ ends ∙ ap (λ (later : Option arriving-Later). cond (ltb o end) (behind_any later o) None) (sym some.in-Some.is)
+              | inr gone ↦
+                let none : (way.after-match-later.self-later ≡ None) × (it.later ≡ None) = (gone.self-later-is ∙ gone.end-value ∙ gone.in-None.is, gone.in-None.is) in
+                ap (λ (later : Option arriving-Later). behind_any later o) none.0
+                  ∙ sym (ap (λ (later : Option arriving-Later). cond (ltb o end) (behind_any later o) None) none.1 ∙ cond_same (ltb o end) None)
+            ] in
+          ap (λ (list : List ℕ). or_else (byte_at t list o) (behind_any known.if-end-stored.self-later o)) all ∙ ap (or_else a) kept
+            ∙ elim (cases o end) [
+              | inl lt ↦ ap (or_else a) (if_lt o end b None lt) ∙ sym (if_lt o to (or_else a b) None (omega (lt, is)))
+              | inr ge ↦ either a (cond (ltb o end) b None) None None (byte_after t u o (omega (ge, far))) (if_ge o end b None ge)
+                  ∙ sym (if_ge o to (or_else a b) None (omega (ge, is)))
+            ]
+      ]

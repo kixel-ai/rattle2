@@ -1,7 +1,7 @@
 //! `Node`: a few origins whose sessions read as slowly as the script says, so that the outbox coalesces, and which serve,
 //! refuse and orphan what they are handed.
 //!
-//! Rust has no `derive(Drop)`, so `parity/wire/patch.sh` leaves it out of what moq builds.
+//! Rust has no `derive(Drop)`, so `parity/net/patch.sh` leaves it out of what moq builds.
 
 use std::collections::VecDeque;
 
@@ -67,6 +67,10 @@ fn put_gone(out: &mut Vec<u8>, gone: Gone) {
 impl Link {
     fn end(&self, inward: bool) -> Option<(usize, u64)> {
         if inward { Some((self.one, self.one_key)) } else { self.other }
+    }
+
+    fn mounted(&self) -> Option<(usize, u64)> {
+        Some((self.one, self.mount?))
     }
 }
 
@@ -258,6 +262,12 @@ impl Hubs {
             }
             put(&mut self.out, hub.moved());
             put_option(&mut self.out, hub.deadline());
+        }
+        for link in self.links.iter() {
+            for (at, key) in [link.end(true), link.end(false), link.mounted()].into_iter().flatten() {
+                let Some(hub) = self.nodes.get(at) else { continue };
+                put(&mut self.out, hub.presented(key) as u64);
+            }
         }
     }
 
@@ -452,6 +462,45 @@ impl Hubs {
                 if script.one_in(2) {
                     self.hub(at)?.own_batch(vec![(filing, broadcast, change)]);
                     self.hub(at)?.flush();
+                }
+            }
+            // More claims than a session is told at once.
+            36 => {
+                let at = script.byte() as usize % self.nodes.len().max(1);
+                let identity = script.identity()?;
+                let filing = Filing { marked: script.one_in(4), remote: false };
+                let change = any_change(script)?;
+                let mut changes = Vec::new();
+                for path in script.many(200) {
+                    changes.push((filing, (path, identity.clone()), change.clone()));
+                }
+                self.hub(at)?.own_batch(changes);
+            }
+            // As many prefixes, which are inside claims or have some inside.
+            37 => {
+                let link = self.links.get(self.pick(script)?)?;
+                let (one, key, is_application) = (link.one, link.mount.unwrap_or(link.one_key), link.other.is_none());
+                if is_application {
+                    let mut edit = Edit { remove: Vec::new(), add: script.many(200) };
+                    if script.one_in(3) {
+                        edit = Edit { remove: edit.add, add: script.paths() };
+                    }
+                    let result = if script.one_in(3) {
+                        self.hub(one)?.reshape(key, edit)
+                    } else {
+                        self.hub(one)?.recv(key, Msg::Ask(edit))
+                    };
+                    put_result(&mut self.out, result);
+                }
+            }
+            // A session reads some of what it is told, and none of the rest yet.
+            38 => {
+                let at = self.pick(script)?;
+                let inward = script.one_in(3);
+                for _ in 0..script.below(100) {
+                    if self.deliver(script, at, inward, true) != Some(true) {
+                        break;
+                    }
                 }
             }
             _ => {

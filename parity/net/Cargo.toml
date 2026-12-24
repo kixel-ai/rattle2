@@ -1,4 +1,4 @@
-# Not a member of the root's workspace: only `just parity moq_wire moq_model` needs moq's repository, which `snek` gets.
+# Not a member of the root's workspace: only `just parity moq_wire moq_model moq_route` needs moq's repository, which `snek` gets.
 [workspace]
 
 [package]
@@ -8,8 +8,10 @@ edition = "2024"
 publish = false
 
 [dependencies]
+kixel-net = { path = "../../.tmp/net/moq/rs/kixel-net", features = ["_fuzz"] }
 moq-net = { path = "../../.tmp/net/moq/rs/moq-net", features = ["_fuzz"] }
 moq_model = { path = "../../generated/moq_model" }
+moq_route = { path = "../../generated/moq_route" }
 moq_wire = { path = "../../generated/moq_wire" }
 rand = "0.10.5"
 rand_pcg = "0.10.3"

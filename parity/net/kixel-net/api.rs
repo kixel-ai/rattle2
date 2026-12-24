@@ -247,7 +247,7 @@ impl Hub {
         self.streams.remove(&key);
     }
 
-    pub fn forward(&self, tag: u64, named: Option<NodeName>, broadcast: &Broadcast) -> Forward {
+    pub fn forward(&mut self, tag: u64, named: Option<NodeName>, broadcast: &Broadcast) -> Forward {
         match self
             .node
             .poll_forward(tag, named, broadcast, &Waiter::noop())
@@ -258,11 +258,11 @@ impl Hub {
         }
     }
 
-    pub fn blocks(&self, broadcast: &Broadcast) -> bool {
+    pub fn blocks(&mut self, broadcast: &Broadcast) -> bool {
         self.node.blocks(broadcast)
     }
 
-    pub fn blocks_for(&self, tag: u64, broadcast: &Broadcast) -> bool {
+    pub fn blocks_for(&mut self, tag: u64, broadcast: &Broadcast) -> bool {
         self.node.blocks_for(tag, broadcast)
     }
 
@@ -272,6 +272,17 @@ impl Hub {
 
     pub fn wire(&mut self, key: u64) -> Option<Msg> {
         self.streams.get(&key)?.try_wire()
+    }
+
+    pub fn presented(&self, key: u64) -> usize {
+        // Ready with how many it is, if that isn't this.
+        let Some(stream) = self.streams.get(&key) else {
+            return 0;
+        };
+        match stream.poll_broader(usize::MAX, &Waiter::noop()) {
+            Poll::Ready(count) => count,
+            Poll::Pending => usize::MAX,
+        }
     }
 
     pub fn serve(&mut self, key: u64) -> Option<Output> {

@@ -31,6 +31,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 TESTS = "mir2rs/tests"
+NEXTEST = ".config/nextest.toml"
 CPUS = os.process_cpu_count() or 1
 # Tests that run at once. Most have threads of their own.
 LANES = max(2, CPUS // 8)
@@ -482,7 +483,7 @@ def of_miri():
     # Once, or each target would build that `core`.
     output_of(script, "setup", "--target", INTERPRETED)
     asked = [output_of(script, *it) for it in [("--version",), ("nextest", "--version")]]
-    return [*asked, *((REPO / it).read_bytes() for it in [script, ".config/nextest.toml"])]
+    return [*asked, *((REPO / it).read_bytes() for it in [script, NEXTEST])]
 
 
 class Passes:
@@ -684,20 +685,23 @@ def runtime(workspace):
 def interpret(target, folder, names):
     """Runs the tests of these crates in Miri, and gives how many of each passed, the crates where one failed, and the output.
     Miri has one core for a program, so nextest starts one for each test."""
-    # In the folder of this run alone, for which nextest only asks the environment.
-    report = folder / "nextest/default-miri/junit.xml"
-    command = [target.cargo, "nextest", "run", "--no-fail-fast", "--status-level=fail", "--final-status-level=fail"]
+    # Its report goes to the target folder of the checkout, which other runs share, unless its own file says otherwise.
+    config, report = folder / "nextest.toml", folder / "nextest"
+    config.write_text(f"{(REPO / NEXTEST).read_text()}\n[store]\ndir = {json.dumps(str(report))}\n")
+    command = [target.cargo, "nextest", "run", "--config-file", config]
+    command += ["--no-fail-fast", "--status-level=fail", "--final-status-level=fail"]
     command += [*target.select, "--target", target.triple, "--target-dir", folder, *map(spec, names)]
     # nextest has its tests in process groups of their own, and ends them when it is asked to end.
-    status, output = execute(command, target.environment | {"CARGO_TARGET_DIR": str(folder)}, ends_with=signal.SIGTERM)
+    status, output = execute(command, target.environment, ends_with=signal.SIGTERM)
     # 100 says that a test failed.
+    report /= "default-miri/junit.xml"
     if status not in (0, 100) or not report.is_file():
         raise Failure(f"nextest ended with {status}:\n{output[-20000:]}")
     counts, failed = {}, set()
     for suite in xml.etree.ElementTree.parse(report).getroot().iter("testsuite"):
         name = suite.get("name").split("::")[0]
         bad = sum(int(suite.get(it)) for it in ("errors", "failures"))
-        counts[name] = counts.get(name, 0) + int(suite.get("tests")) - int(suite.get("disabled")) - bad
+        counts[name] = counts.get(name, 0) + int(suite.get("tests")) - int(suite.get("skipped")) - bad
         if bad:
             failed.add(name)
     if bool(status) != bool(failed) or counts.keys() - set(names):

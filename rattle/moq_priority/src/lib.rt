@@ -1,8 +1,11 @@
 //! moq-net's priority queue, as Rust.
 
+#![never_panics]
 #![total(derives)]
 
+pub mod claims;
 pub mod kio;
 pub mod priority;
+pub mod search;
 pub mod slab;
 pub mod track;

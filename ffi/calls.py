@@ -163,8 +163,9 @@ class Header:
                 show.append(f'fputs("{comma}", stdout);' if is_tuple else f'fputs("{comma}\\"{field}\\":", stdout);')
                 show.append(f"show_{inner}(it.{field});")
             show.append(f"putchar('{']' if is_tuple else '}'}');")
-        out.append(f"static inline {kind} read_{kind}(void) {{ {' '.join(read)} }}")
-        out.append(f"static inline void show_{kind}({kind} it) {{ {' '.join(show)} }}")
+        # Not each type is both read and shown, which clang warns of.
+        out.append(f"__attribute__((unused)) static {kind} read_{kind}(void) {{ {' '.join(read)} }}")
+        out.append(f"__attribute__((unused)) static void show_{kind}({kind} it) {{ {' '.join(show)} }}")
 
     def function(self, name, done, out):
         result, params = self.functions[name]

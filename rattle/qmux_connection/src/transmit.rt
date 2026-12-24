@@ -1,0 +1,226 @@
+//! What we send.
+
+use crate::cause::Cause;
+use crate::connection::{Connection, Message};
+use crate::receive::millis;
+use kio::clock::Instant;
+use kuic_base::varint::VarInt;
+use kuic_frame::{Code, StreamMeta, TransportError};
+use qmux_half::Chunk;
+use qmux_order::Wake;
+use qmux_streams::Sent;
+use std::collections::VecDeque;
+use qmux_wire::{
+    Frame, Limits, PING_SIZE_BOUND, Params, Version, next_frame, parameters_size, write_parameters, write_ping_request,
+    write_ping_response,
+};
+
+/// The most bytes of a CONNECTION_CLOSE without its reason.
+const CLOSE_SIZE_BOUND: usize = 25;
+
+impl Connection {
+    /// The next record to send, without its size, or the next frame on draft-00. `None` waits for [`Wake::Transmit`].
+    ///
+    /// What it has only counts as delivered after [`Self::transmitted`]. Once the connection ended, no more bytes of streams
+    /// and no datagrams are taken for it.
+    pub fn transmit(&mut self, now: Instant) -> Option<Vec<u8>>
+        ensures cause { (cause : _) → self.old.cause ≡ Some cause → self.new.cause ≡ Some cause }
+        ensures silent { self.old.cause ≢ None → self.old.done ≡ true → self.old.queued ≡ [] → result ≡ None }
+        ensures books {
+            self.old.cause ≢ None
+            → (self.new.streams.outbound.book ≡ self.old.streams.outbound.book)
+            × (self.new.streams.inbound.book ≡ self.old.streams.inbound.book)
+            × (self.new.streams.outbound.order ≡ self.old.streams.outbound.order)
+            × (self.new.streams.ids ≡ self.old.streams.ids)
+        }
+    {
+        // Whoever began to wait for the peer's credit since the last call does so from now on.
+        self.observe(now);
+        if self.queued.is_empty() {
+            let message = self.fill(now);
+            if let Some(message) = message {
+                if self.config.version.uses_records() {
+                    self.queued.push_back(message);
+                } else {
+                    self.split(message);
+                }
+            }
+        }
+        let Some(message) = self.queued.pop_front() else {
+            self.streams.waits.wait_for(Wake::Transmit);
+            return None;
+        };
+        self.unconfirmed.push_back(message.sent);
+        Some(message.bytes)
+    }
+
+    /// The transport took the oldest record that [`Self::transmit`] gave, so the peer gets all that it has.
+    ///
+    /// Call this once the record left the process, not when a buffer in front of the transport has it.
+    pub fn transmitted(&mut self)
+        ensures { self.new.cause ≡ self.old.cause }
+    {
+        let Some(sent) = self.unconfirmed.pop_front() else { return };
+        for (id, reliable) in sent.resets {
+            self.streams.reset_taken(id, reliable);
+        }
+        for id in sent.stops {
+            self.streams.stop_taken(id);
+        }
+        for (id, chunk) in sent.data {
+            self.streams.data_taken(id, chunk.start, chunk.end, chunk.fin);
+        }
+        self.streams.end_taken();
+    }
+
+    fn params(&self) -> Params {
+        let config = &self.config;
+        let streams = VarInt::from_u64(config.max_streams).unwrap_or(VarInt::MAX);
+        Params {
+            limits: Limits {
+                max_idle_timeout: millis(config.idle_timeout),
+                max_data: config.receive_window,
+                max_stream_data_bidi_local: config.stream_receive_window,
+                max_stream_data_bidi_remote: config.stream_receive_window,
+                max_stream_data_uni: config.stream_receive_window,
+                max_streams_bidi: streams,
+                max_streams_uni: streams,
+                // One has to fit in a record.
+                max_datagram_frame_size: config.max_datagram_frame_size.map(|size| size.min(config.max_record_size)),
+                reset_stream_at: config.version == Version::QMux02,
+            },
+            max_record_size: config.max_record_size,
+            protocols: config.protocols.clone(),
+        }
+    }
+
+    /// Writes the next record, if there is anything to say.
+    fn fill(&mut self, now: Instant) -> Option<Message>
+        ensures cause { (cause : _) → self.old.cause ≡ Some cause → self.new.cause ≡ Some cause }
+        ensures queued { self.new.queued ≡ self.old.queued }
+        ensures silent { self.old.done ≡ true → result ≡ None }
+        ensures quiet { self.old.cause ≢ None → self.new.streams ≡ self.old.streams }
+    {
+        if self.done {
+            return None;
+        }
+        let budget = self.budget();
+        let mut out = Vec::new();
+        if !self.params_sent {
+            self.params_sent = true;
+            let mut bytes = Vec::new();
+            self.params().write(&mut bytes);
+            if parameters_size(&bytes) > budget {
+                let error = "transport parameters exceed one record";
+                self.terminate(Cause::Transport(TransportError::new(Code::INTERNAL_ERROR, error)), false);
+                return None;
+            }
+            write_parameters(&mut out, &bytes);
+        }
+        if self.is_closed() {
+            self.write_farewell(&mut out, budget);
+            return self.message(out, Sent::new(), now);
+        }
+        self.write_pings(&mut out, budget, now);
+        let sent = self.streams.write_frames(&mut out, budget, self.config.send_fairness);
+        self.message(out, sent, now)
+    }
+
+    fn message(&mut self, out: Vec<u8>, sent: Sent, now: Instant) -> Option<Message>
+        ensures cause { self.new.cause ≡ self.old.cause }
+        ensures queued { self.new.queued ≡ self.old.queued }
+        ensures streams { self.new.streams ≡ self.old.streams }
+    {
+        if out.is_empty() {
+            return None;
+        }
+        self.timer.on_send(now);
+        Some(Message { bytes: out, sent })
+    }
+
+    /// Tells the peer why the connection ended, if it should know, and stops.
+    fn write_farewell(&mut self, out: &mut Vec<u8>, budget: usize)
+        ensures cause { self.new.cause ≡ self.old.cause }
+        ensures queued { self.new.queued ≡ self.old.queued }
+        ensures streams { self.new.streams ≡ self.old.streams }
+    {
+        let room = budget.saturating_sub(out.len());
+        if self.farewell {
+            if !out.is_empty() && room < CLOSE_SIZE_BOUND {
+                // The parameters left no room, so it goes in the next record.
+                return;
+            }
+            if let Some(cause) = &self.cause {
+                cause.write(out, room);
+            }
+            self.farewell = false;
+        }
+        self.done = true;
+    }
+
+    fn write_pings(&mut self, out: &mut Vec<u8>, budget: usize, now: Instant)
+        ensures cause { self.new.cause ≡ self.old.cause }
+        ensures queued { self.new.queued ≡ self.old.queued }
+    {
+        if let Some(number) = self.ping_response {
+            if out.len().saturating_add(PING_SIZE_BOUND) <= budget {
+                write_ping_response(out, number);
+                self.ping_response = None;
+            }
+        }
+        if self.ping_request && out.len().saturating_add(PING_SIZE_BOUND) <= budget {
+            // There are more numbers than anyone could send.
+            if let Ok(number) = VarInt::from_u64(self.next_ping) {
+                write_ping_request(out, number);
+                self.timer.ping_sent(self.next_ping, now);
+                self.next_ping = self.next_ping.saturating_add(1);
+            }
+            self.ping_request = false;
+        }
+    }
+
+    /// Queues each frame as a message of its own, as draft-00 has them, and each STREAM frame with its length. The last one has
+    /// what the resets and stops count for.
+    fn split(&mut self, message: Message)
+        ensures cause { (cause : _) → self.old.cause ≡ Some cause → self.new.cause ≡ Some cause }
+        ensures streams { self.old.cause ≢ None → self.new.streams ≡ self.old.streams }
+    {
+        let mut messages = VecDeque::new();
+        let mut rest: &[u8] = &message.bytes;
+        'frames: while !rest.is_empty() {
+            let before = rest;
+            let Ok(Some(frame)) = next_frame(&mut rest) else {
+                // Never, as we wrote it. No peer could read it either.
+                self.terminate(Cause::Transport(TransportError::new(Code::INTERNAL_ERROR, "unreadable frame")), true);
+                return;
+            };
+            let bytes = &before[..before.len().saturating_sub(rest.len())];
+            let mut sent = Sent::new();
+            let stream = match frame {
+                Frame::Continue(stream) => Some(stream),
+                Frame::Quic(kuic_frame::Frame::Stream(stream)) => Some(stream),
+                _ => None,
+            };
+            let bytes = match stream {
+                None => bytes.to_vec(),
+                Some(stream) => {
+                    let start = stream.offset.into_inner();
+                    let len = stream.bytes.len() as u64;
+                    let chunk = Chunk { start, end: start.saturating_add(len), fin: stream.fin };
+                    sent.data.push((stream.id.0.into_inner(), chunk));
+                    let mut out = Vec::new();
+                    let len = VarInt::from_u64(len).unwrap_or(VarInt::MAX);
+                    StreamMeta { id: stream.id, offset: stream.offset, len, fin: stream.fin }.write(&mut out, true);
+                    out.extend_from_copies(stream.bytes);
+                    out
+                }
+            };
+            messages.push_back(Message { bytes, sent });
+        }
+        if let Some(last) = messages.back_mut() {
+            last.sent.resets = message.sent.resets;
+            last.sent.stops = message.sent.stops;
+        }
+        self.queued = messages;
+    }
+}

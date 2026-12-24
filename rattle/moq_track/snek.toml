@@ -12,6 +12,7 @@ exports = [
   "moq_track::edge::impl-Engine::close_reader",
   "moq_track::edge::impl-Engine::close_session",
   "moq_track::edge::impl-Engine::close_track",
+  "moq_track::edge::impl-Engine::cut",
   "moq_track::edge::impl-Engine::due",
   "moq_track::edge::impl-Engine::end",
   "moq_track::edge::impl-Engine::finish",

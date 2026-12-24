@@ -2,7 +2,7 @@
 
 What stops [Rattle](https://github.com/anthropics/rattle) from accepting `kuic`, `moq`'s QUIC stack, how much there is to prove, where Rust has to stay, and which parts to prove first. It follows [PORTING.md](PORTING.md), which does the same for `moq-net` and `kixel-net`.
 
-**This records compiler and prover measurements.** The first six targets [below](#6-what-to-prove-first) and the queue of connection IDs are since ported and proven, in [`rattle/kuic_base`](kuic_base), [the crates of the wire](../README.md#quic-wire), [`rattle/kuic_buffer`](kuic_buffer), [those of IDs, tokens and settings](../README.md#quic-ids-and-settings) and [those of recovery](../README.md#quic-recovery).
+**This records compiler and prover measurements.** The first six targets [below](#6-what-to-prove-first) and the queue of connection IDs are since ported and proven, in [`rattle/kuic_base`](kuic_base), [the crates of the wire](../README.md#quic-wire), [`rattle/kuic_buffer`](kuic_buffer), [those of IDs, tokens and settings](../README.md#quic-ids-and-settings) and [those of recovery](../README.md#quic-recovery). `connection/mux` with the `streams` that it drives is ported too, without what only QUIC needs, [as QMux](../README.md#qmux).
 
 ## Summary
 
@@ -84,13 +84,13 @@ What still crosses it, and has to move:
 | Randomness | `entropy.rs`, `cid_generator.rs`, `token.rs`, `transport_parameters.rs` | A seed handed in by Rust, expanded by the proved [`rand_pcg`](rand_pcg) where it needn't be secret. Tokens, reset keys and connection IDs need the provider's secure bytes. |
 | Wall clock | `token.rs`, `endpoint.rs:1105`, `connection/mod.rs:5692` | An argument, as `Instant` already is |
 
-A proof then takes the traits' contracts as given. State only what the core uses: `decrypt` fails or returns the payload in place, shorter by the tag; `encrypt` writes only its buffer; `tag_len` and `sample_size` are constant and bounded; none panic. The Rust side has to be tested against those, bad lengths included. Secrecy and authenticity stay assumptions.
+A proof then takes the traits' contracts as given. State only what the core uses: `decrypt` fails or returns the payload in place, shorter by the tag; `encrypt` writes only its buffer, and asks for a nonce that its key never had ([`SealingKey`](/README.md#the-key-that-seals) keeps that); `tag_len` and `sample_size` are constant and bounded; none panic. The Rust side has to be tested against those, bad lengths included. Secrecy and authenticity stay assumptions.
 
 ### Other dependencies
 
 | Crate | Plan |
 |---|---|
-| `bytes` | Borrowed `&[u8]` for parsing, as in [PORTING.md](PORTING.md#2-settling-the-bytesbytes-boundary). `assembler` and `send_buffer` hold received and unsent buffers, so give them the slab from [moq-slab](/quest/m3/moq-slab.md) and convert to `Bytes` in Rust. |
+| `bytes` | Borrowed `&[u8]` for parsing, as in [PORTING.md](PORTING.md#2-settling-the-bytesbytes-boundary). `assembler` and `send_buffer` hold received and unsent buffers, so give them the slab from [`rattle/slab`](/rattle/slab) and convert to `Bytes` in Rust. |
 | `kongest` | Done: [`rattle/kongest`](kongest) |
 | `kio` | Done: [`rattle/kio`](kio)'s clock, and [`wait`](wait) in place of `Waiter` |
 | `slab`, `lru-slab`, `tinyvec` | Small native crates over `std::slot::Slots` |
@@ -224,7 +224,7 @@ In order. Each takes a peer's bytes or numbers, and is small enough to prove on 
 | Target | Open / goals | Prove | Rattle's primitive |
 |---|---:|---|---|
 | **1. `varint`, `coding`** ([done](kuic_base)) | 3 / 3 | Never panics; decoding what was encoded gives it back; at most 8 bytes are read | `VarInt` with an invariant. `from_be_bytes` in place of casts. |
-| **2. `range_set`** ([done](kuic_base)) | 6 / 18 | Ranges stay sorted, disjoint and apart; `insert` and `remove` are union and difference; the array and tree versions agree | [`rangemap`](/quest/m3/rangemap.md)'s invariants, which are the same ones. The tree version should be that crate. The array one is an inline array that spills to a `Vec`, as its ranges are plain numbers. |
+| **2. `range_set`** ([done](kuic_base)) | 6 / 18 | Ranges stay sorted, disjoint and apart; `insert` and `remove` are union and difference; the array and tree versions agree | [`rattle/rangemap`](/rattle/rangemap)'s invariants, which are the same ones. The tree version should be that crate. The array one is an inline array that spills to a `Vec`, as its ranges are plain numbers. |
 | **3. `frame`, `packet`, `transport_parameters`** ([done](../README.md#quic-wire)) | 40 / 140 | Never panics on any bytes, always ends, reads only its input; what `scan_*` accepts, the iterators can walk | Borrowed slices, with `#[total]` on each decoder. `chunks` for "the rest of the input". `zlib`'s pattern of checking the slack once suits writing a packet, not parsing. |
 | **4. `assembler`** ([done](kuic_buffer)) | 20 / 62 | Bytes come out in order, once, and are those that arrived; memory stays within the granted window; both stores behave alike | `Slots` for the dense store's bytes, which then needn't be zeroed. Its bitmap stays, as code has to ask what has arrived, and is proved to match the full slots. `chunks` for merging runs, `zlib`'s slack loop for copying them. |
 | **5. `send_buffer`** ([done](kuic_buffer)) | 9 / 26 | Sent, unsent and acknowledged ranges partition the stream; `get` returns only what is retained; an acknowledgement frees only what it covers | `rangemap` for `acks` and `retransmits`, the slab for segments |

@@ -1,0 +1,234 @@
+//! What callers wait for, and the wakes that they are owed.
+//!
+//! `kuic` keeps a list of wakers for each. Here a poll that finds nothing marks what it waits for, and a change moves that
+//! mark to a queue that the caller drains after each call. A mark is woken once.
+
+use std::collections::{BTreeMap, VecDeque};
+
+/// What someone waits for on a stream.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub enum Wait {
+    /// Bytes, the end or a reset.
+    Read,
+    /// Room to write, or a stop.
+    Write,
+    /// The end of what we send: all of it arrived, or it was stopped or reset.
+    End,
+    /// More of what we sent has arrived.
+    Acked,
+}
+
+/// Who to call again. Each number is a stream's ID, and each flag says whether it is about streams that go one way.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub enum Wake {
+    Read(u64),
+    Write(u64),
+    End(u64),
+    Acked(u64),
+    /// The peer opened a stream.
+    Accept(bool),
+    /// There is room to open one.
+    Open(bool),
+    Datagram,
+    /// The peer turned stale, or live again.
+    Stale,
+    /// There may be something to send.
+    Transmit,
+    /// The peer's parameters arrived.
+    Connected,
+    Closed,
+}
+
+/// What is waited for on a stream.
+#[derive(Copy, Clone)]
+struct Marks {
+    read: bool,
+    write: bool,
+    end: bool,
+    acked: bool,
+}
+
+const NO_MARKS: Marks = Marks { read: false, write: false, end: false, acked: false };
+
+impl Marks {
+    fn is_empty(self) -> bool {
+        !(self.read || self.write || self.end || self.acked)
+    }
+}
+
+/// What is waited for on the connection.
+#[derive(Copy, Clone)]
+struct Shared {
+    accept_bi: bool,
+    accept_uni: bool,
+    open_bi: bool,
+    open_uni: bool,
+    datagram: bool,
+    stale: bool,
+    transmit: bool,
+    connected: bool,
+    closed: bool,
+}
+
+const NO_SHARED: Shared = Shared {
+    accept_bi: false,
+    accept_uni: false,
+    open_bi: false,
+    open_uni: false,
+    datagram: false,
+    stale: false,
+    transmit: false,
+    connected: false,
+    closed: false,
+};
+
+#[derive(Drop)]
+pub struct Waits {
+    streams: BTreeMap<u64, Marks>,
+    shared: Shared,
+    woken: VecDeque<Wake>,
+}
+
+impl Waits {
+    pub fn new() -> Waits {
+        Waits { streams: BTreeMap::new(), shared: NO_SHARED, woken: VecDeque::new() }
+    }
+
+    /// The next one to call again.
+    pub fn next_wake(&mut self) -> Option<Wake> {
+        self.woken.pop_front()
+    }
+
+    pub fn wait(&mut self, id: u64, wait: Wait) {
+        let mut marks = match self.streams.get(&id) {
+            Some(marks) => *marks,
+            None => NO_MARKS,
+        };
+        match wait {
+            Wait::Read => marks.read = true,
+            Wait::Write => marks.write = true,
+            Wait::End => marks.end = true,
+            Wait::Acked => marks.acked = true,
+        }
+        self.streams.insert(id, marks);
+    }
+
+    pub fn is_waiting(&self, id: u64, wait: Wait) -> bool {
+        let Some(marks) = self.streams.get(&id) else { return false };
+        match wait {
+            Wait::Read => marks.read,
+            Wait::Write => marks.write,
+            Wait::End => marks.end,
+            Wait::Acked => marks.acked,
+        }
+    }
+
+    pub fn wake(&mut self, id: u64, wait: Wait) {
+        if !self.is_waiting(id, wait) {
+            return;
+        }
+        let Some(marks) = self.streams.get_mut(&id) else { return };
+        let wake = match wait {
+            Wait::Read => {
+                marks.read = false;
+                Wake::Read(id)
+            }
+            Wait::Write => {
+                marks.write = false;
+                Wake::Write(id)
+            }
+            Wait::End => {
+                marks.end = false;
+                Wake::End(id)
+            }
+            Wait::Acked => {
+                marks.acked = false;
+                Wake::Acked(id)
+            }
+        };
+        if marks.is_empty() {
+            self.streams.remove(&id);
+        }
+        self.woken.push_back(wake);
+    }
+
+    /// One half of a stream is gone. Whoever waits for the other finds nothing changed, and waits again.
+    pub fn freed(&mut self, id: u64) {
+        let Some(marks) = self.streams.remove(&id) else { return };
+        self.wake_all(id, marks);
+    }
+
+    fn wake_all(&mut self, id: u64, marks: Marks)
+        ensures { self.new.streams ≡ self.old.streams }
+    {
+        if marks.read {
+            self.woken.push_back(Wake::Read(id));
+        }
+        if marks.write {
+            self.woken.push_back(Wake::Write(id));
+        }
+        if marks.end {
+            self.woken.push_back(Wake::End(id));
+        }
+        if marks.acked {
+            self.woken.push_back(Wake::Acked(id));
+        }
+    }
+
+    /// Waits for something that is not about one stream.
+    pub fn wait_for(&mut self, what: Wake) {
+        self.mark(what, true);
+    }
+
+    /// Whether it was waited for, and what is from now on.
+    fn mark(&mut self, what: Wake, to: bool) -> bool {
+        let shared = &mut self.shared;
+        let mark = match what {
+            Wake::Accept(false) => &mut shared.accept_bi,
+            Wake::Accept(true) => &mut shared.accept_uni,
+            Wake::Open(false) => &mut shared.open_bi,
+            Wake::Open(true) => &mut shared.open_uni,
+            Wake::Datagram => &mut shared.datagram,
+            Wake::Stale => &mut shared.stale,
+            Wake::Transmit => &mut shared.transmit,
+            Wake::Connected => &mut shared.connected,
+            Wake::Closed => &mut shared.closed,
+            Wake::Read(_) | Wake::Write(_) | Wake::End(_) | Wake::Acked(_) => return false,
+        };
+        let was = *mark;
+        *mark = to;
+        was
+    }
+
+    pub fn wake_for(&mut self, what: Wake) {
+        if self.mark(what, false) {
+            self.woken.push_back(what);
+        }
+    }
+
+    /// A deadline moved. Whoever can't send now still waits for the end.
+    pub fn wake_timer(&mut self) {
+        if self.shared.transmit {
+            self.wake_for(Wake::Transmit);
+        } else {
+            self.wake_for(Wake::Closed);
+        }
+    }
+
+    /// The connection ended, so everyone is woken to take what is left and fail.
+    pub fn wake_everyone(&mut self) {
+        'streams: while let Some((id, marks)) = self.streams.pop_first() {
+            self.wake_all(id, marks);
+        }
+        self.wake_for(Wake::Accept(false));
+        self.wake_for(Wake::Accept(true));
+        self.wake_for(Wake::Open(false));
+        self.wake_for(Wake::Open(true));
+        self.wake_for(Wake::Datagram);
+        self.wake_for(Wake::Stale);
+        // The peer is still to hear why.
+        self.wake_for(Wake::Transmit);
+        self.wake_for(Wake::Connected);
+        self.wake_for(Wake::Closed);
+    }
+}

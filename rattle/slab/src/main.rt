@@ -11,7 +11,7 @@ mod policy;
 pub mod store;
 pub mod cases;
 
-/// 0 if the cases find no wrong byte. In `bugs.py` it compares them with the interpreter's answers instead.
+/// 0 if the cases find no wrong byte.
 fn main() -> u8 {
     let bytes = &[80, 72, 91, 45, 12, 200, 36, 71, 28, 7, 100, 14, 254, 246, 9, 16, 83, 3, 33];
     if cases::store_cases(bytes) == 0 || cases::cache_cases(bytes) == 0 { 1 } else { 0 }

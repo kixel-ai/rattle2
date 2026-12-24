@@ -21,8 +21,14 @@ serde_json = "1"
 
 [dev-dependencies]
 bytes = "1"
+moq_session = { path = "../../generated/moq_session" }
 kio = { path = "../../.tmp/wire/moq/rs/kio" }
 swole = "=0.2.0"
+tokio = { version = "1", features = ["macros", "rt", "time"] }
+
+[[bench]]
+name = "session"
+harness = false
 
 [[bench]]
 name = "cases"

@@ -1,0 +1,46 @@
+deps = ["rbsp"]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# What safe Rust can call.
+exports = [
+  "kodecs_h264::parser::impl-Parser::new",
+  "kodecs_h264::parser::impl-Parser::max_nal_bytes",
+  "kodecs_h264::parser::impl-Parser::sps",
+  "kodecs_h264::parser::impl-Parser::pps",
+  "kodecs_h264::parser::impl-Parser::next",
+  "kodecs_h264::parser::impl-Parser::parse",
+  "kodecs_h264::nal::impl-Nalu-a::new",
+  "kodecs_h264::nal::impl-Nalu-a::next",
+  "kodecs_h264::nal::impl-NaluType::new",
+  "kodecs_h264::nal::impl-NaluType::value",
+  "kodecs_h264::nal::split_annex_b",
+  "kodecs_h264::nal::unescape",
+  "kodecs_h264::nal::unescape_prefix",
+  "kodecs_h264::nal::escape",
+  "kodecs_h264::level::impl-Profile::new",
+  "kodecs_h264::level::impl-Profile::value",
+  "kodecs_h264::level::impl-Level::new",
+  "kodecs_h264::level::impl-Level::value",
+  "kodecs_h264::level::impl-Limits::new",
+  "kodecs_h264::sps::impl-Sps::parse",
+  "kodecs_h264::sps::impl-Sps::chroma_array_type",
+  "kodecs_h264::sps::impl-Sps::check_decoder_scope",
+  "kodecs_h264::sps::impl-SpsMetadata::parse",
+  "kodecs_h264::pps::impl-Pps::ids",
+  "kodecs_h264::slice::impl-SliceHeader::pps_id",
+  "kodecs_h264::slice::impl-SliceType::inter",
+  "kodecs_h264::cases::stream_cases",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = ["kodecs_h264::cases::stream_cases"]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/kodecs_syntax"
+
+[[rs.benches]]
+package = "parity/kodecs_syntax"
+name = "h264"
+pairs = [["*/port]", "*/kodecs]"]]

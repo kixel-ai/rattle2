@@ -12,6 +12,6 @@ trap 'rm -rf "$out"' EXIT
 rm -rf "$out"
 
 rust2-ffi --out "$out/ffi" --manifest-path python/Cargo.toml
-cargo build --release --features python --manifest-path "$out/ffi/Cargo.toml" --target-dir "$target"
-cp "$target/release/librattle2_spike.so" "$out/ffi/python/"
+library=$(ffi/library.sh --release --features python --manifest-path "$out/ffi/Cargo.toml" --target-dir "$target")
+cp "$library" "$out/ffi/python/"
 PYTHONPATH=$out/ffi/python python3 python/test.py rattle/spike/mir/{cases,sum}.txt

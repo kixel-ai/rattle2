@@ -17,8 +17,10 @@ pub enum Step {
     Chunk { len: u32, last: bool },
     /// A group starts.
     Group(u64),
-    /// The group ends.
+    /// The group ends, and that was all of it.
     Finished(u64),
+    /// The group ends, but its publisher may have had more of it.
+    Cut(u64),
     /// The group's frames up to here are gone.
     Shed(u64),
     /// The group is gone, or it took too long, so its rest is left out.
@@ -44,6 +46,15 @@ impl Engine {
                 self.end_reader(reader);
                 None
             }
+        }
+    }
+
+    /// The reader waits for so many ticks from now on. If it was parked, it isn't any more, so poll it again.
+    #[total]
+    pub fn set_budget(&mut self, reader: Id, budget: u64) {
+        self.unpark(reader);
+        if let Some(it) = self.readers.get_mut(reader) {
+            it.budget = budget;
         }
     }
 
@@ -186,8 +197,9 @@ impl Engine {
             }
             Found::End => {
                 let key = it.next;
+                let is_cut = cached.is_cut;
                 self.leave(reader);
-                Step::Finished(key)
+                if is_cut { Step::Cut(key) } else { Step::Finished(key) }
             }
         }
     }

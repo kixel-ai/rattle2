@@ -4,7 +4,8 @@
 mod cases;
 
 use cases::Case;
-use parity_kodecs::{Target, h265, rtmp};
+use parity_kodecs::run::Target;
+use parity_kodecs::{h265, rtmp};
 use swole::bench;
 
 fn all() -> Vec<Case> {

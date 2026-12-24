@@ -1,0 +1,20 @@
+-- What becomes of the connections that were told to go.
+from RattleGenerated.Prelude use List, [], min, ◌++◌, ◌≡◌, ◌∷◌
+from Rattle.kio.types use clock-Instant as Instant
+from Rattle.moq_rotate.types use leaving-Leg as Leg
+
+mod _ {L : Type 0} where
+  abbrev pub AllLegs : (Leg L → Type 0) → List (Leg L) → Type 0
+  AllLegs Holds [] = Unit {0}
+  AllLegs Holds (it ∷ rest) = Holds it × AllLegs Holds rest
+
+  -- This one was among them, and the others stay in their order.
+  abbrev pub Leaves : (old new : List (Leg L)) → Leg L → Type 0
+  Leaves old new it = (before : List (Leg L)) × (after : List (Leg L)) × (old ≡ before ++ it ∷ after) × (new ≡ before ++ after)
+
+  -- The same connections, none of which stays past the deadline, or longer than before.
+  abbrev pub Hurried : Instant → (old new : List (Leg L)) → Type 0
+  Hurried deadline [] new = new ≡ []
+  Hurried deadline (it ∷ rest) [] = ⊥
+  Hurried deadline (it ∷ rest) (one ∷ others) =
+      (one.id ≡ it.id) × (one.link ≡ it.link) × (one.by.nanos ≡ min it.by.nanos deadline.nanos) × Hurried deadline rest others

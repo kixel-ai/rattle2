@@ -1,0 +1,45 @@
+//! Compares `rattle/qmux` with the `kuic::connection::mux` that it ports.
+
+mod edge;
+mod explain;
+#[path = "../../kuic/src/harness.rs"]
+pub mod harness;
+#[allow(unused_labels, reason = "Rattle names goals by them")]
+#[path = "../../../.tmp/qmux/scripts/pair.rs"]
+mod pair;
+#[path = "../../../.tmp/qmux/scripts/script.rs"]
+mod script;
+#[allow(unused_labels, reason = "the same")]
+#[path = "../../../.tmp/qmux/scripts/steps.rs"]
+mod steps;
+#[allow(unused_labels, reason = "the same")]
+#[path = "../../../.tmp/qmux/scripts/wire.rs"]
+mod wire;
+
+use harness::Script;
+
+pub const SCRIPTS: &[Script] = &[
+    Script {
+        name: "pair",
+        kuic: kuic::script::pair_cases,
+        port: port::pair_cases,
+        distinct: 90,
+    },
+    Script {
+        name: "wire",
+        kuic: kuic::script::wire_cases,
+        port: port::wire_cases,
+        distinct: 90,
+    },
+];
+
+/// `explain` with a script's name and an input says how the two differ. Otherwise it does what `harness::run` says.
+pub fn main() {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if let [mode, name, input] = &arguments[..]
+        && mode == "explain"
+    {
+        return explain::explain(name, input);
+    }
+    harness::run(SCRIPTS, arguments.first().map(String::as_str));
+}

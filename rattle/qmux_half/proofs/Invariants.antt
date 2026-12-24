@@ -1,0 +1,13 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌<◌, ◌-◌, ◌≤◌
+from Rattle.qmux_half.crate.given use outgoing-impl-Outgoing-copy-given
+from Rattle.qmux_half.specs.Frames use Appends
+
+abbrev pub outgoing-impl-Outgoing-copy {𝓁} : outgoing-impl-Outgoing-copy-given {𝓁, _}
+outgoing-impl-Outgoing-copy = record {
+  copy = λ now. (now.start ≤ now.at) × (now.at ≤ now.end) × Appends (now.at - now.start) now.out-initial.old now.out.old;
+  copy-measure = λ now. now.end - now.at;
+}

@@ -173,6 +173,14 @@ impl Gap {
         self.first <= key && key <= self.last
     }
 
+    /// Whether it has a group between these two.
+    #[total]
+    pub fn overlaps(&self, from: u64, to: u64) -> bool
+        ensures { result ≡ leb self.now.first to && leb from self.now.last }
+    {
+        self.first <= to && from <= self.last
+    }
+
     /// Waits for a group of the gap. `None` if it isn't one.
     #[total]
     pub fn park(&mut self, key: u64, reader: u32, waker: u64, until: u64) -> Option<Ticket>

@@ -537,6 +537,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kodecs_h264"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "kodecs_h265"
 version = "0.0.0"
 dependencies = [
@@ -740,6 +747,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_msf"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "moq_mux_core"
 version = "0.0.0"
 dependencies = [
@@ -747,9 +761,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_relay"
+version = "0.0.0"
+dependencies = [
+ "klaw",
+ "mir2rs",
+]
+
+[[package]]
 name = "moq_route"
 version = "0.0.0"
 dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "moq_session"
+version = "0.0.0"
+dependencies = [
+ "klaw",
  "mir2rs",
 ]
 
@@ -807,6 +837,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
+name = "opus_range"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "parity"
 version = "0.0.0"
 dependencies = [
@@ -862,6 +899,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "qmux"
+version = "0.0.0"
+dependencies = [
+ "klaw",
+ "mir2rs",
 ]
 
 [[package]]

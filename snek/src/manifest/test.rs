@@ -76,6 +76,24 @@ fn a_package_is_tested_where_its_file_says() {
     );
 }
 
+fn foreign(image: &str, source: &str) -> String {
+    alloc::format!(
+        "[foreign]\nimage = \"{image}\"\nsources = [\"{source}\"]\naxioms = \"a.axioms\"\nstack = 1"
+    )
+}
+
+#[test]
+fn a_program_names_its_foreign_code() {
+    let manifest = of(&[("a", &foreign("b/image.sh", "c")), ("b", "")]).unwrap();
+    let it = manifest.foreign("a").unwrap();
+    assert_eq!(
+        (&*it.image, &*it.axioms, it.stack),
+        ("b/image.sh", "a.axioms", 1)
+    );
+    assert_eq!(it.sources, ["c"]);
+    assert!(manifest.foreign("b").is_none());
+}
+
 #[test]
 fn a_mistake_is_refused_and_named() {
     let unknown = ours().folder("wires").unwrap_err().to_string();
@@ -119,6 +137,18 @@ fn a_mistake_is_refused_and_named() {
             &[("a", "[rs]\nexports = []\nstand-ins = { a = \"x\" }")],
             Error::NoStandIn("a".to_owned(), "a".to_owned()),
         ),
+        (
+            &[("a", &*foreign("image.sh", "../x"))],
+            Error::BadPath("a".to_owned(), "../x".to_owned()),
+        ),
+        (
+            &[("a", &*foreign("/image.sh", "x"))],
+            Error::BadPath("a".to_owned(), "/image.sh".to_owned()),
+        ),
+        (
+            &[("a", &*[&*foreign("image.sh", "x"), rs].join("\n"))],
+            Error::ForeignRs("a".to_owned()),
+        ),
     ] {
         assert_eq!(of(entries).unwrap_err(), expected);
     }
@@ -133,6 +163,9 @@ fn an_unknown_key_is_refused() {
         "[rs]\nexport = []\nexports = []",
         "[rs]\nexports = []\nstand_ins = {}",
         "[rs]\nexports = []\ntargets = [\"wasm64\"]",
+        "[foreign]\nimage = \"a\"\naxioms = \"b\"\nstack = 1",
+        "[foreign]\nimage = \"a\"\nsources = []\naxioms = \"b\"\nstack = -1",
+        "[foreign]\nimage = \"a\"\nsources = []\naxioms = \"b\"\nstack = 1\naxiom = []",
     ] {
         assert!(toml::from_str::<Entry>(text).is_err(), "{text}");
     }

@@ -1,0 +1,322 @@
+//! The timeouts of a connection, its keep-alives and its round-trip time.
+//!
+//! A reliable transport has no acknowledgements that show a live peer, so the idle deadline follows records. One that
+//! arrives always restarts it. One that we send does so at most once for each that arrived (RFC 9000 section 10.1): our own
+//! keep-alives would otherwise put off the deadline that they test.
+
+use kio::clock::Instant;
+use std::collections::VecDeque;
+use std::time::Duration;
+
+/// The most probes to remember without an answer.
+const MAX_OUTSTANDING: usize = 64;
+
+/// The shortest idle timeout, whatever the peer asks for, so that it can't set how often we probe.
+const MIN_IDLE_TIMEOUT: Duration = Duration::from_secs(1);
+
+const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How much earlier than its interval a connection probes, in parts of 65,536 and at most an eighth. After a stall that many
+/// connections share, their probes then don't go out together.
+#[derive(Copy, Clone)]
+pub struct Jitter {
+    share: u64,
+    ghost fits: { share ≤ 8192 },
+}
+
+impl Jitter {
+    /// Any number does, if it is random.
+    pub fn new(random: u64) -> Jitter {
+        Jitter { share: random % 8193 }
+    }
+
+    /// When to probe a peer that wasn't heard for this long.
+    fn probe_after(self, interval: Duration) -> Duration {
+        let nanos = u64::try_from(interval.as_nanos()).unwrap_or(u64::MAX);
+        Duration::from_nanos(nanos - nanos / 65536 * self.share)
+    }
+}
+
+/// What to do now.
+#[derive(Copy, Clone)]
+pub struct Due {
+    pub handshake: bool,
+    pub idle: bool,
+    pub ping: bool,
+    /// The peer was just found stale.
+    pub stale: bool,
+}
+
+#[derive(Drop)]
+pub struct Timer {
+    /// When to give up on the peer's parameters.
+    handshake: Option<Instant>,
+    /// What both agreed on, once the peer's parameters are there.
+    idle: Option<Duration>,
+    /// Our own timeout, which decides when a peer is stale.
+    local_idle: Option<Duration>,
+    jitter: Jitter,
+    rtt_interval: Option<Duration>,
+    /// Whether the peer answers QX_PING.
+    probing: bool,
+    ping_interval: Option<Duration>,
+    stale: bool,
+
+    last_recv: Instant,
+    /// The record we sent that last restarted the idle deadline.
+    send_reset: Instant,
+    /// Whether the next one we send may.
+    send_credit: bool,
+    last_ping: Instant,
+    /// Since when the idle timeout waits for a transport that takes nothing.
+    deferred: Option<Instant>,
+    backpressured: bool,
+
+    /// The probes with no answer yet, oldest first, and when each was sent.
+    outstanding: VecDeque<(u64, Instant)>,
+    /// In nanoseconds.
+    rtt: Option<u64>,
+}
+
+impl Timer {
+    pub fn new(handshake: Option<Duration>, ping_interval: Option<Duration>, jitter: Jitter, now: Instant) -> Timer {
+        Timer {
+            handshake: after(now, handshake),
+            idle: None,
+            local_idle: None,
+            jitter,
+            rtt_interval: None,
+            probing: false,
+            ping_interval,
+            stale: false,
+            last_recv: now,
+            send_reset: now,
+            send_credit: true,
+            last_ping: now,
+            deferred: None,
+            backpressured: false,
+            outstanding: VecDeque::new(),
+            rtt: None,
+        }
+    }
+
+    /// Whether the peer was silent for twice the interval that our own settings give.
+    pub fn is_stale(&self) -> bool {
+        self.stale
+    }
+
+    pub fn set_ping_interval(&mut self, interval: Duration) {
+        self.ping_interval = Some(interval);
+    }
+
+    pub fn set_backpressured(&mut self, backpressured: bool) {
+        self.backpressured = backpressured;
+    }
+
+    /// The peer's parameters arrived. `idle` is what both agreed on, and `local_idle` what we asked for.
+    pub fn established(
+        &mut self,
+        idle: Option<Duration>,
+        local_idle: Option<Duration>,
+        rtt_interval: Option<Duration>,
+        probing: bool,
+        now: Instant,
+    ) {
+        self.handshake = None;
+        self.idle = floored(idle);
+        self.local_idle = floored(local_idle);
+        self.rtt_interval = match rtt_interval {
+            Some(every) => Some(self.jitter.probe_after(every)),
+            None => None,
+        };
+        self.probing = probing;
+        self.last_recv = now;
+        self.send_reset = now;
+        self.send_credit = true;
+        self.last_ping = now;
+    }
+
+    /// A record arrived. Says whether the peer was stale until now.
+    pub fn on_recv(&mut self, now: Instant) -> bool {
+        self.last_recv = now;
+        self.send_credit = true;
+        self.deferred = None;
+        let stale = self.stale;
+        self.stale = false;
+        stale
+    }
+
+    pub fn on_send(&mut self, now: Instant) {
+        if self.send_credit {
+            self.send_reset = now;
+            self.send_credit = false;
+        }
+    }
+
+    fn idle_at(&self) -> Option<Instant> {
+        let mut since = later(self.last_recv, self.send_reset);
+        if let Some(deferred) = self.deferred {
+            since = later(since, deferred);
+        }
+        after(since, self.idle)
+    }
+
+    /// How long a silent peer waits for a probe. The peer's timeout can only shorten it.
+    fn probe_interval(&self) -> Option<Duration> {
+        let stale = self.stale_interval()?;
+        let wanted = ping_interval(self.ping_interval, self.idle);
+        Some(if stale < wanted { stale } else { wanted })
+    }
+
+    /// The same from our own timeout alone. After twice as long, the peer is stale.
+    fn stale_interval(&self) -> Option<Duration> {
+        if self.probing && (self.idle.is_some() || self.ping_interval.is_some()) {
+            Some(ping_interval(self.ping_interval, self.local_idle))
+        } else {
+            None
+        }
+    }
+
+    fn stale_at(&self) -> Option<Instant> {
+        if self.stale {
+            return None;
+        }
+        let interval = self.stale_interval()?;
+        Some(self.last_recv.saturating_add(interval.saturating_mul(2)))
+    }
+
+    fn probe_at(&self) -> Option<Instant> {
+        let interval = self.probe_interval()?;
+        Some(later(self.last_recv, self.last_ping).saturating_add(self.jitter.probe_after(interval)))
+    }
+
+    /// When [`Self::poll`] next has something to do.
+    pub fn next(&self) -> Option<Instant> {
+        let rtt = after(self.last_ping, self.rtt_interval);
+        sooner(sooner(sooner(sooner(self.handshake, self.idle_at()), self.probe_at()), rtt), self.stale_at())
+    }
+
+    /// Acts on each deadline that has passed.
+    pub fn poll(&mut self, now: Instant) -> Due {
+        let mut due = Due { handshake: passed(self.handshake, now), idle: false, ping: false, stale: false };
+        if passed(self.probe_at(), now) || passed(after(self.last_ping, self.rtt_interval), now) {
+            // A ping can't pass a transport that takes nothing, and shouldn't pile up behind it.
+            due.ping = !self.backpressured;
+            self.last_ping = now;
+        }
+        if passed(self.stale_at(), now) {
+            self.stale = true;
+            due.stale = true;
+        }
+        if passed(self.idle_at(), now) {
+            // Wait just once, as a peer can also die with our buffers full.
+            if self.backpressured && self.deferred.is_none() {
+                self.deferred = Some(now);
+            } else {
+                due.idle = true;
+            }
+        }
+        due
+    }
+
+    /// Remembers a probe that goes out.
+    pub fn ping_sent(&mut self, number: u64, now: Instant) {
+        if self.outstanding.len() >= MAX_OUTSTANDING {
+            self.outstanding.pop_front();
+        }
+        self.outstanding.push_back((number, now));
+    }
+
+    /// The peer answered a probe, and with it all before. The newest of them gives the time.
+    pub fn pong(&mut self, number: u64, now: Instant) {
+        let mut newest = None;
+        'answered: while let Some((sent, at)) = self.outstanding.front() {
+            if *sent > number {
+                break;
+            }
+            newest = Some(*at);
+            self.outstanding.pop_front();
+        }
+        let Some(at) = newest else { return };
+        let sample = now.to_nanos().saturating_sub(at.to_nanos());
+        // As RFC 6298 smooths it.
+        self.rtt = Some(match self.rtt {
+            Some(rtt) => ((rtt as u128 * 7 + sample as u128) / 8) as u64,
+            None => sample,
+        });
+    }
+
+    pub fn rtt(&self) -> Option<Duration> {
+        match self.rtt {
+            Some(nanos) => Some(Duration::from_nanos(nanos)),
+            None => None,
+        }
+    }
+}
+
+fn later(a: Instant, b: Instant) -> Instant {
+    if a < b { b } else { a }
+}
+
+fn passed(at: Option<Instant>, now: Instant) -> bool {
+    match at {
+        Some(at) => at <= now,
+        None => false,
+    }
+}
+
+fn after(since: Instant, wait: Option<Duration>) -> Option<Instant> {
+    match wait {
+        Some(wait) => Some(since.saturating_add(wait)),
+        None => None,
+    }
+}
+
+/// The first of two instants, if there is any.
+pub fn sooner(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
+    match (a, b) {
+        (Some(x), Some(y)) => if y < x { b } else { a },
+        (Some(_), None) => a,
+        (None, _) => b,
+    }
+}
+
+fn floored(idle: Option<Duration>) -> Option<Duration> {
+    match idle {
+        Some(idle) => Some(if idle < MIN_IDLE_TIMEOUT { MIN_IDLE_TIMEOUT } else { idle }),
+        None => None,
+    }
+}
+
+/// How often to probe a silent peer: as configured if that is shorter than the idle timeout, and else 3/10 of it.
+fn ping_interval(configured: Option<Duration>, idle: Option<Duration>) -> Duration {
+    if let Some(interval) = configured {
+        let fits = match idle {
+            Some(idle) => interval < idle,
+            None => true,
+        };
+        if fits {
+            return interval;
+        }
+    }
+    let idle = match idle {
+        Some(idle) => idle,
+        None => DEFAULT_IDLE_TIMEOUT,
+    };
+    match idle.saturating_mul(3).checked_div(10) {
+        Some(derived) if !derived.is_zero() => derived,
+        _ => Duration::from_nanos(1),
+    }
+}
+
+/// The idle timeout in milliseconds that two peers agree on: the smaller, where 0 is none.
+pub fn negotiate_idle(ours: u64, theirs: u64) -> Option<Duration> {
+    let millis = if ours == 0 {
+        theirs
+    } else if theirs == 0 || ours < theirs {
+        ours
+    } else {
+        theirs
+    };
+    if millis == 0 { None } else { Some(Duration::from_millis(millis)) }
+}

@@ -10,7 +10,6 @@ Our H.264 kernels do four blocks at once and keep up with `kodecs-h264`, no kern
 - **Slower than a loop:** find the cause of each of the three in [issue 71](https://github.com/kixel-ai/rattle2/issues/71): `forward_port` on AVX2 and on `simd128`, and `varints_port[100]` on NEON. For AVX2, first try to return the result in one piece, so that no wide load waits for two narrow stores. Fix what `mir2rs` writes, not one kernel. Where a loop stays faster, use the loop and say so.
 - **Mixed varints:** load 2, 4 or 8 bytes at once in `kuic_base`'s decoder where that many are left, and use it in [`wire_simd`](/rattle/wire_simd). Its contracts don't change. Measure `kuic_base`'s other callers too.
 - Report instructions and time on x86-64, ARM64 and `wasm32`, since two of these regressions run fewer instructions but take longer. Take times on a quiet host, and give the range.
-- Plant a swapped lane and a load past the end, and see each refused or found by the tests.
 
 ## Closes
 

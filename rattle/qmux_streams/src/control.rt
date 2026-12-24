@@ -1,0 +1,174 @@
+//! Writes the frames of all streams.
+
+use crate::streams::Streams;
+use kuic_base::varint::VarInt;
+use kuic_fields::{Dir, StreamId};
+use kuic_frame::kind::{self, put};
+use kuic_frame::{Datagram, ResetStream, StopSending};
+use qmux_half::Chunk;
+use qmux_order::Next;
+
+/// The most bytes of a few frames, without the bytes of a stream.
+const RESET_SIZE: usize = 33;
+const STOP_SIZE: usize = 17;
+const LIMIT_SIZE: usize = 9;
+const STREAM_LIMIT_SIZE: usize = 17;
+const STREAM_SIZE: usize = 25;
+
+/// No datagram is as long.
+const DATAGRAM_LIMIT: usize = 1 << 20;
+
+/// What a record has that counts as acknowledged once the transport takes it.
+#[derive(Drop)]
+pub struct Sent {
+    pub data: Vec<(u64, Chunk)>,
+    /// Each stream that was reset, and up to where it is still delivered.
+    pub resets: Vec<(u64, u64)>,
+    pub stops: Vec<u64>,
+}
+
+impl Sent {
+    pub fn new() -> Sent {
+        Sent { data: Vec::new(), resets: Vec::new(), stops: Vec::new() }
+    }
+}
+
+/// A number for a frame. None is higher than fits.
+fn clip(value: u64) -> VarInt {
+    VarInt::from_u64(value).unwrap_or(VarInt::MAX)
+}
+
+fn stream(id: u64) -> StreamId {
+    StreamId(clip(id))
+}
+
+impl Streams {
+    /// Writes what is due, up to `budget` bytes in all with those that `out` has. With `fair`, streams that tie take turns.
+    pub fn write_frames(&mut self, out: &mut Vec<u8>, budget: usize, fair: bool) -> Sent {
+        let mut sent = Sent::new();
+        self.write_resets(out, budget, &mut sent);
+        self.write_stops(out, budget, &mut sent);
+        self.write_max_data(out, budget);
+        self.write_stream_limits(out, budget);
+        self.write_max_streams(out, budget, Dir::Bi, kind::MAX_STREAMS_BIDI);
+        self.write_max_streams(out, budget, Dir::Uni, kind::MAX_STREAMS_UNI);
+        self.write_streams_blocked(out, budget, Dir::Bi, kind::STREAMS_BLOCKED_BIDI);
+        self.write_streams_blocked(out, budget, Dir::Uni, kind::STREAMS_BLOCKED_UNI);
+        self.write_blocked(out, budget);
+        // Last, as a frame without a length takes the rest of the record.
+        self.write_data(out, budget, fair, &mut sent);
+        sent
+    }
+
+    fn write_resets(&mut self, out: &mut Vec<u8>, budget: usize, sent: &mut Sent) {
+        'resets: while out.len().saturating_add(RESET_SIZE) < budget {
+            let Some((id, _)) = self.owed.resets.pop_first() else { return };
+            let Some(slot) = self.outbound.book.get(id) else { continue };
+            let Some(reset) = slot.sending.reset() else { continue };
+            // Any peer takes a plain reset, which is one that delivers nothing.
+            let some = self.outbound.takes_reset_at() && reset.reliable > 0;
+            let frame = ResetStream {
+                id: stream(id),
+                error_code: reset.code,
+                final_offset: clip(slot.out.written()),
+                reliable_size: if some { Some(clip(reset.reliable)) } else { None },
+            };
+            frame.write(out);
+            sent.resets.push((id, reset.reliable));
+        }
+    }
+
+    fn write_stops(&mut self, out: &mut Vec<u8>, budget: usize, sent: &mut Sent) {
+        'stops: while out.len().saturating_add(STOP_SIZE) < budget {
+            let Some((id, code)) = self.owed.stops.pop() else { return };
+            StopSending { id: stream(id), error_code: code }.write(out);
+            sent.stops.push(id);
+        }
+    }
+
+    fn write_max_data(&mut self, out: &mut Vec<u8>, budget: usize) {
+        if self.owed.max_data && out.len().saturating_add(LIMIT_SIZE) < budget {
+            self.owed.max_data = false;
+            put(out, kind::MAX_DATA, &self.inbound.book.send_max());
+        }
+    }
+
+    fn write_stream_limits(&mut self, out: &mut Vec<u8>, budget: usize) {
+        'limits: while out.len().saturating_add(STREAM_LIMIT_SIZE) < budget {
+            let Some(id) = self.owed.max_stream_data.pop_first() else { return };
+            let Some(limit) = self.inbound.send_raise(id) else { continue };
+            put(out, kind::MAX_STREAM_DATA, &(stream(id), clip(limit)));
+        }
+    }
+
+    fn write_max_streams(&mut self, out: &mut Vec<u8>, budget: usize, dir: Dir, ty: u64)
+        requires ty { ty < 2 ^ 62 }
+    {
+        if out.len().saturating_add(LIMIT_SIZE) >= budget {
+            return;
+        }
+        if let Some(limit) = self.ids.way_mut(dir).send_raise() {
+            put(out, ty, &clip(limit));
+        }
+    }
+
+    fn write_streams_blocked(&mut self, out: &mut Vec<u8>, budget: usize, dir: Dir, ty: u64)
+        requires ty { ty < 2 ^ 62 }
+    {
+        let way = self.ids.way_mut(dir);
+        if way.is_blocked() && out.len().saturating_add(LIMIT_SIZE) < budget {
+            put(out, ty, &clip(way.send_blocked()));
+        }
+    }
+
+    fn write_blocked(&mut self, out: &mut Vec<u8>, budget: usize) {
+        if self.owed.data_blocked && out.len().saturating_add(LIMIT_SIZE) < budget {
+            self.owed.data_blocked = false;
+            if let Some(limit) = self.outbound.blocked_limit() {
+                put(out, kind::DATA_BLOCKED, &clip(limit));
+            }
+        }
+        'blocked: while out.len().saturating_add(STREAM_LIMIT_SIZE) < budget {
+            let Some(id) = self.owed.stream_data_blocked.pop_first() else { return };
+            let Some(limit) = self.outbound.stream_blocked_limit(id) else { continue };
+            put(out, kind::STREAM_DATA_BLOCKED, &(stream(id), clip(limit)));
+        }
+    }
+
+    /// Writes the bytes of streams, and datagrams, in the order that is planned for them.
+    fn write_data(&mut self, out: &mut Vec<u8>, budget: usize, fair: bool, sent: &mut Sent) {
+        'frames: while out.len().saturating_add(STREAM_SIZE) < budget {
+            let before = out.len();
+            match self.outbound.order.pop() {
+                None => return,
+                Some(Next::Datagram(group, frame)) => {
+                    // It can't be split, so it leads the next record.
+                    if out.len().saturating_add(frame) > budget {
+                        return;
+                    }
+                    let Some(bytes) = self.outbound.order.take_datagram(group) else { return };
+                    if bytes.len() < DATAGRAM_LIMIT {
+                        Datagram { bytes: &bytes }.write(out);
+                    }
+                }
+                Some(Next::Stream(id)) => self.write_stream(id, out, budget, fair, sent),
+            }
+            // Never, as each frame has bytes.
+            if out.len() <= before {
+                return;
+            }
+        }
+    }
+
+    /// Writes a frame of the stream that goes next.
+    fn write_stream(&mut self, key: u64, out: &mut Vec<u8>, budget: usize, fair: bool, sent: &mut Sent) {
+        let id = stream(key);
+        let before = out.len();
+        let space = budget.saturating_sub(before).saturating_sub(1 + id.0.size());
+        let Some(chunk) = self.outbound.book.send(id, space, out) else { return };
+        let Some((outgoing, sending)) = self.outbound.book.parts(key) else { return };
+        let requeue = if sending.is_pending(outgoing) { Some(sending.priority) } else { None };
+        self.outbound.order.sent(key, &mut sending.slot, out.len().saturating_sub(before), requeue, fair);
+        sent.data.push((key, chunk));
+    }
+}

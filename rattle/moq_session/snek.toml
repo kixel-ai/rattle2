@@ -1,0 +1,60 @@
+deps = [
+  "moq_coding",
+  "moq_lite",
+  "track_parts",
+  "moq_track",
+  "session_parts",
+  "session_tracks",
+]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# What safe Rust can call.
+exports = [
+  "moq_session::edge::impl-Endpoint::abort",
+  "moq_session::edge::impl-Endpoint::accept",
+  "moq_session::edge::impl-Endpoint::advance",
+  "moq_session::edge::impl-Endpoint::begin",
+  "moq_session::edge::impl-Endpoint::bytes",
+  "moq_session::edge::impl-Endpoint::chunk",
+  "moq_session::edge::impl-Endpoint::close_reader",
+  "moq_session::edge::impl-Endpoint::close_track",
+  "moq_session::edge::impl-Endpoint::due",
+  "moq_session::edge::impl-Endpoint::fin",
+  "moq_session::edge::impl-Endpoint::finish",
+  "moq_session::edge::impl-Endpoint::finish_track",
+  "moq_session::edge::impl-Endpoint::held",
+  "moq_session::edge::impl-Endpoint::is_quiet",
+  "moq_session::edge::impl-Endpoint::new",
+  "moq_session::edge::impl-Endpoint::next",
+  "moq_session::edge::impl-Endpoint::open_reader",
+  "moq_session::edge::impl-Endpoint::open_track",
+  "moq_session::edge::impl-Endpoint::poll",
+  "moq_session::edge::impl-Endpoint::pop_woken",
+  "moq_session::edge::impl-Endpoint::publish",
+  "moq_session::edge::impl-Endpoint::recv",
+  "moq_session::edge::impl-Endpoint::reset",
+  "moq_session::edge::impl-Endpoint::stopped",
+  "moq_session::edge::impl-Endpoint::subscribe",
+  "moq_session::edge::impl-Endpoint::unpublish",
+  "moq_session::edge::impl-Endpoint::unsubscribe",
+  "moq_session::edge::impl-Endpoint::update",
+  "moq_session::edge::impl-Endpoint::with_limits",
+  "moq_session::edge::impl-Endpoint::write",
+  "moq_session::edge::impl-Endpoint::wrote",
+  "moq_session::edge::impl-Stream::serial",
+  "moq_session::cases::pair_cases",
+  "moq_session::cases::peer_cases",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = [
+  "moq_session::cases::pair_cases",
+  "moq_session::cases::peer_cases",
+]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/wire"
+name = "session"
+pairs = [["delivery[*/port]", "delivery[*/moq]"]]

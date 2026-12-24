@@ -15,7 +15,7 @@ What is committed for each crate has all that a binding needs: the MIR of the fu
 **Answers**
 
 - The interpreter's answers are for whole scripts today, one hash or text for each input. Also record the single calls of each script, one a line: the function, its arguments and its result. Every language then replays the same file, and a failure names the call.
-- Cover each export of these seven crates, `boundary`, `spike`, `comb`, `h264_transform` and `wire_simd` at least once, and fail if one has no call. [`mir2js`](/quest/m14/mir2js-core-spike.md) and [`mir2llvm`](/quest/m15/mir2llvm-spike.md) translate the last three, whose scripts aren't in the MIR. `varint`'s answers are single calls already.
+- Cover each export of these seven crates, `boundary`, `spike`, `comb`, `h264_transform` and `wire_simd` at least once, and fail if one has no call. [`mir2js`](/quest/m14/mir2js-core-spike.md) and [`mir2llvm`](/quest/m17/mir2llvm-spike.md) translate the last three, whose scripts aren't in the MIR. `varint`'s answers are single calls already.
 
 **`total`**
 
@@ -24,7 +24,13 @@ What is committed for each crate has all that a binding needs: the MIR of the fu
 - [`interface.rs`](/mir2rs/src/interface.rs) reads the line, and still refuses one that it doesn't know.
 - Test it on [`boundary`](/rattle/boundary) with a function of each kind: total by itself, by its crate, only under a condition, and `#[partial]`.
 
-**Planted bugs:** a `mirtext` that also prints `total` for `total_if`, a recorded call with a wrong result, and an export that no call covers. See each fail.
+**Type aliases ([#115](https://github.com/kixel-ai/rattle2/issues/115))**
+
+- Have `mirtext interface` print the resolved type behind a `pub type` alias (or if kept refused, have [`surface.rs`](/mir2rs/src/surface.rs) report that it is a type alias rather than claiming it isn't a public type). Test both on [`boundary`](/rattle/boundary).
+
+## Closes
+
+- [mir2rs: export a function whose signature names a type alias](https://github.com/kixel-ai/rattle2/issues/115)
 
 ## Hosts
 

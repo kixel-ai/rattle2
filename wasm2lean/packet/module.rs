@@ -6,12 +6,33 @@
 ///
 /// The bytes and the place for the numbers have to be there.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn header(at: *const u8, count: usize, grease: u32, out: *mut [u64; 11]) -> u32 {
+pub unsafe extern "C" fn header(
+    at: *const u8,
+    count: usize,
+    grease: u32,
+    out: *mut [u64; 11],
+) -> u32 {
     // SAFETY: the caller has put this many bytes there.
-    let Some(it) = leaf::header(unsafe { std::slice::from_raw_parts(at, count) }, grease != 0) else { return 0 };
+    let Some(it) = leaf::header(
+        unsafe { std::slice::from_raw_parts(at, count) },
+        grease != 0,
+    ) else {
+        return 0;
+    };
     let cids = [it.dst_at, it.dst_len, it.src_at, it.src_len];
-    let numbers =
-        [it.kind, it.bits, it.version, cids[0], cids[1], cids[2], cids[3], it.token_at, it.token_len, it.len, it.read];
+    let numbers = [
+        it.kind,
+        it.bits,
+        it.version,
+        cids[0],
+        cids[1],
+        cids[2],
+        cids[3],
+        it.token_at,
+        it.token_len,
+        it.len,
+        it.read,
+    ];
     // SAFETY: the caller has room for them there.
     unsafe { out.write_unaligned(numbers) };
     1

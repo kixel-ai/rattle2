@@ -1,0 +1,8 @@
+//! One track of moq-net's front, `model/front.rs`: which source's copy it is read from, and why it may have none.
+//!
+//! [`track::Track`] is one step at a time, and sees the front only as an [`track::Around`]. The crate `moq_front` has the rest.
+
+#![total]
+
+pub mod command;
+pub mod track;

@@ -4,17 +4,21 @@
 use crate::repo::Repo;
 use anyhow::{Context, Result, anyhow, ensure};
 use clap::{Args, ValueEnum};
-use snek_ffi::Library;
 use snek_ffi::lock::Lock;
+use snek_ffi::{Files, Library};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Language {
-    /// The C ABI, which each other language's needs and writes too
+    /// The C ABI and its header
     C,
-    /// C++23 over it
+    /// C++23 over the C ABI, with that
     Cpp,
+    /// Go over the C ABI, with that, through cgo
+    Go,
+    /// A CPython extension, which calls the Rust directly
+    Python,
 }
 
 #[derive(Args)]
@@ -48,14 +52,32 @@ pub fn run(task: Task) -> Result<()> {
         task.lock,
         task.breaking,
     )?;
-    let mut files = snek_ffi::files(&library).map_err(|it| anyhow!(it))?;
     for lang in task.lang {
-        files.extend(match lang {
-            Language::C => Vec::new(),
-            Language::Cpp => snek_ffi::cpp::files(&library).map_err(|it| anyhow!(it))?,
-        });
+        match lang {
+            Language::C => write(&out, snek_ffi::files(&library))?,
+            Language::Cpp => {
+                write(&out, snek_ffi::files(&library))?;
+                write(&out, snek_ffi::cpp::files(&library))?;
+            }
+            Language::Go => {
+                write(&out, snek_ffi::files(&library))?;
+                write(&out, snek_ffi::go::files(&library))?;
+            }
+            Language::Python => {
+                let paths = snek_ffi::python::Paths {
+                    runtime: repo.root.join("snek-python").display().to_string(),
+                    crates: repo.root.join("generated").display().to_string(),
+                };
+                let files = snek_ffi::python::files(&library, &paths);
+                write(&out.join("python"), files)?;
+            }
+        }
     }
-    for (path, text) in files {
+    Ok(())
+}
+
+fn write(out: &Path, files: Result<Files, String>) -> Result<()> {
+    for (path, text) in files.map_err(|it| anyhow!(it))? {
         let path = out.join(path);
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;

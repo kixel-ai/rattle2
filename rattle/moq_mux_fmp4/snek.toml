@@ -1,10 +1,13 @@
 deps = [
   "moq_mux_core",
   "mux_carry",
+  "mux_catalog",
   "mux_cut",
   "mux_init",
   "mux_order",
   "mux_scale",
+  "mux_sets",
+  "mux_size",
   "mux_timing",
   "mux_write",
   "rangemap",
@@ -21,6 +24,14 @@ exports = [
   "moq_mux_fmp4::cases::init",
   "moq_mux_fmp4::cases::pass",
   "moq_mux_fmp4::cases::stream",
+  "moq_mux_fmp4::cases::catalog",
+  "moq_mux_fmp4::codec_cases::muxer",
+  "moq_mux_fmp4::codec_cases::sets",
+  "moq_mux_fmp4::codec_cases::sizes",
+  "moq_mux_fmp4::codecs::declared",
+  "moq_mux_fmp4::codecs::impl-Units::new",
+  "moq_mux_fmp4::codecs::impl-Units::record",
+  "moq_mux_fmp4::codecs::impl-Units::take",
   "moq_mux_fmp4::writer::impl-Export::finish",
   "moq_mux_fmp4::writer::impl-Export::new",
   "moq_mux_fmp4::writer::impl-Export::push",
@@ -37,6 +48,10 @@ exports = [
   "moq_mux_fmp4::init_cases",
   "moq_mux_fmp4::pass_cases",
   "moq_mux_fmp4::stream_cases",
+  "moq_mux_fmp4::catalog_cases",
+  "moq_mux_fmp4::sets_cases",
+  "moq_mux_fmp4::sizes_cases",
+  "moq_mux_fmp4::muxer_cases",
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.
@@ -48,6 +63,10 @@ interpreted = [
   "moq_mux_fmp4::init_cases",
   "moq_mux_fmp4::pass_cases",
   "moq_mux_fmp4::stream_cases",
+  "moq_mux_fmp4::catalog_cases",
+  "moq_mux_fmp4::sets_cases",
+  "moq_mux_fmp4::sizes_cases",
+  "moq_mux_fmp4::muxer_cases",
 ]
 
 # What `snek rs bench` compares it with.

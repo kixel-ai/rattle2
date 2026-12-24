@@ -16,6 +16,8 @@ pub enum Reason {
     Expired,
     /// The request could not be read.
     Malformed,
+    /// The credential or address has as many sessions as it may, so a later attempt may be admitted.
+    Limit,
     /// Anything else, a reason this reader does not know included.
     #[default]
     Refused,
@@ -28,6 +30,7 @@ impl fmt::Display for Reason {
             Reason::Forbidden => "forbidden",
             Reason::Expired => "expired",
             Reason::Malformed => "malformed",
+            Reason::Limit => "limit",
         })
     }
 }
@@ -38,7 +41,7 @@ impl Reason {
         match self {
             Reason::Forbidden => lease::Reason::Forbidden,
             Reason::Expired => lease::Reason::Expired,
-            Reason::Malformed | Reason::Refused => lease::Reason::Refused,
+            Reason::Malformed | Reason::Limit | Reason::Refused => lease::Reason::Refused,
         }
     }
 }

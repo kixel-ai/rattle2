@@ -1,0 +1,531 @@
+//! A whole export behind plain types: its catalog changes, its subscriptions are queues here, and `poll` says what is written.
+//! `cases.rt` calls this by names that moq-mux has too in `parity/mux`.
+
+use crate::codecs;
+use crate::heads::{self, Rendition};
+use crate::writer::{frame, piece, refusal, time, Given, Piece, PASSES};
+use mux_catalog::entry::{self, Origin};
+use mux_catalog::rendition;
+use mux_catalog::tracks::{self, Act, Event, Refusal, Stage, Step, Tracks};
+use mux_order::order::INIT_SHARE;
+use mux_size::track::{Sample, Track};
+use mux_timing::timing::nanos;
+use std::collections::VecDeque;
+use std::slot::{self, Slot};
+
+/// A rendition of the catalog.
+#[derive(Clone, Drop)]
+pub struct Listed {
+    pub name: Vec<u8>,
+    /// Which track it names.
+    pub place: u64,
+    pub config: Rendition,
+}
+
+/// What a track has.
+#[derive(Drop)]
+pub enum Mark {
+    /// A frame as its track has it, and its group. What its catalog left out is read from it.
+    Frame(Given, u64),
+    /// Something that isn't a frame of its own.
+    Read,
+    End((u64, u64)),
+    Close,
+    Finish,
+    Fail,
+}
+
+/// Added to the number of an error in a frame of a video. See `codecs.rt`.
+const UNREADABLE: u8 = 80;
+
+#[derive(Drop)]
+pub enum Next {
+    Init(Vec<u8>),
+    Fragment(Piece),
+    Wait,
+    Done,
+}
+
+/// Where a subscription is in its track: in a group after so many frames, or behind it.
+#[derive(Clone, Copy, Drop)]
+pub enum Cursor {
+    Start,
+    Within(u64, u64),
+    After(u64),
+}
+
+/// What a track is now.
+#[derive(Drop)]
+pub struct State {
+    pub name: Vec<u8>,
+    pub number: u32,
+    /// 0 to 4 read, ended, failed, left and stopped. 5 left and has nothing to write.
+    pub stage: u8,
+    pub is_described: bool,
+    /// How often another subscription took over.
+    pub skips: u64,
+    /// The latest time that was read, in nanoseconds.
+    pub latest: Option<u64>,
+    pub cursor: Cursor,
+    /// An init segment of it alone.
+    pub declared: Option<Vec<u8>>,
+}
+
+/// A subscription.
+#[derive(Drop)]
+struct Source {
+    id: u64,
+    name: Vec<u8>,
+    place: u64,
+    is_opus: bool,
+    skips: u64,
+    latest: Option<u64>,
+    cursor: Cursor,
+    /// What its frames say, or `None` of audio.
+    video: Option<Track>,
+    is_derived: bool,
+}
+
+/// What a subscription made of what it has next, and what it knows since if that changed.
+#[derive(Drop)]
+enum Came {
+    Frame(Given, u64, bool, Option<entry::Learnt>),
+    /// A frame without a picture, or something else that isn't written.
+    Read(Option<entry::Learnt>),
+    End((u64, u64)),
+    Close,
+    Finish,
+    Fail,
+}
+
+/// What arrived of a track, by the name of its rendition.
+#[derive(Drop)]
+struct Queue {
+    name: Vec<u8>,
+    place: u64,
+    marks: VecDeque<Mark>,
+}
+
+/// The subscriptions, and what arrived for them.
+#[derive(Drop)]
+struct Reader {
+    /// The last catalog.
+    listed: Vec<Listed>,
+    sources: Vec<Source>,
+    queues: Vec<Queue>,
+}
+
+/// The export. It is full for as long as it's open, and gives back its subscriptions when it goes.
+pub struct Broadcast {
+    slot: Slot<Tracks>,
+    is_open: bool,
+    ghost full: { is_open ≡ true → specs.IsFull slot },
+    catalogs: Vec<Vec<Listed>>,
+    is_ended: bool,
+    /// No catalog is taken any more.
+    is_over: bool,
+    reader: Reader,
+    now: u64,
+}
+
+impl Drop for Broadcast {
+    fn drop(&mut self) {
+        if self.is_open {
+            self.is_open = false;
+            let mut acts = self.slot.take().close();
+            'acts: while let Some(act) = acts.pop() {
+                let _ = close(act);
+            }
+            acts.destroy_empty();
+        }
+    }
+}
+
+/// Takes the duty that an act has.
+fn close(act: Act) -> u64 {
+    match act {
+        Act::Open { id, name: _, origin } => match origin {
+            Origin::New => id,
+            Origin::Continued(handle) => handle.close(),
+            Origin::Resumed(handle) => handle.close(),
+        },
+        Act::Leave { id, past: _ } => id,
+        Act::Close(handle) => handle.close(),
+    }
+}
+
+fn number(error: Refusal) -> u8 {
+    match error {
+        Refusal::Order(error) => refusal(error),
+        Refusal::Declare(error) => heads::number(error),
+        Refusal::Undescribed => 60,
+        Refusal::Changed => 63,
+        Refusal::Added => 64,
+        Refusal::Failed => 65,
+        Refusal::Numbers | Refusal::TooLarge => 21,
+    }
+}
+
+/// What a subscription to a rendition knows.
+fn learnt(video: &Option<Track>, it: &Rendition) -> entry::Learnt {
+    match video {
+        Some(video) => known(video, codecs::is_derived(it)),
+        None => entry::Learnt { record: it.record.clone(), size: None, is_ready: true, is_derived: false },
+    }
+}
+
+fn known(video: &Track, is_derived: bool) -> entry::Learnt {
+    entry::Learnt { record: video.record().map(|it| it.to_vec()), size: video.size(), is_ready: video.is_ready(), is_derived }
+}
+
+fn video(it: &Rendition) -> Result<Option<Track>, u8> {
+    if it.is_video() { Ok(Some(codecs::track(it, true)?)) } else { Ok(None) }
+}
+
+/// What a subscription to this rendition knows at once. If its record can't be read, opening that fails.
+fn fresh(it: &Rendition) -> entry::Learnt {
+    learnt(&video(it).unwrap_or(None), it)
+}
+
+impl Reader {
+    fn arrive(&mut self, name: &[u8], place: u64, mark: Mark) {
+        for it in self.queues.iter_mut() {
+            if it.place == place && it.name.as_slice() == name {
+                it.marks.push_back(mark);
+                return;
+            }
+        }
+        let mut marks = VecDeque::new();
+        marks.push_back(mark);
+        self.queues.push(Queue { name: name.to_vec(), place, marks });
+    }
+
+    /// The subscription with this number, which is gone from here.
+    fn forget(&mut self, id: u64) -> Option<Source> {
+        let mut found = None;
+        for it in std::mem::replace(&mut self.sources, Vec::new()) {
+            if it.id == id { found = Some(it) } else { self.sources.push(it) }
+        }
+        found
+    }
+
+    /// Does what the export wants of its subscriptions, in order.
+    fn perform(&mut self, acts: Vec<Act>) -> Result<(), u8> {
+        let mut acts = acts;
+        acts.reverse();
+        let mut is_open = Ok(());
+        'acts: while let Some(act) = acts.pop() {
+            match act {
+                Act::Open { id, name, origin } => {
+                    let (old, is_moved) = match origin {
+                        Origin::New => (None, false),
+                        Origin::Continued(handle) => (self.forget(handle.close()), true),
+                        Origin::Resumed(handle) => (self.forget(handle.close()), false),
+                    };
+                    is_open = is_open.and(self.open(id, name, old, is_moved));
+                }
+                Act::Leave { id, past } => self.leave(id, past),
+                Act::Close(handle) => {
+                    self.forget(handle.close());
+                }
+            }
+        }
+        acts.destroy_empty();
+        is_open
+    }
+
+    /// A subscription reads no more. It goes on behind this group, if it's in that.
+    fn leave(&mut self, id: u64, past: Option<u64>) {
+        for it in self.sources.iter_mut() {
+            if it.id == id {
+                if let (Some(past), Cursor::Within(group, _)) = (past, it.cursor) {
+                    if past == group {
+                        it.cursor = Cursor::After(group);
+                    }
+                }
+            }
+        }
+    }
+
+    fn open(&mut self, id: u64, name: Vec<u8>, old: Option<Source>, is_moved: bool) -> Result<(), u8> {
+        for it in self.listed.iter() {
+            if it.name == name {
+                let mut source = Source {
+                    id,
+                    name,
+                    place: it.place,
+                    is_opus: it.config.codec == 5,
+                    skips: 0,
+                    latest: None,
+                    cursor: Cursor::Start,
+                    video: video(&it.config)?,
+                    is_derived: codecs::is_derived(&it.config),
+                };
+                if let Some(old) = old {
+                    source.latest = old.latest;
+                    if is_moved {
+                        source.skips = old.skips.saturating_add(1);
+                    }
+                    if old.place == it.place {
+                        source.cursor = old.cursor;
+                    }
+                }
+                self.sources.push(source);
+                return Ok(());
+            }
+        }
+        Ok(())
+    }
+
+    /// What a subscription has next.
+    fn read(&mut self, id: u64) -> Result<Option<Came>, u8> {
+        for source in self.sources.iter_mut() {
+            if source.id == id {
+                for queue in self.queues.iter_mut() {
+                    if queue.place == source.place && queue.name == source.name {
+                        let Some(mark) = queue.marks.pop_front() else { return Ok(None) };
+                        return Ok(Some(source.take(mark)?));
+                    }
+                }
+            }
+        }
+        Ok(None)
+    }
+}
+
+impl Broadcast {
+    /// `share` is how much each track reads before the init segment is written, if not the usual.
+    pub fn new(cap: Option<u64>, share: Option<u64>, takes_late: bool) -> Broadcast {
+        let [slot] = slot::from_array([Tracks::new(cap, share.unwrap_or(INIT_SHARE), takes_late)]);
+        Broadcast {
+            slot,
+            is_open: true,
+            catalogs: Vec::new(),
+            is_ended: false,
+            is_over: false,
+            reader: Reader { listed: Vec::new(), sources: Vec::new(), queues: Vec::new() },
+            now: 0,
+        }
+    }
+
+    /// The next catalog, the videos first.
+    pub fn update(&mut self, list: Vec<Listed>) {
+        self.catalogs.push(list);
+    }
+
+    /// No other catalog comes.
+    pub fn end(&mut self) {
+        self.is_ended = true;
+    }
+
+    pub fn stop(&mut self) {
+        if self.is_open {
+            let mut acts = Vec::new();
+            self.is_over = true;
+            self.slot.get_mut().stop(&mut acts);
+            // It only drops subscriptions.
+            let _ = self.reader.perform(acts);
+        }
+    }
+
+    /// Time passes, in nanoseconds.
+    pub fn wait(&mut self, nanos: u64) {
+        self.now = self.now.saturating_add(nanos);
+    }
+
+    /// What a track has next, by the name of its rendition.
+    pub fn arrive(&mut self, name: &[u8], place: u64, mark: Mark) {
+        self.reader.arrive(name, place, mark);
+    }
+
+    fn came(&mut self) -> Vec<Vec<Listed>> {
+        std::mem::replace(&mut self.catalogs, Vec::new())
+    }
+
+    /// Takes the catalogs that came.
+    fn follow(&mut self) -> Result<(), u8> {
+        for list in self.came() {
+            if !self.is_over {
+                self.take(list)?;
+            }
+        }
+        if self.is_ended && self.is_open && !self.is_over {
+            self.is_over = true;
+            self.slot.get_mut().end();
+        }
+        Ok(())
+    }
+
+    fn take(&mut self, list: Vec<Listed>) -> Result<(), u8> {
+        if !self.is_open {
+            return Ok(());
+        }
+        let mut all = Vec::new();
+        for it in list.iter() {
+            all.push(tracks::Listed { name: it.name.clone(), place: it.place, config: it.config.clone(), fresh: fresh(&it.config) });
+        }
+        self.reader.listed = list;
+        let mut acts = Vec::new();
+        let done = self.slot.get_mut().update(all, &mut acts);
+        let is_open = self.reader.perform(acts);
+        done.map_err(number)?;
+        is_open
+    }
+
+    /// Gives a track what its subscription has next, if it wants that. False if there is nothing.
+    fn feed(&mut self, at: usize) -> Result<bool, u8> {
+        if !self.is_open {
+            return Ok(false);
+        }
+        let tracks = self.slot.get_mut();
+        let Some(id) = tracks.wants(at) else { return Ok(false) };
+        let Some(came) = self.reader.read(id)? else { return Ok(false) };
+        match came {
+            Came::Frame(it, group, is_opus, learnt) => {
+                tracks.push(at, Event::Frame { frame: frame(&it, is_opus)?, bytes: &it.bytes, group, learnt })
+            }
+            Came::Read(learnt) => tracks.push(at, Event::Read(learnt)),
+            Came::End(end) => tracks.push(at, Event::End(time(end)?)),
+            Came::Close => tracks.push(at, Event::Close),
+            Came::Finish => tracks.push(at, Event::Finish),
+            Came::Fail => tracks.push(at, Event::Fail),
+        }.map_err(number)?;
+        Ok(true)
+    }
+
+    /// Starts a pass. Gives how many tracks there are.
+    fn begin(&mut self) -> Result<usize, u8> {
+        if !self.is_open {
+            return Ok(0);
+        }
+        let tracks = self.slot.get_mut();
+        tracks.begin().map_err(number)?;
+        Ok(tracks.len())
+    }
+
+    fn step(&mut self) -> Result<Step, u8> {
+        if !self.is_open {
+            return Ok(Step::Done);
+        }
+        let mut acts = Vec::new();
+        let step = self.slot.get_mut().next(self.now, &mut acts);
+        let is_open = self.reader.perform(acts);
+        let step = step.map_err(number)?;
+        is_open?;
+        Ok(step)
+    }
+
+    pub fn poll(&mut self) -> Result<Next, u8> {
+        for _ in 0..PASSES {
+            self.follow()?;
+            for at in 0..self.begin()? {
+                'reads: for _ in 0..PASSES {
+                    if !self.feed(at)? {
+                        break 'reads;
+                    }
+                }
+            }
+            match self.step()? {
+                Step::Again => {}
+                Step::Init(bytes) => return Ok(Next::Init(bytes)),
+                Step::Fragment(_, cut) => return Ok(Next::Fragment(piece(cut))),
+                Step::Wait => return Ok(Next::Wait),
+                Step::Done => return Ok(Next::Done),
+            }
+        }
+        Err(62)
+    }
+
+    /// What each track is now, in no order.
+    pub fn states(&self) -> Vec<State> {
+        let mut all = Vec::new();
+        if !self.is_open {
+            return all;
+        }
+        let tracks = self.slot.get();
+        for at in 0..tracks.len() {
+            let Some(it) = tracks.look(at) else { break };
+            let mut state = State {
+                name: it.name.to_vec(),
+                number: it.number,
+                stage: match it.stage {
+                    Stage::Reading => 0,
+                    Stage::Ended => 1,
+                    Stage::Failed => 2,
+                    Stage::Leaving => 3,
+                    Stage::Stopped => 4,
+                    Stage::Aside => 5,
+                },
+                is_described: it.is_described,
+                skips: 0,
+                latest: None,
+                cursor: Cursor::Start,
+                declared: match it.declared {
+                    Some(declared) => {
+                        let mut one = Vec::new();
+                        one.push(declared.clone());
+                        rendition::segment(one)
+                    }
+                    None => None,
+                },
+            };
+            for source in self.reader.sources.iter() {
+                if Some(source.id) == it.id {
+                    state.skips = if it.stage == Stage::Leaving || it.stage == Stage::Aside { 0 } else { source.skips };
+                    state.latest = source.latest;
+                    state.cursor = source.cursor;
+                }
+            }
+            all.push(state);
+        }
+        all
+    }
+}
+
+impl Source {
+    /// Notes that it read another frame or end of this group.
+    fn pass(&mut self, group: u64) {
+        let taken = match self.cursor {
+            Cursor::Within(own, taken) if own == group => taken,
+            _ => 0,
+        };
+        self.cursor = Cursor::Within(group, taken.saturating_add(1));
+    }
+
+    fn take(&mut self, mark: Mark) -> Result<Came, u8> {
+        Ok(match mark {
+            Mark::Frame(it, group) => {
+                self.pass(group);
+                let mut it = it;
+                let mut news = None;
+                if let Some(video) = &mut self.video {
+                    let taken = video.take(it.bytes.as_slice(), it.is_keyframe).map_err(|error| UNREADABLE + codecs::number(error))?;
+                    if taken.is_news {
+                        news = Some(known(video, self.is_derived));
+                    }
+                    it.is_keyframe = taken.is_keyframe;
+                    match taken.sample {
+                        Sample::Same => {}
+                        Sample::New(sample) => it.bytes = sample,
+                        Sample::Absorbed => return Ok(Came::Read(news)),
+                    }
+                }
+                if let Ok(at) = time(it.at) {
+                    let at = u64::try_from(nanos(at)).unwrap_or(u64::MAX);
+                    self.latest = Some(at.max(self.latest.unwrap_or(0)));
+                }
+                Came::Frame(it, group, self.is_opus, news)
+            }
+            Mark::Read => Came::Read(None),
+            Mark::End(end) => Came::End(end),
+            Mark::Close => {
+                if let Cursor::Within(group, _) = self.cursor {
+                    self.cursor = Cursor::After(group);
+                }
+                Came::Close
+            }
+            Mark::Finish => Came::Finish,
+            Mark::Fail => Came::Fail,
+        })
+    }
+}

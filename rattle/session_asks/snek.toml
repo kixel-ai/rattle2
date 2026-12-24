@@ -1,0 +1,13 @@
+deps = [
+  "kixel_net",
+  "moq_coding",
+  "moq_lite",
+  "kixel_route",
+  "kixel_relay",
+  "kixel_node",
+  "moq_net",
+  "session_parts",
+]
+
+[oracle.files."moq.wire"]
+"rs/moq-net/src/lite/subscriber/routed.rs" = "08f4dd5ff75fd65de0fd46ce45048043475a571f"

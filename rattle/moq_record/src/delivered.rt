@@ -206,8 +206,8 @@ impl Delivered {
         Some(run.start.max(key)..run.end)
     }
 
-    /// Takes back each unjudged key that `judged` holds now, so that it is owed again.
-    pub fn reopen(&mut self, judged: &Cover) {
+    /// Takes back each unjudged key that `judged` holds now, so that it is owed again, and gives the runs that it took.
+    pub fn reopen(&mut self, judged: &Cover) -> Vec<Range<u64>> {
         let mut held = Vec::new();
         for run in self.unjudged.iter() {
             for part in within(&run, judged) {
@@ -217,6 +217,7 @@ impl Delivered {
         for run in held.iter() {
             self.remove(run);
         }
+        held
     }
 
     /// Counts every key below `floor` as handed out for good, whatever range is added later.

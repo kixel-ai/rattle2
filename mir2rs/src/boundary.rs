@@ -2,6 +2,7 @@
 
 use crate::api;
 use crate::emit::{Dispatch, Emitter, Purpose, number, short};
+use crate::fold;
 use crate::interface::{Form, Impl, Interface, Shape, Signature, Variant, Written, refuse_alias};
 use crate::surface::{Callback, Kind, Part, Surface, Traits, Value};
 use crate::types::{Id, Type};
@@ -189,7 +190,12 @@ impl Emitter<'_, '_> {
             }
         }
         let name = self.function(path, &[])?;
-        let call = format!("mir::{name}({})", values.join(", "));
+        let values = values.join(", ");
+        // Rust's closures aren't compiled for another set, so MIR that calls one stays with the build's own.
+        let call = match has_callback {
+            true => format!("mir::{name}({values})"),
+            false => fold::call(&name, &values),
+        };
         let value = match before.is_empty() {
             true => self.outgoing(&result, own_result, &call)?,
             false => format!(

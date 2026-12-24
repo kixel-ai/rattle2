@@ -23,9 +23,9 @@ fn a_crate_passes_only_with_a_test_that_ran() {
         counts: counts.map(|it| (it.0.to_owned(), it.1)).into(),
         failed: names(&["bad"]),
     };
-    let all = names(&["a", "none", "bad", "gone", "rattle2-spike"]);
+    let all = names(&["a", "none", "bad", "gone"]);
     let (passed, problems) = judge(&all, &ended, false);
-    assert_eq!(passed, ["a", "rattle2-spike"]);
+    assert_eq!(passed, ["a"]);
     assert_eq!(
         problems,
         ["gone has no test that ran", "none has no test that ran"]

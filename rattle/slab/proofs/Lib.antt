@@ -3,11 +3,14 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Arenas
 pub mod Caches
+pub mod Counts
 pub mod Groups
 pub mod Lending
+pub mod Readers
 pub mod Steps
 pub mod Stores
 pub mod Totals
+pub mod Zeroed
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.slab.crate.proofs.Stores use wide

@@ -238,6 +238,133 @@ fn nothing_but_whole_proofs_makes_a_claim_proven() {
 }
 
 #[test]
+fn a_library_needs_each_step_of_its_own_and_no_foreign_one() {
+    let libraries = plan(&[library("a"), library("b")], &PROVE);
+    let mut world = World::default();
+    let session = world.run(&libraries, Policy::Reuse, 3, &mut Random(1));
+    let aim = libraries.aims().last().unwrap();
+    assert!(settle(&session, aim).is_good());
+    for name in ["b.bodies", "b.contracts", "b.theorem", "b.typing"] {
+        let mut lacking = aim.clone();
+        let is_other = |id: &StepId| libraries.step(*id).unwrap().name() != name;
+        lacking.needs.retain(is_other);
+        assert_eq!(lacking.needs.len() + 1, aim.needs.len());
+        assert!(!settle(&session, &lacking).is_good(), "{name}");
+    }
+
+    // The shims of a crate read no more than its proof does.
+    let calling = plan(&calling(), &declared(|_| {}));
+    let session = world.run(&calling, Policy::Reuse, 3, &mut Random(1));
+    let mut lying = calling.aims().last().unwrap().clone();
+    let is_own = |id: &StepId| calling.step(*id).unwrap().crate_name == "a";
+    lying.needs.retain(is_own);
+    let foreign = Vec::new();
+    let axioms = None;
+    lying.claim = Claim::Conditional { foreign, axioms };
+    assert!(settle(&session, &lying).is_good());
+    lying.claim = Claim::Proven { mir: None };
+    assert!(!settle(&session, &lying).is_good());
+    let is_shims = |id: &StepId| calling.step(*id).unwrap().kind == Kind::Shims;
+    lying.needs.retain(|id| !is_shims(id));
+    assert!(settle(&session, &lying).is_good());
+}
+
+#[test]
+fn what_a_step_runs_says_whether_it_is_a_proof() {
+    let (libraries, program) = ([library("a"), library("b")], [library("a"), program("c")]);
+    let joined = Mode::Joined {
+        image: file("image"),
+        axioms: Some(["a".to_owned()].into()),
+    };
+    let o3 = Mode::Prove {
+        executable: Some(Level::O3),
+    };
+    let mut theorem = None;
+    for (crates, mode) in [
+        (&libraries, &PROVE),
+        (&program, &o3),
+        (&libraries, &Mode::Tests),
+        (&program, &joined),
+        (&libraries, &trial(&["f"])),
+    ] {
+        for (_, step) in plan(crates, mode).steps() {
+            let takes_axioms = step.command.iter().any(|it| it == "--axiom");
+            assert_eq!(
+                is_proof(step, true),
+                step.kind.proof().is_some(),
+                "{step:?}"
+            );
+            assert_eq!(
+                is_proof(step, false),
+                step.kind.proof().is_some() && !takes_axioms,
+                "{step:?}"
+            );
+            // Under the name of a theorem, a trial is still none.
+            if step.kind == Kind::Trial {
+                let kind = Kind::Theorem;
+                let named = Step {
+                    kind,
+                    ..step.clone()
+                };
+                assert!(!is_proof(&named, true));
+            }
+            if step.kind == Kind::Theorem {
+                theorem = Some(step.clone());
+            }
+        }
+    }
+    let theorem = theorem.unwrap();
+    for word in [
+        "--trial",
+        "--no-callees",
+        "--only",
+        "--unproved",
+        "--new",
+        "-",
+    ] {
+        let mut other = theorem.clone();
+        other.command.push(word.to_owned());
+        assert!(!is_proof(&other, true), "{word}");
+    }
+    let mut other = theorem.clone();
+    other.command[0] = "bash".to_owned();
+    assert!(!is_proof(&other, true));
+}
+
+#[test]
+fn no_step_of_a_proof_starts_from_what_an_earlier_run_left() {
+    for (crates, mode) in [
+        (&[library("a"), program("c")], &PROVE),
+        (&calling(), &declared(|_| {})),
+    ] {
+        let whole = plan(crates, mode);
+        for id in &whole.aims().last().unwrap().needs {
+            let mut step = whole.step(*id).unwrap().clone();
+            step.kept = Some("/proofs/cache".to_owned());
+            let other = whole.replaced(*id, step);
+            let mut world = World::default();
+            let session = world.run(&other, Policy::Reuse, 3, &mut Random(1));
+            let standing = settle(&session, other.aims().last().unwrap());
+            assert!(!standing.is_good(), "{standing:?}");
+        }
+    }
+}
+
+#[test]
+fn a_claim_names_a_file_of_its_own_steps() {
+    let plan = plan(&[library("a"), program("c")], &PROVE);
+    let mut world = World::default();
+    let session = world.run(&plan, Policy::Reuse, 3, &mut Random(1));
+    let [below, program] = plan.aims() else {
+        panic!()
+    };
+    let mut lying = below.clone();
+    assert!(settle(&session, &lying).is_good());
+    lying.claim = program.claim.clone();
+    assert!(!settle(&session, &lying).is_good());
+}
+
+#[test]
 fn a_failed_theorem_below_a_finished_crate_leaves_it_unproven() {
     let plan = plan(&[library("a"), library("b"), program("c")], &PROVE);
     for failing in ["a.theorem", "a.typing"] {

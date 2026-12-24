@@ -1,0 +1,68 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.front_track.crate.needs use
+    track-impl-Track-attached-returns-clause-sound-goal, track-impl-Track-attached-returns-in-Finished-clause-sound-goal,
+    track-impl-Track-come_back-returns-clause-sound-goal, track-impl-Track-deserted-returns-clause-sound-goal,
+    track-impl-Track-detour_ended-returns-clause-sound-goal,
+    track-impl-Track-ended-returns-then-not-has_delivered-clause-sound-goal,
+    track-impl-Track-ended-returns-then-strands-clause-sound-goal,
+    track-impl-Track-refuse-returns-then-not-is_final-clause-sound-goal, track-impl-Track-reselected-returns-clause-sound-goal
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.front_track.specs.Track use Sound
+from RattleGenerated.Prelude use None, inl, inr
+
+pub ruleset default_tactic = (auto)
+
+-- Each rule by itself, as all of them are too much for one search.
+pub track-impl-Track-reselected-returns-clause-sound {𝓁} : track-impl-Track-reselected-returns-clause-sound-goal {𝓁}
+track-impl-Track-reselected-returns-clause-sound known sane =
+  elim known.if-eq.branch [
+      inl way ↦ elim way.after-if-is_lost.branch [
+          inl lost ↦ rw known.end-self (known.dispatch.ensures.sound ((grind auto , grind auto , grind auto , grind auto , grind auto , grind auto) , grind auto))
+        | inr other ↦
+          let again : Sound known.args.around.now other.borrow-ask_again-else-is_lost.new =
+                other.ask_again.ensures.sound ((grind auto , grind auto , grind auto , grind auto , grind auto , grind auto) , grind auto) (grind auto) (grind auto) in
+          rw known.end-self (known.dispatch.ensures.sound ((grind auto , grind auto , grind auto , grind auto , grind auto , grind auto) , grind auto)) ]
+    | inr way ↦ rw known.end-self (known.dispatch.ensures.sound ((grind auto , grind auto , grind auto , grind auto , grind auto , grind auto) , grind auto)) ]
+
+pub track-impl-Track-attached-returns-in-Finished-clause-sound {𝓁} : track-impl-Track-attached-returns-in-Finished-clause-sound-goal {𝓁}
+track-impl-Track-attached-returns-in-Finished-clause-sound known before serving is sane new =
+  let left = known.drain.ensures.sound serving.source None ((grind auto , grind auto , grind auto , grind auto , grind auto , grind auto) , grind auto) in (((grind auto , grind auto , grind auto , grind auto , grind auto , grind auto) , grind auto) , grind auto)
+
+pub track-impl-Track-attached-returns-clause-sound {𝓁} : track-impl-Track-attached-returns-clause-sound-goal {𝓁}
+track-impl-Track-attached-returns-clause-sound known before serving is sane new =
+  let left = known.drain.ensures.sound serving.source None ((grind auto , grind auto , grind auto , grind auto , grind auto , grind auto) , grind auto) in
+  known.dispatch.ensures.sound ((grind auto , grind auto , grind auto , grind auto , grind auto , grind auto) , grind auto)
+
+pub track-impl-Track-refuse-returns-then-not-is_final-clause-sound {𝓁} : track-impl-Track-refuse-returns-then-not-is_final-clause-sound-goal {𝓁}
+track-impl-Track-refuse-returns-then-not-is_final-clause-sound known sane straight way =
+  elim known.if-is_serving-then-not-is_final.branch [
+      inl serves ↦ rw known.end-self (rw serves.self-is (serves.strand.ensures.sound ((grind auto , grind auto , grind auto , grind auto , grind auto , grind auto) , grind auto) (grind auto) (grind auto) (grind auto)))
+    | inr other ↦ (((grind auto , grind auto , grind auto , grind auto , grind auto , grind auto) , grind auto) , grind auto) ]
+
+pub track-impl-Track-ended-returns-then-not-has_delivered-clause-sound {𝓁} : track-impl-Track-ended-returns-then-not-has_delivered-clause-sound-goal {𝓁}
+track-impl-Track-ended-returns-then-not-has_delivered-clause-sound known sound =
+  rw known.end-self (known.refuse.ensures.sound (grind auto , grind auto , grind auto , grind auto , grind auto , grind auto) (grind auto) (inr (grind auto)))
+
+pub track-impl-Track-ended-returns-then-strands-clause-sound {𝓁} : track-impl-Track-ended-returns-then-strands-clause-sound-goal {𝓁}
+track-impl-Track-ended-returns-then-strands-clause-sound known sound =
+  elim known.if-is_serving-then-strands.branch [
+      inl serves ↦ rw known.end-self (rw serves.self-is (serves.strand.ensures.sound ((grind auto , grind auto , grind auto , grind auto , grind auto , grind auto) , grind auto) (grind auto) (grind auto) (grind auto)))
+    | inr other ↦ rw known.end-self (rw other.self-is (other.dispatch.ensures.sound ((grind auto , grind auto , grind auto , grind auto , grind auto , grind auto) , grind auto))) ]
+
+pub track-impl-Track-come_back-returns-clause-sound {𝓁} : track-impl-Track-come_back-returns-clause-sound-goal {𝓁}
+track-impl-Track-come_back-returns-clause-sound known sane apart =
+  rw known.end-self (known.dispatch.ensures.sound ((grind auto , grind auto , grind auto , grind auto , grind auto , grind auto) , grind auto))
+
+pub track-impl-Track-detour_ended-returns-clause-sound {𝓁} : track-impl-Track-detour_ended-returns-clause-sound-goal {𝓁}
+track-impl-Track-detour_ended-returns-clause-sound known sane =
+  elim known.after-if-has_delivered.branch [
+      inl way ↦ rw way.end-self (way.dispatch.ensures.sound ((grind auto , grind auto , grind auto , grind auto , grind auto , grind auto) , grind auto))
+    | inr way ↦ elim way.after-if-has_delivered-else-has_delivered.branch [
+          inl over ↦ (((grind auto , grind auto , grind auto , grind auto , grind auto , grind auto) , grind auto) , grind auto)
+        | inr back ↦ back.come_back.ensures.sound ((grind auto , grind auto , grind auto , grind auto , grind auto , grind auto) , grind auto) (grind auto) ] ]
+
+pub track-impl-Track-deserted-returns-clause-sound {𝓁} : track-impl-Track-deserted-returns-clause-sound-goal {𝓁}
+track-impl-Track-deserted-returns-clause-sound known sound same =
+  known.dispatch.ensures.sound ((grind auto , grind auto , grind auto , grind auto , grind auto , grind auto) , grind auto)

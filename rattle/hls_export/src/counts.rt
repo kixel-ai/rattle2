@@ -1,0 +1,104 @@
+//! The discontinuities of a broadcast's playlists, by their names.
+
+use std::collections::BTreeMap;
+
+/// A name that some rendition has, or had until `forget`.
+#[derive(Clone, Copy, Drop)]
+struct Named {
+    /// How many more discontinuities its playlist had than the publisher had restarts.
+    more: u64,
+    /// How many renditions have it: the catalog's, and others that a recording still reads.
+    renditions: u64,
+}
+
+/// How many discontinuities the playlist of each name had, so that another rendition of that name goes on from there.
+///
+/// A rendition counts its own. This is for one that starts while the last one of its name is gone from the catalog.
+#[derive(Drop)]
+pub struct Counts {
+    /// How often another run of the publisher started, from where a new name starts.
+    restarts: u64,
+    names: BTreeMap<Vec<u8>, Named>,
+    /// Names that lost their last rendition since `forget`.
+    gone: Vec<Vec<u8>>,
+    ghost gone_names: { (name : _) → (held : _) → specs.held_in names name ≡ Some held → held.renditions ≡ 0 → specs.Has name gone },
+}
+
+impl Counts {
+    pub fn new() -> Counts
+        ensures { (name : _) → specs.count_of result name ≡ 0 }
+    {
+        Counts { restarts: 0, names: BTreeMap::new(), gone: Vec::new() }
+    }
+
+    /// Another run of the publisher starts, which is one more discontinuity for each name.
+    pub fn restart(&mut self)
+        ensures {
+            (name : _) → (specs.count_of self.new name ≡ specs.raised (specs.count_of self.old name))
+                × (specs.Lives self.old name → specs.Lives self.new name)
+        }
+    {
+        self.restarts = self.restarts.saturating_add(1);
+    }
+
+    /// Another rendition has this name. Gives the discontinuities that it goes on from.
+    pub fn join(&mut self, name: Vec<u8>) -> u64
+        ensures { (result ≡ specs.count_of self.old name) × specs.Lives self.new name }
+        ensures stays {
+            (other : _) → (specs.count_of self.new other ≡ specs.count_of self.old other)
+                × (specs.Lives self.old other → specs.Lives self.new other)
+        }
+    {
+        let mut held = match self.names.get(name.as_slice()) {
+            Some(held) => *held,
+            None => Named { more: 0, renditions: 0 },
+        };
+        held.renditions = held.renditions.saturating_add(1);
+        self.names.insert(name, held);
+        self.restarts.saturating_add(held.more)
+    }
+
+    /// A rendition of this name has had this many discontinuities by now.
+    pub fn reach(&mut self, name: &[u8], count: u64)
+        ensures { specs.Lives self.old name.now → count ≤ specs.count_of self.new name.now }
+        ensures stays {
+            (other : _) → (specs.count_of self.old other ≤ specs.count_of self.new other)
+                × (specs.Lives self.old other → specs.Lives self.new other)
+        }
+    {
+        if let Some(held) = self.names.get_mut(name) {
+            held.more = held.more.max(count.saturating_sub(self.restarts));
+        }
+    }
+
+    /// One rendition less has this name, once nothing reads that one anymore.
+    pub fn leave(&mut self, name: &[u8])
+        ensures {
+            (other : _) → (specs.count_of self.new other ≡ specs.count_of self.old other)
+                × (other ≢ name.now → specs.Lives self.old other → specs.Lives self.new other)
+        }
+    {
+        if let Some(held) = self.names.get_mut(name) {
+            held.renditions = held.renditions.saturating_sub(1);
+            if held.renditions == 0 {
+                self.gone.push(name.to_vec());
+            }
+        }
+    }
+
+    /// Forgets each name that no rendition has, so that a publisher can't fill memory with names. `leave` doesn't, since most
+    /// often a name is back before any other joins.
+    pub fn forget(&mut self)
+        ensures {
+            (name : _) → specs.Lives self.old name
+                → (specs.count_of self.new name ≡ specs.count_of self.old name) × specs.Lives self.new name
+        }
+        ensures all { (name : _) → (held : _) → specs.named self.new name ≡ Some held → 0 < held.renditions }
+    {
+        'gone: while let Some(name) = self.gone.pop() {
+            if let Some(held) = self.names.get(name.as_slice()) && held.renditions == 0 {
+                self.names.remove(name.as_slice());
+            }
+        }
+    }
+}

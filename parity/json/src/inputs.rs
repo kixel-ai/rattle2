@@ -254,3 +254,159 @@ pub fn script(plain: bool, random: &mut Random) -> Value {
     }
     json!([most, random.random_bool(0.9), steps])
 }
+
+/// Integers that an index can't be, or that only some take for one.
+const NO_INDEX: [&str; 12] = [
+    "-0",
+    "-0.0",
+    "1.0",
+    "1e0",
+    "1E2",
+    "-1",
+    "0.5",
+    "9007199254740992",
+    "18446744073709551615",
+    "18446744073709551616",
+    "\"1\"",
+    "null",
+];
+
+/// The same, for those that both of moq's languages refuse.
+const PLAIN_NO_INDEX: [&str; 6] = [
+    "-1",
+    "0.5",
+    "9007199254740992",
+    "18446744073709551616",
+    "\"1\"",
+    "true",
+];
+
+fn no_index(plain: bool, random: &mut Random) -> Value {
+    let text = if plain {
+        PLAIN_NO_INDEX.choose(random)
+    } else {
+        NO_INDEX.choose(random)
+    };
+    serde_json::from_str(text.expect("one")).expect("JSON")
+}
+
+/// A group of texts that a stranger may send to a reader whose window is `front..end`, and mostly one that it takes.
+fn group(front: &mut u64, end: &mut u64, kind: Kind, random: &mut Random) -> Value {
+    const LAST: u64 = (1 << 53) - 1;
+    let entry = |random: &mut Random| value(2, kind, random);
+    let offset = match random.random_range(0..20) {
+        0 => front.saturating_sub(1),
+        1 => LAST - random.random_range(0..3),
+        _ => (*front + random.random_range(0..4)).min(LAST),
+    };
+    let start = match random.random_range(0..12) {
+        0 => offset.saturating_sub(1),
+        1 => LAST - random.random_range(0..3),
+        2..5 => (offset + random.random_range(0..4)).min(LAST),
+        _ => offset,
+    };
+    let least = end.saturating_sub(start).min(5);
+    let count = if random.random_bool(0.9) {
+        least + random.random_range(0..3)
+    } else {
+        random.random_range(0..4)
+    };
+    let records: Value = (0..count).map(|_| entry(random)).collect();
+    let mut header = json!({ "offset": offset, "records": records });
+    if start != offset || random.random_bool(0.1) {
+        header["start"] = json!(start);
+    }
+    (*front, *end) = (offset, offset.max(start + count));
+    match random.random_range(0..40) {
+        0 => header["offset"] = no_index(kind.plain, random),
+        1 => header["start"] = no_index(kind.plain, random),
+        2 => header["records"] = entry(random),
+        3 => header["Offset"] = entry(random),
+        4 => {
+            let members = header.as_object_mut().expect("an object");
+            members.remove(*["offset", "records"].choose(random).expect("one"));
+        }
+        5 if !kind.plain => header["start"] = Value::Null,
+        6 if !kind.plain => {
+            header = json!([offset, header.get("start"), header["records"]]);
+            let elements = header.as_array_mut().expect("an array");
+            match random.random_range(0..6) {
+                0 => elements.push(Value::Null),
+                1 => _ = elements.pop(),
+                2 => _ = elements.remove(1),
+                _ => {}
+            }
+        }
+        7 => header = entry(random),
+        _ => {}
+    }
+    let mut texts = vec![json!(text(&header, random))];
+    for _ in 0..random.random_range(0..6) {
+        let op = match random.random_range(0..40) {
+            0 => json!({ "pop": no_index(kind.plain, random) }),
+            1 => json!({ "push": entry(random), "pop": 1 }),
+            2 => json!({ "Push": entry(random) }),
+            3 => json!(["push", entry(random)]),
+            4 => json!({ "pop": *end - *front + 1 }),
+            5 => json!("push"),
+            6 => entry(random),
+            7..20 => {
+                let count = random.random_range(0..3).min(*end - *front);
+                *front += count;
+                json!({ "pop": count })
+            }
+            _ => {
+                *end += 1;
+                json!({ "push": entry(random) })
+            }
+        };
+        texts.push(json!(text(&op, random)));
+    }
+    json!(texts)
+}
+
+/// A script of a window or of a stream, as `json/tests/steps/window.rs` describes them.
+pub fn window(plain: bool, random: &mut Random) -> Value {
+    let kind = Kind { plain, nulls: 0.05 };
+    if random.random_bool(0.1) {
+        let mut count = |most| random.random_range(0..most);
+        let (entries, texts) = (count(5), count(5));
+        let entries: Value = (0..entries).map(|_| value(3, kind, random)).collect();
+        let texts: Value = (0..texts)
+            .map(|_| json!(text(&value(3, kind, random), random)))
+            .collect();
+        return json!(["stream", entries, texts]);
+    }
+    let most = [None, None, Some(1), Some(2), Some(5)];
+    let most = most.choose(random).expect("one");
+    let mut steps = Vec::new();
+    for _ in 0..random.random_range(1..20) {
+        steps.push(match random.random_range(0..24) {
+            0 => json!(["restate"]),
+            1 => json!(["reset"]),
+            2 => json!(["lose push", value(2, kind, random)]),
+            3 => json!(["lose pop", random.random_range(0..3)]),
+            4 => json!(["pop", 9_007_199_254_740_991_u64]),
+            5..11 => json!(["pop", random.random_range(0..4)]),
+            _ => json!(["push", value(2, kind, random)]),
+        });
+    }
+    let kept: Value = (0..random.random_range(1..6))
+        .map(|_| *[0, 0, 1, 2, 5, 100].choose(random).expect("one"))
+        .collect();
+    let mut strangers = Vec::new();
+    for _ in 0..random.random_range(0..3) {
+        let (mut front, mut end) = (0, 0);
+        let groups =
+            (0..random.random_range(1..4)).map(|_| group(&mut front, &mut end, kind, random));
+        strangers.push(groups.collect::<Value>());
+    }
+    json!([
+        "window",
+        random.random_bool(0.9),
+        most,
+        steps,
+        kept,
+        strangers
+    ])
+}

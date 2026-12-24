@@ -119,6 +119,8 @@ public_fn moq_mux_core::annexb::after_start_code {
     parameter data "&[u8]"
     result "Result<Option<usize>, NalError>" "moq_mux_core::annexb::NalError"
     clause "ensures"
+    clause "ensures"
+    clause "ensures"
 }
 public_fn moq_mux_core::annexb::find_start_code {
     doc The first start code. It has 4 bytes if a zero is ahead of its `0 0 1`.
@@ -136,6 +138,9 @@ public_fn moq_mux_core::annexb::next_unit {
     parameter data "&[u8]"
     parameter is_whole "bool"
     result "Result<Option<Span>, NalError>" "moq_mux_core::annexb::Span" "moq_mux_core::annexb::NalError"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
     clause "ensures"
 }
 public_fn moq_mux_core::annexb::next_prefixed {
@@ -1254,4 +1259,5 @@ public_impl moq_mux_core "crate::fmt::Debug" for "Sei < >"
 public_impl moq_mux_core "crate::fmt::Debug" for "Frame < >"
 public_impl moq_mux_core "crate::fmt::Debug" for "Entry < >"
 crate rangemap
+crate rbsp
 crate record

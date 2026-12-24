@@ -1,0 +1,104 @@
+-- The standby table does what its contracts say.
+from RattleGenerated.Prelude use ThisTarget
+mod Standby ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+use Rattle.moq_front.crate.needs as needs
+from Rattle.moq_front.crate.proofs.Table use
+    absent, apart-push, apart-remove, apart-set, first, looks, seek-push, seek-remove, seek-set, there
+from RattleGenerated.Prelude use inl, inr
+from native.List use take-length
+
+pub standby-impl-Standbys-find-held-preserved {𝓁} : needs.standby-impl-Standbys-find-held-preserved-goal {𝓁}
+standby-impl-Standbys-find-held-preserved known =
+  grind (auto, looks known.args.self.now.held known.held.index known.args.route known.element-value.value)
+
+pub standby-impl-Standbys-find-returns-clause-none {𝓁} : needs.standby-impl-Standbys-find-returns-clause-none-goal {𝓁}
+standby-impl-Standbys-find-returns-clause-none known = grind (auto, take-length known.args.self.now.held)
+
+pub standby-impl-Standbys-source_of-returns-in_err-find {𝓁} : needs.standby-impl-Standbys-source_of-returns-in_err-find-goal {𝓁}
+standby-impl-Standbys-source_of-returns-in_err-find known = grind (auto, absent known.args.self.now.held known.args.route)
+
+pub standby-impl-Standbys-source_of-returns {𝓁} : needs.standby-impl-Standbys-source_of-returns-goal {𝓁}
+standby-impl-Standbys-source_of-returns known =
+  grind (auto, first known.args.self.now.held known.in_ok-find.field-0 known.element-value.value)
+
+pub standby-impl-Standbys-detour_of-returns-then-id-source {𝓁} : needs.standby-impl-Standbys-detour_of-returns-then-id-source-goal {𝓁}
+standby-impl-Standbys-detour_of-returns-then-id-source known =
+  grind (auto, first known.args.self.now.held known.held.index known.element-value.value)
+
+pub standby-impl-Standbys-is_asking-returns {𝓁} : needs.standby-impl-Standbys-is_asking-returns-goal {𝓁}
+standby-impl-Standbys-is_asking-returns known = elim known.match-find.branch [
+      inl way ↦
+        grind (auto, first known.args.self.now.held way.in-Some.field-0 way.element-value.value,
+            there known.args.self.now.held way.in-Some.field-0 way.element-value.value)
+    | inr way ↦ grind auto ]
+
+pub standby-impl-Standbys-take-invariant_of-self {𝓁} : needs.standby-impl-Standbys-take-invariant_of-self-goal {𝓁}
+standby-impl-Standbys-take-invariant_of-self known = record {
+  apart =
+    let old = known.element-value.value in
+    grind (auto, apart-set known.args.self.old.held known.in-Some.field-0 old (record old { uses = known.borrow-uses.new; }));
+}
+
+pub standby-impl-Standbys-take-returns-in-Some {𝓁} : needs.standby-impl-Standbys-take-returns-in-Some-goal {𝓁}
+standby-impl-Standbys-take-returns-in-Some known route =
+  let old = known.element-value.value in
+  grind (auto, seek-set known.args.self.old.held known.in-Some.field-0 old (record old { uses = known.borrow-uses.new; }),
+      first known.args.self.old.held known.in-Some.field-0 old)
+
+pub standby-impl-Standbys-take-invariant_of-self-2 {𝓁} : needs.standby-impl-Standbys-take-invariant_of-self-2-goal {𝓁}
+standby-impl-Standbys-take-invariant_of-self-2 known = record { apart = grind (auto, apart-push known.args.self.old.held); }
+
+pub standby-impl-Standbys-take-returns {𝓁} : needs.standby-impl-Standbys-take-returns-goal {𝓁}
+standby-impl-Standbys-take-returns known route = grind (auto, seek-push known.args.self.old.held)
+
+pub standby-impl-Standbys-give_back-invariant_of-self {𝓁} : needs.standby-impl-Standbys-give_back-invariant_of-self-goal {𝓁}
+standby-impl-Standbys-give_back-invariant_of-self known = record {
+  apart =
+    let old = known.element-value.value in
+    grind (auto, apart-set known.args.self.old.held known.in-Some.field-0 old known.borrow-held.new);
+}
+
+pub standby-impl-Standbys-give_back-returns {𝓁} : needs.standby-impl-Standbys-give_back-returns-goal {𝓁}
+standby-impl-Standbys-give_back-returns known route =
+  let old = known.element-value.value in
+  grind (auto, seek-set known.args.self.old.held known.in-Some.field-0 old known.borrow-held.new,
+      first known.args.self.old.held known.in-Some.field-0 old)
+
+pub standby-impl-Standbys-leave_at-invariant_of-self {𝓁} : needs.standby-impl-Standbys-leave_at-invariant_of-self-goal {𝓁}
+standby-impl-Standbys-leave_at-invariant_of-self known = record {
+  apart = grind (auto, apart-remove known.args.self.old.held known.args.index);
+}
+
+pub standby-impl-Standbys-leave_at-returns-clause-unnamed-2 {𝓁} :
+  needs.standby-impl-Standbys-leave_at-returns-clause-unnamed-2-goal {𝓁}
+standby-impl-Standbys-leave_at-returns-clause-unnamed-2 known =
+  let old = known.args.self.old.held in
+  let one = known.remove-route.result in
+  grind (auto, seek-remove old known.args.index one, first old known.args.index one)
+
+pub standby-impl-Standbys-spend-invariant_of-self {𝓁} : needs.standby-impl-Standbys-spend-invariant_of-self-goal {𝓁}
+standby-impl-Standbys-spend-invariant_of-self known = record {
+  apart =
+    let old = known.element-value.value in
+    grind (auto, apart-set known.args.self.old.held known.in_ok-index.field-0 old (record old { hold = known.borrow-replace.new; }));
+}
+
+pub standby-impl-Standbys-spend-returns {𝓁} : needs.standby-impl-Standbys-spend-returns-goal {𝓁}
+standby-impl-Standbys-spend-returns known =
+  let old = known.element-value.value in
+  grind (auto, seek-set known.args.self.old.held known.in_ok-index.field-0 old (record old { hold = known.borrow-replace.new; }),
+      first known.args.self.old.held known.in_ok-index.field-0 old)
+
+pub standby-impl-Standbys-resolve-invariant_of-self {𝓁} : needs.standby-impl-Standbys-resolve-invariant_of-self-goal {𝓁}
+standby-impl-Standbys-resolve-invariant_of-self known = record {
+  apart =
+    let old = known.element-value.value in
+    grind (auto, apart-set known.args.self.old.held known.in-Some.field-0 old (record old { hold = known.borrow-replace.new; }));
+}
+
+pub standby-impl-Standbys-resolve-returns {𝓁} : needs.standby-impl-Standbys-resolve-returns-goal {𝓁}
+standby-impl-Standbys-resolve-returns known route =
+  let old = known.element-value.value in
+  grind (auto, seek-set known.args.self.old.held known.in-Some.field-0 old (record old { hold = known.borrow-replace.new; }) )

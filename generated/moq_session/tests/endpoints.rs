@@ -2,7 +2,7 @@
 //! leaves open, and once was wrong.
 
 use moq_session::{
-    Config, Endpoint, Event, Limits, Probing, Reader, Rights, Start, Step, Stream, Track,
+    Config, Endpoint, Event, Limits, Origin, Probing, Reader, Rights, Start, Step, Stream, Track,
 };
 
 /// The code of a group that took too long.
@@ -34,7 +34,7 @@ impl Lane {
             sender,
             receiver: None,
             is_bidi,
-            is_group: !is_bidi && sender.serial() > 0,
+            is_group: !is_bidi && sender.serial() > 1,
             bytes: Vec::new(),
             is_full: false,
             fin: false,
@@ -225,7 +225,7 @@ fn endpoint() -> Endpoint {
 
 fn put(end: &mut Endpoint, track: Track, key: u64, frame: &[u8]) {
     let group = end.begin(track, key).unwrap();
-    assert_eq!(end.write(group, frame, true), Some(frame.len()));
+    assert_eq!(end.write(group, frame, 0), Some(frame.len()));
     assert!(end.finish(group));
 }
 
@@ -264,9 +264,9 @@ fn read(end: &mut Endpoint, reader: Reader) -> Vec<Read> {
         match end.poll(reader, 9) {
             Step::Wait | Step::End => return all,
             Step::Group(key) => all.push(Read::Group(key)),
-            Step::Chunk { last, .. } => {
+            Step::Chunk { left, .. } => {
                 frame.extend(end.chunk(reader).unwrap());
-                if last {
+                if left == 0 {
                     all.push(Read::Frame(std::mem::take(&mut frame)));
                 }
             }
@@ -308,14 +308,16 @@ fn a_late_first_group_isnt_skipped() {
 }
 
 #[test]
-fn a_frame_may_end_with_an_empty_chunk() {
+fn a_frame_may_have_an_empty_chunk() {
     let (mut pair, source, sink, _) = subscribed(0, Start::Oldest);
     let reader = pair.ends[1].open_reader(sink, Some(0)).unwrap();
     let group = pair.ends[0].begin(source, 0).unwrap();
-    pair.ends[0].write(group, b"one", false);
+    pair.ends[0].write(group, b"on", 1);
     pair.settle();
-    pair.ends[0].write(group, b"", true);
-    pair.ends[0].write(group, b"two", true);
+    pair.ends[0].write(group, b"", 1);
+    pair.settle();
+    pair.ends[0].write(group, b"e", 0);
+    pair.ends[0].write(group, b"two", 0);
     assert!(pair.ends[0].finish(group));
     pair.settle();
     let frames = [b"one", b"two"].map(|it| Read::Frame(it.to_vec()));
@@ -335,14 +337,13 @@ fn a_group_can_lose_a_front_that_was_sent() {
     // The engine keeps 32 MiB of a group.
     for at in 0..600 {
         let frame = vec![at as u8; SLAB];
-        assert_eq!(pair.ends[0].write(group, &frame, true), Some(SLAB));
+        assert_eq!(pair.ends[0].write(group, &frame, 0), Some(SLAB));
         pair.drive(0);
         let lane = pair.group(0);
         pair.lanes[lane].bytes.clear();
     }
-    // The size of a frame in two chunks is known once a second reader saw both, which has to go there first.
-    for (len, last) in [(SLAB, false), (1, true)] {
-        let taken = pair.ends[0].write(group, &vec![1; len], last);
+    for (len, left) in [(SLAB, 1), (1, 0)] {
+        let taken = pair.ends[0].write(group, &vec![1; len], left);
         assert_eq!(taken, Some(len));
     }
     assert!(pair.ends[0].finish(group));
@@ -409,7 +410,7 @@ fn another_max_age_holds_for_what_is_under_way() {
             pair.settle();
             pair.is_stuck = is_stuck;
             let group = pair.ends[0].begin(source, 1).unwrap();
-            assert!(pair.ends[0].write(group, &[1; 100], true).is_some());
+            assert!(pair.ends[0].write(group, &[1; 100], 0).is_some());
             pair.settle();
             put(&mut pair.ends[0], source, 2, &[2; 100]);
             pair.settle();
@@ -437,7 +438,7 @@ fn another_max_age_holds_for_what_is_under_way() {
 fn answers_wake_no_reader_of_the_application() {
     let (mut pair, source, _, stream) = subscribed(0, Start::Oldest);
     let group = pair.ends[0].begin(source, 0).unwrap();
-    pair.ends[0].write(group, b"grows", true);
+    pair.ends[0].write(group, b"grows", 0);
     pair.settle();
     for end in 5..9 {
         assert!(pair.ends[1].update(stream, 0, Some(end)));
@@ -464,7 +465,8 @@ fn a_track_survives_a_subscription_that_never_was() {
     let track = other.open_track().unwrap();
     let none = other.subscribe("a", &long, Start::Oldest, None, 0, track);
     assert!(none.is_none());
-    for (mut end, track, opens) in [(end, sink, 65), (other, track, 1)] {
+    // Two are for the SETUP and announcements.
+    for (mut end, track, opens) in [(end, sink, 66), (other, track, 2)] {
         let mut opened = 0;
         loop {
             match end.next() {
@@ -483,13 +485,11 @@ fn all_bytes(end: &mut Endpoint, stream: Stream) -> Vec<u8> {
     let mut all = Vec::new();
     loop {
         while !matches!(end.next(), Event::Idle) {}
-        let bytes = end.bytes(stream);
-        let count = bytes.len();
-        all.extend(bytes);
-        end.wrote(stream, count);
-        if count == 0 {
+        let bytes = written(end, stream);
+        if bytes.is_empty() {
             return all;
         }
+        all.extend(bytes);
     }
 }
 
@@ -501,6 +501,89 @@ fn asking(broadcast: &str, name: &str) -> Vec<u8> {
         .subscribe(broadcast, name, Start::Oldest, None, 0, sink)
         .unwrap();
     all_bytes(&mut end, stream)
+}
+
+/// The same with another range, whose start and end have a type and what that needs.
+fn asking_for(start: &[u8], end: &[u8]) -> Vec<u8> {
+    let mut wire = asking("a", "v");
+    // Neither has a type, and no extensions follow the range.
+    assert!(wire.ends_with(&[0, 0, 0]), "{wire:?}");
+    let place = wire.len() - 3;
+    wire.splice(place..place + 2, [start, end].concat());
+    wire[1] += (start.len() + end.len() - 2) as u8;
+    wire
+}
+
+/// One of the publisher's streams for a group: all that it said, and the code if it was reset then.
+type Sent = (Vec<u8>, Option<u32>);
+
+/// Writes all that a stream has.
+fn written(end: &mut Endpoint, stream: Stream) -> Vec<u8> {
+    let mut all = Vec::new();
+    loop {
+        let bytes = end.bytes(stream);
+        let count = bytes.len();
+        all.extend(bytes);
+        end.wrote(stream, count);
+        if count == 0 {
+            return all;
+        }
+    }
+}
+
+/// Has the publisher answer a SUBSCRIBE. Gives the subscription's stream, and what each group's said.
+fn serve(end: &mut Endpoint, wire: &[u8]) -> (Stream, Vec<Sent>) {
+    let asks = end.accept(true).unwrap();
+    assert_eq!(end.recv(asks, wire), wire.len());
+    (asks, sent(end))
+}
+
+fn sent(end: &mut Endpoint) -> Vec<Sent> {
+    let mut streams: Vec<(Stream, Sent)> = Vec::new();
+    loop {
+        match end.next() {
+            Event::Idle => break,
+            Event::Open {
+                stream,
+                is_bidi: false,
+                ..
+            } => streams.push((stream, Sent::default())),
+            Event::Write(stream) => {
+                let bytes = written(end, stream);
+                let it = streams
+                    .iter_mut()
+                    .find(|it| it.0.serial() == stream.serial());
+                if let Some((_, sent)) = it {
+                    sent.0.extend(bytes);
+                }
+            }
+            Event::Reset(stream, code) => {
+                let it = streams
+                    .iter_mut()
+                    .find(|it| it.0.serial() == stream.serial());
+                if let Some((_, sent)) = it {
+                    sent.1 = Some(code);
+                }
+            }
+            _ => {}
+        }
+    }
+    let is_group = |it: &Sent| it.0.first() == Some(&0);
+    streams
+        .into_iter()
+        .map(|it| it.1)
+        .filter(is_group)
+        .collect()
+}
+
+/// What a group's stream says of frames of one byte each: which group, from which frame on, and GROUP_END if that is so.
+fn slice(key: u8, first: u8, frames: &[u8], is_whole: bool) -> Sent {
+    let mut wire = vec![0, 3, 0, key, first];
+    wire.extend(frames.iter().flat_map(|it| [2, *it]));
+    if is_whole {
+        wire.extend([0, 1]);
+    }
+    (wire, None)
 }
 
 /// One of our endpoints that subscribed, and what the peer sends to it.
@@ -591,12 +674,7 @@ fn an_end_at_a_time_includes_its_group() {
         for key in [0, 10, 20] {
             put(&mut end, source, key, b"frame");
         }
-        let mut wire = asking("a", "v");
-        // The end has no type, and no extensions follow the range.
-        assert!(wire.ends_with(&[0, 0]), "{wire:?}");
-        let place = wire.len() - 2;
-        wire.splice(place..=place, [1, time]);
-        wire[1] += 1;
+        let wire = asking_for(&[0], &[1, time]);
         let stream = end.accept(true).unwrap();
         assert_eq!(end.recv(stream, &wire), wire.len());
         let mut groups = 0;
@@ -611,8 +689,177 @@ fn an_end_at_a_time_includes_its_group() {
                 }
             }
         }
-        // One stream has its SETUP.
-        assert_eq!(groups, count + 1, "{time}");
+        // One stream has its SETUP, and one its announcements.
+        assert_eq!(groups, count + 2, "{time}");
+    }
+}
+
+/// A publisher with groups 0, 1 and 2, each of three frames.
+fn three_groups() -> Endpoint {
+    let mut end = endpoint();
+    let source = end.open_track().unwrap();
+    assert!(end.publish("a", "v", source));
+    for key in 0..3 {
+        let group = end.begin(source, key).unwrap();
+        for frame in 0..3 {
+            let byte = [10 * key as u8 + frame];
+            assert_eq!(end.write(group, &byte, 0), Some(1));
+        }
+        assert!(end.finish(group));
+    }
+    end
+}
+
+/// A position is a group and a frame in it. A group that ends early doesn't say GROUP_END, as nobody knows what follows.
+#[test]
+fn a_range_starts_and_ends_within_groups() {
+    let whole = |key: u8| slice(key, 0, &[10 * key, 10 * key + 1, 10 * key + 2], true);
+    let cases: [(&[u8], &[u8], Vec<Sent>); 9] = [
+        (&[2, 0, 0], &[2, 2, 0], vec![whole(0), whole(1)]),
+        (
+            &[2, 1, 1],
+            &[0],
+            vec![slice(1, 1, &[11, 12], true), whole(2)],
+        ),
+        (
+            &[2, 0, 0],
+            &[2, 1, 2],
+            vec![whole(0), slice(1, 0, &[10, 11], false)],
+        ),
+        (&[2, 1, 1], &[2, 1, 2], vec![slice(1, 1, &[11], false)]),
+        (
+            &[2, 1, 2],
+            &[2, 2, 1],
+            vec![slice(1, 2, &[12], true), slice(2, 0, &[20], false)],
+        ),
+        // A live join that somebody placed already.
+        (&[4, 2, 1, 0], &[0], vec![slice(2, 1, &[21, 22], true)]),
+        // All of its frames are before that.
+        (&[2, 2, 3], &[0], vec![slice(2, 3, &[], true)]),
+        // Nothing is in it.
+        (&[2, 1, 2], &[2, 1, 2], vec![]),
+        (&[2, 1, 2], &[2, 1, 1], vec![]),
+    ];
+    for (start, stop, wanted) in cases {
+        let (_, found) = serve(&mut three_groups(), &asking_for(start, stop));
+        assert_eq!(found, wanted, "{start:?} {stop:?}");
+    }
+}
+
+/// A start at a time is the group that contains it, which is the newest that doesn't start after it.
+#[test]
+fn a_start_at_a_time_finds_its_group() {
+    let keys = [10, 20, 30];
+    for (time, first) in [(9, 0), (10, 0), (19, 0), (20, 1), (29, 1), (30, 2), (99, 2)] {
+        for is_early in [false, true] {
+            let mut end = endpoint();
+            let source = end.open_track().unwrap();
+            assert!(end.publish("a", "v", source));
+            let fill = |end: &mut Endpoint| {
+                for key in keys {
+                    put(end, source, key, &[key as u8]);
+                }
+            };
+            let wire = asking_for(&[1, time], &[0]);
+            let mut found = if is_early {
+                // As long as there is none, nobody knows which one it is.
+                let (_, found) = serve(&mut end, &wire);
+                assert_eq!(found, []);
+                fill(&mut end);
+                sent(&mut end)
+            } else {
+                fill(&mut end);
+                serve(&mut end, &wire).1
+            };
+            // It waits for what may still come between them.
+            for now in [5000, 10_000] {
+                end.advance(now);
+                found.extend(sent(&mut end));
+            }
+            let wanted: Vec<Sent> = keys[first..]
+                .iter()
+                .map(|key| slice(*key as u8, 0, &[*key as u8], true))
+                .collect();
+            assert_eq!(found, wanted, "{time} {is_early}");
+        }
+    }
+}
+
+/// Frames that come later are counted on from those that came.
+#[test]
+fn a_range_within_a_group_that_grows() {
+    let mut end = endpoint();
+    let source = end.open_track().unwrap();
+    assert!(end.publish("a", "v", source));
+    let group = end.begin(source, 0).unwrap();
+    end.write(group, &[0], 0);
+    let (_, found) = serve(&mut end, &asking_for(&[2, 0, 2], &[2, 0, 4]));
+    assert_eq!(found, [slice(0, 2, &[], false)]);
+    for (frame, sent) in [(1, false), (2, true), (3, true), (4, false)] {
+        end.write(group, &[frame], 0);
+        let mut said: Vec<u8> = Vec::new();
+        loop {
+            match end.next() {
+                Event::Idle => break,
+                Event::Write(stream) => said.extend(written(&mut end, stream)),
+                _ => {}
+            }
+        }
+        assert_eq!(said, if sent { vec![2, frame] } else { vec![] });
+    }
+}
+
+/// The front of a group that the cache dropped is only missed by those who want some of it.
+#[test]
+fn a_range_after_what_was_dropped() {
+    const SLAB: usize = 1 << 16;
+    // The engine keeps 32 MiB of a group, which is 512 frames less than their bookkeeping. Frame 300 is `[0x81, 0x2c]`.
+    for (first, is_there) in [([0x81, 0x2c], true), ([0x80, 0x0a], false)] {
+        let mut end = Endpoint::new(1 << 25, SLAB as u32, 1024);
+        let source = end.open_track().unwrap();
+        assert!(end.publish("a", "v", source));
+        let group = end.begin(source, 0).unwrap();
+        for at in 0..600 {
+            assert_eq!(end.write(group, &vec![at as u8; SLAB], 0), Some(SLAB));
+        }
+        assert!(end.finish(group));
+        let start = [&[2, 0][..], &first].concat();
+        let (_, found) = serve(&mut end, &asking_for(&start, &[0]));
+        let [(wire, reset)] = &found[..] else {
+            panic!("one group")
+        };
+        if is_there {
+            // The header and the frame's length, and then the frame.
+            assert_eq!(wire[..6], [0, 4, 0, 0, first[0], first[1]]);
+            assert_eq!(wire[20], 300_u16 as u8);
+            assert_eq!(*reset, None);
+        } else {
+            assert_eq!(*reset, Some(EVICTED));
+        }
+    }
+}
+
+/// Once a group went out in part, nobody knows which of its frames another range still has to get.
+#[test]
+fn a_range_within_a_group_stays() {
+    for (stop, is_sliced) in [(&[2, 1, 1][..], true), (&[2, 1, 0], false)] {
+        let mut end = three_groups();
+        let (asks, found) = serve(&mut end, &asking_for(&[0], stop));
+        assert_eq!(found.len(), 1 + usize::from(is_sliced));
+        // It removes the range, and adds one without an end.
+        let update = [9, 1, 0, 1, 128, 0, 0, 0, 0, 0];
+        assert_eq!(end.recv(asks, &update), update.len());
+        let mut reset = None;
+        loop {
+            match end.next() {
+                Event::Idle => break,
+                Event::Reset(stream, code) if stream.serial() == asks.serial() => {
+                    reset = Some(code)
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(reset.is_some(), is_sliced);
     }
 }
 
@@ -732,8 +979,8 @@ fn a_request_for_a_certain_broadcast_finds_none() {
                 }
             }
             assert_eq!(resets, vec![UNROUTABLE; usize::from(is_pinned)], "{wire:?}");
-            // One has its SETUP.
-            assert_eq!(groups, if is_pinned || at == 4 { 1 } else { 2 }, "{wire:?}");
+            // One has its SETUP, and one its announcements.
+            assert_eq!(groups, if is_pinned || at == 4 { 2 } else { 3 }, "{wire:?}");
         }
     }
 }
@@ -799,7 +1046,7 @@ fn an_update_is_answered_without_a_group() {
     let groups: Vec<_> = (0..5)
         .map(|key| {
             let group = pair.ends[0].begin(source, key).unwrap();
-            pair.ends[0].write(group, b"frame", true);
+            pair.ends[0].write(group, b"frame", 0);
             assert!(pair.ends[0].finish(group));
             pair.settle();
             group
@@ -864,13 +1111,13 @@ fn large(streams: u32) -> Endpoint {
 /// Nine tracks of 40 groups want more streams than a session has. In Miri, one does in the smallest session.
 #[test]
 fn a_full_table_loses_no_group() {
-    let (streams, count) = if cfg!(miri) { (8, 1) } else { (256, 9) };
+    let (streams, count) = if cfg!(miri) { (12, 1) } else { (256, 9) };
     let mut pair = Pair::new(large(streams), large(256));
     let all = tracks(&mut pair, 0, count);
     pair.is_stuck = true;
     pair.settle();
-    // As many as there are streams for groups.
-    assert_eq!(pair.groups(), streams as usize / 4);
+    // As many as there are streams for groups, but for the one with announcements.
+    assert_eq!(pair.groups(), streams as usize / 4 - 1);
     pair.is_stuck = false;
     for at in 0..pair.lanes.len() {
         pair.write(at);
@@ -882,7 +1129,7 @@ fn a_full_table_loses_no_group() {
 /// Groups that wait for the peer to take them don't keep out the peer's.
 #[test]
 fn both_sides_can_be_full() {
-    for (streams, count) in [(8, 1), (256, 9)] {
+    for (streams, count) in [(12, 1), (256, 9)] {
         if cfg!(miri) && count > 1 {
             continue;
         }
@@ -953,7 +1200,7 @@ fn a_current_group_that_lost_its_front_isnt_old() {
         pair.is_stuck = true;
         let group = pair.ends[0].begin(source, 1).unwrap();
         for len in [first, 5000, 5000, 5000, 5000, 5000] {
-            assert_eq!(pair.ends[0].write(group, &vec![1; len], true), Some(len));
+            assert_eq!(pair.ends[0].write(group, &vec![1; len], 0), Some(len));
             pair.settle();
         }
         let at = pair.group(1);
@@ -1086,6 +1333,7 @@ fn side(is_client: bool, streams: u32, path: Option<&str>) -> Endpoint {
         is_client,
         takes_tokens: !is_client,
         probing: Probing::None,
+        origin: Origin::new(7),
     };
     Endpoint::with_config(1 << 16, 64, 256, config, Rights::none(), path, None)
 }
@@ -1180,10 +1428,10 @@ fn an_application_hears_that_a_grant_is_over() {
 /// It waits until one ends.
 #[test]
 fn a_goaway_needs_no_free_stream() {
-    let mut pair = Pair::new(side(false, 8, None), side(true, 8, None));
-    // Two tokens have the only streams of their kind.
-    let tokens = [b"a", b"b"].map(|it| pair.ends[1].present(it).unwrap());
-    assert!(pair.ends[1].present(b"c").is_none());
+    let mut pair = Pair::new(side(false, 12, None), side(true, 12, None));
+    // Three tokens have the only streams of their kind.
+    let tokens = [b"a", b"b", b"c"].map(|it| pair.ends[1].present(it).unwrap());
+    assert!(pair.ends[1].present(b"d").is_none());
     pair.settle();
     assert!(pair.ends[1].goaway("", None));
     pair.settle();
@@ -1203,4 +1451,150 @@ fn a_path_is_quoted() {
     let mut pair = Pair::new(side(false, 64, None), client);
     pair.settle();
     assert_eq!(pair.ends[0].peer_path(), Some("/caf%C3%A9%201?a=%20"));
+}
+
+/// A pair whose subscriber's slabs are full with a frame that isn't over, once the publisher sent a group of these frames.
+fn starved(frames: &[&[u8]]) -> (Pair, Track, moq_session::Group) {
+    let mut subscriber = Endpoint::new(1 << 16, 64, 4);
+    let mut publisher = endpoint();
+    let source = publisher.open_track().unwrap();
+    assert!(publisher.publish("a", "v", source));
+    let sink = subscriber.open_track().unwrap();
+    let other = subscriber.open_track().unwrap();
+    let hog = subscriber.begin(other, 0).unwrap();
+    assert_eq!(subscriber.write(hog, &[9; 256], 1000), Some(256));
+    assert!(
+        subscriber
+            .subscribe("a", "v", Start::Oldest, None, 0, sink)
+            .is_some()
+    );
+    let group = publisher.begin(source, 0).unwrap();
+    for frame in frames {
+        assert_eq!(publisher.write(group, frame, 0), Some(frame.len()));
+    }
+    assert!(publisher.finish(group));
+    let mut pair = Pair::new(publisher, subscriber);
+    pair.settle();
+    (pair, sink, hog)
+}
+
+/// A subscriber without room leaves the bytes to the stream, whose flow control holds the publisher back, and loses none.
+#[test]
+fn a_group_waits_for_room() {
+    let frames: [&[u8]; 4] = [&[1; 100], &[], &[2; 90], &[3; 1]];
+    let (mut pair, sink, hog) = starved(&frames);
+    let at = pair.group(0);
+    let left = pair.lanes[at].bytes.len();
+    assert!(left > 190, "{left}");
+    // It has bytes of a frame that there is no room for, and an end that comes after those.
+    assert!(pair.lanes[at].fin && !pair.lanes[at].is_over);
+    let reader = pair.ends[1].open_reader(sink, Some(0)).unwrap();
+    assert_eq!(read(&mut pair.ends[1], reader), [Read::Group(0)]);
+    assert_eq!(pair.ends[1].due(), 100);
+    pair.ends[1].abort(hog);
+    // The driver is told to offer the bytes again.
+    let stream = pair.lanes[at].receiver.unwrap().serial();
+    let events: Vec<Event> = std::iter::from_fn(|| match pair.ends[1].next() {
+        Event::Idle => None,
+        event => Some(event),
+    })
+    .collect();
+    let is_read = |it: &Event| matches!(it, Event::Read(it) if it.serial() == stream);
+    assert!(events.iter().any(is_read));
+    pair.settle();
+    let mut all: Vec<Read> = frames.iter().map(|it| Read::Frame(it.to_vec())).collect();
+    all.push(Read::Finished);
+    assert_eq!(read(&mut pair.ends[1], reader), all);
+    assert!(pair.lanes[at].is_over);
+    assert_eq!(pair.lanes[at].reset, None);
+}
+
+/// It doesn't wait for good, for what it holds may be what others wait for.
+#[test]
+fn a_group_waits_for_room_only_so_long() {
+    let (mut pair, sink, _) = starved(&[&[1; 100]]);
+    let at = pair.group(0);
+    let reader = pair.ends[1].open_reader(sink, Some(0)).unwrap();
+    assert_eq!(read(&mut pair.ends[1], reader), [Read::Group(0)]);
+    for now in 1..10 {
+        pair.ends[1].advance(now * 100);
+        pair.settle();
+        assert!(!pair.lanes[at].is_over);
+    }
+    pair.ends[1].advance(1000);
+    pair.settle();
+    assert!(pair.lanes[at].is_over);
+    let stopped = |it: &(usize, Event)| matches!(it, (1, Event::Stop(_, code)) if *code == EVICTED);
+    assert!(pair.events.iter().any(stopped));
+    assert_eq!(read(&mut pair.ends[1], reader), [Read::Lost]);
+}
+
+/// A subscriber whose engine has no room for a frame without bytes, and the groups that take it all.
+fn crowded() -> (Peer, Stream, Vec<moq_session::Group>) {
+    let mut peer = Peer::new();
+    peer.answer(1);
+    let group = peer.end.accept(false).unwrap();
+    peer.send(group, &[0, 3, 0, 0, 0, 2, 7]);
+    let first = [Read::Group(0), Read::Frame(vec![7])];
+    assert_eq!(read(&mut peer.end, peer.reader), first);
+    // Tracks whose newest groups stay take all that the engine may use.
+    let mut hogs = Vec::new();
+    while let Some(track) = peer.end.open_track() {
+        let Some(group) = peer.end.begin(track, 0) else {
+            break;
+        };
+        hogs.push(group);
+    }
+    assert_eq!(peer.end.recv(group, &[1]), 1);
+    (peer, group, hogs)
+}
+
+/// A frame without bytes needs room too, and no byte is left to offer again for it. The stream's end may follow at once.
+#[test]
+fn an_empty_frame_waits_for_room() {
+    if cfg!(miri) {
+        return;
+    }
+    let (mut peer, group, hogs) = crowded();
+    peer.end.fin(group);
+    peer.drive();
+    assert_eq!(read(&mut peer.end, peer.reader), []);
+    for group in hogs {
+        peer.end.abort(group);
+    }
+    peer.drive();
+    assert_eq!(
+        read(&mut peer.end, peer.reader),
+        [Read::Frame(Vec::new()), Read::Cut]
+    );
+    assert!(peer.events.iter().any(|it| is_complete(it, peer.asked)));
+}
+
+/// Nor does it wait for good. Its group is lost once, and the session has nothing left to do for it.
+#[test]
+fn an_empty_frame_waits_for_room_only_so_long() {
+    if cfg!(miri) {
+        return;
+    }
+    for ends in [false, true] {
+        let (mut peer, group, _) = crowded();
+        if ends {
+            peer.end.fin(group);
+        }
+        let mut stops = 0;
+        for now in [0, 1000, 2000] {
+            peer.end.advance(now);
+            let events = std::iter::from_fn(|| match peer.end.next() {
+                Event::Idle => None,
+                event => Some(event),
+            });
+            let events: Vec<Event> = events.take(1000).collect();
+            assert!(events.len() < 1000, "it is busy for good");
+            let is_stop = |it: &&Event| matches!(it, Event::Stop(_, EVICTED));
+            stops += events.iter().filter(is_stop).count();
+        }
+        // Nothing is left to stop once the peer has ended the stream.
+        assert_eq!(stops, usize::from(!ends));
+        assert_eq!(read(&mut peer.end, peer.reader), [Read::Lost]);
+    }
 }

@@ -9,7 +9,7 @@ use track_ledger::ledger::{FLOATING, FREE, HELD, PINNED, PINS};
 use track_ledger::table::Id;
 
 /// What moq-net bills on a target of 64 bits, which `cached.rs` checks.
-const ENTRY: u64 = 1720;
+const ENTRY: u64 = 1712;
 const LOST: u64 = 72;
 const GAP: u64 = 160;
 const SLOT: u64 = 104;
@@ -281,7 +281,7 @@ fn close(engine: &mut Engine, it: &mut Written) -> bool {
 fn write(engine: &mut Engine, group: Id, size: u64) {
     let mut bytes = Vec::new();
     bytes.resize_with_copies((size % 65536) as usize, 0);
-    engine.write(group, bytes.as_slice(), true);
+    engine.write(group, bytes.as_slice(), 0);
 }
 
 /// A new reader of one group takes so many of its frames.

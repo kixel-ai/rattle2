@@ -1,0 +1,11 @@
+//! The readers of an AV1 sequence header, for crates above it. `main.rt` is the same as a program, which gives the MIR that `snek rs` translates.
+
+#![total]
+#![never_panics]
+
+pub mod cases;
+pub mod color;
+pub mod error;
+pub mod frame;
+pub mod obu;
+pub mod sequence;

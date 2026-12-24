@@ -1,0 +1,6 @@
+deps = ["kio", "kuic_base", "kuic_fields", "kuic_packet", "kuic_seal"]
+
+# What it is a port of.
+[oracle.files."moq.quic-recovery"]
+"rs/kuic/src/connection/mod.rs" = "16b1115993d604d773c552e9f31b2b932f8feefc"
+"rs/kuic/src/connection/packet_crypto.rs" = "00d0850d1b5da642242e71a919b5476e9be704ec"

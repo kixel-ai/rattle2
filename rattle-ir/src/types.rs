@@ -5,7 +5,7 @@ use crate::syntax::{
     Callee, Format, Function, Generics, ImplConstant, Int, Operand, Program, Rvalue, Statement,
     Term, Ty,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 /// Rattle's own heap, whose place Rust's allocator takes. A program's `global::extern-allocate` and the like call it,
@@ -93,6 +93,8 @@ pub struct Types<'p> {
     /// What `in_rattle` found.
     same: HashMap<Id, Id>,
     pub(crate) layouts: HashMap<(Id, Width), Rc<Layout>>,
+    /// The types that have no layout here.
+    pub(crate) hidden: HashSet<String>,
 }
 
 pub fn lookup(environment: &Environment, index: usize) -> Result<Id> {
@@ -116,7 +118,14 @@ impl<'p> Types<'p> {
             environments: HashMap::new(),
             same: HashMap::new(),
             layouts: HashMap::new(),
+            hidden: HashSet::new(),
         }
+    }
+
+    /// Refuses to lay out this type from now on, and so all code that reads, copies, measures or drops one. An address of one is as
+    /// any other.
+    pub fn hide(&mut self, path: &str) {
+        self.hidden.insert(path.into());
     }
 
     pub fn intern(&mut self, ty: Type) -> Id {

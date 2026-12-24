@@ -1,0 +1,124 @@
+-- Each packet that was sent leaves flight once, or is there still.
+mod Leaving where
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_sent.specs.Entries use Each, EndsBefore, find, without
+from Rattle.kuic_sent.specs.Leaving use Calls, Leaves, Takes, departed, joined, present, times
+from Rattle.kuic_sent.specs.Lemmas.Listed use absent, each_join, each_map, each_without, eq_false, eq_true, find_join, none_kept, same
+from RattleGenerated.Prelude use List, None, Option, Some, [], cond, eqb, inl, inr, refl, ◌+◌, ◌++◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub same_space : (a b : SpaceId) → (a ≡ b) ⊎ (a ≢ b)
+same_space a b = grind_qf
+
+mod _ {T : Type 0} where
+  -- ---- One call
+
+  pub find_gone : (n : ℕ) (all : List (ℕ × T)) → find n (without n all) ≡ None
+  find_gone n [] = refl
+  find_gone n (it ∷ rest) = elim (same it.0 n) [
+      inl here ↦ rw (eq_true it.0 n here) (find_gone n rest)
+      | inr other ↦ rw (eq_false it.0 n other, eq_false it.0 n other) (find_gone n rest)
+    ]
+
+  pub find_other : (n number : ℕ) (all : List (ℕ × T)) → number ≢ n → find n (without number all) ≡ find n all
+  find_other n number [] apart = refl
+  find_other n number (it ∷ rest) apart = elim (same it.0 number) [
+      inl here ↦ rw (eq_true it.0 number here, eq_false it.0 n (λ is. apart (sym here ∙ is))) (find_other n number rest apart)
+      | inr other ↦ rw (eq_false it.0 number other) (ap (λ it_. cond (eqb it.0 n) (Some it.1) it_) (find_other n number rest apart))
+    ]
+
+  pub leaves_refl : (all : List (ℕ × T)) → Leaves all all
+  unfolding Leaves
+  leaves_refl all = ([], refl)
+
+  takes_then : (one two three : List (ℕ × T)) (first second : List ℕ) → Takes one first two → Takes two second three → Takes one (first ++ second) three
+  takes_then one two three [] second is more = subst (λ all. Takes all second three) is more
+  takes_then one two three (number ∷ rest) second (there, is) more = (there, takes_then (without number one) two three rest second is more)
+
+  pub leaves_then : (one two three : List (ℕ × T)) → Leaves one two → Leaves two three → Leaves one three
+  unfolding Leaves
+  leaves_then one two three (first, is) (second, more) = (first ++ second, takes_then one two three first second is more)
+
+  -- One leaves, if it is there.
+  pub leaves_one : (number : ℕ) (all : List (ℕ × T)) → Leaves all (without number all)
+  unfolding Leaves
+  leaves_one number all = go (find number all) refl
+    where
+      go : (it : Option T) → find number all ≡ it → (out : List ℕ) × Takes all out (without number all)
+      go None none = ([], none_kept number all none)
+      go (Some it) is = ([ number ], ((λ none. absurd (grind only (none, is))), refl))
+
+  -- ---- Many calls
+
+  -- One that left isn't there, and any other is as it was.
+  takes_count : (n : ℕ) (old : List (ℕ × T)) (out : List ℕ) (new : List (ℕ × T)) → Takes old out new → times n out + present n new ≡ present n old
+  takes_count n old [] new is = omega (ap (present n) is)
+  takes_count n old (number ∷ rest) new (there, is) = elim (same number n) [
+      inl here ↦
+        let after = takes_count n (without number old) rest new is in
+        let gone : find n (without number old) ≡ None = subst (λ it. find n (without it old) ≡ None) (sym here) (find_gone n old) in
+        let was : find n old ≢ None = subst (λ it. find it old ≢ None) here there in
+        grind only (after, gone, was, here)
+      | inr other ↦
+        let after = takes_count n (without number old) rest new is in
+        let still = find_other n number old other in
+        grind only (after, still, other)
+    ]
+
+  takes_ends : (next : ℕ) (old : List (ℕ × T)) (out : List ℕ) (new : List (ℕ × T)) → Takes old out new → EndsBefore old next → EndsBefore new next
+  takes_ends next old [] new is ends = rw is ends
+  takes_ends next old (number ∷ rest) new (there, is) ends =
+      takes_ends next (without number old) rest new is (each_without {P = λ n. n < next} number old ends)
+
+  above : (n next : ℕ) (all : List (ℕ × T)) → EndsBefore all next → next ≤ n → find n all ≡ None
+  above n next all ends over = absent n all (each_map all (λ it under is. absurd (omega (under, over, is))) ends)
+
+  joins : (n : ℕ) (all : List (ℕ × T)) (it : ℕ × T) → EndsBefore all it.0 → present n (all ++ [ it ]) ≡ cond (eqb it.0 n) 1 0 + present n all
+  joins n all it ends = elim (same it.0 n) [
+      inl here ↦
+        let none : find n all ≡ None = above n it.0 all ends (omega here) in
+        rw (find_join n all [ it ], none, eq_true it.0 n here) refl
+      | inr other ↦ go (find n all) refl other
+    ]
+    where
+      go : (was : Option T) → find n all ≡ was → it.0 ≢ n → present n (all ++ [ it ]) ≡ cond (eqb it.0 n) 1 0 + present n all
+      go None is other = rw (find_join n all [ it ], is, eq_false it.0 n other) refl
+      go (Some was) is other = rw (find_join n all [ it ], is, eq_false it.0 n other) refl
+
+  -- Of the packets with a number, as many left as were there or sent, but for one that is there still.
+  pub conserved : (n next : ℕ) (old : List (ℕ × T)) (calls : List (List ℕ × Option (ℕ × T))) (new : List (ℕ × T)) → EndsBefore old next
+      → Calls next old calls new → departed n calls + present n new ≡ joined n calls + present n old
+  conserved n next old [] new ends is = omega (ap (present n) is)
+  conserved n next old ((out, None) ∷ rest) new ends (after, taken, more) =
+      omega (conserved n next after rest new (takes_ends next old out after taken ends) more, takes_count n old out after taken)
+  conserved n next old ((out, Some it) ∷ rest) new ends (after, taken, fresh, more) =
+      let below : EndsBefore after it.0 = each_map after (λ n under. omega (under, fresh)) (takes_ends next old out after taken ends) in
+      let ends_ : EndsBefore (after ++ [ it ]) (it.0 + 1) = each_join {P = λ n. n < it.0 + 1} after [ it ] (each_map after (λ n under. omega under) below) (omega, _) in
+      omega (conserved n (it.0 + 1) (after ++ [ it ]) rest new ends_ more, takes_count n old out after taken, joins n after it below)
+
+  -- No number is sent twice.
+  joined_none : (n next : ℕ) (old : List (ℕ × T)) (calls : List (List ℕ × Option (ℕ × T))) (new : List (ℕ × T)) → n < next → Calls next old calls new
+      → joined n calls ≡ 0
+  joined_none n next old [] new under is = refl
+  joined_none n next old ((out, None) ∷ rest) new under (after, taken, more) = joined_none n next after rest new under more
+  joined_none n next old ((out, Some it) ∷ rest) new under (after, taken, fresh, more) =
+      let none = joined_none n (it.0 + 1) (after ++ [ it ]) rest new (omega (under, fresh)) more in
+      rw (eq_false it.0 n (λ is. absurd (omega (is, under, fresh)))) (omega none)
+
+  joined_once : (n next : ℕ) (old : List (ℕ × T)) (calls : List (List ℕ × Option (ℕ × T))) (new : List (ℕ × T)) → Calls next old calls new
+      → joined n calls ≤ 1
+  joined_once n next old [] new is = omega
+  joined_once n next old ((out, None) ∷ rest) new (after, taken, more) = joined_once n next after rest new more
+  joined_once n next old ((out, Some it) ∷ rest) new (after, taken, fresh, more) = elim (same it.0 n) [
+      inl here ↦
+        let none = joined_none n (it.0 + 1) (after ++ [ it ]) rest new (omega here) more in
+        rw (eq_true it.0 n here) (omega none)
+      | inr other ↦ rw (eq_false it.0 n other) (omega (joined_once n (it.0 + 1) (after ++ [ it ]) rest new more))
+    ]
+
+  -- Each packet that was sent left once, or is in flight still.
+  pub once : (n next : ℕ) (calls : List (List ℕ × Option (ℕ × T))) (new : List (ℕ × T)) → Calls next [] calls new
+      → (departed n calls + present n new ≡ joined n calls) × (joined n calls ≤ 1)
+  once n next calls new is = (omega (conserved n next [] calls new _ is), joined_once n next [] calls new is)

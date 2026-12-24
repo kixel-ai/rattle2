@@ -77,7 +77,7 @@ fresh slabs none = ((λ i slab at. absurd (grind only (none, at))), (λ _ _. ref
 pub cache-impl-Cache-new-invariant_of-result {𝓁} : cache-impl-Cache-new-invariant_of-result-goal {𝓁}
 cache-impl-Cache-new-invariant_of-result known =
     record {
-      held = subst (AllOut known.new.result.slabs) (sym known.new-2.ensures.value) (fresh known.new.result.slabs known.new.ensures.value);
+      held = subst (AllOut known.new.result.slabs) (sym known.new-2.ensures.value) (fresh known.new.result.slabs known.new.ensures.value.0);
     }
 
 pub cache-impl-Cache-close-invariant_of-self-in-Some {𝓁} : cache-impl-Cache-close-invariant_of-self-in-Some-goal {𝓁}

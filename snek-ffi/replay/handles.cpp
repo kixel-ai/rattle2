@@ -144,6 +144,7 @@ static void lends() {
 	CHECK(page->as_ref().raw().raw.ptr == page->as_mut().raw().shared.raw.ptr);
 	CHECK(!page->word(5) && !page->tail(5));
 	page->push(5);
+	CHECK(is(page->bytes(), "\1\2\3\4\5"));
 	std::optional<lent::Word> word = page->word(1);
 	lent::Word other = word->clone();
 	int count = 0;
@@ -202,17 +203,12 @@ static void borrows() {
 	journal.reset();
 	THROWS(boundary::ref_bytes(all), SNEK_STATUS_OUTLIVED);
 
-	// The shelf lends its journal, until something else uses the shelf.
 	boundary::Column column = boundary::Column::try_from_u32(3).value();
 	CHECK(column.into_u32() == 3);
-	boundary::Shelf shelf = boundary::Shelf::from_parts(Journal::new_(), column);
-	snek::ref_mut<Journal> lent = shelf.as_mut().note(5);
-	lent.push(6);
-	CHECK(is(boundary::ref_bytes(lent.bytes()), "\5\6"));
-	(void)shelf.note(7);
-	THROWS(lent.push(6), SNEK_STATUS_OUTLIVED);
-	auto [inside, same_column] = std::move(shelf).into_parts();
-	CHECK(is(inside.bytes(), "\5\6\7") && same_column.into_u32() == 3);
+	Journal five = Journal::new_();
+	five.push(5);
+	auto [inside, same_column] = boundary::Shelf::from_parts(std::move(five), column).into_parts();
+	CHECK(is(inside.bytes(), "\5") && same_column.into_u32() == 3);
 
 	// Which overload a call takes says whether it copies.
 	boundary::Bag bag = boundary::bag();
@@ -224,6 +220,31 @@ static void borrows() {
 	THROWS(boundary::put(bag, last), SNEK_STATUS_EXCLUSIVE);
 	CHECK(boundary::put(bag, copy) == 2);
 	THROWS(boundary::ref_bytes(last), SNEK_STATUS_OUTLIVED);
+}
+
+// One call at a time uses what isn't `Sync`, on any thread, and lends a part of it that is.
+static void alone() {
+	std::optional<lent::Tally> tally = lent::Tally::new_(lent::Page::new_(bytes("page", 4)));
+	const auto nothing = [] {};
+	const auto beside = [&] {
+		THROWS(tally->add(nothing), SNEK_STATUS_BORROWED);
+		std::thread([&] { THROWS(tally->add(nothing), SNEK_STATUS_BORROWED); }).join();
+	};
+	CHECK(tally->add(beside) == 1 && tally->as_ref().add(beside) == 2);
+	snek::ref<lent::Page> page = tally->page();
+	CHECK(tally->add(nothing) == 3 && is(lent::ref_bytes(page.bytes()), "page"));
+	// This one lasts until the next use of the tally, and ends the one before.
+	snek::ref<lent::Page> renewed = tally->renewed();
+	THROWS(page.bytes(), SNEK_STATUS_OUTLIVED);
+	CHECK(lent::ref_bytes(renewed.bytes()).empty());
+	page = tally->page();
+	THROWS(renewed.bytes(), SNEK_STATUS_OUTLIVED);
+	CHECK(lent::ref_bytes(page.bytes()).empty());
+	renewed = tally->as_mut().renewed();
+	page = tally->as_ref().page();
+	THROWS(renewed.bytes(), SNEK_STATUS_OUTLIVED);
+	tally->drop();
+	THROWS(page.bytes(), SNEK_STATUS_OUTLIVED);
 }
 
 static void buffers() {
@@ -242,7 +263,7 @@ static void buffers() {
 
 	// A null view is as empty as any.
 	CHECK(boundary::hash(std::span<const uint8_t>()) == boundary::hash(bytes("", 0)));
-	CHECK(!boundary::first_digit(std::string_view()) && boundary::longest({}, {}).empty());
+	CHECK(!boundary::first_digit(std::string_view()));
 	CHECK(boundary::Event::new_data(snek::bytes()).which() == 1);
 
 	// What a call keeps: a view and a buffer of C++'s are copied, and one of Rust's moves in.
@@ -300,14 +321,14 @@ static void parts() {
 	boundary::Slip slip = boundary::Slip::new_written(bytes("here", 4), {true, 4});
 	CHECK(boundary::slip_number(slip) == boundary::hash(bytes("here", 4)) * 31 + 5);
 
-	boundary::Part part = boundary::Part::new_bytes(bytes("\377", 1));
-	CHECK(is(part.into_bytes().value(), "\377") && !part.into_text());
-	CHECK(boundary::Part::new_text("text"sv).into_text() == snek::text("text"sv));
-	// The part has copies of them, so they can go first.
-	std::optional<std::vector<boundary::Acked>> acks = list<boundary::Acked>(boundary::Acked::new_(7, 1000).value());
-	part = boundary::Part::new_acks(*acks);
-	acks = part.into_acks();
-	CHECK(acks->size() == 1 && acks->at(0).packet() == 7);
+	// It has copies of them, so they can go first.
+	std::optional<std::vector<lent::Mark>> marks = list<lent::Mark>(lent::Mark::new_(3), lent::Mark::new_(4));
+	lent::Marks all = lent::Marks::of(*marks);
+	lent::Mark mark = marks->at(0).clone();
+	marks.reset();
+	CHECK(all.sum() == 7);
+	all.drop();
+	THROWS(all.sum(), SNEK_STATUS_MOVED);
 
 	// Either may be missing.
 	Journal seven = Journal::new_();
@@ -345,20 +366,10 @@ static void callbacks() {
 }
 
 static void threads() {
-	uint64_t before = boundary::returned();
-	std::optional<boundary::Loan> loan = boundary::Loan::new_(5, bytes("", 0));
 	boundary::Counter counter = boundary::Counter::new_();
 	CHECK(counter.add(1) == 1);
-	std::thread([&, counter = std::move(counter)] {
-		THROWS(loan->notes(), SNEK_STATUS_NOT_SEND);
-		loan.reset();
-		// This one can go to another thread.
-		CHECK(counter.add(2) == 3);
-	}).join();
-	// The loan drops on its own thread, which is this one, at its next call.
-	CHECK(boundary::returned() == before);
-	::boundary_thread_drain();
-	CHECK(boundary::returned() == before + 5);
+	// One that isn't `Sync` can go to another thread.
+	std::thread([counter = std::move(counter)] { CHECK(counter.add(2) == 3); }).join();
 }
 
 int main(int argc, char **argv) {
@@ -378,6 +389,7 @@ int main(int argc, char **argv) {
 			at = "holds", holds();
 			at = "lends", lends();
 			at = "borrows", borrows();
+			at = "alone", alone();
 			at = "buffers", buffers();
 			at = "values", values();
 			at = "parts", parts();

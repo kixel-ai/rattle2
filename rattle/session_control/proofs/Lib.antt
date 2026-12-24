@@ -1,10 +1,16 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-from Rattle.session_control.crate.needs use access-impl-Access-reaches-returns-in-Some-goal
-from Rattle.session_control.specs use EndsFirst, live_always, live_before, live_push, without_push
+from Rattle.kixel_net.specs use grants
+from Rattle.kixel_net.specs.Lemmas.Sets use grants_last
+from Rattle.session_control.crate.needs use
+    access-impl-Access-reaches-returns-in-Some-goal, access-impl-Access-subscribe-held-init-goal,
+    access-impl-Access-subscribe-held-preserved-goal, access-impl-Access-subscribe-prefixes-preserved-goal
+from Rattle.session_control.specs use EndsFirst, gives, live_always, live_before, live_push, without_push
 from Rattle.std.specs.Lemmas.Lookups use with_maps
-from std.Path use subst
+from std.Bool use ◌||◌
+from std.List use [], ◌++◌, ◌∷◌
+from std.Path use ap, subst, sym, ◌∙◌
 
 pub ruleset default_tactic = (with_maps, live_push, live_always, without_push)
 
@@ -13,3 +19,27 @@ access-impl-Access-reaches-returns-in-Some known _ =
     let held = known.args.self.now.held in
     live_before _ known.in-Some.field-0 held
       (subst (λ first. EndsFirst first held) known.in-Some.is known.due-due.ensures.first) known.prove
+
+-- ---- All that the peer may subscribe to
+
+pub access-impl-Access-subscribe-held-init {𝓁} : access-impl-Access-subscribe-held-init-goal {𝓁}
+unfolding grants
+access-impl-Access-subscribe-held-init k path =
+    ap (λ it. gives it path) (sym (k.iter.ensures.value ∙ k.deref.ensures.value))
+      ∙ ap (λ it. grants it path || gives k.iter.result path) (sym k.new-all.ensures.value)
+
+pub access-impl-Access-subscribe-prefixes-preserved {𝓁} : access-impl-Access-subscribe-prefixes-preserved-goal {𝓁}
+unfolding grants
+access-impl-Access-subscribe-prefixes-preserved k path =
+    let step = (rw k.in-Some-next.is at k.next-2.ensures.value).lower in
+    let was = k.prefixes.invariant path
+          ∙ ap (λ it. grants k.prefixes.all path || (grants it path || gives k.borrow-next.new path)) step in
+    let more = ap (λ it. grants it path) (k.push.ensures.value ∙ ap (λ it. k.prefixes.all ++ it ∷ []) k.clone.ensures.value)
+          ∙ grants_last k.prefixes.all k.in-Some-next.field-0.now path in
+    was ∙ grind only more
+
+pub access-impl-Access-subscribe-held-preserved {𝓁} : access-impl-Access-subscribe-held-preserved-goal {𝓁}
+unfolding grants
+access-impl-Access-subscribe-held-preserved k path =
+    let step = (rw k.in-None.is at k.next-2.ensures.value).lower in
+    k.prefixes.invariant path ∙ ap (λ it. grants k.prefixes.all path || (grants it path || gives k.borrow-next.new path)) step.0

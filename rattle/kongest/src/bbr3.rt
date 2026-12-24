@@ -1632,6 +1632,16 @@ impl Bbr3 {
             self.extra_acked_delivered = 0;
             self.extra_acked_interval_start = Some(now);
             match self.state {
+                // Unlike the draft, a probe under `bw_delay` keeps its gain. A sender pacing about
+                // a packet per round trip restarts on nearly every send, and at a gain of 1.0 the
+                // next packet leaves just after the ACK: each sample then measures one packet per
+                // round trip, however fast the path, and `raise_bw_delay` never sees a higher one.
+                // One sample can raise both bounds, and BBR.max_bw holds it rounded.
+                BbrState::ProbeBw(ProbeBwSubstate::Up)
+                    if self.bw_delay.round().get() <= self.bw.round().get() =>
+                {
+                    self.set_pacing_rate();
+                }
                 BbrState::ProbeBw(_) => {
                     self.set_pacing_rate_with_gain(Gain::ONE);
                 }

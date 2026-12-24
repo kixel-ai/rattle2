@@ -1,0 +1,13 @@
+[package]
+name = "chosen"
+version = "0.0.0"
+description = "Which recorded cases of a test Miri runs, where all would take it hours"
+edition.workspace = true
+publish.workspace = true
+
+# Not the workspace's, as a change of those has `snek test` test each crate again.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(mir2rs_choosing)"] }
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"

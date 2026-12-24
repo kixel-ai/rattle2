@@ -63,6 +63,8 @@ pub struct Signature {
     pub result: Option<Written>,
     /// The keywords of its contract, and `where`.
     pub clauses: Vec<String>,
+    /// The lines of its declaration, which only an import has.
+    pub source: Vec<String>,
 }
 
 /// How the source writes a variant's fields.
@@ -106,6 +108,8 @@ pub struct Shape {
     pub lifetimes: Vec<String>,
     pub generics: Vec<String>,
     pub derives: Vec<String>,
+    /// What its `repr` says, such as `C` or `u8`. Without one, C can't know its layout.
+    pub reprs: Vec<String>,
     /// Of `Clone`, `Debug`, `PartialEq` and `Eq`, those that it has, derived or not.
     pub implements: Vec<String>,
     /// The public fields that its invariant mentions.
@@ -135,13 +139,25 @@ pub struct Interface {
     /// What the crate's `targets` attribute names.
     pub targets: BTreeMap<String, Vec<String>>,
     pub functions: BTreeMap<String, Signature>,
+    /// The functions that one of our crates only declares, in an `unsafe extern "Rattle"`. Whoever defines one is a stranger to that
+    /// crate, whose proof takes the contract as given. MIR has the definition, by the path that [`declared`] gives.
+    pub imports: BTreeMap<String, Signature>,
     pub types: BTreeMap<String, Shape>,
     pub impls: Vec<Impl>,
+}
+
+/// The path that MIR has for a function which some crate only declares: `raw::extern-call` for `raw::call`.
+pub fn declared(path: &str) -> String {
+    match path.rsplit_once("::") {
+        Some((module, name)) => format!("{module}::extern-{name}"),
+        None => format!("extern-{path}"),
+    }
 }
 
 enum Open {
     Nothing,
     Function(String, Signature),
+    Import(String, Signature),
     Type(String, Shape),
 }
 
@@ -179,17 +195,27 @@ impl Shape {
     }
 }
 
+/// What comes after this word, where that is all of the line. Its text may have quotes.
+fn text_after<'t>(line: &'t str, word: &str) -> Option<&'t str> {
+    let text = line.trim_start().strip_prefix(word)?;
+    (text.is_empty() || text.starts_with(' ')).then(|| text.strip_prefix(' ').unwrap_or(text))
+}
+
 fn read(interface: &mut Interface, open: &mut Open, line: &str) -> Result<()> {
-    // Its text may have quotes.
-    if let Some(text) = line.trim_start().strip_prefix("doc")
-        && (text.is_empty() || text.starts_with(' '))
-    {
+    if let Some(text) = text_after(line, "doc") {
         let docs = match open {
             Open::Nothing => return Err("this doc is in no item".into()),
-            Open::Function(_, it) => &mut it.docs,
+            Open::Function(_, it) | Open::Import(_, it) => &mut it.docs,
             Open::Type(_, it) => it.last_docs(),
         };
-        docs.push(text.strip_prefix(' ').unwrap_or(text).to_string());
+        docs.push(text.to_string());
+        return Ok(());
+    }
+    if let Some(text) = text_after(line, "source") {
+        let Open::Import(_, it) = open else {
+            return Err("only an import has its source".into());
+        };
+        it.source.push(text.to_string());
         return Ok(());
     }
     let words = split(line)?;
@@ -205,6 +231,9 @@ fn read(interface: &mut Interface, open: &mut Open, line: &str) -> Result<()> {
         }
         (Open::Nothing, ["public_fn", path, "{"]) => {
             *open = Open::Function(path.to_string(), Signature::default());
+        }
+        (Open::Nothing, ["public_import", path, "{"]) => {
+            *open = Open::Import(path.to_string(), Signature::default());
         }
         (Open::Nothing, ["public_type", path, "{"]) => {
             *open = Open::Type(path.to_string(), Shape::default());
@@ -231,10 +260,11 @@ fn read(interface: &mut Interface, open: &mut Open, line: &str) -> Result<()> {
             is_new = match std::mem::replace(open, Open::Nothing) {
                 Open::Nothing => return Err("this `}` ends nothing".into()),
                 Open::Function(path, it) => interface.functions.insert(path, it).is_none(),
+                Open::Import(path, it) => interface.imports.insert(path, it).is_none(),
                 Open::Type(path, it) => interface.types.insert(path, it).is_none(),
             };
         }
-        (Open::Function(_, it), words) => match words {
+        (Open::Function(_, it) | Open::Import(_, it), words) => match words {
             ["unsafe"] => it.is_unsafe = true,
             ["total"] if !it.is_total => it.is_total = true,
             ["alias", name] => it.aliases.push(name.to_string()),
@@ -264,6 +294,7 @@ fn read(interface: &mut Interface, open: &mut Open, line: &str) -> Result<()> {
             ["lifetime", name] => it.lifetimes.push(name.to_string()),
             ["generic", name] => it.generics.push(name.to_string()),
             ["derive", name] => it.derives.push(name.to_string()),
+            ["repr", name] => it.reprs.push(name.to_string()),
             ["implements", name] => it.implements.push(name.to_string()),
             ["enum"] if it.variants.is_none() => it.variants = Some(Vec::new()),
             ["variant", name, form] if let Some(variants) = &mut it.variants => {

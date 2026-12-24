@@ -18,7 +18,8 @@ use core::fmt;
 #[cfg(test)]
 mod test;
 
-const RATTLE: &str = "/stdlib/rattle";
+/// Rattle's command line, in the sandbox of each step.
+pub(crate) const RATTLE: &str = "/stdlib/rattle";
 /// The threads that Rattle's Bazel rules give a proof.
 const THREADS: &str = "12";
 /// What a step that measures programs writes.
@@ -193,17 +194,17 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// Whether it is part of what makes a crate proven.
-    pub fn proves(self) -> bool {
-        matches!(
-            self,
-            Kind::Interface
-                | Kind::Bodies
-                | Kind::Contracts
-                | Kind::Theorem
-                | Kind::Typing
-                | Kind::Verdict
-        )
+    /// The step of Rattle's that it runs, if it is part of what makes a crate proven.
+    pub fn proof(self) -> Option<&'static str> {
+        Some(match self {
+            Kind::Interface => "interface",
+            Kind::Bodies => "bodies",
+            Kind::Contracts => "contracts",
+            Kind::Theorem => "theorem",
+            Kind::Typing => "typing",
+            Kind::Verdict => "verdict",
+            _ => return None,
+        })
     }
 
     /// Whether a proof that takes axioms may wait for it too. It adds nothing to what is proven.
@@ -424,7 +425,7 @@ pub struct Printing {
 }
 
 /// The steps, each after those that it needs, and what they show.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Plan {
     steps: Vec<Step>,
     index: BTreeMap<Step, StepId>,
@@ -638,6 +639,17 @@ impl Plan {
     /// What outlives the run.
     pub fn exports(&self) -> &[Export] {
         &self.exports
+    }
+
+    /// The same plan with another step in this place, to see that a plan which is wrong shows nothing.
+    pub fn replaced(&self, id: StepId, step: Step) -> Self {
+        let mut plan = self.clone();
+        if let Some(it) = plan.steps.get_mut(id.0) {
+            plan.index.remove(it);
+            plan.index.insert(step.clone(), id);
+            *it = step;
+        }
+        plan
     }
 
     fn push(&mut self, step: Step) -> StepId {
@@ -1732,20 +1744,23 @@ fn is_impls(path: &str) -> bool {
     path == "proofs/Impls.antt" || path.starts_with("proofs/Impls/")
 }
 
+/// A file's path in this folder, which may have another of that name.
+fn inside<'a>(folder: &str, path: &'a str) -> &'a str {
+    let rest = path
+        .strip_prefix(folder)
+        .and_then(|it| it.strip_prefix('/'));
+    rest.unwrap_or(path)
+}
+
 /// What states the contracts, by the names that Rattle's rules give it.
 fn specs(it: &Crate) -> Vec<String> {
-    let named = |name: String, path: &str| format!("{name}={}/{path}", at(it));
+    let named = |name: &str, path: &str| format!("{name}={}/{path}", at(it));
     let specs = antt(it, "specs").into_iter();
-    let specs = specs.map(|path| named(path.trim_start_matches("specs/").to_owned(), &path));
+    let specs = specs.map(|path| named(inside("specs", &path), &path));
     let lemmas = antt(it, "lemmas").into_iter();
-    let lemmas = lemmas.map(|path| {
-        named(
-            format!("Lemmas/{}", path.trim_start_matches("lemmas/")),
-            &path,
-        )
-    });
+    let lemmas = lemmas.map(|path| named(&format!("Lemmas/{}", inside("lemmas", &path)), &path));
     let impls = antt(it, "proofs").into_iter().filter(|it| is_impls(it));
-    let impls = impls.map(|path| named(format!("../{path}"), &path));
+    let impls = impls.map(|path| named(&format!("../{path}"), &path));
     specs.chain(lemmas).chain(impls).collect()
 }
 
@@ -1760,6 +1775,6 @@ fn sees_specs(draft: &mut Draft, it: &Crate) {
 fn proofs(it: &Crate) -> Vec<String> {
     let files = antt(it, "proofs").into_iter();
     files
-        .map(|path| format!("{}={}/{path}", path.trim_start_matches("proofs/"), at(it)))
+        .map(|path| format!("{}={}/{path}", inside("proofs", &path), at(it)))
         .collect()
 }

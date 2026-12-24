@@ -1,0 +1,15 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub mod Held
+pub mod Units
+
+from Rattle.mux_sets.crate.proofs.Held use held-apart, held-push, sets-push
+from Rattle.mux_sets.crate.proofs.Units use within-at
+
+pub from Rattle.mux_sets.crate.proofs.Units use units-split-returns-clause-whole, units-split-units-preserved
+
+pub ruleset default_tactic = (auto, append_assoc, append-nil, held-apart, held-push, sets-push, within-at)

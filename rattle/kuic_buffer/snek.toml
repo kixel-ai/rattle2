@@ -60,10 +60,12 @@ pairs = [["*/port]", "*/kuic]"]]
 # What it is a port of, and what compares the two.
 [oracle]
 harness = "parity/kuic"
-ported = ["moq.quic-base"]
+ported = ["moq.quic-assembler", "moq.quic-base"]
 answers = "moq.txt"
 count = 500000
 
+[oracle.files."moq.quic-assembler"]
+"rs/kuic/src/connection/assembler.rs" = "c70d0ff39cc9e8cd8c45db493337d921371c5bff"
+
 [oracle.files."moq.quic-base"]
-"rs/kuic/src/connection/assembler.rs" = "be66abf49ce221528722842bc92ea490879f328d"
 "rs/kuic/src/connection/send_buffer.rs" = "e08082a093d8c7a3e109df986edc41d4c8905120"

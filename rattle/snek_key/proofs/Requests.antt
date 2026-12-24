@@ -1,0 +1,108 @@
+-- The goals of `src/parts.rt` and `src/request.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Requests ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌^◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from Rattle.core.specs.Numbers.Bits use little_endian
+use Rattle.snek_key.crate.needs as needs
+from Rattle.snek_key.specs.Requests use
+    AllFit, command_parts, flat, frame, key, key_parts, part, toolchain_parts
+from Rattle.sha256.specs use sha256
+from Rattle.snek_key.types use request-Entry as Entry, request-TAG as TAG
+from native.List use drop, get_elem?, length, take, take_of_length-le
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+frame-append : (a b : List (List ℕ)) → frame (a ++ b) ≡ frame a ++ frame b
+frame-append [] _ = refl
+frame-append (first ∷ rest) b =
+    ap (λ it. part first ++ it) (frame-append rest b) ∙ sym (append_assoc (part first) (frame rest) (frame b))
+
+fit-append : (a b : List (List ℕ)) → AllFit a → AllFit b → AllFit (a ++ b)
+fit-append [] _ _ fits = fits
+fit-append (_ ∷ rest) b first later = (first.0, fit-append rest b first.1 later)
+
+flat-append : (a b : List Entry) → flat (a ++ b) ≡ flat a ++ flat b
+flat-append [] _ = refl
+flat-append (first ∷ rest) b = ap (λ it. first.path ∷ first.digest ∷ it) (flat-append rest b)
+
+-- One more part, which is what `written` was made of.
+one_more : (parts : List (List ℕ)) (one : List ℕ) {written old new : List ℕ}
+    → old ≡ frame parts → new ≡ old ++ part written → written ≡ one → new ≡ frame (parts ++ [ one ])
+one_more parts one is puts same =
+    puts ∙ (λ i. is i ++ (ap part same ∙ sym (append-nil (part one))) i) ∙ sym (frame-append parts [ one ])
+
+pub parts-put-returns {𝓁} : needs.parts-put-returns-goal {𝓁}
+parts-put-returns known =
+    known.extend_from_copies-2.ensures.value
+    ∙ ap (λ it. it ++ known.args.part.now)
+      (known.extend_from_copies.ensures.value
+        ∙ ap (λ it. known.args.text.old ++ it)
+          (known.to_le_bytes.ensures.value ∙ ap (little_endian 8) known.len-length.ensures.value))
+    ∙ append_assoc known.args.text.old (little_endian 8 (length known.args.part.now)) known.args.part.now
+
+pub parts-frame-parts-preserved {𝓁} : needs.parts-frame-parts-preserved-goal {𝓁}
+parts-frame-parts-preserved known =
+    let next = ap (λ n. take n known.args.parts.now) known.i.is ∙ take_next known.args.parts.now known.parts.i known.element-parts.is in
+    let same = known.deref.ensures.value in
+    (one_more _ known.element-parts.value known.parts.invariant.0 known.put.ensures.value same ∙ ap frame (sym next),
+      subst AllFit (sym next)
+        (fit-append _ [ known.element-parts.value ] known.parts.invariant.1
+          (subst (λ it. length it < 2 ^ 64) same known.put.ensures.fits, tt)),
+      omega)
+
+pub parts-frame-returns {𝓁} : needs.parts-frame-returns-goal {𝓁}
+parts-frame-returns known = known.parts.invariant.0 ∙ ap frame (take_of_length-le known.args.parts.now {i = known.parts.i} omega)
+
+pub parts-frame-returns-clause-fits {𝓁} : needs.parts-frame-returns-clause-fits-goal {𝓁}
+parts-frame-returns-clause-fits known =
+    subst AllFit (take_of_length-le known.args.parts.now {i = known.parts.i} omega) known.parts.invariant.1
+
+pub request-listed-files-preserved {𝓁} : needs.request-listed-files-preserved-goal {𝓁}
+request-listed-files-preserved known =
+    let one = known.element-files.value in
+    let before = take known.files.i known.args.files.now in
+    let next : flat (take known.i.result known.args.files.now) ≡ flat before ++ [ one.path, one.digest ] =
+      ap (λ n. flat (take n known.args.files.now)) known.i.is
+      ∙ ap flat (take_next known.args.files.now known.files.i known.element-files.is) ∙ flat-append before [ one ] in
+    let same = known.deref.ensures.value in
+    let first = one_more _ one.path known.files.invariant.0 known.put.ensures.value same in
+    let second = one_more _ one.digest first known.put-2.ensures.value refl in
+    (second ∙ ap frame (append_assoc (flat before) [ one.path ] [ one.digest ] ∙ sym next),
+      subst AllFit (sym next)
+        (fit-append _ [ one.path, one.digest ] known.files.invariant.1
+          (subst (λ it. length it < 2 ^ 64) same known.put.ensures.fits, (known.put-2.ensures.fits, tt))),
+      omega)
+
+pub request-listed-returns {𝓁} : needs.request-listed-returns-goal {𝓁}
+request-listed-returns known =
+    known.files.invariant.0 ∙ ap (λ it. frame (flat it)) (take_of_length-le known.args.files.now {i = known.files.i} omega)
+
+pub request-listed-returns-clause-fits {𝓁} : needs.request-listed-returns-clause-fits-goal {𝓁}
+request-listed-returns-clause-fits known =
+    subst (λ it. AllFit (flat it)) (take_of_length-le known.args.files.now {i = known.files.i} omega) known.files.invariant.1
+
+pub request-keys-returns {𝓁} : needs.request-keys-returns-goal {𝓁}
+request-keys-returns known =
+    let it = known.args.it.now in
+    let a1 = one_more [] TAG known.new-text.ensures.value known.put.ensures.value refl in
+    let a2 = one_more [ TAG ] it.compiler a1 known.put-2.ensures.value refl in
+    let a3 = one_more [ TAG, it.compiler ] it.stdlib a2 known.put-3.ensures.value known.deref.ensures.value in
+    let a4 = one_more [ TAG, it.compiler, it.stdlib ] it.checkout a3 known.put-4.ensures.value known.deref-2.ensures.value in
+    let a5 = one_more [ TAG, it.compiler, it.stdlib, it.checkout ] it.sandbox a4 known.put-5.ensures.value refl in
+    let toolchain = known.sha256-toolchain.ensures.value ∙ ap sha256 a5 in
+    let command_hash = sha256 (frame it.command) in
+    let words = known.sha256.ensures.value ∙ ap sha256 (known.frame.ensures.value ∙ ap frame known.deref-3.ensures.value) in
+    let outputs = known.sha256-2.ensures.value ∙ ap sha256 (known.frame-2.ensures.value ∙ ap frame known.deref-4.ensures.value) in
+    let b1 = one_more [] command_hash known.new-text-2.ensures.value known.put-6.ensures.value words in
+    let b2 = one_more [ command_hash ] (sha256 (frame it.outputs)) b1 known.put-7.ensures.value outputs in
+    let command = known.sha256-command.ensures.value ∙ ap sha256 b2 in
+    let files = known.sha256-files.ensures.value
+        ∙ ap sha256 (known.listed.ensures.value ∙ ap (λ it. frame (flat it)) known.deref-5.ensures.value) in
+    let x = sha256 (frame (toolchain_parts it)) in
+    let y = sha256 (frame (command_parts it)) in
+    let c1 = one_more [] x known.new-text-3.ensures.value known.put-8.ensures.value toolchain in
+    let c2 = one_more [ x ] y c1 known.put-9.ensures.value command in
+    let c3 = one_more [ x, y ] (sha256 (frame (flat it.files))) c2 known.put-10.ensures.value files in
+    λ i. record { toolchain = toolchain i; command = command i; key = (known.sha256-3.ensures.value ∙ ap sha256 c3) i }

@@ -4,6 +4,7 @@
 //! known, so a call through a `dyn` picks one of the functions that its tables can lead to.
 
 use crate::api::Api;
+use crate::arms::Instance;
 use crate::body;
 use crate::fold::{self, Item as Written};
 use crate::interface::Interface;
@@ -23,9 +24,6 @@ const HAS_KEPT: &str = "heap::alloc::kept::has";
 /// What a thread of Rattle's drops as it ends, such as the value of a `std::thread_local!` that has a drop. A whole program does
 /// that itself.
 const DROPPED_AT_EXIT: &str = "os::thread_local::REGISTERED";
-
-/// A function with its generic arguments.
-pub type Instance = (String, Vec<Id>);
 
 /// What a pointer to a table is for. The code tells the tables apart at run time.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -109,6 +107,8 @@ pub struct Emitter<'t, 'p> {
     definitions: Vec<Written>,
     items: Vec<Written>,
     goal: Goal,
+    /// Whether the function that it writes does anything for which AVX2 or FMA has an instruction.
+    pub has_vectors: bool,
 }
 
 /// What rustc optimizes the translation for.
@@ -129,6 +129,8 @@ pub struct Request<'t> {
     /// What only unsafe Rust can.
     pub entries: &'t [String],
     pub goal: Goal,
+    /// Whether to compile what reaches a vector for AVX2 and FMA too, and to pick as the program runs.
+    pub avx2: bool,
 }
 
 /// The safe functions, and the module `mir` that they call.
@@ -169,6 +171,7 @@ pub fn emit(types: &mut Types, request: &Request) -> Result<Output> {
             definitions: Vec::new(),
             items: Vec::new(),
             goal: request.goal,
+            has_vectors: false,
         };
         let mut library = emitter.library(request.exports)?;
         for path in request.entries {
@@ -191,9 +194,9 @@ pub fn emit(types: &mut Types, request: &Request) -> Result<Output> {
         items.append(&mut emitter.items);
         let api = std::mem::take(&mut emitter.api);
         if tables.len() == before {
-            let folded = fold::fold(items)?;
+            let mut folded = fold::fold(items)?;
             return Ok(Output {
-                library: folded.text(&library)?,
+                library: folded.library(&library, request.avx2)?,
                 mir: format!("{check}{}", folded.items),
                 map: folded.map.after(check.lines().count()),
                 api,
@@ -216,6 +219,7 @@ impl Emitter<'_, '_> {
             Item::Function(number, (path, arguments)) => {
                 let name = self.function_name(number, &path);
                 let own = format!("{path}{}", self.types.names(&arguments));
+                self.has_vectors = false;
                 let text = self
                     .function_text(&name, &path, &arguments)
                     .map_err(|error| format!("in {own}: {error}"))?;
@@ -225,6 +229,9 @@ impl Emitter<'_, '_> {
                     name: (!self.is_entry(&path)).then_some(name),
                     doc: format!("/// `{own}`\n"),
                     path: Some(path),
+                    kind: fold::Kind::Function {
+                        has_vectors: self.has_vectors,
+                    },
                 }
             }
             Item::Dispatch(number, dispatch) => self.dispatch_text(number, &dispatch)?,
@@ -244,7 +251,7 @@ impl Emitter<'_, '_> {
         let hint = self.types.program.functions[path].hint;
         let inline = match hint.inline {
             None => "",
-            Some(Inline::Always) if self.goal == Goal::Speed => "#[inline(always)]\n",
+            Some(Inline::Always) if self.goal == Goal::Speed => fold::INLINE_ALWAYS,
             Some(Inline::Hint | Inline::Always) => "#[inline]\n",
             Some(Inline::Never) => "#[inline(never)]\n",
         };
@@ -507,6 +514,7 @@ impl Emitter<'_, '_> {
                 dispatch.trait_name
             ),
             path: None,
+            kind: fold::Kind::Function { has_vectors: false },
         })
     }
 
@@ -596,6 +604,7 @@ impl Emitter<'_, '_> {
             name: None,
             doc: format!("/// `{path}`\n"),
             path: None,
+            kind: fold::Kind::Other,
             text: format!(
                 "pub static {name}: rt::Static<{ty}> = rt::Static::new(unsafe {{ {initial} }});\n"
             ),
@@ -615,6 +624,7 @@ impl Emitter<'_, '_> {
             name: None,
             doc: String::new(),
             path: None,
+            kind: fold::Kind::Other,
             text,
         })
     }
@@ -851,6 +861,7 @@ impl Emitter<'_, '_> {
                         name: Some(name.clone()),
                         doc: format!("/// `{own}`\n"),
                         path: None,
+                        kind: fold::Kind::Other,
                         text,
                     });
                 }

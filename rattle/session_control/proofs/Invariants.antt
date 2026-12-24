@@ -5,12 +5,14 @@ from Prim.Native.Nat use ℕ
 from Rattle.paths.specs use names
 from Rattle.session_control.crate.given use
     access-impl-Access-advance-given, access-impl-Access-allows-given, access-impl-Access-due-given,
-    access-impl-Access-of-given, access-impl-Access-take-given, access-impl-Access-takes-given,
-    present-impl-Credentials-allows-given, present-impl-Credentials-is_undecided-given, present-impl-Credentials-place-given,
+    access-impl-Access-of-given, access-impl-Access-publish-given, access-impl-Access-subscribe-given, access-impl-Access-take-given, access-impl-Access-takes-given,
+    present-impl-Credentials-allows-given, present-impl-Credentials-granted-given, present-impl-Credentials-is_undecided-given, present-impl-Credentials-place-given,
     present-impl-Credentials-pop_news-given
+from Rattle.kixel_net.specs use Segments, grants
 from Rattle.session_control.types use present-TOKENS_MAX
 from Rattle.session_control.specs use After, AllLive, NoneEnds, Reaches, Without, gives
 from RattleGenerated.Prelude use length, true, ◌-◌, ◌≡◌, ◌≤◌
+from std.Bool use ◌||◌
 
 -- What the rest allows, they all do.
 abbrev pub access-impl-Access-allows {𝓁} : access-impl-Access-allows-given {𝓁, _}
@@ -20,6 +22,18 @@ access-impl-Access-allows = record {
 
 abbrev pub access-impl-Access-takes {𝓁} : access-impl-Access-takes-given {𝓁, _}
 access-impl-Access-takes = record { held = λ _. 0 ≤ 0; }
+
+-- What is collected and what the rest gives is what all of them give.
+abbrev pub access-impl-Access-subscribe {𝓁} : access-impl-Access-subscribe-given {𝓁, _}
+access-impl-Access-subscribe = record {
+  held = λ now. (path : Segments)
+      → gives now.self.now.held path ≡ (grants now.all path || gives now.held-iterator path);
+  prefixes = λ now. (path : Segments)
+      → gives now.self.now.held path ≡ (grants now.all path || (grants now.prefixes-iterator path || gives now.held-iterator path));
+}
+
+abbrev pub access-impl-Access-publish {𝓁} : access-impl-Access-publish-given {𝓁, _}
+access-impl-Access-publish = record { held = λ _. 0 ≤ 0; }
 
 abbrev pub access-impl-Access-of {𝓁} : access-impl-Access-of-given {𝓁, _}
 access-impl-Access-of = record {
@@ -49,6 +63,9 @@ present-impl-Credentials-place = record {
 
 abbrev pub present-impl-Credentials-allows {𝓁} : present-impl-Credentials-allows-given {𝓁, _}
 present-impl-Credentials-allows = record { list = λ _. 0 ≤ 0; }
+
+abbrev pub present-impl-Credentials-granted {𝓁} : present-impl-Credentials-granted-given {𝓁, _}
+present-impl-Credentials-granted = record { list = λ _. 0 ≤ 0; }
 
 abbrev pub present-impl-Credentials-is_undecided {𝓁} : present-impl-Credentials-is_undecided-given {𝓁, _}
 present-impl-Credentials-is_undecided = record { list = λ _. 0 ≤ 0; }

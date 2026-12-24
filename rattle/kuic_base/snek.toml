@@ -61,7 +61,7 @@ package = "parity/kuic"
 # What it is a port of, and what compares the two.
 [oracle]
 harness = "parity/kuic"
-ported = ["moq.quic-base"]
+ported = ["moq.quic-assembler", "moq.quic-base"]
 answers = "moq.txt"
 count = 2000000
 

@@ -154,6 +154,23 @@ impl VarInt {
     }
 }
 
+/// All bytes of a varint. If there are fewer, it takes the first.
+#[inline(always)]
+#[total]
+fn whole<const N: usize>(buf: &mut Reader<'_>) -> Result<[u8; N]>
+    ensures reads {
+        (bytes : List ℕ) → result ≡ Ok bytes → (buf.old.rest.now ≡ bytes ++ buf.new.rest.now) × (length bytes ≡ N)
+    }
+    ensures finds { N ≤ length buf.old.rest.now → (bytes : List ℕ) × (result ≡ Ok bytes) }
+{
+    let found = buf.array::<N>();
+    if found.is_err() {
+        // There may be none.
+        let _ = buf.array::<1>();
+    }
+    found
+}
+
 impl Codec for VarInt {
     ghost wire = { specs.varint };
     ghost Reads = { specs.ReadsVarint };
@@ -161,20 +178,16 @@ impl Codec for VarInt {
     /// If the first byte asks for more than there are, it is still taken, as in `kuic`.
     #[total]
     fn decode(buf: &mut Reader<'_>) -> Result<VarInt> {
-        let [first] = buf.array::<1>()?;
-        let high = (first % 0x40) as u64;
+        let Some(&first) = buf.rest().first() else { return Err(UnexpectedEnd) };
+        // Each loads its bytes in one piece. Without its tag, what is left is the value.
         let value = if first < 0x40 {
-            high
+            u8::from_be_bytes(whole(buf)?) as u64
         } else if first < 0x80 {
-            let [a] = buf.array::<1>()?;
-            high * 0x100 + a as u64
+            u16::from_be_bytes(whole(buf)?) as u64 - 0x4000
         } else if first < 0xc0 {
-            let [a, b, c] = buf.array::<3>()?;
-            ((high * 0x100 + a as u64) * 0x100 + b as u64) * 0x100 + c as u64
+            u32::from_be_bytes(whole(buf)?) as u64 - 0x8000_0000
         } else {
-            let [a, b, c, d, e, f, g] = buf.array::<7>()?;
-            let upper = ((high * 0x100 + a as u64) * 0x100 + b as u64) * 0x100 + c as u64;
-            (((upper * 0x100 + d as u64) * 0x100 + e as u64) * 0x100 + f as u64) * 0x100 + g as u64
+            u64::from_be_bytes(whole(buf)?) - 0xc000_0000_0000_0000
         };
         Ok(VarInt { value })
     }

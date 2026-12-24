@@ -1,0 +1,37 @@
+-- When a run of redirects is a loop.
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, min, refl, true, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌^◌, ◌||◌, ◌≡◌, ◌∷◌, ◌⊎◌
+from Rattle.moq_redial.types use trail-Trail as Trail
+
+-- A run with no redirect yet.
+abbrev pub start : Trail
+start = record { mark = None; span = 1; hops = 0; looped = false; }
+
+abbrev pub is_mark : Option ℕ → ℕ → Bool
+is_mark None _ = false
+is_mark (Some mark) to = eqb mark to
+
+-- A trail after leaving `from` for `to`.
+abbrev pub departed : Trail → ℕ → ℕ → Trail
+departed it from to =
+    cond (eqb (it.hops + 1) it.span)
+      record { mark = Some from; span = min (it.span * 2) (2 ^ 64 - 1); hops = 0; looped = is_mark it.mark to || it.looped; }
+      record { mark = it.mark; span = it.span; hops = it.hops + 1; looped = is_mark it.mark to || it.looped; }
+
+-- A run: from where to where each redirect went, the last one first.
+abbrev pub Run : Type 0
+Run = List (ℕ × ℕ)
+
+abbrev pub trail : Run → Trail
+trail [] = start
+trail (hop ∷ before) = departed (trail before) hop.0 hop.1
+
+-- The run left this endpoint.
+abbrev pub Left : ℕ → Run → Type 0
+Left _ [] = ⊥
+Left it (hop ∷ before) = (hop.0 ≡ it) ⊎ Left it before
+
+-- Some redirect went back to an endpoint that the run had left before.
+abbrev pub ComesBack : Run → Type 0
+ComesBack [] = ⊥
+ComesBack (hop ∷ before) = Left hop.1 before ⊎ ComesBack before

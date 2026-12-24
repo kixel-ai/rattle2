@@ -5,6 +5,7 @@ from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Lemmas.Numbers.Simd use lanes
 
 pub mod Exact
+pub mod Macroblock
 pub mod Matrices
 pub mod Quant
 pub mod Rows
@@ -12,6 +13,8 @@ pub mod Satd
 pub mod Scalar
 pub mod Scan
 pub mod Steps
+pub mod Strip
+pub mod Strips
 pub mod Vectors
 
 pub ruleset default_tactic = (auto, lanes)

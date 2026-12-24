@@ -1,0 +1,85 @@
+//! All that a step can read, and the key that its result is kept by.
+
+use sha256::sha256;
+
+use crate::parts::{frame, put};
+
+/// A SHA-256 hash.
+pub type Digest = [u8; 32];
+
+/// A file by its path in the step's sandbox.
+#[derive(Drop)]
+pub struct Entry {
+    pub path: Vec<u8>,
+    pub digest: Digest,
+}
+
+/// What one step runs, and everything that decides what it writes.
+#[derive(Drop)]
+pub struct Request {
+    /// The compiler's own hash.
+    pub compiler: Digest,
+    /// The pinned hash of the proven standard library, as text.
+    pub stdlib: Vec<u8>,
+    /// The pinned commit of Rattle's checkout, or nothing for a step that doesn't see it.
+    pub checkout: Vec<u8>,
+    /// What starts a step and brings back its outputs, with the tools that it sees.
+    pub sandbox: Digest,
+    pub command: Vec<Vec<u8>>,
+    /// The paths that are taken from it.
+    pub outputs: Vec<Vec<u8>>,
+    /// What it reads.
+    pub files: Vec<Entry>,
+}
+
+/// The key, and the two of the three hashes behind it by which `snek explain` says what changed.
+#[derive(Clone, Copy)]
+pub struct Keys {
+    pub toolchain: Digest,
+    pub command: Digest,
+    pub key: Digest,
+}
+
+/// The keys of a request.
+pub fn keys(it: &Request) -> Keys
+    ensures { result ≡ specs.keys it.now }
+    ensures fits { specs.Fits it.now }
+{
+    let mut text = Vec::new();
+    put(&mut text, &TAG);
+    put(&mut text, &it.compiler);
+    put(&mut text, &it.stdlib);
+    put(&mut text, &it.checkout);
+    put(&mut text, &it.sandbox);
+    let toolchain = sha256(text);
+
+    let mut text = Vec::new();
+    put(&mut text, &sha256(frame(&it.command)));
+    put(&mut text, &sha256(frame(&it.outputs)));
+    let command = sha256(text);
+
+    let files = sha256(listed(&it.files));
+    let mut text = Vec::new();
+    put(&mut text, &toolchain);
+    put(&mut text, &command);
+    put(&mut text, &files);
+    Keys { toolchain, command, key: sha256(text) }
+}
+
+/// `snek 1`, the version of all this.
+const TAG: [u8; 6] = [115, 110, 101, 107, 32, 49];
+
+/// Each path and then its hash.
+fn listed(files: &[Entry]) -> Vec<u8>
+    ensures { result ≡ specs.frame (specs.flat files.now) }
+    ensures fits { specs.AllFit (specs.flat files.now) }
+{
+    let mut text = Vec::new();
+    let mut i = 0;
+    'files: while i < files.len() {
+        put(&mut text, &files[i].path);
+        put(&mut text, &files[i].digest);
+        i += 1;
+    }
+    text
+}

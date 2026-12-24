@@ -109,6 +109,7 @@ impl Held {
             "forbidden" => refusal::Reason::Forbidden,
             "expired" => refusal::Reason::Expired,
             "malformed" => refusal::Reason::Malformed,
+            "limit" => refusal::Reason::Limit,
             _ => refusal::Reason::Refused,
         };
         let (reason, bytes) = self.producer.finish_refused(Refusal {

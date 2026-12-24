@@ -1,169 +1,63 @@
-from RattleGenerated.Prelude use ThisTarget
+from Prim.Native.Nat use suc
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
+from Rattle.hls_export.crate.proofs.Names use
+    inserted, gone-then, looked, total, now-has, replaced, AreGone, Alive, stays-then, has-more, has-last, Forgets,
+    forget-one, removed, forget-none
+from Rattle.hls_export.specs use entry_urls, AreSpans, ServesAt, held_in, Has, named
+from Rattle.hls_rendition.specs use all_shown, Finds, IsNewest, entries, newest_track, shown_as
+from Rattle.hls_rendition.types use track-Track as Track, tracks-Tracks as Tracks
+from RattleGenerated.Prelude use ThisTarget, None, Option, Some, ℕ, min, ◌+◌, ◌<◌, ◌≤◌, max, ◌-◌, take, List
 mod proofs ⦃this_target : ThisTarget⦄ where
+mod Lists
+mod Names
 
-mod Turns
-
-from Prim.Native.Nat use zero, ◌+◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Traits.Clone use all_equal, same as same_clone
 from Rattle.hls_export.crate.needs use
-    rendition-list-rows-preserved-goal, rendition-list-slots-preserved-goal,
-    rendition-impl-Rendition-new-invariant_of-result-goal, rendition-impl-Rendition-group-invariant_of-self-goal,
-    rendition-impl-Rendition-reach-invariant_of-self-goal, rendition-impl-Rendition-end-invariant_of-self-goal,
-    rendition-impl-Rendition-stop-invariant_of-self-goal, rendition-impl-Rendition-break_continuity-invariant_of-self-goal,
-    rendition-impl-Rendition-finish-invariant_of-self-goal, rendition-impl-Rendition-fail-invariant_of-self-goal,
-    rendition-impl-Rendition-segment-returns-goal, rendition-impl-Rendition-segment_at-returns-goal,
-    rendition-impl-Rendition-listed-covered-init-goal, rendition-impl-Rendition-media_playlist-listed-preserved-goal,
-    rendition-impl-Rendition-timeline-spans-preserved-goal
-from Rattle.hls_export.crate.proofs.Turns use
-    counts_on, here, inside, rising, rising-at, segments-more, serves, serves-at, spans-more, turn-event, turn-none, turn-over,
-    turn-push, turn-reset, turn-row, turn-start, urls-more
-from Rattle.hls_export.specs use InTurn, all_counted, urls
-from Rattle.hls_grid.specs use Arrives, Breaks, Ends, Finishes, Reaches, Stops, all_nanos, anew, group_at, is_back, nanos
+    rendition-impl-Rendition-media_playlist-listed-preserved-goal, rendition-impl-Rendition-media_playlist-returns-goal,
+    rendition-impl-Rendition-timeline-spans-preserved-goal, rendition-impl-Rendition-timeline-returns-goal,
+    rendition-impl-Rendition-segment_at-returns-goal, counts-impl-Counts-join-invariant_of-self-goal,
+    counts-impl-Counts-join-returns-goal, counts-impl-Counts-join-returns-clause-stays-goal,
+    counts-impl-Counts-reach-invariant_of-self-goal, counts-impl-Counts-reach-returns-goal,
+    counts-impl-Counts-reach-returns-clause-stays-goal, counts-impl-Counts-leave-invariant_of-self-goal,
+    counts-impl-Counts-leave-returns-goal, counts-impl-Counts-forget-gone-preserved-goal, counts-impl-Counts-forget-returns-goal,
+    counts-impl-Counts-forget-returns-clause-all-goal, export-groups-returns-goal
+from Rattle.hls_export.crate.proofs.Lists use entries-more, here, segments-more, spans-more
 from Rattle.hls_playlist.specs use segment_url, segment_urls
-from Rattle.hls_window.specs use length, sequence, starts_at
-from RattleGenerated.Prelude use Some, [], inl, inr, refl, true, ◌++◌, ◌∷◌, ◌≡◌
+from Rattle.hls_window.specs use length, starts_at, FindsAt, get_elem?
+from RattleGenerated.Prelude use [], inl, inr, refl, true, ◌++◌, ◌∷◌, ◌≡◌
+from RattleOwnership.References use RefValue
+from native.Decide use dec_lt
 from native.List use length-append
+from Rattle.std.specs.Collections.BTree use Alters, seen
+from Rattle.core.specs.Traits.Cmp use list_cmp, nat_cmp
+from Rattle.core.specs.Lemmas.Unsafe.Elements use with_last
+from Rattle.hls_export.types use counts-Named as Held
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc)
 
--- ---- What the grid completed
-
-pub rendition-list-slots-preserved {𝓁} : rendition-list-slots-preserved-goal {𝓁}
-rendition-list-slots-preserved known count last is turn =
-    let (seen, ends, now) = known.slots.invariant count last is turn in
-    let slot = known.in-Some.field-0 in
-    let next = (rw known.in-Some.is at known.next.ensures.value).lower in
-    let (after, counts, left) = counts_on seen slot known.borrow-next.new (ap (λ slots. all_counted (Some seen) slots) (sym next) ∙ ends) in
-    elim known.if-is_reset.branch [
-      | inl way ↦
-        let resets = known.is_reset.ensures.value.0 way.if-is_reset.is in
-        (anew, ap (λ slots. all_counted (Some seen) slots) (sym (next ∙ ap (λ slot. slot ∷ known.borrow-next.new) resets)) ∙ ends,
-            turn-reset known.if-is_reset.listing known.if-is_reset.window
-                (ap (λ window. window.rows) way.window-is ∙ way.reset.ensures.value.0) (way.rows-is ∙ way.clear.ensures.empties))
-      | inr way ↦ (after, left, elim way.after-match-row.branch [
-        | inl some ↦ rw (way.window-is, way.rows-is ∙ some.rows-is ∙ some.push.ensures.value)
-            (turn-row known.slots.listing known.if-is_reset.listing known.slots.window slot some.in-Some-row.field-0 counts
-                (rw way.listing-is (rw some.in-Some-row.is at way.row.ensures.value)) now)
-        | inr none ↦ rw (way.window-is, way.rows-is ∙ none.rows-is)
-            (turn-none after known.slots.listing known.if-is_reset.listing known.slots.window slot (known.is_reset.ensures.value.1 way.if-is_reset.is)
-                (rw way.listing-is (rw none.in-None.is at way.row.ensures.value)) now)
-      ])
-    ]
-
-pub rendition-list-rows-preserved {𝓁} : rendition-list-rows-preserved-goal {𝓁}
-rendition-list-rows-preserved known count last is turn =
-    let now = known.rows.invariant count last is turn in
-    let row = known.in-Some-next.field-0 in
-    let next = (rw known.in-Some-next.is at known.next-2.ensures.value).lower in
-    turn-push known.slots.listing known.rows.window known.borrow-push-2.new row known.borrow-next-2.new known.push-2.ensures.stays known.push-2.ensures.moves
-        (subst (InTurn last known.slots.listing known.rows.window) next now)
-
--- ---- Calls
-
-pub rendition-impl-Rendition-new-invariant_of-result {𝓁} : rendition-impl-Rendition-new-invariant_of-result-goal {𝓁}
-rendition-impl-Rendition-new-invariant_of-result known =
-    record { numbered = turn-start known.new-grid.result known.new-listing.result known.new.result
-        (ap (λ it. it.newest) known.new-grid.ensures.value.0) known.new.ensures.value.0 }
-
-pub rendition-impl-Rendition-group-invariant_of-self {𝓁} : rendition-impl-Rendition-group-invariant_of-self-goal {𝓁}
-rendition-impl-Rendition-group-invariant_of-self known =
-    record { numbered = turn-event known.args.self.old.grid known.borrow-group.new known.args.self.old.listing known.borrow-list.new
-        known.args.self.old.window known.borrow-list-2.new
-        (Arrives (is_back known.args.self.old.grid.last known.args.pts) (group_at known.args.start known.args.pts known.args.media)) known.group-slots.ensures.value
-        known.list.ensures.value known.ranges.self-invariant.numbered }
-
-pub rendition-impl-Rendition-reach-invariant_of-self {𝓁} : rendition-impl-Rendition-reach-invariant_of-self-goal {𝓁}
-rendition-impl-Rendition-reach-invariant_of-self known =
-    record { numbered = turn-event known.args.self.old.grid known.borrow-reach.new known.args.self.old.listing known.borrow-list.new
-        known.args.self.old.window known.borrow-list-2.new
-        (Reaches (nanos known.args.at)) known.reach-slots.ensures.value
-        known.list.ensures.value known.ranges.self-invariant.numbered }
-
-pub rendition-impl-Rendition-end-invariant_of-self {𝓁} : rendition-impl-Rendition-end-invariant_of-self-goal {𝓁}
-rendition-impl-Rendition-end-invariant_of-self known =
-    record { numbered = turn-event known.args.self.old.grid known.borrow-end.new known.args.self.old.listing known.borrow-list.new
-        known.args.self.old.window known.borrow-list-2.new
-        (Ends (nanos known.args.at)) known.end-slots.ensures.value
-        known.list.ensures.value known.ranges.self-invariant.numbered }
-
-pub rendition-impl-Rendition-stop-invariant_of-self {𝓁} : rendition-impl-Rendition-stop-invariant_of-self-goal {𝓁}
-rendition-impl-Rendition-stop-invariant_of-self known =
-    record { numbered = turn-event known.args.self.old.grid known.borrow-stop.new known.args.self.old.listing known.borrow-list.new
-        known.args.self.old.window known.borrow-list-2.new
-        (Stops (nanos known.args.at)) known.stop-slots.ensures.value
-        known.list.ensures.value known.ranges.self-invariant.numbered }
-
-pub rendition-impl-Rendition-break_continuity-invariant_of-self {𝓁} : rendition-impl-Rendition-break_continuity-invariant_of-self-goal {𝓁}
-rendition-impl-Rendition-break_continuity-invariant_of-self known =
-    record { numbered = turn-event known.args.self.old.grid known.borrow-break_continuity.new known.args.self.old.listing known.borrow-list.new
-        known.args.self.old.window known.borrow-list-2.new
-        Breaks known.break_continuity-slots.ensures.value
-        known.list.ensures.value known.ranges.self-invariant.numbered }
-
-pub rendition-impl-Rendition-finish-invariant_of-self {𝓁} : rendition-impl-Rendition-finish-invariant_of-self-goal {𝓁}
-rendition-impl-Rendition-finish-invariant_of-self known =
-    let (rows, over, _) = known.end.ensures.value in
-    record { numbered = turn-over known.borrow-finish.new known.borrow-list.new known.borrow-list-2.new known.borrow-end.new rows over (turn-event known.args.self.old.grid known.borrow-finish.new known.args.self.old.listing
-        known.borrow-list.new known.args.self.old.window known.borrow-list-2.new (Finishes (all_nanos known.args.reach) (all_nanos known.args.end)) known.finish-slots.ensures.value
-        known.list.ensures.value known.ranges.self-invariant.numbered) }
-
-pub rendition-impl-Rendition-fail-invariant_of-self {𝓁} : rendition-impl-Rendition-fail-invariant_of-self-goal {𝓁}
-rendition-impl-Rendition-fail-invariant_of-self known =
-    let (rows, failed) = known.fail.ensures.value in
-    record { numbered = turn-over known.args.self.old.grid known.args.self.old.listing known.args.self.old.window known.borrow-fail.new rows (λ live. absurd (cc (failed, live)))
-        known.ranges.self-invariant.numbered }
-
--- ---- What is served
-
-pub rendition-impl-Rendition-segment-returns {𝓁} : rendition-impl-Rendition-segment-returns-goal {𝓁}
-rendition-impl-Rendition-segment-returns known =
-    let it = known.args.self.now in
-    serves (sequence it.window) known.args.segment it.window.rows known.find.result (rising it.grid it.listing it.window known.ranges.self-invariant.numbered)
-        known.find.ensures.value
-
-pub rendition-impl-Rendition-segment_at-returns {𝓁} : rendition-impl-Rendition-segment_at-returns-goal {𝓁}
-rendition-impl-Rendition-segment_at-returns known =
-    serves-at known.args.millis known.args.self.now.window.rows known.find_at.result known.find_at.ensures.value
-
-pub rendition-impl-Rendition-listed-covered-init {𝓁} : rendition-impl-Rendition-listed-covered-init-goal {𝓁}
-rendition-impl-Rendition-listed-covered-init known =
-    (omega (known.len-count.ensures.value), λ index row past is.
-        absurd (omega (known.len-count.ensures.value, past, inside known.args.self.now.window.rows index is)))
-
 pub rendition-impl-Rendition-media_playlist-listed-preserved {𝓁} : rendition-impl-Rendition-media_playlist-listed-preserved-goal {𝓁}
 rendition-impl-Rendition-media_playlist-listed-preserved known =
-    let (before, all, same, few, is) = known.listed.invariant in
-    let it = known.args.self.now in
-    let names = known.args.names.now in
+    let (done, all, urls) = known.listed.invariant in
+    let generation = known.args.self.now.tracks.generation in
     let query = known.args.query in
-    let segments = known.listed.segments in
-    let first = sequence it.window in
-    let row = known.in-Some.field-0.now in
+    let it = known.in-Some.field-0 in
     let next = (rw known.in-Some.is at known.next.ensures.value).lower in
-    let whole : it.window.rows ≡ before ++ (row ∷ known.borrow-next.new) = all ∙ ap (λ left. before ++ left) next in
-    let number : row.segment ≡ first + length segments = omega (same, rising-at first (length before) it.window.rows
-          (rising it.grid it.listing it.window known.ranges.self-invariant.numbered) (here before known.borrow-next.new row whole)) in
-    let tag : known.clone.result ≡ names.tag = known.clone.ensures.value.1 (all_equal same_clone) in
-    let push = known.push.ensures.value in
-    let long : length known.borrow-push.new ≡ length segments + 1 = omega (ap length push, length-append segments [ _ ]) in
-    let listed = urls names.generation names.tag query first in
-    (before ++ [ row ], whole ∙ sym (append_assoc before [ row ] _), omega (long, same, length-append before [ row ]),
-        omega (long, few, known.if-len-count.is, known.len.ensures.value),
-        ap (segment_urls names.generation query) push ∙ segments-more names.generation query segments _
-            ∙ ap (λ front. front ++ [ segment_url names.generation known.clone.result row.segment query ]) is
-            ∙ ap (λ tag. listed (length segments) ++ [ segment_url names.generation tag row.segment query ]) tag
-            ∙ ap (λ number. listed (length segments) ++ [ segment_url names.generation names.tag number query ]) number
-            ∙ sym (urls-more names.generation names.tag query first (length segments)) ∙ ap listed (sym long))
+    let tag = known.clone-2.ensures.value.1 (all_equal same_clone) ∙ known.tag.ensures.value in
+    (done ++ [ it ], all ∙ ap (λ left. done ++ left) next ∙ sym (append_assoc done [ it ] _),
+        ap (segment_urls generation query) known.push.ensures.value ∙ segments-more generation query known.listed.segments _
+            ∙ ap (λ front. front ++ [ segment_url generation known.clone-2.result it.row.now.segment query ]) urls
+            ∙ ap (λ tag. entry_urls generation query (all_shown done) ++ [ segment_url generation tag it.row.now.segment query ]) tag
+            ∙ sym (entries-more generation query done it))
 
 pub rendition-impl-Rendition-timeline-spans-preserved {𝓁} : rendition-impl-Rendition-timeline-spans-preserved-goal {𝓁}
 rendition-impl-Rendition-timeline-spans-preserved known =
     let (before, is, spans) = known.spans.invariant in
-    let row = known.in-Some.field-0.now in
-    let next = (rw known.in-Some.is at known.next.ensures.value).lower in
-    let rows = known.args.self.now.window.rows in
+    let row = known.in-Some-next.field-0.now in
+    let next = (rw known.in-Some-next.is at known.next.ensures.value).lower in
+    let rows = known.in-Some.field-0.now.lister.window.rows in
     let whole : rows ≡ before ++ (row ∷ known.borrow-next.new) = is ∙ ap (λ left. before ++ left) next in
     (before ++ [ row ], whole ∙ sym (append_assoc before [ row ] _), elim known.after-match-content.branch [
       | inl way ↦
@@ -173,3 +67,234 @@ rendition-impl-Rendition-timeline-spans-preserved known =
               (spans-more rows known.spans.all _ spans ((length before, row, here before known.borrow-next.new row whole, starts), _))
       | inr way ↦ rw way.all-is spans
     ])
+
+-- The newest track, once a caller has it.
+newest-is : (it : Tracks) (track : RefValue Track) {result : Option (RefValue Track)} → IsNewest (newest_track it) result → result ≡ Some track
+    → newest_track it ≡ Some track.now
+newest-is it track {result} newest is = go (newest_track it) (subst (IsNewest (newest_track it)) is newest)
+  where
+    go : (one : Option Track) → IsNewest one (Some track) → one ≡ Some track.now
+    go None never = absurd never
+    go (Some one) same = ap Some (sym same)
+
+pub rendition-impl-Rendition-timeline-returns {𝓁} : rendition-impl-Rendition-timeline-returns-goal {𝓁}
+rendition-impl-Rendition-timeline-returns known =
+    let it = known.args.self.now.tracks in
+    let (_, _, spans) = known.spans.invariant in
+    let newest = newest-is it known.in-Some.field-0 known.newest-track.ensures.value known.in-Some.is in
+    subst (λ newest. AreSpans (elim newest [ None ↦ [] | Some track ↦ track.lister.window.rows ]) known.spans.all) (sym newest) spans
+
+pub rendition-impl-Rendition-segment_at-returns {𝓁} : rendition-impl-Rendition-segment_at-returns-goal {𝓁}
+rendition-impl-Rendition-segment_at-returns known =
+    let it = known.args.self.now.tracks in
+    let tag = known.args.tag.now in
+    let millis = known.args.millis in
+    let track = known.in_ok-track.field-0 in
+    let newest = newest-is it track known.newest-track.ensures.value known.in_ok-track.is in
+    let ((index, there), starts) = subst (FindsAt millis known.window.result.now.rows) known.in_ok-find_at.is known.find_at.ensures.value in
+    let row = known.in_ok-find_at.field-0.now in
+    let at = ap (λ it. get_elem? it.rows index) (sym known.window.ensures.value) ∙ there in
+    let text = known.bytes.ensures.value ∙ ap (λ it. it.text) known.tag.ensures.value in
+    subst (λ newest. elim newest [ None ↦ known.if-eq.value ≡ None | Some track ↦ ServesAt tag millis track known.if-eq.value ]) (sym newest)
+      (elim known.if-eq.branch [
+        | inl same ↦ subst (ServesAt tag millis track.now) (sym same.value-is) (index, row, at, starts, refl,
+            sym text ∙ same_if_list_eq _ known.bytes.result.now tag (sym known.eq.ensures.value ∙ same.if-eq.is) (λ x y same. grind (same)))
+        | inr other ↦ subst (ServesAt tag millis track.now) (sym other.value-is) (inr (index, row, at, starts, λ is.
+            let on : known.eq.result ≡ true = known.eq.ensures.value ∙ rw (text ∙ is) (list_eq_itself _ tag (λ x. grind)) in
+            cc (on, other.if-eq.is)))
+      ])
+
+pub export-groups-returns {𝓁} : export-groups-returns-goal {𝓁}
+export-groups-returns known =
+    let it = known.in_ok-it.field-0 in
+    let rows = entries known.args.rendition.now.tracks in
+    let (index, there, segment, tag, _) = subst (Finds known.args.tag.now known.args.segment rows) known.in_ok-it.is
+            known.segment-it.ensures.value in
+    (index, shown_as it, there, segment, tag, ap (λ source. source.id) known.source.ensures.value, known.starts.ensures.value)
+
+-- ---- The discontinuities by name
+
+pub counts-impl-Counts-join-invariant_of-self {𝓁} : counts-impl-Counts-join-invariant_of-self-goal {𝓁}
+counts-impl-Counts-join-invariant_of-self known = record {
+  gone_names = gone-then known.args.self.old.names known.borrow-insert.new known.args.name _ known.args.self.old.gone known.args.self.old.gone
+      (inserted known.args.self.old.names known.borrow-insert.new known.args.name _ known.insert.ensures.value.1)
+      known.ranges.self-invariant.gone_names (λ _ here. here)
+      (λ none. absurd (grind (none, known.saturating_add-renditions.ensures.value)));
+}
+
+pub counts-impl-Counts-join-returns {𝓁} : counts-impl-Counts-join-returns-goal {𝓁}
+counts-impl-Counts-join-returns known =
+    let old = known.args.self.old in
+    let name = known.args.name in
+    let is = inserted old.names known.borrow-insert.new name _ known.insert.ensures.value.1 in
+    let was = looked old.names known.as_slice.result.now name known.get.ensures.value known.as_slice.ensures.value in
+    let same : total old.restarts (held_in old.names name) ≡ min (old.restarts + known.match-get.held-more) 18446744073709551615
+          = ap (total old.restarts) was ∙ elim known.match-get.branch [
+              | inl some ↦ rw (some.in-Some.is, some.held-more-is) refl
+              | inr none ↦ rw (none.in-None.is, none.held-more-is) refl
+            ] in
+    rw known.end-self (known.saturating_add.ensures.value ∙ sym same,
+        rw (now-has is) (grind (known.saturating_add-renditions.ensures.value)))
+
+pub counts-impl-Counts-join-returns-clause-stays {𝓁} : counts-impl-Counts-join-returns-clause-stays-goal {𝓁}
+counts-impl-Counts-join-returns-clause-stays known other =
+    let old = known.args.self.old in
+    let name = known.args.name in
+    let is = inserted old.names known.borrow-insert.new name _ known.insert.ensures.value.1 in
+    let was = looked old.names known.as_slice.result.now name known.get.ensures.value known.as_slice.ensures.value in
+    let same : total old.restarts (held_in old.names name) ≡ min (old.restarts + known.match-get.held-more) 18446744073709551615
+          = ap (total old.restarts) was ∙ elim known.match-get.branch [
+              | inl some ↦ rw (some.in-Some.is, some.held-more-is) refl
+              | inr none ↦ rw (none.in-None.is, none.held-more-is) refl
+            ] in
+    rw known.end-self (elim (is other) [
+      | inl (here, now) ↦ rw (now, here) (sym same, λ _. grind (known.saturating_add-renditions.ensures.value))
+      | inr (_, still) ↦ rw still (refl, λ on. on)
+    ])
+
+pub counts-impl-Counts-reach-invariant_of-self {𝓁} : counts-impl-Counts-reach-invariant_of-self-goal {𝓁}
+counts-impl-Counts-reach-invariant_of-self known = record {
+  gone_names = 
+      let old = known.args.self.old in
+      let new = known.borrow-get_mut.new in
+      let all = known.ranges.self-invariant.gone_names in
+      elim known.after-match-get_mut.branch [
+        | inl some ↦
+            let held = some.in-Some.field-0 in
+            let (here, alters) = rw some.in-Some.is at known.get_mut.ensures.value in
+            gone-then old.names new known.args.name.now held.new old.gone old.gone
+                (replaced old.names new known.args.name.now held.old held.new here alters) all (λ _ here. here)
+                (λ none. all known.args.name.now held.old here (sym (ap (λ it. it.renditions) some.end-held) ∙ none))
+        | inr none ↦ subst (λ names. AreGone names old.gone) (sym (rw none.in-None.is at known.get_mut.ensures.value).1) all
+      ];
+}
+
+-- What `reach` makes of the name's count.
+reached : (restarts more count : ℕ) → count ≤ 18446744073709551615
+    → (min (restarts + more) 18446744073709551615 ≤ min (restarts + max more (count - restarts)) 18446744073709551615)
+      × (count ≤ min (restarts + max more (count - restarts)) 18446744073709551615)
+reached restarts more count fits = grind (fits)
+
+pub counts-impl-Counts-reach-returns {𝓁} : counts-impl-Counts-reach-returns-goal {𝓁}
+counts-impl-Counts-reach-returns known lives =
+    let old = known.args.self.old in
+    let new = known.borrow-get_mut.new in
+    let name = known.args.name.now in
+    rw known.end-self (elim known.after-match-get_mut.branch [
+      | inl some ↦
+          let held = some.in-Some.field-0 in
+          let (here, alters) = rw some.in-Some.is at known.get_mut.ensures.value in
+          rw (now-has (replaced old.names new name held.old held.new here alters), some.end-held, some.max-more.ensures.value,
+              some.saturating_sub.ensures.value) (reached old.restarts held.old.more known.args.count omega).1
+      | inr none ↦ absurd (subst Alive (rw none.in-None.is at known.get_mut.ensures.value).0 lives)
+    ])
+
+pub counts-impl-Counts-reach-returns-clause-stays {𝓁} : counts-impl-Counts-reach-returns-clause-stays-goal {𝓁}
+counts-impl-Counts-reach-returns-clause-stays known other =
+    let old = known.args.self.old in
+    let new = known.borrow-get_mut.new in
+    let name = known.args.name.now in
+    rw known.end-self (elim known.after-match-get_mut.branch [
+      | inl some ↦
+          let held = some.in-Some.field-0 in
+          let (here, alters) = rw some.in-Some.is at known.get_mut.ensures.value in
+          stays-then old.names new old.restarts name held.new (replaced old.names new name held.old held.new here alters)
+              (rw (here, some.end-held, some.max-more.ensures.value, some.saturating_sub.ensures.value)
+                  (reached old.restarts held.old.more known.args.count omega).0)
+              (λ on. rw some.end-held (subst Alive here on)) other
+      | inr none ↦ rw (rw none.in-None.is at known.get_mut.ensures.value).1 (omega, λ on. on)
+    ])
+
+pub counts-impl-Counts-leave-invariant_of-self {𝓁} : counts-impl-Counts-leave-invariant_of-self-goal {𝓁}
+counts-impl-Counts-leave-invariant_of-self known = record {
+  gone_names =
+      let old = known.args.self.old in
+      let new = known.borrow-get_mut.new in
+      let name = known.args.name.now in
+      let all = known.ranges.self-invariant.gone_names in
+      let after = known.after-match-get_mut in
+      elim after.branch [
+        | inl some ↦
+            let held = some.in-Some.field-0 in
+            let (here, alters) = rw some.in-Some.is at known.get_mut.ensures.value in
+            let is = replaced old.names new name held.old held.new here alters in
+            let count = ap (λ it. it.renditions) some.end-held in
+            subst (AreGone new) (sym some.self-gone-is) (elim some.if-renditions-eq0.branch [
+              | inl gone ↦
+                  let pushed = gone.self-gone-is ∙ gone.push.ensures.value in
+                  subst (AreGone new) (sym pushed) (gone-then old.names new name held.new old.gone _ is all
+                      (λ name. has-more name old.gone _)
+                      (λ _. subst (λ it. Has name (old.gone ++ [ it ])) (sym (all_equal (λ x y is. is) known.args.name.now gone.to_vec.result gone.to_vec.ensures.value)) (has-last name old.gone)))
+              | inr on ↦ subst (AreGone new) (sym on.self-gone-is) (gone-then old.names new name held.new old.gone old.gone is all
+                  (λ _ here. here) (λ none. absurd (on.if-renditions-eq0.is (sym count ∙ none))))
+            ])
+        | inr none ↦ subst (AreGone new) (sym none.self-gone-is)
+            (subst (λ names. AreGone names old.gone) (sym (rw none.in-None.is at known.get_mut.ensures.value).1) all)
+      ];
+}
+
+pub counts-impl-Counts-leave-returns {𝓁} : counts-impl-Counts-leave-returns-goal {𝓁}
+counts-impl-Counts-leave-returns known other =
+    let old = known.args.self.old in
+    let new = known.borrow-get_mut.new in
+    let name = known.args.name.now in
+    rw known.end-self (elim known.after-match-get_mut.branch [
+      | inl some ↦
+          let held = some.in-Some.field-0 in
+          let (here, alters) = rw some.in-Some.is at known.get_mut.ensures.value in
+          elim (replaced old.names new name held.old held.new here alters other) [
+            | inl (same, now) ↦ (rw (now, same, here, some.end-held) refl, λ differs. absurd (differs same))
+            | inr (_, still) ↦ rw still (refl, λ _ on. on)
+          ]
+      | inr none ↦ rw (rw none.in-None.is at known.get_mut.ensures.value).1 (refl, λ _ on. on)
+    ])
+
+pub counts-impl-Counts-forget-gone-preserved {𝓁} : counts-impl-Counts-forget-gone-preserved-goal {𝓁}
+counts-impl-Counts-forget-gone-preserved known =
+    let first = known.args.self.old.names in
+    let now = known.gone.self-names in
+    let key = known.in-Some.field-0 in
+    let gone = known.gone.self-gone in
+    let front = take (length gone - 1) gone in
+    let (same, living, are) = known.gone.invariant in
+    let last : get_elem? gone (length gone - 1) ≡ Some key = sym known.pop.ensures.last ∙ known.in-Some.is in
+    let whole : gone ≡ front ++ [ key ] = with_last gone (length gone - 1) omega last in
+    let before : Forgets first now (front ++ [ key ]) = (living, subst (AreGone now) whole are) in
+    let was = looked now known.as_slice.result.now key known.get.ensures.value known.as_slice.ensures.value in
+    let after = known.after-match-get in
+    let Kept : Type 0 = Forgets first after.self-names known.borrow-pop.new in
+    let kept : Kept = subst (Forgets first after.self-names) (sym known.pop.ensures.rest) (elim after.branch [
+          | inl none ↦
+              let here = was ∙ ap seen none.in-Some-get.is in
+              rw none.self-names-is (forget-one first now none.borrow-remove.new key none.in-Some-get.field-0.now front before here
+                  none.if-renditions-eq0.is (removed now none.borrow-remove.new key (subst (λ name. Alters (list_cmp nat_cmp) now
+                      none.borrow-remove.new (list_cmp nat_cmp name) None None) none.as_slice-then-renditions-eq0.ensures.value
+                      none.remove.ensures.removes.1)))
+          | inr back ↦ rw back.self-names-is (forget-none first now key front before (elim back.not-in-Some-in-Some.branch [
+              | inl none ↦ λ held here _. cc (here, was ∙ ap seen none.in-None-get.is)
+              | inr some ↦ λ held here zero. some.if-renditions-eq0.is
+                  (ap more_renditions (sym (was ∙ ap seen some.in-Some-get.is) ∙ here) ∙ zero)
+            ]))
+        ]) in
+    (same, kept.0, kept.1)
+  where
+    more_renditions : Option Held → ℕ
+    more_renditions it = elim it [ None ↦ 0 | Some held ↦ held.renditions ]
+
+pub counts-impl-Counts-forget-returns {𝓁} : counts-impl-Counts-forget-returns-goal {𝓁}
+counts-impl-Counts-forget-returns known name lives =
+    let (same, living, _) = known.gone.invariant in
+    rw (known.end-self, same, living name lives) (refl, lives)
+
+pub counts-impl-Counts-forget-returns-clause-all {𝓁} : counts-impl-Counts-forget-returns-clause-all-goal {𝓁}
+counts-impl-Counts-forget-returns-clause-all known name held here =
+    let (_, _, gone) = known.gone.invariant in
+    elim (dec_lt 0 held.renditions) [
+      | yes some ↦ some
+      | no none ↦ absurd (none-left known.gone.self-gone (known.pop.ensures.some known.in-None.is)
+          (gone name held (sym (ap (λ it. held_in it.names name) known.end-self) ∙ here) (omega none)))
+    ]
+  where
+    none-left : {name : List ℕ} (all : List (List ℕ)) → length all ≡ 0 → Has name all → ⊥
+    none-left [] _ never = never
+    none-left (_ ∷ _) is _ = absurd (cc (is))

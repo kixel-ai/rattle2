@@ -41,16 +41,15 @@ pub fn unhex(text: &str) -> Vec<u8> {
         .collect()
 }
 
-/// Runs each recorded input, and says how many there were.
+/// Runs each recorded input, and says how many there were. Miri runs some.
 pub fn recorded() -> usize {
     let files = [
-        include_str!("../../rattle/moq_auth/moq.txt"),
-        include_str!("../../rattle/moq_mux_core/moq.txt"),
+        [include_str!("../../rattle/moq_auth/moq.txt")],
+        [include_str!("../../rattle/moq_mux_core/moq.txt")],
     ];
-    let mut count = 0;
-    let lines = files.into_iter().flat_map(|it| it.lines().enumerate());
-    // Miri takes few of them, and some of each script.
-    for (_, line) in lines.filter(|(index, it)| !cfg!(miri) || index % 24 == 5 && it.len() < 300) {
+    let list = include_str!("../tests/miri/real_crates_agree.txt");
+    let lines = chosen::lines(list, &files, chosen::of_script);
+    for [line] in &lines {
         let parts: Vec<_> = line.split(' ').collect();
         let [script, input, hash] = parts[..] else {
             panic!("{line} hasn't three parts");
@@ -60,7 +59,6 @@ pub fn recorded() -> usize {
             hash.wrapping_mul(31).wrapping_add((*it).into())
         });
         assert_eq!(answer.to_string(), hash, "{line}");
-        count += 1;
     }
-    count
+    lines.len()
 }

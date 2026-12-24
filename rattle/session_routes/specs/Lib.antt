@@ -1,0 +1,21 @@
+-- When a session has nothing to write.
+
+from Rattle.session_answer.specs use asked, waiting
+from Rattle.session_asks.specs use Asks
+from Rattle.session_parts.specs use Idle, Room
+from Rattle.session_parts.types use announce-Says
+from Rattle.session_routes.types use routes-Routes
+from RattleGenerated.Prelude use None, false, ◌≢◌
+from std.List use []
+from std.Path use ◌≡◌
+
+-- While its stream is open and the peer is known, there is no room for a message, or
+-- - all that the node gave is said, with no batch or edit half done, and the stream isn't about to finish,
+-- - an edit of the peer's that has no OK yet has its marker with the node, which then says that it reads by it,
+-- - what this side wants was asked for, or is as soon as the peer answers the last edit.
+abbrev pub Rests : routes-Routes → announce-Says → Type 0
+Rests it says =
+  it.is_closed ≡ false → it.is_silent ≡ false → it.key ≢ None → Room says →
+  (it.answer.steps ≡ []) × (it.routed.parts ≡ []) × Idle says × (it.is_leaving ≡ false)
+    × (asked it.answer.markers ≡ waiting it.answer.request)
+    × Asks it.routed

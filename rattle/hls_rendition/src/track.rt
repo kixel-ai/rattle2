@@ -1,0 +1,380 @@
+//! One track of a rendition, from its groups to its rows, and what it leaves to the track that replaces it.
+
+use hls_escape::Token;
+use hls_grid::{Grid, Timestamp};
+use hls_window::{Before, Expiry, Listing, Window, target_duration};
+
+use crate::lister::Lister;
+use crate::share::At;
+
+/// A picture's size in pixels.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Size {
+    pub width: u32,
+    pub height: u32,
+}
+
+/// What the catalog says of a rendition's track.
+#[derive(Clone, Drop)]
+pub struct Source {
+    /// What the caller calls it by, so that it can say later that its init segment is built. No other source of the rendition has it.
+    pub id: u64,
+    /// The broadcast and the track, in bytes that are the same only for the same track.
+    pub track: Vec<u8>,
+    /// The tag of each segment's URL: the track, its config and the rules that number it.
+    pub tag: Token,
+    /// The join interval, in nanoseconds.
+    pub interval: u64,
+    /// The picture's size, if it says so.
+    pub size: Option<Size>,
+}
+
+/// A group whose keyframe has another picture size than the one before it.
+#[derive(Clone, Copy, Drop)]
+struct Resize {
+    group: u64,
+    at: At,
+    size: Size,
+}
+
+/// What a track leaves to the one that replaces it. It isn't `Drop`, so it goes to exactly one track, and only that one numbers
+/// segments from then on.
+pub struct Claim {
+    before: Before,
+    target: u64,
+    /// The turn of the track that takes it.
+    turn: u64,
+}
+
+impl Claim {
+    /// Of a new rendition, in a broadcast that had this many discontinuities.
+    pub fn new(interval: u64, discontinuity: u64) -> Claim
+        ensures { (result.before.discontinuity ≡ discontinuity) × (result.turn ≡ 0) }
+    {
+        let before = Before { start: 0, after: None, covered: None, discontinuity, is_broken: false };
+        Claim { before, target: target_duration(hls_grid::segment_length(interval)), turn: 0 }
+    }
+
+    /// The same claim if a track listed nothing: the next one's rows go on from those of `last`, the one before it, if there is one.
+    pub fn follow(&mut self, last: Option<&Track>, source: &Source)
+        ensures { specs.GoesAfter self.old self.new source.now last }
+    {
+        (self.before.covered, self.before.after) = match last {
+            Some(last) => {
+                let before = last.leave(source);
+                // The open segment, where the next track starts, may be one that `last` listed.
+                self.before.start = self.before.start.max(before.start);
+                self.turn = last.turn.saturating_add(1);
+                (before.covered, before.after)
+            }
+            None => (None, None),
+        };
+    }
+
+    /// The same claim once another run of the publisher dropped every row: only numbers from `start` on are left.
+    pub fn anew(&mut self, start: u64)
+        ensures { self.new.before.discontinuity ≡ self.old.before.discontinuity }
+    {
+        self.before.start = start;
+        self.before.covered = None;
+        self.before.after = None;
+    }
+
+    /// Its first segment is `start` or a later one, behind a discontinuity if anything came before.
+    pub fn starting(self, start: u64, is_broken: bool) -> Claim
+        ensures {
+            (result ≡ record self { before = record self.before { start = result.before.start; is_broken = is_broken } })
+            × (self.before.start ≤ result.before.start)
+        }
+    {
+        let Claim { mut before, target, turn } = self;
+        before.start = before.start.max(start);
+        before.is_broken = is_broken;
+        Claim { before, target, turn }
+    }
+}
+
+/// One track, and the segments that it lists.
+#[derive(Drop)]
+pub struct Track {
+    source: Source,
+    /// How many tracks there were before it, of which the playlist had something.
+    turn: u64,
+    /// The init segment that its segments need, once that is built.
+    init: Option<Token>,
+    grid: Grid,
+    lister: Lister,
+    /// The picture's size as of the newest group, and the newest group that changed it.
+    size: Option<Size>,
+    resized: Option<Resize>,
+    /// Whether it had rows as it was replaced, or was still to get one.
+    is_listing: bool,
+    ghost sound: { specs.Sound grid lister },
+    ghost low: { is_listing ≡ true → lister.from.1.start ≤ lister.next },
+    ghost silent: { lister.share ≢ types.All → is_listing ≡ false → specs.IsSilent lister.window },
+}
+
+impl Track {
+    /// A track that goes on from `claim`, for a playlist of `depth` nanoseconds that starts at `sequence` until it has a row.
+    pub fn new(source: Source, claim: Claim, depth: u128, sequence: u64) -> Track
+        ensures {
+            (result.source ≡ source) × (result.turn ≡ claim.turn) × specs.Begins claim.before result.lister
+            × (result.is_listing ≡ false) × (result.init ≡ None)
+        }
+    {
+        let Claim { before, target, turn } = claim;
+        let grid = Grid::new(source.interval);
+        let lister = Lister::new(Listing::new(grid.length(), target, before), depth, sequence);
+        let size = source.size;
+        Track { source, turn, init: None, grid, lister, size, resized: None, is_listing: false }
+    }
+
+    pub fn source(&self) -> &Source
+        ensures { result.now ≡ self.now.source }
+    {
+        &self.source
+    }
+
+    /// Which of the playlist's tracks it is.
+    pub fn turn(&self) -> u64
+        ensures { result ≡ self.now.turn }
+    {
+        self.turn
+    }
+
+    pub fn init(&self) -> &Option<Token>
+        ensures { result.now ≡ self.now.init }
+    {
+        &self.init
+    }
+
+    pub fn set_init(&mut self, init: Option<Token>)
+        ensures { self.new ≡ record self.old { init = init } }
+    {
+        self.init = init;
+    }
+
+    /// Its playlist's `EXT-X-TARGETDURATION`.
+    pub fn target(&self) -> u64 {
+        self.lister.listing().target()
+    }
+
+    /// That is at least this.
+    pub fn raise_target(&mut self, target: u64)
+        ensures { specs.Rests self.old self.new }
+    {
+        self.lister.raise_target(target);
+    }
+
+    /// How many discontinuities there were so far.
+    pub fn discontinuity(&self) -> u64
+        ensures { result ≡ self.now.lister.listing.before.discontinuity }
+    {
+        self.lister.listing().before().discontinuity
+    }
+
+    pub fn window(&self) -> &Window
+        ensures { result.now ≡ self.now.lister.window }
+    {
+        self.lister.window()
+    }
+
+    pub fn expiry(&self) -> Option<Expiry> {
+        self.lister.expiry()
+    }
+
+    /// Whether it lists no more.
+    pub fn is_over(&self) -> bool
+        ensures { (result ≡ false → specs.IsLive self.now.lister.window) × (result ≡ true → specs.IsLive self.now.lister.window → ⊥) }
+    {
+        self.lister.is_over()
+    }
+
+    /// Whether the playlist had something of it as it was replaced.
+    pub fn is_listing(&self) -> bool
+        ensures { result ≡ self.now.is_listing }
+    {
+        self.is_listing
+    }
+
+    /// The first segment that isn't its own.
+    pub fn next(&self) -> u64
+        ensures { result ≡ self.now.lister.next }
+    {
+        self.lister.next()
+    }
+
+    /// How long the track serves a group after it is replaced, in nanoseconds.
+    pub fn set_max_age(&mut self, max_age: Option<u128>)
+        ensures { specs.Rests self.old self.new }
+    {
+        self.lister.set_expiry(match max_age {
+            Some(max_age) => Some(Expiry::new(max_age, self.grid.length())),
+            None => None,
+        });
+    }
+
+    /// A group that starts at `start` in its track's own units, which is `pts` on the grid. Its first frame is at `media`, and
+    /// its newest so far at `reach`. `size` is what its keyframe says of the picture. Groups come in the order of their starts, so
+    /// one that is not past the newest came already.
+    pub fn group(&mut self, start: u64, pts: Timestamp, media: Timestamp, reach: Timestamp, size: Option<Size>)
+        ensures { specs.Goes self.old self.new }
+    {
+        if self.is_over() || self.lister.has_seen(start) {
+            return;
+        }
+        let mut slots = self.grid.group(start, pts, media);
+        slots.append(&mut self.grid.reach(reach));
+        let at = At { place: pts.nanos(), media: media.nanos() };
+        self.lister.list(&self.grid, &self.source.tag, slots, Some((start, Some(at))));
+        if let Some(size) = size && self.size != Some(size) {
+            self.size = Some(size);
+            self.resized = Some(Resize { group: start, at, size });
+        }
+    }
+
+    /// The newest group has a frame at `at`.
+    pub fn reach(&mut self, at: Timestamp)
+        ensures { specs.Goes self.old self.new }
+    {
+        if self.is_over() {
+            return;
+        }
+        let slots = self.grid.reach(at);
+        self.lister.list(&self.grid, &self.source.tag, slots, None);
+    }
+
+    /// The newest group ended at `at`.
+    ///
+    /// If the picture's size changed in what isn't listed yet, that waits for the next group: the catalog may still say that
+    /// another config starts there.
+    pub fn group_end(&mut self, at: Timestamp)
+        ensures { specs.Goes self.old self.new }
+    {
+        if self.is_over() {
+            return;
+        }
+        if let (Some(resized), Some(first)) = (self.resized, self.grid.unplaced()) && resized.group >= first {
+            self.grid.declare(at);
+            return;
+        }
+        let slots = self.grid.end(at);
+        self.lister.list(&self.grid, &self.source.tag, slots, None);
+    }
+
+    /// The content stopped at `at`, as the only frame of the group at `start` says, or as groups were left out after it.
+    pub fn stop(&mut self, start: Option<u64>, at: Timestamp)
+        ensures { specs.Goes self.old self.new }
+    {
+        if self.is_over() {
+            return;
+        }
+        let group = match start {
+            Some(start) if self.lister.has_seen(start) => return,
+            Some(start) => Some((start, None)),
+            None => None,
+        };
+        let slots = self.grid.stop(at);
+        self.lister.list(&self.grid, &self.source.tag, slots, group);
+    }
+
+    /// Groups are missing after the newest.
+    pub fn break_continuity(&mut self)
+        ensures { specs.Goes self.old self.new }
+    {
+        if self.is_over() {
+            return;
+        }
+        let slots = self.grid.break_continuity();
+        self.lister.list(&self.grid, &self.source.tag, slots, None);
+    }
+
+    /// The track ended. Its last frame is at `reach` and its content ends at `end`, if known.
+    pub fn finish(&mut self, reach: Option<Timestamp>, end: Option<Timestamp>)
+        ensures { specs.Goes self.old self.new }
+    {
+        if self.is_over() {
+            return;
+        }
+        let slots = self.grid.finish(reach, end);
+        self.lister.list(&self.grid, &self.source.tag, slots, None);
+        self.lister.end();
+    }
+
+    /// It failed before it was complete. Its rows stay, but nothing is added.
+    pub fn fail(&mut self)
+        ensures { specs.Rests self.old self.new }
+    {
+        self.lister.fail();
+    }
+
+    /// It lists no more, whatever comes.
+    pub fn end(&mut self)
+        ensures { specs.Rests self.old self.new }
+    {
+        self.lister.end();
+    }
+
+    /// Another run of the publisher starts, whose groups follow a discontinuity. Rows and init segment were of the one before. A
+    /// track that is complete keeps its rows.
+    pub fn restart(&mut self)
+        ensures { specs.Goes (record self.old { init = None }) self.new }
+        ensures count {
+            self.new.lister.listing.before.discontinuity ≡ specs.raised self.old.lister.listing.before.discontinuity
+        }
+        ensures drops { specs.IsLive self.old.lister.window → self.new.lister.window.rows ≡ [] }
+        ensures stays {
+            (specs.IsLive self.old.lister.window → ⊥) → self.new.lister.window.rows ≡ self.old.lister.window.rows
+        }
+    {
+        self.lister.restart();
+        self.init = None;
+    }
+
+    /// Another track replaces this one, or none. It goes on with the segment that waits, if that has groups of its own.
+    ///
+    /// Gives whether it had something in the playlist, or a segment that was to get there.
+    pub fn retire(&mut self, successor: Option<&Source>) -> bool
+        requires { self.old.lister.share ≡ types.All }
+        ensures { specs.Stops self.old self.new × (self.new.is_listing ≡ true → result ≡ true) }
+    {
+        let is_over = self.is_over();
+        let theirs = self.handover(successor);
+        self.lister.retire(&self.grid, theirs);
+        let has_rows = self.lister.window().len() > 0;
+        // What a track that failed was to list never comes.
+        self.is_listing = has_rows || self.lister.is_pending() && !is_over;
+        has_rows || self.lister.is_pending()
+    }
+
+    /// The group that changed the picture to the size that `successor` has, if none of that size is listed yet.
+    ///
+    /// Media and catalog are two tracks, so the first group for a new config may come before it.
+    fn handover(&self, successor: Option<&Source>) -> Option<(u64, At)>
+        ensures { specs.IsOpenGroup (specs.held (specs.state self.now.grid)) result }
+    {
+        let (Some(successor), Some(resized), Some(first)) = (successor, self.resized, self.grid.unplaced()) else {
+            return None;
+        };
+        let is_known = successor.size == Some(resized.size) && successor.size != self.source.size;
+        if is_known && successor.track == self.source.track && resized.group >= first {
+            Some((resized.group, resized.at))
+        } else {
+            None
+        }
+    }
+
+    /// What its last row leaves to a track of `source`.
+    pub fn leave(&self, source: &Source) -> Before
+        ensures { specs.Leaves self.now source.now result }
+    {
+        self.lister.leave(source.track == self.source.track)
+    }
+
+    /// The same as a claim, for the track that replaces it.
+    pub fn hand_over(&self, source: &Source) -> Claim
+        ensures { specs.Leaves self.now source.now result.before × (result.turn ≡ specs.raised self.now.turn) }
+    {
+        Claim { before: self.leave(source), target: self.target(), turn: self.turn.saturating_add(1) }
+    }
+}

@@ -1,14 +1,14 @@
 //! Compares the translation with the answers of Rattle's interpreter, which `rattle/mir.sh` wrote.
 
-/// On each case, in a block of its own so that a sanitizer sees a read past the end.
+/// On each case, in a block of its own so that a sanitizer sees a read past the end. Miri would take hours for all, so it
+/// has only every `every`th.
 #[track_caller]
-fn agrees(answers: &str, function: fn(&[u8]) -> u64) {
+fn agrees(answers: &str, function: fn(&[u8]) -> u64, every: usize) {
     let cases = include_str!("../../../rattle/moq_session/mir/cases.txt");
     assert_eq!(cases.lines().count(), answers.lines().count());
     assert!(answers.lines().count() > 100);
     for (index, (case, answer)) in cases.lines().zip(answers.lines()).enumerate() {
-        // Miri would take hours for all.
-        if cfg!(miri) && (index % 24 != 0 || case.len() > 2 * 60) {
+        if cfg!(miri) && (index % every != 0 || case.len() > 2 * 60) {
             continue;
         }
         let bytes: Box<[u8]> = (0..case.len() / 2)
@@ -19,21 +19,23 @@ fn agrees(answers: &str, function: fn(&[u8]) -> u64) {
 }
 
 macro_rules! agree {
-    ($($name:ident)*) => {$(
+    ($($name:ident / $every:literal)*) => {$(
         #[test]
         fn $name() {
             let answers = include_str!(concat!("../../../rattle/moq_session/mir/", stringify!($name), ".txt"));
-            agrees(answers, moq_session::$name);
+            agrees(answers, moq_session::$name, $every);
         }
     )*};
 }
 
 agree! {
-    pair_cases peer_cases life_cases
+    pair_cases / 24 peer_cases / 24 announce_cases / 120 life_cases / 24
 }
 
-/// Random bytes, whose count is below `most`.
-fn scripts(seed: u64, most: u64, mut each: impl FnMut(&[u8])) {
+const COUNT: u32 = 5000;
+
+/// So many random scripts, whose length is below `most`.
+fn scripts(seed: u64, count: u32, most: u64, mut each: impl FnMut(&[u8])) {
     let mut state = seed;
     let mut next = || {
         // SplitMix64
@@ -43,7 +45,7 @@ fn scripts(seed: u64, most: u64, mut each: impl FnMut(&[u8])) {
         it = (it ^ (it >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
         it ^ (it >> 31)
     };
-    let count = std::env::var("SCRIPTS").map_or(5000, |it| it.parse().expect("a number"));
+    let count = std::env::var("SCRIPTS").map_or(count, |it| it.parse().expect("a number"));
     for _ in 0..count {
         let len = next() % most;
         let script: Vec<u8> = (0..len).map(|_| next() as u8).collect();
@@ -56,8 +58,19 @@ fn scripts(seed: u64, most: u64, mut each: impl FnMut(&[u8])) {
 #[test]
 #[cfg_attr(miri, ignore = "the recorded cases are enough")]
 fn any_script_comes_to_rest() {
-    scripts(11, 300, |script| {
+    scripts(11, COUNT, 300, |script| {
         assert_ne!(moq_session::pair_cases(script), 0, "{script:?}");
+    });
+}
+
+/// The same of announcements, while the rights of both ends change. In debug, each takes 30 times as long. A failure also means
+/// that an end shows a wrong broadcast, or one that its rights don't cover.
+#[test]
+#[cfg_attr(miri, ignore = "the recorded cases are enough")]
+fn any_announcement_comes_to_rest() {
+    let count = if cfg!(debug_assertions) { 300 } else { COUNT };
+    scripts(13, count, 300, |script| {
+        assert_ne!(moq_session::announce_cases(script), 0, "{script:?}");
     });
 }
 
@@ -66,7 +79,7 @@ fn any_script_comes_to_rest() {
 #[test]
 #[cfg_attr(miri, ignore = "the recorded cases are enough")]
 fn any_life_comes_to_rest() {
-    scripts(12, 300, |script| {
+    scripts(12, COUNT, 300, |script| {
         let hash = moq_session::life_cases(script);
         // Less says which `return` of `life.rt` it was.
         assert!(hash >= 100, "{hash} from {script:?}");

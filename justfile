@@ -119,6 +119,10 @@ mir2wasm: toolchain
 mir2wasm-bugs: toolchain
     quest gate python3 rattle/mir2wasm/bugs.py
 
+# Check that Rattle refuses each planted mistake in how rattle/cpython_bytes treats an object of CPython's, the GIL or an exception.
+cpython-bugs: toolchain
+    quest gate python3 -I rattle/cpython_bytes/bugs.py
+
 # Compile the leaves in wasm2lean to WebAssembly, or only these, and check the Lean proofs about those bytes. Only azure-x64
 # and azure-arm may run Lean.
 wasm2lean *leaves:
@@ -172,7 +176,27 @@ test *args:
 # Look for undefined behavior and leaks with Miri in each crate that didn't pass before, or in the tests with these names or of a crate, as with `-E 'package(slab)'`.
 [positional-arguments]
 miri *args:
-    quest gate rattle/snek.sh test --target miri {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude ffi-replay --exclude migrate --exclude mir2js --exclude parity --exclude rattle-ir --exclude rattle-native --exclude snek --exclude snek-ffi --exclude snek-std --tests --target x86_64-unknown-linux-gnu" } }} "$@"
+    quest gate rattle/snek.sh test --target miri {{ if args == "" { "" } else { "-- nextest run --no-fail-fast --workspace --exclude ffi-replay --exclude migrate --exclude mir2js --exclude mir2llvm --exclude parity --exclude rattle-ir --exclude rattle-native --exclude snek --exclude snek-ffi --exclude snek-std --tests --target x86_64-unknown-linux-gnu" } }} "$@"
+
+# Compare the objects that LLVM makes of `mir2llvm`'s text with the answers of Rattle's interpreter. The arguments pick parts and crates, as with `just llvm gate spike`. `just ci` does the part `gate`.
+llvm *args:
+    cargo build -p mir2llvm --example check
+    nix develop .#llvm --command quest gate "${CARGO_TARGET_DIR:-target}/debug/examples/check" {{ args }}
+
+# Make a shared and a static library that C calls of these crates, which have a `[c]` in their snek.toml, from their MIR and with no Rust. It goes to .tmp/c, and `just fetch` gets the MIR.
+c +arguments:
+    cargo build -p snek
+    nix develop .#llvm --command quest gate "${CARGO_TARGET_DIR:-target}/debug/snek" c {{ arguments }}
+
+# Compare `mir2llvm` with `mir2rs` through `rustc`, and with Rattle's own compiler where that runs: `run` for the code, `compile` for the time to make it.
+llvm-bench part *args:
+    cargo build --release -p mir2llvm --example emit
+    nix develop .#llvm --command quest gate python3 mir2llvm/bench/bench.py {{ part }} {{ args }}
+
+# Choose again which recorded cases Miri runs of a test, such as `just miri-cases kongest kongest_cases`, once its answers changed. They reach the code that its present cases do, or with `--all`, that any case does. Needs x86-64 Linux.
+[positional-arguments]
+miri-cases *args:
+    nix develop .#bench --command quest gate record/chosen/choose.py "$@"
 
 # Build the bundle that `just toolchain` downloads from source, as .tmp/stdlib.tar.zst. Takes about 5 minutes.
 stdlib:
@@ -253,6 +277,18 @@ ffi-bugs:
 snek-ffi-bugs *mistakes:
     quest gate snek-ffi/planted.sh {{ mistakes }}
 
+# Test the Python that `snek ffi` writes, or only these crates and tests of it on the newest CPython.
+snek-ffi-python *names:
+    quest gate snek-ffi/python/test.sh {{ names }}
+
+# Check that those tests see each mistake planted in it, or these.
+snek-ffi-python-bugs *mistakes:
+    quest gate snek-ffi/python/planted.sh {{ mistakes }}
+
+# Time the same calls through what `snek ffi` writes and through rust2's Python, and count the copies of a payload.
+snek-ffi-python-measure:
+    quest gate snek-ffi/python/measure.sh
+
 # Compare the same calls with moq's own TypeScript, and list how that differs. It gets moq from GitHub and zod from npm.
 ffi-js:
     rattle/snek.sh upstream parity/auth
@@ -297,6 +333,7 @@ kongest: toolchain
 # Compare how many bytes the translated crates and those they port add to a wasm32 program. It gets moq from GitHub.
 size:
     rattle/snek.sh upstream parity/wire
+    rattle/snek.sh upstream parity/net
     quest gate parity/size/size.sh
 
 # Translate the rule of kixel-net's Agda proof, and write the cases that tie it to the router as proofs about that rule and ours. `just prove` checks them, and that the two rules are equal.

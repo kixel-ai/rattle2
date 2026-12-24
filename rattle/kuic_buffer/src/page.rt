@@ -1,0 +1,182 @@
+//! 1 KiB of a stream, with a bit for each byte that is there.
+
+ghost { from native.Bits use test_bit };
+ghost { from native.List use get_elem? };
+
+/// How many offsets a page has. The first is a multiple of this.
+pub(crate) const PAGE: usize = 1024;
+
+/// What a page takes on the heap: its bytes, a bit for each, and how many there are.
+pub(crate) const ROOM: u64 = 1160;
+
+#[derive(Drop)]
+pub(crate) struct Page {
+    present: [u64; 16],
+    bytes: [u8; 1024],
+    count: u32,
+    ghost exact: { count ≡ specs.ones present 0 1024 },
+}
+
+impl Page {
+    #[total]
+    pub fn empty() -> Page
+        ensures { (i : ℕ) → specs.held result i ≡ None }
+        ensures count { result.count ≡ 0 }
+    {
+        Page { present: [0; 16], bytes: [0; 1024], count: 0 }
+    }
+
+    /// How many bytes are there.
+    #[total]
+    pub fn count(&self) -> usize
+        ensures { result ≡ self.now.count }
+    {
+        self.count as usize
+    }
+
+    /// Stores the bytes that aren't there yet, from `at` on, and returns how many those are.
+    #[total]
+    pub fn put(&mut self, at: usize, bytes: &[u8]) -> usize
+        requires { at + length bytes.now ≤ 1024 }
+        ensures { (i : ℕ) → specs.held self.new i ≡ specs.or_else (specs.held self.old i) (specs.byte_at at bytes.now i) }
+        ensures count { self.new.count ≡ self.old.count + result }
+        ensures itself { specs.Counted self.new }
+    {
+        let before = self.present;
+        let there = set(&mut self.present, at, at + bytes.len(), true);
+        if there == 0 {
+            // Nearly always.
+            copy(&mut self.bytes, at, bytes);
+        } else {
+            fill(&mut self.bytes, &before, at, bytes);
+        }
+        let new = bytes.len() - there;
+        self.count += new as u32;
+        new
+    }
+
+    /// The bytes from `at` on up to the first that isn't there, and at most `most`.
+    #[total]
+    pub fn from(&self, at: usize, most: usize) -> &[u8]
+        requires { at < 1024 × 0 < most }
+        ensures { (i : ℕ) → i < length result.now → specs.held self.now (at + i) ≡ get_elem? result.now i }
+        ensures most { length result.now ≤ most × at + length result.now ≤ 1024 }
+        ensures none { length result.now ≡ 0 → specs.held self.now at ≡ None }
+    {
+        let count = run(&self.present, at, at + most.min(PAGE - at));
+        self.bytes.split_at(at).1.split_at(count).0
+    }
+
+    /// Whether all bytes from `start` up to `end` are there. If not, the first that isn't.
+    #[total]
+    pub fn gap(&self, start: usize, end: usize) -> Option<usize>
+        requires { start ≤ end × end ≤ 1024 }
+        ensures {
+            elim result [
+                | Some at ↦ (start ≤ at) × (at < end) × (specs.held self.now at ≡ None)
+                | None ↦ (i : ℕ) → start ≤ i → i < end → specs.held self.now i ≢ None
+            ]
+        }
+    {
+        let at = start + run(&self.present, start, end);
+        if at < end { Some(at) } else { None }
+    }
+
+    /// Forgets the bytes from `start` up to `end`, and returns how many those were.
+    #[total]
+    pub fn forget(&mut self, start: usize, end: usize) -> usize
+        requires { start ≤ end × end ≤ 1024 }
+        ensures { (i : ℕ) → specs.held self.new i ≡ cond (specs.between start end i) None (specs.held self.old i) }
+        ensures count { self.new.count + result ≡ self.old.count }
+        ensures itself { specs.Counted self.new }
+    {
+        let gone = set(&mut self.present, start, end, false);
+        self.count -= gone as u32;
+        gone
+    }
+}
+
+// ---- Bits, 64 to a word
+
+/// The bits from `low` on, `len` of them.
+#[inline]
+#[total]
+fn mask(low: usize, len: usize) -> u64
+    requires { 0 < len × low + len ≤ 64 }
+    ensures { (i : ℕ) → test_bit result i ≡ specs.between low (low + len) i }
+{
+    (u64::MAX >> (64 - len)) << low
+}
+
+/// How many bits in a row are set from `start` on, looking no further than `end`.
+#[total]
+fn run(present: &[u64; 16], start: usize, end: usize) -> usize
+    requires { start ≤ end × end ≤ 1024 }
+    ensures within { start + result ≤ end }
+    ensures all { (i : ℕ) → start ≤ i → i < start + result → specs.is_set present.now i ≡ true }
+    ensures stops { start + result < end → specs.is_set present.now (start + result) ≡ false }
+{
+    let mut at = start;
+    'words: while at < end {
+        let low = at % 64;
+        let count = (present[at / 64] >> low).trailing_ones() as usize;
+        at += count;
+        if low + count < 64 {
+            return at.min(end) - start;
+        }
+    }
+    end - start
+}
+
+/// Sets the bits from `start` up to `end`, or clears them, and returns how many were set.
+#[total]
+fn set(present: &mut [u64; 16], start: usize, end: usize, to: bool) -> usize
+    requires { start ≤ end × end ≤ 1024 }
+    ensures { (i : ℕ) → specs.is_set present.new i ≡ cond (specs.between start end i) to (specs.is_set present.old i) }
+    ensures before { result ≡ specs.ones present.old start (end - start) }
+{
+    let mut at = start;
+    let mut before = 0;
+    'words: while at < end {
+        let low = at % 64;
+        let len = (end - at).min(64 - low);
+        let mask = mask(low, len);
+        let word = present[at / 64];
+        if word & mask != 0 {
+            // It isn't one instruction on every host.
+            before += (word & mask).count_ones() as usize;
+        }
+        present[at / 64] = if to { word | mask } else { word & !mask };
+        at += len;
+    }
+    before
+}
+
+/// Puts the bytes from `at` on that have no bit.
+#[cold]
+#[inline(never)]
+#[total]
+fn fill(into: &mut [u8; 1024], present: &[u64; 16], at: usize, bytes: &[u8])
+    requires { at + length bytes.now ≤ 1024 }
+    ensures {
+        (i : ℕ) → get_elem? into.new i
+            ≡ cond (specs.between at (at + length bytes.now) i && not (specs.is_set present.now i)) (specs.byte_at at bytes.now i) (get_elem? into.old i)
+    }
+{
+    let mut at = at;
+    'bytes: for byte in bytes {
+        if present[at / 64] >> (at % 64) & 1 == 0 {
+            into[at] = *byte;
+        }
+        at += 1;
+    }
+}
+
+/// Puts `bytes` over those of `out` from `at` on.
+#[total]
+pub(crate) fn copy(out: &mut [u8], at: usize, bytes: &[u8])
+    requires { at + length bytes.now ≤ length out.old }
+    ensures { out.new ≡ specs.patch out.old at bytes.now }
+{
+    out.split_at_mut(at).1.split_at_mut(bytes.len()).0.copy_from_slice(bytes);
+}

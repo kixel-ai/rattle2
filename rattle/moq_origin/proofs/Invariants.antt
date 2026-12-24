@@ -1,0 +1,20 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.moq_origin.crate.given use export-impl-Machine-tell-given, scripts-tell-given
+from RattleGenerated.Prelude use length, ⊤, ◌≡◌
+
+abbrev pub export-impl-Machine-tell {𝓁} : export-impl-Machine-tell-given {𝓁, _}
+export-impl-Machine-tell = record {
+  out = λ _. ⊤;
+  out-measure = λ now. length now.out;
+  orders = λ now. (now.self.old.slot ≡ now.args.self.old.slot) × (now.self.old.is_open ≡ now.args.self.old.is_open);
+  orders-measure = λ now. length now.orders;
+}
+
+abbrev pub scripts-tell {𝓁} : scripts-tell-given {𝓁, _}
+scripts-tell = record {
+  orders = λ _. ⊤;
+  orders-measure = λ now. length now.machine.orders;
+  sorted = λ _. ⊤;
+}

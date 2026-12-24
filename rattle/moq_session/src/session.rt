@@ -5,6 +5,7 @@
 
 ghost { use Rattle.paths.specs as paths };
 ghost { use Rattle.session_control.specs as control };
+ghost { use Rattle.session_parts.specs as shares };
 ghost { use Rattle.session_parts.types as parts };
 
 use session_tracks::publish::Publication;
@@ -20,20 +21,24 @@ use moq_ietf::Token;
 use moq_lite::setup::encode_target;
 use moq_lite::{Probe, ProbeLevel, Range, Setup, Subscribe, Track};
 use kio::clock::Instant;
+use kixel_node::Node;
 use track_engine::engine::Engine;
+use session_parts::announce::Says;
+use session_routes::{Link, Routes};
 use session_parts::half::How;
 use session_parts::inbox::IN_MAX;
 use session_parts::pipe::{OUT_MAX, Pipe};
+use session_parts::share::{Turns, Used};
 use session_parts::talk::{Asks, Once};
 use session_parts::timers::{Alarm, Timers};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 use track_ledger::table::{Id, Table};
 
 /// How many streams there are at once, in both directions.
 pub const STREAMS_MAX: u32 = 256;
 
-/// The least streams of one kind that a session works with: a Subscribe Stream and its Track Stream, or a group and a SETUP.
-const SHARE_MIN: u32 = 2;
+/// The least streams of one kind that a session works with: a SETUP, an Announce Stream, which stays, and a group.
+const SHARE_MIN: u32 = 3;
 
 /// How many tracks a session offers.
 pub const OFFERS_MAX: usize = 256;
@@ -76,42 +81,6 @@ pub enum Next {
     Idle,
 }
 
-/// How many streams there are of each kind: who opened them, and whether they have both directions.
-///
-/// Each kind has a quarter of all. If they shared them, both sides could fill theirs with groups to send, and wait for ever
-/// for the other to take one.
-#[derive(Clone, Copy)]
-pub(crate) struct Used {
-    asks: u32,
-    groups_in: u32,
-    controls: u32,
-    groups_out: u32,
-}
-
-impl Used {
-    fn of(&self, is_theirs: bool, is_bidi: bool) -> u32
-        ensures { (share : _) → specs.Within share self.now → result ≤ share }
-    {
-        match (is_theirs, is_bidi) {
-            (true, true) => self.asks,
-            (true, false) => self.groups_in,
-            (false, true) => self.controls,
-            (false, false) => self.groups_out,
-        }
-    }
-
-    pub(crate) fn set(&mut self, is_theirs: bool, is_bidi: bool, count: u32)
-        ensures { (share : _) → count ≤ share → specs.Within share self.old → specs.Within share self.new }
-    {
-        match (is_theirs, is_bidi) {
-            (true, true) => self.asks = count,
-            (true, false) => self.groups_in = count,
-            (false, true) => self.controls = count,
-            (false, false) => self.groups_out = count,
-        }
-    }
-}
-
 /// A track that the peer can subscribe to.
 #[derive(Drop)]
 struct Offer {
@@ -136,6 +105,8 @@ pub struct Options {
     /// The path and the credential of a client whose transport has no place for them.
     pub path: Option<String>,
     pub token: Option<Vec<u8>>,
+    /// What it makes of the announcements of its peer.
+    pub link: Link,
 }
 
 pub struct Session {
@@ -148,7 +119,7 @@ pub struct Session {
     /// How many groups of a subscription are open at once.
     pub(crate) groups: usize,
     /// The peer's subscriptions with a group that found no stream. The first gets the next one that is free.
-    starved: VecDeque<Id>,
+    starved: Turns,
     first: Option<Id>,
     last: Option<Id>,
     offers: Vec<Offer>,
@@ -178,26 +149,39 @@ pub struct Session {
     /// Our Probe Stream, and whether the peer ended one, after which there is no other.
     pub(crate) ask: Option<Id>,
     pub(crate) has_no_estimate: bool,
-    closing: Option<SessionError>,
+    pub(crate) closing: Option<SessionError>,
     pub(crate) is_closed: bool,
+    pub(crate) routes: Routes,
+    /// Our Announce Stream, and the peer's.
+    pub(crate) routes_out: Option<Id>,
+    pub(crate) routes_in: Option<Id>,
+    /// [`Session::route`] may have something to do.
+    pub(crate) is_routing: bool,
+    /// The epoch of the rights that announcements go by. None if what the peer lets us do has changed since.
+    pub(crate) regions: Option<u64>,
+    /// When the peer has to have read some of our Announce Stream.
+    pub(crate) stall: Option<Instant>,
     ghost bounded: { streams.max ≡ types.session-STREAMS_MAX },
     ghost few: { length offers ≤ types.session-OFFERS_MAX },
     ghost agreed: { specs.Agreed timers access leave },
     /// Neither side has more than its share of any kind, and all shares fit the table.
-    ghost fair: { specs.Within share used × (4 * share ≤ types.session-STREAMS_MAX) },
+    ghost fair: { shares.Within share used × (4 * share ≤ types.session-STREAMS_MAX) },
+    /// No change of the rights is forgotten.
+    ghost heeded: { specs.Heeded is_routing regions access },
 }
 
 impl Session {
-    /// Starts a session, whose first action opens its Setup Stream. Its wakers are `tag * 2^32` and a slot.
-    pub fn new(engine: &mut Engine, now: Instant, tag: u32, options: Options) -> Session {
-        let Options { streams, groups, is_client, rights, takes_tokens, probe, path, token } = options;
+    /// Starts a session, whose first action opens its Setup Stream. Its wakers are `tag * 2^32` and a slot. It announces what
+    /// `node` has.
+    pub fn new(engine: &mut Engine, node: &Node, now: Instant, tag: u32, options: Options) -> Session {
+        let Options { streams, groups, is_client, rights, takes_tokens, probe, path, token, link } = options;
         let mut session = Session {
             tag,
             streams: Table::bounded(STREAMS_MAX),
-            used: Used { asks: 0, groups_in: 0, controls: 0, groups_out: 0 },
+            used: Used::new(),
             share: (streams.min(STREAMS_MAX) / 4).max(SHARE_MIN),
             groups: groups.max(1),
-            starved: VecDeque::new(),
+            starved: Turns::new(),
             first: None,
             last: None,
             offers: Vec::new(),
@@ -220,8 +204,14 @@ impl Session {
             has_no_estimate: false,
             closing: None,
             is_closed: false,
+            routes: Routes::new(node.me(), tag as u64, link, VERSION),
+            routes_out: None,
+            routes_in: None,
+            is_routing: true,
+            regions: None,
+            stall: None,
         };
-        let mut hello = Setup::default();
+        let mut hello = session.routes.setup(node.me());
         hello.probe = probe;
         if is_client {
             // As the peer refuses what isn't one.
@@ -241,6 +231,17 @@ impl Session {
         }
         let stream = Stream::ours(Role::SetupOut(setup), Opened { is_bidi: false, priority: CONTROL });
         session.add(engine, stream);
+        match Says::new(Pipe::new(), VERSION) {
+            Ok(says) => {
+                let stream = Stream::ours(Role::RoutesOut(says), Opened { is_bidi: false, priority: CONTROL });
+                session.routes_out = session.add(engine, stream);
+            }
+            Err(pipe) => {
+                // There was room.
+                pipe.abandon(0);
+                session.fail(SessionError::Internal);
+            }
+        }
         session
     }
 
@@ -312,6 +313,9 @@ impl Session {
         self.leave.advance(now);
         let end = self.leave.over();
         let over = self.access.advance(now);
+        if self.regions != Some(self.access.epoch()) {
+            self.is_routing = true;
+        }
         let reached = self.timers.advance(now);
         self.expire(engine, over);
         'reached: for alarm in reached.iter() {
@@ -339,10 +343,11 @@ impl Session {
         }
     }
 
-    /// Whether every stream ended and the driver heard of it.
+    /// Whether every stream ended and the driver heard of it, but for the two Announce Streams, which stay.
     pub fn is_quiet(&self) -> bool {
         'streams: for slot in 0..self.streams.slots() {
-            if self.streams.at(slot).is_some() {
+            let Some(id) = self.streams.at(slot) else { continue };
+            if self.routes_out != Some(id) && self.routes_in != Some(id) {
                 return false;
             }
         }
@@ -399,11 +404,13 @@ impl Session {
         None
     }
 
-    /// Subscribes to a range of a track, whose groups go to `track` of the engine. `None` if there are too many streams, or if
-    /// the range or the names can't be sent.
+    /// Subscribes to a range of whole groups of a track, which go to `track` of the engine. `None` if there are too many
+    /// streams, or if the range or the names can't be sent.
     pub fn open(&mut self, engine: &mut Engine, broadcast: &str, name: &str, range: Range, track: Id) -> Option<Id> {
         let broadcast = Path::new(broadcast).ok()?;
-        place(&range)?;
+        if !place(&range)?.is_whole() {
+            return None;
+        }
         // Its Subscribe Stream and its Track Stream.
         if self.is_closed || self.room(false, true) < 2 {
             return None;
@@ -605,6 +612,12 @@ impl Session {
             has_no_estimate: _,
             closing: _,
             is_closed: _,
+            routes: _,
+            routes_out: _,
+            routes_in: _,
+            is_routing: _,
+            regions: _,
+            stall: _,
         } = self;
         let mut streams = streams;
         'streams: while let Some(stream) = streams.pop() {
@@ -662,47 +675,23 @@ impl Session {
 
     /// Whether a group of this subscription can get a stream, after those that wait for longer.
     pub(crate) fn has_turn(&self, publication: Id) -> bool {
-        let mut free = self.room(false, false);
-        'waits: for id in self.starved.iter() {
-            if free == 0 || *id == publication {
-                break;
-            }
-            free -= 1;
-        }
-        free > 0
+        self.starved.has(publication, self.room(false, false))
     }
 
     /// It found none.
     pub(crate) fn wait_turn(&mut self, publication: Id) {
-        'waits: for id in self.starved.iter() {
-            if *id == publication {
-                return;
-            }
-        }
-        self.starved.push_back(publication);
+        self.starved.wait(publication);
     }
 
     /// It got one, or needs none for now, so the others may.
     pub(crate) fn leave_turn(&mut self, publication: Id) {
-        let mut rest = VecDeque::new();
-        'waits: while let Some(id) = self.starved.pop_front() {
-            if id != publication {
-                rest.push_back(id);
-            }
-        }
-        self.starved = rest;
+        self.starved.leave(publication);
         self.admit();
     }
 
     /// Goes on with those that can have a stream now.
     fn admit(&mut self) {
-        let mut turns = Vec::new();
-        'waits: for id in self.starved.iter() {
-            if turns.len() >= self.room(false, false) as usize {
-                break;
-            }
-            turns.push(*id);
-        }
+        let turns = self.starved.next(self.room(false, false));
         'turns: for id in turns.iter() {
             self.touch(*id);
         }
@@ -711,6 +700,7 @@ impl Session {
     /// Has `next` look at a stream.
     pub(crate) fn mark(&mut self, id: Id)
         ensures keeps { specs.Keeps self.old self.new }
+        ensures heeds { self.new.regions ≡ self.old.regions }
     {
         let Some(stream) = self.streams.get_mut(id) else { return };
         if stream.is_queued {
@@ -730,7 +720,10 @@ impl Session {
     }
 
     /// Has `next` go on with a stream at an instant, and not at the one that it had before. If that is reached, it does so now.
-    pub(crate) fn sleep(&mut self, id: Id, until: Instant) {
+    pub(crate) fn sleep(&mut self, id: Id, until: Instant)
+        ensures keeps { specs.Keeps self.old self.new }
+        ensures heeds { self.new.regions ≡ self.old.regions }
+    {
         if !self.timers.set(Alarm::Stream(id), until) {
             self.touch(id);
         }
@@ -739,6 +732,7 @@ impl Session {
     /// Has `next` go on with a stream.
     pub(crate) fn touch(&mut self, id: Id)
         ensures keeps { specs.Keeps self.old self.new }
+        ensures heeds { self.new.regions ≡ self.old.regions }
     {
         if let Some(stream) = self.streams.get_mut(id) {
             stream.is_busy = true;

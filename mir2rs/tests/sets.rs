@@ -1,0 +1,132 @@
+//! What a crate has with `avx2 = true`: a second copy of what reaches a vector, and only for a CPU that has AVX2 and FMA.
+
+/// The files of a crate that exports `c::f`, with this MIR.
+fn crate_of(interface: &str, mir: &str, avx2: bool) -> Result<[(&'static str, String); 6], String> {
+    let folder = tempfile::tempdir().expect("a folder");
+    let write = |name: &str, text: &str| {
+        std::fs::write(folder.path().join(name), text).expect("a file");
+    };
+    std::fs::create_dir(folder.path().join("mir")).expect("a folder");
+    write(
+        "snek.toml",
+        &format!("[rs]\nexports = [\"c::f\"]\navx2 = {avx2}\n"),
+    );
+    write("mir/interface.txt", interface);
+    mir2rs::generate(folder.path(), mir, mir2rs::Goal::Speed, None)
+}
+
+fn file<'a>(files: &'a [(&'static str, String); 6], name: &str) -> &'a str {
+    let found = files.iter().find(|it| it.0 == name);
+    &found.unwrap_or_else(|| panic!("no {name}")).1
+}
+
+const FLOATS: &str = "public_fn c::f {\nparameter x \"f64\"\nresult \"f64\"\n}\n";
+/// `f` reaches `mul_add` in `g`, which also calls `h`.
+const REACHES: &str = "\
+fn c::f(_0: f64) -> f64 { let _1: f64 _1 = call c::g(_0) return _1 }
+fn c::g(_0: f64) -> f64 { hint inline_always let _1: f64 let _2: f64 _1 = mul_add.any_nan f64 _0, _0, _0 _2 = call c::h(_1) return _2 }
+fn c::h(_0: f64) -> f64 { return _0 }
+";
+
+#[test]
+fn a_copy_has_all_that_it_calls() {
+    let files = crate_of(FLOATS, REACHES, true).expect("a translation");
+    assert!(file(&files, "api.rs").contains("mir::pick!(f0_f(a0))"));
+    let (own, copy) = file(&files, "mir.rs")
+        .split_once("pub mod avx2 {")
+        .expect("two copies");
+    let features = "#[target_feature(enable = \"avx2,fma\")]\n";
+    assert!(!own.contains(features), "{own}");
+    // rustc takes no feature with the attribute, and compiles that function as a part of its callers.
+    for (attribute, name) in [
+        (features, "f0_f"),
+        ("#[inline(always)]\n", "f1_g"),
+        (features, "f2_h"),
+    ] {
+        let expected = format!("{attribute}pub unsafe fn {name}(");
+        assert!(copy.contains(&expected), "{expected} isn't in {copy}");
+    }
+}
+
+#[test]
+fn a_crate_that_does_not_ask_has_one_copy() {
+    let files = crate_of(FLOATS, REACHES, false).expect("a translation");
+    assert!(file(&files, "api.rs").contains("mir::f0_f(a0)"));
+    for (name, text) in &files[..3] {
+        let other = ["avx2", "pick!"].into_iter().find(|it| text.contains(it));
+        assert_eq!(other, None, "{name}");
+    }
+}
+
+#[test]
+fn a_copy_that_would_change_nothing_is_refused() {
+    let message = "so `avx2 = true` does nothing";
+    let plain = "fn c::f(_0: f64) -> f64 { return _0 }";
+    let error = crate_of(FLOATS, plain, true).expect_err("no vector");
+    assert!(error.contains(message), "{error}");
+    // Rust's own closure is compiled once, so what calls it is too.
+    let interface = "public_fn c::f {\nparameter x \"&mut (dyn FnMut() + Unconditional)\"\n}\n";
+    let mir = "fn c::f(_0: t1) -> unit { term t0 = unit term t1 = core::object::MutDyn<t0>
+                 let _1: f64 _1 = mul_add.any_nan f64 1:f64, 1:f64, 1:f64 return 0:unit }
+               type core::object::MutDyn<t0> { variant(non_null, non_null) }";
+    let error = crate_of(interface, mir, true).expect_err("a callback");
+    assert!(error.contains(message), "{error}");
+}
+
+/// Each function that rustc makes of a crate at full speed, with its instructions, for any x86-64.
+#[cfg(target_arch = "x86_64")]
+fn instructions(name: &str) -> Vec<(String, Vec<String>)> {
+    let folder = tempfile::tempdir().expect("a folder");
+    let crate_folder = std::path::Path::new("../rattle").join(name);
+    mir2rs::write(&crate_folder, folder.path(), mir2rs::Goal::Speed, None).expect("a translation");
+    let output = std::process::Command::new("rustc")
+        .args(["--edition", "2024", "-O", "--crate-type", "lib", "--emit"])
+        .args(["asm=lib.s", "lib.rs"])
+        .current_dir(folder.path())
+        .output()
+        .expect("it starts");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{errors}");
+    let text = std::fs::read_to_string(folder.path().join("lib.s")).expect("its text");
+    let mut found: Vec<(String, Vec<String>)> = Vec::new();
+    for line in text.lines() {
+        if let Some(label) = line.strip_suffix(':')
+            && !label.starts_with(['.', '\t', ' '])
+        {
+            found.push((label.to_owned(), Vec::new()));
+        } else if let Some(it) = line.strip_prefix('\t')
+            && !it.starts_with('.')
+            && let Some((_, own)) = found.last_mut()
+        {
+            own.push(it.to_owned());
+        }
+    }
+    found
+}
+
+/// No answer shows a copy that was compiled without its features, which is only slow. One that leaks into what every CPU runs
+/// is wrong only on an old one.
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn only_the_copies_have_instructions_of_avx2_and_fma() {
+    for (name, expected) in [("rbsp", "%ymm"), ("loudness", "vfmadd")] {
+        let (mut count, mut has_own) = (0, false);
+        for (function, own) in instructions(name) {
+            // Rust's names have the length of each part.
+            if function.contains("4avx2") {
+                count += own.iter().filter(|it| it.contains(expected)).count();
+                let slow = own.iter().find(|it| {
+                    it.contains("core_arch") || it.starts_with("call") && it.contains("fma")
+                });
+                assert_eq!(slow, None, "{function} calls what is one instruction");
+            } else {
+                // All instructions for wide registers start so, and none that every x86-64 has.
+                let leaked = own.iter().find(|it| it.starts_with('v'));
+                assert_eq!(leaked, None, "{function} is for every CPU");
+                has_own |= function.contains("3mir");
+            }
+        }
+        assert!(count > 0, "no copy of {name} has {expected}");
+        assert!(has_own, "{name} has code for every CPU");
+    }
+}

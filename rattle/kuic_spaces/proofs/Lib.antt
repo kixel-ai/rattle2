@@ -1,8 +1,11 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Lost
+pub mod Spaces
 
 
 from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.kuic_sent.specs.Lemmas.Drains use same_flight_refl, same_flight_then
+from Rattle.kuic_spaces.specs.Lemmas.Dates use same_dates_refl
 
-pub ruleset default_tactic = auto
+pub ruleset default_tactic = (auto, same_dates_refl, same_flight_refl, same_flight_then)

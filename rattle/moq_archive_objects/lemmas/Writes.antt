@@ -1,0 +1,123 @@
+-- What was written is what a reader takes for the object.
+from Rattle.moq_archive.specs.Keys use id_max
+from Rattle.moq_archive.specs.Tables use Apart, Laid, Ordered, after
+from Rattle.moq_archive.specs.Written use
+    FramesStand, GroupsStand, IsWritten, RunsFit, SkipsStand, all_skips_bytes, end_bytes, frames_bytes, frames_of, groups_bytes as groups_bytes_of, quic, quic_end,
+    rows as rows_of, table_bytes, version
+from Rattle.moq_archive.types use table-Entry, table-Frame, table-Run
+from Rattle.moq_archive_objects.specs.Writes use
+    GroupsChecked, GroupsFit, GroupsRise, StampsStand, UnitsFit, entry_of, groups_bytes, laid, laid_groups, payload_size, rows, size, table_of, unit_bytes
+from Rattle.moq_archive_objects.types use write-Group, write-Object, write-Unit
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], length, refl, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use length-append
+from std.List use append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub units_same : (at : ℕ) (units : List write-Unit) → frames_bytes (laid at units) ≡ unit_bytes units
+units_same at [] = refl
+units_same at (unit ∷ rest) = grind_qf only (units_same (at + unit.len) rest)
+
+pub units_count : (at : ℕ) (units : List write-Unit) → length (laid at units) ≡ length units
+units_count at [] = refl
+units_count at (unit ∷ rest) = omega only (units_count (at + unit.len) rest)
+
+pub units_stand : (timed : Bool) (end : Option ℕ) (at : ℕ) (units : List write-Unit) → StampsStand timed end units → UnitsFit units
+    → FramesStand timed end (laid at units)
+units_stand timed end at [] _ _ = tt
+units_stand timed end at (unit ∷ rest) stands fits =
+    (stands.0, fits.0, units_stand timed end (at + unit.len) rest stands.1 fits.1)
+
+pub laid_append : (at : ℕ) (a b : List table-Frame) (middle end : ℕ) → Laid at a middle → Laid middle b end → Laid at (a ++ b) end
+laid_append at [] b middle end is more = subst (λ at. Laid at b end) (sym is) more
+laid_append at (frame ∷ a) b middle end is more = (is.0, laid_append (at + frame.len) a b middle end is.1 more)
+
+pub units_laid : (at : ℕ) (units : List write-Unit) → Laid at (laid at units) (at + size units)
+units_laid at [] = omega
+units_laid at (unit ∷ rest) =
+    (refl, subst (Laid (at + unit.len) (laid (at + unit.len) rest)) (omega) (units_laid (at + unit.len) rest))
+
+pub groups_laid : (at : ℕ) (groups : List write-Group) → Laid at (frames_of (laid_groups at groups)) (at + payload_size groups)
+groups_laid at [] = omega
+groups_laid at (group ∷ rest) =
+    let next = at + size group.frames in
+    laid_append at (laid at group.frames) (frames_of (laid_groups next rest)) next (at + payload_size (group ∷ rest))
+      (units_laid at group.frames)
+      (subst (Laid next (frames_of (laid_groups next rest))) (sum at (size group.frames) (payload_size rest)) (groups_laid next rest))
+  where
+    sum : (a b c : ℕ) → a + b + c ≡ a + (b + c)
+    sum a b c = omega
+
+pub groups_same : (last : Option ℕ) (at : ℕ) (groups : List write-Group)
+    → groups_bytes_of last (laid_groups at groups) ≡ groups_bytes last groups
+groups_same last at [] = refl
+groups_same last at (group ∷ rest) =
+    let a = quic (group.sequence - after last) in
+    let b = end_bytes group.end in
+    let c = quic (length group.frames) in
+    let d = unit_bytes group.frames in
+    let e = groups_bytes (Some group.sequence) rest in
+    ap (λ n. a ++ (b ++ (quic n ++ (frames_bytes (laid at group.frames) ++ groups_bytes_of (Some group.sequence) (laid_groups (at + size group.frames) rest)))))
+        (units_count at group.frames)
+      ∙ ap (λ f. a ++ (b ++ (c ++ (f ++ groups_bytes_of (Some group.sequence) (laid_groups (at + size group.frames) rest))))) (units_same at group.frames)
+      ∙ ap (λ g. a ++ (b ++ (c ++ (d ++ g)))) (groups_same (Some group.sequence) (at + size group.frames) rest)
+      ∙ sym (append_assoc a (b ++ (c ++ d)) e ∙ ap (λ r. a ++ r) (append_assoc b (c ++ d) e ∙ ap (λ r. b ++ r) (append_assoc c d e)))
+
+pub rows_same : (at : ℕ) (groups : List write-Group) → rows_of (laid_groups at groups) ≡ rows groups
+rows_same at [] = refl
+rows_same at (group ∷ rest) = ap (λ r. entry_of group ∷ r) (rows_same (at + size group.frames) rest)
+
+pub groups_count : (at : ℕ) (groups : List write-Group) → length (laid_groups at groups) ≡ length groups
+groups_count at [] = refl
+groups_count at (group ∷ rest) = omega only (groups_count (at + size group.frames) rest)
+
+pub groups_stand : (timed : Bool) (frame_start all : ℕ) (last : Option ℕ) (at : ℕ) (groups : List write-Group)
+    → GroupsChecked timed frame_start all last groups → GroupsFit groups → GroupsStand timed frame_start all last (laid_groups at groups)
+groups_stand timed frame_start all last at [] _ _ = tt
+groups_stand timed frame_start all last at (group ∷ rest) checked fits =
+    let count = units_count at group.frames in
+    let it = checked.0 in
+    ( ( it.0, it.1, it.2, sym count, omega only (count, fits.0.0), units_stand timed group.end at group.frames it.3 fits.0.1,
+        λ none. it.4 (omega only (count, none)) ),
+      groups_stand timed frame_start all (Some group.sequence) (at + size group.frames) rest checked.1 fits.1 )
+
+pub rises : (timed : Bool) (frame_start all : ℕ) (last : Option ℕ) (groups : List write-Group) → GroupsChecked timed frame_start all last groups
+    → GroupsRise last groups
+rises timed frame_start all last [] _ = tt
+rises timed frame_start all last (group ∷ rest) checked = (checked.0.0, rises timed frame_start all (Some group.sequence) rest checked.1)
+
+pub ordered : (timed : Bool) (frame_start all : ℕ) (last : Option ℕ) (groups : List write-Group) → GroupsChecked timed frame_start all last groups
+    → Ordered (after last) (rows groups)
+ordered timed frame_start all last [] _ = tt
+ordered timed frame_start all last (group ∷ rest) checked =
+    (checked.0.0, checked.0.1, ordered timed frame_start all (Some group.sequence) rest checked.1)
+
+-- All that was checked, and all that was written.
+pub is_written :
+    (timed : Bool) (object : write-Object) (bytes payloads : List ℕ)
+    → bytes ≡ quic (version object.skips)
+        ++ (quic object.frame_start ++ (quic (length object.groups) ++ (groups_bytes None object.groups ++ all_skips_bytes object.skips)))
+    → object.frame_start ≤ id_max → 0 < length object.groups → length object.groups < quic_end
+    → GroupsChecked timed object.frame_start (length object.groups) None object.groups → GroupsFit object.groups
+    → SkipsStand object.frame_start (rows object.groups) object.skips → length payloads ≡ payload_size object.groups
+    → IsWritten timed (table_of object (length bytes)) (bytes ++ payloads)
+is_written timed object bytes payloads is start some few checked fits skips all =
+    let groups = laid_groups 0 object.groups in
+    let count = groups_count 0 object.groups in
+    let same : bytes ≡ table_bytes object.frame_start groups object.skips =
+      is ∙ ap (λ n. quic (version object.skips) ++ (quic object.frame_start ++ (quic n ++ (groups_bytes None object.groups ++ all_skips_bytes object.skips)))) (sym count)
+        ∙ ap (λ g. quic (version object.skips) ++ (quic object.frame_start ++ (quic (length groups) ++ (g ++ all_skips_bytes object.skips)))) (sym (groups_same None 0 object.groups)) in
+    let total : 0 + payload_size object.groups ≡ length payloads = omega only all in
+    ( groups, payloads, ap (λ b. b ++ payloads) same,
+      ( start, omega only (count, some), omega only (count, few),
+        subst (λ n. GroupsStand timed object.frame_start n None groups) (sym count)
+          (groups_stand timed object.frame_start (length object.groups) None 0 object.groups checked fits),
+        subst (λ rows. SkipsStand object.frame_start rows object.skips) (sym (rows_same 0 object.groups)) skips ),
+      sym (rows_same 0 object.groups), refl, subst (Laid 0 (frames_of groups)) total (groups_laid 0 object.groups), ap length same )
+
+-- One piece after another.
+pub joined : (o0 o1 o2 o3 o4 o5 a b c d e : List ℕ) → o0 ≡ [] → o1 ≡ o0 ++ a → o2 ≡ o1 ++ b → o3 ≡ o2 ++ c → o4 ≡ o3 ++ d → o5 ≡ o4 ++ e
+    → o5 ≡ a ++ (b ++ (c ++ (d ++ e)))
+joined o0 o1 o2 o3 o4 o5 a b c d e p0 p1 p2 p3 p4 p5 =
+    p5 ∙ ap (λ o. o ++ e) (p4 ∙ ap (λ o. o ++ d) (p3 ∙ ap (λ o. o ++ c) (p2 ∙ ap (λ o. o ++ b) (p1 ∙ ap (λ o. o ++ a) p0))))
+      ∙ append_assoc ((a ++ b) ++ c) d e ∙ append_assoc (a ++ b) c (d ++ e) ∙ append_assoc a b (c ++ (d ++ e))

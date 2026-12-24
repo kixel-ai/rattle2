@@ -1,0 +1,33 @@
+-- The skip records of a track.
+from Rattle.moq_archive.types use index-Verdict, table-Run
+from Rattle.moq_archive.types.index-Hole use Recorded, Unrecorded
+from Rattle.moq_archive_objects.types use ledger-Record
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, ℕ, ⊤, ◌<◌, ◌||◌, ◌∷◌
+pub from Rattle.moq_archive.specs.Indexes use runs_cover
+pub from Rattle.rangemap.specs.Ranges use covers
+
+abbrev pub is_in : ℕ → List ℕ → Bool
+is_in _ [] = false
+is_in key (it ∷ rest) = eqb key it || is_in key rest
+
+abbrev pub has_record : ℕ → List ledger-Record → Bool
+has_record _ [] = false
+has_record key (it ∷ rest) = eqb key it.sequence || has_record key rest
+
+-- Whether some record names the group.
+abbrev pub named : ℕ → List ledger-Record → Bool
+named _ [] = false
+named key (it ∷ rest) = runs_cover it.runs key || named key rest
+
+-- The records whose sequences are listed.
+abbrev pub listed_records : List ℕ → List ledger-Record → List ledger-Record
+listed_records _ [] = []
+listed_records listed (it ∷ rest) = cond (is_in it.sequence listed) (it ∷ listed_records listed rest) (listed_records listed rest)
+
+-- No record has the largest `u64`, which can't be in a range that ends.
+abbrev pub Numbered : List ledger-Record → Type 0
+Numbered [] = ⊤
+Numbered (it ∷ rest) = (it.sequence < 0xffffffffffffffff) × Numbered rest
+
+abbrev pub is_lost : index-Verdict → ℕ → Bool
+is_lost verdict key = elim verdict.hole [ Recorded _ lost ↦ covers lost key | Unrecorded ↦ false ]

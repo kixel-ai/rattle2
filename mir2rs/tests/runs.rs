@@ -139,6 +139,28 @@ fn only_a_non_null_pointer_is_never_null() {
     assert_eq!(run(mir, &["any", "some"], main), "0 1\n");
 }
 
+/// `A::Any` tells a null pointer from no pointer.
+#[test]
+fn only_a_non_null_field_is_never_null() {
+    let mir = "
+        fn any(_0: raw_pointer) -> u32 {
+            term t0 = A::Any let _1: t0 let _2: u32 _1 = construct t0.1(_0) _2 = variant_of _1 return _2 }
+        fn some(_0: non_null) -> u32 {
+            term t0 = A::Some let _1: t0 let _2: u32 _1 = construct t0.1(_0) _2 = variant_of _1 return _2 }
+        type A::Any { variant() variant(raw_pointer) }
+        type A::Some { variant() variant(non_null) }";
+    let entries = ["any", "some"];
+    let main = r#"println!("{} {}", mir::any(core::ptr::null_mut()), mir::some(core::ptr::dangling_mut()));"#;
+    assert_eq!(run(mir, &entries, main), "1 1\n");
+    // A program's answers are the same without the promise.
+    let text = mir2rs::translate(mir, &entries.map(String::from)).expect("a translation");
+    assert_eq!(
+        text.matches("::v1(rt::non_null_field(_0))").count(),
+        1,
+        "{text}"
+    );
+}
+
 /// LLVM forgets where a pointer leads if an integer holds it on the way.
 #[test]
 fn an_enum_with_a_pointer_has_units_that_are_pointers() {

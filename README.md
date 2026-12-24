@@ -20,7 +20,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, [`rattle-ir`](rattle-ir) reads both, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [181 mistakes](mir2rs/tests/planted.txt) that we planted in these two, one at a time |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, [`rattle-ir`](rattle-ir) reads both, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [185 mistakes](mir2rs/tests/planted.txt) that we planted in these two, one at a time |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from](generated/boundary/tests/crossing.rs) [Rust](generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2, Node and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
@@ -1948,7 +1948,7 @@ What must not be forgotten is a linear value, which Rattle lets nobody drop. A r
 What differs from `moq-net`:
 
 - It has a hard maximum too, and a number of slabs. A write that doesn't fit evicts more, and then takes only a part, and says so. A track forgets its oldest gaps and evicted groups if there is no room to remember them. If no whole group can go, live edges that grow lose their oldest frames.
-- A group is in one track. [Two that show the same one](quest/m5/track-engine.md) are left.
+- A group is in one track, and can't be shown in two.
 - A frame has no timestamp, so a reader gives up on a late group by the time that passed since, and not by how far the media is ahead. There are no subscriptions that change, no datagrams, no limit on the pace, and no fetches that move to another route.
 - `moq-net` reads frames in batches, and counts them as read before it gives them. The scripts read whole groups, where both count the same.
 
@@ -2524,20 +2524,20 @@ None costs far more than the varint did: at most 3.2 times the lines, and 2.3 ti
 
 ## Archive core
 
-[`moq_archive`](rattle/moq_archive) is what [`moq-archive`](https://github.com/moq-dev/moq/tree/08e77e1a5f8dee13f6a28269257566b5fcecfb88/rs/moq-archive) decides without touching a store. Each part has one owner, and nothing in it reads, writes or waits, so a caller in Rust does that.
+[`moq_archive`](rattle/moq_archive) is what [`moq-archive`](https://github.com/moq-dev/moq/tree/08e77e1a5f8dee13f6a28269257566b5fcecfb88/rs/moq-archive) decides without touching a store. Each part has one owner, and nothing in it reads, writes or waits, so a caller in Rust does that. It and [`moq_archive_objects`](#what-a-recorder-and-a-reader-decide) are one crate in Rust, [`moq_archive`](generated/moq_archive), so that they share their types.
 
 | Claim | How we know |
 |---|---|
 | No function panics, overflows or reads out of bounds, and each ends, whatever the keys and objects | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
 | **A key means one thing.** [`parse`](rattle/moq_archive/src/key.rt) takes just the bytes that `write` gives for a valid key, and gives that key back, so two keys never share their bytes, and no track's folder is `.skips` | **Proven** |
 | Names for a store that takes `A` and `a` for one come back as they were, and no two differ only in case | **Proven** ([`folded_apart`](rattle/moq_archive/lemmas/Keys.antt)) |
-| **An object's table is in proportion to its bytes.** Entries, frames and skipped runs together are fewer than the bytes, groups rise, runs don't touch, and the payloads fill the rest exactly | **Proven** ([`table.rt`](rattle/moq_archive/src/table.rt)). It can still take many times as much memory, 32 bytes for each empty frame of one or two, which no `budget` counts. That a skipped run isn't one of the object's own groups is only **tested** |
+| **An object's table is in proportion to its bytes.** Entries, frames and skipped runs together are fewer than the bytes, groups rise, runs don't touch and are none of the object's own groups, and the payloads fill the rest exactly | **Proven** ([`table.rt`](rattle/moq_archive/src/table.rt)). It can still take many times as much memory, 32 bytes for each empty frame of one or two, which no `budget` counts. |
 | **Each cap holds.** The [loader](rattle/moq_archive/src/loader.rt) runs at most `turns` reads and one more, and keeps and reads at most `budget` bytes. It, the [index](rattle/moq_archive/src/index.rt) and the skipped runs have a most of entries. A [recorder](rattle/moq_archive/src/cut.rt) holds the frames of at most two objects, each of at most `ceiling` bytes, where a frame counts for 41 more than its payload, so that empty ones fill it too | **Proven**. The caller picks the caps, has to do as the loader says, has to stop a read at the size that it asked for, and has to bound an object's header and skipped runs, which `ceiling` doesn't count |
 | **Writes come in order**, a listing never goes back, an end is never before media that is stored, and a reader is told of an end only after the broadcast's | **Proven** of [a model](rattle/moq_archive/src/writes.rt) with one recorder at a time, atomic writes, and listings that show what was written up to some point |
 | **The index has what the listings say.** What was dropped doesn't come back, and a failed read drops an object only if a whole listing lacks it | **Proven** |
 | **A hole reads as skipped only where the source said so,** as lost elsewhere, and as neither if an object beside it can't say | **Proven** |
 | Keys, tables, the index, holes and the model do the same as moq's own | **Tested** by [`just archive`](parity/archive): 500,000 random inputs of each kind, in a copy of moq-archive that has our tests in it |
-| The Rust does the same as Rattle's interpreter | **Tested** on [1,957 inputs](rattle/moq_archive/mir/cases.txt), and against [1,600 answers of moq's](rattle/moq_archive/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 24th |
+| The Rust does the same as Rattle's interpreter | **Tested**, both crates on [3,253 inputs](rattle/moq_archive_objects/mir/cases.txt), and against [2,900 answers of moq's](rattle/moq_archive_objects/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 24th |
 
 **Nothing compares the loader or the cuts with moq,** which has no loader with a budget and no cuts by size yet. Rattle's interpreter and the Rust agree on them. What happens at a cap is our choice too:
 
@@ -2545,11 +2545,36 @@ None costs far more than the varint did: at most 3.2 times the lines, and 2.3 ti
 - The index refuses a listing that is past its cap or out of order, and stays as it was. It doesn't drop the oldest, since they would read as deleted.
 - Skipped runs past their cap are all dropped, and every hole then reads as unknown. A new `Skips` starts over from the next whole listing.
 
-Not ported: what retention deletes by age, groups that a deleted object tore, the objects that hold a group or are around a time, a late record that turns lost groups into skipped ones, writing an object, and the JSON of `.info` and `end`. No proof says that sorted keys are in the order of their content, so the index checks the order itself.
+No proof says that sorted keys are in the order of their content, so the index checks the order itself.
+
+### What a recorder and a reader decide
+
+[`moq_archive_objects`](rattle/moq_archive_objects/src) has the rest of moq-archive's logic: what an object's bytes are, what is too old, which objects hold a group, and what became of a group that none has. Its types are plain in Rust where they have no invariant.
+
+| Claim | How we know |
+|---|---|
+| No function panics, overflows or reads out of bounds, and each ends, whatever the objects and listings | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
+| **What was written is read back.** If [`Object::encode`](rattle/moq_archive_objects/src/write.rt) gives bytes, then [`decode`](rattle/moq_archive/src/table.rt) takes them with any payloads of the sizes that the object names after them, and gives its groups, ends, times, sizes and skipped runs | **Proven**, by two theorems about [the same bytes](rattle/moq_archive/specs/Written.antt): `encode` writes them, and `decode` reads that table from them |
+| The same for a record of skipped runs | **Proven** |
+| **A recorder deletes just what is too old.** [`prune`](rattle/moq_archive_objects/src/retain.rt) gives every object and skip record that something newer replaced at least `keep` ago, keeps all others, and never gives the last record, from which a restarted recorder counts on. `due` is when it next has something to give | **Proven** |
+| **A reader gives up just what is too old.** [`expire`](rattle/moq_archive_objects/src/shelf.rt) drops every object that was written at least `age` ago, except those that the newest group needs, and keeps all others | **Proven** |
+| `holding` gives all objects with a part of a group from some frame on, and `deadline` when the first of them is too old. `around` gives those that may hold the newest group by some time | **Proven**, against [definitions](rattle/moq_archive_objects/specs/Shelves.antt) that walk the whole list |
+| **A listing changes what it says.** An object that it lacks goes, a new one comes, and the time of one that was written again moves on. One before a deleted object that went on with a group says that this group is torn | **Proven** |
+| **A late record turns lost groups into skipped ones.** [`record`](rattle/moq_archive_objects/src/ledger.rt) gives the groups in it that were called lost, and no others | **Proven.** That they are no longer called lost is too. Which groups `judge` calls lost at first is only **tested** |
+| All of it does the same as moq's own | **Tested** by [`just archive 1000000`](parity/archive): a million random inputs each of what is written, what is retained, and a reader's calls |
+
+What differs from moq-archive:
+
+- `encode` writes what goes before the payloads, and the caller appends those. So no payload is copied.
+- It gives up every object that is too old. moq [forgets some](https://github.com/moq-dev/moq/issues/13551) once a store has deleted a split group's first object, so the comparison sets moq's deadlines again after each step.
+- If objects of more than one group go at once, and their times aren't in the order of their keys, moq's marks of torn groups depend on which went first. The port's don't, and the comparison leaves those out.
+- A track has a most of objects and of skipped runs, as in `moq_archive`.
+
+Not ported: the JSON of `.info` and `end`.
 
 ## kodecs' parsers
 
-The first two parsers of [kodecs](https://github.com/moq-dev/kodecs) at [`b89032a`](https://github.com/moq-dev/kodecs/tree/b89032a7058717ac734cfb72b24da6d4bb192446) that read what a stranger sends: [`kodecs_h265`](rattle/kodecs_h265/src), for NAL units, parameter sets and slice headers, and [`kodecs_rtmp_wire`](rattle/kodecs_rtmp_wire/src), for RTMP's handshake, chunks and AMF0, without its sessions.
+Two parsers of [kodecs](https://github.com/moq-dev/kodecs) at [`b89032a`](https://github.com/moq-dev/kodecs/tree/b89032a7058717ac734cfb72b24da6d4bb192446) that read what a stranger sends: [`kodecs_h265`](rattle/kodecs_h265/src), for NAL units, parameter sets and slice headers, and [`kodecs_rtmp_wire`](rattle/kodecs_rtmp_wire/src), for RTMP's handshake, chunks and AMF0, without its sessions.
 
 | Claim | How we know |
 |---|---|
@@ -2568,7 +2593,7 @@ A few things differ from kodecs:
 - RTMP's decoder waits for a whole chunk header, so an unfinished one counts towards the 64 MiB that can wait to be read.
 - A caller passes in the handshake's random numbers, and a message copies its data.
 - AMF0 is written to the caller's buffer, so an error leaves what came before it there. kodecs then returns nothing.
-- In Rust, the H.265 structs are opaque. All they give is [a trace of every field](rattle/kodecs_h265/src/trace.rt), which is enough to compare them but not to replace kodecs' own.
+- In Rust, the H.265 structs are plain and have kodecs' own fields, but a `Pps` comes without its SPS, which kodecs shares by `Arc`. `Parser::vps`, `sps` and `pps` give copies. `Sps::visible_rectangle` and `max_dpb_size` take the SPS by value, as `mir2rs` doesn't lend MIR a struct with a `Vec` of structs.
 
 ### H.264 and Opus
 
@@ -2636,7 +2661,20 @@ A few things differ from moq-mux:
 - **Other boxes are opaque.** moq-mux also reads boxes that a fragment doesn't need, such as a `moov`, and fails if one is malformed. The port only checks their size.
 - A `moof` inside a `traf` is an error.
 - The AV1 splitter has no clock, so its caller always passes in the time.
-- Not ported: the parameter sets that a track keeps and puts back into its keyframes, what a sequence header says, and the catalog.
+- Not ported: the parameter sets that a track keeps and puts back into its keyframes, and the catalog.
+
+### AV1's sequence header
+
+[`av1_sequence`](rattle/av1_sequence/src) reads an `OBU_SEQUENCE_HEADER` into a plain struct with all of its fields, as moq-mux does with `scuffle-av1`. It shares [its reader of bits](rattle/rbsp/src) with H.264 and H.265.
+
+| Claim | How we know |
+|---|---|
+| It ends, and never panics, overflows or reads out of bounds, whatever the bytes | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
+| Each field is within [what its bits and the standard allow](rattle/av1_sequence/specs/Lib.antt): there are 1 to 32 operating points, a delay fits the length that the decoder model gives it, and only profile 2 has 12 bits | **Proven** |
+| Each field is what moq-mux reads | **Tested** by [`just av1 4000000`](parity/av1/src): real headers and 4 million random ones. No contract says it |
+| The Rust does the same as Rattle's interpreter and moq-mux | **Tested** on [813 inputs](rattle/av1_sequence/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes some of the short ones |
+
+It differs from moq-mux in this: it refuses a unit of over 256 MiB, names what is wrong with a header, and also says how many bits a frame's width and height have.
 
 ## Fragment writer
 
@@ -2906,6 +2944,8 @@ just route-algebra              # translate the rule and cases of kixel-net's Ag
 just route-record               # record their answers again, for `just ci` to compare with
 just mux                        # compare the media parsers, the writer and the jitter buffer with moq-mux on random inputs
 just mux-tests                  # run moq-mux's own jitter tests with the port beside the real buffer
+just av1                        # compare each field of an AV1 sequence header with moq-mux's on random ones
+just av1-record                 # record moq-mux's answers again, for `just ci` to compare with
 just mux-record                 # record moq-mux's answers again, for `just ci` to compare with
 just webrtc                     # compare the WebRTC gateway with moq-webrtc on random scripts
 just webrtc-lockstep            # run moq-webrtc's own tests with the port beside it, handshakes included

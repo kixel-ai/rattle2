@@ -223,7 +223,7 @@ lockdown: toolchain
 
 # Compare the relay's instructions and time for each frame with the same cores through mir2rs and rustc.
 native-relay-bench *args: toolchain
-    parity/native/bench.sh {{ args }}
+    nix develop .#bench --command parity/native/bench.sh {{ args }}
 
 # Prove rattle/cancellation, compare its two receivers wherever they are stopped, and count what a frame costs each.
 cancellation-sim: toolchain
@@ -317,18 +317,20 @@ wire-sim:
     parity/wire/fetch.sh
     cd parity/wire && nix develop ../..#bench --command quest gate swole sim -- --bench wire
 
-# Compare rattle/moq_archive with moq's own archive, on this many random inputs of each kind. It gets moq from GitHub.
+# Compare rattle/moq_archive and rattle/moq_archive_objects with moq's own archive, on this many random inputs of each kind. It gets
+# moq from GitHub.
 archive count="500000":
     parity/archive/fetch.sh
     ARCHIVE_COUNT={{ count }} quest gate cargo test --manifest-path .tmp/archive/moq/Cargo.toml -p moq-archive --lib parity -- --nocapture
 
-# Record what moq's own archive answers, which `just ci` compares with rattle/moq_archive. Then run `just mir moq_archive`.
+# Record what moq's own archive answers, which `just ci` compares with rattle/moq_archive and rattle/moq_archive_objects. Then run
+# `just mir moq_archive`, which has both.
 archive-record:
     parity/archive/fetch.sh
     rm -rf .tmp/archive/answers
     mkdir -p .tmp/archive/answers
     ARCHIVE_COUNT=5000 ARCHIVE_RECORD="$PWD/.tmp/archive/answers" quest gate cargo test --manifest-path .tmp/archive/moq/Cargo.toml -p moq-archive --lib parity
-    cat .tmp/archive/answers/* >rattle/moq_archive/moq.txt
+    cat .tmp/archive/answers/{indexes,keys,retained,tables,tracks,writes,written} >rattle/moq_archive_objects/moq.txt
 
 # Compare what a relay does when it is replaced or stopped, and when a link's token changes, with moq-relay's own code, on this many
 # random scripts of each kind. It gets moq from GitHub.
@@ -457,6 +459,17 @@ auth-record:
 mux count="4000000" *kinds:
     parity/mux/fetch.sh
     quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- {{ count }} {{ kinds }}
+
+# Compare each field of rattle/av1_sequence with moq-mux, on real sequence headers and this many random ones. It gets moq from GitHub.
+av1 count="1000000":
+    parity/av1/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/av1/Cargo.toml -- {{ count }}
+
+# Record what moq-mux says of sequence headers, which `just ci` compares with rattle/av1_sequence. Then run `just mir av1_sequence`.
+av1-record:
+    parity/av1/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/av1/Cargo.toml -- record >.tmp/av1.txt
+    mv .tmp/av1.txt rattle/av1_sequence/moq.txt
 
 # Run moq-mux's own tests of the jitter buffer, with rattle/moq_jitter beside it: both answer each call, and have to agree.
 mux-tests:

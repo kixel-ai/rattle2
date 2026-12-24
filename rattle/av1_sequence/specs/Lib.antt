@@ -1,0 +1,80 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.av1_sequence.types use
+    color-Color, obu-ObuHeader, sequence-DecoderModel, sequence-FrameIds, sequence-Inter, sequence-OperatingPoint, sequence-SequenceHeader, sequence-Timing
+from RattleGenerated.Prelude use None, Option, Some
+from native.List use length
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- ---- What a caller relies on in a header that was read
+
+abbrev pub ObuWithin : obu-ObuHeader → Type 0
+ObuWithin it =
+    (it.kind ≤ 15)
+    × ((layer : _) → it.extension ≡ Some layer → (layer.temporal_id ≤ 7) × (layer.spatial_id ≤ 3))
+    × ((size : _) → it.size ≡ Some size → size < 2 ^ 56)
+
+abbrev pub TimingWithin : sequence-Timing → Type 0
+TimingWithin it = (ticks : _) → it.num_ticks_per_picture ≡ Some ticks → 1 ≤ ticks
+
+-- The number of bits of a field.
+abbrev pub Length : ℕ → Type 0
+Length it = (1 ≤ it) × (it ≤ 32)
+
+abbrev pub ModelWithin : sequence-DecoderModel → Type 0
+ModelWithin it =
+    Length it.buffer_delay_length × Length it.buffer_removal_time_length × Length it.frame_presentation_time_length
+
+abbrev pub PointWithin : Option sequence-DecoderModel → sequence-OperatingPoint → Type 0
+PointWithin model it =
+    (it.idc < 4096) × (it.level ≤ 31) × (it.is_high_tier ≡ true → 8 ≤ it.level)
+    × ((delays : _) → it.parameters ≡ Some delays → (some : sequence-DecoderModel) × (model ≡ Some some)
+        × (delays.decoder_buffer_delay < 2 ^ some.buffer_delay_length)
+        × (delays.encoder_buffer_delay < 2 ^ some.buffer_delay_length))
+    × ((frames : _) → it.initial_display_delay ≡ Some frames → (1 ≤ frames) × (frames ≤ 16))
+
+abbrev pub EachWithin : Option sequence-DecoderModel → List sequence-OperatingPoint → Type 0
+EachWithin _ [] = Unit {0}
+EachWithin model (point ∷ rest) = PointWithin model point × EachWithin model rest
+
+abbrev pub PointsWithin : Option sequence-DecoderModel → List sequence-OperatingPoint → Type 0
+PointsWithin model its = (1 ≤ length its) × (length its ≤ 32) × EachWithin model its
+
+abbrev pub IdsWithin : sequence-FrameIds → Type 0
+IdsWithin it = (2 ≤ it.delta_length) × (it.delta_length ≤ 17) × (1 ≤ it.additional_length) × (it.additional_length ≤ 8)
+
+abbrev pub InterWithin : sequence-Inter → Type 0
+InterWithin it =
+    (it.force_screen_content_tools ≤ 2) × (it.force_integer_mv ≤ 2)
+    -- Without tools for screen content, each frame chooses.
+    × (it.force_screen_content_tools ≡ 0 → it.force_integer_mv ≡ 2)
+    × (it.order_hint_bits ≤ 8)
+    × (it.jnt_comp ≡ true → 1 ≤ it.order_hint_bits) × (it.ref_frame_mvs ≡ true → 1 ≤ it.order_hint_bits)
+
+-- Which samples each profile has (6.4.1).
+abbrev pub ColorWithin : ℕ → color-Color → Type 0
+ColorWithin profile it =
+    ((it.bit_depth ≡ 8) ⊎ (it.bit_depth ≡ 10) ⊎ (it.bit_depth ≡ 12))
+    × (it.bit_depth ≡ 12 → profile ≡ 2)
+    × (profile ≡ 1 → (it.mono_chrome ≡ false) × (it.subsampling_x ≡ false))
+    × (it.mono_chrome ≡ true → it.subsampling_y ≡ true)
+    × (it.subsampling_y ≡ true → it.subsampling_x ≡ true)
+    × (it.chroma_sample_position ≤ 3)
+    × (it.subsampling_y ≡ false → it.chroma_sample_position ≡ 0)
+
+abbrev pub SequenceWithin : sequence-SequenceHeader → Type 0
+SequenceWithin it =
+    ObuWithin it.obu × (it.profile ≤ 7)
+    × (it.reduced_still_picture_header ≡ true → it.still_picture ≡ true)
+    × ((timing : _) → it.timing ≡ Some timing → TimingWithin timing)
+    × ((model : _) → it.decoder_model ≡ Some model → ModelWithin model)
+    × (it.timing ≡ None → it.decoder_model ≡ None)
+    × PointsWithin it.decoder_model it.operating_points
+    × (1 ≤ it.frame_width_bits) × (it.frame_width_bits ≤ 16)
+    × (1 ≤ it.frame_height_bits) × (it.frame_height_bits ≤ 16)
+    × (1 ≤ it.max_frame_width) × (it.max_frame_width ≤ 2 ^ it.frame_width_bits)
+    × (1 ≤ it.max_frame_height) × (it.max_frame_height ≤ 2 ^ it.frame_height_bits)
+    × ((ids : _) → it.frame_ids ≡ Some ids → IdsWithin ids)
+    × InterWithin it.inter × ColorWithin it.profile it.color

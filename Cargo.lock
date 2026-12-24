@@ -308,6 +308,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "doorbell"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "drop_bomb"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

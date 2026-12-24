@@ -1,0 +1,123 @@
+//! A thread with no sockets sleeps until it is told of something. From moq-crypto's `Signal` in `tls/watch.rs`, on which the
+//! thread that reads changed certificates sleeps.
+
+use crate::sleepers::{Duty, Mark, Sleepers};
+use std::sync::{Leveled, Mutex};
+
+/// What there is to hear.
+#[derive(Clone, Copy)]
+pub enum News {
+    Nothing,
+    /// Somebody rang, once or more often.
+    Rung,
+    /// Nobody will ring again.
+    Closed,
+}
+
+/// What the lock guards.
+#[derive(Drop)]
+struct State {
+    news: News,
+    asleep: Mark,
+    /// Nobody is left asleep while there is something to hear.
+    ghost told: { asleep ≡ true → news ≡ types.Nothing },
+}
+
+impl State {
+    /// Whoever slept has to be woken now.
+    fn tell(&mut self, news: News) -> Option<Duty>
+        ensures { (self.new.news ≡ news) × (specs.is_there result ≡ self.old.asleep) }
+    {
+        let duty = self.asleep.take();
+        self.news = news;
+        duty
+    }
+
+    /// What there is to hear, which is then heard.
+    fn hear(&mut self) -> News
+        ensures { (result ≡ self.old.news) × (self.new.news ≡ specs.heard self.old.news) }
+    {
+        let news = self.news;
+        if let News::Rung = news {
+            self.news = News::Nothing;
+        }
+        news
+    }
+}
+
+/// Any number of threads may ring, and any number may wait.
+#[derive(Drop)]
+pub struct Doorbell {
+    state: Mutex<State, Leveled>,
+    sleepers: Sleepers,
+    ghost level: { state ≡ specs.at 0 },
+}
+
+impl Doorbell {
+    pub fn new() -> Doorbell {
+        let state = State { news: News::Nothing, asleep: Mark::new() };
+        Doorbell { state: Mutex::with_level(state), sleepers: Sleepers::new() }
+    }
+
+    /// Several rings that nobody has heard yet are one.
+    pub fn raise(&self)
+        total_if { 1 < this-call.lock_limit }
+    {
+        let mut state = self.state.lock();
+        let duty = match state.news {
+            News::Nothing => state.tell(News::Rung),
+            _ => None,
+        };
+        state.unlock();
+        self.pay(duty);
+    }
+
+    /// A ring that nobody has heard yet is lost, as in moq.
+    pub fn close(&self)
+        total_if { 1 < this-call.lock_limit }
+    {
+        let mut state = self.state.lock();
+        let duty = state.tell(News::Closed);
+        state.unlock();
+        self.pay(duty);
+    }
+
+    fn pay(&self, duty: Option<Duty>) {
+        if let Some(duty) = duty {
+            duty.wake(&self.sleepers);
+        }
+    }
+
+    /// `next` for a thread that doesn't want to sleep.
+    pub fn try_next(&self) -> News
+        total_if { 1 < this-call.lock_limit }
+    {
+        let mut state = self.state.lock();
+        let news = state.hear();
+        state.unlock();
+        news
+    }
+
+    /// Sleeps until somebody rings, and is false once the bell is closed. Nobody may ever ring, so no contract says that it
+    /// ends.
+    #[partial]
+    pub fn next(&self) -> bool {
+        loop {
+            let mut state = self.state.lock();
+            match state.hear() {
+                News::Rung => {
+                    state.unlock();
+                    return true;
+                }
+                News::Closed => {
+                    state.unlock();
+                    return false;
+                }
+                News::Nothing => {}
+            }
+            let listener = state.asleep.sleep(&self.sleepers);
+            state.unlock();
+            listener.wait();
+        }
+    }
+}

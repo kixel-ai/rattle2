@@ -122,6 +122,8 @@ impl<'a> ApplicationClose<'a> {
 impl<'a> Close<'a> {
     pub fn write(&self, out: &mut Vec<u8>, max_len: usize)
         requires { length (specs.reason self.now) < 2 ^ 62 }
+        ensures grows { length out.old ≤ length out.new }
+        ensures within { 25 ≤ max_len → length out.new ≤ length out.old + max_len }
     {
         match self {
             Close::Connection(it) => it.write(out, max_len),

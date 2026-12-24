@@ -6,11 +6,12 @@ from Rattle.kuic_loss.specs.Once {𝓁} use History, sends
 from Rattle.kuic_loss.specs.Timer {𝓁} use Joined
 from Rattle.kuic_packet.types use SpaceId
 from Rattle.kuic_sent.specs {𝓁} use Load, Value, loads, sent
-from Rattle.kuic_sent.specs.Flight {𝓁} use Drains, SameFlight
+from Rattle.kuic_sent.specs.Flight {𝓁} use Drains, SameFlight, Under
 from Rattle.kuic_sent.specs.Leaving use Calls, Leaves, departed, joined, present
+from Rattle.kuic_sent.specs.Lemmas.Drains {𝓁} use under_joins
 from Rattle.kuic_sent.specs.Lemmas.Leaving use leaves_refl, once
 from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
-from RattleGenerated.Prelude use List, None, Option, Some, [], cond, eqb, refl, ◌+◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌
+from RattleGenerated.Prelude use List, None, Option, Some, [], cond, eqb, refl, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌
 from std.Path use ap, subst, sym, ◌∙◌
 
 -- ---- What each contract is to one space
@@ -34,6 +35,12 @@ pub by_another : (old new : flight-Outstanding) (space at : SpaceId) (number : �
 unfolding Joined
 by_another old new space at number packet is other =
     subst (λ all. Leaves (loads (sent old space)) (loads all)) (sym (is.1 space other)) (leaves_refl (loads (sent old space)))
+
+pub joined_under : (old new : flight-Outstanding) (space : SpaceId) (low number high : ℕ) (packet : Value) → Joined old new space number packet
+    → low ≤ number → number < high → Under old space low → Under new space high
+unfolding Joined
+joined_under old new space low number high packet is less more under =
+    under_joins old new space low number high (old.current.generation, packet.size, packet.ack_eliciting) is.0 less more under
 
 -- ---- All calls
 

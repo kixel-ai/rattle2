@@ -135,12 +135,58 @@ fn event(random: &mut impl Rng, out: &mut Vec<u8>) {
     }
 }
 
+/// What becomes of the parts: mostly a few more of the newest segments that wait for them, or all.
+fn cuts(random: &mut impl Rng, out: &mut Vec<u8>) {
+    for _ in 0..random.random_range(0..4) {
+        // Mostly after the newest group came.
+        let op =
+            128 + 32 * random.random_range(0..4) + if random.random_bool(0.1) { 16 } else { 0 };
+        let any: u8 = random.random();
+        match random.random_range(0..40) {
+            0 => out.extend([op + 10, any % 4]),
+            1 => out.push(op + 11),
+            2 => out.extend([op + 12, any]),
+            3 => out.extend([op + 13, any]),
+            4..8 => out.push(op + 14),
+            _ => {
+                let which = [0, 0, 0, 1, 2, any][random.random_range(0..6)];
+                let count = random.random_range(0..5) + 5 * random.random_range(0..4);
+                let is_many = random.random_bool(0.002);
+                out.extend([op + any % 10, which]);
+                out.push(if is_many { 0xab } else { count });
+                // About half a second, or anything.
+                match random.random_range(0..12) {
+                    0 => out.extend([1 + 8 * (any % 32), any]),
+                    1 => out.extend([any, any, any]),
+                    2..5 => out.extend([4 + 8 * 15, any]),
+                    _ => out.extend([34, any]),
+                }
+                if is_many {
+                    out.push(0xcd);
+                }
+            }
+        }
+    }
+}
+
 /// Tracks that are replaced, between groups that are mostly regular.
 pub fn replace(random: &mut impl Rng) -> Vec<u8> {
+    tracks(random, false)
+}
+
+/// The same with the parts of segments.
+pub fn low_latency(random: &mut impl Rng) -> Vec<u8> {
+    tracks(random, true)
+}
+
+fn tracks(random: &mut impl Rng, has_parts: bool) -> Vec<u8> {
     if random.random_bool(0.2) {
         return any(random);
     }
     let mut out = bytes(random, 8);
+    if has_parts {
+        out.push(random.random_range(0..8));
+    }
     let step: u8 = random.random();
     let is_ended = random.random_bool(0.5);
     let often = [0.05, 0.2, 0.5][random.random_range(0..3)];
@@ -166,6 +212,9 @@ pub fn replace(random: &mut impl Rng) -> Vec<u8> {
         }
         while random.random_bool(often) {
             event(random, &mut out);
+        }
+        if has_parts {
+            cuts(random, &mut out);
         }
     }
     out.extend(bytes(random, 4));

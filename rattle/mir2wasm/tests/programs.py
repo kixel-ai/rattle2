@@ -71,6 +71,18 @@ def floats(values):
 WEIGHTS = floats(it / 121 for it in range(1, 121))
 
 
+# The scalars of what `rattle/comb` returns. That of an enum is its variant's index, and its other fields are anything if it
+# doesn't have them.
+FILTER = ["i64", "f32", "i32"]
+FADE = [*FILTER, *FILTER, "i32", "i64", "i64"]
+COMB = ["i32", *FADE, "i64", "i64"]
+
+
+def as_arguments(types, values):
+    kinds = {"i64": int, "i32": I32, "f32": F32}
+    return [kinds[type](value) for type, value in zip(types, values, strict=True)]
+
+
 def comb_cases(engine, case):
     """What `rattle/comb/src/cases.rt` does, which the interpreter ran. It has a heap, so we don't compile it."""
     flags, old, new, *words = struct.unpack("<3B6H", case[:15])
@@ -84,25 +96,16 @@ def comb_cases(engine, case):
     size = 4 * (at + n - (flags >> 2 & 1))
     buffer = (samples * (size // len(samples) + 1))[:size]
     output = floats([7.0] * (n + 1 - 2 * (flags >> 3 & 1)))
-    # A result of more than one scalar goes to memory that the caller gives.
-    results, window, out, buf = engine.place(bytes(176), WEIGHTS, output, buffer)
-    engine.call("comb::filter", old_period, F32(old_gain << 16), I32(old), I32(results), result=None)
-    engine.call("comb::filter", new_period, F32(new_gain << 16), I32(new), I32(results + 16), result=None)
-    # The period, the gain and the tapset. No window has an address of zero.
-    filters = [struct.unpack("<QIB3x", engine.read(results + it, 16)) for it in (0, 16)]
-    filters = [it for period, gain, tapset in filters for it in (period, F32(gain), I32(tapset))]
+    window, out, buf = engine.place(WEIGHTS, output, buffer)
     has_window = flags & 1
-    engine.call("comb::fade", *filters, I32(has_window), window, 120, I32(results + 32), result=None)
-    fade = struct.unpack("<QIB3xQIB3xQQ", engine.read(results + 32, 48))
-    if (fade[6] != 0) != has_window:
-        return "a window that comes or goes"
-    fade = [fade[0], F32(fade[1]), I32(fade[2]), fade[3], F32(fade[4]), I32(fade[5]), I32(has_window), *fade[6:]]
-    engine.call("comb::comb", *fade, at, n, I32(results + 80), result=None)
-    comb = struct.unpack("<QIB3xQIB3xQQQQ", engine.read(results + 80, 64))
-    # The byte of the first tapset tells the missing one apart.
-    if comb[2] > 2:
+    filters = []
+    for period, gain, tapset in ((old_period, old_gain, old), (new_period, new_gain, new)):
+        found = engine.call_all("comb::filter", FILTER, period, F32(gain << 16), I32(tapset))
+        filters += as_arguments(FILTER, found)
+    fade = as_arguments(FADE, engine.call_all("comb::fade", FADE, *filters, I32(has_window), window, 120))
+    has_comb, *comb = as_arguments(COMB, engine.call_all("comb::comb", COMB, *fade, at, n))
+    if has_comb.value != 1:
         return 3
-    comb = [comb[0], F32(comb[1]), I32(comb[2]), comb[3], F32(comb[4]), I32(comb[5]), I32(has_window), *comb[6:]]
     hash = Hash()
     hash.add(engine.call("comb::filter_into", buf, len(buffer) // 4, *comb, out, len(output) // 4, result="i32") ^ 1)
     hash.samples(engine.read(out, len(output)))

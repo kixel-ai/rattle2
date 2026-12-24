@@ -1,0 +1,37 @@
+-- Where Rattle's own rules for layouts put the fields of a struct or a variant. They go by the sizes and the alignments of
+-- the fields, which are those of our table.
+
+from Prim.Native.Nat use max, ℕ, ◌+◌
+from Rattle.mir2wasm.types use layout-Layout as Layout, layout-Run as Run, types-Type as TypeAt
+from RattleLanguage.Layout.Rules use Extent, Slot, fields_end, largest, place_in_order, round_up
+from RattleLanguage.Layout.Scalars use no_niche
+from native.List use get_elem?
+from std.Bool use true
+from std.List use List, map
+from std.Option use none, some
+from std.Path use ◌≡◌
+
+-- What the rule for fields asks of a type. It doesn't look at the rest.
+abbrev pub extent : (size align : ℕ) → Extent
+extent size align = record { size = size; align = align; inhabited = true; niche = no_niche }
+
+abbrev pub extent_at : List TypeAt → (ty : ℕ) → Extent
+extent_at table ty = elim (get_elem? table ty) [ some it ↦ extent it.layout.size it.layout.align | none ↦ extent 0 1 ]
+
+abbrev pub extents_of : List TypeAt → (fields : List ℕ) → List Extent
+extents_of table fields = map (extent_at table) fields
+
+abbrev pub offsets_of : List Slot → List ℕ
+offsets_of slots = map (λ (it : Slot). it.offset) slots
+
+-- One field more.
+abbrev pub Adds : (run next : Run) → Layout → (offset : ℕ) → Type 0
+Adds run next field offset =
+    (offset ≡ round_up run.end field.align) × (next.end ≡ offset + field.size) × (next.align ≡ max run.align field.align)
+
+-- All fields of a variant from `start` on, each one's offset by its number. The run ends where the last one does.
+abbrev pub Lie : List TypeAt → (fields order : List ℕ) (start : ℕ) → Run → (offsets : List ℕ) → Type 0
+Lie table fields order start run offsets =
+    let extents = extents_of table fields in
+    let slots = place_in_order order start extents in
+    (offsets ≡ offsets_of slots) × (run.end ≡ max start (fields_end slots)) × (run.align ≡ max 1 (largest (λ (it : Extent). it.align) extents))

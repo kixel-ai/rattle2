@@ -1,0 +1,575 @@
+-- What a struct, an enum or an array is made of, and what gives a pointer's address.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.mir2wasm.crate.proofs.Expressions use
+    Evaluates, Reads, binary_right, cast_value_right, chain, not_right, only_address, operand_as, scalar_as, tested, use_right
+from Rattle.mir2wasm.crate.proofs.Locals use Focus, Stored, after-append, focus, gets_right, outside
+from Rattle.mir2wasm.crate.proofs.Numbers use at, the
+from Rattle.mir2wasm.crate.proofs.Operators use One, bind-some, only_if-some, the_some
+from Rattle.mir2wasm.crate.proofs.Values use Gives, apart, both, context_here, count_one, not_true, one_holds, scope_here, slot_at
+from Rattle.mir2wasm.specs.Lower use
+    count_of, element_of, field_of, gets, push, push_times, repeat, scalar_of, size_of, slot_of, type_of, value_code, variants_of
+from Rattle.mir2wasm.specs.Means use
+    HoldElements, HoldFields, Holds, Names, Reading, covers_operand, covers_parts, covers_repeat, covers_scalar, covers_type, covers_value, covers_variants,
+    fields_fit, holds_scalar, is_address, is_constant, is_enum, is_u32, is_u64, operand_of, rvalue_of, scalar_for, word
+from Rattle.mir2wasm.types use
+    Addr, AddressOf, Construct, Extract, Load, Local, Not, Repeat, SizeOf, Use, VariantAt, VariantOf, WithAddr,
+    lower-Local as Slot, lower-Lower as Scope, mir-Operand as Operand, mir-Rvalue as Rvalue, types-Field as FieldAt, types-Scalar as Scalar,
+    types-Type as TypeAt, types-Types as Types
+use Rattle.wasm.specs.Run as wasm
+from Rattle.wasm.specs.Run use Calls, World, bits_of, goes, i32, i64, steps
+from Rattle.wasm.types use ConstI32, ConstI64, LocalGet, code-Instr as Instr, types-Signature as Signature
+from RattleDenotation.Context use Action, Context, concrete, gives, type_layout
+from RattleDenotation.Expressions use evaluate, read
+from RattleDenotation.Intrinsics use intrinsic_action
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from RattleLanguage.Bytes use Bytes
+from RattleLanguage.Layout use Layout, layout_of
+from RattleLanguage.Options use all, bind, is_some, only_if
+use RattleLanguage.Options as options
+from RattleLanguage.Syntax use IntTy, u32, u64
+use RattleLanguage.Syntax as mir
+from RattleLanguage.Types use Concrete, array_of
+from RattleLanguage.Value use Pointer, Value, Values, aggregate, bool, fits, from_values, int, next_value, no_values, ptr, to_values, unit
+from RattleOwnership.References use RefValue
+from RattleTrees.Node use ret
+from native.Bool use eqb, eqb-eq-true_iff, leb, leb-eq-true_iff, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use drop, drop-append, get_elem?, length, length-append, length-drop, length-take_of_le, take, take-append-drop
+from std.Bool use Bool, cond, false, false≢true, not, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, reverse, reverse-append, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+no_calls : Calls
+no_calls _ _ _ = wasm.Ended.stuck
+
+-- ---- Fields
+
+-- Each field is inside the variables of its struct.
+pub field_inside : (table : List TypeAt) (fields : List FieldAt) (first past index : ℕ) (field : FieldAt)
+    → fields_fit table first past fields ≡ true → get_elem? fields index ≡ some field
+    → (first ≤ field.leaf) × (field.leaf + count_of table field.ty ≤ past)
+field_inside table [] first past index field fit is = absurd (nothing index is)
+  where
+    nothing : (index : ℕ) → get_elem? (the (List FieldAt) []) index ≡ some field → ⊥
+    nothing zero is = cc
+    nothing (suc _) is = cc
+field_inside table (it ∷ fields) first past zero field fit is =
+    let (after, others) = both (leb first it.leaf) _ fit in
+    subst (λ field. (first ≤ field.leaf) × (field.leaf + count_of table field.ty ≤ past)) (the_some is)
+      ((leb-eq-true_iff _ _).0 after, at_end fields (it.leaf + count_of table it.ty) others)
+  where
+    at_end : (fields : List FieldAt) (first : ℕ) → fields_fit table first past fields ≡ true → first ≤ past
+    at_end [] first fit = (leb-eq-true_iff _ _).0 fit
+    at_end (next ∷ fields) first fit =
+        let (after, others) = both (leb first next.leaf) _ fit in
+        omega ((leb-eq-true_iff first next.leaf).0 after, at_end fields (next.leaf + count_of table next.ty) others)
+field_inside table (it ∷ fields) first past (suc index) field fit is =
+    let (after, others) = both (leb first it.leaf) _ fit in
+    let (behind, inside) = field_inside table fields (it.leaf + count_of table it.ty) past index field others is in
+    (omega ((leb-eq-true_iff first it.leaf).0 after, behind), inside)
+
+pub field_holds : (table : List TypeAt) (fields : List FieldAt) (values : Values) (held : List wasm.Value) (index : ℕ) (field : FieldAt) (v : Value)
+    → HoldFields table fields values held → get_elem? fields index ≡ some field → get_elem? (from_values values) index ≡ some v
+    → Holds table field.ty v (take (count_of table field.ty) (drop field.leaf held))
+field_holds table [] no_values held zero field v hold is found = absurd cc
+field_holds table [] no_values held (suc index) field v hold is found = absurd cc
+field_holds table [] (next_value _ _) held index field v hold is found = absurd hold
+field_holds table (_ ∷ _) no_values held index field v hold is found = absurd hold
+field_holds table (it ∷ fields) (next_value value others) held zero field v (holds , _) is found =
+    subst (λ (at : FieldAt × Value). Holds table at.0.ty at.1 (take (count_of table at.0.ty) (drop at.0.leaf held)))
+      (λ i. (the_some is i, the_some found i)) holds
+field_holds table (it ∷ fields) (next_value value others) held (suc index) field v (_ , hold) is found =
+    field_holds table fields others held index field v hold is found
+
+-- What the parts of a covered struct or enum are.
+pub parts_of : (table : List TypeAt) (ty : ℕ) → covers_variants table ty ≡ true
+    → (element_of table ty ≡ none) × (length (variants_of table ty) < 2 ^ 32)
+      × (all (fields_fit table (cond (is_enum table ty) 1 0) (count_of table ty)) (variants_of table ty) ≡ true)
+parts_of table zero covered = absurd (false≢true covered)
+parts_of table (suc ty) covered =
+    let (others, _) = both (is_some (get_elem? table (suc ty)) && not (is_some (element_of table (suc ty))) && covers_parts table (suc ty)) _ covered in
+    let (others, parts) = both (is_some (get_elem? table (suc ty)) && not (is_some (element_of table (suc ty)))) _ others in
+    let (_, no_element) = both (is_some (get_elem? table (suc ty))) _ others in
+    by_element (element_of table (suc ty)) refl (not_true _ no_element) parts
+  where
+    by_element : (found : Option (ℕ × ℕ)) → element_of table (suc ty) ≡ found → is_some found ≡ false
+        → elim found [
+          | some (element , count) ↦ eqb (count_of table (suc ty)) (count * count_of table element)
+          | none ↦ ltb (length (variants_of table (suc ty))) (2 ^ 32)
+              && all (fields_fit table (cond (is_enum table (suc ty)) 1 0) (count_of table (suc ty))) (variants_of table (suc ty))
+        ] ≡ true
+        → (element_of table (suc ty) ≡ none) × (length (variants_of table (suc ty)) < 2 ^ 32)
+          × (all (fields_fit table (cond (is_enum table (suc ty)) 1 0) (count_of table (suc ty))) (variants_of table (suc ty)) ≡ true)
+    by_element (some _) is no_element covered = absurd (false≢true (sym no_element))
+    by_element none is no_element covered =
+        let (few, fit) = both (ltb (length (variants_of table (suc ty))) (2 ^ 32)) _ covered in (is, (ltb-eq-true_iff _ _).0 few, fit)
+
+pub each : {A : Type 0} (test : A → Bool) (list : List A) (index : ℕ) (a : A) → all test list ≡ true → get_elem? list index ≡ some a
+    → test a ≡ true
+each test [] zero a pass is = absurd cc
+each test [] (suc index) a pass is = absurd cc
+each test (first ∷ list) zero a pass is = subst (λ a. test a ≡ true) (the_some is) (both (test first) (all test list) pass).0
+each test (first ∷ list) (suc index) a pass is = each test list index a (both (test first) (all test list) pass).1 is
+
+-- A list around what is `count` long and `first` behind its start.
+pub record Middle (list : List wasm.Value) (first count : ℕ) : Type 0 where
+  pub before : List wasm.Value
+  pub after : List wasm.Value
+  pub is : list ≡ before ++ (take count (drop first list) ++ after)
+  pub first_is : length before ≡ first
+  pub count_is : length (take count (drop first list)) ≡ count
+
+pub middle : (list : List wasm.Value) (first count : ℕ) → first + count ≤ length list → Middle list first count
+middle list first count small = record {
+  before = take first list;
+  after = drop count (drop first list);
+  is = sym (ap (take first list ++◌) (take-append-drop count (drop first list)) ∙ take-append-drop first list);
+  first_is = length-take_of_le first list omega;
+  count_is = length-take_of_le count (drop first list) (omega (length-drop first list, small));
+}
+
+got : {A : Type 0} (first second : List A) (index : ℕ) (a : A) → get_elem? first index ≡ some a → get_elem? (first ++ second) index ≡ some a
+got [] second zero a is = absurd cc
+got [] second (suc index) a is = absurd cc
+got (_ ∷ first) second zero a is = is
+got (_ ∷ first) second (suc index) a is = got first second index a is
+
+pub only_variant : {A : Type 0} (list : List A) (index : ℕ) (a : A) → get_elem? list index ≡ some a → index < length list
+only_variant [] zero a is = absurd cc
+only_variant [] (suc index) a is = absurd cc
+only_variant (_ ∷ list) zero a is = omega
+only_variant (_ ∷ list) (suc index) a is = omega (only_variant list index a is)
+
+pub only_u32 : (it : Scalar) → is_u32 it ≡ true → it ≡ Scalar.U32
+only_u32 Scalar.U32 is = refl
+only_u32 Scalar.Bool is = absurd (false≢true is)
+only_u32 _ is = absurd (false≢true is)
+
+only_u64 : (it : Scalar) → is_u64 it ≡ true → it ≡ Scalar.U64
+only_u64 Scalar.U64 is = refl
+only_u64 Scalar.Bool is = absurd (false≢true is)
+only_u64 _ is = absurd (false≢true is)
+
+
+-- An address as a number.
+a_word : (v : Value) (x : wasm.Value) → One Scalar.U64 v x → (n : ℕ) × (v ≡ int u64 (pos n)) × (n < 2 ^ 64) × (x ≡ i64 n)
+a_word (int u64 (pos n)) x (kind, inside, held) = (n, refl, grind_qf inside, held ∙ ap i64 (grind_qf inside))
+a_word (int u64 (negsuc n)) x (kind, inside, held) = absurd (grind_qf inside)
+a_word (int _ _) x (kind, inside, held) = absurd (grind only kind)
+a_word (bool _) x (is, _) = absurd (grind only is)
+a_word (ptr _) x (is, _, _) = absurd (grind only is)
+a_word unit x one = absurd one
+a_word (Value.float _ _) x one = absurd one
+a_word (Value.maybe_nan _ _) x one = absurd one
+a_word (Value.any_bytes _ _) x one = absurd one
+a_word (aggregate _ _ _) x one = absurd one
+
+abbrev copies : (count : ℕ) → List wasm.Value → List wasm.Value
+copies zero _ = []
+copies (suc count) held = held ++ copies count held
+
+pub is_none : {A : Type 0} (it : Option A) → is_some it ≡ false → it ≡ none
+is_none none _ = refl
+is_none (some _) is = absurd (false≢true (sym is))
+
+no_length : (list : List wasm.Value) → length list ≡ 0 → list ≡ []
+no_length [] _ = refl
+no_length (_ ∷ _) is = absurd (omega is)
+
+copies-length : (count : ℕ) (held : List wasm.Value) → length (copies count held) ≡ count * length held
+copies-length zero held = omega
+copies-length (suc count) held = length-append held (copies count held) ∙ ap (length held +◌) (copies-length count held) ∙ omega
+
+hold_copies : (table : List TypeAt) (element count : ℕ) (v : Value) (held : List wasm.Value) → Holds table element v held
+    → HoldElements table element count (to_values (options.repeat count v)) (copies count held)
+hold_copies table element zero v held holds = refl
+hold_copies table element (suc count) v held holds = (held, copies count held, refl, holds, hold_copies table element count v held holds)
+
+-- Whether its value is on the stack before it is in a variable, and is none that memory holds.
+abbrev pub is_direct : Rvalue → Bool
+is_direct (Construct _ _ _) = false
+is_direct (Load _) = false
+is_direct (VariantAt _) = false
+is_direct (AddressOf _) = false
+is_direct _ = true
+
+mod _ (reading : Reading) (types : RefValue Types) (names : Names reading types.now.types)
+    (vars : List ℕ) (base : wasm.Value) (frame : ℕ) where
+  abbrev table : List TypeAt
+  table = types.now.types
+
+  abbrev scope : Scope
+  scope = scope_here reading types names vars base frame
+
+  abbrev context : Context
+  context = context_here reading
+
+  -- What an expression has, by one that its code leaves in one variable.
+  abbrev Has : (found : Option Action) (ty : ℕ) (code : List Instr) (locals : List wasm.Value) → Type 0
+  Has found ty code locals = Evaluates reading types names vars base frame found ty code locals
+
+  abbrev HoldsFields : (ty : ℕ) (variant : ℕ) (fields : Values) (held : List wasm.Value) → Type 0
+  HoldsFields ty variant values held =
+      (fields : List FieldAt) × (get_elem? (variants_of table ty) variant ≡ some fields)
+      × (is_enum table ty ≡ true → get_elem? held 0 ≡ some (i32 variant)) × HoldFields table fields values held
+
+  -- What a variable's struct or enum holds.
+  abbrev HoldsVariant : (ty : ℕ) (variant : ℕ) (fields : Values) (held : List wasm.Value) → Type 0
+  HoldsVariant ty variant values held =
+      (length held ≡ count_of table ty)
+      × (fields : List FieldAt) × (get_elem? (variants_of table ty) variant ≡ some fields)
+        × (is_enum table ty ≡ true → get_elem? held 0 ≡ some (i32 variant)) × HoldFields table fields values held
+
+  holds_variant : (ty : ℕ) (own : Concrete) (variant : ℕ) (fields : Values) (held : List wasm.Value) → element_of table ty ≡ none
+      → Holds table ty (aggregate own variant fields) held → HoldsVariant ty variant fields held
+  holds_variant ty own variant fields held no_element (_ , size , holds) =
+      let (own_fields, at_own, is_tag, hold) = the (HoldsFields ty variant fields held) (rw no_element at holds) in
+      (size, own_fields, at_own, is_tag, hold)
+
+  -- The variables of a part of a variable.
+  part_gets : (local ty leaf count : ℕ) (values : ℕ → Option Value) (locals stack : List wasm.Value) (it : Focus table base vars values locals local ty 0)
+      → leaf + count ≤ count_of table ty → (calls : Calls) (signatures : List Signature) (world : World)
+      → steps calls signatures (gets (length it.before + leaf) count) (at locals stack world)
+        ≡ goes (at locals (reverse (take count (drop leaf it.own)) ++ stack) world)
+  part_gets local ty leaf count values locals stack it small calls signatures world =
+      let part = middle it.own leaf count (omega (small, it.size)) in
+      let whole : locals ≡ (it.before ++ part.before) ++ (take count (drop leaf it.own) ++ (part.after ++ it.after)) =
+          it.is ∙ ap (λ own. it.before ++ (own ++ it.after)) part.is
+          ∙ ap (it.before ++◌) (append_assoc part.before _ it.after ∙ ap (part.before ++◌) (append_assoc (take count (drop leaf it.own)) part.after it.after))
+          ∙ sym (append_assoc it.before part.before _) in
+      let first : length (it.before ++ part.before) ≡ length it.before + leaf = omega (length-append it.before part.before, part.first_is) in
+      subst (λ (goal : List wasm.Value × ℕ × ℕ).
+          steps calls signatures (gets goal.1 goal.2) (at goal.0 stack world) ≡ goes (at goal.0 (reverse (take count (drop leaf it.own)) ++ stack) world))
+        (λ i. (sym whole i, first i, part.count_is i))
+        (gets_right calls signatures world (it.before ++ part.before) (take count (drop leaf it.own)) (part.after ++ it.after) stack)
+
+  abbrev extracted : (variant index : ℕ) → Value → Option Action
+  extracted variant index = elim [
+    | aggregate _ own fields ↦ cond (eqb own variant) (bind (get_elem? (from_values fields) index) gives) none
+    | _ ↦ none
+  ]
+
+  extract_at : (from ty variant index : ℕ) (values : ℕ → Option Value) (locals : List wasm.Value) (it : Focus table base vars values locals from ty 0)
+      (field : FieldAt) (v : Value) → covers_variants table ty ≡ true → field_of table ty variant index ≡ some field → values from ≡ some v
+      → Has (extracted variant index v) field.ty (gets (length it.before + field.leaf) (count_of table field.ty)) locals
+  extract_at from ty variant index values locals it field (aggregate own_type own fields) covered field_is is =
+      let (no_element, _, fit) = parts_of table ty covered in
+      by_variant (eqb own variant) refl (holds_variant ty own_type own fields it.own no_element (it.holds _ is)) fit
+    where
+      by_variant : (same : Bool) → eqb own variant ≡ same → HoldsVariant ty own fields it.own
+          → all (fields_fit table (cond (is_enum table ty) 1 0) (count_of table ty)) (variants_of table ty) ≡ true
+          → Has (cond same (bind (get_elem? (from_values fields) index) gives) none) field.ty
+            (gets (length it.before + field.leaf) (count_of table field.ty)) locals
+      by_variant false _ holds fit = inl refl
+      by_variant true same (size , own_fields , at_own , _ , hold) fit =
+          let at_variant : get_elem? (variants_of table ty) variant ≡ some own_fields =
+              subst (λ variant. get_elem? (variants_of table ty) variant ≡ some own_fields) ((eqb-eq-true_iff own variant).0 same) at_own in
+          by_field (get_elem? (from_values fields) index) refl (rw at_variant at field_is) hold
+            (field_inside table own_fields _ (count_of table ty) index field (each _ _ variant own_fields fit at_variant) (rw at_variant at field_is)).1
+        where
+          by_field : (found : Option Value) → get_elem? (from_values fields) index ≡ found → get_elem? own_fields index ≡ some field
+              → HoldFields table own_fields fields it.own → field.leaf + count_of table field.ty ≤ count_of table ty
+              → Has (bind found gives) field.ty (gets (length it.before + field.leaf) (count_of table field.ty)) locals
+          by_field none _ _ _ _ = inl refl
+          by_field (some w) found at_field hold inside =
+              inr (w, take (count_of table field.ty) (drop field.leaf it.own), refl,
+                field_holds table own_fields fields it.own index field w hold at_field found,
+                (middle it.own field.leaf (count_of table field.ty) (omega (inside, it.size))).count_is,
+                λ calls signatures stack world. part_gets from ty field.leaf (count_of table field.ty) values locals stack it inside calls signatures world)
+  extract_at from ty variant index values locals it field unit covered field_is is = inl refl
+  extract_at from ty variant index values locals it field (bool _) covered field_is is = inl refl
+  extract_at from ty variant index values locals it field (int _ _) covered field_is is = inl refl
+  extract_at from ty variant index values locals it field (ptr _) covered field_is is = inl refl
+  extract_at from ty variant index values locals it field _ covered field_is is = inl refl
+
+  -- What is known of a variable that an operand names.
+  abbrev Variable : (from : ℕ) (values : ℕ → Option Value) (locals : List wasm.Value) (v : Value) → Type 0
+  Variable from values locals v = (ty : ℕ) × (it : Focus table base vars values locals from ty 0)
+      × (slot_of scope from ≡ record { ty = ty; first = length it.before }) × (values from ≡ some v)
+
+  variable_at : (from : ℕ) (values : ℕ → Option Value) (locals : List wasm.Value) (v : Value) → Stored table base vars values locals
+      → values from ≡ some v → Variable from values locals v
+  variable_at from values locals v stored is = by_type (get_elem? vars from) refl
+    where
+      by_type : (at : Option ℕ) → get_elem? vars from ≡ at → Variable from values locals v
+      by_type none at_is = absurd (apart (sym (outside table base vars values locals from at_is stored) ∙ is))
+      by_type (some ty) at_is =
+          let it = focus table base vars values locals from ty 0 at_is stored in
+          (ty, it, slot_at reading types names vars base frame values locals from ty it, is)
+
+  -- A field of a variable's value.
+  extract_right : (from variant index target : ℕ) (values : ℕ → Option Value) (locals : List wasm.Value)
+      → covers_value scope target (Extract (Local from) variant index) ≡ true → Stored table base vars values locals
+      → Has (evaluate context values (rvalue_of reading.name (Extract (Local from) variant index))) target
+        (value_code scope (Extract (Local from) variant index)) locals
+  extract_right from variant index target values locals covered stored =
+      let (parts, known) = both (covers_variants table (slot_of scope from).ty) _ covered in
+      by_value (values from) refl (field_of table (slot_of scope from).ty variant index) refl known parts
+    where
+      by_value : (value : Option Value) → values from ≡ value → (field : Option FieldAt) → field_of table (slot_of scope from).ty variant index ≡ field
+          → elim field [ some field ↦ eqb field.ty target | none ↦ false ] ≡ true → covers_variants table (slot_of scope from).ty ≡ true
+          → Has (bind value (extracted variant index)) target (value_code scope (Extract (Local from) variant index)) locals
+      by_value none _ _ _ _ _ = inl refl
+      by_value (some v) is none field_is known parts = absurd (false≢true known)
+      by_value (some v) is (some field) field_is known parts =
+          let (ty, it, here, _) = variable_at from values locals v stored is in
+          let same : field.ty ≡ target = (eqb-eq-true_iff _ _).0 known in
+          rw field_is
+            (subst (λ target. Has (extracted variant index v) target
+                (gets ((slot_of scope from).first + field.leaf) (count_of table field.ty)) locals) same
+              (subst (λ first. Has (extracted variant index v) field.ty (gets (first + field.leaf) (count_of table field.ty)) locals)
+                (sym (ap (λ (slot : Slot). slot.first) here))
+                (extract_at from ty variant index values locals it field v
+                  (subst (λ (slot : Slot). covers_variants table slot.ty ≡ true) here parts)
+                  (subst (λ (slot : Slot). field_of table slot.ty variant index ≡ some field) here field_is) is)))
+
+  -- Which variant a variable has.
+  variant_right : (from target : ℕ) (values : ℕ → Option Value) (locals : List wasm.Value)
+      → covers_value scope target (VariantOf (Local from)) ≡ true → covers_type table target ≡ true → Stored table base vars values locals
+      → Has (evaluate context values (rvalue_of reading.name (VariantOf (Local from)))) target (value_code scope (VariantOf (Local from))) locals
+  variant_right from target values locals covered typed stored = by_value (values from) refl
+    where
+      by_kind : (ty : ℕ) (it : Focus table base vars values locals from ty 0) (variant : ℕ) (is_many : Bool) → is_enum table ty ≡ is_many
+          → variant < length (variants_of table ty) → (is_enum table ty ≡ true → get_elem? it.own 0 ≡ some (i32 variant))
+          → (calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (world : World)
+          → steps calls signatures (cond is_many [ LocalGet (length it.before) ] [ ConstI32 (pos 0) ]) (at locals stack world)
+            ≡ goes (at locals (i32 variant ∷ stack) world)
+      by_kind ty it variant true is inside is_tag calls signatures stack world =
+          let here : get_elem? locals (length it.before) ≡ some (i32 variant) =
+              ap (λ locals. get_elem? locals (length it.before)) it.is ∙ ap (get_elem? (it.before ++ (it.own ++ it.after))) omega
+              ∙ after-append it.before (it.own ++ it.after) 0 ∙ got it.own it.after 0 (i32 variant) (is_tag is) in
+          rw here refl
+      by_kind ty it variant false is inside is_tag calls signatures stack world =
+          ap (λ n. goes (at locals (i32 n ∷ stack) world)) (omega (inside, (ltb-eq-false_iff _ _).0 is))
+
+      by_value : (value : Option Value) → values from ≡ value
+          → Has (bind value (elim [ aggregate _ variant _ ↦ gives (int u32 (pos variant)) | _ ↦ none ])) target
+            (value_code scope (VariantOf (Local from))) locals
+      by_value none _ = inl refl
+      by_value (some (aggregate own_type variant fields)) is =
+          let (parts, is_number) = both (covers_variants table (slot_of scope from).ty) (holds_scalar table target is_u32) covered in
+          let (ty, it, here, _) = variable_at from values locals _ stored is in
+          let (no_element, few, fit) = parts_of table ty (subst (λ (slot : Slot). covers_variants table slot.ty ≡ true) here parts) in
+          let (size, own_fields, at_own, is_tag, hold) = holds_variant ty own_type variant fields it.own no_element (it.holds _ is) in
+          let small : variant < 2 ^ 32 = omega (only_variant (variants_of table ty) variant own_fields at_own, few) in
+          let (scalar, to, is_scalar) = tested table target is_u32 is_number in
+          let to : scalar_of table target ≡ some Scalar.U32 = to ∙ ap some (only_u32 scalar is_scalar) in
+          inr (int u32 (pos variant), [ i32 variant ], refl,
+            one_holds table target Scalar.U32 (int u32 (pos variant)) (i32 variant) to (refl, grind_qf, ap i32 grind_qf),
+            sym (count_one table target Scalar.U32 typed to),
+            λ calls signatures stack world.
+              subst (λ (slot : Slot).
+                  steps calls signatures (cond (ltb 1 (length (variants_of table slot.ty))) [ LocalGet slot.first ] [ ConstI32 (pos 0) ]) (at locals stack world)
+                  ≡ goes (at locals (i32 variant ∷ stack) world))
+                (sym here)
+                (by_kind ty it variant (ltb 1 (length (variants_of table ty))) refl (only_variant (variants_of table ty) variant own_fields at_own) is_tag
+                  calls signatures stack world))
+      by_value (some unit) _ = inl refl
+      by_value (some (bool _)) _ = inl refl
+      by_value (some (int _ _)) _ = inl refl
+      by_value (some (ptr _)) _ = inl refl
+      by_value (some _) _ = inl refl
+
+  -- How large a type is.
+  size_right : (ty target : ℕ) (values : ℕ → Option Value) (locals : List wasm.Value)
+      → covers_value scope target (SizeOf ty) ≡ true → covers_type table target ≡ true
+      → Has (evaluate context values (rvalue_of reading.name (SizeOf ty))) target (value_code scope (SizeOf ty)) locals
+  size_right ty target values locals covered typed =
+      let (others, small) = both (holds_scalar table target is_u64 && is_some (get_elem? table ty)) (ltb (size_of table ty) (2 ^ 64)) covered in
+      let (is_number, known) = both (holds_scalar table target is_u64) (is_some (get_elem? table ty)) others in
+      let (scalar, to, is_scalar) = tested table target is_u64 is_number in
+      by_entry (get_elem? table ty) refl known ((ltb-eq-true_iff _ _).0 small) (to ∙ ap some (only_u64 scalar is_scalar))
+    where
+      by_entry : (found : Option TypeAt) → get_elem? table ty ≡ found → is_some found ≡ true → size_of table ty < 2 ^ 64
+          → scalar_of table target ≡ some Scalar.U64
+          → Has (evaluate context values (rvalue_of reading.name (SizeOf ty))) target (value_code scope (SizeOf ty)) locals
+      by_entry none is known small to = absurd (false≢true known)
+      by_entry (some entry) is known small to =
+          let (layout, at_layout, same, _) = names.layouts ty entry is in
+          let (own, at_own, at_layout) = bind-some (concrete context (reading.name ty)) (layout_of reading.declarations) layout at_layout in
+          let size_is : size_of table ty ≡ layout.size = rw is (sym same) in
+          rw (at_own, at_layout, names.wide, size_is)
+            (inr (int u64 (pos layout.size), [ i64 layout.size ], refl,
+              one_holds table target Scalar.U64 (int u64 (pos layout.size)) (i64 layout.size) to (refl, grind_qf (small, size_is), ap i64 (grind_qf (small, size_is))),
+              sym (count_one table target Scalar.U64 typed to),
+              λ calls signatures stack world. ap (λ n. goes (at locals (i64 n ∷ stack) world)) (grind_qf (small, size_is))))
+
+  -- An operand whose scalar passes a test.
+  scalar_operand : (source : Operand) (test : Scalar → Bool) (values : ℕ → Option Value) (locals : List wasm.Value)
+      → covers_scalar scope source test ≡ true → Stored table base vars values locals
+      → (it : Scalar) × (test it ≡ true) × Reads reading types names vars base frame source it values locals
+  scalar_operand source test values locals covered stored =
+      let (constant, is_number) = both (is_constant table source) (holds_scalar table (type_of scope source) test) covered in
+      let (it, is, passes) = tested table (type_of scope source) test is_number in
+      (it, passes, scalar_as reading types names vars base frame source (type_of scope source) it values locals is
+        (rw ((eqb-eq-true_iff (type_of scope source) _).1 refl, constant) refl) stored)
+
+  -- The address of a pointer, as a number.
+  addr_right : (pointer : Operand) (target : ℕ) (values : ℕ → Option Value) (locals : List wasm.Value)
+      → covers_value scope target (Addr pointer) ≡ true → covers_type table target ≡ true → Stored table base vars values locals
+      → Has (evaluate context values (rvalue_of reading.name (Addr pointer))) target (value_code scope (Addr pointer)) locals
+  addr_right pointer target values locals covered typed stored =
+      let (is_number, source) = both (holds_scalar table target is_u64) (covers_scalar scope pointer is_address) covered in
+      let (scalar, to, is_scalar) = tested table target is_u64 is_number in
+      let (it, passes, reads) = scalar_operand pointer is_address values locals source stored in
+      by_operand it (only_address it passes) (to ∙ ap some (only_u64 scalar is_scalar)) reads
+    where
+      by_operand : (it : Scalar) → it ≡ Scalar.Address → scalar_of table target ≡ some Scalar.U64
+          → Reads reading types names vars base frame pointer it values locals
+          → Has (evaluate context values (rvalue_of reading.name (Addr pointer))) target (value_code scope (Addr pointer)) locals
+      by_operand it is to (inl is_none) = inl (rw is_none refl)
+      by_operand it is to (inr (ptr p, x, found, (_, small, held), does)) =
+          rw (found, names.wide)
+            (inr (int u64 (pos p.address), [ i64 p.address ], refl,
+              one_holds table target Scalar.U64 (int u64 (pos p.address)) (i64 p.address) to (refl, grind_qf, ap i64 grind_qf),
+              sym (count_one table target Scalar.U64 typed to),
+              λ calls signatures stack world. does calls signatures stack world ∙ ap (λ x. goes (at locals (x ∷ stack) world)) held))
+      by_operand it is to (inr (bool b, x, found, one, does)) = inl (rw found refl)
+      by_operand it is to (inr (int own n, x, found, one, does)) = inl (rw found refl)
+      by_operand it is to (inr (unit, x, found, one, does)) = absurd one
+      by_operand it is to (inr (Value.float _ _, x, found, one, does)) = absurd one
+      by_operand it is to (inr (Value.maybe_nan _ _, x, found, one, does)) = absurd one
+      by_operand it is to (inr (Value.any_bytes _ _, x, found, one, does)) = absurd one
+      by_operand it is to (inr (aggregate _ _ _, x, found, one, does)) = absurd one
+
+  -- A pointer moved to another address.
+  with_addr_right : (pointer address : Operand) (target : ℕ) (values : ℕ → Option Value) (locals : List wasm.Value)
+      → covers_value scope target (WithAddr pointer address) ≡ true → covers_type table target ≡ true → Stored table base vars values locals
+      → Has (evaluate context values (rvalue_of reading.name (WithAddr pointer address))) target (value_code scope (WithAddr pointer address)) locals
+  with_addr_right pointer address target values locals covered typed stored =
+      let (is_number, source) = both (holds_scalar table target is_address) (covers_scalar scope address is_u64) covered in
+      let (scalar, to, is_scalar) = tested table target is_address is_number in
+      let (it, passes, reads) = scalar_operand address is_u64 values locals source stored in
+      by_pointer (read context values (operand_of reading.name pointer)) refl it (only_u64 it passes) (to ∙ ap some (only_address scalar is_scalar)) reads
+    where
+      by_pointer : (from : Option Value) → read context values (operand_of reading.name pointer) ≡ from → (it : Scalar) → it ≡ Scalar.U64
+          → scalar_of table target ≡ some Scalar.Address → Reads reading types names vars base frame address it values locals
+          → Has (evaluate context values (rvalue_of reading.name (WithAddr pointer address))) target (value_code scope (WithAddr pointer address)) locals
+      by_pointer none from it is to reads = inl (rw from refl)
+      by_pointer (some v) from it is to (inl is_none) = inl (rw (from, is_none) refl)
+      by_pointer (some v) from it is to (inr (w, x, found, one, does)) =
+          let (n, is_word, small, held) = a_word w x (subst (λ it. One it w x) is one) in
+          rw (from, found, is_word) (by_kind v n small (λ calls signatures stack world.
+            does calls signatures stack world ∙ ap (λ x. goes (at locals (x ∷ stack) world)) held))
+        where
+          by_kind : (v : Value) (n : ℕ) → n < 2 ^ 64
+              → ((calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (world : World)
+                → steps calls signatures (push scope address) (at locals stack world) ≡ goes (at locals (i64 n ∷ stack) world))
+              → Has (intrinsic_action context mir.with_addr [ v, int u64 (pos n) ]) target (push scope address) locals
+          by_kind (ptr p) n small does =
+              rw names.wide
+                (inr (ptr (record p { address = n }), [ i64 n ], refl,
+                  one_holds table target Scalar.Address (ptr (record p { address = n })) (i64 n) to (refl, small, refl),
+                  sym (count_one table target Scalar.Address typed to), does))
+          by_kind unit n small does = inl refl
+          by_kind (bool _) n small does = inl refl
+          by_kind (int _ _) n small does = inl refl
+          by_kind _ n small does = inl refl
+
+  -- One value for each of an array's elements.
+  repeat_right : (ty : ℕ) (source : Operand) (target : ℕ) (values : ℕ → Option Value) (locals : List wasm.Value)
+      → covers_value scope target (Repeat ty source) ≡ true → Stored table base vars values locals
+      → Has (evaluate context values (rvalue_of reading.name (Repeat ty source))) target (value_code scope (Repeat ty source)) locals
+  repeat_right ty source target values locals covered stored =
+      let (same, covered) = both (eqb ty target) (covers_repeat scope ty source) covered in
+      subst (λ target. Has (evaluate context values (rvalue_of reading.name (Repeat ty source))) target (value_code scope (Repeat ty source)) locals)
+        ((eqb-eq-true_iff ty target).0 same) (by_element (element_of table ty) refl covered)
+    where
+      push_copies : (count : ℕ) (held : List wasm.Value)
+          → ((calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (world : World)
+            → steps calls signatures (push scope source) (at locals stack world) ≡ goes (at locals (reverse held ++ stack) world))
+          → (calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (world : World)
+          → steps calls signatures (push_times scope source count) (at locals stack world)
+            ≡ goes (at locals (reverse (copies count held) ++ stack) world)
+      push_copies zero held does calls signatures stack world = refl
+      push_copies (suc count) held does calls signatures stack world =
+          chain calls signatures (push scope source) (push_times scope source count) _ _ _ (does calls signatures stack world)
+            (push_copies count held does calls signatures (reverse held ++ stack) world
+              ∙ ap (λ stack. goes (at locals stack world))
+                (sym (append_assoc (reverse (copies count held)) (reverse held) stack)
+                  ∙ ap (◌++ stack) (sym (reverse-append held (copies count held)))))
+
+      by_element : (found : Option (ℕ × ℕ)) → element_of table ty ≡ found
+          → elim found [
+            | some (element , count) ↦ covers_parts table ty && not (is_some (scalar_of table ty)) && covers_operand scope source element
+            | none ↦ false
+          ] ≡ true
+          → Has (evaluate context values (rvalue_of reading.name (Repeat ty source))) ty (value_code scope (Repeat ty source)) locals
+      by_element none is covered = absurd (false≢true covered)
+      by_element (some (element , count)) is covered =
+          let (others, source_covered) = both (covers_parts table ty && not (is_some (scalar_of table ty))) _ covered in
+          let (parts, no_scalar) = both (covers_parts table ty) _ others in
+          let total : count_of table ty ≡ count * count_of table element = (eqb-eq-true_iff _ _).0 (rw is at parts) in
+          let (own, at_element, at_array) = names.arrays ty element count is in
+          by_operand own at_array total (is_none (scalar_of table ty) (not_true _ no_scalar))
+            (operand_as reading types names vars base frame source element values locals source_covered stored)
+        where
+          by_operand : (own : Concrete) → concrete context (reading.name ty) ≡ some (array_of own count)
+              → count_of table ty ≡ count * count_of table element → scalar_of table ty ≡ none
+              → Gives reading types names vars base frame (read context values (operand_of reading.name source)) element (push scope source) locals
+              → Has (evaluate context values (rvalue_of reading.name (Repeat ty source))) ty (value_code scope (Repeat ty source)) locals
+          by_operand own at_array total no_scalar (inl is_none) = inl (rw is_none refl)
+          by_operand own at_array total no_scalar (inr (v, held, found, holds, size, does)) =
+              rw (found, at_array) (by_layout (layout_of reading.declarations own))
+            where
+              all_size : length (copies count held) ≡ count_of table ty
+              all_size = copies-length count held ∙ ap (count *◌) size ∙ sym total
+
+              code_does : (calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (world : World)
+                  → steps calls signatures (value_code scope (Repeat ty source)) (at locals stack world)
+                    ≡ goes (at locals (reverse (copies count held) ++ stack) world)
+              code_does calls signatures stack world = rw is (by_count (eqb (count_of table ty) 0) refl)
+                where
+                  by_count : (is_empty : Bool) → eqb (count_of table ty) 0 ≡ is_empty
+                      → steps calls signatures (cond is_empty [] (push_times scope source count)) (at locals stack world)
+                        ≡ goes (at locals (reverse (copies count held) ++ stack) world)
+                  by_count true empty =
+                      ap (λ held. goes (at locals (reverse held ++ stack) world))
+                        (sym (no_length (copies count held) (all_size ∙ (eqb-eq-true_iff _ _).0 empty)))
+                  by_count false _ = push_copies count held does calls signatures stack world
+
+              result : Value
+              result = aggregate (array_of own count) 0 (to_values (options.repeat count v))
+
+              by_layout : (found : Option Layout)
+                  → Has (bind found (λ layout. bind (layout.encode 0 v) (λ _. gives (aggregate (array_of own count) 0 (to_values (options.repeat count v)))))) ty
+                    (value_code scope (Repeat ty source)) locals
+              by_layout none = inl refl
+              by_layout (some layout) = by_bytes (layout.encode 0 v)
+                where
+                  by_bytes : (found : Option Bytes)
+                      → Has (bind found (λ _. gives (aggregate (array_of own count) 0 (to_values (options.repeat count v))))) ty
+                        (value_code scope (Repeat ty source)) locals
+                  by_bytes none = inl refl
+                  by_bytes (some _) =
+                      inr (aggregate (array_of own count) 0 (to_values (options.repeat count v)), copies count held, refl,
+                        (no_scalar, all_size, rw is (hold_copies table element count v held holds)), all_size, code_does)
+
+  pub value_right : (value : Rvalue) (target : ℕ) (values : ℕ → Option Value) (locals : List wasm.Value)
+      → is_direct value ≡ true → covers_value scope target value ≡ true → covers_type table target ≡ true → Stored table base vars values locals
+      → Has (evaluate context values (rvalue_of reading.name value)) target (value_code scope value) locals
+  value_right (Use source) target values locals _ covered typed stored =
+      use_right reading types names vars base frame source target values locals covered typed stored
+  value_right (Rvalue.Binary op ty left right) target values locals _ covered typed stored =
+      binary_right reading types names vars base frame op ty left right target values locals covered typed stored
+  value_right (Not source) target values locals _ covered typed stored =
+      not_right reading types names vars base frame source target values locals covered typed stored
+  value_right (Rvalue.Cast from to source) target values locals _ covered typed stored =
+      cast_value_right reading types names vars base frame from to source target values locals covered typed stored
+  value_right (Extract (Local from) variant index) target values locals _ covered typed stored =
+      extract_right from variant index target values locals covered stored
+  value_right (Extract (Operand.Bits _ _) variant index) target values locals _ covered _ _ = absurd (false≢true covered)
+  value_right (VariantOf (Local from)) target values locals _ covered typed stored =
+      variant_right from target values locals covered typed stored
+  value_right (VariantOf (Operand.Bits _ _)) target values locals _ covered _ _ = absurd (false≢true covered)
+  value_right (SizeOf ty) target values locals _ covered typed _ = size_right ty target values locals covered typed
+  value_right (Addr pointer) target values locals _ covered typed stored = addr_right pointer target values locals covered typed stored
+  value_right (WithAddr pointer address) target values locals _ covered typed stored =
+      with_addr_right pointer address target values locals covered typed stored
+  value_right (Repeat ty source) target values locals _ covered _ stored = repeat_right ty source target values locals covered stored
+  value_right (Construct _ _ _) target values locals direct _ _ _ = absurd (false≢true direct)
+  value_right (Load _) target values locals direct _ _ _ = absurd (false≢true direct)
+  value_right (VariantAt _) target values locals direct _ _ _ = absurd (false≢true direct)
+  value_right (AddressOf _) target values locals direct _ _ _ = absurd (false≢true direct)

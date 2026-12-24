@@ -75,6 +75,10 @@ Tracks old new space number packet forgotten =
     × ((other : SpaceId) → (other ≡ space → ⊥) → sent new other ≡ sent old other)
     × (new.current.generation ≡ old.current.generation)
 
+-- Each packet of the space has a number below this one.
+unfoldable pub Under : flight-Outstanding → SpaceId → (number : ℕ) → Type 0
+Under tracked space number = EndsBefore (loads (sent tracked space)) number
+
 -- Packets of any space left, and none came, at the same address. What the others carry may have changed.
 unfoldable pub Drains : (old new : flight-Outstanding) → Type 0
 Drains old new =

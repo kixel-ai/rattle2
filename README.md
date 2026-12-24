@@ -45,6 +45,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | They answer as moq's own `kuic` does | **Tested**, [as below](#quic-ids-and-settings) |
 | [QUIC's loss recovery](#quic-recovery): a packet number is accepted at most once, those sent only grow, and the bytes in flight are the sum over the packets that are tracked | **Proven** by Rattle, about its MIR |
 | It answers as moq's own `kuic` does | **Tested**, [as below](#quic-recovery) |
+| [What a QUIC path sends](#quic-sending) fits the MTU, goes in flight beyond the congestion window only by a name that says why, and is at most 3 times what came from an address that isn't validated | **Proven** by Rattle, about its MIR, for each call. [A script](#quic-sending) reads the datagrams, but nothing compares them with `kuic` yet |
 | [`qmux`](#qmux), QUIC's streams over a transport that keeps the order, never panics, never sends or takes more than was granted, and stays closed once it is | **Proven** by Rattle, about its MIR, [as below](#qmux) |
 | `qmux` does the same as moq's own `kuic`, and two of its endpoints come to rest on every small schedule | **Tested**, [as below](#qmux) |
 | [QUIC's streams](#quic-streams) over a network that loses, repeats and reorders packets never panic, never send or take more than was granted, and give a stream's reader each byte once and in order | **Proven** by Rattle, about their MIR, [as below](#quic-streams) |
@@ -76,7 +77,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | The writer and the buffer do the same as moq-mux | **Tested**, [byte for byte](#fragment-writer) and [step by step](#jitter-buffer) |
 | [What moq's WebRTC gateway does itself to packets and SDP](#webrtc-gateway) never panics, whatever a stranger sends. A signed request and media reach at most one session, each session has at most 16 addresses, and none sends or takes more payload than its credit | **Proven** by Rattle, about its MIR, given that `str0m` checks signatures right |
 | It does the same as `moq-webrtc` | **Tested**, [as below](#webrtc-gateway), also beside it in real WHIP and WHEP handshakes |
-| [What moq-hls lists of a rendition](#hls-playlists): each group is in at most one segment, whose number follows from the group's timestamps, and numbers have no hole that a playlist shows, also when the publisher replaces the track. Each URL in a playlist finds its segment, and no text of a catalog leaves the quotes or the line that it is written in | **Proven** by Rattle, about its MIR, [as below](#hls-playlists) |
+| [What moq-hls lists of a rendition](#hls-playlists): each group is in at most one segment, whose number follows from the group's timestamps, and numbers have no hole that a playlist shows, also when the publisher replaces the track. Each URL in a playlist finds its segment, each part belongs to one segment, and no text of a catalog leaves the quotes or the line that it is written in | **Proven** by Rattle, about its MIR, [as below](#hls-playlists) |
 | It writes the same playlists and manifests as `moq-hls` | **Tested**, [byte for byte](#hls-playlists), also beside it on live broadcasts |
 | [`wait`](rattle/wait) wakes whoever waits for a change, exactly once, and nobody else | **Proven** by Rattle, [as below](#waiting) |
 | [`rattle-wait`](wait), the same in safe Rust, loses no wake either | **Tested**, [as below](#waiting-in-rust) |
@@ -109,10 +110,11 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Two of these come to rest, and one talks with `moq-net` | **Tested**, [as below](#one-path-of-moq-transport) |
 | [`cancellation`](#cancellation), one subscriber as an `async fn` and as steps, leaves no piece of a slab behind and stops its stream, wherever its executor drops it | **Proven** by Rattle, about its MIR, [as below](#cancellation) |
 | [`mir2wasm`](#straight-to-webassembly), a spike of a compiler in Rattle, always ends, and gives only valid modules of WebAssembly | **Proven** by Rattle, about its MIR, [as below](#straight-to-webassembly) |
-| Those modules compute what the MIR says | **Tested**, [as below](#straight-to-webassembly) |
+| Those modules compute what the MIR says, for functions without floats such as all of `spike` and `varint` | **Proven** by Rattle, against its own semantics of MIR and ours of WebAssembly, for what our parser makes of the MIR, [as below](#what-the-modules-compute) |
+| So do the rest, such as `comb`, and that parser and our semantics are right | **Tested**, [as below](#what-the-modules-compute) |
 | [`mir2llvm`](#straight-to-llvm) writes LLVM's IR without `rustc`, and its objects compute what the MIR says | **Tested**, [as below](#straight-to-llvm) |
 | [`c_abi`](#a-library-that-c-calls), functions that C calls and that call others in C, never panics, overflows or goes out of bounds, and gives what its contracts say | **Proven** by Rattle, about its MIR, for any C that keeps [six contracts](rattle/c_abi_models/imports.axioms), and if its callers keep each `requires` |
-| `mir2llvm` makes a library of it that C calls as `clang` would, and that shows only the names on a list | **Tested**, [as below](#a-library-that-c-calls) |
+| `mir2llvm` makes a library of it that C calls as `clang` would, and that shows only the names on a list | **Tested**, [as below](#a-library-that-c-calls), on [each platform](#every-platform) but iPhones and ARM64 Windows |
 | [`cpython_bytes`](#cpythons-rules-as-types), functions that Python calls and that call CPython's own, never panics, and gives what its contracts say | **Proven** by Rattle, about its MIR, for a CPython that keeps [four contracts](rattle/cpython_models/imports.axioms) |
 | It gives each reference back once, asks for the GIL and handles each failure | Checked by the types of Rattle's compiler, and **tested** in a real CPython, [as below](#cpythons-rules-as-types) |
 | The [compiled bytes](#a-proof-of-compiled-bytes) of four small functions, from `mir2rs`, `rustc` and LLVM for wasm32, do what their standard or rule says, and never trap: a varint reader, a QUIC packet's header ([with two stricter rules](#what-packet-refuses)), three decisions of `moq_auth`, and moq-lite's group and datagram headers | **Proven** by Lean, not Rattle, about those bytes, given [what a caller promises](#a-proof-of-compiled-bytes) |
@@ -523,6 +525,7 @@ No test lost a region. `sets_cases` of `moq_mux_fmp4` has a list from `--all`. A
 - **AVX2**, as on any ARM host, and so also the emulated CPUs [that lack it](#avx2-and-fma-in-a-build-for-any-x86-64), and the three planted mistakes in picking it.
 - **Three contracts of [`native_udp`](rattle/native_udp/src/foreign.rt)**: the [C behind them](native/src/udp.c) needs Linux's `UDP_SEGMENT` and `UDP_GRO`.
 - **AddressSanitizer in [Go](#go)**, which has none there. Go's tests run without it, and four of its planted mistakes only show with it.
+- **A run that is killed as it unpacks a proof**: the test locks a FIFO, which macOS can't.
 - **How many threads a futex wakes**: only Linux's own say it. The tests there run on the condition variables that [stand in for them](mir2rs/src/rt.rs).
 
 ### Rattle's own tests
@@ -1068,7 +1071,7 @@ Eight more crates know what a connection sent and received, and when it has to a
 | [`kuic_paths`](rattle/kuic_paths) | Paths, and the addresses that each was at | `paths.rs` |
 | [`kuic_loss`](rattle/kuic_loss) | What an ACK, a loss and a timeout do to a path | `connection/mod.rs`, `packet_builder.rs` |
 
-[`kuic_recovery`](rattle/kuic_recovery) is the program that runs the first seven, and [the keys](#the-keys-of-a-connection). Nothing runs `kuic_loss` yet: its translation to Rust and its comparison with `kuic` come with [the connection](quest/m10/kuic-connection.md).
+[`kuic_recovery`](rattle/kuic_recovery) is the program that runs the first seven, and [the keys](#the-keys-of-a-connection). Nothing compares `kuic_loss` with `kuic` yet, and only [the script that sends](#quic-sending) runs it: its translation to Rust and that comparison come with [the connection](quest/m10/kuic-connection.md).
 
 | | |
 |---|---|
@@ -1083,7 +1086,7 @@ Eight more crates know what a connection sent and received, and when it has to a
 | The next deadline is the first one that is set. A connection's phase only moves forward, and it keeps its first reason to close | **Proven** |
 | The MTU rises only when a probe is acknowledged, and no probe is larger than what the peer takes | **Proven** |
 | Which packets an ACK is the first to acknowledge, and that one of a skipped number is an error ([`newly_acked`](rattle/kuic_spaces/src/numbers.rt)). What waits to be sent again. When a path asks for fewer ACKs | Only **tested**, as in the last row. No contract says what they do, only that they end and never panic |
-| Which packets count as lost, what an ACK does to the round trip and tells the congestion controller, and to when that timer is set ([`kuic_loss`](rattle/kuic_loss)). No contract says that, only that each call ends | Neither: it follows `kuic` line by line, and is **not tested** yet |
+| Which packets count as lost, what an ACK does to the round trip and tells the congestion controller, and to when that timer is set ([`kuic_loss`](rattle/kuic_loss)). No contract says that, only that each call ends | Neither: it follows `kuic` line by line, and what it decides is **not tested** yet |
 | The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** by 12 scripts, one of which follows `kuic`'s own tests, on [462 recorded inputs](rattle/kuic_recovery/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on a sixteenth of the shorter ones in Miri, and by `just parity kuic_recovery` on 2 million random inputs of each kind |
 
 The scripts reach every function of the first seven crates, but for the few that only `kuic_loss` calls.
@@ -1112,6 +1115,45 @@ No contract says that an ACK's timer is set again after an ACK, or that an ACK h
 | Received, with an ACK for every other one | 407 | 349 | -14% |
 
 Without losses, nearly all of the difference is the stream frames of a packet. `kuic` keeps the first one inline, and ours are a `Vec`, which allocates. With losses, the script copies each ACK for `kuic`, and the 214 instructions of that are left out here. Ours has what reading the ACK costs.
+
+## QUIC sending
+
+Two crates make the datagrams of one path, at [`db25a88`](https://github.com/moq-dev/moq/tree/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic):
+
+| Crate | Holds | Ports |
+|---|---|---|
+| [`kuic_frames_out`](rattle/kuic_frames_out) | What goes in a packet, and what to send again if it's lost | `populate_packet` and the close, in `connection/mod.rs` |
+| [`kuic_packets_out`](rattle/kuic_packets_out) | Packets from header to seal, how they share datagrams, and what holds them back | `transmit_on` and `packet_builder.rs` |
+
+[`transmit`](rattle/kuic_packets_out/src/transmit.rt) fills a buffer for one address, and says which, how much went beyond the window, and whether the connection has to end:
+
+```rust
+let sent = transmit(&mut path, &mut ring, &ask, &mut sender, &mut out);
+if let Some(it) = sent.transmit {
+    socket.send(it.remote, &out, it.segment);
+}
+```
+
+| | |
+|---|---|
+| **No panic, overflow or index out of bounds** (`#![never_panics]`), and each call ends (`#![total]`), for a 32-bit and a 64-bit `usize`, and any congestion controller, cipher and source of tokens that do so | **Proven** |
+| **A datagram fits** ([`Goes`](rattle/kuic_packets_out/specs/Target.antt)): the path's MTU, or what the peer takes if it probes for a larger MTU. One to another address has 1,200 bytes at most | **Proven** |
+| **An address that isn't validated gets at most 3 times what came from it** ([`Pays`](rattle/kuic_packets_out/specs/Address.antt)). That goes for the path's address, the one that it left, and any other that gets a PATH_RESPONSE, for which the datagram with the PATH_CHALLENGE counts | **Proven** |
+| **Nothing goes in flight beyond the congestion window but by name.** After a call, no more bytes are in flight than before, or than the largest window that the controller gave, but for what [`Beyond`](rattle/kuic_packets_out/src/gate.rt) lists: loss probes, only where a space owes one, a keep-alive probe, only if one is owed, and ACKs that had to be padded | **Proven** |
+| **A packet with frames counts as in flight,** under its number and with all its bytes ([`Held::send`](rattle/kuic_packets_out/src/open.rt)). Only a close and the probe of the address before aren't tracked, which you can read, but no contract says | **Proven** |
+| **No key seals a number twice, and numbers only grow** ([`Moves`](rattle/kuic_packets_out/specs/Step.antt)), so a call adds to the history by which [each packet leaves flight once](#quic-recovery). The timer of loss detection stays right | **Proven** for each call. That a connection only does such steps is for [the next crates](quest/m10/kuic-connection.md) |
+| A packet has room for its tag and for the sample that hides its header, and a frame stays inside its packet | **Proven** |
+| The peer can read each packet. An Initial and a PATH_CHALLENGE are padded, and each packet that asks for an ACK repeats the challenge until its answer, if it has room. A close goes at each level that the peer may read. What is due goes in the end, and nothing goes on for good | **Tested** by [`just kuic-packets`](rattle/kuic_packets.sh): [64 calls](rattle/kuic_packets_script/expected.txt) that we read one by one, in an unproved build and in Rattle's interpreter, and 240,000 calls on random connections, with toy keys |
+| Which frame goes first, that the controller's `window()` is what it means by that, pacing, how many datagrams a call has, and which space goes when | No contract says so. The same script **tests** some of it |
+| It sends what `kuic` sends | **Not tested** yet. That, and the translation to Rust, come with [the connection](quest/m10/kuic-connection.md) |
+
+**It differs from `kuic`:**
+
+- **An answer to another address goes alone,** before all that the path has to send. In `kuic` it follows what waits in the Initial and Handshake spaces, so the two can only differ until the handshake is confirmed, which ends both. An answer that has no room under that address's limit is dropped.
+- **A fault keeps the datagrams that are ready.** `kuic` ends the call without them, as the connection ends too. A key with one seal left builds no packet, so that seal is there for the close.
+- What went to the address before counts, and its PATH_CHALLENGE waits until the limit has room for it.
+- An Initial or Handshake packet with nothing else to ask gets a PING too, so a probe always asks for an ACK.
+- `qlog`, several paths and the counters that nothing reads yet aren't ported.
 
 ## QMux
 
@@ -3228,38 +3270,53 @@ So a push or a pop costs the same however long the window is, and only a header 
 | | How we know |
 |---|---|
 | It never panics and always ends, on any text at all | **Proven** by Rattle, about its MIR, for all but the `main` that reads and writes files |
-| Whatever it writes is a valid module of WebAssembly 1.0: each number fits its type, each size and section is encoded right, every instruction has operands of its types, and every jump, call and variable exists | **Proven**, by [`wasm`](rattle/wasm), against [our own reading](rattle/wasm/specs/Module.antt) of the standard. V8 also takes every module that came of 2,000 damaged programs |
-| The module computes what the MIR says | **Tested.** `spike`, `comb` and [the varints](rattle/varint) of `moq_coding` give the same as Rattle's interpreter on all 2,716 answers, in wasmtime and in V8, and so do [two small programs](rattle/mir2wasm/tests/small.py) what we worked out by hand. No theorem speaks of what an instruction does |
-| It refuses what it can't translate | **Tested**, on [13 constructs](rattle/mir2wasm/tests/refuse.py), each by its name |
+| Whatever it writes is a valid module of WebAssembly 2.0: each number fits its type, each size and section is encoded right, every instruction has operands of its types, and every jump, call and variable exists | **Proven**, by [`wasm`](rattle/wasm), against [our own reading](rattle/wasm/specs/Module.antt) of the standard. V8 also takes every module that came of 2,000 damaged programs |
+| The module computes what the MIR says, for the functions that `mir2wasm --covered EXPORT...` calls covered: all of `spike` and [`varint`](rattle/varint), and `comb::fade` | **Proven**, [as below](#what-the-modules-compute), from the parsed program on |
+| So does it for what isn't covered: floats, and what calls such a function, so the rest of `comb` | **Tested.** `spike`, `comb` and `varint` give the same as Rattle's interpreter on all 2,716 answers, in wasmtime and in V8, and so do [two small programs](rattle/mir2wasm/tests/small.py) what we worked out by hand |
+| It refuses what it can't translate | **Tested**, on [14 constructs](rattle/mir2wasm/tests/refuse.py), each by its name |
 | `mirtext`, the engines, and that Rattle compiles the compiler as it proved it | Trusted |
 
-[`just mir2wasm-bugs`](rattle/mir2wasm/bugs.py) plants six bugs in what the instructions compute, such as `<=` for `<`. **Rattle proves the compiler with all six**, and only the tests see them. Review found two more like that: a reference to an empty value was null, and a function that was inlined in a loop kept its variables from the last turn.
+### What the modules compute
+
+[`IsRight`](rattle/mir2wasm/specs/Means.antt) says it of every program and every set of covered functions that call only each other. Say that each run of such a function, in **Rattle's own semantics of MIR**, ends within a number of steps, never has undefined behavior, meets a condition on its result and memory, and aborts only where that is allowed. Then its code, on the same arguments and bytes, meets the same condition. It may trap only where the MIR may abort, or if the stack has no room for that many calls. It says nothing of a function that doesn't end.
+
+The compiler itself decides what is covered, and its answer is **proven** too. [One program](rattle/mir2wasm/proofs/Example.antt), which reads a struct's field and adds one, goes through the whole theorem to 42, so the theorem doesn't ask for what can't be.
+
+**What it rests on**, each only tested:
+
+- **The parser**, which reads the MIR, makes the generic types concrete and lays them out. The theorem assumes that its table has the sizes, offsets, tags and niches that Rattle's types have. Of these, only the rule that places a struct's fields is **proven**, by Rattle's own `place_in_order`.
+- **[Our semantics of WebAssembly](rattle/wasm/specs/Run.antt)**, which [`random_modules.py`](rattle/wasm/tests/random_modules.py) compares with wasmtime and V8 on random modules, and sees each of ten wrong definitions.
+- **[How a single thread runs](rattle/mir2wasm/specs/Runs.antt)** what Rattle's semantics gives. It isn't tied to Rattle's own proof that its contracts hold of such runs.
+
+[`just mir2wasm-bugs`](rattle/mir2wasm/bugs.py) plants bugs in the code and in the spec that lists its instructions, so that only a proof about Rattle's own semantics can tell. **Rattle refuses all six** that it proved before there was one. The theorem refuses `<=` for `<`, a cast that keeps too many bits, a loop that runs once, too small a frame and a niche's wrong variant, and the rule that places fields refuses a wrong offset. Rattle still proves two more, in what the parser does: one reads `lt` as `<=`, and one puts an enum's fields over its tag. Only the tests see those.
 
 `just mir2wasm-bench`, on a busy host, against `mir2rs`, `rustc` and LLVM for wasm32-wasip1, with one codegen unit, fat LTO and no `wasm-opt`:
 
 | | `mir2wasm` | `opt-level = 3` | `opt-level = "z"` |
 |---|---|---|---|
-| Compiles `comb` | 2.4 ms | 737 ms | 785 ms |
-| Compiles `varint` | 2.5 ms | 881 ms | 701 ms |
-| Size of `comb` | 9,439 bytes | 34,508 | 34,743 |
-| Size of `varint` | 18,305 bytes | 35,086 | 35,101 |
-| `comb` filters 960 samples, in V8 | 3,034 ns | 2,237 ns | 2,548 ns |
-| `varint` reads a number | 21.0 ns | 14.3 ns | 17.5 ns |
-| `varint` writes a number, and hashes the bytes | 26.2 ns | 14.1 ns | 17.2 ns |
+| Compiles `comb` | 0.6 ms | 368 ms | 367 ms |
+| Compiles `varint` | 1.0 ms | 380 ms | 348 ms |
+| Size of `comb` | 7,962 bytes | 34,508 | 34,743 |
+| Size of `varint` | 15,074 bytes | 35,086 | 35,101 |
+| `comb` filters 960 samples, in V8 | 1,072 ns | 768 ns | 870 ns |
+| `varint` reads a number | 14.0 ns | 8.7 ns | 11.4 ns |
+| `varint` writes a number, and hashes the bytes | 17.5 ns | 8.7 ns | 10.8 ns |
 
 - The Rust also has the part of `std` that reports a panic, and checks arithmetic for overflow, as there is no whole proof for 32 bits. Its times include Cargo.
+- A function of `mir2wasm`'s gives a struct or an enum as several results, which WebAssembly 1.0 doesn't have. JavaScript gets an array of them.
 - `mir2wasm` keeps Rattle's 64-bit `usize`, and only the address of a load or a store has 32 bits. So the MIR has the meaning that was proven, but every pointer takes 8 bytes, and JavaScript passes a `BigInt`.
-- `mir2rs` refuses `spike` for wasm32, so it has only `mir2wasm`'s 1,380 bytes, in 2.6 ms.
+- `mir2rs` refuses `spike` for wasm32, so it has only `mir2wasm`'s 1,203 bytes, in 1.1 ms.
 
 These three recipes need Node on the `PATH`, which the dev shell doesn't have. `just mir2wasm` proves it, compiles the three programs again and compares them. `just ci` does none of that, so a change to a program's MIR needs it by hand.
 
 **Is it viable for all of moq?** It could be, but not yet, and it isn't worth it now:
 
-- **Coverage.** Of the plain functions of nine larger crates, at most 120 each, it compiles 110 of 842. Most of the rest stop at closures and other types that `impl` names. After that come `u128`, shifts, `truncating_cast` and saturating arithmetic. Atomics, function pointers and enums with more than one variant in a niche are also missing. None of it needs another design.
-- **Speed.** It is 1.4 to 2 times slower than LLVM's best, as it optimizes nothing but calls that the MIR says to inline.
-- **Trust.** The proof removes `rustc` and LLVM from what has to be trusted to give a *valid* module. A *right* one needs a theorem that ties each instruction to Rattle's semantics of MIR. Until then this swaps a compiler that everyone uses for one that only our tests cover.
+- **Coverage.** Of the plain functions of nine larger crates, at most 120 each, its first version compiled 110 of 842, and it has learned no construct since. Most of the rest stop at closures and other types that `impl` names. After that come `u128`, shifts, `truncating_cast` and saturating arithmetic. Atomics, function pointers and enums with more than one variant in a niche are also missing. None of it needs another design, but [each](https://github.com/kixel-ai/rattle2/issues/217) needs its part of the theorem.
+- **Speed.** It is 1.4 to 2 times slower than LLVM's best, as it optimizes nothing. It doesn't inline either, since that would be a second translation to prove.
+- **Trust.** The theorem takes `rustc` and LLVM out of what has to be trusted, and puts in our parser and semantics. They are smaller, but only our tests cover them.
+- **Cost.** The specs and proofs are 11,400 lines for 3,900 of code. Loops took about 60 of them, arrays 300, the placement of fields 350, and structs, enums and stores 4,500. Checking them all takes 18 s of CPU time.
 
-So we'd go on only for a small core where the trust in LLVM matters more than speed, and with that theorem first, for straight-line arithmetic.
+So the question of whether a compiler in Rattle can be proven right is answered: it can, also for memory and layouts. We'd go on only once something needs WebAssembly without LLVM in what it trusts, and then with the parser first, as the theorem rests on it.
 
 ## Straight to TypeScript
 
@@ -3336,13 +3393,14 @@ So we'd go on only for a small core where the trust in LLVM matters more than sp
 - **Rust is a poor step on the way from Rattle to C.** Its rules for `unsafe` code, such as those for aliasing, come on top of what the MIR says, and `mir2rs` has to keep them all. Without it there is no `rustc` to trust, and whoever builds a binding needs no Rust toolchain.
 - **The code is as fast as that of `mir2rs`, and slower than that of Rattle's own compiler**, which [is faster by 8% to 39% of the cycles](#what-it-builds) on five of six crates. What Rattle proved gains about 1%.
 
-`just ci` tests it when it, [`rattle-ir`](rattle-ir), `mir2rs` or the MIR of one of these crates changes. That takes 50 to 70 seconds of the processor's time, of which `moq_wire` at `-O3` is 11, `moq_track` 9 and [all calls of C and CPython](#a-library-that-c-calls) 8 on x86-64. On ARM64 Linux and on a Mac it runs the same, and skips nothing. Each crate runs once at `-O0`, with AddressSanitizer and a test of each fact, and all but `moq_track` once at `-O3`, where LLVM is told the facts. `just llvm` also runs each kind of fact alone and compiles all crates for each target, in 7 minutes of the processor's time. `just llvm-bench run` and `just llvm-bench compile` measure it.
+`just ci` tests it when it, [`rattle-ir`](rattle-ir), `mir2rs` or the MIR of one of these crates changes. That takes 50 to 70 seconds of the processor's time, of which `moq_wire` at `-O3` is 11, `moq_track` 9 and [all calls of C and CPython](#a-library-that-c-calls) 8 on x86-64. On ARM64 Linux and on a Mac it runs the same, and skips nothing. It makes a library for [each other target](#every-platform) too and looks at the file, but only `just platforms` runs those. Each crate runs once at `-O0`, with AddressSanitizer and a test of each fact, and all but `moq_track` once at `-O3`, where LLVM is told the facts. `just llvm` also runs each kind of fact alone and compiles all crates for each target, in 7 minutes of the processor's time. `just llvm-bench run` and `just llvm-bench compile` measure it.
 
 | | How we know |
 |---|---|
 | The objects of `spike`, `boundary`, `varint`, `h264_transform`, `wire_simd`, `moq_wire` and `moq_track` compute what the MIR says | **Tested.** Every export gives what Rattle's interpreter recorded, at `-O0` and `-O3`, with no facts, with each kind alone and with all, on x86-64 Linux, ARM64 Linux and ARM64 macOS. |
-| They stay inside their memory and leak none, and each fact holds | **Tested** on the same calls, with AddressSanitizer, which also looks for leaks, and in a build that checks each fact where it is used. The [runtime](mir2llvm/src/runtime.c), 236 lines of C for allocation, `abort`, the futex, output and [a call by address](#a-library-that-c-calls), also runs with UndefinedBehaviorSanitizer |
-| They work on x86-64 macOS, iOS, Android and Windows | **Not tested.** They are only compiled, and `clang` has the same data layout for each |
+| They stay inside their memory and leak none, and each fact holds | **Tested** on the same calls, with AddressSanitizer, which also looks for leaks, and in a build that checks each fact where it is used. The [runtime](mir2llvm/src/runtime.c), 238 lines of C for allocation, `abort`, a wait on an address, output and [a call by address](#a-library-that-c-calls), also runs with UndefinedBehaviorSanitizer |
+| They work on x86-64 macOS under Rosetta, the iOS simulator, Android on both processors and x86-64 Windows | **Tested**, on [fewer calls](#every-platform) |
+| They work on an iPhone and on ARM64 Windows | **Not tested.** They are only compiled, and `clang` has the same data layout for each |
 | It refuses what it has no rule for | **Tested**, by [name](mir2llvm/tests/translate.rs). That includes what `boundary` takes from Rust: its stand-ins, and four exports that call a closure |
 | `mirtext`, `rattle-ir`, `opt`, `llc` and `clang` | Trusted |
 
@@ -3515,19 +3573,53 @@ uint32_t c_abi_nth(const uint32_t *values, uintptr_t count, uintptr_t index, Vis
 | `c_abi` keeps its contracts, whatever C is behind the declarations, as long as that keeps its own | **Proven** by Rattle, about its MIR |
 | The contracts can be kept | **Proven**, by the models |
 | [The C of `c_abi`](rattle/c_abi_models/imports.c) keeps them, ends and unwinds nothing | Assumed, and **tested** by the calls below |
-| A struct, a slice or a number is passed and returned as `clang` does it | **Tested** on 400 random signatures, each for an export and for an import, with opaque types and values without bytes too, on x86-64 Linux, macOS and Windows, ARM64 Linux, macOS and Windows, iOS, and both of Android: LLVM's text has the same parameters as `clang`'s for the same C declaration, and `clang` agrees on where each field is. On x86-64 Linux, ARM64 Linux and ARM64 macOS, each function also gets random values from C, sends them into C twice, which overwrites its own copies, and returns what C gives |
-| Both libraries answer as Rattle's interpreter does | **Tested** on the same three hosts: a C program makes the calls that it recorded, at `-O0` with AddressSanitizer and at `-O3` |
+| A struct, a slice or a number is passed and returned as `clang` does it | **Tested** on 400 random signatures, each for an export and for an import, with opaque types and values without bytes too, on x86-64 Linux, macOS and Windows, ARM64 Linux, macOS and Windows, iOS, and both of Android: LLVM's text has the same parameters as `clang`'s for the same C declaration, and `clang` agrees on where each field is. On [all of them that run](#every-platform), each function also gets random values from C, sends them into C twice, which overwrites its own copies, and returns what C gives |
+| Both libraries answer as Rattle's interpreter does | **Tested** on [the same platforms](#every-platform): a C program makes the calls that it recorded, at `-O0` and `-O3`, and on x86-64 Linux, ARM64 Linux and ARM64 macOS with AddressSanitizer too |
 | A library shows the names on the list and no other, and lacks none | Checked each time that one is made |
 
 We planted a length before its address, the rules of another platform for a struct, a wrong name, a library that hides nothing, and a function that C doesn't have. `just ci` checks that a test sees each, and each of four more [in CPython](#cpythons-rules-as-types).
-
-`c_abi`'s library takes 0.2 s of the processor's time to make. The shared one has 15.5 KB on x86-64 Linux, and the static one 2.5 KB.
 
 **Three limits:**
 
 - A crate can't both call a declared function and have a type that is in its signature, so types and declarations go into a crate below, as `c_abi_raw`.
 - A contract that no body in Rattle can keep has no model, and so no library. That goes for clauses about IO, which Rattle refuses for [foreign code](#foreign-calls) too.
 - `just c` takes several programs for one library, and each brings its own copy of what they share, statics included.
+
+### Every platform
+
+**`just c c_abi_models --target all` makes the library for all ten targets, on any host**, and `--target windows-x64` for one. It needs no SDK and accepts no licence: LLVM's own linkers link against [short lists](mir2llvm/src/system.rs) of what each system's libraries have, in place of these. A name that is on no list is refused. So a library has nothing of the host in it, not even its version of glibc.
+
+| Target | Shared | Static | Build | What ran it |
+|---|---:|---:|---:|---|
+| `linux-x64` | 3,152 | 1,900 | 264–277 ms | x86-64 Linux |
+| `linux-arm64` | 3,184 | 1,940 | 267–270 ms | ARM64 Linux |
+| `mac-arm64` | 17,312 | 1,688 | 204–209 ms | macOS |
+| `mac-x64` | 4,712 | 1,760 | 206–208 ms | macOS on ARM64, under Rosetta 2 |
+| `ios-simulator-arm64` | 17,312 | 1,688 | 209–220 ms | Xcode's simulator |
+| `ios-arm64` | 33,392 | 1,688 | 208–212 ms | **nothing** |
+| `android-x64` | 3,152 | 1,900 | 264–271 ms | Android's loader and C library, on x86-64 Linux |
+| `android-arm64` | 3,184 | 1,940 | 264–271 ms | those on ARM64 Linux, and Android 16 in its emulator |
+| `windows-x64` | 3,072 | 2,302 | 276–281 ms | Windows |
+| `windows-arm64` | 3,072 | 2,108 | 276–282 ms | **nothing** |
+
+Bytes of `c_abi`'s libraries at `-O3`, and the processor's time over 5 runs on ARM64 macOS. On Windows a program also needs the import library beside the DLL, of 2,806 bytes. Apple's shared ones are mostly padding, as each part starts on a page of 16 KiB.
+
+**What a packager gets:** parts that keep to pages of 16 KiB on Android, as Google Play wants them, `@rpath/libNAME.dylib` as the install name on Apple with room for a longer one, a `soname` on Linux and Android, and a DLL that needs no C runtime of Visual Studio's. `just ci` reads all of that from the file for each target, with what the library needs and exports.
+
+**`just platforms` makes 25 C programs for each target, and runs those that this host can**, by the same lists. `just platforms windows-x64@HOST:/d/src` sends them to another host. `just android` starts an Android with pages of 16 KiB in the SDK's emulator, and is the one recipe that needs something of that SDK, 5.6 GB. Its shell in the flake accepts the licence. All of them pass wherever the table says that something ran:
+
+- **The runtime:** threads that sleep and are woken, one or all, a timeout, an aligned block that grows and shrinks, a function with a large stack, and output. Every block is counted. Three planted mistakes are seen: a sleeper that loses its wake, a wake that wakes nobody, and a block that isn't freed.
+- **The random functions** that go to C and back, 800 of them, and the recorded calls of `c_abi` through the shared and the static library.
+- **What the interpreter recorded** for `spike`, `varint`, `boundary`, `moq_wire` and `moq_track`, by those of their functions that take bytes and give a number. A planted leak is seen. The replays of [the other three hosts](#straight-to-llvm) call every export, and `h264_transform` and `wire_simd` run only there.
+- **Numbers of 128 bits.** LLVM calls a function for a division and for a float of one, which most systems leave to each compiler, so [104 lines of C](mir2llvm/src/wide.c) come with a library that has one. 25 rows of Python's answers check them, and 20 million random divisions once gave what the compiler's own do. A float to such a number is refused by name.
+- **Pages:** a library whose parts are only 4 KiB apart is planted, and Android refuses to load it in the emulator. On Linux it loads, so only the emulator shows that.
+
+**Limits:**
+
+- **The oldest Apple systems are macOS 14.4 and iOS 17.4**, the first with a public wait on an address. moq's Swift package goes back to macOS 12.3 and iOS 16.
+- **Android on Linux** has Android's own loader and C library, from AOSP, but Linux's kernel. The emulator has all of Android on ARM64.
+- **A crate with a thread-local** gets a library for Linux and Apple only. On Windows and Android it is refused by the name that LLVM calls.
+- **A library for Windows can't take a name from its process**, as `host` says it for CPython. A DLL has to name the file that has it.
 
 ### CPython's rules as types
 
@@ -3578,9 +3670,10 @@ host = ["PyBytes_FromStringAndSize", "PyBytes_Size", "PyErr_Clear", "Py_DecRef"]
 
 - **Strings, lists and objects of ours.** C calls functions whose types it has too. [The C functions of `snek ffi`](quest/m13/ffi-glue-c.md) have to be written over those.
 - **A rule for closures**, and for what a module of Rust stands in for. It refuses both.
-- **Debug information.** It writes none, so a debugger and a crash report have only the names of functions.
-- **Runs on Windows, iOS, Android and x86-64 macOS.** It is only compiled for them. `just c` makes no library for the first three, and nobody tried the one that it makes on the last.
-- **Less C.** Its runtime is 236 lines that only tests cover. The goal is Rattle there too.
+- **[Debug information](quest/m13/llvm-platforms.md).** It writes none, so a debugger and a crash report have only the names of functions.
+- **Runs on an iPhone and on ARM64 Windows.** It is [only compiled](#every-platform) for them.
+- **Apple's systems before macOS 14.4 and iOS 17.4**, which need another wait on an address.
+- **Less C.** Its runtime is 238 lines that only tests cover, and the numbers of 128 bits are 104 more. The goal is Rattle there too.
 
 ## A proof of compiled bytes
 
@@ -3947,12 +4040,13 @@ What differs from moq-webrtc:
 
 ## HLS playlists
 
-What [`moq-hls`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-hls/src/export) decides as it serves one rendition of a broadcast: which segment each group is in, which segments a playlist has, what it says, and how it goes on when the publisher replaces the track or restarts. HTTP, storage and tasks stay in Rust.
+What [`moq-hls`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-hls/src/export) decides as it serves one rendition of a broadcast: which segment each group is in, which segments and parts a playlist has, what it says, when a request for it waits, and how it goes on when the publisher replaces the track or restarts. HTTP, storage and tasks stay in Rust, and so does cutting media into parts: the port is told of each part, and only its length.
 
 - [`hls_grid`](rattle/hls_grid/src): the grid that all renditions of a broadcast cut at, and the segment that a group's timestamps give it
 - [`hls_window`](rattle/hls_window/src): the segments that a playlist has, and those that a recording may still read
 - [`hls_escape`](rattle/hls_escape/src), [`hls_playlist`](rattle/hls_playlist/src) and [`hls_mpd`](rattle/hls_mpd/src): text in URLs, quotes and XML, both HLS playlists, and the DASH manifest
 - [`hls_rendition`](rattle/hls_rendition/src): the tracks that one playlist goes through. A linear `Claim` hands the numbers, the groups and the count of discontinuities from each to the next
+- [`hls_parts`](rattle/hls_parts/src): the parts of low-latency HLS, those of the segment that isn't complete too, and what a blocking reload gets. Only the last three target durations have parts
 - [`sha256`](rattle/sha256/src): the hash that names a segment which a replacement cut short, **proven** to be [what FIPS 180-4 says](rattle/sha256/specs/Lib.antt). [`snek_key`](rattle/snek_key/src) uses it too
 - [`hls_export`](rattle/hls_export/src): all of them as one `Rendition`, and the `Counts` of discontinuities by name. This is the program that we translate
 
@@ -3961,8 +4055,18 @@ let mut it = hls_export::Rendition::new(source, depth, counts.join(name)); // `s
 it.group(start, pts, media, reach, size);  // or reach, end, stop, break_continuity, finish and fail
 it.set_init(id, init);                     // of the source with this `id`, also once another replaced it
 it.replace(next);                          // another track under the same playlist, or restart, retire and cut
-let text = it.media_playlist(clock, query); // None until there is a segment, and the init segment of each
+let text = it.media_playlist(clock, query, None); // None until there is a segment, and the init segment of each
 let (id, starts) = hls_export::groups(&it, tag, 7)?; // the source and its groups to fetch for the URL of segment 7
+
+// The parts, once someone reads them. Tell it after each change of the above.
+it.follow_parts(is_caught_up);             // has the parts follow the segments
+for (id, _) in it.cutting() {              // those to cut, the one that isn't complete too, by a name that stays
+    let (source, starts, is_whole) = hls_export::cut_groups(&it, id)?; // the groups to cut, and whether these are all
+    it.part(id, duration, length, is_independent); // for each new part, and then finish_parts, or lose_parts
+}
+let (id, starts, served) = hls_export::part_groups(&it, tag, 7)?; // what to fetch for the URL of a part: Whole, SoFar or ButLast
+let answer = it.reload(Some(hls_export::request(7, Some(2), epoch))); // Wait, Ready or TooFar, for `_HLS_msn=7&_HLS_part=2`
+let text = it.media_playlist(clock, query, Some(LowLatency { hold_back, is_delta }));
 ```
 
 | Claim | How we know |
@@ -3978,17 +4082,24 @@ let (id, starts) = hls_export::groups(&it, tag, 7)?; // the source and its group
 | **A viewer sees one stream when a track is replaced.** Over all tracks of a playlist, numbers rise, and a segment is marked as a discontinuity exactly where the count rises. If a track goes on after another config of itself, no group is in the rows of both ([`Precedes`](rattle/hls_rendition/specs/Lib.antt)) | **Proven**, for any number of replaced tracks. That the playlist says so with `EXT-X-DISCONTINUITY` and `EXT-X-MAP`, and that the old track still lists the segment that was open, is **tested** |
 | No call changes the number, groups, times or URL of a segment. A URL finds at most one ([`KeepRows`](rattle/hls_rendition/specs/Lib.antt), [`Finds`](rattle/hls_rendition/specs/Lib.antt)) | **Proven**, of the segments that there are. As in moq-hls, numbers may start anew once the publisher restarted, and then each URL names the new run |
 | [`groups`](rattle/hls_export/src/export.rt) names the source that the groups of a URL are to be fetched from, which may be one that was replaced since ([`Fetches`](rattle/hls_export/specs/Lib.antt)) | **Proven** |
+| [`part_groups`](rattle/hls_export/src/export.rt) names the same for the URL of a part. That URL has all parts of a segment, or those so far while it isn't complete. If another track then cut the segment short, that is listed under another URL, and the old one still has all parts but the last ([`FetchesPart`](rattle/hls_export/specs/Lib.antt)) | **Proven**, and that it misses no listed segment, by its URL or by the one before a cut. That it finds the one that isn't complete is **tested** |
 | **A count of discontinuities never goes down.** Over any number of calls, a later segment never has fewer than an earlier one, and has more if the publisher restarted in between ([`Counts`](rattle/hls_rendition/lemmas/Counts.antt)). A rendition that comes back under its old name goes on from that name's count, which stays while [a rendition has the name](rattle/hls_export/src/counts.rt) | **Proven**, up to 2^64 − 1. That the caller tells `Counts` of each rendition is up to it |
 | Each segment in the DASH manifest starts where one of the newest track does, so `segment_at` finds it | **Proven** |
+| **Each part belongs to one segment.** Its parts are kept under the segment's URL and first group, at most once for a number, and by a name that no other segment ever gets. The groups to cut are those of that segment ([`FetchesCut`](rattle/hls_export/specs/Lib.antt)), and a playlist has all of its parts or none, or those so far while it isn't complete ([`Lists`](rattle/hls_export/specs/Lib.antt), [`Shows`](rattle/hls_parts/specs/Lib.antt)) | **Proven**, of what is handed to the writer. That its lines say so is **tested**, and that the caller cuts those groups is up to it |
+| **Parts only come at the end.** Over any number of calls, a segment keeps the parts that it had, and gets none once it has them all. Only one whose media is lost, or that has too many, loses them ([`Names`](rattle/hls_parts/lemmas/Names.antt)) | **Proven**, for as long as it has its name. That a listed segment keeps its name is **tested** |
+| **A segment that isn't complete stays what it is.** Whatever the grid hears next, it keeps its number and its groups and may get more. What is listed next is its own: media with all of those groups, a gap if some went missing, or a reset ([`Opens`](rattle/hls_grid/lemmas/Opens.antt)). A playlist has its parts only if no group is missing at its start | **Proven**, for streams of any length. That is about the grid. That the row in the playlist then has those groups, or the first of them under a URL of its own if another track took over, is **tested** |
+| A playlist with parts leaves out only gaps, and segments that still wait for theirs. One that isn't complete comes right after the last one listed ([`Shows`](rattle/hls_parts/specs/Lib.antt)) | **Proven** |
+| **A reload gets what it asked for.** While more is to come, `Ready` says that the segment or part, or a later one, is there. `TooFar` says that it is after the next two segments, or after the next part. `Wait` says that it isn't there, that its init segment isn't, or that the parts have yet to catch up ([`Answers`](rattle/hls_parts/specs/Lib.antt)) | **Proven**, of the segments and parts as they last followed. When a request that names no segment waits, and that each wait ends, is **tested** |
+| At most 257 segments have parts, each at most 65,536 ([`AreCuts`](rattle/hls_parts/specs/Lib.antt)) | **Proven** |
 | A recording gets each segment with media of one track once and in order, or hears that it lost some | **Proven**, of [`Cursor`](rattle/hls_window/src/cursor.rt), which Rust can't call yet |
 | **No text of a catalog gets out of its place**, whatever its bytes. A name in a URL is only unreserved characters and `%`. One in quotes has no quote and no control character. A playlist has no URL but those of its renditions, and a line that isn't one starts with `#`. In the manifest, each name stays in its attribute, and each `&` there starts one of XML's five references | **Proven**, for [every string](rattle/hls_escape/src/text.rt) and for the whole [multivariant playlist](rattle/hls_playlist/src/master.rt), [media playlist](rattle/hls_playlist/src/media.rt) and [manifest](rattle/hls_mpd/src/mpd.rt) |
 | Names in one group of audio differ | **Tested** only |
-| All of it does the same as moq-hls | **Tested** by [`just parity hls_export`](parity/hls/src): a million random scripts of each of six kinds give the same bytes |
-| So it does on live broadcasts | **Tested** by [`just hls-export-tests`](parity/hls/lockstep). It runs moq-hls's own 403 tests of all but its import, and 1,000 random broadcasts whose tracks are sparse, stall, go back, fail, are replaced, dropped and brought back, or change their picture's size, while the publisher restarts. The port follows each playlist through all of that. Playlists, manifests, URLs, the groups of each segment and the timeline were the same in all of 517,946 comparisons |
+| All of it does the same as moq-hls | **Tested** by [`just parity hls_export`](parity/hls/src): a million random scripts of each of seven kinds give the same bytes, parts and reloads among them |
+| So it does on live broadcasts | **Tested** by [`just hls-export-tests`](parity/hls/lockstep). It runs moq-hls's own 403 tests of all but its import, and 1,000 random broadcasts whose tracks are sparse, stall, go back, fail, are replaced, dropped and brought back, or change their picture's size, while the publisher restarts. The port follows each playlist through all of that. It gets each part that moq-hls cuts, and answers each reload. Playlists, manifests, URLs, the groups of each segment and the timeline were the same in all of 1,115,410 comparisons |
 
-**The Rust is tested** on [1,408 recorded scripts](rattle/hls_export/moq.txt), whose 1,233 different inputs Rattle's interpreter answers too: all give the same in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 40th of the short ones. On those scripts it runs 0.57 times the instructions of moq-hls, by `just rs-bench hls_export`: from 0.31 times for replaced tracks to 1.04 for the grid alone. That is measured, scripts included, and not proven.
+**The Rust is tested** on [1,667 recorded scripts](rattle/hls_export/moq.txt), whose 1,492 different inputs Rattle's interpreter answers too: all give the same in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 40th of the short ones, and one with parts. On those scripts it runs 0.47 times the instructions of moq-hls, by `just rs-bench hls_export`: from 0.16 times for those with parts to 0.87 for the grid alone. That is measured, scripts included, and not proven.
 
-**What isn't here yet:** [the rest of the export](quest/m11/moq-media-packaging/hls-export.md). That is parts and blocking reloads of low-latency HLS, which renditions a request includes, and recordings that go on across tracks. In the live broadcasts, the port left 21 of 2,958 playlists before their end, where moq-hls may not read the track or stopped before it ended, or a test ended or emptied it by hand. The playlist writer already knows parts, which only random scripts test.
+**What isn't here yet:** [the rest of the export](quest/m11/moq-media-packaging/hls-export.md). That is which renditions a request includes, and recordings that go on across tracks. In the live broadcasts, the port left 75 of 2,970 playlists before their end: 43 because a replaced track of moq-hls set the part target, 11 because of another rendition of the same name, and 21 because moq-hls may not read the track or stopped before it ended, or a test ended or emptied it by hand.
 
 A few things differ from moq-hls:
 
@@ -3996,6 +4107,8 @@ A few things differ from moq-hls:
 - A segment that starts more than 2^64 milliseconds after zero isn't in the DASH manifest. moq-hls cuts that number off. The same goes for a duration of more than 584 years.
 - A rendition fails after 2^64 segments, instead of counting on. All of a playlist ends after 2^64 tracks.
 - A playlist counts its own discontinuities. In moq-hls, renditions of one name share a count, so a new one also counts what an old one that a recording still reads ran into.
+- A segment has parts if none of its media was in the segment before it. moq-hls compares the two in different units and [skips that check](parity/hls/patch.sh) for most tracks, so our copy of it has that line changed.
+- The index of parts follows only when it is told to, as moq-hls's task does. A replaced track of moq-hls goes on for a moment, and may still set the part target that its successor shares.
 - A replaced track that listed nothing is let go at once. moq-hls does so when something reads the playlist, so whether its next track starts with a discontinuity can depend on that.
 
 ## Was it painful?
@@ -4272,10 +4385,12 @@ just rs spike                   # write the Rust that a crate's build makes to .
 just js spike                   # write the TypeScript of a crate to .tmp/typescript/spike (--debug adds checks)
 just js-bench                   # compare that with the WebAssembly of mir2rs and with moq's own JavaScript
 just mir2wasm                   # prove the compiler to WebAssembly, and rewrite and test its modules
-just mir2wasm-bugs              # check that its tests see planted bugs, which Rattle proves all the same
+just mir2wasm-bugs              # check that Rattle refuses planted bugs, and that its tests see them
 just mir2wasm-bench             # compare it with mir2rs, rustc and LLVM
 just llvm                       # compare the objects of mir2llvm with Rattle's interpreter
-just c c_abi_models             # make a shared and a static library that C calls, of proven MIR and with no Rust
+just c c_abi_models             # make a shared and a static library that C calls, of proven MIR and with no Rust. `--target all` makes it for each platform
+just platforms                  # run C programs with it on each platform that this host has
+just android                    # run them on Android in the SDK's emulator, a download of some GB
 just c cpython_models           # do that for a library that CPython loads
 just cpython-bugs               # check that Rattle refuses planted mistakes with CPython's references, GIL and errors
 just llvm-bench run             # compare its code with mir2rs's and Rattle's, or with `compile`, its builds

@@ -1,0 +1,654 @@
+//! From the text of MIR to a program, with a copy of each function for everything that its generics stand for.
+
+use crate::mir::{Arms, Body, Function, Operand, Place, Program, Rvalue, Statement, Step};
+use crate::ops::{binary, cast};
+use crate::program::{Kind, Program as Source};
+use crate::text::{Reader, Refusal, Span};
+use crate::types::{ADDRESS, BOOL, Scalar, Term, Types, U32, USIZE};
+use wasm::Export;
+
+/// The most functions that a module gets.
+const MOST_FUNCTIONS: usize = 10_000;
+
+/// The most statements that come after each other or are in each other.
+const MOST_STATEMENTS: u32 = 10_000;
+
+/// A function with what its parameters stand for.
+#[derive(Drop)]
+struct Instance {
+    item: usize,
+    arguments: Vec<Term>,
+}
+
+/// What comes before a function's body.
+#[derive(Drop)]
+struct Header<'a> {
+    /// Where the function's name is.
+    start: usize,
+    env: Vec<Term>,
+    /// The types of the parameters, and then of the other variables.
+    locals: Vec<Term>,
+    params: usize,
+    result: usize,
+    body: Reader<'a>,
+}
+
+#[derive(Drop)]
+pub struct Parser<'a> {
+    source: Source<'a>,
+    types: Types,
+    /// By the index that the program has for them.
+    instances: Vec<Instance>,
+    exports: Vec<Export>,
+    /// Where it reads, for the message.
+    pub at: usize,
+}
+
+impl<'a> Parser<'a> {
+    pub fn new(mir: &'a [u8]) -> Result<Parser<'a>, Refusal> {
+        let source = Source::read(mir)?;
+        Ok(Parser { source, types: Types::new(), instances: Vec::new(), exports: Vec::new(), at: 0 })
+    }
+
+    /// Takes a function without generics, and all that it calls, by its name.
+    pub fn export(&mut self, name: &[u8]) -> Result<(), Refusal> {
+        let Some(item) = self.source.find(Kind::Function, name) else {
+            return Err(Refusal::new("the MIR doesn't have this"));
+        };
+        let _ = self.read_header(item, &[])?;
+        let function = self.instance(item, Vec::new())? as u32;
+        let mut copy = Vec::new();
+        copy.extend_from_copies(name);
+        self.exports.push(Export { name: copy, function });
+        Ok(())
+    }
+
+    /// Reads every function that the exports need, and gives where each begins.
+    pub fn finish(mut self) -> Result<(Program, Vec<usize>), (Refusal, usize)> {
+        let mut functions = Vec::new();
+        let mut starts = Vec::new();
+        // Each function can add others that it calls.
+        'functions: for index in 0..MOST_FUNCTIONS {
+            if index >= self.instances.len() {
+                break;
+            }
+            match self.function(index) {
+                Ok((function, start)) => {
+                    functions.push(function);
+                    starts.push(start);
+                }
+                Err(it) => return Err((it, self.at)),
+            }
+        }
+        let Parser { types, exports, .. } = self;
+        Ok((Program { types, functions, exports }, starts))
+    }
+
+    fn function(&mut self, index: usize) -> Result<(Function, usize), Refusal> {
+        let Some(it) = self.instances.get(index) else {
+            return Err(Refusal::new("the MIR has a function that isn't defined"));
+        };
+        let item = it.item;
+        let mut arguments = Vec::new();
+        arguments.extend_from_copies(&it.arguments);
+        let Header { start, env, locals, params, result, body: reader } = self.read_header(item, &arguments)?;
+        self.at = start;
+        let mut reading = Reading { parser: &mut *self, reader, env, locals, result };
+        let body = reading.body(MOST_STATEMENTS, 0)?;
+        let Reading { locals, .. } = reading;
+        let mut types = Vec::new();
+        'locals: for &ty in &locals {
+            // A variable whose type has no translation is one that nothing uses.
+            types.push(match ty {
+                Term::Type(id) => id,
+                _ => 0,
+            });
+        }
+        Ok((Function { params, locals: types, result, body }, start))
+    }
+
+    fn read_header(&mut self, item: usize, arguments: &[Term]) -> Result<Header<'a>, Refusal> {
+        let Some(found) = self.source.item(item) else {
+            return Err(Refusal::new("the MIR has a function that isn't defined"));
+        };
+        let mut reader = found.rest;
+        let mut generics: usize = 0;
+        if reader.takes(b"<") {
+            'generics: for _ in 0..=reader.left() {
+                if !reader.has_item(b">", generics == 0)? {
+                    break;
+                }
+                let _ = reader.next();
+                generics = generics.saturating_add(1);
+            }
+        }
+        if generics != arguments.len() {
+            return Err(found.name.refuse("the MIR has too few or too many arguments for "));
+        }
+        let mut signature = reader;
+        reader.skip_header()?;
+        // Whether to inline it is up to the engine.
+        if reader.takes(b"hint") {
+            reader.skip_line();
+        }
+        let mut env = Vec::new();
+        env.extend_from_copies(arguments);
+        self.types.read_terms(&self.source, &mut reader, &mut env, 32)?;
+
+        let mut locals = Vec::new();
+        signature.expect(b"(")?;
+        'params: for _ in 0..=signature.left() {
+            if !signature.has_item(b")", locals.is_empty())? {
+                break;
+            }
+            let ty = self.read_local(&mut signature, &env, locals.len())?;
+            let _ = ty.ty()?;
+            locals.push(ty);
+        }
+        let params = locals.len();
+        signature.expect(b"->")?;
+        let result = self.types.read_type(&mut signature, &env).ty()?;
+        'locals: for _ in 0..reader.left() {
+            if !reader.takes(b"let") {
+                break;
+            }
+            let ty = self.read_local(&mut reader, &env, locals.len())?;
+            locals.push(ty);
+        }
+        Ok(Header { start: found.name.start, env, locals, params, result, body: reader })
+    }
+
+    fn read_local(&self, reader: &mut Reader<'_>, env: &[Term], index: usize) -> Result<Term, Refusal> {
+        if reader.index(b'_')? != index {
+            return Err(Refusal::new("the MIR has variables out of order"));
+        }
+        reader.expect(b":")?;
+        Ok(self.types.read_type(reader, env))
+    }
+
+    /// The index of a function in the program, which gets it if it doesn't have it yet.
+    fn instance(&mut self, item: usize, arguments: Vec<Term>) -> Result<usize, Refusal>
+        ensures { (index : ℕ) → result ≡ Ok index → index ≤ 10000 }
+    {
+        let mut index: usize = 0;
+        let mut found: Option<usize> = None;
+        'instances: for it in &self.instances {
+            if it.item == item && it.arguments.as_slice() == arguments.as_slice() {
+                found = Some(index);
+                break;
+            }
+            index = index.saturating_add(1);
+        }
+        let index = found.unwrap_or(self.instances.len());
+        if index >= MOST_FUNCTIONS {
+            return Err(Refusal::new("the MIR has too many functions"));
+        }
+        if found.is_none() {
+            self.instances.push(Instance { item, arguments });
+        }
+        Ok(index)
+    }
+}
+
+/// Reads the body of one function.
+#[derive(Drop)]
+struct Reading<'a, 'b> {
+    parser: &'b mut Parser<'a>,
+    reader: Reader<'a>,
+    env: Vec<Term>,
+    locals: Vec<Term>,
+    result: usize,
+}
+
+impl<'a, 'b> Reading<'a, 'b> {
+    // ---- Statements
+
+    /// After a `{`, with as many blocks and loops around it.
+    fn body(&mut self, room: u32, blocks: u64) -> Result<Body, Refusal> {
+        let mut statements = Vec::new();
+        let mut left = room;
+        'statements: loop {
+            self.parser.at = self.reader.position();
+            if self.reader.takes(b"}") {
+                break;
+            }
+            if left == 0 {
+                return Err(Refusal::new("the function is too long"));
+            }
+            left -= 1;
+            let statement = self.statement(left, blocks)?;
+            let leaves = match &statement {
+                Statement::Exit(_) | Statement::Return(_) | Statement::Abort | Statement::Unreachable => true,
+                _ => false,
+            };
+            statements.push(statement);
+            if leaves && !self.reader.takes(b"}") {
+                self.parser.at = self.reader.position();
+                return Err(self.reader.peek().refuse("no translation for what never runs, "));
+            }
+            if leaves {
+                break;
+            }
+        }
+        let mut body = Body::Skip;
+        'fold: while let Some(it) = statements.pop() {
+            body = Body::Seq(Box::new(it), Box::new(body));
+        }
+        Ok(body)
+    }
+
+    fn statement(&mut self, room: u32, blocks: u64) -> Result<Statement, Refusal> {
+        let word = self.reader.next();
+        if let Some(index) = self.reader.index_of(word, b'_') {
+            self.reader.expect(b"=")?;
+            return self.assign(index);
+        }
+        match self.reader.bytes(word) {
+            b"store" => {
+                let (place, ty) = self.place()?;
+                self.reader.expect(b"=")?;
+                let operand = self.operand()?;
+                self.check_operand(operand, ty)?;
+                Ok(Statement::Store(place, operand))
+            }
+            b"with_storage" => {
+                let index = self.reader.index(b'_')?;
+                self.reader.expect(b":")?;
+                let ty = self.read_type()?;
+                self.check_local(ADDRESS, index)?;
+                Ok(Statement::WithStorage(index, ty, Box::new(self.block(room, blocks)?)))
+            }
+            b"cond" => {
+                let operand = self.operand()?;
+                self.check_operand(operand, BOOL)?;
+                let on_true = self.block(room, blocks)?;
+                let on_false = if self.reader.takes(b"else") { self.block(room, blocks)? } else { Body::Skip };
+                Ok(Statement::Cond(operand, Box::new(on_true), Box::new(on_false)))
+            }
+            b"switch" => {
+                let operand = self.operand()?;
+                self.reader.expect(b"{")?;
+                Ok(Statement::Switch(operand, Box::new(self.arms(operand, room, blocks)?)))
+            }
+            b"block" => Ok(Statement::Block(Box::new(self.block(room, blocks.saturating_add(1))?))),
+            b"loop" => Ok(Statement::Loop(Box::new(self.block(room, blocks.saturating_add(1))?))),
+            b"exit" => {
+                let depth = self.reader.number()?;
+                if depth >= blocks {
+                    return Err(Refusal::new("the MIR leaves more blocks than it is in"));
+                }
+                Ok(Statement::Exit(depth))
+            }
+            b"return" => {
+                let operand = self.operand()?;
+                self.check_operand(operand, self.result)?;
+                Ok(Statement::Return(operand))
+            }
+            b"abort" => {
+                self.reader.expect(b"user_abort")?;
+                Ok(Statement::Abort)
+            }
+            b"unreachable" => Ok(Statement::Unreachable),
+            _ => Err(word.refuse("no translation for ")),
+        }
+    }
+
+    /// Reads a body from its `{` on.
+    fn block(&mut self, room: u32, blocks: u64) -> Result<Body, Refusal> {
+        self.reader.expect(b"{")?;
+        self.body(room, blocks)
+    }
+
+    /// Reads the arms of a `switch`.
+    fn arms(&mut self, operand: Operand, room: u32, blocks: u64) -> Result<Arms, Refusal> {
+        let ty = self.type_of(operand)?;
+        let scalar = self.parser.types.as_scalar(ty)?;
+        let mut arms = Vec::new();
+        let mut left = room;
+        'arms: loop {
+            if self.reader.takes(b"otherwise") {
+                break;
+            }
+            if left == 0 {
+                return Err(Refusal::new("the function is too long"));
+            }
+            left -= 1;
+            let mut keys = Vec::new();
+            'keys: for _ in 0..=self.reader.left() {
+                let key = self.reader.number()?;
+                if scalar.is_float() || !scalar.holds(key) {
+                    return Err(Refusal::new("no translation for what this `switch` looks for"));
+                }
+                keys.push(key);
+                if !self.reader.takes(b",") {
+                    break;
+                }
+            }
+            self.reader.expect(b"=>")?;
+            let body = self.block(left, blocks)?;
+            arms.push((keys, body));
+        }
+        self.reader.expect(b"=>")?;
+        let mut all = Arms::Otherwise(Box::new(self.block(room, blocks)?));
+        self.reader.expect(b"}")?;
+        'fold: while let Some((keys, body)) = arms.pop() {
+            all = Arms::Arm(keys, Box::new(body), Box::new(all));
+        }
+        Ok(all)
+    }
+
+    // ---- Types
+
+    fn read_type(&mut self) -> Result<usize, Refusal> {
+        self.parser.types.read_type(&mut self.reader, &self.env).ty()
+    }
+
+    /// Whether a value of one type may be moved to a variable of the other, whose types differ only in name.
+    fn check(&self, from: usize, to: usize) -> Result<(), Refusal> {
+        if from == to {
+            return Ok(());
+        }
+        let types = &self.parser.types;
+        if types.get(from)?.leaves.as_slice() == types.get(to)?.leaves.as_slice() {
+            Ok(())
+        } else {
+            Err(Refusal::new("the MIR has a value of the wrong type"))
+        }
+    }
+
+    fn type_of_local(&self, index: usize) -> Result<usize, Refusal> {
+        self.locals.get(index).ok_or(Refusal::new("the MIR has a variable that isn't defined"))?.ty()
+    }
+
+    fn type_of(&self, operand: Operand) -> Result<usize, Refusal> {
+        match operand {
+            Operand::Local(index) => self.type_of_local(index),
+            Operand::Bits(ty, _) => Ok(ty),
+        }
+    }
+
+    fn check_operand(&self, operand: Operand, ty: usize) -> Result<(), Refusal> {
+        self.check(self.type_of(operand)?, ty)
+    }
+
+    /// Whether a value of this type may go to a variable.
+    fn check_local(&self, ty: usize, index: usize) -> Result<(), Refusal> {
+        self.check(ty, self.type_of_local(index)?)
+    }
+
+    // ---- Values
+
+    fn operand(&mut self) -> Result<Operand, Refusal> {
+        let word = self.reader.peek();
+        if let Some(index) = self.reader.index_of(word, b'_') {
+            let _ = self.reader.next();
+            let _ = self.type_of_local(index)?;
+            return Ok(Operand::Local(index));
+        }
+        let bits = self.reader.number()?;
+        self.reader.expect(b":")?;
+        let ty = self.read_type()?;
+        if ty != 0 && !self.parser.types.as_scalar(ty)?.holds(bits) {
+            return Err(Refusal::new("the MIR has a number that its type doesn't"));
+        }
+        Ok(Operand::Bits(ty, bits))
+    }
+
+    /// Reads `(_1, _2)`.
+    fn operands(&mut self) -> Result<Vec<Operand>, Refusal> {
+        let mut operands = Vec::new();
+        self.reader.expect(b"(")?;
+        'operands: for _ in 0..=self.reader.left() {
+            if !self.reader.has_item(b")", operands.is_empty())? {
+                break;
+            }
+            operands.push(self.operand()?);
+        }
+        Ok(operands)
+    }
+
+    /// After `_1 =`.
+    fn assign(&mut self, index: usize) -> Result<Statement, Refusal> {
+        let word = self.reader.peek();
+        let is_operand = match self.reader.bytes(word) {
+            &[first, ..] => first == b'_' || first.is_ascii_digit(),
+            _ => false,
+        };
+        if is_operand {
+            let operand = self.operand()?;
+            return self.set(index, Rvalue::Use(operand), self.type_of(operand)?);
+        }
+        let _ = self.reader.next();
+        match self.reader.bytes(word) {
+            b"load" => {
+                let (place, ty) = self.place()?;
+                self.set(index, Rvalue::Load(place), ty)
+            }
+            b"variant_at" => {
+                let (place, _) = self.place()?;
+                self.set(index, Rvalue::VariantAt(place), U32)
+            }
+            b"address_of" => {
+                let (place, _) = self.place()?;
+                self.set(index, Rvalue::AddressOf(place), ADDRESS)
+            }
+            b"construct" => {
+                let ty = self.read_type()?;
+                self.reader.expect(b".")?;
+                let variant = self.reader.number()?;
+                let operands = self.operands()?;
+                self.check_fields(ty, variant, &operands)?;
+                self.set(index, Rvalue::Construct(ty, variant, operands), ty)
+            }
+            b"extract" => {
+                let operand = self.operand()?;
+                self.reader.expect(b".")?;
+                let variant = self.reader.number()?;
+                self.reader.expect(b".")?;
+                let field = self.reader.number()?;
+                let ty = self.parser.types.field(self.type_of(operand)?, variant, field)?.ty;
+                self.set(index, Rvalue::Extract(operand, variant, field), ty)
+            }
+            b"variant_of" => {
+                let operand = self.operand()?;
+                self.set(index, Rvalue::VariantOf(operand), U32)
+            }
+            b"size_of" => {
+                let ty = self.read_type()?;
+                self.set(index, Rvalue::SizeOf(ty), USIZE)
+            }
+            b"call" => self.call(index),
+            b"intrinsic" => self.intrinsic(index),
+            _ => self.operator(index, word),
+        }
+    }
+
+    /// Of a variable, which may hold a value of this type.
+    fn set(&mut self, index: usize, value: Rvalue, ty: usize) -> Result<Statement, Refusal> {
+        self.check_local(ty, index)?;
+        Ok(Statement::Assign(index, value))
+    }
+
+    fn operator(&mut self, index: usize, word: Span) -> Result<Statement, Refusal> {
+        let how = if self.reader.takes(b".") { self.reader.next() } else { Span { start: word.end, end: word.end } };
+        // The whole of `add.strict`, for a message.
+        let op = Span { start: word.start, end: how.end };
+        let none = op.refuse("no translation for the operator ");
+        let name = self.reader.bytes(word);
+        if name == b"cast" || self.reader.is(op, b"rounding_cast.strict") {
+            let from = self.read_type()?;
+            self.reader.expect(b"->")?;
+            let to = self.read_type()?;
+            let operand = self.operand()?;
+            self.check_operand(operand, from)?;
+            let old = self.parser.types.as_scalar(from)?;
+            let new = self.parser.types.as_scalar(to)?;
+            if name == b"cast" {
+                let _ = cast(old, new).ok_or(none)?;
+                return self.set(index, Rvalue::Cast(from, to, operand), to);
+            }
+            // A number stays as it is if its type does.
+            return if old == Scalar::F32 && new == Scalar::F32 { self.set(index, Rvalue::Use(operand), to) } else { Err(none) };
+        }
+        if name == b"not" && how.start == how.end {
+            let ty = self.read_type()?;
+            let operand = self.operand()?;
+            self.check(ty, BOOL).map_err(|_| none)?;
+            self.check_operand(operand, BOOL)?;
+            return self.set(index, Rvalue::Not(operand), ty);
+        }
+        let Some(op) = binary(name, self.reader.bytes(how)) else {
+            return Err(none);
+        };
+        let ty = self.read_type()?;
+        let _ = op.lower(self.parser.types.as_scalar(ty)?).ok_or(none)?;
+        let left = self.operand()?;
+        self.reader.expect(b",")?;
+        let right = self.operand()?;
+        self.check_operand(left, ty)?;
+        self.check_operand(right, ty)?;
+        self.set(index, Rvalue::Binary(op, ty, left, right), if op.is_comparison() { BOOL } else { ty })
+    }
+
+    /// Whether these are a variant's fields, or an array's elements.
+    fn check_fields(&self, ty: usize, variant: u64, operands: &[Operand]) -> Result<(), Refusal> {
+        let types = &self.parser.types;
+        if let Some((element, count)) = types.get(ty)?.element {
+            if count != operands.len() as u64 {
+                return Err(Refusal::new("the MIR has too few or too many elements"));
+            }
+            'elements: for &operand in operands {
+                self.check_operand(operand, element)?;
+            }
+            return Ok(());
+        }
+        let mut at: u64 = 0;
+        'fields: for &operand in operands {
+            self.check_operand(operand, types.field(ty, variant, at)?.ty)?;
+            at = at.saturating_add(1);
+        }
+        if types.field(ty, variant, at).is_ok() {
+            return Err(Refusal::new("the MIR has too few fields"));
+        }
+        if variant >= types.get(ty)?.variants.len() as u64 {
+            return Err(Refusal::new("the MIR has a variant that isn't defined"));
+        }
+        Ok(())
+    }
+
+    fn intrinsic(&mut self, index: usize) -> Result<Statement, Refusal> {
+        let word = self.reader.next();
+        let none = word.refuse("no translation for the intrinsic ");
+        match self.reader.bytes(word) {
+            b"repeat" => {
+                self.reader.expect(b"<")?;
+                let ty = self.read_type()?;
+                self.reader.expect(b">")?;
+                let operands = self.operands()?;
+                let (&[operand], Some((element, _))) = (operands.as_slice(), self.parser.types.get(ty)?.element) else {
+                    return Err(none);
+                };
+                self.check_operand(operand, element)?;
+                self.set(index, Rvalue::Repeat(ty, operand), ty)
+            }
+            b"addr" => {
+                let operands = self.operands()?;
+                let &[pointer] = operands.as_slice() else {
+                    return Err(none);
+                };
+                self.check_operand(pointer, ADDRESS)?;
+                self.set(index, Rvalue::Addr(pointer), USIZE)
+            }
+            b"with_addr" => {
+                let operands = self.operands()?;
+                let &[pointer, address] = operands.as_slice() else {
+                    return Err(none);
+                };
+                self.check_operand(pointer, ADDRESS)?;
+                self.check_operand(address, USIZE)?;
+                self.set(index, Rvalue::WithAddr(pointer, address), ADDRESS)
+            }
+            _ => Err(none),
+        }
+    }
+
+    /// Reads a place, such as `*(_1: t2).0.1[_3]`, and gives the type of what is there.
+    fn place(&mut self) -> Result<(Place, usize), Refusal> {
+        self.reader.expect(b"*")?;
+        self.reader.expect(b"(")?;
+        let pointer = self.operand()?;
+        self.check_operand(pointer, ADDRESS)?;
+        self.reader.expect(b":")?;
+        let first = self.read_type()?;
+        self.reader.expect(b")")?;
+        let mut ty = first;
+        let mut steps = Vec::new();
+        let mut in_field = false;
+        'steps: for _ in 0..self.reader.left() {
+            if self.reader.takes(b"[") {
+                let index = self.operand()?;
+                self.reader.expect(b"]")?;
+                self.check_operand(index, USIZE)?;
+                let Some((element, _)) = self.parser.types.get(ty)?.element else {
+                    return Err(Refusal::new("the MIR has an element of what isn't an array"));
+                };
+                ty = element;
+                steps.push(Step::Element(index));
+            } else if self.reader.takes(b".") {
+                let word = self.reader.peek();
+                if self.reader.takes(b"further") {
+                    // A field's offset is added last, and in 32 bits. So before it, a negative count could leave an address
+                    // that is below 0, which traps.
+                    if in_field {
+                        return Err(word.refuse("no translation for what moves on from a field, "));
+                    }
+                    self.reader.expect(b"(")?;
+                    let index = self.operand()?;
+                    self.reader.expect(b")")?;
+                    self.check_operand(index, USIZE)?;
+                    steps.push(Step::Further(index));
+                } else {
+                    let variant = self.reader.number()?;
+                    self.reader.expect(b".")?;
+                    let field = self.reader.number()?;
+                    ty = self.parser.types.field(ty, variant, field)?.ty;
+                    steps.push(Step::Field(variant, field));
+                    in_field = true;
+                }
+            } else {
+                break;
+            }
+        }
+        Ok((Place { pointer, ty: first, steps }, ty))
+    }
+
+    /// After `_1 = call`.
+    fn call(&mut self, index: usize) -> Result<Statement, Refusal> {
+        let word = self.reader.peek();
+        if self.reader.is(word, b"method") || self.reader.is(word, b"indirect") || self.reader.is(word, b"indirect_c") {
+            return Err(word.refuse("no translation for a call that is "));
+        }
+        let name = self.reader.name();
+        let arguments = self.parser.types.read_arguments(&mut self.reader, &self.env)?;
+        'arguments: for it in &arguments {
+            if let Term::Refused(..) = it {
+                let _ = it.ty()?;
+            }
+        }
+        let operands = self.operands()?;
+        let Some(item) = self.parser.source.find(Kind::Function, self.reader.bytes(name)) else {
+            return Err(name.refuse("the MIR doesn't have the function "));
+        };
+        let header = self.parser.read_header(item, &arguments)?;
+        self.check_local(header.result, index)?;
+        if operands.len() != header.params {
+            return Err(name.refuse("the MIR has too few or too many arguments for "));
+        }
+        'types: for at in 0..operands.len() {
+            let ty = *header.locals.get(at).ok_or(Refusal::new("the MIR has too many operands"))?;
+            self.check_operand(operands[at], ty.ty()?)?;
+        }
+        let function = self.parser.instance(item, arguments)?;
+        Ok(Statement::Call(index, function, operands))
+    }
+}

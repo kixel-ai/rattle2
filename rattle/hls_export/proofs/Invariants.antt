@@ -4,11 +4,12 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 use Rattle.hls_export.crate.given as given
-from Rattle.hls_export.specs use AreSpans, Has, Lives, entry_urls, held_in
-from Rattle.hls_playlist.specs use segment_urls
+from Rattle.hls_export.specs use AreSegments, AreSpans, Has, Lives, Shows, held_in
 from Rattle.hls_rendition.specs use all_shown
 from Rattle.hls_window.specs use length
-from RattleGenerated.Prelude use Some, ⊤, ◌++◌, ◌≡◌
+from RattleGenerated.Prelude use None, Some, ⊤, ◌++◌, ◌≡◌
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from native.List use take
 
 abbrev pub cases-put {𝓁} : given.cases-put-given {𝓁, _}
 cases-put = record { bytes = λ now. ⊤; bytes-measure = λ now. now.rest; }
@@ -21,11 +22,18 @@ counts-impl-Counts-forget = record {
   gone-measure = λ now. length now.self.gone;
 }
 
-abbrev pub rendition-impl-Rendition-media_playlist {𝓁} : given.rendition-impl-Rendition-media_playlist-given {𝓁, _}
-rendition-impl-Rendition-media_playlist = record {
-  listed = λ now. (done : _) × (now.playlist.rows ≡ done ++ now.listed-iterator)
-      × (segment_urls now.self.now.tracks.generation now.query now.segments
-        ≡ entry_urls now.self.now.tracks.generation now.query (all_shown done));
+abbrev pub rendition-impl-Rendition-shown {𝓁} : given.rendition-impl-Rendition-shown-given {𝓁, _}
+rendition-impl-Rendition-shown = record {
+  covered = λ now. (now.shown.«open» ≡ None)
+      × Shows now.self.now.tracks now.self.now.parts.cuts (all_shown now.rows.now) now.shown.count None;
+  covered-measure = λ now. now.shown.count;
+}
+
+abbrev pub rendition-impl-Rendition-snapshot {𝓁} : given.rendition-impl-Rendition-snapshot-given {𝓁, _}
+rendition-impl-Rendition-snapshot = record {
+  listed = λ now. (now.at ≤ now.count) × (now.count ≤ length now.rows)
+      × AreSegments now.self.now.parts.cuts (take now.at (all_shown now.rows)) now.segments;
+  listed-measure = λ now. now.count - now.at;
 }
 
 abbrev pub rendition-impl-Rendition-timeline {𝓁} : given.rendition-impl-Rendition-timeline-given {𝓁, _}

@@ -1,0 +1,738 @@
+-- What a program means, by Rattle's own semantics, and what its module has to compute. `src/parse.rt` makes a program from
+-- the text of a MIR, which is only tested.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.mir2wasm.specs.Lower use
+    count_of, element_of, element_type, field_of, fields_of, holds, is_float, larger, module_of, most_depth, scalar_of,
+    scope_of, size_of, slot_of, table_of, tag_of, type_at, type_of, variants_of
+from Rattle.mir2wasm.specs.Runs use Within
+from Rattle.mir2wasm.types use
+    Abort, Addr, AddressOf, AnyNan, Arm, Assign, Call, Cond, Construct, Element, Exit, Extract, Field, Further, Load, Local,
+    Not, Otherwise, Repeat, Return, Seq, SizeOf, Skip, Store, Strict, Switch, Unreachable, Use, VariantAt, VariantOf, WithAddr,
+    WithStorage, Wrapping,
+    cover-Gap as Gap, layout-Tag as Tag, lower-Local as Slot, lower-Lower as Scope, mir-Arms as Arms, mir-Body as Body, mir-Function as Function,
+    mir-Operand as Operand, mir-Place as Place, mir-Program as Program, mir-Rvalue as Rvalue, mir-Statement as Statement,
+    mir-Step as Step, ops-Binary as BinaryOp, ops-Mode as Mode, types-Field as FieldAt, types-Scalar as Scalar,
+    types-Type as TypeAt, types-Types as Types
+use Rattle.wasm.specs.Run as wasm
+from Rattle.wasm.specs.Run use World, bits_of, gives, i32, i64, invoke, traps, truth
+from RattleDenotation.Context use Context, concrete, type_layout
+from RattleDenotation.Operations use call
+from RattleDenotation.Platform use SystemCall
+use RattleDenotation.Program as whole
+use RattleLanguage.Syntax as mir
+from RattleIeee.Float use binary32, binary64
+from RattleIntegers.Integer use ℤ
+from RattleLanguage.Bytes use Range, range
+from RattleLanguage.Layout use Layout, shape_of
+from RattleLanguage.Layout.Shapes use Field as Placed, Shape
+from RattleLanguage.Options use all, is_some
+from RattleLanguage.Syntax use AbortKind, IntTy, Term, Ty, i16, i8, u16, u32, u64, u8, user_abort, ◌⨾◌
+from RattleLanguage.Target use Target, bits64, little_endian
+from RattleLanguage.Types use Concrete, Declarations, Environment, GenericArgs, array_of, concrete_type, instance_of, instantiate, scalar, variants_of as variants_in
+from RattleLanguage.Value use Value, Values, aggregate, bool, byte, fits, int, next_value, no_values, ptr, unit
+from RattleMemory.Memory use Block, Memory, has_address
+from RattleOwnership.References use RefValue
+from RattleTrees.Node use ◌⊕◌
+from RattleTrees.Tree use Tree
+from native.Bool use eqb, leb, ltb
+from native.List use drop, get_elem?, length, take
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], map, ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, get_or, none, some
+from std.Path use ◌≡◌
+
+-- ---- Syntax
+
+abbrev pub mode_of : Mode → mir.Mode
+mode_of Strict = mir.strict
+mode_of Wrapping = mir.wrapping
+mode_of AnyNan = mir.any_nan
+
+abbrev pub binary_of : BinaryOp → mir.BinaryOp
+binary_of (BinaryOp.Add mode) = mir.add (mode_of mode)
+binary_of (BinaryOp.Sub mode) = mir.sub (mode_of mode)
+binary_of (BinaryOp.Mul mode) = mir.mul (mode_of mode)
+binary_of (BinaryOp.Div mode) = mir.div (mode_of mode)
+binary_of (BinaryOp.Rem mode) = mir.rem (mode_of mode)
+binary_of BinaryOp.BitAnd = mir.bit_and
+binary_of BinaryOp.BitOr = mir.bit_or
+binary_of BinaryOp.BitXor = mir.bit_xor
+binary_of BinaryOp.Eq = mir.eq
+binary_of BinaryOp.Ne = mir.ne
+binary_of BinaryOp.Lt = mir.lt
+binary_of BinaryOp.Gt = mir.gt
+binary_of BinaryOp.Le = mir.le
+binary_of BinaryOp.Ge = mir.ge
+
+mod _ (name : ℕ → Ty) where
+  abbrev pub operand_of : Operand → mir.Operand
+  operand_of (Local local) = mir.copy local
+  operand_of (Operand.Bits ty bits) = mir.constant (name ty) bits
+
+  abbrev pub step_from : mir.Place → Step → mir.Place
+  step_from place (Field variant index) = mir.field_of place variant index
+  step_from place (Element index) = mir.element_of place (operand_of index)
+  step_from place (Further count) = mir.further place (operand_of count)
+
+  abbrev pub steps_from : mir.Place → List Step → mir.Place
+  steps_from place [] = place
+  steps_from place (first ∷ rest) = steps_from (step_from place first) rest
+
+  abbrev pub place_of : Place → mir.Place
+  place_of place = steps_from (mir.deref (operand_of place.pointer) (name place.ty)) place.steps
+
+  abbrev pub rvalue_of : Rvalue → mir.Rvalue
+  rvalue_of (Use source) = mir.operand (operand_of source)
+  rvalue_of (Rvalue.Binary op ty left right) = mir.binary (binary_of op) (name ty) (operand_of left) (operand_of right)
+  rvalue_of (Not source) = mir.unary mir.not mir.bool (operand_of source)
+  rvalue_of (Rvalue.Cast from to source) = mir.cast (name from) (name to) (operand_of source)
+  rvalue_of (Construct ty variant sources) = mir.construct (name ty) variant (map operand_of sources)
+  rvalue_of (Repeat ty source) = mir.intrinsic (mir.repeat (name ty)) [ operand_of source ]
+  rvalue_of (Extract source variant index) = mir.extract (operand_of source) variant index
+  rvalue_of (VariantOf source) = mir.variant_of (operand_of source)
+  rvalue_of (SizeOf ty) = mir.size_of (name ty)
+  rvalue_of (Load place) = mir.load (place_of place)
+  rvalue_of (VariantAt place) = mir.variant_at (place_of place)
+  rvalue_of (AddressOf place) = mir.address_of (place_of place)
+  rvalue_of (Addr pointer) = mir.intrinsic mir.addr [ operand_of pointer ]
+  rvalue_of (WithAddr pointer address) = mir.intrinsic mir.with_addr [ operand_of pointer, operand_of address ]
+
+  abbrev mutual
+    pub statement_of : Statement → mir.Statement
+    statement_of (Assign local value) = mir.assign local (rvalue_of value)
+    statement_of (Store place source) = mir.store (place_of place) (operand_of source)
+    statement_of (Statement.Call local function sources) =
+        mir.call local (mir.function function []) (map operand_of sources)
+    statement_of (WithStorage local ty body) = mir.with_storage local (name ty) (body_of body)
+    statement_of (Cond condition on_true on_false) = mir.cond (operand_of condition) (body_of on_true) (body_of on_false)
+    statement_of (Switch source arms) = mir.switch (operand_of source) (arms_of arms)
+    statement_of (Statement.Block body) = mir.block (body_of body)
+    statement_of (Statement.Loop body) = mir.loop (body_of body)
+    statement_of (Exit blocks) = mir.exit blocks
+    statement_of (Return source) = mir.return (operand_of source)
+    statement_of Abort = mir.abort user_abort
+    statement_of Unreachable = mir.unreachable
+
+    pub body_of : Body → mir.Body
+    body_of Skip = mir.skip
+    body_of (Seq first rest) = mir.seq (statement_of first) (body_of rest)
+
+    pub arms_of : Arms → mir.Arms
+    arms_of (Arm keys body rest) = mir.arm keys (body_of body) (arms_of rest)
+    arms_of (Otherwise body) = mir.otherwise (body_of body)
+
+  -- Its types are terms, which all functions share.
+  abbrev pub function_of : List Term → Function → mir.Function
+  function_of terms it =
+      record {
+        generics = record { parameter_count = 0; terms = terms };
+        parameters = map name (take it.params it.locals);
+        result = name it.result;
+        variables = map name (drop it.params it.locals);
+        body = body_of it.body
+      }
+
+  -- It has no statics and no foreign code, and calls each function by its index.
+  abbrev pub whole_of : Declarations → List Term → List Function → whole.Program
+  whole_of declarations terms functions =
+      record {
+        declarations = declarations;
+        functions = λ index. elim (get_elem? functions index) [ some it ↦ some (function_of terms it) | none ↦ none ];
+        statics = [];
+        system_calls = λ _. none;
+        foreign = whole.no_foreign_code
+      }
+
+-- ---- Types
+
+abbrev pub type_for : Scalar → Ty
+type_for Scalar.Bool = mir.bool
+type_for Scalar.U8 = mir.int u8
+type_for Scalar.U16 = mir.int u16
+type_for Scalar.U32 = mir.int u32
+type_for Scalar.U64 = mir.int u64
+type_for Scalar.I8 = mir.int i8
+type_for Scalar.I16 = mir.int i16
+type_for Scalar.I32 = mir.int mir.i32
+type_for Scalar.I64 = mir.int mir.i64
+type_for Scalar.F32 = mir.float binary32
+type_for Scalar.F64 = mir.float binary64
+type_for Scalar.Address = mir.raw_pointer
+
+abbrev pub Is : Scalar → Option Concrete → Type 0
+Is Scalar.Address ty = (ty ≡ some (scalar mir.raw_pointer)) ⊎ (ty ≡ some (scalar mir.non_null))
+Is it ty = ty ≡ some (scalar (type_for it))
+
+-- What stands for our types in Rattle's semantics: a name for each, in an environment that the terms make.
+pub record Reading : Type 0 where
+  pub declarations : Declarations
+  pub terms : List Term
+  pub environment : Environment
+  pub name : ℕ → Ty
+
+abbrev pub context_of : Reading → Context
+context_of it = record { declarations = it.declarations; environment = it.environment }
+
+-- The bytes that tell an enum's variants apart, the number that each variant puts there, and the variant that has none.
+abbrev pub tag_range : Option Tag → Range
+tag_range none = range 0 0
+tag_range (some tag) = range tag.offset tag.size
+
+abbrev pub tag_number : Option Tag → (variant : ℕ) → Option ℕ
+tag_number none _ = none
+tag_number (some tag) variant = elim tag.guests [
+  | none ↦ some variant
+  | some it ↦
+      cond (leb it.lowest variant && ltb variant (it.lowest + it.count) && not (eqb variant it.host))
+        (some ((it.first + (variant - it.lowest)) % 256 ^ tag.size)) none
+]
+
+abbrev pub tag_numbers : Option Tag → (count first : ℕ) → List (Option ℕ)
+tag_numbers _ zero _ = []
+tag_numbers tag (suc count) first = tag_number tag first ∷ tag_numbers tag count (suc first)
+
+abbrev pub untagged_of : Option Tag → Option ℕ
+untagged_of none = some 0
+untagged_of (some tag) = elim tag.guests [ none ↦ none | some it ↦ some it.host ]
+
+-- Our fields are as many as Rattle's, with the same types and offsets.
+abbrev pub SameFields : Reading → List FieldAt → List Placed → List Concrete → Type 0
+SameFields _ [] [] [] = Unit {0}
+SameFields reading (field ∷ fields) (placed ∷ others) (own ∷ types) =
+    (concrete (context_of reading) (reading.name field.ty) ≡ some own) × (field.offset ≡ placed.offset) × SameFields reading fields others types
+SameFields _ _ _ _ = ⊥
+
+abbrev pub SameVariants : Reading → List (List FieldAt) → List (List Placed) → List (List Concrete) → Type 0
+SameVariants _ [] [] [] = Unit {0}
+SameVariants reading (fields ∷ variants) (placed ∷ others) (own ∷ types) = SameFields reading fields placed own × SameVariants reading variants others types
+SameVariants _ _ _ _ = ⊥
+
+-- A struct or an enum of our table is this one of Rattle's, which has this shape.
+pub record Shaped (reading : Reading) (it : TypeAt) (own : Concrete) (shape : Shape) : Type 0 where
+  pub types : List (List Concrete)
+  pub at_shape : shape_of reading.declarations own ≡ some shape
+  pub at_types : variants_in reading.declarations own ≡ some types
+  pub variants : SameVariants reading it.variants shape.variants types
+  pub tag : shape.tag ≡ tag_range it.tag
+  pub tags : shape.tags ≡ tag_numbers it.tag (length it.variants) 0
+  pub untagged : shape.untagged ≡ untagged_of it.tag
+
+-- What the table of types says of them.
+pub record Names (reading : Reading) (table : List TypeAt) : Type 0 where
+  pub wide : reading.declarations.target.pointer_size ≡ bits64
+  pub little : reading.declarations.target.endianness ≡ little_endian
+  pub made : instantiate reading.declarations (record { parameter_count = 0; terms = reading.terms }) [] ≡ some reading.environment
+  pub known : all is_some reading.environment ≡ true
+  pub nothing : reading.name 0 ≡ mir.unit
+  pub scalars : (ty : ℕ) (it : Scalar) → scalar_of table ty ≡ some it → Is it (concrete (context_of reading) (reading.name ty))
+  pub layouts : (ty : ℕ) (it : TypeAt) → get_elem? table ty ≡ some it
+      → (layout : Layout) × (type_layout (context_of reading) (reading.name ty) ≡ some layout)
+        × (layout.size ≡ it.layout.size) × (layout.align ≡ it.layout.align)
+  pub arrays : (ty element count : ℕ) → element_of table ty ≡ some (element , count)
+      → (own : Concrete) × (concrete (context_of reading) (reading.name element) ≡ some own)
+        × (concrete (context_of reading) (reading.name ty) ≡ some (array_of own count))
+  pub shapes : (ty : ℕ) (it : TypeAt) → get_elem? table ty ≡ some it → it.element ≡ none → 0 < length it.variants
+      → (id : ℕ) × (arguments : GenericArgs) × (shape : Shape)
+        × (concrete (context_of reading) (reading.name ty) ≡ some (instance_of id arguments)) × Shaped reading it (instance_of id arguments) shape
+
+-- ---- Values
+
+abbrev pub scalar_for : IntTy → Option Scalar
+scalar_for u8 = some Scalar.U8
+scalar_for u16 = some Scalar.U16
+scalar_for u32 = some Scalar.U32
+scalar_for u64 = some Scalar.U64
+scalar_for i8 = some Scalar.I8
+scalar_for i16 = some Scalar.I16
+scalar_for mir.i32 = some Scalar.I32
+scalar_for mir.i64 = some Scalar.I64
+scalar_for _ = none
+
+abbrev pub is_long : IntTy → Bool
+is_long u64 = true
+is_long mir.i64 = true
+is_long _ = false
+
+-- An integer of fewer than 32 bits has its sign in all of them.
+abbrev pub word : IntTy → ℤ → wasm.Value
+word ty n = cond (is_long ty) (i64 (bits_of 64 n)) (i32 (bits_of 32 n))
+
+abbrev pub is_enum : List TypeAt → (ty : ℕ) → Bool
+is_enum table ty = ltb 1 (length (variants_of table ty))
+
+abbrev mutual
+  -- The variables that hold a value of a type.
+  pub Holds : List TypeAt → (ty : ℕ) → Value → List wasm.Value → Type 0
+  Holds table ty unit held = (count_of table ty ≡ 0) × (held ≡ [])
+  Holds table ty (bool it) held = (scalar_of table ty ≡ some Scalar.Bool) × (held ≡ [ truth it ])
+  Holds table ty (int own n) held =
+      (it : Scalar) × (scalar_for own ≡ some it) × (scalar_of table ty ≡ some it) × (fits own n ≡ true) × (held ≡ [ word own n ])
+  Holds table ty (ptr it) held =
+      (scalar_of table ty ≡ some Scalar.Address) × (it.address < 2 ^ 64) × (held ≡ [ i64 it.address ])
+  Holds table ty (aggregate _ variant values) held =
+      (scalar_of table ty ≡ none) × (length held ≡ count_of table ty)
+      × elim (element_of table ty) [
+        | some (element , count) ↦ HoldElements table element count values held
+        -- An enum's first variable is the variant's index. The variables of the other variants may hold anything.
+        | none ↦
+            (fields : List FieldAt) × (get_elem? (variants_of table ty) variant ≡ some fields)
+            × (is_enum table ty ≡ true → get_elem? held 0 ≡ some (i32 variant)) × HoldFields table fields values held
+      ]
+  Holds _ _ _ _ = ⊥
+
+  pub HoldElements : List TypeAt → (element count : ℕ) → Values → List wasm.Value → Type 0
+  HoldElements _ _ zero no_values held = held ≡ []
+  HoldElements table element (suc count) (next_value value values) held =
+      (first : List wasm.Value) × (rest : List wasm.Value)
+      × (held ≡ first ++ rest) × Holds table element value first × HoldElements table element count values rest
+  HoldElements _ _ _ _ _ = ⊥
+
+  pub HoldFields : List TypeAt → List FieldAt → Values → List wasm.Value → Type 0
+  HoldFields _ [] no_values _ = Unit {0}
+  HoldFields table (field ∷ fields) (next_value value values) held =
+      Holds table field.ty value (take (count_of table field.ty) (drop field.leaf held)) × HoldFields table fields values held
+  HoldFields _ _ _ _ = ⊥
+
+abbrev pub HoldAll : List TypeAt → (types : List ℕ) → List Value → List wasm.Value → Type 0
+HoldAll _ [] [] held = held ≡ []
+HoldAll table (ty ∷ types) (value ∷ values) held =
+    (first : List wasm.Value) × (rest : List wasm.Value)
+    × (held ≡ first ++ rest) × Holds table ty value first × HoldAll table types values rest
+HoldAll _ _ _ _ = ⊥
+
+-- ---- Memory
+
+abbrev pub Live : Memory → (address : ℕ) → Type 0
+Live memory address = (id : ℕ) × (block : Block) × (get_elem? memory id ≡ some block) × (has_address block address ≡ true)
+
+-- No live block has any of these addresses.
+abbrev pub Clear : Memory → (first past : ℕ) → Type 0
+Clear memory first past = (address : ℕ) → first ≤ address → address < past → Live memory address → ⊥
+
+-- The module's memory has each byte of a live block at the block's own address, and no two live blocks share one. A byte
+-- without a value may be any.
+pub record Mirrors (memory : Memory) (world : World) : Type 0 where
+  pub small : world.size ≤ 2 ^ 32
+  pub bytes : (address : ℕ) → world.memory address < 256
+  pub inside : (id address : ℕ) (block : Block) → get_elem? memory id ≡ some block → has_address block address ≡ true
+      → address < world.size
+  pub same : (id address n : ℕ) (block : Block) (provenance : _) → get_elem? memory id ≡ some block → has_address block address ≡ true
+      → block.contents address ≡ byte n provenance → world.memory address ≡ n
+  pub apart : (i j address : ℕ) (a b : Block) → get_elem? memory i ≡ some a → get_elem? memory j ≡ some b
+      → has_address a address ≡ true → has_address b address ≡ true → i ≡ j
+
+-- The module's stack is below its global, and no live block is there. The first 16 bytes stay free.
+pub record HasStack (memory : Memory) (world : World) : Type 0 where
+  pub aligned : world.global % 16 ≡ 0
+  pub inside : world.global ≤ world.size
+  pub small : world.global < 2 ^ 32
+  pub clear : Clear memory 16 world.global
+
+-- What a call leaves as it was: how large memory is, and where the stack is. A block that is live after it was live before.
+pub record Kept (large stack : ℕ) (memory after : Memory) (changed : World) : Type 0 where
+  pub mirrors : Mirrors after changed
+  pub global : changed.global ≡ stack
+  pub size : changed.size ≡ large
+  pub live : (address : ℕ) → Live after address → Live memory address
+
+-- How many bytes a scalar has.
+abbrev pub bytes_of : Scalar → ℕ
+bytes_of Scalar.Bool = 1
+bytes_of Scalar.U8 = 1
+bytes_of Scalar.I8 = 1
+bytes_of Scalar.U16 = 2
+bytes_of Scalar.I16 = 2
+bytes_of Scalar.U32 = 4
+bytes_of Scalar.I32 = 4
+bytes_of Scalar.F32 = 4
+bytes_of _ = 8
+
+-- ---- What the proof covers
+
+abbrev pub is_number : List TypeAt → (ty : ℕ) → Bool
+is_number table ty = elim (scalar_of table ty) [ some it ↦ not (is_float it) | none ↦ false ]
+
+-- Behind each other from `first` on, and all of them before `past`.
+abbrev pub fields_fit : List TypeAt → (first past : ℕ) → List FieldAt → Bool
+fields_fit _ first past [] = leb first past
+fields_fit table first past (field ∷ rest) =
+    leb first field.leaf && fields_fit table (field.leaf + count_of table field.ty) past rest
+
+abbrev pub covers_parts : List TypeAt → (ty : ℕ) → Bool
+covers_parts table ty = elim (element_of table ty) [
+  | some (element , count) ↦ eqb (count_of table ty) (count * count_of table element)
+  | none ↦
+      ltb (length (variants_of table ty)) (2 ^ 32)
+      && all (fields_fit table (cond (is_enum table ty) 1 0) (count_of table ty)) (variants_of table ty)
+]
+
+-- The type of a constant: nothing, or a number.
+abbrev pub covers_constant : List TypeAt → (ty : ℕ) → Bool
+covers_constant table zero = eqb (count_of table 0) 0
+covers_constant table (suc ty) = is_number table (suc ty) && eqb (count_of table (suc ty)) 1
+
+-- Any type of numbers, down to its parts.
+abbrev pub covers_type : List TypeAt → (ty : ℕ) → Bool
+covers_type table zero = covers_constant table 0
+covers_type table (suc ty) =
+    cond (is_some (scalar_of table (suc ty))) (covers_constant table (suc ty))
+      (is_some (get_elem? table (suc ty)) && covers_parts table (suc ty))
+
+abbrev pub is_constant : List TypeAt → Operand → Bool
+is_constant _ (Local _) = true
+is_constant table (Operand.Bits ty _) = covers_constant table ty
+
+-- An operand of this type.
+abbrev pub covers_operand : Scope → Operand → (ty : ℕ) → Bool
+covers_operand scope source ty = eqb (type_of scope source) ty && is_constant (table_of scope) source
+
+abbrev pub is_narrow_signed : Scalar → Bool
+is_narrow_signed Scalar.I8 = true
+is_narrow_signed Scalar.I16 = true
+is_narrow_signed _ = false
+
+abbrev pub is_comparison : BinaryOp → Bool
+is_comparison BinaryOp.Eq = true
+is_comparison BinaryOp.Ne = true
+is_comparison BinaryOp.Lt = true
+is_comparison BinaryOp.Gt = true
+is_comparison BinaryOp.Le = true
+is_comparison BinaryOp.Ge = true
+is_comparison _ = false
+
+-- Each operator of a `bool`, an address or an integer that the compiler takes, but for the bits of a narrow signed integer.
+abbrev pub covers_binary : BinaryOp → Scalar → Bool
+covers_binary _ Scalar.F32 = false
+covers_binary _ Scalar.F64 = false
+covers_binary op Scalar.Address = is_comparison op
+covers_binary BinaryOp.BitAnd it = not (is_narrow_signed it)
+covers_binary BinaryOp.BitOr it = not (is_narrow_signed it)
+covers_binary BinaryOp.BitXor it = not (is_narrow_signed it)
+covers_binary BinaryOp.Eq _ = true
+covers_binary BinaryOp.Ne _ = true
+covers_binary _ Scalar.Bool = false
+covers_binary (BinaryOp.Add AnyNan) _ = false
+covers_binary (BinaryOp.Sub AnyNan) _ = false
+covers_binary (BinaryOp.Mul AnyNan) _ = false
+covers_binary (BinaryOp.Div Strict) _ = true
+covers_binary (BinaryOp.Div _) _ = false
+covers_binary (BinaryOp.Rem Strict) _ = true
+covers_binary (BinaryOp.Rem _) _ = false
+covers_binary _ _ = true
+
+abbrev pub holds_scalar : List TypeAt → (ty : ℕ) → (Scalar → Bool) → Bool
+holds_scalar table ty test = elim (scalar_of table ty) [ some it ↦ test it | none ↦ false ]
+
+abbrev pub is_bool : Scalar → Bool
+is_bool Scalar.Bool = true
+is_bool _ = false
+
+abbrev pub is_u32 : Scalar → Bool
+is_u32 Scalar.U32 = true
+is_u32 _ = false
+
+abbrev pub is_u64 : Scalar → Bool
+is_u64 Scalar.U64 = true
+is_u64 _ = false
+
+abbrev pub is_address : Scalar → Bool
+is_address Scalar.Address = true
+is_address _ = false
+
+-- An operand of a type whose scalar passes this.
+abbrev pub covers_scalar : Scope → Operand → (Scalar → Bool) → Bool
+covers_scalar scope source test = is_constant (table_of scope) source && holds_scalar (table_of scope) (type_of scope source) test
+
+-- A struct or an enum, down to its parts.
+abbrev pub covers_variants : List TypeAt → (ty : ℕ) → Bool
+covers_variants _ zero = false
+covers_variants table (suc ty) =
+    is_some (get_elem? table (suc ty)) && not (is_some (element_of table (suc ty))) && covers_parts table (suc ty)
+    && not (is_some (scalar_of table (suc ty)))
+
+abbrev pub covers_types : List TypeAt → List ℕ → Bool
+covers_types _ [] = true
+covers_types table (ty ∷ rest) = covers_type table ty && covers_types table rest
+
+abbrev pub covers_all : Scope → List Operand → (types : List ℕ) → Bool
+covers_all _ [] [] = true
+covers_all scope (source ∷ rest) (ty ∷ types) = covers_operand scope source ty && covers_all scope rest types
+covers_all _ _ _ = false
+
+abbrev pub types_in : List FieldAt → List ℕ
+types_in [] = []
+types_in (field ∷ rest) = field.ty ∷ types_in rest
+
+-- This many of one type.
+abbrev pub times : (count ty : ℕ) → List ℕ
+times zero _ = []
+times (suc count) ty = ty ∷ times count ty
+
+-- The types of what an array or a variant is made of.
+abbrev pub parts_in : List TypeAt → (ty variant : ℕ) → List ℕ
+parts_in table ty variant = elim (element_of table ty) [
+  | some (element , count) ↦ times count element
+  | none ↦ types_in (fields_of table ty variant)
+]
+
+abbrev pub covers_construct : List TypeAt → (ty variant : ℕ) → Bool
+covers_construct table ty variant = elim (element_of table ty) [
+  | some _ ↦ eqb variant 0 && covers_parts table ty && not (is_some (scalar_of table ty))
+  | none ↦
+      covers_variants table ty && is_some (get_elem? (variants_of table ty) variant) && covers_types table (types_in (fields_of table ty variant))
+]
+
+-- An array of one value.
+abbrev pub covers_repeat : Scope → (ty : ℕ) → Operand → Bool
+covers_repeat scope ty source = elim (element_of (table_of scope) ty) [
+  | some (element , count) ↦
+      covers_parts (table_of scope) ty && not (is_some (scalar_of (table_of scope) ty)) && covers_operand scope source element
+  | none ↦ false
+]
+
+abbrev pub is_word : Scalar → Bool
+is_word Scalar.U64 = true
+is_word Scalar.I64 = true
+is_word _ = false
+
+abbrev pub is_sized : List TypeAt → (ty : ℕ) → Bool
+is_sized table ty = is_some (get_elem? table ty) && ltb (size_of table ty) (2 ^ 64)
+
+-- Whole values are only passed over before the way goes into one. An address that wraps there does so in Rattle too.
+abbrev pub covers_steps : Scope → List Step → (ty : ℕ) → (is_inside : Bool) → Bool
+covers_steps scope [] ty _ = is_sized (table_of scope) ty
+covers_steps scope (Further count ∷ rest) ty is_inside =
+    not is_inside && is_sized (table_of scope) ty && covers_scalar scope count is_word && covers_steps scope rest ty false
+covers_steps scope (Field variant index ∷ rest) ty _ =
+    not (is_some (element_of (table_of scope) ty)) && ltb 0 (length (variants_of (table_of scope) ty))
+    && elim (field_of (table_of scope) ty variant index) [ some field ↦ covers_steps scope rest field.ty true | none ↦ false ]
+covers_steps scope (Element index ∷ rest) ty _ =
+    is_some (element_of (table_of scope) ty) && is_sized (table_of scope) (element_type (table_of scope) ty)
+    && covers_scalar scope index is_u64 && covers_steps scope rest (element_type (table_of scope) ty) true
+
+abbrev pub covers_place : Scope → Place → Bool
+covers_place scope place = covers_scalar scope place.pointer is_address && covers_steps scope place.steps place.ty false
+
+-- Whether no byte is in both.
+abbrev pub is_apart : (first size other other_size : ℕ) → Bool
+is_apart first size other other_size = leb (first + size) other || leb (other + other_size) first
+
+abbrev pub is_apart_from : List TypeAt → (first size : ℕ) → List FieldAt → Bool
+is_apart_from table first size fields = all (λ field. is_apart first size field.offset (size_of table field.ty)) fields
+
+abbrev pub are_apart : List TypeAt → List FieldAt → Bool
+are_apart _ [] = true
+are_apart table (field ∷ rest) = is_apart_from table field.offset (size_of table field.ty) rest && are_apart table rest
+
+abbrev pub all_fields : {A : Type 0} → List (List A) → List A
+all_fields [] = []
+all_fields (fields ∷ rest) = fields ++ all_fields rest
+
+abbrev pub is_tag_size : (size : ℕ) → Bool
+is_tag_size size = eqb size 1 || (eqb size 2 || (eqb size 4 || eqb size 8))
+
+-- A tag lies apart from the fields of each variant that writes it. Of an enum with a niche, only two variants are covered.
+abbrev pub lays_tag : List TypeAt → Option Tag → List (List FieldAt) → (size : ℕ) → Bool
+lays_tag _ none variants _ = eqb (length variants) 1
+lays_tag table (some tag) variants size =
+    ltb 1 (length variants) && is_tag_size tag.size && leb (tag.offset + tag.size) size
+    && elim tag.guests [
+      | none ↦ leb (length variants) (256 ^ tag.size) && all (is_apart_from table tag.offset tag.size) variants
+      | some it ↦
+          eqb (length variants) 2 && eqb it.count 1 && leb it.lowest 1 && eqb it.host (1 - it.lowest) && ltb it.first (256 ^ tag.size)
+          && is_apart_from table tag.offset tag.size (get_or (get_elem? variants it.lowest) [])
+    ]
+
+abbrev pub are_inside : List TypeAt → (size : ℕ) → List FieldAt → Bool
+are_inside table size fields = all (λ field. leb (field.offset + size_of table field.ty) size) fields
+
+-- Whether the parts of a struct or an enum have their own variables and their own bytes.
+abbrev pub lays_variants : List TypeAt → (ty : ℕ) → Bool
+lays_variants table ty =
+    ltb 0 (length (variants_of table ty)) && covers_parts table ty && not (eqb ty 0)
+    && lays_tag table (tag_of table ty) (variants_of table ty) (size_of table ty)
+    && fields_fit table (cond (is_enum table ty) 1 0) (count_of table ty) (all_fields (variants_of table ty))
+    && all (are_apart table) (variants_of table ty)
+    && all (λ field. leb (field.offset + size_of table field.ty) (size_of table ty)) (all_fields (variants_of table ty))
+
+abbrev pub lays_scalar : List TypeAt → (ty : ℕ) → Scalar → Bool
+lays_scalar table ty it = not (is_float it) && eqb (count_of table ty) 1 && eqb (length (variants_of table ty)) 0
+
+-- An array in memory, whose elements have variables: the code skips any others.
+abbrev pub lays_array : List TypeAt → (ty element : ℕ) → Bool
+lays_array table ty element = covers_parts table ty && not (is_some (scalar_of table ty)) && ltb 0 (count_of table element)
+
+-- The same down to its scalars.
+abbrev pub lays : List TypeAt → (depth ty : ℕ) → Bool
+lays _ zero _ = false
+lays table (suc depth) ty =
+    is_some (get_elem? table ty)
+    && elim (element_of table ty) [
+      | some (element , _) ↦ lays_array table ty element && lays table depth element
+      | none ↦ elim (scalar_of table ty) [
+        | some it ↦ lays_scalar table ty it
+        | none ↦
+            cond (eqb ty 0) (eqb (count_of table ty) 0 && eqb (length (variants_of table ty)) 0)
+              (lays_variants table ty && all (λ field. lays table depth field.ty) (all_fields (variants_of table ty)))
+      ]
+    ]
+
+-- As deep as the compiler goes. Proof search would unfold all of its depth in an `abbrev`.
+unfoldable pub lays_whole : List TypeAt → (ty : ℕ) → Bool
+lays_whole table ty = lays table most_depth ty
+
+abbrev pub lays_fields : List TypeAt → (depth : ℕ) → List FieldAt → Bool
+lays_fields table depth fields = all (λ field. lays table depth field.ty) fields
+
+-- A value for a variable of this type.
+abbrev pub covers_value : Scope → (target : ℕ) → Rvalue → Bool
+-- MIR has more than one type of address, and copies between them.
+covers_value scope target (Use source) =
+    covers_operand scope source target || (covers_scalar scope source is_address && holds_scalar (table_of scope) target is_address)
+covers_value scope target (Rvalue.Binary op ty left right) =
+    holds_scalar (table_of scope) ty (covers_binary op) && covers_operand scope left ty && covers_operand scope right ty
+    && cond (is_comparison op) (holds_scalar (table_of scope) target is_bool) (eqb ty target)
+covers_value scope target (Not source) =
+    holds_scalar (table_of scope) target is_bool && covers_operand scope source target
+covers_value scope target (Rvalue.Cast from to source) =
+    is_number (table_of scope) from && is_number (table_of scope) to && covers_operand scope source from && eqb to target
+covers_value scope target (Extract (Local from) variant index) =
+    covers_variants (table_of scope) (slot_of scope from).ty
+    && elim (field_of (table_of scope) (slot_of scope from).ty variant index) [ some field ↦ eqb field.ty target | none ↦ false ]
+covers_value scope target (VariantOf (Local from)) =
+    covers_variants (table_of scope) (slot_of scope from).ty && holds_scalar (table_of scope) target is_u32
+covers_value scope target (SizeOf ty) =
+    holds_scalar (table_of scope) target is_u64 && is_some (get_elem? (table_of scope) ty) && ltb (size_of (table_of scope) ty) (2 ^ 64)
+covers_value scope target (Addr pointer) =
+    holds_scalar (table_of scope) target is_u64 && covers_scalar scope pointer is_address
+covers_value scope target (WithAddr pointer address) =
+    holds_scalar (table_of scope) target is_address && covers_scalar scope address is_u64
+covers_value scope target (Construct ty variant sources) =
+    eqb ty target && covers_construct (table_of scope) ty variant && covers_all scope sources (parts_in (table_of scope) ty variant)
+covers_value scope target (Repeat ty source) = eqb ty target && covers_repeat scope ty source
+covers_value scope target (Load place) =
+    covers_place scope place && eqb (type_at scope place) target && lays_whole (table_of scope) (type_at scope place)
+covers_value scope target (AddressOf place) = holds_scalar (table_of scope) target is_address && covers_place scope place
+covers_value scope target (VariantAt place) =
+    holds_scalar (table_of scope) target is_u32 && covers_place scope place && is_some (get_elem? (table_of scope) (type_at scope place))
+    && not (is_some (element_of (table_of scope) (type_at scope place))) && lays_variants (table_of scope) (type_at scope place)
+covers_value _ _ _ = false
+
+-- A number has this many bits at most, and is one of the scalar's.
+abbrev pub is_key : Scalar → (key : ℕ) → Bool
+is_key it key = holds it key && ltb key (2 ^ 64)
+
+abbrev pub all_keys : Scalar → (keys : List ℕ) → Bool
+all_keys _ [] = true
+all_keys it (key ∷ rest) = is_key it key && all_keys it rest
+
+-- An arm with no key would leave nothing to compare.
+abbrev pub some_keys : Scalar → (keys : List ℕ) → Bool
+some_keys _ [] = false
+some_keys it keys = all_keys it keys
+
+-- The frame's top is aligned to 16 bytes.
+abbrev pub is_frame_align : (align : ℕ) → Bool
+is_frame_align align = eqb align 1 || (eqb align 2 || (eqb align 4 || (eqb align 8 || eqb align 16)))
+
+abbrev pub covers_storage : List TypeAt → (ty : ℕ) → Bool
+covers_storage table ty = elim (get_elem? table ty) [ some it ↦ is_frame_align it.layout.align | none ↦ false ]
+
+mod _ (functions : List Function) (is_covered : ℕ → Bool) (scope : Scope) (result : ℕ) where
+  abbrev mutual
+    -- It uses no float, has no array in memory, and calls only functions that do the same.
+    pub covers_statement : Statement → Bool
+    covers_statement (Assign local value) =
+        covers_type (table_of scope) (slot_of scope local).ty && covers_value scope (slot_of scope local).ty value
+    covers_statement (Statement.Call local function sources) =
+        covers_type (table_of scope) (slot_of scope local).ty && is_covered function
+        && elim (get_elem? functions function) [
+          | some it ↦ covers_all scope sources (take it.params it.locals) && eqb it.result (slot_of scope local).ty
+          | none ↦ false
+        ]
+    covers_statement (WithStorage local ty body) =
+        covers_type (table_of scope) (slot_of scope local).ty && holds_scalar (table_of scope) (slot_of scope local).ty is_address
+        && covers_storage (table_of scope) ty && covers_body body
+    covers_statement (Cond condition on_true on_false) =
+        is_constant (table_of scope) condition && covers_body on_true && covers_body on_false
+    covers_statement (Switch source arms) =
+        is_constant (table_of scope) source && covers_arms (type_of scope source) arms
+    covers_statement (Statement.Block body) = covers_body body
+    covers_statement (Statement.Loop body) = covers_body body
+    covers_statement (Store place source) =
+        covers_place scope place && covers_operand scope source (type_at scope place) && lays_whole (table_of scope) (type_at scope place)
+    covers_statement (Return source) = covers_operand scope source result
+    covers_statement (Exit _) = true
+    covers_statement Abort = true
+    covers_statement Unreachable = true
+
+    pub covers_body : Body → Bool
+    covers_body Skip = true
+    covers_body (Seq first rest) = covers_statement first && covers_body rest
+
+    pub covers_arms : (ty : ℕ) → Arms → Bool
+    covers_arms ty (Arm keys body rest) =
+        holds_scalar (table_of scope) ty (λ it. some_keys it keys) && covers_body body && covers_arms ty rest
+    covers_arms _ (Otherwise body) = covers_body body
+
+abbrev pub covers_function : RefValue Types → List Function → (is_covered : ℕ → Bool) → Function → Bool
+covers_function types functions is_covered it =
+    covers_types types.now.types it.locals && covers_type types.now.types it.result
+    && leb it.params (length it.locals) && ltb ((scope_of types it).frame + 16) (2 ^ 32)
+    && covers_body functions is_covered (scope_of types it) it.result it.body
+
+-- ---- The promise
+
+-- The functions for which `src/cover.rt` found nothing that stops the proof.
+abbrev pub covered_in : List (Option Gap) → (index : ℕ) → Bool
+covered_in found index = elim (get_elem? found index) [ some it ↦ not (is_some it) | none ↦ false ]
+
+abbrev pub types_of : Program → RefValue Types
+types_of it = record { now = it.types }
+
+-- Each covered function's own calls are covered.
+abbrev pub IsClosed : Program → (is_covered : ℕ → Bool) → Type 0
+IsClosed it is_covered =
+    (index : ℕ) (function : Function) → get_elem? it.functions index ≡ some function → is_covered index ≡ true
+    → covers_function (types_of it) it.functions is_covered function ≡ true
+
+-- The largest frame of a program's functions.
+abbrev pub most_frame : RefValue Types → List Function → ℕ
+most_frame _ [] = 0
+most_frame types (it ∷ rest) = larger (scope_of types it).frame (most_frame types rest)
+
+-- The stack has no room for this many calls inside each other and the first one. A program without frames needs none.
+abbrev pub Crowded : (most calls global : ℕ) → Type 0
+Crowded most calls global = (0 < most) × (global < 16 + suc calls * most)
+
+-- What a call of a function in WebAssembly gives, where the function in Rattle's semantics meets a contract.
+abbrev pub Meets :
+    List TypeAt → (result most calls : ℕ) → (AbortKind → Type 0) → (Memory → Value → Type 0) → Memory → World → wasm.Ended → Type 0
+Meets table result _ _ _ Ensures memory world (gives results changed) =
+    (value : Value) × (after : Memory) × Holds table result value results × Ensures after value × Kept world.size world.global memory after changed
+Meets _ _ most calls Aborts _ _ world traps = ((kind : AbortKind) × Aborts kind) ⊎ Crowded most calls world.global
+Meets _ _ _ _ _ _ _ _ _ = ⊥
+
+-- Say that every run of a covered function in Rattle's semantics ends within `n` steps and with at most this many calls
+-- inside each other, and without a fault, that its result and the memory then meet `Ensures`, and that it aborts only where
+-- `Aborts` allows it. Then so does its code in the module, on variables that hold the same arguments and on a memory that has
+-- the same bytes. It may also trap if the stack has no room for that many frames.
+abbrev pub IsRight : Program → (is_covered : ℕ → Bool) → Type 1
+IsRight it is_covered =
+    let table = it.types.types in
+    let made = module_of it in
+    (reading : Reading) (names : Names reading table)
+    (Aborts : AbortKind → Type 0) (Ensures : Memory → Value → Type 0) (calls n depth : ℕ) (memory : Memory) (world : World)
+    (index : ℕ) (function : Function) (is : get_elem? it.functions index ≡ some function) (covered : is_covered index ≡ true)
+    (arguments : List Value) (held : List wasm.Value) (result : Concrete)
+    → calls < depth → n < depth
+    → HoldAll table (take function.params function.locals) arguments held → Mirrors memory world → HasStack memory world
+    → Within reading.declarations.target (whole.enter (whole_of reading.name reading.declarations reading.terms it.functions)) Aborts
+        calls n memory
+        (whole.enter (whole_of reading.name reading.declarations reading.terms it.functions)
+          (call (record { id = index; generic_args = [] }) arguments result))
+        (λ _ after value. Ensures after value)
+    → Meets table function.result (most_frame (types_of it) it.functions) calls Aborts Ensures memory world
+        (invoke made.signatures made.functions depth index held world)

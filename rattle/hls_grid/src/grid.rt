@@ -476,6 +476,14 @@ impl Grid {
         }
     }
 
+    /// Where the first group of the open segment starts, which may be past the segment's line.
+    pub fn open_pts(&self) -> Option<u128> {
+        match &self.newest {
+            Newest::Open(it) => Some(it.pts),
+            _ => None,
+        }
+    }
+
     /// Whether the newest group waits for a place.
     pub fn is_pending(&self) -> bool {
         self.pending.is_some()

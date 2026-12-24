@@ -1,0 +1,249 @@
+//! A packet, from its header to its seal.
+
+use kongest::Controller;
+use kuic_fields::{ConnectionId, PathId};
+use kuic_frames_out::Carried;
+use kuic_frames_out::crypto::CRYPTO_ROOM;
+use kuic_keys::{Keyring, NextKeys, OpenKey, Room};
+use kuic_numbers::Random;
+use kuic_packet::number::MAX_UNACKED_DISTANCE;
+use kuic_packet::{FIXED_BIT, Header, HeaderKey, PacketKey, PacketNumber, PartialEncode, SpaceId};
+use kuic_paths::Path;
+
+use crate::gate::{Allowance, Sealed, track};
+use crate::sender::{Ask, Envelope, Fault, Sender};
+
+ghost { use Rattle.kuic_keys.specs as key_specs };
+ghost { from Rattle.kuic_packet.specs use next };
+
+/// The header of a packet is written, and its number taken. Now frames follow, and then [`Held::send`].
+pub struct Open {
+    space: SpaceId,
+    number: u64,
+    /// How many numbers its path left out before it.
+    skipped: u64,
+    header: PartialEncode,
+    /// Its tag takes so many bytes.
+    tag: usize,
+    /// Its frames end at this byte, or before.
+    end: usize,
+    /// It's padded to this byte.
+    least: usize,
+    /// Whether the peer is to acknowledge it.
+    asks: bool,
+    ghost numbered: { number < 2 ^ 62 },
+    ghost ordered: { (0 < header.header_len) × (header.start + header.header_len ≤ least) × (least ≤ end) × (end + tag ≤ 65535) },
+}
+
+/// Where a packet goes in its datagram.
+#[derive(Copy, Clone)]
+pub struct Place {
+    pub space: SpaceId,
+    /// The peer's ID that it has.
+    pub dst_cid: ConnectionId,
+    /// The datagram ends at this byte.
+    pub capacity: usize,
+}
+
+/// The next number of a space.
+struct Taken {
+    number: u64,
+    /// How many its path left out before it.
+    skipped: u64,
+    /// The highest that the peer acknowledged, or 0.
+    acked: u64,
+}
+
+fn take<C, R: Random>(path: &mut Path<C>, random: &mut R, space: SpaceId) -> Option<Taken>
+    ensures { specs.Took path.old.spaces path.new.spaces space (elim result [ Some it ↦ Some it.number | None ↦ None ]) }
+    ensures small { elim result [ Some it ↦ it.number < 2 ^ 62 | None ↦ ⊤ ] }
+    ensures rest { path.new ≡ record path.old { spaces = path.new.spaces; filter = path.new.filter } }
+{
+    let numbers = path.spaces.get_mut(space)?;
+    let before = numbers.sent.next();
+    let number = (if space == SpaceId::Data { path.filter.take(random, &mut numbers.sent) } else { numbers.sent.take() })?;
+    Some(Taken { number, skipped: number.saturating_sub(before), acked: numbers.largest_acked.unwrap_or(0) })
+}
+
+/// Asks the key for room, takes a number, and writes the header.
+pub fn begin<C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: NextKeys<S, O>, R: Random, T>(
+    path: &mut Path<C>,
+    ring: &mut Keyring<H, S, O>,
+    ask: &Ask<'_>,
+    sender: &mut Sender<'_, N, R, T>,
+    place: Place,
+    out: &mut Vec<u8>,
+) -> Result<Open, Fault>
+    requires { (place.capacity ≤ 65535) × (length out.old ≤ 65535) }
+    ensures {
+        elim result [
+            Ok it ↦ (it.space ≡ place.space) × (it.header.start ≡ length out.old) × (it.end + it.tag ≡ place.capacity) × (it.asks ≡ false) × specs.Opened ring.new (length out.new) it
+            | Err _ ↦ length out.new ≡ length out.old
+        ]
+    }
+    ensures steps {
+        specs.Steps ask.now.context (specs.state path.old ring.old None)
+          (specs.state path.new ring.new (specs.taken place.space (elim result [ Ok it ↦ Some it.number | Err _ ↦ None ])))
+    }
+    ensures rest { path.new ≡ record path.old { spaces = path.new.spaces; filter = path.new.filter } }
+{
+    let Place { space, dst_cid, capacity, .. } = place;
+    let start = out.len();
+    match ring.prepare(space, sender.session) {
+        Room::Free => {}
+        Room::Last if ask.context.closed => {}
+        Room::Last => return Err(Fault::LastSeal),
+        Room::Used => return Err(Fault::NoSeal),
+    }
+    let Some(sizes) = ring.sizes(space) else { return Err(Fault::NoSeal) };
+    let Some(Taken { number, skipped, acked }) = take(path, sender.random, space) else { return Err(Fault::NoNumber) };
+    let Some(short) = PacketNumber::new(number, acked) else { return Err(Fault::NoNumber) };
+    if !ask.context.closed && number.saturating_sub(acked) >= MAX_UNACKED_DISTANCE {
+        return Err(Fault::Unheard);
+    }
+    let Envelope { src_cid, version, token, .. } = ask.envelope;
+    let header = match space {
+        SpaceId::Initial => Header::Initial { dst_cid, src_cid, token_at: 0, token_len: token.len(), number: short, version },
+        SpaceId::Handshake => Header::Handshake { dst_cid, src_cid, number: short, version },
+        SpaceId::Data => {
+            let spin = if ask.envelope.spins { path.spin } else { sender.random.random_to(1) == 1 };
+            Header::Short { spin, key_phase: ring.phase(), dst_cid, number: short }
+        }
+    };
+    let header = header.write(out, token, capacity.saturating_sub(start));
+    if ask.envelope.grease && sender.random.random_to(1) == 1 {
+        if let Some(first) = out.get_mut(start) {
+            *first ^= FIXED_BIT;
+        }
+    }
+    let len = out.len();
+    let end = capacity.saturating_sub(sizes.tag);
+    let needed = if space == SpaceId::Initial { CRYPTO_ROOM + 1 } else { 0 };
+    // The sample that hides the header starts four bytes behind the number's first. A packet is also longer than its ID by enough that a
+    // stateless reset looks like one.
+    let least = if len <= end { (len + (sizes.sample + 4).saturating_sub(short.len() + sizes.tag)).max(start + dst_cid.len() + 6) } else { len };
+    if end < least || end - len < needed {
+        out.truncate(start);
+        return Err(Fault::Cramped);
+    }
+    Ok(Open { space, number, skipped, header, tag: sizes.tag, end, least, asks: false })
+}
+
+impl Open {
+    pub fn space(&self) -> SpaceId
+        ensures { result ≡ self.now.space }
+    {
+        self.space
+    }
+
+    pub fn number(&self) -> u64
+        ensures { result ≡ self.now.number }
+    {
+        self.number
+    }
+
+    /// Where the packet starts.
+    pub fn start(&self) -> usize
+        ensures { result ≡ self.now.header.start }
+    {
+        self.header.start
+    }
+
+    /// The most that its frames may end at.
+    pub fn end(&self) -> usize
+        ensures { result ≡ self.now.end }
+    {
+        self.end
+    }
+
+    pub fn asks(&self) -> bool
+        ensures { result ≡ self.now.asks }
+    {
+        self.asks
+    }
+
+    pub fn set_asks(&mut self, asks: bool)
+        ensures { self.new ≡ record self.old { asks = asks } }
+    {
+        self.asks = asks;
+    }
+
+    /// Where the packet ends once it's sealed, if its frames end at `len`.
+    pub fn reach(&self, len: usize) -> usize
+        requires { len ≤ self.now.end }
+        ensures { result ≡ max len self.now.least + self.now.tag }
+    {
+        len.max(self.least) + self.tag
+    }
+
+    /// Has the datagram, which starts at `datagram`, be this long at least, as far as it may.
+    pub fn pad_to(&mut self, datagram: usize, size: usize)
+        ensures { self.new ≡ record self.old { least = self.new.least } }
+        ensures least { self.old.least ≤ self.new.least }
+        ensures reaches { datagram + size ≤ self.old.end + self.old.tag → datagram + size ≤ self.new.least + self.new.tag }
+    {
+        self.least = self.least.max(datagram.saturating_add(size.saturating_sub(self.tag)).min(self.end));
+    }
+
+    /// Pads the packet, and seals it.
+    fn seal<H: HeaderKey, S: PacketKey, O: OpenKey>(self, path: PathId, ring: &mut Keyring<H, S, O>, elsewhere: bool, out: &mut Vec<u8>) -> Sealed
+        requires { specs.Opened ring.old (length out.old) self }
+        requires fresh { next (key_specs.sent ring.old self.space) path.field-0 ≤ self.number }
+        ensures { (result.space ≡ self.space) × (result.number ≡ self.number) × (result.asks ≡ self.asks) × (result.size ≢ 0) }
+        ensures len { length out.new ≡ max (length out.old) self.least + self.tag }
+        ensures size { self.header.start + result.size ≡ length out.new }
+        ensures others { (other : key_specs.SpaceId) → other ≢ self.space → key_specs.level ring.new other ≡ key_specs.level ring.old other }
+        ensures next {
+            (other : ℕ) → next (key_specs.sent ring.new self.space) other ≡ cond (eqb path.field-0 other) (self.number + 1) (next (key_specs.sent ring.old self.space) other)
+        }
+    {
+        let Open { space, number, skipped, header, tag, end: _, least, asks } = self;
+        let padded = out.len() < least;
+        if padded {
+            out.resize(least, 0);
+        }
+        out.resize(out.len() + tag, 0);
+        let start = header.start;
+        ring.seal(space, path, number, skipped, header, &mut out[start..]);
+        Sealed { space, number, size: (out.len() - start) as u16, asks, padded, elsewhere }
+    }
+}
+
+/// A packet that has its frames, but isn't sealed yet: what follows it says how long its datagram is.
+pub struct Held {
+    pub packet: Open,
+    /// What becomes of its frames is tracked, but for a close and the like.
+    pub carried: Option<Carried>,
+}
+
+impl Held {
+    /// Seals the packet, and counts it.
+    pub fn send<C: Controller, H: HeaderKey, S: PacketKey, O: OpenKey, N, R, T>(
+        self,
+        path: &mut Path<C>,
+        ring: &mut Keyring<H, S, O>,
+        ask: &Ask<'_>,
+        sender: &mut Sender<'_, N, R, T>,
+        allowance: &mut Allowance,
+        elsewhere: bool,
+        out: &mut Vec<u8>,
+    )
+        requires { specs.Good ask.now.context (specs.state path.old ring.old (specs.opened (Some self))) }
+        requires fits { specs.Opened ring.old (length out.old) self.packet }
+        requires paid { self.packet.asks ≡ true → max (length out.old) self.packet.least + self.packet.tag ≤ allowance.old.left + self.packet.header.start }
+        ensures { specs.Steps ask.now.context (specs.state path.old ring.old (specs.opened (Some self))) (specs.state path.new ring.new None) }
+        ensures spends { specs.Spends path.old.tracked.current.bytes path.new.tracked.current.bytes allowance.old allowance.new }
+        ensures alone { self.carried ≡ None → (path.new ≡ path.old) × (allowance.new ≡ allowance.old) }
+        ensures counted {
+            self.carried ≢ None → specs.Joins path.old.tracked path.new.tracked self.packet.space self.packet.number self.packet.asks (length out.new - self.packet.header.start)
+        }
+        ensures left { allowance.old.left + self.packet.header.start ≤ allowance.new.left + length out.new }
+        ensures len { length out.new ≡ max (length out.old) self.packet.least + self.packet.tag }
+    {
+        let Held { packet, carried } = self;
+        let sealed = packet.seal(ask.context.path, ring, elsewhere, out);
+        if let Some(carried) = carried {
+            track(path, ask, sender, allowance, sealed, carried);
+        }
+    }
+}

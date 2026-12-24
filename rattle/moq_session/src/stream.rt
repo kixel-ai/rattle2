@@ -4,6 +4,7 @@ ghost { use Rattle.session_parts.types as parts };
 
 use session_tracks::group_in::GroupIn;
 use session_tracks::group_out::GroupOut;
+use session_tracks::lite::Lite;
 use session_tracks::publish::Publication;
 use session_tracks::subscribe::{Outcome, Subscription};
 use moq_coding::Path;
@@ -17,7 +18,7 @@ use session_parts::half::How;
 use session_parts::inbox::Inbox;
 use session_parts::pipe::Pipe;
 use session_lists::{Hearing, Listing};
-use session_parts::talk::{Answers, Frames, Once};
+use session_parts::talk::{Answers, Once};
 use track_ledger::table::Id;
 
 /// What a stream is for, and what it knows.
@@ -51,7 +52,7 @@ pub enum Role {
     Asked(Answers),
     Publication(Publication),
     Subscription(Subscription),
-    GroupOut(GroupOut<Frames>),
+    GroupOut(GroupOut<Lite>),
     /// The peer will say GROUP.
     Group,
     GroupIn(GroupIn),

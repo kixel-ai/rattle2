@@ -327,6 +327,26 @@ impl Frames {
         true
     }
 
+    /// Starts a frame whose length says `len`, with its delta if it says one. `left` bytes follow, which are none if only the
+    /// headers go out, and more than `len` if there is another number before the payload.
+    pub fn head(&mut self, len: u64, delta: Option<u64>, left: u64, version: Version) -> bool
+        requires { (self.old.named ≡ true) × (self.old.ended ≡ false) × (self.old.left ≡ 0) × (self.old.pipe.ends ≡ false) }
+        ensures { (self.new.named ≡ true) × (self.new.ended ≡ false) × (self.new.pipe.ends ≡ false) × (self.new.left ≡ cond result left 0) }
+    {
+        // Both or neither, for a length alone says that a delta follows.
+        if self.pipe.room() < HEAD_MAX || !self.frame(len, version) {
+            return false;
+        }
+        self.left = 0;
+        if let Some(delta) = delta {
+            if !self.pipe.varint(delta, version) {
+                return false;
+            }
+        }
+        self.left = left;
+        true
+    }
+
     /// The next bytes of the frame go through the pipe. False if it has no room for them.
     #[inline]
     pub fn copy(&mut self, bytes: &[u8]) -> bool
@@ -349,14 +369,14 @@ impl Frames {
         self.left -= count;
     }
 
-    /// Says that these are all of its frames, and that it covers no other key. False if there is no room.
-    pub fn end(&mut self, version: Version) -> bool
+    /// Says that these are all of its frames, and how far after the last one the group ends. False if there is no room.
+    pub fn end(&mut self, delta: u64, version: Version) -> bool
         requires { (self.old.named ≡ true) × (self.old.ended ≡ false) × (self.old.left ≡ 0) × (self.old.pipe.ends ≡ false) }
         ensures { (self.new.named ≡ true) × (self.new.left ≡ 0) }
         ensures said { result ≡ true → self.new.ended ≡ true }
     {
         // Both or neither, for a 0 alone says that a length follows.
-        self.ended = self.pipe.room() >= HEAD_MAX && self.pipe.varint(0, version) && self.pipe.varint(1, version);
+        self.ended = self.pipe.room() >= HEAD_MAX && self.pipe.varint(0, version) && self.pipe.varint(delta, version);
         self.ended
     }
 

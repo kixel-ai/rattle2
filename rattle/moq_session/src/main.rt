@@ -9,6 +9,7 @@ pub mod announcing;
 pub mod cases;
 mod control;
 pub mod edge;
+pub mod frames;
 mod hear;
 pub mod life;
 mod listing;

@@ -4,5 +4,6 @@ deps = [
   "track_ledger",
   "track_parts",
   "track_engine",
+  "session_frames",
   "session_parts",
 ]

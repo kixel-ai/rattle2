@@ -1,0 +1,86 @@
+//! The encoders of the groups that this side compresses. The engine bills each, and says how many unused ones may stay.
+
+use crate::pack::pack;
+use flate_deflate::Encoder;
+use track_engine::engine::Engine;
+use track_ledger::table::Id;
+
+/// What an encoder has at most.
+pub const ENCODER: u64 = 210 * 1024;
+
+#[derive(Drop)]
+pub struct Coders {
+    /// Those in use, each with its group.
+    live: Vec<(Id, Encoder)>,
+    spare: Vec<Encoder>,
+}
+
+impl Coders {
+    pub fn new() -> Coders {
+        Coders { live: Vec::new(), spare: Vec::new() }
+    }
+
+    fn find(&self, group: Id) -> Option<usize>
+        ensures { (at : _) → result ≡ Some at → at < length self.now.live }
+    {
+        let mut at = 0;
+        'live: while at < self.live.len() {
+            if self.live[at].0 == group {
+                return Some(at);
+            }
+            at += 1;
+        }
+        None
+    }
+
+    /// Compresses the next frame of a group into what the engine keeps of it, which the caller then has to write there, all of
+    /// it and in this order. `None` if the group is gone, there is no room for its encoder, or the frame is too large.
+    pub fn deflate(&mut self, engine: &mut Engine, group: Id, frame: &[u8]) -> Option<Vec<u8>> {
+        let mut encoder = match self.find(group) {
+            Some(at) => self.live.swap_remove(at).1,
+            None => {
+                self.sweep(engine);
+                let mut encoder = if engine.start_encoder(group, ENCODER)? {
+                    match self.spare.pop() {
+                        Some(it) => it,
+                        None => Encoder::new(),
+                    }
+                } else {
+                    Encoder::new()
+                };
+                // Each group is a stream of its own.
+                encoder.reset();
+                encoder
+            }
+        };
+        let packed = pack(&mut encoder, frame);
+        self.live.push((group, encoder));
+        packed
+    }
+
+    /// The group ends, and needs its encoder no more.
+    pub fn stop(&mut self, engine: &mut Engine, group: Id) {
+        if self.live.is_empty() {
+            return;
+        }
+        if let Some(at) = self.find(group) {
+            let (_, encoder) = self.live.swap_remove(at);
+            if engine.stop_encoder(group) {
+                self.spare.push(encoder);
+            }
+        }
+    }
+
+    /// Drops the encoders that the engine bills no more: those of groups that went, and unused ones that it gave up.
+    fn sweep(&mut self, engine: &Engine) {
+        let mut live = std::mem::replace(&mut self.live, Vec::new());
+        'live: while let Some((group, encoder)) = live.pop() {
+            if engine.came(group).is_some() {
+                self.live.push((group, encoder));
+            }
+        }
+        'spare: while self.spare.len() as u64 > engine.spares() {
+            self.spare.pop();
+        }
+    }
+}

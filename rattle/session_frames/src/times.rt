@@ -1,0 +1,62 @@
+//! The times of a group's frames on one stream, by [`Clock`], within what a timestamp may be.
+
+use crate::VERSION;
+use moq_coding::StreamError;
+use moq_lite::Clock;
+
+/// The latest time of a frame.
+pub const TIME_MAX: u64 = 0x1fff_ffff_ffff_ffff;
+
+/// No time that it gives or takes is before the last one, and neither is the group's end.
+///
+/// The frames of a track without times are all at the start of their group, so nothing is said or heard of them here.
+#[derive(Clone, Copy)]
+pub struct Times {
+    clock: Clock,
+}
+
+impl Times {
+    /// For the stream of the group that starts at `key`, whose first frame there is `first` of the group.
+    pub fn new(key: u64, first: u64) -> Times {
+        Times { clock: Clock::new(VERSION, key, first) }
+    }
+
+    /// Whether the next frame says no delta, as it is the group's first and starts with it.
+    #[inline]
+    pub fn is_implicit(&self) -> bool {
+        self.clock.implicit()
+    }
+
+    /// The time of the next frame, which says this delta if it says any. `None` if that is no time.
+    #[inline]
+    pub fn hear(&mut self, delta: Option<u64>) -> Option<u64> {
+        let time = match delta {
+            Some(delta) => self.clock.decode_delta(delta)?,
+            None => self.clock.decode_implicit(),
+        };
+        if time <= TIME_MAX { Some(time) } else { None }
+    }
+
+    /// The delta to say of the next frame, if it says any. An error if its time is before the last one's, or if it is the
+    /// group's first and isn't where the group starts.
+    #[inline]
+    pub fn say(&mut self, time: u64) -> Result<Option<u64>, StreamError> {
+        if time > TIME_MAX {
+            return Err(StreamError::TimestampMismatch);
+        }
+        match self.clock.encode_delta(time) {
+            Ok(delta) => Ok(delta),
+            Err(_) => Err(StreamError::TimestampMismatch),
+        }
+    }
+
+    /// Where the group ends, whose GROUP_END says this delta. `None` if that is no number.
+    pub fn hear_end(&self, delta: u64) -> Option<u64> {
+        self.clock.end(delta)
+    }
+
+    /// The delta of a GROUP_END. `None` if the group ends before the last frame that was said.
+    pub fn say_end(&self, end: u64) -> Option<u64> {
+        self.clock.end_delta(end)
+    }
+}

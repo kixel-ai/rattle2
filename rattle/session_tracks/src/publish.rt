@@ -1,15 +1,18 @@
 //! The publisher's half: one subscription of the peer's, which finds a track's groups and opens a stream for each.
 
-use crate::wire::{From, Placed, Slice, VERSION, place, ticks};
+use crate::wire::{From, Placed, Slice, VERSION, patience, place};
 use moq_coding::StreamError;
 use moq_coding::coding::DecodeError;
-use moq_lite::{Edge, Groups, Largest, LiveRanges, Policy, Position, Range, RangeEdit};
+use moq_coding::Timescale;
+use moq_lite::{Edge, Groups, Largest, LiveRanges, Policy, Position, Range, RangeEdit, TrackInfo};
+use session_frames::kind::Kind;
 use track_engine::engine::Engine;
 use track_engine::read::{Ended, Step};
 use session_parts::cover::{Cover, RUNS_MAX};
 use session_parts::talk::{ANSWER_MAX, Answers};
 use std::time::Duration;
 use track_ledger::table::Id;
+use track_parts::owed::Moment;
 
 /// How many groups of a subscription are open at once.
 pub const GROUPS_MAX: usize = 32;
@@ -46,6 +49,11 @@ pub struct Publication {
     /// The subscriber's name for it.
     pub id: u64,
     pub track: Id,
+    /// What its streams have of the frames, and in which units the track's times are.
+    pub kind: Kind,
+    scale: Option<Timescale>,
+    /// How many ticks its publisher keeps a group for.
+    pub age: u64,
     ranges: LiveRanges,
     /// The one live range.
     range: u64,
@@ -68,6 +76,10 @@ pub struct Publication {
     /// The groups that got a stream, or were given up.
     sent: Cover,
     lost: Vec<Lost>,
+    /// The group that got a stream last, if that may still say where the group ends.
+    last: Option<u64>,
+    /// Groups whose streams still have to say where they end, and where that is. The keys up to there count as sent.
+    spans: Vec<(u64, u64)>,
     /// Its groups' streams, and how many there may be.
     live: usize,
     most: usize,
@@ -92,14 +104,20 @@ fn only(ranges: &LiveRanges) -> Option<(u64, Range, Placed)> {
 }
 
 impl Publication {
-    /// Serves the ranges of a SUBSCRIBE, with `most` groups at once. Gives the stream back if it can't.
-    pub fn new(engine: &Engine, answers: Answers, id: u64, track: Id, ranges: &[Range], most: usize) -> Result<Publication, Answers> {
+    /// Serves the ranges of a SUBSCRIBE, with `most` groups at once, or their frames' headers alone if it `is_meta`. Gives the
+    /// stream back if it can't.
+    pub fn new(
+        engine: &Engine, answers: Answers, id: u64, track: Id, info: &TrackInfo, is_meta: bool, ranges: &[Range], most: usize,
+    ) -> Result<Publication, Answers> {
         let ranges = LiveRanges::new(VERSION, ranges);
         let Some((range, asked, placed)) = only(&ranges) else { return Err(answers) };
         let mut it = Publication {
             answers,
             id,
             track,
+            kind: Kind::of(info, is_meta),
+            scale: info.timescale,
+            age: patience(info.max_age, None).wall,
             ranges,
             range,
             placed,
@@ -113,6 +131,8 @@ impl Publication {
             is_done: false,
             sent: Cover::new(),
             lost: Vec::new(),
+            last: None,
+            spans: Vec::new(),
             live: 0,
             most: most.min(GROUPS_MAX),
         };
@@ -170,16 +190,64 @@ impl Publication {
         }
     }
 
-    /// One of its groups' streams ended, and maybe not with all of the group.
-    pub fn end_group(&mut self, lost: Option<Lost>) {
+    /// The stream of the group at `key` ended, and maybe not with all of it. It may have `told` where the group ends, which
+    /// accounts for the keys up to there. If it had to and didn't, or if it was reset after that, those are lost too.
+    pub fn end_group(&mut self, key: u64, told: Option<u64>, lost: Option<Lost>) {
         if self.live == 0 {
             return;
         }
         // Each that is open has room there, so none is lost without a word.
         self.live -= 1;
+        if self.last == Some(key) {
+            self.last = None;
+        }
+        let owed = self.end_span(key);
+        let next = key.saturating_add(1);
+        let end = told.or(owed).unwrap_or(next).max(next);
+        let lost = match lost {
+            Some(it) => Some(Lost { groups: Groups { start: it.groups.start, end: it.groups.end.max(end) }, max_age: it.max_age }),
+            None if told.is_none() && end > next => Some(Lost { groups: Groups { start: next, end }, max_age: None }),
+            None => None,
+        };
+        if end > next {
+            // It has the key before these, so this makes no other piece.
+            let _ = self.sent.insert(key, end);
+        }
         if let Some(lost) = lost {
             self.lost.push(lost);
         }
+    }
+
+    /// Where this group ends, if its stream still had to say that.
+    fn end_span(&mut self, key: u64) -> Option<u64>
+        ensures { (self.new.lost ≡ self.old.lost) × (self.new.live ≡ self.old.live) }
+    {
+        let mut at = 0;
+        'spans: while at < self.spans.len() {
+            if self.spans[at].0 == key {
+                return Some(self.spans.swap_remove(at).1);
+            }
+            at += 1;
+        }
+        None
+    }
+
+    /// If the last group ends beyond its key, its stream says so, and none of the keys up to there needs a name.
+    fn span(&mut self, engine: &Engine)
+        ensures { self.new.is_resolved ≡ self.old.is_resolved }
+    {
+        let Some(key) = self.last else { return };
+        let Some(end) = engine.closes(self.track, key) else { return };
+        self.last = None;
+        if end > key.saturating_add(1) {
+            let _ = self.sent.insert(key, end);
+            self.spans.push((key, end));
+        }
+    }
+
+    /// How long its groups may take.
+    pub fn patience(&self) -> Moment {
+        patience(self.placed.max_age, self.scale)
     }
 
     /// Whether it named all that was lost, or has no room for that.
@@ -288,10 +356,13 @@ impl Publication {
         let finder = match self.finder {
             Some(it) => it,
             None => {
-                let budget = ticks(self.placed.max_age);
-                let Some(it) = engine.open_reader(self.track, Some(self.next), self.placed.end, budget) else {
+                let budget = self.patience();
+                let Some(it) = engine.open_reader(self.track, Some(self.next), self.placed.end, budget.wall) else {
                     return Err(StreamError::NotFound);
                 };
+                if budget.media != u64::MAX {
+                    engine.set_budget(it, budget);
+                }
                 self.finder = Some(it);
                 it
             }
@@ -311,6 +382,7 @@ impl Publication {
                     let largest = largest(engine, self.track);
                     self.resolve(Some(key), key, largest)?;
                 }
+                self.span(engine);
                 self.pass(key)?;
                 if self.sent.contains(key) {
                     self.next = key.saturating_add(1);
@@ -332,11 +404,13 @@ impl Publication {
                 self.account(key, key.saturating_add(1))?;
                 self.finder = None;
                 self.live += 1;
+                self.last = Some(key);
                 let slice = self.placed.slice(key);
                 self.is_sliced = self.is_sliced || !slice.is_whole();
                 Ok(Pumped::Open { reader: finder, key, slice })
             }
             Step::Skipped(last) => {
+                self.span(engine);
                 self.pass(last.saturating_add(1).min(self.placed.end))?;
                 Ok(Pumped::Again)
             }
@@ -352,6 +426,7 @@ impl Publication {
     /// The track or the range has no more groups.
     fn end(&mut self, engine: &mut Engine, why: Ended) -> Result<(), StreamError> {
         self.stop(engine);
+        self.span(engine);
         let largest = largest(engine, self.track);
         match why {
             // With all that it had.
@@ -387,6 +462,9 @@ impl Publication {
             answers,
             id: _,
             track: _,
+            kind: _,
+            scale: _,
+            age: _,
             ranges: _,
             range: _,
             placed: _,
@@ -400,6 +478,8 @@ impl Publication {
             is_done: _,
             sent: _,
             lost: _,
+            last: _,
+            spans: _,
             live: _,
             most: _,
         } = self;

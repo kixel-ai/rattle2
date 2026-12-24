@@ -1,0 +1,211 @@
+//! What moq-lite says of a group's frames: each one's length, its time if the track has any, and its inflated size if it is
+//! compressed. A stream of headers alone has no payloads, and each length there is that of the inflated frame.
+
+use crate::group_out::Framing;
+use crate::wire::VERSION;
+use moq_coding::StreamError;
+use moq_lite::{Group, Version};
+use session_frames::kind::Kind;
+use session_frames::pack::{SIZE_MAX, size};
+use session_frames::times::Times;
+use session_parts::pipe::Pipe;
+use session_parts::talk::Frames;
+
+/// Where it is in the engine's chunks.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum At {
+    /// Between two frames.
+    Between,
+    /// In a frame whose inflated size isn't whole yet.
+    Size,
+    /// In one whose bytes go out.
+    Body,
+    /// In one of which the stream has the header alone.
+    Header,
+}
+
+pub struct Lite {
+    frames: Frames,
+    kind: Kind,
+    times: Times,
+    at: At,
+    /// What came of a size that isn't whole.
+    start: Vec<u8>,
+    told: Option<u64>,
+}
+
+impl Lite {
+    /// For the group at `key`, from its frame `first` on.
+    pub fn new(pipe: Pipe, kind: Kind, key: u64, first: u64) -> Lite {
+        Lite { frames: Frames::new(pipe), kind, times: Times::new(key, first), at: At::Between, start: Vec::new(), told: None }
+    }
+
+    #[inline]
+    pub fn pipe(&self) -> &Pipe {
+        self.frames.pipe()
+    }
+
+    #[inline]
+    pub fn pipe_mut(&mut self) -> &mut Pipe {
+        self.frames.pipe_mut()
+    }
+
+    /// Where the group ends, if the stream says so.
+    pub fn told(&self) -> Option<u64> {
+        self.told
+    }
+
+    pub fn is_named(&self) -> bool {
+        self.frames.is_named()
+    }
+
+    /// Says which group it is.
+    pub fn name(&mut self, kind: u64, msg: &Group, version: Version) -> bool {
+        !self.frames.is_named() && self.frames.pipe().is_open() && self.frames.group(kind, msg, version)
+    }
+
+    pub fn into_pipe(self) -> Pipe {
+        let Lite { frames, kind: _, times: _, at: _, start: _, told: _ } = self;
+        frames.into_pipe()
+    }
+
+    /// Starts a frame with its first bytes, once they say what its header needs. As `chunk`.
+    fn open(&mut self, bytes: &[u8], left: u64, time: Option<u64>) -> Result<bool, StreamError> {
+        let before = self.start.len();
+        let whole = (before as u64).saturating_add(bytes.len() as u64).saturating_add(left);
+        // How long the frame is once it is inflated, and how much of what the engine has isn't its payload.
+        let (len, count) = if self.kind.is_compressed {
+            let read = if before == 0 {
+                size(bytes)
+            } else {
+                self.start.extend_from_slice(bytes.split_at(bytes.len().min(SIZE_MAX)).0);
+                size(self.start.as_slice())
+            };
+            match read {
+                Some(it) => it,
+                None => {
+                    if before == 0 {
+                        self.start.extend_from_slice(bytes.split_at(bytes.len().min(SIZE_MAX)).0);
+                    }
+                    self.at = At::Size;
+                    // The size is what each frame starts with.
+                    return if self.start.len() >= SIZE_MAX { Err(StreamError::Internal) } else { Ok(false) };
+                }
+            }
+        } else {
+            (whole, 0)
+        };
+        let delta = match time {
+            Some(time) if self.kind.is_timed => self.times.say(time)?,
+            None if self.kind.is_timed => return Err(StreamError::TimestampMismatch),
+            _ => None,
+        };
+        if !self.frames.is_ready() {
+            return Err(StreamError::Internal);
+        }
+        let is_said = if self.kind.is_meta {
+            self.at = At::Header;
+            self.frames.head(len, delta, 0, VERSION)
+        } else {
+            self.at = At::Body;
+            self.frames.head(whole.saturating_sub(count as u64), delta, whole, VERSION)
+        };
+        let start = std::mem::replace(&mut self.start, Vec::new());
+        if !is_said {
+            return Err(StreamError::Internal);
+        }
+        if self.kind.is_meta {
+            return Ok(false);
+        }
+        // The size is there twice only if it came in pieces.
+        if before > 0 && !Framing::copy(self, start.as_slice().split_at(before.min(start.len())).0) {
+            return Err(StreamError::Internal);
+        }
+        Ok(true)
+    }
+}
+
+impl Framing for Lite {
+    #[inline]
+    fn pipe(&self) -> &Pipe {
+        Lite::pipe(self)
+    }
+
+    #[inline]
+    fn pipe_mut(&mut self) -> &mut Pipe {
+        Lite::pipe_mut(self)
+    }
+
+    #[inline]
+    fn left(&self) -> u64 {
+        self.frames.left()
+    }
+
+    #[inline]
+    fn is_plain(&self) -> bool {
+        self.kind.is_plain()
+    }
+
+    #[inline]
+    fn start(&mut self, len: u64) -> bool {
+        self.frames.is_ready() && self.frames.frame(len, VERSION)
+    }
+
+    fn chunk(&mut self, bytes: &[u8], left: u64, time: Option<u64>) -> Result<bool, StreamError> {
+        let follows = match self.at {
+            At::Between | At::Size => self.open(bytes, left, time)?,
+            At::Body => true,
+            At::Header => false,
+        };
+        if left == 0 {
+            if self.at == At::Size {
+                return Err(StreamError::Internal);
+            }
+            self.at = At::Between;
+        }
+        Ok(follows)
+    }
+
+    #[inline]
+    fn copy(&mut self, bytes: &[u8]) -> bool {
+        bytes.len() as u64 <= self.frames.left() && self.frames.pipe().is_open() && self.frames.copy(bytes)
+    }
+
+    #[inline]
+    fn lend(&mut self, count: u64) {
+        if count <= self.frames.left() {
+            self.frames.lend(count);
+        }
+    }
+
+    fn code(error: &StreamError) -> u32 {
+        error.to_code()
+    }
+
+    /// GROUP_END says that it is whole, which can't be the first thing that is said of a group. It has to say where the group
+    /// ends. A key of a track without times is no time, so a group there covers its own if nobody says otherwise. With times,
+    /// nobody but the publisher knows, and without that the stream just ends.
+    fn end(&mut self, is_whole: bool, is_empty: bool, end: Option<u64>) -> bool {
+        if !self.frames.is_ready() {
+            return false;
+        }
+        if is_whole && !is_empty {
+            let delta = match end {
+                Some(end) => match self.times.say_end(end) {
+                    Some(delta) => Some(delta),
+                    None => return false,
+                },
+                None if self.kind.is_timed => None,
+                None => Some(1),
+            };
+            if let Some(delta) = delta {
+                if !self.frames.end(delta, VERSION) {
+                    return false;
+                }
+                self.told = end;
+            }
+        }
+        self.frames.finish();
+        true
+    }
+}

@@ -3,7 +3,8 @@
 use crate::wire::{From, VERSION, place};
 use moq_coding::StreamError;
 use moq_coding::coding::DecodeError;
-use moq_lite::{Anchor, Edge, Groups, LiveRanges, Position, Range, SubscribeResponse, SubscribeUpdate};
+use moq_lite::{Anchor, Edge, Groups, LiveRanges, Position, Range, SubscribeResponse, SubscribeUpdate, TrackInfo};
+use session_frames::kind::Kind;
 use track_engine::engine::Engine;
 use session_parts::cover::{Cover, RUNS_MAX};
 use session_parts::pipe::Pipe;
@@ -30,8 +31,10 @@ pub struct Subscription {
     pub track: Id,
     /// The Track Stream that asks for its properties.
     pub info: Option<Id>,
-    /// They came, so its frames can be read.
-    pub has_info: bool,
+    /// What they are, once they came. Then its frames can be read.
+    pub told: Option<TrackInfo>,
+    /// It asked for the frames' headers alone.
+    is_meta: bool,
     ranges: LiveRanges,
     /// The one live range, and the first group it asked for if that is known.
     range: u64,
@@ -59,7 +62,7 @@ fn first(range: &Range) -> Option<u64> {
 
 impl Subscription {
     /// The caller says SUBSCRIBE.
-    pub fn new(asks: Asks, id: u64, track: Id, range: Range) -> Subscription {
+    pub fn new(asks: Asks, id: u64, track: Id, range: Range, is_meta: bool) -> Subscription {
         let mut ranges = Vec::new();
         ranges.push(range);
         Subscription {
@@ -67,7 +70,8 @@ impl Subscription {
             id,
             track,
             info: None,
-            has_info: false,
+            told: None,
+            is_meta,
             ranges: LiveRanges::new(VERSION, ranges.as_slice()),
             range: 0,
             asked: first(&range),
@@ -132,9 +136,13 @@ impl Subscription {
         self.from
     }
 
-    /// Whether its groups can be read. Before START, nobody knows whether one before them is still to come.
-    pub fn is_ready(&self) -> bool {
-        self.has_info && self.from.is_some()
+    /// What its groups' streams have, once they can be read. Before START, nobody knows whether one before them is still to
+    /// come.
+    pub fn ready(&self) -> Option<Kind> {
+        match (&self.told, self.from) {
+            (Some(info), Some(_)) => Some(Kind::of(info, self.is_meta)),
+            _ => None,
+        }
     }
 
     /// Accounts for groups, so that neither this nor the track's readers wait for them.
@@ -229,7 +237,8 @@ impl Subscription {
             id: _,
             track: _,
             info: _,
-            has_info: _,
+            told: _,
+            is_meta: _,
             ranges: _,
             range: _,
             asked: _,

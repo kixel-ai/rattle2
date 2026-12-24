@@ -19,7 +19,7 @@ use moq_coding::{Path, SessionError, StreamError};
 use moq_lite::route::NodeName;
 use moq_ietf::Token;
 use moq_lite::setup::encode_target;
-use moq_lite::{Probe, ProbeLevel, Range, Setup, Subscribe, Track};
+use moq_lite::{Probe, ProbeLevel, Range, Setup, Subscribe, Track, TrackInfo};
 use kio::clock::Instant;
 use kixel_node::Node;
 use track_engine::engine::Engine;
@@ -354,8 +354,8 @@ impl Session {
     }
 
     /// Subscribes to a range of whole groups of a track, which go to `track` of the engine. `None` if there are too many
-    /// streams, or if the range or the names can't be sent.
-    pub fn open(&mut self, engine: &mut Engine, broadcast: &str, name: &str, range: Range, track: Id) -> Option<Id> {
+    /// streams, or if the range or the names can't be sent. If it `is_meta`, only the frames' headers come.
+    pub fn open(&mut self, engine: &mut Engine, broadcast: &str, name: &str, range: Range, track: Id, is_meta: bool) -> Option<Id> {
         let broadcast = Path::new(broadcast).ok()?;
         if !place(&range)?.is_whole() {
             return None;
@@ -379,10 +379,10 @@ impl Session {
             max_delay: None,
             ranges,
             order: policy.order,
-            meta: false,
+            meta: is_meta,
         };
         let is_asked = asks.subscribe(2, &msg, VERSION);
-        let subscription = Subscription::new(asks, id, track, range);
+        let subscription = Subscription::new(asks, id, track, range, is_meta);
         let mut info = Once::new(Pipe::new());
         let is_told = info.say(Some(6), &Track { broadcast, identity: None, node: None, track: name }, VERSION);
         if !is_asked || !is_told {
@@ -771,6 +771,31 @@ impl Session {
         }
         self.touch(id);
         Some(name)
+    }
+
+    /// What the peer said of a subscription's track, once it did.
+    pub fn told(&self, stream: Id) -> Option<TrackInfo> {
+        match &self.streams.get(stream)?.role {
+            Role::Subscription(it) => it.told.clone(),
+            _ => None,
+        }
+    }
+
+    /// A group of the engine isn't what its publisher said. Nobody reads more of it, and if its stream is still open, that hears
+    /// why.
+    pub fn refuse_group(&mut self, engine: &mut Engine, group: Id, error: StreamError) {
+        'streams: for slot in 0..self.streams.slots() {
+            let Some(id) = self.streams.at(slot) else { continue };
+            let Some(stream) = self.streams.get(id) else { continue };
+            let Role::GroupIn(it) = &stream.role else { continue };
+            if it.is_of(group) {
+                let (at, key) = (it.subscription, it.key);
+                self.drop_group(engine, id, error);
+                self.lose_group(engine, at, key);
+                return;
+            }
+        }
+        engine.abort(group);
     }
 
     /// Reads no more of a group.

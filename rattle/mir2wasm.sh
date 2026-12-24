@@ -4,7 +4,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-rattle/prove.sh --executable rattle/wasm rattle/mir2wasm
+rattle/snek.sh prove --executable rattle/wasm rattle/mir2wasm
 python3 rattle/mir2wasm/tests/compiler.py
 python3 rattle/mir2wasm/tests/run.py &
 python3 rattle/mir2wasm/tests/small.py

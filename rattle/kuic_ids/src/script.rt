@@ -1,0 +1,328 @@
+//! What Rattle's interpreter and the translation run, to compare them.
+//!
+//! `parity/kuic_ids` compiles this same file as Rust, with `kuic`'s own code behind `api`. So the two run the same steps, and
+//! their answers have to be the same.
+
+use crate::api;
+
+const SEED: u64 = 0xcbf29ce484222325;
+
+fn fold(log: &[u64]) -> u64 {
+    let mut hash = SEED;
+    for word in log {
+        hash = (hash ^ *word).wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+/// Takes a byte, or 0 if none is left.
+fn byte(rest: &mut &[u8]) -> u8 {
+    let Some((first, more)) = rest.split_first() else { return 0 };
+    *rest = more;
+    *first
+}
+
+/// Takes a number below `end`, which isn't 0.
+fn below(rest: &mut &[u8], end: u64) -> u64 {
+    byte(rest) as u64 % end.max(1)
+}
+
+/// Takes 8 bytes, with 0 for those that are missing.
+fn word(rest: &mut &[u8]) -> u64 {
+    let mut bytes = [0; 8];
+    for at in 0..8 {
+        bytes[at] = byte(rest);
+    }
+    u64::from_be_bytes(bytes)
+}
+
+/// Takes a number that is mostly small, or near the end of a range that matters.
+fn number(rest: &mut &[u8]) -> u64 {
+    let kind = byte(rest);
+    let twist = below(rest, 3);
+    match kind {
+        0..=127 => kind as u64,
+        128..=159 => (kind as u64 * 256).wrapping_add(twist),
+        160..=167 => 0x3fffu64.wrapping_add(twist),
+        168..=175 => 0x0fff_ffff_ffff_ffffu64.wrapping_add(twist),
+        176..=183 => 0x3fff_ffff_ffff_ffffu64.wrapping_add(twist),
+        184..=191 => u64::MAX - twist,
+        192..=199 => 999_999u64.wrapping_add(twist),
+        200..=207 => 18_446_744_072u64.wrapping_add(twist),
+        _ => word(rest) >> (kind as u32 % 64),
+    }
+}
+
+/// Takes a number that may be missing.
+fn maybe(rest: &mut &[u8]) -> Option<u64> {
+    if byte(rest) < 96 { None } else { Some(number(rest)) }
+}
+
+/// Makes so many bytes of one.
+fn spread(seed: u8, len: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    for at in 0..len {
+        out.push(seed.wrapping_add((at % 256) as u8).wrapping_mul(17));
+    }
+    out
+}
+
+/// Changes bits of a byte, if there is one.
+fn flip(bytes: &mut Vec<u8>, at: usize, bits: u8) {
+    if let Some(it) = bytes.get_mut(at) {
+        *it ^= bits;
+    }
+}
+
+/// So many bytes, with 0 for those that are missing.
+fn bytes_of(rest: &mut &[u8], len: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    for _ in 0..len {
+        out.push(byte(rest));
+    }
+    out
+}
+
+/// The peer's IDs come, retire those in use, and are used up.
+pub fn queue_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    let start = byte(&mut rest);
+    let first = if start < 192 { None } else { Some(below(&mut rest, 9)) };
+    let mut queue = api::Queue::new(first, &spread(start, 1 + start as usize % 20));
+    'steps: while !rest.is_empty() {
+        let kind = byte(&mut rest);
+        match kind {
+            0..=159 => {
+                let seed = byte(&mut rest);
+                let now = queue.sequence();
+                let far = if kind < 8 { word(&mut rest) } else { below(&mut rest, 7) };
+                let sequence = if seed % 16 == 0 { now.saturating_sub(far) } else { now.saturating_add(far) };
+                let back = if seed % 4 == 0 { 0 } else { byte(&mut rest) as u64 % 12 };
+                queue.insert(sequence, sequence.saturating_sub(back), &spread(seed, 1 + seed as usize % 20), &mut log);
+            }
+            160..=207 => queue.next(&mut log),
+            208..=247 => queue.next_in_order(&mut log),
+            _ => queue.replace(&spread(kind, 8), &mut log),
+        }
+        queue.note(&mut log);
+    }
+    fold(&log)
+}
+
+/// Our IDs are asked for, issued, expire and are retired.
+pub fn state_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    let len = if byte(&mut rest) < 8 { 0 } else { 8 };
+    let lifetime = match byte(&mut rest) {
+        0..=31 => None,
+        32..=39 => Some(u64::MAX),
+        it => Some(it as u64 % 8),
+    };
+    let mut now = 0u64;
+    let mut state = api::State::new(len, lifetime, now, 1 + byte(&mut rest) % 2);
+    'steps: while !rest.is_empty() {
+        let kind = byte(&mut rest);
+        match kind {
+            0..=15 => state.allow(byte(&mut rest) % 9),
+            16..=47 => state.ask(byte(&mut rest) % 8, &mut log),
+            48..=111 => {
+                let asked = byte(&mut rest) % 5;
+                state.issue(asked, asked.saturating_sub(byte(&mut rest) % 3), now, &mut log);
+            }
+            112..=207 => {
+                // Mostly one of the last few, and at times one that never was.
+                let back = byte(&mut rest) as u64 % 9;
+                state.retire(state.issued().saturating_add(1).saturating_sub(back), &mut log);
+            }
+            _ => {
+                now = now.saturating_add(kind as u64 % 5);
+                if state.due(now) || kind % 8 == 0 {
+                    state.expire(&mut log);
+                }
+            }
+        }
+        state.note(&mut log);
+    }
+    fold(&log)
+}
+
+/// IDs are made and known again.
+pub fn generator_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    'generators: while !rest.is_empty() {
+        let kind = byte(&mut rest);
+        if kind < 128 {
+            let len = byte(&mut rest) as usize % 21;
+            let generations = 1 + byte(&mut rest) as u16 % 4;
+            // Up to 256 shards, that the generations split evenly.
+            let count = generations * (1 + byte(&mut rest) as u16 % (256 / generations));
+            let index = byte(&mut rest) as u16 % count;
+            let mut generator = api::Random::new(len);
+            if kind < 96 && len > 3 {
+                generator.set_shard(index, count, generations);
+            }
+            // The first choice of all that name the shard, as `kuic` draws its own.
+            let id = generator.generate(&bytes_of(&mut rest, 20), &mut log);
+            generator.validate(&id, &mut log);
+            for _ in 0..3 {
+                let len = byte(&mut rest) as usize % 21;
+                generator.validate(&bytes_of(&mut rest, len), &mut log);
+            }
+        } else {
+            let key = bytes_of(&mut rest, 16);
+            let legacy = if kind < 160 { None } else { Some(word(&mut rest)) };
+            let mut generator = api::Hashed::new(&key, legacy);
+            let mut id = generator.generate(&bytes_of(&mut rest, 5), &mut log);
+            generator.validate(&id, &mut log);
+            let old = api::legacy(word(&mut rest) % 4, byte(&mut rest), byte(&mut rest), byte(&mut rest));
+            generator.validate(&old, &mut log);
+            if let Some(key) = legacy {
+                let mut old = api::legacy(key, byte(&mut rest), byte(&mut rest), byte(&mut rest));
+                generator.validate(&old, &mut log);
+                flip(&mut old, kind as usize % 8, 1 << (kind % 8));
+                generator.validate(&old, &mut log);
+            }
+            flip(&mut id, kind as usize % 8, 1 << (kind % 7));
+            generator.validate(&id, &mut log);
+            let len = byte(&mut rest) as usize % 21;
+            generator.validate(&bytes_of(&mut rest, len), &mut log);
+        }
+    }
+    fold(&log)
+}
+
+/// An IP address, one of few so that two are often the same.
+fn ip(rest: &mut &[u8]) -> Vec<u8> {
+    let kind = byte(rest);
+    let mut out = spread(kind % 2, if kind < 128 { 4 } else { 16 });
+    if kind % 16 == 0 {
+        flip(&mut out, 0, byte(rest));
+    }
+    out
+}
+
+/// Text that a token may have, whole or not.
+fn text(rest: &mut &[u8]) -> Vec<u8> {
+    let kind = byte(rest);
+    if kind < 32 {
+        return bytes_of(rest, kind as usize);
+    }
+    let mut out = vec![kind % 2];
+    let address = ip(rest);
+    out.push(if kind < 40 { 2 } else if address.len() == 4 { 0 } else { 1 });
+    out.extend_from_slice(&address);
+    if kind % 2 == 0 {
+        out.push(0);
+        out.push(kind % 4);
+        let len = byte(rest) % 23;
+        out.push(len);
+        out.extend_from_slice(&spread(len, len as usize));
+    }
+    out.extend_from_slice(&number(rest).to_be_bytes());
+    match kind {
+        40..=47 => out.push(0),
+        48..=63 => out.truncate(byte(rest) as usize),
+        _ => {}
+    }
+    out
+}
+
+/// Tokens are made, read, changed and checked.
+pub fn token_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    'tokens: while !rest.is_empty() {
+        let kind = byte(&mut rest);
+        let nonce = [word(&mut rest), kind as u64];
+        let secs = number(&mut rest);
+        // Its key is a toy, which puts the nonce after the text to seal it.
+        let token = match kind {
+            0..=63 => api::sealed(&text(&mut rest), nonce),
+            64..=71 => {
+                let len = byte(&mut rest) as usize;
+                bytes_of(&mut rest, len % 48)
+            }
+            _ => {
+                let cid = if kind % 2 == 0 { None } else { Some(spread(kind, kind as usize % 21)) };
+                let mut token = api::token(&ip(&mut rest), kind as u16 % 4, cid, secs, nonce);
+                if kind < 104 {
+                    let at = byte(&mut rest) as usize % token.len().max(1);
+                    match kind % 4 {
+                        0 => token.truncate(at),
+                        1 => token.push(kind),
+                        _ => flip(&mut token, at, 1),
+                    }
+                }
+                token
+            }
+        };
+        api::note_bytes(&mut log, &token);
+        api::read(&token, &mut log);
+        let lifetimes = [number(&mut rest), number(&mut rest)];
+        // Mostly about when it expires.
+        let lifetime = if kind % 2 == 0 { lifetimes[1] } else { lifetimes[0] };
+        let end = secs.saturating_mul(1_000_000_000).saturating_add(lifetime);
+        let now = match byte(&mut rest) {
+            0..=63 => number(&mut rest),
+            64..=127 => end,
+            128..=159 => end.saturating_add(1),
+            _ => end.saturating_sub(number(&mut rest)),
+        };
+        let clock = api::Clock { now, lifetimes };
+        api::check(&token, &spread(kind, kind as usize % 21), &ip(&mut rest), byte(&mut rest) as u16 % 4, byte(&mut rest) % 8, &clock, &mut log);
+        api::reset(&token, 16 + byte(&mut rest) as usize % 49, &mut log);
+    }
+    fold(&log)
+}
+
+/// Limits and settings are checked, and what they come to.
+pub fn setting_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    'settings: while !rest.is_empty() {
+        let limits = api::Limits {
+            max_streams: maybe(&mut rest),
+            receive_window: maybe(&mut rest),
+            stream_receive_window: maybe(&mut rest),
+            send_window: maybe(&mut rest),
+            ping_interval: maybe(&mut rest),
+        };
+        let idle = maybe(&mut rest);
+        let delay = number(&mut rest);
+        api::settings(&limits, idle, delay, (number(&mut rest) % 65536) as u16, &mut log);
+    }
+    fold(&log)
+}
+
+/// A bucket is spent and filled, at a rate that changes.
+pub fn rate_cases(bytes: &[u8]) -> u64 {
+    let mut log = Vec::new();
+    let mut rest = bytes;
+    let mut bucket = api::Bucket::new(number(&mut rest).max(1));
+    let mut now = number(&mut rest);
+    'steps: while !rest.is_empty() {
+        let kind = byte(&mut rest);
+        match kind {
+            0..=15 => bucket.set_rate(number(&mut rest).max(1)),
+            16..=31 => bucket.refill(number(&mut rest)),
+            32..=63 => bucket.charge(number(&mut rest)),
+            _ => {
+                now = now.saturating_add(if kind < 128 { number(&mut rest) } else { word(&mut rest) >> 34 });
+                let bytes = if kind % 2 == 0 { number(&mut rest) } else { bucket.burst() / (1 + kind as u64 % 8) };
+                bucket.send(now, bytes, &mut log);
+            }
+        }
+        bucket.note(number(&mut rest), &mut log);
+    }
+    fold(&log)
+}
+
+/// SipHash-2-4 of what follows a key of 16 bytes.
+pub fn siphash_cases(bytes: &[u8]) -> u64 {
+    let mut rest = bytes;
+    let key = (word(&mut rest).swap_bytes(), word(&mut rest).swap_bytes());
+    api::siphash(key, rest)
+}

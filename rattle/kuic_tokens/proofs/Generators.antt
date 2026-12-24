@@ -1,0 +1,186 @@
+-- The IDs that a generator makes, it accepts.
+from RattleGenerated.Prelude use ThisTarget
+mod Generators ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_tokens.crate.needs as needs
+from Prim.Native.Nat use bit_and, bit_or, suc, zero, ◌*◌, ◌/◌
+from Rattle.core.specs.Lemmas.Auto use with_lists
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same, drop_next
+from Rattle.kuic_fields.specs.Lemmas.Lists use splits
+from Rattle.kuic_tokens.specs.Generators use Legacy, Named, Tagged, accepts, owns, tag
+from Rattle.kuic_tokens.types use generator-Shard
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], drop, eqb, false, inl, inr, length, refl, take, true, ℕ, ◌%◌, ◌&&◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌^◌, ◌⊎◌
+from native.List use drop_left, drop_of_length-le, get_elem?, get_or, length-set, length-take_of_le, set, take_left
+from native.Nat use div-add-mod, div-le_self, mul-add-mod_self_left, two-pow-succ
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- Lists
+
+got : (list : List ℕ) (at value none : ℕ) → get_elem? list at ≡ Some value → get_or list at none ≡ value
+got [] at value none is = absurd (grind only (is))
+got (first ∷ rest) zero value none is = grind only (is)
+got (first ∷ rest) (suc at) value none is = got rest at value none is
+
+at_take : (list : List ℕ) (count at : ℕ) → at < count → get_elem? (take count list) at ≡ get_elem? list at
+at_take [] zero at below = refl
+at_take [] (suc count) at below = refl
+at_take (first ∷ rest) zero at below = absurd (omega below)
+at_take (first ∷ rest) (suc count) zero below = refl
+at_take (first ∷ rest) (suc count) (suc at) below = at_take rest count at (omega below)
+
+-- ---- The mark
+
+marks : ℕ → Bool
+marks zero = true
+marks (suc n) = eqb (bit_and (bit_or n 0x18) 0x18) 0x18 && marks n
+
+marked_below : (count n : ℕ) → marks count ≡ true → n < count → eqb (bit_and (bit_or n 0x18) 0x18) 0x18 ≡ true
+unfolding marks
+marked_below zero n all below = absurd (omega below)
+marked_below (suc count) n all below =
+    let cases : (n ≡ count) ⊎ (n < count) = omega below in
+    elim cases [
+      inl is ↦ rw (is) (grind only (all))
+      | inr less ↦ marked_below count n (grind only (all)) less
+    ]
+
+marked : (n : ℕ) → n < 256 → eqb (bit_and (bit_or n 0x18) 0x18) 0x18 ≡ true
+unfolding marks
+marked n below = marked_below 256 n refl below
+
+-- ---- The first byte
+
+named : (stride index count generations : ℕ) → 0 < generations → count % generations ≡ 0
+    → (stride * count + index) % (count / generations) ≡ index % (count / generations)
+named stride index count generations some evenly =
+    let whole : (count / generations) * generations ≡ count = grind only (div-add-mod count generations, evenly) in
+    let split : stride * count + index ≡ (count / generations) * (generations * stride) + index =
+      ap (λ n. stride * n + index) (sym whole) ∙ grind in
+    ap (λ n. n % (count / generations)) split ∙ mul-add-mod_self_left (count / generations) (generations * stride) index
+
+grows : (more : ℕ) → 512 ≤ 2 ^ (9 + more)
+grows zero = omega
+grows (suc more) =
+    let next : 2 ^ (9 + suc more) ≡ 2 ^ (9 + more) + 2 ^ (9 + more) = ap (λ n. 2 ^ n) (let it : 9 + suc more ≡ suc (9 + more) = omega in it) ∙ two-pow-succ (9 + more) in
+    omega (grows more, next)
+
+pub generator-impl-RandomConnectionIdGenerator-entropy_bits-overflow_sub-result {𝓁} : needs.generator-impl-RandomConnectionIdGenerator-entropy_bits-overflow_sub-result-goal {𝓁}
+generator-impl-RandomConnectionIdGenerator-entropy_bits-overflow_sub-result known =
+    let log = known.ilog2.result in
+    let most : 256 / known.in-Some.field-0.count ≤ 256 = div-le_self 256 known.in-Some.field-0.count in
+    let cases : (log ≤ 8) ⊎ (9 ≤ log) = omega in
+    elim cases [
+      inl fits ↦ fits
+      | inr over ↦
+        let split : 9 + (log - 9) ≡ log = omega over in
+        let power : 512 ≤ 2 ^ log = subst (λ n. 512 ≤ 2 ^ n) split (grows (log - 9)) in
+        absurd (omega (power, known.ilog2.ensures.value.1, most))
+    ]
+
+pub generator-impl-RandomConnectionIdGenerator-generate_cid-returns {𝓁} : needs.generator-impl-RandomConnectionIdGenerator-generate_cid-returns-goal {𝓁}
+generator-impl-RandomConnectionIdGenerator-generate_cid-returns known =
+    let self = known.args.self.now in
+    let bytes = known.after-match-shard.bytes in
+    let is : known.new.result ≡ take self.cid_len bytes = known.new.ensures.value ∙ known.index.ensures.value in
+    let sized : length known.new.result ≡ self.cid_len =
+      ap length is ∙ length-take_of_le self.cid_len bytes (omega (known.ranges.self-invariant.small, known.ranges-after-match-shard.bytes-length)) in
+    (sized, elim known.after-match-shard.branch [
+      inl way ↦
+        let shard = way.in-Some.field-0 in
+        let count = shard.count in
+        let named_ = subst (Named self.cid_len self.generations) way.in-Some.is known.ranges.self-invariant.named in
+        let (some, _, _, evenly, long) = named_ in
+        let first = way.stride.result * count + shard.index in
+        let mark = bit_or way.element-bytes-2.value 24 in
+        let length_ = known.ranges.random-length in
+        let at0 : get_elem? bytes 0 ≡ Some first =
+          ap (λ it. get_elem? it 0) way.bytes-is ∙ at_set_other (set known.args.random 0 first) 3 0 mark omega ∙ at_set_same known.args.random 0 first (omega length_) in
+        let at3 : get_elem? bytes 3 ≡ Some mark =
+          ap (λ it. get_elem? it 3) way.bytes-is
+            ∙ at_set_same (set known.args.random 0 first) 3 mark (omega (length_, length-set known.args.random 0 first)) in
+        let one = got known.new.result 0 first 0 (ap (λ it. get_elem? it 0) is ∙ at_take bytes self.cid_len 0 (omega long) ∙ at0) in
+        let four = got known.new.result 3 mark 0 (ap (λ it. get_elem? it 3) is ∙ at_take bytes self.cid_len 3 long ∙ at3) in
+        let place = named way.stride.result shard.index count self.generations some evenly in
+        let mark_ = marked way.element-bytes-2.value way.ranges-bytes.value in
+        rw (way.in-Some.is, one, four, sized) (grind only (place, mark_, long))
+      | inr way ↦ rw (way.in-None.is) refl
+    ])
+
+pub generator-impl-RandomConnectionIdGenerator-validate-returns {𝓁} : needs.generator-impl-RandomConnectionIdGenerator-validate-returns-goal {𝓁}
+generator-impl-RandomConnectionIdGenerator-validate-returns known =
+    let cid = known.args.cid.now in
+    let same = known.as_slice-bytes.ensures.value in
+    let long = known.len.ensures.value ∙ ap length same in
+    let period = known.period.is in
+    rw (known.in-Some.is) (elim known.after-if-len-gt3.branch [
+      inl way ↦
+        let one = got cid 0 way.element-bytes.value 0 (ap (λ it. get_elem? it 0) (sym same) ∙ way.element-bytes.is) in
+        let four = got cid 3 way.element-bytes-2.value 0 (ap (λ it. get_elem? it 3) (sym same) ∙ way.element-bytes-2.is) in
+        way.value-is ∙ rw (one, four) (grind only (long, period, way.if-len-gt3.is, way.if-bytes-index.is, way.if-bytes-eq24.is))
+      | inr way ↦ way.value-is ∙ elim way.not-then-len-gt3.branch [
+          inl short ↦ grind only (long, short.if-len-gt3.is)
+          | inr (inl other) ↦
+            let one = got cid 0 other.element-bytes.value 0 (ap (λ it. get_elem? it 0) (sym same) ∙ other.element-bytes.is) in
+            rw (one) (grind only (period, other.if-bytes-index.is))
+          | inr (inr bare) ↦
+            let four = got cid 3 bare.element-bytes-2.value 0 (ap (λ it. get_elem? it 3) (sym same) ∙ bare.element-bytes-2.is) in
+            rw (four) (grind only (bare.if-bytes-eq24.is))
+        ]
+    ])
+
+-- ---- Tags
+
+three : (list : List ℕ) (a b c : ℕ) → length list ≡ 3 → get_elem? list 0 ≡ Some a → get_elem? list 1 ≡ Some b → get_elem? list 2 ≡ Some c
+    → list ≡ [ a, b, c ]
+three list a b c sized at0 at1 at2 =
+    drop_next list 0 at0 ∙ ap (λ it. a ∷ it) (drop_next list 1 at1 ∙ ap (λ it. b ∷ it) (drop_next list 2 at2
+      ∙ ap (λ it. c ∷ it) (drop_of_length-le list {i = 3} (omega sized))))
+
+five : (list : List ℕ) (a b c d e : ℕ) → length list ≡ 5 → get_elem? list 0 ≡ Some a → get_elem? list 1 ≡ Some b → get_elem? list 2 ≡ Some c
+    → get_elem? list 3 ≡ Some d → get_elem? list 4 ≡ Some e → list ≡ [ a, b, c, d, e ]
+five list a b c d e sized at0 at1 at2 at3 at4 =
+    drop_next list 0 at0 ∙ ap (λ it. a ∷ it) (drop_next list 1 at1 ∙ ap (λ it. b ∷ it) (drop_next list 2 at2
+      ∙ ap (λ it. c ∷ it) (drop_next list 3 at3 ∙ ap (λ it. d ∷ it) (drop_next list 4 at4
+      ∙ ap (λ it. e ∷ it) (drop_of_length-le list {i = 5} (omega sized))))))
+
+pub generator-impl-HashedConnectionIdGenerator-generate_cid-returns {𝓁} : needs.generator-impl-HashedConnectionIdGenerator-generate_cid-returns-goal {𝓁}
+generator-impl-HashedConnectionIdGenerator-generate_cid-returns known =
+    let key = known.args.self.now.key in
+    let nonce = five known.args.nonce known.element-nonce.value known.element-nonce-2.value known.element-nonce-3.value known.element-nonce-4.value
+      known.element-nonce-5.value known.ranges.nonce-length known.element-nonce.is known.element-nonce-2.is known.element-nonce-3.is
+      known.element-nonce-4.is known.element-nonce-5.is in
+    let end = three known.tag-a.result known.element-value.value known.element-value-2.value known.element-value-3.value known.tag-a.range-length
+      known.element-value.is known.element-value-2.is known.element-value-3.is in
+    let whole : known.new.result ≡ known.args.nonce ++ known.tag-a.result =
+      known.new.ensures.value ∙ sym (ap (λ it. it ++ known.tag-a.result) nonce ∙ ap (λ it. known.element-nonce.value ∷ known.element-nonce-2.value
+        ∷ known.element-nonce-3.value ∷ known.element-nonce-4.value ∷ known.element-nonce-5.value ∷ it) end) in
+    let is = whole ∙ ap (λ it. known.args.nonce ++ it) known.tag-a.ensures.value in
+    let parts = splits 5 known.new.result known.args.nonce known.tag-a.result whole known.ranges.nonce-length in
+    (is, (ap length known.new.ensures.value, parts.1 ∙ known.tag-a.ensures.value ∙ ap (tag key.0 key.1) (sym parts.0)))
+
+pub generator-impl-HashedConnectionIdGenerator-validate-returns {𝓁} : needs.generator-impl-HashedConnectionIdGenerator-validate-returns-goal {𝓁}
+generator-impl-HashedConnectionIdGenerator-validate-returns known =
+    let cid = known.args.cid.now in
+    let key = known.args.self.now.key in
+    let same = known.as_slice-bytes.ensures.value in
+    let one = got cid 0 known.element-bytes.value 0 (ap (λ it. get_elem? it 0) (sym same) ∙ known.element-bytes.is) in
+    let two = got cid 1 known.element-bytes-2.value 0 (ap (λ it. get_elem? it 1) (sym same) ∙ known.element-bytes-2.is) in
+    let three_ = got cid 2 known.element-bytes-3.value 0 (ap (λ it. get_elem? it 2) (sym same) ∙ known.element-bytes-3.is) in
+    let sized : length cid ≡ 8 = ap length (sym same) ∙ sym known.len.ensures.value ∙ known.if-len.is in
+    let end : known.index.result.now ≡ drop 3 cid = known.index.ensures.value ∙ ap (drop 3) same in
+    let front : known.split_at-nonce.result.0.now ≡ take 5 cid = known.split_at-nonce.ensures.front ∙ ap (take 5) same in
+    let back : known.split_at-nonce.result.1.now ≡ drop 5 cid = known.split_at-nonce.ensures.rest ∙ ap (drop 5) same in
+    let own : known.tag.result ≡ tag key.0 key.1 (take 5 cid) = known.tag.ensures.value ∙ ap (tag key.0 key.1) front in
+    let other : drop 5 cid ≢ tag key.0 key.1 (take 5 cid) =
+      λ is.
+        let equal : known.split_at-nonce.result.1.now ≡ known.tag.result = back ∙ is ∙ sym own in
+        grind (with_lists, equal, known.eq.ensures.value, known.if-eq.is) in
+    let there : known.eq-2.result ≡ true → known.index.result.now ≡ known.legacy_tag.result = λ yes_. grind (with_lists, yes_, known.eq-2.ensures.value) in
+    let back_ : known.index.result.now ≡ known.legacy_tag.result → known.eq-2.result ≡ true = λ is. grind (with_lists, is, known.eq-2.ensures.value) in
+    rw (known.in-Some.is, one, two, three_)
+      ( λ yes_. inr (sized, sym end ∙ there yes_ ∙ known.legacy_tag.ensures.value)
+      , λ either_. elim either_ [
+          inl tagged ↦ absurd (other tagged.1)
+          | inr legacy ↦ back_ (end ∙ legacy.1 ∙ sym known.legacy_tag.ensures.value)
+        ] )

@@ -10,7 +10,7 @@ if (($#)); then
 	program=$(realpath "$1")
 else
 	mapfile -t crates < <(rattle/native_relay/crates.sh)
-	rattle/prove.sh --o3 "${crates[@]}"
+	rattle/snek.sh prove --o3 "${crates[@]}"
 	program=$PWD/.tmp/proofs/native_relay
 fi
 tests=()

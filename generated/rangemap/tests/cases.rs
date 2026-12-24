@@ -1,4 +1,4 @@
-//! Compares the translation with the answers of Rattle's interpreter, which `rattle/mir.sh` wrote, and with Rust's
+//! Compares the translation with the answers of Rattle's interpreter, which `just mir` wrote, and with Rust's
 //! `rangemap`.
 
 #[path = "upstream/mod.rs"]

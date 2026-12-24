@@ -1,0 +1,201 @@
+error: list the missing equation with its arguments, or rewrite by `rw` or `simp`
+  --> /crates/h264_transform/proofs/Quant.antt:74:36
+   |
+74 |       known.select.ensures.value ∙ cc (known.abs.ensures.value, known.cast-magnitudes.ensures.value,
+   |                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      `cc`: the equations do not join `select_lanes (Simd.bools known.simd_lt.result) known.cast-levels.result known.neg.result`
+      to `lanes known.args.shift known.args.third known.args.coefficients known.args.weights`, by congruence, computation and the laws of constructors; 30 equation(s) were taken: `known.abs.ensures.value`
+      `known.cast-magnitudes.ensures.value`, `known.mul.ensures.value`, `known.splat.ensures.value`, `known.add.ensures.value`, `known.splat-2.ensures.value`, `known.shr.ensures.value`, `known.cast-levels.ensures.value`, `known.splat-3.ensures.value`, `known.simd_lt.ensures.value`, `known.neg.ensures.value`, `known.ranges.coefficients-length`, `known.ranges.weights-length`, `known.abs.range-length`,
+        `known.cast-magnitudes.range-length`, `known.mul.range-length`, `known.splat.range-length`, `known.add.range-length`, `known.splat-2.range-length`, `known.shr.range-length`, `known.cast-levels.range-length`, `known.splat-3.range-length`, `known.neg.range-length`, `known.select.range-length`, and 6 more. `cc` uses each equation as it stands. It looks for what a listed entry leaves open, and
+        for no other instance of a lemma (`rw` and `simp` do). After an equation has been used it computes again only where a part has been joined to a constructor's application, a numeral, a record value or, if it is applied, a λ. Where two applications of constructors have been joined it takes the constructor for injective, or the two for apart
+
+error: computed as far as they go, the two types differ only where one has `get_or (known.add-sums.result ++ known.sub-differences.result) 13 (pos 0) ∷ get_or (known.add-sums.result ++ known.sub-differences.result) 15 (pos 0) ∷ []`
+   --> /crates/h264_transform/proofs/Satd.antt:165:115
+    |
+165 |       known.left.is known.right.is known.add-sums.ensures.value known.sub-differences.ensures.value known.even.is known.odd.is
+    |                                                                                                                   ^^^^^^^^^^^^
+      (expected) and the other has `get_or (known.add-sums.result ++ known.sub-differences.result) 15 (pos 0) ∷ get_or (known.add-sums.result ++ known.sub-differences.result) 13 (pos 0) ∷ []` (found)
+      expected type `known.odd.result ≡ Exact.shuffled (1 ∷ 3 ∷ 5 ∷ 7 ∷ 9 ∷ 11 ∷ 13 ∷ 15 ∷ []) known.add-sums.result known.sub-differences.result`
+      but this has type `Equal {𝓁} (simd-Simd-Value ℤ) known.odd.result (on_lanes {𝓁} 8 (lanes_shuffle 8 (cons {𝓁, 0} 1 (cons {𝓁, 0} 3 (cons {𝓁, 0} 5 (cons {𝓁, 0} 7 (cons {𝓁, 0} 9 (cons {𝓁, 0} 11 (cons {𝓁, 0} 15 (cons {𝓁, 0} 13 (empty_list {𝓁, 0} {A = ℕ}))))))))) (int i16)) (known.add-sums.result, (known.sub-differences.result, record {}))).result`
+      (to paste this, add: from Rattle.core.crate.declarations use simd-Simd-Value; from RattleLanguage.Syntax use i16, int; from RattleTyping.Proofs.Citations use Equal, cons, empty_list; from RattleTyping.Rules.Vectors.Lanes use lanes_shuffle, on_lanes)
+
+error: computed as far as they go, the two types differ only where one has `get_or (known.add-sums.result ++ known.sub-differences.result) 13 (pos 0) ∷ get_or (known.add-sums.result ++ known.sub-differences.result) 15 (pos 0) ∷ []`
+   --> /crates/h264_transform/proofs/Satd.antt:174:115
+    |
+174 |       known.left.is known.right.is known.add-sums.ensures.value known.sub-differences.ensures.value known.even.is known.odd.is
+    |                                                                                                                   ^^^^^^^^^^^^
+      (expected) and the other has `get_or (known.add-sums.result ++ known.sub-differences.result) 15 (pos 0) ∷ get_or (known.add-sums.result ++ known.sub-differences.result) 13 (pos 0) ∷ []` (found)
+      expected type `known.odd.result ≡ Exact.shuffled (1 ∷ 3 ∷ 5 ∷ 7 ∷ 9 ∷ 11 ∷ 13 ∷ 15 ∷ []) known.add-sums.result known.sub-differences.result`
+      but this has type `Equal {𝓁} (simd-Simd-Value ℤ) known.odd.result (on_lanes {𝓁} 8 (lanes_shuffle 8 (cons {𝓁, 0} 1 (cons {𝓁, 0} 3 (cons {𝓁, 0} 5 (cons {𝓁, 0} 7 (cons {𝓁, 0} 9 (cons {𝓁, 0} 11 (cons {𝓁, 0} 15 (cons {𝓁, 0} 13 (empty_list {𝓁, 0} {A = ℕ}))))))))) (int i16)) (known.add-sums.result, (known.sub-differences.result, record {}))).result`
+      (to paste this, add: from Rattle.core.crate.declarations use simd-Simd-Value; from RattleLanguage.Syntax use i16, int; from RattleTyping.Proofs.Citations use Equal, cons, empty_list; from RattleTyping.Rules.Vectors.Lanes use lanes_shuffle, on_lanes)
+
+error: computed as far as they go, the two types differ only where one has `Simd.get_or (known.add-sums.result ++ known.sub-differences.result) 8 (pos 0) ∷ Simd.get_or (known.add-sums.result ++ known.sub-differences.result) 9 (pos 0) ∷ Simd.get_or (known.add-sums.result ++ known.sub-differences.result) 10 (pos 0) ∷ Simd.get_or (known.add-sums.result ++ known.sub-differences.result) 11 (pos 0) ∷ []`
+  --> /crates/h264_transform/proofs/Vectors.antt:43:7
+   |
+43 |       known.even.is known.odd.is known.add.ensures.value known.sub.ensures.value).0
+   |       ^^^^^^^^^^^^^
+      (expected) and the other has `Simd.get_or (known.add-sums.result ++ known.sub-differences.result) 9 (pos 0) ∷ Simd.get_or (known…[172 bytes]…ms.result ++ known.sub-differences.result) 11 (pos 0) ∷ []`
+      (found)
+      expected type `known.even.result ≡ Exact.shuffled (0 ∷ 1 ∷ 2 ∷ 3 ∷ 8 ∷ 9 ∷ 10 ∷ 11 ∷ []) known.add-sums.result known.sub-differences.result`
+      but this has type `Equal {𝓁} (simd-Simd-Value ℤ) known.even.result (on_lanes {𝓁} 8 (lanes_shuffle 8 (cons {𝓁, 0} 0 (cons {𝓁, 0} 1 (cons {𝓁, 0} 2 (cons {𝓁, 0} 3 (cons {𝓁, 0} 9 (cons {𝓁, 0} 8 (cons {𝓁, 0} 10 (cons {𝓁, 0} 11 (empty_list {𝓁, 0} {A = ℕ}))))))))) (int i16)) (known.add-sums.result, (known.sub-differences.result, record {}))).result`
+      (to paste this, add: from Rattle.core.crate.declarations use simd-Simd-Value; from RattleLanguage.Syntax use i16, int; from RattleTyping.Proofs.Citations use Equal, cons, empty_list; from RattleTyping.Rules.Vectors.Lanes use lanes_shuffle, on_lanes)
+
+error: computed as far as they go, the two types differ only where one has `Simd.get_or (known.add-sums.result ++ known.sub-differences.result) 8 (pos 0) ∷ Simd.get_or (known.add-sums.result ++ known.sub-differences.result) 9 (pos 0) ∷ Simd.get_or (known.add-sums.result ++ known.sub-differences.result) 10 (pos 0) ∷ Simd.get_or (known.add-sums.result ++ known.sub-differences.result) 11 (pos 0) ∷ []`
+  --> /crates/h264_transform/proofs/Vectors.antt:50:7
+   |
+50 |       known.even.is known.odd.is known.add.ensures.value known.sub.ensures.value).1
+   |       ^^^^^^^^^^^^^
+      (expected) and the other has `Simd.get_or (known.add-sums.result ++ known.sub-differences.result) 9 (pos 0) ∷ Simd.get_or (known…[172 bytes]…ms.result ++ known.sub-differences.result) 11 (pos 0) ∷ []`
+      (found)
+      expected type `known.even.result ≡ Exact.shuffled (0 ∷ 1 ∷ 2 ∷ 3 ∷ 8 ∷ 9 ∷ 10 ∷ 11 ∷ []) known.add-sums.result known.sub-differences.result`
+      but this has type `Equal {𝓁} (simd-Simd-Value ℤ) known.even.result (on_lanes {𝓁} 8 (lanes_shuffle 8 (cons {𝓁, 0} 0 (cons {𝓁, 0} 1 (cons {𝓁, 0} 2 (cons {𝓁, 0} 3 (cons {𝓁, 0} 9 (cons {𝓁, 0} 8 (cons {𝓁, 0} 10 (cons {𝓁, 0} 11 (empty_list {𝓁, 0} {A = ℕ}))))))))) (int i16)) (known.add-sums.result, (known.sub-differences.result, record {}))).result`
+      (to paste this, add: from Rattle.core.crate.declarations use simd-Simd-Value; from RattleLanguage.Syntax use i16, int; from RattleTyping.Proofs.Citations use Equal, cons, empty_list; from RattleTyping.Rules.Vectors.Lanes use lanes_shuffle, on_lanes)
+
+error: as printed, the two types differ only where one has `Exact.twice` (expected), right after `known.mul.result ≡ zip_with (Simd.i16).mul known.outer.result`
+  --> /crates/h264_transform/proofs/Vectors.antt:89:8
+   |
+89 |       (known.mul.ensures.value ∙ ap (zip_with Simd.i16.mul known.outer.result) known.from_array-twice.ensures.value)
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      and the other has `(cons {𝓁, 0} (pos 2) (cons {𝓁, 0} (pos 2) (cons {𝓁, 0} (pos 2) (cons {𝓁, 0} (pos 2) (con…[72 bytes]…s {𝓁, 0} (pos 1) (empty_list {𝓁, 0} {A = ℤ})))))))))`
+      (found)
+      computed as far as they go, the two types differ only where one has `pos 1 ∷ pos 1 ∷ pos 1 ∷ pos 1 ∷ pos 2 ∷ pos 2 ∷ pos 2 ∷ pos 2 ∷ []`
+      (expected) and the other has `pos 2 ∷ pos 2 ∷ pos 2 ∷ pos 2 ∷ pos 1 ∷ pos 1 ∷ pos 1 ∷ pos 1 ∷ []` (found)
+      `zip_with` does not unfold here: if the body needs it, name it on an `unfolding` line under this declaration's signature (in a `mutual` block: first inside the block; a definition unfolds by itself only if it is marked `abbrev` and unfolds nothing itself; a line can name it in its own module and those below it, and everywhere if it is marked `unfoldable`)
+      expected type `known.mul.result ≡ zip_with (Simd.i16).mul known.outer.result Exact.twice`
+      but this has type `known.mul.result ≡ zip_with (Simd.i16).mul known.outer.result (cons {𝓁, 0} (pos 2) (cons {𝓁, 0} (pos 2) (cons {𝓁, 0} (pos 2) (cons {𝓁, 0} (pos 2) (cons {𝓁, 0} (pos 1) (cons {𝓁, 0} (pos 1) (cons {𝓁, 0} (pos 1) (cons {𝓁, 0} (pos 1) (empty_list {𝓁, 0} {A = ℤ})))))))))`
+      compared part by part, the two types first differ where one has `1` (expected) and the other has `2` (found)
+      (to paste this, add: from RattleTyping.Proofs.Citations use cons, empty_list)
+
+error: as printed, the two types differ only where one has `(on_lanes {𝓁} 8 (lanes_shuffle 4 (cons {𝓁, 0} 0 (cons {𝓁, 0} 1 (cons {𝓁, 0} 2 (cons {…[136 bytes]…known.cast.result, (known.cast-2.result, record {}))).result`
+   --> /crates/h264_transform/proofs/Vectors.antt:104:5
+    |
+104 |     Exact.whole known.cast.result known.cast-2.result (grind only (known.cast.range-length, known.cast-2.range-length))
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      (expected), at the start, and the other has `Exact.shuffled (0 ∷ 1 ∷ 2 ∷ 3 ∷ 4 ∷ 5 ∷ 6 ∷ 7 ∷ []) known.cast.result known.cast-2.result` (found)
+      computed as far as they go, the two types differ only where one has `Simd.get_or (known.cast.result ++ known.cast-2.result) 7 (pos 0) ∷ Simd.get_or (known.cast.result ++ known.cast-2.result) 6 (pos 0) ∷ []`
+      (expected) and the other has `Simd.get_or (known.cast.result ++ known.cast-2.result) 6 (pos 0) ∷ Simd.get_or (known.cast.result ++ known.cast-2.result) 7 (pos 0) ∷ []` (found)
+      expected type `(on_lanes {𝓁} 8 (lanes_shuffle 4 (cons {𝓁, 0} 0 (cons {𝓁, 0} 1 (cons {𝓁, 0} 2 (cons {𝓁, 0} 3 (cons {𝓁, 0} 4 (cons {𝓁, 0} 5 (cons {𝓁, 0} 7 (cons {𝓁, 0} 6 (empty_list {𝓁, 0} {A = ℕ}))))))))) (int i16)) (known.cast.result, (known.cast-2.result, record {}))).result ≡ known.cast.result ++ known.cast-2.result`
+      but this has type `Exact.shuffled (0 ∷ 1 ∷ 2 ∷ 3 ∷ 4 ∷ 5 ∷ 6 ∷ 7 ∷ []) known.cast.result known.cast-2.result ≡ known.cast.result ++ known.cast-2.result`
+      `known.cast.result ++ known.cast-2.result` computes no further: `◌++◌` matches on `known.cast.result`
+      (to paste this, add: from RattleLanguage.Syntax use i16, int; from RattleTyping.Proofs.Citations use cons, empty_list; from RattleTyping.Rules.Vectors.Lanes use lanes_shuffle, on_lanes)
+
+error: expected type `get_elem? known.args.rows.pred 2 ≡ some (?0 this_target known)`, but this has type `IsItem {𝓁} (ListOf ℕ) known.args.rows.pred 3 known.element-pred-3.value`
+   --> /crates/h264_transform/proofs/Vectors.antt:144:53
+    |
+144 |       known.element-pred.is known.element-pred-2.is known.element-pred-3.is known.element-pred-4.is in
+    |                                                     ^^^^^^^^^^^^^^^^^^^^^^^
+      here `?0` is the implicit argument {c} of `rows-are` (introduced at 143:33)
+      computed as far as it goes, the found one is `Path (Option (List ℕ)) (get_elem? known.args.rows.pred 3) (some known.element-pred-3.value)`
+      (to paste this, add: from RattleGenerated.Logic.Types.Values use ListOf; from RattleTyping.Rules.Elements use IsItem; from std.Option use Option)
+
+error: expected type `get_elem? known.args.rows.pred 2 ≡ some (?0 this_target known)`, but this has type `IsItem {𝓁} (ListOf ℕ) known.args.rows.pred 3 known.element-pred-3.value`
+   --> /crates/h264_transform/proofs/Vectors.antt:156:53
+    |
+156 |       known.element-pred.is known.element-pred-2.is known.element-pred-3.is known.element-pred-4.is in
+    |                                                     ^^^^^^^^^^^^^^^^^^^^^^^
+      here `?0` is the implicit argument {c} of `rows-are` (introduced at 155:33)
+      computed as far as it goes, the found one is `Path (Option (List ℕ)) (get_elem? known.args.rows.pred 3) (some known.element-pred-3.value)`
+      (to paste this, add: from RattleGenerated.Logic.Types.Values use ListOf; from RattleTyping.Rules.Elements use IsItem; from std.Option use Option)
+
+error: record `Rattle.h264_transform.crate.needs.vectors-forward-known-10` has no field `core_transform` (did you mean `core_transform-a`?)
+   --> /crates/h264_transform/proofs/Vectors.antt:184:13
+    |
+184 |       (known.core_transform.result.0 ++ known.core_transform.result.1)
+    |             ^^^^^^^^^^^^^^^
+      the fields that can be named here are `core_transform-a`, `core_transform-columns`, `before`, `element-b-5`, `ranges-b-5`, `element-b-6`, `ranges-b-6`, `element-b-7`, `ranges-b-7`, `element-b-8`, `ranges-b-8`, `element-b-2`, `ranges-b-2`, `element-b-3`, `ranges-b-3`, `element-b-4`, `ranges-b-4`, `element-a-6`, `ranges-a-6`, `element-a-7`, `ranges-a-7`, `element-a-8`, `ranges-a-8`, `element-b`,
+        `ranges-b`, `element-a-3`, `ranges-a-3`, `element-a-4`, `ranges-a-4`, `element-a-5`, `ranges-a-5`, `at-to_array-2-ends`, `to_array-2`, `element-a`, `ranges-a`, `element-a-2`, `ranges-a-2`, `at-to_array-ends`, `to_array`, `at-core_transform-a-requires`, and 9 more
+
+error: record `Rattle.h264_transform.crate.needs.vectors-forward-known-10` has no field `core_transform` (did you mean `core_transform-a`?)
+   --> /crates/h264_transform/proofs/Vectors.antt:200:13
+    |
+200 |       (known.core_transform.result.0 ++ known.core_transform.result.1)
+    |             ^^^^^^^^^^^^^^^
+      the fields that can be named here are `core_transform-a`, `core_transform-columns`, `before`, `element-b-5`, `ranges-b-5`, `element-b-6`, `ranges-b-6`, `element-b-7`, `ranges-b-7`, `element-b-8`, `ranges-b-8`, `element-b-2`, `ranges-b-2`, `element-b-3`, `ranges-b-3`, `element-b-4`, `ranges-b-4`, `element-a-6`, `ranges-a-6`, `element-a-7`, `ranges-a-7`, `element-a-8`, `ranges-a-8`, `element-b`,
+        `ranges-b`, `element-a-3`, `ranges-a-3`, `element-a-4`, `ranges-a-4`, `element-a-5`, `ranges-a-5`, `at-to_array-2-ends`, `to_array-2`, `element-a`, `ranges-a`, `element-a-2`, `ranges-a-2`, `at-to_array-ends`, `to_array`, `at-core_transform-a-requires`, and 9 more
+
+error: computed as far as they go, the two types differ only where one has `get_or (known.quantized-a.result ++ known.quantized-b.result) 8 (pos 0) ∷ get_or (known.quantized-a.result ++ known.quantized-b.result) 5 (pos 0) ∷ get_or (known.quantized-a.result ++ known.quantized-b.result) 2 (pos 0) ∷ get_or (known.quantized-a.result ++ known.quantized-b.result) 3 (pos 0) ∷ get_or (known.quantized-a.result ++ known.quantized-b.result) 6 (pos 0) ∷ []`
+   --> /crates/h264_transform/proofs/Scan.antt:208:39
+    |
+208 |       | inr way ↦ keeps raster qp a b way.value-field-0-is way.value-field-1-is ∙ ap (scan raster qp) (sym way.if-skip_dc.is)
+    |                                       ^^^^^^^^^^^^^^^^^^^^
+      (expected) and the other has `get_or (known.quantized-a.result ++ known.quantized-b.result) 2 (pos 0) ∷ get_or (known.quantized-…[222 bytes]…tized-a.result ++ known.quantized-b.result) 6 (pos 0) ∷ []`
+      (found)
+      expected type `known.if-skip_dc.value-field-0 ≡ Exact.shuffled (0 ∷ 1 ∷ 4 ∷ 8 ∷ 5 ∷ 2 ∷ 3 ∷ 6 ∷ []) known.quantized-a.result known.quantized-b.result`
+      but this has type `Equal {𝓁} (simd-Simd-Value ℤ) known.if-skip_dc.value-field-0 (on_lanes {𝓁} 8 (lanes_shuffle 8 (cons {𝓁, 0} 0 (cons {𝓁, 0} 1 (cons {𝓁, 0} 4 (cons {𝓁, 0} 2 (cons {𝓁, 0} 5 (cons {𝓁, 0} 8 (cons {𝓁, 0} 3 (cons {𝓁, 0} 6 (empty_list {𝓁, 0} {A = ℕ}))))))))) (int i16)) (known.quantized-a.result, (known.quantized-b.result, record {}))).result`
+      (to paste this, add: from Rattle.core.crate.declarations use simd-Simd-Value; from RattleLanguage.Syntax use i16, int; from RattleTyping.Proofs.Citations use Equal, cons, empty_list; from RattleTyping.Rules.Vectors.Lanes use lanes_shuffle, on_lanes)
+
+error: expected type `known.scan.i < 16`, but this has type `known.scan.i < 15` — `omega` may prove what is wanted; `omega h` also reads a term `h`
+   --> /crates/h264_transform/proofs/Steps.antt:128:88
+    |
+128 |         (filled-more raster known.args.qp.value known.first.result i levels v long low known.scan-test.is v-is filled))
+    |                                                                                        ^^^^^^^^^^^^^^^^^^
+
+error: `omega`: the goal does not follow from what it read. All of that holds, and the goal fails, at `known.scan.i` = 15, `address_space known.target` = 16, `2 ^ usize_bits` = 16, `known.first.result` = 0, `cond {A = ℕ} known.args.skip_dc 1 0` = 0, `known.scan.count` = 0, `nonzero known.scan.levels` = 0. It read 24 hypotheses about numbers, 21 of them from the fields of hypotheses that are records. 11 of them have no atom in common with the goal, directly or through others, and are not absurd by themselves. It passed over 3 in reach that it does not read. A fact that it needs may stand in no hypothesis: hand it over in the list, `omega h`
+   --> /crates/h264_transform/proofs/Steps.antt:133:35
+    |
+133 |     let end : known.scan.i ≡ 16 = omega (high, known.scan-test.is) in
+    |                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      `grind` with the same list may prove it: it also splits on the premise of a hypothesis, opens more records and compares products by their factors; `omega` takes `(RattleTyping.Scalars.converted RattleTyping.Scalars.exactly RattleTyping.Scalars.booleans (RattleTyping.Scalars.sort_of…` for an unknown number, and does not try each value of `known.args.skip_dc`: call `grind` with the same list,
+        which does
+      long terms are shown computed here, as a hole's goal is
+      these don't unfold here, and an `unfolding` line may name them: `RattleSpecs.ThisTarget.usize_bits`
+      (to paste this, add: from Prim.Native.Nat use ◌^◌; from RattleGenerated.Prelude use usize_bits; from RattleLanguage.Target use address_space)
+
+error: `blocks-block` has goals that its tactic doesn't prove
+  --> /crates/h264_transform/src/blocks.rt:24:1
+   |
+24 | fn block(samples: &[u8], stride: usize) -> Option<[[u8; 4]; 4]>
+   | ^
+      this-call : ThisCall
+      args : { samples : slice-RefSlice-Value ℕ; stride : ℕ; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      ranges : { samples-length : (2 * (length args.samples.now)) < (address_space target); samples-items : EachItem ℕ (λ item. item < (2 ^ 8)) args.samples.now; stride : args.stride < (address_space target); }
+      len : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = args.samples, result = len.result; }; range : len.result < (address_space target); }
+      after-if-len-lt4-2 : { branch :
+      | inl way
+        if-len-lt4 : { is : len.result < 4; }
+      | inr way
+        if-len-lt4 : { is : 4 ≤ len.result; }
+        len-else-len-lt4 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = args.samples, result = len-else-len-lt4.result; }; range : len-else-len-lt4.result < (address_space target); }
+        if-stride-len : { is : (len-else-len-lt4.result / 3) < args.stride; }
+      }
+      -- no longer known: after-if-len-lt4-2
+      if-len-lt4 : { is : 4 ≤ len.result; }
+      len-else-len-lt4 : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = args.samples, result = len-else-len-lt4.result; }; range : len-else-len-lt4.result < (address_space target); }
+      if-stride-len : { is : args.stride ≤ (len-else-len-lt4.result / 3); }
+      copy_chunk_at : { result : List ℕ; ensures : { value : ⟦result ≡ take N (drop start slice.now)⟧ where slice = args.samples, start = 0, result = copy_chunk_at.result; }; range-length : length copy_chunk_at.result ≡ 4; range-items : EachItem ℕ (λ item. item < (2 ^ 8)) copy_chunk_at.result; }
+    goal copy_chunk_at-2-requires, line 38 : ⟦start + N ≤ length slice.now⟧ where slice = args.samples, start = args.stride
+      copy_chunk_at-2 : { result : List ℕ; ensures : { value : ⟦result ≡ take N (drop start slice.now)⟧ where slice = args.samples, start = args.stride, result = copy_chunk_at-2.result; }; range-length; range-items; }
+    goal copy_chunk_at-3-requires, line 39 : ⟦start + N ≤ length slice.now⟧ where slice = args.samples, start = 2 * args.stride
+      copy_chunk_at-3 : { result : List ℕ; ensures : { value : ⟦result ≡ take N (drop start slice.now)⟧ where slice = args.samples, start = 2 * args.stride, result = copy_chunk_at-3.result; }; range-length; range-items; }
+    goal copy_chunk_at-4-requires, line 40 : ⟦start + N ≤ length slice.now⟧ where slice = args.samples, start = 3 * args.stride
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.h264_transform.crate.needs use blocks-block-copy_chunk_at-2-requires-goal
+      pub blocks-block-copy_chunk_at-2-requires {𝓁} : blocks-block-copy_chunk_at-2-requires-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      blocks-block-copy_chunk_at-2-requires known = grind_qf
+
+error: `vectors-transposed` has goals that its tactic doesn't prove
+  --> /crates/h264_transform/src/vectors.rt:83:1
+   |
+83 | fn transposed(rows: Pair) -> Pair
+   | ^
+      this-call : ThisCall
+      args : { rows : TupleOf (cons (simd-Simd-Value ℤ) (cons (simd-Simd-Value ℤ) nil)); }
+      requires : ⟦(length rows.0 ≡ 8) × (length rows.1 ≡ 8)⟧ where rows = args.rows
+      ranges : { rows-field-0-length : length args.rows.0 ≡ 8; rows-field-0-lanes : LanesInRange (int_sort i16) 8 args.rows.0; rows-field-1-length : length args.rows.1 ≡ 8; rows-field-1-lanes : LanesInRange (int_sort i16) 8 args.rows.1; }
+    goal returns-clause-is, line 91 : ⟦result.0 ++ result.1 ≡ specs.transposed (rows.0 ++ rows.1)⟧ where rows = args.rows, result = ((on_lanes 8 (lanes_shuffle 8 (0 ∷ (4 ∷ (8 ∷ (12 ∷ (1 ∷ (5 ∷ (13 ∷ (9 ∷ [])))))))) (ty_int i16)) (args.rows.0, (args.rows.1, { }))).result, (on_lanes 8 (lanes_shuffle 8 (2 ∷ (6 ∷ (10 ∷ (14 ∷ (3 ∷ (7 ∷ (11 ∷ (15 ∷ [])))))))) (ty_int i16)) (args.rows.0, (args.rows.1, { }))).result)
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.h264_transform.crate.needs use vectors-transposed-returns-clause-is-goal
+      pub vectors-transposed-returns-clause-is {𝓁} : vectors-transposed-returns-clause-is-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      vectors-transposed-returns-clause-is known = grind_qf
+
+found 16 errors

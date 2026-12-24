@@ -10,6 +10,7 @@ members = [
   "parity",
   "python",
   "slab",
+  "snek",
   "stand-ins",
   "track",
   "wait",
@@ -33,7 +34,15 @@ getrandom = "0.4"
 kio = "0.7.3"
 mir2rs = { path = "mir2rs" }
 serde = { version = "1", features = ["derive"] }
+siphasher = "1"
 spike = { path = "generated/spike" }
 stand-ins = { path = "stand-ins" }
 tempfile = "3"
 toml = "1"
+
+# `snek` hashes and unpacks hundreds of megabytes on each run, which takes minutes without optimizations.
+[profile.dev.package.sha2]
+opt-level = 3
+
+[profile.dev.package.zstd-sys]
+opt-level = 3

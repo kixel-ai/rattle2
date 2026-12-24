@@ -1,0 +1,19 @@
+error: `omega`: the goal does not follow from what it read. All of that holds, and the goal fails, at `at known.borrow-give.new known.args.new.class` = 18446744073709551616, `hit known.args.new.class known.args.new.class known.args.new.bytes`
+   --> /crates/track_parts/proofs/Ledgers.antt:237:7
+    |
+237 |       omega (few, known.if-bytes-max.is, known.ranges.self-invariant.within, known.give.ensures.value.1 new.tab,
+    |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      = 18446744073709551616, and 0 for every other atom. It read 81 hypotheses about numbers, 62 of them from the fields of hypotheses that are records. 53 of them have no atom in common with the goal, directly or through others, and are not absurd by themselves. It passed over 5 in reach that it does not read. Of what it read, 11 fact(s) are what lemmas of the list, or hypotheses that are
+        functions, say of its atoms. A fact that it needs may stand in no hypothesis: hand it over in the list, `omega h`
+      `grind` with the same list may prove it: it also splits on the premise of a hypothesis, opens more records and compares products by their factors; `omega` takes `hit known.args.new.class known.args.new.tab known.args.new.bytes` for an unknown number, and does not try each value of
+        `elim (Prim.Native.Nat.compare known.args.new.class known.args.new.tab) as (λ x. Bool) [ Prim.Native.Nat.lt ↦ false | …`: call `grind` with the same list, which does
+
+error: computed as far as they go, the two types differ only where one has `known.args.new.tab` (expected) and the other has `known.args.new.class` (found)
+   --> /crates/track_parts/proofs/Ledgers.antt:353:94
+    |
+353 |         known.take-2.ensures.value.1 known.take-3.ensures.value.1 known.give.ensures.value.1 known.give-2.ensures.value.1
+    |                                                                                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      expected type `More known.borrow-give.new known.borrow-give-2.new known.args.new.tab known.args.new.bytes`
+      but this has type `(i : ℕ) → Rattle.track_parts.specs.at known.borrow-give-2.new i ≡ Rattle.track_parts.specs.at known.borrow-give.new i + hit known.args.new.class i known.args.new.bytes`
+
+found 2 errors

@@ -26,6 +26,7 @@ slab-saturating | saturating | slab | interpreter | debug | left == right
 slab-precondition | subtraction | slab | interpreter | debug | unsafe precondition
 slab-bounds | bounds | slab | interpreter | debug | unsafe precondition
 slab-leak | leak | slab | interpreter | asan | LeakSanitizer
+slab-zeros | dirty-zeros | slab | zeros | debug | left == right
 worker-saturating | saturating | worker | interpreter | debug | left == right
 comb-float | float | comb | interpreter | debug | left == right
 comb-precondition | subtraction | comb | interpreter | debug | unsafe precondition

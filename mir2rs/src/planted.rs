@@ -5,7 +5,7 @@ pub use rattle_ir::planted::{VARIABLE, picked};
 
 /// Mistakes in the runtime: the file, what is there once, and what takes its place.
 #[cfg(feature = "planted")]
-const RUNTIME: [(&str, &str, &str, &str); 6] = [
+const RUNTIME: [(&str, &str, &str, &str); 7] = [
     (
         "subtraction",
         "rt.rs",
@@ -17,6 +17,12 @@ const RUNTIME: [(&str, &str, &str, &str); 6] = [
         "rt.rs",
         "std::alloc::dealloc(block, layout)",
         "let _ = (block, layout);",
+    ),
+    (
+        "dirty-zeros",
+        "rt.rs",
+        "std::alloc::alloc_zeroed(layout)",
+        "std::alloc::alloc(layout)",
     ),
     (
         "vec-twice",

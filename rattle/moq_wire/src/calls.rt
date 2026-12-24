@@ -14,7 +14,7 @@ use crate::messages::{
 };
 use crate::path::{check_path, join_paths, relative_path, resolve_path, strip_prefix};
 use crate::{
-    Decoded, Trace, adverts, announces, clock, codes, ietf, ledger, lite, objects, options, paths, ranges, requests, sessions, times,
+    Decoded, Trace, adverts, announces, clock, codes, ietf, ledger, ledger_flow, lite, objects, options, paths, ranges, requests, sessions, times,
 };
 use kixel_net::path::Error;
 use moq_coding::Order;
@@ -759,5 +759,7 @@ fn whole(log: &mut Log<Here>) {
         traced(log, it);
     }
     call!(log, announces(0, &[]));
+    call!(log, ledger_flow(0, 20));
+    call!(log, ledger_flow(100, 250));
     trace!(log: clock ledger paths times codes objects options ranges requests adverts sessions);
 }

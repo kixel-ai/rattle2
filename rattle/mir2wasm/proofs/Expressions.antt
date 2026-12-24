@@ -9,7 +9,7 @@ from Rattle.mir2wasm.crate.proofs.Values use
 from Rattle.mir2wasm.specs.Lower use
     cast_code, casting, count_of, fix_code, is_float, is_signed, is_wide, lowered, push, scalar_of, type_of, value_code
 from Rattle.mir2wasm.specs.Means use
-    Holds, Is, Names, binary_of, covers_binary, covers_operand, covers_type, covers_value, holds_scalar, is_bool, is_comparison,
+    Holds, Is, Names, Reading, binary_of, covers_binary, covers_operand, covers_type, covers_value, holds_scalar, is_bool, is_comparison,
     is_long, is_number, operand_of, rvalue_of, scalar_for, type_for, word
 from Rattle.mir2wasm.types use
     Addr, AddressOf, AnyNan, Construct, Extract, Load, Local, Not, Opcode, Repeat, Same, SizeOf, Strict, Use, VariantAt, VariantOf, WithAddr,
@@ -212,16 +212,16 @@ no_calls _ _ _ = wasm.Ended.stuck
 no_world : World
 no_world = record { global = 0; memory = λ _. 0; size = 0; nans = λ _. 0 }
 
-mod _ (declarations : Declarations) (name : ℕ → Ty) (types : RefValue Types) (names : Names declarations types.now.types name)
-    (vars : List ℕ) (top frame : ℕ) where
+mod _ (reading : Reading) (types : RefValue Types) (names : Names reading types.now.types)
+    (vars : List ℕ) (base : wasm.Value) (frame : ℕ) where
   abbrev table : List TypeAt
   table = types.now.types
 
   abbrev scope : Scope
-  scope = scope_here declarations name types names vars top frame
+  scope = scope_here reading types names vars base frame
 
   abbrev context : Context
-  context = context_here declarations name
+  context = context_here reading
 
   -- What an expression has, if it isn't undefined, and what its code leaves on the stack.
   abbrev pub Evaluates : (found : Option Action) (ty : ℕ) (code : List Instr) (locals : List wasm.Value) → Type 0
@@ -232,23 +232,23 @@ mod _ (declarations : Declarations) (name : ℕ → Ty) (types : RefValue Types)
           → steps calls signatures code (at locals stack world) ≡ goes (at locals (reverse held ++ stack) world)))
 
   pub operand_as : (source : Operand) (ty : ℕ) (values : ℕ → Option Value) (locals : List wasm.Value)
-      → covers_operand scope source ty ≡ true → Stored table vars values locals
-      → Gives declarations name types names vars top frame (read context values (operand_of name source)) ty (push scope source) locals
+      → covers_operand scope source ty ≡ true → Stored table base vars values locals
+      → Gives reading types names vars base frame (read context values (operand_of reading.name source)) ty (push scope source) locals
   operand_as source ty values locals covered stored =
       let (same, constant) = both (eqb (type_of scope source) ty) _ covered in
-      subst (λ ty. Gives declarations name types names vars top frame (read context values (operand_of name source)) ty (push scope source) locals)
-        ((eqb-eq-true_iff _ _).0 same) (operand_right declarations name types names vars top frame source values locals constant stored)
+      subst (λ ty. Gives reading types names vars base frame (read context values (operand_of reading.name source)) ty (push scope source) locals)
+        ((eqb-eq-true_iff _ _).0 same) (operand_right reading types names vars base frame source values locals constant stored)
 
   -- An operand of a scalar's type has one variable.
   abbrev pub Reads : (source : Operand) (it : Scalar) (values : ℕ → Option Value) (locals : List wasm.Value) → Type 0
   Reads source it values locals =
-      (read context values (operand_of name source) ≡ none)
-      ⊎ ((v : Value) × (x : wasm.Value) × (read context values (operand_of name source) ≡ some v) × One it v x
+      (read context values (operand_of reading.name source) ≡ none)
+      ⊎ ((v : Value) × (x : wasm.Value) × (read context values (operand_of reading.name source) ≡ some v) × One it v x
         × ((calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (world : World)
           → steps calls signatures (push scope source) (at locals stack world) ≡ goes (at locals (x ∷ stack) world)))
 
   scalar_as : (source : Operand) (ty : ℕ) (it : Scalar) (values : ℕ → Option Value) (locals : List wasm.Value)
-      → scalar_of table ty ≡ some it → covers_operand scope source ty ≡ true → Stored table vars values locals
+      → scalar_of table ty ≡ some it → covers_operand scope source ty ≡ true → Stored table base vars values locals
       → Reads source it values locals
   scalar_as source ty it values locals is covered stored = elim (operand_as source ty values locals covered stored) [
     | inl is_none ↦ inl is_none
@@ -259,8 +259,8 @@ mod _ (declarations : Declarations) (name : ℕ → Ty) (types : RefValue Types)
   ]
 
   pub value_right : (value : Rvalue) (target : ℕ) (values : ℕ → Option Value) (locals : List wasm.Value)
-      → covers_value scope target value ≡ true → covers_type table target ≡ true → Stored table vars values locals
-      → Evaluates (evaluate context values (rvalue_of name value)) target (value_code scope value) locals
+      → covers_value scope target value ≡ true → covers_type table target ≡ true → Stored table base vars values locals
+      → Evaluates (evaluate context values (rvalue_of reading.name value)) target (value_code scope value) locals
   value_right (Use source) target values locals covered typed stored = elim (operand_as source target values locals covered stored) [
     | inl is_none ↦ inl (ap (λ found. bind found gives) is_none)
     | inr (v, held, found, holds, size, does) ↦ inr (v, held, ap (λ found. bind found gives) found, holds, size, does)
@@ -283,18 +283,18 @@ mod _ (declarations : Declarations) (name : ℕ → Ty) (types : RefValue Types)
 
       by_operands : (it : Scalar) → scalar_of table ty ≡ some it → covers_binary op it ≡ true
           → scalar_of table target ≡ some (cond (is_comparison op) Scalar.Bool it) → Reads left it values locals → Reads right it values locals
-          → Evaluates (evaluate context values (rvalue_of name (Rvalue.Binary op ty left right))) target
+          → Evaluates (evaluate context values (rvalue_of reading.name (Rvalue.Binary op ty left right))) target
             (value_code scope (Rvalue.Binary op ty left right)) locals
       by_operands it is op_covered to (inl is_none) _ = inl (rw is_none refl)
-      by_operands it is op_covered to (inr _) (inl is_none) = inl (undefined is_none (read_as context values (name ty) (operand_of name left)))
+      by_operands it is op_covered to (inr _) (inl is_none) = inl (undefined is_none (read_as context values (reading.name ty) (operand_of reading.name left)))
         where
-          undefined : read context values (operand_of name right) ≡ none → (first : Option Value)
-              → (first >>= λ a. read context values (operand_of name right) >>= λ b.
+          undefined : read context values (operand_of reading.name right) ≡ none → (first : Option Value)
+              → (first >>= λ a. read context values (operand_of reading.name right) >>= λ b.
                   binary_value (binary_of op) a b >>= gives_in (binary_mode (binary_of op))) ≡ none
           undefined is none = refl
           undefined is (some a) = rw is refl
       by_operands it is op_covered to (inr (a, x, first, one, before)) (inr (b, y, second, two, after)) =
-          rw (first, second, is) (by_type (has_type context a (name ty)))
+          rw (first, second, is) (by_type (has_type context a (reading.name ty)))
         where
           code : List Instr
           code = Numeric (lowered op it).opcode ∷ fix_code (lowered op it).fix
@@ -329,7 +329,7 @@ mod _ (declarations : Declarations) (name : ℕ → Ty) (types : RefValue Types)
     where
       by_operand : scalar_of table target ≡ some Scalar.Bool
           → Reads source Scalar.Bool values locals
-          → Evaluates (evaluate context values (rvalue_of name (Not source))) target (value_code scope (Not source)) locals
+          → Evaluates (evaluate context values (rvalue_of reading.name (Not source))) target (value_code scope (Not source)) locals
       by_operand is (inl is_none) = inl (rw is_none refl)
       by_operand is (inr (v, x, found, one, before)) =
           let (b, same, held) = only_truth v x one in
@@ -354,17 +354,17 @@ mod _ (declarations : Declarations) (name : ℕ → Ty) (types : RefValue Types)
     where
       by_operand : (old : Scalar) → scalar_of table from ≡ some old → (new : Scalar) → scalar_of table to ≡ some new
           → is_float new ≡ false → to ≡ target → Reads source old values locals
-          → Evaluates (evaluate context values (rvalue_of name (Rvalue.Cast from to source))) target
+          → Evaluates (evaluate context values (rvalue_of reading.name (Rvalue.Cast from to source))) target
             (value_code scope (Rvalue.Cast from to source)) locals
       by_operand old before new after _ same (inl is_none) = inl (rw is_none refl)
       by_operand old before new after not_float same (inr (v, x, found, one, pushes)) =
-          rw (found, before, after) (by_type (has_type context v (name from)))
+          rw (found, before, after) (by_type (has_type context v (reading.name from)))
         where
           by_type : (is_typed : Bool)
-              → Evaluates ((only_if is_typed v >>= λ value. bind (concrete context (name to)) (elim [ scalar ty ↦ cast_value ty value | _ ↦ none ])) >>= gives)
+              → Evaluates ((only_if is_typed v >>= λ value. bind (concrete context (reading.name to)) (elim [ scalar ty ↦ cast_value ty value | _ ↦ none ])) >>= gives)
                 target (push scope source ++ cast_code (casting old new)) locals
           by_type false = inl refl
-          by_type true = elim (cast_right old new (concrete context (name to)) v x not_float (names.scalars to new after) one) [
+          by_type true = elim (cast_right old new (concrete context (reading.name to)) v x not_float (names.scalars to new after) one) [
             | inl is_none ↦ inl (ap (λ found. bind found gives) is_none)
             | inr (w, y, is_some, inside, does) ↦
                 let typed_as : scalar_of table target ≡ some new = subst (λ to. scalar_of table to ≡ some new) same after in

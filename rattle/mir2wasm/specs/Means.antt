@@ -1,9 +1,10 @@
 -- What a program means, by Rattle's own semantics, and what its module has to compute. `src/parse.rt` makes a program from
 -- the text of a MIR, which is only tested.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌<◌, ◌^◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
 from Rattle.mir2wasm.specs.Lower use
-    count_of, holds, is_float, module_of, scalar_of, scope_of, slot_of, table_of, type_of
+    count_of, element_of, field_of, fields_of, holds, is_float, larger, module_of, scalar_of, scope_of, slot_of, table_of, type_of,
+    variants_of
 from Rattle.mir2wasm.specs.Runs use Within
 from Rattle.mir2wasm.types use
     Abort, Addr, AddressOf, AnyNan, Arm, Assign, Call, Cond, Construct, Element, Exit, Extract, Field, Further, Load, Local,
@@ -14,18 +15,21 @@ from Rattle.mir2wasm.types use
     mir-Step as Step, ops-Binary as BinaryOp, ops-Mode as Mode, types-Field as FieldAt, types-Scalar as Scalar,
     types-Type as TypeAt, types-Types as Types
 use Rattle.wasm.specs.Run as wasm
-from Rattle.wasm.specs.Run use bits_of, gives, i32, i64, invoke, traps, truth
+from Rattle.wasm.specs.Run use World, bits_of, gives, i32, i64, invoke, traps, truth
+from RattleDenotation.Context use Context, concrete, type_layout
 from RattleDenotation.Operations use call
 from RattleDenotation.Platform use SystemCall
 use RattleDenotation.Program as whole
 use RattleLanguage.Syntax as mir
 from RattleIeee.Float use binary32, binary64
 from RattleIntegers.Integer use ℤ
-from RattleLanguage.Syntax use AbortKind, IntTy, Ty, i16, i8, u16, u32, u64, u8, user_abort, ◌⨾◌
-from RattleLanguage.Target use Target, bits64
-from RattleLanguage.Types use Concrete, Declarations, concrete_type, scalar
-from RattleLanguage.Value use Value, Values, aggregate, bool, fits, int, next_value, no_values, ptr, unit
-from RattleMemory.Memory use Memory
+from RattleLanguage.Layout use Layout
+from RattleLanguage.Options use all, is_some
+from RattleLanguage.Syntax use AbortKind, IntTy, Term, Ty, i16, i8, u16, u32, u64, u8, user_abort, ◌⨾◌
+from RattleLanguage.Target use Target, bits64, little_endian
+from RattleLanguage.Types use Concrete, Declarations, Environment, concrete_type, instantiate, scalar
+from RattleLanguage.Value use Value, Values, aggregate, bool, byte, fits, int, next_value, no_values, ptr, unit
+from RattleMemory.Memory use Block, Memory, has_address
 from RattleOwnership.References use RefValue
 from RattleTrees.Node use ◌⊕◌
 from RattleTrees.Tree use Tree
@@ -117,22 +121,23 @@ mod _ (name : ℕ → Ty) where
     arms_of (Arm keys body rest) = mir.arm keys (body_of body) (arms_of rest)
     arms_of (Otherwise body) = mir.otherwise (body_of body)
 
-  abbrev pub function_of : Function → mir.Function
-  function_of it =
+  -- Its types are terms, which all functions share.
+  abbrev pub function_of : List Term → Function → mir.Function
+  function_of terms it =
       record {
-        generics = record { parameter_count = 0; terms = [] };
+        generics = record { parameter_count = 0; terms = terms };
         parameters = map name (take it.params it.locals);
         result = name it.result;
         variables = map name (drop it.params it.locals);
         body = body_of it.body
       }
 
-  -- It has no generics, no statics and no foreign code, and calls each function by its index.
-  abbrev pub whole_of : Declarations → List Function → whole.Program
-  whole_of declarations functions =
+  -- It has no statics and no foreign code, and calls each function by its index.
+  abbrev pub whole_of : Declarations → List Term → List Function → whole.Program
+  whole_of declarations terms functions =
       record {
         declarations = declarations;
-        functions = λ index. elim (get_elem? functions index) [ some it ↦ some (function_of it) | none ↦ none ];
+        functions = λ index. elim (get_elem? functions index) [ some it ↦ some (function_of terms it) | none ↦ none ];
         statics = [];
         system_calls = λ _. none;
         foreign = whole.no_foreign_code
@@ -158,11 +163,27 @@ abbrev pub Is : Scalar → Option Concrete → Type 0
 Is Scalar.Address ty = (ty ≡ some (scalar mir.raw_pointer)) ⊎ (ty ≡ some (scalar mir.non_null))
 Is it ty = ty ≡ some (scalar (type_for it))
 
--- What the table of types says of the types that the names stand for.
-pub record Names (declarations : Declarations) (table : List TypeAt) (name : ℕ → Ty) : Type 0 where
-  pub wide : declarations.target.pointer_size ≡ bits64
-  pub nothing : name 0 ≡ mir.unit
-  pub scalars : (ty : ℕ) (it : Scalar) → scalar_of table ty ≡ some it → Is it (concrete_type declarations.target [] (name ty))
+-- What stands for our types in Rattle's semantics: a name for each, in an environment that the terms make.
+pub record Reading : Type 0 where
+  pub declarations : Declarations
+  pub terms : List Term
+  pub environment : Environment
+  pub name : ℕ → Ty
+
+abbrev pub context_of : Reading → Context
+context_of it = record { declarations = it.declarations; environment = it.environment }
+
+-- What the table of types says of them.
+pub record Names (reading : Reading) (table : List TypeAt) : Type 0 where
+  pub wide : reading.declarations.target.pointer_size ≡ bits64
+  pub little : reading.declarations.target.endianness ≡ little_endian
+  pub made : instantiate reading.declarations (record { parameter_count = 0; terms = reading.terms }) [] ≡ some reading.environment
+  pub known : all is_some reading.environment ≡ true
+  pub nothing : reading.name 0 ≡ mir.unit
+  pub scalars : (ty : ℕ) (it : Scalar) → scalar_of table ty ≡ some it → Is it (concrete (context_of reading) (reading.name ty))
+  pub layouts : (ty : ℕ) (it : TypeAt) → get_elem? table ty ≡ some it
+      → (layout : Layout) × (type_layout (context_of reading) (reading.name ty) ≡ some layout)
+        × (layout.size ≡ it.layout.size) × (layout.align ≡ it.layout.align)
 
 -- ---- Values
 
@@ -186,15 +207,41 @@ is_long _ = false
 abbrev pub word : IntTy → ℤ → wasm.Value
 word ty n = cond (is_long ty) (i64 (bits_of 64 n)) (i32 (bits_of 32 n))
 
--- The variables that hold a value of a type. For now that is a number, a `bool`, an address or nothing.
-abbrev pub Holds : List TypeAt → (ty : ℕ) → Value → List wasm.Value → Type 0
-Holds table ty unit held = (count_of table ty ≡ 0) × (held ≡ [])
-Holds table ty (bool it) held = (scalar_of table ty ≡ some Scalar.Bool) × (held ≡ [ truth it ])
-Holds table ty (int own n) held =
-    (it : Scalar) × (scalar_for own ≡ some it) × (scalar_of table ty ≡ some it) × (fits own n ≡ true) × (held ≡ [ word own n ])
-Holds table ty (ptr it) held =
-    (scalar_of table ty ≡ some Scalar.Address) × (it.address < 2 ^ 64) × (held ≡ [ i64 it.address ])
-Holds _ _ _ _ = ⊥
+abbrev pub is_enum : List TypeAt → (ty : ℕ) → Bool
+is_enum table ty = ltb 1 (length (variants_of table ty))
+
+abbrev mutual
+  -- The variables that hold a value of a type.
+  pub Holds : List TypeAt → (ty : ℕ) → Value → List wasm.Value → Type 0
+  Holds table ty unit held = (count_of table ty ≡ 0) × (held ≡ [])
+  Holds table ty (bool it) held = (scalar_of table ty ≡ some Scalar.Bool) × (held ≡ [ truth it ])
+  Holds table ty (int own n) held =
+      (it : Scalar) × (scalar_for own ≡ some it) × (scalar_of table ty ≡ some it) × (fits own n ≡ true) × (held ≡ [ word own n ])
+  Holds table ty (ptr it) held =
+      (scalar_of table ty ≡ some Scalar.Address) × (it.address < 2 ^ 64) × (held ≡ [ i64 it.address ])
+  Holds table ty (aggregate _ variant values) held =
+      (scalar_of table ty ≡ none) × (length held ≡ count_of table ty)
+      × elim (element_of table ty) [
+        | some (element , count) ↦ HoldElements table element count values held
+        -- An enum's first variable is the variant's index. The variables of the other variants may hold anything.
+        | none ↦
+            (fields : List FieldAt) × (get_elem? (variants_of table ty) variant ≡ some fields)
+            × (is_enum table ty ≡ true → get_elem? held 0 ≡ some (i32 variant)) × HoldFields table fields values held
+      ]
+  Holds _ _ _ _ = ⊥
+
+  pub HoldElements : List TypeAt → (element count : ℕ) → Values → List wasm.Value → Type 0
+  HoldElements _ _ zero no_values held = held ≡ []
+  HoldElements table element (suc count) (next_value value values) held =
+      (first : List wasm.Value) × (rest : List wasm.Value)
+      × (held ≡ first ++ rest) × Holds table element value first × HoldElements table element count values rest
+  HoldElements _ _ _ _ _ = ⊥
+
+  pub HoldFields : List TypeAt → List FieldAt → Values → List wasm.Value → Type 0
+  HoldFields _ [] no_values _ = Unit {0}
+  HoldFields table (field ∷ fields) (next_value value values) held =
+      Holds table field.ty value (take (count_of table field.ty) (drop field.leaf held)) × HoldFields table fields values held
+  HoldFields _ _ _ _ = ⊥
 
 abbrev pub HoldAll : List TypeAt → (types : List ℕ) → List Value → List wasm.Value → Type 0
 HoldAll _ [] [] held = held ≡ []
@@ -203,18 +250,75 @@ HoldAll table (ty ∷ types) (value ∷ values) held =
     × (held ≡ first ++ rest) × Holds table ty value first × HoldAll table types values rest
 HoldAll _ _ _ _ = ⊥
 
+-- ---- Memory
+
+abbrev pub Live : Memory → (address : ℕ) → Type 0
+Live memory address = (id : ℕ) × (block : Block) × (get_elem? memory id ≡ some block) × (has_address block address ≡ true)
+
+-- No live block has any of these addresses.
+abbrev pub Clear : Memory → (first past : ℕ) → Type 0
+Clear memory first past = (address : ℕ) → first ≤ address → address < past → Live memory address → ⊥
+
+-- The module's memory has each byte of a live block at the block's own address, and no two live blocks share one. A byte
+-- without a value may be any.
+pub record Mirrors (memory : Memory) (world : World) : Type 0 where
+  pub small : world.size ≤ 2 ^ 32
+  pub bytes : (address : ℕ) → world.memory address < 256
+  pub inside : (id address : ℕ) (block : Block) → get_elem? memory id ≡ some block → has_address block address ≡ true
+      → address < world.size
+  pub same : (id address n : ℕ) (block : Block) (provenance : _) → get_elem? memory id ≡ some block → has_address block address ≡ true
+      → block.contents address ≡ byte n provenance → world.memory address ≡ n
+  pub apart : (i j address : ℕ) (a b : Block) → get_elem? memory i ≡ some a → get_elem? memory j ≡ some b
+      → has_address a address ≡ true → has_address b address ≡ true → i ≡ j
+
+-- The module's stack is below its global, and no live block is there. The first 16 bytes stay free.
+pub record HasStack (memory : Memory) (world : World) : Type 0 where
+  pub aligned : world.global % 16 ≡ 0
+  pub inside : world.global ≤ world.size
+  pub small : world.global < 2 ^ 32
+  pub clear : Clear memory 16 world.global
+
+-- What a call leaves as it was: how large memory is, and where the stack is. A block that is live after it was live before.
+pub record Kept (large stack : ℕ) (memory after : Memory) (changed : World) : Type 0 where
+  pub mirrors : Mirrors after changed
+  pub global : changed.global ≡ stack
+  pub size : changed.size ≡ large
+  pub live : (address : ℕ) → Live after address → Live memory address
+
 -- ---- What the proof covers
 
 abbrev pub is_number : List TypeAt → (ty : ℕ) → Bool
 is_number table ty = elim (scalar_of table ty) [ some it ↦ not (is_float it) | none ↦ false ]
 
+-- Behind each other from `first` on, and all of them before `past`.
+abbrev pub fields_fit : List TypeAt → (first past : ℕ) → List FieldAt → Bool
+fields_fit _ first past [] = leb first past
+fields_fit table first past (field ∷ rest) =
+    leb first field.leaf && fields_fit table (field.leaf + count_of table field.ty) past rest
+
+abbrev pub covers_parts : List TypeAt → (ty : ℕ) → Bool
+covers_parts table ty = elim (element_of table ty) [
+  | some (element , count) ↦ eqb (count_of table ty) (count * count_of table element)
+  | none ↦
+      ltb (length (variants_of table ty)) (2 ^ 32)
+      && all (fields_fit table (cond (is_enum table ty) 1 0) (count_of table ty)) (variants_of table ty)
+]
+
+-- The type of a constant: nothing, or a number.
+abbrev pub covers_constant : List TypeAt → (ty : ℕ) → Bool
+covers_constant table zero = eqb (count_of table 0) 0
+covers_constant table (suc ty) = is_number table (suc ty) && eqb (count_of table (suc ty)) 1
+
+-- Any type of numbers, down to its parts.
 abbrev pub covers_type : List TypeAt → (ty : ℕ) → Bool
-covers_type table zero = eqb (count_of table 0) 0
-covers_type table (suc ty) = is_number table (suc ty) && eqb (count_of table (suc ty)) 1
+covers_type table zero = covers_constant table 0
+covers_type table (suc ty) =
+    cond (is_some (scalar_of table (suc ty))) (covers_constant table (suc ty))
+      (is_some (get_elem? table (suc ty)) && covers_parts table (suc ty))
 
 abbrev pub is_constant : List TypeAt → Operand → Bool
 is_constant _ (Local _) = true
-is_constant table (Operand.Bits ty _) = covers_type table ty
+is_constant table (Operand.Bits ty _) = covers_constant table ty
 
 -- An operand of this type.
 abbrev pub covers_operand : Scope → Operand → (ty : ℕ) → Bool
@@ -331,7 +435,7 @@ covers_types table (ty ∷ rest) = covers_type table ty && covers_types table re
 abbrev pub covers_function : RefValue Types → List Function → (is_covered : ℕ → Bool) → Function → Bool
 covers_function types functions is_covered it =
     covers_types types.now.types it.locals && covers_type types.now.types it.result
-    && leb it.params (length it.locals)
+    && leb it.params (length it.locals) && ltb ((scope_of types it).frame + 16) (2 ^ 32)
     && covers_body functions is_covered (scope_of types it) it.result it.body
 
 -- ---- The promise
@@ -345,28 +449,41 @@ IsClosed it is_covered =
     (index : ℕ) (function : Function) → get_elem? it.functions index ≡ some function → is_covered index ≡ true
     → covers_function (types_of it) it.functions is_covered function ≡ true
 
--- What a call of a function in WebAssembly gives, where the function in Rattle's semantics meets a contract.
-abbrev pub Meets : List TypeAt → (result : ℕ) → (AbortKind → Type 0) → (Value → Type 0) → wasm.World → wasm.Ended → Type 0
-Meets table result _ Ensures world (gives results after) =
-    (value : Value) × Holds table result value results × Ensures value × (after ≡ world)
-Meets _ _ Aborts _ _ traps = (kind : AbortKind) × Aborts kind
-Meets _ _ _ _ _ _ = ⊥
+-- The largest frame of a program's functions.
+abbrev pub most_frame : RefValue Types → List Function → ℕ
+most_frame _ [] = 0
+most_frame types (it ∷ rest) = larger (scope_of types it).frame (most_frame types rest)
 
--- Say that every run of a covered function in Rattle's semantics ends within `n` steps with no fault, that its result meets
--- `Ensures` and that it aborts only where `Aborts` allows it. Then so does its code in the module, on variables that hold the
--- same arguments. A loop's turn and a call each take at least a step.
+-- The stack has no room for this many calls inside each other and the first one. A program without frames needs none.
+abbrev pub Crowded : (most calls global : ℕ) → Type 0
+Crowded most calls global = (0 < most) × (global < 16 + suc calls * most)
+
+-- What a call of a function in WebAssembly gives, where the function in Rattle's semantics meets a contract.
+abbrev pub Meets :
+    List TypeAt → (result most calls : ℕ) → (AbortKind → Type 0) → (Memory → Value → Type 0) → Memory → World → wasm.Ended → Type 0
+Meets table result _ _ _ Ensures memory world (gives results changed) =
+    (value : Value) × (after : Memory) × Holds table result value results × Ensures after value × Kept world.size world.global memory after changed
+Meets _ _ most calls Aborts _ _ world traps = ((kind : AbortKind) × Aborts kind) ⊎ Crowded most calls world.global
+Meets _ _ _ _ _ _ _ _ _ = ⊥
+
+-- Say that every run of a covered function in Rattle's semantics ends within `n` steps and with at most this many calls
+-- inside each other, and without a fault, that its result and the memory then meet `Ensures`, and that it aborts only where
+-- `Aborts` allows it. Then so does its code in the module, on variables that hold the same arguments and on a memory that has
+-- the same bytes. It may also trap if the stack has no room for that many frames.
 abbrev pub IsRight : Program → (is_covered : ℕ → Bool) → Type 1
 IsRight it is_covered =
     let table = it.types.types in
     let made = module_of it in
-    (declarations : Declarations) (name : ℕ → Ty) (names : Names declarations table name)
-    (Aborts : AbortKind → Type 0) (Ensures : Value → Type 0) (n : ℕ) (memory : Memory) (world : wasm.World)
+    (reading : Reading) (names : Names reading table)
+    (Aborts : AbortKind → Type 0) (Ensures : Memory → Value → Type 0) (calls n depth : ℕ) (memory : Memory) (world : World)
     (index : ℕ) (function : Function) (is : get_elem? it.functions index ≡ some function) (covered : is_covered index ≡ true)
     (arguments : List Value) (held : List wasm.Value) (result : Concrete)
-    → HoldAll table (take function.params function.locals) arguments held
-    → Within declarations.target (whole.enter (whole_of name declarations it.functions)) Aborts n memory
-        (whole.enter (whole_of name declarations it.functions)
+    → calls < depth → n < depth
+    → HoldAll table (take function.params function.locals) arguments held → Mirrors memory world → HasStack memory world
+    → Within reading.declarations.target (whole.enter (whole_of reading.name reading.declarations reading.terms it.functions)) Aborts
+        calls n memory
+        (whole.enter (whole_of reading.name reading.declarations reading.terms it.functions)
           (call (record { id = index; generic_args = [] }) arguments result))
-        (λ _ _ value. Ensures value)
-    → Meets table function.result Aborts Ensures world
-        (invoke made.signatures made.functions (suc n) index held world)
+        (λ _ after value. Ensures after value)
+    → Meets table function.result (most_frame (types_of it) it.functions) calls Aborts Ensures memory world
+        (invoke made.signatures made.functions depth index held world)

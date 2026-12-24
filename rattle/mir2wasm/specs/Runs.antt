@@ -8,7 +8,7 @@ from RattleLanguage.Value use Value
 from RattleMemory.Memory use Memory, perform_memory
 from RattleMemory.Result use Result, done, impossible, undefined
 from RattleTrees.Node use Node, choose, fault, op, ret, ◌⊕◌
-from RattleTrees.Tree use Tree, root, ◌>>=◌
+from RattleTrees.Tree use Tree, root
 from std.Logic use inl, inr
 
 -- A choice that the machine can't make is no run.
@@ -18,22 +18,24 @@ Performs undefined _ = ⊥
 Performs impossible _ = Unit {0}
 
 mod _ (target : Target) (callee : Invocation → Tree (Op ⊕ Call) Value) (Aborts : AbortKind → Type 0) where
-  -- Whatever is chosen, the tree from here on ends within this many steps without a fault, and its result has this
-  -- property, which also gets the steps that are left and the memory. A call runs its callee's tree in place. There is
-  -- always room for a frame, and no operation but those of one thread on memory.
+  -- Whatever is chosen, the tree from here on ends without a fault, and its result has this property, which also gets the
+  -- steps that are left and the memory. Neither the tree nor a callee's takes more than `n` steps, and no more than this many
+  -- calls are inside each other. There is always room for a frame, and no operation but those of one thread on memory.
   abbrev pub WithinNode :
-      {A : Type 0} → ℕ → Memory → Node (Op ⊕ Call) A (Tree (Op ⊕ Call) A) → (ℕ → Memory → A → Type 0) → Type 0
-  WithinNode n memory (ret a) Holds = Holds n memory a
-  WithinNode zero _ _ _ = ⊥
-  WithinNode (suc n) _ fault _ = ⊥
-  WithinNode (suc n) memory (choose _ next) Holds = (choice : _) → WithinNode n memory (root (next choice)) Holds
-  WithinNode (suc n) _ (op (inl (abort kind)) _) _ = Aborts kind
-  WithinNode (suc n) memory (op (inl (reserve _)) next) Holds = WithinNode n memory (root (next tt)) Holds
-  WithinNode (suc n) memory (op (inl (on_world (plain o))) next) Holds =
-      (choice : _) → Performs (perform_memory target o choice memory) λ it. WithinNode n it.1 (root (next it.0)) Holds
-  WithinNode (suc n) _ (op (inl _) _) _ = ⊥
-  WithinNode (suc n) memory (op (inr invocation) next) Holds =
-      WithinNode n memory (root (callee invocation >>= next)) Holds
+      {A : Type 0} → (calls n : ℕ) → Memory → Node (Op ⊕ Call) A (Tree (Op ⊕ Call) A) → (ℕ → Memory → A → Type 0) → Type 0
+  WithinNode calls n memory (ret a) Holds = Holds n memory a
+  WithinNode _ zero _ _ _ = ⊥
+  WithinNode calls (suc n) _ fault _ = ⊥
+  WithinNode calls (suc n) memory (choose _ next) Holds = (choice : _) → WithinNode calls n memory (root (next choice)) Holds
+  WithinNode calls (suc n) _ (op (inl (abort kind)) _) _ = Aborts kind
+  WithinNode calls (suc n) memory (op (inl (reserve _)) next) Holds = WithinNode calls n memory (root (next tt)) Holds
+  WithinNode calls (suc n) memory (op (inl (on_world (plain o))) next) Holds =
+      (choice : _) → Performs (perform_memory target o choice memory) λ it. WithinNode calls n it.1 (root (next it.0)) Holds
+  WithinNode calls (suc n) _ (op (inl _) _) _ = ⊥
+  WithinNode zero (suc n) _ (op (inr _) _) _ = ⊥
+  WithinNode (suc calls) (suc n) memory (op (inr invocation) next) Holds =
+      WithinNode calls n memory (root (callee invocation)) λ _ after value.
+        WithinNode (suc calls) n after (root (next value)) Holds
 
-  abbrev pub Within : {A : Type 0} → ℕ → Memory → Tree (Op ⊕ Call) A → (ℕ → Memory → A → Type 0) → Type 0
-  Within n memory t Holds = WithinNode n memory (root t) Holds
+  abbrev pub Within : {A : Type 0} → (calls n : ℕ) → Memory → Tree (Op ⊕ Call) A → (ℕ → Memory → A → Type 0) → Type 0
+  Within calls n memory t Holds = WithinNode calls n memory (root t) Holds

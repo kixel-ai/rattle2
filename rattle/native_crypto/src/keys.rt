@@ -1,7 +1,7 @@
 //! The keys of one side, behind the traits of `kuic_packet`.
 
 use kuic_fields::PathId;
-use kuic_packet::{HeaderKey, PacketKey};
+use kuic_packet::{HeaderKey, PacketKey, Sent};
 
 use crate::foreign;
 
@@ -10,20 +10,24 @@ use crate::foreign;
 pub struct SealingKey {
     key: foreign::PacketKey,
     tag: u8,
+    sent: Sent,
 }
 
 impl SealingKey {
     /// None if the session had no such key.
     #[total]
-    pub fn new(key: foreign::PacketKey) -> Option<SealingKey> {
+    pub fn new(key: foreign::PacketKey) -> Option<SealingKey>
+        ensures { (it : _) → result ≡ Some it → it.sent ≡ [] }
+    {
         match foreign::tag_len(&key) {
             0 => None,
-            tag => Some(SealingKey { key, tag }),
+            tag => Some(SealingKey { key, tag, sent: Sent::new() }),
         }
     }
 }
 
 impl PacketKey for SealingKey {
+    ghost sent = { λ self. self.sent };
     ghost tag = { λ self. self.tag };
 
     #[total]
@@ -31,9 +35,10 @@ impl PacketKey for SealingKey {
         self.tag as usize
     }
 
-    /// A packet that can't be sealed is wiped, so its peer drops it.
+    /// A packet that can't be sealed is wiped, so its peer drops it. It counts as a call all the same.
     #[total]
-    fn encrypt(&self, path: PathId, number: u64, packet: &mut [u8], header_len: usize) {
+    fn encrypt(&mut self, path: PathId, number: u64, packet: &mut [u8], header_len: usize) {
+        self.sent.add(path, number);
         let _is_sealed = foreign::seal(&self.key, path.0, number, packet, header_len);
     }
 }

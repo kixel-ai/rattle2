@@ -1,8 +1,7 @@
 -- One more call: its number is above all of its path, so its nonce is new.
 from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
-from Rattle.kuic_packet.specs.Nonces use MaySeal, after, next
+from Rattle.kuic_packet.specs.Nonces use MaySeal, next
 from Rattle.kuic_seal.specs.Nonces use AllFit, NeverTwice, nonce
-from RattleGenerated.Prelude use cond, eqb, max
 from native.Bits use bit_xor_cancel_left
 from native.List use get_elem?, length
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -26,13 +25,6 @@ pub above : (sent : List (ℕ × ℕ)) (i : ℕ) (a : ℕ × ℕ) → get_elem? 
 above [] i a is = grind_qf only is
 above (first ∷ rest) zero a is = let same : first ≡ a = grind_qf only is in grind (same)
 above (first ∷ rest) (suc i) a is = let later = above rest i a is in grind (later)
-
-pub next_after : (sent : List (ℕ × ℕ)) (path packet other : ℕ) → next sent path ≤ packet
-    → next (sent ++ [ (path, packet) ]) other ≡ cond (eqb path other) (packet + 1) (next sent other)
-next_after [] path packet other fresh = grind
-next_after (first ∷ rest) path packet other fresh =
-    let more = next_after rest path packet other (grind only (fresh)) in
-    grind (more, fresh)
 
 -- An IV hides which nonce is which, but two that differ still do. A number is below 2^64, so it doesn't reach the path.
 pub nonce_tells : (iv : ℕ) (a b : ℕ × ℕ) → a.1 < 2 ^ 62 → b.1 < 2 ^ 62 → nonce iv a.0 a.1 ≡ nonce iv b.0 b.1 → (a.0 ≡ b.0) × (a.1 ≡ b.1)

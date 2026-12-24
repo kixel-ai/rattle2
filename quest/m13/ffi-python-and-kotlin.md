@@ -10,7 +10,7 @@
 
 - Port `ffi/py`, which calls Rust directly: one `cp311-abi3` extension with type stubs, and zero-copy `memoryview`s of what Rust lends.
 - Free-threaded CPython gets its own `abi3t` build. rust2 [dropped that](https://github.com/kixel-ai/rust2/pull/1613), so take it from the commit before, [`61a6a765`](https://github.com/kixel-ai/rust2/tree/61a6a76556fd6aade73d12089f0676c82df87048/ffi). There is no GIL to keep there.
-- Keep the GIL across [a leaf call](/quest/m13/rattle-ir-and-ffi-core.md), and release it for any other.
+- Keep the GIL across [a leaf call](/README.md#leaf-calls), and release it for any other.
 
 **Kotlin and Java**
 
@@ -31,10 +31,6 @@
 
 - Decided 2026-12-23: ✅ ship `abi3t` again beside `cp311-abi3` (rejected: refusing free-threaded CPython, as rust2 does now).
 - Decided 2026-12-23: ✅ call Rust directly from both languages (rejected: Kotlin over the C ABI).
-
-## Required
-
-- [The core](/quest/m13/rattle-ir-and-ffi-core.md) - has the `Api`, the glue and the runtime
 
 ## Hosts
 

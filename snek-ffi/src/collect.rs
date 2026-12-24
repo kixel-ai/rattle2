@@ -38,13 +38,16 @@ pub fn collect(source: &Source) -> Result<Api> {
         .filter(|it| plant!(it.is_total, "leaf-partial" => true))
         .map(|it| (it.path.as_str(), walk.leaf(&it.path)))
         .collect();
+    convert(source.name, &made, &leaves)
+}
 
+fn convert(name: &str, made: &api::Api, leaves: &HashMap<&str, Leaf>) -> Result<Api> {
     let mut collector = Collector {
-        name: source.name,
-        made: &made,
+        name,
+        made,
         types: HashMap::new(),
         api: Api {
-            crates: vec![source.name.to_string()],
+            crates: vec![name.to_string()],
             ..Api::default()
         },
     };
@@ -394,6 +397,9 @@ impl<'a> Collector<'a> {
             access: Access::Call,
         })?;
         function.total = it.is_total;
+        // The walk of its MIR sees nothing of what the glue drops around it.
+        let leaf =
+            leaf.filter(|_| plant!(!self.is_dropping(owner, &function), "leaf-drop" => true));
         let leaf = leaf.unwrap_or(Leaf {
             no_foreign_callback: false,
             no_block: false,
@@ -401,6 +407,25 @@ impl<'a> Collector<'a> {
         function.no_foreign_callback = leaf.no_foreign_callback;
         function.no_block = leaf.no_block;
         self.add(owner, function)
+    }
+
+    /// Whether the glue may drop another value in a call. One that uses a value which isn't `Send` first drops each that other
+    /// threads left to this one. One that takes what borrows ends that borrow, which may be the last use of the lender.
+    fn is_dropping(&self, owner: Option<&str>, function: &Function) -> bool {
+        let receiver = owner.and_then(|it| self.types.get(it));
+        let receiver = receiver.filter(|_| function.receiver.is_some());
+        let types = (function.params.iter().map(|it| &it.ty)).chain([&function.ok]);
+        let types = types.chain(&function.err).chain(receiver);
+        let mut used = types.flat_map(|it| self.objects(it));
+        // A copy leaves the borrow to its handle.
+        let ends = |ty: &Type| {
+            let mut objects = self.objects(ty).into_iter();
+            !has_reference(ty)
+                && objects.any(|i| self.object(i).traits.borrows && !self.object(i).copy)
+        };
+        used.any(|i| !self.object(i).send)
+            || function.params.iter().any(|it| ends(&it.ty))
+            || (function.receiver == Some(Receiver::Owned) && receiver.is_some_and(ends))
     }
 
     fn add(&mut self, owner: Option<&str>, function: Function) -> Result<()> {
@@ -507,7 +532,9 @@ impl<'a> Collector<'a> {
             functions.push(Raw {
                 path: self.path(&[&it.name, &make]),
                 docs: match it.is_enum {
-                    true => format!("A new `{}::{name}`.\n\n{}", it.name, variant.docs),
+                    true => format!("A new `{}::{name}`.\n\n{}", it.name, variant.docs)
+                        .trim_end()
+                        .into(),
                     false => format!("A new `{}` of its fields.", it.name),
                 },
                 receiver: None,
@@ -528,7 +555,7 @@ impl<'a> Collector<'a> {
                 path: self.path(&[&it.name, &take]),
                 docs: match it.is_enum {
                     true => format!(
-                        "The fields of a `{0}::{name}`, or none if it is another variant, which is then lost: ask {0}'s `which` first.",
+                        "The fields of `{0}::{name}`, or none if it is another variant, which is then lost: ask {0}'s `which` first.",
                         it.name
                     ),
                     false => "Its fields.".into(),
@@ -954,3 +981,6 @@ fn lifetimes(surface: &Surface) -> Vec<Option<String>> {
     let parts = surface.parts();
     own.chain(parts.into_iter().flat_map(lifetimes)).collect()
 }
+
+#[cfg(test)]
+mod test;

@@ -55,6 +55,8 @@ struct Steps {
     releases: Vec<String>,
     /// What ends the loan that a moved value held, once the call returned.
     ends: Vec<String>,
+    /// Whether a copy that the call takes borrows, so its handle has to keep its loan until the call has ended.
+    is_borrowing: bool,
 }
 
 impl Steps {
@@ -96,7 +98,7 @@ impl Steps {
             all.push("unlifted.lifted();".into());
         }
         all.extend(self.moves.iter().cloned());
-        if is_moving {
+        if is_moving && !(self.is_borrowing && !plant!(false, "early-end" => true)) {
             // The copies are made, so their borrows end before the call.
             all.push("drop(reserved);".into());
         }
@@ -123,6 +125,7 @@ impl Writer<'_> {
             self.line(format!("pub type {name} = rt::List<{c}>;\n"));
             let free = format!("{name}_free");
             let each = self.free(item, "c").unwrap_or_default();
+            let each = plant!(each, "free-items" => String::new());
             self.function(
                 &free,
                 &[format!("this: {name}")],
@@ -652,7 +655,7 @@ pub extern "C" fn {p}_thread_drain() {{
             Type::Ref(_, inner) => self.free(inner, e)?,
             Type::List(_, item) => format!(
                 "unsafe {{ {e}.free(w, |c| {{ {} }}) }};",
-                self.free(item, "c").unwrap_or_default()
+                plant!(self.free(item, "c").unwrap_or_default(), "free-inside" => String::new())
             ),
             Type::Object(i) => format!("unsafe {{ {}::free({e}) }};", self.holder(*i)),
             Type::Option(inner) => {
@@ -898,8 +901,19 @@ pub extern "C" fn {p}_thread_drain() {{
         let mut lowers = String::new();
         if it.plain() {
             self.line(format!("pub type {name} = i32;\n"));
+            // The header has the numbers that Rattle's source gives the variants, and Rust's own have to be the same.
             for v in &it.variants {
-                let (n, at) = (v.discriminant, built(&variant(v), &v.fields, v.tuple, &[]));
+                let at = built(&variant(v), &v.fields, v.tuple, &[]);
+                self.line(format!(
+                    "const _: () = assert!({at} as i128 == {});",
+                    v.discriminant
+                ));
+            }
+            for v in &it.variants {
+                let n = v.discriminant;
+                // Rust gives C another variant's number.
+                let n = plant!(n, "variant-number" => it.variants[0].discriminant);
+                let at = built(&variant(v), &v.fields, v.tuple, &[]);
                 let _ = writeln!(lifts, "\t\t{n} => {at},");
                 let _ = writeln!(lowers, "\t\t{at} => {n},");
             }
@@ -1213,7 +1227,8 @@ pub extern "C" fn {p}_thread_drain() {{
         let finish = self.finish(function, twin, loan.as_deref());
         let mut body = steps.lines();
         body.push(format!("let result = {call};"));
-        body.append(&mut steps.ends);
+        // What it returns may borrow what the ended values did, so they end after its copy is made.
+        plant!(&mut writes, "end-first" => &mut body).append(&mut steps.ends);
         match writes.is_empty() {
             true => body.push(finish),
             false => {
@@ -1237,8 +1252,15 @@ pub extern "C" fn {p}_thread_drain() {{
         }
     }
 
-    /// Notes that the call ends the value of a handle that may hold a loan, which then ends with it.
+    /// Notes that the call ends the value of a handle that may hold a loan, which then ends with it, or takes a copy of one.
     fn note_end(&self, ty: &Type, is_owned: bool, c: &str, steps: &mut Steps) {
+        let objects = &self.abi.api.objects;
+        let mut handles = Vec::new();
+        if is_owned {
+            self.abi.api.handles(ty, &mut handles, &mut Vec::new());
+        }
+        steps.is_borrowing |=
+            (handles.iter()).any(|i| objects[*i].copy && objects[*i].traits.borrows);
         if let Type::Object(i) = ty
             && is_owned
             && self.abi.held[*i]
@@ -1467,7 +1489,7 @@ pub extern "C" fn {p}_thread_drain() {{
             .and_then(|it| self.abi.api.path(it))
             .map(|it| self.path(it));
         let path = path.unwrap_or_default();
-        let args = &swapped(args)[..];
+        let args = &swapped(function, args)[..];
         let source = |n: usize| self.rust(&function.params[n].ty);
         match &function.access {
             Access::Call => {
@@ -1709,12 +1731,14 @@ pub extern "C" fn {p}_thread_drain() {{
 }
 
 /// The arguments in the order that Rust takes them.
-fn swapped(args: &[String]) -> Vec<String> {
+fn swapped(function: &Function, args: &[String]) -> Vec<String> {
     let mut args = args.to_vec();
-    if plant!(false, "argument-swap" => true)
-        && let [.., one, two] = &mut args[..]
-    {
-        std::mem::swap(one, two);
+    // Of one type, or rustc sees it.
+    let is_alike = matches!(&function.params[..], [one, two, ..] if one.ty == two.ty);
+    if is_alike && plant!(false, "argument-swap" => true) {
+        // A receiver comes before them.
+        let first = args.len() - function.params.len();
+        args.swap(first, first + 1);
     }
     args
 }

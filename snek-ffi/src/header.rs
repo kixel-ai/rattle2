@@ -67,6 +67,45 @@ uint64_t {library}_contract(void);
     Header { text, contract }
 }
 
+/// What the header declares, without its docs, and with a blank line between any two: what a review reads, and what a lock
+/// compares.
+pub fn outline(abi: &Abi) -> String {
+    let mut writer = Writer {
+        abi,
+        out: String::new(),
+        defined: BTreeSet::new(),
+    };
+    writer.write();
+    let mut text = String::new();
+    let mut rest = writer.out.as_str();
+    while let Some((before, after)) = rest.split_once("/*") {
+        text += before;
+        rest = after.split_once("*/").map_or("", |it| it.1);
+    }
+    text += rest;
+    let mut out = String::new();
+    let (mut depth, mut is_inline) = (0_usize, false);
+    for line in text.lines().filter(|it| !it.trim().is_empty()) {
+        let line = line.trim_end();
+        let opens = line.ends_with('{');
+        // The body of an inline function is no promise.
+        if depth == 0 {
+            is_inline = opens && line.starts_with("static inline");
+        }
+        match (is_inline, depth) {
+            (true, 0) => out += &format!("{};\n\n", line.trim_end_matches([' ', '{'])),
+            (true, _) => {}
+            (false, _) => out += &format!("{line}\n"),
+        }
+        depth += line.matches('{').count();
+        depth = depth.saturating_sub(line.matches('}').count());
+        if depth == 0 && !is_inline {
+            out.push('\n');
+        }
+    }
+    out.trim_end().to_string() + "\n"
+}
+
 /// FNV-1a, which is the same on every host.
 fn fnv(text: &str) -> u64 {
     (text.bytes()).fold(0xcbf2_9ce4_8422_2325, |hash, it| {
@@ -418,7 +457,12 @@ static inline {name}_mut {name}_as_mut({name} *self) {{
         {
             docs += "\n\nIt moves the value out of `self`: free the handle after.";
         }
-        if function.holds {
+        if function.holds
+            && function
+                .loans
+                .iter()
+                .any(|it| it.lenders.iter().any(|it| *it != Arg::Static))
+        {
             docs += "\n\nWhat it returns borrows from its arguments: they stay borrowed until its value drops.";
         }
         if let Some(export) = &plain {

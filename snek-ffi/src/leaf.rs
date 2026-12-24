@@ -195,3 +195,6 @@ fn known(generic: &Generic, environment: &Environment) -> Option<Id> {
 fn all_known(generics: &[Generic], environment: &Environment) -> Option<Vec<Id>> {
     generics.iter().map(|it| known(it, environment)).collect()
 }
+
+#[cfg(test)]
+mod test;

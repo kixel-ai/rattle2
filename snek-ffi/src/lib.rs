@@ -16,6 +16,7 @@ pub mod glue;
 pub mod header;
 pub mod ir;
 pub mod leaf;
+pub mod lock;
 pub mod name;
 mod package;
 

@@ -28,6 +28,37 @@ impl Api {
         }
     }
 
+    /// The same, but for every doc comment.
+    pub fn without_docs(&self) -> Self {
+        let mut api = self.clone();
+        let plain = |variants: &mut Vec<Variant>| {
+            for it in variants {
+                it.docs.clear();
+                it.fields.iter_mut().for_each(|it| it.docs.clear());
+            }
+        };
+        let quiet = |functions: &mut Vec<Function>| {
+            functions.iter_mut().for_each(|it| it.docs.clear());
+        };
+        for it in &mut api.records {
+            it.docs.clear();
+            it.fields.iter_mut().for_each(|it| it.docs.clear());
+            quiet(&mut it.methods);
+        }
+        for it in &mut api.enums {
+            it.docs.clear();
+            plain(&mut it.variants);
+            quiet(&mut it.methods);
+        }
+        for it in &mut api.objects {
+            it.docs.clear();
+            plain(&mut it.variants);
+            quiet(&mut it.methods);
+        }
+        quiet(&mut api.functions);
+        api
+    }
+
     /// Every function, with the type that it is a method of.
     pub fn all(&self) -> impl Iterator<Item = (Option<Type>, &Function)> {
         let records = (self.records.iter().enumerate())
@@ -176,6 +207,7 @@ pub type Path = Vec<String>;
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Record {
     pub path: Path,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub docs: String,
     pub fields: Vec<Field>,
     /// Whether its fields are positional, named `0`, `1`, ...
@@ -220,6 +252,7 @@ impl Opaque {
 pub struct Field {
     /// Its Rust name: a number for a positional field.
     pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub docs: String,
     pub ty: Type,
 }
@@ -228,6 +261,7 @@ pub struct Field {
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Enum {
     pub path: Path,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub docs: String,
     pub variants: Vec<Variant>,
     pub methods: Vec<Function>,
@@ -237,6 +271,7 @@ pub struct Enum {
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Variant {
     pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub docs: String,
     /// Its discriminant, for an enum without fields.
     pub discriminant: i128,
@@ -256,6 +291,7 @@ impl Enum {
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Object {
     pub path: Path,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub docs: String,
     /// Whether it is `Sync`: if not, `&self` borrows it on one thread at a time. One that isn't `Send` isn't `Sync` here
     /// either, as only its thread borrows it.
@@ -305,6 +341,7 @@ pub struct Function {
     /// Its path, ending in its own name: a method's goes through its type's.
     pub path: Path,
     /// Its doc comment, as Markdown.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub docs: String,
     pub receiver: Option<Receiver>,
     pub params: Vec<Param>,
@@ -316,7 +353,8 @@ pub struct Function {
     pub holds: bool,
     /// Whether Rattle proved that it ends, and that it never panics.
     pub total: bool,
-    /// Whether no code that it can reach is foreign, a callback or a Rust stand-in. See [`crate::leaf`].
+    /// Whether no code that it can reach is foreign, a callback or a Rust stand-in, nor may the glue drop another value around
+    /// it. See [`crate::leaf`]. A `_homed` twin waits for another thread, whatever this and `no_block` say.
     pub no_foreign_callback: bool,
     /// Whether no code that it can reach waits or loops. See [`crate::leaf`].
     pub no_block: bool,

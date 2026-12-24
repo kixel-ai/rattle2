@@ -348,8 +348,8 @@ impl Sources<'_> {
                     && !of_program.is_some_and(|it| it.contains(part));
             }
             // What a crate's proof, inputs and MIR don't come from.
-            let is_other =
-                ["bugs.py", "snek.toml", "LICENSE"].contains(&part) || part.ends_with(".md");
+            let is_other = ["api.json", "bugs.py", "snek.toml", "LICENSE"].contains(&part)
+                || part.ends_with(".md");
             !is_other && !is_below(part, "mir")
         };
         let files: Vec<_> = self

@@ -4,7 +4,7 @@ use crate::Error;
 use serde_json::Value;
 use snek_ffi::abi::{Abi, Back, Export, Lent, Ty};
 use snek_ffi::header::decl;
-use snek_ffi::ir::{Access, Closure, Function, Int, Mutability, Receiver, Type, Variant};
+use snek_ffi::ir::{Access, Closure, Field, Function, Int, Mutability, Receiver, Type, Variant};
 use snek_ffi::name::member;
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -43,16 +43,17 @@ struct Writer<'a> {
     count: usize,
 }
 
-pub fn program(abi: &Abi, calls: &[Value]) -> Result<String> {
+/// `answered` has the names of the files in `mir/` with an answer for each line of `cases.txt`.
+pub fn program(abi: &Abi, calls: &[Value], answered: &[String]) -> Result<String> {
     let lib = &abi.prefix;
-    let mut out =
-        format!("// Written by ffi-replay.\n#include \"{lib}.h\"\n#include \"test.h\"\n\n");
-    let modes = [
-        (Mode::Plain, "plain"),
-        (Mode::Ref, "ref"),
-        (Mode::Homed, "homed"),
-    ];
-    for (mode, name) in modes {
+    let mut out = format!(
+        "// Written by snek-ffi/examples/replay.\n#include \"{lib}.h\"\n#include \"test.h\"\n\n"
+    );
+    let mut modes = vec![(Mode::Plain, "plain"), (Mode::Ref, "ref")];
+    if abi.api.unsent() {
+        modes.push((Mode::Homed, "homed"));
+    }
+    for &(mode, name) in &modes {
         let mut writer = Writer {
             abi,
             mode,
@@ -83,18 +84,47 @@ pub fn program(abi: &Abi, calls: &[Value]) -> Result<String> {
             body,
             "\tat = \"what is left of {lib}, {name}\";\n\t{name}_rest();"
         )?;
+        if mode == Mode::Plain {
+            let frees = writer.block(Writer::frees)?;
+            writeln!(functions, "static void frees(void) {{\n{frees}}}")?;
+            writeln!(body, "\tat = \"what {lib} frees\";\n\tfrees();")?;
+        }
+        for (_, function) in abi.api.all() {
+            let takes_bytes = matches!(&function.params[..], [it] if matches!(&it.ty, Type::Ref(_, it) if **it == Type::Slice));
+            let is_answered = answered.iter().any(|it| it == function.name());
+            let is_plain = function.receiver.is_none() && function.ok == Type::Int(Int::U64);
+            if !(takes_bytes && is_answered && is_plain) || mode == Mode::Homed {
+                continue;
+            }
+            let (form, export) = match mode {
+                Mode::Ref => ("cases_ref", abi.twin(function, None).map(|it| it.export)),
+                _ => ("cases", abi.export(function, None)),
+            };
+            let export = export.ok_or("it has no such form")?;
+            writeln!(
+                body,
+                "\t{form}(folder, \"{}\", {});",
+                function.name(),
+                export.call.name
+            )?;
+        }
         writeln!(
             out,
-            "{functions}static void replay_{name}(void) {{\n{body}}}\n"
+            "{functions}static void replay_{name}(const char *folder) {{\n\t(void)folder;\n{body}}}\n"
         )?;
     }
     // Some answers depend on all calls before, so a process makes the calls of one mode only.
     let runs: String = (modes.iter())
-        .map(|it| format!("\tif (strcmp(argv[1], \"{0}\") == 0) replay_{0}();\n", it.1))
+        .map(|it| {
+            format!(
+                "\tif (strcmp(argv[1], \"{0}\") == 0) replay_{0}(argv[2]);\n",
+                it.1
+            )
+        })
         .collect();
     writeln!(
         out,
-        "int main(int argc, char **argv) {{\n\tCHECK(argc == 2);\n\tCHECK({lib}_contract() == {});\n\tCHECK({lib}_std_abi() == SNEK_STD_ABI);\n{runs}}}",
+        "int main(int argc, char **argv) {{\n\tCHECK(argc == 3);\n\tCHECK({lib}_contract() == {});\n\tCHECK({lib}_std_abi() == SNEK_STD_ABI);\n\tLIBRARY({lib});\n{runs}}}",
         abi.rt("contract").to_uppercase()
     )?;
     Ok(out)
@@ -634,7 +664,8 @@ impl Writer<'_> {
         Ok(())
     }
 
-    /// Frees what a call returned by value, but for the objects in it, which have names by now.
+    /// Frees what a call returned by value, but for the objects in it, which have names by now. Of the `_ref` twins it frees
+    /// each part on its own, as C may keep some of them.
     fn release(&mut self, ty: &Type, got: &str, value: &Value) -> Result<()> {
         let free = |name: String| format!("{name}_free");
         match ty.base() {
@@ -644,7 +675,12 @@ impl Writer<'_> {
             Type::List(_, item) => {
                 let mut objects = false;
                 snek_ffi::ir::each(item, &mut |it| objects |= matches!(it, Type::Object(_)));
-                if objects {
+                if self.mode == Mode::Ref && !objects {
+                    for (n, it) in value.as_array().into_iter().flatten().enumerate() {
+                        self.release(item, &format!("{got}.ptr[{n}]"), it)?;
+                    }
+                }
+                if objects || self.mode == Mode::Ref {
                     self.line(format!("{got}.len = 0;"));
                 }
                 self.line(format!("{}({got});", free(self.abi.list(item))));
@@ -668,15 +704,112 @@ impl Writer<'_> {
                     )?;
                 }
             }
+            Type::Record(i) if self.mode == Mode::Ref => {
+                let it = &self.abi.api.records[*i];
+                if it.opaque.is_none() {
+                    for (it, value) in it.fields.iter().zip(parts(&it.fields, it.tuple, value)?) {
+                        self.release(&it.ty, &format!("{got}.{}", c_field(&it.name)), value)?;
+                    }
+                }
+            }
+            Type::Enum(i) if self.mode == Mode::Ref => {
+                let (_, found, values) = variant(&self.abi.api.enums[*i].variants, value)?;
+                for (it, value) in found.fields.iter().zip(values) {
+                    let inside = format!("{got}.{}.{}", member(&found.name), c_field(&it.name));
+                    self.release(&it.ty, &inside, value)?;
+                }
+            }
             ty @ (Type::Record(_) | Type::Enum(_)) if self.abi.owns(ty) => {
                 let functions = self.abi.type_functions(ty);
                 let it = functions
                     .iter()
                     .find(|it| it.name.ends_with("_free"))
                     .ok_or("no free")?;
-                self.line(format!("{}(&{got});", it.name));
+                // Of a list's items, C may only read any but those that it frees.
+                self.line(format!(
+                    "{}(({} *)&{got});",
+                    it.name,
+                    decl(&self.abi.ty(ty), "").trim_end()
+                ));
             }
             _ => {}
+        }
+        Ok(())
+    }
+
+    /// A value of a type, with a buffer of Rust's in each place that has one, for C to free. Only Rust makes a list or a handle.
+    fn owned(&self, ty: &Type) -> String {
+        let abi = self.abi;
+        let c = abi.ty(ty);
+        let nothing = || format!("({}){{0}}", decl(&c, "").trim_end());
+        match ty {
+            Type::Record(i) if abi.api.records[*i].opaque.is_none() => {
+                self.owned_fields(&abi.api.records[*i].fields, &decl(&c, ""))
+            }
+            ty if !abi.owns(ty) => nothing(),
+            ty if Abi::is_buf(ty) => format!("{}_buf_copy(view(\"owned\", 5))", abi.prefix),
+            Type::Option(inner) if Abi::nullable(inner) => self.owned(inner),
+            Type::Option(inner) => {
+                self.literal(&c, &[("some", "true".into()), ("value", self.owned(inner))])
+            }
+            Type::Tuple(types) => {
+                let fields = types.iter().enumerate();
+                let fields: Vec<_> = fields
+                    .map(|(n, it)| (format!("_{n}"), self.owned(it)))
+                    .collect();
+                self.literal(&c, &named(&fields))
+            }
+            Type::Enum(i) => {
+                let variants = &abi.api.enums[*i].variants;
+                let owns = |it: &&Variant| it.fields.iter().any(|it| abi.owns(&it.ty));
+                (variants.iter().find(owns)).map_or_else(nothing, |it| self.owned_variant(*i, it))
+            }
+            _ => nothing(),
+        }
+    }
+
+    fn owned_fields(&self, fields: &[Field], name: &str) -> String {
+        let fields: Vec<String> = (fields.iter())
+            .map(|it| format!(".{} = {}", c_field(&it.name), self.owned(&it.ty)))
+            .collect();
+        format!("({}){{{}}}", name.trim_end(), fields.join(", "))
+    }
+
+    fn owned_variant(&self, i: usize, it: &Variant) -> String {
+        let tag = self.abi.constant(i, &it.name);
+        let mut fields = vec![("tag", tag)];
+        let inside = member(&it.name);
+        if !it.fields.is_empty() {
+            let name = self.abi.payload(i, &it.name);
+            fields.push((&inside, self.owned_fields(&it.fields, &name)));
+        }
+        self.literal(&self.abi.ty(&Type::Enum(i)), &fields)
+    }
+
+    /// Frees a value of each type that has a function for it, of an enum one for each variant. No recorded call returns most.
+    fn frees(&mut self) -> Result<()> {
+        let abi = self.abi;
+        let records = (0..abi.api.records.len()).map(Type::Record);
+        let enums = (0..abi.api.enums.len()).map(Type::Enum);
+        for ty in records.chain(enums).filter(|it| abi.owns(it)) {
+            let functions = abi.type_functions(&ty);
+            let free = functions.iter().find(|it| it.name.ends_with("_free"));
+            let free = free.ok_or("no free")?;
+            let values = match &ty {
+                Type::Enum(i) => (abi.api.enums[*i].variants.iter())
+                    .map(|it| self.owned_variant(*i, it))
+                    .collect(),
+                ty => vec![self.owned(ty)],
+            };
+            for it in values {
+                self.line(format!("{}(&{it});", free.name));
+            }
+        }
+        let lists = format!("{}_vec_", abi.prefix);
+        for free in abi.names().keys().filter(|it| it.starts_with(&lists)) {
+            if let Some(list) = free.strip_suffix("_free") {
+                self.line(format!("{free}(({list}){{0}});"));
+            }
         }
         Ok(())
     }
@@ -766,6 +899,10 @@ impl Writer<'_> {
                 (all, _) => Value::Array(all.iter().map(|it| (*it).clone()).collect()),
             };
             self.answered(take, &export, None, vec![variable.to_string()], &value)?;
+        }
+        let functions = self.abi.type_functions(&ty);
+        if let Some(drop) = functions.iter().find(|it| it.name.ends_with("_drop")) {
+            self.line(format!("{}({variable}, &status);", drop.name));
         }
         self.line(format!("{}_free({variable});", self.abi.object(i)));
         Ok(())
@@ -864,6 +1001,13 @@ impl Writer<'_> {
                 args.extend([function, format!("&{count}")]);
                 counts.push((count, calls.len()));
                 continue;
+            }
+            if let Type::Enum(i) = ty
+                && (abi.api.enums[*i].traits.eq || abi.api.enums[*i].traits.debug)
+            {
+                let it = self.value(ty, value)?;
+                let it = self.bind(&abi.ty(ty), "given", &it);
+                self.equal(ty, &it, value)?;
             }
             // Borrows may name bytes of Rust's, or of C's own.
             let c = export

@@ -1066,18 +1066,26 @@ fn checked(api: &Api) -> Vec<bool> {
             }
         }
         if function.holds {
-            mark(&function.ok);
+            mark(holder(function));
         }
     }
     checked
+}
+
+/// What holds the borrow that `function` returns: its result, or what an `Option` of one has.
+fn holder(function: &Function) -> &Type {
+    match &function.ok {
+        Type::Option(it) => it,
+        ty => ty,
+    }
 }
 
 /// Whether a value of each object may hold a borrow of another handle.
 fn held(api: &Api) -> Vec<bool> {
     let mut held = vec![false; api.objects.len()];
     for (_, function) in api.all().filter(|(_, it)| it.holds) {
-        if let Type::Object(i) = function.ok {
-            held[i] = true;
+        if let Type::Object(i) = holder(function) {
+            held[*i] = true;
         }
     }
     held

@@ -3,6 +3,7 @@
 use crate::abi::Abi;
 use crate::collect::{Source, collect};
 use crate::ir::Api;
+use crate::lock::Lock;
 use crate::{glue, header};
 use rattle_ir::proof;
 use serde::Deserialize;
@@ -58,6 +59,18 @@ pub fn read(folder: &Path) -> Result<Library> {
         })
     };
     own().map_err(|error: String| format!("{}: {error}", folder.display()))
+}
+
+impl Library {
+    /// What its `api.json` has to be.
+    pub fn lock(&self) -> Lock {
+        Lock::new(&self.api, &self.name)
+    }
+
+    /// What its C header declares, for a review to read.
+    pub fn outline(&self) -> Result<String> {
+        Ok(header::outline(&Abi::new(&self.api, &self.name)?))
+    }
 }
 
 /// Paths below the output folder, and the text of each.

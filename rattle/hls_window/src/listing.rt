@@ -85,6 +85,7 @@ pub struct Listing {
     /// the others more media under the same URL.
     is_started: bool,
     before: Before,
+    ghost fits: { before.discontinuity ≤ 18446744073709551615 },
 }
 
 impl Listing {
@@ -101,7 +102,9 @@ impl Listing {
     }
 
     /// The target of a playlist that is to have at least this one.
-    pub fn raise_target(&mut self, target: u64) {
+    pub fn raise_target(&mut self, target: u64)
+        ensures { (self.new.before ≡ self.old.before) × (self.new.is_started ≡ self.old.is_started) }
+    {
         self.target = self.target.max(target);
     }
 
@@ -123,7 +126,9 @@ impl Listing {
     }
 
     /// Whether these are not another rendition's groups.
-    pub fn is_own(&self, groups: &Groups) -> bool {
+    pub fn is_own(&self, groups: &Groups) -> bool
+        ensures { result ≡ true → specs.IsOwn self.now.before.after groups.now.starts }
+    {
         match (self.before.after, groups.first()) {
             (Some(after), Some(first)) => first > after,
             (Some(_), None) => false,
@@ -132,7 +137,9 @@ impl Listing {
     }
 
     /// Whether a slot is a segment of the track before.
-    pub fn is_before(&self, slot: &Slot) -> bool {
+    pub fn is_before(&self, slot: &Slot) -> bool
+        ensures { result ≡ specs.is_before self.now.before.start slot.now }
+    {
         match slot {
             Slot::Media(it) => it.segment < self.before.start,
             Slot::Gap { segment, .. } => *segment < self.before.start,
@@ -141,33 +148,41 @@ impl Listing {
     }
 
     /// Another publisher runs, so a discontinuity starts here for each rendition.
-    pub fn restart(&mut self) {
+    pub fn restart(&mut self)
+        ensures {
+            (self.new.before ≡ record self.old.before { discontinuity = specs.raised self.old.before.discontinuity })
+            × (self.new.is_started ≡ self.old.is_started)
+        }
+    {
         self.before.discontinuity = self.before.discontinuity.saturating_add(1);
     }
 
     /// The timeline went back, so the next row starts anew.
     pub fn reset(&mut self)
-        ensures { self.new.is_started ≡ false }
+        ensures {
+            (self.new.before ≡ record self.old.before { covered = None; is_broken = true }) × (self.new.is_started ≡ false)
+        }
     {
         self.is_started = false;
         self.before.is_broken = true;
         self.before.covered = None;
     }
 
-    /// The row of a completed slot. `None` for a reset, and until there is a segment to start with.
+    /// The row of a completed slot that is not of the track before. `None` for a reset, and until there is a segment to start
+    /// with.
     pub fn row(&mut self, slot: Slot) -> Option<Row>
-        ensures { specs.Lists slot self.old.is_started self.new.is_started result }
+        ensures { specs.Lists slot self.old self.new result }
     {
         let (segment, groups, start, media, end, content) = match slot {
             Slot::Reset => return None,
             Slot::Gap { segment, start, end } => {
-                if !self.is_started || segment < self.before.start {
+                if !self.is_started {
                     return None;
                 }
                 (segment, Groups::new(), start, start, end, None)
             }
             Slot::Media(it) => {
-                if it.segment < self.before.start || !self.is_started && !(it.is_whole && self.is_own(&it.groups)) {
+                if !self.is_started && !(it.is_whole && self.is_own(&it.groups)) {
                     return None;
                 }
                 self.is_started = true;

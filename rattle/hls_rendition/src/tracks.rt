@@ -141,7 +141,8 @@ impl Tracks {
 
     /// Another track, or another config of the same, goes on under the same playlist.
     ///
-    /// The one before it still lists the segment that waits for its end. Until then, all that comes is of that one.
+    /// The one before it still lists the segment that waits for its end. Until then, all that comes is of that one. It all ends
+    /// after 2^64 tracks, which no stream has, as they could no longer be counted.
     pub fn replace(&mut self, source: Source) {
         if self.over.is_some() || self.is_dropped {
             return;
@@ -158,6 +159,10 @@ impl Tracks {
                 claim.anew(next.start);
                 self.start(next, claim);
             }
+            return;
+        }
+        if self.now.turn() == u64::MAX {
+            self.cut();
             return;
         }
         let is_listing = self.now.retire(Some(&source));

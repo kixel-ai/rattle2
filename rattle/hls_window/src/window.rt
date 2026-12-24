@@ -156,7 +156,9 @@ impl Window {
     }
 
     /// `EXT-X-DISCONTINUITY-SEQUENCE`.
-    pub fn discontinuity(&self) -> u64 {
+    pub fn discontinuity(&self) -> u64
+        ensures { result ≡ specs.count self.now }
+    {
         match self.rows.front() {
             Some(row) => row.discontinuity,
             None => self.discontinuity,

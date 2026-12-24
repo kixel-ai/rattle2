@@ -28,7 +28,9 @@ pub enum Taken {
 }
 
 /// Whether a group is past those up to `last`.
-pub fn is_past(last: Option<u64>, group: Option<u64>) -> bool {
+pub fn is_past(last: Option<u64>, group: Option<u64>) -> bool
+    ensures { result ≡ false → (it : ℕ) → group ≡ Some it → (end : ℕ) × (last ≡ Some end) × (it ≤ end) }
+{
     match (last, group) {
         (None, _) => true,
         (Some(last), Some(group)) => group > last,
@@ -38,7 +40,10 @@ pub fn is_past(last: Option<u64>, group: Option<u64>) -> bool {
 
 impl Share {
     /// What it has of `slot`.
-    pub fn take(&self, slot: Slot) -> Taken {
+    pub fn take(&self, slot: Slot) -> Taken
+        requires { specs.Rises None (specs.slot_groups slot) }
+        ensures { specs.Takes self.now slot result }
+    {
         let Share::Through { last, theirs } = *self else { return Taken::Whole(slot) };
         let Slot::Media(it) = slot else { return Taken::Whole(slot) };
         if !is_past(last, it.groups.last()) {
@@ -63,23 +68,19 @@ impl Share {
     }
 
     /// The same share once `group`, at `at`, has come. If that is the first of the next track, this one ends there.
-    pub fn after(self, group: u64, at: At) -> Share {
+    pub fn after(self, group: u64, at: At) -> Share
+        ensures { specs.limit result ≡ specs.limit self }
+    {
         match self {
             Share::Through { last, theirs: None } if is_past(last, Some(group)) => Share::Through { last, theirs: Some(at) },
             it => it,
         }
     }
 
-    /// Whether a segment that starts with this group is the next track's.
-    pub fn is_theirs(&self, first: Option<u64>) -> bool {
-        match *self {
-            Share::All => false,
-            Share::Through { last, .. } => is_past(last, first),
-        }
-    }
-
     /// Whether another track replaces this one.
-    pub fn is_ending(&self) -> bool {
+    pub fn is_ending(&self) -> bool
+        ensures { (result ≡ false → self.now ≡ types.All) × (result ≡ true → self.now ≢ types.All) }
+    {
         match self {
             Share::All => false,
             Share::Through { .. } => true,

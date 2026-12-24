@@ -1,0 +1,171 @@
+-- What is true of the rows of a track, and of those of the tracks that one playlist goes through.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.hls_grid.specs use UpTo, all_counted, held, listings, slot_segment, state
+from Rattle.hls_grid.specs.Lemmas.Numbers use Agrees
+from Rattle.hls_grid.types use Media, grid-Grid as Grid, grid-Slot as Slot
+from Rattle.hls_rendition.types use All, Nothing, Part, Through, Whole, lister-Lister as Lister, share-At as At,
+    share-Share as Share, share-Taken as Taken
+from Rattle.hls_window.specs use Consecutive, Follows, drop, length, upcoming
+from Rattle.hls_window.types use Failed, Live, listing-Before as Before, listing-Listing as Listing, listing-Row as Row, window-Phase as Phase, window-Window as Window
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, true, ⊤, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+pub from Rattle.hls_grid.specs use Count
+pub from Rattle.hls_window.specs use slot_groups
+
+-- ---- Groups
+
+abbrev pub groups_of : List Row → List ℕ
+groups_of [] = []
+groups_of (row ∷ rows) = row.groups.starts ++ groups_of rows
+
+abbrev pub IsPast : (last : Option ℕ) → (group : ℕ) → Type 0
+IsPast None _ = ⊤
+IsPast (Some last) group = last < group
+
+-- Each group starts after the one before it, and the first after `last`.
+abbrev pub Rises : (last : Option ℕ) → List ℕ → Type 0
+Rises _ [] = ⊤
+Rises last (group ∷ groups) = IsPast last group × Rises (Some group) groups
+
+-- No group is past `last`. There is none at all if that is `None`.
+abbrev pub Ends : (last : Option ℕ) → List ℕ → Type 0
+Ends None groups = groups ≡ []
+Ends (Some last) groups = UpTo last groups
+
+-- ---- Which groups are a track's
+
+-- The last group that is its own, once another track replaced it: `Some None` if it has none.
+abbrev pub limit : Share → Option (Option ℕ)
+limit All = None
+limit (Through last _) = Some last
+
+abbrev pub Shares : Share → List ℕ → Type 0
+Shares All _ = ⊤
+Shares (Through last _) groups = Ends last groups
+
+-- What a track lists of a slot: the whole of it, the groups of a segment that are its own, or nothing. The last two are only for a
+-- segment, and only once another track replaced this one.
+abbrev pub Takes : Share → Slot → Taken → Type 0
+Takes share slot (Whole it) = (it ≡ slot) × Shares share (slot_groups slot)
+Takes share slot (Part it) =
+    (media part : _) × (slot ≡ Media media) × (it ≡ Media part) × (part.segment ≡ media.segment) × (share ≢ All)
+    × Shares share part.groups.starts × (rest : List ℕ) × (media.groups.starts ≡ part.groups.starts ++ rest)
+Takes share slot Nothing = (media : _) × (slot ≡ Media media) × (share ≢ All)
+
+-- ---- The rows of one track
+
+-- `row` is one of a track that went on from `from`: its number is not one of the track before, and there were `marks`
+-- discontinuities as of it, which is more than before the track if that starts with one.
+abbrev pub IsRow : (from : Before) (marks : ℕ) → Row → Type 0
+IsRow from marks row = (from.start ≤ row.segment) × (row.discontinuity ≡ marks) × (upcoming from ≤ marks)
+
+abbrev pub AreLater : (from : Before) (marks : ℕ) → List Row → Type 0
+AreLater _ _ [] = ⊤
+AreLater from marks (row ∷ rows) =
+    IsRow from marks row × (from.start < row.segment) × (row.is_broken ≡ false) × AreLater from marks rows
+
+-- Only the first row starts with a discontinuity. If the track started with one, then its first row did, or that has left.
+abbrev pub AreRows : (from : Before) (marks : ℕ) → List Row → Type 0
+AreRows _ _ [] = ⊤
+AreRows from marks (row ∷ rows) =
+    IsRow from marks row × ((row.is_broken ≡ true) ⊎ ((from.start < row.segment) ⊎ (from.is_broken ≡ false)))
+    × AreLater from marks rows
+
+abbrev pub Below : (next : ℕ) → List Row → Type 0
+Below _ [] = ⊤
+Below next (row ∷ rows) = (row.segment < next) × Below next rows
+
+-- What is always true of the rows that a track has listed and of those that it is about to. It went on from `from`, and leaves
+-- `now` and the segments from `next` on.
+pub record Lists (from now : Before) (share : Share) (next : ℕ) (rows : List Row) : Type 0 where
+  pub start : now.start ≡ from.start
+  pub after : now.after ≡ from.after
+  pub left : from.start ≤ next
+  pub count : from.discontinuity ≤ now.discontinuity
+  pub coming : upcoming from ≤ upcoming now
+  pub marks : ℕ
+  pub are : AreRows from marks rows
+  pub most : marks ≤ now.discontinuity
+  pub below : Below next rows
+  pub groups : Rises from.after (groups_of rows)
+  pub shares : Shares share (groups_of rows)
+
+-- A track that has `rows`, with the slots `rest` still to list. After those it is as `grid` says, and `seen` is the newest group.
+pub record Runs (grid : Grid) (seen : Option ℕ) (from : Before) (share : Share) (listing : Listing) (next : ℕ) (phase : Phase)
+    (rows : List Row) (rest : List Slot) : Type 0 where
+  pub count : Count
+  pub last : Count
+  pub counts : all_counted (Some count) rest ≡ Some last
+  pub agrees : Agrees last grid.newest
+  pub follows : Follows count rows
+  pub lists : Lists from listing.before share next rows
+  pub below : (next : ℕ) → count.next ≡ Some next → Below next rows
+  pub exact : phase ≡ Live → (rows ≡ []) ⊎ (lists.marks ≡ listing.before.discontinuity)
+  pub waits : listing.before.is_broken ≡ true → rows ≡ []
+  pub stopped : listing.is_started ≡ false → rows ≡ []
+  pub started : listing.is_started ≡ true → (next : ℕ) × (count.next ≡ Some next) × (from.start < next)
+  pub whole : listing.before.is_broken ≡ false → (listing.is_started ≡ true) ⊎ (from.is_broken ≡ false)
+  pub fresh : listing.is_started ≡ true → (last : ℕ) → from.after ≡ Some last → (newest : ℕ) × (seen ≡ Some newest) × (last < newest)
+  pub rises : Rises (cond listing.is_started from.after None) (groups_of rows ++ (listings rest ++ held (state grid)))
+  pub ends : Ends seen (groups_of rows ++ (listings rest ++ held (state grid)))
+
+-- What is true of a track between any two calls. Once another replaced it and it is complete, its grid no longer counts.
+pub record Sound (grid : Grid) (it : Lister) : Type 0 where
+  pub lists : Lists it.from.1 it.listing.before it.share it.next it.window.rows
+  pub turn : Consecutive it.window.rows
+  pub few : length it.window.rows ≤ 256
+  pub runs : Runs grid it.seen it.from.1 it.share it.listing it.next it.window.phase it.window.rows []
+      ⊎ ((it.share ≢ All) × (it.window.phase ≢ Live))
+
+-- ---- What the parts of one call do
+
+abbrev pub IsLive : Window → Type 0
+IsLive it = it.phase ≡ Live
+
+abbrev pub IsOpen : Lister → Type 0
+IsOpen it = IsLive it.window × (length it.window.rows ≤ 256)
+
+-- The timeline started anew.
+abbrev pub Anew : (old new : Listing) → Type 0
+Anew old new = (new.before ≡ record old.before { covered = None; is_broken = true }) × (new.is_started ≡ false)
+
+-- `rows` were added to those of `old`, and the oldest dropped. It fails once it can't count more.
+abbrev pub Pushed : (old : List Row) (rows : List Row) (new : Window) → Type 0
+Pushed old rows new = ((new.phase ≡ Failed) × (new.rows ≡ []))
+    ⊎ ((new.phase ≡ Live) × (length new.rows ≤ 256)
+        × (count : ℕ) × (count ≤ length (old ++ rows)) × (new.rows ≡ drop count (old ++ rows)))
+
+abbrev pub IsListing : Grid → (seen : Option ℕ) → Lister → (rows : List Row) → (rest : List Slot) → Type 0
+IsListing grid seen it rows rest = Runs grid seen it.from.1 it.share it.listing it.next it.window.phase rows rest
+
+-- All rows, once what follows is the next track's.
+abbrev pub IsLast : Lister → List Row → Type 0
+IsLast it rows = (it.share ≢ All) × Lists it.from.1 it.listing.before it.share it.next rows
+    × (count : Count) × (count.owed ≡ 0) × Follows count rows
+
+-- What a call never changes, and a count that never goes down.
+abbrev pub Stays : (old new : Lister) → Type 0
+Stays old new = (new.from ≡ old.from) × (limit new.share ≡ limit old.share)
+    × (old.listing.before.discontinuity ≤ new.listing.before.discontinuity)
+
+-- `rows` are to be added, which `old` made of `slots` but for `rest`.
+abbrev pub Gathered : (old new : Lister) → (slots rest : List Slot) → (rows : List Row) → Type 0
+Gathered old new slots rest rows =
+    (new ≡ record old { listing = new.listing; window = new.window; next = new.next })
+    × (new.window.phase ≡ old.window.phase) × (length new.window.rows ≤ 256)
+    × (old.listing.before.discontinuity ≤ new.listing.before.discontinuity)
+    × ((grid : Grid) (seen : Option ℕ) → IsListing grid seen old old.window.rows slots
+        → IsListing grid seen new (new.window.rows ++ rows) rest)
+
+-- The same for all of `slots`, or up to one with a group of the next track if `is_over`.
+abbrev pub Gathers : (old new : Lister) → (slots : List Slot) → (rows : List Row) → (is_over : Bool) → Type 0
+Gathers old new slots rows false = Gathered old new slots [] rows
+Gathers old new slots rows true =
+    (new ≡ record old { listing = new.listing; window = new.window; next = new.next })
+    × (new.window.phase ≡ old.window.phase) × (length new.window.rows ≤ 256)
+    × (old.listing.before.discontinuity ≤ new.listing.before.discontinuity) × IsLast new (new.window.rows ++ rows)
+
+-- The newest group once `group` came, if one did.
+abbrev pub newest : (seen : Option ℕ) → (group : Option (ℕ × Option At)) → Option ℕ
+newest seen None = seen
+newest _ (Some (group, _)) = Some group

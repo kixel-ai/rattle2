@@ -1,0 +1,369 @@
+-- What stays true of a track as it lists one slot after another.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.hls_grid.specs use Count, UpTo, Within, all_counted, anew, counted, held, listings, slot_segment, state
+from Rattle.hls_grid.specs.Lemmas.Groups use within-append, within-later, within-same, within-within
+from Rattle.hls_grid.specs.Lemmas.Numbers use Agrees
+from Rattle.hls_grid.types use Gap, Media, Reset, grid-Grid as Grid, grid-Slot as Slot
+from Rattle.hls_rendition.crate.proofs.Groups use
+    ends-append, ends-none, ends-within, fresh-own, groups-append, rises-free, rises-own, rises-within
+from Rattle.hls_rendition.specs use
+    Anew, AreLater, AreRows, Below, Ends, IsRow, Lists, Rises, Runs, Shares, groups_of
+from Rattle.hls_rendition.types use All, Through, share-Share as Share
+from Rattle.hls_window.specs use Adds, Follows, IsOwn, drop, is_before, length, raised, slot_groups, upcoming
+from Rattle.hls_window.specs.Lemmas.Numbered use follows-none, follows-row
+from Rattle.hls_window.types use Live, listing-Before as Before, listing-Listing as Listing, listing-Row as Row, window-Phase as Phase
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, inl, inr, min, refl, true, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- Counting
+
+never : (slots : List Slot) → all_counted None slots ≡ None
+never [] = refl
+never (_ ∷ slots) = never slots
+
+pub counts_on : (count : Count) (slot : Slot) (slots : List Slot) {last : Count}
+    → all_counted (counted (Some count) slot) slots ≡ Some last
+    → (next : Count) × (counted (Some count) slot ≡ Some next) × (all_counted (Some next) slots ≡ Some last)
+counts_on count slot slots {last} = go (counted (Some count) slot) refl
+  where
+    go : (it : Option Count) → counted (Some count) slot ≡ it → all_counted it slots ≡ Some last
+        → (next : Count) × (counted (Some count) slot ≡ Some next) × (all_counted (Some next) slots ≡ Some last)
+    go None _ is = absurd (cc (is, never slots))
+    go (Some next) same is = (next, same, is)
+
+-- A slot's number is the one that is next, or a later one.
+pub counted-from : (count last : Count) (slot : Slot) (next segment : ℕ) → counted (Some count) slot ≡ Some last
+    → count.next ≡ Some next → slot_segment slot ≡ Some segment → next ≤ segment
+counted-from count last Reset next segment _ _ is = absurd (cc (is))
+counted-from count last (Media media) next segment is from at = grind
+counted-from count last (Gap number start end) next segment is from at = grind
+
+-- The next one after it.
+pub counted-next : (count last : Count) (slot : Slot) (segment : ℕ) → counted (Some count) slot ≡ Some last
+    → slot_segment slot ≡ Some segment → last.next ≡ Some (segment + 1)
+counted-next count last Reset segment _ is = absurd (cc (is))
+counted-next count last (Media media) segment is at = grind
+counted-next count last (Gap number start end) segment is at = grind
+
+-- A segment comes only once no gap is owed.
+pub counted-paid : (count last : Count) (slot : Slot) {media : _} → counted (Some count) slot ≡ Some last → slot ≡ Media media
+    → (count.owed ≡ 0) × (last.owed ≡ 0)
+counted-paid count last slot is at = grind
+
+pub listings-slot : (slot : Slot) (rest : List Slot) → listings (slot ∷ rest) ≡ slot_groups slot ++ listings rest
+listings-slot (Media it) rest = refl
+listings-slot (Gap _ _ _) rest = refl
+listings-slot Reset rest = refl
+
+-- ---- Rows
+
+pub below-more : (one other : ℕ) (rows : List Row) → one ≤ other → Below one rows → Below other rows
+below-more one other [] _ _ = _
+below-more one other (row ∷ rows) le (less, rest) = (omega (less, le), below-more one other rows le rest)
+
+pub below-append : (next : ℕ) (rows : List Row) (row : Row) → Below next rows → row.segment < next → Below next (rows ++ [ row ])
+below-append next [] row _ less = (less, _)
+below-append next (it ∷ rows) row (first, rest) less = (first, below-append next rows row rest less)
+
+pub later-append : (from : Before) (marks : ℕ) (rows : List Row) (row : Row) → AreLater from marks rows → IsRow from marks row
+    → from.start < row.segment → row.is_broken ≡ false → AreLater from marks (rows ++ [ row ])
+later-append from marks [] row _ is less whole = (is, less, whole, _)
+later-append from marks (it ∷ rows) row (first, past, on, rest) is less whole =
+    (first, past, on, later-append from marks rows row rest is less whole)
+
+pub rows-append : (from : Before) (marks : ℕ) (it : Row) (rows : List Row) (row : Row) → AreRows from marks (it ∷ rows)
+    → IsRow from marks row → from.start < row.segment → row.is_broken ≡ false → AreRows from marks ((it ∷ rows) ++ [ row ])
+rows-append from marks it rows row (first, how, rest) is less whole = (first, how, later-append from marks rows row rest is less whole)
+
+-- ---- Slots that give no row
+
+within-back : (front back : List ℕ) → Within back (front ++ back)
+within-back front back = within-append [] front back back _ (within-same back)
+
+pub front-within : (front back : List ℕ) → Within front (front ++ back)
+front-within front back = subst (λ list. Within list (front ++ back)) (append-nil front)
+    (within-append front front [] back (within-same front) _)
+
+pub within-rest : (front : List ℕ) (slot : Slot) (rest : List Slot) (left : List ℕ)
+    → Within (front ++ (listings rest ++ left)) (front ++ (listings (slot ∷ rest) ++ left))
+within-rest front slot rest left = rw (listings-slot slot rest)
+    (within-append front front (listings rest ++ left) ((slot_groups slot ++ listings rest) ++ left) (within-same front)
+        (within-append (listings rest) (slot_groups slot ++ listings rest) left left
+            (within-back (slot_groups slot) (listings rest)) (within-same left)))
+
+pub slot-within : (front : List ℕ) (slot : Slot) (rest : List Slot) (left : List ℕ)
+    → Within (slot_groups slot) (front ++ (listings (slot ∷ rest) ++ left))
+slot-within front slot rest left = rw (listings-slot slot rest)
+    (within-within _ _ _ (front-within (slot_groups slot) (listings rest))
+        (within-within _ _ _ (front-within (slot_groups slot ++ listings rest) left) (within-back front _)))
+
+-- A slot before the first that a track lists.
+pub runs-skip : {grid : Grid} {seen : Option ℕ} {from : Before} {share : Share} {listing : Listing} {next : ℕ} {phase : Phase}
+    {rows : List Row} {rest : List Slot} (slot : Slot) → Runs grid seen from share listing next phase rows (slot ∷ rest)
+    → listing.is_started ≡ false → Runs grid seen from share listing next phase rows rest
+runs-skip {grid} {seen} {from} {share} {listing} {next} {phase} {rows} {rest} slot it off =
+    let on = counts_on it.count slot rest it.counts in
+    let none = it.stopped off in
+    let few = within-rest (groups_of rows) slot rest (held (state grid)) in
+    record {
+      count = on.0;
+      last = it.last;
+      counts = on.2;
+      agrees = it.agrees;
+      follows = subst (Follows on.0) (sym none) (follows-none on.0);
+      lists = it.lists;
+      below = λ next _. subst (Below next) (sym none) _;
+      exact = it.exact;
+      waits = it.waits;
+      stopped = it.stopped;
+      started = λ on. absurd (cc (on, off));
+      whole = it.whole;
+      fresh = it.fresh;
+      rises = rises-within _ _ _ few it.rises;
+      ends = ends-within _ _ _ few it.ends;
+    }
+
+pub skip-count : {grid : Grid} {seen : Option ℕ} {from : Before} {share : Share} {listing : Listing} {next : ℕ} {phase : Phase}
+    {rows : List Row} {rest : List Slot} (slot : Slot) (it : Runs grid seen from share listing next phase rows (slot ∷ rest))
+    (off : listing.is_started ≡ false) → (runs-skip slot it off).count ≡ (counts_on it.count slot rest it.counts).0
+unfolding counts_on runs-skip
+skip-count slot it off = refl
+
+-- Each slot is one of the track's own segments, once it has listed any.
+pub runs-later : {grid : Grid} {seen : Option ℕ} {from : Before} {share : Share} {listing : Listing} {next : ℕ} {phase : Phase}
+    {rows : List Row} {rest : List Slot} (slot : Slot) → Runs grid seen from share listing next phase rows (slot ∷ rest)
+    → is_before listing.before.start slot ≡ true → listing.is_started ≡ false
+runs-later {from = from} {listing = listing} {rest = rest} slot it early = go listing.is_started refl (slot_segment slot) refl
+  where
+    go : (is : Bool) → listing.is_started ≡ is → (at : Option ℕ) → slot_segment slot ≡ at → listing.is_started ≡ false
+    go false is _ _ = is
+    go true _ None none = absurd (grind (early, none))
+    go true is (Some segment) at =
+        let (next, here, less) = it.started is in
+        let on = counts_on it.count slot rest it.counts in
+        absurd (grind (counted-from it.count on.0 slot next segment on.1 here at, less, early, at, it.lists.start))
+
+-- Nothing goes on from what was listed before.
+abbrev pub StartsAnew : (old new : Listing) → Type 0
+StartsAnew old new = (new.before.start ≡ old.before.start) × (new.before.after ≡ old.before.after)
+    × (new.before.is_broken ≡ true) × (new.is_started ≡ false) × (old.before.discontinuity ≤ new.before.discontinuity)
+
+pub anew-starts : (old new : Listing) → Anew old new → StartsAnew old new
+anew-starts old new (before, off) =
+    (ap (λ before. before.start) before, ap (λ before. before.after) before, ap (λ before. before.is_broken) before, off,
+        omega (ap (λ before. before.discontinuity) before))
+
+raised-more : (one other : ℕ) → one ≤ other → raised one ≤ raised other
+raised-more one other le = grind (le)
+
+raised-least : (is_broken : Bool) (count : ℕ) → count ≤ 18446744073709551615 → cond is_broken (raised count) count ≤ raised count
+raised-least true count _ = omega
+raised-least false count fits = grind (fits)
+
+pub upcoming-anew : (from : Before) (old new : Listing) → old.before.discontinuity ≤ 18446744073709551615 → StartsAnew old new
+    → upcoming from ≤ upcoming old.before → upcoming from ≤ upcoming new.before
+upcoming-anew from old new fits (_, _, broken, _, more) le =
+    subst (λ is. upcoming from ≤ cond is (raised new.before.discontinuity) new.before.discontinuity) (sym broken)
+        (omega (le, raised-least old.before.is_broken old.before.discontinuity fits,
+            raised-more old.before.discontinuity new.before.discontinuity more))
+
+-- The timeline starts anew, so no row stays.
+pub runs-anew : {grid : Grid} {seen : Option ℕ} {from : Before} {share : Share} {listing : Listing} {next : ℕ} {phase : Phase}
+    {rows : List Row} {rest : List Slot} (slot : Slot) (listing' : Listing)
+    → Runs grid seen from share listing next phase rows (slot ∷ rest) → listing.before.discontinuity ≤ 18446744073709551615
+    → StartsAnew listing listing' → Runs grid seen from share listing' next phase [] rest
+runs-anew {grid} {seen} {from} {share} {listing} {next} {phase} {rows} {rest} slot listing' it fits anew =
+    let (start, after, broken, off, more) = anew in
+    let on = counts_on it.count slot rest it.counts in
+    let few = within-within _ _ _ (within-back (groups_of rows) (listings rest ++ held (state grid)))
+          (within-rest (groups_of rows) slot rest (held (state grid))) in
+    record {
+      count = on.0;
+      last = it.last;
+      counts = on.2;
+      agrees = it.agrees;
+      follows = follows-none on.0;
+      lists = record {
+        start = start ∙ it.lists.start;
+        after = after ∙ it.lists.after;
+        left = it.lists.left;
+        count = omega (it.lists.count, more);
+        coming = upcoming-anew from listing listing' fits anew it.lists.coming;
+        marks = 0;
+        are = _;
+        most = omega;
+        below = _;
+        groups = _;
+        shares = none share;
+      };
+      below = λ _ _. _;
+      exact = λ _. inl refl;
+      waits = λ _. refl;
+      stopped = λ _. refl;
+      started = λ on. absurd (cc (on, off));
+      whole = λ whole. absurd (cc (broken, whole));
+      fresh = λ on. absurd (cc (on, off));
+      rises = rw off (rises-free _ _ (rises-within _ _ _ few it.rises));
+      ends = ends-within _ _ _ few it.ends;
+    }
+  where
+    none : (share : Share) → Shares share []
+    none All = _
+    none (Through last _) = ends-none last
+
+-- ---- A slot that gives a row
+
+-- The part of a slot's groups that a row may have.
+abbrev pub IsOf : (slot it : Slot) → Type 0
+IsOf slot it = (slot_segment it ≡ slot_segment slot) × (more : List ℕ) × (slot_groups slot ≡ slot_groups it ++ more)
+
+row-within : (row : Row) (groups : List ℕ) → (row.groups.starts ≡ []) ⊎ (row.groups.starts ≡ groups) → Within row.groups.starts groups
+row-within row groups (inl none) = rw none _
+row-within row groups (inr all) = rw all (within-same groups)
+
+shares-row : (share : Share) (rows : List Row) (row : Row) (groups : List ℕ) → Shares share (groups_of rows) → Shares share groups
+    → Within row.groups.starts groups → Shares share (groups_of (rows ++ [ row ]))
+shares-row All rows row groups _ _ _ = _
+shares-row (Through last _) rows row groups before own few =
+    rw (groups-append rows [ row ], append-nil row.groups.starts)
+        (ends-append last (groups_of rows) row.groups.starts before (ends-within last _ _ few own))
+
+raises : (is_broken : Bool) (from count : ℕ) → count ≤ 18446744073709551615 → from ≤ count
+    → from ≤ cond is_broken (min (count + 1) 18446744073709551615) count
+raises true from count fits le = grind (fits, le)
+raises false from count _ le = le
+
+no-row : (row : Row) (rows : List Row) → row ∷ rows ≢ []
+no-row row rows is = absurd (cc (is))
+
+pub runs-row : {grid : Grid} {seen : Option ℕ} {from : Before} {share : Share} {listing : Listing} {next : ℕ} {phase : Phase}
+    {rows : List Row} {rest : List Slot} (slot it : Slot) (listing' : Listing) (row : Row) → phase ≡ Live
+    → Runs grid seen from share listing next phase rows (slot ∷ rest) → listing.before.discontinuity ≤ 18446744073709551615
+    → is_before listing.before.start slot ≡ false → IsOf slot it → Shares share (slot_groups it) → Adds it listing listing' row
+    → Runs grid seen from share listing' (row.segment + 1) phase (rows ++ [ row ]) rest
+runs-row {grid} {seen} {from} {share} {listing} {next} {phase} {rows} {rest} slot it listing' row live runs fits early (same, more, parts) own adds =
+    record {
+      count = on.0;
+      last = runs.last;
+      counts = on.2;
+      agrees = runs.agrees;
+      follows = follows-row runs.count on.0 slot rows row on.1 number runs.follows;
+      lists = record {
+        start = ap (λ before. before.start) adds.rest ∙ runs.lists.start;
+        after = ap (λ before. before.after) adds.rest ∙ runs.lists.after;
+        left = omega (from_start);
+        count = omega (counts, raises listing.before.is_broken from.discontinuity listing.before.discontinuity fits runs.lists.count,
+            adds.count);
+        coming = omega (runs.lists.coming, adds.count, upcoming_new);
+        marks = row.discontinuity;
+        are = are rows refl;
+        most = omega (counts);
+        below = below;
+        groups = rises-within from.after _ _ (front-within (groups_of (rows ++ [ row ])) left) rises;
+        shares = shares-row share rows row (slot_groups it) runs.lists.shares own few;
+      };
+      below = λ next is. subst (λ next. Below next (rows ++ [ row ])) (some-is (sym after ∙ is)) below;
+      exact = λ _. inr (sym counts);
+      waits = λ broken. absurd (cc (ap (λ before. before.is_broken) adds.rest, broken));
+      stopped = λ off. absurd (cc (off, adds.started));
+      started = λ _. (row.segment + 1, after, omega (from_start));
+      whole = λ _. inl adds.started;
+      fresh = λ _. fresh listing.is_started refl;
+      rises = subst (λ is. Rises (cond is from.after None) (groups_of (rows ++ [ row ]) ++ left)) (sym adds.started) rises;
+      ends = ends-within seen _ _ fewer runs.ends;
+    }
+  where
+    on : (last : Count) × (counted (Some runs.count) slot ≡ Some last) × (all_counted (Some last) rest ≡ Some runs.last)
+    on = counts_on runs.count slot rest runs.counts
+    left : List ℕ
+    left = listings rest ++ held (state grid)
+    all : List ℕ
+    all = groups_of rows ++ (listings (slot ∷ rest) ++ held (state grid))
+    some-is : {one other : ℕ} → Some one ≡ Some other → one ≡ other
+    some-is {one = one} is = ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is
+    number : slot_segment slot ≡ Some row.segment
+    number = sym same ∙ adds.segment
+    after : on.0.next ≡ Some (row.segment + 1)
+    after = counted-next runs.count on.0 slot row.segment on.1 number
+    from_start : from.start ≤ row.segment
+    from_start = grind (early, number, runs.lists.start)
+    counts : listing'.before.discontinuity ≡ row.discontinuity
+    counts = ap (λ before. before.discontinuity) adds.rest
+    upcoming_new : upcoming listing'.before ≡ row.discontinuity
+    upcoming_new = ap upcoming adds.rest
+    few : Within row.groups.starts (slot_groups it)
+    few = row-within row (slot_groups it) adds.groups
+    fewer : Within (groups_of (rows ++ [ row ]) ++ left) all
+    fewer = rw (groups-append rows [ row ], append-nil row.groups.starts, listings-slot slot rest, parts,
+            append_assoc (groups_of rows) row.groups.starts left,
+            append_assoc (slot_groups it ++ more) (listings rest) (held (state grid)))
+        (within-append (groups_of rows) (groups_of rows) (row.groups.starts ++ left) ((slot_groups it ++ more) ++ left)
+            (within-same (groups_of rows))
+            (within-append row.groups.starts (slot_groups it ++ more) left left
+                (within-within _ _ _ few (front-within (slot_groups it) more)) (within-same left)))
+    -- Before there is any row.
+    shape : rows ≡ [] → all ≡ slot_groups it ++ (more ++ left)
+    shape none = rw (none, listings-slot slot rest, parts, append_assoc (slot_groups it ++ more) (listings rest) (held (state grid)))
+        (append_assoc (slot_groups it) more left)
+    is_own : listing.is_started ≡ false → IsOwn from.after (slot_groups it)
+    is_own off = subst (λ after. IsOwn after (slot_groups it)) runs.lists.after (adds.own off)
+    rises : Rises from.after (groups_of (rows ++ [ row ]) ++ left)
+    rises = rises-within from.after _ _ fewer (go listing.is_started refl runs.rises)
+      where
+        go : (is : Bool) → listing.is_started ≡ is → Rises (cond is from.after None) all → Rises from.after all
+        go true _ rises = rises
+        go false off rises = subst (Rises from.after) (sym (shape (runs.stopped off)))
+            (rises-own from.after (slot_groups it) (more ++ left) (is_own off)
+                (subst (Rises None) (shape (runs.stopped off)) rises))
+    fresh : (is : Bool) → listing.is_started ≡ is → (last : ℕ) → from.after ≡ Some last
+        → (newest : ℕ) × (seen ≡ Some newest) × (last < newest)
+    fresh true on last is = runs.fresh on last is
+    fresh false off last is = fresh-own last seen (slot_groups it) (more ++ left)
+        (subst (λ after. IsOwn after (slot_groups it)) is (is_own off)) (subst (Ends seen) (shape (runs.stopped off)) runs.ends)
+    later : listing.is_started ≡ true → from.start < row.segment
+    later on' =
+        let (next, here, less) = runs.started on' in
+        omega (less, counted-from runs.count on.0 slot next row.segment on.1 here number)
+    below : Below (row.segment + 1) (rows ++ [ row ])
+    below = below-append (row.segment + 1) rows row (go runs.count.next refl runs.follows.next) omega
+      where
+        go : (next : Option ℕ) → runs.count.next ≡ next
+            → elim next [ None ↦ rows ≡ [] | Some next ↦ runs.follows.first + length runs.follows.recent ≡ next ]
+            → Below (row.segment + 1) rows
+        go None _ none = subst (Below (row.segment + 1)) (sym none) _
+        go (Some next) is _ = below-more next (row.segment + 1) rows
+            (omega (counted-from runs.count on.0 slot next row.segment on.1 is number)) (runs.below next is)
+    is : IsRow from row.discontinuity row
+    is = (from_start, refl, omega (runs.lists.coming, adds.count))
+    are : (all : List Row) → rows ≡ all → AreRows from row.discontinuity (all ++ [ row ])
+    are [] none = (is, go listing.before.is_broken refl, _)
+      where
+        go : (broken : Bool) → listing.before.is_broken ≡ broken
+            → (row.is_broken ≡ true) ⊎ ((from.start < row.segment) ⊎ (from.is_broken ≡ false))
+        go true broken = inl (adds.is_broken ∙ broken)
+        go false whole = elim (runs.whole whole) [ inl on' ↦ inr (inl (later on')) | inr first ↦ inr (inr first) ]
+    are (first ∷ before) here = rows-append from row.discontinuity first before row
+        (subst (λ marks. AreRows from marks (first ∷ before)) marks (subst (AreRows from runs.lists.marks) here runs.lists.are))
+        is (later (started listing.is_started refl)) (adds.is_broken ∙ whole listing.before.is_broken refl)
+      where
+        started : (is : Bool) → listing.is_started ≡ is → listing.is_started ≡ true
+        started true on' = on'
+        started false off = absurd (no-row first before (sym here ∙ runs.stopped off))
+        whole : (broken : Bool) → listing.before.is_broken ≡ broken → listing.before.is_broken ≡ false
+        whole false is = is
+        whole true broken = absurd (no-row first before (sym here ∙ runs.waits broken))
+        marks : runs.lists.marks ≡ row.discontinuity
+        marks = elim (runs.exact live) [
+          | inl none ↦ absurd (no-row first before (sym here ∙ none))
+          | inr same ↦ same ∙ sym (adds.count ∙ ap (λ broken. cond broken (min (listing.before.discontinuity + 1) 18446744073709551615) listing.before.discontinuity) (whole listing.before.is_broken refl))
+        ]
+
+pub row-count : {grid : Grid} {seen : Option ℕ} {from : Before} {share : Share} {listing : Listing} {next : ℕ} {phase : Phase}
+    {rows : List Row} {rest : List Slot} (slot it : Slot) (listing' : Listing) (row : Row) (live : phase ≡ Live)
+    (runs : Runs grid seen from share listing next phase rows (slot ∷ rest)) (fits : listing.before.discontinuity ≤ 18446744073709551615)
+    (early : is_before listing.before.start slot ≡ false) (of : IsOf slot it) (own : Shares share (slot_groups it))
+    (adds : Adds it listing listing' row)
+    → (runs-row slot it listing' row live runs fits early of own adds).count ≡ (counts_on runs.count slot rest runs.counts).0
+unfolding counts_on runs-row
+row-count slot it listing' row live runs fits early of own adds = refl

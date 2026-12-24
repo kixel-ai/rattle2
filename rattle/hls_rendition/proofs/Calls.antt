@@ -1,0 +1,171 @@
+-- What stays true of a track from one call to the next.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.hls_grid.specs use slot_segment
+from Rattle.hls_grid.specs.Lemmas.Groups use within-append, within-later, within-same, within-within
+from Rattle.hls_grid.types use Media, Reset, grid-Grid as Grid, grid-Slot as Slot
+from Rattle.hls_rendition.crate.proofs.Groups use ends-within, rises-free, rises-within
+from Rattle.hls_rendition.crate.proofs.Slots use
+    IsOf, StartsAnew, anew-starts, counted-paid, counts_on, runs-anew, runs-later, runs-row, runs-skip, row-count, skip-count, slot-within
+from Rattle.hls_rendition.specs use Anew, Gathered, Gathers, IsLast, IsListing, Lists, Pushed, Rises, Runs, Shares, Takes, groups_of
+from Rattle.hls_rendition.types use All, Nothing, Part, Whole, lister-Lister as Lister, share-Share as Share, share-Taken as Taken
+from Rattle.hls_window.specs use Adds, Follows, Lists as Listed, Pushes, drop, is_before, length, slot_groups
+from Rattle.hls_window.specs.Lemmas.Numbered use follows-none
+from Rattle.hls_window.types use Live, listing-Listing as Listing, listing-Row as Row, window-Window as Window
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, inl, inr, min, refl, true, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌
+from native.List use drop-drop, length-append, length-drop
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- What it may list of `slot`.
+abbrev pub IsTaken : Share → (slot it : Slot) → Type 0
+IsTaken share slot it = IsOf slot it × Shares share (slot_groups it) × (it ≢ Reset)
+
+-- ---- One slot of a call
+
+pub gathered-skip : (old now : Lister) {slots rest : List Slot} {rows : List Row} (slot : Slot)
+    → Gathered old now slots (slot ∷ rest) rows → now.listing.is_started ≡ false → Gathered old now slots rest rows
+gathered-skip old now slot (same, phase, few, more, runs) off =
+    (same, phase, few, more, λ grid seen it. runs-skip slot (runs grid seen it) off)
+
+pub gathered-before : (old now : Lister) {slots rest : List Slot} {rows : List Row} (slot : Slot)
+    → Gathered old now slots (slot ∷ rest) rows → is_before now.listing.before.start slot ≡ true → Gathered old now slots rest rows
+gathered-before old now slot (same, phase, few, more, runs) early =
+    (same, phase, few, more, λ grid seen it. runs-skip slot (runs grid seen it) (runs-later slot (runs grid seen it) early))
+
+pub gathered-anew : (old now : Lister) {slots rest : List Slot} {rows : List Row} (slot : Slot) (listing : Listing) (window : Window)
+    → Gathered old now slots (slot ∷ rest) rows → now.listing.before.discontinuity ≤ 18446744073709551615
+    → StartsAnew now.listing listing → window.rows ≡ [] → window.phase ≡ now.window.phase
+    → Gathered old (record now { listing = listing; window = window }) slots rest []
+gathered-anew old now {slots} {rest} slot listing window (same, phase, few, more, runs) fits anew none alike = (
+      ap (λ it. record it { listing = listing; window = window }) same,
+      alike ∙ phase,
+      omega (ap length none),
+      omega (more, anew.4),
+      λ grid seen it. subst (λ rows. Runs grid seen now.from.1 now.share listing now.next window.phase rows rest)
+          (sym (ap (λ rows. rows ++ []) none))
+          (subst (λ phase. Runs grid seen now.from.1 now.share listing now.next phase [] rest) (sym alike)
+              (runs-anew slot listing (runs grid seen it) fits anew))
+    )
+
+pub raises : (is_broken : Bool) (count : ℕ) → count ≤ 18446744073709551615
+    → count ≤ cond is_broken (min (count + 1) 18446744073709551615) count
+raises true count fits = grind (fits)
+raises false count _ = omega
+
+pub gathered-row : (old now : Lister) {slots rest : List Slot} {rows : List Row} (slot it : Slot) (listing : Listing) (row : Row)
+    → Gathered old now slots (slot ∷ rest) rows → old.window.phase ≡ Live → now.listing.before.discontinuity ≤ 18446744073709551615
+    → is_before now.listing.before.start slot ≡ false → IsTaken now.share slot it → Adds it now.listing listing row
+    → Gathered old (record now { listing = listing; next = row.segment + 1 }) slots rest (rows ++ [ row ])
+gathered-row old now {slots} {rest} {rows} slot it listing row (same, phase, few, more, runs) live fits early (of, own, _) adds = (
+      ap (λ it. record it { listing = listing; next = row.segment + 1 }) same,
+      phase,
+      few,
+      omega (more, raises now.listing.before.is_broken now.listing.before.discontinuity fits, adds.count,
+          ap (λ before. before.discontinuity) adds.rest),
+      λ grid seen start. subst (λ rows. Runs grid seen now.from.1 now.share listing (row.segment + 1) now.window.phase rows rest)
+          (append_assoc now.window.rows rows [ row ])
+          (runs-row slot it listing row (phase ∙ live) (runs grid seen start) fits early of own adds)
+    )
+
+pub runs-slot : {grid : Grid} {seen : Option ℕ} (it : Lister) {rows : List Row} {rest : List Slot} (slot : Slot)
+    → IsListing grid seen it rows (slot ∷ rest) → Rises None (slot_groups slot)
+runs-slot {grid} {seen} it {rows} {rest} slot runs = rises-within None _ _
+    (slot-within (groups_of rows) slot rest _) (rises-free _ _ runs.rises)
+
+-- ---- What a track takes of a slot
+
+pub taken-whole : (share : Share) (slot it : Slot) {taken : Taken} → slot ≢ Reset → Takes share slot taken → taken ≡ Whole it
+    → IsTaken share slot it
+taken-whole share slot it differs takes is =
+    let (same, own) = subst (Takes share slot) is takes in
+    ((ap slot_segment same, [], ap slot_groups (sym same) ∙ sym (append-nil (slot_groups it))),
+        subst (λ slot. Shares share (slot_groups slot)) (sym same) own, λ reset. differs (sym same ∙ reset))
+
+pub taken-part : (share : Share) (slot it : Slot) {taken : Taken} → Takes share slot taken → taken ≡ Part it
+    → IsTaken share slot it × (share ≢ All) × (media : _) × (slot ≡ Media media)
+taken-part share slot it takes is =
+    let (media, part, at, here, same, over, own, more, all) = subst (Takes share slot) is takes in
+    (((ap slot_segment here ∙ ap Some same ∙ sym (ap slot_segment at),
+        more, ap slot_groups at ∙ all ∙ ap (λ groups. groups ++ more) (sym (ap slot_groups here))),
+        subst (λ it. Shares share (slot_groups it)) (sym here) own, λ reset. absurd (cc (here, reset))),
+        over, media, at)
+
+pub taken-nothing : (share : Share) (slot : Slot) {taken : Taken} → Takes share slot taken → taken ≡ Nothing
+    → (share ≢ All) × (media : _) × (slot ≡ Media media)
+taken-nothing share slot takes is =
+    let (media, at, over) = subst (Takes share slot) is takes in
+    (over, media, at)
+
+pub listed-row : (it : Slot) (old new : Listing) (row : Row) {result : Option Row} → Listed it old new result → result ≡ Some row
+    → Adds it old new row
+listed-row it old new row lists is = subst (Listed it old new) is lists
+
+pub listed-none : (it : Slot) (old new : Listing) {result : Option Row} → it ≢ Reset → Listed it old new result → result ≡ None
+    → (new ≡ old) × (old.is_started ≡ false)
+listed-none it old new differs lists is =
+    let (same, why) = subst (Listed it old new) is lists in
+    (same, elim why [ inl off ↦ off | inr reset ↦ absurd (differs reset) ])
+
+pub adds-anew : (it : Slot) (old mid new : Listing) (row : Row) → Adds it old mid row
+    → old.before.discontinuity ≤ 18446744073709551615 → Anew mid new → StartsAnew old new
+adds-anew it old mid new row adds fits anew =
+    let (start, after, broken, off, more) = anew-starts mid new anew in
+    (start ∙ ap (λ before. before.start) adds.rest, after ∙ ap (λ before. before.after) adds.rest, broken, off,
+        omega (more, adds.count, ap (λ before. before.discontinuity) adds.rest,
+            raises old.before.is_broken old.before.discontinuity fits))
+
+-- ---- The last slot of a track that another replaced
+
+pub last-before : {grid : Grid} {seen : Option ℕ} (it : Lister) {rows : List Row} {rest : List Slot} (slot : Slot) {media : _}
+    → IsListing grid seen it rows (slot ∷ rest) → slot ≡ Media media → it.share ≢ All → IsLast it rows
+last-before it {rest = rest} slot runs is over =
+    let on = counts_on runs.count slot rest runs.counts in
+    (over, runs.lists, runs.count, (counted-paid runs.count on.0 slot on.1 is).0, runs.follows)
+
+pub last-after : {grid : Grid} {seen : Option ℕ} (it after : Lister) {rows : List Row} {rest : List Slot} (slot : Slot) {media : _}
+    (runs : IsListing grid seen it rows (slot ∷ rest)) → slot ≡ Media media → it.share ≢ All
+    → {rows' : List Row} → after.share ≡ it.share → (runs' : IsListing grid seen after rows' rest)
+    → runs'.count ≡ (counts_on runs.count slot rest runs.counts).0 → IsLast after rows'
+last-after it after {rest = rest} slot runs is over same runs' count =
+    let on = counts_on runs.count slot rest runs.counts in
+    (λ all. over (sym same ∙ all), runs'.lists, runs'.count,
+        ap (λ count. count.owed) count ∙ (counted-paid runs.count on.0 slot on.1 is).1, runs'.follows)
+
+pub last-row : {grid : Grid} {seen : Option ℕ} (now : Lister) {rows : List Row} {rest : List Slot} (slot it : Slot)
+    (listing : Listing) (row : Row) {media : _} → IsListing grid seen now rows (slot ∷ rest) → now.window.phase ≡ Live
+    → now.listing.before.discontinuity ≤ 18446744073709551615 → is_before now.listing.before.start slot ≡ false
+    → IsTaken now.share slot it → Adds it now.listing listing row → slot ≡ Media media → now.share ≢ All
+    → IsLast (record now { listing = listing; next = row.segment + 1 }) (rows ++ [ row ])
+last-row now slot it listing row runs live fits early (of, own, _) adds is over =
+    last-after now (record now { listing = listing; next = row.segment + 1 }) slot runs is over refl
+        (runs-row slot it listing row live runs fits early of own adds)
+        (row-count slot it listing row live runs fits early of own adds)
+
+pub last-none : {grid : Grid} {seen : Option ℕ} (now : Lister) {rows : List Row} {rest : List Slot} (slot : Slot) {media : _}
+    → IsListing grid seen now rows (slot ∷ rest) → now.listing.is_started ≡ false → slot ≡ Media media → now.share ≢ All
+    → IsLast now rows
+last-none now slot runs off is over = last-after now now slot runs is over refl (runs-skip slot runs off)
+    (skip-count slot runs off)
+
+-- ---- The rows of a call
+
+drop-more : (count : ℕ) (rows more : List Row) → count ≤ length rows → drop count (rows ++ more) ≡ drop count rows ++ more
+drop-more zero rows more _ = refl
+drop-more (suc count) [] more few = absurd (omega few)
+drop-more (suc count) (row ∷ rows) more few = drop-more count rows more (omega few)
+
+pub pushed-row : (old done : List Row) (now new : Window) (row : Row) → Pushed old done now
+    → (now.phase ≢ Live → new ≡ now) → (now.phase ≡ Live → Pushes now row new) → Pushed old (done ++ [ row ]) new
+pushed-row old done now new row (inl (failed, none)) stays _ =
+    let same = stays (λ live. absurd (cc (failed, live))) in
+    inl (ap (λ it. it.phase) same ∙ failed, ap (λ it. it.rows) same ∙ none)
+pushed-row old done now new row (inr (live, _, count, few, rows)) _ moves = elim (moves live) [
+  | inl gone ↦ inl gone
+  | inr (still, more, less, is, small, _) ↦ inr (still, small, count + more,
+      omega (few, less, ap length rows, length-drop count (old ++ done), length-append old done, length-append old (done ++ [ row ]),
+          length-append done [ row ]),
+      is ∙ ap (λ rows. drop more (rows ++ [ row ])) rows
+          ∙ ap (drop more) (sym (drop-more count (old ++ done) [ row ] few) ∙ ap (drop count) (append_assoc old done [ row ]))
+          ∙ drop-drop more count (old ++ (done ++ [ row ]))
+          ∙ ap (λ count. drop count (old ++ (done ++ [ row ]))) {x = count + more} {y = count + more} refl)
+]

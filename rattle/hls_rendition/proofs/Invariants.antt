@@ -1,0 +1,19 @@
+-- What each loop keeps true, and why it ends.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+use Rattle.hls_rendition.crate.given as given
+from Rattle.hls_rendition.specs use Gathered, Pushed
+from RattleGenerated.Prelude use ◌++◌, ◌≡◌
+
+abbrev pub lister-impl-Lister-gather {𝓁} : given.lister-impl-Lister-gather-given {𝓁, _}
+lister-impl-Lister-gather = record {
+  slots = λ now. Gathered now.args.self.old now.self.old now.args.slots now.slots-iterator now.rows;
+}
+
+abbrev pub lister-impl-Lister-add {𝓁} : given.lister-impl-Lister-add-given {𝓁, _}
+lister-impl-Lister-add = record {
+  rows = λ now. (now.self.old ≡ record now.args.self.old { window = now.self.old.window })
+      × (done : _) × (now.args.rows ≡ done ++ now.rows-iterator) × Pushed now.args.self.old.window.rows done now.self.old.window;
+}

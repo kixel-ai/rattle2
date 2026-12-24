@@ -1,7 +1,7 @@
 //! One track of a rendition, from its groups to its rows, and what it leaves to the track that replaces it.
 
 use hls_escape::Token;
-use hls_grid::{Grid, Slot, Timestamp};
+use hls_grid::{Grid, Timestamp};
 use hls_window::{Before, Expiry, Listing, Window, target_duration};
 
 use crate::lister::Lister;
@@ -40,13 +40,15 @@ struct Resize {
 pub struct Claim {
     before: Before,
     target: u64,
+    /// The turn of the track that takes it.
+    turn: u64,
 }
 
 impl Claim {
     /// Of a new rendition, in a broadcast that had this many discontinuities.
     pub fn new(interval: u64, discontinuity: u64) -> Claim {
         let before = Before { start: 0, after: None, covered: None, discontinuity, is_broken: false };
-        Claim { before, target: target_duration(hls_grid::segment_length(interval)) }
+        Claim { before, target: target_duration(hls_grid::segment_length(interval)), turn: 0 }
     }
 
     /// The same claim if a track listed nothing: the next one's rows go on from those of `last`, the one before it, if there is one.
@@ -56,6 +58,7 @@ impl Claim {
                 let before = last.leave(source);
                 // The open segment, where the next track starts, may be one that `last` listed.
                 self.before.start = self.before.start.max(before.start);
+                self.turn = last.turn.saturating_add(1);
                 (before.covered, before.after)
             }
             None => (None, None),
@@ -71,10 +74,10 @@ impl Claim {
 
     /// Its first segment is `start` or a later one, behind a discontinuity if anything came before.
     pub fn starting(self, start: u64, is_broken: bool) -> Claim {
-        let Claim { mut before, target } = self;
+        let Claim { mut before, target, turn } = self;
         before.start = before.start.max(start);
         before.is_broken = is_broken;
-        Claim { before, target }
+        Claim { before, target, turn }
     }
 }
 
@@ -82,6 +85,8 @@ impl Claim {
 #[derive(Drop)]
 pub struct Track {
     source: Source,
+    /// How many tracks there were before it, of which the playlist had something.
+    turn: u64,
     /// The init segment that its segments need, once that is built.
     init: Option<Token>,
     grid: Grid,
@@ -96,15 +101,20 @@ pub struct Track {
 impl Track {
     /// A track that goes on from `claim`, for a playlist of `depth` nanoseconds that starts at `sequence` until it has a row.
     pub fn new(source: Source, claim: Claim, depth: u128, sequence: u64) -> Track {
-        let Claim { before, target } = claim;
+        let Claim { before, target, turn } = claim;
         let grid = Grid::new(source.interval);
         let lister = Lister::new(Listing::new(grid.length(), target, before), depth, sequence);
         let size = source.size;
-        Track { source, init: None, grid, lister, size, resized: None, is_listing: false }
+        Track { source, turn, init: None, grid, lister, size, resized: None, is_listing: false }
     }
 
     pub fn source(&self) -> &Source {
         &self.source
+    }
+
+    /// Which of the playlist's tracks it is.
+    pub fn turn(&self) -> u64 {
+        self.turn
     }
 
     pub fn init(&self) -> &Option<Token> {
@@ -156,10 +166,6 @@ impl Track {
         });
     }
 
-    fn list(&mut self, slots: Vec<Slot>, group: Option<(u64, Option<At>)>) {
-        self.lister.list(&self.grid, &self.source.tag, slots, group);
-    }
-
     /// A group that starts at `start` in its track's own units, which is `pts` on the grid. Its first frame is at `media`, and
     /// its newest so far at `reach`. `size` is what its keyframe says of the picture. Groups come in the order of their starts, so
     /// one that is not past the newest came already.
@@ -170,7 +176,7 @@ impl Track {
         let mut slots = self.grid.group(start, pts, media);
         slots.append(&mut self.grid.reach(reach));
         let at = At { place: pts.nanos(), media: media.nanos() };
-        self.list(slots, Some((start, Some(at))));
+        self.lister.list(&self.grid, &self.source.tag, slots, Some((start, Some(at))));
         if let Some(size) = size && self.size != Some(size) {
             self.size = Some(size);
             self.resized = Some(Resize { group: start, at, size });
@@ -183,7 +189,7 @@ impl Track {
             return;
         }
         let slots = self.grid.reach(at);
-        self.list(slots, None);
+        self.lister.list(&self.grid, &self.source.tag, slots, None);
     }
 
     /// The newest group ended at `at`.
@@ -199,7 +205,7 @@ impl Track {
             return;
         }
         let slots = self.grid.end(at);
-        self.list(slots, None);
+        self.lister.list(&self.grid, &self.source.tag, slots, None);
     }
 
     /// The content stopped at `at`, as the only frame of the group at `start` says, or as groups were left out after it.
@@ -213,7 +219,7 @@ impl Track {
             None => None,
         };
         let slots = self.grid.stop(at);
-        self.list(slots, group);
+        self.lister.list(&self.grid, &self.source.tag, slots, group);
     }
 
     /// Groups are missing after the newest.
@@ -222,7 +228,7 @@ impl Track {
             return;
         }
         let slots = self.grid.break_continuity();
-        self.list(slots, None);
+        self.lister.list(&self.grid, &self.source.tag, slots, None);
     }
 
     /// The track ended. Its last frame is at `reach` and its content ends at `end`, if known.
@@ -231,7 +237,7 @@ impl Track {
             return;
         }
         let slots = self.grid.finish(reach, end);
-        self.list(slots, None);
+        self.lister.list(&self.grid, &self.source.tag, slots, None);
         self.lister.end();
     }
 
@@ -286,6 +292,6 @@ impl Track {
 
     /// The same as a claim, for the track that replaces it.
     pub fn hand_over(&self, source: &Source) -> Claim {
-        Claim { before: self.leave(source), target: self.target() }
+        Claim { before: self.leave(source), target: self.target(), turn: self.turn.saturating_add(1) }
     }
 }

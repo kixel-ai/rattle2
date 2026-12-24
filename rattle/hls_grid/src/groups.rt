@@ -46,12 +46,16 @@ impl Groups {
     }
 
     /// The start of the last group listed, or `None` for a gap.
-    pub fn last(&self) -> Option<u64> {
+    pub fn last(&self) -> Option<u64>
+        ensures { specs.Lasts self.now.starts result }
+    {
         self.starts.last().copied()
     }
 
     /// The first groups, up to the one that starts at `last`.
-    pub fn through(&self, last: u64) -> Groups {
+    pub fn through(&self, last: u64) -> Groups
+        ensures { specs.Splits last self.now.starts result.starts }
+    {
         let mut starts = Vec::new();
         'starts: for &start in &self.starts {
             if start > last {

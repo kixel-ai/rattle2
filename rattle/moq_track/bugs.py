@@ -20,7 +20,7 @@ BUGS = {
         # Parks a reader for a group that is already here.
         ("tail.rt", "if !self.grows || key < self.next {", "if !self.grows {", "tail-impl-Tail-park", "invariant_of-self", None),
         # Shows a late group, and leaves its gap with the readers that wait for it.
-        ("timeline.rt", "            self.close_gap(key, woken);\n", "", "timeline-impl-Timeline-land", "invariant_of-self", "engine"),
+        ("timeline.rt", "            self.close_gaps(key, key, woken);\n", "", "timeline-impl-Timeline-land", "invariant_of-self", "engine"),
         # Drops bytes that stay on the group's count.
         ("group.rt", "        self.bytes -= bytes;\n        let Chunk { piece, last: _ } = chunk;", "        let Chunk { piece, last: _ } = chunk;",
          "group-impl-Group-pop", "invariant_of-self-2", "cache"),
@@ -69,5 +69,5 @@ ALONE = [
     # Drops a track, and leaves its gaps on the bill.
     ("moq_track", "engine.rt", "        self.ledger.close(gaps_bill);\n        self.ledger.close(lost_bill);\n", "        self.ledger.close(lost_bill);\n", LOST, None),
     # Drops a group that left the table, with its readers and its bills.
-    ("moq_track", "engine.rt", "        if let Some(cached) = self.groups.take(id) {\n            self.end_group(cached);\n        }\n", "        self.groups.take(id);\n", LOST, None),
+    ("moq_track", "engine.rt", "        if let Some(cached) = self.groups.take(id) {\n            passed = cached.passed;\n            self.end_group(cached);\n        }\n", "        self.groups.take(id);\n", LOST, None),
 ]

@@ -6,7 +6,7 @@ import random
 random.seed(11)
 
 # The streams of `peer_cases` in the order that they get their places: the peer's first, then ours.
-FIRST, SETUP, ASKED, INFO = range(4)
+FIRST, SETUP, INFO, ASKED = range(4)
 
 
 def varint(value):

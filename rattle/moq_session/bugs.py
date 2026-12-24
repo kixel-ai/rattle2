@@ -32,8 +32,8 @@ BUGS = {
         # Finishes while the subscriber may still ask for more.
         ("publish.rt", "self.live == 0 && self.answers.is_heard()", "self.live == 0",
          "publish-impl-Publication-pump_or_fail", "finish-requires", None),
-        # Remembers any number of lost groups.
-        ("publish.rt", "            if self.lost.len() < GROUPS_MAX {\n                self.lost.push(lost);\n            }", "            self.lost.push(lost);",
+        # Remembers a lost group, and still counts its stream.
+        ("publish.rt", "        self.live -= 1;\n        if let Some(lost) = lost {", "        if let Some(lost) = lost {",
          "publish-impl-Publication-end_group", "invariant_of-self", None),
         # Starts a frame within another.
         ("group_out.rt", "fn start(&mut self, len: u64) {\n        let is_ready = self.frames.is_named() && !self.frames.is_ended() && self.frames.left() == 0 &&",
@@ -76,6 +76,12 @@ UNSEEN = [
     ("moq_session", "hear.rt", "                    engine.expect(it.track, start);\n", "", "peer"),
     # Takes a group past the track's end.
     ("session_tracks", "subscribe.rt", "Some(end) => key < end,", "Some(_) => true,", "peer"),
+    # Forgets a group without frames whose stream ended before it could be read.
+    ("moq_session", "hear.rt", "        let track = it.track;\n        if !self.begin(engine, id, track) {\n            return;\n        }\n", "", "pair"),
+    # Ends one that can't be read yet, as one before it may still come.
+    ("moq_session", "hear.rt", "        if !it.is_ready() {\n            return;\n        }\n        let track", "        let track", "peer"),
+    # Gives a stream to whoever asks, and not to who waited for longer.
+    ("moq_session", "hear.rt", "let has_turn = self.has_turn(id);", "let has_turn = true;", "pair"),
 ]
 
 # What Rattle says of a linear value that nobody has any more.
@@ -83,6 +89,9 @@ LOST = "a value that can't be dropped is lost here"
 
 # One at a time: a crate, a file, what to replace, by what, what Rattle has to say, and whose inputs show it if it can run.
 ALONE = [
+    # Has no stream for a group, and leaves the subscriber without the answer that it reads those with a stream after. None of
+    # them ends, so none ever has one.
+    ("session_tracks", "publish.rt", "        if self.is_resolved && (is_full || !has_room) {", "        if is_full || !has_room {", "goal returns-then-not-has_room", None),
     # Refuses a stream, and never ends its half.
     ("moq_session", "hear.rt", "                    Role::Over(Some(pipe))\n                }\n            },\n            Role::Fresh(None)", "                    Role::Over(None)\n                }\n            },\n            Role::Fresh(None)", LOST, None),
     # Forgets a stream with its half, or what the engine has for it.

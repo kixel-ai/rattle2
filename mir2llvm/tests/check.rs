@@ -1,7 +1,7 @@
 //! Compares our objects with the answers of Rattle's interpreter, which `just mir` wrote, by the tests of `generated/`.
 //!
-//! `just llvm` runs it in a shell with the pinned LLVM. Its arguments pick parts and crates: `answers`, `sanitizers`, `mistakes`
-//! and `targets`, and `spike` or any other.
+//! `just ci` runs the part `gate`, and `just llvm` all of them, in a shell with the pinned LLVM. Other arguments pick parts and
+//! crates: `answers`, `sanitizers` and `targets`, and `spike` or any other.
 
 #[allow(dead_code, reason = "`emit.rs` uses the rest")]
 mod kit;
@@ -9,9 +9,11 @@ mod kit;
 use kit::replay::{self, SUBJECTS, Subject};
 use kit::{Crate, tools};
 use mir2llvm::{Facts, Mistake, Options, Request, Target};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
+use std::time::Duration;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -20,7 +22,8 @@ struct Replay {
     subject: &'static Subject,
     own: Crate,
     exports: Vec<String>,
-    tests: Vec<PathBuf>,
+    /// Their programs, each after its place in the subject's.
+    tests: Vec<(usize, PathBuf)>,
 }
 
 /// One way to make an object.
@@ -60,7 +63,7 @@ fn check() -> Result<()> {
     let root = root.ancestors().find(|it| it.join("snek.toml").exists());
     let root = root.ok_or("no folder above this has a snek.toml")?;
     let words: Vec<String> = std::env::args().skip(1).collect();
-    let parts = ["answers", "sanitizers", "mistakes", "targets"];
+    let parts = ["gate", "answers", "sanitizers", "targets"];
     let unknown = |it: &&String| {
         !parts.contains(&it.as_str()) && !SUBJECTS.iter().any(|own| own.name == it.as_str())
     };
@@ -75,32 +78,25 @@ fn check() -> Result<()> {
     let folder = root.join(".tmp/mir2llvm");
     let replays = prepare(root, &folder, &picked)?;
     let mut jobs: Vec<Job> = Vec::new();
-    if has(&parts, "answers") {
-        jobs.push(Job {
-            name: "small".into(),
-            run: Box::new(|folder| small(folder, None).map(|_| String::new())),
-        });
-        for replay in &replays {
-            jobs.extend(answers(replay));
+    if has(&parts, "gate") {
+        jobs.extend(gate(&replays));
+    }
+    for (part, of) in [
+        ("answers", answers as fn(&Replay) -> Vec<Job>),
+        ("sanitizers", sanitizers),
+        ("targets", targets),
+    ] {
+        if has(&parts, part) {
+            jobs.extend(replays.iter().flat_map(of));
         }
     }
-    if has(&parts, "sanitizers") {
-        for replay in &replays {
-            jobs.extend(sanitizers(replay));
-        }
-    }
-    if has(&parts, "targets") {
-        for replay in &replays {
-            jobs.extend(targets(replay));
-        }
-    }
-    if has(&parts, "mistakes") {
-        jobs.extend(mistakes(&replays));
-    }
+    // The gate has some of the others.
+    let mut seen = BTreeSet::new();
+    jobs.retain(|it| seen.insert(it.name.clone()));
     run_all(&folder, jobs)
 }
 
-/// Writes and builds the packages. Each links to an object without facts, in whose place the variants go.
+/// Writes and builds the packages. Each links to a library whose functions do nothing, in whose place the variants go.
 fn prepare(root: &Path, folder: &Path, picked: &[&'static Subject]) -> Result<Vec<Replay>> {
     let mut replays = Vec::new();
     for &subject in picked {
@@ -111,11 +107,7 @@ fn prepare(root: &Path, folder: &Path, picked: &[&'static Subject]) -> Result<Ve
         let exports = replay::write(&own, subject, root, &package)?;
         let library = package.join("lib");
         std::fs::create_dir_all(&library).map_err(|it| it.to_string())?;
-        let options = Options {
-            target: tools::host(),
-            ..Options::default()
-        };
-        make(&own, &exports, &options, 0, &library)?;
+        stub(&exports, &library)?;
         replays.push(Replay {
             subject,
             own,
@@ -132,7 +124,7 @@ fn prepare(root: &Path, folder: &Path, picked: &[&'static Subject]) -> Result<Ve
     });
     let present: Vec<&str> = present.map(String::as_str).collect();
     let manifest = format!(
-        "[workspace]\nmembers = [{}]\nresolver = \"3\"\n",
+        "[workspace]\nmembers = [{}]\nresolver = \"3\"\n\n[profile.dev]\ndebug = false\n",
         present.join(", ")
     );
     std::fs::write(folder.join("Cargo.toml"), manifest).map_err(|it| it.to_string())?;
@@ -149,7 +141,7 @@ fn prepare(root: &Path, folder: &Path, picked: &[&'static Subject]) -> Result<Ve
     for replay in &replays {
         cargo.args(["-p", replay.subject.name]);
     }
-    let messages = tools::run(cargo.current_dir(folder))?;
+    let messages = tools::run_within(cargo.current_dir(folder), Duration::from_secs(1200))?;
     for line in messages.lines() {
         let Some((_, rest)) = line.split_once("\"executable\":\"") else {
             continue;
@@ -160,11 +152,16 @@ fn prepare(root: &Path, folder: &Path, picked: &[&'static Subject]) -> Result<Ve
             .and_then(|it| it.to_str())
             .unwrap_or_default();
         for replay in &mut replays {
-            let is_test = |it: &&str| file.starts_with(&format!("{}_{it}-", replay.subject.name));
-            if replay.subject.tests.iter().any(is_test) {
-                replay.tests.push(path.clone());
+            let name = replay.subject.name;
+            let mut tests = replay.subject.tests.iter();
+            if let Some(at) = tests.position(|it| file.starts_with(&format!("{name}_{it}-"))) {
+                replay.tests.push((at, path.clone()));
             }
         }
+    }
+    for replay in &mut replays {
+        // Cargo builds them in any order.
+        replay.tests.sort();
     }
     for replay in &replays {
         if replay.tests.len() != replay.subject.tests.len() {
@@ -175,6 +172,19 @@ fn prepare(root: &Path, folder: &Path, picked: &[&'static Subject]) -> Result<Ve
         }
     }
     Ok(replays)
+}
+
+/// Makes a library that has the names of the exports, and none of their code.
+fn stub(exports: &[String], folder: &Path) -> Result<()> {
+    let source = folder.join("stub.c");
+    let text = exports.iter().map(|it| mir2llvm::symbol(it));
+    let text: String = text.map(|it| format!("void {it}(void) {{}}\n")).collect();
+    std::fs::write(&source, text).map_err(|it| it.to_string())?;
+    let options = Options {
+        target: tools::host(),
+        ..Options::default()
+    };
+    tools::link(folder, &[source], &options)
 }
 
 /// Makes the library of one variant in this folder.
@@ -243,7 +253,7 @@ fn replay(replay: &Replay, variant: &Variant, folder: &Path) -> Result<()> {
         variant.level,
         folder,
     )?;
-    for test in &replay.tests {
+    for (_, test) in &replay.tests {
         let mut command = Command::new(test);
         command.args(["--test-threads", "2"]);
         command.current_dir(&replay.own.folder);
@@ -273,6 +283,35 @@ fn job<'t>(it: &'t Replay, variant: Variant) -> Job<'t> {
         name: format!("{}-{}", it.subject.name, variant.name),
         run: Box::new(move |folder| replay(it, &variant, folder).map(|_| String::new())),
     }
+}
+
+/// What `just ci` runs. Each crate is run without optimizations, where the program tests each fact and AddressSanitizer looks at
+/// each access and for leaks, and most also at `-O3`, where LLVM is told the facts.
+fn gate(replays: &[Replay]) -> Vec<Job<'_>> {
+    let mut jobs = vec![Job {
+        name: "small".into(),
+        run: Box::new(|folder| small(folder, None).map(|_| String::new())),
+    }];
+    for it in replays {
+        jobs.push(job(it, tested()));
+        if it.subject.is_optimized {
+            jobs.push(job(it, Variant::new("all", 3, Facts::ALL)));
+        }
+        // What differs is the data layout and the runtime, which are the same for each crate.
+        if it.subject.name == "spike" {
+            jobs.extend(targets(it));
+        }
+    }
+    jobs.extend(mistakes(replays));
+    jobs
+}
+
+/// The variant that looks for the most.
+fn tested() -> Variant {
+    let mut variant = Variant::new("tested", 0, Facts::ALL);
+    variant.options.is_checked = true;
+    variant.options.is_sanitized = true;
+    variant
 }
 
 /// Without facts, with each kind alone, and with all.
@@ -379,17 +418,24 @@ fn small(folder: &Path, mistake: Option<Mistake>) -> Result<()> {
     tools::run(&mut Command::new(&program)).map(|_| ())
 }
 
-/// Each mistake, in the crate where a test should see it.
+/// Each mistake, in a small crate whose tests see it, in one of the variants that the gate has, and what the failure says.
 fn mistakes(replays: &[Replay]) -> Vec<Job<'_>> {
+    let told = || Variant::new("all", 3, Facts::ALL);
+    let differs = "assertion `left == right` failed";
     let all = [
-        (Mistake::LessOrEqual, "spike", "values"),
-        (Mistake::FieldOffset, "varint", "values"),
-        (Mistake::LaneOrder, "h264_transform", "values"),
-        (Mistake::SignedWrap, "boundary", "values"),
-        (Mistake::ExactDivision, "boundary", "values"),
-        (Mistake::ShortRange, "moq_wire", "values"),
-        (Mistake::Bounds, "spike", "values"),
-        (Mistake::Leak, "boundary", "asan"),
+        (
+            Mistake::LessOrEqual,
+            "spike",
+            tested(),
+            "a fact doesn't hold",
+        ),
+        (Mistake::Bounds, "spike", tested(), "buffer-overflow"),
+        (Mistake::FieldOffset, "varint", tested(), differs),
+        (Mistake::ShortRange, "varint", told(), differs),
+        (Mistake::LaneOrder, "h264_transform", tested(), differs),
+        (Mistake::ExactDivision, "h264_transform", told(), differs),
+        (Mistake::SignedWrap, "boundary", told(), differs),
+        (Mistake::Leak, "boundary", tested(), "LeakSanitizer"),
     ];
     let mut jobs = vec![Job {
         name: "small-NoAlias".into(),
@@ -398,23 +444,15 @@ fn mistakes(replays: &[Replay]) -> Vec<Job<'_>> {
             outcome => Err(format!("no test sees it: {outcome:?}")),
         }),
     }];
-    for (mistake, name, way) in all {
+    for (mistake, name, mut variant, message) in all {
         let Some(it) = replays.iter().find(|it| it.subject.name == name) else {
             continue;
         };
-        let mut variant = Variant::new("mistake", 3, Facts::ALL);
         variant.options.mistake = Some(mistake);
-        variant.options.is_sanitized = way == "asan";
         jobs.push(Job {
             name: format!("{name}-{mistake:?}"),
             run: Box::new(move |folder| match replay(it, &variant, folder) {
-                Err(error)
-                    if error.contains("test result: FAILED")
-                        || error.contains("signal")
-                        || error.contains("Sanitizer") =>
-                {
-                    Ok(" (seen)".into())
-                }
+                Err(error) if error.contains(message) => Ok(" (seen)".into()),
                 Err(error) => Err(format!("it failed for another reason: {error}")),
                 Ok(()) => Err("no test sees it".into()),
             }),

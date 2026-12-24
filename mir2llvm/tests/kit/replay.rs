@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 /// A crate, the tests of it that run, and the exports that only Rust's own closures can call.
 pub struct Subject {
     pub name: &'static str,
+    /// Whether the gate also runs it at `-O3`. LLVM takes 8 s of the processor's time for `moq_wire`, and 5 s for `moq_track`, which
+    /// has 5 forms of instructions that no other of these has. `moq_wire` has 39.
+    pub is_optimized: bool,
     pub tests: &'static [&'static str],
     pub refused: &'static [&'static str],
 }
@@ -16,26 +19,31 @@ pub struct Subject {
 pub const SUBJECTS: [Subject; 7] = [
     Subject {
         name: "spike",
+        is_optimized: true,
         tests: &["calls", "interpreter"],
         refused: &[],
     },
     Subject {
         name: "varint",
+        is_optimized: true,
         tests: &["interpreter"],
         refused: &[],
     },
     Subject {
         name: "wire_simd",
+        is_optimized: true,
         tests: &["calls", "interpreter", "reference"],
         refused: &[],
     },
     Subject {
         name: "h264_transform",
+        is_optimized: true,
         tests: &["calls", "interpreter", "original", "safe"],
         refused: &[],
     },
     Subject {
         name: "boundary",
+        is_optimized: true,
         tests: &[
             "calls",
             "crossing",
@@ -54,11 +62,13 @@ pub const SUBJECTS: [Subject; 7] = [
     },
     Subject {
         name: "moq_wire",
+        is_optimized: true,
         tests: &["calls", "interpreter", "moq"],
         refused: &[],
     },
     Subject {
         name: "moq_track",
+        is_optimized: false,
         tests: &["calls", "interpreter", "moq"],
         refused: &[],
     },

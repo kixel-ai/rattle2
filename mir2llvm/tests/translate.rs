@@ -153,3 +153,12 @@ fn rust_is_refused_by_name() {
         assert!(error.contains(&expected), "{export:?}: {error}");
     }
 }
+
+/// `check.rs` stops what never ends, and says so. It takes nothing that a mistake did for its answer then.
+#[test]
+fn what_hangs_is_stopped() {
+    let mut endless = std::process::Command::new("sleep");
+    let limit = std::time::Duration::from_millis(20);
+    let error = kit::tools::run_within(endless.arg("600"), limit);
+    assert!(error.expect_err("it never ends").contains("it hangs"));
+}

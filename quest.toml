@@ -114,7 +114,6 @@ paths = [
   "generated/build.rs",
   "generated/lib.rs",
   "migrate/**",
-  "mir2llvm/**",
   "mir2rs/**",
   "parity/*",
   "parity/*/Cargo.toml",
@@ -132,7 +131,56 @@ paths = [
   "snek/**",
 ]
 after = ["mir"]
-run = "cargo test -p mir2llvm -p mir2rs -p migrate -p parity -p rattle-ir -p snek"
+run = "cargo test -p mir2rs -p migrate -p parity -p rattle-ir -p snek"
+
+# That LLVM's objects of `mir2llvm` compute what Rattle's interpreter recorded, keep to their memory and every fact, and that this
+# sees nine planted mistakes. Its replays call them through the Rust API that `mir2rs` writes, so a change to that runs it too. A change
+# to `mirtext` does when it changes the MIR, whose hash is in `mir/`.
+[tests.mir2llvm]
+tier = "gate"
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "flake.*",
+  "generated/*/Cargo.toml",
+  "generated/boundary/tests/**",
+  "generated/h264_transform/tests/**",
+  "generated/moq_track/tests/**",
+  "generated/moq_wire/tests/**",
+  "generated/spike/tests/**",
+  "generated/varint/tests/**",
+  "generated/wire_simd/tests/**",
+  "mir2llvm/examples/**",
+  "mir2llvm/src/**",
+  "mir2llvm/tests/**",
+  "mir2rs/src/**",
+  "rattle-ir/**",
+  "rattle/boundary/mir/**",
+  "rattle/boundary/snek.toml",
+  "rattle/h264_transform/mir/**",
+  "rattle/h264_transform/snek.toml",
+  "rattle/moq_track/mir/**",
+  "rattle/moq_track/moq.txt",
+  "rattle/moq_track/snek.toml",
+  "rattle/moq_wire/mir/**",
+  "rattle/moq_wire/moq.txt",
+  "rattle/moq_wire/snek.toml",
+  "rattle/spike/mir/**",
+  "rattle/spike/snek.toml",
+  "rattle/varint/mir/**",
+  "rattle/varint/snek.toml",
+  "rattle/wire_simd/mir/**",
+  "rattle/wire_simd/snek.toml",
+  "record/**",
+  "rust-toolchain.toml",
+  "snek.toml",
+  "stand-ins/**",
+]
+after = ["mir"]
+run = """
+cargo test -p mir2llvm
+nix develop .#llvm --command "${CARGO_TARGET_DIR:-target}/debug/examples/check" gate
+"""
 
 # That each `api.json` is of its crate's MIR, what a leaf call is, and the runtime that the C glue of all crates shares.
 [tests.snek-ffi]

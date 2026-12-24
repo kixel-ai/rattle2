@@ -1,28 +1,61 @@
 //! Runs LLVM.
 
 use mir2llvm::{Options, RUNTIME, Target};
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
+
+/// What each command but Cargo has. The slowest takes a few seconds, and code with a mistake may never end.
+const LIMIT: Duration = Duration::from_secs(120);
 
 /// Runs a command, and gives what it wrote to standard output, or all of it as an error.
 pub fn run(command: &mut Command) -> Result<String, String> {
-    let output = command
-        .output()
+    run_within(command, LIMIT)
+}
+
+/// Does the same, and stops the command after this time.
+pub fn run_within(command: &mut Command, limit: Duration) -> Result<String, String> {
+    command.stdin(Stdio::null());
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = command
+        .spawn()
         .map_err(|it| format!("can't run {command:?}: {it}"))?;
-    let text = |it: &[u8]| String::from_utf8_lossy(it).into_owned();
-    match output.status.success() {
-        true => Ok(text(&output.stdout)),
+    let (sender, receiver) = mpsc::channel();
+    let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
+    let errors = std::thread::spawn(move || read(stderr));
+    std::thread::spawn(move || {
+        let output = read(stdout);
+        // Nobody listens any more if it took too long.
+        let _ = sender.send((output, errors.join().unwrap_or_default()));
+    });
+    let Ok((stdout, stderr)) = receiver.recv_timeout(limit) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(format!("{command:?}: it hangs, after {limit:?}"));
+    };
+    let status = child.wait().map_err(|it| format!("{command:?}: {it}"))?;
+    match status.success() {
+        true => Ok(stdout),
         false => Err(format!(
-            "{command:?}: {}\n{}{}",
-            output.status,
+            "{command:?}: {status}\n{}{stderr}",
             // Cargo's own messages say nothing to people.
-            text(&output.stdout)
+            stdout
                 .lines()
                 .filter(|it| !it.starts_with('{'))
                 .fold(String::new(), |all, it| all + it + "\n"),
-            text(&output.stderr)
         )),
     }
+}
+
+/// All that a pipe gives, until each process that has its other end is gone.
+fn read(pipe: Option<impl Read>) -> String {
+    let mut bytes = Vec::new();
+    if let Some(mut pipe) = pipe {
+        let _ = pipe.read_to_end(&mut bytes);
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 /// The target that this host is.

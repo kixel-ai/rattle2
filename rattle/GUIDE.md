@@ -4,6 +4,19 @@ What the [`rattle`](../.agents/skills/rattle/SKILL.md) and [`antt`](../.agents/s
 
 Paths that start with `$R` are in the pinned checkout, `~/.cache/rattle2/<commit>/src/rattle`. Each Rattle block here was proven once, inside a small crate at the pinned commit, and no test repeats that.
 
+## Port in the dialect of Rust first
+
+`just migrate FROM TO --rust` keeps a Rust crate nearly as it is, in `.rt` files with `#![dialect(Rust)]`, and proves it memory-safe with no proof written. Of the 19 files in moq that use only `std`, that took 17 with no edit, where plain `just migrate` took 3. [`moq_priority`](moq_priority) is one such port. Then tighten it:
+
+1. **Import what has laws.** `use std::lang::rust::native::{BTreeMap, HashMap, Ord, ..}` gives native Rattle's in place of the loose ones, whose methods may all panic. In one file that cut the goals under `#![never_panics]` from 54 to 14. A hand-written `Ord` or `Eq` then owes its laws.
+2. **Put `#![total(derives)]` on the crate,** and `#![never_panics]` once its goals close.
+3. **Add `#[total]`, clauses and ghost state** to one function at a time. Native crates can call the module all along.
+
+- **The first verdict is only memory safety.** Overflow, a bad index and `unwrap` on `None` panic, a cast truncates, and a loop may never end.
+- Use `.rt` and not `.rs`, which can hold no contract, and which `mirtext` doesn't read. Keep the crate's root to `mod` lines, since a root in the dialect counts as doing any IO.
+- The dialect costs nothing at run time: `ledger.rs` came out within 2% of native Rattle, in instructions of our Rust. `mir2rs` makes `Arc<Mutex>`, `Waker` and `Drop` as well, but moq's `priority.rs` came out 1.4 to 2.1 times as slow as moq's.
+- **Keep `#[derive(thiserror::Error)]`,** and pass `--dep rattle/thiserror`. [It](thiserror/src/lib.rt) takes `#[error(..)]`, `#[from]` and `#[source]` as they are, but no `#[from]` on a field with a name, and no field named by `.0` after the text. Outside the dialect, the type also derives `Drop`.
+
 ## Work in this order
 
 1. **Write the contract and the plainest version.** That is your oracle.
@@ -296,6 +309,43 @@ mask = record {
 - Label every loop. `'scan: while` names its fields `scan` and `scan-measure`, whatever its condition becomes.
 - In a large `match`, write `=> return x`, so that the arms don't join.
 - Put the mathematics in lemmas that cite no goal, and add those to the `default_tactic`.
+
+## What an edit costs
+
+An edit to `kuic_base`, and the CPU time of `just prove kuic_wire kuic_recovery` after it. 16 crates are above it:
+
+| Edit | Crates above that run again | CPU |
+|---|---:|---:|
+| The proof of a lemma or a goal | 0 | 7 to 16 s |
+| A function's body | 0 | 24 s |
+| A new clause, lemma in `lemmas/` or definition in `specs/` | 16 | 430 to 451 s |
+
+- **Keep a lemma in `proofs/` until another crate needs it,** and then put it in the highest crate that all its users have below them. Add what a low crate exports in one go.
+- `#![total(derives)]` stands in for `#[total]` on each type with a derive.
+
+## Native builds
+
+Seven of our ports ran their interpreter's cases in a loop, on a busy host. CPU time, as a geometric mean, against `mir2rs` and `rustc -O3`:
+
+| `rustc -O3` | with `lto = "fat"` | and mimalloc | Rattle `-O3` | `--whole-program` | and `--profile` |
+|---:|---:|---:|---:|---:|---:|
+| 1.00 | 0.95 | 0.92 | **0.83** | 0.86 | **0.74** |
+
+- **A profile pays:** 10 to 11% less than `-O3` alone over two runs, and 24 to 33% on `moq_priority` and `kuic_recovery`. It was measured on the cases that trained it, so expect less. No theorem depends on a profile, so a stale one costs only speed. Making one takes Rattle's compiler with `$R/tools/profile/counting.patch`, half an hour of building, and we have no recipe for that yet.
+- **`--whole-program` doesn't, on average:** 0 to 4% slower than `-O3` alone over three runs. `just prove --o3` passes it, so time both.
+- `rattle build --unproved --incremental` takes 0.03 s of CPU for an edit, but a plain `-O3` build takes only 2.6 s.
+
+## Tried, and not worth it here
+
+| Feature | What we saw |
+|---|---|
+| `m-default_tactic` for one module | It works, but took as much CPU in 3 crates, and could replace 169 of 42,657 lines of proofs. A wide set isn't what makes a proof slow. |
+| Fewer threads for a proof | As much CPU with 1 as with 4. |
+| `grind` with a callee's clause that starts `(rest : List ℕ) →` | It finds no instance. Name it: `let one = known.varint.ensures.inverse x [] .. in`. |
+| `--processor x86-64-v4` | It only picks the code of an `asm fn`, and we have none. |
+| `NAME-short_slices`, `Model`'s `given`, `facts`, `spec defaults`, a `spec` of many triples, `Brand`, `#[may_dangle]`, `X-first_value`, `#[dyn_form]`, `#[tail_form]`, `ArcTail` | Not tried: no port has a place for one yet. |
+| `tools/frames` | Not tried: it takes another patched compiler. |
+| `Prim.Axiom.{lem,ac}` | No proof of ours needs them. A verdict lists each axiom, so keep to none. |
 
 ## Pitfalls
 

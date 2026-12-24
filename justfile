@@ -37,7 +37,7 @@ explain *arguments:
 prune *arguments:
     rattle/snek.sh cache prune {{ arguments }}
 
-# Turn the Rust crate FROM into the new crate TO of native Rattle, as far as that is mechanical. Each `--dep CRATE` is one of native Rattle that it uses.
+# Turn the Rust crate FROM into the new crate TO of native Rattle, as far as that is mechanical. Each `--dep CRATE` is one of native Rattle that it uses. With `--rust`, keep it in Rattle's dialect of Rust, and prove only that it is memory-safe.
 migrate from to *options: toolchain
     quest gate rattle/migrate.sh {{ from }} {{ to }} {{ options }}
 
@@ -74,7 +74,7 @@ snek-bugs: toolchain
     quest gate python3 -I snek/planted.py
     quest gate python3 -I snek/planted.py --rattle
 
-# Test `just migrate` on a crate of Rust and one that uses it.
+# Test `just migrate` on small crates of Rust, and rattle/thiserror.
 test-migrate: toolchain
     quest gate rattle/test_migrate.sh
 

@@ -415,6 +415,11 @@ json-record:
     quest gate cargo run --profile fuzz --manifest-path parity/json/Cargo.toml -- record >.tmp/json/moq.txt
     mv .tmp/json/moq.txt rattle/moq_json/moq.txt
 
+# Compare its instructions with moq-json's, for a value that is sent, a delta that is read, and a new reader's snapshot.
+json-sim:
+    parity/json/fetch.sh
+    cd parity/json && nix develop ../..#bench --command quest gate swole sim -- --bench cost
+
 # List where moq's Rust and TypeScript make other frames of the same values, on this many random scripts.
 json-js count="20000":
     parity/json/fetch.sh

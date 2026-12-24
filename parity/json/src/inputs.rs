@@ -1,4 +1,4 @@
-//! Random scripts, as `steps.rs` describes them.
+//! Random scripts, as `json/tests/steps/mod.rs` describes them.
 
 use rand::RngExt;
 use rand::seq::{IndexedRandom, SliceRandom};

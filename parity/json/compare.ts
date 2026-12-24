@@ -28,7 +28,7 @@ const isJson = (text: string) => {
 	}
 };
 
-/** As `run` in `src/steps.rs`. */
+/** As `run` in `json/tests/steps/mod.rs`. */
 function run([most, deltas, steps]: Json): Json[] {
 	const writer = new Encoder({ deltas, maxGroupBytes: most });
 	const [reader, other] = [new Decoder(), new Decoder()];

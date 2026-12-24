@@ -259,7 +259,7 @@ fn json_refused_values() {
         encoder.update(&BTreeMap::from([([1, 2], 1)])).err(),
         Some(Error::Json(_))
     ));
-    let nested = |depth: usize| (0..depth).fold(json!(0), |it, _| json!([it]));
+    let nested = |depth: usize| (0..depth).fold(json!(0), |it, _| Value::Array(vec![it]));
     assert_eq!(encoder.update(&nested(128)).err(), Some(Error::TooDeep));
     // Nothing changed.
     assert!(encoder.update(&1).expect("a value").is_none());

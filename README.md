@@ -54,6 +54,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | `moq_auth` decides the same as moq's own | **Tested**, [as below](#authorization) |
 | What a track of an [MSF catalog](#msf-catalogs) is, and that a name stands for one track. Init data that is written is read again | **Proven** by Rattle, about [`moq_msf`](rattle/moq_msf)'s MIR, [as below](#msf-catalogs) |
 | `moq_msf` decides the same as moq's Rust. moq's TypeScript [doesn't always](#where-moqs-rust-and-typescript-differ) | **Tested**, [as below](#msf-catalogs) |
+| A reader of a [JSON track](#json-tracks) has the writer's value after each frame, from any snapshot on, whatever it lost before | **Proven** by Rattle, about the MIR of [`moq_json`](rattle/moq_json) and what it uses, [as below](#json-tracks). That JSON text says the same as what they take is only **tested** |
+| `moq_json` sends and reads the same as `moq-json` | **Tested**, [as below](#json-tracks), but for [two values](#what-differs-from-moq-json) |
 | [A relay that is replaced or stopped](#a-relay-that-leaves) gives each session one GOAWAY and one deadline, stops accepting only once its successor has confirmed all sockets, and ends a link's old connection only once the new one serves | **Proven** by Rattle, about its MIR, for any number of sessions, sockets and links |
 | Two relays that hand sockets over never leave one without an owner, whichever of them is killed when | **Tested**, on every small schedule, [but for what no step can prevent](#a-relay-that-leaves) |
 | It does the same as `moq-relay` | **Tested**, [as below](#a-relay-that-leaves) |
@@ -2211,6 +2213,73 @@ What stays in Rust, and is trusted: JSON, base64, how a `jitter` or `delay` is r
 
 A refusal is of the whole catalog.
 
+## JSON tracks
+
+A JSON track of moq starts each group with a value, and then sends merge patches ([RFC 7396](https://www.rfc-editor.org/rfc/rfc7396)) that bring its readers to each next value. [`moq_json_doc`](rattle/moq_json_doc) says which values there are, [`moq_json_patch`](rattle/moq_json_patch) finds and applies patches, and [`moq_json`](rattle/moq_json) is the encoder and the decoder of [`moq-json`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-json)'s `snapshot`. [`rattle-json`](json) is a Rust crate around them, for text and the types of `serde`. moq doesn't use it yet, and its [streams and windows](quest/m11/moq-edge-protocols-and-relay/moq-json.md) aren't ported.
+
+```rust
+let (mut writer, mut reader) = (Encoder::new(Default::default()), Decoder::new(max_size));
+if let Some(frame) = writer.update(&value)? {
+    if frame.is_snapshot() { reader.snapshot(frame.text())? } else { reader.delta(frame.text())? }
+    frame.commit(); // One that is dropped instead counts as lost, so a snapshot follows.
+}
+```
+
+| Claim | How we know |
+|---|---|
+| No call panics, overflows or runs forever, whatever a peer sends | **Proven** by Rattle, about the MIR of the three crates |
+| **A reader has the writer's value** after each frame, from any snapshot on, whatever it had before and whichever groups it lost | [**Proven**](rattle/moq_json/lemmas/Converges.antt), of frames as [blocks](#a-value-is-one-block) |
+| `merge(old, diff(old, new))` is `new`, unless `new` has a null that a patch can't say. Then the encoder sends `new` itself | **Proven**, [as defined here](rattle/moq_json_patch/specs/Patch.antt) after the RFC |
+| A reader whose limit holds each of the writer's values takes each frame. No value of a reader exceeds its limit | **Proven** |
+| A value is taken exactly if its keys ascend with none twice, its text is UTF-8, its floats are finite, and at most 127 arrays and objects are inside each other. So is what a patch makes | **Proven** |
+| A group has at most 256 frames, and at most 32 MiB of text or the limit that a caller sets, given how long the caller says that each text is | **Proven** |
+| **Text**: that a block and its JSON are the same value, and that `serde` writes a type as `serde_json` does | **Tested** only, by [these](json/tests/serde.rs) and all below |
+| It does the same as `moq-json`: a snapshot, a patch or nothing, with the same value and as many bytes, and refusals for the same reason | **Tested** by `just json`, on a million random scripts of values, edits, lost frames and broken texts, but for [the differences below](#what-differs-from-moq-json) |
+| Its patches merge as in the `json-patch` crate | **Tested** on the 400,000 patches in those |
+
+**The Rust is tested** on [759 recorded scripts](rattle/moq_json/moq.txt) with moq-json's answers, and on [738 inputs](rattle/moq_json/cases.py) that Rattle's interpreter runs, in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes some of them.
+
+**What `moq-json` promises of a value**, and we do too:
+
+- **Integers** from -2^63 to 2^64 - 1 are exact. Any other becomes the nearest `f64`.
+- **Floats** are exact. `1` and `1.0` are different values. `1e400` is refused, and `1e-400` is 0.0. NaN and the infinities are written as null.
+- **A key** that an object repeats is refused at any depth, also if one of them is escaped.
+- **Null** in an object, but not in an array, forces a snapshot once it is new, as a patch would delete the member. A patch of `null` makes the whole value null.
+- **Order** of keys isn't kept, and equal values may have different texts.
+
+### What differs from moq-json
+
+- [A change between 0.0 and -0.0](https://github.com/moq-dev/moq/issues/13561) is sent.
+- [A value whose type writes a key twice](https://github.com/moq-dev/moq/issues/13559) is refused by the writer, and not only by each reader.
+- Our reader always has a limit, of the value as a block: at most 8 bytes for each of its text, and 8 more. [A patch may have twice that](https://github.com/moq-dev/moq/issues/13560), as it can be larger than both values.
+- `rattle-json` borrows what it reads, and an error doesn't name the field.
+
+Rust and TypeScript already send different frames of some values, so one core for both can't agree with both. We do what the Rust does. `just json-js` compares them on 20,000 random scripts:
+
+| | Rust | TypeScript |
+|---|---|---|
+| Integers beyond 2^53 | Exact in 64 bits | The nearest double |
+| `1` and `1.0` | A change | The same |
+| The text of 1.0, -0.0 and 10^20 | `1.0`, `-0.0` and `1e+20` | `1`, `0` and `100000000000000000000` |
+| When a group is full | By Rust's text | By TypeScript's, so it can be a frame sooner or later |
+| After a value that no group has room for | The group goes on | A new group, even if the value is the old one |
+| A limit for a reader | `max_size`, off unless it is set | None |
+
+### A value is one block
+
+A value is one slice of bytes: a header of 8 bytes, then text, a number, or what is inside, with the members of each object in the order of their keys. So equal values are equal bytes, a diff skips what is equal without looking inside, and neither side has a tree to allocate. Instructions, by `just json-sim`, on the documents of moq-json's own benchmarks:
+
+| | Send a change | Read it | Read it, with a limit in `moq-json` too | A new reader's snapshot |
+|---|---|---|---|---|
+| 1,024 integers, 1% new | 566K, **0.66x** of `moq-json`'s | 38K, 2.5x | 0.07x | 884K, 0.27x |
+| 1,024 integers, all new | 1.1M, 0.40x | 1.0M, 0.56x | 0.43x | 884K, 0.27x |
+| 1,000 objects, 1% new | 6.8M, **1.25x** | 583K, **10x** | 0.06x | 17.5M, 0.44x |
+| 1,000 objects, all new | 11.6M, 0.62x | 4.7M, 0.80x | 0.30x | 17.5M, 0.44x |
+| A vehicle's telemetry | 37K, 0.64x | 25K, 0.78x | 0.41x | 48K, 0.44x |
+| 80 routes that stay, 4 counters new | 246K, 1.34x | 18K, 3.2x | 0.05x | 590K, 0.44x |
+
+**What it costs**: our reader copies the whole value for each patch, where `moq-json` changes its tree in place. That is the 10x. But with a limit, `moq-json` writes the whole value again after each patch, to measure it. `moq-json`'s writer compares the text of the root's members, and never looks inside those that are the same. Ours makes a block of the whole value first, which is the 1.25x.
+
 ## Straight to WebAssembly
 
 [`rattle/mir2wasm`](rattle/mir2wasm) is a spike: a compiler from MIR to WebAssembly, written in Rattle itself. It takes `mirtext`'s text and writes a module, without `mir2rs`, `rustc` or LLVM. **Nothing ships it**, and `mir2rs` stays the one backend.
@@ -2663,6 +2732,10 @@ just auth-record                # record what moq's own crate answers again, for
 just msf                        # compare moq_msf with moq's own crates on random inputs
 just msf-record                 # record what moq's own crates answer again, for `just ci` to compare with
 just msf-js                     # list where moq's own Rust and TypeScript differ on random MSF catalogs (needs the network)
+just json                       # compare moq_json, by the crate in json/, with moq-json and json-patch on random scripts
+just json-record                # record what moq-json answers again, for `just ci` to compare with
+just json-sim                   # compare its instructions with moq-json's
+just json-js                    # list where moq's own Rust and TypeScript send other frames of the same values
 just handoff                    # compare how a relay hands over, drains and changes a link's token with moq-relay on random scripts
 just handoff-record             # record what moq-relay does again, for `just ci` to compare with
 just kodecs                     # compare the kodecs parsers with kodecs' own crates on random inputs

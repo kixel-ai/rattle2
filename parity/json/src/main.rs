@@ -1,4 +1,5 @@
 mod inputs;
+#[path = "../../../json/tests/steps/mod.rs"]
 mod steps;
 
 use std::sync::atomic::{AtomicU64, Ordering};

@@ -18,7 +18,7 @@ pub struct Decoder {
 
 impl Decoder {
     /// No value's block is larger than `max_size`, or [`MAX_BLOCK`] if that is less. The memory for a delta is at most three
-    /// times that, and a value's block has at most 8 bytes for each of its text, and 16 more.
+    /// times that, and a value's block has at most 8 bytes for each of its text, and 8 more.
     pub fn new(max_size: usize) -> Decoder
         ensures { result.value ≡ [] }
         ensures { max_size ≤ 0x40000000 → result.max_size ≡ max_size }

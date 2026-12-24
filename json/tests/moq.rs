@@ -1,6 +1,5 @@
 //! Compares this crate with the answers of moq-json, which `just json-record` wrote.
 
-#[path = "../../parity/json/src/steps.rs"]
 mod steps;
 
 #[test]

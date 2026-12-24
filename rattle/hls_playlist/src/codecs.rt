@@ -1,0 +1,28 @@
+//! Renditions by codec: a player switches only between those with the same.
+
+/// Renditions of one codec, by their index and in their order.
+#[derive(Drop)]
+pub struct Group<'a> {
+    pub codec: &'a [u8],
+    pub members: Vec<usize>,
+}
+
+/// Adds rendition `index` to the group of its codec. Groups are in the order of their codecs' bytes.
+pub fn add<'a>(groups: &mut Vec<Group<'a>>, codec: &'a [u8], index: usize) {
+    let (mut low, mut high) = (0, groups.len());
+    'search: while low < high {
+        let middle = low + (high - low) / 2;
+        if groups[middle].codec < codec {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    if low < groups.len() && groups[low].codec == codec {
+        groups[low].members.push(index);
+    } else {
+        let mut members = Vec::new();
+        members.push(index);
+        groups.insert(low, Group { codec, members });
+    }
+}

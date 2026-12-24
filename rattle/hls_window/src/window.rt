@@ -1,0 +1,262 @@
+//! The newest rows, which a playlist lists, and the older ones that a recording may still read.
+
+use std::collections::VecDeque;
+
+use hls_grid::grid::SLACK;
+
+use crate::listing::Row;
+
+/// The most rows in a playlist, however short they are.
+pub const MAX_ROWS: usize = 256;
+
+/// How long a part of a segment is at most, in nanoseconds.
+const MAX_PART: u128 = 500_000_000;
+
+/// Whether more rows arrive.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Phase {
+    Live,
+    /// The track ended, so these are all the rows (`EXT-X-ENDLIST`).
+    Ended,
+    /// The track failed, so there is no playlist.
+    Failed,
+}
+
+/// When a track stops serving the media of a row: some time after the group that follows it, or after its own end if it says so.
+#[derive(Debug, Clone, Copy, Drop)]
+pub struct Expiry {
+    /// How long, in nanoseconds.
+    max_age: u128,
+    /// The segment length.
+    length: u64,
+}
+
+impl Expiry {
+    pub fn new(max_age: u128, length: u64) -> Expiry {
+        Expiry { max_age, length }
+    }
+
+    /// Whether the media of `row` may go before the segment after `newest` is listed. That is once the one after it starts, at
+    /// most the slack past its line. A part more covers the frame that says so and a request on its way.
+    fn passes(&self, row: &Row, newest: &Row) -> bool {
+        let line = (self.length as u128 * (newest.segment as u128 + 2)).min(u64::MAX as u128);
+        let listing = line.max(newest.end).saturating_add((self.length / SLACK) as u128 + MAX_PART);
+        // The group after its first is in the row or ends it. The content of a lone group may end earlier.
+        let superseded = if row.groups.count() > 1 {
+            row.media
+        } else {
+            match row.content {
+                Some(at) => at.min(row.end),
+                None => row.end,
+            }
+        };
+        listing.saturating_sub(superseded) > self.max_age
+    }
+}
+
+/// A row, and how many came before it.
+#[derive(Clone, Drop)]
+pub struct Kept {
+    pub at: u64,
+    pub row: Row,
+}
+
+/// Whether to drop the oldest of `count` rows, of which the others last for `rest`.
+fn evicts(depth: u128, count: usize, rest: u128) -> bool {
+    count > MAX_ROWS || count >= 2 && rest >= depth
+}
+
+/// A rendition's rows.
+#[derive(Drop)]
+pub struct Window {
+    /// How much media a playlist lists at least, once there is that much, in nanoseconds.
+    depth: u128,
+    /// What a playlist lists, oldest first.
+    rows: VecDeque<Row>,
+    /// Media that left the playlist, for a recording.
+    retained: VecDeque<Kept>,
+    /// The media in both. A gap counts for neither.
+    media_count: usize,
+    media_duration: u128,
+    /// A cursor before this row missed media.
+    lost_before: u64,
+    /// The number of the first row, or of the last one that left if there is none.
+    sequence: u64,
+    /// The newest row's discontinuity.
+    discontinuity: u64,
+    phase: Phase,
+    /// How often the rows were dropped, as the timeline started anew.
+    resets: u64,
+    /// How many rows there ever were.
+    produced: u64,
+    /// Whether a row left early, as its media would have.
+    is_shortened: bool,
+}
+
+impl Window {
+    /// An empty one, for a playlist of `depth` nanoseconds.
+    pub fn new(depth: u128) -> Window {
+        Window {
+            depth,
+            rows: VecDeque::new(),
+            retained: VecDeque::new(),
+            media_count: 0,
+            media_duration: 0,
+            lost_before: 0,
+            sequence: 0,
+            discontinuity: 0,
+            phase: Phase::Live,
+            resets: 0,
+            produced: 0,
+            is_shortened: false,
+        }
+    }
+
+    pub fn depth(&self) -> u128 {
+        self.depth
+    }
+
+    pub fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    /// The row at `index`, oldest first.
+    pub fn get(&self, index: usize) -> Option<&Row> {
+        self.rows.get(index)
+    }
+
+    /// `EXT-X-MEDIA-SEQUENCE`.
+    pub fn sequence(&self) -> u64 {
+        self.sequence
+    }
+
+    /// `EXT-X-DISCONTINUITY-SEQUENCE`.
+    pub fn discontinuity(&self) -> u64 {
+        match self.rows.front() {
+            Some(row) => row.discontinuity,
+            None => self.discontinuity,
+        }
+    }
+
+    pub fn phase(&self) -> Phase {
+        self.phase
+    }
+
+    pub fn is_shortened(&self) -> bool {
+        self.is_shortened
+    }
+
+    /// The row of segment `segment`, whose media can be read if it isn't a gap.
+    pub fn find(&self, segment: u64) -> Option<&Row> {
+        let mut index = 0;
+        'rows: while index < self.rows.len() {
+            let row = self.rows.get(index)?;
+            if row.segment == segment {
+                return Some(row);
+            }
+            index += 1;
+        }
+        None
+    }
+
+    /// The row whose media starts at `millis` milliseconds, as the DASH manifest names it.
+    pub fn find_at(&self, millis: u64) -> Option<&Row> {
+        let mut index = 0;
+        'rows: while index < self.rows.len() {
+            let row = self.rows.get(index)?;
+            if !row.is_gap() && row.media / 1_000_000 == millis as u128 {
+                return Some(row);
+            }
+            index += 1;
+        }
+        None
+    }
+
+    /// No more rows arrive.
+    pub fn end(&mut self) {
+        if self.phase == Phase::Live {
+            self.phase = Phase::Ended;
+        }
+    }
+
+    pub fn fail(&mut self) {
+        self.phase = Phase::Failed;
+    }
+
+    /// Drops all rows, as the timeline starts anew.
+    pub fn reset(&mut self) {
+        self.rows.clear();
+        self.retained.clear();
+        self.media_count = 0;
+        self.media_duration = 0;
+        self.resets = self.resets.saturating_add(1);
+    }
+
+    /// Moves the oldest row out of the playlist, and keeps it for a recording if it has media.
+    fn retire(&mut self) {
+        let at = self.produced - self.rows.len() as u64;
+        if let Some(row) = self.rows.pop_front() && !row.is_gap() {
+            self.retained.push_back(Kept { at, row });
+        }
+    }
+
+    /// Adds a row, and drops those that the playlist no longer needs.
+    pub fn push(&mut self, row: Row, expiry: Option<Expiry>) {
+        if self.phase != Phase::Live {
+            return;
+        }
+        if let Some(last) = self.rows.back() && (row.start < last.start || row.segment <= last.segment) {
+            self.reset();
+        }
+        if !row.is_gap() {
+            self.media_count = self.media_count.saturating_add(1);
+            self.media_duration = self.media_duration.saturating_add(row.duration());
+        }
+        self.discontinuity = row.discontinuity;
+        self.rows.push_back(row);
+        self.produced = self.produced.saturating_add(1);
+        'playlist: while self.rows.len() >= 2 {
+            let (Some(first), Some(second), Some(last)) = (self.rows.front(), self.rows.get(1), self.rows.back()) else {
+                break;
+            };
+            if !evicts(self.depth, self.rows.len(), last.end.saturating_sub(second.start)) {
+                let Some(expiry) = expiry else { break };
+                if !expiry.passes(first, last) {
+                    break;
+                }
+                self.is_shortened = true;
+            }
+            self.retire();
+        }
+        // Only newer media drops media from a recording, and not a burst of gaps.
+        'recording: while let Some(oldest) = self.retained.front() {
+            let rest = self.media_duration.saturating_sub(oldest.row.duration());
+            if !evicts(self.depth, self.media_count, rest) {
+                break;
+            }
+            self.lost_before = oldest.at.saturating_add(1);
+            self.media_count = self.media_count.saturating_sub(1);
+            self.media_duration = rest;
+            self.retained.pop_front();
+        }
+        if let Some(first) = self.rows.front() {
+            self.sequence = first.segment;
+        }
+    }
+
+    pub fn resets(&self) -> u64 {
+        self.resets
+    }
+
+    pub fn produced(&self) -> u64 {
+        self.produced
+    }
+
+    pub fn lost_before(&self) -> u64 {
+        self.lost_before
+    }
+
+    pub fn retained(&self) -> &VecDeque<Kept> {
+        &self.retained
+    }
+}

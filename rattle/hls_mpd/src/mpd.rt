@@ -1,0 +1,227 @@
+//! The manifest. It names a segment by its start in milliseconds, so one that is left out moves no other.
+
+use hls_escape::{Token, date, decimal, frame_rate, percent, xml, xs_duration};
+use hls_playlist::Kind;
+use hls_playlist::codecs;
+
+/// A segment, in milliseconds.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Span {
+    pub start: u64,
+    pub duration: u64,
+}
+
+/// A rendition.
+#[derive(Drop)]
+pub struct Representation {
+    pub name: Vec<u8>,
+    /// In bits per second.
+    pub bandwidth: u64,
+    pub codec: Vec<u8>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    /// The bits of an `f64`, in frames per second.
+    pub framerate: Option<u64>,
+    pub sample_rate: Option<u32>,
+    pub channel_count: Option<u32>,
+    /// Oldest first. One without any isn't listed.
+    pub segments: Vec<Span>,
+    pub init: Token,
+    pub tag: Token,
+    pub generation: Option<Token>,
+}
+
+/// All that a manifest says. Dates are nanoseconds after 1970.
+#[derive(Drop)]
+pub struct Manifest {
+    /// The publisher that each URL names.
+    pub identity: Vec<u8>,
+    /// When its time 0 was.
+    pub availability_start: Option<u64>,
+    /// When this is written.
+    pub publish: u64,
+    /// How far back a player can seek, in nanoseconds.
+    pub window: u128,
+    /// Whether nothing is added anymore.
+    pub is_finished: bool,
+    pub video: Vec<Representation>,
+    pub audio: Vec<Representation>,
+}
+
+const SECOND: u128 = 1_000_000_000;
+
+/// The longest segment in whole seconds, rounded up, or `most` if that is longer.
+fn longest(representations: &[Representation], most: u64) -> u64 {
+    let mut most = most;
+    for it in representations {
+        for span in &it.segments {
+            let seconds = span.duration / 1_000 + if span.duration % 1_000 > 0 { 1 } else { 0 };
+            most = most.max(seconds);
+        }
+    }
+    most
+}
+
+/// Where the last segment ends in milliseconds, or `last` if that is later.
+fn end(representations: &[Representation], last: u128) -> u128 {
+    let mut last = last;
+    for it in representations {
+        if let Some(span) = it.segments.last() {
+            last = last.max(span.start as u128 + span.duration as u128);
+        }
+    }
+    last
+}
+
+/// ` name="number"`.
+fn number(name: &[u8], number: u64, out: &mut Vec<u8>) {
+    out.push(b' ');
+    out.extend_from_slice(name);
+    out.extend_from_slice(b"=\"");
+    decimal(number as u128, out);
+    out.push(b'"');
+}
+
+/// Where a rendition is, from the manifest.
+fn folder(identity: &[u8], kind: Kind, name: &[u8], out: &mut Vec<u8>) {
+    out.push(b'@');
+    percent(identity, out);
+    out.push(b'/');
+    out.extend_from_slice(kind.name());
+    out.push(b'/');
+    percent(name, out);
+}
+
+fn suffix(query: Option<&[u8]>, out: &mut Vec<u8>) {
+    if let Some(query) = query {
+        out.push(b'?');
+        out.extend_from_slice(query);
+    }
+}
+
+fn representation(identity: &[u8], kind: Kind, it: &Representation, query: Option<&[u8]>, out: &mut Vec<u8>) {
+    out.extend_from_slice(b"      <Representation id=\"");
+    out.extend_from_slice(kind.name());
+    out.push(b'/');
+    xml(&it.name, out);
+    out.push(b'"');
+    number(b"bandwidth", it.bandwidth, out);
+    out.extend_from_slice(b" codecs=\"");
+    xml(&it.codec, out);
+    out.push(b'"');
+    if let (Some(width), Some(height)) = (it.width, it.height) {
+        number(b"width", width as u64, out);
+        number(b"height", height as u64, out);
+    }
+    if let Some(bits) = it.framerate && let Some((rate, is_whole)) = frame_rate(bits) {
+        out.extend_from_slice(b" frameRate=\"");
+        decimal(rate as u128, out);
+        if !is_whole {
+            out.extend_from_slice(b"/1000");
+        }
+        out.push(b'"');
+    }
+    if let Some(rate) = it.sample_rate {
+        number(b"audioSamplingRate", rate as u64, out);
+    }
+    out.extend_from_slice(b">\n");
+    if let Some(channels) = it.channel_count {
+        out.extend_from_slice(
+            b"        <AudioChannelConfiguration schemeIdUri=\"urn:mpeg:dash:23003:3:audio_channel_configuration:2011\"",
+        );
+        number(b"value", channels as u64, out);
+        out.extend_from_slice(b"/>\n");
+    }
+    out.extend_from_slice(b"        <SegmentTemplate timescale=\"1000\" initialization=\"");
+    let mut uri = Vec::new();
+    folder(identity, kind, &it.name, &mut uri);
+    uri.extend_from_slice(b"/init.");
+    uri.extend_from_slice(it.init.bytes());
+    uri.extend_from_slice(b".mp4");
+    suffix(query, &mut uri);
+    xml(&uri, out);
+    out.extend_from_slice(b"\" media=\"");
+    let mut uri = Vec::new();
+    folder(identity, kind, &it.name, &mut uri);
+    uri.extend_from_slice(b"/seg/");
+    if let Some(generation) = &it.generation {
+        uri.extend_from_slice(generation.bytes());
+        uri.push(b'.');
+    }
+    uri.extend_from_slice(it.tag.bytes());
+    uri.extend_from_slice(b".t$Time$.m4s");
+    suffix(query, &mut uri);
+    xml(&uri, out);
+    out.extend_from_slice(b"\">\n          <SegmentTimeline>\n");
+    for span in &it.segments {
+        out.extend_from_slice(b"            <S");
+        number(b"t", span.start, out);
+        number(b"d", span.duration, out);
+        out.extend_from_slice(b"/>\n");
+    }
+    out.extend_from_slice(b"          </SegmentTimeline>\n        </SegmentTemplate>\n      </Representation>\n");
+}
+
+/// The renditions of one kind, in a set for each codec, as a player switches only within a set.
+fn adaptation_sets(identity: &[u8], kind: Kind, all: &[Representation], query: Option<&[u8]>, out: &mut Vec<u8>) {
+    let mut groups = Vec::new();
+    let mut index = 0;
+    'all: while index < all.len() {
+        if !all[index].segments.is_empty() {
+            codecs::add(&mut groups, &all[index].codec, index);
+        }
+        index += 1;
+    }
+    for group in &groups {
+        out.extend_from_slice(b"    <AdaptationSet contentType=\"");
+        out.extend_from_slice(kind.name());
+        out.extend_from_slice(b"\" mimeType=\"");
+        out.extend_from_slice(kind.name());
+        out.extend_from_slice(b"/mp4\" startWithSAP=\"1\">\n");
+        for &index in &group.members {
+            if let Some(it) = all.get(index) {
+                representation(identity, kind, it, query, out);
+            }
+        }
+        out.extend_from_slice(b"    </AdaptationSet>\n");
+    }
+}
+
+/// ` name="PT1.000S"`.
+fn duration(name: &[u8], nanos: u128, out: &mut Vec<u8>) {
+    out.push(b' ');
+    out.extend_from_slice(name);
+    out.extend_from_slice(b"=\"");
+    xs_duration(nanos, out);
+    out.push(b'"');
+}
+
+/// The manifest. A `query` is added to each URL.
+pub fn render(manifest: &Manifest, query: Option<&[u8]>) -> Vec<u8> {
+    let target = longest(&manifest.audio, longest(&manifest.video, 1)) as u128 * SECOND;
+    let mut out = Vec::new();
+    out.extend_from_slice(b"<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\"");
+    out.extend_from_slice(b" profiles=\"urn:mpeg:dash:profile:isoff-live:2011\"");
+    if manifest.is_finished {
+        // Times don't move as a broadcast ends, so this counts from time 0 too.
+        let end = end(&manifest.audio, end(&manifest.video, 0));
+        out.extend_from_slice(b" type=\"static\"");
+        duration(b"mediaPresentationDuration", end * 1_000_000, &mut out);
+    } else {
+        out.extend_from_slice(b" type=\"dynamic\" availabilityStartTime=\"");
+        date(manifest.availability_start.unwrap_or(0), &mut out);
+        out.extend_from_slice(b"\" publishTime=\"");
+        date(manifest.publish, &mut out);
+        out.push(b'"');
+        duration(b"minimumUpdatePeriod", target, &mut out);
+        duration(b"timeShiftBufferDepth", manifest.window, &mut out);
+        duration(b"suggestedPresentationDelay", (3 * target).min(manifest.window), &mut out);
+    }
+    duration(b"minBufferTime", target, &mut out);
+    duration(b"maxSegmentDuration", target, &mut out);
+    out.extend_from_slice(b">\n  <Period id=\"0\" start=\"PT0.000S\">\n");
+    adaptation_sets(&manifest.identity, Kind::Video, &manifest.video, query, &mut out);
+    adaptation_sets(&manifest.identity, Kind::Audio, &manifest.audio, query, &mut out);
+    out.extend_from_slice(b"  </Period>\n</MPD>\n");
+    out
+}

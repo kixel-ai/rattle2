@@ -1,0 +1,25 @@
+# Not a member of the root's workspace: only `just hls-export` needs moq's repository, which `fetch.sh` downloads.
+[workspace]
+
+[package]
+name = "parity-hls"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+hls_export = { path = "../../generated/hls_export" }
+moq-hls = { path = "../../.tmp/hls/moq/rs/moq-hls", default-features = false, features = ["async"] }
+rand = "0.10.5"
+rand_pcg = "0.10.3"
+
+# So that overflow and `ub_checks` are checked at a speed that is good for millions of inputs.
+[profile.fuzz]
+inherits = "release"
+debug-assertions = true
+overflow-checks = true
+
+# The crate that we compare with is as it is in a release.
+[profile.fuzz.package.moq-hls]
+overflow-checks = false
+debug-assertions = false

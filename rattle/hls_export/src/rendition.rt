@@ -1,0 +1,230 @@
+//! One rendition of a broadcast, from its groups to its playlist.
+
+use hls_escape::Token;
+use hls_grid::{Grid, Slot, Timestamp};
+use hls_mpd::Span;
+use hls_playlist::{Segment, Snapshot, media};
+use hls_window::{Cursor, Expiry, Listing, Lost, Next, Phase, Row, Window};
+
+use crate::clock::Clock;
+
+/// What each URL of a rendition names.
+#[derive(Clone, Drop)]
+pub struct Names {
+    /// The track, and the rules that number it.
+    pub tag: Token,
+    /// The run of the publisher.
+    pub generation: Option<Token>,
+    /// The init segment.
+    pub init: Token,
+}
+
+/// One rendition. Each time is one of its track.
+#[derive(Drop)]
+pub struct Rendition {
+    grid: Grid,
+    listing: Listing,
+    window: Window,
+    expiry: Option<Expiry>,
+}
+
+impl Rendition {
+    /// For a broadcast with this join interval, and playlists that go back `depth`. Both are in nanoseconds.
+    pub fn new(interval: u64, depth: u128) -> Rendition {
+        let grid = Grid::new(interval);
+        let listing = Listing::new(grid.length());
+        Rendition { grid, listing, window: Window::new(depth), expiry: None }
+    }
+
+    /// How long the track serves a group after it is replaced, in nanoseconds.
+    pub fn set_max_age(&mut self, max_age: Option<u128>) {
+        self.expiry = match max_age {
+            Some(max_age) => Some(Expiry::new(max_age, self.grid.length())),
+            None => None,
+        };
+    }
+
+    /// `EXT-X-TARGETDURATION` in seconds.
+    pub fn target_duration(&self) -> u64 {
+        self.listing.target()
+    }
+
+    /// Lists what the grid completed.
+    fn list(&mut self, slots: Vec<Slot>) {
+        let mut rows = Vec::new();
+        for slot in slots {
+            if slot == Slot::Reset {
+                rows.clear();
+                self.window.reset();
+                self.listing.reset();
+            } else if let Some(row) = self.listing.row(slot) {
+                rows.push(row);
+            }
+        }
+        for row in rows {
+            self.window.push(row, self.expiry);
+        }
+    }
+
+    /// A group that starts at `start` in its track's own units, which is `pts` on the grid. Its first frame is at `media`, and
+    /// its newest so far at `reach`.
+    pub fn group(&mut self, start: u64, pts: Timestamp, media: Timestamp, reach: Timestamp) {
+        let mut slots = self.grid.group(start, pts, media);
+        for slot in self.grid.reach(reach) {
+            slots.push(slot);
+        }
+        self.list(slots);
+    }
+
+    /// The newest group has a frame at `at`.
+    pub fn reach(&mut self, at: Timestamp) {
+        let slots = self.grid.reach(at);
+        self.list(slots);
+    }
+
+    /// The newest group ended at `at`.
+    pub fn end(&mut self, at: Timestamp) {
+        let slots = self.grid.end(at);
+        self.list(slots);
+    }
+
+    /// The content stopped at `at`, as a marker says.
+    pub fn stop(&mut self, at: Timestamp) {
+        let slots = self.grid.stop(at);
+        self.list(slots);
+    }
+
+    /// Groups are missing after the newest.
+    pub fn break_continuity(&mut self) {
+        let slots = self.grid.break_continuity();
+        self.list(slots);
+    }
+
+    /// The track ended. Its last frame is at `reach` and its content ends at `end`, if known.
+    pub fn finish(&mut self, reach: Option<Timestamp>, end: Option<Timestamp>) {
+        let slots = self.grid.finish(reach, end);
+        self.list(slots);
+        self.window.end();
+    }
+
+    /// The track failed, so there is no playlist anymore.
+    pub fn fail(&mut self) {
+        self.window.fail();
+    }
+
+    /// The row of segment `segment`, which says the groups to fetch for its URL.
+    pub fn segment(&self, segment: u64) -> Option<&Row> {
+        self.window.find(segment)
+    }
+
+    /// The same for a segment as the DASH manifest names it: by its start in milliseconds.
+    pub fn segment_at(&self, millis: u64) -> Option<&Row> {
+        self.window.find_at(millis)
+    }
+
+    /// How many rows to list. Players load the last one even if it has no duration, so one that another covers waits for the next.
+    fn listed(&self) -> usize {
+        let mut count = self.window.len();
+        'covered: while count > 0 && let Some(row) = self.window.get(count - 1) && row.is_gap() && row.duration() == 0 {
+            count -= 1;
+        }
+        count
+    }
+
+    /// The media playlist. `None` until there is a segment, and for a track that failed. A `query` is added to each URL.
+    pub fn media_playlist(&self, names: &Names, clock: Option<Clock>, query: Option<&[u8]>) -> Option<Vec<u8>> {
+        let is_finished = match self.window.phase() {
+            Phase::Live => false,
+            Phase::Ended => true,
+            Phase::Failed => return None,
+        };
+        let count = self.listed();
+        if count == 0 && !is_finished {
+            return None;
+        }
+        let mut segments = Vec::new();
+        let mut last = None;
+        let mut at = 0;
+        'rows: while at < count && let Some(row) = self.window.get(at) {
+            segments.push(Segment {
+                segment: row.segment,
+                tag: names.tag.clone(),
+                map: None,
+                duration: row.duration(),
+                is_gap: row.is_gap(),
+                is_discontinuity: last.is_some() && last != Some(row.discontinuity),
+                date: match clock {
+                    Some(clock) => clock.date(row.media),
+                    None => None,
+                },
+                parts: Vec::new(),
+            });
+            last = Some(row.discontinuity);
+            at += 1;
+        }
+        let snapshot = Snapshot {
+            target_duration: self.listing.target(),
+            media_sequence: self.window.sequence(),
+            discontinuity_sequence: self.window.discontinuity(),
+            segments,
+            is_finished,
+            generation: names.generation.clone(),
+            part_target: None,
+            hold_back: None,
+            open: None,
+            is_delta: false,
+        };
+        Some(media::render(&snapshot, &names.init, query))
+    }
+
+    /// The segments of the DASH manifest: those with media that lasts a millisecond.
+    pub fn timeline(&self) -> Vec<Span> {
+        let mut all = Vec::new();
+        let mut at = 0;
+        'rows: while let Some(row) = self.window.get(at) {
+            if let Some(end) = row.content
+                && let Ok(start) = u64::try_from(row.media / 1_000_000)
+                && let Ok(end) = u64::try_from(end / 1_000_000)
+                && end > start
+            {
+                all.push(Span { start, duration: end - start });
+            }
+            at += 1;
+        }
+        all
+    }
+
+    /// How far back the DASH manifest lets a player seek, in nanoseconds: the depth of the window, or what it has if the track
+    /// serves less.
+    pub fn depth(&self) -> u128 {
+        if !self.window.is_shortened() {
+            return self.window.depth();
+        }
+        let timeline = self.timeline();
+        match (timeline.first(), timeline.last()) {
+            (Some(first), Some(last)) => {
+                // Media may start late in its group, so a timeline can go back. It then has no span.
+                match (last.start as u128 + last.duration as u128).checked_sub(first.start as u128) {
+                    Some(span) => (span * 1_000_000).min(self.window.depth()),
+                    None => self.window.depth(),
+                }
+            }
+            _ => 0,
+        }
+    }
+
+    /// Whether nothing is added anymore.
+    pub fn is_finished(&self) -> bool {
+        self.window.phase() != Phase::Live
+    }
+
+    /// Where a recording starts: at the oldest segment that there is.
+    pub fn cursor(&self) -> Cursor {
+        Cursor::open(&self.window)
+    }
+
+    /// What a recording finds next.
+    pub fn next(&self, cursor: &mut Cursor) -> Result<Next, Lost> {
+        cursor.row(&self.window)
+    }
+}

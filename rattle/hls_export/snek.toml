@@ -1,0 +1,21 @@
+deps = ["hls_escape", "hls_grid", "hls_mpd", "hls_playlist", "hls_window"]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# What safe Rust can call.
+exports = [
+  "hls_export::export_cases",
+  "hls_export::grid_cases",
+  "hls_export::master_cases",
+  "hls_export::media_cases",
+  "hls_export::mpd_cases",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = [
+  "hls_export::export_cases",
+  "hls_export::grid_cases",
+  "hls_export::master_cases",
+  "hls_export::media_cases",
+  "hls_export::mpd_cases",
+]

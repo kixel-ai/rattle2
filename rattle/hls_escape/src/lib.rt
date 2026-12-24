@@ -1,0 +1,12 @@
+//! Text for playlists and manifests. Names and codecs come from a publisher's catalog and end in text that others read, so none
+//! of them may close a quote, start a line or open an element. Numbers are written as Rust's `format!` does.
+#![total]
+#![never_panics]
+
+pub mod number;
+pub mod text;
+pub mod time;
+
+pub use number::{decimal, digits};
+pub use text::{Token, is_blank, percent, quote, uri_line, xml};
+pub use time::{date, ends_above, frame_rate, hold_back, seconds, xs_duration};

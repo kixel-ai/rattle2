@@ -1,0 +1,8 @@
+-- What a playlist's rows are.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.hls_window.types use listing-Row as Row
+from RattleGenerated.Prelude use Bool, None, Option, Some, false, true, ◌≡◌
+
+-- There is nothing to fetch.
+abbrev pub is_gap : Row → Bool
+is_gap row = elim row.content [ Some _ ↦ false | None ↦ true ]

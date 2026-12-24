@@ -1,0 +1,25 @@
+//! Whole numbers in decimal.
+
+/// Exactly `width` digits: the last ones, with zeros before them.
+pub fn digits(width: usize, value: u128, out: &mut Vec<u8>)
+    ensures { out.new ≡ out.old ++ specs.digits width value }
+{
+    if width == 0 {
+        return;
+    }
+    digits(width - 1, value / 10, out);
+    out.push(b'0' + (value % 10) as u8);
+}
+
+/// A number, without zeros before it.
+pub fn decimal(value: u128, out: &mut Vec<u8>)
+    ensures { out.new ≡ out.old ++ specs.decimal value }
+{
+    let mut width = 1;
+    let mut rest = value / 10;
+    'width: while rest > 0 {
+        width += 1;
+        rest /= 10;
+    }
+    digits(width, value, out);
+}

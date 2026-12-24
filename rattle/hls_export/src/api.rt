@@ -1,0 +1,300 @@
+//! What `cases.rt` calls, by names that moq-hls has too in `parity/hls`.
+
+use hls_escape::Token;
+use hls_grid::{self as grid, Slot};
+use hls_mpd::{self as mpd, Manifest, Representation, Span};
+use hls_playlist::{self as playlist, Kind, master, media};
+use hls_window::{Cursor, Next};
+
+use crate::cases::{put, put_all, put_option};
+use crate::clock::Clock;
+use crate::rendition::{Names, Rendition};
+
+pub use hls_grid::Timestamp;
+pub use hls_playlist::{Audio, Open, Part, Segment, Snapshot, Video};
+
+/// A name that needs no escaping. The script only has such bytes.
+pub fn token(text: &[u8]) -> Token {
+    match Token::new(text) {
+        Some(token) => token,
+        None => Token::empty(),
+    }
+}
+
+pub fn time(value: u64, scale: u64) -> Option<Timestamp> {
+    Timestamp::new(value, scale)
+}
+
+fn put_slots(slots: Vec<Slot>, out: &mut Vec<u8>) {
+    for slot in slots {
+        match slot {
+            Slot::Media(it) => {
+                out.push(1);
+                put(it.segment as u128, out);
+                put(it.groups.count() as u128, out);
+                for &start in it.groups.starts() {
+                    put(start as u128, out);
+                }
+                for at in [it.pts, it.media, it.start, it.end, it.content.at] {
+                    put(at, out);
+                }
+                out.push(it.content.is_declared as u8 + 2 * it.is_whole as u8);
+            }
+            Slot::Gap { segment, start, end } => {
+                out.push(2);
+                put(segment as u128, out);
+                put(start, out);
+                put(end, out);
+            }
+            Slot::Reset => out.push(3),
+        }
+    }
+    out.push(0);
+}
+
+#[derive(Drop)]
+pub struct Grid(grid::Grid);
+
+impl Grid {
+    pub fn new(interval: u64) -> Grid {
+        Grid(grid::Grid::new(interval))
+    }
+
+    pub fn length(&self) -> u64 {
+        self.0.length()
+    }
+
+    pub fn part(&self) -> u64 {
+        grid::part_step(self.0.length())
+    }
+
+    pub fn group(&mut self, start: u64, pts: Timestamp, media: Timestamp, out: &mut Vec<u8>) {
+        put_slots(self.0.group(start, pts, media), out);
+    }
+
+    pub fn reach(&mut self, at: Timestamp, out: &mut Vec<u8>) {
+        put_slots(self.0.reach(at), out);
+    }
+
+    pub fn end(&mut self, at: Timestamp, out: &mut Vec<u8>) {
+        put_slots(self.0.end(at), out);
+    }
+
+    pub fn declare(&mut self, at: Timestamp) {
+        self.0.declare(at);
+    }
+
+    pub fn stop(&mut self, at: Timestamp, out: &mut Vec<u8>) {
+        put_slots(self.0.stop(at), out);
+    }
+
+    pub fn break_continuity(&mut self, out: &mut Vec<u8>) {
+        put_slots(self.0.break_continuity(), out);
+    }
+
+    pub fn finish(&mut self, reach: Option<Timestamp>, end: Option<Timestamp>, out: &mut Vec<u8>) {
+        put_slots(self.0.finish(reach, end), out);
+    }
+
+    /// What is open.
+    pub fn state(&self, out: &mut Vec<u8>) {
+        match self.0.open() {
+            Some((segment, groups, is_whole)) => {
+                out.push(1 + is_whole as u8);
+                put(segment as u128, out);
+                put(groups.count() as u128, out);
+            }
+            None => out.push(0),
+        }
+        put_option(self.0.open_start(), out);
+        out.push(self.0.is_pending() as u8);
+    }
+}
+
+/// A rendition with a clock, and a recording of it.
+#[derive(Drop)]
+pub struct Export {
+    rendition: Rendition,
+    clock: Option<Clock>,
+    cursor: Option<Cursor>,
+}
+
+impl Export {
+    pub fn new(interval: u64, depth: u64, max_age: Option<u64>, clock: Option<(u64, u32)>) -> Export {
+        let mut rendition = Rendition::new(interval, depth as u128);
+        rendition.set_max_age(match max_age {
+            Some(it) => Some(it as u128),
+            None => None,
+        });
+        let clock = match clock {
+            Some((wall, scale)) => Clock::new(wall, scale),
+            None => None,
+        };
+        Export { rendition, clock, cursor: None }
+    }
+
+    pub fn group(&mut self, start: u64, pts: Timestamp, media: Timestamp, reach: Timestamp) {
+        self.rendition.group(start, pts, media, reach);
+    }
+
+    pub fn reach(&mut self, at: Timestamp) {
+        self.rendition.reach(at);
+    }
+
+    pub fn end(&mut self, at: Timestamp) {
+        self.rendition.end(at);
+    }
+
+    pub fn stop(&mut self, at: Timestamp) {
+        self.rendition.stop(at);
+    }
+
+    pub fn break_continuity(&mut self) {
+        self.rendition.break_continuity();
+    }
+
+    pub fn finish(&mut self, reach: Option<Timestamp>, end: Option<Timestamp>) {
+        self.rendition.finish(reach, end);
+    }
+
+    /// The playlist, under names that `parity/hls` gives the real one too.
+    pub fn playlist(&self, query: Option<&[u8]>, out: &mut Vec<u8>) {
+        let names = Names { tag: token(b"r8-01234567"), generation: None, init: token(b"0123abcd") };
+        if let Some(text) = self.rendition.media_playlist(&names, self.clock, query) {
+            put_all(&text, out);
+        }
+        out.push(0);
+    }
+
+    /// What the manifest says of it.
+    pub fn timeline(&self, out: &mut Vec<u8>) {
+        for span in self.rendition.timeline() {
+            put(span.start as u128, out);
+            put(span.duration as u128, out);
+        }
+        put(self.rendition.depth(), out);
+        out.push(self.rendition.is_finished() as u8);
+    }
+
+    /// The groups to fetch for a segment.
+    pub fn segment(&self, segment: u64, out: &mut Vec<u8>) {
+        if let Some(row) = self.rendition.segment(segment) {
+            for &start in row.groups.starts() {
+                put(start as u128, out);
+            }
+            put_option(row.content, out);
+        }
+        out.push(0);
+    }
+
+    pub fn segment_at(&self, millis: u64, out: &mut Vec<u8>) {
+        put_option(
+            match self.rendition.segment_at(millis) {
+                Some(row) => Some(row.segment as u128),
+                None => None,
+            },
+            out,
+        );
+    }
+
+    /// Starts a recording.
+    pub fn open(&mut self) {
+        self.cursor = Some(self.rendition.cursor());
+    }
+
+    /// Reads one segment of it, whose media the track still has or not.
+    pub fn read(&mut self, is_served: bool, out: &mut Vec<u8>) {
+        let Some(mut cursor) = self.cursor else { return };
+        match self.rendition.next(&mut cursor) {
+            Err(_) => out.push(1),
+            Ok(Next::Pending) => out.push(2),
+            Ok(Next::Done) => out.push(3),
+            Ok(Next::Ready(row)) => {
+                put(row.segment as u128, out);
+                put(row.start, out);
+                put(row.end, out);
+                put(row.media, out);
+                if is_served || row.is_gap() {
+                    cursor.emit();
+                    out.push(4);
+                } else {
+                    out.push(5 + cursor.skip() as u8);
+                }
+            }
+        }
+        self.cursor = Some(cursor);
+    }
+}
+
+pub fn render_media(snapshot: Snapshot, init: &[u8], query: Option<&[u8]>) -> Vec<u8> {
+    media::render(&snapshot, &token(init), query)
+}
+
+pub fn render_master(video: Vec<Video>, audio: Vec<Audio>) -> Vec<u8> {
+    master::render(&video, &audio)
+}
+
+pub fn rendition_uri(identity: &[u8], is_video: bool, name: &[u8], query: Option<&[u8]>) -> Vec<u8> {
+    master::rendition_uri(identity, if is_video { Kind::Video } else { Kind::Audio }, name, query)
+}
+
+/// What the script gives of a rendition, apart from its names.
+#[derive(Drop)]
+pub struct Rung {
+    pub name: Vec<u8>,
+    pub codec: Vec<u8>,
+    pub bandwidth: u64,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub framerate: Option<u64>,
+    pub sample_rate: Option<u32>,
+    pub channel_count: Option<u32>,
+    pub segments: Vec<(u64, u64)>,
+    pub has_generation: bool,
+}
+
+fn representations(rungs: Vec<Rung>) -> Vec<Representation> {
+    let mut all = Vec::new();
+    for it in rungs {
+        let mut segments = Vec::new();
+        for (start, duration) in it.segments {
+            segments.push(Span { start, duration });
+        }
+        all.push(Representation {
+            name: it.name,
+            bandwidth: it.bandwidth,
+            codec: it.codec,
+            width: it.width,
+            height: it.height,
+            framerate: it.framerate,
+            sample_rate: it.sample_rate,
+            channel_count: it.channel_count,
+            segments,
+            init: token(b"0123abcd"),
+            tag: token(b"r8-01234567"),
+            generation: if it.has_generation { Some(token(b"run-7")) } else { None },
+        });
+    }
+    all
+}
+
+pub fn render_mpd(
+    identity: Vec<u8>,
+    dates: (Option<u64>, u64),
+    window: u64,
+    is_finished: bool,
+    video: Vec<Rung>,
+    audio: Vec<Rung>,
+    query: Option<&[u8]>,
+) -> Vec<u8> {
+    let manifest = Manifest {
+        identity,
+        availability_start: dates.0,
+        publish: dates.1,
+        window: window as u128,
+        is_finished,
+        video: representations(video),
+        audio: representations(audio),
+    };
+    mpd::render(&manifest, query)
+}

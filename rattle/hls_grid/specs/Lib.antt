@@ -1,0 +1,33 @@
+-- What a group's number and a segment's times are.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.hls_grid.types use Clean, Broken, grid-Closed as Closed, grid-Open as Open, time-Timestamp as Timestamp
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, eqb, false, leb, ltb, min, true, ⊤, ◌^◌, ◌%◌, ◌≡◌
+pub from native.List use get_elem?, length
+
+-- The latest time that a timestamp holds.
+abbrev pub latest : ℕ
+latest = 2305843009213693951000000000
+
+abbrev pub nanos : Timestamp → ℕ
+nanos at = at.value * 1000000000 / at.scale
+
+-- Which of two times is first. The same time in two scales goes by the scale.
+abbrev pub before : Timestamp → Timestamp → Bool
+before one two =
+    cond (eqb (one.value * two.scale) (two.value * one.scale))
+        (cond (eqb one.scale two.scale) (ltb one.value two.value) (ltb one.scale two.scale))
+        (ltb (one.value * two.scale) (two.value * one.scale))
+
+-- A time as a timestamp holds it, in the finest unit that fits.
+abbrev pub rounded : ℕ → ℕ
+rounded at =
+    cond (leb at 2305843009213693951) at
+    (cond (leb (at / 1000) 2305843009213693951) (at / 1000 * 1000)
+    (cond (leb (at / 1000000) 2305843009213693951) (at / 1000000 * 1000000)
+    (min (at / 1000000000) 2305843009213693951 * 1000000000)))
+
+abbrev pub AreNumbers : Option Open → Option Closed → Type 0
+AreNumbers (Some _) (Some _) = ⊥
+AreNumbers _ (Some (Clean last)) = last ≤ 2 ^ 61
+AreNumbers _ (Some (Broken (Some last) _)) = last ≤ 2 ^ 61
+AreNumbers _ _ = ⊤

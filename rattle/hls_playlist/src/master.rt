@@ -1,0 +1,265 @@
+//! The multivariant playlist, which lists a broadcast's renditions.
+
+use hls_escape::{decimal, is_blank, percent, quote, uri_line};
+
+use crate::codecs::{self, Group};
+use crate::labels::Labels;
+
+/// What a rendition has.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Kind {
+    Video,
+    Audio,
+}
+
+impl Kind {
+    /// As a URL has it.
+    pub fn name(self) -> &'static [u8] {
+        match self {
+            Kind::Video => b"video",
+            Kind::Audio => b"audio",
+        }
+    }
+}
+
+#[derive(Drop)]
+pub struct Video {
+    /// Where its media playlist is.
+    pub uri: Vec<u8>,
+    /// In bits per second.
+    pub bandwidth: u64,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub codec: Vec<u8>,
+}
+
+#[derive(Drop)]
+pub struct Audio {
+    pub name: Vec<u8>,
+    pub uri: Vec<u8>,
+    /// In bits per second.
+    pub bandwidth: u64,
+    pub codec: Vec<u8>,
+    pub lang: Option<Vec<u8>>,
+}
+
+/// Where the media playlist of a rendition is, from the multivariant one. A publisher's names are each one segment of the path.
+pub fn rendition_uri(identity: &[u8], kind: Kind, name: &[u8], query: Option<&[u8]>) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.push(b'@');
+    percent(identity, &mut out);
+    out.push(b'/');
+    out.extend_from_slice(kind.name());
+    out.push(b'/');
+    percent(name, &mut out);
+    out.extend_from_slice(b"/media.m3u8");
+    if let Some(query) = query {
+        out.push(b'?');
+        out.extend_from_slice(query);
+    }
+    out
+}
+
+/// The same for a rendition of a broadcast that this one includes.
+pub fn include_uri(
+    parent: &[u8],
+    id: &[u8],
+    identity: &[u8],
+    kind: Kind,
+    name: &[u8],
+    query: Option<&[u8]>,
+) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.push(b'@');
+    percent(parent, &mut out);
+    out.extend_from_slice(b"/include/");
+    percent(id, &mut out);
+    out.push(b'/');
+    out.extend_from_slice(kind.name());
+    out.push(b'/');
+    percent(name, &mut out);
+    out.extend_from_slice(b"/@");
+    percent(identity, &mut out);
+    out.extend_from_slice(b"/media.m3u8");
+    if let Some(query) = query {
+        out.push(b'?');
+        out.extend_from_slice(query);
+    }
+    out
+}
+
+/// The name of an audio group. `None` for the only one.
+fn group_id(number: Option<usize>, out: &mut Vec<u8>) {
+    out.extend_from_slice(b"aud");
+    if let Some(number) = number {
+        out.push(b'-');
+        decimal(number as u128, out);
+    }
+}
+
+/// A language that a rendition gives, if any, as it is written.
+fn language(audio: &Audio) -> Option<Vec<u8>> {
+    if let Some(lang) = &audio.lang && !is_blank(lang) {
+        let mut out = Vec::new();
+        quote(lang, &mut out);
+        Some(out)
+    } else {
+        None
+    }
+}
+
+fn is_same_language(one: &Option<Vec<u8>>, other: &Option<Vec<u8>>) -> bool {
+    match (one, other) {
+        (None, None) => true,
+        (Some(one), Some(other)) => one.as_slice().eq_ignore_ascii_case(other.as_slice()),
+        _ => false,
+    }
+}
+
+fn yes_or_no(is_yes: bool, out: &mut Vec<u8>) {
+    if is_yes {
+        out.extend_from_slice(b"YES");
+    } else {
+        out.extend_from_slice(b"NO");
+    }
+}
+
+fn media_line(
+    group: Option<usize>,
+    name: &[u8],
+    is_default: bool,
+    is_automatic: bool,
+    language: &Option<Vec<u8>>,
+    uri: &[u8],
+    out: &mut Vec<u8>,
+) {
+    out.extend_from_slice(b"#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"");
+    group_id(group, out);
+    out.extend_from_slice(b"\",NAME=\"");
+    out.extend_from_slice(name);
+    out.extend_from_slice(b"\",DEFAULT=");
+    yes_or_no(is_default, out);
+    out.extend_from_slice(b",AUTOSELECT=");
+    yes_or_no(is_automatic, out);
+    if let Some(language) = language {
+        out.extend_from_slice(b",LANGUAGE=\"");
+        out.extend_from_slice(language);
+        out.push(b'"');
+    }
+    out.extend_from_slice(b",URI=\"");
+    quote(uri, out);
+    out.extend_from_slice(b"\"\n");
+}
+
+/// The renditions of one audio group. The first is the default, and the first of each language may be chosen for a player.
+fn group_lines(number: Option<usize>, group: &Group<'_>, audio: &[Audio], out: &mut Vec<u8>) {
+    let mut labels = Labels::new();
+    let mut languages: Vec<Option<Vec<u8>>> = Vec::new();
+    let mut is_default = true;
+    for &index in &group.members {
+        let Some(variant) = audio.get(index) else { return };
+        let language = language(variant);
+        let mut is_new = true;
+        for it in &languages {
+            if is_same_language(it, &language) {
+                is_new = false;
+            }
+        }
+        let mut name = Vec::new();
+        if is_blank(&variant.name) {
+            name.extend_from_slice(b"Audio");
+        } else {
+            quote(&variant.name, &mut name);
+        }
+        let name = labels.unique(name);
+        media_line(number, &name, is_default, is_new, &language, &variant.uri, out);
+        if is_new {
+            languages.push(language);
+        }
+        is_default = false;
+    }
+}
+
+/// The highest bandwidth of a group.
+fn bandwidth(group: &Group<'_>, audio: &[Audio]) -> u64 {
+    let mut most = 0;
+    for &index in &group.members {
+        if let Some(variant) = audio.get(index) {
+            most = most.max(variant.bandwidth);
+        }
+    }
+    most
+}
+
+/// A variant, with the audio group that it plays with.
+fn video_lines(variant: &Video, audio: Option<(Option<usize>, &Group<'_>, u64)>, out: &mut Vec<u8>) {
+    let extra = match audio {
+        Some((_, _, bandwidth)) => bandwidth,
+        None => 0,
+    };
+    out.extend_from_slice(b"#EXT-X-STREAM-INF:BANDWIDTH=");
+    decimal(variant.bandwidth.saturating_add(extra) as u128, out);
+    if let (Some(width), Some(height)) = (variant.width, variant.height) {
+        out.extend_from_slice(b",RESOLUTION=");
+        decimal(width as u128, out);
+        out.push(b'x');
+        decimal(height as u128, out);
+    }
+    out.extend_from_slice(b",CODECS=\"");
+    quote(&variant.codec, out);
+    if let Some((_, group, _)) = audio {
+        out.push(b',');
+        quote(group.codec, out);
+    }
+    out.push(b'"');
+    if let Some((number, _, _)) = audio {
+        out.extend_from_slice(b",AUDIO=\"");
+        group_id(number, out);
+        out.push(b'"');
+    }
+    out.push(b'\n');
+    uri_line(&variant.uri, out);
+    out.push(b'\n');
+}
+
+/// The playlist. Each video is listed with each audio group. Without video, each audio is a variant.
+pub fn render(video: &[Video], audio: &[Audio]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(b"#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-INDEPENDENT-SEGMENTS\n");
+    let mut groups = Vec::new();
+    let mut index = 0;
+    'audio: while index < audio.len() {
+        codecs::add(&mut groups, &audio[index].codec, index);
+        index += 1;
+    }
+    let is_only = groups.len() == 1;
+    let mut index = 0;
+    'groups: while index < groups.len() {
+        group_lines(if is_only { None } else { Some(index) }, &groups[index], audio, &mut out);
+        index += 1;
+    }
+    for variant in video {
+        if groups.is_empty() {
+            video_lines(variant, None, &mut out);
+        }
+        let mut index = 0;
+        'pairs: while index < groups.len() {
+            let group = &groups[index];
+            let number = if is_only { None } else { Some(index) };
+            video_lines(variant, Some((number, group, bandwidth(group, audio))), &mut out);
+            index += 1;
+        }
+    }
+    if video.is_empty() {
+        for variant in audio {
+            out.extend_from_slice(b"#EXT-X-STREAM-INF:BANDWIDTH=");
+            decimal(variant.bandwidth as u128, &mut out);
+            out.extend_from_slice(b",CODECS=\"");
+            quote(&variant.codec, &mut out);
+            out.extend_from_slice(b"\"\n");
+            uri_line(&variant.uri, &mut out);
+            out.push(b'\n');
+        }
+    }
+    out
+}

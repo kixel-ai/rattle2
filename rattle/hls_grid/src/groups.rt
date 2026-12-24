@@ -1,0 +1,57 @@
+//! The groups of one segment.
+
+/// The most groups that a segment lists: one more than any request fetches, so that a longer one is seen to be too long.
+pub const MAX_LISTED: usize = 65_537;
+
+/// Groups by their start, oldest first.
+///
+/// Starts are timestamps, so they are listed and not spanned: a number between two of them names no group. Past `MAX_LISTED`
+/// they are only counted, so groups whose time stands still cost no memory.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct Groups {
+    starts: Vec<u64>,
+    unlisted: u64,
+    ghost few: { specs.length starts ≤ 65537 },
+}
+
+impl Groups {
+    /// No group, as in a gap.
+    pub fn new() -> Groups
+        ensures { (result.starts ≡ []) × (result.unlisted ≡ 0) }
+    {
+        Groups { starts: Vec::new(), unlisted: 0 }
+    }
+
+    /// Each start listed, oldest first.
+    pub fn starts(&self) -> &[u64]
+        ensures { result.now ≡ self.now.starts }
+    {
+        self.starts.as_slice()
+    }
+
+    /// The first group's start, or `None` for a gap.
+    pub fn first(&self) -> Option<u64>
+        ensures { result ≡ specs.get_elem? self.now.starts 0 }
+    {
+        self.starts.first().copied()
+    }
+
+    /// How many groups there are, listed or not.
+    pub fn count(&self) -> u64 {
+        (self.starts.len() as u64).saturating_add(self.unlisted)
+    }
+
+    /// Adds a group after the others.
+    pub fn push(&mut self, start: u64)
+        ensures {
+            (self.new.starts ≡ self.old.starts ++ [ start ])
+            ⊎ ((self.new.starts ≡ self.old.starts) × (specs.length self.old.starts ≡ 65537))
+        }
+    {
+        if self.starts.len() < MAX_LISTED {
+            self.starts.push(start);
+        } else {
+            self.unlisted = self.unlisted.saturating_add(1);
+        }
+    }
+}

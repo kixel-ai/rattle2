@@ -28,6 +28,7 @@ cache = "4b945b473ae158ba06e3b910572674bba13e6e74"
 # What the fanout ring is compared with.
 fanout = "b6c15ed3c4b1babf95f5a48d34f3e0635a934ff5"
 hls = "da8c7e5ecccf5b5c7cdf8bb8b6665657cc061cd1"
+hls-export = "b4a2b70402c241f63eccb6137e95ab20c5137caa"
 kongest = "7274b5ec45122df3e38b0712f8ce0416d17b1f78"
 mux = "2e5af74809cea837435169bdcf2351b4b88d3d07"
 paths = "a7571453301a395b9f9d45cf73c890f397159cdc"

@@ -1,0 +1,155 @@
+//! Rows, from the slots of the grid.
+
+use hls_grid::grid::SLACK;
+use hls_grid::{Groups, Slot};
+
+/// One segment of a playlist. Times are in nanoseconds.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct Row {
+    /// Its number on the grid, which is its `EXT-X-MEDIA-SEQUENCE` and part of its URL.
+    pub segment: u64,
+    /// Its groups. None if there is nothing to fetch.
+    pub groups: Groups,
+    /// Where its `EXTINF` starts and ends.
+    pub start: u128,
+    pub end: u128,
+    /// Where its media starts, which the DASH manifest names it by.
+    pub media: u128,
+    /// Where its last group's content ends, or `None` for a gap.
+    pub content: Option<u128>,
+    /// How many discontinuities came before it or start here.
+    pub discontinuity: u64,
+    /// Whether one starts here.
+    pub is_broken: bool,
+    ghost ordered: { start ≤ end },
+}
+
+impl Row {
+    /// Whether there is nothing to fetch, so that it is listed as `EXT-X-GAP` to keep the numbers consecutive.
+    pub fn is_gap(&self) -> bool
+        ensures { result ≡ specs.is_gap self.now }
+    {
+        self.content.is_none()
+    }
+
+    /// How long its `EXTINF` is.
+    pub fn duration(&self) -> u128
+        ensures { result ≡ self.now.end - self.now.start }
+    {
+        self.end - self.start
+    }
+}
+
+/// `EXT-X-TARGETDURATION` for segments of this many nanoseconds: twice that, in whole seconds rounded up.
+///
+/// A segment starts after the line before its own and ends at or before the next, so only one whose group is longer than a
+/// segment can exceed it.
+pub fn target_duration(length: u64) -> u64
+    ensures { (2 * length ≤ result * 1000000000) × (1 ≤ result) }
+{
+    let twice = length as u128 * 2;
+    (((twice + 999_999_999) / 1_000_000_000) as u64).max(1)
+}
+
+/// The most groups that one request fetches, for segments of this many nanoseconds: one a millisecond, within limits.
+pub fn max_groups(length: u64) -> u64
+    ensures { result ≤ 65536 }
+{
+    (length / 1_000_000).max(1_024).min(65_536)
+}
+
+/// Turns slots into rows.
+#[derive(Drop)]
+pub struct Listing {
+    length: u64,
+    target: u64,
+    max_groups: u64,
+    /// Whether a segment was listed. Before that, only one whose groups are all known is, since another edge gives the others
+    /// more media under the same URL.
+    is_started: bool,
+    /// Whether the next row starts a discontinuity, and how many there were.
+    is_broken: bool,
+    discontinuity: u64,
+    /// Where the last row ends.
+    covered: Option<u128>,
+}
+
+impl Listing {
+    /// For segments of this many nanoseconds.
+    pub fn new(length: u64) -> Listing {
+        Listing {
+            length,
+            target: target_duration(length),
+            max_groups: max_groups(length),
+            is_started: false,
+            is_broken: false,
+            discontinuity: 0,
+            covered: None,
+        }
+    }
+
+    /// `EXT-X-TARGETDURATION`.
+    pub fn target(&self) -> u64 {
+        self.target
+    }
+
+    /// The timeline went back, so the next row starts anew.
+    pub fn reset(&mut self) {
+        self.is_started = false;
+        self.is_broken = true;
+        self.covered = None;
+    }
+
+    /// The row of a completed slot. `None` for a reset, and until there is a segment to start with.
+    pub fn row(&mut self, slot: Slot) -> Option<Row> {
+        let (segment, groups, start, media, end, content) = match slot {
+            Slot::Reset => return None,
+            Slot::Gap { segment, start, end } => {
+                if !self.is_started {
+                    return None;
+                }
+                (segment, Groups::new(), start, start, end, None)
+            }
+            Slot::Media(it) => {
+                if !self.is_started && !it.is_whole {
+                    return None;
+                }
+                self.is_started = true;
+                if !it.is_whole || it.groups.count() > self.max_groups {
+                    // A request for it would give fewer groups than another edge has, or be refused.
+                    (it.segment, Groups::new(), it.start, it.start, it.end, None)
+                } else {
+                    (it.segment, it.groups, it.start, it.media, it.end, Some(it.content))
+                }
+            }
+        };
+        // A group can pass a line before it is known whether the next slot stays empty. Its time then counts here, and only what
+        // is left of it in later slots.
+        let start = match self.covered {
+            Some(at) if at > start => at,
+            _ => start,
+        };
+        let mut end = end.max(start);
+        if let Some(content) = content
+            && content.is_declared
+            && content.at > end
+            && content.at - end > (self.length / SLACK) as u128
+            && content.at - start <= self.target as u128 * 1_000_000_000
+        {
+            end = content.at;
+        }
+        self.covered = Some(end);
+        let is_broken = self.is_broken;
+        if is_broken {
+            self.discontinuity = self.discontinuity.saturating_add(1);
+        }
+        self.is_broken = false;
+        let discontinuity = self.discontinuity;
+        Some(match content {
+            Some(content) if end > start => {
+                Row { segment, groups, start, end, media, content: Some(content.at), discontinuity, is_broken }
+            }
+            _ => Row { segment, groups: Groups::new(), start, end, media: start, content: None, discontinuity, is_broken },
+        })
+    }
+}

@@ -53,6 +53,8 @@ pub enum Kind {
     Goaway,
     Auth,
     AuthReply,
+    /// What a publisher answers on a Datagrams Stream.
+    DatagramsResponse,
 }
 
 /// A message of moq-lite.
@@ -91,6 +93,7 @@ pub enum Message {
     /// A token, or an empty one to name that of the SETUP.
     Auth(Vec<u8>),
     AuthReply(AuthReply),
+    DatagramsResponse(DatagramsResponse),
 }
 
 /// A message, and how many bytes it had.
@@ -418,6 +421,8 @@ pub enum SubscribeResponse {
     Drop(SubscribeDrop),
     Skip(SubscribeSkip),
     Old(SubscribeOld),
+    /// The relays that the track comes through, the sender last. Only over a Kixel link.
+    Path(Vec<u64>),
 }
 
 /// FETCH: one group.
@@ -536,6 +541,30 @@ pub struct DatagramsInfo {
     pub priority: i8,
     /// The units per second of its timestamps, or `None` if it has none.
     pub timescale: Option<u64>,
+}
+
+/// What a publisher answers on a subscription to a track of datagrams.
+#[derive(Clone, Drop, PartialEq, Eq)]
+pub enum DatagramsResponse {
+    Info(DatagramsInfo),
+    /// The relays that the track comes through, the sender last. Only over a Kixel link.
+    Path(Vec<u64>),
+}
+
+fn relays(path: wire::RelayPath) -> Vec<u64> {
+    let mut relays = Vec::new();
+    for relay in path.0 {
+        relays.push(relay.get());
+    }
+    relays
+}
+
+fn relay_path(relays: &[u64]) -> Result<wire::RelayPath, EncodeError> {
+    let mut path = Vec::new();
+    for relay in relays {
+        path.push(node_id(*relay)?);
+    }
+    Ok(wire::RelayPath(path))
 }
 
 /// A path that isn't one can't be written.
@@ -961,11 +990,12 @@ impl SubscribeResponse {
             wire::SubscribeResponse::Old(it) => {
                 SubscribeResponse::Old(SubscribeOld { groups: it.groups, max_age: millis(it.max_age) })
             }
+            wire::SubscribeResponse::Path(it) => SubscribeResponse::Path(relays(it)),
         }
     }
 
-    fn wire(&self) -> wire::SubscribeResponse {
-        match self {
+    fn wire(&self) -> Result<wire::SubscribeResponse, EncodeError> {
+        Ok(match self {
             SubscribeResponse::Ok(it) => wire::SubscribeResponse::Ok(wire::SubscribeOk {
                 priority: it.priority,
                 max_delay: Duration::from_millis(it.max_delay),
@@ -980,7 +1010,8 @@ impl SubscribeResponse {
                 groups: it.groups.clone(),
                 max_age: Duration::from_millis(it.max_age),
             }),
-        }
+            SubscribeResponse::Path(it) => wire::SubscribeResponse::Path(relay_path(it)?),
+        })
     }
 }
 
@@ -1016,6 +1047,22 @@ impl DatagramsInfo {
 
     fn wire(&self) -> Result<wire::DatagramsInfo, EncodeError> {
         Ok(wire::DatagramsInfo { priority: self.priority, timescale: timescale(self.timescale)? })
+    }
+}
+
+impl DatagramsResponse {
+    fn read(it: wire::DatagramsResponse) -> DatagramsResponse {
+        match it {
+            wire::DatagramsResponse::Info(it) => DatagramsResponse::Info(DatagramsInfo::read(it)),
+            wire::DatagramsResponse::Path(it) => DatagramsResponse::Path(relays(it)),
+        }
+    }
+
+    fn wire(&self) -> Result<wire::DatagramsResponse, EncodeError> {
+        Ok(match self {
+            DatagramsResponse::Info(it) => wire::DatagramsResponse::Info(it.wire()?),
+            DatagramsResponse::Path(it) => wire::DatagramsResponse::Path(relay_path(it)?),
+        })
     }
 }
 
@@ -1127,8 +1174,8 @@ fn decode(version: Version, kind: Kind, bytes: &[u8]) -> Result<Read, DecodeErro
             let it = message::decode::<wire::AuthError>(&mut r, version)?;
             Message::AuthError(AuthError { code: it.code, reason: String::from(it.reason) })
         }
-        Kind::Control => Message::Control(ControlType::decode(&mut r)?),
-        Kind::Data => Message::Data(DataType::decode(&mut r)?),
+        Kind::Control => Message::Control(ControlType::decode(&mut r, version)?),
+        Kind::Data => Message::Data(DataType::decode(&mut r, version)?),
         Kind::Client => {
             let it = handshake::Client::decode(&mut r, either)?;
             Message::Client(Client { versions: it.versions.codes().to_vec(), parameters: it.parameters.to_vec() })
@@ -1223,6 +1270,9 @@ fn decode(version: Version, kind: Kind, bytes: &[u8]) -> Result<Read, DecodeErro
             Message::Auth(it.token.to_vec())
         }
         Kind::AuthReply => Message::AuthReply(AuthReply::read(wire::AuthReply::decode(&mut r, version)?)),
+        Kind::DatagramsResponse => {
+            Message::DatagramsResponse(DatagramsResponse::read(wire::DatagramsResponse::decode(&mut r, version)?))
+        }
     };
     Ok(Read { message, consumed: r.position() })
 }
@@ -1249,8 +1299,8 @@ pub fn write(version: Version, message: Message) -> Result<Vec<u8>, EncodeError>
         Message::AuthError(it) => {
             message::encode(&wire::AuthError { code: it.code, reason: it.reason.as_str() }, &mut w, version)?
         }
-        Message::Control(it) => it.encode(&mut w)?,
-        Message::Data(it) => it.encode(&mut w)?,
+        Message::Control(it) => it.encode(&mut w, version)?,
+        Message::Data(it) => it.encode(&mut w, version)?,
         Message::Client(it) => {
             let versions = Versions::new(it.versions.clone());
             handshake::Client { versions, parameters: it.parameters.as_slice() }.encode(&mut w, either)?
@@ -1278,7 +1328,7 @@ pub fn write(version: Version, message: Message) -> Result<Vec<u8>, EncodeError>
         Message::Announce(it) => it.wire()?.encode(&mut w, version)?,
         Message::Subscribe(it) => message::encode(&it.wire()?, &mut w, version)?,
         Message::SubscribeUpdate(it) => message::encode(&it.wire(), &mut w, version)?,
-        Message::SubscribeResponse(it) => it.wire().encode(&mut w, version)?,
+        Message::SubscribeResponse(it) => it.wire()?.encode(&mut w, version)?,
         Message::Fetch(it) => {
             let it = wire::Fetch {
                 broadcast: path(&it.broadcast)?,
@@ -1332,6 +1382,7 @@ pub fn write(version: Version, message: Message) -> Result<Vec<u8>, EncodeError>
         Message::Goaway(uri) => message::encode(&wire::Goaway { uri: uri.as_str() }, &mut w, version)?,
         Message::Auth(token) => message::encode(&wire::Auth { token: token.as_slice() }, &mut w, version)?,
         Message::AuthReply(it) => it.wire()?.encode(&mut w, version)?,
+        Message::DatagramsResponse(it) => it.wire()?.encode(&mut w, version)?,
     }
     Ok(w.finish())
 }

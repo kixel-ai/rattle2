@@ -13,6 +13,9 @@ kio = { path = "../../.tmp/priority/moq/rs/kio", default-features = false }
 port = { package = "moq_priority", path = "../../generated/moq_priority" }
 rand = "0.10.5"
 rand_pcg = "0.10.3"
+rattle-priority = { path = "../../priority" }
+# The one of `rattle-priority`.
+released_kio = { package = "kio", version = "0.7.3" }
 slab = "0.4"
 
 [dev-dependencies]

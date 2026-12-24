@@ -1,8 +1,10 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
+pub mod CaseSteps
 pub mod ClaimSteps
 pub mod Claims
+pub mod HandleSteps
 pub mod Homes
 pub mod Lists
 pub mod Placing
@@ -10,10 +12,15 @@ pub mod QueueSteps
 pub mod Queues
 pub mod SlabSteps
 pub mod Slabs
+pub mod WakeSteps
+pub mod Wakes
 
+pub from Rattle.moq_priority.crate.proofs.CaseSteps use *
 pub from Rattle.moq_priority.crate.proofs.ClaimSteps use *
+pub from Rattle.moq_priority.crate.proofs.HandleSteps use *
 pub from Rattle.moq_priority.crate.proofs.QueueSteps use *
 pub from Rattle.moq_priority.crate.proofs.SlabSteps use *
+pub from Rattle.moq_priority.crate.proofs.WakeSteps use *
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.moq_priority.crate.proofs.Slabs use

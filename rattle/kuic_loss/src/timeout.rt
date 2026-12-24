@@ -1,0 +1,129 @@
+//! What starts and ends the wait for an ACK: a packet that is sent, a probe timeout, and keys that go.
+
+use kio::clock::Instant;
+use kongest::Controller;
+use kuic_packet::SpaceId;
+use kuic_paths::Path;
+use kuic_sent::SentPacket;
+use kuic_spaces::Spaces;
+use kuic_timing::AckFrequencyState;
+
+use crate::detect::{Shared, detect};
+use crate::timer::{Context, MAX_DATA_BACKOFF, arm, loss_due, peer_validated, probe_due};
+
+ghost { use Rattle.kuic_sent.specs as sent_specs };
+ghost { use Rattle.kuic_spaces.specs as space_specs };
+
+/// Notes when something that asks for an ACK was last sent in a space.
+fn date(spaces: &mut Spaces, space: SpaceId, now: Instant)
+    requires { space_specs.has spaces.old space ≡ true }
+    ensures { specs.Dates spaces.old spaces.new space }
+{
+    if let Some(numbers) = spaces.get_mut(space) {
+        numbers.time_of_last_ack_eliciting = Some(now);
+    }
+}
+
+/// Counts a packet that was just sent, under a number of [`SentNumbers::take`](kuic_numbers::SentNumbers::take). Returns `false` with
+/// no change if the path has no such space any more, or tracks that number or a later one.
+pub fn on_sent<C: Controller>(path: &mut Path<C>, context: Context, space: SpaceId, number: u64, packet: SentPacket, frequency: &AckFrequencyState) -> bool
+    requires { specs.Timed path.old }
+    requires armed { specs.Armed context path.old }
+    requires sized { packet.ack_eliciting ≡ true → packet.size ≢ 0 }
+    ensures { specs.Sends path.old path.new space number packet result }
+    ensures timed { specs.Timed path.new }
+    ensures armed { specs.Armed context path.new }
+{
+    if !path.spaces.has(space) {
+        return false;
+    }
+    let (size, asks) = (packet.size, packet.ack_eliciting);
+    if !path.sent(space, number, packet) {
+        return false;
+    }
+    path.counters.sent_packets = path.counters.sent_packets.saturating_add(1);
+    if asks {
+        date(&mut path.spaces, space, context.now);
+        if space == SpaceId::Data {
+            path.heard_since_sent = false;
+        }
+    }
+    // One that only acknowledges changes nothing, or it would put off the probe of a client that has nothing in flight.
+    if size != 0 {
+        arm(path, context, frequency);
+    }
+    true
+}
+
+/// Owes this many probes in a space.
+fn owe(spaces: &mut Spaces, space: SpaceId, probes: u32)
+    ensures { space_specs.SameDates spaces.old spaces.new }
+{
+    if let Some(numbers) = spaces.get_mut(space) {
+        numbers.loss_probes = numbers.loss_probes.saturating_add(probes);
+    }
+}
+
+/// The timer of loss detection fired. Either packets are lost now, or probes are owed. Returns whether the path carries less than it
+/// did.
+pub fn on_timeout<C: Controller>(path: &mut Path<C>, context: Context, shared: &mut Shared<'_>) -> bool
+    requires { specs.Timed path.old }
+    ensures { specs.Drained path.old path.new }
+    ensures armed { specs.Armed context path.new }
+{
+    if let Some((_, space)) = loss_due(&path.spaces) {
+        let black_hole = detect(path, context.now, space, false, context.path, shared);
+        arm(path, context, shared.frequency);
+        return black_hole;
+    }
+    let Some((_, space)) = probe_due(path, context, shared.frequency) else { return false };
+    if space == SpaceId::Data && path.pto_count >= MAX_DATA_BACKOFF {
+        path.keep_alive_probe = true;
+    } else {
+        // With nothing in flight the server may be held back by its limit, for which one is enough.
+        let is_deadlock = path.tracked().current().ack_eliciting() == 0 && !peer_validated(context, &path.spaces);
+        owe(&mut path.spaces, space, if is_deadlock { 1 } else { 2 });
+    }
+    if space != SpaceId::Data {
+        // The whole flight goes again and not just the oldest packet of one space (RFC 9002, section 6.2.4), or a server would spend
+        // what it may send on padding.
+        if let Some(both) = shared.packets.handshake.as_deref_mut() {
+            path.resend_in_flight(SpaceId::Initial, 0, &mut both.initial.pending, shared.streams);
+            path.resend_in_flight(SpaceId::Handshake, 0, &mut both.handshake.pending, shared.streams);
+        }
+    }
+    path.probe_when_heard = space == SpaceId::Data && path.spaces.data.time_of_last_ack_eliciting.is_some() && !path.heard_since_sent;
+    path.pto_count = path.pto_count.saturating_add(1);
+    path.pto_fired = Some(context.now);
+    arm(path, context, shared.frequency);
+    false
+}
+
+/// The keys of a space are gone, as those of Initial after a Retry, or once the server has a Handshake packet. What the connection keeps
+/// of the space is the caller's to discard.
+///
+/// That is progress, so the wait for the next probe starts over (RFC 9002, appendix A.11).
+pub fn discard<C: Controller>(path: &mut Path<C>, context: Context, space: SpaceId, frequency: &AckFrequencyState)
+    requires { specs.Timed path.old }
+    ensures { sent_specs.sent path.new.tracked space ≡ [] }
+    ensures drains { sent_specs.Drains path.old.tracked path.new.tracked }
+    ensures timed { specs.Timed path.new }
+    ensures armed { specs.Armed context path.new }
+{
+    path.discard(space);
+    path.pto_count = 0;
+    arm(path, context, frequency);
+}
+
+/// The handshake is confirmed, and the keys of both its spaces are gone.
+pub fn end_handshake<C: Controller>(path: &mut Path<C>, context: Context, frequency: &AckFrequencyState)
+    requires { specs.Timed path.old }
+    ensures { sent_specs.OnlyData path.old.tracked path.new.tracked }
+    ensures drains { sent_specs.Drains path.old.tracked path.new.tracked }
+    ensures timed { specs.Timed path.new }
+    ensures armed { specs.Armed context path.new }
+{
+    path.end_handshake();
+    path.pto_count = 0;
+    arm(path, context, frequency);
+}

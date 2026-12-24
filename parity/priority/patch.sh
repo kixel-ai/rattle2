@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Writes what both run into `.tmp/priority`: moq's own queue from the moq that `snek` gets there, and our cases without what
-# Rust doesn't know.
+# Writes moq's own queue into `.tmp/priority`, from the moq that `snek` gets there.
 set -euo pipefail
 
 cd "$(dirname "$0")/../../.tmp/priority"
@@ -14,6 +13,4 @@ write() {
 # more, which would say nothing of the translation.
 sed -e '/^#\[cfg(test)\]$/,/^mod tests;$/d' -e 's/^\tfn update_location(/\t#[inline(always)]\n&/' moq/rs/moq-net/src/priority.rs | write priority.rs
 grep -q '^	#\[inline(always)\]$' priority.rs
-sed -e '/^#!\[dialect(Rust)\]$/d' -e '/^impl Drop for Stream {$/,/^}$/d' -e '/^\t*panics_only_if { [^{}]* }$/d' \
-	"$ours/cases.rt" | write cases.rs
 sed -e '/^#!\[dialect(Rust)\]$/d' -e '/^use std::lang::rust::native::/d' "$ours/track.rt" | write track.rs

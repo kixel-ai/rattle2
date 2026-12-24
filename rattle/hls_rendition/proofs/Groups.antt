@@ -1,0 +1,113 @@
+-- Lists of groups that rise.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.hls_grid.specs use Lasts, UpTo, Within
+from Rattle.hls_grid.specs.Lemmas.Groups use within-append, within-same
+from Rattle.hls_rendition.specs use Ends, IsPast, Rises, groups_of
+from Rattle.hls_window.specs use IsOwn, drop
+from Rattle.hls_window.types use listing-Row as Row
+from RattleGenerated.Prelude use List, None, Option, Some, [], inl, inr, refl, ◌++◌, ◌∷◌, ◌≡◌
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub rises-free : (last : Option ℕ) (groups : List ℕ) → Rises last groups → Rises None groups
+rises-free last [] _ = _
+rises-free last (group ∷ groups) (_, rest) = (_, rest)
+
+past-less : (last : Option ℕ) (one other : ℕ) → IsPast last one → one < other → IsPast last other
+past-less None one other _ _ = _
+past-less (Some last) one other past less = omega (past, less)
+
+-- From an earlier group on.
+rises-from : (last : Option ℕ) (group : ℕ) (groups : List ℕ) → IsPast last group → Rises (Some group) groups → Rises last groups
+rises-from last group [] _ _ = _
+rises-from last group (next ∷ groups) past (less, rest) = (past-less last group next past less, rest)
+
+pub rises-within : (last : Option ℕ) (few all : List ℕ) → Within few all → Rises last all → Rises last few
+rises-within last [] all _ _ = _
+rises-within last (group ∷ few) [] never _ = absurd never
+rises-within last (group ∷ few) (other ∷ all) (inl (same, there)) (past, rest) =
+    (subst (IsPast last) (sym same) past,
+        subst (λ from. Rises (Some from) few) (sym same) (rises-within (Some other) few all there rest))
+rises-within last (group ∷ few) (other ∷ all) (inr later) (past, rest) =
+    rises-within last (group ∷ few) all later (rises-from last other all past rest)
+
+up-within : (last : ℕ) (few all : List ℕ) → Within few all → UpTo last all → UpTo last few
+up-within last [] all _ _ = _
+up-within last (group ∷ few) [] never _ = absurd never
+up-within last (group ∷ few) (other ∷ all) (inl (same, there)) (le, rest) = (omega (same, le), up-within last few all there rest)
+up-within last (group ∷ few) (other ∷ all) (inr later) (_, rest) = up-within last (group ∷ few) all later rest
+
+within-none : (few : List ℕ) → Within few [] → few ≡ []
+within-none [] _ = refl
+within-none (_ ∷ _) never = absurd never
+
+pub ends-within : (last : Option ℕ) (few all : List ℕ) → Within few all → Ends last all → Ends last few
+ends-within None few all there none = within-none few (subst (Within few) none there)
+ends-within (Some last) few all there up = up-within last few all there up
+
+-- ---- The last group
+
+-- A group after others is past each of them.
+pub rises-last : (last : Option ℕ) (group : ℕ) (groups : List ℕ) → Rises last (groups ++ [ group ]) → IsPast last group
+rises-last last group [] (past, _) = past
+rises-last last group (first ∷ groups) (past, rest) = past-less last first group past (rises-last (Some first) group groups rest)
+
+pub up-last : (last : Option ℕ) (end group : ℕ) (groups : List ℕ) → Rises last (groups ++ [ group ]) → group ≤ end
+    → UpTo end (groups ++ [ group ])
+up-last last end group [] _ le = (le, _)
+up-last last end group (first ∷ groups) (_, rest) le =
+    (omega (rises-last (Some first) group groups rest, le), up-last (Some first) end group groups rest le)
+
+pub ends-none : (last : Option ℕ) → Ends last []
+ends-none None = refl
+ends-none (Some last) = _
+
+pub ends-last : (last : Option ℕ) (groups : List ℕ) (newest : Option ℕ) → Rises None groups → Lasts groups newest
+    → ((it : ℕ) → newest ≡ Some it → (end : ℕ) × (last ≡ Some end) × (it ≤ end)) → Ends last groups
+ends-last last groups None _ none _ = subst (Ends last) (sym none) (ends-none last)
+ends-last last groups (Some it) rises (front, is) upto =
+    let (end, same, le) = upto it refl in
+    subst (λ last. Ends last groups) (sym same)
+        (subst (UpTo end) (sym is) (up-last None end it front (subst (Rises None) is rises) le))
+
+-- ---- Groups of rows
+
+pub groups-append : (front back : List Row) → groups_of (front ++ back) ≡ groups_of front ++ groups_of back
+groups-append [] back = refl
+groups-append (row ∷ front) back = ap (λ rest. row.groups.starts ++ rest) (groups-append front back)
+    ∙ sym (append_assoc row.groups.starts (groups_of front) (groups_of back))
+
+pub within-drop : (count : ℕ) (rows : List Row) → Within (groups_of (drop count rows)) (groups_of rows)
+within-drop zero rows = within-same (groups_of rows)
+within-drop (suc count) [] = _
+within-drop (suc count) (row ∷ rows) =
+    within-append [] row.groups.starts (groups_of (drop count rows)) (groups_of rows) _ (within-drop count rows)
+
+pub up-append : (last : ℕ) (one other : List ℕ) → UpTo last one → UpTo last other → UpTo last (one ++ other)
+up-append last [] other _ rest = rest
+up-append last (group ∷ one) other (le, up) rest = (le, up-append last one other up rest)
+
+pub ends-append : (last : Option ℕ) (one other : List ℕ) → Ends last one → Ends last other → Ends last (one ++ other)
+ends-append None one other none empty = rw none empty
+ends-append (Some last) one other up rest = up-append last one other up rest
+
+-- Groups that rise after `last` and end with `seen`, before one more.
+pub rises-append : (last seen : Option ℕ) (groups : List ℕ) (group : ℕ) → Rises last groups → Ends seen groups
+    → IsPast seen group → IsPast last group → Rises last (groups ++ [ group ])
+rises-append last seen [] group _ _ _ past = (past, _)
+rises-append last None (first ∷ groups) group _ none _ _ = absurd (cc (none))
+rises-append last (Some seen) (first ∷ groups) group (past, rest) (le, up) next _ =
+    (past, rises-append (Some first) (Some seen) groups group rest up next (omega (le, next)))
+
+-- Groups whose first is past `after` are all past it.
+pub rises-own : (after : Option ℕ) (own more : List ℕ) → IsOwn after own → Rises None (own ++ more) → Rises after (own ++ more)
+rises-own None own more _ rises = rises
+rises-own (Some after) [] more never _ = absurd never
+rises-own (Some after) (first ∷ own) more past (_, rest) = (past, rest)
+
+-- If they end with `seen`, then so is that.
+pub fresh-own : (after : ℕ) (seen : Option ℕ) (own more : List ℕ) → IsOwn (Some after) own → Ends seen (own ++ more)
+    → (newest : ℕ) × (seen ≡ Some newest) × (after < newest)
+fresh-own after seen [] more never _ = absurd never
+fresh-own after None (first ∷ own) more _ none = absurd (cc (none))
+fresh-own after (Some newest) (first ∷ own) more past (le, _) = (newest, refl, omega (past, le))

@@ -1,0 +1,104 @@
+//! Who gets the next stream, when there are few.
+
+use std::collections::VecDeque;
+use track_ledger::table::Id;
+
+/// How many streams there are of each kind: who opened them, and whether they have both directions.
+///
+/// Each kind has a quarter of all. If they shared them, both sides could fill theirs with groups to send, and wait for ever
+/// for the other to take one.
+#[derive(Clone, Copy)]
+pub struct Used {
+    asks: u32,
+    groups_in: u32,
+    controls: u32,
+    groups_out: u32,
+}
+
+impl Used {
+    /// None yet.
+    pub fn new() -> Used
+        ensures { (result.asks ≡ 0) × (result.groups_in ≡ 0) × (result.controls ≡ 0) × (result.groups_out ≡ 0) }
+    {
+        Used { asks: 0, groups_in: 0, controls: 0, groups_out: 0 }
+    }
+
+    pub fn of(&self, is_theirs: bool, is_bidi: bool) -> u32
+        ensures { (share : _) → specs.Within share self.now → result ≤ share }
+    {
+        match (is_theirs, is_bidi) {
+            (true, true) => self.asks,
+            (true, false) => self.groups_in,
+            (false, true) => self.controls,
+            (false, false) => self.groups_out,
+        }
+    }
+
+    pub fn set(&mut self, is_theirs: bool, is_bidi: bool, count: u32)
+        ensures { (share : _) → count ≤ share → specs.Within share self.old → specs.Within share self.new }
+    {
+        match (is_theirs, is_bidi) {
+            (true, true) => self.asks = count,
+            (true, false) => self.groups_in = count,
+            (false, true) => self.controls = count,
+            (false, false) => self.groups_out = count,
+        }
+    }
+}
+
+/// The peer's subscriptions with a group that found no stream. The first gets the next one that is free.
+#[derive(Drop)]
+pub struct Turns {
+    waits: VecDeque<Id>,
+}
+
+impl Turns {
+    pub fn new() -> Turns {
+        Turns { waits: VecDeque::new() }
+    }
+
+    /// Whether a group of this one can get one of the `free` streams, after those that wait for longer.
+    pub fn has(&self, id: Id, free: u32) -> bool {
+        let mut free = free;
+        'waits: for it in self.waits.iter() {
+            if free == 0 || *it == id {
+                break;
+            }
+            free -= 1;
+        }
+        free > 0
+    }
+
+    /// It found none.
+    pub fn wait(&mut self, id: Id) {
+        'waits: for it in self.waits.iter() {
+            if *it == id {
+                return;
+            }
+        }
+        self.waits.push_back(id);
+    }
+
+    /// It got one, or needs none for now.
+    pub fn leave(&mut self, id: Id) {
+        let mut rest = VecDeque::new();
+        'waits: while let Some(it) = self.waits.pop_front() {
+            if it != id {
+                rest.push_back(it);
+            }
+        }
+        self.waits = rest;
+    }
+
+    /// Those that can have one of the `free` streams now.
+    pub fn next(&self, free: u32) -> Vec<Id> {
+        let mut turns = Vec::new();
+        'waits: for id in self.waits.iter() {
+            if turns.len() >= free as usize {
+                break;
+            }
+            turns.push(*id);
+        }
+        turns
+    }
+}

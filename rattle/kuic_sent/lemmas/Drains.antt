@@ -1,0 +1,73 @@
+-- What leaves flight in one call after the other.
+mod Drains {𝓁} where
+
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_sent.specs.Chunks {𝓁} use Value
+from Rattle.kuic_sent.specs.Entries use find, without
+from Rattle.kuic_sent.specs.Flight {𝓁} use Drains, SameFlight, sent
+from Rattle.kuic_sent.specs.Leaving use Joins, Leaves
+from Rattle.kuic_sent.specs.Lemmas.Leaving use leaves_one, leaves_refl, leaves_then, same_space
+from Rattle.kuic_sent.specs.Lemmas.Listed use eq_false, eq_true, same
+from Rattle.kuic_sent.specs.Sent {𝓁} use Inserts, loads
+from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
+from RattleGenerated.Prelude use List, None, Option, Some, [], inl, inr, refl, ◌++◌, ◌≡◌, ◌≢◌, ◌∷◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub loads_without : (number : ℕ) (all : List (ℕ × Value)) → loads (without number all) ≡ without number (loads all)
+loads_without number [] = refl
+loads_without number (it ∷ rest) = elim (same it.0 number) [
+    inl here ↦ rw (eq_true it.0 number here) (loads_without number rest)
+    | inr other ↦ rw (eq_false it.0 number other) (ap (λ all. (it.0, (it.1.generation, it.1.size, it.1.ack_eliciting)) ∷ all) (loads_without number rest))
+  ]
+
+pub loads_push : (all : List (ℕ × Value)) (number : ℕ) (it : Value) → loads (all ++ [ (number, it) ]) ≡ loads all ++ [ (number, (it.generation, it.size, it.ack_eliciting)) ]
+loads_push [] number it = refl
+loads_push (one ∷ rest) number it = ap (λ all. (one.0, (one.1.generation, one.1.size, one.1.ack_eliciting)) ∷ all) (loads_push rest number it)
+
+-- One of a space leaves.
+pub leaves_loads : (number : ℕ) (old new : List (ℕ × Value)) → new ≡ without number old → Leaves (loads old) (loads new)
+leaves_loads number old new is = subst (λ all. Leaves (loads old) all) (sym (ap loads is ∙ loads_without number old)) (leaves_one number (loads old))
+
+pub drains_refl : (it : flight-Outstanding) → Drains it it
+unfolding Drains
+drains_refl it = (refl, λ space. leaves_refl (loads (sent it space)))
+
+pub drains_then : (one two three : flight-Outstanding) → Drains one two → Drains two three → Drains one three
+unfolding Drains
+drains_then one two three first second =
+    (second.0 ∙ first.0, λ space. leaves_then (loads (sent one space)) (loads (sent two space)) (loads (sent three space)) (first.1 space) (second.1 space))
+
+pub same_flight_refl : (it : flight-Outstanding) → SameFlight it it
+unfolding SameFlight
+same_flight_refl it = (refl, refl, λ space. refl)
+
+pub same_flight_then : (one two three : flight-Outstanding) → SameFlight one two → SameFlight two three → SameFlight one three
+unfolding SameFlight
+same_flight_then one two three first second = (second.0 ∙ first.0, second.1 ∙ first.1, λ space. second.2 space ∙ first.2 space)
+
+pub same_drains : (old new : flight-Outstanding) → SameFlight old new → Drains old new
+unfolding Drains SameFlight
+same_drains old new is =
+    (ap (λ flight. flight.generation) is.0, λ space. subst (λ all. Leaves (loads (sent old space)) all) (sym (is.2 space)) (leaves_refl (loads (sent old space))))
+
+-- At most one packet left.
+pub drains_out : (old new : flight-Outstanding) (space : SpaceId) (number : ℕ) → new.current.generation ≡ old.current.generation → sent new space ≡ without number (sent old space)
+    → ((other : SpaceId) → other ≢ space → sent new other ≡ sent old other) → Drains old new
+unfolding Drains
+drains_out old new space number at is others = (at, λ any. elim (same_space any space) [
+    inl here ↦ leaves_loads number (sent old any) (sent new any) (subst (λ at. sent new at ≡ without number (sent old at)) (sym here) is)
+    | inr other ↦ subst (λ all. Leaves (loads (sent old any)) (loads all)) (sym (others any other)) (leaves_refl (loads (sent old any)))
+  ])
+
+pub drains_same : (old new : flight-Outstanding) → new.current.generation ≡ old.current.generation → ((space : SpaceId) → sent new space ≡ sent old space) → Drains old new
+unfolding Drains
+drains_same old new at is = (at, λ any. subst (λ all. Leaves (loads (sent old any)) (loads all)) (sym (is any)) (leaves_refl (loads (sent old any))))
+
+-- A packet joins those of its space.
+pub joins_loads : (old new : List (ℕ × Value)) (number : ℕ) (packet : Value) (forgotten : Option Value) → Inserts old new number packet forgotten
+    → Joins (loads old) (loads new) number (packet.generation, packet.size, packet.ack_eliciting)
+joins_loads old new number packet None (rest, forgets, is) =
+    (loads rest, subst (λ all. Leaves (loads old) (loads all)) (sym forgets) (leaves_refl (loads old)), ap loads is ∙ loads_push rest number packet)
+joins_loads old new number packet (Some it) (rest, (gone, found, forgets), is) =
+    (loads rest, leaves_loads gone old rest forgets, ap loads is ∙ loads_push rest number packet)

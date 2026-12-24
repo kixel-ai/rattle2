@@ -1,7 +1,8 @@
 //! All that a step can read, and the key that its result is kept by.
 
+use sha256::sha256;
+
 use crate::parts::{frame, put};
-use crate::sha256::sha256;
 
 /// A SHA-256 hash.
 pub type Digest = [u8; 32];

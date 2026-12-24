@@ -86,6 +86,14 @@ public_type wait::ticket::WokenTicket {
     sync
 }
 public_impl wait::ticket "std::marker::Model" for "WokenTicket"
+public_fn "wait::ticket::impl-WokenTicket::new" {
+    doc Whoever keeps waiters by number makes one for each that it wakes. One for nobody wakes a task for nothing.
+    on "WokenTicket" "wait::ticket::WokenTicket"
+    total
+    parameter waker "u64"
+    result "WokenTicket" "wait::ticket::WokenTicket"
+    clause "ensures"
+}
 public_fn "wait::ticket::impl-WokenTicket::deliver" {
     on "WokenTicket" "wait::ticket::WokenTicket"
     generic "D"
@@ -96,10 +104,20 @@ public_fn "wait::ticket::impl-WokenTicket::deliver" {
     clause "panics_only_if"
 }
 public_fn wait::ticket::deliver_all {
-    doc Wakes every ticket's waiter, in order. A vector of tickets is linear too, so this is the only way to be rid of one.
+    doc Wakes every ticket's waiter, in order. A vector of tickets is linear too, so this or `deliver_from` has to be rid of one.
     generic "D"
     parameter tickets "Vec<WokenTicket>" "alloc::vec::Vec" "wait::ticket::WokenTicket"
     parameter dispatch "&mut D"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
+}
+public_fn wait::ticket::deliver_from {
+    doc The same, but keeps the room of the vector for the next tickets.
+    generic "D"
+    parameter tickets "&mut Vec<WokenTicket>" "alloc::vec::Vec" "wait::ticket::WokenTicket"
+    parameter dispatch "&mut D"
+    clause "ensures"
     clause "ensures"
     clause "total_if"
     clause "panics_only_if"

@@ -44,6 +44,11 @@ Among x (y ∷ rest) = (x ≡ y) ⊎ Among x rest
 abbrev pub IsInOrder : List priority-PriorityItem → Type 0
 IsInOrder list = (i j : ℕ) (x y : priority-PriorityItem) → i < j → HasAt list i x → HasAt list j y → Before x y
 
+-- No two places have the same item's number.
+abbrev pub AreDistinct : List priority-PriorityItem → Type 0
+AreDistinct list =
+    (i j : ℕ) (x y : priority-PriorityItem) → HasAt list i x → HasAt list j y → x.id ≡ y.id → i ≡ j
+
 -- An item in the list is where its entry says, with the priority that this has.
 abbrev pub IsListed : List (Option Home) → List priority-PriorityItem → Type 0
 IsListed homes list =

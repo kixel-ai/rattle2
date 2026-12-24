@@ -94,3 +94,80 @@ pub fn export(random: &mut impl Rng) -> Vec<u8> {
 pub fn text(random: &mut impl Rng) -> Vec<u8> {
     any(random)
 }
+
+/// What becomes of a rendition beside its groups, with all the bytes that `cases.rt` reads for it.
+fn event(random: &mut impl Rng, out: &mut Vec<u8>) {
+    let any: u8 = random.random();
+    let few = random.random_range(0..4);
+    match random.random_range(0..104) {
+        // The catalog has another config, mostly with the size that keyframes have by now.
+        0..45 => {
+            let change = (any & 0xf8) + if random.random_bool(0.8) { 0 } else { few + 4 };
+            out.extend([22, change]);
+            if change / 32 % 4 != 0 {
+                out.push(random.random());
+            }
+            // Neither another interval nor a max age.
+            out.extend([0, 0, few, random.random_range(0..12)]);
+        }
+        45..55 => out.extend([26, few, any]),
+        55..62 => out.extend([27, 1, any]),
+        62..68 => out.extend([14, any]),
+        68..73 => out.extend([19, any]),
+        73..80 => out.extend([20, any, 0]),
+        80..86 => out.push(21),
+        86..94 => out.extend([29, few, any]),
+        94..97 => out.push(30),
+        97 => out.extend([28, [1, 2, 7, 1][usize::from(few)]]),
+        98 => out.extend([28, 3]),
+        // The catalog drops it, and has it once more.
+        99..103 => {
+            out.extend([28, 1]);
+            if random.random_bool(0.5) {
+                out.extend([0, few, 0, 0, 0]);
+            }
+            if random.random_bool(0.3) {
+                out.extend([27, 1, any]);
+            }
+            out.extend([22, 0, 0, 0, few, random.random(), random.random(), any]);
+        }
+        _ => out.extend([28, 5, 0, 0]),
+    }
+}
+
+/// Tracks that are replaced, between groups that are mostly regular.
+pub fn replace(random: &mut impl Rng) -> Vec<u8> {
+    if random.random_bool(0.2) {
+        return any(random);
+    }
+    let mut out = bytes(random, 8);
+    let step: u8 = random.random();
+    let is_ended = random.random_bool(0.5);
+    let often = [0.05, 0.2, 0.5][random.random_range(0..3)];
+    for _ in 0..random.random_range(0..60) {
+        let step = if random.random_bool(0.05) {
+            random.random()
+        } else {
+            step
+        };
+        let late = if random.random_bool(0.03) { 255 } else { 0 };
+        out.extend([0, step, 0, late]);
+        if late == 255 {
+            out.push(random.random());
+        }
+        // A keyframe may have another size, and the start another step.
+        out.push(match random.random_range(0..20) {
+            0..3 => 1 + 16 * random.random_range(0..8),
+            3 => random.random(),
+            _ => 0,
+        });
+        if is_ended {
+            out.extend([16, step]);
+        }
+        while random.random_bool(often) {
+            event(random, &mut out);
+        }
+    }
+    out.extend(bytes(random, 4));
+    out
+}

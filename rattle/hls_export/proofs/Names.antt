@@ -1,0 +1,151 @@
+-- What a map of names has after one name changed.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌, min, suc
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, equals_itself, text_total
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, is_eq, list_cmp, nat_cmp
+from Rattle.hls_export.specs use Has, held_in
+from Rattle.hls_export.types use counts-Named as Named
+from Rattle.std.specs.Collections.BTree use Alters, BTreeMap, entries, lookup, get_elem?
+from Rattle.std.specs.Lemmas.Ordered use lookup-inserted, lookup-removed, lookup-replaced
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, inl, inr, refl, true, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌, length, take
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev Names : Type 0
+Names = BTreeMap (List ℕ) Named
+
+same-name : (x y : List ℕ) → list_cmp nat_cmp x y ≡ Equal → x ≡ y
+same-name [] [] _ = refl
+same-name [] (_ ∷ _) is = absurd (grind only is)
+same-name (_ ∷ _) [] is = absurd (grind only is)
+same-name (x ∷ xs) (y ∷ ys) is = grind (is, same-name xs ys)
+
+is-equal : (it : Ordering) → is_eq it ≡ true → it ≡ Equal
+is-equal Less is = absurd (cc (is))
+is-equal Equal _ = refl
+is-equal Greater is = absurd (cc (is))
+
+-- `key` has `value` now, and any other name what it had.
+abbrev pub Changes : (old new : Names) (key : List ℕ) (value : Option Named) → Type 0
+Changes old new key value = (other : List ℕ)
+    → ((other ≡ key) × (held_in new other ≡ value)) ⊎ ((other ≢ key) × (held_in new other ≡ held_in old other))
+
+changes : (old new : Names) (key : List ℕ) (value : Option Named)
+    → ((other : List ℕ) → held_in new other ≡ cond (is_eq (list_cmp nat_cmp other key)) value (held_in old other))
+    → Changes old new key value
+changes old new key value is other = by_bool (is_eq (list_cmp nat_cmp other key))
+    (λ same. inl (same-name other key (is-equal (list_cmp nat_cmp other key) same),
+        is other ∙ ap (λ on. cond on value (held_in old other)) same))
+    (λ differs. inr ((λ same. absurd (cc (differs,
+            ap is_eq (ap (λ other. list_cmp nat_cmp other key) same ∙ equals_itself text_total key)))),
+        is other ∙ ap (λ on. cond on value (held_in old other)) differs))
+
+pub inserted : (old new : Names) (key : List ℕ) (value : Named)
+    → Alters (list_cmp nat_cmp) old new (list_cmp nat_cmp key) (Some (key, value)) (Some value) → Changes old new key (Some value)
+inserted old new key value alters = changes old new key (Some value) (λ other. ap (lookup (list_cmp nat_cmp other)) alters.1
+    ∙ lookup-inserted text_total key value other (entries old) alters.0.0.ascends)
+
+pub replaced : (old new : Names) (key : List ℕ) (was value : Named) → held_in old key ≡ Some was
+    → Alters (list_cmp nat_cmp) old new (list_cmp nat_cmp key) None (Some value) → Changes old new key (Some value)
+replaced old new key was value here alters = changes old new key (Some value) (λ other. ap (lookup (list_cmp nat_cmp other)) alters.1
+    ∙ lookup-replaced text_total key was value other (entries old) alters.0.0.ascends here)
+
+pub removed : (old new : Names) (key : List ℕ) → Alters (list_cmp nat_cmp) old new (list_cmp nat_cmp key) None None
+    → Changes old new key None
+removed old new key alters = changes old new key None (λ other. ap (lookup (list_cmp nat_cmp other)) alters.1
+    ∙ lookup-removed text_total key other (entries old) alters.0.0.ascends)
+
+-- The name itself.
+pub now-has : {old new : Names} {key : List ℕ} {value : Option Named} → Changes old new key value → held_in new key ≡ value
+now-has {key = key} is = elim (is key) [ inl (_, now) ↦ now | inr (differs, _) ↦ absurd (differs refl) ]
+
+pub has-more : (name : List ℕ) (names more : List (List ℕ)) → Has name names → Has name (names ++ more)
+has-more name [] more never = absurd never
+has-more name (it ∷ names) more (inl here) = inl here
+has-more name (it ∷ names) more (inr there) = inr (has-more name names more there)
+
+pub has-last : (name : List ℕ) (names : List (List ℕ)) → Has name (names ++ [ name ])
+has-last name [] = inl refl
+has-last name (it ∷ names) = inr (has-last name names)
+
+-- ---- Counts
+
+abbrev more_of : Option Named → ℕ
+more_of it = elim it [ None ↦ 0 | Some held ↦ held.more ]
+
+abbrev pub total : (restarts : ℕ) → Option Named → ℕ
+total restarts it = min (restarts + more_of it) 18446744073709551615
+
+abbrev pub Alive : Option Named → Type 0
+Alive it = elim it [ None ↦ ⊥ | Some held ↦ 0 < held.renditions ]
+
+-- What was read of a name.
+pub looked : (names : Names) (key name : List ℕ) {result : Option Named} → result ≡ held_in names key → key ≡ name
+    → held_in names name ≡ result
+looked names key name is same = ap (held_in names) (sym same) ∙ sym is
+
+-- Every name that no rendition has is still to be forgotten.
+abbrev pub AreGone : Names → List (List ℕ) → Type 0
+AreGone names gone = (name : List ℕ) (held : Named) → held_in names name ≡ Some held → held.renditions ≡ 0 → Has name gone
+
+some-is : {A : Type 0} {one other : A} → Some one ≡ Some other → one ≡ other
+some-is {one = one} is = ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is
+
+-- They still are if the name that changed has a rendition, or is one of those.
+pub gone-then : (old new : Names) (key : List ℕ) (value : Named) (before after : List (List ℕ)) → Changes old new key (Some value)
+    → AreGone old before → ((name : List ℕ) → Has name before → Has name after) → (value.renditions ≡ 0 → Has key after)
+    → AreGone new after
+gone-then old new key value before after is all more here name held now none = elim (is name) [
+    | inl (same, has) ↦ subst (λ name. Has name after) (sym same)
+        (here (ap (λ it. it.renditions) (some-is (sym has ∙ now)) ∙ none))
+    | inr (_, same) ↦ more name (all name held (sym same ∙ now) none)
+  ]
+
+-- Each name has the same count, and `key` one of no less.
+pub stays-then : (old new : Names) (restarts : ℕ) (key : List ℕ) (value : Named) → Changes old new key (Some value)
+    → (total restarts (held_in old key) ≤ total restarts (Some value)) → (Alive (held_in old key) → 0 < value.renditions)
+    → (other : List ℕ) → (total restarts (held_in old other) ≤ total restarts (held_in new other))
+        × (Alive (held_in old other) → Alive (held_in new other))
+stays-then old new restarts key value is fewer lives other = elim (is other) [
+    | inl (same, now) ↦ rw (now, same) (fewer, lives)
+    | inr (_, same) ↦ rw same (omega, λ on. on)
+  ]
+
+-- ---- Names to forget
+
+pub has-one : (name last : List ℕ) (front : List (List ℕ)) → Has name (front ++ [ last ]) → Has name front ⊎ (name ≡ last)
+has-one name last [] (inl is) = inr is
+has-one name last [] (inr never) = absurd never
+has-one name last (it ∷ front) (inl is) = inl (inl is)
+has-one name last (it ∷ front) (inr there) = elim (has-one name last front there) [ inl there ↦ inl (inr there) | inr is ↦ inr is ]
+
+-- What forgetting makes of the names that some rendition has, and of the others.
+abbrev pub Forgets : (first now : Names) → List (List ℕ) → Type 0
+Forgets first now gone = ((name : List ℕ) → Alive (held_in first name) → held_in now name ≡ held_in first name) × AreGone now gone
+
+-- A name that no rendition has goes.
+pub forget-one : (first now new : Names) (key : List ℕ) (value : Named) (front : List (List ℕ)) → Forgets first now (front ++ [ key ])
+    → held_in now key ≡ Some value → value.renditions ≡ 0 → Changes now new key None → Forgets first new front
+forget-one first now new key value front (living, gone) here none is = (
+    λ name alive. elim (is name) [
+      | inl (same, _) ↦
+          let one : held_in now name ≡ Some value = ap (held_in now) same ∙ here in
+          absurd (omega (subst Alive (sym (living name alive) ∙ one) alive, none))
+      | inr (_, still) ↦ still ∙ living name alive
+    ],
+    λ name held there zero. elim (is name) [
+      | inl (_, without) ↦ absurd (cc (without, there))
+      | inr (differs, still) ↦ elim (has-one name key front (gone name held (sym still ∙ there) zero)) [
+          | inl has ↦ has
+          | inr same ↦ absurd (differs same)
+        ]
+    ]
+  )
+
+-- One that is back stays.
+pub forget-none : (first now : Names) (key : List ℕ) (front : List (List ℕ)) → Forgets first now (front ++ [ key ])
+    → ((held : Named) → held_in now key ≡ Some held → held.renditions ≢ 0) → Forgets first now front
+forget-none first now key front (living, gone) back = (living, λ name held there zero.
+    elim (has-one name key front (gone name held there zero)) [
+      | inl has ↦ has
+      | inr same ↦ absurd (back held (sym (ap (held_in now) same) ∙ there) zero)
+    ])

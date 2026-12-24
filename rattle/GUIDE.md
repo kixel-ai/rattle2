@@ -14,9 +14,9 @@ Paths that start with `$R` are in the pinned checkout, `~/.cache/rattle2/<commit
 
 - **The first verdict is only memory safety.** Overflow, a bad index and `unwrap` on `None` panic, a cast truncates, and a loop may never end.
 - Use `.rt` and not `.rs`, which can hold no contract, and which `mirtext` doesn't read. Keep the crate's root to `mod` lines, since a root in the dialect counts as doing any IO.
-- The dialect costs nothing at run time: `ledger.rs` came out within 2% of native Rattle, in instructions of our Rust, and [moq's `priority.rs`](../README.md#priority-queue) takes 8 to 22% fewer than moq's own. It first took 24 to 59% more, all in one loop, so count that before you blame the dialect. `.enumerate().skip(n)` steps through what it skips, and `extend` with an `Option` reserves even for a `None`.
-- **What such a port still costs is its invariant.** Under `#![never_panics]`, `priority.rs` and its stand-ins left about 45 goals in 20 functions, and closing them took 3,100 lines of specifications and proofs for 1,200 of source. Nearly all of that is what the list, the set and the slab keep true, which native Rattle would owe as well. The dialect itself only cost native `Ord`, `BTreeSet` and `KeyedMutex`, a search of our own, and `cmp` in place of `==`, which says nothing of its result there.
-- **A `Waker` may always panic,** since it runs its executor's code. Wake and drop it with the lock open, in few functions with `panics_only_if { ⊤ }`. Rattle checks no panic in those, so move all else that may panic out of them.
+- The dialect costs nothing at run time: `ledger.rs` came out within 2% of native Rattle, in instructions of our Rust, and [moq's `priority.rs`](../README.md#priority-queue) took 8 to 22% fewer than moq's own. It first took 24 to 59% more, all in one loop, so count that before you blame the dialect. `.enumerate().skip(n)` steps through what it skips, and `extend` with an `Option` reserves even for a `None`.
+- **What such a port still costs is its invariant.** Under `#![never_panics]`, `priority.rs` and its first stand-ins left about 45 goals in 20 functions, and closing them took 3,100 lines of specifications and proofs for 1,200 of source. Nearly all of that is what the list, the set and the slab keep true, which native Rattle would owe as well. The dialect itself only cost native `Ord`, `BTreeSet` and `KeyedMutex`, a search of our own, and `cmp` in place of `==`, which says nothing of its result there.
+- **Keep a `Waker` out,** as [below](#wakes-are-tickets). The port had stand-ins for `Waker` at first, and each function that used one had to be let panic.
 - **Prove it without its `main.rt` too,** if another crate may use it. The laws of its own `Ord` belong in `specs/Lemmas`, as `crate.impl_proofs` exists only in a program, and an `impl Drop` without a body needs `#[partial]` under `#![total(derives)]`.
 - **Keep `#[derive(thiserror::Error)]`,** and pass `--dep rattle/thiserror`. [It](thiserror/src/lib.rt) takes `#[error(..)]`, `#[from]` and `#[source]` as they are, but no `#[from]` on a field with a name, and no field named by `.0` after the text. Outside the dialect, the type also derives `Drop`.
 
@@ -75,6 +75,17 @@ pub fn redeem_all(mut tickets: Vec<Ticket>) {
 - `Some(_) => unreachable!()` loses a linear value. Write `Some(_x) => unreachable!()`.
 - Safe Rust can forget anything, so `mir2rs` refuses a public linear type. Use it inside, as [`wait`](wait/src/ticket.rt) does.
 
+### Wakes are tickets
+
+**Let a change give a [`WokenTicket`](wait/src/ticket.rt) for each task to wake,** and let its caller deliver them. A `std::task::Waker` runs its executor's code behind a `dyn`, of which nothing is known. So what wakes, clones, compares or drops one may always panic, isn't proven to end, and has none of its other panics checked.
+
+- **Keep a number where moq keeps a waker.** Taking it out of the table and making its ticket are then one step, which [a count](moq_priority/specs/Wakes.antt) can prove: tickets and parked entries of a number add up to what they were.
+- **Pass `&mut Vec<WokenTicket>` down,** so that a change allocates nothing once it has grown. Deliver with `deliver_from`, after you unlock.
+- **A `Drop` can't give tickets.** Make the handle linear, and end it by a call that takes them.
+- **For Rust,** export a type that keeps the tickets and has `pop_woken`, as [`moq_priority`](moq_priority/src/export.rt) does. A safe wrapper has the lock and one `Waker` for each number, and wakes and drops them with the lock open. It is only tested, so keep it small.
+
+**Only the standard waker will do** where you implement or poll a `Future` of others, as an `async fn`, `select!` or a foreign socket does. Its `Context` holds a `Waker`, and there is no number to keep. Do that at the edge, in functions of their own with `panics_only_if { ⊤ }` and the lock open.
+
 ### Work that can be stopped
 
 [`cancellation`](cancellation/src) has one receiver as steps and as an `async fn`. [We keep the steps](../README.md#cancellation).
@@ -121,7 +132,7 @@ All of it takes no room and does nothing at run time.
 | `std::algebra::Half` | Two halves that agree on a number. Keep one under a lock and one outside, and the outside knows a fact about the locked value. |
 | `std::algebra::{Algebra, Element}` | The same for an algebra of your own, such as a log and its prefixes, which [`history`](history/src/lib.rt) has for any item |
 
-A contract sees nothing in a `Cell`, a `RefCell` or a plain `Mutex`. `KeyedCell<T>` and `KeyedMutex<T>` keep a `HasKey` key of their value the same, which a contract does see. `KeyedMutex` has only `with`, and no level.
+A contract sees nothing in a `Cell`, a `RefCell` or a plain `Mutex`. `KeyedCell<T>` and `KeyedMutex<T>` keep a `HasKey` key of their value the same, which a contract does see. `KeyedMutex` has only `with`, which is `#[partial]`, and no level. So nothing that locks through it is proven to end: prefer one owner, and a lock around it in Rust.
 
 ### Locks that can't deadlock
 
@@ -315,6 +326,7 @@ mask = record {
 - Label every loop. `'scan: while` names its fields `scan` and `scan-measure`, whatever its condition becomes.
 - In a large `match`, write `=> return x`, so that the arms don't join.
 - Put the mathematics in lemmas that cite no goal, and add those to the `default_tactic`.
+- Declare a relation that has to hold over many calls as `unfoldable`, and put its reflexivity and transitivity lemmas in the `default_tactic`. Callers then need almost no proof by hand, as with `Drains` of [`kuic_sent`](kuic_sent/lemmas/Drains.antt).
 - When a goal about a whole record fails, answer it field by field with `grind default_tactic`. An exact clause, such as `self.new ≡ record self.old { .. }`, lets `auto` prove large goals.
 
 ## What an edit costs
@@ -349,6 +361,7 @@ Seven of our ports ran their interpreter's cases in a loop, on a busy host. CPU 
 | `m-default_tactic` for one module | It works, but took as much CPU in 3 crates, and could replace 169 of 42,657 lines of proofs. A wide set isn't what makes a proof slow. |
 | Fewer threads for a proof | As much CPU with 1 as with 4. |
 | `grind` with a callee's clause that starts `(rest : List ℕ) →` | It finds no instance. Name it: `let one = known.varint.ensures.inverse x [] .. in`. |
+| `grind` with a contract that quantifies over a bound | It fails. Pass the bound as an argument. |
 | `--processor x86-64-v4` | It only picks the code of an `asm fn`, and we have none. |
 | `NAME-short_slices`, `Model`'s `given`, `facts`, `spec defaults`, a `spec` of many triples, `Brand`, `#[may_dangle]`, `X-first_value`, `#[dyn_form]`, `#[tail_form]`, `ArcTail` | Not tried: no port has a place for one yet. |
 | `tools/frames` | Not tried: it takes another patched compiler. |
@@ -366,6 +379,7 @@ Seven of our ports ran their interpreter's cases in a loop, on a busy host. CPU 
 | An index loop where `for x in xs` would do | `now.x-iterator` is the list that is left, which `auto` handles by itself. |
 | `antt` by hand, with an old cache | AnTT has accepted false statements from a stale cache. `just prove` starts each step without one, and only `just check`, which proves nothing, keeps one. Don't go around them. |
 | `Relaxed` | It acts as an acquire or a release, so it can cost more on ARM64. |
+| A mistake that you plant in `rattle/` | `just mir` leaves its hashes in `mir/`. Run it again once the mistake is gone. |
 | `==` on your own type, in the dialect | A proof learns nothing of its result. Use `cmp` or `matches!`. |
 | A `Model` for a generic struct | It needs the bounds on the struct itself, and `#[keyed_by(..)]` if the struct holds a keyed type. |
 | `data` or `open` as a name in AnTT | Both are reserved. |

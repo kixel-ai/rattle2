@@ -3,14 +3,14 @@
 pub mod Lemmas
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
-from Rattle.hls_grid.types use Reset, grid-Slot as Slot
+from Rattle.hls_grid.types use Gap, Media, Reset, grid-Slot as Slot
 pub from Rattle.hls_grid.specs use slot_segment
 from Rattle.hls_grid.specs use Count
 from Rattle.hls_window.types use
-    Done, Ended, Failed, Live, Pending, Ready, cursor-Cursor as Cursor, cursor-Lost as Lost, cursor-Next as Next, listing-Row as Row,
-    window-Kept as Kept, window-Phase as Phase, window-Window as Window
+    Done, Ended, Failed, Live, Pending, Ready, cursor-Cursor as Cursor, cursor-Lost as Lost, cursor-Next as Next,
+    listing-Before as Before, listing-Listing as Listing, listing-Row as Row, window-Kept as Kept, window-Phase as Phase, window-Window as Window
 from RattleGenerated.Prelude use
-    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, false, not, true, ⊤, ◌&&◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, false, ltb, min, not, true, ⊤, ◌&&◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
 from RattleOwnership.References use RefValue
 pub from native.List use drop, get_elem?, length
 
@@ -18,11 +18,43 @@ pub from native.List use drop, get_elem?, length
 abbrev pub is_gap : Row → Bool
 is_gap row = elim row.content [ Some _ ↦ false | None ↦ true ]
 
--- What a listing makes of a slot, if it had started or not before and after: a row with the slot's number, or none before it
--- has started.
-abbrev pub Lists : Slot → (old new : Bool) → Option Row → Type 0
-Lists slot _ new (Some row) = (slot_segment slot ≡ Some row.segment) × (new ≡ true)
-Lists slot old new None = (new ≡ old) × ((old ≡ false) ⊎ (slot ≡ Reset))
+-- ---- One slot
+
+-- One more discontinuity.
+abbrev pub raised : ℕ → ℕ
+raised count = min (count + 1) 18446744073709551615
+
+-- How many there are as of the next row.
+abbrev pub upcoming : Before → ℕ
+upcoming it = cond it.is_broken (raised it.discontinuity) it.discontinuity
+
+abbrev pub is_before : (start : ℕ) → Slot → Bool
+is_before start slot = elim (slot_segment slot) [ None ↦ false | Some segment ↦ ltb segment start ]
+
+abbrev pub slot_groups : Slot → List ℕ
+slot_groups (Media it) = it.groups.starts
+slot_groups _ = []
+
+-- Whether the first of these groups is past `after`. Then all are, as groups rise.
+abbrev pub IsOwn : (after : Option ℕ) → List ℕ → Type 0
+IsOwn None _ = ⊤
+IsOwn (Some _) [] = ⊥
+IsOwn (Some after) (first ∷ _) = after < first
+
+-- What a listing makes of a slot: a row with the slot's number, or none before it has started. A row has all groups of its slot,
+-- or none if it is a gap. The first starts after what is another's.
+pub record Adds (slot : Slot) (old new : Listing) (row : Row) : Type 0 where
+  pub segment : slot_segment slot ≡ Some row.segment
+  pub groups : (row.groups.starts ≡ []) ⊎ (row.groups.starts ≡ slot_groups slot)
+  pub own : old.is_started ≡ false → IsOwn old.before.after (slot_groups slot)
+  pub is_broken : row.is_broken ≡ old.before.is_broken
+  pub count : row.discontinuity ≡ upcoming old.before
+  pub started : new.is_started ≡ true
+  pub rest : new.before ≡ record old.before { covered = new.before.covered; discontinuity = row.discontinuity; is_broken = false }
+
+abbrev pub Lists : Slot → (old new : Listing) → Option Row → Type 0
+Lists slot old new (Some row) = Adds slot old new row
+Lists slot old new None = (new ≡ old) × ((old.is_started ≡ false) ⊎ (slot ≡ Reset))
 
 -- ---- What a window has
 
@@ -33,6 +65,10 @@ Gets rows index None = length rows ≤ index
 -- The number of the first row, or of the last one that was first.
 abbrev pub sequence : Window → ℕ
 sequence it = elim it.rows [ [] ↦ it.sequence | row ∷ _ ↦ row.segment ]
+
+-- How many discontinuities there were as of the first row.
+abbrev pub count : Window → ℕ
+count it = elim it.rows [ [] ↦ it.discontinuity | row ∷ _ ↦ row.discontinuity ]
 
 abbrev pub Lacks : (segment : ℕ) → List Row → Type 0
 Lacks _ [] = ⊤
@@ -99,15 +135,15 @@ Pushes old row new = ((new.phase ≡ Failed) × (new.rows ≡ []))
 
 -- ---- What a recording reads
 
-abbrev pub Before : (next : ℕ) → List Kept → Type 0
-Before _ [] = ⊤
-Before next (kept ∷ rest) = (kept.at < next) × Before next rest
+abbrev pub AllBefore : (next : ℕ) → List Kept → Type 0
+AllBefore _ [] = ⊤
+AllBefore next (kept ∷ rest) = (kept.at < next) × AllBefore next rest
 
 -- The first from row `next` on.
 abbrev pub FindsKept : (next : ℕ) → List Kept → Option (RefValue Kept) → Type 0
 FindsKept next all (Some kept) =
-    (before after : List Kept) × (all ≡ before ++ (kept.now ∷ after)) × (next ≤ kept.now.at) × Before next before
-FindsKept next all None = Before next all
+    (before after : List Kept) × (all ≡ before ++ (kept.now ∷ after)) × (next ≤ kept.now.at) × AllBefore next before
+FindsKept next all None = AllBefore next all
 
 -- Rows `from` up to `to` have no media.
 abbrev pub Gaps : (base : ℕ) (history : List Row) (from to : ℕ) → Type 0

@@ -1,5 +1,5 @@
 use super::*;
-use crate::simulate::{library, logic, plan, printing, program, tools};
+use crate::simulate::{library, logic, plan, printing, program, stacked, tools};
 use alloc::collections::BTreeSet;
 
 const PROVE: Mode = Mode::Prove { executable: false };
@@ -28,7 +28,8 @@ fn each_file_that_a_command_names_is_there() {
         let mut plan = Plan::new();
         let printing = printing();
         let printing = (last.has("src/main.rt") && mode == PROVE).then_some(&printing);
-        plan.add(&[library("a"), last], &mode, &logic(), &tools(), printing)
+        let crates = stacked(&[library("a"), last]);
+        plan.add(&crates, &mode, &logic(), &tools(), printing)
             .unwrap();
         for (id, step) in plan.steps() {
             for (path, from) in &step.inputs {
@@ -132,14 +133,8 @@ fn only_a_trial_can_try() {
 fn crates_that_programs_share_are_proved_once() {
     let mut plan = Plan::new();
     for name in ["b", "c", "b"] {
-        plan.add(
-            &[library("a"), program(name)],
-            &PROVE,
-            &logic(),
-            &tools(),
-            None,
-        )
-        .unwrap();
+        let crates = stacked(&[library("a"), program(name)]);
+        plan.add(&crates, &PROVE, &logic(), &tools(), None).unwrap();
     }
     let names: Vec<_> = plan.steps().map(|it| it.1.name()).collect();
     assert_eq!(names.iter().collect::<BTreeSet<_>>().len(), names.len());
@@ -153,7 +148,7 @@ fn crates_that_programs_share_are_proved_once() {
 fn a_mode_that_does_not_fit_is_refused() {
     let refused = |crates: &[Crate], mode| {
         Plan::new()
-            .add(crates, &mode, &logic(), &tools(), None)
+            .add(&stacked(crates), &mode, &logic(), &tools(), None)
             .unwrap_err()
     };
     let b = "rattle/b".to_owned();
@@ -182,4 +177,54 @@ fn a_mode_that_does_not_fit_is_refused() {
         Error::Manifest(manifest::Error::Twice { .. })
     ));
     assert!(matches!(refused(&[], PROVE), Error::Manifest(_)));
+}
+
+/// Which crates come before it in a program's list says nothing of what it uses.
+#[test]
+fn a_crate_sees_only_what_it_uses() {
+    let using = |it: Crate, below: &[&str]| Crate {
+        below: below.iter().map(ToString::to_string).collect(),
+        ..it
+    };
+    let mut plan = Plan::new();
+    let (a, b) = (library("a"), library("b"));
+    let c = using(library("c"), &["a"]);
+    for crates in [
+        &[a.clone(), c.clone(), using(program("d"), &["a", "c"])][..],
+        &[
+            b.clone(),
+            a.clone(),
+            c.clone(),
+            using(program("e"), &["b", "a", "c"]),
+        ],
+    ] {
+        plan.add(crates, &PROVE, &logic(), &tools(), None).unwrap();
+    }
+    let of = |name| plan.steps().filter(|it| it.1.crate_name == name).count();
+    assert_eq!((of("a"), of("c")), (5, 5), "each is proved once");
+    let aim = plan
+        .aims()
+        .iter()
+        .find(|it| it.folder == "rattle/c")
+        .unwrap();
+    let names = aim
+        .needs
+        .iter()
+        .map(|it| &plan.step(*it).unwrap().crate_name);
+    assert_eq!(names.collect::<BTreeSet<_>>().len(), 2);
+    // What only a program's list has would be proved, and yet nobody would say so.
+    for (crates, name) in [
+        (&[a.clone(), using(program("d"), &[])][..], "a"),
+        (
+            &[
+                using(library("c"), &["b"]),
+                b,
+                using(program("d"), &["c", "b"]),
+            ],
+            "b",
+        ),
+    ] {
+        let refused = Plan::new().add(crates, &PROVE, &logic(), &tools(), None);
+        assert!(matches!(refused, Err(Error::NotBelow(_, dep)) if dep == name));
+    }
 }

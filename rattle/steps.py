@@ -168,9 +168,10 @@ def hash_of_compiler():
 
 
 def key_of(files, *words):
-    """Names all that some outputs are made from, with the compiler itself, since another may take its place at /stdlib."""
-    key = hashlib.sha256(repr((hash_of_compiler(), *words)).encode())
-    for file in [Path(__file__), Path("/ours/pin.sh"), *files]:
+    """Names all that some outputs are made from, with the compiler itself, since another may take its place at /stdlib.
+    `sandbox.sh` gives the commit of the source at /rattle, but not to `snek`, which keeps no output here."""
+    key = hashlib.sha256(repr((hash_of_compiler(), os.environ["RATTLE_COMMIT"], *words)).encode())
+    for file in [Path(__file__), *files]:
         key.update(f"\0{file}\0{hashlib.sha256(Path(file).read_bytes()).hexdigest()}".encode())
     return key.hexdigest()
 
@@ -272,7 +273,7 @@ def make_on_compiler(name, root):
     uses = [re.split("[/:]", it)[-1] for it in labels]
     crates.append(f"{name}={root},core,std,{','.join(uses)}")
     library = ",".join(standard_library(Path("library")))
-    rattle("build", PROOFS / name, "--unproved", "--crate-name", name, "--library-crates", library, *crates)
+    rattle("build", PROOFS / name, "--unproved", "-O3", "--crate-name", name, "--library-crates", library, *crates)
 
 
 def make_random_program():

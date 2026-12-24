@@ -1,0 +1,97 @@
+//! `snek rs`: Rust, which `mir2rs` makes of proven MIR. Only this module uses `mir2rs`, so no edit to it makes a proof stale.
+
+use crate::repo::Repo;
+use anyhow::{Result, anyhow, ensure};
+use clap::{Args, Subcommand};
+use serde::Deserialize;
+use serde::de::IntoDeserializer;
+use serde::de::value::Error;
+use snek::manifest::{Manifest, Runner};
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+#[cfg(test)]
+mod test;
+
+#[derive(Subcommand)]
+pub enum Task {
+    /// Write the Rust that the build of a program for speed makes of its MIR
+    Emit(Emit),
+    /// List the packages whose tests run on a target, for `cargo test -p`
+    Packages {
+        /// host, asan, tsan, miri, wasm32, armv7 or simd
+        #[arg(value_parser = runner)]
+        target: Runner,
+        /// Also those by hand around a package that is tested there, which have to build
+        #[arg(long)]
+        build: bool,
+    },
+}
+
+#[derive(Args)]
+pub struct Emit {
+    #[arg(value_name = "CRATE", required_unless_present = "entries")]
+    program: Option<String>,
+    /// Write it there instead of .tmp/generated/CRATE
+    #[arg(long, value_name = "FOLDER", requires = "program")]
+    out: Option<PathBuf>,
+    /// Print only the unsafe functions at these paths, and those that they call, of the program whose MIR is on stdin
+    #[arg(long, value_name = "PATH", num_args = 1.., conflicts_with = "program")]
+    entries: Vec<String>,
+}
+
+fn runner(word: &str) -> Result<Runner, String> {
+    Runner::deserialize(word.into_deserializer()).map_err(|it: Error| it.to_string())
+}
+
+pub fn run(task: Task) -> Result<()> {
+    let open = || Repo::find().and_then(|it| Ok((it.manifest()?, it)));
+    match task {
+        Task::Emit(it) => match it.program {
+            Some(program) => {
+                let (manifest, repo) = open()?;
+                emit(&repo, &manifest, &program, it.out)
+            }
+            None => {
+                let mut mir = String::new();
+                std::io::stdin().read_to_string(&mut mir)?;
+                print!(
+                    "{}",
+                    mir2rs::translate(&mir, &it.entries).map_err(|it| anyhow!(it))?
+                );
+                Ok(())
+            }
+        },
+        Task::Packages { target, build } => {
+            let (manifest, _) = open()?;
+            let packages = if build {
+                manifest.built_for(target)
+            } else {
+                manifest.tested_on(target)
+            };
+            ensure!(!packages.is_empty(), "no snek.toml has this target");
+            for it in packages {
+                // Crates that ours are compared with have the same names.
+                println!("{it}@0.0.0");
+            }
+            Ok(())
+        }
+    }
+}
+
+fn emit(repo: &Repo, manifest: &Manifest, program: &str, out: Option<PathBuf>) -> Result<()> {
+    let folder = repo.root.join("rattle").join(manifest.folder(program)?);
+    let out = out.unwrap_or_else(|| repo.root.join(".tmp/generated").join(program));
+    fs::create_dir_all(&out)?;
+    mir2rs::write(&folder, &out, mir2rs::Goal::Speed).map_err(|it| anyhow!(it))?;
+    println!("wrote {}", shown(&out, &repo.root));
+    Ok(())
+}
+
+fn shown(path: &Path, root: &Path) -> String {
+    path.strip_prefix(root)
+        .unwrap_or(path)
+        .display()
+        .to_string()
+}

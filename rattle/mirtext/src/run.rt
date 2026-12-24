@@ -32,20 +32,21 @@ pub fn run(
         return Err(format!("the program has no function {name}"));
     };
 
+    // This takes far longer than most cases, and no run changes it.
+    let mut program = Program::new(limits);
+    for unit in units {
+        for it in unit.functions() {
+            program.add_function(it.id(), it.name().as_str(), it.item().clone());
+        }
+        for it in unit.declarations() {
+            program.add_declaration(it.id(), it.item().clone());
+        }
+    }
+    let main = ItemId::root("mirtext").child("entry");
     let mut text = String::new();
     for line in cases.lines() {
-        let entry = entry_for(id, &packed.get(), &bytes_of(line)?)?;
-        let mut program = Program::new(limits);
-        for unit in units {
-            for it in unit.functions() {
-                program.add_function(it.id(), it.name().as_str(), it.item().clone());
-            }
-            for it in unit.declarations() {
-                program.add_declaration(it.id(), it.item().clone());
-            }
-        }
-        let main = ItemId::root("mirtext").child("entry");
-        program.add_function(main, "entry", entry);
+        // Replaces the entry of the case before.
+        program.add_function(main, "entry", entry_for(id, &packed.get(), &bytes_of(line)?)?);
 
         let mut options = Options::new();
         options.seed = seed;

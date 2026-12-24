@@ -201,11 +201,11 @@ public_fn moq_model::peer_cases {
     parameter "&[u8]"
     result "u64"
 }
+crate rangemap
 crate kio
 crate paths
 crate kixel_net
 crate moq_coding
-crate rangemap
 crate moq_data
 crate moq_record
 crate moq_pace

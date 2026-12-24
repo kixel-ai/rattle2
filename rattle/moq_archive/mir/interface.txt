@@ -1081,8 +1081,8 @@ public_impl moq_archive "crate::fmt::Debug" for "Reader < >"
 public_impl moq_archive "crate::fmt::Debug" for "Forbidden < >"
 public_impl moq_archive "crate::fmt::Debug" for "Prefix < >"
 public_impl moq_archive "crate::fmt::Debug" for "Archive < >"
+crate rangemap
 crate kio
 crate paths
 crate kixel_net
 crate moq_coding
-crate rangemap

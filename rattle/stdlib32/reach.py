@@ -27,12 +27,12 @@ def is_wide(body):
     return re.search(r"intrinsic (atomic_load|atomic_store|swap|compare_exchange|fetch)\.[\w.]+<[ui]64>", body) is not None
 
 
-def run(script, *words):
-    return subprocess.run([RATTLE / script, *words], check=True, capture_output=True, text=True).stdout.split()
+def snek(*words):
+    return subprocess.run([RATTLE / "snek.sh", *words], check=True, capture_output=True, text=True).stdout
 
 
-for program in run("crates.sh"):
-    text = (RATTLE / run("crates.sh", program)[-1] / "mir/program.mir").read_text()
+for program in snek("list").split():
+    text = snek("mir", program)
     functions = {}
     for body in re.split(r"(?m)^(?=fn )", text)[1:]:
         quoted, plain = re.match(r'fn (?:"([^"]+)"|([\w:]+))', body).groups()

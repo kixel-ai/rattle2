@@ -1,0 +1,12 @@
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# Rattle proved it only for x86-64, so 32 bits refuse it.
+targets = ["host", "asan", "miri"]
+# What safe Rust can call.
+exports = ["spike::sum_of", "spike::tally"]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = ["spike::sum", "spike::tally"]
+
+# What the README shows.
+shown = ["spike::impl-Rect::width", "spike::route", "spike::sum"]

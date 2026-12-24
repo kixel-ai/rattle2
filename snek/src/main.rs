@@ -12,13 +12,16 @@
 )]
 
 mod drive;
+mod mir;
 mod repo;
 mod report;
+mod rs;
 mod sandbox;
 mod store;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use clap::{Args, Parser, Subcommand};
+use mir::{Mirs, Named, Releases};
 use repo::Repo;
 use report::{Failure, Line, Note, Outcome};
 use sandbox::Sandbox;
@@ -31,15 +34,15 @@ use snek::session::{Policy, Session, State, Toolchain};
 use snek::{answers, goals};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::Read;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use store::{Hashing, Store};
 
 /// Checks and proves crates of Rattle.
 ///
-/// A CRATE is a name from rattle/crates.sh, which brings the crates below it. Or it is a folder with a `/` in it: then each
-/// can use those before it, and the last is what they are for. One folder in rattle/ that a program uses brings its own.
+/// A CRATE is the name of one with a snek.toml in rattle/, which brings the crates that it uses. Or it is a folder with a `/`
+/// in it: then each can use those before it, and the last is what they are for. One folder with a snek.toml brings its own.
 ///
 /// `proven` is only ever Rattle's proof of its own MIR, never a trial, a translation or a benchmark. Exits with 0 if all that
 /// was asked for holds, with 1 if not, and with 2 if it can't tell.
@@ -67,16 +70,19 @@ enum Task {
     },
     /// Prove crates, and all below them
     ///
-    /// Without a CRATE, proves every program that we translate. A program's MIR goes to .tmp/proofs/NAME.mir.
+    /// Without a CRATE, proves all. A program's MIR goes to .tmp/proofs/NAME.mir.
     Prove {
         #[command(flatten)]
         chosen: Chosen,
         /// Run every step again, and replace what the cache has
         #[arg(long)]
         no_cache: bool,
-        /// Also write each program's MIR and the interpreter's answers to its folder, which `just ci` compares
+        /// Also keep the MIR of each program that we translate, and write its hash and the interpreter's answers to its folder
         #[arg(long, group = "mode")]
         write: bool,
+        /// The same, but write nothing there, and fail if that isn't what the folder has
+        #[arg(long, group = "mode")]
+        check: bool,
         /// Also compile the last crate, a program, to .tmp/proofs/NAME
         #[arg(long, group = "mode")]
         executable: bool,
@@ -109,6 +115,44 @@ enum Task {
         #[arg(long)]
         target: Option<Target>,
     },
+    /// Get the MIR that this host lacks from GitHub, so that it can build and test the Rust. This proves nothing
+    ///
+    /// Fails if Git has it of other sources than these, or if no release has it. Without a CRATE, gets that of all programs
+    /// that we translate.
+    Fetch {
+        #[arg(value_name = "CRATE")]
+        crates: Vec<String>,
+    },
+    /// Upload the MIR that this host proved to GitHub, for others to fetch
+    ///
+    /// Never replaces any. Without a CRATE, uploads that of all programs that we translate.
+    Upload {
+        #[arg(value_name = "CRATE")]
+        crates: Vec<String>,
+        /// Only fail if a release lacks some
+        #[arg(long)]
+        check: bool,
+    },
+    /// Print the MIR of a program that we translate, which has the hash that Git has
+    Mir {
+        #[arg(value_name = "CRATE")]
+        program: String,
+    },
+    /// List the programs that we translate, or the folders of the crates that this one is proved with, its own last
+    List {
+        #[arg(value_name = "CRATE")]
+        program: Option<String>,
+    },
+    /// Print the pins of Rattle for a shell to evaluate, or the commit of one, such as moq.wire
+    Pins { name: Option<String> },
+    /// Bootstrap through Rust and LLVM, beside Rattle's own compiler: what writes, measures or inspects the Rust that
+    /// `mir2rs` makes of MIR
+    ///
+    /// That Rust is tested, and no proof covers it.
+    Rs {
+        #[command(subcommand)]
+        task: rs::Task,
+    },
 }
 
 #[derive(Args)]
@@ -122,9 +166,26 @@ struct Chosen {
 
 /// Crates that are proved together, the last one with those before it.
 struct Chain {
-    /// The program whose MIR and answers to write.
+    /// The folder in rattle/ of the last, if it is a program that we translate.
     program: Option<String>,
     folders: Vec<PathBuf>,
+}
+
+/// What to do with the MIR and the answers of the programs that we translate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Answers {
+    Skip,
+    /// Write the MIR's hash and the rest beside the program.
+    Write,
+    /// Compare them with what is there.
+    Check,
+}
+
+/// What came before a program was proved, for the files beside it.
+struct Before {
+    folder: String,
+    sources: String,
+    cases: String,
 }
 
 /// All that a command needs of this checkout and host.
@@ -133,6 +194,7 @@ struct Host {
     /// Where programs and MIR go.
     out: PathBuf,
     manifest: Manifest,
+    mirs: Mirs,
     store: Store,
     sandbox: Sandbox,
     toolchain: Toolchain,
@@ -147,12 +209,14 @@ impl Host {
             "Rattle runs only on x86-64 Linux, so nothing can be proven here"
         );
         let repo = Repo::find()?;
-        let pins = repo.pins()?;
+        let manifest = repo.manifest()?;
+        let caches = caches()?;
+        let pins = Repo::pins(manifest.root(), &caches)?;
         ensure!(
             pins.stdlib.exists() && pins.checkout.exists(),
             "the pinned Rattle isn't here; run `just toolchain`"
         );
-        let store = Store::open(&cache()?)?;
+        let store = Store::open(&caches.join("snek"))?;
         let sandbox = Sandbox::new(&repo.root, &pins, &store)?;
         let compiler = hash(&pins.stdlib.join("rattle"))?;
         ensure!(
@@ -167,7 +231,8 @@ impl Host {
             sandbox: sandbox.digest(),
         };
         Ok(Host {
-            manifest: repo.manifest()?,
+            manifest,
+            mirs: Mirs::new(&caches.join("snek")),
             logic: repo::logic(&pins)?,
             tools: repo::tools(&repo, &pins, &store)?,
             out: repo.root.join(".tmp/proofs"),
@@ -178,31 +243,26 @@ impl Host {
         })
     }
 
-    fn ours(&self, folders: &[String]) -> Vec<PathBuf> {
+    /// This folder in rattle/, after those that it uses.
+    fn chain(&self, folder: &str) -> Result<Chain> {
+        let chain = self.manifest.chain(folder);
+        let chain = chain.with_context(|| format!("rattle/{folder} has no snek.toml"))?;
         let ours = self.repo.root.join("rattle");
-        folders.iter().map(|it| ours.join(it)).collect()
+        Ok(Chain {
+            program: self.manifest.rs(folder).map(|_| folder.to_owned()),
+            folders: chain.iter().map(|it| ours.join(it)).collect(),
+        })
     }
 
-    /// Each crate that a program of ours is proved with, and those below it.
-    fn all(&self) -> Vec<Chain> {
-        let all = self.manifest.crates().into_iter();
-        all.map(|it| Chain {
-            program: None,
-            folders: self.ours(&it.1),
-        })
-        .collect()
+    /// Each crate that there is.
+    fn all(&self) -> Result<Vec<Chain>> {
+        self.manifest.crates().map(|it| self.chain(it)).collect()
     }
 
     /// Finds the crates that these words name.
     fn chains(&self, words: &[String]) -> Result<Vec<Chain>> {
         if !words.iter().any(|it| it.contains('/')) {
-            let chain = |it: &String| {
-                let program = self.manifest.is_program(it).then(|| it.clone());
-                Ok(Chain {
-                    program,
-                    folders: self.ours(&self.manifest.chain(it)?),
-                })
-            };
+            let chain = |it: &String| self.chain(self.manifest.folder(it)?);
             return words.iter().map(chain).collect();
         }
         let folders = words.iter().map(|it| {
@@ -214,16 +274,9 @@ impl Host {
         });
         let folders: Vec<PathBuf> = folders.collect::<Result<_>>()?;
         if let [one] = &folders[..]
-            && let Ok(name) = one.strip_prefix(self.repo.root.join("rattle"))
-            && let Some(chain) = name
-                .to_str()
-                .and_then(|it| self.manifest.chain_of_folder(it))
+            && let Some(folder) = self.ours(one)
         {
-            return Ok([Chain {
-                program: None,
-                folders: self.ours(&chain),
-            }]
-            .into());
+            return Ok([self.chain(folder)?].into());
         }
         Ok([Chain {
             program: None,
@@ -232,14 +285,30 @@ impl Host {
         .into())
     }
 
+    /// The folder in rattle/ of a crate that has a manifest.
+    fn ours<'a>(&self, folder: &'a Path) -> Option<&'a str> {
+        let inside = folder.strip_prefix(self.repo.root.join("rattle")).ok()?;
+        inside.to_str().filter(|it| self.manifest.has(it))
+    }
+
     fn read(&self, chain: &Chain, known: &mut BTreeMap<PathBuf, Crate>) -> Result<Vec<Crate>> {
-        let read = chain.folders.iter().map(|it| {
-            if !known.contains_key(it) {
-                known.insert(it.clone(), self.repo.read(it, &self.store)?);
+        let mut read: Vec<Crate> = Vec::new();
+        for (index, folder) in chain.folders.iter().enumerate() {
+            if !known.contains_key(folder) {
+                known.insert(folder.clone(), self.repo.read(folder, &self.store)?);
             }
-            known.get(it).cloned().context("it was just read")
-        });
-        read.collect()
+            let mut it = known.get(folder).cloned().context("it was just read")?;
+            let before: Vec<_> = read.iter().map(|it| it.name().to_owned()).collect();
+            // A crate sees just those that it uses, so that an edit to another makes no proof of it stale. A list of folders
+            // can lack one of them, or have more for the last.
+            let is_last = index.saturating_add(1) == chain.folders.len();
+            let used = self.ours(folder).filter(|_| !is_last);
+            let used = used.and_then(|it| self.manifest.below(it));
+            let used = used.filter(|it| it.iter().all(|it| before.contains(it)));
+            it.below = used.unwrap_or(before);
+            read.push(it);
+        }
+        Ok(read)
     }
 
     /// Plans this for each crate that has a record of it, or for all if it is about proofs, without running it.
@@ -253,7 +322,7 @@ impl Host {
             .filter(|it| target.is_none_or(|only| *it == only))
             .collect();
         let chains = if chosen.is_empty() {
-            self.all()
+            self.all()?
         } else {
             self.chains(chosen)?
         };
@@ -310,29 +379,25 @@ impl Host {
         chains: &[Chain],
         mode: &Mode,
         policy: Policy,
+        answers: Answers,
     ) -> Result<(Outcome, BTreeMap<String, String>)> {
         let (mut known, mut plan, mut folders) = (BTreeMap::new(), Plan::new(), BTreeMap::new());
-        let mut sources = Vec::new();
+        let (mut sources, mut befores) = (self.repo.sources()?, Vec::new());
         for chain in chains {
             // Before the crates are read, so that an edit after this shows below.
-            let printing = match (&chain.program, chain.folders.last()) {
-                (Some(program), Some(folder)) => {
-                    let folder = folder
-                        .strip_prefix(&self.repo.root)?
-                        .to_str()
-                        .context("a folder isn't UTF-8")?;
-                    let cases = self.repo.cases(folder)?;
-                    sources.push((
-                        program.clone(),
-                        folder.to_owned(),
-                        self.repo.sources(program)?,
-                        cases.clone(),
-                    ));
-                    let wanted = self.repo.wanted(program)?;
-                    Some(Printing {
-                        wanted,
+            let printing = match &chain.program {
+                Some(folder) if answers != Answers::Skip => {
+                    let cases = self.repo.cases(&format!("rattle/{folder}"))?;
+                    let printing = Printing {
+                        wanted: repo::wanted(&self.manifest, folder)?,
                         cases: self.store.add_bytes(cases.as_bytes())?,
-                    })
+                    };
+                    befores.push(Before {
+                        folder: folder.clone(),
+                        sources: sources.of(&self.manifest, folder)?,
+                        cases,
+                    });
+                    Some(printing)
                 }
                 _ => None,
             };
@@ -377,6 +442,7 @@ impl Host {
             failures: Vec::new(),
             notes: Vec::new(),
             wrote: Vec::new(),
+            differs: Vec::new(),
         };
         for (id, step) in plan.steps() {
             let text = printed.texts.get(&id).cloned().unwrap_or_default();
@@ -464,22 +530,26 @@ impl Host {
                 self.copy_out(*digest, &to, !export.name.ends_with(".mir"))?;
             }
         }
-        for (program, folder, sources, cases) in sources {
-            self.write_answers(&session, &program, &folder, &sources, &cases, &mut outcome)?;
+        let mut sources = self.repo.sources()?;
+        for before in befores {
+            let after = sources.of(&self.manifest, &before.folder)?;
+            self.keep_answers(&session, &before, &after, answers, &mut outcome)?;
         }
+        outcome.ok &= outcome.differs.is_empty();
         Ok((outcome, folders))
     }
 
     /// Whether an aim's crate is proved with just those that its name brings.
     fn is_usual(&self, plan: &Plan, aim: &Aim) -> bool {
         let folder = aim.folder.strip_prefix("rattle/").unwrap_or(&aim.folder);
-        let Some(chain) = self.manifest.chain_of_folder(folder) else {
+        let Some(below) = self.manifest.below(folder) else {
             return false;
         };
         let steps = aim.needs.iter().filter_map(|it| plan.step(*it));
         let bodies = steps.filter(|it| it.kind == Kind::Bodies);
         let used: BTreeSet<_> = bodies.map(|it| it.crate_name.as_str()).collect();
-        chain.iter().map(|it| name_of(it)).collect::<BTreeSet<_>>() == used
+        let usual = below.iter().map(String::as_str).chain([name_of(folder)]);
+        usual.collect::<BTreeSet<_>>() == used
     }
 
     /// Records what the run did for a crate, with why, from what the last run here had.
@@ -501,26 +571,23 @@ impl Host {
     }
 
     fn copy_out(&self, digest: snek::Digest, to: &Path, is_executable: bool) -> Result<()> {
-        use std::os::unix::fs::PermissionsExt;
         repo::place(to, |file| {
             store::copy(&mut fs::File::open(self.store.file(digest)?)?, file)?;
             let mode = if is_executable { 0o755 } else { 0o644 };
-            Ok(file
-                .as_file()
-                .set_permissions(fs::Permissions::from_mode(mode))?)
+            Ok(store::set_mode(file.path(), mode)?)
         })
     }
 
-    /// Writes what `just ci` builds and compares of a program, if the run proved it and printed that.
-    fn write_answers(
+    /// Keeps the MIR of a program if the run proved it and printed that, and writes or compares the files beside it.
+    fn keep_answers(
         &self,
         session: &Session<'_>,
-        program: &str,
-        folder: &str,
-        sources: &str,
-        cases: &str,
+        before: &Before,
+        sources_after: &str,
+        answers: Answers,
         outcome: &mut Outcome,
     ) -> Result<()> {
+        let folder = format!("rattle/{}", before.folder);
         let aims = session
             .plan()
             .aims()
@@ -540,43 +607,148 @@ impl Host {
             .and_then(|it| it.get(path))
             .context("the answers are gone")?;
         let text = fs::read_to_string(self.store.file(*digest)?)?;
-        let files = self.repo.wanted(program)?.files();
+        let files = repo::wanted(&self.manifest, &before.folder)?.files();
         let files =
             answers::split(&text, &files).map_err(|it| anyhow::anyhow!("print.sh gave {it}"))?;
         ensure!(
-            self.repo.sources(program)? == sources,
-            "a source of {program} changed while it was proved, so prove it again"
+            sources_after == before.sources,
+            "a source of {folder} changed while it was proved, so prove it again"
         );
-        // The hashes come last, so that none stand beside older files if this stops before.
-        let written = [("cases.txt".to_owned(), cases)].into_iter().chain(files);
-        for (name, text) in written.chain([("sources.sha256".to_owned(), sources)]) {
-            let path = self.repo.root.join(folder).join("mir").join(&name);
-            if fs::read(&path).ok().as_deref() != Some(text.as_bytes()) {
+        let mut beside = vec![("cases.txt".to_owned(), before.cases.clone())];
+        for (name, text) in files {
+            beside.push(if name == "program.mir" {
+                let digest = self.mirs.add(text.as_bytes())?;
+                (mir::HASH_FILE.to_owned(), mir::hash_file(digest))
+            } else {
+                (name, text.to_owned())
+            });
+        }
+        // The hashes of the sources come last, so that none stand beside older files if this stops before.
+        beside.push((repo::SOURCES_FILE.to_owned(), before.sources.clone()));
+        for (name, text) in beside {
+            let path = self.repo.root.join(&folder).join("mir").join(&name);
+            if fs::read(&path).ok().as_deref() == Some(text.as_bytes()) {
+                continue;
+            }
+            let shown = format!("{folder}/mir/{name}");
+            if answers == Answers::Check {
+                outcome.differs.push(shown);
+            } else {
                 repo::write(&path, text.as_bytes())?;
-                outcome.wrote.push(format!("{folder}/mir/{name}"));
+                outcome.wrote.push(shown);
             }
         }
         Ok(())
     }
 }
 
-/// The folder that all checkouts share.
-fn cache() -> Result<PathBuf> {
+/// The folder of this user's caches, which all checkouts share.
+fn caches() -> Result<PathBuf> {
     let set = std::env::var_os("XDG_CACHE_HOME")
         .filter(|it| !it.is_empty())
         .map(PathBuf::from);
-    let home = || Some(PathBuf::from(std::env::var_os("HOME")?).join(".cache"));
-    Ok(set
-        .or_else(home)
-        .context("neither HOME nor XDG_CACHE_HOME is set")?
-        .join("snek"))
+    let home = || Some(std::env::home_dir()?.join(".cache"));
+    set.or_else(home)
+        .context("neither HOME nor XDG_CACHE_HOME is set")
+}
+
+/// The folders of the programs that these words name, or of all.
+fn programs(manifest: &Manifest, words: &[String]) -> Result<Vec<String>> {
+    if words.is_empty() {
+        return Ok(manifest.programs().map(|it| it.1.to_owned()).collect());
+    }
+    let folder = |it: &String| {
+        let folder = manifest.folder(it)?;
+        ensure!(
+            manifest.rs(folder).is_some(),
+            "we translate no crate {it}, whose snek.toml has no [rs]"
+        );
+        Ok(folder.to_owned())
+    };
+    words.iter().map(folder).collect()
+}
+
+/// The hashes that Git has of their MIR, by the names that the user has for them.
+fn committed(repo: &Repo, manifest: &Manifest, folders: &[String]) -> Result<Named> {
+    let hash = |folder: &String| {
+        let name = manifest.program_in(folder).context("it is a program")?;
+        let digest = mir::committed(&repo.root.join("rattle").join(folder))?;
+        Ok((name.to_owned(), digest))
+    };
+    folders.iter().map(hash).collect()
+}
+
+fn fetch(words: &[String]) -> Result<()> {
+    let repo = Repo::find()?;
+    let manifest = repo.manifest()?;
+    let folders = programs(&manifest, words)?;
+    let (mut sources, mut stale) = (repo.sources()?, Vec::new());
+    for folder in &folders {
+        let path = repo
+            .root
+            .join("rattle")
+            .join(folder)
+            .join("mir")
+            .join(repo::SOURCES_FILE);
+        let was = fs::read_to_string(&path).unwrap_or_default();
+        if was != sources.of(&manifest, folder)? {
+            stale.extend(manifest.program_in(folder));
+        }
+    }
+    let stale = stale.join(" ");
+    ensure!(
+        stale.is_empty(),
+        "the MIR that Git has of {stale} is of other sources than these. On x86-64 Linux, `just mir {stale}` proves them, and `just upload {stale}` uploads it"
+    );
+    let releases = Releases::of(&manifest.root().repository);
+    let mirs = Mirs::new(&caches()?.join("snek"));
+    let fetched = releases.fetch(&committed(&repo, &manifest, &folders)?, &mirs)?;
+    if fetched.is_empty() {
+        println!("this host has the MIR of all {}", folders.len());
+    } else {
+        println!(
+            "fetched the MIR of {}, which proves nothing here",
+            fetched.join(" ")
+        );
+    }
+    Ok(())
+}
+
+fn upload(words: &[String], is_check: bool) -> Result<ExitCode> {
+    if is_check {
+        let repo = Repo::find()?;
+        let manifest = repo.manifest()?;
+        let releases = Releases::of(&manifest.root().repository);
+        let folders = programs(&manifest, words)?;
+        releases.check(&committed(&repo, &manifest, &folders)?)?;
+        println!("the releases have the MIR of all {}", folders.len());
+        return Ok(ExitCode::SUCCESS);
+    }
+    let host = Host::open()?;
+    let folders = programs(&host.manifest, words)?;
+    let chains = folders.iter().map(|it| host.chain(it));
+    let chains = chains.collect::<Result<Vec<_>>>()?;
+    let mode = Mode::Prove { executable: false };
+    let ran = host.run(&chains, &mode, Policy::Reuse, Answers::Check)?;
+    if !ran.0.ok {
+        return finish(ran, false, false);
+    }
+    let releases = Releases::of(&host.manifest.root().repository);
+    let named = committed(&host.repo, &host.manifest, &folders)?;
+    let uploaded = releases.upload(&named, &host.mirs)?;
+    if uploaded.is_empty() {
+        println!("the releases have the MIR of all {}", folders.len());
+    } else {
+        println!("uploaded the MIR of {}", uploaded.join(" "));
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn hash(path: &Path) -> Result<snek::Digest> {
     let mut file =
         fs::File::open(path).with_context(|| format!("can't read {}", path.display()))?;
     let mut hashing = Hashing::new(std::io::sink());
-    store::copy(&mut file.by_ref(), &mut hashing)?;
+    store::copy(&mut file, &mut hashing)?;
     Ok(hashing.digest())
 }
 
@@ -640,14 +812,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
                         line.standing.is_good() && folder == Some(Path::new(&line.folder))
                     })
                 };
-                host.all().into_iter().filter(|it| !proven(it)).collect()
+                host.all()?.into_iter().filter(|it| !proven(it)).collect()
             } else {
-                let mut chains = host.chains(&chosen.crates)?;
-                chains.iter_mut().for_each(|it| it.program = None);
-                chains
+                host.chains(&chosen.crates)?
             };
             finish(
-                host.run(&chains, &Mode::Trial { only }, Policy::Reuse)?,
+                host.run(&chains, &Mode::Trial { only }, Policy::Reuse, Answers::Skip)?,
                 chosen.json,
                 raw,
             )
@@ -656,6 +826,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             chosen,
             no_cache,
             write,
+            check,
             executable,
             tests,
             unproved,
@@ -671,25 +842,28 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 (_, true) => Mode::Unproved,
                 _ => Mode::Prove { executable },
             };
-            let words = match chosen.crates.is_empty() {
-                true if mode != (Mode::Prove { executable: false }) => bail!("say which crate"),
-                true => host.manifest.programs().map(str::to_owned).collect(),
-                false => chosen.crates,
+            let answers = match (write, check) {
+                (true, _) => Answers::Write,
+                (_, true) => Answers::Check,
+                _ => Answers::Skip,
             };
-            let mut chains = host.chains(&words)?;
-            for chain in &mut chains {
+            let chains = if chosen.crates.is_empty() {
+                ensure!(mode == Mode::Prove { executable: false }, "say which crate");
+                host.all()?
+            } else {
+                let chains = host.chains(&chosen.crates)?;
                 ensure!(
-                    !write || chain.program.is_some(),
-                    "--write needs the names of programs in rattle/crates.sh, and one of these isn't"
+                    answers == Answers::Skip || chains.iter().all(|it| it.program.is_some()),
+                    "--write and --check need programs that we translate, and one of these has no [rs] in its snek.toml"
                 );
-                chain.program.take_if(|_| !write);
-            }
+                chains
+            };
             let policy = if no_cache {
                 Policy::Afresh
             } else {
                 Policy::Reuse
             };
-            finish(host.run(&chains, &mode, policy)?, chosen.json, raw)
+            finish(host.run(&chains, &mode, policy, answers)?, chosen.json, raw)
         }
         Task::Status { chosen, target } => {
             let host = Host::open()?;
@@ -705,10 +879,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Task::Explain { chosen, target } => {
             let repo = Repo::find()?;
             let manifest = repo.manifest()?;
-            let folders = manifest
-                .crates()
-                .into_iter()
-                .map(|it| format!("rattle/{}", it.0));
+            let folders = manifest.crates().map(|it| format!("rattle/{it}"));
             let folders: BTreeMap<_, _> = folders.map(|it| (name_of(&it).to_owned(), it)).collect();
             let mut asked = Vec::new();
             for word in &chosen.crates {
@@ -720,13 +891,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                         .context("only crates of this checkout have records")?;
                     folder.display().to_string()
                 } else {
-                    format!(
-                        "rattle/{}",
-                        manifest
-                            .chain(word)?
-                            .last()
-                            .context("a crate has a folder")?
-                    )
+                    format!("rattle/{}", manifest.folder(word)?)
                 });
             }
             let is_all = asked.is_empty();
@@ -765,6 +930,40 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
+        Task::Fetch { crates } => fetch(&crates).map(|()| ExitCode::SUCCESS),
+        Task::Upload { crates, check } => upload(&crates, check),
+        Task::Mir { program } => {
+            let repo = Repo::find()?;
+            let manifest = repo.manifest()?;
+            let digest =
+                mir::committed(&repo.root.join("rattle").join(manifest.folder(&program)?))?;
+            let bytes = Mirs::new(&caches()?.join("snek")).read(digest);
+            let bytes = bytes.with_context(|| {
+                format!("this host lacks the MIR of {program}, which `just fetch {program}` gets")
+            })?;
+            std::io::stdout().write_all(&bytes)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Task::List { program } => {
+            let manifest = Repo::find()?.manifest()?;
+            let lines: Vec<_> = match program {
+                Some(it) => manifest
+                    .chain(manifest.folder(&it)?)
+                    .context("it is a crate")?,
+                None => manifest.programs().map(|it| it.0.to_owned()).collect(),
+            };
+            println!("{}", lines.join("\n"));
+            Ok(ExitCode::SUCCESS)
+        }
+        Task::Pins { name } => {
+            let manifest = Repo::find()?.manifest()?;
+            match name {
+                Some(it) => println!("{}", manifest.root().pin(&it)?),
+                None => print!("{}", Repo::pins(manifest.root(), &caches()?)?.shell),
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Task::Rs { task } => rs::run(task).map(|()| ExitCode::SUCCESS),
     }
 }
 

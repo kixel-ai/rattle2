@@ -9,9 +9,8 @@ use sha2::{Digest as _, Sha256};
 use snek::Digest;
 use snek::session::{Found, Outputs};
 use std::collections::HashMap;
-use std::fs::{self, File, Permissions};
+use std::fs::{self, File};
 use std::io::{self, BufReader, Read, Write};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use tempfile::NamedTempFile;
@@ -134,7 +133,7 @@ impl Store {
         let mut is_there = slot.lock().unwrap_or_else(PoisonError::into_inner);
         if !*is_there {
             // A sandbox may run it, and none can write to it.
-            fs::set_permissions(file.path(), Permissions::from_mode(0o555))?;
+            set_mode(file.path(), 0o555)?;
             file.persist(self.scratch.path().join(digest.to_string()))?;
             *is_there = true;
         }
@@ -262,6 +261,15 @@ fn unsealed(bytes: &[u8]) -> Result<&str> {
         "its entry has other bytes than it had"
     );
     Ok(text)
+}
+
+/// Sets who may write to a file and run it. Windows has no such thing, and proves nothing.
+pub fn set_mode(path: &Path, mode: u32) -> io::Result<()> {
+    #[cfg(unix)]
+    fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(mode))?;
+    #[cfg(not(unix))]
+    let _ = (path, mode);
+    Ok(())
 }
 
 /// `io::copy` with room for more bytes at once.

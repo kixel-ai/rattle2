@@ -1,0 +1,152 @@
+use super::*;
+use std::fs::Permissions;
+use std::os::unix::fs::PermissionsExt;
+use tempfile::TempDir;
+
+/// GitHub's command line, with a folder for each release.
+const GH: &str = include_str!("gh.sh");
+
+struct GitHub {
+    folder: TempDir,
+    gh: PathBuf,
+}
+
+impl GitHub {
+    fn new() -> Self {
+        let folder = TempDir::new().unwrap();
+        let gh = folder.path().join("gh");
+        fs::write(&gh, GH).unwrap();
+        fs::set_permissions(&gh, Permissions::from_mode(0o755)).unwrap();
+        fs::write(folder.path().join("state"), "uploaded").unwrap();
+        GitHub { folder, gh }
+    }
+
+    fn releases(&self) -> Releases<'_> {
+        Releases {
+            repository: "o/r",
+            gh: &self.gh,
+        }
+    }
+
+    fn asset(&self, digest: Digest) -> PathBuf {
+        let release = self.folder.path().join(release_of(digest));
+        release.join(asset_of(digest))
+    }
+
+    fn calls(&self) -> usize {
+        let log = fs::read_to_string(self.folder.path().join("log"));
+        log.unwrap_or_default().lines().count()
+    }
+}
+
+/// The caches of two hosts, the first with the MIR of these programs.
+fn hosts(programs: &[&str]) -> ([Mirs; 2], Named, TempDir) {
+    let folder = TempDir::new().unwrap();
+    let [first, second] = ["a", "b"].map(|it| Mirs::new(&folder.path().join(it)));
+    let named = programs.iter().map(|it| {
+        let mir = format!("the MIR of {it}");
+        ((*it).to_owned(), first.add(mir.as_bytes()).unwrap())
+    });
+    let named = named.collect();
+    ([first, second], named, folder)
+}
+
+#[test]
+fn another_host_gets_what_one_uploads() {
+    let (github, ([first, second], named, _folder)) = (GitHub::new(), hosts(&["p", "q", "r"]));
+    let releases = github.releases();
+    let refused = releases.fetch(&named, &second).unwrap_err().to_string();
+    assert!(
+        refused.contains("no release of o/r has the MIR of p q r"),
+        "{refused}"
+    );
+    assert!(refused.contains("`just upload p q r`"), "{refused}");
+    let refused = releases.check(&named).unwrap_err().to_string();
+    assert!(refused.contains("the MIR of p q r"), "{refused}");
+
+    assert_eq!(releases.upload(&named, &first).unwrap(), ["p", "q", "r"]);
+    releases.check(&named).unwrap();
+    assert_eq!(releases.fetch(&named, &second).unwrap(), ["p", "q", "r"]);
+    assert_eq!(second.read(named["q"]).unwrap(), b"the MIR of q");
+    let before = github.calls();
+    assert!(releases.fetch(&named, &second).unwrap().is_empty());
+    assert_eq!(
+        github.calls(),
+        before,
+        "a host that has all needs no network"
+    );
+}
+
+#[test]
+fn an_upload_replaces_nothing() {
+    let (github, ([first, _], named, _folder)) = (GitHub::new(), hosts(&["p"]));
+    let releases = github.releases();
+    releases.upload(&named, &first).unwrap();
+    fs::write(github.asset(named["p"]), "another's").unwrap();
+    assert!(releases.upload(&named, &first).unwrap().is_empty());
+    assert_eq!(fs::read(github.asset(named["p"])).unwrap(), b"another's");
+}
+
+#[test]
+fn a_changed_byte_is_refused() {
+    let (github, ([first, second], named, _folder)) = (GitHub::new(), hosts(&["p"]));
+    let releases = github.releases();
+    releases.upload(&named, &first).unwrap();
+    let asset = github.asset(named["p"]);
+    let whole = fs::read(&asset).unwrap();
+    for index in 0..whole.len() {
+        let mut bytes = whole.clone();
+        bytes[index] ^= 1;
+        fs::write(&asset, bytes).unwrap();
+        // Some bits of zstd's header mean nothing, and then the MIR is the right one.
+        match releases.fetch(&named, &second) {
+            Ok(_) => assert_eq!(second.read(named["p"]).unwrap(), b"the MIR of p"),
+            Err(error) => assert!(format!("{error:#}").contains("is damaged"), "{error:#}"),
+        }
+        let _ = fs::remove_file(second.path(named["p"]));
+    }
+    // A bundle of something else, under the right name.
+    fs::write(&asset, zstd::encode_all(&b"the MIR of q"[..], 1).unwrap()).unwrap();
+    let refused = format!("{:#}", releases.fetch(&named, &second).unwrap_err());
+    assert!(
+        refused.contains("is damaged: it has other bytes than its name says"),
+        "{refused}"
+    );
+    assert!(second.read(named["p"]).is_none());
+}
+
+#[test]
+fn an_upload_that_was_cut_off_counts_as_none() {
+    let (github, ([first, _], named, _folder)) = (GitHub::new(), hosts(&["p"]));
+    fs::write(github.folder.path().join("state"), "starter").unwrap();
+    let releases = github.releases();
+    let refused = format!("{:#}", releases.upload(&named, &first).unwrap_err());
+    assert!(
+        refused.contains("isn't whole in the release mir-"),
+        "{refused}"
+    );
+    assert!(releases.check(&named).is_err());
+}
+
+#[test]
+fn a_damaged_file_here_is_as_good_as_none() {
+    let ([first, _], named, _folder) = hosts(&["p"]);
+    fs::write(first.path(named["p"]), "the MIR of q").unwrap();
+    assert!(first.read(named["p"]).is_none());
+    first.add(b"the MIR of p").unwrap();
+    assert!(first.read(named["p"]).is_some());
+}
+
+#[test]
+fn a_hash_that_was_cut_off_is_refused() {
+    let folder = TempDir::new().unwrap();
+    fs::create_dir(folder.path().join("mir")).unwrap();
+    let path = folder.path().join("mir").join(HASH_FILE);
+    let digest = Digest::of(b"");
+    fs::write(&path, hash_file(digest)).unwrap();
+    assert_eq!(committed(folder.path()).unwrap(), digest);
+    for text in ["", "e3b0  program.mir\n", &digest.to_string()] {
+        fs::write(&path, text).unwrap();
+        assert!(committed(folder.path()).is_err(), "{text}");
+    }
+}

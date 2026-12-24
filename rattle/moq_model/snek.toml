@@ -1,0 +1,58 @@
+deps = ["rangemap", "kio", "moq_coding", "moq_data", "moq_record", "moq_pace"]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# What safe Rust can call.
+exports = [
+  "moq_model::bound",
+  "moq_model::strip",
+  "moq_model::impl-Inflated::new",
+  "moq_model::impl-Inflated::written",
+  "moq_model::impl-Inflated::spare",
+  "moq_model::impl-Inflated::advance",
+  "moq_model::impl-Inflated::finish",
+  "moq_model::impl-Segments::next",
+  "moq_model::impl-PeerMap::new",
+  "moq_model::impl-PeerMap::len",
+  "moq_model::impl-PeerMap::insert",
+  "moq_model::impl-PeerMap::get",
+  "moq_model::impl-PeerMap::remove",
+  "moq_model::impl-PeerMap::pop",
+  "moq_model::hashed",
+  "moq_model::sorted",
+  "moq_model::delivered",
+  "moq_model::skips",
+  "moq_model::record",
+  "moq_model::expiry",
+  "moq_model::pace",
+  "moq_model::waking",
+  "moq_model::hashed_cases",
+  "moq_model::sorted_cases",
+  "moq_model::delivered_cases",
+  "moq_model::skips_cases",
+  "moq_model::record_cases",
+  "moq_model::expiry_cases",
+  "moq_model::pace_cases",
+  "moq_model::waking_cases",
+  "moq_model::flate_cases",
+  "moq_model::peer_cases",
+  "moq_model::impl-Trace::bytes",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = [
+  "moq_model::hashed_cases",
+  "moq_model::sorted_cases",
+  "moq_model::delivered_cases",
+  "moq_model::skips_cases",
+  "moq_model::record_cases",
+  "moq_model::expiry_cases",
+  "moq_model::pace_cases",
+  "moq_model::waking_cases",
+  "moq_model::flate_cases",
+  "moq_model::peer_cases",
+]
+
+# The packages by hand around it, and where they are tested.
+[rs.wrappers]
+rattle-model = ["host", "asan", "miri", "wasm32", "armv7"]

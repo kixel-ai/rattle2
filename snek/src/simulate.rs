@@ -42,6 +42,7 @@ pub fn library(name: &str) -> Crate {
     Crate {
         folder: format!("rattle/{name}"),
         files: files.into(),
+        below: Vec::new(),
     }
 }
 
@@ -56,12 +57,7 @@ pub fn tools() -> Tools {
     let named = |list: &[&str]| list.iter().map(|it| ((*it).to_owned(), file(it))).collect();
     Tools {
         harness: named(&["src/main.rt", "src/protocol.rt", "run_tests.sh"]),
-        printing: named(&[
-            "/ours/print.sh",
-            "/ours/pin.sh",
-            "/ours/steps.py",
-            "/ours/mirtext/main.rs",
-        ]),
+        printing: named(&["/ours/print.sh", "/ours/steps.py", "/ours/mirtext/main.rs"]),
     }
 }
 
@@ -85,9 +81,24 @@ pub fn printing() -> Printing {
     }
 }
 
+/// The same crates, each of which can use all before it.
+pub fn stacked(crates: &[Crate]) -> Vec<Crate> {
+    let mut below = Vec::new();
+    let each = crates.iter().map(|it| {
+        let own = Crate {
+            below: below.clone(),
+            ..it.clone()
+        };
+        below.push(it.name().to_owned());
+        own
+    });
+    each.collect()
+}
+
 pub fn plan(crates: &[Crate], mode: &Mode) -> Plan {
     let mut plan = Plan::new();
-    plan.add(crates, mode, &logic(), &tools(), None).unwrap();
+    let crates = stacked(crates);
+    plan.add(&crates, mode, &logic(), &tools(), None).unwrap();
     plan
 }
 

@@ -62,10 +62,11 @@ def data(text):
 
 def answers():
     """The interpreter's answers, which depend on nothing but these files."""
-    files = [REPO / "rattle" / it for it in ("pin.sh", "steps.py", "corpus/answers.py", "corpus/join/src/main.rt")]
+    files = [REPO / "rattle" / it for it in ("steps.py", "corpus/answers.py", "corpus/join/src/main.rt")]
     files += [THIRD_PARTY] if IS_THIRD_PARTY else []
     files += sorted((REPO / "rattle/mirtext").glob("**/*.rt"))
     key = hashlib.sha256(f"{RANDOM} {PACKAGES}".encode())
+    key.update(subprocess.run([REPO / "rattle/snek.sh", "pins"], check=True, stdout=subprocess.PIPE).stdout)
     for file in files:
         key.update(file.read_bytes())
     path = WORK / f"answers-{key.hexdigest()[:16]}.jsonl"
@@ -106,14 +107,14 @@ def expected(record):
     return None, "the interpreter: " + "; ".join(it["ended"].split("\n")[0] for it in record["answers"])
 
 
-def run(records, mir2rs):
+def run(records, snek):
     """How each program ended, by name."""
     # The sandbox has the Nix store, and so the dev shell's compiler, but nothing else of ours.
     tools = [Path(shutil.which(it)).resolve() for it in ("rustc", "cc")]
     if any(not it.is_relative_to("/nix/store") for it in tools):
         sys.exit("error: rustc and cc have to be the dev shell's: nix develop --command just ...")
     path = ":".join([*(str(it.parent) for it in tools), "/usr/bin"])
-    folders = ["--read-proofs", "--ro-bind", mir2rs, "/mir2rs/mir2rs", "--ro-bind", REPO / "mir2rs/src", "/mir2rs/src"]
+    folders = ["--read-proofs", "--ro-bind", snek, "/mir2rs/snek", "--ro-bind", REPO / "mir2rs/src", "/mir2rs/src"]
     command = [*SANDBOX, *folders, "/usr/bin/env", f"PATH={path}", "/usr/bin/python3", "-I", "/ours/corpus/run.py", str(JOBS)]
     process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     with ThreadPoolExecutor(1) as pool:
@@ -161,9 +162,9 @@ def main():
     records = [it for it in answers() if not NAMES or any(name in it["name"] for name in NAMES)]
     if not records:
         sys.exit("error: no program has that name")
-    subprocess.run(["cargo", "build", "-q", "--release", "-p", "mir2rs"], cwd=REPO, check=True)
-    mir2rs = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "target")) / "release/mir2rs"
-    ended = run([it for it in records if "mir" in it], mir2rs)
+    subprocess.run(["cargo", "build", "-q", "--release", "-p", "snek"], cwd=REPO, check=True)
+    snek = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "target")) / "release/snek"
+    ended = run([it for it in records if "mir" in it], snek)
     report = []
     for it in records:
         if "skipped" in it:

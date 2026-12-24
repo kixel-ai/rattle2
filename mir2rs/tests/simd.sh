@@ -6,6 +6,8 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
+packages=$(rattle/snek.sh rs packages simd)
+mapfile -t crates <<<"$packages"
 # QEMU takes a minute longer without optimizations. The debug checks stay.
 export CARGO_PROFILE_TEST_OPT_LEVEL=2 CARGO_PROFILE_DEV_OPT_LEVEL=2
 export CARGO_TARGET_WASM32_WASIP1_RUNNER=wasmtime
@@ -31,7 +33,7 @@ tests() {
 		;;
 	esac
 	RUSTFLAGS=$flags cargo test -p mir2rs --lib "${target[@]}" -- simd
-	RUSTFLAGS=$flags cargo test -p boundary -p h264_transform -p wire_simd --tests "${target[@]}"
+	RUSTFLAGS=$flags cargo test "${crates[@]/#/-p}" --tests "${target[@]}"
 }
 
 sets=("$@")

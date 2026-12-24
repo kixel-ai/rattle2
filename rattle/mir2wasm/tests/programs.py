@@ -1,6 +1,7 @@
 """The programs that `mir2wasm` compiles, and what each answers on a line of its cases."""
 
 import struct
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -15,7 +16,7 @@ MASK = (1 << 64) - 1
 @dataclass(frozen=True)
 class Program:
     name: str
-    # Whose folder in rattle/ has the MIR and the cases.
+    # Whose folder in rattle/ has the cases, and whose MIR `snek` has.
     exports: list[str]
     # By the name of the file with the interpreter's answers.
     answers: dict[str, Callable]
@@ -30,7 +31,7 @@ class Program:
         return MODULES / f"{self.name}.wasm"
 
     def mir(self):
-        return (self.folder / "program.mir").read_bytes()
+        return subprocess.run([RATTLE / "snek.sh", "mir", self.name], check=True, stdout=subprocess.PIPE).stdout
 
     def cases(self):
         return [bytes.fromhex(it) for it in (self.folder / "cases.txt").read_text().splitlines()]

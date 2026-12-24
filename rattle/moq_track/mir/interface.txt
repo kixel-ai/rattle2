@@ -576,6 +576,6 @@ public_fn moq_track::script::cache_cases {
     parameter "&[u8]"
     result "u64"
 }
-crate slab
 crate rangemap
+crate slab
 crate track_parts

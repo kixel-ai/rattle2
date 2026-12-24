@@ -186,7 +186,7 @@ fn a_status_without_a_run_here_is_what_the_cache_shows() {
 #[test]
 fn answers_need_the_proof() {
     let mut plan = Plan::new();
-    let crates = [library("a"), program("c")];
+    let crates = crate::simulate::stacked(&[library("a"), program("c")]);
     let (logic, tools) = (crate::simulate::logic(), crate::simulate::tools());
     plan.add(&crates, &PROVE, &logic, &tools, Some(&printing()))
         .unwrap();

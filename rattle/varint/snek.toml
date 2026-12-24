@@ -1,0 +1,16 @@
+deps = ["moq_coding"]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# Nothing ships it: `rattle/mir2wasm` is compared with it.
+targets = ["host", "wasm32"]
+# What safe Rust can call.
+exports = ["varint::value", "varint::rest", "varint::size", "varint::written"]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = [
+  "varint::value",
+  "varint::rest",
+  "varint::size",
+  "varint::written",
+]

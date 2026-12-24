@@ -1,49 +1,54 @@
-//! Writes a whole crate's Rust from its `mir2rs.toml`.
+//! Writes a whole crate's Rust from the `[rs]` of its `snek.toml`.
 
 use crate::emit::{self, Goal, Request};
 use crate::{LINTS, RUNTIME, interface, parse, types::Types};
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 type Result<T> = std::result::Result<T, String>;
 
-/// `mir2rs.toml`. `snek` reads it too.
+/// A crate's `snek.toml`. `snek` has the rest of it, and refuses a key that it doesn't know.
 #[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+struct Manifest {
+    rs: Option<Config>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 struct Config {
-    /// A folder with `program.mir` and `interface.txt`.
-    mir: PathBuf,
+    /// The name of its package, if that isn't its folder's.
+    package: Option<String>,
     /// The functions that safe Rust can call.
     exports: Vec<String>,
-    /// The functions that Rattle's interpreter runs for the tests.
-    #[serde(default, rename = "interpreted")]
-    _interpreted: Vec<String>,
-    /// The functions in `shown.mir`.
-    #[serde(default, rename = "shown")]
-    _shown: Vec<String>,
     /// The Rust module that takes the place of a Rattle crate.
     #[serde(default)]
     stand_ins: BTreeMap<String, String>,
 }
 
-/// Has `build.rs` write the crate of the `mir2rs.toml` beside it to `OUT_DIR`, whose `lib.rs` the crate includes.
+/// Has the build script of a package in `generated/` write the crate of that name to `OUT_DIR`, whose `lib.rs` the package
+/// includes.
 pub fn build() -> ExitCode {
     let variable = |name: &str| std::env::var_os(name).ok_or(format!("Cargo sets no {name}"));
     let run = || {
-        let config = Path::new(&variable("CARGO_MANIFEST_DIR")?).join("mir2rs.toml");
+        let package = variable("CARGO_PKG_NAME")?;
+        let package = package.to_str().ok_or("the package's name isn't UTF-8")?;
+        let rattle = Path::new(&variable("CARGO_MANIFEST_DIR")?).join("../../rattle");
+        let folder = find(&rattle, package)?;
         // Cargo itself runs a build script again when the translator changes.
-        println!("cargo::rerun-if-changed={}", config.display());
-        for input in inputs(&config, &parse_config(&config)?)? {
-            println!("cargo::rerun-if-changed={}", input.display());
+        for input in ["snek.toml", HASH, INTERFACE] {
+            println!("cargo::rerun-if-changed={}", folder.join(input).display());
         }
+        println!("cargo::rerun-if-env-changed=XDG_CACHE_HOME");
+        println!("cargo::rerun-if-changed={}", stored(&folder)?.0.display());
         // The crate's own level, not that of its build script.
         let goal = match variable("OPT_LEVEL")?.to_str() {
             Some("s" | "z") => Goal::Size,
             _ => Goal::Speed,
         };
-        write(&config, Path::new(&variable("OUT_DIR")?), goal)
+        write(&folder, Path::new(&variable("OUT_DIR")?), goal)
     };
     match run() {
         Ok(()) => ExitCode::SUCCESS,
@@ -54,39 +59,117 @@ pub fn build() -> ExitCode {
     }
 }
 
-/// Writes the files of [`generate`] to this folder.
-pub fn write(config: &Path, folder: &Path, goal: Goal) -> Result<()> {
-    let files = generate(config, goal).map_err(|error| format!("{}: {error}", config.display()))?;
-    for (name, text) in files {
-        let path = folder.join(name);
+/// The folder of the crate whose Rust is this package.
+fn find(rattle: &Path, package: &str) -> Result<PathBuf> {
+    let mut found = Vec::new();
+    // The deepest are in a folder of another crate.
+    let mut folders = subfolders(rattle)?;
+    while let Some(folder) = folders.pop() {
+        let config = folder.join("snek.toml");
+        if !config.exists() {
+            continue;
+        }
+        folders.extend(subfolders(&folder)?);
+        if let Some(rs) = parse_config(&config)?.rs {
+            let own = folder.file_name().and_then(|it| it.to_str());
+            if rs.package.as_deref().or(own) == Some(package) {
+                found.push(folder);
+            }
+        }
+    }
+    match <[PathBuf; 1]>::try_from(found) {
+        Ok([it]) => Ok(it),
+        Err(found) => Err(format!(
+            "{} crates in {} have a snek.toml whose [rs] is for the package `{package}`",
+            found.len(),
+            rattle.display()
+        )),
+    }
+}
+
+fn subfolders(folder: &Path) -> Result<Vec<PathBuf>> {
+    let failed = |error| format!("can't read {}: {error}", folder.display());
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(folder).map_err(failed)? {
+        let entry = entry.map_err(failed)?;
+        if entry.file_type().map_err(failed)?.is_dir() {
+            found.push(entry.path());
+        }
+    }
+    Ok(found)
+}
+
+const HASH: &str = "mir/program.sha256";
+const INTERFACE: &str = "mir/interface.txt";
+
+/// Where `snek` keeps the MIR of all checkouts.
+pub fn store() -> Result<PathBuf> {
+    let set = std::env::var_os("XDG_CACHE_HOME").filter(|it| !it.is_empty());
+    let cache = match set {
+        Some(it) => PathBuf::from(it),
+        None => std::env::home_dir()
+            .ok_or("this user has no home folder")?
+            .join(".cache"),
+    };
+    Ok(cache.join("snek/mir"))
+}
+
+/// Where the MIR of the crate in this folder is on this host if it is there, and its hash.
+fn stored(folder: &Path) -> Result<(PathBuf, String)> {
+    let path = folder.join(HASH);
+    let text = read(&path)?;
+    let hash = text
+        .split(' ')
+        .next()
+        .filter(|it| it.len() == 64 && it.bytes().all(|it| it.is_ascii_hexdigit()));
+    let hash = hash.ok_or(format!("{} has no hash", path.display()))?;
+    Ok((store()?.join(format!("{hash}.mir")), hash.to_string()))
+}
+
+/// The MIR of the crate in this folder, which has the hash that the folder says.
+pub fn mir(folder: &Path) -> Result<String> {
+    let (path, hash) = stored(folder)?;
+    let help = "`just fetch` gets it, or on x86-64 Linux `just mir` proves it";
+    let bytes =
+        std::fs::read(&path).map_err(|_| format!("this host lacks the MIR {hash}; {help}"))?;
+    let found: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|it| format!("{it:02x}"))
+        .collect();
+    if found != hash {
+        return Err(format!("{} is damaged; {help}", path.display()));
+    }
+    String::from_utf8(bytes).map_err(|_| format!("{} isn't UTF-8", path.display()))
+}
+
+/// Writes the files of [`generate`] for the crate in this folder, whose MIR [`mir`] has.
+pub fn write(folder: &Path, out: &Path, goal: Goal) -> Result<()> {
+    let files = mir(folder).and_then(|it| generate(folder, &it, goal));
+    for (name, text) in files.map_err(|error| format!("{}: {error}", folder.display()))? {
+        let path = out.join(name);
         std::fs::write(&path, text)
             .map_err(|error| format!("can't write {}: {error}", path.display()))?;
     }
     Ok(())
 }
 
-fn parse_config(config: &Path) -> Result<Config> {
+fn parse_config(config: &Path) -> Result<Manifest> {
     toml::from_str(&read(config)?).map_err(|error| format!("{}: {error}", config.display()))
 }
 
-/// The MIR and the interface.
-fn inputs(config: &Path, own: &Config) -> Result<[PathBuf; 2]> {
-    let folder = config.parent().ok_or("the config has no folder")?;
-    Ok(["program.mir", "interface.txt"].map(|it| folder.join(&own.mir).join(it)))
-}
-
-/// The names and the text of the files that the crate of this `mir2rs.toml` has.
-pub fn generate(config: &Path, goal: Goal) -> Result<[(&'static str, String); 5]> {
-    let own = parse_config(config)?;
-    let [mir, interface_text] = inputs(config, &own)?.map(|it| read(&it));
-    let (mir, interface_text) = (mir?, interface_text?);
+/// The names and the text of the files that the Rust of this folder's crate has, if this is its MIR.
+pub fn generate(folder: &Path, mir: &str, goal: Goal) -> Result<[(&'static str, String); 5]> {
+    let own = parse_config(&folder.join("snek.toml"))?
+        .rs
+        .ok_or("its snek.toml has no [rs]")?;
+    let interface_text = read(&folder.join(INTERFACE))?;
 
     let first = own.exports.first().ok_or("the config has no exports")?;
     let (name, _) = first
         .split_once("::")
         .ok_or("an export has to be a path that starts at its crate")?;
     let interface = interface::parse(name, &interface_text)?;
-    let program = parse::parse(&mir)?;
+    let program = parse::parse(mir)?;
     let output = emit::emit(
         &mut Types::new(&program),
         &Request {

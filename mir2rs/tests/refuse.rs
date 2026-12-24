@@ -188,13 +188,10 @@ fn export_all(
     let write = |name: &str, text: &str| {
         std::fs::write(folder.path().join(name), text).expect("a file");
     };
-    write(
-        "mir2rs.toml",
-        &format!("mir = \".\"\nexports = [\"c::f\"]\n{extra}"),
-    );
-    write("program.mir", mir);
-    write("interface.txt", interface);
-    mir2rs::generate(&folder.path().join("mir2rs.toml"), mir2rs::Goal::Speed)
+    std::fs::create_dir(folder.path().join("mir")).expect("a folder");
+    write("snek.toml", &format!("[rs]\nexports = [\"c::f\"]\n{extra}"));
+    write("mir/interface.txt", interface);
+    mir2rs::generate(folder.path(), mir, mir2rs::Goal::Speed)
 }
 
 const IDENTITY: &str = "fn c::f(_0: u32) -> u32 { return _0 }";
@@ -1185,7 +1182,7 @@ fn other_crates() {
         fn d::g(_0: u32) -> u32 { return _0 }";
     let plain = function("parameter \"u32\"\nresult \"u32\"");
     cannot_export(&plain, mir, "the crate d, which has no interface here");
-    assert!(export(&plain, mir, "[stand-ins]\nd = \"real::d\"").is_ok());
+    assert!(export(&plain, mir, "[rs.stand-ins]\nd = \"real::d\"").is_ok());
     // One that was proven with it says so, and for which targets.
     assert!(export(&format!("{plain}crate d\n"), mir, "").is_ok());
 
@@ -1207,7 +1204,7 @@ fn other_crates() {
              type d::Error {{ variant() variant(u8) }} type c::T {{ variant(u32) }} {VEC}"
         );
         let interface = format!("{plain}public_type c::T {{\nderive \"Copy\"\n}}\n");
-        export_all(&interface, &mir, "[stand-ins]\nd = \"real::d\"")
+        export_all(&interface, &mir, "[rs.stand-ins]\nd = \"real::d\"")
     };
     let files = with("t5", "t11").expect("a buffer and a status");
     let (_, mir) = files

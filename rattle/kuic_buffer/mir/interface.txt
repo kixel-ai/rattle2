@@ -297,6 +297,6 @@ public_fn "kuic_buffer::send_buffer::impl-SendBuffer::allocated" {
     receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
     result "u64"
 }
+crate slab
 crate rangemap
 crate kuic_base
-crate slab

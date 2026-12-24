@@ -28,6 +28,8 @@ pub struct Crate {
     pub folder: String,
     /// All files that Rattle may see, by their paths in the folder.
     pub files: BTreeMap<String, Digest>,
+    /// The names of the crates that it can use, and of all that those use.
+    pub below: Vec<String>,
 }
 
 impl Crate {
@@ -248,6 +250,8 @@ pub enum Error {
     NotAProgram(String),
     /// This one is no library, and the mode needs one.
     NotALibrary(String),
+    /// This one uses a crate that doesn't come before it.
+    NotBelow(String, String),
 }
 
 impl fmt::Display for Error {
@@ -260,6 +264,9 @@ impl fmt::Display for Error {
             }
             Error::NotAProgram(it) => write!(f, "{it} is not a program"),
             Error::NotALibrary(it) => write!(f, "{it} is a program, and its tests need a library"),
+            Error::NotBelow(it, dep) => {
+                write!(f, "{it} uses `{dep}`, which doesn't come before it")
+            }
         }
     }
 }
@@ -319,6 +326,7 @@ enum Role {
 }
 
 /// A crate, with the steps that others need of it.
+#[derive(Clone)]
 struct Planned {
     name: String,
     /// What its files in the sandbox are called.
@@ -331,7 +339,27 @@ struct Planned {
     typing: Option<StepId>,
 }
 
+/// Those of the crates so far that this one can use.
+fn below(it: &Crate, planned: &[Planned]) -> Vec<Planned> {
+    let used = planned
+        .iter()
+        .filter(|other| it.below.contains(&other.name));
+    used.cloned().collect()
+}
+
 impl Planned {
+    /// The steps that prove it, and nothing below it.
+    fn proof(&self) -> impl Iterator<Item = StepId> {
+        let steps = [
+            self.interface,
+            self.bodies,
+            self.contracts,
+            self.theorem,
+            self.typing,
+        ];
+        steps.into_iter().flatten()
+    }
+
     fn file(&self, extension: &str) -> String {
         format!("/proofs/{}.{extension}", self.stem)
     }
@@ -525,7 +553,7 @@ impl Plan {
         }
     }
 
-    /// Adds what this mode takes for these crates, each of which can use those before it.
+    /// Adds what this mode takes for these crates, each after those that it uses. The last one can use all others.
     pub fn add(
         &mut self,
         crates: &[Crate],
@@ -537,16 +565,31 @@ impl Plan {
         let folders: Vec<_> = crates.iter().map(|it| it.folder.clone()).collect();
         let name = folders.last().map_or("", |it| manifest::name_of(it));
         manifest::check_chain(name, &folders)?;
-        let Some((last, below)) = crates.split_last() else {
+        let Some((last, libraries)) = crates.split_last() else {
             return Ok(());
         };
-        for it in crates {
+        for (index, it) in crates.iter().enumerate() {
             if !it.has("src/lib.rt") && !it.has("src/main.rt") {
                 return Err(Error::NoRoot(it.folder.clone()));
             }
+            let mut before = crates.iter().take(index);
+            if let Some(dep) = it
+                .below
+                .iter()
+                .find(|dep| !before.clone().any(|it| it.name() == **dep))
+            {
+                return Err(Error::NotBelow(it.folder.clone(), dep.clone()));
+            }
+            // What nothing uses would still have to hold, without anyone asking for it.
+            if index.saturating_add(1) == crates.len()
+                && let Some(other) =
+                    before.find(|other| !it.below.iter().any(|dep| dep == other.name()))
+            {
+                return Err(Error::NotBelow(it.folder.clone(), other.name().to_owned()));
+            }
         }
         // A crate with both roots is a library for those after it and for its tests, and a program by itself.
-        if let Some(it) = below.iter().find(|it| !it.has("src/lib.rt")) {
+        if let Some(it) = libraries.iter().find(|it| !it.has("src/lib.rt")) {
             return Err(Error::ProgramBelow(it.folder.clone()));
         }
         match mode {
@@ -564,14 +607,17 @@ impl Plan {
         }
 
         let mut planned: Vec<Planned> = Vec::new();
-        // All that has to pass for the last of them to be proven.
-        let mut proof = Vec::new();
         let is_trial = matches!(mode, Mode::Trial { .. });
-        for it in below {
-            let mut own = self.plan(it, Role::Library, &planned, logic, is_trial);
+        for it in libraries {
+            let used = below(it, &planned);
+            let mut own = self.plan(it, Role::Library, &used, logic, is_trial);
             if !is_trial {
-                self.prove(it, &mut own, &planned, logic, &mut proof);
-                self.aim(&it.folder, Claim::Proven { mir: None }, proof.clone());
+                self.prove(it, &mut own, &used, logic);
+                self.aim(
+                    &it.folder,
+                    Claim::Proven { mir: None },
+                    proof_of(&used, &own),
+                );
             }
             planned.push(own);
         }
@@ -579,20 +625,22 @@ impl Plan {
             Mode::Trial { only } => self.trial(last, &planned, logic, only.as_ref()),
             Mode::Tests => {
                 let mut own = self.plan(last, Role::Tested, &planned, logic, false);
-                self.prove(last, &mut own, &planned, logic, &mut proof);
-                self.test(last, own, planned, logic, tools, proof);
+                self.prove(last, &mut own, &planned, logic);
+                self.test(last, own, planned, logic, tools);
             }
             _ if last.has("src/main.rt") => {
                 let mut own = self.plan(last, Role::Program, &planned, logic, false);
-                self.prove(last, &mut own, &planned, logic, &mut proof);
-                self.verdicts(
-                    crates, last, own, &planned, logic, tools, proof, mode, printing,
-                );
+                self.prove(last, &mut own, &planned, logic);
+                self.verdicts(crates, last, own, &planned, logic, tools, mode, printing);
             }
             _ => {
                 let mut own = self.plan(last, Role::Library, &planned, logic, false);
-                self.prove(last, &mut own, &planned, logic, &mut proof);
-                self.aim(&last.folder, Claim::Proven { mir: None }, proof);
+                self.prove(last, &mut own, &planned, logic);
+                self.aim(
+                    &last.folder,
+                    Claim::Proven { mir: None },
+                    proof_of(&planned, &own),
+                );
             }
         }
         Ok(())
@@ -661,14 +709,7 @@ impl Plan {
     }
 
     /// The steps that prove a crate, and that nothing after it waits for.
-    fn prove(
-        &mut self,
-        it: &Crate,
-        own: &mut Planned,
-        below: &[Planned],
-        logic: &Logic,
-        proof: &mut Vec<StepId>,
-    ) {
+    fn prove(&mut self, it: &Crate, own: &mut Planned, below: &[Planned], logic: &Logic) {
         let root = root_of(it, own.role);
         let theorem = own.file("theorem");
         let mut draft = Draft::proof(Kind::Theorem, "theorem", own, &theorem);
@@ -708,17 +749,6 @@ impl Plan {
             draft.add(vec![theorem.clone()]).reads(own.theorem, theorem);
             own.typing = Some(self.push(draft.done(vec![typing])));
         }
-        proof.extend(
-            [
-                own.interface,
-                own.bodies,
-                own.contracts,
-                own.theorem,
-                own.typing,
-            ]
-            .into_iter()
-            .flatten(),
-        );
     }
 
     /// Links the theorems of a program and of all below it.
@@ -774,10 +804,10 @@ impl Plan {
         below: &[Planned],
         logic: &Logic,
         tools: &Tools,
-        mut proof: Vec<StepId>,
         mode: &Mode,
         printing: Option<&Printing>,
     ) {
+        let mut proof = proof_of(below, &own);
         let path = own.file("mir");
         let mir = self.verdict(&own, below, logic, &path, words(["--mir"]));
         proof.push(mir);
@@ -886,8 +916,8 @@ impl Plan {
         mut below: Vec<Planned>,
         logic: &Logic,
         tools: &Tools,
-        mut proof: Vec<StepId>,
     ) {
+        let mut proof = proof_of(&below, &own);
         let mut draft = Draft::new(Kind::TestList, "test-list", &own, &own.file("test-list"));
         draft.named(&own, &[]);
         source_words(&mut draft, &below);
@@ -904,11 +934,17 @@ impl Plan {
                 .filter(|it| it.0.starts_with("src/"))
                 .map(|(path, digest)| (path.clone(), *digest))
                 .collect(),
+            below: below
+                .iter()
+                .chain([&own])
+                .map(|it| it.name.clone())
+                .collect(),
         };
         let (stem, list) = (own.stem.clone(), own.file("test-list"));
         below.push(own);
         let mut runner = self.plan(&harness, Role::Program, &below, logic, false);
-        self.prove(&harness, &mut runner, &below, logic, &mut proof);
+        self.prove(&harness, &mut runner, &below, logic);
+        proof.extend(runner.proof());
         let executable = format!("/proofs/{}", runner.stem);
         let compiled = self.verdict(&runner, &below, logic, &executable, Vec::new());
 
@@ -1025,7 +1061,6 @@ impl Plan {
             command.push(words.join(","));
         }
         let mut inputs = BTreeMap::new();
-        let mut known = words(["core", "std"]);
         for it in crates {
             let is_last = it.folder == last.folder;
             let root = root_of(
@@ -1036,8 +1071,11 @@ impl Plan {
                     Role::Library
                 },
             );
+            let known = ["core", "std"]
+                .into_iter()
+                .chain(it.below.iter().map(String::as_str));
+            let known: Vec<_> = known.collect();
             command.push(format!("{}={root},{}", it.name(), known.join(",")));
-            known.push(it.name().to_owned());
             inputs.extend(
                 it.below("src")
                     .into_iter()
@@ -1056,6 +1094,11 @@ impl Plan {
         self.export(stem, step, output);
         self.aim(&last.folder, Claim::Unproved, vec![step]);
     }
+}
+
+/// All that has to pass for a crate to be proven.
+fn proof_of(below: &[Planned], own: &Planned) -> Vec<StepId> {
+    below.iter().chain([own]).flat_map(Planned::proof).collect()
 }
 
 fn at(it: &Crate) -> String {

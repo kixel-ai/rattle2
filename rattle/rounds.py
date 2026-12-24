@@ -19,7 +19,7 @@ from mutants import check_all, prove  # noqa: E402
 
 NAME = sys.argv[1]
 OURS = RATTLE / NAME
-CRATES = subprocess.run([RATTLE / "crates.sh", NAME], capture_output=True, text=True, check=True).stdout.split()
+CRATES = subprocess.run([RATTLE / "snek.sh", "list", NAME], capture_output=True, text=True, check=True).stdout.split()
 BELOW = [RATTLE / it for it in CRATES[:-1]]
 ROUNDS = runpy.run_path(str(OURS / "bugs.py"))["ROUNDS"]
 

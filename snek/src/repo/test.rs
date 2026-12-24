@@ -93,3 +93,161 @@ fn a_file_replaces_a_link_and_follows_none() {
     place(&link, |_| bail!("no")).unwrap_err();
     assert_eq!(fs::read(&link).unwrap(), b"new");
 }
+
+const ROOT: &str = r#"
+targets = ["host"]
+repository = "o/r"
+upstream = {}
+[rattle]
+commit = "3237c1496bb7566637d2bacf51c67d8c984d4e56"
+compiler = "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0"
+stdlib = { release = "stdlib", sha256 = "ed0eff63bc4401008137d0b09a4d79fef21ee8188d606429ac89f46112bdb6aa" }
+"#;
+
+/// A program and what it uses, in a repository of Git's.
+fn program() -> (TempDir, Repo) {
+    let (folder, repo, _store) = checkout();
+    for (path, text) in [
+        ("snek.toml", ROOT),
+        ("rattle/a/snek.toml", ""),
+        ("rattle/a/inner/snek.toml", "deps = [\"a\"]"),
+        ("rattle/a/inner/src/lib.rt", ""),
+        (
+            "rattle/p/snek.toml",
+            "deps = [\"a\"]\n[rs]\nexports = [\"p::f\"]",
+        ),
+        ("rattle/p/src/main.rt", "fn main() {}"),
+        ("rattle/p/mir/cases.txt", "00"),
+        ("rattle/other/snek.toml", ""),
+        ("rattle/other/src/lib.rt", ""),
+        ("rattle/cases.py", ""),
+        ("rattle/print.sh", ""),
+        ("rattle/steps.py", ""),
+        ("rattle/mirtext/src/main.rt", ""),
+        ("rattle/README.md", ""),
+    ] {
+        let path = repo.root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    output(
+        Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&repo.root),
+    )
+    .unwrap();
+    (folder, repo)
+}
+
+fn sources_of_p(repo: &Repo) -> String {
+    let manifest = repo.manifest().unwrap();
+    repo.sources().unwrap().of(&manifest, "p").unwrap()
+}
+
+#[test]
+fn the_sources_are_all_that_the_mir_comes_from() {
+    let (_folder, repo) = program();
+    let names = |text: &str| -> Vec<String> {
+        let names = text.lines().map(|it| it.split_once("  ").unwrap().1);
+        names.map(str::to_owned).collect()
+    };
+    let before = sources_of_p(&repo);
+    let common = [
+        "rattle/mirtext/src/main.rt",
+        "rattle/p/src/main.rt",
+        "rattle/print.sh",
+        "rattle/steps.py",
+    ];
+    let mut expected = vec![
+        "snek.toml",
+        "rattle/a/proofs/lib/f.antt",
+        "rattle/a/src/lib.rt",
+        "rattle/cases.py",
+    ];
+    expected.extend(common);
+    assert_eq!(names(&before), expected);
+
+    fs::write(repo.root.join("rattle/p/cases.py"), "").unwrap();
+    let own = names(&sources_of_p(&repo));
+    assert!(
+        own.contains(&"rattle/p/cases.py".to_owned())
+            && !own.contains(&"rattle/cases.py".to_owned())
+    );
+    fs::remove_file(repo.root.join("rattle/p/cases.py")).unwrap();
+
+    // What the MIR and the answers depend on, and what they don't.
+    for (file, text, is_same) in [
+        ("rattle/a/proofs/lib/f.antt", "module g", false),
+        (
+            "rattle/p/snek.toml",
+            "deps = [\"a\"]\n[rs]\nexports = [\"p::g\"]",
+            false,
+        ),
+        (
+            "rattle/p/snek.toml",
+            "deps = [\"a\", \"other\"]\n[rs]\nexports = [\"p::f\"]",
+            false,
+        ),
+        (
+            "rattle/p/snek.toml",
+            "deps = [\"a\"]\n[rs]\nexports = [\"p::f\"]\ntargets = [\"host\", \"miri\"]",
+            true,
+        ),
+        ("rattle/other/src/lib.rt", "fn g() {}", true),
+        ("rattle/a/inner/src/lib.rt", "fn g() {}", true),
+        ("snek.toml", &ROOT.replace("3237c149", "4237c149"), false),
+        ("snek.toml", &ROOT.replace("o/r", "o/s"), true),
+    ] {
+        let path = repo.root.join(file);
+        let old = fs::read(&path).unwrap();
+        fs::write(&path, text).unwrap();
+        assert_eq!(sources_of_p(&repo) == before, is_same, "{file}: {text}");
+        fs::write(&path, old).unwrap();
+    }
+}
+
+#[test]
+fn a_crate_without_a_manifest_is_noticed() {
+    let (_folder, repo) = program();
+    fs::create_dir_all(repo.root.join("rattle/new/proofs")).unwrap();
+    let refused = repo.manifest().unwrap_err().to_string();
+    assert_eq!(refused, "rattle/new has proofs and no snek.toml");
+    fs::write(repo.root.join("rattle/new/snek.toml"), "dep = []").unwrap();
+    let refused = repo.manifest().unwrap_err().to_string();
+    assert!(
+        refused.contains("rattle/new/snek.toml") && refused.contains("unknown field `dep`"),
+        "{refused}"
+    );
+}
+
+#[test]
+fn the_shell_gets_the_pins() {
+    let root: Root = toml::from_str(ROOT).unwrap();
+    let pins = Repo::pins(&root, Path::new("/home/it's/$HOME")).unwrap();
+    let script = format!("{}echo \"$RATTLE_CACHE\"; echo \"$STDLIB\"", pins.shell);
+    let said = output(Command::new("bash").args(["-euc", &script])).unwrap();
+    let cache = format!("/home/it's/$HOME/rattle2/{}", root.rattle.commit);
+    assert_eq!(pins.checkout, Path::new(&cache).join("src"));
+    assert_eq!(said, format!("{cache}\n{}\n", pins.stdlib.display()));
+}
+
+/// The commits of the files that we ported are pinned, and so is what `parity/kongest` gets with Cargo.
+#[test]
+fn no_file_has_a_commit_that_isnt_pinned() {
+    let repo = Repo::find().unwrap();
+    let manifest = repo.manifest().unwrap();
+    let upstream = &manifest.root().upstream;
+    for (name, it) in upstream {
+        let text = fs::read_to_string(repo.root.join(format!("rattle/{name}.tsv"))).unwrap();
+        for line in text.lines() {
+            let commit = line.split('\t').next().unwrap();
+            assert!(
+                it.pins.values().any(|it| it == commit),
+                "{name}.tsv: {line}"
+            );
+        }
+    }
+    let kongest = fs::read_to_string(repo.root.join("parity/kongest/Cargo.toml")).unwrap();
+    let commit = manifest.root().pin("moq.kongest").unwrap();
+    assert!(kongest.contains(&format!("rev = \"{commit}\"")));
+}

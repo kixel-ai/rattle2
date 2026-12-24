@@ -1,0 +1,44 @@
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# What safe Rust can call.
+exports = [
+  "wait::export::impl-Notifier::cancel",
+  "wait::export::impl-Notifier::close",
+  "wait::export::impl-Notifier::copy",
+  "wait::export::impl-Notifier::new",
+  "wait::export::impl-Notifier::poll",
+  "wait::export::impl-Notifier::publish",
+  "wait::export::impl-Notifier::register",
+  "wait::export::impl-Notifier::snapshot",
+  "wait::export::impl-Numbers::cancel",
+  "wait::export::impl-Numbers::close",
+  "wait::export::impl-Numbers::copy",
+  "wait::export::impl-Numbers::new",
+  "wait::export::impl-Numbers::poll_pop",
+  "wait::export::impl-Numbers::poll_push",
+  "wait::export::impl-Numbers::register",
+  "wait::export::impl-Numbers::snapshot",
+  "wait::export::impl-Scheduler::copy",
+  "wait::export::impl-Scheduler::finish",
+  "wait::export::impl-Scheduler::new",
+  "wait::export::impl-Scheduler::next",
+  "wait::export::impl-Scheduler::park",
+  "wait::export::impl-Scheduler::snapshot",
+  "wait::export::impl-Scheduler::spawn",
+  "wait::export::impl-Scheduler::wake",
+  "wait::export::impl-Snapshot::words",
+  "wait::state::impl-State::is_closed",
+  "wait::state::impl-State::version",
+  "wait::state::impl-WaitKey::at_least",
+  "wait::state::impl-WaitKey::closed",
+  "wait::state::impl-WaitKey::room_for",
+  "wait::state::impl-WaitKey::version_gt",
+  "wait::cases::wait_cases",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = ["wait::cases::wait_cases"]
+
+# The packages by hand around it, and where they are tested.
+[rs.wrappers]
+rattle-wait = ["host", "asan", "miri", "armv7"]

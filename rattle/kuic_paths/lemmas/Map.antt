@@ -1,0 +1,203 @@
+-- Lists of paths, as some come and go.
+mod Map where
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.kuic_fields.types use id-PathId
+from Rattle.kuic_paths.specs.Map use Each, IsAt, Over, Splits, has, numbers, without
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, drop, eqb, false, inl, inr, length, refl, take, true, ◌+◌, ◌++◌, ◌<◌, ◌||◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from native.List use get_elem?
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev Paths : Type 0
+Paths = List id-PathId
+
+pub same : (a b : ℕ) → (a ≡ b) ⊎ (a ≢ b)
+same a b = grind
+
+pub eq_true : (a b : ℕ) → a ≡ b → eqb a b ≡ true
+eq_true a b is = grind only (is)
+
+pub eq_false : (a b : ℕ) → a ≢ b → eqb a b ≡ false
+eq_false a b is = grind only (is)
+
+pub each_map : {P Q : ℕ → Type 0} (all : List ℕ) → ((n : ℕ) → P n → Q n) → Each P all → Each Q all
+each_map [] gives holds = _
+each_map (it ∷ rest) gives holds = (gives it holds.0, each_map rest gives holds.1)
+
+pub each_join : {P : ℕ → Type 0} (one two : Paths) → Each P (numbers one) → Each P (numbers two) → Each P (numbers (one ++ two))
+each_join [] two first second = second
+each_join (it ∷ rest) two first second = (first.0, each_join rest two first.1 second)
+
+pub over_each : (low : ℕ) (all : Paths) → Over low all → Each (λ n. low < n) (numbers all)
+over_each low [] over = _
+over_each low (it ∷ rest) over = (over.0, each_map (numbers rest) (λ n above. omega (above, over.0)) (over_each it.field-0 rest over.1))
+
+-- A path that is above or below all isn't one of them.
+pub has_none : (id : ℕ) (all : List ℕ) → Each (λ n. id ≢ n) all → has id all ≡ false
+has_none id [] none = refl
+has_none id (it ∷ rest) none = rw (eq_false id it none.0) (has_none id rest none.1)
+
+pub has_join : (id : ℕ) (one two : Paths) → has id (numbers (one ++ two)) ≡ (has id (numbers one) || has id (numbers two))
+has_join id [] two = refl
+has_join id (it ∷ rest) two = elim (same id it.field-0) [
+    inl is ↦ rw (eq_true id it.field-0 is) refl
+    | inr other ↦ rw (eq_false id it.field-0 other) (has_join id rest two)
+  ]
+
+pub has_at : (all : Paths) (id at : ℕ) → IsAt all id at → has id (numbers all) ≡ true
+has_at [] id at (it, is, same) = absurd (grind only (is))
+has_at (first ∷ rest) id zero (it, is, same) =
+    let first_ : first ≡ it = grind only (is) in
+    rw (eq_true id first.field-0 (sym same ∙ ap (λ it. it.field-0) (sym first_))) refl
+has_at (first ∷ rest) id (suc at) (it, is, same_) = elim (same id first.field-0) [
+    inl is ↦ rw (eq_true id first.field-0 is) refl
+    | inr other ↦ rw (eq_false id first.field-0 other) (has_at rest id at (it, is, same_))
+  ]
+
+pub at_inside : (all : Paths) (id at : ℕ) → IsAt all id at → at < length all
+at_inside [] id at (it, is, same) = absurd (grind only (is))
+at_inside (first ∷ rest) id zero it = omega
+at_inside (first ∷ rest) id (suc at) it = omega (at_inside rest id at it)
+
+-- One more of the list.
+pub take_more : (all : Paths) (at : ℕ) (it : id-PathId) → get_elem? all at ≡ Some it → take (suc at) all ≡ take at all ++ [ it ]
+take_more [] at it is = absurd (grind only (is))
+take_more (first ∷ rest) zero it is = ap (λ it. [ it ]) (grind only (is))
+take_more (first ∷ rest) (suc at) it is = ap (λ all. first ∷ all) (take_more rest at it is)
+
+pub take_all : (all : Paths) (at : ℕ) → length all ≤ at → take at all ≡ all
+take_all [] zero over = refl
+take_all [] (suc at) over = refl
+take_all (it ∷ rest) zero over = absurd (omega over)
+take_all (it ∷ rest) (suc at) over = ap (λ all. it ∷ all) (take_all rest at (omega over))
+
+pub take_drop : (all : Paths) (at : ℕ) → take at all ++ drop at all ≡ all
+take_drop [] zero = refl
+take_drop [] (suc at) = refl
+take_drop (it ∷ rest) zero = refl
+take_drop (it ∷ rest) (suc at) = ap (λ all. it ∷ all) (take_drop rest at)
+
+pub take_length : (all : Paths) (at : ℕ) → at ≤ length all → length (take at all) ≡ at
+take_length all zero few = refl
+take_length [] (suc at) few = absurd (omega few)
+take_length (it ∷ rest) (suc at) few = ap suc (take_length rest at (omega few))
+
+-- Those from here on are above whatever this one is above.
+pub over_from : (low : ℕ) (all : Paths) (at : ℕ) (it : id-PathId) (id : ℕ) → Over low all → get_elem? all at ≡ Some it → id < it.field-0 → Each (λ n. id < n) (numbers (drop at all))
+over_from low [] at it id over is above = absurd (grind only (is))
+over_from low (first ∷ rest) zero it id over is above =
+    let first_ : first ≡ it = grind only (is) in
+    let above_ : id < first.field-0 = rw first_ above in
+    (above_, each_map (numbers rest) (λ n more. omega (more, above_)) (over_each first.field-0 rest over.1))
+over_from low (first ∷ rest) (suc at) it id over is above = over_from first.field-0 rest at it id over.1 is above
+
+-- A path between those that are lower and those that are higher keeps the order.
+pub over_insert : (floor : ℕ) (low high : Paths) (it : id-PathId) → Over floor (low ++ high) → floor < it.field-0 → Each (λ n. n ≢ it.field-0) (numbers low)
+    → Each (λ n. n ≤ it.field-0) (numbers low) → Each (λ n. it.field-0 < n) (numbers high) → Over floor (low ++ (it ∷ high))
+over_insert floor [] [] it over above others below after = (above, _)
+over_insert floor [] (next ∷ rest) it over above others below after = (above, (after.0, over.1))
+over_insert floor (first ∷ low) high it over above others below after =
+    (over.0, over_insert first.field-0 low high it over.1 (omega (below.0, others.0)) others.1 below.1 after)
+
+pub not_has : (id : ℕ) (all : List ℕ) → has id all ≡ false → Each (λ n. n ≢ id) all
+not_has id [] none = _
+not_has id (it ∷ rest) none = elim (same id it) [
+    inl is ↦ absurd (true_false (sym (subst (λ b. (b || has id rest) ≡ false) (eq_true id it is) none)))
+    | inr other ↦ ((λ is. other (sym is)), not_has id rest (subst (λ b. (b || has id rest) ≡ false) (eq_false id it other) none))
+  ]
+  where
+    true_false : false ≡ true → ⊥
+    true_false is = grind only (is)
+
+pub over_without : (low : ℕ) (all : Paths) (at : ℕ) → Over low all → Over low (take at all ++ drop (suc at) all)
+over_without low [] zero over = _
+over_without low [] (suc at) over = _
+over_without low (it ∷ []) zero over = _
+over_without low (it ∷ next ∷ rest) zero over = (omega (over.0, over.1.0), over.1.1)
+over_without low (it ∷ rest) (suc at) over = (over.0, over_without it.field-0 rest at over.1)
+
+pub none_without : (id : ℕ) (all : List ℕ) → Each (λ n. id ≢ n) all → without id all ≡ all
+none_without id [] none = refl
+none_without id (it ∷ rest) none = rw (eq_false id it none.0) (ap (λ all. it ∷ all) (none_without id rest none.1))
+
+pub above_at : (low : ℕ) (all : Paths) (at : ℕ) (it : id-PathId) → Over low all → get_elem? all at ≡ Some it → low < it.field-0
+above_at low [] at it over is = absurd (grind only (is))
+above_at low (first ∷ rest) zero it over is = subst (λ (it : id-PathId). low < it.field-0) (grind only (is)) over.0
+above_at low (first ∷ rest) (suc at) it over is = omega (over.0, above_at first.field-0 rest at it over.1 is)
+
+-- The list without the one that is here.
+pub without_at : (low : ℕ) (all : Paths) (id at : ℕ) → Over low all → IsAt all id at → numbers (take at all ++ drop (suc at) all) ≡ without id (numbers all)
+without_at low [] id at over (it, is, same) = absurd (grind only (is))
+without_at low (first ∷ rest) id zero over (it, is, same_) =
+    let first_ : first ≡ it = grind only (is) in
+    let same__ : id ≡ first.field-0 = sym same_ ∙ ap (λ it. it.field-0) (sym first_) in
+    rw (eq_true id first.field-0 same__) (sym (none_without id (numbers rest) (each_map (numbers rest) (λ n more. omega (more, same__)) (over_each first.field-0 rest over.1))))
+without_at low (first ∷ rest) id (suc at) over (it, is, same_) =
+    let other : id ≢ first.field-0 = λ here. clash (above_at first.field-0 rest at it over.1 is) here same_ in
+    rw (eq_false id first.field-0 other) (ap (λ all. first.field-0 ∷ all) (without_at first.field-0 rest id at over.1 (it, is, same_)))
+  where
+    clash : {a b c : ℕ} → a < b → c ≡ a → b ≡ c → ⊥
+    clash less is same = omega (less, is, same)
+
+pub numbers_length : (all : Paths) → length (numbers all) ≡ length all
+numbers_length [] = refl
+numbers_length (it ∷ rest) = ap suc (numbers_length rest)
+
+pub length_take : {T : Type 0} (all : List T) (at : ℕ) → at ≤ length all → length (take at all) ≡ at
+length_take all zero few = refl
+length_take [] (suc at) few = absurd (omega few)
+length_take (it ∷ rest) (suc at) few = ap suc (length_take rest at (omega few))
+
+pub length_insert : {T : Type 0} (all : List T) (at : ℕ) (it : T) → at ≤ length all → length (take at all ++ (it ∷ drop at all)) ≡ length all + 1
+length_insert [] zero it few = omega
+length_insert [] (suc at) it few = absurd (omega few)
+length_insert (one ∷ rest) zero it few = omega
+length_insert (one ∷ rest) (suc at) it few = omega (length_insert rest at it (omega few))
+
+pub splits_few : (all : Paths) (id at : ℕ) → Splits all id at → at ≤ length all
+splits_few all id at (low, high, is, count, below, after) = omega (ap (λ all. length all) is, length_join low high, count)
+  where
+    length_join : (one two : Paths) → length (one ++ two) ≡ length one + length two
+    length_join [] two = omega
+    length_join (it ∷ rest) two = omega (length_join rest two)
+
+-- Where a list splits is where it's taken apart.
+pub split_take : (low high : Paths) → (take (length low) (low ++ high) ≡ low) × (drop (length low) (low ++ high) ≡ high)
+split_take [] high = (refl, refl)
+split_take (it ∷ rest) high = (ap (λ all. it ∷ all) (split_take rest high).0, (split_take rest high).1)
+
+pub splits_at : (all : Paths) (id at : ℕ) → Splits all id at → Each (λ n. n ≤ id) (numbers (take at all)) × Each (λ n. id < n) (numbers (drop at all))
+splits_at all id at (low, high, is, count, below, after) =
+    let parts = split_take low high in
+    (subst (λ part. Each (λ n. n ≤ id) (numbers part)) (sym (subst (λ n. take n all ≡ low) count (rw is parts.0))) below,
+      subst (λ part. Each (λ n. id < n) (numbers part)) (sym (subst (λ n. drop n all ≡ high) count (rw is parts.1))) after)
+
+-- What a path that is added does to all.
+pub inserted_over : (floor : ℕ) (all : Paths) (at : ℕ) (it : id-PathId) → Over floor all → floor < it.field-0 → has it.field-0 (numbers all) ≡ false → Splits all it.field-0 at
+    → Over floor (take at all ++ (it ∷ drop at all))
+inserted_over floor all at it over above none splits =
+    let parts = splits_at all it.field-0 at splits in
+    let whole : Over floor (take at all ++ drop at all) = subst (Over floor) (sym (take_drop all at)) over in
+    let others = not_has it.field-0 (numbers all) none in
+    over_insert floor (take at all) (drop at all) it whole above (each_first (take at all) (drop at all) (subst (λ all. Each (λ n. n ≢ it.field-0) (numbers all)) (sym (take_drop all at)) others)) parts.0 parts.1
+  where
+    each_first : {P : ℕ → Type 0} (one two : Paths) → Each P (numbers (one ++ two)) → Each P (numbers one)
+    each_first [] two each = _
+    each_first (it ∷ rest) two each = (each.0, each_first rest two each.1)
+
+or_swap : (a b c : Bool) → (a || (b || c)) ≡ (b || (a || c))
+or_swap true true c = refl
+or_swap true false c = refl
+or_swap false b c = refl
+
+pub inserted_has : (all : Paths) (at : ℕ) (it : id-PathId) (n : ℕ) → has n (numbers (take at all ++ (it ∷ drop at all))) ≡ (eqb n it.field-0 || has n (numbers all))
+inserted_has all at it n =
+    has_join n (take at all) (it ∷ drop at all) ∙ or_swap (has n (numbers (take at all))) (eqb n it.field-0) (has n (numbers (drop at all)))
+    ∙ ap (λ b. eqb n it.field-0 || b) (sym (has_join n (take at all) (drop at all)) ∙ ap (λ all. has n (numbers all)) (take_drop all at))
+
+pub or_mid : (a b c : Bool) → (a || (b || c)) ≡ (b || (a || c))
+or_mid a b c = or_swap a b c
+
+pub or_false : (a b : Bool) → (a || b) ≡ false → (a ≡ false) × (b ≡ false)
+or_false true b is = absurd (grind only (is))
+or_false false b is = (refl, is)

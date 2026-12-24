@@ -1,0 +1,289 @@
+//! The frames that a lost packet's space sends again.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::mem::take;
+use std::net::SocketAddr;
+use std::ops::Range;
+
+use kuic_base::varint::VarInt;
+use kuic_fields::{PathId, StreamId};
+use kuic_frame::StopSending;
+
+use crate::frames::{Crypto, IssuedCid, Streams, queue_all, queue_crypto};
+
+/// For each path, how many of the peer's connection IDs may wait to be retired.
+///
+/// It's ten times what the peer may have at once (`kuic_cids::queue::LEN`). The peer may retire those of every path at once, so without a limit it could fill memory.
+pub const MAX_RETIRED: u64 = 50;
+
+/// Too many of the peer's connection IDs wait to be retired.
+#[derive(Drop)]
+pub struct TooManyRetired;
+
+/// Frames to send, or those that a packet carried.
+#[derive(Drop)]
+pub struct Retransmits {
+    pub max_data: bool,
+    pub data_blocked: bool,
+    /// By the streams' direction.
+    pub max_stream_id: [bool; 2],
+    pub streams_blocked: [bool; 2],
+    /// Each stream that was reset, with how many of its bytes still arrive.
+    ///
+    /// What makes a frame obsolete takes it out of the queue here and in the three below. A sent packet may outlive that, so
+    /// [`requeue`](Self::requeue) asks again.
+    pub reset_stream: BTreeMap<u64, u64>,
+    pub stop_sending: Vec<StopSending>,
+    pub max_stream_data: BTreeSet<u64>,
+    pub stream_data_blocked: BTreeSet<u64>,
+    /// In the order of their offsets.
+    pub(crate) crypto: VecDeque<Crypto>,
+    pub new_cids: Vec<IssuedCid>,
+    /// Each of the peer's connection IDs to retire, by path and sequence number.
+    pub(crate) retire_cids: Vec<(PathId, u64)>,
+    pub ack_frequency: bool,
+    pub handshake_done: bool,
+    /// For each NEW_TOKEN, the peer's address, as a token is of no use on another path. A lost one is replaced by a new one.
+    pub new_tokens: Vec<SocketAddr>,
+    ghost ordered: { specs.Ordered crypto },
+}
+
+impl Retransmits {
+    /// Nothing to send.
+    pub fn new() -> Retransmits
+        ensures { result.retire_cids ≡ [] }
+    {
+        Retransmits {
+            max_data: false,
+            data_blocked: false,
+            max_stream_id: [false; 2],
+            streams_blocked: [false; 2],
+            reset_stream: BTreeMap::new(),
+            stop_sending: Vec::new(),
+            max_stream_data: BTreeSet::new(),
+            stream_data_blocked: BTreeSet::new(),
+            crypto: VecDeque::new(),
+            new_cids: Vec::new(),
+            retire_cids: Vec::new(),
+            ack_frequency: false,
+            handshake_done: false,
+            new_tokens: Vec::new(),
+        }
+    }
+
+    /// Queues the retirement of the peer's connection IDs in a range, for a connection with room for `paths` paths.
+    ///
+    /// None is queued if they'd be too many. A range is never long, as it's of what [`CidQueue`](kuic_cids::CidQueue) kept.
+    pub fn retire_range(&mut self, path: PathId, cids: Range<u64>, paths: u64) -> Result<(), TooManyRetired>
+        ensures {
+            elim result [
+              | Ok _ ↦ length self.new.retire_cids ≤ 50 * paths
+              | Err _ ↦ self.new.retire_cids ≡ self.old.retire_cids
+            ]
+        }
+    {
+        let before = self.retire_cids.len();
+        let max = MAX_RETIRED.saturating_mul(paths);
+        if before as u64 > max {
+            return Err(TooManyRetired);
+        }
+        'sequences: for sequence in cids.start..cids.end {
+            if retires(&self.retire_cids, path, sequence) {
+                continue;
+            }
+            if self.retire_cids.len() as u64 >= max {
+                self.retire_cids.truncate(before);
+                return Err(TooManyRetired);
+            }
+            self.retire_cids.push((path, sequence));
+        }
+        Ok(())
+    }
+
+    /// How many more may be queued, for a connection with room for `paths` paths.
+    pub fn retire_room(&self, paths: u64) -> u64
+        ensures { (result ≡ 0) ⊎ (length self.now.retire_cids + result ≤ 50 * paths) }
+    {
+        MAX_RETIRED.saturating_mul(paths).saturating_sub(self.retire_cids.len() as u64)
+    }
+
+    /// Takes out one of the peer's connection IDs to retire, the last that was added.
+    pub fn pop_retired(&mut self) -> Option<(PathId, u64)> {
+        self.retire_cids.pop()
+    }
+
+    /// How many of the peer's connection IDs are to be retired.
+    pub fn retired(&self) -> usize
+        ensures { result ≡ length self.now.retire_cids }
+    {
+        self.retire_cids.len()
+    }
+
+    /// Queues bytes of the handshake.
+    pub fn queue_crypto(&mut self, frame: Crypto) {
+        queue_crypto(&mut self.crypto, frame);
+    }
+
+    /// The handshake's bytes to send, the lowest offset first.
+    pub fn crypto(&self) -> &VecDeque<Crypto>
+        ensures { result.now ≡ self.now.crypto }
+        ensures ordered { specs.Ordered result.now }
+    {
+        &self.crypto
+    }
+
+    /// The handshake's first bytes to send, taken out.
+    pub fn pop_crypto(&mut self) -> Option<Crypto> {
+        self.crypto.pop_front()
+    }
+
+    /// Drops what is only for a path that is gone.
+    pub fn forget_path(&mut self, path: PathId) {
+        self.new_cids.retain(|it| it.path.0 != path.0);
+        self.retire_cids.retain(|it| it.0.0 != path.0);
+    }
+
+    /// Whether nothing is left to send. The streams are only asked about the connection's own frame.
+    pub fn is_empty<S: Streams>(&self, streams: &S) -> bool {
+        !self.max_data
+            && !(self.data_blocked && streams.can_send_data_blocked())
+            && !self.max_stream_id[0]
+            && !self.max_stream_id[1]
+            && !self.streams_blocked[0]
+            && !self.streams_blocked[1]
+            && self.reset_stream.is_empty()
+            && self.stop_sending.is_empty()
+            && self.max_stream_data.is_empty()
+            && self.stream_data_blocked.is_empty()
+            && self.crypto.is_empty()
+            && self.new_cids.is_empty()
+            && self.retire_cids.is_empty()
+            && !self.ack_frequency
+            && !self.handshake_done
+            && self.new_tokens.is_empty()
+    }
+
+    /// Whether an empty queue still holds memory, or a DATA_BLOCKED that is obsolete.
+    pub fn holds_memory(&self) -> bool {
+        self.data_blocked
+            || self.stop_sending.capacity() != 0
+            || self.crypto.capacity() != 0
+            || self.new_cids.capacity() != 0
+            || self.retire_cids.capacity() != 0
+            || self.new_tokens.capacity() != 0
+    }
+
+    /// Drops a stream's RESET_STREAM, as the stream is gone.
+    pub fn drop_reset(&mut self, id: StreamId) {
+        self.reset_stream.remove(&id.0.into_inner());
+    }
+
+    /// Drops a stream's MAX_STREAM_DATA, as its end is known or nobody reads it.
+    pub fn drop_max_stream_data(&mut self, id: StreamId) {
+        self.max_stream_data.remove(&id.0.into_inner());
+    }
+
+    /// Drops a stream's STREAM_DATA_BLOCKED, as it has nothing to write or room to do so.
+    pub fn drop_stream_data_blocked(&mut self, id: StreamId) {
+        self.stream_data_blocked.remove(&id.0.into_inner());
+    }
+
+    /// Queues again what a packet carried and is still of use. False if there is nothing.
+    pub fn requeue<S: Streams>(&mut self, sent: ThinRetransmits, streams: &S) -> bool {
+        let Some(sent) = sent.0 else { return false };
+        let mut sent = *sent;
+        let mut resets = BTreeMap::new();
+        for (id, size) in take(&mut sent.reset_stream) {
+            if stream(id).is_some_and(|id| streams.can_send_reset(id)) {
+                resets.insert(id, size);
+            }
+        }
+        sent.reset_stream = resets;
+        sent.stop_sending.retain(|frame| streams.owes_stop_sending(frame.id));
+        let mut limits = BTreeSet::new();
+        for id in take(&mut sent.max_stream_data) {
+            if stream(id).is_some_and(|id| streams.can_send_flow_control(id)) {
+                limits.insert(id);
+            }
+        }
+        sent.max_stream_data = limits;
+        let mut blocked = BTreeSet::new();
+        for id in take(&mut sent.stream_data_blocked) {
+            if stream(id).is_some_and(|id| streams.is_blocked(id)) {
+                blocked.insert(id);
+            }
+        }
+        sent.stream_data_blocked = blocked;
+        if sent.is_empty(streams) {
+            return false;
+        }
+        self.merge(sent);
+        true
+    }
+
+    /// Queues all of another, whose streams may all still send what it has for them.
+    pub fn merge(&mut self, sent: Retransmits) {
+        self.max_data |= sent.max_data;
+        self.data_blocked |= sent.data_blocked;
+        self.max_stream_id = [self.max_stream_id[0] | sent.max_stream_id[0], self.max_stream_id[1] | sent.max_stream_id[1]];
+        self.streams_blocked =
+            [self.streams_blocked[0] | sent.streams_blocked[0], self.streams_blocked[1] | sent.streams_blocked[1]];
+        for (id, size) in sent.reset_stream {
+            // One queued since has the size that counts.
+            if !self.reset_stream.contains_key(&id) {
+                self.reset_stream.insert(id, size);
+            }
+        }
+        self.stop_sending.extend(sent.stop_sending);
+        for id in sent.max_stream_data {
+            self.max_stream_data.insert(id);
+        }
+        for id in sent.stream_data_blocked {
+            self.stream_data_blocked.insert(id);
+        }
+        queue_all(&mut self.crypto, sent.crypto);
+        self.new_cids.extend(sent.new_cids);
+        for (path, sequence) in sent.retire_cids {
+            if !retires(&self.retire_cids, path, sequence) {
+                self.retire_cids.push((path, sequence));
+            }
+        }
+        self.ack_frequency |= sent.ack_frequency;
+        self.handshake_done |= sent.handshake_done;
+        self.new_tokens.extend(sent.new_tokens);
+    }
+}
+
+/// Whether the retirement of a connection ID is queued.
+fn retires(queue: &[(PathId, u64)], path: PathId, sequence: u64) -> bool {
+    queue.iter().any(|it| it.0.0 == path.0 && it.1 == sequence)
+}
+
+/// The stream with this number.
+fn stream(id: u64) -> Option<StreamId> {
+    Some(StreamId(VarInt::from_u64(id).ok()?))
+}
+
+/// The frames that a packet carried, without memory if there are none.
+#[derive(Drop)]
+pub struct ThinRetransmits(Option<Box<Retransmits>>);
+
+impl ThinRetransmits {
+    pub fn new() -> ThinRetransmits {
+        ThinRetransmits(None)
+    }
+
+    pub fn get(&self) -> Option<&Retransmits> {
+        self.0.as_deref()
+    }
+
+    /// Has a packet carry these, in place of those before.
+    pub fn set(&mut self, retransmits: Retransmits) {
+        self.0 = Some(Box::new(retransmits));
+    }
+
+    /// The frames, taken out.
+    pub fn take(&mut self) -> ThinRetransmits {
+        ThinRetransmits(self.0.take())
+    }
+}

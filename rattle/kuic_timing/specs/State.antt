@@ -1,0 +1,18 @@
+-- The order of a connection's phases.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_timing.types use state-Phase
+from RattleGenerated.Prelude use Bool, false
+
+abbrev pub rank : {R : Type 0} → state-Phase R → ℕ
+rank (state-Phase.Handshake _) = 0
+rank state-Phase.Established = 1
+rank (state-Phase.Closed _ _) = 2
+rank (state-Phase.Draining _) = 3
+rank state-Phase.Drained = 4
+
+abbrev pub owes_close : {R : Type 0} → state-Phase R → Bool
+owes_close (state-Phase.Handshake _) = false
+owes_close state-Phase.Established = false
+owes_close (state-Phase.Closed _ send_close) = send_close
+owes_close (state-Phase.Draining send_close) = send_close
+owes_close state-Phase.Drained = false

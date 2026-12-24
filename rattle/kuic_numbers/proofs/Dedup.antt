@@ -1,0 +1,74 @@
+-- Which numbers came.
+from RattleGenerated.Prelude use ThisTarget
+mod Dedup ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_numbers.crate.needs as needs
+from Rattle.kuic_numbers.specs.Lemmas.Window use Searched, ahead, before_missing, far, is_missing, marks, none_missing, one_bit, searched, told
+from Prim.Native.Nat use log2
+from RattleGenerated.Prelude use inl, inr, min, refl, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌^◌
+from native.Bits use two-pow-pos
+from std.Path use ◌∙◌
+
+pub dedup-impl-Dedup-insert-returns-then-packet-next {𝓁} : needs.dedup-impl-Dedup-insert-returns-then-packet-next-goal {𝓁}
+dedup-impl-Dedup-insert-returns-then-packet-next known =
+    let old = known.args.self.old in
+    let packet = known.args.packet in
+    (grind, grind, λ n. elim known.if-ahead-lt128.branch [
+      inl near ↦ rw (known.end-self, near.value-is, known.window.is, known.ahead.is)
+        (ahead old.window old.next packet n known.if-packet-next.is (omega (near.if-ahead-lt128.is, known.ahead.is)))
+      | inr gap ↦ rw (known.end-self, gap.value-is)
+        (far old.window old.next packet n known.if-packet-next.is (omega (gap.if-ahead-lt128.is, known.ahead.is)))
+    ])
+
+pub dedup-impl-Dedup-insert-returns {𝓁} : needs.dedup-impl-Dedup-insert-returns-goal {𝓁}
+dedup-impl-Dedup-insert-returns known =
+    let old = known.args.self.old in
+    let packet = known.args.packet in
+    let under : packet + 1 < old.next = omega (known.if-packet-next.is, known.if-back-eq0.is, known.back.is) in
+    let near : old.next ≤ packet + 129 = omega (known.if-back-gt128.is, known.back.is) in
+    let bit : known.bit.result ≡ 2 ^ (old.next - 1 - packet - 1) =
+      rw (known.bit.is, known.back.is) (one_bit (old.next - 1 - packet - 1) (omega near)) in
+    (rw (known.is_there.is, bit) (told old.window old.next packet under near),
+      rw (known.end-self) (omega under),
+      λ n. rw (known.end-self, bit) (marks old.window old.next packet n under near))
+
+pub dedup-impl-Dedup-smallest_missing-nonzero_rem-missing {𝓁} : needs.dedup-impl-Dedup-smallest_missing-nonzero_rem-missing-goal {𝓁}
+dedup-impl-Dedup-smallest_missing-nonzero_rem-missing known =
+    rw (one_bit known.min-between.result known.if-between-lt128.is) (two-pow-pos known.min-between.result)
+
+pub dedup-impl-Dedup-smallest_missing-returns-then-missing-eq0 {𝓁} : needs.dedup-impl-Dedup-smallest_missing-returns-then-missing-eq0-goal {𝓁}
+dedup-impl-Dedup-smallest_missing-returns-then-missing-eq0 known n after under =
+    let self = known.args.self.now in
+    let looked : Searched self.window self.next known.args.lower 0 =
+      rw (← known.if-missing-eq0.is)
+        (searched self.window self.next known.args.lower known.min-between.result known.if-between-lt128.missing known.ranges.self-window (grind only (known.min-between.ensures.value, known.saturating_sub.ensures.value, known.saturating_sub-2.ensures.value))
+          (elim known.if-between-lt128.branch [ inl few ↦ inl (few.if-between-lt128.is, few.missing-is ∙ few.missing.is) | inr all ↦ inr (all.if-between-lt128.is, all.missing-is ∙ all.missing.is) ])) in
+    none_missing self.window self.next known.args.lower known.args.upper looked n after under
+
+pub dedup-impl-Dedup-smallest_missing-overflow_sub-smallest-2 {𝓁} : needs.dedup-impl-Dedup-smallest_missing-overflow_sub-smallest-2-goal {𝓁}
+dedup-impl-Dedup-smallest_missing-overflow_sub-smallest-2 known =
+    let self = known.args.self.now in
+    let some : 0 < known.if-between-lt128.missing = grind only (known.if-missing-eq0.is) in
+    let looked : Searched self.window self.next known.args.lower known.if-between-lt128.missing =
+      searched self.window self.next known.args.lower known.min-between.result known.if-between-lt128.missing known.ranges.self-window (grind only (known.min-between.ensures.value, known.saturating_sub.ensures.value, known.saturating_sub-2.ensures.value))
+        (elim known.if-between-lt128.branch [ inl few ↦ inl (few.if-between-lt128.is, few.missing-is ∙ few.missing.is) | inr all ↦ inr (all.if-between-lt128.is, all.missing-is ∙ all.missing.is) ]) in
+    let top = known.leading_zeros.ensures.value.above_one some in
+    omega (is_missing self.window self.next known.args.lower known.if-between-lt128.missing looked some, top, known.bit.is)
+
+pub dedup-impl-Dedup-smallest_missing-returns {𝓁} : needs.dedup-impl-Dedup-smallest_missing-returns-goal {𝓁}
+dedup-impl-Dedup-smallest_missing-returns known =
+    let self = known.args.self.now in
+    let lower = known.args.lower in
+    let missing = known.if-between-lt128.missing in
+    let some : 0 < missing = grind only (known.if-missing-eq0.is) in
+    let looked : Searched self.window self.next lower missing =
+      searched self.window self.next lower known.min-between.result missing known.ranges.self-window (grind only (known.min-between.ensures.value, known.saturating_sub.ensures.value, known.saturating_sub-2.ensures.value))
+        (elim known.if-between-lt128.branch [ inl few ↦ inl (few.if-between-lt128.is, few.missing-is ∙ few.missing.is) | inr all ↦ inr (all.if-between-lt128.is, all.missing-is ∙ all.missing.is) ]) in
+    let top = known.leading_zeros.ensures.value.above_one some in
+    let it = is_missing self.window self.next lower missing looked some in
+    let at : known.smallest.result ≡ self.next - 2 - log2 missing = omega (known.smallest.is, known.bit.is, top) in
+    let before = before_missing self.window self.next lower missing looked some in
+    elim known.if-smallest-upper.branch [
+      inl found ↦ rw (found.value-is, at) (it.1, rw (← at) found.if-smallest-upper.is, omega it.0, it.2, before)
+      | inr past ↦ rw past.value-is (λ n after under. before n after (omega (under, past.if-smallest-upper.is, at)))
+    ]

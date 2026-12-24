@@ -82,7 +82,11 @@ fn a_futex_wakes_by_itself_when_its_time_is_up() {
     }
 }
 
-/// Only Linux's own futexes say how many they woke.
+#[cfg(not(all(target_os = "linux", not(miri))))]
+#[test]
+#[ignore = "only Linux's own futexes say how many they woke"]
+fn a_futex_wakes_as_many_as_asked_and_only_of_its_word() {}
+
 #[cfg(all(target_os = "linux", not(miri)))]
 #[test]
 fn a_futex_wakes_as_many_as_asked_and_only_of_its_word() {

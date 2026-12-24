@@ -1,0 +1,26 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌<◌, ◌≤◌
+from Rattle.qmux_wire.crate.given use params-impl-Params-read-given, params-read_protocols-given, timer-impl-Timer-pong-given
+from RattleGenerated.Prelude use ⊤, ◌≡◌
+from native.List use length
+
+abbrev pub params-impl-Params-read {𝓁} : params-impl-Params-read-given {𝓁, _}
+params-impl-Params-read = record {
+  params = λ _. ⊤;
+  params-measure = λ now. length now.rest;
+}
+
+abbrev pub params-read_protocols {𝓁} : params-read_protocols-given {𝓁, _}
+params-read_protocols = record {
+  names = λ _. ⊤;
+  names-measure = λ now. length now.rest;
+}
+
+abbrev pub timer-impl-Timer-pong {𝓁} : timer-impl-Timer-pong-given {𝓁, _}
+timer-impl-Timer-pong = record {
+  answered = λ now. now.self.old.rtt ≡ now.args.self.old.rtt;
+  answered-measure = λ now. length now.self.outstanding;
+}

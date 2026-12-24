@@ -1,0 +1,129 @@
+-- The mask says which slots are full.
+mod Mask where
+
+from Prim.Native.Nat use log2, suc, ℕ
+from Rattle.core.specs.Numbers.Bits use LeadingZeros, TrailingZeros
+from Rattle.kuic_sent.specs.Slots use Agrees, is_full, listed
+from Rattle.kuic_sent.specs.Entries use Each, Last, Next, find
+from Rattle.kuic_sent.specs.Lemmas.Listed use each_full, eq_false, eq_true, full_here, full_other, full_value, listed_find, same
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], bit_and, bit_or, eqb, false, inl, inr, leb, length, ltb, not, refl, true, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.Bits use bit_and-two-pow, bit_not_of_lt, eq_of_test_bit-eq, log2_self-le, lt-log2_self, one-test_bit, test_bit, test_bit-bit_and, test_bit-bit_not, test_bit-bit_or, test_bit-div-two-pow, test_bit-mod-two-pow, test_bit-two-pow, test_bit_def, test_bit_of_lt-two-pow, two-pow-lt-two-pow, two-pow-pos, zero-test_bit
+from native.List use get_elem?, set
+from native.Nat use div-eq_of_lt-le, mod-eq_of_lt, one-mul, pow-suc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub one_bit : (at : ℕ) → at < 64 → (1 * 2 ^ at) % 2 ^ 64 ≡ 2 ^ at
+one_bit at small = rw (one-mul (2 ^ at)) (mod-eq_of_lt (two-pow-lt-two-pow at 64 small))
+
+pub some_bit : (n i : ℕ) → test_bit n i ≡ true → 0 < n
+some_bit n i is = let cases : (n ≡ 0) ⊎ (0 < n) = omega in elim cases [
+    inl none ↦ absurd (grind only (sym (zero-test_bit i) ∙ ap (λ n. test_bit n i) (sym none) ∙ is))
+    | inr some ↦ some
+  ]
+
+pub top_bit : (n : ℕ) → 0 < n → test_bit n (log2 n) ≡ true
+top_bit n some =
+    let one : n / 2 ^ log2 n ≡ 1 = div-eq_of_lt-le (2 ^ log2 n) (omega (log2_self-le n some)) (omega (lt-log2_self n, pow-suc 2 (log2 n))) in
+    test_bit_def n (log2 n) ∙ rw one refl
+
+pub under_top : (n i : ℕ) → test_bit n i ≡ true → i ≤ log2 n
+under_top n i is = let cases : (i ≤ log2 n) ⊎ (log2 n < i) = omega in elim cases [
+    inl under ↦ under
+    | inr over ↦ absurd (grind only (sym is ∙ test_bit_of_lt-two-pow (suc (log2 n)) n i (lt-log2_self n) (omega over)))
+  ]
+
+others : (at i : ℕ) → at < 64 → test_bit (2 ^ 64 - 1 - 2 ^ at) i ≡ (ltb i 64 && not (eqb i at))
+others at i small =
+    ap (λ n. test_bit n i) (sym (bit_not_of_lt 64 (2 ^ at) (two-pow-lt-two-pow at 64 small))) ∙ test_bit-bit_not 64 (2 ^ at) i ∙ rw (test_bit-two-pow at i) refl
+
+pub cleared : (mask at i : ℕ) → at < 64 → mask < 2 ^ 64 → test_bit (bit_and mask (2 ^ 64 - 1 - 2 ^ at)) i ≡ (test_bit mask i && not (eqb i at))
+cleared mask at i small width =
+    let bit : test_bit (bit_and mask (2 ^ 64 - 1 - 2 ^ at)) i ≡ (test_bit mask i && (ltb i 64 && not (eqb i at))) =
+      test_bit-bit_and mask (2 ^ 64 - 1 - 2 ^ at) i ∙ rw (others at i small) refl in
+    let cases : (i < 64) ⊎ (64 ≤ i) = omega in
+    elim cases [
+      inl under ↦ grind only (bit, under)
+      | inr over ↦ grind only (bit, test_bit_of_lt-two-pow 64 mask i width over)
+    ]
+
+-- If it isn't the only bit, some stay.
+pub some_stay : (mask at : ℕ) → at < 64 → mask < 2 ^ 64 → test_bit mask at ≡ true → mask ≢ 2 ^ at → 0 < bit_and mask (2 ^ 64 - 1 - 2 ^ at)
+some_stay mask at small width is more =
+    let cases : (bit_and mask (2 ^ 64 - 1 - 2 ^ at) ≡ 0) ⊎ (0 < bit_and mask (2 ^ 64 - 1 - 2 ^ at)) = omega in
+    elim cases [
+      inl none ↦ absurd (more (eq_of_test_bit-eq mask (2 ^ at) (λ i.
+        let bit = sym (cleared mask at i small width) ∙ ap (λ n. test_bit n i) none ∙ zero-test_bit i in
+        elim (same i at) [
+          inl here ↦ rw here is ∙ sym (test_bit-two-pow at i ∙ eq_true i at here)
+          | inr other ↦ grind only (bit, test_bit-two-pow at i, eq_false i at other)
+        ])))
+      | inr some ↦ some
+    ]
+
+pub is_set : (mask at : ℕ) → at < 64 → (bit_and mask ((1 * 2 ^ at) % 2 ^ 64) ≡ 0 → test_bit mask at ≡ false) × ((bit_and mask ((1 * 2 ^ at) % 2 ^ 64) ≡ 0 → ⊥) → test_bit mask at ≡ true)
+is_set mask at small =
+    let bit = bit_and-two-pow at mask in
+    let some = two-pow-pos at in
+    rw (one_bit at small) (grind only (bit, some))
+
+pub outside : (mask at : ℕ) → mask < 2 ^ 64 → 64 ≤ at → test_bit mask at ≡ false
+outside mask at = test_bit_of_lt-two-pow 64 mask at
+
+mod _ {T : Type 0} where
+  pub puts : (mask at : ℕ) (slots : List (Option T)) (value : T) → Agrees mask slots → at < length slots
+      → Agrees (bit_or mask (2 ^ at)) (set slots at (Some value))
+  puts mask at slots value agrees within i =
+      let bit : test_bit (bit_or mask (2 ^ at)) i ≡ (test_bit mask i || eqb i at) = test_bit-bit_or mask (2 ^ at) i ∙ rw (test_bit-two-pow at i) refl in
+      elim (same i at) [
+        inl here ↦ grind only (bit, eq_true i at here, subst (λ n. is_full (get_elem? (set slots at (Some value)) n) ≡ is_full {T = T} (Some (Some value))) (sym here) (full_here slots at (Some value) within))
+        | inr other ↦ grind only (bit, eq_false i at other, agrees i, full_other slots at i (Some value) other)
+      ]
+
+  pub takes : (mask at : ℕ) (slots : List (Option T)) → at < 64 → mask < 2 ^ 64 → Agrees mask slots → at < length slots
+      → Agrees (bit_and mask (2 ^ 64 - 1 - 2 ^ at)) (set slots at None)
+  takes mask at slots small width agrees within i =
+      let bit = cleared mask at i small width in
+      elim (same i at) [
+        inl here ↦ grind only (bit, eq_true i at here, subst (λ n. is_full (get_elem? (set slots at None) n) ≡ is_full {T = T} (Some None)) (sym here) (full_here slots at None within))
+        | inr other ↦ grind only (bit, eq_false i at other, agrees i, full_other slots at i None other)
+      ]
+
+  pub last : (offset mask zeros : ℕ) (slots : List (Option T)) → 0 < mask → Agrees mask slots → LeadingZeros 64 mask zeros
+      → Last (listed offset slots) (offset + (63 - zeros))
+  last offset mask zeros slots some agrees count =
+      let at : 63 - zeros ≡ log2 mask = omega (count.above_one some) in
+      let there = full_value slots (log2 mask) (sym (agrees (log2 mask)) ∙ top_bit mask some) in
+      rw at ((λ none. grind only (sym (listed_find offset (log2 mask) slots) ∙ none, there.1)),
+        each_full offset slots (λ i is. omega (under_top mask i (agrees i ∙ is))))
+
+  pub none_from : (offset mask low : ℕ) (slots : List (Option T)) → Agrees mask slots → mask / 2 ^ (low - offset) ≡ 0
+      → Each (λ it. it < low) (listed offset slots)
+  none_from offset mask low slots agrees none =
+      each_full offset slots (λ i is.
+        let cases : (offset + i < low) ⊎ ((low - offset ≤ i) × (low - offset + (i - (low - offset)) ≡ i)) = omega in
+        elim cases [
+          inl under ↦ under
+          | inr over ↦
+            let bit = test_bit-div-two-pow (low - offset) mask (i - (low - offset)) ∙ ap (test_bit mask) over.1 ∙ agrees i ∙ is in
+            absurd (grind only (sym (zero-test_bit (i - (low - offset))) ∙ ap (λ n. test_bit n (i - (low - offset))) (sym none) ∙ bit))
+        ])
+
+  pub first_from : (offset mask low zeros : ℕ) (slots : List (Option T)) → Agrees mask slots → 0 < mask / 2 ^ (low - offset)
+      → TrailingZeros 64 (mask / 2 ^ (low - offset)) zeros → Next (listed offset slots) low (Some (offset + (low - offset) + zeros))
+  first_from offset mask low zeros slots agrees some count =
+      let below = low - offset in
+      let rest = mask / 2 ^ below in
+      let at : offset + below + zeros ≡ offset + (below + zeros) = omega in
+      let bit : test_bit mask (below + zeros) ≡ true =
+        sym (test_bit-div-two-pow below mask zeros) ∙ test_bit_def rest zeros ∙ rw ((count.below_one some).1) refl in
+      let there = full_value slots (below + zeros) (sym (agrees (below + zeros)) ∙ bit) in
+      rw at (omega, (λ none. grind only (sym (listed_find offset (below + zeros) slots) ∙ none, there.1)),
+        each_full offset slots (λ i is from.
+          let cases : (below + zeros ≤ i) ⊎ ((i < below + zeros) × (i - below < zeros) × (below + (i - below) ≡ i)) = omega from in
+          elim cases [
+            inl over ↦ omega over
+            | inr (_, under, same_) ↦
+              let one = test_bit-div-two-pow below mask (i - below) ∙ ap (test_bit mask) same_ ∙ agrees i ∙ is in
+              let none = sym (test_bit-mod-two-pow zeros rest (i - below)) ∙ ap (λ n. test_bit n (i - below)) count.zeros ∙ zero-test_bit (i - below) in
+              absurd (grind only (one, none, under))
+          ]))

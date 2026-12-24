@@ -1,0 +1,234 @@
+//! What a stream that we send on is up to, besides its bytes.
+
+use crate::outgoing::Outgoing;
+use kuic_base::varint::VarInt;
+use qmux_order::Slot;
+
+/// Why a call on a stream that we send on fails.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub enum Fail {
+    /// The peer doesn't want it, with its code.
+    Stopped(VarInt),
+    /// It was finished, reset or given up, or it was never opened.
+    Closed,
+    /// The connection is gone.
+    ConnectionLost,
+}
+
+/// How a stream that we sent on ended.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub enum End {
+    /// All of it arrived.
+    Finished,
+    /// The peer stopped it, with its code.
+    Stopped(VarInt),
+    /// We reset it, with our code.
+    Reset(VarInt),
+}
+
+/// A reset that we sent, or will.
+#[derive(Copy, Clone)]
+pub struct Reset {
+    pub code: VarInt,
+    /// What comes before this is still delivered.
+    pub reliable: u64,
+    /// Whether it waits for the transport to take that.
+    held: bool,
+    /// The least `reliable` of a frame that was acknowledged.
+    acked: Option<u64>,
+}
+
+#[derive(Copy, Clone)]
+enum Phase {
+    Open,
+    /// Whether the end is yet to be sent, and whether it was acknowledged.
+    Finished { pending: bool, acked: bool },
+    Reset(Reset),
+}
+
+#[derive(Drop)]
+pub struct Sending {
+    phase: Phase,
+    /// The peer's code, if it stopped the stream.
+    stopped: Option<VarInt>,
+    pub priority: i64,
+    pub slot: Slot,
+    /// The limit that the last STREAM_DATA_BLOCKED was about.
+    pub blocked_at: Option<u64>,
+    /// The lowest offset whose acknowledgement someone waits for.
+    notify: Option<u64>,
+    /// Whether the application gave up its ID.
+    pub released: bool,
+}
+
+impl Sending {
+    pub fn new() -> Sending {
+        Sending {
+            phase: Phase::Open,
+            stopped: None,
+            priority: 0,
+            slot: Slot::new(),
+            blocked_at: None,
+            notify: None,
+            released: false,
+        }
+    }
+
+    /// Whether more can be written.
+    pub fn is_open(&self) -> bool {
+        matches!(self.phase, Phase::Open)
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        self.stopped.is_some()
+    }
+
+    /// Why nothing more can be written, if so. A stop wins over the end that it cut short.
+    pub fn refusal(&self) -> Option<Fail> {
+        if let Some(code) = self.stopped {
+            return Some(Fail::Stopped(code));
+        }
+        if self.is_open() { None } else { Some(Fail::Closed) }
+    }
+
+    pub fn reset(&self) -> Option<Reset> {
+        match self.phase {
+            Phase::Reset(reset) => Some(reset),
+            _ => None,
+        }
+    }
+
+    pub fn finish(&mut self) -> Result<(), Fail> {
+        if let Some(fail) = self.refusal() {
+            return Err(fail);
+        }
+        self.phase = Phase::Finished { pending: true, acked: false };
+        Ok(())
+    }
+
+    /// Whether it has a frame to send.
+    pub fn is_pending(&self, out: &Outgoing) -> bool {
+        out.has_unsent() || matches!(self.phase, Phase::Finished { pending: true, .. })
+    }
+
+    /// A frame up to its end goes out. Says whether that is the end of the stream too.
+    pub fn sent_all(&mut self) -> bool {
+        match self.phase {
+            Phase::Finished { acked, .. } => {
+                self.phase = Phase::Finished { pending: false, acked };
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn end(&self, out: &Outgoing) -> Option<End> {
+        if let Some(code) = self.stopped {
+            return Some(End::Stopped(code));
+        }
+        match self.phase {
+            Phase::Reset(reset) => Some(End::Reset(reset.code)),
+            Phase::Finished { acked: true, .. } if out.is_fully_acked() => Some(End::Finished),
+            _ => None,
+        }
+    }
+
+    /// Resets it, after `out` dropped what comes after `reliable`. Says whether the frame goes out now. Otherwise the transport
+    /// must take the bytes before `reliable` first, as it would deliver the reset ahead of them.
+    pub fn start_reset(&mut self, code: VarInt, reliable: u64, out: &Outgoing) -> bool {
+        let held = !out.is_fully_acked();
+        self.phase = Phase::Reset(Reset { code, reliable, held, acked: None });
+        !held
+    }
+
+    /// The reset that waited for the transport to take the bytes before it.
+    pub fn take_held(&mut self, out: &Outgoing) -> Option<u64> {
+        let Phase::Reset(reset) = self.phase else { return None };
+        if !reset.held || !out.is_fully_acked() {
+            return None;
+        }
+        self.phase = Phase::Reset(Reset { held: false, ..reset });
+        Some(reset.reliable)
+    }
+
+    /// The peer stopped it, so a reset needn't deliver anything any more. Says whether a new frame says so. Then `out` drops all.
+    pub fn abandon(&mut self, out: &Outgoing) -> bool {
+        let Phase::Reset(reset) = self.phase else { return false };
+        if out.is_fully_acked() {
+            return false;
+        }
+        self.phase = Phase::Reset(Reset { held: false, reliable: 0, ..reset });
+        true
+    }
+
+    /// The transport took a frame of its reset. Says whether that ends it.
+    pub fn reset_acked(&mut self, reliable: u64, out: &Outgoing) -> bool {
+        let Phase::Reset(reset) = self.phase else { return false };
+        let least = match reset.acked {
+            Some(acked) => acked.min(reliable),
+            None => reliable,
+        };
+        self.phase = Phase::Reset(Reset { acked: Some(least), ..reset });
+        least == reset.reliable && out.is_fully_acked()
+    }
+
+    /// The transport took a frame, which had the end if `fin`. Says whether it took all there is.
+    pub fn acked(&mut self, fin: bool, out: &Outgoing) -> bool {
+        match self.phase {
+            Phase::Open => false,
+            Phase::Finished { pending, acked } => {
+                let acked = acked || fin;
+                self.phase = Phase::Finished { pending, acked };
+                acked && out.is_fully_acked()
+            }
+            Phase::Reset(reset) => match reset.acked {
+                Some(acked) => acked == reset.reliable && out.is_fully_acked(),
+                None => false,
+            },
+        }
+    }
+
+    /// Says whether it is news.
+    pub fn stop(&mut self, code: VarInt) -> bool {
+        if self.is_stopped() {
+            return false;
+        }
+        self.stopped = Some(code);
+        true
+    }
+
+    /// Whether all before `offset` was acknowledged. If not, someone waits for it.
+    pub fn check_acked(&mut self, offset: u64, out: &Outgoing) -> Result<bool, Fail> {
+        // The peer doesn't read it then, whatever it acknowledged.
+        if let Some(code) = self.stopped {
+            return Err(Fail::Stopped(code));
+        }
+        if offset <= out.acked() {
+            return Ok(true);
+        }
+        if offset > out.offset() {
+            return Err(Fail::Closed);
+        }
+        self.notify = match self.notify {
+            Some(notify) => Some(notify.min(offset)),
+            None => Some(offset),
+        };
+        Ok(false)
+    }
+
+    /// Whether what someone waits for was acknowledged. They look again then.
+    pub fn take_reached(&mut self, out: &Outgoing) -> bool {
+        match self.notify {
+            Some(notify) if notify <= out.acked() => {
+                self.notify = None;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether someone waits for an acknowledgement that may never come now.
+    pub fn take_waiting(&mut self) -> bool {
+        self.notify.take().is_some()
+    }
+}

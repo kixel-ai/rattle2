@@ -1,0 +1,81 @@
+-- What the numbers of a set say about the ends of its ranges.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_base.specs.Sets use All, Apart, Intervals, covers
+from Rattle.kuic_numbers.specs.Acks use Small
+from Rattle.kuic_base.specs.Lemmas.Ranges use same
+from RattleGenerated.Prelude use [], cond, false, inl, inr, leb, length, ltb, refl, true, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from std.Path use sym, ◌∙◌
+
+leb_true : (a b : ℕ) → a ≤ b → leb a b ≡ true
+leb_true a b is = grind only (is)
+
+leb_false : (a b : ℕ) → b < a → leb a b ≡ false
+leb_false a b is = grind only (is)
+
+pub ends : (ranges : Intervals) → Apart ranges → Small ranges → All (λ (it : ℕ × ℕ). it.1 ≤ 2 ^ 62) ranges
+ends [] apart small = _
+ends (range ∷ rest) apart small =
+    let last : covers (range ∷ rest) (range.1 - 1) ≡ true = grind only (apart.0) in
+    (omega (small (range.1 - 1) last, apart.0), ends rest apart.2 (λ key is. small key (grind only (is))))
+
+-- ---- Taking out all numbers up to one leaves no more ranges
+
+above : (max : ℕ) → Intervals → Intervals
+above max [] = []
+above max (range ∷ rest) = cond (leb range.1 (max + 1)) (above max rest) (cond (leb range.0 max) ((max + 1, range.1) ∷ rest) (range ∷ rest))
+
+above_shorter : (max : ℕ) (ranges : Intervals) → length (above max ranges) ≤ length ranges
+unfolding above
+above_shorter max [] = omega
+above_shorter max (range ∷ rest) = grind only (above_shorter max rest)
+
+above_after : (max low : ℕ) (ranges : Intervals) → All (λ (later : ℕ × ℕ). low < later.0) ranges → All (λ (later : ℕ × ℕ). low < later.0) (above max ranges)
+unfolding above
+above_after max low [] after = _
+above_after max low (range ∷ rest) after =
+    let cases : (range.1 ≤ max + 1) ⊎ ((max + 1 < range.1) × (range.0 ≤ max)) ⊎ ((max + 1 < range.1) × (max < range.0)) = omega in
+    elim cases [
+      inl under ↦ rw (leb_true range.1 (max + 1) under) (above_after max low rest after.1)
+      | inr (inl over) ↦ rw (leb_false range.1 (max + 1) over.0, leb_true range.0 max over.1) (omega (after.0, over.1), after.1)
+      | inr (inr whole) ↦ rw (leb_false range.1 (max + 1) whole.0, leb_false range.0 max whole.1) after
+    ]
+
+above_apart : (max : ℕ) (ranges : Intervals) → Apart ranges → Apart (above max ranges)
+unfolding above
+above_apart max [] apart = _
+above_apart max (range ∷ rest) apart =
+    let cases : (range.1 ≤ max + 1) ⊎ ((max + 1 < range.1) × (range.0 ≤ max)) ⊎ ((max + 1 < range.1) × (max < range.0)) = omega in
+    elim cases [
+      inl under ↦ rw (leb_true range.1 (max + 1) under) (above_apart max rest apart.2)
+      | inr (inl over) ↦ rw (leb_false range.1 (max + 1) over.0, leb_true range.0 max over.1) (over.0, apart.1, apart.2)
+      | inr (inr whole) ↦ rw (leb_false range.1 (max + 1) whole.0, leb_false range.0 max whole.1) apart
+    ]
+
+later : (low key : ℕ) (ranges : Intervals) → All (λ (it : ℕ × ℕ). low < it.0) ranges → covers ranges key ≡ true → low < key
+later low key [] after is = absurd (grind only (is))
+later low key (range ∷ rest) after is =
+    let cases : ((range.0 ≤ key) × (key < range.1)) ⊎ (covers rest key ≡ true) = grind only (is) in
+    elim cases [ inl here ↦ omega (here.0, after.0) | inr more ↦ later low key rest after.1 more ]
+
+above_covers : (max : ℕ) (ranges : Intervals) → Apart ranges → (key : ℕ) → covers (above max ranges) key ≡ (ltb max key && covers ranges key)
+unfolding above
+above_covers max [] apart key = grind
+above_covers max (range ∷ rest) apart key =
+    let next = later range.1 key rest apart.1 in
+    let cases : (range.1 ≤ max + 1) ⊎ ((max + 1 < range.1) × (range.0 ≤ max)) ⊎ ((max + 1 < range.1) × (max < range.0)) = omega in
+    elim cases [
+      inl under ↦ rw (leb_true range.1 (max + 1) under) (grind only (above_covers max rest apart.2 key, under))
+      | inr (inl over) ↦ rw (leb_false range.1 (max + 1) over.0, leb_true range.0 max over.1) (grind only (over, next, apart.0))
+      | inr (inr whole) ↦ rw (leb_false range.1 (max + 1) whole.0, leb_false range.0 max whole.1) (grind only (whole, next, apart.0))
+    ]
+
+pub no_longer : (max : ℕ) (old new : Intervals) → Apart old → Apart new → ((key : ℕ) → covers new key ≡ (ltb max key && covers old key))
+    → length new ≤ length old
+no_longer max old new was is same_ =
+    rw (same new (above max old) is (above_apart max old was) (λ key. same_ key ∙ sym (above_covers max old was key))) (above_shorter max old)
+
+pub largest_small : (ranges : Intervals) (key : ℕ) → All (λ (it : ℕ × ℕ). it.1 ≤ 2 ^ 62) ranges → covers ranges key ≡ true → key < 2 ^ 62
+largest_small [] key small is = absurd (grind only (is))
+largest_small (range ∷ rest) key small is =
+    let cases : ((range.0 ≤ key) × (key < range.1)) ⊎ (covers rest key ≡ true) = grind only (is) in
+    elim cases [ inl here ↦ omega (here.1, small.0) | inr more ↦ largest_small rest key small.1 more ]

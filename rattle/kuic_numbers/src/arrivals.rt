@@ -1,0 +1,89 @@
+//! When packets came, for a peer that asks (draft-ietf-quic-receive-ts-03).
+
+use std::collections::VecDeque;
+use std::time::Duration;
+
+use kio::clock::Instant;
+use kuic_ack::timestamps;
+use kuic_base::array_range_set::ArrayRangeSet;
+
+/// When packets came since the last ACK. Each is reported at most once: a lost ACK loses its times.
+#[derive(Drop)]
+pub struct Arrivals {
+    /// Packets and when they came, the oldest first.
+    received: VecDeque<(u64, Instant)>,
+    /// The last time. None is before the last one.
+    latest: Instant,
+    /// What the times count from, if any came: just before the first.
+    basis: Option<Instant>,
+    /// How many the peer takes in an ACK.
+    max: u64,
+    /// The unit is `2^exponent` microseconds.
+    exponent: u32,
+    ghost unit: { exponent < 64 },
+    ghost few: { length received < 2 ^ 62 },
+    ghost rising: { specs.Rising 0 received latest.nanos },
+}
+
+impl Arrivals {
+    /// None came. The peer takes `max` of them in an ACK, in units of `2^exponent` microseconds.
+    pub fn new(max: u64, exponent: u32) -> Arrivals
+        requires { exponent < 64 }
+    {
+        Arrivals { received: VecDeque::new(), latest: Instant::ZERO, basis: None, max, exponent }
+    }
+
+    /// Notes when a packet came, and keeps at most `limit`. If the clock went back, it came with the last one.
+    pub fn received(&mut self, packet: u64, at: Instant, limit: usize)
+        requires { limit < 2 ^ 62 }
+        ensures { length self.new.received ≤ limit }
+    {
+        let at = if at.to_nanos() < self.latest.to_nanos() { self.latest } else { at };
+        self.latest = at;
+        if self.basis.is_none() {
+            self.basis = Some(at.checked_sub(Duration::from_micros(1)).unwrap_or(at));
+        }
+        self.received.push_back((packet, at));
+        'trim: while self.received.len() > limit || self.received.len() as u64 > self.max {
+            self.received.pop_front();
+        }
+    }
+
+    /// Whether an ACK of these has a time to report.
+    pub fn any(&self, ranges: &ArrayRangeSet) -> bool {
+        let mut at = 0;
+        'find: while at < self.received.len() {
+            if ranges.contains(self.received[at].0) {
+                return true;
+            }
+            at += 1;
+        }
+        false
+    }
+
+    /// Writes the field for an ACK of these, the newest first, as many as fit in `space` bytes.
+    pub fn write(&self, ranges: &ArrayRangeSet, space: usize, out: &mut Vec<u8>)
+        requires small { specs.All (λ (it : ℕ × ℕ). it.1 ≤ 2 ^ 62) ranges.now }
+    {
+        let (Some(largest), Some(basis)) = (ranges.max(), self.basis) else {
+            timestamps::write(out, 0, &[], space);
+            return;
+        };
+        let mut found: Vec<(u64, u64)> = Vec::new();
+        let mut at = self.received.len();
+        'find: while at > 0 {
+            at -= 1;
+            let (packet, time) = self.received[at];
+            if ranges.contains(packet) {
+                let micros = (time.to_nanos().saturating_sub(basis.to_nanos())) / 1000;
+                found.push((packet, micros >> self.exponent));
+            }
+        }
+        timestamps::write(out, largest, &found, space);
+    }
+
+    /// Forgets all, once an ACK went.
+    pub fn clear(&mut self) {
+        self.received.clear();
+    }
+}

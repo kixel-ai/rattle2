@@ -1,0 +1,42 @@
+-- The packets that are tracked, and what they add up to.
+mod Sent {𝓁} where
+
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_sent.specs.Chunks {𝓁} use Value, all
+from Rattle.kuic_sent.specs.Entries use EndsBefore, find, without
+from Rattle.kuic_sent.types {𝓁} use sent-SentPackets
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, ◌+◌, ◌++◌, ◌<◌, ◌^◌, ◌≡◌, ◌∷◌
+
+abbrev pub packets : sent-SentPackets → List (ℕ × Value)
+packets sent = all sent.store
+
+-- What some packets add up to.
+abbrev pub sum : (Value → ℕ) → List (ℕ × Value) → ℕ
+sum weigh [] = 0
+sum weigh (it ∷ rest) = weigh it.1 + sum weigh rest
+
+-- Whether congestion control counts a packet.
+abbrev pub counts : Value → ℕ
+counts packet = cond (eqb packet.size 0) 0 1
+
+-- A size is a `u16`.
+abbrev pub Fit : List (ℕ × Value) → Type 0
+Fit [] = Unit {0}
+Fit (it ∷ rest) = (it.1.size < 2 ^ 16) × Fit rest
+
+-- At most one is forgotten.
+abbrev pub Forgets : (old rest : List (ℕ × Value)) → Option Value → Type 0
+Forgets old rest None = rest ≡ old
+Forgets old rest (Some it) = (number : ℕ) × (find number old ≡ Some it) × (rest ≡ without number old)
+
+abbrev pub Inserts : (old new : List (ℕ × Value)) (number : ℕ) (packet : Value) (forgotten : Option Value) → Type 0
+Inserts old new number packet forgotten = (rest : List (ℕ × Value)) × Forgets old rest forgotten × (new ≡ rest ++ [ (number, packet) ])
+
+-- It depends only on what congestion control counts of a packet, and where that went.
+abbrev pub IsWeight : (Value → ℕ) → Type 0
+IsWeight weigh = (a b : Value) → a.generation ≡ b.generation → a.size ≡ b.size → a.ack_eliciting ≡ b.ack_eliciting → weigh a ≡ weigh b
+
+-- The same packets, for all that congestion control counts.
+abbrev pub Same : (old new : List (ℕ × Value)) → Type 0
+Same old new =
+    ((weigh : Value → ℕ) → IsWeight weigh → sum weigh new ≡ sum weigh old) × ((limit : ℕ) → EndsBefore old limit → EndsBefore new limit) × (Fit old → Fit new)

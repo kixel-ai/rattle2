@@ -1,0 +1,50 @@
+-- Values by number, as a list with rising numbers.
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use List, None, Option, Some, [], cond, eqb, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌
+from RattleOwnership.References use MutValue, RefValue
+
+mod _ {T : Type 0} where
+  abbrev pub Each : (ℕ → Type 0) → List (ℕ × T) → Type 0
+  Each _ [] = Unit {0}
+  Each P (it ∷ rest) = P it.0 × Each P rest
+
+  -- Each number is above all before it.
+  abbrev pub Rising : List (ℕ × T) → Type 0
+  Rising [] = Unit {0}
+  Rising (it ∷ rest) = Each (λ later. it.0 < later) rest × Rising rest
+
+  abbrev pub EndsBefore : List (ℕ × T) → ℕ → Type 0
+  EndsBefore all number = Each (λ it. it < number) all
+
+  -- The value of a number.
+  abbrev pub find : ℕ → List (ℕ × T) → Option T
+  find number [] = None
+  find number (it ∷ rest) = cond (eqb it.0 number) (Some it.1) (find number rest)
+
+  -- All but a number.
+  abbrev pub without : ℕ → List (ℕ × T) → List (ℕ × T)
+  without number [] = []
+  without number (it ∷ rest) = cond (eqb it.0 number) (without number rest) (it ∷ without number rest)
+
+  -- The value of a number changed.
+  abbrev pub replaced : ℕ → T → List (ℕ × T) → List (ℕ × T)
+  replaced number new [] = []
+  replaced number new (it ∷ rest) = cond (eqb it.0 number) ((it.0, new) ∷ rest) (it ∷ replaced number new rest)
+
+  -- This is the highest number.
+  abbrev pub Last : List (ℕ × T) → ℕ → Type 0
+  Last all number = (find number all ≢ None) × Each (λ it. it ≤ number) all
+
+  -- This is the first number from `low` on, if there is any.
+  abbrev pub Next : List (ℕ × T) → (low : ℕ) → Option ℕ → Type 0
+  Next all low None = Each (λ it. it < low) all
+  Next all low (Some number) = (low ≤ number) × (find number all ≢ None) × Each (λ it. low ≤ it → number ≤ it) all
+
+  abbrev pub seen : Option (RefValue T) → Option T
+  seen None = None
+  seen (Some it) = Some it.now
+
+  -- The value of a number is lent, if there is one.
+  abbrev pub Lent : ℕ → (old new : List (ℕ × T)) → Option (MutValue T) → Type 0
+  Lent number old new None = (find number old ≡ None) × (new ≡ old)
+  Lent number old new (Some it) = (find number old ≡ Some it.old) × (new ≡ replaced number it.new old)

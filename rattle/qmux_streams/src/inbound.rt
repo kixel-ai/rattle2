@@ -3,7 +3,7 @@
 use crate::owed::Owed;
 use kuic_base::varint::VarInt;
 use kuic_frame::TransportError;
-use qmux_half::{Asked, Finish, Inbox, Reader};
+use qmux_half::{Asked, Finish, Inbox, Reader, Reads, Receiving};
 use qmux_order::{Holder, Holds, Wait, Waits};
 use std::collections::BTreeSet;
 
@@ -41,7 +41,7 @@ pub enum Fate {
 
 #[derive(Drop)]
 pub struct Inbound {
-    pub book: Inbox,
+    pub book: Inbox<Receiving>,
     /// The limit that each stream starts with, which the peer was told.
     first_limit: u64,
     /// How far each stream may be ahead of its reader.
@@ -92,7 +92,8 @@ impl Inbound {
             Some(cell) if cell.incoming.is_receiving() => {}
             _ => return Ok(Fate::Stays),
         }
-        let Some(new) = self.book.arrive(id, offset, bytes.len() as u64, fin)? else { return Ok(Fate::Stays) };
+        let room = self.book.room();
+        let Some(new) = self.book.arrive(id, offset, bytes.len() as u64, fin, room)? else { return Ok(Fate::Stays) };
         if fin {
             owed.max_stream_data.remove(&id);
         }
@@ -158,7 +159,8 @@ impl Inbound {
 
     /// The peer resets an open stream, but still delivers what comes before `reliable`.
     pub fn reset(&mut self, id: u64, code: VarInt, size: u64, reliable: u64, waits: &mut Waits, owed: &mut Owed) -> Result<Fate, TransportError> {
-        let Some(arrival) = self.book.abort(id, code, size, reliable)? else { return Ok(Fate::Stays) };
+        let room = self.book.room();
+        let Some(arrival) = self.book.abort(id, code, size, reliable, room)? else { return Ok(Fate::Stays) };
         owed.max_stream_data.remove(&id);
         let Some((_, receiving)) = self.book.parts(id) else { return Ok(Fate::Stays) };
         let mut fate = Fate::Stays;

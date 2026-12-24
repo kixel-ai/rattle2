@@ -6,136 +6,140 @@ mod Tables ⦃this_target : ThisTarget⦄ where
 use Rattle.qmux_half.crate.needs as needs
 from Rattle.qmux_half.crate.proofs.Totals use lent, put, removed
 from Rattle.qmux_half.specs.Sums use end_of, owed_of, written_of
-from Rattle.std.contracts use collections-btree_map-BTreeMap-kept_invariants-Hidden, collections-btree_map-BTreeMap-read-Hidden
+from Rattle.rangemap.contracts use runs-Runs-read-Hidden
+from Rattle.std.contracts use collections-btree_map-BTreeMap-kept_invariants-Hidden, collections-btree_map-BTreeMap-read-Hidden,
+  collections-vec_deque-VecDeque-read-Hidden, string-String-read-Hidden
 from RattleGenerated.Prelude use inl, inr
 
-mod _ {𝓁} ⦃map : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃kept : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄ where
+mod _ {𝓁} ⦃map : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃kept : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄ ⦃deque : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ ⦃runs : runs-Runs-read-Hidden {𝓁}⦄ where
   pub outbox-impl-Outbox-S-write-invariant_of-self : needs.outbox-impl-Outbox-S-write-invariant_of-self-goal {𝓁}
-  outbox-impl-Outbox-S-write-invariant_of-self known =
+  outbox-impl-Outbox-S-write-invariant_of-self generics known =
       grind (lent written_of known.get_mut-slot.result known.get_mut-slot.ensures.value)
 
   pub outbox-impl-Outbox-S-write-invariant_of-self-2 : needs.outbox-impl-Outbox-S-write-invariant_of-self-2-goal {𝓁}
-  outbox-impl-Outbox-S-write-invariant_of-self-2 known =
+  outbox-impl-Outbox-S-write-invariant_of-self-2 generics known =
       grind (lent written_of known.get_mut-slot.result known.get_mut-slot.ensures.value)
 
   pub outbox-impl-Outbox-S-raise-invariant_of-self : needs.outbox-impl-Outbox-S-raise-invariant_of-self-goal {𝓁}
-  outbox-impl-Outbox-S-raise-invariant_of-self known =
+  outbox-impl-Outbox-S-raise-invariant_of-self generics known =
       grind (lent written_of known.get_mut-slot.result known.get_mut-slot.ensures.value)
 
   pub outbox-impl-Outbox-S-raise-invariant_of-self-2 : needs.outbox-impl-Outbox-S-raise-invariant_of-self-2-goal {𝓁}
-  outbox-impl-Outbox-S-raise-invariant_of-self-2 known =
+  outbox-impl-Outbox-S-raise-invariant_of-self-2 generics known =
       grind (lent written_of known.get_mut-slot.result known.get_mut-slot.ensures.value)
 
   pub outbox-impl-Outbox-S-send-invariant_of-self : needs.outbox-impl-Outbox-S-send-invariant_of-self-goal {𝓁}
-  outbox-impl-Outbox-S-send-invariant_of-self known =
+  outbox-impl-Outbox-S-send-invariant_of-self generics known =
       grind (lent written_of known.get_mut-slot.result known.get_mut-slot.ensures.value)
 
   pub outbox-impl-Outbox-S-send-invariant_of-self-2 : needs.outbox-impl-Outbox-S-send-invariant_of-self-2-goal {𝓁}
-  outbox-impl-Outbox-S-send-invariant_of-self-2 known =
+  outbox-impl-Outbox-S-send-invariant_of-self-2 generics known =
       grind (lent written_of known.get_mut-slot.result known.get_mut-slot.ensures.value)
 
   pub outbox-impl-Outbox-S-ack-invariant_of-self : needs.outbox-impl-Outbox-S-ack-invariant_of-self-goal {𝓁}
-  outbox-impl-Outbox-S-ack-invariant_of-self known =
+  outbox-impl-Outbox-S-ack-invariant_of-self generics known =
       grind (lent written_of known.get_mut-slot.result known.get_mut-slot.ensures.value)
 
   pub outbox-impl-Outbox-S-ack-invariant_of-self-2 : needs.outbox-impl-Outbox-S-ack-invariant_of-self-2-goal {𝓁}
-  outbox-impl-Outbox-S-ack-invariant_of-self-2 known =
+  outbox-impl-Outbox-S-ack-invariant_of-self-2 generics known =
       grind (lent written_of known.get_mut-slot.result known.get_mut-slot.ensures.value)
 
   pub outbox-impl-Outbox-S-truncate-invariant_of-self : needs.outbox-impl-Outbox-S-truncate-invariant_of-self-goal {𝓁}
-  outbox-impl-Outbox-S-truncate-invariant_of-self known =
+  outbox-impl-Outbox-S-truncate-invariant_of-self generics known =
       grind (lent written_of known.get_mut-slot.result known.get_mut-slot.ensures.value)
 
   pub outbox-impl-Outbox-S-truncate-invariant_of-self-2 : needs.outbox-impl-Outbox-S-truncate-invariant_of-self-2-goal {𝓁}
-  outbox-impl-Outbox-S-truncate-invariant_of-self-2 known =
+  outbox-impl-Outbox-S-truncate-invariant_of-self-2 generics known =
       grind (lent written_of known.get_mut-slot.result known.get_mut-slot.ensures.value)
 
   pub outbox-impl-Outbox-S-start-invariant_of-self-2 : needs.outbox-impl-Outbox-S-start-invariant_of-self-2-goal {𝓁}
-  outbox-impl-Outbox-S-start-invariant_of-self-2 known =
+  outbox-impl-Outbox-S-start-invariant_of-self-2 generics known =
       grind (lent written_of known.get_mut-slot.result known.get_mut-slot.ensures.value)
 
   pub outbox-impl-Outbox-S-parts-invariant_of-self-2 : needs.outbox-impl-Outbox-S-parts-invariant_of-self-2-goal {𝓁}
-  outbox-impl-Outbox-S-parts-invariant_of-self-2 known =
+  outbox-impl-Outbox-S-parts-invariant_of-self-2 generics known =
       grind (lent written_of known.get_mut.result known.get_mut.ensures.value)
 
   pub outbox-impl-Outbox-S-remove-invariant_of-self : needs.outbox-impl-Outbox-S-remove-invariant_of-self-goal {𝓁}
-  outbox-impl-Outbox-S-remove-invariant_of-self known =
+  outbox-impl-Outbox-S-remove-invariant_of-self generics known =
       grind (removed written_of known.remove-slot.ensures.removes.1)
 
   pub outbox-impl-Outbox-S-remove-invariant_of-self-in_err-slot : needs.outbox-impl-Outbox-S-remove-invariant_of-self-in_err-slot-goal {𝓁}
-  outbox-impl-Outbox-S-remove-invariant_of-self-in_err-slot known =
+  outbox-impl-Outbox-S-remove-invariant_of-self-in_err-slot generics known =
       grind (removed written_of known.remove-slot.ensures.removes.1)
 
   pub outbox-impl-Outbox-S-remove-overflow_add-retired : needs.outbox-impl-Outbox-S-remove-overflow_add-retired-goal {𝓁}
-  outbox-impl-Outbox-S-remove-overflow_add-retired known =
+  outbox-impl-Outbox-S-remove-overflow_add-retired generics known =
       grind (removed written_of known.remove-slot.ensures.removes.1)
 
   pub outbox-impl-Outbox-S-remove-invariant_of-self-2 : needs.outbox-impl-Outbox-S-remove-invariant_of-self-2-goal {𝓁}
-  outbox-impl-Outbox-S-remove-invariant_of-self-2 known =
+  outbox-impl-Outbox-S-remove-invariant_of-self-2 generics known =
       grind (removed written_of known.remove-slot.ensures.removes.1)
 
   pub outbox-impl-Outbox-S-insert-invariant_of-self : needs.outbox-impl-Outbox-S-insert-invariant_of-self-goal {𝓁}
-  outbox-impl-Outbox-S-insert-invariant_of-self known =
+  outbox-impl-Outbox-S-insert-invariant_of-self generics known =
       elim known.if-not-contains_key.branch [
         | inl way ↦ grind (put written_of way.insert.ensures.value.1)
         | inr way ↦ grind only (way, known.ranges.self-invariant)
       ]
 
+mod _ {𝓁} ⦃map : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃kept : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄ where
   pub inbox-impl-Inbox-R-insert-invariant_of-self : needs.inbox-impl-Inbox-R-insert-invariant_of-self-goal {𝓁}
-  inbox-impl-Inbox-R-insert-invariant_of-self known =
+  inbox-impl-Inbox-R-insert-invariant_of-self generics known =
       elim known.if-not-contains_key.branch [
         | inl way ↦ grind (put end_of way.insert.ensures.value.1, put owed_of way.insert.ensures.value.1)
         | inr way ↦ grind only (way, known.ranges.self-invariant)
       ]
 
   pub inbox-impl-Inbox-R-parts-invariant_of-self-2 : needs.inbox-impl-Inbox-R-parts-invariant_of-self-2-goal {𝓁}
-  inbox-impl-Inbox-R-parts-invariant_of-self-2 known =
+  inbox-impl-Inbox-R-parts-invariant_of-self-2 generics known =
       grind (lent end_of known.get_mut.result known.get_mut.ensures.value, lent owed_of known.get_mut.result known.get_mut.ensures.value)
 
-  pub inbox-impl-Inbox-R-arrive-invariant_of-self-in_err-new : needs.inbox-impl-Inbox-R-arrive-invariant_of-self-in_err-new-goal {𝓁}
-  inbox-impl-Inbox-R-arrive-invariant_of-self-in_err-new known =
-      grind (lent end_of known.get_mut-cell.result known.get_mut-cell.ensures.value, lent owed_of known.get_mut-cell.result known.get_mut-cell.ensures.value)
-
-  pub inbox-impl-Inbox-R-arrive-invariant_of-self-2 : needs.inbox-impl-Inbox-R-arrive-invariant_of-self-2-goal {𝓁}
-  inbox-impl-Inbox-R-arrive-invariant_of-self-2 known =
-      grind (lent end_of known.get_mut-cell.result known.get_mut-cell.ensures.value, lent owed_of known.get_mut-cell.result known.get_mut-cell.ensures.value)
-
-  pub inbox-impl-Inbox-R-abort-invariant_of-self-in_err-abort : needs.inbox-impl-Inbox-R-abort-invariant_of-self-in_err-abort-goal {𝓁}
-  inbox-impl-Inbox-R-abort-invariant_of-self-in_err-abort known =
-      grind (lent end_of known.get_mut-cell.result known.get_mut-cell.ensures.value, lent owed_of known.get_mut-cell.result known.get_mut-cell.ensures.value)
-
-  pub inbox-impl-Inbox-R-abort-invariant_of-self-else-abort : needs.inbox-impl-Inbox-R-abort-invariant_of-self-else-abort-goal {𝓁}
-  inbox-impl-Inbox-R-abort-invariant_of-self-else-abort known =
-      grind (lent end_of known.get_mut-cell.result known.get_mut-cell.ensures.value, lent owed_of known.get_mut-cell.result known.get_mut-cell.ensures.value)
-
-  pub inbox-impl-Inbox-R-abort-invariant_of-self-2 : needs.inbox-impl-Inbox-R-abort-invariant_of-self-2-goal {𝓁}
-  inbox-impl-Inbox-R-abort-invariant_of-self-2 known =
-      grind (lent end_of known.get_mut-cell.result known.get_mut-cell.ensures.value, lent owed_of known.get_mut-cell.result known.get_mut-cell.ensures.value)
-
   pub inbox-impl-Inbox-R-give_back-overflow_sub-outstanding : needs.inbox-impl-Inbox-R-give_back-overflow_sub-outstanding-goal {𝓁}
-  inbox-impl-Inbox-R-give_back-overflow_sub-outstanding known =
+  inbox-impl-Inbox-R-give_back-overflow_sub-outstanding generics known =
       grind (lent end_of known.get_mut-cell.result known.get_mut-cell.ensures.value, lent owed_of known.get_mut-cell.result known.get_mut-cell.ensures.value)
 
   pub inbox-impl-Inbox-R-give_back-invariant_of-self-2 : needs.inbox-impl-Inbox-R-give_back-invariant_of-self-2-goal {𝓁}
-  inbox-impl-Inbox-R-give_back-invariant_of-self-2 known =
+  inbox-impl-Inbox-R-give_back-invariant_of-self-2 generics known =
       grind (lent end_of known.get_mut-cell.result known.get_mut-cell.ensures.value, lent owed_of known.get_mut-cell.result known.get_mut-cell.ensures.value)
 
   pub inbox-impl-Inbox-R-raise-invariant_of-self : needs.inbox-impl-Inbox-R-raise-invariant_of-self-goal {𝓁}
-  inbox-impl-Inbox-R-raise-invariant_of-self known =
+  inbox-impl-Inbox-R-raise-invariant_of-self generics known =
       grind (lent end_of known.get_mut.result known.get_mut.ensures.value, lent owed_of known.get_mut.result known.get_mut.ensures.value)
 
   pub inbox-impl-Inbox-R-remove-invariant_of-self : needs.inbox-impl-Inbox-R-remove-invariant_of-self-goal {𝓁}
-  inbox-impl-Inbox-R-remove-invariant_of-self known =
+  inbox-impl-Inbox-R-remove-invariant_of-self generics known =
       grind (removed end_of known.remove-cell.ensures.removes.1, removed owed_of known.remove-cell.ensures.removes.1)
 
   pub inbox-impl-Inbox-R-remove-overflow_add-retired : needs.inbox-impl-Inbox-R-remove-overflow_add-retired-goal {𝓁}
-  inbox-impl-Inbox-R-remove-overflow_add-retired known =
+  inbox-impl-Inbox-R-remove-overflow_add-retired generics known =
       grind (removed end_of known.remove-cell.ensures.removes.1, removed owed_of known.remove-cell.ensures.removes.1)
 
   pub inbox-impl-Inbox-R-remove-overflow_sub-outstanding : needs.inbox-impl-Inbox-R-remove-overflow_sub-outstanding-goal {𝓁}
-  inbox-impl-Inbox-R-remove-overflow_sub-outstanding known =
+  inbox-impl-Inbox-R-remove-overflow_sub-outstanding generics known =
       grind (removed end_of known.remove-cell.ensures.removes.1, removed owed_of known.remove-cell.ensures.removes.1)
 
   pub inbox-impl-Inbox-R-remove-invariant_of-self-2 : needs.inbox-impl-Inbox-R-remove-invariant_of-self-2-goal {𝓁}
-  inbox-impl-Inbox-R-remove-invariant_of-self-2 known =
+  inbox-impl-Inbox-R-remove-invariant_of-self-2 generics known =
       grind (removed end_of known.remove-cell.ensures.removes.1, removed owed_of known.remove-cell.ensures.removes.1)
+
+mod _ {𝓁} ⦃string : string-String-read-Hidden {𝓁}⦄ ⦃map : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃kept : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄ where
+  pub inbox-impl-Inbox-R-arrive-invariant_of-self-in_err-new : needs.inbox-impl-Inbox-R-arrive-invariant_of-self-in_err-new-goal {𝓁}
+  inbox-impl-Inbox-R-arrive-invariant_of-self-in_err-new generics known =
+      grind (lent end_of known.get_mut-cell.result known.get_mut-cell.ensures.value, lent owed_of known.get_mut-cell.result known.get_mut-cell.ensures.value)
+
+  pub inbox-impl-Inbox-R-arrive-invariant_of-self-2 : needs.inbox-impl-Inbox-R-arrive-invariant_of-self-2-goal {𝓁}
+  inbox-impl-Inbox-R-arrive-invariant_of-self-2 generics known =
+      grind (lent end_of known.get_mut-cell.result known.get_mut-cell.ensures.value, lent owed_of known.get_mut-cell.result known.get_mut-cell.ensures.value)
+
+  pub inbox-impl-Inbox-R-abort-invariant_of-self-in_err-abort : needs.inbox-impl-Inbox-R-abort-invariant_of-self-in_err-abort-goal {𝓁}
+  inbox-impl-Inbox-R-abort-invariant_of-self-in_err-abort generics known =
+      grind (lent end_of known.get_mut-cell.result known.get_mut-cell.ensures.value, lent owed_of known.get_mut-cell.result known.get_mut-cell.ensures.value)
+
+  pub inbox-impl-Inbox-R-abort-invariant_of-self-else-abort : needs.inbox-impl-Inbox-R-abort-invariant_of-self-else-abort-goal {𝓁}
+  inbox-impl-Inbox-R-abort-invariant_of-self-else-abort generics known =
+      grind (lent end_of known.get_mut-cell.result known.get_mut-cell.ensures.value, lent owed_of known.get_mut-cell.result known.get_mut-cell.ensures.value)
+
+  pub inbox-impl-Inbox-R-abort-invariant_of-self-2 : needs.inbox-impl-Inbox-R-abort-invariant_of-self-2-goal {𝓁}
+  inbox-impl-Inbox-R-abort-invariant_of-self-2 generics known =
+      grind (lent end_of known.get_mut-cell.result known.get_mut-cell.ensures.value, lent owed_of known.get_mut-cell.result known.get_mut-cell.ensures.value)

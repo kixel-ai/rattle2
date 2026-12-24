@@ -103,7 +103,7 @@ impl Walk<'_, '_> {
                     return true;
                 };
                 match self.types.trait_of(witness) {
-                    Ok(own) if own != trait_name => return false,
+                    Ok(own) if own != trait_name => return plant!(false, "other-trait" => true),
                     _ => {}
                 }
                 if let Some(more) = all_known(more, environment)

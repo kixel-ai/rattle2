@@ -40,7 +40,7 @@ fn names_come_back() {
 #[test]
 fn a_loader_is_bounded() {
     let mut loader = Loader::new(2, 100, 8);
-    let key = |group| Start::new(group, 0).ok().expect("a small number");
+    let key = |group| Start::new(group, 0).expect("a small number");
     let mut reading = Vec::new();
     let mut held = 0;
     for step in 0..500_u64 {
@@ -101,7 +101,7 @@ fn an_object_is_read_in_place() {
         3, 0, 1, 2, 1, 0, 0, 0, 0, 0, 0, 0, 9, 2, 7, 3, 8, 1, 1, 0, 1,
     ];
     let bytes: Box<[u8]> = [&table[..], b"abcd"].concat().into();
-    let object = moq_archive::decode(&bytes, true).ok().expect("an object");
+    let object = moq_archive::decode(&bytes, true).expect("an object");
     assert_eq!((object.frame_start(), object.payload()), (0, table.len()));
     let entry = object.entry(0).expect("an entry");
     assert_eq!(
@@ -122,13 +122,13 @@ fn an_object_is_read_in_place() {
 /// What moq's objects say of their skips, and a skip record, make a hole's verdict.
 #[test]
 fn a_hole_is_judged() {
-    let object = |bytes: &[u8]| moq_archive::decode(bytes, false).ok().expect("an object");
+    let object = |bytes: &[u8]| moq_archive::decode(bytes, false).expect("an object");
     // Group 2, and then group 9 after skipping 7 and 8. Then the first again, of version 2.
     let lower = object(&[3, 0, 1, 2, 0, 1, 0, 0]);
     let upper = object(&[3, 0, 1, 9, 0, 1, 0, 1, 7, 1]);
     let silent = object(&[2, 0, 1, 2, 0, 1, 0]);
     // Groups 4 and 5.
-    let record = moq_archive::decode_skips(&[3, 1, 4, 1]).ok().expect("runs");
+    let record = moq_archive::decode_skips(&[3, 1, 4, 1]).expect("runs");
     let runs: Vec<_> = (0..record.len()).filter_map(|at| record.get(at)).collect();
     let mut skips = Skips::new(8);
     assert!(skips.record(&runs));
@@ -149,7 +149,7 @@ fn a_hole_is_judged() {
 
 #[test]
 fn only_a_key_is_written() {
-    let object = Name::Object(Start::new(7, 3).ok().expect("small numbers"));
+    let object = Name::Object(Start::new(7, 3).expect("small numbers"));
     let track = b"a/b".to_vec();
     let key = moq_archive::write_key(Key::Track {
         track,

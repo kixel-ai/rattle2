@@ -6,8 +6,9 @@
 use std::time::Duration;
 
 use crate::api::{
-    Claims, Grant, Prefix, Prefixes, Scope, access, bps, cadence, claims_seconds, decoded, detail, link, metadata, parse,
-    patterns, publish, read, reason, rooted, set, shown, signable, texts, tier, token_id, valid_root, validated, wall,
+    Claims, Grant, Prefix, Prefixes, Scope, access, bps, cadence, claims_seconds, decoded, detail,
+    link, metadata, parse, patterns, publish, read, reason, rooted, set, shown, signable, texts,
+    tier, token_id, valid_root, validated, wall,
 };
 
 /// A text of parts, such as lines.
@@ -130,7 +131,9 @@ pub fn claims(bytes: &[u8]) -> String {
 /// One text, as each of the things that a text can be.
 pub fn text(bytes: &[u8]) -> String {
     let mut out = String::new();
-    let Ok(text) = std::str::from_utf8(bytes) else { return out };
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return out;
+    };
     put_result(&mut out, "root", valid_root(text));
     put_result(&mut out, "signable", signable(text));
     put_result(&mut out, "tier", tier(text));
@@ -207,7 +210,11 @@ pub fn wire(bytes: &[u8]) -> String {
         put_number(&mut out, "nbf", Some(after));
     }
     if let Some(nanos) = lines.number(8) {
-        put_number(&mut out, "revalidate", Some(cadence(Duration::from_nanos(nanos))));
+        put_number(
+            &mut out,
+            "revalidate",
+            Some(cadence(Duration::from_nanos(nanos))),
+        );
     }
     if let Some(rate) = lines.number(9) {
         put_result(&mut out, "rate", bps(rate));

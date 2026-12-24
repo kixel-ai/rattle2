@@ -1,94 +1,114 @@
 public_impl moq_track::cases "Drop" for "Script<'a>"
 public_fn moq_track::cases::engine_cases {
-    parameter "&[u8]"
+    doc Does what the bytes say to three tracks, with readers that come and go. After each step it asks every reader that
+    doc waits and wasn't woken once more, and there has to be nothing for it. At the end nothing may be billed.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_type moq_track::config::Config {
+    doc How much is kept, and for how long. Times are in the caller's ticks, of which moq-net has ten a second.
     derive "Clone"
     derive "Copy"
     field "capacity" "u64" private
+    doc What the groups should cost at most, which eviction works towards.
     field "max" "u64" private
+    doc What everything costs at most. A write that doesn't fit takes less, and none is ever lost.
     field "slab" "u32" private
+    doc The slabs that frames are in: their size, and how many may be in use.
     field "slabs" "u32" private
     field "expiry" "u64" private
+    doc How long an unused group stays.
     field "floor" "u64" private
+    doc How much of the past stays behind the live edge of a session's own tracks.
     field "grace" "u64" private
+    doc How long a late group is waited for.
     field "pins" "u64" private
+    doc What pins may hold.
     field "tail" "u64" private
+    doc The largest that a group's content gets while it grows. More drops its front.
     field "warm" "u64" private
+    doc How much of a live edge's start stays for new readers when its front goes.
     field "entry" "u64" private
+    doc What a group costs beside its content.
     field "lost" "u64" private
+    doc What a remembered eviction costs, and a gap.
     field "gap" "u64" private
     field "price" "Price" private
     field "segment" "u64" private
+    doc The most that one chunk's slot can cost.
     send
     sync
+    implements "Clone"
 }
 public_fn "moq_track::config::impl-Config::new" {
+    doc Slabs of 64 KiB for four times the capacity, no pins or floors, and 30 seconds until an unused group goes.
     on "Config" "moq_track::config::Config"
-    parameter "u64"
+    parameter capacity "u64"
     result "Config" "moq_track::config::Config"
 }
 public_fn "moq_track::config::impl-Config::with_max" {
     on "Config" "moq_track::config::Config"
     receiver "self" "moq_track::config::Config"
-    parameter "u64"
+    parameter max "u64"
     result "Config" "moq_track::config::Config"
 }
 public_fn "moq_track::config::impl-Config::with_slabs" {
     on "Config" "moq_track::config::Config"
     receiver "self" "moq_track::config::Config"
-    parameter "u32"
-    parameter "u32"
+    parameter size "u32"
+    parameter count "u32"
     result "Config" "moq_track::config::Config"
 }
 public_fn "moq_track::config::impl-Config::with_expiry" {
     on "Config" "moq_track::config::Config"
     receiver "self" "moq_track::config::Config"
-    parameter "u64"
+    parameter ticks "u64"
     result "Config" "moq_track::config::Config"
 }
 public_fn "moq_track::config::impl-Config::with_floor" {
     on "Config" "moq_track::config::Config"
     receiver "self" "moq_track::config::Config"
-    parameter "u64"
+    parameter ticks "u64"
     result "Config" "moq_track::config::Config"
 }
 public_fn "moq_track::config::impl-Config::with_grace" {
     on "Config" "moq_track::config::Config"
     receiver "self" "moq_track::config::Config"
-    parameter "u64"
+    parameter ticks "u64"
     result "Config" "moq_track::config::Config"
 }
 public_fn "moq_track::config::impl-Config::with_pins" {
     on "Config" "moq_track::config::Config"
     receiver "self" "moq_track::config::Config"
-    parameter "u64"
+    parameter bytes "u64"
     result "Config" "moq_track::config::Config"
 }
 public_fn "moq_track::config::impl-Config::with_tail" {
     on "Config" "moq_track::config::Config"
     receiver "self" "moq_track::config::Config"
-    parameter "u64"
+    parameter bytes "u64"
     result "Config" "moq_track::config::Config"
 }
 public_fn "moq_track::config::impl-Config::with_warm" {
     on "Config" "moq_track::config::Config"
     receiver "self" "moq_track::config::Config"
-    parameter "u64"
+    parameter bytes "u64"
     result "Config" "moq_track::config::Config"
 }
 public_fn "moq_track::config::impl-Config::with_costs" {
+    doc What bookkeeping costs: for each group, each remembered eviction, each gap, each slot of a chunk and each
+    doc segment of slots.
     on "Config" "moq_track::config::Config"
     receiver "self" "moq_track::config::Config"
-    parameter "u64"
-    parameter "u64"
-    parameter "u64"
-    parameter "u64"
-    parameter "u64"
+    parameter entry "u64"
+    parameter lost "u64"
+    parameter gap "u64"
+    parameter slot "u64"
+    parameter segment "u64"
     result "Config" "moq_track::config::Config"
 }
 public_type moq_track::edge::Track {
+    doc A track, until it is closed.
     derive "Clone"
     derive "Copy"
     derive "PartialEq"
@@ -96,8 +116,12 @@ public_type moq_track::edge::Track {
     field "0" "Id" private
     send
     sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
 }
 public_type moq_track::edge::Group {
+    doc A group, until it is evicted.
     derive "Clone"
     derive "Copy"
     derive "PartialEq"
@@ -105,8 +129,12 @@ public_type moq_track::edge::Group {
     field "0" "Id" private
     send
     sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
 }
 public_type moq_track::edge::Reader {
+    doc A reader of one track, until it is closed.
     derive "Clone"
     derive "Copy"
     derive "PartialEq"
@@ -114,8 +142,12 @@ public_type moq_track::edge::Reader {
     field "0" "Id" private
     send
     sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
 }
 public_type moq_track::edge::Session {
+    doc What a connection's tracks share.
     derive "Clone"
     derive "Copy"
     derive "PartialEq"
@@ -123,8 +155,12 @@ public_type moq_track::edge::Session {
     field "0" "Id" private
     send
     sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
 }
 public_type moq_track::edge::Pin {
+    doc Groups that somebody keeps.
     derive "Clone"
     derive "Copy"
     derive "PartialEq"
@@ -132,51 +168,74 @@ public_type moq_track::edge::Pin {
     field "0" "Id" private
     send
     sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
 }
 public_type moq_track::edge::Event {
+    doc What the caller has to do, or may want to know.
     derive "Clone"
     derive "Copy"
     enum
     variant "Fetch" named
+    doc Ask the source for this group, and answer with `begin` or `refuse`.
     field "track" "Track" private
     field "key" "u64" private
     variant "Evicted" named
+    doc This group is gone.
     field "track" "Track" private
     field "key" "u64" private
     variant "Fold" named
+    doc The track's readers have to fold so many bytes of what they have on record.
     field "track" "Track" private
     field "bytes" "u64" private
     send
     sync
+    implements "Clone"
 }
 public_type moq_track::edge::Step {
+    doc What a reader finds next.
     derive "Clone"
     derive "Copy"
     derive "PartialEq"
     derive "Eq"
     enum
     variant "Wait" unit
+    doc Nothing yet. Its waker comes out of `pop_woken` once it is worth another call.
     variant "Chunk" named
+    doc Some bytes of a frame, which `bytes` gives until the engine's next command. `last` says that the frame ends.
     field "len" "u32" private
     field "last" "bool" private
     variant "Group" tuple
+    doc A group starts.
     field "0" "u64" private
     variant "Finished" tuple
+    doc The group ends.
     field "0" "u64" private
     variant "Shed" tuple
+    doc The group's frames up to here are gone.
     field "0" "u64" private
     variant "Dropped" tuple
+    doc The group is gone, or it took too long, so its rest is left out.
     field "0" "u64" private
     variant "Skipped" tuple
+    doc The groups up to this one won't come.
     field "0" "u64" private
     variant "End" unit
+    doc The track or the reader's range ends.
     send
     sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
 }
 public_type moq_track::edge::Engine {
+    doc The tracks of one worker, with their groups, readers and cache. After each command, `pop_woken` gives the tasks to
+    doc wake, and `pop_event` what else there is to do.
     field "slot" "Slot<engine::Engine>" private invariant
     field "is_open" "bool" private invariant
     field "left" "Vec<u64>" private
+    doc Who is still to wake after `end`.
     ghost "full"
     send
     sync
@@ -185,14 +244,17 @@ public_type moq_track::edge::Engine {
 public_impl moq_track::edge "Drop" for "Engine"
 public_fn "moq_track::edge::impl-Engine::new" {
     on "Engine" "moq_track::edge::Engine"
-    parameter "Config" "moq_track::config::Config"
+    parameter config "Config" "moq_track::config::Config"
     result "Engine" "moq_track::edge::Engine"
 }
 public_fn "moq_track::edge::impl-Engine::end" {
+    doc Ends every track, group and reader, and frees them all. `pop_woken` still gives everyone who waited, and no other
+    doc command does anything from now on.
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
 }
 public_fn "moq_track::edge::impl-Engine::pop_woken" {
+    doc The next task to wake.
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
     result "Option<u64>"
@@ -203,199 +265,239 @@ public_fn "moq_track::edge::impl-Engine::pop_event" {
     result "Option<Event>" "moq_track::edge::Event"
 }
 public_fn "moq_track::edge::impl-Engine::used" {
+    doc What everything costs now, which is never more than `Config::with_max`.
     on "Engine" "moq_track::edge::Engine"
     receiver "&self" "moq_track::edge::Engine"
     result "u64"
 }
 public_fn "moq_track::edge::impl-Engine::pinned" {
+    doc What eviction spares of that.
     on "Engine" "moq_track::edge::Engine"
     receiver "&self" "moq_track::edge::Engine"
     result "u64"
 }
 public_fn "moq_track::edge::impl-Engine::allocated" {
+    doc Bytes of slabs on the heap.
     on "Engine" "moq_track::edge::Engine"
     receiver "&self" "moq_track::edge::Engine"
     result "u64"
 }
 public_fn "moq_track::edge::impl-Engine::tab" {
+    doc What a session's live edges and floors hold.
     on "Engine" "moq_track::edge::Engine"
     receiver "&self" "moq_track::edge::Engine"
-    parameter "Session" "moq_track::edge::Session"
+    parameter session "Session" "moq_track::edge::Session"
     result "u64"
 }
 public_fn "moq_track::edge::impl-Engine::group_size" {
+    doc What a group costs, or 0 if it isn't here.
     on "Engine" "moq_track::edge::Engine"
     receiver "&self" "moq_track::edge::Engine"
-    parameter "Track" "moq_track::edge::Track"
-    parameter "u64"
+    parameter track "Track" "moq_track::edge::Track"
+    parameter key "u64"
     result "u64"
 }
 public_fn "moq_track::edge::impl-Engine::open_session" {
+    doc Starts a session, whose tracks' live edges and floors may hold `limit` bytes together. `floors` says that it
+    doc publishes from this process, so its tracks keep some of the past.
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
-    parameter "Option<u64>"
-    parameter "bool"
+    parameter limit "Option<u64>"
+    parameter floors "bool"
     result "Option<Session>" "moq_track::edge::Session"
 }
 public_fn "moq_track::edge::impl-Engine::close_session" {
+    doc Ends a session, after its tracks are closed.
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
-    parameter "Session" "moq_track::edge::Session"
+    parameter session "Session" "moq_track::edge::Session"
 }
 public_fn "moq_track::edge::impl-Engine::open_track" {
+    doc Opens a track, of which those with a lower rank lose their live edges first. `fills` says that the source can be
+    doc asked for groups that were evicted.
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
-    parameter "Option<Session>" "moq_track::edge::Session"
-    parameter "u64"
-    parameter "bool"
+    parameter session "Option<Session>" "moq_track::edge::Session"
+    parameter rank "u64"
+    parameter fills "bool"
     result "Option<Track>" "moq_track::edge::Track"
 }
 public_fn "moq_track::edge::impl-Engine::set_rank" {
+    doc Changes which live edges are shed first.
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
-    parameter "Track" "moq_track::edge::Track"
-    parameter "u64"
+    parameter track "Track" "moq_track::edge::Track"
+    parameter rank "u64"
 }
 public_fn "moq_track::edge::impl-Engine::finish_track" {
+    doc No more groups come. What is there stays until it is evicted or expires, also the newest.
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
-    parameter "Track" "moq_track::edge::Track"
+    parameter track "Track" "moq_track::edge::Track"
 }
 public_fn "moq_track::edge::impl-Engine::close_track" {
+    doc Drops a track with all of its groups. Its readers find that it is gone.
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
-    parameter "Track" "moq_track::edge::Track"
+    parameter track "Track" "moq_track::edge::Track"
 }
 public_fn "moq_track::edge::impl-Engine::next_key" {
+    doc The newest key that a track had, plus one.
     on "Engine" "moq_track::edge::Engine"
     receiver "&self" "moq_track::edge::Engine"
-    parameter "Track" "moq_track::edge::Track"
+    parameter track "Track" "moq_track::edge::Track"
     result "Option<u64>"
 }
 public_fn "moq_track::edge::impl-Engine::begin" {
+    doc Starts a group, or answers a `Fetch` for it. `None` if it is there, if the track takes no more, or if there is no
+    doc room for it.
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
-    parameter "Track" "moq_track::edge::Track"
-    parameter "u64"
+    parameter track "Track" "moq_track::edge::Track"
+    parameter key "u64"
     result "Option<Group>" "moq_track::edge::Group"
 }
 public_fn "moq_track::edge::impl-Engine::refuse" {
+    doc Nobody has the group that a `Fetch` asked for.
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
-    parameter "Track" "moq_track::edge::Track"
-    parameter "u64"
+    parameter track "Track" "moq_track::edge::Track"
+    parameter key "u64"
 }
 public_fn "moq_track::edge::impl-Engine::write" {
+    doc Writes some of a frame, whose end `last` says that it is. `None` if the group is gone or finished.
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
-    parameter "Group" "moq_track::edge::Group"
-    parameter "&[u8]"
-    parameter "bool"
+    parameter group "Group" "moq_track::edge::Group"
+    parameter bytes "&[u8]"
+    parameter last "bool"
     result "Option<Taken>" "moq_track::engine::Taken"
 }
 public_fn "moq_track::edge::impl-Engine::finish" {
+    doc Ends a group. Its last frame has to be whole, or the group is dropped.
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
-    parameter "Group" "moq_track::edge::Group"
+    parameter group "Group" "moq_track::edge::Group"
     result "bool"
 }
 public_fn "moq_track::edge::impl-Engine::abort" {
+    doc Drops a group, which nobody can ask for again.
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
-    parameter "Group" "moq_track::edge::Group"
+    parameter group "Group" "moq_track::edge::Group"
 }
 public_fn "moq_track::edge::impl-Engine::open_reader" {
+    doc Reads a track's groups from `start` on, or from its newest one, to before `end`. Once there is a later group, it
+    doc waits for `budget` ticks for each one.
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
-    parameter "Track" "moq_track::edge::Track"
-    parameter "Option<u64>"
-    parameter "u64"
-    parameter "u64"
+    parameter track "Track" "moq_track::edge::Track"
+    parameter start "Option<u64>"
+    parameter end "u64"
+    parameter budget "u64"
     result "Option<Reader>" "moq_track::edge::Reader"
 }
 public_fn "moq_track::edge::impl-Engine::close_reader" {
+    doc Ends a reader. If it waits, its waker comes out once more.
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
-    parameter "Reader" "moq_track::edge::Reader"
+    parameter reader "Reader" "moq_track::edge::Reader"
 }
 public_fn "moq_track::edge::impl-Engine::poll" {
+    doc What the reader gets next. After `Wait`, `waker` comes out of `pop_woken` when it has to be called again.
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
-    parameter "Reader" "moq_track::edge::Reader"
-    parameter "u64"
+    parameter reader "Reader" "moq_track::edge::Reader"
+    parameter waker "u64"
     result "Step" "moq_track::edge::Step"
 }
 public_fn "moq_track::edge::impl-Engine::bytes" {
+    doc The bytes of the chunk that `poll` gave last.
     on "Engine" "moq_track::edge::Engine"
     receiver "&self" "moq_track::edge::Engine"
-    parameter "Reader" "moq_track::edge::Reader"
+    parameter reader "Reader" "moq_track::edge::Reader"
     result "Option<&[u8]>"
 }
 public_fn "moq_track::edge::impl-Engine::record" {
+    doc Bills a reader for what it has on record elsewhere. False if there is no room for more.
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
-    parameter "Reader" "moq_track::edge::Reader"
-    parameter "u64"
+    parameter reader "Reader" "moq_track::edge::Reader"
+    parameter bytes "u64"
     result "bool"
 }
 public_fn "moq_track::edge::impl-Engine::pin" {
+    doc Keeps a track's groups between two keys, both included, when there is too much. An unused one still expires,
+    doc and a live edge still loses frames to its session's own limit. `None` if pins would hold more than they may.
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
-    parameter "Track" "moq_track::edge::Track"
-    parameter "u64"
-    parameter "u64"
+    parameter track "Track" "moq_track::edge::Track"
+    parameter first "u64"
+    parameter last "u64"
     result "Option<Pin>" "moq_track::edge::Pin"
 }
 public_fn "moq_track::edge::impl-Engine::unpin" {
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
-    parameter "Pin" "moq_track::edge::Pin"
+    parameter pin "Pin" "moq_track::edge::Pin"
 }
 public_fn "moq_track::edge::impl-Engine::park_encoder" {
+    doc Keeps an encoder of so many bytes for whoever needs one next. False if there are enough, and it has to go.
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
-    parameter "u64"
+    parameter bytes "u64"
     result "bool"
 }
 public_fn "moq_track::edge::impl-Engine::take_encoder" {
+    doc Takes an unused encoder. False if there is none.
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
     result "bool"
 }
 public_fn "moq_track::edge::impl-Engine::resize" {
+    doc Changes the capacity, and evicts down to it at once. What is remembered of late and evicted groups stays until a write
+    doc pays for it.
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
-    parameter "u64"
+    parameter capacity "u64"
 }
 public_fn "moq_track::edge::impl-Engine::advance" {
+    doc The time. It never goes back. Wakes the readers that waited for long enough.
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
-    parameter "u64"
+    parameter now "u64"
 }
 public_fn "moq_track::edge::impl-Engine::due" {
+    doc When `advance` has something to do next.
     on "Engine" "moq_track::edge::Engine"
     receiver "&self" "moq_track::edge::Engine"
     result "u64"
 }
 public_fn "moq_track::edge::impl-Engine::sweep" {
+    doc Evicts what nobody used for long. Call it twice in each `Config::with_expiry`.
     on "Engine" "moq_track::edge::Engine"
     receiver "&mut self" "moq_track::edge::Engine"
 }
 public_type moq_track::engine::Event {
+    doc What the caller has to do, or may want to know.
     derive "Clone"
     derive "Copy"
     enum
     variant "Fetch" named
+    doc Ask the source for this group, and answer with `begin` or `refuse`.
     field "track" "Id" private
     field "key" "u64" private
     variant "Evicted" named
+    doc This group is gone.
     field "track" "Id" private
     field "key" "u64" private
     variant "Fold" named
+    doc The track's readers have to fold so many bytes of what they have on record.
     field "track" "Id" private
     field "bytes" "u64" private
     send
     sync
+    implements "Clone"
 }
 public_type moq_track::engine::Engine {
     field "config" "Config" private
@@ -407,32 +509,42 @@ public_type moq_track::engine::Engine {
     field "sessions" "Table<Session>" private
     field "pins" "Table<Pinned>" private
     field "spares" "Vec<Bill>" private
+    doc Unused encoders, which are billed until somebody takes them.
     field "tabs" "Vec<u32>" private
+    doc Accounts of sessions that ended.
     field "woken" "Vec<u64>" private
     field "events" "VecDeque<Event>" private
     field "now" "u64" private
     field "due" "u64" private
+    doc When some waiter's time is up, or earlier.
     send
     sync
 }
 public_type moq_track::engine::Taken {
+    doc How much of a frame a write took.
     derive "Clone"
     derive "Copy"
     derive "PartialEq"
     derive "Eq"
     enum
     variant "All" unit
+    doc All of it, and its end if the write said so.
     variant "Part" tuple
+    doc Only so many bytes, for there is no room. The rest has to be tried again, also if that is only the frame's end.
     field "0" "usize" private
     send
     sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
 }
 public_fn "moq_track::engine::impl-Engine::new" {
     on "Engine" "moq_track::engine::Engine"
-    parameter "Config" "moq_track::config::Config"
+    parameter config "Config" "moq_track::config::Config"
     result "Engine" "moq_track::engine::Engine"
 }
 public_fn "moq_track::engine::impl-Engine::pop_woken" {
+    doc The next task to wake.
     on "Engine" "moq_track::engine::Engine"
     receiver "&mut self" "moq_track::engine::Engine"
     result "Option<u64>"
@@ -445,112 +557,132 @@ public_fn "moq_track::engine::impl-Engine::pop_event" {
 public_fn "moq_track::engine::impl-Engine::ledger" {
     on "Engine" "moq_track::engine::Engine"
     receiver "&self" "moq_track::engine::Engine"
-    result "&Ledger"
+    result "&Ledger" "track_parts::ledger::Ledger"
 }
 public_fn "moq_track::engine::impl-Engine::tab" {
+    doc What a session's live edges and floors hold.
     on "Engine" "moq_track::engine::Engine"
     receiver "&self" "moq_track::engine::Engine"
-    parameter "Id"
+    parameter session "Id" "track_parts::table::Id"
     result "u64"
 }
 public_fn "moq_track::engine::impl-Engine::group_size" {
+    doc What a group costs, or 0 if it isn't here.
     on "Engine" "moq_track::engine::Engine"
     receiver "&self" "moq_track::engine::Engine"
-    parameter "Id"
-    parameter "u64"
+    parameter track "Id" "track_parts::table::Id"
+    parameter key "u64"
     result "u64"
 }
 public_fn "moq_track::engine::impl-Engine::allocated" {
+    doc Bytes of slabs on the heap.
     on "Engine" "moq_track::engine::Engine"
     receiver "&self" "moq_track::engine::Engine"
     result "u64"
 }
 public_fn "moq_track::engine::impl-Engine::open_session" {
+    doc Starts a session, whose tracks' live edges and floors may hold `limit` bytes together. `floors` says that it
+    doc publishes from this process, so its tracks keep some of the past.
     on "Engine" "moq_track::engine::Engine"
     receiver "&mut self" "moq_track::engine::Engine"
-    parameter "Option<u64>"
-    parameter "bool"
-    result "Option<Id>"
+    parameter limit "Option<u64>"
+    parameter floors "bool"
+    result "Option<Id>" "track_parts::table::Id"
 }
 public_fn "moq_track::engine::impl-Engine::close_session" {
+    doc Ends a session. Its tracks have to be closed before, or its account isn't used again.
     on "Engine" "moq_track::engine::Engine"
     receiver "&mut self" "moq_track::engine::Engine"
-    parameter "Id"
+    parameter session "Id" "track_parts::table::Id"
 }
 public_fn "moq_track::engine::impl-Engine::open_track" {
+    doc Opens a track. `fills` says that the source can be asked for groups that were evicted.
     on "Engine" "moq_track::engine::Engine"
     receiver "&mut self" "moq_track::engine::Engine"
-    parameter "Option<Id>"
-    parameter "u64"
-    parameter "bool"
-    result "Option<Id>"
+    parameter session "Option<Id>" "track_parts::table::Id"
+    parameter rank "u64"
+    parameter fills "bool"
+    result "Option<Id>" "track_parts::table::Id"
 }
 public_fn "moq_track::engine::impl-Engine::finish_track" {
+    doc No more groups come. What is there stays until it is evicted or expires, also the newest.
     on "Engine" "moq_track::engine::Engine"
     receiver "&mut self" "moq_track::engine::Engine"
-    parameter "Id"
+    parameter track "Id" "track_parts::table::Id"
 }
 public_fn "moq_track::engine::impl-Engine::close_track" {
+    doc Drops a track with all of its groups. Its readers find that it is gone.
     on "Engine" "moq_track::engine::Engine"
     receiver "&mut self" "moq_track::engine::Engine"
-    parameter "Id"
+    parameter track "Id" "track_parts::table::Id"
 }
 public_fn "moq_track::engine::impl-Engine::set_rank" {
+    doc Changes which live edges are shed first.
     on "Engine" "moq_track::engine::Engine"
     receiver "&mut self" "moq_track::engine::Engine"
-    parameter "Id"
-    parameter "u64"
+    parameter track "Id" "track_parts::table::Id"
+    parameter rank "u64"
 }
 public_fn "moq_track::engine::impl-Engine::begin" {
+    doc Starts a group, or answers a `Fetch` for it. `None` if it is there, if the track takes no more, or if there is no
+    doc room for it.
     on "Engine" "moq_track::engine::Engine"
     receiver "&mut self" "moq_track::engine::Engine"
-    parameter "Id"
-    parameter "u64"
-    result "Option<Id>"
+    parameter track "Id" "track_parts::table::Id"
+    parameter key "u64"
+    result "Option<Id>" "track_parts::table::Id"
 }
 public_fn "moq_track::engine::impl-Engine::next_key" {
+    doc The newest key that a track had, plus one.
     on "Engine" "moq_track::engine::Engine"
     receiver "&self" "moq_track::engine::Engine"
-    parameter "Id"
+    parameter track "Id" "track_parts::table::Id"
     result "Option<u64>"
 }
 public_fn "moq_track::engine::impl-Engine::write" {
+    doc Writes some of a frame, whose end `last` says that it is. `None` if the group is gone or finished.
     on "Engine" "moq_track::engine::Engine"
     receiver "&mut self" "moq_track::engine::Engine"
-    parameter "Id"
-    parameter "&[u8]"
-    parameter "bool"
+    parameter id "Id" "track_parts::table::Id"
+    parameter bytes "&[u8]"
+    parameter last "bool"
     result "Option<Taken>" "moq_track::engine::Taken"
 }
 public_fn "moq_track::engine::impl-Engine::finish" {
+    doc Ends a group. Its last frame has to be whole, or the group is dropped.
     on "Engine" "moq_track::engine::Engine"
     receiver "&mut self" "moq_track::engine::Engine"
-    parameter "Id"
+    parameter id "Id" "track_parts::table::Id"
     result "bool"
 }
 public_fn "moq_track::engine::impl-Engine::abort" {
+    doc Drops a group, which nobody can ask for again.
     on "Engine" "moq_track::engine::Engine"
     receiver "&mut self" "moq_track::engine::Engine"
-    parameter "Id"
+    parameter id "Id" "track_parts::table::Id"
 }
 public_fn "moq_track::engine::impl-Engine::refuse" {
+    doc Nobody has the group that a `Fetch` asked for.
     on "Engine" "moq_track::engine::Engine"
     receiver "&mut self" "moq_track::engine::Engine"
-    parameter "Id"
-    parameter "u64"
+    parameter track "Id" "track_parts::table::Id"
+    parameter key "u64"
 }
 public_fn "moq_track::engine::impl-Engine::park_encoder" {
+    doc Keeps an encoder of so many bytes for whoever needs one next. False if there are enough, and it has to go.
     on "Engine" "moq_track::engine::Engine"
     receiver "&mut self" "moq_track::engine::Engine"
-    parameter "u64"
+    parameter bytes "u64"
     result "bool"
 }
 public_fn "moq_track::engine::impl-Engine::spares" {
+    doc How many unused encoders there are.
     on "Engine" "moq_track::engine::Engine"
     receiver "&self" "moq_track::engine::Engine"
     result "u64"
 }
 public_fn "moq_track::engine::impl-Engine::take_encoder" {
+    doc Takes an unused encoder. False if there is none.
     on "Engine" "moq_track::engine::Engine"
     receiver "&mut self" "moq_track::engine::Engine"
     result "bool"
@@ -559,23 +691,61 @@ public_fn "moq_track::engine::impl-Engine::take_encoder" {
     clause "ensures"
 }
 public_fn "moq_track::engine::impl-Engine::end" {
+    doc Ends every track, group and reader. Each task that waits comes out of `pop_woken`.
     on "Engine" "moq_track::engine::Engine"
     receiver "&mut self" "moq_track::engine::Engine"
     clause "ensures"
 }
 public_fn "moq_track::engine::impl-Engine::close" {
+    doc Ends everything, and gives the wakes that are left.
     on "Engine" "moq_track::engine::Engine"
     receiver "self" "moq_track::engine::Engine"
     result "Vec<u64>" "alloc::vec::Vec"
 }
 public_fn moq_track::script::cache_trace {
-    parameter "&[u8]"
+    doc Does what the bytes say, two for each step, and gives all that a step changed.
+    parameter bytes "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"
 }
 public_fn moq_track::script::cache_cases {
-    parameter "&[u8]"
+    doc The same as one number, for the tests.
+    parameter bytes "&[u8]"
     result "u64"
 }
 crate slab
 crate rangemap
 crate track_parts
+public_type track_parts::ledger::Ledger {
+    derive "Drop"
+    field "entries" "Vec<Entry>" private invariant
+    field "free" "Vec<u32>" private
+    field "sums" "Vec<u64>" private invariant
+    field "used" "u64" private invariant
+    field "max" "u64" private invariant
+    field "stamps" "u128" private invariant
+    field "count" "u64" private invariant
+    ghost "within"
+    ghost "used_is"
+    ghost "sums_are"
+    ghost "sampled"
+    ghost "few"
+    ghost "fixed"
+    ghost "sound"
+    send
+    sync
+    drop "track_parts::ledger::Ledger::impl-Drop::drop"
+}
+public_type track_parts::table::Id {
+    doc One value, until it is taken out. No later value has the same id.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "slot" "u32" private
+    field "serial" "u64" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}

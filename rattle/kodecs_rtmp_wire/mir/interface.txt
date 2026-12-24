@@ -1,30 +1,39 @@
 public_type kodecs_rtmp_wire::amf0::Amf0Error {
+    doc Why bytes aren't AMF0.
     derive "Clone"
     derive "Copy"
     derive "Drop"
     enum
     variant "MaxDepthExceeded" unit
+    doc Containers nest deeper than [`MAX_DEPTH`].
     variant "UnknownMarker" tuple
+    doc No value starts with this byte.
     field "0" "u8" private
     variant "UnexpectedEof" unit
+    doc The bytes end inside a value.
     variant "InvalidString" unit
+    doc A string or a name isn't UTF-8.
     send
     sync
+    implements "Clone"
     drop "kodecs_rtmp_wire::amf0::Amf0Error::impl-Drop::drop"
 }
 public_type kodecs_rtmp_wire::amf0::Value {
+    doc A value, whose text and contents are those of the message.
     lifetime "'a"
     derive "Clone"
     derive "Copy"
     derive "Drop"
     enum
     variant "Number" tuple
+    doc The bits of an IEEE 754 double, which may be a NaN.
     field "0" "u64" private
     variant "Boolean" tuple
     field "0" "bool" private
     variant "Utf8String" tuple
     field "0" "&'a str" private
     variant "Object" tuple
+    doc An object, or an ECMA array, whose count is only advice.
     field "0" "Properties<'a>" private
     variant "StrictArray" tuple
     field "0" "Values<'a>" private
@@ -32,9 +41,11 @@ public_type kodecs_rtmp_wire::amf0::Value {
     variant "Undefined" unit
     send
     sync
+    implements "Clone"
     drop "kodecs_rtmp_wire::amf0::Value::impl-Drop::drop"
 }
 public_type kodecs_rtmp_wire::amf0::Values {
+    doc Values in the order of their bytes.
     lifetime "'a"
     derive "Clone"
     derive "Copy"
@@ -43,9 +54,11 @@ public_type kodecs_rtmp_wire::amf0::Values {
     field "count" "usize" private
     send
     sync
+    implements "Clone"
     drop "kodecs_rtmp_wire::amf0::Values::impl-Drop::drop"
 }
 public_type kodecs_rtmp_wire::amf0::Property {
+    doc A value of an object, and its name.
     lifetime "'a"
     derive "Clone"
     derive "Copy"
@@ -54,6 +67,7 @@ public_type kodecs_rtmp_wire::amf0::Property {
     field "value" "Value<'a>" private
     send
     sync
+    implements "Clone"
     drop "kodecs_rtmp_wire::amf0::Property::impl-Drop::drop"
 }
 public_fn "kodecs_rtmp_wire::amf0::impl-Property-a::name" {
@@ -69,6 +83,7 @@ public_fn "kodecs_rtmp_wire::amf0::impl-Property-a::value" {
     result "Value<'a>" "kodecs_rtmp_wire::amf0::Value"
 }
 public_type kodecs_rtmp_wire::amf0::Properties {
+    doc The names and values of an object in the order of their bytes, with duplicates.
     lifetime "'a"
     derive "Clone"
     derive "Copy"
@@ -76,21 +91,26 @@ public_type kodecs_rtmp_wire::amf0::Properties {
     field "bytes" "&'a [u8]" private
     send
     sync
+    implements "Clone"
     drop "kodecs_rtmp_wire::amf0::Properties::impl-Drop::drop"
 }
 public_fn "kodecs_rtmp_wire::amf0::impl-Values-a::decode" {
+    doc Checks a whole message, also what nobody will read.
     on "Values<'a>" "kodecs_rtmp_wire::amf0::Values"
     on_lifetime "'a"
-    parameter "&'a [u8]"
+    parameter bytes "&'a [u8]"
     result "Result<Values<'a>, Amf0Error>" "kodecs_rtmp_wire::amf0::Values" "kodecs_rtmp_wire::amf0::Amf0Error"
 }
 public_fn "kodecs_rtmp_wire::amf0::impl-Values-a::len" {
+    doc How many are left.
     on "Values<'a>" "kodecs_rtmp_wire::amf0::Values"
     on_lifetime "'a"
     receiver "&self" "kodecs_rtmp_wire::amf0::Values"
     result "usize"
 }
 public_fn "kodecs_rtmp_wire::amf0::impl-Values-a::next" {
+    doc The next value, or `None` after the last. `decode` has read it before, so it is never an error, which is tested and
+    doc not proven.
     on "Values<'a>" "kodecs_rtmp_wire::amf0::Values"
     on_lifetime "'a"
     receiver "&mut self" "kodecs_rtmp_wire::amf0::Values"
@@ -98,6 +118,7 @@ public_fn "kodecs_rtmp_wire::amf0::impl-Values-a::next" {
     clause "ensures"
 }
 public_fn "kodecs_rtmp_wire::amf0::impl-Properties-a::next" {
+    doc The next name and value, or `None` after the last. Like [`Values::next`], it is never an error.
     on "Properties<'a>" "kodecs_rtmp_wire::amf0::Properties"
     on_lifetime "'a"
     receiver "&mut self" "kodecs_rtmp_wire::amf0::Properties"
@@ -105,31 +126,38 @@ public_fn "kodecs_rtmp_wire::amf0::impl-Properties-a::next" {
     clause "ensures"
 }
 public_fn "kodecs_rtmp_wire::amf0::impl-Properties-a::get" {
+    doc The last value of this name, as a later duplicate overrides an earlier one.
     on "Properties<'a>" "kodecs_rtmp_wire::amf0::Properties"
     on_lifetime "'a"
     receiver "self" "kodecs_rtmp_wire::amf0::Properties"
-    parameter "&str"
+    parameter name "&str"
     result "Result<Option<Value<'a>>, Amf0Error>" "kodecs_rtmp_wire::amf0::Value" "kodecs_rtmp_wire::amf0::Amf0Error"
 }
 public_type kodecs_rtmp_wire::amf0::EncodeError {
+    doc Why a value has no bytes.
     derive "Clone"
     derive "Copy"
     derive "Drop"
     enum
     variant "StringTooLong" unit
+    doc A string or a name is longer than 65,535 bytes.
     variant "Invalid" tuple
+    doc A container whose contents aren't AMF0, which `decode` never gives.
     field "0" "Amf0Error" private
     send
     sync
+    implements "Clone"
     drop "kodecs_rtmp_wire::amf0::EncodeError::impl-Drop::drop"
 }
 public_fn kodecs_rtmp_wire::amf0::encode {
-    parameter "Value<'_>" "kodecs_rtmp_wire::amf0::Value"
-    parameter "usize"
-    parameter "&mut Vec<u8>" "alloc::vec::Vec"
+    doc Appends a value, inside of `depth` containers. An ECMA array becomes an object.
+    parameter value "Value<'_>" "kodecs_rtmp_wire::amf0::Value"
+    parameter depth "usize"
+    parameter out "&mut Vec<u8>" "alloc::vec::Vec"
     result "Result<(), EncodeError>" "kodecs_rtmp_wire::amf0::EncodeError"
 }
 public_type kodecs_rtmp_wire::cases::Trace {
+    doc What a part answered.
     derive "Drop"
     field "bytes" "Vec<u8>" private
     send
@@ -142,56 +170,66 @@ public_fn "kodecs_rtmp_wire::cases::impl-Trace::bytes" {
     result "&[u8]"
 }
 public_fn kodecs_rtmp_wire::cases::amf0 {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "Trace" "kodecs_rtmp_wire::cases::Trace"
 }
 public_fn kodecs_rtmp_wire::cases::amf0_encoded {
-    parameter "&[u8]"
+    doc The bytes of all values, written again.
+    parameter bytes "&[u8]"
     result "Option<Trace>" "kodecs_rtmp_wire::cases::Trace"
 }
 public_fn kodecs_rtmp_wire::cases::handshake {
-    parameter "&[u8]"
+    doc Byte 0 has our side and whether we begin, and byte 1 how to split what the peer sends. Then come the seed that gives
+    doc `kodecs-rtmp` its random bytes, those bytes, and the peer's.
+    parameter bytes "&[u8]"
     result "Option<Trace>" "kodecs_rtmp_wire::cases::Trace"
 }
 public_fn kodecs_rtmp_wire::cases::chunks {
-    parameter "&[u8]"
+    doc Byte 0 says how to split what the peer sends, which is the rest.
+    parameter bytes "&[u8]"
     result "Trace" "kodecs_rtmp_wire::cases::Trace"
 }
 public_fn kodecs_rtmp_wire::cases::serializer {
-    parameter "&[u8]"
+    doc Each 8 bytes are a message, or a new size of our chunks. Gives the chunks, and what the decoder makes of them.
+    parameter bytes "&[u8]"
     result "Trace" "kodecs_rtmp_wire::cases::Trace"
 }
 public_fn kodecs_rtmp_wire::cases::amf0_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn kodecs_rtmp_wire::cases::handshake_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn kodecs_rtmp_wire::cases::chunks_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn kodecs_rtmp_wire::cases::serializer_cases {
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_type kodecs_rtmp_wire::chunk::ChunkError {
+    doc Why a peer's bytes aren't chunks. Each one ends the connection.
     derive "Clone"
     derive "Copy"
     derive "Drop"
     enum
     variant "NoPreviousChunk" tuple
+    doc A header refers to an earlier one that this chunk stream doesn't have.
     field "0" "u32" private
     variant "ChunkStreamLimit" unit
     variant "AssemblyLimit" unit
     variant "InputLimit" unit
     variant "InconsistentMessage" tuple
+    doc The header changed in the middle of the message of this chunk stream.
     field "0" "u32" private
     variant "Poisoned" unit
+    doc There was an error before.
     send
     sync
+    implements "Clone"
     drop "kodecs_rtmp_wire::chunk::ChunkError::impl-Drop::drop"
 }
 public_type kodecs_rtmp_wire::chunk::Message {
@@ -215,6 +253,7 @@ public_fn "kodecs_rtmp_wire::chunk::impl-Message::kind" {
     result "u8"
 }
 public_fn "kodecs_rtmp_wire::chunk::impl-Message::stream" {
+    doc The message stream, which is a number of the application and no chunk stream.
     on "Message" "kodecs_rtmp_wire::chunk::Message"
     receiver "&self" "kodecs_rtmp_wire::chunk::Message"
     result "u32"
@@ -225,14 +264,17 @@ public_fn "kodecs_rtmp_wire::chunk::impl-Message::data" {
     result "&[u8]"
 }
 public_type kodecs_rtmp_wire::chunk::Decoder {
+    doc Turns a peer's bytes into messages.
     derive "Drop"
     field "max_chunk" "usize" private invariant
     field "stage" "Stage" private invariant
     field "streams" "Vec<Stream>" private invariant
     field "current" "usize" private invariant
     field "charged" "usize" private invariant
+    doc The lengths that the headers of all unfinished messages promise.
     field "input" "Vec<u8>" private invariant
     field "start" "usize" private invariant
+    doc Where the bytes start that aren't read.
     ghost "chunk"
     ghost "few"
     ghost "ready"
@@ -248,15 +290,20 @@ public_fn "kodecs_rtmp_wire::chunk::impl-Decoder::new" {
     result "Decoder" "kodecs_rtmp_wire::chunk::Decoder"
 }
 public_fn "kodecs_rtmp_wire::chunk::impl-Decoder::next" {
+    doc Takes new bytes of the peer and gives the next whole message. After a message, call it again with no bytes. After
+    doc `None`, it needs more. After an error, it gives only errors.
+    doc
+    doc A message can change how the next bytes are read: see [`Decoder::set_max_chunk`] and [`Decoder::abort`].
     on "Decoder" "kodecs_rtmp_wire::chunk::Decoder"
     receiver "&mut self" "kodecs_rtmp_wire::chunk::Decoder"
-    parameter "&[u8]"
+    parameter bytes "&[u8]"
     result "Result<Option<Message>, ChunkError>" "kodecs_rtmp_wire::chunk::Message" "kodecs_rtmp_wire::chunk::ChunkError"
 }
 public_fn "kodecs_rtmp_wire::chunk::impl-Decoder::set_max_chunk" {
+    doc Follows the peer's `SetChunkSize`. `false` if no chunk can have this size.
     on "Decoder" "kodecs_rtmp_wire::chunk::Decoder"
     receiver "&mut self" "kodecs_rtmp_wire::chunk::Decoder"
-    parameter "usize"
+    parameter size "usize"
     result "bool"
 }
 public_fn "kodecs_rtmp_wire::chunk::impl-Decoder::max_chunk" {
@@ -266,11 +313,13 @@ public_fn "kodecs_rtmp_wire::chunk::impl-Decoder::max_chunk" {
     clause "ensures"
 }
 public_fn "kodecs_rtmp_wire::chunk::impl-Decoder::abort" {
+    doc Follows the peer's `Abort`: forgets the unfinished message of this chunk stream, and not its last header.
     on "Decoder" "kodecs_rtmp_wire::chunk::Decoder"
     receiver "&mut self" "kodecs_rtmp_wire::chunk::Decoder"
-    parameter "u32"
+    parameter csid "u32"
 }
 public_type kodecs_rtmp_wire::handshake::Side {
+    doc Which side we are.
     derive "Clone"
     derive "Copy"
     derive "Drop"
@@ -279,24 +328,31 @@ public_type kodecs_rtmp_wire::handshake::Side {
     variant "Client" unit
     send
     sync
+    implements "Clone"
     drop "kodecs_rtmp_wire::handshake::Side::impl-Drop::drop"
 }
 public_type kodecs_rtmp_wire::handshake::HandshakeError {
+    doc Why a handshake failed.
     derive "Clone"
     derive "Copy"
     derive "Drop"
     enum
     variant "BadVersion" unit
+    doc The peer doesn't speak version 3.
     variant "Finished" unit
+    doc The handshake has failed or finished before.
     send
     sync
+    implements "Clone"
     drop "kodecs_rtmp_wire::handshake::HandshakeError::impl-Drop::drop"
 }
 public_type kodecs_rtmp_wire::handshake::Handshake {
+    doc One side of a handshake.
     derive "Drop"
     field "side" "Side" private
     field "stage" "Stage" private
     field "input" "Vec<u8>" private
+    doc The bytes of a packet that isn't whole. After the handshake, what followed it.
     field "random" "Vec<u8>" private invariant
     ghost "enough"
     send
@@ -304,29 +360,35 @@ public_type kodecs_rtmp_wire::handshake::Handshake {
     drop "kodecs_rtmp_wire::handshake::Handshake::impl-Drop::drop"
 }
 public_fn "kodecs_rtmp_wire::handshake::impl-Handshake::new" {
+    doc `None` unless there are [`RANDOM`] random bytes, which nobody else may know.
     on "Handshake" "kodecs_rtmp_wire::handshake::Handshake"
-    parameter "Side" "kodecs_rtmp_wire::handshake::Side"
-    parameter "&[u8]"
+    parameter side "Side" "kodecs_rtmp_wire::handshake::Side"
+    parameter random "&[u8]"
     result "Option<Handshake>" "kodecs_rtmp_wire::handshake::Handshake"
 }
 public_fn "kodecs_rtmp_wire::handshake::impl-Handshake::start" {
+    doc Appends our version and packet 1 to `out`, unless they were sent before. A client begins with this.
     on "Handshake" "kodecs_rtmp_wire::handshake::Handshake"
     receiver "&mut self" "kodecs_rtmp_wire::handshake::Handshake"
-    parameter "&mut Vec<u8>" "alloc::vec::Vec"
+    parameter out "&mut Vec<u8>" "alloc::vec::Vec"
 }
 public_fn "kodecs_rtmp_wire::handshake::impl-Handshake::process" {
+    doc Reads bytes of the peer, and appends what we answer to `out`. It gives whether the handshake is complete, and an
+    doc error ends it. We don't check the peer's packet 2, since Flash Player signs it in another way.
     on "Handshake" "kodecs_rtmp_wire::handshake::Handshake"
     receiver "&mut self" "kodecs_rtmp_wire::handshake::Handshake"
-    parameter "&[u8]"
-    parameter "&mut Vec<u8>" "alloc::vec::Vec"
+    parameter bytes "&[u8]"
+    parameter out "&mut Vec<u8>" "alloc::vec::Vec"
     result "Result<bool, HandshakeError>" "kodecs_rtmp_wire::handshake::HandshakeError"
 }
 public_fn "kodecs_rtmp_wire::handshake::impl-Handshake::remaining" {
+    doc What the peer sent after a complete handshake.
     on "Handshake" "kodecs_rtmp_wire::handshake::Handshake"
     receiver "&self" "kodecs_rtmp_wire::handshake::Handshake"
     result "&[u8]"
 }
 public_type kodecs_rtmp_wire::serializer::Outgoing {
+    doc A message to send.
     lifetime "'a"
     derive "Clone"
     derive "Copy"
@@ -337,18 +399,20 @@ public_type kodecs_rtmp_wire::serializer::Outgoing {
     field "data" "&'a [u8]" private
     send
     sync
+    implements "Clone"
     drop "kodecs_rtmp_wire::serializer::Outgoing::impl-Drop::drop"
 }
 public_fn "kodecs_rtmp_wire::serializer::impl-Outgoing-a::new" {
     on "Outgoing<'a>" "kodecs_rtmp_wire::serializer::Outgoing"
     on_lifetime "'a"
-    parameter "u32"
-    parameter "u8"
-    parameter "u32"
-    parameter "&'a [u8]"
+    parameter timestamp "u32"
+    parameter kind "u8"
+    parameter stream "u32"
+    parameter data "&'a [u8]"
     result "Outgoing<'a>" "kodecs_rtmp_wire::serializer::Outgoing"
 }
 public_type kodecs_rtmp_wire::serializer::Options {
+    doc How to send it.
     derive "Clone"
     derive "Copy"
     derive "Drop"
@@ -356,12 +420,15 @@ public_type kodecs_rtmp_wire::serializer::Options {
     field "droppable" "bool" private
     send
     sync
+    implements "Clone"
     drop "kodecs_rtmp_wire::serializer::Options::impl-Drop::drop"
 }
 public_fn "kodecs_rtmp_wire::serializer::impl-Options::new" {
+    doc `uncompressed` writes all of the first header, which some peers need. With `droppable`, the caller may skip these
+    doc bytes, so the next message of the same chunk stream has a full header.
     on "Options" "kodecs_rtmp_wire::serializer::Options"
-    parameter "bool"
-    parameter "bool"
+    parameter uncompressed "bool"
+    parameter droppable "bool"
     result "Options" "kodecs_rtmp_wire::serializer::Options"
 }
 public_type kodecs_rtmp_wire::serializer::Encoder {
@@ -378,18 +445,21 @@ public_fn "kodecs_rtmp_wire::serializer::impl-Encoder::new" {
     result "Encoder" "kodecs_rtmp_wire::serializer::Encoder"
 }
 public_fn "kodecs_rtmp_wire::serializer::impl-Encoder::set_max_chunk" {
+    doc Appends the message that tells the peer of a new size, which has to be sent, and then uses it. `false` if no chunk
+    doc can have this size.
     on "Encoder" "kodecs_rtmp_wire::serializer::Encoder"
     receiver "&mut self" "kodecs_rtmp_wire::serializer::Encoder"
-    parameter "u32"
-    parameter "u32"
-    parameter "&mut Vec<u8>" "alloc::vec::Vec"
+    parameter size "u32"
+    parameter timestamp "u32"
+    parameter out "&mut Vec<u8>" "alloc::vec::Vec"
     result "bool"
 }
 public_fn "kodecs_rtmp_wire::serializer::impl-Encoder::encode" {
+    doc Appends the chunks of a message. `false` if it is longer than [`MAX_MESSAGE`], and then nothing changes.
     on "Encoder" "kodecs_rtmp_wire::serializer::Encoder"
     receiver "&mut self" "kodecs_rtmp_wire::serializer::Encoder"
-    parameter "Outgoing<'_>" "kodecs_rtmp_wire::serializer::Outgoing"
-    parameter "Options" "kodecs_rtmp_wire::serializer::Options"
-    parameter "&mut Vec<u8>" "alloc::vec::Vec"
+    parameter message "Outgoing<'_>" "kodecs_rtmp_wire::serializer::Outgoing"
+    parameter options "Options" "kodecs_rtmp_wire::serializer::Options"
+    parameter out "&mut Vec<u8>" "alloc::vec::Vec"
     result "bool"
 }

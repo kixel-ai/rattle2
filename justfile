@@ -425,6 +425,11 @@ kodecs-syntax-streams:
     parity/kodecs_syntax/fetch.sh conformance
     quest gate cargo run --profile fuzz --manifest-path parity/kodecs_syntax/Cargo.toml -- streams
 
+# Compare how many instructions rattle/kodecs_h264 and kodecs-h264 take to read streams, with swole.
+kodecs-syntax-sim:
+    parity/kodecs_syntax/fetch.sh
+    cd parity/kodecs_syntax && nix develop ../..#bench --command quest gate swole sim -- --bench h264
+
 # Record what kodecs' own crates answer, which `just ci` compares with ours. Then run `just mir kodecs_h264 opus_range`.
 kodecs-syntax-record:
     #!/usr/bin/env bash

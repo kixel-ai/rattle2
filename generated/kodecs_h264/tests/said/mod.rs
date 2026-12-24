@@ -23,7 +23,8 @@ pub fn sorted(text: &str) -> String {
         match it {
             '{' | '[' | '(' => open.push(std::mem::replace(&mut now, (it, vec![String::new()]))),
             '}' | ']' | ')' => {
-                let (bracket, mut parts) = std::mem::replace(&mut now, open.pop().expect("an open bracket"));
+                let (bracket, mut parts) =
+                    std::mem::replace(&mut now, open.pop().expect("an open bracket"));
                 parts = parts.iter().map(|it| it.trim().to_owned()).collect();
                 if bracket == '{' {
                     parts.sort();
@@ -65,7 +66,13 @@ pub fn stream(bytes: &[u8]) -> String {
 
 fn nal(nal: &Nalu, left: usize, out: &mut String) {
     let Nalu { header, payload } = nal;
-    write!(out, "{header:?} {} {} {left} ", header.type_.value(), hash(payload)).expect("room");
+    write!(
+        out,
+        "{header:?} {} {} {left} ",
+        header.type_.value(),
+        hash(payload)
+    )
+    .expect("room");
     let (rbsp, whole) = kodecs_h264::unescape_prefix(payload);
     let mut escaped = Vec::new();
     kodecs_h264::escape(&rbsp, &mut escaped);
@@ -73,7 +80,10 @@ fn nal(nal: &Nalu, left: usize, out: &mut String) {
     write!(out, "{} {whole} {} {all:?} ", hash(&rbsp), hash(&escaped)).expect("room");
     if header.type_ == NaluType::Sps {
         let unit = [&[0x67], *payload].concat();
-        let (sps, metadata) = (Sps::parse(&unit, MAX_BYTES), SpsMetadata::parse(&unit, MAX_BYTES));
+        let (sps, metadata) = (
+            Sps::parse(&unit, MAX_BYTES),
+            SpsMetadata::parse(&unit, MAX_BYTES),
+        );
         write!(out, "{sps:?} {metadata:?} ").expect("room");
     }
 }

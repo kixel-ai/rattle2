@@ -41,7 +41,10 @@ pub fn compare(target: &Target, input: &[u8]) -> String {
             let (from, to) = (same.saturating_sub(200), (same + 200).min(it.len()));
             it[from..to].escape_ascii().to_string()
         });
-        panic!("{} of {input:02x?}, at {same}\nreal {real}\nours {ours}", target.name);
+        panic!(
+            "{} of {input:02x?}, at {same}\nreal {real}\nours {ours}",
+            target.name
+        );
     }
     real.map_or("refused".into(), |it| (target.label)(&it))
 }

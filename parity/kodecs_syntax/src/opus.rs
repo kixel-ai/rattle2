@@ -1,7 +1,7 @@
 //! The range decoder of `kodecs-opus`, whose module is private, so this has its source.
 
-use rand::rngs::StdRng;
 use rand::RngExt;
+use rand::rngs::StdRng;
 
 use crate::Target;
 
@@ -72,7 +72,11 @@ impl Range for range::Decoder<'_> {
 }
 
 fn encode(answers: Vec<[u32; 4]>) -> Vec<u8> {
-    answers.as_flattened().iter().flat_map(|it| it.to_le_bytes()).collect()
+    answers
+        .as_flattened()
+        .iter()
+        .flat_map(|it| it.to_le_bytes())
+        .collect()
 }
 
 /// A few calls, and a frame that they often read past the end of.
@@ -89,7 +93,13 @@ fn input(rng: &mut StdRng) -> Vec<u8> {
     let len = rng.random_range(0..most);
     let zeros = [0.0, 0.0, 0.5, 1.0][rng.random_range(0..4)];
     let rare = [0, 0xff][rng.random_range(0..2)];
-    bytes.extend((0..len).map(|_| if rng.random_bool(zeros) { rare } else { rng.random() }));
+    bytes.extend((0..len).map(|_| {
+        if rng.random_bool(zeros) {
+            rare
+        } else {
+            rng.random()
+        }
+    }));
     bytes
 }
 
@@ -98,5 +108,8 @@ fn label(answers: &[u8]) -> String {
     let word = |at: usize| u32::from_le_bytes(answers[at..at + 4].try_into().expect("4 bytes"));
     let last = answers.len() - 16;
     let bytes = (word(last + 8) / 8).checked_ilog2();
-    format!("{bytes:?} bytes, {:?} bits", word(last).checked_ilog2().map(|it| it / 6))
+    format!(
+        "{bytes:?} bytes, {:?} bits",
+        word(last).checked_ilog2().map(|it| it / 6)
+    )
 }

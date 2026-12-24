@@ -23,7 +23,11 @@ fn range_cases() {
         if cfg!(miri) && index % 8 != 0 {
             continue;
         }
-        assert_eq!(opus_range::range_cases(&bytes(case)).to_string(), answer, "{case}");
+        assert_eq!(
+            opus_range::range_cases(&bytes(case)).to_string(),
+            answer,
+            "{case}"
+        );
     }
 }
 

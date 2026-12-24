@@ -11,7 +11,7 @@ import rattle2_spike
 rattle2_spike.sum(b"rattle")  # 652
 ```
 
-**A real library is proven too.** [`rattle/kongest`](rattle/kongest) is [moq](https://github.com/moq-dev/moq)'s congestion control, BBR3, CUBIC, their pacers and delivery rates, [ported to Rattle](#kongest). The Rust that we translate it to passes [moq's own tests](#inside-moq) in place of the original. moq's [message codecs](#wire-codecs) and [media parsers](#media-parsers) are ported too: no bytes from a peer make them panic, read out of bounds or run forever. So are [kodecs' H.265 and RTMP parsers](#kodecs-parsers), and moq's [authorization decisions](#authorization): a token never grants more than its key's scope.
+**A real library is proven too.** [`rattle/kongest`](rattle/kongest) is [moq](https://github.com/moq-dev/moq)'s congestion control, BBR3, CUBIC, their pacers and delivery rates, [ported to Rattle](#kongest). The Rust that we translate it to passes [moq's own tests](#inside-moq) in place of the original. moq's [message codecs](#wire-codecs) and [media parsers](#media-parsers) are ported too: no bytes from a peer make them panic, read out of bounds or run forever. So are [kodecs' H.264, H.265 and RTMP parsers and Opus's range decoder](#kodecs-parsers), and moq's [authorization decisions](#authorization): a token never grants more than its key's scope.
 
 This is an unofficial experiment, not affiliated with Anthropic. Plans are in [quest/](quest/README.md).
 
@@ -20,7 +20,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [154 mistakes](mir2rs/tests/planted.txt) that we planted in `mir2rs`, one at a time |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [159 mistakes](mir2rs/tests/planted.txt) that we planted in `mir2rs`, one at a time |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from](generated/boundary/tests/crossing.rs) [Rust](generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2, Node and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
@@ -53,7 +53,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | `moq_auth` decides the same as moq's own | **Tested**, [as below](#authorization) |
 | [moq's archive core](#archive-core) gives each stored key one meaning, holds no more than its caps, and writes and reads an archive in an order that shows no wrong end | **Proven** by Rattle, about its MIR and [a model of the store](#archive-core) |
 | That core does the same as moq's own | **Tested**, except for its loader and cuts, [which moq doesn't have yet](#archive-core) |
-| [kodecs' H.265 and RTMP parsers](#kodecs-parsers) never panic, overflow or read out of bounds, whatever the bytes, and always end | **Proven** by Rattle, about their MIR |
+| [kodecs' H.264, H.265 and RTMP parsers and its Opus range decoder](#kodecs-parsers) never panic, overflow or read out of bounds, whatever the bytes, and always end | **Proven** by Rattle, about their MIR |
 | They read the same as kodecs' own | **Tested**, [as below](#kodecs-parsers) |
 | [moq-mux's media parsers](#media-parsers) never panic, overflow or read out of bounds, and always end. They rescale times exactly | **Proven** by Rattle, about their MIR |
 | The parsers do the same as moq-mux | **Tested**, [as below](#media-parsers) |
@@ -1925,7 +1925,7 @@ Not ported: what retention deletes by age, groups that a deleted object tore, th
 
 ## kodecs' parsers
 
-Two parsers of [kodecs](https://github.com/moq-dev/kodecs) at [`b89032a`](https://github.com/moq-dev/kodecs/tree/b89032a7058717ac734cfb72b24da6d4bb192446) that read what a stranger sends: [`kodecs_h265`](rattle/kodecs_h265/src), for NAL units, parameter sets and slice headers, and [`kodecs_rtmp_wire`](rattle/kodecs_rtmp_wire/src), for RTMP's handshake, chunks and AMF0, without its sessions.
+The first two parsers of [kodecs](https://github.com/moq-dev/kodecs) at [`b89032a`](https://github.com/moq-dev/kodecs/tree/b89032a7058717ac734cfb72b24da6d4bb192446) that read what a stranger sends: [`kodecs_h265`](rattle/kodecs_h265/src), for NAL units, parameter sets and slice headers, and [`kodecs_rtmp_wire`](rattle/kodecs_rtmp_wire/src), for RTMP's handshake, chunks and AMF0, without its sessions.
 
 | Claim | How we know |
 |---|---|
@@ -1939,12 +1939,50 @@ Two parsers of [kodecs](https://github.com/moq-dev/kodecs) at [`b89032a`](https:
 
 A few things differ from kodecs:
 
-- An H.265 payload of over 256 MiB is refused, so that a bit's position fits in 32 bits.
+- An H.264 or H.265 payload of over 256 MiB is refused, so that a bit's position fits in 32 bits.
 - An SPS that comes again always has its PPSs read again, where kodecs compares it first. The result is the same.
 - RTMP's decoder waits for a whole chunk header, so an unfinished one counts towards the 64 MiB that can wait to be read.
 - A caller passes in the handshake's random numbers, and a message copies its data.
 - AMF0 is written to the caller's buffer, so an error leaves what came before it there. kodecs then returns nothing.
 - In Rust, the H.265 structs are opaque. All they give is [a trace of every field](rattle/kodecs_h265/src/trace.rt), which is enough to compare them but not to replace kodecs' own.
+
+### H.264 and Opus
+
+What both decoders read first of a stranger's bits, from kodecs at [`17f1035`](https://github.com/moq-dev/kodecs/tree/17f1035e79815a7bc54e1acd9493c00362af6ce7). [`kodecs_h264`](rattle/kodecs_h264/src) is all that `kodecs-h264` parses before a slice's macroblocks: NAL units, parameter sets and slice headers. [`opus_range`](rattle/opus_range/src/decoder.rt) is the decoder of `kodecs-opus`'s range coder. The rest of both decoders stays in Rust, and is not proven. H.264 and H.265 share [one reader of bits](rattle/rbsp/src).
+
+| Claim | How we know |
+|---|---|
+| Every function ends, and none panics, overflows, or reads out of bounds, whatever the bytes and the calls | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
+| Every SPS, PPS and slice header that [`Parser`](rattle/kodecs_h264/src/parser.rt) gives has its sizes within [what a decoder relies on](rattle/kodecs_h264/specs/Lib.antt): a picture and its decoded picture buffer fit the level, a crop leaves something, a slice starts in the picture, each of its lists has up to 32 references, and it has as many weights as references | **Proven** |
+| Opus's range is above 2^23 after every call, so it is never 0, and a table's symbol is an index of the table | **Proven**, for any table and any calls |
+| A read past either end of an Opus frame gives zeros, as [RFC 6716](https://www.rfc-editor.org/rfc/rfc6716#section-4.1) says | **Proven** of [the two functions](rattle/opus_range/src/decoder.rt) that take a byte from it. That a symbol is then what it would be with zeros there is **tested** |
+| Both answer as kodecs' own do, errors included | **Tested** by [`just kodecs-syntax`](parity/kodecs_syntax/src): in 45 seconds, 430,000 H.264 streams, mutated from kodecs' fixtures or made up, and 18 million scripts of calls to the range decoder. `just kodecs-syntax-streams` compares all units of kodecs' 99 conformance streams from ITU-T H.264.1, with 16,645 slices |
+| kodecs-opus decodes the same with our range decoder in it | **Tested** by [`just opus-range`](generated/opus_range/kodecs.sh): all of its tests pass in debug, release and AddressSanitizer |
+
+**No contract says that a value is the one that was sent**, for H.264 or Opus. Only the comparisons do. **The Rust is tested** on 549 recorded inputs: it, Rattle's interpreter and kodecs agree in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes some of the short ones.
+
+By `swole`, in instructions:
+
+| | kodecs | Port |
+|---|---|---|
+| H.264, all units of a [progressive stream](https://github.com/moq-dev/kodecs/tree/17f1035e79815a7bc54e1acd9493c00362af6ce7/kodecs-h264/tests/data), 40 frames | 542,875 | 213,786 |
+| An interlaced one with 4:2:2, 6 frames | 128,043 | 44,392 |
+| A 1080i broadcast's headers | 947,023 | 619,066 |
+| Small slices, 5 frames | 41,259 | 18,096 |
+| All of kodecs-opus, SILK in wide band | 37,978,397 | 37,284,795 (-1.8%) |
+| Hybrid in full band | 66,070,410 | 65,357,715 (-1.1%) |
+| CELT in full band, stereo | 74,187,286 | 74,353,683 (+0.2%) |
+| The same with losses | 74,427,162 | 74,579,966 (+0.2%) |
+
+Most of what kodecs takes longer for in H.264 is finding start codes, unescaping and Exp-Golomb codes.
+
+The structs are plain in Rust, with public fields. What differs from kodecs:
+
+- **A slice comes without its parameter sets**, which kodecs shares by `Arc`. A caller asks `Parser::sps` and `Parser::pps`, which copy them.
+- `Parser::next` and `Nalu::next` give back the rest of the stream, instead of moving the caller's slice. `unescape_prefix` says with a `bool` whether it got to the end.
+- `Error` has only what these functions give, and `Debug` prints some fields in another order.
+- The range decoder's `decode`, `icdf`, `uint` and `bits` give `None` where kodecs panics on a wrong table or total. How many bits were read counts modulo 2^32.
+- Not ported: the writers, the range encoder, and the bit reader's public functions. So CAVLC and CABAC still read with kodecs' own.
 
 ## Media parsers
 
@@ -2102,6 +2140,11 @@ just auth                       # compare moq_auth with moq's own crate on every
 just auth-record                # record what moq's own crate answers again, for `just ci` to compare with
 just kodecs                     # compare the kodecs parsers with kodecs' own crates on random inputs
 just kodecs-record              # record kodecs' answers again, for `just ci` to compare with
+just kodecs-syntax              # compare the H.264 parser and Opus's range decoder with kodecs' own on random inputs
+just kodecs-syntax-streams      # compare the H.264 parser with kodecs' own on ITU-T's conformance streams
+just kodecs-syntax-sim          # count their instructions
+just kodecs-syntax-record       # record kodecs' answers again, for `just ci` to compare with
+just opus-range release         # test the range decoder inside kodecs-opus (debug, release or asan), or count its instructions (sim)
 just route                      # compare the route layer with kixel-net and moq-net on random scripts
 just model                      # compare what moq-net decides about groups and frames with moq-net on random scripts
 just model-record               # record moq-net's answers again, for `just ci` to compare with

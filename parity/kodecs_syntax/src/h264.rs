@@ -5,8 +5,8 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use kodecs::{Nalu, NaluHeader, NaluType, Parser, PicOrderCnt, Pps, Sps, SpsMetadata, Unit};
-use rand::rngs::StdRng;
 use rand::RngExt;
+use rand::rngs::StdRng;
 
 use crate::Target;
 
@@ -50,10 +50,18 @@ fn stream(bytes: &[u8]) -> String {
         let unit = parser.next(&mut stream);
         match &unit {
             // The caller asks our parser for the sets.
-            Ok(Some(Unit::Slice { nal, header, sps, pps })) => {
+            Ok(Some(Unit::Slice {
+                nal,
+                header,
+                sps,
+                pps,
+            })) => {
                 assert_eq!(parser.sps(pps.sps_id), Some(sps));
                 assert_eq!(parser.pps(header.pps_id), Some(pps));
-                write!(out, "Ok(Some(Slice {{ nal: {nal:?}, header: {header:?} }}))")
+                write!(
+                    out,
+                    "Ok(Some(Slice {{ nal: {nal:?}, header: {header:?} }}))"
+                )
             }
             unit => write!(out, "{unit:?}"),
         }
@@ -73,7 +81,13 @@ fn stream(bytes: &[u8]) -> String {
 
 fn nal(nal: &Nalu, left: usize, out: &mut String) {
     let Nalu { header, payload } = nal;
-    write!(out, "{header:?} {} {} {left} ", header.type_.value(), hash(payload)).expect("room");
+    write!(
+        out,
+        "{header:?} {} {} {left} ",
+        header.type_.value(),
+        hash(payload)
+    )
+    .expect("room");
     let (rbsp, whole) = kodecs::unescape_prefix(payload);
     let whole = whole.is_ok();
     let mut escaped = Vec::new();
@@ -82,7 +96,10 @@ fn nal(nal: &Nalu, left: usize, out: &mut String) {
     write!(out, "{} {whole} {} {all:?} ", hash(&rbsp), hash(&escaped)).expect("room");
     if header.type_ == NaluType::Sps {
         let unit = [&[0x67], *payload].concat();
-        let (sps, metadata) = (Sps::parse(&unit, MAX_BYTES), SpsMetadata::parse(&unit, MAX_BYTES));
+        let (sps, metadata) = (
+            Sps::parse(&unit, MAX_BYTES),
+            SpsMetadata::parse(&unit, MAX_BYTES),
+        );
         write!(out, "{sps:?} {metadata:?} ").expect("room");
     }
 }
@@ -97,18 +114,33 @@ fn label(said: &[u8]) -> String {
         it.split([' ', '}', '(', ',']).next().expect("a first part")
     });
     let mut label = format!("{type_}:");
-    if let Some(slice) = line.split("Ok(Some(Slice{").nth(1) {
+    if let Some(slice) = line.split("Ok(Some(Slice {").nth(1) {
         let kind = slice.split("slice_type: ").nth(1).expect("a type");
         label += kind.split(',').next().expect("a first part");
-        for part in ["weights: Some", "marking: Some(Adaptive", "modification_l1: Some", "field_pic: true"] {
+        for part in [
+            "weights: Some",
+            "marking: Some(Adaptive",
+            "modification_l1: Some",
+            "field_pic: true",
+        ] {
             if slice.contains(part) {
                 label += &format!(" {}", part.split(':').next().expect("a name"));
             }
         }
     } else {
         for part in [
-            "Err(Eof)", "Err(NoStopBit)", "Err(Golomb)", "Err(Range)", "Err(Budget)", "Err(Level)",
-            "Err(Unsupported)", "Err(Missing)", "Cycle", "scaling: Some", "nal_hrd: Some", "restriction: Some",
+            "Err(Eof)",
+            "Err(NoStopBit)",
+            "Err(Golomb)",
+            "Err(Range)",
+            "Err(Budget)",
+            "Err(Level)",
+            "Err(Unsupported)",
+            "Err(Missing)",
+            "Cycle",
+            "scaling: Some",
+            "nal_hrd: Some",
+            "restriction: Some",
         ] {
             if line.contains(part) {
                 label += &format!(" {part}");
@@ -126,25 +158,35 @@ fn read_all(folder: &str) -> Vec<Vec<u8>> {
         .map(|it| it.expect("an entry").path())
         .collect();
     paths.sort();
-    paths.iter().map(|it| std::fs::read(it).expect("a stream")).collect()
+    paths
+        .iter()
+        .map(|it| std::fs::read(it).expect("a stream"))
+        .collect()
 }
 
 /// The streams of kodecs' tests, which x264 and others encoded.
 fn fixtures() -> Vec<Vec<u8>> {
     let folder = "kodecs-h264/tests/data";
-    let all: Vec<_> = read_all(folder).into_iter().filter(|it| it.starts_with(&[0, 0])).collect();
+    let all: Vec<_> = read_all(folder)
+        .into_iter()
+        .filter(|it| it.starts_with(&[0, 0]))
+        .collect();
     assert_eq!(all.len(), 16);
     all
 }
 
 /// Each fixture, cut after some units, and what kodecs' fuzzer found before.
 pub fn captures() -> Vec<(&'static str, Vec<u8>)> {
-    let found = ["split", "stream"].map(|it| read_all(&format!("kodecs-h264/fuzz/regressions/{it}")));
+    let found =
+        ["split", "stream"].map(|it| read_all(&format!("kodecs-h264/fuzz/regressions/{it}")));
     let streams = fixtures().into_iter().map(|mut it| {
         it.truncate(6000);
         it
     });
-    streams.chain(found.into_iter().flatten()).map(|it| ("stream", it)).collect()
+    streams
+        .chain(found.into_iter().flatten())
+        .map(|it| ("stream", it))
+        .collect()
 }
 
 /// The conformance streams of ITU-T H.264.1, which `fetch.sh conformance` downloads.
@@ -158,14 +200,17 @@ pub fn streams() {
                 while let Some(it) = all.get(next.fetch_add(1, Relaxed)) {
                     crate::run::compare(&TARGETS[0], it);
                     let said = stream(it);
-                    slices.fetch_add(said.matches("Ok(Some(Slice{").count(), Relaxed);
+                    slices.fetch_add(said.matches("Ok(Some(Slice {").count(), Relaxed);
                     refused.fetch_add(said.matches("Err(").count(), Relaxed);
                 }
             });
         }
     });
     let [slices, refused] = [slices, refused].map(AtomicUsize::into_inner);
-    println!("{} streams of {bytes} bytes agree, with {slices} slices and {refused} errors", all.len());
+    println!(
+        "{} streams of {bytes} bytes agree, with {slices} slices and {refused} errors",
+        all.len()
+    );
 }
 
 fn mutated(rng: &mut StdRng) -> Vec<u8> {
@@ -176,8 +221,9 @@ fn mutated(rng: &mut StdRng) -> Vec<u8> {
         let it = &all[rng.random_range(0..all.len())];
         it[..rng.random_range(0..it.len().min(8000))].to_vec()
     });
-    let starts: Vec<_> =
-        (0..bytes.len().saturating_sub(3)).filter(|at| bytes[*at..].starts_with(&[0, 0, 1])).collect();
+    let starts: Vec<_> = (0..bytes.len().saturating_sub(3))
+        .filter(|at| bytes[*at..].starts_with(&[0, 0, 1]))
+        .collect();
     if starts.is_empty() {
         return bytes;
     }
@@ -212,7 +258,8 @@ impl Writer<'_> {
             if self.count % 8 == 0 {
                 self.bytes.push(0);
             }
-            *self.bytes.last_mut().expect("a byte") |= ((value >> i & 1) as u8) << (7 - self.count % 8);
+            *self.bytes.last_mut().expect("a byte") |=
+                ((value >> i & 1) as u8) << (7 - self.count % 8);
             self.count += 1;
         }
     }
@@ -237,7 +284,10 @@ impl Writer<'_> {
     /// Up to `max`, and most often small.
     fn upto(&mut self, max: u32) -> u32 {
         let value = if self.rng.random_bool(self.wrong) {
-            [max.saturating_add(1).min(u32::MAX - 1), self.rng.random_range(0..u32::MAX)][self.rng.random_range(0..2)]
+            [
+                max.saturating_add(1).min(u32::MAX - 1),
+                self.rng.random_range(0..u32::MAX),
+            ][self.rng.random_range(0..2)]
         } else if self.rng.random_bool(0.6) {
             self.rng.random_range(0..=max.min(2))
         } else if self.rng.random_bool(0.1) {
@@ -257,7 +307,11 @@ impl Writer<'_> {
         } else {
             self.rng.random_range(min..=max)
         };
-        self.code(if value > 0 { 2 * value as u32 - 1 } else { 2 * value.unsigned_abs() });
+        self.code(if value > 0 {
+            2 * value as u32 - 1
+        } else {
+            2 * value.unsigned_abs()
+        });
     }
 
     /// As a unit with a start code.
@@ -278,9 +332,17 @@ fn lists(w: &mut Writer, count: usize) {
         }
         let (mut last, mut j) = (8, 0);
         while j < if i < 6 { 16 } else { 64 } {
-            let next: i32 = if w.rng.random_bool(0.05) { 0 } else { w.rng.random_range(1..256) };
+            let next: i32 = if w.rng.random_bool(0.05) {
+                0
+            } else {
+                w.rng.random_range(1..256)
+            };
             let delta = (next - last + 128).rem_euclid(256) - 128;
-            w.code(if delta > 0 { 2 * delta as u32 - 1 } else { 2 * delta.unsigned_abs() });
+            w.code(if delta > 0 {
+                2 * delta as u32 - 1
+            } else {
+                2 * delta.unsigned_abs()
+            });
             if next == 0 {
                 break;
             }
@@ -354,11 +416,15 @@ fn vui(w: &mut Writer, refs: u32) {
 }
 
 fn sps(w: &mut Writer) {
-    let profiles = [66, 77, 88, 100, 100, 110, 122, 244, 44, 83, 86, 118, 128, 134, 135, 138, 139, 1];
+    let profiles = [
+        66, 77, 88, 100, 100, 110, 122, 244, 44, 83, 86, 118, 128, 134, 135, 138, 139, 1,
+    ];
     let profile = profiles[w.rng.random_range(0..profiles.len())];
     w.bits(8, profile);
     w.random(8);
-    let levels = [9, 10, 11, 11, 12, 13, 20, 21, 22, 30, 31, 32, 40, 41, 42, 50, 51, 52, 60, 61, 62, 7];
+    let levels = [
+        9, 10, 11, 11, 12, 13, 20, 21, 22, 30, 31, 32, 40, 41, 42, 50, 51, 52, 60, 61, 62, 7,
+    ];
     let level = levels[w.rng.random_range(0..levels.len())];
     w.bits(8, level);
     let id = if w.rng.random_bool(0.9) { 0 } else { 2 };
@@ -434,7 +500,16 @@ fn pps(w: &mut Writer, parser: &Parser) {
         let large = w.flag(0.5);
         if w.flag(0.5) {
             let chroma_444 = sps.is_some_and(|it| it.chroma_format_idc == 3);
-            lists(w, if !large { 6 } else if chroma_444 { 12 } else { 8 });
+            lists(
+                w,
+                if !large {
+                    6
+                } else if chroma_444 {
+                    12
+                } else {
+                    8
+                },
+            );
         }
         w.signed(-12, 12);
     }
@@ -457,11 +532,23 @@ fn weights(w: &mut Writer, count: u32, chroma: bool) {
 
 fn slice(w: &mut Writer, nal: NaluHeader, sps: &Sps, pps: &Pps) {
     let idr = nal.type_ == NaluType::SliceIdr;
-    let first = if w.rng.random_bool(0.5) { 0 } else { sps.width_mbs * sps.height_mbs - 1 };
+    let first = if w.rng.random_bool(0.5) {
+        0
+    } else {
+        sps.width_mbs * sps.height_mbs - 1
+    };
     w.upto(first);
-    let kind = if idr { [2, 4, 7, 9][w.rng.random_range(0..4)] } else { w.rng.random_range(0..10) };
+    let kind = if idr {
+        [2, 4, 7, 9][w.rng.random_range(0..4)]
+    } else {
+        w.rng.random_range(0..10)
+    };
     w.code(kind);
-    let (p, b, switching) = (kind % 5 == 0 || kind % 5 == 3, kind % 5 == 1, matches!(kind % 5, 3 | 4));
+    let (p, b, switching) = (
+        kind % 5 == 0 || kind % 5 == 3,
+        kind % 5 == 1,
+        matches!(kind % 5, 3 | 4),
+    );
     w.code(pps.id.into());
     if sps.separate_colour_plane {
         let plane = w.rng.random_range(0..3);
@@ -484,7 +571,10 @@ fn slice(w: &mut Writer, nal: NaluHeader, sps: &Sps, pps: &Pps) {
                 w.signed(-100, 100);
             }
         }
-        PicOrderCnt::Cycle { delta_always_zero: false, .. } => {
+        PicOrderCnt::Cycle {
+            delta_always_zero: false,
+            ..
+        } => {
             w.signed(-100, 100);
             if bottom {
                 w.signed(-100, 100);
@@ -498,7 +588,10 @@ fn slice(w: &mut Writer, nal: NaluHeader, sps: &Sps, pps: &Pps) {
     if b {
         w.flag(0.5);
     }
-    let mut active = [u32::from(pps.num_ref_idx_l0_default_active), u32::from(pps.num_ref_idx_l1_default_active)];
+    let mut active = [
+        u32::from(pps.num_ref_idx_l0_default_active),
+        u32::from(pps.num_ref_idx_l1_default_active),
+    ];
     if p || b {
         if w.flag(0.6) {
             for it in &mut active[..if b { 2 } else { 1 }] {
@@ -559,7 +652,11 @@ fn marking(w: &mut Writer, idr: bool, refs: u32) {
     }
     let most = [2, 2, 2 * refs + 4, 4 * refs + 4][w.rng.random_range(0..4)];
     for _ in 0..w.rng.random_range(0..=most) {
-        let op = if w.rng.random_bool(0.8) { w.rng.random_range(1..4) } else { w.rng.random_range(4..7) };
+        let op = if w.rng.random_bool(0.8) {
+            w.rng.random_range(1..4)
+        } else {
+            w.rng.random_range(4..7)
+        };
         w.code(op);
         match op {
             3 => {
@@ -585,9 +682,17 @@ fn generated(rng: &mut StdRng) -> Vec<u8> {
     // One more try for each unit that the parser refuses, but only now and then.
     while done < count {
         let ref_idc = rng.random_range(0..4);
-        let mut w = Writer { rng, bytes: Vec::new(), count: 0, wrong };
+        let mut w = Writer {
+            rng,
+            bytes: Vec::new(),
+            count: 0,
+            wrong,
+        };
         let id = (0..=255).filter(|id| parser.pps(*id).is_some());
-        let sets = id.last().and_then(|id| parser.pps(id)).and_then(|it| Some((parser.sps(it.sps_id)?, it)));
+        let sets = id
+            .last()
+            .and_then(|id| parser.pps(id))
+            .and_then(|it| Some((parser.sps(it.sps_id)?, it)));
         let header = match (sets, w.rng.random_range(0..20)) {
             (_, 0) => {
                 let bits = w.rng.random_range(0..32);
@@ -596,7 +701,15 @@ fn generated(rng: &mut StdRng) -> Vec<u8> {
             }
             (Some((sps, pps)), 4..) => {
                 let kind = [1, 1, 1, 2, 5][w.rng.random_range(0..5)];
-                slice(&mut w, NaluHeader { ref_idc, type_: NaluType::new(kind) }, sps, pps);
+                slice(
+                    &mut w,
+                    NaluHeader {
+                        ref_idc,
+                        type_: NaluType::new(kind),
+                    },
+                    sps,
+                    pps,
+                );
                 ref_idc << 5 | kind
             }
             (_, 1..10) if parser.sps(0).is_some() => {

@@ -31,14 +31,22 @@ impl fmt::Display for Case {
 
 /// One with much data for each slice, one with many small slices, one with fields, and one with scaling lists and an HRD.
 fn cases() -> Vec<Case> {
-    ["closed_gop_64x64_40f", "main_poc0_64x64_pattern_5f", "high422_interlaced_64x64_6f", "kyrion_1080i_headers"]
-        .into_iter()
-        .flat_map(|name| [By::Kodecs, By::Port].map(|by| Case { name, by }))
-        .collect()
+    [
+        "closed_gop_64x64_40f",
+        "main_poc0_64x64_pattern_5f",
+        "high422_interlaced_64x64_6f",
+        "kyrion_1080i_headers",
+    ]
+    .into_iter()
+    .flat_map(|name| [By::Kodecs, By::Port].map(|by| Case { name, by }))
+    .collect()
 }
 
 fn stream(case: Case) -> (By, Vec<u8>) {
-    let path = format!("../../.tmp/kodecs-syntax/kodecs-h264/tests/data/{}.h264", case.name);
+    let path = format!(
+        "../../.tmp/kodecs-syntax/kodecs-h264/tests/data/{}.h264",
+        case.name
+    );
     let bytes = std::fs::read(path).expect("`fetch.sh` downloads them");
     let units = [By::Kodecs, By::Port].map(|by| parse(by, &bytes));
     assert!(units[0] == units[1] && units[0] > 2);

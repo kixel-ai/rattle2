@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.moq_reconnect.crate.given use export-impl-Machine-end-given
+from RattleGenerated.Prelude use length, ⊤
+
+abbrev pub export-impl-Machine-end {𝓁} : export-impl-Machine-end-given {𝓁, _}
+export-impl-Machine-end = record {
+  sessions = λ _. ⊤;
+  sessions-measure = λ now. length now.sessions;
+}

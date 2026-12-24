@@ -1,8 +1,10 @@
 public_impl moq_priority::cases "Wake" for "Woken"
+public_impl moq_priority::cases "Drop" for "Stream"
 public_fn moq_priority::cases::queue_cases {
     doc Does what the bytes say, three at a time, and hashes each rank and wake that comes of it.
     parameter bytes "&[u8]"
     result "u64"
+    clause "panics_only_if"
 }
 public_fn moq_priority::cases::churn {
     doc A session with this many group streams at once, on four tracks: each step opens the next group and closes the oldest
@@ -10,38 +12,76 @@ public_fn moq_priority::cases::churn {
     parameter streams "usize"
     parameter steps "u64"
     result "u64"
+    clause "panics_only_if"
 }
-public_type moq_priority::kio::Lock {
-    generic "T"
-    field "inner" "Arc<Mutex<T>>" private
-    implements "Clone"
+public_type moq_priority::claims::Claiming {
+    send
+    sync
 }
-public_fn "moq_priority::kio::impl-Lock-T::new" {
-    on "Lock<T>" "moq_priority::kio::Lock"
-    generic "T"
-    parameter value "T"
-    result "Self" "moq_priority::kio::Lock"
+public_impl moq_priority::claims "Algebra" for "Claiming"
+public_type moq_priority::claims::Roll {
+    doc How many claims there are on each slot.
+    derive "Drop"
+    field "part" "Element<Claiming>" private
+    ghost "is_whole"
+    send
+    sync
+    drop "moq_priority::claims::Roll::impl-Drop::drop"
 }
-public_fn "moq_priority::kio::impl-Lock-T::lock" {
-    on "Lock<T>" "moq_priority::kio::Lock"
-    generic "T"
-    receiver "&self" "moq_priority::kio::Lock"
-    result "LockGuard<'_, T>" "moq_priority::kio::LockGuard"
+public_type moq_priority::claims::Claim {
+    doc A contract sees which slots it is for, as the counts that it adds.
+    derive "Drop"
+    field "part" "Element<Claiming>" private
+    ghost "is_claim"
+    send
+    sync
+    drop "moq_priority::claims::Claim::impl-Drop::drop"
 }
-public_impl moq_priority::kio "Clone" for "Lock<T>" where
-public_type moq_priority::kio::LockGuard {
-    lifetime "'a"
-    generic "T"
-    field "inner" "MutexGuard<'a, T>" private
+public_impl moq_priority::claims "std::marker::Model" for "Roll"
+public_impl moq_priority::claims "std::marker::Model" for "Claim"
+public_fn "moq_priority::claims::impl-Roll::new" {
+    on "Roll" "moq_priority::claims::Roll"
+    total
+    result "Roll" "moq_priority::claims::Roll"
+    clause "ensures"
 }
-public_impl moq_priority::kio "Deref" for "LockGuard<'_, T>" where
-public_impl moq_priority::kio "DerefMut" for "LockGuard<'_, T>" where
+public_fn "moq_priority::claims::impl-Roll::claim" {
+    on "Roll" "moq_priority::claims::Roll"
+    total
+    receiver "&mut self" "moq_priority::claims::Roll"
+    parameter slot "usize"
+    result "Claim" "moq_priority::claims::Claim"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_priority::claims::impl-Roll::check" {
+    doc The roll has whatever is claimed.
+    on "Roll" "moq_priority::claims::Roll"
+    total
+    receiver "&mut self" "moq_priority::claims::Roll"
+    parameter claim "&mut Claim" "moq_priority::claims::Claim"
+    clause "requires"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_priority::claims::impl-Roll::release" {
+    doc Ends what the claim is for, and leaves one for nothing.
+    on "Roll" "moq_priority::claims::Roll"
+    total
+    receiver "&mut self" "moq_priority::claims::Roll"
+    parameter claim "&mut Claim" "moq_priority::claims::Claim"
+    clause "requires"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
 public_type moq_priority::kio::Waiter {
     field "waker" "Waker" private
     send
     sync
-    drop "moq_priority::kio::Waiter::impl-Drop::drop"
+    drop "moq_priority::kio::impl-Drop-for-Waiter::drop"
 }
+public_impl moq_priority::kio "Drop" for "Waiter"
 public_fn "moq_priority::kio::impl-Waiter::new" {
     on "Waiter" "moq_priority::kio::Waiter"
     parameter waker "Waker"
@@ -51,6 +91,20 @@ public_fn "moq_priority::kio::impl-Waiter::waker" {
     on "Waiter" "moq_priority::kio::Waiter"
     receiver "&self" "moq_priority::kio::Waiter"
     result "&Waker"
+}
+public_fn "moq_priority::kio::impl-Waiter::park" {
+    doc Leaves its waker there, unless one of the same task is there already, and returns one that it replaced.
+    on "Waiter" "moq_priority::kio::Waiter"
+    receiver "&self" "moq_priority::kio::Waiter"
+    parameter parked "&mut Option<Waker>"
+    result "Option<Waker>"
+    clause "panics_only_if"
+}
+public_fn moq_priority::kio::wake_all {
+    doc Wakes each, and leaves none.
+    parameter wakers "&mut Vec<Waker>" "alloc::vec::Vec"
+    clause "ensures"
+    clause "panics_only_if"
 }
 public_type moq_priority::priority::Priority {
     doc A group stream's rank: its subscription's track priority, the publisher's priority for
@@ -72,8 +126,6 @@ public_type moq_priority::priority::Priority {
     derive "Debug"
     derive "Clone"
     derive "Copy"
-    derive "PartialEq"
-    derive "Eq"
     field "track" "i8" private
     field "publisher" "i8" private
     field "subscribe" "u64" private
@@ -84,6 +136,8 @@ public_type moq_priority::priority::Priority {
     sync
     implements "Clone"
     implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
 }
 public_fn "moq_priority::priority::impl-Priority::new" {
     doc Rank a group for transmission: the newest group of a track transmits first.
@@ -118,6 +172,8 @@ public_fn "moq_priority::priority::impl-Priority::with_start" {
     parameter start "u64"
     result "Self" "moq_priority::priority::Priority"
 }
+public_impl moq_priority::priority "PartialEq" for "Priority"
+public_impl moq_priority::priority "Eq" for "Priority"
 public_impl moq_priority::priority "Ord" for "Priority"
 public_impl moq_priority::priority "PartialOrd" for "Priority"
 public_fn moq_priority::priority::in_group {
@@ -147,13 +203,14 @@ public_impl moq_priority::priority "PartialEq" for "PriorityItem"
 public_impl moq_priority::priority "Eq" for "PriorityItem"
 public_impl moq_priority::priority "PartialOrd" for "PriorityItem"
 public_impl moq_priority::priority "Ord" for "PriorityItem"
+public_impl moq_priority::priority "HasKey" for "Shared"
 public_type moq_priority::priority::PriorityQueue {
     derive "Clone"
-    field "state" "kio::Lock<PriorityState>" private
+    field "state" "Arc<KeyedMutex<Shared>>" private
     send
     sync
     implements "Clone"
-    drop "moq_priority::priority::PriorityQueue::impl-Drop::drop"
+    drop "moq_priority::priority::impl-Drop-for-PriorityQueue::drop"
 }
 public_impl moq_priority::priority "Default" for "PriorityQueue"
 public_fn "moq_priority::priority::impl-PriorityQueue::insert" {
@@ -161,12 +218,11 @@ public_fn "moq_priority::priority::impl-PriorityQueue::insert" {
     receiver "&self" "moq_priority::priority::PriorityQueue"
     parameter priority "Priority" "moq_priority::priority::Priority"
     result "PriorityHandle" "moq_priority::priority::PriorityHandle"
+    clause "panics_only_if"
 }
-public_impl moq_priority::priority "Drop" for "Guard<'_>"
-public_impl moq_priority::priority "std::ops::Deref" for "Guard<'_>"
-public_impl moq_priority::priority "std::ops::DerefMut" for "Guard<'_>"
+public_impl moq_priority::priority "Drop" for "Place"
 public_type moq_priority::priority::PriorityHandle {
-    field "id" "usize" private
+    field "place" "Place" private
     field "track" "i8" private
     doc This item's track priority and order, the only parts of its rank a handle owns;
     doc the rest is fixed when the item is queued.
@@ -174,11 +230,15 @@ public_type moq_priority::priority::PriorityHandle {
     field "seen" "u8" private
     doc Last value observed via [`current`](Self::current)/[`next`](Self::next), so
     doc `next` fires only on a real change.
-    field "queue" "PriorityQueue" private
+    ghost "is_queued"
     send
     sync
     drop "moq_priority::priority::impl-Drop-for-PriorityHandle::drop"
 }
+public_impl moq_priority::priority "Drop" for "PriorityEntry"
+public_impl moq_priority::priority "Drop" for "PriorityState"
+public_impl moq_priority::priority "Drop" for "Shared"
+public_impl moq_priority::priority "Drop" for "PriorityQueue"
 public_impl moq_priority::priority "Drop" for "PriorityHandle"
 public_fn "moq_priority::priority::impl-PriorityHandle::current" {
     on "PriorityHandle" "moq_priority::priority::PriorityHandle"
@@ -208,6 +268,7 @@ public_fn "moq_priority::priority::impl-PriorityHandle::watch" {
     receiver "&mut self" "moq_priority::priority::PriorityHandle"
     parameter waiter "&kio::Waiter" "moq_priority::kio::Waiter"
     result "u8"
+    clause "panics_only_if"
 }
 public_fn "moq_priority::priority::impl-PriorityHandle::poll_next" {
     doc Poll for a rank change since the last observed value.
@@ -215,6 +276,7 @@ public_fn "moq_priority::priority::impl-PriorityHandle::poll_next" {
     receiver "&mut self" "moq_priority::priority::PriorityHandle"
     parameter waiter "&kio::Waiter" "moq_priority::kio::Waiter"
     result "Poll<u8>"
+    clause "panics_only_if"
 }
 public_fn "moq_priority::priority::impl-PriorityHandle::steer" {
     doc Change this item's track priority and order and re-sort the queue, returning its
@@ -224,6 +286,7 @@ public_fn "moq_priority::priority::impl-PriorityHandle::steer" {
     parameter track "i8"
     parameter order "Order" "moq_priority::track::Order"
     result "u8"
+    clause "panics_only_if"
 }
 public_fn moq_priority::priority::recv_group {
     doc The receive priority of a group stream: always below a control stream or an
@@ -239,25 +302,35 @@ public_fn moq_priority::priority::recv_group {
     clause "ensures"
     clause "ensures"
 }
+public_fn moq_priority::search::position {
+    doc Where the item is, or belongs.
+    generic "T"
+    parameter items "&[T]"
+    parameter item "&T"
+    result "usize"
+    clause "requires"
+    clause "ensures"
+    clause "ensures"
+}
 public_type moq_priority::slab::Slab {
     generic "T"
-    field "entries" "Vec<Entry<T>>" private
-    field "len" "usize" private
-    field "next" "usize" private
+    field "entries" "Vec<Entry<T>>" private invariant
+    field "len" "usize" private invariant
+    field "next" "usize" private invariant
+    ghost "chained"
+    ghost "counted"
 }
+public_impl moq_priority::slab "std::marker::Model" for "Slab<T>" where
 public_impl moq_priority::slab "Default" for "Slab<T>" where
-public_fn "moq_priority::slab::impl-Slab-T::len" {
-    on "Slab<T>" "moq_priority::slab::Slab"
-    generic "T"
-    receiver "&self" "moq_priority::slab::Slab"
-    result "usize"
-}
 public_fn "moq_priority::slab::impl-Slab-T::get" {
     on "Slab<T>" "moq_priority::slab::Slab"
     generic "T"
     receiver "&self" "moq_priority::slab::Slab"
     parameter key "usize"
     result "Option<&T>"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
 }
 public_fn "moq_priority::slab::impl-Slab-T::get_mut" {
     on "Slab<T>" "moq_priority::slab::Slab"
@@ -265,13 +338,22 @@ public_fn "moq_priority::slab::impl-Slab-T::get_mut" {
     receiver "&mut self" "moq_priority::slab::Slab"
     parameter key "usize"
     result "Option<&mut T>"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
 }
 public_fn "moq_priority::slab::impl-Slab-T::insert" {
+    doc Puts it into the slot that came free last, or a new one.
     on "Slab<T>" "moq_priority::slab::Slab"
     generic "T"
     receiver "&mut self" "moq_priority::slab::Slab"
     parameter value "T"
     result "usize"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
 }
 public_fn "moq_priority::slab::impl-Slab-T::remove" {
     on "Slab<T>" "moq_priority::slab::Slab"
@@ -279,9 +361,12 @@ public_fn "moq_priority::slab::impl-Slab-T::remove" {
     receiver "&mut self" "moq_priority::slab::Slab"
     parameter key "usize"
     result "T"
+    clause "requires"
+    clause "ensures"
+    clause "ensures"
+    clause "total_if"
+    clause "panics_only_if"
 }
-public_impl moq_priority::slab "Index<usize>" for "Slab<T>" where
-public_impl moq_priority::slab "IndexMut<usize>" for "Slab<T>" where
 public_type moq_priority::track::Order {
     derive "Clone"
     derive "Copy"
@@ -301,6 +386,8 @@ public_type moq_priority::track::Order {
     sync
     implements "Clone"
     implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
 }
 public_impl moq_priority "crate::fmt::Debug" for "Priority < >"
 public_impl moq_priority "crate::fmt::Debug" for "PriorityItem < >"

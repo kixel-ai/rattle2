@@ -9,7 +9,7 @@ use session_parts::control::Verdicts;
 use session_parts::pipe::Pipe;
 use session_tracks::wire::VERSION;
 use std::time::Duration;
-use track_parts::table::Id;
+use track_ledger::table::Id;
 
 /// Paths of this side that the peer may publish to, and those that it may subscribe to.
 ///

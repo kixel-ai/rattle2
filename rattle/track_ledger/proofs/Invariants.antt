@@ -1,0 +1,13 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.track_ledger.crate.given use table-Table-is_parametric-goal, table-impl-Table-T-pop-given
+from RattleGenerated.Prelude use length, ◌≡◌, ◌≤◌
+from native.List use length-map
+
+-- A bound on how many there are says nothing of what they are.
+pub table-Table-is_parametric {𝓁} : table-Table-is_parametric-goal {𝓁}
+table-Table-is_parametric = grind length-map
+
+abbrev pub table-impl-Table-T-pop {𝓁} : (generics : _) → table-impl-Table-T-pop-given {𝓁, _} generics
+table-impl-Table-T-pop generics = record { places = λ now. (length now.self.old.places ≤ length now.args.self.old.places) × (now.self.old.max ≡ now.args.self.old.max); places-measure = λ now. length now.self.places; }

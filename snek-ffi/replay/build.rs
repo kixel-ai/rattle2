@@ -29,7 +29,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn write(library: &Library, out: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    for (path, text) in snek_ffi::files(library)? {
+    for (path, text) in
+        (snek_ffi::files(library)?.into_iter()).chain(snek_ffi::cpp::files(library)?)
+    {
         let path = out.join(path);
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;

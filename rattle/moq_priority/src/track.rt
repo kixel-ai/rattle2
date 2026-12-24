@@ -1,5 +1,7 @@
 #![dialect(Rust)]
 
+use std::lang::rust::native::{Eq, Ord, PartialEq, PartialOrd};
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Order {
 	/// Oldest first, draining a backlog in key order.

@@ -36,15 +36,14 @@ pub enum Refused {
 /// Its value is the end of what the group's frames gave, as far back as it is kept, or `none` once a frame was refused.
 #[derive(Drop)]
 pub struct Decoder {
-    /// It makes the tables for each kind of block when it first needs them, as large as that input repays.
-    fixed: Option<Tables>,
+    /// It makes the tables for blocks with codes of their own when it first needs them, as large as that input repays.
     own: Option<Tables>,
     /// The length of an input that they are no larger than.
     made_for: usize,
     window: Vec<u8>,
     end: usize,
     is_lost: bool,
-    ghost kept: { specs.BothKept fixed own },
+    ghost kept: { specs.OwnKept own },
     ghost inside: { end ≤ length window },
     ghost small: { length window ≤ types.KEPT },
 }
@@ -54,7 +53,7 @@ impl Decoder {
     pub fn new() -> Decoder
         ensures { specs.kept result ≡ Some [] }
     {
-        Decoder { fixed: None, own: None, made_for: 0, window: Vec::new(), end: 0, is_lost: false }
+        Decoder { own: None, made_for: 0, window: Vec::new(), end: 0, is_lost: false }
     }
 
     /// Starts another group in the same memory.
@@ -87,13 +86,13 @@ impl Decoder {
         let input = whole(sent);
         if input.len() / 2 > self.made_for {
             // A far longer input repays larger ones.
-            (self.fixed, self.own, self.made_for) = (None, None, input.len());
+            (self.own, self.made_for) = (None, input.len());
         }
         let window = std::mem::replace(&mut self.window, Vec::new());
         let end = std::mem::replace(&mut self.end, 0);
         let (window, start) = room(window, end, size);
         let mut flow = Flow { window, start, end: start, output: Output::new(size) };
-        match flow.blocks(&mut self.fixed, &mut self.own, input.as_slice()) {
+        match flow.blocks(&mut self.own, input.as_slice()) {
             Ok(()) => (),
             Err(Error::Invalid) => return Err(Refused::Malformed),
             Err(Error::TooSmall) => return Err(Refused::WrongSize),

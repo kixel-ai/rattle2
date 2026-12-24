@@ -1,9 +1,10 @@
 // Modified by Anthropic, 2026-12-14
+// Modified by Kixel, 2026-12-24
 
 //! The tables of a block's two codes. An entry of the first may be two literals, or a whole match.
 
-use common::{Code, fixed_distances, fixed_lengths};
-use crate::table::{NUMBER, Numbers, Step, Table};
+use common::Code;
+use crate::table::{NUMBER, Numbers, Step, Table, View};
 
 static LENGTH_BASES: [u16; 29] = [
     3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131,
@@ -22,7 +23,7 @@ static DISTANCE_EXTRAS: [u8; 30] = [
 ];
 
 #[inline(always)]
-pub fn lengths() -> Numbers
+pub const fn lengths() -> Numbers
     ensures { (result.bases.now ≡ specs.length_bases) × (result.extras.now ≡ specs.length_extras) }
 {
     Numbers {
@@ -32,7 +33,7 @@ pub fn lengths() -> Numbers
 }
 
 #[inline(always)]
-pub fn distances() -> Numbers
+pub const fn distances() -> Numbers
     ensures { (result.bases.now ≡ specs.distance_bases) × (result.extras.now ≡ specs.distance_extras) }
 {
     Numbers {
@@ -48,7 +49,7 @@ const SHORT: usize = 32;
 pub const AWAY: usize = 128;
 
 #[inline(always)]
-pub fn literals(low: u16, count: u8) -> Step
+pub const fn literals(low: u16, count: u8) -> Step
     ensures { result ≡ specs.literals low count }
 {
     Step {
@@ -284,7 +285,7 @@ impl Tables {
         requires short { specs.AllLe 15 lengths.now × specs.AllLe 15 back_lengths.now }
         ensures kept { specs.Kept self.new }
         ensures allowed { result ≡ (specs.literals_do lengths.now && specs.distances_do back_lengths.now) }
-        ensures ready { result ≡ true → specs.ReadyFor self.new lengths.now back_lengths.now }
+        ensures ready { result ≡ true → specs.ReadyFor self.new.main self.new.back lengths.now back_lengths.now }
     {
         let (code, back) = (&mut self.main.code, &mut self.back.code);
         code.set(lengths);
@@ -301,11 +302,18 @@ impl Tables {
         true
     }
 
-    pub fn fixed(size: usize) -> Tables
-        ensures { specs.IsFixed result }
+    #[inline(always)]
+    pub fn view(&self) -> Views<'_>
+        requires { specs.AreFull self.now.main self.now.back }
+        ensures { specs.table result.main ≡ self.now.main × specs.table result.back ≡ self.now.back × specs.Ready result }
     {
-        let mut tables = Tables::new(size);
-        tables.set(fixed_lengths(), fixed_distances(), tables.most);
-        tables
+        Views { main: self.main.view(), back: self.back.view() }
     }
+}
+
+/// What a block is decoded with.
+#[derive(Clone, Copy)]
+pub struct Views<'a> {
+    pub main: View<'a>,
+    pub back: View<'a>,
 }

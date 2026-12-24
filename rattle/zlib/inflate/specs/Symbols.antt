@@ -11,7 +11,7 @@ from Rattle.format.specs.Tables use distance_bases, distance_extras
 from Rattle.inflate.specs.Entries use Entry, HasEntries, HasNumbers, Ready, from
 from Rattle.inflate.types use
     symbols-Found as Found, symbols-Part as Part, symbols-Place as Place, table-Step as Step, table-Table as Table,
-    tables-Tables as Tables
+    tables-Views as Views
 from Rattle.lemmas.specs.Chained.Deflate use Decoded, block
 from Rattle.lemmas.specs.Look use At
 from Rattle.lemmas.specs.Num use num
@@ -50,17 +50,17 @@ mod _ (t : Table) (ds input : List ℕ) (p : Place) (old : List ℕ) (taken put 
   Moves (some q) = Moved q
   Moves none = from (lengths_of t.code) ds input (position p.bits) (take p.end old) ≡ none
 
-mod _ (t : Tables) where
+mod _ (t : Views) where
   abbrev pub Finds : (x : ℕ) → Found → Type 0
   Finds x (Found.Entry step total) =
-      total ≢ 128 × Entry (lengths_of t.main.code) (lengths_of t.back.code) x step total
-  Finds x (Found.End n) = At (lengths_of t.main.code) 256 n x
-  Finds x Found.Nothing = (v n : ℕ) → At (lengths_of t.main.code) v n x → 286 ≤ v
+      total ≢ 128 × Entry (lengths_of t.main.code.now) (lengths_of t.back.code.now) x step total
+  Finds x (Found.End n) = At (lengths_of t.main.code.now) 256 n x
+  Finds x Found.Nothing = (v n : ℕ) → At (lengths_of t.main.code.now) v n x → 286 ≤ v
 
   mod _ (input : List ℕ) where
     -- what the rest of the block gives
     abbrev pub rest : Bits → (out : List ℕ) → Decoded
-    rest b = from (lengths_of t.main.code) (lengths_of t.back.code) input (position b)
+    rest b = from (lengths_of t.main.code.now) (lengths_of t.back.code.now) input (position b)
 
     pub record IsNext (b : Bits) (step : Step) (total : ℕ) : Type 0 where
       pub reads : Reads input b 64
@@ -91,7 +91,7 @@ mod _ (t : Tables) where
               × (rest b out ≡ rest p.bits (take p.end window)))
 
 -- What a block with codes gives, by its tables and from where its data starts.
-abbrev pub Starts : (kind : ℕ) (input : List ℕ) → Bits → Option (RefValue Tables × Bits) → Type 0
+abbrev pub Starts : (kind : ℕ) (input : List ℕ) → Bits → Option (RefValue Views × Bits) → Type 0
 Starts kind input b none = (out : List ℕ) → block kind (unread input b) out ≡ none
 Starts kind input b (some at) =
     Ready at.0.now

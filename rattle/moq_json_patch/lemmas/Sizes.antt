@@ -57,16 +57,50 @@ diff_size (add key tag bytes inner rest) new =
 
 -- ---- And for `merge`
 
+put_size : (key : List ℕ) (tag : ℕ) (bytes : List ℕ) (inner merged after : Members) (most : ℕ)
+    → size inner ≤ most → size merged ≤ most
+    → size (put key tag bytes inner merged after) ≤ 8 + length key + (length bytes + most) + size after
+put_size key tag bytes inner merged after most small small' = elim (flag (eqb tag 0)) [
+  | inl null ↦ rw null (grind only)
+  | inr some ↦ elim (flag (eqb tag 8)) [
+      | inl object ↦ rw (some, object) (grind only (size_add key tag bytes merged after, small'))
+      | inr other ↦ rw (some, other) (grind only (size_add key tag bytes inner after, small))
+      ]
+  ]
+
+inside_size : (tag : ℕ) (inner : Members) → size (inside tag inner) ≤ size inner
+inside_size tag inner = elim (flag (eqb tag 8)) [
+  | inl object ↦ rw object (grind only)
+  | inr other ↦ rw other (grind only)
+  ]
+
+-- What holds of merging a patch into any members.
 abbrev pub Brief : (patch : Members) → Type 0
 Brief patch = (old : Members) → size (merge old patch) ≤ size old + size patch
 
-brief_put : (key : List ℕ) (tag : ℕ) (bytes : List ℕ) (inner merged after : Members) (base next : ℕ)
-    → size merged ≤ base + size inner
-    → size (put key tag bytes inner merged after) ≤ 8 + length key + (length bytes + size inner) + base + size after
-brief_put key tag bytes inner merged after base next deep = elim (flag (eqb tag 0)) [
-  | inl null ↦ rw null (grind only)
-  | inr some ↦ elim (flag (eqb tag 8)) [
-      | inl object ↦ rw (some, object) (grind only (size_add key tag bytes merged after, deep))
-      | inr other ↦ rw (some, other) (grind only (size_add key tag bytes inner after))
+brief_added : (key : List ℕ) (tag : ℕ) (bytes : List ℕ) (inner rest : Members)
+    → Brief inner → Brief rest → Brief (add key tag bytes inner rest)
+brief_added key tag bytes inner rest deep far = into_size
+  where
+    value : (base after : Members) → Members
+    value base after = put key tag bytes inner (merge base inner) after
+    placed : (base left : Members) (room : ℕ) → size base + size left ≤ room
+        → size (value base (merge left rest)) ≤ room + size (add key tag bytes inner rest)
+    placed base left room fits =
+        grind only (put_size key tag bytes inner (merge base inner) (merge left rest) (size base + size inner) (grind only)
+          (deep base), far left, size_add key tag bytes inner rest, fits)
+    into_size : (old : Members)
+        → size (into key value (λ left. merge left rest) old) ≤ size old + size (add key tag bytes inner rest)
+    into_size end = placed end end 0 (grind only)
+    into_size (add k t b i r) = elim (order (text_cmp k key)) [
+      | inl less ↦ rw less (grind only (into_size r, size_add k t b i r,
+          size_add k t b i (into key value (λ left. merge left rest) r)))
+      | inr (inl equal) ↦ rw equal (placed (inside t i) r (size (add k t b i r))
+          (grind only (inside_size t i, size_add k t b i r)))
+      | inr (inr greater) ↦ rw greater (placed end (add k t b i r) (size (add k t b i r)) (grind only))
       ]
-  ]
+
+pub merge_size : (patch : Members) → Brief patch
+merge_size end old = grind only
+merge_size (add key tag bytes inner rest) old =
+    brief_added key tag bytes inner rest (merge_size inner) (merge_size rest) old

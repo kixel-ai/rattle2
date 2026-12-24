@@ -62,9 +62,9 @@ impl Links {
     pub(crate) fn link(&mut self, window: &[u8], end: usize)
         requires { (end ≤ length window.now) × (length window.now ≤ 2 ^ 16) }
     {
-        let (base, mut at) = (self.base, self.linked);
+        let (base, last, mut at) = (self.base, end.saturating_sub(LEAST - 1), self.linked);
         let (heads, earlier) = (self.heads.as_mut_slice(), self.earlier.as_mut_slice());
-        'places: while at + LEAST <= end {
+        'places: while at < last {
             let (slot, place) = (slot(load32(window, at)), base.wrapping_add(at as u16));
             earlier[place as usize % REACH] = heads[slot];
             heads[slot] = place;

@@ -4,6 +4,7 @@ from Rattle.common.specs.Output use Fails
 from Rattle.common.specs.Reading use Reads, position, unread
 from Rattle.common.types use Error, bits-Bits as Bits
 from Rattle.flate_flush.specs.Flush use flush, frame, tail
+from Rattle.flate_flush.specs.Frames use is_flush
 from Rattle.flate_flush.specs.Keeps use
     Keeps, flush_adds_few, flush_keeps, flush_of_whole, keeps_all, keeps_drop, keeps_less,
     refused_keeps
@@ -62,21 +63,6 @@ at_end input out at h =
 
 abbrev pub all : List ℕ → List ℕ
 all sent = bits (sent ++ tail)
-
-is_flush : (sent past : List ℕ) → 0 < length sent → frame sent past ≡ flush (all sent) past
-unfolding frame
-is_flush [] past any = absurd omega
-is_flush (x ∷ xs) past any = refl
-
-pub of_nothing : (sent past w : List ℕ)
-    → length sent ≡ 0
-    → Keeps past w
-    → (frame sent past ≡ some (past ++ [])) × Keeps (past ++ []) w
-unfolding frame
-of_nothing [] past w e k =
-    let same : past ≡ past ++ [] = sym (append-nil past) in
-    (ap {B = Option (List ℕ)} some same, subst (λ (x : List ℕ). Keeps x w) same k)
-of_nothing (x ∷ xs) past w e k = absurd omega
 
 -- a list of less than half of the memory's addresses is all that a `Vec` holds
 pub too_large : (sent past : List ℕ) (size limit : ℕ) → limit ≤ 2 * size → Wrong sent size limit past Refused.WrongSize
@@ -143,30 +129,7 @@ mod _ (sent : List ℕ) {past w v : List ℕ} (any : 0 < length sent) (l : Keeps
 
 -- ---- the window
 
-pub reached : (w o : List ℕ) (end keep : ℕ)
-    → end ≤ length w
-    → keep ≡ min end 32768
-    → o ≡ drop (end - keep) (take end w)
-    → Keeps (take end w) o
-reached w o end keep h k is =
-    subst (λ (x : List ℕ). Keeps (take end w) x) (sym is) (keeps_drop (take end w) (end - keep) (near k))
-  where
-    near : keep ≡ min end 32768 → (end - keep ≡ 0) ⊎ (32768 + (end - keep) ≤ length (take end w))
-    near k = split end 32768 (λ few. inl omega) λ more. inr (omega lengths)
-
--- The end of a list, where it was moved to the front,
-pub moved : (w new : List ℕ) (end keep : ℕ)
-    → end ≤ length w
-    → keep ≤ end
-    → new ≡ take 0 w ++ (take (end - (end - keep)) (drop (end - keep) w) ++ drop (0 + (end - (end - keep))) w)
-    → take keep new ≡ drop (end - keep) (take end w)
-moved w new end keep h k is =
-    ap (λ (x : List ℕ). take keep x) is
-    ∙ take_at (take (end - (end - keep)) (drop (end - keep) w)) _ keep (omega lengths)
-    ∙ sym (ap (λ (n : ℕ). drop (end - keep) (take n w)) {y = (end - keep) + (end - (end - keep))} omega
-        ∙ drop-take (end - keep) (end - (end - keep)) w)
-
--- and where a new list starts with it.
+-- The end of a list, where a new list starts with it.
 pub copied : (w new more : List ℕ) (end keep len : ℕ)
     → end ≤ length w
     → keep ≤ end

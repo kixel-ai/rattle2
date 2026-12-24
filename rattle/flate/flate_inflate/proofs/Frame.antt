@@ -3,9 +3,8 @@ mod Frame {𝓁} ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Lemmas.Traits.Clone use equal_clones
 from Rattle.flate_flush.specs.Keeps use Keeps, keeps_less
 from Rattle.flate_flush.specs.Steps use flush_longer
-from Rattle.flate_inflate.crate.proofs.Lemmas use
-    all, gives, malformed, nothing_has, of_nothing, other_size, too_large, too_long,
-    too_many
+from Rattle.flate_flush.specs.Frames use of_nothing
+from Rattle.flate_inflate.crate.proofs.Lemmas use all, gives, malformed, nothing_has, other_size, too_large, too_long, too_many
 from Rattle.flate_inflate.specs use Answers
 from Rattle.lemmas.specs.Base use
     List, append-nil, ap, drop, inl, inr, length, lengths, refl, some, split, subst, sym, take, ℕ, ◌*◌, ◌++◌,

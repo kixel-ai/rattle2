@@ -1,0 +1,56 @@
+-- Frames, and the window that an encoder or a decoder keeps from one to the next.
+from Prim.Native.Nat use min
+from Rattle.flate_flush.specs.Flush use flush, frame, tail
+from Rattle.flate_flush.specs.Keeps use Keeps, keeps_drop
+from Rattle.flate_flush.specs.Grows use Reaches, reaches_on
+from Rattle.format.specs.Bits use bits
+from Rattle.lemmas.specs.Base use
+    List, Option, [], ap, append-nil, append_assoc, drop, drop-take, inl, inr, length, lengths, refl, some, split,
+    subst, sym, take, take_at, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+
+pub is_flush : (sent past : List ℕ) → 0 < length sent → frame sent past ≡ flush (bits (sent ++ tail)) past
+unfolding frame
+is_flush [] past any = absurd omega
+is_flush (x ∷ xs) past any = refl
+
+pub of_nothing : (sent past w : List ℕ)
+    → length sent ≡ 0
+    → Keeps past w
+    → (frame sent past ≡ some (past ++ [])) × Keeps (past ++ []) w
+unfolding frame
+of_nothing [] past w e k =
+    let same : past ≡ past ++ [] = sym (append-nil past) in
+    (ap {B = Option (List ℕ)} some same, subst (λ (x : List ℕ). Keeps x w) same k)
+of_nothing (x ∷ xs) past w e k = absurd omega
+
+pub keeps_more : (past w t : List ℕ) → Keeps past w → Keeps (past ++ t) (w ++ t)
+keeps_more past w t k = record {
+  before = k.before;
+  is = ap (λ (x : List ℕ). x ++ t) k.is ∙ append_assoc k.before w t;
+  far = reaches_on k.before w t k.far;
+}
+
+-- ---- the window
+
+pub reached : (w o : List ℕ) (end keep : ℕ)
+    → end ≤ length w
+    → keep ≡ min end 32768
+    → o ≡ drop (end - keep) (take end w)
+    → Keeps (take end w) o
+reached w o end keep h k is =
+    subst (λ (x : List ℕ). Keeps (take end w) x) (sym is) (keeps_drop (take end w) (end - keep) (near k))
+  where
+    near : keep ≡ min end 32768 → (end - keep ≡ 0) ⊎ (32768 + (end - keep) ≤ length (take end w))
+    near k = split end 32768 (λ few. inl omega) λ more. inr (omega lengths)
+
+-- The end of a list, where it was moved to the front.
+pub moved : (w new : List ℕ) (end keep : ℕ)
+    → end ≤ length w
+    → keep ≤ end
+    → new ≡ take 0 w ++ (take (end - (end - keep)) (drop (end - keep) w) ++ drop (0 + (end - (end - keep))) w)
+    → take keep new ≡ drop (end - keep) (take end w)
+moved w new end keep h k is =
+    ap (λ (x : List ℕ). take keep x) is
+    ∙ take_at (take (end - (end - keep)) (drop (end - keep) w)) _ keep (omega lengths)
+    ∙ sym (ap (λ (n : ℕ). drop (end - keep) (take n w)) {y = (end - keep) + (end - (end - keep))} omega
+        ∙ drop-take (end - keep) (end - (end - keep)) w)

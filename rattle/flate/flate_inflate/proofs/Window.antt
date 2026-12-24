@@ -3,7 +3,8 @@ mod Window {𝓁} ⦃this_target : ThisTarget⦄ where
 from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
 from Rattle.flate_flush.specs.Flush use tail
 from Rattle.flate_flush.specs.Keeps use keeps_all
-from Rattle.flate_inflate.crate.proofs.Lemmas use copied, moved, reached
+from Rattle.flate_flush.specs.Frames use moved, reached
+from Rattle.flate_inflate.crate.proofs.Lemmas use copied
 from Rattle.lemmas.specs.Base use List, ap, drop, refl, take, ℕ, ◌++◌, ◌-◌, ◌∙◌, ◌≡◌
 use Rattle.flate_inflate.crate.needs {𝓁} as needs
 

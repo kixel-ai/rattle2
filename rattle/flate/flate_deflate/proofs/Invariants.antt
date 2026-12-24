@@ -1,0 +1,48 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.flate_deflate.crate.given {𝓁} as given
+from Rattle.flate_deflate.specs use Adds, Found, Keeps, Tells, kept
+from Rattle.flate_blocks.specs use IsMatch
+from Rattle.lemmas.specs.Base use List, [], drop, length, take, ℕ, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌%◌
+from Rattle.flate_deflate.types use PART
+
+abbrev pub impl-Encoder-frame : given.impl-Encoder-frame-given
+impl-Encoder-frame = record {
+  -- The parts so far are blocks of what they hold.
+  parts = λ now.
+      let done = take now.at now.frame.now in
+      (now.at ≤ length now.frame.now)
+      × ((now.at % PART ≡ 0) ⊎ (now.at ≡ length now.frame.now))
+      × ((length now.sink + 7) / 8 ≤ now.at + 5 * ((now.at + PART - 1) / PART))
+      × ((past : List ℕ)
+          → Keeps past (kept now.self-initial.old)
+          → Adds [] now.sink past (past ++ done) × Keeps (past ++ done) (kept now.self.old));
+  parts-measure = λ now. length now.frame - now.at;
+}
+
+abbrev pub search-impl-Links-link : given.search-impl-Links-link-given
+search-impl-Links-link = record {
+  places = λ now. Unit {0};
+  places-measure = λ now. now.last - now.at;
+}
+
+abbrev pub search-longest : given.search-longest-given
+search-longest = record {
+  tries = λ now.
+      (now.least ≤ now.len) × (now.len ≤ now.most) × Found now.window.now now.at now.stop now.least (now.len, now.back);
+  tries-measure = λ now. now.left;
+}
+
+abbrev pub search-search : given.search-search-given
+search-search = record {
+  places = λ now. (now.at ≤ now.stop) × Tells now.window.now now.from now.at now.tokens.old;
+  places-measure = λ now. now.stop - now.at;
+  lazy = λ now.
+      (now.at-initial ≤ now.at) ×
+      IsMatch now.window.now now.at now.back now.len
+      × (now.at + now.len ≤ now.stop)
+      × Tells now.window.now now.from now.at now.tokens.old;
+  lazy-measure = λ now. now.stop - now.at;
+  rest = λ now. (now.at ≤ now.stop) × Tells now.window.now now.from now.at now.tokens.old;
+  rest-measure = λ now. now.stop - now.at;
+}

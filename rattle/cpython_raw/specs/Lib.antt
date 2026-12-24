@@ -1,0 +1,11 @@
+-- What the contracts say of an object's contents.
+from Prim.Native.Nat use ℕ
+from RattleIntegers.Integer use ℤ, negsuc, pos
+from native.List use length
+from std.List use List
+from std.Option use Option, none, some
+
+-- What `PyBytes_Size` gives.
+abbrev pub size_of : Option (List ℕ) → ℤ
+size_of (some bytes) = pos (length bytes)
+size_of none = negsuc 0

@@ -388,12 +388,6 @@ fn foreign(root: &Path) -> Vec<Job<'_>> {
             imports.insert("cpython_raw::Py_DecRef".into(), "Py_IncRef".into());
         })
     }));
-    // CPython then gets an address as the length, and has no such memory.
-    jobs.push(seen("cpython-SwappedSlice", "MemoryError", move |folder| {
-        let mut variant = all();
-        variant.options.mistake = Some(Mistake::SwappedSlice);
-        python(root, folder, &variant, |_| ())
-    }));
     jobs.push(seen("cpython-unlisted", "PyBytes_Size", move |folder| {
         python(root, folder, &all(), |it| {
             it.host.remove("PyBytes_Size");

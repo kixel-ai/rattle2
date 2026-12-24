@@ -32,6 +32,9 @@ TESTS = "mir2rs/tests"
 CPUS = os.process_cpu_count() or 1
 # Tests that run at once. Most have threads of their own.
 LANES = max(2, CPUS // 8)
+# What a test program may use, in seconds of CPU. With a mistake in `mir2rs` a loop may never end, and all of them together
+# would keep the host busy until someone looks. The most that one uses is 40, for the runtime on armv7 in QEMU.
+MOST_CPU = 200
 UNUSED_FOR = 30 * 24 * 60 * 60
 IS_ARM = platform.machine() == "aarch64"
 
@@ -567,6 +570,12 @@ def files_read(made):
     return found
 
 
+def limited(*command):
+    """The command, with `MOST_CPU` for each of its processes."""
+    # Only the soft limit, as the hard one sends SIGKILL, which is also what a host without memory does.
+    return ["sh", "-c", f'ulimit -S -t {MOST_CPU} && exec "$@"', "sh", *command]
+
+
 def run_test(workspace, target, name, program, arguments=(), environment=None):
     """Runs a test as `cargo test` does, and gives its status and output."""
     folder = REPO / workspace.folder(name)
@@ -574,9 +583,11 @@ def run_test(workspace, target, name, program, arguments=(), environment=None):
     if target.runner:
         variables["RATTLE2_EMULATOR"] = target.runner
     command = [target.runner, program] if target.runner else [program]
-    status, output = execute([*command, *arguments], variables | (environment or {}), folder)
+    status, output = execute(limited(*command, *arguments), variables | (environment or {}), folder)
     if status < 0:
         output += f"\nsignal: {-status}, {signal.Signals(-status).name}\n"
+        if -status == signal.SIGXCPU:
+            output += f"It used {MOST_CPU} seconds of CPU, so one of its loops may never end\n"
     return status, output
 
 
@@ -661,7 +672,7 @@ def gate(kind, workspace, translator, passes, folder):
     documented = [it for it in crates if it != "mir2rs" and target.has_docs and has_docs(workspace, translator, it)]
     if documented:
         command = [target.cargo, "test", "--doc", *target.arguments, "--target-dir", folder / kind, *map(spec, documented)]
-        status, output = execute(command, target.environment)
+        status, output = execute(limited(*command), target.environment)
         if status != 0:
             failed |= set(documented)
             problems.append(output)

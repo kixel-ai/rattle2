@@ -1,0 +1,22 @@
+//! Fills a packet with frames, as `populate_packet` of `kuic::connection` does, on one path.
+//!
+//! There is a module for each kind of frame, and [`fill`] calls them in the order that `kuic` has. Each function adds to a packet whose
+//! frames end at some byte, and is proven to stay within that. A frame that has no room stays due.
+
+#![never_panics]
+#![total]
+
+pub mod acks;
+pub mod close;
+pub mod crypto;
+pub mod due;
+pub mod fill;
+pub mod ids;
+pub mod paths;
+pub mod signals;
+
+pub use close::{Farewell, write_close};
+pub use crypto::unacked;
+pub use due::{acks_fit, due, has_1rtt};
+pub use fill::{Carried, Plan, Sources, fill};
+pub use ids::Tokens;

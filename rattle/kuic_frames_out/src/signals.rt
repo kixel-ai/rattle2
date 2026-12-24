@@ -1,0 +1,118 @@
+//! Frames that ask the peer for something, and the one that ends the handshake.
+
+use kongest::Controller;
+use kuic_base::coding::write_var;
+use kuic_base::varint::VarInt;
+use kuic_fields::PathId;
+use kuic_frame::AckFrequency;
+use kuic_frame::kind;
+use kuic_packet::SpaceId;
+use kuic_paths::PathData;
+use kuic_resend::{Retransmits, ThinRetransmits};
+use kuic_spaces::NumberSpace;
+use kuic_timing::ack_frequency::{Limits, Request};
+use kuic_timing::AckFrequencyState;
+use kuic_timing::stats::FrameStats;
+use kuic_settings::transport;
+
+use crate::crypto::CRYPTO_ROOM;
+
+/// Writes a frame that is only its type, if it's due and there is room.
+fn write_due(due: &mut bool, ty: u64, end: usize, out: &mut Vec<u8>) -> bool
+    requires { ty < 2 ^ 6 }
+    ensures { specs.Stays end out.old out.new }
+{
+    if !*due || out.len() >= end {
+        return false;
+    }
+    *due = false;
+    write_var(out, ty);
+    true
+}
+
+/// Writes HANDSHAKE_DONE.
+pub fn write_handshake_done(pending: &mut Retransmits, sent: &mut ThinRetransmits, stats: &mut FrameStats, end: usize, out: &mut Vec<u8>)
+    ensures { specs.Stays end out.old out.new }
+{
+    if write_due(&mut pending.handshake_done, kind::HANDSHAKE_DONE, end, out) {
+        sent.get_or_create().handshake_done = true;
+        stats.handshake_done = stats.handshake_done.saturating_add(1);
+    }
+}
+
+/// Writes PING and IMMEDIATE_ACK.
+pub fn write_pings(numbers: &mut NumberSpace, space: SpaceId, pending: &Retransmits, stats: &mut FrameStats, end: usize, out: &mut Vec<u8>)
+    ensures { specs.Stays end out.old out.new }
+    ensures rest { numbers.new ≡ record numbers.old { ping_pending = numbers.new.ping_pending; immediate_ack_pending = numbers.new.immediate_ack_pending } }
+{
+    // A probe that has no room for the CRYPTO that is due would ask for no ACK.
+    if space != SpaceId::Data && !pending.crypto().is_empty() && end.saturating_sub(out.len()) <= CRYPTO_ROOM {
+        numbers.ping_pending = true;
+    }
+    if write_due(&mut numbers.ping_pending, kind::PING, end, out) {
+        stats.ping = stats.ping.saturating_add(1);
+    }
+    if write_due(&mut numbers.immediate_ack_pending, kind::IMMEDIATE_ACK, end, out) {
+        stats.immediate_ack = stats.immediate_ack.saturating_add(1);
+    }
+}
+
+/// How the peer is asked to acknowledge.
+#[derive(Drop)]
+pub struct Asking<'a> {
+    pub config: Option<&'a transport::AckFrequency>,
+    /// What the peer can do, if it knows the frame.
+    pub limits: Option<Limits>,
+    pub frequency: &'a mut AckFrequencyState,
+}
+
+fn clip(value: u64) -> VarInt {
+    VarInt::from_u64(value).unwrap_or(VarInt::MAX)
+}
+
+/// Writes ACK_FREQUENCY, and returns what it asks for. It goes ahead of the ACK, whose receive timestamps fill the space that is left.
+pub fn write_ack_frequency<C: Controller>(
+    data: &PathData<C>,
+    asking: Asking<'_>,
+    path: PathId,
+    number: u64,
+    pending: &mut Retransmits,
+    sent: &mut ThinRetransmits,
+    stats: &mut FrameStats,
+    end: usize,
+    out: &mut Vec<u8>,
+) -> Option<Request>
+    ensures { specs.Stays end out.old out.new }
+{
+    if !pending.ack_frequency {
+        return None;
+    }
+    let request = match (&asking.limits, data.flow()) {
+        (Some(limits), Some(flow)) => asking.frequency.request(&flow, asking.config, limits),
+        _ => None,
+    };
+    let Some(request) = request else {
+        pending.ack_frequency = false;
+        return None;
+    };
+    let threshold = clip(request.ack_eliciting_threshold);
+    let delay = clip(u64::try_from(request.max_ack_delay.as_micros()).unwrap_or(u64::MAX));
+    let reordering = clip(request.reordering_threshold);
+    // Two bytes for its type, and at most eight for its sequence number.
+    let most = 2 + 8 + threshold.size() + delay.size() + reordering.size();
+    if end.saturating_sub(out.len()) < most {
+        return None;
+    }
+    pending.ack_frequency = false;
+    let sequence = asking.frequency.sent(path, number, request)?;
+    let frame = AckFrequency {
+        sequence,
+        ack_eliciting_threshold: threshold,
+        request_max_ack_delay: delay,
+        reordering_threshold: reordering,
+    };
+    frame.write(out);
+    sent.get_or_create().ack_frequency = true;
+    stats.ack_frequency = stats.ack_frequency.saturating_add(1);
+    Some(request)
+}

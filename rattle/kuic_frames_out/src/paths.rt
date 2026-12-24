@@ -1,0 +1,81 @@
+//! Frames about the path that carries them.
+
+use kuic_base::coding::write_var;
+use kuic_frame::control::Address;
+use kuic_frame::{ObservedAddress, kind};
+use kuic_paths::responses::canonical;
+use kuic_paths::{Challenge, PathResponses, Report};
+use kuic_timing::stats::FrameStats;
+use std::net::{IpAddr, SocketAddr};
+
+/// PATH_CHALLENGE and PATH_RESPONSE: a type and eight bytes.
+pub const TOKEN_SIZE: usize = 9;
+
+/// OBSERVED_ADDRESS, at most.
+const ADDRESS_SIZE: usize = 30;
+
+/// Writes a token for the peer to return, or that it's to have back.
+fn write_token(ty: u64, token: u64, out: &mut Vec<u8>)
+    requires { ty < 2 ^ 6 }
+    ensures { length out.new ≡ length out.old + 9 }
+{
+    write_var(out, ty);
+    out.extend_from_slice(&token.to_be_bytes());
+}
+
+/// Writes PATH_CHALLENGE, with every packet as long as the address isn't validated. Says whether it did.
+pub fn write_challenge(challenge: &mut Option<Challenge>, stats: &mut FrameStats, end: usize, out: &mut Vec<u8>) -> bool
+    ensures { specs.Stays end out.old out.new }
+    ensures once { elim challenge.old [ Some it ↦ it.pending ≡ false → out.new ≡ out.old | None ↦ out.new ≡ out.old ] }
+{
+    if end.saturating_sub(out.len()) <= TOKEN_SIZE {
+        return false;
+    }
+    let Some(challenge) = challenge else { return false };
+    if !challenge.pending {
+        return false;
+    }
+    challenge.pending = false;
+    write_token(kind::PATH_CHALLENGE, challenge.token, out);
+    stats.path_challenge = stats.path_challenge.saturating_add(1);
+    true
+}
+
+/// Writes PATH_RESPONSE. The caller has checked the room.
+pub fn write_response(token: u64, stats: &mut FrameStats, out: &mut Vec<u8>)
+    ensures { length out.new ≡ length out.old + 9 }
+{
+    write_token(kind::PATH_RESPONSE, token, out);
+    stats.path_response = stats.path_response.saturating_add(1);
+}
+
+/// Writes a PATH_RESPONSE for each challenge that came where the path is at. Says whether there was one.
+pub fn write_responses(responses: &mut PathResponses, remote: SocketAddr, local: Option<IpAddr>, stats: &mut FrameStats, end: usize, out: &mut Vec<u8>) -> bool
+    ensures { specs.Stays end out.old out.new }
+{
+    let mut any = false;
+    'responses: while end.saturating_sub(out.len()) > TOKEN_SIZE {
+        let Some(token) = responses.pop_on_path(remote, local) else { break };
+        write_response(token, stats, out);
+        any = true;
+    }
+    any
+}
+
+/// Writes OBSERVED_ADDRESS, if the peer is still to be told where it is.
+pub fn write_report(report: &mut Report, remote: SocketAddr, number: u64, stats: &mut FrameStats, end: usize, out: &mut Vec<u8>)
+    ensures { specs.Stays end out.old out.new }
+{
+    let Report::Pending(sequence) = *report else { return };
+    if end.saturating_sub(out.len()) < ADDRESS_SIZE {
+        return;
+    }
+    // A socket for both families has IPv4 addresses as IPv6.
+    let ip = match canonical(remote.ip()) {
+        IpAddr::V4(it) => Address::V4(it),
+        IpAddr::V6(it) => Address::V6(it),
+    };
+    ObservedAddress { sequence, ip, port: remote.port() }.write(out);
+    *report = Report::Sent { sequence, packet: number };
+    stats.observed_address = stats.observed_address.saturating_add(1);
+}

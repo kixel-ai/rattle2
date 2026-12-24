@@ -1,0 +1,10 @@
+#![dialect(Rust)]
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Order {
+	/// Oldest first, draining a backlog in key order.
+	Ascending,
+	/// Newest first, so congestion sheds the backlog rather than the live edge.
+	#[default]
+	Descending,
+}

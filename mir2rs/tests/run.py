@@ -320,7 +320,7 @@ class Translator:
         self.workspace = workspace
         for file in workspace.files:
             # The MIR itself isn't here, but its hash is.
-            if file.startswith(("mir2rs/", "snek/")) or "/mir/" in file or file.endswith("snek.toml"):
+            if file.startswith(("mir2rs/", "rattle-ir/", "snek/")) or "/mir/" in file or file.endswith("snek.toml"):
                 workspace.stamps.setdefault(file, workspace.stamp(file))
         target = folder / f"translator{'-'.join(['', *features])}"
         command = ["cargo", "build", "--release", "-p", "snek", "--target-dir", target]

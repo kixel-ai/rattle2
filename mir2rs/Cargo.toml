@@ -6,11 +6,11 @@ publish.workspace = true
 
 [features]
 # The mistakes of tests/planted.py, which the environment picks from. Only that test turns it on.
-planted = []
+planted = ["rattle-ir/planted"]
 
 [dependencies]
+rattle-ir = { workspace = true }
 serde = { workspace = true }
-sha2 = { workspace = true }
 toml = { workspace = true }
 
 [dev-dependencies]

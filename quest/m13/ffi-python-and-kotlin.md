@@ -34,7 +34,7 @@
 
 ## Required
 
-- [rattle-ir and the core](/quest/m13/rattle-ir-and-ffi-core.md) - has the `Api`, the glue and the runtime
+- [The core](/quest/m13/rattle-ir-and-ffi-core.md) - has the `Api`, the glue and the runtime
 
 ## Hosts
 

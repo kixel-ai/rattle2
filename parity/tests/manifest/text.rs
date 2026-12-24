@@ -239,7 +239,31 @@ fn both_read_random_texts_the_same() {
         }
         compare(&text, &mut seen);
     }
-    println!("{seen:?}");
+    check(
+        &seen,
+        &[
+            ("comma", 10),
+            ("control", 20_000),
+            ("dotted", 1_000),
+            ("encoding", 8),
+            ("equals", 30_000),
+            ("escape", 250),
+            ("inline", 10_000),
+            ("item", 150),
+            ("literal", 5_000),
+            ("much", 400),
+            ("multiline", 400),
+            ("name", 7_000),
+            ("only theirs", 500),
+            ("read", 4_000),
+            ("same line", 100_000),
+            ("start", 30_000),
+            ("stray", 10_000),
+            ("twice", 20),
+            ("unclosed", 3_000),
+            ("value", 7_000),
+        ],
+    );
 }
 
 /// A `snek.toml`, or a line that may be in one.
@@ -282,7 +306,20 @@ fn both_read_random_manifests_the_same() {
         let lines: Vec<_> = (0..random.below(7)).map(|_| line(&mut random)).collect();
         compare(lines.join("\n").as_bytes(), &mut seen);
     }
-    println!("{seen:?}");
+    check(
+        &seen,
+        &[
+            ("equals", 2_000),
+            ("inline", 6_000),
+            ("literal", 6_000),
+            ("only theirs", 10_000),
+            ("read", 60_000),
+            ("same line", 5_000),
+            ("start", 2_000),
+            ("twice", 14_000),
+            ("value", 6_000),
+        ],
+    );
 }
 
 #[test]
@@ -320,5 +357,28 @@ fn both_read_damaged_manifests_the_same() {
             compare(&text, &mut seen);
         }
     }
-    println!("{seen:?}");
+    check(
+        &seen,
+        &[
+            ("comma", 30),
+            ("control", 200),
+            ("dotted", 8),
+            ("encoding", 200),
+            ("equals", 300),
+            ("escape", 10),
+            ("inline", 10),
+            ("item", 250),
+            ("literal", 10),
+            ("much", 150),
+            ("name", 60),
+            ("only theirs", 5),
+            ("read", 1_200),
+            ("same line", 1_700),
+            ("start", 10),
+            ("stray", 180),
+            ("twice", 60),
+            ("unclosed", 800),
+            ("value", 100),
+        ],
+    );
 }

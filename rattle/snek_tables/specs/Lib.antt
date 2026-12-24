@@ -3,6 +3,8 @@
 pub mod Keys
 pub mod Sections
 pub mod Words
+pub mod Places
+pub mod Lemmas
 unfoldable pub from Keys use *
 unfoldable pub from Sections use *
 unfoldable pub from Words use *

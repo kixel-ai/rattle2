@@ -1,0 +1,318 @@
+-- A crate's file and the root's say what is read of them.
+from Prim.Native.Nat use suc, zero, ℕ, ◌<◌
+from Rattle.snek_file.specs.Checks use
+    IsCrate, checked, is_path_ref, names_if, oracle_if, others, one_pin, package_and_paths, pins, pins_as, pins_in, roles
+from Rattle.snek_file.specs.Entry use
+    and_then, c_in, c_of, entry, find, foreign_in, foreign_of, has, has_bench, is_bench, is_there, lacks, listed, names, need, rows_of, rs_in, rs_of, said, size, text,
+    texts, texts_of, unless, value, wanted
+from Rattle.snek_file.specs.Lemmas.Finds use Each, HeadsAll, HeadsRest, InAll, InRows, NotBench, OfFile, Ours, holds, one_table, ours
+from Rattle.snek_file.specs.Lemmas.Means use
+    AtSection, HeadHere, Known, Once, SizeHere, TextHere, TextsHere, ValueHere, at_section, head_is, heads_are, listed_is, names_here, rest_is_all, said_is, sets_are, size_here,
+    text_here, texts_here, value_here
+from Rattle.snek_file.specs.Lemmas.NamedPins use pins_are
+from Rattle.snek_file.specs.Meaning use CIs, CrateIs, ForeignIs, Has, KeysAt, NamesPin, Neither, RsIs, WantedAt, named
+from Rattle.snek_file.types use checks-Checked as Checked, entry-Entry as Entry, entry-Foreign as AForeign, entry-Rs as ARs, entry-Wanted as Wanted
+from Rattle.snek_tables.specs.Keys use Bytes, Ref, all as all_of, fits, is, kind_of, table_of
+from Rattle.snek_tables.specs.Lemmas.Places use Fits, Good, Headed, Whole, all_known, is_an_item, nothing_is_lost
+from Rattle.snek_tables.specs.Places use Heads, Sets, names_of, ref, written
+from Rattle.snek_tables.specs.Sections use AllApart, Apart, IsRead, keys, tables
+from Rattle.snek_tables.types use
+    ASize, AText, All, Bench, C, Crate, Exports, Files, FilesOf, Foreign, ForeignRs, NoPath, Imports, Js, Oracle, Pins, Prover, Rs, SomeTexts, StandIns, Stdlib, Top, Upstream, Upstreams,
+    Wrappers, keys-Of as Of, keys-Table as Table, sections-Fault as Fault, sections-Row as Row, sections-Section as Section, sections-Wrong as Wrong
+from Rattle.snek_toml.specs.Grammar use Says
+from Rattle.snek_toml.types use Lists, Number, Text, Texts, Truth, lines-Line as Line, lines-Value as Value
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ⊤
+from RattleOwnership.References use RefValue
+from native.List use get_elem?
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from package.text.TextBytes use bytes
+
+each_apart : (all : List Section) → AllApart all → Each (λ it. Apart (keys it.rows)) all
+unfolding AllApart
+each_apart [] _ = tt
+each_apart (it ∷ rest) apart = (apart zero it refl, each_apart rest (λ at it is. apart (suc at) it is))
+
+pub known : (of : Of) (bytes : Bytes) (all : List Section) → IsRead of bytes all → (lines : List Line) × Says bytes lines × Known of lines all
+unfolding IsRead
+known of bytes all (_, (lines, says, is), apart, all_apart) =
+    (lines, says, (nothing_is_lost of lines all is, all_known of lines all is, apart, each_apart all all_apart))
+
+-- ---- The tables there are
+
+headed_rs : Headed Crate Rs
+unfolding is
+headed_rs = (refl, tt)
+headed_stand_ins : Headed Crate StandIns
+unfolding is
+headed_stand_ins = (refl, tt)
+headed_wrappers : Headed Crate Wrappers
+unfolding is
+headed_wrappers = (refl, tt)
+headed_c : Headed Crate C
+unfolding is
+headed_c = (refl, tt)
+headed_exports : Headed Crate Exports
+unfolding is
+headed_exports = (refl, tt)
+headed_imports : Headed Crate Imports
+unfolding is
+headed_imports = (refl, tt)
+headed_foreign : Headed Crate Foreign
+unfolding is
+headed_foreign = (refl, tt)
+headed_oracle : Headed Crate Oracle
+unfolding is
+headed_oracle = (refl, tt)
+
+once : (of : Of) (it : Table) → NotBench it → Headed of it → Once of it
+once of it one headed = (one, inr headed)
+
+-- ---- What went before is fine
+
+pub then : {A B : Type 0} (found : Result A Fault) (go : A → Result B Fault) (it : B) → and_then found go ≡ Ok it
+    → (one : A) × (found ≡ Ok one) × (go one ≡ Ok it)
+then (Err _) _ _ never = absurd (grind_qf only never)
+then (Ok one) _ _ is = (one, refl, is)
+
+abbrev pub ok : {A : Type 0} → A → Result A Fault
+ok = Ok
+
+pub ok_is : {A : Type 0} (a b : A) → ok a ≡ ok b → a ≡ b
+ok_is a b is = grind_qf only is
+
+pub needed : {T : Type 0} (it : Option T) (line : ℕ) (key : Ref) (found : T) → need it line key ≡ Ok found → it ≡ Some found
+needed None _ _ _ never = absurd (grind_qf only never)
+needed (Some _) _ _ _ is = grind_qf only is
+
+or_err : {A : Type 0} (holds : Bool) (one : Result A Fault) (why : Fault) (it : A) → cond holds one (Err why) ≡ Ok it → (holds ≡ true) × (one ≡ Ok it)
+or_err true _ _ _ is = (refl, is)
+or_err false _ _ _ never = absurd (grind_qf only never)
+
+-- A list that is there is what is set.
+list_there : (of : Of) (lines : List Line) (which : Table) (it : RefValue Section) (key : Bytes) → AtSection of lines which (Some it)
+    → kind_of of which key ≡ Some SomeTexts → is_there (value it.now.rows key) ≡ true
+    → Sets lines (names_of which) (ref key) (Texts (texts it.now.rows key))
+list_there of lines which it key at kind_is there =
+    elim (texts_here of lines which it key at kind_is) [
+      | inl set ↦ set
+      | inr (_, none) ↦ absurd (by (value it.now.rows key) (value_here of lines which it key SomeTexts at kind_is) there none)
+    ]
+  where
+    by : (row : Option (RefValue Row)) → ValueHere of lines which key SomeTexts row → is_there row ≡ true
+        → ((value : Value) → ¬ Sets lines (names_of which) (ref key) value) → ⊥
+    by None _ never _ = grind_qf only never
+    by (Some row) (set, _) _ none = none row.now.value set
+
+-- ---- [foreign]
+
+foreign_image : kind_of Crate Foreign (bytes "image") ≡ Some AText
+unfolding is
+foreign_image = refl
+foreign_axioms : kind_of Crate Foreign (bytes "axioms") ≡ Some AText
+unfolding is
+foreign_axioms = refl
+foreign_stack : kind_of Crate Foreign (bytes "stack") ≡ Some ASize
+unfolding is
+foreign_stack = refl
+foreign_sources : kind_of Crate Foreign (bytes "sources") ≡ Some SomeTexts
+unfolding is
+foreign_sources = refl
+
+foreign_says : (lines : List Line) (which : Option (RefValue Section)) (it : Option AForeign) → AtSection Crate lines Foreign which
+    → HeadHere lines (named [ bytes "foreign" ]) which → foreign_in which ≡ Ok it → ForeignIs lines it
+foreign_says lines None it _ none is = subst (ForeignIs lines) (ok_is _ it is) none
+foreign_says lines (Some section) it at head is =
+    let rows = section.now.rows in let here = AtSection Crate lines Foreign (Some section) in
+    let (there, is) = or_err (is_there (value rows (bytes "sources"))) _ _ it is in
+    let (image, image_is, is) = then (need (text rows (bytes "image")) section.now.line (ref (bytes "image"))) _ it is in
+    let (axioms, axioms_is, is) = then (need (text rows (bytes "axioms")) section.now.line (ref (bytes "axioms"))) _ it is in
+    let (stack, stack_is, is) = then (need (size rows (bytes "stack")) section.now.line (ref (bytes "stack"))) _ it is in
+    let image_set = subst (TextHere lines (names_of Foreign) (bytes "image")) (needed _ _ _ image image_is)
+      (text_here Crate lines Foreign section (bytes "image") at foreign_image) in
+    let axioms_set = subst (TextHere lines (names_of Foreign) (bytes "axioms")) (needed _ _ _ axioms axioms_is)
+      (text_here Crate lines Foreign section (bytes "axioms") at foreign_axioms) in
+    let (stack_set, less) = subst (SizeHere lines (names_of Foreign) (bytes "stack")) (needed _ _ _ stack stack_is)
+      (size_here Crate lines Foreign section (bytes "stack") at foreign_stack) in
+    subst (ForeignIs lines) (ok_is _ it is)
+      (head, image_set, list_there Crate lines Foreign section (bytes "sources") at foreign_sources there, axioms_set, stack_set, less)
+
+-- ---- Those that aren't found
+
+no_head : (lines : List Line) (all : List Section) (which : Table) (name : Ref) (names : List Ref) → Known Crate lines all → Once Crate which
+    → names_of which ≡ name ∷ names → has all which ≡ false → ¬ Heads lines (name ∷ names)
+no_head lines all which name names known once names_are none =
+    by (find all which) (head_is Crate lines all which name names known once names_are) none
+  where
+    by : (it : Option (RefValue Section)) → HeadHere lines (name ∷ names) it → is_there it ≡ false → ¬ Heads lines (name ∷ names)
+    by None none _ = none
+    by (Some _) _ never = absurd (grind_qf only never)
+
+neither : (a b : Bool) → a || b ≡ false → (a ≡ false) × (b ≡ false)
+neither false false _ = (refl, refl)
+neither true _ never = absurd (grind_qf only never)
+neither false true never = absurd (grind_qf only never)
+
+bench_ours : OfFile Crate Bench
+unfolding is
+bench_ours = inr (refl, tt)
+
+no_bench_heads : (all : List Section) → Ours Crate all → has_bench all ≡ false → HeadsAll all (names_of Bench) → ⊥
+no_bench_heads [] _ _ never = never
+no_bench_heads (it ∷ rest) (own, others) none there =
+    let (not_it, not_rest) = neither (is_bench it.table) (has_bench rest) none in
+    elim there [
+      | inl names_are ↦ grind_qf only (sym not_it ∙ ap is_bench (one_table Crate it.table Bench own bench_ours names_are))
+      | inr more ↦ no_bench_heads rest others not_rest more
+    ]
+
+if_none : {A : Type 0} (some : Bool) (why : Fault) (it : Option A) → cond some (Err why) (ok None) ≡ ok it → (some ≡ false) × (it ≡ None)
+if_none true _ _ never = absurd (grind_qf only never)
+if_none false _ it is = (refl, sym (ok_is None it is))
+
+-- ---- [rs]
+
+rs_package : kind_of Crate Rs (bytes "package") ≡ Some AText
+unfolding is
+rs_package = refl
+rs_calls : kind_of Crate Rs (bytes "calls") ≡ Some AText
+unfolding is
+rs_calls = refl
+rs_exports : kind_of Crate Rs (bytes "exports") ≡ Some SomeTexts
+unfolding is
+rs_exports = refl
+rs_interpreted : kind_of Crate Rs (bytes "interpreted") ≡ Some SomeTexts
+unfolding is
+rs_interpreted = refl
+rs_shown : kind_of Crate Rs (bytes "shown") ≡ Some SomeTexts
+unfolding is
+rs_shown = refl
+
+rs_says : (lines : List Line) (all : List Section) (it : Option ARs) → Known Crate lines all → rs_of all ≡ Ok it → RsIs lines it
+rs_says lines all it known is =
+    by (find all Rs) (at_section Crate lines all Rs known (tt, inr headed_rs))
+      (head_is Crate lines all Rs (ref (bytes "rs")) [] known (tt, inr headed_rs) refl) is
+  where
+    by : (found : Option (RefValue Section)) → AtSection Crate lines Rs found → HeadHere lines (named [ bytes "rs" ]) found
+        → rs_in all found ≡ Ok it → RsIs lines it
+    by None _ none is =
+        let (nothing, it_is) = if_none (has all StandIns || (has all Wrappers || has_bench all)) _ it is in
+        let (no_stand_ins, more) = neither (has all StandIns) (has all Wrappers || has_bench all) nothing in
+        let (no_wrappers, no_benches) = neither (has all Wrappers) (has_bench all) more in
+        subst (RsIs lines) (sym it_is)
+          (none, no_head lines all StandIns _ _ known (tt, inr headed_stand_ins) refl no_stand_ins,
+            no_head lines all Wrappers _ _ known (tt, inr headed_wrappers) refl no_wrappers, λ there.
+              no_bench_heads all (ours Crate all known.1) no_benches
+                (rest_is_all Crate all (names_of Bench) known.1 (subst (λ T. T) (heads_are Crate lines all (names_of Bench) known) there)))
+    by (Some section) at head is =
+        let (there, is) = or_err (is_there (value section.now.rows (bytes "exports"))) _ _ it is in
+        subst (RsIs lines) (ok_is _ it is)
+          (head, text_here Crate lines Rs section (bytes "package") at rs_package,
+            list_there Crate lines Rs section (bytes "exports") at rs_exports there,
+            (texts_here Crate lines Rs section (bytes "interpreted") at rs_interpreted,
+              texts_here Crate lines Rs section (bytes "shown") at rs_shown, text_here Crate lines Rs section (bytes "calls") at rs_calls))
+
+-- ---- [c]
+
+c_calls : kind_of Crate C (bytes "calls") ≡ Some AText
+unfolding is
+c_calls = refl
+c_interpreted : kind_of Crate C (bytes "interpreted") ≡ Some SomeTexts
+unfolding is
+c_interpreted = refl
+c_shown : kind_of Crate C (bytes "shown") ≡ Some SomeTexts
+unfolding is
+c_shown = refl
+
+c_wanted : (lines : List Line) (which : Option (RefValue Section)) (exports : List Ref) → AtSection Crate lines C which
+    → WantedAt lines [ bytes "c" ] (wanted (rows_of which) exports)
+c_wanted lines None exports none = (inr (refl, none (ref (bytes "interpreted"))), inr (refl, none (ref (bytes "shown"))), none (ref (bytes "calls")))
+c_wanted lines (Some section) exports at =
+    (texts_here Crate lines C section (bytes "interpreted") at c_interpreted, texts_here Crate lines C section (bytes "shown") at c_shown,
+      text_here Crate lines C section (bytes "calls") at c_calls)
+
+c_says : (lines : List Line) (all : List Section) (it : Option Wanted) → Known Crate lines all → c_of all ≡ Ok it → CIs lines it
+c_says lines all it known is =
+    by (find all Exports) (at_section Crate lines all Exports known (tt, inr headed_exports))
+      (head_is Crate lines all Exports _ _ known (tt, inr headed_exports) refl) is
+  where
+    by : (found : Option (RefValue Section)) → AtSection Crate lines Exports found → HeadHere lines (named [ bytes "c", bytes "exports" ]) found
+        → c_in all found ≡ Ok it → CIs lines it
+    by None _ none is =
+        let (nothing, it_is) = if_none (has all C || has all Imports) _ it is in
+        let (no_c, no_imports) = neither (has all C) (has all Imports) nothing in
+        subst (CIs lines) (sym it_is)
+          (no_head lines all C _ _ known (tt, inr headed_c) refl no_c, none,
+            no_head lines all Imports _ _ known (tt, inr headed_imports) refl no_imports)
+    by (Some section) at head is =
+        subst (CIs lines) (ok_is _ it is)
+          (head, names_here Crate lines Exports section at,
+            c_wanted lines (find all C) (names section.now.rows) (at_section Crate lines all C known (tt, inr headed_c)))
+
+-- ---- The file of a crate
+
+top_deps : kind_of Crate Top (bytes "deps") ≡ Some SomeTexts
+unfolding is
+top_deps = refl
+oracle_answers : kind_of Crate Oracle (bytes "answers") ≡ Some AText
+unfolding is
+oracle_answers = refl
+
+stand_ins_are : (lines : List Line) (all : List Section) → Known Crate lines all
+    → KeysAt lines [ bytes "rs", bytes "stand-ins" ] (names_if (find all StandIns))
+stand_ins_are lines all known = by (find all StandIns) (at_section Crate lines all StandIns known (tt, inr headed_stand_ins))
+  where
+    by : (found : Option (RefValue Section)) → AtSection Crate lines StandIns found
+        → KeysAt lines [ bytes "rs", bytes "stand-ins" ] (names_if found)
+    by None none = λ key. (λ never. absurd never, λ (value, set). absurd (none key value set))
+    by (Some section) at = names_here Crate lines StandIns section at
+
+allowed : (holds : Bool) (line : ℕ) (wrong : Wrong) (one : Unit {0}) → unless holds line wrong ≡ Ok one → holds ≡ true
+allowed true _ _ _ _ = refl
+allowed false _ _ _ never = absurd (grind_qf only never)
+
+apart_roles : (it : Entry) (one : Unit {0}) → roles it ≡ Ok one → Neither it.rs it.foreign × Neither it.c it.rs × Neither it.c it.foreign
+apart_roles it one is =
+    let (_, first, second) = then (unless (not (is_there it.rs) || not (is_there it.foreign)) 0 ForeignRs) _ one is in
+    by it.rs it.foreign it.c (allowed _ _ _ _ first) (allowed _ _ _ _ second)
+  where
+    by : (rs : Option ARs) (foreign : Option AForeign) (c : Option Wanted) → not (is_there rs) || not (is_there foreign) ≡ true
+        → not (is_there c) || (not (is_there rs) && not (is_there foreign)) ≡ true → Neither rs foreign × Neither c rs × Neither c foreign
+    by None None None _ _ = (tt, tt, tt)
+    by None None (Some _) _ _ = (tt, tt, tt)
+    by None (Some _) None _ _ = (tt, tt, tt)
+    by None (Some _) (Some _) _ never = absurd (grind_qf only never)
+    by (Some _) None None _ _ = (tt, tt, tt)
+    by (Some _) None (Some _) _ never = absurd (grind_qf only never)
+    by (Some _) (Some _) _ never _ = absurd (grind_qf only never)
+
+entry_says : (lines : List Line) (all : List Section) (it : Entry) → Known Crate lines all → entry all ≡ Ok it
+    → TextsHere lines [] (bytes "deps") it.deps × RsIs lines it.rs × CIs lines it.c × ForeignIs lines it.foreign
+      × TextHere lines (named [ bytes "oracle" ]) (bytes "answers") it.answers
+entry_says lines all it known is =
+    let (rs, rs_is, is) = then (rs_of all) _ it is in
+    let (c, c_is, is) = then (c_of all) _ it is in
+    let (foreign, foreign_is, is) = then (foreign_of all) _ it is in
+    subst (λ it. TextsHere lines [] (bytes "deps") it.deps × RsIs lines it.rs × CIs lines it.c × ForeignIs lines it.foreign
+        × TextHere lines (named [ bytes "oracle" ]) (bytes "answers") it.answers) (ok_is _ it is)
+      (listed_is Crate lines all Top (bytes "deps") known (tt, inl refl) top_deps, rs_says lines all rs known rs_is, c_says lines all c known c_is,
+        foreign_says lines (find all Foreign) foreign (at_section Crate lines all Foreign known (tt, inr headed_foreign))
+          (head_is Crate lines all Foreign _ _ known (tt, inr headed_foreign) refl) foreign_is,
+        said_is Crate lines all Oracle (bytes "answers") known (tt, inr headed_oracle) oracle_answers)
+
+-- What `crate_of` gives of a file is what the file's lines say.
+pub crate_says : (file : Bytes) (it : Checked) → IsCrate file it → (lines : List Line) × Says file lines × CrateIs lines it
+crate_says file it (all, read, is) =
+    let (lines, says, known) = known Crate file all read in
+    let (own, own_is, is) = then (entry all) _ it is in
+    let (_, roles_are, is) = then (roles own) _ it is in
+    let (_, _, is) = then (package_and_paths own) _ it is in
+    let (_, _, is) = then (unless (all_of is_path_ref (listed all C (bytes "sources"))) 0 NoPath) _ it is in
+    let (_, _, is) = then (oracle_if (find all Oracle)) _ it is in
+    let (_, _, is) = then (others all) _ it is in
+    let (rs_alone, c_alone, c_apart) = apart_roles own _ roles_are in
+    let (deps, rs, c, foreign, answers) = entry_says lines all own known own_is in
+    (lines, says, subst (CrateIs lines) (ok_is _ it is)
+      (deps, rs, c, foreign, answers, stand_ins_are lines all known, λ pin. pins_are lines all pin known, rs_alone, c_alone, c_apart))

@@ -1,0 +1,439 @@
+-- What is found in the sections is what the lines set below that header, and nothing else is set there.
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
+from Rattle.snek_file.specs.Entry use find, is_same, same_number, value
+from Rattle.snek_tables.specs.Keys use Bytes, Ref, is, table_of
+from Rattle.snek_tables.specs.Lemmas.Places use Good, Headed, NotTop, Whole, both, heads, header_is, is_an_item
+from Rattle.snek_tables.specs.Places use Heads, Sets, SetsBelow, header, line, names_of, ref, rows_as, written
+from Rattle.snek_tables.specs.Sections use Apart, AreSame, if_one, keys, name, number, section, tables
+from Rattle.snek_tables.types use
+    All, Bench, C, Crate, Exports, Files, FilesOf, Foreign, Imports, Js, Oracle, Pins, Prover, Rs, StandIns, Stdlib, Top, Upstream, Upstreams, Wrappers,
+    keys-Of as Of, keys-Table as Table, sections-Name as Name, sections-Row as Row, sections-Section as Section
+from Rattle.snek_toml.types use Item, Set, Table as Header, lines-Line as Line, lines-Value as Value, lines-What as What
+from RattleGenerated.Prelude use None, Option, Some, ⊤
+from RattleOwnership.References use RefValue
+from native.Bool use eqb
+from native.List use get_elem?
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from text.TextBytes use bytes
+
+-- ---- The lines of a file, by its sections
+
+abbrev pub InRows : List Row → Ref → Value → Type 0
+InRows [] _ _ = ⊥
+InRows (it ∷ rest) key value = ((it.key ≡ key) × (it.value ≡ value)) ⊎ InRows rest key value
+
+abbrev pub InAll : List Section → List Ref → Ref → Value → Type 0
+InAll [] _ _ _ = ⊥
+InAll (it ∷ rest) names key value = ((names_of it.table ≡ names) × InRows it.rows key value) ⊎ InAll rest names key value
+
+abbrev pub HeadsAll : List Section → List Ref → Type 0
+HeadsAll [] _ = ⊥
+HeadsAll (it ∷ rest) names = (names_of it.table ≡ names) ⊎ HeadsAll rest names
+
+rows_to : (now : List Ref) (rows : List Row) (rest : List Line) (names : List Ref) (key : Ref) (value : Value)
+    → SetsBelow now (rows_as rows ++ rest) names key value → ((now ≡ names) × InRows rows key value) ⊎ SetsBelow now rest names key value
+rows_to _ [] _ _ _ _ set = inr set
+rows_to _ (_ ∷ _) _ _ _ _ (inl (names_are, key_is, value_is)) = inl (names_are, inl (key_is, value_is))
+rows_to now (_ ∷ rows) rest names key value (inr set) = elim (rows_to now rows rest names key value set) [
+    | inl (names_are, there) ↦ inl (names_are, inr there)
+    | inr more ↦ inr more
+  ]
+
+rows_from : (now : List Ref) (rows : List Row) (rest : List Line) (names : List Ref) (key : Ref) (value : Value)
+    → ((now ≡ names) × InRows rows key value) ⊎ SetsBelow now rest names key value → SetsBelow now (rows_as rows ++ rest) names key value
+rows_from _ [] _ _ _ _ (inl (_, there)) = absurd there
+rows_from _ [] _ _ _ _ (inr set) = set
+rows_from _ (_ ∷ _) _ _ _ _ (inl (names_are, inl (key_is, value_is))) = inl (names_are, key_is, value_is)
+rows_from now (_ ∷ rows) rest names key value (inl (names_are, inr there)) =
+    inr (rows_from now rows rest names key value (inl (names_are, there)))
+rows_from now (_ ∷ rows) rest names key value (inr set) = inr (rows_from now rows rest names key value (inr set))
+
+-- A header starts what is below it, whatever was before.
+header_starts : (now : List Ref) (it : Section) (rest : List Line) (names : List Ref) (key : Ref) (value : Value) → NotTop it.table
+    → SetsBelow now ((header it ++ rows_as it.rows) ++ rest) names key value
+      ≡ SetsBelow (names_of it.table) (rows_as it.rows ++ rest) names key value
+header_starts now it rest names key value not_top =
+    ap (λ front. SetsBelow now ((front ++ rows_as it.rows) ++ rest) names key value) (header_is it.line it.table not_top)
+      ∙ by (is_an_item it.table)
+  where
+    by : (item : Bool) → SetsBelow now (([ heads it.line (names_of it.table) item ] ++ rows_as it.rows) ++ rest) names key value
+        ≡ SetsBelow (names_of it.table) (rows_as it.rows ++ rest) names key value
+    by true = refl
+    by false = refl
+
+sets_to : (of : Of) (now : List Ref) (all : List Section) (names : List Ref) (key : Ref) (value : Value) → Good of all
+    → SetsBelow now (written all) names key value → InAll all names key value
+sets_to _ _ [] _ _ _ _ set = set
+sets_to of now (it ∷ rest) names key value (((_, not_top), _), good) set =
+    elim (rows_to (names_of it.table) it.rows (written rest) names key value
+        (subst (λ T. T) (header_starts now it (written rest) names key value not_top) set)) [
+      | inl here ↦ inl here
+      | inr more ↦ inr (sets_to of (names_of it.table) rest names key value good more)
+    ]
+
+sets_from : (of : Of) (now : List Ref) (all : List Section) (names : List Ref) (key : Ref) (value : Value) → Good of all
+    → InAll all names key value → SetsBelow now (written all) names key value
+sets_from _ _ [] _ _ _ _ there = there
+sets_from of now (it ∷ rest) names key value (((_, not_top), _), good) there =
+    subst (λ T. T) (sym (header_starts now it (written rest) names key value not_top))
+      (rows_from (names_of it.table) it.rows (written rest) names key value (go (sets_from of (names_of it.table) rest names key value good) there))
+  where
+    go : (InAll rest names key value → SetsBelow (names_of it.table) (written rest) names key value) → InAll (it ∷ rest) names key value
+        → ((names_of it.table ≡ names) × InRows it.rows key value) ⊎ SetsBelow (names_of it.table) (written rest) names key value
+    go _ (inl here) = inl here
+    go after (inr more) = inr (after more)
+
+top_starts : (first : Section) (rest : List Line) (names : List Ref) (key : Ref) (value : Value) → first.table ≡ Top
+    → Sets ((header first ++ rows_as first.rows) ++ rest) names key value ≡ SetsBelow [] (rows_as first.rows ++ rest) names key value
+top_starts first rest names key value is =
+    ap (λ table. Sets ((header (section first.line table first.rows) ++ rows_as first.rows) ++ rest) names key value) is
+
+pub sets_all : (of : Of) (all : List Section) (names : List Ref) (key : Ref) (value : Value) → Whole of all
+    → Sets (written all) names key value ↔ InAll all names key value
+sets_all _ [] _ _ _ whole = absurd whole
+sets_all of (first ∷ rest) names key value (is, _, good) = (forward, backward)
+  where
+    starts : Sets (written (first ∷ rest)) names key value ≡ SetsBelow [] (rows_as first.rows ++ written rest) names key value
+    starts = top_starts first (written rest) names key value is
+    none : names_of first.table ≡ []
+    none = ap names_of is
+    forward : Sets (written (first ∷ rest)) names key value → InAll (first ∷ rest) names key value
+    forward set = elim (rows_to [] first.rows (written rest) names key value (subst (λ T. T) starts set)) [
+        | inl (names_are, there) ↦ inl (none ∙ names_are, there)
+        | inr more ↦ inr (sets_to of [] rest names key value good more)
+      ]
+    backward : InAll (first ∷ rest) names key value → Sets (written (first ∷ rest)) names key value
+    backward (inl (names_are, there)) =
+        subst (λ T. T) (sym starts) (rows_from [] first.rows (written rest) names key value (inl (sym none ∙ names_are, there)))
+    backward (inr more) =
+        subst (λ T. T) (sym starts) (rows_from [] first.rows (written rest) names key value (inr (sets_from of [] rest names key value good more)))
+
+no_heads : (rows : List Row) (rest : List Line) (names : List Ref) → Heads (rows_as rows ++ rest) names ≡ Heads rest names
+no_heads [] _ _ = refl
+no_heads (_ ∷ rows) rest names = no_heads rows rest names
+
+one_heads : (it : Section) (rest : List Line) (names : List Ref) → NotTop it.table
+    → Heads ((header it ++ rows_as it.rows) ++ rest) names ≡ ((names_of it.table ≡ names) ⊎ Heads rest names)
+one_heads it rest names not_top =
+    ap (λ front. Heads ((front ++ rows_as it.rows) ++ rest) names) (header_is it.line it.table not_top) ∙ by (is_an_item it.table)
+      ∙ ap (λ T. (names_of it.table ≡ names) ⊎ T) (no_heads it.rows rest names)
+  where
+    by : (item : Bool) → Heads (([ heads it.line (names_of it.table) item ] ++ rows_as it.rows) ++ rest) names
+        ≡ ((names_of it.table ≡ names) ⊎ Heads (rows_as it.rows ++ rest) names)
+    by true = refl
+    by false = refl
+
+heads_good : (of : Of) (all : List Section) (names : List Ref) → Good of all → Heads (written all) names ≡ HeadsAll all names
+heads_good _ [] _ _ = refl
+heads_good of (it ∷ rest) names (((_, not_top), _), good) =
+    one_heads it (written rest) names not_top ∙ ap (λ T. (names_of it.table ≡ names) ⊎ T) (heads_good of rest names good)
+
+abbrev pub HeadsRest : List Section → List Ref → Type 0
+HeadsRest [] _ = ⊥
+HeadsRest (_ ∷ rest) names = HeadsAll rest names
+
+pub heads_all : (of : Of) (all : List Section) (names : List Ref) → Whole of all → Heads (written all) names ≡ HeadsRest all names
+heads_all _ [] _ whole = absurd whole
+heads_all of (first ∷ rest) names (is, _, good) =
+    ap (λ table. Heads ((header (section first.line table first.rows) ++ rows_as first.rows) ++ written rest) names) is
+      ∙ no_heads first.rows (written rest) names ∙ heads_good of rest names good
+
+-- ---- A table is told from others by its names
+
+abbrev pub names_by : ℕ → Ref → List Ref
+names_by number text =
+    cond (eqb number 0) (names_of Top) (
+      cond (eqb number 1) (names_of Rs) (
+      cond (eqb number 2) (names_of StandIns) (
+      cond (eqb number 3) (names_of Wrappers) (
+      cond (eqb number 4) (names_of C) (
+      cond (eqb number 5) (names_of Exports) (
+      cond (eqb number 6) (names_of Imports) (
+      cond (eqb number 7) (names_of Js) (
+      cond (eqb number 8) (names_of Foreign) (
+      cond (eqb number 9) (names_of Oracle) (
+      cond (eqb number 10) (names_of Files) (
+      cond (eqb number 11) (names_of (FilesOf text)) (
+      cond (eqb number 12) (names_of Prover) (
+      cond (eqb number 13) (names_of Stdlib) (
+      cond (eqb number 14) (names_of Upstreams) (
+      cond (eqb number 15) (names_of (Upstream text)) ( names_of (Pins text)))))))))))))))))
+
+abbrev pub names_as : Option (ℕ × Ref) → List Ref
+names_as None = names_of Bench
+names_as (Some (number, text)) = names_by number text
+
+numbered : (it : Table) → names_as (number it) ≡ names_of it
+numbered Top = refl
+numbered Rs = refl
+numbered StandIns = refl
+numbered Wrappers = refl
+numbered Bench = refl
+numbered C = refl
+numbered Exports = refl
+numbered Imports = refl
+numbered Js = refl
+numbered Foreign = refl
+numbered Oracle = refl
+numbered Files = refl
+numbered (FilesOf _) = refl
+numbered Prover = refl
+numbered Stdlib = refl
+numbered Upstreams = refl
+numbered (Upstream _) = refl
+numbered (Pins _) = refl
+
+pub itself : (text : Bytes) → is text text ≡ true
+unfolding is
+itself text = list_eq_itself eqb text (λ x. grind)
+
+pub same_text : (a b : Ref) → is a.now b.now ≡ true → a ≡ b
+unfolding is
+same_text a b holds = ap ref (same_if_list_eq eqb a.now b.now holds (λ x y e. grind))
+
+abbrev pub NotBench : Table → Type 0
+NotBench Bench = ⊥
+NotBench _ = ⊤
+
+-- The number of one that can be there only once.
+has_number : (it : Table) → NotBench it → (of : ℕ × Ref) × (number it ≡ Some of)
+has_number Top _ = (_, refl)
+has_number Rs _ = (_, refl)
+has_number StandIns _ = (_, refl)
+has_number Wrappers _ = (_, refl)
+has_number Bench never = absurd never
+has_number C _ = (_, refl)
+has_number Exports _ = (_, refl)
+has_number Imports _ = (_, refl)
+has_number Js _ = (_, refl)
+has_number Foreign _ = (_, refl)
+has_number Oracle _ = (_, refl)
+has_number Files _ = (_, refl)
+has_number (FilesOf _) _ = (_, refl)
+has_number Prover _ = (_, refl)
+has_number Stdlib _ = (_, refl)
+has_number Upstreams _ = (_, refl)
+has_number (Upstream _) _ = (_, refl)
+has_number (Pins _) _ = (_, refl)
+
+same_as_itself : (it : Table) → NotBench it → is_same it it ≡ true
+same_as_itself it once =
+    let ((of, text), is_it) = has_number it once in
+    grind (is_it, itself text.now)
+
+numbers : (a b : Option (ℕ × Ref)) → same_number a b ≡ true → a ≡ b
+numbers None _ never = absurd (grind_qf only never)
+numbers (Some _) None never = absurd (grind_qf only never)
+numbers (Some (one, text)) (Some (other, name)) holds =
+    let (is_one, is_text) = both (eqb one other) (is text.now name.now) holds in
+    let one_is : one ≡ other = grind only is_one in
+    ap (λ one. Some (one, text)) one_is ∙ ap (λ text. Some (other, text)) (same_text text name is_text)
+
+pub same_names : (a b : Table) → is_same a b ≡ true → names_of a ≡ names_of b
+same_names a b holds = sym (numbered a) ∙ ap names_as (numbers (number a) (number b) holds) ∙ numbered b
+
+abbrev pub OfFile : Of → Table → Type 0
+OfFile of it = (it ≡ Top) ⊎ Headed of it
+
+no_names : (of : Of) (it : Table) → [] ≡ names_of it → table_of of (names_of it) (is_an_item it) ≡ Some it → ⊥
+no_names of it none found = grind_qf only (ap (λ names. table_of of names (is_an_item it)) none ∙ found)
+
+no_bench : (of : Of) → table_of of (names_of Bench) false ≡ None
+unfolding is
+no_bench All = refl
+no_bench Crate = refl
+
+only_bench : (it : Table) → is_an_item it ≡ true → it ≡ Bench
+only_bench Top never = absurd (grind_qf only never)
+only_bench Rs never = absurd (grind_qf only never)
+only_bench StandIns never = absurd (grind_qf only never)
+only_bench Wrappers never = absurd (grind_qf only never)
+only_bench Bench _ = refl
+only_bench C never = absurd (grind_qf only never)
+only_bench Exports never = absurd (grind_qf only never)
+only_bench Imports never = absurd (grind_qf only never)
+only_bench Js never = absurd (grind_qf only never)
+only_bench Foreign never = absurd (grind_qf only never)
+only_bench Oracle never = absurd (grind_qf only never)
+only_bench Files never = absurd (grind_qf only never)
+only_bench (FilesOf _) never = absurd (grind_qf only never)
+only_bench Prover never = absurd (grind_qf only never)
+only_bench Stdlib never = absurd (grind_qf only never)
+only_bench Upstreams never = absurd (grind_qf only never)
+only_bench (Upstream _) never = absurd (grind_qf only never)
+only_bench (Pins _) never = absurd (grind_qf only never)
+
+-- A bench is no table that can be there once, by its names.
+pub one_table : (of : Of) (a b : Table) → OfFile of a → OfFile of b → names_of a ≡ names_of b → a ≡ b
+one_table of a b (inl a_top) (inl b_top) _ = a_top ∙ sym b_top
+one_table of a b (inl a_top) (inr (found, _)) names_are = absurd (no_names of b (sym (ap names_of a_top) ∙ names_are) found)
+one_table of a b (inr (found, _)) (inl b_top) names_are = absurd (no_names of a (sym (ap names_of b_top) ∙ sym names_are) found)
+one_table of a b (inr (a_found, _)) (inr (b_found, _)) names_are = by (is_an_item a) (is_an_item b) refl refl
+  where
+    by : (one other : Bool) → is_an_item a ≡ one → is_an_item b ≡ other → a ≡ b
+    by true true one_is other_is = only_bench a one_is ∙ sym (only_bench b other_is)
+    by false false one_is other_is =
+        let a_is : table_of of (names_of a) false ≡ Some a = ap (table_of of (names_of a)) (sym one_is) ∙ a_found in
+        let b_is : table_of of (names_of b) false ≡ Some b = ap (table_of of (names_of b)) (sym other_is) ∙ b_found in
+        grind_qf only (sym a_is ∙ ap (λ names. table_of of names false) names_are ∙ b_is)
+    by true false one_is other_is =
+        let b_is : table_of of (names_of b) false ≡ Some b = ap (table_of of (names_of b)) (sym other_is) ∙ b_found in
+        absurd (grind_qf only (sym (no_bench of) ∙ ap (λ names. table_of of names false) (sym (ap names_of (only_bench a one_is)) ∙ names_are) ∙ b_is))
+    by false true one_is other_is =
+        let a_is : table_of of (names_of a) false ≡ Some a = ap (table_of of (names_of a)) (sym one_is) ∙ a_found in
+        absurd (grind_qf only (sym (no_bench of) ∙ ap (λ names. table_of of names false) (sym (ap names_of (only_bench b other_is)) ∙ sym names_are) ∙ a_is))
+
+-- ---- One name is there once
+
+apart_rest : (first : Name) (names : List Name) → Apart (first ∷ names) → Apart names
+unfolding Apart
+apart_rest first names apart i j a b a_is b_is same = grind only (apart (suc i) (suc j) a b a_is b_is same)
+
+apart_first : (first : Name) (names : List Name) (at : ℕ) (other : Name) → Apart (first ∷ names) → get_elem? names at ≡ Some other
+    → AreSame first other → ⊥
+unfolding Apart
+apart_first first names at other apart is same = absurd (omega only (apart zero (suc at) first other refl is same))
+
+-- ---- The section of a table
+
+abbrev pub Each : (Section → Type 0) → List Section → Type 0
+Each _ [] = ⊤
+Each P (it ∷ rest) = P it × Each P rest
+
+abbrev pub Ours : Of → List Section → Type 0
+Ours of = Each (λ it. OfFile of it.table)
+
+goods : (of : Of) (all : List Section) → Good of all → Ours of all
+goods _ [] _ = tt
+goods of (_ ∷ rest) ((headed, _), good) = (inr headed, goods of rest good)
+
+pub ours : (of : Of) (all : List Section) → Whole of all → Ours of all
+ours _ [] whole = absurd whole
+ours of (_ ∷ rest) (is, _, good) = (inl is, goods of rest good)
+
+place : (of : Of) (rest : List Section) (table : Table) (number_is : ℕ × Ref) → number table ≡ Some number_is → OfFile of table → Ours of rest
+    → HeadsAll rest (names_of table)
+    → (at : ℕ) × (other : Name) × (get_elem? (tables rest) at ≡ Some other) × (number_is.0 ≡ other.of) × (number_is.1.now ≡ other.text.now)
+place _ [] _ _ _ _ _ never = absurd never
+place of (it ∷ rest) table number_is is ours (own, _) (inl names_are) =
+    let table_is : it.table ≡ table = one_table of it.table table own ours names_are in
+    let first_is : tables (it ∷ rest) ≡ name number_is.0 number_is.1 it.line ∷ tables rest =
+      ap (λ of. if_one of it.line (tables rest)) (ap number table_is ∙ is) in
+    (zero, name number_is.0 number_is.1 it.line, ap (λ names. get_elem? names zero) first_is, refl, refl)
+place of (it ∷ rest) table number_is is ours (_, others) (inr more) =
+    let (at, other, there, same, same_too) = place of rest table number_is is ours others more in
+    by (number it.table) at other there (same, same_too)
+  where
+    by : (first : Option (ℕ × Ref)) (at : ℕ) (other : Name) → get_elem? (tables rest) at ≡ Some other
+        → (number_is.0 ≡ other.of) × (number_is.1.now ≡ other.text.now)
+        → (at : ℕ) × (other : Name) × (get_elem? (if_one first it.line (tables rest)) at ≡ Some other) × (number_is.0 ≡ other.of)
+          × (number_is.1.now ≡ other.text.now)
+    by None at other there (same, same_too) = (at, other, there, same, same_too)
+    by (Some _) at other there (same, same_too) = (suc at, other, there, same, same_too)
+
+no_other : (of : Of) (it : Section) (rest : List Section) → Apart (tables (it ∷ rest)) → NotBench it.table → OfFile of it.table → Ours of rest
+    → HeadsAll rest (names_of it.table) → ⊥
+no_other of it rest apart once own others there =
+    let (number_is, is) = has_number it.table once in
+    let (at, other, found, same, same_too) = place of rest it.table number_is is own others there in
+    let first_is : tables (it ∷ rest) ≡ name number_is.0 number_is.1 it.line ∷ tables rest =
+      ap (λ of. if_one of it.line (tables rest)) is in
+    apart_first (name number_is.0 number_is.1 it.line) (tables rest) at other (subst Apart first_is apart) found (same, same_too)
+
+pub tables_rest : (it : Section) (rest : List Section) → Apart (tables (it ∷ rest)) → Apart (tables rest)
+tables_rest it rest = by (number it.table)
+  where
+    by : (first : Option (ℕ × Ref)) → Apart (if_one first it.line (tables rest)) → Apart (tables rest)
+    by None apart = apart
+    by (Some (of, text)) apart = apart_rest (name of text it.line) (tables rest) apart
+
+pub headed_in : (all : List Section) (names : List Ref) (key : Ref) (value : Value) → InAll all names key value → HeadsAll all names
+headed_in [] _ _ _ never = never
+headed_in (_ ∷ _) _ _ _ (inl (names_are, _)) = inl names_are
+headed_in (_ ∷ rest) names key value (inr more) = inr (headed_in rest names key value more)
+
+other_table : (of : Of) (a b : Table) → is_same a b ≡ false → NotBench b → OfFile of a → OfFile of b → names_of a ≡ names_of b → ⊥
+other_table of a b differ once a_ours b_ours names_are =
+    grind_qf only (sym differ ∙ ap (λ a. is_same a b) (one_table of a b a_ours b_ours names_are) ∙ same_as_itself b once)
+
+-- It isn't found, so there is none.
+abbrev pub Found : List Section → Table → Option (RefValue Section) → Type 0
+Found all which None = ¬ HeadsAll all (names_of which)
+Found all which (Some it) =
+    (it.now.table ≡ which) × HeadsAll all (names_of which)
+      × ((key : Ref) (value : Value) → InAll all (names_of which) key value ↔ InRows it.now.rows key value)
+
+pub finds : (of : Of) (all : List Section) (which : Table) → Ours of all → Apart (tables all) → NotBench which → OfFile of which
+    → Found all which (find all which)
+finds _ [] _ _ _ _ _ = λ never. never
+finds of (it ∷ rest) which (own, others) apart once which_ours =
+    by (is_same it.table which) refl (find rest which) (finds of rest which others (tables_rest it rest apart) once which_ours)
+  where
+    by : (yes_ : Bool) → is_same it.table which ≡ yes_ → (more : Option (RefValue Section)) → Found rest which more
+        → Found (it ∷ rest) which (cond yes_ (Some (record { now = it })) more)
+    by true same _ _ =
+        let table_is = one_table of it.table which own which_ours (same_names it.table which same) in
+        let none : HeadsAll rest (names_of which) → ⊥ = λ there.
+          no_other of it rest apart (subst NotBench (sym table_is) once) own others (subst (λ t. HeadsAll rest (names_of t)) (sym table_is) there) in
+        (table_is, inl (ap names_of table_is), λ key value.
+          (λ there. elim there [ inl (_, here) ↦ here | inr more ↦ absurd (none (headed_in rest (names_of which) key value more)) ],
+            λ here. inl (ap names_of table_is, here)))
+    by false differ None none = λ there.
+        elim there [ inl names_are ↦ other_table of it.table which differ once own which_ours names_are | inr more ↦ none more ]
+    by false differ (Some found) (table_is, there, just) = (table_is, inr there, λ key value.
+        (λ there. elim there [
+            | inl (names_are, _) ↦ absurd (other_table of it.table which differ once own which_ours names_are)
+            | inr more ↦ (just key value).0 more
+          ], λ here. inr ((just key value).1 here)))
+
+-- What holds for each holds for that one.
+pub found_has : (P : Section → Type 0) (all : List Section) (which : Table) (it : RefValue Section) → Each P all → find all which ≡ Some it → P it.now
+found_has _ [] _ _ _ never = absurd (grind_qf only never)
+found_has P (first ∷ rest) which it (one, more) is = by (found_has P rest which it more) (is_same first.table which) is
+  where
+    by : (find rest which ≡ Some it → P it.now) → (yes_ : Bool) → cond yes_ (Some (record { now = first })) (find rest which) ≡ Some it → P it.now
+    by _ true is = let same : record { now = first } ≡ it = grind_qf only is in subst (λ it. P it.now) same one
+    by after false is = after is
+
+-- ---- The row of a key
+
+keys_apart : (it : Row) (rows : List Row) (key : Ref) (value : Value) → Apart (keys (it ∷ rows)) → it.key ≡ key → InRows rows key value → ⊥
+keys_apart it rows key value apart key_is there =
+    let (at, other, found, same) = place_of rows there in
+    apart_first (name 0 it.key it.line) (keys rows) at other apart found same
+  where
+    place_of : (rows : List Row) → InRows rows key value
+        → (at : ℕ) × (other : Name) × (get_elem? (keys rows) at ≡ Some other) × AreSame (name 0 it.key it.line) other
+    place_of [] never = absurd never
+    place_of (row ∷ _) (inl (own_is, _)) = (zero, name 0 row.key row.line, refl, (refl, ap (λ it. it.now) (key_is ∙ sym own_is)))
+    place_of (_ ∷ rows) (inr more) = let (at, other, found, same) = place_of rows more in (suc at, other, found, same)
+
+abbrev pub Held : List Row → Bytes → Option (RefValue Row) → Type 0
+Held rows key None = (value : Value) → ¬ InRows rows (ref key) value
+Held rows key (Some it) = InRows rows (ref key) it.now.value × (it.now.key.now ≡ key) × ((value : Value) → InRows rows (ref key) value → it.now.value ≡ value)
+
+pub holds : (rows : List Row) (key : Bytes) → Apart (keys rows) → Held rows key (value rows key)
+holds [] _ _ = λ _ never. never
+holds (it ∷ rest) key apart =
+    by (is it.key.now key) refl (value rest key) (holds rest key (apart_rest (name 0 it.key it.line) (keys rest) apart))
+  where
+    by : (yes_ : Bool) → is it.key.now key ≡ yes_ → (more : Option (RefValue Row)) → Held rest key more
+        → Held (it ∷ rest) key (cond yes_ (Some (record { now = it })) more)
+    by true same _ _ =
+        let key_is : it.key ≡ ref key = same_text it.key (ref key) same in
+        (inl (key_is, refl), ap (λ it. it.now) key_is, λ value there. elim there [
+            | inl (_, value_is) ↦ value_is
+            | inr more ↦ absurd (keys_apart it rest (ref key) value apart key_is more)
+          ])
+    by false differ None none = λ value there. elim there [
+        | inl (key_is, _) ↦ grind_qf only (sym differ ∙ ap (λ it. is it.now key) key_is ∙ itself key)
+        | inr more ↦ none value more
+      ]
+    by false differ (Some found) (there, key_is, just) = (inr there, key_is, λ value there. elim there [
+        | inl (own_is, _) ↦ absurd (grind_qf only (sym differ ∙ ap (λ it. is it.now key) own_is ∙ itself key))
+        | inr more ↦ just value more
+      ])

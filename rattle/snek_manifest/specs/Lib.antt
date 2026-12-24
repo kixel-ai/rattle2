@@ -1,6 +1,9 @@
 -- The names that the crate's clauses use.
 
 pub mod Crates
+pub mod Chains
+pub mod Together
+pub mod Lemmas
 unfoldable pub from Crates use
     IsWhole, IsWrong, chains_from, is_below, is_in, name_of, unnamed, names_from, no_pin, no_stand_in, packages_from, unpinned, place_from,
     places, astray, uses_from, visit

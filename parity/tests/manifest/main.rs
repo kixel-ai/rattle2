@@ -8,6 +8,7 @@ extern crate alloc;
 mod simulate;
 
 mod answer;
+mod files;
 mod text;
 
 // `simulate.rs` finds these in `snek`, whose tests it belongs to.

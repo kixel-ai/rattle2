@@ -94,6 +94,9 @@ opt-level = 1
 [profile.dev.package.snek_toml]
 opt-level = 1
 
+[profile.dev.package.snek_manifest]
+opt-level = 1
+
 [profile.release.package.mir2rs]
 opt-level = 3
 

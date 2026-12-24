@@ -1,0 +1,200 @@
+-- The file at the root says what is read of it.
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.snek_file.specs.Checks use is_commit, is_set
+from Rattle.snek_file.specs.Entry use and_then, find, need, ref as as_ref, rows_of, said, unless
+from Rattle.snek_file.specs.Lemmas.Finds use Each, InAll, InRows, OfFile, Ours, one_table, ours
+from Rattle.snek_file.specs.Lemmas.Means use Known, Once, TextHere, digest_is, said_is, sets_are
+from Rattle.snek_file.specs.Lemmas.NamedPins use in_both
+from Rattle.snek_file.specs.Lemmas.Says use known, needed, ok_is, then
+from Rattle.snek_file.specs.Meaning use Has, RootIs, named
+from Rattle.snek_file.specs.Root use IsRoot, has_upstream, more_pins, pin, pins_as, pins_from, pins_of, root, upstreams
+from Rattle.snek_file.types use root-Pin as Pin, root-Root as Root
+from Rattle.snek_tables.specs.Keys use Bytes, Ref, is, is_hex, kind_of
+from Rattle.snek_tables.specs.Lemmas.Places use Headed
+from Rattle.snek_tables.specs.Places use Heads, Sets, names_of, ref
+from Rattle.snek_tables.specs.Words use is_word
+from Rattle.snek_tables.types use
+    ADigest, AText, All, Bench, C, Exports, Files, FilesOf, Foreign, Imports, Js, Lacks, NoCommit, NoWord, Oracle, Pins, Prover, Rs, StandIns, Stdlib, Top,
+    Upstream, Upstreams, Wrappers, keys-Table as Table, sections-Fault as Fault, sections-Row as Row, sections-Section as Section
+from Rattle.snek_toml.specs.Grammar use Says
+from Rattle.snek_toml.types use Text, lines-Line as Line, lines-Value as Value
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ⊤
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from text.TextBytes use bytes
+
+-- ---- Pins
+
+abbrev pub pinned : Ref → List Row → List Pin
+pinned _ [] = []
+pinned upstream (row ∷ rest) = pin upstream row.key ∷ pinned upstream rest
+
+pins_are_from : (upstream : Ref) (so_far : List Pin) (rows : List Row) (it : List Pin) → pins_from upstream so_far rows ≡ Ok it
+    → it ≡ so_far ++ pinned upstream rows
+pins_are_from _ so_far [] it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
+pins_are_from upstream so_far (row ∷ rest) it is =
+    let (_, _, is) = then (unless (is_commit row.value) row.line NoCommit) _ it is in
+    pins_are_from upstream (so_far ++ [ pin upstream row.key ]) rest it is ∙ append_assoc so_far [ pin upstream row.key ] (pinned upstream rest)
+
+abbrev pub pinned_as : Table → List Row → List Pin
+pinned_as (Pins upstream) rows = pinned upstream rows
+pinned_as _ _ = []
+
+pins_are_as : (table : Table) (so_far : List Pin) (rows : List Row) (it : List Pin) → pins_as table so_far rows ≡ Ok it
+    → it ≡ so_far ++ pinned_as table rows
+pins_are_as (Pins upstream) so_far rows it is = pins_are_from upstream so_far rows it is
+pins_are_as Top so_far _ it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
+pins_are_as Rs so_far _ it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
+pins_are_as StandIns so_far _ it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
+pins_are_as Wrappers so_far _ it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
+pins_are_as Bench so_far _ it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
+pins_are_as C so_far _ it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
+pins_are_as Exports so_far _ it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
+pins_are_as Imports so_far _ it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
+pins_are_as Js so_far _ it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
+pins_are_as Foreign so_far _ it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
+pins_are_as Oracle so_far _ it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
+pins_are_as Files so_far _ it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
+pins_are_as (FilesOf _) so_far _ it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
+pins_are_as Prover so_far _ it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
+pins_are_as Stdlib so_far _ it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
+pins_are_as Upstreams so_far _ it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
+pins_are_as (Upstream _) so_far _ it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
+
+abbrev pub all_pinned : List Section → List Pin
+all_pinned [] = []
+all_pinned (it ∷ rest) = pinned_as it.table it.rows ++ all_pinned rest
+
+pins_are_of : (so_far : List Pin) (all : List Section) (it : List Pin) → pins_of so_far all ≡ Ok it → it ≡ so_far ++ all_pinned all
+pins_are_of so_far [] it is = sym (ok_is so_far it is) ∙ sym (append-nil so_far)
+pins_are_of so_far (one ∷ rest) it is =
+    let (more, more_is, is) = then (pins_as one.table so_far one.rows) _ it is in
+    let front = pins_are_as one.table so_far one.rows more more_is in
+    pins_are_of more rest it is ∙ ap (λ it. it ++ all_pinned rest) front ∙ append_assoc so_far (pinned_as one.table one.rows) (all_pinned rest)
+
+abbrev pub below : Ref → List Ref
+below upstream = [ ref (bytes "upstream"), upstream, ref (bytes "pins") ]
+
+abbrev pub SetIn : List Row → Ref → Type 0
+SetIn rows key = (value : Value) × InRows rows key value
+
+in_pinned : (upstream : Ref) (rows : List Row) (it : Pin) → Has it (pinned upstream rows) ↔ ((upstream ≡ it.upstream) × SetIn rows it.name)
+in_pinned _ [] _ = (λ never. absurd never, λ (_, (_, never)). absurd never)
+in_pinned upstream (row ∷ rows) it =
+    let (to, from) = in_pinned upstream rows it in
+    (λ has. elim has [
+        | inl is ↦ (ap (λ it. it.upstream) is, (row.value, inl (ap (λ it. it.name) is, refl)))
+        | inr more ↦ let (same, (value, there)) = to more in (same, (value, inr there))
+      ], λ (same, (value, there)). elim there [
+        | inl (key_is, _) ↦ inl (ap (λ upstream. pin upstream row.key) same ∙ ap (pin it.upstream) key_is)
+        | inr more ↦ inr (from (same, (value, more)))
+      ])
+
+pins_ours : (upstream : Ref) → OfFile All (Pins upstream)
+unfolding is
+pins_ours upstream = inr (refl, tt)
+
+in_section : (it : Section) (one : Pin) → OfFile All it.table
+    → Has one (pinned_as it.table it.rows) ↔ ((names_of it.table ≡ below one.upstream) × SetIn it.rows one.name)
+in_section it one own = (to it.table refl, from)
+  where
+    to : (table : Table) → it.table ≡ table → Has one (pinned_as table it.rows) → (names_of it.table ≡ below one.upstream) × SetIn it.rows one.name
+    to (Pins upstream) is has =
+        let (same, there) = (in_pinned upstream it.rows one).0 has in
+        (ap names_of is ∙ ap below same, there)
+    to Top _ never = absurd never
+    to Rs _ never = absurd never
+    to StandIns _ never = absurd never
+    to Wrappers _ never = absurd never
+    to Bench _ never = absurd never
+    to C _ never = absurd never
+    to Exports _ never = absurd never
+    to Imports _ never = absurd never
+    to Js _ never = absurd never
+    to Foreign _ never = absurd never
+    to Oracle _ never = absurd never
+    to Files _ never = absurd never
+    to (FilesOf _) _ never = absurd never
+    to Prover _ never = absurd never
+    to Stdlib _ never = absurd never
+    to Upstreams _ never = absurd never
+    to (Upstream _) _ never = absurd never
+    from : (names_of it.table ≡ below one.upstream) × SetIn it.rows one.name → Has one (pinned_as it.table it.rows)
+    from (names_are, there) =
+        let is = one_table All it.table (Pins one.upstream) own (pins_ours one.upstream) names_are in
+        subst (λ table. Has one (pinned_as table it.rows)) (sym is) ((in_pinned one.upstream it.rows one).1 (refl, there))
+
+in_all_pinned : (all : List Section) (it : Pin) → Ours All all
+    → Has it (all_pinned all) ↔ ((value : Value) × InAll all (below it.upstream) it.name value)
+in_all_pinned [] _ _ = (λ never. absurd never, λ (_, never). absurd never)
+in_all_pinned (one ∷ rest) it (own, others) =
+    let (to, from) = in_all_pinned rest it others in
+    let (split, join) = in_both it (pinned_as one.table one.rows) (all_pinned rest) in
+    let (to_one, from_one) = in_section one it own in
+    (λ has. elim (split has) [
+        | inl here ↦ let (names_are, (value, there)) = to_one here in (value, inl (names_are, there))
+        | inr more ↦ let (value, there) = to more in (value, inr there)
+      ], λ (value, there). elim there [
+        | inl (names_are, here) ↦ join (inl (from_one (names_are, (value, here))))
+        | inr more ↦ join (inr (from (value, more)))
+      ])
+
+-- ---- What it has to have
+
+top_repository : kind_of All Top (bytes "repository") ≡ Some AText
+unfolding is
+top_repository = refl
+prover_commit : kind_of All Prover (bytes "commit") ≡ Some AText
+unfolding is
+prover_commit = refl
+prover_compiler : kind_of All Prover (bytes "compiler") ≡ Some ADigest
+unfolding is
+prover_compiler = refl
+stdlib_release : kind_of All Stdlib (bytes "release") ≡ Some AText
+unfolding is
+stdlib_release = refl
+stdlib_sha256 : kind_of All Stdlib (bytes "sha256") ≡ Some ADigest
+unfolding is
+stdlib_sha256 = refl
+
+once_prover : Once All Prover
+unfolding is
+once_prover = (tt, inr (refl, tt))
+once_stdlib : Once All Stdlib
+unfolding is
+once_stdlib = (tt, inr (refl, tt))
+
+is_set_to : (lines : List Line) (names : List Ref) (key : Bytes) (which : Option Ref) (line : ℕ) (it : Ref) → TextHere lines names key which
+    → need which line (as_ref key) ≡ Ok it → Sets lines names (ref key) (Text it)
+is_set_to lines names key which line it here is = subst (TextHere lines names key) (needed which line (as_ref key) it is) here
+
+-- What `root_of` gives of the file is what the file's lines say.
+pub root_says : (file : Bytes) (it : Root) → IsRoot file it → (lines : List Line) × Says file lines × RootIs lines it
+root_says file it (all, read, is) =
+    let (lines, says, known) = known All file all read in
+    let (_, _, is) = then (unless (is_set (rows_of (find all Top)) (bytes "targets")) 0 (Lacks (as_ref (bytes "targets")))) _ it is in
+    let (repository, repository_is, is) = then (need (said all Top (bytes "repository")) 0 (as_ref (bytes "repository"))) _ it is in
+    let (commit, commit_is, is) = then (need (said all Prover (bytes "commit")) 0 (as_ref (bytes "commit"))) _ it is in
+    let (compiler, compiler_is, is) = then (need (said all Prover (bytes "compiler")) 0 (as_ref (bytes "compiler"))) _ it is in
+    let (release, release_is, is) = then (need (said all Stdlib (bytes "release")) 0 (as_ref (bytes "release"))) _ it is in
+    let (sha256, sha256_is, is) = then (need (said all Stdlib (bytes "sha256")) 0 (as_ref (bytes "sha256"))) _ it is in
+    let (_, _, is) = then (unless (has_upstream all) 0 (Lacks (as_ref (bytes "upstream")))) _ it is in
+    let (_, _, is) = then (upstreams all all) _ it is in
+    let (_, _, is) = then (unless (is_word repository.now && is_word release.now) 0 NoWord) _ it is in
+    let (_, _, is) = then (unless (is_hex commit.now 40) 0 NoCommit) _ it is in
+    let (pins, pins_is, is) = then (pins_of [] all) _ it is in
+    let pins_are = pins_are_of [] all pins pins_is in
+    (lines, says, subst (RootIs lines) (ok_is _ it is)
+      (is_set_to lines [] (bytes "repository") _ 0 repository (said_is All lines all Top (bytes "repository") known (tt, inl refl) top_repository) repository_is,
+        is_set_to lines _ (bytes "commit") _ 0 commit (said_is All lines all Prover (bytes "commit") known once_prover prover_commit) commit_is,
+        is_set_to lines _ (bytes "compiler") _ 0 compiler (digest_is All lines all Prover (bytes "compiler") known once_prover prover_compiler) compiler_is,
+        is_set_to lines _ (bytes "release") _ 0 release (said_is All lines all Stdlib (bytes "release") known once_stdlib stdlib_release) release_is,
+        is_set_to lines _ (bytes "sha256") _ 0 sha256 (digest_is All lines all Stdlib (bytes "sha256") known once_stdlib stdlib_sha256) sha256_is,
+        λ one.
+          let (to, from) = in_all_pinned all one (ours All all known.1) in
+          (λ has.
+            let (value, there) = to (subst (Has one) pins_are has) in
+            (value, (sets_are All lines all (below one.upstream) one.name value known).1 there),
+            λ (value, set). subst (Has one) (sym pins_are) (from (value, (sets_are All lines all (below one.upstream) one.name value known).0 set)))))

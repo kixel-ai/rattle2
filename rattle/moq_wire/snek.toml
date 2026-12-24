@@ -80,3 +80,10 @@ package = "parity/wire"
 package = "parity/wire"
 name = "wire"
 pairs = [["read_and_write[*/port]", "read_and_write[*/moq]"]]
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/wire"
+checkout = "moq.wire"
+answers = "moq.txt"
+count = 4000000

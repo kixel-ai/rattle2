@@ -2,6 +2,10 @@
 
 use rand::{Rng, RngExt, SeedableRng};
 use rand_pcg::Pcg64Mcg;
+use words::Work;
+
+#[path = "../../words.rs"]
+mod words;
 
 pub type Run = fn(&[u8]) -> u64;
 
@@ -105,13 +109,13 @@ fn fuzz(scripts: &[Script], count: u64) {
     println!("{count} inputs of each kind: kuic and the port agree");
 }
 
-/// With a number, compares that many random inputs of each kind. With `record`, prints what a crate's `moq.txt` has.
-pub fn run(scripts: &[Script], work: Option<&str>) {
+/// Does what `snek parity` or `snek record` asks for, with the scripts of the crate that it names.
+pub fn run(crates: &[(&str, &[Script])]) {
+    let (name, work) = words::asked();
+    let found = crates.iter().find(|it| it.0 == name);
+    let (_, scripts) = found.unwrap_or_else(|| panic!("this has no scripts of {name}"));
     match work {
-        Some("record") => record(scripts),
-        it => fuzz(
-            scripts,
-            it.map_or(100_000, |it| it.parse().expect("a count, or `record`")),
-        ),
+        Work::Compare(count) => fuzz(scripts, count),
+        Work::Record => record(scripts),
     }
 }

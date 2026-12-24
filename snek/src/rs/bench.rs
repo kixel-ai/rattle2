@@ -6,6 +6,7 @@ use crate::measure::{Unit, change, clock, columns, mean_ratio, row, shown};
 use crate::mir::Releases;
 use crate::repo::{Repo, Tree, output};
 use crate::store::Store;
+use crate::upstream;
 use anyhow::{Context, Result, ensure};
 use clap::Args;
 use serde::{Deserialize, Serialize};
@@ -117,8 +118,9 @@ pub fn run(repo: &Repo, manifest: &Manifest, words: &Bench) -> Result<Report> {
         if wanted.is_empty() {
             continue;
         }
-        let fetch = crates.iter().find_map(|it| it.1.fetch.as_deref());
-        let here = Swole::new(&repo.root, package, target, fetch, words.wall)?;
+        let harness = harness(crates)?;
+        upstream::prepare(&repo.root, manifest, harness)?;
+        let here = Swole::new(&repo.root, package, target, words.wall)?;
         let mut pairs = Vec::new();
         for (name, wanted) in &wanted {
             let paired = bench::paired(&here.names, wanted)
@@ -131,7 +133,7 @@ pub fn run(repo: &Repo, manifest: &Manifest, words: &Bench) -> Result<Report> {
             None => (here.costs(&ports.chain(originals).collect())?, None),
             Some(base) => {
                 let ports = ports.collect();
-                let there = base.costs(package, target, fetch, &ports)?;
+                let there = base.costs(package, target, harness, &ports)?;
                 (here.costs(&ports)?, Some(there))
             }
         };
@@ -215,7 +217,7 @@ impl<'a> Base<'a> {
         &mut self,
         package: &str,
         target: &str,
-        fetch: Option<&str>,
+        harness: &str,
         names: &BTreeSet<&String>,
     ) -> Result<Costs> {
         const COSTS: &str = "costs";
@@ -246,7 +248,10 @@ impl<'a> Base<'a> {
         self.tree = Some(tree);
         let mut costs = Costs::new();
         if has(&root, package, target) {
-            let there = Swole::new(&root, package, target, fetch, self.by_clock);
+            let repo = Repo { root: root.clone() };
+            upstream::prepare(&root, &repo.manifest()?, harness)
+                .with_context(|| format!("can't build {}", self.commit))?;
+            let there = Swole::new(&root, package, target, self.by_clock);
             let there = there.with_context(|| format!("{package} of {}", self.commit))?;
             let known = names.iter().copied().filter(|it| there.names.contains(it));
             costs = there.costs(&known.collect())?;
@@ -259,6 +264,17 @@ impl<'a> Base<'a> {
         }
         Ok(costs)
     }
+}
+
+/// The folder in parity/ whose sources a target builds, by what its crates say.
+pub(super) fn harness<'a>(crates: &[(&str, &'a snek::manifest::Bench)]) -> Result<&'a str> {
+    let mut found = crates.iter().map(|it| it.1.sources());
+    let first = found.next().context("a target is of a crate")?;
+    ensure!(
+        found.all(|it| it == first),
+        "two crates name other sources for one target than {first}"
+    );
+    Ok(first)
 }
 
 /// Gets the MIR that a commit's builds read, which has the hashes that it says.
@@ -308,26 +324,13 @@ struct Value {
 const NO_SWOLE: &str = "`just rs-bench` and `nix develop .#bench` have the `swole` that this needs";
 
 impl Swole {
-    /// Fetches the original, if there is one to fetch, and builds the target.
-    pub(super) fn new(
-        root: &Path,
-        package: &str,
-        target: &str,
-        fetch: Option<&str>,
-        by_clock: bool,
-    ) -> Result<Self> {
+    /// Builds the target.
+    pub(super) fn new(root: &Path, package: &str, target: &str, by_clock: bool) -> Result<Self> {
         let folder = root.join(package);
         ensure!(
             has(root, package, target),
             "{package} has no benches/{target}.rs"
         );
-        let own = folder.join("fetch.sh");
-        let script = fetch
-            .map(|it| root.join(it))
-            .or_else(|| own.exists().then_some(own));
-        if let Some(script) = script {
-            output(Command::new("bash").arg(&script).current_dir(root))?;
-        }
         let mut it = Swole {
             folder,
             target: target.to_owned(),

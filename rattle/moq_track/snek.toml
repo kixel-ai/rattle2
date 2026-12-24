@@ -75,3 +75,11 @@ package = "parity/wire"
 package = "parity/wire"
 name = "track"
 pairs = [["live[*/port]", "live[*/moq]"]]
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/wire"
+checkout = "moq.wire"
+answers = "moq.txt"
+count = 500000
+profile = "cache"

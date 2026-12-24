@@ -2,60 +2,60 @@
 //! build them for `kuic`'s own tests, which aren't here.
 
 #[allow(dead_code, reason = "kuic uses all of it")]
-#[path = "../../../.tmp/kuic/cid_generator.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/cid_generator.rs"]
 mod cid_generator;
 #[allow(dead_code, reason = "the same")]
-#[path = "../../../.tmp/kuic/cid_queue.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/cid_queue.rs"]
 mod cid_queue;
 #[allow(dead_code, reason = "the same")]
-#[path = "../../../.tmp/kuic/coding.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/coding.rs"]
 mod coding;
 mod connection;
 #[path = "../../../rattle/kuic_recovery/src/flow.rt"]
 pub mod flow;
 #[allow(dead_code, reason = "the same")]
-#[path = "../../../.tmp/kuic/frame.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/frame.rs"]
 mod frame;
 #[path = "../../kuic/src/harness.rs"]
 pub mod harness;
 #[allow(dead_code, reason = "the same")]
-#[path = "../../../.tmp/kuic/limits.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/limits.rs"]
 mod limits;
 #[path = "../../../rattle/kuic_recovery/src/own.rt"]
 pub mod own;
 #[allow(dead_code, reason = "the same")]
-#[path = "../../../.tmp/kuic/packet.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/packet.rs"]
 mod packet;
 #[allow(dead_code, unfulfilled_lint_expectations, reason = "the same")]
-#[path = "../../../.tmp/kuic/path.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/path.rs"]
 mod path;
 #[allow(dead_code, unused_imports, reason = "the same")]
-#[path = "../../../.tmp/kuic/range_set/mod.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/range_set/mod.rs"]
 mod range_set;
 #[allow(unused_labels, reason = "Rattle names goals by them")]
 #[path = "../../../rattle/kuic_recovery/src/script.rt"]
 pub mod script;
 #[allow(dead_code, unfulfilled_lint_expectations, reason = "the same")]
-#[path = "../../../.tmp/kuic/shared.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/shared.rs"]
 mod shared;
 #[allow(dead_code, reason = "the same")]
-#[path = "../../../.tmp/kuic/stream.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/stream.rs"]
 mod stream;
 mod surroundings;
 #[allow(dead_code, reason = "the same")]
-#[path = "../../../.tmp/kuic/token.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/token.rs"]
 mod token;
 #[allow(dead_code, reason = "the same")]
-#[path = "../../../.tmp/kuic/config/transport/mod.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/config/transport/mod.rs"]
 mod transport;
 #[allow(dead_code, reason = "the same")]
-#[path = "../../../.tmp/kuic/transport_error.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/transport_error.rs"]
 mod transport_error;
 #[allow(dead_code, reason = "the same")]
-#[path = "../../../.tmp/kuic/opened_parameters.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/opened_parameters.rs"]
 mod transport_parameters;
 #[allow(dead_code, reason = "the same")]
-#[path = "../../../.tmp/kuic/varint.rs"]
+#[path = "../../../.tmp/kuic_recovery/moq/rs/kuic/src/varint.rs"]
 mod varint;
 
 // kuic's files name them so.

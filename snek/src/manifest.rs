@@ -99,6 +99,43 @@ pub struct Entry {
     pub rs: Option<Rs>,
     /// The foreign code of a program, if it calls any.
     pub foreign: Option<Foreign>,
+    /// What it is a port of, if it is one.
+    pub oracle: Option<Oracle>,
+}
+
+/// What a crate is a port of, and what compares the two.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Oracle {
+    /// The files that it ports: for each pin, such as `moq.wire`, their paths there, and the hash that Git has for each.
+    #[serde(default)]
+    pub files: BTreeMap<String, BTreeMap<String, String>>,
+    /// The folder in parity/ that runs both. Either `run.sh` there gets `compare CRATE COUNT` or `record CRATE`, or its
+    /// package does.
+    pub harness: Option<String>,
+    /// The pin whose commit that builds, all of it.
+    pub checkout: Option<String>,
+    /// The pins of the files that it builds instead, which are those that our crates port.
+    #[serde(default)]
+    pub ported: Vec<String>,
+    /// The file in the crate's folder with inputs, and what the original answers to them.
+    pub answers: Option<String>,
+    /// How many random inputs of each kind to compare, if nobody says.
+    pub count: Option<u64>,
+    /// The profile that the package is built with, if that isn't `fuzz`.
+    pub profile: Option<String>,
+    /// The test of the package that compares them, if its program doesn't.
+    pub test: Option<String>,
+}
+
+/// What a folder in parity/ has to have before it builds, which goes to .tmp/ under its name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Sources<'a> {
+    /// All of the commit of this pin.
+    Checkout(&'a str),
+    /// The files that our crates port from the commits of these pins, each with its pin and Git's hash.
+    Ported(BTreeMap<&'a str, (&'a str, &'a str)>),
 }
 
 /// The foreign code that a program is joined to, and what its proof takes as given of that. `snek` links the image from what
@@ -158,8 +195,10 @@ pub struct Bench {
     /// The name of their `[[bench]]`, or `cases`.
     #[serde(default = "cases")]
     pub name: String,
-    /// The script that fetches the original, if `fetch.sh` in that folder doesn't.
-    pub fetch: Option<String>,
+    /// The folder in parity/ whose sources it builds, if not its own.
+    pub harness: Option<String>,
+    /// The pin whose commit it builds, if no crate's `[oracle]` says so for that folder.
+    pub checkout: Option<String>,
     /// Which to compare.
     #[serde(default)]
     pub pairs: Vec<[String; 2]>,
@@ -173,6 +212,11 @@ fn cases() -> String {
 }
 
 impl Bench {
+    /// The folder whose sources it builds.
+    pub fn sources(&self) -> &str {
+        self.harness.as_deref().unwrap_or(&self.package)
+    }
+
     /// The pairs that count for a crate with this name, by a clock or without one.
     pub fn compared(&self, name: &str, by_clock: bool) -> Vec<[String; 2]> {
         let mut all = self.pairs.clone();
@@ -184,6 +228,20 @@ impl Bench {
         }
         all
     }
+}
+
+/// A file that a crate ports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Ported<'a> {
+    /// The crate's folder.
+    pub folder: &'a str,
+    /// The commit that it was ported from, such as `moq.wire`.
+    pub pin: &'a str,
+    /// Where it was in that commit.
+    pub path: &'a str,
+    /// The hash that Git had for it.
+    pub blob: &'a str,
 }
 
 /// All of them, checked.
@@ -226,6 +284,8 @@ pub enum Error {
     ForeignRs(String),
     /// No crate has this name. Those that there are come with it.
     Unknown(String, Vec<String>),
+    /// This crate's `[oracle]` says this, which makes no sense.
+    BadOracle(String, String),
     /// No upstream has a pin of this name. Those that there are come with it.
     NoPin(String, Vec<String>),
 }
@@ -260,6 +320,7 @@ impl fmt::Display for Error {
                     "rattle/{it} names `{path}`, which isn't a plain path to something below"
                 )
             }
+            Error::BadOracle(it, why) => write!(f, "the [oracle] of rattle/{it} {why}"),
             Error::ForeignRs(it) => {
                 write!(
                     f,
@@ -338,16 +399,54 @@ fn check_word(word: &str) -> Result<(), Error> {
     }
 }
 
+/// Checks that this crate names something below the folder that it means.
+fn check_path(folder: &str, path: &str) -> Result<(), Error> {
+    let is_plain = |it: &str| !it.is_empty() && it != "." && it != "..";
+    if path.split('/').all(is_plain) {
+        Ok(())
+    } else {
+        Err(Error::BadPath(folder.to_owned(), path.to_owned()))
+    }
+}
+
 impl Foreign {
     fn check(&self, folder: &str) -> Result<(), Error> {
-        let paths = self.sources.iter().chain([&self.image, &self.axioms]);
-        for path in paths {
-            let is_plain = |it: &str| !it.is_empty() && it != "." && it != "..";
-            if !path.split('/').all(is_plain) {
-                return Err(Error::BadPath(folder.to_owned(), path.clone()));
+        let mut paths = self.sources.iter().chain([&self.image, &self.axioms]);
+        paths.try_for_each(|it| check_path(folder, it))
+    }
+}
+
+impl Oracle {
+    fn check(&self, folder: &str, root: &Root) -> Result<(), Error> {
+        let bad = |why: &str| Err(Error::BadOracle(folder.to_owned(), why.to_owned()));
+        for (pin, files) in &self.files {
+            root.pin(pin)?;
+            for (path, blob) in files {
+                check_path(folder, path)?;
+                check_commit(blob)?;
             }
         }
-        Ok(())
+        let paths = [&self.harness, &self.answers];
+        paths
+            .into_iter()
+            .flatten()
+            .try_for_each(|it| check_path(folder, it))?;
+        let pins = self.checkout.iter().chain(&self.ported);
+        pins.map(|it| root.pin(it)).collect::<Result<Vec<_>, _>>()?;
+        if self.harness.is_none() {
+            let rest = Oracle {
+                files: BTreeMap::new(),
+                ..self.clone()
+            };
+            return match rest == Oracle::default() {
+                true => Ok(()),
+                false => bad("has no `harness`, so nothing would read the rest"),
+            };
+        }
+        match (self.checkout.is_some(), self.ported.is_empty()) {
+            (true, true) | (false, false) => Ok(()),
+            _ => bad("needs either a `checkout` or what is `ported` for its `harness`"),
+        }
     }
 }
 
@@ -411,6 +510,16 @@ impl Manifest {
                 if entry.rs.is_some() {
                     return Err(Error::ForeignRs(folder.clone()));
                 }
+            }
+            if let Some(oracle) = &entry.oracle {
+                oracle.check(folder, &manifest.root)?;
+            }
+            for bench in entry.rs.iter().flat_map(|it| &it.benches) {
+                check_path(folder, bench.sources())?;
+                manifest.sources(bench.sources())?;
+            }
+            if let Some(harness) = entry.oracle.as_ref().and_then(|it| it.harness.as_ref()) {
+                manifest.sources(harness)?;
             }
             let chain = manifest.walk(folder)?;
             for name in entry.rs.iter().flat_map(|it| it.stand_ins.keys()) {
@@ -515,6 +624,75 @@ impl Manifest {
     /// The foreign code of this folder's crate, if it says that it has any.
     pub fn foreign(&self, folder: &str) -> Option<&Foreign> {
         self.crates.get(folder)?.foreign.as_ref()
+    }
+
+    /// What this folder's crate is a port of, if it says.
+    pub fn oracle(&self, folder: &str) -> Option<&Oracle> {
+        self.crates.get(folder)?.oracle.as_ref()
+    }
+
+    /// The files that crates port, with the crate, the pin and the hash that Git has for each.
+    pub fn ported(&self) -> impl Iterator<Item = Ported<'_>> {
+        self.crates.iter().flat_map(|(folder, it)| {
+            let pins = it.oracle.iter().flat_map(|it| &it.files);
+            pins.flat_map(move |(pin, files)| {
+                files.iter().map(move |(path, blob)| Ported {
+                    folder,
+                    pin,
+                    path,
+                    blob,
+                })
+            })
+        })
+    }
+
+    /// What this folder in parity/ has to have before it builds, if some crate says so.
+    pub fn sources(&self, harness: &str) -> Result<Option<Sources<'_>>, Error> {
+        let mut found: Option<(&str, Sources)> = None;
+        for (folder, it) in &self.crates {
+            let oracle = it.oracle.iter();
+            let oracle = oracle.filter(|it| it.harness.as_deref() == Some(harness));
+            let oracle = oracle.map(|it| (it.checkout.as_deref(), it.ported.as_slice()));
+            let benches = it.rs.iter().flat_map(|it| &it.benches);
+            let benches = benches.filter(|it| it.sources() == harness && it.checkout.is_some());
+            let benches = benches.map(|it| (it.checkout.as_deref(), [].as_slice()));
+            for (checkout, pins) in oracle.chain(benches) {
+                let new = match checkout {
+                    Some(it) => {
+                        self.root.pin(it)?;
+                        Sources::Checkout(it)
+                    }
+                    None => Sources::Ported(self.files_of(folder, pins)?),
+                };
+                match &found {
+                    Some((other, before)) if *before != new => {
+                        let why = format!("wants other sources for {harness} than rattle/{other}");
+                        return Err(Error::BadOracle(folder.clone(), why));
+                    }
+                    _ => found = Some((folder, new)),
+                }
+            }
+        }
+        Ok(found.map(|it| it.1))
+    }
+
+    /// The files that any crate ports from these pins.
+    fn files_of(
+        &self,
+        folder: &str,
+        pins: &[String],
+    ) -> Result<BTreeMap<&str, (&str, &str)>, Error> {
+        let mut files = BTreeMap::new();
+        for it in self
+            .ported()
+            .filter(|it| pins.iter().any(|pin| pin == it.pin))
+        {
+            if files.insert(it.path, (it.pin, it.blob)).is_some() {
+                let why = format!("wants {} of two commits", it.path);
+                return Err(Error::BadOracle(folder.to_owned(), why));
+            }
+        }
+        Ok(files)
     }
 
     /// All crates' folders.

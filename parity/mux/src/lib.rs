@@ -1,12 +1,15 @@
 //! Compares `rattle/moq_mux_core` with moq-mux itself. Both run `rattle/moq_mux_core/src/cases.rt`.
 
 mod inputs;
+#[path = "../../words.rs"]
+mod words;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::catch_unwind;
 
 use rand::SeedableRng;
 use rand_pcg::Pcg64Mcg;
+use words::Work;
 
 pub type Run = fn(&[u8]) -> Vec<u8>;
 
@@ -132,15 +135,14 @@ fn record(target: &Target) {
     }
 }
 
-/// With a number, compares that many random inputs of each kind. With `record`, writes `rattle/moq_mux_core/moq.txt`: inputs,
-/// and what moq-mux answers, for the tests that can't download it.
+/// Compares that many random inputs of each kind, or records inputs and what moq-mux answers, for the tests that can't download
+/// it.
 pub fn run() {
-    let argument = std::env::args().nth(1);
-    if argument.as_deref() == Some("record") {
-        return TARGETS.iter().for_each(record);
-    }
-    let count = argument.map_or(100_000, |it| it.parse().expect("a count, or `record`"));
+    let work = words::asked().1;
     for target in &TARGETS {
-        fuzz(target, count);
+        match work {
+            Work::Compare(count) => fuzz(target, count),
+            Work::Record => record(target),
+        }
     }
 }

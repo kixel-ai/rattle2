@@ -2,6 +2,8 @@
 
 mod catalogs;
 mod inputs;
+#[path = "../../words.rs"]
+mod words;
 
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -10,6 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use rand::SeedableRng;
 use rand_pcg::Pcg64Mcg;
 use serde_json::json;
+use words::Work;
 
 use moq_mux::msf_open::{cases, read, rewrites, segment};
 
@@ -59,22 +62,20 @@ pub const TARGETS: [(&str, Run, Run, &[&str]); 3] = [
     ),
 ];
 
-/// With a number, compares that many random inputs of each kind. With `record`, writes `rattle/moq_msf/moq.txt`: inputs, and
-/// what moq's own crates answer, for the tests that can't download them. With `catalogs` and a number, writes what moq reads
-/// in that many random catalogs, for `compare.ts`.
+/// Compares that many random inputs of each kind, or records inputs and what moq's own crates answer, for the tests that can't
+/// download them. With `catalogs COUNT`, writes what moq reads in that many random catalogs, for `compare.ts`.
 pub fn main() {
     let arguments: Vec<_> = std::env::args().skip(1).collect();
-    let count = |at: usize| -> usize {
-        arguments
-            .get(at)
-            .map_or(100_000, |it| it.parse().expect("a count"))
-    };
-    match arguments.first().map(String::as_str) {
-        Some("record") => record(),
-        Some("catalogs") => write_catalogs(count(1)),
-        _ => {
+    if let [mode, count] = &arguments[..]
+        && mode == "catalogs"
+    {
+        return write_catalogs(count.parse().expect("COUNT"));
+    }
+    match words::asked().1 {
+        Work::Record => record(),
+        Work::Compare(count) => {
             limits();
-            fuzz(count(0));
+            fuzz(count as usize);
         }
     }
 }

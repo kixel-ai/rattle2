@@ -233,3 +233,54 @@ fn a_bench_compares_the_recorded_cases_unless_it_names_others() {
     );
     assert!(toml::from_str::<Bench>("package = \"a\"\npair = []\n").is_err());
 }
+
+const BLOB: &str = "a71be9dcf92195d5e6827307baab28de00327224";
+
+/// What a crate says that ports this file, and more.
+fn port(path: &str, more: &str) -> String {
+    alloc::format!("{more}\n[oracle.files.\"moq.wire\"]\n\"{path}\" = \"{BLOB}\"")
+}
+
+const HARNESS: &str = "[oracle]\nharness = \"parity/wire\"\n";
+
+#[test]
+fn a_harness_has_the_sources_that_its_crates_name() {
+    let whole = HARNESS.to_owned() + "checkout = \"moq.wire\"";
+    let some = HARNESS.to_owned() + "ported = [\"moq.wire\"]";
+    let (a, b) = (port("src/a.rs", ""), port("src/b.rs", &some));
+    let manifest = of(&[("a", &a), ("b", &b)]).unwrap();
+    let files = ["src/a.rs", "src/b.rs"].map(|it| (it, ("moq.wire", BLOB)));
+    let sources = manifest.sources("parity/wire").unwrap();
+    assert_eq!(sources, Some(Sources::Ported(files.into())));
+    assert_eq!(manifest.sources("parity/no").unwrap(), None);
+    let ported: Vec<_> = manifest.ported().map(|it| (it.folder, it.path)).collect();
+    assert_eq!(ported, [("a", "src/a.rs"), ("b", "src/b.rs")]);
+
+    let bench =
+        "[rs]\nexports = []\n[[rs.benches]]\npackage = \"parity/relay\"\ncheckout = \"moq.wire\"";
+    let manifest = of(&[("a", &whole), ("b", &whole), ("c", bench)]).unwrap();
+    for harness in ["parity/wire", "parity/relay"] {
+        let sources = manifest.sources(harness).unwrap();
+        assert_eq!(sources, Some(Sources::Checkout("moq.wire")));
+    }
+    let error = of(&[("a", &whole), ("b", &some)]).unwrap_err();
+    assert!(error.to_string().contains("other sources"), "{error}");
+}
+
+#[test]
+fn an_oracle_that_makes_no_sense_is_refused() {
+    let refused = |text: &str| of(&[("a", text)]).unwrap_err().to_string();
+    for text in [
+        "[oracle]\nanswers = \"moq.txt\"",
+        HARNESS,
+        &(HARNESS.to_owned() + "checkout = \"moq.wire\"\nported = [\"moq.wire\"]"),
+    ] {
+        let error = refused(text);
+        assert!(error.starts_with("the [oracle] of rattle/a"), "{error}");
+    }
+    assert!(refused(&(HARNESS.to_owned() + "checkout = \"moq.no\"")).contains("moq.no"));
+    assert!(refused(&port("../a.rs", "")).contains("../a.rs"));
+    assert!(refused(&port("a.rs", "").replace(BLOB, "main")).contains("main"));
+    let text = "[oracle]\nharness = \"/etc\"\ncheckout = \"moq.wire\"";
+    assert!(refused(text).contains("/etc"));
+}

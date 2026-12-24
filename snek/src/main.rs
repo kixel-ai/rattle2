@@ -16,6 +16,7 @@ mod drive;
 mod image;
 mod measure;
 mod mir;
+mod oracle;
 mod repo;
 mod report;
 mod rs;
@@ -23,6 +24,7 @@ mod sandbox;
 mod store;
 #[cfg(test)]
 mod test;
+mod upstream;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Args, Parser, Subcommand};
@@ -200,6 +202,29 @@ enum Task {
     List {
         #[arg(value_name = "CRATE")]
         program: Option<String>,
+    },
+    /// Compare ports with what they were ported from, on random inputs. This proves nothing
+    ///
+    /// Gets each original from its pinned commit. Exits with 1 if any differs.
+    Parity(oracle::Parity),
+    /// Record what the originals answer, which `just ci` compares with the ports
+    ///
+    /// Without a CRATE, does so for all that have `answers` in their snek.toml.
+    Record {
+        #[arg(value_name = "CRATE")]
+        crates: Vec<String>,
+    },
+    /// List the files that changed in their repositories since we ported them, or are gone
+    ///
+    /// Exits with 1 if there are any, or if it can't tell. Without a CRATE, checks those of all.
+    Drift {
+        #[arg(value_name = "CRATE")]
+        crates: Vec<String>,
+    },
+    /// Get the original that a folder in parity/ builds, such as parity/wire, into .tmp/, for what else runs there
+    Upstream {
+        #[arg(value_name = "FOLDER")]
+        harness: String,
     },
     /// Print the pins of Rattle for a shell to evaluate, or the commit of one, such as moq.wire
     Pins { name: Option<String> },
@@ -1249,6 +1274,21 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 Some(it) => println!("{}", manifest.root().pin(&it)?),
                 None => print!("{}", Repo::pins(manifest.root(), &caches()?)?.shell),
             }
+            Ok(ExitCode::SUCCESS)
+        }
+        Task::Parity(words) => oracle::parity(&Repo::find()?, &words).map(|()| ExitCode::SUCCESS),
+        Task::Record { crates } => {
+            oracle::record(&Repo::find()?, &crates).map(|()| ExitCode::SUCCESS)
+        }
+        Task::Drift { crates } => {
+            oracle::drift(&Repo::find()?, &crates).map(|()| ExitCode::SUCCESS)
+        }
+        Task::Upstream { harness } => {
+            let repo = Repo::find()?;
+            let manifest = repo.manifest()?;
+            let is_known = manifest.sources(&harness)?.is_some();
+            anyhow::ensure!(is_known, "no snek.toml says what {harness} builds");
+            upstream::prepare(&repo.root, &manifest, &harness)?;
             Ok(ExitCode::SUCCESS)
         }
         Task::Bench(words) => {

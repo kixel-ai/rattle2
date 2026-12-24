@@ -1,5 +1,5 @@
 //! Reads a message and writes it again with moq-net's own code, as `rattle/moq_wire` does with the port, so that `just
-//! rs-bench` can compare what that costs. `../fetch.sh` makes this a module of it.
+//! rs-bench` can compare what that costs. `../patch.sh` makes this a module of it.
 
 use crate::coding::{Decode, Decoder, Encode, Encoder, Form};
 use crate::{ietf, lite};

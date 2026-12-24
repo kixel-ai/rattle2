@@ -9,7 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
 # rattle/kongest is this commit's.
-commit=$(grep -m1 rs/kongest/src/bbr3/mod.rs rattle/moq.tsv | cut -f1)
+commit=$(rattle/snek.sh pins moq.kongest)
 patch=${1:-} what=${2:-}
 case "$patch $what" in
 "replace debug" | "replace release" | "replace asan" | "replace sims" | "replace cc-sim") ;;

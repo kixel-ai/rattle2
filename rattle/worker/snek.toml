@@ -34,16 +34,17 @@ rattle-worker = ["host", "asan", "tsan", "armv7"]
 [[rs.benches]]
 package = "parity/worker"
 name = "fanout"
-fetch = "parity/wire/fetch.sh"
+harness = "parity/wire"
 pairs = [["fanout[engines/*]", "fanout[moq/*]"]]
 
 [[rs.benches]]
 package = "parity/worker"
 name = "threads"
-fetch = "parity/wire/fetch.sh"
+harness = "parity/wire"
 threads = [["threads[engines/*]", "threads[moq/*]"]]
 
 [[rs.benches]]
 package = "parity/relay"
+checkout = "moq.ring"
 name = "chat"
 pairs = [["chat[engines/*]", "chat[moq-net/*]"]]

@@ -35,4 +35,10 @@ interpreted = [
 # What `snek rs bench` compares it with.
 [[rs.benches]]
 package = "parity/kuic_ids"
-fetch = "parity/kuic/fetch.sh"
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/kuic_ids"
+ported = ["moq.quic-base", "moq.quic-ids", "moq.quic-wire"]
+answers = "moq.txt"
+count = 2000000

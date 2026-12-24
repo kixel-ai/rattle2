@@ -2,19 +2,19 @@
 
 mod api;
 #[allow(dead_code, reason = "kuic uses all of it")]
-#[path = "../../../.tmp/kuic/cid_generator.rs"]
+#[path = "../../../.tmp/kuic_ids/moq/rs/kuic/src/cid_generator.rs"]
 mod cid_generator;
 #[allow(dead_code, reason = "the same")]
-#[path = "../../../.tmp/kuic/cid_queue.rs"]
+#[path = "../../../.tmp/kuic_ids/moq/rs/kuic/src/cid_queue.rs"]
 mod cid_queue;
 #[allow(dead_code, reason = "the same")]
-#[path = "../../../.tmp/kuic/coding.rs"]
+#[path = "../../../.tmp/kuic_ids/moq/rs/kuic/src/coding.rs"]
 mod coding;
 mod connection;
 #[path = "../../kuic/src/harness.rs"]
 pub mod harness;
 #[allow(dead_code, reason = "nothing makes a `Rate`")]
-#[path = "../../../.tmp/kuic/limits.rs"]
+#[path = "../../../.tmp/kuic_ids/moq/rs/kuic/src/limits.rs"]
 mod limits;
 #[allow(unused_labels, reason = "Rattle names goals by them")]
 #[path = "../../../rattle/kuic_ids/src/script.rt"]
@@ -24,17 +24,17 @@ mod script;
     unfulfilled_lint_expectations,
     reason = "kuic uses all of it"
 )]
-#[path = "../../../.tmp/kuic/shared.rs"]
+#[path = "../../../.tmp/kuic_ids/moq/rs/kuic/src/shared.rs"]
 mod shared;
 mod surroundings;
 #[allow(dead_code, reason = "the same")]
-#[path = "../../../.tmp/kuic/token.rs"]
+#[path = "../../../.tmp/kuic_ids/moq/rs/kuic/src/token.rs"]
 mod token;
 #[allow(dead_code, reason = "the same")]
-#[path = "../../../.tmp/kuic/config/transport/mod.rs"]
+#[path = "../../../.tmp/kuic_ids/moq/rs/kuic/src/config/transport/mod.rs"]
 mod transport;
 #[allow(dead_code, reason = "the same")]
-#[path = "../../../.tmp/kuic/varint.rs"]
+#[path = "../../../.tmp/kuic_ids/moq/rs/kuic/src/varint.rs"]
 mod varint;
 
 // kuic's files name them so.

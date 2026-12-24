@@ -1,4 +1,4 @@
-//! Compares as many random inputs as it is told, or records answers. See the library.
+//! Compares a port with its original, or records what that answers. `parity/words.rs` has what it is told.
 
 fn main() {
     parity_kodecs::main();

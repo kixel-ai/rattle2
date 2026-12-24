@@ -1,17 +1,10 @@
 #!/usr/bin/env bash
-# Fetches the moq that `rattle/moq_wire`, `rattle/moq_route` and `rattle/moq_model` port into `.tmp`, and adds our `moq-net` and
-# `kixel-net` folders to its crates of those names, so that our scripts can call what is private to them.
+# Adds our `moq-net` and `kixel-net` folders to the crates of those names of the moq that `rattle/moq_wire`, `rattle/moq_route` and
+# `rattle/moq_model` port, so that our scripts can call what is private to them. `snek` gets that moq into `.tmp/wire`.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
-commit=$(rattle/snek.sh pins moq.wire)
 moq=.tmp/wire/moq
-if [ "$(git -C "$moq" rev-parse HEAD 2>/dev/null)" != "$commit" ] || [ ! -e "$moq/.git" ]; then
-	rm -rf "$moq"
-	git init -q "$moq"
-	git -C "$moq" fetch -q --depth 1 https://github.com/moq-dev/moq "$commit"
-	git -C "$moq" checkout -q FETCH_HEAD
-fi
 # The scripts of the route layer, without what Rust doesn't know. moq-net has those of `rattle/moq_wire` too.
 scripts=.tmp/wire/scripts
 mkdir -p "$scripts"
@@ -22,7 +15,7 @@ for script in drain hub mesh moved script show tree; do
 	if ! cmp -s "$scripts/new" "$scripts/$script.rs"; then mv "$scripts/new" "$scripts/$script.rs"; fi
 done
 patched=$(sha256sum "$0")
-if [ "$(cat .tmp/wire/patched 2>/dev/null)" != "$patched" ]; then
+if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	git -C "$moq" checkout -q -f HEAD -- rs
 	net=$moq/rs/moq-net/src
 	# Private to a folder.
@@ -99,5 +92,5 @@ if [ "$(cat .tmp/wire/patched 2>/dev/null)" != "$patched" ]; then
 		#[path = "../../../../scripts/show.rs"]
 		mod show;
 	RUST
-	echo "$patched" >.tmp/wire/patched
+	echo "$patched" >"$moq/.git/patched"
 fi

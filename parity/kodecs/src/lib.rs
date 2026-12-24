@@ -5,25 +5,22 @@ use std::path::Path;
 pub mod h265;
 pub mod rtmp;
 pub mod run;
+#[path = "../../words.rs"]
+mod words;
 
 use run::{Target, fuzz_all, record};
+use words::Work;
 
-/// With a number, compares random inputs of each target for that many seconds. With `record` and a crate, prints inputs
-/// and what the real one answers, for the tests that can't download it.
+/// Compares that many random inputs of each target, or prints inputs and what the real one answers, for the tests that can't
+/// download it.
 pub fn main() {
-    let arguments: Vec<_> = std::env::args().skip(1).collect();
-    if let [command, name] = &arguments[..]
-        && command == "record"
-    {
-        let root = Path::new(".tmp/kodecs");
-        return match name.as_str() {
-            "kodecs_h265" => record(h265::TARGETS, h265::captures(root)),
-            "kodecs_rtmp_wire" => record(rtmp::TARGETS, rtmp::captures(root)),
-            _ => panic!("{name} has nothing to record"),
-        };
+    let root = Path::new(".tmp/kodecs/kodecs");
+    let (name, work) = words::asked();
+    match (name.as_str(), work) {
+        ("kodecs_h265", Work::Record) => record(h265::TARGETS, h265::captures(root)),
+        ("kodecs_rtmp_wire", Work::Record) => record(rtmp::TARGETS, rtmp::captures(root)),
+        ("kodecs_h265", Work::Compare(count)) => fuzz_all(h265::TARGETS, count),
+        ("kodecs_rtmp_wire", Work::Compare(count)) => fuzz_all(rtmp::TARGETS, count),
+        _ => panic!("this compares no {name}"),
     }
-    let seconds = arguments
-        .first()
-        .map_or(5, |it| it.parse().expect("seconds, or `record`"));
-    fuzz_all(h265::TARGETS.iter().chain(rtmp::TARGETS), seconds);
 }

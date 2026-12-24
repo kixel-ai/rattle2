@@ -60,3 +60,10 @@ rattle-model = ["host", "asan", "wasm32", "armv7"]
 # What `snek rs bench` compares it with.
 [[rs.benches]]
 package = "parity/wire"
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/wire"
+checkout = "moq.wire"
+answers = "moq.txt"
+count = 500000

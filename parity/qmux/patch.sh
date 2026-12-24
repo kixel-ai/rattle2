@@ -1,17 +1,10 @@
 #!/usr/bin/env bash
-# Fetches the moq that `rattle/qmux` ports into `.tmp`, and adds the scripts to its crate `kuic`, with `kuic`'s own connection
-# behind them.
+# Adds the scripts to the crate `kuic` of the moq that `rattle/qmux` ports, with `kuic`'s own connection behind them. `snek` gets
+# that moq into `.tmp/qmux`.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
-commit=$(rattle/snek.sh pins moq.qmux)
 moq=.tmp/qmux/moq
-if [ "$(git -C "$moq" rev-parse HEAD 2>/dev/null)" != "$commit" ] || [ ! -e "$moq/.git" ]; then
-	rm -rf "$moq" .tmp/qmux/patched
-	git init -q "$moq"
-	git -C "$moq" fetch -q --depth 1 https://github.com/moq-dev/moq "$commit"
-	git -C "$moq" checkout -q FETCH_HEAD
-fi
 # Without what Rust doesn't know, and with a note of each answer for `explain`.
 scripts=.tmp/qmux/scripts
 mkdir -p "$scripts"
@@ -21,7 +14,7 @@ for script in pair script steps wire; do
 	if ! cmp -s "$scripts/new" "$scripts/$script.rs"; then mv "$scripts/new" "$scripts/$script.rs"; fi
 done
 patched=$(sha256sum "$0")
-if [ "$(cat .tmp/qmux/patched 2>/dev/null)" != "$patched" ]; then
+if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	git -C "$moq" checkout -q -f HEAD -- rs
 	kuic=$moq/rs/kuic/src
 	replace() {
@@ -84,5 +77,5 @@ if [ "$(cat .tmp/qmux/patched 2>/dev/null)" != "$patched" ]; then
 		#[allow(unused_labels, clippy::all)]
 		mod wire;
 	RUST
-	echo "$patched" >.tmp/qmux/patched
+	echo "$patched" >"$moq/.git/patched"
 fi

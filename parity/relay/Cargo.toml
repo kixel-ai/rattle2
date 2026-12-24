@@ -1,4 +1,4 @@
-# Not a member of the root's workspace: only `just rs-bench worker` needs moq's repository, which `fetch.sh` downloads and patches.
+# Not a member of the root's workspace: only `just rs-bench worker` needs moq's repository, which `snek` gets and patches.
 [workspace]
 
 [package]

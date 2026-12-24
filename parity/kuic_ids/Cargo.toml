@@ -1,4 +1,4 @@
-# Not a member of the root's workspace: only `just kuic-ids` needs moq's files, which `parity/kuic/fetch.sh` downloads.
+# Not a member of the root's workspace: only `just parity kuic_ids` needs moq's files, which `snek` gets.
 [workspace]
 
 [package]

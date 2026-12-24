@@ -1,17 +1,10 @@
 #!/usr/bin/env bash
-# Fetches the moq that `rattle/moq_drain`, `moq_handoff` and `moq_rotate` port into `.tmp`, and adds our tests to its crate
-# `moq-relay`, since what they call is private to it.
+# Adds our tests to the crate `moq-relay` of the moq that `rattle/moq_drain`, `moq_handoff` and `moq_rotate` port, since what they
+# call is private to it. `snek` gets that moq into `.tmp/handoff`.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
-commit=$(rattle/snek.sh pins moq.handoff)
 moq=.tmp/handoff/moq
-if [ "$(git -C "$moq" rev-parse HEAD 2>/dev/null)" != "$commit" ] || [ ! -e "$moq/.git" ]; then
-	rm -rf "$moq"
-	git init -q "$moq"
-	git -C "$moq" fetch -q --depth 1 https://github.com/moq-dev/moq "$commit"
-	git -C "$moq" checkout -q FETCH_HEAD
-fi
 crate=$moq/rs/moq-relay
 if ! grep -q "mod parity;" "$crate/src/lib.rs"; then
 	add() {

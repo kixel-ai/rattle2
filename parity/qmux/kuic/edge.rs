@@ -85,7 +85,7 @@ pub struct Config {
     pub datagram_send_buffer: usize,
     pub handshake_timeout: Option<u64>,
     pub rtt_interval: Option<u64>,
-    /// `fetch.sh` has `kuic` draw 0.
+    /// `patch.sh` has `kuic` draw 0.
     pub jitter: u64,
 }
 

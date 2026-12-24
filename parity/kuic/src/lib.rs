@@ -7,16 +7,16 @@ mod api;
 pub mod buffer_script;
 pub mod buffers;
 #[allow(dead_code, reason = "kuic uses all of it")]
-#[path = "../../../.tmp/kuic/coding.rs"]
+#[path = "../../../.tmp/kuic/moq/rs/kuic/src/coding.rs"]
 mod coding;
 pub mod harness;
 #[allow(dead_code, reason = "the same")]
-#[path = "../../../.tmp/kuic/range_set/mod.rs"]
+#[path = "../../../.tmp/kuic/moq/rs/kuic/src/range_set/mod.rs"]
 mod range_set;
 #[allow(unused_labels, reason = "Rattle names goals by them")]
 #[path = "../../../rattle/kuic_base/src/script.rt"]
 pub mod script;
-#[path = "../../../.tmp/kuic/varint.rs"]
+#[path = "../../../.tmp/kuic/moq/rs/kuic/src/varint.rs"]
 mod varint;
 
 // kuic's files name it so.

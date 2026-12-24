@@ -51,3 +51,18 @@ interpreted = [
 # What `snek rs bench` compares it with.
 [[rs.benches]]
 package = "parity/kodecs"
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/kodecs"
+checkout = "kodecs.parsers"
+answers = "kodecs.txt"
+count = 100000
+
+[oracle.files."kodecs.parsers"]
+"kodecs-rtmp/src/amf0/deserialization.rs" = "e8f32ad81c40c89053f1cd6078b2ca79d764b1fb"
+"kodecs-rtmp/src/amf0/serialization.rs" = "1bc62d624d14f2ab3b3eebcd62a9a15fade35ac6"
+"kodecs-rtmp/src/chunk_io/chunk_header.rs" = "c344229c1dd4b1dea33939d3727a7953f2bdc683"
+"kodecs-rtmp/src/chunk_io/deserializer.rs" = "ba6cbb115e01185a00b627f0cea96a37d1a540ee"
+"kodecs-rtmp/src/chunk_io/serializer.rs" = "33df91d43e4492197ce28c085121baf6689bdf5d"
+"kodecs-rtmp/src/handshake/mod.rs" = "364a1baef73067f522c1e1cb4be8892720bd0a1f"

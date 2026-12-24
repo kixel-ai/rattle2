@@ -43,3 +43,17 @@ calls = "kuic_base::recorded"
 # What `snek rs bench` compares it with.
 [[rs.benches]]
 package = "parity/kuic"
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/kuic"
+ported = ["moq.quic-base"]
+answers = "moq.txt"
+count = 2000000
+
+[oracle.files."moq.quic-base"]
+"rs/kuic/src/coding.rs" = "a08ff6f3a916a2328e761407a54c56a399057415"
+"rs/kuic/src/range_set/array_range_set.rs" = "5b29f12498ce9cf0df6d3d15f59e4e7839ba52fa"
+"rs/kuic/src/range_set/btree_range_set.rs" = "2d9251b3b4f0ad604c75d7220dfc268425ff4bcc"
+"rs/kuic/src/range_set/mod.rs" = "2ff3eaa1f690b7369cddf04b451b8acb48829dc5"
+"rs/kuic/src/varint.rs" = "d169ee2b2673416956e6c42e38d022835f732ca1"

@@ -1,4 +1,4 @@
-"""Prints the inputs, each as hexadecimal: those in `moq.txt`, which `just archive-record` wrote with the answers of moq's own
+"""Prints the inputs, each as hexadecimal: those in `moq.txt`, which `just record moq_archive` wrote with the answers of moq's own
 `moq-archive`, and scripts for the loader and the cuts, which moq doesn't have to compare with."""
 
 import pathlib

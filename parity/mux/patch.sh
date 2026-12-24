@@ -1,17 +1,10 @@
 #!/usr/bin/env bash
-# Fetches the moq that `rattle/moq_mux_core` ports into `.tmp`, and adds our `moq-mux` folder to its crate of that name, so that
-# our scripts can call what is private to it.
+# Adds our `moq-mux` folder to the crate of that name of the moq that `rattle/moq_mux_core` ports, so that our scripts can call
+# what is private to it. `snek` gets that moq into `.tmp/mux`.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
-commit=$(rattle/snek.sh pins moq.mux)
 moq=.tmp/mux/moq
-if [ "$(git -C "$moq" rev-parse HEAD 2>/dev/null)" != "$commit" ] || [ ! -e "$moq/.git" ]; then
-	rm -rf "$moq"
-	git init -q "$moq"
-	git -C "$moq" fetch -q --depth 1 https://github.com/moq-dev/moq "$commit"
-	git -C "$moq" checkout -q FETCH_HEAD
-fi
 mux=$moq/rs/moq-mux/src
 if ! grep -q "mod open;" "$mux/lib.rs"; then
 	# Private to a file or a folder.

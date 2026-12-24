@@ -3,10 +3,11 @@
 //! `swole` profiles a benchmark. `mir2rs` wrote beside the Rust which statement of MIR each line is from, and a compiler
 //! that marks its MIR (`rattle/lines`) says where that statement is written.
 
-use super::bench::{Swole, fetch_mir, targets};
+use super::bench::{Swole, fetch_mir, harness, targets};
 use crate::Host;
 use crate::measure::go;
 use crate::repo::{Repo, Tree, output};
+use crate::upstream;
 use anyhow::{Context, Result, ensure};
 use clap::Args;
 use mir2rs::Map;
@@ -49,8 +50,8 @@ pub fn run(words: &Inspect) -> Result<()> {
     let mut base = None;
     let mut is_any = false;
     for ((package, target), crates) in targets {
-        let fetch = crates.iter().find_map(|it| it.1.fetch.as_deref());
-        let swole = Swole::new(&host.repo.root, package, target, fetch, false)?;
+        upstream::prepare(&host.repo.root, &host.manifest, harness(&crates)?)?;
+        let swole = Swole::new(&host.repo.root, package, target, false)?;
         for (name, it) in crates {
             let ports = paired(&swole.names, &it.compared(name, false))
                 .with_context(|| format!("the benches of {name}, in {package}"))?;

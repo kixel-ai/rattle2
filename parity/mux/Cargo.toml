@@ -1,4 +1,4 @@
-# Not a member of the root's workspace: only `just mux` needs moq's repository, which `fetch.sh` downloads.
+# Not a member of the root's workspace: only `just parity moq_mux_core` needs moq's repository, which `snek` gets.
 [workspace]
 
 [package]

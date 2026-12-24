@@ -58,3 +58,9 @@ interpreted = [
 package = "parity/wire"
 name = "session"
 pairs = [["delivery[*/port]", "delivery[*/moq]"]]
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/wire"
+checkout = "moq.wire"
+test = "session"

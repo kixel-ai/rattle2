@@ -41,5 +41,5 @@ pub fn main() {
     {
         return explain::explain(name, input);
     }
-    harness::run(SCRIPTS, arguments.first().map(String::as_str));
+    harness::run(&[("qmux", SCRIPTS)]);
 }

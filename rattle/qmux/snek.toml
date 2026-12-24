@@ -76,3 +76,13 @@ interpreted = ["qmux::script::pair_cases", "qmux::script::wire_cases"]
 # What `snek rs bench` compares it with.
 [[rs.benches]]
 package = "parity/qmux"
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/qmux"
+checkout = "moq.qmux"
+answers = "moq.txt"
+count = 1000000
+
+[oracle.files."moq.qmux"]
+"rs/kuic/src/connection/mux/tests.rs" = "df7de86cea0b5ccbe0f74a9ace8e09da996f35a1"

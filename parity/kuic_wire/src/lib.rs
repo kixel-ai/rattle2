@@ -2,21 +2,21 @@
 
 mod api;
 #[allow(dead_code, reason = "kuic uses all of it")]
-#[path = "../../../.tmp/kuic/coding.rs"]
+#[path = "../../../.tmp/kuic_wire/moq/rs/kuic/src/coding.rs"]
 mod coding;
 #[allow(dead_code, reason = "the same")]
-#[path = "../../../.tmp/kuic/frame.rs"]
+#[path = "../../../.tmp/kuic_wire/moq/rs/kuic/src/frame.rs"]
 mod frame;
 #[path = "../../kuic/src/harness.rs"]
 pub mod harness;
 #[allow(dead_code, reason = "the same")]
-#[path = "../../../.tmp/kuic/packet.rs"]
+#[path = "../../../.tmp/kuic_wire/moq/rs/kuic/src/packet.rs"]
 mod packet;
 #[allow(dead_code, unfulfilled_lint_expectations, reason = "the same")]
-#[path = "../../../.tmp/kuic/path.rs"]
+#[path = "../../../.tmp/kuic_wire/moq/rs/kuic/src/path.rs"]
 mod path;
 #[allow(dead_code, unused_imports, reason = "the same")]
-#[path = "../../../.tmp/kuic/range_set/mod.rs"]
+#[path = "../../../.tmp/kuic_wire/moq/rs/kuic/src/range_set/mod.rs"]
 mod range_set;
 #[allow(unused_labels, reason = "Rattle names goals by them")]
 #[path = "../../../rattle/kuic_wire/src/script.rt"]
@@ -26,21 +26,21 @@ mod script;
     unfulfilled_lint_expectations,
     reason = "kuic uses all of it"
 )]
-#[path = "../../../.tmp/kuic/shared.rs"]
+#[path = "../../../.tmp/kuic_wire/moq/rs/kuic/src/shared.rs"]
 mod shared;
 #[allow(dead_code, reason = "the same")]
-#[path = "../../../.tmp/kuic/stream.rs"]
+#[path = "../../../.tmp/kuic_wire/moq/rs/kuic/src/stream.rs"]
 mod stream;
 mod surroundings;
 #[allow(dead_code, reason = "the same")]
-#[path = "../../../.tmp/kuic/transport_error.rs"]
+#[path = "../../../.tmp/kuic_wire/moq/rs/kuic/src/transport_error.rs"]
 mod transport_error;
 // With `reserved.rs` at its end.
 #[allow(dead_code, reason = "kuic uses all of it")]
-#[path = "../../../.tmp/kuic/opened_parameters.rs"]
+#[path = "../../../.tmp/kuic_wire/moq/rs/kuic/src/opened_parameters.rs"]
 mod transport_parameters;
 #[allow(dead_code, reason = "the same")]
-#[path = "../../../.tmp/kuic/varint.rs"]
+#[path = "../../../.tmp/kuic_wire/moq/rs/kuic/src/varint.rs"]
 mod varint;
 
 // kuic's files name them so.

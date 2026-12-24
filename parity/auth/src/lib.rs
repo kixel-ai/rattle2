@@ -1,10 +1,13 @@
 mod inputs;
+#[path = "../../words.rs"]
+mod words;
 
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use rand::{RngExt, SeedableRng};
 use rand_pcg::Pcg64Mcg;
+use words::Work;
 
 pub type Real = fn(&[u8]) -> String;
 pub type Port = fn(&[u8]) -> port::Answer;
@@ -18,16 +21,16 @@ pub const TARGETS: [(&str, Real, Port); 5] = [
     ("lease", moq_auth::leases::lease, port::lease),
 ];
 
-/// With a number, compares that many random inputs of each kind, after all short ones and moq-auth's own. With `record`,
-/// writes `rattle/moq_auth/moq.txt`: inputs, and what the real crate answers, for the tests that can't download it.
+/// Compares that many random inputs of each kind, after all short ones and moq-auth's own. Or records inputs, and what the real
+/// crate answers, for the tests that can't download it.
 pub fn run() {
-    let argument = std::env::args().nth(1);
-    if argument.as_deref() == Some("record") {
-        return record();
+    match words::asked().1 {
+        Work::Record => record(),
+        Work::Compare(count) => {
+            exhaustive();
+            fuzz(count as usize);
+        }
     }
-    let count = argument.map_or(100_000, |it| it.parse().expect("a count, or `record`"));
-    exhaustive();
-    fuzz(count);
 }
 
 fn target(name: &str) -> (Real, Port) {

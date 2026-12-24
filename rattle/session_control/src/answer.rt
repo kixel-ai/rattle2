@@ -1,0 +1,168 @@
+//! A token that the peer presents, and what it is told of it.
+
+use crate::access::Rights;
+use kio::clock::Instant;
+use moq_coding::SessionError;
+use moq_lite::{Auth, AuthOk};
+use session_parts::control::Verdicts;
+use session_parts::inbox::Inbox;
+use session_parts::pipe::Pipe;
+use session_parts::read;
+use session_tracks::wire::VERSION;
+
+/// The longest reason that a refusal of ours has.
+pub const REASON_MAX: usize = 1000;
+
+/// What the peer wasn't told yet. A newer one replaces it.
+#[derive(Drop)]
+enum Owed {
+    Grant(Rights, Option<Instant>),
+    Refusal(u32, String),
+}
+
+/// What a message on the stream did.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Heard {
+    /// It isn't whole yet.
+    Nothing,
+    /// It asks what the connection itself may do.
+    Connection,
+    /// It has a token, on which somebody has to decide.
+    Token,
+}
+
+/// What came of telling the peer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Told {
+    Nothing,
+    /// The grant can't be sent, so the token was refused instead.
+    Refused,
+}
+
+pub struct Answer {
+    verdicts: Verdicts,
+    token: Option<Vec<u8>>,
+    owed: Option<Owed>,
+    /// No grant follows: the token was refused, or the peer withdrew it.
+    is_over: bool,
+}
+
+impl Answer {
+    pub fn new(pipe: Pipe) -> Answer {
+        Answer { verdicts: Verdicts::new(pipe), token: None, owed: None, is_over: false }
+    }
+
+    pub fn pipe(&self) -> &Pipe {
+        self.verdicts.pipe()
+    }
+
+    pub fn pipe_mut(&mut self) -> &mut Pipe {
+        self.verdicts.pipe_mut()
+    }
+
+    pub fn into_pipe(self) -> Pipe {
+        let Answer { verdicts, token: _, owed: _, is_over: _ } = self;
+        verdicts.into_pipe()
+    }
+
+    /// The token, once it came.
+    pub fn token(&self) -> Option<&[u8]> {
+        match &self.token {
+            Some(it) => Some(it.as_slice()),
+            None => None,
+        }
+    }
+
+    /// Whether it asks what the connection itself may do.
+    pub fn is_connection(&self) -> bool {
+        match &self.token {
+            Some(it) => it.is_empty(),
+            None => false,
+        }
+    }
+
+    pub fn is_over(&self) -> bool
+        ensures { result ≡ self.now.is_over }
+    {
+        self.is_over
+    }
+
+    /// Reads the AUTH. Nothing may follow it.
+    pub fn hear(&mut self, inbox: &mut Inbox) -> Result<Heard, SessionError> {
+        if self.token.is_some() {
+            return Err(SessionError::ProtocolViolation);
+        }
+        let read: Option<(Auth<'_>, usize)> = read::next(inbox, VERSION)?;
+        let Some((msg, count)) = read else { return Ok(Heard::Nothing) };
+        let token = msg.token.to_vec();
+        inbox.skip(count);
+        let heard = if token.is_empty() { Heard::Connection } else { Heard::Token };
+        self.token = Some(token);
+        Ok(heard)
+    }
+
+    /// Has the peer told of a grant. False if the token is over.
+    pub fn grant(&mut self, rights: Rights, until: Option<Instant>) -> bool
+        ensures { (self.new.is_over ≡ self.old.is_over) × (result ≡ not self.old.is_over) }
+    {
+        if self.is_over {
+            return false;
+        }
+        self.owed = Some(Owed::Grant(rights, until));
+        true
+    }
+
+    /// Has it told that the token grants nothing any more. False if it is over.
+    pub fn refuse(&mut self, code: u32, reason: &str) -> bool
+        ensures { (self.new.is_over ≡ true) × (result ≡ not self.old.is_over) }
+    {
+        if self.is_over {
+            return false;
+        }
+        self.is_over = true;
+        // One that is too long says nothing, as the code is what counts.
+        let reason = if reason.len() > REASON_MAX { "" } else { reason };
+        self.owed = Some(Owed::Refusal(code, String::from(reason)));
+        true
+    }
+
+    /// The peer withdrew the token. It hears no more of it.
+    pub fn end(&mut self)
+        ensures { self.new.is_over ≡ true }
+    {
+        self.is_over = true;
+        self.owed = None;
+        self.verdicts.finish();
+    }
+
+    /// Tells the peer what it wasn't told, once it took what it was.
+    pub fn work(&mut self, now: Instant) -> Told
+        ensures { result ≡ types.answer-Told.Refused → self.new.is_over ≡ true }
+    {
+        if !self.verdicts.pipe().is_open() || self.verdicts.pipe().len() > 0 || self.verdicts.is_refused() {
+            return Told::Nothing;
+        }
+        match self.owed.take() {
+            None => return Told::Nothing,
+            Some(Owed::Grant(rights, until)) => {
+                let expires = match until {
+                    Some(at) => Some(at.saturating_duration_since(now)),
+                    None => None,
+                };
+                let grant = AuthOk { publish: rights.publish, subscribe: rights.subscribe, expires };
+                if self.verdicts.grant(grant, VERSION) {
+                    return Told::Nothing;
+                }
+                self.is_over = true;
+                self.verdicts.refuse(SessionError::Unsupported.to_code(), "the grant is too long", VERSION);
+                self.verdicts.finish();
+                return Told::Refused;
+            }
+            Some(Owed::Refusal(code, reason)) => {
+                self.verdicts.refuse(code, reason.as_str(), VERSION);
+                self.verdicts.finish();
+                return Told::Nothing;
+            }
+        }
+    }
+}

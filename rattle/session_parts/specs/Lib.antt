@@ -3,8 +3,7 @@
 from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
 from Rattle.kio.types use clock-Instant
 from RattleGenerated.Prelude use None, Option, Some
-from Rattle.session_parts.types use timers-Timer
-from Rattle.track_parts.types use table-Id
+from Rattle.session_parts.types use timers-Alarm, timers-Timer
 from std.List use List, [], ◌∷◌, ◌++◌
 from std.Path use ◌≡◌
 
@@ -20,9 +19,9 @@ Later now = All (λ it. now < it.at.nanos)
 abbrev pub NoneBefore : ℕ → List timers-Timer → Type 0
 NoneBefore at = All (λ it. at ≤ it.at.nanos)
 
--- One of them is for this stream and this instant.
-abbrev pub Has : List timers-Timer → table-Id → clock-Instant → Type 0
-Has set stream at = (before : List timers-Timer) × (set ≡ before ++ [ record { stream = stream; at = at } ])
+-- One of them is for this and at this instant.
+abbrev pub Has : List timers-Timer → timers-Alarm → clock-Instant → Type 0
+Has set alarm at = (before : List timers-Timer) × (set ≡ before ++ [ record { alarm = alarm; at = at } ])
 
 -- ---- What the loops need of these
 

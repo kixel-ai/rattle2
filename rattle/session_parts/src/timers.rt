@@ -1,16 +1,24 @@
-//! When the streams of a session need another look.
+//! When something of a session needs another look.
 
 use kio::clock::Instant;
 use track_parts::table::Id;
 
-/// A stream, and when to look at it.
+/// What a timer is for. Each has at most one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Alarm {
+    Stream(Id),
+    /// One of our tokens, by its number, which has no stream until then.
+    Token(u64),
+}
+
+/// When to look at something.
 #[derive(Clone, Copy)]
 pub struct Timer {
-    stream: Id,
+    alarm: Alarm,
     at: Instant,
 }
 
-/// The time of a session, and at most one timer for each of its streams.
+/// The time of a session, and its timers.
 ///
 /// No timer that is set is in the past: [`set`](Timers::set) refuses it, and [`advance`](Timers::advance) gives back all that
 /// it reaches. So what [`due`](Timers::due) gives is later than now, and a driver that sleeps until then never spins.
@@ -34,34 +42,34 @@ impl Timers {
         self.now
     }
 
-    /// Looks at a stream then, and not when it was set to before. False if that isn't later than now: then it has to be done
+    /// Looks at it then, and not when it was set to before. False if that isn't later than now: then it has to be done
     /// now, and nothing is set.
-    pub fn set(&mut self, stream: Id, at: Instant) -> bool
+    pub fn set(&mut self, alarm: Alarm, at: Instant) -> bool
         ensures same { self.new.now ≡ self.old.now }
-        ensures set { result ≡ true → specs.Has self.new.set stream at }
+        ensures set { result ≡ true → specs.Has self.new.set alarm at }
         ensures passed { result ≡ false → at.nanos ≤ self.old.now.nanos }
     {
-        self.clear(stream);
+        self.clear(alarm);
         if at <= self.now {
             return false;
         }
-        self.set.push(Timer { stream, at });
+        self.set.push(Timer { alarm, at });
         true
     }
 
-    /// Doesn't look at a stream any more.
-    pub fn clear(&mut self, stream: Id)
+    /// Doesn't look at it any more.
+    pub fn clear(&mut self, alarm: Alarm)
         ensures { self.new.now ≡ self.old.now }
     {
         let set = std::mem::take(&mut self.set);
         'timers: for timer in set {
-            if timer.stream != stream {
+            if timer.alarm != alarm {
                 self.set.push(timer);
             }
         }
     }
 
-    /// The first instant at which a stream needs a look. It is later than now, and none is set to an earlier one.
+    /// The first instant at which something needs a look. It is later than now, and none is set to an earlier one.
     pub fn due(&self) -> Option<Instant>
         ensures later { (at : _) → result ≡ Some at → self.now.now.nanos < at.nanos }
         ensures first { elim result [ Some at ↦ specs.NoneBefore at.nanos self.now.set | None ↦ self.now.set ≡ [] ] }
@@ -76,8 +84,8 @@ impl Timers {
         due
     }
 
-    /// Moves to `now`, unless that is earlier. Gives the streams whose instant that reached, each once.
-    pub fn advance(&mut self, now: Instant) -> Vec<Id>
+    /// Moves to `now`, unless that is earlier. Gives what it reached, each once.
+    pub fn advance(&mut self, now: Instant) -> Vec<Alarm>
         ensures moved { self.new.now.nanos ≡ max self.old.now.nanos now.nanos }
         ensures all { length self.old.set ≡ length result + length self.new.set }
     {
@@ -88,7 +96,7 @@ impl Timers {
         let mut reached = Vec::new();
         'timers: for timer in set {
             if timer.at <= self.now {
-                reached.push(timer.stream);
+                reached.push(timer.alarm);
             } else {
                 self.set.push(timer);
             }

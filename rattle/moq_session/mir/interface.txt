@@ -69,6 +69,105 @@ public_type moq_session::edge::Reader {
     implements "PartialEq"
     implements "Eq"
 }
+public_type moq_session::edge::Token {
+    doc One of our tokens, until it is withdrawn.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "0" "u64" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_session::edge::Rights {
+    doc What a peer may do with the paths of this side. It starts with nothing.
+    derive "Clone"
+    derive "Drop"
+    field "0" "Held" private
+    send
+    sync
+    implements "Clone"
+    drop "moq_session::edge::Rights::impl-Drop::drop"
+}
+public_fn "moq_session::edge::impl-Rights::none" {
+    on "Rights" "moq_session::edge::Rights"
+    result "Rights" "moq_session::edge::Rights"
+}
+public_fn "moq_session::edge::impl-Rights::all" {
+    doc Everything.
+    on "Rights" "moq_session::edge::Rights"
+    result "Rights" "moq_session::edge::Rights"
+}
+public_fn "moq_session::edge::impl-Rights::subscribe" {
+    doc The peer may also subscribe to this path and all beneath it. False if it isn't one.
+    on "Rights" "moq_session::edge::Rights"
+    receiver "&mut self" "moq_session::edge::Rights"
+    parameter prefix "&str"
+    result "bool"
+}
+public_fn "moq_session::edge::impl-Rights::publish" {
+    doc It may also publish to these.
+    on "Rights" "moq_session::edge::Rights"
+    receiver "&mut self" "moq_session::edge::Rights"
+    parameter prefix "&str"
+    result "bool"
+}
+public_type moq_session::edge::Probing {
+    doc What this side does when the peer wants to know the bandwidth of the path to it.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "None" unit
+    doc Nothing.
+    variant "Report" unit
+    doc It says what it estimates.
+    variant "Increase" unit
+    doc It also sends more than it has, up to the bitrate that the peer wants to know of.
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_session::edge::Config {
+    doc Which side a session is, and what it does for its peer.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "limits" "Limits" public
+    field "is_client" "bool" public
+    doc This side opened the connection.
+    field "takes_tokens" "bool" public
+    doc The application decides on the peer's tokens. Otherwise none is taken.
+    field "probing" "Probing" public
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_session::edge::Estimate {
+    doc What the peer says of the path to this side, where `None` is unknown.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "bitrate" "Option<u64>" public
+    doc In bits per second.
+    field "rtt" "Option<u64>" public
+    doc In milliseconds.
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
 public_type moq_session::edge::Event {
     doc What the driver does next.
     derive "Clone"
@@ -108,6 +207,28 @@ public_type moq_session::edge::Event {
     doc The peer refused or broke it, with this code.
     field "0" "Stream" private
     field "1" "u32" private
+    variant "Setup" tuple
+    doc The peer's SETUP came, so its path and its credential are known.
+    field "0" "Stream" private
+    variant "Token" tuple
+    doc It presents a token, which `token` gives, for `grant` or `refuse`.
+    field "0" "Stream" private
+    variant "Granted" tuple
+    doc It granted one of our tokens something, or something else.
+    field "0" "Token" private
+    variant "Denied" tuple
+    doc It grants a token nothing any more, with this code.
+    field "0" "Token" private
+    field "1" "u32" private
+    variant "Goaway" tuple
+    doc It said GOAWAY, and `goaway_uri` says where to go.
+    field "0" "Stream" private
+    variant "Estimate" tuple
+    doc It estimates otherwise; see `estimate`.
+    field "0" "Stream" private
+    variant "Target" tuple
+    doc It wants another bitrate; see `target`.
+    field "0" "Stream" private
     variant "Close" tuple
     doc Close the connection with this code. All of its subscriptions are over.
     field "0" "u32" private
@@ -216,6 +337,20 @@ public_fn "moq_session::edge::impl-Endpoint::with_limits" {
     parameter slab "u32"
     parameter slabs "u32"
     parameter limits "Limits" "moq_session::edge::Limits"
+    result "Endpoint" "moq_session::edge::Endpoint"
+}
+public_fn "moq_session::edge::impl-Endpoint::with_config" {
+    doc One whose peer has these rights by the connection itself, until `permit` changes them. Those of `new` have all.
+    doc
+    doc A client's SETUP has the path and the credential, if its transport has no place for them.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    parameter capacity "u64"
+    parameter slab "u32"
+    parameter slabs "u32"
+    parameter config "Config" "moq_session::edge::Config"
+    parameter rights "Rights" "moq_session::edge::Rights"
+    parameter path "Option<&str>"
+    parameter token "Option<&[u8]>"
     result "Endpoint" "moq_session::edge::Endpoint"
 }
 public_fn "moq_session::edge::impl-Endpoint::accept" {
@@ -344,6 +479,140 @@ public_fn "moq_session::edge::impl-Endpoint::unsubscribe" {
     receiver "&mut self" "moq_session::edge::Endpoint"
     parameter stream "Stream" "moq_session::edge::Stream"
 }
+public_fn "moq_session::edge::impl-Endpoint::permit" {
+    doc The connection itself gives the peer these rights, in place of those that it gave before.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter rights "Rights" "moq_session::edge::Rights"
+    parameter end "Option<u64>"
+}
+public_fn "moq_session::edge::impl-Endpoint::peer_path" {
+    doc The path that the peer's SETUP asked for.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&self" "moq_session::edge::Endpoint"
+    result "Option<&str>"
+}
+public_fn "moq_session::edge::impl-Endpoint::peer_token" {
+    doc The credential that it had.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&self" "moq_session::edge::Endpoint"
+    result "Option<&[u8]>"
+}
+public_fn "moq_session::edge::impl-Endpoint::token" {
+    doc The token that the peer presents on this stream, unless it was refused or withdrawn.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&self" "moq_session::edge::Endpoint"
+    parameter stream "Stream" "moq_session::edge::Stream"
+    result "Option<&[u8]>"
+}
+public_fn "moq_session::edge::impl-Endpoint::grant" {
+    doc Gives it these rights, in place of those that it had. False if it is over.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter stream "Stream" "moq_session::edge::Stream"
+    parameter rights "Rights" "moq_session::edge::Rights"
+    parameter end "Option<u64>"
+    result "bool"
+}
+public_fn "moq_session::edge::impl-Endpoint::refuse" {
+    doc Takes them away, or gives it none. With a code of the session, and a reason of at most 1000 bytes. False if it is over.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter stream "Stream" "moq_session::edge::Stream"
+    parameter code "u32"
+    parameter reason "&str"
+    result "bool"
+}
+public_fn "moq_session::edge::impl-Endpoint::present" {
+    doc Presents a token until `withdraw`, or asks what the connection itself may do if it is empty. `None` if there are too
+    doc many, or it is too long, or the session is going away.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter token "&[u8]"
+    result "Option<Token>" "moq_session::edge::Token"
+}
+public_fn "moq_session::edge::impl-Endpoint::withdraw" {
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter token "Token" "moq_session::edge::Token"
+}
+public_fn "moq_session::edge::impl-Endpoint::may_subscribe" {
+    doc Whether the peer lets us subscribe to this path.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&self" "moq_session::edge::Endpoint"
+    parameter path "&str"
+    result "bool"
+}
+public_fn "moq_session::edge::impl-Endpoint::may_publish" {
+    doc Whether it lets us publish to it.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&self" "moq_session::edge::Endpoint"
+    parameter path "&str"
+    result "bool"
+}
+public_fn "moq_session::edge::impl-Endpoint::reason" {
+    doc Why it denied a token.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&self" "moq_session::edge::Endpoint"
+    parameter token "Token" "moq_session::edge::Token"
+    result "Option<&str>"
+}
+public_fn "moq_session::edge::impl-Endpoint::set_estimate" {
+    doc What the transport estimates of the path to the peer.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter estimate "Estimate" "moq_session::edge::Estimate"
+}
+public_fn "moq_session::edge::impl-Endpoint::target" {
+    doc The bitrate that the peer wants to know whether the path to it holds.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&self" "moq_session::edge::Endpoint"
+    result "Option<u64>"
+}
+public_fn "moq_session::edge::impl-Endpoint::want_estimate" {
+    doc Asks the peer for its estimate, or doesn't any more.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter wants "bool"
+}
+public_fn "moq_session::edge::impl-Endpoint::set_target" {
+    doc The bitrate that the peer should try, if it does that.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter bitrate "Option<u64>"
+}
+public_fn "moq_session::edge::impl-Endpoint::estimate" {
+    doc What the peer estimates.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&self" "moq_session::edge::Endpoint"
+    result "Estimate" "moq_session::edge::Estimate"
+}
+public_fn "moq_session::edge::impl-Endpoint::goaway" {
+    doc Asks the peer to go to `uri`, or to connect again if that is empty, and closes the connection after so many
+    doc milliseconds at the latest. False if that can't be said.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter uri "&str"
+    parameter millis "Option<u64>"
+    result "bool"
+}
+public_fn "moq_session::edge::impl-Endpoint::goaway_uri" {
+    doc Where the peer asked us to go.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&self" "moq_session::edge::Endpoint"
+    result "Option<&str>"
+}
+public_fn "moq_session::edge::impl-Endpoint::finish_session" {
+    doc Closes the connection once the peer has all that it asked for, or after a second.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+}
+public_fn "moq_session::edge::impl-Endpoint::abort_session" {
+    doc Closes it now, with a code of the session.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter code "u32"
+}
 public_fn "moq_session::edge::impl-Endpoint::open_track" {
     on "Endpoint" "moq_session::edge::Endpoint"
     receiver "&mut self" "moq_session::edge::Endpoint"
@@ -419,6 +688,12 @@ public_fn "moq_session::edge::impl-Endpoint::pop_woken" {
     receiver "&mut self" "moq_session::edge::Endpoint"
     result "Option<u32>"
 }
+public_fn moq_session::life::life_cases {
+    doc The first end serves a track, and the second wants it with whatever tokens the script says. In the end one of them leaves,
+    doc and the connection is closed for that reason and in time. Less than [`WRONG`] says which of these isn't so.
+    parameter bytes "&[u8]"
+    result "u64"
+}
 public_type moq_session::session::Action {
     doc What the driver does.
     derive "Clone"
@@ -452,6 +727,13 @@ public_type moq_session::session::Action {
     doc A subscription is over.
     field "0" "Id" private
     field "1" "Outcome" private
+    variant "Heard" tuple
+    doc Something else came on a stream.
+    field "0" "Id" private
+    field "1" "Notice" private
+    variant "Verdict" tuple
+    doc The peer said something else of one of our tokens, by its number.
+    field "0" "u64" private
     variant "Close" tuple
     doc Close the connection.
     field "0" "u32" private
@@ -480,6 +762,25 @@ public_type moq_session::session::Next {
     implements "PartialEq"
     implements "Eq"
 }
+public_type moq_session::session::Options {
+    doc What a session is, and what its peer may do.
+    field "streams" "u32" public
+    doc About how many streams there are at most, and how many groups of one subscription of the peer's.
+    field "groups" "usize" public
+    field "is_client" "bool" public
+    doc We opened the connection.
+    field "rights" "Rights" public
+    doc What the peer may do by the connection itself, without another token.
+    field "takes_tokens" "bool" public
+    doc The application decides on the peer's tokens. Otherwise none is taken.
+    field "probe" "ProbeLevel" public
+    doc How far this side goes when the peer asks for a bitrate.
+    field "path" "Option<String>" public
+    doc The path and the credential of a client whose transport has no place for them.
+    field "token" "Option<Vec<u8>>" public
+    send
+    sync
+}
 public_type moq_session::session::Session {
     field "tag" "u32" private
     doc What its wakers start with.
@@ -498,24 +799,41 @@ public_type moq_session::session::Session {
     doc Our subscriptions by their Subscribe IDs.
     field "subscribe" "u64" private
     field "heard_setup" "bool" private
-    field "timers" "Timers" private
+    field "timers" "Timers" private invariant
     doc The time, and when a stream goes on by itself. Groups whose time is up aren't among these, as the engine has it.
+    field "access" "Access" private invariant
+    doc What the peer may do, and which tokens it lets us present.
+    field "takes_tokens" "bool" private
+    field "credentials" "Credentials" private
+    field "leave" "Leave" private invariant
+    field "is_leaving" "bool" private
+    doc The session ends as soon as nothing is owed.
+    field "probe" "ProbeLevel" private
+    doc What each side said of probes, the peer's once its SETUP came.
+    field "peer" "Option<Setup>" private
+    field "estimate" "Probe" private
+    doc What we estimate, for the peer.
+    field "wants_estimate" "bool" private
+    doc The application wants the peer's estimate, up to this bitrate.
+    field "target" "Option<u64>" private
+    field "ask" "Option<Id>" private
+    doc Our Probe Stream, and whether the peer ended one, after which there is no other.
+    field "has_no_estimate" "bool" private
     field "closing" "Option<SessionError>" private
     field "is_closed" "bool" private
     ghost "bounded"
     ghost "few"
+    ghost "agreed"
     send
     sync
 }
 public_fn "moq_session::session::impl-Session::new" {
-    doc Starts a session, whose first action opens its Setup Stream. Its wakers are `tag * 2^32` and a slot. It has about
-    doc `streams` streams at most, and `groups` of them for one subscription of the peer's.
+    doc Starts a session, whose first action opens its Setup Stream. Its wakers are `tag * 2^32` and a slot.
     on "Session" "moq_session::session::Session"
     parameter engine "&mut Engine" "moq_track::engine::Engine"
     parameter now "Instant" "kio::clock::Instant"
     parameter tag "u32"
-    parameter streams "u32"
-    parameter groups "usize"
+    parameter options "Options" "moq_session::session::Options"
     result "Session" "moq_session::session::Session"
 }
 public_fn "moq_session::session::impl-Session::held" {
@@ -526,10 +844,13 @@ public_fn "moq_session::session::impl-Session::held" {
     clause "ensures"
 }
 public_fn "moq_session::session::impl-Session::due" {
-    doc When a stream goes on by itself. It is later than the last `advance`.
+    doc When something of the session is due, but for the groups. It is later than the last `advance`.
+    doc
+    doc It is no later than the end of the session, if that is set.
     on "Session" "moq_session::session::Session"
     receiver "&self" "moq_session::session::Session"
     result "Option<Instant>" "kio::clock::Instant"
+    clause "ensures"
     clause "ensures"
 }
 public_fn "moq_session::session::impl-Session::due_group" {
@@ -551,8 +872,9 @@ public_fn "moq_session::session::impl-Session::advance" {
     doc It is `now`, for the engine too. Goes on with the streams that waited for that, and the groups whose time is up.
     on "Session" "moq_session::session::Session"
     receiver "&mut self" "moq_session::session::Session"
-    parameter engine "&Engine" "moq_track::engine::Engine"
+    parameter engine "&mut Engine" "moq_track::engine::Engine"
     parameter now "Instant" "kio::clock::Instant"
+    clause "ensures"
 }
 public_fn "moq_session::session::impl-Session::is_quiet" {
     doc Whether every stream ended and the driver heard of it.
@@ -646,6 +968,30 @@ public_type kio::clock::Instant {
 }
 crate paths
 crate kixel_net
+public_type kixel_net::prefix::Prefixes {
+    doc A grant: a set of prefixes, reduced so no member lies beneath another.
+    doc
+    doc The members are ordered segment by segment, so two sets covering the same paths compare equal. The empty set grants
+    doc nothing; [`all`](Prefixes::all) grants everything.
+    doc
+    doc Collecting sorts once and sweeps, and a query binary-searches each prefix above the path it asks about, of which there
+    doc are at most [`MAX_PARTS`] + 1. So a peer's grant costs O(n log n) to read, whatever its shape.
+    derive "Debug"
+    derive "Default"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "members" "Vec<Prefix>" private invariant
+    ghost "reduced"
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kixel_net::prefix::Prefixes::impl-Drop::drop"
+}
 crate moq_coding
 public_type moq_coding::Order {
     doc In which order groups are delivered.
@@ -772,6 +1118,36 @@ public_type moq_lite::ranges::Range {
     implements "Eq"
     drop "moq_lite::ranges::Range::impl-Drop::drop"
 }
+public_type moq_lite::setup::ProbeLevel {
+    doc The probe capability an endpoint advertises in SETUP.
+    doc
+    doc Monotonic: a higher level implies every lower one. An unknown (future) value decodes as the highest level we understand, so
+    doc a peer that gains a new level is treated as at least [`Increase`](ProbeLevel::Increase).
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Default"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    derive "PartialOrd"
+    derive "Ord"
+    enum
+    variant "None" unit
+    doc No probing. Equivalent to omitting the parameter.
+    variant "Report" unit
+    doc The publisher can measure and periodically report at least one of the PROBE metrics: its estimated bitrate, its
+    doc round-trip time, or both. Either may be unknown in any given report, since the two are independent on the wire.
+    variant "Increase" unit
+    doc The publisher can additionally pad the connection (or send redundant data).
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_lite::setup::ProbeLevel::impl-Drop::drop"
+}
 crate rangemap
 crate slab
 crate track_parts
@@ -832,4 +1208,21 @@ public_type session_tracks::subscribe::Outcome {
     implements "Clone"
     implements "PartialEq"
     implements "Eq"
+}
+crate session_control
+public_type session_control::access::Rights {
+    doc Paths of this side that the peer may publish to, and those that it may subscribe to.
+    derive "Clone"
+    derive "Default"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "publish" "Prefixes" public
+    field "subscribe" "Prefixes" public
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+    drop "session_control::access::Rights::impl-Drop::drop"
 }

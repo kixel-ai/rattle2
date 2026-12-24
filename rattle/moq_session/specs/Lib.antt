@@ -1,7 +1,46 @@
 pub from Rattle.core.specs.Unsafe.Slot use IsFull
-from RattleGenerated.Prelude use length, ◌≡◌, ◌≤◌
-from Rattle.moq_session.types use session-OFFERS_MAX, session-STREAMS_MAX, session-Session
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌
+from Rattle.kio.types use clock-Instant
+from Rattle.moq_session.types use GroupOut, Publication, session-OFFERS_MAX, session-STREAMS_MAX, session-Session, stream-Role
+from Rattle.session_control.types use Until, access-Access, access-Permit, leave-Course, leave-Leave
+from Rattle.session_parts.types use timers-Timers
+from RattleGenerated.Prelude use None, Option, Some, length, ◌≡◌, ◌⊎◌
+from std.Path use ap
+
+-- All of a session has the same time.
+abbrev pub Agreed : timers-Timers → access-Access → leave-Leave → Type 0
+Agreed timers access leave = (access.now.nanos ≡ timers.now.nanos) × (leave.now.nanos ≡ timers.now.nanos)
 
 -- What a session is between any two steps.
 abbrev pub Whole : session-Session → Type 0
 Whole it = (it.streams.max ≡ session-STREAMS_MAX) × (length it.offers ≤ session-OFFERS_MAX)
+    × Agreed it.timers it.access it.leave
+
+-- ---- What the peer may have
+
+-- It sends what is of a track.
+abbrev pub SendsTrack : stream-Role → Type 0
+SendsTrack (GroupOut _) = Unit {0}
+SendsTrack (Publication _) = Unit {0}
+SendsTrack _ = ⊥
+
+-- The peer may have what the stream sends, as nothing changed since that was allowed.
+abbrev pub Permitted : access-Access → Option access-Permit → Type 0
+Permitted _ None = ⊥
+Permitted access (Some permit) = permit.epoch ≡ access.epoch
+
+-- ---- When something is due
+
+-- The session leaves, and this is its deadline.
+abbrev pub EndsAt : leave-Course → clock-Instant → Type 0
+EndsAt (Until at _) end = at ≡ end
+EndsAt _ _ = ⊥
+
+abbrev pub IsBy : clock-Instant → Option clock-Instant → Type 0
+IsBy _ None = ⊥
+IsBy end (Some at) = at.nanos ≤ end.nanos
+
+abbrev pub IsEarlier : (one other result : Option clock-Instant) → Type 0
+IsEarlier one other result =
+    ((end : clock-Instant) → one ≡ Some end → IsBy end result) × ((end : clock-Instant) → other ≡ Some end → IsBy end result)
+    × ((at : clock-Instant) → result ≡ Some at → (one ≡ Some at) ⊎ (other ≡ Some at))

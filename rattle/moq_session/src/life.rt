@@ -1,0 +1,322 @@
+//! Two endpoints whose rights, estimates and time change while a track goes from one to the other, for Rattle's interpreter
+//! and the translation. What the peer may have is kept here a second time, to check each byte that is sent.
+
+use crate::cases::{Pair, Script, fold, write};
+use crate::edge::{Config, Endpoint, Estimate, Event, Limits, Probing, Rights, Start, Stream, Token};
+
+/// What is less than this isn't a hash, but says what went wrong.
+pub const WRONG: u64 = 100;
+
+/// The tokens on which the first end decided, and until when each grants the track.
+#[derive(Drop)]
+struct Ledger {
+    grants: Vec<(Stream, u64)>,
+    /// What the connection itself gives.
+    connection: u64,
+}
+
+impl Ledger {
+    fn allows(&self, now: u64) -> bool {
+        if self.connection > now {
+            return true;
+        }
+        'grants: for (_, until) in self.grants.iter() {
+            if *until > now {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn set(&mut self, stream: Stream, until: u64) {
+        self.clear(stream);
+        self.grants.push((stream, until));
+    }
+
+    fn clear(&mut self, stream: Stream) {
+        let mut rest = Vec::new();
+        'grants: while let Some((it, until)) = self.grants.pop() {
+            if it != stream {
+                rest.push((it, until));
+            }
+        }
+        self.grants = rest;
+    }
+}
+
+fn config(is_client: bool, streams: u32) -> Config {
+    Config { limits: Limits { streams, groups: 2 }, is_client, takes_tokens: !is_client, probing: Probing::Increase }
+}
+
+/// The rights to the track, or to something that is spelled much like it.
+fn rights(is_right: bool) -> Rights {
+    let mut rights = Rights::none();
+    rights.subscribe(if is_right { "a" } else { "a/bc" });
+    rights
+}
+
+/// The first end decides on the tokens that came, as their first byte says.
+fn decide(pair: &mut Pair, ledger: &mut Ledger, streams: &mut Vec<Stream>, now: u64) {
+    let mut left: u32 = 1000;
+    'heard: while left > 0 {
+        left -= 1;
+        let Some((end, event)) = pair.heard.pop() else { return };
+        let Event::Token(stream) = event else { continue };
+        let Some(it) = pair.end(end) else { return };
+        let first = match it.token(stream) {
+            Some(token) => token.first().copied().unwrap_or(0),
+            // The peer withdrew it already.
+            None => continue,
+        };
+        streams.push(stream);
+        match first % 4 {
+            // Later, or never.
+            0 => {}
+            1 => {
+                let end = now.saturating_add(700);
+                it.grant(stream, rights(true), Some(end));
+                ledger.set(stream, end);
+            }
+            2 => {
+                it.grant(stream, rights(false), None);
+            }
+            // The peer asks again after a while.
+            _ => {
+                it.refuse(stream, if first % 8 == 3 { 1 } else { 2 }, "no");
+            }
+        }
+    }
+}
+
+/// Moves both ends to `now`. Neither has anything due before that once it did all.
+fn advance(pair: &mut Pair, now: u64) {
+    if let Some(it) = pair.end(0) {
+        it.advance(now);
+    }
+    if let Some(it) = pair.end(1) {
+        it.advance(now);
+    }
+}
+
+fn is_due(pair: &mut Pair, now: u64) -> bool {
+    let first = match pair.end(0) {
+        Some(it) => it.due() <= now,
+        None => true,
+    };
+    let second = match pair.end(1) {
+        Some(it) => it.due() <= now,
+        None => true,
+    };
+    first || second
+}
+
+/// The first end serves a track, and the second wants it with whatever tokens the script says. In the end one of them leaves,
+/// and the connection is closed for that reason and in time. Less than [`WRONG`] says which of these isn't so.
+pub fn life_cases(bytes: &[u8]) -> u64 {
+    let mut script = Script { rest: bytes };
+    let setup = script.byte();
+    let streams = if setup % 2 == 0 { 256 } else { 16 };
+    let mut ends = Vec::new();
+    let is_open = setup / 2 % 4 == 0;
+    let first = if is_open { rights(true) } else { Rights::none() };
+    ends.push(Endpoint::with_config(1 << 20, 64, 400, config(false, streams), first, None, None));
+    ends.push(Endpoint::with_config(1 << 20, 64, 400, config(true, streams), Rights::all(), Some("/x"), Some(&[7])));
+    let mut pair = Pair::new(ends);
+    let mut ledger = Ledger { grants: Vec::new(), connection: if is_open { u64::MAX } else { 0 } };
+    let mut presented: Vec<Stream> = Vec::new();
+    let mut tokens: Vec<Token> = Vec::new();
+    let Some(publisher) = pair.end(0) else { return 1 };
+    let Some(source) = publisher.open_track() else { return 2 };
+    publisher.publish("a/b", "v", source);
+    let mut key: u64 = 0;
+    let mut now: u64 = 0;
+    let mut subscriptions: Vec<Stream> = Vec::new();
+    if let Some(it) = pair.end(1) {
+        if let Some(token) = it.present(&[]) {
+            tokens.push(token);
+        }
+    }
+    // Two bytes for each step.
+    let mut left = bytes.len() / 2;
+    'steps: while left > 0 {
+        left -= 1;
+        let op = script.byte();
+        let more = script.byte();
+        match op % 18 {
+            0 | 16 | 17 => {
+                if let Some(it) = pair.end(0) {
+                    if let Some(group) = it.begin(source, key) {
+                        write(it, group, key, 0, more as u64 % 90, true);
+                        it.finish(group);
+                    }
+                    key = key.saturating_add(1);
+                }
+            }
+            1 => {
+                if let Some(it) = pair.end(1) {
+                    if let Some(sink) = it.open_track() {
+                        match it.subscribe("a/b", "v", Start::Oldest, None, 0, sink) {
+                            Some(stream) => subscriptions.push(stream),
+                            None => it.close_track(sink),
+                        }
+                    }
+                }
+            }
+            2 | 3 => {
+                if let Some(it) = pair.end(1) {
+                    if let Some(token) = it.present(&[more as u8, 1]) {
+                        tokens.push(token);
+                    }
+                }
+            }
+            4 => {
+                if let Some(token) = tokens.pop() {
+                    if let Some(it) = pair.end(1) {
+                        it.withdraw(token);
+                    }
+                }
+            }
+            5 | 6 => {
+                // The first end changes its mind.
+                let count = presented.len().max(1);
+                if let (Some(stream), Some(it)) = (presented.get(more % count).copied(), pair.end(0)) {
+                    let end = now.saturating_add(op as u64 * 9);
+                    match more / 32 % 3 {
+                        0 => {
+                            if it.grant(stream, rights(true), Some(end)) {
+                                ledger.set(stream, end);
+                            }
+                        }
+                        1 => {
+                            if it.grant(stream, rights(false), Some(end)) {
+                                ledger.clear(stream);
+                            }
+                        }
+                        _ => {
+                            it.refuse(stream, 2, "not any more");
+                            ledger.clear(stream);
+                        }
+                    }
+                }
+            }
+            7 => {
+                let end = now.saturating_add(more as u64 * 8);
+                let is_right = op / 16 % 2 == 0;
+                if let Some(it) = pair.end(0) {
+                    it.permit(rights(is_right), Some(end));
+                }
+                ledger.connection = if is_right { end } else { 0 };
+            }
+            8 | 9 => {
+                // Often to the very next thing that is due, or right before it.
+                let due = match pair.end(more % 2) {
+                    Some(it) => it.due(),
+                    None => return 3,
+                };
+                let to = if more % 8 < 6 && due < now.saturating_add(40_000) {
+                    if more % 8 < 3 { due } else { due.saturating_sub(1) }
+                } else {
+                    now.saturating_add(more as u64 * 3)
+                };
+                now = to.max(now);
+                advance(&mut pair, now);
+            }
+            10 => {
+                if let Some(it) = pair.end(op / 16 % 2) {
+                    it.set_estimate(Estimate { bitrate: Some(more as u64 * 1000), rtt: Some(op as u64) });
+                    it.set_target(if more % 3 == 0 { None } else { Some(more as u64) });
+                }
+            }
+            11 => {
+                if let Some(it) = pair.end(op / 16 % 2) {
+                    it.want_estimate(more % 4 != 0);
+                }
+            }
+            12 => {
+                pair.drive(more % 2);
+            }
+            _ => {
+                let lanes = pair.lanes.len().max(1);
+                pair.deliver(more % lanes, op / 16 * 4 + 1);
+            }
+        }
+        pair.is_barred = !ledger.allows(now);
+        if op / 18 % 3 == 0 {
+            pair.settle(64);
+        }
+        decide(&mut pair, &mut ledger, &mut presented, now);
+        // A token that was withdrawn or refused has nothing, whatever the ledger says, so the ledger only errs on the safe side.
+        pair.is_barred = !ledger.allows(now);
+        if pair.is_wrong || pair.closed.is_some() {
+            return 4;
+        }
+    }
+    pair.settle(16);
+    decide(&mut pair, &mut ledger, &mut presented, now);
+    pair.is_barred = !ledger.allows(now);
+    pair.settle(16);
+    if pair.is_wrong || is_due(&mut pair, now) {
+        return 5;
+    }
+    // Who may not have the track heard that, and has no subscription left.
+    let how = script.byte();
+    let allows = ledger.allows(now);
+    let may = match pair.end(1) {
+        Some(it) => it.may_subscribe("a/b"),
+        None => return 13,
+    };
+    if !allows && (may || pair.ended != subscriptions.len()) {
+        return 14;
+    }
+    // Who may have it gets all of it, and then its subscriptions end too.
+    if how / 4 % 2 == 0 {
+        if let Some(it) = pair.end(0) {
+            it.finish_track(source);
+        }
+        pair.settle(16);
+        if pair.is_wrong || pair.ended != subscriptions.len() {
+            return 15;
+        }
+    }
+    let hash = pair.hash;
+    end(&mut pair, how, now, hash)
+}
+
+/// One end leaves.
+fn end(pair: &mut Pair, how: usize, now: u64, hash: u64) -> u64 {
+    let who = how % 2;
+    let Some(it) = pair.end(who) else { return 6 };
+    let is_drain = how / 2 % 2 == 0;
+    let limit = if is_drain { 500 } else { 1000 };
+    if is_drain {
+        if !it.goaway(if who == 0 { "x" } else { "" }, Some(limit)) || it.goaway("", None) {
+            return 7;
+        }
+    } else {
+        it.finish_session();
+    }
+    pair.settle(16);
+    let closed = pair.closed;
+    if is_drain {
+        // It stays until the deadline, and not longer.
+        if closed.is_some() {
+            return 8;
+        }
+        let Some(other) = pair.end(1 - who.min(1)) else { return 9 };
+        if other.goaway_uri() != Some(if who == 0 { "x" } else { "" }) || other.present(&[1]).is_some() {
+            return 10;
+        }
+        advance(pair, now.saturating_add(limit - 1));
+        pair.settle(16);
+        if pair.closed.is_some() {
+            return 11;
+        }
+    }
+    advance(pair, now.saturating_add(limit));
+    pair.settle(16);
+    let code = if is_drain { 0x10 } else { 0 };
+    if pair.is_wrong || pair.closed != Some((who, code)) {
+        return 12;
+    }
+    fold(hash, code as u64).max(WRONG)
+}

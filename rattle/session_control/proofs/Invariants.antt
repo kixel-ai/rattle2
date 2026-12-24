@@ -1,0 +1,57 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.paths.specs use names
+from Rattle.session_control.crate.given use
+    access-impl-Access-advance-given, access-impl-Access-allows-given, access-impl-Access-due-given,
+    access-impl-Access-of-given, access-impl-Access-take-given, access-impl-Access-takes-given,
+    present-impl-Credentials-allows-given, present-impl-Credentials-is_undecided-given, present-impl-Credentials-place-given,
+    present-impl-Credentials-pop_news-given
+from Rattle.session_control.types use present-TOKENS_MAX
+from Rattle.session_control.specs use After, AllLive, NoneEnds, Reaches, gives
+from RattleGenerated.Prelude use length, true, ◌-◌, ◌≡◌, ◌≤◌
+
+-- What the rest allows, they all do.
+abbrev pub access-impl-Access-allows {𝓁} : access-impl-Access-allows-given {𝓁, _}
+access-impl-Access-allows = record {
+  held = λ now. gives now.held-iterator (names now.path.now) ≡ true → gives now.self.now.held (names now.path.now) ≡ true;
+}
+
+abbrev pub access-impl-Access-takes {𝓁} : access-impl-Access-takes-given {𝓁, _}
+access-impl-Access-takes = record { held = λ _. 0 ≤ 0; }
+
+abbrev pub access-impl-Access-of {𝓁} : access-impl-Access-of-given {𝓁, _}
+access-impl-Access-of = record { held = λ _. 0 ≤ 0; }
+
+abbrev pub access-impl-Access-take {𝓁} : access-impl-Access-take-given {𝓁, _}
+access-impl-Access-take = record {
+  held = λ now. AllLive now.args.self.old.now.nanos now.self.old.held × AllLive now.args.self.old.now.nanos now.held-iterator;
+}
+
+abbrev pub access-impl-Access-due {𝓁} : access-impl-Access-due-given {𝓁, _}
+access-impl-Access-due = record {
+  held = λ now. AllLive now.self.now.now.nanos now.held-iterator × After now.self.now.now.nanos now.due
+      × ((least : ℕ) → Reaches least now.due → NoneEnds least now.held-iterator → NoneEnds least now.self.now.held);
+}
+
+abbrev pub access-impl-Access-advance {𝓁} : access-impl-Access-advance-given {𝓁, _}
+access-impl-Access-advance = record { held = λ now. AllLive now.args.now.nanos now.self.old.held; }
+
+abbrev pub present-impl-Credentials-place {𝓁} : present-impl-Credentials-place-given {𝓁, _}
+present-impl-Credentials-place = record {
+  list = λ now. now.at ≤ length now.self.now.list;
+  list-measure = λ now. length now.self.list - now.at;
+}
+
+abbrev pub present-impl-Credentials-allows {𝓁} : present-impl-Credentials-allows-given {𝓁, _}
+present-impl-Credentials-allows = record { list = λ _. 0 ≤ 0; }
+
+abbrev pub present-impl-Credentials-is_undecided {𝓁} : present-impl-Credentials-is_undecided-given {𝓁, _}
+present-impl-Credentials-is_undecided = record { list = λ _. 0 ≤ 0; }
+
+abbrev pub present-impl-Credentials-pop_news {𝓁} : present-impl-Credentials-pop_news-given {𝓁, _}
+present-impl-Credentials-pop_news = record {
+  list = λ now. length now.self.old.list ≤ present-TOKENS_MAX;
+  list-measure = λ now. length now.self.list - now.at;
+}

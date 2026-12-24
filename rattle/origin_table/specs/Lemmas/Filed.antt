@@ -74,7 +74,7 @@ mod _ {K V : Type 0} (query : K → Ordering) where
 pub path-total : IsTotalOrder path_cmp
 path-total = then_total (total_on (λ (it : Path). it.text) text_total) all_tied
 
-same-text : (x y : List ℕ) → text_cmp x y ≡ Equal → x ≡ y
+pub same-text : (x y : List ℕ) → text_cmp x y ≡ Equal → x ≡ y
 same-text [] [] _ = refl
 same-text [] (_ ∷ _) is = absurd (grind only is)
 same-text (_ ∷ _) [] is = absurd (grind only is)

@@ -1,2 +1,28 @@
+-- What each loop keeps true.
+
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Traits.Iterator.Counted use IsExact
+from Rattle.kixel_route.specs.Prefix use nows, scan_below
+from Rattle.origin_fronts.crate.given use fronts-impl-Fronts-changed-given, fronts-look-given
+from Rattle.origin_fronts.specs.Fronts use all_ids, gone_of, or_empty, under_ids
+from Rattle.origin_table.specs.Table use path_cmp
+from Rattle.std.specs.Collections.BTree use keys, lookup
+from RattleGenerated.Prelude use ◌++◌, ◌≡◌
+
+abbrev pub fronts-look {𝓁} : fronts-look-given {𝓁, _}
+fronts-look = record {
+  excluded = λ now.
+    IsExact now.excluded-iterator
+    × (now.gone ++ gone_of now.args.table.now now.args.entry.old.key.path.text now.excluded-iterator.left
+      ≡ gone_of now.args.table.now now.args.entry.old.key.path.text (keys now.args.excluded.now));
+  others-then-not-is_minted = λ _. Unit {0};
+}
+
+abbrev pub fronts-impl-Fronts-changed {𝓁} : fronts-impl-Fronts-changed-given {𝓁, _}
+fronts-impl-Fronts-changed = record {
+  at = λ now. IsExact now.at-iterator × (now.found ++ now.at-iterator.left ≡ keys (or_empty (lookup (path_cmp now.args.prefix.now) now.args.self.now.paths)));
+  below-2 = λ now. now.found ++ all_ids (nows now.below-iterator) ≡ under_ids now.args.self.now.paths now.args.prefix.now;
+  ids = λ now. IsExact now.ids-iterator × (now.found ++ (now.ids-iterator.left ++ all_ids (nows now.below-iterator)) ≡ under_ids now.args.self.now.paths now.args.prefix.now);
+}

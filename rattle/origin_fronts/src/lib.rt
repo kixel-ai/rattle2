@@ -8,3 +8,4 @@
 
 pub mod drive;
 pub mod fronts;
+pub mod index;

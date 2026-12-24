@@ -8,6 +8,8 @@ use kixel_route::prefix::below;
 use origin_route::route::{Horizon, Link, Route, Server};
 use origin_table::table::Table;
 
+use crate::index::{enlist, unlist};
+
 /// What the caller chooses.
 #[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
 pub struct Bounds {
@@ -66,7 +68,7 @@ pub enum Seat {
     New(u64),
     /// One that others have already.
     Shared(u64),
-    None(Miss),
+    Nobody(Miss),
 }
 
 /// What a route is asked through.
@@ -115,9 +117,14 @@ pub struct Fronts {
     /// By path, for what a change concerns.
     paths: BTreeMap<Path, BTreeSet<u64>>,
     next: u64,
+    ghost few: { length entries ≤ bounds.fronts },
+    ghost indexed: { specs.IsIndexed entries paths },
+    ghost fresh: { specs.IsFresh entries next },
 }
 
-fn candidate(route: &Route) -> Candidate {
+fn candidate(route: &Route) -> Candidate
+    ensures { result ≡ specs.candidate_of route.now }
+{
     let says = &route.says;
     Candidate {
         route: route.id,
@@ -128,13 +135,17 @@ fn candidate(route: &Route) -> Candidate {
     }
 }
 
-fn run(route: &Route) -> Run {
+fn run(route: &Route) -> Run
+    ensures { result ≡ specs.run_of route.now }
+{
     Run { identity: route.says.identity.clone(), epoch: route.says.epoch }
 }
 
 /// How this reader's requests see the routes at a path. Nobody hides from a viewer, so viewers share a front. A relay's session keeps
 /// its own, since the routes may lead through that relay later.
-pub fn horizon(table: &Table, path: &Path, by: &Requester) -> Horizon {
+pub fn horizon(table: &Table, path: &Path, by: &Requester) -> Horizon
+    ensures { result ≡ specs.horizon_of table.now path.now.text by.now }
+{
     let exclude = match by.horizon.exclude {
         Some(peer) if peer != 0 => match by.link {
             Link::Local => if table.hides_from(path, peer) { Some(peer) } else { None },
@@ -147,27 +158,110 @@ pub fn horizon(table: &Table, path: &Path, by: &Requester) -> Horizon {
 }
 
 /// Whether a broadcast that is published here has the path, and is another stream than this one.
-fn publishes(table: &Table, path: &Path, identity: &Identity) -> bool {
+fn publishes(table: &Table, path: &Path, identity: &Identity) -> bool
+    ensures { result ≡ specs.is_published table.now path.now.text identity.now }
+{
     match table.best(path, &Horizon::ALL, &BTreeSet::new()) {
         Some(best) => best.is_local && best.says.identity != *identity,
         None => false,
     }
 }
 
-fn miss(table: &Table, path: &Path, horizon: &Horizon, by: &Requester) -> Miss {
+fn miss(table: &Table, path: &Path, horizon: &Horizon, by: &Requester) -> Miss
+    ensures { specs.IsNowhere result }
+{
     if by.is_peer && table.is_absent(path, horizon, by.identity.as_ref()) { Miss::Absent } else { Miss::Unroutable }
 }
 
 /// The route that a front may be served from: any of its stream, or if it has none yet, the best.
-fn pick<'a>(table: &'a Table, key: &Key, resolved: &Option<Identity>, excluded: &BTreeSet<u64>) -> Option<&'a Route> {
-    let Key { path, horizon, pin } = key;
-    match resolved {
+fn pick<'a>(table: &'a Table, entry: &Entry, excluded: &BTreeSet<u64>) -> Option<&'a Route>
+    ensures { result ≡ specs.pick_for table.now entry.now excluded.now }
+{
+    let Key { path, horizon, pin } = &entry.key;
+    match &entry.resolved {
         Some(identity) => table.best_of(path, horizon, excluded, identity),
         None => match pin {
             Some(identity) => table.best_of(path, horizon, excluded, identity),
             None => table.best(path, horizon, excluded),
         },
     }
+}
+
+/// What the table has for this front. What it says of its run is what it will ask for.
+fn look(table: &Table, entry: &mut Entry, has_standby: bool, excluded: &BTreeSet<u64>) -> Found
+    ensures hears { specs.Hears table.now excluded.now entry.old (Some result) }
+    ensures keeps { entry.new.key ≡ entry.old.key }
+{
+    let path = &entry.key.path;
+    let mut gone = Vec::new();
+    'excluded: for route in excluded {
+        if !table.covers(path, *route) {
+            gone.push(*route);
+        }
+    }
+    let best = pick(table, entry, excluded);
+    // Until it has a source, only what it would ask for now may join it.
+    if entry.resolved.is_none() {
+        if let Some(best) = best {
+            entry.run = Some(run(best));
+        }
+    }
+    let identity = match &entry.resolved {
+        Some(identity) => Some(identity),
+        None => entry.key.pin.as_ref(),
+    };
+    let is_superseded = match identity {
+        // Whatever this front's readers see.
+        Some(identity) => match table.best(path, &Horizon::ALL, &BTreeSet::new()) {
+            Some(winner) => winner.says.identity != *identity,
+            None => false,
+        },
+        None => false,
+    };
+    let mut others = None;
+    if has_standby {
+        if let Some(identity) = &entry.resolved {
+            if !identity.is_minted() {
+                let first = match best {
+                    Some(best) => Some(best.id),
+                    None => None,
+                };
+                let mut found = Vec::new();
+                'others: for route in table.others(path, &entry.key.horizon, excluded, identity, first) {
+                    found.push(candidate(route));
+                }
+                if found != entry.others {
+                    entry.others = found.clone();
+                    others = Some(found);
+                }
+            }
+        }
+    }
+    let best = match best {
+        Some(best) => Some(candidate(best)),
+        None => None,
+    };
+    Found { gone, best, is_superseded, others }
+}
+
+/// It is served from a route that had this run when it was asked, or from none.
+fn turn(entry: &mut Entry, asked: Option<Run>)
+    ensures { entry.new.key ≡ entry.old.key }
+{
+    let Some(Run { identity, epoch }) = asked else {
+        if entry.resolved.is_some() {
+            entry.run = None;
+        }
+        return;
+    };
+    let identity = match &entry.resolved {
+        Some(resolved) => resolved.clone(),
+        None => {
+            entry.resolved = Some(identity.clone());
+            identity
+        }
+    };
+    entry.run = Some(Run { identity, epoch });
 }
 
 impl Fronts {
@@ -202,21 +296,23 @@ impl Fronts {
     }
 
     /// Somebody asks for a path. They get the front that serves just what they want, or a new one if a route does.
-    pub fn request(&mut self, table: &Table, path: &Path, by: &Requester) -> Seat {
+    pub fn request(&mut self, table: &Table, path: &Path, by: &Requester) -> Seat
+        ensures { specs.Answers table.now path.now.text by.now self.old self.new result }
+    {
         let horizon = horizon(table, path, by);
         let nobody = BTreeSet::new();
         let named = by.identity.as_ref();
-        let Some(best) = table.best(path, &horizon, &nobody) else { return Seat::None(miss(table, path, &horizon, by)); };
+        let Some(best) = table.best(path, &horizon, &nobody) else { return Seat::Nobody(miss(table, path, &horizon, by)); };
         let mut pin = None;
         let mut serves = best;
         if let Some(named) = named {
             if *named != best.says.identity {
                 match table.best_of(path, &horizon, &nobody, named) {
                     Some(route) => serves = route,
-                    None => return Seat::None(miss(table, path, &horizon, by)),
+                    None => return Seat::Nobody(miss(table, path, &horizon, by)),
                 }
                 if serves.server == Server::Handler && publishes(table, path, named) {
-                    return Seat::None(Miss::Refused);
+                    return Seat::Nobody(Miss::Refused);
                 }
                 pin = Some(named.clone());
             }
@@ -225,40 +321,37 @@ impl Fronts {
         let key = Key { path: path.clone(), horizon, pin };
         if let Some(id) = self.open.get(&key) {
             let id = *id;
-            if let Some(Entry { run: Some(it), .. }) = self.entries.get(&id) {
-                if *it == run {
+            if let Some(Entry { key: its, run: Some(serves), .. }) = self.entries.get(&id) {
+                // The key is the same, as they are kept by it. But whoever joins must never get a route that its reader may not see.
+                if *its == key && *serves == run {
                     return Seat::Shared(id);
                 }
             }
         }
         if self.entries.len() >= self.bounds.fronts {
-            return Seat::None(Miss::Full);
+            return Seat::Nobody(Miss::Full);
         }
         self.start(key, run)
     }
 
     /// The one before it, if any, stays for those who have it.
-    fn start(&mut self, key: Key, run: Run) -> Seat {
+    fn start(&mut self, key: Key, run: Run) -> Seat
+        requires { length self.old.entries < self.old.bounds.fronts }
+        ensures { specs.Starts self.old self.new key run result }
+    {
         let id = self.next;
-        let Some(next) = id.checked_add(1) else { return Seat::None(Miss::Full); };
+        let Some(next) = id.checked_add(1) else { return Seat::Nobody(Miss::Full); };
         self.next = next;
         self.open.insert(key.clone(), id);
-        match self.paths.get_mut(&key.path) {
-            Some(ids) => {
-                ids.insert(id);
-            }
-            None => {
-                let mut ids = BTreeSet::new();
-                ids.insert(id);
-                self.paths.insert(key.path.clone(), ids);
-            }
-        }
+        enlist(&mut self.paths, &key.path, id);
         self.entries.insert(id, Entry { key, resolved: None, run: Some(run), others: Vec::new() });
         Seat::New(id)
     }
 
     /// The fronts that have to read the table again, since a route at this prefix has changed.
-    pub fn changed(&self, prefix: &Path) -> Vec<u64> {
+    pub fn changed(&self, prefix: &Path) -> Vec<u64>
+        ensures { result ≡ specs.under_ids self.now.paths prefix.now }
+    {
         let mut found = Vec::new();
         if let Some(ids) = self.paths.get(prefix) {
             'at: for id in ids {
@@ -274,58 +367,11 @@ impl Fronts {
     }
 
     /// What the table has for a front whose sources have closed on these routes.
-    pub fn read(&mut self, table: &Table, id: u64, excluded: &BTreeSet<u64>) -> Option<Found> {
+    pub fn read(&mut self, table: &Table, id: u64, excluded: &BTreeSet<u64>) -> Option<Found>
+        ensures { specs.Reads table.now id excluded.now self.old self.new result }
+    {
         let entry = self.entries.get_mut(&id)?;
-        let path = &entry.key.path;
-        let mut gone = Vec::new();
-        'excluded: for route in excluded {
-            if !table.covers(path, *route) {
-                gone.push(*route);
-            }
-        }
-        let best = pick(table, &entry.key, &entry.resolved, excluded);
-        // Until it has a source, only what it would ask for now may join it.
-        if entry.resolved.is_none() {
-            if let Some(best) = best {
-                entry.run = Some(run(best));
-            }
-        }
-        let identity = match &entry.resolved {
-            Some(identity) => Some(identity),
-            None => entry.key.pin.as_ref(),
-        };
-        let is_superseded = match identity {
-            // Whatever this front's readers see.
-            Some(identity) => match table.best(path, &Horizon::ALL, &BTreeSet::new()) {
-                Some(winner) => winner.says.identity != *identity,
-                None => false,
-            },
-            None => false,
-        };
-        let mut others = None;
-        if self.bounds.has_standby {
-            if let Some(identity) = &entry.resolved {
-                if !identity.is_minted() {
-                    let first = match best {
-                        Some(best) => Some(best.id),
-                        None => None,
-                    };
-                    let mut found = Vec::new();
-                    'others: for route in table.others(path, &entry.key.horizon, excluded, identity, first) {
-                        found.push(candidate(route));
-                    }
-                    if found != entry.others {
-                        entry.others = found.clone();
-                        others = Some(found);
-                    }
-                }
-            }
-        }
-        let best = match best {
-            Some(best) => Some(candidate(best)),
-            None => None,
-        };
-        Some(Found { gone, best, is_superseded, others })
+        Some(look(table, entry, self.bounds.has_standby, excluded))
     }
 
     /// What a front has to do to ask this route, as `Request` and `RequestAlternate` say.
@@ -346,7 +392,7 @@ impl Fronts {
     /// Whether this route's refusal is the answer for the front: only the best one's is.
     pub fn is_best(&self, table: &Table, id: u64, route: u64, excluded: &BTreeSet<u64>) -> bool {
         let Some(entry) = self.entries.get(&id) else { return false; };
-        match pick(table, &entry.key, &entry.resolved, excluded) {
+        match pick(table, entry, excluded) {
             Some(best) => best.id == route,
             None => false,
         }
@@ -367,7 +413,7 @@ impl Fronts {
                 }
             }
         }
-        let Some(best) = pick(table, &entry.key, &entry.resolved, excluded) else { return false; };
+        let Some(best) = pick(table, entry, excluded) else { return false; };
         if best.says.identity != asked.identity {
             return true;
         }
@@ -396,38 +442,19 @@ impl Fronts {
     /// A front is served from a route that had this run when it was asked, or from none. The first one decides which stream it is, and
     /// nobody joins it between two.
     pub fn serves(&mut self, id: u64, asked: Option<Run>) {
-        let Some(entry) = self.entries.get_mut(&id) else { return; };
-        let Some(Run { identity, epoch }) = asked else {
-            if entry.resolved.is_some() {
-                entry.run = None;
-            }
-            return;
-        };
-        let identity = match &entry.resolved {
-            Some(resolved) => resolved.clone(),
-            None => {
-                entry.resolved = Some(identity.clone());
-                identity
-            }
-        };
-        entry.run = Some(Run { identity, epoch });
+        if let Some(entry) = self.entries.get_mut(&id) {
+            turn(entry, asked);
+        }
     }
 
     /// A front is over. What it still has in flight goes on without it.
-    pub fn ended(&mut self, id: u64) {
+    pub fn ended(&mut self, id: u64)
+        ensures { specs.HadNone self.new id }
+    {
         let Some(Entry { key, .. }) = self.entries.remove(&id) else { return; };
         if self.open.get(&key) == Some(&id) {
             self.open.remove(&key);
         }
-        let is_last = match self.paths.get_mut(&key.path) {
-            Some(ids) => {
-                ids.remove(&id);
-                ids.is_empty()
-            }
-            None => false,
-        };
-        if is_last {
-            self.paths.remove(&key.path);
-        }
+        unlist(&mut self.paths, &key.path, id);
     }
 }

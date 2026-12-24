@@ -1,3 +1,6 @@
 -- The names that the crate's clauses use.
 
+pub mod Fronts
+pub mod Lemmas
+pub from Fronts use *
 pub from Rattle.moq_front.specs.State use Well

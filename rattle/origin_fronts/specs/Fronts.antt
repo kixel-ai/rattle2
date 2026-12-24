@@ -1,0 +1,193 @@
+-- Which front a request gets, and what a front hears of the table.
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.front_track.types use command-Candidate as Candidate
+from Rattle.kixel_net.types use identity-Identity as Identity, path-Path as Path
+from Rattle.kixel_route.specs.Prefix use scan_below
+from Rattle.origin_fronts.types use
+    Absent, Full, New, Nobody, Refused, Shared, Unroutable, fronts-Entry as Entry, fronts-Found as Found, fronts-Fronts as Fronts,
+    fronts-Key as Key, fronts-Miss as Miss, fronts-Requester as Requester, fronts-Run as Run, fronts-Seat as Seat
+from Rattle.origin_route.specs.Pick use is_same_identity
+from Rattle.origin_route.specs.Rank use is_claim
+from Rattle.origin_route.types use Any, Handler, Local, Peer, Upstream, route-Horizon as Horizon, route-Link as Link, route-Route as Route
+from Rattle.origin_table.specs.Table use best_at, best_of_at, covers, is_hidden_from, path_cmp
+from Rattle.origin_table.types use table-Table as Table
+from Rattle.std.specs.Collections.BTree use BTreeMap, has, keys, lookup
+from RattleGenerated.Prelude use None, Option, Some, length
+from RattleOwnership.References use RefValue
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+abbrev pub Set : Type 0
+Set = BTreeMap ℕ (Unit {0})
+
+-- ---- The table for a reader
+
+-- Whom a requester may not get a route through.
+abbrev pub excludes : Table → (text : List ℕ) → Requester → Option ℕ
+excludes table text by = elim by.horizon.exclude [
+    | None ↦ None
+    | Some peer ↦ cond (eqb peer 0) None (elim by.link [
+        | Local ↦ cond (is_hidden_from table.nodes text peer) (Some peer) None
+        | Peer ↦ Some peer
+        | Upstream ↦ Some peer
+      ])
+  ]
+
+abbrev pub horizon_of : Table → (text : List ℕ) → Requester → Horizon
+horizon_of table text by = record {
+  exclude = excludes table text by;
+  is_local = by.horizon.is_local;
+  is_upstream = by.horizon.is_upstream;
+  max_hops = None;
+  nodes = by.horizon.nodes;
+}
+
+abbrev pub choose : Option (RefValue Route) → (named : Option Identity) → (its : Identity → Option (RefValue Route)) → Option (RefValue Route)
+choose None _ _ = None
+choose (Some best) None _ = Some best
+choose (Some best) (Some named) its = cond (is_same_identity named best.now.says.identity) (Some best) (its named)
+
+-- The route that a request would be served from: the best one, or if it names another stream than that one's, the best of those.
+abbrev pub route_for : Table → (text : List ℕ) → Requester → Option (RefValue Route)
+route_for table text by =
+    let reader = horizon_of table text by in
+    choose (best_at table text reader []) by.identity (best_of_at table text reader [])
+
+abbrev pub run_of : Route → Run
+run_of it = record { identity = it.says.identity; epoch = it.says.epoch }
+
+abbrev pub candidate_of : Route → Candidate
+candidate_of it = record {
+  route = it.id;
+  is_local = it.is_local;
+  is_carried = not it.says.identity.minted;
+  is_claim = is_claim it;
+  is_draining = it.says.is_draining;
+}
+
+abbrev pub maybe_candidate : Option (RefValue Route) → Option Candidate
+maybe_candidate None = None
+maybe_candidate (Some it) = Some (candidate_of it.now)
+
+-- The stream that a front may serve. None if it takes the one that the path has.
+abbrev pub stream_of : Entry → Option Identity
+stream_of entry = elim entry.resolved [ None ↦ entry.key.pin | Some identity ↦ Some identity ]
+
+-- The route that a front may be served from.
+abbrev pub pick_for : Table → Entry → Set → Option (RefValue Route)
+pick_for table entry excluded = elim (stream_of entry) [
+    | None ↦ best_at table entry.key.path.text entry.key.horizon excluded
+    | Some identity ↦ best_of_at table entry.key.path.text entry.key.horizon excluded identity
+  ]
+
+-- Those of the excluded routes that don't cover the path any more.
+abbrev pub gone_of : Table → (text : List ℕ) → List ℕ → List ℕ
+gone_of _ _ [] = []
+gone_of table text (first ∷ rest) = cond (covers table.nodes text first) (gone_of table text rest) (first ∷ gone_of table text rest)
+
+-- ---- Fronts
+
+abbrev pub Entries : Type 0
+Entries = BTreeMap ℕ Entry
+
+abbrev pub Paths : Type 0
+Paths = BTreeMap Path Set
+
+abbrev pub or_empty : Option Set → Set
+or_empty None = []
+or_empty (Some ids) = ids
+
+abbrev pub is_listed : Paths → Path → (id : ℕ) → Bool
+is_listed paths path id = has (nat_cmp id) (or_empty (lookup (path_cmp path) paths))
+
+-- Whoever was listed at a path still is.
+abbrev pub StaysListed : (old new : Paths) → Type 0
+StaysListed old new = (path : Path) (id : ℕ) → is_listed old path id ≡ true → is_listed new path id ≡ true
+
+-- Whoever was, but for this one.
+abbrev pub StaysBut : (gone : ℕ) (old new : Paths) → Type 0
+StaysBut gone old new = (path : Path) (id : ℕ) → is_eq (nat_cmp id gone) ≡ false → is_listed old path id ≡ true → is_listed new path id ≡ true
+
+-- Each front is found by its path.
+abbrev pub IsIndexed : Entries → Paths → Type 0
+IsIndexed entries paths = (id : ℕ) (entry : Entry) → lookup (nat_cmp id) entries ≡ Some entry → is_listed paths entry.key.path id ≡ true
+
+-- This front serves the run, or will as far as it knows.
+abbrev pub Serves : Fronts → (id : ℕ) (text : List ℕ) → Horizon → Run → Type 0
+Serves fronts id text reader run =
+    (entry : Entry) × (lookup (nat_cmp id) fronts.entries ≡ Some entry) × (entry.key.path.text ≡ text) × (entry.key.horizon ≡ reader)
+      × (entry.run ≡ Some run)
+
+-- No front has a number that is still to come.
+abbrev pub IsFresh : Entries → (next : ℕ) → Type 0
+IsFresh entries next = (id : ℕ) → next ≤ id → lookup (nat_cmp id) entries ≡ None
+
+abbrev pub HadNone : Fronts → (id : ℕ) → Type 0
+HadNone fronts id = lookup (nat_cmp id) fronts.entries ≡ None
+
+-- What starting one comes to.
+abbrev pub Starts : (old new : Fronts) → Key → Run → Seat → Type 0
+Starts old new key run (New id) = HadNone old id × Serves new id key.path.text key.horizon run
+Starts _ _ _ _ (Shared _) = ⊥
+Starts old new _ _ (Nobody miss) = (new ≡ old) × (miss ≡ Full) × (old.next ≡ 18446744073709551615)
+
+abbrev pub IsNowhere : Miss → Type 0
+IsNowhere miss = (miss ≡ Unroutable) ⊎ (miss ≡ Absent)
+
+abbrev pub everyone : Horizon
+everyone = record { exclude = None; is_local = false; is_upstream = false; max_hops = None; nodes = Any }
+
+-- A broadcast that is published here has the path, and is another stream than this one.
+abbrev pub is_published : Table → (text : List ℕ) → Identity → Bool
+is_published table text identity = elim (best_at table text everyone []) [
+    | None ↦ false
+    | Some best ↦ best.now.is_local && not (is_same_identity best.now.says.identity identity)
+  ]
+
+abbrev pub Gets : Table → (text : List ℕ) → Requester → Fronts → (id : ℕ) → Type 0
+Gets table text by fronts id = elim (route_for table text by) [
+    | None ↦ ⊥
+    | Some it ↦ Serves fronts id text (horizon_of table text by) (run_of it.now)
+  ]
+
+abbrev pub IsBarred : Table → (text : List ℕ) → Requester → Type 0
+IsBarred table text by = (named : Identity) × (it : RefValue Route) × (by.identity ≡ Some named) × (route_for table text by ≡ Some it)
+    × (it.now.server ≡ Handler) × (is_published table text named ≡ true)
+
+abbrev pub Refuses : Table → (text : List ℕ) → Requester → Fronts → Miss → Type 0
+Refuses table text by _ Unroutable = route_for table text by ≡ None
+Refuses table text by _ Absent = route_for table text by ≡ None
+Refuses table text by _ Refused = IsBarred table text by
+Refuses _ _ _ fronts Full = (fronts.bounds.fronts ≤ length fronts.entries) ⊎ (fronts.next ≡ 18446744073709551615)
+
+-- Whoever asks for a path that has a route for them gets a front which serves that route's run to such readers. Nobody does only if
+-- there is no route, if its handler has to stand back, or if there may be no more fronts.
+abbrev pub Answers : Table → (text : List ℕ) → Requester → (old new : Fronts) → Seat → Type 0
+Answers table text by old new (New id) = HadNone old id × Gets table text by new id
+Answers table text by old new (Shared id) = (new ≡ old) × Gets table text by new id
+Answers table text by old new (Nobody miss) = (new ≡ old) × Refuses table text by old miss
+
+-- What a front that reads the table hears: which of the excluded routes are gone, and the best of the others.
+abbrev pub Hears : Table → Set → Entry → Option Found → Type 0
+Hears table excluded entry None = ⊥
+Hears table excluded entry (Some found) =
+    (found.gone ≡ gone_of table entry.key.path.text (keys excluded)) × (found.best ≡ maybe_candidate (pick_for table entry excluded))
+
+abbrev pub Reads : Table → (id : ℕ) → Set → (old new : Fronts) → Option Found → Type 0
+Reads table id excluded old new found = elim (lookup (nat_cmp id) old.entries) [
+    | None ↦ found ≡ None
+    | Some entry ↦ Hears table excluded entry found
+  ]
+
+abbrev pub all_ids : List (Path × Set) → List ℕ
+all_ids [] = []
+all_ids (first ∷ rest) = keys first.1 ++ all_ids rest
+
+-- The fronts at or below a prefix.
+abbrev pub under_ids : Paths → (prefix : Path) → List ℕ
+under_ids paths prefix = keys (or_empty (lookup (path_cmp prefix) paths)) ++ all_ids (scan_below prefix.text paths)

@@ -198,8 +198,11 @@ impl Table {
     }
 
     /// Whether a route here hides from this relay.
-    pub fn hides_from(&self, path: &Path, peer: u64) -> bool {
-        'routes: for route in self.covering(path) {
+    pub fn hides_from(&self, path: &Path, peer: u64) -> bool
+        ensures { result ≡ specs.is_hidden_from self.now.nodes path.now.text peer }
+    {
+        let covering = self.covering(path);
+        'routes: for route in &covering {
             if route.says.via == peer || has(&route.says.hops, peer) {
                 return true;
             }

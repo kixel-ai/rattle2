@@ -9,10 +9,10 @@ from Rattle.origin_route.specs.Pick use any, is_open, only
 from Rattle.origin_route.specs.Route use depth
 from Rattle.origin_table.crate.given use
     table-impl-Table-at-given, table-impl-Table-covering-given, table-impl-Table-covers-given,
-    table-impl-Table-in_force-given, table-impl-Table-is_exact-given, table-impl-Table-open-given,
+    table-impl-Table-hides_from-given, table-impl-Table-in_force-given, table-impl-Table-is_exact-given, table-impl-Table-open-given,
     table-impl-Table-restale-given, table-impl-Table-retire-given
 from Rattle.origin_table.specs.Table use
-    IsKept, at, counting, covering, gather, if_leads, last_after, leads, routes, stands_in, verdicts_at
+    IsKept, at, counting, covering, gather, if_leads, is_through, last_after, leads, routes, stands_in, verdicts_at
 from Rattle.std.specs.Collections.BTree use seen
 from RattleGenerated.Prelude use None, length, ◌++◌, ◌-◌, ◌≡◌
 
@@ -67,3 +67,8 @@ table-impl-Table-retire = record { routes = λ _. Unit {0}; copies = λ now. IsK
 
 abbrev pub table-impl-Table-restale {𝓁} : table-impl-Table-restale-given {𝓁, _}
 table-impl-Table-restale = record { routes = λ _. Unit {0}; changed = λ now. IsKept now.args.prefix.now.text now.args.self.old now.self.old }
+
+abbrev pub table-impl-Table-hides_from {𝓁} : table-impl-Table-hides_from-given {𝓁, _}
+table-impl-Table-hides_from = record {
+  routes = λ now. any (is_through now.args.peer) now.routes-iterator ≡ any (is_through now.args.peer) (covering now.args.self.now.nodes now.args.path.now.text);
+}

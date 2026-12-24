@@ -112,7 +112,7 @@ impl Desk {
                 put(out, "shared", id);
                 id
             }
-            Seat::None(miss) => {
+            Seat::Nobody(miss) => {
                 put_word(out, match miss {
                     Miss::Unroutable => "unroutable",
                     Miss::Absent => "absent",

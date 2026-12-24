@@ -1,0 +1,59 @@
+-- The goals of `index.rt`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Index ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Traits.Cmp use nat_cmp
+from Rattle.origin_fronts.crate.needs use index-enlist-returns-clause-lists-goal, index-enlist-returns-clause-stays-goal, index-unlist-returns-goal
+from Rattle.origin_fronts.specs.Fronts use Paths, Set, StaysBut, StaysListed, is_listed
+from Rattle.origin_fronts.specs.Lemmas.Index use enlist-first, enlist-there, lent-now, unlist-last, unlist-one
+from Rattle.origin_table.specs.Table use path_cmp
+from Rattle.std.specs.Collections.BTree use Alters, Lends, lookup
+from RattleGenerated.Prelude use List, None, Some, false, inl, inr, length, true, ℕ, ◌≡◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub index-enlist-returns-clause-lists {𝓁} : index-enlist-returns-clause-lists-goal {𝓁}
+index-enlist-returns-clause-lists known = elim known.match-get_mut.branch [
+    | inl way ↦ subst (λ (it : Paths). is_listed it known.args.path.now known.args.id ≡ true) (sym way.end-paths)
+        (enlist-there known.args.paths.old known.borrow-get_mut.new known.args.path.now way.in-Some.field-0 known.args.id
+          (subst (Lends path_cmp known.args.paths.old known.borrow-get_mut.new (path_cmp known.args.path.now)) way.in-Some.is known.get_mut.ensures.value)
+          way.insert.ensures.value.1).0
+    | inr way ↦
+        let same : way.clone.result.text ≡ known.args.path.now.text = grind only (way.clone.ensures.value) in
+        let none = subst (Lends path_cmp known.args.paths.old known.borrow-get_mut.new (path_cmp known.args.path.now)) way.in-None.is known.get_mut.ensures.value in
+        subst (λ (text : List ℕ). is_listed known.args.paths.new (record { text = text }) known.args.id ≡ true) same
+          (enlist-first known.borrow-get_mut.new known.args.paths.new way.clone.result way.borrow-insert-in-None.new way.new-ids.result known.args.id
+            (ap (λ (text : List ℕ). lookup (path_cmp (record { text = text })) known.borrow-get_mut.new) same
+              ∙ ap (lookup (path_cmp known.args.path.now)) none.1 ∙ none.0)
+            way.insert-in-None-2.ensures.value.1 way.insert-in-None.ensures.value.1).0
+  ]
+
+pub index-enlist-returns-clause-stays {𝓁} : index-enlist-returns-clause-stays-goal {𝓁}
+index-enlist-returns-clause-stays known = elim known.match-get_mut.branch [
+    | inl way ↦ subst (StaysListed known.args.paths.old) (sym way.end-paths)
+        (enlist-there known.args.paths.old known.borrow-get_mut.new known.args.path.now way.in-Some.field-0 known.args.id
+          (subst (Lends path_cmp known.args.paths.old known.borrow-get_mut.new (path_cmp known.args.path.now)) way.in-Some.is known.get_mut.ensures.value)
+          way.insert.ensures.value.1).1
+    | inr way ↦
+        let same : way.clone.result.text ≡ known.args.path.now.text = grind only (way.clone.ensures.value) in
+        let none = subst (Lends path_cmp known.args.paths.old known.borrow-get_mut.new (path_cmp known.args.path.now)) way.in-None.is known.get_mut.ensures.value in
+        subst (λ (from : Paths). StaysListed from known.args.paths.new) none.1
+          (enlist-first known.borrow-get_mut.new known.args.paths.new way.clone.result way.borrow-insert-in-None.new way.new-ids.result known.args.id
+            (ap (λ (text : List ℕ). lookup (path_cmp (record { text = text })) known.borrow-get_mut.new) same
+              ∙ ap (lookup (path_cmp known.args.path.now)) none.1 ∙ none.0)
+            way.insert-in-None-2.ensures.value.1 way.insert-in-None.ensures.value.1).1
+  ]
+
+pub index-unlist-returns {𝓁} : index-unlist-returns-goal {𝓁}
+index-unlist-returns known =
+    let lent = subst (Lends path_cmp known.args.paths.old known.borrow-get_mut.new (path_cmp known.args.path.now)) known.in-Some.is known.get_mut-ids.ensures.value in
+    let one = unlist-one known.args.paths.old known.borrow-get_mut.new known.args.path.now known.in-Some.field-0 known.args.id lent
+          (subst (λ (new : Set). Alters nat_cmp known.in-Some.field-0.old new (nat_cmp known.args.id) None None) (sym known.end-ids) known.remove.ensures.removes.1) in
+    elim known.if-is_empty.branch [
+      | inl way ↦
+          let last = unlist-last known.borrow-get_mut.new known.args.paths.new known.args.path.now known.in-Some.field-0.new
+                (lent-now known.args.paths.old known.borrow-get_mut.new known.args.path.now known.in-Some.field-0 lent)
+                (grind only (known.end-ids, known.is_empty.ensures.value, way.if-is_empty.is)) way.remove-then-is_empty.ensures.removes.1 in
+          λ path other apart was. last path other (one path other apart was)
+      | inr way ↦ subst (StaysBut known.args.id known.args.paths.old) (sym way.end-paths) one
+    ]

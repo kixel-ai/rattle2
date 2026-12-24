@@ -1,0 +1,193 @@
+-- The goals of `fronts.rt`: the index and the bound that each change of the fronts keeps, and what it comes to.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Fronts ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Traits.Cmp use tied
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp, text_cmp
+from Rattle.origin_table.specs.Lemmas.Filed use same-text
+from Rattle.kixel_net.contracts use identity-Identity-impl-PartialEq-members, node-NodeId-impl-PartialEq-members, path-Path-impl-PartialEq-members
+from Rattle.kixel_route.contracts use offer-NodeName-impl-PartialEq-members
+from Rattle.origin_route.contracts use route-Horizon-impl-PartialEq-members, route-Nodes-impl-PartialEq-members
+from Rattle.core.contracts use
+    cmp-scalars-impl-PartialEq-for-bool-members, cmp-scalars-impl-PartialEq-for-u64-members, option-Option-impl-PartialEq-members
+from Rattle.kixel_net.types use identity-Identity as Identity, node-NodeId as NodeId, path-Path as Path
+from Rattle.kixel_route.types use offer-NodeName as NodeName
+from Rattle.origin_route.types use Any, One, Own, route-Horizon as Horizon, route-Nodes as Nodes, route-Route as Route
+from Rattle.origin_table.types use table-Table as Table
+from RattleOwnership.References use RefValue
+from std.List use List
+from Rattle.origin_fronts.contracts use fronts-Key-impl-PartialEq-members, fronts-Run-impl-PartialEq-members
+from Rattle.origin_fronts.crate.needs use
+    fronts-impl-Fronts-ended-invariant_of-self-2-goal, fronts-impl-Fronts-ended-invariant_of-self-goal,
+    fronts-impl-Fronts-read-invariant_of-self-2-goal, fronts-impl-Fronts-serves-invariant_of-self-goal,
+    fronts-impl-Fronts-request-returns-then-eq-goal, fronts-impl-Fronts-start-invariant_of-self-goal, fronts-impl-Fronts-start-returns-goal
+from Rattle.origin_fronts.specs.Fronts use Entries, Gets, IsFresh, IsIndexed, Serves, StaysBut, horizon_of, route_for, run_of
+from Rattle.origin_fronts.specs.Lemmas.Index use
+    ended-gone, fresh-ended, fresh-lent, fresh-start, indexed-ended, indexed-lent, indexed-start, longer-one, no-longer, started-there
+from Rattle.origin_fronts.types use
+    fronts-Entry as Entry, fronts-Fronts as Fronts, fronts-Key as Key, fronts-Requester as Requester, fronts-Run as Run
+from Rattle.std.specs.Collections.BTree use Lends
+from RattleGenerated.Prelude use None, Option, Some, inl, inr, length, refl, ◌≡◌
+from std.Bool use Bool, false, true, ◌&&◌
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub fronts-impl-Fronts-start-invariant_of-self {𝓁} : fronts-impl-Fronts-start-invariant_of-self-goal {𝓁}
+fronts-impl-Fronts-start-invariant_of-self known =
+    let alters = known.insert-2.ensures.value.1 in
+    record {
+      few = omega (longer-one (nat_cmp known.args.self.old.next) (known.args.self.old.next, _) _ known.args.self.old.entries, ap length alters.1, known.requires);
+      indexed = indexed-start known.args.self.old.entries known.borrow-insert-2.new known.args.self.old.paths known.borrow-enlist.new known.args.self.old.next _
+        known.ranges.self-invariant.indexed known.enlist.ensures.stays known.enlist.ensures.lists alters;
+      fresh = subst (IsFresh known.borrow-insert-2.new) (grind only (known.checked_add-next.ensures.value, known.in-Some.is))
+        (fresh-start known.args.self.old.entries known.borrow-insert-2.new known.args.self.old.next _ known.ranges.self-invariant.fresh alters);
+    }
+
+pub fronts-impl-Fronts-start-returns {𝓁} : fronts-impl-Fronts-start-returns-goal {𝓁}
+fronts-impl-Fronts-start-returns known = (
+    known.ranges.self-invariant.fresh known.args.self.old.next omega,
+    (_, ap (λ it. Rattle.std.specs.Collections.BTree.lookup (nat_cmp known.args.self.old.next) it.entries) known.end-self
+        ∙ started-there known.args.self.old.entries known.borrow-insert-2.new known.args.self.old.next _ known.insert-2.ensures.value.1,
+      refl, refl, refl))
+
+pub fronts-impl-Fronts-read-invariant_of-self-2 {𝓁} : fronts-impl-Fronts-read-invariant_of-self-2-goal {𝓁}
+fronts-impl-Fronts-read-invariant_of-self-2 known =
+    let lent = subst (Lends nat_cmp known.args.self.old.entries known.borrow-get_mut.new (nat_cmp known.args.id)) known.in_ok-entry.is known.get_mut-entry.ensures.value in
+    record {
+      few = omega (no-longer (nat_cmp known.args.id) (Some known.in_ok-entry.field-0.new) known.args.self.old.entries, ap length lent.1.1, known.ranges.self-invariant.few);
+      indexed = indexed-lent known.args.self.old.entries known.borrow-get_mut.new known.args.self.old.paths known.args.id known.in_ok-entry.field-0
+        known.ranges.self-invariant.indexed lent (ap (λ key. key.path) known.look.ensures.keeps);
+      fresh = fresh-lent known.args.self.old.entries known.borrow-get_mut.new known.args.id known.args.self.old.next known.in_ok-entry.field-0
+        known.ranges.self-invariant.fresh lent;
+    }
+
+pub fronts-impl-Fronts-serves-invariant_of-self {𝓁} : fronts-impl-Fronts-serves-invariant_of-self-goal {𝓁}
+fronts-impl-Fronts-serves-invariant_of-self known = elim known.after-match-get_mut.branch [
+    | inl way ↦
+        let lent = subst (Lends nat_cmp known.args.self.old.entries known.borrow-get_mut.new (nat_cmp known.args.id)) way.in-Some.is known.get_mut.ensures.value in
+        record {
+          few = omega (no-longer (nat_cmp known.args.id) (Some way.in-Some.field-0.new) known.args.self.old.entries, ap length lent.1.1, known.ranges.self-invariant.few);
+          indexed = indexed-lent known.args.self.old.entries known.borrow-get_mut.new known.args.self.old.paths known.args.id way.in-Some.field-0
+            known.ranges.self-invariant.indexed lent (ap (λ key. key.path) way.turn.ensures.value);
+          fresh = fresh-lent known.args.self.old.entries known.borrow-get_mut.new known.args.id known.args.self.old.next way.in-Some.field-0
+            known.ranges.self-invariant.fresh lent;
+        }
+    | inr way ↦
+        let none = subst (Lends nat_cmp known.args.self.old.entries known.borrow-get_mut.new (nat_cmp known.args.id)) way.in-None.is known.get_mut.ensures.value in
+        record {
+          few = omega (ap length none.1, known.ranges.self-invariant.few);
+          indexed = subst (λ (it : Entries). IsIndexed it known.args.self.old.paths) (sym none.1) known.ranges.self-invariant.indexed;
+          fresh = subst (λ (it : Entries). IsFresh it known.args.self.old.next) (sym none.1) known.ranges.self-invariant.fresh;
+        }
+  ]
+
+pub fronts-impl-Fronts-ended-invariant_of-self {𝓁} : fronts-impl-Fronts-ended-invariant_of-self-goal {𝓁}
+fronts-impl-Fronts-ended-invariant_of-self known =
+    let alters = known.remove-key.ensures.removes.1 in
+    record {
+      few = omega (no-longer (nat_cmp known.args.id) None known.args.self.old.entries, ap length alters.1, known.ranges.self-invariant.few);
+      indexed = indexed-ended known.args.self.old.entries known.borrow-remove.new known.args.self.old.paths known.args.self.old.paths known.args.id
+        known.ranges.self-invariant.indexed (λ _ _ _ was. was) alters;
+      fresh = fresh-ended known.args.self.old.entries known.borrow-remove.new known.args.id known.args.self.old.next known.ranges.self-invariant.fresh alters;
+    }
+
+pub fronts-impl-Fronts-ended-invariant_of-self-2 {𝓁} : fronts-impl-Fronts-ended-invariant_of-self-2-goal {𝓁}
+fronts-impl-Fronts-ended-invariant_of-self-2 known =
+    let alters = known.remove-key.ensures.removes.1 in
+    record {
+      few = omega (no-longer (nat_cmp known.args.id) None known.args.self.old.entries, ap length alters.1, known.ranges.self-invariant.few);
+      indexed = indexed-ended known.args.self.old.entries known.borrow-remove.new known.args.self.old.paths known.borrow-unlist.new known.args.id
+        known.ranges.self-invariant.indexed known.unlist.ensures.value alters;
+      fresh = fresh-ended known.args.self.old.entries known.borrow-remove.new known.args.id known.args.self.old.next known.ranges.self-invariant.fresh alters;
+    }
+
+-- What equal keys share.
+fst-of : (a b : Bool) → a && b ≡ true → a ≡ true
+fst-of true _ _ = refl
+fst-of false _ is = is
+
+snd-of : (a b : Bool) → a && b ≡ true → b ≡ true
+snd-of true _ is = is
+snd-of false _ is = absurd (grind only is)
+
+same-path {𝓁} : (one other : Path) → (path-Path-impl-PartialEq-members {𝓁}).eq one other ≡ true → one.text ≡ other.text
+same-path one other is = same-text one.text other.text (tied (text_cmp one.text other.text) (fst-of _ _ is))
+
+same-number : (x y : ℕ) → is_eq (nat_cmp x y) ≡ true → x ≡ y
+same-number x y is = grind (is)
+
+same-bool {𝓁} : (x y : Bool) → (cmp-scalars-impl-PartialEq-for-bool-members {𝓁}).eq x y ≡ true → x ≡ y
+same-bool true true _ = refl
+same-bool false false _ = refl
+same-bool true false is = absurd (grind only is)
+same-bool false true is = absurd (grind only is)
+
+same-maybe {𝓁} : (x y : Option ℕ) → (option-Option-impl-PartialEq-members {𝓁} ℕ (cmp-scalars-impl-PartialEq-for-u64-members {𝓁})).eq x y ≡ true → x ≡ y
+same-maybe None None _ = refl
+same-maybe None (Some _) is = absurd (grind only is)
+same-maybe (Some _) None is = absurd (grind only is)
+same-maybe (Some x) (Some y) is = ap Some (same-number x y (fst-of _ _ is))
+
+same-id {𝓁} : (x y : NodeId) → (node-NodeId-impl-PartialEq-members {𝓁}).eq x y ≡ true → x ≡ y
+same-id x y is = λ i. record { id = same-number x.id y.id (fst-of _ _ is) i }
+
+same-name {𝓁} : (x y : NodeName) → (offer-NodeName-impl-PartialEq-members {𝓁}).eq x y ≡ true → x ≡ y
+same-name x y is =
+    let marked = same-bool {𝓁} x.marked y.marked (fst-of _ _ (snd-of _ _ is)) in
+    let relay = same-id {𝓁} x.relay y.relay (fst-of _ _ is) in
+    λ i. record { relay = relay i; marked = marked i }
+
+same-nodes {𝓁} : (x y : Nodes) → (route-Nodes-impl-PartialEq-members {𝓁}).eq x y ≡ true → x ≡ y
+same-nodes Any Any _ = refl
+same-nodes Own Own _ = refl
+same-nodes (One x) (One y) is = ap One (same-name {𝓁} x y (fst-of _ _ is))
+same-nodes Any Own is = absurd (grind only is)
+same-nodes Any (One _) is = absurd (grind only is)
+same-nodes Own Any is = absurd (grind only is)
+same-nodes Own (One _) is = absurd (grind only is)
+same-nodes (One _) Any is = absurd (grind only is)
+same-nodes (One _) Own is = absurd (grind only is)
+
+same-horizon {𝓁} : (one other : Horizon) → (route-Horizon-impl-PartialEq-members {𝓁}).eq one other ≡ true → one ≡ other
+same-horizon one other is =
+    let after = snd-of _ _ is in
+    let then = snd-of _ _ after in
+    let next = snd-of _ _ then in
+    let last = snd-of _ _ next in
+    fields (same-maybe {𝓁} _ _ (fst-of _ _ is)) (same-bool {𝓁} _ _ (fst-of _ _ after)) (same-bool {𝓁} _ _ (fst-of _ _ then))
+      (same-maybe {𝓁} _ _ (fst-of _ _ next)) (same-nodes {𝓁} _ _ (fst-of _ _ last))
+  where
+    fields : one.exclude ≡ other.exclude → one.is_local ≡ other.is_local → one.is_upstream ≡ other.is_upstream → one.max_hops ≡ other.max_hops
+        → one.nodes ≡ other.nodes → one ≡ other
+    fields a b c d e = λ i. record { exclude = a i; is_local = b i; is_upstream = c i; max_hops = d i; nodes = e i }
+
+key-is {𝓁} : (one other : Key) → (fronts-Key-impl-PartialEq-members {𝓁}).eq one other ≡ true
+    → (one.path.text ≡ other.path.text) × (one.horizon ≡ other.horizon)
+key-is one other is = (same-path {𝓁} one.path other.path (fst-of _ _ is), same-horizon {𝓁} one.horizon other.horizon (fst-of _ _ (snd-of _ _ is)))
+
+same-identity {𝓁} : (x y : Identity) → (identity-Identity-impl-PartialEq-members {𝓁}).eq x y ≡ true → x ≡ y
+same-identity x y is =
+    let text = same-text x.text y.text (tied (text_cmp x.text y.text) (fst-of _ _ is)) in
+    let minted = same-bool {𝓁} x.minted y.minted (fst-of _ _ (snd-of _ _ is)) in
+    λ i. record { text = text i; minted = minted i }
+
+same-run {𝓁} : (x y : Run) → (fronts-Run-impl-PartialEq-members {𝓁}).eq x y ≡ true → x ≡ y
+same-run x y is =
+    let identity = same-identity {𝓁} x.identity y.identity (fst-of _ _ is) in
+    let epoch = same-number x.epoch y.epoch (fst-of _ _ (snd-of _ _ is)) in
+    λ i. record { identity = identity i; epoch = epoch i }
+
+gets-it : (table : Table) (text : List ℕ) (by : Requester) (fronts : Fronts) (id : ℕ) (it : RefValue Route) → route_for table text by ≡ Some it
+    → Serves fronts id text (horizon_of table text by) (run_of it.now) → Gets table text by fronts id
+gets-it table text by fronts id it is serves =
+    subst (λ (found : Option (RefValue Route)). elim found [ None ↦ ⊥ | Some it ↦ Serves fronts id text (horizon_of table text by) (run_of it.now) ]) (sym is) serves
+
+pub fronts-impl-Fronts-request-returns-then-eq {𝓁} : fronts-impl-Fronts-request-returns-then-eq-goal {𝓁}
+fronts-impl-Fronts-request-returns-then-eq known =
+    let same = key-is {𝓁} known.in-Some-get-2.field-0.now.key
+      record { path = known.clone-2.result; horizon = known.horizon-horizon.result; pin = known.after-match-named.pin }
+      (sym known.eq-in-Some.ensures.value ∙ known.if-eq-in-Some.is) in
+    (known.end-self, gets-it known.args.table.now known.args.path.now.text known.args.by.now known.args.self.new known.in-Some-get.field-0.now known.after-match-named.serves
+      grind_qf (known.in-Some-get-2.field-0.now, grind_qf, same.0 ∙ grind_qf, same.1 ∙ known.horizon-horizon.ensures.value,
+        known.in-Some-run.is ∙ ap Some (same-run {𝓁} known.in-Some-run.field-0 known.run-run.result (sym known.eq-then-eq.ensures.value ∙ known.if-eq-then-eq.is) ∙ known.run-run.ensures.value)))

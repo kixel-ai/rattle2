@@ -1,0 +1,105 @@
+-- A change of the table reaches every front that it is of any concern to.
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool, equals_itself, text_total
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, list_eq, nat_cmp
+from Rattle.kixel_net.specs.Lemmas.Paths use Has, text_is
+from Rattle.kixel_net.specs.Path use text_cmp, then_equal, under, within
+from Rattle.kixel_net.types use identity-Identity as Identity, path-Path as Path
+from Rattle.kixel_route.specs.Prefix use scan_below
+from Rattle.origin_fronts.specs.Fronts use Entries, IsIndexed, Paths, Set, all_ids, or_empty, pick_for, stream_of, under_ids
+from Rattle.origin_fronts.types use fronts-Entry as Entry
+from Rattle.origin_route.specs.Lemmas.Sets use same-lookup
+from Rattle.origin_table.specs.Lemmas.Filed use path-total, same-path
+from Rattle.origin_table.specs.Lemmas.Picks use best-of-same, best-same
+from Rattle.origin_table.specs.Table use IsKept, best_at, best_of_at, path_cmp
+from Rattle.origin_table.types use table-Table as Table
+from Rattle.std.specs.Collections.BTree use has, is_some, keys, lookup, pick
+from RattleGenerated.Prelude use None, Option, Some, inl, inr
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {A : Type 0} where
+  first-half : (x : A) (one other : List A) → Has x one → Has x (one ++ other)
+  first-half x [] other has = absurd has
+  first-half x (_ ∷ rest) other (inl is) = inl is
+  first-half x (_ ∷ rest) other (inr more) = inr (first-half x rest other more)
+
+  other-half : (x : A) (one other : List A) → Has x other → Has x (one ++ other)
+  other-half x [] other has = has
+  other-half x (_ ∷ rest) other has = inr (other-half x rest other has)
+
+-- An id that a set has is one of its ids.
+in-keys : (id : ℕ) (set : Set) → has (nat_cmp id) set ≡ true → Has id (keys set)
+in-keys id [] is = absurd (grind only is)
+in-keys id (first ∷ rest) is = by (nat_cmp id first.0) refl is (in-keys id rest)
+  where
+    by : (it : Ordering) → nat_cmp id first.0 ≡ it → is_some (pick it None (Some first.1) (lookup (nat_cmp id) rest)) ≡ true
+        → (has (nat_cmp id) rest ≡ true → Has id (keys rest)) → Has id (keys (first ∷ rest))
+    by Less _ is _ = absurd (grind only is)
+    by Equal same _ _ = inl (grind only same)
+    by Greater _ is after = inr (after is)
+
+below-has : (above path : Path) (id : ℕ) (set : Set) (paths : Paths) → lookup (path_cmp path) paths ≡ Some set → under above.text path.text ≡ true
+    → Has id (keys set) → Has id (all_ids (scan_below above.text paths))
+below-has above path id set [] is _ _ = absurd (grind only is)
+below-has above path id set (first ∷ rest) is below has = by (path_cmp path first.0) refl is (λ is. below-has above path id set rest is below has)
+  where
+    by : (it : Ordering) → path_cmp path first.0 ≡ it → pick it None (Some first.1) (lookup (path_cmp path) rest) ≡ Some set
+        → (lookup (path_cmp path) rest ≡ Some set → Has id (all_ids (scan_below above.text rest))) → Has id (all_ids (scan_below above.text (first ∷ rest)))
+    by Less _ is _ = absurd (grind only is)
+    by Equal same is _ =
+        let on = ap (under above.text) (sym (same-path path first.0 same)) ∙ below in
+        subst (λ (it : Bool). Has id (all_ids (cond it (first ∷ scan_below above.text rest) (scan_below above.text rest)))) (sym on)
+          (first-half id (keys first.1) (all_ids (scan_below above.text rest)) (subst (λ (it : Option Set). Has id (keys (or_empty it))) (sym is) has))
+    by Greater _ is more =
+        let after = more is in
+        by_bool (under above.text first.0.text)
+          (λ on. subst (λ (it : Bool). Has id (all_ids (cond it (first ∷ scan_below above.text rest) (scan_below above.text rest)))) (sym on)
+            (other-half id (keys first.1) (all_ids (scan_below above.text rest)) after))
+          (λ off. subst (λ (it : Bool). Has id (all_ids (cond it (first ∷ scan_below above.text rest) (scan_below above.text rest)))) (sym off) after)
+
+-- Every front at a prefix or below it is among those that a change there concerns.
+pub told : (entries : Entries) (paths : Paths) (prefix : Path) (id : ℕ) (entry : Entry) → IsIndexed entries paths
+    → lookup (nat_cmp id) entries ≡ Some entry → within prefix.text entry.key.path.text ≡ true → Has id (under_ids paths prefix)
+told entries paths prefix id entry indexed is inside = by (lookup (path_cmp entry.key.path) paths) refl
+  where
+    -- One path twice has one list.
+    here : list_eq eqb prefix.text entry.key.path.text ≡ true → lookup (path_cmp prefix) paths ≡ lookup (path_cmp entry.key.path) paths
+    here same =
+        same-lookup path-total prefix entry.key.path paths
+          (sym (then_equal (text_cmp prefix.text entry.key.path.text))
+            ∙ ap (text_cmp prefix.text) (sym (text_is prefix.text entry.key.path.text same)) ∙ equals_itself text_total prefix.text)
+    by : (found : Option Set) → lookup (path_cmp entry.key.path) paths ≡ found → Has id (under_ids paths prefix)
+    by None none = absurd (grind only (none, indexed id entry is))
+    by (Some set) at =
+        let listed = in-keys id set (ap (λ (it : Option Set). has (nat_cmp id) (or_empty it)) (sym at) ∙ indexed id entry is) in
+        by_bool (list_eq eqb prefix.text entry.key.path.text)
+          (λ same. first-half id (keys (or_empty (lookup (path_cmp prefix) paths))) (all_ids (scan_below prefix.text paths))
+            (subst (λ (it : Option Set). Has id (keys (or_empty it))) (sym (here same ∙ at)) listed))
+          (λ apart. other-half id (keys (or_empty (lookup (path_cmp prefix) paths))) (all_ids (scan_below prefix.text paths))
+            (below-has prefix entry.key.path id set paths at (grind only (apart, inside)) listed))
+
+-- So a front that isn't told would be served just as before, whatever it excludes.
+pub told-or-same : (old new : Table) (entries : Entries) (paths : Paths) (prefix : Path) (id : ℕ) (entry : Entry) (excluded : Set)
+    → IsKept prefix.text old new → IsIndexed entries paths → lookup (nat_cmp id) entries ≡ Some entry
+    → Has id (under_ids paths prefix) ⊎ (pick_for new entry excluded ≡ pick_for old entry excluded)
+told-or-same old new entries paths prefix id entry excluded kept indexed is =
+    by_bool (within prefix.text entry.key.path.text)
+      (λ inside. inl (told entries paths prefix id entry indexed is inside))
+      (λ outside. inr (by (stream_of entry) outside))
+  where
+    by : (stream : Option Identity) → within prefix.text entry.key.path.text ≡ false
+        → elim stream [
+            | None ↦ best_at new entry.key.path.text entry.key.horizon excluded
+            | Some identity ↦ best_of_at new entry.key.path.text entry.key.horizon excluded identity
+          ]
+          ≡ elim stream [
+            | None ↦ best_at old entry.key.path.text entry.key.horizon excluded
+            | Some identity ↦ best_of_at old entry.key.path.text entry.key.horizon excluded identity
+          ]
+    by None outside = best-same old new prefix.text entry.key.path.text entry.key.horizon excluded kept outside
+    by (Some identity) outside = best-of-same old new prefix.text entry.key.path.text entry.key.horizon excluded identity kept outside

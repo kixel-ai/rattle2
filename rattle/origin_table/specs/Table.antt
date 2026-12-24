@@ -5,7 +5,7 @@ from Rattle.core.specs.Traits.Cmp use Equal, Ordering, and_then, is_eq, nat_cmp
 from Rattle.kixel_net.specs.Path use heads, text_cmp
 from Rattle.kixel_net.types use identity-Identity as Identity, path-Path as Path
 from Rattle.origin_route.specs.Pick use against, any, best, heard, is_open, is_same_identity, of, only
-from Rattle.origin_route.specs.Route use depth, looks_up, stands, tier
+from Rattle.origin_route.specs.Route use any_is, depth, looks_up, stands, tier
 from Rattle.origin_route.types use
     Any, One, Own, Serving, pick-Verdict as Verdict, route-Horizon as Horizon, route-Nodes as Whose, route-Route as Route
 from Rattle.origin_table.types use table-Filed as Filed, table-Table as Table, verdicts-Verdicts as Verdicts
@@ -67,6 +67,13 @@ stands_in nodes (head ∷ rest) id = does_stand (lookup (nat_cmp id) (or_empty (
 -- Whether the route of this id stands at the path or above it.
 abbrev pub covers : Nodes → (text : List ℕ) → (id : ℕ) → Bool
 covers nodes text id = stands_in nodes (heads text) id
+
+abbrev pub is_through : (peer : ℕ) → Route → Bool
+is_through peer it = eqb it.says.via peer || any_is peer it.says.hops
+
+-- Whether a route there leads through this relay.
+abbrev pub is_hidden_from : Nodes → (text : List ℕ) → (peer : ℕ) → Bool
+is_hidden_from nodes text peer = any (is_through peer) (covering nodes text)
 
 -- ---- A change at one prefix
 

@@ -6,9 +6,9 @@ from Rattle.mux_catalog.types use
 use Rattle.mux_init.specs as init
 from Rattle.mux_init.types use boxes-Track as Track
 from Rattle.mux_cut.types use export-Cut as Cut
-pub from Rattle.mux_order.specs use Numbers, Spent, Survives
-from Rattle.mux_order.specs use Gets, Gives, Keeps, Over, event_bytes
-from Rattle.mux_order.types use lane-Event as LaneEvent, order-Order as Order
+pub from Rattle.mux_order.specs use Keeps, Numbers, Spent, Survives
+from Rattle.mux_order.specs use Empty, Gets, Gives, Over, event_bytes
+from Rattle.mux_order.types use lane-Event as LaneEvent, order-Order as Order, order-Step as Next
 pub from native.List use get_elem?
 from RattleGenerated.Prelude use Bool, eqb, false, ltb, true, ◌||◌
 from std.List use List, [], ◌∷◌
@@ -82,6 +82,14 @@ Writes old number cut new =
     × ((at : ℕ) × (it : Entry) × (get_elem? new.entries at ≡ some it) × (it.number ≡ number))
     × (mid : Order) × (old.order.is_written ≡ true → Survives old.order mid) × Gives mid lane cut new.order
 
+-- Only a fragment takes frames, and they are its own.
+abbrev pub Does : (old : Order) → Next → (new : Order) → Type 0
+Does old (Next.Fragment lane cut) new = Gives old lane cut new
+Does old Next.Done new = new.is_written ≡ true → Over old
+Does old Next.Again new = Keeps old new
+Does old Next.Init new = Keeps old new
+Does old Next.Wait new = Keeps old new
+
 -- Every frame was written.
 abbrev pub Ends : (old : Tracks) → Type 0
 Ends old = (mid : Order) × (old.order.is_written ≡ true → Survives old.order mid) × Over mid
@@ -89,6 +97,10 @@ Ends old = (mid : Order) × (old.order.is_written ≡ true → Survives old.orde
 -- Nothing of this track is left to write.
 abbrev pub IsDone : Tracks → (at : ℕ) → Type 0
 IsDone it at = (entry : Entry) → get_elem? it.entries at ≡ some entry → Spent it.order entry.lane
+
+-- This track holds no frame that isn't in a fragment.
+abbrev pub IsEmpty : Tracks → (at : ℕ) → Type 0
+IsEmpty it at = (entry : Entry) → get_elem? it.entries at ≡ some entry → Empty it.order entry.lane
 
 -- It can go on by this name.
 abbrev pub Takes : Tracks → (at : ℕ) → (name : List ℕ) → Type 0

@@ -183,7 +183,9 @@ impl Tracks {
         self.next_id
     }
 
+    /// Only one that has nothing left to write is put aside.
     fn mark(&mut self, at: usize, mark: Mark)
+        requires { mark ≡ types.Aside → specs.IsEmpty self.old at }
         ensures goes { specs.Goes self.old self.new }
         ensures length { length self.new.entries ≡ length self.old.entries }
     {
@@ -236,7 +238,8 @@ impl Tracks {
     }
 
     fn read(&mut self, at: usize, learnt: Option<Learnt>)
-        ensures { specs.Goes self.old self.new }
+        ensures goes { specs.Goes self.old self.new }
+        ensures same { self.new.order ≡ self.old.order }
     {
         if let Some(entry) = self.entries.get_mut(at) {
             entry.read(learnt);
@@ -244,7 +247,8 @@ impl Tracks {
     }
 
     fn open(&mut self, at: usize, group: u64)
-        ensures { specs.Goes self.old self.new }
+        ensures goes { specs.Goes self.old self.new }
+        ensures same { self.new.order ≡ self.old.order }
     {
         if let Some(entry) = self.entries.get_mut(at) {
             entry.open(group);
@@ -253,7 +257,8 @@ impl Tracks {
 
     /// A track's subscription ended, or failed.
     fn finish(&mut self, at: usize, is_failed: bool)
-        ensures { specs.Goes self.old self.new }
+        ensures goes { specs.Goes self.old self.new }
+        ensures same { self.new.order ≡ self.old.order }
     {
         if let Some(entry) = self.entries.get_mut(at) {
             entry.end(is_failed);
@@ -398,7 +403,8 @@ impl Tracks {
 
     /// Declares a track if its catalog and its subscription say enough. One that was declared has to stay what it was.
     fn describe(&mut self, at: usize) -> Result<(), Refusal>
-        ensures { (it : _) → result ≡ Ok it → specs.Goes self.old self.new }
+        ensures goes { (it : _) → result ≡ Ok it → specs.Goes self.old self.new }
+        ensures kept { (it : _) → result ≡ Ok it → specs.Keeps self.old.order self.new.order }
     {
         let Some(entry) = self.entries.get_mut(at) else { return Ok(()) };
         if entry.describe()? {
@@ -665,7 +671,8 @@ impl Tracks {
 
     /// Notes what a track's next frame says of it. False if nothing described the track yet.
     fn reads(&mut self, at: usize, is_keyframe: bool, group: u64, learnt: Option<Learnt>) -> Result<bool, Refusal>
-        ensures { (it : _) → result ≡ Ok it → specs.Goes self.old self.new }
+        ensures goes { (it : _) → result ≡ Ok it → specs.Goes self.old self.new }
+        ensures kept { (it : _) → result ≡ Ok it → specs.Keeps self.old.order self.new.order }
     {
         self.read(at, learnt);
         let Some(entry) = self.entries.get(at) else { return Ok(false) };
@@ -689,7 +696,8 @@ impl Tracks {
 
     /// Whether the init segment waited for too long. The time starts with the first frame that any track read.
     fn is_expired(&mut self, now: u64) -> bool
-        ensures { specs.Goes self.old self.new }
+        ensures goes { specs.Goes self.old self.new }
+        ensures same { self.new.order ≡ self.old.order }
     {
         if self.deadline.is_none() {
             let mut is_read = false;
@@ -761,25 +769,30 @@ impl Tracks {
         if self.survive(acts)? {
             return Ok(Step::Again);
         }
-        let step = match self.order.open().map_err(Refusal::Order)? {
-            Some(order::Step::Init) => {
-                self.first_late = self.next_number;
-                return Ok(Step::Init(self.segment()?));
-            }
-            Some(step) => step,
-            None => {
-                if !self.order.is_written() && self.is_expired(now) {
-                    return Err(Refusal::Undescribed);
-                }
-                self.order.choose().map_err(Refusal::Order)?
-            }
-        };
-        Ok(match step {
+        Ok(match self.step(now)? {
             order::Step::Fragment(lane, cut) => Step::Fragment(self.holder(lane).ok_or(Refusal::Order(order::Refusal::NoTrack))?, cut),
+            order::Step::Init => {
+                self.first_late = self.next_number;
+                Step::Init(self.segment()?)
+            }
             order::Step::Wait => Step::Wait,
             order::Step::Done => Step::Done,
-            _ => Step::Again,
+            order::Step::Again => Step::Again,
         })
+    }
+
+    /// What the order gives next, unless the init segment waited for too long.
+    fn step(&mut self, now: u64) -> Result<order::Step, Refusal>
+        ensures follows { (it : _) → result ≡ Ok it → specs.Follows self.old self.new }
+        ensures does { (it : _) → result ≡ Ok it → specs.Does self.old.order it self.new.order }
+    {
+        if let Some(step) = self.order.open().map_err(Refusal::Order)? {
+            return Ok(step);
+        }
+        if !self.order.is_written() && self.is_expired(now) {
+            return Err(Refusal::Undescribed);
+        }
+        self.order.choose().map_err(Refusal::Order)
     }
 
     /// Ends it, and closes each subscription.

@@ -76,8 +76,8 @@ tracks-impl-Tracks-read-invariant_of-self known =
       ] in
     record { numbered = still_numbered old.entries known.borrow-deref_mut.new old.next_number changes known.ranges.self-invariant.numbered; }
 
-pub tracks-impl-Tracks-read-returns {𝓁} : needs.tracks-impl-Tracks-read-returns-goal {𝓁}
-tracks-impl-Tracks-read-returns known =
+pub tracks-impl-Tracks-read-returns-clause-goes {𝓁} : needs.tracks-impl-Tracks-read-returns-clause-goes-goal {𝓁}
+tracks-impl-Tracks-read-returns-clause-goes known =
     let old = known.args.self.old in
     let changes : Changes old.entries known.borrow-deref_mut.new = elim known.after-match-get_mut.branch [
         inl way ↦ inr (known.args.at, way.in-Some.field-0.old, way.in-Some.field-0.new,
@@ -98,8 +98,8 @@ tracks-impl-Tracks-open-invariant_of-self known =
       ] in
     record { numbered = still_numbered old.entries known.borrow-deref_mut.new old.next_number changes known.ranges.self-invariant.numbered; }
 
-pub tracks-impl-Tracks-open-returns {𝓁} : needs.tracks-impl-Tracks-open-returns-goal {𝓁}
-tracks-impl-Tracks-open-returns known =
+pub tracks-impl-Tracks-open-returns-clause-goes {𝓁} : needs.tracks-impl-Tracks-open-returns-clause-goes-goal {𝓁}
+tracks-impl-Tracks-open-returns-clause-goes known =
     let old = known.args.self.old in
     let changes : Changes old.entries known.borrow-deref_mut.new = elim known.after-match-get_mut.branch [
         inl way ↦ inr (known.args.at, way.in-Some.field-0.old, way.in-Some.field-0.new,
@@ -120,8 +120,8 @@ tracks-impl-Tracks-finish-invariant_of-self known =
       ] in
     record { numbered = still_numbered old.entries known.borrow-deref_mut.new old.next_number changes known.ranges.self-invariant.numbered; }
 
-pub tracks-impl-Tracks-finish-returns {𝓁} : needs.tracks-impl-Tracks-finish-returns-goal {𝓁}
-tracks-impl-Tracks-finish-returns known =
+pub tracks-impl-Tracks-finish-returns-clause-goes {𝓁} : needs.tracks-impl-Tracks-finish-returns-clause-goes-goal {𝓁}
+tracks-impl-Tracks-finish-returns-clause-goes known =
     let old = known.args.self.old in
     let changes : Changes old.entries known.borrow-deref_mut.new = elim known.after-match-get_mut.branch [
         inl way ↦ inr (known.args.at, way.in-Some.field-0.old, way.in-Some.field-0.new,
@@ -257,8 +257,8 @@ tracks-impl-Tracks-describe-invariant_of-self-2 known =
         ]) in
     record { numbered = still_numbered old.entries known.borrow-deref_mut.new old.next_number changes known.ranges.self-invariant.numbered; }
 
-pub tracks-impl-Tracks-describe-returns {𝓁} : needs.tracks-impl-Tracks-describe-returns-goal {𝓁}
-tracks-impl-Tracks-describe-returns known _ _ =
+pub tracks-impl-Tracks-describe-returns-clause-goes {𝓁} : needs.tracks-impl-Tracks-describe-returns-clause-goes-goal {𝓁}
+tracks-impl-Tracks-describe-returns-clause-goes known _ _ =
     let old = known.args.self.old in
     let changes : Changes old.entries known.borrow-deref_mut.new =
       inr (known.args.at, known.in-Some.field-0.old, known.in-Some.field-0.new,
@@ -336,7 +336,7 @@ tracks-impl-Tracks-declare-add-requires known written =
 pub tracks-impl-Tracks-declare-returns {𝓁} : needs.tracks-impl-Tracks-declare-returns-goal {𝓁}
 tracks-impl-Tracks-declare-returns known it ok =
     goes_on known.args.self.old known.borrow-fresh_id.new known.args.self.new known.fresh_id-id.ensures.goes
-      (goes_on known.borrow-fresh_id.new known.borrow-add.new known.args.self.new (known.add.ensures.value _ known.in_ok-add.is) (known.describe.ensures.value it ok))
+      (goes_on known.borrow-fresh_id.new known.borrow-add.new known.args.self.new (known.add.ensures.value _ known.in_ok-add.is) (known.describe.ensures.goes it ok))
 
 pub tracks-impl-Tracks-list_again-returns-then-eq {𝓁} : needs.tracks-impl-Tracks-list_again-returns-then-eq-goal {𝓁}
 tracks-impl-Tracks-list_again-returns-then-eq known it ok =
@@ -353,7 +353,7 @@ tracks-impl-Tracks-list_again-returns-then-not-is_written known it ok =
 pub tracks-impl-Tracks-reconfigure-returns {𝓁} : needs.tracks-impl-Tracks-reconfigure-returns-goal {𝓁}
 tracks-impl-Tracks-reconfigure-returns known it ok =
     goes_on known.args.self.old known.borrow-configure.new known.args.self.new (known.configure.ensures.value _ known.in_ok-configure.is)
-      (known.describe.ensures.value it ok)
+      (known.describe.ensures.goes it ok)
 
 pub tracks-impl-Tracks-reopen-returns {𝓁} : needs.tracks-impl-Tracks-reopen-returns-goal {𝓁}
 tracks-impl-Tracks-reopen-returns known it ok =
@@ -362,7 +362,7 @@ tracks-impl-Tracks-reopen-returns known it ok =
         (goes_on known.borrow-rejoin.new known.borrow-subscribe-2.new known.args.self.new known.subscribe.ensures.value (known.reconfigure.ensures.value it ok)))
 
 -- Only the order changed, and it kept all.
-order_goes : (old new : Tracks) (order_ : Order) → new.order ≡ order_ → new.entries ≡ old.entries → new.next_number ≡ old.next_number
+pub order_goes : (old new : Tracks) (order_ : Order) → new.order ≡ order_ → new.entries ≡ old.entries → new.next_number ≡ old.next_number
     → new.deadline ≡ old.deadline → new.takes_late ≡ old.takes_late → order_.is_written ≡ old.order.is_written → Keeps old.order order_ → Goes old new
 order_goes old new order_ is entries next deadline late written keeps =
     steady_goes old new (inl entries)
@@ -397,3 +397,11 @@ tracks-impl-Tracks-depart-returns-clause-goes known _ _ =
       | inr way ↦ subst (λ t. Goes old t) (sym way.end-self) taken
     ]
 
+
+pub tracks-impl-Tracks-describe-returns-clause-kept {𝓁} : needs.tracks-impl-Tracks-describe-returns-clause-kept-goal {𝓁}
+tracks-impl-Tracks-describe-returns-clause-kept known _ _ =
+    let old = known.args.self.old.order in
+    subst (λ o. Keeps old o) (sym (ap (λ (t : Tracks). t.order) known.end-self)) (elim known.if-describe.branch [
+        inl way ↦ subst (λ o. Keeps old o) (sym way.self-order-is) way.describe-then-describe.ensures.kept
+        | inr way ↦ subst (λ o. Keeps old o) (sym way.self-order-is) (λ track who frames bytes left. left)
+      ])

@@ -3,6 +3,9 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Rules
 pub mod Steps
+pub mod Segment
+pub mod Loops
+pub mod Streams
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from std.List use append-nil, append_assoc

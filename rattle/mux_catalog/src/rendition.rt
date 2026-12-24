@@ -255,7 +255,9 @@ fn h264_room(profile: u8, constraints: u8, level: u8) -> Option<u64> {
 }
 
 /// How many samples the largest picture of an H.265 level has.
-fn h265_picture(level: u8) -> Option<u64> {
+fn h265_picture(level: u8) -> Option<u64>
+    ensures { (it : ℕ) → result ≡ Some it → it ≤ 35651584 }
+{
     Some(match level {
         30 => 36_864,
         60 => 122_880,

@@ -14,7 +14,6 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	sed -i 's/^mod priority;/pub(crate) mod priority;/' "$net/ietf/mod.rs"
 	# Private to a file.
 	sed -i 's/^const RUN_OVERHEAD/pub(super) &/' "$net/model/skips.rs"
-	sed -i 's/^const CHUNK/pub(super) &/' "$net/model/flate.rs"
 	sed -i 's/^fn offset/pub(super) &/' "$net/model/clock.rs"
 	sed -i 's/^\tfn new(widest/\tpub(in crate::model) fn new(widest/' "$net/model/subscription/window.rs"
 	# Of a hash that a script picks, and not only of the clock's.

@@ -105,7 +105,7 @@ pub send_buffer-impl-SendBuffer-write-put-count-requires-clause-before {𝓁} : 
 send_buffer-impl-SendBuffer-write-put-count-requires-clause-before known =
     let pieces = known.write.self-pieces in
     let from_ = known.args.self.old.acked in
-    let whole = take_of_length-le pieces {i = known.len-2.result} (omega known.len-2.ensures.value) in
+    let whole = take_of_length-le pieces {i = known.len-3.result} (omega known.len-3.ensures.value) in
     omega (ap (last_end 0) whole, last_since 0 from_ pieces, tiles_last from_ known.write.self-offset pieces known.write.invariant.whole)
 
 pub send_buffer-impl-SendBuffer-write-write-preserved {𝓁} : send_buffer-impl-SendBuffer-write-write-preserved-goal {𝓁}
@@ -120,15 +120,15 @@ send_buffer-impl-SendBuffer-write-write-preserved known =
     let bytes = known.args.bytes.now in
     let done = known.write.done in
     let within = known.put-count.ensures.count in
-    let put = subst (λ n. Put pieces new n offset (take count rest)) known.len-2.ensures.value
-      (put_some pieces new known.len-2.result offset count rest known.if-count-eq0.is known.put-count.ensures.unnamed-2) in
+    let put = subst (λ n. Put pieces new n offset (take count rest)) known.len-3.ensures.value
+      (put_some pieces new known.len-3.result offset count rest known.if-count-eq0.is known.put-count.ensures.unnamed-2) in
     let more = behind old.acked offset pieces new (take count rest) was.whole put in
     let len = length-take_of_le count rest within in
     let left = known.split_at-rest.ensures.rest in
     record {
       ends = omega (known.done.is, was.ends, ap (λ (it : List ℕ). length it) left, length-drop count rest, within);
       rest = left ∙ ap (drop count) was.rest ∙ drop-drop count done bytes ∙ ap (λ n. drop n bytes) (sym known.done.is);
-      offset = (omega (was.offset, known.done.is), omega (was.offset, within, known.len.ensures.value, known.if-len-offset.is));
+      offset = (omega (was.offset, known.done.is), omega (was.offset, within, known.len-2.ensures.value, known.if-len-offset.is));
       whole = subst (λ n. Tiles old.acked (offset + n) new) len more.0;
       holds = λ o.
         more.1 o ∙ ap (λ it. or_else it (byte_at offset (take count rest) o)) (was.holds o)

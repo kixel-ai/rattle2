@@ -633,6 +633,8 @@ pub struct Reader {
     misses: Misses,
     skips: Holes,
     ranges: Cover,
+    /// What the record last settled with.
+    retired: Option<Cover>,
 }
 
 impl Reader {
@@ -645,15 +647,12 @@ impl Reader {
             misses: Misses::default(),
             skips: Holes::default(),
             ranges: Cover::default(),
+            retired: None,
         }
     }
 
-    /// moq-net compares the ranges by where they are, and the port by the keys in them.
     pub fn moves(&mut self, runs: &[Range<u64>]) {
-        let ranges = cover_of(runs);
-        if !ranges.runs(0).eq(self.ranges.runs(0)) {
-            self.ranges = ranges;
-        }
+        self.ranges = cover_of(runs);
     }
 
     pub fn hands_out(&mut self, key: u64) -> bool {
@@ -724,6 +723,14 @@ impl Reader {
     }
 
     pub fn settle(&mut self, stands: Stands, silent: bool) {
+        if stands.placed {
+            // moq-net compares ranges by where they are, and retires once more for new ones of the same keys. The port
+            // compares the keys, so moq-net gets the ones that it had.
+            match &self.retired {
+                Some(last) if last.runs(0).eq(self.ranges.runs(0)) => self.ranges = last.clone(),
+                _ => self.retired = Some(self.ranges.clone()),
+            }
+        }
         let standing = Standing {
             from: stands.from,
             handed: stands.handed,
@@ -1065,13 +1072,12 @@ pub fn receive_window(stream: Option<u64>, connection: Option<u64>) -> u64 {
     pace::window(stream.map(|stream| ReceiveWindow::new(connection, stream)))
 }
 
-pub fn constants() -> [u64; 6] {
+pub fn constants() -> [u64; 5] {
     [
         record::RUN_OVERHEAD,
         skips::RUN_OVERHEAD,
         pace::LOCAL,
         frame::SEGMENT as u64,
-        flate::CHUNK as u64,
         group::ENTRY_HEAP,
     ]
 }

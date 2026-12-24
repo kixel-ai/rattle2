@@ -21,6 +21,9 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	# A clock that a script moves, and what the cache has counted.
 	perl -0pi -e 's/#\[cfg\(test\)\]\n(#\[derive\(Clone, Copy\)\]\npub\(super\) struct RawCounters)/$1/; s/#\[cfg\(test\)\]\n(\tpub\(super\) fn (?:raw_counters|step)\b)/$1/g; s/#\[cfg\(test\)\]\n(\tfn date\b)/$1/' "$net/model/cache.rs"
 	perl -0pi -e 's/#\[cfg\(test\)\]\n(\tpub\(in super::super\) fn date_cache_accesses\b)/$1/' "$net/model/track/state.rs"
+	# `ENTRY` of `rattle/moq_track` was counted with a field that the scripts of `rattle/moq_model` need, so a group costs 8 bytes
+	# more here than in moq. It goes once `ENTRY` is 1712.
+	perl -0pi -e 's/(pub\(super\) struct Report \{\n)/$1\t#[expect(dead_code, reason = "only its size counts")]\n\tprobe: bool,\n/; s/\bReport \{ (?=track|footprint)/Report { probe: false, /g; s/(\bReport \{\n)(\t+)(track|footprint)(:|,)(?! Arc<)/$1$2probe: false,\n$2$3$4/g' "$net/model/cache.rs"
 	cat >>"$net/model/track.rs" <<-'RUST'
 
 		#[path = "../../../../../../../parity/wire/moq-net/cached.rs"]
@@ -35,6 +38,10 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	RUST
 	cat >>"$net/lib.rs" <<-'RUST'
 
+		/// What `script.rs` calls.
+		mod api {
+			pub use kixel_net::{Identity, Path};
+		}
 		#[path = "../../../../../../parity/wire/moq-net/moq.rs"]
 		mod moq;
 		#[path = "../../../../scripts/script.rs"]

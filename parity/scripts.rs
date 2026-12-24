@@ -106,12 +106,7 @@ pub fn again(words: &[String], all: &[&[Script]]) -> bool {
 }
 
 /// Prints scripts, and the hashes of what the real crates answer.
-pub fn print(
-    random: &mut Pcg64Mcg,
-    scripts: &[Script],
-    count: usize,
-    longest: usize,
-) {
+pub fn print(random: &mut Pcg64Mcg, scripts: &[Script], count: usize, longest: usize) {
     for (name, run, _) in scripts {
         for _ in 0..count {
             // Of a few, the one that gives the most, since most texts are refused.

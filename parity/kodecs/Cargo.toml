@@ -11,7 +11,9 @@ publish = false
 # First by its name, or cargo takes our workspace for its own.
 kodecs = { package = "kodecs-h265", path = "../../.tmp/kodecs/kodecs/kodecs-h265" }
 # `fuzz` is what seeds a handshake.
-kodecs-rtmp = { path = "../../.tmp/kodecs/kodecs/kodecs-rtmp", features = ["fuzz"] }
+kodecs-rtmp = { path = "../../.tmp/kodecs/kodecs/kodecs-rtmp", features = [
+  "fuzz",
+] }
 kodecs_h265 = { path = "../../generated/kodecs_h265" }
 kodecs_rtmp_wire = { path = "../../generated/kodecs_rtmp_wire" }
 rand = "0.10.1"

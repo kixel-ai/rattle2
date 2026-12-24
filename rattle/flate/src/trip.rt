@@ -3,10 +3,13 @@
 use flate_deflate::Encoder;
 use flate_inflate::Decoder;
 
+ghost { from Rattle.moq_data.specs.Flate use joined };
+ghost { from std.List use map };
+
 /// Sends a frame from one to the other. Both saw the same frames before it.
-pub fn relay(from: &mut Encoder, to: &mut Decoder, frame: &[u8]) -> Vec<u8>
+pub fn relay(from: &mut Encoder, to: &mut Decoder, frame: &[u8]) -> Vec<Vec<u8>>
     requires { specs.InStep from.old to.old }
-    ensures same { result ≡ frame.now }
+    ensures same { joined result ≡ frame.now }
     ensures in_step { specs.InStep from.new to.new }
 {
     let sent = from.frame(frame);
@@ -16,9 +19,9 @@ pub fn relay(from: &mut Encoder, to: &mut Decoder, frame: &[u8]) -> Vec<u8>
     }
 }
 
-/// Sends the frames of a group. All of them arrive as they were.
-pub fn round_trip(frames: &[Vec<u8>]) -> Vec<Vec<u8>>
-    ensures { result ≡ frames.now }
+/// Sends the frames of a group. All of them arrive as they were, in segments.
+pub fn round_trip(frames: &[Vec<u8>]) -> Vec<Vec<Vec<u8>>>
+    ensures { map joined result ≡ frames.now }
 {
     let (mut from, mut to, mut got) = (Encoder::new(), Decoder::new(), Vec::new());
     let mut at = 0;

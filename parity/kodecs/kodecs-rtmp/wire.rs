@@ -137,7 +137,9 @@ pub fn opening(is_client: bool, seed: u64) -> Vec<u8> {
     } else {
         PeerType::Server
     };
-    Handshake::with_seed(peer, seed).generate_outbound_p0_and_p1().1
+    Handshake::with_seed(peer, seed)
+        .generate_outbound_p0_and_p1()
+        .1
 }
 
 // ---- Chunks
@@ -262,7 +264,11 @@ pub fn serializer(bytes: &[u8]) -> Vec<u8> {
             result.expect("it is short");
             wire = appended.into();
         } else {
-            wire.extend(encoder.serialize(&message, options % 8 == 0).expect("it is short"));
+            wire.extend(
+                encoder
+                    .serialize(&message, options % 8 == 0)
+                    .expect("it is short"),
+            );
         }
         out.push(1);
     }

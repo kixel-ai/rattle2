@@ -6,9 +6,7 @@ use std::path::Path;
 use kodecs_rtmp::amf0::{
     Amf0DeserializationError, Amf0Value, Properties, Value, Values, serialize,
 };
-use kodecs_rtmp::wire::{
-    chunks, handshake, opening, put, put_bytes, random_of, serializer,
-};
+use kodecs_rtmp::wire::{chunks, handshake, opening, put, put_bytes, random_of, serializer};
 use rand::rngs::StdRng;
 use rand::{Rng, RngExt};
 

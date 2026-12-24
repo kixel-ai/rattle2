@@ -153,8 +153,14 @@ pub fn print_model() {
     // More gaps than a record may have, of which all are open, or a quarter is held or given up, with a reader that reports and
     // one that doesn't. They are short, since the interpreter is slow with so many.
     let (name, run, _) = MODEL[4];
-    for (silent, pattern) in [(1, 0), (0, 0), (1, 0b1100_0000), (1, 0b1000_0000), (0, 0b1000_0000)] {
-        let mut script = vec![0; 24];
+    for (silent, pattern) in [
+        (1, 0),
+        (0, 0),
+        (1, 0b1100_0000),
+        (1, 0b1000_0000),
+        (0, 0b1000_0000),
+    ] {
+        let mut script = vec![0; 13];
         random.fill_bytes(&mut script);
         script[..12].copy_from_slice(&[1, 0, 1, silent, 24, 77, 0, 0, 0, 214, pattern, 0]);
         println!("{name} {} {}", hex(&script), mix(1, &run(&script)));

@@ -1,0 +1,21 @@
+deps = [
+  "kio",
+  "kuic_base",
+  "kuic_fields",
+  "kuic_frame",
+  "kuic_probe",
+  "kuic_receive",
+  "kuic_resend",
+  "kuic_send",
+  "kuic_settings",
+  "qmux_half",
+  "qmux_order",
+  "qmux_streams",
+]
+
+# What it is a port of.
+[oracle.files."moq.quic-streams"]
+"rs/kuic/src/connection/datagram.rs" = "e07f433a388163e21f25eb19ec37afbd442b71dc"
+"rs/kuic/src/connection/streams/lease.rs" = "037a62d2ff338a2a886872952cf687d60298a0e8"
+"rs/kuic/src/connection/streams/mod.rs" = "1d740d56f630747598115243b90377b12df9ad2c"
+"rs/kuic/src/connection/streams/state.rs" = "52344afa097da9cbdb9bd6d0e09dc064fbfc0aa3"

@@ -1,0 +1,12 @@
+//! What a rendition's playlist lists: rows made of the grid's slots, the window that keeps the newest, and the cursor of a
+//! recording. It follows moq-hls's `export/segments.rs`, and what `export/rendition.rs` does with one identity's slots.
+#![total]
+#![never_panics]
+
+pub mod cursor;
+pub mod listing;
+pub mod window;
+
+pub use cursor::{Cursor, Lost, Next};
+pub use listing::{Listing, Row, max_groups, target_duration};
+pub use window::{Expiry, MAX_ROWS, Phase, Window};

@@ -252,7 +252,8 @@ pub struct Origin {
     pub forwards: bool,
     /// What it costs to go through the link to the peer, at least 1. Without it, the peer says, or else it is 1.
     pub cost: Option<u64>,
-    /// How many announcements the peer may have at once, and the bytes that their paths may take.
+    /// How many announcements the peer may have at once, and the bytes that their paths may take. As many of ours may lie above
+    /// prefixes that it asks for, each counted once for each of these.
     pub claims: usize,
     pub bytes: usize,
     /// How many tracks the peer may list for one broadcast, and the bytes that their names may take. A listing that has more

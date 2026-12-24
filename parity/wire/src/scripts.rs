@@ -1,29 +1,10 @@
-//! What `rattle/moq_route` and `rattle/moq_track` are compared on.
+//! What `rattle/moq_track` is compared on.
 
 use moq_net::open;
 
 use crate::run::Script;
 
-/// What the real crates of the route layer answer, and what the translation of the port does.
-pub const ROUTES: [Script; 5] = [
-    ("mesh", kixel_net::open::mesh::run, |it| {
-        moq_route::mesh(it).bytes().to_vec()
-    }),
-    ("hub", kixel_net::open::hub::run, |it| {
-        moq_route::hub(it).bytes().to_vec()
-    }),
-    ("drain", kixel_net::open::drain::run, |it| {
-        moq_route::drain(it).bytes().to_vec()
-    }),
-    ("tree", kixel_net::open::tree::run, |it| {
-        moq_route::tree(it).bytes().to_vec()
-    }),
-    ("moved", open::moved::run, |it| {
-        moq_route::moved(it).bytes().to_vec()
-    }),
-];
-
-/// The same for the track engine, whose scripts `parity/wire/moq-net` has for moq-net's cache and track.
+/// What moq-net's track engine answers, whose scripts `parity/wire/moq-net` has, and what the translation of the port does.
 pub const TRACK: [Script; 8] = [
     ("cache", open::cached::trace, moq_track::cache_trace),
     ("late", open::late::trace, moq_track::late_trace),

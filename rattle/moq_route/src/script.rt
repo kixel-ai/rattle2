@@ -1,7 +1,7 @@
 //! Steps for the parts of the route layer: `mesh`, `hub`, `drain`, `tree` and `moved` run them, and give all that the parts
 //! answer.
 //!
-//! `parity/wire` compiles those same files as Rust, with the real crates behind `api`. So the two run the same steps, and
+//! `parity/net` compiles those same files as Rust, with the real crates behind `api`. So the two run the same steps, and
 //! their answers have to be the same bytes.
 
 use std::collections::BTreeSet;
@@ -74,6 +74,25 @@ impl<'a> Script<'a> {
             });
         }
         Path::new(&text).unwrap_or(Path::empty())
+    }
+
+    /// Up to `most` paths next to each other, for more than a session is told at once.
+    pub fn many(&mut self, most: u8) -> Vec<Path> {
+        let parent = self.path();
+        let mut paths = Vec::new();
+        for index in 0..self.below(most) {
+            let mut text = String::new();
+            text.push_str(parent.as_str());
+            if !parent.is_empty() {
+                text.push('/');
+            }
+            text.push(('a' as u8 + index / 16) as char);
+            text.push(('a' as u8 + index % 16) as char);
+            if let Ok(path) = Path::new(&text) {
+                paths.push(path);
+            }
+        }
+        paths
     }
 
     pub fn paths(&mut self) -> Vec<Path> {

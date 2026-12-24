@@ -9,7 +9,9 @@
 #![total]
 #![never_panics]
 
+mod backlog;
 mod claims;
+mod copies;
 mod index;
 mod peer;
 mod requests;
@@ -17,6 +19,7 @@ mod router;
 mod routes;
 mod sessions;
 mod shown;
+mod stands;
 mod table;
 
 pub use router::{Changes, Router, Way, debounce};

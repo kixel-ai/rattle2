@@ -133,8 +133,8 @@ impl Drain {
         Ok(())
     }
 
-    /// Leave the session for another to the same peer without sending a GOAWAY, which would name this whole node as
-    /// draining. The session drains here as after [`Drain::send`], which may still follow.
+    /// Leave the session for another to the same peer without sending a GOAWAY, which would ask the peer to leave too. The
+    /// session drains here as after [`Drain::send`], which may still follow.
     pub fn leave(&mut self) {
         self.leaving = true;
     }

@@ -122,21 +122,32 @@ pub fn text(
     Ok(body.allocas + &body.code.text)
 }
 
-/// What an allocation gives, as the allocator's own `Result`.
-pub fn allocated(emitter: &mut Emitter, call: &str, result: Id) -> Result<String> {
+/// What the allocator gives for a size, as its own `Result`.
+pub fn allocated(emitter: &mut Emitter, size: &str, align: &str, call: &str, result: Id) -> Result<String> {
     let mut body = Body::new(emitter, Vec::new(), result);
+    let [empty, some, works, fails] = ["empty", "some", "works", "fails"].map(|it| body.label(it));
+    let is_empty = body.code.value(format_args!("icmp eq i64 {size}, 0"));
+    let line = format!("br i1 {is_empty}, label %{empty}, label %{some}");
+    body.code.line(format_args!("{line}"));
+    // A block without bytes is just its alignment. `malloc` never sees one, as LLVM may take what that gives for an address that
+    // no other block has.
+    body.code.starts(empty.clone());
+    let address = body.code.value(format_args!("inttoptr i64 {align} to ptr"));
+    body.code.goes_to(&works);
+    body.code.starts(some.clone());
     let block = body.code.value(format_args!("{call}"));
     let is_null = body.code.value(format_args!("icmp eq ptr {block}, null"));
-    let (fails, works) = (body.label("fails"), body.label("works"));
-    body.code.line(format_args!(
-        "br i1 {is_null}, label %{fails}, label %{works}"
-    ));
+    let line = format!("br i1 {is_null}, label %{fails}, label %{works}");
+    body.code.line(format_args!("{line}"));
     let form = body.emitter.form(result)?;
-    for (label, variant, value) in [
-        (works, 0, Value::one(block)),
-        (fails, 1, Value::unit()),
-    ] {
+    for (label, variant) in [(works, 0), (fails, 1)] {
         body.code.starts(label);
+        let value = match variant {
+            0 => Value::one(body.code.value(format_args!(
+                "phi ptr [ {address}, %{empty} ], [ {block}, %{some} ]"
+            ))),
+            _ => Value::unit(),
+        };
         let value = body.build(result, variant, &[value])?;
         value::give(&mut body.code, &form, &value);
     }

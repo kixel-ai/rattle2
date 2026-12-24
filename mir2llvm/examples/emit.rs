@@ -3,7 +3,7 @@
 //! [--checked] [--asan] [--mistake no-alias] [--export PATH]...`
 //!
 //! For `bench/bench.py`, `--mir FILE` is the MIR instead, `--rust FOLDER` writes `mir2rs`'s files in place of ours, and
-//! `--packages FOLDER` writes the packages of the benchmark and prints what our object has to export.
+//! `--package FOLDER` writes `bench.rs` and the Rust that calls our object, and prints what that has to export.
 
 #[path = "../tests/kit/mod.rs"]
 #[allow(dead_code, reason = "the tests use the rest")]
@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 fn main() -> Result<(), String> {
     let mut options = Options::default();
     let mut exports = Vec::new();
-    let (mut folder, mut mir, mut rust, mut packages) = (None, None, None, None);
+    let (mut folder, mut mir, mut rust, mut package) = (None, None, None, None);
     let mut arguments = std::env::args().skip(1);
     while let Some(argument) = arguments.next() {
         let mut value = || arguments.next().ok_or(format!("{argument} needs a value"));
@@ -51,7 +51,7 @@ fn main() -> Result<(), String> {
             "--export" => exports.push(value()?),
             "--mir" => mir = Some(value()?),
             "--rust" => rust = Some(PathBuf::from(value()?)),
-            "--packages" => packages = Some(PathBuf::from(value()?)),
+            "--package" => package = Some(PathBuf::from(value()?)),
             _ => folder = Some(argument),
         }
     }
@@ -61,18 +61,16 @@ fn main() -> Result<(), String> {
         own.mir = std::fs::read_to_string(&path).map_err(|it| format!("{path}: {it}"))?;
     }
     if let Some(out) = rust {
-        for (name, text) in mir2rs::generate(&own.folder, &own.mir, mir2rs::Goal::Speed, None)? {
-            std::fs::write(out.join(name), text).map_err(|it| format!("{name}: {it}"))?;
-        }
-        return Ok(());
+        return kit::replay::write_rust(&own, &out);
     }
-    if let Some(out) = packages {
+    if let Some(out) = package {
         let mut subjects = kit::replay::SUBJECTS.iter();
         let subject = subjects.find(|it| own.folder.ends_with(it.name));
-        let subject = subject.ok_or("no benchmark has that crate")?;
+        let subject = subject.ok_or("the tests have no such crate")?;
         let root = std::env::current_dir().map_err(|it| it.to_string())?;
-        kit::replay::write_rust(&own, subject.name, &root, &out.join(format!("rs_{}", subject.name)))?;
-        let exports = kit::replay::write(&own, subject, &root, &out.join(subject.name))?;
+        let program = kit::replay::benchmark(&root, subject.name)?;
+        let exports = kit::replay::write(&own, subject, &root, &out)?;
+        std::fs::write(out.join("bench.rs"), program).map_err(|it| it.to_string())?;
         println!("{}", exports.join("\n"));
         return Ok(());
     }

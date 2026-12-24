@@ -145,6 +145,31 @@ fn shim(name: &str, function: &Function) -> String {
     )
 }
 
+/// The same C function as ours, of `mir2rs`'s code.
+fn counterpart(name: &str, function: &Function) -> String {
+    let (mut outer, mut given) = (Vec::new(), Vec::new());
+    for (index, ty) in function.parameters.iter().enumerate() {
+        let is_by_value = is_by_value(ty);
+        outer.push(format!("a{index}: {}{ty}", if is_by_value { "" } else { "*const " }));
+        given.push(format!("a{index}{}", if is_by_value { "" } else { ".read()" }));
+    }
+    let result = function.result;
+    let call = format!("crate::mir::{name}({})", given.join(", "));
+    let (arrow, body) = match is_by_value(result) {
+        true => (format!(" -> {result}"), call),
+        false if result == "()" => (String::new(), call),
+        false => {
+            outer.insert(0, format!("result: *mut {result}"));
+            (String::new(), format!("result.write({call})"))
+        }
+    };
+    format!(
+        "#[unsafe(no_mangle)]\npub unsafe extern \"C\" fn {}({}){arrow} {{\n    unsafe {{ {body} }}\n}}\n",
+        mir2llvm::symbol(&function.path),
+        outer.join(", ")
+    )
+}
+
 /// The types of a module, without its functions and the data that they use.
 fn only_types(mir: &str) -> String {
     let mut text = String::new();
@@ -161,7 +186,7 @@ fn only_types(mir: &str) -> String {
 }
 
 /// The benchmark's program, which is Rattle too. Rust has all modules of a crate in one.
-fn benchmark(root: &Path, name: &str) -> Result<String, String> {
+pub fn benchmark(root: &Path, name: &str) -> Result<String, String> {
     let path = root.join(format!("mir2llvm/bench/bench_{name}/src/main.rt"));
     let text = std::fs::read_to_string(&path).map_err(|it| format!("{}: {it}", path.display()))?;
     let modules = ["cases", "leaf", "script"];
@@ -169,22 +194,22 @@ fn benchmark(root: &Path, name: &str) -> Result<String, String> {
     Ok(modules.iter().fold(text, flat))
 }
 
-/// Writes the package `rs_` and the crate's name, which has `mir2rs`'s own code, to compare with ours.
-pub fn write_rust(own: &Crate, name: &str, root: &Path, out: &Path) -> Result<(), String> {
-    let source = out.join("src");
-    std::fs::create_dir_all(&source).map_err(|it| it.to_string())?;
-    let manifest = format!(
-        "[package]\nname = \"rs_{name}\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[lib]\nname = \"{name}\"\n\n\
-         [dependencies]\nstand-ins = {{ path = \"{}/stand-ins\" }}\n\n[[bin]]\nname = \"rs_{name}\"\npath = \"src/bench.rs\"\n",
-        root.display()
-    );
-    let mut files = vec![
-        (out.join("Cargo.toml"), manifest),
-        (source.join("bench.rs"), benchmark(root, name)?),
-    ];
-    for (file, text) in mir2rs::generate(&own.folder, &own.mir, mir2rs::Goal::Speed, None)? {
-        files.push((source.join(file), text));
+/// Writes `mir2rs`'s files, and beside its `lib.rs` a `c.rs` that exports the same C functions as our object.
+pub fn write_rust(own: &Crate, out: &Path) -> Result<(), String> {
+    let files = mir2rs::generate(&own.folder, &own.mir, mir2rs::Goal::Speed, None)?;
+    let texts: BTreeMap<&str, String> = files.into_iter().collect();
+    let mut exports = "#![allow(clippy::all, improper_ctypes_definitions)]\nuse crate::mir::*;\n".to_string();
+    for (name, function) in functions(&texts["mir.rs"]) {
+        if texts["api.rs"].contains(&format!("mir::{name}(")) {
+            exports += &counterpart(name, &function);
+        }
     }
+    std::fs::create_dir_all(out).map_err(|it| it.to_string())?;
+    let mut files = vec![
+        (out.join("c.rs"), texts["lib.rs"].clone() + "\nmod exports;\n"),
+        (out.join("exports.rs"), exports),
+    ];
+    files.extend(texts.into_iter().map(|(file, text)| (out.join(file), text)));
     save(files)
 }
 
@@ -255,7 +280,7 @@ pub fn write(own: &Crate, subject: &Subject, root: &Path, out: &Path) -> Result<
     }
     let build = "fn main() {\n    println!(\"cargo::rustc-link-search=native={}/lib\", env!(\"CARGO_MANIFEST_DIR\"));\n    \
                  println!(\"cargo::rustc-link-lib=dylib=ours\");\n}\n";
-    let mut files = vec![
+    save(vec![
         (out.join("build.rs"), build.to_string()),
         (source.join("api.rs"), api),
         (source.join("lib.rs"), lib),
@@ -263,12 +288,7 @@ pub fn write(own: &Crate, subject: &Subject, root: &Path, out: &Path) -> Result<
         (source.join("ours.rs"), ours),
         (source.join("rt.rs"), texts["rt.rs"].clone()),
         (source.join("simd.rs"), texts["simd.rs"].clone()),
-    ];
-    if let Ok(text) = benchmark(root, name) {
-        manifest += &format!("\n[[bin]]\nname = \"ours_{name}\"\npath = \"src/bench.rs\"\n");
-        files.push((source.join("bench.rs"), text));
-    }
-    files.push((out.join("Cargo.toml"), manifest));
-    save(files)?;
+        (out.join("Cargo.toml"), manifest),
+    ])?;
     Ok(exports)
 }

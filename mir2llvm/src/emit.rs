@@ -177,11 +177,13 @@ pub fn emit(types: &mut Types, request: &Request, options: &Options) -> Result<S
     Ok(text)
 }
 
-/// What `runtime.c` has. Its own attributes are facts about that file.
+/// What `runtime.c` has. Its own attributes are facts about that file. Those of the allocator are what LLVM knows of `malloc`,
+/// and what rustc says of Rust's: a block is new, and may be left out if nothing needs it.
 const DECLARATIONS: &str = "
-declare ptr @mir2llvm_allocate(i64, i64, i1 zeroext) nounwind
+declare noalias ptr @mir2llvm_allocate(i64, i64 allocalign) nounwind allockind(\"alloc,uninitialized,aligned\") allocsize(0) \"alloc-family\"=\"mir2llvm\"
+declare noalias ptr @mir2llvm_allocate_zeroed(i64, i64 allocalign) nounwind allockind(\"alloc,zeroed,aligned\") allocsize(0) \"alloc-family\"=\"mir2llvm\"
 declare ptr @mir2llvm_reallocate(ptr, i64, i64, i64) nounwind
-declare void @mir2llvm_deallocate(ptr, i64, i64) nounwind
+declare void @mir2llvm_deallocate(ptr allocptr, i64, i64) nounwind allockind(\"free\") \"alloc-family\"=\"mir2llvm\"
 declare void @mir2llvm_abort() noreturn nounwind cold
 declare void @mir2llvm_holds(i1 zeroext) nounwind
 declare void @mir2llvm_wait(ptr, i32, i64, i1 zeroext) nounwind
@@ -393,20 +395,24 @@ impl<'p> Emitter<'_, 'p> {
                 .split_first()
                 .is_some_and(|(first, rest)| first == "non_null" && rest == expected)
         };
-        let call = match operation {
+        let (size, align, call) = match operation {
             "allocate" if has(&["usize", "usize"]) => {
-                "call ptr @mir2llvm_allocate(i64 %a1, i64 %a2, i1 zeroext false)"
+                ("%a1", "%a2", "call ptr @mir2llvm_allocate(i64 %a1, i64 %a2)")
             }
             "allocate_zeroed" if has(&["usize", "usize"]) => {
-                "call ptr @mir2llvm_allocate(i64 %a1, i64 %a2, i1 zeroext true)"
+                ("%a1", "%a2", "call ptr @mir2llvm_allocate_zeroed(i64 %a1, i64 %a2)")
             }
+            // The runtime itself handles both sizes of this one, also if they are 0.
             "reallocate" if has(&["raw_pointer", "usize", "usize", "usize"]) => {
-                "call ptr @mir2llvm_reallocate(ptr %a1, i64 %a2, i64 %a3, i64 %a4)"
+                ("1", "%a4", "call ptr @mir2llvm_reallocate(ptr %a1, i64 %a2, i64 %a3, i64 %a4)")
             }
             "deallocate" if has(&["raw_pointer", "usize", "usize"]) => {
                 let call = planted!(self.options, Leak => "",
                     "  call void @mir2llvm_deallocate(ptr %a1, i64 %a2, i64 %a3)\n");
-                return Ok(format!("{call}  ret void\n"));
+                return Ok(format!(
+                    "  %is_empty = icmp eq i64 %a2, 0\n  br i1 %is_empty, label %end, label %some\n\
+                     some:\n{call}  br label %end\nend:\n  ret void\n"
+                ));
             }
             _ => return Err(format!("no translation for the allocator's `{operation}`")),
         };
@@ -422,7 +428,7 @@ impl<'p> Emitter<'_, 'p> {
         if self.layout(error)?.size != 0 {
             return Err("the allocator's error has a size".into());
         }
-        body::allocated(self, call, result)
+        body::allocated(self, size, align, call, result)
     }
 
     // ---- Exports

@@ -29,12 +29,8 @@ int posix_memalign(void **block, size_t align, size_t size);
 
 static bool is_plain(size_t size, size_t align) { return align <= MALLOC_ALIGN && align <= size; }
 
-// Rattle's allocator takes a size of 0, for which it needs only an address with the alignment. Null is a failure. A block that
-// isn't of size 0 is one that Rust's own allocator could have made, but for Windows.
-void *mir2llvm_allocate(uint64_t size, uint64_t align, bool is_zeroed) {
-  if (size == 0) return (void *)(uintptr_t)align;
-  if (size > (uint64_t)INT64_MAX - (align - 1)) return NULL;
-  if (is_plain(size, align)) return is_zeroed ? calloc(1, size) : malloc(size);
+// Apart from the rest, which so needs no stack.
+__attribute__((noinline, cold)) static void *allocate_aligned(size_t size, size_t align, bool is_zeroed) {
 #ifdef _WIN32
   void *block = _aligned_malloc(size, align);
 #else
@@ -45,25 +41,35 @@ void *mir2llvm_allocate(uint64_t size, uint64_t align, bool is_zeroed) {
   return block;
 }
 
+// Null is a failure. A block is one that Rust's own allocator could have made, but for Windows.
+static void *allocate(size_t size, size_t align, bool is_zeroed) {
+  if (size > (size_t)INT64_MAX - (align - 1)) return NULL;
+  if (is_plain(size, align)) return is_zeroed ? calloc(1, size) : malloc(size);
+  return allocate_aligned(size, align, is_zeroed);
+}
+
+// For these the size isn't 0.
+void *mir2llvm_allocate(uint64_t size, uint64_t align) { return allocate(size, align, false); }
+void *mir2llvm_allocate_zeroed(uint64_t size, uint64_t align) { return allocate(size, align, true); }
+
 void mir2llvm_deallocate(void *block, uint64_t size, uint64_t align) {
-  if (size == 0) return;
 #ifdef _WIN32
   if (!is_plain(size, align)) {
     _aligned_free(block);
     return;
   }
 #endif
-  (void)align;
+  (void)size, (void)align;
   free(block);
 }
 
-// If this gives null the old block is as it was.
+// If this gives null the old block is as it was. A block of size 0 is only an address with the alignment, for both sizes here.
 void *mir2llvm_reallocate(void *block, uint64_t size, uint64_t new_size, uint64_t align) {
   if (size != 0 && new_size <= INT64_MAX && is_plain(size, align) && is_plain(new_size, align)) return realloc(block, new_size);
-  void *new_block = mir2llvm_allocate(new_size, align, false);
+  void *new_block = new_size == 0 ? (void *)(uintptr_t)align : allocate(new_size, align, false);
   if (new_block == NULL) return NULL;
   if (size != 0 && new_size != 0) memcpy(new_block, block, size < new_size ? size : new_size);
-  mir2llvm_deallocate(block, size, align);
+  if (size != 0) mir2llvm_deallocate(block, size, align);
   return new_block;
 }
 

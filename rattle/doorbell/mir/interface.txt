@@ -1,0 +1,124 @@
+public_type doorbell::sleepers::Sleepers {
+    doc What threads sleep on. Only a `Mark` gives a `Listener`, and only a `Duty` gives notice.
+    derive "Drop"
+    field "changed" "Condvar" private
+    send
+    sync
+    drop "doorbell::sleepers::Sleepers::impl-Drop::drop"
+}
+public_type doorbell::sleepers::Duty {
+    doc The duty to wake whoever sleeps. One that is lost doesn't compile.
+    field "0" "()" private
+    send
+    sync
+}
+public_type doorbell::sleepers::Mark {
+    doc Whether somebody sleeps, or is about to. It belongs under the lock.
+    derive "Drop"
+    field "is_set" "bool" private invariant
+    field "duty" "Slot<Duty>" private invariant
+    doc It takes no room, so `is_set` says at run time whether it is there.
+    ghost "matches"
+    send
+    sync
+    drop "doorbell::sleepers::Mark::impl-Drop::drop"
+}
+public_impl doorbell::sleepers "std::marker::Model" for "Mark"
+public_fn "doorbell::sleepers::impl-Sleepers::new" {
+    on "Sleepers" "doorbell::sleepers::Sleepers"
+    total
+    result "Sleepers" "doorbell::sleepers::Sleepers"
+}
+public_fn "doorbell::sleepers::impl-Mark::new" {
+    on "Mark" "doorbell::sleepers::Mark"
+    total
+    result "Mark" "doorbell::sleepers::Mark"
+    clause "ensures"
+}
+public_fn "doorbell::sleepers::impl-Mark::sleep" {
+    doc Sets the mark. Unlock, call `wait` on the result, and lock again: a notice from here on ends that wait.
+    on "Mark" "doorbell::sleepers::Mark"
+    total
+    lifetime "'a"
+    receiver "&mut self" "doorbell::sleepers::Mark"
+    parameter sleepers "&'a Sleepers" "doorbell::sleepers::Sleepers"
+    result "Listener<'a>"
+    clause "ensures"
+}
+public_fn "doorbell::sleepers::impl-Mark::take" {
+    doc Takes the mark, for whoever has something for the sleepers.
+    on "Mark" "doorbell::sleepers::Mark"
+    total
+    receiver "&mut self" "doorbell::sleepers::Mark"
+    result "Option<Duty>" "doorbell::sleepers::Duty"
+    clause "ensures"
+}
+public_fn "doorbell::sleepers::impl-Duty::wake" {
+    doc Wakes all who sleep, so one mark stands for all of them. Call it once the lock is free, or they wake up only to wait
+    doc for that.
+    on "Duty" "doorbell::sleepers::Duty"
+    total
+    receiver "self" "doorbell::sleepers::Duty"
+    parameter sleepers "&Sleepers" "doorbell::sleepers::Sleepers"
+}
+public_type doorbell::bell::News {
+    doc What there is to hear.
+    derive "Clone"
+    derive "Copy"
+    enum
+    variant "Nothing" unit
+    variant "Rung" unit
+    doc Somebody rang, once or more often.
+    variant "Closed" unit
+    doc Nobody will ring again.
+    send
+    sync
+    implements "Clone"
+}
+public_type doorbell::bell::Doorbell {
+    doc Any number of threads may ring, and any number may wait.
+    derive "Drop"
+    field "state" "Mutex<State, Leveled>" private invariant
+    field "sleepers" "Sleepers" private
+    ghost "level"
+    send
+    sync
+    drop "doorbell::bell::Doorbell::impl-Drop::drop"
+}
+public_fn "doorbell::bell::impl-Doorbell::new" {
+    on "Doorbell" "doorbell::bell::Doorbell"
+    total
+    result "Doorbell" "doorbell::bell::Doorbell"
+}
+public_fn "doorbell::bell::impl-Doorbell::raise" {
+    doc Several rings that nobody has heard yet are one.
+    on "Doorbell" "doorbell::bell::Doorbell"
+    receiver "&self" "doorbell::bell::Doorbell"
+    clause "total_if"
+}
+public_fn "doorbell::bell::impl-Doorbell::close" {
+    doc A ring that nobody has heard yet is lost, as in moq.
+    on "Doorbell" "doorbell::bell::Doorbell"
+    receiver "&self" "doorbell::bell::Doorbell"
+    clause "total_if"
+}
+public_fn "doorbell::bell::impl-Doorbell::try_next" {
+    doc `next` for a thread that doesn't want to sleep.
+    on "Doorbell" "doorbell::bell::Doorbell"
+    receiver "&self" "doorbell::bell::Doorbell"
+    result "News" "doorbell::bell::News"
+    clause "total_if"
+}
+public_fn "doorbell::bell::impl-Doorbell::next" {
+    doc Sleeps until somebody rings, and is false once the bell is closed. Nobody may ever ring, so no contract says that it
+    doc ends.
+    on "Doorbell" "doorbell::bell::Doorbell"
+    receiver "&self" "doorbell::bell::Doorbell"
+    result "bool"
+}
+public_fn doorbell::cases::doorbell_cases {
+    doc Does what the bytes say to one doorbell, and never sleeps. `generated/doorbell/tests/interpreter.rs` does the same from
+    doc safe Rust, and has to get the same.
+    parameter bytes "&[u8]"
+    result "u64"
+}

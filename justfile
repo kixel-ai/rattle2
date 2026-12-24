@@ -134,7 +134,7 @@ crypto-bench: toolchain
 # Look for undefined behavior and leaks with Miri in each crate that didn't pass before, or in the tests with these names or of a crate, as with `-E 'package(slab)'`.
 [positional-arguments]
 miri *args:
-    quest gate mir2rs/tests/{{ if args == "" { "gate.py miri miri-scalar" } else { "miri.sh nextest run --no-fail-fast --workspace --exclude migrate --exclude parity --exclude rattle-native --exclude snek --tests --target x86_64-unknown-linux-gnu" } }} "$@"
+    quest gate mir2rs/tests/{{ if args == "" { "gate.py miri miri-scalar" } else { "miri.sh nextest run --no-fail-fast --workspace --exclude migrate --exclude parity --exclude rattle-ir --exclude rattle-native --exclude snek --tests --target x86_64-unknown-linux-gnu" } }} "$@"
 
 # Build the bundle that `just toolchain` downloads from source, as .tmp/stdlib.tar.zst. Takes about 5 minutes.
 stdlib:
@@ -224,6 +224,10 @@ ffi-js:
 # Time the same calls from Rust.
 ffi-bench:
     nix develop .#bench --command quest gate swole bench -- -p rattle2-moq --bench calls
+
+# Count what it costs to wake a thread, to have it reply, to share with it and to keep something for each.
+thread-costs: toolchain
+    nix develop .#bench --command quest gate rattle/thread_costs/run.sh
 
 # Compare an engine per worker with moq-net's shared track and the least of a shared ring (sim, bench, latency or heap).
 worker-bench mode *args:
@@ -398,16 +402,25 @@ auth-record:
     quest gate cargo run --profile fuzz --manifest-path parity/auth/Cargo.toml -- record >.tmp/auth/moq.txt
     mv .tmp/auth/moq.txt rattle/moq_auth/moq.txt
 
-# Compare rattle/moq_mux_core with moq-mux, on this many random inputs of each kind. It gets moq from GitHub.
-mux count="4000000":
+# Compare rattle/moq_mux_core, rattle/moq_mux_fmp4 and rattle/moq_jitter with moq-mux, on this many random inputs of each kind, or of those named. It gets moq from GitHub. A million of `jitter` take 6 CPU-minutes.
+mux count="4000000" *kinds:
     parity/mux/fetch.sh
-    quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- {{ count }}
+    quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- {{ count }} {{ kinds }}
 
-# Record what moq-mux answers, which `just ci` compares with rattle/moq_mux_core. Then run `just mir moq_mux_core`.
+# Run moq-mux's own tests of the jitter buffer, with rattle/moq_jitter beside it: both answer each call, and have to agree.
+mux-tests:
+    parity/mux/fetch.sh
+    quest gate cargo test --manifest-path .tmp/mux/moq/rs/moq-mux/Cargo.toml --lib -- jitter::
+
+# Record what moq-mux answers, which `just ci` compares with the port's crates. Then run `just mir moq_mux_core moq_mux_fmp4 moq_jitter`.
 mux-record:
     parity/mux/fetch.sh
-    quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- record >.tmp/mux/moq.txt
+    quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- record annexb av1 fmp4 times >.tmp/mux/moq.txt
     mv .tmp/mux/moq.txt rattle/moq_mux_core/moq.txt
+    quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- record write segment remux >.tmp/mux/moq.txt
+    mv .tmp/mux/moq.txt rattle/moq_mux_fmp4/moq.txt
+    quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- record jitter >.tmp/mux/moq.txt
+    mv .tmp/mux/moq.txt rattle/moq_jitter/moq.txt
 
 # Compare rattle/kuic_base with the files of moq's own kuic, on this many random inputs of each kind. It gets them from GitHub.
 kuic-base count="2000000": (kuic "base" count)

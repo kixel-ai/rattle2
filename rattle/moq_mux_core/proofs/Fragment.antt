@@ -1,0 +1,481 @@
+-- The boxes of a written fragment are found and read.
+from RattleGenerated.Prelude use ThisTarget
+mod Fragment ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Auto use auto
+from RattleGenerated.Prelude use
+    Bool, List, None, Ok, Option, Some, [], eqb, false, inl, inr, length, refl, true, ℕ, ◌+◌, ◌++◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌∷◌, ◌⊎◌
+use Rattle.moq_mux_core.crate.needs as needs
+from Rattle.moq_mux_core.specs.Lemmas.Boxes use Ends, Finds, boxed, no_error, unboxed, unended, walk_from
+from Rattle.moq_mux_core.specs.Lemmas.Written use
+    bits, clash, entries_least, file_fits, inside, moof_body_size, moof_box_fits, some_is, traf_fits
+from Rattle.moq_mux_core.specs.Written use
+    Claims, FileLeft, IsAtom, IsBare, IsRun, IsTraf, Item, LeafClaims, MDAT, MFHD, MOOF, MoofLeft, Muxed, Readable, Sum, TFDT, TFHD, TRAF, TRUN, TrafLeft,
+    Walk, box, boxes, entries, file, fragment, item, mfhd, moof, moof_size, shape, tfdt, tfhd, traf, trun, trun_word
+from Rattle.moq_mux_core.types use
+    annexb-Span as Span, fmp4-Atom as Atom, fmp4-FragmentError as FragmentError, fmp4-Run as Run, fmp4-Tfhd as Tfhd, fmp4-Traf as Traf
+from native.List use drop, length-append, take, take-length
+from std.List use append-nil
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev pub body_of : List ℕ → Atom → List ℕ
+body_of all it = drop it.body.start (take it.body.end all)
+
+-- ---- A `traf`
+
+abbrev pub Head : Option Tfhd → Type 0
+Head it = (head : Tfhd) × (it ≡ Some head) × IsBare head
+
+abbrev pub AtTfhd : (offset : ℕ) → Muxed → List ℕ → Option Tfhd → Option ℕ → List Run → Atom → Type 0
+AtTfhd offset it all head time runs atom =
+    (atom.kind ≡ TFHD) × (body_of all atom ≡ tfhd it) × (head ≡ None) × (time ≡ None) × (runs ≡ [])
+    × Walk all atom.body.end [ item TFDT (tfdt it), item TRUN (trun offset it.samples) ]
+
+abbrev pub AtTfdt : (offset : ℕ) → Muxed → List ℕ → Option Tfhd → Option ℕ → List Run → Atom → Type 0
+AtTfdt offset it all head time runs atom =
+    (atom.kind ≡ TFDT) × (body_of all atom ≡ tfdt it) × Head head × (time ≡ None) × (runs ≡ [])
+    × Walk all atom.body.end [ item TRUN (trun offset it.samples) ]
+
+abbrev pub AtTrun : (offset : ℕ) → Muxed → List ℕ → Option Tfhd → Option ℕ → List Run → Atom → Type 0
+AtTrun offset it all head time runs atom =
+    (atom.kind ≡ TRUN) × (body_of all atom ≡ trun offset it.samples) × Head head × (time ≡ Some it.base) × (runs ≡ [])
+    × Walk all atom.body.end []
+
+pub traf_next : {offset : ℕ} {it : Muxed} {all : List ℕ} {at : ℕ} {head : Option Tfhd} {time : Option ℕ} {runs : List Run}
+    {result : _} {found : Option Atom} {atom : Atom} → TrafLeft offset it all at head time runs → Ends all at result → Finds all at result
+    → result ≡ Ok found → found ≡ Some atom
+    → AtTfhd offset it all head time runs atom ⊎ AtTfdt offset it all head time runs atom ⊎ AtTrun offset it all head time runs atom
+traf_next {offset} {it} left ends finds is some_ = elim left [
+    inl a ↦ let b = boxed _ _ a.0 finds is some_ in inl (b.0.same_kind, b.0.has, a.1, a.2, a.3, b.1)
+    | inr (more) ↦ elim more.1 [
+      inl a ↦ let b = boxed _ _ a.0 finds is some_ in inr (inl (b.0.same_kind, b.0.has, more.0, a.1, a.2, b.1))
+      | inr (inl a) ↦ let b = boxed _ _ a.0 finds is some_ in inr (inr (b.0.same_kind, b.0.has, more.0, a.1, a.2, b.1))
+      | inr (inr a) ↦ absurd (unboxed a.0 ends is some_)
+    ]
+  ]
+
+is_tfhd : {offset : ℕ} {it : Muxed} {all : List ℕ} {head : Option Tfhd} {time : Option ℕ} {runs : List Run} {atom : Atom}
+    → AtTfhd offset it all head time runs atom ⊎ AtTfdt offset it all head time runs atom ⊎ AtTrun offset it all head time runs atom
+    → atom.kind ≡ TFHD → AtTfhd offset it all head time runs atom
+is_tfhd next is = elim next [ inl a ↦ a | inr (inl a) ↦ absurd (omega (a.0, is)) | inr (inr a) ↦ absurd (omega (a.0, is)) ]
+
+is_tfdt : {offset : ℕ} {it : Muxed} {all : List ℕ} {head : Option Tfhd} {time : Option ℕ} {runs : List Run} {atom : Atom}
+    → AtTfhd offset it all head time runs atom ⊎ AtTfdt offset it all head time runs atom ⊎ AtTrun offset it all head time runs atom
+    → atom.kind ≡ TFDT → AtTfdt offset it all head time runs atom
+is_tfdt next is = elim next [ inl a ↦ absurd (omega (a.0, is)) | inr (inl a) ↦ a | inr (inr a) ↦ absurd (omega (a.0, is)) ]
+
+is_trun : {offset : ℕ} {it : Muxed} {all : List ℕ} {head : Option Tfhd} {time : Option ℕ} {runs : List Run} {atom : Atom}
+    → AtTfhd offset it all head time runs atom ⊎ AtTfdt offset it all head time runs atom ⊎ AtTrun offset it all head time runs atom
+    → atom.kind ≡ TRUN → AtTrun offset it all head time runs atom
+is_trun next is = elim next [ inl a ↦ absurd (omega (a.0, is)) | inr (inl a) ↦ absurd (omega (a.0, is)) | inr (inr a) ↦ a ]
+
+empty_rest : (rest : List ℕ) (is_empty : Bool) → rest ≡ [] → is_empty ≡ eqb (length rest) 0 → is_empty ≡ false → ⊥
+empty_rest rest is_empty none_ is was = grind_qf only (none_, is, was)
+
+pub fmp4-read_traf-returns-in_err-next_atom-clause-inverse {𝓁} : needs.fmp4-read_traf-returns-in_err-next_atom-clause-inverse-goal {𝓁}
+fmp4-read_traf-returns-in_err-next_atom-clause-inverse known offset it fits readable is =
+    let now = known.boxes.invariant.1 offset it fits readable is in
+    absurd (elim now [
+      inl a ↦ no_error _ a.0 known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_err-next_atom.is
+      | inr more ↦ elim more.1 [
+        inl a ↦ no_error _ a.0 known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_err-next_atom.is
+        | inr (inl a) ↦ no_error _ a.0 known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_err-next_atom.is
+        | inr (inr a) ↦ no_error _ a.0 known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_err-next_atom.is
+      ]
+    ])
+
+pub fmp4-read_traf-returns-else-read_tfhd-clause-inverse {𝓁} : needs.fmp4-read_traf-returns-else-read_tfhd-clause-inverse-goal {𝓁}
+fmp4-read_traf-returns-else-read_tfhd-clause-inverse known offset it fits readable is =
+    let now = known.boxes.invariant.1 offset it fits readable is in
+    let next = traf_next {offset = offset} {it = it} now known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_ok-next_atom.is known.in-Some.is in
+    let here = is_tfhd {offset = offset} {it = it} next known.in_1952868452.is in
+    let read = known.read_tfhd-reader.ensures.inverse it.track readable.track_fits (known.within-body.ensures.bytes ∙ here.1) in
+    absurd (clash read.1 known.in-None-read_tfhd.is)
+
+pub fmp4-read_traf-returns-then-not-is_empty-clause-inverse {𝓁} : needs.fmp4-read_traf-returns-then-not-is_empty-clause-inverse-goal {𝓁}
+fmp4-read_traf-returns-then-not-is_empty-clause-inverse known offset it fits readable is =
+    let now = known.boxes.invariant.1 offset it fits readable is in
+    let next = traf_next {offset = offset} {it = it} now known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_ok-next_atom.is known.in-Some.is in
+    let here = is_tfhd {offset = offset} {it = it} next known.in_1952868452.is in
+    let read = known.read_tfhd-reader.ensures.inverse it.track readable.track_fits (known.within-body.ensures.bytes ∙ here.1) in
+    let same : read.0 ≡ known.in-Some-read_tfhd.field-0 = sym (inside read.1 known.in-Some-read_tfhd.is) in
+    absurd (elim known.after-if-is_some-in_1952868452.branch [
+      inl way ↦ some_is known.boxes.tfhd _ known.is_some.ensures.value here.2 way.if-is_some.is
+      | inr way ↦ empty_rest _ _ (ap (λ r. r.0.rest.now) (sym same) ∙ read.2) way.is_empty.ensures.value way.if-not-is_empty.is
+    ])
+
+pub fmp4-read_traf-returns-else-read_tfdt-clause-inverse {𝓁} : needs.fmp4-read_traf-returns-else-read_tfdt-clause-inverse-goal {𝓁}
+fmp4-read_traf-returns-else-read_tfdt-clause-inverse known offset it fits readable is =
+    let now = known.boxes.invariant.1 offset it fits readable is in
+    let next = traf_next {offset = offset} {it = it} now known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_ok-next_atom.is known.in-Some.is in
+    let here = is_tfdt {offset = offset} {it = it} next known.in_1952867444.is in
+    let read = known.read_tfdt-reader.ensures.inverse it.base readable.base_fits (known.within-body.ensures.bytes ∙ here.1) in
+    absurd (clash read.1 known.in-None-read_tfdt.is)
+
+pub fmp4-read_traf-returns-then-not-is_empty-2-clause-inverse {𝓁} : needs.fmp4-read_traf-returns-then-not-is_empty-2-clause-inverse-goal {𝓁}
+fmp4-read_traf-returns-then-not-is_empty-2-clause-inverse known offset it fits readable is =
+    let now = known.boxes.invariant.1 offset it fits readable is in
+    let next = traf_next {offset = offset} {it = it} now known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_ok-next_atom.is known.in-Some.is in
+    let here = is_tfdt {offset = offset} {it = it} next known.in_1952867444.is in
+    let read = known.read_tfdt-reader.ensures.inverse it.base readable.base_fits (known.within-body.ensures.bytes ∙ here.1) in
+    let same : read.0 ≡ known.in-Some-read_tfdt.field-0 = sym (inside read.1 known.in-Some-read_tfdt.is) in
+    absurd (elim known.after-if-is_some-in_1952867444-2.branch [
+      inl way ↦ some_is known.boxes.decode_time _ known.is_some-in_1952867444.ensures.value here.3 way.if-is_some-in_1952867444.is
+      | inr way ↦ empty_rest _ _ (ap (λ r. r.0.rest.now) (sym same) ∙ read.2) way.is_empty-else-is_some.ensures.value way.if-not-is_empty-else-is_some.is
+    ])
+
+pub fmp4-read_traf-returns-in_err-ok_or-clause-inverse {𝓁} : needs.fmp4-read_traf-returns-in_err-ok_or-clause-inverse-goal {𝓁}
+fmp4-read_traf-returns-in_err-ok_or-clause-inverse known offset it fits readable is =
+    let now = known.boxes.invariant.1 offset it fits readable is in
+    let next = traf_next {offset = offset} {it = it} now known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_ok-next_atom.is known.in-Some.is in
+    let here = is_trun {offset = offset} {it = it} next known.in_1953658222.is in
+    let read = known.read_trun.ensures.inverse offset it.samples fits (omega readable.count_fits) (known.within-body.ensures.bytes ∙ here.1) in
+    absurd (grind_qf only (read.1, known.ok_or.ensures.value, known.in_err-ok_or.is))
+
+pub fmp4-read_traf-returns-in_err-check_leaf-clause-inverse {𝓁} : needs.fmp4-read_traf-returns-in_err-check_leaf-clause-inverse-goal {𝓁}
+fmp4-read_traf-returns-in_err-check_leaf-clause-inverse known offset it fits readable is =
+    let now = known.boxes.invariant.1 offset it fits readable is in
+    let next = traf_next {offset = offset} {it = it} now known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_ok-next_atom.is known.in-Some.is in
+    absurd (elim next [
+      inl a ↦ grind_qf only (a.0, known.in_default.is)
+      | inr (inl a) ↦ grind_qf only (a.0, known.in_default.is)
+      | inr (inr a) ↦ grind_qf only (a.0, known.in_default.is)
+    ])
+
+pub fmp4-read_traf-boxes-preserved {𝓁} : needs.fmp4-read_traf-boxes-preserved-goal {𝓁}
+fmp4-read_traf-boxes-preserved known  =
+    ( grind,
+      λ offset it fits readable is.
+        let now = known.boxes.invariant.1 offset it fits readable is in
+        let next = traf_next {offset = offset} {it = it} now known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_ok-next_atom.is known.in-Some.is in
+        let on : (left : List Item) → Walk known.args.data.now known.in-Some.field-0.body.end left → Walk known.args.data.now known.end-at.result left =
+          λ left. subst (λ at. Walk known.args.data.now at left) (sym known.end-at.ensures.value) in
+        elim known.match-kind.branch [
+          inl way ↦
+            let here = is_tfhd {offset = offset} {it = it} next way.in_1952868452.is in
+            let read = way.read_tfhd-reader.ensures.inverse it.track readable.track_fits (known.within-body.ensures.bytes ∙ here.1) in
+            let same : read.0 ≡ way.in-Some-read_tfhd.field-0 = sym (inside read.1 way.in-Some-read_tfhd.is) in
+            inr (( way.in-Some-read_tfhd.field-0.1, way.tfhd-is, subst (λ r. IsBare r.1) same read.3 ),
+              inl (on _ here.5, way.decode_time-is ∙ here.3, way.runs-is ∙ here.4))
+          | inr (inl way) ↦
+            let here = is_tfdt {offset = offset} {it = it} next way.in_1952867444.is in
+            let read = way.read_tfdt-reader.ensures.inverse it.base readable.base_fits (known.within-body.ensures.bytes ∙ here.1) in
+            let same : read.0 ≡ way.in-Some-read_tfdt.field-0 = sym (inside read.1 way.in-Some-read_tfdt.is) in
+            inr (( here.2.0, way.tfhd-is ∙ here.2.1, here.2.2 ),
+              inr (inl (on _ here.5, way.decode_time-is ∙ ap (λ r. Some r.1) (sym same) ∙ ap Some read.3, way.runs-is ∙ here.4)))
+          | inr (inr (inl way)) ↦
+            let here = is_trun {offset = offset} {it = it} next way.in_1953658222.is in
+            let read = way.read_trun.ensures.inverse offset it.samples fits (omega readable.count_fits) (known.within-body.ensures.bytes ∙ here.1) in
+            let same : read.0 ≡ way.in_ok-ok_or.field-0 = grind_qf only (read.1, way.ok_or.ensures.value, way.in_ok-ok_or.is) in
+            inr (( here.2.0, way.tfhd-is ∙ here.2.1, here.2.2 ),
+              inr (inr (on _ here.5, way.decode_time-is ∙ here.3, way.in_ok-ok_or.field-0,
+                way.runs-is ∙ way.push.ensures.value ∙ ap (λ l. l ++ [ way.in_ok-ok_or.field-0 ]) here.4, subst (IsRun offset it.samples) same read.2)))
+          | inr (inr (inr way)) ↦ absurd (elim next [
+            inl a ↦ grind_qf only (a.0, way.in_default.is)
+            | inr (inl a) ↦ grind_qf only (a.0, way.in_default.is)
+            | inr (inr a) ↦ grind_qf only (a.0, way.in_default.is)
+          ])
+        ] )
+
+pub traf_done : {offset : ℕ} {it : Muxed} {all : List ℕ} {at : ℕ} {head : Option Tfhd} {time : Option ℕ} {runs : List Run}
+    {result : _} {found : Option Atom} → TrafLeft offset it all at head time runs → Finds all at result → result ≡ Ok found → found ≡ None
+    → Head head × (time ≡ Some it.base) × (run : Run) × (runs ≡ [ run ]) × IsRun offset it.samples run
+traf_done left finds is none_ = elim left [
+    inl a ↦ absurd (unended _ _ a.0 finds is none_)
+    | inr more ↦ elim more.1 [
+      inl a ↦ absurd (unended _ _ a.0 finds is none_)
+      | inr (inl a) ↦ absurd (unended _ _ a.0 finds is none_)
+      | inr (inr a) ↦ (more.0, a.1, a.2, a.3, a.4)
+    ]
+  ]
+
+pub fmp4-read_traf-returns-else-tfhd-clause-inverse {𝓁} : needs.fmp4-read_traf-returns-else-tfhd-clause-inverse-goal {𝓁}
+fmp4-read_traf-returns-else-tfhd-clause-inverse known offset it fits readable is =
+    let now = known.boxes.invariant.1 offset it fits readable is in
+    let end = traf_done {offset = offset} {it = it} now known.next_atom.ensures.inverse known.in_ok-next_atom.is known.in-None.is in
+    absurd (clash end.0.1 known.in-None-tfhd.is)
+
+pub fmp4-read_traf-returns-clause-inverse {𝓁} : needs.fmp4-read_traf-returns-clause-inverse-goal {𝓁}
+fmp4-read_traf-returns-clause-inverse known offset it fits readable is =
+    let now = known.boxes.invariant.1 offset it fits readable is in
+    let end = traf_done {offset = offset} {it = it} now known.next_atom.ensures.inverse known.in_ok-next_atom.is known.in-None.is in
+    (_, refl, record {
+      bare = subst IsBare (sym (inside end.0.1 known.in-Some-tfhd.is)) end.0.2;
+      base_is = end.1;
+      run = end.2;
+      runs_are = end.3;
+      is_run = end.4;
+    })
+
+-- ---- A `moof`
+
+abbrev pub AtMfhd : (offset : ℕ) → Muxed → List ℕ → Option Traf → Bool → Atom → Type 0
+AtMfhd offset it all first has_mfhd atom =
+    (atom.kind ≡ MFHD) × (body_of all atom ≡ mfhd it) × (first ≡ None) × (has_mfhd ≡ false)
+    × Walk all atom.body.end [ item TRAF (boxes (traf offset it)) ]
+
+abbrev pub AtTraf : (offset : ℕ) → Muxed → List ℕ → Option Traf → Bool → Atom → Type 0
+AtTraf offset it all first has_mfhd atom =
+    (atom.kind ≡ TRAF) × (body_of all atom ≡ boxes (traf offset it)) × (first ≡ None) × (has_mfhd ≡ true)
+    × Walk all atom.body.end []
+
+pub moof_next : (offset : ℕ) (it : Muxed) {all : List ℕ} {at : ℕ} {first : Option Traf} {has_mfhd : Bool}
+    {result : _} {found : Option Atom} {atom : Atom} → MoofLeft offset it all at first has_mfhd → Ends all at result
+    → Finds all at result → result ≡ Ok found → found ≡ Some atom
+    → AtMfhd offset it all first has_mfhd atom ⊎ AtTraf offset it all first has_mfhd atom
+moof_next offset it left ends finds is some_ = elim left [
+    inl a ↦ let b = boxed _ _ a.0 finds is some_ in inl (b.0.same_kind, b.0.has, a.1, a.2, b.1)
+    | inr (inl a) ↦ let b = boxed _ _ a.0 finds is some_ in inr (b.0.same_kind, b.0.has, a.1, a.2, b.1)
+    | inr (inr a) ↦ absurd (unboxed a.0 ends is some_)
+  ]
+
+pub moof_done : (offset : ℕ) (it : Muxed) {all : List ℕ} {at : ℕ} {first : Option Traf} {has_mfhd : Bool}
+    {result : _} {found : Option Atom} → MoofLeft offset it all at first has_mfhd → Finds all at result → result ≡ Ok found
+    → found ≡ None → ((it_ : Traf) × (first ≡ Some it_) × IsTraf offset it it_) × (has_mfhd ≡ true)
+moof_done offset it left finds is none_ = elim left [
+    inl a ↦ absurd (unended _ _ a.0 finds is none_)
+    | inr (inl a) ↦ absurd (unended _ _ a.0 finds is none_)
+    | inr (inr a) ↦ (a.1, a.2)
+  ]
+
+is_mfhd : {offset : ℕ} {it : Muxed} {all : List ℕ} {first : Option Traf} {has_mfhd : Bool} {atom : Atom}
+    → AtMfhd offset it all first has_mfhd atom ⊎ AtTraf offset it all first has_mfhd atom → (atom.kind ≡ TRAF → ⊥)
+    → AtMfhd offset it all first has_mfhd atom
+is_mfhd next isnt = elim next [ inl a ↦ a | inr a ↦ absurd (isnt a.0) ]
+
+is_traf : {offset : ℕ} {it : Muxed} {all : List ℕ} {first : Option Traf} {has_mfhd : Bool} {atom : Atom}
+    → AtMfhd offset it all first has_mfhd atom ⊎ AtTraf offset it all first has_mfhd atom → atom.kind ≡ TRAF
+    → AtTraf offset it all first has_mfhd atom
+is_traf next is = elim next [ inl a ↦ absurd (omega (a.0, is)) | inr a ↦ a ]
+
+pub fmp4-read_moof-returns-in_err-next_atom-clause-inverse {𝓁} : needs.fmp4-read_moof-returns-in_err-next_atom-clause-inverse-goal {𝓁}
+fmp4-read_moof-returns-in_err-next_atom-clause-inverse known offset it fits readable is =
+    let now = known.boxes.invariant.1 offset it fits readable is in
+    absurd (elim now [
+      inl a ↦ no_error _ a.0 known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_err-next_atom.is
+      | inr (inl a) ↦ no_error _ a.0 known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_err-next_atom.is
+      | inr (inr a) ↦ no_error _ a.0 known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_err-next_atom.is
+    ])
+
+pub fmp4-read_moof-returns-in_err-traf-clause-inverse {𝓁} : needs.fmp4-read_moof-returns-in_err-traf-clause-inverse-goal {𝓁}
+fmp4-read_moof-returns-in_err-traf-clause-inverse known offset it fits readable is =
+    let now = known.boxes.invariant.1 offset it fits readable is in
+    let next = moof_next offset it now known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_ok-next_atom.is known.in-Some.is in
+    let here = is_traf {offset = offset} {it = it} next known.if-kind-eq1953653094.is in
+    let read = known.read_traf-traf.ensures.inverse offset it fits readable (known.within-body.ensures.bytes ∙ here.1) in
+    absurd (grind_qf only (read.1, known.in_err-traf.is))
+
+pub fmp4-read_moof-returns-in_err-check_leaf-clause-inverse {𝓁} : needs.fmp4-read_moof-returns-in_err-check_leaf-clause-inverse-goal {𝓁}
+fmp4-read_moof-returns-in_err-check_leaf-clause-inverse known offset it fits readable is =
+    let now = known.boxes.invariant.1 offset it fits readable is in
+    let next = moof_next offset it now known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_ok-next_atom.is known.in-Some.is in
+    let here = is_mfhd {offset = offset} {it = it} next known.if-kind-eq1953653094.is in
+    let read = known.check_leaf.ensures.inverse here.0 (ap length (known.within-body.ensures.bytes ∙ here.1)) in
+    absurd (grind_qf only (read, known.in_err-check_leaf.is))
+
+pub fmp4-read_moof-returns-then-has_mfhd-clause-inverse {𝓁} : needs.fmp4-read_moof-returns-then-has_mfhd-clause-inverse-goal {𝓁}
+fmp4-read_moof-returns-then-has_mfhd-clause-inverse known offset it fits readable is =
+    let now = known.boxes.invariant.1 offset it fits readable is in
+    let next = moof_next offset it now known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_ok-next_atom.is known.in-Some.is in
+    let here = is_mfhd {offset = offset} {it = it} next known.if-kind-eq1953653094.is in
+    let read = known.check_leaf.ensures.inverse here.0 (ap length (known.within-body.ensures.bytes ∙ here.1)) in
+    absurd (grind_qf only (here.3, known.if-has_mfhd.is))
+
+pub fmp4-read_moof-boxes-preserved {𝓁} : needs.fmp4-read_moof-boxes-preserved-goal {𝓁}
+fmp4-read_moof-boxes-preserved known  =
+    ( grind,
+      λ offset it fits readable is.
+        let now = known.boxes.invariant.1 offset it fits readable is in
+        let next = moof_next offset it now known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_ok-next_atom.is known.in-Some.is in
+        let here = is_traf {offset = offset} {it = it} next known.if-kind-eq1953653094.is in
+        let read = known.read_traf-traf.ensures.inverse offset it fits readable (known.within-body.ensures.bytes ∙ here.1) in
+        let on : (left : List Item) → Walk known.args.data.now known.in-Some.field-0.body.end left → Walk known.args.data.now known.end-at.result left =
+          λ left. subst (λ at. Walk known.args.data.now at left) (sym known.end-at.ensures.value) in
+        let same : read.0 ≡ known.in_ok-traf.field-0 = grind_qf only (read.1, known.in_ok-traf.is) in
+        let first : known.if-is_none.first ≡ Some known.in_ok-traf.field-0 =
+          elim known.if-is_none.branch [
+            inl way ↦ way.first-is
+            | inr way ↦ absurd (grind_qf only (here.2, known.is_none.ensures.value, way.if-is_none.is))
+          ] in
+        inr (inr (on _ here.4, (known.in_ok-traf.field-0, first, subst (IsTraf offset it) same read.2), here.3)) )
+
+pub fmp4-read_moof-boxes-preserved-2 {𝓁} : needs.fmp4-read_moof-boxes-preserved-2-goal {𝓁}
+fmp4-read_moof-boxes-preserved-2 known  =
+    ( grind,
+      λ offset it fits readable is.
+        let now = known.boxes.invariant.1 offset it fits readable is in
+        let next = moof_next offset it now known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_ok-next_atom.is known.in-Some.is in
+        let here = is_mfhd {offset = offset} {it = it} next known.if-kind-eq1953653094.is in
+        let read = known.check_leaf.ensures.inverse here.0 (ap length (known.within-body.ensures.bytes ∙ here.1)) in
+        let on : (left : List Item) → Walk known.args.data.now known.in-Some.field-0.body.end left → Walk known.args.data.now known.end-at.result left =
+          λ left. subst (λ at. Walk known.args.data.now at left) (sym known.end-at.ensures.value) in
+        let has : known.if-kind-eq1835427940.has_mfhd ≡ true =
+          elim known.if-kind-eq1835427940.branch [ inl way ↦ way.has_mfhd-is | inr way ↦ absurd (way.if-kind-eq1835427940.is here.0) ] in
+        inr (inl (on _ here.4, here.2, has)) )
+
+pub fmp4-read_moof-returns-clause-inverse {𝓁} : needs.fmp4-read_moof-returns-clause-inverse-goal {𝓁}
+fmp4-read_moof-returns-clause-inverse known offset it fits readable is =
+    let now = known.boxes.invariant.1 offset it fits readable is in
+    let end = moof_done offset it now known.next_atom.ensures.inverse known.in_ok-next_atom.is known.in-None.is in
+    elim known.if-has_mfhd-2.branch [
+      inl way ↦ (end.0.0, way.value-is ∙ ap Ok end.0.1, end.0.2)
+      | inr way ↦ absurd (grind_qf only (end.1, way.if-has_mfhd-2.is))
+    ]
+
+-- ---- The whole fragment
+
+claims_leaf : (deeper : ℕ) (it : Item) (n : ℕ) → LeafClaims it n → Claims deeper it n
+claims_leaf zero _ _ leaf = leaf
+claims_leaf (suc _) _ _ leaf = inl leaf
+
+pub file_claims : (it : Muxed) → Readable it → Sum (Claims 2) (file it) (length it.samples)
+file_claims it readable =
+    let offset = moof_size it.samples + 8 in
+    let n = length it.samples in
+    let run : LeafClaims (item TRUN (trun offset it.samples)) n =
+      ( λ is. omega is, λ is. omega is,
+        inr (refl, trun_word (shape it.samples), _, (bits (shape it.samples) _ refl).fits, omega readable.count_fits, refl) ) in
+    let traf_ : Sum (Claims 0) (traf offset it) n =
+      ( 0, n, (λ is. omega is, λ is. omega is, inl (λ is. omega is, refl)),
+        ( 0, n, (λ is. omega is, λ is. omega is, inl (λ is. omega is, refl)), (n, 0, run, refl, omega), omega ), omega ) in
+    let moof_ : Sum (Claims 1) (moof offset it) n =
+      ( 0, n, inl (λ is. omega is, λ is. omega is, inl (λ is. omega is, refl)),
+        ( n, 0, inr (traf offset it, refl, refl, traf_fits offset it readable, traf_), refl, omega ), omega ) in
+    ( n, 0, inr (moof offset it, refl, refl, moof_box_fits offset it readable, moof_),
+      (0, 0, inl (λ is. omega is, λ is. omega is, inl (λ is. omega is, refl)), refl, refl), omega )
+
+pub samples_below : (it : Muxed) → length it.samples ≤ length (fragment it)
+samples_below it =
+    let body = moof_body_size (moof_size it.samples + 8) it in
+    let all = length-append (box MOOF (boxes (moof (moof_size it.samples + 8) it))) (boxes [ item MDAT it.payload ]) in
+    let each : length it.samples ≤ length (entries (shape it.samples) it.samples) = entries_least (shape it.samples) it.samples in
+    omega (body, all, each)
+
+abbrev pub AtMoof : Muxed → List ℕ → ℕ → Option (Option Traf) → ℕ → Option Span → Atom → Type 0
+AtMoof it all at moof_ origin mdat atom =
+    (atom.kind ≡ MOOF) × (body_of all atom ≡ boxes (moof (moof_size it.samples + 8) it)) × (at ≡ 0) × (moof_ ≡ None) × (mdat ≡ None)
+    × (atom.body.end ≡ moof_size it.samples) × Walk all atom.body.end [ item MDAT it.payload ]
+
+abbrev pub AtMdat : Muxed → List ℕ → ℕ → Option (Option Traf) → ℕ → Option Span → Atom → Type 0
+AtMdat it all at moof_ origin mdat atom =
+    (atom.kind ≡ MDAT) × ((found : Traf) × (moof_ ≡ Some (Some found)) × IsTraf (moof_size it.samples + 8) it found) × (origin ≡ 0)
+    × (atom.body.start ≡ moof_size it.samples + 8) × (atom.body.end ≡ moof_size it.samples + 8 + length it.payload)
+    × Walk all atom.body.end []
+
+pub file_next : (it : Muxed) {all : List ℕ} {at : ℕ} {moof_ : Option (Option Traf)} {origin : ℕ} {mdat : Option Span}
+    {result : _} {found : Option Atom} {atom : Atom} → FileLeft it all at moof_ origin mdat → Ends all at result
+    → Finds all at result → result ≡ Ok found → found ≡ Some atom
+    → AtMoof it all at moof_ origin mdat atom ⊎ AtMdat it all at moof_ origin mdat atom
+file_next it left ends finds is some_ = elim left [
+    inl a ↦ let b = boxed _ _ a.0 finds is some_ in
+      inl (b.0.same_kind, b.0.has, a.1, a.2, a.4, omega (b.0.ends, a.1, moof_body_size (moof_size it.samples + 8) it), b.1)
+    | inr more ↦ elim more.2 [
+      inl a ↦ let b = boxed _ _ a.0 finds is some_ in
+        inr (b.0.same_kind, more.0, more.1, omega (b.0.starts, a.1), omega (b.0.ends, a.1), b.1)
+      | inr a ↦ absurd (unboxed a.0 ends is some_)
+    ]
+  ]
+
+pub file_done : (it : Muxed) {all : List ℕ} {at : ℕ} {moof_ : Option (Option Traf)} {origin : ℕ} {mdat : Option Span}
+    {result : _} {found : Option Atom} → FileLeft it all at moof_ origin mdat
+    → Finds all at result → result ≡ Ok found → found ≡ None
+    → ((found_ : Traf) × (moof_ ≡ Some (Some found_)) × IsTraf (moof_size it.samples + 8) it found_) × (origin ≡ 0)
+      × (body : Span) × (mdat ≡ Some body) × (body.start ≡ moof_size it.samples + 8)
+      × (body.end ≡ moof_size it.samples + 8 + length it.payload)
+file_done it left finds is none_ = elim left [
+    inl a ↦ absurd (unended _ _ a.0 finds is none_)
+    | inr more ↦ elim more.2 [
+      inl a ↦ absurd (unended _ _ a.0 finds is none_)
+      | inr a ↦ (more.0, more.1, a.1, a.2, a.3, a.4)
+    ]
+  ]
+
+is_moof : {it : Muxed} {all : List ℕ} {at : ℕ} {moof_ : Option (Option Traf)} {origin : ℕ} {mdat : Option Span} {atom : Atom}
+    → AtMoof it all at moof_ origin mdat atom ⊎ AtMdat it all at moof_ origin mdat atom → atom.kind ≡ MOOF
+    → AtMoof it all at moof_ origin mdat atom
+is_moof next is = elim next [ inl a ↦ a | inr a ↦ absurd (omega (a.0, is)) ]
+
+whole : (all : List ℕ) (span : Span) → span.start ≡ 0 → span.end ≡ length all → drop span.start (take span.end all) ≡ all
+whole all span from to = ap (λ n. drop n (take span.end all)) from ∙ ap (λ n. take n all) to ∙ take-length all
+
+pub fmp4-find-returns-in_err-samples-clause-inverse {𝓁} : needs.fmp4-find-returns-in_err-samples-clause-inverse-goal {𝓁}
+fmp4-find-returns-in_err-samples-clause-inverse known it readable is =
+    let counted = known.count_samples-samples.ensures.inverse 2 (length it.samples) (file it) refl (omega readable.count_fits)
+          (file_fits it readable) (whole known.args.data.now _ known.new.ensures.value.0 (known.new.ensures.value.1 ∙ known.len.ensures.value) ∙ is) (file_claims it readable) in
+    absurd (grind_qf only (counted, known.in_err-samples.is))
+
+pub fmp4-find-returns-then-samples-min-clause-inverse {𝓁} : needs.fmp4-find-returns-then-samples-min-clause-inverse-goal {𝓁}
+fmp4-find-returns-then-samples-min-clause-inverse known it readable is =
+    let counted = known.count_samples-samples.ensures.inverse 2 (length it.samples) (file it) refl (omega readable.count_fits)
+          (file_fits it readable) (whole known.args.data.now _ known.new.ensures.value.0 (known.new.ensures.value.1 ∙ known.len.ensures.value) ∙ is) (file_claims it readable) in
+    let n : known.in_ok-samples.field-0 ≡ length it.samples = grind_qf only (counted, known.in_ok-samples.is) in
+    absurd (grind (auto, n, samples_below it, ap length is, readable.count_fits))
+
+pub fmp4-find-returns-in_err-next_atom-clause-inverse {𝓁} : needs.fmp4-find-returns-in_err-next_atom-clause-inverse-goal {𝓁}
+fmp4-find-returns-in_err-next_atom-clause-inverse known it readable is =
+    let now = known.boxes.invariant.2 it readable is in
+    absurd (elim now [
+      inl a ↦ no_error _ a.0 known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_err-next_atom.is
+      | inr more ↦ elim more.2 [
+        inl a ↦ no_error _ a.0 known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_err-next_atom.is
+        | inr a ↦ no_error _ a.0 known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_err-next_atom.is
+      ]
+    ])
+
+pub fmp4-find-returns-in_err-read_moof-clause-inverse {𝓁} : needs.fmp4-find-returns-in_err-read_moof-clause-inverse-goal {𝓁}
+fmp4-find-returns-in_err-read_moof-clause-inverse known it readable is =
+    let now = known.boxes.invariant.2 it readable is in
+    let next = file_next it now known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_ok-next_atom.is known.in-Some.is in
+    let here = is_moof {it = it} next known.in_1836019558.is in
+    let read = known.read_moof.ensures.inverse (moof_size it.samples + 8) it (omega readable.moof_fits) readable (known.within-body.ensures.bytes ∙ here.1) in
+    absurd (grind_qf only (read.1, known.in_err-read_moof.is))
+
+pub fmp4-find-returns-in_err-read_traf-clause-inverse {𝓁} : needs.fmp4-find-returns-in_err-read_traf-clause-inverse-goal {𝓁}
+fmp4-find-returns-in_err-read_traf-clause-inverse known it readable is =
+    let now = known.boxes.invariant.2 it readable is in
+    let next = file_next it now known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_ok-next_atom.is known.in-Some.is in
+    absurd (elim next [ inl a ↦ omega (a.0, known.in_1953653094.is) | inr a ↦ omega (a.0, known.in_1953653094.is) ])
+
+pub fmp4-find-returns-in_err-check_leaf-clause-inverse {𝓁} : needs.fmp4-find-returns-in_err-check_leaf-clause-inverse-goal {𝓁}
+fmp4-find-returns-in_err-check_leaf-clause-inverse known it readable is =
+    let now = known.boxes.invariant.2 it readable is in
+    let next = file_next it now known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_ok-next_atom.is known.in-Some.is in
+    absurd (elim next [ inl a ↦ grind_qf only (a.0, known.in_default.is) | inr a ↦ grind_qf only (a.0, known.in_default.is) ])
+
+pub fmp4-find-boxes-preserved {𝓁} : needs.fmp4-find-boxes-preserved-goal {𝓁}
+fmp4-find-boxes-preserved known  =
+    ( grind,
+      grind,
+      λ it readable is.
+        let now = known.boxes.invariant.2 it readable is in
+        let next = file_next it now known.next_atom.ensures.end known.next_atom.ensures.inverse known.in_ok-next_atom.is known.in-Some.is in
+        let on : (left : List Item) → Walk known.args.data.now known.in-Some.field-0.body.end left → Walk known.args.data.now known.end-at.result left =
+          λ left. subst (λ at. Walk known.args.data.now at left) (sym known.end-at.ensures.value) in
+        elim known.match-kind.branch [
+          inl way ↦
+            let here = is_moof {it = it} next way.in_1836019558.is in
+            let read = way.read_moof.ensures.inverse (moof_size it.samples + 8) it (omega readable.moof_fits) readable (known.within-body.ensures.bytes ∙ here.1) in
+            let read_is : way.in_ok-read_moof.field-0 ≡ Some read.0 = grind_qf only (read.1, way.in_ok-read_moof.is) in
+            inr ( (read.0, way.moof-is ∙ ap Some read_is, read.2), way.origin-is ∙ here.2,
+              inl (on _ here.6, known.end-at.ensures.value ∙ here.5, way.mdat-is ∙ here.4) )
+          | inr (inl way) ↦ elim next [
+            inl a ↦ absurd (omega (a.0, way.in_1835295092.is))
+            | inr a ↦ inr ( (a.1.0, way.moof-is ∙ a.1.1, a.1.2), way.origin-is ∙ a.2,
+              inr (on _ a.5, known.in-Some.field-0.body, way.mdat-is, a.3, a.4) )
+          ]
+          | inr (inr (inl way)) ↦ absurd (elim next [ inl a ↦ omega (a.0, way.in_1953653094.is) | inr a ↦ omega (a.0, way.in_1953653094.is) ])
+          | inr (inr (inr way)) ↦ absurd (elim next [ inl a ↦ grind_qf only (a.0, way.in_default.is) | inr a ↦ grind_qf only (a.0, way.in_default.is) ])
+        ] )
+
+pub fmp4-find-returns-else-moof-clause-inverse {𝓁} : needs.fmp4-find-returns-else-moof-clause-inverse-goal {𝓁}
+fmp4-find-returns-else-moof-clause-inverse known it readable is =
+    let now = known.boxes.invariant.2 it readable is in
+    let end = file_done it now known.next_atom.ensures.inverse known.in_ok-next_atom.is known.in-None.is in
+    absurd (clash end.0.1 known.in-None-moof.is)
+
+pub fmp4-find-returns-else-mdat-clause-inverse {𝓁} : needs.fmp4-find-returns-else-mdat-clause-inverse-goal {𝓁}
+fmp4-find-returns-else-mdat-clause-inverse known it readable is =
+    let now = known.boxes.invariant.2 it readable is in
+    let end = file_done it now known.next_atom.ensures.inverse known.in_ok-next_atom.is known.in-None.is in
+    absurd (clash end.3 known.in-None-mdat.is)

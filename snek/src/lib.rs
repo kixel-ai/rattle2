@@ -25,6 +25,7 @@ pub mod frame;
 pub mod goals;
 pub mod ledger;
 pub mod manifest;
+pub mod modules;
 pub mod plan;
 pub mod session;
 #[cfg(test)]

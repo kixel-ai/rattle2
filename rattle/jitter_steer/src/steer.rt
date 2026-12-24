@@ -1,0 +1,362 @@
+//! How the clock follows the source's: a rate from the tracks' envelopes, and a pull back to the delay.
+
+use jitter_clock::fit::{
+    clamp, float, key as order, nanos, real, seconds, signum, since, span, with_sign, Leads, Point, Real, CLOCK, FIT, MAX_DRIFT,
+    MAX_SLEW, RATE_WINDOW, RESPONSE, STEER, STEP,
+};
+use jitter_clock::pilot::{Acquire, Behind, Clock, JitterError, Opened, Pilot, Stamp, Suspect};
+
+/// The floors of one step.
+#[derive(Clone, Copy, Drop)]
+struct Floor {
+    /// The track sent latest, and its phase with when that decodes.
+    lagging: usize,
+    phase: Real,
+    at: Real,
+    /// What a track's phase is less than its lead.
+    base: Real,
+}
+
+fn lag(from: u64, decode: i128, stamp: &Stamp) -> Real {
+    seconds(since(from, stamp.arrived).saturating_sub(stamp.decode.saturating_sub(decode)))
+}
+
+/// Whether a step is suspected as this frame comes, which holds the fit.
+fn suspected(pilot: &mut Pilot, key: usize, stamp: &Stamp, now: Real, generation: u64) -> bool
+    ensures { pilot.new.delay ≡ pilot.old.delay }
+{
+    let step = span(pilot.delay) * STEP;
+    let mut any = false;
+    let mut at = 0usize;
+    'lanes: for lane in pilot.lanes.iter_mut() {
+        if at == key {
+            match lane.suspect {
+                Some(it) => {
+                    let lag = lag(it.arrived, it.decode, stamp);
+                    lane.suspect = if lag <= step { None } else { Some(Suspect { lag, latest: now, ..it }) };
+                }
+                None => {
+                    if let Some(track) = lane.track {
+                        let lag = lag(track.arrived, track.decode, stamp);
+                        if track.generation == generation && track.restart == stamp.restart && lag > step {
+                            lane.suspect = Some(Suspect {
+                                arrived: track.arrived,
+                                decode: track.decode,
+                                since: now,
+                                latest: now,
+                                lag,
+                                growing: None,
+                            });
+                        }
+                    }
+                }
+            }
+        } else if lane.suspect.is_some() && lane.holding.is_none() {
+            // One that fell silent says no more, unless its frames are held.
+            let heard = match lane.track {
+                Some(it) => stamp.arrived.saturating_sub(it.arrived) < STEER,
+                None => false,
+            };
+            if !heard {
+                lane.suspect = None;
+            }
+        }
+        at = at.saturating_add(1);
+    }
+    rebase(pilot);
+    'any: for lane in pilot.lanes.iter() {
+        any = any || lane.suspect.is_some();
+    }
+    any
+}
+
+/// Moves the floors down that a track measured before a step that lasted half the window. Once no track is suspected, those of
+/// all move as their least did.
+fn rebase(pilot: &mut Pilot)
+    ensures { pilot.new.delay ≡ pilot.old.delay }
+{
+    let mut suspects = false;
+    let mut before = real(f64::INFINITY);
+    let mut after = real(f64::INFINITY);
+    let mut moved = false;
+    'due: for lane in pilot.lanes.iter_mut() {
+        if let Some(it) = lane.suspect {
+            if it.latest - it.since >= RATE_WINDOW / 2.0 {
+                lane.suspect = None;
+                lane.series.lower(it.lag);
+                lane.absorbed += it.lag;
+                lane.shifted = Some(lane.shifted.unwrap_or(real(0.0)) + it.lag);
+            } else {
+                suspects = true;
+            }
+        }
+        moved = moved || lane.shifted.is_some();
+        if let Some(phase) = lane.series.last() {
+            before = before.min(phase + lane.shifted.unwrap_or(real(0.0)));
+            after = after.min(phase);
+        }
+    }
+    if suspects || !moved {
+        return;
+    }
+    'shifted: for lane in pilot.lanes.iter_mut() {
+        lane.shifted = None;
+    }
+    let least = before - after;
+    if least.abs() < real(f64::INFINITY) {
+        pilot.phase.lower(least);
+        if let Some(startup) = pilot.startup {
+            pilot.startup = Some(startup - least);
+        }
+    }
+}
+
+/// The source's rate, and the floors' phase now. The rate is that of the track that keeps nearest to its envelope.
+fn measure(pilot: &Pilot, now: Real) -> Option<(Real, Real)> {
+    let mut fits: Vec<(Real, Real)> = Vec::new();
+    let mut best = real(f64::INFINITY);
+    'fits: for lane in pilot.lanes.iter() {
+        if lane.floor.is_some() && lane.series.len() > 0 && lane.series.len() >= pilot.phase.len() - pilot.phase.len() / 2 {
+            if let Some((slope, at)) = lane.series.envelope(now) {
+                let depth = lane.series.depth(slope, at, now);
+                best = best.min(depth);
+                fits.push((depth, slope));
+            }
+        }
+    }
+    // Of those that fit alike, the one with the least rate.
+    let mut steadiest: Option<Real> = None;
+    'best: for it in fits.iter() {
+        let (depth, slope) = *it;
+        if depth - best <= FIT || fits.len() == 1 {
+            let less = match steadiest {
+                Some(it) => order(slope.abs()) < order(it.abs()),
+                None => true,
+            };
+            if less {
+                steadiest = Some(slope);
+            }
+        }
+    }
+    let rate = match steadiest {
+        Some(it) => it,
+        None => {
+            let (rate, _) = pilot.phase.envelope(now)?;
+            rate
+        }
+    };
+    let at = pilot.phase.above(rate, now)?;
+    Some((rate, at))
+}
+
+/// Where the floors of the step that ended lie. A track not heard in it is placed by its lead.
+fn least_floor(pilot: &Pilot) -> Option<Floor> {
+    let mut least: Option<(usize, Real, Real)> = None;
+    let mut heard: Option<(Real, Real, Real)> = None;
+    let mut unheard: Option<Real> = None;
+    let mut key = 0usize;
+    'lanes: for lane in pilot.lanes.iter() {
+        let lead = lane.lead();
+        if let Some((phase, at)) = lane.floor {
+            let lead = lead.unwrap_or(real(0.0));
+            let less = match least {
+                Some((_, it, _)) => order(phase) < order(it),
+                None => true,
+            };
+            if less {
+                least = Some((key, phase, at));
+            }
+            let less = match heard {
+                Some((it, _, _)) => order(lead) < order(it),
+                None => true,
+            };
+            if less {
+                heard = Some((lead, phase, at));
+            }
+        } else if let Some(lead) = lead {
+            unheard = Some(match unheard {
+                Some(it) => it.min(lead),
+                None => lead,
+            });
+        }
+        key = key.saturating_add(1);
+    }
+    let (Some((lagging, phase, at)), Some((lead, heard_phase, heard_at))) = (least, heard) else { return None };
+    let mut floor = Floor { lagging, phase, at, base: real(0.0) };
+    if let Some(unheard) = unheard {
+        if unheard < lead {
+            let placed = heard_phase - (lead - unheard);
+            if placed < phase {
+                floor.phase = placed;
+                floor.at = heard_at;
+            }
+            floor.base = unheard + (floor.phase - placed);
+        }
+    }
+    Some(floor)
+}
+
+/// Takes a frame's slack in, and each two seconds steps the drift toward the source's rate and a pull back to the delay.
+pub fn steer(
+    pilot: &mut Pilot,
+    key: usize,
+    deadline: u64,
+    stamp: &Stamp,
+    replacing: bool,
+    acquire: Option<Acquire>,
+) -> Result<(), JitterError>
+    ensures { pilot.new.delay ≡ pilot.old.delay }
+{
+    let Some(clock) = pilot.clock else { return Ok(()) };
+    let delay = span(pilot.delay);
+    let now = seconds(stamp.decode);
+    let elapsed = now - seconds(clock.base);
+    let slack = seconds(since(stamp.read, deadline));
+    let phase = slack - delay - (pilot.steered + elapsed * clock.drift);
+    let suspected = suspected(pilot, key, stamp, now, clock.generation);
+    if let Some(lane) = pilot.lanes.get_mut(key) {
+        if lane.suspect.is_none() {
+            pilot.began = Some(pilot.began.unwrap_or(stamp.read));
+            let better = match lane.floor {
+                Some((best, _)) => phase > best,
+                None => true,
+            };
+            if better {
+                lane.floor = Some((phase, now));
+            }
+        }
+    }
+    let Some(began) = pilot.began else { return Ok(()) };
+    if stamp.read.saturating_sub(began) < STEER {
+        return Ok(());
+    }
+    let clock = Clock { resynced: false, ..clock };
+    if suspected {
+        pilot.clock = Some(clock);
+        // A step younger than the delay may be a spike that clears, so the floor waits for it.
+        let mut young = true;
+        'young: for lane in pilot.lanes.iter() {
+            if let Some(it) = lane.suspect {
+                young = young && it.latest - it.since <= delay;
+            }
+        }
+        if !young {
+            drop_floor(pilot);
+        }
+        return Ok(());
+    }
+    // The new drift starts at this frame.
+    let Some(anchor) = deadline.checked_sub(pilot.delay) else { return Ok(()) };
+    let Some(floor) = least_floor(pilot) else { return Ok(()) };
+    pilot.steered += elapsed * clock.drift;
+    pilot.phase.sample(Point { at: floor.at, phase: floor.phase });
+    pilot.phase.window(now);
+    'floors: for lane in pilot.lanes.iter_mut() {
+        if let Some((phase, at)) = lane.floor {
+            let lead = phase - floor.phase + floor.base;
+            match &mut lane.leads {
+                Some(it) => it.push(lead),
+                None => lane.leads = Some(Leads::new(lead)),
+            }
+            lane.series.sample(Point { at, phase });
+        }
+        lane.series.window(now);
+    }
+    let measured = measure(pilot, now);
+    drop_floor(pilot);
+    let clock = Clock { anchor, base: stamp.decode, ..clock };
+    let Some((rate, at)) = measured else {
+        pilot.clock = Some(clock);
+        return Ok(());
+    };
+    let slow = -rate;
+    // Within the floors seen: past them the envelope is a guess.
+    let (low, high) = pilot.phase.range();
+    let gap = clamp(at, low, high) + pilot.steered;
+    pilot.source = Some(rate);
+    pilot.gap = Some(gap);
+    let feed = slow.abs() > CLOCK;
+    let startup = match pilot.startup {
+        Some(it) if !feed => clamp(it, gap.min(real(0.0)), gap.max(real(0.0))),
+        _ => gap,
+    };
+    pilot.startup = Some(startup);
+    let lost = gap - startup;
+    // No faster than the slew limit can stop.
+    let pull = (gap.abs() / RESPONSE).min((real(2.0) * MAX_SLEW * gap.abs()).sqrt());
+    let target = slow - with_sign(pull, gap);
+    let step = elapsed.max(real(0.0)) * MAX_SLEW;
+    let drift = clock.drift + clamp(target - clock.drift, -step, step);
+    let drift = clamp(drift, -MAX_DRIFT, MAX_DRIFT);
+    let clock = Clock { drift, ..clock };
+    pilot.clock = Some(clock);
+
+    // To a hundredth of a ppm, so that a source right at the limit isn't out by rounding.
+    let out = (slow.abs() * 1e8).round() > (MAX_DRIFT * 1e8).round();
+    let behind = -gap * signum(slow);
+    if out && !feed {
+        pilot.out_of_tolerance = pilot.out_of_tolerance.saturating_add(1);
+    }
+    let lags = out && feed && slow > 0.0 && behind > delay;
+    let failed = if !out {
+        false
+    } else if !feed {
+        lost * signum(slow) < -delay / 2.0
+    } else if slow > 0.0 {
+        // Past the end of a group of the track furthest behind, which a relay would have let go of.
+        let opened = match pilot.lanes.get(floor.lagging) {
+            Some(it) => it.opened,
+            None => None,
+        };
+        let crossed = match (pilot.behind, opened) {
+            (Some(behind), Some(opened)) => opened > behind.since,
+            _ => false,
+        };
+        lags && (replacing || crossed)
+    } else {
+        let lagged = match pilot.behind {
+            Some(it) => it.lagged,
+            None => real(0.0),
+        };
+        let skipped = match pilot.skipped {
+            Some(it) => !(it < now - RATE_WINDOW),
+            None => false,
+        };
+        behind > delay + lagged && !skipped
+    };
+    if failed {
+        return Err(JitterError::Drift { ppm: rate * 1e6 });
+    }
+    if lags && pilot.behind.is_none() && acquire.is_none() && pilot.previous.is_none() {
+        // The lag holds as a pause's does, so the clock is set anew behind this frame, once for a timeline.
+        let late = anchor.saturating_add(nanos(behind)).max(stamp.read);
+        pilot.behind = Some(Behind { since: stamp.read, lagged: seconds(since(anchor, late)) });
+        pilot.previous = Some(clock);
+        pilot.clock = Some(Clock {
+            generation: clock.generation.saturating_add(1),
+            anchor: late,
+            base: stamp.decode,
+            drift,
+            resynced: false,
+        });
+        pilot.resteer();
+    }
+    Ok(())
+}
+
+fn drop_floor(pilot: &mut Pilot)
+    ensures { pilot.new.delay ≡ pilot.old.delay }
+{
+    pilot.began = None;
+    'lanes: for lane in pilot.lanes.iter_mut() {
+        lane.floor = None;
+    }
+}
+
+/// Whether a clock is being chosen, so that nobody knows yet when a frame goes out.
+pub fn choosing(acquire: Option<Acquire>) -> bool {
+    match acquire {
+        Some(it) => it.opened != Opened::Lag,
+        None => false,
+    }
+}

@@ -401,7 +401,7 @@ fn small(folder: &Path, mistake: Option<Mistake>) -> Result<()> {
         mistake,
         ..Options::default()
     };
-    let exports = ["small::exclusive".to_string()];
+    let exports = ["small::exclusive", "small::steps"].map(String::from);
     let request = Request {
         exports: &exports,
         ..Request::default()

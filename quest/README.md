@@ -2,7 +2,7 @@
 
 ## Goal
 
-Make `rattle2` the painless toolchain (non-Bazel driver, pre-checked stdlib bundle, Ubuntu sandbox) and single `MIR -> unsafe Rust` backend (`mir2rs`) to migrate MoQ to native Rattle crate-by-crate, replacing [rust2](https://github.com/kixel-ai/rust2) in stages.
+Make `rattle2` the painless toolchain (non-Bazel driver, pre-checked stdlib bundle, Ubuntu sandbox) and the backends from its MIR (`mir2rs` for Rust, `mir2llvm` for native bindings) to migrate MoQ to native Rattle crate-by-crate, replacing [rust2](https://github.com/kixel-ai/rust2) in stages.
 
 **We want to be Rattle-native eventually. Any Rust tools, `mir2rs` and `snek` included, are for bootstrapping.** If Rattle is too slow to use in CI, we fix it, rather than hiding behind committed MIR indefinitely.
 
@@ -32,7 +32,7 @@ Non-goals: readable generated Rust, a source-text `rt2rs` translator, adding lan
 Rules for every port:
 
 - **Native Rattle, not its Rust dialect.** Code that needs `cfg`, a procedural macro, or OS/async runtime glue stays in thin Rust files around it.
-- **One backend for native code: `MIR -> unsafe Rust` (`mir2rs`).** For JavaScript, [m14](/quest/m14/README.md) adds `mir2js`. Translating Rattle MIR directly avoids Rattle↔Rust semantic drift while matching hand-written unchecked AVX2 assembly; we do not care about readable generated Rust.
+- **One backend for callers in Rust: `MIR -> unsafe Rust` (`mir2rs`).** For JavaScript, [m14](/quest/m14/README.md) adds `mir2js`. Translating Rattle MIR directly avoids Rattle↔Rust semantic drift while matching hand-written unchecked AVX2 assembly; we do not care about readable generated Rust.
 - **The port lives here** with its proofs until the maintainer approves moving that crate to `moq`. Until then `moq` changes nothing, and `just drift` fails when `moq`'s files change.
 - **No bounds checks inside on 64-bit.** Inputs are checked once at the crate boundary by Rattle-proved newtypes (`below!` macro with `TryFrom`/`Into`); on 64-bit, `mir2rs` lowers MIR's `.strict` arithmetic and divisors to `unchecked_*` and `assert_unchecked` (checked by Rust `ub_checks` under `debug_assertions`), and ported crates run their tests under ASan or Miri to catch raw-pointer offset bugs.
 - **Safe 32-bit fallback until 32-bit `core` verdicts exist.** On 32-bit targets (`wasm32` and `armv7`), `mir2rs` keeps `.strict` arithmetic checked (aborting on overflow) because Rattle's `core` [can't be proved for 32 bits](/rattle/stdlib32), and it has no 32-bit host.

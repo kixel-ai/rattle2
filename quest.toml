@@ -155,6 +155,8 @@ paths = [
   "mir2llvm/tests/**",
   "mir2rs/src/**",
   "rattle-ir/**",
+  "rattle/**/calls.rt",
+  "rattle/**/cases.rt",
   "rattle/boundary/mir/**",
   "rattle/boundary/snek.toml",
   "rattle/h264_transform/mir/**",

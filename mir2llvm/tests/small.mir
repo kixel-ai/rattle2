@@ -5,3 +5,33 @@ fn small::exclusive(_0: non_null, _1: non_null) -> u32 {
     _2 = load *(_0: u32)
     return _2
 }
+fn small::steps(_0: u32) -> u32 {
+    term t0 = u32
+    term t1 = impl "small::First"
+    term t2 = impl "small::Second"
+    let _1: non_null
+    let _2: u32
+    let _3: u32
+    let _4: bool
+    _1 = table_pointer t1
+    _2 = 0:u32
+    _3 = _0
+    block {
+        loop {
+            with_witness _1: small::Step as t3 {
+                let _5: u32
+                _5 = call method t3.small::Step.0()
+                _2 = add.wrapping u32 _2, _5
+            }
+            _3 = sub.wrapping u32 _3, 1:u32
+            _4 = eq u32 _3, 0:u32
+            cond _4 { exit 1 }
+            _1 = table_pointer t2
+        }
+    }
+    return _2
+}
+fn small::three() -> u32 { return 3:u32 }
+fn small::five() -> u32 { return 5:u32 }
+impl "small::First" { trait small::Step term t0 = u32 part t0 method small::three }
+impl "small::Second" { trait small::Step term t0 = u32 part t0 method small::five }

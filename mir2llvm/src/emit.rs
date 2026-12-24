@@ -60,7 +60,7 @@ enum Item {
 struct Written {
     item: Item,
     text: String,
-    /// How many tables there were, if it lists them. It has to be written again once there are more.
+    /// How many tables there were when it first listed them, if it does. It has to be written again if there are more.
     tables: Option<usize>,
 }
 
@@ -91,8 +91,8 @@ pub struct Emitter<'t, 'p> {
     request: &'t Request<'t>,
     /// Every witness that has a table, by its number.
     tables: Vec<Id>,
-    /// Whether what is being written lists the tables.
-    lists_tables: bool,
+    /// How many tables there were when what is being written first listed them. It may add one after that.
+    listed: Option<usize>,
     /// Whether something compares two tables.
     compares_tables: bool,
     /// The functions that `arms::fits` found to use each witness as one of its own trait.
@@ -111,7 +111,7 @@ pub fn emit(types: &mut Types, request: &Request, options: &Options) -> Result<S
         options,
         request,
         tables: Vec::new(),
-        lists_tables: false,
+        listed: None,
         compares_tables: false,
         fits: HashSet::new(),
         forms: HashMap::new(),
@@ -224,7 +224,7 @@ impl<'p> Emitter<'_, 'p> {
     }
 
     fn write(&mut self, item: Item) -> Result<Written> {
-        self.lists_tables = false;
+        self.listed = None;
         let text = match &item {
             Item::Function(number, (path, arguments)) => {
                 let own = format!("{path}{}", self.types.names(arguments));
@@ -242,7 +242,7 @@ impl<'p> Emitter<'_, 'p> {
         Ok(Written {
             item,
             text,
-            tables: self.lists_tables.then_some(self.tables.len()),
+            tables: self.listed,
         })
     }
 
@@ -595,7 +595,7 @@ impl<'p> Emitter<'_, 'p> {
         trait_name: &str,
         part: Option<usize>,
     ) -> Result<Vec<(usize, Id)>> {
-        self.lists_tables = true;
+        self.listed.get_or_insert(self.tables.len());
         let mut found = Vec::new();
         for (number, table) in self.tables.clone().into_iter().enumerate() {
             let witness = match part {

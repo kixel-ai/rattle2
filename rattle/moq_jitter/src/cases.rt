@@ -171,6 +171,10 @@ impl Run {
     /// Pushes a track's next frame, which was read `late` after it arrived.
     fn push(&mut self, track: usize, how: u8, late: u64, floor: Option<u64>) {
         let place = track % (2 * TRACKS);
+        // A replacement's frames have nowhere to go once it failed. No track is ever in both publishers.
+        if (place < TRACKS) != (self.base == 0) && !self.replacing() {
+            return;
+        }
         let Some(feed) = self.feeds.get(place) else { return };
         let feed = *feed;
         self.ticket = self.ticket.saturating_add(1);
@@ -221,7 +225,7 @@ impl Run {
         if self.base == 0 { TRACKS } else { 0 }
     }
 
-    /// Whether the other publisher's frames have somewhere to go. No track is ever in both.
+    /// Whether the other publisher's frames have somewhere to go.
     fn replacing(&self) -> bool {
         self.buffer.has_pending() || self.buffer.is_committed()
     }
@@ -347,9 +351,8 @@ impl Run {
             }
             13 => {
                 let frames = script.byte();
-                if self.replacing() {
-                    self.pace(self.other(), (action / 32) as usize % TRACKS + 1, frames as u16 / 4, 0, 2);
-                }
+                let other = self.other();
+                self.pace(other, (action / 32) as usize % TRACKS + 1, frames as u16 / 4, 0, 2);
             }
             // The source's timeline jumps, and it says so or not.
             14 | 15 => {
@@ -409,9 +412,7 @@ impl Run {
                 let other = self.other().saturating_add(track % TRACKS);
                 let how = script.byte();
                 let late = script.span();
-                if self.replacing() {
-                    self.push(other, how, late, None);
-                }
+                self.push(other, how, late, None);
             }
             27..=29 => self.hand_off(script),
             30 => {

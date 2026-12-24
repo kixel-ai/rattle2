@@ -3,7 +3,11 @@
 #[allow(dead_code, reason = "`check.rs` uses the rest")]
 mod kit;
 
-use mir2llvm::{Facts, Options, Request};
+use mir2llvm::library::check_axioms;
+use mir2llvm::{AXIOMS, Binding, Facts, Options, Request, Target};
+use rattle_ir::{interface, proof};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 /// Puts a statement in a function with a few locals, and translates it.
 fn translate(statement: &str, facts: Facts) -> Result<String, String> {
@@ -128,12 +132,204 @@ fn facts_are_off_unless_asked_for() {
     }
 }
 
+/// Translates a function of this one parameter, which C calls, for each target.
+fn to_c(ty: &str, types: &str, shapes: &str) -> Result<(), String> {
+    let mir = format!("fn t::f(_0: t0) -> u32 {{ term t0 = {ty} return 0:u32 }} {types}");
+    let mut interface = interface::parse("t", shapes)?;
+    interface.functions.entry("t::f".into()).or_default();
+    let binding = Binding {
+        exports: BTreeMap::from([("t::f".into(), "f".into())]),
+        ..Binding::default()
+    };
+    for target in Target::ALL {
+        let request = Request {
+            binding: Some(&binding),
+            interface: Some(&interface),
+            ..Request::default()
+        };
+        let options = Options {
+            target,
+            ..Options::default()
+        };
+        mir2llvm::translate(&mir, &request, &options)?;
+    }
+    Ok(())
+}
+
+/// What has no one layout in C isn't passed in some way that we made up.
+#[test]
+fn types_that_c_lacks() {
+    let shape = |lines: &str| format!("public_type t::T {{\n{lines}\n}}\n");
+    let pair = "type t::T { variant(u8, u32) }";
+    let choice = "type t::T { variant() variant() tag u8 }";
+    let enumeration = "enum\nvariant \"A\" unit\nvariant \"B\" unit";
+    let c = shape("repr \"C\"");
+    for (ty, types, shapes) in [
+        ("t::T", pair, &*c),
+        (
+            "t::T",
+            choice,
+            &shape(&format!("repr \"u8\"\n{enumeration}")),
+        ),
+        ("t::T", "type t::T { term t0 = [u8; 40] variant(t0) }", &c),
+    ] {
+        to_c(ty, types, shapes).unwrap_or_else(|it| panic!("{types}: {it}"));
+    }
+    for (ty, types, shapes, message) in [
+        ("u128", "", "", "u128 in C: Windows has no such number"),
+        ("[u8; 4]", "", "", "in C: it is only a field there"),
+        ("unit", "", "", "in C: nothing there has no size"),
+        (
+            "t::T",
+            pair,
+            "",
+            "in C: it isn't a public type of our crates",
+        ),
+        (
+            "t::T",
+            pair,
+            &shape("send"),
+            "in C: a struct needs `repr(C)`",
+        ),
+        (
+            "t::T",
+            pair,
+            &shape("repr \"C\"\nrepr \"packed\""),
+            "in C: a struct needs `repr(C)`, and nothing else in it",
+        ),
+        (
+            "t::T",
+            "type t::T { variant(u8, u128) }",
+            &c,
+            "u128 in C: Windows has no such number",
+        ),
+        (
+            "t::T",
+            choice,
+            &shape(enumeration),
+            "in C: an enum needs a `repr` with just its number",
+        ),
+        (
+            "t::T",
+            "type t::T { variant() }",
+            &c,
+            "in C: nothing there has no size",
+        ),
+    ] {
+        let error = to_c(ty, types, shapes).expect_err(message);
+        assert!(
+            error.contains("can't export t::f: ") && error.contains(message),
+            "{ty} {types}: {error}"
+        );
+    }
+}
+
+fn folder(name: &str) -> PathBuf {
+    let root = std::env::current_dir().expect("a folder");
+    let root = root.ancestors().find(|it| it.join("snek.toml").exists());
+    root.expect("the checkout").join("rattle").join(name)
+}
+
+/// A function that a crate only declares is C's, or it is refused: its proven body is a model, and none of C's.
+#[test]
+fn a_binding_names_what_there_is() {
+    let folder = folder("c_abi_models");
+    let (binding, _) = kit::binding(&folder).expect("its [c]");
+    let text = proof::interface(&folder).expect("its interface");
+    let interface = interface::parse("c_abi_models", &text).expect("an interface");
+    let mir = proof::mir(&folder).expect("its MIR, which `just fetch` gets");
+    let translate = |change: &dyn Fn(&mut Binding)| {
+        let mut binding = binding.clone();
+        change(&mut binding);
+        let request = Request {
+            binding: Some(&binding),
+            interface: Some(&interface),
+            ..Request::default()
+        };
+        mir2llvm::translate(&mir, &request, &Options::default())
+    };
+    let text = translate(&|_| ()).expect("all of it");
+    assert!(text.contains("call i32 @c_abi_first("), "it doesn't call C");
+    assert!(!text.contains("c_abi_models"), "it has a model");
+
+    let insert = |it: &mut BTreeMap<String, String>, path: &str, name: &str| {
+        it.insert(path.into(), name.into());
+    };
+    for (change, message) in [
+        (
+            &(|it: &mut Binding| drop(it.imports.remove("c_abi_raw::first")))
+                as &dyn Fn(&mut Binding),
+            "c_abi_raw::extern-first: no translation for a function that its crate only declares",
+        ),
+        (
+            &|it| insert(&mut it.imports, "c_abi::nth", "nth"),
+            "c_abi::nth isn't declared in an `unsafe extern \"Rattle\"`, so C's nth can't take its place",
+        ),
+        (
+            &|it| insert(&mut it.exports, "c_abi::hidden", "hidden"),
+            "c_abi::hidden isn't a public function",
+        ),
+        (
+            &|it| insert(&mut it.exports, "c_abi::nth", "c_abi_first"),
+            "two functions have the name c_abi_first in C",
+        ),
+        (
+            &|it| insert(&mut it.exports, "c_abi::nth", "mir2llvm_nth"),
+            "the name mir2llvm_nth of c_abi::nth is for the runtime",
+        ),
+        (
+            &|it| insert(&mut it.exports, "c_abi::nth", "c-abi"),
+            "C can't have the name `c-abi` of c_abi::nth",
+        ),
+        (
+            &|it| insert(&mut it.exports, "c_abi::nth", ""),
+            "C can't have the name `` of c_abi::nth",
+        ),
+    ] {
+        let error = translate(change).expect_err(message);
+        assert!(error.contains(message), "{message}: {error}");
+    }
+}
+
+/// What a proof takes as given of C is in a file that someone read, with a reason for each function.
+#[test]
+fn each_contract_of_c_has_a_reason() {
+    let folder = folder("c_abi_models");
+    let (binding, _) = kit::binding(&folder).expect("its [c]");
+    let text = proof::interface(&folder).expect("its interface");
+    let committed = proof::read(&folder.join(AXIOMS)).expect("its axioms");
+    let own = tempfile::tempdir().expect("a folder");
+    let check = |interface: &str, axioms: &str| {
+        std::fs::write(own.path().join(AXIOMS), axioms).expect("a file");
+        let interface = interface::parse("c_abi_models", interface).expect("an interface");
+        check_axioms(own.path(), &binding, &interface)
+    };
+    check(&text, &committed).expect("the same");
+
+    let stronger = text.replacen("ensures { (result.x", "ensures { (result.y", 1);
+    assert_ne!(stronger, text);
+    let error = check(&stronger, &committed).expect_err("another contract");
+    assert!(error.contains("takes other contracts as given"), "{error}");
+    let why = committed.lines().find(|it| it.starts_with("    // Why: "));
+    let without = committed.replacen(&format!("{}\n", why.expect("a reason")), "", 1);
+    let error = check(&text, &without).expect_err("no reason");
+    assert!(
+        error.contains("no line `// Why:` comes after `axiom c_abi_raw::call"),
+        "{error}"
+    );
+    let error = check(&text, "").expect_err("nothing");
+    assert!(error.contains("takes other contracts as given"), "{error}");
+
+    let none = Binding::default();
+    let interface = interface::parse("c_abi_models", &text).expect("an interface");
+    let error = check_axioms(own.path(), &none, &interface).expect_err("a file for nothing");
+    assert!(error.contains("nothing is called in C"), "{error}");
+}
+
 /// `boundary` has two crates that modules of Rust stand in for, and closures of Rust's as parameters.
 #[test]
 fn rust_is_refused_by_name() {
-    let root = std::env::current_dir().expect("a folder");
-    let root = root.ancestors().find(|it| it.join("snek.toml").exists());
-    let folder = root.expect("the checkout").join("rattle/boundary");
+    let folder = folder("boundary");
     let own = kit::Crate::read(&folder).expect("its files");
     for (export, message) in [
         ("count_if", "the callback `&mut (dyn FnMut(u8) -> bool"),

@@ -142,6 +142,11 @@ pub fn generate(
         .split_once("::")
         .ok_or("an export has to be a path that starts at its crate")?;
     let interface = interface::parse(name, &interface_text)?;
+    if let Some(path) = interface.imports.keys().next() {
+        return Err(format!(
+            "no translation for {path}, which its crate only declares in an `unsafe extern \"Rattle\"`: `snek c` puts a function of C's in its place"
+        ));
+    }
     let program = parse::parse(mir)?;
     let output = emit::emit(
         &mut Types::new(&program),

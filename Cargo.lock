@@ -816,6 +816,7 @@ dependencies = [
  "mir2llvm",
  "mir2rs",
  "rattle-ir",
+ "serde_json",
  "tempfile",
  "toml",
 ]
@@ -1637,7 +1638,9 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "clap",
+ "mir2llvm",
  "mir2rs",
+ "rattle-ir",
  "rustix",
  "serde",
  "serde_json",

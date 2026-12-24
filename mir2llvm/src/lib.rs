@@ -3,22 +3,31 @@
 //!
 //! Only tests check this. Rattle's proof ends at the MIR. It refuses what it has no rule for, and names it.
 //!
-//! Each export is a C function. It takes and gives a number, a `bool` or a pointer by value, and any other type by the address of
-//! memory with the size and alignment that `rattle-ir` says. The address for the result comes first,
-//! and nothing else may use that memory during the call.
+//! A [`Binding`] names the functions that cross to C and from it, which take and give what C's own do on each target. What C calls
+//! has to keep the function's `requires`, and what holds for each value of a type: a `bool` is 0 or 1, an enum has one of its
+//! numbers, a float isn't a NaN, and a reference or a slice leads to what it says.
+//!
+//! Each of the other exports, which only tests use, takes and gives a number, a `bool` or a pointer by value, and any other type by
+//! the address of memory with the size and alignment that `rattle-ir` says. The address for the result comes first, and nothing else
+//! may use that memory during the call.
 
 #![cfg_attr(
     not(test),
     deny(clippy::expect_used, clippy::panic, clippy::unwrap_used)
 )]
 
+mod abi;
+mod binding;
 mod body;
 mod code;
+mod crossing;
 mod emit;
 mod form;
 mod intrinsic;
+pub mod library;
 mod once;
 mod target;
+pub mod tools;
 mod value;
 mod vector;
 
@@ -26,6 +35,7 @@ use rattle_ir::interface::Interface;
 use rattle_ir::{parse, types::Types};
 use std::collections::BTreeSet;
 
+pub use binding::{AXIOMS, Binding};
 pub use target::Target;
 
 /// The C that a translation is linked with: allocation, `abort`, the futex and standard output. It includes only headers that come
@@ -74,6 +84,14 @@ pub enum Mistake {
     Bounds,
     /// Nothing is freed.
     Leak,
+    /// C passes a slice's length before its address.
+    SwappedSlice,
+    /// Values cross to C and back as another platform passes them.
+    OtherRules,
+    /// C's name of an export has a letter too many.
+    WrongSymbol,
+    /// A library shows all that it has.
+    NotHidden,
 }
 
 /// How to translate.
@@ -109,9 +127,12 @@ use planted;
 /// What to translate.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Request<'t> {
-    /// The functions that become C's, by path. None may have a generic parameter.
+    /// The functions that cross to C and from it.
+    pub binding: Option<&'t Binding>,
+    /// More functions that become C's, by path, with the names that [`symbol`] gives. None may have a generic parameter.
     pub exports: &'t [String],
-    /// The public items of the exports' crate, if it is at hand. MIR doesn't say that a parameter is a callback.
+    /// The public items of the exports' crate, if it is at hand. MIR doesn't say that a parameter is a callback, or that C knows how
+    /// a type is laid out.
     pub interface: Option<&'t Interface>,
     /// The crates that Rust's modules stand in for. There is no Rust here, so what reaches one is refused.
     pub stand_ins: &'t [String],
@@ -134,6 +155,9 @@ pub fn translate(mir: &str, request: &Request, options: &Options) -> Result<Stri
         if !symbols.insert(symbol(path)) {
             return Err(format!("two exports are called {}", symbol(path)));
         }
+    }
+    if let Some(it) = request.binding {
+        it.check(request.interface)?;
     }
     let program = parse::parse(mir)?;
     emit::emit(&mut Types::new(&program), request, options)

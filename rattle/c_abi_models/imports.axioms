@@ -1,0 +1,39 @@
+the proof holds only if C keeps these contracts and none of these functions unwinds, and nothing here is proven of C
+
+axiom c_abi_raw::call, of the symbol `mir2llvm_call`
+    // Why: it calls what a test passed it, which adds to a counter and returns. A crate that takes a function from a stranger can't know this.
+    // Each call of it ends.
+    pub unsafe fn call(function: *const u8, context: *mut u8)
+        requires { ⊤ };
+
+axiom c_abi_raw::first, of the symbol `c_abi_first`
+    // Why: it reads the first value, which the `requires` says is there, and nothing else.
+    // Each call of it ends.
+    pub safe fn first(values: &[u32]) -> u32
+        requires { 0 < length values.now }
+        ensures { get_elem? values.now 0 ≡ Some result };
+
+axiom c_abi_raw::is_odd, of the symbol `c_abi_is_odd`
+    // Why: it looks at one bit, and C gives 0 or 1 for a `bool`.
+    // Each call of it ends.
+    pub safe fn is_odd(small: i8) -> bool;
+
+axiom c_abi_raw::later, of the symbol `c_abi_later`
+    // Why: unsigned addition, which the `requires` keeps below 2^64. The other fields are a copy.
+    // Each call of it ends.
+    pub safe fn later(sample: Sample, by: u64) -> Sample
+        requires { sample.time + by < 2 ^ 64 }
+        ensures { result.time ≡ sample.time + by };
+
+axiom c_abi_raw::shifted, of the symbol `c_abi_shifted`
+    // Why: two unsigned additions, which the `requires` keeps below 2^64. The side is a copy, so it stays 0 or 1.
+    // Each call of it ends.
+    pub safe fn shifted(by: u64, span: Span) -> Span
+        requires { (span.start + by < 2 ^ 64) × (span.end + by < 2 ^ 64) }
+        ensures { (result.start ≡ span.start + by) × (result.end ≡ span.end + by) };
+
+axiom c_abi_raw::swapped, of the symbol `c_abi_swapped`
+    // Why: it copies two floats, so neither becomes a NaN.
+    // Each call of it ends.
+    pub safe fn swapped(point: Point) -> Point
+        ensures { (result.x ≡ point.y) × (result.y ≡ point.x) };

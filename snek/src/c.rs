@@ -1,0 +1,106 @@
+//! `snek c`: libraries that C calls, which `mir2llvm` and LLVM make of proven MIR with no Rust in between. Only this module uses
+//! `mir2llvm`, so no edit to it makes a proof stale.
+
+use crate::repo::Repo;
+use anyhow::{Context, Result, anyhow, bail};
+use clap::Args;
+use mir2llvm::library::{self, Library};
+use mir2llvm::{Binding, Facts, Options, Target};
+use snek::manifest::{C, Manifest};
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// Far more than any crate needs, so that nothing waits for a program that hangs.
+const LIMIT: Duration = Duration::from_secs(3600);
+
+#[derive(Args)]
+pub struct Task {
+    /// Programs with a [c] in their snek.toml, all for one library
+    #[arg(value_name = "CRATE", required = true)]
+    programs: Vec<String>,
+    /// Name the library so instead of after the first crate
+    #[arg(long)]
+    name: Option<String>,
+    /// Write it there instead of .tmp/c/NAME
+    #[arg(long, value_name = "FOLDER")]
+    out: Option<PathBuf>,
+    /// How far LLVM optimizes it, from 0 to 3
+    #[arg(long, value_name = "LEVEL", default_value_t = 3, value_parser = clap::value_parser!(u32).range(0..=3))]
+    level: u32,
+}
+
+pub fn run(task: Task) -> Result<()> {
+    let repo = Repo::find()?;
+    let manifest = repo.manifest()?;
+    let target = Target::host().context("LLVM makes no library for this host here")?;
+    let options = Options {
+        target,
+        facts: Facts::ALL,
+        ..Options::default()
+    };
+    let name = match (&task.name, task.programs.first()) {
+        (Some(it), _) | (None, Some(it)) => it.clone(),
+        (None, None) => bail!("which crate?"),
+    };
+    let is_plain = |it: char| it.is_ascii_alphanumeric() || it == '_' || it == '-';
+    if name.is_empty() || !name.chars().all(is_plain) {
+        bail!("no library can be named `{name}`");
+    }
+    let mut library = Library {
+        name: &name,
+        modules: Vec::new(),
+        sources: Vec::new(),
+        exports: BTreeSet::new(),
+        level: task.level,
+        limit: LIMIT,
+    };
+    for program in &task.programs {
+        let (folder, c) = of(&manifest, program)?;
+        let folder = repo.root.join("rattle").join(folder);
+        let binding = binding(c);
+        let module = library::module(&folder, &binding, &options);
+        library
+            .modules
+            .push(module.map_err(|it| anyhow!("{program}: {it}"))?);
+        library
+            .sources
+            .extend(c.sources.iter().map(|it| folder.join(it)));
+        for it in binding.exports.into_values() {
+            if !library.exports.insert(it.clone()) {
+                bail!("two of these crates export {it}");
+            }
+        }
+    }
+    let out = task
+        .out
+        .unwrap_or_else(|| repo.root.join(".tmp/c").join(&name));
+    let built = library.build(&options, &out).map_err(|it| anyhow!(it))?;
+    for path in [built.shared, built.archive] {
+        let size = fs::metadata(&path)?.len();
+        println!("wrote {}, of {size} bytes", path.display());
+    }
+    Ok(())
+}
+
+/// The folder in rattle/ of a crate, and what C calls of it.
+fn of<'t>(manifest: &'t Manifest, program: &str) -> Result<(&'t str, &'t C)> {
+    let folder = manifest.folder(program)?;
+    let c = manifest.c(folder);
+    let c = c.with_context(|| format!("rattle/{folder}/snek.toml has no [c]"))?;
+    Ok((folder, c))
+}
+
+fn binding(c: &C) -> Binding {
+    Binding {
+        exports: c.exports.clone(),
+        imports: c.imports.clone(),
+    }
+}
+
+/// Compares what a new proof takes as given of C, which this interface has, with the file in the crate's folder.
+pub fn check(folder: &Path, c: &C, interface: &str) -> Result<()> {
+    let interface = rattle_ir::interface::parse("", interface).map_err(|it| anyhow!(it))?;
+    library::check_axioms(folder, &binding(c), &interface).map_err(|it| anyhow!(it))
+}

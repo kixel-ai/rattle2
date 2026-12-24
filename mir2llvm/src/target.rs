@@ -29,6 +29,17 @@ impl Target {
         Target::WindowsArm64,
     ];
 
+    /// The one that this program runs on, if there is one.
+    pub fn host() -> Option<Target> {
+        Some(match (std::env::consts::OS, std::env::consts::ARCH) {
+            ("linux", "x86_64") => Target::LinuxX64,
+            ("linux", "aarch64") => Target::LinuxArm64,
+            ("macos", "x86_64") => Target::MacX64,
+            ("macos", "aarch64") => Target::MacArm64,
+            _ => return None,
+        })
+    }
+
     /// What LLVM calls it.
     pub fn triple(self) -> &'static str {
         match self {

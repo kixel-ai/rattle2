@@ -62,3 +62,41 @@ fn texts_of_two_proofs() {
     let error = proof::mir(folder.path()).expect_err("no such MIR");
     assert!(error.contains("this host lacks the MIR 0000"), "{error}");
 }
+
+/// `c_abi_raw` declares functions of C's, and types that C has too.
+#[test]
+fn what_c_shares() {
+    let folder = Path::new("../rattle/c_abi_models");
+    let text = proof::interface(folder).expect("its interface");
+    let read = interface::parse("c_abi_models", &text).expect("an interface");
+    let first = &read.imports["c_abi_raw::first"];
+    assert!(first.is_total && !first.is_unsafe);
+    assert_eq!(first.parameters.len(), 1);
+    assert_eq!(
+        first.source,
+        [
+            "pub safe fn first(values: &[u32]) -> u32",
+            "    requires { 0 < length values.now }",
+            "    ensures { get_elem? values.now 0 ≡ Some result };"
+        ]
+    );
+    assert!(read.imports["c_abi_raw::call"].is_unsafe);
+    assert!(!read.functions.contains_key("c_abi_raw::first"));
+    assert_eq!(read.types["c_abi_raw::Sample"].reprs, ["C"]);
+    assert_eq!(read.types["c_abi_raw::Side"].reprs, ["u8"]);
+    assert_eq!(
+        interface::declared("c_abi_raw::first"),
+        "c_abi_raw::extern-first"
+    );
+    let program = parse::parse(&proof::mir(folder).expect("its MIR")).expect("a program");
+    for path in read.imports.keys() {
+        let path = interface::declared(path);
+        assert!(program.functions.contains_key(&path), "MIR has no {path}");
+    }
+
+    let twice = "public_import c::f {\n}\npublic_import c::f {\n}\n";
+    assert!(interface::parse("c", twice).is_err());
+    let elsewhere = "public_fn c::f {\nsource pub fn f();\n}\n";
+    let error = interface::parse("c", elsewhere).err().expect("no import");
+    assert!(error.contains("only an import has its source"), "{error}");
+}

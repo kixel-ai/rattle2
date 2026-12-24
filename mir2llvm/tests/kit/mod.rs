@@ -1,9 +1,11 @@
 //! What the tests and the measurements share.
 
+pub mod caller;
+pub mod cases;
 pub mod replay;
 pub mod tools;
 
-use mir2llvm::{Options, Request, Target};
+use mir2llvm::{Binding, Options, Request, Target};
 use rattle_ir::interface::{self, Interface};
 use std::path::{Path, PathBuf};
 
@@ -21,6 +23,28 @@ pub fn name(target: Target) -> &'static str {
         Target::WindowsArm64 => "windows-arm64",
         _ => unreachable!("a target without a name"),
     }
+}
+
+/// What the `[c]` of a crate says: the names in C, and the C files that are part of the library.
+pub fn binding(folder: &Path) -> Result<(Binding, Vec<PathBuf>), String> {
+    let path = folder.join("snek.toml");
+    let text = std::fs::read_to_string(&path).map_err(|it| format!("{path:?}: {it}"))?;
+    let manifest: toml::Table = text.parse().map_err(|it| format!("{path:?}: {it}"))?;
+    let c = manifest.get("c").ok_or("the crate has no [c]")?;
+    let names = |key: &str| {
+        let all = c.get(key).and_then(|it| it.as_table());
+        let all = all.into_iter().flatten();
+        all.filter_map(|(path, name)| Some((path.clone(), name.as_str()?.to_string())))
+            .collect()
+    };
+    let sources = c.get("sources").and_then(|it| it.as_array());
+    let sources = sources.into_iter().flatten();
+    let sources = sources.filter_map(|it| Some(folder.join(it.as_str()?)));
+    let binding = Binding {
+        exports: names("exports"),
+        imports: names("imports"),
+    };
+    Ok((binding, sources.collect()))
 }
 
 /// A Rattle crate that has a translation.
@@ -65,6 +89,7 @@ impl Crate {
             exports,
             interface: Some(&self.interface),
             stand_ins: &self.stand_ins,
+            ..Request::default()
         };
         mir2llvm::translate(&self.mir, &request, options)
     }

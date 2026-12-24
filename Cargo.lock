@@ -754,6 +754,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_session"
+version = "0.0.0"
+dependencies = [
+ "klaw",
+ "mir2rs",
+]
+
+[[package]]
 name = "moq_track"
 version = "0.0.0"
 dependencies = [

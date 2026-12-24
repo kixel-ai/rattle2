@@ -1,0 +1,46 @@
+-- What a connection keeps true of its sealing key, so that its paths' next numbers always suit it.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_other, at_set_same
+from Rattle.kuic_packet.specs.Nonces use next
+from Rattle.kuic_recovery.types use sealing-Lane as Lane
+from native.List use get_elem?, length, set
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Option use Option, none, some
+from std.Path use subst, sym, ◌≡◌
+
+-- The key used no number of an open path that is still to come, and nothing of a path that there never was.
+abbrev pub AheadOn : (used : ℕ) → Option (Option Lane) → Type 0
+AheadOn used (some (some lane)) = used ≤ lane.numbers.next
+AheadOn used (some none) = Unit {0}
+AheadOn used none = used ≡ 0
+
+abbrev pub Ahead : (sent : List (ℕ × ℕ)) → List (Option Lane) → Type 0
+Ahead sent lanes = (path : ℕ) → AheadOn (next sent path) (get_elem? lanes path)
+
+-- ---- Each step keeps it
+
+-- A path is changed.
+pub ahead_set : (sent : List (ℕ × ℕ)) (lanes new : List (Option Lane)) (path : ℕ) (lane : Option Lane)
+    → new ≡ set lanes path lane → path < length lanes → AheadOn (next sent path) (some lane) → Ahead sent lanes → Ahead sent new
+ahead_set sent lanes new path lane is is_in here ahead = subst (Ahead sent) (sym is) λ other.
+    let cases : (path ≡ other) ⊎ (path ≢ other) = grind in
+    elim cases [
+      inl same ↦
+        subst (λ at. AheadOn (next sent at) (get_elem? (set lanes path lane) at)) same
+          (subst (AheadOn (next sent path)) (sym (at_set_same lanes path lane is_in)) here)
+      | inr apart ↦
+        subst (AheadOn (next sent other)) (sym (at_set_other lanes path other lane (λ same. apart (sym same)))) (ahead other)
+    ]
+
+opened : (used : ℕ → ℕ) (lanes : List (Option Lane)) (lane : Lane) → ((path : ℕ) → AheadOn (used path) (get_elem? lanes path))
+    → (path : ℕ) → AheadOn (used path) (get_elem? (lanes ++ [ some lane ]) path)
+opened used [] lane ahead zero = let nothing = ahead 0 in omega (nothing)
+opened used [] lane ahead (suc path) = ahead (suc path)
+opened used (first ∷ rest) lane ahead zero = ahead zero
+opened used (first ∷ rest) lane ahead (suc path) = opened (λ at. used (suc at)) rest lane (λ at. ahead (suc at)) path
+
+-- A new path has sent nothing, as its ID is the first that no path had.
+pub ahead_open : (sent : List (ℕ × ℕ)) (lanes new : List (Option Lane)) (lane : Lane) → new ≡ lanes ++ [ some lane ]
+    → Ahead sent lanes → Ahead sent new
+ahead_open sent lanes new lane is ahead = subst (Ahead sent) (sym is) (opened (next sent) lanes lane ahead)

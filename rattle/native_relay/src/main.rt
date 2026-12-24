@@ -1,7 +1,7 @@
 //! A MoQ relay in Rattle alone, on `epoll`: `native_relay PORT WORKERS` serves 127.0.0.1. It has no TLS, no QUIC and no
 //! authorization, and its framing is ours, so it is for experiments only. See `shard` for all that isn't a system call.
 //!
-//! `specs/Allows.antt` limits what `relay` does, and the modules that it uses. `setup` may do more, and `main` starts the threads.
+//! `specs/Lib.antt` has all that a worker does, and `specs/Allows.antt` what `setup` may. `main` starts the threads.
 #![never_panics]
 
 mod alarm;
@@ -42,11 +42,15 @@ fn main() -> u8 {
     };
     // Each worker does this for itself too, as its contract says. This is for the thread that only waits for them.
     if !lockdown::lock_down() {
-        // No worker can either, and the first one says so.
-        complain("native_relay: this thread keeps its rights\n");
-    } else {
-        writeln!(io::stdout(), "native_relay: 127.0.0.1:{} with {} workers", port, workers).ok();
+        complain("native_relay: ");
+        complain(relay::REFUSED);
+        complain("\n");
+        // SAFETY: the process ends.
+        unsafe { std::mem::forget_linear(files) };
+        unsafe { std::mem::forget_linear(bells) };
+        return 1;
     }
+    writeln!(io::stdout(), "native_relay: 127.0.0.1:{} with {} workers", port, workers).ok();
     let mail = Arc::new(Mail::new(bells));
     let mut threads = Vec::new();
     while let Some(files) = files.pop() {

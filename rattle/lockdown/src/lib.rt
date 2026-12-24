@@ -6,13 +6,15 @@
 
 use std::os::linux;
 
-/// Gives up new privileges, all capabilities, every file by its path, and TCP to any port. So the thread works only with what
-/// it has open, and can't signal another process, nor connect to an abstract Unix socket that isn't its own.
+/// Gives up new privileges, all capabilities, and every right that Landlock had by Linux 6.12: to open, run, make, move, cut
+/// or remove a file by its path, to connect or bind a TCP socket, to signal another process, and to connect to an abstract
+/// Unix socket that isn't its own. What the thread has open still works.
 ///
 /// False if Linux refuses any of that, as before Linux 6.12 or with no Landlock. Then the thread may have some of its rights
 /// left, and shouldn't go on.
 ///
-/// **UDP is left:** Landlock has no rule for it, so a thread can still open a socket and send a datagram anywhere.
+/// **What it leaves:** the thread can still send UDP anywhere, connect to a Unix socket by its path, and look at a file's
+/// `stat` or change its mode, owner and times, as far as its user may. It also keeps one descriptor open, of the rules.
 #[partial]
 #[unconfined]
 pub fn lock_down() -> bool

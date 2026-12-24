@@ -15,6 +15,9 @@ const READ: usize = 128 * 1024;
 /// How often a stream, a listener or the socket for datagrams has its turn before others have theirs.
 const TURNS: usize = 16;
 
+/// Why nobody is served if `lock_down` fails.
+pub const REFUSED: &str = "Linux doesn't let a thread give its rights up. That takes Landlock, as of Linux 6.12";
+
 struct Relay<'a> {
     worker: usize,
     workers: u32,
@@ -42,7 +45,7 @@ pub fn run(files: Files, mail: &Mail) -> &'static str
     if !lockdown::lock_down() {
         // SAFETY: the process ends.
         unsafe { std::mem::forget_linear(files) };
-        return "Linux doesn't let a worker give its rights up. That takes Landlock, as of Linux 6.12";
+        return REFUSED;
     }
     serve(files, mail);
     "epoll failed"

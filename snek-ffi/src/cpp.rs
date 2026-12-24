@@ -23,6 +23,9 @@ use crate::package::{Files, Library};
 use rattle_ir::plant;
 use std::collections::BTreeSet;
 
+#[cfg(test)]
+mod test;
+
 type Result<T> = std::result::Result<T, String>;
 
 /// The headers of a library that C++ needs beside [`crate::files`].
@@ -1128,10 +1131,12 @@ inline ::{c} *{class}::raw() const {{
                 }
             }
         }
-        let mut names = BTreeSet::new();
         for (n, param) in function.params.iter().enumerate() {
-            let own = parameter(&param.name);
-            names.insert(own.clone());
+            let mut own = parameter(&param.name);
+            // The variables in a body start like this, and none ends with `_`.
+            if own.starts_with("c_") {
+                own.push('_');
+            }
             let lent = twin.and_then(|it| it.params[n]);
             if let Type::Closure(it) = param.ty.base() {
                 params.push(format!("{} {own}", self.names.owned(param.ty.base())));

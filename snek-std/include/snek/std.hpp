@@ -6,6 +6,10 @@
 #ifndef SNEK_STD_HPP_
 #define SNEK_STD_HPP_
 
+#if (defined(_MSVC_LANG) && _MSVC_LANG <= 202002L) || (!defined(_MSVC_LANG) && __cplusplus <= 202002L)
+#error "snek/std.hpp requires C++23 or later"
+#endif
+
 #include "snek/std.h"
 
 #include <algorithm>

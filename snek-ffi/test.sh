@@ -119,7 +119,7 @@ if ! comm -13 "$out/called" "$out/exported" >"$out/uncalled" || [ -s "$out/uncal
 fi
 
 # The same of the C++ headers. Only GCC compiles inline functions that nothing calls.
-if c++ -fkeep-inline-functions -E -x c++ /dev/null >/dev/null 2>&1; then
+if c++ -Werror -fkeep-inline-functions -E -x c++ /dev/null >/dev/null 2>&1; then
 	functions() {
 		nm -C --defined-only "$@" | sed -nE 's/^[0-9a-f]* [TW] //p' | grep -v ' std::' | grep -E "^($(IFS='|' && echo "${crates[*]}")|lent|snek::ref(_mut)?<)" | sort -u
 	}

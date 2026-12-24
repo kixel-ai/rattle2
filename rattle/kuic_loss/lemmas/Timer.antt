@@ -1,11 +1,21 @@
--- What asks for an ACK is in flight, and it's known when it was sent.
+-- What asks for an ACK is in flight, and it's known when it was sent. That stays so while packets leave.
 mod Timer {𝓁} where
 
 from Prim.Native.Nat use suc, zero, ℕ
 from Rattle.kio.types use clock-Instant
 from Rattle.kuic_loss.specs.Flight use Dated
-from Rattle.kuic_sent.specs {𝓁} use Value, asks_to, counts, loads, sum
-from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, refl, true, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌⊎◌, ◌∷◌
+from Rattle.kuic_loss.specs.Timer {𝓁} use AllDated, Arms
+from Rattle.kuic_loss.types use timer-Context
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_sent.specs {𝓁} use Load, Value, asks_to, counts, loads, sent, sum, without
+from Rattle.kuic_sent.specs.Flight {𝓁} use Drains
+from Rattle.kuic_sent.specs.Leaving use Leaves, Takes
+from Rattle.kuic_sent.specs.Lemmas.Listed use eq_false, eq_true, same
+from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
+from Rattle.kuic_spaces.specs.Spaces use SameDates, last_asked
+from Rattle.kuic_spaces.types use spaces-Spaces
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, refl, true, ◌+◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from std.Path use ap, subst, sym, ◌∙◌
 
 -- If any packet asks, something is in flight, and there is a time.
 pub asks_counts : (last : Option clock-Instant) (generation : ℕ) (all : List (ℕ × Value)) → Dated last (loads all)
@@ -25,3 +35,73 @@ asks_counts last generation (it ∷ rest) (first, others) =
           | inr (known, more) ↦ inr (known, omega (more))
         ]
     ]
+
+-- With nothing in flight, or no time, nothing asks.
+pub none_asks : (last : Option clock-Instant) (generation : ℕ) (all : List (ℕ × Value)) → Dated last (loads all)
+    → (last ≡ None) ⊎ (sum counts all ≡ 0) → sum (asks_to generation) all ≡ 0
+none_asks last generation all dated why = elim (asks_counts last generation all dated) [
+    inl quiet ↦ quiet
+    | inr (known, more) ↦ elim why [ inl none ↦ absurd (known none) | inr nothing ↦ absurd (omega (more, nothing)) ]
+  ]
+
+-- ---- What leaves
+
+dated_without : (last : Option clock-Instant) (number : ℕ) (all : List (ℕ × Load)) → Dated last all → Dated last (without number all)
+dated_without last number [] dated = _
+dated_without last number (it ∷ rest) dated = elim (same it.0 number) [
+    inl here ↦ rw (eq_true it.0 number here) (dated_without last number rest dated.1)
+    | inr other ↦ rw (eq_false it.0 number other) (dated.0, dated_without last number rest dated.1)
+  ]
+
+dated_takes : (last : Option clock-Instant) (old : List (ℕ × Load)) (out : List ℕ) (new : List (ℕ × Load)) → Takes old out new → Dated last old → Dated last new
+dated_takes last old [] new is dated = rw is dated
+dated_takes last old (number ∷ rest) new (there, is) dated = dated_takes last (without number old) rest new is (dated_without last number old dated)
+
+pub dated_leaves : (last : Option clock-Instant) (old new : List (ℕ × Load)) → Leaves old new → Dated last old → Dated last new
+unfolding Leaves
+dated_leaves last old new (out, is) dated = dated_takes last old out new is dated
+
+pub all_dated : (old new : flight-Outstanding) (before after : spaces-Spaces) → AllDated old before → Drains old new → SameDates before after → AllDated new after
+unfolding AllDated Drains SameDates
+all_dated old new before after dated drains dates = λ space.
+    subst (λ last. Dated last (loads (sent new space))) (sym (dates space))
+      (dated_leaves (last_asked before space) (loads (sent old space)) (loads (sent new space)) (drains.1 space) (dated space))
+
+-- How many of these packets ask for an ACK and went to an address.
+asking : (generation : ℕ) → List (ℕ × Load) → ℕ
+asking generation [] = 0
+asking generation (it ∷ rest) = cond (eqb it.1.0 generation) (cond it.1.2 1 0) 0 + asking generation rest
+
+asking_loads : (generation : ℕ) (all : List (ℕ × Value)) → asking generation (loads all) ≡ sum (asks_to generation) all
+unfolding asking
+asking_loads generation [] = refl
+asking_loads generation (it ∷ rest) = ap (λ n. asks_to generation it.1 + n) (asking_loads generation rest)
+
+asking_without : (generation number : ℕ) (all : List (ℕ × Load)) → asking generation (without number all) ≤ asking generation all
+unfolding asking
+asking_without generation number [] = omega
+asking_without generation number (it ∷ rest) = elim (same it.0 number) [
+    inl here ↦ rw (eq_true it.0 number here) (omega (asking_without generation number rest))
+    | inr other ↦ rw (eq_false it.0 number other) (omega (asking_without generation number rest))
+  ]
+
+asking_takes : (generation : ℕ) (old : List (ℕ × Load)) (out : List ℕ) (new : List (ℕ × Load)) → Takes old out new → asking generation new ≤ asking generation old
+asking_takes generation old [] new is = omega (ap (asking generation) is)
+asking_takes generation old (number ∷ rest) new (there, is) = omega (asking_takes generation (without number old) rest new is, asking_without generation number old)
+
+pub asks_leaves : (generation : ℕ) (old new : List (ℕ × Value)) → Leaves (loads old) (loads new) → sum (asks_to generation) new ≤ sum (asks_to generation) old
+unfolding Leaves
+asks_leaves generation old new (out, is) = omega (asking_takes generation (loads old) out (loads new) is, asking_loads generation old, asking_loads generation new)
+
+-- The timer needs nothing new while packets only leave.
+pub arms_drains : (context : timer-Context) (deadline : Option clock-Instant) (validated : Bool) (received total : ℕ) (old new : flight-Outstanding)
+    → Arms context deadline validated received total old → Drains old new → Arms context deadline validated received total new
+unfolding Arms Drains
+arms_drains context deadline validated received total old new arms drains = λ none. elim (arms none) [
+    inl closed ↦ inl closed
+    | inr (inl blocked) ↦ inr (inl blocked)
+    | inr (inr quiet) ↦ inr (inr (λ space may.
+      let less = asks_leaves old.current.generation (sent old space) (sent new space) (drains.1 space) in
+      let none : sum (asks_to old.current.generation) (sent new space) ≡ 0 = omega (less, quiet space may) in
+      subst (λ generation. sum (asks_to generation) (sent new space) ≡ 0) (sym drains.0) none))
+  ]

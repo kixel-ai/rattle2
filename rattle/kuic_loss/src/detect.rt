@@ -1,0 +1,320 @@
+//! Which packets are lost, and who hears of it (RFC 9002, section 6.1).
+
+use kio::clock::Instant;
+use kongest::{Controller, Loss, Lost};
+use kuic_fields::PathId;
+use kuic_frame::StreamMeta;
+use kuic_packet::SpaceId;
+use kuic_paths::Path;
+use kuic_paths::address::Report;
+use kuic_resend::{Retransmits, Streams};
+use kuic_settings::Config;
+use kuic_spaces::{LostPacket, Spaces};
+use kuic_stream_state::StreamsState;
+use kuic_timing::{AckFrequencyState, TIMER_GRANULARITY};
+use std::num::MaybeNan;
+use std::time::Duration;
+
+use crate::timer::probe_timeout;
+
+ghost { use Rattle.kuic_sent.specs as sent_specs };
+ghost { use Rattle.kuic_spaces.specs as space_specs };
+
+/// What loss recovery changes of its connection besides the path.
+#[derive(Drop)]
+pub struct Shared<'a> {
+    pub config: &'a Config,
+    /// The frames to send in packets of the space that it's about.
+    pub pending: &'a mut Retransmits,
+    pub streams: &'a mut StreamsState,
+    pub frequency: &'a mut AckFrequencyState,
+}
+
+/// What of a space is lost.
+#[derive(Drop)]
+struct Found {
+    /// The packets, without probes of the MTU, the first first.
+    packets: Vec<u64>,
+    /// The sum of their sizes.
+    bytes: u64,
+    /// The probe of the MTU of now, and of that at the address before.
+    probe: Option<u64>,
+    probe_before: Option<u64>,
+    /// When the next packet is lost if nothing comes.
+    next: Option<Instant>,
+    /// So much time was lost without a packet between that the window may be far too large (RFC 9002, section 7.6).
+    persistent: bool,
+}
+
+/// How old a packet is that counts as lost once a later one was acknowledged.
+fn loss_delay(rtt: Duration, threshold: f32) -> Duration {
+    let rtt: MaybeNan<f32> = rtt.as_secs_f32().into();
+    let threshold: MaybeNan<f32> = threshold.into();
+    let product = rtt * threshold;
+    let seconds = f32::from_bits(product.to_bits());
+    let delay = match Duration::try_from_secs_f32(seconds) {
+        Ok(delay) => delay,
+        // `kuic` would panic on such settings.
+        Err(_) => if seconds < 0.0 { Duration::ZERO } else { Duration::MAX },
+    };
+    let least = Duration::from_nanos(TIMER_GRANULARITY);
+    if delay < least { least } else { delay }
+}
+
+/// The spaces in the order of the handshake.
+fn order(space: SpaceId) -> u8 {
+    match space {
+        SpaceId::Initial => 0,
+        SpaceId::Handshake => 1,
+        SpaceId::Data => 2,
+    }
+}
+
+/// Whether there was a sample of the RTT before this packet.
+fn is_sampled(first: Option<(SpaceId, u64)>, space: SpaceId, number: u64) -> bool {
+    match first {
+        Some((at, first)) => order(at) < order(space) || (at == space && first < number),
+        None => false,
+    }
+}
+
+/// Finds the lost packets of a space: those that were sent long enough before the largest that was acknowledged, by number or by time.
+fn find<C: Controller>(path: &Path<C>, space: SpaceId, now: Instant, due_to_ack: bool, delay: Duration, period: Duration) -> Found {
+    let probe = path.data.mtud.in_flight_probe(space);
+    let probe_before = match path.previous() {
+        Some(prev) => prev.data.mtud.in_flight_probe(space),
+        None => None,
+    };
+    let mut found = Found { packets: Vec::new(), bytes: 0, probe: None, probe_before: None, next: None, persistent: false };
+    let Some(numbers) = path.spaces.get(space) else { return found };
+    let Some(largest) = numbers.largest_acked else { return found };
+    let Some(tracked) = path.tracked().packets(space) else { return found };
+    let threshold = path.data.reordering as u64;
+    let mut start: Option<Instant> = None;
+    let mut low = 0;
+    'packets: while let Some(number) = tracked.next(low) {
+        if number >= largest {
+            break;
+        }
+        let Some(packet) = tracked.get(number) else { break };
+        // A packet between was acknowledged.
+        if number != low {
+            start = None;
+        }
+        let is_old = now.saturating_duration_since(packet.time_sent) >= delay;
+        if is_old || largest - number >= threshold {
+            if probe == Some(number) {
+                found.probe = Some(number);
+            } else if probe_before == Some(number) {
+                found.probe_before = Some(number);
+            } else {
+                found.packets.push(number);
+                found.bytes = found.bytes.saturating_add(packet.size as u64);
+                // One from before the controller was swapped takes no part: the new one hears nothing of what it didn't see.
+                if packet.ack_eliciting && due_to_ack && packet.congestion.is_some() {
+                    match start {
+                        Some(start) => {
+                            if packet.time_sent.saturating_duration_since(start) > period {
+                                found.persistent = true;
+                            }
+                        }
+                        None => {
+                            if is_sampled(path.data.first_packet_after_rtt_sample, space, number) {
+                                start = Some(packet.time_sent);
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            let at = packet.time_sent.saturating_add(delay);
+            found.next = Some(match found.next {
+                Some(next) if next.to_nanos() < at.to_nanos() => next,
+                _ => at,
+            });
+            start = None;
+        }
+        low = number + 1;
+    }
+    found
+}
+
+/// Notes when the next packet is lost, and forgets the losses that surely are ones by now.
+fn settle(spaces: &mut Spaces, space: SpaceId, now: Instant, next: Option<Instant>, age: Duration)
+    ensures { space_specs.SameDates spaces.old spaces.new }
+{
+    if let Some(numbers) = spaces.get_mut(space) {
+        numbers.loss_time = next;
+        numbers.lost.expire(now, age);
+    }
+}
+
+/// Forgets the oldest losses until those that are found now have room. Their marks may still be in the peer's counts.
+fn make_room(spaces: &mut Spaces, space: SpaceId, now: Instant, generation: u64, window: u64, in_flight: u64)
+    ensures { space_specs.SameDates spaces.old spaces.new }
+{
+    if let Some(numbers) = spaces.get_mut(space) {
+        let gone = numbers.lost.make_room(now, window, in_flight);
+        let mut marked: u64 = 0;
+        'packets: for packet in &gone {
+            let is_prior = packet.generation != generation || packet.number < numbers.controller_since;
+            marked = marked.saturating_add((packet.ecn && is_prior) as u64);
+        }
+        numbers.marks.on_forgotten(marked);
+    }
+}
+
+/// Keeps a loss, in case that it was none. One that never counted in flight, such as a packet with only an ACK, has none to answer.
+fn record(spaces: &mut Spaces, space: SpaceId, generation: u64, packet: LostPacket)
+    ensures { space_specs.SameDates spaces.old spaces.new }
+{
+    if let Some(numbers) = spaces.get_mut(space) {
+        if packet.size != 0 {
+            let _ = numbers.lost.insert(packet);
+        } else if packet.ecn && (packet.generation != generation || packet.number < numbers.controller_since) {
+            numbers.marks.on_forgotten(1);
+        }
+    }
+}
+
+/// Queues the stream data of a lost packet again.
+fn retransmit(frames: &[StreamMeta], streams: &mut StreamsState) {
+    'frames: for frame in frames {
+        let _ = Streams::retransmit(streams, *frame);
+    }
+}
+
+/// Takes a lost packet out of flight, and queues what it carried to go out again. Returns what the congestion controller hears of it.
+fn lose<C: Controller>(path: &mut Path<C>, space: SpaceId, number: u64, id: PathId, shared: &mut Shared<'_>) -> Option<Lost>
+    ensures { specs.Drained path.old path.new }
+{
+    let packet = path.on_lost(space, number)?;
+    let generation = path.tracked().current().generation();
+    // While the address isn't validated its controller hears no loss, as it hears no ACK. A packet of another address has the state of
+    // that one's controller.
+    let mut answer = None;
+    if path.data.challenge.is_none() && packet.generation == generation {
+        if let Some(stamp) = packet.congestion {
+            answer = Some(Lost::new(packet.time_sent, packet.size, stamp));
+        }
+    }
+    // Those that a probe of the bandwidth repeats have an original.
+    if !packet.bandwidth_probe {
+        retransmit(&packet.stream_frames, shared.streams);
+    }
+    let is_data = space == SpaceId::Data;
+    if is_data {
+        shared.frequency.on_lost(id, number);
+    }
+    let _ = shared.pending.requeue(packet.retransmits, shared.streams);
+    let data = path.sent_data(packet.generation);
+    if let Report::Sent { sequence, packet: sent } = data.report {
+        if is_data && sent == number {
+            data.report = Report::Pending(sequence);
+        }
+    }
+    // By the ACKs of the address that it went to.
+    data.mtud.on_non_probe_lost(space, number, packet.size);
+    let record_ = LostPacket {
+        number,
+        time_sent: packet.time_sent,
+        generation: packet.generation,
+        size: packet.size,
+        ecn: packet.ecn,
+        answered: answer.is_some(),
+    };
+    record(&mut path.spaces, space, generation, record_);
+    answer
+}
+
+/// Takes a lost probe of the MTU out of flight. That is no sign of congestion.
+fn lose_probe<C: Controller>(path: &mut Path<C>, space: SpaceId, probe: Option<u64>)
+    ensures { specs.Drained path.old path.new }
+{
+    let Some(number) = probe else { return };
+    let Some(packet) = path.on_lost(space, number) else { return };
+    path.sent_data(packet.generation).mtud.on_probe_lost();
+    path.counters.lost_plpmtud_probes = path.counters.lost_plpmtud_probes.saturating_add(1);
+}
+
+/// Whether either address carries less than it did, which the controller there hears. Returns it for the address of now.
+fn find_black_holes<C: Controller>(path: &mut Path<C>, now: Instant) -> bool
+    ensures { specs.Drained path.old path.new }
+{
+    let mut found: u64 = 0;
+    let is_here = path.data.mtud.black_hole_detected(now);
+    if is_here {
+        found += 1;
+        path.data.congestion.on_mtu_update(path.data.mtud.current_mtu());
+    }
+    if let Some(before) = path.previous_data() {
+        if before.mtud.black_hole_detected(now) {
+            found += 1;
+            before.congestion.on_mtu_update(before.mtud.current_mtu());
+        }
+    }
+    path.counters.black_holes_detected = path.counters.black_holes_detected.saturating_add(found);
+    is_here
+}
+
+/// The largest window and the bytes in flight, at the address of now and the one before together.
+fn reach<C: Controller>(path: &Path<C>) -> (u64, u64) {
+    let mut window = path.data.congestion.window();
+    let mut in_flight = path.tracked().current().bytes();
+    if let Some(before) = path.previous() {
+        window = window.saturating_add(before.data.congestion.window());
+    }
+    if let Some(before) = path.tracked().previous() {
+        in_flight = in_flight.saturating_add(before.bytes());
+    }
+    (window, in_flight)
+}
+
+/// Finds the lost packets of a space, and takes them out of flight. Returns whether the path carries less than it did, so that queued
+/// datagrams may be too large for it.
+pub(crate) fn detect<C: Controller>(path: &mut Path<C>, now: Instant, space: SpaceId, due_to_ack: bool, id: PathId, shared: &mut Shared<'_>) -> bool
+    ensures { specs.Drained path.old path.new }
+{
+    // It has the peer's delay whatever the space is (RFC 9002, section 7.6.1).
+    let period = probe_timeout(path, SpaceId::Data, shared.frequency).saturating_mul(shared.config.persistent_congestion_threshold);
+    let delay = loss_delay(path.data.rtt.conservative(), shared.config.time_threshold);
+    let found = find(path, space, now, due_to_ack, delay, period);
+    let age = path.data.rtt.pto_base().saturating_mul(2);
+    settle(&mut path.spaces, space, now, found.next, age);
+    let black_hole = lose_all(path, now, space, id, &found, shared);
+    lose_probe(path, space, found.probe);
+    lose_probe(path, space, found.probe_before);
+    black_hole
+}
+
+/// All but the probes of the MTU.
+fn lose_all<C: Controller>(path: &mut Path<C>, now: Instant, space: SpaceId, id: PathId, found: &Found, shared: &mut Shared<'_>) -> bool
+    ensures { specs.Drained path.old path.new }
+{
+    if found.packets.is_empty() {
+        return false;
+    }
+    path.counters.lost_packets = path.counters.lost_packets.saturating_add(found.packets.len() as u64);
+    path.counters.lost_bytes = path.counters.lost_bytes.saturating_add(found.bytes);
+    let (window, in_flight) = reach(path);
+    let generation = path.tracked().current().generation();
+    make_room(&mut path.spaces, space, now, generation, window, in_flight);
+    let mut lost: Vec<Lost> = Vec::new();
+    let mut at = 0;
+    'packets: while at < found.packets.len() {
+        if let Some(it) = lose(path, space, found.packets[at], id, shared) {
+            lost.push(it);
+        }
+        at += 1;
+    }
+    let black_hole = find_black_holes(path, now);
+    // Packets with only an ACK are no sign of congestion.
+    if !lost.is_empty() {
+        path.counters.congestion_events = path.counters.congestion_events.saturating_add(1);
+        let mut event = Loss::new(now, &lost, path.tracked().current().bytes());
+        event.persistent = found.persistent;
+        path.data.delivery.on_loss(&event);
+        path.data.congestion.on_loss(event, &path.data.delivery);
+    }
+    black_hole
+}

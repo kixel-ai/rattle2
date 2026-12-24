@@ -5,4 +5,4 @@ pub mod Flight
 pub mod Lemmas
 pub mod Timer
 pub from Flight use *
-pub from Timer {𝓁} use Armed, Excused, Quiet, Timed
+pub from Timer {𝓁} use AllDated, Armed, Arms, Drained, Excused, Quiet, Timed

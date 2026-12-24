@@ -2,6 +2,8 @@
 
 #![total]
 
+pub mod detect;
 pub mod timer;
 
+pub use detect::Shared;
 pub use timer::{Context, arm, probe_timeout};

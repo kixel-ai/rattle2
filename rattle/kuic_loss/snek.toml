@@ -16,6 +16,7 @@ deps = [
   "kuic_stream_state",
   "kuic_timing",
   "kuic_paths",
+  "rangemap",
 ]
 
 # What it is a port of.

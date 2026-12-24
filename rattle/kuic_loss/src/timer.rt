@@ -9,9 +9,6 @@ use kuic_spaces::Spaces;
 use kuic_timing::{AckFrequencyState, PathTimer, TIMER_GRANULARITY};
 use std::time::Duration;
 
-ghost { use Rattle.kuic_sent.specs as sent_specs };
-ghost { use Rattle.kuic_spaces.specs as space_specs };
-
 /// The most that a probe timeout of the handshake doubles.
 const MAX_BACKOFF: u32 = 16;
 
@@ -91,7 +88,7 @@ fn backed_off<C: Controller>(path: &Path<C>, space: SpaceId, frequency: &AckFreq
 
 /// When to probe for the packets of a space.
 fn probe_in<C: Controller>(path: &Path<C>, now: Instant, space: SpaceId, frequency: &AckFrequencyState) -> Option<(Instant, SpaceId)>
-    requires { specs.Dated (space_specs.last_asked path.now.spaces space) (sent_specs.loads (sent_specs.sent path.now.tracked space)) }
+    requires { specs.Timed path.now }
     ensures { result ≡ None → specs.Quiet path.now.tracked space }
 {
     if !path.tracked().packets(space)?.has_in_flight() {
@@ -136,7 +133,7 @@ pub(crate) fn probe_due<C: Controller>(path: &Path<C>, context: Context, frequen
 /// What the timer is set to.
 fn due<C: Controller>(path: &Path<C>, context: Context, frequency: &AckFrequencyState) -> Option<Instant>
     requires { specs.Timed path.now }
-    ensures { result ≡ None → specs.Excused context path.now }
+    ensures { result ≡ None → specs.Excused context path.now.«data».validated path.now.«data».total_recvd path.now.«data».total_sent path.now.tracked }
 {
     if let Some((at, _)) = loss_due(&path.spaces) {
         return Some(at);

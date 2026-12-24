@@ -3,7 +3,7 @@
 
 use crate::session::{Action, Next, Options, STREAMS_MAX, Session};
 use crate::stream::Notice;
-use kixel_net::{Prefix, Prefixes};
+use kixel_net::{Identity as Name, Prefix, Prefixes};
 use moq_coding::SessionError;
 use moq_lite::ProbeLevel;
 use session_control::access::Rights as Held;
@@ -12,15 +12,16 @@ use session_tracks::subscribe::Outcome;
 use kio::clock::Instant;
 use kixel_node::Node;
 use kixel_node::node::Filing;
-use kixel_net::identity::wire::decoded;
 use kixel_route::{Attr, Broadcast, Change, Claim, NodeName};
 use moq_coding::{NodeId, Order, Path};
-use moq_lite::{Anchor, Position, Range};
+use moq_coding::Timescale;
+use moq_lite::{Anchor, Compression, DatagramsInfo, Kind as Sort, Listed as Offered, Position, Range, Refresh, TrackInfo};
 use track_engine::config::Config as Slabs;
 use track_engine::engine::{Engine, Event as Told, Taken};
 use track_engine::read::Step as Found;
 pub use session_asks::Announced;
 use session_asks::Limits as Caps;
+use session_lists::{Limits as Most, News};
 use session_routes::Link;
 use std::slot::{self, Slot};
 use std::time::Duration;
@@ -57,6 +58,35 @@ impl Token {
     /// What tells it from any other that this endpoint has or had.
     pub fn serial(self) -> u64 {
         self.0
+    }
+}
+
+/// What tells one run of a broadcast from the others of its path. Two are equal if both `as_str` and `is_minted` are.
+///
+/// A session mints one for a broadcast that came to it without any, from a peer of an older protocol. Only
+/// [`Endpoint::identity`] gives such a one, and whoever asks for that broadcast or announces it to others has to pass it on as
+/// it is.
+#[derive(Drop)]
+pub struct Identity(pub(crate) Name);
+
+impl Identity {
+    /// The one that a publisher chose. `None` if it is empty, or longer than 256 bytes.
+    pub fn named(text: &str) -> Option<Identity> {
+        Some(Identity(text.parse().ok()?))
+    }
+
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+
+    /// Whether a session made it up, and no publisher. One of the same text that isn't minted is another.
+    pub fn is_minted(&self) -> bool {
+        self.0.is_minted()
+    }
+
+    /// Another handle of the same one. It counts a reference, and copies no text.
+    pub fn copy(&self) -> Identity {
+        Identity(self.0.clone())
     }
 }
 
@@ -174,6 +204,8 @@ pub enum Event {
     Estimate(Stream),
     /// It wants another bitrate; see `target`.
     Target(Stream),
+    /// It said more of the tracks of a broadcast; see `listed`.
+    Listed(Stream),
     /// Close the connection with this code. All of its subscriptions are over.
     Close(u32),
     /// Something was done. Ask again.
@@ -224,12 +256,16 @@ pub struct Origin {
     /// prefixes that it asks for, each counted once for each of these.
     pub claims: usize,
     pub bytes: usize,
+    /// How many tracks the peer may list for one broadcast, and the bytes that their names may take. A listing that has more
+    /// is given up.
+    pub tracks: usize,
+    pub names: usize,
 }
 
 impl Origin {
     /// One that only announces its own.
     pub fn new(id: u64) -> Origin {
-        Origin { id, forwards: false, cost: None, claims: 100_000, bytes: 16 * 1024 * 1024 }
+        Origin { id, forwards: false, cost: None, claims: 100_000, bytes: 16 * 1024 * 1024, tracks: 1_000, names: 256 * 1024 }
     }
 }
 
@@ -260,10 +296,103 @@ fn until(millis: Option<u64>) -> Option<Instant> {
     }
 }
 
+/// What a track says of itself. Times are in milliseconds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Info {
+    /// Which of a publisher's tracks goes first, if their subscribers don't say. Higher goes first.
+    pub priority: i8,
+    /// How long the publisher keeps a group at most once there is a newer one.
+    pub max_age: Option<u64>,
+    /// Units per second of its frames' times, if they have any.
+    pub timescale: Option<u64>,
+    pub is_compressed: bool,
+    /// When a reader may ask for a new group: past this ratio of the bytes after the first frame to those of it, and this long
+    /// after the newest one came.
+    pub refresh_ratio: Option<u32>,
+    pub refresh_interval: Option<u64>,
+}
+
+impl Info {
+    /// A track without times, that isn't compressed.
+    pub fn new() -> Info {
+        Info { priority: 0, max_age: None, timescale: None, is_compressed: false, refresh_ratio: None, refresh_interval: None }
+    }
+
+    /// None if this publisher can't keep to it.
+    fn offered(self) -> Option<TrackInfo> {
+        if self.max_age.is_some() || self.timescale.is_some() || self.is_compressed || self.refresh_ratio.is_some() || self.refresh_interval.is_some() {
+            return None;
+        }
+        Some(TrackInfo { refresh: Refresh::default(), priority: self.priority, max_age: None, timescale: None, compression: Compression::None })
+    }
+
+    fn told(info: TrackInfo) -> Info {
+        Info {
+            priority: info.priority,
+            max_age: millis(info.max_age),
+            timescale: units(info.timescale),
+            is_compressed: info.compression != Compression::None,
+            refresh_ratio: info.refresh.ratio,
+            refresh_interval: millis(info.refresh.interval),
+        }
+    }
+}
+
+fn millis(time: Option<Duration>) -> Option<u64> {
+    match time {
+        Some(it) => Some(u64::try_from(it.as_millis()).unwrap_or(u64::MAX)),
+        None => None,
+    }
+}
+
+fn units(scale: Option<Timescale>) -> Option<u64> {
+    match scale {
+        Some(it) => Some(it.as_u64()),
+        None => None,
+    }
+}
+
+/// What a track has.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Groups of frames.
+    Track,
+    Datagrams,
+}
+
+fn kind(kind: Sort) -> Kind {
+    match kind {
+        Sort::Track => Kind::Track,
+        Sort::Datagrams => Kind::Datagrams,
+    }
+}
+
+/// What the peer says of the tracks that a broadcast has. `listed_name` says of which.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Listed {
+    /// A track of groups.
+    Track(Info),
+    /// One of datagrams, with its priority and the units per second of their times, if they have any.
+    Datagrams { priority: i8, timescale: Option<u64> },
+    /// It is there no more, and its publisher may have had more of it.
+    Removed(Kind),
+    /// It is there no more, as it finished.
+    Finished(Kind),
+    /// That is all for now. What follows are changes.
+    Synced,
+    /// The peer can't tell for now, so there may be others, and some may be gone. This goes on until the next `Synced`.
+    Incomplete,
+    /// The broadcast ended.
+    Ended,
+    /// The peer refused to list it, or stopped, or listed too much, with this code.
+    Refused(u32),
+}
+
 struct Both {
     session: Session,
     engine: Engine,
     node: Node,
+    most: Most,
 }
 
 /// One end of a connection. After any call, ask `next` until it says [`Event::Idle`].
@@ -282,7 +411,7 @@ impl Drop for Endpoint {
     fn drop(&mut self) {
         if self.is_open {
             self.is_open = false;
-            let Both { session, engine, node: _ } = self.slot.take();
+            let Both { session, engine, node: _, most: _ } = self.slot.take();
             let mut engine = engine;
             session.close(&mut engine);
             engine.close();
@@ -341,7 +470,7 @@ impl Endpoint {
             link: Link { forwards: origin.forwards, cost, limits: Caps { claims: origin.claims, bytes: origin.bytes } },
         };
         let session = Session::new(&mut engine, &node, Instant::ZERO, 1, options);
-        let [slot] = slot::from_array([Both { session, engine, node }]);
+        let [slot] = slot::from_array([Both { session, engine, node, most: Most { tracks: origin.tracks, bytes: origin.names } }]);
         Endpoint { slot, is_open: true, woken: Vec::new(), last: None }
     }
 
@@ -474,6 +603,7 @@ impl Endpoint {
                     Notice::Goaway => Event::Goaway(Stream(it)),
                     Notice::Estimate => Event::Estimate(Stream(it)),
                     Notice::Target => Event::Target(Stream(it)),
+                    Notice::Listed => Event::Listed(Stream(it)),
                 },
                 Action::Verdict(number) => match it.session.denied(number) {
                     Some(code) => Event::Denied(Token(number), code),
@@ -497,13 +627,92 @@ impl Endpoint {
 
     // ---- The tracks that it publishes and subscribes to
 
-    /// Offers a track to the peer. False if the name isn't one, or there are too many.
-    pub fn publish(&mut self, broadcast: &str, name: &str, track: Track) -> bool {
-        let Some(it) = self.it_mut() else { return false };
-        it.session.publish(broadcast, name, track.0)
+    /// Offers a track of a broadcast to the peer. False if the path isn't one, the broadcast has a track of that name or 256
+    /// already, or what `info` says can't be sent, or isn't so: this side has no maximum age, times, compression or refresh yet.
+    ///
+    /// A broadcast is there while it is announced or has a track. A peer that names no identity gets the newest of its path that
+    /// is announced, even if that has no track yet, so publish the tracks of a new run before announcing it. If none is
+    /// announced, it gets the newest.
+    pub fn publish(&mut self, path: &str, identity: &Identity, name: &str, info: Info, track: Track) -> bool {
+        let Some(info) = info.offered() else { return false };
+        self.offer(path, identity, name, Offered::Track(info), Some(track.0))
     }
 
-    /// Offers it no more. The peer's subscriptions go on.
+    /// Lists a track of datagrams, with its priority and the units per second of their times if they have any. Nobody can get
+    /// its datagrams from this side yet. False as for `publish`.
+    pub fn publish_datagrams(&mut self, path: &str, identity: &Identity, name: &str, priority: i8, timescale: Option<u64>) -> bool {
+        let timescale = match timescale {
+            Some(it) => match Timescale::new(it) {
+                Ok(it) => Some(it),
+                Err(_) => return false,
+            },
+            None => None,
+        };
+        self.offer(path, identity, name, Offered::Datagrams(DatagramsInfo { priority, timescale }), None)
+    }
+
+    fn offer(&mut self, path: &str, identity: &Identity, name: &str, info: Offered, track: Option<Id>) -> bool {
+        let Ok(path) = Path::new(path) else { return false };
+        let Some(it) = self.it_mut() else { return false };
+        it.session.publish(&path, &identity.0, name, info, track)
+    }
+
+    /// Lists it no more, as it finished or for another reason. False if it wasn't listed.
+    pub fn unpublish_datagrams(&mut self, path: &str, identity: &Identity, name: &str, is_finished: bool) -> bool {
+        let Ok(path) = Path::new(path) else { return false };
+        let Some(it) = self.it_mut() else { return false };
+        it.session.unpublish_datagrams(&path, &identity.0, name, is_finished)
+    }
+
+    /// Says whether the tracks that are offered are all that a broadcast has, as they are until this says otherwise. One that
+    /// takes its tracks from elsewhere may not know. False if there is no such broadcast.
+    pub fn set_complete(&mut self, path: &str, identity: &Identity, is_complete: bool) -> bool {
+        let Ok(path) = Path::new(path) else { return false };
+        let Some(it) = self.it_mut() else { return false };
+        it.session.set_complete(&path, &identity.0, is_complete)
+    }
+
+    /// Asks the peer which tracks a broadcast has, and goes on hearing of changes. Without an identity, the peer chooses one of
+    /// that path. `None` if it isn't one, or there are too many streams.
+    pub fn list(&mut self, path: &str, identity: Option<&Identity>) -> Option<Stream> {
+        let path = Path::new(path).ok()?;
+        let identity = match identity {
+            Some(it) => Some(it.0.clone()),
+            None => None,
+        };
+        let it = self.it_mut()?;
+        Some(Stream(it.session.list(&mut it.engine, path, identity, it.most)?))
+    }
+
+    /// Asks no more. Nothing more is heard of it.
+    pub fn unlist(&mut self, stream: Stream) {
+        let Some(it) = self.it_mut() else { return };
+        it.session.unlist(stream.0);
+    }
+
+    /// The next that the peer said of the tracks of a broadcast. After [`Event::Listed`], call it until there is none. The peer
+    /// is held back meanwhile, so nothing is lost, and the stream stays until this gave its end or `unlist` was called.
+    pub fn listed(&mut self, stream: Stream) -> Option<Listed> {
+        Some(match self.it_mut()?.session.listed(stream.0)? {
+            News::Added(Offered::Track(info)) => Listed::Track(Info::told(info)),
+            News::Added(Offered::Datagrams(info)) => Listed::Datagrams { priority: info.priority, timescale: units(info.timescale) },
+            News::Removed(it) => Listed::Removed(kind(it)),
+            News::Finished(it) => Listed::Finished(kind(it)),
+            News::Synced => Listed::Synced,
+            News::Incomplete => Listed::Incomplete,
+            News::Ended => Listed::Ended,
+            News::Refused(code) => Listed::Refused(code),
+        })
+    }
+
+    /// The name of the track that `listed` just told of.
+    pub fn listed_name(&self, stream: Stream) -> &str {
+        let Some(it) = self.it() else { return "" };
+        it.session.listed_name(stream.0).unwrap_or("")
+    }
+
+    /// Offers it no more. The peer's subscriptions go on. A peer that lists the broadcast hears that the track finished if
+    /// `finish_track` was called, and else that it is gone.
     pub fn unpublish(&mut self, track: Track) {
         let Some(it) = self.it_mut() else { return };
         it.session.unpublish(track.0);
@@ -547,8 +756,8 @@ impl Endpoint {
     // ---- Announcements
 
     /// Announces a broadcast to a peer that wants its path. `epoch` says which run of its publisher this is, and grows with each.
-    /// Another path or identity is another broadcast. False if either isn't one.
-    pub fn announce(&mut self, path: &str, identity: &str, epoch: u64) -> bool {
+    /// Another path or identity is another broadcast. False if the path isn't one.
+    pub fn announce(&mut self, path: &str, identity: &Identity, epoch: u64) -> bool {
         let claim = Claim {
             item: Attr { epoch, above: 0 },
             cost: 0,
@@ -561,16 +770,16 @@ impl Endpoint {
         self.own(path, identity, Change::Live(claim))
     }
 
-    /// Announces it no more: it ended.
-    pub fn unannounce(&mut self, path: &str, identity: &str) -> bool {
+    /// Announces it no more: it ended. Its tracks have to be taken back too, or a peer that knows of it can still have them.
+    pub fn unannounce(&mut self, path: &str, identity: &Identity) -> bool {
         self.own(path, identity, Change::Ended)
     }
 
-    fn own(&mut self, path: &str, identity: &str, change: Change) -> bool {
-        let Some(it) = self.it_mut() else { return false };
+    fn own(&mut self, path: &str, identity: &Identity, change: Change) -> bool {
         let Ok(path) = Path::new(path) else { return false };
-        let Ok(identity) = decoded(identity, false) else { return false };
-        it.node.own(Filing::default(), (path, identity), change);
+        let Some(it) = self.it_mut() else { return false };
+        it.session.announce(&path, &identity.0, matches!(change, Change::Live(_)));
+        it.node.own(Filing::default(), (path, identity.0.clone()), change);
         it.session.reroute();
         true
     }
@@ -608,11 +817,11 @@ impl Endpoint {
         }
     }
 
-    /// Its identity.
-    pub fn identity(&self) -> &str {
+    /// Its identity. It counts a reference, and copies no text. `None` if `announced` gave nothing yet.
+    pub fn identity(&self) -> Option<Identity> {
         match &self.last {
-            Some((_, identity)) => identity.as_str(),
-            None => "",
+            Some((_, identity)) => Some(Identity(identity.clone())),
+            None => None,
         }
     }
 
@@ -792,11 +1001,17 @@ impl Endpoint {
 
     pub fn finish_track(&mut self, track: Track) {
         let Some(it) = self.it_mut() else { return };
-        it.engine.finish_track(track.0);
+        // It may be closed already.
+        if it.engine.next_key(track.0).is_some() {
+            it.engine.finish_track(track.0);
+            it.session.finish_track(track.0);
+        }
     }
 
+    /// Drops a track with its groups, and offers it no more.
     pub fn close_track(&mut self, track: Track) {
         let Some(it) = self.it_mut() else { return };
+        it.session.close_track(track.0);
         it.engine.close_track(track.0);
     }
 

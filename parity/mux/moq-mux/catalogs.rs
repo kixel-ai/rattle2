@@ -14,7 +14,7 @@ use crate::container::source::{ExportSource, open};
 use crate::heads::Rendition;
 use crate::writer::{Given, Piece, frame, time};
 
-pub(crate) use crate::container::source::open::{Cursor, Learnt};
+pub(crate) use crate::container::source::open::Cursor;
 
 pub(crate) struct Listed {
     pub name: Vec<u8>,
@@ -23,7 +23,7 @@ pub(crate) struct Listed {
 }
 
 pub(crate) enum Mark {
-    Frame(Given, u64, Option<Learnt>),
+    Frame(Given, u64),
     Read,
     End((u64, u64)),
     Close,
@@ -81,15 +81,16 @@ pub(super) fn poll_event(
                 open::read(source);
                 continue;
             }
-            Mark::Frame(it, group, learnt) => {
+            Mark::Frame(it, group) => {
                 let frame = match frame(&it) {
                     Ok(frame) => frame,
                     Err(_) => return Some(Poll::Ready(Err(Error::NoMdat.into()))),
                 };
-                let at = Duration::try_from(frame.timestamp).expect("a small time");
-                open::follow(source, at, group, learnt);
-                let arrived = Instant::now();
-                Some(Event::Frame { frame, arrived })
+                match open::pass(source, frame, group) {
+                    Ok(Some(event)) => Some(event),
+                    Ok(None) => continue,
+                    Err(error) => return Some(Poll::Ready(Err(error))),
+                }
             }
             Mark::End(at) => Some(Event::FrameEnd {
                 end: time(at).expect("a time"),

@@ -136,7 +136,7 @@ impl Engine {
     /// Whether the reader's token is still there, so that another look would find nothing.
     #[inline]
     #[total]
-    fn is_parked(&self, track: Id, parked: Parked) -> bool {
+    pub(crate) fn is_parked(&self, track: Id, parked: Parked) -> bool {
         match parked.place {
             Place::Group(id) => match self.groups.get(id) {
                 Some(cached) => cached.group.epoch() == parked.ticket.epoch(),
@@ -155,7 +155,7 @@ impl Engine {
 
     /// Takes the reader's token back, if nothing woke it.
     #[total]
-    fn unpark(&mut self, reader: Id) {
+    pub(crate) fn unpark(&mut self, reader: Id) {
         self.untie(reader);
         if let Some(it) = self.readers.get_mut(reader) {
             it.parked = None;

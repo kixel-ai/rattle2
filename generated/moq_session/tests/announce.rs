@@ -2,7 +2,7 @@
 //! protocol.
 
 use moq_session::{
-    Announced, Config, Endpoint, Event, Limits, Origin, Probing, Rights, Stream, Token,
+    Announced, Config, Endpoint, Event, Identity, Limits, Origin, Probing, Rights, Stream, Token,
 };
 
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -93,6 +93,10 @@ fn endpoint(origin: Origin, rights: Rights) -> Endpoint {
         origin,
     };
     Endpoint::with_config(1 << 16, 256, 16, config, rights, None, None)
+}
+
+fn named(text: &str) -> Identity {
+    Identity::named(text).unwrap()
 }
 
 /// A claim that takes the next ID, whose path starts with so many segments of the one before it.
@@ -229,12 +233,12 @@ fn types(said: &[u8]) -> Vec<u8> {
 #[test]
 fn a_peer_that_reads_nothing_is_cut_off() {
     let mut peer = Peer::new(origin());
-    assert!(peer.end.announce("a", "one", 1));
+    assert!(peer.end.announce("a", &named("one"), 1));
     peer.say(ALL);
     assert_eq!(peer.end.due(), 10_000);
     peer.end.advance(5000);
     // What comes later doesn't make it longer.
-    assert!(peer.end.announce("b", "one", 1));
+    assert!(peer.end.announce("b", &named("one"), 1));
     peer.end.advance(9_999);
     peer.drive();
     assert_eq!((peer.end.due(), peer.closed), (10_000, None));
@@ -247,7 +251,7 @@ fn a_peer_that_reads_nothing_is_cut_off() {
 #[test]
 fn a_peer_that_reads_slowly_is_not() {
     let mut peer = Peer::new(origin());
-    assert!(peer.end.announce("a", "one", 1));
+    assert!(peer.end.announce("a", &named("one"), 1));
     peer.say(ALL);
     let mut now = 0;
     while !peer.end.bytes(peer.ours).is_empty() {
@@ -274,9 +278,9 @@ fn changes_that_a_peer_never_read_are_gone() {
     let kept = "x".repeat(100);
     let count = if cfg!(miri) { 10 } else { 2000 };
     for epoch in 1..count {
-        assert!(peer.end.announce(&kept, "one", epoch));
-        assert!(peer.end.announce(&ended, "two", epoch));
-        assert!(peer.end.unannounce(&ended, "two"));
+        assert!(peer.end.announce(&kept, &named("one"), epoch));
+        assert!(peer.end.announce(&ended, &named("two"), epoch));
+        assert!(peer.end.unannounce(&ended, &named("two")));
         peer.drive();
     }
     let held = peer.end.held();
@@ -397,7 +401,7 @@ fn ended(said: &[u8]) -> Vec<u8> {
 fn a_peer_hears_only_of_what_it_may_have() {
     let mut peer = Peer::new(origin());
     for path in ["a/b", "c"] {
-        assert!(peer.end.announce(path, "one", 1));
+        assert!(peer.end.announce(path, &named("one"), 1));
     }
     peer.say(ALL);
     assert_eq!(types(&peer.read()), [6, 0, 0, 4]);
@@ -408,7 +412,7 @@ fn a_peer_hears_only_of_what_it_may_have() {
     assert_eq!(peer.end.due(), 1000);
     peer.end.advance(1000);
     assert_eq!(ended(&peer.read()), [0]);
-    assert!(peer.end.announce("d", "one", 1));
+    assert!(peer.end.announce("d", &named("one"), 1));
     assert_eq!(peer.read(), []);
     peer.end.permit(only("a/b"), None);
     assert_eq!(types(&peer.read()), [0]);
@@ -456,7 +460,7 @@ fn we_go_by_what_the_peer_allows() {
     let grants_nothing: &[u8] = &[1, 2, 2, 0];
     let mut peer = Peer::new(origin());
     for path in ["a", "c"] {
-        assert!(peer.end.announce(path, "one", 1));
+        assert!(peer.end.announce(path, &named("one"), 1));
         assert!(peer.end.want(path));
     }
     let asked = peer.read();
@@ -504,7 +508,7 @@ fn a_relay_waits_for_its_rights() {
     let new = |rights| {
         let end = endpoint(relay(7), rights);
         let mut peer = Peer::with_setup(end, &setup_of_relay());
-        assert!(peer.end.announce("a", "one", 1));
+        assert!(peer.end.announce("a", &named("one"), 1));
         peer.say(ALL);
         peer
     };
@@ -542,7 +546,7 @@ fn a_relay_waits_for_its_rights() {
 fn a_relay_can_ask_anew() {
     let end = endpoint(relay(7), Rights::all());
     let mut peer = Peer::with_setup(end, &setup_of_relay());
-    assert!(peer.end.announce("a", "one", 1));
+    assert!(peer.end.announce("a", &named("one"), 1));
     peer.say(ALL);
     let told = [6, 7, 0, 3, 4];
     assert_eq!(types(&peer.read()), told);
@@ -551,7 +555,7 @@ fn a_relay_can_ask_anew() {
         assert_eq!(types(&peer.read()), told);
     }
     // It hears of changes too.
-    peer.end.unannounce("a", "one");
+    peer.end.unannounce("a", &named("one"));
     let said = types(&peer.read());
     assert!(said.contains(&1), "{said:?}");
     assert_eq!(peer.closed, None);
@@ -748,14 +752,86 @@ fn a_peer_can_leave() {
     peer.end.fin(peer.theirs);
     peer.drive();
     assert_eq!(peer.end.announced(), Some(Announced::Lost));
-    assert_eq!((peer.end.path(), peer.end.identity()), ("a", "one"));
+    let identity = peer.end.identity().unwrap();
+    assert_eq!((peer.end.path(), identity.as_str()), ("a", "one"));
+    assert!(!identity.is_minted());
     assert_eq!(peer.end.announced(), None);
     assert!(peer.end.is_synced("a"));
     // Whatever this side does from now on goes nowhere.
-    assert!(peer.end.announce("b", "two", 1));
+    assert!(peer.end.announce("b", &named("two"), 1));
     assert!(peer.end.want("c"));
     peer.end.leave();
     peer.drive();
+    assert_eq!(peer.closed, None);
+}
+
+/// Two broadcasts of one path have the same text for an identity, but a session minted one. Whoever lists, offers or announces
+/// what `announced` gave means just that one.
+#[test]
+fn a_minted_identity_stays_so() {
+    let mut peer = Peer::new(origin());
+    peer.wants_all();
+    peer.say(ALL);
+    peer.read();
+    for is_minted in [0, 1] {
+        let mut said = start(0, "a", "one");
+        // The flag, and then the epoch, the cost, the priority and the rest.
+        let at = said.len() - 7;
+        said[at] = is_minted;
+        peer.say(&said);
+    }
+    let mut identities = Vec::new();
+    while let Some(it) = peer.end.announced() {
+        assert!(matches!(it, Announced::Live { .. }));
+        identities.push(peer.end.identity().unwrap());
+    }
+    assert_eq!(identities.len(), 2);
+    assert_ne!(identities[0].is_minted(), identities[1].is_minted());
+
+    let pinned = |identity: &Identity| {
+        assert_eq!(identity.as_str(), "one");
+        [&[3][..], b"one", &[u8::from(identity.is_minted())]].concat()
+    };
+    for (identity, name) in identities.iter().zip(["v", "w"]) {
+        // A copy is the same.
+        let identity = &identity.copy();
+        let wanted = pinned(identity);
+        let stream = peer.end.list("a", Some(identity)).unwrap();
+        peer.drive();
+        assert_eq!(
+            peer.end.bytes(stream),
+            [&[8, 8, 1, b'a'], &wanted[..], &[0]].concat()
+        );
+        assert!(peer.end.announce("b", identity, 1));
+        let said = peer.read();
+        assert!(said.windows(5).any(|it| it == wanted), "{said:?}");
+        assert!(
+            peer.end
+                .publish_datagrams("b", identity, name, 0, Some(1000))
+        );
+        assert!(peer.end.set_complete("b", identity, false));
+    }
+    // The peer asks for each of ours.
+    for (identity, name) in identities.iter().zip(["v", "w"]) {
+        let ask = [&[8, 8, 1, b'b'], &pinned(identity)[..], &[0]].concat();
+        let stream = peer.end.accept(true).unwrap();
+        assert_eq!(peer.end.recv(stream, &ask), ask.len());
+        peer.drive();
+        // TRACKS_ADDED, a track of datagrams, and its name.
+        let said = peer.end.bytes(stream);
+        assert_eq!((said[0], &said[2..5]), (0, &[1, 1, name.as_bytes()[0]][..]));
+    }
+    // Neither takes away what the other has.
+    assert!(
+        !peer
+            .end
+            .unpublish_datagrams("b", &identities[0], "w", false)
+    );
+    for (identity, name) in identities.iter().zip(["v", "w"]) {
+        assert!(peer.end.unpublish_datagrams("b", identity, name, false));
+        assert!(peer.end.unannounce("b", identity));
+        assert!(!peer.end.set_complete("b", identity, true), "it is over");
+    }
     assert_eq!(peer.closed, None);
 }
 
@@ -801,7 +877,10 @@ fn a_peer_can_leave_in_a_batch() {
     let mut peer = Peer::with_setup(end, &setup_of_relay());
     let count = 9;
     for path in 0..count {
-        assert!(peer.end.announce(&path.to_string().repeat(1000), "one", 1));
+        assert!(
+            peer.end
+                .announce(&path.to_string().repeat(1000), &named("one"), 1)
+        );
     }
     peer.say(ALL);
     peer.end.fin(peer.theirs);

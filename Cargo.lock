@@ -815,12 +815,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "mir2js"
+version = "0.0.0"
+dependencies = [
+ "boundary",
+ "comb",
+ "kuic_base",
+ "mir2rs",
+ "rattle-ir",
+ "record",
+ "serde",
+ "serde_json",
+ "spike",
+ "tempfile",
+ "toml",
+ "varint",
+]
+
+[[package]]
 name = "mir2llvm"
 version = "0.0.0"
 dependencies = [
  "mir2llvm",
  "mir2rs",
  "rattle-ir",
+ "serde_json",
  "tempfile",
  "toml",
 ]
@@ -899,6 +918,14 @@ dependencies = [
 
 [[package]]
 name = "moq_mux_fmp4"
+version = "0.0.0"
+dependencies = [
+ "chosen",
+ "mir2rs",
+]
+
+[[package]]
+name = "moq_origin"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
@@ -1699,7 +1726,10 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "clap",
+ "mir2js",
+ "mir2llvm",
  "mir2rs",
+ "rattle-ir",
  "rustix",
  "serde",
  "serde_json",

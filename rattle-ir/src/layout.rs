@@ -424,6 +424,11 @@ impl Types<'_> {
                     ..Layout::scalar(0)
                 }
             }
+            Type::Named(name, _) if self.hidden.contains(&name) => {
+                return Err(format!(
+                    "only C knows what is in {name}, so nothing here can look into one, copy it or drop it"
+                ));
+            }
             Type::Named(name, arguments) => self.aggregate(&name, &arguments, width, depth)?,
             Type::Const(_) | Type::Witness(..) => {
                 return Err(format!("{} isn't a type", self.name(id)));

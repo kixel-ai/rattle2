@@ -1,7 +1,7 @@
 pub from Rattle.core.specs.Unsafe.Slot use IsFull
 from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌
 from Rattle.kio.types use clock-Instant
-from Rattle.moq_session.types use GroupOut, Publication, session-OFFERS_MAX, session-STREAMS_MAX,
+from Rattle.moq_session.types use GroupOut, Publication, session-STREAMS_MAX, Listing,
     session-Session, session-Next, Do, Done, Close, Idle, stream-Role
 from Rattle.session_control.types use Until, access-Access, access-Permit, leave-Course, leave-Leave
 from Rattle.session_parts.specs use Within
@@ -21,16 +21,17 @@ Heeded is_routing regions access = is_routing ≡ false → regions ≡ Some acc
 
 -- What a session is between any two steps.
 abbrev pub Whole : session-Session → Type 0
-Whole it = (it.streams.max ≡ session-STREAMS_MAX) × (length it.offers ≤ session-OFFERS_MAX)
+Whole it = (it.streams.max ≡ session-STREAMS_MAX)
     × Agreed it.timers it.access it.leave × Within it.share it.used × (4 * it.share ≤ session-STREAMS_MAX)
     × Heeded it.is_routing it.regions it.access
 
 -- ---- What the peer may have
 
--- It sends what is of a track.
+-- It sends what is of a track, or says which there are.
 abbrev pub SendsTrack : stream-Role → Type 0
 SendsTrack (GroupOut _) = Unit {0}
 SendsTrack (Publication _) = Unit {0}
+SendsTrack (Listing _) = Unit {0}
 SendsTrack _ = ⊥
 
 -- The peer may have what the stream sends, as nothing changed since that was allowed.

@@ -33,7 +33,6 @@ fn api() -> Api {
         path: vec!["c".into(), "Page".into()],
         docs: "Docs.".into(),
         sync: true,
-        send: true,
         copy: false,
         lifetimes: 0,
         variants: Vec::new(),
@@ -121,16 +120,11 @@ fn types_with_other_numbers() {
 }
 
 #[test]
-fn threads_that_a_handle_may_not_go_to() {
+fn a_handle_that_one_call_at_a_time_uses() {
     assert_eq!(
         breaks(|it| it.objects[0].sync = false),
         "`c::Page` isn't `Sync` anymore"
     );
-    let local = breaks(|it| {
-        it.objects[0].sync = false;
-        it.objects[0].send = false;
-    });
-    assert!(local.contains("`c::Page` isn't `Send` anymore"), "{local}");
 }
 
 /// The first function that returns a page which holds a borrow takes away the `_ref` functions of every page.
@@ -141,7 +135,7 @@ fn a_new_function_that_changes_others() {
     let push = |part: Function| breaks(|it| it.objects[0].methods.push(part));
     assert_eq!(push(part.clone()), "");
     part.holds = true;
-    part.loans[0].lenders.push(Arg::Receiver);
+    part.loans[0].lender = Some(Arg::Receiver);
     let broken = push(part);
     assert!(broken.contains("`c_Page_as_ref` is gone"), "{broken}");
 }

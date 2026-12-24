@@ -4,11 +4,17 @@
 mod driver;
 
 mod port {
-    pub use moq_session::{Endpoint, Event, Reader, Start, Step, Stream, Track};
+    pub use moq_session::{Endpoint, Event, Identity, Info, Reader, Start, Step, Stream, Track};
     pub const VERSION: &str = "moq-lite-07";
 
     pub fn endpoint(_is_client: bool) -> Endpoint {
         Endpoint::new(4 << 20, 4096, 2048)
+    }
+
+    /// Offers the track that is timed.
+    pub fn publish(endpoint: &mut Endpoint, track: Track) -> bool {
+        let identity = Identity::named("i").unwrap();
+        endpoint.publish("a/b", &identity, "video", Info::new(), track)
     }
 
     /// It asks nothing of who moves the bytes.

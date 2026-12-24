@@ -144,7 +144,7 @@
                 # Without the `cc` that would take the place of the other shell's.
                 (pkgs.runCommand "llvm-tools" { } ''
                   mkdir -p "$out/bin"
-                  ln -s ${llvm.clang}/bin/clang ${lib.getBin llvm.llvm}/bin/{opt,llc,llvm-size} "$out/bin"
+                  ln -s ${llvm.clang}/bin/clang ${lib.getBin llvm.llvm}/bin/{opt,llc,llvm-ar,llvm-link,llvm-nm,llvm-size} "$out/bin"
                 '')
               ]
               ++ lib.optionals isLinux [ pkgs.perf ];
@@ -181,6 +181,8 @@
             ++ [
               # Runs and checks the TypeScript that rust2 writes.
               pkgs.nodejs_24
+              # Runs the TypeScript that `mir2js` writes too, and bundles it to measure.
+              pkgs.bun
               (pkgs.runCommand "chromium-headless" { } ''
                 mkdir -p "$out/bin"
                 program=$(find ${pkgs.playwright-driver.components.chromium-headless-shell}/ -type f -perm -0100 -name '*headless*shell')

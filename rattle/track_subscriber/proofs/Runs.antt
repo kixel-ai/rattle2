@@ -1,0 +1,18 @@
+-- `unread.rt`: that every key of a run is gone if one is.
+from RattleGenerated.Prelude use ThisTarget
+mod Runs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_ordering
+from Rattle.core.specs.Traits.Cmp use nat_cmp
+from Rattle.rangemap.specs.Ranges use Has, Runs, covers, within
+from RattleGenerated.Prelude use [], true, ℕ, ◌≡◌, ◌∷◌
+
+mod _ {V : Type 0} where
+  -- The first run that has a key gives its value, so none has to be in order for this.
+  pub covers_run : (runs : Runs V) (first : ℕ) (run : ℕ × V) (key : ℕ)
+      → Has runs first run → within first run.0 key ≡ true → covers runs key ≡ true
+  covers_run [] _ _ _ has _ = absurd (grind_qf only has)
+  covers_run (one ∷ rest) first run key has inside =
+      by_ordering (nat_cmp first one.0) (λ is. absurd (grind_qf only (is, has)))
+        (λ is. grind_qf only (is, has, inside))
+        (λ is. grind_qf only (covers_run rest first run key (grind_qf only (is, has)) inside))

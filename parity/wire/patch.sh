@@ -37,6 +37,8 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 		pub mod late;
 		#[path = "../../../../../../../parity/wire/moq-net/moves.rs"]
 		pub mod moves;
+		#[path = "../../../../../../../parity/wire/moq-net/wanted.rs"]
+		pub mod wanted;
 	RUST
 	cat >>"$net/model/group.rs" <<-'RUST'
 

@@ -1,0 +1,125 @@
+//! The units of a frame, what each is, and how they are written.
+
+use moq_mux_core::annexb::{next_unit, within, Codec, NalError, Span};
+
+/// The parameter sets, by what refers to what.
+pub const VPS: u8 = 1;
+pub const SPS: u8 = 2;
+pub const PPS: u8 = 3;
+
+/// Which parameter set a unit with this first byte is, or 0.
+pub fn set_kind(codec: Codec, header: u8) -> u8
+    ensures { (result ≡ specs.set_kind codec header) × (result ≤ 3) }
+{
+    match codec {
+        Codec::H264 => match header % 32 {
+            7 => SPS,
+            8 => PPS,
+            _ => 0,
+        },
+        Codec::H265 => match header / 2 % 64 {
+            32 => VPS,
+            33 => SPS,
+            34 => PPS,
+            _ => 0,
+        },
+    }
+}
+
+fn is_delimiter(codec: Codec, header: u8) -> bool
+    ensures { result ≡ specs.is_delimiter codec header }
+{
+    match codec {
+        Codec::H264 => header % 32 == 9,
+        Codec::H265 => header / 2 % 64 == 35,
+    }
+}
+
+/// Whether a unit with this first byte is a slice of a picture.
+fn is_slice(codec: Codec, header: u8) -> bool
+    ensures { result ≡ specs.is_slice codec header }
+{
+    match codec {
+        Codec::H264 => 1 <= header % 32 && header % 32 <= 5,
+        Codec::H265 => header / 2 % 64 < 32,
+    }
+}
+
+/// Some of a frame's units.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Which {
+    All,
+    /// All but the parameter sets.
+    NoSets,
+    /// The access unit delimiters.
+    Delimiters,
+    /// Neither parameter sets nor delimiters.
+    Others,
+}
+
+fn takes(which: Which, codec: Codec, header: u8) -> bool
+    ensures { result ≡ specs.takes which codec header }
+{
+    match which {
+        Which::All => true,
+        Which::NoSets => set_kind(codec, header) == 0,
+        Which::Delimiters => is_delimiter(codec, header),
+        Which::Others => set_kind(codec, header) == 0 && !is_delimiter(codec, header),
+    }
+}
+
+/// All units of a frame, each up to the next start code.
+pub fn split(data: &[u8]) -> Result<Vec<Span>, NalError>
+    ensures whole { (all : _) → result ≡ Ok all → specs.Splits data.now 0 all }
+    ensures inside { (all : _) → result ≡ Ok all → specs.Within data.now all }
+{
+    let mut all = Vec::new();
+    let mut at = 0;
+    'units: while let Some(span) = next_unit(data.split_at(at).1, true)? {
+        let unit = Span::new(at + span.start(), at + span.end());
+        at = unit.end();
+        all.push(unit);
+    }
+    Ok(all)
+}
+
+/// Whether some unit is a slice of a picture.
+pub fn has_slice(codec: Codec, data: &[u8], units: &[Span]) -> bool
+    requires { specs.Within data.now units.now }
+    ensures { result ≡ specs.has_slice codec data.now units.now }
+{
+    'units: for span in units {
+        if let Some(header) = within(data, *span).first() {
+            if is_slice(codec, *header) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Copies a unit behind its length in 4 bytes.
+pub fn put_unit(out: &mut Vec<u8>, unit: &[u8]) -> Option<()>
+    ensures { result ≡ Some tt → out.new ≡ out.old ++ specs.sized unit.now }
+{
+    let len = u32::try_from(unit.len()).ok()?;
+    out.extend_from_slice(&len.to_be_bytes());
+    out.extend_from_slice(unit);
+    Some(())
+}
+
+/// Copies some of a frame's units, each behind its length, but no empty one. `None` if a length doesn't fit.
+pub fn put_units(out: &mut Vec<u8>, which: Which, codec: Codec, data: &[u8], units: &[Span]) -> Option<()>
+    requires { specs.Within data.now units.now }
+    ensures { result ≡ Some tt → out.new ≡ out.old ++ specs.written which codec data.now units.now }
+{
+    'units: for span in units {
+        let unit = within(data, *span);
+        if let Some(header) = unit.first() {
+            if takes(which, codec, *header) {
+                put_unit(out, unit)?;
+            }
+        }
+    }
+    Some(())
+}

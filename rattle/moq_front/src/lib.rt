@@ -1,0 +1,11 @@
+//! Which route serves a broadcast, and where each of its tracks is read from.
+//!
+//! [`front::Front`] is moq-net's `model/front.rs`: one path, served through one broadcast. It hears what the route table, the sources,
+//! the readers and the clock do, and says what to do about it. It has one owner, and no lock, waiter or I/O. Rust holds the sources and
+//! copies, by number, and the front has a linear handle for each source, each route that it asked, and each track that is read.
+
+#![total]
+
+pub mod config;
+pub mod front;
+pub mod standby;

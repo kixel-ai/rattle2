@@ -1426,6 +1426,7 @@ crate track_datagrams
 crate track_demand
 crate track_late
 crate track_engine
+crate track_subscriber
 crate moq_track
 crate worker
 public_type worker::engine::Reader {

@@ -22,10 +22,6 @@ Decided 2026-12-24: ✅ one change for all four languages, from the C functions 
 
 - [Give ids and other opaque Copy types the == that Rattle's derive](https://github.com/kixel-ai/rattle2/issues/224)
 
-## Required
-
-- [Fewer shapes in snek ffi](/quest/m13/ffi-fewer-shapes.md) - leaves less to change
-
 ## Related
 
 - [Go](https://github.com/kixel-ai/rattle2/pull/210) - has loans of bytes, text, lists and messages already, to start from

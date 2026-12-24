@@ -5,6 +5,7 @@ members = [
   "json",
   "kuic_buffer",
   "migrate",
+  "mir2js",
   "mir2llvm",
   "mir2rs",
   "model",
@@ -48,6 +49,8 @@ undocumented_unsafe_blocks = "deny"
 chosen = { path = "record/chosen" }
 getrandom = "0.4"
 kio = "0.7.3"
+mir2js = { path = "mir2js" }
+mir2llvm = { path = "mir2llvm" }
 mir2rs = { path = "mir2rs" }
 rattle-ir = { path = "rattle-ir" }
 record = { path = "record" }

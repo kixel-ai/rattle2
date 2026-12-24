@@ -1,0 +1,14 @@
+//! Which tracks a broadcast has, as moq-lite-07's Tracks Stream says it, in both roles.
+//!
+//! It does no IO and has no lock. [`Shelves`] has the tracks that this side offers. [`Listing`] tells one peer of those of one
+//! broadcast, a message at a time, and [`Hearing`] reads what a peer tells.
+#![total]
+#![never_panics]
+
+pub mod hearing;
+pub mod listing;
+pub mod shelf;
+
+pub use hearing::{Hearing, Limits, News};
+pub use listing::Listing;
+pub use shelf::{Gone, NAME_MAX, Shelf, Shelves, Shown, TRACKS_MAX};

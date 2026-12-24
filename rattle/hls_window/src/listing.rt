@@ -86,6 +86,7 @@ pub struct Listing {
     is_started: bool,
     before: Before,
     ghost fits: { before.discontinuity ≤ 18446744073709551615 },
+    ghost small: { before.start ≤ 18446744073709551615 },
 }
 
 impl Listing {

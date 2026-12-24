@@ -2,7 +2,7 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.hls_rendition.crate.proofs.Chain use IsPassed, each-append, each-back, init-none, pairs-with
 from Rattle.hls_rendition.specs use
-    Begins, Below, Climbs, Each, FindsFrom, Forgets, InOrder, IsOneOf, Pairs, Passes, Plays, Reads, Rests, Retains, SameButInit, Serves, Sound, all_of, counting, dropped,
+    Begins, Below, Climbs, Each, FindsFrom, Forgets, InOrder, IsOneOf, Pairs, Passes, Plays, Reads, Rests, Retains, Ascends, SameButInit, Serves, Sound, all_of, counting, dropped,
     drop, ends, front, get_elem?, is_gap, length, lost_of, now_of, raised, readable, resets_of, rows_of
 from Rattle.hls_rendition.types use recording-Past as Past, track-Track as Track, tracks-Tracks as Tracks
 from Rattle.hls_window.specs use IsEnd, Sits
@@ -540,3 +540,28 @@ restarted old mid now is_stale same none (inr drops) from reads sits =
     subst (λ past. InOrder past mid.before now is_stale × Plays old (record mid { past = past; now = now; is_stale = is_stale })) (sym drops)
         (subst (λ before. InOrder (dropped old.past) before now is_stale
               × Plays old (record mid { past = dropped old.past; before = before; now = now; is_stale = is_stale })) (sym none) (order, plays))
+
+-- ---- All rows
+
+pub ascends : (it : Tracks) → ArePast it.past.tracks it.past.end → InOrder it.past it.before it.now it.is_stale → Sitting it.now.lister.window
+    → it.now.lister.from.1.start ≤ 18446744073709551615 → Ascends it
+ascends it (climbs, fits, _) order sits small =
+    let past = rows_of it.past.tracks in
+    let rest = rows_of it.before ++ now_of it.now it.is_stale in
+    (climbs-join 0 past rest climbs (climbs-lower it.past.end (ends 0 past) rest fits order.rise),
+        omega (ends-append 0 past rest, ends-more (ends 0 past) it.past.end rest fits),
+        lost-front it sits order, go it.is_stale order)
+  where
+    window : Window
+    window = it.now.lister.window
+    before : List Row
+    before = rows_of it.before
+    low : ℕ
+    low = ends it.past.end before
+    go : (is : Bool) → InOrder it.past it.before it.now is → ends it.past.end (before ++ now_of it.now is) ≤ 18446744073709551615
+    go true order = omega (ap (ends it.past.end) (append-nil before), order.joins, small)
+    go false order = here (all_of window) refl
+      where
+        here : (rows : List Row) → all_of window ≡ rows → ends it.past.end (before ++ all_of window) ≤ 18446744073709551615
+        here [] none = omega (ap (λ rows. ends it.past.end (before ++ rows)) none, ap (ends it.past.end) (append-nil before), order.joins, small)
+        here (row ∷ rows) is = omega (ends-append it.past.end before (all_of window), sits.1, ap (ends low) is, ap (ends 0) is)

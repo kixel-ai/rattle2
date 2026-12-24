@@ -428,6 +428,10 @@ resets_of it = min (it.past.resets + it.now.lister.window.resets) 18446744073709
 abbrev pub front : Tracks → ℕ
 front it = ends it.past.end (rows_of it.before ++ now_of it.now it.is_stale)
 
+-- Every number is of one row and below the front, which another can still follow.
+abbrev pub Ascends : Tracks → Type 0
+Ascends it = Climbs 0 (readable it) × (ends 0 (readable it) ≤ front it) × (lost_of it ≤ front it) × (front it ≤ 18446744073709551615)
+
 -- What a call leaves to a recording: media stays until that hears that it is lost, and no row comes behind the last one that there
 -- was. All rows may be dropped, which it hears until that can't be counted anymore.
 abbrev pub Plays : (old new : Tracks) → Type 0

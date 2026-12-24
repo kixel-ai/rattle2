@@ -12,7 +12,7 @@ from Rattle.hls_rendition.crate.proofs.Entries use
     leave-front, entries-start, at-within, at-append, keep-then, keep-now, leave-init, restart-leaves, restart-drops,
     leave-uninit, leave-inits
 from Rattle.hls_rendition.crate.proofs.Heard use
-    ArePast, Sitting, begins, climbs-of, end-of, ends-last-track, none-now, past-drops, past-left, past-more, finds-back, finds-in-front, forgets, none-left, inits, rows-append, now-goes, plays-anew, plays-is, plays-same, plays-then, retains, restarted, starts
+    ArePast, Sitting, ascends, begins, climbs-of, end-of, ends-last-track, none-now, past-drops, past-left, past-more, finds-back, finds-in-front, forgets, none-left, inits, rows-append, now-goes, plays-anew, plays-is, plays-same, plays-then, retains, restarted, starts
 from Rattle.hls_rendition.crate.proofs.Order use each-at, few-entries, few-inherited, listed-playlist, ordered, only-one
 from Rattle.hls_rendition.crate.proofs.Starts use
     sound-new, sound-target, sound-restart, ends-front, below-open, rows-below, sound-turned
@@ -93,6 +93,7 @@ from Rattle.hls_rendition.crate.needs use
     tracks-impl-Tracks-cut-returns-clause-plays-goal, tracks-impl-Tracks-set_init-returns-clause-plays-goal,
     tracks-impl-Tracks-start-returns-clause-plays-goal, tracks-media-before-preserved-goal, tracks-first-tracks-preserved-goal,
     tracks-first-returns-in-Some-goal, tracks-impl-Tracks-from-returns-goal, tracks-impl-Tracks-from-returns-in-Some-goal,
+    tracks-impl-Tracks-lost_before-returns-clause-ascends-goal, 
     tracks-impl-Tracks-front-returns-in-Some-goal, tracks-impl-Tracks-front-returns-in-Some-2-goal, tracks-impl-Tracks-front-returns-goal,
     tracks-impl-Tracks-from-returns-in-Some-2-goal, tracks-impl-Tracks-from-returns-in_err-from-goal
 from Rattle.hls_rendition.crate.proofs.Kept use pushed-none, pushed-row, reads-anew, reads-pushed, reads-same, reads-still, reads-then
@@ -2061,3 +2062,10 @@ tracks-impl-Tracks-from-returns known =
         (finds-back known.args.next (rows_of it.before) (now_of it.now it.is_stale) {result = Some known.in_ok-from.field-0}
             (rw known.in-None-first.is at known.first-2.ensures.value)
             (found-now it known.args.next known.from.ensures.value known.in_ok-from.is known.window.ensures.value known.if-is_stale.is))
+
+pub tracks-impl-Tracks-lost_before-returns-clause-ascends {𝓁} : tracks-impl-Tracks-lost_before-returns-clause-ascends-goal {𝓁}
+tracks-impl-Tracks-lost_before-returns-clause-ascends known =
+    let past = known.ranges.self-past-invariant in
+    ascends known.args.self.now (past.rise, past.fits, past.some) known.ranges.self-invariant.reads
+        known.ranges.self-now-lister-window-invariant.sits
+        (omega (known.ranges.self-now-invariant.sound.lists.start, known.ranges.self-now-lister-listing-invariant.small))

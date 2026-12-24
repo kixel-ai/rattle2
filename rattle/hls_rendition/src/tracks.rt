@@ -617,6 +617,7 @@ impl Tracks {
         ensures {
             (result.resets ≡ specs.resets_of self.now) × (result.next ≡ specs.lost_of self.now) × (result.listed ≡ specs.front self.now)
         }
+        ensures ascends { specs.Ascends self.now }
     {
         Recording::new(self.resets(), self.lost_before(), self.front())
     }
@@ -644,6 +645,7 @@ impl Tracks {
     /// A recording that still wants a segment before this one missed media.
     fn lost_before(&self) -> u64
         ensures { result ≡ specs.lost_of self.now }
+        ensures ascends { specs.Ascends self.now }
     {
         if self.is_stale { self.past.lost_before() } else { self.past.lost_before().max(self.now.window().lost_before()) }
     }
@@ -652,8 +654,9 @@ impl Tracks {
     /// media.
     pub fn next<'a>(&'a self, recording: &mut Recording) -> Result<Next<'a>, Lost>
         ensures { specs.Hears self.now recording.old recording.new result }
+        ensures ascends { specs.Ascends self.now }
     {
-        if recording.resets() != self.resets() || recording.next() < self.lost_before() {
+        if recording.next() < self.lost_before() || recording.resets() != self.resets() {
             return Err(Lost);
         }
         if let Some(listed) = self.from(recording.next()) {

@@ -10,7 +10,9 @@ pub enum Tier {
 }
 
 impl Tier {
-    fn rank(self) -> u8 {
+    fn rank(self) -> u8
+        ensures { result ≡ specs.rank self }
+    {
         match self {
             Tier::Other => 0,
             Tier::Plain => 1,
@@ -75,7 +77,11 @@ pub enum Refusal {
 impl Redirect {
     /// Where the peer at `from` sends us: `None` keeps the addresses that there are. If a certificate is pinned, it only fits the host
     /// that it was pinned for.
-    pub fn target(self, to: Named, from: &Place, is_pinned: bool) -> Result<Option<Address>, Refusal> {
+    pub fn target(self, to: Named, from: &Place, is_pinned: bool) -> Result<Option<Address>, Refusal>
+        ensures goes { (it : _) → result ≡ Ok (Some it) → (to ≡ types.There it) × specs.Allows self from.now is_pinned it.place }
+        ensures stays { result ≡ Ok None → (to ≡ types.Nothing) ⊎ (self ≡ types.Ignore) }
+        ensures refuses { (why : _) → result ≡ Err why → specs.Breaks self from.now is_pinned to why }
+    {
         let to = match to {
             Named::Nothing => return Ok(None),
             Named::Malformed => return Err(Refusal::Malformed),

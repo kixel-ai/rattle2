@@ -1,41 +1,44 @@
--- What a contract sees of a connection's keys: the packets that each one sealed, and when the 1-RTT keys may change.
+-- What a contract sees of a connection's keys: the packets that each one sealed, which ones open the peer's, and when the 1-RTT keys may change.
 
 
 from Rattle.kuic_keys.types use open-EndPacket as EndPacket, open-Opened as Opened, open-OtherPhase as OtherPhase, open-Refused as Refused, phases-Mark as Mark
 from Rattle.kuic_fields.types use id-PathId as PathId
 from Rattle.kuic_packet.specs.Nonces use next
-from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_packet.specs.Headers use StandsFor, number_of, phase_of, space_of
+from Rattle.kuic_packet.types use SpaceId, encode-Header as Header
 from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, false, leb, length, ltb, min, not, true, ℕ, ⊤,
     ◌&&◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
 from native.List use get_elem?
 
--- The keys of a level: the path and number of each packet that they sealed, and how many more numbers they are good for.
-pub record Level : Type 0 where
+-- The keys of a level: the path and number of each packet that they sealed, and how many more numbers they are good for. `O` is the
+-- peer's key for its packets.
+pub record Level (O : Type 0) : Type 0 where
   pub sent : List (ℕ × ℕ)
   pub tag : ℕ
   pub sample : ℕ
   pub left : ℕ
   pub limit : ℕ
+  pub opener : O
 
 -- The peer's key of the phase before: whether the peer uses newer keys, and whether that waits for a packet of ours.
-pub record Kept : Type 0 where
+pub record Kept (O : Type 0) : Type 0 where
   pub is_over : Bool
   pub is_unacked : Bool
+  pub opener : O
 
--- `O` is the peer's key for its packets.
 pub record Phases (O : Type 0) : Type 0 where
-  pub level : Level
+  pub level : Level O
   pub bit : Bool
-  pub kept : Option Kept
+  pub kept : Option (Kept O)
   -- A packet that the key of now sealed, at or after which one was acknowledged on its path.
   pub answered : Option (ℕ × ℕ)
   -- The peer's key of the next phase.
   pub next : O
 
 pub record Keys (O : Type 0) : Type 0 where
-  pub initial : Option Level
-  pub handshake : Option Level
+  pub initial : Option (Level O)
+  pub handshake : Option (Level O)
   pub one_rtt : Option (Phases O)
   pub confirmed : Bool
   pub failures : ℕ
@@ -47,20 +50,20 @@ some None = false
 
 -- ---- One level
 
-abbrev pub data_level : {O : Type 0} → Option (Phases O) → Option Level
+abbrev pub data_level : {O : Type 0} → Option (Phases O) → Option (Level O)
 data_level (Some it) = Some it.level
 data_level None = None
 
-abbrev pub level : {O : Type 0} → Keys O → SpaceId → Option Level
+abbrev pub level : {O : Type 0} → Keys O → SpaceId → Option (Level O)
 level keys SpaceId.Initial = keys.initial
 level keys SpaceId.Handshake = keys.handshake
 level keys SpaceId.Data = data_level keys.one_rtt
 
-abbrev pub sent_at : Option Level → List (ℕ × ℕ)
+abbrev pub sent_at : {O : Type 0} → Option (Level O) → List (ℕ × ℕ)
 sent_at (Some it) = it.sent
 sent_at None = []
 
-abbrev pub number_at : (Level → ℕ) → Option Level → ℕ
+abbrev pub number_at : {O : Type 0} → (Level O → ℕ) → Option (Level O) → ℕ
 number_at of (Some it) = of it
 number_at _ None = 0
 
@@ -80,9 +83,10 @@ abbrev pub sample : {O : Type 0} → Keys O → SpaceId → ℕ
 sample keys space = number_at (λ it. it.sample) (level keys space)
 
 -- One more packet was sealed, and nothing else changed but how much is left.
-abbrev pub Seals : (old new : Level) (path number : ℕ) → Type 0
+abbrev pub Seals : {O : Type 0} → (old new : Level O) (path number : ℕ) → Type 0
 Seals old new path number =
     (new.sent ≡ old.sent ++ [ (path, number) ]) × (new.tag ≡ old.tag) × (new.sample ≡ old.sample) × (new.limit ≡ old.limit) × (new.left < old.left)
+    × (new.opener ≡ old.opener)
 
 -- ---- Key phases
 
@@ -97,11 +101,11 @@ abbrev pub AnySealed : (sent : List (ℕ × ℕ)) → Option Mark → Type 0
 AnySealed sent (Some it) = IsSealed sent it.path.field-0 it.number
 AnySealed sent None = Unit {0}
 
-abbrev pub kept : Option EndPacket → Bool → Kept
-kept end unacked = record { is_over = some end; is_unacked = unacked }
+abbrev pub kept : {O : Type 0} → O → Option EndPacket → Bool → Kept O
+kept opener end unacked = record { is_over = some end; is_unacked = unacked; opener = opener }
 
 -- The keys before go only once the peer uses newer ones.
-abbrev pub forgotten : Option Kept → Option Kept
+abbrev pub forgotten : {O : Type 0} → Option (Kept O) → Option (Kept O)
 forgotten None = None
 forgotten (Some it) = cond it.is_over None (Some it)
 
@@ -116,9 +120,11 @@ is_confirmed_and confirmed None = false
 abbrev pub may_start : {O : Type 0} → Keys O → Bool
 may_start keys = is_confirmed_and keys.confirmed keys.one_rtt
 
--- The next key phase, whose key sealed nothing.
+-- The next key phase, whose key sealed nothing. The peer's key of the one before is kept.
 abbrev pub Advanced : {O : Type 0} → (old new : Phases O) → Type 0
-Advanced old new = (new.bit ≡ not old.bit) × (new.level.sent ≡ []) × (new.answered ≡ None) × (new.level.sample ≡ old.level.sample)
+Advanced old new =
+    (new.bit ≡ not old.bit) × (new.level.sent ≡ []) × (new.answered ≡ None) × (new.level.sample ≡ old.level.sample)
+    × (new.level.opener ≡ old.next) × elim new.kept [ Some it ↦ it.opener ≡ old.level.opener | None ↦ ⊥ ]
 
 -- The same key phase.
 abbrev pub Stays : {O : Type 0} → (old new : Phases O) → Type 0
@@ -171,12 +177,111 @@ OpensWith opens old new path header_len packet result =
 abbrev pub NoneNew : {O : Type 0} → (old new : Keys O) → Type 0
 NoneNew old new = (space : SpaceId) (path : ℕ) → next (sent new space) path ≤ next (sent old space) path
 
+-- One more packet was forged, or as many as can be counted.
+abbrev pub one_more : (failures : ℕ) → ℕ
+one_more failures = min (failures + 1) (2 ^ 64 - 1)
+
 -- A forged packet counts, and another only shows that there weren't too many before it.
+abbrev pub Counted : {O : Type 0} → (old new : Keys O) → Result Opened Refused → Type 0
+Counted old new (Ok _) = (old.failures ≤ old.most_failures) × (new.failures ≡ old.failures)
+Counted old new (Err Refused.Forged) = (new.failures ≡ one_more old.failures) × (new.failures ≤ old.most_failures)
+Counted old new (Err Refused.Exhausted) =
+    (old.most_failures < new.failures)
+    × ((new.failures ≡ old.failures) ⊎ ((old.failures ≤ old.most_failures) × (new.failures ≡ one_more old.failures)))
+Counted old new (Err _) = new.failures ≡ old.failures
+
 abbrev pub Counts : {O : Type 0} → (old new : Keys O) → Result Opened Refused → Type 0
-Counts old new (Ok _) = (old.failures ≤ old.most_failures) × (new.failures ≡ old.failures)
-Counts old new (Err Refused.Forged) = (new.failures ≡ min (old.failures + 1) (2 ^ 64 - 1)) × (new.failures ≤ old.most_failures)
-Counts old new (Err Refused.Exhausted) = old.most_failures < new.failures
-Counts old new (Err _) = new.failures ≡ old.failures
+Counts old new result = Counted old new result × (new.most_failures ≡ old.most_failures)
+
+-- ---- Which key opened a packet
+
+-- The peer's keys that a 1-RTT packet of a key phase may be of: that of now, or else those of the phases before and after.
+abbrev pub OfPhase : {O : Type 0} → Phases O → (phase : Bool) → O → Type 0
+OfPhase it phase key =
+    ((phase ≡ it.bit) × (key ≡ it.level.opener))
+    ⊎ ((phase ≡ not it.bit) × ((key ≡ it.next) ⊎ elim it.kept [ Some before ↦ key ≡ before.opener | None ↦ ⊥ ]))
+
+abbrev pub OfLevel : {O : Type 0} → Option (Level O) → O → Type 0
+OfLevel (Some it) key = key ≡ it.opener
+OfLevel None key = ⊥
+
+abbrev pub OfData : {O : Type 0} → Option (Phases O) → (phase : Bool) → O → Type 0
+OfData (Some it) phase key = OfPhase it phase key
+OfData None phase key = ⊥
+
+abbrev pub Of : {O : Type 0} → Keys O → SpaceId → (phase : Bool) → O → Type 0
+Of keys SpaceId.Initial phase key = OfLevel keys.initial key
+Of keys SpaceId.Handshake phase key = OfLevel keys.handshake key
+Of keys SpaceId.Data phase key = OfData keys.one_rtt phase key
+
+-- What a key makes of a packet: how many bytes there are, or none if it isn't of that key.
+abbrev pub Tries : (O : Type 0) → Type 0
+Tries O = O → Option ℕ
+
+abbrev pub tries : {O : Type 0} → (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (path number header_len : ℕ) (packet : List ℕ) → Tries O
+tries opens path number header_len packet key = opens key path number header_len packet
+
+-- The key that has to open a packet doesn't. One that isn't of the key phase of now may be of the one before, if that is kept, and which
+-- of the two is up to its number. So all that is said there is that one of them doesn't.
+abbrev pub FailsPhase : {O : Type 0} → Tries O → Phases O → (phase : Bool) → Type 0
+FailsPhase try it phase =
+    ((phase ≡ it.bit) × (try it.level.opener ≡ None))
+    ⊎ ((phase ≡ not it.bit)
+      × elim it.kept [ Some before ↦ (try before.opener ≡ None) ⊎ (try it.next ≡ None) | None ↦ try it.next ≡ None ])
+
+abbrev pub FailsLevel : {O : Type 0} → Tries O → Option (Level O) → Type 0
+FailsLevel try (Some it) = try it.opener ≡ None
+FailsLevel try None = ⊥
+
+abbrev pub FailsData : {O : Type 0} → Tries O → Option (Phases O) → (phase : Bool) → Type 0
+FailsData try (Some it) phase = FailsPhase try it phase
+FailsData try None phase = ⊥
+
+abbrev pub Fails : {O : Type 0} → Tries O → Keys O → SpaceId → (phase : Bool) → Type 0
+Fails try keys SpaceId.Initial phase = FailsLevel try keys.initial
+Fails try keys SpaceId.Handshake phase = FailsLevel try keys.handshake
+Fails try keys SpaceId.Data phase = FailsData try keys.one_rtt phase
+
+-- One of these keys opens it, and to this many bytes.
+abbrev pub Opens : {O : Type 0} → Tries O → (Has : O → Type 0) → (len : ℕ) → Type 0
+Opens try Has len = (key : _) × Has key × (try key ≡ Some len)
+
+abbrev pub IsOpened : {O : Type 0} → Tries O → (Has : O → Type 0) → Type 0
+IsOpened try Has = (key : _) × Has key × (try key ≢ None)
+
+-- What is said of a packet is true: it's of the peer if it's read, or if it ends the connection by what it says, and only another counts
+-- as forged.
+abbrev pub Judges : {O : Type 0} → Tries O → (Has : O → Type 0) (IsForged : Type 0) → (number : ℕ) → Result Opened Refused → Type 0
+Judges try Has IsForged number (Ok it) = (it.number ≡ number) × Opens try Has it.payload_len
+Judges try Has IsForged number (Err Refused.Forged) = IsForged
+Judges try Has IsForged number (Err Refused.ReservedBits) = IsOpened try Has
+Judges try Has IsForged number (Err Refused.KeyUpdate) = IsOpened try Has
+Judges try Has IsForged number (Err _) = Unit {0}
+
+-- The number after the highest that came.
+abbrev pub expected : Option ℕ → ℕ
+expected (Some highest) = highest + 1
+expected None = 1
+
+-- The number that a header stands for.
+abbrev pub Numbers : Header → (highest : Option ℕ) → (number : ℕ) → Type 0
+Numbers header highest number =
+    (number < 2 ^ 62) × ((n : ℕ) → elim (number_of header) [ Some short ↦ StandsFor short (expected highest) n | None ↦ ⊥ ] → number ≡ n)
+
+-- Why a packet isn't read, when no key was tried.
+abbrev pub Untried : {O : Type 0} → Keys O → Header → (IsForged : Type 0) → Result Opened Refused → Type 0
+Untried keys header IsForged (Err Refused.NoKeys) = level keys (space_of header) ≡ None
+Untried keys header IsForged (Err Refused.Unprotected) = number_of header ≡ None
+Untried keys header IsForged (Err Refused.Exhausted) = keys.failures ≤ keys.most_failures → IsForged
+Untried keys header IsForged _ = Unit {0}
+
+abbrev pub Tells : {O : Type 0} → (opens : O → ℕ → ℕ → ℕ → List ℕ → Option ℕ) (keys : Keys O) → Header → (path : ℕ) (highest : Option ℕ) (header_len : ℕ)
+    (packet : List ℕ) → Result Opened Refused → Type 0
+Tells opens keys header path highest header_len packet result =
+    (number : ℕ) × Numbers header highest number
+    × Judges (tries opens path number header_len packet) (Of keys (space_of header) (phase_of header))
+      (Fails (tries opens path number header_len packet) keys (space_of header) (phase_of header)) number result
+    × Untried keys header (Fails (tries opens path number header_len packet) keys (space_of header) (phase_of header)) result
 
 -- ---- Which phase a packet may be of
 

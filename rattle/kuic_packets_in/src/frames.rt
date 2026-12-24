@@ -1,0 +1,115 @@
+//! Which frames a packet may have (RFC 9000, table 3), and which ones the peer may send at all.
+
+use kuic_base::coding::{Codec, Reader};
+use kuic_base::varint::VarInt;
+use kuic_fields::Side;
+use kuic_frame::{Ack, Close, Code, ConnectionClose, Crypto, Frame, FrameType, TransportError, kind};
+use kuic_settings::{AddressDiscovery, Config};
+
+/// A frame of an Initial or a Handshake packet, for its connection to act on.
+#[derive(Copy, Clone)]
+pub enum HandshakeFrame<'a> {
+    /// PADDING or PING, with nothing to do.
+    Quiet,
+    Ack(Ack<'a>),
+    Crypto(Crypto<'a>),
+    Close(ConnectionClose<'a>),
+}
+
+/// What the peer may send in 1-RTT, by which side we are, and by what we told it.
+#[derive(Copy, Clone, Debug)]
+pub struct Rules {
+    pub side: Side,
+    /// We asked for the times of an ACK.
+    pub timestamps: bool,
+    pub reset_stream_at: bool,
+    /// The most bytes of a DATAGRAM frame, if we take any.
+    pub datagram: Option<usize>,
+    /// We asked for our address.
+    pub address: bool,
+}
+
+impl Rules {
+    pub fn new(side: Side, config: &Config) -> Rules {
+        Rules {
+            side,
+            timestamps: config.receive_timestamps.is_some(),
+            reset_stream_at: config.reset_stream_at,
+            datagram: match config.datagram.receive_buffer {
+                Some(most) => Some(most.min(65_535)),
+                None => None,
+            },
+            address: match config.address_discovery {
+                AddressDiscovery::Receive | AddressDiscovery::Both => true,
+                AddressDiscovery::Auto => side == Side::Client,
+                AddressDiscovery::Off | AddressDiscovery::Send => false,
+            },
+        }
+    }
+}
+
+/// The type that a frame's bytes start with.
+pub(crate) fn type_of(bytes: &[u8]) -> u64 {
+    match VarInt::decode(&mut Reader::new(bytes)) {
+        Ok(ty) => ty.into_inner(),
+        Err(_) => u64::MAX,
+    }
+}
+
+/// Whether a frame may go in a packet that only probes a path (RFC 9000, section 9.1).
+pub(crate) fn is_probing(frame: &Frame<'_>) -> bool {
+    match frame {
+        Frame::Padding | Frame::PathChallenge(_) | Frame::PathResponse(_) | Frame::ObservedAddress(_) => true,
+        Frame::NewConnectionId(it) => it.path().is_none(),
+        _ => false,
+    }
+}
+
+/// Takes a frame of an Initial or a Handshake packet. `ty` is the type that it was read by.
+pub(crate) fn early<'a>(ty: u64, frame: Frame<'a>) -> Result<HandshakeFrame<'a>, TransportError> {
+    match (ty, frame) {
+        (kind::PADDING, Frame::Padding) | (kind::PING, Frame::Ping) => Ok(HandshakeFrame::Quiet),
+        (kind::ACK | kind::ACK_ECN, Frame::Ack(it)) => Ok(HandshakeFrame::Ack(it)),
+        (kind::CRYPTO, Frame::Crypto(it)) => Ok(HandshakeFrame::Crypto(it)),
+        (kind::CONNECTION_CLOSE, Frame::Close(Close::Connection(it))) => Ok(HandshakeFrame::Close(it)),
+        _ => Err(refuse(Code::PROTOCOL_VIOLATION, "illegal frame type in handshake", ty)),
+    }
+}
+
+/// Refuses a frame that the peer may not send in 1-RTT. `size` is how many bytes it took.
+pub(crate) fn check(rules: &Rules, frame: &Frame<'_>, size: usize) -> Result<(), TransportError> {
+    let reason = match frame {
+        Frame::Ack(it) if it.timestamps.is_some() && !rules.timestamps => "unexpected receive timestamps",
+        Frame::ResetStream(it) if it.reliable_size.is_some() && !rules.reset_stream_at => {
+            // We never said that we know it, so it's no frame.
+            return Err(refuse(Code::FRAME_ENCODING_ERROR, "unsupported RESET_STREAM_AT", kind::RESET_STREAM_AT));
+        }
+        Frame::NewToken(_) if rules.side == Side::Server => "client sent NEW_TOKEN",
+        Frame::NewToken(it) if it.token.is_empty() => return Err(TransportError::new(Code::FRAME_ENCODING_ERROR, "empty token")),
+        Frame::HandshakeDone if rules.side == Side::Server => "client sent HANDSHAKE_DONE",
+        Frame::Datagram(_) => match rules.datagram {
+            None => "unexpected DATAGRAM frame",
+            Some(most) if size > most => "oversized datagram",
+            Some(_) => return Ok(()),
+        },
+        Frame::ObservedAddress(_) if !rules.address => "unsolicited OBSERVED_ADDRESS",
+        Frame::PathAck(_)
+        | Frame::PathAbandon(_)
+        | Frame::PathStatus { .. }
+        | Frame::MaxPathId(_)
+        | Frame::PathsBlocked(_)
+        | Frame::PathCidsBlocked { .. } => "multipath frame without multipath",
+        _ => return Ok(()),
+    };
+    Err(TransportError::new(Code::PROTOCOL_VIOLATION, reason))
+}
+
+#[cold]
+fn refuse(code: Code, reason: &str, ty: u64) -> TransportError {
+    let mut error = TransportError::new(code, reason);
+    error.frame = match VarInt::from_u64(ty) {
+        Ok(ty) => Some(FrameType(ty)),
+        Err(_) => None,
+    };
+    error
+}

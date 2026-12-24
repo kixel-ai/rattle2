@@ -103,7 +103,7 @@ struct Read {
 impl PartialDecode {
     /// Reads the first packet of a datagram that isn't 0-RTT.
     pub fn new<P: CidParser>(datagram: &[u8], parser: &P, grease_quic_bit: bool) -> Result<PartialDecode, PacketError>
-        ensures { (it : _) → result ≡ Ok it → it.start + it.len ≤ length datagram.now }
+        ensures { (it : _) → result ≡ Ok it → (it.start + it.len ≤ length datagram.now) × (0 < it.len) }
     {
         let mut start = 0;
         'packets: loop {

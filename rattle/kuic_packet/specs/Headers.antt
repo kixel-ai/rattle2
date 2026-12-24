@@ -1,9 +1,9 @@
 -- Where a header's parts are.
-from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 from Rattle.core.specs.Numbers.Bits use big_endian
 from Rattle.kuic_base.specs.Varints use varint
 from Rattle.kuic_packet.types use
-    decode-Kind as Kind, decode-Layout as Layout, decode-Protected as Protected, encode-Header as Header, number-PacketNumber as PacketNumber
+    SpaceId, decode-Kind as Kind, decode-Layout as Layout, decode-Protected as Protected, encode-Header as Header, number-PacketNumber as PacketNumber
 from native.Bool use ltb
 from native.List use length
 from std.Bool use Bool, cond, false, true
@@ -60,6 +60,28 @@ number_of (Header.Handshake _ _ number _) = some number
 number_of (Header.Retry _ _ _) = none
 number_of (Header.Short _ _ _ number) = some number
 number_of (Header.VersionNegotiate _ _ _) = none
+
+-- The level whose keys it takes, or Initial if it takes none.
+abbrev pub space_of : Header → SpaceId
+space_of (Header.Initial _ _ _ _ _ _) = SpaceId.Initial
+space_of (Header.Handshake _ _ _ _) = SpaceId.Handshake
+space_of (Header.Retry _ _ _) = SpaceId.Initial
+space_of (Header.Short _ _ _ _) = SpaceId.Data
+space_of (Header.VersionNegotiate _ _ _) = SpaceId.Initial
+
+-- The bit that tells the key phase, which only a short header has.
+abbrev pub phase_of : Header → Bool
+phase_of (Header.Initial _ _ _ _ _ _) = false
+phase_of (Header.Handshake _ _ _ _) = false
+phase_of (Header.Retry _ _ _) = false
+phase_of (Header.Short _ phase _ _) = phase
+phase_of (Header.VersionNegotiate _ _ _) = false
+
+-- The bytes of a number stand for this one, which is less than half of what they can say from the expected one (RFC 9000, appendix A.3).
+abbrev pub StandsFor : PacketNumber → (expected number : ℕ) → Type 0
+StandsFor it expected number =
+    (number < 2 ^ 62) × (expected ≤ 2 ^ 62) × (it.low ≡ number % 256 ^ it.len) × (2 * expected < 2 * number + 256 ^ it.len)
+    × (2 * number ≤ 2 * expected + 256 ^ it.len)
 
 -- How many bytes the Length takes, which a short header doesn't have.
 abbrev pub length_size : Header → (most : ℕ) → ℕ

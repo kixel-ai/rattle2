@@ -8,7 +8,7 @@ use crate::level::{Level, LevelKeys, NextKeys, Sizes};
 use crate::open::{Arrival, OpenKey, Opened, Refused, Unprotected, show};
 use crate::phases::Phases;
 
-ghost { from Rattle.kuic_packet.specs use MaySeal, PacketFits, next };
+ghost { from Rattle.kuic_packet.specs use MaySeal, PacketFits, next, phase_of, space_of };
 
 /// Whether another packet can be sealed at a level.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -297,13 +297,16 @@ impl<H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop> Keyring<H, S, 
         ensures inside { (it : _) → result ≡ Ok it → read.now.header_len + it.payload_len ≤ length packet.new }
         ensures phase { specs.OpensWith O-OpenKey.opens self.old self.new arrival.now.path.field-0 read.now.header_len packet.old result }
         ensures failures { specs.Counts self.old self.new result }
+        ensures tells {
+            specs.Tells O-OpenKey.opens self.old read.now.header arrival.now.path.field-0 arrival.now.highest read.now.header_len packet.old result
+        }
         ensures behind { specs.NoneNew self.old self.new }
     {
         let Some(number) = read.header.number() else { return Err(Refused::Unprotected) };
+        let number = number.expand(arrival.highest.unwrap_or(0).saturating_add(1));
         if self.failures > self.most_failures {
             return Err(Refused::Exhausted);
         }
-        let number = number.expand(arrival.highest.unwrap_or(0).saturating_add(1));
         let result = self.open_at(read, packet, number, arrival, session);
         if matches!(result, Err(Refused::Forged)) {
             self.failures = self.failures.saturating_add(1);
@@ -319,7 +322,18 @@ impl<H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop> Keyring<H, S, 
         ensures { length packet.new ≡ length packet.old }
         ensures inside { (it : _) → result ≡ Ok it → read.now.header_len + it.payload_len ≤ length packet.new }
         ensures phase { specs.OpensWith O-OpenKey.opens self.old self.new arrival.now.path.field-0 read.now.header_len packet.old result }
-        ensures failures { (self.new.failures ≡ self.old.failures) × (self.new.most_failures ≡ self.old.most_failures) × (result ≢ Err types.open-Refused.Exhausted) }
+        ensures failures { (self.new.failures ≡ self.old.failures) × (self.new.most_failures ≡ self.old.most_failures) }
+        ensures judges {
+            specs.Judges (specs.tries O-OpenKey.opens arrival.now.path.field-0 number read.now.header_len packet.old)
+              (specs.Of self.old (space_of read.now.header) (phase_of read.now.header))
+              (specs.Fails (specs.tries O-OpenKey.opens arrival.now.path.field-0 number read.now.header_len packet.old) self.old (space_of read.now.header)
+                (phase_of read.now.header))
+              number result
+        }
+        ensures untried {
+            (result ≢ Err types.open-Refused.Exhausted) × (result ≢ Err types.open-Refused.Unprotected)
+            × (result ≡ Err types.open-Refused.NoKeys → specs.level self.old (space_of read.now.header) ≡ None)
+        }
     {
         let space = read.header.space();
         if space == SpaceId::Data {

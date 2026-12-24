@@ -8,6 +8,8 @@
 mod bulk;
 mod chance;
 mod end;
+mod hear;
+mod pair;
 mod scenes;
 mod toys;
 
@@ -20,6 +22,8 @@ fn main() {
     };
     let mut log = scenes::Log(String::new());
     scenes::all(&mut log);
+    hear::all(&mut log);
     chance::run(1, count, &mut log);
+    pair::run(1, count, &mut log);
     print!("{}", log.0);
 }

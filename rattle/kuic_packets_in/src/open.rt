@@ -1,0 +1,176 @@
+//! Opens a packet, or says why not.
+
+use kongest::Controller;
+use kuic_fields::Side;
+use kuic_frame::{Code, Frames, TransportError};
+use kuic_keys::{Arrival, Keyring, NextKeys, OpenKey, Refused};
+use kuic_loss::{Context, probe_timeout};
+use kuic_packet::{Header, HeaderKey, PacketKey, SpaceId};
+use kuic_paths::Path;
+use kuic_timing::{AckFrequencyState, Timer, TimerTable};
+
+use crate::datagram::{Arrived, Sealed};
+use crate::kept::{Early, Kept, rank};
+use crate::packet::{Contents, DataPacket, HandshakePacket};
+
+/// What the connection knows.
+#[derive(Copy, Clone)]
+pub struct Reading<'a> {
+    pub context: Context,
+    /// The handshake isn't complete, so no 1-RTT packet may be read yet.
+    pub handshaking: bool,
+    /// The peer closed the connection, which now only waits for a stateless reset.
+    pub draining: bool,
+    /// The peer may send from another address: it's a client, and our settings let it.
+    pub may_move: bool,
+    /// What a client's Initial has to return to a server.
+    pub token: &'a [u8],
+    /// The peer's stateless reset token for the path.
+    pub reset_token: Option<&'a [u8; 16]>,
+    /// Where the path began the key phase of now, if another path ended the one before.
+    pub phase_start: Option<u64>,
+    pub frequency: &'a AckFrequencyState,
+}
+
+/// The connection's parts that a packet may change, besides its path and its keys.
+#[derive_where(Drop)]
+pub struct Reader<'a, N> {
+    pub session: &'a mut N,
+    pub timers: &'a mut TimerTable,
+    pub kept: &'a mut Kept,
+}
+
+/// Why a packet is dropped.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum Why {
+    /// It came from an address that the path isn't at, and can't move to.
+    Elsewhere,
+    /// There are no keys for it, or its header can't be read with them.
+    Unreadable,
+    /// The connection is draining.
+    Draining,
+    /// It has no protection, and says nothing that is of use now.
+    Unwanted,
+    /// Its token isn't that of the first Initial.
+    Token,
+    /// No key opens it. This counts, as only so many may come.
+    Forged,
+    /// Its number came before, or may have.
+    Repeated,
+    /// It came before the handshake was complete, after enough others.
+    Full,
+}
+
+/// A Retry, or a Version Negotiation packet, for a client. Anyone may have sent it.
+#[derive(Copy, Clone)]
+pub struct Plain<'a> {
+    pub header: Header,
+    /// All of the packet.
+    pub bytes: &'a [u8],
+    /// Where its payload starts.
+    pub header_len: usize,
+}
+
+/// What came of a packet.
+pub enum Step<'a> {
+    Dropped(Why),
+    /// It's of a level that has no keys yet. If a copy was `kept`, [`Kept::unlock`] gives it back.
+    Locked { kept: bool },
+    /// It opened before the handshake was complete. [`Kept::take_early`] gives it back.
+    Early,
+    /// The peer lost the connection's state (RFC 9000, section 10.3).
+    Reset,
+    Plain(Plain<'a>),
+    Handshake(HandshakePacket<'a>),
+    Data(DataPacket<'a>),
+    /// The connection has to end.
+    Fault(TransportError),
+}
+
+/// Opens a packet of a path in place.
+///
+/// What isn't of the peer changes nothing, but for the count of such packets and for a few copies in a client's handshake.
+pub fn open<'a, C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop, N: NextKeys<S, O>>(
+    path: &mut Path<C>,
+    ring: &mut Keyring<H, S, O>,
+    reading: &Reading<'_>,
+    reader: &mut Reader<'_, N>,
+    arrived: Arrived,
+    sealed: Sealed<'a>,
+) -> Step<'a> {
+    let context = reading.context;
+    if (reading.handshaking || !reading.may_move) && arrived.remote != path.data.remote {
+        return Step::Dropped(Why::Elsewhere);
+    }
+    if reading.handshaking && context.side == Side::Client {
+        if let Some(space) = sealed.partial.header().space() {
+            if rank(space) > rank(context.highest) {
+                return Step::Locked { kept: reader.kept.lock(&sealed, arrived) };
+            }
+        }
+    }
+    let Sealed { partial, bytes } = sealed;
+    let Some(shown) = ring.show(partial, bytes, reading.reset_token) else { return Step::Dropped(Why::Unreadable) };
+    if shown.stateless_reset {
+        return Step::Reset;
+    }
+    if reading.draining {
+        return Step::Dropped(Why::Draining);
+    }
+    let Some(read) = shown.packet else { return Step::Dropped(Why::Unreadable) };
+    let header = read.header;
+    let header_len = read.header_len;
+    if !header.is_protected() {
+        if reading.handshaking && context.side == Side::Client {
+            return Step::Plain(Plain { header, bytes, header_len });
+        }
+        return Step::Dropped(Why::Unwanted);
+    }
+    let space = header.space();
+    if space == SpaceId::Initial && reading.handshaking && context.side == Side::Server && read.token(bytes) != reading.token {
+        return Step::Dropped(Why::Token);
+    }
+    let Some(numbers) = path.spaces.get(space) else { return Step::Dropped(Why::Unreadable) };
+    let highest = if numbers.dedup.any() { Some(numbers.rx_packet) } else { None };
+    let arrival = Arrival { path: context.path, highest, phase_start: reading.phase_start, at: context.now };
+    let opened = match ring.open(&read, bytes, &arrival, reader.session) {
+        Ok(it) => it,
+        Err(refused) => return refuse(refused),
+    };
+    if opened.update_acked || opened.is_update {
+        // No packet of the phase before arrives after that (RFC 9001, section 6.5).
+        let wait = probe_timeout(path, SpaceId::Data, reading.frequency).saturating_mul(3);
+        reader.timers.set(Timer::KeyDiscard, context.now.saturating_add(wait));
+    }
+    let number = opened.number;
+    let Some(numbers) = path.spaces.get_mut(space) else { return Step::Dropped(Why::Unreadable) };
+    if numbers.dedup.insert(number) {
+        return Step::Dropped(Why::Repeated);
+    }
+    let size = header_len + opened.payload_len;
+    let bytes: &'a [u8] = bytes;
+    let payload = &bytes[header_len..size];
+    if reading.handshaking && space == SpaceId::Data {
+        let kept = reader.kept.keep(Early { header, number, size, payload: payload.to_vec(), arrived });
+        return if kept { Step::Early } else { Step::Dropped(Why::Full) };
+    }
+    let frames = match Frames::new(payload, false) {
+        Ok(it) => it,
+        Err(error) => return Step::Fault(error),
+    };
+    let contents = Contents::new(header, number, size, arrived, frames);
+    if space == SpaceId::Data { Step::Data(DataPacket { contents }) } else { Step::Handshake(HandshakePacket { contents }) }
+}
+
+/// What becomes of a packet that no key opened, or that shouldn't have been sent.
+#[cold]
+fn refuse<'a>(refused: Refused) -> Step<'a> {
+    let (code, reason) = match refused {
+        Refused::Forged => return Step::Dropped(Why::Forged),
+        Refused::NoKeys | Refused::Unprotected => return Step::Dropped(Why::Unreadable),
+        Refused::Exhausted => (Code::AEAD_LIMIT_REACHED, "integrity limit violated"),
+        Refused::ReservedBits => (Code::PROTOCOL_VIOLATION, "reserved bits set"),
+        Refused::KeyUpdate => (Code::KEY_UPDATE_ERROR, ""),
+    };
+    Step::Fault(TransportError::new(code, reason))
+}

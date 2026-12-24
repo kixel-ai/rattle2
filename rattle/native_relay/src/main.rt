@@ -10,6 +10,7 @@ mod mail;
 mod poll;
 mod relay;
 mod setup;
+mod socket;
 
 use mail::Mail;
 use std::ffi::OsString;
@@ -35,24 +36,36 @@ fn main() -> u8 {
         complain("native_relay: there can be 1 to 16 workers\n");
         return 2;
     }
-    let Some(mut setup) = setup::prepare(port, workers) else {
+    let Some(setup::Setup { port, workers: mut files, bells }) = setup::prepare(port, workers) else {
         complain("native_relay: can't open the sockets\n");
         return 1;
     };
-    writeln!(io::stdout(), "native_relay: 127.0.0.1:{} with {} workers", setup.port, workers).ok();
-    let mail = Arc::new(Mail::new(std::mem::take(&mut setup.bells)));
+    // Each worker does this for itself too, as its contract says. This is for the thread that only waits for them.
+    if !lockdown::lock_down() {
+        // No worker can either, and the first one says so.
+        complain("native_relay: this thread keeps its rights\n");
+    } else {
+        writeln!(io::stdout(), "native_relay: 127.0.0.1:{} with {} workers", port, workers).ok();
+    }
+    let mail = Arc::new(Mail::new(bells));
     let mut threads = Vec::new();
-    for files in std::mem::take(&mut setup.workers) {
+    while let Some(files) = files.pop() {
         let mail = Arc::clone(&mail);
         // A relay without one of its workers is none.
         threads.push(thread::spawn(move || {
-            relay::run(files, &mail);
+            let why = relay::run(files, &mail);
+            complain("native_relay: ");
+            complain(why);
+            complain("\n");
             std::process::exit(1)
         }));
     }
+    files.destroy_empty();
     for thread in threads {
         thread.join();
     }
+    // SAFETY: the process ends.
+    unsafe { std::mem::forget_linear(mail) };
     1
 }
 

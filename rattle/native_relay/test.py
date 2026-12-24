@@ -10,6 +10,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).parent.parent / "lockdown"))
+from capable import as_root  # noqa: E402
 from wire import Peer, ANSWER, PART, REQUEST, STOP, STREAM, datagram, end, group, record, start, subscribe, varint  # noqa: E402
 
 NAME = "live/room", "run-1"
@@ -111,6 +113,16 @@ async def datagrams(port, _):
 def memory(process):
     lines = Path(f"/proc/{process.pid}/status").read_text().splitlines()
     return next(int(line.split()[1]) // 1024 for line in lines if line.startswith("VmRSS"))
+
+
+async def locked(port, process):
+    """Each thread gave up what the relay started with. Only Rattle says that it did so before it heard of a peer."""
+    await (await publisher(port, NAME[0])).close()
+    threads = [it.read_text() for it in Path(f"/proc/{process.pid}/task").glob("*/status")]
+    for it in threads:
+        has = dict(line.split(":\t") for line in it.splitlines() if line.startswith(("Cap", "NoNewPrivs")))
+        assert has["NoNewPrivs"] == "1" and {has[it] for it in ("CapInh", "CapPrm", "CapEff")} == {"0" * 16}, has
+    return f"{len(threads)} threads"
 
 
 async def slow(port, process):
@@ -338,8 +350,8 @@ async def crowd(port, _):
 
 
 async def run(program, workers):
-    for case in (many, datagrams, slow, leaves, hostile, limits, ends, crowd):
-        with subprocess.Popen([program, "0", str(workers)], stdout=subprocess.PIPE, text=True) as process:
+    for case in (locked, many, datagrams, slow, leaves, hostile, limits, ends, crowd):
+        with subprocess.Popen([program, "0", str(workers)], preexec_fn=as_root, stdout=subprocess.PIPE, text=True) as process:
             try:
                 port = int(process.stdout.readline().split(":")[2].split()[0])
                 said = await asyncio.wait_for(case(port, process), 120)

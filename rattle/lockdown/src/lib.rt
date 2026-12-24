@@ -1,0 +1,35 @@
+//! Takes from a thread the rights that it has no use for, before it reads what a peer sent.
+//!
+//! Linux does this for one thread at a time, and a new thread starts with its parent's limits. What is open stays open.
+#![targets("x86_64-linux")]
+#![never_panics]
+
+use std::os::linux;
+
+/// Gives up new privileges, all capabilities, every file by its path, and TCP to any port. So the thread works only with what
+/// it has open, and can't signal another process, nor connect to an abstract Unix socket that isn't its own.
+///
+/// False if Linux refuses any of that, as before Linux 6.12 or with no Landlock. Then the thread may have some of its rights
+/// left, and shouldn't go on.
+///
+/// **UDP is left:** Landlock has no rule for it, so a thread can still open a socket and send a datagram anywhere.
+#[partial]
+#[unconfined]
+pub fn lock_down() -> bool
+    requires io { io.old ≡ [] }
+    always io { specs.Own specs.IsLocking io.log }
+    ensures io { result ≡ true → specs.IsLocked io.new }
+{
+    // `PR_SET_NO_NEW_PRIVS`. Without it, Landlock asks for a capability.
+    if linux::prctl_set_no_new_privs(38, 1, 0, 0, 0) != 0 {
+        return false;
+    }
+    // Version 3 and this thread, and then no effective, permitted or inheritable capability.
+    if linux::capset(&[0x22, 0x05, 0x08, 0x20, 0, 0, 0, 0], &[0; 24]) != 0 {
+        return false;
+    }
+    // Every right on files, on TCP ports and on what is outside, each as 8 bytes. The set has no rule, so none is allowed.
+    let handled = [0xff, 0xff, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0];
+    let Ok(rules) = u32::try_from(linux::landlock_create_ruleset(Some(&handled), 24, 0)) else { return false };
+    linux::landlock_restrict_self(rules, 0) == 0
+}

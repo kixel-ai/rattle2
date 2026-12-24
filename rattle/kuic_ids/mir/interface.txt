@@ -1,0 +1,47 @@
+public_fn kuic_ids::script::queue_cases {
+    doc The peer's IDs come, retire those in use, and are used up.
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn kuic_ids::script::state_cases {
+    doc Our IDs are asked for, issued, expire and are retired.
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn kuic_ids::script::generator_cases {
+    doc IDs are made and known again.
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn kuic_ids::script::token_cases {
+    doc Tokens are made, read, changed and checked.
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn kuic_ids::script::setting_cases {
+    doc Limits and settings are checked, and what they come to.
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn kuic_ids::script::rate_cases {
+    doc A bucket is spent and filled, at a rate that changes.
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn kuic_ids::script::siphash_cases {
+    doc SipHash-2-4 of what follows a key of 16 bytes.
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_impl kuic_ids::tokens "HandshakeTokenKey" for "Key"
+public_impl kuic_ids::tokens "HmacKey" for "Hmac"
+public_impl kuic_ids::tokens "TokenLog" for "Log"
+crate kio
+crate rangemap
+crate kuic_base
+crate kuic_fields
+crate kuic_ack
+crate kuic_frame
+crate kuic_cids
+crate kuic_tokens
+crate kuic_settings

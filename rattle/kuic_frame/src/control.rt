@@ -91,7 +91,9 @@ impl NewConnectionId {
         self.id
     }
 
-    pub fn reset_token(&self) -> ResetToken {
+    pub fn reset_token(&self) -> ResetToken
+        ensures { result ≡ self.now.reset_token }
+    {
         self.reset_token
     }
 

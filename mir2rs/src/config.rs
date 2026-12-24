@@ -9,7 +9,7 @@ use std::process::ExitCode;
 
 type Result<T> = std::result::Result<T, String>;
 
-/// `mir2rs.toml`. `rattle/mir.sh` reads it too.
+/// `mir2rs.toml`. `snek` reads it too.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct Config {

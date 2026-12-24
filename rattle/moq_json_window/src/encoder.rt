@@ -1,0 +1,355 @@
+//! Which frames bring a reader to a window's edits.
+
+use core::mem::swap;
+use moq_json_doc::{elements, open_within, view, Elements, Value};
+
+use crate::frame::skip;
+use crate::{WindowError, MAX_DEPTH, MAX_INDEX};
+
+/// The most frames in a group, its header among them, so that a reader who joins late can still get the header.
+pub const MAX_FRAMES: u32 = 1024;
+
+/// The most bytes of text in a group, as moq-net's cache holds no more.
+pub const MAX_GROUP_BYTES: u64 = 32 << 20;
+
+/// The largest blocks of a window's entries together.
+pub const MAX_BLOCK: usize = 0x4000_0000;
+
+#[derive(Clone, Copy, Drop)]
+pub enum Staged {
+    /// A header, which starts a group and says what the window is after the edit.
+    Restate,
+    /// The edit alone, which goes after the last frame of the group.
+    Op,
+}
+
+/// What becomes of a frame whose text has this length.
+#[derive(Clone, Copy, Drop)]
+pub enum Offered {
+    /// Send it, and then commit.
+    Send,
+    /// The group has no room for the edit, so a header is staged in its place. Write and offer that.
+    Instead,
+    /// No group has room for this header. Nothing is staged, and the window is as before.
+    TooLarge,
+    /// Nothing was staged.
+    Nothing,
+}
+
+/// What a frame says, to write as text.
+#[derive(Clone, Copy, Drop)]
+pub enum Frame<'a> {
+    /// The window's first index, that of the first entry here, the entries, and one more at the end.
+    Group(u64, u64, Elements<'a>, Option<Value<'a>>),
+    Push(Value<'a>),
+    Pop(u64),
+}
+
+/// Where a window is.
+#[derive(Clone, Copy, Drop)]
+struct Place {
+    /// How many of the bytes that are kept are of entries that aren't.
+    gone: usize,
+    /// The index of the first entry that is kept.
+    start: u64,
+    /// The index of the window's first entry. Those before `start` aren't in a header any more.
+    offset: u64,
+}
+
+/// The place without the first `count` entries, of which there are as many.
+fn leave(kept: &[u8], now: Place, count: u64) -> Place
+    requires gone { now.gone ≤ length kept.now }
+    requires valid { (m : specs.Members) × specs.Is 7 125 m (drop now.gone kept.now) × (count ≤ length (specs.entries_of m)) }
+    requires small { now.start + count ≤ specs.most_index }
+    ensures place {
+        (result.start ≡ now.start + count) × (result.offset ≡ now.offset) × (now.gone ≤ result.gone)
+          × (result.gone ≤ length kept.now)
+    }
+    ensures leaves {
+        (m : specs.Members) → specs.Is 7 125 m (drop now.gone kept.now)
+          → (left : specs.Members) × specs.Is 7 125 left (drop result.gone kept.now)
+            × (specs.entries_of left ≡ drop count (specs.entries_of m))
+    }
+{
+    let rest = skip(&kept[now.gone..], count);
+    Place { gone: kept.len() - rest.len(), start: now.start + count, offset: now.offset }
+}
+
+/// A window, and the frame that brings readers to its next edit.
+#[derive(Drop)]
+pub struct WindowWriter {
+    /// The entries, one after the other.
+    kept: Vec<u8>,
+    /// The entry that the edit pushes.
+    entry: Vec<u8>,
+    spare: Vec<u8>,
+    now: Place,
+    /// Where the window is after the edit.
+    next: Place,
+    /// The index after the last entry.
+    end: u64,
+    /// Whether the edit is a push.
+    pushes: bool,
+    staged: Option<Staged>,
+    /// How long the text of the staged frame is, once it was offered.
+    text: Option<u64>,
+    group_bytes: u64,
+    /// None if the next frame has to start a group.
+    group_frames: u32,
+    max_group_bytes: u64,
+    /// The most entries in a header.
+    max_records: Option<u64>,
+    ops: bool,
+    ghost valid: {
+        specs.Encoding kept entry now next end pushes staged text group_bytes group_frames max_group_bytes
+            max_records
+    },
+}
+
+impl WindowWriter {
+    /// Without `ops`, each edit is a header. A group has at most `max_group_bytes` of text, or [`MAX_GROUP_BYTES`] if that is
+    /// less. A header has the last `max_records` entries, at least 1, or all.
+    pub fn new(max_group_bytes: u64, ops: bool, max_records: Option<u64>) -> WindowWriter
+        ensures { specs.Keeps result.kept result.now result.end specs.no_entries_yet }
+    {
+        let most = if max_group_bytes < MAX_GROUP_BYTES { max_group_bytes } else { MAX_GROUP_BYTES };
+        let first = Place { gone: 0, start: 0, offset: 0 };
+        WindowWriter {
+            kept: Vec::new(),
+            entry: Vec::new(),
+            spare: Vec::new(),
+            now: first,
+            next: first,
+            end: 0,
+            pushes: false,
+            staged: None,
+            text: None,
+            group_bytes: 0,
+            group_frames: 0,
+            max_group_bytes: most,
+            max_records,
+            ops,
+        }
+    }
+
+    /// Stages the frame that puts an entry at the end. One that is still staged counts as lost.
+    pub fn push(&mut self, entry: &[u8]) -> Result<Staged, WindowError>
+        ensures window { specs.SameWindow self.old self.new }
+        ensures staged {
+            (kind : _) → result ≡ Ok kind → (self.new.staged ≡ Some kind) × (self.new.pushes ≡ true)
+              × (self.new.entry ≡ entry.now) × (self.new.next.offset ≡ self.old.now.offset)
+        }
+        ensures takes {
+            specs.IsWithin 125 entry.now → self.old.end < specs.most_index
+              → length self.old.kept - self.old.now.gone + length entry.now ≤ 0x40000000 → (kind : _) × (result ≡ Ok kind)
+        }
+    {
+        if self.staged.is_some() {
+            self.reset();
+        }
+        if let Err(error) = open_within(entry, MAX_DEPTH) {
+            return Err(WindowError::Refused(error));
+        }
+        if self.end >= MAX_INDEX {
+            return Err(WindowError::TooFar);
+        }
+        let kept = self.kept.len() - self.now.gone;
+        if entry.len() > MAX_BLOCK - kept {
+            return Err(WindowError::TooLarge);
+        }
+        self.entry.clear();
+        self.entry.extend_from_copies(entry);
+        self.next = self.now;
+        if let Some(most) = self.max_records {
+            let count = self.end - self.now.start;
+            if count > 0 && count >= most {
+                self.next = leave(&self.kept, self.now, 1);
+            }
+        }
+        let kind = if self.ops && self.group_frames > 0 && self.group_frames < MAX_FRAMES { Staged::Op } else { Staged::Restate };
+        self.pushes = true;
+        self.staged = Some(kind);
+        self.text = None;
+        Ok(kind)
+    }
+
+    /// Stages the frame that takes entries from the front, or all if `count` is more. It gives `None` for none.
+    pub fn pop(&mut self, count: u64) -> Option<Staged>
+        ensures window { specs.SameWindow self.old self.new }
+        ensures staged {
+            (kind : _) → result ≡ Some kind → (self.new.staged ≡ Some kind) × (self.new.pushes ≡ false)
+              × (self.new.next.offset ≡ min (self.old.now.offset + count) self.old.end)
+        }
+        ensures nothing { result ≡ None → (count ≡ 0) ⊎ (self.old.now.offset ≡ self.old.end) }
+    {
+        if self.staged.is_some() {
+            self.reset();
+        }
+        let most = self.end - self.now.offset;
+        let count = if count < most { count } else { most };
+        if count == 0 {
+            return None;
+        }
+        let offset = self.now.offset + count;
+        self.next = self.now;
+        if offset > self.now.start {
+            self.next = leave(&self.kept, self.now, offset - self.now.start);
+        }
+        self.next.offset = offset;
+        let kind = if self.ops && self.group_frames > 0 && self.group_frames < MAX_FRAMES { Staged::Op } else { Staged::Restate };
+        self.pushes = false;
+        self.staged = Some(kind);
+        self.text = None;
+        Some(kind)
+    }
+
+    /// Stages a header of the window as it is, for a reader who wants a new group.
+    pub fn restate(&mut self)
+        ensures window { specs.SameWindow self.old self.new }
+        ensures staged {
+            (self.new.staged ≡ Some specs.Restate) × (self.new.pushes ≡ false) × (self.new.next ≡ self.old.now)
+        }
+    {
+        if self.staged.is_some() {
+            self.reset();
+        }
+        self.next = self.now;
+        self.pushes = false;
+        self.staged = Some(Staged::Restate);
+        self.text = None;
+    }
+
+    /// What the staged frame says.
+    pub fn frame(&self) -> Option<Frame<'_>>
+        ensures none { result ≡ None → self.now.staged ≡ None }
+        ensures shows {
+            (shown : _) (kind : _) (frame : specs.Frame) → result ≡ Some shown → self.now.staged ≡ Some kind
+              → specs.Stages kind self.now.kept self.now.entry self.now.now self.now.next self.now.pushes frame
+              → specs.Shows shown frame
+        }
+    {
+        let kind = self.staged?;
+        let pushed = if self.pushes { Some(view(&self.entry)) } else { None };
+        Some(match kind {
+            Staged::Restate => {
+                Frame::Group(self.next.offset, self.next.start, elements(&self.kept[self.next.gone..]), pushed)
+            }
+            Staged::Op => match pushed {
+                Some(value) => Frame::Push(value),
+                None => Frame::Pop(self.next.offset - self.now.offset),
+            },
+        })
+    }
+
+    /// Says how long the text of the staged frame is. A frame has to be offered before it is committed.
+    pub fn offer(&mut self, text: u64) -> Offered
+        ensures window { specs.SameWindow self.old self.new }
+        ensures edit {
+            (self.new.next ≡ self.old.next) × (self.new.pushes ≡ self.old.pushes) × (self.new.entry ≡ self.old.entry)
+        }
+        ensures send { result ≡ specs.Send → (self.new.staged ≡ self.old.staged) × (self.new.text ≡ Some text) }
+        ensures instead { result ≡ specs.Instead → self.new.staged ≡ Some specs.Restate }
+    {
+        match self.staged {
+            None => Offered::Nothing,
+            Some(Staged::Restate) => {
+                if text > self.max_group_bytes {
+                    self.staged = None;
+                    self.text = None;
+                    return Offered::TooLarge;
+                }
+                self.text = Some(text);
+                Offered::Send
+            }
+            Some(Staged::Op) => {
+                if text > self.max_group_bytes - self.group_bytes {
+                    self.group_bytes = 0;
+                    self.group_frames = 0;
+                    self.staged = Some(Staged::Restate);
+                    self.text = None;
+                    return Offered::Instead;
+                }
+                self.text = Some(text);
+                Offered::Send
+            }
+        }
+    }
+
+    /// The frame that was offered is sent, so the window is edited. It says whether there was one.
+    pub fn commit(&mut self) -> bool
+        ensures sent {
+            result ≡ true → (writer : specs.Writer) → specs.Keeps self.old.kept self.old.now self.old.end writer
+              → (kind : _) × (self.old.staged ≡ Some kind) × (frame : specs.Frame) × (after : specs.Writer)
+                × specs.Stages kind self.old.kept self.old.entry self.old.now self.old.next self.old.pushes frame
+                × specs.Sends writer frame after × specs.Keeps self.new.kept self.new.now self.new.end after
+        }
+        ensures nothing { result ≡ false → self.new ≡ self.old }
+    {
+        let Some(kind) = self.staged else {
+            return false;
+        };
+        let Some(text) = self.text else {
+            return false;
+        };
+        match kind {
+            Staged::Restate => {
+                self.group_bytes = text;
+                self.group_frames = 1;
+            }
+            Staged::Op => {
+                self.group_bytes += text;
+                self.group_frames += 1;
+            }
+        }
+        self.now = self.next;
+        if self.pushes {
+            self.kept.extend_from_copies(&self.entry);
+            self.end += 1;
+        }
+        self.staged = None;
+        self.text = None;
+        if self.now.gone > self.kept.len() - self.now.gone {
+            self.spare.clear();
+            self.spare.extend_from_copies(&self.kept[self.now.gone..]);
+            swap(&mut self.kept, &mut self.spare);
+            self.now.gone = 0;
+        }
+        true
+    }
+
+    /// Has the next frame be a header, since the staged one was lost or its group ended.
+    pub fn reset(&mut self)
+        ensures window { specs.SameWindow self.old self.new }
+        ensures none { (self.new.staged ≡ None) × (self.new.text ≡ None) × (self.new.group_frames ≡ 0) }
+    {
+        self.staged = None;
+        self.text = None;
+        self.group_bytes = 0;
+        self.group_frames = 0;
+    }
+
+    /// The entries that a header would have now.
+    pub fn window(&self) -> Elements<'_>
+        ensures {
+            (writer : specs.Writer) → specs.Keeps self.now.kept self.now.now self.now.end writer
+              → (m : specs.Members) × specs.Is 7 126 m result.rest.now
+                × (specs.entries_of m ≡ drop self.now.now.start writer.log)
+        }
+    {
+        elements(&self.kept[self.now.gone..])
+    }
+
+    /// The index of the window's first entry.
+    pub fn front(&self) -> u64
+        ensures { result ≡ self.now.now.offset }
+    {
+        self.now.offset
+    }
+
+    /// The index of the next entry.
+    pub fn end(&self) -> u64
+        ensures { result ≡ self.now.end }
+    {
+        self.end
+    }
+}

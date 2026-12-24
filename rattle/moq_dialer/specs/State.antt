@@ -1,0 +1,333 @@
+-- What the clauses say of a policy's state, and what its small steps make of it.
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, length, leb, ltb, min, not, true, ℕ, ℤ, ⊤, ◌*◌, ◌&&◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌||◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from Rattle.kio.types use clock-Instant as Instant
+from Rattle.moq_dialer.types use
+    Abandon, Ask, Asked, Backoff, Closed, Dial, Dialing, Dropped, Due, Exhausted, Failed, Late, Live, Migrating, Next, Nothing, Ours, Over, Peer, Pending, Refused, Release, Retry, Retrying, Settled, Signed, Signing, Slow, Start, Unusable, action-End as End, action-Fate as Fate,
+    action-Flight as Flight, action-News as News, action-Verdict as Verdict, action-Why as Why, config-Config as Config, policy-Ended as Ended, policy-Phase as Phase,
+    policy-Policy as Policy, session-Answer as Answer, session-Cap as Cap, session-Deadline as Deadline, session-Live as LiveSession,
+    session-Old as Old, session-Peer as Session, session-Probe as Probe, session-Probing as Probing, session-Stage as Stage
+from Rattle.moq_redial.specs.Pacing use ProbeAt, Until, after, first, fresh
+from Rattle.moq_redial.specs.Pacing use is_over as after_window
+from Rattle.moq_redial.types use pacing-Retry as Pacing, probing-FIRST as FIRST, probing-LONGEST as LONGEST, place-Address as Address, place-Place as Place
+
+-- How many addresses a walk has.
+abbrev pub count : Option Address → List Address → ℕ
+count None given = length given
+count (Some _) _ = 1
+
+abbrev pub is_live : Phase → Bool
+is_live (Live _) = true
+is_live _ = false
+
+abbrev pub is_signing : Phase → Bool
+is_signing (Signing _ _ _) = true
+is_signing _ = false
+
+abbrev pub is_established : Stage → Bool
+is_established (Pending _) = false
+is_established _ = true
+
+-- The live session is established.
+abbrev pub is_serving : Phase → Bool
+is_serving (Live it) = is_established it.stage
+is_serving _ = false
+
+abbrev pub is_over : Phase → Bool
+is_over (Over _) = true
+is_over _ = false
+
+-- The address in use is one of them.
+abbrev pub Indexed : ℕ → Phase → Type 0
+Indexed all (Next index) = index < all
+Indexed all (Signing index _ _) = index < all
+Indexed all (Dialing index _ _) = index < all
+Indexed all (Live it) = it.index < all
+Indexed _ _ = ⊤
+
+abbrev pub is_some : {A : Type 0} → Option A → Bool
+is_some None = false
+is_some (Some _) = true
+
+-- The question that is still open.
+abbrev pub asked : Answer → Option Flight
+asked (Asked flight) = Some flight
+asked _ = None
+
+abbrev pub question : Answer → ℕ
+question (Asked flight) = flight.id
+question (Signed id) = id
+question (Refused id _) = id
+
+abbrev pub in_probing : Probing → Option Flight
+in_probing (Due _) = None
+in_probing (Signing _ answer) = asked answer
+in_probing (Dialing _ flight) = Some flight
+
+abbrev pub in_probe : Option Probe → Option Flight
+in_probe None = None
+in_probe (Some it) = in_probing it.state
+
+-- What Rust runs for the policy: a dial, a probe or a question.
+abbrev pub in_flight : Phase → Option Flight
+in_flight (Signing _ _ answer) = asked answer
+in_flight (Dialing _ _ flight) = Some flight
+in_flight (Live it) = in_probe it.probe
+in_flight _ = None
+
+-- How many of these give a session back.
+abbrev pub releases : List News → ℕ
+releases [] = 0
+releases (it ∷ rest) = given it + releases rest
+  where
+    given : News → ℕ
+    given (Release _ _) = 1
+    given _ = 0
+
+-- How many sessions there are or may be soon: the live one or the dial for it, a probe in flight, the old one, and those that Rust has
+-- yet to close.
+abbrev pub sessions : Phase → Option Old → List News → ℕ
+sessions phase old news = cond (is_seated phase) 1 0 + cond (is_some (probe_of phase)) 1 0 + cond (is_some old) 1 0 + releases news
+  where
+    is_seated : Phase → Bool
+    is_seated (Signing _ _ _) = true
+    is_seated (Dialing _ _ _) = true
+    is_seated (Live _) = true
+    is_seated _ = false
+    probe_of : Phase → Option Flight
+    probe_of (Live it) = in_probe it.probe
+    probe_of _ = None
+
+-- Before any session was established, a failure is more likely a mistake than an outage.
+abbrev pub is_fast : Config → Bool → Bool
+is_fast config is_established = not config.is_patient && not is_established
+
+-- The policy waits before another walk only if a failure may not end it.
+abbrev pub Persists : Config → Bool → Phase → Type 0
+Persists config is_established (Backoff _ _) = (is_fast config is_established ≡ false) × (config.is_once ≡ false)
+Persists _ was_established (Live it) = is_established it.stage ≡ true → was_established ≡ true
+Persists _ _ _ = ⊤
+
+-- The number of the live session, or of the dial or question for it. Those of a probe and of the old session are others.
+abbrev pub Numbered : ℕ → Phase → Option Old → Type 0
+Numbered next phase old =
+    IsBelow (seat phase) × IsBelow (tries phase) × IsBelow (left old) × Differ (seat phase) (tries phase) × Differ (seat phase) (left old)
+    × Differ (tries phase) (left old)
+  where
+    number : Option Flight → Option ℕ
+    number None = None
+    number (Some flight) = Some flight.id
+    seat : Phase → Option ℕ
+    seat (Live it) = Some it.peer.session.id
+    seat phase = number (in_flight phase)
+    tries : Phase → Option ℕ
+    tries (Live it) = number (in_probe it.probe)
+    tries _ = None
+    left : Option Old → Option ℕ
+    left None = None
+    left (Some it) = Some it.peer.session.id
+    IsBelow : Option ℕ → Type 0
+    IsBelow None = ⊤
+    IsBelow (Some id) = id < next
+    Differ : (one two : Option ℕ) → Type 0
+    Differ (Some one) (Some two) = one ≢ two
+    Differ _ _ = ⊤
+
+-- Only an `initial` or a `max` of zero turns the waits off.
+abbrev pub Slows : Config → Pacing → Type 0
+Slows config retry = 0 < first config.backoff → 0 < retry.delay
+
+-- A policy for one session never makes another.
+abbrev pub Once : Config → Bool → Phase → Option Old → Type 0
+Once config is_wanted phase old = config.is_once ≡ true → (is_wanted ≡ false) × (old ≡ None) × (has_probe phase ≡ false)
+  where
+    has_probe : Phase → Bool
+    has_probe (Live it) = is_some it.probe
+    has_probe _ = false
+
+abbrev pub abandons : Option Flight → List News
+abandons None = []
+abandons (Some flight) = [ Abandon flight ]
+
+-- What a session that is given back has come to.
+abbrev pub fate_of : Option ℕ → Fate → Fate
+fate_of None fate = fate
+fate_of (Some _) _ = Closed
+
+abbrev pub gives_back : Option Old → Fate → List News
+gives_back None _ = []
+gives_back (Some old) fate = [ Release old.peer.session (fate_of old.peer.closed fate) ]
+
+-- When an old session is closed, if nothing else changes.
+abbrev pub at : Cap → Instant
+at (Peer it) = it
+at (Ours it _) = it
+
+abbrev pub due : Cap → Option Instant
+due (Peer at) = Some at
+due (Ours at is_running) = cond is_running (Some at) None
+
+abbrev pub started : Cap → Instant → ℕ → Cap
+started (Peer at) _ _ = Peer at
+started (Ours _ _) now handover = Ours (after now handover) true
+
+abbrev pub rests : Cap → Cap
+rests (Peer at) = Peer at
+rests (Ours at _) = Ours at false
+
+abbrev pub stopped : Option Old → Option Old
+stopped None = None
+stopped (Some it) = Some (record it { cap = rests it.cap; })
+
+-- The time of a session that we left only runs while another one serves.
+abbrev pub Runs : Option Old → Phase → Type 0
+Runs None _ = ⊤
+Runs (Some it) phase = runs it.cap ≡ true → is_serving phase ≡ true
+  where
+    runs : Cap → Bool
+    runs (Peer _) = false
+    runs (Ours _ is_running) = is_running
+
+abbrev pub is_due : Option Instant → Instant → Bool
+is_due None _ = false
+is_due (Some at) now = leb at.nanos now.nanos
+
+abbrev pub earliest : (one two : Option Instant) → Option Instant
+earliest None two = two
+earliest (Some one) None = Some one
+earliest (Some one) (Some two) = Some (cond (ltb two.nanos one.nanos) two one)
+
+abbrev pub why_of : Deadline → ℕ → Why
+why_of it id = cond it.is_slow (Slow id) (Late id)
+
+abbrev pub time : Option Deadline → Option Instant
+time None = None
+time (Some it) = Some it.at
+
+-- When a session whose peer can't answer the credential counts as established.
+abbrev pub healthy_at : Config → LiveSession → Option Instant
+healthy_at config it = cond it.is_silent (Some (after it.since config.backoff.healthy)) None
+
+-- When the peer has to have answered the credential.
+abbrev pub answer_by : LiveSession → Option Deadline
+answer_by it = by it.stage
+  where
+    by : Stage → Option Deadline
+    by (Pending deadline) = cond it.is_silent None deadline
+    by _ = None
+
+abbrev pub probe_wakes : Probing → Option Instant
+probe_wakes (Due at) = Some at
+probe_wakes (Signing deadline _) = deadline
+probe_wakes (Dialing deadline _) = deadline
+
+-- The earliest time at which something is due though nothing happened.
+abbrev pub wakes : Policy → Option Instant
+wakes it = earliest (own it.phase) (left it.old)
+  where
+    left : Option Old → Option Instant
+    left None = None
+    left (Some it) = due it.cap
+    tries : Option Old → Option Probe → Option Instant
+    tries None (Some it) = probe_wakes it.state
+    tries _ _ = None
+    own : Phase → Option Instant
+    own (Signing _ deadline _) = time deadline
+    own (Dialing _ deadline _) = time deadline
+    own (Backoff until _) = Some until
+    own (Live live) =
+        cond (is_established live.stage) (tries it.old live.probe) (earliest (healthy_at it.config live) (time (answer_by live)))
+    own _ = None
+
+-- When a dial that starts now fails by itself.
+abbrev pub connect_by : Config → Instant → Option Deadline
+connect_by config now = by config.connect
+  where
+    by : Option ℕ → Option Deadline
+    by None = None
+    by (Some connect) = Some (record { at = after now connect; is_slow = false; })
+
+-- The live session is taken out of its seat, and its probe ends with it.
+abbrev pub Unseats : LiveSession → (old new : Policy) → Ended → Type 0
+Unseats it old new ended =
+    (new ≡ record old { phase = Start; old = stopped old.old; news = old.news ++ abandons (in_probe it.probe); })
+    × (ended ≡ record { peer = it.peer; index = it.index; since = it.since; stage = it.stage; })
+
+-- The first probe is due after the first delay.
+abbrev pub Begins : Instant → Probe → Type 0
+Begins now it = (at : Instant) × (it.state ≡ Due at) × (it.pace.delay ≡ FIRST) × ProbeAt FIRST now at
+
+-- Only an answer with the question's own number counts, and only once.
+abbrev pub Answers : ℕ → Option ℕ → (old new : Answer) → Bool → Type 0
+Answers id refused old new is_right =
+    ((is_right ≡ true) × (old ≡ Asked (record { id = id; })) × (new ≡ said refused))
+    ⊎ ((is_right ≡ false) × (new ≡ old) × (old ≢ Asked (record { id = id; })))
+  where
+    said : Option ℕ → Answer
+    said None = Signed id
+    said (Some why) = Refused id why
+
+-- The next probe waits twice as long.
+abbrev pub Later : Instant → (old new : Probe) → Type 0
+Later now old new =
+    (at : Instant) × (new.state ≡ Due at) × (new.pace.delay ≡ min (2 * old.pace.delay) LONGEST) × ProbeAt new.pace.delay now at
+
+-- Each dial, probe and question has a number of its own, and there are 2^64 of them.
+abbrev pub Launches : (old new : ℕ) → Option Flight → Type 0
+Launches old new None = (new ≡ old) × (old ≡ 2 ^ 64 - 1)
+Launches old new (Some flight) = (new ≡ old + 1) × (flight.id ≡ old)
+
+-- The session is given back.
+abbrev pub released : Policy → Ended → Fate → Policy
+released it ended fate = record it { news = it.news ++ [ Release ended.peer.session (fate_of ended.peer.closed fate) ]; }
+
+-- The policy is over, and gives back the old session.
+abbrev pub finished : Policy → End → Policy
+finished it end = record it { phase = Over end; old = None; news = it.news ++ gives_back it.old Dropped; }
+
+-- The policy waits before the next walk, or gives up as the window has passed.
+abbrev pub Sits : Instant → Option ℕ → Bool → (old new : Policy) → Type 0
+Sits now window is_restart old new =
+    ((until : Instant) × (new ≡ record old { phase = Backoff until is_restart; }) × Until window old.retry now until)
+    ⊎ ((new ≡ finished old (Exhausted old.last)) × (after_window window old.retry.start now ≡ true))
+
+-- A session that served for long enough makes the next delay the first one again.
+abbrev pub is_healthy : Config → (now since : Instant) → Bool
+is_healthy config now since = leb config.backoff.healthy (now.nanos - since.nanos)
+
+abbrev pub settled : (now since : Instant) → Policy → Policy
+settled now since it =
+    record it {
+      retry = cond (is_healthy it.config now since) (fresh it.config.backoff now) it.retry;
+      last = cond (is_healthy it.config now since) None it.last;
+    }
+
+-- A walk failed.
+abbrev pub Walked : Instant → Why → Bool → (old new : Policy) → Type 0
+Walked now why is_hopeless old new =
+    ((new ≡ finished (record old { walk = None; }) (Failed why))
+     × ((is_hopeless ≡ true) ⊎ (old.config.is_once ≡ true) ⊎ (is_fast old.config old.is_established ≡ true)))
+    ⊎ ((old.config.is_once ≡ false) × (is_fast old.config old.is_established ≡ false)
+       × Sits now old.config.backoff.window false
+         (record old { walk = None; moved = None; last = Some why; news = old.news ++ [ Retrying why ]; }) new)
+
+-- The dial of one address failed. The next one is due, or the walk failed.
+abbrev pub Missed : Instant → ℕ → Why → Verdict → (old new : Policy) → Type 0
+Missed now index why verdict old new =
+    ((index + 1 < count old.moved old.given) × (verdict ≢ Settled)
+     × (new ≡ record old { failure = Some why; walk = walk; phase = Next (index + 1); }))
+    ⊎ ((last : Why) × (is_hopeless : Bool) × ((last ≡ why) ⊎ ((verdict ≡ Unusable) × (old.walk ≡ Some last))) × (is_hopeless ≡ true → verdict ≡ Unusable)
+       × Walked now last is_hopeless (record old { failure = Some why; walk = walk; }) new)
+  where
+    walk : Option Why
+    walk = cond (is_retry verdict) (Some why) old.walk
+      where
+        is_retry : Verdict → Bool
+        is_retry Retry = true
+        is_retry _ = false
+
+-- The policy may be in this phase, with what else it has.
+abbrev pub Fits : Policy → Phase → Type 0
+Fits it phase =
+    Indexed (count it.moved it.given) phase × (is_over phase ≡ true → it.old ≡ None) × (sessions phase it.old it.news ≤ 2)
+    × Numbered it.next_id phase it.old × Persists it.config it.is_established phase × Once it.config it.is_wanted phase it.old

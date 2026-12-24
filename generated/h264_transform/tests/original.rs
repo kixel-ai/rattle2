@@ -1,8 +1,8 @@
-//! Compares both translations of each function, on vectors and scalar, with the Rust that they were ported from.
+//! Compares every translation of each function, on vectors, on four blocks at once and scalar, with the Rust that they were ported from.
 
 use h264_transform::{
-    Coefficients, Levels, Qp, forward4x4, quant4x4, satd4x4, scalar_forward4x4, scalar_quant4x4,
-    scalar_satd4x4,
+    Coefficients, Levels, Qp, forward4x4, forward16x4, quant4x4, quant16x4, satd4x4, satd16x4,
+    satd16x16, scalar_forward4x4, scalar_quant4x4, scalar_satd4x4,
 };
 
 #[rustfmt::skip]
@@ -87,25 +87,82 @@ fn blocks_match_kodecs() {
     }
 }
 
+#[test]
+fn strips_and_macroblocks_match_kodecs() {
+    let mut random = Random(2);
+    for round in 0..if cfg!(miri) { 6 } else { 20_000 } {
+        let strides = [
+            16 + random.below(20) as usize,
+            16 + random.below(20) as usize,
+        ];
+        let [src, pred] = strides.map(|it| random.samples(15 * it + 16));
+        let at = |row: usize, across: usize| {
+            let [src_from, pred_from] = strides.map(|it| 4 * row * it + 4 * across);
+            (&src[src_from..], &pred[pred_from..])
+        };
+        let mut total = 0;
+        for row in 0..4 {
+            // They end right after the strip, so that a sanitizer sees a read past the end.
+            let [src, pred]: [Box<[u8]>; 2] = [(&src, strides[0]), (&pred, strides[1])]
+                .map(|(it, stride)| it[4 * row * stride..][..3 * stride + 16].into());
+            let want: [u32; 4] = std::array::from_fn(|it| {
+                let (src, pred) = at(row, it);
+                kodecs::satd4x4(src, strides[0], pred, strides[1])
+            });
+            total += want.iter().sum::<u32>();
+            let costs = satd16x4(&src, strides[0], &pred, strides[1]);
+            assert_eq!(costs, Some(want));
+
+            let strip = forward16x4(&src, strides[0], &pred, strides[1]).expect("a strip");
+            let qp = (round % 52) as u8;
+            let skip_dc = random.below(2) == 1;
+            let levels = quant16x4(strip, Qp::try_from(qp).expect("a QP"), skip_dc);
+            for (it, (coefficients, levels)) in strip.iter().zip(&levels).enumerate() {
+                let (src, pred) = at(row, it);
+                let want = kodecs::forward4x4(&residual(src, strides[0], pred, strides[1]));
+                assert_eq!(widened(coefficients.raster()), want);
+                let mut scan = [0; 16];
+                let nonzero =
+                    kodecs::quant4x4(&want, i32::from(qp), usize::from(skip_dc), &mut scan);
+                assert_eq!(widened(levels.scan()), scan, "QP {qp} of {want:?}");
+                assert_eq!(levels.nonzero(), nonzero);
+            }
+        }
+        let cost = satd16x16(&src, strides[0], &pred, strides[1]);
+        assert_eq!(cost, Some(total));
+    }
+}
+
 /// The blocks with the largest coefficient at each place, which are where 16 bits have the least left.
 #[test]
 fn the_largest_coefficients_match_kodecs() {
     const CORE: [[i32; 4]; 4] = [[1, 1, 1, 1], [2, 1, -1, -2], [1, -1, -1, 1], [1, -2, 2, -1]];
-    for place in 0..16 {
-        for flip in [false, true] {
-            let above = |it: usize| (CORE[place / 4][it / 4] * CORE[place % 4][it % 4] > 0) != flip;
-            let src: [u8; 16] = std::array::from_fn(|it| if above(it) { 255 } else { 0 });
-            let pred = src.map(|it| 255 - it);
-            assert_eq!(
-                satd4x4(&src, 4, &pred, 4),
-                Some(kodecs::satd4x4(&src, 4, &pred, 4))
-            );
-            let ours = forward4x4(&src, 4, &pred, 4).expect("a block");
-            let want = kodecs::forward4x4(&residual(&src, 4, &pred, 4));
-            assert_eq!(widened(ours.raster()), want);
-            for qp in 0..52 {
-                compare_levels(&ours, qp, false);
-            }
+    // Each quantizer of each block.
+    let all = (0..16 * 2 * 52).map(|it| (it / 104, it / 52 % 2 == 1, (it % 52) as u8));
+    let list = include_str!("miri/the_largest_coefficients_match_kodecs.txt");
+    for (place, flip, qp) in chosen::made(list, all, |it| it.2.into()) {
+        let above = |it: usize| (CORE[place / 4][it / 4] * CORE[place % 4][it % 4] > 0) != flip;
+        let src: [u8; 16] = std::array::from_fn(|it| if above(it) { 255 } else { 0 });
+        let pred = src.map(|it| 255 - it);
+        assert_eq!(
+            satd4x4(&src, 4, &pred, 4),
+            Some(kodecs::satd4x4(&src, 4, &pred, 4))
+        );
+        let ours = forward4x4(&src, 4, &pred, 4).expect("a block");
+        let want = kodecs::forward4x4(&residual(&src, 4, &pred, 4));
+        assert_eq!(widened(ours.raster()), want);
+        compare_levels(&ours, qp, false);
+
+        // The same block at all 16 places of a macroblock, where the sum has the least left too.
+        let all = |block: &[u8; 16]| -> [u8; 256] {
+            std::array::from_fn(|it| block[it / 16 % 4 * 4 + it % 4])
+        };
+        let (wide_src, wide_pred) = (all(&src), all(&pred));
+        let cost = kodecs::satd4x4(&src, 4, &pred, 4);
+        assert_eq!(satd16x4(&wide_src, 16, &wide_pred, 16), Some([cost; 4]));
+        assert_eq!(satd16x16(&wide_src, 16, &wide_pred, 16), Some(16 * cost));
+        for it in &forward16x4(&wide_src, 16, &wide_pred, 16).expect("a strip") {
+            assert_eq!(it.raster(), ours.raster());
         }
     }
 }

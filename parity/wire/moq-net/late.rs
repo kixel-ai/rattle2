@@ -8,6 +8,7 @@ use std::time::Duration;
 use super::super::subscription::{Range, Start, Subscription};
 use super::super::{Timescale, Timestamp, broadcast, cache, frame::Frame, group};
 use super::{Info, Item, Ordered, Producer};
+use crate::{Error, StreamError};
 
 /// One tick is a second, and so is the track's unit of time. moq-net also looks at the host's clock, which goes on by itself,
 /// so a budget is half a tick less.
@@ -125,7 +126,8 @@ fn next(it: &mut Reader, tell: &mut impl FnMut(u64, u64)) -> bool {
                 continue;
             }
             Poll::Ready(Ok(None)) => tell(3, start),
-            Poll::Ready(Err(_)) => tell(4, start),
+            Poll::Ready(Err(Error::Stream(StreamError::Old))) => tell(4, start),
+            Poll::Ready(Err(_)) => tell(11, start),
             Poll::Pending => {
                 it.waits = true;
                 tell(6, 0);

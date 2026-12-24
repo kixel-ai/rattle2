@@ -62,6 +62,7 @@ impl Engine {
     pub fn set_age(&mut self, track: Id, age: Moment) {
         let Some(it) = self.tracks.get_mut(track) else { return };
         it.age = age;
+        it.look_back(&mut self.woken);
         self.regrace(track);
         // Whoever waits may have less time left.
         self.wake_between(track, 0, u64::MAX);

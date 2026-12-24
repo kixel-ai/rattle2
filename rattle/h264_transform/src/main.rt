@@ -8,7 +8,10 @@ mod blocks;
 mod calls;
 mod cases;
 mod scalar;
+mod strips;
 mod vectors;
+
+ghost { from std.List use map, zip_with };
 
 /// How coarse the levels are, up to 51.
 #[derive(Clone, Copy)]
@@ -83,6 +86,57 @@ pub fn quant4x4(coefficients: &Coefficients, qp: Qp, skip_dc: bool) -> Levels
     ensures nonzero { result.nonzero ≡ specs.nonzero result.scan }
 {
     vectors::quant(coefficients, qp, skip_dc)
+}
+
+/// `satd4x4` of four blocks side by side, from the left. Each slice starts at the first row of its first block, and is
+/// `None` if a slice ends before its last block.
+pub fn satd16x4(src: &[u8], src_stride: usize, pred: &[u8], pred_stride: usize) -> Option<[u32; 4]>
+    ensures {
+        specs.Of_strips (λ it src pred. it ≡ zip_with specs.satd src pred) src.now src_stride pred.now pred_stride result
+    }
+{
+    let rows = blocks::rows(src, src_stride, pred, pred_stride)?;
+    Some(strips::satd(rows))
+}
+
+/// The sum of `satd4x4` of the 16 blocks of a macroblock. Each slice starts at its first row, and it is `None` if one ends
+/// before the last.
+pub fn satd16x16(src: &[u8], src_stride: usize, pred: &[u8], pred_stride: usize) -> Option<u32>
+    ensures {
+        elim result [
+            Some it ↦ (specs.has_macroblock src.now src_stride ≡ true) × (specs.has_macroblock pred.now pred_stride ≡ true)
+                × (it ≡ specs.total (zip_with specs.satd (specs.macroblock src.now src_stride) (specs.macroblock pred.now pred_stride)))
+            | None ↦ specs.has_macroblock src.now src_stride && specs.has_macroblock pred.now pred_stride ≡ false
+        ]
+    }
+{
+    let a = strips::halves(blocks::rows(src, src_stride, pred, pred_stride)?);
+    let (src_b, pred_b) = (src.get(4 * src_stride..)?, pred.get(4 * pred_stride..)?);
+    let b = strips::halves(blocks::rows(src_b, src_stride, pred_b, pred_stride)?);
+    let (src_c, pred_c) = (src.get(8 * src_stride..)?, pred.get(8 * pred_stride..)?);
+    let c = strips::halves(blocks::rows(src_c, src_stride, pred_c, pred_stride)?);
+    let (src_d, pred_d) = (src.get(12 * src_stride..)?, pred.get(12 * pred_stride..)?);
+    let d = strips::halves(blocks::rows(src_d, src_stride, pred_d, pred_stride)?);
+    Some(strips::sum((a, b, c, d)).cast_unsigned())
+}
+
+/// `forward4x4` of four blocks, which are as in `satd16x4`.
+pub fn forward16x4(src: &[u8], src_stride: usize, pred: &[u8], pred_stride: usize) -> Option<[Coefficients; 4]>
+    ensures {
+        specs.Of_strips (λ it src pred. map (λ it. it.raster) it ≡ zip_with specs.forward src pred)
+            src.now src_stride pred.now pred_stride result
+    }
+{
+    let rows = blocks::rows(src, src_stride, pred, pred_stride)?;
+    Some(strips::forward(rows))
+}
+
+/// `quant4x4` of each of four blocks.
+pub fn quant16x4(coefficients: [Coefficients; 4], qp: Qp, skip_dc: bool) -> [Levels; 4]
+    ensures scan { map (λ it. it.scan) result ≡ map (λ it. specs.scan it.raster qp.value skip_dc) coefficients }
+    ensures nonzero { map (λ it. it.nonzero) result ≡ map (λ it. specs.nonzero it.scan) result }
+{
+    strips::quant(coefficients, qp, skip_dc)
 }
 
 /// `satd4x4`, one sample at a time.

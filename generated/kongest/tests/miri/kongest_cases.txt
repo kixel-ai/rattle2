@@ -1,0 +1,17 @@
+# `just miri-cases kongest kongest_cases` chose these cases for Miri: the index of each, a hash of its input, and where its lines start.
+command just miri-cases kongest kongest_cases
+recorded bea7dad38ae6d268
+cases 180
+0 64ebd527a2090327 0 0
+31 b9bddbff6f1efe5c 3247 632
+43 384f75683c622cd2 4431 876
+63 a36829b695ce07a7 6831 1276
+85 55046e6e092606c6 9185 1720
+112 8294ae7d2b5345c0 12104 2276
+121 112b8a1902daf0e3 12957 2462
+124 b84856a3a8f38e45 13188 2524
+126 d00e946bc5d21eaf 13402 2565
+139 39ea990149254a46 14683 2828
+156 fe8c688e63cefb9d 16612 3175
+158 6a5501a781905502 16746 3216
+179 f424121a1bcf1f7c 18723 3642

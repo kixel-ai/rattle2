@@ -19,7 +19,7 @@ fn differences(src: [u8; 4], pred: [u8; 4]) -> [i32; 4]
 
 /// The rows of the differences.
 #[inline(always)]
-fn residual(rows: Rows) -> Matrix
+fn residual(rows: Rows<4>) -> Matrix
     ensures is { specs.joined result ≡ specs.differences (specs.joined rows.src) (specs.joined rows.pred) }
     ensures bounds { specs.Within 255 (specs.joined result) }
 {
@@ -71,7 +71,7 @@ fn sum(x: [i32; 4]) -> u32
     x[0].unsigned_abs() + x[1].unsigned_abs() + x[2].unsigned_abs() + x[3].unsigned_abs()
 }
 
-pub fn satd(rows: Rows) -> u32
+pub fn satd(rows: Rows<4>) -> u32
     ensures { result ≡ specs.satd (specs.joined rows.src) (specs.joined rows.pred) }
 {
     let m = hadamard_rows(transposed(hadamard_rows(residual(rows))));
@@ -106,7 +106,7 @@ fn narrowed(w: [i32; 4]) -> [i16; 4]
     [w[0] as i16, w[1] as i16, w[2] as i16, w[3] as i16]
 }
 
-pub fn forward(rows: Rows) -> Coefficients
+pub fn forward(rows: Rows<4>) -> Coefficients
     ensures { result.raster ≡ specs.forward (specs.joined rows.src) (specs.joined rows.pred) }
 {
     let w = transposed(core_rows(transposed(core_rows(residual(rows)))));

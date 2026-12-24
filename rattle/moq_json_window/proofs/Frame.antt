@@ -1,0 +1,393 @@
+-- Reading a frame gives what its block says.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Frame ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_json_window.crate.needs use
+    frame-count-first-rest-requires-goal,
+    frame-count-records-preserved-goal,
+    frame-count-records-smaller-goal,
+    frame-count-returns-goal,
+    frame-field-first-it-requires-goal,
+    frame-field-members-preserved-goal,
+    frame-field-members-smaller-goal,
+    frame-field-returns-goal,
+    frame-field-returns-then-is_same-goal,
+    frame-fields-first-offset-requires-goal,
+    frame-fields-first-records-requires-goal,
+    frame-fields-first-start-requires-goal,
+    frame-fields-returns-goal,
+    frame-fields-returns-then-is_empty-2-goal,
+    frame-fields-returns-then-is_empty-3-goal,
+    frame-fields-returns-then-not-is_empty-goal,
+    frame-header-fields-it-requires-goal,
+    frame-header-returns-clause-sound-goal,
+    frame-header-returns-else-fields-clause-complete-goal,
+    frame-header-returns-else-number-clause-complete-goal,
+    frame-header-returns-else-offset-clause-complete-goal,
+    frame-header-returns-else-records-clause-complete-goal,
+    frame-header-returns-in-None-clause-complete-goal,
+    frame-header-returns-then-tag-ne7-clause-complete-goal,
+    frame-op-first-op-requires-goal,
+    frame-op-number-requires-goal,
+    frame-op-returns-clause-takes_pop-goal,
+    frame-op-returns-clause-takes_push-goal,
+    frame-op-returns-in-Some-clause-pop-goal,
+    frame-op-returns-in-Some-clause-takes_pop-goal,
+    frame-op-returns-in-Some-clause-takes_push-goal,
+    frame-op-returns-then-is_empty-clause-takes_pop-goal,
+    frame-op-returns-then-is_empty-clause-takes_push-goal,
+    frame-op-returns-then-is_same-clause-push-goal,
+    frame-op-returns-then-is_same-clause-takes_pop-goal,
+    frame-op-returns-then-not-is_empty-clause-takes_pop-goal,
+    frame-op-returns-then-not-is_empty-clause-takes_push-goal,
+    frame-skip-first-rest-requires-goal,
+    frame-skip-records-init-goal, frame-skip-records-preserved-goal
+from Rattle.moq_json_doc.specs.Lemmas.Contents use contents_first, document_value, next_of
+from Rattle.moq_json_doc.specs.Lemmas.Headers use first_length, same_number
+from Rattle.moq_json_doc.specs.Lemmas.Order use same_text
+from Rattle.moq_json_doc.specs.Lemmas.Same use is_equal
+from Rattle.moq_json_doc.specs.Document use one
+from Rattle.moq_json_doc.specs.Reading use Holds, IsDocument, IsFirst
+from Rattle.moq_json_doc.specs.Values use Contents
+from Rattle.moq_json_doc.types use member-Member as Member
+from Rattle.moq_json_window.specs.Frames use Fields, IsFrame, Says, Starts, pop, push
+from Rattle.moq_json_window.specs.Parsed use HasFields, IsNumber
+from RattleGenerated.Prelude use Ok
+from Rattle.moq_json_window.types use Drops, frame-Fields as Found_fields, frame-Header as Header
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.moq_json_window.specs.Lemmas.Parsing use
+    Named, is_pop, is_push, is_there, named_of, not_named, not_there, only_here, pop_there, push_there, was_there
+from Rattle.moq_json_window.specs.Lemmas.Blocks use
+    contents_of, count_next, inside_of, is_nil, no_entries, not_nil, place_missed, place_there, placed_first, seek_found, seek_missed,
+    seek_next, skip_first, skip_next, some_entry
+from native.List use length
+from std.List use List, []
+from std.Logic use inl, inr
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Finding a member
+
+pub frame-field-first-it-requires {𝓁} : frame-field-first-it-requires-goal {𝓁}
+frame-field-first-it-requires known =
+    contents_first 8 _ known.members.invariant.0 (not_nil _ _ known.is_empty.ensures.value known.members-test.is)
+
+pub frame-field-returns-then-is_same {𝓁} : frame-field-returns-then-is_same-goal {𝓁}
+frame-field-returns-then-is_same known =
+    seek_found _ _ _ _ known.members.invariant (not_nil _ _ known.is_empty.ensures.value known.members-test.is)
+      known.first-it.ensures.value (sym known.is_same.ensures.value ∙ known.if-is_same.is)
+
+pub frame-field-members-preserved {𝓁} : frame-field-members-preserved-goal {𝓁}
+frame-field-members-preserved known =
+    seek_next _ _ _ _ known.members.invariant (not_nil _ _ known.is_empty.ensures.value known.members-test.is)
+      known.first-it.ensures.value (sym known.is_same.ensures.value ∙ known.if-is_same.is)
+
+pub frame-field-members-smaller {𝓁} : frame-field-members-smaller-goal {𝓁}
+frame-field-members-smaller known = omega (first_length _ _ known.first-it.ensures.value)
+
+pub frame-field-returns {𝓁} : frame-field-returns-goal {𝓁}
+frame-field-returns known =
+    seek_missed _ _ _ known.members.invariant.1 (is_nil _ _ known.is_empty.ensures.value known.members-test.is)
+
+-- ---- Counting
+
+pub frame-count-first-rest-requires {𝓁} : frame-count-first-rest-requires-goal {𝓁}
+frame-count-first-rest-requires known =
+    contents_first 7 _ known.records.invariant.valid (not_nil _ _ known.is_empty.ensures.value known.records-test.is)
+
+pub frame-count-records-preserved {𝓁} : frame-count-records-preserved-goal {𝓁}
+frame-count-records-preserved known =
+    rw known.count.is (count_next _ _ _ _ known.records.invariant (not_nil _ _ known.is_empty.ensures.value known.records-test.is)
+      known.first-rest.ensures.value)
+
+pub frame-count-records-smaller {𝓁} : frame-count-records-smaller-goal {𝓁}
+frame-count-records-smaller known = omega (first_length _ _ known.first-rest.ensures.value)
+
+pub frame-count-returns {𝓁} : frame-count-returns-goal {𝓁}
+frame-count-returns known m is =
+    let (left, is_left, counted) = known.records.invariant.counted m is in
+    let none = no_entries left _ is_left (is_nil _ _ known.is_empty.ensures.value known.records-test.is) in
+    omega (counted, ap length none)
+
+pub frame-skip-first-rest-requires {𝓁} : frame-skip-first-rest-requires-goal {𝓁}
+frame-skip-first-rest-requires known =
+    let (valid, so_far) = known.records.invariant in
+    let (m, is) = known.requires.valid in
+    let (at, enough) = so_far.skipped m is in
+    contents_first 7 _ valid (some_entry at.left _ at.is (omega (enough, known.records-test.is)))
+
+pub frame-skip-records-init {𝓁} : frame-skip-records-init-goal {𝓁}
+frame-skip-records-init known = (known.requires.valid, skip_first _ _ known.requires.enough)
+
+pub frame-skip-records-preserved {𝓁} : frame-skip-records-preserved-goal {𝓁}
+frame-skip-records-preserved known =
+    let (valid, so_far) = known.records.invariant in
+    let (m, is) = known.requires.valid in
+    let (at, enough) = so_far.skipped m is in
+    let some_left = some_entry at.left _ at.is (omega (enough, known.records-test.is)) in
+    let found = known.first-rest.ensures.value in
+    ((next_of 7 _ _ valid some_left found).rest,
+      rw known.left.is (skip_next _ _ _ _ _ so_far known.records-test.is some_left found))
+
+-- ---- The fields of a header
+
+pub frame-fields-first-offset-requires {𝓁} : frame-fields-first-offset-requires-goal {𝓁}
+frame-fields-first-offset-requires known =
+    contents_first 7 _ (contents_of 7 _ known.requires known.if-tag-ne7.is omega)
+      (not_nil _ _ known.is_empty.ensures.value known.if-is_empty.is)
+
+pub frame-fields-returns-then-is_empty-2 {𝓁} : frame-fields-returns-then-is_empty-2-goal {𝓁}
+frame-fields-returns-then-is_empty-2 known =
+    (omega (known.if-tag-ne7.is), λ _ m is _.
+      let (a, is_a, _, next, _) = placed_first m _ _ is (not_nil _ _ known.is_empty.ensures.value known.if-is_empty.is)
+        known.first-offset.ensures.value in
+      next 1 ∙ place_missed 1 a _ is_a (is_nil _ _ known.is_empty-2.ensures.value known.if-is_empty-2.is))
+
+pub frame-fields-first-start-requires {𝓁} : frame-fields-first-start-requires-goal {𝓁}
+frame-fields-first-start-requires known =
+    let all = contents_of 7 _ known.requires known.if-tag-ne7.is omega in
+    contents_first 7 _
+      (next_of 7 _ _ all (not_nil _ _ known.is_empty.ensures.value known.if-is_empty.is) known.first-offset.ensures.value).rest
+      (not_nil _ _ known.is_empty-2.ensures.value known.if-is_empty-2.is)
+
+pub frame-fields-returns-then-is_empty-3 {𝓁} : frame-fields-returns-then-is_empty-3-goal {𝓁}
+frame-fields-returns-then-is_empty-3 known =
+    (omega (known.if-tag-ne7.is), λ _ m is _.
+      let (a, is_a, _, next, _) = placed_first m _ _ is (not_nil _ _ known.is_empty.ensures.value known.if-is_empty.is)
+        known.first-offset.ensures.value in
+      let (b, is_b, _, next', _) = placed_first a _ _ is_a (not_nil _ _ known.is_empty-2.ensures.value known.if-is_empty-2.is)
+        known.first-start.ensures.value in
+      next 1 ∙ next' 0 ∙ place_missed 0 b _ is_b (is_nil _ _ known.is_empty-3.ensures.value known.if-is_empty-3.is))
+
+pub frame-fields-first-records-requires {𝓁} : frame-fields-first-records-requires-goal {𝓁}
+frame-fields-first-records-requires known =
+    let all = contents_of 7 _ known.requires known.if-tag-ne7.is omega in
+    let one = next_of 7 _ _ all (not_nil _ _ known.is_empty.ensures.value known.if-is_empty.is) known.first-offset.ensures.value in
+    let two = next_of 7 _ _ one.rest (not_nil _ _ known.is_empty-2.ensures.value known.if-is_empty-2.is)
+      known.first-start.ensures.value in
+    contents_first 7 _ two.rest (not_nil _ _ known.is_empty-3.ensures.value known.if-is_empty-3.is)
+
+pub frame-fields-returns-then-not-is_empty {𝓁} : frame-fields-returns-then-not-is_empty-goal {𝓁}
+frame-fields-returns-then-not-is_empty known =
+    (omega (known.if-tag-ne7.is), λ _ m is three.
+      let (a, is_a, _, next, _) = placed_first m _ _ is (not_nil _ _ known.is_empty.ensures.value known.if-is_empty.is)
+        known.first-offset.ensures.value in
+      let (b, is_b, _, next', _) = placed_first a _ _ is_a (not_nil _ _ known.is_empty-2.ensures.value known.if-is_empty-2.is)
+        known.first-start.ensures.value in
+      let (c, is_c, _, next'', _) = placed_first b _ _ is_b (not_nil _ _ known.is_empty-3.ensures.value known.if-is_empty-3.is)
+        known.first-records.ensures.value in
+      absurd (place_there c _ is_c (not_nil _ _ known.is_empty-4.ensures.value known.if-not-is_empty.is)
+        (sym (next 2 ∙ next' 1 ∙ next'' 0) ∙ three)))
+
+pub frame-fields-returns {𝓁} : frame-fields-returns-goal {𝓁}
+frame-fields-returns known =
+    let one_left = not_nil _ _ known.is_empty.ensures.value known.if-is_empty.is in
+    let two_left = not_nil _ _ known.is_empty-2.ensures.value known.if-is_empty-2.is in
+    let three_left = not_nil _ _ known.is_empty-3.ensures.value known.if-is_empty-3.is in
+    let one_is = known.first-offset.ensures.value in
+    let two_is = known.first-start.ensures.value in
+    let three_is = known.first-records.ensures.value in
+    let (m, is) = contents_of 7 _ known.requires known.if-tag-ne7.is omega in
+    let (a, is_a, first, next, _) = placed_first m _ _ is one_left one_is in
+    let (b, is_b, first', next', _) = placed_first a _ _ is_a two_left two_is in
+    let (c, is_c, first'', next'', _) = placed_first b _ _ is_b three_left three_is in
+    let one = next_of 7 _ _ (m, is) one_left one_is in
+    let two = next_of 7 _ _ (a, is_a) two_left two_is in
+    let three = next_of 7 _ _ (b, is_b) three_left three_is in
+    inr (m, known.if-tag-ne7.is, is,
+      next 2 ∙ next' 1 ∙ next'' 0
+        ∙ place_missed 0 c _ is_c (is_nil _ _ known.is_empty-4.ensures.value known.if-not-is_empty.is),
+      (first, one.holds), (next 0 ∙ first', two.holds), (next 1 ∙ next' 0 ∙ first'', three.holds))
+
+-- ---- The first frame of a group
+
+pub frame-header-fields-it-requires {𝓁} : frame-header-fields-it-requires-goal {𝓁}
+frame-header-fields-it-requires known =
+    let (document, found) = known.«open».ensures.sound _ known.in-Ok.is in
+    (document_value _ _ document found).2
+
+pub frame-header-returns-else-fields-clause-complete {𝓁} : frame-header-returns-else-fields-clause-complete-goal {𝓁}
+frame-header-returns-else-fields-clause-complete known offset start records is =
+    let (document, found) = known.«open».ensures.sound _ known.in-Ok.is in
+    absurd (not_named _ _ document found (subst (HasFields known.in-Ok.field-0) known.in-None.is known.fields-it.ensures.value)
+      offset start records is)
+
+-- What the block says of the fields that were found.
+said : (block : List ℕ) (it : Member) (fields : Option Found_fields) (found : Found_fields)
+    → IsDocument block × IsFirst block it → HasFields it fields → fields ≡ some found → Named block found
+said block it fields found (document, first) has is = named_of block it found document first (subst (HasFields it) is has)
+
+pub frame-header-returns-else-offset-clause-complete {𝓁} : frame-header-returns-else-offset-clause-complete-goal {𝓁}
+frame-header-returns-else-offset-clause-complete known offset start records is =
+    let named = said _ _ _ _ (known.«open».ensures.sound _ known.in-Ok.is) known.fields-it.ensures.value known.in-Some.is in
+    let (it, there, _, _, _) = was_there _ _ _ _ named.offset_found (named.complete offset start records is).offset_is in
+    absurd (grind only (there, known.in-None-offset.is))
+
+pub frame-header-returns-else-number-clause-complete {𝓁} : frame-header-returns-else-number-clause-complete-goal {𝓁}
+frame-header-returns-else-number-clause-complete known offset start records is =
+    let named = said _ _ _ _ (known.«open».ensures.sound _ known.in-Ok.is) known.fields-it.ensures.value known.in-Some.is in
+    let (it, there, tag, _, _) = was_there _ _ _ _ named.offset_found (named.complete offset start records is).offset_is in
+    let same : it ≡ known.in-Some-offset.field-0 = grind only (there, known.in-Some-offset.is) in
+    let number = subst (IsNumber known.in-Some-offset.field-0) known.in-None-number.is known.number-offset.ensures.value in
+    absurd (number (sym (ap (λ it. it.tag) same) ∙ tag))
+
+pub frame-header-returns-in-None-clause-complete {𝓁} : frame-header-returns-in-None-clause-complete-goal {𝓁}
+frame-header-returns-in-None-clause-complete known offset start records is =
+    let named = said _ _ _ _ (known.«open».ensures.sound _ known.in-Ok.is) known.fields-it.ensures.value known.in-Some.is in
+    let (there, _) = is_there _ _ _ named.start_found known.in-Some-start.is in
+    let number = subst (IsNumber known.in-Some-start.field-0) known.in-None-number-2.is known.number.ensures.value in
+    elim (subst (λ field. Starts field offset start) there (named.complete offset start records is).start_is) [
+      | inl (null, _) ↦ absurd (known.if-tag-eq0.is null)
+      | inr (three, _) ↦ absurd (number three)
+      ]
+
+pub frame-header-returns-else-records-clause-complete {𝓁} : frame-header-returns-else-records-clause-complete-goal {𝓁}
+frame-header-returns-else-records-clause-complete known offset start records is =
+    let named = said _ _ _ _ (known.«open».ensures.sound _ known.in-Ok.is) known.fields-it.ensures.value known.in-Some.is in
+    let (it, there, _, _, _) = was_there _ _ _ _ named.records_found (named.complete offset start records is).records_are in
+    absurd (grind only (there, known.in-None-records.is))
+
+pub frame-header-returns-then-tag-ne7-clause-complete {𝓁} : frame-header-returns-then-tag-ne7-clause-complete-goal {𝓁}
+frame-header-returns-then-tag-ne7-clause-complete known offset start records is =
+    let named = said _ _ _ _ (known.«open».ensures.sound _ known.in-Ok.is) known.fields-it.ensures.value known.in-Some.is in
+    let (it, there, tag, _, _) = was_there _ _ _ _ named.records_found (named.complete offset start records is).records_are in
+    let same : it ≡ known.in-Some-records.field-0 = grind only (there, known.in-Some-records.is) in
+    absurd (known.if-tag-ne7.is (sym (ap (λ it. it.tag) same) ∙ tag))
+
+pub frame-header-returns-clause-sound {𝓁} : frame-header-returns-clause-sound-goal {𝓁}
+frame-header-returns-clause-sound known it is =
+    let named = said _ _ _ _ (known.«open».ensures.sound _ known.in-Ok.is) known.fields-it.ensures.value known.in-Some.is in
+    let (offset_there, _) = is_there _ _ _ named.offset_found known.in-Some-offset.is in
+    let (offset_tag, offset_bytes) =
+      subst (IsNumber known.in-Some-offset.field-0) known.in-Some-number.is known.number-offset.ensures.value in
+    let (records_there, holds) = is_there _ _ _ named.records_found known.in-Some-records.is in
+    let array : known.in-Some-records.field-0.tag ≡ 7 = grind only known.if-tag-ne7.is in
+    let start : Starts named.start known.in-Some-number.field-0 known.match-start.start = elim known.match-start.branch [
+      | inl way ↦
+          subst (λ field. Starts field known.in-Some-number.field-0 known.match-start.start)
+            (sym (not_there _ _ named.start_found way.in-None-start.is)) way.start-is
+      | inr way ↦
+          let (there, _) = is_there _ _ _ named.start_found way.in-Some-start.is in
+          subst (λ field. Starts field known.in-Some-number.field-0 known.match-start.start) (sym there)
+            (elim way.if-tag-eq0.branch [
+              | inl null ↦ inl (null.if-tag-eq0.is, way.start-is ∙ null.start-is)
+              | inr number ↦
+                  let (tag, bytes) = subst (IsNumber way.in-Some-start.field-0) number.in-Some-number-2.is number.number.ensures.value in
+                  inr (tag, bytes ∙ ap (little_endian 8) (sym (way.start-is ∙ number.start-is)))
+              ])
+      ] in
+    let says : Says named.offset named.start named.records known.in-Some-number.field-0 known.match-start.start
+        known.in-Some-records.field-0.payload.now = record {
+      offset_is = offset_there ∙ ap₂ (λ tag payload. some (tag, payload)) offset_tag offset_bytes;
+      start_is = start;
+      records_are = records_there ∙ ap (λ tag. some (tag, known.in-Some-records.field-0.payload.now)) array;
+      small = (known.ranges-offset-2.offset, known.ranges-match-start.start);
+    } in
+    subst (λ (it : Header). Fields known.args.block.now it.offset it.start it.records.now × Contents 7 it.records.now) (grind only is)
+      (named.sound _ _ _ says, contents_of 7 _ holds array omega)
+
+-- ---- Any later frame
+
+pub frame-op-returns-then-is_empty-clause-takes_push {𝓁} : frame-op-returns-then-is_empty-clause-takes_push-goal {𝓁}
+frame-op-returns-then-is_empty-clause-takes_push known entry is =
+    let (document, found) = known.«open».ensures.sound _ known.in-Ok.is in
+    let (object, some_left, _) = push_there _ _ entry document found is in
+    elim known.after-if-tag-ne8-2.branch [
+    | inl way ↦ absurd (way.if-tag-ne8.is object)
+    | inr way ↦ absurd (some_left (ap length (is_nil _ _ way.is_empty.ensures.value way.if-is_empty.is)))
+    ]
+
+pub frame-op-returns-then-is_empty-clause-takes_pop {𝓁} : frame-op-returns-then-is_empty-clause-takes_pop-goal {𝓁}
+frame-op-returns-then-is_empty-clause-takes_pop known count is =
+    let (document, found) = known.«open».ensures.sound _ known.in-Ok.is in
+    let (object, some_left, _) = pop_there _ _ count document found is in
+    elim known.after-if-tag-ne8-2.branch [
+    | inl way ↦ absurd (way.if-tag-ne8.is object)
+    | inr way ↦ absurd (some_left (ap length (is_nil _ _ way.is_empty.ensures.value way.if-is_empty.is)))
+    ]
+
+pub frame-op-first-op-requires {𝓁} : frame-op-first-op-requires-goal {𝓁}
+frame-op-first-op-requires known =
+    let (document, found) = known.«open».ensures.sound _ known.in-Ok.is in
+    contents_first 8 _ (contents_of 8 _ (document_value _ _ document found).2 known.if-tag-ne8.is omega)
+      (not_nil _ _ known.is_empty.ensures.value known.if-is_empty.is)
+
+pub frame-op-returns-then-not-is_empty-clause-takes_push {𝓁} : frame-op-returns-then-not-is_empty-clause-takes_push-goal {𝓁}
+frame-op-returns-then-not-is_empty-clause-takes_push known entry is =
+    let (document, found) = known.«open».ensures.sound _ known.in-Ok.is in
+    let (_, last, _) = (push_there _ _ entry document found is).2 _ known.first-op.ensures.value in
+    absurd (not_nil _ _ known.is_empty-2.ensures.value known.if-not-is_empty.is (ap length last))
+
+pub frame-op-returns-then-not-is_empty-clause-takes_pop {𝓁} : frame-op-returns-then-not-is_empty-clause-takes_pop-goal {𝓁}
+frame-op-returns-then-not-is_empty-clause-takes_pop known count is =
+    let (document, found) = known.«open».ensures.sound _ known.in-Ok.is in
+    let (_, last, _, _) = (pop_there _ _ count document found is).2 _ known.first-op.ensures.value in
+    absurd (not_nil _ _ known.is_empty-2.ensures.value known.if-not-is_empty.is (ap length last))
+
+pub frame-op-returns-then-is_same-clause-push {𝓁} : frame-op-returns-then-is_same-clause-push-goal {𝓁}
+frame-op-returns-then-is_same-clause-push known it is =
+    let (document, found) = known.«open».ensures.sound _ known.in-Ok.is in
+    let only = only_here _ _ _ document found known.if-tag-ne8.is
+      (not_nil _ _ known.is_empty.ensures.value known.if-is_empty.is) known.first-op.ensures.value
+      (is_nil _ _ known.is_empty-2.ensures.value known.if-not-is_empty.is) (document_value _ _ document found).2 in
+    let key = same_text _ _ (sym known.is_same.ensures.value ∙ known.if-is_same.is) in
+    subst (λ (it : Member). IsFrame known.args.block.now (push (one [] it.tag it.payload.now)) × Holds 126 it) (grind only is)
+      (is_push _ _ only key, only.holds)
+
+pub frame-op-returns-then-is_same-clause-takes_pop {𝓁} : frame-op-returns-then-is_same-clause-takes_pop-goal {𝓁}
+frame-op-returns-then-is_same-clause-takes_pop known count is =
+    let (document, found) = known.«open».ensures.sound _ known.in-Ok.is in
+    let (key, _, _, _) = (pop_there _ _ count document found is).2 _ known.first-op.ensures.value in
+    let other = same_text _ _ (sym known.is_same.ensures.value ∙ known.if-is_same.is) in
+    absurd (grind only (sym key ∙ other))
+
+pub frame-op-number-requires {𝓁} : frame-op-number-requires-goal {𝓁}
+frame-op-number-requires known =
+    let (document, found) = known.«open».ensures.sound _ known.in-Ok.is in
+    let holds = (document_value _ _ document found).2 in
+    (next_of 8 _ _ (contents_of 8 _ holds known.if-tag-ne8.is omega)
+      (not_nil _ _ known.is_empty.ensures.value known.if-is_empty.is) known.first-op.ensures.value).holds
+
+pub frame-op-returns-in-Some-clause-pop {𝓁} : frame-op-returns-in-Some-clause-pop-goal {𝓁}
+frame-op-returns-in-Some-clause-pop known count is =
+    let (document, found) = known.«open».ensures.sound _ known.in-Ok.is in
+    let only = only_here _ _ _ document found known.if-tag-ne8.is
+      (not_nil _ _ known.is_empty.ensures.value known.if-is_empty.is) known.first-op.ensures.value
+      (is_nil _ _ known.is_empty-2.ensures.value known.if-not-is_empty.is) (document_value _ _ document found).2 in
+    let key = same_text _ _ (sym known.is_same-2.ensures.value ∙ known.if-is_same-2.is) in
+    let (tag, payload) = subst (IsNumber known.first-op.result) known.in-Some.is known.number.ensures.value in
+    subst (λ count. IsFrame known.args.block.now (pop count)) (grind only is)
+      (is_pop _ _ known.in-Some.field-0 only key tag payload known.ranges-count.count)
+
+pub frame-op-returns-in-Some-clause-takes_push {𝓁} : frame-op-returns-in-Some-clause-takes_push-goal {𝓁}
+frame-op-returns-in-Some-clause-takes_push known entry is =
+    let (document, found) = known.«open».ensures.sound _ known.in-Ok.is in
+    let (key, _, _) = (push_there _ _ entry document found is).2 _ known.first-op.ensures.value in
+    let other = same_text _ _ (sym known.is_same-2.ensures.value ∙ known.if-is_same-2.is) in
+    absurd (grind only (sym key ∙ other))
+
+pub frame-op-returns-in-Some-clause-takes_pop {𝓁} : frame-op-returns-in-Some-clause-takes_pop-goal {𝓁}
+frame-op-returns-in-Some-clause-takes_pop known count is =
+    let (document, found) = known.«open».ensures.sound _ known.in-Ok.is in
+    let (_, _, _, payload) = (pop_there _ _ count document found is).2 _ known.first-op.ensures.value in
+    let (_, other) = subst (IsNumber known.first-op.result) known.in-Some.is known.number.ensures.value in
+    let same : known.in-Some.field-0 ≡ count = same_number _ _ known.ranges-count.count is.1 (sym other ∙ payload) in
+    ap (λ count. Ok (Drops count)) same
+
+pub frame-op-returns-clause-takes_push {𝓁} : frame-op-returns-clause-takes_push-goal {𝓁}
+frame-op-returns-clause-takes_push known entry is =
+    let (document, found) = known.«open».ensures.sound _ known.in-Ok.is in
+    let (key, _, _) = (push_there _ _ entry document found is).2 _ known.first-op.ensures.value in
+    absurd (grind only (is_equal _ _ key, known.is_same.ensures.value, known.if-is_same.is))
+
+pub frame-op-returns-clause-takes_pop {𝓁} : frame-op-returns-clause-takes_pop-goal {𝓁}
+frame-op-returns-clause-takes_pop known count is =
+    let (document, found) = known.«open».ensures.sound _ known.in-Ok.is in
+    let (key, _, tag, _) = (pop_there _ _ count document found is).2 _ known.first-op.ensures.value in
+    elim known.if-is_same-2.branch [
+    | inl way ↦ absurd (subst (IsNumber known.first-op.result) way.in-None.is way.number.ensures.value tag)
+    | inr way ↦ absurd (grind only (is_equal _ _ key, known.is_same-2.ensures.value, way.if-is_same-2.is))
+    ]

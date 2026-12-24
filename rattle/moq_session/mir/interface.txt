@@ -1,3 +1,12 @@
+public_fn moq_session::announcing::announce_cases {
+    doc Two ends announce, want, and give each other rights as the script says, over lanes of 40 bytes, while a track goes from one
+    doc to the other. Both may forward, or one of them, there may be few streams, and an end may only decide later what it gives the
+    doc other. In the end all arrived, each end shows just what the other announces of what it wants and what the rights let through, and says that it is synced. The same is so once
+    doc no token is presented any more. The track is whole, unless there was a time when the other wasn't allowed to have it.
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
 public_impl moq_session::cases "Drop" for "Script<'a>"
 public_fn moq_session::cases::pair_cases {
     doc One end publishes a track, and the other subscribes to it, over lanes of 40 bytes. The script says what each end does, and
@@ -8,7 +17,8 @@ public_fn moq_session::cases::pair_cases {
     result "u64"
 }
 public_fn moq_session::cases::peer_cases {
-    doc Gives an endpoint with a track and a subscription whatever bytes a peer may send, on any of its streams.
+    doc Gives an endpoint with a track, a subscription and announcements whatever bytes a peer may send, on any of its streams. The
+    doc first byte says whether it forwards announcements.
     total
     parameter bytes "&[u8]"
     result "u64"
@@ -161,6 +171,8 @@ public_type moq_session::edge::Config {
     field "takes_tokens" "bool" public
     doc The application decides on the peer's tokens. Otherwise none is taken.
     field "probing" "Probing" public
+    field "origin" "Origin" public
+    doc How it takes part in announcements.
     send
     sync
     implements "Clone"
@@ -289,9 +301,9 @@ public_type moq_session::edge::Step {
     variant "Wait" unit
     doc Nothing yet. Its waker comes out of `pop_woken` once it is worth another call.
     variant "Chunk" named
-    doc Some bytes of a frame, which `chunk` gives until the next call. `last` says that the frame ends.
+    doc Some bytes of a frame, which `chunk` gives until the next call, and how many of the frame follow.
     field "len" "u32" private
-    field "last" "bool" private
+    field "left" "u64" private
     variant "Group" tuple
     field "0" "u64" private
     variant "Finished" tuple
@@ -309,6 +321,35 @@ public_type moq_session::edge::Step {
     implements "PartialEq"
     implements "Eq"
 }
+public_type moq_session::edge::Origin {
+    doc How an endpoint takes part in announcements.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "id" "u64" public
+    doc The name of this run of it: a random number that isn't 0.
+    field "forwards" "bool" public
+    doc It carries what one peer announces to others, as a relay does. A peer that does too then has to be told all, and trades
+    doc routes with it.
+    field "cost" "Option<u64>" public
+    doc What it costs to go through the link to the peer, at least 1. Without it, the peer says, or else it is 1.
+    field "claims" "usize" public
+    doc How many announcements the peer may have at once, and the bytes that their paths may take.
+    field "bytes" "usize" public
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_fn "moq_session::edge::impl-Origin::new" {
+    doc One that only announces its own.
+    on "Origin" "moq_session::edge::Origin"
+    total
+    parameter id "u64"
+    result "Origin" "moq_session::edge::Origin"
+}
 public_type moq_session::edge::Limits {
     doc How many streams an endpoint has.
     derive "Clone"
@@ -316,7 +357,7 @@ public_type moq_session::edge::Limits {
     derive "PartialEq"
     derive "Eq"
     field "streams" "u32" public
-    doc All of them, at least 8 and at most 256. Each kind has a quarter: what is asked and groups, of ours and the peer's.
+    doc All of them, at least 12 and at most 256. Each kind has a quarter: what is asked and groups, of ours and the peer's.
     field "groups" "u32" public
     doc The groups of one of the peer's subscriptions, at least 1 and at most 32.
     send
@@ -332,6 +373,9 @@ public_type moq_session::edge::Endpoint {
     doc Until it is dropped.
     field "woken" "Vec<u64>" private
     doc The readers' wakers that came out.
+    field "last" "Option<Broadcast>" private
+    doc The broadcast that `announced` gave last.
+    alias "Broadcast"
     ghost "full"
     send
     sync
@@ -461,7 +505,7 @@ public_fn "moq_session::edge::impl-Endpoint::held" {
     result "usize"
 }
 public_fn "moq_session::edge::impl-Endpoint::is_quiet" {
-    doc Whether every stream ended.
+    doc Whether every stream ended that doesn't stay for the whole session.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&self" "moq_session::edge::Endpoint"
@@ -514,6 +558,80 @@ public_fn "moq_session::edge::impl-Endpoint::unsubscribe" {
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
     parameter stream "Stream" "moq_session::edge::Stream"
+}
+public_fn "moq_session::edge::impl-Endpoint::announce" {
+    doc Announces a broadcast to a peer that wants its path. `epoch` says which run of its publisher this is, and grows with each.
+    doc Another path or identity is another broadcast. False if either isn't one.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter path "&str"
+    parameter identity "&str"
+    parameter epoch "u64"
+    result "bool"
+}
+public_fn "moq_session::edge::impl-Endpoint::unannounce" {
+    doc Announces it no more: it ended.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter path "&str"
+    parameter identity "&str"
+    result "bool"
+}
+public_fn "moq_session::edge::impl-Endpoint::want" {
+    doc Wants whatever the peer announces at a path and below it, which `announced` then gives. False if it isn't a path, or is
+    doc wanted already.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter prefix "&str"
+    result "bool"
+}
+public_fn "moq_session::edge::impl-Endpoint::unwant" {
+    doc No longer wants that. What is announced there and wanted by nothing else is lost.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    parameter prefix "&str"
+    result "bool"
+}
+public_fn "moq_session::edge::impl-Endpoint::announced" {
+    doc The next broadcast that isn't as it was last said to be, or that is new. `path` and `identity` say which. One that
+    doc changes more often than this is called is given once, as it is now.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
+    result "Option<Announced>" "session_asks::shows::Announced"
+}
+public_fn "moq_session::edge::impl-Endpoint::path" {
+    doc The path of the broadcast that `announced` gave last.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&self" "moq_session::edge::Endpoint"
+    result "&str"
+}
+public_fn "moq_session::edge::impl-Endpoint::identity" {
+    doc Its identity.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&self" "moq_session::edge::Endpoint"
+    result "&str"
+}
+public_fn "moq_session::edge::impl-Endpoint::is_synced" {
+    doc Whether `announced` gave all that the peer had at a path and below it when it was asked. Ask once `next` is idle and
+    doc `announced` has nothing more.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&self" "moq_session::edge::Endpoint"
+    parameter prefix "&str"
+    result "bool"
+}
+public_fn "moq_session::edge::impl-Endpoint::leave" {
+    doc Announces nothing more, and asks for nothing more. The peer loses all that it was told, and the tracks go on.
+    on "Endpoint" "moq_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_session::edge::Endpoint"
 }
 public_fn "moq_session::edge::impl-Endpoint::permit" {
     doc The connection itself gives the peer these rights, in place of those that it gave before.
@@ -685,13 +803,14 @@ public_fn "moq_session::edge::impl-Endpoint::begin" {
     result "Option<Group>" "moq_session::edge::Group"
 }
 public_fn "moq_session::edge::impl-Endpoint::write" {
-    doc Writes some of a frame, whose end `last` says that it is. Gives how many bytes went, or `None` if the group is gone.
+    doc Writes some of a frame, of which `left` bytes follow later. Gives how many bytes went, or `None` if the group is gone, or
+    doc if that isn't what the frame's first bytes said.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
     parameter group "Group" "moq_session::edge::Group"
     parameter bytes "&[u8]"
-    parameter last "bool"
+    parameter left "u64"
     result "Option<usize>"
 }
 public_fn "moq_session::edge::impl-Endpoint::finish" {
@@ -848,6 +967,8 @@ public_type moq_session::session::Options {
     field "path" "Option<String>" public
     doc The path and the credential of a client whose transport has no place for them.
     field "token" "Option<Vec<u8>>" public
+    field "link" "Link" public
+    doc What it makes of the announcements of its peer.
     send
     sync
 }
@@ -893,18 +1014,31 @@ public_type moq_session::session::Session {
     field "has_no_estimate" "bool" private
     field "closing" "Option<SessionError>" private
     field "is_closed" "bool" private
+    field "routes" "Routes" private
+    field "routes_out" "Option<Id>" private
+    doc Our Announce Stream, and the peer's.
+    field "routes_in" "Option<Id>" private
+    field "is_routing" "bool" private invariant
+    doc [`Session::route`] may have something to do.
+    field "regions" "Option<u64>" private invariant
+    doc The epoch of the rights that announcements go by. None if what the peer lets us do has changed since.
+    field "stall" "Option<Instant>" private
+    doc When the peer has to have read some of our Announce Stream.
     ghost "bounded"
     ghost "few"
     ghost "agreed"
     ghost "fair"
+    ghost "heeded"
     send
     sync
 }
 public_fn "moq_session::session::impl-Session::new" {
-    doc Starts a session, whose first action opens its Setup Stream. Its wakers are `tag * 2^32` and a slot.
+    doc Starts a session, whose first action opens its Setup Stream. Its wakers are `tag * 2^32` and a slot. It announces what
+    doc `node` has.
     on "Session" "moq_session::session::Session"
     total
     parameter engine "&mut Engine" "track_engine::engine::Engine"
+    parameter node "&Node" "kixel_node::node::Node"
     parameter now "Instant" "kio::clock::Instant"
     parameter tag "u32"
     parameter options "Options" "moq_session::session::Options"
@@ -956,7 +1090,7 @@ public_fn "moq_session::session::impl-Session::advance" {
     clause "ensures"
 }
 public_fn "moq_session::session::impl-Session::is_quiet" {
-    doc Whether every stream ended and the driver heard of it.
+    doc Whether every stream ended and the driver heard of it, but for the two Announce Streams, which stay.
     on "Session" "moq_session::session::Session"
     total
     receiver "&self" "moq_session::session::Session"
@@ -980,8 +1114,8 @@ public_fn "moq_session::session::impl-Session::unpublish" {
     parameter track "Id" "track_ledger::table::Id"
 }
 public_fn "moq_session::session::impl-Session::open" {
-    doc Subscribes to a range of a track, whose groups go to `track` of the engine. `None` if there are too many streams, or if
-    doc the range or the names can't be sent.
+    doc Subscribes to a range of whole groups of a track, which go to `track` of the engine. `None` if there are too many
+    doc streams, or if the range or the names can't be sent.
     on "Session" "moq_session::session::Session"
     total
     receiver "&mut self" "moq_session::session::Session"
@@ -1252,6 +1386,8 @@ public_type track_engine::engine::Engine {
     doc Accounts of sessions that ended.
     field "woken" "Vec<u64>" private
     field "events" "VecDeque<Event>" private
+    field "line" "Line" private
+    doc The writers that wait for room.
     field "now" "u64" private
     field "due" "u64" private
     doc When some waiter's time is up, or earlier.
@@ -1298,4 +1434,134 @@ public_type session_control::access::Rights {
     implements "PartialEq"
     implements "Eq"
     drop "session_control::access::Rights::impl-Drop::drop"
+}
+crate kixel_route
+crate kixel_relay
+crate kixel_node
+public_type kixel_node::node::Node {
+    doc The node every lite-07 session of one origin shares.
+    derive "Clone"
+    derive "Drop"
+    field "router" "Router" private
+    field "now" "Instant" private
+    field "next_key" "Key" private
+    alias "Key"
+    field "next_lifecycle" "u64" private
+    doc The next [`Served::lifecycle`].
+    field "queues" "BTreeMap<Key, Outbox>" private
+    alias "Key"
+    field "flushes" "u64" private
+    doc How many times the router's output went to the queues, so each tells one flush from the next.
+    field "tags" "BTreeMap<u64, BTreeSet<Key>>" private
+    doc Independent watches have distinct keys but share one session for split horizon.
+    alias "Key"
+    field "tag_of" "BTreeMap<Key, u64>" private
+    doc The tag of each session.
+    alias "Key"
+    field "mounts" "BTreeMap<Key, BTreeSet<Key>>" private
+    doc The mounts of each session's own key.
+    alias "Key"
+    alias "Key"
+    field "lanes" "BTreeMap<Broadcast, BTreeMap<SlotKey, Slot>>" private
+    doc How the origin serves each broadcast the reader shows.
+    alias "Broadcast"
+    field "serving" "BTreeMap<Key, BTreeSet<Broadcast>>" private
+    doc The broadcasts each session has a slot for.
+    alias "Key"
+    alias "Broadcast"
+    field "released" "Vec<(u64, Gone)>" private
+    doc Orphans to release.
+    field "reports" "Vec<Report>" private
+    doc What observers are to be told.
+    field "own" "BTreeMap<Broadcast, Filing>" private
+    doc How each of the origin's own claims is filed.
+    alias "Broadcast"
+    field "observers" "BTreeMap<Key, u64>" private
+    doc Who observes what each session's peer causes.
+    alias "Key"
+    field "rerouted" "BTreeMap<NodeName, Option<Key>>" private
+    doc What the router changed since the last flush, each changed route with the session whose input first changed it.
+    alias "Key"
+    field "redrawn" "BTreeSet<Broadcast>" private
+    alias "Broadcast"
+    field "moved" "u64" private
+    doc How many times what the origin serves changed.
+    send
+    sync
+    implements "Clone"
+    drop "kixel_node::node::Node::impl-Drop::drop"
+}
+crate moq_net
+crate session_answer
+crate session_asks
+public_type session_asks::held::Limits {
+    doc How much of what the peer announces is kept. A peer that announces more is cut off.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    field "claims" "usize" public
+    doc Routes and claims together, and also the places that the claims are filed at.
+    field "bytes" "usize" public
+    doc The bytes of the paths of all claims.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "session_asks::held::Limits::impl-Drop::drop"
+}
+public_type session_asks::shows::Announced {
+    doc What became of a broadcast.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Live" named
+    doc It is there, or is so otherwise than before.
+    field "epoch" "u64" private
+    doc The run of its publisher.
+    field "above" "u64" private
+    doc How many segments of its path its publisher didn't name.
+    field "available" "bool" private
+    doc It can be subscribed to now.
+    variant "Ended" unit
+    doc Its publisher ended it.
+    variant "Lost" unit
+    doc Nothing leads to it any more.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "session_asks::shows::Announced::impl-Drop::drop"
+}
+crate session_routes
+public_type session_routes::routes::Link {
+    doc What this end makes of the link to its peer.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    field "forwards" "bool" public
+    doc The node carries claims between its peers. Its SETUP says so, and it exchanges routes with a peer whose SETUP does too.
+    field "cost" "Option<u64>" public
+    doc What the link costs, or else as the peer says.
+    field "limits" "Limits" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "session_routes::routes::Link::impl-Drop::drop"
 }

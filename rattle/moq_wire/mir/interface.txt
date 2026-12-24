@@ -2195,6 +2195,8 @@ public_type moq_coding::lite::Version {
     doc announcement on the same stream, and name a Route ID in place of the hop chain.
     doc Adds the Auth Stream. SUBSCRIBE carries a list of ranges.
     variant "Kixel" unit
+    doc **Not stable:** moq calls it `kixel-00-wip`, and its wire format may still change.
+    doc
     doc The data plane of a Kixel link's MoQ service: lite-07's, its stream types moved into the
     doc range the link gives the service, with SUBSCRIBE_PATH and DATAGRAMS_PATH. The link itself
     doc runs everything else a session needs, so no SETUP, AUTH, GOAWAY, PROBE, or Announce Stream

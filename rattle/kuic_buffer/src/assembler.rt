@@ -1,35 +1,39 @@
 //! Puts a stream's bytes in order, as they come from a peer: in any order, more than once, and with gaps.
 
+use crate::page::{PAGE, Page, ROOM, copy};
 use crate::pieces::Pieces;
-use std::collections::VecDeque;
+use std::collections::BTreeMap;
 
 ghost { from native.List use get_elem? };
-
-/// More pieces than this go into one window instead, so that a peer's gaps can't cost more than its bytes.
-pub const MAX_PIECES: usize = 2048;
 
 const SMALLEST_SLAB: u64 = 4096;
 const LARGEST_SLAB: u64 = 1 << 20;
 
 /// The bytes of a stream that came and weren't read yet. A byte that comes again is ignored.
 ///
-/// They are in pieces, or all in one window. It moves to the window when gaps make too many pieces or keep too many
-/// slabs, and back once all is read.
+/// They are in pieces as long as none is missing. What comes after a gap goes into the page that its offset is in, and
+/// so does all that comes until no page is left. So a frame costs its own bytes and a look-up for each page of them,
+/// whatever a peer left out before, and the bytes in pages never move.
 #[derive(Drop)]
 pub struct Assembler {
     /// How far past what was read a byte can be.
     window: u64,
     read: u64,
+    /// Every byte from `read` up to here is in `pieces`, and all others are here or later.
+    front: u64,
     buffered: u64,
     pieces: Pieces,
-    /// The offsets from `read` on, each with its byte if that came. It takes two bytes for each.
-    cells: VecDeque<Option<u8>>,
-    ghost ordered: { specs.Ordered read pieces },
-    ghost one: { cells ≡ [] ⊎ pieces ≡ [] },
-    ghost exact: { buffered ≡ specs.total pieces + specs.filled cells },
-    ghost inside: { specs.last_end read pieces ≤ read + window × length cells ≤ window },
-    ghost few: { length pieces ≤ types.assembler-MAX_PIECES },
-    ghost fits: { read + length cells < 2 ^ 64 × specs.last_end read pieces < 2 ^ 64 },
+    /// By offset over `PAGE`. A map and not a list, which one byte far ahead would make long.
+    pages: BTreeMap<u64, Box<Page>>,
+    ghost whole: { specs.Tiles read front pieces },
+    ghost sorted: { specs.Rising pages },
+    /// Each page holds a byte that wasn't read,
+    ghost used: { specs.Used pages },
+    ghost inside: { specs.Within front (read + window) pages },
+    /// and all pages together cover at most the window, and the rest of a page at each end.
+    ghost bounded: { length pages * 1024 ≤ window + 2 * 1023 },
+    ghost fits: { front ≤ read + window × front < 2 ^ 64 },
+    ghost exact: { buffered ≡ front - read + specs.in_pages pages },
 }
 
 #[total]
@@ -48,7 +52,7 @@ impl Assembler {
         ensures { (o : ℕ) → specs.stored result o ≡ None }
         ensures read { (result.read ≡ 0) × (result.window ≡ window) }
     {
-        Assembler { window, read: 0, buffered: 0, pieces: slabs(window), cells: VecDeque::new() }
+        Assembler { window, read: 0, front: 0, buffered: 0, pieces: slabs(window), pages: BTreeMap::new() }
     }
 
     /// Lets the peer send as many as `window` bytes more than were read. It can't be fewer than before.
@@ -71,26 +75,73 @@ impl Assembler {
         ensures read { (self.new.read ≡ self.old.read) × (self.new.window ≡ self.old.window) }
     {
         let Some(end) = offset.checked_add(bytes.len() as u64) else { return false };
-        if end <= self.read || bytes.is_empty() {
+        if end <= self.front || bytes.is_empty() {
             return true;
         }
         if end - self.read > self.window {
             return false;
         }
         let (mut offset, mut bytes) = (offset, bytes);
-        if offset < self.read {
-            bytes = bytes.split_at((self.read - offset) as usize).1;
-            offset = self.read;
+        if offset < self.front {
+            // These came before.
+            bytes = bytes.split_at((self.front - offset) as usize).1;
+            offset = self.front;
         }
-        if self.cells.is_empty() {
-            if place(&mut self.pieces, &mut self.buffered, offset, bytes) && self.pieces.len() <= MAX_PIECES {
+        if offset == self.front && self.pages.is_empty() {
+            let count = self.append(bytes);
+            if count == bytes.len() {
                 return true;
             }
-            self.cells = spread(&self.pieces, self.read);
-            self.pieces = slabs(self.window);
+            bytes = bytes.split_at(count).1;
+            offset += count as u64;
         }
-        write(&mut self.cells, &mut self.buffered, offset - self.read, bytes);
+        'pages: while !bytes.is_empty() {
+            let count = bytes.len().min(PAGE - (offset % PAGE as u64) as usize);
+            let (first, rest) = bytes.split_at(count);
+            self.put(offset, first);
+            bytes = rest;
+            offset += count as u64;
+        }
         true
+    }
+
+    /// Puts bytes behind the last piece, and returns how many: all, unless there is no slab left.
+    #[inline]
+    #[total]
+    fn append(&mut self, bytes: &[u8]) -> usize
+        requires none { self.old.pages ≡ [] }
+        requires fits { self.old.front + length bytes.now ≤ self.old.read + self.old.window × self.old.front + length bytes.now < 2 ^ 64 }
+        ensures count { result ≤ length bytes.now }
+        ensures {
+            (o : ℕ) → specs.stored self.new o ≡ specs.or_else (specs.stored self.old o) (specs.byte_at self.old.front (take result bytes.now) o)
+        }
+        ensures read { (self.new.read ≡ self.old.read) × (self.new.window ≡ self.old.window) × (self.new.front ≡ self.old.front + result) }
+    {
+        let mut rest = bytes;
+        let mut done = 0;
+        'slabs: while !rest.is_empty() {
+            let count = self.pieces.put(self.pieces.len(), self.front, rest);
+            if count == 0 {
+                return done;
+            }
+            rest = rest.split_at(count).1;
+            done += count;
+            self.front += count as u64;
+            self.buffered += count as u64;
+        }
+        done
+    }
+
+    /// Puts bytes into the page that they are all in.
+    #[total]
+    fn put(&mut self, offset: u64, bytes: &[u8])
+        requires some { 0 < length bytes.now × offset % 1024 + length bytes.now ≤ 1024 }
+        requires after { self.old.front ≤ offset }
+        requires fits { offset + length bytes.now ≤ self.old.read + self.old.window × offset + length bytes.now < 2 ^ 64 }
+        ensures { (o : ℕ) → specs.stored self.new o ≡ specs.or_else (specs.stored self.old o) (specs.byte_at offset bytes.now o) }
+        ensures read { (self.new.read ≡ self.old.read) × (self.new.window ≡ self.old.window) × (self.new.front ≡ self.old.front) }
+    {
+        self.buffered += put(&mut self.pages, offset, bytes) as u64;
     }
 
     /// Takes the next bytes, at most `max`, and fewer if they are in two pieces. `None` if the next one didn't come yet.
@@ -105,23 +156,16 @@ impl Assembler {
         }
         ensures window { self.new.window ≡ self.old.window }
     {
-        if !self.cells.is_empty() {
-            return self.read_cells(max);
-        }
-        let (start, _) = self.pieces.span(0)?;
-        if start > self.read {
-            return None;
-        }
-        let bytes = self.pieces.bytes(0);
-        let count = bytes.len().min(max);
+        let bytes = self.next(max)?;
+        let count = bytes.len();
         let mut out = Vec::with_capacity(count);
-        out.extend_from_slice(bytes.split_at(count).0);
+        out.extend_from_slice(bytes);
         self.advance(count);
         Some(out)
     }
 
     /// Takes the next bytes to the front of `out`, and returns how many: fewer than `out` has only if the next one didn't
-    /// come yet. It allocates only while the bytes are in one window, and when the list of free slabs must grow.
+    /// come yet. It allocates only when the list of free slabs must grow.
     #[total]
     pub fn read_into(&mut self, out: &mut [u8]) -> usize
         ensures count { result ≤ length out.old }
@@ -139,6 +183,7 @@ impl Assembler {
     }
 
     /// Takes the next bytes to `out`, from `at` on, as far as they are in one piece.
+    #[inline]
     #[total]
     fn read_piece(&mut self, out: &mut [u8], at: usize) -> Option<usize>
         requires { at < length out.old }
@@ -152,62 +197,89 @@ impl Assembler {
         }
         ensures window { self.new.window ≡ self.old.window }
     {
-        let most = out.len() - at;
-        if !self.cells.is_empty() {
-            let bytes = self.read_cells(most)?;
-            copy(out, at, &bytes);
-            return Some(bytes.len());
-        }
-        let (start, _) = self.pieces.span(0)?;
-        if start > self.read {
-            return None;
-        }
-        let bytes = self.pieces.bytes(0);
-        let count = bytes.len().min(most);
-        copy(out, at, bytes.split_at(count).0);
+        let bytes = self.next(out.len() - at)?;
+        let count = bytes.len();
+        copy(out, at, bytes);
         self.advance(count);
         Some(count)
     }
 
-    /// Forgets the next bytes, which are in the first piece.
+    /// The next bytes that are in one piece or in one page, at most `most`. `None` if the next one didn't come yet.
+    #[inline]
     #[total]
-    fn advance(&mut self, count: usize)
-        requires pieces { self.old.cells ≡ [] }
-        requires first {
-            (span : specs.Span) × (get_elem? self.old.pieces 0 ≡ Some span) × (span.0 ≤ self.old.read) × (count ≤ length span.1)
-        }
-        ensures {
-            (span : specs.Span) → get_elem? self.old.pieces 0 ≡ Some span
-            → specs.Reads (specs.stored self.old) (specs.stored self.new) self.old.read self.new.read (take count span.1)
-        }
-        ensures window { self.new.window ≡ self.old.window }
-    {
-        self.read += count as u64;
-        self.buffered -= count as u64;
-        self.pieces.skip(self.read);
-    }
-
-    #[total]
-    fn read_cells(&mut self, max: usize) -> Option<Vec<u8>>
-        requires { 0 < length self.old.cells }
+    fn next(&self, most: usize) -> Option<&[u8]>
         ensures {
             elim result [
-                | Some bytes ↦ specs.Reads (specs.stored self.old) (specs.stored self.new) self.old.read self.new.read bytes
-                    × (length bytes ≤ max) × (0 < max → 0 < length bytes)
-                | None ↦ (self.new ≡ self.old) × (specs.stored self.old self.old.read ≡ None)
+                | Some bytes ↦ specs.Next self.now bytes.now × (length bytes.now ≤ most) × (0 < most → 0 < length bytes.now)
+                | None ↦ specs.stored self.now self.now.read ≡ None
             ]
+        }
+    {
+        if self.front > self.read {
+            let bytes = self.pieces.bytes(0);
+            return Some(bytes.split_at(bytes.len().min(most)).0);
+        }
+        if self.pages.is_empty() { None } else { self.next_paged(most) }
+    }
+
+    /// The next bytes that are in one page, at most `most`.
+    #[inline(never)]
+    #[total]
+    fn next_paged(&self, most: usize) -> Option<&[u8]>
+        requires { self.now.front ≡ self.now.read }
+        ensures {
+            elim result [
+                | Some bytes ↦ specs.Next self.now bytes.now × (length bytes.now ≤ most) × (0 < most → 0 < length bytes.now)
+                | None ↦ specs.stored self.now self.now.read ≡ None
+            ]
+        }
+    {
+        let page = self.pages.get(&(self.read / PAGE as u64))?;
+        let bytes = page.from((self.read % PAGE as u64) as usize, most.max(1));
+        if bytes.is_empty() {
+            return None;
+        }
+        Some(bytes.split_at(bytes.len().min(most)).0)
+    }
+
+    /// Forgets the next bytes, which are all in pieces or all in one page.
+    #[inline]
+    #[total]
+    fn advance(&mut self, count: usize)
+        requires { specs.InOne self.old count }
+        ensures {
+            (self.new.read ≡ self.old.read + count)
+                × ((o : ℕ) → specs.stored self.new o ≡ cond (ltb o (self.old.read + count)) None (specs.stored self.old o))
         }
         ensures window { self.new.window ≡ self.old.window }
     {
-        let Some(Some(_)) = self.cells.front() else { return None };
-        let out = take(&mut self.cells, max);
-        self.read += out.len() as u64;
-        self.buffered -= out.len() as u64;
-        if self.cells.is_empty() {
-            // Its memory goes too.
-            self.cells = VecDeque::new();
+        let to = self.read + count as u64;
+        if self.front > self.read {
+            self.pieces.skip(to);
+            self.buffered -= count as u64;
+        } else {
+            self.leave(count);
+            self.front = to;
         }
-        Some(out)
+        self.read = to;
+    }
+
+    /// Forgets the next bytes, which are all in one page.
+    #[inline(never)]
+    #[total]
+    fn leave(&mut self, count: usize)
+        requires { self.old.front ≡ self.old.read × self.old.read % 1024 + count ≤ 1024 }
+        ensures {
+            (o : ℕ) → specs.paged self.new.pages o
+                ≡ cond (specs.between self.old.read (self.old.read + count) o) None (specs.paged self.old.pages o)
+        }
+        ensures same { self.new ≡ record self.old { buffered = self.new.buffered; pages = self.new.pages } }
+    {
+        let at = (self.read % PAGE as u64) as usize;
+        let end = at + count;
+        // Nothing is there before `at`, so a page that was read to its end goes at once.
+        let start = if end == PAGE { 0 } else { at };
+        self.forget(self.read / PAGE as u64, start, end);
     }
 
     /// How many bytes were read.
@@ -231,7 +303,7 @@ impl Assembler {
     /// Bytes on the heap for payload.
     #[total]
     pub fn allocated(&self) -> u64 {
-        self.pieces.allocated().saturating_add((self.cells.capacity() as u64).saturating_mul(2))
+        self.pieces.allocated().saturating_add((self.pages.len() as u64).saturating_mul(ROOM))
     }
 
     /// How many bytes before `end` weren't read yet, whether they came or not.
@@ -248,22 +320,15 @@ impl Assembler {
         ensures yes { result ≡ true → (o : ℕ) → self.now.read ≤ o → o < end → specs.stored self.now o ≢ None }
         ensures no { result ≡ false → (o : ℕ) × (self.now.read ≤ o) × (o < end) × (specs.stored self.now o ≡ None) }
     {
-        let mut cursor = self.read;
-        if !self.cells.is_empty() {
-            'cells: while cursor < end {
-                let Some(Some(_)) = self.cells.get((cursor - self.read) as usize) else { return false };
-                cursor += 1;
-            }
-            return true;
-        }
-        let mut index = 0;
-        'pieces: while cursor < end {
-            let Some((start, stop)) = self.pieces.span(index) else { return false };
-            if start > cursor {
+        let mut cursor = self.front;
+        'pages: while cursor < end {
+            let Some(page) = self.pages.get(&(cursor / PAGE as u64)) else { return false };
+            let at = (cursor % PAGE as u64) as usize;
+            let count = (end - cursor).min((PAGE - at) as u64);
+            if page.gap(at, at + count as usize).is_some() {
                 return false;
             }
-            cursor = stop;
-            index += 1;
+            cursor += count;
         }
         true
     }
@@ -274,14 +339,36 @@ impl Assembler {
         ensures { (o : ℕ) → specs.stored self.new o ≡ cond (ltb o end) (specs.stored self.old o) None }
         ensures read { (self.new.read ≡ self.old.read) × (self.new.window ≡ self.old.window) }
     {
-        self.buffered -= self.pieces.cut(end);
-        if self.cells.is_empty() {
+        if end < self.front {
+            self.pages = BTreeMap::new();
+            self.pieces.cut(end);
+            self.front = end.max(self.read);
+            self.buffered = self.front - self.read;
             return;
         }
-        self.buffered -= keep(&mut self.cells, end.saturating_sub(self.read));
-        if self.cells.is_empty() {
-            self.cells = VecDeque::new();
+        let last = end / PAGE as u64;
+        'pages: while let Some((index, _)) = self.pages.last_key_value() {
+            let index = *index;
+            if index <= last {
+                break;
+            }
+            self.forget(index, 0, PAGE);
         }
+        self.forget(last, (end % PAGE as u64) as usize, PAGE);
+    }
+
+    /// Forgets the bytes of a page from `start` up to `end`.
+    #[total]
+    fn forget(&mut self, index: u64, start: usize, end: usize)
+        requires { start ≤ end × end ≤ 1024 }
+        ensures {
+            (o : ℕ) → specs.paged self.new.pages o
+                ≡ cond (specs.between (index * 1024 + start) (index * 1024 + end) o) None (specs.paged self.old.pages o)
+        }
+        ensures same { self.new ≡ record self.old { buffered = self.new.buffered; pages = self.new.pages } }
+        ensures all { start ≡ 0 → end ≡ 1024 → specs.page_at self.old.pages index ≢ None → self.new.buffered < self.old.buffered }
+    {
+        self.buffered -= forget(&mut self.pages, index, start, end) as u64;
     }
 
     /// Forgets all bytes.
@@ -290,143 +377,46 @@ impl Assembler {
         ensures { (o : ℕ) → specs.stored self.new o ≡ None }
         ensures read { (self.new.read ≡ self.old.read) × (self.new.window ≡ self.old.window) }
     {
+        self.front = self.read;
         self.buffered = 0;
         self.pieces = slabs(self.window);
-        self.cells = VecDeque::new();
+        self.pages = BTreeMap::new();
     }
 }
 
-/// Puts `bytes` over those of `out` from `at` on.
+/// Puts bytes into the page that they are all in, and returns how many it didn't have.
 #[total]
-fn copy(out: &mut [u8], at: usize, bytes: &[u8])
-    requires { at + length bytes.now ≤ length out.old }
-    ensures { out.new ≡ specs.patch out.old at bytes.now }
+fn put(pages: &mut BTreeMap<u64, Box<Page>>, offset: u64, bytes: &[u8]) -> usize
+    requires { specs.Rising pages.old × specs.Used pages.old }
+    requires some { 0 < length bytes.now × offset % 1024 + length bytes.now ≤ 1024 }
+    ensures { specs.Placed pages.old pages.new offset bytes.now result }
 {
-    out.split_at_mut(at).1.split_at_mut(bytes.len()).0.copy_from_slice(bytes);
+    let at = (offset % PAGE as u64) as usize;
+    let index = offset / PAGE as u64;
+    if let Some(page) = pages.get_mut(&index) {
+        return page.put(at, bytes);
+    }
+    let mut page = Box::new(Page::empty());
+    let new = page.put(at, bytes);
+    pages.insert(index, page);
+    new
 }
 
-/// Puts the bytes that are new between the pieces. False if the slabs have no more room, and then only some are.
+/// Forgets the bytes of a page from `start` up to `end`, and the page if that was all. Returns how many those were.
 #[total]
-fn place(pieces: &mut Pieces, buffered: &mut u64, offset: u64, bytes: &[u8]) -> bool
-    requires ordered { specs.Ordered 0 pieces.old }
-    requires fits { (offset + length bytes.now < 2 ^ 64) × (specs.last_end 0 pieces.old < 2 ^ 64) }
-    requires exact { buffered.old ≡ specs.total pieces.old }
-    ensures exact { buffered.new ≡ specs.total pieces.new }
-    ensures ordered {
-        (from_ : ℕ) → specs.Ordered from_ pieces.old → from_ ≤ offset
-        → specs.Ordered from_ pieces.new × (specs.last_end from_ pieces.new ≤ max (specs.last_end from_ pieces.old) (offset + length bytes.now))
-    }
-    ensures {
-        (done : ℕ) × (done ≤ length bytes.now) × (result ≡ true → done ≡ length bytes.now)
-            × ((o : ℕ) → specs.look pieces.new o ≡ specs.or_else (specs.look pieces.old o) (specs.byte_at offset (take done bytes.now) o))
-    }
+fn forget(pages: &mut BTreeMap<u64, Box<Page>>, index: u64, start: usize, end: usize) -> usize
+    requires { specs.Rising pages.old × specs.Used pages.old }
+    requires within { start ≤ end × end ≤ 1024 }
+    ensures { specs.Dropped pages.old pages.new index start end result }
 {
-    let (mut at, mut rest) = (offset, bytes);
-    'gaps: while !rest.is_empty() {
-        let index = pieces.find(at);
-        let mut room = rest.len();
-        if let Some((start, end)) = pieces.span(index) {
-            if start <= at {
-                // These came before.
-                let known = (end - at).min(room as u64) as usize;
-                rest = rest.split_at(known).1;
-                at += known as u64;
-                continue;
-            }
-            room = (start - at).min(room as u64) as usize;
-        }
-        let count = pieces.put(index, at, rest.split_at(room).0);
-        if count == 0 {
-            return false;
-        }
-        rest = rest.split_at(count).1;
-        at += count as u64;
-        *buffered += count as u64;
+    if start == 0 && end == PAGE {
+        let Some(page) = pages.remove(&index) else { return 0 };
+        return page.count();
     }
-    true
-}
-
-/// The pieces in one window that starts at `read`.
-#[total]
-fn spread(pieces: &Pieces, read: u64) -> VecDeque<Option<u8>>
-    requires { specs.Ordered read pieces.now }
-    ensures { result ≡ specs.cells_of read pieces.now }
-{
-    let mut cells = VecDeque::new();
-    'pieces: for index in 0..pieces.len() {
-        let Some((start, _)) = pieces.span(index) else { return cells };
-        pad(&mut cells, start - read);
-        'bytes: for byte in pieces.bytes(index) {
-            cells.push_back(Some(*byte));
-        }
+    let Some(page) = pages.get_mut(&index) else { return 0 };
+    let gone = page.forget(start, end);
+    if page.count() == 0 {
+        pages.remove(&index);
     }
-    cells
-}
-
-/// Adds cells that have no byte until there are `len`.
-#[total]
-fn pad(cells: &mut VecDeque<Option<u8>>, len: u64)
-    ensures { cells.new ≡ cells.old ++ specs.nones (len - length cells.old) }
-{
-    'cells: while (cells.len() as u64) < len {
-        cells.push_back(None);
-    }
-}
-
-/// Puts the bytes into cells that have none, and adds as many cells as that needs.
-#[total]
-fn write(cells: &mut VecDeque<Option<u8>>, buffered: &mut u64, start: u64, bytes: &[u8])
-    requires fits { start + length bytes.now < 2 ^ 64 }
-    requires exact { buffered.old ≡ specs.filled cells.old }
-    ensures exact { buffered.new ≡ specs.filled cells.new }
-    ensures len { length cells.new ≡ max (length cells.old) (start + length bytes.now) }
-    ensures {
-        (i : ℕ) → specs.flat (get_elem? cells.new i) ≡ specs.or_else (specs.flat (get_elem? cells.old i)) (specs.byte_at start bytes.now i)
-    }
-{
-    pad(cells, start);
-    let mut at = start as usize;
-    'bytes: for byte in bytes {
-        if at < cells.len() {
-            if cells[at].is_none() {
-                cells[at] = Some(*byte);
-                *buffered += 1;
-            }
-        } else {
-            cells.push_back(Some(*byte));
-            *buffered += 1;
-        }
-        at += 1;
-    }
-}
-
-/// Takes the bytes up to the first cell that has none, but at most `most`.
-#[total]
-fn take(cells: &mut VecDeque<Option<u8>>, most: usize) -> Vec<u8>
-    ensures { cells.old ≡ specs.somes result ++ cells.new }
-    ensures len { length result ≤ most }
-    ensures some { (byte : ℕ) → get_elem? cells.old 0 ≡ Some (Some byte) → 0 < most → 0 < length result }
-{
-    let mut out = Vec::new();
-    'cells: while out.len() < most {
-        let Some(Some(byte)) = cells.front() else { return out };
-        out.push(*byte);
-        cells.pop_front();
-    }
-    out
-}
-
-/// Removes all cells but the first `len`, and returns how many of those had a byte.
-#[total]
-fn keep(cells: &mut VecDeque<Option<u8>>, len: u64) -> u64
-    ensures { cells.new ≡ take len cells.old }
-    ensures count { specs.filled cells.new + result ≡ specs.filled cells.old }
-{
-    let mut count = 0;
-    'cells: while cells.len() as u64 > len {
-        if let Some(Some(_)) = cells.pop_back() {
-            count += 1;
-        }
-    }
-    count
+    gone
 }

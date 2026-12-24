@@ -1,0 +1,15 @@
+# `just miri-cases av1_sequence moq_mux_agrees` chose these cases for Miri: the index of each, a hash of its input, and where its lines start.
+command just miri-cases av1_sequence moq_mux_agrees
+recorded 7678da47bb394107
+cases 813
+86 64f69d3f71854aba 7568
+160 1fc7c76d53965f71 13558
+211 b051545044437bf9 18085
+244 c493da627596ad07 20938
+255 1d481021a117c475 21753
+365 3c0657a2d115766c 31644
+366 e54922c7cfcbfad5 32058
+400 83a988b0df68f78e 35199
+546 6cc85510580947bd 50485
+579 44d04cb081093f1a 53532
+581 fcafe964caf2f8e3 53680

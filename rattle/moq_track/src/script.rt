@@ -281,7 +281,7 @@ fn close(engine: &mut Engine, it: &mut Written) -> bool {
 fn write(engine: &mut Engine, group: Id, size: u64) {
     let mut bytes = Vec::new();
     bytes.resize_with_copies((size % 65536) as usize, 0);
-    engine.write(group, bytes.as_slice(), true);
+    engine.write(group, bytes.as_slice(), 0);
 }
 
 /// A new reader of one group takes so many of its frames.

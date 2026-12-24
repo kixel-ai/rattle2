@@ -1,0 +1,276 @@
+//! What a plan's steps are, and what came of each.
+
+use snek_key::request::{Digest, Entry, Keys, Request, keys};
+
+/// All that every step uses.
+#[derive(Drop)]
+pub struct Toolchain {
+    /// The compiler's own hash.
+    pub compiler: Digest,
+    /// The pinned hash of the proven standard library, as text.
+    pub stdlib: Vec<u8>,
+    /// The pinned commit of Rattle's checkout.
+    pub checkout: Vec<u8>,
+    /// What starts a step and brings back its outputs, with the tools that it sees.
+    pub sandbox: Digest,
+}
+
+/// Where a file that a step reads comes from.
+#[derive(Clone, Copy)]
+pub enum Source {
+    /// It is ours, and has this hash.
+    File(Digest),
+    /// The step of this number writes it.
+    Step(usize),
+}
+
+#[derive(Drop)]
+pub struct Input {
+    /// Its path, in the sandbox of whoever writes it too.
+    pub path: Vec<u8>,
+    pub source: Source,
+}
+
+/// One command in a sandbox of its own.
+#[derive(Drop)]
+pub struct Step {
+    /// The number of the crate that it is about.
+    pub about: usize,
+    pub command: Vec<Vec<u8>>,
+    pub inputs: Vec<Input>,
+    /// The paths of what it writes.
+    pub outputs: Vec<Vec<u8>>,
+    /// Whether it also sees Rattle's checkout.
+    pub has_checkout: bool,
+    /// Whether it starts from a folder that an earlier run left, which is in no key.
+    pub is_kept: bool,
+    /// Whether it only prepares foreign code. It proves nothing, and only a proof with axioms may wait for it.
+    pub is_foreign: bool,
+}
+
+/// What came of a step.
+#[derive(Drop)]
+pub enum State {
+    /// Nothing yet.
+    Open,
+    /// It passed, now or before, and wrote these.
+    Done(Vec<Entry>),
+    /// It ran, and failed or gave no answer.
+    Failed,
+    /// It would have to run.
+    Missing,
+}
+
+#[derive(Drop)]
+pub struct Ledger {
+    pub toolchain: Toolchain,
+    pub steps: Vec<Step>,
+    pub states: Vec<State>,
+}
+
+impl Ledger {
+    /// A plan of which nothing has run.
+    pub fn new(toolchain: Toolchain, steps: Vec<Step>) -> Self
+        ensures { (h : List specs.Run) → specs.Grounded h result }
+        ensures plan { (result.toolchain ≡ toolchain) × (result.steps ≡ steps) }
+    {
+        let mut states = Vec::new();
+        let mut i = 0;
+        'steps: while i < steps.len() {
+            states.push(State::Open);
+            i += 1;
+        }
+        Ledger { toolchain, steps, states }
+    }
+
+    /// All that a step will read, once every step that it waits for is done.
+    pub fn asked(&self, id: usize) -> Option<Request>
+        ensures { result ≡ specs.asked self.now id }
+    {
+        if id >= self.steps.len() {
+            return None;
+        }
+        let step = &self.steps[id];
+        let files = read_all(&self.states, &step.inputs)?;
+        let checkout = if step.has_checkout { copy(&self.toolchain.checkout) } else { Vec::new() };
+        Some(Request {
+            compiler: self.toolchain.compiler,
+            stdlib: copy(&self.toolchain.stdlib),
+            checkout,
+            sandbox: self.toolchain.sandbox,
+            command: copies(&step.command),
+            outputs: copies(&step.outputs),
+            files,
+        })
+    }
+
+    /// What a step's result is kept by.
+    pub fn keys(&self, id: usize) -> Option<Keys>
+        ensures { (it : specs.Keys) → result ≡ Some it → (r : specs.Request) × (specs.asked self.now id ≡ Some r) × (it ≡ specs.keys r) × specs.Fits r }
+    {
+        let request = self.asked(id)?;
+        Some(keys(&request))
+    }
+
+    /// Takes that a process ended with status 0, which had just what `asked` says, and wrote these. Whoever calls this
+    /// promises that. It says whether the step waited for it.
+    pub fn passed(&mut self, id: usize, files: Vec<Entry>) -> bool
+        ensures {
+            (h : List specs.Run) → specs.Grounded h self.old
+            → ((r : specs.Request) → specs.asked self.old id ≡ Some r → specs.Ran h r files)
+            → specs.Grounded h self.new
+        }
+        ensures plan { (self.new.toolchain ≡ self.old.toolchain) × (self.new.steps ≡ self.old.steps) }
+    {
+        if !self.is_ready(id) {
+            return false;
+        }
+        self.states[id] = if has_all(&self.steps[id].outputs, &files) { State::Done(files) } else { State::Failed };
+        true
+    }
+
+    /// Takes what the cache has for a step's key. Whoever calls this promises that a run which had that key wrote these.
+    pub fn found(&mut self, id: usize, files: Vec<Entry>) -> bool
+        ensures {
+            (h : List specs.Run) → specs.Grounded h self.old
+            → ((r : specs.Request) → specs.asked self.old id ≡ Some r → specs.IsKept h r files)
+            → specs.Grounded h self.new
+        }
+        ensures plan { (self.new.toolchain ≡ self.old.toolchain) × (self.new.steps ≡ self.old.steps) }
+    {
+        if !self.is_ready(id) || !has_all(&self.steps[id].outputs, &files) {
+            return false;
+        }
+        self.states[id] = State::Done(files);
+        true
+    }
+
+    /// Takes that a step ran and failed, or gave no answer.
+    pub fn failed(&mut self, id: usize) -> bool
+        ensures { (h : List specs.Run) → specs.Grounded h self.old → specs.Grounded h self.new }
+        ensures plan { (self.new.toolchain ≡ self.old.toolchain) × (self.new.steps ≡ self.old.steps) }
+    {
+        if !self.is_ready(id) {
+            return false;
+        }
+        self.states[id] = State::Failed;
+        true
+    }
+
+    /// Takes that a step has no result, and won't run.
+    pub fn missed(&mut self, id: usize) -> bool
+        ensures { (h : List specs.Run) → specs.Grounded h self.old → specs.Grounded h self.new }
+        ensures plan { (self.new.toolchain ≡ self.old.toolchain) × (self.new.steps ≡ self.old.steps) }
+    {
+        if !self.is_ready(id) {
+            return false;
+        }
+        self.states[id] = State::Missing;
+        true
+    }
+
+    /// Whether nothing came of this step yet, and all that it reads is there.
+    fn is_ready(&self, id: usize) -> bool
+        ensures {
+            result ≡ true → (id < length self.now.states) × (id < length self.now.steps)
+            × (specs.at self.now.states id ≡ Some types.Open)
+            × ((r : specs.Request) × (specs.asked self.now id ≡ Some r))
+        }
+    {
+        if id >= self.states.len() {
+            return false;
+        }
+        match self.states[id] {
+            State::Open => match self.asked(id) {
+                Some(_) => true,
+                None => false,
+            },
+            _ => false,
+        }
+    }
+}
+
+/// The hash that a step wrote for this path.
+pub fn find(files: &[Entry], path: &[u8]) -> Option<Digest>
+    ensures { result ≡ specs.find files.now path.now }
+{
+    let mut i = 0;
+    'files: while i < files.len() {
+        if files[i].path.as_slice() == path {
+            return Some(files[i].digest);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Whether these are just the files of these paths, as many of each.
+fn has_all(outputs: &[Vec<u8>], files: &[Entry]) -> bool {
+    if outputs.len() != files.len() {
+        return false;
+    }
+    let mut i = 0;
+    'outputs: while i < outputs.len() {
+        if find(files, &outputs[i]).is_none() {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// What this file is now, if it is there.
+fn read(states: &[State], input: &Input) -> Option<Digest>
+    ensures { result ≡ specs.read states.now input.now }
+{
+    match input.source {
+        Source::File(digest) => Some(digest),
+        Source::Step(id) => written(states, id, &input.path),
+    }
+}
+
+/// What a step wrote for this path, if it is done.
+pub fn written(states: &[State], id: usize, path: &[u8]) -> Option<Digest>
+    ensures { result ≡ specs.written states.now id path.now }
+{
+    if id >= states.len() {
+        return None;
+    }
+    match &states[id] {
+        State::Done(files) => find(files, path),
+        _ => None,
+    }
+}
+
+fn read_all(states: &[State], inputs: &[Input]) -> Option<Vec<Entry>>
+    ensures { result ≡ specs.read_all states.now inputs.now }
+{
+    let mut files = Vec::new();
+    let mut i = 0;
+    'inputs: while i < inputs.len() {
+        let digest = read(states, &inputs[i])?;
+        files.push(Entry { path: copy(&inputs[i].path), digest });
+        i += 1;
+    }
+    Some(files)
+}
+
+fn copy(bytes: &[u8]) -> Vec<u8>
+    ensures { result ≡ bytes.now }
+{
+    let mut it = Vec::new();
+    it.extend_from_copies(bytes);
+    it
+}
+
+fn copies(words: &[Vec<u8>]) -> Vec<Vec<u8>>
+    ensures { result ≡ words.now }
+{
+    let mut all = Vec::new();
+    let mut i = 0;
+    'words: while i < words.len() {
+        all.push(copy(&words[i]));
+        i += 1;
+    }
+    all
+}

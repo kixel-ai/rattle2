@@ -2,7 +2,7 @@
 //! and the translation. What the peer may have is kept here a second time, to check each byte that is sent.
 
 use crate::cases::{Pair, Script, fold, write};
-use crate::edge::{Config, Endpoint, Estimate, Event, Limits, Probing, Rights, Start, Stream, Token};
+use crate::edge::{Announced, Config, Endpoint, Estimate, Event, Limits, Origin, Probing, Rights, Start, Stream, Token};
 
 /// What is less than this isn't a hash, but says what went wrong.
 pub const WRONG: u64 = 100;
@@ -45,7 +45,8 @@ impl Ledger {
 }
 
 fn config(is_client: bool, streams: u32) -> Config {
-    Config { limits: Limits { streams, groups: 2 }, is_client, takes_tokens: !is_client, probing: Probing::Increase }
+    let origin = Origin::new(if is_client { 9 } else { 7 });
+    Config { limits: Limits { streams, groups: 2 }, is_client, takes_tokens: !is_client, probing: Probing::Increase, origin }
 }
 
 /// The rights to the track, or to something that is spelled much like it.
@@ -88,16 +89,7 @@ fn decide(pair: &mut Pair, ledger: &mut Ledger, streams: &mut Vec<Stream>, now: 
     }
 }
 
-/// Moves both ends to `now`. Neither has anything due before that once it did all.
-fn advance(pair: &mut Pair, now: u64) {
-    if let Some(it) = pair.end(0) {
-        it.advance(now);
-    }
-    if let Some(it) = pair.end(1) {
-        it.advance(now);
-    }
-}
-
+/// Whether an end has something to do by now. Neither has once it did all.
 fn is_due(pair: &mut Pair, now: u64) -> bool {
     let first = match pair.end(0) {
         Some(it) => it.due() <= now,
@@ -118,6 +110,17 @@ fn is_near(heard: Option<u64>, bitrate: u64) -> bool {
     }
 }
 
+/// Whether the one broadcast that there is is announced now.
+fn is_shown(end: &mut Endpoint) -> bool {
+    let mut is_shown = false;
+    'news: for _ in 0..1000 {
+        let Some(news) = end.announced() else { break };
+        // One that is lost stays for a while, but isn't available.
+        is_shown = matches!(news, Announced::Live { epoch: _, above: _, available: true });
+    }
+    is_shown
+}
+
 /// The first end serves a track, and the second wants it with whatever tokens the script says. In the end one of them leaves,
 /// and the connection is closed for that reason and in time. Less than [`WRONG`] says which of these isn't so.
 pub fn life_cases(bytes: &[u8]) -> u64 {
@@ -136,10 +139,12 @@ pub fn life_cases(bytes: &[u8]) -> u64 {
     let Some(publisher) = pair.end(0) else { return 1 };
     let Some(source) = publisher.open_track() else { return 2 };
     publisher.publish("a/b", "v", source);
+    publisher.announce("a/b", "i", 1);
     let mut key: u64 = 0;
     let mut now: u64 = 0;
     let mut subscriptions: Vec<Stream> = Vec::new();
     if let Some(it) = pair.end(1) {
+        it.want("");
         if let Some(token) = it.present(&[]) {
             tokens.push(token);
         }
@@ -157,7 +162,7 @@ pub fn life_cases(bytes: &[u8]) -> u64 {
             0 | 16 | 17 => {
                 if let Some(it) = pair.end(0) {
                     if let Some(group) = it.begin(source, key) {
-                        write(it, group, key, 0, more as u64 % 90, true);
+                        write(it, group, key, 0, more as u64 % 90, 0);
                         it.finish(group);
                     }
                     key = key.saturating_add(1);
@@ -230,7 +235,7 @@ pub fn life_cases(bytes: &[u8]) -> u64 {
                     now.saturating_add(more as u64 * 3)
                 };
                 now = to.max(now);
-                advance(&mut pair, now);
+                pair.advance(now);
             }
             10 => {
                 let who = op / 16 % 2;
@@ -306,6 +311,14 @@ pub fn life_cases(bytes: &[u8]) -> u64 {
     if !allows && (may || pair.ended != subscriptions.len()) {
         return 14;
     }
+    // Nor does it hear any more that it is there.
+    let is_shown = match pair.end(1) {
+        Some(it) => is_shown(it),
+        None => return 13,
+    };
+    if is_shown && !allows {
+        return 17;
+    }
     // Who may have it gets all of it, and then its subscriptions end too.
     if how / 4 % 2 == 0 {
         if let Some(it) = pair.end(0) {
@@ -344,13 +357,13 @@ fn end(pair: &mut Pair, how: usize, now: u64, hash: u64) -> u64 {
         if other.goaway_uri() != Some(if who == 0 { "x" } else { "" }) || other.present(&[1]).is_some() {
             return 10;
         }
-        advance(pair, now.saturating_add(limit - 1));
+        pair.advance(now.saturating_add(limit - 1));
         pair.settle(16);
         if pair.closed.is_some() {
             return 11;
         }
     }
-    advance(pair, now.saturating_add(limit));
+    pair.advance(now.saturating_add(limit));
     pair.settle(16);
     let code = if is_drain { 0x10 } else { 0 };
     if pair.is_wrong || pair.closed != Some((who, code)) {

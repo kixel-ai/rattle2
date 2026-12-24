@@ -1,0 +1,64 @@
+//! The changes to claims since the last floor.
+
+use std::collections::BTreeMap;
+
+use kixel_route::{Broadcast, Change};
+
+/// A change to the claim with an Announce ID.
+#[derive(Drop)]
+pub struct Pending {
+    pub id: u64,
+    pub broadcast: Broadcast,
+    pub change: Change,
+}
+
+/// At most one change for each claim, in the order that each first changed. So a peer that sends no floor has us hold no more
+/// than the claims that it keeps, and those that the last floor left it.
+#[derive(Drop, Default)]
+pub struct Batch {
+    changes: BTreeMap<u64, Pending>,
+    /// Where the change of each claim is.
+    places: BTreeMap<u64, u64>,
+    next: u64,
+}
+
+impl Batch {
+    pub fn is_empty(&self) -> bool {
+        self.changes.is_empty()
+    }
+
+    fn push(&mut self, pending: Pending) {
+        self.places.insert(pending.id, self.next);
+        self.changes.insert(self.next, pending);
+        self.next = self.next.saturating_add(1);
+    }
+
+    /// The claim started or changed.
+    pub fn live(&mut self, id: u64, broadcast: Broadcast, change: Change) {
+        if let Some(at) = self.places.get(&id) {
+            if let Some(pending) = self.changes.get_mut(at) {
+                pending.change = change;
+                return;
+            }
+        }
+        self.push(Pending { id, broadcast, change });
+    }
+
+    /// The claim ended. If the node was never told of it, nothing is left to tell.
+    pub fn end(&mut self, id: u64, broadcast: Broadcast, change: Change, is_told: bool) {
+        if is_told {
+            self.live(id, broadcast, change);
+        } else if let Some(at) = self.places.remove(&id) {
+            self.changes.remove(&at);
+        }
+    }
+
+    pub fn take(&mut self) -> Vec<Pending> {
+        let mut all = Vec::with_capacity(self.changes.len());
+        'changes: for (_, pending) in std::mem::take(&mut self.changes) {
+            all.push(pending);
+        }
+        self.places = BTreeMap::new();
+        all
+    }
+}

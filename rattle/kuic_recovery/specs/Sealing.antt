@@ -1,13 +1,17 @@
--- What a connection keeps true of its sealing key, so that its paths' next numbers always suit it.
+-- What a connection keeps true of its sealing keys, so that its paths' next numbers always suit them.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set_other, at_set_same
+from Rattle.kuic_keys.specs use Keys, level, sent, sent_at
 from Rattle.kuic_packet.specs.Nonces use next
+from Rattle.kuic_packet.types use SpaceId
 from Rattle.kuic_recovery.types use sealing-Lane as Lane
+from native.Bool use eqb
 from native.List use get_elem?, length, set
+from std.Bool use cond
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
 from std.Option use Option, none, some
-from std.Path use subst, sym, ◌≡◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
 -- The key used no number of an open path that is still to come, and nothing of a path that there never was.
 abbrev pub AheadOn : (used : ℕ) → Option (Option Lane) → Type 0
@@ -18,7 +22,23 @@ AheadOn used none = used ≡ 0
 abbrev pub Ahead : (sent : List (ℕ × ℕ)) → List (Option Lane) → Type 0
 Ahead sent lanes = (path : ℕ) → AheadOn (next sent path) (get_elem? lanes path)
 
+-- So it is at each level, and only path 0 has the handshake's two.
+abbrev pub Behind : {O : Type 0} → Keys O → (initial handshake : ℕ) → List (Option Lane) → Type 0
+Behind keys initial handshake lanes =
+    (next (sent keys SpaceId.Initial) 0 ≤ initial) × (next (sent keys SpaceId.Handshake) 0 ≤ handshake) × Ahead (sent keys SpaceId.Data) lanes
+
+-- The next number at a level is above this one.
+abbrev pub Past : SpaceId → (initial handshake : ℕ) → List (Option Lane) → (path number : ℕ) → Type 0
+Past SpaceId.Initial initial _ _ path number = (path ≡ 0) × (number + 1 ≤ initial)
+Past SpaceId.Handshake _ handshake _ path number = (path ≡ 0) × (number + 1 ≤ handshake)
+Past SpaceId.Data _ _ lanes path number = AheadOn (number + 1) (get_elem? lanes path)
+
 -- ---- Each step keeps it
+
+pub ahead_less : (more less : ℕ) (lane : Option (Option Lane)) → less ≤ more → AheadOn more lane → AheadOn less lane
+ahead_less more less (some (some lane)) below on = omega only (below, on)
+ahead_less more less (some none) below on = tt
+ahead_less more less none below on = omega only (below, on)
 
 -- A path is changed.
 pub ahead_set : (sent : List (ℕ × ℕ)) (lanes new : List (Option Lane)) (path : ℕ) (lane : Option Lane)
@@ -44,3 +64,31 @@ opened used (first ∷ rest) lane ahead (suc path) = opened (λ at. used (suc at
 pub ahead_open : (sent : List (ℕ × ℕ)) (lanes new : List (Option Lane)) (lane : Lane) → new ≡ lanes ++ [ some lane ]
     → Ahead sent lanes → Ahead sent new
 ahead_open sent lanes new lane is ahead = subst (Ahead sent) (sym is) (opened (next sent) lanes lane ahead)
+
+-- A packet with the number that its path took is sealed.
+pub behind_sealed : {O : Type 0} (old new : Keys O) (space : SpaceId) (path number initial handshake : ℕ) (lanes : List (Option Lane))
+    → ((other : SpaceId) → other ≢ space → level new other ≡ level old other)
+    → ((other : ℕ) → next (sent new space) other ≡ cond (eqb path other) (number + 1) (next (sent old space) other))
+    → Past space initial handshake lanes path number → Behind old initial handshake lanes → Behind new initial handshake lanes
+behind_sealed old new SpaceId.Initial path number initial handshake lanes others now past (first, second, ahead) =
+    let is_second = ap sent_at (others SpaceId.Handshake (grind)) in
+    let is_data = ap sent_at (others SpaceId.Data (grind)) in
+    (grind (now 0, past), subst (λ sent. next sent 0 ≤ handshake) (sym is_second) second, subst (λ sent. Ahead sent lanes) (sym is_data) ahead)
+behind_sealed old new SpaceId.Handshake path number initial handshake lanes others now past (first, second, ahead) =
+    let is_first = ap sent_at (others SpaceId.Initial (grind)) in
+    let is_data = ap sent_at (others SpaceId.Data (grind)) in
+    (subst (λ sent. next sent 0 ≤ initial) (sym is_first) first, grind (now 0, past), subst (λ sent. Ahead sent lanes) (sym is_data) ahead)
+behind_sealed old new SpaceId.Data path number initial handshake lanes others now past (first, second, ahead) =
+    let is_first = ap sent_at (others SpaceId.Initial (grind)) in
+    let is_second = ap sent_at (others SpaceId.Handshake (grind)) in
+    let on : Ahead (sent new SpaceId.Data) lanes = λ other.
+        let cases : (path ≡ other) ⊎ (path ≢ other) = grind in
+        elim cases [
+          inl same ↦
+            let is : next (sent new SpaceId.Data) other ≡ number + 1 = grind (now other, same) in
+            subst (λ used. AheadOn used (get_elem? lanes other)) (sym is) (subst (λ at. AheadOn (number + 1) (get_elem? lanes at)) same past)
+          | inr apart ↦
+            let is : next (sent new SpaceId.Data) other ≡ next (sent old SpaceId.Data) other = grind (now other, apart) in
+            subst (λ used. AheadOn used (get_elem? lanes other)) (sym is) (ahead other)
+        ] in
+    (subst (λ sent. next sent 0 ≤ initial) (sym is_first) first, subst (λ sent. next sent 0 ≤ handshake) (sym is_second) second, on)

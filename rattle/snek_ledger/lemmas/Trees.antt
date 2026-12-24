@@ -1,0 +1,126 @@
+-- How a run of a step gives its tree, and why the steps of a proof go back only to proofs.
+from Prim.Native.Nat use ℕ, suc, zero
+from Rattle.snek_key.specs.Requests use IsSame, key
+from Rattle.snek_key.specs.Lemmas.Keys use one_request
+from Rattle.snek_key.types use request-Entry as Entry, request-Request as Request
+from Rattle.snek_ledger.specs.Commands use Text
+from Rattle.snek_ledger.specs.Runs use
+    AllHold, Backed, Grounded, Holds, IsKept, Ran, Run, Shown, any, by_run, none, ours, theirs
+from Rattle.snek_ledger.specs.Steps use
+    Has, IsSound, Rests, ask, asked, at, find, found_in, is_fine, put, read, read_all, read_from, request, written
+from Rattle.snek_ledger.types use
+    Done, Failed, File, Missing, Open, ledger-Input as Input, ledger-Ledger as Ledger, ledger-Source as Source, ledger-State as State,
+    ledger-Step as Step, ledger-Toolchain as Toolchain
+use Rattle.snek_ledger.types as types
+from RattleGenerated.Prelude use Bool, None, Option, Some, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub same_some : {A : Type 0} {x y : A} → Some x ≡ Some y → x ≡ y
+same_some is = cc
+
+pub at_pushed : {A : Type 0} (list : List A) (x : A) (k : ℕ) {y : A} → at (list ++ [ x ]) k ≡ Some y → (at list k ≡ Some y) ⊎ (x ≡ y)
+at_pushed [] x zero is = inr (same_some is)
+at_pushed [] x (suc k) is = absurd (grind_qf only is)
+at_pushed (_ ∷ rest) x zero is = inl is
+at_pushed (_ ∷ rest) x (suc k) is = at_pushed rest x k is
+
+-- ---- Reading what `asked` and `read_all` say
+
+pub was_put : (path : Text) (digest : Option Text) (rest : Option (List Entry)) {files : List Entry}
+    → put path digest rest ≡ Some files
+    → (hash : Text) × (more : List Entry)
+      × (digest ≡ Some hash) × (rest ≡ Some more) × (record { path = path; digest = hash } ∷ more ≡ files)
+was_put path (Some hash) (Some more) is = (hash, more, refl, refl, same_some is)
+was_put path (Some _) None is = absurd (grind_qf only is)
+was_put path None _ is = absurd (grind_qf only is)
+
+pub was_written : (state : Option State) (path : Text) {digest : Text} → found_in state path ≡ Some digest
+    → (files : List Entry) × (state ≡ Some (Done files)) × (find files path ≡ Some digest)
+was_written (Some (Done files)) path is = (files, refl, is)
+was_written (Some Open) path is = absurd (grind_qf only is)
+was_written (Some Failed) path is = absurd (grind_qf only is)
+was_written (Some Missing) path is = absurd (grind_qf only is)
+was_written None path is = absurd (grind_qf only is)
+
+given_files : (tools : Toolchain) (step : Step) (files : Option (List Entry)) {asks : Request}
+    → elim files [ None ↦ None | Some files ↦ Some (request tools step files) ] ≡ Some asks
+    → (read : List Entry) × (files ≡ Some read) × (request tools step read ≡ asks)
+given_files tools step (Some files) is = (files, refl, same_some is)
+given_files tools step None is = absurd (grind_qf only is)
+
+pub was_asked : (tools : Toolchain) (step : Option Step) (reads : Step → Option (List Entry)) {asks : Request}
+    → ask tools step reads ≡ Some asks
+    → (it : Step) × (files : List Entry) × (step ≡ Some it) × (reads it ≡ Some files) × (request tools it files ≡ asks)
+was_asked tools (Some step) reads is =
+    let it = given_files tools step (reads step) is in
+    (step, it.0, refl, it.1, it.2)
+was_asked tools None reads is = absurd (grind_qf only is)
+
+-- ---- A run gives a tree
+
+backed_by : (h : List Run) (it : Ledger) (path : Text) (source : Source) {inputs : List Input} {files : List Entry} {digest : Text}
+    → Grounded h it → read_from it.states path source ≡ Some digest
+    → Backed h it.toolchain it.steps any inputs files
+    → Backed h it.toolchain it.steps any (record { path = path; source = source } ∷ inputs)
+        (record { path = path; digest = digest } ∷ files)
+backed_by h it path (File hash) {inputs} {files} grounded is rest =
+    subst (λ d. Backed h it.toolchain it.steps any (record { path = path; source = File hash } ∷ inputs)
+        (record { path = path; digest = d } ∷ files)) (same_some is) (ours path hash rest)
+backed_by h it path (types.Step id) {digest = digest} grounded is rest =
+    let from = was_written (at it.states id) path is in
+    theirs path digest id from.0 (grounded id from.0 from.1) from.2 rest
+
+pub backed : (h : List Run) (it : Ledger) (inputs : List Input) {files : List Entry}
+    → Grounded h it → read_all it.states inputs ≡ Some files → Backed h it.toolchain it.steps any inputs files
+backed h it [] grounded is = subst (Backed h it.toolchain it.steps any []) (same_some is) none
+backed h it (first ∷ rest) grounded is =
+    let parts = was_put first.path (read it.states first) (read_all it.states rest) is in
+    subst (Backed h it.toolchain it.steps any (first ∷ rest)) parts.4
+      (backed_by h it first.path first.source grounded parts.2 (backed h it rest grounded parts.3))
+
+pub shown : (h : List Run) (it : Ledger) (id : ℕ) (ran asks : Request) (wrote : List Entry)
+    → Grounded h it → asked it id ≡ Some asks → Ran h ran wrote → IsSame ran asks
+    → Shown h it.toolchain it.steps any id wrote
+shown h it id ran asks wrote grounded is ends same =
+    let from = was_asked it.toolchain (at it.steps id) (λ step. read_all it.states step.inputs) is in
+    by_run from.0 from.1 ran from.2 refl (backed h it from.0.inputs grounded from.3) ends (subst (IsSame ran) (sym from.4) same)
+
+pub shown_by_key : (h : List Run) (it : Ledger) (id : ℕ) (asks : Request) (wrote : List Entry)
+    → Grounded h it → asked it id ≡ Some asks → IsKept h asks wrote → Shown h it.toolchain it.steps any id wrote
+shown_by_key h it id asks wrote grounded is kept =
+    let run = kept.1 in
+    shown h it id run.0 asks wrote grounded is run.3 (one_request run.0 asks run.1 kept.0 run.2)
+
+-- ---- A proof goes back only to proofs
+
+mod _ (h : List Run) (it : Ledger) (assumes : Bool) (needs : List ℕ) (rests : Rests assumes it needs) where
+  mutual
+    pub all_fine : {id : ℕ} {wrote : List Entry} → Has needs id
+        → Shown h it.toolchain it.steps any id wrote → Shown h it.toolchain it.steps (is_fine assumes) id wrote
+    all_fine {id} needed (by_run step files ran is_step _ read ends same) =
+        let sound = rests id needed in
+        let one : sound.step ≡ step = same_some (sym sound.is_step ∙ is_step) in
+        by_run step files ran is_step (subst (λ it. is_fine assumes it ≡ true) one sound.fine)
+          (all_fine_below (subst (λ it. (input : Input) (other : ℕ) → Has it.inputs input → input.source ≡ types.Step other → Has needs other)
+            one sound.closed) read)
+          ends same
+
+    all_fine_below : {inputs : List Input} {files : List Entry}
+        → ((input : Input) (other : ℕ) → Has inputs input → input.source ≡ types.Step other → Has needs other)
+        → Backed h it.toolchain it.steps any inputs files → Backed h it.toolchain it.steps (is_fine assumes) inputs files
+    all_fine_below closed none = none
+    all_fine_below closed (ours path digest rest) =
+        ours path digest (all_fine_below (λ input other there. closed input other (suc there.0, there.1)) rest)
+    all_fine_below closed (theirs path digest id wrote below is rest) =
+        theirs path digest id wrote (all_fine (closed _ id (0, refl) refl) below) is
+          (all_fine_below (λ input other there. closed input other (suc there.0, there.1)) rest)
+
+  pub holds : Grounded h it → (id : ℕ) → Has needs id → Holds assumes h it needs id
+  holds grounded id needed =
+      let sound = rests id needed in
+      record {
+        step = sound.step; is_step = sound.is_step; wrote = sound.files; is_done = sound.is_done;
+        shown = all_fine needed (grounded id sound.files sound.is_done); whole = sound.whole
+      }

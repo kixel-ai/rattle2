@@ -84,13 +84,10 @@ zeros zero k = refl
 zeros (suc n) zero = refl
 zeros (suc n) (suc k) = zeros n k
 
-listed16 : (xs : List ℤ) → length xs ≡ 16 → xs ≡ [ get_or xs 0 (pos 0), get_or xs 1 (pos 0), get_or xs 2 (pos 0), get_or xs 3 (pos 0), get_or xs 4 (pos 0), get_or xs 5 (pos 0), get_or xs 6 (pos 0), get_or xs 7 (pos 0), get_or xs 8 (pos 0), get_or xs 9 (pos 0), get_or xs 10 (pos 0), get_or xs 11 (pos 0), get_or xs 12 (pos 0), get_or xs 13 (pos 0), get_or xs 14 (pos 0), get_or xs 15 (pos 0) ]
-listed16 xs is = grind
-
 all-filled : (raster : List ℤ) (qp : ℕ) (skip_dc : Bool) (levels : List ℤ) → length levels ≡ 16
     → Filled raster qp (cond skip_dc 1 0) 16 levels → levels ≡ scan raster qp skip_dc
-all-filled raster qp false levels long (done, _) = listed16 levels long ∙ λ i. [ done 0 omega i, done 1 omega i, done 2 omega i, done 3 omega i, done 4 omega i, done 5 omega i, done 6 omega i, done 7 omega i, done 8 omega i, done 9 omega i, done 10 omega i, done 11 omega i, done 12 omega i, done 13 omega i, done 14 omega i, done 15 omega i ]
-all-filled raster qp true levels long (done, rest) = listed16 levels long ∙ λ i. [ done 0 omega i, done 1 omega i, done 2 omega i, done 3 omega i, done 4 omega i, done 5 omega i, done 6 omega i, done 7 omega i, done 8 omega i, done 9 omega i, done 10 omega i, done 11 omega i, done 12 omega i, done 13 omega i, done 14 omega i, rest 15 omega i ]
+all-filled raster qp false levels long (done, _) = Exact.listed16 (pos 0) levels long ∙ λ i. [ done 0 omega i, done 1 omega i, done 2 omega i, done 3 omega i, done 4 omega i, done 5 omega i, done 6 omega i, done 7 omega i, done 8 omega i, done 9 omega i, done 10 omega i, done 11 omega i, done 12 omega i, done 13 omega i, done 14 omega i, done 15 omega i ]
+all-filled raster qp true levels long (done, rest) = Exact.listed16 (pos 0) levels long ∙ λ i. [ done 0 omega i, done 1 omega i, done 2 omega i, done 3 omega i, done 4 omega i, done 5 omega i, done 6 omega i, done 7 omega i, done 8 omega i, done 9 omega i, done 10 omega i, done 11 omega i, done 12 omega i, done 13 omega i, done 14 omega i, rest 15 omega i ]
 
 first-small : (skip_dc : Bool) → cond skip_dc 1 0 ≤ 1
 first-small skip_dc = grind_qf

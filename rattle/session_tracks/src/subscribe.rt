@@ -1,6 +1,6 @@
 //! The subscriber's half: one subscription of ours, which writes a track's groups into the engine.
 
-use crate::wire::{VERSION, place};
+use crate::wire::{From, VERSION, place};
 use moq_coding::StreamError;
 use moq_coding::coding::DecodeError;
 use moq_lite::{Anchor, Edge, Groups, LiveRanges, Position, Range, SubscribeResponse, SubscribeUpdate};
@@ -51,7 +51,10 @@ pub struct Subscription {
 
 /// The first group that a range names.
 fn first(range: &Range) -> Option<u64> {
-    place(range)?.start
+    match place(range)?.start {
+        From::Group(key) => Some(key),
+        From::Newest | From::Time(_) => None,
+    }
 }
 
 impl Subscription {

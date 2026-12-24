@@ -1,5 +1,6 @@
 //! Compares `rattle/moq_mux_core`, `rattle/moq_mux_fmp4` and `rattle/moq_jitter` with moq-mux itself. Both run `src/cases.rt` of each.
 
+mod changes;
 mod inits;
 mod inputs;
 mod loose;
@@ -25,7 +26,7 @@ pub struct Target {
     input: fn(&mut Pcg64Mcg) -> Vec<u8>,
 }
 
-pub const TARGETS: [Target; 12] = [
+pub const TARGETS: [Target; 13] = [
     Target {
         folder: "moq_mux_core",
         name: "annexb",
@@ -104,6 +105,13 @@ pub const TARGETS: [Target; 12] = [
         input: scripts::stream,
     },
     Target {
+        folder: "moq_mux_fmp4",
+        name: "catalog",
+        real: moq_mux::open_writer::catalog,
+        port: moq_mux_fmp4::catalog,
+        input: scripts::catalog,
+    },
+    Target {
         folder: "moq_jitter",
         name: "jitter",
         real: moq_mux::open_jitter::jitter,
@@ -158,6 +166,7 @@ fn outcome(name: &str, answer: &[u8]) -> String {
             }
             tracks => format!("{tracks} tracks"),
         },
+        _ if name == "catalog" => changes::outcome(answer),
         Some(error) if name == "stream" && !matches!(error, 0 | 3) => format!("error {error}"),
         _ if name == "stream" => {
             // A track's number is in each `tfhd`.
@@ -328,6 +337,7 @@ fn record(target: &Target) {
             ("jitter", true) => 40,
             ("jitter", false) => 400,
             ("scale", _) => 40,
+            ("catalog", _) => 4,
             ("init" | "pass" | "stream", _) => 8,
             _ if outcome.contains("error") => 12,
             ("write" | "segment" | "remux", _) => 80,

@@ -1,0 +1,66 @@
+-- The goals of `src/settle.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Settle ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, has_some, same_or_not
+use Rattle.snek_ledger.crate.needs as needs
+from Rattle.snek_ledger.specs.Lemmas.Trees use at_pushed, holds, same_some
+from Rattle.snek_ledger.specs.Runs use AllHold, Names
+from Rattle.snek_ledger.specs.Steps use at
+from RattleGenerated.Prelude use Some, false, inl, inr, length, true, ◌<◌, ◌≡◌, ◌≤◌
+from native.List use set
+from std.Path use ap, sym, ◌∙◌, subst
+
+pub settle-rests-returns {𝓁} : needs.settle-rests-returns-goal {𝓁}
+settle-rests-returns known _ id needed =
+    let below = at_bound known.args.needs.now needed.0 needed.1 in
+    known.needs.invariant.0 needed.0 id omega needed.1
+
+pub settle-is_closed-returns {𝓁} : needs.settle-is_closed-returns-goal {𝓁}
+settle-is_closed-returns known _ input id there from =
+    let below = at_bound known.args.inputs.now there.0 there.1 in
+    known.inputs.invariant.0 there.0 id input omega there.1 from
+
+pub settle-marked-steps-preserved {𝓁} : needs.settle-marked-steps-preserved-goal {𝓁}
+settle-marked-steps-preserved known =
+    (λ id is. elim (at_pushed known.steps.marks false id (sym (ap (λ it. at it id) known.push.ensures.value) ∙ is)) [
+        | inl before ↦ known.steps.invariant.0 id before
+        | inr same ↦ absurd (grind_qf only same)
+      ],
+      omega)
+
+pub settle-marked-needs-preserved {𝓁} : needs.settle-marked-needs-preserved-goal {𝓁}
+settle-marked-needs-preserved known =
+    (elim known.if-id-len.branch [
+      | inl way ↦ λ id is.
+        let one = known.element-needs.value in
+        let now : at (set known.needs.marks one true) id ≡ Some true =
+          sym (ap (λ it. at it id)
+            (way.marks-is ∙ sym way.deref_mut.ensures.after ∙ way.end-value ∙ ap (λ it. set it one true) way.deref_mut.ensures.before)) ∙ is in
+        elim (same_or_not id one) [
+        | inl same ↦ (known.needs.i, known.element-needs.is ∙ ap Some (sym same))
+        | inr other ↦ known.needs.invariant.0 id (sym (at_set_other known.needs.marks one id true other) ∙ now)
+        ]
+      | inr way ↦ λ id is. known.needs.invariant.0 id (sym (ap (λ it. at it id) way.marks-is) ∙ is)
+    ],
+      omega)
+
+pub settle-shown-returns {𝓁} : needs.settle-shown-returns-goal {𝓁}
+settle-shown-returns known digest is h grounded =
+    let it = known.args.it.now in
+    let needs = known.args.needs.now in
+    let some = has_some needs 0 (grind only (known.if-len-eq0.is, known.len.ensures.value)) in
+    let rests = known.rests.ensures.value known.if-not-rests.is in
+    let all : AllHold known.args.assumes h it needs = ((some.0, (0, some.1)), holds h it known.args.assumes needs rests grounded) in
+    (all,
+      elim known.match-place.branch [
+      | inl way ↦ subst (λ it_is. Names it needs it_is digest) (sym way.in-None.is) (same_some (sym is ∙ way.value-is))
+      | inr way ↦
+        subst (λ it_is. Names it needs it_is digest) (sym way.in-Some.is)
+          (elim way.match-output.branch [
+            | inl found ↦
+              let hash = found.in-Some-output.field-0 in
+              (hash, same_some (sym is ∙ way.value-is ∙ found.value-is), way.output.ensures.value hash found.in-Some-output.is)
+            | inr lost ↦ absurd (grind_qf only (is, way.value-is, lost.value-is))
+          ])
+      ])

@@ -1,6 +1,6 @@
-//! `core`'s low-level helpers through mir2rs beside hand-written Rust, for `just simd-bench`.
+//! The loops of `kernels` beside hand-written Rust, for `just simd-bench`.
 
-use kernels::{amplitudes, decibels, find, find_by_byte};
+use kernels::{amplitudes, decibels, find};
 use std::fmt;
 use std::hint::black_box;
 use swole::bench;
@@ -46,11 +46,6 @@ fn code_simd(it: &mut Box<[u8]>) -> Option<usize> {
     find(it)
 }
 
-#[bench(args = UNITS, setup = unit)]
-fn code_find_byte(it: &mut Box<[u8]>) -> Option<usize> {
-    find_by_byte(it)
-}
-
 /// What `moq_mux_core` does.
 #[bench(args = UNITS, setup = unit)]
 fn code_loop(it: &mut Box<[u8]>) -> Option<usize> {
@@ -63,7 +58,7 @@ fn code_memchr(it: &mut Box<[u8]>) -> Option<usize> {
     memchr::memmem::find(it, &[0, 0, 1])
 }
 
-/// Bytes that an attacker would pick against a search for each 1.
+/// Bytes that an attacker would pick: each 1 could end a start code.
 fn ones(length: Length) -> Box<[u8]> {
     vec![1; length.0].into()
 }
@@ -71,11 +66,6 @@ fn ones(length: Length) -> Box<[u8]> {
 #[bench(args = UNITS, setup = ones)]
 fn ones_simd(it: &mut Box<[u8]>) -> Option<usize> {
     find(it)
-}
-
-#[bench(args = UNITS, setup = ones)]
-fn ones_find_byte(it: &mut Box<[u8]>) -> Option<usize> {
-    find_by_byte(it)
 }
 
 #[bench(args = UNITS, setup = ones)]

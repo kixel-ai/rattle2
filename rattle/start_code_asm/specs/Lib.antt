@@ -1,2 +1,0 @@
-pub mod Labels
-pub from Rattle.kernels.specs use IsFirstCode, IsNextCode

@@ -5,7 +5,7 @@ mod levels {
     pub use kernels::{amplitudes, decibels};
 }
 mod start_code {
-    pub use kernels::{find, find_by_byte};
+    pub use kernels::find;
 }
 
 #[path = "../../../rattle/kernels/src/cases.rt"]

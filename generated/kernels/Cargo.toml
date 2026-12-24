@@ -21,9 +21,5 @@ swole = "=0.2.0"
 name = "kernels"
 harness = false
 
-[[bench]]
-name = "helpers"
-harness = false
-
 [lints]
 workspace = true

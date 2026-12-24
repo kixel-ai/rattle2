@@ -3,25 +3,9 @@
 targets = ["host", "asan", "wasm32", "armv7", "simd"]
 # What safe Rust can call.
 exports = [
-  "kernels::helpers::cube_roots",
-  "kernels::helpers::swap_disjoint",
-  "kernels::helpers::swap_split",
-  "kernels::helpers::places_lowest",
-  "kernels::helpers::places_zeros",
-  "kernels::helpers::scale_carrying",
-  "kernels::helpers::scale_wide",
-  "kernels::helpers::below_select",
-  "kernels::helpers::below_if",
-  "kernels::helpers::equal_bulk",
-  "kernels::helpers::equal_loop",
-  "kernels::helpers::copy_bulk",
-  "kernels::helpers::copy_loop",
-  "kernels::helpers::last_bulk",
-  "kernels::helpers::last_loop",
   "kernels::levels::amplitudes",
   "kernels::levels::decibels",
   "kernels::start_code::find",
-  "kernels::start_code::find_by_byte",
 ]
 
 # What Rattle's interpreter runs, for the tests to compare. They compile its source as Rust, so it isn't translated.

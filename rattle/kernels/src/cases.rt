@@ -2,19 +2,15 @@
 //! Rust, against the translation, so it has to mean the same in both languages.
 
 use crate::levels::{amplitudes, decibels};
-use crate::start_code::{find, find_by_byte};
+use crate::start_code::find;
 
 fn mixed(hash: u64, value: u64) -> u64 {
     (hash ^ value).wrapping_mul(0x100000001b3).rotate_left(5)
 }
 
-/// Where the first start code is, plus 1, or 0. Both ways have to agree.
+/// Where the first start code is, plus 1, or 0.
 pub fn start_code_cases(bytes: &[u8]) -> u64 {
-    let (one, other) = (find(bytes), find_by_byte(bytes));
-    if one != other {
-        return u64::MAX;
-    }
-    match one {
+    match find(bytes) {
         Some(at) => (at as u64).wrapping_add(1),
         None => 0,
     }

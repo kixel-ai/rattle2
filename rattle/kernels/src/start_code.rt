@@ -1,20 +1,11 @@
 //! The first `0 0 1` in a buffer, which starts each unit of H.264 and H.265 in Annex B.
 
-use core::slice::{copy_chunk_at, words::find_byte};
+use core::slice::copy_chunk_at;
 use std::simd::{cmp::*, prelude::*};
 
 /// Where the first `0 0 1` begins. It tests 32 places at a time.
 pub fn find(bytes: &[u8]) -> Option<usize>
     ensures { specs.IsFirstCode bytes.now result }
-{
-    let at = skip(bytes);
-    if bytes.len() - at >= 34 { Some(at) } else { rest(bytes, at) }
-}
-
-/// The first of the places in whole blocks of 32 that a `0 0 1` begins at, or else how many such places there are.
-#[inline]
-pub fn skip(bytes: &[u8]) -> usize
-    ensures { specs.IsNextCode bytes.now (32 * ((length bytes.now - 2) / 32)) result }
 {
     let len = bytes.len();
     let mut at = 0;
@@ -25,15 +16,15 @@ pub fn skip(bytes: &[u8]) -> usize
         let second = u8x32::from_array(copy_chunk_at(bytes, at + 1)).simd_eq(zero);
         let third = u8x32::from_array(copy_chunk_at(bytes, at + 2)).simd_eq(u8x32::splat(1));
         if let Some(place) = (first & second & third).first_set() {
-            return at + place;
+            return Some(at + place);
         }
         at += 32;
     }
-    at
+    rest(bytes, at)
 }
 
 /// The first one from `at` on, where none begins before it.
-pub fn rest(bytes: &[u8], mut at: usize) -> Option<usize>
+fn rest(bytes: &[u8], mut at: usize) -> Option<usize>
     requires { at ≤ length bytes.now × specs.NoneBefore bytes.now at }
     ensures { specs.IsFirstCode bytes.now result }
 {
@@ -47,21 +38,6 @@ pub fn rest(bytes: &[u8], mut at: usize) -> Option<usize>
             // None begins at any of these three.
             at += 3;
         }
-    }
-    None
-}
-
-/// The same by `find_byte`, which looks for each 1.
-pub fn find_by_byte(bytes: &[u8]) -> Option<usize>
-    ensures { specs.IsFirstCode bytes.now result }
-{
-    let mut at = 0;
-    'ones: while let Some(ahead) = find_byte(1, bytes.split_at(at).1) {
-        let one = at + ahead;
-        if one >= 2 && bytes[one - 1] == 0 && bytes[one - 2] == 0 {
-            return Some(one - 2);
-        }
-        at = one + 1;
     }
     None
 }

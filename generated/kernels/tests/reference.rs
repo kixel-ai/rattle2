@@ -1,6 +1,6 @@
 //! Compares the translation with short Rust that doesn't share anything with it, and with what the ports that it might replace give.
 
-use kernels::{amplitudes, decibels, find, find_by_byte};
+use kernels::{amplitudes, decibels, find};
 
 /// SplitMix64.
 struct Random(u64);
@@ -31,7 +31,6 @@ fn start_codes_of_every_place() {
             .collect();
         let expected = bytes.windows(3).position(|it| it == [0, 0, 1]);
         assert_eq!(find(&bytes), expected, "{bytes:x?}");
-        assert_eq!(find_by_byte(&bytes), expected, "{bytes:x?}");
         assert_eq!(memchr::memmem::find(&bytes, &[0, 0, 1]), expected);
     }
 }

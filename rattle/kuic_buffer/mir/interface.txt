@@ -29,6 +29,13 @@ public_fn "kuic_buffer::assembler::impl-Assembler::new" {
     clause "ensures"
     clause "ensures"
 }
+public_fn "kuic_buffer::assembler::impl-Assembler::widen" {
+    doc Lets the peer send as many as `window` bytes more than were read. It can't be fewer than before.
+    on "Assembler" "kuic_buffer::assembler::Assembler"
+    receiver "&mut self" "kuic_buffer::assembler::Assembler"
+    parameter window "u64"
+    clause "ensures"
+}
 public_fn "kuic_buffer::assembler::impl-Assembler::insert" {
     doc Keeps the bytes that are new. False, and nothing changes, if the last is beyond the window.
     on "Assembler" "kuic_buffer::assembler::Assembler"
@@ -74,6 +81,7 @@ public_fn "kuic_buffer::assembler::impl-Assembler::buffered" {
     on "Assembler" "kuic_buffer::assembler::Assembler"
     receiver "&self" "kuic_buffer::assembler::Assembler"
     result "u64"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
 }
@@ -237,6 +245,7 @@ public_fn "kuic_buffer::send_buffer::impl-SendBuffer::poll_transmit" {
     clause "ensures"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "kuic_buffer::send_buffer::impl-SendBuffer::unacked" {
     doc Whether any of these isn't in the front that the peer has.
@@ -245,6 +254,13 @@ public_fn "kuic_buffer::send_buffer::impl-SendBuffer::unacked" {
     parameter range "Range<u64>"
     result "bool"
     clause "ensures"
+}
+public_fn "kuic_buffer::send_buffer::impl-SendBuffer::acked_after_gap" {
+    doc What the peer has of these after a gap.
+    on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
+    parameter range "Range<u64>"
+    result "RangeSet" "kuic_base::range_set::RangeSet"
 }
 public_fn "kuic_buffer::send_buffer::impl-SendBuffer::duplicate" {
     doc What `poll_transmit` would give for these if they were lost, without that they count as lost.
@@ -328,6 +344,18 @@ public_fn "kuic_buffer::send_buffer::impl-SendBuffer::buffered" {
     receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
     result "u64"
     clause "ensures"
+}
+public_fn "kuic_buffer::send_buffer::impl-SendBuffer::cost" {
+    doc How many bytes it keeps, with about those that its lists of ranges take. A peer can make these long by what it acknowledges.
+    on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
+    result "u64"
+}
+public_fn "kuic_buffer::send_buffer::impl-SendBuffer::has_lost" {
+    doc Whether anything is to be sent again.
+    on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
+    receiver "&self" "kuic_buffer::send_buffer::SendBuffer"
+    result "bool"
 }
 public_fn "kuic_buffer::send_buffer::impl-SendBuffer::acks" {
     doc What the peer has after `acked`, of these.

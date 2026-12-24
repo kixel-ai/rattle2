@@ -31,3 +31,7 @@ exports = [
 
 # What Rattle's interpreter runs, for the tests to compare.
 interpreted = ["kodecs_h265::cases::stream_cases"]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/kodecs"

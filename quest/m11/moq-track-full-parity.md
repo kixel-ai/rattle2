@@ -16,7 +16,7 @@
 - **Quiet tracks:** when slabs run out, copy small live edges into a shared slab and release theirs. Each `SliceRef` has one owner, so that is a copy and a release. The case in [issue 77](https://github.com/kixel-ai/rattle2/issues/77) becomes a test, and a bound on what quiet tracks hold becomes a contract.
 - **Prove** as before that nothing panics, no `Owed` is lost, and the bill is the sum of what is held. Add that a subscription's change strands no reader and that a group which expires by media time wakes its readers.
 - Keep crates near 1,000 lines, so split `track_parts` and the engine as they grow.
-- Plant bugs for each new part. Measure with `just track-sim` after each, since the engine's lead over `moq-net` is partly that it did less.
+- Plant bugs for each new part. Measure with `just rs-bench moq_track` after each, since the engine's lead over `moq-net` is partly that it did less.
 - `js/net`'s `track.ts` answers the same scripts where it has the same behavior. List what differs.
 
 ## Closes

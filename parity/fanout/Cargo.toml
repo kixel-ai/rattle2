@@ -1,4 +1,4 @@
-# Not a member of the root's workspace: only `just fanout-bench` needs moq's repository, which `fetch.sh` downloads.
+# Not a member of the root's workspace: only `just rs-bench fanout` needs moq's repository, which `fetch.sh` downloads.
 [workspace]
 
 [package]

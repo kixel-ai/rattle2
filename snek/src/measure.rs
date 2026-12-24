@@ -1,13 +1,13 @@
 //! `snek bench`: how fast Rattle's own x86-64 binary of each program is, against a commit's or against LLVM's.
 
-use crate::repo::Repo;
+use crate::repo::Tree;
 use crate::store::Store;
 use crate::{Host, drive, rs};
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
 use serde::Serialize;
 use snek::Digest;
-use snek::bench::{self, Measured, Programs};
+use snek::bench::{self, Cost, Measured, Programs};
 use snek::manifest::name_of;
 use snek::plan::{Kind, MEASURED, Mode, Plan, StepId};
 use snek::session::{Found, Outputs, Policy, Session, State};
@@ -42,7 +42,7 @@ pub struct Bench {
     /// Also build the same programs with `snek rs` and rustc, and say how Rattle's compiler compares with LLVM
     #[arg(long, conflicts_with = "base")]
     compare_rs: bool,
-    /// Time them on this host instead, which moves with its load
+    /// Take the CPU time of all their threads on this host instead, which moves with its load
     #[arg(long)]
     wall: bool,
     /// Print everything as JSON
@@ -52,17 +52,18 @@ pub struct Bench {
 
 /// What a cost is of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-enum Unit {
+#[serde(rename_all = "snake_case")]
+pub enum Unit {
     Instructions,
-    Nanoseconds,
+    /// Of all threads together, for user and system.
+    CpuNanoseconds,
 }
 
 impl Unit {
-    fn word(self) -> &'static str {
+    pub fn word(self) -> &'static str {
         match self {
             Unit::Instructions => "instructions",
-            Unit::Nanoseconds => "ns",
+            Unit::CpuNanoseconds => "CPU ns",
         }
     }
 }
@@ -72,10 +73,11 @@ impl Unit {
 struct Entry {
     path: String,
     /// One pass over the recorded inputs.
-    cost: u64,
+    #[serde(flatten)]
+    cost: Cost,
     /// The same of the commit, unless it lacks the function.
     #[serde(skip_serializing_if = "Option::is_none")]
-    base: Option<u64>,
+    base: Option<Cost>,
     /// Whether the commit gave other answers, so that it did other work.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     base_answers_differ: bool,
@@ -159,7 +161,7 @@ pub fn run(host: &Host, words: &Bench) -> Result<Report> {
     }
     let mut base = None;
     if let Some(commit) = &words.base {
-        let tree = Tree::of(&host.repo, commit)?;
+        let tree = Tree::of(&host.repo, Tree::commit(&host.repo, commit)?)?;
         at_base(&tree, &host.store, &mut programs)
             .with_context(|| format!("can't build {}, the commit to compare with", tree.commit))?;
         base = Some(tree.commit.clone());
@@ -167,7 +169,7 @@ pub fn run(host: &Host, words: &Bench) -> Result<Report> {
     let measured = measure(host, &programs, valgrind.as_deref())?;
     let unit = match valgrind {
         Some(_) => Unit::Instructions,
-        None => Unit::Nanoseconds,
+        None => Unit::CpuNanoseconds,
     };
     report(unit, base, &programs, &measured)
 }
@@ -292,51 +294,9 @@ fn go(
     Ok(made)
 }
 
-/// The files of a commit, in a folder that goes with this.
-struct Tree {
-    commit: String,
-    folder: tempfile::TempDir,
-}
-
-impl Tree {
-    fn of(repo: &Repo, commit: &str) -> Result<Self> {
-        let git = |words: &[&str]| {
-            crate::repo::output(Command::new("git").args(words).current_dir(&repo.root))
-        };
-        let commit = git(&[
-            "rev-parse",
-            "--verify",
-            "--end-of-options",
-            &format!("{commit}^{{commit}}"),
-        ])?;
-        let commit = commit.trim().to_owned();
-        let place = repo.root.join(".tmp/snek");
-        fs::create_dir_all(&place)?;
-        let folder = tempfile::Builder::new().prefix("base-").tempdir_in(place)?;
-        let archive = folder.path().join("tree.tar");
-        let to = archive
-            .to_str()
-            .context("the checkout's folder isn't UTF-8")?;
-        git(&["archive", "--output", to, &commit])?;
-        crate::repo::output(
-            Command::new("tar")
-                .arg("-xf")
-                .arg(&archive)
-                .current_dir(folder.path()),
-        )?;
-        Ok(Tree { commit, folder })
-    }
-}
-
 /// Compiles the programs that the commit has too, with its own sources and its own Rattle.
 fn at_base(tree: &Tree, store: &Store, programs: &mut [Program]) -> Result<()> {
-    ensure!(
-        tree.folder.path().join("snek.toml").exists(),
-        "it is from before each crate had a snek.toml"
-    );
-    let host = Host::at(Repo {
-        root: tree.folder.path().to_owned(),
-    })?;
+    let host = Host::at(tree.repo())?;
     let mut shared = Vec::new();
     let mut wanted = Wanted::new();
     for it in programs {
@@ -547,7 +507,10 @@ fn report(
         }
     }
     let native_to_llvm = (!llvm.is_empty()).then(|| {
-        let pairs = native.iter().zip(&llvm).map(|(a, b)| (a.cost, b.cost));
+        let pairs = native
+            .iter()
+            .zip(&llvm)
+            .map(|(a, b)| (a.cost.cost, b.cost.cost));
         mean_ratio(pairs)
     });
     Ok(Report {
@@ -560,7 +523,7 @@ fn report(
 }
 
 /// The geometric mean of the first of each pair divided by the second.
-fn mean_ratio(pairs: impl Iterator<Item = (u64, u64)>) -> Result<f64> {
+pub fn mean_ratio(pairs: impl Iterator<Item = (u64, u64)>) -> Result<f64> {
     let (mut sum, mut count) = (0.0, 0.0);
     for (above, below) in pairs {
         ensure!(
@@ -592,34 +555,43 @@ impl Report {
 
     fn table(&self, title: &str, table: &Table) -> Result<String> {
         let unit = self.unit.word();
-        let mut rows = vec![["entry", "base", unit, "change"].map(str::to_owned)];
-        for it in &table.entries {
-            let change = match it.base {
-                Some(_) if it.base_answers_differ => "other answers".to_owned(),
-                Some(base) if base == it.cost => "same".to_owned(),
-                Some(0) => "from 0".to_owned(),
-                Some(base) => format!("{:+.1}%", (it.cost as f64 / base as f64 - 1.0) * 100.0),
-                None => "new".to_owned(),
-            };
-            let base = it.base.map_or_else(|| "-".to_owned(), grouped);
-            rows.push([it.path.clone(), base, grouped(it.cost), change]);
-        }
         let mut text = format!("{title}: {unit} of one pass over the recorded inputs");
+        let has_clock = self.unit == Unit::CpuNanoseconds;
+        let mut pairs = Vec::new();
+        let mut rows = Vec::new();
         if let Some(base) = &self.base {
-            write!(text, ", against {base:.12}")?;
-        }
-        text.push('\n');
-        let path = rows.iter().map(|it| it[0].len()).max().unwrap_or_default();
-        for [name, base, cost, change] in &rows {
-            write!(text, "{name:path$}")?;
-            if self.base.is_some() {
-                writeln!(text, "{base:>16}{cost:>16}{change:>15}")?;
-            } else {
-                writeln!(text, "{cost:>16}")?;
+            writeln!(text, ", against {base:.12}")?;
+            rows.push(row(
+                ["entry", "base", "now", "change"],
+                ["base", "now"],
+                has_clock,
+            ));
+            for it in &table.entries {
+                let change = match (it.base_answers_differ, &it.base) {
+                    (true, _) => "other answers".to_owned(),
+                    (false, base) => change(it.cost, base.as_ref()),
+                };
+                let base = it.base.filter(|_| !it.base_answers_differ);
+                pairs.extend(base.map(|base| (it.cost.cost, base.cost)));
+                let mut row = vec![
+                    it.path.clone(),
+                    shown(it.base),
+                    grouped(it.cost.cost),
+                    change,
+                ];
+                row.extend(clock([it.base, Some(it.cost)], has_clock));
+                rows.push(row);
+            }
+        } else {
+            text.push('\n');
+            rows.push(row(["entry", unit], ["ns"], has_clock));
+            for it in &table.entries {
+                let mut row = vec![it.path.clone(), grouped(it.cost.cost)];
+                row.extend(clock([Some(it.cost)], has_clock));
+                rows.push(row);
             }
         }
-        let same = table.entries.iter().filter(|it| !it.base_answers_differ);
-        let pairs: Vec<_> = same.filter_map(|it| Some((it.cost, it.base?))).collect();
+        text.push_str(&columns(&rows));
         if !pairs.is_empty() {
             let ratio = mean_ratio(pairs.iter().copied())?;
             writeln!(
@@ -632,8 +604,71 @@ impl Report {
     }
 }
 
+/// The head of a table. What only the clock says comes last, and nothing is ranked by it.
+pub fn row<const N: usize, const M: usize>(
+    head: [&str; N],
+    elapsed: [&str; M],
+    has_clock: bool,
+) -> Vec<String> {
+    let elapsed = elapsed.iter().filter(|_| has_clock);
+    let elapsed = elapsed.map(|it| format!("elapsed: {it}"));
+    head.iter()
+        .map(|it| (*it).to_owned())
+        .chain(elapsed)
+        .collect()
+}
+
+/// What the clock says of these, if they were timed.
+pub fn clock<const N: usize>(
+    of: [Option<Cost>; N],
+    has_clock: bool,
+) -> impl Iterator<Item = String> {
+    let elapsed = of.into_iter().filter(move |_| has_clock);
+    elapsed.map(|it| {
+        let elapsed = it.and_then(|it| it.elapsed);
+        elapsed.map_or_else(|| "-".to_owned(), grouped)
+    })
+}
+
+/// A cost in a table.
+pub fn shown(cost: Option<Cost>) -> String {
+    cost.map_or_else(|| "-".to_owned(), |it| grouped(it.cost))
+}
+
+/// The first column to the left and the others to the right, each as wide as it has to be.
+pub fn columns(rows: &[Vec<String>]) -> String {
+    let width = |at: usize| {
+        let cells = rows.iter().filter_map(|it| it.get(at));
+        cells.map(|it| it.chars().count()).max().unwrap_or_default()
+    };
+    let mut text = String::new();
+    for row in rows {
+        let mut line = String::new();
+        for (at, cell) in row.iter().enumerate() {
+            let width = width(at);
+            line.push_str(&match at {
+                0 => format!("{cell:width$}"),
+                _ => format!("  {cell:>width$}"),
+            });
+        }
+        text.push_str(line.trim_end());
+        text.push('\n');
+    }
+    text
+}
+
+/// By how much a cost changed.
+pub fn change(now: Cost, before: Option<&Cost>) -> String {
+    match before.map(|it| it.cost) {
+        None => "new".to_owned(),
+        Some(before) if before == now.cost => "same".to_owned(),
+        Some(0) => "from 0".to_owned(),
+        Some(before) => format!("{:+.1}%", (now.cost as f64 / before as f64 - 1.0) * 100.0),
+    }
+}
+
 /// With a comma after each three digits, from the right.
-fn grouped(number: u64) -> String {
+pub fn grouped(number: u64) -> String {
     let digits = number.to_string();
     let mut text = String::new();
     for (index, digit) in digits.chars().enumerate() {

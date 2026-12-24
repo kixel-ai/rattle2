@@ -47,3 +47,7 @@ interpreted = [
   "kodecs_rtmp_wire::cases::chunks_cases",
   "kodecs_rtmp_wire::cases::serializer_cases",
 ]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/kodecs"

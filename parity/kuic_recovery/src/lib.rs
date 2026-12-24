@@ -16,6 +16,8 @@ pub mod flow;
 #[allow(dead_code, reason = "the same")]
 #[path = "../../../.tmp/kuic/frame.rs"]
 mod frame;
+#[path = "../../kuic/src/harness.rs"]
+pub mod harness;
 #[allow(dead_code, reason = "the same")]
 #[path = "../../../.tmp/kuic/limits.rs"]
 mod limits;
@@ -69,3 +71,81 @@ pub(crate) use surroundings::*;
 pub(crate) use token::ResetToken;
 pub(crate) use transport_error::{Code as TransportErrorCode, Error as TransportError};
 pub(crate) use varint::VarInt;
+
+use harness::Script;
+
+/// What kuic's own code answers, and what the port does.
+pub const SCRIPTS: &[Script] = &[
+    Script {
+        name: "number",
+        kuic: script::number_cases,
+        port: kuic_recovery::number_cases,
+        distinct: 50,
+    },
+    Script {
+        name: "sent",
+        kuic: script::sent_cases,
+        port: kuic_recovery::sent_cases,
+        distinct: 50,
+    },
+    Script {
+        name: "lost",
+        kuic: script::lost_cases,
+        port: kuic_recovery::lost_cases,
+        distinct: 50,
+    },
+    Script {
+        name: "queue",
+        kuic: script::queue_cases,
+        port: kuic_recovery::queue_cases,
+        distinct: 50,
+    },
+    Script {
+        name: "key",
+        kuic: script::key_cases,
+        port: kuic_recovery::key_cases,
+        distinct: 50,
+    },
+    Script {
+        name: "clock",
+        kuic: script::clock_cases,
+        port: kuic_recovery::clock_cases,
+        distinct: 50,
+    },
+    Script {
+        name: "frequency",
+        kuic: script::frequency_cases,
+        port: kuic_recovery::frequency_cases,
+        distinct: 50,
+    },
+    Script {
+        name: "mtu",
+        kuic: script::mtu_cases,
+        port: kuic_recovery::mtu_cases,
+        distinct: 50,
+    },
+    Script {
+        name: "path",
+        kuic: script::path_cases,
+        port: kuic_recovery::path_cases,
+        distinct: 50,
+    },
+    Script {
+        name: "bandwidth",
+        kuic: script::bandwidth_cases,
+        port: kuic_recovery::bandwidth_cases,
+        distinct: 50,
+    },
+    Script {
+        name: "map",
+        kuic: script::map_cases,
+        port: kuic_recovery::map_cases,
+        distinct: 50,
+    },
+    Script {
+        name: "own",
+        kuic: own::own_cases,
+        port: kuic_recovery::own_cases,
+        distinct: 50,
+    },
+];

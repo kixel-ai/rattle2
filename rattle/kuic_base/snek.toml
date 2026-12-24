@@ -15,3 +15,7 @@ interpreted = [
   "kuic_base::script::varint_cases",
   "kuic_base::script::codec_cases",
 ]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/kuic"

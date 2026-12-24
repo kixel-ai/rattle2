@@ -60,3 +60,12 @@ interpreted = [
   "moq_wire::announces_cases",
   "moq_wire::leaf::leaf_cases",
 ]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/wire"
+
+[[rs.benches]]
+package = "parity/wire"
+name = "wire"
+pairs = [["read_and_write[*/port]", "read_and_write[*/moq]"]]

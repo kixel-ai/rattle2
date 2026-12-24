@@ -62,3 +62,7 @@ interpreted = [
   "moq_auth::lease_cases",
   "moq_auth::leaf::leaf_cases",
 ]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/auth"

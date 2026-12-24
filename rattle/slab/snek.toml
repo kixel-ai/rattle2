@@ -47,3 +47,18 @@ interpreted = ["slab::cases::cache_cases", "slab::cases::store_cases"]
 # The packages by hand around it, and where they are tested.
 [rs.wrappers]
 rattle-slab = ["host", "asan", "wasm32", "armv7"]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "slab"
+name = "slab"
+pairs = [
+  [
+    "small_slab[*]",
+    "small_moq[*]",
+  ],
+  [
+    "stream_slab[*]",
+    "stream_moq_unsafe[*]",
+  ],
+]

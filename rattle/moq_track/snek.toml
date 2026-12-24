@@ -62,3 +62,12 @@ interpreted = [
 # The packages by hand around it, and where they are tested.
 [rs.wrappers]
 rattle-track = ["host", "asan", "wasm32", "armv7"]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/wire"
+
+[[rs.benches]]
+package = "parity/wire"
+name = "track"
+pairs = [["live[*/port]", "live[*/moq]"]]

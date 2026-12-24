@@ -18,3 +18,18 @@ interpreted = [
   "wire_simd::cases::varints_cases",
   "wire_simd::cases::mask_cases",
 ]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "generated/wire_simd"
+name = "wire"
+pairs = [
+  [
+    "mask_port[*]",
+    "mask_tungstenite[*]",
+  ],
+  [
+    "varints_port[*]",
+    "varints_by_hand[*]",
+  ],
+]

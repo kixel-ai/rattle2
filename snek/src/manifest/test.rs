@@ -177,3 +177,26 @@ fn only_a_commit_is_a_pin() {
         Error::BadCommit(_)
     ));
 }
+
+#[test]
+fn a_bench_compares_the_recorded_cases_unless_it_names_others() {
+    let bench = |text: &str| toml::from_str::<Bench>(text).unwrap();
+    let cases = bench("package = \"parity/a\"\n");
+    assert_eq!(cases.name, "cases");
+    let recorded = ["recorded[a/*/port]", "recorded[a/*/original]"].map(str::to_owned);
+    assert_eq!(cases.compared("a", false), [recorded]);
+    let own = bench("package = \"a\"\npairs = [[\"f\", \"g\"]]\nthreads = [[\"h\", \"i\"]]\n");
+    let [counted, timed] = [false, true].map(|it| own.compared("a", it));
+    assert_eq!(counted, [["f", "g"].map(str::to_owned)]);
+    assert_eq!(
+        timed,
+        [["f", "g"], ["h", "i"]].map(|it| it.map(str::to_owned))
+    );
+    // Without a clock, nothing takes the place of threads.
+    assert!(
+        bench("package = \"a\"\nthreads = [[\"h\", \"i\"]]\n")
+            .compared("a", false)
+            .is_empty()
+    );
+    assert!(toml::from_str::<Bench>("package = \"a\"\npair = []\n").is_err());
+}

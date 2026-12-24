@@ -51,3 +51,14 @@ interpreted = [
   "kuic_recovery::script::map_cases",
   "kuic_recovery::own::own_cases",
 ]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/kuic_recovery"
+fetch = "parity/kuic/fetch.sh"
+
+[[rs.benches]]
+package = "parity/kuic_recovery"
+name = "recovery"
+fetch = "parity/kuic/fetch.sh"
+pairs = [["packets[*/port]", "packets[*/kuic]"]]

@@ -45,6 +45,10 @@ migrate from to *options: toolchain
 bench *args: toolchain
     nix develop .#bench --command quest gate rattle/snek.sh bench {{ args }}
 
+# Count the instructions of each port's Rust, through LLVM, beside those of what it was ported from, or of a commit's port (`--base COMMIT`). `--wall` times them, and those that run threads. It gets the originals from GitHub.
+rs-bench *args:
+    nix develop .#bench --command quest gate cargo run --release -q -p snek -- rs bench {{ args }}
+
 # Test `snek` with Rattle, on crates that hold and crates that don't.
 test-prove: toolchain
     quest gate rattle/test.sh
@@ -163,23 +167,14 @@ hls: toolchain
     rattle/sandbox.sh --offline --proofs bash -euc 'for _ in {1..20}; do /proofs/players; done'
     quest gate python3 -I rattle/hls/bugs.py
 
-# Compare the translated wait core with kio (sim, bench or counts), or its lock with a weaker one (order).
-wait-bench mode *args:
-    nix develop .#bench --command quest gate wait/bench.sh {{ mode }} {{ args }}
-
 # Prove rattle/fanout with the pinned Rattle, run its tests and its two-thread program, and check that planted bugs are refused.
 fanout: toolchain
     quest gate rattle/fanout.sh
 
-# Compare the translated fanout ring with moq-net and moq's own ring (sim or bench). It gets moq from GitHub.
-fanout-bench mode *args:
-    parity/fanout/fetch.sh
-    nix develop .#bench --command quest gate parity/fanout/bench.sh {{ mode }} {{ args }}
-
-# Compare moq's relay on one chat track with the fanout ring, an engine per worker and what moq has (sim), or test the seam (test). It gets moq from GitHub.
-relay-bench mode *args:
+# Test what becomes of groups of many frames in moq's relay with these designs in it, which `just rs-bench worker fanout` counts. It gets moq from GitHub.
+relay-test:
     parity/relay/fetch.sh
-    nix develop .#bench --command quest gate parity/relay/bench.sh {{ mode }} {{ args }}
+    cd parity/relay && nix develop ../.. --command quest gate cargo test --release --test groups
 
 # Count a real moq-relay's instructions for each frame with each of these designs, by moq's own harness over QUIC. It takes rounds and numbers of workers.
 relay-process *args:
@@ -210,10 +205,6 @@ native-relay-bench *args: toolchain
 slab-bugs: toolchain
     quest gate python3 -I rattle/slab/bugs.py
 
-# Compare the translated slabs with moq's frame storage (sim or bench).
-slab-bench mode *args:
-    nix develop .#bench --command quest gate slab/bench.sh {{ mode }} {{ args }}
-
 # Measure the TypeScript and Python of rattle2-moq: the size of the .wasm, calls and copies across the boundary, and times.
 ffi-measure:
     quest gate ffi/measure.sh
@@ -236,10 +227,10 @@ ffi-bench:
 worker-bugs: toolchain
     quest gate python3 -I rattle/worker/bugs.py
 
-# Compare an engine per worker with moq-net's shared track and the least of a shared ring (sim, bench, latency or heap).
-worker-bench mode *args:
+# Print how old each message is when a reader has it (`latency MESSAGES_PER_SECOND SECONDS READERS`), or what all of it holds (`heap READERS`), with an engine per worker, moq-net's shared track and the least of a shared ring.
+worker-measure *args:
     parity/wire/fetch.sh
-    nix develop .#bench --command quest gate parity/worker/bench.sh {{ mode }} {{ args }}
+    cd parity/worker && nix develop ../..#bench --command quest gate cargo run -q --release -- {{ args }}
 
 # Check that Rattle refuses planted bugs in rattle/rangemap. `just mir rangemap` proves it.
 rangemap-bugs: toolchain
@@ -298,11 +289,6 @@ wire-record:
     parity/wire/fetch.sh
     quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- record >.tmp/wire/moq.txt
     mv .tmp/wire/moq.txt rattle/moq_wire/moq.txt
-
-# Compare how many instructions rattle/moq_wire and moq's own crates take, with swole.
-wire-sim:
-    parity/wire/fetch.sh
-    cd parity/wire && nix develop ../..#bench --command quest gate swole sim -- --bench wire
 
 # Compare rattle/moq_archive with moq's own archive, on this many random inputs of each kind. It gets moq from GitHub.
 archive count="500000":
@@ -381,11 +367,6 @@ track-record:
     quest gate cargo run --profile cache --manifest-path parity/wire/Cargo.toml -- record track >.tmp/wire/track.txt
     mv .tmp/wire/track.txt rattle/moq_track/moq.txt
 
-# Compare how many instructions a group takes in rattle/moq_track and in moq-net, for 1, 64 and 512 readers, with swole.
-track-sim:
-    parity/wire/fetch.sh
-    cd parity/wire && nix develop ../..#bench --command quest gate swole sim -- --bench track
-
 # Check that Rattle and its interpreter see planted bugs in rattle/moq_track and rattle/track_parts. `just mir moq_track` proves them.
 track-bugs: toolchain
     quest gate python3 -I rattle/bugs.py moq_track
@@ -425,11 +406,6 @@ kuic-base count="2000000": (kuic "base" count)
 
 # The same for rattle/kuic_buffer.
 kuic-buffer count="500000": (kuic "buffer" count)
-
-# Compare what the buffers and kuic's own cost, with swole (sim counts instructions, bench times).
-kuic-buffer-bench mode *args:
-    parity/kuic/fetch.sh
-    cd parity/kuic && nix develop ../..#bench --command quest gate swole {{ mode }} {{ args }} -- --bench buffer
 
 [private]
 kuic crate count:
@@ -510,11 +486,6 @@ kuic-recovery count="2000000":
     parity/kuic/fetch.sh
     quest gate cargo run --profile fuzz --manifest-path parity/kuic_recovery/Cargo.toml -- {{ count }}
 
-# Compare what a packet that is sent or received costs there and in kuic, with swole (sim counts instructions, bench times).
-kuic-recovery-bench mode *args:
-    parity/kuic/fetch.sh
-    cd parity/kuic_recovery && nix develop ../..#bench --command quest gate swole {{ mode }} {{ args }} -- --bench recovery
-
 # Record what kuic itself answers, which `just ci` compares with rattle/kuic_recovery. Then run `just mir kuic_recovery`.
 kuic-recovery-record:
     parity/kuic/fetch.sh
@@ -532,7 +503,3 @@ h264-bugs: toolchain
 # Check that Rattle refuses planted bugs in rattle/wire_simd. `just mir wire_simd` proves it.
 wire-simd-bugs: toolchain
     quest gate python3 -I rattle/bugs.py wire_simd
-
-# Compare the kernels on vectors with hand-written Rust, and with themselves on each set of registers (sim, bench, or wasm in wasmtime).
-simd-bench mode *args:
-    nix develop .#bench --command quest gate mir2rs/tests/simd_bench.sh {{ mode }} {{ args }}

@@ -26,3 +26,8 @@ interpreted = [
   "kuic_wire::script::parameters_cases",
   "kuic_wire::leaf::leaf_cases",
 ]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/kuic_wire"
+fetch = "parity/kuic/fetch.sh"

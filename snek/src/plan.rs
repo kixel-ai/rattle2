@@ -1018,7 +1018,7 @@ impl Plan {
     /// Times these programs in turns, for each of their entries.
     pub fn time(&mut self, it: &Programs) -> StepId {
         let (programs, entries) = (it.programs.len().to_string(), it.entries.to_string());
-        let command = ["bash", "-c", bench::TIME, "time", &programs, &entries];
+        let command = ["python3", "-Ic", bench::TIME, &programs, &entries];
         self.measure(it, Kind::Time, words(command))
     }
 

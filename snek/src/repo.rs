@@ -249,6 +249,53 @@ impl Repo {
     }
 }
 
+/// The files of a commit, in a folder that goes with this.
+pub struct Tree {
+    pub commit: String,
+    folder: tempfile::TempDir,
+}
+
+impl Tree {
+    /// Which commit this names.
+    pub fn commit(repo: &Repo, name: &str) -> Result<String> {
+        let mut git = Command::new("git");
+        git.args(["rev-parse", "--verify", "--end-of-options"]);
+        git.arg(format!("{name}^{{commit}}"));
+        Ok(output(git.current_dir(&repo.root))?.trim().to_owned())
+    }
+
+    /// The files of one that `commit` gave.
+    pub fn of(repo: &Repo, commit: String) -> Result<Self> {
+        let git = |words: &[&str]| output(Command::new("git").args(words).current_dir(&repo.root));
+        let place = repo.root.join(".tmp/snek");
+        fs::create_dir_all(&place)?;
+        let folder = tempfile::Builder::new().prefix("base-").tempdir_in(place)?;
+        let archive = folder.path().join("tree.tar");
+        let to = archive
+            .to_str()
+            .context("the checkout's folder isn't UTF-8")?;
+        git(&["archive", "--output", to, &commit])?;
+        output(
+            Command::new("tar")
+                .arg("-xf")
+                .arg(&archive)
+                .current_dir(folder.path()),
+        )?;
+        ensure!(
+            folder.path().join("snek.toml").exists(),
+            "{commit} is from before each crate had a snek.toml"
+        );
+        Ok(Tree { commit, folder })
+    }
+
+    /// The same as a checkout, though Git knows nothing of it.
+    pub fn repo(&self) -> Repo {
+        Repo {
+            root: self.folder.path().to_owned(),
+        }
+    }
+}
+
 /// The files behind each program, each hashed once.
 pub struct Sources<'a> {
     repo: &'a Repo,

@@ -585,7 +585,7 @@ With no bounds checks to stop at, LLVM filters four samples at a time, in both t
 
 **Rattle's proof says nothing about the instructions.** They are ours, and only tested.
 
-`just simd-bench` compares them with loops over the lanes, which is all that `mir2rs` wrote before. LLVM still turns many of those into vectors. All are medians of five runs in turn. A macroblock is 16 blocks, and a run is 1,000 varints. "By hand" is kodecs-h264's scalar source for the first four, the usual `match` on the length for varints, and [tungstenite](https://github.com/snapview/tungstenite-rs)'s mask.
+A script that `just rs-bench` has replaced compared them with loops over the lanes, which is all that `mir2rs` wrote before. LLVM still turns many of those into vectors. All are medians of five runs in turn. A macroblock is 16 blocks, and a run is 1,000 varints. "By hand" is kodecs-h264's scalar source for the first four, the usual `match` on the length for varints, and [tungstenite](https://github.com/snapview/tungstenite-rs)'s mask.
 
 | x86-64, Ryzen 9 9950X | Loops | SSE2 | Loops, AVX2 | AVX2 | By hand |
 |---|---:|---:|---:|---:|---:|
@@ -678,7 +678,7 @@ It differs from Rust's `rangemap` in what it does with an empty range, which has
 
 ### What the buffers cost
 
-`just kuic-buffer-bench sim` counts instructions and `just kuic-buffer-bench bench` takes times. Both run the translation beside `kuic`'s own `assembler.rs` and `send_buffer.rs`. All of this is measured, and none of it proven. "Before" is the port when it freed its last slab each time a stream was empty, so that every packet in order allocated and zeroed another, and when it only had `read`. Instructions are `swole sim`'s. Times are on a shared Xeon 6973P-C without LTO, the median of three runs, but one run for "before".
+`just rs-bench kuic_buffer` counts instructions, and takes times with `--wall`. Both run the translation beside `kuic`'s own `assembler.rs` and `send_buffer.rs`. All of this is measured, and none of it proven. "Before" is the port when it freed its last slab each time a stream was empty, so that every packet in order allocated and zeroed another, and when it only had `read`. Instructions are `swole sim`'s. Times are on a shared Xeon 6973P-C without LTO, the median of three runs, but one run for "before".
 
 | 64 frames of 1,200 bytes | `kuic` | Before | Now |
 |---|---:|---:|---:|
@@ -806,7 +806,7 @@ The scripts reach every function of the seven crates.
 
 ### What a packet costs
 
-`just kuic-recovery-bench sim` counts the instructions of a steady flow, with those of the script around it, which is the same on both sides. This is measured, and not proven.
+`just rs-bench kuic_recovery` counts the instructions of a steady flow, with those of the script around it, which is the same on both sides. This is measured, and not proven.
 
 | Instructions for each packet | `kuic` | Ours | |
 |---|---:|---:|---:|
@@ -934,7 +934,7 @@ Nothing here is proven beyond the MIR. All of this is **tested**:
 | No reader misses a value that [has a lock of its own](wait/tests/payload.rs) | `klaw`, for two readers. It finds both planted bugs. The model has `Channel`'s steps, and not its code |
 | `Channel` and the engine work on real threads | [Tests](wait/tests/channel.rs) on x86-64 and ARM64, also in AddressSanitizer and Miri |
 
-`just wait-bench` compares it with `kio` 0.7.3. `engine` is a `Notifier` or `Numbers` alone, where a task is a number. `channel` also has the value and the wakers, as `kio` does.
+`just rs-bench wait` compares it with `kio` 0.7.3. `engine` is a `Notifier` or `Numbers` alone, where a task is a number. `channel` also has the value and the wakers, as `kio` does.
 
 | | `kio` | `engine` | `channel` |
 |---|---|---|---|
@@ -949,7 +949,7 @@ Nothing here is proven beyond the MIR. All of this is **tested**:
 | Push, pop, and wait again | 74 ns | 102 ns | |
 | Poll again while waiting | 17 ns | | 57 ns |
 
-By `just wait-bench sim`, `engine` runs 11% more instructions than `kio` to wake one reader and 1% fewer to wake 128, 61% more for the queue, and a tenth when one of 128 waits. `channel` runs 60% to 103% more to wake all. The times are from before `mir2rs` carried hints and left out zeros, which took 1% to 6% off waking all. `kio` wakes every waiter, and skips its locks for one that still waits.
+`engine` runs 11% more instructions than `kio` to wake one reader and 1% fewer to wake 128, 61% more for the queue, and a tenth when one of 128 waits. `channel` runs 60% to 103% more to wake all. The times are from before `mir2rs` carried hints and left out zeros, which took 1% to 6% off waking all. `kio` wakes every waiter, and skips its locks for one that still waits.
 
 **What `moq` takes.** `kio` is to adopt the design, a `Wait` with a key, and keep its own locks and wakers ([decision](https://github.com/moq-dev/moq/issues/13169#issuecomment-7976661710)). This crate stays here as a reference to test `kio` against.
 
@@ -1026,7 +1026,7 @@ There, a rendition's last owner may let go of it under the feed's lock, and its 
 
 **It sees mistakes.** `just fanout` plants 18 bugs. Rattle refuses 14, such as writing to a message after it is published, going round to a slot that is taken, evicting the wrong end, or not counting what was skipped. The other four are proven all the same. [Two threads](rattle/fanout/race/src/main.rt) show three: skipping a slot that has yet to be filled, and two ways to lose what is left at a close. Only `loom` shows the last, not looking again after a close.
 
-**Is it faster?** Than `moq-net`, by far. Than moq's ring, in what it does for each reader, though not in what a wake costs. `just fanout-bench` publishes a 64-byte message to 64 readers on some workers. These are instructions for each message, in Valgrind, with one thread playing all workers:
+**Is it faster?** Than `moq-net`, by far. Than moq's ring, in what it does for each reader, though not in what a wake costs. `just rs-bench fanout` publishes a 64-byte message to 64 readers on some workers. These are instructions for each message, in Valgrind, with one thread playing all workers:
 
 | Workers | [`moq-net`](https://github.com/moq-dev/moq/tree/b6c15ed3c4b1babf95f5a48d34f3e0635a934ff5/rs/moq-net) | [moq's ring](https://github.com/moq-dev/moq/blob/8796a78f1ad94fdacd1817bf2b73fed601f8d205/rs/moq-net/src/model/track/ring.rs) | `fanout` | `fanout`, one reader for each worker |
 |---|---|---|---|---|
@@ -1061,7 +1061,7 @@ moq put its own ring in [a whole relay](https://github.com/moq-dev/moq/pull/1320
 | `fanout`, one reader for each worker | 106,015 (−27.8%), 106k to 109k | 111,926 (−29.0%), 109k to 112k |
 | an engine for each worker | 106,092 (−27.8%), 106k to 111k | 108,715 (−31.0%), 108k to 110k |
 
-`just relay-bench sim` counts in Valgrind only what moq's session code runs, with one thread playing all workers, which repeats to about 0.5%:
+`just rs-bench worker fanout` counts in Valgrind only what moq's session code runs, with one thread playing all workers, which repeats to about 0.5%:
 
 | 512 viewers in all | 1 worker | 4 | 16 |
 |---|---|---|---|
@@ -1201,7 +1201,7 @@ Rattle refuses [seven planted bugs](rattle/slab/bugs.py), each for its own reaso
 
 **What isn't here.** The rest of moq's cache works on the state of tracks and groups, so [the track engine](#tracks) has it: budgets for each session, floors and holds, encoders, and dropping the front of a group that still grows. A pin ends when its group expires or its track closes, as in moq, so it is no way to keep bytes for the kernel: that needs a `SliceRef` of the store, which the cache doesn't lend yet. And moq has no slabs to run out of, so which groups go for one is our choice, and only [tested](slab/tests/cache.rs).
 
-`just slab-bench` compares the store with moq's two ways to share a growing frame: [`segment.rs`](slab/benches/moq/segment.rs), which has `unsafe`, and [`safe.rs`](slab/benches/moq/safe.rs), which copies for each reader. Both are moq's code, only formatted. moq also takes a lock around each call, which isn't counted. On a shared Xeon 6973P-C, in 64 KiB slabs, the median of three runs, without LTO:
+`just rs-bench slab` compares the store with moq's two ways to share a growing frame: [`segment.rs`](slab/benches/moq/segment.rs), which has `unsafe`, and [`safe.rs`](slab/benches/moq/safe.rs), which copies for each reader. Both are moq's code, only formatted. moq also takes a lock around each call, which isn't counted. On a shared Xeon 6973P-C, in 64 KiB slabs, the median of three runs, without LTO:
 
 | 50 chunks of 1,200 bytes | moq, `unsafe` | moq, safe | `StreamSlab` |
 |---|---|---|---|
@@ -1244,7 +1244,7 @@ Rattle refuses [five planted bugs](rattle/worker/bugs.py), each for its own reas
 
 ### Against moq
 
-`just worker-bench` publishes `chat` messages of 300 bytes, a group each, to readers of one track, and compares four designs:
+`just rs-bench worker` publishes `chat` messages of 300 bytes, a group each, to readers of one track. The benchmarks have four designs, of which it compares the first two:
 
 - **engines**, one per worker, as above.
 - **moq**, moq-net's `track::Producer` and `Subscriber` [at `34c9411`](https://github.com/moq-dev/moq/tree/34c9411dce8ed3830d034a0c8575f1771139c344), which all threads share.
@@ -1262,7 +1262,7 @@ Rattle refuses [five planted bugs](rattle/worker/bugs.py), each for its own reas
 | ring | 91 | 93 | 102 |
 | lent | 50 | 52 | 61 |
 
-`swole sim` counts these on one thread, all workers in turn, so moq's locks are never contended here. `just worker-bench` now fetches [a later moq](parity/wire/fetch.sh), with the probes that `just wire` patches into it, and counts 0.6% less for that one. The other three stay the same.
+`swole sim` counts these on one thread, all workers in turn, so moq's locks are never contended here. It now fetches [a later moq](parity/wire/fetch.sh), with the probes that `just wire` patches into it, and counts 0.6% less for that one. The other three stay the same.
 
 | Time for a message to 2,048 readers | 1 worker | 4 | 16, on 8 cores |
 |---|---|---|---|
@@ -1392,7 +1392,7 @@ Not proven to read back, among others: moq-transport's `SUBSCRIBE`, `SUBSCRIBE_O
 
 **It sees mistakes.** `just wire-bugs` plants 19 bugs in the port. Rattle refuses 12, each for the goal that it breaks. The other seven, such as a wrong default or a credential in a log, are proven all the same, as no contract speaks of them. The recorded inputs find those seven and 10 of the 12. They miss a length that only 32 bits cut off, and a missing limit on a message's size.
 
-**It takes fewer instructions**, by `just wire-sim`:
+**It takes fewer instructions**, by `just rs-bench moq_wire`:
 
 | | moq's own | port | |
 |---|---:|---:|---:|
@@ -1604,7 +1604,7 @@ What differs from `moq-net`:
 
 **It sees mistakes.** `just track-bugs` plants 21 bugs. Rattle refuses 17, such as a chunk that is written and wakes nobody, a group that lands and strands who waited for it, a gap that is dropped with its readers, a budget that leaks, and a bill that is lost. Seven of these are no failed proof but an error of the compiler, mostly `a value that can't be dropped is lost here`. The other four are proven all the same: evicting a pinned group, a deadline that nobody notes, a token left behind by a reader that came back, and a live edge on the wrong account. The scripts find each of them.
 
-**It takes fewer instructions than `moq-net`**, also for one reader. `just track-sim` writes groups to a full cache of 64 KiB, and each reader reads every frame as it comes. Instructions for one group:
+**It takes fewer instructions than `moq-net`**, also for one reader. `just rs-bench moq_track` writes groups to a full cache of 64 KiB, and each reader reads every frame as it comes. Instructions for one group:
 
 | Frames of a group | Readers | `moq-net` | engine | |
 |---|---:|---:|---:|---:|
@@ -1917,6 +1917,8 @@ just prove --o3 path/to/bin        # prove it, and compile it as fast as Rattle 
 just prove --unproved path/to/bin  # only compile it, to .tmp/proofs/NAME-unproved
 just bench moq_wire --base main     # count its instructions in Rattle's own binary, beside another commit's
 just bench --compare-rs            # count all of them beside the same programs from `snek rs` and rustc
+just rs-bench                      # count each port's Rust through LLVM, beside what it was ported from
+just rs-bench moq_wire --base main # beside another commit's port, and --wall takes times
 just status                        # what is proven, tested, only tried or stale, without running anything
 just explain moq_wire              # why each step ran the last time, and which input had changed
 just prune --dry-run               # say what is old in the cache of proofs, or delete it without --dry-run
@@ -1953,6 +1955,8 @@ These are single runs. The MIR had the same bytes each time.
 With `--compare-rs`, Rattle's compiler runs 0.77 times the instructions of LLVM, over 117 functions of 27 crates. **That isn't 0.77 times the time.** By `--wall`, the six of `varint` and `slab` take 0.98 times as long where they run 0.81 times the instructions. LLVM also starts with less than Rattle knows, as [it tests pointers for null](https://github.com/kixel-ai/rattle2/issues/133) that can't be. The functions are those that test a port, so some of their work is to read a script and hash what came of it, and no user waits for that. A speed is measured, and never proven.
 
 Rattle's binary finds the end of its stack with a system call that Valgrind doesn't know how to answer. So what is counted is a copy that first [writes to its stack](snek/src/bench.rs), which the run with no pass also does.
+
+**`just rs-bench`** asks something else: what a port's Rust costs through LLVM, beside what it was ported from. `swole` counts both on the same recorded scripts, and `[[rs.benches]]` in the crate's `snek.toml` names the benchmarks. With `--base COMMIT`, the other side is the port of that commit, by its own benchmarks. `--wall` takes times, also of those that run threads. `RUSTFLAGS` reaches both sides, so `RUSTFLAGS=--cfg=mir2rs_scalar` leaves out the vectors. What is fast here needn't be in Rattle's own binary, nor the other way round.
 
 ### A crate's `snek.toml`
 
@@ -2009,19 +2013,16 @@ just ffi-bench                  # time the same calls from Rust
 just ffi-bugs                   # check that TypeScript, Python and C each notice a swapped parameter name and a wrong discriminant
 just ffi-js                     # compare the same calls with moq's own TypeScript, and list how that differs (needs the network)
 just fanout                     # prove rattle/fanout, run it, and check that planted bugs are refused
-just fanout-bench sim           # count the fanout ring's instructions beside moq-net's and moq's own ring's, or time threads (bench)
 just native-ffi                 # prove rattle/native_ffi, compare its axioms, run it, and check that planted bugs are refused
 just native-ffi-bench bench     # time calls between Rattle and foreign code beside Rust alone, or count instructions (sim)
 just native-relay               # prove rattle/native_relay, compile it at -O3, and test it over loopback
 just native-relay-bugs          # check that Rattle refuses planted bugs in it
 just native-relay-bench         # compare its instructions and time for each frame with the same cores through mir2rs and rustc
 just slab-bugs                  # check that Rattle refuses planted bugs in rattle/slab
-just slab-bench bench           # time the slabs beside moq's frames, or count instructions (sim)
 just worker-bugs                # check that planted bugs in rattle/worker are noticed
-just relay-bench sim            # count what moq's relay runs for each frame with either, with moq's ring and as it is, or test the seam (test)
+just relay-test                 # test groups of many frames in moq's relay with either design in it
 just relay-process              # count a real moq-relay's instructions for each frame with each, over QUIC, 20 minutes
-just worker-bench bench         # time an engine per worker beside moq's shared track (or sim, latency 50 1 2048, heap 2048)
-just wait-bench bench           # time the wait core beside kio (or count: sim on x86-64, counts anywhere), or its lock's memory order (order)
+just worker-measure heap 2048   # print what an engine per worker and moq's shared track hold, or how old messages get (latency 50 1 2048)
 just kongest                    # prove rattle/kongest, and compare it with moq's
 just kongest-bugs               # check that Rattle refuses planted bugs in it
 just drift                      # list what changed in moq and kodecs since we ported it
@@ -2030,7 +2031,6 @@ just upload                     # upload the MIR that this host proved, for host
 just fetch                      # get the MIR that this host lacks
 just wire                       # compare the wire codecs with moq's own crates on random inputs
 just wire-bugs                  # check that Rattle refuses planted bugs in the wire codecs, and that its interpreter sees them
-just wire-sim                   # compare the wire codecs' instructions with moq's
 just size                       # compare how many bytes the translated crates and those they port add to a wasm32 program
 just wire-record                # record moq's answers again, for `just ci` to compare with
 just archive                    # compare the archive core with moq's own on random inputs
@@ -2049,7 +2049,6 @@ just model-bugs                 # check that Rattle refuses planted bugs in it, 
 just model-record               # record moq-net's answers again, for `just ci` to compare with
 just track                      # compare which groups the track engine evicts with moq-net's cache on random scripts
 just track-bugs                 # check that Rattle refuses planted bugs in it, and that its interpreter sees them
-just track-sim                  # compare its instructions with moq-net's for 1, 64 and 512 readers
 just track-record               # record the answers of moq-net's cache again, for `just ci` to compare with
 just route-algebra              # translate the rule and cases of kixel-net's Agda proof again, which `just prove` checks
 just route-algebra-bugs         # check that Rattle refuses planted differences between that rule and ours
@@ -2060,7 +2059,6 @@ just mux-record                 # record moq-mux's answers again, for `just ci` 
 just comb-bugs                  # check that Rattle refuses planted bugs in rattle/comb
 just h264-bugs                  # check that Rattle refuses planted bugs in rattle/h264_transform
 just wire-simd-bugs             # check that Rattle refuses planted bugs in rattle/wire_simd
-just simd-bench bench           # time the kernels on each set of registers beside hand-written Rust, or count instructions (sim), or both in wasmtime (wasm)
 just rangemap-bugs              # check that Rattle refuses planted bugs in rattle/rangemap
 just kuic-base                  # compare the QUIC base with kuic's own files on random inputs
 just kuic-base-record           # record kuic's answers again, for `just ci` to compare with
@@ -2068,7 +2066,6 @@ just kuic-base-bugs             # check that Rattle refuses planted bugs in ratt
 just kuic-buffer                # the same three for the QUIC buffers
 just kuic-buffer-record
 just kuic-buffer-bugs
-just kuic-buffer-bench bench    # time the QUIC buffers beside kuic's own, or count instructions (sim)
 just kuic-wire                  # compare the QUIC wire with kuic's own files on random inputs
 just kuic-wire-record           # record kuic's answers again, for `just ci` to compare with
 just kuic-wire-bugs             # check that Rattle refuses planted bugs in the crates below rattle/kuic_wire
@@ -2078,7 +2075,6 @@ just kuic-ids-bugs
 just kuic-recovery              # the same three for QUIC's loss recovery
 just kuic-recovery-record
 just kuic-recovery-bugs
-just kuic-recovery-bench sim    # count what a packet costs beside kuic's own code
 just moq lockstep debug         # run moq's own tests on the translated kongest, or compare its instructions (just moq count kuic)
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
 just rs spike                   # write the Rust that a crate's build makes to .tmp/generated/spike, to read it

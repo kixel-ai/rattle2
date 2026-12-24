@@ -13,6 +13,13 @@ moq_mux_core = { path = "../../generated/moq_mux_core" }
 rand = "0.10.5"
 rand_pcg = "0.10.3"
 
+[dev-dependencies]
+swole = "=0.2.0"
+
+[[bench]]
+name = "cases"
+harness = false
+
 # So that overflow and `ub_checks` are checked at a speed that is good for millions of inputs.
 [profile.fuzz]
 inherits = "release"

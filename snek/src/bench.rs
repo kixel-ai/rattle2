@@ -9,6 +9,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
+use serde::{Deserialize, Serialize};
 
 #[cfg(test)]
 mod test;
@@ -16,7 +17,7 @@ mod test;
 /// Counts the instructions of a program's functions, in the sandbox.
 pub(crate) const COUNT: &str = include_str!("bench/count.sh");
 /// Times those of one or more programs, in turns.
-pub(crate) const TIME: &str = include_str!("bench/time.sh");
+pub(crate) const TIME: &str = include_str!("bench/time.py");
 /// What `driver` adds to a crate, after the function for each entry.
 const REST: &str = include_str!("bench/driver.rt");
 /// The program around the Rust that `snek rs` makes of `ENTRY`.
@@ -54,6 +55,10 @@ pub enum Error {
     Line(String),
     /// These answers aren't all numbers.
     Answer(String),
+    /// No benchmark has a name like this.
+    NoSuch(String),
+    /// The first is there, and the second, which it should be compared with, isn't.
+    Alone(String, String),
 }
 
 impl fmt::Display for Error {
@@ -66,6 +71,8 @@ impl fmt::Display for Error {
             Error::Executable(it) => write!(f, "the executable {it}"),
             Error::Line(it) => write!(f, "`{it}` is no count"),
             Error::Answer(it) => write!(f, "`{it}` is no answer"),
+            Error::NoSuch(it) => write!(f, "no benchmark is like `{it}`"),
+            Error::Alone(it, other) => write!(f, "`{it}` has no `{other}` beside it"),
         }
     }
 }
@@ -132,6 +139,16 @@ pub fn total(answers: &str) -> Result<u64, Error> {
     Ok(total)
 }
 
+/// What some work costs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Cost {
+    /// Instructions, or nanoseconds that all its threads together had a CPU, for user and system. Only this ranks it.
+    pub cost: u64,
+    /// Nanoseconds by the clock, if it was timed. More threads shorten that, and save nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elapsed: Option<u64>,
+}
+
 /// What a program did in one entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -140,29 +157,66 @@ pub struct Measured {
     pub program: usize,
     /// Which entry.
     pub entry: usize,
-    /// Instructions or nanoseconds of one pass over the inputs, without what the process costs before and after.
-    pub cost: u64,
+    /// Of one pass over the inputs, without what the process costs before and after.
+    pub cost: Cost,
     /// What `total` gives for the answers of one pass.
     pub total: u64,
 }
 
-/// Reads what the scripts print: the program, the entry, the passes, their cost, that of no pass, and the total of one.
+/// Reads what the scripts print: the program, the entry, the passes, their cost, that of no pass, and the total of one. If
+/// they were timed, what the clock says of the passes and of none is last.
 pub fn measured(text: &str) -> Result<Vec<Measured>, Error> {
     let read = |line: &str| {
         let numbers: Option<Vec<u64>> = line.split(' ').map(|it| it.parse().ok()).collect();
-        let [program, entry, passes, cost, idle, total] = numbers?[..] else {
-            return None;
+        let numbers = numbers?;
+        let (&[program, entry, passes, cost, idle, total], clock) = numbers.split_first_chunk()?;
+        let of_one = |all: u64, idle| all.checked_sub(idle)?.checked_div(passes);
+        let elapsed = match *clock {
+            [] => None,
+            [all, idle] => Some(of_one(all, idle)?),
+            _ => return None,
         };
         Some(Measured {
             program: program.try_into().ok()?,
             entry: entry.try_into().ok()?,
-            cost: cost.checked_sub(idle)?.checked_div(passes)?,
+            cost: Cost {
+                cost: of_one(cost, idle)?,
+                elapsed,
+            },
             total,
         })
     };
     text.lines()
         .map(|line| read(line).ok_or_else(|| Error::Line(line.to_owned())))
         .collect()
+}
+
+/// The text that a `*` in this pattern stands for in the name, which is empty without one.
+fn star<'a>(pattern: &str, name: &'a str) -> Option<&'a str> {
+    match pattern.split_once('*') {
+        Some((start, end)) => name.strip_prefix(start)?.strip_suffix(end),
+        None => (name == pattern).then_some(""),
+    }
+}
+
+/// Which of these benchmarks to compare with which, by the pairs of a `snek.toml`.
+pub fn paired(names: &[String], pairs: &[[String; 2]]) -> Result<Vec<[String; 2]>, Error> {
+    let mut found = Vec::new();
+    for [port, original] in pairs {
+        let before = found.len();
+        for name in names {
+            let Some(it) = star(port, name) else { continue };
+            let other = original.replacen('*', it, 1);
+            if !names.contains(&other) {
+                return Err(Error::Alone(name.clone(), other));
+            }
+            found.push([name.clone(), other]);
+        }
+        if found.len() == before {
+            return Err(Error::NoSuch(port.clone()));
+        }
+    }
+    Ok(found)
 }
 
 const PAGE: u64 = 4096;

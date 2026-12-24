@@ -3,11 +3,11 @@
 use rand::{Rng, RngExt, SeedableRng};
 use rand_pcg::Pcg64Mcg;
 
-pub(crate) type Run = fn(&[u8]) -> u64;
+pub type Run = fn(&[u8]) -> u64;
 
 /// Steps that an input picks, which both run.
 #[derive(Clone, Copy)]
-pub(crate) struct Script {
+pub struct Script {
     pub name: &'static str,
     /// What kuic's own code answers.
     pub kuic: Run,
@@ -106,7 +106,7 @@ fn fuzz(scripts: &[Script], count: u64) {
 }
 
 /// With a number, compares that many random inputs of each kind. With `record`, prints what a crate's `moq.txt` has.
-pub(crate) fn run(scripts: &[Script], work: Option<&str>) {
+pub fn run(scripts: &[Script], work: Option<&str>) {
     match work {
         Some("record") => record(scripts),
         it => fuzz(

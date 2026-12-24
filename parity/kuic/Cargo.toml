@@ -22,6 +22,10 @@ rattle-kuic-buffer = { path = "../../kuic_buffer" }
 swole = "=0.2.0"
 
 [[bench]]
+name = "cases"
+harness = false
+
+[[bench]]
 name = "buffer"
 harness = false
 

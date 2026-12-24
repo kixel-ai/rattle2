@@ -7,12 +7,12 @@ use mir2rs::Goal;
 use serde::Deserialize;
 use serde::de::IntoDeserializer;
 use serde::de::value::Error;
-use snek::bench;
 use snek::manifest::{Manifest, Runner};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+pub mod bench;
 #[cfg(test)]
 mod test;
 
@@ -20,6 +20,11 @@ mod test;
 pub enum Task {
     /// Write the Rust that the build of a program for speed makes of its MIR
     Emit(Emit),
+    /// Measure ports through rustc and LLVM beside what they were ported from, with swole
+    ///
+    /// What is fast here needn't be in Rattle's own binaries, which `snek bench` measures. A speed is measured, and never
+    /// proven.
+    Bench(bench::Bench),
     /// List the packages whose tests run on a target, for `cargo test -p`
     Packages {
         /// host, asan, tsan, wasm32, armv7 or simd
@@ -73,6 +78,16 @@ pub fn run(task: Task) -> Result<()> {
                 Ok(())
             }
         },
+        Task::Bench(words) => {
+            let (manifest, repo) = open()?;
+            let done = bench::run(&repo, &manifest, &words)?;
+            if words.json {
+                println!("{}", crate::json(&done)?);
+            } else {
+                print!("{}", done.text()?);
+            }
+            Ok(())
+        }
         Task::Packages { target, build } => {
             let (manifest, _) = open()?;
             let packages = if build {
@@ -93,7 +108,10 @@ pub fn run(task: Task) -> Result<()> {
 /// The files of a program of Rust around this function, which the driver of `snek bench` adds to a crate.
 pub fn program(mir: &str, entry: &str) -> Result<Vec<(&'static str, String)>> {
     let translated = mir2rs::translate(mir, &[entry.to_owned()]).map_err(|it| anyhow!(it))?;
-    let mut files = vec![("main.rs", bench::MAIN.to_owned()), ("mir.rs", translated)];
+    let mut files = vec![
+        ("main.rs", snek::bench::MAIN.to_owned()),
+        ("mir.rs", translated),
+    ];
     files.extend(mir2rs::runtime());
     Ok(files)
 }

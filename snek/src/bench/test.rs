@@ -59,13 +59,24 @@ fn a_cost_is_of_one_pass_alone() {
     let line = |program, entry, cost, total| Measured {
         program,
         entry,
-        cost,
+        cost: Cost {
+            cost,
+            elapsed: None,
+        },
         total,
     };
     assert_eq!(
         measured("0 0 1 150 100 5\n1 3 4 500 100 6\n"),
         Ok(vec![line(0, 0, 50, 5), line(1, 3, 100, 6)])
     );
+    let timed = Measured {
+        cost: Cost {
+            cost: 40,
+            elapsed: Some(15),
+        },
+        ..line(1, 0, 0, 9)
+    };
+    assert_eq!(measured("1 0 2 100 20 9 40 10\n"), Ok(vec![timed]));
     // A count that is missing, one below that of no pass, no passes, and what isn't a line at all.
     for wrong in [
         "0 0 1  100 5",
@@ -73,6 +84,8 @@ fn a_cost_is_of_one_pass_alone() {
         "0 0 0 9 1 5",
         "killed",
         "0 0 1 2 1 5 6",
+        "0 0 1 2 1 5 6 7",
+        "0 0 1 2 1 5 7 6 1",
     ] {
         assert_eq!(
             measured(wrong),
@@ -157,4 +170,50 @@ fn only_a_whole_executable_with_a_note_grows() {
         let why = grown(&it).unwrap_err().to_string();
         assert!(why.starts_with("the executable "), "{why}");
     }
+}
+
+fn names(of: &[&str]) -> Vec<String> {
+    of.iter().map(|it| (*it).to_owned()).collect()
+}
+
+fn pairs(of: &[[&str; 2]]) -> Vec<[String; 2]> {
+    of.iter().map(|it| it.map(str::to_owned)).collect()
+}
+
+#[test]
+fn a_port_is_beside_its_own_original() {
+    let known = names(&[
+        "f[1/port]",
+        "f[1/moq]",
+        "f[2/moq]",
+        "f[2/port]",
+        "g",
+        "h",
+        "ff[3/port]",
+    ]);
+    assert_eq!(
+        paired(&known, &pairs(&[["f[*/port]", "f[*/moq]"], ["g", "h"]])),
+        Ok(pairs(&[
+            ["f[1/port]", "f[1/moq]"],
+            ["f[2/port]", "f[2/moq]"],
+            ["g", "h"]
+        ]))
+    );
+}
+
+#[test]
+fn a_port_without_its_original_is_refused() {
+    let known = names(&["f[1/port]", "f[1/moq]", "f[2/port]"]);
+    let alone = Error::Alone("f[2/port]".to_owned(), "f[2/moq]".to_owned());
+    assert_eq!(
+        paired(&known, &pairs(&[["f[*/port]", "f[*/moq]"]])),
+        Err(alone)
+    );
+    let missing = Error::NoSuch("g[*]".to_owned());
+    assert_eq!(
+        paired(&known, &pairs(&[["g[*]", "f[*/moq]"]])),
+        Err(missing)
+    );
+    // The start and the end don't share a letter.
+    assert!(paired(&names(&["aba"]), &pairs(&[["ab*ba", "x"]])).is_err());
 }

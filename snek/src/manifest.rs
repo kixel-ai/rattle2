@@ -3,6 +3,7 @@
 use crate::Digest;
 use alloc::borrow::ToOwned;
 use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
@@ -120,6 +121,49 @@ pub struct Rs {
     /// The packages by hand around it, and where each is tested.
     #[serde(default)]
     pub wrappers: BTreeMap<String, Vec<Runner>>,
+    /// Where it is measured beside what it was ported from.
+    #[serde(default)]
+    pub benches: Vec<Bench>,
+}
+
+/// Benchmarks of a port and of its original, written for `swole`.
+///
+/// A pair names those of the port and then of the original. A `*` in both stands for the same text. Without any, they are
+/// those that `parity/cases.rs` makes of the recorded inputs.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bench {
+    /// The folder of the package that has them.
+    pub package: String,
+    /// The name of their `[[bench]]`, or `cases`.
+    #[serde(default = "cases")]
+    pub name: String,
+    /// The script that fetches the original, if `fetch.sh` in that folder doesn't.
+    pub fetch: Option<String>,
+    /// Which to compare.
+    #[serde(default)]
+    pub pairs: Vec<[String; 2]>,
+    /// The same for those that run threads, which only a clock can measure.
+    #[serde(default)]
+    pub threads: Vec<[String; 2]>,
+}
+
+fn cases() -> String {
+    "cases".to_owned()
+}
+
+impl Bench {
+    /// The pairs that count for a crate with this name, by a clock or without one.
+    pub fn compared(&self, name: &str, by_clock: bool) -> Vec<[String; 2]> {
+        let mut all = self.pairs.clone();
+        if by_clock {
+            all.extend(self.threads.iter().cloned());
+        }
+        if self.pairs.is_empty() && self.threads.is_empty() {
+            all.push(["port", "original"].map(|it| format!("recorded[{name}/*/{it}]")));
+        }
+        all
+    }
 }
 
 /// All of them, checked.

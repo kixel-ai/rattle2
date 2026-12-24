@@ -56,3 +56,7 @@ interpreted = [
 # The packages by hand around it, and where they are tested.
 [rs.wrappers]
 rattle-model = ["host", "asan", "wasm32", "armv7"]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/wire"

@@ -31,3 +31,8 @@ interpreted = [
   "kuic_ids::script::rate_cases",
   "kuic_ids::script::siphash_cases",
 ]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/kuic_ids"
+fetch = "parity/kuic/fetch.sh"

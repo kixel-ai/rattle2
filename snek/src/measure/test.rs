@@ -55,7 +55,7 @@ fn each_table_has_only_its_own_compiler() {
         compared([100, 100], [100, 100]),
         compared([50, 100], [400, 100]),
     );
-    let costs = |it: &Table| it.entries.iter().map(|it| it.cost).collect::<Vec<_>>();
+    let costs = |it: &Table| it.entries.iter().map(|it| it.cost.cost).collect::<Vec<_>>();
     let llvm = |it: &Report| costs(it.snek_rs_rustc.as_ref().unwrap());
     assert_eq!(
         (costs(&before.rattle_native), llvm(&before)),
@@ -135,7 +135,7 @@ fn a_commit_may_lack_an_entry_or_answer_otherwise() {
         .rattle_native
         .entries
         .iter()
-        .map(|it| it.base)
+        .map(|it| it.base.map(|it| it.cost))
         .collect();
     assert_eq!(bases, [Some(100), None]);
     let text = faster.text().unwrap();
@@ -148,6 +148,22 @@ fn a_commit_may_lack_an_entry_or_answer_otherwise() {
     let text = other.text().unwrap();
     assert!(text.contains("other answers") && text.contains("same"));
     assert!(text.contains("now / base: 1.000, the geometric mean of 1 entries"));
+}
+
+/// Time by the clock is beside the CPU's, and never what a ratio is of.
+#[test]
+fn a_ratio_is_of_cpu_time() {
+    let program = program(other(false, [true; 2]));
+    let text = "0 0 1 50 0 7 50 0\n0 1 1 50 0 9 50 0\n1 0 1 100 0 7 25 0\n1 1 1 100 0 9 25 0\n";
+    let measured = bench::measured(text).unwrap();
+    let report = report(Unit::CpuNanoseconds, None, &[program], &[measured]).unwrap();
+    assert!((report.native_to_llvm.unwrap() - 0.5).abs() < 1e-12);
+    let text = report.text().unwrap();
+    assert!(text.starts_with("Rattle-native: CPU ns") && text.contains("CPU ns  elapsed: ns\n"));
+    let json = serde_json::to_value(&report).unwrap();
+    assert_eq!(json["unit"], "cpu_nanoseconds");
+    let entry = serde_json::json!({ "path": "a::f", "cost": 100, "elapsed": 25 });
+    assert_eq!(json["snek_rs_rustc"]["entries"][0], entry);
 }
 
 #[test]

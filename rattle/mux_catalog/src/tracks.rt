@@ -583,6 +583,8 @@ impl Tracks {
         ensures { specs.Goes self.old self.new }
     {
         self.order.stop();
+        // None continues a track now, so none may fail for want of one.
+        self.spares = Vec::new();
         let mut at = 0;
         'entries: while at < self.entries.len() {
             // moq-mux leaves alone those that are put aside.

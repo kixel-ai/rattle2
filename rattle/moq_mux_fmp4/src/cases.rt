@@ -1043,7 +1043,8 @@ fn run_catalog(out: &mut Vec<u8>, script: &mut Script<'_>) -> Result<(), u8> {
     let options = script.byte();
     let cap = cap(options, script);
     let share = if options / 32 % 4 == 0 { Some(script.byte() as u64 * 8) } else { None };
-    let mut broadcast = catalogs::Broadcast::new(cap, share, options / 128 == 1 && options / 4 % 2 == 1);
+    let takes_late = options / 128 == 1 && options / 4 % 2 == 1;
+    let mut broadcast = catalogs::Broadcast::new(cap, share, takes_late);
     let first = script.byte();
     let mut turns = script.byte() % 16;
     if turns > 3 {
@@ -1096,7 +1097,8 @@ fn run_catalog(out: &mut Vec<u8>, script: &mut Script<'_>) -> Result<(), u8> {
             }
             broadcast.update(listed(all.as_slice(), turns));
         }
-        if options == 255 {
+        // moq-mux only stops one that takes late tracks.
+        if options == 255 && takes_late {
             broadcast.stop();
         } else if options == 254 && round > 4 {
             broadcast.end();

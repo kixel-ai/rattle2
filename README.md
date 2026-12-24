@@ -2843,6 +2843,7 @@ A few things differ from moq-mux:
 - A segment with no track or with several is an error, as in `Export`. `Muxer::init` [takes it](https://github.com/moq-dev/moq/issues/13570).
 - As in moq-mux, a frame that comes before anything described its track isn't taken. If every track ends and one was never described, there is no init segment, and what the others still hold is dropped. That is an error only if a fragment was waiting, so [a stream can end without one although frames are missing](https://github.com/moq-dev/moq/issues/13569).
 - **What bounds a fragment** is its group, a video's next keyframe, or the duration that the caller sets. Until the init segment is written, each track also holds only so many bytes, which the caller sets too. After that, a group without keyframes and without a duration makes one fragment as long as the group, as in moq-mux.
+- `stop` drops a rendition that waits for a place, so that what was read is written. moq-mux only stops an export that takes late tracks, where none waits.
 - If several tracks fail in one pass, moq-mux reports whichever it polled first. We only compare that both give up.
 - Not ported: the subscriptions of `Export`, where a new one starts in its track, and a size or a record that only a video's own bytes say. The caller passes what it learnt with the keyframe.
 

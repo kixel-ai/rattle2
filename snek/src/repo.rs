@@ -37,6 +37,15 @@ pub struct Pins {
 /// The file beside a program's answers with the hashes of all that those and its MIR come from.
 pub const SOURCES_FILE: &str = "sources.sha256";
 
+/// Our own files and folders in rattle/ that print a program, and run the interpreter.
+const PRINTING: [&str; 5] = [
+    "print.sh",
+    "interpret.sh",
+    "steps.py",
+    "mirtext",
+    "interpret",
+];
+
 /// The folders in rattle/ with crates that are proved another way: with programs that others wrote, or with another library.
 const OTHERS: [&str; 2] = ["corpus", "stdlib32"];
 
@@ -141,17 +150,13 @@ impl Repo {
         })
     }
 
-    /// The files of `rattle/print.sh`, and of what it uses.
+    /// The files of `rattle/print.sh` and `rattle/interpret.sh`, and of what they use.
     pub fn printing(&self, store: &Store) -> Result<BTreeMap<String, Digest>> {
         let ours = self.root.join("rattle");
         let mut files = BTreeMap::new();
-        for file in ["print.sh", "steps.py"] {
-            files.insert(
-                file.to_owned(),
-                store.add_bytes(&fs::read(ours.join(file))?)?,
-            );
+        for file in PRINTING {
+            read_into(&ours, file, store, &mut files)?;
         }
-        read_into(&ours, "mirtext", store, &mut files)?;
         Ok(files
             .into_iter()
             .map(|it| (format!("/ours/{}", it.0), it.1))
@@ -265,7 +270,10 @@ impl Sources<'_> {
             if inside == "cases.py" {
                 return !has_own_cases;
             }
-            if ["print.sh", "steps.py"].contains(&inside) || is_below(inside, "mirtext") {
+            if PRINTING
+                .iter()
+                .any(|it| inside == *it || is_below(inside, it))
+            {
                 return true;
             }
             let Some(own) = owner(inside).filter(|it| chain.iter().any(|used| used == it)) else {

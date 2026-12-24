@@ -136,12 +136,46 @@ fn printing_sees_the_types_of_the_crates_below() {
     let crates = stacked(&[library("a"), program("b")]);
     plan.add(&crates, &PROVE, &logic(), &tools(), Some(&printing))
         .unwrap();
-    let (_, step) = plan.steps().find(|it| it.1.kind == Kind::Answers).unwrap();
+    let (_, step) = plan.steps().find(|it| it.1.kind == Kind::Print).unwrap();
     for name in ["a", "b"] {
         assert!(
             step.inputs.contains_key(&format!("/proofs/{name}.rti")),
             "{name}"
         );
+    }
+}
+
+#[test]
+fn the_interpreter_sees_only_what_a_function_reaches() {
+    let mut plan = Plan::new();
+    let mut printing = printing();
+    printing.wanted.interpreted.push("b::m::g_cases".to_owned());
+    let crates = stacked(&[library("a"), program("b")]);
+    plan.add(&crates, &PROVE, &logic(), &tools(), Some(&printing))
+        .unwrap();
+    let print = plan.steps().find(|it| it.1.kind == Kind::Print).unwrap().0;
+    let steps: Vec<_> = plan
+        .steps()
+        .filter(|it| it.1.kind == Kind::Answers)
+        .collect();
+    let names: Vec<_> = steps.iter().map(|it| it.1.name()).collect();
+    assert_eq!(names, ["b.f_cases.answers", "b.g_cases.answers"]);
+    let Claim::Answered { ran, .. } = &plan.aims().last().unwrap().claim else {
+        panic!()
+    };
+    assert!(steps.iter().map(|it| it.0).eq(ran.iter().map(|it| it.0)));
+    for ((id, step), name) in steps.into_iter().zip(["f_cases", "g_cases"]) {
+        let slice = format!("/proofs/b.{name}.slice");
+        let sees: Vec<_> = step.inputs.keys().map(String::as_str).collect();
+        let expected = [
+            "/ours/interpret.sh",
+            &slice,
+            "/proofs/cases.txt",
+            "/proofs/interpret",
+        ];
+        assert_eq!(sees, expected);
+        assert_eq!(step.inputs[&slice], From::Step(print));
+        assert!(plan.aims().last().unwrap().needs.contains(&id));
     }
 }
 

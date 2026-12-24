@@ -32,7 +32,7 @@ use serde::Serialize;
 use snek::explain::{self, Record, Was};
 use snek::ledger::{self, Standing, Target};
 use snek::manifest::{Manifest, name_of};
-use snek::plan::{Aim, Claim, Crate, Kind, Level, Logic, Mode, Plan, Printing, Tools};
+use snek::plan::{Aim, Claim, Crate, Kind, Level, Logic, Mode, Plan, Printing, StepId, Tools};
 use snek::session::{Policy, Session, State, Toolchain};
 use snek::{answers, goals};
 use std::collections::{BTreeMap, BTreeSet};
@@ -702,22 +702,23 @@ impl Host {
             .iter()
             .filter(|it| it.folder == folder);
         let mut printed = aims.filter_map(|it| match &it.claim {
-            Claim::Answered { printed } if ledger::settle(session, it) == Standing::Answered => {
-                Some(printed)
+            Claim::Answered { printed, ran } => {
+                (ledger::settle(session, it) == Standing::Answered).then_some((printed, ran))
             }
             _ => None,
         });
-        let Some((step, path)) = printed.next() else {
+        let Some((printed, ran)) = printed.next() else {
             return Ok(());
         };
-        let digest = session
-            .outputs(*step)
-            .and_then(|it| it.get(path))
-            .context("the answers are gone")?;
-        let text = fs::read_to_string(self.store.file(*digest)?)?;
-        let files = repo::wanted(&self.manifest, &before.folder)?.files();
-        let files =
-            answers::split(&text, &files).map_err(|it| anyhow::anyhow!("print.sh gave {it}"))?;
+        let read = |(step, path): &(StepId, String)| -> Result<String> {
+            let outputs = session.outputs(*step).and_then(|it| it.get(path));
+            let digest = outputs.with_context(|| format!("{path} is gone"))?;
+            Ok(fs::read_to_string(self.store.file(*digest)?)?)
+        };
+        let text = read(printed)?;
+        let wanted = repo::wanted(&self.manifest, &before.folder)?;
+        let files = answers::split(&text, &wanted.files())
+            .map_err(|it| anyhow::anyhow!("print.sh gave {it}"))?;
         ensure!(
             sources_after == before.sources,
             "a source of {folder} changed while it was proved, so prove it again"
@@ -730,6 +731,9 @@ impl Host {
             } else {
                 beside.push((name, text.to_owned()));
             }
+        }
+        for (function, ran) in wanted.interpreted.iter().zip(ran) {
+            beside.push((format!("{}.txt", answers::short(function)), read(ran)?));
         }
         beside.push((repo::SOURCES_FILE.to_owned(), before.sources.clone()));
         // This comes last, so that it stands beside no older files if this stops before.

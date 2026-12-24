@@ -116,7 +116,7 @@ paths = [
   "rattle/**/snek.toml",
   "rattle/*.tsv",
   "rattle/boundary/mir/**",
-  "rattle/print.sh",
+  "rattle/interpret.sh",
   "rattle/slab/mir/**",
   "rust-toolchain.toml",
   "snek.toml",

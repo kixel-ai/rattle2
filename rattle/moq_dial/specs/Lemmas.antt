@@ -1,0 +1,112 @@
+-- What the proofs need of names.
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, inl, inr, length, refl, take, true, ℕ, ◌&&◌, ◌++◌, ◌+◌, ◌-◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌||◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Text.Pattern use same_bytes as alike
+from Rattle.core.specs.Lemmas.Unsafe.Elements use take_next
+from Rattle.core.specs.Traits.Iterator.Counted use firsts
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.kuic_tokens.specs.Hashes use siphash
+from Rattle.moq_dial.specs.Dials use is_in
+from Rattle.moq_dial.specs.Names use is_some, same_name, tagged, value_in
+from Rattle.moq_dial.specs.Targets use same_bytes
+from Rattle.moq_dial.types use names-Seeds as Seeds
+from Rattle.moq_data.types use seeds-Tagged as Tagged
+from Rattle.std.specs.Collections.Hashed use Assigns, Lends, lookup
+from RattleOwnership.References use MutValue
+from native.List use get_elem?, take_of_length-le
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub either : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+either true = inl refl
+either false = inr refl
+
+pub equal : (x y : List ℕ) → same_bytes x y ≡ true → x ≡ y
+equal x y = (alike x y).0
+
+pub itself : (x : List ℕ) → same_bytes x x ≡ true
+itself x = (alike x x).1 refl
+
+-- Two tagged names are the same if the names are, since the tag depends on nothing else.
+pub by_name : (seeds : Seeds) (x y : List ℕ) → same_name (tagged seeds x) (tagged seeds y) ≡ same_bytes x y
+by_name seeds x y = elim (either (same_bytes x y)) [
+    | inl same ↦
+      let tags : is_eq (nat_cmp (siphash seeds.key0 seeds.key1 x) (siphash seeds.key0 seeds.key1 y)) ≡ true =
+        ap (λ z. is_eq (nat_cmp (siphash seeds.key0 seeds.key1 x) (siphash seeds.key0 seeds.key1 z))) (sym (equal x y same))
+          ∙ equal_number (siphash seeds.key0 seeds.key1 x) in
+      grind_qf only (tags, same)
+    | inr other ↦ grind_qf only other
+  ]
+  where
+    equal_number : (n : ℕ) → is_eq (nat_cmp n n) ≡ true
+    equal_number n = grind
+
+-- What a name has once one was given a value. The table compares tagged names, and says what each has.
+pub given : {V : Type 0} (seeds : Seeds) (name : List ℕ) (tag : ℕ) → tag ≡ siphash seeds.key0 seeds.key1 name
+    → (value : Option V) (old new : List (Tagged (List ℕ) × V))
+    → ((key : Tagged (List ℕ)) → lookup new (same_name key)
+        ≡ cond (same_name (record { tag = tag; key = name }) key) value (lookup old (same_name key)))
+    → (other : List ℕ)
+    → value_in seeds new other ≡ cond (same_bytes name other) value (value_in seeds old other)
+given seeds name tag is value old new each other =
+    each (tagged seeds other)
+      ∙ ap (λ t. cond (same_name (record { tag = t; key = name }) (tagged seeds other)) value (value_in seeds old other)) is
+      ∙ ap (λ b. cond b value (value_in seeds old other)) (by_name seeds name other)
+
+name_itself : (key : Tagged (List ℕ)) → same_name key key ≡ true
+name_itself key = grind only (itself key.key)
+
+pub first_there : {V : Type 0} (map : List (Tagged (List ℕ) × V)) (key : Tagged (List ℕ)) (rest : List (Tagged (List ℕ)))
+    → firsts map ≡ key ∷ rest → lookup map (same_name key) ≢ None
+first_there [] _ _ e _ = grind only e
+first_there (entry ∷ _) key _ e none =
+    let same : entry.0 ≡ key = grind only e in
+    let found : same_name key entry.0 ≡ true = ap (same_name key) same ∙ name_itself key in
+    grind only (found, none)
+
+pub lent : {K V : Type 0} {eq : K → K → Bool} {hash : K → ℕ → Type 0} {test : K → Bool} {old new : List (K × V)}
+    (lent : Option (MutValue V)) (it : MutValue V)
+    → Lends eq hash test old new lent → lent ≡ Some it
+    → (lookup old test ≡ Some it.old) × Assigns eq hash test (Some it.new) old new
+lent None _ _ e = absurd (grind only e)
+lent {eq} {hash} {test} {old} {new} (Some own) it lends e =
+    let same : own ≡ it = grind only e in
+    subst (λ v. (lookup old test ≡ Some v.old) × Assigns eq hash test (Some v.new) old new) same (sym lends.0, lends.1)
+
+pub is_nothing : {A : Type 0} (it : Option A) → ¬ (it ≢ None) → it ≡ None
+is_nothing None _ = refl
+is_nothing (Some it) some = absurd (some (λ e. grind only e))
+
+pub not_none : {A : Type 0} (it : Option A) → is_some it ≡ true → it ≢ None
+not_none None some _ = grind only some
+not_none (Some _) _ none = grind only none
+
+-- What a peer has after a step for one of them.
+mod _ {A : Type 0} (peer other : List ℕ) (value was now : Option A) (is : now ≡ cond (same_bytes peer other) value was) where
+  pub its : peer ≡ other → now ≡ value
+  its same = is ∙ ap (λ b. cond b value was) (ap (same_bytes peer) (sym same) ∙ itself peer)
+
+  pub another : same_bytes peer other ≡ false → now ≡ was
+  another e = is ∙ ap (λ b. cond b value was) e
+
+-- ---- Lists of names
+
+pub in_more : (xs : List (List ℕ)) (last name : List ℕ) → is_in (xs ++ [ last ]) name ≡ (is_in xs name || same_bytes last name)
+in_more [] last name = grind_qf
+in_more (first ∷ rest) last name =
+    ap (λ b. same_bytes first name || b) (in_more rest last name)
+      ∙ apart (same_bytes first name) (is_in rest name) (same_bytes last name)
+  where
+    apart : (a b c : Bool) → (a || (b || c)) ≡ ((a || b) || c)
+    apart true _ _ = refl
+    apart false _ _ = refl
+
+-- What a pop leaves.
+pub popped : {A : Type 0} (xs rest : List A) (last : Option A) (x : A)
+    → last ≡ get_elem? xs (length xs - 1) → rest ≡ take (length xs - 1) xs → last ≡ Some x
+    → xs ≡ rest ++ [ x ]
+popped [] _ _ _ last _ is = absurd (grind only (last, is))
+popped (first ∷ more) rest last x at_last left is =
+    let shorter : length more ≡ length (first ∷ more) - 1 = omega in
+    let there : get_elem? (first ∷ more) (length more) ≡ Some x = grind only (at_last, is) in
+    sym (take_of_length-le (first ∷ more) {i = length more + 1} omega)
+      ∙ take_next (first ∷ more) (length more) there
+      ∙ ap (λ l. l ++ [ x ]) (ap (λ n. take n (first ∷ more)) shorter ∙ sym left)

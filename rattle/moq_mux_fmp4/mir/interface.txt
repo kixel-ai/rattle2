@@ -58,6 +58,8 @@ public_type moq_mux_fmp4::heads::Rendition {
     doc The primaries, the transfer, the matrix, and whether the range is full.
     field "turns" "u8" public
     doc 0 if the catalog doesn't say, or else how many quarters it turns the picture, where 4 is upright.
+    field "aspect" "(Option<u32>, Option<u32>)" public
+    doc How wide the picture is shown, for how high.
     field "sample_rate" "u32" public
     field "channels" "u32" public
     field "has_layout" "bool" public

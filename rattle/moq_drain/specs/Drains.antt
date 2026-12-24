@@ -1,0 +1,125 @@
+-- What two drains promise together. A session is named by its drain and its number there.
+from RattleGenerated.Prelude use Bool, None, Option, Some, false, true, ℕ, ◌≡◌, ◌≢◌
+from Rattle.kio.types use clock-Instant as Instant
+from Rattle.moq_drain.specs.Drain use Adds, Does, has, serves
+from Rattle.moq_drain.specs.Run use Moves, told
+from Rattle.moq_drain.types use
+    AcceptedLink, Client, Clients, Cluster, Dialed, DialedLink, Links, Pending, Public, drain-Drain as Drain, drain-Role as Role,
+    drain-Session as Session, drain-Step as Step, drain-Window as Window, drains-Drains as Drains, drains-Side as Side,
+    drains-Way as Way
+
+abbrev pub drain : Drains → Side → Option Drain
+drain it Clients = Some it.clients
+drain it Links = it.links
+
+abbrev pub window_of : Option Drain → Option Window
+window_of None = None
+window_of (Some it) = it.window
+
+abbrev pub window : Drains → Side → Option Window
+window it side = window_of (drain it side)
+
+abbrev pub known_in : Option Drain → ℕ → Option Session
+known_in None _ = None
+known_in (Some it) id = has it id
+
+abbrev pub known : Drains → Side → ℕ → Option Session
+known it side id = known_in (drain it side) id
+
+abbrev pub is_open_one : Option Session → Bool
+is_open_one None = false
+is_open_one (Some it) = serves it.phase
+
+abbrev pub is_known_open : Drains → Side → ℕ → Bool
+is_known_open it side id = is_open_one (known it side id)
+
+abbrev pub is_some : Option Drain → Bool
+is_some None = false
+is_some (Some _) = true
+
+abbrev pub has_two : Drains → Bool
+has_two it = is_some it.links
+
+abbrev pub other : Side → Side
+other Clients = Links
+other Links = Clients
+
+-- The drain for all who come this way: the links' only if there is one, and never on a public port.
+abbrev pub side_of_way : Bool → Way → Side
+side_of_way false _ = Clients
+side_of_way true Public = Clients
+side_of_way true Cluster = Links
+side_of_way true Dialed = Links
+
+abbrev pub side_of : Drains → Way → Side
+side_of it way = side_of_way (has_two it) way
+
+-- Only what this relay dials is a dialed link.
+abbrev pub accepted_role : Role → Role
+accepted_role Client = Client
+accepted_role AcceptedLink = AcceptedLink
+accepted_role DialedLink = AcceptedLink
+
+abbrev pub role_of : Way → Role → Role
+role_of Public role = accepted_role role
+role_of Cluster role = accepted_role role
+role_of Dialed _ = DialedLink
+
+-- It is in the drain of its way, and the other one doesn't change.
+abbrev pub Enters : Drains → Drains → Way → Role → Option ℕ → Type 0
+Enters old new way role id =
+    (drain new (other (side_of old way)) ≡ drain old (other (side_of old way)))
+    × ((before : Drain) → drain old (side_of old way) ≡ Some before
+        → (after : Drain) × (drain new (side_of old way) ≡ Some after)
+          × Adds before after (record { role = role; phase = Pending }) id)
+
+-- Who a call sent a GOAWAY, in this drain.
+abbrev pub same_side : Side → Side → Bool
+same_side Clients Clients = true
+same_side Clients Links = false
+same_side Links Clients = false
+same_side Links Links = true
+
+abbrev pub pick : Bool → ℕ → Option ℕ
+pick true id = Some id
+pick false _ = None
+
+abbrev pub in_side : Side → Option (Side × ℕ) → Option ℕ
+in_side _ None = None
+in_side side (Some it) = pick (same_side side it.0) it.1
+
+abbrev pub told_in : Side → Option ℕ → Option (Side × ℕ)
+told_in _ None = None
+told_in side (Some id) = Some (side, id)
+
+abbrev pub told_side : Option (Side × Step) → Option (Side × ℕ)
+told_side None = None
+told_side (Some it) = told_in it.0 (told (Some it.1))
+
+-- There are as many drains as before, and each keeps all that a drain promises of its calls.
+abbrev pub GoesOne : Option Drain → Option Drain → Option ℕ → Type 0
+GoesOne None new goes = (new ≡ None) × (goes ≡ None)
+GoesOne (Some _) None _ = ⊥
+GoesOne (Some old) (Some new) goes = Moves old new goes
+
+abbrev pub Goes : Drains → Drains → Option (Side × ℕ) → Type 0
+Goes old new goes =
+    GoesOne (Some old.clients) (Some new.clients) (in_side Clients goes) × GoesOne old.links new.links (in_side Links goes)
+
+-- A step is one of the drain that it names, and the other one doesn't change. If there is none, neither does.
+abbrev pub DoesOne : Option Drain → Option Drain → Instant → Option Step → Type 0
+DoesOne None new _ _ = new ≡ None
+DoesOne (Some _) None _ _ = ⊥
+DoesOne (Some old) (Some new) now step = Does old new now step
+
+abbrev pub step_in : Bool → Step → Option Step
+step_in true step = Some step
+step_in false _ = None
+
+abbrev pub step_of : Side → Option (Side × Step) → Option Step
+step_of _ None = None
+step_of side (Some it) = step_in (same_side side it.0) it.1
+
+abbrev pub DoesBoth : Drains → Drains → Instant → Option (Side × Step) → Type 0
+DoesBoth old new now step =
+    ((side : Side) → DoesOne (drain old side) (drain new side) now (step_of side step))

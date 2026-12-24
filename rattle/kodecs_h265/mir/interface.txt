@@ -41,7 +41,7 @@ public_type kodecs_h265::error::ParseError {
     variant "MissingPps" tuple
     field "0" "u8" private
     variant "Budget" unit
-    doc It is longer than the caller allows, or than [`crate::bits::MAX_BYTES`].
+    doc It is longer than the caller allows, or than [`rbsp::bits::MAX_BYTES`].
     variant "Level" unit
     doc The picture is larger than its level allows.
     send
@@ -56,6 +56,7 @@ public_fn kodecs_h265::error::ensure {
     result "Result<(), ParseError>" "kodecs_h265::error::ParseError"
     clause "ensures"
 }
+public_impl kodecs_h265::error "From<rbsp::Error>" for "ParseError"
 public_type kodecs_h265::nal::Nalu {
     doc A unit without its start code and without zeros after it.
     lifetime "'a"
@@ -187,14 +188,6 @@ public_fn "kodecs_h265::nal::impl-Units-a::next" {
     result "Result<Option<Nalu<'a>>, ParseError>" "kodecs_h265::nal::Nalu" "kodecs_h265::error::ParseError"
     clause "ensures"
 }
-public_fn kodecs_h265::nal::unescape {
-    doc The payload without the bytes that keep start codes out of it, up to the first place that is wrong, and whether there
-    doc is none.
-    total
-    parameter payload "&[u8]"
-    result "(Vec<u8>, bool)" "alloc::vec::Vec"
-    clause "ensures"
-}
 public_fn kodecs_h265::nal::unescape_all {
     doc The payload of a unit that has to be right to its end.
     total
@@ -294,7 +287,7 @@ public_type kodecs_h265::pps::Deblocking {
 public_fn "kodecs_h265::pps::impl-Deblocking::read" {
     on "Deblocking" "kodecs_h265::pps::Deblocking"
     total
-    parameter r "&mut BitReader<'_>" "kodecs_h265::bits::BitReader"
+    parameter r "&mut BitReader<'_>" "rbsp::bits::BitReader"
     result "Result<Deblocking, ParseError>" "kodecs_h265::pps::Deblocking" "kodecs_h265::error::ParseError"
 }
 public_fn "kodecs_h265::pps::impl-Deblocking::put" {
@@ -521,7 +514,7 @@ public_fn "kodecs_h265::pps::impl-Pps::read" {
     doc The rest, after the ids.
     on "Pps" "kodecs_h265::pps::Pps"
     total
-    parameter r "&mut BitReader<'_>" "kodecs_h265::bits::BitReader"
+    parameter r "&mut BitReader<'_>" "rbsp::bits::BitReader"
     parameter id "u8"
     parameter sps "&Sps" "kodecs_h265::sps::Sps"
     result "Result<Pps, ParseError>" "kodecs_h265::pps::Pps" "kodecs_h265::error::ParseError"
@@ -532,7 +525,7 @@ public_fn "kodecs_h265::pps::impl-Pps::finish" {
     on "Pps" "kodecs_h265::pps::Pps"
     total
     receiver "&self" "kodecs_h265::pps::Pps"
-    parameter r "BitReader<'_>" "kodecs_h265::bits::BitReader"
+    parameter r "BitReader<'_>" "rbsp::bits::BitReader"
     result "Result<(), ParseError>" "kodecs_h265::error::ParseError"
 }
 public_fn "kodecs_h265::pps::impl-Pps::put" {
@@ -580,7 +573,7 @@ public_fn "kodecs_h265::slice::impl-SliceHeader::read" {
     doc The header from its first bit. `pps` is the one that it names, and `sps` the one that this names.
     on "SliceHeader" "kodecs_h265::slice::SliceHeader"
     total
-    parameter r "&mut BitReader<'_>" "kodecs_h265::bits::BitReader"
+    parameter r "&mut BitReader<'_>" "rbsp::bits::BitReader"
     parameter nalu "&Nalu<'_>" "kodecs_h265::nal::Nalu"
     parameter sps "&Sps" "kodecs_h265::sps::Sps"
     parameter pps "&Pps" "kodecs_h265::pps::Pps"
@@ -764,7 +757,7 @@ public_fn "kodecs_h265::sps::impl-Palette::empty" {
 public_fn "kodecs_h265::sps::impl-Palette::read" {
     on "Palette" "kodecs_h265::sps::Palette"
     total
-    parameter r "&mut BitReader<'_>" "kodecs_h265::bits::BitReader"
+    parameter r "&mut BitReader<'_>" "rbsp::bits::BitReader"
     parameter count "u8"
     parameter chroma "bool"
     parameter depth_luma_minus8 "u8"
@@ -1025,7 +1018,7 @@ public_fn "kodecs_h265::vps::impl-Ordering::max_pics" {
 public_fn "kodecs_h265::vps::impl-Ordering::read" {
     on "Ordering" "kodecs_h265::vps::Ordering"
     total
-    parameter r "&mut BitReader<'_>" "kodecs_h265::bits::BitReader"
+    parameter r "&mut BitReader<'_>" "rbsp::bits::BitReader"
     parameter highest "usize"
     parameter present "bool"
     parameter buffering "&'static str"
@@ -1076,4 +1069,23 @@ public_fn "kodecs_h265::vps::impl-Vps::put" {
     total
     receiver "&self" "kodecs_h265::vps::Vps"
     parameter out "&mut Trace" "kodecs_h265::trace::Trace"
+}
+crate rbsp
+public_type rbsp::bits::BitReader {
+    doc A read that fails leaves the position as it was.
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "data" "&'a [u8]" private
+    field "position" "u32" private invariant
+    doc In bits.
+    field "end" "u32" private invariant
+    doc Where the bits end that can be read.
+    ghost "short"
+    ghost "inside"
+    send
+    sync
+    implements "Clone"
+    drop "rbsp::bits::BitReader::impl-Drop::drop"
 }

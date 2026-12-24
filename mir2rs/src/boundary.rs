@@ -770,6 +770,9 @@ impl Emitter<'_, '_> {
             return Ok(String::new());
         };
         let refused = |error: String| format!("its `{whole}`: {error}");
+        if self.is_internal(argument) {
+            return Ok(String::new());
+        }
         if it.is_bounded {
             return Err(refused("no translation for its bounds".into()));
         }
@@ -777,6 +780,22 @@ impl Emitter<'_, '_> {
         let to = Surface::parse(&it.type_text).map_err(refused)?;
         self.conversion_text(it, trait_name, method, &from, &to)
             .map_err(refused)
+    }
+
+    /// Whether a path is of another crate's type that nothing which is exported has. Rust has no such type to convert.
+    fn is_internal(&self, path: &str) -> bool {
+        let Some((of, _)) = path.split_once("::") else {
+            return false;
+        };
+        let of = format!("{of}::");
+        !self.interface.types.contains_key(path)
+            && *of != *format!("{}::", self.interface.name)
+            && self
+                .types
+                .program
+                .functions
+                .keys()
+                .any(|it| it.starts_with(&of))
     }
 
     fn conversion_text(

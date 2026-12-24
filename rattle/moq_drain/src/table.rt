@@ -1,0 +1,59 @@
+//! Values by number, whose contracts say what each number has, and nothing of trees.
+
+use std::collections::BTreeMap;
+
+use rangemap::one_sided::at_or_after;
+
+#[derive(Drop)]
+pub struct Table<V> {
+    map: BTreeMap<u64, V>,
+}
+
+impl<V: Drop> Table<V> {
+    pub fn new() -> Table<V>
+        ensures { (id : _) → specs.at result.map id ≡ None }
+    {
+        Table { map: BTreeMap::new() }
+    }
+
+    pub fn is_empty(&self) -> bool
+        ensures empty { result ≡ true → (id : _) → specs.at self.now.map id ≡ None }
+        ensures full { ((id : _) → specs.at self.now.map id ≡ None) → result ≡ true }
+    {
+        self.map.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.map.len()
+    }
+
+    pub fn get(&self, id: u64) -> Option<&V>
+        ensures { elim result [ Some it ↦ Some it.now | None ↦ None ] ≡ specs.at self.now.map id }
+    {
+        self.map.get(&id)
+    }
+
+    /// Puts it there, in place of what was.
+    pub fn set(&mut self, id: u64, value: V)
+        ensures { (k : _) → specs.at self.new.map k ≡ cond (eqb k id) (Some value) (specs.at self.old.map k) }
+    {
+        self.map.insert(id, value);
+    }
+
+    pub fn remove(&mut self, id: u64) -> Option<V>
+        ensures { (k : _) → specs.at self.new.map k ≡ cond (eqb k id) None (specs.at self.old.map k) }
+        ensures gives { result ≡ specs.at self.old.map id }
+    {
+        self.map.remove(&id)
+    }
+
+    /// The lowest number from this one on that has a value.
+    pub fn next(&self, from: u64) -> Option<u64>
+        ensures { specs.IsNext self.now.map from result }
+    {
+        match at_or_after(&self.map, &from) {
+            Some((id, _)) => Some(*id),
+            None => None,
+        }
+    }
+}

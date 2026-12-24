@@ -1,0 +1,53 @@
+-- What a link does with its connections.
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, min, true, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌^◌, ◌≡◌, ◌∷◌
+from Rattle.core.specs.Numbers.Int.Duration use nanos
+from Rattle.core.types use time-Duration as Duration
+from Rattle.kio.types use clock-Instant as Instant
+from Rattle.moq_rotate.specs.Leaving use Hurried
+from Rattle.moq_rotate.types use
+    Ask, Asked, Dial, Replacing, Settled, Waiting, leaving-Leg as Leg, rotation-Act as Act, rotation-Renewal as Renewal, rotation-Rotation as Rotation
+
+mod _ {L : Type 0} where
+  -- The connection that is being set up.
+  abbrev pub replacing : Renewal L → Option L
+  replacing (Replacing it) = Some it.link
+  replacing Settled = None
+  replacing (Asked _) = None
+  replacing Dial = None
+  replacing (Waiting _) = None
+
+  -- The live connection stays, and so does every one that leaves.
+  abbrev pub Keeps : (old new : Rotation L) → Type 0
+  Keeps old new = (new.live ≡ old.live) × (new.leaving ≡ old.leaving)
+
+  -- How the newest token reaches the peer: the live connection is asked to take it, by this number, or a new one does.
+  abbrev pub Renews : Bool → ℕ → (old new : Renewal L) → Act → Type 0
+  Renews true ask Settled new act = (new ≡ Asked ask) × (act ≡ Ask ask)
+  Renews true ask (Asked _) new act = (new ≡ Asked ask) × (act ≡ Ask ask)
+  Renews true _ Dial new act = (new ≡ Dial) × (act ≡ Dial)
+  Renews true _ (Replacing _) new act = (new ≡ Dial) × (act ≡ Dial)
+  Renews true _ (Waiting _) new act = (new ≡ Dial) × (act ≡ Dial)
+  Renews false _ _ new act = (new ≡ Dial) × (act ≡ Dial)
+
+  -- The replacement of this number serves from now on. The old connection has this long to leave.
+  abbrev pub Swaps : ℕ → Instant → Duration → (old new : Rotation L) → Type 0
+  Swaps id now patience old new =
+      (old.renewal ≡ Replacing new.live) × (new.live.id ≡ id) × (new.renewal ≡ Settled)
+      × ((by : Instant) × (by.nanos ≡ min (now.nanos + nanos patience) (2 ^ 64 - 1))
+          × (new.leaving.legs ≡ old.leaving.legs ++ [ record { id = old.live.id; link = old.live.link; by = by; } ]))
+
+  abbrev pub EndsWith : Instant → Duration → Instant → Renewal L → List (Leg L) → Type 0
+  EndsWith now patience deadline (Replacing it) legs =
+      (by : Instant) × (by.nanos ≡ min (min (now.nanos + nanos patience) (2 ^ 64 - 1)) deadline.nanos)
+      × (legs ≡ [ record { id = it.id; link = it.link; by = by; } ])
+  EndsWith _ _ _ Settled legs = legs ≡ []
+  EndsWith _ _ _ (Asked _) legs = legs ≡ []
+  EndsWith _ _ _ Dial legs = legs ≡ []
+  EndsWith _ _ _ (Waiting _) legs = legs ≡ []
+
+  -- Every connection goes: those that leave already, the live one, and the one that is being set up.
+  abbrev pub Stops : Instant → Duration → Instant → Rotation L → List (Leg L) → Type 0
+  Stops now patience deadline old legs =
+      (before : List (Leg L)) × (after : List (Leg L))
+      × (legs ≡ before ++ record { id = old.live.id; link = old.live.link; by = deadline; } ∷ after)
+      × Hurried deadline old.leaving.legs before × EndsWith now patience deadline old.renewal after

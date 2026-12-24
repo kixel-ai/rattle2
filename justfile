@@ -228,6 +228,10 @@ worker-bench mode *args:
 comb mode:
     quest gate generated/comb/kodecs.sh {{ mode }}
 
+# Test the translated range decoder inside kodecs-opus (debug, release or asan), or compare their instructions (sim).
+opus-range mode:
+    quest gate generated/opus_range/kodecs.sh {{ mode }}
+
 # Run moq's own tests on the translated kongest (replace or lockstep; debug, release, asan, sims or cc-sim), or compare its instructions (count; controllers, kuic or kuic-kbr).
 moq patch what:
     quest gate generated/kongest/moq.sh {{ patch }} {{ what }}
@@ -287,6 +291,20 @@ archive-record:
     mkdir -p .tmp/archive/answers
     ARCHIVE_COUNT=5000 ARCHIVE_RECORD="$PWD/.tmp/archive/answers" quest gate cargo test --manifest-path .tmp/archive/moq/Cargo.toml -p moq-archive --lib parity
     cat .tmp/archive/answers/* >rattle/moq_archive/moq.txt
+
+# Compare what a relay does when it is replaced or stopped, and when a link's token changes, with moq-relay's own code, on this many
+# random scripts of each kind. It gets moq from GitHub.
+handoff count="1000":
+    parity/handoff/fetch.sh
+    cd .tmp/handoff/moq && HANDOFF_COUNT={{ count }} nix develop --command quest gate cargo test -p moq-relay --features test-support --lib parity:: -- --nocapture
+
+# Record what moq-relay does, which `just ci` compares with rattle/moq_relay. Then run `just mir moq_relay`.
+handoff-record:
+    parity/handoff/fetch.sh
+    rm -rf .tmp/handoff/answers
+    mkdir -p .tmp/handoff/answers
+    cd .tmp/handoff/moq && HANDOFF_COUNT=200 HANDOFF_RECORD="{{ justfile_directory() }}/.tmp/handoff/answers" nix develop --command quest gate cargo test -p moq-relay --features test-support --lib parity::
+    cat .tmp/handoff/answers/* >rattle/moq_relay/moq.txt
 
 # Compare how many bytes the translated crates and those they port add to a wasm32 program. It gets moq from GitHub.
 size:
@@ -408,6 +426,31 @@ kodecs-record:
     parity/kodecs/fetch.sh
     for crate in kodecs_h265 kodecs_rtmp_wire; do
         quest gate cargo run --profile fuzz --manifest-path parity/kodecs/Cargo.toml -- record "$crate" >".tmp/$crate.txt"
+        mv ".tmp/$crate.txt" "rattle/$crate/kodecs.txt"
+    done
+
+# Compare rattle/kodecs_h264 and rattle/opus_range with kodecs' own crates, on random inputs for this many seconds. It gets kodecs from GitHub.
+kodecs-syntax seconds="20":
+    parity/kodecs_syntax/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/kodecs_syntax/Cargo.toml -- {{ seconds }}
+
+# Compare rattle/kodecs_h264 with kodecs-h264 on the conformance streams of ITU-T H.264.1, which it downloads.
+kodecs-syntax-streams:
+    parity/kodecs_syntax/fetch.sh conformance
+    quest gate cargo run --profile fuzz --manifest-path parity/kodecs_syntax/Cargo.toml -- streams
+
+# Compare how many instructions rattle/kodecs_h264 and kodecs-h264 take to read streams, with swole.
+kodecs-syntax-sim:
+    parity/kodecs_syntax/fetch.sh
+    cd parity/kodecs_syntax && nix develop ../..#bench --command quest gate swole sim -- --bench h264
+
+# Record what kodecs' own crates answer, which `just ci` compares with ours. Then run `just mir kodecs_h264 opus_range`.
+kodecs-syntax-record:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    parity/kodecs_syntax/fetch.sh
+    for crate in kodecs_h264 opus_range; do
+        quest gate cargo run --profile fuzz --manifest-path parity/kodecs_syntax/Cargo.toml -- record "$crate" >".tmp/$crate.txt"
         mv ".tmp/$crate.txt" "rattle/$crate/kodecs.txt"
     done
 

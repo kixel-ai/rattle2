@@ -5,3 +5,8 @@ deps = ["kio"]
 "rs/kuic/src/connection/streams/admission.rs" = "3b12a2aa0490827a9fbd1afc7c601d919264b0e2"
 "rs/kuic/src/connection/streams/schedule.rs" = "3f88b28d62f64d51788166072a9b239876e4e587"
 "rs/kuic/src/connection/waits.rs" = "e8c746a0b27f53c12ffc89aa0aa86252f325cb89"
+
+[oracle.files."moq.quic-streams"]
+"rs/kuic/src/connection/streams/admission.rs" = "3b12a2aa0490827a9fbd1afc7c601d919264b0e2"
+"rs/kuic/src/connection/streams/schedule.rs" = "3f88b28d62f64d51788166072a9b239876e4e587"
+"rs/kuic/src/connection/waits.rs" = "e8c746a0b27f53c12ffc89aa0aa86252f325cb89"

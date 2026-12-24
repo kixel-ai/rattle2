@@ -1,0 +1,293 @@
+-- Where groups go: each is listed in at most one segment, and in the order in which they came.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌
+from Rattle.hls_grid.specs use
+    Arrives, Breaks, Change, Declares, Ends, Event, Finishes, Reaches, State, Stops, Within, arrivals, closed, closes, collected, complete,
+    boundary, content, declared, joined, opened, empty, ended, finished, follows, gaps, grouped, held, last_end, line, listings, marked, number, placed, pushed, puts,
+    reached, run, settled, severed, step, still, stopped, stopping, taken, is_on_line, skipped, waiting, arrived, first_gap
+from Rattle.hls_grid.types use
+    Broken, Clean, Gap, Media, Nothing, Open, Reset, grid-Group as Group, grid-Newest as Newest, grid-Slot as Slot,
+    groups-Groups as Groups
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, ltb, min, refl, true, ◌++◌, ◌∷◌, ◌≡◌
+from native.List use length
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- Lists within lists
+
+within-same : (all : List ℕ) → Within all all
+within-same [] = _
+within-same (x ∷ all) = inl (refl, within-same all)
+
+within-is : {few all : List ℕ} → few ≡ all → Within few all
+within-is {few} is = subst (Within few) is (within-same few)
+
+within-later : (few : List ℕ) (y : ℕ) (all : List ℕ) → Within few all → Within few (y ∷ all)
+within-later [] y all _ = _
+within-later (x ∷ few) y all rest = inr rest
+
+within-append : (one all few more : List ℕ) → Within one all → Within few more → Within (one ++ few) (all ++ more)
+within-append [] [] few more _ rest = rest
+within-append [] (y ∷ all) few more _ rest = within-later few y (all ++ more) (within-append [] all few more _ rest)
+within-append (x ∷ one) [] few more never _ = absurd never
+within-append (x ∷ one) (y ∷ all) few more (inl (is, there)) rest = inl (is, within-append one all few more there rest)
+within-append (x ∷ one) (y ∷ all) few more (inr there) rest = inr (within-append (x ∷ one) all few more there rest)
+
+within-within : (few some all : List ℕ) → Within few some → Within some all → Within few all
+within-within [] some all _ _ = _
+within-within (x ∷ few) [] all never _ = absurd never
+within-within (x ∷ few) (y ∷ some) [] _ never = absurd never
+within-within (x ∷ few) (y ∷ some) (z ∷ all) there (inr later) = inr (within-within (x ∷ few) (y ∷ some) all there later)
+within-within (x ∷ few) (y ∷ some) (z ∷ all) (inl (is, there)) (inl (same, rest)) =
+    inl (is ∙ same, within-within few some all there rest)
+within-within (x ∷ few) (y ∷ some) (z ∷ all) (inr there) (inl (_, rest)) = inr (within-within (x ∷ few) some all there rest)
+
+-- ---- Slots
+
+listings-append : (front back : List Slot) → listings (front ++ back) ≡ listings front ++ listings back
+listings-append [] back = refl
+listings-append (Media it ∷ front) back = ap (λ rest. it.groups.starts ++ rest) (listings-append front back)
+    ∙ sym (append_assoc it.groups.starts (listings front) (listings back))
+listings-append (Gap _ _ _ ∷ front) back = listings-append front back
+listings-append (Reset ∷ front) back = listings-append front back
+
+gaps-none : (length count first segment pts : ℕ) → listings (gaps length count first segment pts) ≡ []
+gaps-none length zero first segment pts = refl
+gaps-none length (suc count) first segment pts = gaps-none length count (first + 1) segment pts
+
+-- ---- One group
+
+-- What an event lists and leaves to list, out of what there was.
+abbrev pub Keeps : Change → List ℕ → Type 0
+Keeps change all = Within (listings change.1 ++ held change.0) all
+
+-- `group` alone, whatever was there before.
+alone : (all : List ℕ) (group : Group) → Within [ group.start ] (all ++ [ group.start ])
+alone all group = within-append [] all [ group.start ] [ group.start ] _ (within-same [ group.start ])
+
+joined-keeps : (it : Groups) (start : ℕ) → Within (pushed it start).starts (it.starts ++ [ start ])
+joined-keeps it start = go (ltb (length it.starts) 65537)
+  where
+    go : (test : Bool) → Within (cond {A = Groups} test
+        (record { starts = it.starts ++ [ start ]; unlisted = it.unlisted })
+        (record { starts = it.starts; unlisted = min (it.unlisted + 1) 18446744073709551615 })).starts (it.starts ++ [ start ])
+    go true = within-same (it.starts ++ [ start ])
+    go false = subst (λ starts. Within starts (it.starts ++ [ start ])) (append-nil it.starts)
+        (within-append it.starts it.starts [] [ start ] (within-same it.starts) _)
+
+follows-keeps : (length before : ℕ) (is_continuous : Bool) (group : Group) (segment : ℕ) (all : List ℕ)
+    → Within (listings (follows length before is_continuous group segment).1
+        ++ collected (follows length before is_continuous group segment).0) (all ++ [ group.start ])
+follows-keeps length before is_continuous group segment all = go (ltb before segment)
+  where
+    go : (test : Bool) → Within
+        (listings (cond {A = Newest × List Slot} test (Open (opened length group segment is_continuous), skipped length before segment group.pts)
+            (Open (opened length group segment false), [ Reset ])).1
+        ++ collected (cond {A = Newest × List Slot} test (Open (opened length group segment is_continuous), skipped length before segment group.pts)
+            (Open (opened length group segment false), [ Reset ])).0) (all ++ [ group.start ])
+    go true = rw (gaps-none length (segment - first_gap before segment) (first_gap before segment) segment group.pts)
+        (alone all group)
+    go false = alone all group
+
+placed-keeps : (length : ℕ) (newest : Newest) (group : Group) (segment : ℕ)
+    → Within (listings (placed length newest group segment).1 ++ collected (placed length newest group segment).0)
+        (collected newest ++ [ group.start ])
+placed-keeps length Nothing group segment = within-same [ group.start ]
+placed-keeps length (Open it) group segment = go (eqb segment it.segment) (ltb it.segment segment)
+  where
+    later : Newest × List Slot
+    later = (Open (opened length group segment true),
+        complete length it (boundary length (it.segment + 1) segment group.pts) (content it group.media)
+        ∷ skipped length it.segment segment group.pts)
+    lists : listings (later.1) ≡ it.groups.starts
+    lists = ap (λ rest. it.groups.starts ++ rest)
+        (gaps-none length (segment - first_gap it.segment segment) (first_gap it.segment segment) segment group.pts)
+        ∙ append-nil it.groups.starts
+    go : (is_same is_later : Bool) → Within
+        (listings (cond {A = Newest × List Slot} is_same (Open (joined it group), []) (cond {A = Newest × List Slot} is_later later
+            (Open (opened length group segment false), [ Reset ]))).1
+        ++ collected (cond {A = Newest × List Slot} is_same (Open (joined it group), []) (cond {A = Newest × List Slot} is_later later
+            (Open (opened length group segment false), [ Reset ]))).0) (it.groups.starts ++ [ group.start ])
+    go true _ = joined-keeps it.groups group.start
+    go false true = within-is (ap (λ front. front ++ [ group.start ]) lists)
+    go false false = alone it.groups.starts group
+placed-keeps length (Clean last) group segment = follows-keeps length last true group segment []
+placed-keeps length (Broken None is_continuous) group segment = within-same [ group.start ]
+placed-keeps length (Broken (Some last) is_continuous) group segment = go (eqb segment last)
+  where
+    go : (test : Bool) → Within
+        (listings (cond {A = Newest × List Slot} test (Broken (Some last) true, []) (follows length last is_continuous group segment)).1
+        ++ collected (cond {A = Newest × List Slot} test (Broken (Some last) true, []) (follows length last is_continuous group segment)).0) [ group.start ]
+    go true = _
+    go false = follows-keeps length last is_continuous group segment []
+
+-- ---- Each event
+
+puts-keeps : (length : ℕ) (newest : Newest) (group : Group) (segment : ℕ)
+    → Keeps (puts length newest group segment) (collected newest ++ [ group.start ])
+puts-keeps length newest group segment =
+    rw (append-nil (collected (placed length newest group segment).0)) (placed-keeps length newest group segment)
+
+settled-keeps : (length : ℕ) (pending : Option Group) (newest : Newest) (end : ℕ)
+    → Keeps (settled length (record { pending = pending; newest = newest }) end) (collected newest ++ waiting pending)
+settled-keeps length None newest end = within-same (collected newest ++ [])
+settled-keeps length (Some group) newest end = puts-keeps length newest group (number length group.pts end)
+
+-- Nothing waits once the group before is settled.
+settled-none : (length : ℕ) (pending : Option Group) (newest : Newest) (end : ℕ)
+    → (settled length (record { pending = pending; newest = newest }) end).0.pending ≡ None
+settled-none length None newest end = refl
+settled-none length (Some group) newest end = refl
+
+-- So all that is left is in the newest segment.
+settled-here : (length : ℕ) (it : State) (end : ℕ)
+    → Within (listings (settled length it end).1 ++ collected (settled length it end).0.newest) (held it)
+settled-here length it end =
+    let done = settled length it end in
+    subst (λ rest. Within (listings done.1 ++ rest) (held it))
+        (ap (λ pending. collected done.0.newest ++ waiting pending) (settled-none length it.pending it.newest end)
+            ∙ append-nil (collected done.0.newest))
+        (settled-keeps length it.pending it.newest end)
+
+taken-keeps : (length : ℕ) (it : State) (group : Group) → Keeps (taken length it group) (collected it.newest ++ [ group.start ])
+taken-keeps length it group = go (is_on_line length group.pts)
+  where
+    go : (test : Bool) → Keeps (cond test (puts length it.newest group (number length group.pts group.pts))
+        (still (record { pending = Some group; newest = it.newest }))) (collected it.newest ++ [ group.start ])
+    go true = puts-keeps length it.newest group (number length group.pts group.pts)
+    go false = within-same (collected it.newest ++ [ group.start ])
+
+-- One change after another.
+then-keeps : (front : List Slot) (change : Change) (left here all more : List ℕ) → Keeps change (left ++ more)
+    → Within (listings front ++ left) here → Within (here ++ more) all → Within (listings (front ++ change.1) ++ held change.0) all
+then-keeps front change left here all more next first le =
+    let split : listings (front ++ change.1) ++ held change.0 ≡ listings front ++ (listings change.1 ++ held change.0)
+          = ap (λ list. list ++ held change.0) (listings-append front change.1)
+              ∙ append_assoc (listings front) (listings change.1) (held change.0) in
+    let one = within-append (listings front) (listings front) (listings change.1 ++ held change.0) (left ++ more)
+          (within-same (listings front)) next in
+    let two = within-append (listings front ++ left) here more more first (within-same more) in
+    rw split (within-within _ (listings front ++ (left ++ more)) all one
+        (within-within _ (here ++ more) all (rw (sym (append_assoc (listings front) left more)) two) le))
+
+grouped-keeps : (length : ℕ) (it : State) (group : Group) → Keeps (grouped length it group) (held it ++ [ group.start ])
+grouped-keeps length it group =
+    then-keeps (settled length it group.pts).1 (taken length (settled length it group.pts).0 group)
+        (collected (settled length it group.pts).0.newest) (held it) (held it ++ [ group.start ]) [ group.start ]
+        (taken-keeps length (settled length it group.pts).0 group)
+        (settled-here length it group.pts)
+        (within-same (held it ++ [ group.start ]))
+
+arrived-keeps : (length : ℕ) (it : State) (is_back : Bool) (group : Group)
+    → Keeps (arrived length it is_back group) (held it ++ [ group.start ])
+arrived-keeps length it true group = within-within _ [ group.start ] (held it ++ [ group.start ])
+    (grouped-keeps length empty group) (alone (held it) group)
+arrived-keeps length it false group = grouped-keeps length it group
+
+reached-keeps : (length : ℕ) (pending : Option Group) (newest : Newest) (at : ℕ)
+    → Keeps (reached length (record { pending = pending; newest = newest }) at) (collected newest ++ waiting pending)
+reached-keeps length None newest at = within-same (collected newest ++ [])
+reached-keeps length (Some group) newest at = go (ltb ((group.pts / length + 1) * length) at)
+  where
+    waits : State
+    waits = record { pending = Some group; newest = newest }
+    go : (test : Bool) → Keeps (cond test (settled length waits at) (still waits)) (collected newest ++ [ group.start ])
+    go true = settled-keeps length (Some group) newest at
+    go false = within-same (collected newest ++ [ group.start ])
+
+stopping-same : (newest : Newest) (at : ℕ) → collected (stopping newest at) ≡ collected newest
+stopping-same Nothing at = refl
+stopping-same (Open it) at = refl
+stopping-same (Clean last) at = refl
+stopping-same (Broken last is_continuous) at = refl
+
+declared-keeps : (pending : Option Group) (newest : Newest) (at : ℕ)
+    → Keeps (still (declared (record { pending = pending; newest = newest }) at)) (collected newest ++ waiting pending)
+declared-keeps None newest at = within-is (ap (λ starts. starts ++ []) (stopping-same newest at))
+declared-keeps (Some group) newest at = within-same (collected newest ++ [ group.start ])
+
+closed-keeps : (length : ℕ) (newest : Newest) (at : ℕ) → Keeps (closed length newest at) (collected newest ++ [])
+closed-keeps length Nothing at = _
+closed-keeps length (Open it) at = go (leb (line length (it.segment + 1)) at)
+  where
+    go : (test : Bool) → Keeps (cond test
+        (record { pending = None; newest = Clean it.segment },
+            [ complete length it (line length (it.segment + 1)) (record { at = at; is_declared = true }) ])
+        (still (record { pending = None; newest = Open it }))) (it.groups.starts ++ [])
+    go true = within-is (append-nil (it.groups.starts ++ []))
+    go false = within-same (it.groups.starts ++ [])
+closed-keeps length (Clean last) at = _
+closed-keeps length (Broken last is_continuous) at = _
+
+ended-keeps : (length : ℕ) (pending : Option Group) (newest : Newest) (at : ℕ)
+    → Keeps (ended length (record { pending = pending; newest = newest }) at) (collected newest ++ waiting pending)
+ended-keeps length None newest at = subst (λ starts. Keeps (closed length (stopping newest at) at) (starts ++ []))
+    (stopping-same newest at) (closed-keeps length (stopping newest at) at)
+ended-keeps length (Some group) newest at = declared-keeps (Some group) newest at
+
+marked-same : (newest : Newest) (at : ℕ) → collected (marked newest at) ≡ collected newest
+marked-same Nothing at = refl
+marked-same (Open it) at = go it.stop
+  where
+    go : (stop : Option ℕ) → collected (elim stop [ None ↦ Open (record it { stop = Some at }) | Some _ ↦ Open it ]) ≡ it.groups.starts
+    go None = refl
+    go (Some _) = refl
+marked-same (Clean last) at = refl
+marked-same (Broken last is_continuous) at = refl
+
+stopped-keeps : (length : ℕ) (it : State) (at : ℕ) → Keeps (stopped length it at) (held it)
+stopped-keeps length it at =
+    let newest = (settled length it at).0.newest in
+    subst (λ starts. Within (listings (settled length it at).1 ++ starts) (held it))
+        (sym (append-nil (collected (marked newest at)) ∙ marked-same newest at))
+        (settled-here length it at)
+
+severed-keeps : (length : ℕ) (newest : Newest) (all : List ℕ) → Keeps (severed length newest) all
+severed-keeps length Nothing all = _
+severed-keeps length (Open it) all = _
+severed-keeps length (Clean last) all = _
+severed-keeps length (Broken last is_continuous) all = _
+
+closes-keeps : (length : ℕ) (newest : Newest) (reach end : Option ℕ) → Keeps (closes length newest reach end) (collected newest ++ [])
+closes-keeps length Nothing reach end = _
+closes-keeps length (Open it) reach end = within-is (append-nil (it.groups.starts ++ []))
+closes-keeps length (Clean last) reach end = _
+closes-keeps length (Broken last is_continuous) reach end = _
+
+finished-keeps : (length : ℕ) (it : State) (reach end : Option ℕ) → Keeps (finished length it reach end) (held it)
+finished-keeps length it reach end =
+    let at = last_end it reach in
+    let newest = (settled length it at).0.newest in
+    then-keeps (settled length it at).1 (closes length newest reach end) (collected newest) (held it) (held it) []
+        (closes-keeps length newest reach end)
+        (settled-here length it at)
+        (within-is (append-nil (held it)))
+
+step-keeps : (length : ℕ) (it : State) (event : Event) → Keeps (step length it event) (held it ++ arrivals [ event ])
+step-keeps length it (Arrives is_back group) = arrived-keeps length it is_back group
+step-keeps length it (Reaches at) = rw (append-nil (held it)) (reached-keeps length it.pending it.newest at)
+step-keeps length it (Declares at) = rw (append-nil (held it)) (declared-keeps it.pending it.newest at)
+step-keeps length it (Ends at) = rw (append-nil (held it)) (ended-keeps length it.pending it.newest at)
+step-keeps length it (Stops at) = rw (append-nil (held it)) (stopped-keeps length it at)
+step-keeps length it Breaks = severed-keeps length it.newest (held it ++ [])
+step-keeps length it (Finishes reach end) = rw (append-nil (held it)) (finished-keeps length it reach end)
+
+arrivals-append : (event : Event) (events : List Event) → arrivals (event ∷ events) ≡ arrivals [ event ] ++ arrivals events
+arrivals-append (Arrives _ _) events = refl
+arrivals-append (Reaches _) events = refl
+arrivals-append (Declares _) events = refl
+arrivals-append (Ends _) events = refl
+arrivals-append (Stops _) events = refl
+arrivals-append Breaks events = refl
+arrivals-append (Finishes _ _) events = refl
+
+-- Whatever a grid is told, each group that it lists or still has is one that came, in their order and none twice.
+pub run-keeps : (length : ℕ) (it : State) (events : List Event)
+    → Within (listings (run length it events).1 ++ held (run length it events).0) (held it ++ arrivals events)
+run-keeps length it [] = within-is (sym (append-nil (held it)))
+run-keeps length it (event ∷ events) =
+    then-keeps (step length it event).1 (run length (step length it event).0 events) (held (step length it event).0)
+        (held it ++ arrivals [ event ]) (held it ++ arrivals (event ∷ events)) (arrivals events)
+        (run-keeps length (step length it event).0 events) (step-keeps length it event)
+        (within-is (append_assoc (held it) (arrivals [ event ]) (arrivals events)
+            ∙ ap (λ more. held it ++ more) (sym (arrivals-append event events))))

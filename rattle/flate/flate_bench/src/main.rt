@@ -68,7 +68,9 @@ fn main() -> ExitCode {
                 let Ok(frame) = decoder.frame(&it.sent, it.plain.len()) else {
                     return ExitCode::FAILURE;
                 };
-                total += frame.len();
+                for part in frame.iter() {
+                    total += part.len();
+                }
             }
         }
     }

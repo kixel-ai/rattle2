@@ -2,7 +2,7 @@
 //! for, all frames of a track once.
 
 use parity_flate::run::{By, deflate, inflate};
-use parity_flate::tracks::{Track, tracks};
+use parity_flate::tracks::{Track, extremes, tracks};
 use std::fmt;
 use swole::bench;
 
@@ -14,7 +14,7 @@ struct Case {
 }
 
 /// The names of the tracks and how many frames each has.
-const TRACKS: [(&str, usize); 7] = [
+const TRACKS: [(&str, usize); 12] = [
     ("telemetry", 256),
     ("routes", 256),
     ("stats", 256),
@@ -22,6 +22,11 @@ const TRACKS: [(&str, usize); 7] = [
     ("catalog", 64),
     ("inflate", 32),
     ("updates", 32),
+    ("tiny1", 256),
+    ("tiny4", 256),
+    ("tiny32", 256),
+    ("text", 1),
+    ("noise", 1),
 ];
 
 impl fmt::Display for Case {
@@ -32,12 +37,15 @@ impl fmt::Display for Case {
 }
 
 fn cases() -> Vec<Case> {
-    let each = |track| [By::ZlibRs, By::Ours].map(|by| Case { track, by });
+    let ways = [By::ZlibRs, By::ZlibRsNew, By::Ours, By::OursNew, By::Model];
+    let each = |track| ways.map(|by| Case { track, by });
     (0..TRACKS.len()).flat_map(each).collect()
 }
 
 fn track(case: Case) -> (By, Track) {
-    let track = tracks().swap_remove(case.track);
+    let mut all = tracks();
+    all.extend(extremes());
+    let track = all.swap_remove(case.track);
     assert_eq!((track.name, track.frames.len()), TRACKS[case.track]);
     (case.by, track)
 }

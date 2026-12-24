@@ -1,0 +1,602 @@
+public_fn hls_export::cases::put {
+    doc Adds a number, with as many bytes as it needs before it.
+    total
+    parameter number "u128"
+    parameter out "&mut Vec<u8>" "alloc::vec::Vec"
+}
+public_fn hls_export::cases::put_option {
+    total
+    parameter number "Option<u128>"
+    parameter out "&mut Vec<u8>" "alloc::vec::Vec"
+}
+public_fn hls_export::cases::put_all {
+    total
+    parameter bytes "&[u8]"
+    parameter out "&mut Vec<u8>" "alloc::vec::Vec"
+}
+public_fn hls_export::cases::grid {
+    doc The grid alone.
+    total
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn hls_export::cases::export {
+    doc A whole rendition, with its playlist, its part of the manifest and a recording.
+    total
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn hls_export::cases::media {
+    doc The text of a media playlist.
+    total
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn hls_export::cases::master {
+    doc The text of a multivariant playlist.
+    total
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn hls_export::cases::mpd {
+    doc The text of a manifest.
+    total
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_type hls_export::clock::Clock {
+    doc When the timeline's zero was.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "wall" "u64" private invariant
+    doc In units of which a second has `scale`, after the start of 2020.
+    field "scale" "u32" private invariant
+    ghost "fits"
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_export::clock::Clock::impl-Drop::drop"
+}
+public_fn "hls_export::clock::impl-Clock::new" {
+    doc `None` for numbers that no catalog has.
+    on "Clock" "hls_export::clock::Clock"
+    total
+    parameter wall "u64"
+    parameter scale "u32"
+    result "Option<Clock>" "hls_export::clock::Clock"
+}
+public_fn "hls_export::clock::impl-Clock::date" {
+    doc The date at a time of the track, both in nanoseconds, or `None` if it is later than a catalog's clock or 64 bits hold.
+    on "Clock" "hls_export::clock::Clock"
+    total
+    receiver "self" "hls_export::clock::Clock"
+    parameter at "u128"
+    result "Option<u64>"
+}
+public_fn hls_export::export::token {
+    doc Part of a URL that needs no escaping. `None` for text with anything but ASCII letters, digits, `-` and `_`.
+    total
+    parameter text "&[u8]"
+    result "Option<Token>" "hls_escape::text::Token"
+}
+public_fn hls_export::export::timestamp {
+    doc A time of a track, of which a second has `scale` units. `None` for one that moq has no timestamp for.
+    total
+    parameter value "u64"
+    parameter scale "u64"
+    result "Option<Timestamp>" "hls_grid::time::Timestamp"
+}
+public_fn hls_export::export::groups {
+    doc The groups to fetch for the URL of a segment, by where each starts in the track's own units. `None` for a segment that isn't
+    doc listed, and an empty slice for a gap, which has nothing to fetch.
+    total
+    parameter rendition "&Rendition" "hls_export::rendition::Rendition"
+    parameter segment "u64"
+    result "Option<&[u64]>"
+}
+public_fn hls_export::export::groups_at {
+    doc The same for a segment as the DASH manifest names it: by its start in milliseconds.
+    total
+    parameter rendition "&Rendition" "hls_export::rendition::Rendition"
+    parameter millis "u64"
+    result "Option<&[u64]>"
+}
+public_fn hls_export::export::multivariant {
+    doc The multivariant playlist. Its URLs are each video's, once for each group of audio, or without video each audio's.
+    total
+    parameter video "Vec<Video>" "alloc::vec::Vec" "hls_playlist::master::Video"
+    parameter audio "Vec<Audio>" "alloc::vec::Vec" "hls_playlist::master::Audio"
+    result "Vec<u8>" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_fn hls_export::export::manifest {
+    doc The DASH manifest, in which each name stays in its attribute.
+    total
+    parameter manifest "Manifest" "hls_mpd::mpd::Manifest"
+    parameter query "Option<&[u8]>"
+    result "Vec<u8>" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_fn hls_export::export::rendition_uri {
+    doc Where the media playlist of a rendition is, from the multivariant one. A publisher's names are each one segment of the path.
+    total
+    parameter identity "&[u8]"
+    parameter kind "Kind" "hls_playlist::master::Kind"
+    parameter name "&[u8]"
+    parameter query "Option<&[u8]>"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_type hls_export::rendition::Names {
+    doc What each URL of a rendition names.
+    derive "Clone"
+    derive "Drop"
+    field "tag" "Token" private
+    doc The track, and the rules that number it.
+    field "generation" "Option<Token>" private
+    doc The run of the publisher.
+    field "init" "Token" private
+    doc The init segment.
+    send
+    sync
+    implements "Clone"
+    drop "hls_export::rendition::Names::impl-Drop::drop"
+}
+public_fn "hls_export::rendition::impl-Names::new" {
+    doc The track and the rules that number it, the run of the publisher, and the init segment.
+    on "Names" "hls_export::rendition::Names"
+    total
+    parameter tag "Token" "hls_escape::text::Token"
+    parameter generation "Option<Token>" "hls_escape::text::Token"
+    parameter init "Token" "hls_escape::text::Token"
+    result "Names" "hls_export::rendition::Names"
+    clause "ensures"
+}
+public_type hls_export::rendition::Rendition {
+    doc One rendition. Each time is one of its track.
+    derive "Drop"
+    field "grid" "Grid" private invariant
+    field "listing" "Listing" private invariant
+    field "window" "Window" private invariant
+    field "expiry" "Option<Expiry>" private
+    ghost "numbered"
+    send
+    sync
+    drop "hls_export::rendition::Rendition::impl-Drop::drop"
+}
+public_fn "hls_export::rendition::impl-Rendition::new" {
+    doc For a broadcast with this join interval, and playlists that go back `depth`. Both are in nanoseconds.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    parameter interval "u64"
+    parameter depth "u128"
+    result "Rendition" "hls_export::rendition::Rendition"
+}
+public_fn "hls_export::rendition::impl-Rendition::set_max_age" {
+    doc How long the track serves a group after it is replaced, in nanoseconds.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    parameter max_age "Option<u128>"
+}
+public_fn "hls_export::rendition::impl-Rendition::target_duration" {
+    doc `EXT-X-TARGETDURATION` in seconds.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    result "u64"
+}
+public_fn "hls_export::rendition::impl-Rendition::group" {
+    doc A group that starts at `start` in its track's own units, which is `pts` on the grid. Its first frame is at `media`, and
+    doc its newest so far at `reach`.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    parameter start "u64"
+    parameter pts "Timestamp" "hls_grid::time::Timestamp"
+    parameter media "Timestamp" "hls_grid::time::Timestamp"
+    parameter reach "Timestamp" "hls_grid::time::Timestamp"
+}
+public_fn "hls_export::rendition::impl-Rendition::reach" {
+    doc The newest group has a frame at `at`.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    parameter at "Timestamp" "hls_grid::time::Timestamp"
+}
+public_fn "hls_export::rendition::impl-Rendition::end" {
+    doc The newest group ended at `at`.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    parameter at "Timestamp" "hls_grid::time::Timestamp"
+}
+public_fn "hls_export::rendition::impl-Rendition::stop" {
+    doc The content stopped at `at`, as a marker says.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    parameter at "Timestamp" "hls_grid::time::Timestamp"
+}
+public_fn "hls_export::rendition::impl-Rendition::break_continuity" {
+    doc Groups are missing after the newest.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+}
+public_fn "hls_export::rendition::impl-Rendition::finish" {
+    doc The track ended. Its last frame is at `reach` and its content ends at `end`, if known.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+    parameter reach "Option<Timestamp>" "hls_grid::time::Timestamp"
+    parameter end "Option<Timestamp>" "hls_grid::time::Timestamp"
+}
+public_fn "hls_export::rendition::impl-Rendition::fail" {
+    doc The track failed, so there is no playlist anymore.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&mut self" "hls_export::rendition::Rendition"
+}
+public_fn "hls_export::rendition::impl-Rendition::segment" {
+    doc The row of segment `segment`, which says the groups to fetch for its URL.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    parameter segment "u64"
+    result "Option<&Row>" "hls_window::listing::Row"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::segment_at" {
+    doc The same for a segment as the DASH manifest names it: by its start in milliseconds.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    parameter millis "u64"
+    result "Option<&Row>" "hls_window::listing::Row"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::media_playlist" {
+    doc The media playlist. `None` until there is a segment, and for a track that failed. A `query` is added to each URL.
+    doc
+    doc It says the number of its first segment, and its URLs are those of as many numbers from there on, all of which `segment`
+    doc finds. It leaves out no media.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    parameter names "&Names" "hls_export::rendition::Names"
+    parameter clock "Option<Clock>" "hls_export::clock::Clock"
+    parameter query "Option<&[u8]>"
+    result "Option<Vec<u8>>" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::timeline" {
+    doc The segments of the DASH manifest: those with media that lasts a millisecond. `segment_at` finds each by its start.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    result "Vec<Span>" "alloc::vec::Vec" "hls_mpd::mpd::Span"
+    clause "ensures"
+}
+public_fn "hls_export::rendition::impl-Rendition::depth" {
+    doc How far back the DASH manifest lets a player seek, in nanoseconds: the depth of the window, or what it has if the track
+    doc serves less.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    result "u128"
+}
+public_fn "hls_export::rendition::impl-Rendition::is_finished" {
+    doc Whether nothing is added anymore.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    result "bool"
+}
+public_fn "hls_export::rendition::impl-Rendition::cursor" {
+    doc Where a recording starts: at the oldest segment that there is.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    receiver "&self" "hls_export::rendition::Rendition"
+    result "Cursor" "hls_window::cursor::Cursor"
+}
+public_fn "hls_export::rendition::impl-Rendition::next" {
+    doc What a recording finds next.
+    on "Rendition" "hls_export::rendition::Rendition"
+    total
+    lifetime "'a"
+    receiver "&'a self" "hls_export::rendition::Rendition"
+    parameter cursor "&mut Cursor" "hls_window::cursor::Cursor"
+    result "Result<Next<'a>, Lost>" "hls_window::cursor::Next" "hls_window::cursor::Lost"
+}
+public_fn hls_export::grid_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn hls_export::export_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn hls_export::media_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn hls_export::master_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn hls_export::mpd_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_impl hls_export "crate::fmt::Debug" for "Clock < >"
+crate hls_escape
+public_type hls_escape::text::Token {
+    doc Text that needs no escaping anywhere: a tag, a hash or a generation. It has no dot, which separates those in a URL.
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "text" "Vec<u8>" private invariant
+    ghost "safe"
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_escape::text::Token::impl-Drop::drop"
+}
+crate hls_grid
+public_type hls_grid::groups::Groups {
+    doc Groups by their start, oldest first.
+    doc
+    doc Starts are timestamps, so they are listed and not spanned: a number between two of them names no group. Past `MAX_LISTED`
+    doc they are only counted, so groups whose time stands still cost no memory.
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "starts" "Vec<u64>" private invariant
+    field "unlisted" "u64" private
+    ghost "few"
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_grid::groups::Groups::impl-Drop::drop"
+}
+public_type hls_grid::time::Timestamp {
+    doc A time in some scale.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "value" "u64" private invariant
+    field "scale" "u64" private invariant
+    ghost "fits"
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_grid::time::Timestamp::impl-Drop::drop"
+}
+crate hls_playlist
+public_type hls_playlist::master::Kind {
+    doc What a rendition has.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Video" unit
+    variant "Audio" unit
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_playlist::master::Kind::impl-Drop::drop"
+}
+public_type hls_playlist::master::Video {
+    derive "Drop"
+    field "uri" "Vec<u8>" public
+    doc Where its media playlist is.
+    field "bandwidth" "u64" public
+    doc In bits per second.
+    field "width" "Option<u32>" public
+    field "height" "Option<u32>" public
+    field "codec" "Vec<u8>" public
+    send
+    sync
+    drop "hls_playlist::master::Video::impl-Drop::drop"
+}
+public_type hls_playlist::master::Audio {
+    derive "Drop"
+    field "name" "Vec<u8>" public
+    field "uri" "Vec<u8>" public
+    field "bandwidth" "u64" public
+    doc In bits per second.
+    field "codec" "Vec<u8>" public
+    field "lang" "Option<Vec<u8>>" public
+    send
+    sync
+    drop "hls_playlist::master::Audio::impl-Drop::drop"
+}
+crate hls_mpd
+public_type hls_mpd::mpd::Span {
+    doc A segment, in milliseconds.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "start" "u64" public
+    field "duration" "u64" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_mpd::mpd::Span::impl-Drop::drop"
+}
+public_type hls_mpd::mpd::Representation {
+    doc A rendition.
+    derive "Drop"
+    field "name" "Vec<u8>" public
+    field "bandwidth" "u64" public
+    doc In bits per second.
+    field "codec" "Vec<u8>" public
+    field "width" "Option<u32>" public
+    field "height" "Option<u32>" public
+    field "framerate" "Option<u64>" public
+    doc The bits of an `f64`, in frames per second.
+    field "sample_rate" "Option<u32>" public
+    field "channel_count" "Option<u32>" public
+    field "segments" "Vec<Span>" public
+    doc Oldest first. One without any isn't listed.
+    field "init" "Token" public
+    field "tag" "Token" public
+    field "generation" "Option<Token>" public
+    send
+    sync
+    drop "hls_mpd::mpd::Representation::impl-Drop::drop"
+}
+public_type hls_mpd::mpd::Manifest {
+    doc All that a manifest says. Dates are nanoseconds after 1970.
+    derive "Drop"
+    field "identity" "Vec<u8>" public
+    doc The publisher that each URL names.
+    field "availability_start" "Option<u64>" public
+    doc When its time 0 was.
+    field "publish" "u64" public
+    doc When this is written.
+    field "window" "u128" public
+    doc How far back a player can seek, in nanoseconds.
+    field "is_finished" "bool" public
+    doc Whether nothing is added anymore.
+    field "video" "Vec<Representation>" public
+    field "audio" "Vec<Representation>" public
+    send
+    sync
+    drop "hls_mpd::mpd::Manifest::impl-Drop::drop"
+}
+crate hls_window
+public_type hls_window::cursor::Cursor {
+    doc A place among all the rows that a window ever had.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "resets" "u64" private
+    doc The reset that it reads after.
+    field "next" "u64" private
+    doc The next row.
+    field "listed" "Option<u64>" private
+    doc How many rows there were as it opened, until it reads one. Those may be older than what their track serves, so a cursor
+    doc may skip them, and still omits nothing after what it began with.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_window::cursor::Cursor::impl-Drop::drop"
+}
+public_type hls_window::cursor::Next {
+    doc What a cursor finds.
+    lifetime "'a"
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Ready" tuple
+    field "0" "&'a Row" private
+    variant "Pending" unit
+    doc There is no later row yet.
+    variant "Done" unit
+    doc There will be none.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_window::cursor::Next::impl-Drop::drop"
+}
+public_type hls_window::cursor::Lost {
+    doc The window dropped media that the cursor didn't read.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_window::cursor::Lost::impl-Drop::drop"
+}
+public_type hls_window::listing::Row {
+    doc One segment of a playlist. Times are in nanoseconds.
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "segment" "u64" public
+    doc Its number on the grid, which is its `EXT-X-MEDIA-SEQUENCE` and part of its URL.
+    field "groups" "Groups" public
+    doc Its groups. None if there is nothing to fetch.
+    field "start" "u128" public invariant
+    doc Where its `EXTINF` starts and ends.
+    field "end" "u128" public invariant
+    field "media" "u128" public
+    doc Where its media starts, which the DASH manifest names it by.
+    field "content" "Option<u128>" public
+    doc Where its last group's content ends, or `None` for a gap.
+    field "discontinuity" "u64" public
+    doc How many discontinuities came before it or start here.
+    field "is_broken" "bool" public
+    doc Whether one starts here.
+    ghost "ordered"
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "hls_window::listing::Row::impl-Drop::drop"
+}

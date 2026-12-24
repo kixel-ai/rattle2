@@ -204,3 +204,23 @@ pub fn tracks() -> Vec<(&'static str, Vec<Group>)> {
         ),
     ]
 }
+
+/// Groups of tiny frames, and frames that are far larger than a window: text, and bytes that don't compress.
+pub fn extremes() -> Vec<(&'static str, Vec<Group>)> {
+    let tiny = |groups: u64, frames: u64| {
+        let frame = |group, it| format!("{{\"seq\":{it},\"group\":{group}}}").into_bytes();
+        (0..groups)
+            .map(|group| (0..frames).map(|it| frame(group, it)).collect())
+            .collect()
+    };
+    let mut random = Pcg64Mcg::seed_from_u64(3);
+    let text = log(24_000).concat();
+    let noise = (0..3 << 20).map(|_| random.random()).collect();
+    vec![
+        ("tiny1", tiny(256, 1)),
+        ("tiny4", tiny(64, 4)),
+        ("tiny32", tiny(8, 32)),
+        ("text", vec![vec![text]]),
+        ("noise", vec![vec![noise]]),
+    ]
+}

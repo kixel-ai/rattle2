@@ -33,6 +33,8 @@ Paths that start with `$R` are in the pinned checkout, `~/.cache/rattle2/<commit
 
 `mir2rs` also refuses to spawn a thread (so `thread::join` and `Promise::spawn` too), a `std::thread_local!` whose value has a drop (in a crate that Rust calls), files, the network and other system calls. Keep those in Rust.
 
+**`usize::MAX` stops a build for wasm32 and other 32-bit targets,** as the MIR has it as 2^64 − 1. Write `u32::MAX as usize`, or do without.
+
 ## Primitives to reach for
 
 ### Room for values: `std::slot`

@@ -243,9 +243,17 @@ fn run(bytes: &[u8], clock: &kio::clock::Installed) -> u64 {
             }
             9 | 10 => {
                 let mut sum = 0u64;
-                let before: Vec<_> = index.objects.iter().map(|it| (*it.0, it.1.path.clone())).collect();
+                let before: Vec<_> = index
+                    .objects
+                    .iter()
+                    .map(|it| (*it.0, it.1.path.clone()))
+                    .collect();
                 index.expire(|path| {
-                    let start = before.iter().find(|it| it.1 == *path).expect("it was here").0;
+                    let start = before
+                        .iter()
+                        .find(|it| it.1 == *path)
+                        .expect("it was here")
+                        .0;
                     sum = sum.wrapping_add(fold_start(SEED, start));
                 });
                 hash = fold(hash, sum);

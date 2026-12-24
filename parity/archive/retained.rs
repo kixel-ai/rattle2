@@ -101,7 +101,10 @@ fn run(mut bytes: &[u8], host: &Host) -> u64 {
     let (keep, found, records) = (next(bytes) % 32, next(bytes) % 4, next(bytes));
     let begun = kio::clock::now();
     let second = Duration::from_secs(1);
-    let dvr = Dvr::new(second * u32::from(keep / 2), second * u32::from(keep - keep / 2));
+    let dvr = Dvr::new(
+        second * u32::from(keep / 2),
+        second * u32::from(keep - keep / 2),
+    );
     let shared = Arc::new(Shared {
         store: crate::Store::new(InMemory::new(), "rec"),
         broadcast: host.broadcast.consume(),
@@ -130,7 +133,10 @@ fn run(mut bytes: &[u8], host: &Host) -> u64 {
         Resumed::Held(Stored {
             info_bytes: info.encode().expect("bytes"),
             info,
-            superseded: superseded.iter().map(|&it| (it, object_path(it, 0))).collect(),
+            superseded: superseded
+                .iter()
+                .map(|&it| (it, object_path(it, 0)))
+                .collect(),
             newest: vec![object_path(*newest, 0)],
             next_skip: skips.last().map_or(0, |it| it.seq + 1),
             skips,
@@ -175,9 +181,12 @@ fn run(mut bytes: &[u8], host: &Host) -> u64 {
                 let paths = |it: &VecDeque<SupersededMedia>| -> Vec<Path> {
                     it.iter().map(|it| it.path.clone()).collect()
                 };
-                let sequences = |it: &[RetainedSkip]| -> Vec<u64> { it.iter().map(|it| it.seq).collect() };
+                let sequences =
+                    |it: &[RetainedSkip]| -> Vec<u64> { it.iter().map(|it| it.seq).collect() };
                 let (mut old, skips) = (paths(&track.superseded), sequences(&track.retained_skips));
-                host.runtime.block_on(track.prune()).expect("a store in memory");
+                host.runtime
+                    .block_on(track.prune())
+                    .expect("a store in memory");
                 let left = sequences(&track.retained_skips);
                 assert!(paths(&track.superseded)[..] == old[old.len() - track.superseded.len()..]);
                 old.truncate(old.len() - track.superseded.len());
@@ -188,7 +197,9 @@ fn run(mut bytes: &[u8], host: &Host) -> u64 {
             }
         }
         track.puts.clear();
-        let due = track.prune_at().map(|at| at.duration_since(begun).as_secs());
+        let due = track
+            .prune_at()
+            .map(|at| at.duration_since(begun).as_secs());
         hash = fold_option(hash, due);
     }
     hash

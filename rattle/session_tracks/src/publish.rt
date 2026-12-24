@@ -7,7 +7,7 @@ use moq_lite::{Edge, Groups, Largest, LiveRanges, Policy, Position, Range, Range
 use track_engine::engine::Engine;
 use track_engine::read::{Ended, Step};
 use session_parts::cover::{Cover, RUNS_MAX};
-use session_parts::talk::{ANSWER_MAX, Answers};
+use crate::talk::{ANSWER_MAX, Answers};
 use std::time::Duration;
 use track_ledger::table::Id;
 

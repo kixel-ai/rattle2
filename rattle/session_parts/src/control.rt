@@ -1,5 +1,5 @@
 //! What the streams say that are about the session itself: answers to a token, and probes. GOAWAY and AUTH are said with
-//! [`Once`](crate::talk::Once).
+//! `session_tracks::talk::Once`.
 
 use crate::pipe::Pipe;
 use moq_lite::{AuthError, AuthOk, AuthReply, Probe, Version};

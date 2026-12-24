@@ -4,7 +4,7 @@
 //! it, so code that doesn't look first has a goal that it can't prove. False from one says that the message didn't fit or
 //! can't be written, and then nothing was.
 
-use crate::pipe::Pipe;
+use session_parts::pipe::Pipe;
 use moq_lite::{
     Edge, Group, Groups, Message, Subscribe, SubscribeDrop, SubscribeEnd, SubscribeOld, SubscribeResponse, SubscribeStart,
     SubscribeUpdate, Version,
@@ -288,10 +288,14 @@ impl Frames {
         self.named
     }
 
-    pub fn is_ended(&self) -> bool
-        ensures { result ≡ self.now.ended }
+    /// Whether the next frame may start, or the group may end.
+    #[inline]
+    pub fn is_ready(&self) -> bool
+        ensures {
+            result ≡ true → (self.now.named ≡ true) × (self.now.ended ≡ false) × (self.now.left ≡ 0) × (self.now.pipe.ends ≡ false)
+        }
     {
-        self.ended
+        self.named && !self.ended && self.left == 0 && self.pipe.is_open()
     }
 
     #[inline]

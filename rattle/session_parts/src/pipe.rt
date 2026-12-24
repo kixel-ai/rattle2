@@ -1,7 +1,7 @@
 //! What a send half still has to write.
 
 use crate::half::{Ending, Half, How};
-use moq_coding::coding::Encoder;
+use moq_coding::coding::{Encoder, Form};
 use moq_lite::{AnnounceBroadcast, AuthReply, Message, SubscribeResponse, Version, message};
 
 /// The most bytes that wait to be written on one stream.
@@ -16,7 +16,8 @@ enum Life {
 
 /// A send half with its bytes. It is linear, for it may have the half.
 ///
-/// Only the types in [`talk`](crate::talk) write to it, so that no message goes where the protocol has none.
+/// Only types with a state write to it, such as those in `session_tracks::talk`, so that no message goes where the protocol has
+/// none.
 pub struct Pipe {
     life: Life,
     out: Vec<u8>,
@@ -90,7 +91,7 @@ impl Pipe {
     }
 
     /// Writes bytes as they are. False if they don't fit, and then none are.
-    pub(crate) fn put(&mut self, bytes: &[u8]) -> bool
+    pub fn put(&mut self, bytes: &[u8]) -> bool
         requires { self.old.ends ≡ false }
         ensures { self.new.ends ≡ self.old.ends }
     {
@@ -102,7 +103,7 @@ impl Pipe {
     }
 
     /// Writes a number. False if it doesn't fit.
-    pub(crate) fn varint(&mut self, value: u64, version: Version) -> bool
+    pub fn varint(&mut self, value: u64, version: Version) -> bool
         requires { self.old.ends ≡ false }
         ensures { self.new.ends ≡ self.old.ends }
     {
@@ -115,7 +116,7 @@ impl Pipe {
     }
 
     /// Writes a message, after its number if it has one. False if it can't be written or doesn't fit.
-    pub(crate) fn message<'a, M: Message<'a>>(&mut self, kind: Option<u64>, msg: &M, version: Version) -> bool
+    pub fn message<'a, M: Message<'a>>(&mut self, kind: Option<u64>, msg: &M, version: Version) -> bool
         requires { self.old.ends ≡ false }
         ensures { self.new.ends ≡ self.old.ends }
     {
@@ -131,7 +132,7 @@ impl Pipe {
     }
 
     /// Writes an answer to a SUBSCRIBE. False if it can't be written or doesn't fit.
-    pub(crate) fn answer(&mut self, answer: &SubscribeResponse, version: Version) -> bool
+    pub fn answer(&mut self, answer: &SubscribeResponse, version: Version) -> bool
         requires { self.old.ends ≡ false }
         ensures { self.new.ends ≡ self.old.ends }
     {
@@ -169,8 +170,31 @@ impl Pipe {
         is_kept
     }
 
+    /// Lends its bytes to write a message of any protocol behind them. [`Pipe::keep`] takes them back.
+    #[inline]
+    pub fn draft(&mut self, form: Form) -> Draft
+        ensures { self.new.ends ≡ self.old.ends }
+    {
+        let before = self.out.len();
+        Draft { w: Encoder::new(std::mem::take(&mut self.out), form), before, sent: std::mem::replace(&mut self.sent, 0) }
+    }
+
+    /// Keeps the message. False if it `is_written` in part or doesn't fit, and then none of it is kept.
+    #[inline]
+    pub fn keep(&mut self, draft: Draft, is_written: bool) -> bool
+        requires { self.old.ends ≡ false }
+        ensures { self.new.ends ≡ self.old.ends }
+    {
+        let Draft { w, before, sent } = draft;
+        let (out, is_kept) = keep(w, before, is_written);
+        // An encoder only appends, so this changes nothing.
+        self.sent = sent.min(out.len());
+        self.out = out;
+        is_kept
+    }
+
     /// Ends it, once all is written.
-    pub(crate) fn finish(&mut self)
+    pub fn finish(&mut self)
         ensures { self.new.ends ≡ true }
     {
         self.ends = true;
@@ -235,10 +259,19 @@ impl Pipe {
     }
 }
 
+/// The bytes of a [`Pipe`], and a message that is written behind them. It is linear, so they come back.
+pub struct Draft {
+    pub w: Encoder,
+    before: usize,
+    sent: usize,
+    ghost bounded: { before ≤ types.pipe-OUT_MAX },
+}
+
 /// Takes the bytes back, without the last ones if they aren't whole or too many. Says whether it has them.
 fn keep(w: Encoder, before: usize, is_written: bool) -> (Vec<u8>, bool)
-    requires { (before ≤ types.pipe-OUT_MAX) × (before ≤ length w.buf) }
-    ensures { (length result.0 ≤ types.pipe-OUT_MAX) × (before ≤ length result.0) }
+    requires { before ≤ types.pipe-OUT_MAX }
+    ensures { length result.0 ≤ types.pipe-OUT_MAX }
+    ensures { before ≤ length w.buf → before ≤ length result.0 }
 {
     let mut out = w.finish();
     let is_kept = is_written && out.len() <= OUT_MAX;

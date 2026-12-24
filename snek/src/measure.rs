@@ -123,6 +123,13 @@ struct Other {
     has: Vec<bool>,
 }
 
+impl Other {
+    fn lacks(&self) -> impl Iterator<Item = usize> {
+        let all = self.has.iter().enumerate();
+        all.filter_map(|(index, has)| (!has).then_some(index))
+    }
+}
+
 /// Which entries of a folder's program to build, by their numbers.
 type Wanted = Vec<(String, Vec<Option<String>>)>;
 
@@ -419,6 +426,7 @@ fn measure(
             programs,
             cases: it.cases,
             entries: it.entries.len(),
+            lacks: it.other.iter().flat_map(Other::lacks).collect(),
         };
         let builds = own.into_iter().chain(other);
         asked.push(match valgrind {

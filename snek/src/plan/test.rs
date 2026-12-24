@@ -433,9 +433,17 @@ fn only_a_count_outlives_its_run() {
         programs: ["now", "base"].map(crate::simulate::file).into(),
         cases: crate::simulate::file("cases"),
         entries: 2,
+        lacks: vec![1],
     };
     let mut plan = Plan::new();
     let (count, time) = (plan.count(&programs, "/nix/store/v"), plan.time(&programs));
+    // What the base lacks isn't timed there.
+    assert!(
+        plan.step(time)
+            .unwrap()
+            .command
+            .ends_with(&words(["2", "2", "1"]))
+    );
     // Another Valgrind may count another number.
     assert_ne!(count, plan.count(&programs, "/nix/store/w"));
     for (id, is_reusable) in [(count, true), (time, false)] {

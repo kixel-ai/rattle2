@@ -37,8 +37,10 @@ pub struct Programs {
     pub programs: Vec<Digest>,
     /// The file of recorded inputs.
     pub cases: Digest,
-    /// How many entries each program has.
+    /// How many entries the first program has.
     pub entries: usize,
+    /// Those that the second lacks.
+    pub lacks: Vec<usize>,
 }
 
 /// Why there is nothing to measure.

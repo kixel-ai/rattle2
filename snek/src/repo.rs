@@ -579,15 +579,16 @@ pub fn harness(pins: &Pins, store: &Store) -> Result<BTreeMap<String, Digest>> {
 
 /// All that a plan may need besides the crates.
 pub fn tools(repo: &Repo, pins: &Pins, store: &Store) -> Result<Tools> {
+    // A checkout may lack these, such as that of an older commit. Then only what needs them fails.
+    let optional = |path| match repo.root.join("rattle").join(path).exists() {
+        true => repo.ours(&["steps.py", path], store),
+        false => Ok(BTreeMap::new()),
+    };
     Ok(Tools {
         harness: harness(pins, store)?,
         printing: repo.ours(&PRINTING, store)?,
-        joining: repo.ours(&["steps.py", "corpus/join"], store)?,
-        marking: match repo.root.join("rattle/lines").exists() {
-            true => repo.ours(&["steps.py", "lines"], store)?,
-            // A commit from before it, of which nobody asks for lines.
-            false => BTreeMap::new(),
-        },
+        joining: optional("corpus/join")?,
+        marking: optional("lines")?,
     })
 }
 

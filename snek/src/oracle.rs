@@ -2,7 +2,7 @@
 
 use crate::repo::Repo;
 use crate::upstream;
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
 use snek::manifest::{Manifest, Oracle, name_of};
 use std::fs::{self, File};
@@ -26,15 +26,17 @@ pub struct Parity {
 pub fn parity(repo: &Repo, words: &Parity) -> Result<()> {
     let manifest = repo.manifest()?;
     let mut failed = Vec::new();
-    for (folder, oracle, harness) in chosen(&manifest, &words.crates)? {
+    let chosen = chosen(&manifest, &words.crates)?;
+    if words.count.is_some()
+        && !words.crates.is_empty()
+        && let Some((folder, ..)) = chosen.iter().find(|it| it.1.test.is_some())
+    {
+        bail!("rattle/{folder} is compared by a test, which takes no --count");
+    }
+    for (folder, oracle, harness) in chosen {
         upstream::prepare(&repo.root, &manifest, harness)?;
         eprintln!("comparing rattle/{folder} with {harness}");
-        let count = words.count.or(oracle.count);
-        ensure!(
-            oracle.test.is_none() || words.count.is_none(),
-            "rattle/{folder} is compared by a test, which takes no --count"
-        );
-        let work = Work::Compare(count);
+        let work = Work::Compare(words.count.or(oracle.count));
         let mut command = work.command(&repo.root, folder, oracle, harness)?;
         let status = command.status();
         if !status

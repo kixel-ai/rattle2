@@ -1,8 +1,8 @@
-"""Runs in the sandbox, and only `snek` starts it: PROGRAMS ENTRIES
+"""Runs in the sandbox, and only `snek` starts it: PROGRAMS ENTRIES [LACKED...]
 
 Prints the same as count.sh for each program, with nanoseconds that all its threads had a CPU, for user and system, and
 then the same by the clock. The programs take turns, so that what else this host does slows all of them, and the least
-of their times counts.
+of their times counts. Only the first program has the entries LACKED.
 """
 
 import os
@@ -28,18 +28,19 @@ def run(program, entry, passes):
 
 
 def main():
-    programs, entries = map(int, sys.argv[1:])
+    programs, entries, *lacked = map(int, sys.argv[1:])
     with open("/proofs/measured", "w") as measured:
         for entry in range(entries):
+            having = range(1 if entry in lacked else programs)
             passes = 1
             while run(0, entry, passes)[0] < LEAST:
                 passes *= 2
-            idle, busy = ([[] for _ in range(programs)] for _ in range(2))
+            idle, busy = ([[] for _ in having] for _ in range(2))
             for _ in range(ROUNDS):
-                for it in range(programs):
+                for it in having:
                     idle[it].append(run(it, entry, 0))
                     busy[it].append(run(it, entry, passes))
-            for it in range(programs):
+            for it in having:
                 run(it, entry, 1)
                 with open("/tmp/total") as total:
                     answer = total.read().strip()

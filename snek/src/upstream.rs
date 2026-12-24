@@ -19,13 +19,16 @@ pub type Blobs = BTreeMap<String, String>;
 /// What is there already is only patched, which changes nothing that it did before.
 pub fn prepare(root: &Path, manifest: &Manifest, harness: &str) -> Result<()> {
     let folder = root.join(harness);
-    // A commit from before `patch.sh`, whose script did all of it.
-    let old = folder.join("fetch.sh");
-    let sources = manifest.sources(harness)?;
-    let Some(sources) = sources.filter(|_| !old.exists()) else {
-        if old.exists() {
-            output(Command::new("bash").arg(old).current_dir(root))?;
-        }
+    // A commit from before `patch.sh` had a script that did all of it. One did so for all of `kuic`.
+    let mut old = vec![folder.join("fetch.sh")];
+    if name_of(harness).starts_with("kuic_") {
+        old.push(root.join("parity/kuic/fetch.sh"));
+    }
+    if let Some(old) = old.iter().find(|it| it.exists()) {
+        output(Command::new("bash").arg(old).current_dir(root))?;
+        return Ok(());
+    }
+    let Some(sources) = manifest.sources(harness)? else {
         return Ok(());
     };
     let own = root.join(".tmp").join(name_of(harness));

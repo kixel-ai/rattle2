@@ -213,6 +213,15 @@ fn a_commit_from_before_runs_its_own_script() {
     assert!(!it.root().join(".tmp/c/moq").exists());
 }
 
+#[test]
+fn a_commit_from_before_had_one_script_for_kuic() {
+    let it = fixture();
+    it.save();
+    it.write("parity/kuic/fetch.sh", "touch fetched");
+    prepare(&it.root(), &it.manifest(), "parity/kuic_recovery").unwrap();
+    assert!(it.root().join("fetched").exists());
+}
+
 fn drifted(it: &Fixture) -> Vec<String> {
     let manifest = it.manifest();
     let files: Vec<_> = manifest.ported().collect();

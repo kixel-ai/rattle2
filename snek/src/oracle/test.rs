@@ -34,6 +34,24 @@ fn a_harness_is_told_the_crate_and_the_count() {
 }
 
 #[test]
+fn a_count_is_for_those_that_take_one() {
+    let (mut it, repo) = fixture("count = 7", "echo \"$@\" >>said");
+    it.write("parity/d/run.sh", "echo d \"$@\" >>said");
+    it.port(
+        "d",
+        HARNESS.replace("parity/c", "parity/d") + "test = \"session\"",
+    );
+    it.save();
+    let error = compare(&repo, &["c", "d"], Some(9)).unwrap_err();
+    assert!(error.to_string().contains("rattle/d is compared by a test"));
+    assert_eq!(it.read("said"), None);
+    // Cargo finds no such test here, and the other is compared all the same.
+    let error = compare(&repo, &[], Some(9)).unwrap_err().to_string();
+    assert!(error.ends_with("original: rattle/d"), "{error}");
+    assert_eq!(it.read("said").unwrap(), "compare c 9\n");
+}
+
+#[test]
 fn a_difference_fails_and_names_the_crate() {
     let (_it, repo) = fixture("count = 7", "exit 1");
     let error = compare(&repo, &["c"], None).unwrap_err().to_string();

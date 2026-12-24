@@ -9,7 +9,9 @@ use swole::bench;
 
 fn all() -> Vec<Case> {
     let of = |name: &'static str, recorded: &'static str, scripts: &'static [(&str, Run, Run)]| {
-        scripts.iter().flat_map(move |&(kind, original, port)| {
+        // Not `clock`, since only kio's wakes who waits for it.
+        let same = scripts.iter().filter(|it| it.0 != "clock");
+        same.flat_map(move |&(kind, original, port)| {
             let inputs = cases::of_kind(recorded, kind);
             cases::pair(&format!("{name}/{kind}"), inputs, original, port)
         })

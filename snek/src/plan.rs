@@ -1211,8 +1211,9 @@ impl Plan {
     /// Times these programs in turns, for each of their entries.
     pub fn time(&mut self, it: &Programs) -> StepId {
         let (programs, entries) = (it.programs.len().to_string(), it.entries.to_string());
-        let command = ["python3", "-Ic", bench::TIME, &programs, &entries];
-        self.measure(it, Kind::Time, words(command))
+        let mut command = words(["python3", "-Ic", bench::TIME, &programs, &entries]);
+        command.extend(it.lacks.iter().map(usize::to_string));
+        self.measure(it, Kind::Time, command)
     }
 
     fn measure(&mut self, it: &Programs, kind: Kind, command: Vec<String>) -> StepId {
@@ -1230,7 +1231,6 @@ impl Plan {
         })
     }
 
-    /// Writes what the foreign code is linked with: the names that the crates import, and the Rust that calls Rust.
     /// Writes what the foreign code is linked with, for a link by hand.
     fn foreign(&mut self, crates: &[Crate], last: &Crate) {
         let (needs, written) = self.imports(crates, last);

@@ -1,0 +1,52 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Modified by Kixel, 2026-12-23
+
+//! A token is a literal, or a match: 253 plus its length in the low nine bits, its distance less 1 in the next fifteen,
+//! and then its distance symbol plus 1.
+
+use common::{distance_symbol, length_symbol};
+
+/// The symbol that ends a block.
+pub(crate) const END: usize = 256;
+
+/// Where the distance symbols are in a list of counts, after those of literals and lengths.
+pub(crate) const NEAR: usize = 288;
+
+/// How long a list of counts is.
+pub(crate) const ALL: usize = 320;
+
+#[inline(always)]
+pub fn literal(byte: u8) -> u32
+    ensures { (input : List ℕ) (at : ℕ) → specs.get_elem? input at ≡ Some byte → specs.Stands input at result 1 }
+{
+    byte as u32
+}
+
+/// The `len` bytes that are `distance` back.
+#[inline(always)]
+pub fn repeat(distance: usize, len: usize) -> u32
+    requires { (1 ≤ distance) × (distance ≤ 32768) × (3 ≤ len) × (len ≤ 258) }
+    ensures { (input : List ℕ) (at : ℕ) → specs.IsMatch input at distance len → specs.Stands input at result len }
+{
+    (len + 253 + (distance - 1) * 512 + (distance_symbol(distance) + 1) * 0x100_0000) as u32
+}
+
+/// How often each symbol is in a block of these tokens. It only guides choices.
+pub(crate) fn count(tokens: &[u32]) -> [u32; ALL] {
+    let mut counts = [0u32; ALL];
+    counts[END] = 1;
+    let mut i = 0;
+    'tokens: while i < tokens.len() {
+        let token = tokens[i];
+        let low = (token % 512) as usize;
+        let near = if low < 256 { low } else { 257 + length_symbol(low - 253) };
+        counts[near] = counts[near].wrapping_add(1);
+        if low >= 256 {
+            let far = NEAR - 1 + ((token >> 24) as usize).min(30);
+            counts[far] = counts[far].wrapping_add(1);
+        }
+        i += 1;
+    }
+    counts
+}

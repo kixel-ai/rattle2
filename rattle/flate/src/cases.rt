@@ -1,0 +1,70 @@
+//! What Rattle's interpreter runs on each line of `mir/cases.txt`, which `cases.py` writes. `generated/flate/tests` reads
+//! the same lines in Rust, so none of this is translated.
+
+#![dialect(Rust)]
+
+use crate::{Decoder, Encoder, Refused};
+
+struct Hash(u64);
+
+impl Hash {
+    fn add(&mut self, value: u64) {
+        self.0 = (self.0 ^ value).wrapping_mul(0x100000001b3).rotate_left(5);
+    }
+
+    fn bytes(&mut self, bytes: &[u8]) {
+        self.add(bytes.len() as u64);
+        for it in bytes.iter() {
+            self.add(*it as u64);
+        }
+    }
+
+    fn read(&mut self, decoder: &mut Decoder, sent: &[u8], size: usize) {
+        match decoder.frame(sent, size) {
+            Ok(frame) => self.bytes(&frame),
+            Err(Refused::WrongSize) => self.add(1 << 32),
+            Err(Refused::Malformed) => self.add(2 << 32),
+        }
+        self.add(decoder.held() as u64);
+    }
+}
+
+#[partial]
+fn word(bytes: &[u8], at: usize) -> usize {
+    (bytes[at] as u16 | (bytes[at + 1] as u16) << 8) as usize
+}
+
+/// Steps of one or more groups, each a byte that says which and then what it needs.
+#[partial]
+pub fn flate_cases(bytes: &[u8]) -> u64 {
+    let (mut encoder, mut decoder, mut hash) = (Encoder::new(), Decoder::new(), Hash(0));
+    let mut rest = bytes;
+    while rest.len() > 0 {
+        let step = rest[0];
+        let size = word(rest, 1);
+        let given = word(rest, 3);
+        let bytes = &rest[5..5 + given];
+        rest = &rest[5 + given..];
+        match step {
+            // The next group.
+            0 => {
+                encoder.reset();
+                decoder.reset();
+            }
+            // A frame that repeats these bytes, on its way from one to the other.
+            1 => {
+                let mut frame: Vec<u8> = Vec::new();
+                for at in 0..size {
+                    frame.push(bytes[at % given]);
+                }
+                let sent = encoder.frame(&frame);
+                hash.bytes(&sent);
+                hash.add(encoder.held() as u64);
+                hash.read(&mut decoder, &sent, size);
+            }
+            // These bytes, whoever wrote them.
+            _ => hash.read(&mut decoder, bytes, size),
+        }
+    }
+    hash.0
+}

@@ -1,0 +1,64 @@
+`bytes`, `common`, `format`, `inflate` and `lemmas` are crates of `examples/zlib` in Rattle
+(https://github.com/anthropics/rattle, commit 3237c1496bb7566637d2bacf51c67d8c984d4e56). `changes.patch` has all that we changed
+in them, and `check.sh` checks that. `rattle/flate/flate_blocks` adapts its crate `blocks`, and each of its files says so.
+
+Copyright 2026 Anthropic PBC. Apache-2.0, in LICENSE.
+
+What Rattle's own NOTICE says of these crates follows. The licenses that it names are in third_party here.
+
+flate2 1.1.11, libdeflate, zlib and zstd
+flate2: MIT or Apache-2.0; Copyright (c) 2014-2026 Alex Crichton. libdeflate: MIT; Copyright 2016 Eric Biggers
+and 2024 Google LLC. zlib: Zlib; (C) 1995-2026 Jean-loup Gailly and Mark Adler. zstd: used under BSD-3-Clause;
+Copyright (c) Meta Platforms, Inc. and affiliates.
+- In examples/zlib, the specification, the fast decoder, the block writer and many lemmas began from earlier
+  crates of ours, which carry these projects' notices.
+- examples/zlib/blocks/src/lengths.rt began from an encoder of ours that follows zstd, and libdeflate's sort
+  of symbols.
+
+lean-zip (https://github.com/kim-em/lean-zip), commit 2f7a63f38195
+Apache-2.0. Copyright 2026 Kim Morrison.
+- The crates of examples/zlib take the outline of their theorems from it.
+
+miniz_oxide 0.8.9 (MIT, Zlib or Apache-2.0; its holders are in its LICENSE) and image-webp 0.2.4 (MIT or
+Apache-2.0)
+- The loop that limits codes' lengths in examples/zlib/blocks/src/lengths.rt.
+
+fdeflate 0.3.7
+MIT or Apache-2.0. By the image-rs Developers.
+- Nearly its code: examples/zlib/common/src/bits.rt.
+- Close: examples/zlib/inflate/src/tables.rt.
+
+image-webp
+- Nearly its code: examples/zlib/blocks/src/lengths.rt.
+
+libdeflate
+- Close: examples/zlib/blocks/src/lengths.rt, examples/zlib/blocks/src/spelling.rt.
+- Follows: examples/zlib/blocks/src/block.rt, examples/zlib/blocks/src/header.rt,
+  examples/zlib/bytes/src/lib.rt, examples/zlib/common/src/lib.rt, examples/zlib/inflate/src/symbols.rt,
+  examples/zlib/inflate/src/table.rt.
+
+libflate 2.3.2
+MIT.
+- Follows: examples/zlib/format/src/deflate.rt.
+
+miniz_oxide
+- Close: examples/zlib/blocks/src/lengths.rt.
+
+zlib
+- Close: examples/zlib/blocks/src/lengths.rt, examples/zlib/common/src/tables.rt.
+- Follows: examples/zlib/format/specs/Deflate.antt.
+
+zlib-ng
+Zlib.
+- Close: examples/zlib/common/src/output.rt.
+
+zlib-rs 0.6.9
+Zlib.
+- Close: examples/zlib/common/src/bits.rt.
+
+zopfli
+Apache-2.0. Copyright 2011 Google Inc.
+- Follows: examples/zlib/blocks/src/block.rt.
+
+zstd
+- Follows: examples/zlib/blocks/src/lengths.rt, examples/zlib/blocks/src/sink.rt.

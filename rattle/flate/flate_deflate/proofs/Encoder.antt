@@ -1,0 +1,66 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Encoder {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.flate_deflate.crate.proofs.Lemmas use closed_gives, first_stay, next_part, nothing_gives, part_adds
+from Rattle.flate_deflate.specs use kept
+from Rattle.flate_flush.specs.Frames use moved, reached
+from Rattle.lemmas.specs.Base use List, ap, drop, inl, inr, length, lengths, take, ℕ, ◌+◌, ◌-◌, ◌∙◌, ◌≡◌, ◌≤◌
+from Rattle.lemmas.specs.Ops use ops
+from Rattle.lemmas.specs.Paste use paste
+use Rattle.flate_deflate.crate.needs {𝓁} as needs
+
+pub impl-Encoder-frame-returns-then-is_empty-clause-gives : needs.impl-Encoder-frame-returns-then-is_empty-clause-gives-goal
+impl-Encoder-frame-returns-then-is_empty-clause-gives known =
+    rw known.end-self (nothing_gives _ _ _ (grind ops) known.new.ensures.value)
+
+pub impl-Encoder-frame-parts-preserved : needs.impl-Encoder-frame-parts-preserved-goal
+impl-Encoder-frame-parts-preserved known =
+    let part = known.index.ensures.value in
+    let next = known.if-len-lt16384.next in
+    let few : (known.parts.at ≤ next) × (next ≤ length known.args.frame.now) = grind ops in
+    let size : length known.index.result.now ≡ next - known.parts.at = omega (lengths, ap (λ (x : List ℕ). length x) part, few) in
+    (few.1, grind ops, grind (ops, size, known.part.ensures.size),
+      next_part _ _ known.index.result.now _ _ _ _ known.parts.at next few.0 part known.parts.invariant.3 known.part.ensures.adds)
+
+pub impl-Encoder-frame-returns-clause-gives : needs.impl-Encoder-frame-returns-clause-gives-goal
+impl-Encoder-frame-returns-clause-gives known =
+    rw known.end-self
+      (closed_gives _ _ known.parts.sink _ known.finish.result known.parts.at (grind ops) known.parts.invariant.3
+        known.finish.ensures.value)
+
+pub impl-Encoder-frame-returns-clause-short : needs.impl-Encoder-frame-returns-clause-short-goal
+impl-Encoder-frame-returns-clause-short known =
+    omega (known.finish.ensures.value.1, known.parts.invariant.0, known.parts.invariant.2, known.len-2.ensures.value)
+
+pub impl-Encoder-part-returns-clause-adds : needs.impl-Encoder-part-returns-clause-adds-goal
+impl-Encoder-part-returns-clause-adds known =
+    let m = known.borrow-make_room.new in
+    let part = known.args.part.now in
+    let new : known.borrow-deref_mut.new ≡ paste m.end m.window part = grind ops in
+    let read : known.deref-3.result.now ≡ paste m.end m.window part = grind ops in
+    part_adds m.window part m.end (m.end + known.len-2.result) (grind ops) (grind ops) known.make_room.ensures.keeps
+      (ap kept known.end-self ∙ ap (λ (x : List ℕ). take (m.end + known.len-2.result) x) new)
+      (rw read at known.write_block.ensures.adds)
+
+pub impl-Encoder-make_room-returns-clause-keeps : needs.impl-Encoder-make_room-returns-clause-keeps-goal
+impl-Encoder-make_room-returns-clause-keeps known =
+    let old = known.args.self.old in
+    let keep = known.min-keep.result in
+    let mid = known.if-front-gt0 in
+    let last = known.if-len-lt65536 in
+    let inside : old.end ≤ length old.window = known.ranges.self-invariant.inside in
+    let front : take mid.self-end mid.self-window ≡ drop (old.end - keep) (take old.end old.window) =
+      elim mid.branch [
+        | inl way ↦ rw way.self-end-is (moved old.window mid.self-window old.end keep inside omega grind)
+        | inr way ↦
+            rw (way.self-window-is, way.self-end-is)
+              (ap (λ n. drop n (take old.end old.window)) {x = 0} omega)
+      ] in
+    let fits : mid.self-end ≤ length mid.self-window = elim mid.branch [ | inl way ↦ grind ops | inr way ↦ grind ops ] in
+    let after : take mid.self-end last.self-window ≡ take mid.self-end mid.self-window =
+      elim last.branch [
+        | inl way ↦
+            rw way.self-window-is
+              (first_stay mid.self-window _ way.resize.ensures.value.0 mid.self-end _ fits grind way.resize.ensures.value.2)
+        | inr way ↦ ap (λ (x : List ℕ). take mid.self-end x) way.self-window-is
+      ] in
+    rw known.end-self (reached old.window _ old.end keep inside known.min-keep.ensures.value (after ∙ front))

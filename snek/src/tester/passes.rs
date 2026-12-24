@@ -256,15 +256,15 @@ pub fn cargo_configs(home: &Path, checkout: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// The root's manifest without its lists of members and dependencies. A new member changes none of the others, and Cargo's own
-/// answers say what it resolved.
+/// The root's manifest without its lists of what is a member, what isn't, and of dependencies. A new member changes none of the
+/// others, and Cargo's own answers say what it resolved.
 fn manifest(text: &str) -> Result<Vec<u8>> {
     let mut found: toml::Table = toml::from_str(text)?;
     let workspace = found.get_mut("workspace").and_then(|it| it.as_table_mut());
     let workspace = workspace.context("the root's Cargo.toml has no workspace")?;
-    for list in ["members", "dependencies"] {
+    for list in ["members", "exclude", "dependencies"] {
         let list = workspace.remove(list);
-        list.context("the root's Cargo.toml lacks members or dependencies")?;
+        list.context("the root's Cargo.toml lacks members, exclude or dependencies")?;
     }
     Ok(serde_json::to_vec(&found)?)
 }

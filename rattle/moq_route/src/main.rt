@@ -5,11 +5,13 @@
 #![total]
 
 mod api;
+mod calls;
 mod drain;
 mod hub;
 mod mesh;
 mod moq;
 mod moved;
+pub mod node;
 mod script;
 mod show;
 mod tree;
@@ -80,7 +82,17 @@ pub fn moved_cases(bytes: &[u8]) -> u64 {
     mix(moved(bytes).bytes())
 }
 
+/// Prints `mir/calls.txt`.
+#[partial]
+#[unconfined]
+fn recorded() {
+    record::print(&calls::script());
+}
+
+#[partial]
+#[unconfined]
 fn main() -> u8 {
+    recorded();
     let bytes = [6, 13, 3, 1, 2, 0];
     let relays = mesh_cases(&bytes) ^ hub_cases(&bytes);
     let parts = drain_cases(&bytes) ^ tree_cases(&bytes) ^ moved_cases(&bytes);

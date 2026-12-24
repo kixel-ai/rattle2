@@ -378,13 +378,15 @@ boundary::price(weight);
 
 - **The crate that declares a type says what it is**: its fields, its docs, and whether it has an invariant or a destructor.
 - **It is one type in each generated crate that uses it.** Two generated crates each have their own, which Rust doesn't mix.
-- **Refused, by name:** a type of a crate that a [stand-in](#stand-ins) replaces, one written by an alias, one with generic arguments, one that its crate doesn't make public, and two types with one name in one generated crate.
+- **An alias stands for the type behind it**, as Rattle's compiler resolves it, also if it takes arguments: `Result<Route>` of [`aliases.rt`](rattle/boundary/src/aliases.rt) is a `Result<Route, (u16, bool)>` in Rust. A refusal of one whose type `mirtext` can't write, such as a raw pointer, says that it's an alias.
+- **Refused, by name:** a type of a crate that a [stand-in](#stand-ins) replaces, one with generic arguments, one that its crate doesn't make public, and two types with one name in one generated crate.
 
 ### Names and docs
 
 - **A parameter keeps its name**, since Python and TypeScript show it. One without a plain name is refused: a pattern, `_`, `__` or `r#type`.
 - **A name that another language reserves gets changed by rust2**, never by `mir2rs`. TypeScript has `isWhole` for `is_whole`. C and Python put `_` behind a reserved word.
 - **Doc comments go along**, on functions, types, fields and variants. Code in them is marked as text, since it is Rattle's and Rust would run it as a test. A line on what Rattle proved follows.
+- **`interface.txt` says which functions end**, with a line `total` for each that `#[total]` or its crate's `#![total]` has Rattle prove. One that only ends under a condition (`total_if`), or that is `#[partial]`, has no such line. The function's doc comment in Rust says it too.
 
 ### Owned types
 
@@ -418,6 +420,15 @@ pub fn write_hex(bytes: &[u8], out: &mut [u8]) -> Result<usize, usize>
 A stand-in takes numbers, `bool`, `&[u8]`, `&mut [u8]`, `String`, and arrays, tuples, `Vec`, `Option` and `Result` of what isn't a slice. It gives the same but a slice, as nothing says how long that lives. A pointer, a float or a type of a crate is refused by name. **The proof trusts the Rattle crate's contracts**, so what the Rust does is only tested.
 
 ## What is tested
+
+**Each export has recorded calls**, which any language can replay without Rattle. A script, such as [`boundary`'s](rattle/boundary/src/calls.rt), calls them in Rattle's interpreter, and [`calls.txt`](rattle/boundary/mir/calls.txt) has each call on a line, with what it took and gave:
+
+```json
+{"call":"Journal::push","args":[{"object":"journal"},65],"result":null}
+{"call":"reverse","args":["010203"],"result":null,"after":["030201"]}
+```
+
+[`calls.rt`](rattle/record/src/calls.rt) says how each value is written. The tests of the Rust [compile the same script](generated/boundary/tests/calls.rs) and compare line by line, so a failure names the call. `calls` in a crate's `snek.toml` turns this on, for twelve crates so far, and then `just mir` and `just ci` refuse an export that neither a line nor an `interpreted` script calls. Most have only a call or a few, for which they answer the same: the whole scripts below cover far more inputs.
 
 | | `sum`, `tally` | `boundary`, with and without owned types | `kongest` | Wire codecs | Rattle's first programs |
 |---|---|---|---|---|---|
@@ -697,7 +708,7 @@ It differs from Rust's `rangemap` in what it does with an empty range, which has
 | **Ranges are in order, not empty, and have a gap between any two** (`Apart`). So both sets have the same ranges for the same numbers ([`same`](rattle/kuic_base/lemmas/Ranges.antt)) | **Proven**, as an invariant of both types |
 | The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on [462 recorded inputs](rattle/kuic_base/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, and by `just kuic-base` on 2 million random inputs of each kind |
 
-**It differs from `kuic` inside, not in its answers.** The array finds the ranges that change by two binary searches and moves the others once, where `kuic` merges one at a time. The tree is [`rangemap`](#ranges)'s, and like `kuic`'s needs no heap until it has a second range. A decoder reads from a `&[u8]`, not any `bytes::Buf`. `elts` isn't ported, nor `VarInt::from_u64_unchecked`. As with `rangemap`, [`generated/kuic_base`](generated/kuic_base) only has the test scripts for Rust to call, and we haven't compared speeds.
+**It differs from `kuic` inside, not in its answers.** The array finds the ranges that change by two binary searches and moves the others once, where `kuic` merges one at a time. The tree is [`rangemap`](#ranges)'s, and like `kuic`'s needs no heap until it has a second range. A decoder reads from a `&[u8]`, not any `bytes::Buf`. `elts` isn't ported, nor `VarInt::from_u64_unchecked`. [`plain.rt`](rattle/kuic_base/src/plain.rt) is what Rust can call: both sets, as `Offsets` and `Packets`, and varints as numbers. That it ends and doesn't panic is **proven**. That it answers as the types below it is only **tested**, by its recorded calls. We haven't compared speeds.
 
 ## QUIC buffers
 
@@ -1479,7 +1490,7 @@ Most of that is not from Rattle: before the port kept those values, it took 3% f
 
 ## Wire codecs
 
-moq's sans-IO core at [`e0c7a57`](https://github.com/moq-dev/moq/tree/e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5), in six crates: [`kio`](rattle/kio)'s clock, [`kixel_net`](rattle/kixel_net)'s paths, prefixes, identities, nodes, rates and grants, [`moq_coding`](rattle/moq_coding)'s varints, versions, times and ledger, and the messages of [`moq_ietf`](rattle/moq_ietf) (moq-transport drafts 18 to 23) and [`moq_lite`](rattle/moq_lite) (moq-lite 01 to 07). [`moq_wire`](rattle/moq_wire) is what Rust can call.
+moq's sans-IO core at [`e0c7a57`](https://github.com/moq-dev/moq/tree/e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5), in six crates: [`kio`](rattle/kio)'s clock, [`kixel_net`](rattle/kixel_net)'s paths, prefixes, identities, nodes, rates and grants, [`moq_coding`](rattle/moq_coding)'s varints, versions, times and ledger, and the messages of [`moq_ietf`](rattle/moq_ietf) (moq-transport drafts 18 to 23) and [`moq_lite`](rattle/moq_lite) (moq-lite 01 to 07). [`moq_wire`](rattle/moq_wire) is what Rust can call: the messages of [moq-lite](rattle/moq_wire/src/messages.rt) and of [moq-transport](rattle/moq_wire/src/drafts.rt) as plain values, and [paths](rattle/moq_wire/src/path.rt).
 
 | Claim | How we know |
 |---|---|
@@ -1522,7 +1533,7 @@ A few things differ from moq's code. Nothing reads or writes `bytes::Bytes`: a m
 
 [`rattle2-moq`](ffi/src/lib.rs) only re-exports what these crates have, and [rust2](https://github.com/kixel-ai/rust2) writes the rest:
 
-- [four of the messages](rattle/moq_wire/src/messages.rt) of `moq_wire`, as plain values
+- [moq-lite's messages](rattle/moq_wire/src/messages.rt) of `moq_wire`, as plain values. The tests of each language send `GROUP`, `PROBE`, `AUTH_ERROR` and datagrams, and none of the others yet
 - the frame [cache](#slabs) of `slab`
 - `auth`: [what `moq_auth` decides](rattle/moq_auth/src/decide.rt) of scopes, claims, grants and leases, from texts, numbers and lists. Signatures, JSON, HTTP and clocks stay in the language that calls it
 - `mux`: [`moq_mux_core`'s parsers](rattle/moq_mux_core/src/whole.rt) for units, fragments and timestamps. A parser gives offsets into the buffer that it got, so no payload is copied out
@@ -1555,12 +1566,14 @@ That test found a difference that no test of Rust alone had: a declared length a
 
 | Bytes of .wasm | `opt-level = 3` | Gzipped | `"z"` | Gzipped |
 |---|---|---|---|---|
-| All | 356,141 | 123,704 | 276,375 | 104,245 |
-| Messages alone | 98,785 | 36,588 | 91,989 | 35,876 |
+| All | 649,726 | 208,818 | 450,858 | 162,704 |
+| Messages alone | 398,888 | 126,912 | 271,548 | 98,152 |
 | Cache alone | 100,192 | 37,323 | 90,378 | 35,922 |
 | `auth` alone | 213,830 | 78,363 | 177,422 | 69,210 |
 | `mux` alone | 135,815 | 51,484 | 118,271 | 47,652 |
 | None: rust2's own code and `std` | 53,148 | 20,856 | 50,876 | 20,425 |
+
+`read` and `write` take any message, so a page that reads one kind has the code of all. Before, `moq_wire` had only the four kinds that the tests send, and took 98,785 bytes at `opt-level = 3`, 36,588 gzipped.
 
 | With a payload of 1,200 bytes | Calls into the .wasm | Bytes in | Bytes out | Copies of the payload by Rust | Rust | Node | Python |
 |---|---|---|---|---|---|---|---|
@@ -1584,7 +1597,7 @@ That test found a difference that no test of Rust alone had: a declared length a
 
 - A `GroupId`, a `TrackId` and a `Frame` have padding, so rust2 makes each a handle on the heap and not a value.
 - The rust2 that we pin returns the `&mut [u8]` of `StreamSlab::tail` as a copy, so what other languages write to it is lost. Newer ones lend it, but only to read. That's why `StreamSlab` isn't exported.
-- `messages.rt` still has a `Datagram`, an `AuthError` and a `ReadError` of its own. The first two borrow in `moq_lite`, and rust2 has no records that borrow.
+- `messages.rt` has its own type for most messages, such as `Datagram` and `Subscribe`. Those of `moq_lite` borrow or keep an invariant, and rust2 has no records that do.
 
 ### Beside moq's own TypeScript
 
@@ -1610,7 +1623,7 @@ That test found a difference that no test of Rust alone had: a declared length a
 
 ## Routes
 
-The route layer of `kixel-net` at the same commit: how relays tell each other which broadcasts they reach. [`kixel_route`](rattle/kixel_route) is the rule for one route or claim, [`kixel_relay`](rattle/kixel_relay) the router that keeps them, [`kixel_node`](rattle/kixel_node) the node that sessions share, with its outbox and GOAWAY, and [`moq_net`](rattle/moq_net) what `moq-net` adds. [`moq_route`](rattle/moq_route) is what Rust can call, which so far is only scripts for tests. All of it has one owner and no I/O, where `kixel-net` has a lock and wakers.
+The route layer of `kixel-net` at the same commit: how relays tell each other which broadcasts they reach. [`kixel_route`](rattle/kixel_route) is the rule for one route or claim, [`kixel_relay`](rattle/kixel_relay) the router that keeps them, [`kixel_node`](rattle/kixel_node) the node that sessions share, with its outbox and GOAWAY, and [`moq_net`](rattle/moq_net) what `moq-net` adds. [`moq_route`](rattle/moq_route) is what Rust can call: [the node and a session's drain](rattle/moq_route/src/node.rt), with plain values in place of the types that keep an invariant. No contract says that these stand for the right ones, so that is only **tested**, by the recorded calls. All of it has one owner and no I/O, where `kixel-net` has a lock and wakers.
 
 | Claim | How we know |
 |---|---|

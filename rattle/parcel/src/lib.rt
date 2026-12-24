@@ -1,5 +1,7 @@
 //! Types that `boundary` names in what safe Rust calls. `mir2rs` writes them with `boundary`, although this crate has them.
 
+#![total]
+
 mod post;
 
 pub use post::{Bag, Fault, Slip, Stamp, Weight};

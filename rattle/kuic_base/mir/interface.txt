@@ -11,12 +11,14 @@ public_type kuic_base::array_range_set::ArrayRangeSet {
 public_impl kuic_base::array_range_set "Model" for "ArrayRangeSet"
 public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::new" {
     on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
+    total
     result "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
     clause "ensures"
 }
 public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::len" {
     doc How many ranges there are.
     on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
+    total
     receiver "&self" "kuic_base::array_range_set::ArrayRangeSet"
     result "usize"
     clause "ensures"
@@ -24,12 +26,14 @@ public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::len" {
 }
 public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::is_empty" {
     on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
+    total
     receiver "&self" "kuic_base::array_range_set::ArrayRangeSet"
     result "bool"
     clause "ensures"
 }
 public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::contains" {
     on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
+    total
     receiver "&self" "kuic_base::array_range_set::ArrayRangeSet"
     parameter x "u64"
     result "bool"
@@ -38,6 +42,7 @@ public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::contains" {
 public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::insert_one" {
     doc Adds one number, and says whether it is new. The last `u64` is refused, since no range can end after it.
     on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
+    total
     receiver "&mut self" "kuic_base::array_range_set::ArrayRangeSet"
     parameter x "u64"
     result "bool"
@@ -47,6 +52,7 @@ public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::insert_one" {
 public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::insert" {
     doc Adds numbers, and says whether any is new.
     on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
+    total
     receiver "&mut self" "kuic_base::array_range_set::ArrayRangeSet"
     parameter x "Range<u64>"
     result "bool"
@@ -56,6 +62,7 @@ public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::insert" {
 public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::remove" {
     doc Takes out numbers, and says whether any was there.
     on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
+    total
     receiver "&mut self" "kuic_base::array_range_set::ArrayRangeSet"
     parameter x "Range<u64>"
     result "bool"
@@ -65,6 +72,7 @@ public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::remove" {
 public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::pop_min" {
     doc Takes out the first range.
     on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
+    total
     receiver "&mut self" "kuic_base::array_range_set::ArrayRangeSet"
     result "Option<Range<u64>>"
     clause "ensures"
@@ -72,6 +80,7 @@ public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::pop_min" {
 public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::iter" {
     doc Every range, in order.
     on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
+    total
     receiver "&self" "kuic_base::array_range_set::ArrayRangeSet"
     result "Ranges<'_>" "kuic_base::array_range_set::Ranges"
     clause "ensures"
@@ -79,6 +88,7 @@ public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::iter" {
 public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::min" {
     doc The smallest number.
     on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
+    total
     receiver "&self" "kuic_base::array_range_set::ArrayRangeSet"
     result "Option<u64>"
     clause "ensures"
@@ -86,6 +96,7 @@ public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::min" {
 public_fn "kuic_base::array_range_set::impl-ArrayRangeSet::max" {
     doc The largest number.
     on "ArrayRangeSet" "kuic_base::array_range_set::ArrayRangeSet"
+    total
     receiver "&self" "kuic_base::array_range_set::ArrayRangeSet"
     result "Option<u64>"
     clause "ensures"
@@ -134,6 +145,7 @@ public_type kuic_base::coding::Reader {
 public_fn "kuic_base::coding::impl-Reader-a::new" {
     on "Reader<'a>" "kuic_base::coding::Reader"
     on_lifetime "'a"
+    total
     parameter rest "&'a [u8]"
     result "Reader<'a>" "kuic_base::coding::Reader"
     clause "ensures"
@@ -141,6 +153,7 @@ public_fn "kuic_base::coding::impl-Reader-a::new" {
 public_fn "kuic_base::coding::impl-Reader-a::remaining" {
     on "Reader<'a>" "kuic_base::coding::Reader"
     on_lifetime "'a"
+    total
     receiver "&self" "kuic_base::coding::Reader"
     result "usize"
     clause "ensures"
@@ -149,6 +162,7 @@ public_fn "kuic_base::coding::impl-Reader-a::rest" {
     doc The bytes that are still to be read.
     on "Reader<'a>" "kuic_base::coding::Reader"
     on_lifetime "'a"
+    total
     receiver "&self" "kuic_base::coding::Reader"
     result "&'a [u8]"
     clause "ensures"
@@ -157,6 +171,8 @@ public_fn "kuic_base::coding::impl-Reader-a::array" {
     doc Reads `N` bytes, or none if there are fewer.
     on "Reader<'a>" "kuic_base::coding::Reader"
     on_lifetime "'a"
+    total
+    alias "Result"
     generic "N"
     receiver "&mut self" "kuic_base::coding::Reader"
     result "Result<[u8; N]>" "kuic_base::coding::UnexpectedEnd"
@@ -166,18 +182,225 @@ public_impl kuic_base::coding "Codec" for "Ipv4Addr"
 public_impl kuic_base::coding "Codec" for "Ipv6Addr"
 public_fn kuic_base::coding::get_var {
     doc Reads a varint as a plain number.
+    total
     parameter buf "&mut Reader<'_>" "kuic_base::coding::Reader"
-    result "Result<u64>" "kuic_base::coding::UnexpectedEnd"
+    result "Result<u64, UnexpectedEnd>" "kuic_base::coding::UnexpectedEnd"
     clause "ensures"
     clause "ensures"
     clause "ensures"
 }
 public_fn kuic_base::coding::write_var {
     doc Writes a number that is known to fit a varint.
+    total
     parameter out "&mut Vec<u8>" "alloc::vec::Vec"
     parameter value "u64"
     clause "requires"
     clause "ensures"
+}
+public_type kuic_base::plain::Span {
+    doc The numbers from `start`, up to but without `end`.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "start" "u64" public
+    field "end" "u64" public
+    doc The first number that isn't in it.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type kuic_base::plain::Offsets {
+    doc A set of numbers that has any number of gaps, such as the bytes of a stream that arrived.
+    derive "Drop"
+    field "set" "RangeSet" private
+    send
+    sync
+    drop "kuic_base::plain::Offsets::impl-Drop::drop"
+}
+public_fn "kuic_base::plain::impl-Offsets::new" {
+    doc An empty one.
+    on "Offsets" "kuic_base::plain::Offsets"
+    total
+    result "Offsets" "kuic_base::plain::Offsets"
+}
+public_fn "kuic_base::plain::impl-Offsets::len" {
+    doc How many ranges it has.
+    on "Offsets" "kuic_base::plain::Offsets"
+    total
+    receiver "&self" "kuic_base::plain::Offsets"
+    result "usize"
+}
+public_fn "kuic_base::plain::impl-Offsets::contains" {
+    doc Whether it has this number.
+    on "Offsets" "kuic_base::plain::Offsets"
+    total
+    receiver "&self" "kuic_base::plain::Offsets"
+    parameter number "u64"
+    result "bool"
+}
+public_fn "kuic_base::plain::impl-Offsets::insert" {
+    doc Adds the numbers of a range, and says whether any is new. A range that ends before it starts has none.
+    on "Offsets" "kuic_base::plain::Offsets"
+    total
+    receiver "&mut self" "kuic_base::plain::Offsets"
+    parameter start "u64"
+    parameter end "u64"
+    result "bool"
+}
+public_fn "kuic_base::plain::impl-Offsets::remove" {
+    doc Removes the numbers of a range, and says whether any was there.
+    on "Offsets" "kuic_base::plain::Offsets"
+    total
+    receiver "&mut self" "kuic_base::plain::Offsets"
+    parameter start "u64"
+    parameter end "u64"
+    result "bool"
+}
+public_fn "kuic_base::plain::impl-Offsets::min" {
+    doc The smallest number.
+    on "Offsets" "kuic_base::plain::Offsets"
+    total
+    receiver "&self" "kuic_base::plain::Offsets"
+    result "Option<u64>"
+}
+public_fn "kuic_base::plain::impl-Offsets::pop_min" {
+    doc Removes and gives the lowest range.
+    on "Offsets" "kuic_base::plain::Offsets"
+    total
+    receiver "&mut self" "kuic_base::plain::Offsets"
+    result "Option<Span>" "kuic_base::plain::Span"
+}
+public_fn "kuic_base::plain::impl-Offsets::overlapping" {
+    doc The parts of this range that the set has, in order.
+    on "Offsets" "kuic_base::plain::Offsets"
+    total
+    receiver "&self" "kuic_base::plain::Offsets"
+    parameter start "u64"
+    parameter end "u64"
+    result "Vec<Span>" "alloc::vec::Vec" "kuic_base::plain::Span"
+}
+public_type kuic_base::plain::Packets {
+    doc A set of numbers with few gaps, in one block of memory, such as the packets to acknowledge.
+    derive "Drop"
+    field "set" "ArrayRangeSet" private
+    send
+    sync
+    drop "kuic_base::plain::Packets::impl-Drop::drop"
+}
+public_fn "kuic_base::plain::impl-Packets::new" {
+    doc An empty one.
+    on "Packets" "kuic_base::plain::Packets"
+    total
+    result "Packets" "kuic_base::plain::Packets"
+}
+public_fn "kuic_base::plain::impl-Packets::len" {
+    doc How many ranges it has.
+    on "Packets" "kuic_base::plain::Packets"
+    total
+    receiver "&self" "kuic_base::plain::Packets"
+    result "usize"
+}
+public_fn "kuic_base::plain::impl-Packets::contains" {
+    doc Whether it has this number.
+    on "Packets" "kuic_base::plain::Packets"
+    total
+    receiver "&self" "kuic_base::plain::Packets"
+    parameter number "u64"
+    result "bool"
+}
+public_fn "kuic_base::plain::impl-Packets::insert_one" {
+    doc Adds a number, and says whether it is new.
+    on "Packets" "kuic_base::plain::Packets"
+    total
+    receiver "&mut self" "kuic_base::plain::Packets"
+    parameter number "u64"
+    result "bool"
+}
+public_fn "kuic_base::plain::impl-Packets::insert" {
+    doc Adds the numbers of a range, and says whether any is new. A range that ends before it starts has none.
+    on "Packets" "kuic_base::plain::Packets"
+    total
+    receiver "&mut self" "kuic_base::plain::Packets"
+    parameter start "u64"
+    parameter end "u64"
+    result "bool"
+}
+public_fn "kuic_base::plain::impl-Packets::remove" {
+    doc Removes the numbers of a range, and says whether any was there.
+    on "Packets" "kuic_base::plain::Packets"
+    total
+    receiver "&mut self" "kuic_base::plain::Packets"
+    parameter start "u64"
+    parameter end "u64"
+    result "bool"
+}
+public_fn "kuic_base::plain::impl-Packets::min" {
+    doc The smallest number.
+    on "Packets" "kuic_base::plain::Packets"
+    total
+    receiver "&self" "kuic_base::plain::Packets"
+    result "Option<u64>"
+}
+public_fn "kuic_base::plain::impl-Packets::max" {
+    doc The largest number.
+    on "Packets" "kuic_base::plain::Packets"
+    total
+    receiver "&self" "kuic_base::plain::Packets"
+    result "Option<u64>"
+}
+public_fn "kuic_base::plain::impl-Packets::pop_min" {
+    doc Removes and gives the lowest range.
+    on "Packets" "kuic_base::plain::Packets"
+    total
+    receiver "&mut self" "kuic_base::plain::Packets"
+    result "Option<Span>" "kuic_base::plain::Span"
+}
+public_fn "kuic_base::plain::impl-Packets::spans" {
+    doc All ranges, in order.
+    on "Packets" "kuic_base::plain::Packets"
+    total
+    receiver "&self" "kuic_base::plain::Packets"
+    result "Vec<Span>" "alloc::vec::Vec" "kuic_base::plain::Span"
+}
+public_type kuic_base::plain::Varint {
+    doc A varint, and how many bytes it had.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "value" "u64" public
+    field "read" "usize" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_fn kuic_base::plain::varint_size {
+    doc How many bytes a varint takes. Fails at 2^62 and above.
+    total
+    parameter value "u64"
+    result "Result<usize, VarIntBoundsExceeded>" "kuic_base::varint::VarIntBoundsExceeded"
+}
+public_fn kuic_base::plain::read_varint {
+    doc Reads the varint that `bytes` start with. Fails if it ends early.
+    total
+    parameter bytes "&[u8]"
+    result "Result<Varint, UnexpectedEnd>" "kuic_base::plain::Varint" "kuic_base::coding::UnexpectedEnd"
+}
+public_fn kuic_base::plain::write_varint {
+    doc Adds a varint to `out`, in as few bytes as it takes. Fails at 2^62 and above, and then adds nothing.
+    total
+    parameter value "u64"
+    parameter out "&mut Vec<u8>" "alloc::vec::Vec"
+    result "Result<(), VarIntBoundsExceeded>" "kuic_base::varint::VarIntBoundsExceeded"
 }
 public_type kuic_base::range_set::RangeSet {
     doc Ranges in order. There is a gap between any two. It needs no heap until it has a second range, and then keeps its
@@ -202,12 +425,14 @@ public_type kuic_base::range_set::RangeSet {
 public_impl kuic_base::range_set "Model" for "RangeSet"
 public_fn "kuic_base::range_set::impl-RangeSet::new" {
     on "RangeSet" "kuic_base::range_set::RangeSet"
+    total
     result "RangeSet" "kuic_base::range_set::RangeSet"
     clause "ensures"
 }
 public_fn "kuic_base::range_set::impl-RangeSet::len" {
     doc How many ranges there are.
     on "RangeSet" "kuic_base::range_set::RangeSet"
+    total
     receiver "&self" "kuic_base::range_set::RangeSet"
     result "usize"
     clause "ensures"
@@ -215,12 +440,14 @@ public_fn "kuic_base::range_set::impl-RangeSet::len" {
 }
 public_fn "kuic_base::range_set::impl-RangeSet::is_empty" {
     on "RangeSet" "kuic_base::range_set::RangeSet"
+    total
     receiver "&self" "kuic_base::range_set::RangeSet"
     result "bool"
     clause "ensures"
 }
 public_fn "kuic_base::range_set::impl-RangeSet::contains" {
     on "RangeSet" "kuic_base::range_set::RangeSet"
+    total
     receiver "&self" "kuic_base::range_set::RangeSet"
     parameter x "u64"
     result "bool"
@@ -229,6 +456,7 @@ public_fn "kuic_base::range_set::impl-RangeSet::contains" {
 public_fn "kuic_base::range_set::impl-RangeSet::insert" {
     doc Adds numbers, and says whether any is new.
     on "RangeSet" "kuic_base::range_set::RangeSet"
+    total
     receiver "&mut self" "kuic_base::range_set::RangeSet"
     parameter x "Range<u64>"
     result "bool"
@@ -238,6 +466,7 @@ public_fn "kuic_base::range_set::impl-RangeSet::insert" {
 public_fn "kuic_base::range_set::impl-RangeSet::remove" {
     doc Takes out numbers, and says whether any was there.
     on "RangeSet" "kuic_base::range_set::RangeSet"
+    total
     receiver "&mut self" "kuic_base::range_set::RangeSet"
     parameter x "Range<u64>"
     result "bool"
@@ -247,6 +476,7 @@ public_fn "kuic_base::range_set::impl-RangeSet::remove" {
 public_fn "kuic_base::range_set::impl-RangeSet::min" {
     doc The smallest number.
     on "RangeSet" "kuic_base::range_set::RangeSet"
+    total
     receiver "&self" "kuic_base::range_set::RangeSet"
     result "Option<u64>"
     clause "ensures"
@@ -254,6 +484,7 @@ public_fn "kuic_base::range_set::impl-RangeSet::min" {
 public_fn "kuic_base::range_set::impl-RangeSet::pop_min" {
     doc Takes out the first range.
     on "RangeSet" "kuic_base::range_set::RangeSet"
+    total
     receiver "&mut self" "kuic_base::range_set::RangeSet"
     result "Option<Range<u64>>"
     clause "ensures"
@@ -261,6 +492,7 @@ public_fn "kuic_base::range_set::impl-RangeSet::pop_min" {
 public_fn "kuic_base::range_set::impl-RangeSet::overlapping" {
     doc The ranges that share a number with this one, in order.
     on "RangeSet" "kuic_base::range_set::RangeSet"
+    total
     receiver "&self" "kuic_base::range_set::RangeSet"
     parameter x "Range<u64>"
     result "Overlapping<'_>" "kuic_base::range_set::Overlapping"
@@ -319,17 +551,20 @@ public_type kuic_base::store::Store {
 public_impl kuic_base::store "Model" for "Store"
 public_fn "kuic_base::store::impl-Store::new" {
     on "Store" "kuic_base::store::Store"
+    total
     result "Store" "kuic_base::store::Store"
     clause "ensures"
 }
 public_fn "kuic_base::store::impl-Store::as_slice" {
     on "Store" "kuic_base::store::Store"
+    total
     receiver "&self" "kuic_base::store::Store"
     result "&[(u64, u64)]"
     clause "ensures"
 }
 public_fn "kuic_base::store::impl-Store::as_mut_slice" {
     on "Store" "kuic_base::store::Store"
+    total
     receiver "&mut self" "kuic_base::store::Store"
     result "&mut [(u64, u64)]"
     clause "ensures"
@@ -338,6 +573,7 @@ public_fn "kuic_base::store::impl-Store::as_mut_slice" {
 public_fn "kuic_base::store::impl-Store::insert" {
     doc Puts a range before the one at `at`, or at the end.
     on "Store" "kuic_base::store::Store"
+    total
     receiver "&mut self" "kuic_base::store::Store"
     parameter at "usize"
     parameter range "(u64, u64)"
@@ -348,6 +584,7 @@ public_fn "kuic_base::store::impl-Store::insert" {
 public_fn "kuic_base::store::impl-Store::cut" {
     doc Takes out the ranges from `start` to `end`.
     on "Store" "kuic_base::store::Store"
+    total
     receiver "&mut self" "kuic_base::store::Store"
     parameter start "usize"
     parameter end "usize"
@@ -399,6 +636,7 @@ public_type kuic_base::varint::VarIntBoundsExceeded {
 public_impl kuic_base::varint "fmt::Display" for "VarIntBoundsExceeded"
 public_fn "kuic_base::varint::impl-VarInt::from_u32" {
     on "VarInt" "kuic_base::varint::VarInt"
+    total
     parameter x "u32"
     result "VarInt" "kuic_base::varint::VarInt"
     clause "ensures"
@@ -406,12 +644,14 @@ public_fn "kuic_base::varint::impl-VarInt::from_u32" {
 public_fn "kuic_base::varint::impl-VarInt::from_u64" {
     doc Fails at 2^62 and above.
     on "VarInt" "kuic_base::varint::VarInt"
+    total
     parameter x "u64"
     result "std::result::Result<VarInt, VarIntBoundsExceeded>" "kuic_base::varint::VarInt" "kuic_base::varint::VarIntBoundsExceeded"
     clause "ensures"
 }
 public_fn "kuic_base::varint::impl-VarInt::into_inner" {
     on "VarInt" "kuic_base::varint::VarInt"
+    total
     receiver "self" "kuic_base::varint::VarInt"
     result "u64"
     clause "ensures"
@@ -419,17 +659,26 @@ public_fn "kuic_base::varint::impl-VarInt::into_inner" {
 public_fn "kuic_base::varint::impl-VarInt::size" {
     doc How many bytes it is written as.
     on "VarInt" "kuic_base::varint::VarInt"
+    total
     receiver "self" "kuic_base::varint::VarInt"
     result "usize"
     clause "ensures"
 }
 public_impl kuic_base::varint "Codec" for "VarInt"
+public_impl kuic_base "Show < Here >" for "Offsets"
+public_impl kuic_base "Show < Here >" for "Packets"
+public_impl kuic_base "Show < Here >" for "Span"
+public_impl kuic_base "Show < Here >" for "Varint"
+public_impl kuic_base "Show < Here >" for "UnexpectedEnd"
+public_impl kuic_base "Show < Here >" for "VarIntBoundsExceeded"
 public_impl kuic_base "crate::fmt::Debug" for "UnexpectedEnd < >"
 public_impl kuic_base "Codec" for "u8"
 public_impl kuic_base "Codec" for "u16"
 public_impl kuic_base "Codec" for "u32"
 public_impl kuic_base "Codec" for "u64"
 public_impl kuic_base "Codec" for "u128"
+public_impl kuic_base "crate::fmt::Debug" for "Span < >"
+public_impl kuic_base "crate::fmt::Debug" for "Varint < >"
 public_impl kuic_base "From < u8 >" for "VarInt"
 public_impl kuic_base "From < u16 >" for "VarInt"
 public_impl kuic_base "From < u32 >" for "VarInt"
@@ -451,3 +700,4 @@ public_type rangemap::runs::Runs {
     implements "PartialEq"
     implements "Eq"
 }
+crate record

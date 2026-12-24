@@ -266,6 +266,9 @@ class Workspace:
             found |= {
                 it for it in self.files if it.startswith(f"{folder}/") and not it.startswith(unread) and not it.endswith((".sh", ".py"))
             }
+            if crate == "record":
+                # Its source for both languages.
+                found.add("rattle/record/src/calls.rt")
             if self.is_generated(crate):
                 found |= self.recorded(crate)
                 # These are between what it writes and what a build has.
@@ -282,7 +285,7 @@ class Workspace:
             for it in self.files
             if (it.startswith(f"{mir}/") and os.path.basename(it) not in translated)
             or (os.path.dirname(it) == folder and it.endswith((".txt", ".s16le")))
-            or it in (f"{folder}/src/cases.rt", f"{folder}/src/leases.rt")
+            or it in (f"{folder}/src/{file}.rt" for file in ("calls", "cases", "leases"))
         }
 
     def hash(self, file):

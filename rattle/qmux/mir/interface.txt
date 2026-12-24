@@ -14,16 +14,19 @@ public_type qmux::edge::VarInt {
 }
 public_fn "qmux::edge::impl-VarInt::new" {
     on "VarInt" "qmux::edge::VarInt"
+    total
     parameter number "u64"
     result "Option<VarInt>" "qmux::edge::VarInt"
 }
 public_fn "qmux::edge::impl-VarInt::from_u32" {
     on "VarInt" "qmux::edge::VarInt"
+    total
     parameter number "u32"
     result "VarInt" "qmux::edge::VarInt"
 }
 public_fn "qmux::edge::impl-VarInt::get" {
     on "VarInt" "qmux::edge::VarInt"
+    total
     receiver "self" "qmux::edge::VarInt"
     result "u64"
     clause "ensures"
@@ -234,6 +237,7 @@ public_fn "qmux::edge::impl-Endpoint::new" {
     doc `protocols` are the application's, best first, if they are negotiated here. There is none if a window, an interval or
     doc `max_streams` is 0, if there can't be that many streams, or if `max_record_size` is below 16382.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     parameter config "Config" "qmux::edge::Config"
     parameter protocols "Option<Vec<String>>" "alloc::vec::Vec" "std::string::String"
     parameter now "u64"
@@ -241,6 +245,7 @@ public_fn "qmux::edge::impl-Endpoint::new" {
 }
 public_fn "qmux::edge::impl-Endpoint::handle_record" {
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter record "&[u8]"
     parameter now "u64"
@@ -248,22 +253,26 @@ public_fn "qmux::edge::impl-Endpoint::handle_record" {
 public_fn "qmux::edge::impl-Endpoint::handle_violation" {
     doc The peer broke the rules of the transport.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter code "VarInt" "qmux::edge::VarInt"
     parameter reason "&str"
 }
 public_fn "qmux::edge::impl-Endpoint::transport_closed" {
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
 }
 public_fn "qmux::edge::impl-Endpoint::set_backpressured" {
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter backpressured "bool"
 }
 public_fn "qmux::edge::impl-Endpoint::transmit" {
     doc The next record to send, or `None` until [`Wake::Transmit`], which each record that arrives gives too.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter now "u64"
     result "Option<Vec<u8>>" "alloc::vec::Vec"
@@ -271,62 +280,73 @@ public_fn "qmux::edge::impl-Endpoint::transmit" {
 public_fn "qmux::edge::impl-Endpoint::transmitted" {
     doc The transport took the oldest record that [`Self::transmit`] gave.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
 }
 public_fn "qmux::edge::impl-Endpoint::timeout" {
     doc When to call [`Self::handle_timeout`]. Any other call may change it.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&self" "qmux::edge::Endpoint"
     result "Option<u64>"
 }
 public_fn "qmux::edge::impl-Endpoint::handle_timeout" {
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter now "u64"
 }
 public_fn "qmux::edge::impl-Endpoint::next_wake" {
     doc The next one to call again. Ask until there is none after each call.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     result "Option<Wake>" "qmux::edge::Wake"
 }
 public_fn "qmux::edge::impl-Endpoint::connected" {
     doc Whether the peer's parameters arrived, or waits for them.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     result "Result<bool, Fail>" "qmux::edge::Fail"
 }
 public_fn "qmux::edge::impl-Endpoint::closed" {
     doc Whether the connection ended, or waits for that.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     result "bool"
 }
 public_fn "qmux::edge::impl-Endpoint::is_established" {
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&self" "qmux::edge::Endpoint"
     result "bool"
 }
 public_fn "qmux::edge::impl-Endpoint::is_closed" {
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&self" "qmux::edge::Endpoint"
     result "bool"
 }
 public_fn "qmux::edge::impl-Endpoint::is_drained" {
     doc Whether it ended and has nothing left to write.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&self" "qmux::edge::Endpoint"
     result "bool"
 }
 public_fn "qmux::edge::impl-Endpoint::cause" {
     doc Why it ended.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&self" "qmux::edge::Endpoint"
     result "Option<Cause>" "qmux::edge::Cause"
 }
 public_fn "qmux::edge::impl-Endpoint::close" {
     doc Closes the connection. Send what [`Self::transmit`] gives until [`Self::is_drained`].
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter code "VarInt" "qmux::edge::VarInt"
     parameter reason "&[u8]"
@@ -334,22 +354,26 @@ public_fn "qmux::edge::impl-Endpoint::close" {
 public_fn "qmux::edge::impl-Endpoint::protocol" {
     doc The protocol that both agreed on here.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&self" "qmux::edge::Endpoint"
     result "Option<String>" "std::string::String"
 }
 public_fn "qmux::edge::impl-Endpoint::rtt" {
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&self" "qmux::edge::Endpoint"
     result "Option<u64>"
 }
 public_fn "qmux::edge::impl-Endpoint::is_stale" {
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&self" "qmux::edge::Endpoint"
     result "bool"
 }
 public_fn "qmux::edge::impl-Endpoint::stale_changed" {
     doc Whether [`Self::is_stale`] isn't `stale` any more, or waits for that.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter stale "bool"
     result "bool"
@@ -357,6 +381,7 @@ public_fn "qmux::edge::impl-Endpoint::stale_changed" {
 public_fn "qmux::edge::impl-Endpoint::set_limits" {
     doc Changes the limits that are set, or none if one is 0 or there can't be that many streams.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter limits "Limits" "qmux::edge::Limits"
     result "bool"
@@ -364,17 +389,20 @@ public_fn "qmux::edge::impl-Endpoint::set_limits" {
 public_fn "qmux::edge::impl-Endpoint::resets_at" {
     doc Whether the peer gets what comes before the offset of a reset.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&self" "qmux::edge::Endpoint"
     result "bool"
 }
 public_fn "qmux::edge::impl-Endpoint::stats" {
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&self" "qmux::edge::Endpoint"
     result "Stats" "qmux::edge::Stats"
 }
 public_fn "qmux::edge::impl-Endpoint::open" {
     doc Opens a stream, or waits for room for one.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter uni "bool"
     parameter group "Option<u64>"
@@ -384,6 +412,7 @@ public_fn "qmux::edge::impl-Endpoint::open" {
 public_fn "qmux::edge::impl-Endpoint::accept" {
     doc Accepts a stream that the peer opened, or waits for one.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter uni "bool"
     result "Result<Option<VarInt>, Fail>" "qmux::edge::VarInt" "qmux::edge::Fail"
@@ -391,6 +420,7 @@ public_fn "qmux::edge::impl-Endpoint::accept" {
 public_fn "qmux::edge::impl-Endpoint::write" {
     doc Takes the front of `bytes` and says how many, or waits for credit.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter id "VarInt" "qmux::edge::VarInt"
     parameter bytes "&[u8]"
@@ -398,6 +428,7 @@ public_fn "qmux::edge::impl-Endpoint::write" {
 }
 public_fn "qmux::edge::impl-Endpoint::finish" {
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter id "VarInt" "qmux::edge::VarInt"
     result "Result<(), Fail>" "qmux::edge::Fail"
@@ -405,6 +436,7 @@ public_fn "qmux::edge::impl-Endpoint::finish" {
 public_fn "qmux::edge::impl-Endpoint::reset" {
     doc Gives a stream up. The peer still gets what comes before `keep`, if [`Self::resets_at`].
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter id "VarInt" "qmux::edge::VarInt"
     parameter keep "u64"
@@ -414,6 +446,7 @@ public_fn "qmux::edge::impl-Endpoint::reset" {
 public_fn "qmux::edge::impl-Endpoint::ended" {
     doc How the stream ended, or waits for that.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter id "VarInt" "qmux::edge::VarInt"
     result "Result<Option<End>, Fail>" "qmux::edge::End" "qmux::edge::Fail"
@@ -421,6 +454,7 @@ public_fn "qmux::edge::impl-Endpoint::ended" {
 public_fn "qmux::edge::impl-Endpoint::acked" {
     doc Whether the transport took all before `offset`, or waits for that.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter id "VarInt" "qmux::edge::VarInt"
     parameter offset "u64"
@@ -428,6 +462,7 @@ public_fn "qmux::edge::impl-Endpoint::acked" {
 }
 public_fn "qmux::edge::impl-Endpoint::progress" {
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&self" "qmux::edge::Endpoint"
     parameter id "VarInt" "qmux::edge::VarInt"
     result "Progress" "qmux::edge::Progress"
@@ -435,11 +470,13 @@ public_fn "qmux::edge::impl-Endpoint::progress" {
 public_fn "qmux::edge::impl-Endpoint::release" {
     doc The application is done with the ID of a stream that it sent on.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter id "VarInt" "qmux::edge::VarInt"
 }
 public_fn "qmux::edge::impl-Endpoint::set_priority" {
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter id "VarInt" "qmux::edge::VarInt"
     parameter priority "i64"
@@ -447,6 +484,7 @@ public_fn "qmux::edge::impl-Endpoint::set_priority" {
 }
 public_fn "qmux::edge::impl-Endpoint::open_group" {
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter priority "i64"
     result "u64"
@@ -454,17 +492,20 @@ public_fn "qmux::edge::impl-Endpoint::open_group" {
 public_fn "qmux::edge::impl-Endpoint::close_group" {
     doc Lets nothing more join a group. What is in it still goes out.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter group "u64"
 }
 public_fn "qmux::edge::impl-Endpoint::set_group_priority" {
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter group "u64"
     parameter priority "i64"
 }
 public_fn "qmux::edge::impl-Endpoint::set_group" {
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter id "VarInt" "qmux::edge::VarInt"
     parameter group "Option<u64>"
@@ -473,6 +514,7 @@ public_fn "qmux::edge::impl-Endpoint::set_group" {
 public_fn "qmux::edge::impl-Endpoint::lease" {
     doc Has [`Self::leased`] give what arrived, once that is `want` bytes or the stream ended, or waits for it.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter id "VarInt" "qmux::edge::VarInt"
     parameter want "u64"
@@ -480,6 +522,7 @@ public_fn "qmux::edge::impl-Endpoint::lease" {
 }
 public_fn "qmux::edge::impl-Endpoint::leased" {
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&self" "qmux::edge::Endpoint"
     parameter id "VarInt" "qmux::edge::VarInt"
     result "&[u8]"
@@ -487,6 +530,7 @@ public_fn "qmux::edge::impl-Endpoint::leased" {
 public_fn "qmux::edge::impl-Endpoint::restore" {
     doc Hands a lease back. The first `read` bytes are read, and still count against the connection's window.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter id "VarInt" "qmux::edge::VarInt"
     parameter read "usize"
@@ -495,6 +539,7 @@ public_fn "qmux::edge::impl-Endpoint::restore" {
 public_fn "qmux::edge::impl-Endpoint::give_back" {
     doc Hands a lease back, and lets the peer send more for all that was read.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter id "VarInt" "qmux::edge::VarInt"
     parameter read "usize"
@@ -502,6 +547,7 @@ public_fn "qmux::edge::impl-Endpoint::give_back" {
 }
 public_fn "qmux::edge::impl-Endpoint::stop" {
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter id "VarInt" "qmux::edge::VarInt"
     parameter code "VarInt" "qmux::edge::VarInt"
@@ -510,6 +556,7 @@ public_fn "qmux::edge::impl-Endpoint::stop" {
 public_fn "qmux::edge::impl-Endpoint::received_reset" {
     doc The peer's code if it reset the stream, or waits for one.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter id "VarInt" "qmux::edge::VarInt"
     result "Result<Option<VarInt>, Fail>" "qmux::edge::VarInt" "qmux::edge::Fail"
@@ -517,6 +564,7 @@ public_fn "qmux::edge::impl-Endpoint::received_reset" {
 public_fn "qmux::edge::impl-Endpoint::set_stream_window" {
     doc Lets the peer send at most `window` bytes ahead of what is read. Says how much the stream may hold now.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter id "VarInt" "qmux::edge::VarInt"
     parameter window "u64"
@@ -524,17 +572,20 @@ public_fn "qmux::edge::impl-Endpoint::set_stream_window" {
 }
 public_fn "qmux::edge::impl-Endpoint::set_read_priority" {
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter id "VarInt" "qmux::edge::VarInt"
     parameter priority "i64"
 }
 public_fn "qmux::edge::impl-Endpoint::max_datagram_size" {
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&self" "qmux::edge::Endpoint"
     result "Option<usize>"
 }
 public_fn "qmux::edge::impl-Endpoint::send_datagram" {
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     parameter bytes "&[u8]"
     parameter group "Option<u64>"
@@ -544,21 +595,25 @@ public_fn "qmux::edge::impl-Endpoint::send_datagram" {
 public_fn "qmux::edge::impl-Endpoint::receive_datagram" {
     doc The next datagram that arrived, or waits for one.
     on "Endpoint" "qmux::edge::Endpoint"
+    total
     receiver "&mut self" "qmux::edge::Endpoint"
     result "Result<Option<Vec<u8>>, Fail>" "alloc::vec::Vec" "qmux::edge::Fail"
 }
 public_fn qmux::script::pair_cases {
     doc Two endpoints that talk to each other, over a transport as slow as the input says.
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
 public_fn qmux::script::wire_cases {
     doc One endpoint whose peer sends any frames.
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
 crate kio
 crate rangemap
+crate record
 crate kuic_base
 crate kuic_fields
 crate kuic_ack

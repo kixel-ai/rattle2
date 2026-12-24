@@ -1,4 +1,16 @@
-deps = ["kio", "paths", "kixel_net", "kixel_route", "front_track", "moq_front", "origin_route", "origin_table", "origin_list", "origin_fronts", "origin_judge"]
+deps = [
+  "kio",
+  "paths",
+  "kixel_net",
+  "kixel_route",
+  "front_track",
+  "moq_front",
+  "origin_route",
+  "origin_table",
+  "origin_list",
+  "origin_fronts",
+  "origin_judge",
+]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]

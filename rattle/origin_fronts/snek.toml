@@ -1,1 +1,10 @@
-deps = ["kio", "paths", "kixel_net", "kixel_route", "front_track", "moq_front", "origin_route", "origin_table"]
+deps = [
+  "kio",
+  "paths",
+  "kixel_net",
+  "kixel_route",
+  "front_track",
+  "moq_front",
+  "origin_route",
+  "origin_table",
+]

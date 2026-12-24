@@ -72,7 +72,8 @@ fn agreed(script: &[u8], real: Real) -> Result<String, String> {
         // By itself, moq still answers.
         Err(it) => (
             real(script, false),
-            it.downcast::<String>().map_or_else(|_| String::new(), |it| *it),
+            it.downcast::<String>()
+                .map_or_else(|_| String::new(), |it| *it),
         ),
     };
     let ours = port::answer(script);

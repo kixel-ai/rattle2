@@ -3925,7 +3925,7 @@ It says `Passed` only of a step that was told as passed, and `Reused` only of on
 | Our reading of Rattle's printer, at the commit that we pin | That its goals and errors have these forms. One in a new form is below an error that is marked, or is itself `Unknown`, unless it is below an error whose message doesn't say that goals are open |
 | Whoever calls it | That nothing `Unknown` or marked is taken for closed |
 
-**What is only tested** is that the Rust reads the same, that an empty line ends an error, how a closure's contract, a place that can't be read and the advice below the goals are taken, and the costs. [A test](parity/tests/goals/main.rs) puts a report together from the lines and compares all of it with the Rust's, for [what Rattle printed of ten crates](snek/tests/refused), whole and garbled, and for random texts.
+**What is only tested** is that the Rust reads the same, that an empty line ends an error, how `given` lines, a closure's contract, a place that can't be read and the advice below the goals are taken, and the costs. [A test](parity/tests/goals/main.rs) puts a report together from the lines and compares all of it with the Rust's, for [what Rattle printed of ten crates](snek/tests/refused), whole and garbled, and for random texts.
 
 **What it costs,** as Rust at `-O3`: 17 instructions for each byte of what Rattle printed, where the Rust `goals` takes 23. At worst **the time grows with the square of the length**, since each fact looks for the line that ends it. A megabyte of 83,334 facts in one error took 3.4 s of CPU time. No crate of ours comes near that, and nothing proves a bound on time. A line takes 80 bytes, and the `Vec` of them may have room for twice as many, so the memory grows with the length of the text.
 

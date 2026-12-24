@@ -25,13 +25,14 @@ pub fn each_set(allow_avx2: fn(bool) -> bool, test: impl Fn()) {
     // Another test that failed leaves nothing half done, as each sets it again.
     let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
     let has_avx2 = allow_avx2(true);
-    assert_eq!(has_avx2, expects_avx2(), "it picks another set");
-    if has_avx2 {
-        test();
-        assert!(!allow_avx2(false), "it can't pick the build's own set");
-    }
     test();
-    allow_avx2(true);
+    if has_avx2 {
+        assert!(!allow_avx2(false), "it can't pick the build's own set");
+        test();
+        allow_avx2(true);
+    }
+    // Last, so that a CPU which lacks something first shows what comes of that.
+    assert_eq!(has_avx2, expects_avx2(), "it picks another set");
 }
 
 /// Whether a build has two sets, and this CPU has AVX2 and FMA.

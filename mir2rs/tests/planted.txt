@@ -67,7 +67,7 @@ track-bounds | bounds | moq_track | interpreter cache_cases | debug | left == ri
 track-leak | leak | moq_track | moq | asan | LeakSanitizer
 session-saturating | saturating | moq_session | interpreter | debug | left == right
 session-precondition | subtraction | moq_session | interpreter | debug | unsafe precondition
-session-bounds | bounds | moq_session | interpreter | debug | unsafe precondition
+session-bounds | bounds | moq_session | interpreter pair_cases | debug | unsafe precondition
 session-leak | leak | moq_session | interpreter | asan | LeakSanitizer
 route-leak | leak | moq_route | interpreter tree_cases | asan | LeakSanitizer
 kuic-remainder | remainder | kuic_base | cases | debug | left == right

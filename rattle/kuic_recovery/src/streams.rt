@@ -1,0 +1,86 @@
+//! What the scripts say of streams, in place of a crate that has them.
+
+use crate::log::var;
+use kuic_fields::StreamId;
+use kuic_frame::data::StreamMeta;
+
+/// The streams with each of these, by the last three bits of their ID.
+#[derive(Copy, Clone)]
+pub struct Toy {
+    data_blocked: bool,
+    resets: u8,
+    stops: u8,
+    flow: u8,
+    blocked: u8,
+    open: u8,
+    /// What it was asked to send again.
+    pub resent: u64,
+}
+
+fn has(bits: u8, id: StreamId) -> bool {
+    bits >> (id.0.into_inner() % 8) as u32 & 1 == 1
+}
+
+impl Toy {
+    pub fn new(seed: u64) -> Toy {
+        let [data_blocked, resets, stops, flow, blocked, open, _, _] = seed.to_be_bytes();
+        Toy { data_blocked: data_blocked % 2 == 1, resets, stops, flow, blocked, open, resent: 0 }
+    }
+}
+
+impl kuic_resend::Streams for Toy {
+    fn can_send_data_blocked(&self) -> bool {
+        self.data_blocked
+    }
+
+    fn can_send_reset(&self, id: StreamId) -> bool {
+        has(self.resets, id)
+    }
+
+    fn owes_stop_sending(&self, id: StreamId) -> bool {
+        has(self.stops, id)
+    }
+
+    fn can_send_flow_control(&self, id: StreamId) -> bool {
+        has(self.flow, id)
+    }
+
+    fn is_blocked(&self, id: StreamId) -> bool {
+        has(self.blocked, id)
+    }
+
+    fn retransmit(&mut self, frame: StreamMeta) -> bool {
+        let is_open = has(self.open, frame.id);
+        if is_open {
+            let start = frame.offset.into_inner();
+            let end = start.wrapping_add(frame.len.into_inner());
+            let it = frame.id.0.into_inner() ^ start ^ (end << 20);
+            self.resent = self.resent.wrapping_mul(31).wrapping_add(it);
+        }
+        is_open
+    }
+}
+
+impl kuic_probe::bandwidth::Streams for Toy {
+    fn can_duplicate(&self, frame: &StreamMeta) -> bool {
+        has(self.open, frame.id)
+    }
+
+    /// Writes a byte for each byte of data.
+    fn write_duplicates(&self, packet: &mut Vec<u8>, max_size: usize, frames: &[StreamMeta], written: &mut Vec<StreamMeta>) {
+        for frame in frames {
+            let Ok(len) = usize::try_from(frame.len.into_inner()) else { continue };
+            if has(self.open, frame.id) && len <= max_size.saturating_sub(packet.len()) {
+                for _ in 0..len {
+                    packet.push((frame.id.0.into_inner() % 256) as u8);
+                }
+                written.push(*frame);
+            }
+        }
+    }
+}
+
+/// Some bytes of a stream.
+pub fn meta(id: u64, offset: u64, len: u64) -> StreamMeta {
+    StreamMeta { id: StreamId(var(id)), offset: var(offset), len: var(len), fin: false }
+}

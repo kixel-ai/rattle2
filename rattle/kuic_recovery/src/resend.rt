@@ -1,0 +1,170 @@
+//! What waits to be sent again.
+
+use crate::keys::{Mask, Seal};
+use crate::log::{note_bytes, note_flag, note_some, var};
+use crate::streams::Toy;
+use kio::clock::Instant;
+use kuic_fields::{ConnectionId, PathId, ResetToken, StreamId};
+use kuic_frame::control::StopSending;
+use kuic_resend::{Crypto, IssuedCid, Retransmits, ThinRetransmits};
+use kuic_spaces::{NumberSpace, PacketSpace};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+
+/// One of the peer's addresses.
+pub fn address(host: u8, port: u16) -> SocketAddr {
+    SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 0, 0, host)), port)
+}
+
+/// Adds a frame to those that a packet carries.
+pub fn carry(sent: &mut Retransmits, kind: u8, a: u64, b: u64) {
+    match kind % 16 {
+        0 => sent.max_data = true,
+        1 => sent.data_blocked = true,
+        2 => if a % 2 == 0 { sent.max_stream_id[0] = true } else { sent.max_stream_id[1] = true },
+        3 => if a % 2 == 0 { sent.streams_blocked[0] = true } else { sent.streams_blocked[1] = true },
+        4 | 5 => {
+            let _ = sent.reset_stream.insert(a % 32, b);
+        }
+        6 | 7 => sent.stop_sending.push(StopSending { id: StreamId(var(a % 32)), error_code: var(b) }),
+        8 => {
+            let _ = sent.max_stream_data.insert(a % 32);
+        }
+        9 => {
+            let _ = sent.stream_data_blocked.insert(a % 32);
+        }
+        10 | 11 => {
+            let mut data = Vec::new();
+            data.push((b % 256) as u8);
+            sent.queue_crypto(Crypto { offset: a, data });
+        }
+        12 => {
+            let id = ConnectionId::new(&[(b % 256) as u8; 4]);
+            sent.new_cids.push(IssuedCid { path: PathId((a % 4) as u32), sequence: b, id, reset_token: ResetToken([1; 16]) });
+        }
+        13 => {
+            let first = b % 16;
+            let _ = sent.retire_range(PathId((a % 4) as u32), first..first + 1, 100);
+        }
+        14 => if a % 2 == 0 { sent.ack_frequency = true } else { sent.handshake_done = true },
+        _ => sent.new_tokens.push(address((a % 4) as u8, 443)),
+    }
+}
+
+pub fn note_queue(log: &mut Vec<u64>, it: &Retransmits) {
+    note_flag(log, it.max_data);
+    note_flag(log, it.data_blocked);
+    note_flag(log, it.max_stream_id[0]);
+    note_flag(log, it.max_stream_id[1]);
+    note_flag(log, it.streams_blocked[0]);
+    note_flag(log, it.streams_blocked[1]);
+    for (id, size) in it.reset_stream.iter() {
+        log.push(*id);
+        log.push(*size);
+    }
+    for frame in it.stop_sending.iter() {
+        log.push(frame.id.0.into_inner());
+        log.push(frame.error_code.into_inner());
+    }
+    for id in it.max_stream_data.iter() {
+        log.push(*id);
+    }
+    log.push(77);
+    for id in it.stream_data_blocked.iter() {
+        log.push(*id);
+    }
+    log.push(77);
+    for frame in it.crypto().iter() {
+        log.push(frame.offset);
+        note_bytes(log, &frame.data);
+    }
+    for cid in it.new_cids.iter() {
+        log.push(cid.path.0 as u64);
+        log.push(cid.sequence);
+        note_bytes(log, cid.id.as_slice());
+    }
+    log.push(it.retired() as u64);
+    note_flag(log, it.ack_frequency);
+    note_flag(log, it.handshake_done);
+    for remote in it.new_tokens.iter() {
+        if let IpAddr::V4(ip) = remote.ip() {
+            note_bytes(log, &ip.octets());
+        }
+    }
+}
+
+#[derive(Drop)]
+pub struct Queue {
+    space: PacketSpace<Mask, Seal>,
+    numbers: NumberSpace,
+    streams: Toy,
+    /// What the next packet carries.
+    sent: Retransmits,
+}
+
+impl Queue {
+    pub fn new(streams: u64) -> Queue {
+        Queue {
+            space: PacketSpace::new(0),
+            numbers: NumberSpace::new(Instant::from_nanos(0)),
+            streams: Toy::new(streams),
+            sent: Retransmits::new(),
+        }
+    }
+
+    pub fn carry(&mut self, kind: u8, a: u64, b: u64) {
+        carry(&mut self.sent, kind, a, b);
+    }
+
+    /// The packet is lost.
+    pub fn requeue(&mut self, log: &mut Vec<u64>) {
+        let mut sent = ThinRetransmits::new();
+        sent.set(std::mem::replace(&mut self.sent, Retransmits::new()));
+        note_flag(log, self.space.pending.requeue(sent, &self.streams));
+    }
+
+    pub fn retire(&mut self, path: u32, first: u64, count: u64, paths: u64, log: &mut Vec<u64>) {
+        let last = first.saturating_add(count);
+        note_flag(log, self.space.pending.retire_range(PathId(path), first..last, paths).is_ok());
+        log.push(self.space.pending.retire_room(paths));
+    }
+
+    pub fn pop(&mut self, log: &mut Vec<u64>) {
+        match self.space.pending.pop_retired() {
+            Some((path, sequence)) => {
+                log.push(path.0 as u64);
+                log.push(sequence);
+            }
+            None => log.push(99),
+        }
+        match self.space.pending.pop_crypto() {
+            Some(frame) => {
+                log.push(frame.offset);
+                note_bytes(log, &frame.data);
+            }
+            None => log.push(99),
+        }
+    }
+
+    /// What was to be sent for a stream, or a path, is of no use any more.
+    pub fn forget(&mut self, kind: u8, id: u64) {
+        let stream = StreamId(var(id));
+        match kind % 4 {
+            0 => self.space.pending.drop_reset(stream),
+            1 => self.space.pending.drop_max_stream_data(stream),
+            2 => self.space.pending.drop_stream_data_blocked(stream),
+            _ => self.space.pending.forget_path(PathId((id % 4) as u32)),
+        }
+    }
+
+    pub fn note(&mut self, ping: bool, log: &mut Vec<u64>) {
+        self.numbers.ping_pending = ping;
+        note_flag(log, self.space.pending.is_empty(&self.streams));
+        note_queue(log, &self.space.pending);
+        let frames = self.space.can_send(&self.numbers, &self.streams);
+        note_flag(log, frames.acks);
+        note_flag(log, frames.other);
+        note_flag(log, frames.is_empty());
+        note_flag(log, self.space.pending.data_blocked);
+        note_some(log, Some(self.space.overhead_1rtt(8, 2) as u64));
+    }
+}

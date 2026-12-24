@@ -1,0 +1,45 @@
+public_impl kuic_recovery::keys "HeaderKey" for "Mask"
+public_impl kuic_recovery::keys "PacketKey" for "Seal"
+public_impl kuic_recovery::keys "OpenKey" for "Seal"
+public_impl kuic_recovery::numbers "Random" for "Draw"
+public_fn kuic_recovery::script::number_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn kuic_recovery::script::sent_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn kuic_recovery::script::lost_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn kuic_recovery::script::queue_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn kuic_recovery::script::key_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_impl kuic_recovery::streams "kuic_resend::Streams" for "Toy"
+public_impl kuic_recovery::streams "kuic_probe::bandwidth::Streams" for "Toy"
+crate kio
+crate rangemap
+crate kuic_base
+crate kuic_fields
+crate kuic_ack
+crate kuic_frame
+crate kuic_packet
+crate kuic_settings
+crate rand_pcg
+crate kongest
+crate slab
+crate kuic_buffer
+crate kuic_numbers
+crate kuic_resend
+crate kuic_sent
+crate kuic_timing
+crate kuic_probe
+crate kuic_spaces
+crate kuic_paths

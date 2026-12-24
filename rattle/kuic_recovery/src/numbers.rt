@@ -1,0 +1,137 @@
+//! The numbers of packets that come and go.
+
+use crate::log::{nanos, note_bytes, note_flag, note_ranges, note_some, note_time, var};
+use kio::clock::Instant;
+use kuic_frame::control::AckFrequency;
+use kuic_numbers::{Arrivals, Dedup, PacketNumberFilter, PendingAcks, Random, SentNumbers};
+use std::time::Duration;
+
+/// One less than how many numbers a space has.
+pub const LAST: u64 = 0x3fff_ffff_ffff_ffff;
+
+/// A random word that the script picks. `kuic` takes the highest bits of one too.
+#[derive(Copy, Clone)]
+pub struct Draw(pub u64);
+
+impl Random for Draw {
+    fn random_to(&mut self, high: u64) -> u64 {
+        // Shifts only as far as leaves a number up to `high`, which is all ones.
+        let zeros = high.leading_zeros();
+        if zeros < 64 { (self.0 >> zeros).min(high) } else { 0 }
+    }
+}
+
+/// What came in a space.
+#[derive(Drop)]
+pub struct Received {
+    dedup: Dedup,
+    acks: PendingAcks,
+    arrivals: Arrivals,
+}
+
+impl Received {
+    pub fn new(most: u64, exponent: u8) -> Received {
+        Received { dedup: Dedup::new(), acks: PendingAcks::new(), arrivals: Arrivals::new(most, exponent as u32 % 20) }
+    }
+
+    /// A packet came. `asks` says if it asks for an ACK.
+    pub fn take(&mut self, packet: u64, now: u64, asks: bool, log: &mut Vec<u64>) {
+        let packet = packet.min(LAST);
+        let now = Instant::from_nanos(now);
+        let is_known = self.dedup.insert(packet);
+        note_flag(log, is_known);
+        if !is_known {
+            self.acks.insert(packet, now);
+            self.arrivals.received(packet, now, 8);
+            note_flag(log, self.acks.received(now, packet, asks, &self.dedup));
+        }
+    }
+
+    /// The smallest number between two that didn't come, if the higher one did.
+    pub fn missing(&self, low: u64, high: u64, log: &mut Vec<u64>) {
+        note_some(log, self.dedup.smallest_missing(low, high));
+    }
+
+    /// Sends an ACK, with the times if there is room for them.
+    pub fn send(&mut self, room: usize, log: &mut Vec<u64>) {
+        if self.acks.can_send_with_others() {
+            if self.arrivals.any(self.acks.ranges()) {
+                let mut out = Vec::new();
+                self.arrivals.write(self.acks.ranges(), room.max(1), &mut out);
+                note_bytes(log, &out);
+            }
+            self.acks.sent();
+        }
+    }
+
+    /// The peer knows of all up to a number.
+    pub fn forget(&mut self, upto: u64) {
+        self.acks.subtract_below(upto.min(LAST));
+    }
+
+    pub fn ask(&mut self, eliciting: u64, reordering: u64) {
+        let frame = AckFrequency {
+            sequence: var(0),
+            ack_eliciting_threshold: var(eliciting),
+            request_max_ack_delay: var(0),
+            reordering_threshold: var(reordering),
+        };
+        self.acks.set_frequency(&frame);
+        let mut other = PendingAcks::new();
+        other.follow(&self.acks);
+        self.acks.follow(&other);
+    }
+
+    pub fn set_due(&mut self) {
+        self.acks.set_due();
+    }
+
+    pub fn on_timeout(&mut self) {
+        self.acks.on_timeout();
+    }
+
+    pub fn clear(&mut self) {
+        self.arrivals.clear();
+    }
+
+    pub fn note(&self, now: u64, log: &mut Vec<u64>) {
+        let now = Instant::from_nanos(now);
+        let delay = Duration::from_nanos(5);
+        note_ranges(log, self.acks.ranges());
+        log.push(nanos(self.acks.delay(now)));
+        note_time(log, self.acks.timeout(delay));
+        note_flag(log, self.acks.held_since(now, delay));
+        note_flag(log, self.acks.can_send());
+        note_flag(log, self.acks.can_send_with_others());
+        note_flag(log, self.acks.heard_since_sent());
+        note_flag(log, self.acks.owes_lazy());
+        note_flag(log, self.dedup.any());
+        let (eliciting, reordering) = self.acks.thresholds();
+        log.push(eliciting);
+        log.push(reordering);
+    }
+}
+
+/// The numbers that are sent, and those that are skipped.
+#[derive(Drop)]
+pub struct Sending {
+    numbers: SentNumbers,
+    filter: PacketNumberFilter,
+}
+
+impl Sending {
+    pub fn new(draw: u64) -> Sending {
+        Sending { numbers: SentNumbers::new(), filter: PacketNumberFilter::new(&mut Draw(draw)) }
+    }
+
+    pub fn send(&mut self, draw: u64, log: &mut Vec<u64>) {
+        log.push(self.filter.peek(&self.numbers));
+        note_some(log, self.filter.take(&mut Draw(draw), &mut self.numbers));
+        log.push(self.numbers.next());
+    }
+
+    /// Whether the peer may acknowledge these.
+    pub fn acked(&self, first: u64, last: u64, log: &mut Vec<u64>) {
+        note_flag(log, self.filter.is_skipped(first, last));
+    }
+}

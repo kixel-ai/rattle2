@@ -1,0 +1,9 @@
+//! What `script.rt` calls, by names that `parity/kuic_recovery/src/connection/api.rs` has too, for `kuic`'s own code.
+//!
+//! Each notes in a log what came of it.
+
+pub use crate::keys::{Keyring, protect};
+pub use crate::lost::Lost;
+pub use crate::numbers::{Received, Sending};
+pub use crate::resend::Queue;
+pub use crate::sent::Sent;

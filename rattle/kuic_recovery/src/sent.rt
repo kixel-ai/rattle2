@@ -1,0 +1,97 @@
+//! Packets that wait for an answer.
+
+use crate::log::{note_flag, note_some};
+use crate::numbers::LAST;
+use kio::clock::Instant;
+use kongest::Packet;
+use kuic_resend::ThinRetransmits;
+use kuic_sent::{SentPacket, SentPackets};
+
+/// A packet that carries nothing.
+pub fn plain(generation: u64, now: u64, size: u16, asks: bool) -> SentPacket {
+    SentPacket {
+        generation,
+        time_sent: Instant::from_nanos(now),
+        size,
+        ack_eliciting: asks,
+        congestion: None,
+        largest_acked: None,
+        retransmits: ThinRetransmits::new(),
+        stream_frames: Vec::new(),
+        bandwidth_probe: false,
+        ecn: false,
+    }
+}
+
+/// Notes what the congestion controller hears of a packet.
+pub fn note_stamp(log: &mut Vec<u64>, stamp: Option<Packet>) {
+    let Some(it) = stamp else { return log.push(0) };
+    log.push(it.delivered);
+    log.push(it.delivered_time.to_nanos());
+    log.push(it.first_send_time.to_nanos());
+    log.push(it.lost);
+    log.push(it.tx_in_flight as u64);
+    note_flag(log, it.is_app_limited);
+    log.push(match it.probe_cluster {
+        Some(cluster) => cluster.get() as u64,
+        None => 0,
+    });
+}
+
+fn note_packet(log: &mut Vec<u64>, packet: Option<&SentPacket>) {
+    match packet {
+        Some(it) => {
+            log.push(it.time_sent.to_nanos());
+            log.push(it.size as u64);
+            note_flag(log, it.ack_eliciting);
+            note_stamp(log, it.congestion);
+        }
+        None => log.push(7),
+    }
+}
+
+#[derive(Drop)]
+pub struct Sent(SentPackets);
+
+impl Sent {
+    pub fn new() -> Sent {
+        Sent(SentPackets::new())
+    }
+
+    /// A packet of its own time, whose number is above all others.
+    pub fn insert(&mut self, number: u64, now: u64, size: u16, asks: bool, log: &mut Vec<u64>) {
+        if number > LAST {
+            return;
+        }
+        if let Some(last) = self.0.last() {
+            if number <= last {
+                return;
+            }
+        }
+        let forgotten = self.0.insert(number, plain(0, now, size, asks));
+        note_packet(log, forgotten.as_ref());
+    }
+
+    pub fn remove(&mut self, number: u64, log: &mut Vec<u64>) {
+        let packet = self.0.remove(number);
+        note_packet(log, packet.as_ref());
+    }
+
+    /// Takes all from `low` on and before `high`.
+    pub fn take(&mut self, low: u64, high: u64, log: &mut Vec<u64>) {
+        let mut taken: u64 = 0;
+        'packets: while let Some((number, packet)) = self.0.pop(low, high) {
+            log.push(number);
+            note_packet(log, Some(&packet));
+            taken = taken.saturating_add(1);
+        }
+        log.push(taken);
+    }
+
+    pub fn note(&self, number: u64, log: &mut Vec<u64>) {
+        note_packet(log, self.0.get(number));
+        note_some(log, self.0.next(number));
+        note_some(log, self.0.last());
+        note_flag(log, self.0.has_in_flight());
+    }
+}

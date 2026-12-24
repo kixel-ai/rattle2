@@ -11,7 +11,6 @@ What `moq-webrtc` itself does to a stranger's packets and SDP is proven: it neve
 - The check of a STUN message's integrity stays behind a trait. Its result is an assumption.
 - Take the `klaw` models of `ice/agent` and `server/mux` as statements to prove.
 - Compare with `moq-webrtc` on its fuzz corpus, recorded handshakes and random packets. Test the translation in debug, release, ASan and Miri.
-- Plant a length that is trusted, a session that takes another's packet and credit that is given back twice.
 
 ## Hosts
 

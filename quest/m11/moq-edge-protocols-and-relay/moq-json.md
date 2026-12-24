@@ -13,7 +13,6 @@ A reader of a JSON track that applies what the writer sent ends with the writer'
   - A window's reader has the writer's entries, in order, and never more than the window.
   - Depth and size have a bound, nothing panics, and every call ends.
 - Compare with `moq-json`, the `json-patch` crate and `js/json` on random values and edits. Numbers have to survive as `moq-json`'s do, so record what it promises for large integers and floats. Test the translation in debug, release, ASan, Miri and `wasm32`.
-- Plant a deleted key that stays, a window that is off by one and a reader that goes on after a gap.
 
 ## Hosts
 

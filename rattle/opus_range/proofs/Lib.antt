@@ -5,9 +5,8 @@ from Prim.Native.Nat use log2, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-�
 from Rattle.core.specs.Lemmas.Auto use auto, with_powers
 from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
 from Rattle.core.specs.Numbers.Bits use LeadingZeros
-from Rattle.opus_range.crate.needs use decoder-impl-Decoder-a-icdf-returns-clause-found-goal
 from native.Bits use log2_self-le, lt-log2_self, two-pow-le-two-pow, two-pow-pos
-from native.Nat use div-lt_iff_lt-mul, le-div_iff_mul-le, mul-le-mul_right, pow-add
+from native.Nat use div-lt_iff_lt-mul, mul-le-mul_right, pow-add
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, ◌∙◌, ◌≡◌
 

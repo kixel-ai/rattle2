@@ -2,6 +2,7 @@
 
 use std::fmt::Write;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use kodecs::{Nalu, NaluHeader, NaluType, Parser, PicOrderCnt, Pps, Sps, SpsMetadata, Unit};
 use rand::rngs::StdRng;
@@ -150,17 +151,21 @@ pub fn captures() -> Vec<(&'static str, Vec<u8>)> {
 pub fn streams() {
     let all = read_all("target/streams");
     let bytes: usize = all.iter().map(Vec::len).sum();
-    let next = std::sync::atomic::AtomicUsize::new(0);
+    let [next, slices, refused] = [const { AtomicUsize::new(0) }; 3];
     std::thread::scope(|scope| {
         for _ in 0..8 {
             scope.spawn(|| {
-                while let Some(it) = all.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                while let Some(it) = all.get(next.fetch_add(1, Relaxed)) {
                     crate::run::compare(&TARGETS[0], it);
+                    let said = stream(it);
+                    slices.fetch_add(said.matches("Ok(Some(Slice{").count(), Relaxed);
+                    refused.fetch_add(said.matches("Err(").count(), Relaxed);
                 }
             });
         }
     });
-    println!("{} streams of {bytes} bytes agree", all.len());
+    let [slices, refused] = [slices, refused].map(AtomicUsize::into_inner);
+    println!("{} streams of {bytes} bytes agree, with {slices} slices and {refused} errors", all.len());
 }
 
 fn mutated(rng: &mut StdRng) -> Vec<u8> {

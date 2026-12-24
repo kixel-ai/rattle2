@@ -447,6 +447,7 @@ public_fn "kodecs_h264::parser::impl-Parser::sps" {
     receiver "&self" "kodecs_h264::parser::Parser"
     parameter id "u8"
     result "Option<Sps>" "kodecs_h264::sps::Sps"
+    clause "ensures"
 }
 public_fn "kodecs_h264::parser::impl-Parser::pps" {
     doc The PPS stored under `id`, if the SPS it names can read it.
@@ -454,6 +455,7 @@ public_fn "kodecs_h264::parser::impl-Parser::pps" {
     receiver "&self" "kodecs_h264::parser::Parser"
     parameter id "u8"
     result "Option<Pps>" "kodecs_h264::pps::Pps"
+    clause "ensures"
 }
 public_fn "kodecs_h264::parser::impl-Parser::next" {
     doc Frames and parses the next Annex B unit using the current stream budget, skipping empty units, and gives what comes after
@@ -466,6 +468,7 @@ public_fn "kodecs_h264::parser::impl-Parser::next" {
     result "(Result<Option<Unit>, Error>, &'a [u8])" "kodecs_h264::parser::Unit" "kodecs_h264::error::Error"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "kodecs_h264::parser::impl-Parser::parse" {
     doc Parses one NAL unit, without its start code, storing any parameter set it holds.
@@ -473,6 +476,7 @@ public_fn "kodecs_h264::parser::impl-Parser::parse" {
     receiver "&mut self" "kodecs_h264::parser::Parser"
     parameter nal "&[u8]"
     result "Result<Unit, Error>" "kodecs_h264::parser::Unit" "kodecs_h264::error::Error"
+    clause "ensures"
 }
 public_type kodecs_h264::pps::Pps {
     doc A picture parameter set, without slice groups (7.3.2.2).

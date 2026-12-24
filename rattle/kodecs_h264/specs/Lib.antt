@@ -1,7 +1,7 @@
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.kodecs_h264.types use
-    level-Limits, pps-Pps, scaling-Matrix, slice-SliceHeader, sps-Crop, sps-PicOrderCnt, sps-Sps, vui-Hrd, vui-Vui
-pub from Rattle.kodecs_h264.types use Adaptive, Cycle, Lsb
+    level-Limits, parser-Unit, pps-Pps, scaling-Matrix, slice-SliceHeader, sps-Crop, sps-PicOrderCnt, sps-Sps, vui-Hrd, vui-Vui
+pub from Rattle.kodecs_h264.types use Adaptive, Cycle, Lsb, Pps, Slice, Sps
 from RattleIntegers.Integer use ℤ, pos, ◌+ℤ◌, ◌≤ℤ◌
 from native.Bool use eqb
 from native.List use length
@@ -91,3 +91,10 @@ HeaderWithin sps it =
         → (length table.l0 ≡ it.num_ref_idx_l0_active) × (length table.l1 ≡ it.num_ref_idx_l1_active))
     × ((ops : _) → it.marking ≡ Some (Adaptive ops) → length ops ≤ 4 * sps.max_num_ref_frames + 3)
     × Within 36 51 it.slice_qp
+
+-- What a unit holds is within the limits. Those of a slice's header are of an SPS that is.
+abbrev pub UnitWithin : parser-Unit → Type 0
+UnitWithin it =
+    ((sps : _) → it ≡ Sps sps → SpsWithin sps)
+    × ((pps : _) → it ≡ Pps pps → PpsWithin pps)
+    × ((nal header : _) → it ≡ Slice nal header → (sps : sps-Sps) × SpsWithin sps × HeaderWithin sps header)

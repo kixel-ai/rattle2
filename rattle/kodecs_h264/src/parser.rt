@@ -67,7 +67,9 @@ impl Parser {
     }
 
     /// The SPS stored under `id`.
-    pub fn sps(&self, id: u8) -> Option<Sps> {
+    pub fn sps(&self, id: u8) -> Option<Sps>
+        ensures within { (it : _) → result ≡ Some it → specs.SpsWithin it }
+    {
         match self.sps.get(&id) {
             Some(it) => Some(it.sps.clone()),
             None => None,
@@ -75,7 +77,9 @@ impl Parser {
     }
 
     /// The PPS stored under `id`, if the SPS it names can read it.
-    pub fn pps(&self, id: u8) -> Option<Pps> {
+    pub fn pps(&self, id: u8) -> Option<Pps>
+        ensures within { (it : _) → result ≡ Some it → specs.PpsWithin it }
+    {
         match self.pps.get(&id) {
             Some(it) => it.parsed.clone(),
             None => None,
@@ -88,6 +92,7 @@ impl Parser {
     pub fn next<'a>(&mut self, stream: &'a [u8]) -> (Result<Option<Unit>, Error>, &'a [u8])
         ensures shorter { (it : _) → result.0 ≡ Ok (Some it) → length result.1.now < length stream.now }
         ensures ends { (error : _) → result.0 ≡ Err error → length result.1.now ≤ length stream.now }
+        ensures within { (it : _) → result.0 ≡ Ok (Some it) → specs.UnitWithin it }
     {
         let mut stream = stream;
         'units: loop {
@@ -114,12 +119,16 @@ impl Parser {
     }
 
     /// Parses one NAL unit, without its start code, storing any parameter set it holds.
-    pub fn parse(&mut self, nal: &[u8]) -> Result<Unit, Error> {
+    pub fn parse(&mut self, nal: &[u8]) -> Result<Unit, Error>
+        ensures within { (it : _) → result ≡ Ok it → specs.UnitWithin it }
+    {
         let unit = Nalu::new(nal, self.max_bytes)?;
         self.parse_unit(&unit, nal.len())
     }
 
-    fn parse_unit(&mut self, nal: &Nalu<'_>, raw_bytes: usize) -> Result<Unit, Error> {
+    fn parse_unit(&mut self, nal: &Nalu<'_>, raw_bytes: usize) -> Result<Unit, Error>
+        ensures within { (it : _) → result ≡ Ok it → specs.UnitWithin it }
+    {
         match nal.header.type_ {
             // A parameter set that fails to parse takes out the one of its id, so the units naming it fail instead of using what
             // the stream replaced.
@@ -158,7 +167,9 @@ impl Parser {
         }
     }
 
-    fn parse_slice(&self, nal: &Nalu<'_>, raw_bytes: usize) -> Result<Unit, Error> {
+    fn parse_slice(&self, nal: &Nalu<'_>, raw_bytes: usize) -> Result<Unit, Error>
+        ensures within { (it : _) → result ≡ Ok it → specs.UnitWithin it }
+    {
         let rbsp = unescape(nal.payload, self.max_bytes)?;
         let id = SliceHeader::pps_id(&rbsp)?;
         let Some(StoredPps { parsed: Some(pps), .. }) = self.pps.get(&id) else { return Err(Error::Missing) };
@@ -170,7 +181,9 @@ impl Parser {
     }
 
     /// Parses and stores an SPS, parsing each PPS that names it again.
-    fn parse_sps(&mut self, payload: &[u8]) -> Result<Sps, Error> {
+    fn parse_sps(&mut self, payload: &[u8]) -> Result<Sps, Error>
+        ensures within { (it : _) → result ≡ Ok it → specs.SpsWithin it }
+    {
         let sps = Sps::read(&unescape(payload, self.max_bytes)?)?;
         // Those that it can't read stay, for the next SPS of its id.
         'sets: for (_, stored) in self.pps.iter_mut() {
@@ -187,7 +200,9 @@ impl Parser {
     ///
     /// An RBSP that ends in a zero byte or has syntax after its last element is refused, so the RBSP kept holds only its syntax
     /// and stop bit.
-    fn parse_pps(&mut self, payload: &[u8], raw_bytes: usize) -> Result<Pps, Error> {
+    fn parse_pps(&mut self, payload: &[u8], raw_bytes: usize) -> Result<Pps, Error>
+        ensures within { (it : _) → result ≡ Ok it → specs.PpsWithin it }
+    {
         let rbsp = unescape(payload, self.max_bytes)?;
         let (id, sps_id) = Pps::ids(&rbsp)?;
         let Some(stored) = self.sps.get(&sps_id) else { return Err(Error::Missing) };

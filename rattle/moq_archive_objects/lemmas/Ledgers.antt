@@ -1,0 +1,25 @@
+-- One more run or record at the end.
+from Rattle.moq_archive.types use table-Run
+from Rattle.moq_archive_objects.specs.Ledgers use Numbered, has_record, listed_records, named, runs_cover
+from Rattle.moq_archive_objects.types use ledger-Record
+from RattleGenerated.Prelude use List, [], eqb, leb, ltb, refl, ℕ, ◌&&◌, ◌++◌, ◌<◌, ◌||◌, ◌∷◌, ◌≡◌
+
+pub cover_snoc : (runs : List table-Run) (run : table-Run) (key : ℕ)
+    → runs_cover (runs ++ [ run ]) key ≡ (runs_cover runs key || (leb run.start key && ltb key run.end))
+cover_snoc [] run key = grind_qf
+cover_snoc (first ∷ rest) run key = grind_qf only (cover_snoc rest run key)
+
+pub has_snoc : (key : ℕ) (records : List ledger-Record) (it : ledger-Record)
+    → has_record key (records ++ [ it ]) ≡ (has_record key records || eqb key it.sequence)
+has_snoc key [] it = grind_qf
+has_snoc key (first ∷ rest) it = grind_qf only (has_snoc key rest it)
+
+pub named_snoc : (key : ℕ) (records : List ledger-Record) (it : ledger-Record)
+    → named key (records ++ [ it ]) ≡ (named key records || runs_cover it.runs key)
+named_snoc key [] it = grind_qf
+named_snoc key (first ∷ rest) it = grind_qf only (named_snoc key rest it)
+
+pub numbered_snoc : (records : List ledger-Record) (it : ledger-Record) → Numbered records → it.sequence < 0xffffffffffffffff
+    → Numbered (records ++ [ it ])
+numbered_snoc [] it _ small = (small, tt)
+numbered_snoc (first ∷ rest) it all small = (all.0, numbered_snoc rest it all.1 small)

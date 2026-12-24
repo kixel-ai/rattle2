@@ -1,0 +1,78 @@
+//! The header of an open bitstream unit (5.3.2 and 5.3.3).
+
+use rbsp::bits::BitReader;
+
+use crate::error::Error;
+
+/// Which layer a unit is of (5.3.3).
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq, Hash)]
+pub struct Extension {
+    /// `temporal_id`, up to 7.
+    pub temporal_id: u8,
+    /// `spatial_id`, up to 3.
+    pub spatial_id: u8,
+}
+
+/// The header of a unit (5.3.2).
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq, Hash)]
+pub struct ObuHeader {
+    /// `obu_type`, up to 15. A sequence header has 1.
+    pub kind: u8,
+    /// `obu_extension_header`, when present.
+    pub extension: Option<Extension>,
+    /// `obu_size`, when present: below 2^56, as only its first 8 bytes count.
+    pub size: Option<u64>,
+}
+
+impl ObuHeader {
+    /// Reads the header at the start of `unit`. The size isn't compared with what follows.
+    pub fn parse(unit: &[u8]) -> Result<ObuHeader, Error>
+        ensures within { (it : _) → result ≡ Ok it → specs.ObuWithin it }
+    {
+        let mut r = BitReader::new(unit)?;
+        ObuHeader::read(&mut r)
+    }
+
+    pub(crate) fn read(r: &mut BitReader<'_>) -> Result<ObuHeader, Error>
+        ensures within { (it : _) → result ≡ Ok it → specs.ObuWithin it }
+    {
+        if r.flag()? {
+            return Err(Error::Forbidden);
+        }
+        let kind = r.bits8(4)?;
+        let has_extension = r.flag()?;
+        let has_size = r.flag()?;
+        // `obu_reserved_1bit`, which a decoder ignores.
+        r.skip(1)?;
+        let extension = if has_extension {
+            let temporal_id = r.bits8(3)?;
+            let spatial_id = r.bits8(2)?;
+            // `extension_header_reserved_3bits`.
+            r.skip(3)?;
+            Some(Extension { temporal_id, spatial_id })
+        } else {
+            None
+        };
+        let size = if has_size { Some(leb128(r)?) } else { None };
+        Ok(ObuHeader { kind, extension, size })
+    }
+}
+
+/// `leb128()` (4.10.5): 7 bits a byte, lowest first. The eighth byte is the last, even if it says that more follow.
+fn leb128(r: &mut BitReader<'_>) -> Result<u64, Error>
+    ensures small { (value : _) → result ≡ Ok value → value < 2 ^ 56 }
+{
+    let mut value: u64 = 0;
+    // 2^7 for each byte before.
+    let mut place: u64 = 1;
+    'bytes: for i in 0..8_u32 {
+        let is_last = !r.flag()?;
+        let bits = r.bits(7)?;
+        value += bits as u64 * place;
+        if is_last {
+            break;
+        }
+        place *= 128;
+    }
+    Ok(value)
+}

@@ -25,7 +25,10 @@ cd /proofs
 mapfile -t conversions < <(grep -E "^$crate::(.*::)?impl-(TryFrom|From)-.*::(try_)?from\$" "$work/list.txt" || true)
 others=()
 for library in "${libraries[@]}"; do others+=("${library##*/}" "/ours/$library/src/lib.rt" "${library##*/}.rti"); done
-./mirtext interface "$crate" "/ours/$folder/src/main.rt" "$crate.expansion" "$crate.rti" "${others[@]}" >"$work/interface.txt"
+# What it exports of the crates that it uses.
+used=()
+for name in "${exports[@]}"; do [[ $name == "$crate"::* ]] || used+=("$name"); done
+./mirtext interface "$crate" "/ours/$folder/src/main.rt" "$crate.expansion" "$crate.rti" "${others[@]}" -- "${used[@]}" >"$work/interface.txt"
 mapfile -t destructors < <(sed -n 's/^    drop "\(.*\)"$/\1/p' "$work/interface.txt")
 {
 	if [ ${#shown[@]} -gt 0 ]; then

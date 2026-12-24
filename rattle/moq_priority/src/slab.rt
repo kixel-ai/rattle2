@@ -36,6 +36,7 @@ impl<T> Default for Slab<T> {
 
 // These never drop a `T`, whose drop may panic, so they promise more than `#[total]` would.
 impl<T> Slab<T> {
+	#[inline]
 	pub fn get(&self, key: usize) -> Option<&T>
 		ensures { specs.slab.seen result ≡ specs.slab.at self.now key }
 		total_if { ⊤ }
@@ -47,6 +48,7 @@ impl<T> Slab<T> {
 		}
 	}
 
+	#[inline]
 	pub fn get_mut(&mut self, key: usize) -> Option<&mut T>
 		ensures {
             elim result [

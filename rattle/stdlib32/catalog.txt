@@ -113,9 +113,7 @@ moq_model: 1925 functions, 1213 of the library, 1 only for 64 bits
 moq_msf: 1139 functions, 1039 of the library, 0 only for 64 bits
 moq_mux_core: 1031 functions, 811 of the library, 0 only for 64 bits
 moq_mux_fmp4: 1111 functions, 858 of the library, 0 only for 64 bits
-moq_priority: 944 functions, 869 of the library, 2 only for 64 bits
-  core::sync::atomic::plain::impl-Atomic-u64-2::fetch_add
-  core::sync::atomic::plain::impl-Atomic-u64::load
+moq_priority: 789 functions, 707 of the library, 0 only for 64 bits
 moq_reconnect: 764 functions, 587 of the library, 0 only for 64 bits
 moq_relay: 1385 functions, 1110 of the library, 0 only for 64 bits
 moq_route: 2311 functions, 1493 of the library, 0 only for 64 bits
@@ -134,7 +132,7 @@ snek_ledger: 488 functions, 400 of the library, 0 only for 64 bits
 spike: 312 functions, 307 of the library, 1 only for 64 bits
   spike::impl-TryFrom-a-u8-for-Summable-a::try_from
 varint: 17 functions, 4 of the library, 0 only for 64 bits
-wait: 597 functions, 480 of the library, 0 only for 64 bits
+wait: 598 functions, 480 of the library, 0 only for 64 bits
 wire_simd: 418 functions, 400 of the library, 0 only for 64 bits
 worker: 643 functions, 545 of the library, 0 only for 64 bits
 

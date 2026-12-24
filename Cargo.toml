@@ -11,6 +11,7 @@ members = [
   "mux",
   "native",
   "parity",
+  "priority",
   "python",
   "rattle-ir",
   "record",

@@ -2320,36 +2320,44 @@ The driver measures the bandwidth, and sends the padding that a peer asks for to
 
 ## Priority queue
 
-[`moq_priority`](rattle/moq_priority/src/priority.rt) is moq-net's [`priority.rs`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-net/src/priority.rs), which ranks a session's group streams: the first 255 in a sorted list, and the others in a set. It started as [a port in Rattle's dialect of Rust](rattle/GUIDE.md#port-in-the-dialect-of-rust-first), and keeps the public API and 257 of the 360 lines of code. It has small stand-ins for `kio` and `slab`.
+[`moq_priority`](rattle/moq_priority/src/priority.rt) is moq-net's [`priority.rs`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-net/src/priority.rs), which ranks a session's group streams: the first 255 in a sorted list, and the others in a set. It started as [a port in Rattle's dialect of Rust](rattle/GUIDE.md#port-in-the-dialect-of-rust-first).
+
+**It runs no code of an executor.** Whoever waits is a number, and a change gives a [`WokenTicket`](rattle/wait/src/ticket.rt) for each that has to wake. The queue has one owner and no lock. [`rattle-priority`](priority/src/lib.rs) is safe Rust around it, with moq's API: handles that end when dropped, one `Waker` for each entry, and the lock, which is open whenever a waker runs or goes.
 
 | Claim | How we know |
 |---|---|
-| No function without a `panics_only_if` panics, whatever the calls and the threads. All that the queue and the slab do is in these, so each `expect`, `assert!`, index and `remove` that moq's file has too can't fail | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
-| The other functions only panic if a [`Waker`](rattle/moq_priority/specs/Kio.antt) does, when it is woken, cloned, compared or dropped. That runs its executor's code, so Rattle lets it always panic, and then checks nothing else that may panic there | **Read, not proven.** They are the few lines of `insert`, `wake`, `watch`, `poll_next`, `steer` and of what drops, which call the proven ones. The scripts in `cases.rt` that test it may panic too |
-| The list and the set are in order, nothing in the set ranks above the list, and each entry says where its item is, whenever the lock is open | **Proven**, as [one invariant](rattle/moq_priority/specs/Queue.antt) |
-| A handle has its entry until it is dropped, whatever other threads do | **Proven**, by [claims](rattle/moq_priority/src/claims.rt) that exist only in the proof |
-| Which rank a handle reports, whom a change wakes, and that the set is empty unless the list is full | **Tested** only. No contract speaks of it, or of whether a call ends |
-| It ranks and wakes as moq's own file | **Tested** by [`just parity moq_priority`](parity/priority/src/lib.rs) on 2,000 random scripts of 293,095 steps. Of two mistakes that we planted in the order, it saw both |
+| Every function of the queue ends and none panics, whatever the calls. So each `expect`, `assert!`, index and `remove` that moq's file has too can't fail | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
+| `insert`, `remove` and each half of `steer` give one ticket for each entry with a waiter whose rank changed, and no other. Whoever waits on one that kept its rank still does | **Proven** ([`Woke`](rattle/moq_priority/specs/Wakes.antt)). A proof fails if the queue loses a ticket, gives one twice, wakes someone whose rank stayed, or leaves the waiter there beside its ticket: we planted each |
+| No ticket is lost in the queue, or by who calls it from Rattle | **Proven.** They are linear, so losing one doesn't compile. A Rust caller gets numbers from `pop_woken`, which it can ignore |
+| The rank that a handle or `watch` gives is where its entry is | **Proven** ([`Ranks`, `Parked`](rattle/moq_priority/specs/Wakes.antt)) |
+| The list and the set are in order, nothing in the set ranks above the list, and each entry says where its item is | **Proven**, as [one invariant](rattle/moq_priority/specs/Queue.antt) |
+| [A handle in Rattle](rattle/moq_priority/src/queue.rt) has its entry until its `end` | **Proven**, by [claims](rattle/moq_priority/src/claims.rt) that exist only in the proof. For the handles of `rattle-priority`, which threads share, it is only **tested** |
+| The set is empty unless the list is full | **Tested** only |
+| `rattle-priority` wakes the right task once, with the lock open, and a change allocates nothing once its buffers have grown | **Tested** by [its tests](priority/tests), on x86-64 also with AddressSanitizer, and on wasm32 and armv7. They saw all three mistakes that we planted in it |
+| It ranks and wakes as moq's own file | **Tested** by [`just parity moq_priority`](parity/priority/src/lib.rs), wrapper included, on 2,000 random scripts of 293,095 steps |
 | The Rust does the same as Rattle's interpreter | **Tested** on [recorded scripts](rattle/moq_priority/mir/cases.txt) in debug, release, AddressSanitizer, wasm32 and armv7 |
 
-**It takes 8 to 22% fewer instructions than moq's file.** `just rs-bench moq_priority` opens some streams, and then 1,000 more, each of which closes the oldest:
+**A change takes 13 to 43% fewer instructions than in moq's file, and one that wakes many takes 3 to 10% more,** wrapper included. `just rs-bench moq_priority` opens some streams, and then 1,000 more, each of which closes the oldest. In `churn` they wait once, and in `parked` each that is woken waits again:
 
 | Instructions | 16 streams | 200 | 1,000 |
 |---|---|---|---|
-| moq's file, as LLVM compiles it | 2,397,278 | 15,771,756 | 18,403,380 |
-| moq's file with `#[inline(always)]` on `update_location`, as the port has it. This is what the command compares with | 2,127,026 | 11,765,547 | 14,768,223 |
-| The port as it first was | 2,631,460 | 18,725,460 | 20,381,514 |
-| The port | 1,948,989 | 9,222,113 | 12,262,819 |
+| `churn`, moq's file | 2,187,587 | 12,988,214 | 15,862,836 |
+| ours | 1,912,301 | 7,357,105 | 10,924,942 |
+| the port before, with moq's wakers in it | 1,948,989 | 9,222,113 | 12,262,819 |
+| `parked`, moq's file | 3,236,613 | 26,906,923 | 44,530,976 |
+| ours | 3,519,223 | 29,663,222 | 45,768,959 |
 
-Nearly all of it goes to one loop, `update_indices_from`, which moves each item behind the one that came or went. Three things made it slow:
+- moq's file has `#[inline(always)]` on `update_location` here, as the port has. Without it, it takes more.
+- The loop that renumbers what is behind a change got cheaper, since it moves no waker. Each wake costs about 40 instructions more, since its `Waker` has to be found by its number.
+- This is Cargo's default release profile. With one codegen unit, moq's file gains more: `churn` then takes 8 to 37% fewer than it, and `parked` 15 to 20% more.
 
-- `iter().enumerate().skip(start)` steps through what it skips.
-- `pending.extend(waker)` reserves room even if the `Option` is `None`, which cost 20 instructions for each item.
-- `mir2rs` made two bytes, such as an `Option<u8>`, an array, which Rust passes as one packed number. Now it is a struct, passed as two. That is the only change to other crates' Rust. The port would take 9 to 22% more without it, `moq_wire` takes up to 0.7% less, and `moq_track` stays the same.
+**What differs from moq's file:**
 
-Our stand-ins cost nothing: moq's file took within 1.5% of the same with them ([measured](https://github.com/kixel-ai/rattle2/tree/ef22a4e6/parity/priority) before the proof).
+- A drop and `watch` drop the old waker once the lock is open, since that may run code too.
+- A search of our own stands in for `binary_search`, whose contract in the dialect says too little.
+- `Priority` has no `Ord`, `PartialEq` or `Debug` in Rust, as `mir2rs` writes no such `impl` for a type with private fields.
 
-It differs from moq's file in two things: a handle's drop and `watch` drop the old waker once the lock is open, since that may run code too, and a search of our own stands in for `binary_search`, whose contract in the dialect says too little.
+As in moq, `steer` takes a stream out and puts it back, so it also wakes streams in between whose rank ends the same.
 
 ## Cancellation
 

@@ -17,7 +17,7 @@ hls-race | race | hls | threads | tsan | data race
 fanout-saturating | saturating | fanout | interpreter | debug | left == right
 fanout-leak | leak | fanout | interpreter | asan | LeakSanitizer
 fanout-race | race | fanout | threads | tsan | data race
-priority-order | order | moq_priority | interpreter | debug | unchecked_sub cannot overflow
+priority-order | order | moq_priority | interpreter | debug | SIGABRT
 priority-leak | leak | moq_priority | interpreter | asan | LeakSanitizer
 lock_free-order | order | lock_free | interpreter | debug | left == right
 lock_free-leak | leak | lock_free | ring | asan | LeakSanitizer

@@ -1,0 +1,118 @@
+//! Tracks whose source says of each group that a reader asks for whether it comes, as `session_feed` makes a subscription do.
+//!
+//! Such a group is late until then, and not gone, also if the track is past it since long. A reader's own patience still
+//! limits how long it waits.
+
+use crate::engine::Engine;
+use rangemap::one_sided::at_or_after;
+use track_demand::demand::{Order, Range, Start};
+use track_ledger::table::Id;
+use track_parts::owed::Moment;
+use track_parts::timeline::{Hole, Spot};
+
+impl Engine {
+    /// The source of this track answers from now on, and for evicted groups too.
+    #[total]
+    pub fn set_answers(&mut self, track: Id) {
+        if let Some(it) = self.tracks.get_mut(track) {
+            it.answers = true;
+            it.fills = true;
+        }
+        self.regrace(track);
+    }
+
+    /// The first groups from this one on that the source has to say something about: from the first to before the second.
+    #[total]
+    pub fn missing(&self, track: Id, from: u64) -> Option<(u64, u64)> {
+        let hole = self.tracks.get(track)?.line.late_from(from)?;
+        Some((hole.first.max(from), hole.last.saturating_add(1)))
+    }
+
+    /// Nothing before `end` comes to a track that had no group yet.
+    #[total]
+    pub fn start_after(&mut self, track: Id, end: u64) {
+        if let Some(it) = self.tracks.get_mut(track) {
+            it.line.start_after(end, &mut self.woken);
+        }
+    }
+
+    /// The source has the missing groups from `from` to before `end` only for a reader that waits for more than `age`, or that
+    /// doesn't want all that comes after them. The others go on without.
+    #[total]
+    pub fn give_up_for(&mut self, track: Id, from: u64, end: u64, age: u64) {
+        if from >= end {
+            return;
+        }
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        let mut holes = Vec::new();
+        let mut key = from;
+        'holes: while key < end {
+            let Some(hole) = it.line.late_from(key) else { break };
+            if hole.first >= end {
+                break;
+            }
+            let last = hole.last.min(end - 1);
+            holes.push(Hole { first: hole.first.max(key), last, stale: Some(hole.stale.unwrap_or(0).max(age)) });
+            key = last.saturating_add(1).max(key + 1);
+        }
+        if holes.is_empty() {
+            return;
+        }
+        it.line.close_gaps(from, end - 1, &mut self.woken);
+        it.line.reopen(&holes, self.now);
+        self.bill_gaps(track);
+    }
+
+    /// Whatever isn't here of a range that a reader asks for may still come. Whether there is any such group.
+    #[total]
+    pub(crate) fn reopen(&mut self, id: Id, range: Range) -> bool {
+        let (first, patience) = match range.start {
+            Start::Oldest => (0, u64::MAX),
+            Start::Time(time) => (self.group_in(id, 0, time, Order::Descending).unwrap_or(0), u64::MAX),
+            // From the newest that is here on, for one after it may be missing.
+            Start::Live { min: Some(0), max } => {
+                (self.group_in(id, 0, u64::MAX, Order::Descending).unwrap_or(u64::MAX), max.unwrap_or(u64::MAX))
+            }
+            // Only the source says where that is.
+            Start::Live { min: _, max } => (0, max.unwrap_or(u64::MAX)),
+        };
+        // As `session_tracks::wire::ticks` has it, for the tick in which the next one came may just have begun.
+        let budget = Moment::at(patience.saturating_add(1));
+        let end = range.end.map_or(u64::MAX, |last| last.saturating_add(1));
+        let mut holes = Vec::new();
+        let mut key = first;
+        let Some(it) = self.tracks.get(id) else { return false };
+        'keys: while key < end {
+            let next = match it.line.find(key) {
+                Spot::Here(group) => match self.groups.get(group) {
+                    Some(cached) => cached.group.closes().unwrap_or(0),
+                    None => 0,
+                },
+                Spot::Late { last, .. } => last.saturating_add(1),
+                Spot::Next => break,
+                // A reader asks for that one by itself.
+                Spot::Gone(_) if it.lost.contains_key(&key) => key + 1,
+                Spot::Gone(next) => {
+                    let next = match at_or_after(&it.lost, &key) {
+                        Some((lost, _)) => next.min(*lost),
+                        None => next,
+                    };
+                    let next = next.min(end).max(key + 1);
+                    if self.patience_for_none(id, key, end, budget).is_some() {
+                        holes.push(Hole { first: key, last: next - 1, stale: None });
+                    }
+                    next
+                }
+            };
+            key = next.max(key + 1);
+        }
+        if holes.is_empty() {
+            return false;
+        }
+        if let Some(it) = self.tracks.get_mut(id) {
+            it.line.reopen(&holes, self.now);
+        }
+        self.bill_gaps(id);
+        true
+    }
+}

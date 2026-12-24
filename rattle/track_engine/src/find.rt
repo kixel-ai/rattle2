@@ -108,7 +108,7 @@ impl Engine {
         let Some(it) = self.tracks.get(track) else { return key };
         let next = match it.line.find(key) {
             Spot::Gone(next) => next,
-            Spot::Late { opened, last } if opened.saturating_add(it.grace) <= self.now => last.saturating_add(1),
+            Spot::Late { opened, last, .. } if opened.saturating_add(it.grace) <= self.now => last.saturating_add(1),
             _ => return key,
         };
         match self.group_in(track, key, u64::MAX, Order::Ascending) {

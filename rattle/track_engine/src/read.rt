@@ -420,7 +420,11 @@ impl Engine {
                 return Look::Here(group);
             }
             Spot::Next => return if track.line.is_open() { Look::Tail } else { Look::Finished },
-            Spot::Late { opened, last } => {
+            // The source gave them up for whoever isn't more patient.
+            Spot::Late { last, stale: Some(age), .. } if end == u64::MAX && budget.wall <= age => {
+                return Look::Past { next: last.saturating_add(1), is_late: false };
+            }
+            Spot::Late { opened, last, .. } => {
                 let given_up = opened.saturating_add(track.grace);
                 if given_up > self.now {
                     return match self.patience_for_none(id, key, end, budget) {

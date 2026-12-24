@@ -4,7 +4,8 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.track_parts.crate.given use
     group-impl-Group-close-given, group-impl-Group-drop_head-given, group-impl-Group-keep-given, group-impl-Group-shed-given, group-move_all-given, owed-due-given,
     owed-settle_all-given, tail-cancel-given, timeline-impl-Timeline-close_gaps-given,
-    timeline-impl-Timeline-expire-given, timeline-impl-Timeline-finish-given, timeline-impl-Timeline-fold_old-given, timeline-impl-Timeline-seek-given,
+    timeline-impl-Timeline-expire-given, timeline-impl-Timeline-finish-given, timeline-impl-Timeline-fold_old-given, timeline-impl-Timeline-reopen-given,
+    timeline-impl-Timeline-seek-given,
     timeline-impl-Timeline-wake_late-given
 from Rattle.track_parts.crate.proofs.Owing use OutTo
 from Rattle.track_parts.specs use AllAfter, Framed, GapsBelow, KeysBelow, KeysFrom, KeysOutside, Past, SameWait, Weighed, size, wakers, whole
@@ -124,6 +125,21 @@ timeline-impl-Timeline-fold_old = record {
     kept_apart : KeysOutside now.kept now.self.old.groups;
   };
   gaps-measure = λ now. length now.self.gaps;
+}
+
+-- The same with the new ones among them.
+abbrev pub timeline-impl-Timeline-reopen {𝓁} : timeline-impl-Timeline-reopen-given {𝓁, _}
+timeline-impl-Timeline-reopen = record {
+  gaps = λ now. record {
+    groups : now.self.old.groups ≡ now.args.self.old.groups;
+    tail : now.self.old.tail ≡ now.args.self.old.tail;
+    first : now.self.old.first ≡ now.args.self.old.first;
+    behind : GapsBelow now.self.old.tail.next now.self.old.gaps;
+    apart : KeysOutside now.self.old.gaps now.self.old.groups;
+    kept_behind : GapsBelow now.self.old.tail.next now.kept;
+    kept_apart : KeysOutside now.kept now.self.old.groups;
+  };
+  gaps-measure = λ now. (length now.holes - now.at) + length now.self.gaps;
 }
 
 -- The gaps up to here are quiet, now and until then.

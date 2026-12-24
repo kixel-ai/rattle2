@@ -1,9 +1,12 @@
 -- A track's groups and gaps. No goal is cited here.
 
+from Rattle.core.specs.Lemmas.Traits.Cmp use nat_total
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, nat_cmp
 from Rattle.core.specs.Derive.Paths use nat-less
 from Rattle.core.specs.Sequences.Slice use GetsOr, LendsAt
-from Rattle.std.specs.Collections.BTree use altered
+from Rattle.rangemap.specs.Lemmas.OneSided use found_above
+from Rattle.rangemap.specs.OneSided use IsAtOrAfter
+from Rattle.std.specs.Collections.BTree use Ascends, altered, lookup
 from Rattle.track_parts.specs use AllAfter, AllIn, GapsBelow, Keys, KeysAbove, KeysBelow, KeysFrom, KeysOutside, NotFor, NotInGaps, Outside, Past, Quiet, SameEnds, StartsBy
 from Rattle.track_ledger.types use table-Id
 from Rattle.track_parts.types use owed-Moment, owed-Owed, tail-Gap
@@ -199,6 +202,34 @@ apart_there gaps key id (first ∷ rest) all = go (nat_cmp key first.0) refl all
     go Less is all _ = (rw is at all).0
     go Equal is all _ = subst (λ it. Outside it gaps) (sym (same_key key first.0 is)) (rw is at all).0
     go Greater is all more = more (rw is at all).1
+
+-- ---- A gap where none was found
+
+-- No key that a lookup finds is in it.
+clear : (gap : tail-Gap) (keys : Keys) → Ascends nat_cmp keys
+    → ((key : ℕ) (id : table-Id) → lookup (nat_cmp key) keys ≡ Some id → (key < gap.first) ⊎ (gap.last < key))
+    → KeysOutside [ gap ] keys
+clear _ [] _ _ = tt
+clear gap (first ∷ rest) ascends out =
+    let itself : nat_cmp first.0 first.0 ≡ Equal = grind only in
+    ((out first.0 first.1 (grind_qf only itself), tt), clear gap rest ascends.1 λ key id found.
+      let greater : nat_cmp key first.0 ≡ Greater = grind only (found_above nat_total first.0 rest key id ascends.0 found) in
+      out key id (grind_qf only (greater, found)))
+
+-- All are before it.
+pub all_under : (keys : Keys) (gap : tail-Gap) → IsAtOrAfter nat_cmp gap.first keys None → Ascends nat_cmp keys → KeysOutside [ gap ] keys
+all_under keys gap none ascends = clear gap keys ascends λ key id found. inl (grind only (none key id found))
+
+-- The first that isn't before it is after it.
+pub none_from : (keys : Keys) (gap : tail-Gap) (it : ℕ × table-Id) → IsAtOrAfter nat_cmp gap.first keys (Some it) → gap.last < it.0
+    → Ascends nat_cmp keys → KeysOutside [ gap ] keys
+none_from keys gap it some past ascends = clear gap keys ascends λ key id found. by key id found (nat_cmp it.0 key) refl
+  where
+    by : (key : ℕ) (id : table-Id) → lookup (nat_cmp key) keys ≡ Some id → (way : Ordering) → nat_cmp it.0 key ≡ way
+        → (key < gap.first) ⊎ (gap.last < key)
+    by key id found Greater is = inl (grind only (some.2 key id found is))
+    by key id found Less is = inr (let more : it.0 < key = grind only is in omega (more, past))
+    by key id found Equal is = inr (let same : it.0 ≡ key = grind only is in omega (same, past))
 
 -- ---- Who doesn't wait
 

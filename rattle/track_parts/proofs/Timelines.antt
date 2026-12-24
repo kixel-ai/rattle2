@@ -21,23 +21,31 @@ from Rattle.track_parts.crate.needs use
     timeline-impl-Timeline-land-prove-2-goal,
     timeline-impl-Timeline-land-prove-goal,
     timeline-impl-Timeline-land-returns-goal,
+    timeline-has_any-returns-goal,
     timeline-impl-Timeline-lower-invariant_of-self-goal,
     timeline-impl-Timeline-park_late-invariant_of-self-2-goal,
     timeline-impl-Timeline-land-returns-then-key-next-goal,
     timeline-impl-Timeline-pop_gap-invariant_of-self-goal,
     timeline-impl-Timeline-remove-invariant_of-self-goal,
+    timeline-impl-Timeline-reopen-gaps-init-goal,
+    timeline-impl-Timeline-reopen-gaps-preserved-2-goal,
+    timeline-impl-Timeline-reopen-gaps-preserved-3-goal,
+    timeline-impl-Timeline-reopen-invariant_of-self-goal,
     timeline-impl-Timeline-skip-invariant_of-self-goal,
+    timeline-impl-Timeline-start_after-invariant_of-self-goal,
     timeline-impl-Timeline-wake_late-gaps-preserved-goal,
     timeline-impl-Timeline-wake_late-invariant_of-self-then-first-to-goal
 from Rattle.core.specs.Sequences.Slice use GetsOr, LendsAt
 from Rattle.track_parts.crate.proofs.Spans use
-    Behind, above_less, apart_above, apart_first, apart_there, apart_under, from_more, from_put, from_removed, gaps_lent, none_below, still_ends, apart_none, apart_put, apart_removed, behind_more, below_more, below_put, below_removed, not_for, not_in_gaps,
+    Behind, above_less, all_under, apart_above, apart_first, apart_there, apart_under, from_more, from_put, from_removed, gaps_lent, none_below, none_from, still_ends, apart_none, apart_put, apart_removed, behind_more, below_more, below_put, below_removed, not_for, not_in_gaps,
     outside_above, outside_push, part_of_gap, past_push, put_in, quiet_all, quiet_set, same_ends, taken_out, QuietTo
 from Rattle.track_parts.specs use AllAfter, AllIn, Fine, GapsBelow, Keys, KeysAbove, KeysBelow, KeysFrom, KeysOutside, NotFor, NotInGaps, Outside, Past, SameEnds, StartsBy
 from Rattle.core.specs.Traits.Cmp use nat_cmp
+from Rattle.rangemap.specs.OneSided use IsAtOrAfter
 from Rattle.std.specs.Collections.BTree use altered
 from Rattle.track_ledger.types use table-Id
 from Rattle.track_parts.types use owed-Moment, tail-Gap, tail-Tail, timeline-Timeline
+from RattleOwnership.References use RefValue
 from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
     inl, inr, leb, length, ltb, max, min, not, refl, take, true, ℕ, ⊤, ◌&&◌, ◌*◌, ◌++◌,
@@ -376,16 +384,13 @@ timeline-impl-Timeline-land-invariant_of-self-2 known =
     let all = known.prove-2 in
     elim known.after-match-ahead.branch [
       | inl some ↦
-        rw (some.self-groups-is, some.self-tail-is, some.self-gaps-is, some.self-first-is) (elim some.if-first-key.branch [
+        rw some.self-is (elim some.if-first-key.branch [
           | inl way ↦
             let it = way.ranges-returned-self.self-invariant in
-            rw (way.self-groups-is, way.self-tail-is, way.self-gaps-is, way.self-first-is)
-              (record { landed = it.landed; behind = it.behind; apart = it.apart; above = it.above; })
-          | inr way ↦ rw (way.self-groups-is, way.self-tail-is, way.self-gaps-is, way.self-first-is)
-              (record { landed = all.0; behind = all.1; apart = all.2; above = all.3; })
+            rw way.self-is (record { landed = it.landed; behind = it.behind; apart = it.apart; above = it.above; })
+          | inr way ↦ rw way.self-is (record { landed = all.0; behind = all.1; apart = all.2; above = all.3; })
           ])
-      | inr none ↦ rw (none.self-groups-is, none.self-tail-is, none.self-gaps-is, none.self-first-is)
-          (record { landed = all.0; behind = all.1; apart = all.2; above = all.3; })
+      | inr none ↦ rw none.self-is (record { landed = all.0; behind = all.1; apart = all.2; above = all.3; })
       ]
 
 pub timeline-impl-Timeline-land-returns {𝓁} : timeline-impl-Timeline-land-returns-goal {𝓁}
@@ -396,18 +401,18 @@ timeline-impl-Timeline-land-returns known _ =
       (fresh, not_in_gaps (key + 1) key known.if-key-start.self-gaps known.prove.0 known.prove.2) in
     rw known.end-self (elim known.after-match-ahead.branch [
       | inl some ↦
-        rw (some.self-tail-is, some.self-gaps-is) (elim some.if-first-key.branch [
+        rw some.self-is (elim some.if-first-key.branch [
           | inl way ↦
             let now = way.borrow-close_gaps-then-first-key-2.new in
             let it = way.ranges-returned-self.self-invariant in
             let same = way.close_gaps-then-first-key.ensures.same in
             let here = subst (KeysOutside now.gaps) (same.0 ∙ known.insert-2.ensures.value.1.1) it.apart in
-            rw (way.self-tail-is, way.self-gaps-is)
+            rw way.self-is
               (subst (λ (it : tail-Tail). NotFor key it.waiters) (sym same.1) fresh,
                 not_in_gaps now.tail.next key now.gaps it.behind (apart_there now.gaps key known.args.id known.args.self.old.groups here))
-          | inr way ↦ rw (way.self-tail-is, way.self-gaps-is) plain
+          | inr way ↦ rw way.self-is plain
           ])
-      | inr none ↦ rw (none.self-tail-is, none.self-gaps-is) plain
+      | inr none ↦ rw none.self-is plain
       ])
 
 pub timeline-impl-Timeline-cancel_late-invariant_of-self {𝓁} : timeline-impl-Timeline-cancel_late-invariant_of-self-goal {𝓁}
@@ -517,6 +522,131 @@ timeline-impl-Timeline-skip-invariant_of-self known =
         })
       | inr way ↦ rw way.self-tail-is (record { landed = held.landed; behind = held.behind; apart = held.apart; above = held.above; })
       ]
+
+-- ---- `start_after` and `reopen`
+
+pub timeline-impl-Timeline-start_after-invariant_of-self {𝓁} : timeline-impl-Timeline-start_after-invariant_of-self-goal {𝓁}
+timeline-impl-Timeline-start_after-invariant_of-self known =
+    let old = known.args.self.old in
+    let held = known.ranges.self-invariant in
+    elim known.after-if-newest-eq0.branch [
+      | inl way ↦
+        let next : ℕ = way.borrow-land-then-next-end.new.next in
+        let more : old.tail.next ≤ next = omega way.land.ensures.next in
+        rw (way.self-tail-is, way.self-first-is) (record {
+          landed = below_more old.tail.next next old.groups more held.landed;
+          behind = behind_more old.tail.next next old.gaps more held.behind;
+          apart = held.apart;
+          above = tt;
+        })
+      | inr way ↦ rw (way.self-tail-is, way.self-first-is)
+          (record { landed = held.landed; behind = held.behind; apart = held.apart; above = held.above; })
+      ]
+
+pub timeline-has_any-returns {𝓁} : timeline-has_any-returns-goal {𝓁}
+timeline-has_any-returns known none gap first last =
+    let keys = known.args.groups.now in
+    let found = known.at_or_after.ensures.found in
+    let ascends = known.is_empty.ensures.valid.ascends in
+    elim known.match-at_or_after.branch [
+      | inl way ↦
+        let it = way.in-Some.field-0 in
+        let at : IsAtOrAfter nat_cmp known.args.first keys (Some (it.0.now, it.1.now)) =
+          subst (λ (it : Option (RefValue ℕ × RefValue table-Id)). IsAtOrAfter nat_cmp known.args.first keys
+              (elim it [ Some it ↦ Some (it.0.now, it.1.now) | None ↦ None ])) way.in-Some.is found in
+        let past : known.args.last < it.0.now = grind only (way.value-is, none) in
+        none_from keys gap (it.0.now, it.1.now) (subst (λ first. IsAtOrAfter nat_cmp first keys (Some (it.0.now, it.1.now))) (sym first) at)
+          (omega (past, last)) ascends
+      | inr way ↦
+        let at : IsAtOrAfter nat_cmp known.args.first keys None =
+          subst (λ (it : Option (RefValue ℕ × RefValue table-Id)). IsAtOrAfter nat_cmp known.args.first keys
+              (elim it [ Some it ↦ Some (it.0.now, it.1.now) | None ↦ None ])) way.in-None.is found in
+        all_under keys gap (subst (λ first. IsAtOrAfter nat_cmp first keys None) (sym first) at) ascends
+      ]
+
+pub timeline-impl-Timeline-reopen-gaps-init {𝓁} : timeline-impl-Timeline-reopen-gaps-init-goal {𝓁}
+timeline-impl-Timeline-reopen-gaps-init known =
+    let held = known.ranges.self-invariant in
+    let old = known.args.self.old in
+    record {
+      groups = refl;
+      tail = refl;
+      first = refl;
+      behind = held.behind;
+      apart = held.apart;
+      kept_behind = subst (GapsBelow old.tail.next) (sym known.new-kept.ensures.value) tt;
+      kept_apart = subst (λ it. KeysOutside it old.groups) (sym known.new-kept.ensures.value) (apart_none old.groups);
+    }
+
+pub timeline-impl-Timeline-reopen-gaps-preserved-2 {𝓁} : timeline-impl-Timeline-reopen-gaps-preserved-2-goal {𝓁}
+timeline-impl-Timeline-reopen-gaps-preserved-2 known =
+    let held = known.gaps.invariant in
+    let next : ℕ = known.args.self.old.tail.next in
+    let keys = known.args.self.old.groups in
+    let hole = known.element-holes.value in
+    let kept : GapsBelow next known.after-match-new.kept × KeysOutside known.after-match-new.kept keys =
+      elim known.after-match-new.branch [
+        | inl some ↦
+          let it = some.in-Some-new.field-0 in
+          let is = subst (λ made. elim made [ Some it ↦ (it.first ≡ hole.first) × (it.last ≡ hole.last) × (it.waiters ≡ []) | None ↦ hole.last < hole.first ])
+            some.in-Some-new.is known.new.ensures.value in
+          let one : Behind next it = (some.ranges-gap.gap-invariant.ordered,
+            omega (is.1, known.if-last-next.is, known.next-next.ensures.value), subst (AllIn it.first it.last) (sym is.2) tt) in
+          put_in next known.gaps.kept known.after-match-new.kept it keys (some.kept-is ∙ some.push_back.ensures.value)
+            held.kept_behind held.kept_apart one (known.has_any.ensures.value known.if-has_any.is it is.0 is.1)
+        | inr none ↦ rw none.kept-is (held.kept_behind, held.kept_apart)
+        ] in
+    record {
+      groups = refl;
+      tail = refl;
+      first = refl;
+      behind = held.behind;
+      apart = held.apart;
+      kept_behind = kept.0;
+      kept_apart = kept.1;
+    }
+
+pub timeline-impl-Timeline-reopen-gaps-preserved-3 {𝓁} : timeline-impl-Timeline-reopen-gaps-preserved-3-goal {𝓁}
+timeline-impl-Timeline-reopen-gaps-preserved-3 known =
+    let held = known.gaps.invariant in
+    let next : ℕ = known.args.self.old.tail.next in
+    let keys = known.args.self.old.groups in
+    let one = known.in-Some-pop_front.field-0 in
+    let out = taken_out next known.gaps.self-gaps known.borrow-pop_front.new one keys held.behind held.apart
+      (sym known.pop_front-gap.ensures.first ∙ known.in-Some-pop_front.is) known.pop_front-gap.ensures.rest in
+    let more = put_in next known.gaps.kept known.borrow-push_back-then-len-gt0.new one keys
+      known.push_back-then-len-gt0.ensures.value held.kept_behind held.kept_apart out.0 out.2 in
+    record {
+      groups = refl;
+      tail = refl;
+      first = refl;
+      behind = out.1;
+      apart = out.3;
+      kept_behind = more.0;
+      kept_apart = more.1;
+    }
+
+pub timeline-impl-Timeline-reopen-invariant_of-self {𝓁} : timeline-impl-Timeline-reopen-invariant_of-self-goal {𝓁}
+timeline-impl-Timeline-reopen-invariant_of-self known =
+    let start = known.ranges.self-invariant in
+    let held = known.gaps.invariant in
+    let old = known.args.self.old in
+    let next : ℕ = old.tail.next in
+    let keys = old.groups in
+    record {
+      landed = start.landed;
+      behind = subst (GapsBelow next) (sym known.replace.ensures.unnamed-2) held.kept_behind;
+      apart = subst (λ it. KeysOutside it keys) (sym known.replace.ensures.unnamed-2) held.kept_apart;
+      above = elim known.after-match-first.branch [
+        | inl way ↦
+          let before : ℕ = way.in-Some-first.field-0 in
+          let above : (0 < next → before < next) × KeysAbove before keys =
+            subst (λ it. KeysFrom next it keys) way.in-Some-first.is start.above in
+          let less : way.min.result ≤ before = omega way.min.ensures.value in
+          rw way.self-first-is ((λ some. omega (less, above.0 some)), above_less before way.min.result keys less above.1)
+        | inr way ↦ rw way.self-first-is start.above
+        ];
+    }
 
 -- ---- `expire`
 

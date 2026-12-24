@@ -139,6 +139,8 @@ pub struct Gap {
     last: u64,
     /// When a later group landed.
     opened: u64,
+    /// Its groups were given up for readers that wait for so long at most.
+    stale: Option<u64>,
     waiters: Vec<Owed<u64>>,
     /// How often those who wait for its groups were woken. A gap that is what is left of another goes on from there.
     epoch: u64,
@@ -148,10 +150,10 @@ pub struct Gap {
 
 impl Gap {
     #[total]
-    pub fn new(first: u64, last: u64, opened: u64, epoch: u64) -> Option<Gap>
+    pub fn new(first: u64, last: u64, opened: u64, stale: Option<u64>, epoch: u64) -> Option<Gap>
         ensures { elim result [ Some it ↦ (it.first ≡ first) × (it.last ≡ last) × (it.waiters ≡ []) | None ↦ last < first ] }
     {
-        if last < first { None } else { Some(Gap { first, last, opened, waiters: Vec::new(), epoch }) }
+        if last < first { None } else { Some(Gap { first, last, opened, stale, waiters: Vec::new(), epoch }) }
     }
 
     #[total]
@@ -171,6 +173,11 @@ impl Gap {
     #[total]
     pub fn opened(&self) -> u64 {
         self.opened
+    }
+
+    #[total]
+    pub fn stale(&self) -> Option<u64> {
+        self.stale
     }
 
     #[total]
@@ -248,7 +255,7 @@ impl Gap {
         ensures woken { woken.new ≡ woken.old ++ specs.wakers self.waiters }
     {
         settle_all(&mut self.waiters, woken);
-        let Gap { first, last, opened: _, waiters, epoch: _ } = self;
+        let Gap { first, last, opened: _, stale: _, waiters, epoch: _ } = self;
         waiters.destroy_empty();
         (first, last)
     }

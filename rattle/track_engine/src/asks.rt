@@ -45,10 +45,15 @@ impl Engine {
         if let Some(before) = before {
             it.demand.remove(before);
         }
-        if it.demand.has_moved() && !had_moved {
+        let mut has_news = it.demand.has_moved() && !had_moved;
+        let answers = it.answers;
+        self.regrace(track);
+        if let Some(range) = range {
+            has_news = answers && self.reopen(track, range) || has_news;
+        }
+        if has_news {
             self.events.push_back(Event::Asked { track });
         }
-        self.regrace(track);
     }
 
     /// What a track's readers ask for together, the most urgent first, if it may be something else than the last time.
@@ -68,12 +73,14 @@ impl Engine {
         self.wake_between(track, 0, u64::MAX);
     }
 
-    /// How long a missing group is waited for: as long as the most patient reader does, or for the usual time if none says.
+    /// How long a missing group is waited for: as long as the most patient reader does. If none says, that is for the usual
+    /// time, or until the source `answers`.
     #[total]
-    fn regrace(&mut self, track: Id) {
-        let usual = self.config.grace;
+    pub(crate) fn regrace(&mut self, track: Id) {
         let Some(it) = self.tracks.get_mut(track) else { return };
-        let widest = it.demand.widest().unwrap_or(u64::MAX).min(it.age.wall);
+        let usual = if it.answers { u64::MAX } else { self.config.grace };
+        let widest = it.demand.widest().unwrap_or(u64::MAX);
+        let widest = if it.answers { widest } else { widest.min(it.age.wall) };
         let grace = if usual == u64::MAX || widest == 0 || widest == u64::MAX { usual } else { widest };
         if it.grace == grace {
             return;

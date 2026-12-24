@@ -14,8 +14,9 @@ use std::collections::{BTreeMap, VecDeque};
 pub enum Spot {
     /// The group itself.
     Here(Id),
-    /// It is late, since a later one landed at this time. So are all others until `last`.
-    Late { opened: u64, last: u64 },
+    /// It is late, since a later one landed at this time. So are all others until `last`. They are given up for readers that
+    /// wait for `stale` at most.
+    Late { opened: u64, last: u64, stale: Option<u64> },
     /// The track isn't there yet.
     Next,
     /// It won't come by itself, and neither will any before this key.
@@ -30,6 +31,28 @@ pub enum Landed {
     Late,
     /// There is one, or it can't have such a key.
     Refused,
+}
+
+/// Groups from `first` to `last` that aren't here. They are given up for readers that wait for `stale` at most.
+#[derive(Clone, Copy)]
+pub struct Hole {
+    pub first: u64,
+    pub last: u64,
+    pub stale: Option<u64>,
+}
+
+/// Whether there is a group between these two.
+#[total]
+fn has_any(groups: &BTreeMap<u64, Id>, first: u64, last: u64) -> bool
+    ensures { result ≡ false → (gap : types.tail-Gap) → gap.first ≡ first → gap.last ≡ last → specs.KeysOutside [ gap ] groups.now }
+{
+    if groups.is_empty() {
+        return false;
+    }
+    match at_or_after(groups, &first) {
+        Some((key, _)) => *key <= last,
+        None => false,
+    }
 }
 
 pub struct Timeline {
@@ -49,6 +72,8 @@ pub struct Timeline {
     oldest: u64,
     /// Groups that never come, from the first to before the end, with some before them that still may. Only of the last skip.
     ahead: Option<(u64, u64)>,
+    /// No gap that is gone was woken so often, so whoever waited in one doesn't take another of the same groups for it.
+    spent: u64,
     ghost landed: { specs.KeysBelow tail.next groups },
     ghost behind: { specs.GapsBelow tail.next gaps },
     ghost apart: { specs.KeysOutside gaps groups },
@@ -58,7 +83,7 @@ pub struct Timeline {
 impl Timeline {
     #[total]
     pub fn new() -> Timeline {
-        Timeline { groups: BTreeMap::new(), tail: Tail::new(), gaps: VecDeque::new(), first: None, began: 0, origin: 0, newest: 0, oldest: u64::MAX, ahead: None }
+        Timeline { groups: BTreeMap::new(), tail: Tail::new(), gaps: VecDeque::new(), first: None, began: 0, origin: 0, newest: 0, oldest: u64::MAX, ahead: None, spent: 0 }
     }
 
     #[inline]
@@ -131,6 +156,9 @@ impl Timeline {
             self.close_gaps(key, key, woken);
             self.lower(key);
             self.groups.insert(key, id);
+            if self.newest == 0 {
+                self.origin = key;
+            }
             // Those up to `next` may have been skipped, and it is the newest that came.
             self.newest = self.newest.max(key + 1);
             return Landed::Late;
@@ -139,13 +167,15 @@ impl Timeline {
         if next == 0 {
             self.first = Some(start.min(key));
             self.began = now;
-            self.origin = key;
         }
         self.tail.land(key + 1, woken);
+        if self.newest == 0 {
+            self.origin = key;
+        }
         self.newest = key + 1;
         let mut leaves_gap = false;
         if key > start {
-            if let Some(gap) = Gap::new(start, key - 1, now, 0) {
+            if let Some(gap) = Gap::new(start, key - 1, now, None, 0) {
                 self.gaps.push_back(gap);
                 self.oldest = self.oldest.min(now);
                 leaves_gap = true;
@@ -161,6 +191,67 @@ impl Timeline {
             }
         }
         Landed::Newest { leaves_gap }
+    }
+
+    /// None before `end` comes to a track that had none yet. Those who wait for one are woken.
+    #[total]
+    pub fn start_after(&mut self, end: u64, woken: &mut Vec<u64>)
+        ensures { self.new.groups ≡ self.old.groups }
+    {
+        if self.newest == 0 && self.tail.next() < end {
+            self.first = None;
+            self.tail.land(end, woken);
+        }
+    }
+
+    /// These may come after all, and whoever waits for one does so since `opened`. They are in order. One that has a group which
+    /// is here or late, or that the track isn't at yet, is left out.
+    #[total]
+    pub fn reopen(&mut self, holes: &[Hole], opened: u64)
+        ensures { (self.new.groups ≡ self.old.groups) × (self.new.tail ≡ self.old.tail) }
+    {
+        let next = self.tail.next();
+        let mut kept = VecDeque::new();
+        let mut at = 0;
+        // After the last one that is kept.
+        let mut free = 0;
+        let mut lowest = u64::MAX;
+        'gaps: while at < holes.len() || self.gaps.len() > 0 {
+            if at < holes.len() {
+                let hole = holes[at];
+                let goes_first = match self.gaps.get(0) {
+                    Some(gap) => hole.last < gap.first(),
+                    None => true,
+                };
+                if goes_first {
+                    at += 1;
+                    if hole.first < free || hole.last >= next || has_any(&self.groups, hole.first, hole.last) {
+                        continue;
+                    }
+                    if let Some(gap) = Gap::new(hole.first, hole.last, opened, hole.stale, self.spent) {
+                        kept.push_back(gap);
+                        free = hole.last + 1;
+                        lowest = lowest.min(hole.first);
+                    }
+                    continue;
+                }
+            }
+            let Some(gap) = self.gaps.pop_front() else { break };
+            free = gap.last().saturating_add(1);
+            kept.push_back(gap);
+        }
+        std::mem::replace(&mut self.gaps, kept).destroy_empty();
+        self.oldest = self.oldest.min(opened);
+        if let Some(first) = self.first {
+            self.first = Some(first.min(lowest));
+        }
+    }
+
+    /// The first run of late groups that has this key or a later one.
+    #[total]
+    pub fn late_from(&self, key: u64) -> Option<Hole> {
+        let gap = self.gaps.get(self.seek(key))?;
+        Some(Hole { first: gap.first(), last: gap.last(), stale: gap.stale() })
     }
 
     /// The groups from `from` to before `end` never come. Those who wait for one are woken.
@@ -204,7 +295,7 @@ impl Timeline {
         if key >= first {
             return;
         }
-        if let Some(gap) = Gap::new(key + 1, first - 1, self.began, 0) {
+        if let Some(gap) = Gap::new(key + 1, first - 1, self.began, None, 0) {
             self.gaps.push_front(gap);
             self.oldest = self.oldest.min(self.began);
         }
@@ -223,16 +314,17 @@ impl Timeline {
                 kept.push_back(gap);
                 continue;
             }
-            let opened = gap.opened();
+            let (opened, stale) = (gap.opened(), gap.stale());
             let epoch = gap.epoch().wrapping_add(1);
+            self.spent = self.spent.max(epoch);
             let (first, last) = gap.close(woken);
             if from > first {
-                if let Some(below) = Gap::new(first, from - 1, opened, epoch) {
+                if let Some(below) = Gap::new(first, from - 1, opened, stale, epoch) {
                     kept.push_back(below);
                 }
             }
             if to < last {
-                if let Some(above) = Gap::new(to + 1, last, opened, epoch) {
+                if let Some(above) = Gap::new(to + 1, last, opened, stale, epoch) {
                     kept.push_back(above);
                 }
             }
@@ -277,6 +369,7 @@ impl Timeline {
     {
         match self.gaps.pop_front() {
             Some(gap) => {
+                self.spent = self.spent.max(gap.epoch().wrapping_add(1));
                 gap.close(woken);
                 true
             }
@@ -326,6 +419,7 @@ impl Timeline {
         'gaps: while let Some(gap) = self.gaps.pop_front() {
             let opened = gap.opened();
             if opened.saturating_add(grace) <= now {
+                self.spent = self.spent.max(gap.epoch().wrapping_add(1));
                 gap.close(woken);
                 continue;
             }
@@ -365,7 +459,7 @@ impl Timeline {
         }
         if let Some(gap) = self.gaps.get(self.seek(key)) {
             if gap.contains(key) {
-                return Spot::Late { opened: gap.opened(), last: gap.last() };
+                return Spot::Late { opened: gap.opened(), last: gap.last(), stale: gap.stale() };
             }
             found = found.min(gap.first());
         }
@@ -443,7 +537,7 @@ impl Timeline {
     #[total]
     pub fn end_of(mut self, woken: &mut Vec<u64>) {
         self.finish(woken);
-        let Timeline { groups: _, tail, gaps, first: _, began: _, origin: _, newest: _, oldest: _, ahead: _ } = self;
+        let Timeline { groups: _, tail, gaps, first: _, began: _, origin: _, newest: _, oldest: _, ahead: _, spent: _ } = self;
         tail.end_of(woken);
         gaps.destroy_empty();
     }

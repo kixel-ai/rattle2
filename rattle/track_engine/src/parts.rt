@@ -142,6 +142,8 @@ pub(crate) struct Track {
     pub listed: bool,
     /// Whether evicted groups can be asked for again.
     pub fills: bool,
+    /// Whether the source says of each group that a reader asks for if it comes. Then no time gives one up for all.
+    pub answers: bool,
     pub line: Timeline,
     /// When its groups came, and at what time each starts.
     pub came: Arrivals,

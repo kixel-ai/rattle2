@@ -43,8 +43,9 @@ python() {
 replay() {
 	python "$1" "$out/replay/replay_$2.py" "rattle/$2/mir" "$3" "$(elsewhere "$2")"
 }
+snek-ffi/example.sh replay "$out/writer"
 writer() {
-	cargo run -q -p snek-ffi --example replay -- --python "rattle/$1" >"$out/replay/replay_$1.py"
+	"$out/writer" --python "rattle/$1" >"$out/replay/replay_$1.py"
 }
 
 if [ $# != 0 ]; then

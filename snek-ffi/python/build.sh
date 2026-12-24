@@ -19,7 +19,8 @@ for it in "${crates[@]}"; do
 	if [ -n "${BIND:-}" ]; then
 		"$BIND" "$(if [ -d "rattle/$it" ]; then echo "rattle/$it"; else echo "snek-ffi/$it"; fi)" python "$out/made/$it"
 	elif [ -f "snek-ffi/$it/api.json" ]; then
-		cargo run -q -p snek-ffi --example bind -- "snek-ffi/$it" python "$out/made/$it"
+		[ -x "$out/bind" ] || snek-ffi/example.sh bind "$out/bind"
+		"$out/bind" "snek-ffi/$it" python "$out/made/$it"
 	else
 		rattle/snek.sh ffi "$it" --lang python --out "$out/made/$it" >/dev/null
 	fi

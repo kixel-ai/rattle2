@@ -20,14 +20,12 @@ rattle/snek.sh test --target asan -- build --lib --message-format=json-render-di
 library=$(jq -ers '[.[] | select(.reason == "compiler-artifact" and .target.name == "ffi_replay") | .filenames[] | select(test("\\.(so|dylib)$"))] | last' "$out/built.json")
 cp "$library" "$out/"
 library=$out/$(basename "$library")
+flock -u 9
 # What writes the replays has the same mistakes as the library, and none of its other features.
 planted=()
 [[ " $* " != *planted* ]] || planted=(--features planted)
-cargo build -q -p snek-ffi --example replay "${planted[@]}" --message-format=json-render-diagnostics >"$out/writer.json"
-writer=$(jq -ers '[.[] | select(.reason == "compiler-artifact" and .executable) | .executable] | last' "$out/writer.json")
-cp "$writer" "$out/writer"
 writer=$out/writer
-flock -u 9
+snek-ffi/example.sh replay "$writer" "${planted[@]}"
 # The library's build script put the headers there.
 headers=$(jq -ers '[.[] | select(.reason == "build-script-executed" and (.package_id | contains("ffi-replay"))) | .out_dir] | last' "$out/built.json")
 crates=(boundary moq_wire slab)

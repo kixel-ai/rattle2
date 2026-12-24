@@ -22,9 +22,7 @@ free-taken | close | AddressSanitizer: heap-use-after-free
 always-leaf | waits | Timeout
 "
 # Its `snek ffi` has the feature `planted`, which the real one never has.
-cargo build -q -p snek-ffi --example bind --features planted --message-format=json-render-diagnostics >"$out/built.json"
-bind=$(jq -ers '[.[] | select(.reason == "compiler-artifact" and .executable) | .executable] | last' "$out/built.json")
-cp "$bind" "$out/bind"
+snek-ffi/example.sh bind "$out/bind" --features planted
 export BIND=$out/bind LIMIT=10
 
 wanted=$(awk -F'|' -v only=" $* " 'NF == 3 { gsub(/^ +| +$/, "", $1); if (only == "  " || index(only, " " $1 " ")) print }' OFS='|' <<<"$mistakes")

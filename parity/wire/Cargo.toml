@@ -24,7 +24,7 @@ bytes = "1"
 moq_session = { path = "../../generated/moq_session" }
 kio = { path = "../../.tmp/wire/moq/rs/kio" }
 swole = "=0.2.0"
-tokio = { version = "1", features = ["macros", "rt", "time"] }
+tokio = { version = "1", features = ["macros", "rt", "test-util", "time"] }
 
 [[bench]]
 name = "session"

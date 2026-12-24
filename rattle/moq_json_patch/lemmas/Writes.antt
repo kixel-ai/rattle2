@@ -1,0 +1,94 @@
+-- Members at the end of a block, and the first of one.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.moq_json_doc.specs.Document use Members, end, flat, one, word
+from Rattle.moq_json_doc.specs.Lemmas.Checking use cut_of
+from Rattle.moq_json_doc.specs.Lemmas.Contents use nothing
+from Rattle.moq_json_doc.specs.Lemmas.Headers use first_length, header_length
+from Rattle.moq_json_doc.specs.Reading use Is, IsFirst
+from Rattle.moq_json_doc.specs.Values use Contents
+from Rattle.moq_json_doc.types use member-Member as Member
+from Rattle.moq_json_patch.specs.Lemmas.Diffs use nested
+from Rattle.moq_json_patch.specs.Lemmas.Merges use front_is
+from Rattle.moq_json_patch.specs.Steps use Unfinished
+from native.Bool use eqb
+from native.List use drop, drop_left, length, length-append, length-eq-zero_iff, lengths, take, take_left
+from std.Bool use Bool, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌
+from std.Logic use ◌≢◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+pub not_nil : (empty : Bool) (list : List ℕ) → empty ≡ eqb (length list) 0 → empty ≡ false → length list ≢ 0
+not_nil empty list is some zero = grind only (is, some, zero)
+
+pub is_nil : (empty : Bool) (list : List ℕ) → empty ≡ eqb (length list) 0 → empty ≡ true → length list ≡ 0
+is_nil empty list is some = grind only (is, some)
+
+-- No bytes are no members.
+pub none_left : (container : ℕ) (m : Members) (bytes : List ℕ) → Is container 126 m bytes → length bytes ≡ 0 → m ≡ end
+none_left container m bytes is zero = nothing m (sym is.0 ∙ (length-eq-zero_iff bytes).0 zero)
+
+-- What is inside an object that is a member.
+pub object_payload : (bytes : List ℕ) (it : Member) → Contents 8 bytes → length bytes ≢ 0 → IsFirst bytes it
+    → it.tag ≡ 8 → Contents 8 it.payload.now
+object_payload bytes it (m, is) some_left found object =
+    let cut = cut_of 8 126 m bytes it is some_left found in
+    (cut.inner, nested m it cut object)
+
+pub shorter_rest : (bytes : List ℕ) (it : Member) → IsFirst bytes it
+    → 8 + length it.payload.now + length it.rest.now ≤ length bytes
+shorter_rest bytes it found = omega (first_length bytes it found)
+
+pub delete_wrote : (out key header started done : List ℕ) (n : ℕ)
+    → header ≡ little_endian 8 n → n ≡ word (length key) 0 0 → started ≡ out ++ header → done ≡ started ++ key
+    → done ≡ out ++ one key 0 []
+unfolding one
+delete_wrote out key header started done n header_is is one two =
+    two ∙ ap (λ first. first ++ key) (one ∙ ap (◌++◌ out) (header_is ∙ ap (little_endian 8) is))
+    ∙ append_assoc {A = ℕ} out (little_endian 8 (word (length key) 0 0)) key
+    ∙ ap (λ last. out ++ (little_endian 8 (word (length key) 0 0) ++ last)) (sym (append-nil key))
+
+pub start_wrote : (out key zeros started done : List ℕ)
+    → started ≡ out ++ zeros → done ≡ started ++ key → done ≡ out ++ (zeros ++ key)
+start_wrote out key zeros started done one two =
+    two ∙ ap (λ first. first ++ key) one ∙ append_assoc {A = ℕ} out zeros key
+
+-- What is there before the header is.
+pub started : (out key payload begun wrote : List ℕ)
+    → begun ≡ out ++ (little_endian 8 0 ++ key) → wrote ≡ begun ++ payload
+    → wrote ≡ out ++ ((little_endian 8 0 ++ key) ++ payload)
+started out key payload begun wrote one two = start_wrote out payload (little_endian 8 0 ++ key) begun wrote one two
+
+pub finish_wrote : (before key payload old new header : List ℕ) (at n : ℕ)
+    → old ≡ before ++ ((little_endian 8 0 ++ key) ++ payload) → length before ≡ at
+    → header ≡ little_endian 8 n → n ≡ word (length key) 8 (length old - at - 8 - length key)
+    → new ≡ take at old ++ header ++ drop (at + 8) old
+    → new ≡ before ++ one key 8 payload
+unfolding one
+finish_wrote before key payload old new header at n is long header_is number wrote =
+    let zeros = little_endian 8 0 in
+    let rest : (zeros ++ key) ++ payload ≡ zeros ++ (key ++ payload) = append_assoc {A = ℕ} zeros key payload in
+    let total : length old ≡ at + (8 + length key + length payload) =
+      ap length is ∙ length-append before ((zeros ++ key) ++ payload)
+      ∙ ap₂ ◌+◌ long (length-append (zeros ++ key) payload ∙ ap (λ m. m + length payload)
+        (length-append zeros key ∙ ap (λ m. m + length key) (header_length 0))) in
+    let left : length old - at - 8 - length key ≡ length payload = omega (total) in
+    let front : take at old ≡ before =
+      ap₂ take (sym long) is ∙ take_left before ((zeros ++ key) ++ payload) in
+    let split : old ≡ (before ++ zeros) ++ (key ++ payload) =
+      is ∙ ap (◌++◌ before) rest ∙ sym (append_assoc {A = ℕ} before zeros (key ++ payload)) in
+    let place : at + 8 ≡ length (before ++ zeros) =
+      sym (length-append before zeros ∙ ap₂ ◌+◌ long (header_length 0)) in
+    let back : drop (at + 8) old ≡ key ++ payload =
+      ap₂ drop place split ∙ drop_left (before ++ zeros) (key ++ payload) in
+    wrote ∙ rw (front, back, header_is, number, left)
+      (append_assoc {A = ℕ} before (little_endian 8 (word (length key) 8 (length payload))) (key ++ payload))
+
+-- What `seek` finds in front of a place is what `merge` copies.
+pub copied_front : (out left before at front wrote : List ℕ) (m n : ℕ)
+    → left ≡ before ++ at → m ≡ length left → n ≡ length at → front ≡ take (m - n) left → wrote ≡ out ++ front
+    → wrote ≡ out ++ before
+copied_front out left before at front wrote m n is long short cut all =
+    all ∙ ap (◌++◌ out) (cut ∙ ap₂ (λ m n. take (m - n) left) long short ∙ front_is left before at is)

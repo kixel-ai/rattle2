@@ -1,0 +1,52 @@
+-- A reader has the writer's value from any snapshot on.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_json.specs.Frames use Fits, Frame, Reads, Run, Sent, delta, more, snapshot, stop
+from Rattle.moq_json_doc.specs.Document use add, end
+from Rattle.moq_json_doc.specs.Lemmas.Contents use document_first
+from Rattle.moq_json_doc.specs.Lemmas.Headers use first_starts
+from Rattle.moq_json_doc.specs.Reading use IsDocument
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+-- Nothing is no document.
+pub no_document : (block : List ℕ) → IsDocument block → length block ≢ 0
+no_document block document empty = absurd (omega (first_starts block (document_first block document), empty))
+
+-- A frame gives one value.
+pub one_value : (before one other : List ℕ) (frame : Frame) → Reads before frame one → Reads before frame other → one ≡ other
+one_value before one other (snapshot block) (_, is) (_, is') = is ∙ sym is'
+one_value before one other (delta block) (document, patch, applies) (_, _, applies') =
+    let (t, b, i, old) = document in
+    let (t', b', i', change) = patch in
+    applies (add [] t b i end) (add [] t' b' i' end) old change
+    ∙ sym (applies' (add [] t b i end) (add [] t' b' i' end) old change)
+
+reads : (before after : List ℕ) (frame : Frame) → Sent before frame after → Reads before frame after
+reads _ _ (snapshot _) sent = sent
+reads _ _ (delta _) sent = sent.0
+
+-- Who has the same value and reads the same frames goes on to have the same value.
+pub together : (before writer reader : List ℕ) (frames : List Frame)
+    → Run Sent before frames writer → Run Reads before frames reader → reader ≡ writer
+together _ _ _ [] (stop _) (stop _) = refl
+together before writer reader (frame ∷ frames) (more _ value _ _ _ sent later) (more _ value' _ _ _ read later') =
+    let same : value' ≡ value = one_value before value' value frame read (reads before value frame sent) in
+    together value writer reader frames later (rw same at later')
+
+-- Whatever a reader had, and whichever groups it lost, it has the writer's value after a snapshot, and after each frame that
+-- follows it.
+pub converges : (before had writer reader block : List ℕ) (frames : List Frame)
+    → Run Sent before (snapshot block ∷ frames) writer → Run Reads had (snapshot block ∷ frames) reader → reader ≡ writer
+converges before had writer reader block frames
+    (more _ value _ _ _ (_, is) later) (more _ value' _ _ _ (_, is') later') =
+    together block writer reader frames (rw is at later) (rw is' at later')
+
+-- A reader takes each frame if its limit holds each value of the writer.
+pub taken : (limit : ℕ) (before after : List ℕ) (frame : Frame) → Sent before frame after
+    → length before ≤ limit → length after ≤ limit → Fits limit before frame after
+taken limit before after (snapshot block) sent _ small = (sent, small)
+taken limit before after (delta block) (read, short) small small' = (read, omega (short, small, small'), small')

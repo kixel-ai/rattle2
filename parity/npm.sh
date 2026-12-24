@@ -20,7 +20,7 @@ mkdir -p "$modules/@moq"
 for name in "$@"; do
 	read -r version integrity < <(sed -n "s/^    \"$name\": \[\"$name@\([^\"]*\)\", .*\"sha512-\(.*\)\"\],\$/\1 \2/p" "$moq/bun.lock")
 	curl -fsSL "https://registry.npmjs.org/$name/-/$name-$version.tgz" -o "$folder/$name.tgz"
-	test "$(openssl dgst -sha512 -binary "$folder/$name.tgz" | base64 -w0)" = "$integrity"
+	sha512sum --check --quiet <<<"$(base64 -d <<<"$integrity" | od -An -v -tx1 | tr -d ' \n')  $folder/$name.tgz"
 	mkdir "$modules/$name"
 	tar -xzf "$folder/$name.tgz" -C "$modules/$name" --strip-components=1
 done

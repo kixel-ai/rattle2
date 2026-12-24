@@ -1,0 +1,160 @@
+-- Merging what `diff` gives brings the new members back.
+
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, text_cmp, text_eq
+from Rattle.moq_json_doc.specs.Lemmas.Order use key_before, key_itself, key_same, same_text
+from Rattle.moq_json_doc.specs.Document use Ascends, Before, Members, add, end, flat, one
+from Rattle.moq_json_patch.specs.Patch use
+    against, diff, fits, inside, into, is_plain, merge, no_null, put
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+pub flag : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+flag true = inl refl
+flag false = inr refl
+
+pub both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true true _ = (refl, refl)
+both true false e = absurd (grind only e)
+both false _ e = absurd (grind only e)
+
+pub order : (o : Ordering) → (o ≡ Less) ⊎ ((o ≡ Equal) ⊎ (o ≡ Greater))
+order Less = inl refl
+order Equal = inr (inl refl)
+order Greater = inr (inr refl)
+
+-- What isn't null goes in.
+pub put_plain : (key : List ℕ) (tag : ℕ) (bytes : List ℕ) (inner merged after : Members)
+    → eqb tag 0 ≡ false → (eqb tag 8 ≡ true → merged ≡ inner)
+    → put key tag bytes inner merged after ≡ add key tag bytes inner after
+put_plain key tag bytes inner merged after some same = elim (flag (eqb tag 8)) [
+  | inl is ↦ rw (some, is, same is) refl
+  | inr other ↦ rw (some, other) refl
+  ]
+
+-- Without a null, merging into nothing copies.
+pub copied : (m : Members) → no_null m ≡ true → merge end m ≡ m
+copied end _ = refl
+copied (add key tag bytes inner rest) ok =
+    let (some, more) = both (not (eqb tag 0)) (cond (eqb tag 8) (no_null inner) true && no_null rest) ok in
+    let (deep, far) = both (cond (eqb tag 8) (no_null inner) true) (no_null rest) more in
+    put_plain key tag bytes inner (merge end inner) (merge end rest) (grind only some)
+      (λ is. copied inner (rw is at deep))
+    ∙ ap (add key tag bytes inner) (copied rest far)
+
+pub copied_value : (key : List ℕ) (tag : ℕ) (bytes : List ℕ) (inner after : Members)
+    → is_plain tag inner ≡ true
+    → put key tag bytes inner (merge end inner) after ≡ add key tag bytes inner after
+copied_value key tag bytes inner after ok =
+    let (some, deep) = both (not (eqb tag 0)) (cond (eqb tag 8) (no_null inner) true) ok in
+    put_plain key tag bytes inner (merge end inner) after (grind only some) (λ is. copied inner (rw is at deep))
+
+-- ---- What a patch that starts later leaves alone
+
+pub kept : (key : List ℕ) (tag : ℕ) (bytes : List ℕ) (inner rest patch : Members)
+    → Before key patch → merge (add key tag bytes inner rest) patch ≡ add key tag bytes inner (merge rest patch)
+kept key tag bytes inner rest end _ = refl
+kept key tag bytes inner rest (add next _ _ _ _) before = rw before refl
+
+-- ---- The patch starts no earlier than the members that it is made from
+
+pub starts : (key : List ℕ) (old new : Members)
+    → Before key old → Before key new → Ascends old → Ascends new → Before key (diff old new)
+starts key end new _ before _ _ = before
+starts key (add k t b i r) end before _ _ _ = before
+starts key (add k t b i r) (add k' t' b' i' r') first second (up, _, ups) (up', _, ups') =
+    elim (order (text_cmp k k')) [
+    | inl less ↦ rw less first
+    | inr (inl equal) ↦
+        elim (flag (text_eq (one k t (b ++ flat i)) (one k' t' (b' ++ flat i')))) [
+        | inl same ↦ rw (equal, same)
+            (starts key r r' (after key k r first up) (after key k' r' second up') ups ups')
+        | inr other ↦ rw (equal, other) second
+        ]
+    | inr (inr greater) ↦ rw greater second
+    ]
+  where
+    after : (key next : List ℕ) (rest : Members) → text_cmp key next ≡ Less → Before next rest → Before key rest
+    after key next end _ _ = tt
+    after key next (add last _ _ _ _) one two = key_before key next last one two
+
+-- ---- The theorem
+
+-- What holds of the patch from `old` to any new members.
+abbrev pub Restores : (old : Members) → Type 0
+Restores old = (new : Members) → Ascends new → fits old new ≡ true → flat (merge old (diff old new)) ≡ flat new
+
+pub is_number : (tag number : ℕ) → eqb tag number ≡ true → tag ≡ number
+is_number tag number e = grind only e
+
+-- A value that is there in both.
+pub changed_value : (key : List ℕ) (tag tag' : ℕ) (bytes : List ℕ) (inner new after : Members)
+    → (tag ≡ 8 → Restores inner) → (tag' ≡ 8 → Ascends new)
+    → cond (eqb tag 8 && eqb tag' 8) (fits inner new) (is_plain tag' new) ≡ true
+    → let patched = cond (eqb tag 8 && eqb tag' 8) (diff inner new) new in
+      flat (put key tag' bytes patched (merge (inside tag inner) patched) after)
+      ≡ one key tag' (bytes ++ flat new) ++ flat after
+changed_value key tag tag' bytes inner new after deep up ok = elim (flag (eqb tag 8)) [
+  | inl is ↦ elim (flag (eqb tag' 8)) [
+      | inl is' ↦
+          let fit : fits inner new ≡ true = rw (is, is') at ok in
+          let some : eqb tag' 0 ≡ false = grind only is' in
+          rw (is, is', some) (ap (λ value. one key tag' (bytes ++ value) ++ flat after)
+            (deep (is_number tag 8 is) new (up (is_number tag' 8 is')) fit))
+      | inr not' ↦
+          let some : eqb tag' 0 ≡ false = grind only (rw (is, not') at ok) in
+          rw (is, not', some) refl
+      ]
+  | inr not_is ↦
+      let plain : is_plain tag' new ≡ true = rw not_is at ok in
+      rw not_is (ap flat (copied_value key tag' bytes new after plain))
+  ]
+
+pub restores_added : (key : List ℕ) (tag : ℕ) (bytes : List ℕ) (inner rest : Members)
+    → Before key rest → Ascends rest → (tag ≡ 8 → Restores inner) → Restores rest
+    → Restores (add key tag bytes inner rest)
+restores_added key tag bytes inner rest up ups deep far end _ ok =
+    rw (key_itself key) (far end tt ok)
+restores_added k t b i r up ups deep far (add k' t' b' i' r') (up', deep', ups') ok =
+    elim (order (text_cmp k k')) [
+    | inl less ↦
+        rw (less, key_itself k) (far (add k' t' b' i' r') (up', deep', ups') (rw less at ok))
+    | inr (inl equal) ↦ elim (flag same) [
+        | inl is ↦
+            let here : one k t (b ++ flat i) ≡ one k' t' (b' ++ flat i') = same_text _ _ is in
+            let ok' : fits r r' ≡ true = rw (equal, is) at ok in
+            let moved : Before k r' = rw (sym (key_same k k' equal)) at up' in
+            rw (equal, is) (
+              ap flat (kept k t b i r (diff r r') (starts k r r' up moved ups ups'))
+              ∙ ap₂ ◌++◌ here (far r' ups' ok'))
+        | inr not_is ↦
+            let parts : (cond (eqb t 8 && eqb t' 8) (fits i i') (is_plain t' i') && fits r r') ≡ true =
+              rw (equal, not_is) at ok in
+            let (value, more) =
+              both (cond (eqb t 8 && eqb t' 8) (fits i i') (is_plain t' i')) (fits r r') parts in
+            rw (equal, not_is, equal) (
+              changed_value k' t t' b' i i' (merge r (diff r r')) deep deep' value
+              ∙ ap (◌++◌ (one k' t' (b' ++ flat i'))) (far r' ups' more))
+        ]
+    | inr (inr greater) ↦
+        let parts : (is_plain t' i' && fits (add k t b i r) r') ≡ true = rw greater at ok in
+        let (value, more) = both (is_plain t' i') (fits (add k t b i r) r') parts in
+        rw (greater, greater) (
+          ap flat (copied_value k' t' b' i' (merge (add k t b i r) (diff (add k t b i r) r')) value)
+          ∙ ap (◌++◌ (one k' t' (b' ++ flat i'))) (restores_added k t b i r up ups deep far r' ups' more))
+    ]
+  where
+    same : Bool
+    same = text_eq (one k t (b ++ flat i)) (one k' t' (b' ++ flat i'))
+
+-- A patch that fits brings back the bytes of the new members.
+pub restores : (old new : Members) → Ascends old → Ascends new → fits old new ≡ true
+    → flat (merge old (diff old new)) ≡ flat new
+restores end new _ _ ok = ap flat (copied new ok)
+restores (add key tag bytes inner rest) new (up, deep, ups) up_new ok =
+    restores_added key tag bytes inner rest up ups
+      (λ is new' up'. restores inner new' (deep is) up')
+      (λ new' up'. restores rest new' ups up') new up_new ok

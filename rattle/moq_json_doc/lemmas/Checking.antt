@@ -1,0 +1,172 @@
+-- A valid rest of a container, one member at a time.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_json_doc.specs.Document use IsKey, IsValue, Members, Valid, add, end, flat, height, one
+from Rattle.moq_json_doc.specs.Lemmas.Headers use same_first
+from Rattle.moq_json_doc.specs.Reading use After, Ascending, Checking, Follows, HasFirst, Is, IsFirst, Left
+from Rattle.moq_json_doc.types use member-Member as Member
+from RattleGenerated.Prelude use max
+from RattleOwnership.References use RefValue
+from native.Bool use leb
+from native.List use length
+from std.Bool use cond
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use ◌≢◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- The member that `it` is, and those that follow.
+pub record Front (container depth : ℕ) (last : Option (RefValue (List ℕ))) (it : Member) : Type 0 where
+  pub bytes : List ℕ
+  pub inner : Members
+  pub rest : Members
+  pub payload : it.payload.now ≡ bytes ++ flat inner
+  pub value : IsValue it.tag bytes inner
+  pub inside : Valid it.tag inner
+  pub deep : 7 ≤ it.tag → height inner < depth
+  pub follows : Follows container last it.key.now
+  pub left : Left container depth (some it.key) rest it.rest.now
+
+pub has_first : (container depth : ℕ) (left : Members) (bytes : List ℕ)
+    → Is container depth left bytes → length bytes ≢ 0 → HasFirst bytes
+has_first _ _ end bytes (is, _, _) some_left = absurd (some_left (ap length is))
+has_first _ _ (add key tag payload inner rest) bytes (is, (short, small, _, value, _, _), _) _ =
+    (key, tag, payload ++ flat inner, flat rest, is, short, omega (value.known), small)
+
+-- Which member the first is.
+pub record Cut (container depth : ℕ) (m : Members) (it : Member) : Type 0 where
+  pub bytes : List ℕ
+  pub inner : Members
+  pub rest : Members
+  pub is : m ≡ add it.key.now it.tag bytes inner rest
+  pub payload : it.payload.now ≡ bytes ++ flat inner
+  pub key : IsKey container it.key.now rest
+  pub value : IsValue it.tag bytes inner
+  pub inside : Valid it.tag inner
+  pub deep : 7 ≤ it.tag → height inner < depth
+  pub left : Is container depth rest it.rest.now
+
+pub cut_of : (container depth : ℕ) (m : Members) (bytes : List ℕ) (it : Member)
+    → Is container depth m bytes → length bytes ≢ 0 → IsFirst bytes it → Cut container depth m it
+cut_of _ _ end bytes _ (is, _, _) some_left _ = absurd (some_left (ap length is))
+cut_of container depth (add key tag payload inner rest) bytes it
+    (is, (short, small, is_key, value, inside, valid), low) _ found =
+    let small_tag : tag < 16 = omega (value.known) in
+    let same = same_first bytes it key tag (payload ++ flat inner) (flat rest) found is short small_tag small in
+    record {
+      bytes = payload;
+      inner = inner;
+      rest = rest;
+      is = ap₂ (λ key tag. add key tag payload inner rest) (sym same.0) (sym same.1);
+      payload = same.2;
+      key = rw (sym same.0) at is_key;
+      value = rw (sym same.1) at value;
+      inside = rw (sym same.1) at inside;
+      deep = λ nested. grind only (low, same.1, nested);
+      left = (same.3, valid, grind only low);
+    }
+
+pub opened : (container depth : ℕ) (last : Option (RefValue (List ℕ))) (left : Members) (bytes : List ℕ) (it : Member)
+    → Left container depth last left bytes → length bytes ≢ 0 → IsFirst bytes it → Front container depth last it
+opened container depth last left bytes it (is, after) some_left found =
+    let cut = cut_of container depth left bytes it is some_left found in
+    record {
+      bytes = cut.bytes;
+      inner = cut.inner;
+      rest = cut.rest;
+      payload = cut.payload;
+      value = cut.value;
+      inside = cut.inside;
+      deep = cut.deep;
+      follows = record {
+        element = cut.key.element;
+        text = cut.key.text;
+        ascends = λ object. ascending last cut.bytes cut.inner cut.rest (rw cut.is at (after object));
+      };
+      left = (cut.left, cut.key.ascends);
+    }
+  where
+    ascending : (last : Option (RefValue (List ℕ))) (payload : List ℕ) (inner rest : Members)
+        → After last (add it.key.now it.tag payload inner rest) → Ascending last it.key.now
+    ascending none _ _ _ _ = tt
+    ascending (some _) _ _ _ before = before
+
+pub closed : (container depth : ℕ) (last : Option (RefValue (List ℕ))) (bytes : List ℕ) (it : Member)
+    → IsFirst bytes it → Front container depth last it
+    → (left : Members) × Left container depth last left bytes
+closed container depth last bytes it found front =
+    (add it.key.now it.tag front.bytes front.inner front.rest,
+      (( found.is ∙ ap (λ payload. one it.key.now it.tag payload ++ it.rest.now) front.payload
+          ∙ ap (◌++◌ (one it.key.now it.tag (front.bytes ++ flat front.inner))) front.left.0.0,
+        ( found.short_key, rw (sym front.payload) found.short_payload,
+          record {
+            element = front.follows.element;
+            text = front.follows.text;
+            ascends = front.left.1;
+          },
+          front.value, front.inside, front.left.0.1),
+        low),
+        λ object. after last (front.follows.ascends object)))
+  where
+    low : height (add it.key.now it.tag front.bytes front.inner front.rest) ≤ depth
+    low = grind only (front.deep, front.left.0.2)
+    after : (last : Option (RefValue (List ℕ))) → Ascending last it.key.now
+        → After last (add it.key.now it.tag front.bytes front.inner front.rest)
+    after none _ = tt
+    after (some _) before = before
+
+-- A container, and a value with none inside.
+pub container_value : (tag : ℕ) (inner : Members) → 7 ≤ tag → tag ≤ 8 → IsValue tag [] inner
+container_value tag inner large small = record {
+  known = small;
+  bare = λ _. refl;
+  number = λ _ low. absurd (omega (low, large));
+  negative = λ is. absurd (omega (is, large));
+  finite = λ is. absurd (omega (is, large));
+  text = λ is. absurd (omega (is, large));
+  nested = λ _. refl;
+  leaf = λ low. absurd (omega (low, large));
+}
+
+-- What a check that got this far knows of a valid container.
+pub front_of : (container depth : ℕ) (all : List ℕ) (last : Option (RefValue (List ℕ))) (rest : List ℕ) (it : Member)
+    → Checking container depth all last rest → length rest ≢ 0 → IsFirst rest it
+    → (m : Members) → Is container depth m all → Front container depth last it
+front_of container depth all last rest it checking some_left found m is =
+    let (left, are) = checking.complete m is in
+    opened container depth last left rest it are some_left found
+
+-- And what one more member makes of it.
+pub checked : (container depth : ℕ) (all : List ℕ) (last : Option (RefValue (List ℕ))) (rest : List ℕ) (it : Member)
+    → Checking container depth all last rest → length rest ≢ 0 → IsFirst rest it
+    → Follows container last it.key.now
+    → (bytes : List ℕ) (inner : Members) → it.payload.now ≡ bytes ++ flat inner → IsValue it.tag bytes inner
+    → Valid it.tag inner → (7 ≤ it.tag → height inner < depth)
+    → Checking container depth all (some it.key) it.rest.now
+checked container depth all last rest it checking some_left found follows bytes inner payload value inside deep = record {
+  sound = λ left are.
+      let (before, is) = closed container depth last rest it found (record {
+        bytes = bytes; inner = inner; rest = left; payload = payload; value = value; inside = inside; deep = deep;
+        follows = follows; left = are;
+      }) in
+      checking.sound before is;
+  complete = λ m is.
+      let front = front_of container depth all last rest it checking some_left found m is in
+      (front.rest, front.left);
+}
+
+-- What is inside a container, and the payload of anything else.
+pub nested_payload : (container depth : ℕ) (last : Option (RefValue (List ℕ))) (it : Member)
+    → (front : Front container depth last it) → 7 ≤ it.tag → Is it.tag (depth - 1) front.inner it.payload.now
+nested_payload container depth last it front large =
+    (front.payload ∙ ap (λ bytes. bytes ++ flat front.inner) (front.value.nested large),
+      front.inside, omega (front.deep large))
+
+pub scalar_payload : (container depth : ℕ) (last : Option (RefValue (List ℕ))) (it : Member)
+    → (front : Front container depth last it) → it.tag < 7 → IsValue it.tag it.payload.now end
+scalar_payload container depth last it front small =
+    let none : front.inner ≡ end = front.value.leaf small in
+    let bytes : it.payload.now ≡ front.bytes =
+      front.payload ∙ ap (λ inner. front.bytes ++ flat inner) none ∙ append-nil front.bytes in
+    rw (bytes, sym none) front.value

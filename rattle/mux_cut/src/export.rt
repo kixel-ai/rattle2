@@ -24,7 +24,7 @@ pub struct Track {
     cadence: Option<u64>,
     /// How long the last two frames of the group lasted, in nanoseconds.
     recent: (Option<u128>, Option<u128>),
-    /// When the latest packet of audio is played.
+    /// When the latest frame is shown, or packet played.
     latest: Option<Timestamp>,
     /// Where what is written ends, in ticks.
     end: Option<u64>,
@@ -77,7 +77,7 @@ impl Track {
         }
         let is_independent = !self.muxer.is_video || opens_group;
         if !self.muxer.is_video {
-            self.observe(&frames)?;
+            self.observe_all(&frames)?;
         }
         infer(&mut frames, successor, cadence, scale, run)?;
         let duration = fragment_duration(frames.as_slice(), cadence, scale)?;
@@ -125,22 +125,31 @@ impl Track {
     }
 
     /// Notes when packets are played, the first of which has to be later than any that was written.
-    fn observe(&mut self, frames: &Vec<Frame>) -> Result<(), MuxError>
+    fn observe_all(&mut self, frames: &Vec<Frame>) -> Result<(), MuxError>
         ensures { (self.new.muxer ≡ self.old.muxer) × (self.new.end ≡ self.old.end) × (self.new.sequence ≡ self.old.sequence) }
     {
         let mut is_first = true;
         'frames: for it in frames.iter() {
-            self.latest = match self.latest {
-                Some(latest) => {
-                    if is_first && nanos(it.at) <= nanos(latest) {
-                        return Err(MuxError::Rewound);
-                    }
-                    Some(later(latest, it.at))
-                }
-                None => Some(it.at),
-            };
+            self.observe(it.at, is_first)?;
             is_first = false;
         }
+        Ok(())
+    }
+
+    /// Notes when a frame is shown. One that starts anew has to be later than all before it. Of video, the caller says so for each
+    /// frame as it comes.
+    pub fn observe(&mut self, at: Timestamp, starts_anew: bool) -> Result<(), MuxError>
+        ensures { (self.new.muxer ≡ self.old.muxer) × (self.new.end ≡ self.old.end) × (self.new.sequence ≡ self.old.sequence) }
+    {
+        self.latest = match self.latest {
+            Some(latest) => {
+                if starts_anew && nanos(at) <= nanos(latest) {
+                    return Err(MuxError::Rewound);
+                }
+                Some(later(latest, at))
+            }
+            None => Some(at),
+        };
         Ok(())
     }
 }

@@ -76,6 +76,21 @@ impl Export {
 
     fn take(&mut self) -> Result<(), u8> {
         while let Some(frame) = self.track.pending.pop_front() {
+            if self.cap == Some(Duration::ZERO) {
+                if let Some(batch) = self.track.buffer.take() {
+                    self.emit(batch, Some(&frame))?;
+                }
+                if self.track.is_video && frame.duration.is_none() {
+                    self.track.buffer.push(frame);
+                } else {
+                    let batch = Batch {
+                        independent: frame.keyframe,
+                        frames: vec![frame],
+                    };
+                    self.emit(batch, None)?;
+                }
+                continue;
+            }
             if should_flush(&self.track.buffer, &frame, self.cap) {
                 let batch = self.track.buffer.take().expect("a run");
                 self.emit(batch, Some(&frame))?;
@@ -90,6 +105,10 @@ impl Export {
         let frame = frame(it)?;
         let track = &mut self.track;
         let scale = track.timescale;
+        if track.is_video {
+            let observed = track.observe("track", frame.timestamp, frame.keyframe);
+            observed.map_err(number)?;
+        }
         if track.is_video && frame.keyframe {
             let released = track.clock.release(true, scale, &mut track.pending);
             released.map_err(number)?;

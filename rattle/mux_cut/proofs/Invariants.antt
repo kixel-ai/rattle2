@@ -6,7 +6,7 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from RattleGenerated.Prelude use [], ⊤, ◌++◌, ◌≡◌
 from Rattle.mux_cut.crate.given use
     export-impl-Track-emit_cadence-given,
-    export-impl-Track-observe-given,
+    export-impl-Track-observe_all-given,
     muxer-encode-given,
     muxer-fragment_duration-given,
     muxer-impl-Muxer-declared-given,
@@ -32,8 +32,8 @@ muxer-impl-Muxer-inferred = record {
 abbrev pub export-impl-Track-emit_cadence {𝓁} : export-impl-Track-emit_cadence-given {𝓁, _}
 export-impl-Track-emit_cadence = record { frames = λ now. ⊤; frames-measure = λ now. length now.args.frames - now.at; }
 
-abbrev pub export-impl-Track-observe {𝓁} : export-impl-Track-observe-given {𝓁, _}
-export-impl-Track-observe = record { frames = λ now. (now.self.old.muxer ≡ now.args.self.old.muxer) × (now.self.old.end ≡ now.args.self.old.end)
+abbrev pub export-impl-Track-observe_all {𝓁} : export-impl-Track-observe_all-given {𝓁, _}
+export-impl-Track-observe_all = record { frames = λ now. (now.self.old.muxer ≡ now.args.self.old.muxer) × (now.self.old.end ≡ now.args.self.old.end)
   × (now.self.old.sequence ≡ now.args.self.old.sequence); }
 
 abbrev pub muxer-impl-Muxer-declared {𝓁} : muxer-impl-Muxer-declared-given {𝓁, _}

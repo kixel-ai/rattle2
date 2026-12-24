@@ -235,7 +235,8 @@ fn export(out: &mut Vec<u8>, kind: api::Kind, frames: &[api::Given], script: &mu
     let options = script.byte();
     let cap = match options % 4 {
         0 => None,
-        1 => Some(1),
+        // 0 writes each frame by itself.
+        1 => Some((options / 8 % 2) as u64),
         2 => Some(script.byte() as u64 * 10_000_000),
         _ => Some(100_000_000),
     };

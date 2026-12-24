@@ -38,7 +38,7 @@ pub enum MuxError {
     Undrained,
     /// The boxes are larger than their sizes or offsets can say.
     TooLarge,
-    /// A run of audio starts no later than one that was written.
+    /// A keyframe or a run of audio starts no later than what came before it.
     Rewound,
     /// The frames' sizes don't add up to the payload's.
     Payload,

@@ -9,3 +9,6 @@ target
 result
 .direnv
 __pycache__/
+
+# What a build that measures coverage leaves behind.
+*.profraw

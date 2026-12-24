@@ -97,6 +97,10 @@ fn frame(it: &Given, is_opus: bool) -> Result<Frame, u8> {
     })
 }
 
+fn is_opus(kind: Kind) -> bool {
+    !kind.is_video && kind.is_opus
+}
+
 /// The frames, and the bytes of them all.
 fn gather(all: &[Given], is_opus: bool) -> Result<(Vec<Frame>, Vec<u8>), u8> {
     let mut frames = Vec::new();
@@ -177,7 +181,7 @@ pub fn read(bytes: &[u8], kind: Kind) -> Result<Vec<Read>, u8> {
 pub fn fragment(kind: Kind, sequence: u32, frames: &[Given], end: Option<(u64, u64)>) -> Result<Vec<u8>, u8> {
     let muxer = muxer(kind)?;
     let end = some_time(end)?;
-    let (frames, payload) = gather(frames, kind.is_opus)?;
+    let (frames, payload) = gather(frames, is_opus(kind))?;
     muxer.fragment(sequence, frames.as_slice(), &payload, end).map_err(number)
 }
 
@@ -200,7 +204,7 @@ pub struct Parts {
 impl Parts {
     pub fn new(kind: Kind, segment: u64, step: u64) -> Result<Parts, u8> {
         let inner = parts::Parts::new(muxer(kind)?, segment, step).map_err(number)?;
-        Ok(Parts { inner, is_opus: kind.is_opus })
+        Ok(Parts { inner, is_opus: is_opus(kind) })
     }
 
     pub fn push(&mut self, it: &Given) -> Result<Vec<Piece>, u8> {
@@ -275,19 +279,29 @@ impl Export {
 
     fn take(&mut self, frames: VecDeque<Frame>) -> Result<(), u8> {
         for it in frames.iter() {
-            if should_flush(self.run.as_slice(), *it, self.cap) {
+            // Without a cap of any length each frame is a fragment.
+            let is_single = self.cap == Some(0);
+            if (is_single && !self.run.is_empty()) || should_flush(self.run.as_slice(), *it, self.cap) {
                 self.emit(Some(*it))?;
             }
             if self.run.is_empty() {
                 self.opens_group = it.is_keyframe;
             }
             self.run.push(*it);
+            // Only the next frame says how long this one is.
+            let waits = self.kind.is_video && it.duration.is_none();
+            if is_single && !waits {
+                self.emit(None)?;
+            }
         }
         Ok(())
     }
 
     pub fn push(&mut self, it: &Given) -> Result<(), u8> {
-        let frame = frame(it, self.kind.is_opus)?;
+        let frame = frame(it, is_opus(self.kind))?;
+        if self.kind.is_video {
+            self.track.observe(frame.at, it.is_keyframe).map_err(number)?;
+        }
         let mut out = VecDeque::new();
         if self.kind.is_video && it.is_keyframe {
             if let Some(clock) = &mut self.clock {

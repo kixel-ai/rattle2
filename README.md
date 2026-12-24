@@ -2231,7 +2231,7 @@ A few things differ from moq-mux:
 
 - A fragment whose data offset needs 32 bits is an error. moq-mux writes it as a negative number.
 - A payload that isn't as long as its frames say is an error. In moq-mux each frame has its own.
-- Not ported: the init segment, how a track's scale and cadence follow from its catalog, and `Export::poll_next`, which interleaves the tracks of a broadcast.
+- Not ported: the init segment, how a track's scale and cadence follow from its catalog, and of `Export::poll_next` the subscriptions, the interleaving of tracks, and the marks that end a frame or a group.
 
 ## Jitter buffer
 

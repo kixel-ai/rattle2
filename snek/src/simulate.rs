@@ -95,6 +95,7 @@ pub fn printing() -> Printing {
             shown: Vec::new(),
             exports: list("a::f"),
             interpreted: list("a::f_cases"),
+            calls: None,
         },
         cases: file("cases"),
     }

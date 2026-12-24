@@ -1,3 +1,51 @@
+public_type boundary::aliases::Route {
+    doc It names one in a field.
+    derive "Drop"
+    field "port" "(u16, bool)" public
+    field "others" "Option<Vec<(u16, bool)>>" public
+    field "sample" "Sample" public
+    send
+    sync
+    drop "boundary::aliases::Route::impl-Drop::drop"
+}
+public_fn boundary::aliases::opened {
+    doc Opens each port of the route that has at least this number, and tells which was first.
+    total
+    parameter route "Route" "boundary::aliases::Route"
+    parameter least "u16"
+    result "Result<Route, (u16, bool)>" "boundary::aliases::Route"
+}
+public_fn boundary::aliases::longest {
+    doc The longer line, or the first.
+    total
+    lifetime "'a"
+    parameter first "&'a [u8]"
+    parameter second "&'a [u8]"
+    result "&'a [u8]"
+}
+public_fn boundary::aliases::logged {
+    doc What a journal has, and how many ports there are.
+    total
+    parameter log "&mut Journal" "boundary::owned::Journal"
+    parameter line "&[u8]"
+    parameter ports "Vec<(u16, bool)>" "alloc::vec::Vec"
+    result "usize"
+}
+public_fn boundary::aliases::raw {
+    doc `mir2rs` refuses it, and names the alias.
+    total
+    alias "Raw"
+    parameter it "Raw"
+    result "bool"
+}
+public_fn boundary::aliases::halvings {
+    doc Halves a number until it is 1. It never ends for 0, so only the condition says that it does.
+    parameter number "u64"
+    result "u32"
+    clause "total_if"
+}
+public_impl boundary::calls "Show<Here>" for "Column"
+public_impl boundary::calls "Show<Here>" for "Scale"
 public_type boundary::crossing::Acked {
     doc A packet that arrived. `unused` needs its invariant.
     derive "Clone"
@@ -11,36 +59,43 @@ public_type boundary::crossing::Acked {
 }
 public_fn "boundary::crossing::impl-Acked::new" {
     on "Acked" "boundary::crossing::Acked"
+    total
     parameter packet "u64"
     parameter size "u16"
     result "Option<Acked>" "boundary::crossing::Acked"
 }
 public_fn "boundary::crossing::impl-Acked::packet" {
     on "Acked" "boundary::crossing::Acked"
+    total
     receiver "&self" "boundary::crossing::Acked"
     result "u64"
 }
 public_fn "boundary::crossing::impl-Acked::size" {
     on "Acked" "boundary::crossing::Acked"
+    total
     receiver "&self" "boundary::crossing::Acked"
     result "u16"
 }
 public_fn boundary::crossing::unused {
     doc How much more could have been in these packets.
+    total
     parameter acks "&[Acked]" "boundary::crossing::Acked"
     result "u64"
 }
 public_fn boundary::crossing::halve {
     doc Halves each size, and moves each packet by one.
+    total
     parameter acks "&mut [Acked]" "boundary::crossing::Acked"
 }
 public_fn boundary::crossing::after {
     doc Without the first ones.
+    total
     parameter acks "&[Acked]" "boundary::crossing::Acked"
     parameter count "usize"
     result "&[Acked]" "boundary::crossing::Acked"
 }
 public_fn boundary::crossing::after_mut {
+    total
     parameter acks "&mut [Acked]" "boundary::crossing::Acked"
     parameter count "usize"
     result "&mut [Acked]" "boundary::crossing::Acked"
@@ -70,6 +125,7 @@ public_type boundary::crossing::Signal {
 public_fn "boundary::crossing::impl-Signal::size" {
     doc How many bytes `encode` adds.
     on "Signal" "boundary::crossing::Signal"
+    total
     receiver "&self" "boundary::crossing::Signal"
     result "usize"
 }
@@ -97,15 +153,18 @@ public_type boundary::crossing::Only {
     implements "Clone"
 }
 public_fn boundary::crossing::swapped {
+    total
     parameter it "Only" "boundary::crossing::Only"
     result "Only" "boundary::crossing::Only"
 }
 public_fn boundary::crossing::encode {
+    total
     parameter signal "Signal" "boundary::crossing::Signal"
     parameter out "&mut Vec<u8>" "alloc::vec::Vec"
 }
 public_fn boundary::crossing::decode {
     doc Makes a signal from its kind and the bytes after that. Missing ones are zeros, but there has to be one.
+    total
     parameter bytes "&[u8]"
     result "Result<Signal, Refused>" "boundary::crossing::Signal" "boundary::crossing::Refused"
 }
@@ -125,11 +184,13 @@ public_type boundary::crossing::Event {
 }
 public_fn boundary::crossing::turned {
     doc Turns bytes into a note and back.
+    total
     parameter event "Event" "boundary::crossing::Event"
     result "Event" "boundary::crossing::Event"
 }
 public_fn boundary::crossing::weight {
     doc Drops the event.
+    total
     parameter event "Event" "boundary::crossing::Event"
     result "u64"
 }
@@ -151,6 +212,7 @@ public_type boundary::crossing::Part {
 }
 public_fn boundary::crossing::part {
     doc The text if it is one.
+    total
     lifetime "'a"
     parameter bytes "&'a [u8]"
     parameter acks "&'a [Acked]" "boundary::crossing::Acked"
@@ -158,12 +220,14 @@ public_fn boundary::crossing::part {
 }
 public_fn boundary::crossing::extended {
     doc Grows the first one's block, which may be Rust's.
+    total
     parameter first "Vec<u8>" "alloc::vec::Vec"
     parameter second "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"
 }
 public_fn boundary::crossing::cut {
     doc Takes what comes after so many bytes, and gives back the room that both have left.
+    total
     parameter bytes "&mut Vec<u8>" "alloc::vec::Vec"
     parameter at "usize"
     result "Option<Vec<u8>>" "alloc::vec::Vec"
@@ -182,6 +246,7 @@ public_type boundary::crossing::Small {
     implements "Clone"
 }
 public_fn boundary::crossing::small {
+    total
     parameter value "u32"
     result "Small" "boundary::crossing::Small"
 }
@@ -197,6 +262,7 @@ public_type boundary::crossing::Loud {
 }
 public_impl boundary::crossing "Drop" for "Loud"
 public_fn boundary::crossing::loud {
+    total
     parameter bytes "&[u8]"
     result "Loud" "boundary::crossing::Loud"
 }
@@ -215,51 +281,61 @@ public_type boundary::owned::Journal {
 }
 public_fn "boundary::owned::impl-Journal::new" {
     on "Journal" "boundary::owned::Journal"
+    total
     result "Self" "boundary::owned::Journal"
 }
 public_fn "boundary::owned::impl-Journal::push" {
     on "Journal" "boundary::owned::Journal"
+    total
     receiver "&mut self" "boundary::owned::Journal"
     parameter byte "u8"
 }
 public_fn "boundary::owned::impl-Journal::bytes" {
     on "Journal" "boundary::owned::Journal"
+    total
     receiver "&self" "boundary::owned::Journal"
     result "&[u8]"
 }
 public_fn "boundary::owned::impl-Journal::bytes_mut" {
     on "Journal" "boundary::owned::Journal"
+    total
     receiver "&mut self" "boundary::owned::Journal"
     result "&mut [u8]"
 }
 public_fn "boundary::owned::impl-Journal::append" {
     doc Takes the other, and drops what is left of it.
     on "Journal" "boundary::owned::Journal"
+    total
     receiver "&mut self" "boundary::owned::Journal"
     parameter other "Journal" "boundary::owned::Journal"
 }
 public_fn "boundary::owned::impl-Journal::take" {
     doc Takes the bytes out, if there are any.
     on "Journal" "boundary::owned::Journal"
+    total
     receiver "&mut self" "boundary::owned::Journal"
     result "Option<Self>" "boundary::owned::Journal"
 }
 public_fn "boundary::owned::impl-Journal::finish" {
     on "Journal" "boundary::owned::Journal"
+    total
     receiver "self" "boundary::owned::Journal"
     result "u64"
 }
 public_fn "boundary::owned::impl-Journal::reader" {
     on "Journal" "boundary::owned::Journal"
+    total
     receiver "&self" "boundary::owned::Journal"
     result "Reader<'_>" "boundary::owned::Reader"
 }
 public_fn boundary::owned::hash {
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
 public_fn boundary::owned::longer {
     doc The first if they are of one length.
+    total
     lifetime "'a"
     parameter left "&'a Journal" "boundary::owned::Journal"
     parameter right "&'a Journal" "boundary::owned::Journal"
@@ -267,6 +343,7 @@ public_fn boundary::owned::longer {
 }
 public_fn boundary::owned::joined {
     doc Either may be missing.
+    total
     parameter first "Option<Journal>" "boundary::owned::Journal"
     parameter second "Option<&Journal>" "boundary::owned::Journal"
     result "Journal" "boundary::owned::Journal"
@@ -283,6 +360,7 @@ public_type boundary::owned::Reader {
 public_fn "boundary::owned::impl-Reader-a::next" {
     on "Reader<'a>" "boundary::owned::Reader"
     on_lifetime "'a"
+    total
     receiver "&mut self" "boundary::owned::Reader"
     result "Option<u8>"
 }
@@ -290,6 +368,7 @@ public_fn "boundary::owned::impl-Reader-a::rest" {
     doc It outlives the reader.
     on "Reader<'a>" "boundary::owned::Reader"
     on_lifetime "'a"
+    total
     receiver "&self" "boundary::owned::Reader"
     result "&'a [u8]"
 }
@@ -303,6 +382,7 @@ public_type boundary::owned::Vault {
 }
 public_fn "boundary::owned::impl-Vault::new" {
     on "Vault" "boundary::owned::Vault"
+    total
     result "Vault" "boundary::owned::Vault"
 }
 public_fn "boundary::owned::impl-Vault::deposit" {
@@ -321,10 +401,12 @@ public_type boundary::owned::Counter {
 }
 public_fn "boundary::owned::impl-Counter::new" {
     on "Counter" "boundary::owned::Counter"
+    total
     result "Counter" "boundary::owned::Counter"
 }
 public_fn "boundary::owned::impl-Counter::add" {
     on "Counter" "boundary::owned::Counter"
+    total
     receiver "&self" "boundary::owned::Counter"
     parameter amount "u32"
     result "u32"
@@ -337,15 +419,18 @@ public_type boundary::owned::Shared {
 }
 public_fn "boundary::owned::impl-Shared::new" {
     on "Shared" "boundary::owned::Shared"
+    total
     result "Shared" "boundary::owned::Shared"
 }
 public_fn "boundary::owned::impl-Shared::again" {
     on "Shared" "boundary::owned::Shared"
+    total
     receiver "&self" "boundary::owned::Shared"
     result "Shared" "boundary::owned::Shared"
 }
 public_fn "boundary::owned::impl-Shared::add" {
     on "Shared" "boundary::owned::Shared"
+    total
     receiver "&self" "boundary::owned::Shared"
     parameter amount "u32"
     result "u32"
@@ -360,17 +445,20 @@ public_type boundary::owned::Loan {
 public_impl boundary::owned "Drop" for "Loan"
 public_fn "boundary::owned::impl-Loan::new" {
     on "Loan" "boundary::owned::Loan"
+    total
     parameter amount "u64"
     parameter notes "&[u8]"
     result "Loan" "boundary::owned::Loan"
 }
 public_fn "boundary::owned::impl-Loan::notes" {
     on "Loan" "boundary::owned::Loan"
+    total
     receiver "&self" "boundary::owned::Loan"
     result "&[u8]"
 }
 public_fn boundary::owned::returned {
     doc The amounts of all loans that were dropped.
+    total
     result "u64"
 }
 public_type boundary::owned::Address {
@@ -384,10 +472,12 @@ public_type boundary::owned::Address {
 public_impl boundary::owned "Send" for "Address"
 public_fn "boundary::owned::impl-Address::none" {
     on "Address" "boundary::owned::Address"
+    total
     result "Address" "boundary::owned::Address"
 }
 public_fn "boundary::owned::impl-Address::is_none" {
     on "Address" "boundary::owned::Address"
+    total
     receiver "&self" "boundary::owned::Address"
     result "bool"
 }
@@ -408,10 +498,12 @@ public_type boundary::owned::Ticket {
     sync
 }
 public_fn boundary::owned::ticket {
+    total
     parameter number "u32"
     result "Ticket" "boundary::owned::Ticket"
 }
 public_fn boundary::owned::redeem {
+    total
     parameter ticket "Ticket" "boundary::owned::Ticket"
     result "u32"
 }
@@ -422,11 +514,13 @@ public_fn boundary::owned::owned_cases {
 }
 public_fn boundary::parcels::weighed {
     doc What a parcel of so many grams weighs, if it isn't too heavy.
+    total
     parameter grams "u16"
     result "Result<Weight, parcel::Fault>" "parcel::post::Weight" "parcel::post::Fault"
 }
 public_fn boundary::parcels::price {
     doc The cents to send something. It needs the weight's invariant.
+    total
     parameter weight "Weight" "parcel::post::Weight"
     result "u16"
 }
@@ -437,37 +531,44 @@ public_fn boundary::parcels::paid {
     doc let stamp = Stamp { is_paid: false, day: 3 };
     doc assert_eq!(paid(stamp, 4), Stamp { is_paid: true, day: 7 });
     doc ```
+    total
     parameter stamp "parcel::Stamp" "parcel::post::Stamp"
     parameter days "u32"
     result "parcel::Stamp" "parcel::post::Stamp"
 }
 public_fn boundary::parcels::latest {
     doc The latest day of the paid ones.
+    total
     parameter stamps "&[parcel::Stamp]" "parcel::post::Stamp"
     result "Result<u32, Fault>" "parcel::post::Fault"
 }
 public_fn boundary::parcels::bag {
+    total
     result "Bag" "parcel::post::Bag"
 }
 public_fn boundary::parcels::put {
     doc Puts a copy into the bag, and gives how many things that has.
+    total
     parameter bag "&mut Bag" "parcel::post::Bag"
     parameter thing "&[u8]"
     result "usize"
 }
 public_fn boundary::parcels::last {
     doc What was put into the bag last.
+    total
     parameter bag "&Bag" "parcel::post::Bag"
     result "Option<&[u8]>"
 }
 public_fn boundary::parcels::slip {
     doc The first byte is the day, and the others are where it goes. Without those it is blank.
+    total
     lifetime "'a"
     parameter bytes "&'a [u8]"
     result "Slip<'a>" "parcel::post::Slip"
 }
 public_fn boundary::parcels::slip_number {
     doc Reads what `slip` gives.
+    total
     parameter slip "Slip<'_>" "parcel::post::Slip"
     result "u64"
 }
@@ -489,18 +590,21 @@ public_type boundary::values::Sample {
 }
 public_fn "boundary::values::impl-Sample::new" {
     on "Sample" "boundary::values::Sample"
+    total
     parameter at "u64"
     parameter level "i16"
     result "Sample" "boundary::values::Sample"
 }
 public_fn "boundary::values::impl-Sample::moved" {
     on "Sample" "boundary::values::Sample"
+    total
     receiver "&self" "boundary::values::Sample"
     parameter by "u64"
     result "Sample" "boundary::values::Sample"
 }
 public_fn "boundary::values::impl-Sample::raise" {
     on "Sample" "boundary::values::Sample"
+    total
     receiver "&mut self" "boundary::values::Sample"
     parameter by "i16"
 }
@@ -516,6 +620,7 @@ public_type boundary::values::Scale {
     implements "Clone"
 }
 public_fn boundary::values::scaled {
+    total
     parameter it "Scale" "boundary::values::Scale"
     result "Scale" "boundary::values::Scale"
 }
@@ -531,14 +636,17 @@ public_type boundary::values::Wide {
 }
 public_fn "boundary::values::impl-Wide::grow" {
     on "Wide" "boundary::values::Wide"
+    total
     receiver "&mut self" "boundary::values::Wide"
 }
 public_fn "boundary::values::impl-Wide::low" {
     on "Wide" "boundary::values::Wide"
+    total
     receiver "&self" "boundary::values::Wide"
     result "u64"
 }
 public_fn boundary::values::widest {
+    total
     parameter all "Vec<Wide>" "alloc::vec::Vec" "boundary::values::Wide"
     result "Option<Wide>" "boundary::values::Wide"
 }
@@ -570,6 +678,7 @@ public_type boundary::values::Message {
 }
 public_fn "boundary::values::impl-Message::new" {
     on "Message" "boundary::values::Message"
+    total
     parameter name "&str"
     parameter key "[u8; 4]"
     result "Message" "boundary::values::Message"
@@ -577,46 +686,56 @@ public_fn "boundary::values::impl-Message::new" {
 public_fn "boundary::values::impl-Message::number" {
     doc It reads what Rust still has.
     on "Message" "boundary::values::Message"
+    total
     receiver "&self" "boundary::values::Message"
     result "u64"
 }
 public_fn "boundary::values::impl-Message::push" {
     doc Any of its blocks may move.
     on "Message" "boundary::values::Message"
+    total
     receiver "&mut self" "boundary::values::Message"
     parameter byte "u8"
 }
 public_fn "boundary::values::impl-Message::into_parts" {
     on "Message" "boundary::values::Message"
+    total
     receiver "self" "boundary::values::Message"
     result "(String, Vec<u8>, Kind)" "std::string::String" "alloc::vec::Vec" "boundary::values::Kind"
 }
 public_fn boundary::values::samples_number {
+    total
     parameter samples "&[Sample]" "boundary::values::Sample"
     result "u64"
 }
 public_fn boundary::values::turn {
     doc Goes on to the next variant.
+    total
     parameter kind "&mut Kind" "boundary::values::Kind"
 }
 public_fn boundary::values::last_mut {
     doc The last one, for Rust to change in place.
+    total
     parameter samples "&mut [Sample]" "boundary::values::Sample"
     result "Option<&mut Sample>" "boundary::values::Sample"
 }
 public_fn boundary::values::add_sample {
+    total
     parameter samples "&mut Vec<Sample>" "alloc::vec::Vec" "boundary::values::Sample"
     parameter sample "Sample" "boundary::values::Sample"
 }
 public_fn boundary::values::repeat {
+    total
     parameter text "&mut String" "std::string::String"
 }
 public_fn boundary::values::words {
     doc Each needs a `String` of its own, which Rust has in another way.
+    total
     parameter text "&str"
     result "Vec<String>" "alloc::vec::Vec" "std::string::String"
 }
 public_fn boundary::values::sentence {
+    total
     parameter words "Vec<String>" "alloc::vec::Vec" "std::string::String"
     result "String" "std::string::String"
 }
@@ -631,17 +750,20 @@ public_type boundary::values::Shelf {
 }
 public_fn "boundary::values::impl-Shelf::note" {
     on "Shelf" "boundary::values::Shelf"
+    total
     receiver "&mut self" "boundary::values::Shelf"
     parameter byte "u8"
     result "&mut Journal" "boundary::owned::Journal"
 }
 public_fn boundary::values::shelves {
     doc Rust frees each of them.
+    total
     parameter bytes "&[u8]"
     result "Vec<Shelf>" "alloc::vec::Vec" "boundary::values::Shelf"
 }
 public_fn boundary::values::last_shelf {
     doc Drops all but the last one.
+    total
     parameter shelves "Vec<Shelf>" "alloc::vec::Vec" "boundary::values::Shelf"
     result "Option<Shelf>" "boundary::values::Shelf"
 }
@@ -655,11 +777,13 @@ public_type boundary::values::Noisy {
 public_impl boundary::values "Drop" for "Noisy"
 public_fn "boundary::values::impl-Noisy::new" {
     on "Noisy" "boundary::values::Noisy"
+    total
     parameter amount "u64"
     result "Noisy" "boundary::values::Noisy"
 }
 public_fn "boundary::values::impl-Noisy::amount" {
     on "Noisy" "boundary::values::Noisy"
+    total
     receiver "&self" "boundary::values::Noisy"
     result "u64"
 }
@@ -691,6 +815,7 @@ public_type boundary::values::NoCode {
 public_fn "boundary::values::impl-Code::gap" {
     doc It can't overflow, by the invariant.
     on "Code" "boundary::values::Code"
+    total
     receiver "&self" "boundary::values::Code"
     result "u8"
 }
@@ -729,11 +854,13 @@ public_fn boundary::values::values_cases {
 }
 public_fn boundary::mask {
     doc The shift needs the column's invariant.
+    total
     parameter column "Column" "boundary::Column"
     result "u8"
 }
 public_fn boundary::remaining {
     doc How long until a timeout, by the clock that `clock` stands in for.
+    total
     parameter now "u64"
     parameter start "u64"
     parameter timeout "u64"
@@ -751,10 +878,12 @@ public_fn boundary::deposit {
     result "u64"
 }
 public_fn boundary::first_digit {
+    total
     parameter text "&str"
     result "Option<u32>"
 }
 public_fn boundary::reverse {
+    total
     parameter bytes "&mut [u8]"
 }
 public_impl boundary "Shape" for "Square"
@@ -775,15 +904,18 @@ public_fn boundary::operators {
     result "u64"
 }
 public_fn boundary::vectors {
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
 public_fn boundary::remaining_cases {
     doc Each takes its numbers from bytes, for the interpreter to run too.
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
 public_fn boundary::mask_cases {
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
@@ -796,10 +928,12 @@ public_fn boundary::deposit_cases {
     result "u64"
 }
 public_fn boundary::digit_cases {
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
 public_fn boundary::reverse_cases {
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
@@ -814,6 +948,32 @@ public_type boundary::Column {
 }
 public_impl boundary "TryFrom < u32 >" for "Column"
 public_impl boundary "From < Column >" for "u32"
+public_impl boundary "Show < Here >" for "Journal"
+public_impl boundary "Show < Here >" for "Reader < 'a >"
+public_impl boundary "Show < Here >" for "Counter"
+public_impl boundary "Show < Here >" for "Vault"
+public_impl boundary "Show < Here >" for "Shared"
+public_impl boundary "Show < Here >" for "Loan"
+public_impl boundary "Show < Here >" for "Address"
+public_impl boundary "Show < Here >" for "Acked"
+public_impl boundary "Show < Here >" for "Noisy"
+public_impl boundary "Show < Here >" for "Code"
+public_impl boundary "Show < Here >" for "Bag"
+public_impl boundary "Show < Here >" for "Weight"
+public_impl boundary "Show < Here >" for "Route"
+public_impl boundary "Show < Here >" for "Sample"
+public_impl boundary "Show < Here >" for "Wide"
+public_impl boundary "Show < Here >" for "Message"
+public_impl boundary "Show < Here >" for "Shelf"
+public_impl boundary "Show < Here >" for "Stamp"
+public_impl boundary "Show < Here >" for "Signal"
+public_impl boundary "Show < Here >" for "Refused"
+public_impl boundary "Show < Here >" for "Only"
+public_impl boundary "Show < Here >" for "Event"
+public_impl boundary "Show < Here >" for "Part < 'a >"
+public_impl boundary "Show < Here >" for "Kind"
+public_impl boundary "Show < Here >" for "Fault"
+public_impl boundary "Show < Here >" for "Slip < 'a >"
 crate clock
 crate codec
 crate parcel
@@ -886,3 +1046,4 @@ public_type parcel::post::Slip {
     sync
     implements "Clone"
 }
+crate record

@@ -37,6 +37,8 @@ def message(it):
             }
         case moq.Message.AuthError(it):
             return {"kind": "AuthError", "code": str(it.code), "reason": it.reason}
+        case _:
+            raise ValueError(f"a new kind: {it}")
 
 
 def parsed(it):

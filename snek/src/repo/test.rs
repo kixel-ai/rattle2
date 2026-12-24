@@ -41,6 +41,11 @@ fn a_crate_is_its_four_folders() {
     fs::write(foreign, "unsafe extern \"C\" {}").unwrap();
     let found = repo.read(&repo.root.join("rattle/a"), &store).unwrap();
     assert!(found.is_foreign);
+    assert!(found.of_program.is_empty());
+    fs::write(repo.root.join("rattle/a/src/main.rt"), "mod foreign;").unwrap();
+    let found = repo.read(&repo.root.join("rattle/a"), &store).unwrap();
+    let of_program: Vec<_> = found.of_program.iter().collect();
+    assert_eq!(of_program, ["src/foreign.rt", "src/main.rt"]);
 }
 
 #[test]
@@ -130,8 +135,8 @@ fn program() -> (TempDir, Repo) {
         ("rattle/a/src/cases.rt", ""),
         ("rattle/a/cases.py", ""),
         ("rattle/a/moq.txt", ""),
-        ("rattle/a/inner/snek.toml", "deps = [\"a\"]"),
-        ("rattle/a/inner/src/lib.rt", ""),
+        ("rattle/p/inner/snek.toml", "deps = [\"a\"]"),
+        ("rattle/p/inner/src/lib.rt", ""),
         (
             "rattle/p/snek.toml",
             "deps = [\"a\"]\n[rs]\nexports = [\"p::f\"]",
@@ -214,7 +219,7 @@ fn the_sources_are_all_that_the_mir_comes_from() {
             true,
         ),
         ("rattle/other/src/lib.rt", "fn g() {}", true),
-        ("rattle/a/inner/src/lib.rt", "fn g() {}", true),
+        ("rattle/p/inner/src/lib.rt", "fn g() {}", true),
         ("snek.toml", &ROOT.replace("3237c149", "4237c149"), false),
         ("snek.toml", &ROOT.replace("o/r", "o/s"), true),
     ] {

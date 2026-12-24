@@ -92,7 +92,7 @@ fn values_cross() {
                     whole.as_ref().map(|it| it.consumed())
                 );
                 if let (Some(value), Some(whole)) = (value, whole) {
-                    let written = moq_wire::write(version, &value.message).ok();
+                    let written = moq_wire::write(version, value.message).ok();
                     assert_eq!(written.as_deref(), whole.written());
                     count += 1;
                 }

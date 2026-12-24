@@ -42,6 +42,7 @@ const VERSIONS: [Version; 8] = [
     Version::Lite08,
 ];
 
+/// Those that the tests of each language send.
 const KINDS: [Kind; 4] = [Kind::Group, Kind::Probe, Kind::Datagram, Kind::AuthError];
 
 fn hex(bytes: &[u8]) -> String {
@@ -64,6 +65,7 @@ fn message(it: &Message) -> Value {
         Message::AuthError(it) => {
             json!({ "kind": "AuthError", "code": it.code.to_string(), "reason": it.reason })
         }
+        it => unreachable!("{it:?} is of none of `KINDS`"),
     }
 }
 
@@ -76,7 +78,7 @@ fn error(it: &ReadError) -> Value {
 }
 
 fn written(version: Version, it: &Message) -> Value {
-    match write(version, it) {
+    match write(version, it.clone()) {
         Ok(bytes) => json!({ "bytes": hex(&bytes) }),
         Err(it) => json!({ "error": [format!("{it:?}")] }),
     }
@@ -337,7 +339,7 @@ fn main() {
                 "{}",
                 json!({ "op": "write", "version": format!("{version:?}"), "message": message(&it), "answer": answer })
             );
-            if let Ok(mut bytes) = write(version, &it)
+            if let Ok(mut bytes) = write(version, it.clone())
                 && bytes.len() < 1000
             {
                 all.insert(bytes[..bytes.len() - bytes.len().min(1)].to_vec());

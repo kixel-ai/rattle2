@@ -53,6 +53,14 @@ UNIT = [
     ("plan.rs", "self != Kind::Trial", "true || self != Kind::Trial"),
     ("plan.rs", "            .chain(ran.iter().map(|it| it.0))\n", ""),
     ("plan.rs", "            draft\n                .reads(Some(print), slice)\n", "            draft\n                .reads(Some(print), slice)\n                .reads(Some(mir), own.file(\"mir\"))\n"),
+    # What a crate has of its library only for its program.
+    ("plan.rs", "!self.of_program.contains(path)", "true || !self.of_program.contains(path)"),
+    ("plan.rs", "index == last_at && *mode != Mode::Tests", "index == last_at"),
+    ("repo.rs", "&& !of_program.is_some_and(|it| it.contains(part))", "&& !of_program.is_some_and(|_| false)"),
+    ("repo.rs", "of_program: modules::of_program(&sources)", "of_program: modules::of_program(&sources.into_iter().take(0).collect())"),
+    ("modules.rs", '.filter(|it| it.0 == "mod")', '.filter(|_| true)'),
+    ("modules.rs", " || text.contains(file)", ""),
+    ("modules.rs", "                reached.push(*own);\n", ""),
     # What Rattle prints.
     ("goals.rs", "        reader.take(line);", "        if line.len() < 200 {\n            reader.take(line);\n        }"),
     ("goals.rs", "            if printed != report.problems.len()", "            if printed < report.problems.len()"),
@@ -105,7 +113,7 @@ UNIT = [
     ("manifest.rs", "            if let Some(before) = names.insert(name, folder) {", "            if let Some(before) = names.insert(name, folder).filter(|_| false) {"),
     ("plan.rs", ".filter(|other| it.below.contains(&other.name))", ".filter(|_| !it.below.is_empty())"),
     # How many interpreters run at once.
-    ("../../rattle/interpret.sh", "\tread -rN 1 -u 5 _\n", ""),
+    ("../../rattle/interpret.sh", "bash -euc '\n\tread -rN 1 -u 5 _\n", "bash -euc '\n"),
     ("cores.rs", "vec![b'.'; count]", "vec![b'.'; count + 1]"),
     # The MIR that others proved.
     ("mir.rs", "    ensure!(\n        Digest::of(&bytes) == digest,", "    ensure!(\n        true || Digest::of(&bytes) == digest,"),

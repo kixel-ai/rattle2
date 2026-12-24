@@ -10,7 +10,10 @@ fn only_what_the_library_does_not_name_is_the_program_s() {
     let files = [
         ("src/lib.rt", "pub mod a;\n#[path = \"other/c.rt\"]\nmod x;"),
         ("src/main.rt", "mod a;\nmod cases;"),
-        ("src/a.rt", "pub(crate) mod deep { mod leaf; }\nmod folder;"),
+        (
+            "src/a.rt",
+            "pub(crate) mod deep { mod leaf; }\nmod folder;\nfn cases() {}",
+        ),
         ("src/a/deep/leaf.rt", "include!(\"part.rt\");"),
         ("src/a/folder/mod.rt", ""),
         ("src/a/part.rt", ""),

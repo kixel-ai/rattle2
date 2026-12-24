@@ -22,6 +22,7 @@ public_type h264_transform::Coefficients {
 public_fn "h264_transform::impl-Coefficients::raster" {
     doc All 16, row by row.
     on "Coefficients" "h264_transform::Coefficients"
+    total
     receiver "&self" "h264_transform::Coefficients"
     result "&[i16]"
 }
@@ -38,18 +39,21 @@ public_type h264_transform::Levels {
 public_fn "h264_transform::impl-Levels::scan" {
     doc All 16, in scan order.
     on "Levels" "h264_transform::Levels"
+    total
     receiver "&self" "h264_transform::Levels"
     result "&[i16]"
 }
 public_fn "h264_transform::impl-Levels::nonzero" {
     doc How many aren't 0.
     on "Levels" "h264_transform::Levels"
+    total
     receiver "&self" "h264_transform::Levels"
     result "u8"
 }
 public_fn h264_transform::satd4x4 {
     doc The sum of absolute differences of two 4x4 blocks of samples after a Hadamard transform, halved. Each block is a
     doc slice that starts at its first row, and how far apart its rows start. It is `None` if a slice ends before its block.
+    total
     parameter src "&[u8]"
     parameter src_stride "usize"
     parameter pred "&[u8]"
@@ -59,6 +63,7 @@ public_fn h264_transform::satd4x4 {
 }
 public_fn h264_transform::forward4x4 {
     doc The core transform of the differences between two 4x4 blocks, which are as in `satd4x4`.
+    total
     parameter src "&[u8]"
     parameter src_stride "usize"
     parameter pred "&[u8]"
@@ -69,6 +74,7 @@ public_fn h264_transform::forward4x4 {
 public_fn h264_transform::quant4x4 {
     doc Quantizes coefficients, and puts them in scan order. Without the first of these, which another transform takes, the
     doc rest move up by one.
+    total
     parameter coefficients "&Coefficients" "h264_transform::Coefficients"
     parameter qp "Qp" "h264_transform::Qp"
     parameter skip_dc "bool"
@@ -78,6 +84,7 @@ public_fn h264_transform::quant4x4 {
 }
 public_fn h264_transform::scalar_satd4x4 {
     doc `satd4x4`, one sample at a time.
+    total
     parameter src "&[u8]"
     parameter src_stride "usize"
     parameter pred "&[u8]"
@@ -87,6 +94,7 @@ public_fn h264_transform::scalar_satd4x4 {
 }
 public_fn h264_transform::scalar_forward4x4 {
     doc `forward4x4`, one sample at a time.
+    total
     parameter src "&[u8]"
     parameter src_stride "usize"
     parameter pred "&[u8]"
@@ -96,6 +104,7 @@ public_fn h264_transform::scalar_forward4x4 {
 }
 public_fn h264_transform::scalar_quant4x4 {
     doc `quant4x4`, one coefficient at a time.
+    total
     parameter coefficients "&Coefficients" "h264_transform::Coefficients"
     parameter qp "Qp" "h264_transform::Qp"
     parameter skip_dc "bool"
@@ -103,3 +112,7 @@ public_fn h264_transform::scalar_quant4x4 {
     clause "ensures"
     clause "ensures"
 }
+public_impl h264_transform "Show < Here >" for "Coefficients"
+public_impl h264_transform "Show < Here >" for "Levels"
+public_impl h264_transform "Show < Here >" for "Qp"
+crate record

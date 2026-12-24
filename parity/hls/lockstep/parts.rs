@@ -6,9 +6,9 @@ use std::collections::BTreeMap;
 use std::sync::MutexGuard;
 use std::task::Poll;
 
+use super::super::Sources;
 use super::super::log::{same, same_text};
 use super::super::playlist::LowLatency;
-use super::super::Sources;
 use super::parts::open::{phase, seen};
 use super::twin::{Chain, lock};
 use super::{Config, FetchKey, Follow, Rendition};
@@ -157,7 +157,11 @@ impl Rendition {
             same("the groups of a segment that is cut", &real, &port);
             let had = given.get(&id).copied();
             let is_known = it.beside.keys.contains(&all[at].key);
-            same("whether a segment was cut before", &is_known, &had.is_some());
+            same(
+                "whether a segment was cut before",
+                &is_known,
+                &had.is_some(),
+            );
             let had = had.unwrap_or(0);
             let parts = all[at].parts.get(had..).unwrap_or_default();
             for part in parts {
@@ -175,7 +179,11 @@ impl Rendition {
         let port: Vec<_> = it.port.cutting().iter().map(|it| it.1).collect();
         let real = all.iter().filter(|it| it.end.is_none());
         same("what is cut", &real.map(|it| it.key.2).collect(), &port);
-        same("the end of all parts", &is_finished, &it.port.has_last_parts());
+        same(
+            "the end of all parts",
+            &is_finished,
+            &it.port.has_last_parts(),
+        );
         for end in all.iter().map(|it| it.end) {
             it.marks.insert(match end {
                 None => "a segment whose parts are cut",
@@ -194,7 +202,9 @@ impl Rendition {
 
     /// Both say the same of the newest part.
     fn same_edge(&self) {
-        let last = self.last_part().map(|(segment, part)| (segment, part as u64));
+        let last = self
+            .last_part()
+            .map(|(segment, part)| (segment, part as u64));
         let target = self.known_playlist_target().map(|it| it.as_nanos());
         let Some(chain) = self.port_to_read() else {
             return;
@@ -233,11 +243,7 @@ impl Rendition {
     }
 
     /// A request for this playlist waits, or doesn't.
-    pub(super) fn same_reload(
-        &self,
-        reload: Option<(u64, Option<usize>, u64)>,
-        real: &Poll<bool>,
-    ) {
+    pub(super) fn same_reload(&self, reload: Option<(u64, Option<usize>, u64)>, real: &Poll<bool>) {
         let Some(mut guard) = self.port_to_read() else {
             return;
         };

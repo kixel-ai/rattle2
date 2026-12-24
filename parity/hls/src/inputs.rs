@@ -139,7 +139,8 @@ fn event(random: &mut impl Rng, out: &mut Vec<u8>) {
 fn cuts(random: &mut impl Rng, out: &mut Vec<u8>) {
     for _ in 0..random.random_range(0..4) {
         // Mostly after the newest group came.
-        let op = 128 + 32 * random.random_range(0..4) + if random.random_bool(0.1) { 16 } else { 0 };
+        let op =
+            128 + 32 * random.random_range(0..4) + if random.random_bool(0.1) { 16 } else { 0 };
         let any: u8 = random.random();
         match random.random_range(0..40) {
             0 => out.extend([op + 10, any % 4]),

@@ -75,6 +75,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | `fanout` loses no wake, and calls a message missed only if it was evicted | **Tested**, [as below](#fanout) |
 | [`lock_free`](#without-a-lock), an audio ring whose ends never wait or allocate, gives out each sample once and in order. A cell keeps what a key determines beside that key | **Proven** by Rattle, about its MIR, [as below](#without-a-lock) |
 | Every sample that goes into that ring arrives | **Tested**, [as below](#without-a-lock) |
+| [`snek_ledger`](#the-ledger-in-rattle) calls a crate `proven` only if a process finished on exactly the inputs of each step that this needs, and none was a trial. Or two texts that it names have the same SHA-256 | **Proven** by Rattle, about its MIR, for any history of runs, [as below](#the-ledger-in-rattle) |
+| It gives the same answers as the Rust `snek`, which still decides | **Tested**, [as below](#the-ledger-in-rattle) |
 | [`native_relay`](#native-relay), a relay loop on `epoll` with no foreign code, never panics. Before a worker hears of a peer it [gives its rights up](#locked-down), and then makes only [the system calls that it lists](rattle/native_relay/specs/Lib.antt) | **Proven** by Rattle, the panics down to its x86-64 executable, [as below](#native-relay) |
 | Linux then refuses such a thread files, TCP connections and ports, but not UDP | **Tested** on Linux 6.18, [as below](#locked-down) |
 | It forwards the bytes that it was sent, to those who asked for them | **Tested** over loopback, [as below](#native-relay) |
@@ -1441,7 +1443,7 @@ What `std` has beside that, and whether it could replace the C and Rust that [`n
 | `memfd_create` and seals | **No.** They are for memory that processes share, and nothing here does. There is no `mmap` to read it by either |
 | `timerfd`, `eventfd2` | **Yes,** and [both are used](rattle/native_relay/src/alarm.rt) |
 | `Signals` | **Not yet.** It would replace no foreign code. [`moq_drain`](#a-relay-that-leaves) decides whom to send a GOAWAY and when to close, but the records of `native_relay` have none, so a relay that speaks QUIC is the one to use both |
-| `Logged`, for a claim about a file's calls | **Not for the archive,** whose [order of writes](#archive-core) is proven of a model, while Rust talks to an object store. It fits [`snek`'s cache and ledger](quest/m12/snek-native-rattle.md), if those get a claim about files |
+| `Logged`, for a claim about a file's calls | **Not for the archive,** whose [order of writes](#archive-core) is proven of a model, while Rust talks to an object store. It fits [`snek`'s cache](quest/m12/snek-native-rattle.md), if that gets a claim about files |
 | `std::env` | **Yes,** and it is used. The arguments and the environment are in memory from the start, so they take no system call |
 | `net::dns::Resolver`, to dial only what is allowed | **No.** `look_up` promises only not to panic, and not whose addresses it gives. A check of an address can be proven without it, and the dialing is in Rust |
 
@@ -2705,7 +2707,22 @@ These are single runs. The MIR had the same bytes each time.
 
 `just toolchain` takes about 26 seconds, and then 4 GB of disk.
 
-**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](snek.toml), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove: its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [154 mistakes](snek/planted.py) that we planted in `snek`, one at a time. For the 16 that need Rattle, a step that already ran with the same command and inputs [gives what it gave then](snek/replay.py), which nothing else does.
+**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](snek.toml), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove, though [a copy of its ledger in Rattle](#the-ledger-in-rattle) is: its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [159 mistakes](snek/planted.py) that we planted in `snek`, one at a time. For the 16 that need Rattle, a step that already ran with the same command and inputs [gives what it gave then](snek/replay.py), which nothing else does.
+
+### The ledger in Rattle
+
+[`snek_ledger`](rattle/snek_ledger) is the part of `snek` that says `proven`, in Rattle, and [`snek_key`](rattle/snek_key) makes the keys under which results are kept. **The Rust `snek` still decides everything.** The native one [takes over](quest/m12/snek-native-rattle.md) once the rest is ported.
+
+**What is proven** is [`a_verdict_finished`](rattle/snek_ledger/lemmas/Verdicts.antt). If the ledger answers `proven`, then for each step that the crate needs, some process finished with status 0 that had this step's compiler, standard library, sandbox, command and files. Its command was one of Rattle's that prove, without `--trial`. What it read was ours, or written by another such process, [and so on](rattle/snek_ledger/specs/Runs.antt) down to our own files. If a run had other inputs, then its text and the step's have the same SHA-256, and the theorem names both.
+
+| It trusts | For |
+|---|---|
+| Whoever reports a run, and the cache | That a process with these inputs did finish with status 0, and wrote these files |
+| Whoever hashes the files | The theorem is about their hashes |
+| [The plan](snek/src/plan.rs) | Which steps a crate needs, and which files each reads |
+| Rattle | What its own verdict is worth |
+
+**What is only tested** is that it says `proven` when it should: one that always said `unknown` would pass the proof. [One test](generated/snek_ledger/tests/snek.rs) gives the same random histories to the Rust and to [what `snek rs` makes of the Rattle](generated/snek_ledger), with steps that fail, finish out of turn, or were spoiled, such as by `--trial`. Every answer has to be the same. This found that the Rust said `conditional` of a foreign step that starts from a folder in no key, which it now refuses.
 
 ### How fast a crate is
 

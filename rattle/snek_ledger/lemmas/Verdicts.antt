@@ -1,0 +1,46 @@
+-- What `proven` comes to, for each step that a crate needs.
+from Prim.Native.Nat use ℕ
+from Rattle.snek_key.specs.Requests use Collides, IsSame
+from Rattle.snek_key.types use request-Entry as Entry, request-Request as Request
+from Rattle.snek_ledger.specs.Commands use proves
+from Rattle.snek_ledger.specs.Lemmas.Proofs use TRIAL, no_trial
+from Rattle.snek_ledger.specs.Runs use IsProven, Ran, Run, Shown, by_run
+from Rattle.snek_ledger.specs.Steps use Has, at, is_fine, request
+from Rattle.snek_ledger.types use ledger-Ledger as Ledger, ledger-Step as Step, settle-Aim as Aim
+from RattleGenerated.Prelude use Bool, Option, Some, false, not, true, ◌&&◌, ◌||◌
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, subst, sym, ◌≡◌
+
+fine_proves : (step : Step) → is_fine false step ≡ true → proves false step.command ≡ true
+fine_proves step is = go step.is_kept (proves false step.command) is
+  where
+    go : (kept proves : Bool) → (not kept && (proves || (false && step.is_foreign))) ≡ true → proves ≡ true
+    go false true _ = refl
+    go false false is = absurd (grind_qf only is)
+    go true _ is = absurd (grind_qf only is)
+
+-- A process ended with status 0 that had what this step asks for, and it was no trial. Or it had something else, and we have two
+-- texts that break SHA-256.
+pub record Verdict (h : List Run) (it : Ledger) (id : ℕ) : Type 0 where
+  pub step : Step
+  pub files : List Entry
+  pub is_step : at it.steps id ≡ Some step
+  pub ran : Request
+  pub wrote : List Entry
+  pub ended : Ran h ran wrote
+  pub same : ((ran ≡ request it.toolchain step files) × (Has ran.command TRIAL → ⊥)) ⊎ Collides ran (request it.toolchain step files)
+
+of_run : (h : List Run) (it : Ledger) (id : ℕ) {wrote : List Entry}
+    → Shown h it.toolchain it.steps (is_fine false) id wrote → Verdict h it id
+of_run h it id {wrote} (by_run step files ran is_step fine _ ended same) = record {
+  step = step; files = files; is_step = is_step; ran = ran; wrote = wrote; ended = ended;
+  same = elim same [
+    | inl is ↦ inl (is, subst (λ it. Has it.command TRIAL → ⊥) (sym is) (no_trial false step.command (fine_proves step fine)).0)
+    | inr collides ↦ inr collides
+  ]
+}
+
+pub a_verdict_finished : (h : List Run) (it : Ledger) (aim : Aim) (mir : Option (List ℕ)) → IsProven h it aim mir
+    → (id : ℕ) → Has aim.needs id → Verdict h it id
+a_verdict_finished h it aim mir proven id needed = of_run h it id (proven.2.1 id needed).shown

@@ -2575,7 +2575,11 @@ A review found four more:
 
 Each has [a test](generated/moq_session/tests/announce.rs) that fails without its fix.
 
-Lists of tracks had one, which the random scripts found: a second request for the same list replaces the first, but the first may arrive later, and then it replaced the newer one. Now the order counts in which the peer opened them.
+Lists of tracks had four. The random scripts found one: a second request for the same list replaces the first, but the first may arrive later, and then it replaced the newer one. Now the order counts in which the peer opened them. A review found three more, of which the last cost time only:
+
+- A track that had finished before it was offered was told of as removed.
+- `publish` told peers a maximum age that this side doesn't keep to. It refuses one now.
+- To hear of one track copied all that waited behind it.
 
 **It takes fewer instructions than `moq-net`.** `just rs-bench moq_session` compares the first two, and `swole` counts all three. It sends one group from one session to another. "Steps" has no transport, and the other two use the same one, in memory:
 

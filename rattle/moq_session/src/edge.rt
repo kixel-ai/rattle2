@@ -299,14 +299,10 @@ impl Info {
 
     /// None if this publisher can't keep to it.
     fn offered(self) -> Option<TrackInfo> {
-        if self.timescale.is_some() || self.is_compressed || self.refresh_ratio.is_some() || self.refresh_interval.is_some() {
+        if self.max_age.is_some() || self.timescale.is_some() || self.is_compressed || self.refresh_ratio.is_some() || self.refresh_interval.is_some() {
             return None;
         }
-        let max_age = match self.max_age {
-            Some(it) => Some(Duration::from_millis(it)),
-            None => None,
-        };
-        Some(TrackInfo { refresh: Refresh::default(), priority: self.priority, max_age, timescale: None, compression: Compression::None })
+        Some(TrackInfo { refresh: Refresh::default(), priority: self.priority, max_age: None, timescale: None, compression: Compression::None })
     }
 
     fn told(info: TrackInfo) -> Info {
@@ -611,7 +607,7 @@ impl Endpoint {
     // ---- The tracks that it publishes and subscribes to
 
     /// Offers a track of a broadcast to the peer. False if the broadcast isn't one or has a track of that name or 256 already, or
-    /// if what `info` says can't be sent, or isn't so: this side has no times, compression or refresh yet.
+    /// if what `info` says can't be sent, or isn't so: this side has no maximum age, times, compression or refresh yet.
     ///
     /// A broadcast is there while it is announced or has a track. A peer that names no identity gets the newest of its path.
     pub fn publish(&mut self, path: &str, identity: &str, name: &str, info: Info, track: Track) -> bool {
@@ -751,7 +747,7 @@ impl Endpoint {
         self.own(path, identity, Change::Live(claim))
     }
 
-    /// Announces it no more: it ended.
+    /// Announces it no more: it ended. Its tracks have to be taken back too, or a peer that knows of it can still have them.
     pub fn unannounce(&mut self, path: &str, identity: &str) -> bool {
         self.own(path, identity, Change::Ended)
     }
@@ -982,14 +978,17 @@ impl Endpoint {
 
     pub fn finish_track(&mut self, track: Track) {
         let Some(it) = self.it_mut() else { return };
-        it.engine.finish_track(track.0);
-        it.session.finish_track(track.0);
+        // It may be closed already.
+        if it.engine.next_key(track.0).is_some() {
+            it.engine.finish_track(track.0);
+            it.session.finish_track(track.0);
+        }
     }
 
     /// Drops a track with its groups, and offers it no more.
     pub fn close_track(&mut self, track: Track) {
         let Some(it) = self.it_mut() else { return };
-        it.session.unpublish(track.0);
+        it.session.close_track(track.0);
         it.engine.close_track(track.0);
     }
 

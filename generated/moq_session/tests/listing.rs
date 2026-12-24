@@ -235,18 +235,15 @@ fn a_peer_tells_what_it_has() {
     assert_eq!((peer.end.is_quiet(), peer.closed), (true, None));
 }
 
-/// What each track says of itself.
+/// What a track says of itself. `parity/wire` has moq-net say more than this publisher can.
 #[test]
 fn a_peer_tells_what_its_tracks_say_of_themselves() {
     let mut peer = Peer::new(SETUP);
     let stream = peer.list(None);
-    // A priority of 2, 3 s, a refresh from 4 times on and after 5 ms, 1,000 units per second, and deflate, in the order of
-    // TRACK_INFO, which `parity/wire` compares with moq-net's.
     let mut other = endpoint(Origin::new(8), Rights::all());
     let track = other.open_track().unwrap();
     let info = Info {
-        priority: 2,
-        max_age: Some(3000),
+        priority: -2,
         ..plain()
     };
     assert!(other.publish("a", "one", "v", info, track));
@@ -741,6 +738,33 @@ fn a_listing_ends_with_the_rights_to_it() {
     assert_eq!(peer.end_of(stream), Some(UNAUTHORIZED));
 }
 
+/// It counts too if a track finished before it was offered, or while it wasn't.
+#[test]
+fn a_track_can_finish_before_it_is_offered() {
+    let mut peer = Peer::new(SETUP);
+    assert!(peer.end.announce("a", "one", 1));
+    let stream = peer.ask(&tracks("a", "", &[0]));
+    let track = peer.end.open_track().unwrap();
+    peer.end.finish_track(track);
+    for name in ["v", "w"] {
+        assert!(peer.end.publish("a", "one", name, plain(), track));
+        peer.end.unpublish(track);
+        // Nobody read of it.
+        assert_eq!(
+            peer.read(stream, usize::MAX),
+            SYNCED[..if name == "v" { 2 } else { 0 }]
+        );
+        assert!(peer.end.publish("a", "one", name, plain(), track));
+        assert_eq!(peer.read(stream, usize::MAX), add(name));
+        peer.end.unpublish(track);
+        assert_eq!(peer.read(stream, usize::MAX), finish(name));
+    }
+    assert!(peer.end.publish("a", "one", "v", plain(), track));
+    assert_eq!(peer.read(stream, usize::MAX), add("v"));
+    peer.end.close_track(track);
+    assert_eq!(peer.read(stream, usize::MAX), finish("v"));
+}
+
 /// A listing doesn't keep open a session that closes itself, and there is no new one.
 #[test]
 fn a_listing_holds_no_session_open() {
@@ -771,7 +795,7 @@ fn some_tracks_cannot_be_offered() {
     let track = end.open_track().unwrap();
     let wrong = [
         Info {
-            max_age: Some(u64::MAX),
+            max_age: Some(3000),
             ..plain()
         },
         Info {

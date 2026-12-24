@@ -21,8 +21,8 @@ fn ours(news: Listed, name: &str) -> String {
     };
     match news {
         Listed::Track(it) => format!(
-            "+{name} {} {:?} {:?} {}",
-            it.priority, it.timescale, it.max_age, it.is_compressed
+            "+{name} {} {:?} {:?} {} {:?}",
+            it.priority, it.timescale, it.max_age, it.is_compressed, it.refresh_ratio
         ),
         Listed::Datagrams {
             priority,
@@ -46,11 +46,12 @@ fn theirs(news: Result<Option<TracksEvent>, Error>) -> String {
     match news {
         Ok(Some(TracksEvent::Added { name, info, .. })) => match info {
             Info::Track(it) => format!(
-                "+{name} {} {:?} {:?} {}",
+                "+{name} {} {:?} {:?} {} {:?}",
                 it.priority,
                 it.timescale.map(|it| it.as_u64()),
                 it.max_age.map(|it| it.as_millis() as u64),
-                it.compression == track::Compression::Deflate
+                it.compression == track::Compression::Deflate,
+                it.refresh.ratio
             ),
             Info::Datagrams(it) => format!(
                 "+d:{name} {} {:?}",
@@ -87,7 +88,7 @@ async fn heard(driver: &mut Driver, tracks: &mut Tracks) -> String {
     theirs(news)
 }
 
-const PLAIN: &str = "0 None None false";
+const PLAIN: &str = "0 None None false None";
 
 fn serves(origin: &Producer, forwards: bool) -> Theirs<'_> {
     Theirs {
@@ -116,13 +117,14 @@ fn we_hear_what_they_have() {
                     .with_timescale(Timescale::MILLI)
                     .with_max_age(Duration::from_secs(3))
                     .with_priority(9)
+                    .with_refresh(track::Refresh::default().with_ratio(4))
                     .with_compression(track::Compression::Deflate);
                 let video = broadcast.create_track("v", info).unwrap();
                 let info = datagram::Info::default()
                     .with_timescale(Timescale::MILLI)
                     .with_priority(-2);
                 // A track of each kind may have one name.
-                let mut inputs = broadcast.create_datagrams("v", info).unwrap();
+                let inputs = broadcast.create_datagrams("v", info).unwrap();
                 let theirs = serves(&origin, forwards);
                 let (_session, mut driver) =
                     link(theirs, is_client, room, endpoint(7, forwards)).await;
@@ -134,7 +136,10 @@ fn we_hear_what_they_have() {
                 first.sort();
                 assert_eq!(
                     first,
-                    ["+d:v -2 Some(1000)", "+v 9 Some(1000) Some(3000) true"]
+                    [
+                        "+d:v -2 Some(1000)",
+                        "+v 9 Some(1000) Some(3000) true Some(4)"
+                    ]
                 );
                 assert_eq!(hear(&mut driver, stream).await, "synced");
 
@@ -179,7 +184,7 @@ fn they_hear_what_we_have() {
                 options
             };
             let mut tracks = remote.tracks_with(options).unwrap();
-            for wanted in ["+v 9 None None false", "+d:v -2 Some(1000)", "synced"] {
+            for wanted in ["+v 9 None None false None", "+d:v -2 Some(1000)", "synced"] {
                 assert_eq!(heard(&mut driver, &mut tracks).await, wanted);
             }
             let long = "x".repeat(300);

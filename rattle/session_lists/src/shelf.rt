@@ -1,6 +1,6 @@
 //! The tracks that this side offers, by their broadcasts.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use moq_coding::coding::Encoder;
 use moq_coding::{Identity, Path};
@@ -20,8 +20,6 @@ pub struct Shown {
     pub info: Listed,
     /// Where the engine has it. None if it isn't there, as for one of datagrams.
     pub track: Option<Id>,
-    /// Nothing more comes in it.
-    pub is_finished: bool,
 }
 
 /// A track that its broadcast has no more.
@@ -108,7 +106,7 @@ impl Shelf {
         if !is_sayable || self.tracks.len() >= TRACKS_MAX || self.place(info.kind(), name).is_some() {
             return false;
         }
-        self.tracks.push(Shown { name: String::from(name), info, track, is_finished: false });
+        self.tracks.push(Shown { name: String::from(name), info, track });
         true
     }
 
@@ -120,7 +118,7 @@ impl Shelf {
         if at < self.whole {
             self.whole -= 1;
         }
-        Some(Gone { shelf: self.number, at, kind: it.info.kind(), name: it.name, is_finished: it.is_finished })
+        Some(Gone { shelf: self.number, at, kind: it.info.kind(), name: it.name, is_finished: false })
     }
 }
 
@@ -130,12 +128,14 @@ pub struct Shelves {
     all: BTreeMap<Path, Vec<Shelf>>,
     /// The number of the next.
     next: u64,
+    /// The tracks of the engine that nothing more comes in, by their serial numbers.
+    finished: BTreeSet<u64>,
     version: Version,
 }
 
 impl Shelves {
     pub fn new(version: Version) -> Shelves {
-        Shelves { all: BTreeMap::new(), next: 0, version }
+        Shelves { all: BTreeMap::new(), next: 0, finished: BTreeSet::new(), version }
     }
 
     /// A broadcast by its number.
@@ -229,17 +229,15 @@ impl Shelves {
         false
     }
 
-    /// Nothing more comes in this track of the engine.
+    /// Nothing more comes in this track of the engine, which may be in a broadcast or not. [`Shelves::forget`] has to follow at
+    /// some time.
     pub fn finish(&mut self, track: Id) {
-        'paths: for shelves in self.all.values_mut() {
-            'shelves: for shelf in shelves.iter_mut() {
-                'tracks: for it in shelf.tracks.iter_mut() {
-                    if it.track == Some(track) {
-                        it.is_finished = true;
-                    }
-                }
-            }
-        }
+        self.finished.insert(track.serial());
+    }
+
+    /// The engine has this track no more.
+    pub fn forget(&mut self, track: Id) {
+        self.finished.remove(&track.serial());
     }
 
     /// Takes a track of the engine out of all broadcasts that have it. The listings have to hear of each, in this order.
@@ -254,10 +252,12 @@ impl Shelves {
                 }
             }
         }
+        let is_finished = self.finished.contains(&track.serial());
         let mut all = Vec::new();
         // The last first, so that the others stay where they are.
         'found: for (path, number, at) in found.iter().rev() {
-            if let Some(gone) = self.remove_at(path, *number, *at) {
+            if let Some(mut gone) = self.remove_at(path, *number, *at) {
+                gone.is_finished = is_finished;
                 all.push(gone);
             }
         }

@@ -53,6 +53,12 @@ impl Session {
         self.shelves.finish(track);
     }
 
+    /// The engine has a track no more.
+    pub fn close_track(&mut self, track: Id) {
+        self.unpublish(track);
+        self.shelves.forget(track);
+    }
+
     /// Whether a broadcast is there without a track too.
     pub fn announce(&mut self, path: &Path, identity: &Identity, is_announced: bool) {
         self.shelves.announce(path, identity, is_announced);
@@ -254,7 +260,10 @@ impl Session {
             return;
         }
         match it.hear(&mut stream.inbox, VERSION, resync) {
-            Ok(Heard::News) => stream.notice = Some(Notice::Listed),
+            Ok(Heard::News) => {
+                stream.notice = Some(Notice::Listed);
+                return;
+            }
             Ok(Heard::Nothing) => {}
             Ok(Heard::Full) => {
                 // The session goes on without it.
@@ -268,6 +277,7 @@ impl Session {
                 return;
             }
         }
+        // Only now, as this copies what is left.
         stream.inbox.compact();
         if stream.is_waiting && stream.inbox.held() < IN_MAX {
             stream.is_waiting = false;

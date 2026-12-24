@@ -316,6 +316,7 @@ impl Stream {
             self.stop = Some(code);
         }
         self.rereads = false;
+        self.is_waiting = false;
         self.is_ending = false;
         self.inbox = Inbox::new();
     }

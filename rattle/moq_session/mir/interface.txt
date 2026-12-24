@@ -600,7 +600,7 @@ public_fn "moq_session::edge::impl-Endpoint::is_quiet" {
 }
 public_fn "moq_session::edge::impl-Endpoint::publish" {
     doc Offers a track of a broadcast to the peer. False if the broadcast isn't one or has a track of that name or 256 already, or
-    doc if what `info` says can't be sent, or isn't so: this side has no times, compression or refresh yet.
+    doc if what `info` says can't be sent, or isn't so: this side has no maximum age, times, compression or refresh yet.
     doc
     doc A broadcast is there while it is announced or has a track. A peer that names no identity gets the newest of its path.
     on "Endpoint" "moq_session::edge::Endpoint"
@@ -733,7 +733,7 @@ public_fn "moq_session::edge::impl-Endpoint::announce" {
     result "bool"
 }
 public_fn "moq_session::edge::impl-Endpoint::unannounce" {
-    doc Announces it no more: it ended.
+    doc Announces it no more: it ended. Its tracks have to be taken back too, or a peer that knows of it can still have them.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"

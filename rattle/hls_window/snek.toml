@@ -1,4 +1,4 @@
-deps = ["hls_grid"]
+deps = ["hls_escape", "hls_grid"]
 
 # What it is a port of.
 [oracle.files."moq.hls-export"]

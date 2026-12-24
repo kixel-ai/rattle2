@@ -478,6 +478,28 @@ impl Grid {
     pub fn is_pending(&self) -> bool {
         self.pending.is_some()
     }
+
+    /// The oldest group that no completed segment has: the first of the open segment, or else the one that waits for a place.
+    pub fn unplaced(&self) -> Option<u64> {
+        if let Newest::Open(it) = &self.newest && let Some(first) = it.groups.first() {
+            return Some(first);
+        }
+        match &self.pending {
+            Some(group) => Some(group.start),
+            None => None,
+        }
+    }
+
+    /// Whether a segment from `start` on is still to be completed. A group that waits may be put into the segment after its own.
+    pub fn is_waiting(&self, start: u64) -> bool {
+        if let Newest::Open(it) = &self.newest && it.segment >= start {
+            return true;
+        }
+        match &self.pending {
+            Some(group) => group.pts / self.length as u128 + 1 >= start as u128,
+            None => false,
+        }
+    }
 }
 
 /// `at` if it is after `pts`.

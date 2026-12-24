@@ -38,7 +38,7 @@ impl Expiry {
 
     /// Whether the media of `row` may go before the segment after `newest` is listed. That is once the one after it starts, at
     /// most the slack past its line. A part more covers the frame that says so and a request on its way.
-    fn passes(&self, row: &Row, newest: &Row) -> bool {
+    pub fn passes(&self, row: &Row, newest: &Row) -> bool {
         let line = (self.length as u128 * (newest.segment as u128 + 2)).min(u64::MAX as u128);
         let listing = line.max(newest.end).saturating_add((self.length / SLACK) as u128 + MAX_PART);
         // The group after its first is in the row or ends it. The content of a lone group may end earlier.
@@ -62,7 +62,7 @@ pub struct Kept {
 }
 
 /// Whether to drop the oldest of `count` rows, of which the others last for `rest`.
-fn evicts(depth: u128, count: usize, rest: u128) -> bool
+pub fn evicts(depth: u128, count: usize, rest: u128) -> bool
     ensures { result ≡ false → count ≤ 256 }
 {
     count > MAX_ROWS || count >= 2 && rest >= depth
@@ -97,8 +97,8 @@ pub struct Window {
 }
 
 impl Window {
-    /// An empty one, for a playlist of `depth` nanoseconds.
-    pub fn new(depth: u128) -> Window
+    /// An empty one, for a playlist of `depth` nanoseconds whose first segment is `start` or a later one.
+    pub fn new(depth: u128, start: u64) -> Window
         ensures { (result.rows ≡ []) × (result.phase ≡ types.Live) }
         ensures holds { specs.Holds 0 [] result }
     {
@@ -109,7 +109,7 @@ impl Window {
             media_count: 0,
             media_duration: 0,
             lost_before: 0,
-            sequence: 0,
+            sequence: start,
             discontinuity: 0,
             phase: Phase::Live,
             resets: 0,

@@ -12,7 +12,6 @@ pub mod chunk;
 pub mod handshake;
 mod header;
 pub mod serializer;
-mod sha256;
 
 /// 0 if the cases find no wrong byte.
 fn main() -> u8 {

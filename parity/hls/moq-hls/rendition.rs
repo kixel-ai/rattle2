@@ -1,16 +1,18 @@
 //! Moves a real rendition as its watcher does, but from a script. A child of moq-hls's `export/rendition.rs`, whose watcher is
 //! private.
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use hang::catalog::{Clock, Container, VideoCodec, VideoConfig};
+use hang::catalog::{Clock, Container, H264, VideoCodec, VideoConfig};
 use moq_net::Timestamp;
 
 use super::super::driver::Spawner;
 use super::super::renditions;
 use super::super::segments::open::Reader;
 use super::{At, Follow, Init, Rendition, grid};
+use super::super::renditions::open::{register, set_baseline};
 use crate::open::{put, put_all, put_option};
 
 pub(crate) struct Export {
@@ -164,5 +166,334 @@ impl Export {
         if let Some(cursor) = &mut self.cursor {
             cursor.read(&self.rendition.live, is_served, out);
         }
+    }
+}
+
+/// What a script gives of a track, apart from its names.
+#[derive(Clone, Copy)]
+pub(crate) struct Config {
+    pub interval: u64,
+    pub tag: u8,
+    pub track: u8,
+    pub size: Option<(u32, u32)>,
+    pub max_age: Option<u64>,
+}
+
+impl Config {
+    /// Its init segment needs media, so the script says when there is one.
+    fn video(self) -> VideoConfig {
+        let mut config = VideoConfig::new(H264 {
+            in_band: true,
+            profile: 0x4d,
+            constraints: 0,
+            level: 0x1f,
+        });
+        config.container = Container::Legacy;
+        config.track = Some(format!("track-{}", self.track));
+        config.coded_width = self.size.map(|it| it.0);
+        config.coded_height = self.size.map(|it| it.1);
+        config
+    }
+}
+
+/// The tags that a script has.
+fn tag(it: u8) -> &'static str {
+    match it {
+        0 => "r8-00000000",
+        1 => "r8-11111111",
+        2 => "r8-22222222",
+        _ => "r8-33333333",
+    }
+}
+
+/// A rendition whose watcher runs.
+struct Watched {
+    rendition: Arc<Rendition>,
+    weak: Weak<Rendition>,
+    follow: Follow,
+    /// What `Step::Previous` waits for.
+    previous: Option<Arc<Rendition>>,
+    is_started: bool,
+}
+
+/// A rendition whose track is replaced, with what `WatchMedia` and `sync` do of it.
+pub(crate) struct Replaced {
+    producer: renditions::Producer,
+    source: moq_mux::Source,
+    /// The one that the catalog has, or had last.
+    newest: Arc<Rendition>,
+    watched: VecDeque<Watched>,
+    runs: u8,
+    /// Closing any of them would end the rendition.
+    _open: (
+        moq_net::origin::Producer,
+        moq_net::broadcast::Producer,
+        super::super::Driver,
+    ),
+}
+
+impl Replaced {
+    pub(crate) fn new(config: Config, depth: u64, least: u64) -> Self {
+        let (origin, _) = moq_net::origin::Producer::new(moq_net::origin::Config::default());
+        let broadcast = moq_net::broadcast::Info::new().produce();
+        let source = moq_mux::Source::new(origin.consume(), broadcast.consume());
+        let (spawner, driver) = Spawner::new();
+        let producer = renditions::Producer::new(Duration::from_nanos(depth), spawner, false);
+        set_baseline(&producer, least);
+        let newest = register(&producer, Self::rendition(&producer, &source, config));
+        let mut it = Self {
+            producer,
+            source,
+            newest,
+            watched: VecDeque::new(),
+            runs: 0,
+            _open: (origin, broadcast, driver),
+        };
+        it.watch();
+        it
+    }
+
+    fn rendition(
+        producer: &renditions::Producer,
+        source: &moq_mux::Source,
+        config: Config,
+    ) -> Rendition {
+        let interval = Duration::from_nanos(config.interval);
+        let video = config.video();
+        let name = "video".into();
+        let mut rendition =
+            Rendition::video(name, &video, source, interval, None, producer.fanout())
+                .expect("a plain config");
+        rendition.tag = tag(config.tag).into();
+        *rendition.max_age.lock().expect("one thread") = config.max_age.map(Duration::from_nanos);
+        rendition
+    }
+
+    /// As `Step::Start` does it.
+    fn watch(&mut self) {
+        let rendition = self.newest.clone();
+        let mut follow = Follow::new(&rendition);
+        follow.broken = rendition.claim().broken;
+        self.watched.push_back(Watched {
+            weak: Arc::downgrade(&rendition),
+            follow,
+            previous: rendition.lineage().pop(),
+            rendition,
+            is_started: false,
+        });
+        self.go_on();
+    }
+
+    /// What the watchers do before they wait for media.
+    fn go_on(&mut self) {
+        self.watched.retain(|it| {
+            // As `poll_retired` says.
+            let claim = it.rendition.claim();
+            let is_over = claim.retired && !claim.pending;
+            drop(claim);
+            if is_over {
+                it.rendition.end();
+                it.rendition.close();
+            }
+            !is_over
+        });
+        // As `Step::Previous` does it.
+        for it in self.watched.iter_mut().filter(|it| !it.is_started) {
+            let Some(previous) = it.previous.take() else {
+                it.is_started = true;
+                continue;
+            };
+            if !previous.live.window().closed {
+                it.previous = Some(previous);
+                continue;
+            }
+            it.is_started = true;
+            let (next, boundary, covered) = {
+                let claim = previous.claim();
+                (claim.next, claim.boundary, claim.covered)
+            };
+            let mut claim = it.rendition.claim();
+            claim.start = claim.start.max(next);
+            claim.next = claim.next.max(next);
+            claim.covered = covered;
+            if it.rendition.continues(&previous) {
+                it.follow.after = boundary;
+            }
+        }
+        // Once another starts, no playlist lists what the one before it still reads. That is so after another run began.
+        if let Some(newest) = self.watched.iter().rposition(|it| it.is_started) {
+            self.watched.drain(..newest);
+        }
+        // A playlist does it too. The port lets go of a track at once.
+        self.newest.inherited(&self.newest.live.window().segments);
+    }
+
+    pub(crate) fn replace(&mut self, config: Config) {
+        let handoff = self.newest.retire(Some(&config.video()));
+        let next = Self::rendition(&self.producer, &self.source, config).after(Some(&handoff));
+        drop(handoff);
+        self.newest = register(&self.producer, next);
+        self.watch();
+    }
+
+    pub(crate) fn retire(&mut self) {
+        drop(self.newest.retire(None));
+        self.go_on();
+    }
+
+    pub(crate) fn is_waiting(&self) -> bool {
+        let first = self.watched.front();
+        first.is_some_and(|it| !Arc::ptr_eq(&it.rendition, &self.newest))
+    }
+
+    pub(crate) fn set_init(&mut self, init: u8) {
+        self.newest.run_mut().init = (init > 0).then(|| {
+            Arc::new(Init {
+                bytes: Default::default(),
+                hash: format!("0000000{}", init % 8),
+            })
+        });
+    }
+
+    /// Lists what the first watched one placed, and says whether that one goes on.
+    fn step(&mut self, step: impl FnOnce(&mut Watched) -> Option<crate::Result<()>>) {
+        if let Some(it) = self.watched.front_mut()
+            && let Some(done) = step(it)
+        {
+            done.expect("it lists");
+            let it = self.watched.pop_front().expect("the first");
+            it.rendition.end();
+            it.rendition.close();
+        }
+        self.go_on();
+    }
+
+    /// As `Follow::first` does it.
+    pub(crate) fn group(
+        &mut self,
+        start: u64,
+        pts: Timestamp,
+        media: Timestamp,
+        reach: Timestamp,
+        size: Option<(u32, u32)>,
+    ) {
+        self.step(|it| {
+            let mut slots = it.follow.grid.group(start, pts, media);
+            slots.extend(it.follow.grid.reach(reach));
+            if let Some(size) = size
+                && it.follow.size != Some(size)
+            {
+                it.follow.size = Some(size);
+                it.follow.resized = Some(start);
+            }
+            let read = Some((start, Some(At { place: pts, media })));
+            it.follow.list(&it.weak, slots, read, size, false)
+        });
+    }
+
+    pub(crate) fn reach(&mut self, at: Timestamp) {
+        self.step(|it| {
+            let slots = it.follow.grid.reach(at);
+            it.follow.list(&it.weak, slots, None, None, false)
+        });
+    }
+
+    /// As `Follow::poll_end` does it.
+    pub(crate) fn end(&mut self, at: Timestamp) {
+        self.step(|it| {
+            let first = it.follow.grid.unplaced();
+            let resizing = it.follow.resized.zip(first);
+            if resizing.is_some_and(|(resized, first)| resized >= first) {
+                it.follow.grid.declare(at);
+                return None;
+            }
+            let slots = it.follow.grid.end(at);
+            it.follow.list(&it.weak, slots, None, None, false)
+        });
+    }
+
+    pub(crate) fn stop(&mut self, start: Option<u64>, at: Timestamp) {
+        self.step(|it| {
+            let slots = it.follow.grid.stop(at);
+            let read = start.map(|start| (start, None));
+            it.follow.list(&it.weak, slots, read, None, false)
+        });
+    }
+
+    pub(crate) fn break_continuity(&mut self) {
+        self.step(|it| it.follow.break_continuity(&it.weak));
+    }
+
+    pub(crate) fn finish(&mut self, reach: Option<Timestamp>, end: Option<Timestamp>) {
+        self.step(|it| match it.follow.finish(&it.weak, reach, end) {
+            std::task::Poll::Ready(done) => Some(done),
+            std::task::Poll::Pending => unreachable!("it waits for nothing"),
+        });
+    }
+
+    pub(crate) fn fail(&mut self) {
+        if let Some(it) = self.watched.pop_front() {
+            it.rendition.fail(crate::Error::NoVariants);
+            it.rendition.close();
+        }
+        self.go_on();
+    }
+
+    pub(crate) fn fail_all(&mut self) {
+        super::super::renditions::open::fail(&self.producer);
+        // Their windows are closed, so nothing that they read is listed.
+        self.watched.clear();
+    }
+
+    pub(crate) fn cut(&mut self) {
+        self.producer.cut();
+        self.watched.clear();
+    }
+
+    pub(crate) fn restart(&mut self) {
+        self.runs = self.runs.wrapping_add(1);
+        let name = format!("run{}", self.runs % 8);
+        self.producer.fanout().set_generation(Some(name.into()));
+        self.go_on();
+    }
+
+    pub(crate) fn playlist(&self, out: &mut Vec<u8>) {
+        if let Ok(Some(text)) = self.newest.media_playlist(None) {
+            put_all(text.as_bytes(), out);
+        }
+        out.push(0);
+    }
+
+    pub(crate) fn segment(&self, it: u8, segment: u64, out: &mut Vec<u8>) {
+        // As `Rendition::fetch_numbered` finds it.
+        let own = self.newest.live.row(tag(it), segment);
+        let row = own.or_else(|| {
+            let lineage = self.newest.lineage();
+            lineage.iter().find_map(|one| one.live.row(tag(it), segment))
+        });
+        if let Some(row) = row {
+            let groups = row.groups.prefix(usize::MAX);
+            groups.iter().for_each(|&it| put(it.into(), out));
+            put_option(row.content.map(|it| it.as_nanos()), out);
+        }
+        out.push(0);
+    }
+
+    pub(crate) fn timeline(&self, out: &mut Vec<u8>) {
+        // The port gives its rows before there is an init segment too.
+        let init = self.newest.run_mut().init.take();
+        self.newest.run_mut().init = Some(Arc::new(Init {
+            bytes: Default::default(),
+            hash: String::new(),
+        }));
+        let representation = self.newest.representation();
+        self.newest.run_mut().init = init;
+        if let Ok(it) = representation {
+            for (start, duration) in it.expect("it has an init segment").segments {
+                put(start.into(), out);
+                put(duration.into(), out);
+            }
+        }
+        out.push((!self.newest.live.lists()).into());
     }
 }

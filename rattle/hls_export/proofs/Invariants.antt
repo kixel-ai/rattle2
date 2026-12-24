@@ -4,40 +4,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 use Rattle.hls_export.crate.given as given
-from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
-from Rattle.hls_export.specs use AreSpans, Count, InTurn, Leaves, all_counted, urls
-from Rattle.hls_playlist.specs use segment_urls
-from Rattle.hls_window.specs use length, sequence
-from RattleGenerated.Prelude use List, Some, [], false, ⊤, ◌++◌, ◌≡◌
+from RattleGenerated.Prelude use ⊤
 
 abbrev pub cases-put {𝓁} : given.cases-put-given {𝓁, _}
 cases-put = record { bytes = λ now. ⊤; bytes-measure = λ now. now.rest; }
-
-abbrev pub rendition-list {𝓁} : given.rendition-list-given {𝓁, _}
-rendition-list = record {
-  slots = λ now. (count last : Count) → all_counted (Some count) now.args.slots ≡ Some last
-      → InTurn count now.args.listing.old now.args.window.old []
-      → (seen : Count) × (all_counted (Some seen) now.slots-iterator ≡ Some last) × InTurn seen now.listing.old now.window.old now.rows;
-  rows = λ now. (count last : Count) → all_counted (Some count) now.args.slots ≡ Some last
-      → InTurn count now.args.listing.old now.args.window.old [] → InTurn last now.listing.old now.window.old now.rows-iterator;
-}
-
-abbrev pub rendition-impl-Rendition-listed {𝓁} : given.rendition-impl-Rendition-listed-given {𝓁, _}
-rendition-impl-Rendition-listed = record {
-  covered = λ now. Leaves now.self.now.window.rows now.count;
-  covered-measure = λ now. now.count;
-}
-
-abbrev pub rendition-impl-Rendition-media_playlist {𝓁} : given.rendition-impl-Rendition-media_playlist-given {𝓁, _}
-rendition-impl-Rendition-media_playlist = record {
-  listed = λ now. (before : _) × (now.self.now.window.rows ≡ before ++ now.listed-iterator) × (length now.segments ≡ length before)
-      × (length now.segments ≤ now.count)
-      × (segment_urls now.names.now.generation now.query now.segments
-          ≡ urls now.names.now.generation now.names.now.tag now.query (sequence now.self.now.window) (length now.segments));
-}
-
-abbrev pub rendition-impl-Rendition-timeline {𝓁} : given.rendition-impl-Rendition-timeline-given {𝓁, _}
-rendition-impl-Rendition-timeline = record {
-  spans = λ now. (before : _) × (now.self.now.window.rows ≡ before ++ now.spans-iterator)
-      × AreSpans now.self.now.window.rows now.all;
-}

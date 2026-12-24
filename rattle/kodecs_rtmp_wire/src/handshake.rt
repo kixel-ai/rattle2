@@ -3,7 +3,7 @@
 //!
 //! The caller gives the random bytes, so nothing here makes a system call.
 
-use crate::sha256::hmac;
+use sha256::hmac;
 
 /// Packets 1 and 2 have this many bytes.
 pub const PACKET: usize = 1536;

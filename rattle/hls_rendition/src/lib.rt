@@ -1,0 +1,11 @@
+//! One rendition of a broadcast, whatever tracks and configs its playlist goes through. A publisher may replace a track, or change
+//! its picture's size, and a player goes on under the same playlist. It follows moq-hls's `export/rendition.rs`.
+#![total]
+#![never_panics]
+
+mod cut;
+pub mod track;
+pub mod tracks;
+
+pub use track::{Size, Source};
+pub use tracks::{Listed, Playlist, Tracks};

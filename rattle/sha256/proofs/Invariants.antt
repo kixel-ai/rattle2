@@ -1,0 +1,26 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.sha256.crate.given use compress-given, hmac-given, impl-Sha256-finish-given
+from RattleGenerated.Prelude use ⊤, length, ◌-◌, ◌≤◌, ◌≡◌
+
+abbrev pub compress {𝓁} : compress-given {𝓁, _}
+compress = record {
+  load = λ now. (now.i ≤ 16) × (length now.words ≡ 64);
+  load-measure = λ now. 16 - now.i;
+  extend = λ now. (16 ≤ now.i) × (length now.words ≡ 64);
+  extend-measure = λ now. 64 - now.i;
+  rounds = λ _. ⊤;
+  rounds-measure = λ now. 64 - now.round;
+}
+
+abbrev pub impl-Sha256-finish {𝓁} : impl-Sha256-finish-given {𝓁, _}
+impl-Sha256-finish = record {
+  loop-hash = λ _. ⊤;
+  loop-byte = λ _. ⊤;
+  words = λ now. length now.digest ≡ 32;
+  words-measure = λ now. 8 - now.i;
+}
+
+abbrev pub hmac {𝓁} : hmac-given {𝓁, _}
+hmac = record { key = λ _. ⊤; key-measure = λ now. 64 - now.i }

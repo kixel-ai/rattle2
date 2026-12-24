@@ -1,4 +1,6 @@
-//! SHA-256 (FIPS 180-4) and HMAC (RFC 2104), which the handshake of Flash Player 9 signs its packets with.
+//! SHA-256 (FIPS 180-4) and HMAC (RFC 2104). It never panics, and only tests say that it gives the right hash.
+#![total]
+#![never_panics]
 
 const K: [u32; 64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01,
@@ -125,7 +127,8 @@ fn compress(state: [u32; 8], block: &[u8; 64]) -> [u32; 8] {
     ]
 }
 
-fn hash(bytes: &[u8]) -> [u8; 32] {
+/// The hash of these bytes.
+pub fn hash(bytes: &[u8]) -> [u8; 32] {
     let mut hash = Sha256::new();
     hash.update(bytes);
     hash.finish()

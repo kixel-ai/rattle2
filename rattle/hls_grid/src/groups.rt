@@ -45,6 +45,23 @@ impl Groups {
         self.starts.first().copied()
     }
 
+    /// The start of the last group listed, or `None` for a gap.
+    pub fn last(&self) -> Option<u64> {
+        self.starts.last().copied()
+    }
+
+    /// The first groups, up to the one that starts at `last`.
+    pub fn through(&self, last: u64) -> Groups {
+        let mut starts = Vec::new();
+        'starts: for &start in &self.starts {
+            if start > last {
+                break;
+            }
+            starts.push(start);
+        }
+        Groups { starts, unlisted: 0 }
+    }
+
     /// How many groups there are, listed or not.
     pub fn count(&self) -> u64 {
         (self.starts.len() as u64).saturating_add(self.unlisted)

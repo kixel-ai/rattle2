@@ -17,7 +17,7 @@ replace() {
 }
 # What the scripts move. A child sees what is private to its parent, so nothing of moq's own changes.
 scripts() {
-	for it in rendition segments; do
+	for it in rendition renditions segments; do
 		printf '\n#[path = "../%s/moq-hls/%s.rs"]\npub(crate) mod open;\n' "$up" "$it" >>"$hls/src/export/$it.rs"
 	done
 	printf '\n#[path = "../%s/moq-hls/api.rs"]\npub(crate) mod api;\n' "$up" >>"$hls/src/export/mod.rs"

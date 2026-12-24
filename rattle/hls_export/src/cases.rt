@@ -3,7 +3,7 @@
 //! `parity/hls` compiles this file as Rust, with moq-hls behind `api`. So the two run the same steps, and their answers have to
 //! be the same bytes.
 
-use crate::api::{self, Audio, Export, Grid, Open, Part, Rung, Segment, Snapshot, Timestamp, Video};
+use crate::api::{self, Audio, Config, Export, Grid, Open, Part, Replaced, Rung, Segment, Snapshot, Timestamp, Video};
 
 const SECOND: u64 = 1_000_000_000;
 
@@ -378,6 +378,207 @@ pub fn export(bytes: &[u8]) -> Vec<u8> {
     for _ in 0..4 {
         export.read(true, &mut out);
     }
+    out
+}
+
+/// A group of a track that is read more than once.
+#[derive(Clone, Copy)]
+struct Sent {
+    start: u64,
+    pts: Timestamp,
+    media: Timestamp,
+    reach: Timestamp,
+    size: Option<(u32, u32)>,
+}
+
+/// The publisher's side of a rendition whose track is replaced.
+#[derive(Clone, Copy)]
+struct Feed {
+    track: Track,
+    config: Config,
+    /// The start of the newest group, which only goes up.
+    start: u64,
+    /// The picture's size that keyframes have.
+    size: (u32, u32),
+}
+
+const SIZES: [(u32, u32); 3] = [(640, 360), (1280, 720), (0, 0)];
+
+impl Feed {
+    fn new(script: &mut Script<'_>) -> Feed {
+        let track = Track::new(script);
+        let interval = interval(script);
+        let size = SIZES[(script.byte() % 2) as usize];
+        let config = Config {
+            interval,
+            tag: 0,
+            track: 0,
+            size: if script.flag(4) { None } else { Some(size) },
+            max_age: max_age(script),
+        };
+        Feed { track, config, start: 0, size }
+    }
+
+    /// The next group, whose keyframe may have another size.
+    fn group(&mut self, script: &mut Script<'_>) -> Option<Sent> {
+        self.track.next(script);
+        let media = self.track.late(script);
+        let bits = script.byte();
+        let reach = self.track.seconds((bits / 128) as u64 * 2).saturating_add(media);
+        if bits % 16 == 1 {
+            self.size = SIZES[(bits / 16 % 3) as usize];
+        }
+        self.start += 1 + (bits % 3) as u64;
+        Some(Sent {
+            start: self.start,
+            pts: self.track.after(0)?,
+            media: self.track.after(media)?,
+            reach: self.track.after(reach)?,
+            size: if bits % 32 == 2 { None } else { Some(self.size) },
+        })
+    }
+
+    /// What the catalog says next.
+    fn change(&mut self, script: &mut Script<'_>) {
+        let bits = script.byte();
+        // Most often the picture's size as keyframes have it by now.
+        self.config.size = match bits % 8 {
+            0..=4 => Some(self.size),
+            5 => None,
+            6 => Some(SIZES[0]),
+            _ => self.config.size,
+        };
+        if bits / 8 % 4 == 0 {
+            self.config.track = bits / 32 % 3;
+        }
+        if bits / 32 % 4 != 0 {
+            self.config.tag = script.byte() % 4;
+        }
+        if script.flag(16) {
+            self.config.interval = interval(script);
+        }
+        self.config.max_age = max_age(script);
+    }
+}
+
+fn max_age(script: &mut Script<'_>) -> Option<u64> {
+    if script.flag(3) { Some(script.byte() as u64 % 32 * SECOND) } else { None }
+}
+
+/// A rendition whose track is replaced, whose picture changes its size, and whose publisher starts anew.
+pub fn replace(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let mut out = Vec::new();
+    let mut feed = Feed::new(&mut script);
+    // The groups so far, of which a new subscription may get some again.
+    let mut all: Vec<Sent> = Vec::new();
+    let depth = match script.byte() % 4 {
+        0 => 8 * SECOND,
+        1 => 30 * SECOND,
+        2 => 3600 * SECOND,
+        _ => script.duration(),
+    };
+    let least = script.byte() as u64 % 8;
+    let mut it = Replaced::new(feed.config, depth, least);
+    // Whether the catalog still has it, and how many groups the next track gets again.
+    let mut is_listed = true;
+    let mut again = 0;
+    for _ in 0..200 {
+        if script.rest.is_empty() {
+            break;
+        }
+        let was_waiting = it.is_waiting();
+        match script.byte() % 32 {
+            0..=13 => {
+                if let Some(sent) = feed.group(&mut script) {
+                    all.push(sent);
+                    it.group(sent.start, sent.pts, sent.media, sent.reach, sent.size);
+                }
+            }
+            14 | 15 => {
+                if let Some(at) = feed.track.later(&mut script) {
+                    it.reach(at);
+                }
+            }
+            16..=18 => {
+                if let Some(at) = feed.track.later(&mut script) {
+                    it.end(at);
+                }
+            }
+            19 => {
+                if let Some(at) = feed.track.later(&mut script) {
+                    it.stop(None, at);
+                }
+            }
+            20 => {
+                // A marker is a group of its own.
+                feed.track.next(&mut script);
+                feed.start += 1;
+                if let Some(at) = feed.track.after(0) {
+                    it.stop(Some(feed.start), at);
+                }
+            }
+            21 => it.break_continuity(),
+            22..=25 => {
+                feed.change(&mut script);
+                again = script.byte() as usize % 8;
+                if is_listed {
+                    it.replace(feed.config);
+                    it.set_init(script.byte() % 8);
+                }
+            }
+            26 => it.set_init(script.byte() % 8),
+            27 => {
+                if script.flag(4) {
+                    it.restart();
+                    it.set_init(script.byte() % 8);
+                }
+            }
+            28 => match script.byte() % 32 {
+                1 => {
+                    it.retire();
+                    is_listed = false;
+                }
+                2 => {
+                    it.cut();
+                    is_listed = false;
+                }
+                3 | 4 => it.fail(),
+                5 | 6 => {
+                    let reach = if script.flag(3) { None } else { feed.track.later(&mut script) };
+                    let end = if script.flag(3) { None } else { feed.track.later(&mut script) };
+                    it.finish(reach, end);
+                }
+                7 => {
+                    it.fail_all();
+                    is_listed = false;
+                }
+                _ => it.playlist(&mut out),
+            },
+            29 => {
+                let tag = script.byte() % 4;
+                it.segment(tag, script.byte() as u64, &mut out);
+            }
+            30 => it.timeline(&mut out),
+            _ => it.playlist(&mut out),
+        }
+        if was_waiting && !it.is_waiting() || again > 0 && !it.is_waiting() {
+            // The next track is read from where its subscription starts, which may be groups that the last one had.
+            let from = all.len().saturating_sub(again);
+            again = 0;
+            for at in from..all.len() {
+                let sent = all[at];
+                it.group(sent.start, sent.pts, sent.media, sent.reach, sent.size);
+            }
+        }
+        out.push(it.is_waiting() as u8);
+        it.playlist(&mut out);
+    }
+    it.playlist(&mut out);
+    let reach = if script.flag(3) { None } else { feed.track.later(&mut script) };
+    it.finish(reach, None);
+    it.playlist(&mut out);
+    it.timeline(&mut out);
     out
 }
 

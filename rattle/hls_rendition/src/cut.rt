@@ -1,0 +1,33 @@
+//! The name of a segment that ends within its slot, as another track goes on from there.
+
+use hls_escape::{Token, decimal};
+
+/// The rules that number segments, which each tag names. Another version of them has other numbers.
+const RULES: u8 = 8;
+
+/// The tag for the part of a segment under `tag` that ends at `end`, after the group that starts at `last`.
+///
+/// Another edge may have read other groups by then, so the URL says where this one stopped.
+pub fn cut(tag: &Token, last: u64, end: u128) -> Token {
+    let mut text = Vec::new();
+    text.extend_from_slice(tag.bytes());
+    text.push(b'/');
+    decimal(last as u128, &mut text);
+    text.push(b'/');
+    decimal(end, &mut text);
+    text.push(0);
+    let digit = |half: u8| if half < 10 { b'0' + half } else { b'a' - 10 + half };
+    let mut name = Vec::new();
+    name.push(b'r');
+    decimal(RULES as u128, &mut name);
+    name.push(b'-');
+    let [a, b, c, d, ..] = sha256::hash(&text);
+    for byte in [a, b, c, d] {
+        name.push(digit(byte / 16));
+        name.push(digit(byte % 16));
+    }
+    match Token::new(&name) {
+        Some(name) => name,
+        None => Token::empty(),
+    }
+}

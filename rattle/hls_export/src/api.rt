@@ -4,11 +4,13 @@ use hls_escape::Token;
 use hls_grid::{self as grid, Slot};
 use hls_mpd::{self as mpd, Manifest, Representation, Span};
 use hls_playlist::{self as playlist, Kind, master, media};
+use hls_rendition::Source;
 use hls_window::{Cursor, Next};
 
 use crate::cases::{put, put_all, put_option};
 use crate::clock::Clock;
-use crate::rendition::{Names, Rendition};
+use crate::export;
+use crate::rendition::Rendition;
 
 pub use hls_grid::Timestamp;
 pub use hls_playlist::{Audio, Open, Part, Segment, Snapshot, Video};
@@ -121,7 +123,9 @@ pub struct Export {
 
 impl Export {
     pub fn new(interval: u64, depth: u64, max_age: Option<u64>, clock: Option<(u64, u32)>) -> Export {
-        let mut rendition = Rendition::new(interval, depth as u128);
+        let source = export::source(Vec::new(), token(b"r8-01234567"), interval, None);
+        let mut rendition = Rendition::new(source, depth as u128, 0);
+        rendition.set_init(Some(token(b"0123abcd")));
         rendition.set_max_age(match max_age {
             Some(it) => Some(it as u128),
             None => None,
@@ -134,7 +138,7 @@ impl Export {
     }
 
     pub fn group(&mut self, start: u64, pts: Timestamp, media: Timestamp, reach: Timestamp) {
-        self.rendition.group(start, pts, media, reach);
+        self.rendition.group(start, pts, media, reach, None);
     }
 
     pub fn reach(&mut self, at: Timestamp) {
@@ -146,7 +150,7 @@ impl Export {
     }
 
     pub fn stop(&mut self, at: Timestamp) {
-        self.rendition.stop(at);
+        self.rendition.stop(None, at);
     }
 
     pub fn break_continuity(&mut self) {
@@ -159,8 +163,7 @@ impl Export {
 
     /// The playlist, under names that `parity/hls` gives the real one too.
     pub fn playlist(&self, query: Option<&[u8]>, out: &mut Vec<u8>) {
-        let names = Names::new(token(b"r8-01234567"), None, token(b"0123abcd"));
-        if let Some(text) = self.rendition.media_playlist(&names, self.clock, query) {
+        if let Some(text) = self.rendition.media_playlist(self.clock, query) {
             put_all(&text, out);
         }
         out.push(0);
@@ -178,19 +181,14 @@ impl Export {
 
     /// The groups to fetch for a segment.
     pub fn segment(&self, segment: u64, out: &mut Vec<u8>) {
-        if let Some(row) = self.rendition.segment(segment) {
-            for &start in row.groups.starts() {
-                put(start as u128, out);
-            }
-            put_option(row.content, out);
-        }
+        put_segment(&self.rendition, b"r8-01234567", segment, out);
         out.push(0);
     }
 
     pub fn segment_at(&self, millis: u64, out: &mut Vec<u8>) {
         put_option(
-            match self.rendition.segment_at(millis) {
-                Some(row) => Some(row.segment as u128),
+            match self.rendition.segment_at(b"r8-01234567", millis) {
+                Some(segment) => Some(segment as u128),
                 None => None,
             },
             out,
@@ -223,6 +221,161 @@ impl Export {
             }
         }
         self.cursor = Some(cursor);
+    }
+}
+
+/// What a script gives of a track, apart from its names.
+#[derive(Clone, Copy, Drop)]
+pub struct Config {
+    pub interval: u64,
+    pub tag: u8,
+    pub track: u8,
+    pub size: Option<(u32, u32)>,
+    pub max_age: Option<u64>,
+}
+
+/// The tags that a script has.
+fn tag(it: u8) -> &'static [u8] {
+    match it {
+        0 => b"r8-00000000",
+        1 => b"r8-11111111",
+        2 => b"r8-22222222",
+        _ => b"r8-33333333",
+    }
+}
+
+fn source(config: Config) -> Source {
+    let size = match config.size {
+        Some((width, height)) => Some(export::size(width, height)),
+        None => None,
+    };
+    let mut track = Vec::new();
+    track.push(config.track);
+    export::source(track, token(tag(config.tag)), config.interval, size)
+}
+
+fn put_segment(rendition: &Rendition, tag: &[u8], segment: u64, out: &mut Vec<u8>) {
+    if let Some(it) = rendition.segment(tag, segment) {
+        for &start in it.row.groups.starts() {
+            put(start as u128, out);
+        }
+        put_option(it.row.content, out);
+    }
+}
+
+/// A rendition whose track is replaced.
+#[derive(Drop)]
+pub struct Replaced {
+    rendition: Rendition,
+    least: u64,
+    runs: u8,
+}
+
+impl Replaced {
+    pub fn new(config: Config, depth: u64, least: u64) -> Replaced {
+        let mut rendition = Rendition::new(source(config), depth as u128, 0);
+        rendition.raise_target_duration(least);
+        let mut it = Replaced { rendition, least, runs: 0 };
+        it.set_max_age(config);
+        it
+    }
+
+    fn set_max_age(&mut self, config: Config) {
+        self.rendition.set_max_age(match config.max_age {
+            Some(it) => Some(it as u128),
+            None => None,
+        });
+    }
+
+    pub fn replace(&mut self, config: Config) {
+        self.rendition.replace(source(config));
+        self.rendition.raise_target_duration(self.least);
+        self.set_max_age(config);
+    }
+
+    pub fn is_waiting(&self) -> bool {
+        self.rendition.is_waiting()
+    }
+
+    /// The init segment is built, or not yet.
+    pub fn set_init(&mut self, init: u8) {
+        let name = [b'0', b'0', b'0', b'0', b'0', b'0', b'0', b'0' + init % 8];
+        self.rendition.set_init(if init == 0 { None } else { Some(token(&name)) });
+    }
+
+    pub fn group(&mut self, start: u64, pts: Timestamp, media: Timestamp, reach: Timestamp, size: Option<(u32, u32)>) {
+        let size = match size {
+            Some((width, height)) => Some(export::size(width, height)),
+            None => None,
+        };
+        self.rendition.group(start, pts, media, reach, size);
+    }
+
+    pub fn reach(&mut self, at: Timestamp) {
+        self.rendition.reach(at);
+    }
+
+    pub fn end(&mut self, at: Timestamp) {
+        self.rendition.end(at);
+    }
+
+    pub fn stop(&mut self, start: Option<u64>, at: Timestamp) {
+        self.rendition.stop(start, at);
+    }
+
+    pub fn break_continuity(&mut self) {
+        self.rendition.break_continuity();
+    }
+
+    pub fn finish(&mut self, reach: Option<Timestamp>, end: Option<Timestamp>) {
+        self.rendition.finish(reach, end);
+    }
+
+    pub fn fail(&mut self) {
+        self.rendition.fail();
+    }
+
+    pub fn fail_all(&mut self) {
+        self.rendition.fail_all();
+    }
+
+    pub fn retire(&mut self) {
+        self.rendition.retire();
+    }
+
+    pub fn cut(&mut self) {
+        self.rendition.cut();
+    }
+
+    /// The first run only gets a name.
+    pub fn restart(&mut self) {
+        self.runs = self.runs.wrapping_add(1);
+        let name = [b'r', b'u', b'n', b'0' + self.runs % 8];
+        if self.runs == 1 {
+            self.rendition.label(Some(token(&name)));
+        } else {
+            self.rendition.restart(Some(token(&name)));
+        }
+    }
+
+    pub fn playlist(&self, out: &mut Vec<u8>) {
+        if let Some(text) = self.rendition.media_playlist(None, None) {
+            put_all(&text, out);
+        }
+        out.push(0);
+    }
+
+    pub fn segment(&self, it: u8, segment: u64, out: &mut Vec<u8>) {
+        put_segment(&self.rendition, tag(it), segment, out);
+        out.push(0);
+    }
+
+    pub fn timeline(&self, out: &mut Vec<u8>) {
+        for span in self.rendition.timeline() {
+            put(span.start as u128, out);
+            put(span.duration as u128, out);
+        }
+        out.push(self.rendition.is_finished() as u8);
     }
 }
 

@@ -1,64 +1,9 @@
 -- What a rendition lists, and what its playlist says of it.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
-from Rattle.hls_escape.types use text-Token as Token
-from Rattle.hls_export.types use rendition-Names as Names, rendition-Rendition as Rendition
-pub from Rattle.hls_grid.specs use Count, all_counted
-from Rattle.hls_grid.specs.Lemmas.Numbers use Agrees
-from Rattle.hls_grid.types use grid-Grid as Grid
-from Rattle.hls_mpd.types use mpd-Span as Span
+from Prim.Native.Nat use ℕ
 from Rattle.hls_mpd.specs use Text, read
 pub from Rattle.hls_playlist.specs use Reads, audio_urls, video_urls
-from Rattle.hls_playlist.specs use Query, SaysFirst, segment_url
-from Rattle.hls_window.specs use Fits, get_elem?, is_gap, length, sequence, starts_at
-from Rattle.hls_window.types use listing-Listing as Listing, listing-Row as Row, window-Window as Window
-from RattleGenerated.Prelude use List, None, Option, Some, [], false, true, ⊤, ◌++◌, ◌∷◌, ◌≡◌
-from RattleOwnership.References use RefValue
-
--- `count` is what the grid's slots leave, of which `more` rows aren't in the window yet. Those there are numbered in turn, up to
--- the gaps that must follow a skip.
-abbrev pub InTurn : Count → Listing → Window → (more : List Row) → Type 0
-InTurn count listing window more = (listing.is_started ≡ false → window.rows ++ more ≡ [])
-  × Fits window.phase count window.rows more × (length window.rows ≤ 256)
-
--- Between calls, all are there.
-abbrev pub Numbered : Grid → Listing → Window → Type 0
-Numbered grid listing window = (count : Count) × Agrees count grid.newest × InTurn count listing window []
-
--- ---- Segments
-
--- What the URL of a segment gets: its row, if it is one of those from the first number on.
-abbrev pub Serves : Rendition → (segment : ℕ) → Option (RefValue Row) → Type 0
-Serves it segment result = (index : ℕ) → segment ≡ sequence it.window + index → index < length it.window.rows
-    → (row : RefValue Row) × (result ≡ Some row) × (get_elem? it.window.rows index ≡ Some row.now) × (row.now.segment ≡ segment)
-
--- The same by the milliseconds of a row with media.
-abbrev pub ServesAt : Rendition → (millis : ℕ) → Option (RefValue Row) → Type 0
-ServesAt it millis result = (index : ℕ) (row : Row) → get_elem? it.window.rows index ≡ Some row → starts_at millis row ≡ true
-    → (found : RefValue Row) × (result ≡ Some found) × (starts_at millis found.now ≡ true)
-
--- ---- The playlist
-
--- The URLs of `count` segments, from number `first` on.
-abbrev pub urls : Option Token → Token → Query → (first count : ℕ) → List (List ℕ)
-urls _ _ _ _ zero = []
-urls generation tag query first (suc count) = segment_url generation tag first query ∷ urls generation tag query (first + 1) count
-
--- The first `count` rows have all the media.
-abbrev pub Leaves : List Row → (count : ℕ) → Type 0
-Leaves rows count =
-    (count ≤ length rows) × ((index : ℕ) (row : Row) → count ≤ index → get_elem? rows index ≡ Some row → is_gap row ≡ true)
-
--- It says the number of the first row, and its URLs are those of the numbers from there on.
-abbrev pub ReadsRendition : Rendition → Names → Query → List ℕ → Type 0
-ReadsRendition it names query text = (count : ℕ) × Leaves it.window.rows count × SaysFirst (sequence it.window) text
-  × Reads (urls names.generation names.tag query (sequence it.window) count) text
-
--- Each span of the DASH manifest starts where a row with media does.
-abbrev pub AreSpans : List Row → List Span → Type 0
-AreSpans _ [] = ⊤
-AreSpans rows (span ∷ spans) =
-    ((index : ℕ) × (row : Row) × (get_elem? rows index ≡ Some row) × (starts_at span.start row ≡ true)) × AreSpans rows spans
+from RattleGenerated.Prelude use List, Some, ◌≡◌
 
 -- ---- The manifest
 

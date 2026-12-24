@@ -65,8 +65,8 @@ pub struct Driver {
     streams: HashMap<u64, Open>,
     queue: Arc<Mutex<Queue>>,
     accept: kio::Waiter,
-    /// A stream that the endpoint has no room for yet.
-    waiting: Option<(Option<Sender>, Receiver)>,
+    /// A stream of each kind that the endpoint has no room for yet. It may have room for the other kind.
+    waiting: [Option<(Option<Sender>, Receiver)>; 2],
     pub outcome: Option<Outcome>,
     /// With which code the endpoint closed the connection.
     pub closed: Option<u32>,
@@ -88,7 +88,7 @@ impl Driver {
             session,
             streams: HashMap::new(),
             accept: waiter(&queue, ACCEPT),
-            waiting: None,
+            waiting: [None, None],
             queue,
             outcome: None,
             closed: None,
@@ -124,7 +124,7 @@ impl Driver {
                     }
                 }
             }
-            if self.waiting.is_some() {
+            if self.waiting.iter().any(Option::is_some) {
                 is_idle &= !self.accept();
             }
             if is_idle {
@@ -136,32 +136,39 @@ impl Driver {
     /// Accepts the peer's streams while the endpoint has room. The transport holds back the others. Whether there was any.
     fn accept(&mut self) -> bool {
         let mut any = false;
-        loop {
-            if self.waiting.is_none() {
-                self.waiting = self.next_stream();
+        for is_bidi in [false, true] {
+            loop {
+                let kind = usize::from(is_bidi);
+                if self.waiting[kind].is_none() {
+                    self.waiting[kind] = self.next_stream(is_bidi);
+                }
+                if self.waiting[kind].is_none() {
+                    break;
+                }
+                let Some(stream) = self.endpoint.accept(is_bidi) else {
+                    break;
+                };
+                if let Some((send, recv)) = self.waiting[kind].take() {
+                    self.insert(stream, send, Some(recv));
+                    self.read(stream.serial());
+                }
+                any = true;
             }
-            let Some((send, _)) = &self.waiting else {
-                return any;
-            };
-            let Some(stream) = self.endpoint.accept(send.is_some()) else {
-                return any;
-            };
-            if let Some((send, recv)) = self.waiting.take() {
-                self.insert(stream, send, Some(recv));
-                self.read(stream.serial());
-            }
-            any = true;
         }
+        any
     }
 
-    fn next_stream(&mut self) -> Option<(Option<Sender>, Receiver)> {
-        if let Poll::Ready(Ok(recv)) = self.session.poll_accept_uni(&self.accept) {
-            return Some((None, recv));
-        }
-        if let Poll::Ready(Ok((send, recv))) = self.session.poll_accept_bi(&self.accept) {
+    fn next_stream(&mut self, is_bidi: bool) -> Option<(Option<Sender>, Receiver)> {
+        if is_bidi {
+            let Poll::Ready(Ok((send, recv))) = self.session.poll_accept_bi(&self.accept) else {
+                return None;
+            };
             return Some((Some(send), recv));
         }
-        None
+        let Poll::Ready(Ok(recv)) = self.session.poll_accept_uni(&self.accept) else {
+            return None;
+        };
+        Some((None, recv))
     }
 
     fn insert(&mut self, stream: Stream, send: Option<Sender>, recv: Option<Receiver>) {

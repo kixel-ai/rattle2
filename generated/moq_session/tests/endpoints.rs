@@ -523,6 +523,41 @@ impl Peer {
     }
 }
 
+/// A group's key is the time that it starts at, and an end at a time includes the group that contains it.
+#[test]
+fn an_end_at_a_time_includes_its_group() {
+    for (time, count) in [(9, 1), (10, 2), (15, 2), (20, 3)] {
+        let mut end = endpoint();
+        let source = end.open_track().unwrap();
+        assert!(end.publish("a", "v", source));
+        for key in [0, 10, 20] {
+            put(&mut end, source, key, b"frame");
+        }
+        let mut wire = asking("a", "v");
+        // The end has no type, and no extensions follow the range.
+        assert!(wire.ends_with(&[0, 0]), "{wire:?}");
+        let place = wire.len() - 2;
+        wire.splice(place..=place, [1, time]);
+        wire[1] += 1;
+        let stream = end.accept(true).unwrap();
+        assert_eq!(end.recv(stream, &wire), wire.len());
+        let mut groups = 0;
+        // It waits for what may still come between them.
+        for now in [0, 5000, 10_000] {
+            end.advance(now);
+            loop {
+                match end.next() {
+                    Event::Idle => break,
+                    Event::Open { is_bidi: false, .. } => groups += 1,
+                    _ => {}
+                }
+            }
+        }
+        // One stream has its SETUP.
+        assert_eq!(groups, count + 1, "{time}");
+    }
+}
+
 #[test]
 fn a_group_without_its_end_isnt_whole() {
     // GROUP 0, and a frame of a byte. Then GROUP_END, or none.

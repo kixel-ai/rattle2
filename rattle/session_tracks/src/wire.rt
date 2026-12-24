@@ -33,7 +33,7 @@ pub fn ticks(max_age: Option<Duration>) -> u64 {
     }
 }
 
-/// `None` for what the engine can't find: a frame within a group, or the group at a time.
+/// `None` for what the engine can't find: a frame within a group, or the group to start with at a time.
 pub fn place(range: &Range) -> Option<Placed> {
     let (start, is_oldest, max_age) = match range.start {
         None => (Some(0), true, None),
@@ -51,6 +51,8 @@ pub fn place(range: &Range) -> Option<Placed> {
     let end = match range.end {
         None => u64::MAX,
         Some(Anchor::Absolute(at)) => whole(at)?,
+        // A group's key is the time that it starts at, and the one that contains this time is included.
+        Some(Anchor::Time(at)) => at.saturating_add(1),
         Some(_) => return None,
     };
     Some(Placed { start, is_oldest, end, max_age })

@@ -19579,31 +19579,32 @@ fn session_tracks::wire::place(_0: non_null) -> t1 {
     let _34: t3
     let _35: u64
     let _36: t1
-    let _37: t1
-    let _38: t0
-    let _39: non_null
+    let _37: u64
+    let _38: t1
+    let _39: t0
     let _40: non_null
-    let _41: usize
-    let _42: u32
-    let _43: unit
-    let _44: raw_pointer
-    let _45: non_null
+    let _41: non_null
+    let _42: usize
+    let _43: u32
+    let _44: unit
+    let _45: raw_pointer
     let _46: non_null
-    _42 = variant_at *(_0: t8).0.0
-    switch _42 {
+    let _47: non_null
+    _43 = variant_at *(_0: t8).0.0
+    switch _43 {
         0 => {
             _7 = construct t3.1(0:u64)
             _8 = construct t5.0()
             _6 = construct t7.0(_7, 1:bool, _8)
         }
         1 => {
-            _42 = variant_at *(_0: t8).0.0.1.0
-            switch _42 {
+            _43 = variant_at *(_0: t8).0.0.1.0
+            switch _43 {
                 0 => {
                     _9 = load *(_0: t8).0.0.1.0.0.0
                     _12 = call session_tracks::wire::whole(_9)
-                    _42 = variant_of _12
-                    switch _42 {
+                    _43 = variant_of _12
+                    switch _43 {
                         1 => {
                             _14 = extract _12.1.0
                             _11 = _14
@@ -19624,8 +19625,8 @@ fn session_tracks::wire::place(_0: non_null) -> t1 {
                     _16 = load *(_0: t8).0.0.1.0.3.0
                     _17 = load *(_0: t8).0.0.1.0.3.1
                     _20 = call session_tracks::wire::whole(_16)
-                    _42 = variant_of _20
-                    switch _42 {
+                    _43 = variant_of _20
+                    switch _43 {
                         1 => {
                             _21 = extract _20.1.0
                             _19 = _21
@@ -19642,8 +19643,8 @@ fn session_tracks::wire::place(_0: non_null) -> t1 {
                     _6 = construct t7.0(_18, 0:bool, _17)
                 }
                 2 => {
-                    _42 = variant_at *(_0: t8).0.0.1.0.2.0
-                    switch _42 {
+                    _43 = variant_at *(_0: t8).0.0.1.0.2.0
+                    switch _43 {
                         0 => {
                             _23 = load *(_0: t8).0.0.1.0.2.1
                             _24 = construct t3.1(0:u64)
@@ -19683,19 +19684,19 @@ fn session_tracks::wire::place(_0: non_null) -> t1 {
     _2 = extract _6.0.0
     _3 = extract _6.0.1
     _4 = extract _6.0.2
-    _42 = variant_at *(_0: t8).0.1
-    switch _42 {
+    _43 = variant_at *(_0: t8).0.1
+    switch _43 {
         0 => {
             _5 = 18446744073709551615:u64
         }
         1 => {
-            _42 = variant_at *(_0: t8).0.1.1.0
-            switch _42 {
+            _43 = variant_at *(_0: t8).0.1.1.0
+            switch _43 {
                 0 => {
                     _33 = load *(_0: t8).0.1.1.0.0.0
                     _34 = call session_tracks::wire::whole(_33)
-                    _42 = variant_of _34
-                    switch _42 {
+                    _43 = variant_of _34
+                    switch _43 {
                         1 => {
                             _35 = extract _34.1.0
                             _5 = _35
@@ -19709,9 +19710,13 @@ fn session_tracks::wire::place(_0: non_null) -> t1 {
                         }
                     }
                 }
+                1 => {
+                    _37 = load *(_0: t8).0.1.1.0.1.0
+                    _5 = call "core::num::unsigned::arithmetic::impl-u64::saturating_add"(_37, 1:u64)
+                }
                 otherwise => {
-                    _37 = construct t1.0()
-                    return _37
+                    _38 = construct t1.0()
+                    return _38
                 }
             }
         }
@@ -19719,8 +19724,8 @@ fn session_tracks::wire::place(_0: non_null) -> t1 {
             unreachable
         }
     }
-    _38 = construct t0.0(_2, _3, _5, _4)
-    _1 = construct t1.1(_38)
+    _39 = construct t0.0(_2, _3, _5, _4)
+    _1 = construct t1.1(_39)
     return _1
 }
 

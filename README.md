@@ -20,7 +20,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, [`rattle-ir`](rattle-ir) reads both, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [168 mistakes](mir2rs/tests/planted.txt) that we planted in these two, one at a time |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, [`rattle-ir`](rattle-ir) reads both, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [171 mistakes](mir2rs/tests/planted.txt) that we planted in these two, one at a time |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from](generated/boundary/tests/crossing.rs) [Rust](generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2, Node and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
@@ -652,7 +652,7 @@ With no bounds checks to stop at, LLVM filters four samples at a time, in both t
 
 ### A start code, and the low-level helpers
 
-Two loops gained from Rattle's less known helpers. [`rattle/kernels`](rattle/kernels/src/start_code.rt) searches for `0 0 1`, which starts each unit of H.264 and H.265. [`rattle/loudness`](rattle/loudness/src/levels.rt) has the decibels and gains that [moq-audio's compressor](https://github.com/moq-dev/moq/blob/da3c0153f2554a0b0aa4e2e6bf4fc0e09675f284/rs/moq-audio/src/filter/dynamics.rs#L174) works out for each sample. Nothing calls either yet.
+Two loops gained from Rattle's less known helpers. [`rattle/kernels`](rattle/kernels/src/start_code.rt) searches for `0 0 1`, which starts each unit of H.264 and H.265. [`rattle/loudness`](rattle/loudness/src/levels.rt) has the decibels and gains that [moq-audio's compressor](https://github.com/moq-dev/moq/blob/da3c0153f2554a0b0aa4e2e6bf4fc0e09675f284/rs/moq-audio/src/filter/dynamics.rs#L174) works out for each sample. Nothing calls either yet: [an issue](https://github.com/kixel-ai/rattle2/issues/176) is to move the search to `rbsp` and `moq_mux_core`, and `loudness` isn't worth it until a build has FMA.
 
 | Claim | How we know |
 |---|---|
@@ -678,7 +678,7 @@ Instructions, and the median time of five runs, on a shared Xeon 6973P-C. "Loop"
 - **An `asm fn` gained nothing.** [The same search in AVX2 by hand](https://github.com/kixel-ai/rattle2/blob/adc3fb55dae9e1c1d8718bcff135cd8162edac14/rattle/start_code_asm/src/main.rt) is **proven** to meet the contract of the `Simd` one. It runs 12 instructions for 32 places and not 16, but takes 1,275 ns for 30,000 bytes, and `Simd` 1,150 ns in the same executable. Native Rattle assumes AVX2 and FMA, so its `Simd` has both already. Rattle also can't write a program with an `asm fn` to a file of MIR, so `just prove` fails on it.
 - **`find_byte` alone is a trap.** A search for each 1 takes 21,920 instructions for the 30,000 random bytes, but 779,994 if all are 1, which is 6 times the loop's.
 
-[The guide](rattle/GUIDE.md#cores-low-level-helpers) says which of the other helpers are worth it. `just simd-bench` repeats the table, and [an older commit](https://github.com/kixel-ai/rattle2/blob/adc3fb55dae9e1c1d8718bcff135cd8162edac14/generated/kernels/benches/helpers.rs) has every experiment.
+[The guide](rattle/GUIDE.md#cores-low-level-helpers) says which of the other helpers are worth it. `just simd-bench` repeats the table, and [an older commit](https://github.com/kixel-ai/rattle2/blob/adc3fb55dae9e1c1d8718bcff135cd8162edac14/generated/kernels/benches/helpers.rs) has the experiments that we didn't keep.
 
 ## Ranges
 

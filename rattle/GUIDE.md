@@ -162,13 +162,15 @@ index.insert(seeds.tag(key), node);
 
 ### Core's low-level helpers
 
-What each gave through `mir2rs`, in instructions on SSE2, beside the plainest Rattle. [Every experiment](https://github.com/kixel-ai/rattle2/blob/adc3fb55dae9e1c1d8718bcff135cd8162edac14/rattle/kernels/src/helpers.rt) was measured once, at one commit.
+What each gave through `mir2rs`, in instructions on SSE2, beside the plainest Rattle. [The experiments](https://github.com/kixel-ai/rattle2/blob/adc3fb55dae9e1c1d8718bcff135cd8162edac14/rattle/kernels/src/helpers.rt) was measured once, at one commit.
 
 | Helper | Use it? |
 |---|---|
 | `Simd` with `first_set`, to find a pattern of a few bytes | **Yes.** A start code after 30,000 bytes takes 23,534 instructions and not 110,375 ([`kernels`](kernels/src/start_code.rt)). Compare a chunk at each offset, `&` the masks, and leave the last bytes to a loop |
 | `words::find_byte`, `rfind_byte` | **Yes, for one search:** 478 and not 8,439 for 1,200 bytes. **Not in a loop that goes on after each hit,** since a peer can make every byte one: that takes 6 times the plain loop's instructions, and 17 times its time. `str::find(char)` has it already |
 | `extend_from_copies`, `extend_from_slice`, `slot::copy_from`, `clone` | **Yes,** and never a loop of `push`: 546 and not 12,396 for 1,200 bytes. These reach `clone_in_bulk` by themselves |
+| `slot::move_from` | **Yes,** to move a run of slots: 172 ns and not 585 for 1,200 words, [each with one more copy](https://github.com/kixel-ai/rattle2/blob/3906eab8eac1d37fc80457be82ec66df69ac56ea/rattle/kernels/src/slots.rt) |
+| `fill_in_bulk`, `with_slots` | **No need to call them:** `[T]::fill` has both, and takes 1,541 instructions where a loop takes 1,557, as LLVM makes the same of it |
 | `==` on slices | **Yes:** it reaches `eq_in_bulk` by itself, which takes 60% of a loop's instructions, and a sixth with AVX2 |
 | `*_faithful` on lanes | **Only with FMA:** ARM64, native Rattle, or x86-64 with `+fma`. Else it is slower than one scalar call for each lane. It doesn't build for wasm32 or another 32-bit target ([the numbers](../README.md#a-start-code-and-the-low-level-helpers)) |
 | `*_nearest` | **Only where every machine has to give the same bits,** as in `kongest` |
@@ -178,8 +180,8 @@ What each gave through `mir2rs`, in instructions on SSE2, beside the plainest Ra
 | `get_disjoint_mut` | **For its proof, not for speed:** 27% more than `split_at_mut` for two items |
 | `NonZero<T>` | For the size of an `Option`. A proven divisor has no check to save |
 | `are_bytes` | For a proof that needs `< 256`. It runs nothing |
-| `select_unpredictable` | **No:** an ordinary `if` for now, with the same instructions |
-| `asm fn` | **No, unless `Simd` can't say it.** The same loop was no faster by hand, needs a proof of its own, doesn't translate, and can't be in a program whose MIR we write |
+| `select_unpredictable` | **No:** the same instructions as an `if` in the loop that we tried. `mir2rs` makes Rust's own of it, and Rattle's compiler an ordinary `if` for now |
+| `asm fn` | **No, unless `Simd` can't say it.** The same loop was no faster by hand, needs a proof of its own, doesn't translate, and can't be in a program whose MIR we write. That rules out BMI2 and AVX-512 for our crates too, so we didn't time those |
 
 MIR also has `carryless_mul`, `bit_deposit`, `sha256_*`, `gather` and `masked_load`, which `core` doesn't expose. Nothing here waits for them: AES-GCM and SHA-256 are foreign, and no loop of ours reads from scattered places.
 

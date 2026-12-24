@@ -9,8 +9,7 @@ Paths that start with `$R` are in the pinned checkout, `~/.cache/rattle2/<commit
 1. **Write the contract and the plainest version.** That is your oracle.
 2. **Run, test and time it unproved.** `just prove --unproved path/to/bin` writes `.tmp/proofs/NAME-unproved`, which runs by `rattle/sandbox.sh --offline --proofs /proofs/NAME-unproved`. Such a build checks no index and no overflow, so a wrong one is undefined behavior and not a panic: assert each `requires` that you plan.
 3. **Write the fast version under the same contract,** and compare the two.
-4. **Prove once the code's shape holds still,** since each edit renames goals. `just check CRATE --only FUNCTION` tries one function in seconds and proves nothing. `just prove CRATE` gives the verdict. A new crate needs a [`snek.toml`](../README.md#a-crates-snektoml) with the crates that it uses, and `[rs]` if Rust is made of it. Then `just mir CRATE` writes what git has of its MIR, and `just upload CRATE` uploads the rest.
-5. **Plant bugs, and see each refused.** A weak contract proves too. [`comb/bugs.py`](comb/bugs.py) and [`wait/bugs.py`](wait/bugs.py) show how.
+4. **Prove once the code's shape holds still,** since each edit renames goals. `just check CRATE --only FUNCTION` tries one function in seconds and proves nothing. `just prove CRATE` gives the verdict. A new crate needs a [`snek.toml`](../README.md#a-crates-snektoml) with the crates that it uses, and `[rs]` if Rust is made of it. Then `just mir CRATE` writes what git has of its MIR, and `just upload CRATE` uploads the rest. Verify behavioral parity against the original crate and Rattle's interpreter rather than writing proof-contract mutant runners.
 
 **Rattle's optimizer isn't what ships.** `mir2rs` hands MIR to `rustc`, so time the final claim on the generated Rust, as `just comb sim` does. What carries over, and what doesn't:
 
@@ -36,7 +35,7 @@ slots.as_mut_slice()[0].take() // a second `take` is refused: `IsFull` is open
 
 - `put`, `get`, `get_mut`, `take`, `clear` on a `Slot`; `put`, `at`, `at_mut`, `try_grow`, `into_vec` on `Slots`. `Slots::try_with_capacity` gives an `Err` where `with_capacity` aborts.
 - `slot::move_within` is `memmove`. `slot::with_slots` lends a full `&mut [T]` as slots, which the closure has to fill again. `slot::empty_array()` needs no heap.
-- **It never drops a value.** Whatever is full when it goes away leaks, so empty it first.
+- **It never drops a value.** Whatever is full when it goes away leaks, and Rattle proves that, as a leak is safe. So give the owner a `Drop` that empties it by a method whose `ensures` says so, as [`Chunks`](kuic_sent/src/chunks.rt) has, and run AddressSanitizer on inputs that end with full slots.
 - Say which are full in a type invariant, such as `ghost packed: { len ≤ 8 × specs.AreFullIn slots 0 len }`. An invariant that mentions a `T` also owes `NAME-is_parametric`. Copy `$R/tests/programs/by_hand/slots`.
 
 ### Linearity is the default
@@ -113,7 +112,7 @@ bump = record { with_level-count-ghosts = record { level = some 0 } }
 - **Never `drop(guard)`.** Through that bound it pays no debt, and `owes_nothing` stays open. End the scope, or call `guard.unlock()`, which only a `Mutex`'s guard has.
 - Nothing is poisoned: `lock()` gives the guard and a thread's `join()` its value, with no `unwrap()`.
 - Take what you need, unlock, and only then wake or call back.
-- **A drop that locks says so,** as in `fn drop(&mut self) total_if { 4 < this-call.lock_limit };`, and so does each type that owns one. Then dropping the last `Arc` under that lock is refused, as [`hls/bugs.py`](hls/bugs.py) shows. Put each lock's level in a `ghost` field, and `auto` does the rest.
+- **A drop that locks says so,** as in `fn drop(&mut self) total_if { 4 < this-call.lock_limit };`, and so does each type that owns one. Then dropping the last `Arc` under that lock is refused. Put each lock's level in a `ghost` field, and `auto` does the rest.
 - `Weak::upgrade` isn't total, so call it under no lock with a level. Under one, keep an `Arc` to a part that has no way back, and prune by `strong_count`.
 - `Condvar::wait` is never total. `std::sync::promise` is: `with_brand` gives a `Brand`, and `Condvar::promise` a `Promise` that has to be kept, a `Waiter` to sleep on and a `Flag` for the lock. Copy `$R/tests/library/promised`.
 
@@ -144,6 +143,10 @@ index.insert(seeds.tag(key), node);
 ### Allocators
 
 `arena::Arena<P>` takes every block back at once, and `bump::PerThread` is a global allocator that never frees. **Neither is in our standard library bundle,** so list it as a crate of its own: `just prove $R/library/bump path/to/crate`, with folders and no `snek.toml`. `arena`'s files are links that the sandbox can't follow, so copy it first by `cp -RL`. Use `std::thread_local!`, and not `access::thread_local!`, which isn't in scope. Only `Vec` and `Box` take an allocator.
+
+### Non-advertised low-level features
+
+Before reaching for a `Mutex`, `unsafe`, or foreign glue, check [`.agents/skills/rattle/references/features.md`](../.agents/skills/rattle/references/features.md) for the full table of low-level Rattle primitives (`Atomic<T>`, `KeyedOnce`/`SetOnce`/`TakeOnce`, `specs/Allows.antt` OOM-abort freedom, fallible/arena allocators, slice/bulk/math helpers, proof modularity, and native-only `asm fn`, linear `Future`s, and `std::os::linux` syscalls) with exact APIs, caveats, and `mir2rs` support.
 
 ### Foreign calls
 

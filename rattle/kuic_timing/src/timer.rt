@@ -1,0 +1,174 @@
+//! The deadlines of a connection and of its paths.
+
+use kio::clock::Instant;
+
+ghost { from native.List use set };
+
+/// A timer of the whole connection.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum Timer {
+    /// Nothing happened for too long. It comes before the paths' timers, as it stops them all.
+    Idle,
+    /// The connection said that it closes, and is done with that.
+    Close,
+    /// Keys aren't needed any more.
+    KeyDiscard,
+    /// Pacing lets out another packet.
+    Pacing,
+    /// One of our connection IDs is old, and the peer gets another.
+    PushNewCid,
+    /// The peer wasn't heard for so long that the connection counts as stale.
+    Stale,
+    /// The rate cap lets out a keep-alive probe that it held back. [`Timer::Pacing`] would move with each packet sent.
+    KeepAliveProbe,
+}
+
+/// A timer of one path.
+#[derive(Copy, Clone, PartialEq, Eq, Debug)]
+pub enum PathTimer {
+    /// Send a probe, or declare packets lost.
+    LossDetection,
+    /// Give up on the path's new address.
+    PathValidation,
+    /// Ask a peer that says nothing.
+    KeepAlive,
+    /// Acknowledge what the peer waits for.
+    MaxAckDelay,
+}
+
+/// Up to `N` deadlines.
+#[derive(Copy, Clone, Debug)]
+struct Table<const N: usize> {
+    deadlines: [Option<Instant>; N],
+}
+
+impl<const N: usize> Table<N> {
+    fn new() -> Table<N>
+        ensures { (i : ℕ) → specs.at result.deadlines i ≡ None }
+    {
+        Table { deadlines: [None; N] }
+    }
+
+    #[inline]
+    fn put(&mut self, index: usize, to: Option<Instant>)
+        requires { index < N }
+        ensures { self.new.deadlines ≡ set self.old.deadlines index to }
+    {
+        self.deadlines[index] = to;
+    }
+
+    #[inline]
+    fn get(&self, index: usize) -> Option<Instant>
+        requires { index < N }
+        ensures { result ≡ specs.at self.now.deadlines index }
+    {
+        self.deadlines[index]
+    }
+
+    /// The first deadline.
+    fn next(&self) -> Option<Instant>
+        ensures { specs.IsFirst self.now.deadlines result }
+    {
+        let mut first = None;
+        let mut at = 0;
+        'timers: while at < N {
+            first = earlier(first, self.deadlines[at]);
+            at += 1;
+        }
+        first
+    }
+}
+
+/// The earlier of two deadlines, if there are any.
+#[inline]
+fn earlier(a: Option<Instant>, b: Option<Instant>) -> Option<Instant>
+    ensures { result ≡ specs.earlier a b }
+{
+    match (a, b) {
+        (Some(a), Some(b)) => Some(if b.to_nanos() < a.to_nanos() { b } else { a }),
+        (Some(a), None) => Some(a),
+        (None, b) => b,
+    }
+}
+
+macro_rules! table {
+    ($(#[doc = $doc:literal])* $Table:ident, $Timer:ident, $N:literal, $index:path, [$($Name:ident = $at:literal),*]) => {
+        impl $Timer {
+            #[inline]
+            fn index(self) -> usize
+                ensures { (result ≡ $index self) × (result < $N) }
+            {
+                match self {
+                    $($Timer::$Name => $at,)*
+                }
+            }
+        }
+
+        $(#[doc = $doc])*
+        #[derive(Copy, Clone, Debug)]
+        pub struct $Table {
+            table: Table<$N>,
+        }
+
+        impl $Table {
+            /// No timer set.
+            pub fn new() -> $Table
+                ensures { (timer : _) → specs.at result.table.deadlines ($index timer) ≡ None }
+            {
+                $Table { table: Table::new() }
+            }
+
+            /// Sets a timer, in place of what it was.
+            #[inline]
+            pub fn set(&mut self, timer: $Timer, time: Instant)
+                ensures { self.new.table.deadlines ≡ set self.old.table.deadlines ($index timer) (Some time) }
+            {
+                self.table.put(timer.index(), Some(time));
+            }
+
+            /// When it's due, if it's set.
+            #[inline]
+            pub fn get(&self, timer: $Timer) -> Option<Instant>
+                ensures { result ≡ specs.at self.now.table.deadlines ($index timer) }
+            {
+                self.table.get(timer.index())
+            }
+
+            #[inline]
+            pub fn stop(&mut self, timer: $Timer)
+                ensures { self.new.table.deadlines ≡ set self.old.table.deadlines ($index timer) None }
+            {
+                self.table.put(timer.index(), None);
+            }
+
+            /// When the first of them is due.
+            pub fn next_timeout(&self) -> Option<Instant>
+                ensures { specs.IsFirst self.now.table.deadlines result }
+            {
+                self.table.next()
+            }
+
+            /// Whether it's set and due by `now`.
+            #[inline]
+            pub fn is_expired(&self, timer: $Timer, now: Instant) -> bool
+                ensures { result ≡ specs.is_due (specs.at self.now.table.deadlines ($index timer)) now }
+            {
+                match self.get(timer) {
+                    Some(at) => at.to_nanos() <= now.to_nanos(),
+                    None => false,
+                }
+            }
+        }
+    };
+}
+
+table!(
+    /// The timers of the whole connection.
+    TimerTable, Timer, 7, specs::timer,
+    [Idle = 0, Close = 1, KeyDiscard = 2, Pacing = 3, PushNewCid = 4, Stale = 5, KeepAliveProbe = 6]
+);
+table!(
+    /// The timers of one path.
+    PathTimerTable, PathTimer, 4, specs::path_timer,
+    [LossDetection = 0, PathValidation = 1, KeepAlive = 2, MaxAckDelay = 3]
+);

@@ -1,0 +1,60 @@
+-- The times go to the ACK in order.
+from RattleGenerated.Prelude use ThisTarget
+mod Arrivals ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc
+use Rattle.kuic_numbers.crate.needs as needs
+from Rattle.kuic_base.specs.Sets use All
+from Rattle.kuic_numbers.specs.Arrivals use units, up_to
+from Rattle.kuic_numbers.specs.Lemmas.Covered use ends, largest_small
+from Rattle.kuic_numbers.specs.Lemmas.Times use all_append, all_under, append, push, step, units_grow, units_small
+from RattleGenerated.Prelude use [], Some, inl, inr, length, refl, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌/◌, ◌≡◌, ◌≤◌, ◌∷◌
+from native.List use get_elem?, length-append
+from std.Path use ap, sym, ◌∙◌
+
+pub arrivals-impl-Arrivals-received-trim-init {𝓁} : needs.arrivals-impl-Arrivals-received-trim-init-goal {𝓁}
+arrivals-impl-Arrivals-received-trim-init known =
+    let self = known.args.self.old in
+    let later : self.latest.nanos ≤ known.if-to_nanos-to_nanos.at.nanos = grind in
+    let few : length known.borrow-push_back.new ≡ length self.received + 1 =
+      ap length known.push_back.ensures.value ∙ length-append self.received [ (known.args.packet, known.if-to_nanos-to_nanos.at) ] in
+    (rw (known.push_back.ensures.value) (push 0 self.received self.latest.nanos known.args.packet known.if-to_nanos-to_nanos.at known.ranges.self-invariant.rising later),
+      omega (few, known.ranges.self-invariant.few))
+
+pub arrivals-impl-Arrivals-write-find-preserved {𝓁} : needs.arrivals-impl-Arrivals-write-find-preserved-goal {𝓁}
+arrivals-impl-Arrivals-write-find-preserved known =
+    let self = known.args.self.now in
+    let was = known.find.invariant in
+    let basis = known.in-Some-2.field-0.nanos in
+    let it = known.index-received.result.now in
+    let next : suc known.at.result ≡ known.find.at = omega (known.at.is, known.find-test.is) in
+    let there : get_elem? self.received known.at.result ≡ Some it = known.index-received.ensures.value in
+    let steps = step 0 known.at.result self.received self.latest.nanos it known.ranges.self-invariant.rising there in
+    let now_ : up_to known.find.at self.received ≡ it.1.nanos = ap (λ n. up_to n self.received) (sym next) ∙ steps.1 in
+    let time = units basis self.exponent it.1.nanos in
+    let after : All (λ (it : ℕ × ℕ). time ≤ it.1) known.find.found = rw (← now_) was.after in
+    let grow = units_grow basis self.exponent (up_to known.at.result self.received) it.1.nanos steps.0 in
+    elim known.if-contains.branch [
+      inl here ↦
+        let is : here.micros.result / 2 ^ self.exponent ≡ time =
+          ap (λ n. n / 2 ^ self.exponent) (here.micros.is ∙ ap (λ n. n / 1000) (here.saturating_sub.ensures.value
+            ∙ rw (here.to_nanos.ensures.value, here.to_nanos-then-contains.ensures.value) refl)) in
+        let has = known.contains.ensures.value in
+        let under : it.0 ≤ known.in-Some.field-0 = grind only (known.max.ensures.value, known.in-Some.is, has, here.if-contains.is) in
+        rw (here.found-is, here.push.ensures.value, is) (record {
+          few = omega (was.few, next, length-append known.find.found [ (it.0, time) ]);
+          order = append (2 ^ 62 - 1) known.find.found it.0 time was.order after (units_small basis self.exponent it.1.nanos (omega (here.to_nanos.range, here.to_nanos.ensures.value)));
+          after = all_append known.find.found (it.0, time) (all_under _ time known.find.found grow after) grow;
+          there = all_append known.find.found (it.0, time) was.there under;
+        })
+      | inr other ↦ rw other.found-is (record {
+          few = omega (was.few, next);
+          order = was.order;
+          after = all_under _ time known.find.found grow after;
+          there = was.there;
+        })
+    ]
+
+pub arrivals-impl-Arrivals-write-write-2-requires-clause-small {𝓁} : needs.arrivals-impl-Arrivals-write-write-2-requires-clause-small-goal {𝓁}
+arrivals-impl-Arrivals-write-write-2-requires-clause-small known =
+    largest_small known.args.ranges.now known.in-Some.field-0 known.requires.small (grind only (known.max.ensures.value, known.in-Some.is))

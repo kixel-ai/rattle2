@@ -1,0 +1,151 @@
+//! What a connection waits for, and where it is in its life.
+
+use crate::log::{nanos, note_flag, note_time};
+use kio::clock::Instant;
+use kuic_fields::Side;
+use kuic_timing::keep_alive::stale_after;
+use kuic_timing::state::Handshake;
+use kuic_timing::{Jitter, Liveness, PathTimer, PathTimerTable, Phase, RttEstimator, State, Timer, TimerTable};
+use std::time::Duration;
+
+fn timer(kind: u8) -> Timer {
+    match kind % 7 {
+        0 => Timer::Idle,
+        1 => Timer::Close,
+        2 => Timer::KeyDiscard,
+        3 => Timer::Pacing,
+        4 => Timer::PushNewCid,
+        5 => Timer::Stale,
+        _ => Timer::KeepAliveProbe,
+    }
+}
+
+pub fn path_timer(kind: u8) -> PathTimer {
+    match kind % 4 {
+        0 => PathTimer::LossDetection,
+        1 => PathTimer::PathValidation,
+        2 => PathTimer::KeepAlive,
+        _ => PathTimer::MaxAckDelay,
+    }
+}
+
+/// The timers, the round trip and what the peer showed that it hears.
+#[derive(Drop)]
+pub struct Clock {
+    timers: TimerTable,
+    path: PathTimerTable,
+    rtt: RttEstimator,
+    liveness: Liveness,
+    jitter: Jitter,
+}
+
+impl Clock {
+    pub fn new(rtt: u64, now: u64, cid: &[u8], is_server: bool) -> Clock {
+        Clock {
+            timers: TimerTable::new(),
+            path: PathTimerTable::new(),
+            rtt: RttEstimator::new(Duration::from_nanos(rtt)),
+            liveness: Liveness::new(Instant::from_nanos(now)),
+            jitter: Jitter::new(cid, if is_server { Side::Server } else { Side::Client }),
+        }
+    }
+
+    pub fn set(&mut self, kind: u8, at: u64) {
+        let at = Instant::from_nanos(at);
+        self.timers.set(timer(kind), at);
+        self.path.set(path_timer(kind), at);
+    }
+
+    pub fn stop(&mut self, kind: u8) {
+        self.timers.stop(timer(kind));
+        self.path.stop(path_timer(kind));
+    }
+
+    /// A share of the interval that a random number gives.
+    pub fn draw(&mut self, random: u64) {
+        self.jitter = Jitter::from_random(random);
+    }
+
+    pub fn round_trip(&mut self, delay: u64, rtt: u64) {
+        self.rtt.update(Duration::from_nanos(delay), Duration::from_nanos(rtt));
+    }
+
+    pub fn sent(&mut self, now: u64) {
+        self.liveness.on_sent(Instant::from_nanos(now));
+    }
+
+    pub fn timeout(&mut self, now: u64, interval: u64) {
+        self.liveness.on_timeout(Instant::from_nanos(now), Duration::from_nanos(interval));
+    }
+
+    pub fn heard(&mut self, now: u64, interval: u64, log: &mut Vec<u64>) {
+        note_flag(log, self.liveness.on_heard(Instant::from_nanos(now), Duration::from_nanos(interval)));
+    }
+
+    /// The peer acknowledged something new.
+    pub fn progress(&mut self, now: u64, heard_us: u64, data_path: bool, remaining: bool, log: &mut Vec<u64>) {
+        note_flag(log, self.liveness.on_ack_progress(Instant::from_nanos(now), Instant::from_nanos(heard_us), data_path, remaining));
+    }
+
+    pub fn note(&self, kind: u8, now: u64, interval: u64, log: &mut Vec<u64>) {
+        let now = Instant::from_nanos(now);
+        let interval = Duration::from_nanos(interval);
+        note_time(log, self.timers.get(timer(kind)));
+        note_time(log, self.timers.next_timeout());
+        note_flag(log, self.timers.is_expired(timer(kind), now));
+        note_time(log, self.path.get(path_timer(kind)));
+        note_time(log, self.path.next_timeout());
+        note_flag(log, self.path.is_expired(path_timer(kind), now));
+        log.push(nanos(self.rtt.get()));
+        log.push(nanos(self.rtt.conservative()));
+        log.push(nanos(self.rtt.min()));
+        log.push(nanos(self.rtt.pto_base()));
+        log.push(nanos(self.rtt.validation_pto_base()));
+        note_flag(log, self.liveness.is_stale());
+        note_time(log, self.liveness.stale_deadline(interval));
+        note_time(log, self.liveness.outbound_due(interval));
+        note_flag(log, self.liveness.wants_proof(now, interval));
+        log.push(self.liveness.heard.to_nanos());
+        log.push(nanos(stale_after(interval)));
+        log.push(nanos(self.jitter.probe_after(interval)));
+    }
+}
+
+/// Where a connection is.
+#[derive(Drop)]
+pub struct Life(State<u64>);
+
+impl Life {
+    pub fn new() -> Life {
+        Life(State::new(Handshake { rem_cid_set: false, expected_token: Vec::new(), client_hello: None, ack_heard: false }))
+    }
+
+    pub fn step(&mut self, kind: u8, flag: bool, reason: u64, log: &mut Vec<u64>) {
+        match kind % 8 {
+            0 => self.0.establish(),
+            1 => self.0.close(reason, flag),
+            2 => self.0.start_draining(flag),
+            3 => note_flag(log, self.0.drain()),
+            4 => self.0.answer(flag),
+            5 => self.0.close_sent(),
+            _ => {
+                if let Some(it) = self.0.handshake_mut() {
+                    it.ack_heard = !it.ack_heard;
+                }
+            }
+        }
+        log.push(match self.0.phase() {
+            Phase::Handshake(it) => 10 + it.ack_heard as u64,
+            Phase::Established => 20,
+            Phase::Closed { reason, send_close } => reason.saturating_mul(2).saturating_add(30 + *send_close as u64),
+            Phase::Draining { send_close } => 22 + *send_close as u64,
+            Phase::Drained => 24,
+        });
+        note_flag(log, self.0.is_handshake());
+        note_flag(log, self.0.is_established());
+        note_flag(log, self.0.is_closed());
+        note_flag(log, self.0.is_draining());
+        note_flag(log, self.0.is_drained());
+        note_flag(log, self.0.owes_close());
+    }
+}

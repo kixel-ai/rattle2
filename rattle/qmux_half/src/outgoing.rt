@@ -1,0 +1,140 @@
+//! What was written to a stream, against what the peer lets us send on it.
+
+use kuic_buffer::send_buffer::{Frame, SendBuffer};
+
+#[derive(Drop)]
+pub struct Outgoing {
+    /// The peer's limit for the stream.
+    max_data: u64,
+    /// All bytes ever written. A reset drops some of them, but they stay spent.
+    written: u64,
+    buffer: SendBuffer,
+    /// What was acknowledged, and what was sent, before a reset dropped the rest.
+    acked: u64,
+    sent: u64,
+    ghost within: { (buffer.offset ≤ written) × (written ≤ max_data) },
+}
+
+impl Outgoing {
+    pub fn new(max_data: u64) -> Outgoing
+        ensures { (result.written ≡ 0) × (result.max_data ≡ max_data) }
+    {
+        Outgoing { max_data, written: 0, buffer: SendBuffer::new(), acked: 0, sent: 0 }
+    }
+
+    /// Writes what fits in `credit` and the stream's own limit, and says how much that is.
+    pub(crate) fn write(&mut self, bytes: &[u8], credit: u64) -> usize
+        ensures { (self.new.written ≡ self.old.written + result) × (result ≤ credit) }
+    {
+        let room = credit.min(self.max_data - self.written);
+        let count = match usize::try_from(room) {
+            Ok(room) => bytes.len().min(room),
+            Err(_) => bytes.len(),
+        };
+        let (now, _) = bytes.split_at(count);
+        let count = self.buffer.write(now);
+        self.written += count as u64;
+        count
+    }
+
+    /// Raises the limit, and says whether the stream was at it.
+    pub(crate) fn raise(&mut self, max_data: u64) -> bool
+        ensures { self.new.written ≡ self.old.written }
+    {
+        if max_data <= self.max_data {
+            return false;
+        }
+        let blocked = self.written == self.max_data;
+        self.max_data = max_data;
+        blocked
+    }
+
+    /// The next bytes to send, in a frame of up to `space` bytes without its type and stream.
+    pub(crate) fn next(&mut self, space: usize) -> Frame
+        ensures { self.new.written ≡ self.old.written }
+        ensures here {
+            (result.start ≤ result.end) × (result.end ≤ self.new.buffer.offset)
+                × (result.start < result.end → self.new.buffer.acked ≤ result.start)
+        }
+    {
+        self.buffer.poll_transmit(space)
+    }
+
+    /// Appends all bytes from `start` to `end`, which must be here.
+    pub(crate) fn copy(&self, start: u64, end: u64, out: &mut Vec<u8>)
+        requires { (start ≤ end) × (end ≤ self.now.buffer.offset) × (start < end → self.now.buffer.acked ≤ start) }
+        ensures { specs.Appends (end - start) out.old out.new }
+    {
+        let mut at = start;
+        'copy: while at < end {
+            let bytes = self.buffer.get(at, end);
+            out.extend_from_slice(bytes);
+            at += bytes.len() as u64;
+        }
+    }
+
+    /// The transport took these.
+    pub(crate) fn ack(&mut self, start: u64, end: u64)
+        ensures { self.new.written ≡ self.old.written }
+    {
+        self.buffer.ack(start..end);
+        // The buffer forgot what a reset dropped, but it was delivered if it was sent before.
+        let acked = self.acked();
+        if start <= acked && end > acked {
+            self.acked = end;
+        }
+    }
+
+    /// Drops what comes after `end`.
+    pub(crate) fn truncate(&mut self, end: u64)
+        ensures { self.new.written ≡ self.old.written }
+    {
+        self.acked = self.acked();
+        self.sent = self.sent();
+        self.buffer.truncate(end);
+    }
+
+    pub fn max_data(&self) -> u64
+        ensures { result ≡ self.now.max_data }
+    {
+        self.max_data
+    }
+
+    pub fn written(&self) -> u64
+        ensures { result ≡ self.now.written }
+    {
+        self.written
+    }
+
+    /// How much more its own limit lets in.
+    pub fn room(&self) -> u64 {
+        self.max_data - self.written
+    }
+
+    /// Where the next write starts, or after a reset, the end of what is still delivered.
+    pub fn offset(&self) -> u64 {
+        self.buffer.offset()
+    }
+
+    /// The end of what was acknowledged without a gap.
+    pub fn acked(&self) -> u64 {
+        self.buffer.acked().max(self.acked)
+    }
+
+    /// The end of what was sent.
+    pub fn sent(&self) -> u64 {
+        self.buffer.sent().max(self.sent)
+    }
+
+    pub fn is_fully_acked(&self) -> bool {
+        self.buffer.is_fully_acked()
+    }
+
+    pub fn has_unsent(&self) -> bool {
+        self.buffer.has_unsent_data()
+    }
+
+    pub fn buffered(&self) -> u64 {
+        self.buffer.buffered()
+    }
+}

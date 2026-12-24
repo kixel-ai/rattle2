@@ -1,0 +1,250 @@
+//! An endpoint whose peer sends what the input says, whether that is allowed or not.
+
+use crate::steps::{App, Hash, endpoint, length, look, payload, pick, wakes};
+use std::collections::BTreeMap;
+
+fn add(out: &mut Vec<u8>, bytes: &[u8]) {
+    for byte in bytes {
+        out.push(*byte);
+    }
+}
+
+fn put(out: &mut Vec<u8>, number: u64) {
+    if number < 1 << 6 {
+        out.push(number as u8);
+    } else if number < 1 << 14 {
+        add(out, &(number as u16 | 1 << 14).to_be_bytes());
+    } else if number < 1 << 30 {
+        add(out, &(number as u32 | 2 << 30).to_be_bytes());
+    } else {
+        add(out, &(number % (1 << 62) | 3 << 62).to_be_bytes());
+    }
+}
+
+/// An ID that the peer may use, and now and then one that it may not.
+fn id(byte: u8) -> u64 {
+    if byte < 240 { byte as u64 % 16 } else { pick(&[400, 401, 402, 403, 4000, 1 << 40, (1 << 62) - 1], byte) }
+}
+
+fn number(byte: u8) -> u64 {
+    if byte < 200 { byte as u64 * 3 } else { pick(&[1 << 20, 1 << 14, 1 << 60, (1 << 60) + 1, (1 << 62) - 1], byte) }
+}
+
+/// Up to where the peer sent each stream.
+#[derive(Drop)]
+struct Peer {
+    sent: BTreeMap<u64, u64>,
+    ping: u64,
+}
+
+impl Peer {
+    /// Adds a frame. Most of them are allowed.
+    fn frame(&mut self, out: &mut Vec<u8>, kind: u8, a: u8, b: u8, c: u8) {
+        match kind {
+            0..=23 => {
+                let id = id(a);
+                let next = match self.sent.get(&id) {
+                    Some(next) => *next,
+                    None => 0,
+                };
+                let len = length(b).min(3000);
+                // With an offset or without, with a length mostly, and with an end now and then.
+                let has_offset = kind % 2 == 0;
+                let has_length = kind % 8 != 0;
+                let offset = if has_offset && c % 64 == 9 { next.saturating_add(1) } else { next };
+                put(out, 8 + (if has_offset { 4 } else { 0 }) + (if has_length { 2 } else { 0 }) + if c % 8 == 1 { 1 } else { 0 });
+                put(out, id);
+                if has_offset {
+                    put(out, offset);
+                }
+                if has_length {
+                    put(out, len as u64);
+                }
+                add(out, &payload(offset, len));
+                self.sent.insert(id, offset.saturating_add(len as u64));
+            }
+            24 | 25 => {
+                let id = id(a);
+                let next = match self.sent.get(&id) {
+                    Some(next) => *next,
+                    None => 0,
+                };
+                put(out, if kind == 24 { 4 } else { 0x24 });
+                put(out, id);
+                put(out, b as u64);
+                put(out, next.saturating_add(c as u64 % 16));
+                if kind == 25 {
+                    put(out, next.saturating_sub(c as u64 / 16));
+                }
+            }
+            26 | 27 => {
+                put(out, 5);
+                put(out, id(a));
+                put(out, b as u64);
+            }
+            28..=30 => {
+                put(out, 0x10);
+                put(out, number(a));
+            }
+            31..=33 => {
+                put(out, 0x11);
+                put(out, id(a));
+                put(out, number(b));
+            }
+            34 | 35 => {
+                put(out, 0x12 + kind as u64 % 2);
+                put(out, number(a));
+            }
+            36..=39 => {
+                // Says that it is blocked.
+                put(out, kind as u64 - 36 + 0x14);
+                put(out, if kind == 37 { id(a) } else { number(a) });
+                if kind == 37 {
+                    put(out, number(b));
+                }
+            }
+            40 | 41 => {
+                put(out, 0x348c67529ef8c7bd);
+                self.ping = if a < 230 { self.ping.saturating_add(1 + a as u64 % 3) } else { a as u64 };
+                put(out, self.ping);
+            }
+            42 => {
+                put(out, 0x348c67529ef8c7be);
+                put(out, a as u64 % 4);
+            }
+            43 | 44 => {
+                let bytes = payload(a as u64, length(b).min(2000));
+                put(out, 0x31);
+                put(out, bytes.len() as u64);
+                add(out, &bytes);
+            }
+            45 | 46 => {
+                for _ in 0..a % 8 {
+                    out.push(0);
+                }
+            }
+            47 => {
+                put(out, if a < 128 { 0x1c } else { 0x1d });
+                put(out, b as u64);
+                if a < 128 {
+                    put(out, c as u64);
+                }
+                put(out, 3);
+                add(out, &[98, 121, 101]);
+            }
+            48 => {
+                // The parameters, once more.
+                put(out, 0x3f5153300d0a0d0a);
+                put(out, 2);
+                put(out, a as u64 % 64);
+                put(out, 0);
+            }
+            49..=51 => {
+                // A frame that has no place here, or none at all.
+                put(out, a as u64);
+                put(out, b as u64);
+                put(out, c as u64);
+                put(out, 1);
+            }
+            _ => out.push(a),
+        }
+    }
+}
+
+/// The parameters of a peer, some of which are wrong.
+fn parameters(bytes: &[u8]) -> Vec<u8> {
+    let mut block = Vec::new();
+    for byte in bytes {
+        let mut value = Vec::new();
+        let ty = pick(&[1, 4, 5, 6, 7, 8, 9, 0x20, 0x1d, 0x0571c59429cd0845, 0x3d4f9c2a8b1e6075, 3, 77], *byte);
+        match ty {
+            0x1d => {}
+            0x0571c59429cd0845 => put(&mut value, if *byte < 220 { 16382 + *byte as u64 } else { 100 }),
+            0x3d4f9c2a8b1e6075 => {
+                put(&mut value, 3);
+                add(&mut value, &[109, 111, 113]);
+            }
+            _ => put(&mut value, number(*byte)),
+        }
+        put(&mut block, ty);
+        put(&mut block, value.len() as u64);
+        add(&mut block, &value);
+    }
+    let mut out = Vec::new();
+    put(&mut out, 0x3f5153300d0a0d0a);
+    put(&mut out, block.len() as u64);
+    add(&mut out, &block);
+    out
+}
+
+fn drain(app: &mut App, now: u64, most: u8, hash: &mut Hash) {
+    for _ in 0..most {
+        match app.it.transmit(now) {
+            Some(bytes) => {
+                hash.bytes(&bytes);
+                app.it.transmitted();
+            }
+            None => hash.word(5),
+        }
+    }
+}
+
+fn accept(app: &mut App, uni: bool, hash: &mut Hash) {
+    if let Ok(Some(id)) = app.it.accept(uni) {
+        hash.word(id.get());
+        app.ids.push(id);
+    }
+}
+
+pub fn run(bytes: &[u8]) -> u64 {
+    let mut hash = Hash::new();
+    let Some((setup, rest)) = bytes.split_first_chunk::<8>() else { return hash.value };
+    let mut rest = rest;
+    let [version, a, b, c, first, count, _, _] = *setup;
+    let is_server = first % 2 == 1;
+    let Some(app) = endpoint(version, is_server, a, b, c) else { return hash.value };
+    let mut app = App::new(app);
+    let mut now = 0;
+    if first < 200 {
+        // What a peer with the same setup would say.
+        let Some(peer) = endpoint(version, !is_server, a, b, c) else { return hash.value };
+        let mut peer = peer;
+        if let Some(record) = peer.transmit(now) {
+            app.it.handle_record(&record, now);
+        }
+    } else {
+        let (block, more) = rest.split_at(rest.len().min(count as usize % 16));
+        app.it.handle_record(&parameters(block), now);
+        rest = more;
+    }
+    let mut peer = Peer { sent: BTreeMap::new(), ping: 0 };
+    let mut record = Vec::new();
+    'steps: while let Some((step, more)) = rest.split_first_chunk::<4>() {
+        rest = more;
+        let [operation, a, b, c] = *step;
+        match operation {
+            0..=127 => peer.frame(&mut record, operation % 64, a, b, c),
+            128..=175 => app.step(operation % 31, a, b, &mut hash),
+            176..=191 => {
+                now = now.saturating_add((a as u64 * b as u64 + 1) * 1_000_000);
+                app.it.handle_timeout(now);
+            }
+            _ => {}
+        }
+        // A record has a few frames, and a message of draft-00 has one.
+        if c < 170 || version % 4 == 0 || operation >= 128 {
+            if !record.is_empty() || a == 0 {
+                app.it.handle_record(&record, now);
+                record = Vec::new();
+            }
+        }
+        drain(&mut app, now, b % 4, &mut hash);
+        wakes(&mut app.it, &mut hash);
+        look(&app.it, &mut hash);
+        if a % 4 == 0 {
+            accept(&mut app, false, &mut hash);
+            accept(&mut app, true, &mut hash);
+        }
+    }
+    hash.value
+}

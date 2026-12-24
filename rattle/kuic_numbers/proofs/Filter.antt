@@ -1,0 +1,37 @@
+-- The next number to skip has room.
+from RattleGenerated.Prelude use ThisTarget
+mod Filter ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_numbers.crate.needs as needs
+from Rattle.kuic_numbers.specs.Lemmas.Growing use below
+from RattleGenerated.Prelude use inl, inr, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from native.Bits use two-pow-le-two-pow, two-pow-pos
+from native.Nat use mod-eq_of_lt, one-mul, pow-suc
+from std.Path use ◌∙◌
+
+-- It was reached, so it is below the last number.
+short : (exponent next : ℕ) → (6 < exponent → 2 ^ (exponent - 1) ≤ next) → next < 2 ^ 62 → exponent ≤ 62
+short exponent next far small = let cases : (exponent ≤ 6) ⊎ (6 < exponent) = omega in
+    elim cases [ inl few ↦ omega few | inr more ↦ omega (below (exponent - 1) 62 (omega (far more, small))) ]
+
+least : (exponent : ℕ) → exponent ≤ 62 → ((1 * 2 ^ exponent) % 2 ^ 64 ≡ 2 ^ exponent) × (0 < 2 ^ exponent) × (2 ^ exponent ≤ 2 ^ 62)
+least exponent short_ =
+    let most = two-pow-le-two-pow exponent 62 short_ in
+    (rw (one-mul (2 ^ exponent)) (mod-eq_of_lt (omega most)), two-pow-pos exponent, most)
+
+pub filter-impl-PacketNumberFilter-take-overflow_sub-next {𝓁} : needs.filter-impl-PacketNumberFilter-take-overflow_sub-next-goal {𝓁}
+filter-impl-PacketNumberFilter-take-overflow_sub-next generics known =
+    let small = short known.args.self.old.exponent known.args.self.old.next known.ranges.self-invariant.far.2 (grind) in
+    let it = least known.args.self.old.exponent small in omega (it, known.least.is)
+
+pub filter-impl-PacketNumberFilter-take-overflow_add-next {𝓁} : needs.filter-impl-PacketNumberFilter-take-overflow_add-next-goal {𝓁}
+filter-impl-PacketNumberFilter-take-overflow_add-next generics known =
+    let small = short known.args.self.old.exponent known.args.self.old.next known.ranges.self-invariant.far.2 (grind) in
+    let it = least known.args.self.old.exponent small in omega (it, known.least.is, known.random_to.ensures.value)
+
+pub filter-impl-PacketNumberFilter-take-invariant_of-self {𝓁} : needs.filter-impl-PacketNumberFilter-take-invariant_of-self-goal {𝓁}
+filter-impl-PacketNumberFilter-take-invariant_of-self generics known =
+    let small = short known.args.self.old.exponent known.args.self.old.next known.ranges.self-invariant.far.2 (grind) in
+    let it = least known.args.self.old.exponent small in
+    let same : known.args.self.old.exponent + 1 - 1 ≡ known.args.self.old.exponent = omega in
+    record { far = (omega known.ranges.self-invariant.far.0, omega small, λ _. rw same (omega (it, known.least.is))) }

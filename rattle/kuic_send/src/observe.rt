@@ -5,8 +5,8 @@ use qmux_half::Outgoing;
 use std::collections::BTreeMap;
 
 /// What each counts at least, as a peer may never acknowledge the reset of a stream with a single byte. It is the size of
-/// `kuic`'s entry.
-pub const ENTRY: u64 = 88;
+/// `kuic`'s entry with 64 bits.
+pub const ENTRY: u64 = 80;
 
 /// What the peer didn't get yet of a stream's bytes before some offset.
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]

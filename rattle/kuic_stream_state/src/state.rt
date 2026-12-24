@@ -50,12 +50,6 @@ pub(crate) fn index(dir: Dir) -> usize
     }
 }
 
-/// How many bytes the frame of a datagram has.
-fn datagram_size(bytes: &[u8]) -> usize {
-    let len = VarInt::from_u64(bytes.len() as u64).unwrap_or(VarInt::MAX);
-    bytes.len().saturating_add(1 + len.size())
-}
-
 impl StreamsState {
     /// The peer may have `max_bi` streams open that go both ways and `max_uni` that go one, and so may we. `send_window` bounds
     /// what waits to be acknowledged, and `window` what waits to be read. Each stream may be `stream_window` ahead of its reader.
@@ -103,10 +97,14 @@ impl StreamsState {
         }
     }
 
-    /// Opens the peer's stream.
+    /// Gives a stream both halves, or the one that it has.
     fn insert(&mut self, id: StreamId) {
-        self.inbound.insert(id);
-        if !is_uni(id.dir()) {
+        let ours = self.ids.is_ours(id);
+        let both = !is_uni(id.dir());
+        if both || !ours {
+            self.inbound.insert(id);
+        }
+        if both || ours {
             self.outbound.book.insert(id.0.into_inner());
         }
     }
@@ -453,9 +451,15 @@ impl StreamsState {
         self.inbound.set_priority(id.0.into_inner(), priority);
     }
 
+    /// How many bytes the frame of a datagram has.
+    pub fn datagram_frame(bytes: &[u8]) -> usize {
+        let len = VarInt::from_u64(bytes.len() as u64).unwrap_or(VarInt::MAX);
+        bytes.len().saturating_add(1 + len.size())
+    }
+
     /// Queues a datagram within `budget`, for which others may go. Says whether it is still there after that.
     pub fn queue_datagram(&mut self, bytes: Vec<u8>, group: Option<u64>, priority: i64, budget: usize) -> bool {
-        let size = datagram_size(&bytes);
+        let size = StreamsState::datagram_frame(&bytes);
         self.waits.wake_for(Wake::Transmit);
         self.outbound.order.push_datagram(group, priority, bytes, size, budget)
     }

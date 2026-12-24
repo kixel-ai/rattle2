@@ -1,0 +1,844 @@
+//! What safe Rust calls: [`kuic_stream_state`] with types of this crate, which `mir2rs` can pass, and with the part of a
+//! connection that knows what each packet carried. Times are in nanoseconds.
+
+use kio::clock::Instant;
+use kuic_base::varint;
+use kuic_fields::{Dir, Side, StreamId};
+use kuic_frame::{Code, Datagram, Frame, Frames, StreamMeta, TransportError, kind};
+use kuic_probe::bandwidth;
+use kuic_resend::{Retransmits, Streams, ThinRetransmits};
+use kuic_settings::Rate;
+use kuic_stream_state::{Params, StreamsState};
+use qmux_streams::{ReadFail, Written};
+use std::collections::{BTreeMap, BTreeSet};
+use std::num::NonZeroU64;
+use std::time::Duration;
+
+/// How many bytes come before the frames of a packet here, in place of its header.
+const HEADER: usize = 3;
+/// The most streams that a peer may be told of.
+const MOST_STREAMS: u64 = 1 << 60;
+
+/// A number below 2^62, as QUIC writes them: an ID, a code, an offset or a limit.
+#[derive(Copy, Clone, Eq, PartialEq)]
+pub struct VarInt {
+    number: u64,
+    ghost fits: { number < 2 ^ 62 },
+}
+
+impl VarInt {
+    pub fn new(number: u64) -> Option<VarInt> {
+        if number < 1 << 62 { Some(VarInt { number }) } else { None }
+    }
+
+    pub fn from_u32(number: u32) -> VarInt {
+        VarInt { number: number as u64 }
+    }
+
+    pub fn get(self) -> u64
+        ensures { result < 2 ^ 62 }
+    {
+        self.number
+    }
+
+    fn from_inner(number: varint::VarInt) -> VarInt {
+        VarInt { number: number.into_inner() }
+    }
+
+    fn inner(self) -> varint::VarInt {
+        varint::VarInt::from_u64(self.number).unwrap_or(varint::VarInt::MAX)
+    }
+
+    fn id(self) -> StreamId {
+        StreamId(self.inner())
+    }
+}
+
+/// What an endpoint is set up with, and tells its peer. `kuic::transport::Config` says what each does.
+#[derive(Copy, Clone)]
+pub struct Config {
+    pub is_server: bool,
+    pub max_bi: VarInt,
+    pub max_uni: VarInt,
+    pub receive_window: VarInt,
+    pub stream_receive_window: VarInt,
+    /// The window that a stream which goes both ways starts with.
+    pub first_bi_window: VarInt,
+    pub send_window: u64,
+    /// In bytes a second.
+    pub receive_rate: Option<u64>,
+    pub send_fairness: bool,
+    /// Whether it takes RESET_STREAM_AT.
+    pub resets_at: bool,
+    /// None refuses datagrams.
+    pub datagram_receive_buffer: Option<usize>,
+    pub datagram_send_buffer: usize,
+    /// The most bytes of frames in a packet.
+    pub packet_size: usize,
+}
+
+/// The limits that [`Endpoint::set_limits`] changes.
+#[derive(Copy, Clone)]
+pub struct Limits {
+    pub max_bi: Option<VarInt>,
+    pub max_uni: Option<VarInt>,
+    pub receive_window: Option<VarInt>,
+    pub stream_receive_window: Option<u64>,
+    pub send_window: Option<u64>,
+    /// 0 is no limit.
+    pub receive_rate: Option<u64>,
+}
+
+/// The peer broke the protocol. Has the type of the frame that did it, if that is told.
+#[derive(Drop)]
+pub struct Refused {
+    pub code: VarInt,
+    pub frame: Option<VarInt>,
+    pub reason: String,
+}
+
+/// Why a call does nothing.
+#[derive(Copy, Clone)]
+pub enum Fail {
+    ConnectionLost,
+    /// The stream was finished, reset, stopped or released, or never opened.
+    Closed,
+    /// The peer stopped the stream, with its code, or the session ended it with ours.
+    Stopped(VarInt),
+    /// The peer reset it, with its code, and all before that was read.
+    Reset(VarInt),
+    /// The peer reset it with fewer bytes left than wanted.
+    Truncated(VarInt),
+    /// Its bytes were dropped as the window was stuck. It has to be stopped.
+    Evicted,
+    /// The window or a packet can never hold that much.
+    TooLarge,
+    /// One side takes no datagrams, or the peer didn't say yet.
+    Unsupported,
+    /// The group was closed, or never opened.
+    NoGroup,
+}
+
+/// How a stream that we sent on ended.
+#[derive(Copy, Clone)]
+pub enum End {
+    Finished,
+    Stopped(VarInt),
+    Reset(VarInt),
+}
+
+/// Who to call again. Each number is a stream's ID, and each flag says whether it is about streams that go one way.
+#[derive(Copy, Clone)]
+pub enum Wake {
+    Read(u64),
+    Write(u64),
+    End(u64),
+    Acked(u64),
+    Accept(bool),
+    Open(bool),
+    Datagram,
+    Transmit,
+    /// [`Endpoint::quiesce`] may say something else.
+    Ended,
+    Closed,
+}
+
+/// What a reader has at hand.
+#[derive(Copy, Clone)]
+pub struct Lease {
+    pub len: usize,
+    /// Whether the stream ends after them.
+    pub fin: bool,
+}
+
+/// Where a stream that we send on stands.
+#[derive(Copy, Clone)]
+pub struct Progress {
+    /// Where the next write starts.
+    pub offset: u64,
+    /// Up to where the peer has it.
+    pub acked: u64,
+    /// Up to where it was sent.
+    pub sent: u64,
+}
+
+/// What the peer didn't get yet of a stream before some offset.
+#[derive(Copy, Clone)]
+pub struct Report {
+    pub id: u64,
+    /// How many bytes were not even sent.
+    pub unsent: u64,
+    /// How many were not acknowledged, with those after a gap.
+    pub unacked: u64,
+}
+
+/// A packet, without encryption.
+#[derive(Drop)]
+pub struct Packet {
+    pub number: u64,
+    pub bytes: Vec<u8>,
+}
+
+/// What an endpoint counts, and when it wants to be called.
+#[derive(Copy, Clone)]
+pub struct Stats {
+    pub receive_window: u64,
+    pub stream_receive_window: u64,
+    /// What the peer may still send.
+    pub available: u64,
+    /// The most of the window that it ever used.
+    pub peak: u64,
+    /// What readers took and didn't give back.
+    pub held: u64,
+    /// How many streams lost what they had, as the window was stuck.
+    pub evicted: u64,
+    /// How long readers held the whole window.
+    pub held_by_readers: u64,
+    pub held_by_evicted: u64,
+    /// How often writers waited for the peer's credit, and how long.
+    pub stalls: u64,
+    pub stalled: u64,
+    /// The bytes of queued datagrams with their frames.
+    pub datagrams: usize,
+    /// Whether our own window kept the application from writing more, before the last packet.
+    pub is_window_full: bool,
+    /// When credit that nobody used goes to another writer.
+    pub grant_deadline: Option<u64>,
+    /// When the peer earned more of its rate.
+    pub rate_deadline: Option<u64>,
+}
+
+/// What a packet carried, until the peer acknowledged it or it is lost.
+#[derive(Drop)]
+struct Sent {
+    frames: Vec<StreamMeta>,
+    control: ThinRetransmits,
+    /// It only has bytes of other packets, which are sent again if those are lost.
+    is_copy: bool,
+}
+
+/// The streams and datagrams of one endpoint of a QUIC connection.
+#[derive(Drop)]
+pub struct Endpoint {
+    config: Config,
+    streams: StreamsState,
+    pending: Retransmits,
+    /// The largest frame of a datagram that the peer takes.
+    peer_datagram: Option<u64>,
+    /// By their numbers.
+    sent: BTreeMap<u64, Sent>,
+    next: u64,
+    is_window_full: bool,
+}
+
+fn nanos(duration: Duration) -> u64 {
+    u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)
+}
+
+fn time(at: Option<Instant>) -> Option<u64> {
+    match at {
+        Some(at) => Some(at.to_nanos()),
+        None => None,
+    }
+}
+
+fn dir(uni: bool) -> Dir {
+    if uni { Dir::Uni } else { Dir::Bi }
+}
+
+fn rate(bytes: u64) -> Rate {
+    match NonZeroU64::new(bytes) {
+        Some(bytes) => Rate::BytesPerSecond(bytes),
+        None => Rate::Unlimited,
+    }
+}
+
+fn refused(error: TransportError) -> Refused {
+    Refused {
+        code: VarInt::from_inner(varint::VarInt::from(error.code)),
+        frame: match error.frame {
+            Some(ty) => Some(VarInt::from_inner(ty.0)),
+            None => None,
+        },
+        reason: error.reason,
+    }
+}
+
+fn send_fail(fail: qmux_half::Fail) -> Fail {
+    match fail {
+        qmux_half::Fail::Stopped(code) => Fail::Stopped(VarInt::from_inner(code)),
+        qmux_half::Fail::Closed => Fail::Closed,
+        qmux_half::Fail::ConnectionLost => Fail::ConnectionLost,
+    }
+}
+
+fn read_fail(fail: ReadFail) -> Fail {
+    match fail {
+        ReadFail::Reset(code) => Fail::Reset(VarInt::from_inner(code)),
+        ReadFail::Truncated(code) => Fail::Truncated(VarInt::from_inner(code)),
+        ReadFail::Evicted => Fail::Evicted,
+        ReadFail::TooLarge => Fail::TooLarge,
+        ReadFail::Closed => Fail::Closed,
+        ReadFail::ConnectionLost => Fail::ConnectionLost,
+    }
+}
+
+fn sent(result: Result<(), qmux_half::Fail>) -> Result<(), Fail> {
+    match result {
+        Ok(()) => Ok(()),
+        Err(fail) => Err(send_fail(fail)),
+    }
+}
+
+fn opened(result: Result<Option<StreamId>, qmux_half::Fail>) -> Result<Option<VarInt>, Fail> {
+    match result {
+        Ok(Some(id)) => Ok(Some(VarInt::from_inner(id.0))),
+        Ok(None) => Ok(None),
+        Err(fail) => Err(send_fail(fail)),
+    }
+}
+
+fn numbers(keep: &[VarInt]) -> BTreeSet<u64> {
+    let mut found = BTreeSet::new();
+    for id in keep {
+        found.insert(id.number);
+    }
+    found
+}
+
+/// The most bytes of a datagram that the peer takes with this limit.
+fn payload(limit: Option<u64>) -> Option<u64> {
+    Datagram::max_payload(limit?)
+}
+
+impl Endpoint {
+    /// There is none if there can't be that many streams.
+    pub fn new(config: Config) -> Option<Endpoint> {
+        if config.max_bi.number > MOST_STREAMS || config.max_uni.number > MOST_STREAMS {
+            return None;
+        }
+        let mut endpoint = Endpoint {
+            config,
+            streams: StreamsState::new(
+                if config.is_server { Side::Server } else { Side::Client },
+                config.max_bi.inner(),
+                config.max_uni.inner(),
+                config.send_window,
+                config.receive_window.inner(),
+                config.stream_receive_window.inner(),
+                config.first_bi_window.inner(),
+            ),
+            pending: Retransmits::new(),
+            peer_datagram: None,
+            sent: BTreeMap::new(),
+            next: 0,
+            is_window_full: false,
+        };
+        if let Some(bytes) = config.receive_rate {
+            endpoint.streams.set_receive_rate(rate(bytes), &mut endpoint.pending);
+        }
+        Some(endpoint)
+    }
+
+    // ---- The transport's side
+
+    /// The transport parameters of a peer arrived that is set up this way.
+    pub fn start(&mut self, peer: Config) {
+        self.peer_datagram = match peer.datagram_receive_buffer {
+            Some(most) => Some(most.min(65535) as u64),
+            None => None,
+        };
+        self.streams.set_params(Params {
+            limits: qmux_streams::Limits {
+                bidi_local: peer.first_bi_window.number,
+                bidi_remote: peer.first_bi_window.number,
+                uni: peer.stream_receive_window.number,
+                reset_at: peer.resets_at,
+            },
+            max_data: peer.receive_window.number,
+            max_bi: peer.max_bi.number,
+            max_uni: peer.max_uni.number,
+        });
+    }
+
+    /// Whether [`Self::transmit`] would have a packet.
+    pub fn can_send(&self, size: usize) -> bool {
+        !self.pending.is_empty(&self.streams) || self.streams.can_send_frames(size) || self.streams.owes_streams_blocked()
+    }
+
+    /// The bytes of the frame that a packet would start with, if that is a datagram and there is nothing but streams and those.
+    pub fn next_datagram(&mut self) -> Option<usize> {
+        self.streams.next_datagram()
+    }
+
+    /// The next packet with at most `size` bytes of frames, or waits for something to send.
+    pub fn transmit(&mut self, size: usize, now: u64) -> Option<Packet> {
+        let now = Instant::from_nanos(now);
+        self.is_window_full = self.streams.prepare_transmit(now);
+        self.streams.observe(now);
+        let mut bytes = self.header();
+        let end = size.saturating_add(HEADER);
+        let mut control = ThinRetransmits::new();
+        self.streams.write_control_frames(&mut bytes, &mut self.pending, &mut control, end);
+        let mut frames = Vec::new();
+        self.streams.write_frames(&mut bytes, HEADER, end, self.config.send_fairness, &mut frames);
+        if bytes.len() == HEADER {
+            self.streams.waits.wait_for(qmux_order::Wake::Transmit);
+            return None;
+        }
+        Some(self.number(bytes, Sent { frames, control, is_copy: false }))
+    }
+
+    /// A packet with what the peer didn't acknowledge yet of the streams in an earlier one, to find out what the path carries.
+    pub fn duplicate(&mut self, number: u64, size: usize) -> Option<Packet> {
+        let mut bytes = self.header();
+        let mut frames = Vec::new();
+        let packet = self.sent.get(&number)?;
+        if !packet.frames.iter().any(|frame| bandwidth::Streams::can_duplicate(&self.streams, frame)) {
+            return None;
+        }
+        let end = size.saturating_add(HEADER);
+        bandwidth::Streams::write_duplicates(&self.streams, &mut bytes, end, &packet.frames, &mut frames);
+        if frames.is_empty() {
+            return None;
+        }
+        Some(self.number(bytes, Sent { frames, control: ThinRetransmits::new(), is_copy: true }))
+    }
+
+    fn header(&self) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        bytes.push(64);
+        bytes.push((self.next / 256 % 256) as u8);
+        bytes.push((self.next % 256) as u8);
+        bytes
+    }
+
+    fn number(&mut self, bytes: Vec<u8>, sent: Sent) -> Packet {
+        let number = self.next;
+        self.next = number.saturating_add(1);
+        self.sent.insert(number, sent);
+        Packet { number, bytes }
+    }
+
+    /// A packet arrived with these bytes. After an error, [`Self::lose`] the connection.
+    pub fn receive(&mut self, bytes: &[u8], now: u64) -> Result<(), Refused> {
+        let now = Instant::from_nanos(now);
+        self.streams.grant_receive_rate(now, &mut self.pending);
+        let payload = match bytes.get(HEADER..) {
+            Some(payload) => payload,
+            None => &[],
+        };
+        let mut frames = match Frames::new(payload, false) {
+            Ok(frames) => frames,
+            Err(error) => return Err(refused(error)),
+        };
+        'frames: loop {
+            let before = frames.rest().len();
+            let frame = match frames.next() {
+                None => break,
+                Some(Ok(frame)) => frame,
+                Some(Err(invalid)) => return Err(refused(invalid.error())),
+            };
+            let size = before.saturating_sub(frames.rest().len());
+            if let Err(error) = self.frame(frame, size) {
+                return Err(refused(error));
+            }
+        }
+        self.streams.queue_max_streams(&mut self.pending);
+        self.streams.observe(now);
+        Ok(())
+    }
+
+    fn frame(&mut self, frame: Frame<'_>, size: usize) -> Result<(), TransportError> {
+        let pending = &mut self.pending;
+        match frame {
+            Frame::Stream(it) => self.streams.on_stream(it.id, it.offset.into_inner(), it.bytes, it.fin, pending),
+            Frame::MaxData(max) => {
+                self.streams.on_max_data(max.into_inner());
+                Ok(())
+            }
+            Frame::MaxStreamData { id, offset } => self.streams.on_max_stream_data(id, offset.into_inner(), pending),
+            Frame::MaxStreams { dir, count } => self.streams.on_max_streams(dir, count.into_inner()),
+            Frame::ResetStream(it) => {
+                if it.reliable_size.is_some() && !self.config.resets_at {
+                    // It was never advertised, so it is no frame.
+                    let mut error = TransportError::new(Code::FRAME_ENCODING_ERROR, "unsupported RESET_STREAM_AT");
+                    error.frame = Some(kind::FrameType(varint::VarInt::from_u32(kind::RESET_STREAM_AT as u32)));
+                    return Err(error);
+                }
+                self.streams.on_reset(it, pending)
+            }
+            Frame::StopSending(it) => self.streams.on_stop_sending(it.id, it.error_code, pending),
+            Frame::StreamDataBlocked { id, .. } => {
+                if self.streams.is_send_only(id) {
+                    return Err(TransportError::new(Code::STREAM_STATE_ERROR, "STREAM_DATA_BLOCKED on send-only stream"));
+                }
+                Ok(())
+            }
+            Frame::StreamsBlocked { limit, .. } => {
+                if limit.into_inner() > MOST_STREAMS {
+                    return Err(TransportError::new(Code::FRAME_ENCODING_ERROR, "unrepresentable stream limit"));
+                }
+                Ok(())
+            }
+            Frame::Datagram(it) => {
+                let Some(budget) = self.config.datagram_receive_buffer else {
+                    return Err(TransportError::new(Code::PROTOCOL_VIOLATION, "unexpected DATAGRAM frame"));
+                };
+                if size > budget.min(65535) {
+                    return Err(TransportError::new(Code::PROTOCOL_VIOLATION, "oversized datagram"));
+                }
+                self.streams.on_datagram(it.bytes, budget);
+                Ok(())
+            }
+            // The rest is about the connection.
+            _ => Ok(()),
+        }
+    }
+
+    /// The peer acknowledged a packet. After the last of an ACK frame, call [`Self::end_acks`].
+    pub fn acked(&mut self, number: u64) {
+        let Some(packet) = self.sent.remove(&number) else { return };
+        if let Some(control) = packet.control.get() {
+            'resets: for (id, reliable) in &control.reset_stream {
+                if let Some(id) = VarInt::new(*id) {
+                    self.streams.reset_acked(id.id(), *reliable, &mut self.pending);
+                }
+            }
+            'stops: for frame in &control.stop_sending {
+                self.streams.stop_sending_acked(frame.id);
+            }
+        }
+        'frames: for frame in &packet.frames {
+            self.streams.stream_acked(*frame, &mut self.pending);
+        }
+    }
+
+    pub fn end_acks(&mut self) {
+        self.streams.end_ack_batch();
+        self.streams.queue_max_streams(&mut self.pending);
+    }
+
+    /// A packet is lost, as far as we can tell.
+    pub fn lost(&mut self, number: u64) {
+        let Some(packet) = self.sent.remove(&number) else { return };
+        if !packet.is_copy {
+            self.send_again(&packet.frames);
+        }
+        self.pending.requeue(packet.control, &self.streams);
+    }
+
+    /// Sends what a packet carried again without a sign that it is lost, as nothing was heard for long. Says whether there is
+    /// anything.
+    pub fn probe(&mut self, number: u64) -> bool {
+        let Some(packet) = self.sent.remove(&number) else { return false };
+        let mut packet = packet;
+        let control = self.pending.requeue(packet.control.take(), &self.streams);
+        let again = self.send_again(&packet.frames);
+        self.sent.insert(number, packet);
+        control || again
+    }
+
+    fn send_again(&mut self, frames: &[StreamMeta]) -> bool {
+        let mut some = false;
+        'again: for frame in frames {
+            some = Streams::retransmit(&mut self.streams, *frame) || some;
+        }
+        some
+    }
+
+    /// Time passed, as at one of the deadlines in [`Self::stats`].
+    pub fn handle_timeout(&mut self, now: u64) {
+        let now = Instant::from_nanos(now);
+        self.streams.grant_receive_rate(now, &mut self.pending);
+        self.streams.settle_grants(now);
+        self.streams.observe(now);
+    }
+
+    /// The connection ended. What arrived can still be read.
+    pub fn lose(&mut self, now: u64) {
+        self.streams.lose();
+        self.streams.observe(Instant::from_nanos(now));
+    }
+
+    pub fn is_lost(&self) -> bool {
+        self.streams.is_lost()
+    }
+
+    /// The path takes this many bytes of frames in a packet from now on. Says whether a datagram was dropped for that.
+    pub fn set_packet_size(&mut self, size: usize) -> bool {
+        self.config.packet_size = size;
+        match self.max_datagram_size() {
+            Some(most) => self.streams.drop_oversized_datagrams(most),
+            None => false,
+        }
+    }
+
+    /// The next one to call again. Ask until there is none after each call.
+    pub fn next_wake(&mut self) -> Option<Wake> {
+        Some(match self.streams.waits.next_wake()? {
+            qmux_order::Wake::Read(id) => Wake::Read(id),
+            qmux_order::Wake::Write(id) => Wake::Write(id),
+            qmux_order::Wake::End(id) => Wake::End(id),
+            qmux_order::Wake::Acked(id) => Wake::Acked(id),
+            qmux_order::Wake::Accept(uni) => Wake::Accept(uni),
+            qmux_order::Wake::Open(uni) => Wake::Open(uni),
+            qmux_order::Wake::Datagram => Wake::Datagram,
+            // Nobody here waits for the two others.
+            qmux_order::Wake::Transmit | qmux_order::Wake::Stale | qmux_order::Wake::Connected => Wake::Transmit,
+            qmux_order::Wake::Ended => Wake::Ended,
+            qmux_order::Wake::Closed => Wake::Closed,
+        })
+    }
+
+    pub fn set_limits(&mut self, limits: Limits) {
+        // The rate first, so that a window which opens with it is earned.
+        if let Some(bytes) = limits.receive_rate {
+            self.streams.set_receive_rate(rate(bytes), &mut self.pending);
+        }
+        if let Some(window) = limits.receive_window {
+            self.streams.set_receive_window(window.inner(), &mut self.pending);
+        }
+        if let Some(window) = limits.stream_receive_window {
+            self.streams.set_stream_receive_window(window);
+        }
+        if let Some(window) = limits.send_window {
+            self.streams.set_send_window(window);
+        }
+        if let Some(max) = limits.max_bi {
+            self.streams.set_max_concurrent(Dir::Bi, max.number.min(MOST_STREAMS), &mut self.pending);
+        }
+        if let Some(max) = limits.max_uni {
+            self.streams.set_max_concurrent(Dir::Uni, max.number.min(MOST_STREAMS), &mut self.pending);
+        }
+        self.streams.waits.wake_for(qmux_order::Wake::Transmit);
+    }
+
+    /// Whether the peer gets what comes before the offset of a reset.
+    pub fn resets_at(&self) -> bool {
+        self.streams.takes_reset_at()
+    }
+
+    pub fn stats(&self) -> Stats {
+        let holds = self.streams.holds();
+        let stalls = self.streams.stalls();
+        Stats {
+            receive_window: self.streams.receive_window(),
+            stream_receive_window: self.streams.stream_receive_window(),
+            available: self.streams.available(),
+            peak: self.streams.peak(),
+            held: self.streams.held(),
+            evicted: self.streams.evicted(),
+            held_by_readers: nanos(holds.readers()),
+            held_by_evicted: nanos(holds.evicted()),
+            stalls: stalls.count(),
+            stalled: nanos(stalls.total()),
+            datagrams: self.streams.datagram_bytes(),
+            is_window_full: self.is_window_full,
+            grant_deadline: time(self.streams.grant_deadline()),
+            rate_deadline: time(self.streams.receive_rate_deadline()),
+        }
+    }
+
+    // ---- The end of a session
+
+    /// Ends every stream with `code` but those in `keep`, and each one that is opened from now on. Says whether all of them
+    /// ended, or waits for that.
+    pub fn quiesce(&mut self, code: VarInt, keep: &[VarInt]) -> Result<bool, Fail> {
+        match self.streams.poll_quiesce(code.inner(), &numbers(keep), &mut self.pending) {
+            Ok(ended) => Ok(ended),
+            Err(fail) => Err(send_fail(fail)),
+        }
+    }
+
+    /// Ends them now, whatever the peer didn't get yet.
+    pub fn abandon_quiesce(&mut self, code: VarInt, keep: &[VarInt]) {
+        self.streams.abandon_quiesce(code.inner(), &numbers(keep), &mut self.pending);
+    }
+
+    /// Forgets all that arrived and nobody read, once the connection ended.
+    pub fn discard_unread(&mut self) {
+        self.streams.discard_unread(&mut self.pending);
+    }
+
+    // ---- Streams that we send on
+
+    /// Opens a stream, or waits for room for one.
+    pub fn open(&mut self, uni: bool, group: Option<u64>, priority: i64) -> Result<Option<VarInt>, Fail> {
+        if !self.streams.is_open_group(group) {
+            return Err(Fail::NoGroup);
+        }
+        opened(self.streams.open(dir(uni), group, priority, &mut self.pending))
+    }
+
+    /// Accepts a stream that the peer opened, or waits for one.
+    pub fn accept(&mut self, uni: bool) -> Result<Option<VarInt>, Fail> {
+        opened(self.streams.accept(dir(uni)))
+    }
+
+    /// Takes the front of `bytes` and says how many, or waits for credit.
+    pub fn write(&mut self, id: VarInt, bytes: &[u8]) -> Result<Option<usize>, Fail> {
+        match self.streams.write(id.id(), bytes, &mut self.pending) {
+            Ok(Written::Bytes(count)) => Ok(Some(count)),
+            Ok(Written::Blocked) => Ok(None),
+            Err(fail) => Err(send_fail(fail)),
+        }
+    }
+
+    pub fn finish(&mut self, id: VarInt) -> Result<(), Fail> {
+        sent(self.streams.finish(id.id(), &mut self.pending))
+    }
+
+    /// Gives a stream up. The peer still gets what comes before `keep`, if [`Self::resets_at`].
+    pub fn reset(&mut self, id: VarInt, keep: u64, code: VarInt) -> Result<(), Fail> {
+        sent(self.streams.reset(id.id(), keep, code.inner(), &mut self.pending))
+    }
+
+    /// How the stream ended, or waits for that.
+    pub fn ended(&mut self, id: VarInt) -> Result<Option<End>, Fail> {
+        match self.streams.ended(id.id()) {
+            Ok(None) => Ok(None),
+            Ok(Some(qmux_half::End::Finished)) => Ok(Some(End::Finished)),
+            Ok(Some(qmux_half::End::Stopped(code))) => Ok(Some(End::Stopped(VarInt::from_inner(code)))),
+            Ok(Some(qmux_half::End::Reset(code))) => Ok(Some(End::Reset(VarInt::from_inner(code)))),
+            Err(fail) => Err(send_fail(fail)),
+        }
+    }
+
+    /// Whether the peer has all before `offset`, or waits for that.
+    pub fn has_acked(&mut self, id: VarInt, offset: u64) -> Result<bool, Fail> {
+        match self.streams.acked(id.id(), offset) {
+            Ok(acked) => Ok(acked),
+            Err(fail) => Err(send_fail(fail)),
+        }
+    }
+
+    pub fn progress(&self, id: VarInt) -> Progress {
+        let (offset, acked, sent) = self.streams.progress(id.id());
+        Progress { offset, acked, sent }
+    }
+
+    /// What the peer didn't get yet before `offset`. [`Self::next_report`] tells how that changes, even after a reset.
+    pub fn observe_acks(&mut self, id: VarInt, offset: u64) -> Report {
+        let report = self.streams.observe_acks(id.id(), offset);
+        Report { id: report.id, unsent: report.unsent, unacked: report.unacked }
+    }
+
+    pub fn next_report(&mut self) -> Option<Report> {
+        let report = self.streams.next_report()?;
+        Some(Report { id: report.id, unsent: report.unsent, unacked: report.unacked })
+    }
+
+    /// The application is done with the ID of a stream that it sent on.
+    pub fn release(&mut self, id: VarInt) {
+        self.streams.release(id.id());
+    }
+
+    pub fn set_priority(&mut self, id: VarInt, priority: i64) -> Result<(), Fail> {
+        sent(self.streams.set_priority(id.id(), priority))
+    }
+
+    pub fn open_group(&mut self, priority: i64) -> u64 {
+        self.streams.open_group(priority)
+    }
+
+    /// Lets nothing more join a group. What is in it still goes out.
+    pub fn close_group(&mut self, group: u64) {
+        self.streams.close_group(group);
+    }
+
+    pub fn set_group_priority(&mut self, group: u64, priority: i64) {
+        self.streams.set_group_priority(group, priority);
+    }
+
+    pub fn set_group(&mut self, id: VarInt, group: Option<u64>) -> Result<(), Fail> {
+        if !self.streams.is_open_group(group) {
+            return Err(Fail::NoGroup);
+        }
+        sent(self.streams.set_group(id.id(), group))
+    }
+
+    // ---- Streams that the peer sends on
+
+    /// Has [`Self::leased`] give what arrived, once that is `want` bytes or the stream ended, or waits for it.
+    pub fn lease(&mut self, id: VarInt, want: u64) -> Result<Option<Lease>, Fail> {
+        match self.streams.lease(id.id(), want, &mut self.pending) {
+            Ok(Some(lease)) => Ok(Some(Lease { len: lease.len, fin: lease.fin })),
+            Ok(None) => Ok(None),
+            Err(fail) => Err(read_fail(fail)),
+        }
+    }
+
+    pub fn leased(&self, id: VarInt) -> &[u8] {
+        self.streams.leased(id.id())
+    }
+
+    /// Hands a lease back. The first `read` bytes are read, and still count against the connection's window.
+    pub fn restore(&mut self, id: VarInt, read: usize, window: Option<u64>) {
+        self.streams.restore(id.id(), read, window, &mut self.pending);
+    }
+
+    /// Hands a lease back, and lets the peer send more for all that was read.
+    pub fn give_back(&mut self, id: VarInt, read: usize, window: Option<u64>) {
+        self.streams.give_back(id.id(), read, window, &mut self.pending);
+    }
+
+    pub fn stop(&mut self, id: VarInt, code: VarInt) -> Result<(), Fail> {
+        match self.streams.stop(id.id(), code.inner(), &mut self.pending) {
+            Ok(()) => Ok(()),
+            Err(fail) => Err(read_fail(fail)),
+        }
+    }
+
+    /// The peer's code if it reset the stream, or waits for one.
+    pub fn received_reset(&mut self, id: VarInt) -> Result<Option<VarInt>, Fail> {
+        match self.streams.received_reset(id.id()) {
+            Ok(Some(code)) => Ok(Some(VarInt::from_inner(code))),
+            Ok(None) => Ok(None),
+            Err(fail) => Err(read_fail(fail)),
+        }
+    }
+
+    /// Lets the peer send at most `window` bytes ahead of what is read. Says how much the stream may hold now.
+    pub fn set_stream_window(&mut self, id: VarInt, window: u64) -> u64 {
+        self.streams.set_stream_window(id.id(), window, &mut self.pending)
+    }
+
+    pub fn set_read_priority(&mut self, id: VarInt, priority: i64) {
+        self.streams.set_read_priority(id.id(), priority);
+    }
+
+    // ---- Datagrams
+
+    /// The most bytes of a datagram that a packet and the peer take.
+    pub fn max_datagram_size(&self) -> Option<usize> {
+        self.config.datagram_receive_buffer?;
+        let path = payload(Some(self.config.packet_size as u64))?;
+        let peer = payload(self.peer_datagram)?;
+        Some(usize::try_from(path.min(peer)).unwrap_or(usize::MAX))
+    }
+
+    pub fn send_datagram(&mut self, bytes: &[u8], group: Option<u64>, priority: i64) -> Result<(), Fail> {
+        if !self.streams.is_open_group(group) {
+            return Err(Fail::NoGroup);
+        }
+        if self.streams.is_lost() {
+            return Err(Fail::ConnectionLost);
+        }
+        let Some(most) = self.max_datagram_size() else { return Err(Fail::Unsupported) };
+        let budget = self.config.datagram_send_buffer;
+        if bytes.len() > most || StreamsState::datagram_frame(bytes) > budget {
+            return Err(Fail::TooLarge);
+        }
+        self.streams.queue_datagram(bytes.to_vec(), group, priority, budget);
+        Ok(())
+    }
+
+    /// The next datagram that arrived, or waits for one.
+    pub fn receive_datagram(&mut self) -> Result<Option<Vec<u8>>, Fail> {
+        match self.streams.receive_datagram() {
+            Ok(bytes) => Ok(bytes),
+            Err(fail) => Err(send_fail(fail)),
+        }
+    }
+}

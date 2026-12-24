@@ -7,6 +7,7 @@ use mir2rs::Goal;
 use serde::Deserialize;
 use serde::de::IntoDeserializer;
 use serde::de::value::Error;
+use snek::bench;
 use snek::manifest::{Manifest, Runner};
 use std::fs;
 use std::io::Read;
@@ -87,6 +88,14 @@ pub fn run(task: Task) -> Result<()> {
             Ok(())
         }
     }
+}
+
+/// The files of a program of Rust around this function, which the driver of `snek bench` adds to a crate.
+pub fn program(mir: &str, entry: &str) -> Result<Vec<(&'static str, String)>> {
+    let translated = mir2rs::translate(mir, &[entry.to_owned()]).map_err(|it| anyhow!(it))?;
+    let mut files = vec![("main.rs", bench::MAIN.to_owned()), ("mir.rs", translated)];
+    files.extend(mir2rs::runtime());
+    Ok(files)
 }
 
 fn emit(

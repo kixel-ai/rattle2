@@ -44,7 +44,7 @@ const OTHERS: [&str; 2] = ["corpus", "stdlib32"];
 const PARTS: [&str; 4] = ["src", "specs", "lemmas", "proofs"];
 
 /// What a command prints, or an error with what it says.
-fn output(command: &mut Command) -> Result<String> {
+pub fn output(command: &mut Command) -> Result<String> {
     let done = command
         .output()
         .with_context(|| format!("can't start {command:?}"))?;
@@ -152,10 +152,17 @@ impl Repo {
             );
         }
         read_into(&ours, "mirtext", store, &mut files)?;
-        Ok(files
-            .into_iter()
-            .map(|it| (format!("/ours/{}", it.0), it.1))
-            .collect())
+        Ok(in_sandbox(files))
+    }
+
+    /// The files of `rattle/corpus/join`, and of what compiles it.
+    pub fn joining(&self, store: &Store) -> Result<BTreeMap<String, Digest>> {
+        let ours = self.root.join("rattle");
+        let mut files = BTreeMap::new();
+        for file in ["steps.py", "corpus/join"] {
+            read_into(&ours, file, store, &mut files)?;
+        }
+        Ok(in_sandbox(files))
     }
 
     /// The inputs for the interpreter, which a script of ours prints.
@@ -444,7 +451,14 @@ pub fn tools(repo: &Repo, pins: &Pins, store: &Store) -> Result<Tools> {
     Ok(Tools {
         harness: harness(pins, store)?,
         printing: repo.printing(store)?,
+        joining: repo.joining(store)?,
     })
+}
+
+/// Where a step sees files of rattle/.
+fn in_sandbox(files: BTreeMap<String, Digest>) -> BTreeMap<String, Digest> {
+    let files = files.into_iter();
+    files.map(|it| (format!("/ours/{}", it.0), it.1)).collect()
 }
 
 fn read_into(

@@ -41,6 +41,10 @@ prune *arguments:
 migrate from to *options: toolchain
     quest gate rattle/migrate.sh {{ from }} {{ to }} {{ options }}
 
+# Count what each function that the interpreter runs costs in Rattle's own x86-64 binary, beside a commit's (`--base main`) or LLVM's (`--compare-rs`), or time it (`--wall`).
+bench *args: toolchain
+    nix develop .#bench --command quest gate rattle/snek.sh bench {{ args }}
+
 # Test `snek` with Rattle, on crates that hold and crates that don't.
 test-prove: toolchain
     quest gate rattle/test.sh

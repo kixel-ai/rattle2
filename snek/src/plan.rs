@@ -5,6 +5,7 @@
 
 use crate::Digest;
 use crate::answers::Wanted;
+use crate::bench::{self, Programs};
 use crate::manifest::{self, LIBRARY};
 use alloc::borrow::ToOwned;
 use alloc::collections::BTreeMap;
@@ -20,6 +21,8 @@ mod test;
 const RATTLE: &str = "/stdlib/rattle";
 /// The threads that Rattle's Bazel rules give a proof.
 const THREADS: &str = "12";
+/// What a step that measures programs writes.
+pub const MEASURED: &str = "/proofs/measured";
 /// Where a step has the result of linking the foreign code.
 const IMAGE: &str = "/image";
 /// How many bytes of stack that code can count on. A TLS handshake needs more than Rattle's own 100 KiB.
@@ -86,6 +89,11 @@ pub enum Mode {
     Tests,
     /// Compile the last one, a program, and prove nothing.
     Unproved,
+    /// Compile the last one, a program, and print the MIR of this function and of all that it calls. This proves nothing.
+    Entry {
+        /// Its path, such as `spike::sum`.
+        path: String,
+    },
     /// Compile the last one, and write what its foreign code is linked with. This proves nothing.
     Foreign,
     /// Add the last one to its image, which is the result of that link.
@@ -138,6 +146,12 @@ pub enum Kind {
     Shims,
     /// Adds what an `Object` step compiled to its image.
     Link,
+    /// Prints the MIR of one function, and of all that it calls.
+    Entry,
+    /// Counts the instructions of a program.
+    Count,
+    /// Times programs.
+    Time,
 }
 
 impl Kind {
@@ -155,9 +169,9 @@ impl Kind {
     }
 
     /// Whether another run may use what it made. A trial starts from AnTT's own cache, which has made AnTT accept false
-    /// statements.
+    /// statements, and how long a program takes is never the same.
     pub fn is_reusable(self) -> bool {
-        self != Kind::Trial
+        !matches!(self, Kind::Trial | Kind::Time)
     }
 }
 
@@ -216,6 +230,9 @@ impl Step {
             Kind::Imports => "imports",
             Kind::Shims => "shims",
             Kind::Link => "link",
+            Kind::Entry => "entry",
+            Kind::Count => "count",
+            Kind::Time => "time",
         };
         format!("{}.{kind}", self.crate_name)
     }
@@ -330,13 +347,15 @@ pub struct Logic {
     pub linux: Vec<String>,
 }
 
-/// The files of Rattle's own that run a crate's tests, and ours that print what we translate.
+/// The files of Rattle's own that run a crate's tests, and ours that print what we translate and that join crates' MIR.
 #[derive(Debug, Clone, Default)]
 pub struct Tools {
     /// By their paths in the sandbox.
     pub harness: BTreeMap<String, Digest>,
     /// The same.
     pub printing: BTreeMap<String, Digest>,
+    /// The same.
+    pub joining: BTreeMap<String, Digest>,
 }
 
 /// What to print of a proven program.
@@ -640,6 +659,7 @@ impl Plan {
                 return Err(Error::NotALibrary(last.folder.clone()));
             }
             Mode::Unproved
+            | Mode::Entry { .. }
             | Mode::Prove {
                 executable: Some(_),
             } if !last.has("src/main.rt") => {
@@ -647,6 +667,10 @@ impl Plan {
             }
             Mode::Unproved => {
                 self.build(crates, last);
+                return Ok(());
+            }
+            Mode::Entry { path } => {
+                self.entry(crates, last, path, tools);
                 return Ok(());
             }
             Mode::Foreign => {
@@ -908,8 +932,8 @@ impl Plan {
         self.aim(&last.folder, claim, proof);
     }
 
-    /// Compiles all crates into one object, whose last may be a library with exports, and proves nothing.
-    fn object(&mut self, crates: &[Crate], last: &Crate) -> (Vec<Planned>, StepId, String) {
+    /// Compiles the MIR of all crates, whose last may be a program.
+    fn compiled(&mut self, crates: &[Crate], last: &Crate) -> Vec<Planned> {
         let mut planned: Vec<Planned> = Vec::new();
         for it in crates {
             let is_program = it.folder == last.folder && it.has("src/main.rt");
@@ -923,6 +947,12 @@ impl Plan {
             self.bodies(it, &mut own, &used);
             planned.push(own);
         }
+        planned
+    }
+
+    /// Compiles all crates into one object, whose last may be a library with exports, and proves nothing.
+    fn object(&mut self, crates: &[Crate], last: &Crate) -> (Vec<Planned>, StepId, String) {
+        let planned = self.compiled(crates, last);
         let object = format!("/proofs/{}.o", last.name());
         let mut command = words([RATTLE, "object", "--output", &object]);
         command.extend(words(["--crate-name", last.name()]));
@@ -946,6 +976,65 @@ impl Plan {
             kept: None,
         });
         (planned, step, object)
+    }
+
+    /// Prints the MIR of a function and of all that it calls, with no proof.
+    fn entry(&mut self, crates: &[Crate], last: &Crate, path: &str, tools: &Tools) {
+        let planned = self.compiled(crates, last);
+        let join = self.join_tool(tools);
+        let mirtext = self.mirtext(tools);
+        let printed = format!("/proofs/{}.entry.mir", last.name());
+        let script = format!(
+            "/proofs/join /tmp/whole \"$1\" \"${{@:3}}\" && /proofs/mirtext program /tmp/whole \"$2\" >{printed}"
+        );
+        let mut command = words(["bash", "-euo", "pipefail", "-c", &script, "entry"]);
+        command.extend(words([last.name(), path]));
+        command.extend(library().into_iter().map(|it| in_library(it, "rtb")));
+        let mut draft = Draft {
+            kind: Kind::Entry,
+            crate_name: last.name().to_owned(),
+            command,
+            inputs: BTreeMap::new(),
+        };
+        draft
+            .reads(Some(join), "/proofs/join".to_owned())
+            .reads(Some(mirtext), "/proofs/mirtext".to_owned());
+        for it in &planned {
+            draft
+                .add(vec![it.file("rtb")])
+                .reads(it.bodies, it.file("rtb"));
+        }
+        let step = self.push(draft.done(vec![printed]));
+        self.aim(&last.folder, Claim::Unproved, vec![step]);
+    }
+
+    /// Counts the instructions of one program, for each of its entries, with this Valgrind.
+    pub fn count(&mut self, it: &Programs, valgrind: &str) -> StepId {
+        let entries = it.entries.to_string();
+        let command = ["bash", "-c", bench::COUNT, "count", valgrind, &entries];
+        self.measure(it, Kind::Count, words(command))
+    }
+
+    /// Times these programs in turns, for each of their entries.
+    pub fn time(&mut self, it: &Programs) -> StepId {
+        let (programs, entries) = (it.programs.len().to_string(), it.entries.to_string());
+        let command = ["bash", "-c", bench::TIME, "time", &programs, &entries];
+        self.measure(it, Kind::Time, words(command))
+    }
+
+    fn measure(&mut self, it: &Programs, kind: Kind, command: Vec<String>) -> StepId {
+        let programs = it.programs.iter().enumerate();
+        let programs = programs.map(|(index, it)| (format!("/programs/{index}"), From::File(*it)));
+        let cases = ("/cases.txt".to_owned(), From::File(it.cases));
+        self.push(Step {
+            kind,
+            crate_name: it.crate_name.clone(),
+            command,
+            inputs: programs.chain([cases]).collect(),
+            outputs: words([MEASURED]),
+            has_checkout: false,
+            kept: None,
+        })
     }
 
     /// Writes what the foreign code is linked with: the names that the crates import, and the Rust that calls Rust.
@@ -1120,14 +1209,31 @@ impl Plan {
     fn mirtext(&mut self, tools: &Tools) -> StepId {
         let script = "cd /rattle/rattle && exec python3 -I /ours/steps.py mirtext";
         let files = tools.printing.iter().filter(|it| it.0 != "/ours/print.sh");
+        self.tool("mirtext", script, files)
+    }
+
+    /// Compiles rattle/corpus/join, which no proof covers either.
+    fn join_tool(&mut self, tools: &Tools) -> StepId {
+        // `steps.py corpus` makes Rattle's generator of random programs too, which nothing here needs.
+        let script = "cd /rattle/rattle && exec python3 -Ic 'import sys; sys.path.insert(0, \"/ours\"); import steps; \
+            steps.make_on_compiler(\"join\", \"/ours/corpus/join/src/main.rt\")'";
+        self.tool("join", script, tools.joining.iter())
+    }
+
+    fn tool<'a>(
+        &mut self,
+        name: &str,
+        script: &str,
+        files: impl Iterator<Item = (&'a String, &'a Digest)>,
+    ) -> StepId {
         self.push(Step {
             kind: Kind::Build,
-            crate_name: "mirtext".to_owned(),
+            crate_name: name.to_owned(),
             command: words(["bash", "-euc", script]),
             inputs: files
                 .map(|(path, digest)| (path.clone(), From::File(*digest)))
                 .collect(),
-            outputs: words(["/proofs/mirtext"]),
+            outputs: vec![format!("/proofs/{name}")],
             has_checkout: true,
             kept: None,
         })

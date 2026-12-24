@@ -1915,6 +1915,8 @@ just prove path/to/lib path/to/bin # other folders, first to last. src/, specs/ 
 just prove --tests path/to/lib     # prove its #[test] functions with it, and run them
 just prove --o3 path/to/bin        # prove it, and compile it as fast as Rattle can, to .tmp/proofs/NAME
 just prove --unproved path/to/bin  # only compile it, to .tmp/proofs/NAME-unproved
+just bench moq_wire --base main     # count its instructions in Rattle's own binary, beside another commit's
+just bench --compare-rs            # count all of them beside the same programs from `snek rs` and rustc
 just status                        # what is proven, tested, only tried or stale, without running anything
 just explain moq_wire              # why each step ran the last time, and which input had changed
 just prune --dry-run               # say what is old in the cache of proofs, or delete it without --dry-run
@@ -1939,6 +1941,18 @@ These are single runs. The MIR had the same bytes each time.
 `just toolchain` takes about 26 seconds, and then 4 GB of disk.
 
 **What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](snek.toml), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove: its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [86 mistakes](snek/planted.py) that we planted in `snek`, one at a time.
+
+### How fast a crate is
+
+`just bench` runs each function that a crate's `snek.toml` has as `interpreted`, over the inputs that Git has for the interpreter, in Rattle's own x86-64 binary at `-O3`. It fails unless each gives the interpreter's answers. The cost is what the whole process runs for one pass over them, without what it runs for none. `--json` has the same numbers.
+
+- **It counts instructions**, in Valgrind's Callgrind, as `swole sim` does. So a busy host gives the same numbers, and only what changed is counted again. `--wall` takes times on this host instead, the least of ten.
+- **`--base COMMIT`** builds that commit's sources the same way, with the Rattle that it pins, and shows each change.
+- **`--compare-rs`** also builds the same programs with `snek rs` and rustc, at `-O3` with fat LTO. It prints a table for each compiler, and one line with the geometric mean of what native costs over what LLVM costs. Without it, no Rust is made or compiled.
+
+With `--compare-rs`, Rattle's compiler runs 0.77 times the instructions of LLVM, over 117 functions of 27 crates. **That isn't 0.77 times the time.** By `--wall`, the six of `varint` and `slab` take 0.98 times as long where they run 0.81 times the instructions. LLVM also starts with less than Rattle knows, as [it tests pointers for null](https://github.com/kixel-ai/rattle2/issues/133) that can't be. The functions are those that test a port, so some of their work is to read a script and hash what came of it, and no user waits for that. A speed is measured, and never proven.
+
+Rattle's binary finds the end of its stack with a system call that Valgrind doesn't know how to answer. So what is counted is a copy that first [writes to its stack](snek/src/bench.rs), which the run with no pass also does.
 
 ### A crate's `snek.toml`
 

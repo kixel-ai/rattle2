@@ -12,6 +12,7 @@
 )]
 
 mod drive;
+mod measure;
 mod mir;
 mod repo;
 mod report;
@@ -200,6 +201,11 @@ enum Task {
     },
     /// Print the pins of Rattle for a shell to evaluate, or the commit of one, such as moq.wire
     Pins { name: Option<String> },
+    /// Measure how fast programs that we translate are, as Rattle's own x86-64 binaries
+    ///
+    /// Runs each function that the interpreter runs, over its recorded inputs, and fails unless it gives the interpreter's
+    /// answers. Counts instructions in Valgrind, the same on each host. A speed is measured, and never proven.
+    Bench(measure::Bench),
     /// Bootstrap through Rust and LLVM, beside Rattle's own compiler: what writes, measures or inspects the Rust that
     /// `mir2rs` makes of MIR
     ///
@@ -277,11 +283,15 @@ struct Host {
 
 impl Host {
     fn open() -> Result<Self> {
+        Host::at(Repo::find()?)
+    }
+
+    /// The same for this checkout, or for a commit's files.
+    fn at(repo: Repo) -> Result<Self> {
         ensure!(
             cfg!(all(target_os = "linux", target_arch = "x86_64")),
             "Rattle runs only on x86-64 Linux, so nothing can be proven here"
         );
-        let repo = Repo::find()?;
         let manifest = repo.manifest()?;
         let caches = caches()?;
         let pins = Repo::pins(manifest.root(), &caches)?;
@@ -1162,6 +1172,18 @@ fn run(cli: Cli) -> Result<ExitCode> {
             match name {
                 Some(it) => println!("{}", manifest.root().pin(&it)?),
                 None => print!("{}", Repo::pins(manifest.root(), &caches()?)?.shell),
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Task::Bench(words) => {
+            let host = Host::open()?;
+            let done = measure::run(&host, &words);
+            tidy(&host.store, limits);
+            let done = done?;
+            if words.json {
+                println!("{}", json(&done)?);
+            } else {
+                print!("{}", done.text()?);
             }
             Ok(ExitCode::SUCCESS)
         }

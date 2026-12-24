@@ -3793,6 +3793,601 @@ fn "boundary::owned::impl-Vault::new"() -> t0 {
     return _0
 }
 
+fn boundary::parcels::bag() -> t0 {
+    term t0 = parcel::post::Bag
+    let _0: t0
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    _0 = call "parcel::post::impl-Bag::new"()
+    return _0
+}
+
+fn boundary::parcels::last(_0: non_null) -> t2 {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = core::option::Option<t1>
+    let _1: t2
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = call "parcel::post::impl-Bag::last"(_0)
+    return _1
+}
+
+fn boundary::parcels::latest(_0: t4) -> t2 {
+    term t0 = u32
+    term t1 = parcel::post::Fault
+    term t2 = core::result::Result<t0, t1>
+    term t3 = parcel::post::Stamp
+    term t4 = core::slice::RefSlice<t3>
+    term t5 = core::option::Option<t0>
+    term t6 = core::slice::iter::Iter<t3>
+    term t7 = non_null
+    term t8 = core::option::Option<t7>
+    term t9 = "boundary::parcels::latest::closure-1"<t7>
+    term t10 = impl "core::slice::iter::impl-Iterator-for-Iter-a-T"<t3>
+    term t11 = impl "boundary::parcels::latest::closure-1::FnOnce"
+    term t12 = impl "core::ops::impl-Drop-for-T"<t9>
+    term t13 = impl "core::slice::iter::Iter::impl-Drop"<t3>
+    term t14 = impl "core::ops::impl-Drop-for-T"<t1>
+    let _1: t2
+    let _2: t5
+    let _3: t6
+    let _4: non_null
+    let _5: t8
+    let _6: non_null
+    let _7: non_null
+    let _8: bool
+    let _9: bool
+    let _10: t5
+    let _11: t9
+    let _12: non_null
+    let _13: t5
+    let _14: u32
+    let _15: t5
+    let _16: t1
+    let _17: non_null
+    let _18: non_null
+    let _19: usize
+    let _20: u32
+    let _21: unit
+    let _22: raw_pointer
+    let _23: non_null
+    let _24: non_null
+    _2 = construct t5.0()
+    _3 = call "core::slice::iter::impl-RefSlice-a-T::iter"<t3>(_0)
+    block {
+        block {
+            with_storage _4: t6 {
+                store *(_4: t6) = _3
+                block {
+                    loop {
+                        _6 = address_of *(_4: t6)
+                        _5 = call "core::slice::iter::impl-Iterator-for-Iter-a-T::next"<t3>(_6)
+                        _20 = variant_of _5
+                        switch _20 {
+                            1 => {
+                                _7 = extract _5.1.0
+                                block {
+                                    block {
+                                        _8 = load *(_7: t3).0.0
+                                        cond _8 {
+                                        } else {
+                                            exit 0
+                                        }
+                                        _10 = _2
+                                        _12 = address_of *(_7: t3)
+                                        _11 = construct t9.0(_12)
+                                        _9 = call "core::option::impl-Option-T-3::is_none_or"<t0, t9, t11, t12>(_10, _11)
+                                        cond _9 {
+                                        } else {
+                                            exit 0
+                                        }
+                                        _14 = load *(_7: t3).0.1
+                                        _13 = construct t5.1(_14)
+                                        _2 = _13
+                                        exit 1
+                                    }
+                                }
+                            }
+                            0 => {
+                                exit 1
+                            }
+                            otherwise => {
+                                unreachable
+                            }
+                        }
+                    }
+                }
+                _17 = address_of *(_4: t6)
+                _21 = call "core::slice::iter::Iter::impl-Drop::drop"<t3>(_17)
+            }
+            exit 1
+        }
+    }
+    _15 = _2
+    _16 = construct t1.0()
+    _1 = call "core::option::impl-Option-T-3::ok_or"<t0, t1, t14>(_15, _16)
+    return _1
+}
+
+fn boundary::parcels::paid(_0: t0, _1: u32) -> t0 {
+    term t0 = parcel::post::Stamp
+    let _2: t0
+    let _3: u32
+    let _4: u32
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _4 = extract _0.0.1
+    _3 = call "core::num::unsigned::arithmetic::impl-u32::wrapping_add"(_4, _1)
+    _2 = construct t0.0(1:bool, _3)
+    return _2
+}
+
+fn boundary::parcels::parcels_cases(_0: t1) -> u64 {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = parcel::post::Stamp
+    term t3 = alloc::alloc::Global
+    term t4 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t5 = alloc::vec::Vec<t2, t3, t4>
+    term t6 = parcel::post::Bag
+    term t7 = parcel::Unseen
+    term t8 = non_null
+    term t9 = generated_5515cc7a453fbe40<t8, t1>
+    term t10 = core::option::Option<t9>
+    term t11 = parcel::post::Weight
+    term t12 = parcel::post::Fault
+    term t13 = core::result::Result<t11, t12>
+    term t14 = u32
+    term t15 = core::result::Result<t14, t12>
+    term t16 = core::slice::RefSlice<t2>
+    term t17 = core::option::Option<t1>
+    term t18 = "boundary::parcels::parcels_cases::closure-1"
+    term t19 = parcel::post::Slip
+    term t20 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t2, t3, t4>
+    term t21 = impl "parcel::post::Fault::impl-PartialEq"
+    term t22 = u64
+    term t23 = impl "core::ops::impl-Drop-for-T"<t22>
+    term t24 = impl "boundary::parcels::parcels_cases::closure-1::FnOnce"
+    term t25 = impl "core::ops::impl-Drop-for-T"<t18>
+    term t26 = impl "parcel::post::Bag::impl-Drop"
+    term t27 = impl "core::ops::impl-Drop-for-T"<t2>
+    term t28 = impl "core::ops::impl-Drop-for-T"<t3>
+    term t29 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t2, t3, t27, t4, t28>
+    let _1: u64
+    let _2: non_null
+    let _3: non_null
+    let _4: u64
+    let _5: t1
+    let _6: t5
+    let _7: t6
+    let _8: t7
+    let _9: u8
+    let _10: non_null
+    let _11: non_null
+    let _12: t1
+    let _13: t10
+    let _14: u8
+    let _15: u64
+    let _16: u8
+    let _17: u8
+    let _18: non_null
+    let _19: u16
+    let _20: u16
+    let _21: t13
+    let _22: t11
+    let _23: u16
+    let _24: t2
+    let _25: bool
+    let _26: u8
+    let _27: u32
+    let _28: non_null
+    let _29: non_null
+    let _30: t2
+    let _31: bool
+    let _32: unit
+    let _33: usize
+    let _34: non_null
+    let _35: t15
+    let _36: t16
+    let _37: non_null
+    let _38: non_null
+    let _39: u32
+    let _40: non_null
+    let _41: t12
+    let _42: bool
+    let _43: non_null
+    let _44: non_null
+    let _45: non_null
+    let _46: usize
+    let _47: non_null
+    let _48: t1
+    let _49: u64
+    let _50: t17
+    let _51: non_null
+    let _52: t18
+    let _53: u64
+    let _54: t19
+    let _55: t1
+    let _56: u64
+    let _57: u64
+    let _58: t1
+    let _59: non_null
+    let _60: non_null
+    let _61: usize
+    let _62: u32
+    let _63: unit
+    let _64: raw_pointer
+    let _65: non_null
+    let _66: non_null
+    with_storage _2: t5 {
+        with_storage _3: t6 {
+            _6 = call "alloc::vec::impl-Vec-T::new"<t2>()
+            store *(_2: t5) = _6
+            _7 = call boundary::parcels::bag()
+            store *(_3: t6) = _7
+            _8 = call parcel::unseen(7:u8)
+            _9 = extract _8.0.0
+            _4 = cast u8 -> u64 _9
+            _5 = _0
+            block {
+                loop {
+                    block {
+                        block {
+                            with_storage _10: t10 {
+                                _13 = call "core::slice::ends::impl-RefSlice-a-T::split_first"<t0>(_5)
+                                store *(_10: t10) = _13
+                                _62 = variant_at *(_10: t10)
+                                switch _62 {
+                                    1 => {
+                                    }
+                                    otherwise => {
+                                        exit 0
+                                    }
+                                }
+                                _11 = load *(_10: t10).1.0.0.0
+                                _12 = load *(_10: t10).1.0.0.1
+                                _14 = load *(_11: u8)
+                                _16 = rem.strict u8 _14, 5:u8
+                                _17 = _16
+                                switch _17 {
+                                    0 => {
+                                        with_storage _18: t13 {
+                                            _20 = cast u8 -> u16 _14
+                                            _19 = call "core::num::unsigned::arithmetic::impl-u16::wrapping_mul"(_20, 150:u16)
+                                            _21 = call boundary::parcels::weighed(_19)
+                                            store *(_18: t13) = _21
+                                            _62 = variant_at *(_18: t13)
+                                            switch _62 {
+                                                0 => {
+                                                    _22 = load *(_18: t13).0.0
+                                                    _23 = call boundary::parcels::price(_22)
+                                                    _15 = cast u16 -> u64 _23
+                                                }
+                                                1 => {
+                                                    _62 = variant_at *(_18: t13).1.0
+                                                    switch _62 {
+                                                        0 => {
+                                                            _15 = 2:u64
+                                                        }
+                                                        1 => {
+                                                            _15 = 5:u64
+                                                        }
+                                                        otherwise => {
+                                                            unreachable
+                                                        }
+                                                    }
+                                                }
+                                                otherwise => {
+                                                    unreachable
+                                                }
+                                            }
+                                        }
+                                    }
+                                    1 => {
+                                        _26 = rem.strict u8 _14, 2:u8
+                                        _25 = eq u8 _26, 0:u8
+                                        _27 = cast u8 -> u32 _14
+                                        _24 = construct t2.0(_25, _27)
+                                        _31 = lt u8 _14, 128:u8
+                                        cond _31 {
+                                            _30 = _24
+                                        } else {
+                                            _30 = call boundary::parcels::paid(_24, 4294967200:u32)
+                                        }
+                                        _29 = address_of *(_2: t5)
+                                        _32 = call "alloc::vec::impl-Vec-T-A::push"<t2, t3, t4>(_29, _30)
+                                        _34 = address_of *(_2: t5)
+                                        _33 = call "alloc::vec::impl-Vec-T-A-2::len"<t2, t3, t4>(_34)
+                                        _15 = cast usize -> u64 _33
+                                    }
+                                    2 => {
+                                        _37 = address_of *(_2: t5)
+                                        _38 = address_of *(_37: t5)
+                                        _36 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t2, t3, t4>(_38)
+                                        _35 = call boundary::parcels::latest(_36)
+                                        _62 = variant_of _35
+                                        switch _62 {
+                                            0 => {
+                                                _39 = extract _35.0.0
+                                                _15 = cast u32 -> u64 _39
+                                            }
+                                            1 => {
+                                                with_storage _40: t12 {
+                                                    _41 = extract _35.1.0
+                                                    store *(_40: t12) = _41
+                                                    _43 = address_of *(_40: t12)
+                                                    _45 = static_pointer "boundary::parcels::parcels_cases::promoted-0"
+                                                    _44 = address_of *(_45: t12)
+                                                    _42 = call "parcel::post::Fault::impl-PartialEq::eq"(_43, _44)
+                                                    cond _42 {
+                                                        _15 = 2:u64
+                                                    } else {
+                                                        _15 = 5:u64
+                                                    }
+                                                }
+                                            }
+                                            otherwise => {
+                                                unreachable
+                                            }
+                                        }
+                                    }
+                                    3 => {
+                                        _47 = address_of *(_3: t6)
+                                        _61 = extract _12.0.1
+                                        _59 = extract _12.0.0
+                                        _48 = construct t1.0(_59, _61)
+                                        _46 = call boundary::parcels::put(_47, _48)
+                                        _51 = address_of *(_3: t6)
+                                        _50 = call boundary::parcels::last(_51)
+                                        _52 = construct t18.0()
+                                        _49 = call "core::option::impl-Option-T-3::map_or"<t1, t22, t18, t23, t24, t25>(_50, 0:u64, _52)
+                                        _53 = cast usize -> u64 _46
+                                        _15 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_49, _53)
+                                    }
+                                    otherwise => {
+                                        _61 = extract _12.0.1
+                                        _59 = extract _12.0.0
+                                        _55 = construct t1.0(_59, _61)
+                                        _54 = call boundary::parcels::slip(_55)
+                                        _15 = call boundary::parcels::slip_number(_54)
+                                    }
+                                }
+                                _57 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_mul"(_4, 31:u64)
+                                _56 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_57, _15)
+                                _4 = _56
+                                _61 = extract _12.0.1
+                                _59 = extract _12.0.0
+                                _58 = construct t1.0(_59, _61)
+                                _5 = _58
+                            }
+                            exit 1
+                        }
+                        exit 2
+                    }
+                }
+            }
+            _1 = _4
+            _59 = address_of *(_3: t6)
+            _63 = call "parcel::post::Bag::impl-Drop::drop"(_59)
+            _59 = address_of *(_2: t5)
+            _63 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t2, t3, t27, t4, t28>(_59)
+        }
+    }
+    return _1
+}
+
+fn boundary::parcels::price(_0: t0) -> u16 {
+    term t0 = parcel::post::Weight
+    let _1: u16
+    let _2: u16
+    let _3: u16
+    let _4: non_null
+    let _5: non_null
+    let _6: usize
+    let _7: u32
+    let _8: unit
+    let _9: raw_pointer
+    let _10: non_null
+    let _11: non_null
+    _3 = call "parcel::post::impl-Weight::grams"(_0)
+    _2 = sub.strict u16 30000:u16, _3
+    _1 = div.strict u16 _2, 100:u16
+    return _1
+}
+
+fn boundary::parcels::put(_0: non_null, _1: t1) -> usize {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = parcel::post::Bag
+    let _2: usize
+    let _3: non_null
+    let _4: non_null
+    let _5: t1
+    let _6: unit
+    let _7: non_null
+    let _8: non_null
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
+    _10 = extract _1.0.1
+    _8 = extract _1.0.0
+    _5 = construct t1.0(_8, _10)
+    _4 = address_of *(_0: t2)
+    _6 = call "parcel::post::impl-Bag::put"(_4, _5)
+    _7 = address_of *(_0: t2)
+    _2 = call "parcel::post::impl-Bag::len"(_7)
+    return _2
+}
+
+fn boundary::parcels::slip(_0: t2) -> t0 {
+    term t0 = parcel::post::Slip
+    term t1 = u8
+    term t2 = core::slice::RefSlice<t1>
+    term t3 = non_null
+    term t4 = generated_5515cc7a453fbe40<t3, t2>
+    term t5 = core::option::Option<t4>
+    term t6 = parcel::post::Stamp
+    let _1: t0
+    let _2: non_null
+    let _3: t5
+    let _4: non_null
+    let _5: non_null
+    let _6: non_null
+    let _7: bool
+    let _8: non_null
+    let _9: t2
+    let _10: bool
+    let _11: t2
+    let _12: t2
+    let _13: t6
+    let _14: bool
+    let _15: u8
+    let _16: u32
+    let _17: u8
+    let _18: u8
+    let _19: non_null
+    let _20: non_null
+    let _21: usize
+    let _22: u32
+    let _23: unit
+    let _24: raw_pointer
+    let _25: non_null
+    let _26: non_null
+    with_storage _2: t5 {
+        _3 = call "core::slice::ends::impl-RefSlice-a-T::split_first"<t1>(_0)
+        store *(_2: t5) = _3
+        block {
+            block {
+                _22 = variant_at *(_2: t5)
+                switch _22 {
+                    1 => {
+                    }
+                    otherwise => {
+                        exit 0
+                    }
+                }
+                _11 = load *(_2: t5).1.0.0.1
+                _10 = call "core::slice::ends::impl-RefSlice-a-T::is_empty"<t1>(_11)
+                _7 = not bool _10
+                cond _7 {
+                } else {
+                    exit 0
+                }
+                _8 = load *(_2: t5).1.0.0.0
+                _9 = load *(_2: t5).1.0.0.1
+                _21 = extract _9.0.1
+                _19 = extract _9.0.0
+                _12 = construct t2.0(_19, _21)
+                _17 = load *(_8: u8)
+                _15 = rem.strict u8 _17, 2:u8
+                _14 = eq u8 _15, 0:u8
+                _18 = load *(_8: u8)
+                _16 = cast u8 -> u32 _18
+                _13 = construct t6.0(_14, _16)
+                _1 = construct t0.1(_12, _13)
+                exit 1
+            }
+            block {
+                _1 = construct t0.0()
+                exit 1
+            }
+        }
+    }
+    return _1
+}
+
+fn boundary::parcels::slip_number(_0: t0) -> u64 {
+    term t0 = parcel::post::Slip
+    term t1 = u8
+    term t2 = core::slice::RefSlice<t1>
+    term t3 = parcel::post::Stamp
+    let _1: u64
+    let _2: t2
+    let _3: t3
+    let _4: u64
+    let _5: u64
+    let _6: u64
+    let _7: t2
+    let _8: u64
+    let _9: u64
+    let _10: u32
+    let _11: bool
+    let _12: non_null
+    let _13: non_null
+    let _14: usize
+    let _15: u32
+    let _16: unit
+    let _17: raw_pointer
+    let _18: non_null
+    let _19: non_null
+    _15 = variant_of _0
+    switch _15 {
+        0 => {
+            _1 = 1:u64
+        }
+        1 => {
+            _2 = extract _0.1.0
+            _3 = extract _0.1.1
+            _14 = extract _2.0.1
+            _12 = extract _2.0.0
+            _7 = construct t2.0(_12, _14)
+            _6 = call boundary::owned::hash(_7)
+            _5 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_mul"(_6, 31:u64)
+            _10 = extract _3.0.1
+            _8 = cast u32 -> u64 _10
+            _4 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_5, _8)
+            _11 = extract _3.0.0
+            _9 = cast bool -> u64 _11
+            _1 = call "core::num::unsigned::arithmetic::impl-u64::wrapping_add"(_4, _9)
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    return _1
+}
+
+fn boundary::parcels::weighed(_0: u16) -> t2 {
+    term t0 = parcel::post::Weight
+    term t1 = parcel::post::Fault
+    term t2 = core::result::Result<t0, t1>
+    term t3 = impl "parcel::post::impl-TryFrom-u16-for-Weight"
+    let _1: t2
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = call "parcel::post::impl-TryFrom-u16-for-Weight::try_from"(_0)
+    return _1
+}
+
 fn boundary::values::add_sample(_0: non_null, _1: t0) -> unit {
     term t0 = boundary::values::Sample
     term t1 = alloc::alloc::Global
@@ -6869,6 +7464,31 @@ fn "boundary::values::impl-Drop-for-Noisy::drop"(_0: non_null) -> unit {
     let _10: non_null
     _1 = address_of *(_0: t0)
     _2 = call boundary::deposit(0:u64)
+    return 0:unit
+}
+
+fn "parcel::post::Bag::impl-Drop::drop"(_0: non_null) -> unit {
+    hint inline
+    term t0 = parcel::post::Bag
+    term t1 = u8
+    term t2 = alloc::alloc::Global
+    term t3 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t4 = alloc::vec::Vec<t1, t2, t3>
+    term t5 = alloc::vec::Vec<t4, t2, t3>
+    term t6 = impl "core::ops::impl-Drop-for-T"<t1>
+    term t7 = impl "core::ops::impl-Drop-for-T"<t2>
+    term t8 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t1, t2, t6, t3, t7>
+    term t9 = impl "alloc::vec::impl-Drop-for-Vec-T-A"<t4, t2, t8, t3, t7>
+    let _1: non_null
+    let _2: non_null
+    let _3: usize
+    let _4: u32
+    let _5: unit
+    let _6: raw_pointer
+    let _7: non_null
+    let _8: non_null
+    _1 = address_of *(_0: t0).0.0
+    _5 = call "alloc::vec::impl-Drop-for-Vec-T-A::drop"<t4, t2, t8, t3, t7>(_1)
     return 0:unit
 }
 
@@ -13027,6 +13647,381 @@ fn "std::sync::mutex::impl-Mutex-T::new"<t0>(_0: t0) -> t2 {
     return _1
 }
 
+fn "parcel::post::impl-Bag::new"() -> t0 {
+    term t0 = parcel::post::Bag
+    term t1 = u8
+    term t2 = alloc::alloc::Global
+    term t3 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t4 = alloc::vec::Vec<t1, t2, t3>
+    term t5 = alloc::vec::Vec<t4, t2, t3>
+    let _0: t0
+    let _1: t5
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = call "alloc::vec::impl-Vec-T::new"<t4>()
+    _0 = construct t0.0(_1)
+    return _0
+}
+
+fn "parcel::post::impl-Bag::last"(_0: non_null) -> t2 {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = core::option::Option<t1>
+    term t3 = non_null
+    term t4 = core::option::Option<t3>
+    term t5 = alloc::alloc::Global
+    term t6 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t7 = alloc::vec::Vec<t0, t5, t6>
+    term t8 = core::slice::RefSlice<t7>
+    term t9 = parcel::post::Bag
+    term t10 = alloc::vec::Vec<t7, t5, t6>
+    term t11 = impl "alloc::vec::impl-DerefSlice-for-Vec-T-A"<t7, t5, t6>
+    let _1: t2
+    let _2: t4
+    let _3: t8
+    let _4: non_null
+    let _5: non_null
+    let _6: t1
+    let _7: t1
+    let _8: non_null
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
+    _4 = address_of *(_0: t9).0.0
+    _3 = call "alloc::vec::impl-DerefSlice-for-Vec-T-A::deref"<t7, t5, t6>(_4)
+    _2 = call "core::slice::ends::impl-RefSlice-a-T::last"<t7>(_3)
+    _11 = variant_of _2
+    switch _11 {
+        1 => {
+            _5 = extract _2.1.0
+            _7 = call "alloc::vec::impl-Vec-T-A::as_slice"<t0, t5, t6>(_5)
+            _10 = extract _7.0.1
+            _8 = extract _7.0.0
+            _6 = construct t1.0(_8, _10)
+            _1 = construct t2.1(_6)
+        }
+        0 => {
+            _1 = construct t2.0()
+        }
+        otherwise => {
+            unreachable
+        }
+    }
+    return _1
+}
+
+impl "boundary::parcels::latest::closure-1::FnOnce" {
+    trait #d94be6825ba71cb0
+    term t0 = non_null
+    term t1 = "boundary::parcels::latest::closure-1"<t0>
+    term t2 = bool
+    term t3 = u32
+    term t4 = generated_f8fa5e1c5000811a<t3>
+    term t5 = impl "boundary::parcels::latest::closure-1::FnOnce"
+    part t1
+    part t2
+    part t4
+    method "boundary::parcels::latest::closure-1::FnOnce::call_once"
+}
+
+fn "core::option::impl-Option-T-3::is_none_or"<t0, t1, t2, t3>(_0: t4, _1: t1) -> bool {
+    hint inline
+    term t4 = core::option::Option<t0>
+    term t5 = generated_f8fa5e1c5000811a<t0>
+    let _2: non_null
+    let _3: bool
+    let _4: t0
+    let _5: t1
+    let _6: t5
+    let _7: bool
+    let _8: non_null
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
+    with_storage _2: t1 {
+        _7 = 0:bool
+        store *(_2: t1) = _1
+        _7 = 1:bool
+        _11 = variant_of _0
+        switch _11 {
+            1 => {
+                _4 = extract _0.1.0
+                _5 = load *(_2: t1)
+                _7 = 0:bool
+                _6 = construct t5.0(_4)
+                _3 = call method t2.#d94be6825ba71cb0.0(_5, _6)
+            }
+            0 => {
+                _3 = 1:bool
+            }
+            otherwise => {
+                unreachable
+            }
+        }
+        cond _7 {
+            _8 = address_of *(_2: t1)
+            _12 = call method t3.#bb6fbcc5043d0a1c.0(_8)
+        }
+        _7 = 0:bool
+        return _3
+    }
+}
+
+fn "core::option::impl-Option-T-3::ok_or"<t0, t1, t2>(_0: t4, _1: t1) -> t3 {
+    hint inline
+    term t3 = core::result::Result<t0, t1>
+    term t4 = core::option::Option<t0>
+    let _2: non_null
+    let _3: t3
+    let _4: t0
+    let _5: t1
+    let _6: bool
+    let _7: non_null
+    let _8: non_null
+    let _9: usize
+    let _10: u32
+    let _11: unit
+    let _12: raw_pointer
+    let _13: non_null
+    let _14: non_null
+    with_storage _2: t1 {
+        _6 = 0:bool
+        store *(_2: t1) = _1
+        _6 = 1:bool
+        _10 = variant_of _0
+        switch _10 {
+            1 => {
+                _4 = extract _0.1.0
+                _3 = construct t3.0(_4)
+            }
+            0 => {
+                _5 = load *(_2: t1)
+                _6 = 0:bool
+                _3 = construct t3.1(_5)
+            }
+            otherwise => {
+                unreachable
+            }
+        }
+        cond _6 {
+            _7 = address_of *(_2: t1)
+            _11 = call method t2.#bb6fbcc5043d0a1c.0(_7)
+        }
+        _6 = 0:bool
+        return _3
+    }
+}
+
+impl "parcel::post::Fault::impl-PartialEq" {
+    trait #b93b52f7a5b1a4ee
+    term t0 = parcel::post::Fault
+    term t1 = impl "parcel::post::Fault::impl-PartialEq"
+    part t0
+    method "parcel::post::Fault::impl-PartialEq::eq"
+    method core::cmp::PartialEq::eq_in_bulk<t0, t1>
+    method core::cmp::PartialEq::contains_in_bulk<t0, t1>
+}
+
+impl "boundary::parcels::parcels_cases::closure-1::FnOnce" {
+    trait #d94be6825ba71cb0
+    term t0 = "boundary::parcels::parcels_cases::closure-1"
+    term t1 = u64
+    term t2 = u8
+    term t3 = core::slice::RefSlice<t2>
+    term t4 = generated_f8fa5e1c5000811a<t3>
+    term t5 = impl "boundary::parcels::parcels_cases::closure-1::FnOnce"
+    part t0
+    part t1
+    part t4
+    method "boundary::parcels::parcels_cases::closure-1::FnOnce::call_once"
+}
+
+impl "parcel::post::Bag::impl-Drop" {
+    trait #bb6fbcc5043d0a1c
+    term t0 = parcel::post::Bag
+    term t1 = impl "parcel::post::Bag::impl-Drop"
+    part t0
+    method "parcel::post::Bag::impl-Drop::drop"
+    method core::ops::Drop::drops_nothing<t0, t1>
+}
+
+fn parcel::unseen(_0: u8) -> t0 {
+    term t0 = parcel::Unseen
+    let _1: t0
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = construct t0.0(_0)
+    return _1
+}
+
+static "boundary::parcels::parcels_cases::promoted-0": t0 {
+    term t0 = parcel::post::Fault
+    initial construct t0.0()
+}
+
+fn "parcel::post::Fault::impl-PartialEq::eq"(_0: non_null, _1: non_null) -> bool {
+    hint inline
+    term t0 = parcel::post::Fault
+    term t1 = u8
+    let _2: bool
+    let _3: u8
+    let _4: u8
+    let _5: bool
+    let _6: t0
+    let _7: t0
+    let _8: non_null
+    let _9: non_null
+    let _10: usize
+    let _11: u32
+    let _12: unit
+    let _13: raw_pointer
+    let _14: non_null
+    let _15: non_null
+    _6 = load *(_0: t0)
+    _3 = intrinsic transmute<t0, u8>(_6)
+    _7 = load *(_1: t0)
+    _4 = intrinsic transmute<t0, u8>(_7)
+    _5 = eq u8 _3, _4
+    return _5
+}
+
+fn "parcel::post::impl-Weight::grams"(_0: t0) -> u16 {
+    term t0 = parcel::post::Weight
+    let _1: u16
+    let _2: non_null
+    let _3: non_null
+    let _4: usize
+    let _5: u32
+    let _6: unit
+    let _7: raw_pointer
+    let _8: non_null
+    let _9: non_null
+    _1 = extract _0.0.0
+    return _1
+}
+
+fn "parcel::post::impl-Bag::put"(_0: non_null, _1: t1) -> unit {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = alloc::alloc::Global
+    term t3 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t4 = alloc::vec::Vec<t0, t2, t3>
+    term t5 = parcel::post::Bag
+    term t6 = alloc::vec::Vec<t4, t2, t3>
+    term t7 = impl "core::clone::impl-Clone-for-T"<t0>
+    let _2: non_null
+    let _3: t4
+    let _4: non_null
+    let _5: non_null
+    let _6: t1
+    let _7: unit
+    let _8: non_null
+    let _9: unit
+    let _10: t4
+    let _11: non_null
+    let _12: non_null
+    let _13: usize
+    let _14: u32
+    let _15: unit
+    let _16: raw_pointer
+    let _17: non_null
+    let _18: non_null
+    with_storage _2: t4 {
+        _3 = call "alloc::vec::impl-Vec-T::new"<t0>()
+        store *(_2: t4) = _3
+        _13 = extract _1.0.1
+        _11 = extract _1.0.0
+        _6 = construct t1.0(_11, _13)
+        _5 = address_of *(_2: t4)
+        _7 = call "alloc::vec::editing::impl-Vec-T-A::extend_from_slice"<t0, t2, t3, t7>(_5, _6)
+        _8 = address_of *(_0: t5).0.0
+        _10 = load *(_2: t4)
+        _9 = call "alloc::vec::impl-Vec-T-A::push"<t4, t2, t3>(_8, _10)
+    }
+    return 0:unit
+}
+
+fn "parcel::post::impl-Bag::len"(_0: non_null) -> usize {
+    term t0 = parcel::post::Bag
+    term t1 = u8
+    term t2 = alloc::alloc::Global
+    term t3 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t4 = alloc::vec::Vec<t1, t2, t3>
+    term t5 = alloc::vec::Vec<t4, t2, t3>
+    let _1: usize
+    let _2: non_null
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = address_of *(_0: t0).0.0
+    _1 = call "alloc::vec::impl-Vec-T-A-2::len"<t4, t2, t3>(_2)
+    return _1
+}
+
+impl "parcel::post::impl-TryFrom-u16-for-Weight" {
+    trait #eb779eaba881e241
+    term t0 = parcel::post::Weight
+    term t1 = parcel::post::Fault
+    term t2 = u16
+    term t3 = impl "parcel::post::impl-TryFrom-u16-for-Weight"
+    part t0
+    part t1
+    part t2
+    method "parcel::post::impl-TryFrom-u16-for-Weight::try_from"
+}
+
+fn "parcel::post::impl-TryFrom-u16-for-Weight::try_from"(_0: u16) -> t2 {
+    term t0 = parcel::post::Weight
+    term t1 = parcel::post::Fault
+    term t2 = core::result::Result<t0, t1>
+    let _1: t2
+    let _2: bool
+    let _3: t0
+    let _4: t1
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _2 = le u16 _0, 30000:u16
+    cond _2 {
+        _3 = construct t0.0(_0)
+        _1 = construct t2.0(_3)
+    } else {
+        _4 = construct t1.1()
+        _1 = construct t2.1(_4)
+    }
+    return _1
+}
+
 fn "core::num::unsigned::arithmetic::impl-u8::wrapping_add"(_0: u8, _1: u8) -> u8 {
     hint inline
     term t0 = u8
@@ -14289,53 +15284,6 @@ impl "boundary::values::widest::closure-1::FnOnce" {
     part t2
     part t4
     method "boundary::values::widest::closure-1::FnOnce::call_once"
-}
-
-fn "core::option::impl-Option-T-3::is_none_or"<t0, t1, t2, t3>(_0: t4, _1: t1) -> bool {
-    hint inline
-    term t4 = core::option::Option<t0>
-    term t5 = generated_f8fa5e1c5000811a<t0>
-    let _2: non_null
-    let _3: bool
-    let _4: t0
-    let _5: t1
-    let _6: t5
-    let _7: bool
-    let _8: non_null
-    let _9: non_null
-    let _10: usize
-    let _11: u32
-    let _12: unit
-    let _13: raw_pointer
-    let _14: non_null
-    let _15: non_null
-    with_storage _2: t1 {
-        _7 = 0:bool
-        store *(_2: t1) = _1
-        _7 = 1:bool
-        _11 = variant_of _0
-        switch _11 {
-            1 => {
-                _4 = extract _0.1.0
-                _5 = load *(_2: t1)
-                _7 = 0:bool
-                _6 = construct t5.0(_4)
-                _3 = call method t2.#d94be6825ba71cb0.0(_5, _6)
-            }
-            0 => {
-                _3 = 1:bool
-            }
-            otherwise => {
-                unreachable
-            }
-        }
-        cond _7 {
-            _8 = address_of *(_2: t1)
-            _12 = call method t3.#bb6fbcc5043d0a1c.0(_8)
-        }
-        _7 = 0:bool
-        return _3
-    }
 }
 
 fn "core::str::chars::impl-Iterator-for-Chars::next"(_0: non_null) -> t1 {
@@ -47158,41 +48106,6 @@ fn std::sync::arc::with_one_owner<t0>(_0: t0) -> non_null {
     return _1
 }
 
-fn "boundary::values::coded::closure-1::FnOnce::call_once"(_0: t0, _1: t2) -> u8 {
-    term t0 = "boundary::values::coded::closure-1"
-    term t1 = usize
-    term t2 = generated_f8fa5e1c5000811a<t1>
-    let _2: usize
-    let _3: u8
-    let _4: usize
-    let _5: non_null
-    let _6: non_null
-    let _7: usize
-    let _8: u32
-    let _9: unit
-    let _10: raw_pointer
-    let _11: non_null
-    let _12: non_null
-    _2 = extract _1.0.0
-    _4 = rem.strict usize _2, 255:usize
-    _3 = cast usize -> u8 _4
-    return _3
-}
-
-impl "alloc::vec::editing::impl-Vec-T-A::resize::closure-1::FnOnce"<t0, t1, t2, t3, t4> {
-    trait #d94be6825ba71cb0
-    term t5 = usize
-    term t6 = non_null
-    term t7 = "alloc::vec::editing::impl-Vec-T-A::resize::closure-1"<t0, t1, t2, t3, t4, t5, t6>
-    term t8 = alloc::vec::Vec<t0, t1, t2>
-    term t9 = generated_f8fa5e1c5000811a<t8>
-    term t10 = impl "alloc::vec::editing::impl-Vec-T-A::resize::closure-1::FnOnce"<t0, t1, t2, t3, t4>
-    part t7
-    part t8
-    part t9
-    method "alloc::vec::editing::impl-Vec-T-A::resize::closure-1::FnOnce::call_once"<t0, t1, t2, t3, t4>
-}
-
 fn "core::slice::ends::impl-RefSlice-a-T::last"<t0>(_0: t3) -> t2 {
     hint inline
     term t1 = non_null
@@ -47227,6 +48140,125 @@ fn "core::slice::ends::impl-RefSlice-a-T::last"<t0>(_0: t3) -> t2 {
     _5 = address_of *(_13: t0)
     _1 = construct t2.1(_5)
     return _1
+}
+
+fn "boundary::parcels::latest::closure-1::FnOnce::call_once"(_0: t1, _1: t3) -> bool {
+    term t0 = non_null
+    term t1 = "boundary::parcels::latest::closure-1"<t0>
+    term t2 = u32
+    term t3 = generated_f8fa5e1c5000811a<t2>
+    term t4 = parcel::post::Stamp
+    let _2: u32
+    let _3: bool
+    let _4: u32
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _2 = extract _1.0.0
+    _5 = extract _0.0.0
+    _4 = load *(_5: t4).0.1
+    _3 = lt u32 _2, _4
+    return _3
+}
+
+fn core::cmp::PartialEq::eq_in_bulk<t0, t1>(_0: t4, _1: t4) -> t3 {
+    hint inline
+    term t2 = bool
+    term t3 = core::result::Result<t2, t2>
+    term t4 = core::slice::RefSlice<t0>
+    let _2: t3
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = construct t3.1(0:bool)
+    return _2
+}
+
+fn core::cmp::PartialEq::contains_in_bulk<t0, t1>(_0: t4, _1: non_null) -> t3 {
+    hint inline
+    term t2 = bool
+    term t3 = core::option::Option<t2>
+    term t4 = core::slice::RefSlice<t0>
+    let _2: t3
+    let _3: non_null
+    let _4: non_null
+    let _5: usize
+    let _6: u32
+    let _7: unit
+    let _8: raw_pointer
+    let _9: non_null
+    let _10: non_null
+    _2 = construct t3.0()
+    return _2
+}
+
+fn "boundary::parcels::parcels_cases::closure-1::FnOnce::call_once"(_0: t0, _1: t3) -> u64 {
+    term t0 = "boundary::parcels::parcels_cases::closure-1"
+    term t1 = u8
+    term t2 = core::slice::RefSlice<t1>
+    term t3 = generated_f8fa5e1c5000811a<t2>
+    let _2: t2
+    let _3: u64
+    let _4: t2
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _2 = extract _1.0.0
+    _7 = extract _2.0.1
+    _5 = extract _2.0.0
+    _4 = construct t2.0(_5, _7)
+    _3 = call boundary::owned::hash(_4)
+    return _3
+}
+
+fn "boundary::values::coded::closure-1::FnOnce::call_once"(_0: t0, _1: t2) -> u8 {
+    term t0 = "boundary::values::coded::closure-1"
+    term t1 = usize
+    term t2 = generated_f8fa5e1c5000811a<t1>
+    let _2: usize
+    let _3: u8
+    let _4: usize
+    let _5: non_null
+    let _6: non_null
+    let _7: usize
+    let _8: u32
+    let _9: unit
+    let _10: raw_pointer
+    let _11: non_null
+    let _12: non_null
+    _2 = extract _1.0.0
+    _4 = rem.strict usize _2, 255:usize
+    _3 = cast usize -> u8 _4
+    return _3
+}
+
+impl "alloc::vec::editing::impl-Vec-T-A::resize::closure-1::FnOnce"<t0, t1, t2, t3, t4> {
+    trait #d94be6825ba71cb0
+    term t5 = usize
+    term t6 = non_null
+    term t7 = "alloc::vec::editing::impl-Vec-T-A::resize::closure-1"<t0, t1, t2, t3, t4, t5, t6>
+    term t8 = alloc::vec::Vec<t0, t1, t2>
+    term t9 = generated_f8fa5e1c5000811a<t8>
+    term t10 = impl "alloc::vec::editing::impl-Vec-T-A::resize::closure-1::FnOnce"<t0, t1, t2, t3, t4>
+    part t7
+    part t8
+    part t9
+    method "alloc::vec::editing::impl-Vec-T-A::resize::closure-1::FnOnce::call_once"<t0, t1, t2, t3, t4>
 }
 
 fn "core::option::impl-Option-T-5::copied"<t0>(_0: t3) -> t1 {
@@ -98049,6 +99081,50 @@ type core::cell::plain_cell::Cell<t0> {
 type std::rc::Rc<t0> {
     term t1 = non_null
     variant(non_null)
+}
+
+type parcel::post::Bag {
+    term t0 = u8
+    term t1 = alloc::alloc::Global
+    term t2 = impl "alloc::alloc::impl-Allocator-for-Global"
+    term t3 = alloc::vec::Vec<t0, t1, t2>
+    term t4 = alloc::vec::Vec<t3, t1, t2>
+    variant(t4)
+}
+
+type parcel::post::Fault {
+    variant()
+    variant()
+    discriminants [2, 5]
+}
+
+type parcel::post::Stamp {
+    variant(bool, u32)
+    order [1, 0]
+}
+
+type "boundary::parcels::latest::closure-1"<t0> {
+    variant(t0)
+}
+
+type parcel::Unseen {
+    variant(u8)
+}
+
+type parcel::post::Weight {
+    variant(u16)
+}
+
+type "boundary::parcels::parcels_cases::closure-1" {
+    variant()
+}
+
+type parcel::post::Slip {
+    term t0 = u8
+    term t1 = core::slice::RefSlice<t0>
+    term t2 = parcel::post::Stamp
+    variant()
+    variant(t1, t2)
 }
 
 type boundary::values::Sample {

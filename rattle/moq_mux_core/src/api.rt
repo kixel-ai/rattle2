@@ -1,10 +1,11 @@
 //! What `cases.rt` calls, by names that moq-mux has too in `parity/mux`.
 
-use crate::annexb::{Codec, NalError, within};
+use crate::annexb::{Codec, NalError};
 use crate::av1::{Lead, ObuError};
 use crate::edit::{Edit, EditEntry, EditProblem};
-use crate::fmp4::{BoxHeader, Defaults, Fragment, FragmentError};
+use crate::fmp4::{BoxHeader, Defaults, FragmentError};
 use crate::time::{DurationError, Offset, ShiftError, Timescale, Timestamp};
+use crate::whole::{self, Range};
 use crate::{annexb, av1};
 
 pub use crate::annexb::{is_config_record, rbsp, rbsp_prefix};
@@ -63,34 +64,28 @@ pub fn find_start_code(data: &[u8]) -> Option<(usize, usize)> {
     Some((it.at(), it.len()))
 }
 
-pub fn units(data: &[u8], is_whole: bool) -> Units {
-    let mut all = Vec::new();
-    let mut rest = data;
-    'units: loop {
-        match annexb::next_unit(rest, is_whole) {
-            Ok(Some(span)) => {
-                all.push(copy(within(rest, span)));
-                rest = rest.split_at(span.end()).1;
-            }
-            Ok(None) => return Units { all, error: 0 },
-            Err(error) => return Units { all, error: nal(error) },
-        }
+/// A copy of these bytes. `whole` proves that they are there, but not here.
+fn part(data: &[u8], at: Range) -> Vec<u8> {
+    match data.get(at.start..at.end) {
+        Some(bytes) => copy(bytes),
+        None => Vec::new(),
     }
 }
 
-pub fn prefixed_units(data: &[u8], size: usize) -> Units {
+fn copied(data: &[u8], units: whole::Units) -> Units {
     let mut all = Vec::new();
-    let mut rest = data;
-    'units: loop {
-        match annexb::next_prefixed(rest, size) {
-            Ok(Some(span)) => {
-                all.push(copy(within(rest, span)));
-                rest = rest.split_at(span.end()).1;
-            }
-            Ok(None) => return Units { all, error: 0 },
-            Err(error) => return Units { all, error: nal(error) },
-        }
+    for at in &units.all {
+        all.push(part(data, *at));
     }
+    Units { all, error: match units.error { Some(error) => nal(error), None => 0 } }
+}
+
+pub fn units(data: &[u8], is_whole: bool) -> Units {
+    copied(data, whole::annexb_units(data, is_whole))
+}
+
+pub fn prefixed_units(data: &[u8], size: usize) -> Units {
+    copied(data, whole::prefixed_units(data, size))
 }
 
 pub fn from_length_prefixed(data: &[u8], size: usize, prefix: Option<&[u8]>) -> Result<Vec<u8>, u8> {
@@ -103,17 +98,15 @@ pub fn to_length_prefixed(data: &[u8]) -> Result<Vec<u8>, u8> {
 
 pub fn sei_messages(rbsp: &[u8]) -> Vec<(u32, Vec<u8>)> {
     let mut all = Vec::new();
-    let mut rest = rbsp;
-    'messages: while let Some(it) = annexb::next_sei(rest) {
-        all.push((it.kind(), copy(within(rest, it.payload()))));
-        rest = rest.split_at(it.payload().end()).1;
+    for it in &whole::sei_messages(rbsp) {
+        all.push((it.kind, part(rbsp, it.payload)));
     }
     all
 }
 
 pub fn find_sequence_header(data: &[u8]) -> Option<Vec<u8>> {
-    let span = av1::find_sequence_header(data)?;
-    Some(copy(within(data, span)))
+    let at = whole::sequence_header(data)?;
+    Some(part(data, at))
 }
 
 /// Which it is, and its numbers.
@@ -218,7 +211,7 @@ pub fn fragment(data: &[u8], shown: Option<(u64, u64)>, track: Track) -> Result<
         None => None,
     };
     let track = crate::fmp4::Track::new(scale, track.is_video, Defaults::new(track.size, track.duration, track.flags));
-    let fragment = Fragment::read(data, shown, track).map_err(|error| match error {
+    let frames = whole::fragment_frames(data, shown, track).map_err(|error| match error {
         FragmentError::Malformed => 1,
         FragmentError::BoxTooLarge => 2,
         FragmentError::TooManySamples => 3,
@@ -235,18 +228,12 @@ pub fn fragment(data: &[u8], shown: Option<(u64, u64)>, track: Track) -> Result<
         FragmentError::TimeOverflow => 15,
     })?;
     let mut all = Vec::new();
-    for index in 0..fragment.len() {
-        let Some(it) = fragment.sample(index) else { break };
-        // It is inside the data, which `Fragment::read` proves of every sample, but not of this copy.
-        let bytes = match data.get(it.payload().start()..it.payload().end()) {
-            Some(bytes) => copy(bytes),
-            None => Vec::new(),
-        };
+    for it in &frames {
         all.push(Sample {
-            bytes,
-            at: it.at().value(),
-            duration: it.duration().map(|it| it.value()),
-            is_keyframe: it.is_keyframe(),
+            bytes: part(data, it.payload),
+            at: it.at,
+            duration: it.duration,
+            is_keyframe: it.is_keyframe,
         });
     }
     Ok(all)

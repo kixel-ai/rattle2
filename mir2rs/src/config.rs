@@ -1,7 +1,7 @@
 //! Writes a whole crate's Rust from its `mir2rs.toml`.
 
 use crate::emit::{self, Goal, Request};
-use crate::{LINTS, interface, parse, runtime, types::Types};
+use crate::{DOC_LINTS, LINTS, interface, parse, runtime, types::Types};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -107,7 +107,7 @@ pub fn generate(config: &Path, goal: Goal) -> Result<[(&'static str, String); 5]
          #[allow(dead_code, unexpected_cfgs, unused_unsafe, reason = \"no crate needs all of it, and none declares `mir2rs_scalar`\")]\n\
          mod simd;\n\npub use api::*;\n";
     let api = format!(
-        "// Written by mir2rs. Don't edit it.\n{LINTS}\nuse crate::mir::{{self, *}};\nuse crate::rt;\n\n{}",
+        "// Written by mir2rs. Don't edit it.\n{LINTS}{DOC_LINTS}\nuse crate::mir::{{self, *}};\nuse crate::rt;\n\n{}",
         output.library.trim_end()
     ) + "\n";
     let [(rt, rt_text), (simd, simd_text)] = runtime();

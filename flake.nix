@@ -129,6 +129,10 @@
             ++ [
               # Runs and checks the TypeScript that rust2 writes.
               pkgs.nodejs_24
+              (pkgs.runCommand "chromium-headless" { } ''
+                mkdir -p "$out/bin"
+                ln -s "$(find ${pkgs.playwright-driver.components.chromium-headless-shell}/ -type f -perm -0100 -name '*headless*shell')" "$out/bin/chromium-headless"
+              '')
               pkgs.python3
               pkgs.typescript
               pkgs.wasmtime

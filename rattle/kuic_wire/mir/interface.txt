@@ -1,19 +1,23 @@
 public_impl kuic_wire::headers "HeaderKey" for "Mask"
 public_impl kuic_wire::headers "PacketKey" for "Seal"
 public_fn kuic_wire::script::frames_cases {
-    parameter "&[u8]"
+    doc Reads packets. The first frame of each has a type, and mostly small numbers follow, which are types too.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn kuic_wire::script::writes_cases {
-    parameter "&[u8]"
+    doc Writes frames, and reads them again.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn kuic_wire::script::packets_cases {
-    parameter "&[u8]"
+    doc Reads and writes headers, protected by a key that is no secret.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn kuic_wire::script::parameters_cases {
-    parameter "&[u8]"
+    doc Builds parameters, reads them, writes them in another order, and reads them again.
+    parameter bytes "&[u8]"
     result "u64"
 }
 crate rangemap

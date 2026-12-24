@@ -1,0 +1,138 @@
+-- That texts mean the prefixes they spell, so what `Claims` proves holds of the plain fields too.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Decide ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ
+use Rattle.moq_auth.crate.needs as needs
+from Rattle.kixel_net.specs use Segments, grants, reaches
+from Rattle.kixel_net.types use prefix-Prefix as Prefix
+from Rattle.moq_auth.specs use Same, named
+from Rattle.moq_auth.specs.Lemmas.Texts use reaches_same
+from Rattle.moq_auth.types use decide-Permissions as Permissions
+from Rattle.paths.specs use names
+from std.Bool use true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+named_push : (all : List (List ℕ)) (text : List ℕ) → named (all ++ [ text ]) ≡ named all ++ [ record { text = text } ]
+unfolding named
+named_push [] _ = refl
+named_push (first ∷ all) text = ap (λ it. record { text = first } ∷ it) (named_push all text)
+
+pub decide-prefixes-loop-text-preserved {𝓁} : needs.decide-prefixes-loop-text-preserved-goal {𝓁}
+unfolding named
+decide-prefixes-loop-text-preserved k =
+    let step = (rw k.in-Some.is at k.next.ensures.value).lower in
+    let text : k.in-Ok.field-0.text ≡ k.in-Some.field-0.now = k.parse.ensures.value _ k.in-Ok.is ∙ k.deref.ensures.value in
+    ap (λ it. it ++ named k.borrow-next.new) k.push.ensures.value
+      ∙ append_assoc k.loop-text.all _ _
+      ∙ ap (λ it. k.loop-text.all ++ record { text = it } ∷ named k.borrow-next.new) text
+      ∙ ap (λ it. k.loop-text.all ++ named it) (sym step)
+      ∙ k.loop-text.invariant
+
+pub decide-prefixes-returns {𝓁} : needs.decide-prefixes-returns-goal {𝓁}
+unfolding named
+decide-prefixes-returns k it is path =
+    let same : k.from_vec.result ≡ it = grind only is in
+    let rest = (rw k.in-None.is at k.next.ensures.value).lower in
+    let whole : k.loop-text.all ≡ named k.args.texts =
+        sym (append-nil k.loop-text.all) ∙ ap (λ it. k.loop-text.all ++ named it) (sym rest.0) ∙ k.loop-text.invariant in
+    ap (λ it. grants it.members path) (sym same) ∙ k.from_vec.ensures.value path ∙ ap (λ it. grants it path) whole
+
+pub decide-texts-loop-prefix-init {𝓁} : needs.decide-texts-loop-prefix-init-goal {𝓁}
+unfolding named
+decide-texts-loop-prefix-init k = grind
+
+pub decide-texts-loop-prefix-preserved {𝓁} : needs.decide-texts-loop-prefix-preserved-goal {𝓁}
+decide-texts-loop-prefix-preserved k =
+    let step = (rw k.in-Some.is at k.next.ensures.value).lower in
+    let text : k.to_string.result ≡ k.in-Some.field-0.now.text = grind only (k.to_string.ensures, k.as_str.ensures.value) in
+    ap (λ it. named it ++ k.borrow-next.new) k.push.ensures.value
+      ∙ ap (λ it. it ++ k.borrow-next.new) (named_push k.loop-prefix.all k.to_string.result)
+      ∙ append_assoc (named k.loop-prefix.all) _ _
+      ∙ ap (λ it. named k.loop-prefix.all ++ record { text = it } ∷ k.borrow-next.new) text
+      ∙ ap (λ it. named k.loop-prefix.all ++ it) (sym step)
+      ∙ k.loop-prefix.invariant
+
+pub decide-texts-returns {𝓁} : needs.decide-texts-returns-goal {𝓁}
+decide-texts-returns k =
+    let rest = (rw k.in-None.is at k.next.ensures.value).lower in
+    sym (append-nil (named k.loop-prefix.all)) ∙ ap (λ it. named k.loop-prefix.all ++ it) (sym rest.0) ∙ k.loop-prefix.invariant
+
+pub decide-impl-Scope-allows-returns-clause-publish {𝓁} : needs.decide-impl-Scope-allows-returns-clause-publish-goal {𝓁}
+decide-impl-Scope-allows-returns-clause-publish k is path asked = elim k.after-match.branch [
+  | inl way ↦
+      let scope = k.read.ensures.value _ way.in-Ok.is in
+      let claims = k.read-2.ensures.value _ way.in-Ok-2.is in
+      let allowed : way.allows.result ≡ true = grind only (is, way.value-is) in
+      let asked' = ap (λ root. reaches (names root) way.in-Ok-2.field-0.publish.path.members path) claims.0
+          ∙ reaches_same _ _ _ path claims.1 ∙ asked in
+      sym (ap (λ root. reaches (names root) way.in-Ok.field-0.publish.members path) scope.0 ∙ reaches_same _ _ _ path scope.1)
+        ∙ way.allows.ensures.publish allowed path asked'
+  | inr way ↦ absurd (grind only (is, way.value-is))
+]
+
+pub decide-impl-Scope-authorize-returns-clause-publish {𝓁} : needs.decide-impl-Scope-authorize-returns-clause-publish-goal {𝓁}
+decide-impl-Scope-authorize-returns-clause-publish k it is rest granted = elim k.match-authorize.branch [
+  | inl way ↦
+      let scope = k.read.ensures.value _ k.in_ok-read.is in
+      let there = names k.args.path.now ++ rest in
+      let same : way.permissions.result ≡ it = grind only (is, way.value-is) in
+      let granted' = ap (λ it. grants it rest) (sym way.permissions.ensures.value.0) ∙ ap (λ (it : Permissions). grants (named it.publish) rest) same ∙ granted in
+      sym (ap (λ root. reaches (names root) k.in_ok-read.field-0.publish.members there) scope.0 ∙ reaches_same _ _ _ there scope.1)
+        ∙ k.authorize.ensures.publish _ way.in-Ok.is rest granted'
+  | inr way ↦ absurd (grind only (is, way.value-is))
+]
+
+pub decide-impl-Claims-authorize-returns-clause-publish {𝓁} : needs.decide-impl-Claims-authorize-returns-clause-publish-goal {𝓁}
+decide-impl-Claims-authorize-returns-clause-publish k it is rest = elim k.match-authorize.branch [
+  | inl way ↦
+      let claims = k.read.ensures.value _ k.in_ok-read.is in
+      let there = names k.args.path.now ++ rest in
+      let same : way.permissions.result ≡ it = grind only (is, way.value-is) in
+      ap (λ (it : Permissions). grants (named it.publish) rest) (sym same) ∙ ap (λ it. grants it rest) way.permissions.ensures.value.0
+        ∙ k.authorize.ensures.publish _ way.in-Ok.is rest
+        ∙ ap (λ root. reaches (names root) k.in_ok-read.field-0.publish.path.members there) claims.0
+        ∙ reaches_same _ _ _ there claims.1
+  | inr way ↦ absurd (grind only (is, way.value-is))
+]
+
+pub decide-impl-Scope-allows-returns-clause-subscribe {𝓁} : needs.decide-impl-Scope-allows-returns-clause-subscribe-goal {𝓁}
+decide-impl-Scope-allows-returns-clause-subscribe k is path asked = elim k.after-match.branch [
+  | inl way ↦
+      let scope = k.read.ensures.value _ way.in-Ok.is in
+      let claims = k.read-2.ensures.value _ way.in-Ok-2.is in
+      let allowed : way.allows.result ≡ true = grind only (is, way.value-is) in
+      let asked' = ap (λ root. reaches (names root) way.in-Ok-2.field-0.subscribe.path.members path) claims.0
+          ∙ reaches_same _ _ _ path claims.2 ∙ asked in
+      sym (ap (λ root. reaches (names root) way.in-Ok.field-0.subscribe.members path) scope.0 ∙ reaches_same _ _ _ path scope.2)
+        ∙ way.allows.ensures.subscribe allowed path asked'
+  | inr way ↦ absurd (grind only (is, way.value-is))
+]
+
+pub decide-impl-Scope-authorize-returns-clause-subscribe {𝓁} : needs.decide-impl-Scope-authorize-returns-clause-subscribe-goal {𝓁}
+decide-impl-Scope-authorize-returns-clause-subscribe k it is rest granted = elim k.match-authorize.branch [
+  | inl way ↦
+      let scope = k.read.ensures.value _ k.in_ok-read.is in
+      let there = names k.args.path.now ++ rest in
+      let same : way.permissions.result ≡ it = grind only (is, way.value-is) in
+      let granted' = ap (λ it. grants it rest) (sym way.permissions.ensures.value.1) ∙ ap (λ (it : Permissions). grants (named it.subscribe) rest) same ∙ granted in
+      sym (ap (λ root. reaches (names root) k.in_ok-read.field-0.subscribe.members there) scope.0 ∙ reaches_same _ _ _ there scope.2)
+        ∙ k.authorize.ensures.subscribe _ way.in-Ok.is rest granted'
+  | inr way ↦ absurd (grind only (is, way.value-is))
+]
+
+pub decide-impl-Claims-authorize-returns-clause-subscribe {𝓁} : needs.decide-impl-Claims-authorize-returns-clause-subscribe-goal {𝓁}
+decide-impl-Claims-authorize-returns-clause-subscribe k it is rest = elim k.match-authorize.branch [
+  | inl way ↦
+      let claims = k.read.ensures.value _ k.in_ok-read.is in
+      let there = names k.args.path.now ++ rest in
+      let same : way.permissions.result ≡ it = grind only (is, way.value-is) in
+      ap (λ (it : Permissions). grants (named it.subscribe) rest) (sym same) ∙ ap (λ it. grants it rest) way.permissions.ensures.value.1
+        ∙ k.authorize.ensures.subscribe _ way.in-Ok.is rest
+        ∙ ap (λ root. reaches (names root) k.in_ok-read.field-0.subscribe.path.members there) claims.0
+        ∙ reaches_same _ _ _ there claims.2
+  | inr way ↦ absurd (grind only (is, way.value-is))
+]

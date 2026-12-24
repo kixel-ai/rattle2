@@ -1,0 +1,136 @@
+//! Each parser on a whole buffer, for a language that can't borrow one: a call gives where everything is, so the bytes are
+//! copied in once and nothing is copied out.
+
+ghost { from native.List use get_elem? };
+
+use crate::annexb::{NalError, next_prefixed, next_sei, next_unit};
+use crate::av1;
+use crate::fmp4::{Fragment, FragmentError, Track};
+use crate::time::Timestamp;
+
+/// Where some bytes of a buffer are.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Range {
+    /// Of the first byte.
+    pub start: usize,
+    /// Behind the last byte.
+    pub end: usize,
+}
+
+/// The units of a buffer.
+#[derive(Debug, Clone, Drop, PartialEq, Eq)]
+pub struct Units {
+    /// Where each is, up to the first that is malformed.
+    pub all: Vec<Range>,
+    /// What is wrong with that one.
+    pub error: Option<NalError>,
+}
+
+/// Where the units of an Annex B buffer are, without their start codes. If the buffer isn't whole, its last unit may go on,
+/// so it is left out.
+pub fn annexb_units(data: &[u8], is_whole: bool) -> Units
+    ensures { specs.Row (length data.now) result.all }
+{
+    let mut all = Vec::new();
+    let mut at = 0;
+    'units: loop {
+        match next_unit(data.split_at(at).1, is_whole) {
+            Ok(Some(span)) => {
+                all.push(Range { start: at + span.start(), end: at + span.end() });
+                at += span.end();
+            }
+            Ok(None) => return Units { all, error: None },
+            Err(error) => return Units { all, error: Some(error) },
+        }
+    }
+}
+
+/// Where the units are of a buffer that has a big-endian length of `size` bytes ahead of each.
+pub fn prefixed_units(data: &[u8], size: usize) -> Units
+    ensures { specs.Row (length data.now) result.all }
+{
+    let mut all = Vec::new();
+    let mut at = 0;
+    'units: loop {
+        match next_prefixed(data.split_at(at).1, size) {
+            Ok(Some(span)) => {
+                all.push(Range { start: at + span.start(), end: at + span.end() });
+                at += span.end();
+            }
+            Ok(None) => return Units { all, error: None },
+            Err(error) => return Units { all, error: Some(error) },
+        }
+    }
+}
+
+/// A message of an SEI unit.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Sei {
+    /// Its type.
+    pub kind: u32,
+    /// Where its payload is.
+    pub payload: Range,
+}
+
+/// The messages in the RBSP of an SEI unit, up to the first that is malformed.
+pub fn sei_messages(rbsp: &[u8]) -> Vec<Sei>
+    ensures { (i : ℕ) (it : _) → get_elem? result i ≡ Some it → (it.payload.start ≤ it.payload.end) × (it.payload.end ≤ length rbsp.now) }
+{
+    let mut all = Vec::new();
+    let mut at = 0;
+    'messages: while let Some(it) = next_sei(rbsp.split_at(at).1) {
+        let span = it.payload();
+        all.push(Sei { kind: it.kind(), payload: Range { start: at + span.start(), end: at + span.end() } });
+        at += span.end();
+    }
+    all
+}
+
+/// Where the last sequence header of an AV1 temporal unit is, which is the one that counts.
+pub fn sequence_header(data: &[u8]) -> Option<Range>
+    ensures { (it : _) → result ≡ Some it → (it.start ≤ it.end) × (it.end ≤ length data.now) }
+{
+    let span = av1::find_sequence_header(data)?;
+    Some(Range { start: span.start(), end: span.end() })
+}
+
+/// A sample of a fragment.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Frame {
+    /// Where its bytes are.
+    pub payload: Range,
+    /// When it is shown, in the track's timescale.
+    pub at: u64,
+    /// How long it is shown, in the track's timescale, if known.
+    pub duration: Option<u64>,
+    /// Always false for audio.
+    pub is_keyframe: bool,
+}
+
+/// The samples of a fragment, in the order that they decode: of a `moof` box and its `mdat`, with any others around them.
+///
+/// If `shown` is there, the sample that is shown first is shown then, and the fragment's own times only say how far the
+/// others are from it. Without it, they are taken as they are.
+pub fn fragment_frames(data: &[u8], shown: Option<Timestamp>, track: Track) -> Result<Vec<Frame>, FragmentError>
+    ensures inside {
+        (all : _) → result ≡ Ok all → (i : ℕ) (it : _) → get_elem? all i ≡ Some it
+        → (it.payload.start < it.payload.end) × (it.payload.end ≤ length data.now)
+    }
+    ensures apart {
+        (all : _) → result ≡ Ok all → (i j : ℕ) (one two : _)
+        → get_elem? all i ≡ Some one → get_elem? all j ≡ Some two → i < j
+        → specs.Clear one.payload two.payload
+    }
+{
+    let fragment = Fragment::read(data, shown, track)?;
+    let mut all = Vec::new();
+    'samples: while let Some(it) = fragment.sample(all.len()) {
+        all.push(Frame {
+            payload: Range { start: it.payload().start(), end: it.payload().end() },
+            at: it.at().value(),
+            duration: it.duration().map(|it| it.value()),
+            is_keyframe: it.is_keyframe(),
+        });
+    }
+    Ok(all)
+}

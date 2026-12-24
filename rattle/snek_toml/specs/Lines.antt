@@ -119,6 +119,7 @@ abbrev pub at_list : Ref → List (List Ref) → Token → Next
 at_list key lists End = to (AtList key lists)
 at_list key lists (Open _) = to (AtInner key lists [])
 at_list key lists (Close _) = says (Set key (Lists lists))
+at_list _ _ (Quoted _) = Err NoItem
 at_list _ _ token = Err (refused token)
 
 abbrev pub after_list : Ref → List (List Ref) → Token → Next

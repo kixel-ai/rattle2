@@ -215,6 +215,34 @@ fn both_read_our_manifests_the_same() {
     check(&seen, &[("read", 180)]);
 }
 
+/// TOML that a `snek.toml` may not have is refused for what it is, and not as if it were none.
+#[test]
+fn what_only_rust_takes_is_named() {
+    for (value, why) in [
+        ("'b'", "literal"),
+        ("\"\"\"b\"\"\"", "multiline"),
+        ("\"\\n\"", "escape"),
+        ("{ b = 1 }", "inline"),
+        ("1.5", "value"),
+        ("+1", "value"),
+        ("0x1", "value"),
+        ("1_0", "value"),
+        ("2026-01-01", "value"),
+        ("[1]", "item"),
+        ("[[\"b\"], \"c\"]", "item"),
+        ("[\"b\", [\"c\"]]", "item"),
+        ("[[[]]]", "item"),
+    ] {
+        let mut seen = Seen::new();
+        compare(format!("a = {value}\n").as_bytes(), &mut seen);
+        check(&seen, &[(why, 1), ("only theirs", 1)]);
+    }
+    let mut seen = Seen::new();
+    compare(b"a.b = 1\n", &mut seen);
+    compare(b"a = 1\r\n", &mut seen);
+    check(&seen, &[("dotted", 1), ("control", 1), ("only theirs", 2)]);
+}
+
 /// Bytes that mean something, and some that don't.
 const PARTS: [&str; 48] = [
     "a", "b", "rs", "_", "-", "7", "0", "1", "true", "false", "\"a\"", "\"\"", "\"", "\"a.b\"",

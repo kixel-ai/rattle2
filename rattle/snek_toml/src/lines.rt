@@ -243,6 +243,8 @@ fn next<'a>(state: State<'a>, token: Token<'a>) -> Result<(State<'a>, Option<Wha
             Token::End => Ok((State::AtList(key, lists), None)),
             Token::Open(_) => Ok((State::AtInner(key, lists, Vec::new()), None)),
             Token::Close(_) => Ok((State::Ended, Some(What::Set(key, Value::Lists(lists))))),
+            // TOML has lists of both, and nothing is wrong with the comma.
+            Token::Quoted(_) => Err(Why::NoItem),
             _ => Err(refused(token)),
         },
         State::AfterList(key, lists) => match token {

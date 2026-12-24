@@ -1,1 +1,8 @@
-deps = ["kuic_base", "kuic_buffer", "kuic_fields", "kuic_frame", "qmux_order", "rangemap"]
+deps = [
+  "kuic_base",
+  "kuic_buffer",
+  "kuic_fields",
+  "kuic_frame",
+  "qmux_order",
+  "rangemap",
+]

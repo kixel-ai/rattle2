@@ -1943,7 +1943,7 @@ found, err := cache.ChunkView(group, 0, func(chunk []byte) error { // no copy, u
 
 - **A value is Go's own**: text, bytes, lists, structs, and an enum as constants or as an interface with a struct for each variant.
 - **An object is a handle.** `Free` ends it, or else the garbage collector does. Rust's rules of borrowing hold while Go runs: a call that would break them, or that uses what was freed or taken, does nothing and returns `ErrBorrowed` or `ErrFreed`. It never waits. If another goroutine is in a call or a view, `Free` returns at once, and the last user frees the value.
-- **Left out**, and refused by name: what neither `moq_wire` nor `slab` has, such as callbacks, tuples, floats, types that aren't `Send` and `Sync`, and results that keep a borrow. Rust's `==`, `Clone` and `Debug` are left out without a word.
+- **Left out**, and refused by name: what neither `moq_wire` nor `slab` has, such as callbacks, tuples, floats, types that aren't `Send` and `Sync`, a struct with bytes in it as a parameter, and results that keep a borrow. Rust's `==`, `Clone` and `Debug` are left out without a word.
 
 **All of it is tested, and none of it proven.** [The tests](snek-ffi/go/) are part of [`snek-ffi/test.sh`](snek-ffi/test.sh), with AddressSanitizer and Go's own check of pointers:
 
@@ -1957,15 +1957,15 @@ found, err := cache.ChunkView(group, 0, func(chunk []byte) error { // no copy, u
 | | `snek ffi` | rust2 |
 |---|---|---|
 | Call a function of numbers | 24 ns | 24 ns |
-| Call a method | 40 ns | 41 ns |
-| Get a chunk of `slab`, copied | 174 ns | 564 ns |
-| Look at one without a copy | 79 ns | 367 ns |
-| Get a handle, and free it | 188 ns | 147 ns |
-| Get one, and leave it to the garbage collector | 299 ns | 348 ns |
-| Read a `GROUP` | 99 ns | 93 ns |
-| Write one | 126 ns | 139 ns |
-| Read a datagram | 261 ns | 491 ns |
-| Write one | 344 ns | 559 ns |
+| Call a method | 39 ns | 41 ns |
+| Get a chunk of `slab`, copied | 170 ns | 519 ns |
+| Look at one without a copy | 78 ns | 380 ns |
+| Get a handle, and free it | 184 ns | 150 ns |
+| Get one, and leave it to the garbage collector | 299 ns | 341 ns |
+| Read a `GROUP` | 93 ns | 92 ns |
+| Write one | 124 ns | 147 ns |
+| Read a datagram | 253 ns | 454 ns |
+| Write one | 356 ns | 532 ns |
 
 These are medians of five rounds on a shared Core Ultra 7 270K, one after the other. rust2 makes handles in batches, which we left out. Its bytes are an object that Rust shares, where ours are Go's own `[]byte`.
 

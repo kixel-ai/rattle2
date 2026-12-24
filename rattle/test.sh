@@ -95,6 +95,7 @@ ln -sfn "/nix/store/$(printf %032d 0)-gone" "$new"/roots/flake-*[0-9a-f]
 sandboxes "whose root is gone" 2
 echo '# A comment.' >>flake.nix
 sandboxes "of another flake" 3
+git checkout -q flake.nix
 
 prove --executable || fail "a true contract across two crates"
 says 'rattle/test_program: proven'

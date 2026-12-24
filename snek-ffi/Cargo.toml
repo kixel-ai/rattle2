@@ -1,0 +1,13 @@
+[package]
+name = "snek-ffi"
+version = "0.0.0"
+description = "Writes the C ABI of a proven crate, ported from rust2"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = "1"
+
+[lints]
+workspace = true

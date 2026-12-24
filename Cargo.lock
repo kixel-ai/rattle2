@@ -1498,6 +1498,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "snek-ffi"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "snek-std"
+version = "0.0.0"
+dependencies = [
+ "bytes",
+]
+
+[[package]]
 name = "spike"
 version = "0.0.0"
 dependencies = [

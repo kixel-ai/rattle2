@@ -1,0 +1,13 @@
+[package]
+name = "snek-std"
+version = "0.0.0"
+description = "The runtime that the C glue of every crate shares, ported from rust2"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+# 1.10.1's `Bytes::from_owner` frees a buffer that another library owns when it becomes a `Vec`, which 1.10.0 leaks.
+bytes = "1.10.1"
+
+[lints]
+workspace = true

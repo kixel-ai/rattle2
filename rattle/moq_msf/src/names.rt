@@ -1,0 +1,149 @@
+//! The names that MSF defines: packagings, roles, and the members of a catalog's root.
+
+/// How a track's frames are packaged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Packaging {
+    /// Low Overhead Container.
+    Loc,
+    /// Fragmented MP4, whose init data every track needs.
+    Cmaf,
+    /// A timestamp, then the codec's payload.
+    Legacy,
+    /// A media timeline.
+    MediaTimeline,
+    /// An event timeline.
+    EventTimeline,
+    /// The codec's payload alone.
+    Raw,
+    /// A composition time offset, then the codec's payload.
+    Cts,
+    /// Whole packets of an MPEG-2 transport stream.
+    Mpeg2ts,
+    /// Any other, which the caller has the name of.
+    Unknown,
+}
+
+impl Packaging {
+    /// Every text is some packaging. Case matters.
+    pub fn parse(text: &str) -> Packaging
+        ensures { result ≡ specs.packaging text.now }
+    {
+        if text == "loc" {
+            Packaging::Loc
+        } else if text == "cmaf" {
+            Packaging::Cmaf
+        } else if text == "legacy" {
+            Packaging::Legacy
+        } else if text == "mediatimeline" {
+            Packaging::MediaTimeline
+        } else if text == "eventtimeline" {
+            Packaging::EventTimeline
+        } else if text == "raw" {
+            Packaging::Raw
+        } else if text == "cts" {
+            Packaging::Cts
+        } else if text == "mpeg2ts" {
+            Packaging::Mpeg2ts
+        } else {
+            Packaging::Unknown
+        }
+    }
+
+    /// Its name in a catalog. What that parses as is the same packaging.
+    pub fn name(self) -> Option<&'static str>
+        ensures { (text : _) → result ≡ Some text → specs.packaging text.now ≡ self }
+        ensures unknown { result ≡ None → self ≡ types.names-Packaging.Unknown }
+    {
+        match self {
+            Packaging::Loc => Some("loc"),
+            Packaging::Cmaf => Some("cmaf"),
+            Packaging::Legacy => Some("legacy"),
+            Packaging::MediaTimeline => Some("mediatimeline"),
+            Packaging::EventTimeline => Some("eventtimeline"),
+            Packaging::Raw => Some("raw"),
+            Packaging::Cts => Some("cts"),
+            Packaging::Mpeg2ts => Some("mpeg2ts"),
+            Packaging::Unknown => None,
+        }
+    }
+
+    /// Whether moq has a container for it. Any other is a timeline, a whole multiplex, or unknown.
+    pub fn is_container(self) -> bool
+        ensures { result ≡ specs.is_container self }
+    {
+        match self {
+            Packaging::Loc | Packaging::Cmaf | Packaging::Legacy | Packaging::Raw | Packaging::Cts => true,
+            _ => false,
+        }
+    }
+}
+
+/// What a track is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    /// Pictures.
+    Video,
+    /// Sound.
+    Audio,
+    /// Sound that describes the pictures.
+    AudioDescription,
+    /// The sound as text.
+    Caption,
+    /// Dialogue as text.
+    Subtitle,
+    /// Pictures of sign language.
+    SignLanguage,
+    /// Any other, which the caller has the name of.
+    Unknown,
+}
+
+impl Role {
+    /// Every text is some role. Case matters.
+    pub fn parse(text: &str) -> Role
+        ensures { result ≡ specs.role text.now }
+    {
+        if text == "video" {
+            Role::Video
+        } else if text == "audio" {
+            Role::Audio
+        } else if text == "audiodescription" {
+            Role::AudioDescription
+        } else if text == "caption" {
+            Role::Caption
+        } else if text == "subtitle" {
+            Role::Subtitle
+        } else if text == "signlanguage" {
+            Role::SignLanguage
+        } else {
+            Role::Unknown
+        }
+    }
+
+    /// Its name in a catalog. What that parses as is the same role.
+    pub fn name(self) -> Option<&'static str>
+        ensures { (text : _) → result ≡ Some text → specs.role text.now ≡ self }
+        ensures unknown { result ≡ None → self ≡ types.names-Role.Unknown }
+    {
+        match self {
+            Role::Video => Some("video"),
+            Role::Audio => Some("audio"),
+            Role::AudioDescription => Some("audiodescription"),
+            Role::Caption => Some("caption"),
+            Role::Subtitle => Some("subtitle"),
+            Role::SignLanguage => Some("signlanguage"),
+            Role::Unknown => None,
+        }
+    }
+}
+
+/// Whether MSF defines this member of the root, so that an extension can't have it.
+pub fn is_reserved(name: &str) -> bool {
+    name == "version" || name == "generatedAt" || name == "isComplete" || name == "tracks" || name == "initDataList"
+}
+
+/// Whether a codec is one of text, which makes a track of an unknown role text.
+pub fn is_text_codec(codec: &str) -> bool
+    ensures { result ≡ specs.is_text_codec codec.now }
+{
+    codec == "vtt" || codec == "ttml" || codec == "utf8" || codec == "transcript" || codec == "cea608"
+}

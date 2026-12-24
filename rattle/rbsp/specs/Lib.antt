@@ -1,0 +1,11 @@
+from Prim.Native.Nat use ℕ, ◌*◌, ◌-◌, ◌≤◌
+from Rattle.rbsp.types use bits-BitReader
+from native.List use length
+
+-- The invariants of a `BitReader`, which each loop that reads has to keep.
+abbrev pub Reads : bits-BitReader → Type 0
+Reads r = (length r.data.now ≤ 268435456) × (r.position ≤ r.end) × (r.end ≤ 8 * length r.data.now)
+
+-- How many bits are left.
+abbrev pub left : bits-BitReader → ℕ
+left r = r.end - r.position

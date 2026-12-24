@@ -1,0 +1,39 @@
+-- What the relay that takes over has.
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, length, not, true, ℕ, ◌&&◌, ◌++◌, ◌+◌, ◌||◌, ◌≡◌, ◌∷◌
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.moq_handoff.types use Address, Path, taker-Entry as Entry, taker-Held as Held, taker-Place as Place
+
+abbrev pub same : Bool → Bool → Bool
+same true it = it
+same false it = not it
+
+abbrev pub serves : Place → Place → Bool
+serves (Address is_v6 ip port) (Address wants_v6 wants_ip wants_port) =
+    same is_v6 wants_v6 && (eqb ip wants_ip && (eqb wants_port 0 || eqb wants_port port))
+serves (Path path) (Path wanted) = list_eq eqb path wanted
+serves (Address _ _ _) (Path _) = false
+serves (Path _) (Address _ _ _) = false
+
+abbrev pub total : List Entry → ℕ
+total [] = 0
+total (entry ∷ rest) = entry.count + total rest
+
+mod _ {S : Type 0} where
+  -- All sockets of these listeners, in the order that they came, which was the last listener's first.
+  abbrev pub gathered : List (Held S) → List S
+  gathered [] = []
+  gathered (it ∷ rest) = gathered rest ++ it.sockets
+
+  abbrev pub link_last : List S → Option S → List S
+  link_last sockets None = sockets
+  link_last sockets (Some link) = sockets ++ [ link ]
+
+  -- Each has as many sockets as the old relay said.
+  abbrev pub AreWhole : List (Held S) → Type 0
+  AreWhole [] = Unit {0}
+  AreWhole (it ∷ rest) = (length it.sockets ≡ it.entry.count) × AreWhole rest
+
+  -- This one was among them, and the others stay in their order.
+  abbrev pub Leaves : (old new : List (Held S)) → Held S → Type 0
+  Leaves old new it = (before : List (Held S)) × (after : List (Held S)) × (old ≡ before ++ it ∷ after) × (new ≡ before ++ after)

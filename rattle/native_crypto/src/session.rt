@@ -19,7 +19,9 @@ pub struct Keys {
 
 impl Keys {
     #[total]
-    fn take(session: &mut Session) -> Option<Keys> {
+    fn take(session: &mut Session) -> Option<Keys>
+        ensures { (it : _) → result ≡ Some it → it.seal.sent ≡ [] }
+    {
         let seal = SealingKey::new(foreign::seal_key(session))?;
         let open = OpeningKey::new(foreign::open_key(session))?;
         let hide = HidingKey::new(foreign::hide_key(session))?;
@@ -54,9 +56,11 @@ fn pass(from: &mut Side, to: &mut Side) -> Option<()> {
 }
 
 /// Runs a whole handshake, and gives the client's keys and the server's. None if either side fails, or doesn't get what the
-/// other sent as its transport parameters.
+/// other sent as its transport parameters. The keys sealed nothing yet.
 #[total]
-pub fn handshake(identity: &Identity, client_params: &[u8], server_params: &[u8]) -> Option<(Keys, Keys)> {
+pub fn handshake(identity: &Identity, client_params: &[u8], server_params: &[u8]) -> Option<(Keys, Keys)>
+    ensures { (it : _) → result ≡ Some it → (it.0.seal.sent ≡ []) × (it.1.seal.sent ≡ []) }
+{
     let mut client = Side { session: foreign::client(identity, client_params), keys: 0 };
     let mut server = Side { session: foreign::server(identity, server_params), keys: 0 };
     'rounds: for _ in 0..ROUNDS {

@@ -1,0 +1,96 @@
+-- A map that knows the last of each name, after one more.
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use equals_itself, text_total, total_on
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsTotalOrder, Less, Ordering, is_eq, list_cmp, nat_cmp
+from Rattle.moq_msf.specs.Inits use IsApart, IsIndex, IsLast, IsNamed, found_in
+from Rattle.std.specs.Collections.BTree use Alters, BTreeMap, altered, entries
+from Rattle.std.specs.Lemmas.Ordered use lookup-inserted
+from RattleGenerated.Prelude use None, Option, Some
+from RattleOwnership.References use RefValue
+from native.List use get_elem?
+from std.Bool use cond
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+
+abbrev pub by_text : (x y : RefValue (List ℕ)) → Ordering
+by_text x y = list_cmp nat_cmp x.now y.now
+
+by_text_total : IsTotalOrder by_text
+by_text_total = total_on (λ (it : RefValue (List ℕ)). it.now) text_total
+
+pub same_text : (x y : List ℕ) → list_cmp nat_cmp x y ≡ Equal → x ≡ y
+same_text [] [] _ = refl
+same_text [] (_ ∷ _) is = absurd (grind only is)
+same_text (_ ∷ _) [] is = absurd (grind only is)
+same_text (x ∷ xs) (y ∷ ys) is = grind (is, same_text xs ys)
+
+pub found_next : (key : RefValue (List ℕ)) (value : ℕ) (old new : BTreeMap (RefValue (List ℕ)) ℕ)
+    → Alters by_text old new (by_text key) (Some (key, value)) (Some value) → (sought : List ℕ)
+    → found_in new sought ≡ cond (is_eq (list_cmp nat_cmp sought key.now)) (Some value) (found_in old sought)
+found_next key value old new alters sought =
+    subst⁻¹ (λ list. found_in list sought
+        ≡ cond (is_eq (list_cmp nat_cmp sought key.now)) (Some value) (found_in old sought))
+      alters.1
+      (lookup-inserted by_text_total key value (record { now = sought }) (entries old) alters.0.0.ascends)
+
+mod _ {A : Type 0} (name : A → List ℕ) (all : List A) where
+  pub named_once : (at : ℕ) (it : A) (sought : List ℕ) → get_elem? all at ≡ Some it → IsNamed name all at sought
+      → name it ≡ sought
+  named_once at it sought is (other, found, named) = grind only (is, found, named)
+
+  mod _ (end : ℕ) (it : A) (is : get_elem? all end ≡ Some it) where
+    is_named : (sought : List ℕ) (at : ℕ) → at ≡ end → IsNamed name all at sought
+        → list_cmp nat_cmp sought (name it) ≡ Equal
+    is_named sought at e named =
+        let same = named_once end it sought is (subst (λ at. IsNamed name all at sought) e named) in
+        subst⁻¹ (λ text. list_cmp nat_cmp sought text ≡ Equal) same (equals_itself text_total sought)
+
+    still_last : (sought : List ℕ) (found : Option ℕ) → (list_cmp nat_cmp sought (name it) ≡ Equal → ⊥)
+        → IsLast name all end sought found → IsLast name all (end + 1) sought found
+    still_last sought None apart before = λ at below named.
+        let cases : (at < end) ⊎ (at ≡ end) = omega only below in
+        elim cases [ inl low ↦ before at low named | inr e ↦ apart (is_named sought at e named) ]
+    still_last sought (Some last) apart before =
+        (omega only before.0, before.1, λ at below named.
+          let cases : (at < end) ⊎ (at ≡ end) = omega only below in
+          elim cases [ inl low ↦ before.2 at low named | inr e ↦ absurd (apart (is_named sought at e named)) ])
+
+    is_last_next : (sought : List ℕ) (found : Option ℕ) (same : Ordering) → list_cmp nat_cmp sought (name it) ≡ same
+        → IsLast name all end sought found → IsLast name all (end + 1) sought (cond (is_eq same) (Some end) found)
+    is_last_next sought found Equal equal before =
+        (omega, (it, is, sym (same_text sought (name it) equal)), λ at below _. omega only below)
+    is_last_next sought found Less differs before = still_last sought found (λ e. grind only (differs, e)) before
+    is_last_next sought found Greater differs before = still_last sought found (λ e. grind only (differs, e)) before
+
+    -- The map has the last of each name below the next index too.
+    pub index_next : (key : RefValue (List ℕ)) (old new : BTreeMap (RefValue (List ℕ)) ℕ) → key.now ≡ name it
+        → Alters by_text old new (by_text key) (Some (key, end)) (Some end) → IsIndex name all end old
+        → IsIndex name all (end + 1) new
+    index_next key old new named alters before sought =
+        subst⁻¹ (IsLast name all (end + 1) sought) (found_next key end old new alters sought)
+          (subst⁻¹ (λ text. IsLast name all (end + 1) sought
+              (cond (is_eq (list_cmp nat_cmp sought text)) (Some end) (found_in old sought)))
+            named
+            (is_last_next sought (found_in old sought) (list_cmp nat_cmp sought (name it)) refl (before sought)))
+
+    -- If the map had no such name, none has the name of another.
+    pub apart_next : (found : Option ℕ) → found ≡ None → IsLast name all end (name it) found → IsApart name all end
+        → IsApart name all (end + 1)
+    apart_next found e last apart i j sought below_i below_j has_i has_j =
+        let none = subst (IsLast name all end (name it)) e last in
+        let same : (at : ℕ) → at ≡ end → IsNamed name all at sought → sought ≡ name it =
+          λ at e named. same_text sought (name it) (is_named sought at e named) in
+        let cases_i : (i < end) ⊎ (i ≡ end) = omega only below_i in
+        let cases_j : (j < end) ⊎ (j ≡ end) = omega only below_j in
+        elim cases_i [
+          | inl low_i ↦ elim cases_j [
+            | inl low_j ↦ apart i j sought low_i low_j has_i has_j
+            | inr at_end ↦ absurd (none i low_i (subst (IsNamed name all i) (same j at_end has_j) has_i))
+          ]
+          | inr at_end ↦ elim cases_j [
+            | inl low_j ↦ absurd (none j low_j (subst (IsNamed name all j) (same i at_end has_i) has_j))
+            | inr also ↦ omega only (at_end, also)
+          ]
+        ]

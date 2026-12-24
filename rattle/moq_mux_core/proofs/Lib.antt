@@ -9,12 +9,7 @@ pub mod Stamping
 pub mod Reading
 pub mod Whole
 
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
-
-from Rattle.moq_mux_core.crate.needs use annexb-find_start_code-returns-clause-none-goal
+from Rattle.core.specs.Lemmas.Auto use auto
 from native.List use elements
 
--- A start code ends inside the buffer, so none begins at its last two bytes.
-pub annexb-find_start_code-returns-clause-none {𝓁} : annexb-find_start_code-returns-clause-none-goal {𝓁}
-annexb-find_start_code-returns-clause-none known _ i code =
-    grind (elements, known.scan.invariant.1 i, code.2)
+pub ruleset default_tactic = (auto, elements)

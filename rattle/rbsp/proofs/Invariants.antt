@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 use Rattle.rbsp.crate.given as given
-from Rattle.rbsp.specs use Reads, left
+from Rattle.rbsp.specs use NoneBefore, Reads, left
 from RattleGenerated.Prelude use ⊤, length, ◌-◌, ◌+◌, ◌*◌, ◌≤◌, ◌<◌, ◌≡◌, ◌^◌
 
 abbrev pub bits-impl-BitReader-a-long_code {𝓁} : given.bits-impl-BitReader-a-long_code-given {𝓁, _}
@@ -41,8 +41,14 @@ escape-escape = record { bytes = λ now. now.zeros ≤ 2 }
 abbrev pub annex_b-trim {𝓁} : given.annex_b-trim-given {𝓁, _}
 annex_b-trim = record { zeros = λ now. now.end ≤ length now.bytes.now; zeros-measure = λ now. now.end }
 
-abbrev pub annex_b-start_code {𝓁} : given.annex_b-start_code-given {𝓁, _}
-annex_b-start_code = record {
-  bytes = λ now. now.at ≤ length now.searched.now;
-  bytes-measure = λ now. length now.searched - now.at;
+abbrev pub start_code-find {𝓁} : given.start_code-find-given {𝓁, _}
+start_code-find = record {
+  blocks = λ now. now.at ≤ now.len × NoneBefore now.bytes.now now.at;
+  blocks-measure = λ now. now.len - now.at;
+}
+
+abbrev pub start_code-rest {𝓁} : given.start_code-rest-given {𝓁, _}
+start_code-rest = record {
+  rest = λ now. now.at ≤ length now.bytes.now × NoneBefore now.bytes.now now.at;
+  rest-measure = λ now. length now.bytes - now.at;
 }

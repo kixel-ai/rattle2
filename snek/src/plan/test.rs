@@ -245,6 +245,32 @@ fn only_a_program_sees_its_own_files() {
 }
 
 #[test]
+fn a_file_keeps_the_folders_in_its_name() {
+    let mut one = library("a");
+    let paths = [
+        "specs/specs/It.antt",
+        "lemmas/lemmas/It.antt",
+        "proofs/proofs/It.antt",
+    ];
+    let paths = paths.map(|it| (it.to_owned(), file(it)));
+    one.files.extend(paths);
+    let plan = plan(&[one], &PROVE);
+    let has = |name: &str, word: &str| step(&plan, name).command.iter().any(|it| it == word);
+    assert!(has(
+        "a.contracts",
+        "specs/It.antt=/crates/a/specs/specs/It.antt"
+    ));
+    assert!(has(
+        "a.contracts",
+        "Lemmas/lemmas/It.antt=/crates/a/lemmas/lemmas/It.antt"
+    ));
+    assert!(has(
+        "a.theorem",
+        "proofs/It.antt=/crates/a/proofs/proofs/It.antt"
+    ));
+}
+
+#[test]
 fn only_a_trial_can_try() {
     for mode in [
         PROVE,

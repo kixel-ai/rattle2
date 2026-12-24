@@ -109,7 +109,7 @@ fn instructions(name: &str) -> Vec<(String, Vec<String>)> {
 #[cfg(target_arch = "x86_64")]
 #[test]
 fn only_the_copies_have_instructions_of_avx2_and_fma() {
-    for (name, expected) in [("kernels", "%ymm"), ("loudness", "vfmadd")] {
+    for (name, expected) in [("rbsp", "%ymm"), ("loudness", "vfmadd")] {
         let (mut count, mut has_own) = (0, false);
         for (function, own) in instructions(name) {
             // Rust's names have the length of each part.

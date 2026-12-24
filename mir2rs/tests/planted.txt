@@ -151,11 +151,11 @@ lane-choice | lane-choice | h264_transform | interpreter | debug | left == right
 lane-fold | lane-fold | h264_transform | interpreter | debug | unsafe precondition
 lane-width | lane-width | wire_simd | interpreter | debug | left == right
 set-choice | set-choice | loudness | interpreter | no-fma | SIGILL
-set-leak | set-leak | kernels | interpreter | no-avx2 | SIGILL
+set-leak | set-leak | rbsp | interpreter | no-avx2 | SIGILL
 set-feature | set-feature | mir2rs | sets only_the_copies | avx2 | calls what is one instruction
 lane-bounds | bounds | wire_simd | interpreter xor_cases | asan | -buffer-overflow
-kernels-bitmask | bitmask | kernels | interpreter start_codes | debug | left == right
-kernels-bounds | bounds | kernels | interpreter start_codes | asan | -buffer-overflow
+rbsp-bitmask | bitmask | rbsp | interpreter start_codes | debug | left == right
+rbsp-bounds | bounds | rbsp | interpreter start_codes | asan | -buffer-overflow
 loudness-float | float | loudness | interpreter levels_of_sound | debug | left == right
 select | select | kongest | interpreter | debug | left == right
 wide | wide | boundary kongest | interpreter | armv7 | another alignment

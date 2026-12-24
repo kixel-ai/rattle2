@@ -21,6 +21,7 @@ pub mod Stores
 pub mod Frames
 pub mod Statements
 pub mod Functions
+pub mod Example
 pub mod Rules
 pub mod Order
 pub mod Cover

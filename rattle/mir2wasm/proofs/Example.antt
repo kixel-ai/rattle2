@@ -1,0 +1,204 @@
+-- What the theorem asks for can be had, so it isn't true for lack of a case. Here is a table whose types are what Rattle takes
+-- them for (`Names`), with a struct, an array, an enum with a tag and one with a niche. A program over it reads a struct's field
+-- and adds one, which Rattle's semantics runs to 42, so by the theorem its code gives 42.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.mir2wasm.crate.proofs.Functions use right
+from Rattle.mir2wasm.crate.proofs.Operators use the_some
+from Rattle.mir2wasm.crate.proofs.Values use apart
+from Rattle.mir2wasm.specs.Lower use element_of, module_of, scalar_of
+from Rattle.mir2wasm.specs.Means use Is, Names, HasStack, Meets, Reading, Shaped, context_of, covers_function, most_frame, types_of, whole_of
+from Rattle.mir2wasm.specs.Runs use Within
+from Rattle.mir2wasm.types use
+    Assign, Bits, Local, Return, Seq, Skip, Wrapping, mir-Function as Function, mir-Program as Program, mir-Rvalue as Rvalue, ops-Binary as Binary,
+    layout-Guests as Guests, layout-Layout as OurLayout, layout-Niche as OurNiche, layout-Tag as Tag, types-Field as FieldAt, types-Key as Key, types-Scalar as Scalar,
+    types-Type as TypeAt
+from Rattle.wasm.specs.Run use World, i32, invoke
+from RattleDenotation.Context use concrete, type_layout
+from RattleDenotation.Operations use call
+use RattleDenotation.Program as whole
+from RattleIntegers.Integer use pos
+from RattleLanguage.Layout use Layout, shape_of
+from RattleLanguage.Layout.Shapes use Shape
+from RattleLanguage.Limits use CompilationConfig
+from RattleLanguage.Syntax use Ty, TypeDefinition, default_repr, u32, u8
+use RattleLanguage.Syntax as mir
+from RattleLanguage.Target use x86_64
+from RattleLanguage.Types use Concrete, Declarations, GenericArgs, array_of, instance_of, no_args, scalar
+from RattleLanguage.Value use aggregate, int, next_value, no_values
+from RattleTrees.Proofs.Tree use pure-bind, root-bind, root-node
+from native.Bool use eqb
+from native.List use get_elem?, length
+from std.Bool use false, false≢true, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, get_or, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- In Rattle
+
+abbrev defined : List (List Ty) → TypeDefinition
+defined variants = record { generics = record { parameter_count = 0; terms = [] }; variants = variants; repr = default_repr; hides_niche = false }
+
+abbrev names_of : List Ty
+names_of = [ mir.unit, mir.bool, mir.int u8, mir.int u32, mir.named 0, mir.array (mir.int u8) 4, mir.named 1, mir.named 2 ]
+
+abbrev declared : Declarations
+declared = record {
+  target = x86_64;
+  limits = record { max_type_depth = 8 };
+  types = get_elem? [
+    defined [ [ mir.int u8, mir.int u32 ] ],
+    defined [ [], [ mir.int u32 ] ],
+    defined [ [], [ mir.bool ] ]
+  ];
+  impls = λ _. none;
+  any_trait = 0;
+  thread_locals = λ _. none;
+}
+
+abbrev reading : Reading
+reading = record { declarations = declared; terms = []; environment = []; name = λ ty. get_or (get_elem? names_of ty) mir.unit }
+
+-- ---- In our table
+
+abbrev our_layout : (size align : ℕ) → OurLayout
+our_layout size align = record { size = size; align = align; niche = record { start = 0; size = 0; first = 0; count = 0 } }
+
+abbrev number : Scalar → (size : ℕ) → TypeAt
+number it size = record { key = Key.Scalar; leaves = [ it ]; variants = []; element = none; layout = our_layout size size; tag = none }
+
+abbrev field : (ty leaf offset : ℕ) → FieldAt
+field ty leaf offset = record { ty = ty; leaf = leaf; offset = offset }
+
+abbrev table : List TypeAt
+table = [
+  record { key = Key.Scalar; leaves = []; variants = []; element = none; layout = our_layout 0 1; tag = none },
+  number Scalar.Bool 1,
+  number Scalar.U8 1,
+  number Scalar.U32 4,
+  record {
+    key = Key.Named 0 []; leaves = [ Scalar.U8, Scalar.U32 ]; variants = [ [ field 2 0 0, field 3 1 4 ] ]; element = none;
+    layout = our_layout 8 4; tag = none;
+  },
+  record {
+    key = Key.Array 2 4; leaves = [ Scalar.U8, Scalar.U8, Scalar.U8, Scalar.U8 ]; variants = []; element = some (2, 4); layout = our_layout 4 1;
+    tag = none;
+  },
+  record {
+    key = Key.Named 1 []; leaves = [ Scalar.U32, Scalar.U32 ]; variants = [ [], [ field 3 1 4 ] ]; element = none; layout = our_layout 8 4;
+    tag = some (record { offset = 0; size = 4; guests = none });
+  },
+  record {
+    key = Key.Named 2 []; leaves = [ Scalar.U32, Scalar.Bool ]; variants = [ [], [ field 1 1 0 ] ]; element = none; layout = our_layout 1 1;
+    tag = some (record { offset = 0; size = 1; guests = some (record { host = 1; lowest = 0; count = 1; first = 2 }) });
+  }
+]
+
+pub example : Names reading table
+example = record {
+  wide = refl;
+  little = refl;
+  made = refl;
+  known = refl;
+  nothing = refl;
+  scalars = scalars;
+  layouts = layouts;
+  arrays = arrays;
+  shapes = shapes;
+}
+  where
+    scalars : (ty : ℕ) (it : Scalar) → scalar_of table ty ≡ some it → Is it (concrete (context_of reading) (reading.name ty))
+    scalars zero it is = absurd (apart is)
+    scalars (suc zero) it is = subst (λ it. Is it (concrete (context_of reading) (reading.name 1))) (the_some is) refl
+    scalars (suc (suc zero)) it is = subst (λ it. Is it (concrete (context_of reading) (reading.name 2))) (the_some is) refl
+    scalars (suc (suc (suc zero))) it is = subst (λ it. Is it (concrete (context_of reading) (reading.name 3))) (the_some is) refl
+    scalars (suc (suc (suc (suc zero)))) it is = absurd (apart is)
+    scalars (suc (suc (suc (suc (suc zero))))) it is = absurd (apart is)
+    scalars (suc (suc (suc (suc (suc (suc zero)))))) it is = absurd (apart is)
+    scalars (suc (suc (suc (suc (suc (suc (suc zero))))))) it is = absurd (apart is)
+    scalars (suc (suc (suc (suc (suc (suc (suc (suc _)))))))) it is = absurd (apart is)
+
+    layouts : (ty : ℕ) (it : TypeAt) → get_elem? table ty ≡ some it
+        → (layout : Layout) × (type_layout (context_of reading) (reading.name ty) ≡ some layout) × (layout.size ≡ it.layout.size) × (layout.align ≡ it.layout.align)
+    layouts zero it is = (_, refl, ap (λ (it : TypeAt). it.layout.size) (the_some is), ap (λ (it : TypeAt). it.layout.align) (the_some is))
+    layouts (suc zero) it is = (_, refl, ap (λ (it : TypeAt). it.layout.size) (the_some is), ap (λ (it : TypeAt). it.layout.align) (the_some is))
+    layouts (suc (suc zero)) it is = (_, refl, ap (λ (it : TypeAt). it.layout.size) (the_some is), ap (λ (it : TypeAt). it.layout.align) (the_some is))
+    layouts (suc (suc (suc zero))) it is = (_, refl, ap (λ (it : TypeAt). it.layout.size) (the_some is), ap (λ (it : TypeAt). it.layout.align) (the_some is))
+    layouts (suc (suc (suc (suc zero)))) it is = (_, refl, ap (λ (it : TypeAt). it.layout.size) (the_some is), ap (λ (it : TypeAt). it.layout.align) (the_some is))
+    layouts (suc (suc (suc (suc (suc zero))))) it is = (_, refl, ap (λ (it : TypeAt). it.layout.size) (the_some is), ap (λ (it : TypeAt). it.layout.align) (the_some is))
+    layouts (suc (suc (suc (suc (suc (suc zero)))))) it is = (_, refl, ap (λ (it : TypeAt). it.layout.size) (the_some is), ap (λ (it : TypeAt). it.layout.align) (the_some is))
+    layouts (suc (suc (suc (suc (suc (suc (suc zero))))))) it is = (_, refl, ap (λ (it : TypeAt). it.layout.size) (the_some is), ap (λ (it : TypeAt). it.layout.align) (the_some is))
+    layouts (suc (suc (suc (suc (suc (suc (suc (suc _)))))))) it is = absurd (apart is)
+
+    arrays : (ty element count : ℕ) → element_of table ty ≡ some (element , count)
+        → (own : Concrete) × (concrete (context_of reading) (reading.name element) ≡ some own) × (concrete (context_of reading) (reading.name ty) ≡ some (array_of own count))
+    arrays zero element count is = absurd (apart is)
+    arrays (suc zero) element count is = absurd (apart is)
+    arrays (suc (suc zero)) element count is = absurd (apart is)
+    arrays (suc (suc (suc zero))) element count is = absurd (apart is)
+    arrays (suc (suc (suc (suc zero)))) element count is = absurd (apart is)
+    arrays (suc (suc (suc (suc (suc zero))))) element count is = subst (λ (it : ℕ × ℕ). (own : Concrete) × (concrete (context_of reading) (reading.name it.0) ≡ some own) × (concrete (context_of reading) (reading.name 5) ≡ some (array_of own it.1)))
+          (the_some is) (scalar (mir.int u8), refl, refl)
+    arrays (suc (suc (suc (suc (suc (suc zero)))))) element count is = absurd (apart is)
+    arrays (suc (suc (suc (suc (suc (suc (suc zero))))))) element count is = absurd (apart is)
+    arrays (suc (suc (suc (suc (suc (suc (suc (suc _)))))))) element count is = absurd (apart is)
+
+    Made : (ty : ℕ) → TypeAt → Type 0
+    Made ty it =
+        (id : ℕ) × (arguments : GenericArgs) × (shape : Shape)
+        × (concrete (context_of reading) (reading.name ty) ≡ some (instance_of id arguments)) × Shaped reading it (instance_of id arguments) shape
+
+    shapes : (ty : ℕ) (it : TypeAt) → get_elem? table ty ≡ some it → it.element ≡ none → 0 < length it.variants → Made ty it
+    shapes zero it is no_element some_variant = absurd (omega (some_variant, ap (λ (it : TypeAt). length it.variants) (the_some is)))
+    shapes (suc zero) it is no_element some_variant = absurd (omega (some_variant, ap (λ (it : TypeAt). length it.variants) (the_some is)))
+    shapes (suc (suc zero)) it is no_element some_variant = absurd (omega (some_variant, ap (λ (it : TypeAt). length it.variants) (the_some is)))
+    shapes (suc (suc (suc zero))) it is no_element some_variant = absurd (omega (some_variant, ap (λ (it : TypeAt). length it.variants) (the_some is)))
+    shapes (suc (suc (suc (suc zero)))) it is no_element some_variant = subst (Made 4) (the_some is)
+          (0, no_args, _, refl, record { types = [ [ scalar (mir.int u8), scalar (mir.int u32) ] ]; at_shape = refl; at_types = refl; variants = ((refl, refl, (refl, refl, tt)), tt); tag = refl; tags = refl; untagged = refl })
+    shapes (suc (suc (suc (suc (suc zero))))) it is no_element some_variant = absurd (omega (some_variant, ap (λ (it : TypeAt). length it.variants) (the_some is)))
+    shapes (suc (suc (suc (suc (suc (suc zero)))))) it is no_element some_variant = subst (Made 6) (the_some is)
+          (1, no_args, _, refl, record { types = [ [], [ scalar (mir.int u32) ] ]; at_shape = refl; at_types = refl; variants = (tt, ((refl, refl, tt), tt)); tag = refl; tags = refl; untagged = refl })
+    shapes (suc (suc (suc (suc (suc (suc (suc zero))))))) it is no_element some_variant = subst (Made 7) (the_some is)
+          (2, no_args, _, refl, record { types = [ [], [ scalar mir.bool ] ]; at_shape = refl; at_types = refl; variants = (tt, ((refl, refl, tt), tt)); tag = refl; tags = refl; untagged = refl })
+    shapes (suc (suc (suc (suc (suc (suc (suc (suc _)))))))) it is no_element some_variant = absurd (apart is)
+
+-- ---- A program
+
+-- It adds one to a struct's second field.
+abbrev next : Function
+next = record {
+  params = 1;
+  locals = [ 4, 3, 3 ];
+  result = 3;
+  body = Seq (Assign 1 (Rvalue.Extract (Local 0) 0 1)) (Seq (Assign 2 (Rvalue.Binary (Binary.Add Wrapping) 3 (Local 1) (Bits 3 1))) (Seq (Return (Local 2)) Skip));
+}
+
+abbrev program : Program
+program = record { types = record { types = table; budget = 0 }; functions = [ next ]; exports = [] }
+
+-- Rattle's semantics gives 42 for a struct with 7 and 41.
+rattle_gives : Within x86_64 (whole.enter (whole_of reading.name declared [] program.functions)) (λ _. ⊥) 0 8 []
+    (whole.enter (whole_of reading.name declared [] program.functions)
+      (call (record { id = 0; generic_args = [] }) [ aggregate (instance_of 0 no_args) 0 (next_value (int u8 (pos 7)) (next_value (int u32 (pos 41)) no_values)) ]
+        (scalar (mir.int u32))))
+    (λ _ after v. v ≡ int u32 (pos 42))
+rattle_gives = simp (pure-bind, root-bind, root-node)
+
+-- By the theorem, on a struct with 7 and 41 it gives 42, with any memory that has a stack.
+forty_two : (world : World) → HasStack [] world → world.size ≤ 2 ^ 32 → ((address : ℕ) → world.memory address < 256)
+    → Meets table 3 (most_frame (types_of program) program.functions) 0 (λ _. ⊥) (λ _ v. v ≡ int u32 (pos 42)) [] world
+      (invoke (module_of program).signatures (module_of program).functions 9 0 [ i32 7, i32 41 ] world)
+forty_two world stack small bytes =
+    right program (λ index. eqb index 0) closed reading example (λ _. ⊥) (λ _ v. v ≡ int u32 (pos 42)) 0 8 9 [] world 0 next refl refl
+      [ aggregate (instance_of 0 no_args) 0 (next_value (int u8 (pos 7)) (next_value (int u32 (pos 41)) no_values)) ] [ i32 7, i32 41 ] (scalar (mir.int u32))
+      omega omega
+      ([ i32 7, i32 41 ], [], refl,
+        (refl, refl, ([ field 2 0 0, field 3 1 4 ], refl, (λ is. absurd (false≢true is)),
+          ((Scalar.U8, refl, refl, refl, refl), ((Scalar.U32, refl, refl, refl, refl), tt)))), refl)
+      (record { small = small; bytes = bytes; inside = λ id address block is. absurd (apart is); same = λ id address n block provenance is. absurd (apart is); apart = λ i j address a b is. absurd (apart is) })
+      stack rattle_gives
+  where
+    closed : (index : ℕ) (function : Function) → get_elem? program.functions index ≡ some function → eqb index 0 ≡ true
+        → covers_function (types_of program) program.functions (λ index. eqb index 0) function ≡ true
+    closed zero function is covered = subst (λ function. covers_function (types_of program) program.functions (λ index. eqb index 0) function ≡ true) (the_some is) refl
+    closed (suc index) function is covered = absurd (apart is)

@@ -91,7 +91,7 @@ fn general(sps: &[u8]) -> Option<[u8; 12]> {
 
 /// Reads an SPS, without its VUI if that or what follows is wrong, as encoders write such.
 pub fn parse_sps(unit: &[u8]) -> Option<Sps> {
-    let nalu = Nalu::new(unit, usize::MAX).ok()?;
+    let nalu = Nalu::new(unit, unit.len()).ok()?;
     match Sps::parse(&nalu) {
         Ok(it) => Some(it),
         Err(_) => Sps::parse_without_vui(&nalu).ok(),

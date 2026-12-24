@@ -11,7 +11,9 @@ fn pps(size: usize) -> Vec<u8> {
     [b"\0\0\x01\x68\xeb", &vec![0xff; size - 2][..]].concat()
 }
 
+// Miri takes minutes for a mebibyte, and `sets_cases` has the same code.
 #[test]
+#[cfg_attr(miri, ignore)]
 fn sets_of_a_keyframe_take_a_mebibyte_at_most() {
     // Each has 4 bytes for its length.
     let room = MOST - 4 - (SPS.len() - 4) - 4;

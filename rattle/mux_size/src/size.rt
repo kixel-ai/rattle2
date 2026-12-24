@@ -44,7 +44,7 @@ fn real(width: u32, height: u32) -> Option<(u32, u32)>
 
 /// The part that an H.264 SPS shows.
 fn h264_size(unit: &[u8]) -> Option<(u32, u32)> {
-    let sps = SpsMetadata::parse(unit, usize::MAX).ok()?;
+    let sps = SpsMetadata::parse(unit, unit.len()).ok()?;
     Some((sps.width, sps.height))
 }
 

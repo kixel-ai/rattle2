@@ -335,6 +335,7 @@ public_fn "slab::store::impl-StreamSlab::append_whole" {
     parameter bytes "&[u8]"
     result "Option<SliceRef>" "slab::store::SliceRef"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "slab::store::impl-StreamSlab::extend" {
     doc Publishes more bytes right behind a piece, which grows by them. Returns how many: 0 if something else is there by

@@ -114,7 +114,8 @@ public_fn "moq_session::edge::impl-Rights::all" {
     result "Rights" "moq_session::edge::Rights"
 }
 public_fn "moq_session::edge::impl-Rights::subscribe" {
-    doc The peer may also subscribe to this path and all beneath it. False if it isn't one.
+    doc The peer may also subscribe to this path and all beneath it. False if it isn't one, or if the peer can't be told of so
+    doc many, for which there are 8,192 bytes. Then nothing changes.
     on "Rights" "moq_session::edge::Rights"
     total
     receiver "&mut self" "moq_session::edge::Rights"
@@ -554,7 +555,8 @@ public_fn "moq_session::edge::impl-Endpoint::grant" {
     result "bool"
 }
 public_fn "moq_session::edge::impl-Endpoint::refuse" {
-    doc Takes them away, or gives it none. With a code of the session, and a reason of at most 1000 bytes. False if it is over.
+    doc Takes them away, or gives it none. With a code of the session, and a reason, which is left out
+    doc if it has over 1000 bytes. False if it is over.
     on "Endpoint" "moq_session::edge::Endpoint"
     total
     receiver "&mut self" "moq_session::edge::Endpoint"
@@ -1054,30 +1056,6 @@ public_type kio::clock::Instant {
 }
 crate paths
 crate kixel_net
-public_type kixel_net::prefix::Prefixes {
-    doc A grant: a set of prefixes, reduced so no member lies beneath another.
-    doc
-    doc The members are ordered segment by segment, so two sets covering the same paths compare equal. The empty set grants
-    doc nothing; [`all`](Prefixes::all) grants everything.
-    doc
-    doc Collecting sorts once and sweeps, and a query binary-searches each prefix above the path it asks about, of which there
-    doc are at most [`MAX_PARTS`] + 1. So a peer's grant costs O(n log n) to read, whatever its shape.
-    derive "Debug"
-    derive "Default"
-    derive "Drop"
-    derive "PartialEq"
-    derive "Eq"
-    derive "Hash"
-    field "members" "Vec<Prefix>" private invariant
-    ghost "reduced"
-    send
-    sync
-    implements "Clone"
-    implements "Debug"
-    implements "PartialEq"
-    implements "Eq"
-    drop "kixel_net::prefix::Prefixes::impl-Drop::drop"
-}
 crate moq_coding
 public_type moq_coding::Order {
     doc In which order groups are delivered.
@@ -1299,13 +1277,15 @@ public_type session_tracks::subscribe::Outcome {
 crate session_control
 public_type session_control::access::Rights {
     doc Paths of this side that the peer may publish to, and those that it may subscribe to.
+    doc
+    doc The peer can always be told of them: [`new`](Rights::new) refuses more than one message holds.
     derive "Clone"
     derive "Default"
     derive "Drop"
     derive "PartialEq"
     derive "Eq"
-    field "publish" "Prefixes" public
-    field "subscribe" "Prefixes" public
+    field "publish" "Prefixes" private
+    field "subscribe" "Prefixes" private
     send
     sync
     implements "Clone"

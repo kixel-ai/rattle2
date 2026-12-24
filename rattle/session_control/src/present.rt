@@ -1,10 +1,9 @@
 //! The tokens that we present, and what the peer makes of them.
 
-use crate::access::Rights;
 use kio::clock::Instant;
 use moq_coding::SessionError;
 use moq_coding::coding::{DecodeError, Decoder};
-use moq_lite::AuthReply;
+use moq_lite::{AuthOk, AuthReply};
 use session_parts::inbox::Inbox;
 use session_tracks::wire::VERSION;
 use std::time::Duration;
@@ -27,7 +26,7 @@ pub struct Credential {
     token: Vec<u8>,
     /// Its Auth Stream. It has none while it waits to be presented again, and none any more once it was refused.
     pub stream: Option<Id>,
-    grant: Option<(Rights, Option<Instant>)>,
+    grant: Option<(AuthOk, Option<Instant>)>,
     refusal: Option<(u32, String)>,
     /// The application hasn't heard of the last verdict.
     is_news: bool,
@@ -57,14 +56,14 @@ impl Credential {
     }
 
     /// What the peer grants it now.
-    pub fn granted(&self, now: Instant) -> Option<&Rights> {
-        let (rights, until) = self.grant.as_ref()?;
+    pub fn granted(&self, now: Instant) -> Option<&AuthOk> {
+        let (grant, until) = self.grant.as_ref()?;
         if let Some(at) = until {
             if *at <= now {
                 return None;
             }
         }
-        Some(rights)
+        Some(grant)
     }
 
     /// With which code and why the peer refused it.
@@ -94,7 +93,7 @@ impl Credential {
                     },
                     None => None,
                 };
-                self.grant = Some((Rights { publish: ok.publish, subscribe: ok.subscribe }, until));
+                self.grant = Some((ok, until));
                 self.delay = DELAY;
                 self.is_news = true;
                 Replied::Granted

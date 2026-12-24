@@ -31,14 +31,6 @@ pub enum Heard {
     Token,
 }
 
-/// What came of telling the peer.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Told {
-    Nothing,
-    /// The grant can't be sent, so the token was refused instead.
-    Refused,
-}
-
 pub struct Answer {
     verdicts: Verdicts,
     token: Option<Vec<u8>>,
@@ -136,32 +128,27 @@ impl Answer {
     }
 
     /// Tells the peer what it wasn't told, once it took what it was.
-    pub fn work(&mut self, now: Instant) -> Told
-        ensures { result ≡ types.answer-Told.Refused → self.new.is_over ≡ true }
-    {
+    ///
+    /// An error ends the session, as what this side allows and what the peer knows would differ. [`Rights`] keep that from
+    /// happening.
+    pub fn work(&mut self, now: Instant) -> Result<(), SessionError> {
         if !self.verdicts.pipe().is_open() || self.verdicts.pipe().len() > 0 || self.verdicts.is_refused() {
-            return Told::Nothing;
+            return Ok(());
         }
         match self.owed.take() {
-            None => return Told::Nothing,
+            None => Ok(()),
             Some(Owed::Grant(rights, until)) => {
                 let expires = match until {
                     Some(at) => Some(at.saturating_duration_since(now)),
                     None => None,
                 };
-                let grant = AuthOk { publish: rights.publish, subscribe: rights.subscribe, expires };
-                if self.verdicts.grant(grant, VERSION) {
-                    return Told::Nothing;
-                }
-                self.is_over = true;
-                self.verdicts.refuse(SessionError::Unsupported.to_code(), "the grant is too long", VERSION);
-                self.verdicts.finish();
-                return Told::Refused;
+                let grant = AuthOk { publish: rights.publish().clone(), subscribe: rights.subscribe().clone(), expires };
+                if self.verdicts.grant(grant, VERSION) { Ok(()) } else { Err(SessionError::Internal) }
             }
             Some(Owed::Refusal(code, reason)) => {
-                self.verdicts.refuse(code, reason.as_str(), VERSION);
+                let is_told = self.verdicts.refuse(code, reason.as_str(), VERSION);
                 self.verdicts.finish();
-                return Told::Nothing;
+                if is_told { Ok(()) } else { Err(SessionError::Internal) }
             }
         }
     }

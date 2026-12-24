@@ -1,7 +1,9 @@
 //! Two endpoints over lanes that a test can block, or one with a peer that says what the test wants. What each contract
 //! leaves open, and once was wrong.
 
-use moq_session::{Endpoint, Event, Limits, Reader, Start, Step, Stream, Track};
+use moq_session::{
+    Config, Endpoint, Event, Limits, Probing, Reader, Rights, Start, Step, Stream, Track,
+};
 
 /// The code of a group that took too long.
 const OLD: u32 = 0x34;
@@ -1075,4 +1077,56 @@ fn an_early_group_waits_for_the_one_before() {
     peer.answer(2);
     let all = read(&mut peer.end, peer.reader);
     assert_eq!(all, [Read::Group(0), Read::Cut, Read::Group(1), Read::Cut]);
+}
+
+/// Rights that are too long for one message can't be made, so the peer hears of all that it has.
+#[test]
+fn a_peer_hears_of_all_its_rights() {
+    let config = |is_client| Config {
+        limits: Limits {
+            streams: 64,
+            groups: 32,
+        },
+        is_client,
+        takes_tokens: !is_client,
+        probing: Probing::None,
+    };
+    let end = |is_client| {
+        let rights = Rights::none();
+        Endpoint::with_config(1 << 16, 64, 256, config(is_client), rights, None, None)
+    };
+    let mut pair = Pair::new(end(false), end(true));
+    let ours = pair.ends[1].present(b"").unwrap();
+    let token = pair.ends[1].present(b"token").unwrap();
+    pair.settle();
+    let presented = pair.events.iter().find_map(|(_, it)| match it {
+        Event::Token(stream) => Some(*stream),
+        _ => None,
+    });
+    let presented = presented.expect("the token came");
+
+    let name = |index: usize| format!("{index:0>500}");
+    let full = || {
+        let mut rights = Rights::none();
+        let count = (0..100).take_while(|it| rights.subscribe(&name(*it)));
+        assert_eq!(count.count(), 16, "of 502 bytes each, in 8192");
+        assert!(!rights.publish(&name(16)), "both are in one message");
+        rights
+    };
+    pair.ends[0].permit(full(), None);
+    assert!(pair.ends[0].grant(presented, full(), Some(60_000)));
+    pair.settle();
+    for it in [ours, token] {
+        let is_it =
+            |event: &Event| matches!(event, Event::Granted(at) if at.serial() == it.serial());
+        assert!(pair.events.iter().any(|(_, event)| is_it(event)));
+    }
+    assert!((0..16).all(|it| pair.ends[1].may_subscribe(&name(it))));
+    assert!(!pair.ends[1].may_subscribe(&name(16)));
+    assert!(
+        !pair
+            .events
+            .iter()
+            .any(|(_, it)| matches!(it, Event::Close(_)))
+    );
 }

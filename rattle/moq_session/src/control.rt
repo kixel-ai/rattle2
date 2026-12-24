@@ -12,7 +12,7 @@ use moq_lite::{Auth, Goaway, Probe, ProbeLevel, Setup};
 use moq_lite::setup::ReceivedSetup;
 use moq_track::engine::Engine;
 use session_control::access::{Rights, Source};
-use session_control::answer::{Heard as Presented, Told};
+use session_control::answer::Heard as Presented;
 use session_control::leave::Why;
 use session_control::present::Replied;
 use session_control::probe::{Ask, UNKNOWN};
@@ -596,12 +596,12 @@ impl Session {
     }
 
     /// What a token of a stream came to, once the peer can be told.
-    pub(crate) fn work_token(&mut self, engine: &mut Engine, id: Id) {
+    pub(crate) fn work_token(&mut self, id: Id) {
         let now = self.timers.now();
         let Some(stream) = self.streams.get_mut(id) else { return };
         let Role::Answer(it) = &mut stream.role else { return };
-        if it.work(now) == Told::Refused {
-            self.revoke(engine, id);
+        if let Err(error) = it.work(now) {
+            self.fail(error);
         }
     }
 }

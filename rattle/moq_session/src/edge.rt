@@ -67,25 +67,35 @@ impl Rights {
         Rights(Held::all())
     }
 
-    /// The peer may also subscribe to this path and all beneath it. False if it isn't one.
+    /// The peer may also subscribe to this path and all beneath it. False if it isn't one, or if the peer can't be told of so
+    /// many, for which there are 8,192 bytes. Then nothing changes.
     pub fn subscribe(&mut self, prefix: &str) -> bool {
-        add(&mut self.0.subscribe, prefix)
+        let Some(paths) = with(self.0.subscribe(), prefix) else { return false };
+        self.put(self.0.publish().clone(), paths)
     }
 
     /// It may also publish to these.
     pub fn publish(&mut self, prefix: &str) -> bool {
-        add(&mut self.0.publish, prefix)
+        let Some(paths) = with(self.0.publish(), prefix) else { return false };
+        self.put(paths, self.0.subscribe().clone())
+    }
+
+    fn put(&mut self, publish: Prefixes, subscribe: Prefixes) -> bool {
+        match Held::new(publish, subscribe) {
+            Some(it) => {
+                self.0 = it;
+                true
+            }
+            None => false,
+        }
     }
 }
 
-fn add(paths: &mut Prefixes, prefix: &str) -> bool {
-    match Prefix::parse(prefix) {
-        Ok(it) => {
-            paths.insert(it);
-            true
-        }
-        Err(_) => false,
-    }
+fn with(paths: &Prefixes, prefix: &str) -> Option<Prefixes> {
+    let Ok(prefix) = Prefix::parse(prefix) else { return None };
+    let mut paths = paths.clone();
+    paths.insert(prefix);
+    Some(paths)
 }
 
 /// What this side does when the peer wants to know the bandwidth of the path to it.
@@ -498,7 +508,8 @@ impl Endpoint {
         it.session.grant(&mut it.engine, stream.0, rights.0, until(end))
     }
 
-    /// Takes them away, or gives it none. With a code of the session, and a reason of at most 1000 bytes. False if it is over.
+    /// Takes them away, or gives it none. With a code of the session, and a reason, which is left out
+    /// if it has over 1000 bytes. False if it is over.
     pub fn refuse(&mut self, stream: Stream, code: u32, reason: &str) -> bool {
         let Some(it) = self.it_mut() else { return false };
         it.session.refuse(&mut it.engine, stream.0, code, reason)

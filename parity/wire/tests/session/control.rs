@@ -12,8 +12,12 @@ use moq_net::setup::Token as Credential;
 use moq_net::track::{Range, Subscription};
 use moq_net::transport::poll::{BiStreams, SendOptions, SendStream, Session as Transport};
 use moq_net::transport::{Address, Metrics, Probe, memory};
-use moq_net::{Client, Error, Prefix, Prefixes, Server, Session, SessionError, StreamError, Version};
-use moq_session::{Config, Endpoint, Estimate, Event, Limits, Probing, Rights, Start, Stream, Token};
+use moq_net::{
+    Client, Error, Prefix, Prefixes, Server, Session, SessionError, StreamError, Version,
+};
+use moq_session::{
+    Config, Endpoint, Estimate, Event, Limits, Probing, Rights, Start, Stream, Token,
+};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::Poll;
@@ -273,16 +277,18 @@ fn their_token_gives_them_our_track_until_it_expires() {
         let credential = session.auth().add("secret").unwrap();
         let asked = token(&mut driver, b"secret").await;
         let end = driver.now() + 5000;
-        assert!(
-            driver
-                .endpoint
-                .grant(asked, may_subscribe("a"), Some(end))
-        );
+        assert!(driver.endpoint.grant(asked, may_subscribe("a"), Some(end)));
         during(&mut driver, credential.answered()).await.unwrap();
         let grant = credential.grant().peek().unwrap();
         assert!(grant.subscribe == beneath("a") && grant.publish.is_empty());
-        let left = grant.expires.unwrap().checked_duration_since(kio::clock::Wall::now());
-        assert!((4900..=5000).contains(&left.unwrap().as_millis()), "{left:?}");
+        let left = grant
+            .expires
+            .unwrap()
+            .checked_duration_since(kio::clock::Wall::now());
+        assert!(
+            (4900..=5000).contains(&left.unwrap().as_millis()),
+            "{left:?}"
+        );
 
         let subscribing = remote.track("video").unwrap().subscribe(all());
         let mut theirs = during(&mut driver, subscribing).await.unwrap();
@@ -299,7 +305,10 @@ fn their_token_gives_them_our_track_until_it_expires() {
         );
         assert_eq!(driver.now(), end);
         write_ours(&mut driver.endpoint, track, 2);
-        let error = during(&mut driver, theirs.recv_group()).await.err().unwrap();
+        let error = during(&mut driver, theirs.recv_group())
+            .await
+            .err()
+            .unwrap();
         assert!(
             matches!(error, Error::Stream(StreamError::Unauthorized)),
             "{error}"
@@ -369,8 +378,7 @@ fn our_token_gives_us_their_track() {
             it.auth().authorize(&Grant::default());
             it.requests()
         };
-        let (_session, mut driver, _, mut requests) =
-            accepted(server, Rights::all(), admit).await;
+        let (_session, mut driver, _, mut requests) = accepted(server, Rights::all(), admit).await;
         let ours = driver.endpoint.present(b"secret").unwrap();
         let request = during(&mut driver, requests.next()).await.unwrap();
         assert_eq!(request.token().as_ref(), b"secret");
@@ -397,7 +405,9 @@ fn our_token_gives_us_their_track() {
         assert_eq!(outcome, Outcome::Refused(0x3b));
 
         issued.revoke(SessionError::Expired, "it is over");
-        assert!(matches!(event(&mut driver).await, Event::Denied(it, EXPIRED) if it.serial() == ours.serial()));
+        assert!(
+            matches!(event(&mut driver).await, Event::Denied(it, EXPIRED) if it.serial() == ours.serial())
+        );
         assert_eq!(driver.endpoint.reason(ours), Some("it is over"));
         assert!(!driver.endpoint.may_publish("c/d"));
         assert_eq!(driver.closed, None);
@@ -566,14 +576,23 @@ fn they_hear_our_estimate() {
         };
         driver.endpoint.set_estimate(estimate(5_000_000));
         let mut rate = session.recv_bandwidth().unwrap();
-        assert_eq!(during(&mut driver, rate.changed()).await.unwrap(), Some(Rate::from_bps(5_000_000)));
+        assert_eq!(
+            during(&mut driver, rate.changed()).await.unwrap(),
+            Some(Rate::from_bps(5_000_000))
+        );
         let start = driver.now();
         // Half as much more is news at once, and a little more is some seconds later.
         driver.endpoint.set_estimate(estimate(7_500_000));
-        assert_eq!(during(&mut driver, rate.changed()).await.unwrap(), Some(Rate::from_bps(7_500_000)));
+        assert_eq!(
+            during(&mut driver, rate.changed()).await.unwrap(),
+            Some(Rate::from_bps(7_500_000))
+        );
         assert!(driver.now() - start <= 100);
         driver.endpoint.set_estimate(estimate(7_600_000));
-        assert_eq!(during(&mut driver, rate.changed()).await.unwrap(), Some(Rate::from_bps(7_600_000)));
+        assert_eq!(
+            during(&mut driver, rate.changed()).await.unwrap(),
+            Some(Rate::from_bps(7_600_000))
+        );
         let passed = driver.now() - start;
         assert!((5_000..=10_100).contains(&passed), "{passed}");
         // They want more, and we could send so much.
@@ -593,7 +612,10 @@ fn we_hear_their_estimate() {
         driver.endpoint.set_target(Some(8_000_000));
         assert!(matches!(event(&mut driver).await, Event::Estimate(_)));
         let estimate = driver.endpoint.estimate();
-        assert_eq!((estimate.bitrate, estimate.rtt), (Some(3_000_000), Some(10)));
+        assert_eq!(
+            (estimate.bitrate, estimate.rtt),
+            (Some(3_000_000), Some(10))
+        );
         meter.rate.store(6_000_000, Ordering::Relaxed);
         assert!(matches!(event(&mut driver).await, Event::Estimate(_)));
         assert_eq!(driver.endpoint.estimate().bitrate, Some(6_000_000));

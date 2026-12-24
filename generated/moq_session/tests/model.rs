@@ -321,9 +321,9 @@ impl End {
             }
             Input::Advance(now) => self.end.advance(*now),
             Input::Subscribe => {
-                self.subscription = self
-                    .end
-                    .subscribe("a", "v", Start::Oldest, None, 0, self.track);
+                self.subscription =
+                    self.end
+                        .subscribe("a", "v", Start::Oldest, None, 0, self.track);
             }
             Input::Grant(name, until) => {
                 let mut rights = Rights::none();
@@ -529,7 +529,9 @@ impl World {
 
     fn close(&mut self, side: usize, code: u32) {
         let is_right = match self.scene.life {
-            Life::Drains(it) => it == side && code == 0x10 && self.deadline == Some(self.clocks[side]),
+            Life::Drains(it) => {
+                it == side && code == 0x10 && self.deadline == Some(self.clocks[side])
+            }
             Life::Closes(it) => {
                 it == side && code == 0 && self.deadline.is_some_and(|it| self.clocks[side] <= it)
             }
@@ -812,12 +814,14 @@ impl World {
 
     /// Nothing is under way, and no endpoint has a stream, or the connection is closed.
     fn is_at_rest(&self) -> bool {
-        self.closed.is_some() || self.lanes
-            .values()
-            .all(|it| it.is_over && it.stop.is_none() && (it.fin || it.reset.is_some()))
-            && [PUBLISHER, SUBSCRIBER]
-                .into_iter()
-                .all(|side| self.end(side).end.is_quiet())
+        self.closed.is_some()
+            || self
+                .lanes
+                .values()
+                .all(|it| it.is_over && it.stop.is_none() && (it.fin || it.reset.is_some()))
+                && [PUBLISHER, SUBSCRIBER]
+                    .into_iter()
+                    .all(|side| self.end(side).end.is_quiet())
     }
 }
 
@@ -1075,7 +1079,10 @@ fn a_subscriber_drains_in_time() {
 #[test]
 fn either_side_can_close_the_session() {
     for (side, outcomes) in [
-        (PUBLISHER, &[Ended::Complete, Ended::Refused(GOING_AWAY)][..]),
+        (
+            PUBLISHER,
+            &[Ended::Complete, Ended::Refused(GOING_AWAY)][..],
+        ),
         (SUBSCRIBER, &[Ended::Complete][..]),
     ] {
         let scene = Scene {

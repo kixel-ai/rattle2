@@ -800,7 +800,7 @@ impl Session {
                     self.withdraw(engine, id, error);
                 }
             },
-            Role::Answer(_) => self.work_token(engine, id),
+            Role::Answer(_) => self.work_token(id),
             Role::Report(_) | Role::Ask(_) => self.work_probe(id),
             // They only answer what comes.
             Role::Token(_, _) | Role::GoawayIn(_, _) | Role::GoawayOut(_) => {}

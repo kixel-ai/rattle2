@@ -42,7 +42,7 @@ git -C "$copy" init -q
 git -C "$copy" add -Af
 (cd "$copy" && treefmt --quiet --no-cache)
 git -C "$copy" diff --exit-code || { echo "\`just fix\` makes these changes" >&2 && exit 1; }
-# `parity/wire` runs the scripts of both with one.
+# `parity/net` runs the scripts of both with one.
 cmp rattle/{moq_wire,moq_model}/src/script.rt
 '''
 
@@ -130,9 +130,12 @@ paths = [
   "rattle/boundary/mir/**",
   "rattle/c_abi_models/mir/**",
   "rattle/interpret.sh",
+  "rattle/loudness/mir/**",
+  "rattle/rbsp/mir/**",
   "rattle/slab/mir/**",
   "rattle/snek_ledger/mir/**",
   "rattle/snek_plan/mir/**",
+  "rattle/snek_schedule/mir/**",
   "rust-toolchain.toml",
   "snek-ffi/*/Cargo.toml",
   "snek.toml",

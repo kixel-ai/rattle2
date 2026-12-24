@@ -522,6 +522,7 @@ impl Body<'_, '_, '_> {
     }
 
     fn vector(&mut self, local: usize, vector: &Vector) -> Result<()> {
+        self.emitter.has_vectors = true;
         let own = self.local(local)?;
         let own_type = self.emitter.types.get(own).clone();
         let name = self.emitter.ty(own)?;
@@ -551,7 +552,7 @@ impl Body<'_, '_, '_> {
                 let ones = |test: &str| format!("if {{ {test} }} {{ !(0 as {ty}) }} else {{ 0 }}");
                 match self.comparison(rvalue, lane, count)? {
                     Some((op, a, b, test)) => format!(
-                        "{name}(simd::zip(simd::Op::{op}, {a}, {b}, |a, b| {}))",
+                        "{name}(simd::zip(SET, simd::Op::{op}, {a}, {b}, |a, b| {}))",
                         ones(&test)
                     ),
                     None => format!("{name}(core::array::from_fn(|i| {{ {} }}))", ones(&value)),
@@ -568,7 +569,7 @@ impl Body<'_, '_, '_> {
                 let simd = self.emitter.types.intern(Type::Simd(lane, count));
                 self.same(ty, simd)?;
                 if self.registers_hold(lane).is_ok() {
-                    format!("simd::whole({value}.0)")
+                    format!("simd::whole(SET, {value}.0)")
                 } else {
                     format!("{value}.0")
                 }
@@ -585,7 +586,7 @@ impl Body<'_, '_, '_> {
                     }
                     _ => return Err("a mask's lanes are too many, or have no top bit".into()),
                 };
-                format!("simd::bitmask({lanes}, |it| {TOP_BIT})")
+                format!("simd::bitmask(SET, {lanes}, |it| {TOP_BIT})")
             }
             (Vector::Select(mask, chosen, a, b), Type::Simd(lane, count)) => {
                 let (a, b) = (self.vector_operand(a, own)?, self.vector_operand(b, own)?);
@@ -597,7 +598,9 @@ impl Body<'_, '_, '_> {
                             return Err("a mask's lanes aren't integers".into());
                         }
                         let (a, b) = plant!((a, b), "lane-choice" => (b, a));
-                        format!("{name}(simd::select({chosen}.0, {a}.0, {b}.0, |it| {TOP_BIT}))")
+                        format!(
+                            "{name}(simd::select(SET, {chosen}.0, {a}.0, {b}.0, |it| {TOP_BIT}))"
+                        )
                     }
                     (Mask::SetBits, Type::Int(bits)) if !bits.is_signed() && bits.bits() <= 64 => {
                         if u64::from(bits.bits()) < count {
@@ -621,7 +624,9 @@ impl Body<'_, '_, '_> {
                 match scalar {
                     Scalar::Number(it) if it.fits_register() && has_any_order(*op) => {
                         let op = register_op(*op).ok_or("a fold has no such operator")?;
-                        format!("simd::fold(simd::Op::{op}, {start}, {vector}.0, |a, b| {step})")
+                        format!(
+                            "simd::fold(SET, simd::Op::{op}, {start}, {vector}.0, |a, b| {step})"
+                        )
                     }
                     _ => format!("{vector}.0.into_iter().fold({start}, |a, b| {step})"),
                 }
@@ -663,10 +668,10 @@ impl Body<'_, '_, '_> {
                     && let [(a, first), (b, second)] = &both[..]
                     && let Some(it) = interleaves(indices, [*first, *second], 128 / bits as usize)
                 {
-                    lanes = format!("simd::interleaved(&{a}.0, &{b}.0, {it:?}, || {lanes})");
+                    lanes = format!("simd::interleaved(SET, &{a}.0, &{b}.0, {it:?}, || {lanes})");
                 }
                 if self.registers_hold(lane).is_ok() {
-                    format!("{name}(simd::kept({lanes}))")
+                    format!("{name}(simd::kept(SET, {lanes}))")
                 } else {
                     format!("{name}({lanes})")
                 }
@@ -687,7 +692,7 @@ impl Body<'_, '_, '_> {
                 if own != count {
                     return Err("two vectors have other numbers of lanes".into());
                 }
-                format!("{name}(simd::look_up({table}.0, {indices}.0, |it| it as usize))")
+                format!("{name}(simd::look_up(SET, {table}.0, {indices}.0, |it| it as usize))")
             }
             _ => return Err("a vector operation's result has another type".into()),
         };
@@ -728,13 +733,13 @@ impl Body<'_, '_, '_> {
                 let (a, _) = self.lanes_of(operand, count)?;
                 let ty = it.rust();
                 Some(format!(
-                    "simd::zip(simd::Op::Xor, {a}, [!(0 as {ty}); {count}], |a, b| a ^ b)"
+                    "simd::zip(SET, simd::Op::Xor, {a}, [!(0 as {ty}); {count}], |a, b| a ^ b)"
                 ))
             }
             (Rvalue::Unary(op @ Unary::Abs(Mode::Wrapping), _, operand), Scalar::Number(_)) => {
                 let (a, _) = self.lanes_of(operand, count)?;
                 let step = ops::unary(*op, result, "a")?;
-                Some(format!("simd::abs({a}, |a| {step})"))
+                Some(format!("simd::abs(SET, {a}, |a| {step})"))
             }
             (Rvalue::Binary(op @ (Binary::Shl(mode) | Binary::Shr(mode)), _, a, b), _)
                 if *mode == Mode::Wrapping =>
@@ -746,7 +751,7 @@ impl Body<'_, '_, '_> {
                 let step = ops::binary(*op, left, right, "a", "b")?;
                 let is_left = matches!(op, Binary::Shl(_));
                 Some(format!(
-                    "simd::shift({is_left}, {a}, {b}, |a| a as u32, |a, b| {step})"
+                    "simd::shift(SET, {is_left}, {a}, {b}, |a| a as u32, |a, b| {step})"
                 ))
             }
             (Rvalue::Binary(op, _, a, b), _) => {
@@ -762,7 +767,7 @@ impl Body<'_, '_, '_> {
                 }
                 let step = ops::binary(*op, left, right, "a", "b")?;
                 Some(format!(
-                    "simd::zip(simd::Op::{name}, {a}, {b}, |a, b| {step})"
+                    "simd::zip(SET, simd::Op::{name}, {a}, {b}, |a, b| {step})"
                 ))
             }
             (Rvalue::Cast(kind @ (Cast::Exact | Cast::Truncating), _, _, operand), _) => {
@@ -774,7 +779,7 @@ impl Body<'_, '_, '_> {
                     return Ok(None);
                 }
                 let step = ops::cast(*kind, from, result, "a")?;
-                Some(format!("simd::cast({a}, |a| {step})"))
+                Some(format!("simd::cast(SET, {a}, |a| {step})"))
             }
             _ => None,
         })
@@ -962,6 +967,8 @@ impl Body<'_, '_, '_> {
                 (value, result)
             }
             Rvalue::MulAdd(ty, operands) => {
+                // One instruction with FMA, and a call of a function without.
+                self.emitter.has_vectors = true;
                 let mut values = Vec::new();
                 for operand in operands {
                     let (value, ty) = self.operand(operand)?;

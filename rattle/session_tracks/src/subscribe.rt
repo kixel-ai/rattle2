@@ -200,7 +200,8 @@ impl Subscription {
             SubscribeResponse::Drop(it) => self.lose(engine, it.groups)?,
             SubscribeResponse::Skip(it) => self.lose(engine, it.groups)?,
             SubscribeResponse::Old(it) => self.lose(engine, it.groups)?,
-            SubscribeResponse::Ok(_) => return Err(DecodeError::Version),
+            // Neither is in lite-07.
+            SubscribeResponse::Ok(_) | SubscribeResponse::Path(_) => return Err(DecodeError::Version),
         }
         Ok(())
     }

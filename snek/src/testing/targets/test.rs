@@ -36,7 +36,7 @@ fn manifest_without(left_out: &str) -> Manifest {
         ),
         (
             "kernel",
-            "[rs]\ntargets = [\"host\", \"asan\", \"wasm32\", \"armv7\", \"simd\"]\nexports = []",
+            "[rs]\ntargets = [\"host\", \"asan\", \"wasm32\", \"armv7\", \"simd\"]\nexports = []\navx2 = true",
         ),
         (
             "shared",
@@ -99,6 +99,8 @@ fn a_crate_is_tested_where_its_file_says_and_one_without_a_file_everywhere() {
     // These are only for the crates that ask.
     assert_eq!(crates("tsan"), ["shared"]);
     assert_eq!(crates("avx2"), ["kernel"]);
+    assert_eq!(crates("no-avx2"), ["kernel"]);
+    assert_eq!(crates("no-fma"), ["kernel"]);
     assert_eq!(crates("miri"), everything);
 }
 
@@ -138,13 +140,14 @@ fn a_key_has_how_a_target_tests_and_not_which_crates() {
     same.only = &["plain"];
     same.refuses = Some("plain");
     assert_eq!(same.settings(), settings);
-    let others: [fn(&mut Target); 10] = [
+    let others: [fn(&mut Target); 11] = [
         |it| it.name = "other",
         |it| it.tool = Tool::Miri,
         |it| it.arguments.push("--release"),
         |it| it.triple = Some("other".to_owned()),
         |it| *it = it.clone().set("a", "b"),
         |it| it.emulator = Some("wasmtime"),
+        |it| it.cpu = Some("qemu64"),
         |it| it.select = vec!["--lib"],
         |it| it.has_docs = false,
         |it| it.runtime = Some(""),
@@ -178,6 +181,8 @@ fn all_but_miri_and_the_interpreter_run_unasked() {
         "release",
         "scalar",
         "avx2",
+        "no-avx2",
+        "no-fma",
         "simd128",
         "neon",
         "asan",
@@ -196,7 +201,7 @@ fn a_host_names_what_it_cannot_run() {
     let mac = host("aarch64", "macos");
     let chosen = choose(&mac, &[]).unwrap();
     let skipped: Vec<_> = chosen.skipped.iter().map(|it| it.0).collect();
-    assert_eq!(skipped, ["avx2", "neon", "armv7"]);
+    assert_eq!(skipped, ["avx2", "no-avx2", "no-fma", "neon", "armv7"]);
     assert!(names(&chosen).contains(&"armv7-gnu"));
     // Asked for, it's an error, unless a part of it can run.
     for word in ["avx2", "neon", "armv7"] {
@@ -210,7 +215,7 @@ fn a_host_names_what_it_cannot_run() {
     assert_eq!(known(&mac, "armv7").unwrap().name, "armv7");
     let chosen = choose(&mac, &asked(&["host"])).unwrap();
     assert_eq!(names(&chosen), ["debug", "release", "scalar", "simd128"]);
-    assert_eq!(chosen.skipped.len(), 2);
+    assert_eq!(chosen.skipped.len(), 4);
     // On ARM64 Linux the programs for NEON run by themselves.
     let arm = choose(&host("aarch64", "linux"), &asked(&["neon"])).unwrap();
     assert_eq!(arm.targets[0].emulator, None);

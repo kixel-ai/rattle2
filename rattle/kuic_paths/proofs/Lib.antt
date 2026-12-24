@@ -6,5 +6,7 @@ pub mod Path
 
 
 from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.kuic_sent.specs.Lemmas.Drains use drains_refl, same_flight_refl
+from Rattle.kuic_spaces.specs.Lemmas.Dates use same_dates_data, same_dates_refl
 
-pub ruleset default_tactic = auto
+pub ruleset default_tactic = (auto, drains_refl, same_dates_data, same_dates_refl, same_flight_refl)

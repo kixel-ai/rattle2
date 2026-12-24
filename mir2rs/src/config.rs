@@ -26,6 +26,9 @@ struct Config {
     /// The Rust module that takes the place of a Rattle crate.
     #[serde(default)]
     stand_ins: BTreeMap<String, String>,
+    /// Whether each export that reaches a vector is compiled a second time for AVX2 and FMA, with all that it calls.
+    #[serde(default)]
+    avx2: bool,
 }
 
 /// Has the build script of a package in this repository write the crate of that name to `OUT_DIR`, whose `lib.rs` the package
@@ -156,15 +159,23 @@ pub fn generate(
             exports,
             entries: &[],
             goal,
+            avx2: own.avx2,
         },
     )?;
 
+    // Its own tests turn this feature on, and nobody else should.
+    let sets = match own.avx2 {
+        true => "#[cfg(feature = \"sets\")]\npub use simd::allow_avx2;\n",
+        false => "",
+    };
     let library = "// Written by mir2rs. Don't edit it.\n\
          mod api;\nmod mir;\n\
          #[allow(dead_code, improper_ctypes_definitions, unused_imports, unused_macros, reason = \"no crate needs all of it\")]\n\
          mod rt;\n\
          #[allow(dead_code, unexpected_cfgs, unused_unsafe, reason = \"no crate needs all of it, and none declares `mir2rs_scalar`\")]\n\
-         mod simd;\n\npub use api::*;\n";
+         mod simd;\n\npub use api::*;\n"
+        .to_owned()
+        + sets;
     let api = format!(
         "// Written by mir2rs. Don't edit it.\n{LINTS}{DOC_LINTS}\nuse crate::mir::{{self, *}};\nuse crate::rt;\n\n{}",
         output.library.trim_end()
@@ -172,7 +183,7 @@ pub fn generate(
     let [(rt, rt_text), (simd, simd_text)] = runtime();
     Ok([
         ("api.rs", api),
-        ("lib.rs", library.to_string()),
+        ("lib.rs", library),
         ("mir.rs", crate::module(&output.mir)),
         // The items come last.
         (

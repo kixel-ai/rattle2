@@ -79,6 +79,7 @@ pub fn api(
             exports,
             entries: &[],
             goal: Goal::Speed,
+            avx2: false,
         },
     )?;
     Ok(output.api)

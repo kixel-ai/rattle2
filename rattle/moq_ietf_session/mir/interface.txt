@@ -1,0 +1,808 @@
+public_impl moq_ietf_session::cases "Drop" for "Script<'a>"
+public_fn moq_ietf_session::cases::pair_cases {
+    doc One end publishes a track, and the other subscribes to it, over lanes of 40 bytes. The script says what each end does, and
+    doc which bytes arrive when, and how many streams there may be. In the end the subscription is over, both ends have no stream left, and each byte that
+    doc was read is right.
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_ietf_session::cases::peer_cases {
+    doc Gives an endpoint with a track and a subscription whatever bytes a peer may send, on any of its streams. The first byte says
+    doc who opened the connection.
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_type moq_ietf_session::edge::Stream {
+    doc A stream of the session, until `next` said how both of its halves ended.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "0" "Id" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_fn "moq_ietf_session::edge::impl-Stream::serial" {
+    doc What tells it from any other that this endpoint has or had.
+    on "Stream" "moq_ietf_session::edge::Stream"
+    total
+    receiver "self" "moq_ietf_session::edge::Stream"
+    result "u64"
+}
+public_type moq_ietf_session::edge::Track {
+    doc A track in the engine, until it is closed.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "0" "Id" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_ietf_session::edge::Group {
+    doc A group in the engine, until it is evicted.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "0" "Id" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_ietf_session::edge::Reader {
+    doc A reader of one track, until it is closed.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "0" "Id" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_ietf_session::edge::Event {
+    doc What the driver does next.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Open" named
+    doc Open a stream, and call it so. Higher priorities go first.
+    field "stream" "Stream" private
+    field "is_bidi" "bool" private
+    field "priority" "i8" private
+    variant "Write" tuple
+    doc Write `bytes`, and say with `wrote` how many went, until there are none. This comes once for that.
+    field "0" "Stream" private
+    variant "Finish" tuple
+    doc End the send half.
+    field "0" "Stream" private
+    variant "Reset" tuple
+    doc Reset the send half.
+    field "0" "Stream" private
+    field "1" "u32" private
+    variant "Stop" tuple
+    doc Ask the peer to stop sending.
+    field "0" "Stream" private
+    field "1" "u32" private
+    variant "Read" tuple
+    doc Offer the bytes again that `recv` left.
+    field "0" "Stream" private
+    variant "Complete" tuple
+    doc A subscription has every group that it is owed.
+    field "0" "Stream" private
+    variant "Unsubscribed" tuple
+    doc It ended as asked.
+    field "0" "Stream" private
+    variant "Refused" tuple
+    doc The peer refused or broke it, with this code.
+    field "0" "Stream" private
+    field "1" "u32" private
+    variant "Close" tuple
+    doc Close the connection with this code. All of its subscriptions are over.
+    field "0" "u32" private
+    variant "Busy" unit
+    doc Something was done. Ask again.
+    variant "Idle" unit
+    doc Nothing is left until something comes in.
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_ietf_session::edge::Start {
+    doc Where a subscription starts.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Oldest" unit
+    doc With whatever the publisher has.
+    variant "Newest" unit
+    doc With the start of its newest group.
+    variant "At" tuple
+    doc With this group.
+    field "0" "u64" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_ietf_session::edge::Step {
+    doc What a reader finds next.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Wait" unit
+    doc Nothing yet. Its waker comes out of `pop_woken` once it is worth another call.
+    variant "Chunk" named
+    doc Some bytes of a frame, which `chunk` gives until the next call, and how many of the frame follow.
+    field "len" "u32" private
+    field "left" "u64" private
+    variant "Group" tuple
+    field "0" "u64" private
+    variant "Finished" tuple
+    doc The group ends, and that was all of it.
+    field "0" "u64" private
+    variant "Cut" tuple
+    doc The group ends, but its publisher may have had more of it.
+    field "0" "u64" private
+    variant "Lost" unit
+    doc The group's front, the group, or some groups are gone.
+    variant "End" unit
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_ietf_session::edge::Limits {
+    doc How many streams an endpoint has.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "streams" "u32" public
+    doc All of them, at least 12 and at most 256. Each kind has a quarter: what is asked and groups, of ours and the peer's.
+    field "groups" "u32" public
+    doc The groups of one of the peer's subscriptions, at least 1 and at most 32.
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_ietf_session::edge::Endpoint {
+    doc One end of a connection. After any call, ask `next` until it says [`Event::Idle`].
+    field "slot" "Slot<Both>" private invariant
+    field "is_open" "bool" private invariant
+    doc Until it is dropped.
+    field "woken" "Vec<u64>" private
+    doc The readers' wakers that came out.
+    ghost "full"
+    send
+    sync
+    drop "moq_ietf_session::edge::impl-Drop-for-Endpoint::drop"
+}
+public_impl moq_ietf_session::edge "Drop" for "Endpoint"
+public_fn "moq_ietf_session::edge::impl-Endpoint::new" {
+    doc Its engine keeps about `capacity` bytes, in `slabs` slabs of `slab` bytes at most. Only one end is the client, which opened
+    doc the connection.
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    parameter capacity "u64"
+    parameter slab "u32"
+    parameter slabs "u32"
+    parameter is_client "bool"
+    result "Endpoint" "moq_ietf_session::edge::Endpoint"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::with_limits" {
+    doc The same with lower limits. Each works with fewer streams at once, and gets all the same groups.
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    parameter capacity "u64"
+    parameter slab "u32"
+    parameter slabs "u32"
+    parameter is_client "bool"
+    parameter limits "Limits" "moq_ietf_session::edge::Limits"
+    result "Endpoint" "moq_ietf_session::edge::Endpoint"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::accept" {
+    doc The peer opened a stream. `None` if there are too many of its kind. The driver leaves it with the transport, and asks
+    doc again once another one ended. If it refused it, nobody could say which group was on it.
+    doc
+    doc Those with both directions have to come in the order in which the peer opened them, as QUIC gives them, and so do the
+    doc others.
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_ietf_session::edge::Endpoint"
+    parameter is_bidi "bool"
+    result "Option<Stream>" "moq_ietf_session::edge::Stream"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::recv" {
+    doc Bytes came on a stream. Gives how many it took. `next` says when to offer the rest again.
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_ietf_session::edge::Endpoint"
+    parameter stream "Stream" "moq_ietf_session::edge::Stream"
+    parameter bytes "&[u8]"
+    result "usize"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::fin" {
+    doc The peer ended its half, after all of its bytes were taken.
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_ietf_session::edge::Endpoint"
+    parameter stream "Stream" "moq_ietf_session::edge::Stream"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::reset" {
+    doc The peer reset its half.
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_ietf_session::edge::Endpoint"
+    parameter stream "Stream" "moq_ietf_session::edge::Stream"
+    parameter code "u32"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::stopped" {
+    doc The peer asked us to stop sending.
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_ietf_session::edge::Endpoint"
+    parameter stream "Stream" "moq_ietf_session::edge::Stream"
+    parameter code "u32"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::bytes" {
+    doc The bytes to write next on a stream.
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&self" "moq_ietf_session::edge::Endpoint"
+    parameter stream "Stream" "moq_ietf_session::edge::Stream"
+    result "&[u8]"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::wrote" {
+    doc So many of them were written. If there were none, say 0.
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_ietf_session::edge::Endpoint"
+    parameter stream "Stream" "moq_ietf_session::edge::Stream"
+    parameter count "usize"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::advance" {
+    doc The time, in milliseconds since some start. It never goes back.
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_ietf_session::edge::Endpoint"
+    parameter now "u64"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::due" {
+    doc When `advance` has something to do.
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&self" "moq_ietf_session::edge::Endpoint"
+    result "u64"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::next" {
+    doc What to do next.
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_ietf_session::edge::Endpoint"
+    result "Event" "moq_ietf_session::edge::Event"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::held" {
+    doc The bytes that wait in the session's streams.
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&self" "moq_ietf_session::edge::Endpoint"
+    result "usize"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::is_quiet" {
+    doc Whether every stream ended that doesn't stay for the whole session.
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&self" "moq_ietf_session::edge::Endpoint"
+    result "bool"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::publish" {
+    doc Offers a track to the peer. False if the name isn't one, or there are too many.
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_ietf_session::edge::Endpoint"
+    parameter broadcast "&str"
+    parameter name "&str"
+    parameter track "Track" "moq_ietf_session::edge::Track"
+    result "bool"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::unpublish" {
+    doc Offers it no more. The peer's subscriptions go on.
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_ietf_session::edge::Endpoint"
+    parameter track "Track" "moq_ietf_session::edge::Track"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::subscribe" {
+    doc Subscribes to a track from `start` to before `end`, and puts its groups in `track`, which takes no more once that is
+    doc over. `None` if it can't be asked for.
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_ietf_session::edge::Endpoint"
+    parameter broadcast "&str"
+    parameter name "&str"
+    parameter start "Start" "moq_ietf_session::edge::Start"
+    parameter end "Option<u64>"
+    parameter priority "i8"
+    parameter track "Track" "moq_ietf_session::edge::Track"
+    result "Option<Stream>" "moq_ietf_session::edge::Stream"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::update" {
+    doc Changes a subscription's priority and end. The publisher hears of it once it answered what it heard before. False if the
+    doc subscription is over.
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_ietf_session::edge::Endpoint"
+    parameter stream "Stream" "moq_ietf_session::edge::Stream"
+    parameter priority "i8"
+    parameter end "Option<u64>"
+    result "bool"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::unsubscribe" {
+    doc Ends a subscription.
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_ietf_session::edge::Endpoint"
+    parameter stream "Stream" "moq_ietf_session::edge::Stream"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::open_track" {
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_ietf_session::edge::Endpoint"
+    result "Option<Track>" "moq_ietf_session::edge::Track"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::begin" {
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_ietf_session::edge::Endpoint"
+    parameter track "Track" "moq_ietf_session::edge::Track"
+    parameter key "u64"
+    result "Option<Group>" "moq_ietf_session::edge::Group"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::write" {
+    doc Writes some of a frame, of which `left` bytes follow later. Gives how many bytes went, or `None` if the group is gone, or
+    doc if that isn't what the frame's first bytes said.
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_ietf_session::edge::Endpoint"
+    parameter group "Group" "moq_ietf_session::edge::Group"
+    parameter bytes "&[u8]"
+    parameter left "u64"
+    result "Option<usize>"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::finish" {
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_ietf_session::edge::Endpoint"
+    parameter group "Group" "moq_ietf_session::edge::Group"
+    result "bool"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::abort" {
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_ietf_session::edge::Endpoint"
+    parameter group "Group" "moq_ietf_session::edge::Group"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::finish_track" {
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_ietf_session::edge::Endpoint"
+    parameter track "Track" "moq_ietf_session::edge::Track"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::close_track" {
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_ietf_session::edge::Endpoint"
+    parameter track "Track" "moq_ietf_session::edge::Track"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::open_reader" {
+    doc Reads a track's groups from `start` on, or from its newest.
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_ietf_session::edge::Endpoint"
+    parameter track "Track" "moq_ietf_session::edge::Track"
+    parameter start "Option<u64>"
+    result "Option<Reader>" "moq_ietf_session::edge::Reader"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::close_reader" {
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_ietf_session::edge::Endpoint"
+    parameter reader "Reader" "moq_ietf_session::edge::Reader"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::poll" {
+    doc What the reader gets next. After `Wait`, `waker` comes out of `pop_woken` when it has to be called again.
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_ietf_session::edge::Endpoint"
+    parameter reader "Reader" "moq_ietf_session::edge::Reader"
+    parameter waker "u32"
+    result "Step" "moq_ietf_session::edge::Step"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::chunk" {
+    doc The bytes of the chunk that `poll` gave last.
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&self" "moq_ietf_session::edge::Endpoint"
+    parameter reader "Reader" "moq_ietf_session::edge::Reader"
+    result "Option<&[u8]>"
+}
+public_fn "moq_ietf_session::edge::impl-Endpoint::pop_woken" {
+    on "Endpoint" "moq_ietf_session::edge::Endpoint"
+    total
+    receiver "&mut self" "moq_ietf_session::edge::Endpoint"
+    result "Option<u32>"
+}
+public_type moq_ietf_session::session::Action {
+    doc What the driver does.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Open" named
+    doc Open a stream, and call it so.
+    field "stream" "Id" private
+    field "is_bidi" "bool" private
+    field "priority" "i8" private
+    variant "Write" tuple
+    doc Write `bytes`, and say with `wrote` how many went. Once, until all of them did.
+    field "0" "Id" private
+    variant "Finish" tuple
+    doc End the send half. Nothing more is written.
+    field "0" "Id" private
+    variant "Reset" tuple
+    doc Reset it.
+    field "0" "Id" private
+    field "1" "u32" private
+    variant "Stop" tuple
+    doc Ask the peer to stop.
+    field "0" "Id" private
+    field "1" "u32" private
+    variant "Read" tuple
+    doc Offer the bytes again that `recv` left.
+    field "0" "Id" private
+    variant "Done" tuple
+    doc A subscription is over.
+    field "0" "Id" private
+    field "1" "Outcome" private
+    variant "Close" tuple
+    doc Close the connection.
+    field "0" "u32" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_ietf_session::session::Next {
+    doc What `next` found.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Do" tuple
+    field "0" "Action" private
+    variant "Busy" unit
+    doc It did something. Call it again.
+    variant "Idle" unit
+    doc Nothing, until something comes in.
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_ietf_session::session::Session {
+    field "tag" "u32" private
+    doc What its wakers start with.
+    field "streams" "Table<Stream>" private
+    field "used" "Used" private invariant
+    field "share" "u32" private invariant
+    doc How many there may be of each kind.
+    field "groups" "usize" private
+    doc How many groups of a subscription are open at once.
+    field "starved" "Turns" private
+    field "first" "Option<Id>" private
+    field "last" "Option<Id>" private
+    field "offers" "Vec<Offer>" private invariant
+    field "is_client" "bool" private
+    doc We opened the connection, so our requests have even numbers, and the peer's odd ones.
+    field "request" "RequestId" private
+    field "subscriptions" "BTreeMap<u64, Id>" private
+    doc Our subscriptions by their requests' numbers.
+    field "aliases" "Aliases" private
+    field "alias" "u64" private
+    doc The next name of a track for the peer.
+    field "heard_setup" "bool" private
+    field "timers" "Timers" private
+    doc The time, and when a stream goes on by itself.
+    field "closing" "Option<SessionError>" private
+    field "is_closed" "bool" private
+    ghost "bounded"
+    ghost "few"
+    ghost "fair"
+    send
+    sync
+}
+public_fn "moq_ietf_session::session::impl-Session::new" {
+    doc Starts a session, whose first action opens its SETUP's stream. Its wakers are `tag * 2^32` and a slot. It has about
+    doc `streams` at most, and `groups` of one subscription of the peer's.
+    on "Session" "moq_ietf_session::session::Session"
+    total
+    parameter engine "&mut Engine" "track_engine::engine::Engine"
+    parameter now "Instant" "kio::clock::Instant"
+    parameter tag "u32"
+    parameter is_client "bool"
+    parameter streams "u32"
+    parameter groups "usize"
+    result "Session" "moq_ietf_session::session::Session"
+}
+public_fn "moq_ietf_session::session::impl-Session::held" {
+    doc The bytes that wait in all streams.
+    on "Session" "moq_ietf_session::session::Session"
+    total
+    receiver "&self" "moq_ietf_session::session::Session"
+    result "usize"
+    clause "ensures"
+}
+public_fn "moq_ietf_session::session::impl-Session::due" {
+    doc When something of the session is due. It is later than the last `advance`.
+    on "Session" "moq_ietf_session::session::Session"
+    total
+    receiver "&self" "moq_ietf_session::session::Session"
+    result "Option<Instant>" "kio::clock::Instant"
+    clause "ensures"
+}
+public_fn "moq_ietf_session::session::impl-Session::evicted" {
+    doc The engine evicted a group.
+    on "Session" "moq_ietf_session::session::Session"
+    total
+    receiver "&mut self" "moq_ietf_session::session::Session"
+    parameter track "Id" "track_ledger::table::Id"
+    parameter key "u64"
+    parameter passed "u64"
+}
+public_fn "moq_ietf_session::session::impl-Session::advance" {
+    doc It is `now`. Goes on with the streams that waited for that.
+    on "Session" "moq_ietf_session::session::Session"
+    total
+    receiver "&mut self" "moq_ietf_session::session::Session"
+    parameter now "Instant" "kio::clock::Instant"
+}
+public_fn "moq_ietf_session::session::impl-Session::is_quiet" {
+    doc Whether every stream ended and the driver heard of it, but for the two with a SETUP, which stay.
+    on "Session" "moq_ietf_session::session::Session"
+    total
+    receiver "&self" "moq_ietf_session::session::Session"
+    result "bool"
+}
+public_fn "moq_ietf_session::session::impl-Session::publish" {
+    doc Offers a track. False if there are too many, or the name isn't one.
+    on "Session" "moq_ietf_session::session::Session"
+    total
+    receiver "&mut self" "moq_ietf_session::session::Session"
+    parameter broadcast "&str"
+    parameter name "&str"
+    parameter track "Id" "track_ledger::table::Id"
+    result "bool"
+}
+public_fn "moq_ietf_session::session::impl-Session::unpublish" {
+    doc Offers it no more. Who has it keeps it.
+    on "Session" "moq_ietf_session::session::Session"
+    total
+    receiver "&mut self" "moq_ietf_session::session::Session"
+    parameter track "Id" "track_ledger::table::Id"
+}
+public_fn "moq_ietf_session::session::impl-Session::open" {
+    doc Subscribes to groups of a track, which go to `track` of the engine. `None` if there are too many streams, or if the names
+    doc can't be sent.
+    on "Session" "moq_ietf_session::session::Session"
+    total
+    receiver "&mut self" "moq_ietf_session::session::Session"
+    parameter engine "&mut Engine" "track_engine::engine::Engine"
+    parameter broadcast "&str"
+    parameter name "&str"
+    parameter start "Start" "ietf_tracks::subscribe::Start"
+    parameter wish "Wish" "ietf_tracks::subscribe::Wish"
+    parameter track "Id" "track_ledger::table::Id"
+    result "Option<Id>" "track_ledger::table::Id"
+}
+public_fn "moq_ietf_session::session::impl-Session::update" {
+    doc Has a subscription ask for another priority or end. False if it is over.
+    on "Session" "moq_ietf_session::session::Session"
+    total
+    receiver "&mut self" "moq_ietf_session::session::Session"
+    parameter stream "Id" "track_ledger::table::Id"
+    parameter wish "Wish" "ietf_tracks::subscribe::Wish"
+    result "bool"
+}
+public_fn "moq_ietf_session::session::impl-Session::unsubscribe" {
+    doc Ends a subscription. What came stays in the engine.
+    on "Session" "moq_ietf_session::session::Session"
+    total
+    receiver "&mut self" "moq_ietf_session::session::Session"
+    parameter engine "&mut Engine" "track_engine::engine::Engine"
+    parameter stream "Id" "track_ledger::table::Id"
+}
+public_fn "moq_ietf_session::session::impl-Session::next" {
+    doc The next thing to do, or a step towards it. After it says [`Next::Idle`], it says so until something comes in.
+    doc
+    doc Once the peer broke the protocol, it only ends our subscriptions, one in each call, and then the connection.
+    on "Session" "moq_ietf_session::session::Session"
+    total
+    receiver "&mut self" "moq_ietf_session::session::Session"
+    parameter engine "&mut Engine" "track_engine::engine::Engine"
+    result "Next" "moq_ietf_session::session::Next"
+    clause "ensures"
+}
+public_fn "moq_ietf_session::session::impl-Session::bytes" {
+    doc The bytes to write next on a stream. If there are none, call `wrote` with 0.
+    on "Session" "moq_ietf_session::session::Session"
+    total
+    lifetime "'a"
+    receiver "&'a self" "moq_ietf_session::session::Session"
+    parameter engine "&'a Engine" "track_engine::engine::Engine"
+    parameter id "Id" "track_ledger::table::Id"
+    result "&'a [u8]"
+}
+public_fn "moq_ietf_session::session::impl-Session::close" {
+    doc Ends the session, with the readers and groups that it has in the engine.
+    on "Session" "moq_ietf_session::session::Session"
+    total
+    receiver "self" "moq_ietf_session::session::Session"
+    parameter engine "&mut Engine" "track_engine::engine::Engine"
+}
+crate kio
+public_type kio::clock::Instant {
+    doc A point on the monotonic clock, in nanoseconds from the clock's origin.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "PartialOrd"
+    derive "Ord"
+    derive "Hash"
+    field "nanos" "u64" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+crate paths
+crate kixel_net
+crate moq_coding
+crate moq_ietf
+crate moq_lite
+crate track_ledger
+public_type track_ledger::table::Id {
+    doc One value, until it is taken out. No later value has the same id.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "slot" "u32" private
+    field "serial" "u64" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+crate rangemap
+crate record
+crate slab
+crate track_demand
+crate track_late
+crate track_parts
+crate track_engine
+public_type track_engine::engine::Engine {
+    field "config" "Config" private
+    field "store" "StreamSlab" private
+    field "ledger" "Ledger" private
+    field "groups" "Table<Cached>" private
+    field "tracks" "Table<Track>" private
+    field "readers" "Table<Reader>" private
+    field "sessions" "Table<Session>" private
+    field "pins" "Table<Pinned>" private
+    field "spares" "Vec<Bill>" private
+    doc Unused encoders, which are billed until somebody takes them.
+    field "tabs" "Vec<u32>" private
+    doc Accounts of sessions that ended.
+    field "woken" "Vec<u64>" private
+    field "events" "VecDeque<Event>" private
+    field "line" "Line" private
+    doc The writers that wait for room.
+    field "now" "u64" private
+    field "due" "u64" private
+    doc When some waiter's time is up, or earlier.
+    send
+    sync
+}
+crate session_parts
+crate session_tracks
+public_type session_tracks::subscribe::Outcome {
+    doc Why a subscription is over.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Complete" unit
+    doc Every group came, or was given up by name.
+    variant "Unsubscribed" unit
+    doc This side wants no more of it.
+    variant "Refused" tuple
+    doc The peer refused or ended it, or broke its rules, with this code.
+    field "0" "u32" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+crate ietf_tracks
+public_type ietf_tracks::subscribe::Start {
+    doc Where a subscription starts.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Oldest" unit
+    doc With whatever the publisher has.
+    variant "Newest" unit
+    doc With the start of its newest group.
+    variant "At" tuple
+    doc With this group.
+    field "0" "u64" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type ietf_tracks::subscribe::Wish {
+    doc What a subscription can change of itself.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "priority" "i8" public
+    field "end" "Option<u64>" public
+    doc Before this group.
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}

@@ -1,0 +1,11 @@
+deps = [
+  "kio",
+  "moq_coding",
+  "moq_ietf",
+  "moq_lite",
+  "track_ledger",
+  "track_parts",
+  "track_engine",
+  "session_parts",
+  "session_tracks",
+]

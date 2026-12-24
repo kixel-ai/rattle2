@@ -75,10 +75,10 @@ calls = "moq_wire::recorded"
 
 # What `snek rs bench` compares it with.
 [[rs.benches]]
-package = "parity/wire"
+package = "parity/net"
 
 [[rs.benches]]
-package = "parity/wire"
+package = "parity/net"
 name = "wire"
 pairs = [
   [
@@ -93,7 +93,7 @@ pairs = [
 
 # What it is a port of, and what compares the two.
 [oracle]
-harness = "parity/wire"
-checkout = "moq.wire"
+harness = "parity/net"
+checkout = "moq.net"
 answers = "moq.txt"
 count = 4000000

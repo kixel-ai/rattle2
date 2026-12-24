@@ -172,6 +172,32 @@ pub fn corpus() -> Vec<(&'static str, String)> {
     all
 }
 
+/// The most prefixes that moq-auth takes in one list.
+const LIMIT: usize = 1024;
+
+/// A list of that many prefixes, none beneath another.
+fn distinct(count: usize) -> String {
+    let digit = |it: usize| char::from_digit(it as u32, 36).expect("a digit");
+    (0..count)
+        .map(|it| format!("{}{},", digit(it / 36), digit(it % 36)))
+        .collect()
+}
+
+/// Each list that moq-auth bounds, with as many prefixes as it takes and with one more.
+pub fn limits() -> Vec<(&'static str, String)> {
+    let mut all = Vec::new();
+    for count in [LIMIT, LIMIT + 1] {
+        for field in 0..4 {
+            let line = "\n".repeat(field);
+            // A document's are counted as they are listed, and a grant's as what is left of them.
+            all.push(("wire", format!("{line}={}", "a,".repeat(count))));
+            all.push(("grant", format!("{line}{}", distinct(count))));
+        }
+        all.push(("grant", "a,".repeat(count)));
+    }
+    all
+}
+
 struct Pick<'a>(&'a mut Pcg64Mcg);
 
 impl Pick<'_> {
@@ -207,6 +233,15 @@ impl Pick<'_> {
     }
 
     fn list(&mut self) -> String {
+        if self.below(4000) == 0 {
+            // At the limit of the prefixes, or past it, whether they are one or many.
+            let count = LIMIT - 2 + self.below(5);
+            return if self.below(2) == 0 {
+                "a,".repeat(count)
+            } else {
+                distinct(count)
+            };
+        }
         (0..self.below(5)).map(|_| self.path() + ",").collect()
     }
 
@@ -360,7 +395,7 @@ impl Pick<'_> {
                     1 => format!("forbid {}", self.of(&["plan", "Plan", ""])),
                     _ => format!(
                         "refuse {} {}",
-                        self.of(&["forbidden", "expired", "malformed", "refused"]),
+                        self.of(&["forbidden", "expired", "malformed", "limit", "refused"]),
                         self.of(&["plan", "Plan", ""])
                     ),
                 },

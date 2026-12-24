@@ -1,4 +1,4 @@
-//! What the scripts call, by names that `parity/wire/moq-net/facade.rs` has for moq-net's own model.
+//! What the scripts call, by names that `parity/net/moq-net/facade.rs` has for moq-net's own model.
 //!
 //! Where moq-net shares something with its cache or wakes a task, this has the part of it that shows in an answer.
 
@@ -24,7 +24,7 @@ use moq_record::budget::Budget;
 use moq_record::cover::Cover;
 use moq_record::delivered::Delivered;
 use moq_record::hole::Hole;
-use moq_record::record::{Beside, Bill, Pending, Record, Report, Skipping, Standing};
+use moq_record::record::{Beside, Bill, Gap, Pending, Record, Report, Skipping, Standing};
 use moq_record::skipped::Skipped;
 use moq_record::skips::{Pool, Skips};
 use rangemap::set::RangeSet;
@@ -383,8 +383,8 @@ impl Handed {
         }
     }
 
-    pub fn reopen(&mut self, judged: &[Range<u64>]) {
-        self.it.reopen(&cover_of(judged));
+    pub fn reopen(&mut self, judged: &[Range<u64>]) -> Vec<Range<u64>> {
+        self.it.reopen(&cover_of(judged))
     }
 
     pub fn settle_below(&mut self, floor: u64) {
@@ -834,6 +834,46 @@ impl Reader {
         };
         let skips = if silent { Some(&self.skips) } else { None };
         self.it.settle(&mut self.bill, &mut self.misses, standing, skips);
+    }
+
+    pub fn crowded(&self) -> bool {
+        self.it.crowded()
+    }
+
+    pub fn gaps(&self) -> Vec<Range<u64>> {
+        let mut all = Vec::new();
+        for (gap, _) in self.it.gaps() {
+            all.push(gap);
+        }
+        all
+    }
+
+    /// Each gap is what the pattern says of its place, over and over: open, given up or held.
+    pub fn judge_gaps(&mut self, pattern: u8, reports: bool) {
+        let mut gaps = Vec::new();
+        let mut left = pattern;
+        for (gap, _) in self.it.gaps() {
+            let is = match left % 4 {
+                0 | 1 => Gap::Open,
+                2 => Gap::Given,
+                _ => Gap::Held,
+            };
+            gaps.push((gap, is));
+            left = left.rotate_right(2);
+        }
+        self.it.judge_gaps(gaps, reports);
+    }
+
+    pub fn exceed(&mut self) {
+        self.it.exceed();
+    }
+
+    pub fn exceeded(&self) -> bool {
+        self.it.exceeded().is_some()
+    }
+
+    pub fn take_back(&mut self, run: Range<u64>) {
+        self.it.take_back(&run);
     }
 
     pub fn billed(&self) -> u64 {

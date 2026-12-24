@@ -1,8 +1,8 @@
 //! moq-lite datagrams: QUIC datagram bodies, and lite-07's request for a datagram track.
 //!
 //! Lite-05/06 carry `subscribe (i) | sequence (i) | timestamp (i) | payload (b)`; lite-07 prefixes
-//! `type (i) = 0x0 | subscribe (i) | timestamp (i) | payload (b)`, its only datagram type, and has no sequence. The payload
-//! runs to the datagram boundary, so unlike a [`Message`] there is no inner length prefix.
+//! `type (i) | subscribe (i) | timestamp (i) | payload (b)`, whose type is 0x0 but over a Kixel link, and has no
+//! sequence. The payload runs to the datagram boundary, so unlike a [`Message`] there is no inner length prefix.
 
 ghost { use Rattle.moq_coding.specs as coding };
 
@@ -29,6 +29,9 @@ pub struct Datagram<'a> {
     pub payload: &'a [u8],
 }
 
+/// The type of lite-07's only datagram, which a Kixel link reads as its context.
+const DATAGRAM: u64 = 0;
+
 /// The largest encoded datagram body a lite hop carries.
 pub const MAX_DATAGRAM_SIZE: usize = 1200;
 
@@ -47,7 +50,7 @@ impl<'a> Datagram<'a> {
         if !typed && self.sequence.is_none() {
             return Err(EncodeError::Version);
         }
-        w.varint_if(if typed { Some(0) } else { None })?;
+        w.varint_if(if typed { Some(version.stream_type(DATAGRAM)) } else { None })?;
         w.varint(self.subscribe)?;
         w.varint_if(if typed { None } else { self.sequence })?;
         w.varint(self.timestamp)?;
@@ -66,9 +69,10 @@ impl<'a> Datagram<'a> {
         if !version.has_datagrams() {
             return Err(DecodeError::Version);
         }
-        let kind = r.varint_if(version.has_datagram_tracks())?;
-        if kind.unwrap_or(0) != 0 {
-            return Err(DecodeError::InvalidValue);
+        if let Some(kind) = r.varint_if(version.has_datagram_tracks())? {
+            if version.read_stream_type(kind) != Some(DATAGRAM) {
+                return Err(DecodeError::InvalidValue);
+            }
         }
         let subscribe = r.varint()?;
         let sequence = r.varint_if(!version.has_datagram_tracks())?;

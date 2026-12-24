@@ -237,7 +237,7 @@ fn regions_hold_with_them() {
             subscribe: Some(&origin),
             is_relay: false,
         };
-        let (_session, mut driver) = connect(theirs, true, 1 << 20, endpoint(7, false)).await;
+        let (session, mut driver) = connect(theirs, true, 1 << 20, endpoint(7, false)).await;
         let seen =
             |paths: &[&str]| broadcasts(&paths.iter().map(|it| (*it, *it, 1)).collect::<Vec<_>>());
         let mut shown = Shown::default();
@@ -258,6 +258,17 @@ fn regions_hold_with_them() {
             .becomes(&mut driver, &seen(&["a/b", "a/c", "b/a", "c"]))
             .await;
         until(&mut driver, |it| it.endpoint.is_synced("").then_some(())).await;
+        // They let us have less, and all again.
+        for (granted, left) in [
+            ("a", &["a/b", "a/c"][..]),
+            ("", &["a/b", "a/c", "b/a", "c"]),
+        ] {
+            let mut grant = moq_net::auth::Grant::default();
+            let granted: moq_net::Prefix = granted.parse().unwrap();
+            grant.subscribe = [granted].into_iter().collect();
+            session.auth().authorize(&grant);
+            shown.becomes(&mut driver, &seen(left)).await;
+        }
     });
     run(async {
         let origin = origin(false);

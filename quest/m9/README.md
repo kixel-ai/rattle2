@@ -1,8 +1,8 @@
-# Security, other languages, and upkeep of what is proven
+# Other languages, and upkeep of what is proven
 
 ## Goal
 
-Turn what is already proven into something other languages can use, pay back what the first ports left open, and prove the end-to-end encryption core if MoQ still wants it.
+Turn what is already proven into something other languages can use, and pay back what the first ports left open.
 
 ## Plan
 
@@ -10,3 +10,5 @@ Turn what is already proven into something other languages can use, pay back wha
 - Give the H.265, AV1 and archive ports the parts that a caller needs to replace the original.
 - Make our vector kernels at least as fast as the hand-written ones, or say why not.
 - Keep our copies in step with `moq`.
+
+Decided 2026-12-23: ✅ drop the port of `moq-e2ee`, since `moq` [plans to delete it](https://github.com/moq-dev/moq/blob/main/quest/0.23/delete-e2ee.md) in 0.23 and [PR 38](https://github.com/kixel-ai/rattle2/pull/38) had dropped it already (rejected: porting it).

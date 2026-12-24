@@ -93,7 +93,7 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
                 }
             }
             12 if more >= 128 => {
-                follow(engine, &mut it, more % 3, index as u64);
+                follow(engine, &mut it, more, index as u64);
                 6
             }
             12 => {
@@ -146,18 +146,21 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
     }
 }
 
-/// Somebody follows the track, or doesn't any more. moq-net ranks a track by its subscribers first, and then by its publisher.
+/// Somebody follows the track, or doesn't any more. Every other one asks for nothing, which is the same to moq-net: it only
+/// knows subscribers. That one ranks a track by them first, and then by its publisher.
 #[total]
-fn follow(engine: &mut Engine, it: &mut Written, priority: u64, index: u64) {
+fn follow(engine: &mut Engine, it: &mut Written, more: u64, index: u64) {
     if let Some(reader) = it.follower.take() {
         engine.close_reader(reader);
         engine.set_rank(it.track, index);
         return;
     }
     let Some(reader) = engine.open_reader(it.track, None, u64::MAX, u64::MAX) else { return };
-    let start = Start::Live { min: None, max: None };
-    engine.ask(reader, Some(Range { start, end: None, priority: 0, order: Order::Ascending }));
-    engine.set_rank(it.track, priority.saturating_add(1).saturating_mul(256).saturating_add(index));
+    if more / 4 % 2 == 0 {
+        let start = Start::Live { min: None, max: None };
+        engine.ask(reader, Some(Range { start, end: None, priority: 0, order: Order::Ascending }));
+    }
+    engine.set_rank(it.track, (more % 3).saturating_add(1).saturating_mul(256).saturating_add(index));
     it.follower = Some(reader);
 }
 

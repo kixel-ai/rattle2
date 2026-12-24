@@ -88,18 +88,30 @@ impl Engine {
         session.turns.queue(turn, track, true);
     }
 
-    /// Whether a track's live edge would be missed: it can come again, or a reader follows the track, or is in that group or
-    /// may be the first to come to it.
+    /// Whether a track's live edge would be missed: it can come again, or a reader follows the track, whether it asks for
+    /// anything or not, or is in that group.
     #[total]
-    fn is_read(&mut self, track: Id) -> bool {
+    fn is_read(&self, track: Id) -> bool {
         let Some(it) = self.tracks.get(track) else { return false };
         if it.fills || !it.demand.is_empty() {
             return true;
         }
-        match it.latest {
-            Some(latest) => self.is_owed(latest),
-            None => false,
+        let Some(latest) = it.latest else { return false };
+        let Some(cached) = self.groups.get(latest) else { return false };
+        cached.readers > 0 || it.readers > 0 && self.is_followed(track, cached.key)
+    }
+
+    /// Whether some reader of the track goes on to this group, or past it. One that is through its range doesn't.
+    #[total]
+    fn is_followed(&self, track: Id, key: u64) -> bool {
+        'readers: for slot in 0..self.readers.slots() {
+            let Some(reader) = self.readers.at(slot) else { continue };
+            let Some(it) = self.readers.get(reader) else { continue };
+            if it.track == track && it.next < it.end && key < it.end {
+                return true;
+            }
         }
+        false
     }
 
     /// Brings a session back within its budget. `Turns::next` says who pays. The track that wrote keeps its newest frame, and

@@ -13,6 +13,7 @@
    - Call `Engine::receive` for each track that a peer sends, for moq now takes a group whose last frame is as late as the next one's start ([13492](https://github.com/moq-dev/moq/pull/13492)). Nothing calls it yet. Drop it once moq does, which it plans for 0.23.
    - moq's publisher ranked a group that waits for credit and one that may take its place by two rules, so two groups could trade places forever ([13488](https://github.com/moq-dev/moq/pull/13488)). The engine ranks no groups, so look whether `session_tracks` has one rule for both.
    - A session over its budget sheds edges that nobody reads and nothing brings back before frames that readers took of such tracks ([13323](https://github.com/moq-dev/moq/pull/13323)). So open a track with `fills` only if its source gives a group again.
+   - moq ends a subscription with an error that allows another one, once more than 4,096 gaps between its groups are open ([13354](https://github.com/moq-dev/moq/pull/13354)). The engine closes the oldest gap instead (`GAPS_MAX`), and tells nobody. `moq_record` has moq's rule, so look which of the two a session needs.
 2. **One harness again**: once the sessions are by `net` too, put what is left of `parity/wire` into `parity/net`, and drop the pin `wire`.
 3. **What other work held**, each once no open PR changes its crate:
    - `hls`, by `hls` ([PR 209](https://github.com/kixel-ai/rattle2/pull/209))

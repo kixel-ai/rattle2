@@ -20,7 +20,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, [`rattle-ir`](rattle-ir) reads both, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [168 mistakes](mir2rs/tests/planted.txt) that we planted in these two, one at a time |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, [`rattle-ir`](rattle-ir) reads both, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [171 mistakes](mir2rs/tests/planted.txt) that we planted in these two, one at a time |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from](generated/boundary/tests/crossing.rs) [Rust](generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2, Node and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
@@ -91,6 +91,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | The [compiled bytes](#a-proof-of-compiled-bytes) of four small functions, from `mir2rs`, `rustc` and LLVM for wasm32, do what their standard or rule says, and never trap: a varint reader, a QUIC packet's header ([with two stricter rules](#what-packet-refuses)), three decisions of `moq_auth`, and moq-lite's group and datagram headers | **Proven** by Lean, not Rattle, about those bytes, given [what a caller promises](#a-proof-of-compiled-bytes) |
 | [`h264_transform`](#kernels-on-vectors), H.264's 4x4 SATD, transform and quantization with `Simd`, gives what the matrices say, and so does the same without vectors | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
+| [`kernels`](#a-start-code-and-the-low-level-helpers) finds the first `0 0 1` of a buffer with `Simd`, 32 places at a time | **Proven** by Rattle, about its MIR, [as below](#a-start-code-and-the-low-level-helpers) |
 | Those vectors become the right SSE2, AVX2, NEON and `simd128` instructions | **Tested**, [as below](#kernels-on-vectors) |
 | [`native_ffi`](#foreign-calls), a program that calls `rustls`, `rind` and UDP in C, never panics, overflows or goes out of bounds | **Proven** by Rattle, about its MIR, if [25 axioms](rattle/native_ffi/native_ffi.verdict.axioms) about that foreign code hold |
 | Those axioms hold | **Tested**, [as below](#foreign-calls) |
@@ -656,6 +657,36 @@ With no bounds checks to stop at, LLVM filters four samples at a time, in both t
 - **`kodecs-h264` is still faster.** Since [we took its source](https://github.com/moq-dev/kodecs/pull/456), it does four blocks at once by hand. That SATD takes 14 ns on x86-64 and 43 ns on ARM64. Both steps together take 164 ns on x86-64, and on ARM64 320 ns, which ours beats. Ours takes one block, as the original did.
 - **AVX2 and `simd128` lose to the loops in the transform,** though they execute fewer instructions. On AVX2 the caller loads 32 bytes right after the kernel stored them as two halves, and we think that it waits there.
 - **NEON loses to the loops if every varint is of one byte.** We don't know why.
+
+### A start code, and the low-level helpers
+
+Two loops gained from Rattle's less known helpers. [`rattle/kernels`](rattle/kernels/src/start_code.rt) searches for `0 0 1`, which starts each unit of H.264 and H.265. [`rattle/loudness`](rattle/loudness/src/levels.rt) has the decibels and gains that [moq-audio's compressor](https://github.com/moq-dev/moq/blob/da3c0153f2554a0b0aa4e2e6bf4fc0e09675f284/rs/moq-audio/src/filter/dynamics.rs#L174) works out for each sample. Nothing calls either yet: [an issue](https://github.com/kixel-ai/rattle2/issues/176) is to move the search to `rbsp` and `moq_mux_core`, and `loudness` isn't worth it until a build has FMA.
+
+| Claim | How we know |
+|---|---|
+| Neither panics, overflows or reads out of bounds, and both end | **Proven** |
+| **`find` gives the first place where `0 0 1` begins,** or `None` if there is none | **Proven** ([`IsFirstCode`](rattle/kernels/specs/Lib.antt)) |
+| Each logarithm and power is one of the two floats around the true value | **Proven** in Rattle's `core`. We prove nothing of the product around it |
+| The Rust does what Rattle's interpreter does | **Tested** on 88 and 39 inputs, against `memchr` on 100,000 random buffers, and against `f64` maths on 2,000 lengths. Three planted mistakes are seen. `kernels` runs on wasm32, armv7 and each set of vector registers too, and `loudness` only on 64-bit hosts |
+
+Instructions, and the median time of five runs, on a shared Xeon 6973P-C. "Loop" is what `moq_mux_core` and `rbsp` do now, and moq calls [`memchr`](https://github.com/BurntSushi/memchr), which picks AVX2 as it runs:
+
+| | SSE2, our default | AVX2 | AVX2 and FMA | By hand, at the default |
+|---|---:|---:|---:|---:|
+| Start code after 30,000 bytes | 23,534, 1,476 ns | 13,229, 1,165 ns | the same | loop: 110,375, 6,631 ns; `memchr`: 9,817, 899 ns |
+| After 1,200 bytes | 1,034, 75 ns | 629, 59 ns | the same | loop: 4,463, 291 ns; `memchr`: 805, 70 ns |
+| After 24 bytes | 124, 7 ns | 126, 8 ns | the same | loop: 129, 8 ns; `memchr`: 316, 38 ns |
+| None in 30,000 bytes of 1 | 23,523, 1,757 ns | 13,218, 1,102 ns | the same | loop: 130,036, 8,608 ns; `memchr`: 9,774, 942 ns |
+| Decibels of 480 samples | 65,319, 10,640 ns | 60,821, 10,912 ns | **3,418, 406 ns** | `log10`: 29,456, 2,376 ns |
+| Gains of 480 levels | 43,416, 7,922 ns | 41,774, 7,971 ns | **2,491, 235 ns** | `powf`: 36,536, 3,534 ns |
+
+- **`*_faithful` needs FMA.** Without it each `mul_add` of a lane is a call to libm, which is 2 to 4 times slower than `log10` and `powf` themselves. x86-64 has it only by `-Ctarget-feature=+fma`, since we choose instructions at compile time, and such a build crashes on a CPU without it.
+- **ARM64 always has it.** There the default build takes 884 ns for the decibels and 559 ns for the gains, against 4,608 ns and 4,081 ns with musl's `log10` and `powf`, on Azure's Neoverse V3. The start code after 30,000 bytes takes 2,641 ns, the loop 6,316 ns, and `memchr` 1,486 ns.
+- **No 32-bit target can build it, wasm32 included.** Rattle proves its MIR for 64 bits, where `core`'s `*_faithful` on lanes uses `usize::MAX`. `mir2rs` refuses a number that doesn't fit, so a browser can't have these loops.
+- **An `asm fn` gained nothing.** [The same search in AVX2 by hand](https://github.com/kixel-ai/rattle2/blob/adc3fb55dae9e1c1d8718bcff135cd8162edac14/rattle/start_code_asm/src/main.rt) is **proven** to meet the contract of the `Simd` one. It runs 12 instructions for 32 places and not 16, but takes 1,275 ns for 30,000 bytes, and `Simd` 1,150 ns in the same executable. Native Rattle assumes AVX2 and FMA, so its `Simd` has both already. Rattle also can't write a program with an `asm fn` to a file of MIR, so `just prove` fails on it.
+- **`find_byte` alone is a trap.** A search for each 1 takes 21,920 instructions for the 30,000 random bytes, but 779,994 if all are 1, which is 6 times the loop's.
+
+[The guide](rattle/GUIDE.md#cores-low-level-helpers) says which of the other helpers are worth it. `just simd-bench` repeats the table, and [an older commit](https://github.com/kixel-ai/rattle2/blob/adc3fb55dae9e1c1d8718bcff135cd8162edac14/generated/kernels/benches/helpers.rs) has the experiments that we didn't keep.
 
 ## Ranges
 

@@ -1,0 +1,20 @@
+-- What each loop keeps true, and why it ends.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from Rattle.loudness.crate.given use levels-amplitudes-given, levels-decibels-given
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub levels-decibels {𝓁} : levels-decibels-given {𝓁, _}
+levels-decibels = record {
+  lanes = λ now. now.at ≤ length now.peaks.old × (length now.peaks.old ≡ length now.args.peaks.old);
+  lanes-measure = λ now. length now.peaks - now.at;
+}
+
+abbrev pub levels-amplitudes {𝓁} : levels-amplitudes-given {𝓁, _}
+levels-amplitudes = record {
+  lanes = λ now. now.at ≤ length now.levels.old × (length now.levels.old ≡ length now.args.levels.old);
+  lanes-measure = λ now. length now.levels - now.at;
+}

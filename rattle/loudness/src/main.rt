@@ -1,0 +1,12 @@
+//! The gains of a sound compressor, which test `core`'s `*_faithful` on real work.
+
+#![never_panics]
+#![total]
+
+mod cases;
+pub mod levels;
+
+/// Reaches all of it, since a verdict keeps only what `main` uses.
+fn main() -> u8 {
+    if cases::level_cases(&[1, 2, 3, 4]) == 0 { 1 } else { 0 }
+}

@@ -550,7 +550,7 @@ impl Body<'_, '_, '_> {
                 let simd = self.emitter.types.intern(Type::Simd(lane, count));
                 self.same(ty, simd)?;
                 if self.registers_hold(lane).is_ok() {
-                    format!("simd::kept({value}.0)")
+                    format!("simd::whole({value}.0)")
                 } else {
                     format!("{value}.0")
                 }

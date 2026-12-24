@@ -1159,7 +1159,13 @@ pub fn cast<T: Lane, U: Lane, const N: usize>(a: [T; N], in_lane: impl Fn(T) -> 
     let found = if size_of::<U>() < size_of::<T>() {
         build!(Narrow, 'at: |at| narrowed(&a, at / size_of::<U>(), size_of::<U>()))
     } else {
-        build!(Narrow, 'at: |at| widened(&a, at / size_of::<U>(), size_of::<U>()))
+        let found = build!(Narrow, 'at: |at| widened(&a, at / size_of::<U>(), size_of::<U>()));
+        // LLVM would store the halves of a wide register one by one.
+        if Wide::BYTES > Narrow::BYTES {
+            found.map(kept)
+        } else {
+            found
+        }
     };
     found.expect("every register can cast integers")
 }
@@ -1377,6 +1383,16 @@ pub fn kept<T: Lane, const N: usize>(lanes: [T; N]) -> [T; N] {
         load::<R, T, N>(&lanes, at).kept()
     )))
     .expect("every register can be kept")
+}
+
+/// The same lanes, to store. On wasm, LLVM would store some vectors lane by lane. Elsewhere it doesn't, and wouldn't unroll
+/// a loop that has the `asm!` of `kept`.
+#[inline(always)]
+pub fn whole<T: Lane, const N: usize>(lanes: [T; N]) -> [T; N] {
+    if cfg!(target_family = "wasm") {
+        return kept(lanes);
+    }
+    lanes
 }
 
 /// A bit for each lane, with the first one lowest.

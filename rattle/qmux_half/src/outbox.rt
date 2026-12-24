@@ -42,7 +42,7 @@ pub struct Outbox<S> {
     sent: u64,
     /// Those of streams that are gone.
     retired: u64,
-    /// How many bytes the buffers hold.
+    /// What the buffers hold: bytes, or if the transport loses some, the memory that they take.
     buffered: u64,
     ghost counted: { sent ≡ retired + specs.total specs.written_of streams },
     ghost within: { sent ≤ max_data },
@@ -139,9 +139,11 @@ impl<S: Writes> Outbox<S> {
     {
         let credit = limit.min(self.max_data - self.sent);
         let Some(Some(slot)) = self.streams.get_mut(&id) else { return 0 };
+        let before = if S::loses() { slot.out.cost() } else { 0 };
         let count = slot.out.write(bytes, credit);
         self.sent += count as u64;
-        self.buffered = self.buffered.saturating_add(count as u64);
+        let after = if S::loses() { slot.out.cost() } else { count as u64 };
+        self.buffered = self.buffered.saturating_sub(before).saturating_add(after);
         count
     }
 

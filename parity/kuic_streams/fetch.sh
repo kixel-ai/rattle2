@@ -37,8 +37,20 @@ if [ "$(cat .tmp/kuic_streams/patched 2>/dev/null)" != "$patched" ]; then
 	replace connection/streams/state.rs 'self.unlooked = FxHashSet::default()' 'self.unlooked = Default::default()'
 	replace connection/streams/state.rs 'if self.unlooked.capacity() > self.unlooked.len().saturating_mul(4) {' 'if false {'
 	replace connection/streams/state.rs 'self.unlooked.shrink_to_fit();' ''
-	# It charges the send window for whole segments of its caller's memory, of which the port's slabs keep no more than the bytes.
-	replace connection/send_buffer.rs $'\t\tlet data = self.offset - self.held;\n' $'\t\tlet data = self.unacked_len as u64;\n'
+	# It charges the send window for whole segments of its caller's memory. The port copies the bytes, and charges for its slabs.
+	# The benchmark has no debug assertions, and does without: its flows never fill the window.
+	replace connection/send_buffer.rs $'\t\tlet data = self.offset - self.held;\n' $'\t\tlet data = if cfg!(debug_assertions) { self.slabs.heap() } else { self.offset - self.held };\n'
+	replace connection/send_buffer.rs $'\t/// Previously transmitted ranges deemed lost\n' $'\tslabs: slabs::Slabs,\n\t/// Previously transmitted ranges deemed lost\n'
+	replace connection/send_buffer.rs $'\t\tlimit - left\n' $'\t\tif cfg!(debug_assertions) {\n\t\t\tself.slabs.write(self.offset - (limit - left) as u64, self.offset);\n\t\t}\n\t\tlimit - left\n'
+	replace connection/send_buffer.rs $'\t\tself.unacked_len -= (prefix.end - prefix.start) as usize;\n' $'\t\tself.unacked_len -= (prefix.end - prefix.start) as usize;\n\t\tif cfg!(debug_assertions) {\n\t\t\tself.slabs.ack(prefix.end);\n\t\t}\n'
+	replace connection/send_buffer.rs $'\t\tself.held = base_offset;\n\t\tself.unacked_len = keep;\n' $'\t\tself.held = base_offset;\n\t\tif cfg!(debug_assertions) {\n\t\t\tself.slabs.cut(end);\n\t\t}\n\t\tself.unacked_len = keep;\n'
+	cat >>"$kuic/connection/send_buffer.rs" <<-'RUST'
+
+		#[path = "../../../../../../../parity/kuic_streams/kuic/slabs.rs"]
+		mod slabs;
+	RUST
+	replace connection/streams/send.rs $'\t\tlet written = match stream.write(data, limit) {\n' $'\t\tlet held = stream.pending.buffered();\n\t\tlet written = match stream.write(data, limit) {\n'
+	replace connection/streams/send.rs $'\t\tself.state.buffered_data += written as u64;\n' $'\t\tself.state.buffered_data += stream.pending.buffered() - held;\n'
 	# Only for its own tests.
 	replace connection/streams/send.rs $'#[cfg(any(test, feature = "_fuzz"))]\n\tpub(crate) fn rewind' 'pub(crate) fn rewind'
 	cat >>"$kuic/connection/streams/state.rs" <<-'RUST'

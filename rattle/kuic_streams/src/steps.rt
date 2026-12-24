@@ -139,8 +139,9 @@ pub fn wakes(it: &mut Endpoint, hash: &mut Hash) {
         hash.word(1000 + kind as u64);
         hash.word(id);
     }
-    for (id, unsent, unacked) in reports(it) {
+    for (id, offset, unsent, unacked) in reports(it) {
         hash.word(id);
+        hash.word(offset);
         hash.word(unsent);
         hash.word(unacked);
     }
@@ -168,13 +169,13 @@ fn woken(it: &mut Endpoint) -> BTreeSet<(u8, u64)> {
     all
 }
 
-fn reports(it: &mut Endpoint) -> BTreeSet<(u64, u64, u64)> {
+fn reports(it: &mut Endpoint) -> BTreeSet<(u64, u64, u64, u64)> {
     let mut all = BTreeSet::new();
     let mut left = 100_000u32;
     'reports: while left > 0 {
         left -= 1;
         let Some(report) = it.next_report() else { break };
-        all.insert((report.id, report.unsent, report.unacked));
+        all.insert((report.id, report.offset, report.unsent, report.unacked));
     }
     all
 }

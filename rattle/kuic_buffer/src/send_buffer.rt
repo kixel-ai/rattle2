@@ -10,7 +10,9 @@ ghost { from native.List use get_elem? };
 /// A stream has fewer bytes than this (RFC 9000, section 4.5).
 const MOST: u64 = 1 << 62;
 
-const SLAB: u32 = 4096;
+/// The largest slab, and the smallest.
+const SLAB: u64 = 4096;
+const SMALL: u64 = 64;
 
 /// The bytes from `acked` up to `offset`. All before `unsent` were sent once at least.
 #[derive(Drop)]
@@ -75,7 +77,7 @@ impl SendBuffer {
         ensures { (result.acked ≡ 0) × (result.unsent ≡ 0) × (result.offset ≡ 0) }
     {
         SendBuffer {
-            pieces: Pieces::new(SLAB, u32::MAX),
+            pieces: Pieces::new(SLAB as u32, u32::MAX),
             acked: 0,
             unsent: 0,
             offset: 0,
@@ -96,6 +98,11 @@ impl SendBuffer {
         }
         ensures same { specs.SameAcks self.old self.new × (self.new.unsent ≡ self.old.unsent) × (self.new.retransmits ≡ self.old.retransmits) }
     {
+        // A new slab is as large as all that the stream has, so a short stream takes little more than its bytes.
+        if self.offset < SLAB {
+            let end = self.offset.saturating_add(bytes.len() as u64);
+            self.pieces.set_size(end.max(SMALL).min(SLAB) as u32);
+        }
         let mut rest = bytes;
         let mut done = 0;
         'write: while !rest.is_empty() {
@@ -320,10 +327,14 @@ impl SendBuffer {
         self.offset - self.acked
     }
 
-    /// How many bytes it keeps, with about those that its lists of ranges take. A peer can make these long by what it acknowledges.
+    /// What it takes on the heap until the peer acknowledges more: its slabs, and about what its lists of ranges take. A peer
+    /// can make these long by what it acknowledges. Nothing once it has everything, though a slab stays for the next bytes.
     #[total]
     pub fn cost(&self) -> u64 {
-        self.buffered().saturating_add(self.acks.heap()).saturating_add(self.retransmits.heap())
+        if self.is_fully_acked() {
+            return 0;
+        }
+        self.pieces.allocated().saturating_add(self.acks.heap()).saturating_add(self.retransmits.heap())
     }
 
     /// Whether anything is to be sent again.

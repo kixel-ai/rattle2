@@ -59,6 +59,14 @@ impl Pieces {
         self.slab.allocated()
     }
 
+    /// How large each new slab is from now on.
+    #[total]
+    pub fn set_size(&mut self, size: u32)
+        ensures { self.new ≡ self.old }
+    {
+        self.slab.set_size(size);
+    }
+
     /// From where to where the one at this index goes.
     #[total]
     pub fn span(&self, index: usize) -> Option<(u64, u64)>

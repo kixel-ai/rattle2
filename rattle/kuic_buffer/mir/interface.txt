@@ -381,7 +381,8 @@ public_fn "kuic_buffer::send_buffer::impl-SendBuffer::buffered" {
     clause "ensures"
 }
 public_fn "kuic_buffer::send_buffer::impl-SendBuffer::cost" {
-    doc How many bytes it keeps, with about those that its lists of ranges take. A peer can make these long by what it acknowledges.
+    doc What it takes on the heap until the peer acknowledges more: its slabs, and about what its lists of ranges take. A peer
+    doc can make these long by what it acknowledges. Nothing once it has everything, though a slab stays for the next bytes.
     on "SendBuffer" "kuic_buffer::send_buffer::SendBuffer"
     total
     receiver "&self" "kuic_buffer::send_buffer::SendBuffer"

@@ -12,6 +12,7 @@ pub const ENTRY: u64 = 80;
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub struct Report {
     pub id: u64,
+    pub offset: u64,
     /// How many were not even sent.
     pub unsent: u64,
     /// How many were not acknowledged, with those after a gap.
@@ -78,7 +79,7 @@ impl Observations {
         let unsent = it.offset.saturating_sub(it.sent);
         let unacked = it.offset.saturating_sub(it.acked);
         let done = it.acked == it.sent;
-        self.reports.insert(id, Report { id, unsent, unacked });
+        self.reports.insert(id, Report { id, offset: it.offset, unsent, unacked });
         if done {
             self.remove(id);
         }

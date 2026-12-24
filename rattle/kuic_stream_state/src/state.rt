@@ -333,7 +333,7 @@ impl StreamsState {
     pub fn observe_acks(&mut self, id: StreamId, offset: u64) -> Report {
         let id = id.0.into_inner();
         let (unsent, unacked) = self.outbound.observe_acks(id, offset, self.lost);
-        Report { id, unsent, unacked }
+        Report { id, offset, unsent, unacked }
     }
 
     pub fn next_report(&mut self) -> Option<Report> {

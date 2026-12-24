@@ -181,6 +181,7 @@ public_type kuic_streams::edge::Report {
     derive "Copy"
     derive "Clone"
     field "id" "u64" public
+    field "offset" "u64" public
     field "unsent" "u64" public
     doc How many bytes were not even sent.
     field "unacked" "u64" public

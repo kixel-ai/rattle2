@@ -166,6 +166,7 @@ pub struct Progress {
 #[derive(Copy, Clone)]
 pub struct Report {
     pub id: u64,
+    pub offset: u64,
     /// How many bytes were not even sent.
     pub unsent: u64,
     /// How many were not acknowledged, with those after a gap.
@@ -721,12 +722,12 @@ impl Endpoint {
     /// What the peer didn't get yet before `offset`. [`Self::next_report`] tells how that changes, even after a reset.
     pub fn observe_acks(&mut self, id: VarInt, offset: u64) -> Report {
         let report = self.streams.observe_acks(id.id(), offset);
-        Report { id: report.id, unsent: report.unsent, unacked: report.unacked }
+        Report { id: report.id, offset: report.offset, unsent: report.unsent, unacked: report.unacked }
     }
 
     pub fn next_report(&mut self) -> Option<Report> {
         let report = self.streams.next_report()?;
-        Some(Report { id: report.id, unsent: report.unsent, unacked: report.unacked })
+        Some(Report { id: report.id, offset: report.offset, unsent: report.unsent, unacked: report.unacked })
     }
 
     /// The application is done with the ID of a stream that it sent on.

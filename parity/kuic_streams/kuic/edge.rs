@@ -188,6 +188,7 @@ pub struct Progress {
 #[derive(Copy, Clone)]
 pub struct Report {
     pub id: u64,
+    pub offset: u64,
     pub unsent: u64,
     pub unacked: u64,
 }
@@ -848,12 +849,13 @@ impl Endpoint {
         let reports = self.reports.clone();
         let id = VarInt(id.0);
         let mut stream = self.send_stream(id);
-        let offset = stream.offset().rewind(offset);
+        let before = stream.offset().rewind(offset);
         stream.observe_acks(
-            offset,
+            before,
             Box::new(move |unsent, unacked| {
                 let report = Report {
                     id: id.0,
+                    offset,
                     unsent,
                     unacked,
                 };

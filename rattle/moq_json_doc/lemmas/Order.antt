@@ -22,3 +22,9 @@ key_before [] (_ ∷ _) (_ ∷ _) _ _ = refl
 key_before (_ ∷ _) [] _ e _ = absurd (grind only e)
 key_before (_ ∷ _) (_ ∷ _) [] _ e = absurd (grind only e)
 key_before (x ∷ xs) (y ∷ ys) (z ∷ zs) one two = grind (key_before xs ys zs)
+
+pub key_after : (one other : List ℕ) → text_cmp one other ≡ Greater → text_cmp other one ≡ Less
+key_after [] [] e = absurd (grind only e)
+key_after [] (_ ∷ _) e = absurd (grind only e)
+key_after (_ ∷ _) [] _ = refl
+key_after (x ∷ xs) (y ∷ ys) e = grind (key_after xs ys)

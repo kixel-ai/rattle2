@@ -68,7 +68,7 @@ put_size key tag bytes inner merged after most small small' = elim (flag (eqb ta
       ]
   ]
 
-inside_size : (tag : ℕ) (inner : Members) → size (inside tag inner) ≤ size inner
+pub inside_size : (tag : ℕ) (inner : Members) → size (inside tag inner) ≤ size inner
 inside_size tag inner = elim (flag (eqb tag 8)) [
   | inl object ↦ rw object (grind only)
   | inr other ↦ rw other (grind only)

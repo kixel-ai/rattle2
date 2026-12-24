@@ -1,0 +1,85 @@
+-- There is one way to read a block, and what a whole document is.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_json_doc.specs.Document use IsKey, IsValue, Members, Valid, add, end, flat, height, one
+from Rattle.moq_json_doc.specs.Lemmas.Checking use container_value, cut_of
+from Rattle.moq_json_doc.specs.Lemmas.Contents use document_value, nothing
+from Rattle.moq_json_doc.specs.Lemmas.Headers use first_length, same_first
+from Rattle.moq_json_doc.specs.Reading use Is, IsDocument, IsFirst
+from Rattle.moq_json_doc.types use member-Member as Member
+from native.List use length
+from std.List use List, [], append-nil, ◌++◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+leaf_bytes : (bytes : List ℕ) (inner : Members) → inner ≡ end → bytes ++ flat inner ≡ bytes
+leaf_bytes bytes inner none = ap (λ inner. bytes ++ flat inner) none ∙ append-nil bytes
+
+-- Two values are the same if their bytes are.
+pub unique : (container : ℕ) (one other : Members) → Valid container one → Valid container other
+    → flat one ≡ flat other → one ≡ other
+unique _ end other _ _ same = sym (nothing other (sym same))
+unique _ (add key tag bytes inner rest) end _ _ same = nothing (add key tag bytes inner rest) same
+unique container (add k t b i r) (add k' t' b' i' r') (short, small, _, value, inside, after)
+    (short', small', _, value', inside', after') same =
+    let it : Member = record {
+      tag = t; all = record { now = one k t (b ++ flat i); }; key = record { now = k; };
+      payload = record { now = b ++ flat i; }; rest = record { now = flat r; };
+    } in
+    let found : IsFirst (flat (add k t b i r)) it = record {
+      is = refl; all_is = refl; short_key = short; small_tag = omega (value.known); short_payload = small;
+    } in
+    let parts = same_first (flat (add k t b i r)) it k' t' (b' ++ flat i') (flat r') found same short'
+      (omega (value'.known)) small' in
+    let split : (t < 7) ⊎ (7 ≤ t) = omega in
+    let contents : (b ≡ b') × (i ≡ i') = elim split [
+      | inl low ↦
+          let none = value.leaf low in
+          let none' = value'.leaf (rw parts.1 at low) in
+          (sym (leaf_bytes b i none) ∙ parts.2 ∙ leaf_bytes b' i' none', none ∙ sym none')
+      | inr high ↦
+          let bare = value.nested high in
+          let bare' = value'.nested (rw parts.1 at high) in
+          (bare ∙ sym bare', unique t i i' inside (rw (sym parts.1) at inside')
+            (sym (ap (λ bytes. bytes ++ flat i) bare) ∙ parts.2 ∙ ap (λ bytes. bytes ++ flat i') bare'))
+      ] in
+    ap₂ (λ key tag. add key tag b i r) parts.0 parts.1
+    ∙ ap₂ (λ bytes inner. add k' t' bytes inner r) contents.0 contents.1
+    ∙ ap (add k' t' b' i') (unique container r r' after after' parts.3)
+
+-- The one value of a document.
+pub record Root (m : Members) (it : Member) : Type 0 where
+  pub bytes : List ℕ
+  pub inner : Members
+  pub is : m ≡ add [] it.tag bytes inner end
+  pub payload : it.payload.now ≡ bytes ++ flat inner
+  pub value : IsValue it.tag bytes inner
+  pub inside : Valid it.tag inner
+  pub deep : 7 ≤ it.tag → height inner < 128
+
+pub root_of : (block : List ℕ) (m : Members) (it : Member)
+    → IsDocument block → IsFirst block it → Is 7 128 m block → Root m it
+root_of block m it document found is =
+    let some_left : length block ≢ 0 = λ zero. absurd (omega (zero, first_length block it found)) in
+    let cut = cut_of 7 128 m block it is some_left found in
+    let (bare, alone, _) = document_value block it document found in
+    let last : cut.rest ≡ end = nothing cut.rest (sym cut.left.0 ∙ alone) in
+    record {
+      bytes = cut.bytes;
+      inner = cut.inner;
+      is = cut.is ∙ ap₂ (λ key rest. add key it.tag cut.bytes cut.inner rest) bare last;
+      payload = cut.payload;
+      value = cut.value;
+      inside = cut.inside;
+      deep = cut.deep;
+    }
+
+-- A root that is an object with these members.
+pub object_document : (m : Members) → Valid 8 m → length (flat m) < 0x100000000 → height m ≤ 127
+    → Is 7 128 (add [] 8 [] m end) (one [] 8 (flat m))
+object_document m valid small low =
+    (sym (append-nil (one [] 8 (flat m))),
+      (omega, small, record { element = λ _. refl; text = λ is. absurd (omega is); ascends = λ is. absurd (omega is); },
+        container_value 8 m omega omega, valid, tt),
+      grind only low)

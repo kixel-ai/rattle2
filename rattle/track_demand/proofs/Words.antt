@@ -1,0 +1,13 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Words ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use inl, inr, ℕ, ◌^◌, ◌≤◌
+from RattleLanguage.Target use address_space
+from RattleStatements.ThisTarget use usize_bits_cases, usize_range
+
+-- A `usize` has 32 bits at least, and 64 at most.
+pub wide : 2 ^ 32 ≤ address_space this_target.target
+wide = elim usize_bits_cases [ inl e ↦ grind (usize_range, e) | inr e ↦ grind (usize_range, e) ]
+
+pub narrow : address_space this_target.target ≤ 2 ^ 64
+narrow = elim usize_bits_cases [ inl e ↦ grind (usize_range, e) | inr e ↦ grind (usize_range, e) ]

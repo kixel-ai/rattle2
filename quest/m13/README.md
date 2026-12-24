@@ -9,7 +9,7 @@ Non-goals: exporting a crate that is written in Rust, Dart/C# (deferred until re
 ## Plan
 
 - **Port, don't redesign.** rust2's generators and runtimes for these languages work and are tested. Only what feeds them changes: Rattle's `interface.txt` in place of `rust2-extract`, 11,703 lines on nightly `rustc`.
-- **The path stays** `.rt` → MIR → `mir2rs` → `rustc`, with the glue around the safe functions that `mir2rs` writes. Rattle's proof ends at the MIR. The glue, the runtimes and each language's compiler are only tested.
+- **The path stays** `.rt` → MIR → `mir2rs` → `rustc` until [`mir2llvm`](/README.md#what-it-lacks-for-a-binding) has what a binding needs, with the glue around the safe functions that `mir2rs` writes. Rattle's proof ends at the MIR. The glue, the runtimes and each language's compiler are only tested.
 - **What a proof gives a binding:** `#[total]` proves that a function ends. That it is short, waits on nothing and calls nothing of the host isn't in that, so [`snek-ffi`](/README.md#leaf-calls) checks it on the MIR.
 - **Hosts:** nothing here needs Rattle. It works from the MIR and [the recorded calls](/README.md#what-is-tested) of each crate. `just ci` passes on ARM64 Linux and [on a Mac](/README.md#on-a-mac), so run it on `azure-arm`, `mini`, `fedora` or `desktop`, and leave `azure-x64` to proofs.
 

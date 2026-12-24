@@ -101,6 +101,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`cancellation`](#cancellation), one subscriber as an `async fn` and as steps, leaves no piece of a slab behind and stops its stream, wherever its executor drops it | **Proven** by Rattle, about its MIR, [as below](#cancellation) |
 | [`mir2wasm`](#straight-to-webassembly), a spike of a compiler in Rattle, always ends, and gives only valid modules of WebAssembly | **Proven** by Rattle, about its MIR, [as below](#straight-to-webassembly) |
 | Those modules compute what the MIR says | **Tested**, [as below](#straight-to-webassembly) |
+| [`mir2llvm`](#straight-to-llvm) writes LLVM's IR without `rustc`, and its objects compute what the MIR says | **Tested**, [as below](#straight-to-llvm) |
 | The [compiled bytes](#a-proof-of-compiled-bytes) of four small functions, from `mir2rs`, `rustc` and LLVM for wasm32, do what their standard or rule says, and never trap: a varint reader, a QUIC packet's header ([with two stricter rules](#what-packet-refuses)), three decisions of `moq_auth`, and moq-lite's group and datagram headers | **Proven** by Lean, not Rattle, about those bytes, given [what a caller promises](#a-proof-of-compiled-bytes) |
 | [`h264_transform`](#kernels-on-vectors), H.264's 4x4 SATD, transform and quantization with `Simd`, gives what the matrices say, and so does the same without vectors | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
@@ -2694,7 +2695,7 @@ So a push or a pop costs the same however long the window is, and only a header 
 
 ## Straight to WebAssembly
 
-[`rattle/mir2wasm`](rattle/mir2wasm) is a spike: a compiler from MIR to WebAssembly, written in Rattle itself. It takes `mirtext`'s text and writes a module, without `mir2rs`, `rustc` or LLVM. **Nothing ships it**, and `mir2rs` stays the one backend.
+[`rattle/mir2wasm`](rattle/mir2wasm) is a spike: a compiler from MIR to WebAssembly, written in Rattle itself. It takes `mirtext`'s text and writes a module, without `mir2rs`, `rustc` or LLVM. **Nothing ships it.**
 
 | | How we know |
 |---|---|
@@ -2731,6 +2732,165 @@ These three recipes need Node on the `PATH`, which the dev shell doesn't have. `
 - **Trust.** The proof removes `rustc` and LLVM from what has to be trusted to give a *valid* module. A *right* one needs a theorem that ties each instruction to Rattle's semantics of MIR. Until then this swaps a compiler that everyone uses for one that only our tests cover.
 
 So we'd go on only for a small core where the trust in LLVM matters more than speed, and with that theorem first, for straight-line arithmetic.
+
+## Straight to LLVM
+
+[`mir2llvm`](mir2llvm) writes LLVM's IR, as text, from the same MIR as `mir2rs`, without `rustc`. **It will be the backend of every native binding of [`snek ffi`](#other-languages-without-rust2)**, with no Rust in between. `mir2rs` stays for callers in Rust, which can then move to Rattle crate by crate. **Nothing ships it yet**: [what it lacks](#what-it-lacks-for-a-binding) is below.
+
+**The reasons are build time and correctness, not the speed of the code.**
+
+- **An unoptimized build from nothing takes a 7th to a 15th of the time** of `mir2rs` and `rustc`: 1.2 s of the processor's time for `moq_wire`, in place of 18 to 20 s. After an edit it is 1.7 to 7 times faster.
+- **An optimized build takes a third of the time on small crates, and a bit more than half on large ones**: 8 to 10 s for `moq_wire`, in place of 16 to 17 s. LLVM is nearly all of that.
+- **Rust is a poor step on the way from Rattle to C.** Its rules for `unsafe` code, such as those for aliasing, come on top of what the MIR says, and `mir2rs` has to keep them all. Without it there is no `rustc` to trust, and whoever builds a binding needs no Rust toolchain.
+- **The code is as fast as that of `mir2rs`, and slower than that of Rattle's own compiler**, which [is faster by 8% to 39% of the cycles](#what-it-builds) on five of six crates. What Rattle proved gains about 1%.
+
+`just ci` tests it when it, [`rattle-ir`](rattle-ir), `mir2rs` or the MIR of one of these crates changes. That takes 40 to 60 seconds of the processor's time, of which `moq_wire` at `-O3` is 11 and `moq_track` 9 on x86-64. On ARM64 Linux and on a Mac it runs the same, and skips nothing. Each crate runs once at `-O0`, with AddressSanitizer and a test of each fact, and all but `moq_track` once at `-O3`, where LLVM is told the facts. `just llvm` also runs each kind of fact alone and compiles all crates for each target, in 7 minutes of the processor's time. `just llvm-bench run` and `just llvm-bench compile` measure it.
+
+| | How we know |
+|---|---|
+| The objects of `spike`, `boundary`, `varint`, `h264_transform`, `wire_simd`, `moq_wire` and `moq_track` compute what the MIR says | **Tested.** Every export gives what Rattle's interpreter recorded, at `-O0` and `-O3`, with no facts, with each kind alone and with all, on x86-64 Linux, ARM64 Linux and ARM64 macOS. |
+| They stay inside their memory and leak none, and each fact holds | **Tested** on the same calls, with AddressSanitizer, which also looks for leaks, and in a build that checks each fact where it is used. The [runtime](mir2llvm/src/runtime.c), 222 lines of C for allocation, `abort`, the futex and output, also runs with UndefinedBehaviorSanitizer |
+| They work on x86-64 macOS, iOS, Android and Windows | **Not tested.** They are only compiled, and `clang` has the same data layout for each |
+| It refuses what it has no rule for | **Tested**, by [name](mir2llvm/tests/translate.rs). That includes what `boundary` takes from Rust: its stand-ins, and four exports that call a closure |
+| `mirtext`, `rattle-ir`, `opt`, `llc` and `clang` | Trusted |
+
+We planted nine mistakes, and `just ci` checks that a test sees each, for the right reason and in less than two minutes: `<=` for `<`, a wrong offset, the next element, a swapped lane, `nsw` on an operator that wraps, `exact` on a division, a `!range` without the last tag, a block that is never freed, and `noalias` on two equal pointers. **No translated crate sees the last one**. Only [a function that we wrote for it](mir2llvm/tests/small.mir) does, as no recorded call passes one address twice. Only `boundary` sees the `nsw`.
+
+### How fast it builds
+
+Billions of instructions, and the processor's time over 3 runs, from MIR to an object, without a link. An edit changes nothing for `mir2llvm` or a release build, which start over each time.
+
+`mir2llvm`, with `opt` and `llc`:
+
+| | `-O3` | `-O0` |
+|---|---:|---:|
+| `spike` | 0.19, 34–36 ms | 0.10, 16–18 ms |
+| `varint` | 0.42, 49–50 ms | 0.13, 16–18 ms |
+| `wire_simd` | 0.51, 62–63 ms | 0.19, 23–25 ms |
+| `h264_transform` | 0.95, 79–81 ms | 0.21, 22–23 ms |
+| `moq_wire` | 63.75, 8,283–9,783 ms | 11.89, 1,164–1,232 ms |
+| `moq_track` | 12.91, 1,473–1,654 ms | 3.00, 307–319 ms |
+
+`mir2rs` and `rustc`, whose share of the time is 94% to 98% in a release build:
+
+| | Release | Debug, from nothing | Debug, after an edit |
+|---|---:|---:|---:|
+| `spike` | 0.64, 103–126 ms | 0.75, 114–118 ms | 0.31, 46–47 ms |
+| `varint` | 1.10, 143–145 ms | 1.39, 180–205 ms | 0.90, 112–127 ms |
+| `wire_simd` | 1.25, 178–180 ms | 1.76, 235–236 ms | 0.46, 62–64 ms |
+| `h264_transform` | 2.52, 254–257 ms | 3.00, 334–352 ms | 0.54, 70–73 ms |
+| `moq_wire` | 83.73, 16,237–17,052 ms | 84.21, 17,742–20,432 ms | 14.81, 6,981–7,968 ms |
+| `moq_track` | 17.77, 2,564–2,866 ms | 22.09, 3,456–4,000 ms | 3.80, 524–536 ms |
+
+Rattle's own compiler, from the source of the benchmark and all crates below it, without proofs:
+
+| | `-O3` |
+|---|---:|
+| `spike` | 1.51, 182–185 ms |
+| `varint` | 1.75, 209–211 ms |
+| `wire_simd` | 1.42, 172–173 ms |
+| `h264_transform` | 1.43, 167–170 ms |
+| `moq_wire` | 28.20, 2,879–2,920 ms |
+| `moq_track` | 6.01, 723–740 ms |
+
+- **Optimized, it takes a third of `rustc`'s time on small crates, and a bit more than half on large ones.** There LLVM is what costs: `opt` and `llc` are 96% of `mir2llvm`'s time on `moq_wire`.
+- **Not optimized, it is 7 to 15 times faster from nothing.** After an edit `rustc` builds only what changed, and that is 6 times on `moq_wire` and 1.7 times on `moq_track`. Some of it is debug information, which we don't write: that is 40% of the instructions of `rustc`'s debug build of `moq_wire`.
+- The instructions leave out the kernel, where `rustc` spends a third of its time or more on `moq_wire`, on 3 million page faults. So the times differ more than the instructions.
+- **Rattle's own compiler takes a third to a half of `mir2llvm`'s time on the large crates**, from source and with better code.
+
+### What it builds
+
+One [program](mir2llvm/bench) for each crate, the same for all compilers. Each cell has the instructions of a round, and the least and most time of 5 runs, 3 on ARM64 Linux. The hosts were busy, so trust the instructions first: a difference of 2% in time says nothing, and macOS was the noisiest. x86-64 is a Core Ultra 7 270K Plus. Code is in bytes, of all exports and what they call.
+
+`mir2llvm`, with all facts, called through C:
+
+| | Code, x86-64 | x86-64 | x86-64-v3 | Code, ARM64 | Linux on ARM64 | macOS on ARM64 |
+|---|---:|---:|---:|---:|---:|---:|
+| `spike` | 491 | 199,761, 11.9–12.4 µs | 199,761, 11.8–13.2 µs | 952 | 181,699, 9,216–9,406 ns | 181,386, 10.0–13.7 µs |
+| `varint` | 1,998 | 108,752, 4,205–4,381 ns | 108,746, 4,242–4,388 ns | 2,016 | 89,639, 6,150–6,300 ns | 90,058, 5,018–5,411 ns |
+| `wire_simd` | 1,486 | 14,063, 343–352 ns | 12,888, 347–357 ns | 1,168 | 10,385, 614–623 ns | 10,387, 418–508 ns |
+| `h264_transform` | 3,308 | 6,968, 244–245 ns | 5,624, 361–362 ns | 2,360 | 4,920, 349–358 ns | 5,000, 148–153 ns |
+| `moq_wire` | 602,519 | 1,240.2 M, 98.8–99.3 ms | 1,204.7 M, 94.4–94.7 ms | 505,972 | 1,036.1 M, 110.8–110.9 ms | 1,353.6 M, 85.7–96.9 ms |
+| `moq_track` | 114,312 | 82.9 M, 6.0–6.0 ms | 81.7 M, 6.0–6.0 ms | 95,932 | 76.7 M, 6.9–6.9 ms | 85.5 M, 4.9–5.0 ms |
+
+`mir2rs` through `rustc`, called through the same C functions:
+
+| | Code, x86-64 | x86-64 | x86-64-v3 | Code, ARM64 | Linux on ARM64 | macOS on ARM64 |
+|---|---:|---:|---:|---:|---:|---:|
+| `spike` | 599 | 197,934, 12.3–13.0 µs | 197,934, 12.2–13.0 µs | 964 | 179,669, 9,896–10,159 ns | 179,518, 7,025–8,900 ns |
+| `varint` | 2,323 | 109,103, 4,230–4,319 ns | 109,097, 4,280–4,502 ns | 2,280 | 91,802, 6,554–6,713 ns | 94,183, 5,256–5,656 ns |
+| `wire_simd` | 2,363 | 13,198, 340–354 ns | 12,448, 333–360 ns | 1,768 | 10,817, 621–629 ns | 10,837, 420–448 ns |
+| `h264_transform` | 4,487 | 7,352, 282–283 ns | 6,232, 388–389 ns | 3,848 | 5,576, 550–550 ns | 5,640, 263–272 ns |
+| `moq_wire` | 621,305 | 1,202.5 M, 95.8–96.1 ms | 1,197.5 M, 96.0–96.5 ms | 527,584 | 1,052.4 M, 111.7–111.9 ms | 1,357.3 M, 84.8–86.7 ms |
+| `moq_track` | 120,745 | 83.2 M, 6.0–6.1 ms | 82.9 M, 6.0–6.0 ms | 103,248 | 78.8 M, 7.0–7.0 ms | 86.5 M, 4.9–5.1 ms |
+
+`mir2rs` through `rustc`, called from Rust, which can inline it:
+
+| | x86-64 | x86-64-v3 | Linux on ARM64 | macOS on ARM64 |
+|---|---:|---:|---:|---:|
+| `spike` | 193,468, 11.6–14.1 µs | 193,265, 12.0–12.9 µs | 175,206, 10.2–11.1 µs | 174,544, 6,205–9,475 ns |
+| `varint` | 91,833, 3,256–3,377 ns | 91,827, 3,274–3,440 ns | 69,222, 4,532–4,602 ns | 72,672, 4,103–4,442 ns |
+| `wire_simd` | 13,155, 333–371 ns | 12,406, 330–351 ns | 10,772, 530–541 ns | 10,790, 373–428 ns |
+| `h264_transform` | 5,912, 250–260 ns | 4,808, 319–320 ns | 3,959, 401–406 ns | 3,991, 133–137 ns |
+| `moq_wire` | 1,202.2 M, 96.0–96.8 ms | 1,197.1 M, 96.0–96.3 ms | 1,051.2 M, 111.8–112.0 ms | 1,358.6 M, 83.7–91.8 ms |
+| `moq_track` | 82.4 M, 6.0–6.1 ms | 82.1 M, 6.0–6.0 ms | 78.3 M, 6.9–6.9 ms | 86.0 M, 4.9–5.1 ms |
+
+Rattle's own compiler at `-O3`, which exists only for x86-64 and always uses AVX2:
+
+| | x86-64-v3 |
+|---|---:|
+| `spike` | 224,452, 7,338–8,174 ns |
+| `varint` | 83,172, 3,452–3,543 ns |
+| `wire_simd` | 20,598, 501–526 ns |
+| `h264_transform` | 6,134, 237–239 ns |
+| `moq_wire` | 857.2 M, 86.8–87.8 ms |
+| `moq_track` | 67.7 M, 5.4–5.5 ms |
+
+- **On the two large crates it is a tie with `mir2rs`**, within about 3% on each host. Both are LLVM on the same MIR.
+- `h264_transform` takes 7% to 43% fewer cycles than `mir2rs` through C. LLVM's vector types took 290 lines in place of the 1,306 of [`simd.rs`](mir2rs/src/simd.rs). From Rust, `mir2rs` wins that back in two of four columns, by inlining.
+- **A call through C costs small functions more than any fact gains**: with `mir2rs` on both sides, `varint` takes 28% to 45% longer through C than from Rust, by the least times above.
+- **Rattle's own compiler makes faster code than `mir2llvm` for the same processors on five of six**, by 8% to 39% of the cycles, and slower on `wire_simd`. On `moq_wire` it runs 29% fewer instructions. Its allocator is a part of that: `mimalloc` in place of glibc's took 7% off the instructions of `mir2rs`.
+
+What each kind of fact changes, in instructions and cycles, against no facts. On x86-64:
+
+| | `moq_wire` | `moq_track` | `h264_transform` | `wire_simd` |
+|---|---:|---:|---:|---:|
+| `nuw`, `nsw` | -0.2%, +0.0% | -0.1%, -0.3% | +0.0%, +0.0% | +3.7%, +16.1% |
+| the same on casts, and `nneg` | +0.0%, +0.1% | +0.0%, -0.0% | -0.2%, +0.2% | +0.0%, +0.4% |
+| `!range`, `!nonnull`, `llvm.assume` | -0.3%, -0.1% | -1.2%, -0.8% | +0.0%, +0.1% | -8.8%, +9.2% |
+| All three | -0.4%, -1.0% | -1.4%, -1.3% | -0.2%, +0.3% | -4.8%, +10.0% |
+| All, and an untrue `noalias` | – | -1.5%, -1.9% | – | -4.8%, +10.0% |
+
+On ARM64 Linux:
+
+| | `moq_wire` | `moq_track` | `h264_transform` | `wire_simd` |
+|---|---:|---:|---:|---:|
+| `nuw`, `nsw` | -0.1%, -0.4% | -0.1%, +0.4% | +0.0%, +0.1% | -2.6%, -6.7% |
+| the same on casts, and `nneg` | +0.0%, +0.1% | +0.0%, +0.1% | +0.0%, +0.1% | +0.0%, +0.5% |
+| `!range`, `!nonnull`, `llvm.assume` | -0.6%, -0.3% | -0.2%, -0.1% | +0.0%, +0.1% | -6.8%, -4.0% |
+| All three | -0.7%, -0.6% | -0.3%, -0.2% | +0.0%, +0.0% | -9.3%, -1.4% |
+| All, and an untrue `noalias` | – | -0.2%, +0.4% | – | -9.3%, -1.5% |
+
+- **All facts together gain about 1%** on the large crates, and 1% to 4% of the size. `mir2rs` already tells `rustc` what can't overflow.
+- On `wire_simd` they help ARM64 and hurt x86-64: fewer instructions, but 10% more cycles.
+- The `noalias` is untrue, and only shows what there would be to gain. It covers public functions, as only [`interface.txt`](rattle/moq_track/mir/interface.txt) names a `&mut`: 47 of 2,098 functions of `moq_track`, 4 of 82 of `wire_simd`, and none of the other two. [Every pointer of `mir2rs`](#what-each-lever-is-worth) with it, as untrue, gained at most 4%, on tracks.
+
+### What LLVM is told
+
+Each kind is a switch, and all are off by default. The reasons are beside the rules.
+
+- `strict` addition, subtraction and multiplication get `nuw` or `nsw`. A `strict` division only has a divisor that fits, and a `strict` shift only an amount that does, so they get neither these nor `exact`.
+- What is loaded gets the `!range` of its tag or `bool`, and `!nonnull`. Divisors that aren't 0 get an `llvm.assume`.
+- **`noalias` is left out, as it doesn't follow.** LLVM's rule holds until the function returns. Rattle's borrow can end earlier: a function may give its `&mut` up, and then the same call may use that memory through another pointer. Rattle's [threat model](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL_DETAILS.md) says that its MIR has no aliasing rules. `mirtext` would have to print which borrows last for the whole call, and Rattle would have to prove it. Only what the allocator gives has it, as `malloc`'s result does in C.
+- Address arithmetic isn't `inbounds` either. In MIR a pointer may hold any address, and only an access has to be in its block.
+
+### What it lacks for a binding
+
+- **Functions that C calls, as `snek ffi` declares them, and calls of C's own from Rattle.** Now an export takes numbers and pointers by value and all else by address, and foreign code is refused.
+- **A rule for callbacks**, and for what a module of Rust stands in for. It refuses both.
+- **Debug information.** It writes none, so a debugger and a crash report have only the names of functions.
+- **Runs on Windows, iOS, Android and x86-64 macOS.** It is only compiled for them.
+- **Less C.** Its runtime is 222 lines that only tests cover. The goal is Rattle there too.
 
 ## A proof of compiled bytes
 
@@ -3293,6 +3453,8 @@ just rs spike                   # write the Rust that a crate's build makes to .
 just mir2wasm                   # prove the compiler to WebAssembly, and rewrite and test its modules
 just mir2wasm-bugs              # check that its tests see planted bugs, which Rattle proves all the same
 just mir2wasm-bench             # compare it with mir2rs, rustc and LLVM
+just llvm                       # compare the objects of mir2llvm with Rattle's interpreter
+just llvm-bench run             # compare its code with mir2rs's and Rattle's, or with `compile`, its builds
 just first-programs             # translate Rattle's first programs, and compare what they print
 just mir2rs-corpus              # run Rattle's own tests and random programs through mir2rs, and compare them with its interpreter
 just mir2rs-third-party         # do the same with programs that others wrote, from GitHub

@@ -1,0 +1,31 @@
+[package]
+name = "mir2llvm"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+autotests = false
+
+[features]
+# The mistakes that the tests plant, and `noalias`, which no proof covers. Only the tests and measurements turn it on.
+planted = []
+
+[dependencies]
+rattle-ir = { workspace = true }
+
+[dev-dependencies]
+mir2llvm = { path = ".", features = ["planted"] }
+mir2rs = { workspace = true }
+tempfile = { workspace = true }
+toml = { workspace = true }
+
+[[test]]
+name = "translate"
+path = "tests/translate.rs"
+
+# It needs LLVM, which `just llvm` has.
+[[example]]
+name = "check"
+path = "tests/check.rs"
+
+[lints]
+workspace = true

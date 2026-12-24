@@ -119,50 +119,50 @@ rattle-track = ["host", "asan", "wasm32", "armv7"]
 
 # What `snek rs bench` compares it with.
 [[rs.benches]]
-package = "parity/wire"
+package = "parity/net"
 
 [[rs.benches]]
-package = "parity/wire"
+package = "parity/net"
 name = "track"
 pairs = [["live[*/port]", "live[*/moq]"], ["given[*/port]", "given[*/moq]"]]
 
 # What it is a port of, and what compares the two.
 [oracle]
-harness = "parity/wire"
-checkout = "moq.wire"
+harness = "parity/net"
+checkout = "moq.net"
 answers = "moq.txt"
 count = 500000
 profile = "cache"
 
 # What the engine and its parts do as `moq-net` does.
-[oracle.files."moq.wire"]
-"rs/moq-net/src/model/cache.rs" = "84536131151c672a7a8c944eee4a5466abc4e509"
-"rs/moq-net/src/model/datagram.rs" = "42257f9dbd4546fa8a7ecfafa7545459a7bf76f4"
+[oracle.files."moq.net"]
+"rs/moq-net/src/model/cache.rs" = "60b9830ee1a4ca522dd69307b91b7f9ae61ffa49"
+"rs/moq-net/src/model/datagram.rs" = "39199710f77c148147b518108783ac5a32d8400c"
 "rs/moq-net/src/model/expiry.rs" = "f3a6c70989ba47fad1e544c4f4c9302cfa6a48ec"
-"rs/moq-net/src/model/group.rs" = "16e76e5eac80c79087311c938ddbbb45b71b5e76"
+"rs/moq-net/src/model/group.rs" = "081d3eadc0b395a004a37ff7303283129e75c500"
 "rs/moq-net/src/model/group/log.rs" = "b2b112ddf50694dffe1d50163074bf8f64008d90"
 "rs/moq-net/src/model/pace.rs" = "bd8d69284d467b1eee5d9bdfa0d971bc91330c2e"
 "rs/moq-net/src/model/skipped.rs" = "22c54fa426df9120dcc50763208bf8f89f2b20fc"
 "rs/moq-net/src/model/subscription.rs" = "000d3903d31b7812561bae8fe8f06ef0a66c1d5d"
 "rs/moq-net/src/model/subscription/cover.rs" = "afabe31c3d490b894b8667f335bac7ff04094654"
-"rs/moq-net/src/model/subscription/window.rs" = "61c626db891ed55ea295232dc27837193359dd1c"
-"rs/moq-net/src/model/track.rs" = "64ae38c8380ba5ac69766befc3d65bb239de72dd"
-"rs/moq-net/src/model/track/admits.rs" = "cd40351a4c8bf22368ecfbfbec0f04052fecfcd4"
-"rs/moq-net/src/model/track/consumer.rs" = "f00d76873fb06bc06e9ba277d0efa3a4c904896f"
-"rs/moq-net/src/model/track/cursor.rs" = "603f77eef875346b0ac17228279dbc632f40de7b"
-"rs/moq-net/src/model/track/demand.rs" = "cddb8182aad2c98633e4300418a24bed14b1b025"
+"rs/moq-net/src/model/subscription/window.rs" = "f72a595e5f5de32a3bbcdaad55bd2d7d682ce571"
+"rs/moq-net/src/model/track.rs" = "8e12d3c5ec6d0cc6d2f0b49771b11ca3aa074733"
+"rs/moq-net/src/model/track/admits.rs" = "9e3cba1d6844edcb86871dbc645179579d64c90d"
+"rs/moq-net/src/model/track/consumer.rs" = "cf6fb4a530c6530c141fcb73951f96f4a08f788a"
+"rs/moq-net/src/model/track/cursor.rs" = "efd760e104939f1a81dbacfb0a07d565bc070abd"
+"rs/moq-net/src/model/track/demand.rs" = "31e24cccf228821633a4a8b9b49505998f8f6e7c"
 "rs/moq-net/src/model/track/demand/ranges.rs" = "5d4a0101021318d39617bd4911cdfba4a9968b1f"
-"rs/moq-net/src/model/track/drops.rs" = "3c94b74d5fec3ad6e6e5013b0321ddcb05fe6a54"
-"rs/moq-net/src/model/track/eviction.rs" = "9eefc91803de4ed14e6eedf0170b81645314cbaf"
-"rs/moq-net/src/model/track/expiry.rs" = "3ef22da17da548ad5cb56b84009562f304299458"
-"rs/moq-net/src/model/track/fill.rs" = "af4cc150bab312269746e5e29775b63905a6566b"
+"rs/moq-net/src/model/track/drops.rs" = "9e103b54a7a8e7dcbc05563e22f86c4deb769efb"
+"rs/moq-net/src/model/track/eviction.rs" = "5065e067dc37db6e754e333cc1ded76317e6bf9a"
+"rs/moq-net/src/model/track/expiry.rs" = "cf956691eb72fdb1f15f1f85d9da5996aa022a58"
+"rs/moq-net/src/model/track/fill.rs" = "c194a90c5b22b383a0f1ef2bcebc5b124e3c4dec"
 "rs/moq-net/src/model/track/held.rs" = "a17f8e0b073d74e0b85c5815594743bd5c591ed1"
 "rs/moq-net/src/model/track/hole.rs" = "a6059bfbf083a3830978f8fa8c9a482afea8679e"
 "rs/moq-net/src/model/track/kept.rs" = "a80b0ac3527a059153d73dc559a739261e8e5b78"
-"rs/moq-net/src/model/track/miss.rs" = "12c7a246c826902eb54a456a34ee61eede367bdb"
-"rs/moq-net/src/model/track/ordered.rs" = "faad5ad995878fc709db37b6f700bf79f7fd95e3"
-"rs/moq-net/src/model/track/producer.rs" = "ae0238b8e3071389005e9df70e4c0994014b4406"
-"rs/moq-net/src/model/track/slot.rs" = "20b93924c0911185728c2a3d5f79973d9760e9c2"
-"rs/moq-net/src/model/track/spans.rs" = "ba71b12491df0605a1c3070c31b187afa1949cc5"
-"rs/moq-net/src/model/track/state.rs" = "39b64b39f897757bd59676ae6eb70c9d7ed59449"
-"rs/moq-net/src/model/track/subscriber.rs" = "b67364477068bcdb30927ad60fe9e81bcd5ade8f"
+"rs/moq-net/src/model/track/miss.rs" = "1154cce1938cc3a718e425c45b40aa02f9daf7cd"
+"rs/moq-net/src/model/track/ordered.rs" = "8b3ed4d8632ff7e543f519db1e58025fad9fd7ce"
+"rs/moq-net/src/model/track/producer.rs" = "96471e35b8aeea6a44ffc7a592eccc982c48daeb"
+"rs/moq-net/src/model/track/slot.rs" = "3659f67ed4fc542bd0a6a17eab4bbe3ec51e58cd"
+"rs/moq-net/src/model/track/spans.rs" = "c9ddd2368cfdef50399cef5dc94f5ac058902bdc"
+"rs/moq-net/src/model/track/state.rs" = "cc05825ab9e3cc5ad089c3d8eb10abe34da894b0"
+"rs/moq-net/src/model/track/subscriber.rs" = "4417ede8f2c92968666f557ccd4274b13b6c8757"

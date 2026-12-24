@@ -5,9 +5,10 @@ use std::sync::Arc;
 use std::task::Poll;
 
 use super::super::{Timestamp, broadcast, cache, frame::Frame, group};
-use super::{Info, Producer, Requests};
+use super::super::subscription::{Range, Start, Subscription};
+use super::{Info, Producer, Requests, Subscriber};
 
-const TRACKS: usize = 2;
+const TRACKS: usize = 3;
 const READERS: usize = 2;
 
 struct Written {
@@ -17,6 +18,8 @@ struct Written {
     group: Option<group::Producer>,
     next: u64,
     readers: [Option<group::Consumer>; READERS],
+    /// Who follows the track, and takes nothing.
+    follower: Option<Subscriber>,
 }
 
 fn size(track: &Producer, key: u64) -> u64 {
@@ -104,17 +107,19 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
         edges: cache::Edges::new(Some(3000 + at(0) * 16)),
         ..Default::default()
     });
-    let fills = at(1) % 8 > 0;
+    // Only a track whose source can be asked for the middle keeps a head.
+    let fills = |index: usize| at(1) >> index & 1 == 0;
     let mut tracks: Vec<_> = (0..TRACKS)
         .map(|index| {
             let info = Info::timed().with_priority(i8::try_from(index).unwrap());
             let track = Producer::new(session.clone(), format!("{index}"), info);
             Written {
-                requests: fills.then(|| track.requests().partial_groups()),
+                requests: fills(index).then(|| track.requests().partial_groups()),
                 track,
                 group: None,
                 next: 0,
                 readers: Default::default(),
+                follower: None,
             }
         })
         .collect();
@@ -138,6 +143,23 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                 }
                 None => 1,
             },
+            12 if more >= 128 => {
+                it.follower = match it.follower {
+                    Some(_) => None,
+                    None => Some(
+                        it.track
+                            .subscribe(Subscription::default().with_ranges([Range {
+                                start: Start::Live {
+                                    min: None,
+                                    max: None,
+                                },
+                                priority: (more % 3) as i8 - 1,
+                                ..Default::default()
+                            }])),
+                    ),
+                };
+                6
+            }
             12 => {
                 it.readers[which] = None;
                 2

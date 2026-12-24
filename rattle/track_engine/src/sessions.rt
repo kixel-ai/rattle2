@@ -2,14 +2,11 @@
 
 use crate::engine::Engine;
 use crate::parts::{Pinned, turn};
-use rangemap::one_sided::at_or_after;
+use crate::turns::Payer;
 use std::collections::VecDeque;
 use track_parts::group::Shed;
 use track_ledger::ledger::PINS;
 use track_ledger::table::Id;
-
-/// All of a turn's low half.
-const LAST_SEQ: u128 = (1 << 64) - 1;
 
 impl Engine {
     /// The track's live edge is another group, so it pays after all others of its rank.
@@ -33,7 +30,9 @@ impl Engine {
         }
         let Some(id) = it.session else { return };
         let Some(session) = self.sessions.get_mut(id) else { return };
-        session.order.insert(turn(it.rank, it.seq), track);
+        // `reclaim` looks again whether nobody reads it, since a reader may come later.
+        let unread = !it.fills && it.demand.is_empty();
+        session.turns.queue(turn(it.rank, it.seq), track, unread);
         it.queued = true;
     }
 
@@ -46,7 +45,7 @@ impl Engine {
         }
         let Some(id) = it.session else { return };
         let Some(session) = self.sessions.get_mut(id) else { return };
-        session.listed.insert(turn(it.rank, it.seq), track);
+        session.turns.list(turn(it.rank, it.seq), track, it.fills);
         it.listed = true;
     }
 
@@ -57,11 +56,11 @@ impl Engine {
         let Some(session) = self.sessions.get_mut(id) else { return };
         let turn = turn(it.rank, it.seq);
         if it.queued {
-            session.order.remove(&turn);
+            session.turns.unqueue(turn);
             it.queued = false;
         }
         if it.listed {
-            session.listed.remove(&turn);
+            session.turns.unlist(turn);
             it.listed = false;
         }
     }
@@ -75,84 +74,93 @@ impl Engine {
         }
     }
 
-    /// Brings a session back within its budget. Floors go first, which costs no reader anything now, then what readers
-    /// took, and then whole live edges. The track that wrote keeps its newest frame.
+    /// Nobody asks for the track any more, so its live edge pays as one that nobody reads.
+    #[total]
+    pub(crate) fn requeue(&mut self, track: Id) {
+        let Some(it) = self.tracks.get(track) else { return };
+        if !it.queued || it.fills {
+            return;
+        }
+        let Some(id) = it.session else { return };
+        let Some(session) = self.sessions.get_mut(id) else { return };
+        let turn = turn(it.rank, it.seq);
+        session.turns.unqueue(turn);
+        session.turns.queue(turn, track, true);
+    }
+
+    /// Whether a track's live edge would be missed: it can come again, or a reader follows the track, or is in that group or
+    /// may be the first to come to it.
+    #[total]
+    fn is_read(&mut self, track: Id) -> bool {
+        let Some(it) = self.tracks.get(track) else { return false };
+        if it.fills || !it.demand.is_empty() {
+            return true;
+        }
+        match it.latest {
+            Some(latest) => self.is_owed(latest),
+            None => false,
+        }
+    }
+
+    /// Brings a session back within its budget. `Turns::next` says who pays. The track that wrote keeps its newest frame, and
+    /// pays in its turn, or after all others.
     #[total]
     pub(crate) fn reclaim(&mut self, writer: Id) {
         let Some(it) = self.tracks.get(writer) else { return };
         let Some(session) = it.session else { return };
-        self.release_floors(session);
-        self.shed_taken(session);
-        let mut has_paid = false;
         let mut left = match self.sessions.get(session) {
-            Some(it) => it.order.len(),
+            Some(it) => it.turns.offers(),
             None => 0,
         };
-        let mut before: Option<u128> = None;
-        'edges: while left > 0 && self.over(session) > 0 {
+        let mut paid: Option<Payer> = None;
+        'payers: while left > 0 && self.over(session) > 0 {
             left -= 1;
             let Some(it) = self.sessions.get_mut(session) else { break };
-            let next = match &before {
-                None => it.order.first_key_value(),
-                Some(before) => at_or_after(&it.order, &before.saturating_add(1)),
-            };
-            let Some((key, track)) = next else { break };
-            let (key, track) = (*key, *track);
-            before = Some(key);
-            if track == writer {
-                has_paid = true;
-                self.shed_own(writer, session);
-                continue;
-            }
-            it.order.remove(&key);
-            if let Some(it) = self.tracks.get_mut(track) {
-                it.queued = false;
-                if let Some(latest) = it.latest {
-                    self.shed_whole(latest);
+            let Some(payer) = it.turns.next() else { break };
+            match payer {
+                Payer::Floor { opened: _, track } => self.release_floor(track),
+                Payer::Taken { turn: _, track } => self.shed_taken(track),
+                Payer::Unread { turn, track } if self.is_read(track) => {
+                    if let Some(it) = self.sessions.get_mut(session) {
+                        it.turns.queue(turn, track, false);
+                    }
+                }
+                Payer::Unread { turn: _, track } | Payer::Edge { turn: _, track } => {
+                    if track == writer {
+                        paid = Some(payer);
+                        self.shed_own(writer, session);
+                        continue;
+                    }
+                    let Some(it) = self.tracks.get_mut(track) else { continue };
+                    it.queued = false;
+                    if let Some(latest) = it.latest {
+                        self.shed_whole(latest);
+                    }
                 }
             }
         }
-        if !has_paid {
-            self.shed_own(writer, session);
+        // It has something left, so it stays where it was.
+        let Some(it) = self.sessions.get_mut(session) else { return };
+        match paid {
+            Some(Payer::Unread { turn, track }) => it.turns.queue(turn, track, true),
+            Some(Payer::Edge { turn, track }) => it.turns.queue(turn, track, false),
+            _ => self.shed_own(writer, session),
         }
     }
 
+    /// Drops what the fastest reader of a live edge took.
     #[total]
-    fn release_floors(&mut self, session: Id) {
-        let mut left = match self.sessions.get(session) {
-            Some(it) => it.floored.len(),
-            None => 0,
-        };
-        'floors: while left > 0 && self.over(session) > 0 {
-            left -= 1;
-            let Some(it) = self.sessions.get_mut(session) else { break };
-            let Some((_, track)) = it.floored.pop_first() else { break };
-            self.release_floor(track);
-        }
-    }
-
-    /// Drops what the fastest reader of each live edge took.
-    #[total]
-    fn shed_taken(&mut self, session: Id) {
-        let mut left = match self.sessions.get(session) {
-            Some(it) => it.listed.len(),
-            None => 0,
-        };
-        'listed: while left > 0 && self.over(session) > 0 {
-            left -= 1;
-            let Some(it) = self.sessions.get_mut(session) else { break };
-            let Some((_, track)) = it.listed.pop_first() else { break };
-            let Some(it) = self.tracks.get_mut(track) else { continue };
-            it.listed = false;
-            let Some(latest) = it.latest else { continue };
-            let Some(cached) = self.groups.get_mut(latest) else { continue };
-            // The session pays for the head too, so that goes once a reader took it, and no new one is kept.
-            let is_past_head = cached.group.is_past_head();
-            let end = cached.group.taken();
-            let shed = cached.group.shed(&mut self.store, Shed { end, debt: u64::MAX, cap: u64::MAX }, 0, &mut self.woken);
-            let unbilled = if is_past_head { shed.then(cached.group.cool(&mut self.store)) } else { shed };
-            unbilled.bill(&mut self.ledger, &cached.content, cached.content_entry());
-        }
+    fn shed_taken(&mut self, track: Id) {
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        it.listed = false;
+        let Some(latest) = it.latest else { return };
+        let Some(cached) = self.groups.get_mut(latest) else { return };
+        // The session pays for the head too, so that goes once a reader took it, and no new one is kept.
+        let is_past_head = cached.group.is_past_head();
+        let end = cached.group.taken();
+        let shed = cached.group.shed(&mut self.store, Shed { end, debt: u64::MAX, cap: u64::MAX }, 0, &mut self.woken);
+        let unbilled = if is_past_head { shed.then(cached.group.cool(&mut self.store)) } else { shed };
+        unbilled.bill(&mut self.ledger, &cached.content, cached.content_entry());
     }
 
     /// Drops a live edge's frames, and the group too if one is only half there.
@@ -208,7 +216,7 @@ impl Engine {
                 }
                 if !is_listed {
                     if let Some(session) = self.sessions.get_mut(id) {
-                        session.floored.insert(track.serial(), track);
+                        session.turns.floors.insert(track.serial(), track);
                     }
                 }
             }
@@ -253,7 +261,7 @@ impl Engine {
         let mut floor = std::mem::replace(&mut it.floor, VecDeque::new());
         if let Some(id) = it.session {
             if let Some(session) = self.sessions.get_mut(id) {
-                session.floored.remove(&track.serial());
+                session.turns.floors.remove(&track.serial());
             }
         }
         'floor: while let Some(id) = floor.pop_front() {

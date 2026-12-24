@@ -218,6 +218,8 @@ const late: Script = async (bytes, tell) => {
 		group: create(key) as any,
 	});
 	type Made = ReturnType<typeof make>;
+	const isReceived = (at(5) >> 5) % 2 === 1;
+	const free = (it: Made) => (isReceived && !it.hasEnd && it.high > it.key && it.start !== undefined && it.high > it.start ? it.high : it.high + 1);
 	const works = (run: () => void) => {
 		try {
 			run();
@@ -306,7 +308,7 @@ const late: Script = async (bytes, tell) => {
 		const above = chosen === undefined ? undefined : made[chosen + 1];
 		const kind = op % 16;
 		if (kind < 3) {
-			const key = nextKey + (kind === 0 ? 0 : more % 8);
+			const key = (kind === 1 ? free(made[made.length - 1]) : nextKey) + (kind === 0 ? 0 : more % 8);
 			const isNext = kind === 2 && more % 4 > 1;
 			if (isNext && key > nextKey) hooks.skipTrackGroups(track, BigInt(nextKey), BigInt(key));
 			const added = make(key, now, isNext);
@@ -328,15 +330,17 @@ const late: Script = async (bytes, tell) => {
 				last.end < there.key;
 			if (there?.key === key && there.isDropped) {
 				if (made.slice(0, index).some((it) => it.hasEnd)) continue;
+				if (made[index + 1] && made[index + 1].key <= there.high) continue;
 				const end = last.end;
 				if (end !== undefined && key <= end && !later.some((it) => it.key <= end && !it.isDropped)) continue;
 				there.group = create(key);
 				there.isDropped = false;
 				there.cameAgain = true;
+				there.start = undefined;
 				tell(21, key);
 				tell(22, write(there, there.high) ? 1 : 0);
 			} else if (later.some((it) => it.isDropped) || isSettled) {
-			} else if (isFree && (index === 0 || made[index - 1].high < key)) {
+			} else if (isFree && (index === 0 || free(made[index - 1]) <= key)) {
 				const added = make(key, now);
 				made.splice(index, 0, added);
 				tell(20, key);
@@ -346,7 +350,7 @@ const late: Script = async (bytes, tell) => {
 		} else if ((kind === 10 || kind === 14) && it && it.key > low) {
 		} else if ((kind === 10 || kind === 14) && made.slice(0, chosen).some((it) => it.cameAgain && !it.isDropped)) {
 		} else if (kind < 8) {
-			if (it) tell(22, write(it, Math.min(it.high + (more >> 4), (above?.key ?? most) - 1)) ? 1 : 0);
+			if (it) tell(22, write(it, Math.min(it.high + (more >> 4), (above?.key ?? most) - (isReceived ? 0 : 1))) ? 1 : 0);
 		} else if (kind === 8) {
 			it?.group.finish();
 			if (it) it.group = undefined;

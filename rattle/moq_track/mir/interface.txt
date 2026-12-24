@@ -10,7 +10,7 @@ public_fn moq_track::ahead::ahead_cases {
     result "u64"
 }
 public_fn moq_track::below::asked_trace {
-    doc What readers ask for together, as `parity/wire/moq-net/asked.rs` does it with moq-net's own track.
+    doc What readers ask for together, as `parity/net/moq-net/asked.rs` does it with moq-net's own track.
     total
     parameter bytes "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"
@@ -21,7 +21,7 @@ public_fn moq_track::below::asked_cases {
     result "u64"
 }
 public_fn moq_track::below::datagram_trace {
-    doc A track's datagrams, as `parity/wire/moq-net/datagrams.rs` does it.
+    doc A track's datagrams, as `parity/net/moq-net/datagrams.rs` does it.
     total
     parameter bytes "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"

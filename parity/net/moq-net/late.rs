@@ -48,6 +48,12 @@ struct Reader {
     now: Option<group::Consumer>,
 }
 
+/// The first key after a group. One that a session receives may start at the latest frame below it, if that isn't its first.
+fn free(it: &Made, is_received: bool) -> u64 {
+    let touches = is_received && !it.has_end && it.high > it.key && it.start.is_some_and(|start| it.high > start);
+    if touches { it.high } else { it.high + 1 }
+}
+
 fn ticks(count: u64) -> Duration {
     (TICK * count as u32).saturating_sub(TICK / 2)
 }
@@ -163,6 +169,15 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
         about = about.with_max_age(ticks(age));
     }
     let track = Producer::new(Arc::new(info), "late".to_string(), about);
+    // Whether a session receives the groups, whose frames may touch the next one's start.
+    let is_received = at(5) / 32 % 2 == 1;
+    let create = |key| {
+        let group = track.create_empty(group::Info { start: key }).unwrap();
+        if is_received {
+            group.mark_received();
+        }
+        group
+    };
     track.received();
     track.anchored();
     let mut readers: Vec<_> = (0..READERS)
@@ -179,7 +194,7 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
         })
         .collect();
     // A live join starts at the first group to come.
-    let group = track.create_empty(group::Info { start: 0 }).unwrap();
+    let group = create(0);
     let mut made = vec![Made {
         key: 0,
         high: 0,
@@ -220,12 +235,16 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
             (!open.is_empty()).then(|| open[open.len() - 1 - (more % 16) as usize % open.len()]);
         match op % 16 {
             kind @ 0..=2 => {
-                let key = next_key + if kind == 0 { 0 } else { more % 8 };
+                let first = match made.last() {
+                    Some(it) if kind == 1 => free(it, is_received),
+                    _ => next_key,
+                };
+                let key = first + if kind == 0 { 0 } else { more % 8 };
                 let is_next = kind == 2 && more % 4 > 1;
                 if is_next {
                     track.skip_groups(next_key..key);
                 }
-                let group = track.create_empty(group::Info { start: key }).unwrap();
+                let group = create(key);
                 made.push(Made {
                     key,
                     high: key,
@@ -270,6 +289,13 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                     if made[..index].iter().any(|it| it.has_end) {
                         continue;
                     }
+                    // moq-net still counts the first time that it had before, and ours starts over. So it leaves the next one room.
+                    if made
+                        .get(index + 1)
+                        .is_some_and(|above| above.key <= made[index].high)
+                    {
+                        continue;
+                    }
                     // Nor does a reader look again once it found that all of its range that is left was dropped. Ours does.
                     let is_last = |last| {
                         key <= last
@@ -282,16 +308,17 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                     }
                     // Its publisher tries again.
                     let it = &mut made[index];
-                    it.group = Some(track.create_empty(group::Info { start: key }).unwrap());
+                    it.group = Some(create(key));
                     it.is_dropped = false;
                     it.came_again = true;
+                    it.start = None;
                     tell(21, key);
                     tell(22, write(it, it.high).into());
                 } else if made[index..].iter().any(|it| it.is_dropped) {
                     // moq-net still counts the start of what was dropped, as long as nothing else needs its room.
                 } else if is_settled {
-                } else if is_free && (index == 0 || made[index - 1].high < key) {
-                    let group = track.create_empty(group::Info { start: key }).unwrap();
+                } else if is_free && (index == 0 || free(&made[index - 1], is_received) <= key) {
+                    let group = create(key);
                     made.insert(
                         index,
                         Made {
@@ -326,7 +353,9 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                 }) => {}
             5..=7 => {
                 if let Some(index) = chosen {
-                    let most = made.get(index + 1).map_or(u64::MAX, |it| it.key - 1);
+                    let most = made
+                        .get(index + 1)
+                        .map_or(u64::MAX, |it| it.key - u64::from(!is_received));
                     let time = (made[index].high + more / 16).min(most);
                     tell(22, write(&mut made[index], time).into());
                 }

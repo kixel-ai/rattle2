@@ -341,6 +341,64 @@ fn look_ups() {
     each_length!(look_up());
 }
 
+fn kept<T: Sample, const N: usize>() {
+    let mut random = Random(31);
+    for _ in 0..ROUNDS {
+        let a = T::vector::<N>(&mut random);
+        assert_eq!(simd::kept(a), a);
+        assert_eq!(simd::whole(a), a);
+    }
+}
+
+#[test]
+fn kept_lanes() {
+    each_length!(kept::<u8>());
+    each_length!(kept::<i16>());
+    each_length!(kept::<u32>());
+    each_length!(kept::<u64>());
+}
+
+/// `N` lanes are two registers.
+fn interleaved<T: Sample, const N: usize>() {
+    let mut random = Random(37);
+    let (a, b) = (T::vector::<N>(&mut random), T::vector::<N>(&mut random));
+    let (lanes, both) = (N / 2, [a, b].concat());
+    for unit in (0..lanes.ilog2()).map(|it| 1 << it) {
+        for (is_high, first, second) in [false, true]
+            .into_iter()
+            .flat_map(|it| (0..16).map(move |pair| (it, pair / 4, pair % 4)))
+        {
+            // The second register is the same with its sources the other way around.
+            let registers = [
+                (unit, is_high, first, second),
+                (unit, is_high, second, first),
+            ];
+            let expected: [T; N] = core::array::from_fn(|at| {
+                let (first, second) = [(first, second), (second, first)][at / lanes];
+                let (at, start) = (at % lanes, if is_high { lanes / 2 } else { 0 });
+                let from = [first, second][at / unit % 2];
+                both[from * lanes + start + at / unit / 2 * unit + at % unit]
+            });
+            let is_used = Cell::new(false);
+            let found = simd::interleaved(&a, &b, registers, || {
+                is_used.set(true);
+                expected
+            });
+            assert_eq!(found, expected, "{registers:?}");
+            let has_it = cfg!(target_arch = "aarch64") && has_registers();
+            assert_eq!(is_used.get(), !has_it);
+        }
+    }
+}
+
+#[test]
+fn interleaved_lanes() {
+    interleaved::<u8, 32>();
+    interleaved::<i16, 16>();
+    interleaved::<u32, 8>();
+    interleaved::<i64, 4>();
+}
+
 /// The rest of these tests would pass with only the loops too.
 #[test]
 fn registers_are_used_where_the_target_has_them() {

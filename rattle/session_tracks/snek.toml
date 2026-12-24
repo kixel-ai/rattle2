@@ -1,1 +1,8 @@
-deps = ["moq_coding", "moq_lite", "track_parts", "moq_track", "session_parts"]
+deps = [
+  "moq_coding",
+  "moq_lite",
+  "track_ledger",
+  "track_parts",
+  "track_engine",
+  "session_parts",
+]

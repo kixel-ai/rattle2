@@ -1,0 +1,148 @@
+//! What a session shows to whoever wants it: the claims that its origin's node serves through it.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use kixel_net::{Identity, Path};
+use kixel_node::node::{Gone, Served};
+use kixel_route::{Broadcast, NodeName};
+
+/// What became of a broadcast.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq)]
+pub enum Announced {
+    /// It is there, or is so otherwise than before.
+    Live {
+        /// The run of its publisher.
+        epoch: u64,
+        /// How many segments of its path its publisher didn't name.
+        above: u64,
+        /// It can be subscribed to now.
+        available: bool,
+    },
+    /// Its publisher ended it.
+    Ended,
+    /// Nothing leads to it any more.
+    Lost,
+}
+
+/// What is there of one broadcast.
+#[derive(Drop)]
+struct Shown {
+    /// What each node that claims it says.
+    served: BTreeMap<NodeName, Served>,
+    /// What was given last, if it was that it is there.
+    given: Option<Announced>,
+    /// The last one that went was ended.
+    is_ended: bool,
+}
+
+/// The broadcasts, and which of them changed.
+///
+/// A broadcast that changes often is given once, as it is then. One that came and went in between isn't given at all, and
+/// is forgotten as it goes. So no more is kept than the broadcasts that there are, and those that went and whoever reads this
+/// still believes in. These are given first, so there are never more of them than there were broadcasts at once.
+#[derive(Drop, Default)]
+pub struct Shows {
+    all: BTreeMap<Broadcast, Shown>,
+    /// Those that are there and may not be as they were given.
+    changed: BTreeSet<Broadcast>,
+    /// Those that were given and that nothing leads to any more.
+    gone: BTreeSet<Broadcast>,
+}
+
+impl Shown {
+    /// The claim that is followed, of all that there are.
+    fn now(&self) -> Option<Announced> {
+        'served: for served in self.served.values() {
+            if served.primary {
+                return Some(Announced::Live {
+                    epoch: served.attr.epoch,
+                    above: served.attr.above,
+                    available: served.available,
+                });
+            }
+        }
+        None
+    }
+}
+
+impl Shows {
+    /// The node serves a claim through this session.
+    pub fn serve(&mut self, origin: NodeName, broadcast: Broadcast, served: Served) {
+        let shown = self.all.entry(broadcast.clone()).or_insert(Shown { served: BTreeMap::new(), given: None, is_ended: false });
+        shown.served.insert(origin, served);
+        self.gone.remove(&broadcast);
+        self.changed.insert(broadcast);
+    }
+
+    /// It no longer does.
+    pub fn unserve(&mut self, origin: NodeName, broadcast: Broadcast, gone: Gone) {
+        let Some(shown) = self.all.get_mut(&broadcast) else { return };
+        shown.served.remove(&origin);
+        shown.is_ended = matches!(gone, Gone::Ended | Gone::Withdrawn);
+        if !shown.served.is_empty() {
+            self.changed.insert(broadcast);
+            return;
+        }
+        let is_given = shown.given.is_some();
+        self.changed.remove(&broadcast);
+        if is_given {
+            self.gone.insert(broadcast);
+        } else {
+            self.all.remove(&broadcast);
+        }
+    }
+
+    /// It may not be served through this session.
+    pub fn refuse(&mut self, origin: NodeName, broadcast: Broadcast) {
+        self.unserve(origin, broadcast, Gone::Lost);
+    }
+
+    /// Nothing more is served.
+    pub fn close(&mut self) {
+        self.changed = BTreeSet::new();
+        'shown: for (broadcast, mut shown) in std::mem::take(&mut self.all) {
+            if shown.given.is_none() {
+                continue;
+            }
+            // One that went before may have been ended.
+            if !shown.served.is_empty() {
+                shown.served = BTreeMap::new();
+                shown.is_ended = false;
+            }
+            self.gone.insert(broadcast.clone());
+            self.all.insert(broadcast, shown);
+        }
+    }
+
+    /// Whether all was given.
+    pub fn is_empty(&self) -> bool {
+        self.changed.is_empty() && self.gone.is_empty()
+    }
+
+    /// The next broadcast that isn't as it was given last.
+    pub fn next(&mut self) -> Option<(Broadcast, Announced)> {
+        if let Some(broadcast) = self.gone.pop_first() {
+            let said = match self.all.remove(&broadcast) {
+                Some(shown) if shown.is_ended => Announced::Ended,
+                _ => Announced::Lost,
+            };
+            return Some((broadcast, said));
+        }
+        'changed: for _ in 0..self.changed.len() {
+            let Some(broadcast) = self.changed.pop_first() else { return None };
+            let Some(shown) = self.all.get_mut(&broadcast) else { continue };
+            let now = shown.now();
+            if now == shown.given {
+                continue;
+            }
+            shown.given = now;
+            let said = match now {
+                Some(live) => live,
+                None if shown.is_ended => Announced::Ended,
+                None => Announced::Lost,
+            };
+            return Some((broadcast, said));
+        }
+        None
+    }
+}

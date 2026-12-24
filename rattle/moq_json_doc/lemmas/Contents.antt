@@ -6,7 +6,7 @@ from Rattle.core.specs.Text.Utf8 use IsUtf8
 from Rattle.moq_json_doc.specs.Document use IsKey, IsValue, Members, Valid, add, end, flat, height, one
 from Rattle.moq_json_doc.specs.Lemmas.Checking use Front, has_first, opened
 from Rattle.moq_json_doc.specs.Lemmas.Headers use first_length, one_length, same_first
-from Rattle.moq_json_doc.specs.Reading use HasFirst, Holds, Is, IsDocument, IsFirst
+from Rattle.moq_json_doc.specs.Reading use HasFirst, Holds, Is, IsDocument, IsFirst, IsWithin
 from Rattle.moq_json_doc.specs.Values use Contents
 from Rattle.moq_json_doc.types use member-Member as Member
 from native.List use length, lengths
@@ -60,17 +60,26 @@ nothing end _ = refl
 nothing (add key tag bytes inner rest) none_left =
     absurd (grind only (ap length none_left, lengths, one_length key tag (bytes ++ flat inner)))
 
-pub document_of : (block : List ℕ) (it : Member) → IsFirst block it → it.rest.now ≡ []
-    → (m : Members) → Is 7 127 m block → IsDocument block
-document_of block it found alone end (is, _, _) =
+pub within_of : (depth : ℕ) (block : List ℕ) (it : Member) → IsFirst block it → it.rest.now ≡ []
+    → (m : Members) → Is 7 depth m block → IsWithin depth block
+within_of depth block it found alone end (is, _, _) =
     absurd (omega (first_length block it found, ap length is))
-document_of block it found alone (add key tag bytes inner rest) (is, valid, low) =
+within_of depth block it found alone (add key tag bytes inner rest) (is, valid, low) =
     let (short, small, is_key, value, inside, after) = valid in
     let same = same_first block it key tag (bytes ++ flat inner) (flat rest) found is short (omega (value.known)) small in
     let last : rest ≡ end = nothing rest (sym same.3 ∙ alone) in
     let bare : key ≡ [] = is_key.element (λ object. absurd (omega object)) in
-    let all : Is 7 127 (add key tag bytes inner rest) block = (is, valid, low) in
+    let all : Is 7 depth (add key tag bytes inner rest) block = (is, valid, low) in
     (tag, bytes, inner, rw (bare, last) at all)
+
+pub document_of : (block : List ℕ) (it : Member) → IsFirst block it → it.rest.now ≡ []
+    → (m : Members) → Is 7 127 m block → IsDocument block
+document_of = within_of 127
+
+-- Nothing follows it.
+pub within_alone : (depth : ℕ) (block : List ℕ) (it : Member) → IsWithin depth block → IsFirst block it → it.rest.now ≡ []
+within_alone depth block it (tag, bytes, inner, (is, (short, small, _, value, _, _), _)) found =
+    (same_first block it [] tag (bytes ++ flat inner) [] found is short (omega (value.known)) small).3
 
 pub document_first : (block : List ℕ) → IsDocument block → HasFirst block
 document_first block (tag, bytes, inner, is) =

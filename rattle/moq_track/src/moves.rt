@@ -1,0 +1,275 @@
+//! What moq-net's own track runs too, in `parity/wire/moq-net/moves.rs`: groups that readers ask for, from a source that
+//! another one replaces at any time. Each new source has to be asked for the same groups from the same frames on, and each
+//! reader gets every byte once.
+
+use crate::words::{at, mixed, pair};
+use track_engine::config::Config;
+use track_engine::engine::{Engine, Event};
+use track_engine::read::Step;
+use track_ledger::table::Id;
+use track_parts::group::Came;
+
+/// How many groups are read at once.
+const SLOTS: usize = 4;
+const BUDGET: u64 = u64::MAX;
+/// The longest frame.
+const LONGEST: u64 = 23;
+
+/// A group that a reader may ask for, and what its source did.
+#[derive(Clone, Copy)]
+struct Slot {
+    key: u64,
+    reader: Option<Id>,
+    waits: bool,
+    /// What the reader got: bytes, and what they add up to.
+    bytes: u64,
+    hash: u64,
+    /// The source was asked, and didn't answer yet.
+    asked: bool,
+    /// The source's answer while it is open.
+    group: Option<Id>,
+    /// The source gave something since it was asked.
+    gave: bool,
+    /// A source answered, and another one came since. If that one refuses the rest, the reader waits for the one after it.
+    answered: bool,
+    began: bool,
+    /// The source changed since the first reader came, or lost the group.
+    moved: bool,
+    /// Only a part of a frame came.
+    partial: bool,
+    /// The source came within a frame, and whether it lost the group since.
+    within: bool,
+    lost: bool,
+}
+
+/// What each step gives, and then each reader.
+#[total]
+pub fn moves_trace(bytes: &[u8]) -> Vec<u8> {
+    let config = Config::new(1 << 20).with_max(1 << 24).with_slabs(1 << 12, 256).with_expiry(u64::MAX).with_grace(1000);
+    let mut engine = Engine::new(config);
+    let mut words = Vec::new();
+    trace(&mut engine, bytes, &mut words);
+    engine.close();
+    words
+}
+
+#[total]
+pub fn moves_cases(bytes: &[u8]) -> u64 {
+    mixed(&moves_trace(bytes))
+}
+
+#[total]
+fn slot(key: u64) -> Slot {
+    Slot { key, reader: None, waits: false, bytes: 0, hash: 0, asked: false, group: None, gave: false, answered: false, began: false, moved: false, partial: false, within: false, lost: false }
+}
+
+/// moq-net has a copy of the track for each source, so it asks the next one for all of a group that nobody read when the last
+/// one went. This side still has what came of it. So no reader comes to one twice then.
+#[total]
+fn next(it: Slot) -> Slot {
+    slot(it.key.saturating_add(SLOTS as u64))
+}
+
+#[total]
+fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
+    let Some(track) = engine.open_track(None, 0, true) else { return };
+    let mut slots = [slot(0), slot(1), slot(2), slot(3)];
+    let mut step = 0;
+    'steps: while step < bytes.len() {
+        let (op, more) = (at(bytes, step), at(bytes, step.saturating_add(1)));
+        step = step.saturating_add(2);
+        pair(words, op, more);
+        let index = (op / 16) as usize % SLOTS;
+        let mut it = slots[index];
+        match op % 16 {
+            0..=3 => open(engine, track, &mut it),
+            4 | 5 => answer(engine, track, &mut it, words),
+            6..=9 => write(engine, &mut it, more % 12 + 1),
+            10 => {
+                write(engine, &mut it, 0);
+                if let Some(id) = it.group.take() {
+                    engine.finish(id);
+                }
+            }
+            11 => if it.asked {
+                if !it.began {
+                    engine.refuse(track, it.key);
+                }
+                it.asked = false;
+            },
+            // moq-net counts how often a reader within a frame asks a source apart from what the group's reader does, so it asks
+            // that one up to twice more then. Ours counts them together.
+            14 => if it.gave && !(it.within && it.lost) {
+                if let Some(id) = it.group.take() {
+                    engine.retry(id);
+                    it.lost = true;
+                    it.partial = it.partial && it.reader.is_some();
+                    it.moved = true;
+                    it.began = false;
+                    // It was dropped then, and the next reader asks for all of it.
+                    it.answered = it.answered && it.reader.is_some();
+                }
+            },
+            15 => if let Some(reader) = it.reader.take() {
+                engine.close_reader(reader);
+                if it.moved {
+                    it = next(it);
+                }
+            },
+            _ => engine.reroute(track),
+        }
+        slots[index] = it;
+        look(engine, &mut slots, op % 16 == 12 || op % 16 == 13, words);
+    }
+}
+
+/// A reader comes, unless there is one. The group is one that the source has, and that isn't here.
+#[total]
+fn open(engine: &mut Engine, track: Id, it: &mut Slot) {
+    if it.reader.is_some() {
+        return;
+    }
+    if !it.asked && it.group.is_none() {
+        if let Some(id) = engine.begin(track, it.key) {
+            engine.abort(id);
+        }
+    }
+    it.reader = engine.open_reader(track, Some(it.key), it.key.saturating_add(1), BUDGET);
+    it.waits = false;
+    it.bytes = 0;
+    it.hash = 0;
+}
+
+/// The source starts what it was asked for, from the frame that it was asked for.
+#[total]
+fn answer(engine: &mut Engine, track: Id, it: &mut Slot, words: &mut Vec<u8>) {
+    if it.asked {
+        it.group = engine.begin(track, it.key);
+        if let Some(id) = it.group {
+            if let Some(came) = engine.came(id) {
+                pair(words, 5, came.frames);
+            }
+        }
+        it.asked = false;
+        it.gave = false;
+        it.answered = true;
+    }
+}
+
+/// How long a frame of a group is.
+#[total]
+fn size(key: u64, frame: u64) -> u64
+    ensures { result ≤ 23 }
+{
+    key.wrapping_mul(7).wrapping_add(frame.wrapping_mul(5)) % LONGEST + 1
+}
+
+/// The source writes some of a frame, or all of its rest if it was started and `count` is 0.
+#[total]
+fn write(engine: &mut Engine, it: &mut Slot, count: u64) {
+    let Some(id) = it.group else { return };
+    let Some(Came { frames, bytes }) = engine.came(id) else { return };
+    let left = size(it.key, frames).saturating_sub(bytes);
+    let count = if count == 0 { if bytes == 0 { return } else { left } } else { count.min(left) };
+    let mut piece = Vec::new();
+    let mut offset = bytes;
+    'bytes: while offset < bytes.saturating_add(count) {
+        piece.push((it.key.wrapping_mul(31).wrapping_add(frames.wrapping_mul(17)).wrapping_add(offset) % 256) as u8);
+        offset = offset.saturating_add(1);
+    }
+    engine.write(id, &piece, count == left);
+    it.gave = true;
+    it.partial = count < left;
+}
+
+/// What the source is asked for now, and what each reader gets.
+#[total]
+fn look(engine: &mut Engine, slots: &mut [Slot; 4], moved: bool, words: &mut Vec<u8>) {
+    if moved {
+        'slots: for index in 0..SLOTS {
+            let mut it = slots[index];
+            it.asked = false;
+            it.group = None;
+            it.moved = true;
+            it.began = it.answered;
+            it.within = it.partial;
+            it.lost = false;
+            slots[index] = if it.reader.is_some() { it } else { next(it) };
+        }
+    }
+    let mut left: usize = 65536;
+    'woken: while left > 0 {
+        left -= 1;
+        let Some(waker) = engine.pop_woken() else { break };
+        if waker < SLOTS as u64 {
+            slots[waker as usize].waits = false;
+        }
+    }
+    'slots: for index in 0..SLOTS {
+        let mut it = slots[index];
+        if it.reader.is_some() {
+            read(engine, index as u64, &mut it, words);
+        }
+        slots[index] = it;
+    }
+    let mut left: usize = 65536;
+    'events: while left > 0 {
+        left -= 1;
+        let Some(event) = engine.pop_event() else { break };
+        if let Event::Fetch { track: _, key } = event {
+            let index = (key % SLOTS as u64) as usize;
+            if slots[index].key == key {
+                slots[index].asked = true;
+                slots[index].gave = false;
+            }
+        }
+    }
+    'asks: for index in 0..SLOTS {
+        pair(words, slots[index].asked as u64, index as u64);
+    }
+}
+
+/// A reader takes all that there is. A slot goes on to the next key once its reader had the last one's end.
+#[total]
+fn read(engine: &mut Engine, index: u64, it: &mut Slot, words: &mut Vec<u8>) {
+    let Some(reader) = it.reader else { return };
+    let mut left: u32 = 4096;
+    let mut end = 0;
+    'polls: while left > 0 {
+        left -= 1;
+        let step = engine.poll(reader, index);
+        if let Step::Wait(_) = step {
+            it.waits = true;
+            break;
+        }
+        if it.waits {
+            // Nothing woke it.
+            pair(words, 99, index);
+        }
+        match step {
+            Step::Chunk { len: _, last: _ } => {
+                if let Some(bytes) = engine.bytes(reader) {
+                    'bytes: for byte in bytes.iter() {
+                        it.hash = it.hash.wrapping_mul(31).wrapping_add(*byte as u64 + 1);
+                        it.bytes = it.bytes.saturating_add(1);
+                    }
+                }
+            }
+            Step::Group(_) => {}
+            Step::Finished(_) => {
+                end = 3;
+                break;
+            }
+            _ => {
+                end = 4;
+                break;
+            }
+        }
+    }
+    pair(words, it.bytes, it.hash);
+    if end > 0 {
+        pair(words, end, it.key);
+        engine.close_reader(reader);
+        *it = next(*it);
+    }
+}

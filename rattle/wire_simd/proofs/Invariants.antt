@@ -2,28 +2,26 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌%◌, ◌-◌, ◌≤◌
-from Rattle.wire_simd.crate.given use scalar-mask-given, scalar-read_varints-given, vectors-mask-given, vectors-read_varints-given
-from Rattle.wire_simd.specs use ReadsVarints, masked
+from Rattle.wire_simd.crate.given use scalar-mask-given, scalar-read_until-given, vectors-mask-given, vectors-read_varints-given
+from Rattle.wire_simd.specs use HasRead, masked
 from native.List use drop, length, take
 from std.List use List, ◌++◌
 from std.Path use ◌≡◌
 
--- What has been read so far.
-abbrev pub Reading : (bytes old new : List ℕ) (count used : ℕ) → Type 0
-Reading bytes old new count used =
-    (length new ≡ length old) × (count ≤ length new) × (used ≤ length bytes)
-    × ReadsVarints (take used bytes) (take count new)
-
-abbrev pub scalar-read_varints {𝓁} : scalar-read_varints-given {𝓁, _}
-scalar-read_varints = record {
-  read = λ now. Reading now.bytes.now now.args.values.old now.values.old now.count now.used;
-  read-measure = λ now. length now.values - now.count;
+abbrev pub scalar-read_until {𝓁} : scalar-read_until-given {𝓁, _}
+scalar-read_until = record {
+  read = λ now.
+    HasRead now.bytes.now now.values.old now.count now.used × (length now.values.old ≡ length now.args.values.old)
+    × (now.args.from.count ≤ now.count) × (now.count ≤ now.stop);
+  read-measure = λ now. now.stop - now.count;
 }
 
 abbrev pub vectors-read_varints {𝓁} : vectors-read_varints-given {𝓁, _}
 vectors-read_varints = record {
-  read = λ now. Reading now.bytes.now now.args.values.old now.values.old now.count now.used;
-  read-measure = λ now. length now.values - now.count;
+  read = λ now.
+    HasRead now.bytes.now now.values.old now.read.count now.read.used × (length now.values.old ≡ length now.args.values.old)
+    × (now.room ≡ length now.values.old);
+  read-measure = λ now. now.room - now.read.count;
 }
 
 -- What is masked before place `at`, and is still to be masked after it.

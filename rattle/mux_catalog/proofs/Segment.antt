@@ -1,0 +1,167 @@
+-- What the init segment declares, and whose number a fragment has.
+from RattleGenerated.Prelude use ThisTarget
+mod Segment ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use
+    Bool, Ok, Some, [], false, inl, inr, length, refl, true, ℕ, ◌+◌, ◌++◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌,
+    ◌≤◌, ◌⊎◌, ◌&&◌
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+use Rattle.mux_catalog.crate.needs as needs
+from Rattle.core.contracts use cmp-scalars-impl-PartialEq-for-u8-members
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.mux_catalog.specs use Adds, Listed, is_video, tracks_of
+from Rattle.mux_catalog.types use entry-Entry as Entry, rendition-Declared as Declared
+use Rattle.mux_init.specs as init
+from native.List use get_elem?
+from std.Bool use beq
+from std.List use List, append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+each_true : (a b : Bool) → a && b ≡ true → (a ≡ true) × (b ≡ true)
+each_true true b is = (refl, is)
+each_true false b is = absurd (grind only is)
+
+pub either : (it : Bool) → (it ≡ true) ⊎ (it ≡ false)
+either true = inl refl
+either false = inr refl
+
+not_same : (one other : Bool) → one ≡ other → beq one other ≡ false → ⊥
+not_same true true is differ = absurd (grind only differ)
+not_same false false is differ = absurd (grind only differ)
+not_same true false is differ = absurd (grind only is)
+not_same false true is differ = absurd (grind only is)
+
+last_or : (place at : ℕ) → place < at + 1 → (place < at) ⊎ (place ≡ at)
+last_or place at less = omega
+
+one_entry : (entries : List Entry) (place at : ℕ) (a b : Entry) → place ≡ at → get_elem? entries place ≡ Some a → get_elem? entries at ≡ Some b → a ≡ b
+one_entry entries place at a b same is_a is_b = grind only (ap (λ n. get_elem? entries n) same, is_a, is_b)
+
+pushed_at : (all : List Declared) (own : Declared) (at : ℕ) {it : Declared} → get_elem? all at ≡ Some it → get_elem? (all ++ [ own ]) at ≡ Some it
+pushed_at [] own at is = absurd (grind (is))
+pushed_at (first ∷ all) own zero is = is
+pushed_at (first ∷ all) own (suc at) is = pushed_at all own at is
+
+end_at : (all : List Declared) (own : Declared) → get_elem? (all ++ [ own ]) (length all) ≡ Some own
+end_at [] own = refl
+end_at (first ∷ all) own = end_at all own
+
+which_at : (all : List Declared) (own : Declared) (at : ℕ) {it : Declared} → get_elem? (all ++ [ own ]) at ≡ Some it → (get_elem? all at ≡ Some it) ⊎ (it ≡ own)
+which_at [] own zero is = inr (grind only is)
+which_at [] own (suc at) is = absurd (grind (is))
+which_at (first ∷ all) own zero is = inl is
+which_at (first ∷ all) own (suc at) is = which_at all own at is
+
+-- ---- Names and places
+
+pub same_bytes : (a b : List ℕ) → list_eq (cmp-scalars-impl-PartialEq-for-u8-members {0}).eq a b ≡ true → a ≡ b
+same_bytes [] [] is = refl
+same_bytes [] (y ∷ b) is = absurd (grind only is)
+same_bytes (x ∷ a) [] is = absurd (grind only is)
+same_bytes (x ∷ a) (y ∷ b) is =
+    let one = each_true ((cmp-scalars-impl-PartialEq-for-u8-members {0}).eq x y) _ is in
+    let first : x ≡ y = grind only (one.0) in
+    let rest = same_bytes a b one.1 in
+    λ i. first i ∷ rest i
+
+middle : (before rest all : List Entry) (it : Entry) → before ++ it ∷ rest ≡ all → get_elem? all (length before) ≡ Some it
+middle [] rest all it is = subst (λ l. get_elem? l 0 ≡ Some it) is refl
+middle (first ∷ before) rest all it is = subst (λ l. get_elem? l (suc (length before)) ≡ Some it) is (middle before rest (before ++ it ∷ rest) it refl)
+
+pub tracks-impl-Tracks-holder-entries-preserved {𝓁} : needs.tracks-impl-Tracks-holder-entries-preserved-goal {𝓁}
+tracks-impl-Tracks-holder-entries-preserved known =
+    let before = known.entries.invariant.0 in
+    (before ++ [ known.in-Some.field-0.now ],
+     grind (auto, append_assoc, known.next.ensures, known.in-Some.is, known.entries.invariant.1))
+
+pub tracks-impl-Tracks-holder-returns-then-number-number {𝓁} : needs.tracks-impl-Tracks-holder-returns-then-number-number-goal {𝓁}
+tracks-impl-Tracks-holder-returns-then-number-number known number is =
+    let same : known.in_ok-number.field-0 ≡ number = grind only is in
+    let before = known.entries.invariant.0 in
+    (known.number-number.ensures.value number (known.in_ok-number.is ∙ is),
+     length before, known.in-Some.field-0.now,
+     middle before known.borrow-next.new _ known.in-Some.field-0.now (grind (auto, known.next.ensures, known.in-Some.is, known.entries.invariant.1)),
+     known.if-number-number.is ∙ same)
+
+-- ---- The init segment
+
+pub tracks-impl-Tracks-put_kind-entries-init {𝓁} : needs.tracks-impl-Tracks-put_kind-entries-init-goal {𝓁}
+tracks-impl-Tracks-put_kind-entries-init known = (((λ number listed. listed), (λ at it less. absurd omega), λ place own is. inr (place, is)), omega)
+
+listed_on : (all : List Declared) (own : Declared) (number : ℕ) → Listed all number → Listed (all ++ [ own ]) number
+listed_on all own number listed = (listed.0, listed.1, pushed_at all own listed.0 listed.2, listed.3)
+
+skips : (entries : List Entry) (kind : Bool) (at : ℕ) (it : Entry) (old all : List Declared) → get_elem? entries at ≡ Some it
+    → (is_video it.config ≡ kind → ⊥) → Adds entries kind at old all → Adds entries kind (at + 1) old all
+skips entries kind at it old all here other adds =
+    (adds.0,
+     (λ place entry less is same. elim (last_or place at less) [
+       inl before ↦ adds.1 place entry before is same
+       | inr last ↦ absurd (other (subst (λ (e : Entry). is_video e.config ≡ kind) (one_entry entries place at entry it last is here) same))
+     ]),
+     adds.2)
+
+puts : (entries : List Entry) (kind : Bool) (at : ℕ) (it : Entry) (own : Declared) (old all : List Declared) → get_elem? entries at ≡ Some it
+    → own.track.id ≡ it.number → Adds entries kind at old all → Adds entries kind (at + 1) old (all ++ [ own ])
+puts entries kind at it own old all here number adds =
+    ((λ number_ listed. listed_on all own number_ (adds.0 number_ listed)),
+     (λ place entry less is same. elim (last_or place at less) [
+       inl before ↦ listed_on all own entry.number (adds.1 place entry before is same)
+       | inr last ↦ (length all, own, end_at all own,
+           number ∙ ap (λ (e : Entry). e.number) (sym (one_entry entries place at entry it last is here)))
+     ]),
+     (λ place which is. elim (which_at all own place is) [
+       inl before ↦ adds.2 place which before
+       | inr last ↦ inl (at, it, here, ap (λ (d : Declared). d.track.id) last ∙ number)
+     ]))
+
+pub tracks-impl-Tracks-put_kind-entries-preserved {𝓁} : needs.tracks-impl-Tracks-put_kind-entries-preserved-goal {𝓁}
+tracks-impl-Tracks-put_kind-entries-preserved known =
+    let entries = known.args.self.now.entries in
+    let kind = known.args.is_video in
+    let before = known.args.all.old in
+    let here : get_elem? entries known.entries.at ≡ Some known.element-value.value = grind (auto, known.deref-entry.ensures, known.element-value.is) in
+    let adds : Adds entries kind (known.entries.at + 1) before known.if-is_video-is_video.all = elim known.if-is_video-is_video.branch [
+        inl way ↦ subst (λ l. Adds entries kind (known.entries.at + 1) before l) (sym (way.all-is ∙ way.push.ensures.value))
+          (puts entries kind known.entries.at known.element-value.value _ before known.entries.all here refl known.entries.invariant.0)
+        | inr way ↦ subst (λ l. Adds entries kind (known.entries.at + 1) before l) (sym way.all-is)
+          (skips entries kind known.entries.at known.element-value.value before known.entries.all here
+            (λ same. not_same known.is_video.result kind (known.is_video.ensures.value ∙ same) way.if-is_video-is_video.is) known.entries.invariant.0)
+      ] in
+    (subst (λ n. Adds entries kind n before known.if-is_video-is_video.all) (sym known.at.is) adds,
+     (let more = known.entries-test.is in let len = known.len.ensures.value in let next = known.at.is in omega))
+
+pub tracks-impl-Tracks-put_kind-returns {𝓁} : needs.tracks-impl-Tracks-put_kind-returns-goal {𝓁}
+tracks-impl-Tracks-put_kind-returns known it ok =
+    let entries = known.args.self.now.entries in
+    let end : known.entries.at ≡ length entries =
+      (let done = known.entries-test.is in let len = known.len.ensures.value in let most = known.entries.invariant.1 in omega) in
+    subst (λ l. Adds entries known.args.is_video (length entries) known.args.all.old l) (sym known.end-all)
+      (subst (λ n. Adds entries known.args.is_video n known.args.all.old known.entries.all) end known.entries.invariant.0)
+
+pub tracks-impl-Tracks-segment-returns {𝓁} : needs.tracks-impl-Tracks-segment-returns-goal {𝓁}
+tracks-impl-Tracks-segment-returns known out ok =
+    let entries = known.args.self.now.entries in
+    let videos = known.put_kind.ensures.value _ known.in_ok-put_kind.is in
+    let audio = known.put_kind-2.ensures.value _ known.in_ok-put_kind-2.is in
+    (known.borrow-put_kind-2.new,
+     ((λ at it is. elim (either (is_video it.config)) [
+         inl yes_ ↦ audio.0 it.number (videos.1 at it (at_bound entries at is) is yes_)
+         | inr no_ ↦ audio.1 at it (at_bound entries at is) is no_
+       ]),
+      (λ place own is. elim (audio.2 place own is) [
+         inl from ↦ from
+         | inr before ↦ elim (videos.2 before.0 own before.1) [
+           inl from ↦ from
+           | inr none_ ↦ absurd (grind (auto, none_.1, known.with_capacity-all.ensures))
+         ]
+       ])),
+     known.segment.ensures.value out (grind (known.ok_or.ensures.value, ok)))
+
+pub rendition-segment-returns {𝓁} : needs.rendition-segment-returns-goal {𝓁}
+rendition-segment-returns known out ok =
+    let all : known.all.tracks ≡ tracks_of known.args.all = grind (auto, append-nil, known.all.invariant, known.next.ensures, known.in-None.is) in
+    let done = (known.init.ensures.value out ok).0 in
+    (known.as_slice.result.now, subst (λ l. out ≡ init.init known.as_slice.result.now l) (known.as_slice-2.ensures.value ∙ all) done)

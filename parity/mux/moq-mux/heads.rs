@@ -27,6 +27,7 @@ pub(crate) struct Rendition {
     pub width: Option<u32>,
     pub height: Option<u32>,
     pub framerate: Option<f64>,
+    pub reorder: Option<u8>,
     pub colour: Option<(Option<u8>, Option<u8>, Option<u8>, Option<bool>)>,
     pub turns: u8,
     pub aspect: (Option<u32>, Option<u32>),
@@ -68,7 +69,7 @@ pub(crate) fn number(error: Error) -> u8 {
 }
 
 impl Rendition {
-    fn is_video(&self) -> bool {
+    pub(crate) fn is_video(&self) -> bool {
         self.codec < 5 || self.codec == 8
     }
 
@@ -81,7 +82,7 @@ impl Rendition {
         }
     }
 
-    fn video(&self) -> VideoConfig {
+    pub(crate) fn video(&self) -> VideoConfig {
         let [a, b, c, d, e, f, g, h] = self.details;
         let mut config = VideoConfig::new(match self.codec {
             0 => VideoCodec::H264(H264 {
@@ -126,6 +127,7 @@ impl Rendition {
         config.coded_width = self.width;
         config.coded_height = self.height;
         config.framerate = self.framerate;
+        config.reorder = self.reorder;
         (config.display_aspect_width, config.display_aspect_height) = self.aspect;
         config.color = self.colour.map(|(primaries, transfer, matrix, is_full)| {
             let mut color = Color::default();
@@ -146,7 +148,7 @@ impl Rendition {
         config
     }
 
-    fn audio(&self) -> AudioConfig {
+    pub(crate) fn audio(&self) -> AudioConfig {
         let codec = match self.codec {
             5 => AudioCodec::Opus,
             6 => AudioCodec::AAC(AAC {

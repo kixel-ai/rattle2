@@ -1,0 +1,28 @@
+-- How streams rank. `Less` goes first.
+from Rattle.core.specs.Traits.Cmp use Ordering, and_then, bool_cmp, int_cmp, nat_cmp
+from Rattle.moq_priority.types use priority-Priority, priority-PriorityItem, track-Order, Ascending, Descending
+from RattleGenerated.Prelude use Bool, false, true, ℕ
+
+abbrev pub is_ascending : track-Order → Bool
+is_ascending Ascending = true
+is_ascending Descending = false
+
+-- The group of an ascending stream, and that of a descending one. Each is 0 for the other kind.
+abbrev pub oldest : priority-Priority → ℕ
+oldest it = elim it.order [ Ascending ↦ it.group | Descending ↦ 0 ]
+
+abbrev pub newest : priority-Priority → ℕ
+newest it = elim it.order [ Ascending ↦ 0 | Descending ↦ it.group ]
+
+abbrev pub priority_cmp : priority-Priority → priority-Priority → Ordering
+priority_cmp x y =
+    and_then (int_cmp y.track x.track)
+      (and_then (int_cmp y.publisher x.publisher)
+        (and_then (nat_cmp x.subscribe y.subscribe)
+          (and_then (bool_cmp (is_ascending x.order) (is_ascending y.order))
+            (and_then (nat_cmp (oldest x) (oldest y))
+              (and_then (nat_cmp (newest y) (newest x)) (nat_cmp x.start y.start))))))
+
+-- Two of one rank go by their numbers.
+abbrev pub item_cmp : priority-PriorityItem → priority-PriorityItem → Ordering
+item_cmp x y = and_then (priority_cmp x.priority y.priority) (nat_cmp x.id y.id)

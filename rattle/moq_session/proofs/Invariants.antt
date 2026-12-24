@@ -2,6 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.moq_session.crate.given use
+    announcing-announce_cases-given, announcing-impl-Side-read-given,
     cases-impl-Pair-accept-given, cases-impl-Pair-drive-given, cases-impl-Pair-lane-given, cases-impl-Pair-lane_to-given, cases-impl-Pair-settle-given,
     cases-impl-Pair-write-given, cases-pair_cases-given, cases-peer_cases-given, cases-read-given,
     session-impl-Session-advance-given,
@@ -20,15 +21,15 @@ from Rattle.moq_session.crate.given use
     session-impl-Session-admit-given, session-impl-Session-close-given, session-impl-Session-conclude_one-given, session-impl-Session-held-given,
     session-impl-Session-evicted-given, session-impl-Session-has_turn-given, session-impl-Session-is_quiet-given,
     session-impl-Session-leave_turn-given, session-impl-Session-wait_turn-given, session-impl-Session-offer-given, session-impl-Session-unpublish-given,
-    track_parts-table-Table-is_parametric-goal
+    track_ledger-table-Table-is_parametric-goal
 from Rattle.moq_session.specs use Keeps, Whole
 from Rattle.session_parts.types use inbox-IN_MAX, pipe-OUT_MAX
 from native.List use length-map
 from RattleGenerated.Prelude use length, ◌*◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
 
 -- A bound on how many there are says nothing of what they are.
-pub track_parts-table-Table-is_parametric {𝓁} : track_parts-table-Table-is_parametric-goal {𝓁}
-track_parts-table-Table-is_parametric = grind length-map
+pub track_ledger-table-Table-is_parametric {𝓁} : track_ledger-table-Table-is_parametric-goal {𝓁}
+track_ledger-table-Table-is_parametric = grind length-map
 
 abbrev pub hear-impl-Session-release {𝓁} : hear-impl-Session-release-given {𝓁, _}
 hear-impl-Session-release = record { streams = λ now. Whole now.self.old; }
@@ -154,6 +155,24 @@ cases-peer_cases = record {
   events-measure = λ now. now.turns;
   writes = λ _. 0 ≤ 0;
   bytes = λ _. 0 ≤ 0;
+}
+
+abbrev pub announcing-impl-Side-read {𝓁} : announcing-impl-Side-read-given {𝓁, _}
+announcing-impl-Side-read = record {
+  news = λ _. 0 ≤ 0;
+  news-measure = λ now. now.left;
+}
+
+abbrev pub announcing-announce_cases {𝓁} : announcing-announce_cases-given {𝓁, _}
+announcing-announce_cases = record {
+  groups = λ _. 0 ≤ 0;
+  steps = λ _. 0 ≤ 0;
+  steps-measure = λ now. now.left;
+  waits = λ _. 0 ≤ 0;
+  withdraw-2 = λ _. 0 ≤ 0;
+  withdraw-2-measure = λ now. now.withdraw-end - now.at;
+  tokens = λ _. 0 ≤ 0;
+  tokens-measure = λ now. length now.side.tokens;
 }
 
 abbrev pub control-impl-Session-tell_connection {𝓁} : control-impl-Session-tell_connection-given {𝓁, _}

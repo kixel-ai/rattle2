@@ -15,7 +15,7 @@ mod value;
 pub use member::{first, header, split, Member};
 pub use same::is_same;
 pub use text::is_text;
-pub use value::{read, view, Elements, Members, Value};
+pub use value::{elements, read, value, view, Elements, Members, Value};
 
 pub const NULL: u64 = 0;
 pub const FALSE: u64 = 1;
@@ -65,6 +65,21 @@ pub fn open_after<'a>(known: &[u8], block: &'a [u8]) -> Result<Member<'a>, Refus
         return Err(Refusal::Malformed);
     }
     check(block, known, ARRAY, MAX_DEPTH)?;
+    Ok(it)
+}
+
+/// [`open`] for a value that goes into others, so that it has at most `depth` containers inside each other.
+pub fn open_within(block: &[u8], depth: usize) -> Result<Member<'_>, Refusal>
+    ensures sound { (it : _) → result ≡ Ok it → specs.IsWithin depth block.now × specs.IsFirst block.now it }
+    ensures complete { specs.IsWithin depth block.now → (it : _) × (result ≡ Ok it) }
+{
+    let Some(it) = split(block) else {
+        return Err(Refusal::Malformed);
+    };
+    if !it.rest.is_empty() {
+        return Err(Refusal::Malformed);
+    }
+    check(block, &[], ARRAY, depth)?;
     Ok(it)
 }
 

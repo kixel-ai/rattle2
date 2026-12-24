@@ -1,0 +1,90 @@
+-- What each loop keeps true, and why it ends.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌-◌, ◌≤◌, ◌<◌, ℕ
+from RattleGenerated.Prelude use Some, false, ⊤, ◌++◌, ◌≡◌
+from Rattle.mux_catalog.crate.given use
+    rendition-segment-given, tracks-impl-Tracks-close-given, tracks-impl-Tracks-drop_inactive-given, tracks-impl-Tracks-find-given,
+    tracks-impl-Tracks-holder-given, tracks-impl-Tracks-put_aside-given, tracks-impl-Tracks-put_kind-given,
+    tracks-impl-Tracks-settle-given, tracks-impl-Tracks-stop-given, tracks-impl-Tracks-survive-given,
+    tracks-impl-Tracks-update-given, tracks-impl-Tracks-vacancy-given
+from Rattle.mux_catalog.specs use Adds, Goes, IsFree, Numbered, tracks_of
+from Rattle.mux_catalog.types use entry-Entry as Entry
+from native.List use get_elem?, length
+from std.List use List
+
+abbrev pub rendition-segment {𝓁} : rendition-segment-given {𝓁, _}
+rendition-segment = record { all = λ now. now.tracks ++ tracks_of now.all-iterator ≡ tracks_of now.args.all; }
+
+abbrev pub tracks-impl-Tracks-close {𝓁} : tracks-impl-Tracks-close-given {𝓁, _}
+tracks-impl-Tracks-close = record { entries = λ _. ⊤; entries-measure = λ now. length now.entries; }
+
+abbrev pub tracks-impl-Tracks-drop_inactive {𝓁} : tracks-impl-Tracks-drop_inactive-given {𝓁, _}
+tracks-impl-Tracks-drop_inactive = record {
+  entries = λ now.
+    Goes now.args.self.old now.self.old × (now.self.old.order.is_written ≡ false) × (now.at ≤ length now.self.old.entries);
+  entries-measure = λ now. length now.self.entries - now.at;
+}
+
+abbrev pub tracks-impl-Tracks-find {𝓁} : tracks-impl-Tracks-find-given {𝓁, _}
+tracks-impl-Tracks-find = record {
+  entries = λ now. now.at ≤ length now.self.now.entries;
+  entries-measure = λ now. length now.self.entries - now.at;
+}
+
+abbrev pub tracks-impl-Tracks-holder {𝓁} : tracks-impl-Tracks-holder-given {𝓁, _}
+tracks-impl-Tracks-holder = record {
+  entries = λ now. (before : List Entry) × (before ++ now.entries-iterator ≡ now.self.now.entries);
+}
+
+abbrev pub tracks-impl-Tracks-put_aside {𝓁} : tracks-impl-Tracks-put_aside-given {𝓁, _}
+tracks-impl-Tracks-put_aside = record {
+  departs = λ now. Goes now.args.self.old now.self.old × (now.at ≤ length now.self.old.entries);
+  departs-measure = λ now. length now.self.entries - now.at;
+  aside = λ now. Goes now.args.self.old now.self.old × (now.at ≤ length now.self.old.entries);
+  aside-measure = λ now. length now.self.entries - now.at;
+}
+
+abbrev pub tracks-impl-Tracks-put_kind {𝓁} : tracks-impl-Tracks-put_kind-given {𝓁, _}
+tracks-impl-Tracks-put_kind = record {
+  entries = λ now.
+    Adds now.self.now.entries now.is_video now.at now.args.all.old now.all.old × (now.at ≤ length now.self.now.entries);
+  entries-measure = λ now. length now.self.entries - now.at;
+}
+
+abbrev pub tracks-impl-Tracks-settle {𝓁} : tracks-impl-Tracks-settle-given {𝓁, _}
+tracks-impl-Tracks-settle = record {
+  spares = λ now. Goes now.args.self.old now.self.old × Numbered now.self.old.entries now.self.old.next_number;
+}
+
+abbrev pub tracks-impl-Tracks-stop {𝓁} : tracks-impl-Tracks-stop-given {𝓁, _}
+tracks-impl-Tracks-stop = record {
+  entries = λ now.
+    Goes now.args.self.old now.self.old × (now.at ≤ length now.self.old.entries)
+    × Numbered now.self.old.entries now.self.old.next_number;
+  entries-measure = λ now. length now.self.entries - now.at;
+}
+
+abbrev pub tracks-impl-Tracks-survive {𝓁} : tracks-impl-Tracks-survive-given {𝓁, _}
+tracks-impl-Tracks-survive = record {
+  entries = λ now. Goes now.args.self.old now.self.old × (now.at ≤ length now.self.old.entries);
+  entries-measure = λ now. length now.self.entries - now.at;
+}
+
+abbrev pub tracks-impl-Tracks-update {𝓁} : tracks-impl-Tracks-update-given {𝓁, _}
+tracks-impl-Tracks-update = record {
+  inactive = λ now. Goes now.args.self.old now.self.old × (now.at ≤ length now.self.old.entries);
+  inactive-measure = λ now. length now.self.entries - now.at;
+  list = λ now. Goes now.args.self.old now.self.old;
+  retired = λ now. Goes now.args.self.old now.self.old;
+}
+
+-- The best so far failed or left.
+abbrev pub tracks-impl-Tracks-vacancy {𝓁} : tracks-impl-Tracks-vacancy-given {𝓁, _}
+tracks-impl-Tracks-vacancy = record {
+  entries = λ now.
+    (now.at ≤ length now.self.now.entries)
+    × ((rank number at : ℕ) → now.best ≡ Some (rank, number, at) → (it : _) → get_elem? now.self.now.entries at ≡ Some it → IsFree it.phase);
+  entries-measure = λ now. length now.self.entries - now.at;
+}

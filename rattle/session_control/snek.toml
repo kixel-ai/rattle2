@@ -5,5 +5,5 @@ deps = [
   "moq_lite",
   "session_parts",
   "session_tracks",
-  "track_parts",
+  "track_ledger",
 ]

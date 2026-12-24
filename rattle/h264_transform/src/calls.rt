@@ -1,6 +1,9 @@
 //! The calls in `mir/calls.txt`. The tests in `generated/h264_transform` compile this same file as Rust.
 
-use crate::{Coefficients, Levels, Qp, forward4x4, quant4x4, satd4x4, scalar_forward4x4, scalar_quant4x4, scalar_satd4x4};
+use crate::{
+    Coefficients, Levels, Qp, forward4x4, forward16x4, quant4x4, quant16x4, satd4x4, satd16x4, satd16x16, scalar_forward4x4, scalar_quant4x4,
+    scalar_satd4x4,
+};
 use record::{Log, Show, call, shown};
 
 struct Here;
@@ -42,6 +45,41 @@ pub fn script() -> String {
             let levels = call!(log, scalar_quant4x4(it, log.made(&28u8, qp), true));
             call!(log, Levels::scan(log.object("scalar levels", &levels)));
             call!(log, Levels::nonzero(log.object("scalar levels", &levels)));
+        }
+    }
+    // A macroblock, whose first four rows are a strip.
+    let (mut src, mut pred) = ([0u8; 256], [0u8; 256]);
+    for it in 0..256usize {
+        src[it] = (it as u8).wrapping_mul(it as u8).wrapping_add(it as u8 / 16);
+        pred[it] = (it as u8).wrapping_mul(3);
+    }
+    call!(log, satd16x16(&src, 16, &pred, 16));
+    call!(log, satd16x16(&src, 16, &pred, 17));
+    call!(log, satd16x4(&src[..64], 16, &pred[..64], 16));
+    call!(log, satd16x4(&src[..64], 17, &pred[..64], 16));
+    call!(log, forward16x4(&src[..63], 16, &pred[..64], 16));
+    let names = ["first of four", "second of four", "third of four", "fourth of four"];
+    for name in names {
+        log.gives(name);
+    }
+    if let Some(it) = call!(log, forward16x4(&src[..64], 16, &pred[..64], 16)) {
+        for at in 0..4usize {
+            call!(log, Coefficients::raster(log.object(names[at], &it[at])));
+        }
+        if let Ok(qp) = Qp::try_from(24) {
+            for name in names {
+                log.object(name, ());
+            }
+            let qp = log.made(&24u8, qp);
+            let levels_of = ["first levels", "second levels", "third levels", "fourth levels"];
+            for name in levels_of {
+                log.gives(name);
+            }
+            let levels = call!(log, quant16x4(it, qp, true));
+            for at in 0..4usize {
+                call!(log, Levels::scan(log.object(levels_of[at], &levels[at])));
+                call!(log, Levels::nonzero(log.object(levels_of[at], &levels[at])));
+            }
         }
     }
     log.into_text()

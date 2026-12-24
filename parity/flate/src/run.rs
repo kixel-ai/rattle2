@@ -11,18 +11,22 @@ pub enum By {
     OursNew,
     ZlibRs,
     ZlibRsNew,
-    /// What safe Rust calls, whose reader is new for each group.
+    /// What safe Rust calls.
     Model,
+    ModelNew,
 }
 
 /// Writes each frame, and gives how many bytes that is.
 pub fn deflate(by: By, frames: &[Frame], times: usize) -> usize {
     let mut total = 0;
     match by {
-        By::Model => {
+        By::Model | By::ModelNew => {
             let mut codec = rattle_model::Encoder::new();
             for it in (0..times).flat_map(|_| frames) {
                 if it.is_first {
+                    if matches!(by, By::ModelNew) {
+                        codec = rattle_model::Encoder::new();
+                    }
                     codec.reset();
                 }
                 let sent = codec.frame(&it.plain).expect("it compresses");
@@ -68,11 +72,14 @@ pub fn deflate(by: By, frames: &[Frame], times: usize) -> usize {
 pub fn inflate(by: By, frames: &[Frame], times: usize) -> usize {
     let mut total = 0;
     match by {
-        By::Model => {
+        By::Model | By::ModelNew => {
             let mut codec = rattle_model::Decoder::new();
             for it in (0..times).flat_map(|_| frames) {
                 if it.is_first {
-                    codec = rattle_model::Decoder::new();
+                    if matches!(by, By::ModelNew) {
+                        codec = rattle_model::Decoder::new();
+                    }
+                    codec.reset();
                 }
                 let frame = codec.frame(&it.sent, it.plain.len()).expect("a frame");
                 total += black_box(frame).iter().map(|it| it.len()).sum::<usize>();

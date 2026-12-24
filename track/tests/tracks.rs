@@ -659,6 +659,21 @@ fn a_track_knows_its_newest_group() {
     assert_eq!(commands.newest(track, u64::MAX), newest(20, 3, true));
     // Of the others, only what is here counts.
     assert_eq!(commands.newest(track, 19), None);
+    drop(commands);
+
+    // One that is asked for again has at least as many frames as before, also before they all came.
+    let (mut tracks, track) = open(Config::new(1 << 20));
+    let group = tracks.commands().begin(track, 7).expect("room");
+    for _ in 0..3 {
+        tracks.commands().write(group, b"some", 0);
+    }
+    tracks.commands().abort(group);
+    let mut viewer = Viewer::new(&mut tracks, track, Some(7), u64::MAX);
+    viewer.read(&mut tracks);
+    let again = tracks.commands().begin(track, 7).expect("it was asked for");
+    tracks.commands().write(again, b"some", 0);
+    assert!(tracks.engine().group_size(track, 7) > 0);
+    assert_eq!(tracks.engine().newest(track, u64::MAX), newest(7, 3, false));
 }
 
 /// A reader learns whether a group is gone because it gave up on it, or because the track did.

@@ -1527,41 +1527,37 @@ fn a_group_waits_for_room_only_so_long() {
     assert_eq!(read(&mut pair.ends[1], reader), [Read::Lost]);
 }
 
-/// A frame without bytes needs room too, and no byte is left to offer again for it.
+/// A frame without bytes needs room too, and no byte is left to offer again for it. The stream's end may follow at once.
 #[test]
-fn the_end_of_a_group_waits_for_an_empty_frame() {
+fn an_empty_frame_waits_for_room() {
     if cfg!(miri) {
         return;
     }
-    let (mut pair, source, sink, _) = subscribed(0, Start::Oldest);
-    let group = pair.ends[0].begin(source, 0).unwrap();
-    assert_eq!(pair.ends[0].write(group, b"a", 0), Some(1));
-    pair.settle();
-    let subscriber = &mut pair.ends[1];
-    let reader = subscriber.open_reader(sink, Some(0)).unwrap();
-    let first = [Read::Group(0), Read::Frame(vec![b'a'])];
-    assert_eq!(read(subscriber, reader), first);
+    let mut peer = Peer::new();
+    peer.answer(1);
+    let group = peer.end.accept(false).unwrap();
+    peer.send(group, &[0, 3, 0, 0, 0, 2, 7]);
+    let first = [Read::Group(0), Read::Frame(vec![7])];
+    assert_eq!(read(&mut peer.end, peer.reader), first);
     // Tracks whose newest groups stay take all that the engine may use.
     let mut hogs = Vec::new();
-    while let Some(track) = subscriber.open_track() {
-        let Some(group) = subscriber.begin(track, 0) else {
+    while let Some(track) = peer.end.open_track() {
+        let Some(group) = peer.end.begin(track, 0) else {
             break;
         };
         hogs.push(group);
     }
-    assert_eq!(pair.ends[0].write(group, b"", 0), Some(0));
-    assert!(pair.ends[0].finish(group));
-    pair.settle();
-    let at = pair.group(0);
-    let is_left = !pair.lanes[at].is_over;
-    assert_eq!(read(&mut pair.ends[1], reader), [], "{is_left}");
+    assert_eq!(peer.end.recv(group, &[1]), 1);
+    peer.end.fin(group);
+    peer.drive();
+    assert_eq!(read(&mut peer.end, peer.reader), []);
     for group in hogs {
-        pair.ends[1].abort(group);
+        peer.end.abort(group);
     }
-    pair.settle();
+    peer.drive();
     assert_eq!(
-        read(&mut pair.ends[1], reader),
-        [Read::Frame(Vec::new()), Read::Finished]
+        read(&mut peer.end, peer.reader),
+        [Read::Frame(Vec::new()), Read::Cut]
     );
-    assert_eq!(pair.lanes[at].reset, None);
+    assert!(peer.events.iter().any(|it| is_complete(it, peer.asked)));
 }

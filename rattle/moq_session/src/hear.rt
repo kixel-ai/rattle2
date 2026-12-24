@@ -211,6 +211,10 @@ impl Session {
         let waker = self.waker(id);
         let Some(stream) = self.streams.get(id) else { return 0 };
         let Role::GroupIn(group) = &stream.role else { return 0 };
+        if stream.is_waiting && group.is_begun() {
+            // The engine says when there is room.
+            return bytes.len();
+        }
         let at = group.subscription;
         let key = group.key;
         let track = match self.subscription(at) {
@@ -228,6 +232,7 @@ impl Session {
             return 0;
         }
         let Some(stream) = self.streams.get_mut(id) else { return 0 };
+        stream.is_waiting = false;
         let Role::GroupIn(group) = &mut stream.role else { return 0 };
         match group.hear(engine, &mut stream.inbox, bytes) {
             Ok(0) if !group.is_owing() => {}

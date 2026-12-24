@@ -2310,7 +2310,6 @@ Rust and TypeScript already send different frames of some values, so one core fo
 | The text of 1.0, -0.0 and 10^20 | `1.0`, `-0.0` and `1e+20` | `1`, `0` and `100000000000000000000` |
 | When a group is full | By Rust's text | By TypeScript's, so it can be a frame sooner or later |
 | After a value that no group has room for | The group goes on | A new group, even if the value is the old one |
-| A limit for a reader | `max_size`, off unless it is set | None |
 
 ### A value is one block
 

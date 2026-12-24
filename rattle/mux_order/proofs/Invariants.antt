@@ -3,18 +3,21 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ◌-◌, ◌≤◌
-from RattleGenerated.Prelude use true, ⊤, ◌≡◌
+from RattleGenerated.Prelude use false, true, ⊤, ◌++◌, ◌≡◌, ◌≢◌
 from Rattle.mux_order.crate.given use
     lane-impl-Lane-emit-given,
+    order-impl-Order-add-given,
     order-impl-Order-all_described-given,
     order-impl-Order-all_drained-given,
     order-impl-Order-all_finished-given,
     order-impl-Order-begin-given,
     order-impl-Order-completed-given,
     order-impl-Order-ended-given,
+    order-impl-Order-is_queued-given,
     order-impl-Order-pending-given,
+    order-impl-Order-remove-given,
     order-impl-Order-stop-given
-from Rattle.mux_order.specs use Before, Drained, Keeps
+from Rattle.mux_order.specs use Before, Drained, Keeps, Unqueued, Waits
 from native.List use length
 
 abbrev pub lane-impl-Lane-emit {𝓁} : lane-impl-Lane-emit-given {𝓁, _}
@@ -51,4 +54,18 @@ abbrev pub order-impl-Order-ended {𝓁} : order-impl-Order-ended-given {𝓁, _
 order-impl-Order-ended = record {
   lanes = λ now. Before now.best now.track × (now.track ≤ length now.self.now.lanes);
   lanes-measure = λ now. length now.self.lanes - now.track;
+}
+
+abbrev pub order-impl-Order-add {𝓁} : order-impl-Order-add-given {𝓁, _}
+order-impl-Order-add = record { lanes = λ now. now.place ≤ length now.self.old.lanes; lanes-measure = λ now. length now.self.lanes - now.place; }
+
+abbrev pub order-impl-Order-is_queued {𝓁} : order-impl-Order-is_queued-given {𝓁, _}
+order-impl-Order-is_queued = record {
+  queued = λ now. now.is_queued ≡ false → Unqueued now.queued-iterator now.track → Unqueued now.self.now.queued now.track;
+}
+
+abbrev pub order-impl-Order-remove {𝓁} : order-impl-Order-remove-given {𝓁, _}
+order-impl-Order-remove = record {
+  queued = λ now. (track : _) (who : _) (frames bytes : _) → track ≢ now.track → Waits now.args.self.old.queued track who frames bytes
+    → Waits (now.self.old.queued ++ now.queued-iterator) track who frames bytes;
 }

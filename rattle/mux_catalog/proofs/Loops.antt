@@ -1,0 +1,170 @@
+-- What the loops over the tracks add up to.
+from RattleGenerated.Prelude use ThisTarget
+mod Loops ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use Ok, Some, [], false, inl, inr, length, refl, true, ℕ, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Auto use auto
+use Rattle.mux_catalog.crate.needs as needs
+from Rattle.mux_catalog.crate.proofs.Rules use goes_on, same_goes
+from Rattle.mux_catalog.crate.proofs.Segment use same_bytes
+from Rattle.mux_catalog.crate.proofs.Steps use order_goes
+from Rattle.mux_catalog.specs use Goes, IsFree, Numbered, Takes
+from Rattle.mux_catalog.types use entry-Entry as Entry, tracks-Tracks as Tracks
+from Rattle.mux_order.types use order-Order as Order
+from native.List use get_elem?
+from std.List use List
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- One more track is done, and none is gone.
+abbrev Turned : (old new : Tracks) → Type 0
+Turned old new = Goes old new × (length new.entries ≡ length old.entries)
+
+past : (start old new : Tracks) (at len next : ℕ) → Goes start old → Turned old new → len ≡ length old.entries → at < len → next ≡ at + 1
+    → Goes start new × (next ≤ length new.entries)
+past start old new at len next before now len_ more next_ =
+    let same = now.1 in
+    (goes_on start old new before now.0, omega)
+
+-- This one is gone, so the next one has its place.
+gone : (start old new : Tracks) (at len : ℕ) → Goes start old → Goes old new → (at < length old.entries → length new.entries + 1 ≡ length old.entries)
+    → len ≡ length old.entries → at < len → Goes start new × (at ≤ length new.entries)
+gone start old new at len before now shorter len_ more =
+    let fewer = shorter omega in
+    (goes_on start old new before now, omega)
+
+still : (old new : Tracks) → new ≡ old → Turned old new
+still old new same = subst (λ t. Turned old t) (sym same) (same_goes old, refl)
+
+pub tracks-impl-Tracks-find-returns-then-eq {𝓁} : needs.tracks-impl-Tracks-find-returns-then-eq-goal {𝓁}
+tracks-impl-Tracks-find-returns-then-eq known at is entry here =
+    let same = same_bytes known.element-value.value.name known.args.name.now (sym known.eq.ensures.value ∙ known.if-eq.is) in
+    inl (grind (auto, same, known.element-value.is, known.deref.ensures, is, here))
+
+pub tracks-impl-Tracks-update-inactive-preserved {𝓁} : needs.tracks-impl-Tracks-update-inactive-preserved-goal {𝓁}
+tracks-impl-Tracks-update-inactive-preserved known =
+    past known.args.self.old known.inactive.self known.borrow-mark.new known.inactive.at known.len.result known.at.result known.inactive.invariant.0
+      (known.mark.ensures.goes, known.mark.ensures.length) known.len.ensures.value known.inactive-test.is known.at.is
+
+pub tracks-impl-Tracks-update-list-preserved-2 {𝓁} : needs.tracks-impl-Tracks-update-list-preserved-2-goal {𝓁}
+tracks-impl-Tracks-update-list-preserved-2 known =
+    let start = known.args.self.old in
+    let before = known.list.self in
+    goes_on start before known.match-find.self known.list.invariant (elim known.match-find.branch [
+      inl way ↦ subst (λ t. Goes before t) (sym way.self-is) (way.list_again.ensures.value _ way.in_ok-list_again.is)
+      | inr way ↦ subst (λ t. Goes before t) (sym way.self-is) (elim way.after-if-is_written.branch [
+        inl one ↦ subst (λ t. Goes before t) (sym one.self-is) (same_goes before)
+        | inr one ↦ subst (λ t. Goes before t) (sym one.self-is) (one.declare.ensures.value _ one.in_ok-declare.is)
+      ])
+    ])
+
+pub tracks-impl-Tracks-update-retired-init {𝓁} : needs.tracks-impl-Tracks-update-retired-init-goal {𝓁}
+tracks-impl-Tracks-update-retired-init known =
+    goes_on known.args.self.old known.list.self known.if-is_written-2.self known.list.invariant (elim known.if-is_written-2.branch [
+      inl way ↦ subst (λ t. Goes known.list.self t) (sym way.self-is) (way.put_aside.ensures.value _ way.in_ok-put_aside.is)
+      | inr way ↦ subst (λ t. Goes known.list.self t) (sym way.self-is) way.drop_inactive.ensures.value
+    ])
+
+pub tracks-impl-Tracks-update-returns {𝓁} : needs.tracks-impl-Tracks-update-returns-goal {𝓁}
+tracks-impl-Tracks-update-returns known it ok =
+    subst (λ t. Goes known.args.self.old t) (sym known.end-self)
+      (goes_on known.args.self.old known.if-is_written-2.self known.borrow-settle-2.new known.retired.invariant
+        (known.settle.ensures.value _ known.in_ok-settle.is))
+
+pub tracks-impl-Tracks-put_aside-departs-preserved {𝓁} : needs.tracks-impl-Tracks-put_aside-departs-preserved-goal {𝓁}
+tracks-impl-Tracks-put_aside-departs-preserved known =
+    let old = known.departs.self in
+    let turned : Turned old known.if-not-is_active.self = elim known.if-not-is_active.branch [
+        inl way ↦ subst (λ t. Turned old t) (sym way.self-is) (way.depart.ensures.goes _ way.in_ok-depart.is, way.depart.ensures.length)
+        | inr way ↦ still old _ way.self-is
+      ] in
+    past known.args.self.old old known.if-not-is_active.self known.departs.at known.len.result known.at.result known.departs.invariant.0
+      turned known.len.ensures.value known.departs-test.is known.at.is
+
+pub tracks-impl-Tracks-put_aside-aside-preserved {𝓁} : needs.tracks-impl-Tracks-put_aside-aside-preserved-goal {𝓁}
+tracks-impl-Tracks-put_aside-aside-preserved known =
+    gone known.args.self.old known.aside.self known.borrow-remove-then-is_spent.new known.aside.at known.len-2.result known.aside.invariant.0
+      known.remove.ensures.goes known.remove.ensures.shorter known.len-2.ensures.value known.aside-test.is
+
+pub tracks-impl-Tracks-put_aside-aside-preserved-2 {𝓁} : needs.tracks-impl-Tracks-put_aside-aside-preserved-2-goal {𝓁}
+tracks-impl-Tracks-put_aside-aside-preserved-2 known =
+    let old = known.aside.self in
+    let turned : Turned old known.after-if-is_drained.self = elim known.after-if-is_drained.branch [
+        inl way ↦ subst (λ t. Turned old t) (sym way.self-is) (way.mark.ensures.goes, way.mark.ensures.length)
+        | inr way ↦ still old _ way.self-is
+      ] in
+    past known.args.self.old old known.after-if-is_drained.self known.aside.at known.len-2.result known.at.result known.aside.invariant.0
+      turned known.len-2.ensures.value known.aside-test.is known.at.is
+
+pub tracks-impl-Tracks-drop_inactive-entries-preserved {𝓁} : needs.tracks-impl-Tracks-drop_inactive-entries-preserved-goal {𝓁}
+tracks-impl-Tracks-drop_inactive-entries-preserved known =
+    let start = known.args.self.old in
+    let old = known.entries.self in
+    let new = known.if-is_active.self in
+    let rest : Goes start new × (known.if-is_active.at ≤ length new.entries) = elim known.if-is_active.branch [
+        inl way ↦ past start old new known.entries.at known.len.result known.if-is_active.at known.entries.invariant.0 (still old new way.self-is)
+          known.len.ensures.value known.entries-test.is (way.at-is ∙ way.at.is)
+        | inr way ↦ subst (λ n. Goes start new × (n ≤ length new.entries)) (sym way.at-is)
+          (gone start old new known.entries.at known.len.result known.entries.invariant.0
+            (subst (λ t. Goes old t) (sym way.self-is) way.remove.ensures.goes)
+            (subst (λ (t : Tracks). known.entries.at < length old.entries → length t.entries + 1 ≡ length old.entries) (sym way.self-is) way.remove.ensures.shorter)
+            known.len.ensures.value known.entries-test.is)
+      ] in
+    (rest.0,
+     elim known.if-is_active.branch [
+       inl way ↦ ap (λ (t : Tracks). t.order.is_written) way.self-is ∙ known.entries.invariant.1
+       | inr way ↦ ap (λ (t : Tracks). t.order.is_written) way.self-is ∙ way.remove.ensures.written ∙ known.entries.invariant.1
+     ],
+     rest.1)
+
+pub tracks-impl-Tracks-settle-spares-init {𝓁} : needs.tracks-impl-Tracks-settle-spares-init-goal {𝓁}
+tracks-impl-Tracks-settle-spares-init known = (same_goes known.args.self.old, known.ranges.self-invariant.numbered)
+
+pub tracks-impl-Tracks-settle-reopen-requires {𝓁} : needs.tracks-impl-Tracks-settle-reopen-requires-goal {𝓁}
+tracks-impl-Tracks-settle-reopen-requires known = known.vacancy.ensures.value known.in-Track.field-0 known.in-Track.is known.in-Some.field-0.name
+
+pub tracks-impl-Tracks-settle-spares-preserved {𝓁} : needs.tracks-impl-Tracks-settle-spares-preserved-goal {𝓁}
+tracks-impl-Tracks-settle-spares-preserved known =
+    let start = known.args.self.old in
+    let old = known.spares.self in
+    elim known.match-vacancy.branch [
+      inl way ↦ subst (λ (t : Tracks). Goes start t × Numbered t.entries t.next_number) (sym way.self-is) known.spares.invariant
+      | inr way ↦ subst (λ (t : Tracks). Goes start t × Numbered t.entries t.next_number) (sym way.self-is)
+        (goes_on start old way.borrow-reopen-in-Track.new known.spares.invariant.0 (way.reopen.ensures.value _ way.in_ok-reopen.is),
+         way.ranges-returned-self.self-invariant.numbered)
+    ]
+
+pub tracks-impl-Tracks-survive-entries-preserved {𝓁} : needs.tracks-impl-Tracks-survive-entries-preserved-goal {𝓁}
+tracks-impl-Tracks-survive-entries-preserved known =
+    gone known.args.self.old known.entries.self known.borrow-remove-then-not-is_described.new known.entries.at known.len.result known.entries.invariant.0
+      known.remove.ensures.goes known.remove.ensures.shorter known.len.ensures.value known.entries-test.is
+
+pub tracks-impl-Tracks-survive-entries-preserved-2 {𝓁} : needs.tracks-impl-Tracks-survive-entries-preserved-2-goal {𝓁}
+tracks-impl-Tracks-survive-entries-preserved-2 known =
+    let old = known.entries.self in
+    let turned : Turned old known.if-is_failed.self = elim known.if-is_failed.branch [
+        inl way ↦ subst (λ t. Turned old t) (sym way.self-is) (way.mark.ensures.goes, way.mark.ensures.length)
+        | inr way ↦ still old _ way.self-is
+      ] in
+    past known.args.self.old old known.if-is_failed.self known.entries.at known.len.result known.at.result known.entries.invariant.0
+      turned known.len.ensures.value known.entries-test.is known.at.is
+
+pub tracks-impl-Tracks-survive-returns {𝓁} : needs.tracks-impl-Tracks-survive-returns-goal {𝓁}
+tracks-impl-Tracks-survive-returns known it ok =
+    subst (λ t. Goes known.args.self.old t) (sym known.end-self)
+      (goes_on known.args.self.old known.entries.self known.borrow-settle-2.new known.entries.invariant.0
+        (known.settle-is_continued.ensures.value _ known.in_ok-is_continued.is))
+
+pub tracks-impl-Tracks-stop-entries-preserved {𝓁} : needs.tracks-impl-Tracks-stop-entries-preserved-goal {𝓁}
+tracks-impl-Tracks-stop-entries-preserved known =
+    let old = known.entries.self in
+    let new = known.if-not-is_aside.self in
+    let turned : Turned old new = elim known.if-not-is_aside.branch [
+        inl way ↦ subst (λ t. Turned old t) (sym way.self-is) (way.turn.ensures.goes, way.turn.ensures.length)
+        | inr way ↦ still old _ way.self-is
+      ] in
+    let rest = past known.args.self.old old new known.entries.at known.len.result known.at.result known.entries.invariant.0
+      turned known.len.ensures.value known.entries-test.is known.at.is in
+    (rest.0, rest.1, elim known.if-not-is_aside.branch [
+       inl way ↦ subst (λ (t : Tracks). Numbered t.entries t.next_number) (sym way.self-is) way.ranges-returned-self.self-invariant.numbered
+       | inr way ↦ subst (λ (t : Tracks). Numbered t.entries t.next_number) (sym way.self-is) known.entries.invariant.2
+     ])

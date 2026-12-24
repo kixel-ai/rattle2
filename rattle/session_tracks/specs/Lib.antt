@@ -1,0 +1,8 @@
+from RattleGenerated.Prelude use Bool, true, ⊤, ◌≡◌
+from Rattle.session_tracks.types use Again, Crowded, Failed, Full, Idle, Open, publish-Pumped
+
+-- A subscription that waits for a stream has said where its range starts.
+abbrev pub WaitsAnswered : Bool → publish-Pumped → Type 0
+WaitsAnswered is_resolved Full = is_resolved ≡ true
+WaitsAnswered is_resolved Crowded = is_resolved ≡ true
+WaitsAnswered _ _ = ⊤

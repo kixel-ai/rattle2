@@ -1,0 +1,65 @@
+//! What arrived of a message that isn't whole yet.
+
+/// The most bytes that wait on one stream: the longest message, with its number and its length.
+pub const IN_MAX: usize = 0xffff + 18;
+
+/// The start of a message.
+#[derive(Drop)]
+pub struct Inbox {
+    bytes: Vec<u8>,
+    /// How many of them were read.
+    read: usize,
+    ghost bounded: { length bytes ≤ types.inbox-IN_MAX },
+    ghost within: { read ≤ length bytes },
+}
+
+impl Inbox {
+    pub fn new() -> Inbox {
+        Inbox { bytes: Vec::new(), read: 0 }
+    }
+
+    /// How many bytes it has.
+    pub fn held(&self) -> usize
+        ensures { (result ≡ length self.now.bytes) × (result ≤ types.inbox-IN_MAX) }
+    {
+        self.bytes.len()
+    }
+
+    /// What wasn't read.
+    pub fn unread(&self) -> &[u8]
+        ensures { length result.now ≡ length self.now.bytes - self.now.read }
+    {
+        self.bytes.as_slice().split_at(self.read).1
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.read == self.bytes.len()
+    }
+
+    /// Takes as many of these as fit, and gives how many.
+    pub fn take(&mut self, bytes: &[u8]) -> usize
+        ensures { result ≤ length bytes.now }
+    {
+        let count = bytes.len().min(IN_MAX - self.bytes.len());
+        self.bytes.extend_from_slice(bytes.split_at(count).0);
+        count
+    }
+
+    /// The next so many were read.
+    pub fn skip(&mut self, count: usize) {
+        self.read += count.min(self.bytes.len() - self.read);
+        if self.read == self.bytes.len() {
+            self.bytes.clear();
+            self.read = 0;
+        }
+    }
+
+    /// Makes room of what was read.
+    pub fn compact(&mut self) {
+        if self.read > 0 {
+            let rest = self.bytes.as_slice().split_at(self.read).1.to_vec();
+            self.bytes = rest;
+            self.read = 0;
+        }
+    }
+}

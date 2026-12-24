@@ -2549,7 +2549,7 @@ What moq-mux's [`container/fmp4`](https://github.com/moq-dev/moq/tree/ed17f7d78b
 | Which durations it finds, where it cuts, and which track is next | **Tested** only |
 | It writes the same bytes as moq-mux, and refuses the same | **Tested** by `just parity moq_mux_fmp4`: 24 million random scripts for fragments, a million each for scales and streams of up to three tracks, 200,000 each for init segments and segments taken over, 5,800 variants of [30 init segments that other packagers wrote](parity/mux/inits), and each fragment in moq-mux's own `.mp4` files, written again in 4,096 ways |
 
-We planted a box that is a byte too short, a scale from the wrong track and a frame that is skipped, each once where a proof covers it and once where none does. The proofs failed, and `just parity` saw the others.
+We planted a box that is a byte too short, a scale from the wrong track and a frame that is skipped, each once where a proof covers it and once where none does. The proofs failed, and `just parity` saw the others. It also saw a `pasp` that isn't in lowest terms, and a `trex` of another packager that is ignored.
 
 A few things differ from moq-mux:
 

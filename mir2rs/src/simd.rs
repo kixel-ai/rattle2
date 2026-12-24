@@ -444,11 +444,6 @@ mod arch {
 }
 
 #[cfg(all(target_arch = "aarch64", target_feature = "neon", not(mir2rs_scalar)))]
-#[expect(
-    clippy::missing_transmute_annotations,
-    clippy::useless_transmute,
-    reason = "each instruction says which lanes it takes and gives"
-)]
 mod arch {
     use super::{Kind, Kind::*, Op, Op::*, Register};
     use core::arch::aarch64::*;
@@ -457,10 +452,13 @@ mod arch {
     pub type Narrow = uint8x16_t;
     pub type Wide = Narrow;
 
-    /// Runs an instruction on registers that hold other lanes.
+    /// Runs an instruction on registers that hold other lanes: these, and what it gives if that differs.
     macro_rules! on {
-        ($instruction:ident($($value:expr),+)) => {
-            transmute($instruction($(transmute($value)),+))
+        ($instruction:ident($($value:expr),+): $lanes:ty) => {
+            on!($instruction($($value),+): $lanes => $lanes)
+        };
+        ($instruction:ident($($value:expr),+): $lanes:ty => $result:ty) => {
+            transmute::<$result, uint8x16_t>($instruction($(transmute::<uint8x16_t, $lanes>($value)),+))
         };
     }
 
@@ -487,67 +485,67 @@ mod arch {
             Some(unsafe {
                 match (op, kind) {
                     (Add, I8 | U8) => vaddq_u8(a, b),
-                    (Add, I16 | U16) => on!(vaddq_u16(a, b)),
-                    (Add, I32 | U32) => on!(vaddq_u32(a, b)),
-                    (Add, I64 | U64) => on!(vaddq_u64(a, b)),
-                    (Add, F32) => on!(vaddq_f32(a, b)),
-                    (Add, F64) => on!(vaddq_f64(a, b)),
+                    (Add, I16 | U16) => on!(vaddq_u16(a, b): uint16x8_t),
+                    (Add, I32 | U32) => on!(vaddq_u32(a, b): uint32x4_t),
+                    (Add, I64 | U64) => on!(vaddq_u64(a, b): uint64x2_t),
+                    (Add, F32) => on!(vaddq_f32(a, b): float32x4_t),
+                    (Add, F64) => on!(vaddq_f64(a, b): float64x2_t),
                     (Sub, I8 | U8) => vsubq_u8(a, b),
-                    (Sub, I16 | U16) => on!(vsubq_u16(a, b)),
-                    (Sub, I32 | U32) => on!(vsubq_u32(a, b)),
-                    (Sub, I64 | U64) => on!(vsubq_u64(a, b)),
-                    (Sub, F32) => on!(vsubq_f32(a, b)),
-                    (Sub, F64) => on!(vsubq_f64(a, b)),
+                    (Sub, I16 | U16) => on!(vsubq_u16(a, b): uint16x8_t),
+                    (Sub, I32 | U32) => on!(vsubq_u32(a, b): uint32x4_t),
+                    (Sub, I64 | U64) => on!(vsubq_u64(a, b): uint64x2_t),
+                    (Sub, F32) => on!(vsubq_f32(a, b): float32x4_t),
+                    (Sub, F64) => on!(vsubq_f64(a, b): float64x2_t),
                     (Mul, I8 | U8) => vmulq_u8(a, b),
-                    (Mul, I16 | U16) => on!(vmulq_u16(a, b)),
-                    (Mul, I32 | U32) => on!(vmulq_u32(a, b)),
-                    (Mul, F32) => on!(vmulq_f32(a, b)),
-                    (Mul, F64) => on!(vmulq_f64(a, b)),
-                    (Div, F32) => on!(vdivq_f32(a, b)),
-                    (Div, F64) => on!(vdivq_f64(a, b)),
-                    (SaturatingAdd, I8) => on!(vqaddq_s8(a, b)),
+                    (Mul, I16 | U16) => on!(vmulq_u16(a, b): uint16x8_t),
+                    (Mul, I32 | U32) => on!(vmulq_u32(a, b): uint32x4_t),
+                    (Mul, F32) => on!(vmulq_f32(a, b): float32x4_t),
+                    (Mul, F64) => on!(vmulq_f64(a, b): float64x2_t),
+                    (Div, F32) => on!(vdivq_f32(a, b): float32x4_t),
+                    (Div, F64) => on!(vdivq_f64(a, b): float64x2_t),
+                    (SaturatingAdd, I8) => on!(vqaddq_s8(a, b): int8x16_t),
                     (SaturatingAdd, U8) => vqaddq_u8(a, b),
-                    (SaturatingAdd, I16) => on!(vqaddq_s16(a, b)),
-                    (SaturatingAdd, U16) => on!(vqaddq_u16(a, b)),
-                    (SaturatingAdd, I32) => on!(vqaddq_s32(a, b)),
-                    (SaturatingAdd, U32) => on!(vqaddq_u32(a, b)),
-                    (SaturatingAdd, I64) => on!(vqaddq_s64(a, b)),
-                    (SaturatingAdd, U64) => on!(vqaddq_u64(a, b)),
-                    (SaturatingSub, I8) => on!(vqsubq_s8(a, b)),
+                    (SaturatingAdd, I16) => on!(vqaddq_s16(a, b): int16x8_t),
+                    (SaturatingAdd, U16) => on!(vqaddq_u16(a, b): uint16x8_t),
+                    (SaturatingAdd, I32) => on!(vqaddq_s32(a, b): int32x4_t),
+                    (SaturatingAdd, U32) => on!(vqaddq_u32(a, b): uint32x4_t),
+                    (SaturatingAdd, I64) => on!(vqaddq_s64(a, b): int64x2_t),
+                    (SaturatingAdd, U64) => on!(vqaddq_u64(a, b): uint64x2_t),
+                    (SaturatingSub, I8) => on!(vqsubq_s8(a, b): int8x16_t),
                     (SaturatingSub, U8) => vqsubq_u8(a, b),
-                    (SaturatingSub, I16) => on!(vqsubq_s16(a, b)),
-                    (SaturatingSub, U16) => on!(vqsubq_u16(a, b)),
-                    (SaturatingSub, I32) => on!(vqsubq_s32(a, b)),
-                    (SaturatingSub, U32) => on!(vqsubq_u32(a, b)),
-                    (SaturatingSub, I64) => on!(vqsubq_s64(a, b)),
-                    (SaturatingSub, U64) => on!(vqsubq_u64(a, b)),
-                    (Min, I8) => on!(vminq_s8(a, b)),
+                    (SaturatingSub, I16) => on!(vqsubq_s16(a, b): int16x8_t),
+                    (SaturatingSub, U16) => on!(vqsubq_u16(a, b): uint16x8_t),
+                    (SaturatingSub, I32) => on!(vqsubq_s32(a, b): int32x4_t),
+                    (SaturatingSub, U32) => on!(vqsubq_u32(a, b): uint32x4_t),
+                    (SaturatingSub, I64) => on!(vqsubq_s64(a, b): int64x2_t),
+                    (SaturatingSub, U64) => on!(vqsubq_u64(a, b): uint64x2_t),
+                    (Min, I8) => on!(vminq_s8(a, b): int8x16_t),
                     (Min, U8) => vminq_u8(a, b),
-                    (Min, I16) => on!(vminq_s16(a, b)),
-                    (Min, U16) => on!(vminq_u16(a, b)),
-                    (Min, I32) => on!(vminq_s32(a, b)),
-                    (Min, U32) => on!(vminq_u32(a, b)),
-                    (Max, I8) => on!(vmaxq_s8(a, b)),
+                    (Min, I16) => on!(vminq_s16(a, b): int16x8_t),
+                    (Min, U16) => on!(vminq_u16(a, b): uint16x8_t),
+                    (Min, I32) => on!(vminq_s32(a, b): int32x4_t),
+                    (Min, U32) => on!(vminq_u32(a, b): uint32x4_t),
+                    (Max, I8) => on!(vmaxq_s8(a, b): int8x16_t),
                     (Max, U8) => vmaxq_u8(a, b),
-                    (Max, I16) => on!(vmaxq_s16(a, b)),
-                    (Max, U16) => on!(vmaxq_u16(a, b)),
-                    (Max, I32) => on!(vmaxq_s32(a, b)),
-                    (Max, U32) => on!(vmaxq_u32(a, b)),
+                    (Max, I16) => on!(vmaxq_s16(a, b): int16x8_t),
+                    (Max, U16) => on!(vmaxq_u16(a, b): uint16x8_t),
+                    (Max, I32) => on!(vmaxq_s32(a, b): int32x4_t),
+                    (Max, U32) => on!(vmaxq_u32(a, b): uint32x4_t),
                     (And, _) => vandq_u8(a, b),
                     (Or, _) => vorrq_u8(a, b),
                     (Xor, _) => veorq_u8(a, b),
                     (Eq, I8 | U8) => vceqq_u8(a, b),
-                    (Eq, I16 | U16) => on!(vceqq_u16(a, b)),
-                    (Eq, I32 | U32) => on!(vceqq_u32(a, b)),
-                    (Eq, I64 | U64) => on!(vceqq_u64(a, b)),
-                    (Gt, I8) => on!(vcgtq_s8(a, b)),
+                    (Eq, I16 | U16) => on!(vceqq_u16(a, b): uint16x8_t),
+                    (Eq, I32 | U32) => on!(vceqq_u32(a, b): uint32x4_t),
+                    (Eq, I64 | U64) => on!(vceqq_u64(a, b): uint64x2_t),
+                    (Gt, I8) => vcgtq_s8(vreinterpretq_s8_u8(a), vreinterpretq_s8_u8(b)),
                     (Gt, U8) => vcgtq_u8(a, b),
-                    (Gt, I16) => on!(vcgtq_s16(a, b)),
-                    (Gt, U16) => on!(vcgtq_u16(a, b)),
-                    (Gt, I32) => on!(vcgtq_s32(a, b)),
-                    (Gt, U32) => on!(vcgtq_u32(a, b)),
-                    (Gt, I64) => on!(vcgtq_s64(a, b)),
-                    (Gt, U64) => on!(vcgtq_u64(a, b)),
+                    (Gt, I16) => on!(vcgtq_s16(a, b): int16x8_t => uint16x8_t),
+                    (Gt, U16) => on!(vcgtq_u16(a, b): uint16x8_t),
+                    (Gt, I32) => on!(vcgtq_s32(a, b): int32x4_t => uint32x4_t),
+                    (Gt, U32) => on!(vcgtq_u32(a, b): uint32x4_t),
+                    (Gt, I64) => on!(vcgtq_s64(a, b): int64x2_t => uint64x2_t),
+                    (Gt, U64) => on!(vcgtq_u64(a, b): uint64x2_t),
                     _ => return None,
                 }
             })
@@ -559,9 +557,9 @@ mod arch {
             let amounts = unsafe {
                 match kind {
                     I8 | U8 => vdupq_n_u8(amount as u8),
-                    I16 | U16 => transmute(vdupq_n_u16(amount as u16)),
-                    I32 | U32 => transmute(vdupq_n_u32(amount)),
-                    _ => transmute(vdupq_n_u64(amount as u64)),
+                    I16 | U16 => vreinterpretq_u8_u16(vdupq_n_u16(amount as u16)),
+                    I32 | U32 => vreinterpretq_u8_u32(vdupq_n_u32(amount)),
+                    _ => vreinterpretq_u8_u64(vdupq_n_u64(amount as u64)),
                 }
             };
             Self::shift_each(is_left, kind, a, amounts)
@@ -577,7 +575,7 @@ mod arch {
                         let by = vreinterpretq_s8_u8(amounts);
                         let by = if is_left { by } else { vnegq_s8(by) };
                         match kind {
-                            I8 => on!(vshlq_s8(a, by)),
+                            I8 => vreinterpretq_u8_s8(vshlq_s8(vreinterpretq_s8_u8(a), by)),
                             _ => vshlq_u8(a, by),
                         }
                     }
@@ -585,24 +583,24 @@ mod arch {
                         let by = vreinterpretq_s16_u8(amounts);
                         let by = if is_left { by } else { vnegq_s16(by) };
                         match kind {
-                            I16 => on!(vshlq_s16(a, by)),
-                            _ => on!(vshlq_u16(a, by)),
+                            I16 => vreinterpretq_u8_s16(vshlq_s16(vreinterpretq_s16_u8(a), by)),
+                            _ => vreinterpretq_u8_u16(vshlq_u16(vreinterpretq_u16_u8(a), by)),
                         }
                     }
                     I32 | U32 => {
                         let by = vreinterpretq_s32_u8(amounts);
                         let by = if is_left { by } else { vnegq_s32(by) };
                         match kind {
-                            I32 => on!(vshlq_s32(a, by)),
-                            _ => on!(vshlq_u32(a, by)),
+                            I32 => vreinterpretq_u8_s32(vshlq_s32(vreinterpretq_s32_u8(a), by)),
+                            _ => vreinterpretq_u8_u32(vshlq_u32(vreinterpretq_u32_u8(a), by)),
                         }
                     }
                     I64 | U64 => {
                         let by = vreinterpretq_s64_u8(amounts);
                         let by = if is_left { by } else { vnegq_s64(by) };
                         match kind {
-                            I64 => on!(vshlq_s64(a, by)),
-                            _ => on!(vshlq_u64(a, by)),
+                            I64 => vreinterpretq_u8_s64(vshlq_s64(vreinterpretq_s64_u8(a), by)),
+                            _ => vreinterpretq_u8_u64(vshlq_u64(vreinterpretq_u64_u8(a), by)),
                         }
                     }
                     F32 | F64 => return None,
@@ -621,22 +619,28 @@ mod arch {
             Some(unsafe {
                 match kind {
                     I8 | U8 => {
-                        let bits = vandq_u8(vcltzq_s8(transmute(a)), transmute(EACH_8));
+                        let bits = vandq_u8(
+                            vcltzq_s8(vreinterpretq_s8_u8(a)),
+                            transmute::<[u8; 16], uint8x16_t>(EACH_8),
+                        );
                         // Each adds neighbors, until those of a half are in one byte.
                         let pairs = vpaddq_u8(bits, bits);
                         let fours = vpaddq_u8(pairs, pairs);
                         let halves = vpaddq_u8(fours, fours);
                         vgetq_lane_u16::<0>(vreinterpretq_u16_u8(halves)) as u64
                     }
-                    I16 | U16 => {
-                        vaddvq_u16(vandq_u16(vcltzq_s16(transmute(a)), transmute(EACH_16))) as u64
-                    }
-                    I32 | U32 => {
-                        vaddvq_u32(vandq_u32(vcltzq_s32(transmute(a)), transmute(EACH_32))) as u64
-                    }
-                    I64 | U64 => {
-                        vaddvq_u64(vandq_u64(vcltzq_s64(transmute(a)), transmute(EACH_64)))
-                    }
+                    I16 | U16 => vaddvq_u16(vandq_u16(
+                        vcltzq_s16(vreinterpretq_s16_u8(a)),
+                        transmute::<[u16; 8], uint16x8_t>(EACH_16),
+                    )) as u64,
+                    I32 | U32 => vaddvq_u32(vandq_u32(
+                        vcltzq_s32(vreinterpretq_s32_u8(a)),
+                        transmute::<[u32; 4], uint32x4_t>(EACH_32),
+                    )) as u64,
+                    I64 | U64 => vaddvq_u64(vandq_u64(
+                        vcltzq_s64(vreinterpretq_s64_u8(a)),
+                        transmute::<[u64; 2], uint64x2_t>(EACH_64),
+                    )),
                     F32 | F64 => return None,
                 }
             })
@@ -647,12 +651,12 @@ mod arch {
             // SAFETY: as above.
             Some(unsafe {
                 match kind {
-                    I8 => transmute(vmovl_s8(vget_low_s8(transmute(a)))),
-                    U8 => transmute(vmovl_u8(vget_low_u8(a))),
-                    I16 => transmute(vmovl_s16(vget_low_s16(transmute(a)))),
-                    U16 => transmute(vmovl_u16(vget_low_u16(transmute(a)))),
-                    I32 => transmute(vmovl_s32(vget_low_s32(transmute(a)))),
-                    U32 => transmute(vmovl_u32(vget_low_u32(transmute(a)))),
+                    I8 => vreinterpretq_u8_s16(vmovl_s8(vget_low_s8(vreinterpretq_s8_u8(a)))),
+                    U8 => vreinterpretq_u8_u16(vmovl_u8(vget_low_u8(a))),
+                    I16 => vreinterpretq_u8_s32(vmovl_s16(vget_low_s16(vreinterpretq_s16_u8(a)))),
+                    U16 => vreinterpretq_u8_u32(vmovl_u16(vget_low_u16(vreinterpretq_u16_u8(a)))),
+                    I32 => vreinterpretq_u8_s64(vmovl_s32(vget_low_s32(vreinterpretq_s32_u8(a)))),
+                    U32 => vreinterpretq_u8_u64(vmovl_u32(vget_low_u32(vreinterpretq_u32_u8(a)))),
                     _ => return None,
                 }
             })
@@ -665,8 +669,8 @@ mod arch {
             Some(unsafe {
                 match kind {
                     I16 | U16 => vuzp1q_u8(a, b),
-                    I32 | U32 => on!(vuzp1q_u16(a, b)),
-                    I64 | U64 => on!(vuzp1q_u32(a, b)),
+                    I32 | U32 => on!(vuzp1q_u16(a, b): uint16x8_t),
+                    I64 | U64 => on!(vuzp1q_u32(a, b): uint32x4_t),
                     _ => return None,
                 }
             })

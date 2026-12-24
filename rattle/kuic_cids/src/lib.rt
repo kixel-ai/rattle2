@@ -1,0 +1,8 @@
+//! Which connection IDs are in use: the peer's, which we address it by, and ours, which it addresses us by.
+#![total]
+
+pub mod queue;
+pub mod state;
+
+pub use queue::{Cid, CidQueue, ExceedsLimit, Inserted};
+pub use state::{CidState, Retirement, Unissued};

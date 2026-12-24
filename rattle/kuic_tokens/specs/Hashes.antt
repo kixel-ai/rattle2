@@ -1,0 +1,68 @@
+-- SipHash-2-4, as its paper defines it, and the hash of the connection IDs that older servers issued.
+from Prim.Native.Nat use bit_xor, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian, rotate_left
+from Rattle.kuic_tokens.types use siphash-State
+from native.List use drop, length, replicate, take
+from std.List use List, [], ◌++◌, ◌∷◌
+
+abbrev pub add64 : ℕ → ℕ → ℕ
+add64 a b = (a + b) % 2 ^ 64
+
+-- SipRound, in the order of the paper's figure 2.1: the left half and the right half, and then across.
+abbrev pub sip_round : siphash-State → siphash-State
+sip_round it =
+    let a0 : ℕ = add64 it.v0 it.v1 in
+    let a2 : ℕ = add64 it.v2 it.v3 in
+    let a1 : ℕ = bit_xor (rotate_left 64 it.v1 13) a0 in
+    let a3 : ℕ = bit_xor (rotate_left 64 it.v3 16) a2 in
+    let b2 : ℕ = add64 a2 a1 in
+    let b0 : ℕ = add64 (rotate_left 64 a0 32) a3 in
+    record {
+      v0 = b0;
+      v1 = bit_xor (rotate_left 64 a1 17) b2;
+      v2 = rotate_left 64 b2 32;
+      v3 = bit_xor (rotate_left 64 a3 21) b0;
+    }
+
+abbrev pub sip_start : (key0 key1 : ℕ) → siphash-State
+sip_start key0 key1 = record {
+  v0 = bit_xor key0 0x736f6d6570736575;
+  v1 = bit_xor key1 0x646f72616e646f6d;
+  v2 = bit_xor key0 0x6c7967656e657261;
+  v3 = bit_xor key1 0x7465646279746573;
+}
+
+-- Two rounds for a word.
+abbrev pub sip_word : siphash-State → ℕ → siphash-State
+sip_word it word =
+    let next : siphash-State = sip_round (sip_round (record { v0 = it.v0; v1 = it.v1; v2 = it.v2; v3 = bit_xor it.v3 word })) in
+    record { v0 = bit_xor next.v0 word; v1 = next.v1; v2 = next.v2; v3 = next.v3 }
+
+-- The first `count` words of the message, the lowest byte first.
+abbrev pub sip_words : siphash-State → List ℕ → (count : ℕ) → siphash-State
+sip_words it bytes zero = it
+sip_words it bytes (suc count) = sip_word (sip_words it bytes count) (of_little_endian (take 8 (drop (8 * count) bytes)))
+
+-- What is left, with zeros up to the last byte, which is the length.
+abbrev pub sip_last : List ℕ → List ℕ
+sip_last bytes =
+    let left : List ℕ = drop (8 * (length bytes / 8)) bytes in
+    left ++ replicate (7 - length left) 0 ++ [ length bytes % 256 ]
+
+-- Four rounds at the end.
+abbrev pub sip_finish : siphash-State → ℕ
+sip_finish it =
+    let last : siphash-State = sip_round (sip_round (sip_round (sip_round (record { v0 = it.v0; v1 = it.v1; v2 = bit_xor it.v2 0xff; v3 = it.v3 })))) in
+    bit_xor (bit_xor (bit_xor last.v0 last.v1) last.v2) last.v3
+
+abbrev pub siphash : (key0 key1 : ℕ) → List ℕ → ℕ
+siphash key0 key1 bytes =
+    sip_finish (sip_word (sip_words (sip_start key0 key1) bytes (length bytes / 8)) (of_little_endian (sip_last bytes)))
+
+-- The five lowest bytes of what `rustc_hash::FxHasher` 2.1 makes of a key and three bytes, on 64 bits.
+abbrev pub fx_tag : (key b0 b1 b2 : ℕ) → List ℕ
+fx_tag key b0 b1 b2 =
+    let product : ℕ = bit_xor b0 0x243f6a8885a308d3 * bit_xor (b2 * 256 + b1) 0x13198a2e03707344 in
+    let bytes : ℕ = bit_xor (bit_xor (product % 2 ^ 64) (product / 2 ^ 64)) 3 in
+    let sum : ℕ = add64 ((key * 0xf1357aea2e62a9c5) % 2 ^ 64) bytes in
+    take 5 (little_endian 8 (rotate_left 64 ((sum * 0xf1357aea2e62a9c5) % 2 ^ 64) 26))

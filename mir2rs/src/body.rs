@@ -24,7 +24,10 @@ type Assigned = Option<BTreeSet<usize>>;
 /// Where two ways join.
 fn join(left: Assigned, right: Assigned) -> Assigned {
     match (left, right) {
-        (Some(left), Some(right)) => Some(left.intersection(&right).copied().collect()),
+        (Some(left), Some(right)) => Some(plant!(
+            left.intersection(&right).copied().collect(),
+            "initialized" => left.union(&right).copied().collect(),
+        )),
         (left, right) => left.or(right),
     }
 }
@@ -566,6 +569,7 @@ impl Body<'_, '_, '_> {
                         if !matches!(self.registers_hold(mask)?, Scalar::Number(_)) {
                             return Err("a mask's lanes aren't integers".into());
                         }
+                        let (a, b) = plant!((a, b), "lane-choice" => (b, a));
                         format!("{name}(simd::select({chosen}.0, {a}.0, {b}.0, |it| {TOP_BIT}))")
                     }
                     (Mask::SetBits, Type::Int(bits)) if !bits.is_signed() && bits.bits() <= 64 => {
@@ -603,7 +607,10 @@ impl Body<'_, '_, '_> {
                         return Err("what a shuffle moves isn't a vector".into());
                     };
                     self.same(found, lane)?;
-                    sources.extend((0..count).map(|it| format!("{value}.0[{it}]")));
+                    sources
+                        .extend((0..count).map(|it| {
+                            format!("{value}.0[{}]", plant!(it, "lane-order" => it ^ 1))
+                        }));
                 }
                 if indices.len() as u64 != count {
                     return Err("a shuffle has another number of lanes".into());
@@ -985,7 +992,8 @@ impl Body<'_, '_, '_> {
                     let ty = self.emitter.ty(place.ty)?;
                     format!(
                         "<{ty} as rt::Enum>::variant({}, {})",
-                        place.pointer, !place.is_unaligned
+                        place.pointer,
+                        plant!(!place.is_unaligned, "place-alignment" => true)
                     )
                 } else {
                     "0u32".to_string()
@@ -1003,6 +1011,12 @@ impl Body<'_, '_, '_> {
                 // Rattle proves that the bytes are a value of the type, so not zero.
                 let value = match self.emitter.types.get(place.ty) {
                     Type::NonNull => format!("rt::non_null({value})"),
+                    #[cfg(feature = "planted")]
+                    it if crate::planted::picked() == Some("non-null")
+                        && Scalar::of(it) == Some(Scalar::Pointer) =>
+                    {
+                        format!("rt::non_null({value})")
+                    }
                     _ => value,
                 };
                 (value, place.ty)
@@ -1223,7 +1237,8 @@ impl Body<'_, '_, '_> {
         } else {
             ".cast::<u8>()"
         };
-        at.pointer = format!("{start}.{method}({count}){back}");
+        let more = plant!("", "bounds" => " + 1");
+        at.pointer = format!("{start}.{method}({count}{more}){back}");
         Ok(())
     }
 
@@ -1307,6 +1322,7 @@ impl Body<'_, '_, '_> {
             (Intrinsic::Select, [condition, a, b]) if named.len() == 1 => {
                 self.same(found[1], named[0])?;
                 self.same(found[2], named[0])?;
+                let (a, b) = plant!((a, b), "select" => (b, a));
                 (
                     format!("core::hint::select_unpredictable({condition}, {a}, {b})"),
                     named[0],
@@ -1432,7 +1448,8 @@ impl Body<'_, '_, '_> {
                 (format!("rt::wake({word}, u32::MAX)"), unit)
             }
             (Intrinsic::Wake, [word, count]) if first_is_pointer => {
-                (format!("rt::wake({word}, {count})"), unit)
+                let more = plant!("", "wake-count" => " + 1");
+                (format!("rt::wake({word}, {count}{more})"), unit)
             }
             (Intrinsic::SystemCall(name), [file, bytes, size]) if name == "write" => {
                 (format!("rt::write({file} as u32, {bytes}, {size})"), isize)
@@ -1509,7 +1526,7 @@ fn at_atomic(name: &str, pointer: &str) -> String {
 /// Rattle's weakest order acquires and releases, so none is relaxed.
 fn ordering(order: Order, weakest: &str) -> String {
     let order = match order {
-        Order::AcquireRelease => weakest,
+        Order::AcquireRelease => plant!(weakest, "race" => "Relaxed"),
         Order::SeqCst => "SeqCst",
     };
     format!("core::sync::atomic::Ordering::{order}")

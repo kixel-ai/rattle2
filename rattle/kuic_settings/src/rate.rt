@@ -1,0 +1,108 @@
+//! The token bucket that holds one direction of a connection to a rate.
+
+use kio::clock::Instant;
+use std::num::NonZeroU64;
+
+/// Parts of a byte. A rate in bytes a second earns as many each nanosecond.
+const PARTS: u128 = 1_000_000_000;
+
+/// Fills up at a rate, to a second of it. More may be charged than is there, and is a debt until it is earned.
+#[derive(Clone, Debug, Drop)]
+pub struct Bucket {
+    /// Bytes a second.
+    rate: NonZeroU64,
+    /// Parts of a byte until it is full.
+    missing: u128,
+    /// The time that `missing` is of. None until the first refill, which earns nothing.
+    refilled: Option<Instant>,
+}
+
+impl Bucket {
+    /// A full bucket.
+    pub fn new(rate: NonZeroU64) -> Bucket
+        ensures { result ≡ record { rate = rate; missing = 0; refilled = None } }
+    {
+        Bucket { rate, missing: 0, refilled: None }
+    }
+
+    /// Sets the rate and keeps what was earned, up to the new burst. What is earned since the last refill is at the new rate.
+    pub fn set_rate(&mut self, rate: NonZeroU64)
+        ensures { self.new ≡ specs.set_rate self.old rate }
+    {
+        let old = self.rate.get();
+        self.missing = if rate.get() >= old {
+            self.missing.saturating_add((rate.get() - old) as u128 * PARTS)
+        } else {
+            self.missing.saturating_sub((old - rate.get()) as u128 * PARTS)
+        };
+        self.rate = rate;
+    }
+
+    /// The most that it holds, in bytes: a second at its rate.
+    pub fn burst(&self) -> u64
+        ensures { result ≡ self.now.rate }
+    {
+        self.rate.get()
+    }
+
+    /// Earns what it did by `now`. Call it before each `charge`, as a full bucket earns nothing.
+    pub fn refill(&mut self, now: Instant)
+        ensures { self.new ≡ specs.refill self.old now.nanos }
+    {
+        let since = match self.refilled {
+            Some(since) => since.to_nanos(),
+            None => now.to_nanos(),
+        };
+        let now = now.to_nanos().max(since);
+        self.missing = self.missing.saturating_sub(self.rate.get() as u128 * (now - since) as u128);
+        self.refilled = Some(Instant::from_nanos(now));
+    }
+
+    /// Takes `bytes`, even if fewer are there.
+    pub fn charge(&mut self, bytes: u64)
+        ensures { self.new ≡ specs.charge self.old bytes }
+    {
+        self.missing = self.missing.saturating_add(bytes as u128 * PARTS);
+    }
+
+    /// The bytes that were there at the last refill.
+    pub fn available(&self) -> u64
+        ensures { result ≡ (self.now.rate * 1_000_000_000 - self.now.missing) / 1_000_000_000 }
+    {
+        ((self.rate.get() as u128 * PARTS).saturating_sub(self.missing) / PARTS) as u64
+    }
+
+    /// When `want` bytes will be there. None if they are, or before the first refill.
+    pub fn ready_at(&self, want: u64) -> Option<Instant>
+        requires { want ≤ self.now.rate }
+        ensures {
+            elim result [
+              None ↦ specs.Holds self.now want ⊎ (self.now.refilled ≡ None)
+              | Some at ↦ (specs.Holds self.now want → ⊥) × specs.FirstAt self.now want at.nanos
+            ]
+        }
+    {
+        let spare = (self.rate.get() - want) as u128 * PARTS;
+        if self.missing <= spare {
+            return None;
+        }
+        let Some(since) = self.refilled else { return None };
+        let wait = (self.missing - spare).div_ceil(self.rate.get() as u128);
+        let wait = u64::try_from(wait).unwrap_or(u64::MAX);
+        Some(Instant::from_nanos(since.to_nanos().saturating_add(wait)))
+    }
+
+    /// When `bytes` may be sent: None if at `now`, or else when to ask again. More than the burst go once it is full.
+    pub fn delay(&mut self, now: Instant, bytes: u64) -> Option<Instant>
+        ensures { self.new ≡ specs.refill self.old now.nanos }
+        ensures asked {
+            elim result [
+              None ↦ specs.Holds self.new (min bytes self.new.rate)
+              | Some at ↦ (specs.Holds self.new (min bytes self.new.rate) → ⊥) × specs.FirstAt self.new (min bytes self.new.rate) at.nanos
+            ]
+        }
+    {
+        self.refill(now);
+        self.ready_at(bytes.min(self.burst()))
+    }
+}

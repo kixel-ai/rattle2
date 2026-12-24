@@ -1,0 +1,8 @@
+[package]
+name = "kio"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+moq_kio = { package = "kio", version = "0.7.3" }

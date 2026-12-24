@@ -30,19 +30,19 @@ describe() {
 			ec6a09c60271b79079065f36c77d6e299e8628f953362f2ede64aeac3bead198)
 		;;
 	lite)
-		namespace=Lite lift=(0 1 2) answers=moq_wire planted=('Lt => Some("<")' 'Lt => Some("<=")')
+		namespace=Lite lift=(0 1 2) answers=moq_wire planted=('Lt => Some(plant!("<",' 'Lt => Some(plant!("<=",')
 		theorems=(group_reads datagram_reads only fresh)
 		sha256=(0b2d1155a63bf99e27f47de238267929f37674ef839a61bd4de7b38de4c30dc0
 			cb4ad143fb78b51a7f4b9eac491e0f6840672af1ea97a399580b18f1417f45cd)
 		;;
 	packet)
-		namespace=Packet lift=(0 1 2 16) answers=kuic_wire planted=('Lt => Some("<")' 'Lt => Some("<=")')
+		namespace=Packet lift=(0 1 2 16) answers=kuic_wire planted=('Lt => Some(plant!("<",' 'Lt => Some(plant!("<=",')
 		theorems=(reads only fresh)
 		sha256=(7a0b142f8a8a65901902b96c3c7e67e9f335fd3bcbc4c5fa55bbed44ad78a820
 			b1b5a4a5a97dfcbd08dec7a98616cf80764ade166435f696c7052025db9da864)
 		;;
 	varint)
-		namespace=Varint lift=(0 1 3) answers=varint planted=('Lt => Some("<")' 'Lt => Some("<=")')
+		namespace=Varint lift=(0 1 3) answers=varint planted=('Lt => Some(plant!("<",' 'Lt => Some(plant!("<=",')
 		theorems=(value_correct rest_correct only fresh)
 		sha256=(204d2f82744d3270e794b88cf20a48142e2126fe8131da8e92241df2b21f944b
 			ed75be85430ec0b5b34528460fcdd41d29d269663842f65b933613ffb85fa9b3)

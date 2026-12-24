@@ -1,7 +1,7 @@
 //! Writes a whole crate's Rust from its `mir2rs.toml`.
 
 use crate::emit::{self, Goal, Request};
-use crate::{LINTS, RUNTIME, interface, parse, types::Types};
+use crate::{LINTS, interface, parse, runtime, types::Types};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -33,6 +33,8 @@ pub fn build() -> ExitCode {
     let variable = |name: &str| std::env::var_os(name).ok_or(format!("Cargo sets no {name}"));
     let run = || {
         let config = Path::new(&variable("CARGO_MANIFEST_DIR")?).join("mir2rs.toml");
+        #[cfg(feature = "planted")]
+        println!("cargo::rerun-if-env-changed={}", crate::planted::VARIABLE);
         // Cargo itself runs a build script again when the translator changes.
         println!("cargo::rerun-if-changed={}", config.display());
         for input in inputs(&config, &parse_config(&config)?)? {
@@ -108,13 +110,13 @@ pub fn generate(config: &Path, goal: Goal) -> Result<[(&'static str, String); 5]
         "// Written by mir2rs. Don't edit it.\n{LINTS}\nuse crate::mir::{{self, *}};\nuse crate::rt;\n\n{}",
         output.library.trim_end()
     ) + "\n";
-    let [(rt, rt_text), (simd, simd_text)] = RUNTIME;
+    let [(rt, rt_text), (simd, simd_text)] = runtime();
     Ok([
         ("api.rs", api),
         ("lib.rs", library.to_string()),
         ("mir.rs", crate::module(&output.mir)),
-        (rt, rt_text.to_string()),
-        (simd, simd_text.to_string()),
+        (rt, rt_text),
+        (simd, simd_text),
     ])
 }
 

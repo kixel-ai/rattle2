@@ -23,11 +23,8 @@ edition = "2024"
 publish = false
 
 [workspace.lints.rust]
-# Translations use no vector registers with `mir2rs_scalar`, which the benchmarks compare. `asan.sh` sets `mir2rs_asan`.
-unexpected_cfgs = { level = "warn", check-cfg = [
-  "cfg(mir2rs_asan)",
-  "cfg(mir2rs_scalar)",
-] }
+# Translations use no vector registers with it, which the benchmarks compare.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(mir2rs_scalar)"] }
 
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "deny"
@@ -37,6 +34,7 @@ getrandom = "0.4"
 kio = "0.7.3"
 mir2rs = { path = "mir2rs" }
 serde = { version = "1", features = ["derive"] }
+siphasher = "1"
 spike = { path = "generated/spike" }
 stand-ins = { path = "stand-ins" }
 tempfile = "3"

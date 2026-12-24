@@ -20,7 +20,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [127 mistakes](mir2rs/tests/planted.sh) that we planted in `mir2rs`, one at a time |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [127 mistakes](mir2rs/tests/planted.txt) that we planted in `mir2rs`, one at a time |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from](generated/boundary/tests/crossing.rs) [Rust](generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2, Node and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
@@ -38,6 +38,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [QUIC's frames, packet headers and transport parameters](#quic-wire) are read without a panic, an overflow or a read out of bounds, whatever a peer sends, and always to an end | **Proven** by Rattle, about their MIR, given what a crypto provider promises |
 | A frame that `kuic_frame` writes reads back | **Proven** for [ACK, STREAM, CRYPTO, both closes and all transport parameters](#quic-wire), and **tested** for the rest |
 | They do the same as moq's own `kuic` | **Tested**, [as below](#quic-wire) |
+| [QUIC's connection IDs, tokens and settings](#quic-ids-and-settings): the peer's IDs always have one in use, an ID of ours that was retired never comes back, a token reads back, and a rate holds | **Proven** by Rattle, about their MIR, given what a crypto provider promises |
+| They answer as moq's own `kuic` does | **Tested**, [as below](#quic-ids-and-settings) |
 | [moq's wire codecs](#wire-codecs) never panic, overflow or read out of bounds, whatever a peer sends, and always end | **Proven** by Rattle, about their MIR |
 | A message reads back as it was written | **Proven** for [22 of their messages](#wire-codecs), and **tested** for the rest |
 | The codecs do the same as moq's own | **Tested**, [as below](#wire-codecs) |
@@ -388,6 +390,8 @@ A stand-in takes numbers, `bool`, `&[u8]`, `&mut [u8]`, `String`, and arrays, tu
 
 `just ci` runs all columns but the last, except for Miri, which needs a nightly Rust, and aarch64, which needs such a host (`just on azure-arm ci`). It needs no Rattle: only the MIR is committed, and [each crate's build](generated/boundary/build.rs) translates it. So it also checks that the [hashes](rattle/boundary/mir/sources.sha256) of the sources behind that MIR still match.
 
+[`gate.py`](mir2rs/tests/gate.py) runs these targets, and [`planted.py`](mir2rs/tests/planted.py) has `mir2rs` make each planted mistake. **Neither tries again what passed before on the same host with the same Rust, tests, tools and flags.** So an edit of one crate tests that crate and those that use it, and one of `mir2rs` those whose Rust it changes. `mir2rs/tests/gate.py asan` runs one target, `mir2rs/tests/planted.py leak` one mistake, and `RATTLE2_NO_CACHE=1` takes no earlier pass.
+
 ### Rattle's own tests
 
 `just mir2rs-corpus` runs Rattle's `language`, `library` and `programs` tests through `mir2rs`, and random programs from its generator, 15 for each of 21 topics. `rustc` compiles each with debug assertions. Its status and all it writes have to be what [Rattle's interpreter](rattle/corpus/answers.py) gives with three seeds. This is **tested**, and proves nothing: the programs are compiled without their proofs.
@@ -610,6 +614,36 @@ Five crates on top of it read and write all that `kuic` puts in a datagram, but 
 - Two of `kuic`'s own parameters, `0x4ac07` and `0x4ac26`, have numbers that RFC 9000 reserves for ones of no meaning. `kuic` can pick them as its random one, though it practically never does, and then it can't read its own parameters. [`Reserved::new`](rattle/kuic_params/src/params.rt) can't.
 
 Making an endpoint's own parameters from its settings isn't ported, nor are `kuic`'s `Debug`, type (`Frame::ty`) and `SIZE_BOUND`s of a frame, and `Display` of a close. We haven't compared speeds.
+
+## QUIC IDs and settings
+
+Three more crates hold the small parts that `kuic`'s recovery, connection and endpoint stand on, at [`813cb4c`](https://github.com/moq-dev/moq/tree/813cb4ca85355acf32abde8b81502b746869fc1c/rs/kuic): [`kuic_cids`](rattle/kuic_cids) ports `cid_queue.rs` and `cid_state.rs`, [`kuic_tokens`](rattle/kuic_tokens) `cid_generator.rs` and `token.rs`, and [`kuic_settings`](rattle/kuic_settings) `limits.rs`, `rate.rs` and the plain settings of `config/transport`. [`kuic_ids`](rattle/kuic_ids) is the program that runs them.
+
+| | |
+|---|---|
+| **No panic, overflow or read out of bounds** (`#![never_panics]`), and every method ends (`#[total]`), for a 32-bit and a 64-bit `usize` | **Proven** |
+| **One of the peer's IDs is always in use** ([`CidQueue`](rattle/kuic_cids/src/queue.rt)), for any frame that `kuic_frame` lets through. The queue holds [exactly the IDs that came and weren't retired](rattle/kuic_cids/specs/Queue.antt), at most 5 | **Proven**, as an invariant of its type |
+| **An ID of ours that was retired is never active again** ([`StaysRetired`](rattle/kuic_cids/specs/State.antt)). Those that the peer may still use and those on their way are at most as many as it allowed, plus one while that one's frame retires expired ones ([`Fits`](rattle/kuic_cids/specs/State.antt)), as RFC 9000 lets it | **Proven** |
+| **A token reads back as it was written, and nothing else reads as one** ([`Token`](rattle/kuic_tokens/src/token.rt)). Any other bytes give none. [`IncomingToken::check`](rattle/kuic_tokens/src/incoming.rt) takes one only from its address and in its lifetime | **Proven**, given what a key promises |
+| **A rate holds:** over any run of sends that [`Bucket::delay`](rattle/kuic_settings/src/rate.rt) let through at one rate, all their bytes are at most the rate times the time, plus one second's worth, or the last send if that is larger ([`bounded`](rattle/kuic_settings/lemmas/Bounds.antt)) | **Proven** |
+| `validate` refuses exactly the settings that a peer would, and the defaults are valid | **Proven** |
+| An ID that names a shard is accepted by the generator that made it. [SipHash-2-4](rattle/kuic_tokens/src/siphash.rt) is [its definition](rattle/kuic_tokens/specs) | **Proven** |
+| That definition is the published one | **Tested** on [its 64 vectors](generated/kuic_ids/tests/siphash.rs) and against the [`siphasher`](https://crates.io/crates/siphasher) crate |
+| What a key does. [`HandshakeTokenKey` and `HmacKey`](rattle/kuic_tokens/src/crypto.rt) say what we ask of one, such as that it opens what it sealed and nothing else | Trusted. The tests' keys only mix bytes |
+| What the log of used tokens answers, and the rate over a change of it by `set_rate` | **Tested** |
+| The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on [462 recorded inputs](rattle/kuic_ids/moq.txt) in debug, release, AddressSanitizer, Miri, wasm32 and armv7, and by `just kuic-ids` on 2 million random inputs of each kind |
+
+`just kuic-ids-bugs` plants 38 bugs, such as a queue that retires its last ID, a retired ID that comes back, and a token whose length is trusted. Rattle refuses each in the function that has it.
+
+**It differs from `kuic` in shape, not in its answers:**
+
+- **Randomness and time are arguments.** The caller has to give secure bytes for tokens, reset keys and connection IDs. We prove nothing about them.
+- `CidState` leaves out two branches of `kuic`'s that never run.
+- `Bucket` counts what is missing instead of what is there, so it has no negative numbers.
+- Comparing two reset tokens in constant time stays with the crypto provider.
+- The old tag that `HashedConnectionIdGenerator` still knows is always the 64-bit one. On a 32-bit machine `kuic` computes another.
+
+The congestion controller and `qlog` in a transport's settings aren't ported. We haven't compared speeds.
 
 ## Waiting
 
@@ -1629,6 +1663,9 @@ just kuic-buffer-bench bench    # time the QUIC buffers beside kuic's own, or co
 just kuic-wire                  # compare the QUIC wire with kuic's own files on random inputs
 just kuic-wire-record           # record kuic's answers again, for `just ci` to compare with
 just kuic-wire-bugs             # check that Rattle refuses planted bugs in the crates below rattle/kuic_wire
+just kuic-ids                   # the same three for the QUIC IDs, tokens and settings
+just kuic-ids-record
+just kuic-ids-bugs
 just moq lockstep debug         # run moq's own tests on the translated kongest, or compare its instructions (just moq count kuic)
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
 just mir2rs spike               # write the Rust that a crate's build makes to .tmp/generated/spike, to read it

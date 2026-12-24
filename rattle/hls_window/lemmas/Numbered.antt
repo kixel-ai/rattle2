@@ -1,0 +1,202 @@
+-- The rows of a window are numbered without a hole, whatever the grid is told.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.hls_grid.specs use Count, counted, is_next, is_skipped, slot_segment
+from Rattle.hls_grid.types use Gap, Media, Reset, grid-Slot as Slot
+from Rattle.hls_window.specs use Consecutive, Fits, Follows, Pushes, Rising, drop, length
+from Rattle.hls_window.types use Ended, Failed, Live, listing-Row as Row, window-Phase as Phase, window-Window as Window
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, refl, true, ◌&&◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from native.List use length-append
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+some-is : {A : Type 0} {one other : A} → Some one ≡ Some other → one ≡ other
+some-is {one = one} is = ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is
+
+rising-append : (first : ℕ) (rows : List Row) (row : Row) → Rising first rows → row.segment ≡ first + length rows
+    → Rising first (rows ++ [ row ])
+rising-append first [] row _ is = (omega is, _)
+rising-append first (it ∷ rows) row (same, rest) is = (same, rising-append (first + 1) rows row rest (omega is))
+
+pub follows-none : (count : Count) → Follows count []
+follows-none count = go count.next
+  where
+    go : (next : Option ℕ) → Follows (record { next = next; owed = count.owed }) []
+    go None = record { older = []; recent = []; is = refl; first = 0; rising = _; next = refl; full = inl refl; }
+    go (Some n) = record { older = []; recent = []; is = refl; first = n; rising = _; next = omega; full = inl refl; }
+
+-- ---- One more row
+
+-- After those in turn.
+follows-next : (next owed : ℕ) (rows : List Row) (row : Row) (owed' : ℕ) → owed ≤ owed' + 1 → (count : Option ℕ)
+    → is_next count next ≡ true → row.segment ≡ next → Follows (record { next = count; owed = owed }) rows
+    → Follows (record { next = Some (next + 1); owed = owed' }) (rows ++ [ row ])
+follows-next next owed rows row owed' few None _ here it = record {
+  older = [];
+  recent = [ row ];
+  is = ap (λ rows. rows ++ [ row ]) it.next;
+  first = next;
+  rising = (here, _);
+  next = refl;
+  full = inl refl;
+}
+follows-next next owed rows row owed' few (Some count) turn here it =
+    let same : count ≡ next = grind (turn) in
+    let long = length-append it.recent [ row ] in
+    record {
+      older = it.older;
+      recent = it.recent ++ [ row ];
+      is = ap (λ rows. rows ++ [ row ]) it.is ∙ append_assoc it.older it.recent [ row ];
+      first = it.first;
+      rising = rising-append it.first it.recent row it.rising (omega (here, same, it.next));
+      next = omega (long, same, it.next);
+      full = elim it.full [ | inl none ↦ inl none | inr much ↦ inr (omega (long, much, few)) ];
+    }
+
+-- After a skip.
+follows-skip : (segment : ℕ) (rows : List Row) (row : Row) → row.segment ≡ segment
+    → Follows (record { next = Some (segment + 1); owed = 255 }) (rows ++ [ row ])
+follows-skip segment rows row here = record {
+  older = rows;
+  recent = [ row ];
+  is = refl;
+  first = segment;
+  rising = (here, _);
+  next = refl;
+  full = inr omega;
+}
+
+pub follows-row : (count last : Count) (slot : Slot) (rows : List Row) (row : Row) → counted (Some count) slot ≡ Some last
+    → slot_segment slot ≡ Some row.segment → Follows count rows → Follows last (rows ++ [ row ])
+follows-row count last Reset rows row _ none _ = absurd (cc (none))
+follows-row count last (Media media) rows row is here it = go _ refl is
+  where
+    after : Count
+    after = record { next = Some (media.segment + 1); owed = 0 }
+    go : (test : Bool) → (is_next count.next media.segment && eqb count.owed 0) ≡ test → cond test (Some after) None ≡ Some last
+        → Follows last (rows ++ [ row ])
+    go true turn is = subst (λ last. Follows last (rows ++ [ row ])) (some-is is)
+        (follows-next media.segment count.owed rows row 0 (grind (turn)) count.next (grind (turn)) (sym (some-is here)) it)
+    go false _ is = absurd (cc (is))
+follows-row count last (Gap segment start end) rows row is here it = go _ refl _ refl is
+  where
+    after : Count
+    after = record { next = Some (segment + 1); owed = count.owed - 1 }
+    skip : Count
+    skip = record { next = Some (segment + 1); owed = 255 }
+    go : (turn : Bool) → is_next count.next segment ≡ turn → (skips : Bool)
+        → (is_skipped count.next segment && eqb count.owed 0) ≡ skips
+        → cond turn (Some after) (cond skips (Some skip) None) ≡ Some last → Follows last (rows ++ [ row ])
+    go true turn _ _ is = subst (λ last. Follows last (rows ++ [ row ])) (some-is is)
+        (follows-next segment count.owed rows row (count.owed - 1) omega count.next turn (sym (some-is here)) it)
+    go false _ true _ is = subst (λ last. Follows last (rows ++ [ row ])) (some-is is)
+        (follows-skip segment rows row (sym (some-is here)))
+    go false _ false _ is = absurd (cc (is))
+
+-- ---- Fewer rows
+
+follows-rest : (count : Count) (row : Row) (rows : List Row) → Follows count (row ∷ rows) → Follows count rows
+follows-rest count row rows it = go it.older it.recent it.is it.rising it.next it.full
+  where
+    go : (older recent : List Row) → row ∷ rows ≡ older ++ recent → Rising it.first recent
+        → elim count.next [ None ↦ row ∷ rows ≡ [] | Some next ↦ it.first + length recent ≡ next ]
+        → (older ≡ []) ⊎ (256 ≤ length recent + count.owed) → Follows count rows
+    go [] [] is _ _ _ = absurd (cc (is))
+    go [] (r ∷ rest) is (_, rising) next _ = record {
+      older = [];
+      recent = rest;
+      is = grind (is);
+      first = it.first + 1;
+      rising = rising;
+      next = after count.next next;
+      full = inl refl;
+    }
+      where
+        after : (next : Option ℕ) → elim next [ None ↦ row ∷ rows ≡ [] | Some n ↦ it.first + length (r ∷ rest) ≡ n ]
+            → elim next [ None ↦ rows ≡ [] | Some n ↦ (it.first + 1) + length rest ≡ n ]
+        after None none = absurd (cc (none))
+        after (Some n) same = omega (same)
+    go (o ∷ older) recent is rising next full = record {
+      older = older;
+      recent = recent;
+      is = grind (is);
+      first = it.first;
+      rising = rising;
+      next = after count.next next;
+      full = elim full [ | inl none ↦ absurd (cc (none)) | inr much ↦ inr much ];
+    }
+      where
+        after : (next : Option ℕ) → elim next [ None ↦ row ∷ rows ≡ [] | Some n ↦ it.first + length recent ≡ n ]
+            → elim next [ None ↦ rows ≡ [] | Some n ↦ it.first + length recent ≡ n ]
+        after None none = absurd (cc (none))
+        after (Some n) same = same
+
+pub follows-drop : (count : Count) (dropped : ℕ) (rows : List Row) → Follows count rows → Follows count (drop dropped rows)
+follows-drop count zero rows it = it
+follows-drop count (suc dropped) [] it = it
+follows-drop count (suc dropped) (row ∷ rows) it = follows-drop count dropped rows (follows-rest count row rows it)
+
+-- Rows that fill no more than a playlist are all in turn once no gap is missing.
+pub consecutive : (count : Count) (rows : List Row) → count.owed ≡ 0 → length rows ≤ 256 → Follows count rows → Consecutive rows
+consecutive count rows none few it = elim it.full [
+  | inl alone ↦ (it.first, subst (Rising it.first) (sym (it.is ∙ ap (λ older. older ++ it.recent) alone)) it.rising)
+  | inr much ↦
+      let alone : it.older ≡ [] = nothing it.older (omega (length-append it.older it.recent, ap length it.is, few, none, much)) in
+      (it.first, subst (Rising it.first) (sym (it.is ∙ ap (λ older. older ++ it.recent) alone)) it.rising)
+]
+  where
+    nothing : (rows : List Row) → length rows ≤ 0 → rows ≡ []
+    nothing [] _ = refl
+    nothing (_ ∷ _) some = absurd (omega some)
+
+-- ---- A window
+
+drop-front : (count : ℕ) (rows : List Row) (row : Row) (more : List Row) → count ≤ length rows
+    → drop count (rows ++ (row ∷ more)) ≡ drop count (rows ++ [ row ]) ++ more
+drop-front zero rows row more _ = sym (append_assoc rows [ row ] more)
+drop-front (suc count) [] row more few = absurd (omega few)
+drop-front (suc count) (it ∷ rows) row more few = drop-front count rows row more (omega few)
+
+-- A window that was to get `row` and `more` is one that is to get `more` once it has `row`.
+pub fits-push : (count : Count) (old : Window) (row : Row) (new : Window) (more : List Row)
+    → (old.phase ≢ Live → new ≡ old) → (old.phase ≡ Live → Pushes old row new) → Fits old.phase count old.rows (row ∷ more)
+    → Fits new.phase count new.rows more
+fits-push count old row new more stays moves fits = go old.phase refl
+  where
+    live : old.phase ≡ Live → (new.phase ≡ Live) × (dropped : ℕ) × (dropped ≤ length old.rows)
+        × (new.rows ≡ drop dropped (old.rows ++ [ row ])) → Fits new.phase count new.rows more
+    live is (still, dropped, few, same) =
+        let before : Follows count (old.rows ++ (row ∷ more)) = subst (λ phase. Fits phase count old.rows (row ∷ more)) is fits in
+        let after : Follows count (new.rows ++ more)
+              = subst (Follows count) (drop-front dropped old.rows row more few ∙ ap (λ rows. rows ++ more) (sym same))
+                  (follows-drop count dropped (old.rows ++ (row ∷ more)) before) in
+        subst (λ phase. Fits phase count new.rows more) (sym still) after
+    stayed : (phase : Phase) → phase ≢ Live → old.phase ≡ phase → Fits phase count old.rows (row ∷ more)
+        → Fits phase count old.rows more
+    stayed Live never _ _ = absurd (never refl)
+    stayed Ended _ _ fits = fits
+    stayed Failed _ _ fits = fits
+    gone : (phase : Phase) → phase ≢ Live → old.phase ≡ phase → Fits new.phase count new.rows more
+    gone phase never is =
+        let same = stays (λ live. never (sym is ∙ live)) in
+        subst (λ window. Fits window.phase count window.rows more) (sym same)
+            (subst (λ phase. Fits phase count old.rows more) (sym is)
+                (stayed phase never is (subst (λ phase. Fits phase count old.rows (row ∷ more)) is fits)))
+    go : (phase : Phase) → old.phase ≡ phase → Fits new.phase count new.rows more
+    go Live is = elim (moves is) [
+      | inl (failed, none) ↦ subst (λ phase. Fits phase count new.rows more) (sym failed) (subst Consecutive (sym none) (0, _))
+      | inr (still, dropped, few, same, _, _) ↦ live is (still, dropped, few, same)
+    ]
+    go Ended is = gone Ended (λ is. absurd (cc (is))) is
+    go Failed is = gone Failed (λ is. absurd (cc (is))) is
+
+pub fits-none : (phase : Phase) (count : Count) → Fits phase count [] []
+fits-none Live count = follows-none count
+fits-none Ended count = (0, _)
+fits-none Failed count = (0, _)
+
+pub fits-all : (phase : Phase) (count : Count) (rows : List Row) → count.owed ≡ 0 → length rows ≤ 256 → Fits phase count rows []
+    → Consecutive rows
+fits-all Live count rows none few fits = consecutive count rows none few (subst (Follows count) (append-nil rows) fits)
+fits-all Ended count rows _ _ fits = fits
+fits-all Failed count rows _ _ fits = fits

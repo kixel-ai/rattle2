@@ -1,0 +1,165 @@
+-- How a reader goes through text that is written piece by piece.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
+from Rattle.hls_escape.specs use barred, hex, quoted_after
+from Rattle.hls_playlist.specs use
+    Adds, Each, Goes, IsCalm, IsPlain, IsToken, Place, Quiet, Reader, Reads, SaysFirst, Start, Tag, Url, at, calm, first, quoted, read, sequence_line, step, uri_line, variant_url
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, refl, true, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌
+from native.List use take
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+infixr 5 ◌▸◌
+
+pub read-append : (it : Option Reader) (front back : List ℕ) → read it (front ++ back) ≡ read (read it front) back
+read-append it [] back = refl
+read-append it (x ∷ front) back = read-append (step it x) front back
+
+pub nowhere : (place : Place) (text : List ℕ) → Goes place [] place text text
+nowhere place text =
+    record { text = []; is = sym (append-nil text); reads = λ others. ap (λ urls. at urls place) (sym (append-nil others)) }
+
+-- What was added to nothing.
+pub alone : {before after added : List ℕ} → after ≡ before ++ added → before ≡ [] → after ≡ added
+alone {added} is none = is ∙ ap (λ front. front ++ added) none
+
+-- One piece after the other.
+pub ◌▸◌ : {p q r : Place} {one two : List (List ℕ)} {a b c : List ℕ} → Goes p one q a b → Goes q two r b c
+    → Goes p (one ++ two) r a c
+◌▸◌ {p} {q} {r} {one} {two} {a} front back = record {
+  text = front.text ++ back.text;
+  is = back.is ∙ ap (λ text. text ++ back.text) front.is ∙ append_assoc a front.text back.text;
+  reads = λ others. read-append (at others p) front.text back.text ∙ ap (λ it. read it back.text) (front.reads others)
+      ∙ back.reads (others ++ one) ∙ ap (λ urls. at urls r) (append_assoc others one two);
+}
+
+-- Text that holds no URL.
+pub text : {p q : Place} {before after added : List ℕ} → after ≡ before ++ added
+    → ((others : List (List ℕ)) → read (at others p) added ≡ at others q) → Goes p [] q before after
+text {q} {added} is reads =
+    record { text = added; is = is; reads = λ others. reads others ∙ ap (λ urls. at urls q) (sym (append-nil others)) }
+
+-- To this place and this text, however that is shown.
+pub upto : {p : Place} {urls : List (List ℕ)} {before : List ℕ} (q : Place) (after : List ℕ) → Goes p urls q before after
+    → Goes p urls q before after
+upto q after goes = goes
+
+-- For a branch that ends with this text.
+pub ends_as : {p q : Place} {urls : List (List ℕ)} {before middle after : List ℕ} → after ≡ middle → Goes p urls q before middle
+    → Goes p urls q before after
+ends_as is goes = record { text = goes.text; is = is ∙ goes.is; reads = goes.reads }
+
+-- For one that adds nothing.
+pub same : {p : Place} {before after : List ℕ} → after ≡ before → Goes p [] p before after
+same {p} {before} is = ends_as is (nowhere p before)
+
+-- ---- Text of others
+
+pub each-append : (test : ℕ → Bool) (front back : List ℕ) → Each test front → Each test back → Each test (front ++ back)
+each-append test [] back _ more = more
+each-append test (x ∷ front) back (is, rest) more = (is, each-append test front back rest more)
+
+pub each-take : (test : ℕ → Bool) (count : ℕ) (text : List ℕ) → Each test text → Each test (take count text)
+each-take test zero text _ = _
+each-take test (suc count) [] _ = _
+each-take test (suc count) (x ∷ text) (is, rest) = (is, each-take test count text rest)
+
+pub quiet-calm : (last : ℕ) (text : List ℕ) → Quiet last text → IsCalm text
+quiet-calm last [] _ = _
+quiet-calm last (x ∷ text) (is, rest) = (grind (is), quiet-calm x text rest)
+
+pub plain-calm : (text : List ℕ) → IsPlain text → IsCalm text
+plain-calm [] _ = _
+plain-calm (x ∷ text) (is, rest) = (grind_qf, plain-calm text rest)
+
+pub token-calm : (text : List ℕ) → IsToken text → IsCalm text
+token-calm [] _ = _
+token-calm (x ∷ text) (is, rest) = (grind_qf, token-calm text rest)
+
+-- The text of a token, given what was read of it.
+pub named-calm : {text token : List ℕ} → text ≡ token → IsToken text → IsCalm token
+named-calm {text} {token} is fine = rw (sym is) (token-calm text fine)
+
+-- It ends no line and closes no quote.
+calm-reads : (is_quoted : Bool) (text : List ℕ) → IsCalm text → (others : List (List ℕ))
+    → read (at others (Tag is_quoted)) text ≡ at others (Tag is_quoted)
+calm-reads is_quoted [] _ others = refl
+calm-reads is_quoted (x ∷ text) (is, rest) others =
+    let same : step (at others (Tag is_quoted)) x ≡ at others (Tag is_quoted) = grind (is) in
+    ap (λ it. read it text) same ∙ calm-reads is_quoted text rest others
+
+pub calmly : {is_quoted : Bool} {before after added : List ℕ} → after ≡ before ++ added → IsCalm added
+    → Goes (Tag is_quoted) [] (Tag is_quoted) before after
+calmly {is_quoted} {added} is fine = text is (calm-reads is_quoted added fine)
+
+pub plainly : {is_quoted : Bool} {before after : List ℕ} → Adds IsPlain before after
+    → Goes (Tag is_quoted) [] (Tag is_quoted) before after
+plainly (added, is, fine) = calmly is (plain-calm added fine)
+
+-- ---- URLs
+
+url-reads : (seen text : List ℕ) → IsCalm text → (others : List (List ℕ))
+    → read (at others (Url seen)) (text ++ [ 10 ]) ≡ at (others ++ [ seen ++ text ]) Start
+url-reads seen [] _ others = ap (λ url. at (others ++ [ url ]) Start) (sym (append-nil seen))
+url-reads seen (x ∷ text) (is, rest) others =
+    let same : step (at others (Url seen)) x ≡ at others (Url (seen ++ [ x ])) = grind (is) in
+    ap (λ it. read it (text ++ [ 10 ])) same ∙ url-reads (seen ++ [ x ]) text rest others
+        ∙ ap (λ url. at (others ++ [ url ]) Start) (append_assoc seen [ x ] text)
+
+-- A line that is a URL.
+pub url_line : {before middle after uri : List ℕ} (x : ℕ) (rest : List ℕ) → middle ≡ before ++ uri → uri ≡ x ∷ rest
+    → after ≡ middle ++ [ 10 ] → IsCalm (x ∷ rest) → x ≢ 35 → Goes Start [ x ∷ rest ] Start before after
+url_line {before} x rest is same ends (fine, more) no_tag = record {
+  text = (x ∷ rest) ++ [ 10 ];
+  is = ends ∙ ap (λ text. text ++ [ 10 ]) (is ∙ ap (λ uri. before ++ uri) same) ∙ append_assoc before (x ∷ rest) [ 10 ];
+  reads = λ others.
+      let starts : step (at others Start) x ≡ at others (Url [ x ]) = grind (fine, no_tag) in
+      ap (λ it. read it (rest ++ [ 10 ])) starts ∙ url-reads [ x ] rest more others;
+}
+
+put : (front back : List ℕ) → front ≢ [] → front ++ back ≢ []
+put [] back some _ = some refl
+put (x ∷ front) back _ is = absurd (cc (is))
+
+quoted-some : (last x : ℕ) (rest : List ℕ) → quoted_after last (x ∷ rest) ≢ []
+quoted-some last x rest = put (cond (barred last x (first rest)) (hex x) [ x ]) (quoted_after x rest) (byte (barred last x (first rest)))
+  where
+    byte : (test : Bool) → cond test (hex x) [ x ] ≢ []
+    byte true is = absurd (cc (is))
+    byte false is = absurd (cc (is))
+
+some : (x : ℕ) (rest : List ℕ) → uri_line (x ∷ rest) ≢ []
+some x rest = by_test (eqb x 35)
+  where
+    by_test : (test : Bool) → cond test (hex 35 ++ quoted rest) (quoted (x ∷ rest)) ≢ []
+    by_test true is = absurd (cc (is))
+    by_test false is = quoted-some 0 x rest is
+
+-- The same for one that may be empty.
+pub variant_line : {before middle after : List ℕ} (uri : List ℕ) → middle ≡ before ++ uri_line uri → after ≡ middle ++ [ 10 ]
+    → Quiet 0 (uri_line uri) → first (uri_line uri) ≢ 35 → Goes Start (variant_url uri) Start before after
+variant_line [] is ends _ _ = text (ends ∙ ap (λ text. text ++ [ 10 ]) (is ∙ append-nil _)) (λ _. refl)
+variant_line {before} {middle} {after} (y ∷ uri) is ends fine no_tag = go (uri_line (y ∷ uri)) refl is fine no_tag
+  where
+    go : (line : List ℕ) → uri_line (y ∷ uri) ≡ line → middle ≡ before ++ line → Quiet 0 line → first line ≢ 35
+        → Goes Start [ uri_line (y ∷ uri) ] Start before after
+    go [] none _ _ _ = absurd (some y uri none)
+    go (x ∷ rest) same is fine no_tag = rw same (url_line x rest is refl ends (quiet-calm 0 (x ∷ rest) fine) no_tag)
+
+-- ---- A whole playlist
+
+-- More of it, for a playlist that is read from its start.
+pub on : {urls more : List (List ℕ)} {before after : List ℕ} → Reads urls before → Goes Start more Start before after
+    → Reads (urls ++ more) after
+on {urls} {before} reads goes =
+    ap (λ text. read (at [] Start) text) goes.is ∙ read-append (at [] Start) before goes.text
+        ∙ ap (λ it. read it goes.text) reads ∙ goes.reads urls
+
+pub on_tags : {urls : List (List ℕ)} {before after : List ℕ} → Reads urls before → Goes Start [] Start before after → Reads urls after
+on_tags {urls} {after = after} reads goes = subst (λ urls. Reads urls after) (append-nil urls) (on reads goes)
+
+-- What it said, it still says once there is more.
+pub still : {first : ℕ} {p q : Place} {urls : List (List ℕ)} {before after : List ℕ} → SaysFirst first before
+    → Goes p urls q before after → SaysFirst first after
+still {first} (front, back, reads, is) goes = (front, back ++ goes.text, reads, goes.is ∙ ap (λ text. text ++ goes.text) is
+    ∙ append_assoc front (sequence_line first ++ back) goes.text
+    ∙ ap (λ text. front ++ text) (append_assoc (sequence_line first) back goes.text))

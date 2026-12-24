@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Check
+pub mod Known
+pub mod Member
+pub mod Same
+pub mod Value
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_json_doc.specs.Lemmas.Headers use first_starts
+
+pub ruleset default_tactic = (auto, first_starts)

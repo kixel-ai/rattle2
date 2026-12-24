@@ -2,6 +2,7 @@
 members = [
   "ffi",
   "generated/*",
+  "json",
   "kuic_buffer",
   "migrate",
   "mir2rs",
@@ -15,6 +16,9 @@ members = [
   "record/marks",
   "slab",
   "snek",
+  "snek-ffi",
+  "snek-ffi/replay",
+  "snek-std",
   "stand-ins",
   "track",
   "wait",
@@ -44,6 +48,7 @@ record = { path = "record" }
 serde = { version = "1", features = ["derive"] }
 sha2 = { version = "0.11", default-features = false }
 siphasher = "1"
+snek-ffi = { path = "snek-ffi" }
 spike = { path = "generated/spike" }
 stand-ins = { path = "stand-ins" }
 tempfile = "3"

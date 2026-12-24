@@ -1,0 +1,46 @@
+-- Two lists are equal if their pieces are.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Numbers.Bits use of_little_endian
+from Rattle.core.specs.Traits.Cmp use text_eq
+from Rattle.moq_json_doc.specs.Lemmas.Order use key_itself, same_text
+from native.List use drop, length, take, take-add, take-take, take_of_length-le
+from native.Nat use min-eq_left
+from std.Bool use Bool, false, true
+from std.List use List, ◌++◌
+from std.Logic use inl, inr, ◌⊎◌, ◌≢◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- One more piece after the first `done`.
+pub further : (one other : List ℕ) (done more : ℕ) → take done one ≡ take done other
+    → take more (drop done one) ≡ take more (drop done other) → take (done + more) one ≡ take (done + more) other
+further one other done more before piece =
+    take-add done more one ∙ ap₂ ◌++◌ before piece ∙ sym (take-add done more other)
+
+fewer : (list : List ℕ) (less done : ℕ) → less ≤ done → take less (take done list) ≡ take less list
+fewer list less done low = take-take less done list ∙ ap (λ n. take n list) (min-eq_left low)
+
+-- The last piece may overlap the ones before.
+pub all_same : (one other : List ℕ) (last done : ℕ) → length one ≡ last + 16 → length other ≡ last + 16 → last ≤ done
+    → take done one ≡ take done other → take 16 (drop last one) ≡ take 16 (drop last other) → one ≡ other
+all_same one other last done long long' low before piece =
+    sym (take_of_length-le one (omega long))
+    ∙ further one other last 16
+        (sym (fewer one last done low) ∙ ap (take last) before ∙ fewer other last done low) piece
+    ∙ take_of_length-le other (omega long')
+
+pub is_equal : (one other : List ℕ) → one ≡ other → true ≡ text_eq one other
+is_equal one other same = rw same (rw (key_itself other) refl)
+
+pub is_different : (one other : List ℕ) → one ≢ other → false ≡ text_eq one other
+is_different one other not = cases (text_eq one other) refl
+  where
+    cases : (same : Bool) → text_eq one other ≡ same → false ≡ text_eq one other
+    cases true is = absurd (not (same_text one other is))
+    cases false is = sym is
+
+-- Other words come from other lists.
+pub other_words : (one other : List ℕ) (at : ℕ)
+    → of_little_endian (take 16 (drop at one)) ≢ of_little_endian (take 16 (drop at other)) → one ≢ other
+other_words one other at not same = not (ap (λ list. of_little_endian (take 16 (drop at list))) same)

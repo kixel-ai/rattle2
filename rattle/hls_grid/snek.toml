@@ -1,0 +1,5 @@
+deps = []
+
+# What it is a port of.
+[oracle.files."moq.hls-export"]
+"rs/moq-hls/src/export/grid.rs" = "5f95f96fd7790c11a1d123e3bf7eed5a67c4ba62"

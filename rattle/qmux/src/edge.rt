@@ -341,7 +341,8 @@ impl Endpoint {
             qmux_order::Wake::Open(uni) => Wake::Open(uni),
             qmux_order::Wake::Datagram => Wake::Datagram,
             qmux_order::Wake::Stale => Wake::Stale,
-            qmux_order::Wake::Transmit => Wake::Transmit,
+            // Nobody here waits for `Ended`, and to look for something to send once too often does no harm.
+            qmux_order::Wake::Transmit | qmux_order::Wake::Ended => Wake::Transmit,
             qmux_order::Wake::Connected => Wake::Connected,
             qmux_order::Wake::Closed => Wake::Closed,
         })

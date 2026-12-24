@@ -4,8 +4,25 @@ from RattleGenerated.Prelude use ThisTarget
 mod Outgoing ⦃this_target : ThisTarget⦄ where
 
 use Rattle.qmux_half.crate.needs as needs
+from Rattle.kuic_base.specs.Sets use covers
+from RattleGenerated.Prelude use Bool, false, max, not, true, ℕ, ◌&&◌, ◌-◌, ◌<◌, ◌||◌, ◌≡◌
+from native.Bool use leb, ltb
 
 pub outgoing-impl-Outgoing-next-returns-clause-here {𝓁} : needs.outgoing-impl-Outgoing-next-returns-clause-here-goal {𝓁}
 outgoing-impl-Outgoing-next-returns-clause-here known =
     let first = known.poll_transmit.result.start in
     grind (known.poll_transmit.ensures.due first, known.ranges.self-buffer-invariant.lost first)
+
+-- A frame is taken from what is due, and nothing new is skipped.
+taken : (lost : Bool) (unsent start end offset o : ℕ) → (unsent < end → start ≡ unsent)
+    → (not (leb start o && ltb o end) && lost) || (leb (max unsent end) o && ltb o offset)
+        ≡ (lost || (leb unsent o && ltb o offset)) && not (leb start o && ltb o end)
+taken true unsent start end offset o next = grind
+taken false unsent start end offset o next = grind
+
+pub outgoing-impl-Outgoing-next-returns-clause-due {𝓁} : needs.outgoing-impl-Outgoing-next-returns-clause-due-goal {𝓁}
+outgoing-impl-Outgoing-next-returns-clause-due known o =
+    let it = known.args.self.old.buffer in
+    let frame = known.poll_transmit.result in
+    grind (taken (covers it.retransmits o) it.unsent frame.start frame.end it.offset o known.poll_transmit.ensures.next,
+      known.poll_transmit.ensures.lost o, known.poll_transmit.ensures.sent, known.poll_transmit.ensures.same)

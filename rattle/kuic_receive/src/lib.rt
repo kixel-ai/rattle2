@@ -1,0 +1,15 @@
+//! The streams that a QUIC peer sends on: their bytes in order, and what the peer may still send.
+//!
+//! It follows `recv.rs`, `lease.rs` and the receiving half of `state.rs` of `kuic::connection::streams`. The windows and the order
+//! of eviction are those of `qmux_half` and `qmux_streams`. What QUIC adds is that frames are lost, repeated and reordered, and
+//! that a limit on the peer's rate may hold credit back.
+#![never_panics]
+#![total]
+
+pub mod arriving;
+pub mod flow;
+pub mod inbound;
+
+pub use arriving::Arriving;
+pub use flow::Flow;
+pub use inbound::{Fate, Inbound};

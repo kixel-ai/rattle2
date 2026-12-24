@@ -20,7 +20,11 @@ impl Hash {
 
     fn read(&mut self, decoder: &mut Decoder, sent: &[u8], size: usize) {
         match decoder.frame(sent, size) {
-            Ok(frame) => self.bytes(&frame),
+            Ok(mut segments) => {
+                while let Some(part) = segments.next() {
+                    self.bytes(&part);
+                }
+            }
             Err(Refused::WrongSize) => self.add(1 << 32),
             Err(Refused::Malformed) => self.add(2 << 32),
         }
@@ -48,7 +52,8 @@ fn answer(mut case: &[u8]) -> u64 {
                 hash.add(encoder.held() as u64);
                 hash.read(&mut decoder, &sent, size);
             }
-            _ => hash.read(&mut decoder, &given, size),
+            2 => hash.read(&mut decoder, &given, size),
+            _ => hash.read(&mut decoder, &given, size * 16),
         }
     }
     hash.0

@@ -124,8 +124,7 @@ impl Writer<'_> {
             let c = rs(&abi.ty(item));
             self.line(format!("pub type {name} = rt::List<{c}>;\n"));
             let free = format!("{name}_free");
-            let each = self.free(item, "c").unwrap_or_default();
-            let each = plant!(each, "free-items" => String::new());
+            let each = plant!(self.free(item, "c"), "free-items" => None).unwrap_or_default();
             self.function(
                 &free,
                 &[format!("this: {name}")],
@@ -911,11 +910,10 @@ pub extern "C" fn {p}_thread_drain() {{
             }
             for v in &it.variants {
                 let n = v.discriminant;
-                // Rust gives C another variant's number.
-                let n = plant!(n, "variant-number" => it.variants[0].discriminant);
                 let at = built(&variant(v), &v.fields, v.tuple, &[]);
                 let _ = writeln!(lifts, "\t\t{n} => {at},");
-                let _ = writeln!(lowers, "\t\t{at} => {n},");
+                let given = plant!(n, "variant-number" => it.variants[0].discriminant);
+                let _ = writeln!(lowers, "\t\t{at} => {given},");
             }
             self.line(format!(
                 "fn lift_{name}(c: &{name}, w: &str, take: bool) -> {path} {{\n\tmatch *c {{\n{lifts}\t\t_ => rt::fail(w, \"no variant of {name} has this value\"),\n\t}}\n}}\n\
@@ -1228,7 +1226,8 @@ pub extern "C" fn {p}_thread_drain() {{
         let mut body = steps.lines();
         body.push(format!("let result = {call};"));
         // What it returns may borrow what the ended values did, so they end after its copy is made.
-        plant!(&mut writes, "end-first" => &mut body).append(&mut steps.ends);
+        let after = plant!(&mut writes, "end-first" => &mut body);
+        after.append(&mut steps.ends);
         match writes.is_empty() {
             true => body.push(finish),
             false => {

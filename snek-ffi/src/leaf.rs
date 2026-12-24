@@ -174,11 +174,12 @@ impl<'t, 'p> Walk<'t, 'p> {
 }
 
 fn value_leaf(value: &Rvalue) -> Leaf {
-    let no_block = match value {
-        Rvalue::Intrinsic(Intrinsic::Wait, ..) => plant!(false, "leaf-futex" => true),
-        Rvalue::Intrinsic(Intrinsic::Wake | Intrinsic::SystemCall(_), ..) => false,
-        _ => true,
-    };
+    let is_wait = matches!(value, Rvalue::Intrinsic(Intrinsic::Wait, ..));
+    let is_call = matches!(
+        value,
+        Rvalue::Intrinsic(Intrinsic::Wake | Intrinsic::SystemCall(_), ..)
+    );
+    let no_block = !is_call && plant!(!is_wait, "leaf-futex" => true);
     Leaf {
         no_block,
         ..Leaf::YES

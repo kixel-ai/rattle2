@@ -663,19 +663,6 @@ impl Buf {
         }
     }
 
-    /// The string in a buffer C returned Rust, as `<prefix>_buf_copy` made it, which Rust
-    /// now owns.
-    ///
-    /// # Safety
-    /// `owner` is null or came from some library's [`Self::owned`], and is not yet freed.
-    pub unsafe fn take_string(self, what: &str) -> String {
-        if !self.has_owner() {
-            fail(what, "a returned buffer is not one buf_copy made");
-        }
-        // SAFETY: the caller's contract.
-        unsafe { self.string_in(what, true) }
-    }
-
     /// A `&[u8]` of an owned buffer's bytes, `ptr` and `len` any range of them as a caller
     /// slices one, naming its owner, so a use after the buffer is freed or moved into a call
     /// fails with [`Status::Outlived`]: what `<prefix>_buf_as_ref` makes.
@@ -1510,7 +1497,7 @@ impl<T> Object<T> {
         // SAFETY: the caller's contract.
         let object = unsafe { Self::get(handle, what) };
         object.acquire_from_zero(EXCLUSIVE)?;
-        Ok(ExclusiveGuard::new(object))
+        Ok(Exclusive::new(object))
     }
 
     /// Borrow the value shared for as long as a returned value holds it, keeping the handle alive.
@@ -1613,20 +1600,6 @@ impl<T> Object<T> {
     pub unsafe fn end(handle: *const c_void) {
         // SAFETY: the caller's contract: TAKEN excludes every other use of the loan.
         drop(unsafe { (*(*handle.cast::<Self>()).loan.get()).take() });
-    }
-
-    /// Fail a call whose signature would carry a borrow out of the value, or let the value
-    /// outlive it, if the value holds an exclusive lend, whose borrow lasts only as long as
-    /// the value.
-    ///
-    /// # Safety
-    /// `handle` is null or a live handle of this type.
-    pub unsafe fn unheld(handle: *const c_void, what: &str) -> Result<(), Status> {
-        // SAFETY: the caller's contract; `held` never changes.
-        match !handle.is_null() && unsafe { Self::get(handle, what) }.held {
-            true => Err(Status::Lent),
-            false => Ok(()),
-        }
     }
 
     /// Borrow a `Copy` value shared until `takes` drops, so [`Self::held`] copies it out
@@ -1816,14 +1789,6 @@ impl<T> Object<Unsent<T>> {
     {
         Self::owning(Unsent(value), Some(Thread::here()))
     }
-
-    /// [`Self::holding`] of a value that is not `Send`, on this thread.
-    pub fn holding_unsent(value: T, loan: Option<Loan>) -> *const c_void
-    where
-        T: 'static,
-    {
-        Self::holding_by(Unsent(value), loan, Some(Thread::here()))
-    }
 }
 
 impl<T> Object<T> {
@@ -1996,28 +1961,20 @@ impl<T> Drop for Local<'_, T> {
     }
 }
 
-/// An exclusive borrow, which once used to change the value ends every handle lent from it:
-/// of an object by reference ([`Exclusive`]) or, for as long as a returned value holds it, by `Arc`
-/// ([`ExclusiveArc`]).
-pub struct ExclusiveGuard<O: Deref<Target = Object<T>>, T> {
-    object: O,
+/// An exclusive borrow, which once used to change the value ends every handle lent from it.
+pub struct Exclusive<'a, T> {
+    object: &'a Object<T>,
     changed: bool,
     /// The state this call lent the value mutably at, once it has.
     loan: Option<u64>,
-    _ty: std::marker::PhantomData<fn() -> T>,
 }
 
-pub type Exclusive<'a, T> = ExclusiveGuard<&'a Object<T>, T>;
-/// [`Exclusive`], for as long as a returned value holds it.
-pub type ExclusiveArc<T> = ExclusiveGuard<Arc<Object<T>>, T>;
-
-impl<O: Deref<Target = Object<T>>, T> ExclusiveGuard<O, T> {
-    fn new(object: O) -> Self {
+impl<'a, T> Exclusive<'a, T> {
+    fn new(object: &'a Object<T>) -> Self {
         Self {
             object,
             changed: false,
             loan: None,
-            _ty: std::marker::PhantomData,
         }
     }
 
@@ -2047,7 +2004,7 @@ impl<O: Deref<Target = Object<T>>, T> ExclusiveGuard<O, T> {
     }
 }
 
-impl<O: Deref<Target = Object<T>>, T> Deref for ExclusiveGuard<O, T> {
+impl<T> Deref for Exclusive<'_, T> {
     type Target = T;
     fn deref(&self) -> &T {
         // SAFETY: the exclusive borrow is held.
@@ -2055,7 +2012,7 @@ impl<O: Deref<Target = Object<T>>, T> Deref for ExclusiveGuard<O, T> {
     }
 }
 
-impl<O: Deref<Target = Object<T>>, T> DerefMut for ExclusiveGuard<O, T> {
+impl<T> DerefMut for Exclusive<'_, T> {
     fn deref_mut(&mut self) -> &mut T {
         self.changed = true;
         // SAFETY: the exclusive borrow is held.
@@ -2063,7 +2020,7 @@ impl<O: Deref<Target = Object<T>>, T> DerefMut for ExclusiveGuard<O, T> {
     }
 }
 
-impl<O: Deref<Target = Object<T>>, T> Drop for ExclusiveGuard<O, T> {
+impl<T> Drop for Exclusive<'_, T> {
     fn drop(&mut self) {
         let node = self.object.node;
         if self.changed {

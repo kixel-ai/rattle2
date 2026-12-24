@@ -16,7 +16,7 @@
 //! and a revocation do: each publishes itself, then reads the other's word, and a pin still
 //! reading is waited out.
 //!
-//! The runtime compiles this beside `lib.rs`, and `ffi/tests/borrow.rs` under loom, each with
+//! The runtime compiles this beside `lib.rs`, and `tests/models/borrow.rs` under loom, each with
 //! its own `atomic`, `relax`, and `Status`.
 
 use super::Status;

@@ -430,11 +430,10 @@ impl Writer<'_> {
     fn converted(&mut self, ty: &Type, methods: &[Function], value: &Value) -> Result<String> {
         for it in methods {
             let from = it.params.first().map(|it| it.ty.base());
-            let is_like = match (value, from) {
-                (Value::Number(_), Some(Type::Int(_))) => true,
-                (Value::String(_), Some(Type::Slice)) => true,
-                _ => false,
-            };
+            let is_like = matches!(
+                (value, from),
+                (Value::Number(_), Some(Type::Int(_))) | (Value::String(_), Some(Type::Slice))
+            );
             if !is_like || !matches!(it.access, Access::From { fallible: true }) {
                 continue;
             }
@@ -554,9 +553,8 @@ impl Writer<'_> {
                 let it = &self.abi.api.records[*i];
                 if it.opaque.is_some() {
                     let wanted = self.value(ty, value)?;
-                    return Ok(
-                        self.check(format!("memcmp(&{got}, &{wanted}, sizeof {wanted}) == 0"))
-                    );
+                    self.check(format!("memcmp(&{got}, &{wanted}, sizeof {wanted}) == 0"));
+                    return Ok(());
                 }
                 let values = parts(&it.fields, it.tuple, value)?;
                 for (field, value) in it.fields.iter().zip(values) {
@@ -1225,7 +1223,8 @@ impl Writer<'_> {
             (Lent::Object(_), Mutability::Mut) => format!("{got}.shared.raw"),
         };
         if value.is_null() {
-            return Ok(self.check(format!("!{raw}.ptr")));
+            self.check(format!("!{raw}.ptr"));
+            return Ok(());
         }
         self.check(format!("{raw}.ptr"));
         let Lent::Object(i) = back.lent else {
@@ -1306,7 +1305,8 @@ impl Writer<'_> {
                 }
                 let Some(output) = &output else {
                     if closure.ok == Type::Unit {
-                        return Ok(it.line("return;".into()));
+                        it.line("return;".into());
+                        return Ok(());
                     }
                     let value = it.value(&closure.ok, result_value)?;
                     // Rust takes a buffer that it gets, so it has to be one of Rust's.
@@ -1314,7 +1314,8 @@ impl Writer<'_> {
                         true => format!("{}_buf_copy({value})", abi.prefix),
                         false => value,
                     };
-                    return Ok(it.line(format!("return {value};")));
+                    it.line(format!("return {value};"));
+                    return Ok(());
                 };
                 let (sig, ty, value) = match (&output.err, abi.slot_fail(output)) {
                     (Some(err), Some(fail)) => match result(result_value)? {
@@ -1328,7 +1329,8 @@ impl Writer<'_> {
                     ty => format!(", {}", it.value(ty, value)?),
                 };
                 it.line(format!("{}(slot{value});", sig.name));
-                Ok(it.line("return;".into()))
+                it.line("return;".into());
+                Ok(())
             })?;
             write!(body, "\tif (call == {n}) {{\n{block}\t}}\n")?;
         }

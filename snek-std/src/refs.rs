@@ -31,7 +31,7 @@
 //! changes its state only from one of the epoch it checked, so a use whose node was freed
 //! never holds the next borrow's.
 //!
-//! The runtime compiles this beside `lib.rs`, and `ffi/tests/reclaim.rs` under loom.
+//! The runtime compiles this beside `lib.rs`, and `tests/models/reclaim.rs` under loom.
 
 use std::borrow::Cow;
 use std::cell::Cell;

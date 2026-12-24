@@ -9,5 +9,8 @@ publish.workspace = true
 # 1.10.1's `Bytes::from_owner` frees a buffer that another library owns when it becomes a `Vec`, which 1.10.0 leaks.
 bytes = "1.10.1"
 
+[dev-dependencies]
+loom = "0.7"
+
 [lints]
 workspace = true

@@ -355,6 +355,7 @@ pub struct Function {
     pub total: bool,
     /// Whether no code that it can reach is foreign, a callback or a Rust stand-in, nor may the glue drop another value around
     /// it. See [`crate::leaf`]. A `_homed` twin waits for another thread, whatever this and `no_block` say.
+    /// A `_ref` twin may drop what other threads left to this one, unless the runtime's `Ref::is_direct` holds for each borrow.
     pub no_foreign_callback: bool,
     /// Whether no code that it can reach waits or loops. See [`crate::leaf`].
     pub no_block: bool,

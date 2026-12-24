@@ -1,0 +1,185 @@
+//! `bench OPERATION COUNT` does one of these operations of rattle-cat's crates COUNT times, for bench.py to time. Each takes
+//! something from the last one's result, so that no compiler leaves any out:
+//!
+//! - 0: X25519
+//! - 1: SHA-256 of 16 KiB
+//! - 2 and 3: AES-256-GCM of 1,200 bytes and of 16 KiB, with 13 bytes of additional data
+//! - 4: the check of a JWS signed with ML-DSA-65
+//! - 5: a whole TLS handshake, with both of its sides
+//!
+//! patch.py writes fixtures.rs, from the tests of those repositories.
+
+#![dialect(Rust)]
+
+use jose_jws::{verify_jws, KeyLookup};
+use rattle_http_shared::keys::{Entropy, FixtureEntropy, Public65};
+use rattle_http_shared::sig::{generate_tls_leaf, new_log, LogIds};
+use tls_engine::{Client, ClientConfig, ClientEntropy, Server, ServerConfig, ServerEntropy, TlsAction, TlsEvent};
+
+mod fixtures;
+
+fn x25519(count: u64) -> u64 {
+    let mut secret = [7u8; 32];
+    let mut point = [0u8; 32];
+    point[0] = 9;
+    let mut i = 0;
+    while i < count {
+        let mut out = [0u8; 32];
+        x25519::scalarmult(&mut out, &secret, &point);
+        secret = point;
+        point = out;
+        i += 1;
+    }
+    point[0] as u64
+}
+
+fn sha256(count: u64) -> u64 {
+    let mut data = vec![7u8; 16384];
+    let mut i = 0;
+    while i < count {
+        let mut out = [0u8; 32];
+        // What `sha256` asks for is that its length in bits fits a u64.
+        if data.len() > 16384 {
+            return 1000;
+        }
+        sha2::sha256(data.as_slice(), &mut out);
+        data[0] = out[0];
+        i += 1;
+    }
+    data[0] as u64
+}
+
+fn seal(count: u64, len: usize) -> u64 {
+    let mut data = vec![7u8; len];
+    let key = [7u8; 32];
+    let mut iv = [0u8; 12];
+    let mut i = 0;
+    while i < count {
+        iv[0] = i as u8;
+        match aesgcm::seal(&key, &iv, &[3u8; 13], data.as_slice()) {
+            Some(sealed) => data[0] = sealed[len],
+            None => return 1000,
+        }
+        i += 1;
+    }
+    data[0] as u64
+}
+
+struct Account {
+    key: [u8; 1952],
+}
+
+impl KeyLookup for Account {
+    ghost accounts = { λ it k. Some it.key };
+    ghost expects = { λ it. false };
+
+    fn account_key(&self, _kid: &[u8]) -> Option<Public65> {
+        Some(Public65::from_bytes(self.key))
+    }
+
+    fn expects_jwk(&self) -> bool {
+        false
+    }
+}
+
+fn jws(ids: &mut LogIds, count: u64) -> u64 {
+    let account = Account { key: fixtures::KEY };
+    let mut valid = 0;
+    let mut i = 0;
+    while i < count {
+        // It keeps no more than 256 entries.
+        let mut log = new_log(ids);
+        if verify_jws(&mut log, fixtures::BODY, fixtures::URL, &account).is_ok() {
+            valid += 1;
+        }
+        i += 1;
+    }
+    valid
+}
+
+/// What one side now has to send, with the bytes marked as written, and whether its handshake is complete.
+macro_rules! step {
+    ($side:expr, $event:expr, $out:expr, $complete:expr) => {{
+        let step = $side.step($event, fixtures::NOW);
+        let mut wrote = 0;
+        for action in step.actions.iter() {
+            match action {
+                TlsAction::NetWrite(n) => wrote = *n,
+                TlsAction::HandshakeComplete(_) => $complete = true,
+                _ => {}
+            }
+        }
+        if wrote > 0 {
+            $out.extend_from_slice(&$side.output()[..wrote]);
+            $side.step(TlsEvent::NetWriteCompleted(wrote), fixtures::NOW);
+        }
+        step.consumed
+    }};
+}
+
+/// Gives one side all that the other sent.
+macro_rules! feed {
+    ($side:expr, $input:expr, $out:expr, $complete:expr) => {{
+        let mut at = 0;
+        while at < $input.len() {
+            let consumed = step!($side, TlsEvent::NetInput(&$input[at..]), $out, $complete);
+            if consumed == 0 {
+                break;
+            }
+            at += consumed;
+        }
+        $input.clear();
+    }};
+}
+
+fn handshake(ids: &mut LogIds, count: u64) -> u64 {
+    let mut keys = new_log(ids);
+    let Some(key) = generate_tls_leaf(&mut keys, &mut FixtureEntropy::new(b"rattle-pki fixture leaf")) else { return 1000 };
+    let Some(mut config) = ServerConfig::new(fixtures::LEAF, fixtures::INTERMEDIATE, key, fixtures::NAME) else { return 1001 };
+    let mut entropy = FixtureEntropy::new(b"bench");
+    let mut done = 0;
+    let mut i = 0;
+    while i < count {
+        let Some(anchor) = pki_validate::anchor_from_root(fixtures::ROOT) else { return 1002 };
+        let Some(expected) = ClientConfig::new(anchor, fixtures::NAME) else { return 1003 };
+        let mut random = [7u8; 32];
+        random[0] = i as u8;
+        random[1] = (i >> 8) as u8;
+        let mut client = Client::new(expected, new_log(ids), ClientEntropy { random, mlkem_seed: [i as u8; 64], x25519: random });
+        let Some(cv_rnd) = entropy.draw() else { return 1004 };
+        let mut server = Server::new(config, new_log(ids), ServerEntropy { random, mlkem_m: random, x25519: random, cv_rnd });
+        let (mut up, mut down): (Vec<u8>, Vec<u8>) = (Vec::new(), Vec::new());
+        let (mut client_done, mut server_done) = (false, false);
+        step!(client, TlsEvent::NetInput(&[]), up, client_done);
+        let mut turn = 0;
+        while turn < 4 && !(client_done && server_done) {
+            feed!(server, up, down, server_done);
+            feed!(client, down, up, client_done);
+            turn += 1;
+        }
+        if client_done && server_done {
+            done += 1;
+        }
+        config = server.retire();
+        i += 1;
+    }
+    done
+}
+
+pub fn run(operation: u64, count: u64) -> u64 {
+    let Some(mut ids) = LogIds::take() else { return 1000 };
+    match operation {
+        0 => x25519(count),
+        1 => sha256(count),
+        2 => seal(count, 1200),
+        3 => seal(count, 16384),
+        4 => jws(&mut ids, count),
+        5 => handshake(&mut ids, count),
+        _ => 1000,
+    }
+}
+
+fn main() {
+    let words: Vec<u64> = std::env::args().skip(1).map(|it| it.parse::<u64>().unwrap()).collect();
+    println!("{}", run(words[0], words[1]));
+}

@@ -42,6 +42,7 @@ pub fn library(name: &str) -> Crate {
     Crate {
         folder: format!("rattle/{name}"),
         files: files.into(),
+        is_foreign: false,
     }
 }
 

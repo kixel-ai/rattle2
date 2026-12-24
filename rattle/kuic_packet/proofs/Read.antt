@@ -10,11 +10,11 @@ from native.List use length, length-append
 from std.Logic use inl, inr
 from std.Path use ap, sym, ◌∙◌, ◌≡◌
 
-pub decode-read_type-returns {𝓁} : needs.decode-read_type-returns-goal {𝓁}
-decode-read_type-returns known it is =
+pub decode-read_kind-returns {𝓁} : needs.decode-read_kind-returns-goal {𝓁}
+decode-read_kind-returns known it is =
     elim known.match-first.branch [
       inl way ↦
-        let (_, _, one) = way.get_var-token_len.ensures.reads _ way.in_ok-token_len.is in
+        let (_, _, one) = way.get_var-len.ensures.reads _ way.in_ok-len.is in
         let two = way.take.ensures.splits _ way.in-Ok.is in
         let (_, _, three) = way.get_var-len.ensures.reads _ way.in_ok-len.is in
         grind (auto, length-append, one, two.0, three)
@@ -25,7 +25,7 @@ decode-read_type-returns known it is =
           | inr none_ ↦ grind only (way.value-is, none_, is)
         ]
       | inr (inr (inl way)) ↦
-        let (_, _, one) = way.get_var.ensures.reads _ way.in_ok-get_var.is in
+        let (_, _, one) = way.get_var-in_2.ensures.reads _ way.in_ok-get_var-2.is in
         grind (auto, length-append, one)
       | inr (inr (inr way)) ↦ grind
     ]

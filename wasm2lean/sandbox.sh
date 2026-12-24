@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # sandbox.sh [--build FOLDER] WORK_OR_COMMAND...
 #
-# sandbox.sh WORK COMMAND... runs a command on the pinned wasm2lean, whose repository is code we don't trust. It sees the
-# Nix store, wasm2lean, Lean and rattle/varint/mir (all read-only) and WORK at /work, which it can write to. It has no
-# network, none of our environment and nothing of our home directory. sandbox.sh --build FOLDER COMMAND... has only the
-# wasm2lean in that folder, and can write to it.
+# sandbox.sh WORK COMMAND... runs a command on the pinned wasm2lean, whose repository is code we don't trust. It sees the Nix
+# store, wasm2lean and Lean (all read-only) and WORK at /work, which it can write to. It has no network, none of our
+# environment and nothing of our home directory. sandbox.sh --build FOLDER COMMAND... has only the wasm2lean in that folder,
+# and can write to it.
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -16,7 +16,7 @@ if [ "$1" = --build ]; then
 	shift 2
 else
 	folders=(--ro-bind "$WASM2LEAN_CACHE/src" /wasm2lean --ro-bind "$WASM2LEAN_CACHE/lean" /lean)
-	folders+=(--ro-bind "$repo/rattle/varint/mir" /answers --bind "$1" /work --chdir /work)
+	folders+=(--bind "$1" /work --chdir /work)
 	shift
 fi
 

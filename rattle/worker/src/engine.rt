@@ -14,6 +14,15 @@ pub struct Reader {
     serial: u64,
 }
 
+impl Reader {
+    /// A small number that no other open reader has, for a table beside the engine.
+    #[inline]
+    #[total]
+    pub fn slot(self) -> u32 {
+        self.slot
+    }
+}
+
 /// What one worker tells another. Every worker gives a track the same number.
 #[derive(Clone, Copy)]
 pub enum Message {
@@ -440,6 +449,12 @@ impl Engine {
         true
     }
 
+    /// Drops all groups of a track here, whoever publishes it, such as when it is over.
+    #[total]
+    pub fn forget(&mut self, track: u32) {
+        self.drop_before(track, u64::MAX);
+    }
+
     #[total]
     fn drop_before(&mut self, track: u32, floor: u64) {
         let Some(state) = self.tracks.get_mut(track as usize) else { return };
@@ -509,6 +524,9 @@ impl Engine {
         let at = seat.at;
         if let At::Sending(_) = at {
             self.shelf.clear(seat.cell);
+            Wake::new(reader.slot).retire(&mut seat.at, &mut self.free);
+        }
+        if let At::Held = at {
             Wake::new(reader.slot).retire(&mut seat.at, &mut self.free);
         }
         let Some(state) = self.tracks.get_mut(track as usize) else { return true };
@@ -596,6 +614,31 @@ impl Engine {
         seat.cursor = Some(cursor);
         wake.park(&mut seat.at, &mut state.parked);
         None
+    }
+
+    /// The reader can't send its group yet, and gives it back until `resume`. So it keeps no bytes alive meanwhile. False if
+    /// it had none.
+    #[total]
+    pub fn hold(&mut self, reader: Reader) -> bool {
+        let Some(seat) = self.seats.get_mut(reader.slot as usize) else { return false };
+        if seat.serial != reader.serial || !seat.is_open {
+            return false;
+        }
+        let At::Sending(_) = seat.at else { return false };
+        let Some(cursor) = &mut seat.cursor else { return false };
+        cursor.give_back();
+        self.shelf.clear(seat.cell);
+        Wake::new(reader.slot).hold(&mut seat.at);
+        true
+    }
+
+    /// Lends a reader that `hold` stopped its next group, as `poll` does. False if none is left, and then `poll` has the
+    /// reader once one comes.
+    #[total]
+    pub fn resume(&mut self, reader: Reader) -> bool {
+        let Some(seat) = self.seat(reader) else { return false };
+        let At::Held = seat.at else { return false };
+        self.serve(Wake::new(reader.slot)).is_some()
     }
 
     /// The bytes of the group that a reader sends. They stay the same until `done`, whatever happens to the track.

@@ -9,8 +9,10 @@ pub mod access;
 mod api;
 mod cases;
 pub mod claims;
+pub mod decide;
 pub mod error;
 pub mod grant;
+pub mod leaf;
 pub mod lease;
 mod leases;
 pub mod path;
@@ -89,5 +91,6 @@ pub fn lease_cases(bytes: &[u8]) -> u64 {
 fn main() -> u8 {
     let bytes = b"demo\na,\n\ndemo\na/b,\n\ndemo/a";
     let all = claims_cases(bytes) ^ text_cases(bytes) ^ grant_cases(bytes) ^ wire_cases(bytes) ^ lease_cases(bytes);
+    let all = all ^ leaf::leaf_cases(bytes);
     if all == 0 { 1 } else { 0 }
 }

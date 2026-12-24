@@ -20,7 +20,10 @@ The part of `snek` that decides what is `proven` is itself proven: no `trial` or
 ## Required
 
 - [snek.toml](/quest/m7/snek-manifest.md) - settles the manifest and the ledger that this ports
-- [Foreign calls](/quest/m8/native-ffi-crypto-udp-spike.md) - settles how a verdict with foreign code is built and audited
+
+## Related
+
+- [Foreign calls](/README.md#foreign-calls) - how a verdict with foreign code is built and audited
 
 ## Hosts
 

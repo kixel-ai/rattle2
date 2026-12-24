@@ -1,0 +1,15 @@
+-- What each loop keeps true.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.moq_auth.crate.given use decide-prefixes-given, decide-texts-given
+from Rattle.moq_auth.specs use named
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub decide-prefixes {𝓁} : decide-prefixes-given {𝓁, _}
+decide-prefixes = record { loop-text = λ now. now.all ++ named now.text-iterator ≡ named now.texts; }
+
+abbrev pub decide-texts {𝓁} : decide-texts-given {𝓁, _}
+decide-texts = record { loop-prefix = λ now. named now.all ++ now.prefix-iterator ≡ now.prefixes.now.members; }

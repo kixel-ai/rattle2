@@ -1,20 +1,20 @@
 """Compares Python with what the Rust answers: `test.py VECTORS`. `test.sh` puts the module on the path."""
 
 import collections
+import enum
 import json
 import pathlib
 import sys
 
 import rattle2_moq as moq
 
-VERSIONS = {f"Lite0{number}": moq.Version[f"LITE0{number}"] for number in range(1, 8)}
+VERSIONS = {f"Lite0{number}": moq.Version[f"LITE0{number}"] for number in range(1, 9)}
 KINDS = {"Group": moq.Kind.GROUP, "Probe": moq.Kind.PROBE, "Datagram": moq.Kind.DATAGRAM, "AuthError": moq.Kind.AUTH_ERROR}
-WRITE_ERRORS = {
-    moq.WriteError.OUT_OF_RANGE: "OutOfRange",
-    moq.WriteError.VERSION: "Version",
-    moq.WriteError.TOO_LARGE: "TooLarge",
-    moq.WriteError.INVALID: "Invalid",
-}
+
+
+def camel(name):
+    """`OUT_OF_RANGE` is Rattle's `OutOfRange`."""
+    return "".join(it.capitalize() for it in name.split("_"))
 
 
 def option(value):
@@ -56,8 +56,8 @@ def parsed(it):
 def written(version, it):
     try:
         return {"bytes": bytes(moq.write(version, it)).hex()}
-    except moq.WriteErrorException as error:
-        return {"error": [WRITE_ERRORS[error.error]]}
+    except moq.EncodeErrorException as error:
+        return {"error": [camel(error.error.name)]}
 
 
 def read(version, kind, data):
@@ -110,10 +110,85 @@ class Steps:
                 sys.exit(f"a new call: {call}")
 
 
+class Calls:
+    """Any other call, by its name and the names of its parameters in the Rattle source."""
+
+    def __init__(self):
+        self.given = {}
+        self.functions = set()
+
+    def argument(self, it):
+        if isinstance(it, list):
+            return [self.argument(it) for it in it]
+        if not isinstance(it, dict):
+            return it
+        ((kind, value),) = it.items()
+        match kind:
+            case "int":
+                return int(value)
+            case "hex":
+                return bytes.fromhex(value)
+            case "enum":
+                return next(it for it in named(value[0]) if camel(it.name) == value[1])
+            case "record":
+                return named(value[0])(**{name: self.argument(it) for name, it in value[1].items()})
+            case "pair":
+                return tuple(self.argument(value))
+            case "on":
+                return self.given[value]
+            case _:
+                sys.exit(f"a new kind of argument: {kind}")
+
+    def answered(self, it):
+        match it:
+            case None | bool() | str():
+                return it
+            case enum.Enum():
+                return camel(it.name)
+            case int():
+                return {"int": str(it)}
+            case bytes() | memoryview():
+                return {"hex": bytes(it).hex()}
+            case list() | tuple():
+                return [self.answered(it) for it in it]
+            case _:
+                return {name: self.answered(getattr(it, name)) for name in it.__match_args__}
+
+    def call(self, it):
+        self.functions.add(it["call"])
+        args = {name: self.argument(value) for name, value in it["args"].items()}
+        space, *rest = it["call"].split(".")
+        if "self" in args:
+            function = getattr(args.pop("self"), rest[-1])
+        elif len(rest) == 1:
+            function = getattr(moq, f"{space}_{rest[0]}")
+        else:
+            function = getattr(named(f"{space}.{rest[0]}"), rest[1])
+        try:
+            answer = function(**args)
+        except Exception as error:
+            if not hasattr(error, "error"):
+                raise
+            return {"error": self.answered(error.error)}
+        if "gives" not in it:
+            return self.answered(answer)
+        self.given[it["gives"]] = answer
+        return None if answer is None else "given"
+
+
+def named(name):
+    """`auth.Claims` is `AuthClaims`."""
+    space, name = name.split(".")
+    return getattr(moq, space.capitalize() + name)
+
+
+calls = Calls()
 counts = collections.Counter()
-for line in pathlib.Path(sys.argv[1]).read_text().splitlines():
+for line in pathlib.Path(sys.argv[1]).read_text().rstrip("\n").split("\n"):
     it = json.loads(line)
-    match it["op"]:
+    match it.get("op", "call"):
+        case "call":
+            answer = calls.call(it)
         case "read":
             answer = read(VERSIONS[it["version"]], KINDS[it["kind"]], bytes.fromhex(it["bytes"]))
         case "write":
@@ -125,7 +200,8 @@ for line in pathlib.Path(sys.argv[1]).read_text().splitlines():
         case other:
             sys.exit(f"a new op: {other}")
     if answer != it.get("answer"):
-        sys.exit(f"{answer} isn't the answer to {line}")
-    counts[it["op"]] += 1
-assert counts["read"] > 10_000 and counts["write"] > 500 and counts["step"] == 4000, counts
-print("Python agrees on", dict(counts))
+        sys.exit(f"Python: {answer} isn't the answer to {line}")
+    counts[it.get("op", "call")] += 1
+assert counts["read"] > 10_000 and counts["write"] > 500 and counts["step"] == 4000 and counts["call"] > 10_000, counts
+assert len(calls.functions) >= 55, calls.functions
+print("Python agrees on", dict(counts), "of", len(calls.functions), "functions")

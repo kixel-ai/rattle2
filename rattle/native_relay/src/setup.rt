@@ -1,0 +1,80 @@
+//! Opens all that the workers need before they start, so that they need no right to.
+
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, UdpSocket};
+use std::os::fd::AsRawFd;
+use std::os::linux;
+use std::time::UNIX_EPOCH;
+
+use crate::files::{BELL, DATAGRAMS, Descriptor, Files, LISTENER, TIMER};
+use crate::poll::{self, Watch};
+
+const CLOSE_ON_EXEC: u32 = 0x8_0000;
+const NONBLOCK: u32 = 0x800;
+const MONOTONIC: u32 = 1;
+const PERIOD_NANOS: u64 = 100_000_000;
+
+pub struct Setup {
+    pub port: u16,
+    pub workers: Vec<Files>,
+    /// For each worker, what wakes it.
+    pub bells: Vec<Descriptor>,
+}
+
+impl Drop for Setup {
+    /// Closes what it has open.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    fn drop(&mut self) {}
+}
+
+#[partial]
+#[unconfined]
+fn timer() -> Option<Descriptor> {
+    let timer = Descriptor::of(linux::timerfd_create(MONOTONIC, CLOSE_ON_EXEC + NONBLOCK))?;
+    // The period, then when it first fires, each in seconds and nanoseconds.
+    let [a, b, c, d, e, f, g, h] = PERIOD_NANOS.to_le_bytes();
+    let times = [0, 0, 0, 0, 0, 0, 0, 0, a, b, c, d, e, f, g, h, 0, 0, 0, 0, 0, 0, 0, 0, a, b, c, d, e, f, g, h];
+    if linux::timerfd_settime(timer.number(), 0, Some(&times), &mut [0; 32]) != 0 {
+        return None;
+    }
+    Some(timer)
+}
+
+#[partial]
+#[unconfined]
+pub fn prepare(port: u16, workers: u32) -> Option<Setup> {
+    let here = Ipv4Addr::new(127, 0, 0, 1);
+    let listener = TcpListener::bind(SocketAddr::from((here, port))).ok()?;
+    listener.set_nonblocking(true).ok()?;
+    let port = listener.local_addr().ok()?.port();
+    // No two runs start in the same nanosecond.
+    let node = u64::try_from(UNIX_EPOCH.try_elapsed().ok()?.as_nanos()).ok()?;
+    let mut listener = Some(listener);
+    let mut files = Vec::new();
+    let mut bells = Vec::new();
+    for worker in 0..workers {
+        let poll = Descriptor::of(linux::epoll_create1(CLOSE_ON_EXEC))?;
+        let timer = timer()?;
+        let bell = Descriptor::of(linux::eventfd2(0, CLOSE_ON_EXEC + NONBLOCK))?;
+        let socket = UdpSocket::bind(SocketAddr::from((here, 0))).ok()?;
+        socket.set_nonblocking(true).ok()?;
+        let listener = listener.take();
+        let descriptor = poll.number();
+        if let Some(listener) = &listener {
+            if !poll::watch(descriptor, listener.as_raw_fd().cast_unsigned(), LISTENER, Watch::Stream) {
+                return None;
+            }
+        }
+        let is_watched = poll::watch(descriptor, timer.number(), TIMER, Watch::Reads)
+            && poll::watch(descriptor, bell.number(), BELL, Watch::Reads)
+            && poll::watch(descriptor, socket.as_raw_fd().cast_unsigned(), DATAGRAMS, Watch::Reads);
+        if !is_watched {
+            return None;
+        }
+        let shard = shard::Setup { worker, workers, port: socket.local_addr().ok()?.port(), node };
+        files.push(Files { shard, poll, timer, socket, listener });
+        bells.push(bell);
+    }
+    Some(Setup { port, workers: files, bells })
+}

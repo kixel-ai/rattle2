@@ -21,7 +21,7 @@ theorem wrong : ¬ Returns "value" Spec.value := by
       = some ⟨"value".toList.map Char.toNat, 0, 3⟩ := by decide
   have run : call host 2 Wasm.bytes "value" [.i32 16#32, .i32 2#32] ⟨cut, [.i32 16#32], ⟨(), []⟩⟩
       = some (Wasm.f3 host 2 cut ⟨(), []⟩ 16#32 16#32 2#32) := by
-    unfold call; rw [Wasm.decode_eq, Option.bind_eq_bind, Option.bind_some, exported]; rfl
+    exact call_eq Wasm.decode_eq exported
   have second : cut.read8 17 = 0x40#8 := by decide
   have size : cut.size = 18 := by decide
   rw [run, Wasm.f3.eq_succ, Wasm.f3.n0.eq, if_zero, ite_eq_right (by decide), Wasm.f3.n1.eq, unless_zero,

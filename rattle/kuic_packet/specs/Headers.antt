@@ -3,7 +3,7 @@ from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌
 from Rattle.core.specs.Numbers.Bits use big_endian
 from Rattle.kuic_base.specs.Varints use varint
 from Rattle.kuic_packet.types use
-    decode-Protected as Protected, encode-Header as Header, number-PacketNumber as PacketNumber
+    decode-Kind as Kind, decode-Layout as Layout, decode-Protected as Protected, encode-Header as Header, number-PacketNumber as PacketNumber
 from native.Bool use ltb
 from native.List use length
 from std.Bool use Bool, cond, false, true
@@ -30,6 +30,22 @@ token_end (Protected.VersionNegotiate _ _ _) = 0
 abbrev pub read_token_end : Option Protected → ℕ
 read_token_end none = 0
 read_token_end (some header) = token_end header
+
+abbrev pub kind_token_end : Kind → ℕ
+kind_token_end (Kind.Initial token _) = token.at + token.len
+kind_token_end Kind.ZeroRtt = 0
+kind_token_end (Kind.Handshake _) = 0
+kind_token_end Kind.Retry = 0
+kind_token_end (Kind.VersionNegotiate _) = 0
+kind_token_end Kind.Unsupported = 0
+
+-- All that was found is among what was read of a packet of `size` bytes.
+abbrev pub Within : Layout → (size : ℕ) → Type 0
+Within (Layout.Short _) size = 0 < size
+Within (Layout.Long it) size =
+    (0 < it.read) × (it.read ≤ size) × (it.dst_cid.len ≤ 20) × (it.src_cid.len ≤ 20)
+    × (it.dst_cid.at + it.dst_cid.len ≤ it.read) × (it.src_cid.at + it.src_cid.len ≤ it.read)
+    × (kind_token_end it.kind ≤ it.read)
 
 abbrev pub header_token_end : Header → ℕ
 header_token_end (Header.Initial _ _ at len _ _) = at + len

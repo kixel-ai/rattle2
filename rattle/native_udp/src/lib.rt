@@ -1,0 +1,82 @@
+//! UDP in batches, with segmentation offload both ways and ECN, through C that this crate trusts.
+//!
+//! `std` opens the socket. [`foreign`] has what `std` lacks, and `native/src/udp.c` its other half.
+#![targets("x86_64-linux")]
+#![never_panics]
+
+ghost { from native.List use get_elem? };
+
+pub mod foreign;
+
+use std::io;
+use std::net::{SocketAddr, UdpSocket};
+use std::os::fd::AsRawFd;
+use std::time::Duration;
+
+pub use foreign::Entry;
+
+/// How many entries one call takes. It leaves the rest to the next one.
+pub const BATCH: usize = 64;
+
+/// How long [`Socket::wait`] waits.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+/// A socket whose datagrams come and go in batches, and only [`Socket::wait`] blocks.
+#[derive(Drop)]
+pub struct Socket {
+    socket: UdpSocket,
+    is_v6: bool,
+}
+
+impl Socket {
+    /// Listens at this address. With `coalesces`, a run of datagrams may come in one entry.
+    #[unconfined]
+    pub fn bind(address: SocketAddr, coalesces: bool) -> io::Result<Socket> {
+        let is_v6 = address.is_ipv6();
+        let socket = UdpSocket::bind(address)?;
+        socket.set_read_timeout(Some(PATIENCE))?;
+        let status = foreign::setup(socket.as_raw_fd(), is_v6, coalesces);
+        if status < 0 {
+            return Err(io::Error::from_raw_os_error(status.saturating_neg()));
+        }
+        Ok(Socket { socket, is_v6 })
+    }
+
+    #[unconfined]
+    pub fn local_addr(&self) -> io::Result<SocketAddr> {
+        self.socket.local_addr()
+    }
+
+    /// Waits until there is a datagram, and returns whether there is.
+    #[unconfined]
+    pub fn wait(&self) -> bool {
+        self.socket.peek(&mut [0]).is_ok()
+    }
+
+    /// Sends the first entries, and returns how many, or an `errno` if it couldn't send the first.
+    pub fn send(&self, entries: &[Entry], bytes: &[u8]) -> Result<usize, i32>
+        ensures { (count : _) → result ≡ Ok count → count ≤ length entries.now }
+    {
+        counted(foreign::send(self.socket.as_raw_fd(), self.is_v6, entries, bytes))
+    }
+
+    /// Fills the first entries, each up to its `len`, with what has come, and returns how many, or an `errno`. Each of those
+    /// then says where its bytes are.
+    pub fn receive(&self, entries: &mut [Entry], bytes: &mut [u8]) -> Result<usize, i32>
+        ensures { (count : _) → result ≡ Ok count → count ≤ length entries.new }
+        ensures within {
+            (count i : ℕ) (it : types.foreign-Entry) → result ≡ Ok count → i < count → get_elem? entries.new i ≡ Some it
+            → it.start + it.len ≤ length bytes.new
+        }
+    {
+        counted(foreign::receive(self.socket.as_raw_fd(), entries, bytes))
+    }
+}
+
+/// Tells a count from a negative `errno`.
+#[total]
+fn counted(status: i32) -> Result<usize, i32>
+    ensures { (count : _) → result ≡ Ok count → status ≡ pos count }
+{
+    if status < 0 { Err(status.saturating_neg()) } else { Ok(status as usize) }
+}

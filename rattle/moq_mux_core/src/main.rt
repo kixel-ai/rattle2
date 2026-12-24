@@ -12,6 +12,7 @@ pub mod cases;
 pub mod edit;
 pub mod fmp4;
 pub mod time;
+pub mod whole;
 
 /// Folds bytes into a hash.
 fn mix(bytes: &[u8]) -> u64 {

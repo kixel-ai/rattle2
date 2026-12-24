@@ -1,0 +1,188 @@
+//! The names and the docs of a safe function, and the types of other crates.
+
+/// Writes a crate that exports `c::f`, whose interface and MIR are these.
+fn export(interface: &str, mir: &str, extra: &str) -> Result<String, String> {
+    let folder = tempfile::tempdir().expect("a folder");
+    let write = |name: &str, text: &str| {
+        std::fs::write(folder.path().join(name), text).expect("a file");
+    };
+    write(
+        "mir2rs.toml",
+        &format!("mir = \".\"\nexports = [\"c::f\"]\n{extra}"),
+    );
+    write("program.mir", mir);
+    write("interface.txt", interface);
+    let files = mir2rs::generate(&folder.path().join("mir2rs.toml"), mir2rs::Goal::Speed)?;
+    let api = files.into_iter().find(|(name, _)| *name == "api.rs");
+    Ok(api.expect("the safe functions").1)
+}
+
+#[track_caller]
+fn has(text: &str, parts: &[&str]) {
+    for part in parts {
+        assert!(text.contains(part), "{part}\nisn't in\n{text}");
+    }
+}
+
+#[track_caller]
+fn refuses(interface: &str, mir: &str, extra: &str, message: &str) {
+    let error = export(interface, mir, extra).expect_err(message);
+    assert!(error.contains(message), "{message}: {error}");
+}
+
+#[test]
+fn parameters_have_their_names() {
+    let with = |one: &str, two: &str| {
+        let interface = format!(
+            "public_fn c::f {{\nparameter {one} \"u32\"\nparameter {two} \"u8\"\nresult \"u32\"\n}}\n"
+        );
+        let mir = "fn c::f(_0: u32, _1: u8) -> u32 { return _0 }";
+        export(&interface, mir, "")
+    };
+    let api = with("subscribe", "_priority2").expect("two names");
+    has(
+        &api,
+        &[
+            "pub fn f(subscribe: u32, _priority2: u8) -> u32 {",
+            "let (a0, a1,) = (subscribe, _priority2,);",
+            "(a0, a1)",
+        ],
+    );
+    // These are the wrapper's own names in the other order.
+    let api = with("a1", "a0").expect("two names");
+    has(&api, &["let (a0, a1,) = (a1, a0,);"]);
+    for (name, message) in [
+        ("_", "its parameter 2 has no name"),
+        ("__", "is called `__`, which isn't a plain name"),
+        ("r#type", "is called `r#type`, which isn't a plain name"),
+        ("9x", "is called `9x`"),
+        ("a::b", "is called `a::b`"),
+    ] {
+        let error = with("subscribe", name).expect_err(name);
+        assert!(error.contains(message), "{name}: {error}");
+    }
+}
+
+#[test]
+fn docs_go_with_their_items() {
+    let interface = "\
+public_fn c::f {
+    doc Says \"why\".
+    doc
+    doc ```
+    doc     f(it);
+    doc ```
+    doc     Not code.
+    doc ~~~rattle
+    parameter it \"T\" \"c::T\"
+    result \"E\" \"c::E\"
+}
+public_type c::T {
+    doc A type.
+    derive \"Copy\"
+    field \"plain\" \"u8\" public
+    field \"told\" \"u8\" public
+    doc A field.
+    send
+    sync
+}
+public_type c::E {
+    doc An enum.
+    derive \"Copy\"
+    enum
+    variant \"A\" unit
+    doc The first.
+    variant \"B\" named
+    doc The second.
+    field \"n\" \"u8\" private
+    doc Its number.
+    variant \"C\" tuple
+    field \"0\" \"u8\" private
+    send
+    sync
+}
+";
+    let mir = "fn c::f(_0: t0) -> t1 { term t0 = c::T term t1 = c::E let _1: t1 return _1 }
+        type c::T { variant(u8, u8) } type c::E { variant() variant(u8) variant(u8) }";
+    let api = export(interface, mir, "").expect("all of it");
+    has(
+        &api,
+        &[
+            "/// Says \"why\".\n///\n/// ```text\n///     f(it);\n/// ```\n///    Not code.\n/// ~~~text\n/// ~~~\n///\n/// `c::f`. Rattle proved",
+            "/// A type.\n///\n/// `c::T`. It has no invariant",
+            "    pub plain: u8,\n    /// A field.\n    pub told: u8,\n",
+            "/// An enum.\n///\n/// `c::E`.",
+            "    /// The first.\n    A,\n    /// The second.\n    B {\n        /// Its number.\n        n: u8,\n    },\n    C(u8),\n",
+        ],
+    );
+    refuses("doc Lost.\n", mir, "", "this doc is in no item");
+}
+
+/// `c::f` takes a type of the crate `d` in a module, by a name that starts at the module.
+fn other(ty: &str, path: &str, more: &str) -> (String, String) {
+    let interface = format!(
+        "public_fn c::f {{\nparameter it \"{ty}\" \"{path}\"\nresult \"u32\"\n}}\n{more}crate d\n\
+         public_type d::m::T {{\nderive \"Copy\"\nfield \"n\" \"u32\" public\nsend\nsync\n}}\n"
+    );
+    let mir = "fn c::f(_0: t0) -> u32 { term t0 = d::m::T return 0:u32 }
+        type d::m::T { variant(u32) } type c::T { variant(u32) }"
+        .to_string();
+    (interface, mir)
+}
+
+#[test]
+fn a_type_of_another_crate() {
+    for name in ["T", "m::T", "d::m::T"] {
+        let (interface, mir) = other(name, "d::m::T", "");
+        let api = export(&interface, &mir, "").expect(name);
+        has(
+            &api,
+            &["pub fn f(it: T) -> u32", "pub struct T {\n    pub n: u32,"],
+        );
+        assert_eq!(api.matches("pub struct T").count(), 1, "{api}");
+    }
+}
+
+#[test]
+fn types_of_other_crates_without_a_rule() {
+    // An alias isn't the name that the type has.
+    let (interface, mir) = other("m::Alias", "d::m::T", "");
+    refuses(
+        &interface,
+        &mir,
+        "",
+        "`Alias` isn't the name of a public type",
+    );
+    // The compiler has another type of this name.
+    let (interface, mir) = other("m::T", "d::T", "");
+    refuses(&interface, &mir, "", "`T` in the source is d::m::T");
+    let (interface, mir) = other("m::T<u8>", "d::m::T", "");
+    refuses(&interface, &mir, "", "it has generic arguments");
+    let (interface, mir) = other("T", "d::m::T", "");
+    let hidden = interface.split("public_type").next().unwrap_or_default();
+    refuses(hidden, &mir, "", "`T` in the source is d::m::T in its MIR");
+    refuses(
+        &interface,
+        &mir,
+        "[stand-ins]\nd = \"real::d\"",
+        "d::m::T is of a crate that a Rust module stands in for",
+    );
+}
+
+#[test]
+fn two_types_of_one_name() {
+    let own = "public_type c::T {\nderive \"Copy\"\nfield \"n\" \"u32\" public\nsend\nsync\n}\n";
+    let (interface, _) = other("m::T", "d::m::T", own);
+    let interface = interface.replace(
+        "result \"u32\"\n",
+        "parameter own \"T\" \"c::T\"\nresult \"u32\"\n",
+    );
+    let mir = "fn c::f(_0: t0, _1: t1) -> u32 { term t0 = d::m::T term t1 = c::T return 0:u32 }
+        type d::m::T { variant(u32) } type c::T { variant(u32) }";
+    refuses(
+        &interface,
+        mir,
+        "",
+        "can't export d::m::T and c::T, which have one name in Rust",
+    );
+}

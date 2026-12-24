@@ -6,7 +6,7 @@ does."""
 BUGS = {
     "paths": [
         # Takes an escaped `/` for the end of a segment, so `a\` is above `a\/b`.
-        ("strip.rt", "Some(b'/') if !escaped =>", "Some(b'/') =>", "strip-strip_prefix", "returns", "claims"),
+        ("strip.rt", "byte == b'/' && !escaped", "byte == b'/'", "strip-ends_segment", "returns", "claims"),
     ],
     "kixel_net": [
         # `foo` covers `foobar`.
@@ -24,9 +24,14 @@ BUGS = {
          "prefix-impl-Prefixes-covers", "loop-prefix-preserved", "claims"),
     ],
     "moq_auth": [
+        # A language without Rust's types gets what a session may subscribe to as what it may publish.
+        ("decide.rt", "Permissions { publish: texts(&it.publish), subscribe: texts(&it.subscribe) }",
+         "Permissions { publish: texts(&it.subscribe), subscribe: texts(&it.subscribe) }", "decide-permissions", "returns", "claims"),
+        # A scope that can't be read allows everything. moq-auth has no such scope, so nothing recorded shows it.
+        ("decide.rt", "            _ => false,", "            _ => true,", "decide-impl-Scope-allows", "returns-clause-publish", None),
         # What a key may publish is what its tokens may subscribe to.
-        ("claims.rt", "&& covers(&self.subscribe, &self.root,", "&& covers(&self.publish, &self.root,",
-         "claims-impl-Scope-allows", "returns-clause-subscribe", "claims"),
+        ("claims.rt", "role.of(&self.publish, &self.subscribe)", "role.of(&self.publish, &self.publish)",
+         "claims-impl-Scope-allows_role", "returns", "claims"),
         # The token's prefixes are taken for the scope's own.
         ("claims.rt", "requested.rooted(claimed) else", "requested.rooted(root) else", "claims-covers", "returns", "claims"),
         # A subscriber may publish.
@@ -52,9 +57,9 @@ BUGS = {
         # A grant is good in the instant that it expires.
         ("grant.rt", "if expires <= wall {", "if expires < wall {", "grant-impl-Grant-validate", "returns-clause-fresh", None),
         # The re-check comes first, and puts off the end.
-        ("lease.rt", "            if at <= now {\n                return Some(Due::Expired);",
-         "            if at <= now && self.next.is_none() {\n                return Some(Due::Expired);",
-         "lease-impl-Clock-due", "returns-clause-expired", "lease"),
+        ("lease.rt", "        if at <= now {\n            return Some(Due::Expired);",
+         "        if at <= now && next.is_none() {\n            return Some(Due::Expired);",
+         "lease-due", "returns-clause-expired", "lease"),
         # A failure waits up to two minutes.
         ("lease.rt", "else if jitter > 1250 { 1250 }", "else if jitter > 0 { 2000 }", "lease-jittered", "returns", "lease"),
         # A grant that comes after the end is taken.
@@ -68,6 +73,8 @@ BUGS = {
 
 # The same, of what no contract speaks, so Rattle proves it.
 UNSEEN = [
+    # Signs a token whose root only a verifier takes.
+    ("moq_auth", "decide.rt", "path::signable(root).map_err(because)", "path::validate(root).map_err(because)", "text"),
     # A key is minted for a root that no session can dial.
     ("moq_auth", "path.rt", "if root.ends_with('/') || root.contains(\"//\") {", "if root.ends_with('/') {", "text"),
     # A tier may break a metrics label.

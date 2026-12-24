@@ -155,8 +155,7 @@ fn a_function_with_a_caller_elsewhere() {
 /// Two packages have a `Vec` of the same struct, and each has the functions for it.
 #[test]
 fn a_vec_of_another_crates_type() {
-    const ONE: &str =
-        "public_type a::One {\nderive \"Clone\"\nderive \"Copy\"\nfield \"it\" \"u32\" public\n}\n";
+    const ONE: &str = "public_type a::One {\nlifetime \"'a\"\nderive \"Clone\"\nderive \"Copy\"\nfield \"it\" \"u32\" public\n}\n";
     const SAME: &str = "
         type a::One { variant(u32) }
         fn NAME {
@@ -176,7 +175,7 @@ fn a_vec_of_another_crates_type() {
             },
         }
     };
-    let vec = "\"Vec<One>\" \"alloc::vec::Vec\" \"a::One\"\n";
+    let vec = "\"Vec<One<'_>>\" \"alloc::vec::Vec\" \"a::One\"\n";
     let made = "let _0: t3 _0 = call js_std::vec::new<t0>() return _0";
     let own = source("a", "made", "() -> t3", made, &format!("result {vec}"));
     let count = "let _1: usize _1 = call js_std::vec::len<t0>(_0) return _1";

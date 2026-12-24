@@ -403,7 +403,7 @@ fn unsigned_word(text: String, range: Range) -> String {
 fn plain_shift(op: Binary, int: Int, a: Number, by: Number, is_debug: bool) -> Option<String> {
     let result = range::shift(op, int, a.range, by.range);
     let (x, n) = (a.plain()?, by.plain()?);
-    let is_known = by.range.is_in(Range::new(0, i128::from(int.bits()) - 1));
+    let is_known = !by.range.is_none() && by.range.is_in(Range::new(0, i128::from(int.bits()) - 1));
     if !is_known || !result.is_plain() {
         return None;
     }

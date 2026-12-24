@@ -4,7 +4,7 @@
 use crate::bounds::Known;
 use crate::describe::{differs, id_of};
 use crate::emit::Emitter;
-use crate::form::{Leaf, OBJECT, Part};
+use crate::form::{Leaf, Part};
 use crate::vars::{Target, Var};
 use rattle_ir::plant;
 use rattle_ir::surface::{STRING, Surface};
@@ -406,9 +406,8 @@ impl Shell {
 pub fn element_name(surface: &Surface) -> (String, String) {
     match surface {
         Surface::String => ("String".into(), "RattleString".into()),
-        Surface::Named {
-            path: Some(path), ..
-        } if path == OBJECT => ("Object".into(), "Object".into()),
+        // The source may say `Self`, or have a lifetime, which is no part of a name.
+        Surface::Named { name, .. } => (name.clone(), name.clone()),
         it => (it.rust(), it.rust()),
     }
 }

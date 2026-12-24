@@ -1,9 +1,4 @@
-//! Datagrams that arrived. The transport loses none, but we drop the oldest when nobody takes them.
-
-use std::collections::VecDeque;
-
-/// What each costs besides its bytes, so that a peer can't have us keep many empty ones.
-const OVERHEAD: usize = 32;
+//! What can go wrong with a datagram.
 
 /// Why a datagram can't be sent.
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
@@ -12,42 +7,4 @@ pub enum SendFail {
     Unsupported,
     TooLarge,
     ConnectionLost,
-}
-
-#[derive(Drop)]
-pub struct Arrived {
-    queue: VecDeque<Vec<u8>>,
-    /// What all of them cost.
-    cost: usize,
-}
-
-impl Arrived {
-    pub fn new() -> Arrived {
-        Arrived { queue: VecDeque::new(), cost: 0 }
-    }
-
-    /// Keeps a datagram, for which older ones may go. Says whether someone may wait for it.
-    pub fn push(&mut self, bytes: &[u8], budget: usize) -> bool {
-        let cost = bytes.len().saturating_add(OVERHEAD);
-        if cost > budget {
-            return false;
-        }
-        let first = self.queue.is_empty();
-        'full: while self.cost.saturating_add(cost) > budget {
-            if self.pop().is_none() {
-                break;
-            }
-        }
-        self.cost = self.cost.saturating_add(cost);
-        self.queue.push_back(bytes.to_vec());
-        first
-    }
-
-    pub fn pop(&mut self) -> Option<Vec<u8>>
-        ensures { result ≢ None → length self.new.queue < length self.old.queue }
-    {
-        let bytes = self.queue.pop_front()?;
-        self.cost = self.cost.saturating_sub(bytes.len().saturating_add(OVERHEAD));
-        Some(bytes)
-    }
 }

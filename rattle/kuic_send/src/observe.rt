@@ -1,0 +1,106 @@
+//! Whether the peer got what was sent of a stream, which someone may watch even after it was reset.
+
+use kuic_base::range_set::RangeSet;
+use qmux_half::Outgoing;
+use std::collections::BTreeMap;
+
+/// What each counts at least, as a peer may never acknowledge the reset of a stream with a single byte. It is the size of
+/// `kuic`'s entry with 64 bits.
+pub const ENTRY: u64 = 80;
+
+/// What the peer didn't get yet of a stream's bytes before some offset.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub struct Report {
+    pub id: u64,
+    pub offset: u64,
+    /// How many were not even sent.
+    pub unsent: u64,
+    /// How many were not acknowledged, with those after a gap.
+    pub unacked: u64,
+}
+
+#[derive(Drop)]
+struct Observation {
+    offset: u64,
+    /// Up to where it was sent when someone began to watch.
+    sent: u64,
+    /// What it counts.
+    charge: u64,
+    acked: u64,
+    /// What was acknowledged after a gap.
+    ranges: RangeSet,
+}
+
+#[derive(Drop)]
+pub struct Observations {
+    streams: BTreeMap<u64, Observation>,
+    /// What all of them count. The span that is watched counts in full until the end, even as its gaps close, so that they
+    /// never take more than the send window has.
+    charged: u64,
+    /// The latest of each stream that nobody took yet.
+    reports: BTreeMap<u64, Report>,
+}
+
+impl Observations {
+    pub fn new() -> Observations {
+        Observations { streams: BTreeMap::new(), charged: 0, reports: BTreeMap::new() }
+    }
+
+    /// Watches what was sent of a stream before `offset`, unless someone does already or all that is watched is too much.
+    pub fn watch(&mut self, id: u64, out: &Outgoing, offset: u64, window: u64) {
+        let sent = out.sent().min(offset);
+        let acked = out.acked();
+        let charge = sent.saturating_sub(acked).max(ENTRY);
+        if acked >= sent || charge > window.saturating_sub(self.charged) || self.streams.contains_key(&id) {
+            return;
+        }
+        let ranges = out.acked_after_gap(acked, sent);
+        self.charged = self.charged.saturating_add(charge);
+        self.streams.insert(id, Observation { offset, sent, charge, acked, ranges });
+    }
+
+    /// The peer acknowledged these bytes of a stream.
+    pub fn ack(&mut self, id: u64, start: u64, end: u64) {
+        if self.streams.is_empty() {
+            return;
+        }
+        let Some(it) = self.streams.get_mut(&id) else { return };
+        let start = start.max(it.acked);
+        let end = end.min(it.sent);
+        if start >= end {
+            return;
+        }
+        it.ranges.insert(start..end);
+        if it.ranges.min() != Some(it.acked) {
+            return;
+        }
+        let Some(front) = it.ranges.pop_min() else { return };
+        it.acked = front.end;
+        let unsent = it.offset.saturating_sub(it.sent);
+        let unacked = it.offset.saturating_sub(it.acked);
+        let done = it.acked == it.sent;
+        self.reports.insert(id, Report { id, offset: it.offset, unsent, unacked });
+        if done {
+            self.remove(id);
+        }
+    }
+
+    /// Nobody watches a stream any more. What was reported stays.
+    pub fn remove(&mut self, id: u64) {
+        if let Some(it) = self.streams.remove(&id) {
+            self.charged = self.charged.saturating_sub(it.charge);
+        }
+    }
+
+    /// The connection ended.
+    pub fn clear(&mut self) {
+        self.streams = BTreeMap::new();
+        self.charged = 0;
+    }
+
+    /// The next report that nobody took yet.
+    pub fn next_report(&mut self) -> Option<Report> {
+        let (_, report) = self.reports.pop_first()?;
+        Some(report)
+    }
+}

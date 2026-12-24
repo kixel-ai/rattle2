@@ -1,0 +1,122 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Reading
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.hls_mpd.crate.needs use
+    mpd-adaptation_sets-groups-preserved-goal, mpd-adaptation_sets-members-init-goal, mpd-adaptation_sets-members-preserved-goal,
+    mpd-duration-returns-goal, mpd-number-returns-goal, mpd-render-returns-goal, mpd-representation-returns-goal,
+    mpd-representation-spans-init-goal, mpd-representation-spans-preserved-goal
+from Rattle.hls_mpd.crate.proofs.Reading use
+    ends_as, escaped, markup-reads, plainly, reads-all, same, text, token-value, upto, value-reads, ◌▸◌
+from Rattle.hls_mpd.specs use Markup, Text, Value
+from RattleGenerated.Prelude use inl, inr, refl
+from std.List use append-nil, append_assoc
+from std.Path use ◌∙◌
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+pub mpd-number-returns {𝓁} : mpd-number-returns-goal {𝓁}
+mpd-number-returns known = text known.push.ensures.value refl
+    ▸ text known.write.ensures.value (markup-reads _ known.requires)
+    ▸ text known.write-2.ensures.value refl
+    ▸ text known.decimal.ensures.value (value-reads _ known.decimal.ensures.plain)
+    ▸ text known.push-2.ensures.value refl
+
+pub mpd-duration-returns {𝓁} : mpd-duration-returns-goal {𝓁}
+mpd-duration-returns known = text known.push.ensures.value refl
+    ▸ text known.write.ensures.value (markup-reads _ known.requires)
+    ▸ text known.write-2.ensures.value refl
+    ▸ plainly known.xs_duration.ensures.value
+    ▸ text known.push-2.ensures.value refl
+
+pub mpd-representation-spans-init {𝓁} : mpd-representation-spans-init-goal {𝓁}
+mpd-representation-spans-init known = text known.write.ensures.value refl
+    ▸ text known.write-2.ensures.value (token-value _ known.name.ensures.value)
+    ▸ text known.push.ensures.value refl
+    ▸ escaped known.deref.result.now known.xml.ensures.value
+    ▸ text known.push-2.ensures.value refl
+    ▸ known.number.ensures.value
+    ▸ text known.write-3.ensures.value refl
+    ▸ escaped known.deref-2.result.now known.xml-2.ensures.value
+    ▸ text known.push-3.ensures.value refl
+    ▸ upto Markup known.after-match.out (elim known.after-match.branch [
+      | inl way ↦ ends_as way.out-is (way.number-in-Some.ensures.value ▸ way.number-in-Some-2.ensures.value)
+      | inr way ↦ same way.out-is
+    ])
+    ▸ upto Markup known.after-match-framerate.out (elim known.after-match-framerate.branch [
+      | inl way ↦ ends_as way.out-is (text way.write-in-Some.ensures.value refl
+          ▸ text way.decimal.ensures.value (value-reads _ way.decimal.ensures.plain)
+          ▸ upto Value way.if-not-is_whole.out (elim way.if-not-is_whole.branch [
+            | inl part ↦ ends_as part.out-is (text part.write-then-not-is_whole.ensures.value refl)
+            | inr whole ↦ same whole.out-is
+          ])
+          ▸ text way.push-in-Some.ensures.value refl)
+      | inr way ↦ same way.out-is
+    ])
+    ▸ upto Markup known.after-match-sample_rate.out (elim known.after-match-sample_rate.branch [
+      | inl way ↦ ends_as way.out-is way.number-in-Some-3.ensures.value
+      | inr way ↦ same way.out-is
+    ])
+    ▸ text known.write-4.ensures.value refl
+    ▸ upto Text known.after-match-channel_count.out (elim known.after-match-channel_count.branch [
+      | inl way ↦ ends_as way.out-is (text way.write-in-Some-2.ensures.value refl
+          ▸ way.number-in-Some-4.ensures.value
+          ▸ text way.write-in-Some-3.ensures.value refl)
+      | inr way ↦ same way.out-is
+    ])
+    ▸ text known.write-5.ensures.value refl
+    ▸ escaped known.deref-4.result.now known.xml-3.ensures.value
+    ▸ text known.write-9.ensures.value refl
+    ▸ escaped known.deref-6.result.now known.xml-4.ensures.value
+    ▸ text known.write-13.ensures.value refl
+
+pub mpd-representation-spans-preserved {𝓁} : mpd-representation-spans-preserved-goal {𝓁}
+mpd-representation-spans-preserved known = known.spans.invariant
+    ▸ text known.write-14.ensures.value refl
+    ▸ known.number-2.ensures.value
+    ▸ known.number-3.ensures.value
+    ▸ text known.write-15.ensures.value refl
+
+pub mpd-representation-returns {𝓁} : mpd-representation-returns-goal {𝓁}
+mpd-representation-returns known = known.spans.invariant ▸ text known.write-16.ensures.value refl
+
+pub mpd-adaptation_sets-members-init {𝓁} : mpd-adaptation_sets-members-init-goal {𝓁}
+mpd-adaptation_sets-members-init known = known.groups.invariant
+    ▸ text known.write.ensures.value refl
+    ▸ text known.write-2.ensures.value (token-value _ known.name.ensures.value)
+    ▸ text known.write-3.ensures.value refl
+    ▸ text known.write-4.ensures.value (token-value _ known.name-2.ensures.value)
+    ▸ text known.write-5.ensures.value refl
+
+pub mpd-adaptation_sets-members-preserved {𝓁} : mpd-adaptation_sets-members-preserved-goal {𝓁}
+mpd-adaptation_sets-members-preserved known = known.members.invariant
+    ▸ elim known.after-match-get.branch [
+      | inl way ↦ ends_as way.out-is way.representation.ensures.value
+      | inr way ↦ same way.out-is
+    ]
+
+pub mpd-adaptation_sets-groups-preserved {𝓁} : mpd-adaptation_sets-groups-preserved-goal {𝓁}
+mpd-adaptation_sets-groups-preserved known = known.members.invariant ▸ text known.write-6.ensures.value refl
+
+pub mpd-render-returns {𝓁} : mpd-render-returns-goal {𝓁}
+mpd-render-returns known = reads-all known.new-out.ensures.value (text known.write.ensures.value refl
+    ▸ text known.write-2.ensures.value refl
+    ▸ upto Markup known.if-is_finished.out (elim known.if-is_finished.branch [
+      | inl way ↦ ends_as way.out-is (text way.write-then-is_finished.ensures.value refl ▸ way.duration.ensures.value)
+      | inr way ↦ ends_as way.out-is (text way.write-else-is_finished.ensures.value refl
+          ▸ plainly way.date.ensures.value
+          ▸ text way.write-else-is_finished-2.ensures.value refl
+          ▸ plainly way.date-else-is_finished.ensures.value
+          ▸ text way.push.ensures.value refl
+          ▸ way.duration-else-is_finished.ensures.value
+          ▸ way.duration-else-is_finished-2.ensures.value
+          ▸ way.duration-else-is_finished-3.ensures.value)
+    ])
+    ▸ known.duration-2.ensures.value
+    ▸ known.duration-3.ensures.value
+    ▸ text known.write-3.ensures.value refl
+    ▸ known.adaptation_sets.ensures.value
+    ▸ known.adaptation_sets-2.ensures.value
+    ▸ text known.write-4.ensures.value refl)

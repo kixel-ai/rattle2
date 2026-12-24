@@ -1,0 +1,9 @@
+-- What a limit on the peer's rate has room for.
+mod Earned {𝓁} where
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌-◌, ◌/◌
+from Rattle.kuic_settings.types {𝓁} use rate-Bucket
+
+-- The bytes that it earned and that weren't charged.
+abbrev pub there : rate-Bucket → ℕ
+there it = (it.rate * 1000000000 - it.missing) / 1000000000

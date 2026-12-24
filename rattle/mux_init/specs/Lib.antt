@@ -1,5 +1,5 @@
 -- The boxes of an init segment, and what the ones that say when and which have.
-from Prim.Native.Nat use ℕ, max, ◌+◌, ◌≤◌
+from Prim.Native.Nat use ℕ, max, ◌*◌, ◌+◌, ◌≤◌
 pub from Rattle.moq_mux_core.specs.Written use Item, box, boxes, item, word
 pub from Rattle.core.specs.Numbers.Bits use big_endian
 from Rattle.mux_init.types use boxes-Defaults as Defaults, boxes-Header as Header, boxes-Matrix as Matrix, boxes-Media as Media, boxes-Track as Track
@@ -129,3 +129,7 @@ handler is_video kind entry = boxes [ item 0x68646c72 (hdlr is_video), item 0x6d
 -- They are boxes, down to those of the sample entry.
 abbrev pub IsHandler : (is_video : Bool) → List ℕ → Type 0
 IsHandler is_video out = (kind : ℕ) × (entry : List ℕ) × IsEntry is_video entry × (out ≡ handler is_video kind entry)
+
+-- One number divides another.
+abbrev pub Divides : (divisor whole : ℕ) → Type 0
+Divides divisor whole = (times : ℕ) × (divisor * times ≡ whole)

@@ -1,0 +1,52 @@
+-- What a time and a number say of the tree that has them.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Due ⦃this_target : ThisTarget⦄ where
+
+use Rattle.moq_drain.crate.needs as needs
+from Rattle.moq_drain.specs.Lemmas use due_removed, due_set, first_due, none_due
+from Rattle.moq_drain.specs.Due use due_cmp, is_due
+from Rattle.rangemap.specs.OneSided use IsAtOrAfter
+from Rattle.std.contracts use collections-btree_map-BTreeMap-kept_invariants-Hidden, collections-btree_map-BTreeMap-read-Hidden
+from RattleGenerated.Prelude use None, Option, Some, List, ℕ, inl, inr, ◌≡◌
+from RattleOwnership.References use RefValue
+from Rattle.kio.types use clock-Instant as Instant
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- What `at_or_after` gives, as its clause has it.
+abbrev Entry : Type 0
+Entry = RefValue (Instant × ℕ) × RefValue (Unit {0})
+
+abbrev plain : Option Entry → Option ((Instant × ℕ) × Unit {0})
+plain it = elim it [ Some it ↦ Some (it.0.now, it.1.now) | None ↦ None ]
+
+mod _ {𝓁} ⦃the-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄
+    ⦃the-kept : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄ where
+  pub due-impl-Due-set-returns : needs.due-impl-Due-set-returns-goal {𝓁}
+  due-impl-Due-set-returns known at k =
+      let alters = known.insert.ensures.value.1 in
+      ap (λ it. is_due it.map at k) known.end-self ∙ ap (λ map. is_due map at k) alters.1 ∙ due_set _ _ _ _ _ alters.0.0.ascends
+
+  pub due-impl-Due-remove-returns : needs.due-impl-Due-remove-returns-goal {𝓁}
+  due-impl-Due-remove-returns known at k =
+      let alters = known.remove.ensures.removes.1 in
+      ap (λ it. is_due it.map at k) known.end-self ∙ ap (λ map. is_due map at k) alters.1 ∙ due_removed _ _ _ _ _ alters.0.0.ascends
+
+pub due-impl-Due-first-returns-clause-none {𝓁} : needs.due-impl-Due-first-returns-clause-none-goal {𝓁}
+due-impl-Due-first-returns-clause-none known none = elim known.match-at_or_after.branch [
+  | inl way ↦ absurd (grind only (way.value-is, none))
+  | inr way ↦ none_due known.args.self.now.map
+      (subst (λ (it : Option Entry). IsAtOrAfter due_cmp (record { nanos = 0 }, 0) known.args.self.now.map (plain it))
+        way.in-None.is known.at_or_after.ensures.found)
+]
+
+pub due-impl-Due-first-returns-clause-some {𝓁} : needs.due-impl-Due-first-returns-clause-some-goal {𝓁}
+due-impl-Due-first-returns-clause-some known it some = elim known.match-at_or_after.branch [
+  | inl way ↦ 
+      let is : way.in-Some.field-0.0.now ≡ it = grind only (way.value-is, some) in
+      first_due known.args.self.now.map it
+      (subst (λ (it : Instant × ℕ). IsAtOrAfter due_cmp (record { nanos = 0 }, 0) known.args.self.now.map (Some (it, tt))) is
+      (subst (λ (it : Option Entry). IsAtOrAfter due_cmp (record { nanos = 0 }, 0) known.args.self.now.map (plain it))
+        way.in-Some.is known.at_or_after.ensures.found))
+  | inr way ↦ absurd (grind only (way.value-is, some))
+]

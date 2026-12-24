@@ -1,0 +1,33 @@
+-- The writers of members.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Write ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌+◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_json_patch.crate.needs use
+    write-delete-returns-goal, write-finish-returns-goal, write-start-returns-clause-wrote-goal
+from Rattle.moq_json_patch.specs.Lemmas.Writes use delete_wrote, finish_wrote, start_wrote
+from native.List use drop, length, take
+from std.List use ◌++◌
+from std.Path use ap, ap₂, sym, ◌∙◌
+
+pub write-delete-returns {𝓁} : write-delete-returns-goal {𝓁}
+write-delete-returns known =
+    delete_wrote _ _ _ _ _ known.header.result known.to_le_bytes.ensures.value
+      (grind only (known.header.ensures.value, known.len.ensures.value))
+      known.extend_from_copies.ensures.value known.extend_from_copies-2.ensures.value
+
+pub write-start-returns-clause-wrote {𝓁} : write-start-returns-clause-wrote-goal {𝓁}
+write-start-returns-clause-wrote known =
+    start_wrote _ _ _ _ _ known.extend_from_copies.ensures.value known.extend_from_copies-2.ensures.value
+
+pub write-finish-returns {𝓁} : write-finish-returns-goal {𝓁}
+write-finish-returns known before key payload is at long =
+    finish_wrote before key payload known.args.out.old known.args.out.new known.to_le_bytes-chunk_at_mut.result
+      known.args.at known.header.result is at known.to_le_bytes-chunk_at_mut.ensures.value
+      (grind only (known.header.ensures.value, known.payload.is, known.len.ensures.value, long))
+      (known.as_mut_slice.ensures.after ∙ known.end-value-2
+        ∙ known.chunk_at_mut.ensures.after (ap length known.end-value ∙ known.to_le_bytes-chunk_at_mut.range-length)
+        ∙ ap₂ (λ old header. take known.args.at old ++ header ++ drop (known.args.at + 8) old)
+          known.as_mut_slice.ensures.before known.end-value)

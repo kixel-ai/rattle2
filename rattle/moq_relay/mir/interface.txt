@@ -1,3 +1,4 @@
+public_impl moq_relay::dials "Dial" for "Call"
 public_type moq_relay::export::Old {
     doc The relay that is replaced.
     derive "Drop"
@@ -155,6 +156,12 @@ public_fn moq_relay::drain {
     parameter script "&[u8]"
     result "Answer" "moq_relay::Answer"
 }
+public_fn moq_relay::phases {
+    doc What all of a relay's drains do, by the script that `phases.rt` describes.
+    total
+    parameter script "&[u8]"
+    result "Answer" "moq_relay::Answer"
+}
 public_fn moq_relay::giver {
     doc What a relay does with those that would replace it, by the script that `givers.rt` describes.
     total
@@ -169,6 +176,12 @@ public_fn moq_relay::taker {
 }
 public_fn moq_relay::link {
     doc What a link does while its token changes, by the script that `links.rt` describes.
+    total
+    parameter script "&[u8]"
+    result "Answer" "moq_relay::Answer"
+}
+public_fn moq_relay::dial {
+    doc Which peers a relay dials, by the script that `dials.rt` describes.
     total
     parameter script "&[u8]"
     result "Answer" "moq_relay::Answer"
@@ -192,12 +205,22 @@ public_fn moq_relay::drain_cases {
     parameter script "&[u8]"
     result "u64"
 }
+public_fn moq_relay::phases_cases {
+    total
+    parameter script "&[u8]"
+    result "u64"
+}
 public_fn moq_relay::giver_cases {
     total
     parameter script "&[u8]"
     result "u64"
 }
 public_fn moq_relay::taker_cases {
+    total
+    parameter script "&[u8]"
+    result "u64"
+}
+public_fn moq_relay::dial_cases {
     total
     parameter script "&[u8]"
     result "u64"
@@ -209,6 +232,12 @@ public_fn moq_relay::link_cases {
 }
 crate kio
 crate rangemap
+crate record
+crate kuic_base
+crate kuic_fields
+crate kuic_tokens
+crate moq_data
+crate moq_dial
 crate moq_drain
 crate moq_handoff
 public_type moq_handoff::giver::Act {

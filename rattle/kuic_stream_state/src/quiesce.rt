@@ -1,0 +1,125 @@
+//! The session ends all its streams together, so that the peer reads what was written before it sees any of them reset.
+
+use crate::state::StreamsState;
+use kuic_base::varint::VarInt;
+use kuic_fields::StreamId;
+use kuic_resend::Retransmits;
+use qmux_half::Fail;
+use qmux_order::Wake;
+use std::collections::BTreeSet;
+
+fn stream(id: u64) -> Option<StreamId> {
+    Some(StreamId(VarInt::from_u64(id).ok()?))
+}
+
+impl StreamsState {
+    /// Ends every stream with `code` but those in `keep`, and each one that is opened from now on. Says whether all of them
+    /// ended, or waits for that.
+    ///
+    /// The writers stop at once. Their streams are reset once the peer acknowledged all that was written, so that it reads that
+    /// first, whatever the packets do.
+    pub fn poll_quiesce(&mut self, code: VarInt, keep: &BTreeSet<u64>, pending: &mut Retransmits) -> Result<bool, Fail> {
+        if self.is_lost() {
+            return Err(Fail::ConnectionLost);
+        }
+        self.begin_quiesce(code);
+        let sending = self.sending(keep);
+        let mut unacked = false;
+        'sending: for id in &sending {
+            let Some(id) = stream(*id) else { continue };
+            let ours = self.ids.is_ours(id);
+            unacked = self.outbound.quiesce(id, ours, code, &mut self.waits) || unacked;
+        }
+        if unacked {
+            self.waits.wait_for(Wake::Ended);
+            return Ok(false);
+        }
+        let none = sending.is_empty();
+        self.reset_quiesced(sending, Some(code), pending);
+        if !self.ask_to_stop(code, keep, pending) && none {
+            return Ok(true);
+        }
+        // A stream that the peer opens, or that ends, may change the answer.
+        self.waits.wait_for(Wake::Ended);
+        self.waits.wait_for(Wake::Accept(true));
+        self.waits.wait_for(Wake::Accept(false));
+        Ok(false)
+    }
+
+    /// Ends them now, whatever the peer didn't get yet.
+    pub fn abandon_quiesce(&mut self, code: VarInt, keep: &BTreeSet<u64>, pending: &mut Retransmits) {
+        self.begin_quiesce(code);
+        let ids = self.outbound.book.ids();
+        self.reset_quiesced(ids, None, pending);
+        self.ask_to_stop(code, keep, pending);
+    }
+
+    fn begin_quiesce(&mut self, code: VarInt) {
+        if self.quiesce.is_none() {
+            self.quiesce = Some(code);
+        }
+    }
+
+    /// Those that we send on, but for those in `keep` and those that the application is yet to accept.
+    fn sending(&self, keep: &BTreeSet<u64>) -> Vec<u64> {
+        let mut found = Vec::new();
+        'open: for id in self.outbound.book.ids() {
+            let Some(stream) = stream(id) else { continue };
+            if !keep.contains(&id) && !self.ids.is_unaccepted(stream) {
+                found.push(id);
+            }
+        }
+        found
+    }
+
+    /// Resets those of the streams that are left, with what was written still delivered. Without a code, each has its own, and
+    /// those that the session doesn't end are left.
+    fn reset_quiesced(&mut self, ids: Vec<u64>, code: Option<VarInt>, pending: &mut Retransmits) {
+        'reset: for key in ids {
+            let code = if code.is_some() { code } else { self.outbound.quiesced(key) };
+            let (Some(code), Some(id)) = (code, stream(key)) else { continue };
+            if self.outbound.is_resettable(key) {
+                let (written, _, _) = self.progress(id);
+                // It is open, so this never fails.
+                if self.reset(id, written, code, pending).is_err() {
+                    continue;
+                }
+            }
+        }
+        self.outbound.release_resets(&mut self.waits, pending);
+    }
+
+    /// Asks the peer to end each stream that it may still send on, once, but for those in `keep` and those that the application is
+    /// yet to accept. Says whether any is open.
+    ///
+    /// Those who read them go on, until the peer's end or reset.
+    fn ask_to_stop(&mut self, code: VarInt, keep: &BTreeSet<u64>, pending: &mut Retransmits) -> bool {
+        let before = pending.stop_sending.len();
+        // One that the peer never sent anything on is open, and not accepted.
+        let mut open = self.ids.has_skipped();
+        'open: for key in self.inbound.flow.ids() {
+            let Some(id) = stream(key) else { continue };
+            if keep.contains(&key) {
+                continue;
+            }
+            // Only the application can tell whether to keep it. We may still send on it after the peer ended its half.
+            open = self.ids.is_unaccepted(id) || self.inbound.ask(id, code, pending) || open;
+        }
+        if pending.stop_sending.len() > before {
+            self.waits.wake_for(Wake::Transmit);
+        }
+        open
+    }
+
+    /// Forgets all that the peer sent and nobody read, once the connection ended.
+    pub fn discard_unread(&mut self, pending: &mut Retransmits) {
+        if !self.is_lost() {
+            return;
+        }
+        pending.stop_sending = Vec::new();
+        pending.max_stream_data = BTreeSet::new();
+        self.inbound.clear();
+        self.ids.forget_unaccepted();
+        self.forget_datagrams();
+    }
+}

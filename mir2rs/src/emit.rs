@@ -3,6 +3,7 @@
 //! It starts with the exports and goes on to what they use, with every generic argument filled in. The whole program is
 //! known, so a call through a `dyn` picks one of the functions that its tables can lead to.
 
+use crate::api::Api;
 use crate::body;
 use crate::fold::{self, Item as Written};
 use crate::interface::Interface;
@@ -90,6 +91,8 @@ pub struct Emitter<'t, 'p> {
     /// Rust's closures. Each has a function in the library that calls it, once MIR does.
     pub externals: Vec<Callback>,
     pub callers: BTreeMap<usize, String>,
+    /// The library's items so far.
+    pub api: Api,
     /// What each public type of the crate is in Rust. `None` while that is being decided.
     pub kinds: HashMap<Id, Option<Result<Rc<Kind>>>>,
     /// The functions that keep their names, for unsafe Rust to call.
@@ -134,6 +137,7 @@ pub struct Output {
     pub mir: String,
     /// Of the module `mir`.
     pub map: Map,
+    pub api: Api,
 }
 
 pub fn emit(types: &mut Types, request: &Request) -> Result<Output> {
@@ -151,6 +155,7 @@ pub fn emit(types: &mut Types, request: &Request) -> Result<Output> {
             converted: BTreeSet::new(),
             externals: Vec::new(),
             callers: BTreeMap::new(),
+            api: Api::default(),
             kinds: HashMap::new(),
             entries: request.entries,
             functions: Names(HashMap::new()),
@@ -184,12 +189,14 @@ pub fn emit(types: &mut Types, request: &Request) -> Result<Output> {
         library.extend(emitter.callers.values().map(String::as_str));
         let mut items = std::mem::take(&mut emitter.definitions);
         items.append(&mut emitter.items);
+        let api = std::mem::take(&mut emitter.api);
         if tables.len() == before {
             let folded = fold::fold(items)?;
             return Ok(Output {
                 library: folded.text(&library)?,
                 mir: format!("{check}{}", folded.items),
                 map: folded.map.after(check.lines().count()),
+                api,
             });
         }
     }

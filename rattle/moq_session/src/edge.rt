@@ -4,6 +4,7 @@
 use crate::session::{Action, Next, STREAMS_MAX, Session};
 use session_tracks::publish::GROUPS_MAX;
 use session_tracks::subscribe::Outcome;
+use kio::clock::Instant;
 use moq_coding::Order;
 use moq_lite::{Anchor, Position, Range};
 use moq_track::config::Config;
@@ -102,6 +103,9 @@ pub struct Limits {
     pub groups: u32,
 }
 
+/// In nanoseconds.
+const MILLISECOND: u64 = 1_000_000;
+
 struct Both {
     session: Session,
     engine: Engine,
@@ -138,7 +142,7 @@ impl Endpoint {
     /// The same with lower limits. Each works with fewer streams at once, and gets all the same groups.
     pub fn with_limits(capacity: u64, slab: u32, slabs: u32, limits: Limits) -> Endpoint {
         let mut engine = Engine::new(Config::new(capacity).with_slabs(slab, slabs));
-        let session = Session::new(&mut engine, 1, limits.streams, limits.groups as usize);
+        let session = Session::new(&mut engine, Instant::ZERO, 1, limits.streams, limits.groups as usize);
         let [slot] = slot::from_array([Both { session, engine }]);
         Endpoint { slot, is_open: true, woken: Vec::new() }
     }
@@ -205,13 +209,18 @@ impl Endpoint {
     pub fn advance(&mut self, now: u64) {
         let Some(it) = self.it_mut() else { return };
         it.engine.advance(now / 100);
-        it.session.advance(&it.engine);
+        it.session.advance(&it.engine, Instant::from_nanos(now.saturating_mul(MILLISECOND)));
     }
 
     /// When `advance` has something to do.
     pub fn due(&self) -> u64 {
         let Some(it) = self.it() else { return u64::MAX };
-        it.engine.due().min(it.session.due(&it.engine)).saturating_mul(100)
+        let due = it.engine.due().min(it.session.due_group(&it.engine)).saturating_mul(100);
+        match it.session.due() {
+            // The first millisecond that isn't before it.
+            Some(at) => due.min(at.to_nanos().div_ceil(MILLISECOND)),
+            None => due,
+        }
     }
 
     /// What to do next.

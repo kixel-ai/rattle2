@@ -498,6 +498,8 @@ public_type moq_session::session::Session {
     doc Our subscriptions by their Subscribe IDs.
     field "subscribe" "u64" private
     field "heard_setup" "bool" private
+    field "timers" "Timers" private
+    doc The time, and when a stream goes on by itself. Groups whose time is up aren't among these, as the engine has it.
     field "closing" "Option<SessionError>" private
     field "is_closed" "bool" private
     ghost "bounded"
@@ -510,6 +512,7 @@ public_fn "moq_session::session::impl-Session::new" {
     doc `streams` streams at most, and `groups` of them for one subscription of the peer's.
     on "Session" "moq_session::session::Session"
     parameter engine "&mut Engine" "moq_track::engine::Engine"
+    parameter now "Instant" "kio::clock::Instant"
     parameter tag "u32"
     parameter streams "u32"
     parameter groups "usize"
@@ -523,7 +526,14 @@ public_fn "moq_session::session::impl-Session::held" {
     clause "ensures"
 }
 public_fn "moq_session::session::impl-Session::due" {
-    doc When `advance` has something to do: a group's time is up, whose stream may be stuck.
+    doc When a stream goes on by itself. It is later than the last `advance`.
+    on "Session" "moq_session::session::Session"
+    receiver "&self" "moq_session::session::Session"
+    result "Option<Instant>" "kio::clock::Instant"
+    clause "ensures"
+}
+public_fn "moq_session::session::impl-Session::due_group" {
+    doc When a group's time is up, whose stream may be stuck, in the engine's ticks.
     on "Session" "moq_session::session::Session"
     receiver "&self" "moq_session::session::Session"
     parameter engine "&Engine" "moq_track::engine::Engine"
@@ -538,10 +548,11 @@ public_fn "moq_session::session::impl-Session::evicted" {
     parameter passed "u64"
 }
 public_fn "moq_session::session::impl-Session::advance" {
-    doc Goes on with the groups whose time is up.
+    doc It is `now`, for the engine too. Goes on with the streams that waited for that, and the groups whose time is up.
     on "Session" "moq_session::session::Session"
     receiver "&mut self" "moq_session::session::Session"
     parameter engine "&Engine" "moq_track::engine::Engine"
+    parameter now "Instant" "kio::clock::Instant"
 }
 public_fn "moq_session::session::impl-Session::is_quiet" {
     doc Whether every stream ended and the driver heard of it.
@@ -615,6 +626,24 @@ public_fn "moq_session::session::impl-Session::close" {
     parameter engine "&mut Engine" "moq_track::engine::Engine"
 }
 crate kio
+public_type kio::clock::Instant {
+    doc A point on the monotonic clock, in nanoseconds from the clock's origin.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "PartialOrd"
+    derive "Ord"
+    derive "Hash"
+    field "nanos" "u64" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
 crate paths
 crate kixel_net
 crate moq_coding

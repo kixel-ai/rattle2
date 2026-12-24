@@ -4,6 +4,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.moq_session.crate.given use
     cases-impl-Pair-accept-given, cases-impl-Pair-drive-given, cases-impl-Pair-lane-given, cases-impl-Pair-lane_to-given, cases-impl-Pair-settle-given,
     cases-impl-Pair-write-given, cases-pair_cases-given, cases-peer_cases-given, cases-read-given,
+    session-impl-Session-advance-given,
     hear-impl-Session-recv_message-given, hear-impl-Session-release-given, hear-impl-Session-retune-given, hear-impl-Session-withdraw-given,
     session-impl-Session-admit-given, session-impl-Session-close-given, session-impl-Session-conclude-given, session-impl-Session-held-given,
     session-impl-Session-evicted-given, session-impl-Session-has_turn-given, session-impl-Session-is_quiet-given,
@@ -48,6 +49,12 @@ session-impl-Session-held = record { streams = λ now. now.held ≤ now.slot * (
 
 abbrev pub session-impl-Session-evicted {𝓁} : session-impl-Session-evicted-given {𝓁, _}
 session-impl-Session-evicted = record { streams = λ now. Whole now.self.old; }
+
+abbrev pub session-impl-Session-advance {𝓁} : session-impl-Session-advance-given {𝓁, _}
+session-impl-Session-advance = record {
+  reached = λ now. Whole now.self.old;
+  streams = λ now. Whole now.self.old;
+}
 
 abbrev pub session-impl-Session-has_turn {𝓁} : session-impl-Session-has_turn-given {𝓁, _}
 session-impl-Session-has_turn = record { waits = λ _. 0 ≤ 0; }

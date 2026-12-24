@@ -11,11 +11,13 @@ use session_tracks::subscribe::{Outcome, Subscription};
 use session_tracks::wire::{VERSION, place};
 use moq_coding::{Path, SessionError, StreamError};
 use moq_lite::{Range, Setup, Subscribe, Track};
+use kio::clock::Instant;
 use moq_track::engine::Engine;
 use session_parts::half::How;
 use session_parts::inbox::IN_MAX;
 use session_parts::pipe::{OUT_MAX, Pipe};
 use session_parts::talk::{Asks, Once};
+use session_parts::timers::Timers;
 use std::collections::{BTreeMap, VecDeque};
 use track_parts::table::{Id, Table};
 
@@ -120,6 +122,8 @@ pub struct Session {
     pub(crate) subscriptions: BTreeMap<u64, Id>,
     subscribe: u64,
     pub(crate) heard_setup: bool,
+    /// The time, and when a stream goes on by itself. Groups whose time is up aren't among these, as the engine has it.
+    pub(crate) timers: Timers,
     closing: Option<SessionError>,
     pub(crate) is_closed: bool,
     ghost bounded: { streams.max ≡ types.session-STREAMS_MAX },
@@ -129,7 +133,7 @@ pub struct Session {
 impl Session {
     /// Starts a session, whose first action opens its Setup Stream. Its wakers are `tag * 2^32` and a slot. It has about
     /// `streams` streams at most, and `groups` of them for one subscription of the peer's.
-    pub fn new(engine: &mut Engine, tag: u32, streams: u32, groups: usize) -> Session {
+    pub fn new(engine: &mut Engine, now: Instant, tag: u32, streams: u32, groups: usize) -> Session {
         let mut session = Session {
             tag,
             streams: Table::bounded(STREAMS_MAX),
@@ -143,6 +147,7 @@ impl Session {
             subscriptions: BTreeMap::new(),
             subscribe: 0,
             heard_setup: false,
+            timers: Timers::new(now),
             closing: None,
             is_closed: false,
         };
@@ -172,8 +177,15 @@ impl Session {
         held
     }
 
-    /// When `advance` has something to do: a group's time is up, whose stream may be stuck.
-    pub fn due(&self, engine: &Engine) -> u64 {
+    /// When a stream goes on by itself. It is later than the last `advance`.
+    pub fn due(&self) -> Option<Instant>
+        ensures { (at : _) → result ≡ Some at → self.now.timers.now.nanos < at.nanos }
+    {
+        self.timers.due()
+    }
+
+    /// When a group's time is up, whose stream may be stuck, in the engine's ticks.
+    pub fn due_group(&self, engine: &Engine) -> u64 {
         let mut due = u64::MAX;
         'streams: for slot in 0..self.streams.slots() {
             let Some(id) = self.streams.at(slot) else { continue };
@@ -203,8 +215,12 @@ impl Session {
         }
     }
 
-    /// Goes on with the groups whose time is up.
-    pub fn advance(&mut self, engine: &Engine) {
+    /// It is `now`, for the engine too. Goes on with the streams that waited for that, and the groups whose time is up.
+    pub fn advance(&mut self, engine: &Engine, now: Instant) {
+        let reached = self.timers.advance(now);
+        'reached: for id in reached.iter() {
+            self.touch(*id);
+        }
         'streams: for slot in 0..self.streams.slots() {
             let Some(id) = self.streams.at(slot) else { continue };
             let is_late = match self.streams.get(id) {
@@ -442,6 +458,7 @@ impl Session {
             subscriptions: _,
             subscribe: _,
             heard_setup: _,
+            timers: _,
             closing: _,
             is_closed: _,
         } = self;
@@ -560,6 +577,13 @@ impl Session {
             None => self.first = Some(id),
         }
         self.last = Some(id);
+    }
+
+    /// Has `next` go on with a stream at an instant, and not at the one that it had before. If that is reached, it does so now.
+    pub(crate) fn sleep(&mut self, id: Id, until: Instant) {
+        if !self.timers.set(id, until) {
+            self.touch(id);
+        }
     }
 
     /// Has `next` go on with a stream.

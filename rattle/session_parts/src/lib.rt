@@ -11,3 +11,4 @@ pub mod half;
 pub mod inbox;
 pub mod pipe;
 pub mod talk;
+pub mod timers;

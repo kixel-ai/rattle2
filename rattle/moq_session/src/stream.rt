@@ -14,6 +14,19 @@ use session_parts::talk::{Answers, Once};
 use track_parts::table::Id;
 
 /// What a stream is for, and what it knows.
+///
+/// To add a kind of stream:
+///
+/// 1. Give it one variant here, whose type is in a crate of its own. It keeps what that stream knows, with a type of
+///    `session_parts::talk` to write with. What several streams share is a field of the [`Session`](crate::session::Session).
+/// 2. Name it by its number in `Session::greet` if the peer opens it. If we do, keep it with `Session::add`, which gives it a
+///    place among those of its kind, or none.
+/// 3. Every `match` on a role names all of them, so the compiler lists the rest: its [`Pipe`] here, and in `hear.rt` what it
+///    does when bytes came (`hear`), when the peer ended (`fin`, `reset`) or stopped it (`stopped`), and when it was touched
+///    (`work`).
+///
+/// A step that has more to do calls `Session::touch`, and one that has to wait calls `Session::sleep` with an instant, which
+/// touches it then. An error for the session goes to `Session::fail`, and one for the stream to `Session::cut`.
 pub enum Role {
     /// The peer opened it, and hasn't said what for. One in both directions has our half.
     Fresh(Option<Pipe>),

@@ -1,4 +1,5 @@
 deps = [
+  "kio",
   "moq_coding",
   "moq_lite",
   "track_parts",

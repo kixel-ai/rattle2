@@ -291,9 +291,10 @@ impl Session {
             Role::InfoIn(_, _) => self.hear_info(engine, id),
             Role::Publication(_) => self.hear_update(engine, id),
             Role::Subscription(_) => self.hear_answer(engine, id),
-            Role::Over(_) => Ok(Heard::Enough),
-            // Nothing follows a SETUP or a TRACK.
-            _ => Err(SessionError::ProtocolViolation),
+            // `recv` reads a group's bytes and a stream's number elsewhere.
+            Role::Over(_) | Role::Fresh(_) | Role::Group | Role::GroupIn(_) => Ok(Heard::Enough),
+            // Nothing follows a SETUP or a TRACK, and nobody sends on our own streams of one direction.
+            Role::SetupIn(true) | Role::InfoOut(_) | Role::SetupOut(_) | Role::GroupOut(_) => Err(SessionError::ProtocolViolation),
         }
     }
 
@@ -527,7 +528,8 @@ impl Session {
             Role::InfoOut(it) if it.is_said() => {}
             Role::SetupIn(false) => self.fail(SessionError::ProtocolViolation),
             // It asked for nothing.
-            _ => self.cut(id, StreamError::Cancel),
+            Role::Fresh(_) | Role::InfoOut(_) | Role::Asked(_) | Role::Group => self.cut(id, StreamError::Cancel),
+            Role::SetupOut(_) | Role::GroupOut(_) => {}
         }
         self.touch(id);
     }
@@ -599,7 +601,8 @@ impl Session {
                 self.leave_info(id);
             }
             Role::SetupIn(_) => self.fail(SessionError::ProtocolViolation),
-            _ => self.cut(id, StreamError::Cancel),
+            Role::Fresh(_) | Role::Over(_) | Role::InfoOut(_) | Role::Asked(_) | Role::Group => self.cut(id, StreamError::Cancel),
+            Role::SetupOut(_) | Role::GroupOut(_) => {}
         }
         self.touch(id);
     }
@@ -614,7 +617,11 @@ impl Session {
             Role::GroupOut(it) => it.cancel(code),
             Role::Publication(_) => self.withdraw(engine, id, StreamError::Cancel),
             // A subscription hears why when the peer's half ends, and gets what it sends until then.
-            _ => {}
+            Role::Subscription(_) => {}
+            // They have nothing but what the pipe has.
+            Role::Fresh(_) | Role::Over(_) | Role::SetupOut(_) | Role::InfoOut(_) | Role::InfoIn(_, _) | Role::Asked(_) => {}
+            // They have no half of ours.
+            Role::SetupIn(_) | Role::Group | Role::GroupIn(_) => {}
         }
         // Whatever it still had to say, even if it is over already.
         if let Some(stream) = self.streams.get_mut(id) {
@@ -704,13 +711,16 @@ impl Session {
                     self.withdraw(engine, id, error);
                 }
             },
-            _ => {}
+            // They only answer what comes.
+            Role::Fresh(_) | Role::Over(_) | Role::SetupOut(_) | Role::SetupIn(_) | Role::InfoOut(_) => {}
+            Role::InfoIn(_, _) | Role::Asked(_) | Role::Subscription(_) | Role::Group => {}
         }
     }
 
     /// Forgets a stream that is over.
     pub(crate) fn forget(&mut self, engine: &mut Engine, id: Id) {
         let Some(stream) = self.streams.take(id) else { return };
+        self.timers.clear(id);
         self.free(stream.is_theirs, stream.is_bidi);
         if let Role::GroupOut(group) = &stream.role {
             let (at, lost) = (group.publication, group.lost);

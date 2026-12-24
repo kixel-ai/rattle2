@@ -92,7 +92,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Two of these come to rest, also as time passes and rights end, and one talks with `moq-net` | **Tested**, [as below](#sessions) |
 | [`cancellation`](#cancellation), one subscriber as an `async fn` and as steps, leaves no piece of a slab behind and stops its stream, wherever its executor drops it | **Proven** by Rattle, about its MIR, [as below](#cancellation) |
 | [`mir2wasm`](#straight-to-webassembly), a spike of a compiler in Rattle, always ends, and gives only valid modules of WebAssembly | **Proven** by Rattle, about its MIR, [as below](#straight-to-webassembly) |
-| Those modules compute what the MIR says | **Tested**, [as below](#straight-to-webassembly) |
+| Those modules compute what the MIR says, for functions without floats such as all of `spike` and `varint` | **Proven** by Rattle, against its own semantics of MIR and ours of WebAssembly, for what our parser makes of the MIR, [as below](#what-the-modules-compute) |
+| So do the rest, such as `comb`, and that parser and our semantics are right | **Tested**, [as below](#what-the-modules-compute) |
 | The [compiled bytes](#a-proof-of-compiled-bytes) of four small functions, from `mir2rs`, `rustc` and LLVM for wasm32, do what their standard or rule says, and never trap: a varint reader, a QUIC packet's header ([with two stricter rules](#what-packet-refuses)), three decisions of `moq_auth`, and moq-lite's group and datagram headers | **Proven** by Lean, not Rattle, about those bytes, given [what a caller promises](#a-proof-of-compiled-bytes) |
 | [`h264_transform`](#kernels-on-vectors), H.264's 4x4 SATD, transform and quantization with `Simd`, gives what the matrices say, and so does the same without vectors | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
@@ -2279,37 +2280,51 @@ A refusal is of the whole catalog.
 |---|---|
 | It never panics and always ends, on any text at all | **Proven** by Rattle, about its MIR, for all but the `main` that reads and writes files |
 | Whatever it writes is a valid module of WebAssembly 1.0: each number fits its type, each size and section is encoded right, every instruction has operands of its types, and every jump, call and variable exists | **Proven**, by [`wasm`](rattle/wasm), against [our own reading](rattle/wasm/specs/Module.antt) of the standard. V8 also takes every module that came of 2,000 damaged programs |
-| The module computes what the MIR says | **Tested.** `spike`, `comb` and [the varints](rattle/varint) of `moq_coding` give the same as Rattle's interpreter on all 2,716 answers, in wasmtime and in V8, and so do [two small programs](rattle/mir2wasm/tests/small.py) what we worked out by hand. No theorem speaks of what an instruction does |
-| It refuses what it can't translate | **Tested**, on [13 constructs](rattle/mir2wasm/tests/refuse.py), each by its name |
+| The module computes what the MIR says, for the functions that `mir2wasm --covered EXPORT...` calls covered: all of `spike` and [`varint`](rattle/varint), and `comb::fade` | **Proven**, [as below](#what-the-modules-compute), from the parsed program on |
+| So does it for what isn't covered: floats, and what calls such a function, so the rest of `comb` | **Tested.** `spike`, `comb` and `varint` give the same as Rattle's interpreter on all 2,716 answers, in wasmtime and in V8, and so do [two small programs](rattle/mir2wasm/tests/small.py) what we worked out by hand |
+| It refuses what it can't translate | **Tested**, on [14 constructs](rattle/mir2wasm/tests/refuse.py), each by its name |
 | `mirtext`, the engines, and that Rattle compiles the compiler as it proved it | Trusted |
 
-[`just mir2wasm-bugs`](rattle/mir2wasm/bugs.py) plants six bugs in what the instructions compute, such as `<=` for `<`. **Rattle proves the compiler with all six**, and only the tests see them. Review found two more like that: a reference to an empty value was null, and a function that was inlined in a loop kept its variables from the last turn.
+### What the modules compute
+
+[`IsRight`](rattle/mir2wasm/specs/Means.antt) says it of every program and every set of covered functions that call only each other. Say that each run of such a function, in **Rattle's own semantics of MIR**, ends within a number of steps, never has undefined behavior, meets a condition on its result and memory, and aborts only where that is allowed. Then its code, on the same arguments and bytes, meets the same condition. It may trap only where the MIR may abort, or if the stack has no room for that many calls. It says nothing of a function that doesn't end.
+
+The compiler itself decides what is covered, and its answer is **proven** too. [One program](rattle/mir2wasm/proofs/Example.antt), which reads a struct's field and adds one, goes through the whole theorem to 42, so the theorem doesn't ask for what can't be.
+
+**What it rests on**, each only tested:
+
+- **The parser**, which reads the MIR, makes the generic types concrete and lays them out. The theorem assumes that its table has the sizes, offsets, tags and niches that Rattle's types have. Of these, only the rule that places a struct's fields is **proven**, by Rattle's own `place_in_order`.
+- **[Our semantics of WebAssembly](rattle/wasm/specs/Run.antt)**, which [`random_modules.py`](rattle/wasm/tests/random_modules.py) compares with wasmtime and V8 on random modules, and sees each of ten wrong definitions.
+- **[How a single thread runs](rattle/mir2wasm/specs/Runs.antt)** what Rattle's semantics gives. It isn't tied to Rattle's own proof that its contracts hold of such runs.
+
+[`just mir2wasm-bugs`](rattle/mir2wasm/bugs.py) plants bugs in the code and in the spec that lists its instructions, so that only a proof about Rattle's own semantics can tell. **Rattle refuses all six** that it proved before there was one. The theorem refuses `<=` for `<`, a cast that keeps too many bits, a loop that runs once, too small a frame and a niche's wrong variant, and the rule that places fields refuses a wrong offset. Rattle still proves two more, in what the parser does: one reads `lt` as `<=`, and one puts an enum's fields over its tag. Only the tests see those.
 
 `just mir2wasm-bench`, on a busy host, against `mir2rs`, `rustc` and LLVM for wasm32-wasip1, with one codegen unit, fat LTO and no `wasm-opt`:
 
 | | `mir2wasm` | `opt-level = 3` | `opt-level = "z"` |
 |---|---|---|---|
-| Compiles `comb` | 2.4 ms | 737 ms | 785 ms |
-| Compiles `varint` | 2.5 ms | 881 ms | 701 ms |
-| Size of `comb` | 9,439 bytes | 34,508 | 34,743 |
-| Size of `varint` | 18,305 bytes | 35,086 | 35,101 |
-| `comb` filters 960 samples, in V8 | 3,034 ns | 2,237 ns | 2,548 ns |
-| `varint` reads a number | 21.0 ns | 14.3 ns | 17.5 ns |
-| `varint` writes a number, and hashes the bytes | 26.2 ns | 14.1 ns | 17.2 ns |
+| Compiles `comb` | 0.6 ms | 368 ms | 367 ms |
+| Compiles `varint` | 1.0 ms | 380 ms | 348 ms |
+| Size of `comb` | 7,962 bytes | 34,508 | 34,743 |
+| Size of `varint` | 15,074 bytes | 35,086 | 35,101 |
+| `comb` filters 960 samples, in V8 | 1,072 ns | 768 ns | 870 ns |
+| `varint` reads a number | 14.0 ns | 8.7 ns | 11.4 ns |
+| `varint` writes a number, and hashes the bytes | 17.5 ns | 8.7 ns | 10.8 ns |
 
 - The Rust also has the part of `std` that reports a panic, and checks arithmetic for overflow, as there is no whole proof for 32 bits. Its times include Cargo.
 - `mir2wasm` keeps Rattle's 64-bit `usize`, and only the address of a load or a store has 32 bits. So the MIR has the meaning that was proven, but every pointer takes 8 bytes, and JavaScript passes a `BigInt`.
-- `mir2rs` refuses `spike` for wasm32, so it has only `mir2wasm`'s 1,380 bytes, in 2.6 ms.
+- `mir2rs` refuses `spike` for wasm32, so it has only `mir2wasm`'s 1,203 bytes, in 1.1 ms.
 
 These three recipes need Node on the `PATH`, which the dev shell doesn't have. `just mir2wasm` proves it, compiles the three programs again and compares them. `just ci` does none of that, so a change to a program's MIR needs it by hand.
 
 **Is it viable for all of moq?** It could be, but not yet, and it isn't worth it now:
 
-- **Coverage.** Of the plain functions of nine larger crates, at most 120 each, it compiles 110 of 842. Most of the rest stop at closures and other types that `impl` names. After that come `u128`, shifts, `truncating_cast` and saturating arithmetic. Atomics, function pointers and enums with more than one variant in a niche are also missing. None of it needs another design.
-- **Speed.** It is 1.4 to 2 times slower than LLVM's best, as it optimizes nothing but calls that the MIR says to inline.
-- **Trust.** The proof removes `rustc` and LLVM from what has to be trusted to give a *valid* module. A *right* one needs a theorem that ties each instruction to Rattle's semantics of MIR. Until then this swaps a compiler that everyone uses for one that only our tests cover.
+- **Coverage.** Of the plain functions of nine larger crates, at most 120 each, its first version compiled 110 of 842, and it has learned no construct since. Most of the rest stop at closures and other types that `impl` names. After that come `u128`, shifts, `truncating_cast` and saturating arithmetic. Atomics, function pointers and enums with more than one variant in a niche are also missing. None of it needs another design, but [each](https://github.com/kixel-ai/rattle2/issues/217) needs its part of the theorem.
+- **Speed.** It is 1.4 to 2 times slower than LLVM's best, as it optimizes nothing. It doesn't inline either, since that would be a second translation to prove.
+- **Trust.** The theorem takes `rustc` and LLVM out of what has to be trusted, and puts in our parser and semantics. They are smaller, but only our tests cover them.
+- **Cost.** The specs and proofs are 11,400 lines for 3,900 of code. Loops took about 60 of them, arrays 300, the placement of fields 350, and structs, enums and stores 4,500. Checking them all takes 18 s of CPU time.
 
-So we'd go on only for a small core where the trust in LLVM matters more than speed, and with that theorem first, for straight-line arithmetic.
+So the question of whether a compiler in Rattle can be proven right is answered: it can, also for memory and layouts. We'd go on only once something needs WebAssembly without LLVM in what it trusts, and then with the parser first, as the theorem rests on it.
 
 ## A proof of compiled bytes
 
@@ -2800,7 +2815,7 @@ just moq lockstep debug         # run moq's own tests on the translated kongest,
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
 just rs spike                   # write the Rust that a crate's build makes to .tmp/generated/spike, to read it
 just mir2wasm                   # prove the compiler to WebAssembly, and rewrite and test its modules
-just mir2wasm-bugs              # check that its tests see planted bugs, which Rattle proves all the same
+just mir2wasm-bugs              # check that Rattle refuses planted bugs, and that its tests see them
 just mir2wasm-bench             # compare it with mir2rs, rustc and LLVM
 just first-programs             # translate Rattle's first programs, and compare what they print
 just mir2rs-corpus              # run Rattle's own tests and random programs through mir2rs, and compare them with its interpreter

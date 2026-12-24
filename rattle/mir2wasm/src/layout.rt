@@ -1,5 +1,6 @@
 //! Where the parts of a value lie in memory. This is `Layout/Rules.antt` of Rattle's own semantics, for the types that we
-//! take: each has a value, and none asks for a tag, a discriminant or an alignment of its own.
+//! take: each has a value, and none asks for a tag, a discriminant or an alignment of its own. It is proven of the fields that
+//! `Run` places, and tags and niches are only tested.
 
 ghost { use Rattle.mir2wasm.specs.Layouts as layouts };
 

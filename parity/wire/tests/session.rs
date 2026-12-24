@@ -6,13 +6,15 @@ mod announce;
 mod control;
 #[path = "../src/driver.rs"]
 mod driver;
+#[path = "session/frames.rs"]
+mod frames;
 #[path = "session/tracks.rs"]
 mod tracks;
 
 mod common;
 
 mod port {
-    pub use moq_session::{Endpoint, Event, Reader, Step, Stream, Track};
+    pub use moq_session::{Endpoint, Event, Group, Reader, Step, Stream, Track};
     pub const VERSION: &str = "moq-lite-07";
     /// moq-net shows a reader that the other end said where a group ends.
     pub const SAYS_END: bool = true;

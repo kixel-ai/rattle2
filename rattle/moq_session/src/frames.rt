@@ -103,6 +103,16 @@ impl Endpoint {
         self.it()?.engine.time(reader.0)
     }
 
+    /// Where a group of a track with times ends, if its publisher said so and it is still here. A reader that gets
+    /// `Step::Finished` knows as much without it.
+    pub fn ends_at(&self, track: Track, key: u64) -> Option<u64> {
+        self.it()?.engine.closes(track.0, key)
+    }
+
+    pub fn headers_end_at(&self, track: Headers, key: u64) -> Option<u64> {
+        self.ends_at(Track(track.0), key)
+    }
+
     // ---- Compressed frames
 
     /// Compresses the next frame of a group, into what `write` or `write_at` then has to have whole and in this order. `None` if

@@ -1014,6 +1014,21 @@ impl Endpoint {
         Some(Track(self.it_mut()?.engine.open_track(None, 0, false)?))
     }
 
+    /// Starts the track's next group, and says that no other one starts between its newest one and this. `None` if a group from
+    /// here on was there, or if an earlier group goes on for longer.
+    pub fn append(&mut self, track: Track, key: u64) -> Option<Group> {
+        let engine = &mut self.it_mut()?.engine;
+        let next = engine.next_key(track.0)?;
+        if key < next {
+            return None;
+        }
+        let group = engine.begin(track.0, key)?;
+        engine.skip(track.0, next, key);
+        Some(Group(group))
+    }
+
+    /// Starts a group at any key. If some before it are missing, a subscriber's stream waits up to a second for them, as they
+    /// may still come. A track with times has many such keys, so use `append` for one that only goes on.
     pub fn begin(&mut self, track: Track, key: u64) -> Option<Group> {
         Some(Group(self.it_mut()?.engine.begin(track.0, key)?))
     }

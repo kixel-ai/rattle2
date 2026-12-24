@@ -78,7 +78,7 @@ pub struct Publication {
     lost: Vec<Lost>,
     /// The group that got a stream last, if that may still say where the group ends.
     last: Option<u64>,
-    /// Groups whose streams still have to say where they end, and where that is. The keys up to there count as sent.
+    /// Groups whose streams still have to account for the keys after theirs, and up to where. Those count as sent.
     spans: Vec<(u64, u64)>,
     /// Its groups' streams, and how many there may be.
     live: usize,
@@ -191,7 +191,7 @@ impl Publication {
     }
 
     /// The stream of the group at `key` ended, and maybe not with all of it. It may have `told` where the group ends, which
-    /// accounts for the keys up to there. If it had to and didn't, or if it was reset after that, those are lost too.
+    /// accounts for the keys up to there. Those that it had to account for and didn't are lost, or all if it was reset after that.
     pub fn end_group(&mut self, key: u64, told: Option<u64>, lost: Option<Lost>) {
         if self.live == 0 {
             return;
@@ -203,10 +203,11 @@ impl Publication {
         }
         let owed = self.end_span(key);
         let next = key.saturating_add(1);
-        let end = told.or(owed).unwrap_or(next).max(next);
+        let said = told.unwrap_or(next).max(next);
+        let end = said.max(owed.unwrap_or(next));
         let lost = match lost {
             Some(it) => Some(Lost { groups: Groups { start: it.groups.start, end: it.groups.end.max(end) }, max_age: it.max_age }),
-            None if told.is_none() && end > next => Some(Lost { groups: Groups { start: next, end }, max_age: None }),
+            None if end > said => Some(Lost { groups: Groups { start: said, end }, max_age: None }),
             None => None,
         };
         if end > next {
@@ -232,14 +233,21 @@ impl Publication {
         None
     }
 
-    /// If the last group ends beyond its key, its stream says so, and none of the keys up to there needs a name.
-    fn span(&mut self, engine: &Engine)
+    /// The groups after the last one and before `next` won't come. If that one ends beyond its key, its stream says so, and none
+    /// of the keys up to there needs a name. If it is still open, its stream may yet say so, and what it leaves is named then.
+    fn span(&mut self, engine: &Engine, next: u64)
         ensures { self.new.is_resolved ≡ self.old.is_resolved }
     {
         let Some(key) = self.last else { return };
-        let Some(end) = engine.closes(self.track, key) else { return };
         self.last = None;
-        if end > key.saturating_add(1) {
+        let after = key.saturating_add(1);
+        let end = match engine.closes(self.track, key) {
+            Some(end) => end,
+            // Without times it ends at the next key.
+            None if self.scale.is_none() => return,
+            None => self.sent.first(after, next.max(after)).unwrap_or(next),
+        };
+        if end > after {
             let _ = self.sent.insert(key, end);
             self.spans.push((key, end));
         }
@@ -382,7 +390,7 @@ impl Publication {
                     let largest = largest(engine, self.track);
                     self.resolve(Some(key), key, largest)?;
                 }
-                self.span(engine);
+                self.span(engine, key);
                 self.pass(key)?;
                 if self.sent.contains(key) {
                     self.next = key.saturating_add(1);
@@ -410,8 +418,9 @@ impl Publication {
                 Ok(Pumped::Open { reader: finder, key, slice })
             }
             Step::Skipped(last) => {
-                self.span(engine);
-                self.pass(last.saturating_add(1).min(self.placed.end))?;
+                let next = last.saturating_add(1).min(self.placed.end);
+                self.span(engine, next);
+                self.pass(next)?;
                 Ok(Pumped::Again)
             }
             Step::End(why) => {
@@ -426,7 +435,7 @@ impl Publication {
     /// The track or the range has no more groups.
     fn end(&mut self, engine: &mut Engine, why: Ended) -> Result<(), StreamError> {
         self.stop(engine);
-        self.span(engine);
+        self.span(engine, 0);
         let largest = largest(engine, self.track);
         match why {
             // With all that it had.

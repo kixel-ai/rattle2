@@ -3,11 +3,12 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌<◌, ◌≤◌, �
 from Rattle.core.specs.Numbers.Bits use big_endian
 from Rattle.core.specs.Numbers.Int use Fits, unsigned
 from Rattle.moq_mux_core.types use
-    fmp4-Atom as Atom, fmp4-Entry as Found, fmp4-Run as Run, fmp4-Tfhd as Tfhd, written-Entry as Entry
+    annexb-Span as Span, fmp4-Atom as Atom, fmp4-Entry as Found, fmp4-Run as Run, fmp4-Tfhd as Tfhd, fmp4-Traf as Traf, written-Entry as Entry
 from native.Bool use eqb
 from native.List use drop, length, take
 from std.Bool use Bool, cond, false, not, true, ◌||◌
-from RattleIntegers.Integer use pos
+from RattleIntegers.Integer use pos, ◌+ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+from std.Logic use ◌≢◌, ◌⊎◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
@@ -18,6 +19,18 @@ word = big_endian 4
 -- A box with a size of 32 bits.
 abbrev pub box : (kind : ℕ) → List ℕ → List ℕ
 box kind body = word (8 + length body) ++ (word kind ++ body)
+
+-- What a box has, and boxes one after another.
+pub record Item : Type 0 where
+  pub kind : ℕ
+  pub body : List ℕ
+
+abbrev pub item : ℕ → List ℕ → Item
+item kind body = record { kind = kind; body = body }
+
+abbrev pub boxes : List Item → List ℕ
+boxes [] = []
+boxes (it ∷ rest) = box it.kind it.body ++ boxes rest
 
 abbrev pub MOOF : ℕ
 MOOF = 0x6d6f6f66
@@ -88,20 +101,20 @@ first_flags [] = 0
 first_flags (sample ∷ _) = flags sample
 
 -- A fragment, but for the offset of its samples.
-pub record Written : Type 0 where
+pub record Muxed : Type 0 where
   pub track : ℕ
   pub sequence : ℕ
   pub base : ℕ
   pub samples : List Entry
   pub payload : List ℕ
 
-abbrev pub mfhd : Written → List ℕ
+abbrev pub mfhd : Muxed → List ℕ
 mfhd it = word 0 ++ word it.sequence
 
-abbrev pub tfhd : Written → List ℕ
+abbrev pub tfhd : Muxed → List ℕ
 tfhd it = word 0 ++ word it.track
 
-abbrev pub tfdt : Written → List ℕ
+abbrev pub tfdt : Muxed → List ℕ
 tfdt it = word 0x01000000 ++ big_endian 8 it.base
 
 abbrev pub trun : ℕ → List Entry → List ℕ
@@ -109,18 +122,21 @@ trun offset all =
     word (trun_word (shape all)) ++ (word (length all) ++ (word offset
     ++ (cond (shape all).is_single (word (first_flags all)) [] ++ entries (shape all) all)))
 
-abbrev pub traf : ℕ → Written → List ℕ
-traf offset it = box TFHD (tfhd it) ++ (box TFDT (tfdt it) ++ box TRUN (trun offset it.samples))
+abbrev pub traf : ℕ → Muxed → List Item
+traf offset it = [ item TFHD (tfhd it), item TFDT (tfdt it), item TRUN (trun offset it.samples) ]
 
-abbrev pub moof : ℕ → Written → List ℕ
-moof offset it = box MFHD (mfhd it) ++ box TRAF (traf offset it)
+abbrev pub moof : ℕ → Muxed → List Item
+moof offset it = [ item MFHD (mfhd it), item TRAF (boxes (traf offset it)) ]
 
 -- How many bytes the `moof` has, with its header.
 abbrev pub moof_size : List Entry → ℕ
 moof_size all = 88 + (cond (shape all).is_single 4 0 + length (entries (shape all) all))
 
-abbrev pub fragment : Written → List ℕ
-fragment it = box MOOF (moof (moof_size it.samples + 8) it) ++ box MDAT it.payload
+abbrev pub file : Muxed → List Item
+file it = [ item MOOF (boxes (moof (moof_size it.samples + 8) it)), item MDAT it.payload ]
+
+abbrev pub fragment : Muxed → List ℕ
+fragment it = boxes (file it)
 
 abbrev pub total_size : List Entry → ℕ
 total_size [] = 0
@@ -163,3 +179,100 @@ pub record IsEntry (it : Shape) (sample : Entry) (found : Found) : Type 0 where
   pub size : found.size ≡ some sample.size
   pub flags_are : found.flags ≡ some (flags sample)
   pub composition : found.composition ≡ cond it.compositions sample.composition (pos 0)
+
+-- ---- What the reader needs of a fragment
+
+abbrev pub Each : {A : Type 0} → (A → Type 0) → List A → Type 0
+Each _ [] = Unit {0}
+Each test (it ∷ rest) = test it × Each test rest
+
+-- Each box is read whole, so all but `mdat` have at most 2 MiB.
+abbrev pub ItemFits : Item → Type 0
+ItemFits it = (it.kind < 2 ^ 32) × (8 + length it.body < 2 ^ 32) × ((it.kind ≡ MDAT) ⊎ (length it.body ≤ 2 ^ 21))
+
+-- How many samples boxes claim.
+abbrev pub Sum : (Item → ℕ → Type 0) → List Item → ℕ → Type 0
+Sum _ [] n = n ≡ 0
+Sum claim (it ∷ rest) n = (a : ℕ) × (b : ℕ) × claim it a × Sum claim rest b × (n ≡ a + b)
+
+abbrev pub LeafClaims : Item → ℕ → Type 0
+LeafClaims it n = (it.kind ≢ MOOF) × (it.kind ≢ TRAF)
+    × (((it.kind ≢ TRUN) × (n ≡ 0))
+      ⊎ ((it.kind ≡ TRUN) × (w : ℕ) × (rest : List ℕ) × (w < 2 ^ 32) × (n < 2 ^ 32) × (it.body ≡ word w ++ (word n ++ rest))))
+
+-- A box of the level that holds others, or a leaf.
+abbrev pub Claims : (deeper : ℕ) → Item → ℕ → Type 0
+Claims zero it n = LeafClaims it n
+Claims (suc deeper) it n = LeafClaims it n
+    ⊎ ((held : List Item) × (it.kind ≡ cond (eqb deeper 1) MOOF TRAF) × (it.body ≡ boxes held) × Each ItemFits held
+      × Sum (Claims deeper) held n)
+
+pub record IsTraf (offset : ℕ) (it : Muxed) (found : Traf) : Type 0 where
+  pub bare : IsBare found.tfhd
+  pub base_is : found.decode_time ≡ some it.base
+  pub run : Run
+  pub runs_are : found.runs ≡ [ run ]
+  pub is_run : IsRun offset it.samples run
+
+-- Only the last sample may have no duration.
+abbrev pub Timed : List Entry → Type 0
+Timed [] = Unit {0}
+Timed (_ ∷ []) = Unit {0}
+Timed (it ∷ (next ∷ rest)) = (0 < ticks it) × Timed (next ∷ rest)
+
+-- The time at which each sample is shown is one that a timestamp holds.
+abbrev pub TimesFit : (base : ℕ) → List Entry → Type 0
+TimesFit _ [] = Unit {0}
+TimesFit base (it ∷ rest) =
+    (pos 0 ≤ℤ pos base +ℤ it.composition) × (pos base +ℤ it.composition <ℤ pos (2 ^ 61)) × TimesFit (base + ticks it) rest
+
+pub record Readable (it : Muxed) : Type 0 where
+  pub track_fits : it.track < 2 ^ 32
+  pub sequence_fits : it.sequence < 2 ^ 32
+  pub base_fits : it.base < 2 ^ 64
+  pub any_sample : 1 ≤ length it.samples
+  pub count_fits : length it.samples ≤ 131072
+  pub moof_fits : moof_size it.samples ≤ 8 + 2 ^ 21
+  pub mdat_fits : 8 + length it.payload < 2 ^ 32
+  pub entries_fit : Each EntryFits it.samples
+  pub no_empty : Each (λ (one : Entry). 0 < one.size) it.samples
+  pub payload_is : total_size it.samples ≡ length it.payload
+  pub timed : Timed it.samples
+  pub times_fit : TimesFit it.base it.samples
+
+-- ---- What loops over boxes keep
+
+-- These boxes are left at `at`.
+pub record Walk (all : List ℕ) (at : ℕ) (left : List Item) : Type 0 where
+  pub is : drop at all ≡ boxes left
+  pub fit : Each ItemFits left
+  pub inside : at ≤ length all
+
+-- `samples` were counted, and those that the boxes left claim make it `n`.
+abbrev pub Counting : (all : List ℕ) → (at samples deeper n : ℕ) → Type 0
+Counting all at samples deeper n =
+    (left : List Item) × (more : ℕ) × Walk all at left × Sum (Claims deeper) left more × (samples + more ≡ n)
+
+-- A `traf`'s boxes are read one by one.
+abbrev pub TrafLeft : (offset : ℕ) → Muxed → (all : List ℕ) → (at : ℕ) → Option Tfhd → Option ℕ → List Run → Type 0
+TrafLeft offset it all at tfhd_ time runs =
+    (Walk all at (traf offset it) × (tfhd_ ≡ none) × (time ≡ none) × (runs ≡ []))
+    ⊎ (((head : Tfhd) × (tfhd_ ≡ some head) × IsBare head)
+      × ((Walk all at [ item TFDT (tfdt it), item TRUN (trun offset it.samples) ] × (time ≡ none) × (runs ≡ []))
+        ⊎ (Walk all at [ item TRUN (trun offset it.samples) ] × (time ≡ some it.base) × (runs ≡ []))
+        ⊎ (Walk all at [] × (time ≡ some it.base) × (run : Run) × (runs ≡ [ run ]) × IsRun offset it.samples run)))
+
+abbrev pub MoofLeft : (offset : ℕ) → Muxed → (all : List ℕ) → (at : ℕ) → (first : Option Traf) → (has_mfhd : Bool) → Type 0
+MoofLeft offset it all at first has_mfhd =
+    (Walk all at (moof offset it) × (first ≡ none) × (has_mfhd ≡ false))
+    ⊎ (Walk all at [ item TRAF (boxes (traf offset it)) ] × (first ≡ none) × (has_mfhd ≡ true))
+    ⊎ (Walk all at [] × ((found : Traf) × (first ≡ some found) × IsTraf offset it found) × (has_mfhd ≡ true))
+
+abbrev pub FileLeft : Muxed → (all : List ℕ) → (at : ℕ) → (moof : Option (Option Traf)) → (origin : ℕ) → (mdat : Option Span) → Type 0
+FileLeft it all at moof_ origin mdat =
+    let start = moof_size it.samples in
+    (Walk all at (file it) × (at ≡ 0) × (moof_ ≡ none) × (origin ≡ 0) × (mdat ≡ none))
+    ⊎ (((found : Traf) × (moof_ ≡ some (some found)) × IsTraf (start + 8) it found) × (origin ≡ 0)
+      × ((Walk all at [ item MDAT it.payload ] × (at ≡ start) × (mdat ≡ none))
+        ⊎ (Walk all at []
+          × (body : Span) × (mdat ≡ some body) × (body.start ≡ start + 8) × (body.end ≡ start + 8 + length it.payload))))

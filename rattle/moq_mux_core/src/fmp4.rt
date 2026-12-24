@@ -206,6 +206,10 @@ fn next_atom(data: &[u8], at: usize) -> Result<Option<Atom>, FragmentError>
 /// How deep a box is that holds others: a `traf` is in a `moof`, which is in the file.
 fn depth(kind: u32) -> Option<u32>
     ensures { (it : ℕ) → result ≡ Some it → (1 ≤ it) × (it ≤ 2) }
+    ensures kinds {
+        (kind ≡ specs.MOOF → result ≡ Some 1) × (kind ≡ specs.TRAF → result ≡ Some 2)
+        × (kind ≢ specs.MOOF → kind ≢ specs.TRAF → result ≡ None)
+    }
 {
     match kind {
         MOOF => Some(1),
@@ -217,6 +221,11 @@ fn depth(kind: u32) -> Option<u32>
 /// Checks the size and the place of each box between two offsets, and adds up how many samples they claim.
 fn count_samples(data: &[u8], span: Span, level: u32) -> Result<u64, FragmentError>
     requires { (level ≤ 2) × (span.end ≤ length data.now) }
+    ensures inverse {
+        (deeper n : ℕ) (held : List specs.Item) → level + deeper ≡ 2 → n < 2 ^ 64 → specs.Each specs.ItemFits held
+        → drop span.start (take span.end data.now) ≡ specs.boxes held → specs.Sum (specs.Claims deeper) held n
+        → result ≡ Ok n
+    }
 {
     let data = data.split_at(span.end()).0;
     let mut samples: u64 = 0;
@@ -345,7 +354,9 @@ struct Traf<'a> {
 }
 
 /// Whether a box that a fragment needs is as it should be, wherever it is. Others aren't looked at.
-fn check_leaf(kind: u32, body: &[u8]) -> Result<(), FragmentError> {
+fn check_leaf(kind: u32, body: &[u8]) -> Result<(), FragmentError>
+    ensures inverse { kind ≡ specs.MFHD → length body.now ≡ 8 → result ≡ Ok tt }
+{
     let is_good = match kind {
         MFHD => body.len() == 8,
         TFHD => match read_tfhd(body) {
@@ -362,7 +373,12 @@ fn check_leaf(kind: u32, body: &[u8]) -> Result<(), FragmentError> {
     if is_good { Ok(()) } else { Err(FragmentError::Malformed) }
 }
 
-fn read_traf(data: &[u8]) -> Result<Traf<'_>, FragmentError> {
+fn read_traf(data: &[u8]) -> Result<Traf<'_>, FragmentError>
+    ensures inverse {
+        (offset : ℕ) (it : specs.Muxed) → offset < 2 ^ 32 → specs.Readable it → data.now ≡ specs.boxes (specs.traf offset it)
+        → (found : _) × (result ≡ Ok found) × specs.IsTraf offset it found
+    }
+{
     let mut tfhd = None;
     let mut decode_time = None;
     let mut runs = Vec::new();
@@ -394,7 +410,12 @@ fn read_traf(data: &[u8]) -> Result<Traf<'_>, FragmentError> {
 }
 
 /// The first track of a `moof` box. The others have to be readable too.
-fn read_moof(data: &[u8]) -> Result<Option<Traf<'_>>, FragmentError> {
+fn read_moof(data: &[u8]) -> Result<Option<Traf<'_>>, FragmentError>
+    ensures inverse {
+        (offset : ℕ) (it : specs.Muxed) → offset < 2 ^ 32 → specs.Readable it → data.now ≡ specs.boxes (specs.moof offset it)
+        → (found : _) × (result ≡ Ok (Some found)) × specs.IsTraf offset it found
+    }
+{
     let mut first = None;
     let mut has_mfhd = false;
     let mut at = 0;
@@ -632,6 +653,12 @@ fn stamp(placed: &Vec<Placed>, decode_time: u64, first: Option<u64>, track: Trac
 /// Finds the first track of the last `moof` box, its decode time, where the box starts, and the last `mdat` box.
 fn find(data: &[u8]) -> Result<(Traf<'_>, u64, usize, Span), FragmentError>
     ensures { (it : _) → result ≡ Ok it → (it.2 ≤ it.3.start) × (it.3.end ≤ length data.now) }
+    ensures inverse {
+        (it : specs.Muxed) → specs.Readable it → data.now ≡ specs.fragment it
+        → (found : _) × (result ≡ Ok found) × specs.IsTraf (specs.moof_size it.samples + 8) it found.0
+          × (found.1 ≡ it.base) × (found.2 ≡ 0) × (found.3.start ≡ specs.moof_size it.samples + 8)
+          × (found.3.end ≡ specs.moof_size it.samples + 8 + length it.payload)
+    }
 {
     let samples = count_samples(data, Span::new(0, data.len()), 0)?;
     if samples > MAX_SAMPLES.min(FREE_SAMPLES.saturating_add(data.len() as u64)) {

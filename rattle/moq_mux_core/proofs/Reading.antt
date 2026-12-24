@@ -10,7 +10,7 @@ from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.core.specs.Numbers.Bits use big_endian
 from Rattle.core.specs.Numbers.Int use signed, unsigned
 from Rattle.moq_mux_core.specs.Lemmas.Written use
-    Bits, atom_at, bits, clash, composition_back, entries_size, entry_then, field, flags_fit, inside, ticks_fit, width
+    Bits, atom_at, bits, clash, composition_back, entries_size, entry_then, field, flags_fit, inside, some_is, some_isnt, ticks_fit, width
 from Rattle.moq_mux_core.specs.Written use MDAT, box, entries, entry, first_flags, flags, shape, ticks, trun_word, word
 from Rattle.moq_mux_core.types use written-Entry as Entry
 from native.Bits use bit_and-one, test_bit_def
@@ -253,12 +253,6 @@ own_flags single own found isnt is = grind_qf only (isnt, is)
 
 no_flags : (single : Bool) (own : ℕ) (rest : List ℕ) → single ≡ true → cond (not single) (word own) [] ++ rest ≡ rest
 no_flags single own rest is = ap (λ b. cond (not b) (word own) [] ++ rest) is
-
-some_is : (found : Option ℕ) (test : Bool) → test ≡ elim found [ Some _ ↦ true | None ↦ false ] → found ≡ None → test ≡ true → ⊥
-some_is found test is none_ was = grind_qf only (is, none_, was)
-
-some_isnt : (found : Option ℕ) (test : Bool) (n : ℕ) → test ≡ elim found [ Some _ ↦ true | None ↦ false ] → found ≡ Some n → test ≡ false → ⊥
-some_isnt found test n is some was = grind_qf only (is, some, was)
 
 moved : (has : Bool) (n : ℤ) (found : Option ℕ) → found ≡ cond has (Some (unsigned 32 n)) None
     → ((has ≡ true) × (found ≡ Some (unsigned 32 n))) ⊎ ((has ≡ false) × (found ≡ None))

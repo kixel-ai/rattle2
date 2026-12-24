@@ -1,1 +1,27 @@
 deps = ["moq_json_doc", "moq_json_patch"]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# What safe Rust can call.
+exports = [
+  "moq_json::decoder::impl-Decoder::delta",
+  "moq_json::decoder::impl-Decoder::new",
+  "moq_json::decoder::impl-Decoder::snapshot",
+  "moq_json::decoder::impl-Decoder::value",
+  "moq_json::encoder::impl-Encoder::commit",
+  "moq_json::encoder::impl-Encoder::frame",
+  "moq_json::encoder::impl-Encoder::new",
+  "moq_json::encoder::impl-Encoder::offer",
+  "moq_json::encoder::impl-Encoder::reset",
+  "moq_json::encoder::impl-Encoder::restate",
+  "moq_json::encoder::impl-Encoder::update",
+  "moq_json::encoder::impl-Encoder::value",
+  "moq_json::frames_cases",
+  "moq_json::header",
+  "moq_json::read",
+  "moq_json_doc::value::impl-Elements::next",
+  "moq_json_doc::value::impl-Members::next",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = ["moq_json::frames_cases"]

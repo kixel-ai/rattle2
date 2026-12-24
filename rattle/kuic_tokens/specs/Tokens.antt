@@ -1,0 +1,58 @@
+-- What a token's bytes are, and what a server makes of one.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use big_endian, little_endian
+from Rattle.kuic_tokens.types use incoming-IncomingToken, incoming-InvalidRetryToken, token-Issued, token-Payload, token-Token
+from Rattle.std.specs.System.Net use SocketV4, SocketV6
+from Rattle.std.specs.System.NetRanges use ip_of, socket
+from RattleGenerated.Prelude use Err, None, Ok, Result, Some, false, inl, inr, true, ◌≡◌, ◌⊎◌
+from native.List use length
+from std.List use List, ◌++◌, ◌∷◌
+
+abbrev pub ip : ℕ ⊎ ℕ → List ℕ
+ip (inl four) = 0 ∷ big_endian 4 four
+ip (inr six) = 1 ∷ big_endian 16 six
+
+abbrev pub IpFits : ℕ ⊎ ℕ → Type 0
+IpFits (inl four) = four < 256 ^ 4
+IpFits (inr six) = six < 256 ^ 16
+
+abbrev pub IssuedFits : token-Issued → Type 0
+IssuedFits it = it.secs * 1000000000 < 2 ^ 64
+
+abbrev pub payload : token-Payload → List ℕ
+payload (token-Payload.Retry address port cid issued) =
+    0 ∷ (ip address ++ (big_endian 2 port ++ ((length cid ∷ cid) ++ big_endian 8 issued.secs)))
+payload (token-Payload.Validation address issued) = 1 ∷ (ip address ++ big_endian 8 issued.secs)
+
+abbrev pub PayloadFits : token-Payload → Type 0
+PayloadFits (token-Payload.Retry address port cid issued) = IpFits address × (port < 256 ^ 2) × (length cid ≤ 20) × IssuedFits issued
+PayloadFits (token-Payload.Validation address issued) = IpFits address × IssuedFits issued
+
+-- The text, sealed with the nonce, and then the nonce.
+abbrev pub token : (sealed : (nonce plain : List ℕ) → List ℕ) → token-Token → List ℕ
+token sealed it = sealed (little_endian 16 it.nonce) (payload it.payload) ++ little_endian 16 it.nonce
+
+abbrev pub TokenFits : token-Token → Type 0
+TokenFits it = PayloadFits it.payload × (it.nonce < 2 ^ 128)
+
+-- ---- What a server makes of it
+
+abbrev pub Lasts : (issued : token-Issued) (lifetime now : ℕ) → Type 0
+Lasts issued lifetime now =
+    let expires = issued.secs * 1000000000 + lifetime in (expires < 2 ^ 64) × (now ≤ expires)
+
+abbrev pub unvalidated : (dst_cid : List ℕ) → incoming-IncomingToken
+unvalidated dst_cid = record { retry_src_cid = None; orig_dst_cid = dst_cid; validated = false }
+
+-- A token of a Retry packet is taken from the address that it was given to, for as long as it lives, and refused otherwise. A
+-- token of a NEW_TOKEN frame is only taken from its IP address, for as long as it lives, and counts as none otherwise.
+abbrev pub Judged : (retry_lifetime validation_lifetime : ℕ) (dst_cid : List ℕ) (remote : SocketV4 ⊎ SocketV6) (now : ℕ)
+    → token-Payload → Result incoming-IncomingToken incoming-InvalidRetryToken → Type 0
+Judged retry_lifetime _ dst_cid remote now (token-Payload.Retry address port cid issued) result =
+    ((socket address port ≡ remote) × Lasts issued retry_lifetime now
+      × (result ≡ Ok (record { retry_src_cid = Some dst_cid; orig_dst_cid = cid; validated = true })))
+    ⊎ (((socket address port ≡ remote) × Lasts issued retry_lifetime now → ⊥) × (result ≡ Err _))
+Judged _ validation_lifetime dst_cid remote now (token-Payload.Validation address issued) result =
+    ((address ≡ ip_of remote) × Lasts issued validation_lifetime now
+      × (result ≡ Ok (record { retry_src_cid = None; orig_dst_cid = dst_cid; validated = true })))
+    ⊎ (result ≡ Ok (unvalidated dst_cid))

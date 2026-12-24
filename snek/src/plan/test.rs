@@ -18,10 +18,10 @@ fn each_file_that_a_command_names_is_there() {
         (
             library("b"),
             Mode::Trial {
-                only: Some("f".to_owned()),
+                only: words(["f", "g-h"]),
             },
         ),
-        (program("b"), Mode::Trial { only: None }),
+        (program("b"), Mode::Trial { only: Vec::new() }),
         (program("b"), Mode::Unproved),
     ];
     for (last, mode) in ends {
@@ -114,16 +114,19 @@ fn only_a_trial_can_try() {
     let plan = plan(
         &[library("a"), library("b")],
         &Mode::Trial {
-            only: Some("f".to_owned()),
+            only: words(["f", "g-h"]),
         },
     );
     let trial = step(&plan, "b.trial");
     assert!(
         trial
             .command
-            .windows(3)
-            .any(|it| it == ["--only", "f", "--no-callees"])
+            .windows(5)
+            .any(|it| it == ["--only", "f", "--only", "g-h", "--no-callees"])
     );
+    let all = self::plan(&[library("a")], &Mode::Trial { only: Vec::new() });
+    let whole = &step(&all, "a.trial").command;
+    assert!(!whole.contains(&"--only".to_owned()) && !whole.contains(&"--no-callees".to_owned()));
     assert!(trial.outputs.is_empty() && !trial.kind.is_reusable() && !trial.kind.proves());
     // It doesn't wait for a proof of those below.
     assert!(plan.steps().all(|it| it.1.kind != Kind::Theorem));

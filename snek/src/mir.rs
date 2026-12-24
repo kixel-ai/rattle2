@@ -16,6 +16,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
+use std::time::SystemTime;
 
 #[cfg(test)]
 mod test;
@@ -64,10 +65,21 @@ impl Mirs {
             .filter(|it| Digest::of(it) == digest)
     }
 
+    /// Whether it is here. If so, `snek cache prune` takes it for used now.
+    fn renew(&self, digest: Digest) -> bool {
+        let is_there = self.read(digest).is_some();
+        if is_there {
+            // Without it, the MIR is only deleted earlier.
+            let file = fs::File::options().write(true).open(self.path(digest));
+            let _ = file.and_then(|it| it.set_modified(SystemTime::now()));
+        }
+        is_there
+    }
+
     /// Adds a program's MIR.
     pub fn add(&self, bytes: &[u8]) -> Result<Digest> {
         let digest = Digest::of(bytes);
-        if self.read(digest).is_none() {
+        if !self.renew(digest) {
             place(&self.path(digest), |file| Ok(file.write_all(bytes)?))?;
         }
         Ok(digest)
@@ -204,7 +216,7 @@ impl Releases<'_> {
     pub fn fetch(&self, wanted: &Named, mirs: &Mirs) -> Result<Vec<String>> {
         let missing: Named = wanted
             .iter()
-            .filter(|it| mirs.read(*it.1).is_none())
+            .filter(|it| !mirs.renew(*it.1))
             .map(|(name, it)| (name.clone(), *it))
             .collect();
         if missing.is_empty() {

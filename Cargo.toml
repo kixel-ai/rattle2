@@ -35,6 +35,7 @@ kio = "0.7.3"
 mir2rs = { path = "mir2rs" }
 serde = { version = "1", features = ["derive"] }
 sha2 = { version = "0.11", default-features = false }
+siphasher = "1"
 spike = { path = "generated/spike" }
 stand-ins = { path = "stand-ins" }
 tempfile = "3"

@@ -1,0 +1,172 @@
+//! Tokens with which a client shows that an address is its own (RFC 9000, section 8.1).
+
+use crate::crypto::{HandshakeTokenKey, HmacKey};
+use crate::part::{Part, tag};
+use kio::clock::Wall;
+use kuic_base::coding::Reader;
+use kuic_fields::{ConnectionId, RESET_TOKEN_SIZE, ResetToken};
+use std::net::IpAddr;
+use std::time::Duration;
+
+/// The second in which a token was issued.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct Issued {
+    secs: u64,
+    ghost fits: { secs * 1_000_000_000 < 2 ^ 64 },
+}
+
+impl Issued {
+    pub fn at(now: Wall) -> Issued
+        ensures { result.secs ≡ now.nanos / 1_000_000_000 }
+    {
+        Issued { secs: now.to_nanos() / 1_000_000_000 }
+    }
+
+    pub fn to_wall(self) -> Wall
+        ensures { result.nanos ≡ self.secs * 1_000_000_000 }
+    {
+        Wall::from_unix_secs(self.secs)
+    }
+
+    /// If what was issued then and lives for `lifetime` isn't past it. Nothing lives longer than a `Wall` can say.
+    pub fn lasts(self, lifetime: Duration, now: Wall) -> bool
+        ensures { elim result [ true ↦ specs.Lasts self (specs.nanos lifetime) now.nanos | false ↦ specs.Lasts self (specs.nanos lifetime) now.nanos → ⊥ ] }
+    {
+        let Ok(lifetime) = u64::try_from(lifetime.as_nanos()) else { return false };
+        match self.to_wall().to_nanos().checked_add(lifetime) {
+            Some(expires) => now.to_nanos() <= expires,
+            None => false,
+        }
+    }
+}
+
+/// Seconds since 1970. One that `Wall` can't have is an error.
+impl Part for Issued {
+    ghost wire = { λ it. specs.big_endian 8 it.secs };
+    ghost Fits = { λ it. it.secs * 1_000_000_000 < 2 ^ 64 };
+
+    fn read(buf: &mut Reader<'_>) -> Option<Issued> {
+        let Some(secs) = u64::read(buf) else { return None };
+        if secs > u64::MAX / 1_000_000_000 {
+            return None;
+        }
+        Some(Issued { secs })
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        self.secs.write(out);
+    }
+}
+
+/// What a token says to the server that made it.
+#[derive(Copy, Clone)]
+pub enum Payload {
+    /// From a Retry packet.
+    Retry {
+        /// The client's address.
+        ip: IpAddr,
+        port: u16,
+        /// Where the client's first packet went.
+        orig_dst_cid: ConnectionId,
+        issued: Issued,
+    },
+    /// From a NEW_TOKEN frame.
+    Validation {
+        /// The client's address. Its port is likely to be another by the time that it comes back.
+        ip: IpAddr,
+        issued: Issued,
+    },
+}
+
+impl Part for Payload {
+    ghost wire = { specs.payload };
+    ghost Fits = { specs.PayloadFits };
+
+    fn read(buf: &mut Reader<'_>) -> Option<Payload> {
+        match tag(buf) {
+            Some(0) => {
+                let Some((ip, (port, (orig_dst_cid, issued)))) = <(IpAddr, (u16, (ConnectionId, Issued)))>::read(buf) else { return None };
+                Some(Payload::Retry { ip, port, orig_dst_cid, issued })
+            }
+            Some(1) => {
+                let Some((ip, issued)) = <(IpAddr, Issued)>::read(buf) else { return None };
+                Some(Payload::Validation { ip, issued })
+            }
+            _ => None,
+        }
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        match self {
+            Payload::Retry { ip, port, orig_dst_cid, issued } => {
+                out.push(0);
+                (*ip, (*port, (*orig_dst_cid, *issued))).write(out);
+            }
+            Payload::Validation { ip, issued } => {
+                out.push(1);
+                (*ip, *issued).write(out);
+            }
+        }
+    }
+}
+
+const NONCE_LEN: usize = 16;
+
+/// A token of a Retry packet or a NEW_TOKEN frame.
+#[derive(Copy, Clone)]
+pub struct Token {
+    pub payload: Payload,
+    /// 16 secure random bytes, as a number. No two tokens have the same, and the client sees it.
+    pub nonce: u128,
+}
+
+impl Token {
+    /// The bytes for the client to send back: what the token says, sealed, and then its nonce.
+    pub fn encode<K: HandshakeTokenKey>(&self, key: &K) -> Vec<u8>
+        ensures { (result ≡ specs.token (K-HandshakeTokenKey.sealed key.now) self.now) × specs.TokenFits self.now }
+    {
+        let nonce = self.nonce.to_le_bytes();
+        let mut out = Vec::new();
+        self.payload.write(&mut out);
+        key.seal(&nonce, &mut out);
+        out.extend_from_copies(&nonce);
+        out
+    }
+
+    /// Reads a token. None, unless they are bytes that `encode` gives with this key.
+    pub fn decode<K: HandshakeTokenKey>(key: &K, bytes: &[u8]) -> Option<Token>
+        ensures reads {
+            (it : _) → result ≡ Some it → (bytes.now ≡ specs.token (K-HandshakeTokenKey.sealed key.now) it) × specs.TokenFits it
+        }
+        ensures inverse {
+            (it : _) → specs.TokenFits it → bytes.now ≡ specs.token (K-HandshakeTokenKey.sealed key.now) it → result ≡ Some it
+        }
+    {
+        let Some(end) = bytes.len().checked_sub(NONCE_LEN) else { return None };
+        let (sealed, nonce) = bytes.split_at(end);
+        let mut data = Vec::new();
+        data.extend_from_copies(sealed);
+        if !key.open(nonce, &mut data) {
+            return None;
+        }
+        let mut buf = Reader::new(&data);
+        let Some(payload) = Payload::read(&mut buf) else { return None };
+        // It may be from an endpoint that isn't the same version as this one.
+        if buf.remaining() > 0 {
+            return None;
+        }
+        let Some(nonce) = nonce.first_chunk::<NONCE_LEN>() else { unreachable!() };
+        Some(Token { payload, nonce: u128::from_le_bytes(*nonce) })
+    }
+}
+
+/// What an endpoint that forgot a connection ends it with (RFC 9000, section 10.3).
+pub fn reset_token<K: HmacKey>(key: &K, id: &ConnectionId) -> ResetToken
+    ensures { result.field-0 ≡ take 16 (K-HmacKey.signature key.now id.now) }
+{
+    let mut signature = [0; 64];
+    let len = key.signature_len();
+    key.sign(id.as_slice(), &mut signature[..len]);
+    let Some(token) = signature.first_chunk::<RESET_TOKEN_SIZE>() else { unreachable!() };
+    ResetToken(*token)
+}

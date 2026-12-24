@@ -15,7 +15,7 @@ fn checkout() -> (TempDir, Repo, Store) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
     }
-    let store = Store::open(&root.join("cache")).unwrap();
+    let store = Store::open(&root.join("cache"), std::time::SystemTime::now()).unwrap();
     (folder, Repo { root }, store)
 }
 
@@ -59,7 +59,7 @@ fn a_record_with_more_in_it_is_refused() {
     assert!(read().unwrap().is_none());
     let record = Record {
         was: Was::Proven,
-        only: None,
+        only: Vec::new(),
         steps: Vec::new(),
     };
     repo.set_record("rattle/a", Target::Mir, &record).unwrap();
@@ -73,6 +73,16 @@ fn a_record_with_more_in_it_is_refused() {
     ] {
         fs::write(&path, text).unwrap();
         assert!(format!("{:#}", read().unwrap_err()).contains("delete it"));
+    }
+    // What older checkouts still have.
+    for (only, expected) in [
+        ("null", &[][..]),
+        ("\"f\"", &["f"]),
+        ("[\"f\",\"g\"]", &["f", "g"]),
+    ] {
+        let text = format!("{{\"was\":\"trial\",\"only\":{only},\"steps\":[]}}");
+        fs::write(&path, text).unwrap();
+        assert_eq!(read().unwrap().unwrap().only, expected);
     }
     // A copy with a planted bug leaves none.
     repo.set_record(".tmp/a", Target::Mir, &record).unwrap();

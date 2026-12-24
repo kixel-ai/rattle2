@@ -7,7 +7,7 @@ publish.workspace = true
 
 [dependencies]
 anyhow = "1"
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4", features = ["derive", "env"] }
 # Only for `snek rs`.
 mir2rs = { workspace = true }
 serde = { workspace = true }

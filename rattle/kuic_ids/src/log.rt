@@ -1,0 +1,33 @@
+//! What was read, as numbers.
+
+use std::fmt::{Display, Write};
+
+/// Notes bytes, and how many there are.
+pub fn note_bytes(log: &mut Vec<u64>, bytes: &[u8]) {
+    log.push(bytes.len() as u64);
+    for byte in bytes {
+        log.push(*byte as u64);
+    }
+}
+
+pub fn note_flag(log: &mut Vec<u64>, flag: bool) {
+    log.push(if flag { 1 } else { 0 });
+}
+
+/// Notes a number that may be missing.
+pub fn note_some(log: &mut Vec<u64>, number: Option<u64>) {
+    match number {
+        Some(number) => {
+            log.push(1);
+            log.push(number);
+        }
+        None => log.push(0),
+    }
+}
+
+/// Notes how something is shown.
+pub fn note_shown<T: Display>(log: &mut Vec<u64>, it: &T) {
+    let mut text = String::new();
+    note_flag(log, write!(text, "{}", it).is_ok());
+    note_bytes(log, text.as_bytes());
+}

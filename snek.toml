@@ -32,6 +32,7 @@ kongest = "7274b5ec45122df3e38b0712f8ce0416d17b1f78"
 mux = "2e5af74809cea837435169bdcf2351b4b88d3d07"
 paths = "a7571453301a395b9f9d45cf73c890f397159cdc"
 quic-base = "2e5af74809cea837435169bdcf2351b4b88d3d07"
+quic-ids = "813cb4ca85355acf32abde8b81502b746869fc1c"
 quic-wire = "08e77e1a5f8dee13f6a28269257566b5fcecfb88"
 # https://github.com/moq-dev/moq/pull/13172, which was never merged.
 ring = "8796a78f1ad94fdacd1817bf2b73fed601f8d205"

@@ -1,0 +1,201 @@
+-- The loops over the active IDs and the batches.
+from RattleGenerated.Prelude use ThisTarget
+mod Loops ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_cids.crate.needs as needs
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next, take_next
+from Rattle.kio.types use clock-Instant
+from Rattle.kuic_cids.specs.State use Within, any_within, ends_first, has, pruned, tracked, upto, without
+from Rattle.kuic_cids.types use state-Batch
+from RattleGenerated.Prelude use
+    List, Some, [], cond, drop, eqb, false, inl, inr, leb, length, refl, take, true, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use drop_of_length-le, get_elem?, set, take-append-drop, take_of_length-le
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub state-position-returns-then-numbers-number {𝓁} : needs.state-position-returns-then-numbers-number-goal {𝓁}
+state-position-returns-then-numbers-number known =
+    let all = known.args.numbers.now in
+    let at = known.scan.at in
+    let (_, has_, without_) = known.scan.invariant in
+    let next = drop_next all at known.element-numbers.is in
+    let here = known.if-numbers-number.is in
+    let there : has known.args.number (drop at all) ≡ true = ap (has known.args.number) next ∙ grind only (here) in
+    let rest : without known.args.number (drop at all) ≡ drop (at + 1) all = ap (without known.args.number) next ∙ grind only (here) in
+    (omega (known.scan-test.is, known.len.ensures.value), sym has_ ∙ there, ap (λ it. take at all ++ it) (sym rest) ∙ without_)
+
+pub state-position-scan-preserved {𝓁} : needs.state-position-scan-preserved-goal {𝓁}
+state-position-scan-preserved known =
+    let all = known.args.numbers.now in
+    let at = known.scan.at in
+    let number = known.args.number in
+    let (_, has_, without_) = known.scan.invariant in
+    let next = drop_next all at known.element-numbers.is in
+    let other = known.if-numbers-number.is in
+    let there : has number (drop at all) ≡ has number (drop (at + 1) all) = ap (has number) next ∙ grind only (other) in
+    let rest : without number (drop at all) ≡ known.element-numbers.value ∷ without number (drop (at + 1) all) =
+      ap (without number) next ∙ grind only (other) in
+    rw (known.at.is)
+      ( omega (known.scan-test.is, known.len.ensures.value)
+      , sym there ∙ has_
+      , ap (λ it. it ++ without number (drop (at + 1) all)) (take_next all at known.element-numbers.is)
+        ∙ append_assoc (take at all) [ known.element-numbers.value ] (without number (drop (at + 1) all))
+        ∙ ap (λ it. take at all ++ it) (sym rest) ∙ without_ )
+
+pub state-any_within-returns-then-numbers-last {𝓁} : needs.state-any_within-returns-then-numbers-last-goal {𝓁}
+state-any_within-returns-then-numbers-last known =
+    let next = drop_next known.args.numbers.now known.scan.at known.element-numbers.is in
+    let here : any_within known.args.low known.args.last (drop known.scan.at known.args.numbers.now) ≡ true =
+      ap (any_within known.args.low known.args.last) next ∙ grind only (known.if-low-numbers.is, known.if-numbers-last.is) in
+    sym here ∙ known.scan.invariant.1
+
+pub state-any_within-scan-preserved {𝓁} : needs.state-any_within-scan-preserved-goal {𝓁}
+state-any_within-scan-preserved known =
+    let all = known.args.numbers.now in
+    let at = known.scan.at in
+    let low = known.args.low in
+    let last = known.args.last in
+    let value = known.element-numbers.value in
+    let next = drop_next all at known.element-numbers.is in
+    let outside : (value < low) ⊎ (last < value) =
+      elim known.not-then-low-numbers.branch [ inl way ↦ inl way.if-low-numbers.is | inr way ↦ inr way.if-numbers-last.is ] in
+    let there : any_within low last (drop at all) ≡ any_within low last (drop (at + 1) all) =
+      ap (any_within low last) next ∙ grind only (outside) in
+    rw (known.at.is) (omega (known.scan-test.is, known.len.ensures.value), sym there ∙ known.scan.invariant.1)
+
+pub state-forget-returns-then-any_within {𝓁} : needs.state-forget-returns-then-any_within-goal {𝓁}
+state-forget-returns-then-any_within known =
+    let all = known.args.batches.old in
+    let at = known.find.at in
+    let is : get_elem? all at ≡ Some known.element-value.value = grind only (known.element-value.is, known.deref-last.ensures.value) in
+    let next = drop_next all at is in
+    let there : any_within known.find.start known.element-value.value.sequence known.args.active.now ≡ true =
+      sym known.any_within.ensures.value ∙ known.if-any_within.is in
+    let kept : pruned known.args.sequence known.find.start (drop at all) known.args.active.now ≡ drop at all =
+      ap (λ it. pruned known.args.sequence known.find.start it known.args.active.now) next ∙ grind only (known.if-sequence-last.is, there) ∙ sym next in
+    known.end-batches ∙ sym (take-append-drop at all) ∙ ap (λ it. take at all ++ it) (sym kept) ∙ known.find.invariant.2
+
+pub state-forget-returns-then-sequence-last {𝓁} : needs.state-forget-returns-then-sequence-last-goal {𝓁}
+state-forget-returns-then-sequence-last known =
+    let all = known.args.batches.old in
+    let at = known.find.at in
+    let is : get_elem? all at ≡ Some known.element-value.value = grind only (known.element-value.is, known.deref-last.ensures.value) in
+    let next = drop_next all at is in
+    let none : any_within known.find.start known.element-value.value.sequence known.args.active.now ≡ false =
+      sym known.any_within.ensures.value ∙ known.if-any_within.is in
+    let left : pruned known.args.sequence known.find.start (drop at all) known.args.active.now ≡ drop (at + 1) all =
+      ap (λ it. pruned known.args.sequence known.find.start it known.args.active.now) next ∙ grind only (known.if-sequence-last.is, none) in
+    known.remove.ensures.rest ∙ ap (λ it. take at all ++ it) (sym left) ∙ known.find.invariant.2
+
+pub state-forget-find-preserved {𝓁} : needs.state-forget-find-preserved-goal {𝓁}
+state-forget-find-preserved known =
+    let all = known.args.batches.old in
+    let at = known.find.at in
+    let first = known.element-value.value in
+    let active = known.args.active.now in
+    let sequence = known.args.sequence in
+    let past = known.if-sequence-last.is in
+    let is : get_elem? all at ≡ Some first = grind only (known.element-value.is, known.deref-last.ensures.value) in
+    let next = drop_next all at is in
+    let (_, (high, within, small), whole, where_) = known.find.invariant in
+    let there : Within known.find.start (first ∷ drop (at + 1) all) high = subst (λ it. Within known.find.start it high) next within in
+    let later : pruned sequence known.find.start (drop at all) active ≡ first ∷ pruned sequence (first.sequence + 1) (drop (at + 1) all) active =
+      ap (λ it. pruned sequence known.find.start it active) next ∙ grind only (past) in
+    rw (known.at.is, known.start.is)
+      ( omega (known.find-test.is, known.len.ensures.value)
+      , (high, there.1, small)
+      , ap (λ it. it ++ pruned sequence (first.sequence + 1) (drop (at + 1) all) active) (take_next all at is)
+        ∙ append_assoc (take at all) [ first ] (pruned sequence (first.sequence + 1) (drop (at + 1) all) active)
+        ∙ ap (λ it. take at all ++ it) (sym later) ∙ whole
+      , inr (omega, elim where_ [
+          inl start ↦
+            let same : all ≡ first ∷ drop (at + 1) all = sym (ap (λ n. drop n all) start.0) ∙ next in
+            ap (λ it. ends_first sequence known.args.retire_seq it active) same ∙ grind only (past)
+          | inr more ↦ more.1
+        ]) )
+
+pub state-forget-returns {𝓁} : needs.state-forget-returns-goal {𝓁}
+state-forget-returns known =
+    let all = known.args.batches.old in
+    let at = known.find.at in
+    let end : length all ≤ at = omega (known.find-test.is, known.len.ensures.value) in
+    let none = drop_of_length-le all {i = at} end in
+    let nothing : pruned known.args.sequence known.find.start (drop at all) known.args.active.now ≡ [] =
+      ap (λ it. pruned known.args.sequence known.find.start it known.args.active.now) none in
+    known.end-batches ∙ sym (append-nil all) ∙ ap (λ it. it ++ []) (sym (take_of_length-le all {i = at} end))
+      ∙ ap (λ it. take at all ++ it) (sym nothing) ∙ known.find.invariant.2
+
+-- ---- track
+
+later : (n : ℕ) → suc (suc n) - 1 ≡ suc (suc n - 1)
+later n = omega
+
+-- The last batch, if there is one, has its expiry compared.
+joined : (sequence : ℕ) (expires : clock-Instant) (batches : List state-Batch) (last : state-Batch)
+    → get_elem? batches (length batches - 1) ≡ Some last → last.expires.nanos ≡ expires.nanos
+    → set batches (length batches - 1) (record { sequence = sequence; expires = last.expires }) ≡ tracked sequence expires batches
+joined sequence expires [] last is same = absurd (grind only (is))
+joined sequence expires (first ∷ []) last is same = grind only (is, same)
+joined sequence expires (first ∷ next ∷ rest) last is same =
+    let new : state-Batch = record { sequence = sequence; expires = last.expires } in
+    let there = ap (get_elem? (first ∷ next ∷ rest)) (sym (later (length rest))) ∙ is in
+    ap (λ n. set (first ∷ next ∷ rest) n new) (later (length rest)) ∙ ap (λ it. first ∷ it) (joined sequence expires (next ∷ rest) last there same)
+
+pushed : (sequence : ℕ) (expires : clock-Instant) (batches : List state-Batch)
+    → ((last : state-Batch) → get_elem? batches (length batches - 1) ≡ Some last → last.expires.nanos ≢ expires.nanos)
+    → batches ++ [ record { sequence = sequence; expires = expires } ] ≡ tracked sequence expires batches
+pushed sequence expires [] other = refl
+pushed sequence expires (first ∷ []) other = let apart = other first refl in grind only (apart)
+pushed sequence expires (first ∷ next ∷ rest) other = ap (λ it. first ∷ it) (pushed sequence expires (next ∷ rest)
+  (λ last is. other last (ap (get_elem? (first ∷ next ∷ rest)) (later (length rest)) ∙ is)))
+
+pub state-track-returns {𝓁} : needs.state-track-returns-goal {𝓁}
+state-track-returns known =
+    let old = known.args.batches.old in
+    let sequence = known.args.sequence in
+    let expires = known.args.expires in
+    elim known.after-if-len-gt0.branch [
+      inl way ↦
+        let last = way.element-value-2.value in
+        let is : get_elem? old (length old - 1) ≡ Some last =
+          grind only (way.element-value-2.is, way.deref_mut.ensures.before, known.len-len.ensures.value) in
+        let compared : get_elem? old (length old - 1) ≡ Some way.element-value.value =
+          grind only (way.element-value.is, way.deref.ensures.value, known.len-len.ensures.value) in
+        let one : last ≡ way.element-value.value = grind only (is, compared) in
+        let nanos : last.expires.nanos ≡ expires.nanos =
+          ap (λ it. it.expires.nanos) one ∙ sym way.to_nanos.ensures.value ∙ way.if-to_nanos-to_nanos.is ∙ way.to_nanos-then-len-gt0.ensures.value in
+        let put : known.args.batches.new ≡ set old (length old - 1) (record { sequence = sequence; expires = last.expires }) =
+          grind only (way.end-value, way.deref_mut.ensures.before, way.deref_mut.ensures.after, known.len-len.ensures.value) in
+        put ∙ joined sequence expires old last is nanos
+      | inr way ↦ way.push.ensures.value ∙ pushed sequence expires old (λ last is same. elim way.not-then-len-gt0.branch [
+          inl none ↦ absurd (let some = at_bound old (length old - 1) is in omega (some, none.if-len-gt0.is, known.len-len.ensures.value))
+          | inr other ↦
+            let compared : get_elem? old (length old - 1) ≡ Some other.element-value.value =
+              grind only (other.element-value.is, other.deref.ensures.value, known.len-len.ensures.value) in
+            let one : other.element-value.value ≡ last = grind only (is, compared) in
+            absurd (other.if-to_nanos-to_nanos.is
+              (other.to_nanos.ensures.value ∙ ap (λ it. it.expires.nanos) one ∙ same ∙ sym other.to_nanos-then-len-gt0.ensures.value))
+        ])
+    ]
+
+upto_next : (first count : ℕ) → upto first (count + 1) ≡ upto first count ++ [ first + count ]
+upto_next first zero = grind
+upto_next first (suc count) =
+    let last : first + 1 + count ≡ first + suc count = omega in
+    let next : upto (first + 1) (count + 1) ≡ upto (first + 1) count ++ [ first + suc count ] =
+      upto_next (first + 1) count ∙ ap (λ n. upto (first + 1) count ++ [ n ]) last in
+    let one : suc count + 1 ≡ suc (count + 1) = omega in
+    ap (upto first) one ∙ ap (λ it. first ∷ it) next
+
+pub state-issue-issue-init {𝓁} : needs.state-issue-issue-init-goal {𝓁}
+state-issue-issue-init known = (omega, sym (append-nil known.args.active.old))
+
+pub state-issue-issue-preserved {𝓁} : needs.state-issue-issue-preserved-goal {𝓁}
+state-issue-issue-preserved known =
+    let first = known.args.first in
+    let done = known.issue.done in
+    let next = ap (upto first) known.done.is ∙ upto_next first done in
+    (omega (known.issue-test.is, known.done.is),
+      known.push.ensures.value ∙ ap (λ it. it ++ [ first + done ]) known.issue.invariant.1
+        ∙ append_assoc known.args.active.old (upto first done) [ first + done ] ∙ ap (λ it. known.args.active.old ++ it) (sym next))

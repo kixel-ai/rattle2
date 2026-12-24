@@ -29,6 +29,7 @@
 **Decisions**
 
 - Decided 2026-12-23: ✅ call Rust directly from both languages (rejected: Kotlin over the C ABI).
+- Decided 2026-12-24: ✅ land Python by itself, and leave Kotlin to this quest (rejected: both in one PR).
 
 ## Hosts
 

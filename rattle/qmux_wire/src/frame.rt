@@ -128,9 +128,12 @@ fn next_quic<'a>(rest: &mut &'a [u8], ty: u64) -> Result<Option<Frame<'a>>, Tran
 pub fn parameters_size(params: &[u8]) -> usize
     ensures { length params.now ≤ result }
 {
-    let Ok(ty) = VarInt::from_u64(TRANSPORT_PARAMETERS) else { return usize::MAX };
-    let Ok(len) = VarInt::from_u64(params.len() as u64) else { return usize::MAX };
-    params.len().saturating_add(ty.size() + len.size())
+    let size = match VarInt::from_u64(params.len() as u64) {
+        Ok(len) => len.size(),
+        Err(_) => 8,
+    };
+    // The type takes 8 bytes.
+    params.len().saturating_add(8 + size)
 }
 
 pub fn write_parameters(out: &mut Vec<u8>, params: &[u8])

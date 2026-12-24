@@ -22997,63 +22997,40 @@ fn qmux_wire::frame::parameters_size(_0: t1) -> usize {
     term t3 = kuic_base::varint::VarIntBoundsExceeded
     term t4 = core::result::Result<t2, t3>
     let _1: usize
-    let _2: t2
-    let _3: t2
-    let _4: t4
-    let _5: t4
-    let _6: u64
+    let _2: usize
+    let _3: t4
+    let _4: u64
+    let _5: usize
+    let _6: t2
     let _7: usize
     let _8: usize
-    let _9: usize
-    let _10: usize
+    let _9: non_null
+    let _10: non_null
     let _11: usize
-    let _12: non_null
-    let _13: non_null
-    let _14: usize
-    let _15: u32
-    let _16: unit
-    let _17: raw_pointer
-    let _18: non_null
-    let _19: non_null
-    block {
-        block {
-            _4 = call "kuic_base::varint::impl-VarInt::from_u64"(4562519363345321226:u64)
-            _15 = variant_of _4
-            switch _15 {
-                0 => {
-                }
-                otherwise => {
-                    exit 0
-                }
-            }
-            _2 = extract _4.0.0
-            exit 1
+    let _12: u32
+    let _13: unit
+    let _14: raw_pointer
+    let _15: non_null
+    let _16: non_null
+    _5 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_0)
+    _4 = cast usize -> u64 _5
+    _3 = call "kuic_base::varint::impl-VarInt::from_u64"(_4)
+    _12 = variant_of _3
+    switch _12 {
+        0 => {
+            _6 = extract _3.0.0
+            _2 = call "kuic_base::varint::impl-VarInt::size"(_6)
         }
-        return 18446744073709551615:usize
-    }
-    block {
-        block {
-            _7 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_0)
-            _6 = cast usize -> u64 _7
-            _5 = call "kuic_base::varint::impl-VarInt::from_u64"(_6)
-            _15 = variant_of _5
-            switch _15 {
-                0 => {
-                }
-                otherwise => {
-                    exit 0
-                }
-            }
-            _3 = extract _5.0.0
-            exit 1
+        1 => {
+            _2 = 8:usize
         }
-        return 18446744073709551615:usize
+        otherwise => {
+            unreachable
+        }
     }
-    _8 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_0)
-    _10 = call "kuic_base::varint::impl-VarInt::size"(_2)
-    _11 = call "kuic_base::varint::impl-VarInt::size"(_3)
-    _9 = add.strict usize _10, _11
-    _1 = call "core::num::unsigned::arithmetic::impl-usize::saturating_add"(_8, _9)
+    _7 = call "core::slice::impl-RefSlice-a-T-3::len"<t0>(_0)
+    _8 = add.strict usize 8:usize, _2
+    _1 = call "core::num::unsigned::arithmetic::impl-usize::saturating_add"(_7, _8)
     return _1
 }
 

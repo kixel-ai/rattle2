@@ -38,6 +38,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [QUIC's frames, packet headers and transport parameters](#quic-wire) are read without a panic, an overflow or a read out of bounds, whatever a peer sends, and always to an end | **Proven** by Rattle, about their MIR, given what a crypto provider promises |
 | A frame that `kuic_frame` writes reads back | **Proven** for [ACK, STREAM, CRYPTO, both closes and all transport parameters](#quic-wire), and **tested** for the rest |
 | They do the same as moq's own `kuic` | **Tested**, [as below](#quic-wire) |
+| [`qmux`](#qmux), QUIC's streams over a transport that keeps the order, never panics, never sends or takes more than was granted, and stays closed once it is | **Proven** by Rattle, about its MIR, [as below](#qmux) |
+| `qmux` does the same as moq's own `kuic`, and two of its endpoints always come to rest | **Tested**, [as below](#qmux) |
 | [moq's wire codecs](#wire-codecs) never panic, overflow or read out of bounds, whatever a peer sends, and always end | **Proven** by Rattle, about their MIR |
 | A message reads back as it was written | **Proven** for [22 of their messages](#wire-codecs), and **tested** for the rest |
 | The codecs do the same as moq's own | **Tested**, [as below](#wire-codecs) |
@@ -610,6 +612,52 @@ Five crates on top of it read and write all that `kuic` puts in a datagram, but 
 - Two of `kuic`'s own parameters, `0x4ac07` and `0x4ac26`, have numbers that RFC 9000 reserves for ones of no meaning. `kuic` can pick them as its random one, though it practically never does, and then it can't read its own parameters. [`Reserved::new`](rattle/kuic_params/src/params.rt) can't.
 
 Making an endpoint's own parameters from its settings isn't ported, nor are `kuic`'s `Debug`, type (`Frame::ty`) and `SIZE_BOUND`s of a frame, and `Display` of a close. We haven't compared speeds.
+
+## QMux
+
+[`rattle/qmux`](rattle/qmux) is `kuic`'s `connection::mux`: QUIC's streams and datagrams, with credit, priorities, keep-alives and a close, over a transport that keeps the order, such as TCP or a WebSocket. It is a port of moq's [`mux`](https://github.com/moq-dev/moq/tree/4a2530cbbb32d9fbed86c218e14d5bc8bd34b8a0/rs/kuic/src/connection/mux) and [`streams`](https://github.com/moq-dev/moq/tree/4a2530cbbb32d9fbed86c218e14d5bc8bd34b8a0/rs/kuic/src/connection/streams), on drafts 00, 01 and 02. It does no IO, has one owner and takes the time as an argument:
+
+```rust
+let mut client = qmux::Endpoint::new(config, None, now);
+if let Ok(Some(stream)) = client.open(true, None, 0) {
+    client.write(stream, b"hello")?;
+}
+while let Some(record) = client.transmit(now) {
+    send(record);
+    client.transmitted();
+}
+```
+
+A call that has to wait gives `None` or `false`, and `next_wake` says later whom to call again. Five crates make it: [`qmux_wire`](rattle/qmux_wire) has the frames, parameters and timers, [`qmux_order`](rattle/qmux_order) says who goes next, [`qmux_half`](rattle/qmux_half) has each half of a stream and the credit, [`qmux_streams`](rattle/qmux_streams) all streams, and [`qmux_connection`](rattle/qmux_connection) the connection.
+
+| | |
+|---|---|
+| **No panic, overflow or read out of bounds,** whatever a peer or a caller does (`#![never_panics]`), and each call ends (`#[total]`) | **Proven** |
+| **We never send more than the peer granted,** on a stream or on all of them, and what all sent is exactly what each did, those that closed included ([`Outbox`](rattle/qmux_half/src/outbox.rt), [`Outgoing`](rattle/qmux_half/src/outgoing.rt)) | **Proven** |
+| **We never take more than we granted,** on a stream or on all of them. No credit is made up: what the peer may still send and what readers hold fit in the window, with what it is still over after it shrank ([`Inbox`](rattle/qmux_half/src/inbox.rt), [`Incoming`](rattle/qmux_half/src/incoming.rt)) | **Proven** |
+| **A STREAM frame has as many bytes as it says,** and parameters and pings are read as they were written | **Proven** |
+| **The first close wins.** After it a record, a timeout or another close changes nothing, `open`, `write` and `send_datagram` fail and change nothing, and `transmit` takes nothing more from a stream. Once the reason went out, there are no more records ([`Connection`](rattle/qmux_connection/src/connection.rt)) | **Proven** |
+| How many streams may be open, who goes first, whom a call wakes, when it pings or times out, which stream is evicted, and which error a peer's mistake gives | **Tested** |
+| The Rust that we translate it to answers as Rattle's interpreter and as `kuic` itself | **Tested** on [462 recorded scripts](rattle/qmux/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on some of them in Miri, and by `just qmux` on 3 million random scripts of each kind: two endpoints joined, and one that gets any bytes |
+| It passes [42 of moq's own tests](generated/qmux/tests/kuic.rs) of `mux`, golden bytes included | **Tested**, also on wasm32 and armv7, and some in Miri |
+| **Two endpoints go on together.** A writer without credit gets some, the reason of a close arrives, and both come to rest | **Tested** by [`klaw`](generated/qmux/tests/endpoints.rs), on every schedule of one stream of at most 3 bytes, a window of 1 or 2 and a transport with room for 1 or 2 records each way |
+
+`just qmux-bugs` plants 19 bugs, such as credit that goes over a limit or is lost, a frame without its last bytes, and a stream that opens after the end. Rattle refuses each in the function that has it.
+
+No proof about one endpoint says that two go on, so `klaw` also has to find two bugs in what drives them: one doesn't send the credit that a reader gave back, and one ends the transport before the reason of a close is out. Its states are the same if their endpoints answer the same to a list of questions. A test checks that such states go on alike, for one step.
+
+**It found a bug of `kuic`,** [which ours has too](https://github.com/moq-dev/moq/issues/13449). If a full window arrives between two reads, the reader loses its stream, though it keeps up.
+
+**It differs from `kuic`:**
+
+- What a stream received is a plain queue of bytes, as QMux refuses what is out of order. Ours copies each byte into it.
+- A send window counts the bytes that weren't acknowledged. `kuic` counts the memory that they keep alive, which our buffers don't share. The comparison has `kuic` count ours.
+- A close's reason stays bytes, where `kuic` replaces what isn't UTF-8.
+- To lease a stream again while a lease is out hands that one back unread, where `kuic` panics.
+- When it evicts, streams that tie go in order of their IDs, where `kuic` has the order of a hash map.
+- What only QUIC needs isn't there: retransmission, limits on the rate, and to quiesce.
+
+We haven't compared speeds, and [nothing binds it to TypeScript yet](quest/m9/mir2rs-ffi-browser-parity.md).
 
 ## Waiting
 
@@ -1540,6 +1588,9 @@ just kuic-buffer-bench bench    # time the QUIC buffers beside kuic's own, or co
 just kuic-wire                  # compare the QUIC wire with kuic's own files on random inputs
 just kuic-wire-record           # record kuic's answers again, for `just ci` to compare with
 just kuic-wire-bugs             # check that Rattle refuses planted bugs in the crates below rattle/kuic_wire
+just qmux                       # compare QMux with moq's own kuic on random scripts
+just qmux-record                # record kuic's answers again, for `just ci` to compare with
+just qmux-bugs                  # check that Rattle refuses planted bugs in the crates below rattle/qmux
 just moq lockstep debug         # run moq's own tests on the translated kongest, or compare its instructions (just moq count kuic)
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
 just mir2rs spike               # write the Rust that a crate's build makes to .tmp/generated/spike, to read it

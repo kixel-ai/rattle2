@@ -2,7 +2,7 @@
 
 What stops [Rattle](https://github.com/anthropics/rattle) from accepting `kuic`, `moq`'s QUIC stack, how much there is to prove, where Rust has to stay, and which parts to prove first. It follows [PORTING.md](PORTING.md), which does the same for `moq-net` and `kixel-net`.
 
-**This records compiler and prover measurements.** The first five targets [below](#6-what-to-prove-first) are since ported and proven, in [`rattle/kuic_base`](kuic_base), [the crates of the wire](../README.md#quic-wire) and [`rattle/kuic_buffer`](kuic_buffer).
+**This records compiler and prover measurements.** The first five targets [below](#6-what-to-prove-first) are since ported and proven, in [`rattle/kuic_base`](kuic_base), [the crates of the wire](../README.md#quic-wire) and [`rattle/kuic_buffer`](kuic_buffer). So is `connection/mux` with the `streams` that it drives, without what only QUIC needs, [as QMux](../README.md#qmux).
 
 ## Summary
 

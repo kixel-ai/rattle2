@@ -28,6 +28,13 @@ public_fn moq_mux_fmp4::cases::init {
     parameter bytes "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"
 }
+public_fn moq_mux_fmp4::cases::pass {
+    doc Declares a rendition that has the init segment after the first 64 bytes, if that isn't empty: alone, before or after another, and
+    doc by itself. It's 70 alone if the port refuses that segment, which it says of all that moq-mux wouldn't publish.
+    total
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
 public_fn moq_mux_fmp4::cases::stream {
     doc Writes a stream of one to three tracks while their frames arrive.
     total
@@ -36,6 +43,7 @@ public_fn moq_mux_fmp4::cases::stream {
 }
 public_type moq_mux_fmp4::heads::Rendition {
     doc A track of the catalog.
+    derive "Clone"
     derive "Drop"
     field "codec" "u8" public
     doc 0 to 4 are H.264, H.265, AV1, VP8 and VP9. 5 to 7 are Opus, AAC and FLAC. 8 is another video, and the rest other audio.
@@ -49,7 +57,7 @@ public_type moq_mux_fmp4::heads::Rendition {
     field "colour" "Option<(Option<u8>, Option<u8>, Option<u8>, Option<bool>)>" public
     doc The primaries, the transfer, the matrix, and whether the range is full.
     field "turns" "u8" public
-    doc How many quarters the picture is turned.
+    doc 0 if the catalog doesn't say, or else how many quarters it turns the picture, where 4 is upright.
     field "sample_rate" "u32" public
     field "channels" "u32" public
     field "has_layout" "bool" public
@@ -58,9 +66,18 @@ public_type moq_mux_fmp4::heads::Rendition {
     field "record" "Option<Vec<u8>>" public
     field "is_catalogs" "bool" public
     doc The record is the catalog's.
+    field "init" "Option<Vec<u8>>" public
+    doc The init segment of a track in CMAF.
     send
     sync
+    implements "Clone"
     drop "moq_mux_fmp4::heads::Rendition::impl-Drop::drop"
+}
+public_fn moq_mux_fmp4::heads::takes {
+    doc Whether we don't refuse what moq-mux may take.
+    total
+    parameter it "&Rendition" "moq_mux_fmp4::heads::Rendition"
+    result "bool"
 }
 public_fn moq_mux_fmp4::heads::scale {
     doc The ticks per second of a track, and the nanoseconds of a frame that says nothing.
@@ -73,6 +90,13 @@ public_fn moq_mux_fmp4::heads::init {
     total
     parameter all "&[Rendition]" "moq_mux_fmp4::heads::Rendition"
     result "Result<Vec<u8>, u8>" "alloc::vec::Vec"
+}
+public_fn moq_mux_fmp4::heads::single {
+    doc The init segment of a track by itself, as a `Muxer` writes it, or `None` until a keyframe says what the catalog leaves out. It
+    doc doesn't turn the picture.
+    total
+    parameter it "&Rendition" "moq_mux_fmp4::heads::Rendition"
+    result "Result<Option<Vec<u8>>, u8>" "alloc::vec::Vec"
 }
 public_type moq_mux_fmp4::streams::Track {
     derive "Clone"
@@ -340,6 +364,11 @@ public_fn moq_mux_fmp4::init_cases {
     parameter bytes "&[u8]"
     result "u64"
 }
+public_fn moq_mux_fmp4::pass_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
 public_fn moq_mux_fmp4::stream_cases {
     total
     parameter bytes "&[u8]"
@@ -348,9 +377,10 @@ public_fn moq_mux_fmp4::stream_cases {
 crate rangemap
 crate record
 crate moq_mux_core
+crate mux_init
+crate mux_carry
 crate mux_write
 crate mux_timing
 crate mux_cut
-crate mux_init
 crate mux_order
 crate mux_scale

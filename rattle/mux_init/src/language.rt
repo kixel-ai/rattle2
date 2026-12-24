@@ -51,6 +51,12 @@ fn primary(tag: &[u8]) -> &[u8] {
     &tag[..at]
 }
 
+/// Whether a track's box names a language: three letters, and not those that say there is none.
+pub fn is_named(code: u16) -> bool {
+    let is_letter = |at: u16| matches!(code >> at & 31, 1..=26);
+    is_letter(10) && is_letter(5) && is_letter(0) && code != UNDETERMINED
+}
+
 /// What a track has for the catalog's BCP 47 tag.
 pub fn packed(tag: Option<&[u8]>) -> u16 {
     let Some(tag) = tag else { return UNDETERMINED };

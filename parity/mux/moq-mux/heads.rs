@@ -1,17 +1,23 @@
 //! Below `container/fmp4/export.rs`, so that it can declare tracks as an `Export` does, without a subscription. `cases.rt` of the
 //! writer calls this, by the names that `rattle/moq_mux_fmp4/src/heads.rt` has for the port.
 
+use std::collections::VecDeque;
+
 use bytes::Bytes;
 use hang::catalog::{
-    AAC, AV1, AudioCodec, AudioConfig, AudioLayout, Color, ColorRange, H264, H265, Tier, VP9,
+    AAC, AV1, AudioCodec, AudioConfig, AudioLayout, Color, ColorRange, Container, H264, H265, Tier, VP9,
     VideoCodec, VideoConfig,
 };
 
-use super::{Declaration, Rendition as Config, catalog_timescale_audio, catalog_timescale_video};
+use super::{
+    Buffer, Clock, Declaration, Fmp4Track, Phase, Rendition as Config, catalog_timescale_audio,
+    catalog_timescale_video,
+};
 use crate::codec::{flac, opus};
-use crate::container::fmp4::{self, Error};
+use crate::container::fmp4::{self, Error, muxer};
 use crate::container::rotation::Rotation;
 
+#[derive(Clone)]
 pub(crate) struct Rendition {
     pub codec: u8,
     pub details: [u8; 8],
@@ -28,6 +34,7 @@ pub(crate) struct Rendition {
     pub language: Option<Vec<u8>>,
     pub record: Option<Vec<u8>>,
     pub is_catalogs: bool,
+    pub init: Option<Vec<u8>>,
 }
 
 pub(crate) fn number(error: Error) -> u8 {
@@ -51,6 +58,8 @@ pub(crate) fn number(error: Error) -> u8 {
             opus::Error::InvalidMappingTable => 56,
         },
         Error::OpusChannelCount { .. } => 57,
+        Error::NoTracks => 71,
+        Error::MultipleTracks => 72,
         other => panic!("{other:?} is new"),
     }
 }
@@ -58,6 +67,15 @@ pub(crate) fn number(error: Error) -> u8 {
 impl Rendition {
     fn is_video(&self) -> bool {
         self.codec < 5 || self.codec == 8
+    }
+
+    fn container(&self) -> Container {
+        match &self.init {
+            Some(init) => Container::Cmaf {
+                init: Bytes::copy_from_slice(init),
+            },
+            None => Container::Legacy,
+        }
     }
 
     fn video(&self) -> VideoConfig {
@@ -114,6 +132,7 @@ impl Rendition {
         if self.is_catalogs {
             config.description = self.record.clone().map(Bytes::from);
         }
+        config.container = self.container();
         config
     }
 
@@ -134,6 +153,7 @@ impl Rendition {
             .clone()
             .map(|it| String::from_utf8(it).expect("ASCII"));
         config.description = self.record.clone().map(Bytes::from);
+        config.container = self.container();
         config
     }
 
@@ -144,6 +164,7 @@ impl Rendition {
                 Some(Rotation::Quarter),
                 Some(Rotation::Half),
                 Some(Rotation::ThreeQuarter),
+                Some(Rotation::None),
             ];
             Config::Video(self.video(), rotation[usize::from(self.turns)])
         } else {
@@ -155,6 +176,9 @@ impl Rendition {
     fn declaration(&self, id: u32) -> Result<Declaration, u8> {
         let (scale, _) = scale(self);
         let config = self.config();
+        if self.init.is_some() {
+            return carried(id, scale, config).map_err(cmaf);
+        }
         let mut trak = match &config {
             Config::Video(video, _) => {
                 fmp4::synthesize_video_trak(id, scale, video, self.record.as_deref())
@@ -165,6 +189,57 @@ impl Rendition {
         config.rotate(&mut trak);
         Ok(Declaration::synthesized(trak))
     }
+}
+
+fn cmaf(error: crate::Error) -> u8 {
+    match error {
+        crate::Error::Cmaf(it) => number(it),
+        crate::Error::Mp4(_) => 21,
+        other => panic!("{other:?} is new"),
+    }
+}
+
+/// `Fmp4Track::declaration` itself, which needs no subscription here.
+fn carried(track_id: u32, timescale: u64, config: Config) -> crate::Result<Declaration> {
+    let track = Fmp4Track {
+        phase: Phase::Stopped,
+        is_video: config.is_video(),
+        config,
+        declaration: None,
+        pending: VecDeque::new(),
+        closing: false,
+        clock: Clock::default(),
+        declared_group: None,
+        buffer: Buffer::Empty,
+        opus: false,
+        default_frame: None,
+        recent: [None; 2],
+        latest: None,
+        decode_end: None,
+        held: 0,
+        track_id,
+        timescale,
+    };
+    Ok(track.declaration()?.expect("it needs no source"))
+}
+
+/// Only the port refuses more.
+pub(crate) fn takes(_: &Rendition) -> bool {
+    true
+}
+
+/// `Muxer::init`, before any group was read.
+pub(crate) fn single(it: &Rendition) -> Result<Option<Vec<u8>>, u8> {
+    let timescale = moq_net::Timescale::new(scale(it).0).map_err(|_| 44)?;
+    let muxer = if it.is_video() {
+        let mut config = it.video();
+        config.description = it.record.clone().map(Bytes::from);
+        muxer::open::of_video(config, timescale)
+    } else {
+        muxer::open::of_audio(it.audio(), timescale)
+    };
+    let init = muxer.init();
+    init.map(|it| it.map(|it| it.to_vec())).map_err(cmaf)
 }
 
 pub(crate) fn scale(it: &Rendition) -> (u64, Option<u128>) {
@@ -187,10 +262,11 @@ pub(crate) fn init(all: &[Rendition]) -> Result<Vec<u8>, u8> {
         tracks.push((!it.is_video(), id, declared));
     }
     tracks.sort_by_key(|it| (it.0, it.1));
+    let ftyp = tracks.iter().find_map(|(_, _, it)| it.ftyp.clone());
     let (traks, trexs) = tracks
         .into_iter()
         .map(|(_, _, it)| (it.trak, it.trex))
         .unzip();
-    let bytes = fmp4::encode_init(None, traks, trexs).map_err(|it| whose(number(it)))?;
+    let bytes = fmp4::encode_init(ftyp, traks, trexs).map_err(|it| whose(number(it)))?;
     Ok(bytes.to_vec())
 }

@@ -3,12 +3,13 @@
 
 use std::time::Duration;
 
+use mux_carry::{CarryError, Source};
 use mux_init::boxes::{self, Track};
 use mux_init::entry::{self, Audio, AudioCodec, Av1, Colour, InitError, Turn, Video, VideoCodec, Vp9};
 use mux_init::records::{FlacError, OpusError};
 
 /// A track of the catalog.
-#[derive(Drop)]
+#[derive(Clone, Drop)]
 pub struct Rendition {
     /// 0 to 4 are H.264, H.265, AV1, VP8 and VP9. 5 to 7 are Opus, AAC and FLAC. 8 is another video, and the rest other audio.
     pub codec: u8,
@@ -21,7 +22,7 @@ pub struct Rendition {
     pub framerate: Option<f64>,
     /// The primaries, the transfer, the matrix, and whether the range is full.
     pub colour: Option<(Option<u8>, Option<u8>, Option<u8>, Option<bool>)>,
-    /// How many quarters the picture is turned.
+    /// 0 if the catalog doesn't say, or else how many quarters it turns the picture, where 4 is upright.
     pub turns: u8,
     pub sample_rate: u32,
     pub channels: u32,
@@ -31,6 +32,8 @@ pub struct Rendition {
     pub record: Option<Vec<u8>>,
     /// The record is the catalog's.
     pub is_catalogs: bool,
+    /// The init segment of a track in CMAF.
+    pub init: Option<Vec<u8>>,
 }
 
 impl Rendition {
@@ -69,6 +72,23 @@ fn number(error: InitError) -> u8 {
 fn colour(it: &Rendition) -> Option<Colour> {
     let (primaries, transfer, matrix, is_full) = it.colour?;
     Some(Colour { primaries, transfer, matrix, is_full })
+}
+
+fn turn(it: &Rendition) -> Option<Turn> {
+    match it.turns {
+        1 => Some(Turn::Quarter),
+        2 => Some(Turn::Half),
+        3 => Some(Turn::ThreeQuarter),
+        4 => Some(Turn::Upright),
+        _ => None,
+    }
+}
+
+fn language(it: &Rendition) -> Option<&[u8]> {
+    match &it.language {
+        Some(language) => Some(language.as_slice()),
+        None => None,
+    }
 }
 
 fn record(it: &Rendition) -> Option<&[u8]> {
@@ -112,12 +132,7 @@ fn video(it: &Rendition) -> Video<'_> {
         colour: colour(it),
         record: record(it),
         is_catalogs: it.is_catalogs,
-        turn: match it.turns {
-            1 => Some(Turn::Quarter),
-            2 => Some(Turn::Half),
-            3 => Some(Turn::ThreeQuarter),
-            _ => None,
-        },
+        turn: turn(it),
     }
 }
 
@@ -133,44 +148,76 @@ fn audio(it: &Rendition) -> Audio<'_> {
         channels: it.channels,
         has_layout: it.has_layout,
         bitrate: it.bitrate,
-        language: match &it.language {
-            Some(language) => Some(language.as_slice()),
-            None => None,
-        },
+        language: language(it),
         record: record(it),
+    }
+}
+
+/// What a track's own init segment says.
+fn source(it: &Rendition) -> Option<Result<Source, CarryError>> {
+    match &it.init {
+        Some(init) => Some(Source::read(init.as_slice())),
+        None => None,
+    }
+}
+
+/// Whether we don't refuse what moq-mux may take.
+pub fn takes(it: &Rendition) -> bool {
+    match source(it) {
+        Some(Err(CarryError::Unsupported)) => false,
+        _ => true,
     }
 }
 
 /// The ticks per second of a track, and the nanoseconds of a frame that says nothing.
 pub fn scale(it: &Rendition) -> (u64, Option<u128>) {
+    let own = match source(it) {
+        Some(Ok(source)) => Some(source.scale() as u64),
+        _ => None,
+    };
     if it.is_video() {
         let frame = match mux_scale::cadence(it.framerate) {
             Some(cadence) => Some(cadence.frame.as_nanos()),
             None => None,
         };
-        (mux_scale::video(None, it.framerate), frame)
+        (mux_scale::video(own, it.framerate), frame)
     } else {
         let profile = if it.codec == 6 { Some(it.details[0]) } else { None };
         let frame = match mux_scale::audio_frame(profile, it.sample_rate) {
             Some(frame) => Some(frame.as_nanos()),
             None => None,
         };
-        (mux_scale::audio(None, it.sample_rate), frame)
+        (mux_scale::audio(own, it.sample_rate), frame)
     }
 }
 
-fn declared(id: u32, it: &Rendition) -> Result<Track, u8> {
-    let (scale, _) = scale(it);
-    let track = if it.is_video() { entry::video(id, scale, &video(it)) } else { entry::audio(id, scale, &audio(it)) };
-    track.map_err(number)
-}
-
-/// The brands that a file has if none of its tracks has a file of its own: `isom` 512, and `isom`, `iso6` and `mp41`.
+/// The brands that a file has if none of its tracks has an init segment of its own: `isom` 512, and `isom`, `iso6` and `mp41`.
 const BRANDS: &[u8] = b"isom\x00\x00\x02\x00isomiso6mp41";
+
+/// The track, and the brands of its own segment.
+fn declared(id: u32, it: &Rendition) -> Result<(Track, Option<Vec<u8>>), u8> {
+    let (scale, _) = scale(it);
+    let Some(source) = source(it) else {
+        let track = if it.is_video() { entry::video(id, scale, &video(it)) } else { entry::audio(id, scale, &audio(it)) };
+        return Ok((track.map_err(number)?, None));
+    };
+    let number = |error: CarryError| match error {
+        CarryError::NoTracks => 71,
+        CarryError::MultipleTracks => 72,
+        CarryError::Scale => 44,
+        CarryError::Unsupported => 70,
+    };
+    let source = source.map_err(number)?;
+    let brands = source.brands.clone();
+    // The catalog has the turn of a video, and the language of audio.
+    let (language, turn) = if it.is_video() { (None, turn(it)) } else { (language(it), None) };
+    Ok((source.track(id, scale, language, turn).map_err(number)?, Some(brands)))
+}
 
 /// The init segment of a file with these tracks, the videos first. If there are more than one, nobody says which error it is.
 pub fn init(all: &[Rendition]) -> Result<Vec<u8>, u8> {
     let mut tracks = Vec::new();
+    let mut brands = None;
     'kinds: for is_video in [true, false] {
         'all: for (index, it) in all.iter().enumerate() {
             if it.is_video() != is_video {
@@ -178,10 +225,35 @@ pub fn init(all: &[Rendition]) -> Result<Vec<u8>, u8> {
             }
             let id = u32::try_from(index).unwrap_or(0).saturating_add(1);
             match declared(id, it) {
-                Ok(track) => tracks.push(track),
+                Ok((track, own)) => {
+                    tracks.push(track);
+                    if brands.is_none() {
+                        brands = own;
+                    }
+                }
                 Err(error) => return Err(if all.len() == 1 { error } else { 255 }),
             }
         }
     }
-    boxes::init(BRANDS, tracks.as_slice()).ok_or(if all.len() == 1 { 21 } else { 255 })
+    let brands = brands.unwrap_or_else(|| BRANDS.to_vec());
+    boxes::init(brands.as_slice(), tracks.as_slice()).ok_or(if all.len() == 1 { 21 } else { 255 })
+}
+
+/// The init segment of a track by itself, as a `Muxer` writes it, or `None` until a keyframe says what the catalog leaves out. It
+/// doesn't turn the picture.
+pub fn single(it: &Rendition) -> Result<Option<Vec<u8>>, u8> {
+    // A `Muxer` can't have such a scale, which has to fit a QUIC varint.
+    if !matches!(scale(it).0, 1..=0x3fff_ffff_ffff_ffff) {
+        return Err(44);
+    }
+    let has_side = |side: Option<u32>| side.is_some_and(|it| it != 0);
+    let has_record = record(it).is_some_and(|it| !it.is_empty());
+    let is_waiting = it.codec < 2 && !has_record
+        || it.is_video() && it.init.is_none() && !(has_side(it.width) && has_side(it.height));
+    if is_waiting {
+        return Ok(None);
+    }
+    let (track, brands) = declared(1, &Rendition { turns: 0, is_catalogs: true, ..it.clone() })?;
+    let brands = brands.unwrap_or_else(|| BRANDS.to_vec());
+    Ok(Some(boxes::init(brands.as_slice(), &[track]).ok_or(21)?))
 }

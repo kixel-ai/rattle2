@@ -130,6 +130,8 @@ pub struct Track {
     pub handler: Vec<u8>,
     /// How many ticks at its start are only there to warm up its decoder.
     pub skipped: u64,
+    /// The boxes of `trak` after those.
+    pub rest: Vec<u8>,
     pub defaults: Defaults,
 }
 
@@ -189,9 +191,9 @@ fn elst(skipped: u64) -> Vec<u8>
     out
 }
 
-/// The boxes of `trak`.
-fn trak(it: &Track) -> Option<Vec<u8>>
-    ensures { (out : _) → result ≡ Some out → out ≡ specs.boxes (specs.trak it.now) }
+/// The boxes of `trak` that every track has, and its edit.
+fn parts(it: &Track) -> Option<Vec<u8>>
+    ensures { (out : _) → result ≡ Some out → out ≡ specs.boxes (specs.parts it.now) }
 {
     let mut media = Vec::new();
     put_box(&mut media, MDHD, mdhd(it.media).as_slice())?;
@@ -204,6 +206,15 @@ fn trak(it: &Track) -> Option<Vec<u8>>
         put_box(&mut edit, ELST, elst(it.skipped).as_slice())?;
         put_box(&mut out, EDTS, edit.as_slice())?;
     }
+    Some(out)
+}
+
+/// The body of `trak`.
+fn trak(it: &Track) -> Option<Vec<u8>>
+    ensures { (out : _) → result ≡ Some out → out ≡ specs.trak it.now }
+{
+    let mut out = parts(it)?;
+    out.extend_from_slice(it.rest.as_slice());
     Some(out)
 }
 

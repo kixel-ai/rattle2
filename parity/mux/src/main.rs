@@ -1,5 +1,6 @@
 //! Compares `rattle/moq_mux_core`, `rattle/moq_mux_fmp4` and `rattle/moq_jitter` with moq-mux itself. Both run `src/cases.rt` of each.
 
+mod inits;
 mod inputs;
 mod scripts;
 
@@ -18,7 +19,7 @@ struct Target {
     input: fn(&mut Pcg64Mcg) -> Vec<u8>,
 }
 
-const TARGETS: [Target; 11] = [
+const TARGETS: [Target; 12] = [
     Target {
         name: "annexb",
         real: moq_mux::open::annexb,
@@ -74,6 +75,12 @@ const TARGETS: [Target; 11] = [
         input: scripts::renditions,
     },
     Target {
+        name: "pass",
+        real: moq_mux::open_writer::pass,
+        port: moq_mux_fmp4::pass,
+        input: inits::pass,
+    },
+    Target {
         name: "stream",
         real: moq_mux::open_writer::stream,
         port: moq_mux_fmp4::stream,
@@ -123,6 +130,11 @@ fn outcome(name: &str, answer: &[u8]) -> String {
                 .collect::<Vec<_>>()
                 .join(" ")
         }
+        _ if name == "pass" => match answer.windows(4).filter(|it| it == b"trak").count() {
+            0 => format!("error {}", answer[answer.len() - 1]),
+            tracks if answer.windows(4).any(|it| it == b"edts") => format!("{tracks} tracks, edited"),
+            tracks => format!("{tracks} tracks"),
+        },
         Some(error) if name == "stream" && !matches!(error, 0 | 3) => format!("error {error}"),
         _ if name == "stream" => {
             // A track's number is in each `tfhd`.
@@ -212,7 +224,8 @@ fn shrink(target: &Target, mut input: Vec<u8>) -> Vec<u8> {
             let mut less = input.clone();
             less.drain(at..(at + size).min(input.len()));
             let real = catch_unwind(|| (target.real)(&less));
-            if real.is_ok_and(|it| it != (target.port)(&less)) {
+            let port = (target.port)(&less);
+            if !inits::is_refused(target.name, &port) && real.is_ok_and(|it| it != port) {
                 input = less;
             } else {
                 at += size;
@@ -233,18 +246,26 @@ fn fuzz(target: &Target, count: u64) {
                 let mut outcomes: BTreeMap<String, u64> = BTreeMap::new();
                 for _ in 0..count.div_ceil(threads) {
                     let input = (target.input)(&mut random);
+                    let port = (target.port)(&input);
+                    if inits::is_refused(target.name, &port) {
+                        *outcomes.entry("refused".into()).or_default() += 1;
+                        continue;
+                    }
                     let real = catch_unwind(|| (target.real)(&input));
                     let Ok(real) = real else {
                         panic!("moq-mux panics: {} {}", target.name, hex(&input));
                     };
-                    if real != (target.port)(&input) {
+                    if real != port {
                         let input = shrink(target, input);
+                        let (real, port) = ((target.real)(&input), (target.port)(&input));
+                        let same = real.iter().zip(&port).take_while(|it| it.0 == it.1);
                         panic!(
-                            "{} {}\nmoq-mux {}\nport    {}",
+                            "{} {}\nmoq-mux {}\nport    {}\nfrom byte {}",
                             target.name,
                             hex(&input),
-                            hex(&(target.real)(&input)),
-                            hex(&(target.port)(&input))
+                            hex(&real),
+                            hex(&port),
+                            same.count()
                         );
                     }
                     *outcomes.entry(outcome(target.name, &real)).or_default() += 1;
@@ -273,7 +294,10 @@ fn record(target: &Target) {
     for _ in 0..100_000 {
         let input = (target.input)(&mut random);
         // The interpreter is slow.
-        if input.len() > 300 {
+        if input.len() > if target.name == "pass" { 700 } else { 300 } {
+            continue;
+        }
+        if inits::is_refused(target.name, &(target.port)(&input)) {
             continue;
         }
         let outcome = outcome(target.name, &(target.real)(&input));
@@ -282,6 +306,7 @@ fn record(target: &Target) {
             ("jitter", false) => 400,
             _ if outcome.contains("error") => 12,
             ("write" | "segment" | "remux", _) => 80,
+            ("pass", _) => 20,
             _ => 250,
         };
         let count = outcomes.entry(outcome).or_default();

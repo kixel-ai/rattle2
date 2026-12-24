@@ -113,6 +113,7 @@ pub enum VideoCodec {
 /// How far the picture is turned, clockwise.
 #[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
 pub enum Turn {
+    Upright,
     Quarter,
     Half,
     ThreeQuarter,
@@ -128,6 +129,7 @@ pub struct Video<'a> {
     pub record: Option<&'a [u8]>,
     /// The record is the catalog's, so that samples may still have parameter sets of their own.
     pub is_catalogs: bool,
+    /// `None` if the catalog doesn't say.
     pub turn: Option<Turn>,
 }
 
@@ -367,19 +369,19 @@ fn handler(is_video: bool, entry: &Entry) -> Result<Vec<u8>, InitError>
     Ok(out)
 }
 
-/// What 32 bits say of a size, in 16.16 fixed point and as a number with a sign.
-fn moved(size: u16) -> u32 {
-    if size < 0x8000 { (size as u32) << 16 } else { 0 }
+/// A size in 16.16 fixed point, or 0 if a number with a sign can't be that large.
+fn moved(size: u32) -> u32 {
+    if size < 0x8000_0000 { size } else { 0 }
 }
 
-/// Turns a picture, and moves it back to the origin if its size allows that.
-fn turned(turn: Option<Turn>, width: u16, height: u16) -> Matrix {
+/// Turns a picture of this size, in 16.16 fixed point, and moves it back to the origin if its size allows that.
+pub fn turned(turn: Turn, width: u32, height: u32) -> Matrix {
     let (one, minus) = (0x0001_0000, 0xffff_0000);
     match turn {
-        None => Matrix::SAME,
-        Some(Turn::Quarter) => Matrix { a: 0, b: one, c: minus, d: 0, x: moved(height), ..Matrix::SAME },
-        Some(Turn::Half) => Matrix { a: minus, d: minus, x: moved(width), y: moved(height), ..Matrix::SAME },
-        Some(Turn::ThreeQuarter) => Matrix { a: 0, b: minus, c: one, d: 0, y: moved(width), ..Matrix::SAME },
+        Turn::Upright => Matrix::SAME,
+        Turn::Quarter => Matrix { a: 0, b: one, c: minus, d: 0, x: moved(height), ..Matrix::SAME },
+        Turn::Half => Matrix { a: minus, d: minus, x: moved(width), y: moved(height), ..Matrix::SAME },
+        Turn::ThreeQuarter => Matrix { a: 0, b: minus, c: one, d: 0, y: moved(width), ..Matrix::SAME },
     }
 }
 
@@ -423,6 +425,7 @@ pub fn video(id: u32, scale: u64, it: &Video<'_>) -> Result<Track, InitError>
         return Err(InitError::Colour);
     }
     let handler = handler(true, &entry)?;
+    let (wide, high) = ((width as u32) << 16, (height as u32) << 16);
     let header = Header {
         // Enabled, and in the movie and its preview.
         word: 0x0100_0007,
@@ -430,9 +433,9 @@ pub fn video(id: u32, scale: u64, it: &Video<'_>) -> Result<Track, InitError>
         modified: 0,
         layer: 0,
         volume: 0,
-        matrix: turned(it.turn, width, height),
-        width: (width as u32) << 16,
-        height: (height as u32) << 16,
+        matrix: turned(it.turn.unwrap_or(Turn::Upright), wide, high),
+        width: wide,
+        height: high,
     };
     Ok(Track {
         id,
@@ -440,6 +443,7 @@ pub fn video(id: u32, scale: u64, it: &Video<'_>) -> Result<Track, InitError>
         media: media(scale, language::UNDETERMINED),
         handler,
         skipped: 0,
+        rest: Vec::new(),
         defaults: DEFAULTS,
     })
 }
@@ -533,6 +537,7 @@ pub fn audio(id: u32, scale: u64, it: &Audio<'_>) -> Result<Track, InitError>
         media: media(scale, language::packed(it.language)),
         handler,
         skipped: pre_skip as u64 * scale as u64 / 48_000,
+        rest: Vec::new(),
         defaults: DEFAULTS,
     })
 }

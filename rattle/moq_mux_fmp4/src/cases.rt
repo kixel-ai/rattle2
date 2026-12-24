@@ -485,6 +485,16 @@ fn rendition(script: &mut Script<'_>) -> heads::Rendition {
         language: language(script),
         record: if has_record { Some(codec_record(codec, script)) } else { None },
         is_catalogs: has_record && script.byte() % 2 == 0,
+        init: None,
+    }
+}
+
+fn put_scale(out: &mut Vec<u8>, it: &heads::Rendition) {
+    let (scale, frame) = heads::scale(it);
+    put(out, scale);
+    match frame {
+        Some(frame) => out.extend_from_slice(&frame.to_le_bytes()),
+        None => out.push(0),
     }
 }
 
@@ -493,12 +503,7 @@ pub fn scale(bytes: &[u8]) -> Vec<u8> {
     let mut script = Script { rest: bytes };
     let it = rendition(&mut script);
     let mut out = Vec::new();
-    let (scale, frame) = heads::scale(&it);
-    put(&mut out, scale);
-    match frame {
-        Some(frame) => out.extend_from_slice(&frame.to_le_bytes()),
-        None => out.push(0),
-    }
+    put_scale(&mut out, &it);
     out
 }
 
@@ -518,6 +523,64 @@ pub fn init(bytes: &[u8]) -> Vec<u8> {
             out
         }
     }
+}
+
+/// Declares a rendition that has the init segment after the first 64 bytes, if that isn't empty: alone, before or after another, and
+/// by itself. It's 70 alone if the port refuses that segment, which it says of all that moq-mux wouldn't publish.
+pub fn pass(bytes: &[u8]) -> Vec<u8> {
+    let (own, data) = bytes.split_at(bytes.len().min(64));
+    let mut script = Script { rest: own };
+    let options = script.byte();
+    let mut it = rendition(&mut script);
+    if options % 8 == 0 {
+        it.turns = 4;
+    }
+    if !data.is_empty() {
+        it.init = Some(data.to_vec());
+    }
+    let mut out = Vec::new();
+    if !heads::takes(&it) {
+        out.push(70);
+        return out;
+    }
+    let mut all = Vec::new();
+    all.push(it.clone());
+    let alone = heads::init(all.as_slice());
+    // Not one track. A `Muxer` of moq-mux writes a file without any, or with two of the same number.
+    if let Err(error) = &alone {
+        if *error == 71 || *error == 72 {
+            out.push(*error);
+            return out;
+        }
+    }
+    put_scale(&mut out, &it);
+    match alone {
+        Ok(bytes) => put_bytes(&mut out, bytes.as_slice()),
+        Err(error) => out.push(error),
+    }
+    match heads::single(&it) {
+        Ok(Some(bytes)) => put_bytes(&mut out, bytes.as_slice()),
+        Ok(None) => out.push(0),
+        Err(error) => out.push(error),
+    }
+    let other = heads::Rendition {
+        codec: if options / 8 % 2 == 0 { 3 } else { 5 },
+        width: Some(640),
+        height: Some(360),
+        channels: 2,
+        sample_rate: 48_000,
+        has_layout: false,
+        framerate: None,
+        colour: None,
+        record: None,
+        ..rendition(&mut Script { rest: &[] })
+    };
+    if options / 16 % 2 == 0 { all.push(other) } else { all.insert(0, other) }
+    match heads::init(all.as_slice()) {
+        Ok(bytes) => put_bytes(&mut out, bytes.as_slice()),
+        Err(error) => out.push(error),
+    }
+    out
 }
 
 /// What one track of a stream reads. All tracks of one start at about the same time, so that they take turns.

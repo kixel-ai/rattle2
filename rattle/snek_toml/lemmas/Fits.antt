@@ -1,0 +1,178 @@
+-- A word or a text so far is what comes just before a place in the text.
+from Prim.Native.Nat use ℕ, suc, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.snek_toml.specs.Lines use and_mode, finish, number, number_from, run, scan_after, scanned, step, take
+from Rattle.snek_toml.specs.Tokens use
+    Bytes, EndsAt, IsThere, Scan, SoFar, after_text, between, ended, goes_on as goes_on_with, is, is_close, is_control, is_empty,
+    is_open, is_word, more_marks, other_byte, ref, scan
+from Rattle.snek_toml.types use
+    AfterClose, AfterOpen, Between, Close, Comma, Comment, Control, Dot, End, Equals, Escape, InText, InWord, Inline, Literal, Multiline, NoValue,
+    Open, Other, Quoted, Stray, Unclosed, Word, lines-Fault as Fault, lines-Parser as Parser, tokens-Last as Last, tokens-Mode as Mode,
+    tokens-Token as Token
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some, ⊤
+from native.Bool use eqb
+from native.List use drop, drop-take, elements, get_elem?, length, lengths, take as first, take-append-drop
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+drop_front : (front rest : Bytes) → drop (length front) (front ++ rest) ≡ rest
+drop_front [] rest = refl
+drop_front (_ ∷ front) rest = drop_front front rest
+
+take_front : (front rest : Bytes) → first (length front) (front ++ rest) ≡ front
+take_front [] rest = refl
+take_front (one ∷ front) rest = ap (λ it. one ∷ it) (take_front front rest)
+
+there : (front rest : Bytes) (byte : ℕ) → get_elem? (front ++ rest) (length front) ≡ Some byte → (more : Bytes) × (rest ≡ byte ∷ more)
+there [] [] byte is = absurd (grind only is)
+there [] (one ∷ rest) byte is = (rest, ap (λ it. it ∷ rest) (grind only is))
+there (_ ∷ front) rest byte is = there front rest byte is
+
+-- The byte there goes on with it.
+pub goes_on : (part text : Bytes) (at byte : ℕ) → EndsAt part text at → IsThere text at byte
+    → EndsAt (part ++ [ byte ]) text (at + 1)
+unfolding EndsAt
+goes_on part text at byte (front, rest, text_is, at_is) is =
+    let whole : text ≡ (front ++ part) ++ rest = text_is ∙ sym (append_assoc front part rest) in
+    let place : at ≡ length (front ++ part) = grind (lengths, at_is) in
+    let (more, rest_is) = there (front ++ part) rest byte (ap (λ it. get_elem? it (length (front ++ part))) (sym whole) ∙ ap (get_elem? text) (sym place) ∙ is) in
+    (front, more, text_is ∙ ap (λ it. front ++ (part ++ it)) rest_is ∙ ap (λ it. front ++ it) (sym (append_assoc part [ byte ] more)),
+      grind (lengths, at_is))
+
+-- So the text has it there.
+pub is_part : (part text : Bytes) (at : ℕ) → EndsAt part text at → first (length part) (drop (at - length part) text) ≡ part
+unfolding EndsAt
+is_part part text at (front, rest, text_is, at_is) =
+    let from : at - length part ≡ length front = omega in
+    ap (λ it. first (length part) (drop it text)) from ∙ ap (λ it. first (length part) (drop (length front) it)) text_is
+      ∙ ap (first (length part)) (drop_front front (part ++ rest)) ∙ take_front part rest
+
+pub not_long : (part text : Bytes) (at : ℕ) → EndsAt part text at → (length part ≤ at) × (at ≤ length text)
+unfolding EndsAt
+not_long part text at (front, rest, text_is, at_is) = (omega, grind (lengths, text_is, at_is))
+
+pub nothing_yet : (text : Bytes) (at : ℕ) → at ≤ length text → EndsAt [] text at
+unfolding EndsAt
+nothing_yet text at less =
+    (first at text, drop at text, sym (take-append-drop at text), grind (lengths, less))
+
+-- What is taken there with the byte.
+pub longer_is : (part text : Bytes) (at byte : ℕ) → EndsAt part text at → IsThere text at byte
+    → drop (at - length part) (first (at + 1) text) ≡ part ++ [ byte ]
+longer_is part text at byte so_far is =
+    let next = goes_on part text at byte so_far is in
+    let start : (at + 1) - (at - length part) ≡ length (part ++ [ byte ]) = let less = not_long part text at so_far in grind (lengths, less) in
+    let same : (at + 1) - length (part ++ [ byte ]) ≡ at - length part = grind lengths in
+    drop-take (at - length part) (at + 1) text ∙ ap (λ it. first it (drop (at - length part) text)) start
+      ∙ ap (λ it. first (length (part ++ [ byte ])) (drop it text)) (sym same) ∙ is_part (part ++ [ byte ]) text (at + 1) next
+
+-- ---- Through the text
+
+abbrev Fine : Bytes → ℕ → Scan → Type 0
+Fine _ _ (Err _) = ⊤
+Fine text at (Ok (_, mode)) = SoFar mode text at
+
+either_way : (P : Scan → Type 0) (which : Bool) (one other : Scan) → P one → P other → P (cond which one other)
+either_way P true _ _ one _ = one
+either_way P false _ _ _ other = other
+
+still_there : (last : Last) (text : Bytes) (at byte : ℕ) → IsThere text at byte → Fine text (at + 1) (between last byte)
+unfolding between
+still_there last text at byte there =
+    let less : suc at ≤ length text = grind (elements, there) in
+    let nothing : Fine text (at + 1) (goes_on_with (InText (ref []))) = nothing_yet text (at + 1) (omega less) in
+    let word : Fine text (at + 1) (goes_on_with (InWord (ref [ byte ]))) = goes_on [] text at byte (nothing_yet text at (omega less)) there in
+    let P = Fine text (at + 1) in
+    let odd = either_way P (is_word byte) (goes_on_with (InWord (ref [ byte ]))) (cond (is_control byte) (Err Control) (Err (Stray byte))) word
+      (either_way P (is_control byte) (Err Control) (Err (Stray byte)) _ _) in
+    let inline = either_way P (eqb byte 123 || eqb byte 125) (Err Inline) _ _ (either_way P (eqb byte 43 || eqb byte 58) (Err NoValue) (other_byte byte) _ odd) in
+    let literal = either_way P (eqb byte 39) (Err Literal) _ _ inline in
+    let quote = either_way P (eqb byte 34) _ _ (either_way P (is_empty last) (Err Multiline) (goes_on_with (InText (ref []))) _ nothing) literal in
+    let close = either_way P (eqb byte 93) (is (Close (is_close last)) AfterClose) (more_marks last byte) _ quote in
+    let open_ = either_way P (eqb byte 91) (is (Open (is_open last)) AfterOpen) _ _ close in
+    let dot = either_way P (eqb byte 46) (is Dot Other) _ _ open_ in
+    let comma = either_way P (eqb byte 44) (is Comma Other) _ _ dot in
+    let equals = either_way P (eqb byte 61) (is Equals Other) _ _ comma in
+    let note = either_way P (eqb byte 35) (goes_on_with Comment) _ _ equals in
+    let end = either_way P (eqb byte 10) (is End Other) _ _ note in
+    either_way P (eqb byte 32 || eqb byte 9) (goes_on_with (Between Other)) _ _ end
+
+pub stays : (mode : Mode) (text : Bytes) (at byte : ℕ) → SoFar mode text at → IsThere text at byte → Fine text (at + 1) (scan mode byte)
+unfolding scan
+stays (Between last) text at byte _ there = still_there last text at byte there
+stays Comment text at byte _ _ =
+    let P = Fine text (at + 1) in
+    either_way P (eqb byte 10) (is End Other) _ _ (either_way P (is_control byte) (Err Control) (goes_on_with Comment) _ _)
+stays (InWord word) text at byte so_far there = goes_on word.now text at byte so_far there
+stays (InText part) text at byte so_far there =
+    let P = Fine text (at + 1) in
+    let more = goes_on part.now text at byte so_far there in
+    let control = either_way P (is_control byte) (Err Control) (goes_on_with (InText (ref (part.now ++ [ byte ])))) _ more in
+    let end = either_way P (eqb byte 10) (Err Unclosed) _ _ control in
+    let escape = either_way P (eqb byte 92) (Err Escape) _ _ end in
+    either_way P (eqb byte 34) (is (Quoted part) (after_text part.now)) _ (ended_text part.now) escape
+  where
+    ended_text : (part : Bytes) → SoFar (Between (after_text part)) text (at + 1)
+    ended_text _ = _
+
+pub stays_word : (mode : Mode) (text : Bytes) (at byte : ℕ) → SoFar mode text at → SoFar (ended mode byte).1 text at
+unfolding ended
+stays_word (InWord word) text at byte so_far = go (is_word byte)
+  where
+    go : (still : Bool) → SoFar (cond {A = Option Token × Mode} still (None, InWord word) (Some (Word word), Between Other)).1 text at
+    go true = so_far
+    go false = _
+stays_word (InText _) text at byte so_far = so_far
+stays_word Comment text at byte so_far = _
+stays_word (Between _) text at byte so_far = _
+
+after_scan : (now : Parser) (scan : Scan) (text : Bytes) (at : ℕ) (next : Parser) (mode : Mode) → Fine text at scan → scanned now scan ≡ Ok (next, mode)
+    → SoFar mode text at
+after_scan now (Err _) text at next mode _ is = absurd (grind_qf only is)
+after_scan now (Ok (token, other)) text at next mode fine is = go (take now token) is
+  where
+    go : (taken : Result Parser Fault) → and_mode other taken ≡ Ok (next, mode) → SoFar mode text at
+    go (Err _) is = absurd (grind_qf only is)
+    go (Ok _) is = subst (λ mode. SoFar mode text at) (grind_qf only is) fine
+
+-- However a step goes on, it has what comes just before.
+pub after_step : (now : Parser) (mode : Mode) (text : Bytes) (at byte : ℕ) (next : Parser) (after : Mode) → SoFar mode text at → IsThere text at byte
+    → step now mode byte ≡ Ok (next, after) → SoFar after text (at + 1)
+unfolding step
+after_step now mode text at byte next after so_far there is = go (take now (ended mode byte).0) is
+  where
+    go : (taken : Result Parser Fault) → scan_after (ended mode byte).1 byte taken ≡ Ok (next, after) → SoFar after text (at + 1)
+    go (Err _) is = absurd (grind_qf only is)
+    go (Ok now) is =
+        after_scan now (scan (ended mode byte).1 byte) text (at + 1) next after
+          (stays (ended mode byte).1 text at byte (stays_word mode text at byte so_far) there) is
+
+-- ---- One step of a loop
+
+pub run_ends : (now : Parser) (mode : Mode) → run now mode [] ≡ finish now mode
+unfolding run
+run_ends _ _ = refl
+
+pub run_fails : (now : Parser) (mode : Mode) (byte : ℕ) (rest : Bytes) (why : Fault) → step now mode byte ≡ Err why → run now mode (byte ∷ rest) ≡ Err why
+unfolding run
+run_fails now mode byte rest why is = rw is refl
+
+pub run_goes_on : (now : Parser) (mode : Mode) (byte : ℕ) (rest : Bytes) (next : Parser) (after : Mode) → step now mode byte ≡ Ok (next, after)
+    → run now mode (byte ∷ rest) ≡ run next after rest
+unfolding run
+run_goes_on now mode byte rest next after is = rw is refl
+
+pub no_number : (word : Bytes) → (length word ≡ 0) ⊎ ((1 < length word) × (get_elem? word 0 ≡ Some 48)) → number word ≡ None
+unfolding number
+no_number [] _ = refl
+no_number (digit ∷ rest) (inl none) = absurd omega
+no_number (_ ∷ []) (inr (more, _)) = absurd omega
+no_number (digit ∷ _ ∷ _) (inr (_, is)) = grind_qf only is
+
+pub from_first : (word : Bytes) → 1 ≤ length word → (1 < length word → ¬ (get_elem? word 0 ≡ Some 48)) → number word ≡ number_from 0 word
+unfolding number
+from_first [] some _ = absurd omega
+from_first (digit ∷ []) _ _ = grind_qf
+from_first (digit ∷ next ∷ rest) _ isnt = let other = isnt omega in grind_qf only other

@@ -1,0 +1,51 @@
+-- The goals of `tokens.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Tokens ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+use Rattle.snek_toml.crate.needs as needs
+from Rattle.snek_toml.specs.Lemmas.Fits use longer_is, not_long, nothing_yet
+from Rattle.snek_toml.specs.Tokens use between, ended, is_control, is_word, scan
+from Prim.Native.Nat use ◌+◌, ◌-◌
+from Rattle.core.specs.Sequences.Slice use between as between_places
+from std.Path use ap, ◌∙◌
+
+pub tokens-is_word-returns {𝓁} : needs.tokens-is_word-returns-goal {𝓁}
+unfolding is_word
+tokens-is_word-returns known = grind_qf
+
+pub tokens-is_control-returns {𝓁} : needs.tokens-is_control-returns-goal {𝓁}
+unfolding is_control
+tokens-is_control-returns known = grind_qf
+
+pub tokens-ended-returns {𝓁} : needs.tokens-ended-returns-goal {𝓁}
+unfolding ended
+tokens-ended-returns known = grind_qf
+
+pub tokens-scan-returns {𝓁} : needs.tokens-scan-returns-goal {𝓁}
+unfolding scan
+tokens-scan-returns known = grind with_elements
+
+
+pub tokens-longer-overflow_sub-result {𝓁} : needs.tokens-longer-overflow_sub-result-goal {𝓁}
+tokens-longer-overflow_sub-result known = let less = not_long known.args.part.now known.args.text.now known.args.at known.requires.unnamed-1 in omega
+
+pub tokens-longer-returns {𝓁} : needs.tokens-longer-returns-goal {𝓁}
+tokens-longer-returns known =
+    known.index.ensures.value ∙ ap (λ it. between_places known.args.text.now (known.args.at - it) (known.args.at + 1)) known.len.ensures.value
+      ∙ longer_is known.args.part.now known.args.text.now known.args.at known.args.byte known.requires.unnamed-1 known.requires.is_there
+
+pub tokens-between-returns {𝓁} : needs.tokens-between-returns-goal {𝓁}
+unfolding between
+tokens-between-returns known = grind_qf
+
+pub tokens-between-longer-requires-clause-unnamed-1 {𝓁} : needs.tokens-between-longer-requires-clause-unnamed-1-goal {𝓁}
+tokens-between-longer-requires-clause-unnamed-1 known =
+    nothing_yet known.args.text.now known.args.at (omega (at_bound known.args.text.now known.args.at known.requires.is_there))
+
+pub tokens-longer-index-requires {𝓁} : needs.tokens-longer-index-requires-goal {𝓁}
+tokens-longer-index-requires known = grind (known, at_bound known.args.text.now known.args.at known.requires.is_there)
+
+pub tokens-longer-overflow_add-result {𝓁} : needs.tokens-longer-overflow_add-result-goal {𝓁}
+tokens-longer-overflow_add-result known = grind (known, at_bound known.args.text.now known.args.at known.requires.is_there)

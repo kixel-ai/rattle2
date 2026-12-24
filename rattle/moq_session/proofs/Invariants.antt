@@ -20,15 +20,15 @@ from Rattle.moq_session.crate.given use
     session-impl-Session-admit-given, session-impl-Session-close-given, session-impl-Session-conclude_one-given, session-impl-Session-held-given,
     session-impl-Session-evicted-given, session-impl-Session-has_turn-given, session-impl-Session-is_quiet-given,
     session-impl-Session-leave_turn-given, session-impl-Session-wait_turn-given, session-impl-Session-offer-given, session-impl-Session-unpublish-given,
-    track_parts-table-Table-is_parametric-goal
+    track_ledger-table-Table-is_parametric-goal
 from Rattle.moq_session.specs use Keeps, Whole
 from Rattle.session_parts.types use inbox-IN_MAX, pipe-OUT_MAX
 from native.List use length-map
 from RattleGenerated.Prelude use length, ◌*◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
 
 -- A bound on how many there are says nothing of what they are.
-pub track_parts-table-Table-is_parametric {𝓁} : track_parts-table-Table-is_parametric-goal {𝓁}
-track_parts-table-Table-is_parametric = grind length-map
+pub track_ledger-table-Table-is_parametric {𝓁} : track_ledger-table-Table-is_parametric-goal {𝓁}
+track_ledger-table-Table-is_parametric = grind length-map
 
 abbrev pub hear-impl-Session-release {𝓁} : hear-impl-Session-release-given {𝓁, _}
 hear-impl-Session-release = record { streams = λ now. Whole now.self.old; }

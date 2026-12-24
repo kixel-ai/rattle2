@@ -1,0 +1,319 @@
+//! What a session's tracks share, and what a consumer keeps: budgets for live edges, floors and pins.
+
+use crate::engine::Engine;
+use crate::parts::{Pinned, turn};
+use rangemap::one_sided::at_or_after;
+use std::collections::VecDeque;
+use track_parts::group::Shed;
+use track_ledger::ledger::PINS;
+use track_ledger::table::Id;
+
+/// All of a turn's low half.
+const LAST_SEQ: u128 = (1 << 64) - 1;
+
+impl Engine {
+    /// The track's live edge is another group, so it pays after all others of its rank.
+    #[total]
+    pub(crate) fn moved(&mut self, track: Id) {
+        self.leave_order(track);
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        let Some(id) = it.session else { return };
+        let Some(session) = self.sessions.get_mut(id) else { return };
+        it.seq = session.seq;
+        session.seq = session.seq.saturating_add(1);
+        self.queue(track);
+    }
+
+    /// A session's track may lose its live edge from now on.
+    #[total]
+    pub(crate) fn queue(&mut self, track: Id) {
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        if it.limit == u64::MAX || it.queued {
+            return;
+        }
+        let Some(id) = it.session else { return };
+        let Some(session) = self.sessions.get_mut(id) else { return };
+        session.order.insert(turn(it.rank, it.seq), track);
+        it.queued = true;
+    }
+
+    /// A reader took something of a session's live edge, which is what goes first.
+    #[total]
+    pub(crate) fn list(&mut self, track: Id) {
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        if it.limit == u64::MAX || it.listed {
+            return;
+        }
+        let Some(id) = it.session else { return };
+        let Some(session) = self.sessions.get_mut(id) else { return };
+        session.listed.insert(turn(it.rank, it.seq), track);
+        it.listed = true;
+    }
+
+    #[total]
+    pub(crate) fn leave_order(&mut self, track: Id) {
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        let Some(id) = it.session else { return };
+        let Some(session) = self.sessions.get_mut(id) else { return };
+        let turn = turn(it.rank, it.seq);
+        if it.queued {
+            session.order.remove(&turn);
+            it.queued = false;
+        }
+        if it.listed {
+            session.listed.remove(&turn);
+            it.listed = false;
+        }
+    }
+
+    /// How much too much a session's live edges and floors hold.
+    #[total]
+    fn over(&self, session: Id) -> u64 {
+        match self.sessions.get(session) {
+            Some(it) => self.ledger.sum(it.tab).saturating_sub(it.limit),
+            None => 0,
+        }
+    }
+
+    /// Brings a session back within its budget. Floors go first, which costs no reader anything now, then what readers
+    /// took, and then whole live edges. The track that wrote keeps its newest frame.
+    #[total]
+    pub(crate) fn reclaim(&mut self, writer: Id) {
+        let Some(it) = self.tracks.get(writer) else { return };
+        let Some(session) = it.session else { return };
+        self.release_floors(session);
+        self.shed_taken(session);
+        let mut has_paid = false;
+        let mut left = match self.sessions.get(session) {
+            Some(it) => it.order.len(),
+            None => 0,
+        };
+        let mut before: Option<u128> = None;
+        'edges: while left > 0 && self.over(session) > 0 {
+            left -= 1;
+            let Some(it) = self.sessions.get_mut(session) else { break };
+            let next = match &before {
+                None => it.order.first_key_value(),
+                Some(before) => at_or_after(&it.order, &before.saturating_add(1)),
+            };
+            let Some((key, track)) = next else { break };
+            let (key, track) = (*key, *track);
+            before = Some(key);
+            if track == writer {
+                has_paid = true;
+                self.shed_own(writer, session);
+                continue;
+            }
+            it.order.remove(&key);
+            if let Some(it) = self.tracks.get_mut(track) {
+                it.queued = false;
+                if let Some(latest) = it.latest {
+                    self.shed_whole(latest);
+                }
+            }
+        }
+        if !has_paid {
+            self.shed_own(writer, session);
+        }
+    }
+
+    #[total]
+    fn release_floors(&mut self, session: Id) {
+        let mut left = match self.sessions.get(session) {
+            Some(it) => it.floored.len(),
+            None => 0,
+        };
+        'floors: while left > 0 && self.over(session) > 0 {
+            left -= 1;
+            let Some(it) = self.sessions.get_mut(session) else { break };
+            let Some((_, track)) = it.floored.pop_first() else { break };
+            self.release_floor(track);
+        }
+    }
+
+    /// Drops what the fastest reader of each live edge took.
+    #[total]
+    fn shed_taken(&mut self, session: Id) {
+        let mut left = match self.sessions.get(session) {
+            Some(it) => it.listed.len(),
+            None => 0,
+        };
+        'listed: while left > 0 && self.over(session) > 0 {
+            left -= 1;
+            let Some(it) = self.sessions.get_mut(session) else { break };
+            let Some((_, track)) = it.listed.pop_first() else { break };
+            let Some(it) = self.tracks.get_mut(track) else { continue };
+            it.listed = false;
+            let Some(latest) = it.latest else { continue };
+            let Some(cached) = self.groups.get_mut(latest) else { continue };
+            // The session pays for the head too, so that goes once a reader took it, and no new one is kept.
+            let is_past_head = cached.group.is_past_head();
+            let end = cached.group.taken();
+            let shed = cached.group.shed(&mut self.store, Shed { end, debt: u64::MAX, cap: u64::MAX }, 0, &mut self.woken);
+            let unbilled = if is_past_head { shed.then(cached.group.cool(&mut self.store)) } else { shed };
+            unbilled.bill(&mut self.ledger, &cached.content, cached.content_entry());
+        }
+    }
+
+    /// Drops a live edge's frames, and the group too if one is only half there.
+    #[total]
+    fn shed_whole(&mut self, id: Id) {
+        let Some(cached) = self.groups.get_mut(id) else { return };
+        if cached.group.is_partial() {
+            self.abort(id);
+            return;
+        }
+        let shed = cached.group.shed(&mut self.store, Shed { end: u64::MAX, debt: u64::MAX, cap: u64::MAX }, 0, &mut self.woken);
+        let unbilled = shed.then(cached.group.cool(&mut self.store));
+        unbilled.bill(&mut self.ledger, &cached.content, cached.content_entry());
+    }
+
+    #[total]
+    fn shed_own(&mut self, track: Id, session: Id) {
+        let cap = self.over(session);
+        if cap == 0 {
+            return;
+        }
+        let Some(it) = self.tracks.get(track) else { return };
+        let Some(latest) = it.latest else { return };
+        let Some(cached) = self.groups.get(latest) else { return };
+        self.shed(latest, Shed { end: cached.group.spare(), debt: u64::MAX, cap });
+    }
+
+    /// The live edge moved from `demoted` to `latest`. The floor keeps the groups behind it that reach back far enough,
+    /// as long as the session has room.
+    #[total]
+    pub(crate) fn floor_moved(&mut self, track: Id, demoted: Id, latest: Id) {
+        let Some(it) = self.tracks.get(track) else { return };
+        let Some(id) = it.session else { return };
+        let is_listed = !it.floor.is_empty();
+        let Some(session) = self.sessions.get(id) else { return };
+        let floor = self.config.floor.min(self.config.expiry);
+        if !session.floors || floor == 0 {
+            return;
+        }
+        let Some(newest) = self.groups.get(latest) else { return };
+        let arrived = newest.arrived;
+        let room = session.limit.saturating_sub(self.ledger.sum(session.tab));
+        let is_answer = match self.groups.get(demoted) {
+            Some(it) => it.asked,
+            None => false,
+        };
+        // An answer can be asked for once more.
+        if !is_answer && self.size(demoted) <= room {
+            if let Some(cached) = self.groups.get_mut(demoted) {
+                cached.floor = true;
+                if let Some(it) = self.tracks.get_mut(track) {
+                    it.floor.push_back(demoted);
+                }
+                if !is_listed {
+                    if let Some(session) = self.sessions.get_mut(id) {
+                        session.floored.insert(track.serial(), track);
+                    }
+                }
+            }
+            self.refresh(demoted);
+        }
+        let mut left = match self.tracks.get(track) {
+            Some(it) => it.floor.len(),
+            None => 0,
+        };
+        'floor: while left > 0 {
+            left -= 1;
+            let Some(it) = self.tracks.get_mut(track) else { break };
+            let Some(oldest) = it.floor.front() else { break };
+            let oldest = *oldest;
+            // The next one that is kept starts where this one ends.
+            let after = match it.floor.get(1) {
+                Some(next) => match self.groups.get(*next) {
+                    Some(next) => next.arrived,
+                    None => arrived,
+                },
+                None => arrived,
+            };
+            if self.groups.get(oldest).is_some() && arrived.saturating_sub(after) < floor {
+                break;
+            }
+            it.floor.pop_front();
+            self.unfloor(oldest);
+        }
+    }
+
+    #[total]
+    fn unfloor(&mut self, id: Id) {
+        if let Some(cached) = self.groups.get_mut(id) {
+            cached.floor = false;
+        }
+        self.refresh(id);
+    }
+
+    #[total]
+    pub(crate) fn release_floor(&mut self, track: Id) {
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        let mut floor = std::mem::replace(&mut it.floor, VecDeque::new());
+        if let Some(id) = it.session {
+            if let Some(session) = self.sessions.get_mut(id) {
+                session.floored.remove(&track.serial());
+            }
+        }
+        'floor: while let Some(id) = floor.pop_front() {
+            self.unfloor(id);
+        }
+    }
+
+    /// Keeps a track's groups between two keys, both included, when there is too much. An unused one still expires,
+    /// and a live edge still loses frames to its session's own limit, as in moq-net. `None` if pins would hold more than
+    /// they may, or if the track ended, since nothing would let them go. It keeps those that are there now, and no later ones.
+    #[total]
+    pub fn pin(&mut self, track: Id, first: u64, last: u64) -> Option<Id> {
+        let it = self.tracks.get(track)?;
+        if !it.line.is_open() {
+            return None;
+        }
+        let mut groups = Vec::new();
+        let mut more: u64 = 0;
+        if first <= last {
+            'groups: for (_, id) in it.line.groups().range(first..=last) {
+                groups.push(*id);
+                if let Some(cached) = self.groups.get(*id) {
+                    if cached.pins == 0 {
+                        more = more.saturating_add(self.size(*id));
+                    }
+                }
+            }
+        }
+        if self.ledger.sum(PINS).saturating_add(more) > self.config.pins {
+            return None;
+        }
+        'pins: for id in groups.iter() {
+            if let Some(cached) = self.groups.get_mut(*id) {
+                cached.pins = cached.pins.saturating_add(1);
+            }
+            self.refresh(*id);
+        }
+        self.pins.insert(Pinned { track, groups }).ok()
+    }
+
+    #[total]
+    pub fn unpin(&mut self, pin: Id) {
+        let Some(it) = self.pins.take(pin) else { return };
+        'pins: for id in it.groups.iter() {
+            if let Some(cached) = self.groups.get_mut(*id) {
+                cached.pins = cached.pins.saturating_sub(1);
+            }
+            self.refresh(*id);
+        }
+    }
+
+    /// A track ended, so nothing would let its pins go.
+    #[total]
+    pub(crate) fn unpin_all(&mut self, track: Id) {
+        'pins: for slot in 0..self.pins.slots() {
+            let Some(id) = self.pins.at(slot) else { continue };
+            let Some(it) = self.pins.get(id) else { continue };
+            if it.track == track {
+                self.unpin(id);
+            }
+        }
+    }
+}

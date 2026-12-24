@@ -1,17 +1,26 @@
 //! The calls in `mir/calls.txt`. The tests in `generated/moq_track` compile this same file as Rust.
 
 use crate::config::Config;
-use crate::edge::{Engine, Event, Group, Pin, Reader, Session, Step, Track};
-use crate::engine::Taken;
+use crate::ahead::ahead_trace;
+use crate::below::{asked_trace, datagram_trace};
+use crate::drift::late_trace;
+use crate::edge::{Came, Engine, Event, Group, Moment, Order, Pin, Range, Reader, Session, Start, Step, Taken, Track};
+use crate::heads::heads_trace;
+use crate::moves::moves_trace;
 use crate::script::cache_trace;
 use record::{Log, Show, call, shown};
 
 struct Here;
 
 shown! { hidden Config, Engine, Group, Pin, Reader, Session, Track }
-shown! { enum Event { Fetch { track, key }, Evicted { track, key }, Fold { track, bytes } } }
+shown! { enum Event { Fetch { track, key }, Evicted { track, key }, Fold { track, bytes }, Asked { track } } }
 shown! { enum Step { Wait, Chunk { len, last }, Group(key), Finished(key), Cut(key), Shed(count), Dropped(key), Skipped(key), End } }
 shown! { enum Taken { All, Part(count) } }
+shown! { struct Moment { wall, media } }
+shown! { struct Came { frames, bytes } }
+shown! { enum Order { Ascending, Descending } }
+shown! { enum Start { Oldest, Time(time), Live { min, max } } }
+shown! { struct Range { start, end, priority, order } }
 
 pub fn script() -> String {
     let mut log: Log<Here> = Log::empty();
@@ -19,7 +28,13 @@ pub fn script() -> String {
     log.gives("engine");
     let mut engine = call!(log, Engine::new(log.object("config", config)));
     commands(&mut log, &mut engine);
+    call!(log, ahead_trace(&[]));
+    call!(log, asked_trace(&[]));
     call!(log, cache_trace(&[]));
+    call!(log, datagram_trace(&[]));
+    call!(log, heads_trace(&[]));
+    call!(log, late_trace(&[]));
+    call!(log, moves_trace(&[]));
     log.into_text()
 }
 
@@ -134,6 +149,7 @@ fn commands(log: &mut Log<Here>, engine: &mut Engine) {
     }
     let to = log.object("engine", &mut *engine);
     call!(log, Engine::close_reader(to, log.object("reader", reader)));
+    timed(log, engine);
 
     call!(log, Engine::used(log.object("engine", &*engine)));
     call!(log, Engine::allocated(log.object("engine", &*engine)));
@@ -148,4 +164,70 @@ fn commands(log: &mut Log<Here>, engine: &mut Engine) {
     call!(log, Engine::used(log.object("engine", &*engine)));
     call!(log, Engine::end(log.object("engine", &mut *engine)));
     call!(log, Engine::open_session(log.object("engine", &mut *engine), None, false));
+}
+
+/// A track whose frames have times, with a reader that changes what it wants, and a source that another one replaces.
+fn timed(log: &mut Log<Here>, engine: &mut Engine) {
+    let to = log.object("engine", &mut *engine);
+    log.gives("timed track");
+    let Some(track) = call!(log, Engine::open_track(to, None, 1, true)) else { return };
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::expect(to, log.object("timed track", track), 100));
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::set_age(to, log.object("timed track", track), Moment { wall: 50, media: 500 }));
+    let to = log.object("engine", &mut *engine);
+    log.gives("timed reader");
+    let Some(reader) = call!(log, Engine::open_reader(to, log.object("timed track", track), Some(100), 1000, 100)) else { return };
+    let range = Range { start: Start::Live { min: Some(1), max: Some(20) }, end: Some(900), priority: 1, order: Order::Descending };
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::ask(to, log.object("timed reader", reader), Some(range)));
+    for _ in [1, 2] {
+        let to = log.object("engine", &mut *engine);
+        call!(log, Engine::demand(to, log.object("timed track", track)));
+    }
+
+    let to = log.object("engine", &mut *engine);
+    log.gives("timed group");
+    let Some(group) = call!(log, Engine::begin(to, log.object("timed track", track), 100)) else { return };
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::write_timed(to, log.object("timed group", group), 100, &[1, 2, 3], true));
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::write_timed(to, log.object("timed group", group), 99, &[4], true));
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::room(to, log.object("timed group", group), 0, 500));
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::hold(to, log.object("timed group", group), 0, 1, 9));
+    for _ in [1, 2] {
+        let to = log.object("engine", &mut *engine);
+        call!(log, Engine::poll(to, log.object("timed reader", reader), 8));
+    }
+    let to = log.object("engine", &*engine);
+    call!(log, Engine::time(to, log.object("timed reader", reader)));
+    call!(log, Engine::pop_woken(log.object("engine", &mut *engine)));
+
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::retry(to, log.object("timed group", group)));
+    let to = log.object("engine", &mut *engine);
+    log.gives("timed group");
+    call!(log, Engine::begin(to, log.object("timed track", track), 100));
+    let to = log.object("engine", &*engine);
+    call!(log, Engine::came(to, log.object("timed group", group)));
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::reroute(to, log.object("timed track", track)));
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::finish_at(to, log.object("timed group", group), 120));
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::skip(to, log.object("timed track", track), 120, 130));
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::set_budget(to, log.object("timed reader", reader), Moment { wall: 5, media: 10 }));
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::set_end(to, log.object("timed reader", reader), 130));
+    for _ in [1, 2, 3] {
+        let to = log.object("engine", &mut *engine);
+        call!(log, Engine::poll(to, log.object("timed reader", reader), 8));
+    }
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::close_reader(to, log.object("timed reader", reader)));
+    let to = log.object("engine", &mut *engine);
+    call!(log, Engine::close_track(to, log.object("timed track", track)));
 }

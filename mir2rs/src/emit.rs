@@ -18,6 +18,8 @@ use std::rc::Rc;
 /// Whether Rattle's own heap keeps a freed block of this size. It is only a hint, whose contract allows any answer, and
 /// a program with Rust's allocator has none.
 const HAS_KEPT: &str = "heap::alloc::kept::has";
+/// What a thread of Rattle's drops as it ends, such as the value of a `std::thread_local!` that has a drop.
+const DROPPED_AT_EXIT: &str = "os::thread_local::REGISTERED";
 
 /// A function with its generic arguments.
 pub type Instance = (String, Vec<Id>);
@@ -543,6 +545,10 @@ impl Emitter<'_, '_> {
     pub fn thread_local_name(&mut self, path: &str) -> Result<String> {
         if !self.types.program.thread_locals.contains_key(path) {
             return Err(format!("the thread local {path} isn't in the input"));
+        }
+        if path == DROPPED_AT_EXIT {
+            let why = "no translation for a thread local with a drop, which a thread of Rust's wouldn't run";
+            return Err(why.to_string());
         }
         let (number, is_new) = self.thread_locals.number(&path.to_string());
         if is_new {

@@ -55,6 +55,23 @@ fn constructs_without_a_rule() {
     );
 }
 
+/// Each thread of Rattle's walks this list as it ends. Rust's threads don't know of it.
+#[test]
+fn a_thread_local_that_is_dropped() {
+    let translate = |path: &str| {
+        let mir = format!(
+            "fn f(_0: non_null) -> non_null {{ _0 = thread_local_pointer {path} return _0 }}
+             thread_local {path}: usize {{ }}"
+        );
+        mir2rs::translate(&mir, &["f".to_string()])
+    };
+    if let Err(error) = translate("a::KEPT") {
+        panic!("{error}");
+    }
+    let error = translate("os::thread_local::REGISTERED").expect_err("it is never dropped");
+    assert!(error.contains("a thread local with a drop"), "{error}");
+}
+
 /// Only the arm of a `with_witness` can be one that nothing reaches.
 #[test]
 fn a_witness_of_another_trait() {

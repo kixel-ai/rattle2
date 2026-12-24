@@ -1,0 +1,192 @@
+-- What escaped text can't hold, and that it can be read back.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
+from Rattle.hls_escape.specs use
+    Adds, Each, IsPlain, barred, decimal, digit_of, digits, entity, first, hex, hex_digit, long, more_digits, percent, plain, quoted,
+    quoted_after, unpercent, unreserved, uri_line, width_of, xml
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, ltb, not, refl, true, ⊤, ◌%◌, ◌&&◌, ◌++◌, ◌||◌, ◌∷◌, ◌≡◌,
+    ◌≢◌, ◌⊎◌
+from std.List use append-nil, append_assoc
+from std.Path use ap, sym, ◌∙◌
+
+-- ---- Each
+
+pub each-append : (test : ℕ → Bool) (front back : List ℕ) → Each test front → Each test back → Each test (front ++ back)
+each-append test [] back _ more = more
+each-append test (x ∷ front) back (is, rest) more = (is, each-append test front back rest more)
+
+pub each-weaker : (test other : ℕ → Bool) → ((x : ℕ) → test x ≡ true → other x ≡ true) → (text : List ℕ) → Each test text
+    → Each other text
+each-weaker test other weaker [] _ = _
+each-weaker test other weaker (x ∷ text) (is, rest) = (weaker x is, each-weaker test other weaker text rest)
+
+pub added : {Is : List ℕ → Type 0} {before after text : List ℕ} → after ≡ before ++ text → Is text → Adds Is before after
+added {text} is fine = (text, is, fine)
+
+pub then : {test : ℕ → Bool} {one two three : List ℕ} → Adds (Each test) one two → Adds (Each test) two three
+    → Adds (Each test) one three
+then {test} {one} (front, is, fine) (back, is', fine') =
+    (front ++ back, is' ∙ ap (λ text. text ++ back) is ∙ append_assoc one front back, each-append test front back fine fine')
+
+-- ---- Numbers
+
+pub digits-plain : (width n : ℕ) → IsPlain (digits width n)
+unfolding digits
+digits-plain zero n = _
+digits-plain (suc width) n = each-append plain (digits width (n / 10)) _ (digits-plain width (n / 10)) (grind, _)
+
+pub decimal-plain : (n : ℕ) → IsPlain (decimal n)
+unfolding decimal
+decimal-plain n = digits-plain (width_of 39 n) n
+
+pub last_digit : (width n : ℕ) → (width ≢ 0) → digits width n ≡ digits (width - 1) (n / 10) ++ [ 48 + n % 10 ]
+unfolding digits
+last_digit zero n some = absurd (some refl)
+last_digit (suc width) n _ =
+    let same : width ≡ suc width - 1 = omega in ap (λ less. digits less (n / 10) ++ [ 48 + n % 10 ]) same
+
+next_digit : (most n : ℕ) → 0 < n → n < 10 ^ suc most
+    → (n / 10 < 10 ^ most) × (more_digits (suc most) n ≡ suc (more_digits most (n / 10)))
+next_digit most n some fits = (omega, grind)
+
+-- The width of a number grows by one for each digit that is left, and what is left fits.
+pub one_more : (value width rest : ℕ)
+    → (1 ≤ width) × (width ≤ 39) × (rest < 10 ^ (39 - width)) × (width_of 39 value ≡ width + more_digits (39 - width) rest)
+    → 0 < rest
+    → (1 ≤ width + 1) × (width + 1 ≤ 39) × (rest / 10 < 10 ^ (39 - (width + 1)))
+        × (width_of 39 value ≡ width + 1 + more_digits (39 - (width + 1)) (rest / 10))
+one_more value width rest (low, high, fits, is) some = go (39 - width) refl
+  where
+    go : (left : ℕ) → 39 - width ≡ left → (1 ≤ width + 1) × (width + 1 ≤ 39) × (rest / 10 < 10 ^ (39 - (width + 1)))
+        × (width_of 39 value ≡ width + 1 + more_digits (39 - (width + 1)) (rest / 10))
+    go zero none = absurd (grind (none, fits))
+    go (suc left) more =
+        let (small, next) = next_digit left rest some (rw more at fits) in
+        let less : 39 - (width + 1) ≡ left = omega more in
+        (omega, omega more, rw less small, rw less (is ∙ grind (more, next)))
+
+-- ---- URLs
+
+-- What a segment of a URL's path is written with.
+abbrev pub in_path : ℕ → Bool
+in_path x = unreserved x || eqb x 37
+
+abbrev pub IsBytes : List ℕ → Type 0
+IsBytes text = Each (λ x. ltb x 256) text
+
+hex-in_path : (half : ℕ) → half < 16 → in_path (hex_digit half) ≡ true
+hex-in_path half small = grind
+
+hex-digit_of : (half : ℕ) → half < 16 → digit_of (hex_digit half) ≡ half
+hex-digit_of half small = grind
+
+-- No slash, question mark, space or quote, and no end of a line.
+pub percent-clean : (text : List ℕ) → IsBytes text → Each in_path (percent text)
+percent-clean [] _ = _
+percent-clean (x ∷ text) (byte, rest) =
+    each-append in_path (cond (unreserved x) [ x ] (hex x)) (percent text) (go (unreserved x) refl) (percent-clean text rest)
+  where
+    go : (test : Bool) → unreserved x ≡ test → Each in_path (cond (unreserved x) [ x ] (hex x))
+    go true is = rw is (grind (is), _)
+    go false is = rw is (refl, (hex-in_path (x / 16) (grind (byte)), (hex-in_path (x % 16) omega, _)))
+
+unpercent-plain : (x : ℕ) (rest : List ℕ) → eqb x 37 ≡ false → unpercent (x ∷ rest) ≡ x ∷ unpercent rest
+unpercent-plain x [] _ = refl
+unpercent-plain x (y ∷ []) _ = refl
+unpercent-plain x (y ∷ z ∷ rest) is = rw is refl
+
+-- A server reads what was written.
+pub percent-lossless : (text : List ℕ) → IsBytes text → unpercent (percent text) ≡ text
+percent-lossless [] _ = refl
+percent-lossless (x ∷ text) (byte, rest) = go (unreserved x) refl (percent-lossless text rest)
+  where
+    go : (test : Bool) → unreserved x ≡ test → unpercent (percent text) ≡ text
+        → unpercent (cond (unreserved x) [ x ] (hex x) ++ percent text) ≡ x ∷ text
+    go true is rest = rw is (unpercent-plain x (percent text) (grind (is)) ∙ ap (λ text. x ∷ text) rest)
+    go false is rest = rw is
+        (grind (hex-digit_of (x / 16) (grind (byte)), hex-digit_of (x % 16) omega, rest))
+
+-- ---- Quoted attributes and lines
+
+-- Neither a quote nor a control character, given the byte before it.
+abbrev pub quiet : ℕ → ℕ → Bool
+quiet last x = not (eqb x 34 || (ltb x 32 || (eqb x 127 || (eqb last 194 && long x))))
+
+abbrev pub Quiet : ℕ → List ℕ → Type 0
+Quiet _ [] = ⊤
+Quiet last (x ∷ rest) = (quiet last x ≡ true) × Quiet x rest
+
+hex-quiet : (last half : ℕ) → half < 16 → quiet last (hex_digit half) ≡ true
+hex-quiet last half small = grind
+
+hex-short : (half : ℕ) → half < 16 → hex_digit half < 128
+hex-short half small = grind
+
+-- `seen` is the byte written before, and `last` the one read before.
+quoted-quiet_after : (seen last : ℕ) (text : List ℕ) → (seen ≡ last) ⊎ (seen < 128) → IsBytes text
+    → Quiet seen (quoted_after last text)
+quoted-quiet_after seen last [] _ _ = _
+quoted-quiet_after seen last (x ∷ rest) same (byte, bytes) =
+    go (barred last x (first rest)) refl (quoted-quiet_after x x rest (inl refl) bytes)
+        (quoted-quiet_after (hex_digit (x % 16)) x rest (inr (hex-short (x % 16) omega)) bytes)
+  where
+    go : (test : Bool) → barred last x (first rest) ≡ test → Quiet x (quoted_after x rest)
+        → Quiet (hex_digit (x % 16)) (quoted_after x rest)
+        → Quiet seen (cond (barred last x (first rest)) (hex x) [ x ] ++ quoted_after x rest)
+    go true is _ rest' = rw is
+        (grind, (hex-quiet 37 (x / 16) (grind (byte)), (hex-quiet (hex_digit (x / 16)) (x % 16) omega, rest')))
+    go false is rest' _ = rw is (grind (is, same), rest')
+
+-- No quote, no end of a line and no other control character.
+pub quoted-quiet : (text : List ℕ) → IsBytes text → Quiet 0 (quoted text)
+quoted-quiet text bytes = quoted-quiet_after 0 0 text (inl refl) bytes
+
+-- Text without those stays as it is.
+pub quoted-same : (last : ℕ) (text : List ℕ) → Quiet last text → quoted_after last text ≡ text
+quoted-same last [] _ = refl
+quoted-same last (x ∷ rest) (one, more) = rw (unbarred rest more) (ap (λ text. x ∷ text) (quoted-same x rest more))
+  where
+    unbarred : (rest : List ℕ) → Quiet x rest → barred last x (first rest) ≡ false
+    unbarred [] _ = grind (one)
+    unbarred (y ∷ _) (two, _) = grind (one, two)
+
+-- A line for a URL is no comment, and one line.
+pub uri_line-quiet : (uri : List ℕ) → IsBytes uri → Quiet 0 (uri_line uri) × (first (uri_line uri) ≢ 35)
+uri_line-quiet [] _ = (_, λ is. absurd (omega is))
+uri_line-quiet (x ∷ rest) (byte, bytes) = go (eqb x 35) refl
+  where
+    go : (test : Bool) → eqb x 35 ≡ test → Quiet 0 (cond test (hex 35 ++ quoted rest) (quoted (x ∷ rest)))
+        × (first (cond test (hex 35 ++ quoted rest) (quoted (x ∷ rest))) ≢ 35)
+    go true is = ((refl, (refl, (refl, quoted-quiet_after 51 0 rest (inr omega) bytes))), λ is. absurd (omega is))
+    go false is = (quoted-quiet (x ∷ rest) (byte, bytes), split (barred 0 x (first rest)))
+      where
+        split : (test : Bool) → first (cond test (hex x) [ x ] ++ quoted_after x rest) ≢ 35
+        split true same = absurd (omega same)
+        split false same = absurd (grind (is, same))
+
+-- ---- XML
+
+-- What may stand in an attribute. Each `&` starts one of five entities.
+abbrev pub in_attribute : ℕ → Bool
+in_attribute x = not (eqb x 60 || (eqb x 62 || (eqb x 34 || eqb x 39)))
+
+entity-clean : (x : ℕ) → Each in_attribute (entity x)
+entity-clean x = grind_qf
+
+pub xml-clean : (text : List ℕ) → Each in_attribute (xml text)
+xml-clean [] = _
+xml-clean (x ∷ text) = each-append in_attribute (entity x) (xml text) (entity-clean x) (xml-clean text)
+
+-- Different text is written differently, so a reader gets back what was written.
+entity-apart : (x y : ℕ) (rest more : List ℕ) → entity x ++ rest ≡ entity y ++ more → (x ≡ y) × (rest ≡ more)
+entity-apart x y rest more is = grind_qf
+
+entity-some : (x : ℕ) (rest : List ℕ) → entity x ++ rest ≢ []
+entity-some x rest is = grind_qf
+
+pub xml-apart : (one other : List ℕ) → xml one ≡ xml other → one ≡ other
+xml-apart [] [] _ = refl
+xml-apart [] (y ∷ other) is = absurd (entity-some y (xml other) (sym is))
+xml-apart (x ∷ one) [] is = absurd (entity-some x (xml one) is)
+xml-apart (x ∷ one) (y ∷ other) is =
+    let (same, rest) = entity-apart x y (xml one) (xml other) is in grind (same, xml-apart one other rest)

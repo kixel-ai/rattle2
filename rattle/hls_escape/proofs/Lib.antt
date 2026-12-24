@@ -1,4 +1,64 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+pub mod Text
+
+from Rattle.core.specs.Lemmas.Auto use auto, with_powers
+from Rattle.hls_escape.crate.needs use
+    number-decimal-returns-goal, number-decimal-width-preserved-goal, number-digits-returns-goal,
+    number-digits-returns-then-width-eq0-goal, time-date-returns-goal, time-fixed-returns-goal,
+    time-frame_rate-nonzero_rem-mantissa-goal, time-xs_duration-returns-goal
+from Rattle.hls_escape.crate.proofs.Text use added, decimal-plain, digits-plain, last_digit, one_more, then
+from Rattle.hls_escape.specs use decimal, digits
+from RattleGenerated.Prelude use [], refl, ◌++◌, ◌∷◌, ◌≡◌
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+pub number-digits-returns-then-width-eq0 {𝓁} : number-digits-returns-then-width-eq0-goal {𝓁}
+unfolding digits
+number-digits-returns-then-width-eq0 known = grind (append-nil)
+
+pub number-digits-returns {𝓁} : number-digits-returns-goal {𝓁}
+unfolding digits
+number-digits-returns known =
+    grind (last_digit known.args.width known.args.value known.if-width-eq0.is, append_assoc)
+
+pub number-decimal-width-preserved {𝓁} : number-decimal-width-preserved-goal {𝓁}
+number-decimal-width-preserved known =
+    rw (known.width-2.is, known.rest-2.is) (one_more _ _ _ known.width.invariant known.width-test.is)
+
+pub number-decimal-returns {𝓁} : number-decimal-returns-goal {𝓁}
+unfolding decimal
+number-decimal-returns known = grind
+
+pub time-frame_rate-nonzero_rem-mantissa {𝓁} : time-frame_rate-nonzero_rem-mantissa-goal {𝓁}
+time-frame_rate-nonzero_rem-mantissa known = grind (with_powers)
+
+pub time-fixed-returns {𝓁} : time-fixed-returns-goal {𝓁}
+time-fixed-returns known = then (added known.decimal.ensures.value (decimal-plain _))
+    (then (added known.push.ensures.value (refl, _)) (added known.digits.ensures.value (digits-plain 5 _)))
+
+pub time-xs_duration-returns {𝓁} : time-xs_duration-returns-goal {𝓁}
+time-xs_duration-returns known =
+    let start : known.borrow-extend_from_slice.new ≡ known.args.out.old ++ [ 80, 84 ] = grind (auto) in
+    then (added start (refl, (refl, _)))
+    (then (added known.decimal.ensures.value (decimal-plain _))
+    (then (added known.push.ensures.value (refl, _))
+    (then (added known.digits.ensures.value (digits-plain _ _)) (added known.push-2.ensures.value (refl, _)))))
+
+pub time-date-returns {𝓁} : time-date-returns-goal {𝓁}
+time-date-returns known =
+    then (added known.digits.ensures.value (digits-plain 4 _))
+    (then (added known.push.ensures.value (refl, _))
+    (then (added known.digits-2.ensures.value (digits-plain 2 _))
+    (then (added known.push-2.ensures.value (refl, _))
+    (then (added known.digits-3.ensures.value (digits-plain 2 _))
+    (then (added known.push-3.ensures.value (refl, _))
+    (then (added known.digits-4.ensures.value (digits-plain 2 _))
+    (then (added known.push-4.ensures.value (refl, _))
+    (then (added known.digits-5.ensures.value (digits-plain 2 _))
+    (then (added known.push-5.ensures.value (refl, _))
+    (then (added known.digits-6.ensures.value (digits-plain 2 _))
+    (then (added known.push-6.ensures.value (refl, _))
+    (then (added known.digits-7.ensures.value (digits-plain 3 _)) (added known.push-7.ensures.value (refl, _))))))))))))))

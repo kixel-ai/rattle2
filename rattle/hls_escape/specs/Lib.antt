@@ -1,6 +1,6 @@
 -- What escaped text is, and what each kind of it can't hold.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌
-from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, true, ⊤, ◌%◌, ◌&&◌, ◌++◌, ◌||◌, ◌∷◌, ◌≡◌, ◌⊎◌
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, true, ⊤, ◌%◌, ◌&&◌, ◌++◌, ◌-◌, ◌||◌, ◌∷◌, ◌≡◌
 pub from native.List use get_elem?, length
 
 abbrev pub between : ℕ → ℕ → ℕ → Bool
@@ -81,7 +81,7 @@ IsPlain text = Each plain text
 abbrev pub Adds : (List ℕ → Type 0) → List ℕ → List ℕ → Type 0
 Adds Is before after = (text : List ℕ) × (after ≡ before ++ text) × Is text
 
-abbrev pub digits : ℕ → ℕ → List ℕ
+unfoldable pub digits : ℕ → ℕ → List ℕ
 digits zero _ = []
 digits (suc width) n = digits width (n / 10) ++ [ 48 + n % 10 ]
 
@@ -90,5 +90,22 @@ abbrev pub width_of : ℕ → ℕ → ℕ
 width_of zero _ = 1
 width_of (suc most) n = cond (ltb n 10) 1 (suc (width_of most (n / 10)))
 
-abbrev pub decimal : ℕ → List ℕ
+-- How many digits come before those of a number, if `n` is what is left of it without them.
+abbrev pub more_digits : ℕ → ℕ → ℕ
+more_digits most n = cond (eqb n 0) 0 (width_of most n)
+
+unfoldable pub decimal : ℕ → List ℕ
 decimal n = digits (width_of 39 n) n
+
+-- ---- Reading it back
+
+abbrev pub digit_of : ℕ → ℕ
+digit_of x = cond (ltb x 65) (x - 48) (x - 55)
+
+-- A segment of a URL's path without its escapes, as a server reads it.
+abbrev pub unpercent : List ℕ → List ℕ
+unpercent [] = []
+unpercent (x ∷ []) = [ x ]
+unpercent (x ∷ y ∷ []) = [ x, y ]
+unpercent (x ∷ y ∷ z ∷ rest) =
+    cond (eqb x 37) ((digit_of y * 16 + digit_of z) ∷ unpercent rest) (x ∷ unpercent (y ∷ z ∷ rest))

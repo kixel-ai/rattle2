@@ -304,3 +304,65 @@ state it = record { pending = it.pending; newest = it.newest }
 abbrev pub Does : (old new : Grid) → List Slot → Change → Type 0
 Does old new out change =
     (new.length ≡ old.length) × (new.pending ≡ change.0.pending) × (new.newest ≡ change.0.newest) × (out ≡ change.1)
+
+-- ---- Streams
+
+-- What a grid is told.
+pub data Event : Type 0 where
+  Arrives : (is_back : Bool) → Group → Event
+  Reaches : (at : ℕ) → Event
+  Declares : (at : ℕ) → Event
+  Ends : (at : ℕ) → Event
+  Stops : (at : ℕ) → Event
+  Breaks : Event
+  Finishes : (reach end : Option ℕ) → Event
+
+abbrev pub step : (length : ℕ) → State → Event → Change
+step length it (Arrives is_back group) = arrived length it is_back group
+step length it (Reaches at) = reached length it at
+step _ it (Declares at) = still (declared it at)
+step length it (Ends at) = ended length it at
+step length it (Stops at) = stopped length it at
+step length it Breaks = severed length it.newest
+step length it (Finishes reach end) = finished length it reach end
+
+-- What it answers in all.
+abbrev pub run : (length : ℕ) → State → List Event → Change
+run _ it [] = still it
+run length it (event ∷ events) = (
+  (run length (step length it event).0 events).0,
+  (step length it event).1 ++ (run length (step length it event).0 events).1
+)
+
+-- ---- Counting
+
+-- Which segment must be next, or `None` if any may be, and how many gaps must still come before it.
+pub record Count : Type 0 where
+  pub next : Option ℕ
+  pub owed : ℕ
+
+abbrev pub anew : Count
+anew = record { next = None; owed = 0 }
+
+abbrev pub is_next : (next : Option ℕ) → (segment : ℕ) → Bool
+is_next None _ = true
+is_next (Some next) segment = eqb next segment
+
+abbrev pub is_skipped : (next : Option ℕ) → (segment : ℕ) → Bool
+is_skipped None _ = false
+is_skipped (Some next) segment = ltb next segment
+
+-- Each segment has the number after the one before it. Only a gap may skip numbers, and then 255 more must follow it, which fill
+-- a playlist. `None` if a slot breaks this.
+abbrev pub counted : Option Count → Slot → Option Count
+counted None _ = None
+counted (Some _) Reset = Some anew
+counted (Some it) (Media media) =
+    cond (is_next it.next media.segment && eqb it.owed 0) (Some (record { next = Some (media.segment + 1); owed = 0 })) None
+counted (Some it) (Gap segment _ _) =
+    cond (is_next it.next segment) (Some (record { next = Some (segment + 1); owed = it.owed - 1 }))
+        (cond (is_skipped it.next segment && eqb it.owed 0) (Some (record { next = Some (segment + 1); owed = 255 })) None)
+
+abbrev pub all_counted : Option Count → List Slot → Option Count
+all_counted it [] = it
+all_counted it (slot ∷ slots) = all_counted (counted it slot) slots

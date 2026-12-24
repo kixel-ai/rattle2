@@ -1,6 +1,4 @@
 use super::*;
-use std::fs::Permissions;
-use std::os::unix::fs::PermissionsExt;
 use tempfile::TempDir;
 
 /// GitHub's command line, with a folder for each release.
@@ -16,7 +14,6 @@ impl GitHub {
         let folder = TempDir::new().unwrap();
         let gh = folder.path().join("gh");
         fs::write(&gh, GH).unwrap();
-        fs::set_permissions(&gh, Permissions::from_mode(0o755)).unwrap();
         fs::write(folder.path().join("state"), "uploaded").unwrap();
         GitHub { folder, gh }
     }
@@ -24,7 +21,8 @@ impl GitHub {
     fn releases(&self) -> Releases<'_> {
         Releases {
             repository: "o/r",
-            gh: &self.gh,
+            // A test that runs a file that it wrote fails if another one forks in between.
+            gh: ["bash".into(), self.gh.clone().into()].into(),
         }
     }
 

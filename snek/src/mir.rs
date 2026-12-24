@@ -10,6 +10,7 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use snek::Digest;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -88,14 +89,14 @@ struct Asset {
 pub struct Releases<'a> {
     pub repository: &'a str,
     /// GitHub's command line, which has the user's login.
-    pub gh: &'a Path,
+    pub gh: Vec<OsString>,
 }
 
 impl<'a> Releases<'a> {
     pub fn of(repository: &'a str) -> Self {
         Releases {
             repository,
-            gh: Path::new("gh"),
+            gh: ["gh".into()].into(),
         }
     }
 }
@@ -162,8 +163,9 @@ fn lacking(wanted: &Named, has: impl Fn(Digest) -> bool) -> Vec<&str> {
 impl Releases<'_> {
     /// Runs GitHub's command line. An error has what it says.
     fn gh(&self, words: &[&str]) -> Result<String> {
-        let mut command = Command::new(self.gh);
-        let done = command
+        let (program, first) = self.gh.split_first().context("no command")?;
+        let done = Command::new(program)
+            .args(first)
             .args(words)
             .output()
             .context("can't start `gh`, which gets the MIR from GitHub")?;

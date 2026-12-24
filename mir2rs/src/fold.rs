@@ -97,9 +97,6 @@ struct Function {
 
 /// What every function of the second copy has, or a caller into which it is inlined.
 const AVX2: &str = "#[target_feature(enable = \"avx2,fma\")]\n";
-/// All that every x86-64 has.
-#[cfg(feature = "planted")]
-const NOTHING: &str = "#[target_feature(enable = \"sse2\")]\n";
 pub const INLINE_ALWAYS: &str = "#[inline(always)]\n";
 
 /// The build for which there are two sets, as in `simd.rs`.
@@ -343,7 +340,7 @@ impl Folded {
             let Function { text, of, docs, .. } = &self.functions[name];
             // rustc takes no `inline(always)` beside a `target_feature`. A function with it is compiled as a part of its
             // callers, which have the features. Only what the library calls is compiled by itself.
-            let features = plant!(AVX2, "set-feature" => NOTHING);
+            let features = plant!(AVX2, "set-feature" => "#[target_feature(enable = \"sse2\")]\n");
             let plain = text.strip_prefix(INLINE_ALWAYS);
             let (attributes, text) = match plain {
                 Some(it) if entries.contains(name) => (features, it),

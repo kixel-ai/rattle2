@@ -60,13 +60,22 @@ fn operators() -> Vec<Case> {
     let mut all = Vec::new();
     for ty in INTEGERS {
         let is_signed = ty.starts_with('i');
-        for (op, checked) in [("add", "checked_add"), ("sub", "checked_sub"), ("mul", "checked_mul")] {
+        for (op, checked) in [
+            ("add", "checked_add"),
+            ("sub", "checked_sub"),
+            ("mul", "checked_mul"),
+        ] {
             for mode in ["strict", "wrapping", "saturating"] {
                 let requires = match mode {
                     "strict" => format!("a.{checked}(b).is_some()"),
                     _ => String::new(),
                 };
-                all.push(Case::new(&[ty, ty], ty, format!("{op}.{mode} {ty} _0, _1"), &requires));
+                all.push(Case::new(
+                    &[ty, ty],
+                    ty,
+                    format!("{op}.{mode} {ty} _0, _1"),
+                    &requires,
+                ));
             }
         }
         for op in ["div", "rem"] {
@@ -76,29 +85,56 @@ fn operators() -> Vec<Case> {
                     (_, "strict") => "a.checked_div(b).is_some()",
                     _ => "b != 0",
                 };
-                all.push(Case::new(&[ty, ty], ty, format!("{op}.{mode} {ty} _0, _1"), requires));
+                all.push(Case::new(
+                    &[ty, ty],
+                    ty,
+                    format!("{op}.{mode} {ty} _0, _1"),
+                    requires,
+                ));
             }
         }
         for op in ["bit_and", "bit_or", "bit_xor", "bit_nand"] {
             all.push(Case::new(&[ty, ty], ty, format!("{op} {ty} _0, _1"), ""));
         }
         for op in ["eq", "ne", "lt", "le", "gt", "ge"] {
-            all.push(Case::new(&[ty, ty], "bool", format!("{op} {ty} _0, _1"), ""));
+            all.push(Case::new(
+                &[ty, ty],
+                "bool",
+                format!("{op} {ty} _0, _1"),
+                "",
+            ));
         }
-        all.push(Case::new(&[ty, ty], "i8", format!("three_way {ty} _0, _1"), ""));
+        all.push(Case::new(
+            &[ty, ty],
+            "i8",
+            format!("three_way {ty} _0, _1"),
+            "",
+        ));
         for op in ["shl", "shr"] {
             for mode in ["strict", "wrapping"] {
                 let requires = match mode {
                     "strict" => format!("b < {ty}::BITS"),
                     _ => String::new(),
                 };
-                all.push(Case::new(&[ty, "u32"], ty, format!("{op}.{mode} {ty} _0, _1"), &requires));
+                all.push(Case::new(
+                    &[ty, "u32"],
+                    ty,
+                    format!("{op}.{mode} {ty} _0, _1"),
+                    &requires,
+                ));
             }
         }
         for op in ["rotate_left", "rotate_right"] {
             all.push(Case::new(&[ty, "u32"], ty, format!("{op} {ty} _0, _1"), ""));
         }
-        for op in ["not", "leading_zeros", "trailing_zeros", "count_ones", "swap_bytes", "reverse_bits"] {
+        for op in [
+            "not",
+            "leading_zeros",
+            "trailing_zeros",
+            "count_ones",
+            "swap_bytes",
+            "reverse_bits",
+        ] {
             all.push(Case::new(&[ty], ty, format!("{op} {ty} _0"), ""));
         }
         if is_signed {
@@ -113,24 +149,55 @@ fn operators() -> Vec<Case> {
         }
         for to in INTEGERS {
             let fits = format!("{to}::try_from(a).is_ok()");
-            for (kind, requires) in [("cast", &*fits), ("truncating_cast", ""), ("saturating_cast", "")] {
+            for (kind, requires) in [
+                ("cast", &*fits),
+                ("truncating_cast", ""),
+                ("saturating_cast", ""),
+            ] {
                 if ty != to {
-                    all.push(Case::new(&[ty], to, format!("{kind} {ty} -> {to} _0"), requires));
+                    all.push(Case::new(
+                        &[ty],
+                        to,
+                        format!("{kind} {ty} -> {to} _0"),
+                        requires,
+                    ));
                 }
             }
         }
         for to in FLOATS {
-            all.push(Case::new(&[ty], to, format!("rounding_cast.strict {ty} -> maybe_nan_{to} _0"), ""));
-            all.push(Case::new(&[to], ty, format!("saturating_cast maybe_nan_{to} -> {ty} _0"), ""));
+            all.push(Case::new(
+                &[ty],
+                to,
+                format!("rounding_cast.strict {ty} -> maybe_nan_{to} _0"),
+                "",
+            ));
+            all.push(Case::new(
+                &[to],
+                ty,
+                format!("saturating_cast maybe_nan_{to} -> {ty} _0"),
+                "",
+            ));
         }
     }
     for ty in FLOATS {
         let own = format!("maybe_nan_{ty}");
-        for op in ["add", "sub", "mul", "div", "rem", "min", "max", "minimum", "maximum"] {
-            all.push(Case::new(&[ty, ty], ty, format!("{op}.any_nan {own} _0, _1"), ""));
+        for op in [
+            "add", "sub", "mul", "div", "rem", "min", "max", "minimum", "maximum",
+        ] {
+            all.push(Case::new(
+                &[ty, ty],
+                ty,
+                format!("{op}.any_nan {own} _0, _1"),
+                "",
+            ));
         }
         for op in ["eq", "ne", "lt", "le", "gt", "ge"] {
-            all.push(Case::new(&[ty, ty], "bool", format!("{op} {own} _0, _1"), ""));
+            all.push(Case::new(
+                &[ty, ty],
+                "bool",
+                format!("{op} {own} _0, _1"),
+                "",
+            ));
         }
         for op in [
             "neg",
@@ -146,7 +213,12 @@ fn operators() -> Vec<Case> {
             all.push(Case::new(&[ty], ty, format!("{op} {own} _0"), ""));
         }
         all.push(Case::new(&[ty], "bool", format!("is_nan {own} _0"), ""));
-        all.push(Case::new(&[ty, ty, ty], ty, format!("mul_add.any_nan {own} _0, _1, _2"), ""));
+        all.push(Case::new(
+            &[ty, ty, ty],
+            ty,
+            format!("mul_add.any_nan {own} _0, _1, _2"),
+            "",
+        ));
     }
     all
 }
@@ -160,7 +232,11 @@ fn caller(cases: &[Case]) -> String {
         for (name, ty) in names.iter().zip(&it.parameters) {
             let _ = write!(lets, "let {name}: {ty} = random.give(); ");
         }
-        let requires = if it.requires.is_empty() { "true" } else { &it.requires };
+        let requires = if it.requires.is_empty() {
+            "true"
+        } else {
+            &it.requires
+        };
         let shown: Vec<String> = names.iter().map(|it| format!("{it}.shown()")).collect();
         let _ = writeln!(
             calls,
@@ -269,17 +345,28 @@ fn compare(mir: &str, entries: &[&str], main: &str) {
     let program = folder.join("main");
     let compiler = ["--edition", "2024", "-Copt-level=0", "-Awarnings", "-o"];
     let source = folder.join("main.rs");
-    run::succeeds(Command::new("rustc").args(compiler).arg(&program).arg(source));
+    run::succeeds(
+        Command::new("rustc")
+            .args(compiler)
+            .arg(&program)
+            .arg(source),
+    );
     let answers = folder.join("answers.txt");
     std::fs::write(&answers, run::succeeds(&mut Command::new(program))).expect("a file");
 
     for is_debug in [false, true] {
         let module = folder.join(is_debug.to_string());
-        run::write(&module, &mir2js::translate(mir, entries, is_debug).expect("TypeScript"));
+        run::write(
+            &module,
+            &mir2js::translate(mir, entries, is_debug).expect("TypeScript"),
+        );
         run::check_types(&module);
         for engine in run::ENGINES {
             let printed = run::script(engine, "compare.mjs", &[&module, &answers]);
-            assert!(printed.trim().parse::<usize>().is_ok_and(|it| it > 0), "{printed}");
+            assert!(
+                printed.trim().parse::<usize>().is_ok_and(|it| it > 0),
+                "{printed}"
+            );
         }
     }
 }
@@ -336,7 +423,9 @@ fn results_of_two_parts() {
         for (part, result) in [(0, low), (1, high)] {
             let has_carry = count == 3 && intrinsic.starts_with("overflowing");
             let types = |at: usize| if at == 2 && has_carry { "bool" } else { ty };
-            let parameters: Vec<String> = (0..count).map(|it| format!("_{it}: {}", types(it))).collect();
+            let parameters: Vec<String> = (0..count)
+                .map(|it| format!("_{it}: {}", types(it)))
+                .collect();
             let _ = writeln!(
                 mir,
                 "fn {name}_{ty}_{part}({}) -> {result} {{
@@ -347,7 +436,9 @@ fn results_of_two_parts() {
                 count + 1,
                 locals.join(", "),
             );
-            let lets: String = (0..count).map(|it| format!("let _{it}: {} = random.give();", types(it))).collect();
+            let lets: String = (0..count)
+                .map(|it| format!("let _{it}: {} = random.give();", types(it)))
+                .collect();
             let shown: Vec<String> = locals.iter().map(|it| format!("{it}.shown()")).collect();
             let _ = writeln!(
                 main,
@@ -428,7 +519,11 @@ fn memory_and_control() {
             let got = mir::swept(a, to, from, count);
             println!("swept {} {} {} {} {}", a.shown(), to.shown(), from.shown(), count.shown(), got.shown());
         }"#;
-    compare(include_str!("run/memory.mir"), &["moved", "copied", "swept", "chosen", "left"], main);
+    compare(
+        include_str!("run/memory.mir"),
+        &["moved", "copied", "swept", "chosen", "left"],
+        main,
+    );
 }
 
 /// The runtime's own arithmetic, on every pair of its edges.
@@ -438,10 +533,16 @@ fn wide_integers_at_their_edges() {
     let mir = "fn f(_0: u64) -> u64 { return _0 }";
     for is_debug in [false, true] {
         let module = folder.path().join(is_debug.to_string());
-        run::write(&module, &mir2js::translate(mir, &["f"], is_debug).expect("TypeScript"));
+        run::write(
+            &module,
+            &mir2js::translate(mir, &["f"], is_debug).expect("TypeScript"),
+        );
         for engine in run::ENGINES {
             let printed = run::script(engine, "wide.mjs", &[&module]);
-            assert!(printed.trim().parse::<usize>().is_ok_and(|it| it > 100_000), "{printed}");
+            assert!(
+                printed.trim().parse::<usize>().is_ok_and(|it| it > 100_000),
+                "{printed}"
+            );
         }
     }
 }

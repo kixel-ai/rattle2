@@ -1,0 +1,174 @@
+//! Writes the frames of all streams into a packet.
+
+use crate::state::{StreamsState, index};
+use kuic_base::varint::VarInt;
+use kuic_fields::{Dir, StreamId};
+use kuic_frame::kind::{self, put};
+use kuic_frame::{ResetStream, StopSending, StreamMeta};
+use kuic_resend::{Retransmits, Streams, ThinRetransmits};
+
+/// The most bytes of each frame.
+const RESET_SIZE: usize = 33;
+const STOP_SIZE: usize = 17;
+const LIMIT_SIZE: usize = 9;
+const STREAM_LIMIT_SIZE: usize = 17;
+
+/// A number for a frame. None is higher than fits.
+fn clip(value: u64) -> VarInt {
+    VarInt::from_u64(value).unwrap_or(VarInt::MAX)
+}
+
+fn stream(id: u64) -> StreamId {
+    StreamId(clip(id))
+}
+
+/// Whether a packet of `len` bytes has room for a frame of up to `size`.
+fn fits(len: usize, size: usize, end: usize) -> bool
+    ensures { result ≡ true → len < end }
+{
+    len.saturating_add(size) < end
+}
+
+impl StreamsState {
+    /// Whether there is any frame to write but STREAM and DATAGRAM.
+    fn has_control(&self, pending: &Retransmits) -> bool {
+        !pending.reset_stream.is_empty()
+            || !pending.stop_sending.is_empty()
+            || pending.max_data
+            || !pending.max_stream_data.is_empty()
+            || pending.max_stream_id[0]
+            || pending.max_stream_id[1]
+            || pending.streams_blocked[0]
+            || pending.streams_blocked[1]
+            || self.owes_streams_blocked()
+            || pending.data_blocked
+            || !pending.stream_data_blocked.is_empty()
+    }
+
+    /// Whether a STREAMS_BLOCKED is due that the connection's frames to send don't have yet.
+    pub fn owes_streams_blocked(&self) -> bool {
+        self.ids.way(Dir::Bi).owes_blocked() || self.ids.way(Dir::Uni).owes_blocked()
+    }
+
+    /// Whether [`Self::write_frames`] has a frame for `space` bytes.
+    pub fn can_send_frames(&self, space: usize) -> bool {
+        self.outbound.order.can_send(space)
+    }
+
+    /// How many bytes the frame has that [`Self::write_frames`] writes first, if that is a datagram, which can't be split.
+    pub fn next_datagram(&mut self) -> Option<usize> {
+        self.outbound.order.next_datagram()
+    }
+
+    /// Fills a packet with STREAM and DATAGRAM frames. [`kuic_send::Outbound::write_frames`] says more.
+    pub fn write_frames(&mut self, out: &mut Vec<u8>, start: usize, end: usize, fair: bool, written: &mut Vec<StreamMeta>) -> u64 {
+        self.outbound.write_frames(out, start, end, fair, written, &mut self.waits)
+    }
+
+    /// Writes the other frames of streams that are due, as long as the packet stays below `end` bytes, and notes them in `sent`.
+    #[inline]
+    pub fn write_control_frames(&mut self, out: &mut Vec<u8>, pending: &mut Retransmits, sent: &mut ThinRetransmits, end: usize) {
+        // Most packets have none.
+        if self.has_control(pending) {
+            self.write_some_control(out, pending, sent, end);
+        }
+    }
+
+    #[inline(never)]
+    fn write_some_control(&mut self, out: &mut Vec<u8>, pending: &mut Retransmits, sent: &mut ThinRetransmits, end: usize) {
+        self.write_resets(out, pending, sent, end);
+        self.write_stops(out, pending, sent, end);
+        if pending.max_data && fits(out.len(), LIMIT_SIZE, end) {
+            pending.max_data = false;
+            sent.get_or_create().max_data = true;
+            put(out, kind::MAX_DATA, &self.inbound.flow.send_max());
+        }
+        self.write_stream_limits(out, pending, sent, end);
+        self.write_max_streams(out, pending, sent, end, Dir::Bi, kind::MAX_STREAMS_BIDI);
+        self.write_max_streams(out, pending, sent, end, Dir::Uni, kind::MAX_STREAMS_UNI);
+        self.write_streams_blocked(out, pending, sent, end, Dir::Bi, kind::STREAMS_BLOCKED_BIDI);
+        self.write_streams_blocked(out, pending, sent, end, Dir::Uni, kind::STREAMS_BLOCKED_UNI);
+        if pending.data_blocked && fits(out.len(), LIMIT_SIZE, end) {
+            pending.data_blocked = false;
+            // The peer may have raised the limit since.
+            if let Some(limit) = self.outbound.blocked_limit() {
+                sent.get_or_create().data_blocked = true;
+                put(out, kind::DATA_BLOCKED, &clip(limit));
+            }
+        }
+        self.write_stream_blocked(out, pending, sent, end);
+        if pending.is_empty(self) {
+            *pending = Retransmits::new();
+        }
+    }
+
+    fn write_resets(&mut self, out: &mut Vec<u8>, pending: &mut Retransmits, sent: &mut ThinRetransmits, end: usize) {
+        'resets: while fits(out.len(), RESET_SIZE, end) {
+            let Some((id, _)) = pending.reset_stream.pop_first() else { return };
+            let Some(slot) = self.outbound.book.get(id) else { continue };
+            let Some(reset) = slot.sending.reset() else { continue };
+            // Any peer takes a plain reset, which is one that delivers nothing.
+            let some = self.outbound.takes_reset_at() && reset.reliable > 0;
+            let frame = ResetStream {
+                id: stream(id),
+                error_code: reset.code,
+                final_offset: clip(slot.out.written()),
+                reliable_size: if some { Some(clip(reset.reliable)) } else { None },
+            };
+            sent.get_or_create().reset_stream.insert(id, reset.reliable);
+            frame.write(out);
+        }
+    }
+
+    fn write_stops(&mut self, out: &mut Vec<u8>, pending: &mut Retransmits, sent: &mut ThinRetransmits, end: usize) {
+        'stops: while fits(out.len(), STOP_SIZE, end) {
+            // The peer hears it even if we know where the stream ends, as it may still send much of it again.
+            let Some(frame) = pending.stop_sending.pop() else { return };
+            StopSending { id: frame.id, error_code: frame.error_code }.write(out);
+            sent.get_or_create().stop_sending.push(frame);
+        }
+    }
+
+    fn write_stream_limits(&mut self, out: &mut Vec<u8>, pending: &mut Retransmits, sent: &mut ThinRetransmits, end: usize) {
+        'limits: while fits(out.len(), STREAM_LIMIT_SIZE, end) {
+            let Some(id) = pending.max_stream_data.pop_first() else { return };
+            let Some(limit) = self.inbound.send_raise(id) else { continue };
+            sent.get_or_create().max_stream_data.insert(id);
+            put(out, kind::MAX_STREAM_DATA, &(stream(id), clip(limit)));
+        }
+    }
+
+    fn write_max_streams(&mut self, out: &mut Vec<u8>, pending: &mut Retransmits, sent: &mut ThinRetransmits, end: usize, dir: Dir, ty: u64)
+        requires ty { ty < 2 ^ 62 }
+    {
+        let at = index(dir);
+        if pending.max_stream_id[at] && fits(out.len(), LIMIT_SIZE, end) {
+            pending.max_stream_id[at] = false;
+            sent.get_or_create().max_stream_id[at] = true;
+            put(out, ty, &clip(self.ids.way_mut(dir).tell()));
+        }
+    }
+
+    fn write_streams_blocked(&mut self, out: &mut Vec<u8>, pending: &mut Retransmits, sent: &mut ThinRetransmits, end: usize, dir: Dir, ty: u64)
+        requires ty { ty < 2 ^ 62 }
+    {
+        let at = index(dir);
+        if self.ids.way_mut(dir).take_blocked() {
+            pending.streams_blocked[at] = true;
+        }
+        if pending.streams_blocked[at] && fits(out.len(), LIMIT_SIZE, end) {
+            pending.streams_blocked[at] = false;
+            sent.get_or_create().streams_blocked[at] = true;
+            put(out, ty, &clip(self.ids.way(dir).max()));
+        }
+    }
+
+    fn write_stream_blocked(&mut self, out: &mut Vec<u8>, pending: &mut Retransmits, sent: &mut ThinRetransmits, end: usize) {
+        'blocked: while fits(out.len(), STREAM_LIMIT_SIZE, end) {
+            let Some(id) = pending.stream_data_blocked.pop_first() else { return };
+            let Some(limit) = self.outbound.stream_blocked_limit(id) else { continue };
+            sent.get_or_create().stream_data_blocked.insert(id);
+            put(out, kind::STREAM_DATA_BLOCKED, &(stream(id), clip(limit)));
+        }
+    }
+}

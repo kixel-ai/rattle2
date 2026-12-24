@@ -1,0 +1,360 @@
+-- Blocks only add to the output, and what they add depends on no more than its last 32 KiB.
+from Rattle.flate_flush.specs.Flush use flush, flushed
+from Rattle.format.specs.Bits use from_lsb
+from Rattle.format.specs.Deflate use copy_back, fixed_distances, fixed_lengths, length_code
+from Rattle.format.specs.Parser use and_then
+from Rattle.format.specs.Tables use distance_base, distance_extra, length_base, length_extra
+from Rattle.lemmas.specs.Base use
+    Bool, List, Option, T, [], ap, false, true, append-nil, append_assoc, drop, drop_at, get_or, get_or-append_right,
+    leb, leb_yes, length, length_push, lengths, lt-leb, le-leb, ltb, none, none-ne-some, not, pow-suc, refl, replicate, some, some-injective, subst, subst₂, suc, sym, take,
+    zero, ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌==◌, ◌^◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌, inl, inr
+from Rattle.lemmas.specs.BitLaws use IsBits, drop-IsBits
+from Rattle.lemmas.specs.Chained.Bits use bytes_of, pick, with_bits, with_number
+from Rattle.lemmas.specs.Chained.Deflate use
+    Decoded, block, coded_block, decode_one, distances_do, header, lengths_from, literals_do,
+    read_lengths, run_extra, run_least, run_value, split, stored_block, under_header, with_run,
+    with_triples
+from Rattle.lemmas.specs.Chained.Huffman use bind, decode, with_code, whole, words
+from Rattle.lemmas.specs.HuffmanLaws use decode_leaves
+from Rattle.lemmas.specs.Readers use Alike, Holds, both, neither, pick_both, test_both
+from Rattle.lemmas.specs.TableLaws use distance_bounds
+
+-- ---- reading bits that are bits
+
+from_lsb_lt : (xs : List ℕ) → IsBits xs → from_lsb xs < 2 ^ length xs
+unfolding from_lsb IsBits
+from_lsb_lt [] h = omega
+from_lsb_lt (x ∷ xs) h = omega (from_lsb_lt xs h.1, h.0, pow-suc 2 (length xs))
+
+mod _ {ℓ} {X : Type ℓ} (R : Option X → Option X → Type 0) (n : R none none) where
+  bits_on : (k : ℕ) (bs : List ℕ) (K K' : List ℕ → List ℕ → Option X)
+      → IsBits bs
+      → ((xs r : List ℕ) → length xs ≡ k → IsBits xs → IsBits r → length r ≤ length bs → R (K xs r) (K' xs r))
+      → R (with_bits k bs K) (with_bits k bs K')
+  unfolding with_bits IsBits
+  bits_on zero bs K K' b h = h [] bs refl tt b omega
+  bits_on (suc k) [] K K' b h = n
+  bits_on (suc k) (x ∷ bs) K K' b h =
+      bits_on k bs (λ xs. K (x ∷ xs)) (λ xs. K' (x ∷ xs)) b.1
+        λ xs r l b' b'' m. h (x ∷ xs) r (ap suc l) (b.0, b') b'' omega
+
+  pub number_on : (k : ℕ) (bs : List ℕ) (K K' : ℕ → List ℕ → Option X)
+      → IsBits bs
+      → ((e : ℕ) (r : List ℕ) → e < 2 ^ k → IsBits r → length r ≤ length bs → R (K e r) (K' e r))
+      → R (with_number k bs K) (with_number k bs K')
+  unfolding with_number
+  number_on k bs K K' b h =
+      bits_on k bs (λ xs. K (from_lsb xs)) (λ xs. K' (from_lsb xs)) b
+        λ xs r l b'. h (from_lsb xs) r (subst (λ (m : ℕ). from_lsb xs < 2 ^ m) l (from_lsb_lt xs b'))
+
+  code_on : (ws : List (List ℕ)) (bs : List ℕ) (K K' : ℕ → List ℕ → Option X)
+      → IsBits bs
+      → ((v : ℕ) (r : List ℕ) → IsBits r → R (K v r) (K' v r))
+      → R (with_code ws bs K) (with_code ws bs K')
+  unfolding with_code
+  code_on ws bs K K' b h = go (decode ws bs) refl
+    where
+      go : (d : Option (ℕ × List ℕ)) → decode ws bs ≡ d → R (bind d K) (bind d K')
+      go none e = n
+      go (some p) e =
+          let l = decode_leaves ws bs p.0 p.1 e in
+          h p.0 p.1
+            (subst IsBits (ap (drop (length l.0)) l.1 ∙ drop_at l.0 p.1 _ refl)
+              (drop-IsBits (length l.0) bs b))
+
+  triples_on : (k : ℕ) (bs : List ℕ) (K K' : List ℕ → List ℕ → Option X)
+      → IsBits bs
+      → ((ts r : List ℕ) → IsBits r → R (K ts r) (K' ts r))
+      → R (with_triples k bs K) (with_triples k bs K')
+  unfolding with_triples
+  triples_on zero bs K K' b h = h [] bs b
+  triples_on (suc k) bs K K' b h =
+      number_on 3 bs (λ t r. with_triples k r λ ts. K (t ∷ ts))
+        (λ t r. with_triples k r λ ts. K' (t ∷ ts))
+        b
+        λ t r _ b' _. triples_on k r (λ ts. K (t ∷ ts)) (λ ts. K' (t ∷ ts)) b' λ ts. h (t ∷ ts)
+
+-- ---- a header leaves bits
+
+abbrev Rest : List ℕ × List ℕ → Type 0
+Rest p = IsBits p.1
+
+lengths_leave : (f : ℕ) (cs : List (List ℕ)) (total : ℕ) (acc bs : List ℕ)
+    → IsBits bs
+    → Alike Rest (lengths_from f cs total acc bs) (lengths_from f cs total acc bs)
+unfolding lengths_from with_run
+lengths_leave zero cs total acc bs b = neither
+lengths_leave (suc f) cs total acc bs b =
+    let R = Alike Rest in
+    pick_both R (ltb (length acc) total)
+      (code_on R neither cs bs _ _ b λ s r b'.
+        number_on R neither (run_extra s) r _ _ b' λ e r' _ b'' _.
+          pick_both R (s == 16 && length acc == 0) neither
+            (let more = acc ++ replicate (run_least s + e) (run_value s acc) in
+              pick_both R (leb (length more) total) (lengths_leave f cs total more r' b'') neither))
+      (both (acc, bs) b)
+
+abbrev Last : List ℕ × List ℕ × List ℕ → Type 0
+Last h = IsBits h.2
+
+split_leaves : (k : ℕ) (d : Decoded) → Holds Rest d → Alike Last (split k d) (split k d)
+unfolding split
+split_leaves k none a = neither
+split_leaves k (some p) a =
+    pick_both (Alike Last) (literals_do (take k p.0) && distances_do (drop k p.0))
+      (both (take k p.0, drop k p.0, p.1) a) neither
+
+header_leaves : (bs : List ℕ) → IsBits bs → Alike Last (header bs) (header bs)
+unfolding header read_lengths
+header_leaves bs b =
+    let R = Alike Last in
+    number_on R neither 5 bs _ _ b λ hlit r₁ _ b₁ _. number_on R neither 5 r₁ _ _ b₁ λ hdist r₂ _ b₂ _.
+      number_on R neither 4 r₂ _ _ b₂ λ hclen r₃ _ b₃ _.
+        pick_both R (leb (hlit + 257) 286 && leb (hdist + 1) 30)
+          (triples_on R neither (hclen + 4) r₃ _ _ b₃ λ ts r₄ b₄.
+            let total = hlit + 257 + (hdist + 1) in
+            let cs = words (length_code ts) in
+            pick_both R (whole (length_code ts))
+              (split_leaves (hlit + 257) (read_lengths cs total r₄)
+                (lengths_leave (suc total) cs total [] r₄ b₄).holds)
+              neither)
+          neither
+
+-- ---- what blocks add
+
+-- the output so far with what was added
+unfoldable pub adds : List ℕ → Decoded → Decoded
+adds out none = none
+adds out (some p) = some (out ++ p.0, p.1)
+
+-- Nothing in front of `w` is in reach, or nothing is there.
+abbrev pub Reaches : (p w : List ℕ) → Type 0
+Reaches p w = (p ≡ []) ⊎ (32768 ≤ length w)
+
+pub reaches_on : (p w t : List ℕ) → Reaches p w → Reaches p (w ++ t)
+reaches_on p w t (inl e) = inl e
+reaches_on p w t (inr h) = inr (omega lengths)
+
+-- Two runs, the first of which also has `p` in front of its output, add the same.
+abbrev pub Both : (p w : List ℕ) (x y : Decoded) → Type 0
+Both p w x y =
+    (d : Decoded) × (x ≡ adds (p ++ w) d) × (y ≡ adds w d) × Holds (λ q. IsBits q.1) d
+
+mod _ (p w : List ℕ) where
+  unfolding adds
+
+  nothing : Both p w none none
+  nothing = (none, refl, refl, tt)
+
+  ended : (r : List ℕ) → IsBits r → Both p w (some (p ++ w, r)) (some (w, r))
+  ended r b = (some ([], r), ap {B = Decoded} (λ (l : List ℕ). some (l, r)) (sym (append-nil (p ++ w))),
+      ap {B = Decoded} (λ (l : List ℕ). some (l, r)) (sym (append-nil w)), b)
+
+  added : (t : List ℕ) (r : List ℕ) → IsBits r → Both p w (some (p ++ w ++ t, r)) (some (w ++ t, r))
+  added t r b = (some (t, r), refl, refl, b)
+
+  -- where both added `t` first
+  after : (t : List ℕ) (x y : Decoded) → Both p (w ++ t) x y → Both p w x y
+  after t x y (none, a, b, h) = (none, a, b, h)
+  after t x y (some q, a, b, h) = (some (t ++ q.0, q.1),
+      a ∙ ap {B = Decoded} (λ (l : List ℕ). some (l, q.1))
+            (ap (λ (l : List ℕ). l ++ q.0) (sym (append_assoc p w t)) ∙ append_assoc (p ++ w) t q.0),
+      b ∙ ap {B = Decoded} (λ (l : List ℕ). some (l, q.1)) (append_assoc w t q.0), h)
+
+copied : (n d : ℕ) (p w : List ℕ)
+    → d ≤ length w
+    → (t : List ℕ) × (copy_back n d (p ++ w) ≡ p ++ (w ++ t)) × (copy_back n d w ≡ w ++ t)
+unfolding copy_back
+copied zero d p w h = ([], ap (λ (l : List ℕ). p ++ l) (sym (append-nil w)), sym (append-nil w))
+copied (suc n) d p w h =
+    let b = get_or w (length w - d) 0 in
+    let same : get_or (p ++ w) (length (p ++ w) - d) 0 ≡ b =
+      get_or-append_right p w (length p) _ 0 refl (omega lengths)
+      ∙ ap (λ (i : ℕ). get_or w i 0) (omega lengths) in
+    let rest = copied n d p (w ++ [ b ]) (omega lengths) in
+    ([ b ] ++ rest.0,
+      ap (copy_back n d) (ap (λ (c : ℕ). p ++ w ++ [ c ]) same ∙ append_assoc p w [ b ])
+      ∙ rest.1 ∙ ap (λ (l : List ℕ). p ++ l) (append_assoc w [ b ] rest.0),
+      rest.2 ∙ append_assoc w [ b ] rest.0)
+
+near : (k e : ℕ) → k ≤ 29 → e < 2 ^ distance_extra k → distance_base k + e ≤ 32768
+near k e h l = omega (distance_bounds k h)
+
+pub coded_grows : (ws ds : List (List ℕ)) (f : ℕ) (bs p w : List ℕ)
+    → IsBits bs
+    → Reaches p w
+    → Both p w (coded_block ws ds f bs (p ++ w)) (coded_block ws ds f bs w)
+unfolding coded_block decode_one
+coded_grows ws ds zero bs p w b far = nothing p w
+coded_grows ws ds (suc f) bs p w b far =
+    let R = Both p w in
+    let n = nothing p w in
+    code_on R n ws bs _ _ b λ v r₁ b₁.
+      pick_both R (ltb v 256)
+        (after p w [ v ] _ _
+          (subst (λ (l : List ℕ). Both p (w ++ [ v ]) (coded_block ws ds f r₁ l) (coded_block ws ds f r₁ (w ++ [ v ])))
+            (sym (append_assoc p w [ v ]))
+            (coded_grows ws ds f r₁ p (w ++ [ v ]) b₁ (reaches_on p w [ v ] far))))
+        (pick_both R (v == 256) (ended p w r₁ b₁)
+          (pick_both R (leb (v - 257) 28)
+            (number_on R n (length_extra (v - 257)) r₁ _ _ b₁ λ e r₂ _ b₂ _.
+              code_on R n ds r₂ _ _ b₂ λ k r₃ b₃.
+                test_both R (leb k 29)
+                  (λ known.
+                    number_on R n (distance_extra k) r₃ _ _ b₃ λ e' r₄ l b₄ _.
+                      let len = length_base (v - 257) + e in
+                      let d = distance_base k + e' in
+                      let same : leb d (length (p ++ w)) ≡ leb d (length w) =
+                        elim far [
+                          | inl empty ↦ ap (λ (q : List ℕ). leb d (length (q ++ w))) empty
+                          | inr long ↦
+                              let within = near k e' (leb_yes known) l in
+                              le-leb d _ (omega lengths) ∙ sym (le-leb d _ omega)
+                        ] in
+                      subst
+                        (λ c.
+                          R (pick c (coded_block ws ds f r₄ (copy_back len d (p ++ w))) none)
+                            (pick (leb d (length w)) (coded_block ws ds f r₄ (copy_back len d w)) none))
+                        (sym same)
+                        (test_both R (leb d (length w))
+                          (λ inside.
+                            let c = copied len d p w (leb_yes inside) in
+                            after p w c.0 _ _
+                              (subst
+                                (λ (l : List ℕ).
+                                  Both p (w ++ c.0) (coded_block ws ds f r₄ l)
+                                    (coded_block ws ds f r₄ (copy_back len d w)))
+                                (sym c.1)
+                                (subst
+                                  (λ (l : List ℕ).
+                                    Both p (w ++ c.0) (coded_block ws ds f r₄ (p ++ (w ++ c.0)))
+                                      (coded_block ws ds f r₄ l))
+                                  (sym c.2)
+                                  (coded_grows ws ds f r₄ p (w ++ c.0) b₄
+                                    (reaches_on p w c.0 far)))))
+                          λ _. n))
+                  λ _. n)
+            n))
+
+stored_grows : (bs p w : List ℕ)
+    → IsBits bs
+    → Both p w (stored_block bs (p ++ w)) (stored_block bs w)
+unfolding stored_block
+stored_grows bs p w b =
+    let R = Both p w in
+    let n = nothing p w in
+    number_on R n 16 (drop (length bs % 8) bs) _ _ (drop-IsBits (length bs % 8) bs b)
+      λ len r₁ _ b₁ _. number_on R n 16 r₁ _ _ b₁ λ nlen r₂ _ b₂ _.
+        pick_both R (len + nlen == 2 ^ 16 - 1)
+          (bits_on R n (len * 8) r₂ _ _ b₂ λ xs r₃ _ _ b₃ _.
+            added p w (bytes_of len xs) r₃ b₃)
+          n
+
+under_grows : (h : Option (List ℕ × List ℕ × List ℕ)) (p w : List ℕ)
+    → Holds Last h
+    → Reaches p w
+    → Both p w (under_header h (p ++ w)) (under_header h w)
+unfolding under_header
+under_grows none p w b far = nothing p w
+under_grows (some h) p w b far =
+    coded_grows (words h.0) (words h.1) (suc (length h.2)) h.2 p w b far
+
+pub block_grows : (kind : ℕ) (bs p w : List ℕ)
+    → IsBits bs
+    → Reaches p w
+    → Both p w (block kind bs (p ++ w)) (block kind bs w)
+unfolding block
+block_grows zero bs p w b far = stored_grows bs p w b
+block_grows (suc zero) bs p w b far =
+    coded_grows (words fixed_lengths) (words fixed_distances) (suc (length bs)) bs p w b far
+block_grows (suc (suc zero)) bs p w b far =
+    under_grows (header bs) p w (header_leaves bs b).holds far
+block_grows (suc (suc (suc k))) bs p w b far = nothing p w
+
+-- ---- the blocks of a flush
+
+-- the output with what was added
+unfoldable pub grown : List ℕ → Option (List ℕ) → Option (List ℕ)
+grown out none = none
+grown out (some t) = some (out ++ t)
+
+-- Two such runs add the same.
+abbrev pub Agree : (p w : List ℕ) (x y : Option (List ℕ)) → Type 0
+Agree p w x y = (d : Option (List ℕ)) × (x ≡ grown (p ++ w) d) × (y ≡ grown w d)
+
+mod _ (p w : List ℕ) where
+  unfolding grown
+
+  refused : Agree p w none none
+  refused = (none, refl, refl)
+
+  later : (t : List ℕ) (x y : Option (List ℕ)) → Agree p (w ++ t) x y → Agree p w x y
+  later t x y (none, a, b) = (none, a, b)
+  later t x y (some q, a, b) = (some (t ++ q),
+      a ∙ ap {B = Option (List ℕ)} some
+            (ap (λ (l : List ℕ). l ++ q) (sym (append_assoc p w t)) ∙ append_assoc (p ++ w) t q),
+      b ∙ ap {B = Option (List ℕ)} some (append_assoc w t q))
+
+  -- A block, and then more of them.
+  pub chained : (x y : Decoded) (K K' : List ℕ → List ℕ → Option (List ℕ))
+      → Both p w x y
+      → ((t r : List ℕ) → IsBits r → Agree p (w ++ t) (K (p ++ (w ++ t)) r) (K' (w ++ t) r))
+      → Agree p w (and_then x K) (and_then y K')
+  unfolding and_then adds
+  chained x y K K' (none, a, b, h) next =
+      subst₂ (λ (u v : Decoded). Agree p w (and_then u K) (and_then v K')) (sym a) (sym b) refused
+  chained x y K K' (some q, a, b, h) next =
+      subst₂ (λ (u v : Decoded). Agree p w (and_then u K) (and_then v K')) (sym a) (sym b)
+        (later q.0 _ _
+          (subst (λ (l : List ℕ). Agree p (w ++ q.0) (K l q.1) (K' (w ++ q.0) q.1))
+            (sym (append_assoc p w q.0)) (next q.0 q.1 h)))
+
+pub flushed_grows : (f : ℕ) (bs p w : List ℕ)
+    → IsBits bs
+    → Reaches p w
+    → Agree p w (flushed f bs (p ++ w)) (flushed f bs w)
+unfolding flushed grown
+flushed_grows f [] p w b far =
+    (some [], ap {B = Option (List ℕ)} some (sym (append-nil (p ++ w))),
+      ap {B = Option (List ℕ)} some (sym (append-nil w)))
+flushed_grows zero (x ∷ bs) p w b far = refused p w
+flushed_grows (suc f) (x ∷ bs) p w b far =
+    let R = Agree p w in
+    let n = refused p w in
+    let more : ℕ → List ℕ → List ℕ → Option (List ℕ) =
+      λ final o r. pick (final == 1) none (flushed f r o) in
+    let one : List ℕ → ℕ → ℕ → List ℕ → Option (List ℕ) =
+      λ out final kind r. and_then (block kind r out) (more final) in
+    number_on R n 1 (x ∷ bs) (λ final r. with_number 2 r (one (p ++ w) final))
+      (λ final r. with_number 2 r (one w final)) b
+      λ final r₁ _ b₁ _.
+        number_on R n 2 r₁ (one (p ++ w) final) (one w final) b₁ λ kind r₂ _ b₂ _.
+          chained p w (block kind r₂ (p ++ w)) (block kind r₂ w) (more final) (more final)
+            (block_grows kind r₂ p w b₂ far)
+            λ t r₃ b₃.
+              pick_both (Agree p (w ++ t)) (final == 1) (refused p (w ++ t))
+                (flushed_grows f r₃ p (w ++ t) b₃ (reaches_on p w t far))
+
+mod _ (bs p w : List ℕ) (b : IsBits bs) (far : Reaches p w) where
+  unfolding grown
+
+  -- What comes before the output that is in reach stays in front of it.
+  pub flush_moves : (o : List ℕ)
+      → flush bs w ≡ some o
+      → (t : List ℕ) × (o ≡ w ++ t) × (flush bs (p ++ w) ≡ some (p ++ o))
+  flush_moves o e = go (flushed_grows (length bs) bs p w b far)
+    where
+      go : Agree p w (flush bs (p ++ w)) (flush bs w)
+          → (t : List ℕ) × (o ≡ w ++ t) × (flush bs (p ++ w) ≡ some (p ++ o))
+      go (none, a, c) = absurd (none-ne-some o (sym c ∙ e))
+      go (some t, a, c) =
+          let is : o ≡ w ++ t = some-injective o (w ++ t) (sym e ∙ c) in
+          (t, is, a ∙ ap {B = Option (List ℕ)} some
+            (append_assoc p w t ∙ ap (λ (l : List ℕ). p ++ l) (sym is)))
+
+  pub flush_refused : flush bs w ≡ none → flush bs (p ++ w) ≡ none
+  flush_refused e = go (flushed_grows (length bs) bs p w b far)
+    where
+      go : Agree p w (flush bs (p ++ w)) (flush bs w) → flush bs (p ++ w) ≡ none
+      go (none, a, c) = a
+      go (some t, a, c) = absurd (none-ne-some (w ++ t) (sym e ∙ c))

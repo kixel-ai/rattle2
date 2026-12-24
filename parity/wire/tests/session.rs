@@ -1,5 +1,7 @@
 //! Has each half of `rattle/moq_session` talk with moq-net's own session over moq-net's in-memory transport.
 
+#[path = "session/control.rs"]
+mod control;
 #[path = "../src/driver.rs"]
 mod driver;
 

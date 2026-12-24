@@ -1,0 +1,34 @@
+//! What the Rust around the registry says of a request's MESSAGE-INTEGRITY.
+
+use webrtc_mux::datagram::Integrity;
+
+/// What str0m found with the password that `Mux::password` gave for the request's name. It holds for that password
+/// alone, so an answer about another session's counts for nothing.
+#[derive(Drop)]
+pub struct Signature {
+    pass: Vec<u8>,
+    signed: bool,
+}
+
+impl Signature {
+    pub fn new(pass: Vec<u8>, signed: bool) -> Signature
+        ensures { result ≡ (record { pass = pass; signed = signed }) }
+    {
+        Signature { pass, signed }
+    }
+
+    /// Nobody signed it, or it is no request.
+    pub fn none() -> Signature
+        ensures { result.signed ≡ false }
+    {
+        Signature { pass: Vec::new(), signed: false }
+    }
+}
+
+impl Integrity for Signature {
+    ghost signs = { λ self pass. self.signed && specs.list_eq eqb self.pass pass };
+
+    fn check(&self, pass: &[u8]) -> bool {
+        self.signed && self.pass.as_slice() == pass
+    }
+}

@@ -1,0 +1,45 @@
+-- How a parser of XML goes through a manifest.
+from Prim.Native.Nat use suc, zero, ℕ
+pub from Rattle.hls_escape.specs use Adds, Each, IsPlain, IsToken, entity, plain, xml
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, true, ◌&&◌, ◌++◌, ◌||◌, ◌∷◌, ◌≡◌
+
+-- Between tags, in one, in a quoted value of an attribute, or in a reference to a character there, such as `&lt;`.
+pub data Place : Type 0 where
+  Text : Place
+  Markup : Place
+  Value : Place
+  Reference : (seen : List ℕ) → Place
+
+abbrev pub is_same : List ℕ → List ℕ → Bool
+is_same [] [] = true
+is_same [] (_ ∷ _) = false
+is_same (_ ∷ _) [] = false
+is_same (x ∷ xs) (y ∷ ys) = eqb x y && is_same xs ys
+
+-- `amp`, `lt`, `gt`, `quot` and `apos`.
+abbrev pub is_known : List ℕ → Bool
+is_known name =
+    is_same name [ 97, 109, 112 ] || (is_same name [ 108, 116 ] || (is_same name [ 103, 116 ]
+        || (is_same name [ 113, 117, 111, 116 ] || is_same name [ 97, 112, 111, 115 ])))
+
+-- `None` for a `<` in a tag or a value, a `>` or `"` between tags, or a reference to nothing.
+abbrev pub step_at : Place → ℕ → Option Place
+step_at Text x = cond (eqb x 60) (Some Markup) (cond (eqb x 62 || (eqb x 34 || eqb x 38)) None (Some Text))
+step_at Markup x = cond (eqb x 62) (Some Text) (cond (eqb x 34) (Some Value) (cond (eqb x 60 || eqb x 38) None (Some Markup)))
+step_at Value x = cond (eqb x 34) (Some Markup) (cond (eqb x 38) (Some (Reference [])) (cond (eqb x 60) None (Some Value)))
+step_at (Reference seen) x = cond (eqb x 59) (cond (is_known seen) (Some Value) None) (Some (Reference (seen ++ [ x ])))
+
+abbrev pub step : Option Place → ℕ → Option Place
+step None _ = None
+step (Some place) x = step_at place x
+
+abbrev pub read : Option Place → List ℕ → Option Place
+read it [] = it
+read it (x ∷ text) = read (step it x) text
+
+-- Text was added that takes a parser from one place to another.
+pub record Goes (from to : Place) (before after : List ℕ) : Type 0 where
+  pub text : List ℕ
+  pub is : after ≡ before ++ text
+  pub reads : read (Some from) text ≡ Some to

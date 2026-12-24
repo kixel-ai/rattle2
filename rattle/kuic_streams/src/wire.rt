@@ -1,0 +1,260 @@
+//! An endpoint whose peer sends what the input says, whether that is allowed or not.
+
+use crate::edge::{Config, Endpoint, VarInt};
+use crate::steps::{App, Hash, config, length, look, packet, payload, pick, size, transmit, wakes};
+use std::collections::BTreeMap;
+
+fn add(out: &mut Vec<u8>, bytes: &[u8]) {
+    for byte in bytes {
+        out.push(*byte);
+    }
+}
+
+fn put(out: &mut Vec<u8>, number: u64) {
+    if number < 1 << 6 {
+        out.push(number as u8);
+    } else if number < 1 << 14 {
+        add(out, &(number as u16 | 1 << 14).to_be_bytes());
+    } else if number < 1 << 30 {
+        add(out, &(number as u32 | 2 << 30).to_be_bytes());
+    } else {
+        add(out, &(number % (1 << 62) | 3 << 62).to_be_bytes());
+    }
+}
+
+fn number(byte: u8) -> u64 {
+    if byte < 200 {
+        byte as u64 * 5
+    } else if byte < 250 {
+        pick(&[1 << 20, 1 << 14, 1 << 30, 1 << 60], byte)
+    } else {
+        pick(&[(1 << 60) + 1, (1 << 62) - 1], byte)
+    }
+}
+
+/// A peer that keeps to the rules mostly, as nothing goes on after an error.
+#[derive(Drop)]
+struct Peer {
+    /// What the endpoint told it.
+    config: Config,
+    /// Up to where it sent each stream.
+    sent: BTreeMap<u64, u64>,
+    /// Where it ended a stream, and with which code if it reset it.
+    ends: BTreeMap<u64, (u64, u64)>,
+}
+
+impl Peer {
+    fn next(&self, id: u64) -> u64 {
+        match self.sent.get(&id) {
+            Some(next) => *next,
+            None => 0,
+        }
+    }
+
+    /// A stream that the peer may send on.
+    fn writes(&self, byte: u8) -> u64 {
+        if byte >= 250 {
+            return pick(&[0, 1, 2, 3, 401, 4000, 1 << 40, (1 << 62) - 1], byte);
+        }
+        let uni = byte % 2 == 1 && self.config.max_uni.get() > 0;
+        let most = if uni { self.config.max_uni.get() } else { self.config.max_bi.get() };
+        let index = byte as u64 / 2 % 6 % most.max(1);
+        index * 4 + (if uni { 2 } else { 0 }) + if self.config.is_server { 0 } else { 1 }
+    }
+
+    /// One that the endpoint may send on, of those that its application knows.
+    fn reads(&self, ids: &[VarInt], byte: u8) -> u64 {
+        match ids.get(byte as usize % 8) {
+            Some(id) if byte < 250 => {
+                let id = id.get();
+                let theirs = id % 2 == (if self.config.is_server { 0 } else { 1 });
+                if theirs && id % 4 >= 2 { id - 2 } else { id }
+            }
+            _ => self.writes(byte) / 4 * 4 + if self.config.is_server { 0 } else { 1 },
+        }
+    }
+
+    /// Adds a frame.
+    fn frame(&mut self, out: &mut Vec<u8>, ids: &[VarInt], room: u64, kind: u8, a: u8, b: u8, c: u8) {
+        let obeys = c < 248;
+        match kind {
+            0..=23 => {
+                let id = self.writes(a);
+                let next = self.next(id);
+                // It leaves gaps, fills them, and sends again what it sent before, all of it the same bytes.
+                let offset = match c % 8 {
+                    0..=3 => next,
+                    4 => next.saturating_add(c as u64 / 8),
+                    5 => next.saturating_sub(c as u64 / 8),
+                    6 => c as u64 / 4,
+                    _ => if obeys { next / 2 } else { (1 << 62) - 9 },
+                };
+                let mut len = length(b).min(3000);
+                let mut fin = kind % 4 == 1;
+                if obeys {
+                    let most = next.saturating_add(room).saturating_sub(offset);
+                    if let Ok(most) = usize::try_from(most) {
+                        len = len.min(most);
+                    }
+                }
+                match self.ends.get(&id) {
+                    Some((end, _)) if obeys => {
+                        len = len.min(usize::try_from(end.saturating_sub(offset)).unwrap_or(0));
+                        fin = fin && offset.saturating_add(len as u64) == *end;
+                    }
+                    _ => {
+                        let end = offset.saturating_add(len as u64);
+                        fin = fin && !(obeys && end < next);
+                        if fin {
+                            self.ends.insert(id, (end, 0));
+                        }
+                    }
+                }
+                // Without a length, all that follows would be its bytes, so it has to come last.
+                let has_length = kind % 8 != 0 || c >= 170;
+                put(out, 8 + (if offset > 0 { 4 } else { 0 }) + (if has_length { 2 } else { 0 }) + if fin { 1 } else { 0 });
+                put(out, id);
+                if offset > 0 {
+                    put(out, offset);
+                }
+                if has_length {
+                    put(out, len as u64);
+                }
+                for index in 0..len {
+                    out.push((offset.saturating_add(index as u64) % 251) as u8);
+                }
+                self.sent.insert(id, next.max(offset.saturating_add(len as u64)));
+            }
+            24..=26 => {
+                let id = self.writes(a);
+                let (end, code) = match self.ends.get(&id) {
+                    Some((end, code)) if obeys => (*end, if c % 32 < 31 { *code } else { b as u64 }),
+                    _ => {
+                        let next = self.next(id);
+                        (if obeys { next.saturating_add(room.min(c as u64 % 4)) } else { next / 2 }, b as u64)
+                    }
+                };
+                self.ends.insert(id, (end, code));
+                let at = kind != 24 && (self.config.resets_at || !obeys);
+                put(out, if at { 0x24 } else { 4 });
+                put(out, id);
+                put(out, code);
+                put(out, end);
+                if at {
+                    put(out, if c == 250 { end.saturating_add(1) } else { end.saturating_sub(b as u64 / 4) });
+                }
+            }
+            27..=29 => {
+                put(out, 5);
+                put(out, self.reads(ids, a));
+                put(out, b as u64);
+            }
+            30..=32 => {
+                put(out, 0x10);
+                put(out, number(a));
+            }
+            33..=36 => {
+                put(out, 0x11);
+                put(out, self.reads(ids, a));
+                put(out, number(b));
+            }
+            37 | 38 => {
+                put(out, 0x12 + kind as u64 % 2);
+                put(out, number(a));
+            }
+            39..=42 => {
+                // Says that it is blocked.
+                put(out, kind as u64 - 39 + 0x14);
+                put(out, if kind == 40 { self.writes(a) } else { number(a) });
+                if kind == 40 {
+                    put(out, number(b));
+                }
+            }
+            43..=45 => {
+                let most = match self.config.datagram_receive_buffer {
+                    Some(most) => most.saturating_sub(3),
+                    None => 0,
+                };
+                if most > 0 || !obeys {
+                    let bytes = payload(a as u64, if obeys { length(b).min(2000).min(most) } else { length(b).min(2000) });
+                    put(out, 0x31);
+                    put(out, bytes.len() as u64);
+                    add(out, &bytes);
+                }
+            }
+            46 => {
+                for _ in 0..a % 8 {
+                    out.push(0);
+                }
+            }
+            47 => {
+                // A frame that is about something else, or none at all.
+                put(out, if obeys { 1 } else { a as u64 % 64 });
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Sends as many packets as `count`.
+fn burst(it: &mut Endpoint, count: u8, size: usize, now: u64, hash: &mut Hash) {
+    for _ in 0..count {
+        transmit(it, size, now, hash);
+    }
+}
+
+pub fn run(bytes: &[u8]) -> Hash {
+    let mut hash = Hash::new();
+    let Some((setup, mut rest)) = bytes.split_first_chunk::<8>() else { return hash };
+    let [a, b, c, d, e, f, first, focus] = *setup;
+    let is_server = first % 2 == 1;
+    let ours = config(is_server, a, b, c);
+    let Some(it) = Endpoint::new(ours) else { return hash };
+    let mut app = App::new(it, focus);
+    app.it.start(config(!is_server, d, e, f));
+    let mut peer = Peer { config: ours, sent: BTreeMap::new(), ends: BTreeMap::new() };
+    let mut arriving = vec![0; 3];
+    let mut now = 0;
+    'steps: while let Some((step, more)) = rest.split_first_chunk::<4>() {
+        rest = more;
+        let [operation, a, b, c] = *step;
+        match operation {
+            0..=127 => peer.frame(&mut arriving, &app.ids, app.it.stats().available, operation % 64, a, b, c),
+            128..=191 => app.step(operation % 32, a, b, now, &mut hash),
+            192..=207 => {
+                // The peer has some of what was sent, or says so, and more than once.
+                app.it.acked(a as u64 % 16 + c as u64 / 4);
+                app.it.acked(b as u64 % 64);
+                app.it.end_acks();
+            }
+            208..=223 => {
+                app.it.lost(a as u64 % 16 + c as u64 / 4);
+                app.it.lost(b as u64 % 64);
+            }
+            224..=231 => hash.flag(app.it.probe(a as u64 % 64)),
+            232..=239 => {
+                let copy = app.it.duplicate(a as u64 % 64, size(b));
+                packet(&copy, &mut hash);
+            }
+            _ => {
+                now = now.saturating_add((a as u64 * b as u64 + 1) * 1_000_000);
+                app.it.handle_timeout(now);
+            }
+        }
+        // A packet has a few frames.
+        if c < 170 || operation >= 128 {
+            if arriving.len() > 3 || a == 0 {
+                app.receive(&arriving, now, &mut hash);
+                arriving = vec![0; 3];
+            }
+        }
+        burst(&mut app.it, b % 4, size(c), now, &mut hash);
+        wakes(&mut app.it, &mut hash);
+        look(&app.it, &mut hash);
+        if a % 4 == 0 {
+            app.accept(false, &mut hash);
+            app.accept(true, &mut hash);
+        }
+    }
+    hash
+}

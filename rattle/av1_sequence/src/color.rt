@@ -1,0 +1,86 @@
+//! `color_config` (5.5.2).
+
+use rbsp::bits::BitReader;
+
+use crate::error::Error;
+
+/// What the samples mean, and how many there are of each plane (5.5.2).
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq, Hash)]
+pub struct Color {
+    /// `BitDepth`: 8, 10 or 12.
+    pub bit_depth: u8,
+    /// `mono_chrome`: there is only luma.
+    pub mono_chrome: bool,
+    /// `color_primaries`, or 2 (unspecified) when absent.
+    pub primaries: u8,
+    /// `transfer_characteristics`, or 2 (unspecified) when absent.
+    pub transfer: u8,
+    /// `matrix_coefficients`, or 2 (unspecified) when absent.
+    pub matrix: u8,
+    /// `color_range`: samples use the full range.
+    pub full_range: bool,
+    /// `subsampling_x`: chroma has half the columns. Set when there is only luma.
+    pub subsampling_x: bool,
+    /// `subsampling_y`: chroma has half the rows, and then `subsampling_x` is set too. Set when there is only luma.
+    pub subsampling_y: bool,
+    /// `chroma_sample_position`, up to 3, or 0 (unknown) when absent.
+    pub chroma_sample_position: u8,
+    /// `separate_uv_delta_q`.
+    pub separate_uv_delta_q: bool,
+}
+
+impl Color {
+    pub(crate) fn read(r: &mut BitReader<'_>, profile: u8) -> Result<Color, Error>
+        ensures within { (it : _) → result ≡ Ok it → specs.ColorWithin profile it }
+    {
+        let is_high = r.flag()?;
+        let bit_depth = if !is_high {
+            8
+        } else if profile == 2 && r.flag()? {
+            12
+        } else {
+            10
+        };
+        let mono_chrome = profile != 1 && r.flag()?;
+        let [primaries, transfer, matrix] = if r.flag()? { [r.bits8(8)?, r.bits8(8)?, r.bits8(8)?] } else { [2, 2, 2] };
+        if mono_chrome {
+            return Ok(Color {
+                bit_depth,
+                mono_chrome,
+                primaries,
+                transfer,
+                matrix,
+                full_range: r.flag()?,
+                subsampling_x: true,
+                subsampling_y: true,
+                chroma_sample_position: 0,
+                separate_uv_delta_q: false,
+            });
+        }
+        // sRGB (BT.709 primaries, its own transfer and no matrix) is always 4:4:4 and full range.
+        let is_srgb = primaries == 1 && transfer == 13 && matrix == 0;
+        let full_range = is_srgb || r.flag()?;
+        let (subsampling_x, subsampling_y) = if is_srgb || profile == 1 {
+            (false, false)
+        } else if profile == 0 {
+            (true, true)
+        } else if bit_depth == 12 {
+            let x = r.flag()?;
+            (x, x && r.flag()?)
+        } else {
+            (true, false)
+        };
+        Ok(Color {
+            bit_depth,
+            mono_chrome,
+            primaries,
+            transfer,
+            matrix,
+            full_range,
+            subsampling_x,
+            subsampling_y,
+            chroma_sample_position: if subsampling_x && subsampling_y { r.bits8(2)? } else { 0 },
+            separate_uv_delta_q: r.flag()?,
+        })
+    }
+}

@@ -1,0 +1,8 @@
+//! Which track's frames a CMAF stream writes next: the steps of moq-mux's `Export::poll_next`, without its catalog, its
+//! subscriptions and its timers.
+
+#![total]
+#![never_panics]
+
+pub mod lane;
+pub mod order;

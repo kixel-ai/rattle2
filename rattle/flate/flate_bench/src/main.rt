@@ -1,0 +1,79 @@
+//! `flate_bench deflate|inflate TIMES <TRACK` writes or reads each frame of a track this many times, for
+//! `parity/flate/native.py` to measure what Rattle's own compiler makes of the codec. `parity-flate tracks` writes the tracks.
+
+#![dialect(Rust)]
+
+use flate_deflate::Encoder;
+use flate_inflate::Decoder;
+use std::io::{self, Read};
+use std::process::ExitCode;
+
+struct Frame {
+    is_first: bool,
+    plain: Vec<u8>,
+    sent: Vec<u8>,
+}
+
+#[partial]
+fn number(bytes: &[u8], at: &mut usize) -> usize {
+    let mut number = 0;
+    for it in 0..4 {
+        number |= (bytes[*at + it] as usize) << (8 * it);
+    }
+    *at += 4;
+    number
+}
+
+#[partial]
+fn list(bytes: &[u8], at: &mut usize) -> Vec<u8> {
+    let len = number(bytes, at);
+    let from = *at;
+    *at += len;
+    bytes[from..*at].to_vec()
+}
+
+#[partial]
+#[unconfined]
+fn main() -> ExitCode {
+    let mut words = std::env::args().skip(1);
+    let (Some(what), Some(times)) = (words.next(), words.next()) else {
+        return ExitCode::FAILURE;
+    };
+    let Ok(times) = times.parse::<usize>() else {
+        return ExitCode::FAILURE;
+    };
+    let mut bytes = Vec::new();
+    if io::stdin().read_to_end(&mut bytes).is_err() {
+        return ExitCode::FAILURE;
+    }
+    let (mut frames, mut at) = (Vec::new(), 0);
+    while at < bytes.len() {
+        let is_first = number(&bytes, &mut at) == 1;
+        let plain = list(&bytes, &mut at);
+        let sent = list(&bytes, &mut at);
+        frames.push(Frame { is_first, plain, sent });
+    }
+
+    let (mut encoder, mut decoder) = (Encoder::new(), Decoder::new());
+    let mut total: usize = 0;
+    for _ in 0..times {
+        for it in frames.iter() {
+            if it.is_first {
+                encoder.reset();
+                decoder.reset();
+            }
+            if what == "deflate" {
+                total += encoder.frame(&it.plain).len();
+            } else {
+                let Ok(frame) = decoder.frame(&it.sent, it.plain.len()) else {
+                    return ExitCode::FAILURE;
+                };
+                for part in frame.iter() {
+                    total += part.len();
+                }
+            }
+        }
+    }
+    println!("{total}");
+    ExitCode::SUCCESS
+}

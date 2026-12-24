@@ -1,0 +1,54 @@
+//! What a compressor of sound works out for each sample: its level in decibels, and the factor that some decibels stand for.
+//!
+//! `core` proves that each lane of `log10_faithful` and `exp2_faithful` is one of the two floats around the true value. No contract
+//! here says more of the sums around them.
+
+use core::slice::chunk_at_mut;
+use std::simd::{num::*, prelude::*};
+
+/// What to multiply decibels by for a power of 2: log2(10) / 20.
+const TO_POWER: f32 = 0.16609640474436813;
+
+#[inline(always)]
+fn decibels_of(peaks: [f32; 8]) -> [f32; 8] {
+    // Silence would be minus infinity.
+    let peaks = f32x8::from_array(peaks).simd_max(f32x8::splat(1e-9));
+    (peaks.log10_faithful() * f32x8::splat(20.0)).to_array()
+}
+
+#[inline(always)]
+fn amplitudes_of(levels: [f32; 8]) -> [f32; 8] {
+    (f32x8::from_array(levels) * f32x8::splat(TO_POWER)).exp2_faithful().to_array()
+}
+
+/// Replaces each peak, from 0 up, with its level in decibels, at least -180.
+pub fn decibels(peaks: &mut [f32])
+    ensures { length peaks.new ≡ length peaks.old }
+{
+    let mut at = 0;
+    'lanes: while peaks.len() - at >= 8 {
+        let chunk = chunk_at_mut(peaks, at);
+        *chunk = decibels_of(*chunk);
+        at += 8;
+    }
+    let mut last = [1.0; 8];
+    let left = peaks.len() - at;
+    last[..left].copy_from_slice(&peaks[at..]);
+    peaks[at..].copy_from_slice(&decibels_of(last)[..left]);
+}
+
+/// Replaces each level in decibels with the factor that it stands for.
+pub fn amplitudes(levels: &mut [f32])
+    ensures { length levels.new ≡ length levels.old }
+{
+    let mut at = 0;
+    'lanes: while levels.len() - at >= 8 {
+        let chunk = chunk_at_mut(levels, at);
+        *chunk = amplitudes_of(*chunk);
+        at += 8;
+    }
+    let mut last = [0.0; 8];
+    let left = levels.len() - at;
+    last[..left].copy_from_slice(&levels[at..]);
+    levels[at..].copy_from_slice(&amplitudes_of(last)[..left]);
+}

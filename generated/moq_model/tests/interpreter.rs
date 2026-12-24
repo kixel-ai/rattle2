@@ -29,5 +29,5 @@ macro_rules! agree {
 }
 
 agree! {
-    hashed_cases sorted_cases delivered_cases skips_cases record_cases expiry_cases pace_cases waking_cases flate_cases peer_cases
+    hashed_cases sorted_cases delivered_cases skips_cases record_cases expiry_cases pace_cases waking_cases peer_cases
 }

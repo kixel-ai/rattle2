@@ -1,0 +1,80 @@
+-- What a block of bytes stands for.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Numbers.Bits use little_endian, of_little_endian
+from Rattle.core.specs.Text.Utf8 use IsUtf8
+from Rattle.core.specs.Traits.Cmp use Less, text_cmp
+from RattleGenerated.Prelude use max
+from native.Bool use leb
+from native.List use length
+from std.Bool use cond
+from std.List use List, [], ◌++◌
+from std.Logic use ◌≢◌
+from std.Path use ◌≡◌
+
+-- The members of an object. The elements of an array are the same, with empty keys. A value is its tag with either bytes or
+-- what is inside it.
+pub data Members : Type 0 where
+  end : Members
+  add : (key : List ℕ) (tag : ℕ) (bytes : List ℕ) (inner rest : Members) → Members
+
+-- A header: how long the key is in 28 bits, the tag in 4 and how long the payload is in 32.
+abbrev pub word : (key tag payload : ℕ) → ℕ
+word key tag payload = key + 0x10000000 * tag + 0x100000000 * payload
+
+-- One member: its header, its key and its payload.
+unfoldable pub one : (key : List ℕ) (tag : ℕ) (payload : List ℕ) → List ℕ
+one key tag payload = little_endian 8 (word (length key) tag (length payload)) ++ (key ++ payload)
+
+abbrev pub flat : Members → List ℕ
+flat end = []
+flat (add key tag bytes inner rest) = one key tag (bytes ++ flat inner) ++ flat rest
+
+-- ---- Which are JSON
+
+-- `key` comes before all of these, if they ascend.
+abbrev pub Before : (key : List ℕ) → Members → Type 0
+Before _ end = Unit {0}
+Before key (add next _ _ _ _) = text_cmp key next ≡ Less
+
+-- The keys of each object ascend, which rules out one that is there twice.
+abbrev pub Ascends : Members → Type 0
+Ascends end = Unit {0}
+Ascends (add key tag _ inner rest) = Before key rest × (tag ≡ 8 → Ascends inner) × Ascends rest
+
+-- The bits of a double that is neither infinite nor NaN.
+abbrev pub IsFinite : ℕ → Type 0
+IsFinite bits = bits / 0x10000000000000 % 0x800 ≢ 0x7ff
+
+-- 0 is null, 1 is false and 2 is true. 3 is an integer of 64 bits, 4 is a negative one, and 5 is a double. 6 is text, 7 is
+-- an array and 8 is an object.
+pub record IsValue (tag : ℕ) (bytes : List ℕ) (inner : Members) : Type 0 where
+  pub known : tag ≤ 8
+  pub bare : tag < 3 → bytes ≡ []
+  pub number : 3 ≤ tag → tag < 6 → length bytes ≡ 8
+  pub negative : tag ≡ 4 → 0x8000000000000000 ≤ of_little_endian bytes
+  pub finite : tag ≡ 5 → IsFinite (of_little_endian bytes)
+  pub text : tag ≡ 6 → IsUtf8 bytes
+  pub nested : 7 ≤ tag → bytes ≡ []
+  pub leaf : tag < 7 → inner ≡ end
+
+pub record IsKey (container : ℕ) (key : List ℕ) (rest : Members) : Type 0 where
+  pub element : container ≢ 8 → key ≡ []
+  pub text : container ≡ 8 → IsUtf8 key
+  pub ascends : container ≡ 8 → Before key rest
+
+-- The contents of a container with this tag.
+abbrev pub Valid : (container : ℕ) → Members → Type 0
+Valid _ end = Unit {0}
+Valid container (add key tag bytes inner rest) =
+    (length key < 0x10000000)
+    × (length (bytes ++ flat inner) < 0x100000000)
+    × IsKey container key rest
+    × IsValue tag bytes inner
+    × Valid tag inner
+    × Valid container rest
+
+-- How many containers are inside each other.
+abbrev pub height : Members → ℕ
+height end = 0
+height (add _ tag _ inner rest) = max (cond (leb 7 tag) (1 + height inner) 0) (height rest)

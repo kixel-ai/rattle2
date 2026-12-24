@@ -1,0 +1,825 @@
+--- a/common/src/lib.rt
++++ b/common/src/lib.rt
+@@ -1,5 +1,6 @@
+ // Copyright 2026 Anthropic PBC
+ // SPDX-License-Identifier: Apache-2.0
++// Modified by Kixel, 2026-12-24
+ 
+ //! What both decoders and both writers of blocks share.
+ 
+@@ -41,6 +42,7 @@
+     ensures {
+         specs.Gives (specs.block 0 (specs.unread input.now bits) (take end window.old)) input.now window.new result
+     }
++    ensures stays { (e : types.Error) → result ≡ Err e → window.new ≡ window.old }
+ {
+     let at = bits.byte();
+     if input.len() - at < 4 {
+--- a/inflate/proofs/Blocks.antt
++++ b/inflate/proofs/Blocks.antt
+@@ -1,74 +1,35 @@
+ -- Copyright 2026 Anthropic PBC
+ -- SPDX-License-Identifier: Apache-2.0
++-- Modified by Kixel, 2026-12-24
+ 
+ from RattleGenerated.Prelude use ThisTarget
+ mod Blocks {𝓁} ⦃this_target : ThisTarget⦄ where
+-from Rattle.common.specs.Lemmas.Blocks use headed, unloaded
+-from Rattle.common.specs.Lemmas.Room use block_fails, stream_fails
+-from Rattle.format.specs.Parser use and_then
+-from Rattle.lemmas.specs.Base use and_mask, refl, take, ◌∙◌, ◌≡◌
+-from Rattle.lemmas.specs.Chained.Bits use pick
+-from Rattle.lemmas.specs.Fuel use block_follows
+-from Rattle.lemmas.specs.Num use ahead, length-ahead
+-from Rattle.lemmas.specs.Steps use
+-    block_dynamic, block_fixed, block_no_header, block_reserved, inflate_at, stream_short
++from Rattle.common.specs.Reading use unread
++from Rattle.inflate.specs.Entries use IsFixed
++from Rattle.lemmas.specs.Base use length, refl, sym, ◌∙◌, ◌≡◌
++from Rattle.lemmas.specs.HeaderLaws use header_shrinks
++from Rattle.lemmas.specs.Num use length-ahead
++from Rattle.lemmas.specs.Steps use block_dynamic, block_fixed, block_no_header, block_reserved
+ use Rattle.inflate.crate.needs {𝓁} as needs
+ 
+-pub block-returns-else-header-clause-gives : needs.block-returns-else-header-clause-gives-goal
+-block-returns-else-header-clause-gives known = grind block_no_header
++pub tables-returns-then-kind-eq1-clause-starts : needs.tables-returns-then-kind-eq1-clause-starts-goal
++tables-returns-then-kind-eq1-clause-starts known =
++    let is : IsFixed known.get_or_insert_with-tables.result.old = grind in
++    (is.0, known.requires.reads, omega, λ out.
++      rw (known.if-kind-eq1.is, is.1, is.2) (block_fixed _ out))
+ 
+-pub block-returns-then-kind-eq1-clause-gives : needs.block-returns-then-kind-eq1-clause-gives-goal
+-block-returns-then-kind-eq1-clause-gives known = grind block_fixed
+-
+-pub block-returns-then-kind-ne2-clause-gives : needs.block-returns-then-kind-ne2-clause-gives-goal
+-block-returns-then-kind-ne2-clause-gives known =
++pub tables-returns-then-kind-ne2-clause-starts : needs.tables-returns-then-kind-ne2-clause-starts-goal
++tables-returns-then-kind-ne2-clause-starts known = λ out.
+     let three : known.args.kind ≡ 3 = omega in rw three (block_reserved _ _)
+ 
+-pub block-returns-clause-gives : needs.block-returns-clause-gives-goal
+-block-returns-clause-gives known = grind block_dynamic
+-
+-pub decode-blocks-init : needs.decode-blocks-init-goal
+-unfolding ahead
+-decode-blocks-init known = (unloaded _ 0 omega, grind, refl, omega)
+-
+-pub decode-returns-then-count-lt3 : needs.decode-returns-then-count-lt3-goal
+-decode-returns-then-count-lt3 known =
+-    known.blocks.invariant.2 ∙ stream_short _ _ (omega length-ahead)
+-
+-pub decode-returns-in_err-bits : needs.decode-returns-in_err-bits-goal
+-decode-returns-in_err-bits known =
+-    let filled = known.fill-bits.ensures in
+-    rw (known.end-window, known.blocks.invariant.2, ← filled.stays,
+-        headed _ filled.reads known.if-count-lt3.is known.head.is,
+-        ← (known.skip.ensures.reads _ _ filled.reads).1)
+-      (block_fails _ _ (rw known.in_err-bits.is at known.block-bits.ensures.gives))
+-
+-pub decode-returns-then-head-eq1 : needs.decode-returns-then-head-eq1-goal
+-unfolding and_then pick
+-decode-returns-then-head-eq1 known =
+-    grind_qf
+-      (headed (take known.blocks.end known.blocks.window) known.fill-bits.ensures.reads
+-          known.if-count-lt3.is known.head.is,
+-        and_mask known.head.result 1)
+-
+-pub decode-blocks-preserved : needs.decode-blocks-preserved-goal
+-unfolding and_then pick
+-decode-blocks-preserved known =
+-    grind_qf
+-      (headed (take known.blocks.end known.blocks.window) known.fill-bits.ensures.reads
+-          known.if-count-lt3.is known.head.is,
+-        and_mask known.head.result 1)
+-
+-pub decode-blocks-smaller : needs.decode-blocks-smaller-goal
+-decode-blocks-smaller known =
+-    let gives = rw known.in_ok-bits.is at known.block-bits.ensures.gives in
+-    omega (block_follows _ _ _ _ gives.2, length-ahead)
+-
+-pub inflate-returns-in_err-bits : needs.inflate-returns-in_err-bits-goal
+-inflate-returns-in_err-bits known =
+-    rw known.end-out (stream_fails _ _ (rw known.in_err-bits.is at known.decode-bits.ensures.value))
+-
+-pub inflate-returns : needs.inflate-returns-goal
+-inflate-returns known =
+-    let gives = rw known.in_ok-bits.is at known.decode-bits.ensures.value in
+-    rw (known.end-out, known.byte.ensures.value) (inflate_at _ _ _ omega gives.2, gives.1, omega)
++pub tables-returns-in_err-bits-clause-starts : needs.tables-returns-in_err-bits-clause-starts-goal
++tables-returns-in_err-bits-clause-starts known = λ out.
++    let two : known.args.kind ≡ 2 = omega in
++    rw two (block_no_header _ _ (rw known.in_err-bits.is at known.header-bits.ensures.read))
++
++pub tables-returns-clause-starts : needs.tables-returns-clause-starts-goal
++tables-returns-clause-starts known =
++    let two : known.args.kind ≡ 2 = omega in
++    let (r, ready, is) = rw known.in_ok-bits.is at known.header-bits.ensures.read in
++    (ready, r, omega (header_shrinks _ _ is, length-ahead, r.inside, r.counted, known.requires.reads.inside), λ out.
++      rw two (block_dynamic _ _ _ _ _ is))
+--- a/inflate/proofs/Invariants/Blocks.antt
++++ b/inflate/proofs/Invariants/Blocks.antt
+@@ -1,25 +0,0 @@
+--- Copyright 2026 Anthropic PBC
+--- SPDX-License-Identifier: Apache-2.0
+-
+-from RattleGenerated.Prelude use ThisTarget
+-mod Blocks {𝓁} ⦃this_target : ThisTarget⦄ where
+-from Prim.Native.Nat use ◌*◌, ◌-◌, ◌≤◌
+-from Rattle.common.specs.Reading use Reads, position, unread
+-from Rattle.format.specs.Bits use bits
+-from Rattle.lemmas.specs.Steps use stream
+-from Rattle.inflate.crate.given {𝓁} use decode-given
+-from Rattle.inflate.specs.Entries use BothKept
+-from native.List use length, take
+-from std.List use []
+-from std.Path use ◌≡◌
+-
+-abbrev pub decode : decode-given
+-decode = record {
+-  blocks = λ now.
+-      Reads now.input.now now.bits 0
+-      × BothKept now.fixed now.own
+-      × (stream (bits now.input.now) []
+-          ≡ stream (unread now.input.now now.bits) (take now.end now.window.old))
+-      × now.end ≤ length now.window.old;
+-  blocks-measure = λ now. length now.input * 8 - position now.bits;
+-}
+--- a/inflate/proofs/Invariants/Symbols.antt
++++ b/inflate/proofs/Invariants/Symbols.antt
+@@ -1,9 +1,10 @@
+ -- Copyright 2026 Anthropic PBC
+ -- SPDX-License-Identifier: Apache-2.0
++-- Modified by Kixel, 2026-12-24
+ 
+ from RattleGenerated.Prelude use ThisTarget
+ mod Symbols {𝓁} ⦃this_target : ThisTarget⦄ where
+-from Prim.Native.Nat use ◌*◌, ◌-◌, ◌<◌, ◌≤◌
++from Prim.Native.Nat use ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+ from Rattle.common.specs.Reading use Reads, position
+ from Rattle.inflate.crate.given {𝓁} use symbols-fast-given, symbols-symbols-given
+ from Rattle.inflate.specs.Symbols use Looked, Went, rest
+@@ -27,6 +28,8 @@
+       Reads now.input.now now.bits 0
+       × (rest now.tables.now now.input.now now.args.bits (take now.args.end now.args.window.old)
+           ≡ rest now.tables.now now.input.now now.bits (take now.end now.window.old))
+-      × now.end ≤ length now.window.old;
++      × now.end + 322 ≤ length now.window.old
++      × position now.args.bits ≤ position now.bits
++      × now.args.end ≤ now.end;
+   turns-measure = λ now. length now.input * 8 - position now.bits;
+ }
+--- a/inflate/proofs/Invariants.antt
++++ b/inflate/proofs/Invariants.antt
+@@ -1,13 +1,12 @@
+ -- Copyright 2026 Anthropic PBC
+ -- SPDX-License-Identifier: Apache-2.0
++-- Modified by Kixel, 2026-12-24
+ 
+ pub mod Table
+ pub mod Fill
+ pub mod Tables
+ pub mod Header
+ pub mod Symbols
+-pub mod Blocks
+-pub from Blocks use *
+ pub from Fill use *
+ pub from Header use *
+ pub from Symbols use *
+--- a/inflate/proofs/Lemmas/Symbols.antt
++++ b/inflate/proofs/Lemmas/Symbols.antt
+@@ -1,5 +1,6 @@
+ -- Copyright 2026 Anthropic PBC
+ -- SPDX-License-Identifier: Apache-2.0
++-- Modified by Kixel, 2026-12-24
+ 
+ -- From an entry to what the decoder does with it.
+ from Rattle.common.specs.Codes use lengths_of
+@@ -283,4 +284,4 @@
+       → p.end + put ≤ length w'
+       → Running m w' q
+   running_on r v room =
+-      ((v.reads, omega (r.0.1, v.bits), omega v.end, r.0.3 ∙ v.same), v.looked, omega (r.2, v.end))
++      ((v.reads, omega (r.0.1, v.bits), omega v.end, r.0.3 ∙ v.same, omega (r.0.4, v.end)), v.looked, omega (r.2, v.end))
+--- a/inflate/proofs/Symbols.antt
++++ b/inflate/proofs/Symbols.antt
+@@ -1,5 +1,6 @@
+ -- Copyright 2026 Anthropic PBC
+ -- SPDX-License-Identifier: Apache-2.0
++-- Modified by Kixel, 2026-12-24
+ 
+ from RattleGenerated.Prelude use ThisTarget
+ mod Symbols {𝓁} ⦃this_target : ThisTarget⦄ where
+@@ -11,7 +12,7 @@
+ from Rattle.format.specs.Bytes use little_endian
+ from Rattle.format.specs.Tables use length_bases
+ from Rattle.lemmas.specs.Base use
+-    List, and_mask, inl, inr, length, length-take-le, lengths, read_at, some, sym, take, ℕ, ◌+◌,
++    List, and_mask, inl, inr, length, length-take-le, lengths, read_at, refl, some, sym, take, ℕ, ◌+◌,
+     ◌-◌, ◌<◌, ◌∙◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+ from Rattle.lemmas.specs.HeaderLaws use All-get_or
+ from Rattle.lemmas.specs.Look use At-short, At-unique
+@@ -181,7 +182,7 @@
+ refilled known =
+     let (went, looked, end) = known.steps.invariant in
+     let stays = known.refill-bits.ensures.stays in
+-    ((known.refill-bits.ensures.reads, rw stays went.1, went.2, rw stays went.3),
++    ((known.refill-bits.ensures.reads, rw stays went.1, went.2, rw stays went.3, went.4),
+       record { at = rw stays looked.at; total = looked.total }, end)
+ 
+ first_move : (known : needs.symbols-fast-at-cast-then-total)
+@@ -253,7 +254,7 @@
+               omega (v.end, w.end))
+       | inr way ↦
+           rw (way.window-is, way.p-is)
+-            (((fewer r.0.0 12 omega, r.0.1, r.0.2, r.0.3), r.1, r.2), v.end.0)
++            (((fewer r.0.0 12 omega, r.0.1, r.0.2, r.0.3, r.0.4), r.1, r.2), v.end.0)
+     ]
+ 
+ pub symbols-fast-steps-preserved : needs.symbols-fast-steps-preserved-goal
+@@ -399,14 +400,14 @@
+     length_goes _ _ input _ next.reads c omega it
+     ∙ beyond _ _ _ (omega (next.full, next.reads.counted, length_bits c it))
+ 
+-pub symbols-any-returns-else-number : needs.symbols-any-returns-else-number-goal
+-symbols-any-returns-else-number known = λ input next.
++pub symbols-any-returns-in_err-back : needs.symbols-any-returns-in_err-back-goal
++symbols-any-returns-in_err-back known = λ input next.
+     let c = known.requires.ready.main.canonical.code in
+     let it = as_length next.found.1 (omega next.found.0) in
+     let (after, moved) = known.skip-after.ensures.reads input _ next.reads in
+     no_match _ _ input _ next.reads c omega it known.requires.ready.back.canonical.code _ moved
+       after
+-      (rw (known.in-None.is, known.distances.ensures.value.0) at
++      (rw (known.in_err-back.is, known.distances.ensures.value.0) at
+         (known.number-back.ensures.value input (fewer after 15 (omega (length_bits c it)))))
+ 
+ remains : (known : needs.symbols-any-at-cast-total-2) (input : List ℕ)
+@@ -437,7 +438,7 @@
+       let first = length_bits c it in
+       let (after, moved) = way.skip-after.ensures.reads input _ next.reads in
+       let far =
+-        rw (way.in-Some.is, way.distances.ensures.value.0, way.distances.ensures.value.1) at
++        rw (way.in_ok-back.is, way.distances.ensures.value.0, way.distances.ensures.value.1) at
+           (way.number-back.ensures.value input (fewer after 15 omega)) in
+       let second = distance_bits e far in
+       rw (way.value-field-0-is, way.value-field-1-is, way.value-field-2-is, way.value-field-3-is,
+@@ -451,36 +452,33 @@
+ symbols-any-returns-then-total-count-2 known = λ input next.
+     let (last, r, full, _) = remains known.at-cast-total-2 input next in last.cut (omega r.counted)
+ 
+-pub symbols-any-returns-then-count-room : needs.symbols-any-returns-then-count-room-goal
+-symbols-any-returns-then-count-room known = λ input next.
+-    let (last, r, _, _) = remains known.at-cast-total-2 input next in
+-    let few = last.bounds.2 known.if-run-eq0.is in
+-    rw known.end-window
+-      (overflows (last.literal (omega (r.inside, r.counted)) known.if-run-eq0.is) (omega lengths))
+-
+-pub symbols-any-put_literals-requires : needs.symbols-any-put_literals-requires-goal
+-symbols-any-put_literals-requires known =
+-    ((remains known.at-cast-total-2 _ known.requires.found.1).0.bounds.2 known.if-run-eq0.is, omega)
+-
+ pub symbols-any-returns-then-run-eq0 : needs.symbols-any-returns-then-run-eq0-goal
+ symbols-any-returns-then-run-eq0 known = λ input next.
+     let (last, r, _, on) = remains known.at-cast-total-2 input next in
+     let (after, moved) = known.skip.ensures.reads input _ r in
+-    (fewer after 12 omega, omega, omega known.put_literals.ensures.end,
++    let few = last.bounds.2 known.if-run-eq0.is in
++    let low = known.if-total-lt128.value-field-2.low in
++    (fewer after 12 omega, omega, omega (lengths, few, known.requires.room),
+       last.literal (omega (after.inside, after.counted)) known.if-run-eq0.is
+-        ∙ rw (moved, known.end-window, known.put_literals.ensures.written))
++        ∙ rw (moved, known.end-window, known.store16.ensures.value,
++            take-paste_part known.args.end known.args.window.old (little_endian 2 low) omega _ few) refl,
++      omega lengths)
+ 
+ pub symbols-any-number-distance-requires : needs.symbols-any-number-distance-requires-goal
+ symbols-any-number-distance-requires known =
+     (remains known.at-cast-total-2 _ known.requires.found.1).0.bounds.0
+ 
+-pub symbols-any-copy_exact-requires-clause-distance :
+-    needs.symbols-any-copy_exact-requires-clause-distance-goal
+-symbols-any-copy_exact-requires-clause-distance known =
++pub symbols-any-copy-requires-clause-distance :
++    needs.symbols-any-copy-requires-clause-distance-goal
++symbols-any-copy-requires-clause-distance known =
+     (rw known.number-distance.ensures.value
+         ((remains known.at-cast-total-2 _ known.requires.found.1).0.bounds.3 known.if-run-eq0.is),
+       known.if-distance-end.is)
+ 
++pub symbols-any-copy-requires-clause-room : needs.symbols-any-copy-requires-clause-room-goal
++symbols-any-copy-requires-clause-room known =
++    omega ((remains known.at-cast-total-2 _ known.requires.found.1).0.bounds.1, known.requires.room)
++
+ pub symbols-any-returns-then-distance-end : needs.symbols-any-returns-then-distance-end-goal
+ symbols-any-returns-then-distance-end known = λ input next.
+     (remains known.at-cast-total-2 input next).0.far known.if-run-eq0.is (
+@@ -488,26 +486,18 @@
+           ← known.number-distance.ensures.value)
+         known.if-distance-end.is)
+ 
+-pub symbols-any-returns-then-run-room : needs.symbols-any-returns-then-run-room-goal
+-symbols-any-returns-then-run-room known = λ input next.
+-    let (last, r, _, _) = remains known.at-cast-total-2 input next in
+-    rw known.end-window (
+-      overflows
+-        (last.near (omega (r.inside, r.counted)) known.if-run-eq0.is
+-          (omega (lengths, known.number-distance.ensures.value)))
+-        (omega (lengths, length-copy_back)))
+-
+ pub symbols-any-returns : needs.symbols-any-returns-goal
+ symbols-any-returns known = λ input next.
+     let (last, r, _, on) = remains known.at-cast-total-2 input next in
+     let (after, moved) = known.skip-2.ensures.reads input _ r in
+-    (fewer after 12 omega, omega, omega known.copy_exact.ensures.end,
++    (fewer after 12 omega, omega, omega known.copy.ensures.end,
+       last.near (omega (after.inside, after.counted)) known.if-run-eq0.is (
+           rw (length-take-le known.args.end known.args.window.old omega,
+               ← known.number-distance.ensures.value)
+             known.if-distance-end.is)
+-        ∙ rw (moved, known.end-window, known.copy_exact.ensures.written,
+-            known.number-distance.ensures.value))
++        ∙ rw (moved, known.end-window, known.copy.ensures.written,
++            known.number-distance.ensures.value),
++      omega (known.copy.ensures.end, lengths))
+ 
+ -- ---- symbols
+ 
+@@ -530,8 +520,9 @@
+             (ends ∙ beyond _ _ _ (omega (way.if-length-count.is, r.counted, At-short _ _ _ _ c a)))
+       | inr way ↦
+           let (after, moved) = way.skip.ensures.reads _ _ r in
+-          rw (way.value-is, known.end-window) (fewer after 0 omega, known.turns.invariant.2,
+-              ends ∙ within _ _ _ (omega (after.inside, after.counted)) ∙ rw moved)
++          rw (way.value-is, known.end-window) (fewer after 0 omega,
++              omega (moved, known.fill-bits.ensures.stays, known.turns.invariant.3), omega (known.turns.invariant.4, lengths),
++              omega known.turns.invariant.2, ends ∙ within _ _ _ (omega (after.inside, after.counted)) ∙ rw moved)
+     ]
+ 
+ pub symbols-symbols-returns-in-Nothing : needs.symbols-symbols-returns-in-Nothing-goal
+@@ -561,44 +552,61 @@
+     rw known.in_ok-reached.is at
+       (known.any-reached.ensures.value _ (is_next known.at-any-reached-requires-clause-ready))
+ 
+-pub symbols-symbols-fast-further-requires-clause-reads :
+-    needs.symbols-symbols-fast-further-requires-clause-reads-goal
+-symbols-symbols-fast-further-requires-clause-reads known = (took known.at-overflow_sub-len).0
++pub symbols-symbols-fast-reached-requires-clause-reads :
++    needs.symbols-symbols-fast-reached-requires-clause-reads-goal
++symbols-symbols-fast-reached-requires-clause-reads known = (took known.at-overflow_sub-len).0
+ 
+ pub symbols-symbols-overflow_sub-len-then-reached-gt128 :
+     needs.symbols-symbols-overflow_sub-len-then-reached-gt128-goal
+ symbols-symbols-overflow_sub-len-then-reached-gt128 known = omega (took known.at-overflow_sub-len).2
+ 
+-pub symbols-symbols-returns-else-fast : needs.symbols-symbols-returns-else-fast-goal
+-symbols-symbols-returns-else-fast known =
++pub symbols-symbols-returns-in_err-reached-2 : needs.symbols-symbols-returns-in_err-reached-2-goal
++symbols-symbols-returns-in_err-reached-2 known =
+     filled known.at-find-requires
+     ∙ (took known.at-overflow_sub-len).3
+-    ∙ rw known.in-None.is at known.fast-further.ensures.value
++    ∙ rw known.in_err-reached-2.is at known.fast-reached.ensures.value
+ 
+-turned : (known : needs.symbols-symbols-at-turns-preserved)
++turned : (known : needs.symbols-symbols-at-overflow_sub-len-2)
+     → Went known.args.tables.now known.args.input.now 1 0 known.fill-bits.result
+         (take known.turns.end known.turns.window)
+         known.after-if-len-ge8.window
+         (some (known.after-if-len-ge8.reached-field-0, known.after-if-len-ge8.reached-field-1))
+ turned known =
+-    let (r, on, inside, same) = took known.at-overflow_sub-len in
++    let (r, on, inside, same, grown) = took known.at-overflow_sub-len in
+     elim known.after-if-len-ge8.branch [
+       | inl way ↦
+-          let ran = rw way.in-Some.is at way.fast-further.ensures.value in
++          let ran = rw way.in_ok-reached-2.is at way.fast-reached.ensures.value in
+           rw (way.reached-field-0-is, way.reached-field-1-is, way.window-is)
+-            (ran.0, omega ran.1, ran.2, same ∙ ran.3)
++            (ran.0, omega ran.1, ran.2, same ∙ ran.3, omega (grown, ran.4, inside, lengths))
+       | inr way ↦
+           rw (way.reached-field-0-is, way.reached-field-1-is, way.window-is)
+-            (fewer r 0 omega, on, inside, same)
++            (fewer r 0 omega, on, inside, same, grown)
+     ]
+ 
++pub symbols-symbols-returns-in_err-reached : needs.symbols-symbols-returns-in_err-reached-goal
++symbols-symbols-returns-in_err-reached known =
++    filled known.at-find-requires
++    ∙ rw known.in_err-reached.is at
++        (known.any-reached.ensures.value _ (is_next known.at-any-reached-requires-clause-ready))
++
++pub symbols-symbols-returns-then-len-lt322 : needs.symbols-symbols-returns-then-len-lt322-goal
++symbols-symbols-returns-then-len-lt322 known =
++    let (r, on, inside, same, grown) = turned known.at-overflow_sub-len-2 in
++    rw known.end-window (r, omega (on, known.fill-bits.ensures.stays, known.turns.invariant.3),
++        omega (grown, known.turns.invariant.4, known.turns.invariant.2, lengths), inside,
++        (omega (on, known.fill-bits.ensures.stays, known.turns.invariant.3), omega,
++          filled known.at-find-requires ∙ same))
++
+ pub symbols-symbols-turns-preserved : needs.symbols-symbols-turns-preserved-goal
+ symbols-symbols-turns-preserved known =
+-    let (r, _, inside, same) = turned known in (r, filled known.at-find-requires ∙ same, inside)
++    let (r, on, inside, same, grown) = turned known.at-overflow_sub-len-2 in
++    (r, filled known.at-find-requires ∙ same, omega,
++      omega (on, known.fill-bits.ensures.stays, known.turns.invariant.3),
++      omega (grown, known.turns.invariant.4, known.turns.invariant.2, lengths))
+ 
+ pub symbols-symbols-turns-smaller : needs.symbols-symbols-turns-smaller-goal
+ symbols-symbols-turns-smaller known =
+-    let (r, on, _, _) = turned known in omega (r.inside, r.counted, known.fill-bits.ensures.stays)
++    let (r, on, _, _, _) = turned known.at-overflow_sub-len-2 in omega (r.inside, r.counted, known.fill-bits.ensures.stays)
+ 
+ pub symbols-write-returns-clause-written : needs.symbols-write-returns-clause-written-goal
+ symbols-write-returns-clause-written known =
+@@ -607,20 +615,3 @@
+       take-paste_part end window.old (little_endian 2 step.now.low) omega step.now.count omega in
+     rw (known.end-window, ← literals, ← known.store16.ensures.value)
+       known.copy_short.ensures.written
+-
+-pub symbols-put_literals-returns-clause-written :
+-    needs.symbols-put_literals-returns-clause-written-goal
+-symbols-put_literals-returns-clause-written known =
+-    let record { window = window; end = end; step = step } = known.args in
+-    let both = little_endian 2 step.now.low in
+-    rw (known.end-window, known.count.is)
+-      (elim known.if-len-ge2.branch [
+-        | inl way ↦
+-            rw (way.window-is, way.store16.ensures.value)
+-              (take-paste_part end window.old both omega step.now.count omega)
+-        | inr way ↦
+-            rw (way.window-is, way.put.ensures.value, way.split_at.ensures.front,
+-                way.to_le_bytes.ensures.value, known.count.is)
+-              (take-paste end window.old (take step.now.count both) (omega lengths) _
+-                (omega lengths))
+-      ])
+--- a/inflate/specs/Symbols.antt
++++ b/inflate/specs/Symbols.antt
+@@ -1,22 +1,23 @@
+ -- Copyright 2026 Anthropic PBC
+ -- SPDX-License-Identifier: Apache-2.0
++-- Modified by Kixel, 2026-12-24
+ 
+ -- How the decoder follows the format through a block.
+ from Prim.Native.Nat use ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+ from Rattle.common.specs.Codes use lengths_of
+-from Rattle.common.specs.Output use Fails
+-from Rattle.common.specs.Reading use Reads, position
+-from Rattle.common.types use Error, bits-Bits as Bits
++from Rattle.common.specs.Reading use Reads, position, unread
++from Rattle.common.types use bits-Bits as Bits
+ from Rattle.format.specs.Tables use distance_bases, distance_extras
+-from Rattle.inflate.specs.Entries use Entry, HasEntries, HasNumbers, from
++from Rattle.inflate.specs.Entries use Entry, HasEntries, HasNumbers, Ready, from
+ from Rattle.inflate.types use
+-    symbols-Found as Found, symbols-Place as Place, table-Step as Step, table-Table as Table,
++    symbols-Found as Found, symbols-Part as Part, symbols-Place as Place, table-Step as Step, table-Table as Table,
+     tables-Tables as Tables
+-from Rattle.lemmas.specs.Chained.Deflate use Decoded
++from Rattle.lemmas.specs.Chained.Deflate use Decoded, block
+ from Rattle.lemmas.specs.Look use At
+ from Rattle.lemmas.specs.Num use num
+-from RattleGenerated.Prelude use Err, Ok, Result
++from RattleOwnership.References use RefValue
+ from native.List use get_or, length, take
++from std.Bool use cond
+ from std.List use List
+ from std.Logic use ◌≢◌, ◌⊎◌
+ from std.Option use Option, none, some
+@@ -74,7 +75,26 @@
+         × position b + least ≤ position to.0
+         × to.1 ≤ length window
+         × (rest b out ≡ rest to.0 (take to.1 window))
++        × length out ≤ to.1
+ 
+-    abbrev pub Took : Bits → (out window : List ℕ) → Result (Bits × ℕ) Error → Type 0
+-    Took b out window (Ok to) = Went 1 12 b out window (some to)
+-    Took b out window (Err e) = Fails (rest b out) (length window) e
++    -- It came to the block's end, or to where the window is full.
++    abbrev pub Comes : Bits → (out window : List ℕ) → Option Part → Type 0
++    Comes b out window none = rest b out ≡ none
++    Comes b out window (some p) =
++        Reads input p.bits 0
++        × position b ≤ position p.bits
++        × length out ≤ p.end × p.end ≤ length window
++        × cond p.is_over
++            (rest b out ≡ some (take p.end window, unread input p.bits))
++            (position b < position p.bits
++              × length window < p.end + 322
++              × (rest b out ≡ rest p.bits (take p.end window)))
++
++-- What a block with codes gives, by its tables and from where its data starts.
++abbrev pub Starts : (kind : ℕ) (input : List ℕ) → Bits → Option (RefValue Tables × Bits) → Type 0
++Starts kind input b none = (out : List ℕ) → block kind (unread input b) out ≡ none
++Starts kind input b (some at) =
++    Ready at.0.now
++    × Reads input at.1 0
++    × position b ≤ position at.1
++    × ((out : List ℕ) → block kind (unread input b) out ≡ rest at.0.now input at.1 out)
+--- a/inflate/src/lib.rt
++++ b/inflate/src/lib.rt
+@@ -1,5 +1,6 @@
+ // Copyright 2026 Anthropic PBC
+ // SPDX-License-Identifier: Apache-2.0
++// Modified by Kixel, 2026-12-24
+ 
+ //! A decoder of deflate streams.
+ 
+@@ -10,88 +11,40 @@
+ mod table;
+ mod tables;
+ 
+-use common::{Bits, Error, stored};
+-use tables::Tables;
++use common::Bits;
++pub use symbols::{Part, symbols};
++pub use tables::Tables;
+ 
+-/// It makes the tables for each kind of block when it first needs them.
+-fn block(
++/// The tables for a block with codes, and where its data starts. It makes them for each kind when it first needs them.
++pub fn tables<'a>(
+     kind: u64,
+-    fixed: &mut Option<Tables>,
+-    own: &mut Option<Tables>,
++    fixed: &'a mut Option<Tables>,
++    own: &'a mut Option<Tables>,
+     input: &[u8],
+     bits: Bits,
+-    window: &mut [u8],
+-    end: usize,
+-) -> Result<(Bits, usize), Error>
+-    requires kind { kind < 4 }
++) -> Option<(&'a Tables, Bits)>
++    requires kind { 0 < kind × kind < 4 }
+     requires kept { specs.BothKept fixed.old own.old }
+     requires reads { specs.Reads input.now bits 0 }
+-    requires end { end ≤ length window.old }
+     ensures kept { specs.BothKept fixed.new own.new }
+-    ensures gives {
+-        specs.Gives (specs.block kind (specs.unread input.now bits) (take end window.old)) input.now window.new result
+-    }
++    ensures starts { specs.Starts kind input.now bits result }
+ {
+-    if kind == 0 {
+-        return stored(input, bits, window, end);
+-    }
+     if kind == 1 {
+         let tables = fixed.get_or_insert_with(
+             ||
+                 ensures { specs.IsFixed result }
+             { Tables::fixed(input.len()) },
+         );
+-        return symbols::symbols(tables, input, bits, window, end);
++        return Some((tables, bits));
+     }
+     if kind != 2 {
+-        return Err(Error::Invalid);
++        return None;
+     }
+     let tables = own.get_or_insert_with(
+         ||
+             ensures { specs.Kept result }
+         { Tables::new(input.len()) },
+     );
+-    let Some(bits) = header::header(input, bits, tables) else {
+-        return Err(Error::Invalid)
+-    };
+-    symbols::symbols(tables, input, bits, window, end)
+-}
+-
+-fn decode(input: &[u8], window: &mut [u8]) -> Result<(Bits, usize), Error>
+-    ensures { specs.Gives (specs.stream (specs.bits input.now) []) input.now window.new result }
+-{
+-    let (mut fixed, mut own, mut end) = (None, None, 0);
+-    let mut bits = Bits {
+-        word: 0,
+-        count: 0,
+-        next: 0,
+-    };
+-    'blocks: loop {
+-        bits = bits.fill(input);
+-        if bits.count < 3 {
+-            return Err(Error::Invalid);
+-        }
+-        let head = bits.word & 7;
+-        (bits, end) = block(
+-            head >> 1,
+-            &mut fixed,
+-            &mut own,
+-            input,
+-            bits.skip(3),
+-            window,
+-            end,
+-        )?;
+-        if head & 1 == 1 {
+-            return Ok((bits, end));
+-        }
+-    }
+-}
+-
+-/// Decodes the stream that `input` starts with. It gives how many bytes it wrote, and how many the stream took.
+-/// It may change the rest of `out`.
+-pub fn inflate(input: &[u8], out: &mut [u8]) -> Result<(usize, usize), Error>
+-    ensures { specs.Inflates input.now out.new result }
+-{
+-    let (bits, end) = decode(input, out)?;
+-    Ok((end, bits.byte()))
++    let bits = header::header(input, bits, tables)?;
++    Some((tables, bits))
+ }
+--- a/inflate/src/symbols.rt
++++ b/inflate/src/symbols.rt
+@@ -1,10 +1,11 @@
+ // Copyright 2026 Anthropic PBC
+ // SPDX-License-Identifier: Apache-2.0
++// Modified by Kixel, 2026-12-24
+ 
+ //! The data of a block.
+ 
+ use bytes::store16;
+-use common::{Bits, Error, SLACK, copy, copy_exact, copy_short};
++use common::{Bits, SLACK, copy, copy_short};
+ use crate::table::{NUMBER, Step, Table};
+ use crate::tables::{AWAY, Tables, distances, lengths, literals};
+ 
+@@ -200,25 +201,7 @@
+     }
+ }
+ 
+-/// A step's literals, with no room to spare.
+-#[inline(always)]
+-fn put_literals(window: &mut [u8], end: usize, step: &Step) -> usize
+-    requires { step.now.count ≤ 2 × end + step.now.count ≤ length window.old }
+-    ensures end { result ≡ end + step.now.count }
+-    ensures written {
+-        take result window.new ≡ take end window.old ++ take step.now.count (specs.little_endian 2 step.now.low)
+-    }
+-{
+-    let count = step.count as usize;
+-    if window.len() - end >= 2 {
+-        store16(window, end, step.low);
+-    } else {
+-        bytes::put(window, end, step.low.to_le_bytes().split_at(count).0);
+-    }
+-    end + count
+-}
+-
+-/// Takes an entry of any kind, anywhere.
++/// Takes an entry of any kind.
+ #[inline(always)]
+ fn any(
+     tables: &Tables,
+@@ -227,62 +210,62 @@
+     total: u8,
+     window: &mut [u8],
+     end: usize,
+-) -> Result<(Bits, usize), Error>
++) -> Option<(Bits, usize)>
+     requires ready { specs.Ready tables.now }
+     requires found { (input : List ℕ) × specs.IsNext tables.now input bits step total }
+-    requires end { end ≤ length window.old }
++    requires room { end + 322 ≤ length window.old }
+     ensures {
+         (input : List ℕ)
+         → specs.IsNext tables.now input bits step total
+-        → specs.Took tables.now input bits (take end window.old) window.new result
++        → specs.Went tables.now input 1 12 bits (take end window.old) window.new result
+     }
+ {
+     let (bits, run, step, total) = if total < NUMBER {
+         (bits, step.run as usize, step, total)
+     } else {
+         if (total - NUMBER) as u64 > bits.count {
+-            return Err(Error::Invalid);
++            return None;
+         }
+         let after = bits.skip((total - NUMBER) as u64);
+-        let Some((back, more)) = tables.back.number(distances(), after) else {
+-            return Err(Error::Invalid)
+-        };
++        let (back, more) = tables.back.number(distances(), after)?;
+         (after, step.number(bits.word), back, more)
+     };
+     if total as u64 > bits.count {
+-        return Err(Error::Invalid);
++        return None;
+     }
+-    let room = window.len() - end;
+     if run == 0 {
+-        if step.count as usize > room {
+-            return Err(Error::TooSmall);
+-        }
+-        return Ok((bits.skip(total as u64), put_literals(window, end, &step)));
++        store16(window, end, step.low);
++        return Some((bits.skip(total as u64), end + step.count as usize));
+     }
+     let distance = step.number(bits.word);
+     if distance > end {
+-        return Err(Error::Invalid);
+-    }
+-    if run > room {
+-        return Err(Error::TooSmall);
++        return None;
+     }
+-    Ok((
+-        bits.skip(total as u64),
+-        copy_exact(window, end, run, distance),
+-    ))
++    Some((bits.skip(total as u64), copy(window, end, run, distance)))
+ }
+ 
++/// How far a call came in a block.
++#[derive(Clone, Copy)]
++pub struct Part {
++    pub bits: Bits,
++    pub end: usize,
++    /// The block ended. If it didn't, the window has no room for just any symbol.
++    pub is_over: bool,
++}
++
++/// Decodes a block's data until it ends or the window is full, or says that it isn't valid. The block goes on from there
++/// with the same tables, once there is room.
+ pub fn symbols(
+     tables: &Tables,
+     input: &[u8],
+     mut bits: Bits,
+     window: &mut [u8],
+     mut end: usize,
+-) -> Result<(Bits, usize), Error>
++) -> Option<Part>
+     requires ready { specs.Ready tables.now }
+     requires reads { specs.Reads input.now bits 0 }
+-    requires end { end ≤ length window.old }
+-    ensures { specs.Gives (specs.rest tables.now input.now bits (take end window.old)) input.now window.new result }
++    requires room { end + 322 ≤ length window.old }
++    ensures { specs.Comes tables.now input.now bits (take end window.old) window.new result }
+ {
+     'turns: loop {
+         bits = bits.fill(input);
+@@ -290,20 +273,20 @@
+             Found::Entry(step, total) => (step, total),
+             Found::End(length) => {
+                 return if length > bits.count {
+-                    Err(Error::Invalid)
++                    None
+                 } else {
+-                    Ok((bits.skip(length), end))
++                    Some(Part { bits: bits.skip(length), end, is_over: true })
+                 };
+             }
+-            Found::Nothing => return Err(Error::Invalid),
++            Found::Nothing => return None,
+         };
+         let mut reached = any(tables, bits, step, total, window, end)?;
+         if input.len() - bits.next >= 8 && reached.1 > AWAY && window.len() - reached.1 >= SLACK {
+-            let Some(further) = fast(tables, input, reached.0, window, reached.1) else {
+-                return Err(Error::Invalid)
+-            };
+-            reached = further;
++            reached = fast(tables, input, reached.0, window, reached.1)?;
+         }
+         (bits, end) = reached;
++        if window.len() - end < SLACK {
++            return Some(Part { bits, end, is_over: false });
++        }
+     }
+ }
+--- a/lemmas/specs/Ratio.antt
++++ b/lemmas/specs/Ratio.antt
+@@ -1,5 +1,6 @@
+ -- Copyright 2026 Anthropic PBC
+ -- SPDX-License-Identifier: Apache-2.0
++-- Modified by Kixel, 2026-12-24
+ 
+ -- A bit gives 129 bytes at most, since a match of 258 takes two bits at least.
+ 
+@@ -37,8 +38,8 @@
+ after [] r h = h
+ after (b ∷ w) r h = after w r h.1
+ 
+-record Has {X : Type 0} (P : X → Type 0) (x : Option X) : Type 0 where
+-  holds : Holds P x
++pub record Has {X : Type 0} (P : X → Type 0) (x : Option X) : Type 0 where
++  pub holds : Holds P x
+ 
+ no : {X : Type 0} {P : X → Type 0} → Has P none
+ no = record { holds = tt }
+@@ -168,7 +169,7 @@
+ 
+ -- ---- blocks
+ 
+-abbrev Paid : (bs out : List ℕ) → List ℕ × List ℕ → Type 0
++abbrev pub Paid : (bs out : List ℕ) → List ℕ × List ℕ → Type 0
+ Paid bs out p = IsBits p.1 × (length p.0 + 129 * length p.1 ≤ length out + 129 * length bs)
+ 
+ coded_paid : (ws ds : List (List ℕ)) (f : ℕ) (bs out : List ℕ)
+@@ -223,7 +224,7 @@
+     weaker (Paid bs out) _ (coded_paid (words h.0) (words h.1) (suc (length h.2)) h.2 out l.holds.0)
+       λ p k. (k.0, omega (k.1, l.holds.1))
+ 
+-block_paid : (kind : ℕ) (bs out : List ℕ) → IsBits bs → Has (Paid bs out) (block kind bs out)
++pub block_paid : (kind : ℕ) (bs out : List ℕ) → IsBits bs → Has (Paid bs out) (block kind bs out)
+ unfolding block
+ block_paid zero bs out is = stored_paid bs out is
+ block_paid (suc zero) bs out is =

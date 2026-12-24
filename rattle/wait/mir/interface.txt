@@ -1,60 +1,3 @@
-public_type wait::history::Appends {
-    doc Lists of which one owner has the whole, and any number of others a prefix.
-    send
-    sync
-}
-public_impl wait::history "Algebra" for "Appends"
-public_type wait::history::Ledger {
-    doc The whole list, which a source keeps under its lock.
-    derive "Drop"
-    field "whole" "Element<Appends>" private
-    ghost "owns"
-    send
-    sync
-    drop "wait::history::Ledger::impl-Drop::drop"
-}
-public_type wait::history::Seen {
-    doc The list as it was at some time.
-    derive "Drop"
-    field "prefix" "Element<Appends>" private
-    ghost "keeps"
-    send
-    sync
-    drop "wait::history::Seen::impl-Drop::drop"
-}
-public_impl wait::history "std::marker::Model" for "Ledger"
-public_impl wait::history "std::marker::Model" for "Seen"
-public_fn "wait::history::impl-Ledger::new" {
-    on "Ledger" "wait::history::Ledger"
-    total
-    result "Ledger" "wait::history::Ledger"
-    clause "ghost"
-    clause "ensures"
-}
-public_fn "wait::history::impl-Ledger::append" {
-    on "Ledger" "wait::history::Ledger"
-    total
-    receiver "&mut self" "wait::history::Ledger"
-    clause "ghost"
-    clause "ensures"
-}
-public_fn "wait::history::impl-Ledger::witness" {
-    on "Ledger" "wait::history::Ledger"
-    total
-    receiver "&mut self" "wait::history::Ledger"
-    result "Seen" "wait::history::Seen"
-    clause "ensures"
-    clause "ensures"
-}
-public_fn "wait::history::impl-Ledger::compare" {
-    doc What was seen of this ledger is still where it was. It says nothing of another ledger's.
-    on "Ledger" "wait::history::Ledger"
-    total
-    receiver "&mut self" "wait::history::Ledger"
-    parameter seen "&mut Seen" "wait::history::Seen"
-    clause "ensures"
-    clause "ensures"
-}
 public_type wait::state::State {
     doc What a source tells its waiters. These alone decide whether a key is met.
     derive "Clone"
@@ -911,3 +854,4 @@ public_fn wait::cases::wait_cases {
     parameter bytes "&[u8]"
     result "u64"
 }
+crate history

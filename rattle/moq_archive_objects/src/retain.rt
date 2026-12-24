@@ -1,0 +1,241 @@
+//! What a recorder keeps of a track, and deletes once it is too old: a window and its grace after newer media took its place.
+
+use moq_archive::key::{ID_MAX, Start};
+
+/// An object that newer media took the place of.
+#[derive(Clone, Copy, Drop)]
+struct Past {
+    start: Start,
+    /// The last group in it.
+    last: u64,
+    /// When that was.
+    at: u64,
+}
+
+/// A record of skips.
+#[derive(Clone, Copy, Drop)]
+struct Skip {
+    sequence: u64,
+    /// The last group in it.
+    high: u64,
+    /// When the media around it was replaced, if it was.
+    at: Option<u64>,
+}
+
+/// What to delete from the store.
+#[derive(Debug, Drop)]
+pub struct Pruned {
+    pub objects: Vec<Start>,
+    /// The sequences of skip records.
+    pub skips: Vec<u64>,
+}
+
+/// The objects and skip records of one track that a recorder will delete. All times are of one clock, in one unit.
+#[derive(Drop)]
+pub struct Retention {
+    /// How long an object is kept after newer media took its place.
+    keep: u64,
+    /// The newest media, and a later object that only ends its last group. They are never deleted.
+    newest: Vec<Start>,
+    /// The last group of the newest media.
+    reached: Option<u64>,
+    past: Vec<Past>,
+    /// The last group of any that newer media took the place of, deleted or not.
+    passed: Option<u64>,
+    /// When the last one that was deleted had been replaced.
+    pruned: Option<u64>,
+    skips: Vec<Skip>,
+    next_skip: u64,
+}
+
+/// Whether it is too old.
+fn is_old(keep: u64, now: u64, at: u64) -> bool
+    ensures { result ≡ leb (at + keep) now }
+{
+    now >= at && now - at >= keep
+}
+
+/// Whether a later record was stored.
+fn is_followed(sequence: u64, next: u64) -> bool
+    ensures { result ≡ ltb (sequence + 1) next }
+{
+    sequence < next && next - sequence > 1
+}
+
+/// When media with a group after `high` was replaced, first of these.
+fn replaced(past: &[Past], high: u64) -> Option<u64>
+    ensures { result ≡ specs.replaced past.now high }
+{
+    'each: for it in past {
+        if it.last > high {
+            return Some(it.at);
+        }
+    }
+    None
+}
+
+fn earlier(one: Option<u64>, other: u64) -> Option<u64>
+    ensures { result ≡ specs.earlier one other }
+{
+    match one {
+        Some(one) if one <= other => Some(one),
+        _ => Some(other),
+    }
+}
+
+impl Retention {
+    /// Of a track whose next skip record is this one.
+    pub fn new(keep: u64, next_skip: u64) -> Retention
+        ensures { (result.past ≡ []) × (result.newest ≡ []) × (result.skips ≡ []) × (result.keep ≡ keep) }
+    {
+        Retention {
+            keep,
+            newest: Vec::new(),
+            reached: None,
+            past: Vec::new(),
+            passed: None,
+            pruned: None,
+            skips: Vec::new(),
+            next_skip,
+        }
+    }
+
+    /// Newer media, up to group `last`, which takes the place of what was the newest.
+    pub fn closed(&mut self, start: Start, last: u64, now: u64)
+        ensures newest { self.new.newest ≡ [ start ] }
+        ensures past {
+            self.new.past ≡ elim self.old.reached [
+                Some reached ↦ self.old.past ++ specs.replace reached now self.old.newest
+                | None ↦ self.old.past
+            ]
+        }
+        ensures skips {
+            self.new.skips ≡ elim self.old.reached [
+                Some reached ↦ specs.replace_skips reached now self.old.skips
+                | None ↦ self.old.skips
+            ]
+        }
+    {
+        if let Some(reached) = self.reached {
+            self.passed = match self.passed {
+                Some(passed) if passed >= reached => Some(passed),
+                _ => Some(reached),
+            };
+            'past: for start in self.newest.as_slice() {
+                self.past.push(Past { start: *start, last: reached, at: now });
+            }
+            let mut skips = Vec::new();
+            'skips: for skip in self.skips.as_slice() {
+                let at = if skip.at.is_none() && skip.high < reached { Some(now) } else { skip.at };
+                skips.push(Skip { sequence: skip.sequence, high: skip.high, at });
+            }
+            self.skips = skips;
+        }
+        self.newest = Vec::new();
+        self.newest.push(start);
+        self.reached = Some(last);
+    }
+
+    /// An object that only ends the newest media's last group. It goes when that does.
+    pub fn ended(&mut self, start: Start)
+        ensures { self.new.newest ≡ self.old.newest ++ [ start ] }
+        ensures same { (self.new.past ≡ self.old.past) × (self.new.skips ≡ self.old.skips) }
+    {
+        self.newest.push(start);
+    }
+
+    /// Takes in a skip record that an earlier run stored, and says whether it is after the others.
+    pub fn stored(&mut self, sequence: u64, high: u64, now: u64) -> bool
+        ensures {
+            self.new.skips ≡ cond result
+              (self.old.skips ++ [ specs.skip_of self.old sequence high now ])
+              self.old.skips
+        }
+        ensures same { (self.new.past ≡ self.old.past) × (self.new.newest ≡ self.old.newest) }
+    {
+        if sequence < self.next_skip || sequence > ID_MAX {
+            return false;
+        }
+        let at = match replaced(&self.past, high) {
+            Some(at) => Some(at),
+            None => match self.passed {
+                // The media around it was deleted.
+                Some(passed) if passed > high => Some(self.pruned.unwrap_or(now)),
+                _ => None,
+            },
+        };
+        self.skips.push(Skip { sequence, high, at });
+        self.next_skip = sequence + 1;
+        true
+    }
+
+    /// Numbers a new skip record, whose last group is `high`, unless there is no number left.
+    pub fn skip(&mut self, high: u64, now: u64) -> Option<u64>
+        ensures { (sequence : ℕ) → result ≡ Some sequence → sequence ≡ self.old.next_skip }
+    {
+        let sequence = self.next_skip;
+        if self.stored(sequence, high, now) { Some(sequence) } else { None }
+    }
+
+    /// When `prune` next has something to delete.
+    pub fn due(&self) -> Option<u64>
+        ensures {
+            (now : ℕ) → now < 2 ^ 64
+            → (specs.any_old self.now.keep now self.now.past || specs.any_old_skip self.now.keep now self.now.next_skip self.now.skips)
+              ≡ specs.is_by result now
+        }
+    {
+        let mut due = None;
+        'past: for it in self.past.as_slice() {
+            if let Some(at) = it.at.checked_add(self.keep) {
+                due = earlier(due, at);
+            }
+        }
+        'skips: for skip in self.skips.as_slice() {
+            if is_followed(skip.sequence, self.next_skip) {
+                if let Some(at) = skip.at {
+                    if let Some(at) = at.checked_add(self.keep) {
+                        due = earlier(due, at);
+                    }
+                }
+            }
+        }
+        due
+    }
+
+    /// Forgets all that is too old, and only that, and says what it was. The last skip record stays, whatever its age, since a
+    /// restarted recorder counts on from it.
+    pub fn prune(&mut self, now: u64) -> Pruned
+        ensures objects { result.objects ≡ specs.starts (specs.old self.old.keep now self.old.past) }
+        ensures past { self.new.past ≡ specs.young self.old.keep now self.old.past }
+        ensures skips { result.skips ≡ specs.sequences (specs.old_skips self.old.keep now self.old.next_skip self.old.skips) }
+        ensures left { self.new.skips ≡ specs.young_skips self.old.keep now self.old.next_skip self.old.skips }
+        ensures newest { self.new.newest ≡ self.old.newest }
+    {
+        let mut pruned = Pruned { objects: Vec::new(), skips: Vec::new() };
+        let mut past = Vec::new();
+        'past: for it in self.past.as_slice() {
+            if is_old(self.keep, now, it.at) {
+                self.pruned = Some(it.at);
+                pruned.objects.push(it.start);
+            } else {
+                past.push(*it);
+            }
+        }
+        let mut skips = Vec::new();
+        'skips: for skip in self.skips.as_slice() {
+            let old = match skip.at {
+                Some(at) => is_followed(skip.sequence, self.next_skip) && is_old(self.keep, now, at),
+                None => false,
+            };
+            if old {
+                pruned.skips.push(skip.sequence);
+            } else {
+                skips.push(*skip);
+            }
+        }
+        self.past = past;
+        self.skips = skips;
+        pruned
+    }
+}

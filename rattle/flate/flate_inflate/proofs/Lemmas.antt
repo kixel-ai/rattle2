@@ -1,0 +1,241 @@
+-- What a frame gives, by what its blocks give after the kept end of the group.
+from Rattle.common.specs.Reading use Reads, position, unread
+from Rattle.common.types use bits-Bits as Bits
+from Rattle.flate_flush.specs.Flush use flush, frame, tail
+from Rattle.flate_flush.specs.Frames use is_flush, keeps_more
+from Rattle.flate_flush.specs.Grows use Agree, Reaches, grown
+from Rattle.flate_flush.specs.Moves use flush_move
+from Rattle.flate_flush.specs.Keeps use
+    Keeps, flush_adds_few, flush_keeps, flush_of_whole, keeps_all, keeps_drop, keeps_less,
+    refused_keeps
+from Rattle.flate_flush.specs.Steps use flush_done, flush_head, flush_longer, unless_last
+from Rattle.flate_inflate.specs use Leads, Wrong, after, onto
+from Rattle.flate_inflate.types use Refused
+from Rattle.format.specs.Bits use bits
+from Rattle.format.specs.Parser use and_then, if◌then◌else◌
+from Rattle.lemmas.specs.Base use
+    Bool, List, Option, [], and_mask, ap, append-nil, append_assoc, bit_and, drop, drop-take, drop_all, drop_at, false, inl, inr, length, lengths,
+    none, none-ne-some, refl, some, some-injective, split, subst, suc, sym, take, take_all, take_at, true, ℕ, ◌%◌, ◌*◌, ◌++◌,
+    ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌==◌, ◌∙◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from Rattle.lemmas.specs.BitLaws use IsBits, bits-bits, length-bits
+from Rattle.lemmas.specs.Buffer use buffer-peek
+from Rattle.lemmas.specs.Chained.Bits use pick
+from Rattle.lemmas.specs.Chained.Deflate use Decoded, block
+from Rattle.lemmas.specs.Fuel use block_follows, coded_alike
+from Rattle.lemmas.specs.Num use ahead, ahead-split
+from Rattle.lemmas.specs.Readers use held
+from Rattle.lemmas.specs.Steps use coded
+from native.List use drop-append_of_le, length-append, length-drop
+from std.Path use ap₂
+
+-- ---- a block
+
+pub headed : {input : List ℕ} {b : Bits} {head : ℕ} (out : List ℕ)
+    → Reads input b 64
+    → 3 ≤ b.count
+    → head ≡ bit_and b.word 7
+    → flush (unread input b) out
+      ≡ and_then (block (head / 2) (ahead input (position b + 3)) out) (unless_last (head % 2))
+headed {input = input} {b = b} out r three is =
+    rw (is ∙ and_mask b.word 3 ∙ buffer-peek r.buffered 3 omega) (
+      ap (λ bs. flush bs out) (ahead-split input (position b) 3 omega) ∙ flush_head _ _ out omega)
+
+pub last_fails : (d : Decoded) (final : ℕ) → final ≡ 1 → and_then d (unless_last final) ≡ none
+unfolding and_then pick
+last_fails none final h = refl
+last_fails (some q) final h = ap (λ (n : ℕ). unless_last n q.0 q.1) h
+
+pub at_end : (input out : List ℕ) (at : ℕ) → length input * 8 ≤ at → flush (ahead input at) out ≡ some out
+unfolding ahead
+at_end input out at h =
+    ap (λ bs. flush bs out) (drop_all at (bits input) (omega (length-bits input))) ∙ flush_done out
+
+-- ---- a frame
+
+abbrev pub all : List ℕ → List ℕ
+all sent = bits (sent ++ tail)
+
+-- a list of less than half of the memory's addresses is all that a `Vec` holds
+pub too_large : (sent past : List ℕ) (size limit : ℕ) → limit ≤ 2 * size → Wrong sent size limit past Refused.WrongSize
+too_large sent past size limit h = λ out e. inr h
+
+pub nothing_has : (sent past : List ℕ) (size limit : ℕ)
+    → length sent ≡ 0
+    → size ≢ 0
+    → Wrong sent size limit past Refused.WrongSize
+unfolding frame
+nothing_has [] past size limit e' any = λ out e. inl λ same.
+    any (omega (ap (λ (x : List ℕ). length x) (some-injective _ _ e), same, lengths))
+nothing_has (x ∷ xs) past size limit e' any = absurd omega
+
+-- 1032 bytes for each that is read at most
+pub too_many : (sent past : List ℕ) (size limit : ℕ)
+    → length sent + 4 < size / 1032
+    → Wrong sent size limit past Refused.WrongSize
+unfolding frame
+too_many sent past size limit past_all = λ out e. inl (few sent out past_all e)
+  where
+    few : (sent out : List ℕ) → length sent + 4 < size / 1032 → frame sent past ≡ some (past ++ out) → length out ≢ size
+    few [] out h e same = omega (h, ap (λ (x : List ℕ). length x) (some-injective _ _ e), lengths)
+    few (x ∷ xs) out h e same =
+        omega (h, flush_adds_few (all (x ∷ xs)) past past (bits-bits (x ∷ xs ++ tail)) (keeps_all past) out e,
+          length-bits (x ∷ xs ++ tail), lengths)
+
+-- w is what the decoder kept of the past, and v is the end of it that is still in the window
+mod _ (sent : List ℕ) {past w v : List ℕ} (any : 0 < length sent) (l : Keeps w v) (k : Keeps past w) where
+  near : Keeps past v
+  near = keeps_less past w v k l
+
+  bit : IsBits (all sent)
+  bit = bits-bits (sent ++ tail)
+
+  after-it : (out : List ℕ) → frame sent past ≡ some (past ++ out) → flush (all sent) v ≡ some (v ++ out)
+  after-it out e = flush_of_whole (all sent) past v bit near out (sym (is_flush sent past any) ∙ e)
+
+  pub malformed : flush (all sent) v ≡ none → frame sent past ≡ none
+  malformed e = is_flush sent past any ∙ refused_keeps (all sent) past v bit near e
+
+  pub other_size : (size limit : ℕ)
+      → ((o : List ℕ) → flush (all sent) v ≡ some o → length o ≢ length v + size)
+      → Wrong sent size limit past Refused.WrongSize
+  other_size size limit other = λ out e. inl λ same. other (v ++ out) (after-it out e) (omega (lengths, same))
+
+  pub gives : (o : List ℕ)
+      → flush (all sent) v ≡ some o
+      → (frame sent past ≡ some (past ++ drop (length v) o)) × Keeps (past ++ drop (length v) o) o
+  gives o e =
+      let (t, is, moved, kept) = flush_keeps (all sent) past v bit near o e in
+      let same : t ≡ drop (length v) o =
+        sym (drop_at v t (length v) refl) ∙ ap (λ (x : List ℕ). drop (length v) x) (sym is) in
+      (is_flush sent past any ∙ moved ∙ ap {B = Option (List ℕ)} some (ap (λ (x : List ℕ). past ++ x) same),
+        subst (λ (x : List ℕ). Keeps (past ++ x) o) same kept)
+
+-- ---- a frame while it is read
+
+pub goes_on : {d : Decoded} {q : List ℕ × List ℕ} → d ≡ some q → and_then d (unless_last 0) ≡ flush q.1 q.0
+unfolding and_then if◌then◌else◌
+goes_on e = ap (λ (d : Decoded). and_then d (unless_last 0)) e
+
+pub refused : {d : Decoded} → d ≡ none → and_then d (unless_last 0) ≡ none
+unfolding and_then
+refused e = ap (λ (d : Decoded). and_then d (unless_last 0)) e
+
+-- The rest gives at least what the block does.
+pub longer : (d : Decoded) (x : List ℕ)
+    → and_then d (unless_last 0) ≡ some x
+    → (q : List ℕ × List ℕ) × (d ≡ some q) × length q.0 ≤ length x
+unfolding and_then if◌then◌else◌
+longer none x e = absurd (none-ne-some x e)
+longer (some q) x e = (q, refl, flush_longer q.1 q.0 x e)
+
+pub after_longer : (kind : ℕ) (bs w x : List ℕ) → after kind bs w ≡ some x → length w ≤ length x
+after_longer kind bs w x e =
+    let (q, is, more) = longer (block kind bs w) x e in omega (more, (block_follows kind bs w q is).0)
+
+pub coded_longer : (ws ds : List (List ℕ)) (bs w x : List ℕ)
+    → and_then (coded ws ds bs w) (unless_last 0) ≡ some x
+    → length w ≤ length x
+coded_longer ws ds bs w x e =
+    let (q, is, more) = longer (coded ws ds bs w) x e in
+    omega (more, (held (coded_alike ws ds (suc (length bs)) (suc (length bs)) bs w omega omega) q is).0)
+
+mod _ {whole : Option (List ℕ)} {front : List ℕ} {start : ℕ} where
+  pub like : {r r' : Option (List ℕ)} → r ≡ r' → Leads whole front start r → Leads whole front start r'
+  like e l = subst (λ (r : Option (List ℕ)). Leads whole front start r) e l
+
+  pub ended : {w : List ℕ}
+      → Leads whole front start (some w)
+      → (whole ≡ some (front ++ drop start w)) × Keeps (front ++ drop start w) w
+  unfolding onto
+  ended {w} l = (l.is, l.near w refl)
+
+  pub stops : {r : Option (List ℕ)} → Leads whole front start r → r ≡ none → whole ≡ none
+  unfolding onto
+  stops l e = l.is ∙ ap (onto front start) e
+
+  -- What is left makes the frame longer than it said.
+  pub too_long : {r : Option (List ℕ)} (before : ℕ)
+      → Leads whole front start r
+      → ((x : List ℕ) → r ≡ some x → before + start < length front + length x × start ≤ length x)
+      → (o : List ℕ) → whole ≡ some o → before < length o
+  unfolding onto
+  too_long {r} before l more o e = go r l more
+    where
+      go : (r : Option (List ℕ)) → Leads whole front start r
+          → ((x : List ℕ) → r ≡ some x → before + start < length front + length x × start ≤ length x)
+          → before < length o
+      go none l more = absurd (none-ne-some o (sym l.is ∙ e))
+      go (some x) l more =
+          let is : o ≡ front ++ drop start x = some-injective _ _ (sym e ∙ l.is) in
+          omega (more x refl, ap (λ (y : List ℕ). length y) is, length-append front (drop start x), length-drop start x)
+
+-- At the start, the window has only what came before the frame.
+pub begins : (bs w : List ℕ) → IsBits bs → Leads (flush bs w) (w ++ []) (length w) (flush bs w)
+unfolding onto grown
+begins bs w b = go (flush bs w) (flush_move bs [] w b (inl refl))
+  where
+    go : (r : Option (List ℕ)) → Agree [] w (flush bs w) r → Leads r (w ++ []) (length w) r
+    go r (none, a, c) = record {
+      is = c ∙ sym (ap (onto (w ++ []) (length w)) c);
+      near = λ x e. absurd (none-ne-some x (sym c ∙ e));
+    }
+    go r (some t, a, c) =
+        let same : (w ++ []) ++ drop (length w) (w ++ t) ≡ w ++ t =
+          ap₂ (λ (a b : List ℕ). a ++ b) (append-nil w) (drop_at w t (length w) refl) in
+        record {
+          is = c ∙ sym (ap (onto (w ++ []) (length w)) c ∙ ap {B = Option (List ℕ)} some same);
+          near = λ x e.
+            let is : x ≡ w ++ t = some-injective _ _ (sym e ∙ c) in
+            subst (λ (x : List ℕ). Keeps ((w ++ []) ++ drop (length w) x) x) (sym is)
+              (subst (λ (y : List ℕ). Keeps y (w ++ t)) (sym same) (keeps_all (w ++ t)));
+        }
+
+-- The output takes what is new, and the window keeps an end of its text.
+pub moves : {whole : Option (List ℕ)} {front w : List ℕ} {start : ℕ} (gone : ℕ) (K : List ℕ → Option (List ℕ))
+    → start ≤ length w
+    → (gone ≡ 0) ⊎ (32768 + gone ≤ length w)
+    → ((p v : List ℕ) → Reaches p v → Agree p v (K (p ++ v)) (K v))
+    → Leads whole front start (K w)
+    → Leads whole (front ++ drop start w) (length (drop gone w)) (K (drop gone w))
+unfolding onto grown
+moves {whole} {front} {w} {start} gone K within far agree l =
+    let kept = keeps_drop w gone far in
+    go kept (agree kept.before v kept.far)
+  where
+    v : List ℕ
+    v = drop gone w
+    go : (kept : Keeps w v) → Agree kept.before v (K (kept.before ++ v)) (K v) → Leads whole (front ++ drop start w) (length v) (K v)
+    go kept (none, a, c) =
+        let nothing : K w ≡ none = ap K kept.is ∙ a in
+        record {
+          is = l.is ∙ ap (onto front start) nothing ∙ sym (ap (onto (front ++ drop start w) (length v)) c);
+          near = λ x e. absurd (none-ne-some x (sym c ∙ e));
+        }
+    go kept (some t, a, c) =
+        let there : K w ≡ some (w ++ t) =
+          ap K kept.is ∙ a ∙ ap {B = Option (List ℕ)} (λ (x : List ℕ). some (x ++ t)) (sym kept.is) in
+        let same : front ++ drop start (w ++ t) ≡ (front ++ drop start w) ++ drop (length v) (v ++ t) =
+          ap (λ (x : List ℕ). front ++ x) (drop-append_of_le start w t within) ∙ sym (append_assoc front (drop start w) t)
+          ∙ sym (ap (λ (x : List ℕ). (front ++ drop start w) ++ x) (drop_at v t (length v) refl)) in
+        record {
+          is = l.is ∙ ap (onto front start) there ∙ ap {B = Option (List ℕ)} some same
+            ∙ sym (ap (onto (front ++ drop start w) (length v)) c);
+          near = λ x e.
+            subst (λ (x : List ℕ). Keeps ((front ++ drop start w) ++ drop (length v) x) x) (some-injective _ _ (sym c ∙ e))
+              (subst (λ (y : List ℕ). Keeps y (v ++ t)) same
+                (keeps_less _ (w ++ t) (v ++ t) (l.near _ there) (keeps_more w v t kept)));
+        }
+
+-- ---- the window
+
+-- The end of a list, where a new list starts with it.
+pub copied : (w new more : List ℕ) (end keep len : ℕ)
+    → end ≤ length w
+    → keep ≤ end
+    → keep ≤ len
+    → new ≡ take len (drop (end - keep) (take end w)) ++ more
+    → take keep new ≡ drop (end - keep) (take end w)
+copied w new more end keep len h k room is =
+    ap (λ (x : List ℕ). take keep x) is
+    ∙ take_at (take len (drop (end - keep) (take end w))) more keep (omega lengths)
+    ∙ take_all len (drop (end - keep) (take end w)) (omega lengths)

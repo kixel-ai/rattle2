@@ -18,6 +18,7 @@ exports = [
   "moq_wire::path::relative_path",
   "moq_wire::clock",
   "moq_wire::ledger",
+  "moq_wire::ledger_flow",
   "moq_wire::paths",
   "moq_wire::times",
   "moq_wire::codes",
@@ -71,3 +72,28 @@ interpreted = [
 
 # It prints a line for each call in `mir/calls.txt`.
 calls = "moq_wire::recorded"
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/wire"
+
+[[rs.benches]]
+package = "parity/wire"
+name = "wire"
+pairs = [
+  [
+    "read_and_write[*/port]",
+    "read_and_write[*/moq]",
+  ],
+  [
+    "ledger_flow[*/port]",
+    "ledger_flow[*/moq]",
+  ],
+]
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/wire"
+checkout = "moq.wire"
+answers = "moq.txt"
+count = 4000000

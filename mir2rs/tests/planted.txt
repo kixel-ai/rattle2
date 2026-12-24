@@ -17,6 +17,11 @@ hls-race | race | hls | threads | tsan | data race
 fanout-saturating | saturating | fanout | interpreter | debug | left == right
 fanout-leak | leak | fanout | interpreter | asan | LeakSanitizer
 fanout-race | race | fanout | threads | tsan | data race
+priority-order | order | moq_priority | interpreter | debug | unchecked_sub cannot overflow
+priority-leak | leak | moq_priority | interpreter | asan | LeakSanitizer
+lock_free-order | order | lock_free | interpreter | debug | left == right
+lock_free-leak | leak | lock_free | ring | asan | LeakSanitizer
+lock_free-race | race | lock_free | threads | tsan | data race
 slab-saturating | saturating | slab | interpreter | debug | left == right
 slab-precondition | subtraction | slab | interpreter | debug | unsafe precondition
 slab-bounds | bounds | slab | interpreter | debug | unsafe precondition
@@ -49,8 +54,13 @@ route-less | less | moq_route | interpreter tree_cases | debug | unsafe precondi
 model-select | lane-choice | moq_model | interpreter hashed_cases | debug | unsafe precondition
 model-saturating | saturating | moq_model | interpreter | debug | left == right
 model-precondition | subtraction | moq_model | interpreter | debug | unsafe precondition
-model-bounds | bounds | moq_model | interpreter flate_cases | asan | -buffer-overflow
+model-bounds | bounds | moq_model | interpreter | asan | -buffer-overflow
 model-leak | leak | moq_model | moq | asan | LeakSanitizer
+flate-remainder | remainder | flate | interpreter | debug | left == right
+flate-less | less | flate | interpreter | debug | unsafe precondition
+flate-precondition | subtraction | flate | interpreter | debug | unsafe precondition
+flate-bounds | bounds | flate | interpreter | asan | -buffer-overflow
+flate-leak | leak | flate | interpreter | asan | LeakSanitizer
 track-saturating | saturating | moq_track | interpreter | debug | left == right
 track-precondition | subtraction | moq_track | interpreter | debug | unsafe precondition
 track-bounds | bounds | moq_track | interpreter cache_cases | debug | left == right
@@ -87,6 +97,10 @@ qmux-saturating | saturating | qmux | cases | debug | left == right
 qmux-precondition | subtraction | qmux | cases | debug | unsafe precondition
 qmux-bounds | bounds | qmux | cases | asan | -buffer-overflow
 qmux-leak | leak | qmux | cases | asan | LeakSanitizer
+streams-saturating | saturating | kuic_streams | cases | debug | left == right
+streams-precondition | subtraction | kuic_streams | cases | debug | unsafe precondition
+streams-bounds | bounds | kuic_streams | cases | asan | -buffer-overflow
+streams-leak | leak | kuic_streams | cases | asan | LeakSanitizer
 rtmp-remainder | remainder | kodecs_rtmp_wire | interpreter | debug | left == right
 rtmp-bounds | bounds | kodecs_rtmp_wire | interpreter amf0_cases | debug | left == right
 rtmp-leak | leak | kodecs_rtmp_wire | interpreter | asan | LeakSanitizer
@@ -96,6 +110,9 @@ h265-leak | leak | kodecs_h265 | interpreter | asan | LeakSanitizer
 h264-order | order | kodecs_h264 | interpreter | debug | left == right
 h264-precondition | subtraction | kodecs_h264 | interpreter | debug | unsafe precondition
 h264-leak | leak | kodecs_h264 | interpreter | asan | LeakSanitizer
+av1-order | order | av1_sequence | interpreter | debug | left == right
+av1-precondition | subtraction | av1_sequence | interpreter | debug | unsafe precondition
+av1-leak | leak | av1_sequence | interpreter | asan | LeakSanitizer
 opus-order | order | opus_range | interpreter | debug | unsafe precondition
 opus-bounds | bounds | opus_range | interpreter | debug | left == right
 mux-remainder | remainder | moq_mux_core | interpreter | debug | left == right
@@ -125,6 +142,7 @@ place-alignment | place-alignment | mir2rs | runs | debug | misaligned pointer
 pointer-units | pointer-units | mir2rs | runs | debug | an_enum_with_a_pointer
 wake-count | wake-count | mir2rs | runs | debug | a_wake_has_its_count
 non-null | non-null | mir2rs | runs | debug | unsafe precondition
+non-null-field | non-null-field | mir2rs | runs | debug | unsafe precondition
 field-alignment | field-alignment | spike boundary | interpreter | debug | another alignment
 bitmask | bitmask | boundary | interpreter | debug | left == right
 lane-order | lane-order | h264_transform | interpreter | debug | left == right
@@ -132,6 +150,9 @@ lane-choice | lane-choice | h264_transform | interpreter | debug | left == right
 lane-fold | lane-fold | h264_transform | interpreter | debug | unsafe precondition
 lane-width | lane-width | wire_simd | interpreter | debug | left == right
 lane-bounds | bounds | wire_simd | interpreter xor_cases | asan | -buffer-overflow
+kernels-bitmask | bitmask | kernels | interpreter start_codes | debug | left == right
+kernels-bounds | bounds | kernels | interpreter start_codes | asan | -buffer-overflow
+loudness-float | float | loudness | interpreter levels_of_sound | debug | left == right
 select | select | kongest | interpreter | debug | left == right
 wide | wide | boundary kongest | interpreter | armv7 | another alignment
 wide-slice | wide-slice | mir2rs | refuse | debug | it has another alignment

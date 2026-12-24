@@ -2,6 +2,7 @@
 members = [
   "ffi",
   "generated/*",
+  "json",
   "kuic_buffer",
   "migrate",
   "mir2js",
@@ -16,11 +17,16 @@ members = [
   "record/marks",
   "slab",
   "snek",
+  "snek-ffi",
+  "snek-ffi/replay",
+  "snek-std",
   "stand-ins",
   "track",
   "wait",
   "worker",
 ]
+# Checkouts there have workspaces of their own, which Cargo looks for only after it tried one that it already knows.
+exclude = [".tmp"]
 resolver = "3"
 
 [workspace.package]
@@ -44,6 +50,7 @@ record = { path = "record" }
 serde = { version = "1", features = ["derive"] }
 sha2 = { version = "0.11", default-features = false }
 siphasher = "1"
+snek-ffi = { path = "snek-ffi" }
 spike = { path = "generated/spike" }
 stand-ins = { path = "stand-ins" }
 tempfile = "3"
@@ -54,4 +61,18 @@ toml = "1"
 opt-level = 3
 
 [profile.dev.package.zstd-sys]
+opt-level = 3
+
+# The build of each generated crate translates its MIR, for each target of `snek test`, and `snek test` does it for the keys of its
+# passes. That takes ten times as long without optimizations.
+[profile.dev.package.mir2rs]
+opt-level = 3
+
+[profile.dev.package.rattle-ir]
+opt-level = 3
+
+[profile.release.package.mir2rs]
+opt-level = 3
+
+[profile.release.package.rattle-ir]
 opt-level = 3

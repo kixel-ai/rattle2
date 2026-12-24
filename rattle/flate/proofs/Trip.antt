@@ -1,0 +1,120 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Trip {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.flate.specs use InStep
+from Rattle.flate_flush.specs.Flush use frame
+from Rattle.flate_flush.specs.Keeps use Keeps, cancel, keeps_all
+from Rattle.flate_inflate.specs use Answers
+from Rattle.flate_deflate.types use Encoder
+from Rattle.flate_inflate.types use Decoder, Refused
+from Rattle.lemmas.specs.Base use
+    List, Option, [], suc, zero, ap, length, none, none-ne-some, some, refl, some-injective, subst, sym, take, ℕ, ◌*◌, ◌++◌, ◌<◌, ◌∷◌, ◌∙◌, ◌≡◌, ◌≤◌
+from Rattle.lemmas.specs.Ops use ops
+from Rattle.moq_data.specs.Flate use joined
+from Rattle.moq_data.specs.Written use joined-first, joined-none
+from RattleGenerated.Prelude use Err, None, Ok, Result, Some
+from native.List use get_elem?
+from Rattle.core.specs.Traits.Iterator use YieldsFirst
+from std.List use map, map-append
+from std.Path use ap₂
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+use Rattle.flate_deflate.specs as deflate
+use Rattle.flate_inflate.specs as inflate
+use Rattle.flate.crate.needs {𝓁} as needs
+
+-- One end of the group's content is in the encoder, and maybe another in the decoder.
+mod _ (content sent past w w' v : List ℕ) (limit : ℕ) (k : Keeps past w) (l : Keeps past v)
+      (gives : deflate.Gives content w w' sent) (small : 2 * length content < limit) where
+  mod _ (after : Option (List ℕ)) (r : Result (List (List ℕ)) Refused)
+        (answers : Answers sent (length content) limit (some v) after r) where
+    never : (e : Refused) → r ≡ Err e → ⊥
+    unfolding Answers
+    never e is = go e (subst (λ x. Answers sent (length content) limit (some v) after x) is answers).1
+      where
+        go : (e : Refused) → ((past : List ℕ) → Keeps past v → inflate.Wrong sent (length content) limit past e) → ⊥
+        go Refused.Malformed wrong = none-ne-some (past ++ content) (sym (wrong past l) ∙ (gives past k).0)
+        go Refused.WrongSize wrong = size (wrong past l content (gives past k).0)
+          where
+            size : (length content ≢ length content) ⊎ (limit ≤ 2 * length content) → ⊥
+            size (inl other) = other refl
+            size (inr large) = omega (large, small)
+
+    arrives : (out : List (List ℕ))
+        → r ≡ Ok out
+        → (joined out ≡ content) × (v' : List ℕ) × (after ≡ some v') × Keeps (past ++ content) v'
+    unfolding Answers
+    arrives out is =
+        let (_, v', kept, read) = subst (λ x. Answers sent (length content) limit (some v) after x) is answers in
+        let (same, keeps) = read past l in
+        let equal : joined out ≡ content =
+          cancel past (joined out) content (some-injective _ _ (sym same ∙ (gives past k).0)) in
+        (equal, v', kept, subst (λ (x : List ℕ). Keeps (past ++ x) v') equal keeps)
+
+-- A frame on its way from an encoder to a decoder.
+mod _ (e e' : Encoder) (d d' : Decoder) (content sent arrived : List ℕ) (size limit : ℕ) (r : Result (List (List ℕ)) Refused)
+      (before : InStep e d)
+      (gives : deflate.Gives content (deflate.kept e) (deflate.kept e') sent)
+      (is : arrived ≡ sent)
+      (long : size ≡ length content)
+      (small : 2 * length content < limit)
+      (answers : Answers arrived size limit (inflate.kept d) (inflate.kept d') r) where
+  known : Answers sent (length content) limit (some before.1) (inflate.kept d') r
+  known =
+      subst (λ (x : Option (List ℕ)). Answers sent (length content) limit x (inflate.kept d') r) before.3
+        (subst (λ (n : ℕ). Answers sent n limit (inflate.kept d) (inflate.kept d') r) long
+          (subst (λ (x : List ℕ). Answers x size limit (inflate.kept d) (inflate.kept d') r) is answers))
+
+  refused : (x : Refused) → r ≡ Err x → ⊥
+  refused = never content sent before.0 _ _ before.1 limit before.2 before.4 gives small _ r known
+
+  relayed : (out : List (List ℕ)) → r ≡ Ok out → (joined out ≡ content) × InStep e' d'
+  relayed out ok =
+      let (same, v, kept, keeps) = arrives content sent before.0 _ _ before.1 limit before.2 before.4 gives small _ r known out ok in
+      (same, (before.0 ++ content, v, (gives before.0 before.2).1, kept, keeps))
+
+pub trip-relay-unreachable!abort-allowed : needs.trip-relay-unreachable!abort-allowed-goal
+trip-relay-unreachable!abort-allowed known = absurd
+    (refused known.args.from.old known.args.from.new known.args.to.old known.args.to.new _ known.frame-sent.result known.deref.result.now _ _ _ known.requires known.frame-sent.ensures.gives
+      (grind ops) known.len.ensures.value (grind ops) known.frame.ensures.value _ known.in-Err.is)
+
+pub trip-relay-returns-clause-same : needs.trip-relay-returns-clause-same-goal
+trip-relay-returns-clause-same known =
+    (relayed known.args.from.old known.args.from.new known.args.to.old known.args.to.new _ known.frame-sent.result known.deref.result.now _ _ _ known.requires known.frame-sent.ensures.gives
+      (grind ops) known.len.ensures.value (grind ops) known.frame.ensures.value _ known.in-Ok.is).0
+
+pub trip-relay-returns-clause-in_step : needs.trip-relay-returns-clause-in_step-goal
+trip-relay-returns-clause-in_step known =
+    (relayed known.args.from.old known.args.from.new known.args.to.old known.args.to.new _ known.frame-sent.result known.deref.result.now _ _ _ known.requires known.frame-sent.ensures.gives
+      (grind ops) known.len.ensures.value (grind ops) known.frame.ensures.value _ known.in-Ok.is).1
+
+-- ---- the frames of a group
+
+take_more : {A : Type 0} (all : List A) (at : ℕ) (it : A) → get_elem? all at ≡ some it → take (suc at) all ≡ take at all ++ [ it ]
+take_more [] at it is = absurd (none-ne-some it is)
+take_more (x ∷ xs) zero it is = ap (λ y. y ∷ []) (some-injective _ _ is)
+take_more (x ∷ xs) (suc at) it is = ap (λ ys. x ∷ ys) (take_more xs at it is)
+
+pub trip-round_trip-frames-init : needs.trip-round_trip-frames-init-goal
+trip-round_trip-frames-init known =
+    (omega, grind ops, ([], [], start _ known.new.ensures.value, known.new-2.ensures.value, keeps_all []))
+  where
+    start : (w : List ℕ) → w ≡ [] → Keeps [] w
+    start w is = subst (λ (x : List ℕ). Keeps [] x) (sym is) (keeps_all [])
+
+pub trip-round_trip-frames-preserved : needs.trip-round_trip-frames-preserved-goal
+trip-round_trip-frames-preserved known =
+    let more = take_more known.args.frames.now known.frames.at _ known.element-frames.is in
+    ( grind ops
+    , ap (λ l. map joined l) known.push.ensures.value ∙ map-append joined known.frames.got [ known.relay.result ]
+      ∙ ap₂ (λ (l : List (List ℕ)) (x : List ℕ). l ++ [ x ]) known.frames.invariant.1 known.relay.ensures.same
+      ∙ grind (more)
+    , known.relay.ensures.in_step)
+
+-- ---- what safe Rust calls
+
+pub impl-Segments-next-returns : needs.impl-Segments-next-returns-goal
+impl-Segments-next-returns known = rw known.end-self (first known.args.self.old.of known.borrow-next.new known.next.result known.next.ensures.value.lower)
+  where
+    first : (old new : List (List ℕ)) (r : Option (List ℕ)) → YieldsFirst old r new
+        → elim r [ | Some part ↦ joined old ≡ part ++ joined new | None ↦ joined old ≡ [] ]
+    first old new (Some part) h = ap joined h ∙ joined-first part new
+    first old new None h = ap joined h.0 ∙ joined-none

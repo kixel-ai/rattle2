@@ -3,7 +3,7 @@
 use crate::owed::Owed;
 use kuic_base::varint::VarInt;
 use kuic_fields::{Dir, StreamId};
-use qmux_half::{End, Fail, Outbox};
+use qmux_half::{End, Fail, Outbox, Sending, Writes};
 use qmux_order::{Admission, LEVELS, Rank, Schedule, SendStalls, Wait, Waits, Wake, headroom};
 use std::collections::BTreeMap;
 
@@ -27,8 +27,8 @@ pub struct Ended {
 
 #[derive(Drop)]
 pub struct Outbound {
-    pub book: Outbox,
-    pub order: Schedule,
+    pub book: Outbox<Sending>,
+    pub order: Schedule<false>,
     line: Admission,
     stalls: SendStalls,
     /// Each stream that is gone, until its ID is released.

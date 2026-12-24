@@ -1,4 +1,4 @@
-//! What `rattle/moq_model/src/facade.rt` has, for moq-net's own model. `../fetch.sh` makes this a module of `model`, whose
+//! What `rattle/moq_model/src/facade.rt` has, for moq-net's own model. `../patch.sh` makes this a module of `model`, whose
 //! parts it can then call.
 
 use std::borrow::Cow;
@@ -1029,13 +1029,12 @@ pub fn receive_window(stream: Option<u64>, connection: Option<u64>) -> u64 {
     pace::window(stream.map(|stream| ReceiveWindow::new(connection, stream)))
 }
 
-pub fn constants() -> [u64; 6] {
+pub fn constants() -> [u64; 5] {
     [
         record::RUN_OVERHEAD,
         skips::RUN_OVERHEAD,
         pace::LOCAL,
         frame::SEGMENT as u64,
-        flate::CHUNK as u64,
         group::ENTRY_HEAP,
     ]
 }

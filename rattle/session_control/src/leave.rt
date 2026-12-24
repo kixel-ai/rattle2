@@ -1,0 +1,169 @@
+//! How a session goes away: what was said of that, and until when it may stay.
+
+use kio::clock::Instant;
+use moq_coding::SessionError;
+use std::time::Duration;
+
+/// The longest URI that a GOAWAY of ours has. moq-net sends 8192 bytes, and this takes as many.
+pub const URI_MAX: usize = 8000;
+
+/// Why a session ends.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Why {
+    /// The peer didn't leave in time after our GOAWAY.
+    Goaway,
+    /// It was closed, and what it owed is sent, or takes too long.
+    Close,
+}
+
+impl Why {
+    pub fn error(self) -> SessionError {
+        match self {
+            Why::Goaway => SessionError::GoawayTimeout,
+            Why::Close => SessionError::Cancel,
+        }
+    }
+}
+
+/// Until when a session stays.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Course {
+    /// No end is set.
+    Stay,
+    /// It ends then at the latest.
+    Until(Instant, Why),
+    /// It ends now.
+    Over(Why),
+}
+
+#[derive(Drop)]
+pub struct Leave {
+    now: Instant,
+    course: Course,
+    /// We opened the connection.
+    is_client: bool,
+    /// We said GOAWAY.
+    said: bool,
+    /// What the peer's GOAWAY had.
+    heard: Option<String>,
+    ghost ahead: { specs.Ahead now.nanos course },
+}
+
+impl Leave {
+    pub fn new(now: Instant, is_client: bool) -> Leave
+        ensures { (result.course ≡ types.Stay) × (result.now ≡ now) }
+    {
+        Leave { now, course: Course::Stay, is_client, said: false, heard: None }
+    }
+
+    pub fn is_client(&self) -> bool {
+        self.is_client
+    }
+
+    /// Whether either side said GOAWAY, after which nothing new is asked for.
+    pub fn is_going(&self) -> bool {
+        self.said || self.heard.is_some()
+    }
+
+    /// Notes our GOAWAY. False if it can't be said: only one may be, and only a server may name a URI.
+    pub fn say(&mut self, uri: &str) -> bool
+        ensures { (self.new.course ≡ self.old.course) × (self.new.now ≡ self.old.now) }
+        ensures once { result ≡ true → (self.old.said ≡ false) × (self.new.said ≡ true) }
+    {
+        if self.said || uri.len() > URI_MAX || (self.is_client && !uri.is_empty()) {
+            return false;
+        }
+        self.said = true;
+        true
+    }
+
+    /// Notes the peer's, with the same rules.
+    pub fn hear(&mut self, uri: &str) -> Result<(), SessionError>
+        ensures { (self.new.course ≡ self.old.course) × (self.new.now ≡ self.old.now) }
+    {
+        if self.heard.is_some() || (!self.is_client && !uri.is_empty()) {
+            return Err(SessionError::ProtocolViolation);
+        }
+        self.heard = Some(String::from(uri));
+        Ok(())
+    }
+
+    /// Where the peer's GOAWAY sends us, which is nowhere if that is empty.
+    pub fn uri(&self) -> Option<&str> {
+        match &self.heard {
+            Some(it) => Some(it.as_str()),
+            None => None,
+        }
+    }
+
+    /// The session stays for so long at most. An end that is set already isn't moved to a later time.
+    pub fn limit(&mut self, time: Duration, why: Why)
+        ensures sooner { specs.NoLater self.old.course self.new.course }
+        ensures limited {
+            (at : ℕ) → at ≡ self.old.now.nanos + specs.nanos time → at < 2 ^ 64
+            → specs.EndsBy at self.new.course
+        }
+        ensures same { self.new.now ≡ self.old.now }
+    {
+        let Some(at) = self.now.checked_add(time) else { return };
+        match self.course {
+            Course::Over(_) => return,
+            Course::Until(until, _) => {
+                if until <= at {
+                    return;
+                }
+            }
+            Course::Stay => {}
+        }
+        self.course = if at <= self.now { Course::Over(why) } else { Course::Until(at, why) };
+    }
+
+    /// Ends the session as soon as it can say so.
+    pub fn end(&mut self, why: Why)
+        ensures over { specs.IsOver self.new.course }
+        ensures same { self.new.now ≡ self.old.now }
+    {
+        if !matches!(self.course, Course::Over(_)) {
+            self.course = Course::Over(why);
+        }
+    }
+
+    /// Moves to `now`, unless that is earlier.
+    pub fn advance(&mut self, now: Instant)
+        ensures moved { self.new.now.nanos ≡ max self.old.now.nanos now.nanos }
+        ensures ends { specs.EndsBy now.nanos self.old.course → specs.IsOver self.new.course }
+        ensures early { specs.IsOver self.new.course → specs.EndsBy (max self.old.now.nanos now.nanos) self.old.course }
+    {
+        if now <= self.now {
+            return;
+        }
+        self.now = now;
+        if let Course::Until(at, why) = self.course {
+            if at <= now {
+                self.course = Course::Over(why);
+            }
+        }
+    }
+
+    /// When it ends, if that isn't now. It is later than now.
+    pub fn due(&self) -> Option<Instant>
+        ensures later { (at : _) → result ≡ Some at → self.now.now.nanos < at.nanos }
+        ensures ends { (at : _) (why : _) → self.now.course ≡ types.Until at why → result ≡ Some at }
+    {
+        match self.course {
+            Course::Until(at, _) => Some(at),
+            Course::Stay | Course::Over(_) => None,
+        }
+    }
+
+    /// Why it ends now, if it does.
+    pub fn over(&self) -> Option<Why>
+        ensures { specs.IsOver self.now.course → result ≢ None }
+        ensures early { (why : _) → result ≡ Some why → self.now.course ≡ types.Over why }
+    {
+        match self.course {
+            Course::Over(why) => Some(why),
+            Course::Stay | Course::Until(_, _) => None,
+        }
+    }
+}

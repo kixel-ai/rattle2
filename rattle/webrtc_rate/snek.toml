@@ -1,0 +1,16 @@
+deps = [
+  "kio",
+  "kongest",
+  "kuic_base",
+  "kuic_fields",
+  "kuic_tokens",
+  "rand_pcg",
+  "rangemap",
+  "moq_data",
+  "webrtc_mux",
+]
+
+# What it is a port of.
+[oracle.files."moq.webrtc"]
+"rs/moq-webrtc/src/rate.rs" = "e0b1ea4bb9ac223b238188ad26e37e43ac83d482"
+"rs/moq-webrtc/src/rate/egress.rs" = "96c431b6aa3b219c3c8f1cd927f2c18260ef03bf"

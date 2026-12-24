@@ -1,0 +1,50 @@
+// Copyright 2026 Anthropic PBC
+// SPDX-License-Identifier: Apache-2.0
+// Modified by Kixel, 2026-12-24
+
+//! A decoder of deflate streams.
+
+#![total]
+
+mod header;
+mod symbols;
+mod table;
+mod tables;
+
+use common::Bits;
+pub use symbols::{Part, symbols};
+pub use tables::Tables;
+
+/// The tables for a block with codes, and where its data starts. It makes them for each kind when it first needs them.
+pub fn tables<'a>(
+    kind: u64,
+    fixed: &'a mut Option<Tables>,
+    own: &'a mut Option<Tables>,
+    input: &[u8],
+    bits: Bits,
+) -> Option<(&'a Tables, Bits)>
+    requires kind { 0 < kind × kind < 4 }
+    requires kept { specs.BothKept fixed.old own.old }
+    requires reads { specs.Reads input.now bits 0 }
+    ensures kept { specs.BothKept fixed.new own.new }
+    ensures starts { specs.Starts kind input.now bits result }
+{
+    if kind == 1 {
+        let tables = fixed.get_or_insert_with(
+            ||
+                ensures { specs.IsFixed result }
+            { Tables::fixed(input.len()) },
+        );
+        return Some((tables, bits));
+    }
+    if kind != 2 {
+        return None;
+    }
+    let tables = own.get_or_insert_with(
+        ||
+            ensures { specs.Kept result }
+        { Tables::new(input.len()) },
+    );
+    let bits = header::header(input, bits, tables)?;
+    Some((tables, bits))
+}

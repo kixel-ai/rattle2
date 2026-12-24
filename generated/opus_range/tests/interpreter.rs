@@ -1,5 +1,5 @@
 //! Compares the translation with the answers of Rattle's interpreter, which `just mir` wrote, and with the real `kodecs-opus`,
-//! which `just kodecs-syntax-record` wrote.
+//! which `just record opus_range` wrote.
 
 use opus_range::Decoder;
 

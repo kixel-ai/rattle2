@@ -1,0 +1,113 @@
+//! Writes the frames of a group as one stream of deflate blocks with a sync flush after each frame.
+
+#![total]
+
+mod search;
+
+use flate_blocks::{Codes, Sink, finish, write_block};
+use search::{Links, SLACK, search};
+
+/// How far back a match can go.
+const REACH: usize = 1 << 15;
+
+/// How much of a frame goes into one block.
+const PART: usize = 1 << 14;
+
+/// The most that the window has. The places in it fit 16 bits.
+pub const KEPT: usize = 1 << 16;
+
+/// What the window has at first, which is enough for a group of small frames.
+const FIRST: usize = 1 << 12;
+
+/// Its value is the end of what the group's frames had, as far back as it is kept.
+#[derive(Drop)]
+pub struct Encoder {
+    window: Vec<u8>,
+    end: usize,
+    links: Links,
+    tokens: Vec<u32>,
+    codes: Codes,
+    ghost inside: { end ≤ length window },
+    ghost small: { length window ≤ types.KEPT },
+}
+
+impl Encoder {
+    /// For a new group.
+    pub fn new() -> Encoder
+        ensures { specs.kept result ≡ [] }
+    {
+        Encoder { window: Vec::new(), end: 0, links: Links::new(), tokens: Vec::new(), codes: Codes::new() }
+    }
+
+    /// Starts another group in the same memory.
+    pub fn reset(&mut self)
+        ensures { specs.kept self.new ≡ [] }
+    {
+        self.links.drop_front(self.end);
+        self.end = 0;
+    }
+
+    /// Writes the next frame. An empty one stays empty.
+    pub fn frame(&mut self, frame: &[u8]) -> Vec<u8>
+        ensures gives { specs.Gives frame.now (specs.kept self.old) (specs.kept self.new) result }
+        ensures short { length result ≤ length frame.now + 5 * (length frame.now / types.PART) + 6 }
+    {
+        if frame.is_empty() {
+            return Vec::new();
+        }
+        let mut sink = Sink::new(frame.len() / 2 + 64);
+        let mut at = 0;
+        'parts: while at < frame.len() {
+            let next = if frame.len() - at < PART { frame.len() } else { at + PART };
+            self.part(&frame[at..next], &mut sink);
+            at = next;
+        }
+        finish(sink)
+    }
+
+    /// How many bytes of the window it keeps.
+    pub fn held(&self) -> usize
+        ensures { result ≤ types.KEPT }
+    {
+        self.window.len()
+    }
+
+    /// Writes the next bytes as one block.
+    fn part(&mut self, part: &[u8], sink: &mut Sink)
+        requires { length part.now ≤ types.PART }
+        ensures adds { specs.AddsPart part.now (specs.kept self.old) (specs.kept self.new) sink.old sink.new }
+        ensures size { length sink.new ≤ ((length sink.old + 7) / 8 + 5 + length part.now) * 8 }
+    {
+        self.make_room(part.len());
+        let (from, to) = (self.end, self.end + part.len());
+        bytes::put(&mut self.window, from, part);
+        self.end = to;
+        self.links.link(&self.window, to);
+        search(&self.window, from, to, &self.links, &mut self.tokens);
+        write_block(&self.window, from, to, &self.tokens, &mut self.codes, sink);
+    }
+
+    /// Makes room for `more` bytes and what the search reads past them. What is in reach stays.
+    fn make_room(&mut self, more: usize)
+        requires { more ≤ types.PART }
+        ensures room { self.new.end + more + types.search-SLACK ≤ length self.new.window }
+        ensures keeps { specs.Keeps (specs.kept self.old) (specs.kept self.new) }
+    {
+        if self.window.len() - self.end >= more + SLACK {
+            return;
+        }
+        let keep = self.end.min(REACH);
+        let front = self.end - keep;
+        if front > 0 {
+            self.window.as_mut_slice().copy_within(front..self.end, 0);
+            self.links.drop_front(front);
+            self.end = keep;
+        }
+        // One that is hardly larger than what stays would move that for each frame.
+        if self.window.len() < KEPT {
+            let need = keep + more + SLACK;
+            let len = need.max((2 * self.window.len()).max(FIRST).min(KEPT));
+            self.window.resize(len, 0);
+        }
+    }
+}

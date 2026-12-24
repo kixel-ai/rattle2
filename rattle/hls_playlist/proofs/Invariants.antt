@@ -1,0 +1,67 @@
+-- What each loop keeps true, and why it ends.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+use Rattle.hls_playlist.crate.given as given
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.hls_playlist.specs use
+    Goes, IsCalm, Reads, SaysFirst, Start, Tags, audio_urls, repeated, segment_urls, times, variant_url, video_urls
+from RattleGenerated.Prelude use List, Some, [], ⊤, ◌∷◌, ◌++◌, ◌≡◌, ◌≢◌
+from native.List use length
+
+abbrev pub codecs-sink {𝓁} : (generics : _) → given.codecs-sink-given {𝓁, _} generics
+codecs-sink generics = record { down = λ now. now.last ≤ length now.items.old; down-measure = λ now. now.last; }
+
+abbrev pub codecs-add {𝓁} : given.codecs-add-given {𝓁, _}
+codecs-add = record {
+  search = λ now. (now.low ≤ now.high) × (now.high ≤ length now.groups.old);
+  search-measure = λ now. now.high - now.low;
+}
+
+abbrev pub labels-insert {𝓁} : given.labels-insert-given {𝓁, _}
+labels-insert = record { at = λ now. now.at ≤ length now.counts.old; at-measure = λ now. now.at; }
+
+abbrev pub labels-impl-Labels-unique {𝓁} : given.labels-impl-Labels-unique-given {𝓁, _}
+labels-impl-Labels-unique = record {
+  text = λ now. now.end ≤ length now.name;
+  text-measure = λ now. now.end;
+  taken = λ now. now.at ≤ length now.self.old.taken;
+  taken-measure = λ now. length now.self.taken - now.at;
+  marks = λ now. IsCalm now.args.name → IsCalm now.name;
+}
+
+abbrev pub media-skipped {𝓁} : given.media-skipped-given {𝓁, _}
+media-skipped = record { recent = λ now. now.first ≤ length now.segments.now; recent-measure = λ now. now.first; }
+
+abbrev pub media-part_lines {𝓁} : given.media-part_lines-given {𝓁, _}
+media-part_lines = record { loop-part = λ now. Tags now.args.out.old now.out.old; }
+
+abbrev pub master-group_lines {𝓁} : given.master-group_lines-given {𝓁, _}
+master-group_lines = record { loop-index = λ now. Tags now.args.out.old now.out.old; loop-it = λ now. ⊤; }
+
+abbrev pub media-render {𝓁} : given.media-render-given {𝓁, _}
+media-render = record {
+  segments = λ now. (urls : _) × Reads urls now.out
+      × (urls ++ segment_urls now.snapshot.now.generation now.query now.segments-iterator
+          ≡ segment_urls now.snapshot.now.generation now.query now.listed.now)
+      × SaysFirst now.snapshot.now.media_sequence now.out;
+}
+
+abbrev pub master-variants {𝓁} : given.master-variants-given {𝓁, _}
+master-variants = record {
+  groups = λ now. (urls : _) × Goes Start urls Start now.args.out.old now.out.old
+      × (urls ++ repeated (length now.groups-iterator) (variant_url now.variant.now.uri)
+          ≡ repeated (length now.groups.now) (variant_url now.variant.now.uri));
+}
+
+abbrev pub master-all_group_lines {𝓁} : given.master-all_group_lines-given {𝓁, _}
+master-all_group_lines = record { groups = λ now. Tags now.args.out.old now.out.old; }
+
+abbrev pub master-render {𝓁} : given.master-render-given {𝓁, _}
+master-render = record {
+  loop-variant = λ now. ⊤;
+  video = λ now. (urls : _) × Reads urls now.out
+      × (urls ++ video_urls (times now.groups) now.video-iterator ≡ video_urls (times now.groups) now.video.now);
+  alone = λ now. (urls : _) × Reads urls now.out × (urls ++ audio_urls now.alone-iterator ≡ audio_urls now.audio.now);
+}

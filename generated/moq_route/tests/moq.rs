@@ -1,4 +1,4 @@
-//! Compares the translation with the answers of kixel-net and moq-net, which `just route-record` wrote.
+//! Compares the translation with the answers of kixel-net and moq-net, which `just record moq_route` wrote.
 
 const RECORDED: &str = include_str!("../../../rattle/moq_route/moq.txt");
 

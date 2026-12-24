@@ -5,13 +5,6 @@ deps = ["rangemap", "kio", "moq_coding", "moq_data", "moq_record", "moq_pace"]
 # What safe Rust can call.
 exports = [
   "moq_model::bound",
-  "moq_model::strip",
-  "moq_model::impl-Inflated::new",
-  "moq_model::impl-Inflated::written",
-  "moq_model::impl-Inflated::spare",
-  "moq_model::impl-Inflated::advance",
-  "moq_model::impl-Inflated::finish",
-  "moq_model::impl-Segments::next",
   "moq_model::impl-PeerMap::new",
   "moq_model::impl-PeerMap::len",
   "moq_model::impl-PeerMap::insert",
@@ -34,7 +27,6 @@ exports = [
   "moq_model::expiry_cases",
   "moq_model::pace_cases",
   "moq_model::waking_cases",
-  "moq_model::flate_cases",
   "moq_model::peer_cases",
   "moq_model::impl-Trace::bytes",
 ]
@@ -49,10 +41,20 @@ interpreted = [
   "moq_model::expiry_cases",
   "moq_model::pace_cases",
   "moq_model::waking_cases",
-  "moq_model::flate_cases",
   "moq_model::peer_cases",
 ]
 
 # The packages by hand around it, and where they are tested.
 [rs.wrappers]
 rattle-model = ["host", "asan", "wasm32", "armv7"]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/wire"
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/wire"
+checkout = "moq.wire"
+answers = "moq.txt"
+count = 500000

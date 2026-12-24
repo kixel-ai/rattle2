@@ -1,0 +1,27 @@
+-- That an encoder and a decoder fit each other.
+from Prim.Native.Nat use ℕ
+from Rattle.flate.types use Refused, Segments
+from Rattle.flate_deflate.specs use kept as wrote
+from Rattle.flate_deflate.types use Encoder
+from Rattle.flate_flush.specs.Keeps use Keeps
+from Rattle.flate_inflate.specs use kept as read
+from Rattle.flate_inflate.types use Decoder
+from RattleGenerated.Prelude use Err, Ok, Result
+from std.List use List
+from std.Option use Option, some
+from std.Path use ◌≡◌
+use Rattle.flate_inflate.specs as inflate
+use Rattle.flate_inflate.types as inner
+
+-- The same error of the crate that decodes.
+abbrev pub as_inner : Refused → inner.Refused
+as_inner Refused.WrongSize = inner.Refused.WrongSize
+as_inner Refused.Malformed = inner.Refused.Malformed
+
+abbrev pub Answers : (sent : List ℕ) (size limit : ℕ) (before after : Option (List ℕ)) → Result Segments Refused → Type 0
+Answers sent size limit before after (Ok out) = inflate.Answers sent size limit before after (Ok out.of)
+Answers sent size limit before after (Err e) = inflate.Answers sent size limit before after (Err (as_inner e))
+
+-- Both have the end of the same frames.
+abbrev pub InStep : Encoder → Decoder → Type 0
+InStep e d = (past w : List ℕ) × Keeps past (wrote e) × (read d ≡ some w) × Keeps past w

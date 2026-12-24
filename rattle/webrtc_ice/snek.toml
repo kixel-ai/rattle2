@@ -1,0 +1,16 @@
+deps = [
+  "kio",
+  "kuic_base",
+  "kuic_fields",
+  "kuic_tokens",
+  "rangemap",
+  "moq_data",
+  "webrtc_mux",
+]
+
+# What it is a port of.
+[oracle.files."moq.webrtc"]
+"rs/moq-webrtc/src/ice/agent.rs" = "87d851a6e18c4eb128ba73bad6a4f3f0293015f0"
+"rs/moq-webrtc/src/ice/agent/model.rs" = "cf1e8b33e5f5c5e21a71382ba51de11ae91c8703"
+"rs/moq-webrtc/src/ice/answer.rs" = "56dc3ac746dc7123962ec3479eb8ea5fc6a26622"
+"rs/moq-webrtc/src/ice/wire.rs" = "9e333a15cbf9e14588c321ae03ad685c7df9e782"

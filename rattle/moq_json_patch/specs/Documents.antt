@@ -1,0 +1,29 @@
+-- Patches of whole documents, each one value.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.moq_json_doc.specs.Document use Members, add, end, flat
+from Rattle.moq_json_doc.specs.Reading use Is, IsDocument
+from Rattle.moq_json_patch.specs.Patch use inside, merge
+from native.Bool use eqb
+from native.List use length
+from std.Bool use cond
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+-- What a patch makes of a value. An object merges, and anything else replaces, null too.
+abbrev pub patched : (old patch : Members) → Members
+patched _ end = end
+patched end patch = patch
+patched (add _ was _ inside_old _) (add key tag bytes inner rest) =
+    add key tag bytes (cond (eqb tag 8) (merge (inside was inside_old) inner) inner) rest
+
+-- `after` is what the document `patch` makes of the document `before`.
+abbrev pub Applies : (before patch after : List ℕ) → Type 0
+Applies before patch after =
+    (old change : Members) → Is 7 127 old before → Is 7 127 change patch → after ≡ flat (patched old change)
+
+-- A patch that a reader takes, and that brings the new document.
+pub record Brings (before patch after : List ℕ) : Type 0 where
+  pub document : IsDocument patch
+  pub applies : Applies before patch after
+  pub short : length patch ≤ length before + length after

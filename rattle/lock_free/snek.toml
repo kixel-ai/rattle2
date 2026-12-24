@@ -1,0 +1,80 @@
+deps = ["history"]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+targets = ["host", "asan", "wasm32", "armv7", "tsan"]
+# What safe Rust can call.
+exports = [
+  "lock_free::export::audio",
+  "lock_free::export::pads",
+  "lock_free::ring::impl-Writer::push",
+  "lock_free::ring::impl-Reader::read",
+  "lock_free::secret::impl-Secret::new",
+  "lock_free::costs::impl-Costs::add",
+  "lock_free::costs::impl-Costs::keyed",
+  "lock_free::costs::impl-Costs::load",
+  "lock_free::costs::impl-Costs::mutex",
+  "lock_free::costs::impl-Costs::new",
+  "lock_free::costs::impl-Costs::once",
+  "lock_free::costs::impl-Costs::publish",
+  "lock_free::costs::impl-Costs::read",
+  "lock_free::costs::impl-Costs::take",
+  "lock_free::costs::impl-Costs::write",
+  "lock_free::cases::ring_cases",
+  "lock_free::cases::secret_cases",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = ["lock_free::cases::ring_cases", "lock_free::cases::secret_cases"]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/lock_free"
+name = "cost"
+pairs = [
+  [
+    "frame[Rattle, *]",
+    "frame[Ringbuf, *]",
+  ],
+  [
+    "silence[Rattle, *]",
+    "silence[Ringbuf, *]",
+  ],
+  [
+    "pads_rattle",
+    "pads_once_lock",
+  ],
+  [
+    "number[CountMutexRattle]",
+    "number[CountMutexRust]",
+  ],
+  [
+    "number[CountSemaphore]",
+    "number[CountRwLockRust]",
+  ],
+  [
+    "number[CountAddRattle]",
+    "number[CountAddRelaxed]",
+  ],
+  [
+    "number[CountOwnRattle]",
+    "number[CountOwnRelaxed]",
+  ],
+  [
+    "number[LookSemaphore]",
+    "number[LookRwLockRust]",
+  ],
+  [
+    "number[LookLoadRattle]",
+    "number[LookLoadRelaxed]",
+  ],
+  [
+    "number[LookSetOnce]",
+    "number[LookOnceLock]",
+  ],
+]
+
+[[rs.benches]]
+package = "parity/lock_free"
+name = "threads"
+threads = [["stream[Rattle]", "stream[Ringbuf]"]]

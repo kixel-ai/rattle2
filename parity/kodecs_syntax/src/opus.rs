@@ -6,7 +6,7 @@ use rand::rngs::StdRng;
 use crate::Target;
 
 #[expect(dead_code, unused_imports, reason = "its encoder")]
-#[path = "../../../.tmp/kodecs-syntax/kodecs-opus/src/safe/range/mod.rs"]
+#[path = "../../../.tmp/kodecs_syntax/kodecs/kodecs-opus/src/safe/range/mod.rs"]
 mod range;
 #[path = "../../../generated/opus_range/tests/script/mod.rs"]
 mod script;

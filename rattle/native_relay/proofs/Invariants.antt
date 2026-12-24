@@ -1,7 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.native_relay.crate.given use mail-impl-Mail-new-given
+from Rattle.native_relay.crate.given use
+    mail-impl-Mail-new-given, poll-wait-io-given, mail-impl-Mail-ring-io-given, relay-serve-io-given, relay-impl-Relay-work-io-given, relay-impl-Relay-post-io-given, relay-impl-Relay-collect-io-given, relay-impl-Relay-accept-io-given, relay-impl-Relay-open-io-given, relay-impl-Relay-read-io-given, relay-impl-Relay-datagrams-io-given
+from Rattle.native_relay.specs use Serving
 from RattleGenerated.Prelude use ⊤
 from std.Option use some
 
@@ -9,6 +11,66 @@ from std.Option use some
 abbrev pub mail-impl-Mail-new {𝓁} : mail-impl-Mail-new-given {𝓁, _}
 mail-impl-Mail-new = record {
   loop-boxes = λ _. ⊤;
-  loop-descriptor = λ _. ⊤;
+  loop-descriptors = λ _. ⊤;
   with_level-ghosts = λ _. record { level = some 0 };
+}
+
+-- ---- Every loop of a locked worker keeps it so.
+
+abbrev pub poll-wait-io {𝓁} : poll-wait-io-given {𝓁, _}
+poll-wait-io = record {
+  events = λ now. Serving now.io.now;
+}
+
+abbrev pub mail-impl-Mail-ring-io {𝓁} : mail-impl-Mail-ring-io-given {𝓁, _}
+mail-impl-Mail-ring-io = record {
+  ringing = λ now. Serving now.io.now;
+}
+
+abbrev pub relay-serve-io {𝓁} : relay-serve-io-given {𝓁, _}
+relay-serve-io = record {
+  parcels = λ now. Serving now.io.now;
+  serve = λ now. Serving now.io.now;
+  again = λ now. Serving now.io.now;
+  events = λ now. Serving now.io.now;
+}
+
+abbrev pub relay-impl-Relay-work-io {𝓁} : relay-impl-Relay-work-io-given {𝓁, _}
+relay-impl-Relay-work-io = record {
+  work = λ now. Serving now.io.now;
+  closing = λ now. Serving now.io.now;
+  writing = λ now. Serving now.io.now;
+  sending = λ now. Serving now.io.now;
+}
+
+abbrev pub relay-impl-Relay-post-io {𝓁} : relay-impl-Relay-post-io-given {𝓁, _}
+relay-impl-Relay-post-io = record {
+  workers = λ now. Serving now.io.now;
+  batches = λ now. Serving now.io.now;
+}
+
+abbrev pub relay-impl-Relay-collect-io {𝓁} : relay-impl-Relay-collect-io-given {𝓁, _}
+relay-impl-Relay-collect-io = record {
+  senders = λ now. Serving now.io.now;
+  opening = λ now. Serving now.io.now;
+}
+
+abbrev pub relay-impl-Relay-accept-io {𝓁} : relay-impl-Relay-accept-io-given {𝓁, _}
+relay-impl-Relay-accept-io = record {
+  accepting = λ now. Serving now.io.now;
+}
+
+abbrev pub relay-impl-Relay-open-io {𝓁} : relay-impl-Relay-open-io-given {𝓁, _}
+relay-impl-Relay-open-io = record {
+  growing = λ now. Serving now.io.now;
+}
+
+abbrev pub relay-impl-Relay-read-io {𝓁} : relay-impl-Relay-read-io-given {𝓁, _}
+relay-impl-Relay-read-io = record {
+  turns = λ now. Serving now.io.now;
+}
+
+abbrev pub relay-impl-Relay-datagrams-io {𝓁} : relay-impl-Relay-datagrams-io-given {𝓁, _}
+relay-impl-Relay-datagrams-io = record {
+  turns = λ now. Serving now.io.now;
 }

@@ -1,4 +1,4 @@
-//! Compares the translation with what the real `kodecs-h264` answers, which `just kodecs-syntax-record` wrote.
+//! Compares the translation with what the real `kodecs-h264` answers, which `just record kodecs_h264` wrote.
 
 use kodecs_h264::{Error, Nalu, NaluType, Parser, Unit};
 

@@ -1,0 +1,5 @@
+# It uses no other crate of ours.
+
+# What it is a port of.
+[oracle.files."moq.webrtc"]
+"rs/moq-webrtc/src/sdp.rs" = "568387a2f7ab1feb1b64e5091abe4d8138c5a66e"

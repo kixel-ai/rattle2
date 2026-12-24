@@ -26,7 +26,7 @@ type MirFile = ((CompilationConfig, ItemId), (IdVec<(), Unit>, Rope));
 
 /// `program` also prints what the functions call, and `slice` writes a function with that to OUTPUT, for `rattle/interpret`.
 const USAGE: &str = "usage: mirtext list FILE | (print | program) FILE FUNCTION... | slice FILE FUNCTION OUTPUT \
-    | interface CRATE ROOT EXPANSION INTERFACE [CRATE ROOT INTERFACE]...";
+    | interface CRATE ROOT EXPANSION INTERFACE [CRATE ROOT INTERFACE]... [-- FUNCTION...]";
 
 #[unconfined]
 fn main() -> ExitCode {
@@ -49,8 +49,10 @@ fn execute(words: &[String]) -> Result<String, String> {
         return Err(String::from(USAGE));
     }
     if words[0] == "interface" {
-        return match words.len() {
-            5.. if words.len() % 3 == 2 => interface::print(&words[1], &words[2], &words[3], &words[4], &words[5..]),
+        let end = words.iter().position(|it| it == "--").unwrap_or(words.len());
+        let functions = words.get(end + 1..).unwrap_or(&[]);
+        return match end {
+            5.. if end % 3 == 2 => interface::print(&words[1], &words[2], &words[3], &words[4], &words[5..end], functions),
             _ => Err(String::from(USAGE)),
         };
     }

@@ -1,0 +1,37 @@
+-- What each loop keeps true, and why it ends.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+use Rattle.hls_window.crate.given as given
+from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
+from Rattle.hls_window.specs use Before, Keeps, Lacks, NoneAt, drop, length
+from RattleGenerated.Prelude use List, ◌++◌, ◌≡◌
+
+abbrev pub window-impl-Window-find {𝓁} : given.window-impl-Window-find-given {𝓁, _}
+window-impl-Window-find = record {
+  rows = λ now. (before : _) × (now.self.now.rows ≡ before ++ now.rows-iterator) × Lacks now.segment before;
+}
+
+abbrev pub window-impl-Window-find_at {𝓁} : given.window-impl-Window-find_at-given {𝓁, _}
+window-impl-Window-find_at = record {
+  rows = λ now. (before : _) × (now.self.now.rows ≡ before ++ now.rows-iterator) × NoneAt now.millis before;
+}
+
+abbrev pub window-impl-Window-kept_from {𝓁} : given.window-impl-Window-kept_from-given {𝓁, _}
+window-impl-Window-kept_from = record {
+  kept = λ now. (before : _) × (now.self.now.retained ≡ before ++ now.kept-iterator) × Before now.next before;
+}
+
+abbrev pub window-impl-Window-trim {𝓁} : given.window-impl-Window-trim-given {𝓁, _}
+window-impl-Window-trim = record {
+  playlist = λ now. ((count : ℕ) × (count < length now.args.self.old.rows)
+      × (now.self.old.rows ≡ drop count now.args.self.old.rows)) × Keeps now.args.self.old now.self.old;
+  playlist-measure = λ now. length now.self.rows;
+}
+
+abbrev pub window-impl-Window-forget {𝓁} : given.window-impl-Window-forget-given {𝓁, _}
+window-impl-Window-forget = record {
+  recording = λ now. (now.self.old.rows ≡ now.args.self.old.rows) × Keeps now.args.self.old now.self.old;
+  recording-measure = λ now. length now.self.retained;
+}

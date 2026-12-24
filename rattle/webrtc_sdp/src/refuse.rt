@@ -1,0 +1,306 @@
+//! Takes the sections that the gateway refuses out of an offer.
+//!
+//! str0m has no setting for that: it would run SCTP that nobody reads, give every media line its own buffer, and leave a
+//! kind that it doesn't know out of its answer, which a browser then refuses whole (RFC 3264 §6).
+
+use crate::lines::{self, Description, Part, find, is_media, split_sections};
+use crate::offer::Flaw;
+use std::collections::BTreeSet;
+
+/// Which audio and video sections the answer accepts.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Lines {
+    /// Every one: an ingest publishes each.
+    Every,
+    /// The first of each kind: another line would only repeat a viewer's work.
+    FirstOfKind,
+}
+
+/// The offer's sections that get no media.
+#[derive(Drop)]
+pub struct Refused {
+    /// Where each was among the offer's sections, in order, and its rejected answer.
+    sections: Vec<(usize, String)>,
+    ghost ordered: { specs.is_rising sections ≡ true },
+}
+
+impl Refused {
+    pub fn new() -> Refused
+        ensures { result.sections ≡ [] }
+    {
+        Refused { sections: Vec::new() }
+    }
+
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.sections }
+    {
+        self.sections.len()
+    }
+
+    pub(crate) fn sections(&self) -> &[(usize, String)]
+        ensures { result.now ≡ self.now.sections }
+    {
+        &self.sections
+    }
+}
+
+/// The attributes of the transport that a BUNDLE group shares. An offer can have them on the group's first section
+/// alone, which may be a data channel.
+const TRANSPORT: [&str; 7] =
+    ["a=ice-ufrag:", "a=ice-pwd:", "a=ice-options:", "a=fingerprint:", "a=setup:", "a=candidate:", "a=end-of-candidates"];
+const CANDIDATE: usize = 5;
+
+/// Which of the transport's attributes a line is.
+fn transport(line: &str) -> Option<usize>
+    ensures bound { (key : _) → result ≡ Some key → key < 7 }
+{
+    let mut key = 0;
+    'keys: while key < TRANSPORT.len() {
+        if line.starts_with(TRANSPORT[key]) {
+            return Some(key);
+        }
+        key += 1;
+    }
+    None
+}
+
+/// What `m=<media>` says.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Audio,
+    Video,
+    Other,
+}
+
+fn kind(line: &str) -> Kind {
+    match line.split_whitespace().next() {
+        Some("m=audio") => Kind::Audio,
+        Some("m=video") => Kind::Video,
+        _ => Kind::Other,
+    }
+}
+
+/// How many sections an offer has if there is nothing to refuse, so that it stays as it is.
+fn is_clean(offer: &str, lines: Lines) -> Option<usize>
+    ensures { (count : _) → result ≡ Some count → lines ≡ types.FirstOfKind → count ≤ 2 }
+{
+    // Text elsewhere that looks like a second line isn't one, but the offer is written again then, as moq-webrtc does.
+    if lines == Lines::FirstOfKind
+        && (offer.matches("m=audio").nth(1).is_some() || offer.matches("m=video").nth(1).is_some())
+    {
+        return None;
+    }
+    let mut count: usize = 0;
+    let mut audio = false;
+    let mut video = false;
+    for line in offer.split('\n') {
+        if is_media(line) {
+            let seen = match kind(line) {
+                Kind::Audio => std::mem::replace(&mut audio, true),
+                Kind::Video => std::mem::replace(&mut video, true),
+                Kind::Other => return None,
+            };
+            if seen && lines == Lines::FirstOfKind {
+                return None;
+            }
+            count = count.saturating_add(1);
+        }
+    }
+    Some(count)
+}
+
+/// Which sections stay, and what goes.
+#[derive(Drop)]
+struct Sorted<'a> {
+    kept: Vec<Part<'a>>,
+    refused: Refused,
+    mids: BTreeSet<&'a str>,
+    /// The transport's lines of the refused sections that are in the group.
+    moved: Part<'a>,
+}
+
+/// What is left of an offer.
+#[derive(Drop)]
+pub(crate) struct Left {
+    /// `None` if it stays as it is.
+    pub text: Option<String>,
+    pub sections: usize,
+    pub refused: Refused,
+}
+
+/// Takes each section that isn't audio or video out of an offer, and each audio or video section that `lines` refuses,
+/// with its mid out of the BUNDLE group.
+///
+/// A refused section in the group keeps its share of the group's transport: each attribute that no other section and not
+/// the session has moves to the session, as do its candidates, which str0m reads from either.
+pub(crate) fn refuse(offer: &str, lines: Lines) -> Result<Left, Flaw>
+    ensures play { (left : _) → result ≡ Ok left → lines ≡ types.FirstOfKind → left.sections ≤ 2 }
+{
+    if let Some(sections) = is_clean(offer, lines) {
+        return Ok(Left { text: None, sections, refused: Refused::new() });
+    }
+    let Description { session, sections } = split_sections(offer, false);
+    let mut group = BTreeSet::new();
+    if let Some(mids) = find(&session, "a=group:BUNDLE") {
+        for mid in mids.split_whitespace() {
+            group.insert(mid);
+        }
+    }
+    let Sorted { kept, refused, mids, moved } = sort(sections, &group, lines)?;
+
+    // At most one of each key but candidates, decided first, so that the work grows with the offer alone.
+    let mut taken = [false; 7];
+    mark(&mut taken, &session);
+    for section in &kept {
+        mark(&mut taken, section);
+    }
+
+    let mut out = String::with_capacity(offer.len());
+    for line in &session {
+        put_session(&mut out, line, &mids);
+    }
+    // The offer's last line may have no ending, which the lines after it need here.
+    let ending = if offer.contains("\r\n") { "\r\n" } else { "\n" };
+    for line in &moved {
+        let Some(key) = transport(line) else { continue };
+        if key != CANDIDATE && std::mem::replace(&mut taken[key], true) {
+            continue;
+        }
+        out.push_str(line);
+        if !line.ends_with('\n') {
+            out.push_str(ending);
+        }
+    }
+    for section in &kept {
+        for line in section {
+            out.push_str(line);
+        }
+    }
+    Ok(Left { text: Some(out), sections: kept.len(), refused })
+}
+
+fn mark(taken: &mut [bool; 7], lines: &[&str]) {
+    for line in lines {
+        if let Some(key) = transport(line) {
+            taken[key] = true;
+        }
+    }
+}
+
+/// Writes one of the session's lines, without the refused mids if it is the group's.
+fn put_session(out: &mut String, line: &str, mids: &BTreeSet<&str>) {
+    let text = line.trim_end();
+    let Some(group) = text.strip_prefix("a=group:BUNDLE") else {
+        out.push_str(line);
+        return;
+    };
+    let mut is_empty = true;
+    for mid in group.split_whitespace() {
+        if !mids.contains(&mid) {
+            if is_empty {
+                out.push_str("a=group:BUNDLE");
+                is_empty = false;
+            }
+            out.push(' ');
+            out.push_str(mid);
+        }
+    }
+    if !is_empty {
+        out.push_str(line.strip_prefix(text).unwrap_or(""));
+    }
+}
+
+fn sort<'a>(sections: Vec<Part<'a>>, group: &BTreeSet<&'a str>, lines: Lines) -> Result<Sorted<'a>, Flaw>
+    ensures play { (sorted : _) → result ≡ Ok sorted → lines ≡ types.FirstOfKind → length sorted.kept ≤ 2 }
+{
+    let mut kept = Vec::new();
+    let mut refused = Vec::new();
+    let mut mids = BTreeSet::new();
+    let mut moved = Vec::new();
+    let mut audio = false;
+    let mut video = false;
+    let mut index = 0;
+    for section in sections {
+        // A disabled section (port 0) counts too: a max-bundle offer disables each but its first, and str0m accepts them.
+        let keep = match kind_of(&section) {
+            Kind::Audio => !std::mem::replace(&mut audio, true) || lines == Lines::Every,
+            Kind::Video => !std::mem::replace(&mut video, true) || lines == Lines::Every,
+            Kind::Other => false,
+        };
+        if keep {
+            kept.push(section);
+        } else {
+            let (mid, answer) = reject(&section)?;
+            mids.insert(mid);
+            if group.contains(&mid) {
+                gather(&mut moved, &section);
+            }
+            refused.push((index, answer));
+        }
+        index += 1;
+    }
+    Ok(Sorted { kept, refused: Refused { sections: refused }, mids, moved })
+}
+
+fn gather<'a>(moved: &mut Part<'a>, section: &[&'a str]) {
+    for line in section {
+        if transport(line).is_some() {
+            moved.push(*line);
+        }
+    }
+}
+
+fn kind_of(section: &[&str]) -> Kind {
+    match section.first() {
+        Some(line) => kind(line),
+        None => Kind::Other,
+    }
+}
+
+/// A refused section's mid and answer, which echoes its media, protocol and mid.
+///
+/// A data channel echoes its formats too. A media line takes the static payload type that `render_answer` gives one that
+/// str0m rejects, because a dynamic one needs its `a=rtpmap`.
+fn reject<'a>(section: &[&'a str]) -> Result<(&'a str, String), Flaw> {
+    let line = match section.first() {
+        Some(line) => *line,
+        None => "",
+    };
+    let mut words = line.split_whitespace();
+    let media = words.next().unwrap_or("");
+    let (Some(_), Some(proto)) = (words.next(), words.next()) else {
+        return Err(Flaw::NoProtocol(media.to_string()));
+    };
+    let is_channel = media == "m=application";
+    let mut answer = String::new();
+    answer.push_str(media);
+    answer.push_str(" 0 ");
+    answer.push_str(proto);
+    if is_channel {
+        let mut has_format = false;
+        for format in words {
+            answer.push(' ');
+            answer.push_str(format);
+            has_format = true;
+        }
+        if !has_format {
+            return Err(Flaw::NoFormat(media.to_string()));
+        }
+    } else {
+        answer.push_str(" 0");
+    }
+    answer.push_str("\r\nc=IN IP4 0.0.0.0\r\na=mid:");
+    let Some(mid) = find(section, "a=mid:") else {
+        return Err(Flaw::NoMid(media.to_string()));
+    };
+    if mid.is_empty() {
+        return Err(Flaw::NoMid(media.to_string()));
+    }
+    answer.push_str(mid);
+    answer.push_str("\r\n");
+    // A media section names its direction, which an offerer such as str0m requires.
+    if !is_channel {
+        answer.push_str("a=inactive\r\n");
+    }
+    Ok((mid, answer))
+}

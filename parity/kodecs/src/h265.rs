@@ -1,37 +1,35 @@
-//! `rattle/kodecs_h265/src/cases.rt` again, over the real `kodecs-h265`.
-//!
-//! Every struct is taken apart without `..`, so that a new field doesn't go unnoticed.
+//! `generated/kodecs_h265/tests/said/mod.rs` again, over the real `kodecs-h265`.
 
 use std::cell::RefCell;
+use std::fmt::Write;
 use std::io::Cursor;
 use std::path::Path;
 
-use kodecs_h265::{
-    CpbSpec, Error, Hrd, Nalu, NaluType, Parser, Point, Pps, PpsRangeExtension, PpsSccExtension,
-    PredWeightTable, ProfileInfo, ProfileTierLevel, Rect, RefPicListModification, ScalingLists,
-    ShortTermRefPicSet, SliceHeader, Sps, SpsRangeExtension, SpsSccExtension, SubLayerHrd, Vps,
-    Vui,
-};
+use kodecs::{Error, Nalu, NaluType, Parser, Pps, SliceHeader, Sps, Vps};
+use kodecs_h265::ParseError;
 use rand::RngExt;
 use rand::rngs::StdRng;
 
 use crate::Target;
 
-const MAX_BYTES: usize = 1 << 24;
+#[path = "../../../generated/kodecs_h265/tests/said/mod.rs"]
+mod said;
+
+use said::MAX_BYTES;
 
 pub const TARGETS: &[Target] = &[
     Target {
         name: "mutated",
-        real: |bytes| Some(stream(bytes)),
-        ours: |bytes| Some(kodecs_h265_wire::stream(bytes).bytes().to_vec()),
+        real: |bytes| Some(stream(bytes).into_bytes()),
+        ours: |bytes| Some(said::stream(bytes).into_bytes()),
         input: mutated,
         label: |_| LAST.take(),
         recorded: 0,
     },
     Target {
         name: "stream",
-        real: |bytes| Some(stream(bytes)),
-        ours: |bytes| Some(kodecs_h265_wire::stream(bytes).bytes().to_vec()),
+        real: |bytes| Some(stream(bytes).into_bytes()),
+        ours: |bytes| Some(said::stream(bytes).into_bytes()),
         input: generated,
         label: |_| LAST.take(),
         recorded: 1,
@@ -46,7 +44,7 @@ thread_local! {
 fn fixtures(root: &Path) -> Vec<Vec<u8>> {
     let folder = root.join("kodecs-h265/tests/data");
     let mut paths: Vec<_> = std::fs::read_dir(folder)
-        .expect("`fetch.sh` downloads them")
+        .expect("`snek` gets them")
         .map(|it| it.expect("an entry").path())
         .collect();
     paths.sort();
@@ -65,1120 +63,135 @@ pub fn captures(root: &Path) -> Vec<(&'static str, Vec<u8>)> {
 
 // ---- What kodecs says
 
-trait Put {
-    fn put(&self, out: &mut Vec<u8>);
-}
+// ---- What kodecs says
 
-macro_rules! numbers {
-    ($($from:ty as $to:ty),*) => {$(
-        impl Put for $from {
-            fn put(&self, out: &mut Vec<u8>) {
-                out.extend(<$to>::from(*self).to_le_bytes());
-            }
-        }
-    )*};
-}
-numbers!(
-    bool as u8, u8 as u8, u16 as u32, u32 as u32, i8 as i64, i16 as i64, i32 as i64, i64 as i64
-);
-
-impl<T: Put> Put for [T] {
-    fn put(&self, out: &mut Vec<u8>) {
-        for it in self {
-            it.put(out);
-        }
+/// As ours, which has the same names.
+fn error(error: Error) -> ParseError {
+    match error {
+        Error::Eof => ParseError::Eof,
+        Error::Golomb => ParseError::Golomb,
+        Error::Range { value, min, max } => ParseError::Range(value, min, max),
+        Error::Fit(value) => ParseError::Fit(value),
+        Error::Invalid(name) => ParseError::Invalid(name),
+        Error::Unsupported(name) => ParseError::Unsupported(name),
+        Error::NalType(kind) => ParseError::NalType(kind.value()),
+        Error::MissingSps(id) => ParseError::MissingSps(id),
+        Error::MissingPps(id) => ParseError::MissingPps(id),
+        Error::Budget => ParseError::Budget,
+        Error::Level => ParseError::Level,
+        error => panic!("{error:?} isn't known"),
     }
 }
 
-impl<T: Put, const N: usize> Put for [T; N] {
-    fn put(&self, out: &mut Vec<u8>) {
-        self[..].put(out);
-    }
+/// Its text without its SPS, which a caller of ours asks the parser for.
+fn said_pps(pps: &Pps) -> String {
+    let bare = Pps {
+        sps: Default::default(),
+        ..pps.clone()
+    };
+    let text = format!("{bare:?}");
+    let field = format!(", sps: {:?}", Sps::default());
+    assert_eq!(text.matches(&field).count(), 1);
+    text.replace(&field, "")
 }
 
-impl<T: Put> Put for Vec<T> {
-    fn put(&self, out: &mut Vec<u8>) {
-        self[..].put(out);
-    }
+/// Notes what the last unit was.
+fn note<T>(unit: &str, result: &Result<T, Error>) {
+    let name = match result {
+        Ok(_) => "fine".into(),
+        Err(Error::Range { .. }) => "outside its range".into(),
+        Err(Error::Fit(_)) => "too large for its field".into(),
+        Err(error) => error.to_string(),
+    };
+    LAST.set(format!("{unit}: {name}"));
 }
 
-macro_rules! put {
-    ($out:expr, $($it:expr),* $(,)?) => {{ $( $it.put($out); )* }};
-}
-
-impl Put for Error {
-    fn put(&self, out: &mut Vec<u8>) {
-        match self {
-            Error::Eof => out.push(200),
-            Error::Golomb => out.push(201),
-            Error::Range { value, min, max } => put!(out, 202u8, value, min, max),
-            Error::Fit(value) => put!(out, 203u8, value),
-            Error::Invalid(name) => put!(out, 204u8, name.as_bytes()),
-            Error::Unsupported(name) => put!(out, 205u8, name.as_bytes()),
-            Error::NalType(kind) => put!(out, 206u8, kind.value()),
-            Error::MissingSps(id) => put!(out, 207u8, id),
-            Error::MissingPps(id) => put!(out, 208u8, id),
-            Error::Budget => out.push(209),
-            Error::Level => out.push(210),
-            _ => panic!("{self:?} isn't known"),
-        }
-    }
-}
-
-impl<T: Put> Put for &T {
-    fn put(&self, out: &mut Vec<u8>) {
-        (**self).put(out);
-    }
-}
-
-impl Put for ProfileInfo {
-    fn put(&self, out: &mut Vec<u8>) {
-        let Self {
-            profile_space,
-            tier_flag,
-            profile_idc,
-            profile_compatibility_flag: _,
-            constraint_indicator_flags,
-            progressive_source_flag,
-            interlaced_source_flag,
-            non_packed_constraint_flag,
-            frame_only_constraint_flag,
-            max_12bit_constraint_flag,
-            max_10bit_constraint_flag,
-            max_8bit_constraint_flag,
-            max_422chroma_constraint_flag,
-            max_420chroma_constraint_flag,
-            max_monochrome_constraint_flag,
-            intra_constraint_flag,
-            one_picture_only_constraint_flag,
-            lower_bit_rate_constraint_flag,
-            max_14bit_constraint_flag,
-            inbld_flag,
-        } = self;
-        let bits = |them: &[&bool]| {
-            them.iter()
-                .fold(0, |bits: u8, it| bits << 1 | u8::from(**it))
-        };
-        put!(
-            out,
-            profile_space,
-            tier_flag,
-            profile_idc,
-            self.profile_compatibility_flags(),
-            constraint_indicator_flags,
-            bits(&[
-                progressive_source_flag,
-                interlaced_source_flag,
-                non_packed_constraint_flag,
-                frame_only_constraint_flag
-            ]),
-            bits(&[
-                max_12bit_constraint_flag,
-                max_10bit_constraint_flag,
-                max_8bit_constraint_flag,
-                max_422chroma_constraint_flag
-            ]),
-        );
-        let second = bits(&[
-            max_420chroma_constraint_flag,
-            max_monochrome_constraint_flag,
-            intra_constraint_flag,
-            one_picture_only_constraint_flag,
-            lower_bit_rate_constraint_flag,
-        ]);
-        // Without the extended profiles, only one flag is left, which we keep in its place in the byte.
-        let compatible = |idc: usize| {
-            usize::from(self.profile_idc) == idc || self.profile_compatibility_flag[idc]
-        };
-        let second = if (4..=11).any(compatible) {
-            second
-        } else {
-            second * 8
-        };
-        put!(out, second, max_14bit_constraint_flag, inbld_flag);
-    }
-}
-
-impl Put for ProfileTierLevel {
-    fn put(&self, out: &mut Vec<u8>) {
-        let Self {
-            general,
-            general_level_idc,
-            sub_layer_profile_present_flag,
-            sub_layer_level_present_flag,
-            sub_layer,
-            sub_layer_level_idc,
-        } = self;
-        put!(
-            out,
-            general,
-            general_level_idc,
-            sub_layer_profile_present_flag,
-            sub_layer_level_present_flag,
-            sub_layer,
-            sub_layer_level_idc
-        );
-    }
-}
-
-impl Put for CpbSpec {
-    fn put(&self, out: &mut Vec<u8>) {
-        let Self {
-            bit_rate_value_minus1,
-            cpb_size_value_minus1,
-            cpb_size_du_value_minus1,
-            bit_rate_du_value_minus1,
-            cbr_flag,
-        } = self;
-        put!(
-            out,
-            bit_rate_value_minus1,
-            cpb_size_value_minus1,
-            cpb_size_du_value_minus1,
-            bit_rate_du_value_minus1,
-            cbr_flag
-        );
-    }
-}
-
-impl Put for SubLayerHrd {
-    fn put(&self, out: &mut Vec<u8>) {
-        let Self {
-            fixed_pic_rate_general_flag,
-            fixed_pic_rate_within_cvs_flag,
-            elemental_duration_in_tc_minus1,
-            low_delay_hrd_flag,
-            cpb_cnt_minus1,
-            nal,
-            vcl,
-        } = self;
-        put!(
-            out,
-            fixed_pic_rate_general_flag,
-            fixed_pic_rate_within_cvs_flag,
-            elemental_duration_in_tc_minus1,
-            low_delay_hrd_flag,
-            cpb_cnt_minus1,
-            nal.len() as u8,
-            nal,
-            vcl.len() as u8,
-            vcl
-        );
-    }
-}
-
-impl Put for Hrd {
-    fn put(&self, out: &mut Vec<u8>) {
-        let Self {
-            nal_hrd_parameters_present_flag,
-            vcl_hrd_parameters_present_flag,
-            sub_pic_hrd_params_present_flag,
-            tick_divisor_minus2,
-            du_cpb_removal_delay_increment_length_minus1,
-            sub_pic_cpb_params_in_pic_timing_sei_flag,
-            dpb_output_delay_du_length_minus1,
-            bit_rate_scale,
-            cpb_size_scale,
-            cpb_size_du_scale,
-            initial_cpb_removal_delay_length_minus1,
-            au_cpb_removal_delay_length_minus1,
-            dpb_output_delay_length_minus1,
-            sub_layers,
-        } = self;
-        put!(
-            out,
-            nal_hrd_parameters_present_flag,
-            vcl_hrd_parameters_present_flag,
-            sub_pic_hrd_params_present_flag,
-            tick_divisor_minus2,
-            du_cpb_removal_delay_increment_length_minus1,
-            sub_pic_cpb_params_in_pic_timing_sei_flag,
-            dpb_output_delay_du_length_minus1,
-            bit_rate_scale,
-            cpb_size_scale,
-            cpb_size_du_scale,
-            initial_cpb_removal_delay_length_minus1,
-            au_cpb_removal_delay_length_minus1,
-            dpb_output_delay_length_minus1,
-            sub_layers.len() as u8,
-            sub_layers
-        );
-    }
-}
-
-impl Put for ScalingLists {
-    fn put(&self, out: &mut Vec<u8>) {
-        let Self {
-            scaling_list_dc_coef_minus8_16x16,
-            scaling_list_dc_coef_minus8_32x32,
-            scaling_list_4x4,
-            scaling_list_8x8,
-            scaling_list_16x16,
-            scaling_list_32x32,
-        } = self;
-        put!(
-            out,
-            scaling_list_4x4,
-            scaling_list_8x8,
-            scaling_list_16x16,
-            scaling_list_32x32,
-            scaling_list_dc_coef_minus8_16x16,
-            scaling_list_dc_coef_minus8_32x32
-        );
-    }
-}
-
-impl Put for ShortTermRefPicSet {
-    fn put(&self, out: &mut Vec<u8>) {
-        let Self {
-            inter_ref_pic_set_prediction_flag,
-            delta_idx_minus1,
-            delta_rps_sign,
-            abs_delta_rps_minus1,
-            num_negative_pics,
-            num_positive_pics,
-            used_by_curr_pic_s0,
-            used_by_curr_pic_s1,
-            delta_poc_s0,
-            delta_poc_s1,
-            num_delta_pocs,
-        } = self;
-        put!(
-            out,
-            inter_ref_pic_set_prediction_flag,
-            delta_idx_minus1,
-            delta_rps_sign,
-            abs_delta_rps_minus1,
-            num_negative_pics,
-            delta_poc_s0,
-            used_by_curr_pic_s0,
-            num_positive_pics,
-            delta_poc_s1,
-            used_by_curr_pic_s1,
-            *num_delta_pocs as u8
-        );
-    }
-}
-
-impl Put for Vps {
-    fn put(&self, out: &mut Vec<u8>) {
-        let Self {
-            video_parameter_set_id,
-            base_layer_internal_flag,
-            base_layer_available_flag,
-            max_layers_minus1,
-            max_sub_layers_minus1,
-            temporal_id_nesting_flag,
-            profile_tier_level,
-            sub_layer_ordering_info_present_flag,
-            max_dec_pic_buffering_minus1,
-            max_num_reorder_pics,
-            max_latency_increase_plus1,
-            max_layer_id,
-            num_layer_sets_minus1,
-            timing_info_present_flag,
-            num_units_in_tick,
-            time_scale,
-            poc_proportional_to_timing_flag,
-            num_ticks_poc_diff_one_minus1,
-            hrd_layer_set_idx,
-            cprms_present_flag,
-            hrd_parameters,
-            extension_flag,
-        } = self;
-        put!(
-            out,
-            video_parameter_set_id,
-            base_layer_internal_flag,
-            base_layer_available_flag,
-            max_layers_minus1,
-            max_sub_layers_minus1,
-            temporal_id_nesting_flag,
-            profile_tier_level,
-            sub_layer_ordering_info_present_flag,
-            max_dec_pic_buffering_minus1,
-            max_num_reorder_pics,
-            max_latency_increase_plus1,
-            max_layer_id,
-            num_layer_sets_minus1,
-            timing_info_present_flag
-        );
-        if *timing_info_present_flag {
-            put!(
-                out,
-                num_units_in_tick,
-                time_scale,
-                poc_proportional_to_timing_flag,
-                num_ticks_poc_diff_one_minus1
-            );
-        }
-        assert_eq!(hrd_layer_set_idx.len(), hrd_parameters.len());
-        assert_eq!(cprms_present_flag.len(), hrd_parameters.len());
-        for i in 0..hrd_parameters.len() {
-            put!(
-                out,
-                true,
-                hrd_layer_set_idx[i],
-                cprms_present_flag[i],
-                hrd_parameters[i]
-            );
-        }
-        put!(out, false, extension_flag);
-    }
-}
-
-impl Put for Vui {
-    fn put(&self, out: &mut Vec<u8>) {
-        let Self {
-            aspect_ratio_info_present_flag,
-            aspect_ratio_idc,
-            sar_width,
-            sar_height,
-            overscan_info_present_flag,
-            overscan_appropriate_flag,
-            video_signal_type_present_flag,
-            video_format,
-            video_full_range_flag,
-            colour_description_present_flag,
-            colour_primaries,
-            transfer_characteristics,
-            matrix_coeffs,
-            chroma_loc_info_present_flag,
-            chroma_sample_loc_type_top_field,
-            chroma_sample_loc_type_bottom_field,
-            neutral_chroma_indication_flag,
-            field_seq_flag,
-            frame_field_info_present_flag,
-            default_display_window_flag,
-            def_disp_win_left_offset,
-            def_disp_win_right_offset,
-            def_disp_win_top_offset,
-            def_disp_win_bottom_offset,
-            timing_info_present_flag,
-            num_units_in_tick,
-            time_scale,
-            poc_proportional_to_timing_flag,
-            num_ticks_poc_diff_one_minus1,
-            hrd_parameters_present_flag,
-            hrd,
-            bitstream_restriction_flag,
-            tiles_fixed_structure_flag,
-            motion_vectors_over_pic_boundaries_flag,
-            restricted_ref_pic_lists_flag,
-            min_spatial_segmentation_idc,
-            max_bytes_per_pic_denom,
-            max_bits_per_min_cu_denom,
-            log2_max_mv_length_horizontal,
-            log2_max_mv_length_vertical,
-        } = self;
-        put!(
-            out,
-            aspect_ratio_info_present_flag,
-            aspect_ratio_idc,
-            sar_width,
-            sar_height,
-            overscan_info_present_flag,
-            overscan_appropriate_flag,
-            video_signal_type_present_flag,
-            video_format,
-            video_full_range_flag,
-            colour_description_present_flag,
-            colour_primaries,
-            transfer_characteristics,
-            matrix_coeffs,
-            chroma_loc_info_present_flag,
-            chroma_sample_loc_type_top_field,
-            chroma_sample_loc_type_bottom_field,
-            neutral_chroma_indication_flag,
-            field_seq_flag,
-            frame_field_info_present_flag,
-            default_display_window_flag,
-            def_disp_win_left_offset,
-            def_disp_win_right_offset,
-            def_disp_win_top_offset,
-            def_disp_win_bottom_offset,
-            timing_info_present_flag,
-            num_units_in_tick,
-            time_scale,
-            poc_proportional_to_timing_flag,
-            num_ticks_poc_diff_one_minus1,
-            hrd_parameters_present_flag,
-            hrd,
-            bitstream_restriction_flag,
-            tiles_fixed_structure_flag,
-            motion_vectors_over_pic_boundaries_flag,
-            restricted_ref_pic_lists_flag,
-            min_spatial_segmentation_idc,
-            max_bytes_per_pic_denom,
-            max_bits_per_min_cu_denom,
-            log2_max_mv_length_horizontal,
-            log2_max_mv_length_vertical
-        );
-    }
-}
-
-impl Put for SpsRangeExtension {
-    fn put(&self, out: &mut Vec<u8>) {
-        let Self {
-            transform_skip_rotation_enabled_flag,
-            transform_skip_context_enabled_flag,
-            implicit_rdpcm_enabled_flag,
-            explicit_rdpcm_enabled_flag,
-            extended_precision_processing_flag,
-            intra_smoothing_disabled_flag,
-            high_precision_offsets_enabled_flag,
-            persistent_rice_adaptation_enabled_flag,
-            cabac_bypass_alignment_enabled_flag,
-        } = self;
-        put!(
-            out,
-            transform_skip_rotation_enabled_flag,
-            transform_skip_context_enabled_flag,
-            implicit_rdpcm_enabled_flag,
-            explicit_rdpcm_enabled_flag,
-            extended_precision_processing_flag,
-            intra_smoothing_disabled_flag,
-            high_precision_offsets_enabled_flag,
-            persistent_rice_adaptation_enabled_flag,
-            cabac_bypass_alignment_enabled_flag
-        );
-    }
-}
-
-impl Put for SpsSccExtension {
-    fn put(&self, out: &mut Vec<u8>) {
-        let Self {
-            curr_pic_ref_enabled_flag,
-            palette_mode_enabled_flag,
-            palette_max_size,
-            delta_palette_max_predictor_size,
-            palette_predictor_initializers_present_flag,
-            num_palette_predictor_initializers_minus1,
-            palette_predictor_initializer,
-            motion_vector_resolution_control_idc,
-            intra_boundary_filtering_disabled_flag,
-        } = self;
-        put!(
-            out,
-            curr_pic_ref_enabled_flag,
-            palette_mode_enabled_flag,
-            palette_max_size,
-            delta_palette_max_predictor_size,
-            palette_predictor_initializers_present_flag,
-            num_palette_predictor_initializers_minus1,
-            palette_predictor_initializer,
-            motion_vector_resolution_control_idc,
-            intra_boundary_filtering_disabled_flag
-        );
-    }
-}
-
-impl Put for Sps {
-    fn put(&self, out: &mut Vec<u8>) {
-        let Self {
-            video_parameter_set_id,
-            max_sub_layers_minus1,
-            temporal_id_nesting_flag,
-            profile_tier_level,
-            seq_parameter_set_id,
-            chroma_format_idc,
-            separate_colour_plane_flag,
-            pic_width_in_luma_samples,
-            pic_height_in_luma_samples,
-            conformance_window_flag,
-            conf_win_left_offset,
-            conf_win_right_offset,
-            conf_win_top_offset,
-            conf_win_bottom_offset,
-            bit_depth_luma_minus8,
-            bit_depth_chroma_minus8,
-            log2_max_pic_order_cnt_lsb_minus4,
-            sub_layer_ordering_info_present_flag,
-            max_dec_pic_buffering_minus1,
-            max_num_reorder_pics,
-            max_latency_increase_plus1,
-            log2_min_luma_coding_block_size_minus3,
-            log2_diff_max_min_luma_coding_block_size,
-            log2_min_luma_transform_block_size_minus2,
-            log2_diff_max_min_luma_transform_block_size,
-            max_transform_hierarchy_depth_inter,
-            max_transform_hierarchy_depth_intra,
-            scaling_list_enabled_flag,
-            scaling_list_data_present_flag,
-            scaling_list,
-            amp_enabled_flag,
-            sample_adaptive_offset_enabled_flag,
-            pcm_enabled_flag,
-            pcm_sample_bit_depth_luma_minus1,
-            pcm_sample_bit_depth_chroma_minus1,
-            log2_min_pcm_luma_coding_block_size_minus3,
-            log2_diff_max_min_pcm_luma_coding_block_size,
-            pcm_loop_filter_disabled_flag,
-            num_short_term_ref_pic_sets,
-            short_term_ref_pic_set,
-            long_term_ref_pics_present_flag,
-            num_long_term_ref_pics_sps,
-            lt_ref_pic_poc_lsb_sps,
-            used_by_curr_pic_lt_sps_flag,
-            temporal_mvp_enabled_flag,
-            strong_intra_smoothing_enabled_flag,
-            vui_parameters_present_flag,
-            vui_parameters,
-            extension_present_flag,
-            range_extension_flag,
-            range_extension,
-            multilayer_extension_flag,
-            inter_view_mv_vert_constraint_flag,
-            three_d_extension_flag,
-            scc_extension_flag,
-            scc_extension,
-            extension_4bits,
-            min_cb_log2_size_y,
-            ctb_log2_size_y,
-            ctb_size_y,
-            pic_height_in_ctbs_y,
-            pic_width_in_ctbs_y,
-            pic_size_in_ctbs_y,
-            chroma_array_type,
-            wp_offset_half_range_y,
-            wp_offset_half_range_c,
-            max_tb_log2_size_y,
-            pic_size_in_samples_y,
-        } = self;
-        assert_eq!(
-            *min_cb_log2_size_y,
-            u32::from(*log2_min_luma_coding_block_size_minus3) + 3
-        );
-        assert_eq!(*ctb_size_y, 1 << ctb_log2_size_y);
-        assert_eq!(
-            usize::from(*num_short_term_ref_pic_sets),
-            short_term_ref_pic_set.len()
-        );
-        let Rect {
-            min: Point { x: left, y: top },
-            max: Point {
-                x: right,
-                y: bottom,
-            },
-        } = self.visible_rectangle();
-        put!(
-            out,
-            video_parameter_set_id,
-            max_sub_layers_minus1,
-            temporal_id_nesting_flag,
-            profile_tier_level,
-            seq_parameter_set_id,
-            chroma_format_idc,
-            separate_colour_plane_flag,
-            chroma_array_type,
-            pic_width_in_luma_samples,
-            pic_height_in_luma_samples,
-            conformance_window_flag,
-            conf_win_left_offset,
-            conf_win_right_offset,
-            conf_win_top_offset,
-            conf_win_bottom_offset,
-            left,
-            top,
-            right,
-            bottom,
-            pic_size_in_samples_y,
-            bit_depth_luma_minus8,
-            bit_depth_chroma_minus8,
-            log2_max_pic_order_cnt_lsb_minus4,
-            sub_layer_ordering_info_present_flag,
-            max_dec_pic_buffering_minus1,
-            max_num_reorder_pics,
-            max_latency_increase_plus1,
-            log2_min_luma_coding_block_size_minus3,
-            log2_diff_max_min_luma_coding_block_size,
-            log2_min_luma_transform_block_size_minus2,
-            log2_diff_max_min_luma_transform_block_size,
-            max_transform_hierarchy_depth_inter,
-            max_transform_hierarchy_depth_intra,
-            pic_width_in_ctbs_y,
-            pic_height_in_ctbs_y,
-            pic_size_in_ctbs_y,
-            *ctb_log2_size_y as u8,
-            *max_tb_log2_size_y as u8,
-        );
-        put!(
-            out,
-            scaling_list_enabled_flag,
-            scaling_list_data_present_flag,
-            scaling_list,
-            amp_enabled_flag,
-            sample_adaptive_offset_enabled_flag,
-            pcm_enabled_flag,
-            pcm_sample_bit_depth_luma_minus1,
-            pcm_sample_bit_depth_chroma_minus1,
-            log2_min_pcm_luma_coding_block_size_minus3,
-            log2_diff_max_min_pcm_luma_coding_block_size,
-            pcm_loop_filter_disabled_flag,
-            num_short_term_ref_pic_sets,
-            short_term_ref_pic_set,
-            long_term_ref_pics_present_flag,
-            num_long_term_ref_pics_sps,
-            lt_ref_pic_poc_lsb_sps,
-            used_by_curr_pic_lt_sps_flag,
-            temporal_mvp_enabled_flag,
-            strong_intra_smoothing_enabled_flag,
-            vui_parameters_present_flag,
-            vui_parameters,
-            extension_present_flag,
-            range_extension_flag,
-            multilayer_extension_flag,
-            three_d_extension_flag,
-            scc_extension_flag,
-            extension_4bits,
-            range_extension,
-            inter_view_mv_vert_constraint_flag,
-            scc_extension,
-            i64::from(*wp_offset_half_range_y),
-            i64::from(*wp_offset_half_range_c),
-            self.max_dpb_size() as u32,
-        );
-    }
-}
-
-impl Put for PpsRangeExtension {
-    fn put(&self, out: &mut Vec<u8>) {
-        let Self {
-            log2_max_transform_skip_block_size_minus2,
-            cross_component_prediction_enabled_flag,
-            chroma_qp_offset_list_enabled_flag,
-            diff_cu_chroma_qp_offset_depth,
-            chroma_qp_offset_list_len_minus1,
-            cb_qp_offset_list,
-            cr_qp_offset_list,
-            log2_sao_offset_scale_luma,
-            log2_sao_offset_scale_chroma,
-        } = self;
-        put!(
-            out,
-            log2_max_transform_skip_block_size_minus2,
-            cross_component_prediction_enabled_flag,
-            chroma_qp_offset_list_enabled_flag,
-            diff_cu_chroma_qp_offset_depth,
-            chroma_qp_offset_list_len_minus1
-        );
-        for (cb, cr) in cb_qp_offset_list.iter().zip(cr_qp_offset_list) {
-            put!(out, cb, cr);
-        }
-        put!(
-            out,
-            log2_sao_offset_scale_luma,
-            log2_sao_offset_scale_chroma
-        );
-    }
-}
-
-impl Put for PpsSccExtension {
-    fn put(&self, out: &mut Vec<u8>) {
-        let Self {
-            curr_pic_ref_enabled_flag,
-            residual_adaptive_colour_transform_enabled_flag,
-            slice_act_qp_offsets_present_flag,
-            act_y_qp_offset_plus5,
-            act_cb_qp_offset_plus5,
-            act_cr_qp_offset_plus3,
-            palette_predictor_initializers_present_flag,
-            num_palette_predictor_initializers,
-            monochrome_palette_flag,
-            luma_bit_depth_entry_minus8,
-            chroma_bit_depth_entry_minus8,
-            palette_predictor_initializer,
-        } = self;
-        put!(
-            out,
-            curr_pic_ref_enabled_flag,
-            residual_adaptive_colour_transform_enabled_flag,
-            slice_act_qp_offsets_present_flag,
-            act_y_qp_offset_plus5,
-            act_cb_qp_offset_plus5,
-            act_cr_qp_offset_plus3,
-            palette_predictor_initializers_present_flag,
-            num_palette_predictor_initializers,
-            monochrome_palette_flag,
-            luma_bit_depth_entry_minus8,
-            chroma_bit_depth_entry_minus8,
-            palette_predictor_initializer
-        );
-    }
-}
-
-impl Put for Pps {
-    fn put(&self, out: &mut Vec<u8>) {
-        let Self {
-            pic_parameter_set_id,
-            seq_parameter_set_id,
-            dependent_slice_segments_enabled_flag,
-            output_flag_present_flag,
-            num_extra_slice_header_bits,
-            sign_data_hiding_enabled_flag,
-            cabac_init_present_flag,
-            num_ref_idx_l0_default_active_minus1,
-            num_ref_idx_l1_default_active_minus1,
-            init_qp_minus26,
-            constrained_intra_pred_flag,
-            transform_skip_enabled_flag,
-            cu_qp_delta_enabled_flag,
-            diff_cu_qp_delta_depth,
-            cb_qp_offset,
-            cr_qp_offset,
-            slice_chroma_qp_offsets_present_flag,
-            weighted_pred_flag,
-            weighted_bipred_flag,
-            transquant_bypass_enabled_flag,
-            tiles_enabled_flag,
-            entropy_coding_sync_enabled_flag,
-            num_tile_columns_minus1,
-            num_tile_rows_minus1,
-            uniform_spacing_flag,
-            column_width_minus1,
-            row_height_minus1,
-            loop_filter_across_tiles_enabled_flag,
-            loop_filter_across_slices_enabled_flag,
-            deblocking_filter_control_present_flag,
-            deblocking_filter_override_enabled_flag,
-            deblocking_filter_disabled_flag,
-            beta_offset_div2,
-            tc_offset_div2,
-            scaling_list_data_present_flag,
-            scaling_list,
-            lists_modification_present_flag,
-            log2_parallel_merge_level_minus2,
-            slice_segment_header_extension_present_flag,
-            extension_present_flag,
-            range_extension_flag,
-            range_extension,
-            scc_extension_flag,
-            scc_extension,
-            extension_4bits,
-            qp_bd_offset_y,
-            sps: _,
-        } = self;
-        put!(
-            out,
-            pic_parameter_set_id,
-            seq_parameter_set_id,
-            dependent_slice_segments_enabled_flag,
-            output_flag_present_flag,
-            num_extra_slice_header_bits,
-            sign_data_hiding_enabled_flag,
-            cabac_init_present_flag,
-            num_ref_idx_l0_default_active_minus1,
-            num_ref_idx_l1_default_active_minus1,
-            init_qp_minus26,
-            constrained_intra_pred_flag,
-            transform_skip_enabled_flag,
-            cu_qp_delta_enabled_flag,
-            diff_cu_qp_delta_depth,
-            cb_qp_offset,
-            cr_qp_offset,
-            i64::from(*qp_bd_offset_y),
-            slice_chroma_qp_offsets_present_flag,
-            weighted_pred_flag,
-            weighted_bipred_flag,
-            transquant_bypass_enabled_flag,
-            entropy_coding_sync_enabled_flag,
-            tiles_enabled_flag,
-            num_tile_columns_minus1,
-            num_tile_rows_minus1,
-            uniform_spacing_flag,
-            column_width_minus1,
-            row_height_minus1,
-            loop_filter_across_tiles_enabled_flag,
-            loop_filter_across_slices_enabled_flag,
-            deblocking_filter_control_present_flag,
-            deblocking_filter_override_enabled_flag,
-            deblocking_filter_disabled_flag,
-            beta_offset_div2,
-            tc_offset_div2,
-            scaling_list_data_present_flag,
-            scaling_list,
-            lists_modification_present_flag,
-            log2_parallel_merge_level_minus2,
-            slice_segment_header_extension_present_flag,
-            extension_present_flag,
-            range_extension_flag,
-            range_extension,
-            scc_extension_flag,
-            scc_extension,
-            extension_4bits
-        );
-    }
-}
-
-impl Put for PredWeightTable {
-    fn put(&self, out: &mut Vec<u8>) {
-        let Self {
-            luma_log2_weight_denom,
-            delta_chroma_log2_weight_denom,
-            chroma_log2_weight_denom,
-            luma_weight_l0_flag,
-            chroma_weight_l0_flag,
-            delta_luma_weight_l0,
-            luma_offset_l0,
-            delta_chroma_weight_l0,
-            delta_chroma_offset_l0,
-            luma_weight_l1_flag,
-            chroma_weight_l1_flag,
-            delta_luma_weight_l1,
-            luma_offset_l1,
-            delta_chroma_weight_l1,
-            delta_chroma_offset_l1,
-        } = self;
-        fn pairs<A: Put, B: Put>(a: &[A], b: &[B], out: &mut Vec<u8>) {
-            for (a, b) in a.iter().zip(b) {
-                put!(out, a, b);
-            }
-        }
-        put!(
-            out,
-            luma_log2_weight_denom,
-            delta_chroma_log2_weight_denom,
-            chroma_log2_weight_denom,
-            luma_weight_l0_flag,
-            chroma_weight_l0_flag
-        );
-        pairs(delta_luma_weight_l0, luma_offset_l0, out);
-        pairs(
-            delta_chroma_weight_l0.as_flattened(),
-            delta_chroma_offset_l0.as_flattened(),
-            out,
-        );
-        put!(out, luma_weight_l1_flag, chroma_weight_l1_flag);
-        pairs(delta_luma_weight_l1, luma_offset_l1, out);
-        pairs(
-            delta_chroma_weight_l1.as_flattened(),
-            delta_chroma_offset_l1.as_flattened(),
-            out,
-        );
-    }
-}
-
-impl Put for SliceHeader {
-    fn put(&self, out: &mut Vec<u8>) {
-        let Self {
-            first_slice_segment_in_pic_flag,
-            no_output_of_prior_pics_flag,
-            pic_parameter_set_id,
-            dependent_slice_segment_flag,
-            segment_address,
-            type_,
-            pic_output_flag,
-            colour_plane_id,
-            pic_order_cnt_lsb,
-            short_term_ref_pic_set_sps_flag,
-            short_term_ref_pic_set,
-            short_term_ref_pic_set_idx,
-            num_long_term_sps,
-            num_long_term_pics,
-            lt_idx_sps,
-            poc_lsb_lt,
-            used_by_curr_pic_lt,
-            delta_poc_msb_present_flag,
-            delta_poc_msb_cycle_lt,
-            temporal_mvp_enabled_flag,
-            sao_luma_flag,
-            sao_chroma_flag,
-            num_ref_idx_active_override_flag,
-            num_ref_idx_l0_active_minus1,
-            num_ref_idx_l1_active_minus1,
-            ref_pic_list_modification:
-                RefPicListModification {
-                    ref_pic_list_modification_flag_l0,
-                    list_entry_l0,
-                    ref_pic_list_modification_flag_l1,
-                    list_entry_l1,
-                },
-            mvd_l1_zero_flag,
-            cabac_init_flag,
-            collocated_from_l0_flag,
-            collocated_ref_idx,
-            pred_weight_table,
-            five_minus_max_num_merge_cand,
-            use_integer_mv_flag,
-            qp_delta,
-            cb_qp_offset,
-            cr_qp_offset,
-            slice_act_y_qp_offset,
-            slice_act_cb_qp_offset,
-            slice_act_cr_qp_offset,
-            cu_chroma_qp_offset_enabled_flag,
-            deblocking_filter_override_flag,
-            deblocking_filter_disabled_flag,
-            beta_offset_div2,
-            tc_offset_div2,
-            loop_filter_across_slices_enabled_flag,
-            num_entry_point_offsets,
-            offset_len_minus1,
-            entry_point_offset_minus1,
-            num_pic_total_curr,
-            header_bit_size,
-            n_emulation_prevention_bytes,
-            curr_rps_idx,
-            st_rps_bits,
-        } = self;
-        assert_eq!(
-            *num_entry_point_offsets as usize,
-            entry_point_offset_minus1.len()
-        );
-        put!(
-            out,
-            first_slice_segment_in_pic_flag,
-            no_output_of_prior_pics_flag,
-            pic_parameter_set_id,
-            dependent_slice_segment_flag,
-            segment_address,
-            *type_ as u8,
-            pic_output_flag,
-            colour_plane_id,
-            pic_order_cnt_lsb,
-            short_term_ref_pic_set_sps_flag,
-            short_term_ref_pic_set_idx,
-            short_term_ref_pic_set,
-            st_rps_bits,
-            curr_rps_idx,
-            num_long_term_sps,
-            num_long_term_pics,
-            lt_idx_sps,
-            poc_lsb_lt,
-            used_by_curr_pic_lt,
-            delta_poc_msb_present_flag,
-            delta_poc_msb_cycle_lt,
-            temporal_mvp_enabled_flag,
-            sao_luma_flag,
-            sao_chroma_flag,
-            num_ref_idx_active_override_flag,
-            num_ref_idx_l0_active_minus1,
-            num_ref_idx_l1_active_minus1,
-            num_pic_total_curr,
-            ref_pic_list_modification_flag_l0,
-            list_entry_l0.len() as u8,
-            list_entry_l0,
-            ref_pic_list_modification_flag_l1,
-            list_entry_l1.len() as u8,
-            list_entry_l1,
-            mvd_l1_zero_flag,
-            cabac_init_flag,
-            collocated_from_l0_flag,
-            collocated_ref_idx,
-            pred_weight_table,
-            five_minus_max_num_merge_cand,
-            use_integer_mv_flag,
-            qp_delta,
-            cb_qp_offset,
-            cr_qp_offset,
-            slice_act_y_qp_offset,
-            slice_act_cb_qp_offset,
-            slice_act_cr_qp_offset,
-            cu_chroma_qp_offset_enabled_flag,
-            deblocking_filter_override_flag,
-            deblocking_filter_disabled_flag,
-            beta_offset_div2,
-            tc_offset_div2,
-            loop_filter_across_slices_enabled_flag,
-            offset_len_minus1,
-            entry_point_offset_minus1,
-            header_bit_size,
-            n_emulation_prevention_bytes
-        );
-    }
-}
-
-/// As `stream` in `cases.rt`.
-fn stream(bytes: &[u8]) -> Vec<u8> {
-    fn put<T: Put>(result: Result<T, Error>, unit: &str, out: &mut Vec<u8>) -> Option<T> {
-        let name = match &result {
-            Ok(it) => {
-                it.put(out);
-                "fine".into()
-            }
-            Err(error) => {
-                error.put(out);
-                match error {
-                    Error::Range { .. } => "outside its range".into(),
-                    Error::Fit(_) => "too large for its field".into(),
-                    error => error.to_string(),
-                }
-            }
-        };
-        LAST.set(format!("{unit}: {name}"));
-        result.ok()
-    }
-    let mut out = Vec::new();
+fn stream(bytes: &[u8]) -> String {
+    let mut out = String::new();
     let mut parser = Parser::new(MAX_BYTES);
     let mut cursor = Cursor::new(bytes);
-    let mut independent: Option<SliceHeader> = None;
+    let mut independent = None;
     LAST.set("no unit".into());
     loop {
         let nalu = match Nalu::next(&mut cursor, MAX_BYTES) {
             Ok(it) => it,
             Err(Error::NoStartCode) => break,
-            Err(error) => {
-                error.put(&mut out);
+            Err(it) => {
+                write!(out, "{:?}", error(it)).expect("room");
                 break;
             }
         };
-        let kind = nalu.header.type_;
-        let data = nalu.as_ref();
-        put!(
-            &mut out,
-            kind.value(),
-            nalu.header.nuh_layer_id,
-            nalu.header.nuh_temporal_id(),
-            data.len() as u32
-        );
-        match kind {
-            NaluType::Vps => {
-                put(Vps::parse(data, MAX_BYTES), "VPS", &mut out);
-                match parser.parse_vps(&nalu) {
-                    Ok(it) => out.push(it.video_parameter_set_id),
-                    Err(error) => error.put(&mut out),
-                }
-                out.push(parser.get_vps(0).is_some().into());
-            }
-            NaluType::Sps => {
-                put(Sps::parse_without_vui(data, MAX_BYTES), "", &mut out);
-                put(parser.parse_sps(&nalu).cloned(), "SPS", &mut out);
-                out.push(parser.get_sps(0).is_some().into());
-            }
-            NaluType::Pps => {
-                put(parser.parse_pps(&nalu).cloned(), "PPS", &mut out);
-                out.push(parser.get_pps(0).is_some().into());
-            }
-            kind if kind.is_slice() => {
-                let slice = parser.parse_slice_header(nalu);
-                let header = slice
-                    .as_ref()
-                    .map(|it| it.header.clone())
-                    .map_err(Clone::clone);
-                let Some(header) = put(header, "slice", &mut out) else {
-                    continue;
-                };
-                LAST.set(describe(&header));
-                if !header.dependent_slice_segment_flag {
-                    independent = Some(header);
-                } else if let Some(from) = &independent {
-                    let mut slice = slice.expect("it has a header");
-                    slice
-                        .replace_header(from.clone())
-                        .expect("a dependent segment");
-                    slice.header.put(&mut out);
-                }
-            }
-            _ => LAST.set("another unit".into()),
-        }
+        unit(nalu, &mut parser, &mut independent, &mut out);
+        let vps: Vec<_> = (0..=16)
+            .filter(|id| parser.get_vps(*id).is_some())
+            .collect();
+        let sps: Vec<_> = (0..=16)
+            .filter(|id| parser.get_sps(*id).is_some())
+            .collect();
+        let pps: Vec<_> = (0..=64)
+            .filter(|id| parser.get_pps(*id).is_some())
+            .collect();
+        write!(out, " {vps:?} {sps:?} {pps:?}").expect("room");
+        out.push('\n');
     }
-    out
+    said::sorted(&out)
 }
 
-impl<T: Put> Put for std::sync::Arc<T> {
-    fn put(&self, out: &mut Vec<u8>) {
-        (**self).put(out);
+fn unit(nalu: Nalu, parser: &mut Parser, independent: &mut Option<SliceHeader>, out: &mut String) {
+    let (header, data) = (nalu.header.clone(), nalu.as_ref());
+    let (kind, layer) = (header.type_.value(), header.nuh_layer_id);
+    let temporal_id = header.nuh_temporal_id();
+    write!(out, "{kind} {layer} {temporal_id} {} ", said::hash(data)).expect("room");
+    match header.type_ {
+        NaluType::Vps => {
+            let whole = Vps::parse(data, MAX_BYTES).map_err(error);
+            let stored = parser.parse_vps(&nalu);
+            note("VPS", &stored);
+            write!(out, "{whole:?} {:?}", stored.map_err(error))
+        }
+        NaluType::Sps => {
+            let whole = Sps::parse(data, MAX_BYTES).map_err(error);
+            let short = Sps::parse_without_vui(data, MAX_BYTES).map_err(error);
+            let stored = parser.parse_sps(&nalu);
+            note("SPS", &stored);
+            let stored = stored.map_err(error);
+            let derived = stored.map(|it| (it.visible_rectangle(), it.max_dpb_size()));
+            write!(out, "{whole:?} {short:?} {stored:?} {derived:?}")
+        }
+        NaluType::Pps => {
+            let stored = parser.parse_pps(&nalu);
+            note("PPS", &stored);
+            match stored {
+                Ok(it) => write!(out, "Ok({})", said_pps(it)),
+                Err(it) => write!(out, "Err({:?})", error(it)),
+            }
+        }
+        type_ if type_.is_slice() => {
+            let slice = parser.parse_slice_header(nalu);
+            note("slice", &slice);
+            match slice {
+                Ok(mut slice) => {
+                    let header = slice.header.clone();
+                    LAST.set(describe(&header));
+                    write!(out, "{kind} Ok({header:?})").expect("room");
+                    if !header.dependent_slice_segment_flag {
+                        *independent = Some(header);
+                    } else if let Some(from) = independent {
+                        let whole = slice.replace_header(from.clone());
+                        whole.expect("a dependent segment");
+                        write!(out, " {:?}", slice.header).expect("room");
+                    }
+                    Ok(())
+                }
+                Err(it) => write!(out, "{kind} Err({:?})", error(it)),
+            }
+        }
+        _ => {
+            LAST.set("another unit".into());
+            Ok(())
+        }
     }
+    .expect("room");
 }
 
 /// What a slice uses, so that each combination counts as a kind of answer.
@@ -1221,7 +234,7 @@ fn describe(header: &SliceHeader) -> String {
 
 fn mutated(rng: &mut StdRng) -> Vec<u8> {
     thread_local! {
-        static FIXTURES: Vec<Vec<u8>> = fixtures(Path::new(".tmp/kodecs"));
+        static FIXTURES: Vec<Vec<u8>> = fixtures(Path::new(".tmp/kodecs/kodecs"));
     }
     let mut bytes = FIXTURES.with(|all| all[rng.random_range(0..all.len())].clone());
     // Most of what we read is at the start of a stream, and of a unit.

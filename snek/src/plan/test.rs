@@ -1,5 +1,5 @@
 use super::*;
-use crate::simulate::{foreign, library, logic, plan, printing, program, stacked, tools};
+use crate::simulate::{file, foreign, library, logic, plan, printing, program, stacked, tools};
 use alloc::collections::BTreeSet;
 
 const PROVE: Mode = Mode::Prove { executable: None };
@@ -10,7 +10,7 @@ fn step<'a>(plan: &'a Plan, name: &str) -> &'a Step {
 
 fn joined(axiom: Option<&str>) -> Mode {
     Mode::Joined {
-        image: crate::simulate::file("image"),
+        image: file("image"),
         axioms: axiom.map(|it| vec![it.to_owned()]),
     }
 }
@@ -92,6 +92,18 @@ fn each_file_that_a_command_names_is_there() {
         ),
         (program("b"), Mode::Trial { only: Vec::new() }),
         (program("b"), Mode::Unproved),
+        (
+            program("b"),
+            Mode::Entry {
+                path: "b::f".to_owned(),
+            },
+        ),
+        (
+            program("b"),
+            Mode::Marks {
+                functions: file("functions"),
+            },
+        ),
         (program("b"), Mode::Foreign),
         (library("b"), Mode::Foreign),
         (library("b"), joined(None)),
@@ -212,6 +224,24 @@ fn the_interpreter_sees_only_what_a_function_reaches() {
         assert_eq!(step.inputs[&slice], From::Step(print));
         assert!(plan.aims().last().unwrap().needs.contains(&id));
     }
+}
+
+#[test]
+fn only_a_program_sees_its_own_files() {
+    let mut both = library("a");
+    let more = ["src/main.rt", "src/cases.rt"].map(ToOwned::to_owned);
+    both.files.extend(more.clone().map(|it| (it, file("a"))));
+    both.of_program = more.clone().into();
+    let seen = |crates: &[Crate], mode: &Mode| {
+        let plan = plan(crates, mode);
+        let inputs = plan.steps().flat_map(|it| it.1.inputs.keys().cloned());
+        let own = more.each_ref().map(|it| format!("/crates/a/{it}"));
+        inputs.filter(|it| own.contains(it)).count()
+    };
+    assert_eq!(seen(&[both.clone(), program("b")], &PROVE), 0);
+    assert_eq!(seen(&[both.clone()], &Mode::Tests), 0);
+    // The interface, the bodies and the theorem.
+    assert_eq!(seen(&[both], &PROVE), 6);
 }
 
 #[test]
@@ -393,5 +423,34 @@ fn a_crate_sees_only_what_it_uses() {
     ] {
         let refused = Plan::new().add(crates, &PROVE, &logic(), &tools(), None);
         assert!(matches!(refused, Err(Error::NotBelow(_, dep)) if dep == name));
+    }
+}
+
+#[test]
+fn only_a_count_outlives_its_run() {
+    let programs = Programs {
+        crate_name: "b".to_owned(),
+        programs: ["now", "base"].map(crate::simulate::file).into(),
+        cases: crate::simulate::file("cases"),
+        entries: 2,
+        lacks: vec![1],
+    };
+    let mut plan = Plan::new();
+    let (count, time) = (plan.count(&programs, "/nix/store/v"), plan.time(&programs));
+    // What the base lacks isn't timed there.
+    assert!(
+        plan.step(time)
+            .unwrap()
+            .command
+            .ends_with(&words(["2", "2", "1"]))
+    );
+    // Another Valgrind may count another number.
+    assert_ne!(count, plan.count(&programs, "/nix/store/w"));
+    for (id, is_reusable) in [(count, true), (time, false)] {
+        let step = plan.step(id).unwrap();
+        assert_eq!(step.kind.is_reusable(), is_reusable);
+        assert!(!step.kind.proves() && step.outputs == [MEASURED]);
+        let inputs: Vec<_> = step.inputs.keys().map(String::as_str).collect();
+        assert_eq!(inputs, ["/cases.txt", "/programs/0", "/programs/1"]);
     }
 }

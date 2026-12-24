@@ -1,0 +1,2001 @@
+public_fn moq_archive_objects::cases::written_cases {
+    doc Writes an object if the first byte is below 192, with timestamps if it is odd and with skips if its next bit is set, or a skip
+    doc record. Then it reads that back.
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_archive_objects::cases::retained_cases {
+    doc Resumes a recorder, and then stores objects and skip records and deletes what is too old. The first three bytes say how long
+    doc it keeps them and what it finds, and each four after them are a step.
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_archive_objects::cases::tracks_cases {
+    doc Lists, reads and drops the objects and skip records of a track. The first byte is how long they are of use, and each nine
+    doc after it are a step.
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_type moq_archive_objects::ledger::Ledger {
+    derive "Drop"
+    field "skips" "Skips" private
+    doc What all of the records name.
+    field "records" "Vec<Record>" private invariant
+    field "known" "RangeSet" private invariant
+    doc The sequences of the records.
+    alias "RangeSet"
+    field "lost" "RangeSet" private
+    alias "RangeSet"
+    field "limit" "usize" private
+    doc How many runs `skips` may have.
+    ghost "known"
+    ghost "numbered"
+    ghost "named"
+    send
+    sync
+    drop "moq_archive_objects::ledger::Ledger::impl-Drop::drop"
+}
+public_fn "moq_archive_objects::ledger::impl-Ledger::new" {
+    on "Ledger" "moq_archive_objects::ledger::Ledger"
+    total
+    parameter limit "usize"
+    result "Ledger" "moq_archive_objects::ledger::Ledger"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::ledger::impl-Ledger::len" {
+    doc How many records it has.
+    on "Ledger" "moq_archive_objects::ledger::Ledger"
+    total
+    receiver "&self" "moq_archive_objects::ledger::Ledger"
+    result "usize"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::ledger::impl-Ledger::has" {
+    doc Whether the record is here, so that it needn't be read.
+    on "Ledger" "moq_archive_objects::ledger::Ledger"
+    total
+    receiver "&self" "moq_archive_objects::ledger::Ledger"
+    parameter sequence "u64"
+    result "bool"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::ledger::impl-Ledger::record" {
+    doc Takes in a record, and gives the groups in it that were called lost, which are skipped instead.
+    on "Ledger" "moq_archive_objects::ledger::Ledger"
+    total
+    receiver "&mut self" "moq_archive_objects::ledger::Ledger"
+    parameter sequence "u64"
+    parameter runs "Vec<Run>" "alloc::vec::Vec" "moq_archive::table::Run"
+    result "Vec<Run>" "alloc::vec::Vec" "moq_archive::table::Run"
+    clause "requires"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::ledger::impl-Ledger::retain" {
+    doc Drops the records that a whole listing lacks, and what only they said. Says whether there were any.
+    on "Ledger" "moq_archive_objects::ledger::Ledger"
+    total
+    receiver "&mut self" "moq_archive_objects::ledger::Ledger"
+    parameter listed "&[u64]"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::ledger::impl-Ledger::judge" {
+    doc What became of groups `start..end`, which are between the objects of these tables. Those that nothing says were skipped
+    doc are lost, until a later record says so.
+    on "Ledger" "moq_archive_objects::ledger::Ledger"
+    total
+    receiver "&mut self" "moq_archive_objects::ledger::Ledger"
+    parameter start "u64"
+    parameter end "u64"
+    parameter lower "Option<&Table>" "moq_archive::table::Table"
+    parameter upper "Option<&Table>" "moq_archive::table::Table"
+    result "Verdict" "moq_archive::index::Verdict"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::ledger::impl-Ledger::trim" {
+    doc Forgets lost groups before this one, which are too old to matter.
+    on "Ledger" "moq_archive_objects::ledger::Ledger"
+    total
+    receiver "&mut self" "moq_archive_objects::ledger::Ledger"
+    parameter oldest "u64"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::ledger::impl-Ledger::is_lost" {
+    doc Whether the group was called lost.
+    on "Ledger" "moq_archive_objects::ledger::Ledger"
+    total
+    receiver "&self" "moq_archive_objects::ledger::Ledger"
+    parameter group "u64"
+    result "bool"
+    clause "ensures"
+}
+public_type moq_archive_objects::retain::Pruned {
+    doc What to delete from the store.
+    derive "Debug"
+    derive "Drop"
+    field "objects" "Vec<Start>" public
+    field "skips" "Vec<u64>" public
+    doc The sequences of skip records.
+    send
+    sync
+    implements "Debug"
+    drop "moq_archive_objects::retain::Pruned::impl-Drop::drop"
+}
+public_type moq_archive_objects::retain::Retention {
+    doc The objects and skip records of one track that a recorder will delete. All times are of one clock, in one unit.
+    derive "Drop"
+    field "keep" "u64" private
+    doc How long an object is kept after newer media took its place.
+    field "newest" "Vec<Start>" private
+    doc The newest media, and a later object that only ends its last group. They are never deleted.
+    field "reached" "Option<u64>" private
+    doc The last group of the newest media.
+    field "past" "Vec<Past>" private
+    field "passed" "Option<u64>" private
+    doc The last group of any that newer media took the place of, deleted or not.
+    field "pruned" "Option<u64>" private
+    doc When the last one that was deleted had been replaced.
+    field "skips" "Vec<Skip>" private
+    field "next_skip" "u64" private
+    send
+    sync
+    drop "moq_archive_objects::retain::Retention::impl-Drop::drop"
+}
+public_fn "moq_archive_objects::retain::impl-Retention::new" {
+    doc Of a track whose next skip record is this one.
+    on "Retention" "moq_archive_objects::retain::Retention"
+    total
+    parameter keep "u64"
+    parameter next_skip "u64"
+    result "Retention" "moq_archive_objects::retain::Retention"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::retain::impl-Retention::closed" {
+    doc Newer media, up to group `last`, which takes the place of what was the newest.
+    on "Retention" "moq_archive_objects::retain::Retention"
+    total
+    receiver "&mut self" "moq_archive_objects::retain::Retention"
+    parameter start "Start" "moq_archive::key::Start"
+    parameter last "u64"
+    parameter now "u64"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::retain::impl-Retention::ended" {
+    doc An object that only ends the newest media's last group. It goes when that does.
+    on "Retention" "moq_archive_objects::retain::Retention"
+    total
+    receiver "&mut self" "moq_archive_objects::retain::Retention"
+    parameter start "Start" "moq_archive::key::Start"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::retain::impl-Retention::stored" {
+    doc Takes in a skip record that an earlier run stored, and says whether it is after the others.
+    on "Retention" "moq_archive_objects::retain::Retention"
+    total
+    receiver "&mut self" "moq_archive_objects::retain::Retention"
+    parameter sequence "u64"
+    parameter high "u64"
+    parameter now "u64"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::retain::impl-Retention::skip" {
+    doc Numbers a new skip record, whose last group is `high`, unless there is no number left.
+    on "Retention" "moq_archive_objects::retain::Retention"
+    total
+    receiver "&mut self" "moq_archive_objects::retain::Retention"
+    parameter high "u64"
+    parameter now "u64"
+    result "Option<u64>"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::retain::impl-Retention::due" {
+    doc When `prune` next has something to delete.
+    on "Retention" "moq_archive_objects::retain::Retention"
+    total
+    receiver "&self" "moq_archive_objects::retain::Retention"
+    result "Option<u64>"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::retain::impl-Retention::prune" {
+    doc Forgets all that is too old, and only that, and says what it was. The last skip record stays, whatever its age, since a
+    doc restarted recorder counts on from it.
+    on "Retention" "moq_archive_objects::retain::Retention"
+    total
+    receiver "&mut self" "moq_archive_objects::retain::Retention"
+    parameter now "u64"
+    result "Pruned" "moq_archive_objects::retain::Pruned"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_type moq_archive_objects::shelf::Listed {
+    doc An object of a listing, and when the store last wrote it.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "start" "Start" public
+    field "modified" "u64" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive_objects::shelf::Listed::impl-Drop::drop"
+}
+public_type moq_archive_objects::shelf::Deadline {
+    doc When a group leaves the track.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Never" unit
+    doc It is in the newest object, or nothing expires.
+    variant "Gone" unit
+    doc No object has it.
+    variant "At" tuple
+    field "0" "u64" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive_objects::shelf::Deadline::impl-Drop::drop"
+}
+public_type moq_archive_objects::shelf::Holding {
+    doc The objects that hold a group from some frame on, oldest first.
+    derive "Debug"
+    derive "Drop"
+    field "objects" "Vec<Start>" public
+    field "after" "Option<Start>" public
+    doc The first object after them, which bounds a gap.
+    send
+    sync
+    implements "Debug"
+    drop "moq_archive_objects::shelf::Holding::impl-Drop::drop"
+}
+public_type moq_archive_objects::shelf::Shelf {
+    doc All times are of the store's clock, in one unit.
+    derive "Drop"
+    field "objects" "Vec<Held>" private invariant
+    doc Oldest first.
+    field "known" "Option<Start>" private invariant
+    doc The newest that there ever was.
+    field "age" "Option<u64>" private invariant
+    doc How long after it was written an object is of use. The newest group's objects always are.
+    field "limit" "usize" private invariant
+    doc How many objects there may be.
+    field "listed" "usize" private
+    doc How many the last whole listing had, and how many came since.
+    field "added" "usize" private
+    field "quiet" "u64" private invariant
+    doc Nothing expires before this.
+    ghost "rising"
+    ghost "few"
+    ghost "quiet"
+    send
+    sync
+    drop "moq_archive_objects::shelf::Shelf::impl-Drop::drop"
+}
+public_fn "moq_archive_objects::shelf::impl-Shelf::new" {
+    doc Of a track whose objects are of use for this long, or for good.
+    on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
+    parameter age "Option<u64>"
+    parameter limit "usize"
+    result "Shelf" "moq_archive_objects::shelf::Shelf"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::shelf::impl-Shelf::len" {
+    on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
+    receiver "&self" "moq_archive_objects::shelf::Shelf"
+    result "usize"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::shelf::impl-Shelf::known" {
+    doc The newest object that there ever was.
+    on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
+    receiver "&self" "moq_archive_objects::shelf::Shelf"
+    result "Option<Start>" "moq_archive::key::Start"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::shelf::impl-Shelf::oldest" {
+    on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
+    receiver "&self" "moq_archive_objects::shelf::Shelf"
+    result "Option<Start>" "moq_archive::key::Start"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::shelf::impl-Shelf::newest" {
+    on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
+    receiver "&self" "moq_archive_objects::shelf::Shelf"
+    result "Option<Start>" "moq_archive::key::Start"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::shelf::impl-Shelf::contains" {
+    on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
+    receiver "&self" "moq_archive_objects::shelf::Shelf"
+    parameter start "&Start" "moq_archive::key::Start"
+    result "bool"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::shelf::impl-Shelf::torn" {
+    doc The object's last group, if the rest of that was deleted.
+    on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
+    receiver "&self" "moq_archive_objects::shelf::Shelf"
+    parameter start "&Start" "moq_archive::key::Start"
+    result "Option<u64>"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::shelf::impl-Shelf::is_due" {
+    doc Whether the whole folder should be listed next, since this may hold as many objects that are gone.
+    on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
+    receiver "&self" "moq_archive_objects::shelf::Shelf"
+    result "bool"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::shelf::impl-Shelf::at" {
+    doc The object that may hold this frame: the last one that starts at or before it.
+    on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
+    receiver "&self" "moq_archive_objects::shelf::Shelf"
+    parameter group "u64"
+    parameter frame "u64"
+    result "Option<Start>" "moq_archive::key::Start"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::shelf::impl-Shelf::add" {
+    doc Takes in objects of a listing, in the order of their keys. Only those after all that it ever knew are new. The newest
+    doc group's objects may have been written again, so those take their time from the listing if it is later. Says how many are
+    doc new.
+    on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
+    receiver "&mut self" "moq_archive_objects::shelf::Shelf"
+    parameter found "&[Listed]" "moq_archive_objects::shelf::Listed"
+    result "Result<usize, Rejected>" "moq_archive::index::Rejected"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::shelf::impl-Shelf::reconcile" {
+    doc Takes in a listing of the whole folder, which began when `through` was the newest known. Objects up to that one that it
+    doc lacks are gone. Says whether there are any.
+    on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
+    receiver "&mut self" "moq_archive_objects::shelf::Shelf"
+    parameter through "Option<Start>" "moq_archive::key::Start"
+    parameter found "&[Listed]" "moq_archive_objects::shelf::Listed"
+    result "Result<bool, Rejected>" "moq_archive::index::Rejected"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::shelf::impl-Shelf::remove" {
+    doc Drops an object that the store has no more, and says whether it was here.
+    on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
+    receiver "&mut self" "moq_archive_objects::shelf::Shelf"
+    parameter start "&Start" "moq_archive::key::Start"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::shelf::impl-Shelf::expire" {
+    doc Drops what is too old, and only that, and says what it was. The newest group's objects stay, however old.
+    on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
+    receiver "&mut self" "moq_archive_objects::shelf::Shelf"
+    parameter now "u64"
+    result "Vec<Start>" "alloc::vec::Vec" "moq_archive::key::Start"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::shelf::impl-Shelf::deadline" {
+    doc When a group leaves the track: every object with a part of it must still be of use.
+    on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
+    receiver "&self" "moq_archive_objects::shelf::Shelf"
+    parameter sequence "u64"
+    result "Deadline" "moq_archive_objects::shelf::Deadline"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::shelf::impl-Shelf::holding" {
+    doc The objects that hold group `sequence` from this frame on: the last that starts at or before it, and then all that go on
+    doc with the group.
+    on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
+    receiver "&self" "moq_archive_objects::shelf::Shelf"
+    parameter sequence "u64"
+    parameter frame "u64"
+    result "Holding" "moq_archive_objects::shelf::Holding"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::shelf::impl-Shelf::around" {
+    doc The objects that may hold the newest group that starts at or before `limit`, newest first: from the last one that starts
+    doc a group by then, or else the oldest. One that goes on with a group, as the next does too, starts none and is left out.
+    on "Shelf" "moq_archive_objects::shelf::Shelf"
+    total
+    receiver "&self" "moq_archive_objects::shelf::Shelf"
+    parameter limit "u64"
+    result "Vec<Start>" "alloc::vec::Vec" "moq_archive::key::Start"
+    clause "ensures"
+}
+public_type moq_archive_objects::track::Limits {
+    doc How much a track may hold.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "age" "Option<u64>" public
+    doc How long after it was written an object is of use, or `None` for good. The newest group's objects always are.
+    field "objects" "usize" public
+    field "runs" "usize" public
+    doc Runs of skipped groups. If there are more, nothing is said of any hole.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive_objects::track::Limits::impl-Drop::drop"
+}
+public_type moq_archive_objects::track::Track {
+    derive "Drop"
+    field "shelf" "Shelf" private
+    field "ledger" "Ledger" private
+    send
+    sync
+    drop "moq_archive_objects::track::Track::impl-Drop::drop"
+}
+public_fn "moq_archive_objects::track::impl-Track::new" {
+    on "Track" "moq_archive_objects::track::Track"
+    total
+    parameter limits "Limits" "moq_archive_objects::track::Limits"
+    result "Track" "moq_archive_objects::track::Track"
+}
+public_fn "moq_archive_objects::track::impl-Track::len" {
+    doc How many objects it has.
+    on "Track" "moq_archive_objects::track::Track"
+    total
+    receiver "&self" "moq_archive_objects::track::Track"
+    result "usize"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::track::impl-Track::known" {
+    doc The newest object that there ever was.
+    on "Track" "moq_archive_objects::track::Track"
+    total
+    receiver "&self" "moq_archive_objects::track::Track"
+    result "Option<Start>" "moq_archive::key::Start"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::track::impl-Track::newest" {
+    on "Track" "moq_archive_objects::track::Track"
+    total
+    receiver "&self" "moq_archive_objects::track::Track"
+    result "Option<Start>" "moq_archive::key::Start"
+}
+public_fn "moq_archive_objects::track::impl-Track::contains" {
+    on "Track" "moq_archive_objects::track::Track"
+    total
+    receiver "&self" "moq_archive_objects::track::Track"
+    parameter start "&Start" "moq_archive::key::Start"
+    result "bool"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::track::impl-Track::torn" {
+    doc The object's last group, if the rest of that was deleted.
+    on "Track" "moq_archive_objects::track::Track"
+    total
+    receiver "&self" "moq_archive_objects::track::Track"
+    parameter start "&Start" "moq_archive::key::Start"
+    result "Option<u64>"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::track::impl-Track::is_due" {
+    doc Whether the whole folder should be listed next, since this may hold as many objects that are gone.
+    on "Track" "moq_archive_objects::track::Track"
+    total
+    receiver "&self" "moq_archive_objects::track::Track"
+    result "bool"
+}
+public_fn "moq_archive_objects::track::impl-Track::at" {
+    doc The object that may hold this frame: the last one that starts at or before it.
+    on "Track" "moq_archive_objects::track::Track"
+    total
+    receiver "&self" "moq_archive_objects::track::Track"
+    parameter group "u64"
+    parameter frame "u64"
+    result "Option<Start>" "moq_archive::key::Start"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::track::impl-Track::holding" {
+    doc The objects that hold a group from this frame on.
+    on "Track" "moq_archive_objects::track::Track"
+    total
+    receiver "&self" "moq_archive_objects::track::Track"
+    parameter sequence "u64"
+    parameter frame "u64"
+    result "Holding" "moq_archive_objects::shelf::Holding"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::track::impl-Track::around" {
+    doc The objects that may hold the newest group that starts at or before `limit`, newest first.
+    on "Track" "moq_archive_objects::track::Track"
+    total
+    receiver "&self" "moq_archive_objects::track::Track"
+    parameter limit "u64"
+    result "Vec<Start>" "alloc::vec::Vec" "moq_archive::key::Start"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::track::impl-Track::deadline" {
+    doc When a group leaves the track.
+    on "Track" "moq_archive_objects::track::Track"
+    total
+    receiver "&self" "moq_archive_objects::track::Track"
+    parameter sequence "u64"
+    result "Deadline" "moq_archive_objects::shelf::Deadline"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::track::impl-Track::add" {
+    doc Takes in objects of a listing, in the order of their keys, and says how many are new.
+    on "Track" "moq_archive_objects::track::Track"
+    total
+    receiver "&mut self" "moq_archive_objects::track::Track"
+    parameter found "&[Listed]" "moq_archive_objects::shelf::Listed"
+    result "Result<usize, Rejected>" "moq_archive::index::Rejected"
+}
+public_fn "moq_archive_objects::track::impl-Track::reconcile" {
+    doc Takes in a listing of the whole folder, which began when `through` was the newest known, and says whether any object is
+    doc gone. If so, the skip records should be listed whole too.
+    on "Track" "moq_archive_objects::track::Track"
+    total
+    receiver "&mut self" "moq_archive_objects::track::Track"
+    parameter through "Option<Start>" "moq_archive::key::Start"
+    parameter found "&[Listed]" "moq_archive_objects::shelf::Listed"
+    result "Result<bool, Rejected>" "moq_archive::index::Rejected"
+}
+public_fn "moq_archive_objects::track::impl-Track::remove" {
+    doc Drops an object that the store has no more, and says whether it was here.
+    on "Track" "moq_archive_objects::track::Track"
+    total
+    receiver "&mut self" "moq_archive_objects::track::Track"
+    parameter start "&Start" "moq_archive::key::Start"
+    result "bool"
+}
+public_fn "moq_archive_objects::track::impl-Track::expire" {
+    doc Drops what is too old, and only that, and says what it was.
+    on "Track" "moq_archive_objects::track::Track"
+    total
+    receiver "&mut self" "moq_archive_objects::track::Track"
+    parameter now "u64"
+    result "Vec<Start>" "alloc::vec::Vec" "moq_archive::key::Start"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::track::impl-Track::has_record" {
+    doc Whether the skip record is here, so that it needn't be read.
+    on "Track" "moq_archive_objects::track::Track"
+    total
+    receiver "&self" "moq_archive_objects::track::Track"
+    parameter sequence "u64"
+    result "bool"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::track::impl-Track::record" {
+    doc Takes in a skip record, and gives the groups in it that were called lost, which are skipped instead.
+    on "Track" "moq_archive_objects::track::Track"
+    total
+    receiver "&mut self" "moq_archive_objects::track::Track"
+    parameter sequence "u64"
+    parameter runs "Vec<Run>" "alloc::vec::Vec" "moq_archive::table::Run"
+    result "Result<Vec<Run>, Refused>" "alloc::vec::Vec" "moq_archive::table::Run" "moq_archive::key::Refused"
+    clause "ensures"
+}
+public_fn "moq_archive_objects::track::impl-Track::retain_records" {
+    doc Drops the skip records that a whole listing lacks, and what only they said. Says whether there were any.
+    on "Track" "moq_archive_objects::track::Track"
+    total
+    receiver "&mut self" "moq_archive_objects::track::Track"
+    parameter listed "&[u64]"
+    result "bool"
+}
+public_fn "moq_archive_objects::track::impl-Track::judge" {
+    doc What became of groups `start..end`, which are between the objects of these tables. Those that nothing says were skipped
+    doc are lost, until a later record says so.
+    on "Track" "moq_archive_objects::track::Track"
+    total
+    receiver "&mut self" "moq_archive_objects::track::Track"
+    parameter start "u64"
+    parameter end "u64"
+    parameter lower "Option<&Table>" "moq_archive::table::Table"
+    parameter upper "Option<&Table>" "moq_archive::table::Table"
+    result "Verdict" "moq_archive::index::Verdict"
+}
+public_fn "moq_archive_objects::track::impl-Track::is_lost" {
+    doc Whether the group was called lost.
+    on "Track" "moq_archive_objects::track::Track"
+    total
+    receiver "&self" "moq_archive_objects::track::Track"
+    parameter group "u64"
+    result "bool"
+    clause "ensures"
+}
+public_type moq_archive_objects::write::Invalid {
+    doc Why an object can't be written.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Empty" unit
+    doc There is nothing in it.
+    variant "Id" unit
+    doc A group, frame or time is over [`ID_MAX`].
+    variant "Sequence" unit
+    doc Groups or runs are out of order.
+    variant "Table" unit
+    doc It contradicts itself.
+    variant "Timing" unit
+    doc A frame lacks a timestamp that the track has, or has one that the track lacks.
+    variant "Overflow" unit
+    doc A length is too large for its varint.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive_objects::write::Invalid::impl-Drop::drop"
+}
+public_type moq_archive_objects::write::Unit {
+    doc One frame, whose payload goes after the table.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "timestamp" "Option<u64>" public
+    field "len" "u64" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive_objects::write::Unit::impl-Drop::drop"
+}
+public_type moq_archive_objects::write::Group {
+    doc One group's frames, and its end if that is known.
+    derive "Debug"
+    derive "Drop"
+    field "sequence" "u64" public
+    field "end" "Option<u64>" public
+    field "frames" "Vec<Unit>" public
+    send
+    sync
+    implements "Debug"
+    drop "moq_archive_objects::write::Group::impl-Drop::drop"
+}
+public_type moq_archive_objects::write::Object {
+    doc What an object is to hold.
+    derive "Debug"
+    derive "Drop"
+    field "frame_start" "u64" public
+    doc The first group's first frame here, or the next one if it only ends.
+    field "groups" "Vec<Group>" public
+    field "skips" "Option<Vec<Run>>" public
+    doc Which groups between these the source skipped. Without it, the object is of version 2, which says nothing of skips.
+    send
+    sync
+    implements "Debug"
+    drop "moq_archive_objects::write::Object::impl-Drop::drop"
+}
+public_fn "moq_archive_objects::write::impl-Object::encode" {
+    doc The bytes before the payloads, which follow in the order of their frames. `timed` says whether the track's frames have
+    doc timestamps. `moq_archive::table::decode` reads this object back from them.
+    on "Object" "moq_archive_objects::write::Object"
+    total
+    receiver "self" "moq_archive_objects::write::Object"
+    parameter timed "bool"
+    result "Result<Vec<u8>, Invalid>" "alloc::vec::Vec" "moq_archive_objects::write::Invalid"
+    clause "ensures"
+}
+public_fn moq_archive_objects::write::encode_skips {
+    doc A record of only skips. `moq_archive::table::decode_skips` reads them back.
+    total
+    parameter runs "&[Run]" "moq_archive::table::Run"
+    result "Result<Vec<u8>, Invalid>" "alloc::vec::Vec" "moq_archive_objects::write::Invalid"
+    clause "ensures"
+    clause "ensures"
+}
+public_impl moq_archive_objects "crate::fmt::Debug" for "Pruned < >"
+public_impl moq_archive_objects "crate::fmt::Debug" for "Listed < >"
+public_impl moq_archive_objects "crate::fmt::Debug" for "Deadline < >"
+public_impl moq_archive_objects "crate::fmt::Debug" for "Holding < >"
+public_impl moq_archive_objects "crate::fmt::Debug" for "Limits < >"
+public_impl moq_archive_objects "crate::fmt::Debug" for "Invalid < >"
+public_impl moq_archive_objects "crate::fmt::Debug" for "Unit < >"
+public_impl moq_archive_objects "crate::fmt::Debug" for "Group < >"
+public_impl moq_archive_objects "crate::fmt::Debug" for "Object < >"
+public_fn moq_archive::cases::keys_cases {
+    doc Reads a key, or writes a track's name if the first byte is odd.
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_archive::cases::folded_cases {
+    doc Writes and reads a name for a store that takes capitals for small letters, and its key's text if they read it back.
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_archive::cases::tables_cases {
+    doc Reads an object if the first byte is below 192, with timestamps if it is odd, or a skip record.
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_archive::cases::indexes_cases {
+    doc Reads an operation and its arguments from each eight bytes.
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_archive::cases::writes_cases {
+    doc Takes the steps of moq's model of an archive: one object of groups 0 to 3, whose track ends at 5.
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_archive::cases::loads_cases {
+    doc Reads two turns, a budget of 100 and room for six objects, and then asks for reads and ends them.
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_archive::cases::cuts_cases {
+    doc Records frames of up to 127 bytes in objects of up to 150.
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn "moq_archive::cut::impl-Policy::new" {
+    on "Policy" "moq_archive::cut::Policy"
+    total
+    parameter duration "u64"
+    parameter flush "u64"
+    parameter least "u64"
+    parameter ceiling "u64"
+    result "Policy" "moq_archive::cut::Policy"
+    clause "ensures"
+}
+public_fn "moq_archive::cut::impl-Arrival::new" {
+    on "Arrival" "moq_archive::cut::Arrival"
+    total
+    parameter group "u64"
+    parameter index "u64"
+    parameter time "u64"
+    parameter now "u64"
+    parameter payload "u64"
+    result "Arrival" "moq_archive::cut::Arrival"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::cut::impl-Cutter::new" {
+    on "Cutter" "moq_archive::cut::Cutter"
+    total
+    parameter policy "Policy" "moq_archive::cut::Policy"
+    result "Cutter" "moq_archive::cut::Cutter"
+    clause "ensures"
+}
+public_fn "moq_archive::cut::impl-Cutter::held" {
+    doc How many bytes it holds.
+    on "Cutter" "moq_archive::cut::Cutter"
+    total
+    receiver "&self" "moq_archive::cut::Cutter"
+    result "u128"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::cut::impl-Cutter::frames" {
+    doc How many frames the open object has.
+    on "Cutter" "moq_archive::cut::Cutter"
+    total
+    receiver "&self" "moq_archive::cut::Cutter"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::cut::impl-Cutter::push" {
+    doc Takes a frame, and says whether the object before it was closed, to be written now.
+    on "Cutter" "moq_archive::cut::Cutter"
+    total
+    receiver "&mut self" "moq_archive::cut::Cutter"
+    parameter frame "Arrival" "moq_archive::cut::Arrival"
+    result "Result<bool, Held>" "moq_archive::cut::Held"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::cut::impl-Cutter::close" {
+    doc Closes the open object, if there is one and none is being written.
+    on "Cutter" "moq_archive::cut::Cutter"
+    total
+    receiver "&mut self" "moq_archive::cut::Cutter"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::cut::impl-Cutter::is_due" {
+    doc Whether the open object has waited for long enough to be closed.
+    on "Cutter" "moq_archive::cut::Cutter"
+    total
+    receiver "&self" "moq_archive::cut::Cutter"
+    parameter now "u64"
+    result "bool"
+    clause "ensures"
+}
+public_fn "moq_archive::cut::impl-Cutter::written" {
+    doc The write is over.
+    on "Cutter" "moq_archive::cut::Cutter"
+    total
+    receiver "&mut self" "moq_archive::cut::Cutter"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Index::new" {
+    on "Index" "moq_archive::index::Index"
+    total
+    parameter limit "usize"
+    result "Index" "moq_archive::index::Index"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Index::len" {
+    on "Index" "moq_archive::index::Index"
+    total
+    receiver "&self" "moq_archive::index::Index"
+    result "usize"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Index::known" {
+    doc The newest object that there ever was.
+    on "Index" "moq_archive::index::Index"
+    total
+    receiver "&self" "moq_archive::index::Index"
+    result "Option<Start>" "moq_archive::key::Start"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Index::newest" {
+    on "Index" "moq_archive::index::Index"
+    total
+    receiver "&self" "moq_archive::index::Index"
+    result "Option<Start>" "moq_archive::key::Start"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Index::contains" {
+    on "Index" "moq_archive::index::Index"
+    total
+    receiver "&self" "moq_archive::index::Index"
+    parameter start "&Start" "moq_archive::key::Start"
+    result "bool"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Index::is_due" {
+    doc Whether the whole folder should be listed next, since this may hold as many objects that are gone.
+    on "Index" "moq_archive::index::Index"
+    total
+    receiver "&self" "moq_archive::index::Index"
+    result "bool"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Index::at" {
+    doc The object that may hold this frame: the last one that starts at or before it.
+    on "Index" "moq_archive::index::Index"
+    total
+    receiver "&self" "moq_archive::index::Index"
+    parameter position "&Start" "moq_archive::key::Start"
+    result "Option<Start>" "moq_archive::key::Start"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Index::add" {
+    doc Takes in one object of a listing, and says whether it is a new one.
+    on "Index" "moq_archive::index::Index"
+    total
+    receiver "&mut self" "moq_archive::index::Index"
+    parameter start "Start" "moq_archive::key::Start"
+    result "Result<bool, Rejected>" "moq_archive::index::Rejected"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Index::reconcile" {
+    doc Takes in a listing of the whole folder, which began when `through` was the newest known. Objects up to that one that it
+    doc lacks are gone. Says whether there are any.
+    on "Index" "moq_archive::index::Index"
+    total
+    receiver "&mut self" "moq_archive::index::Index"
+    parameter through "Option<Start>" "moq_archive::key::Start"
+    parameter found "&[Start]" "moq_archive::key::Start"
+    result "Result<bool, Rejected>" "moq_archive::index::Rejected"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Index::prune" {
+    doc Drops an object whose read failed, if a listing shows that it is gone. Only one that is `exhausted` and lacks it does.
+    on "Index" "moq_archive::index::Index"
+    total
+    receiver "&mut self" "moq_archive::index::Index"
+    parameter failed "&Start" "moq_archive::key::Start"
+    parameter listing "&[Start]" "moq_archive::key::Start"
+    parameter exhausted "bool"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Skips::new" {
+    on "Skips" "moq_archive::index::Skips"
+    total
+    parameter limit "usize"
+    result "Skips" "moq_archive::index::Skips"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Skips::len" {
+    doc How many runs it keeps.
+    on "Skips" "moq_archive::index::Skips"
+    total
+    receiver "&self" "moq_archive::index::Skips"
+    result "usize"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Skips::record" {
+    doc Takes in a skip record, and says whether there was room.
+    on "Skips" "moq_archive::index::Skips"
+    total
+    receiver "&mut self" "moq_archive::index::Skips"
+    parameter runs "&[Run]" "moq_archive::table::Run"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Skips::judge" {
+    doc As `hole`, between the objects of these tables.
+    on "Skips" "moq_archive::index::Skips"
+    total
+    receiver "&self" "moq_archive::index::Skips"
+    parameter start "u64"
+    parameter end "u64"
+    parameter lower "Option<&Table>" "moq_archive::table::Table"
+    parameter upper "Option<&Table>" "moq_archive::table::Table"
+    result "Verdict" "moq_archive::index::Verdict"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::index::impl-Verdict::fate" {
+    on "Verdict" "moq_archive::index::Verdict"
+    total
+    receiver "&self" "moq_archive::index::Verdict"
+    parameter group "u64"
+    result "Fate" "moq_archive::index::Fate"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::key::impl-Start::new" {
+    on "Start" "moq_archive::key::Start"
+    total
+    parameter group "u64"
+    parameter frame "u64"
+    result "Result<Start, Refused>" "moq_archive::key::Start" "moq_archive::key::Refused"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::key::impl-Start::group" {
+    on "Start" "moq_archive::key::Start"
+    total
+    receiver "&self" "moq_archive::key::Start"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::key::impl-Start::frame" {
+    on "Start" "moq_archive::key::Start"
+    total
+    receiver "&self" "moq_archive::key::Start"
+    result "u64"
+    clause "ensures"
+}
+public_fn moq_archive::key::encode_segment {
+    doc Percent-encodes a name as one segment.
+    total
+    parameter name "&[u8]"
+    parameter folded "bool"
+    result "Vec<u8>" "alloc::vec::Vec"
+    clause "ensures"
+}
+public_fn moq_archive::key::decode_segment {
+    doc The name that [`encode_segment`] writes as this segment, if it writes any name so.
+    total
+    parameter text "&[u8]"
+    parameter folded "bool"
+    result "Option<Vec<u8>>" "alloc::vec::Vec"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn moq_archive::key::parse {
+    doc Reads a key below the prefix.
+    total
+    parameter text "&[u8]"
+    result "Result<Key, Refused>" "moq_archive::key::Key" "moq_archive::key::Refused"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn moq_archive::key::write_key {
+    doc Writes a key, unless its name isn't one that a track may have, or its number is too large.
+    total
+    parameter key "Key" "moq_archive::key::Key"
+    result "Result<Vec<u8>, Refused>" "alloc::vec::Vec" "moq_archive::key::Refused"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::loader::impl-Loader::new" {
+    on "Loader" "moq_archive::loader::Loader"
+    total
+    parameter turns "u32"
+    parameter budget "u64"
+    parameter entries "usize"
+    result "Loader" "moq_archive::loader::Loader"
+    clause "ensures"
+}
+public_fn "moq_archive::loader::impl-Loader::len" {
+    doc How many objects it knows of.
+    on "Loader" "moq_archive::loader::Loader"
+    total
+    receiver "&self" "moq_archive::loader::Loader"
+    result "usize"
+    clause "ensures"
+}
+public_fn "moq_archive::loader::impl-Loader::loading" {
+    doc How many reads run.
+    on "Loader" "moq_archive::loader::Loader"
+    total
+    receiver "&self" "moq_archive::loader::Loader"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::loader::impl-Loader::used" {
+    doc How much is held or being read.
+    on "Loader" "moq_archive::loader::Loader"
+    total
+    receiver "&self" "moq_archive::loader::Loader"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::loader::impl-Loader::ask" {
+    doc Asks for an object that the listing says is this large.
+    on "Loader" "moq_archive::loader::Loader"
+    total
+    receiver "&mut self" "moq_archive::loader::Loader"
+    parameter key "Start" "moq_archive::key::Start"
+    parameter size "u64"
+    parameter urgent "bool"
+    result "Ask" "moq_archive::loader::Ask"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::loader::impl-Loader::evict" {
+    doc Forgets the object that has gone unasked for longest, of those that are held.
+    on "Loader" "moq_archive::loader::Loader"
+    total
+    receiver "&mut self" "moq_archive::loader::Loader"
+    result "Option<Start>" "moq_archive::key::Start"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::loader::impl-Loader::next" {
+    doc Starts the read that is next. The live feed's come first, and need no turn if only one other runs beside them.
+    on "Loader" "moq_archive::loader::Loader"
+    total
+    receiver "&mut self" "moq_archive::loader::Loader"
+    result "Next" "moq_archive::loader::Next"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::loader::impl-Loader::loaded" {
+    doc A read is over, and gave this much. If it gave more than the listing said, or wasn't asked for, it isn't kept.
+    on "Loader" "moq_archive::loader::Loader"
+    total
+    receiver "&mut self" "moq_archive::loader::Loader"
+    parameter key "Start" "moq_archive::key::Start"
+    parameter size "u64"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::loader::impl-Loader::forget" {
+    doc Nobody waits for the object now, or its read failed or was given up.
+    on "Loader" "moq_archive::loader::Loader"
+    total
+    receiver "&mut self" "moq_archive::loader::Loader"
+    parameter key "Start" "moq_archive::key::Start"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Frame::timestamp" {
+    on "Frame" "moq_archive::table::Frame"
+    total
+    receiver "&self" "moq_archive::table::Frame"
+    result "Option<u64>"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Frame::start" {
+    on "Frame" "moq_archive::table::Frame"
+    total
+    receiver "&self" "moq_archive::table::Frame"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Frame::len" {
+    on "Frame" "moq_archive::table::Frame"
+    total
+    receiver "&self" "moq_archive::table::Frame"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Entry::sequence" {
+    on "Entry" "moq_archive::table::Entry"
+    total
+    receiver "&self" "moq_archive::table::Entry"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Entry::end" {
+    on "Entry" "moq_archive::table::Entry"
+    total
+    receiver "&self" "moq_archive::table::Entry"
+    result "Option<u64>"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Entry::frames" {
+    on "Entry" "moq_archive::table::Entry"
+    total
+    receiver "&self" "moq_archive::table::Entry"
+    result "usize"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Run::new" {
+    on "Run" "moq_archive::table::Run"
+    total
+    parameter start "u64"
+    parameter end "u64"
+    result "Run" "moq_archive::table::Run"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Run::start" {
+    on "Run" "moq_archive::table::Run"
+    total
+    receiver "&self" "moq_archive::table::Run"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Run::end" {
+    on "Run" "moq_archive::table::Run"
+    total
+    receiver "&self" "moq_archive::table::Run"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Table::frame_start" {
+    on "Table" "moq_archive::table::Table"
+    total
+    receiver "&self" "moq_archive::table::Table"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Table::payload" {
+    doc Where the payloads start.
+    on "Table" "moq_archive::table::Table"
+    total
+    receiver "&self" "moq_archive::table::Table"
+    result "usize"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-Table::entry" {
+    on "Table" "moq_archive::table::Table"
+    total
+    receiver "&self" "moq_archive::table::Table"
+    parameter at "usize"
+    result "Option<Entry>" "moq_archive::table::Entry"
+}
+public_fn "moq_archive::table::impl-Table::frame" {
+    on "Table" "moq_archive::table::Table"
+    total
+    receiver "&self" "moq_archive::table::Table"
+    parameter at "usize"
+    result "Option<Frame>" "moq_archive::table::Frame"
+}
+public_fn "moq_archive::table::impl-Table::is_recorded" {
+    doc Whether it is of version 3, so that it says which groups were skipped.
+    on "Table" "moq_archive::table::Table"
+    total
+    receiver "&self" "moq_archive::table::Table"
+    result "bool"
+}
+public_fn "moq_archive::table::impl-Table::skip" {
+    on "Table" "moq_archive::table::Table"
+    total
+    receiver "&self" "moq_archive::table::Table"
+    parameter at "usize"
+    result "Option<Run>" "moq_archive::table::Run"
+}
+public_fn moq_archive::table::decode {
+    doc Reads a whole object's table, before any payload. `timed` says whether its frames have timestamps.
+    total
+    parameter bytes "&[u8]"
+    parameter timed "bool"
+    result "Result<Table, Broken>" "moq_archive::table::Table" "moq_archive::table::Broken"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-SkipRecord::len" {
+    on "SkipRecord" "moq_archive::table::SkipRecord"
+    total
+    receiver "&self" "moq_archive::table::SkipRecord"
+    result "usize"
+    clause "ensures"
+}
+public_fn "moq_archive::table::impl-SkipRecord::get" {
+    on "SkipRecord" "moq_archive::table::SkipRecord"
+    total
+    receiver "&self" "moq_archive::table::SkipRecord"
+    parameter at "usize"
+    result "Option<Run>" "moq_archive::table::Run"
+}
+public_fn moq_archive::table::decode_skips {
+    doc Reads a record of only skips.
+    total
+    parameter bytes "&[u8]"
+    result "Result<SkipRecord, Broken>" "moq_archive::table::SkipRecord" "moq_archive::table::Broken"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Prefix::new" {
+    on "Prefix" "moq_archive::writes::Prefix"
+    total
+    parameter stage "Stage" "moq_archive::writes::Stage"
+    parameter reached "u64"
+    result "Prefix" "moq_archive::writes::Prefix"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Prefix::stage" {
+    on "Prefix" "moq_archive::writes::Prefix"
+    total
+    receiver "&self" "moq_archive::writes::Prefix"
+    result "Stage" "moq_archive::writes::Stage"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Prefix::reached" {
+    on "Prefix" "moq_archive::writes::Prefix"
+    total
+    receiver "&self" "moq_archive::writes::Prefix"
+    result "u64"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::new" {
+    on "Archive" "moq_archive::writes::Archive"
+    total
+    result "Archive" "moq_archive::writes::Archive"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::durable" {
+    on "Archive" "moq_archive::writes::Archive"
+    total
+    receiver "&self" "moq_archive::writes::Archive"
+    result "Prefix" "moq_archive::writes::Prefix"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::listed" {
+    on "Archive" "moq_archive::writes::Archive"
+    total
+    receiver "&self" "moq_archive::writes::Archive"
+    result "Prefix" "moq_archive::writes::Prefix"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::end" {
+    doc The end that is stored, listed or not. Media never reaches past it.
+    on "Archive" "moq_archive::writes::Archive"
+    total
+    receiver "&self" "moq_archive::writes::Archive"
+    result "Option<u64>"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::reader" {
+    doc What a reader concluded. An end is one that is stored for good, after the broadcast's.
+    on "Archive" "moq_archive::writes::Archive"
+    total
+    receiver "&self" "moq_archive::writes::Archive"
+    result "Reader" "moq_archive::writes::Reader"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::is_running" {
+    on "Archive" "moq_archive::writes::Archive"
+    total
+    receiver "&self" "moq_archive::writes::Archive"
+    result "bool"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::write_info" {
+    doc Writes `.info`.
+    on "Archive" "moq_archive::writes::Archive"
+    total
+    receiver "&mut self" "moq_archive::writes::Archive"
+    result "Result<(), Forbidden>" "moq_archive::writes::Forbidden"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::write_media" {
+    doc Writes an object whose frames reach to before group `reached`.
+    on "Archive" "moq_archive::writes::Archive"
+    total
+    receiver "&mut self" "moq_archive::writes::Archive"
+    parameter reached "u64"
+    result "Result<(), Forbidden>" "moq_archive::writes::Forbidden"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::write_end" {
+    doc Writes the track's end, before group `end`.
+    on "Archive" "moq_archive::writes::Archive"
+    total
+    receiver "&mut self" "moq_archive::writes::Archive"
+    parameter end "u64"
+    result "Result<(), Forbidden>" "moq_archive::writes::Forbidden"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::write_broadcast_end" {
+    doc Writes the broadcast's end.
+    on "Archive" "moq_archive::writes::Archive"
+    total
+    receiver "&mut self" "moq_archive::writes::Archive"
+    result "Result<(), Forbidden>" "moq_archive::writes::Forbidden"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::list" {
+    doc Takes in a listing.
+    on "Archive" "moq_archive::writes::Archive"
+    total
+    receiver "&mut self" "moq_archive::writes::Archive"
+    parameter seen "Prefix" "moq_archive::writes::Prefix"
+    result "Result<(), Forbidden>" "moq_archive::writes::Forbidden"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::crash" {
+    doc The recorder stops, at any time.
+    on "Archive" "moq_archive::writes::Archive"
+    total
+    receiver "&mut self" "moq_archive::writes::Archive"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::restart" {
+    doc A new recorder starts from the last listing. If it is to `finish`, it writes the end of what is listed, unless
+    doc one is.
+    on "Archive" "moq_archive::writes::Archive"
+    total
+    receiver "&mut self" "moq_archive::writes::Archive"
+    parameter finish "bool"
+    result "Result<(), Forbidden>" "moq_archive::writes::Forbidden"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::open" {
+    doc A reader opens the archive, which needs `.info`.
+    on "Archive" "moq_archive::writes::Archive"
+    total
+    receiver "&mut self" "moq_archive::writes::Archive"
+    result "Result<(), Forbidden>" "moq_archive::writes::Forbidden"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::refresh" {
+    doc The reader takes in the last listing, and whether it is told of an end.
+    on "Archive" "moq_archive::writes::Archive"
+    total
+    receiver "&mut self" "moq_archive::writes::Archive"
+    result "Reader" "moq_archive::writes::Reader"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_archive::writes::impl-Archive::close" {
+    doc A read failed. What the reader was told of an end still holds.
+    on "Archive" "moq_archive::writes::Archive"
+    total
+    receiver "&mut self" "moq_archive::writes::Archive"
+    clause "ensures"
+}
+crate rangemap
+crate kio
+crate paths
+crate kixel_net
+crate moq_coding
+crate moq_archive
+public_type moq_archive::cut::Policy {
+    doc When to cut. Times are in the units of the clock that they're compared by.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "duration" "u64" public
+    doc The least media time in an object.
+    field "flush" "u64" public
+    doc How long a frame may wait for the object to be large enough.
+    field "least" "u64" public
+    doc The size from which an object needn't wait.
+    field "ceiling" "u64" public
+    doc The largest size of an object's frames, with their places in its table.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive::cut::Policy::impl-Drop::drop"
+}
+public_type moq_archive::cut::Arrival {
+    doc One frame.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "group" "u64" public
+    field "index" "u64" public
+    field "time" "u64" public
+    doc Its timestamp.
+    field "now" "u64" public
+    doc When it came.
+    field "size" "u64" private invariant
+    doc What it takes in an object.
+    ghost "charged"
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive::cut::Arrival::impl-Drop::drop"
+}
+public_type moq_archive::cut::Held {
+    doc Why a frame wasn't taken. Nothing changed.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Wait" unit
+    doc The last object is still being written, so read no more until then.
+    variant "TooLarge" unit
+    doc No object may be that large.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive::cut::Held::impl-Drop::drop"
+}
+public_type moq_archive::cut::Cutter {
+    doc The objects that one track's recorder holds.
+    derive "Debug"
+    derive "Drop"
+    field "policy" "Policy" private
+    field "filling" "Option<Open>" private invariant
+    field "owed" "Option<u64>" private invariant
+    doc How much is being written.
+    ghost "bounded"
+    send
+    sync
+    implements "Debug"
+    drop "moq_archive::cut::Cutter::impl-Drop::drop"
+}
+public_type moq_archive::index::Rejected {
+    doc Why a listing isn't taken in. Nothing changed.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Full" unit
+    doc It has more objects than there may be.
+    variant "Unsorted" unit
+    doc Its keys don't rise.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive::index::Rejected::impl-Drop::drop"
+}
+public_type moq_archive::index::Index {
+    derive "Drop"
+    field "objects" "Vec<Start>" private invariant
+    doc Oldest first.
+    field "known" "Option<Start>" private invariant
+    doc The newest that there ever was.
+    field "limit" "usize" private invariant
+    doc How many objects there may be.
+    field "listed" "usize" private
+    doc How many the last whole listing had, and how many came since.
+    field "added" "usize" private
+    ghost "rising"
+    ghost "few"
+    send
+    sync
+    drop "moq_archive::index::Index::impl-Drop::drop"
+}
+public_type moq_archive::index::Skips {
+    doc The runs that a track's skip records name.
+    derive "Drop"
+    field "runs" "RangeSet" private invariant
+    alias "RangeSet"
+    field "limit" "usize" private invariant
+    field "over" "bool" private
+    doc There were more than may be kept, so none are, and nothing is said of any hole.
+    ghost "few"
+    send
+    sync
+    drop "moq_archive::index::Skips::impl-Drop::drop"
+}
+public_type moq_archive::index::Verdict {
+    doc A hole that was judged.
+    derive "Drop"
+    field "hole" "Hole" private
+    send
+    sync
+    drop "moq_archive::index::Verdict::impl-Drop::drop"
+}
+public_type moq_archive::index::Fate {
+    doc What became of a group, with all beside it that the same became of.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Unknown" unit
+    doc Nothing says, or it isn't in the hole.
+    variant "Skipped" tuple
+    field "0" "Run" private
+    variant "Lost" tuple
+    field "0" "Run" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive::index::Fate::impl-Drop::drop"
+}
+public_type moq_archive::key::Refused {
+    doc Why a key or an object is refused.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Path" unit
+    doc The layout has no such key.
+    variant "Id" unit
+    doc A number is over [`ID_MAX`].
+    variant "Track" unit
+    doc Not the name of a track as we write it.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive::key::Refused::impl-Drop::drop"
+}
+public_type moq_archive::key::Start {
+    doc Where an object starts: its first group, and the first frame of that.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "group" "u64" private invariant
+    field "frame" "u64" private invariant
+    ghost "small"
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive::key::Start::impl-Drop::drop"
+}
+public_type moq_archive::key::Name {
+    doc An entry of a track's folder.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Info" unit
+    variant "End" unit
+    variant "Object" tuple
+    field "0" "Start" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive::key::Name::impl-Drop::drop"
+}
+public_type moq_archive::key::Key {
+    doc What a key below the prefix is for. Tracks are their decoded names.
+    derive "Debug"
+    derive "Drop"
+    enum
+    variant "BroadcastEnd" unit
+    doc `.end`
+    variant "Track" named
+    doc `<track>/<name>`
+    field "track" "Vec<u8>" private
+    field "name" "Name" private
+    variant "Skip" named
+    doc `.skips/<track>/<sequence>`
+    field "track" "Vec<u8>" private
+    field "sequence" "u64" private
+    send
+    sync
+    implements "Debug"
+    drop "moq_archive::key::Key::impl-Drop::drop"
+}
+public_type moq_archive::loader::Ask {
+    doc What an object that was asked for is.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Ready" unit
+    doc It is held.
+    variant "Wait" unit
+    doc It is being read or will be, for everyone who asks for it.
+    variant "TooLarge" unit
+    doc It would never fit.
+    variant "Full" unit
+    doc Forget one first.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive::loader::Ask::impl-Drop::drop"
+}
+public_type moq_archive::loader::Next {
+    doc What to do now.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Idle" unit
+    variant "Evict" tuple
+    doc Forget this object, and ask again.
+    field "0" "Start" private
+    variant "Read" tuple
+    field "0" "Start" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive::loader::Next::impl-Drop::drop"
+}
+public_type moq_archive::loader::Loader {
+    derive "Debug"
+    derive "Drop"
+    field "slots" "Vec<Slot>" private invariant
+    field "turns" "u32" private invariant
+    field "budget" "u64" private invariant
+    field "entries" "usize" private invariant
+    field "loading" "u64" private invariant
+    doc How many reads run.
+    field "used" "u64" private invariant
+    doc What the objects that are held or being read take.
+    ghost "few"
+    ghost "reads"
+    ghost "sizes"
+    ghost "fit"
+    ghost "once"
+    send
+    sync
+    implements "Debug"
+    drop "moq_archive::loader::Loader::impl-Drop::drop"
+}
+public_type moq_archive::table::Broken {
+    doc Why a table is refused.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Version" unit
+    variant "Table" unit
+    doc Cut short, or it contradicts itself.
+    variant "Id" unit
+    doc A number is over [`ID_MAX`].
+    variant "Sequence" unit
+    doc Out of order.
+    variant "Empty" unit
+    doc There is nothing in it.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive::table::Broken::impl-Drop::drop"
+}
+public_type moq_archive::table::Frame {
+    doc One frame's place in what follows the table.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "timestamp" "Option<u64>" public
+    field "start" "u64" public
+    field "len" "u64" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive::table::Frame::impl-Drop::drop"
+}
+public_type moq_archive::table::Entry {
+    doc A group, and how many of the frames are its own.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "sequence" "u64" public
+    field "end" "Option<u64>" public
+    field "frames" "usize" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive::table::Entry::impl-Drop::drop"
+}
+public_type moq_archive::table::Run {
+    doc Groups that the source skipped, from `start` to before `end`.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "start" "u64" public
+    field "end" "u64" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive::table::Run::impl-Drop::drop"
+}
+public_type moq_archive::table::Table {
+    doc What an object holds.
+    derive "Debug"
+    derive "Drop"
+    field "frame_start" "u64" private
+    doc The first entry's first frame, or the next one if there is none.
+    field "entries" "Vec<Entry>" private
+    doc In the order of their groups.
+    field "frames" "Vec<Frame>" private
+    doc Those of the first entry, then those of the second, and so on.
+    field "skips" "Option<Vec<Run>>" private
+    doc Version 2 says nothing of skips.
+    field "payload" "usize" private
+    doc Where the payloads start.
+    send
+    sync
+    implements "Debug"
+    drop "moq_archive::table::Table::impl-Drop::drop"
+}
+public_type moq_archive::table::SkipRecord {
+    doc A record of only skips.
+    derive "Debug"
+    derive "Drop"
+    field "runs" "Vec<Run>" public
+    send
+    sync
+    implements "Debug"
+    drop "moq_archive::table::SkipRecord::impl-Drop::drop"
+}
+public_type moq_archive::writes::Stage {
+    doc The last kind of object written.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Empty" unit
+    variant "Info" unit
+    doc The track's `.info`.
+    variant "Media" unit
+    doc An object of frames.
+    variant "TrackEnd" unit
+    doc The track's `end`.
+    variant "BroadcastEnd" unit
+    doc The broadcast's `.end`.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive::writes::Stage::impl-Drop::drop"
+}
+public_type moq_archive::writes::Reader {
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Closed" unit
+    variant "Following" unit
+    variant "Ended" tuple
+    doc The track ended before this group.
+    field "0" "u64" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive::writes::Reader::impl-Drop::drop"
+}
+public_type moq_archive::writes::Forbidden {
+    doc Why a step can't be taken. Nothing changed.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Order" unit
+    doc It isn't this step's turn.
+    variant "Hidden" unit
+    doc A listing doesn't show all of the media yet, so the end isn't known.
+    variant "Conflict" unit
+    doc Another end is stored.
+    variant "Listing" unit
+    doc A listing shows less than the last, or more than was written.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive::writes::Forbidden::impl-Drop::drop"
+}
+public_type moq_archive::writes::Prefix {
+    doc How far the writes, or a listing of them, are.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "stage" "Stage" public
+    field "reached" "u64" public
+    doc The first group that has no frames yet.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_archive::writes::Prefix::impl-Drop::drop"
+}
+public_type moq_archive::writes::Archive {
+    derive "Debug"
+    derive "Drop"
+    field "durable" "Prefix" private invariant
+    field "listed" "Prefix" private invariant
+    field "running" "bool" private
+    field "end" "Option<u64>" private invariant
+    doc The group that `end` names.
+    field "reader" "Reader" private invariant
+    ghost "kept"
+    send
+    sync
+    implements "Debug"
+    drop "moq_archive::writes::Archive::impl-Drop::drop"
+}

@@ -1,0 +1,175 @@
+from RattleGenerated.Prelude use ThisTarget, usize_bits
+mod Frame {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.flate_flush.specs.Keeps use Keeps, keeps_less
+from Rattle.flate_flush.specs.Frames use of_nothing
+from Rattle.flate_inflate.crate.proofs.Lemmas use all, begins, ended, gives, malformed, nothing_has, other_size, too_large, too_many
+from Rattle.flate_inflate.crate.proofs.Steps use to_like
+from Rattle.flate_flush.specs.Flush use flush
+from Rattle.flate_inflate.specs use Answers, Ends, Leads, joined, text, written
+from Rattle.flate_inflate.types use flow-Flow as Flow
+from Rattle.common.types use Error
+from Rattle.lemmas.specs.BitLaws use bits-bits
+from Rattle.moq_data.specs.Written use joined-none, length-written
+from RattleGenerated.Prelude use Err, Ok, Result
+from native.List use drop_left, length-append, length-take_of_le
+from Rattle.lemmas.specs.Base use
+    List, Option, [], append-nil, append_assoc, ap, drop, inl, inr, length, lengths, refl, some, some-injective, split, subst, sym, take, ℕ, ◌*◌, ◌++◌,
+    ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌∙◌, ◌∷◌, ◌≡◌
+use Rattle.flate_inflate.crate.needs {𝓁} as needs
+
+pub impl-Decoder-frame-returns-then-is_lost : needs.impl-Decoder-frame-returns-then-is_lost-goal
+unfolding Answers
+impl-Decoder-frame-returns-then-is_lost known = rw (known.end-self, known.if-is_lost.is) refl
+
+pub impl-Decoder-frame-returns-then-size-eq0 : needs.impl-Decoder-frame-returns-then-size-eq0-goal
+unfolding Answers
+impl-Decoder-frame-returns-then-size-eq0 known =
+    let no : length known.args.sent.now ≡ 0 = grind in
+    rw (known.end-self, known.if-is_lost.is, known.new.ensures.value, joined-none)
+      (sym known.if-size-eq0.is, _, refl, λ past k. of_nothing _ past _ no k)
+
+pub impl-Decoder-frame-returns-then-is_empty : needs.impl-Decoder-frame-returns-then-is_empty-goal
+unfolding Answers
+impl-Decoder-frame-returns-then-is_empty known =
+    rw (known.end-self, known.if-is_lost.is) (refl, λ past k.
+      split (known.args.size / 1032) (length known.args.sent.now + 4)
+        (λ few. split (2 ^ usize_bits) (2 * known.args.size) (too_large _ past _ _)
+          λ small. nothing_has _ past _ _ grind grind)
+        λ many. too_many _ past _ _ omega)
+
+-- ---- while it is read
+
+pub impl-Decoder-frame-invariant_of-flow : needs.impl-Decoder-frame-invariant_of-flow-goal
+impl-Decoder-frame-invariant_of-flow known =
+    let new = known.new-3.result in
+    let it = known.new-3.range-invariant in
+    let none = length-written new it.full it.whole it.within in
+    let empty = ap (λ (l : List ℕ). length l) known.new-3.ensures.value.0 in
+    record {
+      order = (omega, known.room-window.ensures.inside);
+      wide = known.room-window.ensures.small;
+      ready = elim known.room-window.ensures.fits [
+        inl room ↦ inl (omega (room, known.new-3.ensures.value.1)) | inr full ↦ inr full
+      ];
+      bounded = omega (known.room-window.ensures.small, it.bounded, none, empty);
+    }
+
+-- the group's end that is still in the window
+abbrev kept_end : needs.impl-Decoder-frame-at-invariant_of-flow → List ℕ
+kept_end known = take known.room-window.result.1 known.room-window.result.0
+
+near : (known : needs.impl-Decoder-frame-at-invariant_of-flow) → Keeps (take known.args.self.old.end known.args.self.old.window) (kept_end known)
+near known = rw (known.replace-window.ensures.value, known.replace-end.ensures.value) at known.room-window.ensures.keeps
+
+some_sent : (known : needs.impl-Decoder-frame-at-invariant_of-flow) → 0 < length known.args.sent.now
+some_sent known = grind only (known.is_empty-else-is_none.ensures.value, known.if-is_empty-else-is_none.is)
+
+starts : (known : needs.impl-Decoder-frame-at-invariant_of-flow)
+    → let v = kept_end known in
+      let whole = flush (all known.args.sent.now) v in
+      Leads whole (v ++ written known.new-3.result) known.room-window.result.1 whole
+starts known =
+    let v = kept_end known in
+    to_like (ap (λ (l : List ℕ). v ++ l) (sym known.new-3.ensures.value.0))
+      (length-take_of_le known.room-window.result.1 known.room-window.result.0 known.room-window.ensures.inside) refl
+      (begins (all known.args.sent.now) v (bits-bits (known.args.sent.now ++ [ 0, 0, 255, 255 ])))
+
+pub impl-Decoder-frame-returns-in-Invalid : needs.impl-Decoder-frame-returns-in-Invalid-goal
+unfolding Answers
+impl-Decoder-frame-returns-in-Invalid known =
+    let known' = known.at-invariant_of-flow in
+    let stops = rw (known.as_slice.ensures.value, known.whole-input.ensures.value, known.in-Err.is, known.in-Invalid.is) at
+      known.blocks.ensures.gives in
+    rw (known.end-self, known.if-is_lost.is)
+      (refl, λ past k. malformed _ (some_sent known') (near known') k (stops _ _ (starts known')))
+
+pub impl-Decoder-frame-returns-in-TooSmall : needs.impl-Decoder-frame-returns-in-TooSmall-goal
+unfolding Answers
+impl-Decoder-frame-returns-in-TooSmall known =
+    let known' = known.at-invariant_of-flow in
+    let stops = rw (known.as_slice.ensures.value, known.whole-input.ensures.value, known.in-Err.is, known.in-TooSmall.is) at
+      known.blocks.ensures.gives in
+    rw (known.end-self, known.if-is_lost.is)
+      (refl, λ past k. other_size _ (some_sent known') (near known') k known.args.size _ λ o is same.
+        omega (stops _ _ (starts known') o is, same, known.new-3.ensures.value.1))
+
+-- ---- once it is read
+
+-- What the frame gave is what the output has and what is new in the window.
+read : (known : needs.impl-Decoder-frame-at-index-requires)
+    → let f = known.borrow-blocks-3.new in
+      let v = kept_end known.at-invariant_of-flow in
+      let o = v ++ (written f.output ++ drop f.start (text f)) in
+      (flush (all known.args.sent.now) v ≡ some o) × Keeps o (text f) × (f.output.size ≡ known.args.size)
+read known =
+    let known' = known.at-invariant_of-flow in
+    let f = known.borrow-blocks-3.new in
+    let v = kept_end known' in
+    let (size, goes) = rw (known.as_slice.ensures.value, known.whole-input.ensures.value, known.in-Ok.is) at known.blocks.ensures.gives in
+    let (is, keeps) = ended (goes _ _ (starts known')) in
+    let same = append_assoc v (written f.output) (drop f.start (text f)) in
+    ( is ∙ ap {B = Option (List ℕ)} some same, subst (λ (o : List ℕ). Keeps o (text f)) same keeps
+    , size ∙ known.new-3.ensures.value.1)
+
+new_part : (known : needs.impl-Decoder-frame-at-returns-then-not-put)
+    → let f = known.borrow-blocks-3.new in known.index.result.now ≡ drop f.start (text f)
+new_part known =
+    let f = known.borrow-blocks-3.new in
+    known.index.ensures.value ∙ ap (λ (l : List ℕ). drop f.start (take f.end l)) known.as_slice-2.ensures.value
+
+pub impl-Decoder-frame-returns-then-not-put : needs.impl-Decoder-frame-returns-then-not-put-goal
+unfolding Answers
+impl-Decoder-frame-returns-then-not-put known =
+    let known' = known.at-invariant_of-flow in
+    let (is, _, size) = read known.at-index-requires in
+    let f = known.borrow-blocks-3.new in
+    let (_, more) = rw known.if-not-put.is at known.put.ensures.gives in
+    let new = ap (λ (l : List ℕ). length l) (new_part known) in
+    rw (known.end-self, known.if-is_lost.is)
+      (refl, λ past k. other_size _ (some_sent known') (near known') k known.args.size _ λ o is' same.
+        omega (ap (λ (l : List ℕ). length l) (some-injective _ _ (sym is ∙ is')), same, more, new, size,
+          length-append (kept_end known') (written f.output ++ drop f.start (text f)),
+          length-append (written f.output) (drop f.start (text f))))
+
+whole_output : (known : needs.impl-Decoder-frame-at-returns-else-finish)
+    → let f = known.borrow-blocks-3.new in written known.borrow-put.new ≡ written f.output ++ drop f.start (text f)
+whole_output known =
+    let f = known.borrow-blocks-3.new in
+    rw known.if-not-put.is at known.put.ensures.gives
+    ∙ ap (λ (l : List ℕ). written f.output ++ l)
+        (known.index.ensures.value ∙ ap (λ (l : List ℕ). drop f.start (take f.end l)) known.as_slice-2.ensures.value)
+
+pub impl-Decoder-frame-returns-else-finish : needs.impl-Decoder-frame-returns-else-finish-goal
+unfolding Answers
+impl-Decoder-frame-returns-else-finish known =
+    let known' = known.at-invariant_of-flow in
+    let (is, _, size) = read known.at-index-requires in
+    let f = known.borrow-blocks-3.new in
+    let less = rw known.in-None.is at known.finish-out.ensures.value in
+    let all = ap (λ (l : List ℕ). length l) (whole_output known) in
+    rw (known.end-self, known.if-is_lost.is)
+      (refl, λ past k. other_size _ (some_sent known') (near known') k known.args.size _ λ o is' same.
+        omega (ap (λ (l : List ℕ). length l) (some-injective _ _ (sym is ∙ is')), same, less, all, size, known.put.ensures.size,
+          length-append (kept_end known') (written f.output ++ drop f.start (text f))))
+
+pub impl-Decoder-frame-returns : needs.impl-Decoder-frame-returns-goal
+unfolding Answers
+impl-Decoder-frame-returns known =
+    let known' = known.at-invariant_of-flow in
+    let (is, keeps, size) = read known.at-index-requires in
+    let f = known.borrow-blocks-3.new in
+    let v = kept_end known' in
+    let out = written f.output ++ drop f.start (text f) in
+    let (joins, long) = rw known.in-Some.is at known.finish-out.ensures.value in
+    let same : joined known.in-Some.field-0 ≡ out =
+      joins ∙ rw known.if-not-put.is at known.put.ensures.gives
+      ∙ ap (λ (l : List ℕ). written f.output ++ l)
+          (known.index.ensures.value ∙ ap (λ (l : List ℕ). drop f.start (take f.end l)) known.as_slice-2.ensures.value) in
+    rw (known.end-self, known.if-is_lost.is)
+      ( ap (λ (l : List ℕ). length l) joins ∙ long ∙ known.put.ensures.size ∙ size
+      , _, refl, λ past k.
+        let (gave, on) = gives _ (some_sent known') (near known') k (v ++ out) is in
+        let end : drop (length v) (v ++ out) ≡ joined known.in-Some.field-0 = drop_left v out ∙ sym same in
+        ( gave ∙ ap {B = Option (List ℕ)} (λ (l : List ℕ). some (past ++ l)) end
+        , subst (λ (l : List ℕ). Keeps (past ++ l) (take known.small-window.result.1 known.small-window.result.0)) end
+            (keeps_less _ (v ++ out) _ on (keeps_less _ (text f) _ keeps known.small-window.ensures.keeps))))

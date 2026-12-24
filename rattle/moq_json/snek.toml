@@ -1,0 +1,58 @@
+deps = ["moq_json_doc", "moq_json_patch"]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# What safe Rust can call.
+exports = [
+  "moq_json::decoder::impl-Decoder::delta",
+  "moq_json::decoder::impl-Decoder::new",
+  "moq_json::decoder::impl-Decoder::reset",
+  "moq_json::decoder::impl-Decoder::snapshot",
+  "moq_json::decoder::impl-Decoder::value",
+  "moq_json::encoder::impl-Encoder::commit",
+  "moq_json::encoder::impl-Encoder::frame",
+  "moq_json::encoder::impl-Encoder::new",
+  "moq_json::encoder::impl-Encoder::offer",
+  "moq_json::encoder::impl-Encoder::reset",
+  "moq_json::encoder::impl-Encoder::restate",
+  "moq_json::encoder::impl-Encoder::update",
+  "moq_json::encoder::impl-Encoder::value",
+  "moq_json::frames_cases",
+  "moq_json::header",
+  "moq_json::next_element",
+  "moq_json::next_member",
+  "moq_json::read",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = ["moq_json::frames_cases"]
+
+# The packages by hand around it, and where they are tested.
+[rs.wrappers]
+rattle-json = ["host", "asan", "wasm32", "armv7"]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/json"
+name = "cost"
+pairs = [
+  ["send[*/port]", "send[*/moq]"],
+  ["read[*/port]", "read[*/moq]"],
+  # A reader of ours always has a limit.
+  ["read[*/port]", "read[*/moq with a limit]"],
+  ["join[*/port]", "join[*/moq]"],
+]
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/json"
+checkout = "moq.json"
+answers = "moq.txt"
+count = 1000000
+
+[oracle.files."moq.json"]
+"rs/moq-json/src/diff.rs" = "190f786eb4e7f6087e9caf77fb1ec403fc432e16"
+"rs/moq-json/src/merge.rs" = "6f45e591907d7f661d0460ca4e8b16ef77a52b6b"
+"rs/moq-json/src/snapshot/decoder.rs" = "676f7515b86cc1721e4d721983b6d18b271054de"
+"rs/moq-json/src/snapshot/encoder.rs" = "241d173009454027515d165ec62d5a1a58793b1f"
+"rs/moq-json/src/strict.rs" = "606e8d93e700c2d4ce9a003022ac812e0d128372"

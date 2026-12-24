@@ -106,7 +106,7 @@
               })
             ];
           };
-          # `just wait-bench` and `just simd-bench` use this shell.
+          # `just bench` and `just rs-bench` use this shell.
           devShells.bench = pkgs.mkShell {
             packages = [
               (pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml)

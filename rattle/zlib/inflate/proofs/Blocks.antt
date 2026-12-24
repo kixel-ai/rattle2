@@ -1,0 +1,35 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Modified by Kixel, 2026-12-24
+
+from RattleGenerated.Prelude use ThisTarget
+mod Blocks {𝓁} ⦃this_target : ThisTarget⦄ where
+from Rattle.common.specs.Reading use unread
+from Rattle.inflate.specs.Entries use IsFixed
+from Rattle.lemmas.specs.Base use length, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.lemmas.specs.HeaderLaws use header_shrinks
+from Rattle.lemmas.specs.Num use length-ahead
+from Rattle.lemmas.specs.Steps use block_dynamic, block_fixed, block_no_header, block_reserved
+use Rattle.inflate.crate.needs {𝓁} as needs
+
+pub tables-returns-then-kind-eq1-clause-starts : needs.tables-returns-then-kind-eq1-clause-starts-goal
+tables-returns-then-kind-eq1-clause-starts known =
+    let is : IsFixed known.get_or_insert_with-tables.result.old = grind in
+    (is.0, known.requires.reads, omega, λ out.
+      rw (known.if-kind-eq1.is, is.1, is.2) (block_fixed _ out))
+
+pub tables-returns-then-kind-ne2-clause-starts : needs.tables-returns-then-kind-ne2-clause-starts-goal
+tables-returns-then-kind-ne2-clause-starts known = λ out.
+    let three : known.args.kind ≡ 3 = omega in rw three (block_reserved _ _)
+
+pub tables-returns-in_err-bits-clause-starts : needs.tables-returns-in_err-bits-clause-starts-goal
+tables-returns-in_err-bits-clause-starts known = λ out.
+    let two : known.args.kind ≡ 2 = omega in
+    rw two (block_no_header _ _ (rw known.in_err-bits.is at known.header-bits.ensures.read))
+
+pub tables-returns-clause-starts : needs.tables-returns-clause-starts-goal
+tables-returns-clause-starts known =
+    let two : known.args.kind ≡ 2 = omega in
+    let (r, ready, is) = rw known.in_ok-bits.is at known.header-bits.ensures.read in
+    (ready, r, omega (header_shrinks _ _ is, length-ahead, r.inside, r.counted, known.requires.reads.inside), λ out.
+      rw two (block_dynamic _ _ _ _ _ is))

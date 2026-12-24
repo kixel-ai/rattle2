@@ -1,0 +1,24 @@
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# `core`'s `*_faithful` on lanes uses `usize::MAX`, which its MIR has as a number that no 32-bit target has room for.
+targets = ["host", "asan"]
+# What safe Rust can call.
+exports = ["loudness::levels::amplitudes", "loudness::levels::decibels"]
+
+# What Rattle's interpreter runs, for the tests to compare. They compile its source as Rust, so it isn't translated.
+interpreted = ["loudness::cases::level_cases"]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "generated/loudness"
+name = "loudness"
+pairs = [
+  [
+    "amplitudes_faithful",
+    "amplitudes_std",
+  ],
+  [
+    "decibels_faithful",
+    "decibels_std",
+  ],
+]

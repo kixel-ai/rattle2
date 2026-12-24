@@ -10,6 +10,7 @@
 //!
 //! Numbers here say who waited longest. They fall, so that the last key of each map is first in line.
 
+use crate::waits::{Wait, Waits};
 use kio::clock::Instant;
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -101,6 +102,11 @@ pub fn headroom(rank: Rank, send_window: u64, above: u32) -> u64 {
     (2 * base).saturating_sub(last)
 }
 
+/// The most that any writer leaves free.
+pub fn max_headroom(send_window: u64) -> u64 {
+    send_window / HEADROOM_SHARE * 2
+}
+
 /// How many levels are worth counting for [`headroom`].
 pub const LEVELS: u32 = MAX_DEPTH - 1;
 
@@ -120,6 +126,38 @@ impl Admission {
     fn younger(&mut self) -> u64 {
         self.age = self.age.saturating_sub(1);
         self.age
+    }
+
+    /// The rank of the last in line that someone still waits for, if it is in a group.
+    pub fn lowest_waiting(&self, waits: &Waits) -> Option<Rank> {
+        'turns: for ((is_none, priority, _), index) in &self.turns {
+            // They go before all groups, so there is none behind them.
+            if *is_none {
+                return None;
+            }
+            let index = (*index)?;
+            'writers: for ((stream, _), writer) in &self.groups.get(&Some(index))?.writers {
+                if waits.is_waiting(writer.id, Wait::Write) {
+                    return Some(Rank { group: Some((*priority, index)), stream: *stream });
+                }
+            }
+        }
+        None
+    }
+
+    /// The next writer after `id` that has a grant, or the first.
+    pub fn next_grantee(&self, id: Option<u64>) -> Option<u64> {
+        let next = match id {
+            Some(id) => self.grants.range(id.checked_add(1)?..).next(),
+            None => self.grants.first_key_value(),
+        };
+        let (id, _) = next?;
+        Some(*id)
+    }
+
+    /// How many have a grant.
+    pub fn grantees(&self) -> usize {
+        self.grants.len()
     }
 
     /// Whether nobody waits and nobody has a grant.

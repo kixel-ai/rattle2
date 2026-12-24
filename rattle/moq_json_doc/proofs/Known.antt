@@ -1,0 +1,51 @@
+-- What is known of a member by what a valid container has in its place.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Known ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.moq_json_doc.crate.needs use
+    known-place-first-was-requires-goal, known-place-passed-preserved-goal, known-place-passed-smaller-goal,
+    known-place-returns-goal, known-place-returns-then-is_same-goal
+from Rattle.moq_json_doc.specs.Lemmas.Headers use first_length
+from Rattle.moq_json_doc.specs.Lemmas.Known use known_first, known_has_first, place_other, place_same
+from native.Bool use eqb
+from std.Bool use Bool, false
+from std.Logic use inl, inr, ◌≢◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+some_left : (empty : Bool) (size : ℕ) → empty ≡ eqb size 0 → empty ≡ false → size ≢ 0
+some_left empty size is some zero = grind only (is, some, zero)
+
+pub known-place-first-was-requires {𝓁} : known-place-first-was-requires-goal {𝓁}
+known-place-first-was-requires known =
+    let (depth, valid) = known.requires.valid in
+    known_has_first _ depth _ (known.passed.invariant depth valid)
+      (some_left _ _ known.is_empty.ensures.value known.passed-test.is)
+
+pub known-place-passed-preserved {𝓁} : known-place-passed-preserved-goal {𝓁}
+known-place-passed-preserved known depth valid =
+    let front = known_first _ depth _ _ (known.passed.invariant depth valid)
+      (some_left _ _ known.is_empty.ensures.value known.passed-test.is) known.first-was.ensures.value in
+    (front.rest, front.left.0)
+
+pub known-place-passed-smaller {𝓁} : known-place-passed-smaller-goal {𝓁}
+known-place-passed-smaller known = omega (first_length _ _ known.first-was.ensures.value)
+
+pub known-place-returns-then-is_same {𝓁} : known-place-returns-then-is_same-goal {𝓁}
+known-place-returns-then-is_same known depth valid =
+    let front = known_first _ depth _ _ (known.passed.invariant depth valid)
+      (some_left _ _ known.is_empty.ensures.value known.passed-test.is) known.first-was.ensures.value in
+    let (block, found) = known.requires.member in
+    place_same _ depth _ block _ _ front known.first-was.ensures.value found
+      (sym known.is_same.ensures.value ∙ known.if-is_same.is)
+
+pub known-place-returns {𝓁} : known-place-returns-goal {𝓁}
+known-place-returns known depth valid =
+    let front = known_first _ depth _ _ (known.passed.invariant depth valid)
+      (some_left _ _ known.is_empty.ensures.value known.passed-test.is) known.first-was.ensures.value in
+    place_other _ depth _ _ _ front (elim known.if-tag-tag.branch [
+      | inl way ↦ inl (way.if-tag-tag.is, ap (λ it. it.now) way.inside-is)
+      | inr way ↦ inr (ap (λ it. it.now) way.inside-is)
+      ])

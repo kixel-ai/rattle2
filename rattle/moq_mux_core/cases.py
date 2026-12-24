@@ -1,4 +1,4 @@
-"""Prints the inputs in `moq.txt`, which `just mux-record` wrote with the real crates' answers, each as hexadecimal."""
+"""Prints the inputs in `moq.txt`, which `just record moq_mux_core` wrote with the real crates' answers, each as hexadecimal."""
 
 import pathlib
 

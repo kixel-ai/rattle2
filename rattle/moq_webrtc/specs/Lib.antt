@@ -1,0 +1,26 @@
+-- What the contracts of the codecs say.
+from Prim.Native.Nat use ℕ
+pub from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.moq_webrtc.types use H264, H265, codec-Codec as Codec, codec-Sets as Sets
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, false, true, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+-- Each unit behind a start code of four bytes.
+abbrev pub started : List (List ℕ) → List ℕ
+started [] = []
+started (unit ∷ rest) = (0 ∷ 0 ∷ 0 ∷ 1 ∷ []) ++ (unit ++ started rest)
+
+abbrev pub lacks : Codec → Sets → Bool
+lacks H264 sets = eqb (length sets.sps) 0 || eqb (length sets.pps) 0
+lacks H265 sets = eqb (length sets.vps) 0 || (eqb (length sets.sps) 0 || eqb (length sets.pps) 0)
+
+abbrev pub prefix : Codec → Sets → List ℕ
+prefix H264 sets = started sets.sps ++ started sets.pps
+prefix H265 sets = started sets.vps ++ (started sets.sps ++ started sets.pps)
+
+abbrev pub is_last : Option ℕ → ℕ → Bool
+is_last none _ = false
+is_last (some last) group = eqb last group

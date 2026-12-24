@@ -245,6 +245,8 @@
             ++ [
               # Runs and checks the TypeScript that rust2 writes.
               pkgs.nodejs_24
+              # Runs the TypeScript that `mir2js` writes too, and bundles it to measure.
+              pkgs.bun
               (pkgs.runCommand "chromium-headless" { } ''
                 mkdir -p "$out/bin"
                 program=$(find ${pkgs.playwright-driver.components.chromium-headless-shell}/ -type f -perm -0100 -name '*headless*shell')

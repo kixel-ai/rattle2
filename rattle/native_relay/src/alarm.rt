@@ -1,17 +1,44 @@
-//! What a worker does with a timer and with an `eventfd2`, which are both a count of 8 bytes.
+//! What a worker does with its clock, a timer and an `eventfd2`. The last two are both a count of 8 bytes.
 
 use std::os::linux;
+
+const MONOTONIC: u32 = 1;
 
 /// Takes the count out of a timer or an `eventfd2`, so that it is quiet again.
 #[partial]
 #[unconfined]
-pub fn quiet(descriptor: u32) {
+pub fn quiet(descriptor: u32)
+    requires io { specs.Serving io.old }
+    always io { specs.Own specs.Serving io.log }
+    ensures io { specs.Serving io.new }
+{
     linux::read(descriptor, &mut [0; 8]);
 }
 
 /// Wakes who waits for this `eventfd2`.
 #[partial]
 #[unconfined]
-pub fn ring(descriptor: u32) {
+pub fn ring(descriptor: u32)
+    requires io { specs.Serving io.old }
+    always io { specs.Own specs.Serving io.log }
+    ensures io { specs.Serving io.new }
+{
     linux::write(descriptor, &1_u64.to_le_bytes());
+}
+
+/// Nanoseconds that only grow, if Linux tells.
+#[partial]
+#[unconfined]
+pub fn now() -> Option<u64>
+    requires io { specs.Serving io.old }
+    always io { specs.Own specs.Serving io.log }
+    ensures io { specs.Serving io.new }
+{
+    let mut time = [0; 16];
+    if linux::clock_gettime(MONOTONIC, &mut time) != 0 {
+        return None;
+    }
+    let [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p] = time;
+    let seconds = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
+    Some(seconds.saturating_mul(1_000_000_000).saturating_add(u64::from_le_bytes([i, j, k, l, m, n, o, p])))
 }

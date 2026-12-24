@@ -1,0 +1,11 @@
+//! Per-session credit for RTP payload, ported from moq-webrtc's `rate`: a publisher that sends more is refused, and what
+//! goes to a subscriber waits for it.
+//!
+//! Times are `kio`'s, given by the caller, and so are the packets: nothing here waits, reads a clock or sends.
+
+#![total]
+
+pub mod egress;
+pub mod history;
+pub mod meter;
+pub mod payload;

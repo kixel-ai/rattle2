@@ -1,0 +1,15 @@
+//! The part of moq-webrtc's ICE agent that needs neither str0m nor a socket: `ice/agent.rs`'s `Driver` and
+//! `ice/answer.rs`.
+//!
+//! str0m does ICE, DTLS and STUN's parsing, and stays in Rust. It reads no clock here: the caller gives the time, in
+//! nanoseconds since any fixed moment.
+#![targets("x86_64-linux")]
+#![total]
+
+pub mod answer;
+pub mod driver;
+pub mod local;
+
+pub use answer::{Sha1Hmac, Unmapped};
+pub use driver::{Action, Answer, Driver, Outgoing, Reason, Sending, State};
+pub use local::pick_local;

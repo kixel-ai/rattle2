@@ -1,31 +1,32 @@
 //! What each worker gets, already open.
 
-use std::net::{TcpListener, UdpSocket};
 use std::os::linux;
 
-/// What Linux gave a number to. `OwnedFd::from_raw_fd` may panic, so it can't be that.
+/// What Linux gave a number to. It has no `Drop`, so a worker that loses one doesn't compile.
 pub struct Descriptor {
     number: u32,
 }
 
 impl Descriptor {
-    /// Takes the answer of a call that opens something.
-    pub fn of(answer: isize) -> Option<Descriptor> {
-        Some(Descriptor { number: u32::try_from(answer).ok()? })
+    /// Takes the number of something open, which nothing else may close.
+    pub fn new(number: u32) -> Descriptor {
+        Descriptor { number }
     }
 
     pub fn number(&self) -> u32 {
         self.number
     }
-}
 
-impl Drop for Descriptor {
     #[partial]
-    #[never_panics]
     #[unconfined]
-    fn drop(&mut self) {
-        // SAFETY: only this value has the number, since `of` got it new from Linux.
-        unsafe { linux::close(self.number) };
+    pub fn close(self)
+        requires io { specs.Serving io.old }
+    always io { specs.Own specs.Serving io.log }
+    ensures io { specs.Serving io.new }
+    {
+        let Descriptor { number } = self;
+        // SAFETY: only this value had the number, by what `new` asks.
+        unsafe { linux::close(number) };
     }
 }
 
@@ -41,15 +42,7 @@ pub struct Files {
     pub shard: shard::Setup,
     pub poll: Descriptor,
     pub timer: Descriptor,
-    pub socket: UdpSocket,
+    pub socket: Descriptor,
     /// Only the first worker has it, and shares out who comes.
-    pub listener: Option<TcpListener>,
-}
-
-impl Drop for Files {
-    /// Closes what it has open.
-    #[partial]
-    #[never_panics]
-    #[unconfined]
-    fn drop(&mut self) {}
+    pub listener: Option<Descriptor>,
 }

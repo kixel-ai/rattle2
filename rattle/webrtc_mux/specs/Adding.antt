@@ -1,0 +1,19 @@
+-- What `register` promises.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_tokens.specs.Hashes use siphash
+from Rattle.moq_data.types use seeds-Tagged as Tagged
+from Rattle.webrtc_mux.specs.Tables use named, same_id, same_name, session
+from Rattle.webrtc_mux.types use registry-Registry as Registry
+from std.Bool use cond, true
+from std.List use List, []
+from std.Option use none, some
+from std.Path use ◌≡◌
+
+-- The number and the name are new, and no other session or address changes.
+pub record Adds (name pass : List ℕ) (id : ℕ) (old new : Registry) : Type 0 where
+  pub number : session old.sessions id ≡ none
+  pub fresh : named old.names (record { tag = siphash old.seeds.key0 old.seeds.key1 name; key = name }) ≡ none
+  pub added : (other : ℕ) → session new.sessions other
+      ≡ cond (same_id id other) (some (record { name = record { tag = siphash old.seeds.key0 old.seeds.key1 name; key = name }; pass = pass; live = true; addrs = [] })) (session old.sessions other)
+  pub names : (other : Tagged (List ℕ)) → named new.names other ≡ cond (same_name (record { tag = siphash old.seeds.key0 old.seeds.key1 name; key = name }) other) (some id) (named old.names other)
+  pub held : new.held ≡ old.held

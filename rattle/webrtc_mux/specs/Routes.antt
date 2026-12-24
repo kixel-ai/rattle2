@@ -1,0 +1,55 @@
+-- What `route` promises.
+from Prim.Native.Nat use ℕ
+from Rattle.moq_data.types use seeds-Tagged as Tagged
+from Rattle.webrtc_mux.specs.Keys use same, tag_addr
+from Rattle.webrtc_mux.specs.Tables use IsLess, claimed, is_signed, named_id, session, settled, who
+from Rattle.webrtc_mux.types use
+    Answer, Dtls, Other, Request, datagram-Datagram as Datagram, key-Addr as Addr, registry-Hold as Hold, registry-Registry as Registry,
+    registry-Routed as Routed
+from std.Bool use Bool, cond, false, true
+from std.List use List
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- The session that a datagram names.
+abbrev pub names : Registry → Datagram → Option ℕ
+names it (Request (some name)) = named_id it.seeds it.names name.now
+names _ (Request none) = none
+names _ Answer = none
+names _ Dtls = none
+names _ Other = none
+
+-- What a claimant gets too.
+abbrev pub is_shared : Datagram → Bool
+is_shared (Request _) = false
+is_shared Answer = true
+is_shared Dtls = true
+is_shared Other = false
+
+abbrev pub hold_of : Registry → Addr → Hold
+hold_of it src = who it.held (tag_addr it.seeds src)
+
+abbrev pub settles : Registry → Addr → Hold
+settles it src = settled it.sessions (hold_of it src)
+
+abbrev pub ToNamed : (signs : List ℕ → Bool) → Addr → Datagram → Registry → Routed → Option ℕ → Type 0
+ToNamed signs _ _ it result (some id) =
+    (result.first ≡ some id) × (result.second ≡ none) × (result.signed ≡ is_signed signs (session it.sessions id))
+ToNamed _ src datagram it result none =
+    (result.first ≡ (settles it src).holder) × (result.second ≡ cond (is_shared datagram) (settles it src).claim none)
+    × (result.signed ≡ false)
+
+abbrev pub RoutesTo : (signs : List ℕ → Bool) → Addr → Datagram → Registry → Routed → Type 0
+RoutesTo signs src datagram it result = ToNamed signs src datagram it result (names it datagram)
+
+-- What every address's hold becomes. A forged request changes none.
+abbrev pub MovesFor : Addr → (old new : Registry) → Option ℕ → (signed : Bool) → Type 0
+MovesFor src old new none _ =
+    (other : Tagged Addr) → who new.held other ≡ cond (same other (tag_addr old.seeds src)) (settles old src) (who old.held other)
+MovesFor _ old new (some _) false = (other : Tagged Addr) → who new.held other ≡ who old.held other
+MovesFor src old new (some id) true =
+    (who new.held (tag_addr old.seeds src) ≡ claimed id (settles old src))
+    × ((other : Tagged Addr) → same other (tag_addr old.seeds src) ≡ false → IsLess id (who old.held other) (who new.held other))
+
+abbrev pub Moves : Addr → Datagram → (old new : Registry) → Routed → Type 0
+Moves src datagram old new result = MovesFor src old new (names old datagram) result.signed

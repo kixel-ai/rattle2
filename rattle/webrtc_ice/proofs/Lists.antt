@@ -1,0 +1,79 @@
+-- Lists of checks and of addresses, and the attributes of a message.
+from Prim.Native.Nat use bit_or, bit_xor, suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.webrtc_ice.specs.Answers use be16, byte, finds
+from Rattle.webrtc_ice.specs.Drives use
+    Justified, among, answered, has_check, is_check, is_proven, is_sent, same, sent
+from Rattle.webrtc_ice.types use Accepted, Answered, driver-Check as Check, driver-Step as Step
+from Rattle.webrtc_mux.types use key-Addr as Addr
+from native.Bits use bit_or-eq-zero_iff, bit_xor-eq-zero_iff
+from native.Bool use eqb, leb
+from native.List use drop, get_elem?, length
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌↔◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub same_symm : (x y : Addr) → same x y ≡ same y x
+same_symm x y = grind
+
+pub same_refl : (x : Addr) → same x x ≡ true
+same_refl x = grind
+
+pub among_append : (front back : List Addr) (addr : Addr) → among (front ++ back) addr ≡ (among front addr || among back addr)
+among_append [] _ _ = refl
+among_append (first ∷ rest) back addr = grind only (among_append rest back addr)
+
+pub has_check_append : (front back : List Check) (id : ℕ) (dst : Addr)
+    → has_check (front ++ back) id dst ≡ (has_check front id dst || has_check back id dst)
+has_check_append [] _ _ _ = refl
+has_check_append (first ∷ rest) back id dst = grind only (has_check_append rest back id dst)
+
+-- Forgetting the oldest check makes none up.
+pub has_check_rest : (list : List Check) (id : ℕ) (dst : Addr) → has_check (drop 1 list) id dst ≡ true → has_check list id dst ≡ true
+has_check_rest [] _ _ e = e
+has_check_rest (first ∷ rest) id dst e = grind only e
+
+-- More steps than there are bytes left change nothing.
+pub enough : (one other : ℕ) (bytes : List ℕ) (at : ℕ) → length bytes - at ≤ one → length bytes - at ≤ other
+    → finds one bytes at ≡ finds other bytes at
+enough zero zero _ _ _ _ = refl
+enough zero (suc other) bytes at few _ = let past : leb (at + 4) (length bytes) ≡ false = grind only few in grind only past
+enough (suc one) zero bytes at _ few = let past : leb (at + 4) (length bytes) ≡ false = grind only few in grind only past
+enough (suc one) (suc other) bytes at few many =
+    let next : ℕ = at + (4 + (be16 bytes (at + 2) + 3) / 4 * 4) in
+    let later : finds one bytes next ≡ finds other bytes next = enough one other bytes next (omega only few) (omega only many) in
+    grind only later
+
+-- What the attribute at `at` says.
+pub at_attribute : (bytes : List ℕ) (at : ℕ) → at + 4 ≤ length bytes
+    → finds (length bytes - at) bytes at
+      ≡ cond (eqb (be16 bytes at) 0x20) none
+        (cond (eqb (be16 bytes at) 8) (cond (eqb (be16 bytes (at + 2)) 20 && leb (at + 24) (length bytes)) (some at) none)
+          (finds (length bytes - (at + (4 + (be16 bytes (at + 2) + 3) / 4 * 4))) bytes (at + (4 + (be16 bytes (at + 2) + 3) / 4 * 4))))
+at_attribute bytes at fits =
+    let next : ℕ = at + (4 + (be16 bytes (at + 2) + 3) / 4 * 4) in
+    let more : finds (length bytes - at) bytes at ≡ finds (suc (length bytes - at)) bytes at = enough (length bytes - at) (suc (length bytes - at)) bytes at (omega only) (omega only) in
+    let later : finds (length bytes - at) bytes next ≡ finds (length bytes - next) bytes next = enough (length bytes - at) (length bytes - next) bytes next (omega only) (omega only) in
+    more ∙ (grind only (fits, later))
+
+pub no_attribute : (bytes : List ℕ) (at : ℕ) → length bytes < at + 4 → finds (length bytes - at) bytes at ≡ none
+no_attribute bytes at short =
+    let more : finds (length bytes - at) bytes at ≡ finds (suc (length bytes - at)) bytes at = enough (length bytes - at) (suc (length bytes - at)) bytes at (omega only) (omega only) in
+    more ∙ grind only short
+
+pub differs_iff : (differs x y : ℕ) → (bit_or differs (bit_xor x y) ≡ 0) ↔ ((differs ≡ 0) × (x ≡ y))
+differs_iff differs x y = grind only (bit_or-eq-zero_iff differs (bit_xor x y), bit_xor-eq-zero_iff x y)
+
+pub at_first : (bytes : List ℕ) → finds (length bytes - 20) bytes 20 ≡ finds (length bytes) bytes 20
+at_first bytes = enough (length bytes - 20) (length bytes) bytes 20 (omega only) (omega only)
+
+byte_is : (bytes : List ℕ) (i : ℕ) {x : ℕ} → get_elem? bytes i ≡ some x → byte bytes i ≡ x
+byte_is [] _ found = grind only found
+byte_is (_ ∷ _) zero found = grind only found
+byte_is (_ ∷ rest) (suc i) found = byte_is rest i found
+
+-- Two bytes that were read are the number that they spell.
+pub be16_is : (bytes : List ℕ) (i : ℕ) {next x y : ℕ} → next ≡ i + 1 → get_elem? bytes i ≡ some x → get_elem? bytes next ≡ some y → be16 bytes i ≡ x * 256 + y
+be16_is bytes i {next} is_next one two = grind only (is_next, byte_is bytes i one, byte_is bytes next two)

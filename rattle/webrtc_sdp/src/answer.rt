@@ -1,0 +1,179 @@
+//! Repairs str0m's answer where a browser would refuse it.
+
+use crate::lines::{Description, first_line, is_media, is_rejected, split_sections};
+use crate::refuse::Refused;
+
+/// The MediaStream of every line. A browser plays audio and video in sync only within one.
+pub const STREAM_ID: &str = "moq";
+
+/// str0m's answer, with each refused section answered in its place.
+///
+/// str0m gives a line that it rejects no format, as when a peer offers a codec that the broadcast doesn't have. A browser
+/// refuses such an answer whole (RFC 4566), so the line gets a static payload type, which the rejected line never uses.
+/// It also makes a MediaStream for each line, which all move to `STREAM_ID`.
+pub fn render_answer(answer: &str, refused: &Refused) -> String {
+    let mut out = String::with_capacity(answer.len());
+    let mut rest = answer;
+    'lines: loop {
+        let (line, after) = match rest.split_once("\r\n") {
+            Some((line, after)) => (line, Some(after)),
+            None => (rest, None),
+        };
+        if !share_stream(&mut out, line) {
+            put_media(&mut out, line);
+        }
+        let Some(after) = after else { break };
+        out.push_str("\r\n");
+        rest = after;
+    }
+    let out = match candidates_on_accepted(&out) {
+        Some(moved) => moved,
+        None => out,
+    };
+    if refused.len() == 0 { out } else { restore_sections(&out, refused) }
+}
+
+/// Moves the candidates from a rejected first section to the first accepted one. `None` if there is nothing to move.
+///
+/// str0m writes them on the first section alone. A rejected one is out of the group, so a browser would ignore them.
+fn candidates_on_accepted(answer: &str) -> Option<String> {
+    let Description { session, sections } = split_sections(answer, true);
+    let first = sections.first()?;
+    if !is_rejected(first) || !has_candidate(first) {
+        return None;
+    }
+    let mut out = String::with_capacity(answer.len());
+    put(&mut out, &session);
+    put_if(&mut out, first, false);
+    let mut has_moved = false;
+    for section in &sections[1..] {
+        put(&mut out, section);
+        if !has_moved && !is_rejected(section) {
+            has_moved = true;
+            put_if(&mut out, first, true);
+        }
+    }
+    if has_moved { Some(out) } else { None }
+}
+
+fn is_candidate(line: &str) -> bool {
+    line.starts_with("a=candidate:") || line.starts_with("a=end-of-candidates")
+}
+
+fn has_candidate(section: &[&str]) -> bool {
+    for line in section {
+        if is_candidate(line) {
+            return true;
+        }
+    }
+    false
+}
+
+fn put(out: &mut String, lines: &[&str]) {
+    for line in lines {
+        out.push_str(line);
+    }
+}
+
+/// Writes a section's candidates, or all but them.
+fn put_if(out: &mut String, lines: &[&str], candidates: bool) {
+    for line in lines {
+        if is_candidate(line) == candidates {
+            out.push_str(line);
+        }
+    }
+}
+
+/// Puts each refused section back at its index in the offer.
+fn restore_sections(answer: &str, refused: &Refused) -> String {
+    let mut out = String::with_capacity(answer.len());
+    let sections = refused.sections();
+    let mut next = 0;
+    let mut index: usize = 0;
+    let mut rest = answer;
+    'lines: while !rest.is_empty() {
+        let (line, after) = first_line(rest, true);
+        rest = after;
+        if is_media(line) {
+            // Refused sections come before the accepted one that is at their index now.
+            'refused: while next < sections.len() && sections[next].0 == index {
+                out.push_str(sections[next].1.as_str());
+                next += 1;
+                index = index.saturating_add(1);
+            }
+            index = index.saturating_add(1);
+        }
+        out.push_str(line);
+    }
+    'last: while next < sections.len() {
+        out.push_str(sections[next].1.as_str());
+        next += 1;
+    }
+    out
+}
+
+/// Adds the limit to every audio and video section that the answer accepts, so that the publisher's encoder aims for it
+/// from its first frame on.
+///
+/// `b=TIAS` (RFC 3890) is in bits per second without the transport's overhead. str0m's parser refuses a description with a
+/// second `b=` line, so it is the only one. It goes after the section's `c=` line (RFC 4566).
+pub fn cap_answer(answer: &str, bps: u64) -> String {
+    let mut out = String::with_capacity(answer.len());
+    let mut is_open = false;
+    let mut rest = answer;
+    'lines: while !rest.is_empty() {
+        let (line, after) = first_line(rest, true);
+        rest = after;
+        if is_media(line) {
+            let mut words = line.split_whitespace();
+            let media = words.next().unwrap_or("");
+            is_open = (media == "m=audio" || media == "m=video") && words.next() != Some("0");
+        }
+        out.push_str(line);
+        if is_open && line.starts_with("c=") {
+            out.push_str("b=TIAS:");
+            out.push_str(bps.to_string().as_str());
+            out.push_str("\r\n");
+            is_open = false;
+        }
+    }
+    out
+}
+
+/// Writes a line that names one of str0m's MediaStreams with `STREAM_ID` for it. False, and nothing, for any other line.
+fn share_stream(out: &mut String, line: &str) -> bool {
+    const SEMANTIC: &str = "a=msid-semantic: WMS ";
+    if line.starts_with(SEMANTIC) {
+        out.push_str(SEMANTIC);
+        out.push_str(STREAM_ID);
+        return true;
+    }
+    // `a=msid:<stream> <track>`, or the same as an `a=ssrc:<ssrc>` attribute.
+    let Some(attribute) = line.strip_prefix("a=") else { return false };
+    let attribute = match attribute.strip_prefix("ssrc:") {
+        Some(ssrc) => match ssrc.split_once(' ') {
+            Some((_, attribute)) => attribute,
+            None => return false,
+        },
+        None => attribute,
+    };
+    let Some(stream) = attribute.strip_prefix("msid:") else { return false };
+    let Some((_, track)) = stream.split_once(' ') else { return false };
+    let Some(prefix) = line.strip_suffix(attribute) else { return false };
+    out.push_str(prefix);
+    out.push_str("msid:");
+    out.push_str(STREAM_ID);
+    out.push(' ');
+    out.push_str(track);
+    true
+}
+
+/// Writes a line, and gives an `m=` line without a format a static payload type.
+fn put_media(out: &mut String, line: &str) {
+    if !is_media(line) || line.split_whitespace().nth(3).is_some() {
+        out.push_str(line);
+        return;
+    }
+    out.push_str(line.trim_end());
+    out.push_str(" 0");
+}

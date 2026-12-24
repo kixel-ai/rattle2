@@ -842,6 +842,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_webrtc"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "moq_wire"
 version = "0.0.0"
 dependencies = [

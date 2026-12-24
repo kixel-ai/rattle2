@@ -1,0 +1,128 @@
+//! What moq-webrtc's `codec` does to a track's frames on their way to a peer. `moq_mux_core` has the parsers, and turns
+//! length-prefixed units into Annex B with the size and the prefix that `Convert` gives.
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Codec {
+    H264,
+    H265,
+}
+
+/// The parameter sets that a configuration record lists. H.264 has no VPS.
+#[derive(Drop)]
+pub struct Sets {
+    pub vps: Vec<Vec<u8>>,
+    pub sps: Vec<Vec<u8>>,
+    pub pps: Vec<Vec<u8>>,
+}
+
+/// Turns the length-prefixed units of a track with a configuration record into Annex B, which str0m packetizes. Each
+/// keyframe gets the record's parameter sets in front, so a viewer can start there.
+#[derive(Drop)]
+pub struct Convert {
+    size: usize,
+    prefix: Vec<u8>,
+}
+
+impl Convert {
+    /// `size` is how long each length is. None if the record lacks a set that the frames don't carry (`in_band`), as no
+    /// peer could decode that.
+    pub fn new(codec: Codec, in_band: bool, size: usize, sets: Sets) -> Option<Convert>
+        ensures none { result ≡ None → (not in_band && specs.lacks codec sets) ≡ true }
+        ensures some {
+            (it : _) → result ≡ Some it
+            → ((not in_band && specs.lacks codec sets) ≡ false) × (it.size ≡ size) × (it.prefix ≡ specs.prefix codec sets)
+        }
+    {
+        if !in_band && lacks(codec, &sets) {
+            return None;
+        }
+        let mut prefix = Vec::new();
+        match codec {
+            Codec::H264 => {}
+            Codec::H265 => start_each(&mut prefix, &sets.vps),
+        }
+        start_each(&mut prefix, &sets.sps);
+        start_each(&mut prefix, &sets.pps);
+        Some(Convert { size, prefix })
+    }
+
+    pub fn size(&self) -> usize
+        ensures { result ≡ self.now.size }
+    {
+        self.size
+    }
+
+    /// What goes in front of a frame.
+    pub fn prefix(&self, is_keyframe: bool) -> Option<&[u8]>
+        ensures key { is_keyframe ≡ true → (it : _) × (result ≡ Some it) × (it.now ≡ self.now.prefix) }
+        ensures other { is_keyframe ≡ false → result ≡ None }
+    {
+        if is_keyframe { Some(&self.prefix) } else { None }
+    }
+}
+
+/// Whether a set that every keyframe needs is missing.
+fn lacks(codec: Codec, sets: &Sets) -> bool
+    ensures { result ≡ specs.lacks codec sets.now }
+{
+    let has_vps = match codec {
+        Codec::H264 => true,
+        Codec::H265 => !sets.vps.is_empty(),
+    };
+    !has_vps || sets.sps.is_empty() || sets.pps.is_empty()
+}
+
+/// Appends each unit behind a start code.
+fn start_each(out: &mut Vec<u8>, units: &[Vec<u8>])
+    ensures { out.new ≡ out.old ++ specs.started units.now }
+{
+    for unit in units {
+        out.extend_from_copies(&[0, 0, 0, 1]);
+        out.extend_from_copies(unit);
+    }
+}
+
+/// Which of a track's frames go out, and which of them start a group.
+#[derive(Clone, Copy)]
+pub struct Groups {
+    last: Option<u64>,
+}
+
+impl Groups {
+    pub fn new() -> Groups
+        ensures { result.last ≡ None }
+    {
+        Groups { last: None }
+    }
+
+    /// Whether this frame is the first to go out of its group. A frame with nothing in it doesn't go, which gives `None`.
+    pub fn next(&mut self, group: u64, bytes: usize) -> Option<bool>
+        ensures {
+            elim (eqb bytes 0) [
+              | true ↦ (result ≡ None) × (self.new ≡ self.old)
+              | false ↦ (result ≡ Some (not (specs.is_last self.old.last group))) × (self.new.last ≡ Some group)
+            ]
+        }
+    {
+        if bytes == 0 {
+            return None;
+        }
+        let is_start = self.last != Some(group);
+        self.last = Some(group);
+        Some(is_start)
+    }
+}
+
+/// When an Opus packet ends, in microseconds: it says how many samples it has, at 48 kHz.
+pub fn opus_end(at: u64, samples: u32) -> u64
+    ensures { result ≡ min (at + samples * 1000000 / 48000) 18446744073709551615 }
+{
+    at.saturating_add(samples as u64 * 1_000_000 / 48_000)
+}
+
+/// An encoder that falls silent (DTX) sends one packet that is only a header, and then nothing, so its group ends here.
+pub fn is_opus_silence(bytes: usize) -> bool
+    ensures { result ≡ leb bytes 2 }
+{
+    bytes <= 2
+}

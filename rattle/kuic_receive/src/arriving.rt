@@ -1,0 +1,97 @@
+//! The bytes of a stream whose frames come in any order, more than once, or with gaps.
+//!
+//! Most come in order, and those go into one queue, as with QMux. Only what comes after a gap waits in an [`Assembler`].
+
+use kuic_buffer::assembler::Assembler;
+use qmux_half::{Reads, Receiving};
+
+/// What came after a gap.
+#[derive(Drop)]
+struct Later {
+    /// The offset in the stream of the first byte that it may have.
+    base: u64,
+    bytes: Assembler,
+}
+
+#[derive(Drop)]
+pub struct Arriving {
+    pub reading: Receiving,
+    later: Option<Box<Later>>,
+}
+
+impl Reads for Arriving {
+    fn new() -> Arriving {
+        Arriving { reading: Receiving::new(), later: None }
+    }
+
+    fn position(&self) -> u64 {
+        self.reading.position()
+    }
+
+    fn saw_end(&self) -> bool {
+        self.reading.saw_end()
+    }
+}
+
+impl Arriving {
+    /// Stores the bytes that are new. The peer may send up to `limit`.
+    pub fn push(&mut self, offset: u64, bytes: &[u8], limit: u64) {
+        let stored = self.reading.stored();
+        let Some(later) = &mut self.later else {
+            if offset > stored {
+                self.push_later(stored, offset, bytes, limit);
+            } else {
+                self.reading.push(after(bytes, stored.saturating_sub(offset)));
+            }
+            return;
+        };
+        let new = after(bytes, later.base.saturating_sub(offset));
+        later.bytes.widen(limit.saturating_sub(later.base));
+        later.bytes.insert(offset.saturating_sub(later.base), new);
+        if offset > stored {
+            return;
+        }
+        'fill: while let Some(next) = later.bytes.read(usize::MAX) {
+            self.reading.push(&next);
+        }
+        if later.bytes.buffered() == 0 {
+            self.later = None;
+        }
+    }
+
+    /// Stores the first bytes that come after a gap.
+    #[cold]
+    #[inline(never)]
+    fn push_later(&mut self, stored: u64, offset: u64, bytes: &[u8], limit: u64) {
+        if bytes.is_empty() {
+            return;
+        }
+        let mut later = Assembler::new(limit.saturating_sub(stored));
+        later.insert(offset.saturating_sub(stored), bytes);
+        self.later = Some(Box::new(Later { base: stored, bytes: later }));
+    }
+
+    /// Drops the bytes that nobody saw from `end` on.
+    pub fn truncate(&mut self, end: u64) {
+        if end <= self.reading.stored() {
+            self.later = None;
+        } else if let Some(later) = &mut self.later {
+            later.bytes.truncate(end.saturating_sub(later.base));
+            if later.bytes.buffered() == 0 {
+                self.later = None;
+            }
+        }
+        self.reading.truncate(end);
+    }
+
+    /// Drops all bytes, and forgets what the reader waits for.
+    pub fn clear(&mut self) {
+        self.later = None;
+        self.reading.clear();
+    }
+}
+
+/// All but the first `count` of them.
+fn after(bytes: &[u8], count: u64) -> &[u8] {
+    if count < bytes.len() as u64 { bytes.split_at(count as usize).1 } else { &[] }
+}

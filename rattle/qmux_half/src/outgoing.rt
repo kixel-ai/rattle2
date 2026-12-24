@@ -1,5 +1,6 @@
 //! What was written to a stream, against what the peer lets us send on it.
 
+use kuic_base::range_set::RangeSet;
 use kuic_buffer::send_buffer::{Frame, SendBuffer};
 
 #[derive(Drop)]
@@ -85,6 +86,25 @@ impl Outgoing {
         }
     }
 
+    /// These were lost, so what of them wasn't acknowledged is sent again.
+    pub(crate) fn retransmit(&mut self, start: u64, end: u64)
+        ensures { self.new.written ≡ self.old.written }
+    {
+        self.buffer.retransmit(start..end);
+    }
+
+    /// A frame of up to `space` bytes with what of these wasn't acknowledged, which still counts as sent once.
+    pub(crate) fn duplicate(&self, start: u64, end: u64, space: usize) -> Option<Frame>
+        ensures {
+            elim result [
+                | Some frame ↦ (frame.start ≤ frame.end) × (frame.end ≤ self.now.buffer.offset) × (self.now.buffer.acked ≤ frame.start)
+                | None ↦ ⊤
+            ]
+        }
+    {
+        self.buffer.duplicate(start..end, space)
+    }
+
     /// Drops what comes after `end`.
     pub(crate) fn truncate(&mut self, end: u64)
         ensures { self.new.written ≡ self.old.written }
@@ -136,5 +156,25 @@ impl Outgoing {
 
     pub fn buffered(&self) -> u64 {
         self.buffer.buffered()
+    }
+
+    /// The same with what its lists of ranges take, for a transport that loses bytes.
+    pub fn cost(&self) -> u64 {
+        self.buffer.cost()
+    }
+
+    /// Whether bytes were lost, and are to be sent again.
+    pub fn has_lost(&self) -> bool {
+        self.buffer.has_lost()
+    }
+
+    /// What of these was acknowledged after a gap.
+    pub fn acked_after_gap(&self, start: u64, end: u64) -> RangeSet {
+        self.buffer.acked_after_gap(start..end)
+    }
+
+    /// Whether any of these is yet to be acknowledged.
+    pub fn is_unacked(&self, start: u64, end: u64) -> bool {
+        self.buffer.unacked(start..end)
     }
 }

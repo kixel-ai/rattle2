@@ -1,0 +1,213 @@
+//! What the peer may send on all streams together: as much as the window has room for, and no faster than a limit on its rate.
+//!
+//! The window is about memory, and a stuck one evicts streams. The limit only delays credit that the window has already. So there
+//! are two limits here, and the peer hears of the lower one.
+
+use crate::arriving::Arriving;
+use kio::clock::Instant;
+use kuic_base::varint::VarInt;
+use kuic_frame::TransportError;
+use kuic_settings::{Bucket, Rate};
+use qmux_half::{Arrival, Inbox, Incoming, Inlet};
+
+#[derive(Drop)]
+pub struct Flow {
+    /// The streams, and what the window allows.
+    book: Inbox<Arriving>,
+    rate: Option<Bucket>,
+    /// What the peer may send in all. Without a limit on its rate, that is what the window allows.
+    limit: u64,
+    /// The highest limit that it was told.
+    sent: u64,
+    ghost below: { limit ≤ book.max },
+    ghost within: { book.received ≤ limit },
+}
+
+/// The least that a limit on the rate grants at once, so that a peer at its limit isn't told of a few bytes with each packet.
+fn step(bucket: &Bucket) -> u64 {
+    (bucket.burst() / 8).max(1)
+}
+
+impl Flow {
+    pub fn new(window: VarInt) -> Flow {
+        let book = Inbox::new(window);
+        let limit = book.max();
+        Flow { book, rate: None, limit, sent: window.into_inner() }
+    }
+
+    /// How many bytes may be here at once.
+    pub fn window(&self) -> u64 {
+        self.book.window()
+    }
+
+    /// What the peer may still send.
+    pub fn room(&self) -> u64 {
+        self.limit - self.book.received()
+    }
+
+    /// The most of the window that it ever used.
+    pub fn peak(&self) -> u64 {
+        self.book.peak()
+    }
+
+    /// Whether it used up the window. One that is out of credit only for its rate waits for time, and not for a reader.
+    pub fn is_spent(&self) -> bool {
+        self.book.is_spent()
+    }
+
+    pub fn contains(&self, id: u64) -> bool {
+        self.book.contains(id)
+    }
+
+    /// Opens a stream whose first limit is `limit`.
+    pub fn insert(&mut self, id: u64, limit: u64) {
+        self.book.insert(id, limit);
+    }
+
+    pub fn get(&self, id: u64) -> Option<&Inlet<Arriving>> {
+        self.book.get(id)
+    }
+
+    pub fn parts(&mut self, id: u64) -> Option<(&Incoming, &mut Arriving)> {
+        self.book.parts(id)
+    }
+
+    /// Every stream that is open, in order.
+    pub fn ids(&self) -> Vec<u64> {
+        self.book.ids()
+    }
+
+    /// Data arrives on a stream, and `fin` says whether it ends with it. Gives how much is new, and `None` if there is no stream.
+    pub fn arrive(&mut self, id: u64, offset: u64, len: u64, fin: bool) -> Result<Option<u64>, TransportError> {
+        let Some(new) = self.book.arrive(id, offset, len, fin, self.limit - self.book.received())? else { return Ok(None) };
+        self.charge(new);
+        Ok(Some(new))
+    }
+
+    /// The peer resets a stream, but still delivers what comes before `reliable`. `None` if that changes nothing.
+    pub fn abort(&mut self, id: u64, code: VarInt, size: u64, reliable: u64) -> Result<Option<Arrival>, TransportError> {
+        let room = self.limit - self.book.received();
+        let Some(arrival) = self.book.abort(id, code, size, reliable, room)? else { return Ok(None) };
+        self.charge(arrival.new);
+        Ok(Some(arrival))
+    }
+
+    fn charge(&mut self, bytes: u64) {
+        if let Some(bucket) = &mut self.rate {
+            bucket.charge(bytes);
+        }
+    }
+
+    /// Gives back up to `bytes` of what a stream holds.
+    pub fn give_back(&mut self, id: u64, bytes: u64) {
+        if self.book.give_back(id, bytes) > 0 {
+            self.grant();
+        }
+    }
+
+    /// Closes a stream, which gives back all that it holds.
+    pub fn remove(&mut self, id: u64) {
+        self.book.remove(id);
+        self.grant();
+    }
+
+    /// Raises the limit as far as the window and the rate allow, and says whether it rose.
+    ///
+    /// What the peer didn't send yet counts too, so it never has more than one burst of credit.
+    fn grant(&mut self) -> bool
+        ensures { (self.new.book ≡ self.old.book) × (self.new.rate ≡ self.old.rate) × (self.old.limit ≤ self.new.limit) }
+    {
+        let max = self.book.max();
+        let limit = match &self.rate {
+            None => max,
+            Some(bucket) => {
+                let limit = max.min(self.book.received().saturating_add(bucket.available()));
+                let step = step(bucket).min(max - self.limit);
+                if limit >= self.limit.saturating_add(step) { limit } else { self.limit }
+            }
+        };
+        let raised = limit > self.limit;
+        self.limit = self.limit.max(limit);
+        raised
+    }
+
+    /// Changes the window, and says whether the peer should hear of it.
+    pub fn set_window(&mut self, window: VarInt) -> bool {
+        let grows = window.into_inner() >= self.book.window();
+        self.book.set_window(window);
+        if grows { self.grant() } else { self.is_raise_due() }
+    }
+
+    /// Limits the peer's rate, or no longer does. A new limit starts with a full burst, of which what the peer may still send is
+    /// a part. Says whether it should hear of a new limit.
+    pub fn set_rate(&mut self, rate: Rate) -> bool {
+        match rate {
+            Rate::Unlimited => self.rate = None,
+            Rate::BytesPerSecond(rate) => match &mut self.rate {
+                Some(bucket) => bucket.set_rate(rate),
+                None => self.rate = Some(Bucket::new(rate)),
+            },
+        }
+        self.grant();
+        self.is_raise_due()
+    }
+
+    /// Grants what the rate earned by `now`. Says whether the peer should hear of it.
+    pub fn earn(&mut self, now: Instant) -> bool {
+        if let Some(bucket) = &mut self.rate {
+            bucket.refill(now);
+        }
+        self.grant();
+        self.is_raise_due()
+    }
+
+    /// When the rate earned enough for the next grant.
+    ///
+    /// Even if the window has no room now, so that a reader who gives some back finds it earned.
+    pub fn deadline(&self) -> Option<Instant> {
+        let Some(bucket) = &self.rate else { return None };
+        let room = self.limit - self.book.received();
+        let want = room.saturating_add(step(bucket)).min(bucket.burst());
+        // Otherwise the peer has a burst of credit left.
+        if want > room { bucket.ready_at(want) } else { None }
+    }
+
+    /// Whether the rate has room for a datagram, which it then takes. One that doesn't fit is dropped, as if the network lost it.
+    ///
+    /// Credit that streams have and didn't use doesn't count, as datagrams would starve. Once they do use it, they overdraw.
+    pub fn admit(&mut self, len: usize) -> bool {
+        let Some(bucket) = &mut self.rate else { return true };
+        if bucket.available() < len as u64 {
+            return false;
+        }
+        bucket.charge(len as u64);
+        true
+    }
+
+    /// Whether a MAX_DATA is worth a frame: for an eighth of the window or of a burst, or for anything once the peer has less than
+    /// that left.
+    pub fn is_raise_due(&self) -> bool {
+        if self.limit > VarInt::MAX.into_inner() {
+            return false;
+        }
+        let window = match &self.rate {
+            Some(bucket) => self.book.window().min(bucket.burst()),
+            None => self.book.window(),
+        };
+        let some = window / 8;
+        let more = self.limit.saturating_sub(self.sent);
+        more > 0 && (more >= some || self.sent.saturating_sub(self.book.received()) < some)
+    }
+
+    /// The limit for a MAX_DATA that is sent now.
+    pub fn send_max(&mut self) -> VarInt {
+        let max = VarInt::from_u64(self.limit).unwrap_or(VarInt::MAX);
+        self.sent = self.sent.max(max.into_inner());
+        max
+    }
+
+    /// Records the limit that a frame tells the peer for a stream.
+    pub fn raise(&mut self, id: u64, limit: u64) {
+        self.book.raise(id, limit);
+    }
+}

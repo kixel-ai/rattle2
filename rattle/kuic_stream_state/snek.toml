@@ -1,0 +1,14 @@
+deps = [
+  "kio",
+  "kuic_base",
+  "kuic_fields",
+  "kuic_frame",
+  "kuic_probe",
+  "kuic_receive",
+  "kuic_resend",
+  "kuic_send",
+  "kuic_settings",
+  "qmux_half",
+  "qmux_order",
+  "qmux_streams",
+]

@@ -180,6 +180,16 @@ impl SendBuffer {
         range.start.max(self.acked) < range.end.min(self.offset)
     }
 
+    /// What the peer has of these after a gap.
+    #[total]
+    pub fn acked_after_gap(&self, range: Range<u64>) -> RangeSet {
+        let mut found = RangeSet::new();
+        'acked: for acked in self.acks.overlapping(range.start..range.end) {
+            found.insert(acked.start.max(range.start)..acked.end.min(range.end));
+        }
+        found
+    }
+
     /// What `poll_transmit` would give for these if they were lost, without that they count as lost.
     #[total]
     pub fn duplicate(&self, range: Range<u64>, space: usize) -> Option<Frame>
@@ -307,6 +317,18 @@ impl SendBuffer {
         ensures { (result ≡ self.now.offset - self.now.acked) × (result ≡ specs.total self.now.pieces) }
     {
         self.offset - self.acked
+    }
+
+    /// How many bytes it keeps, with about those that its lists of ranges take. A peer can make these long by what it acknowledges.
+    #[total]
+    pub fn cost(&self) -> u64 {
+        self.buffered().saturating_add(self.acks.heap()).saturating_add(self.retransmits.heap())
+    }
+
+    /// Whether anything is to be sent again.
+    #[total]
+    pub fn has_lost(&self) -> bool {
+        !self.retransmits.is_empty()
     }
 
     /// What the peer has after `acked`, of these.

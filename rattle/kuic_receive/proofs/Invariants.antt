@@ -1,0 +1,28 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌<◌, ◌-◌, ◌≤◌, ◌^◌
+from Rattle.kuic_receive.crate.given use arriving-impl-Arriving-push-given, inbound-impl-Inbound-is_lively-given,
+  inbound-impl-Inbound-unstick-given
+from Rattle.std.specs.Collections.BTree use entries
+from RattleGenerated.Prelude use ⊤, ◌≡◌
+from native.List use length
+
+abbrev pub arriving-impl-Arriving-push {𝓁} : arriving-impl-Arriving-push-given {𝓁, _}
+arriving-impl-Arriving-push = record {
+  fill = λ _. ⊤;
+  fill-measure = λ now. 2 ^ 64 - now.later.bytes.read;
+}
+
+abbrev pub inbound-impl-Inbound-is_lively {𝓁} : inbound-impl-Inbound-is_lively-given {𝓁, _}
+inbound-impl-Inbound-is_lively = record {
+  lively = λ _. ⊤;
+  lively-measure = λ now. length (entries now.self.lively);
+}
+
+abbrev pub inbound-impl-Inbound-unstick {𝓁} : inbound-impl-Inbound-unstick-given {𝓁, _}
+inbound-impl-Inbound-unstick = record {
+  stuck = λ _. ⊤;
+  stuck-measure = λ now. length (entries now.self.ranks);
+}

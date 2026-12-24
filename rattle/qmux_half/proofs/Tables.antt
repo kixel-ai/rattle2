@@ -44,6 +44,14 @@ mod _ {𝓁} ⦃map : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃ke
   outbox-impl-Outbox-S-ack-invariant_of-self-2 generics known =
       grind (lent written_of known.get_mut-slot.result known.get_mut-slot.ensures.value)
 
+  pub outbox-impl-Outbox-S-retransmit-invariant_of-self : needs.outbox-impl-Outbox-S-retransmit-invariant_of-self-goal {𝓁}
+  outbox-impl-Outbox-S-retransmit-invariant_of-self generics known =
+      grind (lent written_of known.get_mut-slot.result known.get_mut-slot.ensures.value)
+
+  pub outbox-impl-Outbox-S-retransmit-invariant_of-self-2 : needs.outbox-impl-Outbox-S-retransmit-invariant_of-self-2-goal {𝓁}
+  outbox-impl-Outbox-S-retransmit-invariant_of-self-2 generics known =
+      grind (lent written_of known.get_mut-slot.result known.get_mut-slot.ensures.value)
+
   pub outbox-impl-Outbox-S-truncate-invariant_of-self : needs.outbox-impl-Outbox-S-truncate-invariant_of-self-goal {𝓁}
   outbox-impl-Outbox-S-truncate-invariant_of-self generics known =
       grind (lent written_of known.get_mut-slot.result known.get_mut-slot.ensures.value)

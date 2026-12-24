@@ -109,7 +109,7 @@ impl Receiving {
     }
 
     /// Up to where bytes came that are still here.
-    fn stored(&self) -> u64 {
+    pub fn stored(&self) -> u64 {
         self.taken.saturating_add(self.bytes.len().saturating_sub(self.start) as u64)
     }
 
@@ -228,7 +228,23 @@ impl Receiving {
     ///
     /// It counts from what the reader took, not from what it saw, so one who stops taking holds a window at most. One who waits
     /// for more than a window gets room for that.
+    #[inline]
     pub fn next_limit(&self, incoming: &Incoming, window: u64) -> (u64, bool) {
+        let (next, worth, short) = self.plan_limit(incoming, window);
+        (next, self.can_raise(incoming) && (worth || short))
+    }
+
+    /// The same, but a stream that started with less than a window keeps to that until its reader asked for another, or took an
+    /// eighth of it. It may only have looked at a header.
+    #[inline]
+    pub fn next_limit_begun(&self, incoming: &Incoming, window: u64) -> (u64, bool) {
+        let (next, worth, short) = self.plan_limit(incoming, window);
+        let begun = self.window.is_some() || self.taken >= incoming.limit() / 8;
+        (next, self.can_raise(incoming) && (worth && begun || short))
+    }
+
+    /// The limit, whether it adds enough, and whether the reader waits for more than the peer may send.
+    fn plan_limit(&self, incoming: &Incoming, window: u64) -> (u64, bool, bool) {
         let window = match self.window {
             Some(own) => own.min(window),
             None => window,
@@ -241,7 +257,7 @@ impl Receiving {
         let next = most(self.taken.saturating_add(window.max(want))).max(sent);
         let short = sent < most(self.taken.saturating_add(want));
         let worth = next - sent >= (window / 8).max(1);
-        (next, self.can_raise(incoming) && (worth || short))
+        (next, worth, short)
     }
 
     /// All the credit that it may hold: of bytes that came and that weren't given back, and of those that the peer may still send.

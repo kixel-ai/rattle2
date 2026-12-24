@@ -75,6 +75,10 @@ impl Writes for Sending {
         }
     }
 
+    fn loses() -> bool {
+        false
+    }
+
     fn is_open(&self) -> bool {
         matches!(self.phase, Phase::Open)
     }

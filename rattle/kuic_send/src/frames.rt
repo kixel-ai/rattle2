@@ -1,0 +1,114 @@
+//! Writes the bytes of streams, and datagrams, in the order that is planned for them.
+
+use crate::outbound::Outbound;
+use kuic_base::varint::VarInt;
+use kuic_fields::StreamId;
+use kuic_frame::{Datagram, StreamMeta};
+use qmux_half::Chunk;
+use qmux_order::{Next, Waits};
+
+/// The most bytes of a STREAM frame without those of the stream.
+const STREAM_SIZE: usize = 25;
+
+/// No datagram is as long.
+const DATAGRAM_LIMIT: usize = 1 << 20;
+
+/// The room for a stream's bytes with their offset and length, if a packet of `end` bytes has `len` already.
+fn space(end: usize, len: usize, id: StreamId) -> usize {
+    end.saturating_sub(len).saturating_sub(1 + id.0.size())
+}
+
+/// What a sent packet keeps of a frame.
+fn meta(id: StreamId, chunk: Chunk) -> Option<StreamMeta> {
+    let offset = VarInt::from_u64(chunk.start).ok()?;
+    let len = VarInt::from_u64(chunk.end.saturating_sub(chunk.start)).ok()?;
+    Some(StreamMeta { id, offset, len, fin: chunk.fin })
+}
+
+impl Outbound {
+    /// Fills a packet, whose frames take the bytes from `start` to `end` of `out`, and which may have some already. With `fair`,
+    /// streams that tie take turns.
+    ///
+    /// Adds each STREAM frame to `written`, as it is sent again if the packet is lost. Says how many datagrams it wrote, which
+    /// aren't.
+    pub fn write_frames(&mut self, out: &mut Vec<u8>, start: usize, end: usize, fair: bool, written: &mut Vec<StreamMeta>, waits: &mut Waits) -> u64 {
+        let most = end.saturating_sub(start);
+        let mut datagrams = 0u64;
+        let mut freed = false;
+        'frames: while out.len().saturating_add(STREAM_SIZE) < end {
+            let before = out.len();
+            // A datagram that no such packet has room for steps aside.
+            match self.order.pop(most) {
+                None => break,
+                Some(Next::Datagram(group, frame)) => {
+                    // It can't be split, so it leads the next packet.
+                    if out.len().saturating_add(frame) > end {
+                        break;
+                    }
+                    let Some(bytes) = self.order.take_datagram(group) else { break };
+                    if bytes.len() < DATAGRAM_LIMIT {
+                        Datagram { bytes: &bytes }.write(out);
+                    }
+                    datagrams = datagrams.saturating_add(1);
+                }
+                Some(Next::Stream(id)) => {
+                    let buffered = self.book.buffered();
+                    self.write_stream(id, out, end, fair, written);
+                    // A lost range that is sent again is no longer kept in a list.
+                    freed = freed || self.book.buffered() < buffered;
+                }
+            }
+            // Never, as each frame has bytes.
+            if out.len() <= before {
+                break;
+            }
+        }
+        self.order.restore();
+        if freed {
+            self.grant(waits);
+        }
+        datagrams
+    }
+
+    /// Writes a frame of the stream that goes next.
+    fn write_stream(&mut self, key: u64, out: &mut Vec<u8>, end: usize, fair: bool, written: &mut Vec<StreamMeta>) {
+        let Ok(id) = VarInt::from_u64(key) else { return };
+        let id = StreamId(id);
+        let before = out.len();
+        let Some(chunk) = self.book.send(id, space(end, before, id), out) else { return };
+        let Some((outgoing, sending)) = self.book.parts(key) else { return };
+        let requeue = if sending.is_pending(outgoing) { Some(sending.priority) } else { None };
+        self.order.sent(key, &mut sending.slot, out.len().saturating_sub(before), requeue, fair);
+        if let Some(meta) = meta(id, chunk) {
+            written.push(meta);
+        }
+    }
+
+    /// Whether a frame that was sent before may be sent again without that it was lost, and is still of use.
+    pub fn can_duplicate(&self, frame: &StreamMeta) -> bool {
+        let start = frame.offset.into_inner();
+        let end = start.saturating_add(frame.len.into_inner());
+        match self.book.get(frame.id.0.into_inner()) {
+            Some(slot) => !slot.sending.is_reset() && !slot.sending.is_peer_stopped() && slot.out.is_unacked(start, end),
+            None => false,
+        }
+    }
+
+    /// Fills a packet of up to `end` bytes with what of these frames wasn't acknowledged, and adds that to `written`.
+    pub fn write_duplicates(&self, out: &mut Vec<u8>, end: usize, frames: &[StreamMeta], written: &mut Vec<StreamMeta>) {
+        'frames: for frame in frames {
+            if out.len().saturating_add(STREAM_SIZE) >= end {
+                return;
+            }
+            if !self.can_duplicate(frame) {
+                continue;
+            }
+            let start = frame.offset.into_inner();
+            let from = Chunk { start, end: start.saturating_add(frame.len.into_inner()), fin: frame.fin };
+            let Some(chunk) = self.book.send_again(frame.id, from, space(end, out.len(), frame.id), out) else { continue };
+            if let Some(meta) = meta(frame.id, chunk) {
+                written.push(meta);
+            }
+        }
+    }
+}

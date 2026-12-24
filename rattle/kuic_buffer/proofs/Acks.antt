@@ -11,6 +11,7 @@ from Rattle.kuic_buffer.crate.needs use
     send_buffer-impl-SendBuffer-ack-returns-clause-bytes-goal,
     send_buffer-impl-SendBuffer-ack-returns-then-end-start-clause-bytes-goal,
     send_buffer-impl-SendBuffer-ack-returns-then-not-eq-clause-bytes-goal,
+    send_buffer-impl-SendBuffer-acked_after_gap-acked-finite-goal,
     send_buffer-impl-SendBuffer-poll_transmit-fit-frame-requires-goal,
     send_buffer-impl-SendBuffer-poll_transmit-returns-in-Some-clause-lost-goal,
     send_buffer-impl-SendBuffer-poll_transmit-returns-in-Some-clause-sent-goal,
@@ -343,6 +344,21 @@ send_buffer-impl-SendBuffer-truncate-invariant_of-self known =
     no_more : (a : Bool) → a && false ≡ false
     no_more true = refl
     no_more false = refl
+
+-- ---- After a gap
+
+pub send_buffer-impl-SendBuffer-acked_after_gap-acked-finite {𝓁} : send_buffer-impl-SendBuffer-acked_after_gap-acked-finite-goal {𝓁}
+send_buffer-impl-SendBuffer-acked_after_gap-acked-finite known =
+    let it = known.args.self.now in
+    let was = known.ranges.self-invariant in
+    let range : ℕ × ℕ = (known.args.range.start, known.args.range.end) in
+    let few = fewer 0 it.unsent it.acks was.apart.0 (all_from_zero it.acks) (λ x is. (was.ahead x is).1) in
+    omega (ap (λ (list : Intervals). length list) known.overlapping.ensures.value, shorter (ltb range.0 range.1) (meeting range it.acks),
+      length_meeting range it.acks, few, known.ranges.self-unsent)
+  where
+    shorter : (some : Bool) (list : Intervals) → length (cond some list []) ≤ length list
+    shorter true list = omega
+    shorter false list = omega
 
 -- ---- Lost again
 

@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 /// What a transport keeps of a stream's writer, besides the bytes.
 pub trait Writes: Drop {
     fn new() -> Self;
+    /// Whether the transport loses bytes, which are then sent again.
+    fn loses() -> bool;
     /// Whether more can be written.
     fn is_open(&self) -> bool;
     /// A frame up to its end goes out. Says whether that is the end of the stream too.
@@ -44,6 +46,11 @@ pub struct Outbox<S> {
     buffered: u64,
     ghost counted: { sent ≡ retired + specs.total specs.written_of streams },
     ghost within: { sent ≤ max_data },
+}
+
+/// What a stream counts against the send window.
+fn cost<S: Writes>(out: &Outgoing) -> u64 {
+    if S::loses() { out.cost() } else { out.buffered() }
 }
 
 impl<S: Writes> Outbox<S> {
@@ -159,7 +166,13 @@ impl<S: Writes> Outbox<S> {
     {
         let Some(Some(slot)) = self.streams.get_mut(&id.0.into_inner()) else { return None };
         let slot = &mut **slot;
+        let lost = S::loses() && slot.out.has_lost();
+        let before = if lost { slot.out.cost() } else { 0 };
         let frame = slot.out.next(space);
+        if lost {
+            // A range that is sent again is no longer kept in a list.
+            self.buffered = self.buffered.saturating_sub(before).saturating_add(slot.out.cost());
+        }
         let (start, end) = (frame.start, frame.end);
         let Ok(offset) = VarInt::from_u64(start) else { return None };
         let Ok(len) = VarInt::from_u64(end - start) else { return None };
@@ -169,14 +182,55 @@ impl<S: Writes> Outbox<S> {
         Some(Chunk { start, end, fin })
     }
 
+    /// Writes a frame with bytes of a stream that were sent before, as [`Self::send`] does, if any of them wasn't acknowledged. The
+    /// stream ends with them if `fin`, and all of them fit.
+    pub fn send_again(&self, id: StreamId, from: Chunk, space: usize, out: &mut Vec<u8>) -> Option<Chunk>
+        ensures whole {
+            elim result [
+                | Some chunk ↦ (chunk.start ≤ chunk.end) × specs.Framed id chunk out.old out.new
+                | None ↦ out.new ≡ out.old
+            ]
+        }
+    {
+        let slot = self.get(id.0.into_inner())?;
+        let frame = slot.out.duplicate(from.start, from.end, space)?;
+        let (start, end) = (frame.start, frame.end);
+        let Ok(offset) = VarInt::from_u64(start) else { return None };
+        let Ok(len) = VarInt::from_u64(end - start) else { return None };
+        let fin = from.fin && end == from.end;
+        StreamMeta { id, offset, len, fin }.write(out, frame.encode_length);
+        slot.out.copy(start, end, out);
+        Some(Chunk { start, end, fin })
+    }
+
+    /// These bytes of a stream were lost.
+    pub fn retransmit(&mut self, id: u64, start: u64, end: u64)
+        ensures { self.new.sent ≡ self.old.sent }
+    {
+        let Some(Some(slot)) = self.streams.get_mut(&id) else { return };
+        let before = cost::<S>(&slot.out);
+        slot.out.retransmit(start, end);
+        let after = cost::<S>(&slot.out);
+        self.buffered = self.buffered.saturating_sub(before).saturating_add(after);
+    }
+
+    /// Every stream that is open, in order.
+    pub fn ids(&self) -> Vec<u64> {
+        let mut ids = Vec::new();
+        'ids: for (id, _) in &self.streams {
+            ids.push(*id);
+        }
+        ids
+    }
+
     /// The transport took these bytes of a stream.
     pub fn ack(&mut self, id: u64, start: u64, end: u64)
         ensures { self.new.sent ≡ self.old.sent }
     {
         let Some(Some(slot)) = self.streams.get_mut(&id) else { return };
-        let before = slot.out.buffered();
+        let before = cost::<S>(&slot.out);
         slot.out.ack(start, end);
-        let after = slot.out.buffered();
+        let after = cost::<S>(&slot.out);
         self.buffered = self.buffered.saturating_sub(before).saturating_add(after);
     }
 
@@ -185,9 +239,9 @@ impl<S: Writes> Outbox<S> {
         ensures { self.new.sent ≡ self.old.sent }
     {
         let Some(Some(slot)) = self.streams.get_mut(&id) else { return };
-        let before = slot.out.buffered();
+        let before = cost::<S>(&slot.out);
         slot.out.truncate(end);
-        let after = slot.out.buffered();
+        let after = cost::<S>(&slot.out);
         self.buffered = self.buffered.saturating_sub(before).saturating_add(after);
     }
 
@@ -197,7 +251,7 @@ impl<S: Writes> Outbox<S> {
     {
         let slot = self.streams.remove(&id)??;
         self.retired += slot.out.written();
-        self.buffered = self.buffered.saturating_sub(slot.out.buffered());
+        self.buffered = self.buffered.saturating_sub(cost::<S>(&slot.out));
         Some(slot)
     }
 }

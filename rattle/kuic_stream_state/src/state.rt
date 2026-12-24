@@ -1,0 +1,645 @@
+//! What the peer's frames and the application's calls do.
+
+use kio::clock::Instant;
+use kuic_base::varint::VarInt;
+use kuic_fields::{Dir, Side, StreamId};
+use kuic_frame::{Code, ResetStream, StreamMeta, TransportError};
+use kuic_probe::bandwidth;
+use kuic_receive::{Fate, Inbound};
+use kuic_resend::{Retransmits, Streams};
+use kuic_send::{Outbound, Report};
+use kuic_settings::Rate;
+use qmux_half::{End, Fail};
+use qmux_order::{Arrived, Wait, Waits, Wake};
+use qmux_streams::ids::{Ids, Open, Touch};
+use qmux_streams::{Lease, Limits, ReadFail, Written};
+
+/// What the peer's transport parameters say about streams.
+#[derive(Copy, Clone)]
+pub struct Params {
+    pub limits: Limits,
+    pub max_data: u64,
+    pub max_bi: u64,
+    pub max_uni: u64,
+}
+
+#[derive(Drop)]
+pub struct StreamsState {
+    pub(crate) ids: Ids,
+    pub(crate) outbound: Outbound,
+    pub(crate) inbound: Inbound,
+    pub waits: Waits,
+    arrived: Arrived,
+    /// The code to end each stream with that is opened from now on, as the session ends.
+    pub(crate) quiesce: Option<VarInt>,
+    /// Whether the connection ended.
+    lost: bool,
+}
+
+pub(crate) fn is_uni(dir: Dir) -> bool {
+    matches!(dir, Dir::Uni)
+}
+
+/// Where a [`Retransmits`] has what is about streams of this direction.
+pub(crate) fn index(dir: Dir) -> usize
+    ensures { result < 2 }
+{
+    match dir {
+        Dir::Bi => 0,
+        Dir::Uni => 1,
+    }
+}
+
+/// How many bytes the frame of a datagram has.
+fn datagram_size(bytes: &[u8]) -> usize {
+    let len = VarInt::from_u64(bytes.len() as u64).unwrap_or(VarInt::MAX);
+    bytes.len().saturating_add(1 + len.size())
+}
+
+impl StreamsState {
+    /// The peer may have `max_bi` streams open that go both ways and `max_uni` that go one, and so may we. `send_window` bounds
+    /// what waits to be acknowledged, and `window` what waits to be read. Each stream may be `stream_window` ahead of its reader.
+    /// One that goes both ways starts with `first_bi`, as our transport parameters say.
+    pub fn new(
+        side: Side,
+        max_bi: VarInt,
+        max_uni: VarInt,
+        send_window: u64,
+        window: VarInt,
+        stream_window: VarInt,
+        first_bi: VarInt,
+    ) -> StreamsState {
+        StreamsState {
+            ids: Ids::new(side, max_bi.into_inner(), max_uni.into_inner()),
+            outbound: Outbound::new(send_window),
+            inbound: Inbound::new(window, stream_window, first_bi),
+            waits: Waits::new(),
+            arrived: Arrived::new(),
+            quiesce: None,
+            lost: false,
+        }
+    }
+
+    // ---- The peer's frames
+
+    pub fn set_params(&mut self, params: Params) {
+        if self.ids.start(Dir::Bi, params.max_bi) {
+            self.waits.wake_for(Wake::Open(false));
+        }
+        if self.ids.start(Dir::Uni, params.max_uni) {
+            self.waits.wake_for(Wake::Open(true));
+        }
+        self.outbound.set_limits(params.limits, params.max_data, &mut self.waits);
+    }
+
+    /// Opens what the peer opens by using a stream.
+    fn touch(&mut self, id: StreamId) {
+        let touch = self.ids.touch(id);
+        if touch != Touch::Known {
+            self.insert(id);
+        }
+        if touch == Touch::Opened {
+            self.waits.wake_for(Wake::Accept(is_uni(id.dir())));
+        }
+    }
+
+    /// Opens the peer's stream.
+    fn insert(&mut self, id: StreamId) {
+        self.inbound.insert(id);
+        if !is_uni(id.dir()) {
+            self.outbound.book.insert(id.0.into_inner());
+        }
+    }
+
+    pub fn on_stream(&mut self, id: StreamId, offset: u64, bytes: &[u8], fin: bool, pending: &mut Retransmits) -> Result<(), TransportError> {
+        self.ids.check_receive(id)?;
+        self.touch(id);
+        let fate = self.inbound.receive(id.0.into_inner(), offset, bytes, fin, &mut self.waits, pending)?;
+        self.received(id, fate);
+        Ok(())
+    }
+
+    pub fn on_reset(&mut self, frame: ResetStream, pending: &mut Retransmits) -> Result<(), TransportError> {
+        let size = frame.final_offset.into_inner();
+        let reliable = match frame.reliable_size {
+            Some(reliable) => reliable.into_inner(),
+            None => 0,
+        };
+        if reliable > size {
+            return Err(TransportError::new(Code::FRAME_ENCODING_ERROR, "reliable size exceeds final size"));
+        }
+        self.ids.check_receive(frame.id)?;
+        self.touch(frame.id);
+        let id = frame.id.0.into_inner();
+        let fate = self.inbound.reset(id, frame.error_code, size, reliable, &mut self.waits, pending)?;
+        self.received(frame.id, fate);
+        Ok(())
+    }
+
+    pub fn on_stop_sending(&mut self, id: StreamId, code: VarInt, pending: &mut Retransmits) -> Result<(), TransportError> {
+        self.ids.check_send(id)?;
+        self.touch(id);
+        self.outbound.stop(id, self.ids.is_ours(id), code, &mut self.waits, pending);
+        Ok(())
+    }
+
+    pub fn on_max_data(&mut self, max: u64) {
+        self.outbound.raise_all(max, &mut self.waits);
+    }
+
+    pub fn on_max_stream_data(&mut self, id: StreamId, max: u64, pending: &mut Retransmits) -> Result<(), TransportError> {
+        self.ids.check_send(id)?;
+        self.touch(id);
+        self.outbound.raise(id, self.ids.is_ours(id), max, &mut self.waits, pending);
+        Ok(())
+    }
+
+    pub fn on_max_streams(&mut self, dir: Dir, max: u64) -> Result<(), TransportError> {
+        if self.ids.raise(dir, max)? {
+            self.waits.wake_for(Wake::Open(is_uni(dir)));
+        }
+        Ok(())
+    }
+
+    /// Keeps a datagram within `budget`, for which older ones may go, unless the limit on the peer's rate has no room for it.
+    pub fn on_datagram(&mut self, bytes: &[u8], budget: usize) {
+        if self.inbound.admit_datagram(bytes.len()) && self.arrived.push(bytes, budget) {
+            self.waits.wake_for(Wake::Datagram);
+        }
+    }
+
+    /// Whether only we send on a stream.
+    pub fn is_send_only(&self, id: StreamId) -> bool {
+        self.ids.is_ours(id) && is_uni(id.dir())
+    }
+
+    /// Plans to tell the peer that it may open more streams, if some closed. Says whether there is a frame to send.
+    pub fn queue_max_streams(&mut self, pending: &mut Retransmits) -> bool {
+        let bi = self.ids.way(Dir::Bi).is_raise_due();
+        let uni = self.ids.way(Dir::Uni).is_raise_due();
+        pending.max_stream_id = [pending.max_stream_id[0] || bi, pending.max_stream_id[1] || uni];
+        bi || uni
+    }
+
+    // ---- What the peer acknowledged, and what was lost
+
+    /// The peer has our reset of a stream, which promised what comes before `reliable`.
+    pub fn reset_acked(&mut self, id: StreamId, reliable: u64, pending: &mut Retransmits) {
+        if self.outbound.reset_acked(id.0.into_inner(), reliable, pending) {
+            self.sent(id);
+        }
+    }
+
+    pub fn stop_sending_acked(&mut self, id: StreamId) {
+        let fate = self.inbound.stop_acked(id.0.into_inner(), &mut self.waits);
+        self.received(id, fate);
+    }
+
+    /// The peer has the bytes of a frame.
+    pub fn stream_acked(&mut self, frame: StreamMeta, pending: &mut Retransmits) {
+        let start = frame.offset.into_inner();
+        let end = start.saturating_add(frame.len.into_inner());
+        if self.outbound.acked(frame.id.0.into_inner(), start, end, frame.fin, &mut self.waits, pending) {
+            self.sent(frame.id);
+        }
+    }
+
+    /// After all that one ACK frame acknowledges.
+    pub fn end_ack_batch(&mut self) {
+        self.outbound.end_ack_batch(&mut self.waits);
+    }
+
+    /// The half of a stream that we send on is gone.
+    fn sent(&mut self, id: StreamId) {
+        if is_uni(id.dir()) || !self.inbound.flow.contains(id.0.into_inner()) {
+            self.close(id);
+        }
+        self.freed(id);
+    }
+
+    /// The half that the peer sends on is, if so.
+    fn received(&mut self, id: StreamId, fate: Fate) {
+        if fate != Fate::Gone {
+            return;
+        }
+        if is_uni(id.dir()) || !self.outbound.book.contains(id.0.into_inner()) {
+            self.close(id);
+        }
+        self.freed(id);
+    }
+
+    fn close(&mut self, id: StreamId) {
+        if self.ids.close(id) {
+            self.waits.wake_for(Wake::Open(is_uni(id.dir())));
+        }
+    }
+
+    fn freed(&mut self, id: StreamId) {
+        self.waits.wake_for(Wake::Ended);
+        self.waits.freed(id.0.into_inner());
+    }
+
+    // ---- The application's calls
+
+    pub fn is_lost(&self) -> bool {
+        self.lost
+    }
+
+    /// Opens a stream in a group, or in none, or waits for room for one.
+    pub fn open(&mut self, dir: Dir, group: Option<u64>, priority: i64, pending: &mut Retransmits) -> Result<Option<StreamId>, Fail> {
+        if self.lost {
+            return Err(Fail::ConnectionLost);
+        }
+        let id = match self.ids.open(dir) {
+            Open::Opened(id) => id,
+            Open::Blocked(news) => {
+                if news {
+                    self.waits.wake_for(Wake::Transmit);
+                }
+                self.waits.wait_for(Wake::Open(is_uni(dir)));
+                return Ok(None);
+            }
+        };
+        self.insert(id);
+        if group.is_some() || priority != 0 {
+            self.outbound.place(id, group, priority);
+        }
+        if let Some(code) = self.quiesce {
+            // The application learns that it ended as if the peer had stopped it.
+            self.outbound.open_quiesced(id, code, &mut self.waits, pending);
+        }
+        Ok(Some(id))
+    }
+
+    /// Accepts a stream that the peer opened, or waits for one. Those that it opened before the connection ended are left.
+    pub fn accept(&mut self, dir: Dir) -> Result<Option<StreamId>, Fail> {
+        if let Some((id, started)) = self.ids.accept(dir) {
+            if started {
+                self.insert(id);
+            }
+            // Now the end of the session can end it too.
+            self.waits.wake_for(Wake::Ended);
+            return Ok(Some(id));
+        }
+        if self.lost {
+            return Err(Fail::ConnectionLost);
+        }
+        self.waits.wait_for(Wake::Accept(is_uni(dir)));
+        Ok(None)
+    }
+
+    pub fn write(&mut self, id: StreamId, bytes: &[u8], pending: &mut Retransmits) -> Result<Written, Fail> {
+        if self.lost {
+            // That it was stopped says more.
+            return Err(match self.outbound.end(id.0.into_inner()) {
+                Ok(Some(End::Stopped(code))) => Fail::Stopped(code),
+                _ => Fail::ConnectionLost,
+            });
+        }
+        self.outbound.write(id, self.ids.is_ours(id), bytes, &mut self.waits, pending)
+    }
+
+    pub fn finish(&mut self, id: StreamId, pending: &mut Retransmits) -> Result<(), Fail> {
+        self.outbound.finish(id, self.ids.is_ours(id), &mut self.waits, pending)
+    }
+
+    pub fn reset(&mut self, id: StreamId, keep: u64, code: VarInt, pending: &mut Retransmits) -> Result<(), Fail> {
+        self.outbound.reset(id, self.ids.is_ours(id), keep, code, &mut self.waits, pending)
+    }
+
+    /// How a stream that we send on ended, or waits for that.
+    pub fn ended(&mut self, id: StreamId) -> Result<Option<End>, Fail> {
+        let key = id.0.into_inner();
+        let end = self.outbound.end(key)?;
+        if end.is_none() {
+            if self.lost {
+                return Err(Fail::ConnectionLost);
+            }
+            self.waits.wait(key, Wait::End);
+        }
+        Ok(end)
+    }
+
+    /// Whether the peer has all of a stream before `offset`, or waits for that.
+    pub fn acked(&mut self, id: StreamId, offset: u64) -> Result<bool, Fail> {
+        self.outbound.check_acked(id.0.into_inner(), offset, self.lost, &mut self.waits)
+    }
+
+    /// Where the next write starts, and up to where the stream was acknowledged and sent.
+    pub fn progress(&self, id: StreamId) -> (u64, u64, u64) {
+        self.outbound.progress(id.0.into_inner())
+    }
+
+    /// How many of a stream's bytes before `offset` are yet to be sent, and to be acknowledged. [`Self::next_report`] tells how
+    /// that changes, even after a reset.
+    pub fn observe_acks(&mut self, id: StreamId, offset: u64) -> Report {
+        let id = id.0.into_inner();
+        let (unsent, unacked) = self.outbound.observe_acks(id, offset, self.lost);
+        Report { id, unsent, unacked }
+    }
+
+    pub fn next_report(&mut self) -> Option<Report> {
+        self.outbound.observations.next_report()
+    }
+
+    pub fn release(&mut self, id: StreamId) {
+        self.outbound.release(id, self.ids.is_ours(id), &mut self.waits);
+    }
+
+    pub fn set_priority(&mut self, id: StreamId, priority: i64) -> Result<(), Fail> {
+        self.outbound.set_priority(id, self.ids.is_ours(id), priority)
+    }
+
+    pub fn set_group(&mut self, id: StreamId, group: Option<u64>) -> Result<(), Fail> {
+        self.outbound.set_group(id, self.ids.is_ours(id), group, &mut self.waits)
+    }
+
+    pub fn is_open_group(&self, group: Option<u64>) -> bool {
+        self.outbound.order.is_open(group)
+    }
+
+    pub fn open_group(&mut self, priority: i64) -> u64 {
+        self.outbound.order.open_group(priority)
+    }
+
+    pub fn close_group(&mut self, group: u64) {
+        self.outbound.order.close_group(group);
+    }
+
+    pub fn set_group_priority(&mut self, group: u64, priority: i64) {
+        self.outbound.set_group_priority(group, priority, &mut self.waits);
+    }
+
+    pub fn stop(&mut self, id: StreamId, code: VarInt, pending: &mut Retransmits) -> Result<(), ReadFail> {
+        let fate = self.inbound.stop(id, code, &mut self.waits, pending)?;
+        self.received(id, fate);
+        if fate != Fate::Stays {
+            self.queue_max_streams(pending);
+        }
+        self.waits.wake_for(Wake::Transmit);
+        Ok(())
+    }
+
+    /// Gives a reader what came once that is `want` bytes, or waits for it. A lease that is still out ends, with nothing read.
+    pub fn lease(&mut self, id: StreamId, want: u64, pending: &mut Retransmits) -> Result<Option<Lease>, ReadFail> {
+        let key = id.0.into_inner();
+        self.restore(id, 0, None, pending);
+        let (result, fate, due) = self.inbound.lease(key, want, &mut self.waits, pending);
+        let mut due = due;
+        if fate != Fate::Stays {
+            self.received(id, fate);
+            due = self.queue_max_streams(pending) || due;
+        }
+        if due {
+            self.waits.wake_for(Wake::Transmit);
+        }
+        if let Ok(None) = result {
+            if self.lost {
+                return Err(ReadFail::ConnectionLost);
+            }
+            self.waits.wait(key, Wait::Read);
+        }
+        result
+    }
+
+    /// The bytes that a reader has at hand.
+    pub fn leased(&self, id: StreamId) -> &[u8] {
+        self.inbound.leased(id.0.into_inner())
+    }
+
+    /// Hands back a lease of which `read` bytes were read. Their credit is kept.
+    pub fn restore(&mut self, id: StreamId, read: usize, window: Option<u64>, pending: &mut Retransmits) {
+        if self.inbound.restore(id.0.into_inner(), read, window, &mut self.waits, pending) {
+            self.waits.wake_for(Wake::Transmit);
+        }
+    }
+
+    /// Hands back a lease of which `read` bytes were read, with the credit of all that was read so far.
+    pub fn give_back(&mut self, id: StreamId, read: usize, window: Option<u64>, pending: &mut Retransmits) {
+        let (fate, due) = self.inbound.release(id.0.into_inner(), read, window, &mut self.waits, pending);
+        if fate != Fate::Stays {
+            self.received(id, fate);
+            self.queue_max_streams(pending);
+        }
+        if due {
+            self.waits.wake_for(Wake::Transmit);
+        }
+    }
+
+    /// The peer's code if it reset the stream, or waits for one.
+    pub fn received_reset(&mut self, id: StreamId) -> Result<Option<VarInt>, ReadFail> {
+        let key = id.0.into_inner();
+        let code = self.inbound.reset_code(key)?;
+        if code.is_none() {
+            if self.lost {
+                return Err(ReadFail::ConnectionLost);
+            }
+            self.waits.wait(key, Wait::Read);
+        }
+        Ok(code)
+    }
+
+    /// Lets the peer send at most `window` bytes ahead of what the reader took. Says how much credit the stream may hold now.
+    pub fn set_stream_window(&mut self, id: StreamId, window: u64, pending: &mut Retransmits) -> u64 {
+        let Some((credit, due)) = self.inbound.set_stream_window(id.0.into_inner(), window, pending) else { return 0 };
+        if due {
+            self.waits.wake_for(Wake::Transmit);
+        }
+        credit
+    }
+
+    /// Streams with the lowest priority lose their bytes first, once the window is stuck.
+    pub fn set_read_priority(&mut self, id: StreamId, priority: i64) {
+        self.inbound.set_priority(id.0.into_inner(), priority);
+    }
+
+    /// Queues a datagram within `budget`, for which others may go. Says whether it is still there after that.
+    pub fn queue_datagram(&mut self, bytes: Vec<u8>, group: Option<u64>, priority: i64, budget: usize) -> bool {
+        let size = datagram_size(&bytes);
+        self.waits.wake_for(Wake::Transmit);
+        self.outbound.order.push_datagram(group, priority, bytes, size, budget)
+    }
+
+    /// Drops each queued datagram with more than `most` bytes, as when the path takes less than before.
+    pub fn drop_oversized_datagrams(&mut self, most: usize) -> bool {
+        self.outbound.order.drop_datagrams_over(most)
+    }
+
+    /// How many bytes the frames of all queued datagrams have.
+    pub fn datagram_bytes(&self) -> usize {
+        self.outbound.order.datagram_bytes()
+    }
+
+    /// The next datagram that arrived, or waits for one.
+    pub fn receive_datagram(&mut self) -> Result<Option<Vec<u8>>, Fail> {
+        if let Some(bytes) = self.arrived.pop() {
+            return Ok(Some(bytes));
+        }
+        if self.lost {
+            return Err(Fail::ConnectionLost);
+        }
+        self.waits.wait_for(Wake::Datagram);
+        Ok(None)
+    }
+
+    pub(crate) fn forget_datagrams(&mut self) {
+        self.arrived = Arrived::new();
+    }
+
+    // ---- Limits
+
+    pub fn set_receive_window(&mut self, window: VarInt, pending: &mut Retransmits) {
+        if self.inbound.set_window(window, &mut self.waits) {
+            pending.max_data = true;
+        }
+    }
+
+    pub fn set_stream_receive_window(&mut self, window: u64) {
+        self.inbound.set_window_of_each(window);
+    }
+
+    pub fn set_send_window(&mut self, window: u64) {
+        self.outbound.set_window(window, &mut self.waits);
+    }
+
+    pub fn set_max_concurrent(&mut self, dir: Dir, limit: u64, pending: &mut Retransmits) {
+        if self.ids.set_limit(dir, limit) {
+            self.waits.wake_for(Wake::Open(is_uni(dir)));
+        }
+        self.queue_max_streams(pending);
+    }
+
+    /// Holds the peer to a rate, or no longer.
+    pub fn set_receive_rate(&mut self, rate: Rate, pending: &mut Retransmits) {
+        if self.inbound.set_rate(rate) {
+            pending.max_data = true;
+        }
+    }
+
+    pub fn takes_reset_at(&self) -> bool {
+        self.outbound.takes_reset_at()
+    }
+
+    // ---- Time
+
+    /// Counts how long writers wait for the peer's credit, and how long eviction waits.
+    pub fn observe(&mut self, now: Instant) {
+        self.outbound.observe(now, self.lost);
+        self.inbound.observe(now, self.lost);
+    }
+
+    /// Lets the peer send what its rate earned by `now`.
+    pub fn grant_receive_rate(&mut self, now: Instant, pending: &mut Retransmits) -> bool {
+        let due = self.inbound.earn(now);
+        pending.max_data = pending.max_data || due;
+        due
+    }
+
+    /// When to call [`Self::grant_receive_rate`].
+    pub fn receive_rate_deadline(&self) -> Option<Instant> {
+        self.inbound.rate_deadline()
+    }
+
+    /// Ends the grants of credit that nobody used.
+    pub fn settle_grants(&mut self, now: Instant) {
+        if !self.lost {
+            self.outbound.settle(now, &mut self.waits);
+        }
+    }
+
+    /// When to call [`Self::settle_grants`].
+    pub fn grant_deadline(&self) -> Option<Instant> {
+        self.outbound.deadline()
+    }
+
+    /// Before packets are built. Says whether our own window keeps the application from writing more.
+    pub fn prepare_transmit(&mut self, now: Instant) -> bool {
+        self.outbound.prepare_transmit(now, self.lost, &mut self.waits)
+    }
+
+    /// The connection ended. Everyone is woken, to take what is left and fail.
+    pub fn lose(&mut self) {
+        if !self.lost {
+            self.lost = true;
+            self.outbound.observations.clear();
+            self.waits.wake_everyone();
+        }
+    }
+
+    // ---- What it counts
+
+    pub fn receive_window(&self) -> u64 {
+        self.inbound.flow.window()
+    }
+
+    /// The most that one stream may hold.
+    pub fn stream_receive_window(&self) -> u64 {
+        self.inbound.peak_window_of_each()
+    }
+
+    /// What the peer may still send.
+    pub fn available(&self) -> u64 {
+        self.inbound.flow.room()
+    }
+
+    /// The most of the window that it ever used.
+    pub fn peak(&self) -> u64 {
+        self.inbound.flow.peak()
+    }
+
+    /// What readers took and didn't give back.
+    pub fn held(&self) -> u64 {
+        self.inbound.held()
+    }
+
+    /// How many streams lost what they had, as the window was stuck.
+    pub fn evicted(&self) -> u64 {
+        self.inbound.evicted()
+    }
+
+    pub fn holds(&self) -> qmux_order::Holds {
+        self.inbound.holds()
+    }
+
+    pub fn stalls(&self) -> qmux_order::SendStalls {
+        self.outbound.stalls()
+    }
+}
+
+impl Streams for StreamsState {
+    fn can_send_data_blocked(&self) -> bool {
+        self.outbound.blocked_limit().is_some()
+    }
+
+    fn can_send_reset(&self, id: StreamId) -> bool {
+        self.outbound.is_reset(id.0.into_inner())
+    }
+
+    fn owes_stop_sending(&self, id: StreamId) -> bool {
+        self.inbound.owes_stop(id.0.into_inner())
+    }
+
+    fn can_send_flow_control(&self, id: StreamId) -> bool {
+        self.inbound.can_raise(id.0.into_inner())
+    }
+
+    fn is_blocked(&self, id: StreamId) -> bool {
+        self.outbound.stream_blocked_limit(id.0.into_inner()).is_some()
+    }
+
+    fn retransmit(&mut self, frame: StreamMeta) -> bool {
+        let start = frame.offset.into_inner();
+        let end = start.saturating_add(frame.len.into_inner());
+        self.outbound.retransmit(frame.id.0.into_inner(), start, end, frame.fin, &mut self.waits)
+    }
+}
+
+impl bandwidth::Streams for StreamsState {
+    fn can_duplicate(&self, frame: &StreamMeta) -> bool {
+        self.outbound.can_duplicate(frame)
+    }
+
+    fn write_duplicates(&self, packet: &mut Vec<u8>, max_size: usize, frames: &[StreamMeta], written: &mut Vec<StreamMeta>) {
+        self.outbound.write_duplicates(packet, max_size, frames, written);
+    }
+}

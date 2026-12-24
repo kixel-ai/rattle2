@@ -128,11 +128,18 @@ impl Ledger {
 
     /// Stores a run in place of the one that has its start, if any, as a change.
     fn put(&mut self, start: u64, end: u64, since: Instant) {
-        self.remove(start);
         // Nobody lives to see 2^64 changes.
         self.revision = self.revision.saturating_add(1);
-        self.runs.insert(start, Run { end, since, revision: self.revision });
-        self.ages.insert((since, start));
+        let old = self.runs.insert(start, Run { end, since, revision: self.revision });
+        if let Some(old) = old {
+            self.changed.remove(&old.revision);
+            if old.since != since {
+                self.ages.remove(&(old.since, start));
+                self.ages.insert((since, start));
+            }
+        } else {
+            self.ages.insert((since, start));
+        }
         self.changed.insert(self.revision, start);
     }
 
@@ -180,6 +187,20 @@ impl Ledger {
             return;
         }
         self.lowest = Some(self.lowest.map_or(groups.start, |it| it.min(groups.start)));
+        // In order, only the end of the highest run moves.
+        if let Some(mut last) = self.runs.last_entry() {
+            let start = *last.key();
+            let run = *last.get();
+            if start <= groups.start && groups.start <= run.end {
+                if run.end < groups.end {
+                    self.revision = self.revision.saturating_add(1);
+                    *last.get_mut() = Run { end: groups.end, since: run.since, revision: self.revision };
+                    self.changed.remove(&run.revision);
+                    self.changed.insert(self.revision, start);
+                }
+                return;
+            }
+        }
         let below = match self.at_or_below(groups.start) {
             Some((start, run)) if run.end >= groups.start => Some((start, run)),
             _ => None,
@@ -192,9 +213,9 @@ impl Ledger {
                 (groups.start, self.at_or_above(groups.start).map_or(now, |(_, run)| run.since), groups.end)
             }
         };
-        // It takes in each run that it reaches. There are no more of them than there are runs.
+        // It takes in each run above that it reaches. There are no more of them than there are runs.
         for _ in 0..self.runs.len() {
-            match self.at_or_above(groups.start) {
+            match self.at_or_above(first.saturating_add(1)) {
                 Some((start, run)) if start <= end => {
                     end = end.max(run.end);
                     self.remove(start);

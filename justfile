@@ -37,7 +37,7 @@ explain *arguments:
 prune *arguments:
     rattle/snek.sh cache prune {{ arguments }}
 
-# Turn the Rust crate FROM into the new crate TO of native Rattle, as far as that is mechanical. Each `--dep CRATE` is one of native Rattle that it uses.
+# Turn the Rust crate FROM into the new crate TO of native Rattle, as far as that is mechanical. Each `--dep CRATE` is one of native Rattle that it uses. With `--rust`, keep it in Rattle's dialect of Rust, and prove only that it is memory-safe.
 migrate from to *options: toolchain
     quest gate rattle/migrate.sh {{ from }} {{ to }} {{ options }}
 
@@ -50,7 +50,7 @@ snek-bugs: toolchain
     quest gate python3 -I snek/planted.py
     quest gate python3 -I snek/planted.py --rattle
 
-# Test `just migrate` on a crate of Rust and one that uses it.
+# Test `just migrate` on small crates of Rust, and rattle/thiserror.
 test-migrate: toolchain
     quest gate rattle/test_migrate.sh
 
@@ -144,6 +144,11 @@ stdlib:
 # Try to prove the standard library for pointers of 32 bits, and rewrite rattle/stdlib32/catalog.txt with what fails. Takes 20 to 30 minutes.
 stdlib32: toolchain
     quest gate --timeout 2h rattle/stdlib32/run.sh
+
+# Rewrite just what the catalog says of these programs, or of all that we translate, from their MIR. Takes a second for each.
+stdlib32-programs *programs:
+    rattle/snek.sh fetch {{ programs }}
+    quest gate python3 -I rattle/stdlib32/reach.py {{ programs }}
 
 # Run another recipe on another host, with our files as they are now, such as `just on azure-x64 bootstrap`.
 on host +recipe:
@@ -355,6 +360,29 @@ model-record:
     parity/wire/fetch.sh
     quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- record model >.tmp/wire/model.txt
     mv .tmp/wire/model.txt rattle/moq_model/moq.txt
+
+# Compare rattle/flate with zlib-rs in both directions, on moq's compressed tracks and this many random groups. It gets moq from GitHub.
+flate count="40000":
+    parity/wire/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/flate/Cargo.toml -- {{ count }}
+
+# Record a few of those frames as zlib-rs sends them, which `just ci` compares with rattle/flate. Then run `just mir flate`.
+flate-record:
+    parity/wire/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/flate/Cargo.toml -- record >.tmp/wire/frames.txt
+    mv .tmp/wire/frames.txt rattle/flate/frames.txt
+
+# Compare what those tracks cost rattle/flate and zlib-rs, with swole (sim or bench).
+flate-bench mode *args:
+    parity/wire/fetch.sh
+    cd parity/flate && nix develop ../..#bench --command quest gate swole {{ mode }} {{ args }} -- --bench flate
+
+# Count what a frame of each takes with zlib-rs, through mir2rs, and as Rattle compiles it at -O3.
+flate-native *tracks: toolchain
+    parity/wire/fetch.sh
+    quest gate rattle/snek.sh prove --o3 rattle/flate/flate_bench
+    quest gate cargo build --release --manifest-path parity/flate/Cargo.toml
+    nix develop .#bench --command quest gate python3 -I parity/flate/native.py {{ tracks }}
 
 # Compare the cache of rattle/moq_track with moq-net's own, on an eighth of this many random scripts.
 track count="4000000":

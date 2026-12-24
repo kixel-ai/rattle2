@@ -1,0 +1,267 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Modified by Kixel, 2026-12-24
+
+-- A reader finds the bytes that blocks were written for.
+
+from Rattle.flate_blocks.specs use
+    AddsBlock, All, Closes, Fits, Grows, HasCodes, IsAt, IsHeader, IsMatch, IsPlace, Item, WillDo,
+    copy, data_bits, distance_base, distance_extra, item, item_bits, length_base, length_extra,
+    length_symbol, one, padding, tokens_bits, width, word
+from Rattle.flate_blocks.specs.Spelling use IsCoded, token_bits
+from Rattle.flate_blocks.specs.Tokens use Walks, span
+from Rattle.common.specs.Lemmas.Symbols use length_symbol-holds
+from Rattle.flate_flush.specs.Adds use Adds
+from Rattle.flate_flush.specs.Flush use flush, tail
+from Rattle.flate_flush.specs.Steps use flush_done, flush_head, unless_last
+from Rattle.format.specs.Bits use bits, lsb
+from Rattle.format.specs.Deflate use copy_back, fixed_distances, fixed_lengths
+from Rattle.lemmas.specs.Base use
+    List, Option, [], ap, append-nil, append_assoc, ap₂, drop_at, eqb, false, get_elem?, get_or,
+    get_or-chunk, length, lengths, none, refl, some, subst, suc, sym, take, take-append-drop,
+    take-append-le, take_read, yes_eqb, yes_leb, ℕ, ◌%◌, ◌*◌, ◌++◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌==◌, ◌^◌,
+    ◌∙◌, ◌∷◌, ◌≡◌, ◌≤◌
+from Rattle.lemmas.specs.BitLaws use
+    Bytes, IsBits, bits-append, bits-bits, bytes_of-bits, length-bits, length-lsb, with_bits-append,
+    with_number-lsb
+from Rattle.lemmas.specs.Chained.Bits use bytes_of, pick, with_bits, with_number
+from Rattle.lemmas.specs.Chained.Deflate use Decoded, block, stored_block
+from Rattle.lemmas.specs.Chained.Huffman use words
+from Rattle.lemmas.specs.HuffmanLaws use decode-word
+from Rattle.lemmas.specs.Paste use copies
+from Rattle.lemmas.specs.Steps use
+    and_then-some, block_dynamic, block_fixed, block_stored, coded, coded_end, coded_literal,
+    coded_match
+from Rattle.lemmas.specs.Words use pick_no, pick_yes
+
+-- ---- the bits
+
+pub grows_on : (s t u more : List ℕ) → t ≡ s ++ more → Grows t u → Grows s u
+grows_on s t u more e g =
+    (more ++ g.0, g.1 ∙ ap (λ (x : List ℕ). x ++ g.0) e ∙ append_assoc s more g.0)
+
+pub rewound : (s t : List ℕ) (at word count : ℕ)
+    → IsPlace s at word count
+    → Grows s t
+    → take (at * 8) t ++ lsb count word ≡ s
+rewound s t at word count place g =
+    ap₂ (λ (p q : List ℕ). p ++ q)
+      (ap (λ (x : List ℕ). take (at * 8) x) g.1 ∙ take-append-le (at * 8) s g.0 place.0)
+      (sym place.1)
+    ∙ take-append-drop (at * 8) s
+
+length-padding : (all : List ℕ) → length (padding all) ≡ (8 - length all % 8) % 8
+length-padding all = length-lsb _ 0
+
+-- BFINAL is 0.
+abbrev IsHead : (kind head : ℕ) → Type 0
+IsHead kind head = (head < 8) × (head / 2 ≡ kind) × (eqb (head % 2) 1 ≡ false)
+
+block_added : (kind head : ℕ) (old body before after : List ℕ)
+    → IsHead kind head
+    → ((more : List ℕ)
+        → length (old ++ lsb 3 head ++ body ++ more) % 8 ≡ 0
+        → block kind (body ++ more) before ≡ some (after, more))
+    → Adds old (old ++ lsb 3 head ++ body) before after
+unfolding pick
+block_added kind head old body before after is reads = (lsb 3 head ++ body,
+    append_assoc old (lsb 3 head) body,
+    λ more _ whole.
+      ap (λ (l : List ℕ). flush l before) (append_assoc (lsb 3 head) body more)
+      ∙ flush_head head (body ++ more) before is.0
+      ∙ and_then-some _ (unless_last (head % 2)) after more
+          (ap (λ k. block k (body ++ more) before) is.1 ∙ reads more whole)
+      ∙ ap (λ b. pick {X = Option (List ℕ)} b none (flush more after)) is.2)
+
+-- ---- a stored block
+
+stored_read : (pad xs more out : List ℕ) (len nlen : ℕ)
+    → length pad < 8
+    → length more % 8 ≡ 0
+    → (length xs ≡ len) × (len + nlen ≡ 65535)
+    → Bytes xs
+    → stored_block (pad ++ (lsb 16 len ++ (lsb 16 nlen ++ (bits xs ++ more)))) out
+      ≡ some (out ++ xs, more)
+unfolding stored_block
+stored_read pad xs more out len nlen short whole sizes bytes =
+    let rest = lsb 16 len ++ (lsb 16 nlen ++ (bits xs ++ more)) in
+    let K : ℕ → List ℕ → List ℕ → Decoded = λ n ys u. some (out ++ bytes_of n ys, u) in
+    let sized : ℕ → ℕ → List ℕ → Decoded =
+      λ n m r. pick (n + m == 2 ^ 16 - 1) (with_bits (n * 8) r (K n)) none in
+    let count : len * 8 ≡ length (bits xs) = omega (length-bits xs) in
+    ap (λ l. with_number 16 l λ n r. with_number 16 r (sized n))
+      (drop_at pad rest (length (pad ++ rest) % 8) (omega (lengths, count)))
+    ∙ with_number-lsb 16 len (lsb 16 nlen ++ (bits xs ++ more)) (λ n r. with_number 16 r (sized n))
+        omega
+    ∙ with_number-lsb 16 nlen (bits xs ++ more) (sized len) omega
+    ∙ pick_yes _ _ _ (yes_eqb sizes.1)
+    ∙ ap (λ n. with_bits n (bits xs ++ more) (K len)) count
+    ∙ with_bits-append (bits xs) more (K len)
+    ∙ ap {B = Decoded} (λ l. some (out ++ l, more))
+        (ap₂ bytes_of (sym sizes.0) (sym (append-nil (bits xs))) ∙ bytes_of-bits xs [] bytes)
+
+pub stored_added : (old xs before : List ℕ) (len : ℕ)
+    → (len ≤ 65535) × (length xs ≡ len)
+    → Bytes xs
+    → let front = old ++ lsb 3 0 in
+      Adds old
+        (front ++ padding front ++ lsb 16 len ++ lsb 16 (65535 - len) ++ bits xs)
+        before
+        (before ++ xs)
+stored_added old xs before len sizes bytes =
+    let front = old ++ lsb 3 0 in
+    let pad = padding front in
+    let body = pad ++ (lsb 16 len ++ (lsb 16 (65535 - len) ++ bits xs)) in
+    let parts : front ++ pad ++ lsb 16 len ++ lsb 16 (65535 - len) ++ bits xs ≡ front ++ body =
+      simp append_assoc in
+    subst (λ l. Adds old l before (before ++ xs)) (sym parts)
+      (block_added 0 0 old body before (before ++ xs) (omega, omega, refl) λ more whole.
+        block_stored _ _
+        ∙ ap (λ l. stored_block l before) (append_assoc pad _ more)
+        ∙ stored_read pad xs more before len (65535 - len) (omega (length-padding front))
+            (omega (lengths, length-padding front, length-bits xs)) omega bytes)
+
+pub length-stored : (len nlen : ℕ) (old xs : List ℕ)
+    → let front = old ++ lsb 3 0 in
+      length (front ++ padding front ++ lsb 16 len ++ lsb 16 nlen ++ bits xs)
+      ≤ ((length old + 7) / 8 + 5 + length xs) * 8
+length-stored len nlen old xs =
+    omega (lengths, length-padding (old ++ lsb 3 0), length-bits xs)
+
+no_bytes : Bytes []
+unfolding Bytes
+no_bytes = tt
+
+bits-tail : bits tail ≡ lsb 16 0 ++ (lsb 16 65535 ++ [])
+unfolding bits
+bits-tail = refl
+
+pub closed : (all sent : List ℕ)
+    → bits sent ≡ all ++ lsb 3 0 ++ padding (all ++ lsb 3 0)
+    → Closes all sent
+closed all sent is =
+    let front = all ++ lsb 3 0 in
+    let pad = padding front in
+    let size : length sent * 8 ≡ length all + 3 + length pad =
+      omega (lengths, sym (length-bits sent) ∙ ap length is) in
+    let few = length-padding front in
+    (omega (size, lengths), omega (size, few, lengths),
+      λ before after (body, same, reads).
+        let more = lsb 3 0 ++ (pad ++ bits tail) in
+        let parts : bits (sent ++ tail) ≡ body ++ more =
+          bits-append sent tail
+          ∙ ap (λ (l : List ℕ). l ++ bits tail) (is ∙ ap (λ (l : List ℕ). l ++ lsb 3 0 ++ pad) same)
+          ∙ append_assoc (body ++ lsb 3 0) pad (bits tail)
+          ∙ append_assoc body (lsb 3 0) (pad ++ bits tail) in
+        ap (λ (l : List ℕ). flush l before) parts
+        ∙ reads more (subst IsBits parts (bits-bits (sent ++ tail)))
+            (ap (λ (l : List ℕ). length (l ++ more) % 8) same
+              ∙ ap (λ (l : List ℕ). length l % 8) (sym parts) ∙ omega (length-bits (sent ++ tail)))
+        ∙ flush_head 0 (pad ++ bits tail) after omega
+        ∙ and_then-some _ (unless_last (0 % 2)) after []
+            (block_stored _ _
+              ∙ ap (λ (l : List ℕ). stored_block (pad ++ l) after) bits-tail
+              ∙ stored_read pad [] [] after 0 65535 (omega few) refl omega no_bytes
+              ∙ ap {B = Decoded} (λ (l : List ℕ). some (l, [])) (append-nil after))
+        ∙ pick_no (0 % 2 == 1) none (flush [] after) tt
+        ∙ flush_done after)
+
+-- ---- a coded block
+
+copied : (input : List ℕ) (at distance len : ℕ)
+    → IsMatch input at distance len
+    → copy_back len distance (take at input) ≡ take (at + len) input
+copied input at distance len m =
+    copies len input distance at m.near.0 m.near.1 m.inside λ k low high.
+      ap (λ i. get_or input i 0) {y = at + (k - at)} omega
+      ∙ sym (get_or-chunk at len input (k - at) 0 omega)
+      ∙ ap (λ (l : List ℕ). get_or l (k - at) 0) m.repeats
+      ∙ get_or-chunk (at - distance) len input (k - at) 0 omega
+      ∙ ap (λ i. get_or input i 0) (omega m.near)
+
+mod _ (near far : List ℕ) (will_do : WillDo near far) (input : List ℕ) where
+  abbrev reads : (bs : List ℕ) (at : ℕ) → Decoded
+  reads bs at = coded (words near) (words far) bs (take at input)
+
+  literal_read : (a at next : ℕ) (more : List ℕ)
+      → a < 256
+      → get_elem? input at ≡ some a
+      → 0 < get_or near a 0
+      → next ≡ at + 1
+      → reads (word near a ++ more) at ≡ reads more next
+  literal_read a at next more small is has e =
+      coded_literal (words near) (words far) _ _ a more (decode-word will_do.0.0 a more has) small
+      ∙ ap (coded (words near) (words far) more) (sym (take_read input at next a is e))
+
+  item_read : (i : Item) (at : ℕ) (more : List ℕ)
+      → Fits i
+      → IsAt input at i
+      → HasCodes near far i
+      → reads (item_bits near far i ++ more) at ≡ reads more (at + width i)
+  item_read (one a) at more fits is has = literal_read a at _ more fits is has refl
+  item_read (copy len k distance) at more fits is has =
+      let j = length_symbol len in
+      let holds = length_symbol-holds len fits.0 fits.1 in
+      let tail = lsb (distance_extra k) (distance - distance_base k) ++ more in
+      let mid = word far k ++ tail in
+      let extra = lsb (length_extra j) (len - length_base j) ++ mid in
+      let parts : item_bits near far (copy len k distance) ++ more ≡ word near (257 + j) ++ extra =
+        simp append_assoc in
+      let back : distance_base k + (distance - distance_base k) ≡ distance = omega in
+      ap (λ l. reads l at) parts
+      ∙ coded_match (words near) (words far) _ (take at input) j (len - length_base j) mid k
+          (distance - distance_base k) more (decode-word will_do.0.0 (257 + j) extra has.0)
+          (decode-word will_do.1.0 k tail has.1) omega omega omega omega
+      ∙ pick_yes _ _ _ (
+          yes_leb {a = distance_base k + (distance - distance_base k)} {b = length (take at input)}
+            (omega (lengths, is.near, is.inside)))
+      ∙ ap (coded (words near) (words far) more) (
+          ap₂ (λ n d. copy_back n d (take at input)) {y = len} omega back
+          ∙ copied input at distance len is)
+
+  tokens_read : (tokens : List ℕ) (at : ℕ) (more : List ℕ)
+      → Walks input at tokens
+      → All (IsCoded near far) tokens
+      → reads (tokens_bits near far tokens ++ more) at ≡ reads more (at + span tokens)
+  unfolding Walks span token_bits IsCoded
+  tokens_read [] at more walks has = ap (reads more) omega
+  tokens_read (t ∷ ts) at more walks has =
+      ap (λ l. reads l at) (append_assoc (token_bits near far t) _ more)
+      ∙ item_read (item t) at _ walks.0.0 walks.1 (has 0 omega)
+      ∙ tokens_read ts _ more walks.2 (λ i h. has (suc i) omega)
+      ∙ ap (reads more) omega
+
+  data_read : (tokens : List ℕ) (at : ℕ) (more : List ℕ)
+      → Walks input at tokens
+      → All (IsCoded near far) tokens
+      → reads (data_bits near far tokens ++ more) at ≡ some (take (at + span tokens) input, more)
+  data_read tokens at more walks has =
+      ap (λ l. reads l at) (append_assoc (tokens_bits near far tokens) (word near 256) more)
+      ∙ tokens_read tokens at _ walks has
+      ∙ coded_end (words near) (words far) _ _ 256 more (decode-word will_do.0.0 256 more will_do.2)
+          refl
+
+mod _ (near far tokens : List ℕ) (will_do : WillDo near far) (has : All (IsCoded near far) tokens)
+    (old : List ℕ) where
+  pub fixed_added :
+      (near ≡ fixed_lengths) × (far ≡ fixed_distances)
+      → AddsBlock tokens old (old ++ lsb 3 2 ++ data_bits near far tokens)
+  fixed_added fixed input from walks =
+      block_added 1 2 old _ _ _ (omega, omega, refl) λ more _.
+        block_fixed _ _
+        ∙ sym (λ i.
+          coded (words (fixed.0 i)) (words (fixed.1 i)) (data_bits near far tokens ++ more)
+            (take from input))
+        ∙ data_read near far will_do input tokens from more walks has
+
+  pub dynamic_added : (codes : List ℕ)
+      → IsHeader codes near far
+      → AddsBlock tokens old (old ++ lsb 3 4 ++ codes ++ data_bits near far tokens)
+  dynamic_added codes header input from walks =
+      let rest = data_bits near far tokens in
+      subst (λ l. Adds old l (take from input) (take (from + span tokens) input))
+        (sym (append_assoc (old ++ lsb 3 4) codes rest))
+        (block_added 2 4 old (codes ++ rest) _ _ (omega, omega, refl) λ more _.
+          ap (λ l. block 2 l (take from input)) (append_assoc codes rest more)
+          ∙ block_dynamic _ _ near far (rest ++ more) (header _)
+          ∙ data_read near far will_do input tokens from more walks has)

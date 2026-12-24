@@ -4,7 +4,7 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 default:
     @just --list
 
-# Run every gate test in quest.toml, each skipped when a pass for the same files is cached.
+# Run every gate test in quest.toml, each skipped when a pass for the same files is cached. On x86-64 Linux, this proves what changed.
 ci *args:
     quest test --tier gate --all {{ args }}
 
@@ -12,7 +12,7 @@ ci *args:
 fix:
     quest fmt
 
-# Download the pinned Rattle and its proven standard library to ~/.cache/rattle2, or reuse them. `just ci` needs neither.
+# Download the pinned Rattle and its proven standard library to ~/.cache/rattle2, or reuse them. Only x86-64 Linux runs them.
 toolchain:
     rattle/toolchain.sh
 
@@ -53,15 +53,21 @@ test-migrate: toolchain
 bootstrap:
     quest gate --timeout 12h rattle/toolchain.sh --build
 
-# Prove the programs we translate with the pinned Rattle, or only these, and rewrite their MIR and the interpreter's answers.
+# Prove the programs we translate with the pinned Rattle, or only these, keep their MIR, and rewrite its hash and the interpreter's answers.
 mir *programs: toolchain
     quest gate rattle/snek.sh prove --write {{ programs }}
-    for program in {{ if programs == "" { "$(rattle/crates.sh)" } else { programs } }}; do just mir2rs "$program"; done
+
+# Upload the MIR that this host proved, for hosts that can't run Rattle. `just ci` on x86-64 Linux fails if a release lacks some.
+upload *programs: toolchain
+    quest gate rattle/snek.sh upload {{ programs }}
+
+# Get the MIR that this host lacks, to build and test the Rust. It proves nothing.
+fetch *programs:
+    rattle/snek.sh fetch {{ programs }}
 
 # Write the Rust that a program's build makes of its MIR to .tmp/generated/PROGRAM, to read it.
-mir2rs program:
-    mkdir -p .tmp/generated/{{ program }}
-    cargo run -q -p mir2rs -- generated/{{ program }}/mir2rs.toml .tmp/generated/{{ program }}
+rs program:
+    rattle/snek.sh rs emit {{ program }}
 
 # Translate Rattle's own first programs, and compare what they print with its answers.
 first-programs *names: toolchain

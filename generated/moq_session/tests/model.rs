@@ -15,7 +15,9 @@
 use std::collections::BTreeMap;
 
 use klaw::{Disabled, Error, Explore, Fair, Machine, Property, Stats};
-use moq_session::{Endpoint, Event, Limits, Reader, Start, Step, Stream, Track};
+use moq_session::{
+    Config, Endpoint, Event, Limits, Probing, Reader, Rights, Start, Step, Stream, Token, Track,
+};
 
 const PUBLISHER: usize = 0;
 const SUBSCRIBER: usize = 1;
@@ -25,6 +27,13 @@ const SUBSCRIBE: u64 = 1;
 
 /// What a peer says that has no such track.
 const NOT_FOUND: u32 = 0x33;
+
+/// The same without rights, and while the publisher goes away.
+const UNAUTHORIZED: u32 = 0x3b;
+const GOING_AWAY: u32 = 0x4;
+
+/// How long rights last, and a drain. The timer may fire right away, as nobody says how long anything else takes.
+const WHILE: u64 = 100;
 
 /// What the publisher writes into each group: one frame.
 fn frame(key: u64, size: u64) -> Vec<u8> {
@@ -42,6 +51,21 @@ enum Bug {
     LostAnswer,
     /// It resets a group's stream where it should end it.
     EarlyReset,
+}
+
+/// What happens to the session besides its track.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Life {
+    /// Nothing, and all may do all.
+    Forever,
+    /// The subscriber has rights by a token only, and only for a while.
+    Expires,
+    /// Its token is refused at first, as nobody could decide. It presents it again, and may withdraw it at any time.
+    Retries,
+    /// This side leaves at some time, and its session has an end.
+    Drains(usize),
+    /// This side closes the session at some time, once it owes nothing.
+    Closes(usize),
 }
 
 /// Who does what.
@@ -66,6 +90,7 @@ struct Scene {
     at_once: u32,
     /// SETUP may come after anything else, and not only first.
     is_setup_late: bool,
+    life: Life,
 }
 
 const SCENE: Scene = Scene {
@@ -81,6 +106,7 @@ const SCENE: Scene = Scene {
     streams: 256,
     at_once: 32,
     is_setup_late: false,
+    life: Life::Forever,
 };
 
 /// As few streams as an endpoint works with: two of each kind, and one group at once.
@@ -103,6 +129,15 @@ enum Input {
     End,
     Leave,
     Update(u64),
+    Advance(u64),
+    /// The subscriber may have the track now.
+    Subscribe,
+    /// The publisher decides on the token of this stream.
+    Grant(u64, Option<u64>),
+    Refuse(u64),
+    Withdraw,
+    Goaway(u64),
+    Finish,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -150,6 +185,10 @@ enum Act {
     End,
     Leave,
     Update,
+    /// The next timer of an endpoint fires.
+    Tick(usize),
+    Withdraw,
+    Depart,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -163,6 +202,19 @@ struct World {
     has_updated: bool,
     has_lost: bool,
     outcome: Option<Ended>,
+    /// The time of each endpoint. They may differ by any amount, as a timer can fire late.
+    clocks: [u64; 2],
+    /// The peer was refused once.
+    has_refused: bool,
+    /// Until when the subscriber may have the track.
+    until: u64,
+    has_asked: bool,
+    /// Its reader may have gone on without a group that was late.
+    has_skipped: bool,
+    has_withdrawn: bool,
+    /// When the session of the side that leaves has to end.
+    deadline: Option<u64>,
+    closed: Option<u32>,
     /// An endpoint closed the connection, or gave a stream two ends.
     broken: Option<&'static str>,
 }
@@ -175,6 +227,7 @@ struct End {
     /// How long each frame is.
     size: u64,
     subscription: Option<Stream>,
+    token: Option<Token>,
     reader: Option<Reader>,
     /// What the reader has of a group, the groups that it had, and whether it saw the end.
     bytes: Vec<u8>,
@@ -189,9 +242,21 @@ impl End {
             streams: scene.streams,
             groups: scene.at_once,
         };
-        let mut end = Endpoint::with_limits(1 << 16, 256, 16, limits);
+        let has_tokens = matches!(scene.life, Life::Expires | Life::Retries);
+        let config = Config {
+            limits,
+            is_client: side == SUBSCRIBER,
+            takes_tokens: has_tokens,
+            probing: Probing::None,
+        };
+        let rights = if has_tokens {
+            Rights::none()
+        } else {
+            Rights::all()
+        };
+        let mut end = Endpoint::with_config(1 << 16, 256, 16, config, rights, None, None);
         let track = end.open_track().expect("room");
-        let (mut reader, mut subscription) = (None, None);
+        let (mut reader, mut subscription, mut token) = (None, None, None);
         if side == PUBLISHER {
             if scene.is_offered {
                 assert!(end.publish("a", "v", track));
@@ -204,7 +269,11 @@ impl End {
             }
         } else {
             reader = Some(end.open_reader(track, Some(0)).expect("room"));
-            subscription = end.subscribe("a", "v", Start::Oldest, None, 0, track);
+            if has_tokens {
+                token = Some(end.present(b"t").expect("room"));
+            } else {
+                subscription = end.subscribe("a", "v", Start::Oldest, None, 0, track);
+            }
         }
         End {
             end,
@@ -212,6 +281,7 @@ impl End {
             track,
             size: scene.size,
             subscription,
+            token,
             reader,
             bytes: Vec::new(),
             groups: Vec::new(),
@@ -249,6 +319,21 @@ impl End {
                 self.end
                     .update(self.subscription.expect("it did"), 1, Some(*end));
             }
+            Input::Advance(now) => self.end.advance(*now),
+            Input::Subscribe => {
+                self.subscription =
+                    self.end
+                        .subscribe("a", "v", Start::Oldest, None, 0, self.track);
+            }
+            Input::Grant(name, until) => {
+                let mut rights = Rights::none();
+                assert!(rights.subscribe("a"));
+                assert!(self.end.grant(stream(name), rights, *until));
+            }
+            Input::Refuse(name) => assert!(self.end.refuse(stream(name), 1, "later")),
+            Input::Withdraw => self.end.withdraw(self.token.expect("it had one")),
+            Input::Goaway(millis) => assert!(self.end.goaway("", Some(*millis))),
+            Input::Finish => self.end.finish_session(),
         }
         0
     }
@@ -315,6 +400,17 @@ impl World {
             has_updated: false,
             has_lost: false,
             outcome: None,
+            clocks: [0; 2],
+            has_refused: false,
+            until: match scene.life {
+                Life::Expires | Life::Retries => 0,
+                _ => u64::MAX,
+            },
+            has_asked: !matches!(scene.life, Life::Expires | Life::Retries),
+            has_skipped: false,
+            has_withdrawn: false,
+            deadline: None,
+            closed: None,
             broken: None,
         };
         for side in [PUBLISHER, SUBSCRIBER] {
@@ -351,7 +447,28 @@ impl World {
     }
 
     fn drive(&mut self, side: usize, end: &mut End) {
+        loop {
+            let answers = self.drive_once(side, end);
+            if answers.is_empty() {
+                break;
+            }
+            for answer in answers {
+                end.tell(&mut 0, &answer);
+                self.told[side].push(answer);
+            }
+        }
+        if self.closed.is_none() && end.end.due() <= self.clocks[side] {
+            self.broken = Some("something is due already");
+        }
+    }
+
+    /// Does what an endpoint asks for, and gives what its application then says.
+    fn drive_once(&mut self, side: usize, end: &mut End) -> Vec<Input> {
+        let mut answers = Vec::new();
         while let Some(event) = end.next() {
+            if self.closed.is_some() {
+                self.broken = Some("a closed session goes on");
+            }
             match event {
                 Event::Open {
                     stream, is_bidi, ..
@@ -386,10 +503,44 @@ impl World {
                 Event::Complete(_) => self.end_with(Ended::Complete),
                 Event::Unsubscribed(_) => self.end_with(Ended::Unsubscribed),
                 Event::Refused(_, code) => self.end_with(Ended::Refused(code)),
-                Event::Close(_) => self.broken = Some("the connection was closed"),
+                Event::Close(code) => self.close(side, code),
+                Event::Token(stream) => {
+                    let is_late = self.scene.life == Life::Retries;
+                    answers.push(if is_late && !self.has_refused {
+                        self.has_refused = true;
+                        Input::Refuse(stream.serial())
+                    } else {
+                        let until = (!is_late).then_some(self.clocks[side] + WHILE);
+                        self.until = until.unwrap_or(u64::MAX);
+                        Input::Grant(stream.serial(), until)
+                    });
+                }
+                Event::Granted(_) if !self.has_asked => {
+                    self.has_asked = true;
+                    answers.push(Input::Subscribe);
+                }
+                Event::Granted(_) | Event::Denied(_, _) | Event::Goaway(_) | Event::Setup(_) => {}
+                Event::Estimate(_) | Event::Target(_) => self.broken = Some("nobody probes"),
                 Event::Busy | Event::Idle => unreachable!("`next` handles it"),
             }
         }
+        answers
+    }
+
+    fn close(&mut self, side: usize, code: u32) {
+        let is_right = match self.scene.life {
+            Life::Drains(it) => {
+                it == side && code == 0x10 && self.deadline == Some(self.clocks[side])
+            }
+            Life::Closes(it) => {
+                it == side && code == 0 && self.deadline.is_some_and(|it| self.clocks[side] <= it)
+            }
+            _ => false,
+        };
+        if !is_right {
+            self.broken = Some("the connection was closed");
+        }
+        self.closed = Some(code);
     }
 
     /// The sender finished a lane, or reset it.
@@ -428,10 +579,17 @@ impl World {
     /// Writes as much as there is room for.
     fn write(&mut self, side: usize, end: &mut End, stream: Stream) {
         let room = self.scene.room;
+        // Each stream with one direction but the one with its SETUP has a group.
+        let is_group = side == PUBLISHER
+            && stream.serial() > 0
+            && !self.lanes[&(side, stream.serial())].is_bidi;
         let is_answer =
             side == PUBLISHER && self.lanes[&(side, stream.serial())].receiver == Some(SUBSCRIBE);
         loop {
             let bytes = end.end.bytes(stream).to_vec();
+            if is_group && !bytes.is_empty() && self.clocks[side] >= self.until {
+                self.broken = Some("a group went to a peer without rights");
+            }
             let lane = self.lane((side, stream.serial()));
             let count = bytes.len().min(room - lane.bytes.len());
             lane.is_full = count < bytes.len();
@@ -554,7 +712,7 @@ impl Machine for World {
     type Output = ();
 
     fn step(&mut self, event: Act, _: &mut Vec<()>) -> Result<(), Disabled> {
-        if self.broken.is_some() {
+        if self.broken.is_some() || self.closed.is_some() {
             return Err(Disabled);
         }
         match event {
@@ -611,6 +769,30 @@ impl Machine for World {
                 self.has_updated = true;
                 self.act(SUBSCRIBER, Input::Update(end));
             }
+            // A reader that waits for a gap also has a timer, after which it goes on without. So has nobody else in `Forever`.
+            Act::Tick(side) if self.scene.life != Life::Forever => {
+                let mut end = self.end(side);
+                let due = end.end.due();
+                if due == u64::MAX {
+                    return Err(Disabled);
+                }
+                self.clocks[side] = due;
+                self.has_skipped |= side == SUBSCRIBER;
+                self.tell(side, &mut end, Input::Advance(due));
+            }
+            Act::Withdraw if self.scene.life == Life::Retries && !self.has_withdrawn => {
+                self.has_withdrawn = true;
+                self.act(SUBSCRIBER, Input::Withdraw);
+            }
+            Act::Depart if self.deadline.is_none() => {
+                let (side, most, input) = match self.scene.life {
+                    Life::Drains(side) => (side, WHILE, Input::Goaway(WHILE)),
+                    Life::Closes(side) => (side, 1000, Input::Finish),
+                    _ => return Err(Disabled),
+                };
+                self.deadline = Some(self.clocks[side] + most);
+                self.act(side, input);
+            }
             _ => return Err(Disabled),
         }
         Ok(())
@@ -622,14 +804,24 @@ impl Machine for World {
 }
 
 impl World {
-    /// Nothing is under way, and no endpoint has a stream.
+    /// The subscriber heard what became of its subscription, or has none, or nobody can tell it any more.
+    fn is_settled(&self) -> bool {
+        match self.scene.life {
+            Life::Drains(PUBLISHER) | Life::Closes(PUBLISHER) if self.closed.is_some() => true,
+            _ => self.outcome.is_some() || !self.has_asked,
+        }
+    }
+
+    /// Nothing is under way, and no endpoint has a stream, or the connection is closed.
     fn is_at_rest(&self) -> bool {
-        self.lanes
-            .values()
-            .all(|it| it.is_over && it.stop.is_none() && (it.fin || it.reset.is_some()))
-            && [PUBLISHER, SUBSCRIBER]
-                .into_iter()
-                .all(|side| self.end(side).end.is_quiet())
+        self.closed.is_some()
+            || self
+                .lanes
+                .values()
+                .all(|it| it.is_over && it.stop.is_none() && (it.fin || it.reset.is_some()))
+                && [PUBLISHER, SUBSCRIBER]
+                    .into_iter()
+                    .all(|side| self.end(side).end.is_quiet())
     }
 }
 
@@ -644,11 +836,16 @@ impl Explore for World {
             ]);
         }
         out.extend([Act::Group, Act::End, Act::Leave, Act::Update]);
+        out.extend([Act::Tick(PUBLISHER), Act::Tick(SUBSCRIBER)]);
+        out.extend([Act::Withdraw, Act::Depart]);
     }
 
     fn quiet(&self) -> Result<(), &'static str> {
         let Some(outcome) = self.outcome else {
-            return Err(NOTHING_SAID);
+            return match self.is_settled() {
+                true => Ok(()),
+                false => Err(NOTHING_SAID),
+            };
         };
         if !self.is_at_rest() {
             return Err("a stream stays open");
@@ -670,6 +867,7 @@ impl Explore for World {
         };
         match outcome {
             Ended::Complete if !self.scene.is_offered => Err("nobody has that track"),
+            Ended::Complete if self.has_skipped => Ok(()),
             Ended::Complete if !groups.iter().copied().eq(0..groups.len() as u64) => {
                 Err("the groups are out of order")
             }
@@ -677,8 +875,16 @@ impl Explore for World {
                 Err("the track is complete without all of its groups")
             }
             Ended::Unsubscribed if !self.has_left => Err("it never left"),
-            Ended::Refused(code) if self.scene.is_offered || code != NOT_FOUND => {
-                Err("it was refused for no reason")
+            Ended::Refused(code) => {
+                let is_right = match self.scene.life {
+                    Life::Forever => !self.scene.is_offered && code == NOT_FOUND,
+                    Life::Expires | Life::Retries => code == UNAUTHORIZED,
+                    // Until then it serves all.
+                    Life::Drains(PUBLISHER) => false,
+                    Life::Closes(PUBLISHER) => code == GOING_AWAY,
+                    Life::Drains(_) | Life::Closes(_) => self.closed.is_some(),
+                };
+                is_right.then_some(()).ok_or("it was refused for no reason")
             }
             _ => Ok(()),
         }
@@ -691,7 +897,7 @@ impl Fair for World {
 
     fn fairness(&self, event: &Act) -> Option<Act> {
         match event {
-            Act::Leave | Act::Update => None,
+            Act::Leave | Act::Update | Act::Depart => None,
             _ => Some(*event),
         }
     }
@@ -704,27 +910,19 @@ impl Fair for World {
 fn live(scene: Scene) -> Result<Stats, Error<World>> {
     klaw::checker(World::new(scene)).live(&[Property::eventually(
         "the subscription ends and both endpoints come to rest",
-        |it: &World| it.outcome.is_some() && it.is_at_rest(),
+        |it: &World| it.is_settled() && it.is_at_rest(),
     )])
 }
 
-/// Every order keeps the rules and comes to rest, and some end in each of these ways and no other.
+/// Every order keeps the rules and comes to rest, and some end in each of these ways. `quiet` lets it end in no other.
 fn holds(scene: Scene, outcomes: &[Ended]) {
     let stats = live(scene).unwrap_or_else(|error| panic!("{scene:?}: {error}"));
     println!("{scene:?}: {stats:?}");
-    for outcome in [
-        Ended::Complete,
-        Ended::Unsubscribed,
-        Ended::Refused(NOT_FOUND),
-    ] {
+    for outcome in outcomes {
         let end = klaw::checker(World::new(scene))
-            .find(|it, is_quiet| is_quiet && it.outcome == Some(outcome))
+            .find(|it, is_quiet| is_quiet && it.outcome == Some(*outcome))
             .expect("no bound");
-        assert_eq!(
-            end.is_some(),
-            outcomes.contains(&outcome),
-            "{scene:?}: {outcome:?}"
-        );
+        assert!(end.is_some(), "{scene:?}: {outcome:?}");
     }
 }
 
@@ -828,6 +1026,73 @@ fn a_subscriber_can_ask_for_less() {
         ..SCENE
     };
     holds(scene, &[Ended::Complete]);
+}
+
+/// The subscriber's rights end while its groups are on their way, or before it asked. Whatever comes first, no group is sent
+/// after that, and it hears why it gets no more.
+#[test]
+fn rights_end_at_the_worst_moment() {
+    let scene = Scene {
+        life: Life::Expires,
+        later: 0,
+        is_over: true,
+        ..SCENE
+    };
+    holds(scene, &[Ended::Complete, Ended::Refused(UNAUTHORIZED)]);
+}
+
+/// So does the time at which a token is presented again.
+#[test]
+fn a_token_is_presented_again_or_withdrawn() {
+    let scene = Scene {
+        life: Life::Retries,
+        before: 0,
+        later: 0,
+        is_over: true,
+        ..SCENE
+    };
+    holds(scene, &[Ended::Complete, Ended::Refused(UNAUTHORIZED)]);
+}
+
+#[test]
+fn a_publisher_drains_in_time() {
+    let scene = Scene {
+        life: Life::Drains(PUBLISHER),
+        later: 0,
+        is_over: true,
+        ..SCENE
+    };
+    holds(scene, &[Ended::Complete]);
+}
+
+#[test]
+fn a_subscriber_drains_in_time() {
+    let scene = Scene {
+        life: Life::Drains(SUBSCRIBER),
+        later: 0,
+        is_over: true,
+        ..SCENE
+    };
+    holds(scene, &[Ended::Complete]);
+}
+
+#[test]
+fn either_side_can_close_the_session() {
+    for (side, outcomes) in [
+        (
+            PUBLISHER,
+            &[Ended::Complete, Ended::Refused(GOING_AWAY)][..],
+        ),
+        (SUBSCRIBER, &[Ended::Complete][..]),
+    ] {
+        let scene = Scene {
+            life: Life::Closes(side),
+            later: 0,
+            is_over: true,
+            ..SCENE
+        };
+        holds(scene, outcomes);
+    }
 }
 
 /// The model keeps `klaw`'s own rules, and no two states share a fingerprint.

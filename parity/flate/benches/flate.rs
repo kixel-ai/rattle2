@@ -1,4 +1,4 @@
-//! What moq's frames cost with our codec and with zlib-rs, for `just flate-bench`. Each writes, or reads what zlib-rs sent
+//! What moq's frames cost with our codec and with zlib-rs, for `snek rs bench`. Each writes, or reads what zlib-rs sent
 //! for, all frames of a track once.
 
 use parity_flate::run::{By, deflate, inflate};

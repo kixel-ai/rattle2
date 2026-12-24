@@ -1,4 +1,4 @@
-//! The kernels over the 16 blocks of a macroblock, beside kodecs-h264's, for `just simd-bench`.
+//! The kernels over the 16 blocks of a macroblock, beside kodecs-h264's, for `just rs-bench`.
 
 mod kodecs;
 /// The Rust that both of ours were ported from, which kodecs-h264 has since replaced.
@@ -259,39 +259,6 @@ fn transform_kodecs(it: &mut Planes) {
     }
 }
 
-/// Runs a benchmark this often, for `simd_bench.sh wasm` and `perf` to count what more runs add.
-fn repeat(name: &str, count: u32) {
-    fn runs<T, R>(count: u32, mut it: T, run: fn(&mut T) -> R) {
-        for _ in 0..count {
-            black_box(run(black_box(&mut it)));
-        }
-    }
-    match name {
-        "satd_port" => runs(count, planes(), satd_port),
-        "satd_strip_port" => runs(count, planes(), satd_strip_port),
-        "satd_macroblock_port" => runs(count, planes(), satd_macroblock_port),
-        "satd_scalar_port" => runs(count, planes(), satd_scalar_port),
-        "satd_kodecs" => runs(count, planes(), satd_kodecs),
-        "satd_kodecs_scalar" => runs(count, planes(), satd_kodecs_scalar),
-        "forward_port" => runs(count, planes(), forward_port),
-        "forward_strip_port" => runs(count, planes(), forward_strip_port),
-        "forward_kodecs_scalar" => runs(count, planes(), forward_kodecs_scalar),
-        "quant_port" => runs(count, coefficients(), quant_port),
-        "quant_strip_port" => runs(count, strip_coefficients(), quant_strip_port),
-        "quant_kodecs_scalar" => runs(count, wide_coefficients(), quant_kodecs_scalar),
-        "transform_port" => runs(count, planes(), transform_port),
-        "transform_strip_port" => runs(count, planes(), transform_strip_port),
-        "transform_kodecs" => runs(count, planes(), transform_kodecs),
-        _ => panic!("no such benchmark: {name}"),
-    }
-}
-
 fn main() {
-    let args: Vec<String> = std::env::args().collect();
-    match &args[..] {
-        [_, name, count] if !name.starts_with('-') => {
-            repeat(name, count.parse().expect("a count"));
-        }
-        _ => swole::main(),
-    }
+    swole::main();
 }

@@ -1,4 +1,4 @@
-//! Compares the codec with zlib-rs, on a few of moq's frames and on random ones. `just flate` does it for far more.
+//! Compares the codec with zlib-rs, on a few of moq's frames and on random ones. `just parity flate` does it for far more.
 
 mod compare;
 

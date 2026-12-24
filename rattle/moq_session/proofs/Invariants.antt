@@ -4,12 +4,24 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Rattle.moq_session.crate.given use
     cases-impl-Pair-accept-given, cases-impl-Pair-drive-given, cases-impl-Pair-lane-given, cases-impl-Pair-lane_to-given, cases-impl-Pair-settle-given,
     cases-impl-Pair-write-given, cases-pair_cases-given, cases-peer_cases-given, cases-read-given,
+    session-impl-Session-advance-given,
+    control-impl-Session-tell_connection-given,
+    control-impl-Session-expire-given,
+    control-impl-Session-expire_one-given,
+    control-impl-Session-recheck-given,
+    control-impl-Session-set_estimate-given,
+    control-impl-Session-peer_target-given,
+    control-impl-Session-owes-given,
+    life-impl-Ledger-allows-given,
+    life-impl-Ledger-clear-given,
+    life-decide-given,
+    life-life_cases-given,
     hear-impl-Session-recv_message-given, hear-impl-Session-release-given, hear-impl-Session-retune-given, hear-impl-Session-withdraw-given,
-    session-impl-Session-admit-given, session-impl-Session-close-given, session-impl-Session-conclude-given, session-impl-Session-held-given,
+    session-impl-Session-admit-given, session-impl-Session-close-given, session-impl-Session-conclude_one-given, session-impl-Session-held-given,
     session-impl-Session-evicted-given, session-impl-Session-has_turn-given, session-impl-Session-is_quiet-given,
     session-impl-Session-leave_turn-given, session-impl-Session-wait_turn-given, session-impl-Session-offer-given, session-impl-Session-unpublish-given,
     track_parts-table-Table-is_parametric-goal
-from Rattle.moq_session.specs use Whole
+from Rattle.moq_session.specs use Keeps, Whole
 from Rattle.session_parts.types use inbox-IN_MAX, pipe-OUT_MAX
 from native.List use length-map
 from RattleGenerated.Prelude use length, ◌*◌, ◌+◌, ◌-◌, ◌≡◌, ◌≤◌
@@ -31,7 +43,7 @@ hear-impl-Session-recv_message = record {
 }
 
 abbrev pub hear-impl-Session-withdraw {𝓁} : hear-impl-Session-withdraw-given {𝓁, _}
-hear-impl-Session-withdraw = record { streams = λ now. Whole now.self.old; }
+hear-impl-Session-withdraw = record { streams = λ now. Whole now.self.old × Keeps now.args.self.old now.self.old; }
 
 abbrev pub session-impl-Session-close {𝓁} : session-impl-Session-close-given {𝓁, _}
 session-impl-Session-close = record {
@@ -39,8 +51,8 @@ session-impl-Session-close = record {
   streams-measure = λ now. length now.streams.places;
 }
 
-abbrev pub session-impl-Session-conclude {𝓁} : session-impl-Session-conclude-given {𝓁, _}
-session-impl-Session-conclude = record { streams = λ now. Whole now.self.old; }
+abbrev pub session-impl-Session-conclude_one {𝓁} : session-impl-Session-conclude_one-given {𝓁, _}
+session-impl-Session-conclude_one = record { streams = λ now. Whole now.self.old × Keeps now.args.self.old now.self.old; }
 
 -- Each stream holds no more than its share.
 abbrev pub session-impl-Session-held {𝓁} : session-impl-Session-held-given {𝓁, _}
@@ -48,6 +60,12 @@ session-impl-Session-held = record { streams = λ now. now.held ≤ now.slot * (
 
 abbrev pub session-impl-Session-evicted {𝓁} : session-impl-Session-evicted-given {𝓁, _}
 session-impl-Session-evicted = record { streams = λ now. Whole now.self.old; }
+
+abbrev pub session-impl-Session-advance {𝓁} : session-impl-Session-advance-given {𝓁, _}
+session-impl-Session-advance = record {
+  reached = λ now. Whole now.self.old;
+  streams = λ now. Whole now.self.old;
+}
 
 abbrev pub session-impl-Session-has_turn {𝓁} : session-impl-Session-has_turn-given {𝓁, _}
 session-impl-Session-has_turn = record { waits = λ _. 0 ≤ 0; }
@@ -136,4 +154,63 @@ cases-peer_cases = record {
   events-measure = λ now. now.turns;
   writes = λ _. 0 ≤ 0;
   bytes = λ _. 0 ≤ 0;
+}
+
+abbrev pub control-impl-Session-tell_connection {𝓁} : control-impl-Session-tell_connection-given {𝓁, _}
+control-impl-Session-tell_connection = record {
+  streams = λ now. Whole now.self.old;
+}
+
+abbrev pub control-impl-Session-expire {𝓁} : control-impl-Session-expire-given {𝓁, _}
+control-impl-Session-expire = record {
+  over = λ now. Whole now.self.old;
+}
+
+abbrev pub control-impl-Session-expire_one {𝓁} : control-impl-Session-expire_one-given {𝓁, _}
+control-impl-Session-expire_one = record {
+  streams = λ now. Whole now.self.old;
+}
+
+abbrev pub control-impl-Session-recheck {𝓁} : control-impl-Session-recheck-given {𝓁, _}
+control-impl-Session-recheck = record {
+  publications = λ now. Whole now.self.old × Keeps now.args.self.old now.self.old;
+  groups = λ now. Whole now.self.old × Keeps now.args.self.old now.self.old;
+}
+
+abbrev pub control-impl-Session-set_estimate {𝓁} : control-impl-Session-set_estimate-given {𝓁, _}
+control-impl-Session-set_estimate = record {
+  streams = λ now. Whole now.self.old;
+}
+
+abbrev pub control-impl-Session-peer_target {𝓁} : control-impl-Session-peer_target-given {𝓁, _}
+control-impl-Session-peer_target = record {
+  streams = λ _. 0 ≤ 0;
+}
+
+abbrev pub control-impl-Session-owes {𝓁} : control-impl-Session-owes-given {𝓁, _}
+control-impl-Session-owes = record {
+  streams = λ _. 0 ≤ 0;
+}
+
+abbrev pub life-impl-Ledger-allows {𝓁} : life-impl-Ledger-allows-given {𝓁, _}
+life-impl-Ledger-allows = record {
+  grants = λ _. 0 ≤ 0;
+}
+
+abbrev pub life-impl-Ledger-clear {𝓁} : life-impl-Ledger-clear-given {𝓁, _}
+life-impl-Ledger-clear = record {
+  grants = λ _. 0 ≤ 0;
+  grants-measure = λ now. length now.self.grants;
+}
+
+abbrev pub life-decide {𝓁} : life-decide-given {𝓁, _}
+life-decide = record {
+  heard = λ _. 0 ≤ 0;
+  heard-measure = λ now. now.left;
+}
+
+abbrev pub life-life_cases {𝓁} : life-life_cases-given {𝓁, _}
+life-life_cases = record {
+  steps = λ _. 0 ≤ 0;
+  steps-measure = λ now. now.left;
 }

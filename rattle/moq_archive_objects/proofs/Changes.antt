@@ -1,0 +1,485 @@
+-- `shelf.rt`: what is taken in, and what goes.
+from RattleGenerated.Prelude use ThisTarget
+mod Changes ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next, has_some, take_next, with_last
+from Rattle.moq_archive.specs.Lemmas.Indexes use ends-append, ends_last, rising_append, rising_weaker
+from Rattle.moq_archive.types use key-Start
+from Rattle.moq_archive_objects.crate.needs use
+    shelf-impl-Shelf-expire-invariant_of-self-goal,
+    shelf-impl-Shelf-expire-returns-else-age-clause-gone-goal,
+    shelf-impl-Shelf-expire-returns-else-age-goal,
+    shelf-impl-Shelf-expire-returns-goal,
+    shelf-impl-Shelf-expire-returns-then-now-quiet-goal,
+    shelf-impl-Shelf-expire-sweep-objects-requires-goal,
+    shelf-impl-Shelf-reconcile-each-preserved-goal,
+    shelf-impl-Shelf-reconcile-invariant_of-self-goal,
+    shelf-impl-Shelf-reconcile-sweep-kept-requires-goal,
+    shelf-impl-Shelf-remove-invariant_of-self-goal,
+    shelf-impl-Shelf-remove-returns-clause-here-goal,
+    shelf-impl-Shelf-remove-sweep-kept-requires-goal,
+    shelf-impl-Shelf-take_in-invariant_of-self-goal,
+    shelf-refresh-each-init-goal,
+    shelf-refresh-each-preserved-goal,
+    shelf-refresh-returns-goal,
+    shelf-sweep-each-preserved-goal,
+    shelf-sweep-returns-goal
+from Rattle.moq_archive_objects.specs.Lemmas.Shelves use
+    ageless, are_listed_length, are_not_length, are_young_length, at_middle, drop_end, fewer_without, later_rising, mark_last_none, mark_last_snoc, mark_twice, none_old,
+    refreshed_before, refreshed_starts, same_head, set_middle, starts_append, starts_at, starts_length, still_young, swept_some, take_end,
+    take_length, touched_here, written_has
+from Rattle.moq_archive_objects.specs.Shelves use
+    Rising, StayYoung, are_listed, are_not, are_young, ends, expired, has, later, lost_after, mark, mark_last, newer, place, protected, refreshed_from,
+    starts_of, swept, touch, written
+from Rattle.moq_archive_objects.types use shelf-Held
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], drop, false, inl, inr, leb, length, ltb, refl, take, true, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use get_elem?, length-append, set, take-append-drop
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- Sweeping
+
+abbrev Sweeps : (kept rest : List shelf-Held) (stays : List Bool) (whole : List shelf-Held) → Type 0
+Sweeps kept rest stays whole = mark_last kept (lost_after rest stays) ++ swept rest stays ≡ whole
+
+sweeps_kept : (kept rest : List shelf-Held) (x : shelf-Held) (stays : List Bool) (whole : List shelf-Held)
+    → Sweeps kept (x ∷ rest) (true ∷ stays) whole → Sweeps (kept ++ [ x ]) rest stays whole
+sweeps_kept kept rest x stays whole was =
+    ap (λ k. k ++ swept rest stays) (mark_last_snoc kept x (lost_after rest stays))
+      ∙ append_assoc kept [ mark x (lost_after rest stays) ] (swept rest stays)
+      ∙ ap (λ k. k ++ (mark x (lost_after rest stays) ∷ swept rest stays)) (sym (mark_last_none kept)) ∙ was
+
+sweeps_start : (kept rest : List shelf-Held) (x : shelf-Held) (stays : List Bool) (whole : List shelf-Held) → x.start.frame ≡ 0
+    → Sweeps kept (x ∷ rest) (false ∷ stays) whole → Sweeps kept rest stays whole
+sweeps_start kept rest x stays whole is was = ap (λ l. mark_last kept l ++ swept rest stays) (sym lost) ∙ was
+  where
+    lost : lost_after (x ∷ rest) (false ∷ stays) ≡ lost_after rest stays
+    lost = grind_qf only is
+
+lost_here : (rest : List shelf-Held) (x : shelf-Held) (stays : List Bool) → x.start.frame ≢ 0
+    → lost_after (x ∷ rest) (false ∷ stays) ≡ Some x.start.group
+lost_here rest x stays is = grind_qf only is
+
+sweeps_torn : (kept rest : List shelf-Held) (x last : shelf-Held) (stays : List Bool) (whole : List shelf-Held) → x.start.frame ≢ 0
+    → Sweeps (kept ++ [ last ]) (x ∷ rest) (false ∷ stays) whole → Sweeps (kept ++ [ mark last (Some x.start.group) ]) rest stays whole
+sweeps_torn kept rest x last stays whole is was =
+    let group = x.start.group in
+    ap (λ k. k ++ swept rest stays)
+        (mark_last_snoc kept (mark last (Some group)) (lost_after rest stays)
+          ∙ ap (λ l. kept ++ [ l ]) (mark_twice last group (lost_after rest stays))
+          ∙ sym (mark_last_snoc kept last (Some group)) ∙ ap (mark_last (kept ++ [ last ])) (sym (lost_here rest x stays is)))
+      ∙ was
+
+pub shelf-sweep-each-preserved {𝓁} : shelf-sweep-each-preserved-goal {𝓁}
+shelf-sweep-each-preserved known =
+    let objects = known.args.objects.now in
+    let stays = known.args.stays.now in
+    let i = known.each.at in
+    let x = known.element-objects.value in
+    let kept = known.each.kept in
+    let rest = drop (i + 1) objects in
+    let more = drop (i + 1) stays in
+    let whole = swept objects stays in
+    let was : Sweeps kept (x ∷ rest) (known.element-stays.value ∷ more) whole =
+      subst (λ s. Sweeps kept (x ∷ rest) s whole) (drop_next stays i known.element-stays.is)
+        (subst (λ o. Sweeps kept o (drop i stays) whole) (drop_next objects i known.element-objects.is) known.each.invariant.1) in
+    let now : Sweeps known.if-stays.kept rest more whole = elim known.if-stays.branch [
+        inl way ↦ subst (λ k. Sweeps k rest more whole) (sym (way.kept-is ∙ way.push.ensures.value))
+          (sweeps_kept kept rest x more whole (subst (λ b. Sweeps kept (x ∷ rest) (b ∷ more) whole) way.if-stays.is was))
+        | inr way ↦ (let gone = subst (λ b. Sweeps kept (x ∷ rest) (b ∷ more) whole) way.if-stays.is was in
+          elim way.if-frame-ne0.branch [
+            inr start ↦ subst (λ k. Sweeps k rest more whole) (sym (way.kept-is ∙ start.kept-is))
+              (sweeps_start kept rest x more whole (sym way.frame.ensures.value ∙ start.if-frame-ne0.is) gone)
+            | inl on ↦ (let goes_on : x.start.frame ≢ 0 = λ zero. on.if-frame-ne0.is (way.frame.ensures.value ∙ zero) in
+              elim on.after-match-pop.branch [
+                inl some ↦ (let last = some.in-Some.field-0 in
+                  let is_last : get_elem? kept (length kept - 1) ≡ Some last = sym on.pop.ensures.last ∙ some.in-Some.is in
+                  let whole_is : kept ≡ on.borrow-pop.new ++ [ last ] =
+                    with_last kept (length kept - 1) omega is_last ∙ ap (λ k. k ++ [ last ]) (sym on.pop.ensures.rest) in
+                  let marked : (record { start = last.start; modified = last.modified; torn = some.if-is_none.last-torn }) ≡ mark last (Some x.start.group) =
+                    marks last (Some x.start.group) some.if-is_none.last-torn (elim some.if-is_none.branch [
+                      inl none ↦ grind_qf only (none.last-torn-is, none.group.ensures.value, some.is_none.ensures.value, none.if-is_none.is)
+                      | inr old ↦ grind_qf only (old.last-torn-is, some.is_none.ensures.value, old.if-is_none.is)
+                    ]) in
+                  subst (λ k. Sweeps k rest more whole)
+                    (sym (way.kept-is ∙ on.kept-is ∙ some.kept-is ∙ some.push-in-Some.ensures.value ∙ ap (λ l. on.borrow-pop.new ++ [ l ]) marked))
+                    (sweeps_torn on.borrow-pop.new rest x last more whole goes_on (subst (λ k. Sweeps k (x ∷ rest) (false ∷ more) whole) whole_is gone)))
+                | inr none ↦ (let empty : kept ≡ [] = nothing kept (on.pop.ensures.some none.in-None.is) in
+                  let empty' : on.borrow-pop.new ≡ [] = on.pop.ensures.rest ∙ ap (λ k. take (length k - 1) k) empty in
+                  subst (λ k. Sweeps k rest more whole) (sym (way.kept-is ∙ on.kept-is ∙ none.kept-is ∙ empty'))
+                    (subst (λ k. Sweeps k (x ∷ rest) (false ∷ more) whole) empty gone))
+              ])
+          ])
+      ] in
+    ( omega only (known.at.is, known.each-test.is, known.len.ensures.value),
+      subst (λ n. Sweeps known.if-stays.kept (drop n objects) (drop n stays) whole) (sym known.at.is) now )
+  where
+    nothing : (xs : List shelf-Held) → length xs ≡ 0 → xs ≡ []
+    nothing [] _ = refl
+    nothing (x ∷ xs) none = absurd (omega only none)
+    marks : (last : shelf-Held) (group torn : Option ℕ) → torn ≡ (mark last group).torn
+        → (record { start = last.start; modified = last.modified; torn = torn }) ≡ mark last group
+    marks last None torn is = grind_qf only is
+    marks last (Some group) torn is = grind_qf only is
+
+pub shelf-sweep-returns {𝓁} : shelf-sweep-returns-goal {𝓁}
+shelf-sweep-returns known =
+    let objects = known.args.objects.now in
+    let stays = known.args.stays.now in
+    let done : length objects ≤ known.each.at = omega only (known.each-test.is, known.len.ensures.value) in
+    let was : Sweeps known.each.kept [] (drop known.each.at stays) (swept objects stays) =
+      subst (λ o. Sweeps known.each.kept o (drop known.each.at stays) (swept objects stays)) (drop_end known.each.at objects done) known.each.invariant.1 in
+    sym (append-nil known.each.kept) ∙ ap (λ k. k ++ []) (sym (mark_last_none known.each.kept)) ∙ was
+
+-- ---- Times of a listing
+
+pub shelf-refresh-each-init {𝓁} : shelf-refresh-each-init-goal {𝓁}
+shelf-refresh-each-init known =
+    let objects = known.args.objects.old in
+    let n = known.len-at.result in
+    let all : length objects ≤ n = omega only known.len-at.ensures.value in
+    let from = place known.args.from.now in
+    ( omega only known.len-at.ensures.value,
+      sym (append-nil objects) ∙ ap (λ o. o ++ []) (sym (take_end n objects all))
+        ∙ ap (λ o. take n objects ++ refreshed_from from known.args.found.now o) (sym (drop_end n objects all)) )
+
+-- The object before position `n`, and what the list is around it.
+abbrev Before : (objects old : List shelf-Held) (n from : ℕ) (found : List shelf-Held) → Type 0
+Before objects old n from found =
+    (y : shelf-Held) × (get_elem? objects (n - 1) ≡ Some y)
+      × (objects ≡ take (n - 1) old ++ (y ∷ refreshed_from from found (drop n old)))
+      × (old ≡ take (n - 1) old ++ (y ∷ drop n old)) × (drop (n - 1) old ≡ y ∷ drop n old)
+      × (length (take (n - 1) old) ≡ n - 1)
+
+before : (objects old : List shelf-Held) (n from : ℕ) (found : List shelf-Held) → 0 < n → n ≤ length old
+    → objects ≡ take n old ++ refreshed_from from found (drop n old) → Before objects old n from found
+before objects old n from found some inside is =
+    let i = n - 1 in
+    let next : i + 1 ≡ n = omega only some in
+    let y = has_some old i (omega only (some, inside)) in
+    let left : take n old ≡ take i old ++ [ y.0 ] = ap (λ n. take n old) (sym next) ∙ take_next old i y.1 in
+    let right : drop i old ≡ y.0 ∷ drop n old = drop_next old i y.1 ∙ ap (λ n. y.0 ∷ drop n old) next in
+    let size : length (take i old) ≡ i = take_length i old (omega only inside) in
+    let whole : objects ≡ take i old ++ (y.0 ∷ refreshed_from from found (drop n old)) =
+      is ∙ ap (λ l. l ++ refreshed_from from found (drop n old)) left
+        ∙ append_assoc (take i old) [ y.0 ] (refreshed_from from found (drop n old)) in
+    ( y.0,
+      ap (λ o. get_elem? o i) whole ∙ at_middle (take i old) y.0 (refreshed_from from found (drop n old)) i (sym size),
+      whole,
+      sym (take-append-drop i old) ∙ ap (λ r. take i old ++ r) right, right, size )
+
+pub shelf-refresh-each-preserved {𝓁} : shelf-refresh-each-preserved-goal {𝓁}
+shelf-refresh-each-preserved known =
+    let old = known.args.objects.old in
+    let objects = known.each.objects in
+    let from = place known.args.from.now in
+    let found = known.args.found.now in
+    let n = known.each.at in
+    let i = known.at.result in
+    let it = before objects old n from found known.if-at-gt0.is known.each.invariant.0 known.each.invariant.1 in
+    let y = it.0 in
+    let at_is : i ≡ n - 1 = known.at.is in
+    let first : known.element-value.value ≡ y =
+      grind_qf only (ap (λ o. get_elem? o (n - 1)) (sym known.deref.ensures.value) ∙ known.element-value.is, it.1) in
+    let there : get_elem? objects i ≡ Some y = ap (get_elem? objects) at_is ∙ it.1 in
+    let second : known.element-value-2.value ≡ y =
+      grind_qf only (ap (λ o. get_elem? o i) (sym known.deref-then-not-is_before.ensures.value) ∙ known.element-value-2.is, there) in
+    let here : from ≤ place y.start =
+      subst (λ y. from ≤ place y.start) first (grind_qf only (known.is_before.ensures.value, known.if-not-is_before.is)) in
+    let rest = refreshed_from from found (drop n old) in
+    let time : written found (place y.start) ≡ known.written.result =
+      ap (λ y. written found (place y.start)) (sym second) ∙ sym known.written.ensures.value in
+    let now : known.after-match-written.objects ≡ take (n - 1) old ++ (touch y (written found (place y.start)) ∷ rest) =
+      elim known.after-match-written.branch [
+        inl some ↦ (let third : some.element-value-3.value ≡ y =
+            grind_qf only (ap (λ o. get_elem? o i) (sym some.deref-in-Some.ensures.value) ∙ some.element-value-3.is, there) in
+          let is : written found (place y.start) ≡ Some some.in-Some.field-0 = time ∙ some.in-Some.is in
+          elim some.if-modified-modified.branch [
+            inl later ↦ (let fourth : later.element-value-4.value ≡ y =
+                grind_qf only (later.deref_mut.ensures.before, later.element-value-4.is, there) in
+              let new : shelf-Held = record { start = y.start; modified = some.in-Some.field-0; torn = y.torn } in
+              let touched : new ≡ touch y (written found (place y.start)) =
+                newer_time y some.in-Some.field-0 (subst (λ y. y.modified < some.in-Some.field-0) third later.if-modified-modified.is)
+                  ∙ ap (touch y) (sym is) in
+              some.objects-is ∙ later.objects-is ∙ sym later.deref_mut.ensures.after ∙ later.end-value
+                ∙ ap (λ y. set later.deref_mut.result.old i (record { start = y.start; modified = some.in-Some.field-0; torn = y.torn })) fourth
+                ∙ ap (λ o. set o i new) (later.deref_mut.ensures.before ∙ it.2)
+                ∙ set_middle (take (n - 1) old) y new rest i (at_is ∙ sym it.5)
+                ∙ ap (λ y. take (n - 1) old ++ (y ∷ rest)) touched)
+            | inr same ↦ some.objects-is ∙ same.objects-is ∙ it.2
+              ∙ ap (λ y. take (n - 1) old ++ (y ∷ rest))
+                (sym (ap (touch y) is ∙ older_time y some.in-Some.field-0 (subst (λ y. some.in-Some.field-0 ≤ y.modified) third same.if-modified-modified.is)))
+          ])
+        | inr none ↦ none.objects-is ∙ it.2 ∙ ap (λ t. take (n - 1) old ++ (touch y t ∷ rest)) (sym (time ∙ none.in-None.is))
+      ] in
+    ( omega only (at_is, known.each.invariant.0),
+      now ∙ ap (λ r. take (n - 1) old ++ r) (sym (ap (refreshed_from from found) it.4 ∙ touched_here from found y (drop n old) here))
+        ∙ ap (λ i. take i old ++ refreshed_from from found (drop i old)) (sym at_is) )
+  where
+    newer_time : (y : shelf-Held) (time : ℕ) → y.modified < time → (record { start = y.start; modified = time; torn = y.torn }) ≡ touch y (Some time)
+    newer_time y time less = grind_qf only less
+    older_time : (y : shelf-Held) (time : ℕ) → time ≤ y.modified → touch y (Some time) ≡ y
+    older_time y time less = grind_qf only less
+
+pub shelf-refresh-returns {𝓁} : shelf-refresh-returns-goal {𝓁}
+shelf-refresh-returns known =
+    let old = known.args.objects.old in
+    let objects = known.each.objects in
+    let from = place known.args.from.now in
+    let found = known.args.found.now in
+    let n = known.each.at in
+    known.end-objects ∙ (elim known.not-then-at-gt0.branch [
+        inl none ↦ (let zero : n ≡ 0 = omega only none.if-at-gt0.is in
+          known.each.invariant.1 ∙ ap (λ n. take n old ++ refreshed_from from found (drop n old)) zero)
+        | inr some ↦ (let it = before objects old n from found some.if-at-gt0.is known.each.invariant.0 known.each.invariant.1 in
+          let y = it.0 in
+          let first : some.element-value.value ≡ y =
+            grind_qf only (ap (λ o. get_elem? o (n - 1)) (sym some.deref.ensures.value) ∙ some.element-value.is, it.1) in
+          let less : place y.start < from =
+            subst (λ y. place y.start < from) first (grind_qf only (some.is_before.ensures.value, some.if-not-is_before.is)) in
+          it.2 ∙ sym (ap (refreshed_from from found) it.3
+            ∙ refreshed_before from 0 found (take (n - 1) old) (drop n old) y (subst (λ o. Rising 0 (starts_of o)) it.3 known.requires.unnamed-1) less))
+      ])
+
+-- ---- A listing
+
+pub shelf-impl-Shelf-take_in-invariant_of-self {𝓁} : shelf-impl-Shelf-take_in-invariant_of-self-goal {𝓁}
+shelf-impl-Shelf-take_in-invariant_of-self known =
+    let was = known.ranges.self-invariant in
+    let old = known.args.self.old.objects in
+    let base = known.if-is_some.self-objects in
+    let new = known.args.new.now in
+    let from = newer known.args.self.old.known in
+    let kept : starts_of base ≡ starts_of old = elim known.if-is_some.branch [
+        inl way ↦ ap starts_of way.self-objects-is ∙ (elim way.after-match-protected.branch [
+            inl some ↦ ap starts_of (some.self-objects-is ∙ some.refresh.ensures.value) ∙ refreshed_starts (place some.in-Some.field-0) known.args.found.now old
+            | inr none ↦ ap starts_of none.self-objects-is
+          ])
+        | inr way ↦ ap starts_of way.self-objects-is
+      ] in
+    let all : starts_of known.borrow-extend_from_copies.new ≡ starts_of old ++ starts_of new =
+      ap starts_of known.extend_from_copies.ensures.value ∙ starts_append base new ∙ ap (λ s. s ++ starts_of new) kept in
+    let above : Rising from (starts_of new) =
+      subst (λ n. Rising from (starts_of n)) (sym known.requires.unnamed-2) (later_rising from 0 known.args.found.now known.requires.unnamed-1) in
+    let end = ends 0 (starts_of old) in
+    let whole = ap (ends 0) all ∙ ends-append 0 (starts_of old) (starts_of new) in
+    let last : ends end (starts_of new) ≤ newer known.after-match-last.self-known = elim known.after-match-last.branch [
+        inl way ↦ (let x = way.in-Some-last.field-0.now in
+          let there : get_elem? new (length new - 1) ≡ Some x = grind_qf only (known.last.ensures.value, way.in-Some-last.is) in
+          let there' : get_elem? (starts_of new) (length (starts_of new) - 1) ≡ Some x.start =
+            ap (λ n. get_elem? (starts_of new) (n - 1)) (starts_length new) ∙ starts_at new (length new - 1) x there in
+          omega only (ends_last end (starts_of new) x.start there', ap newer way.self-known-is))
+        | inr way ↦ (let none : new ≡ [] = nothing new (grind_qf only (known.last.ensures.value, way.in-None-last.is)) in
+          omega only (ap (λ n. ends end (starts_of n)) none, was.rising.1, ap newer way.self-known-is))
+      ] in
+    record {
+      rising = (subst (Rising 0) (sym all) (rising_append 0 (starts_of old) (starts_of new) was.rising.0 (rising_weaker end from (starts_of new) was.rising.1 above)),
+        omega only (whole, last));
+      few = omega only (sym (starts_length known.borrow-extend_from_copies.new) ∙ ap length all ∙ length-append (starts_of old) (starts_of new),
+        starts_length old, starts_length new, known.requires.unnamed-3);
+      quiet = λ now less. absurd (omega only less);
+    }
+  where
+    nothing : (xs : List shelf-Held) → (0 < length xs → ⊥) → xs ≡ []
+    nothing [] _ = refl
+    nothing (x ∷ xs) none = absurd (none omega)
+
+pub shelf-impl-Shelf-reconcile-each-preserved {𝓁} : shelf-impl-Shelf-reconcile-each-preserved-goal {𝓁}
+shelf-impl-Shelf-reconcile-each-preserved known =
+    let x = known.in-Some-next.field-0.now in
+    let rest = known.borrow-next.new in
+    let through = known.args.through in
+    let found = known.in-Some.field-0 in
+    let next : known.each.each-iterator ≡ x ∷ rest = grind_qf only (known.next.ensures.value, known.in-Some-next.is) in
+    let after : known.match-through.after ≡ leb (newer through) (place x.start) = elim known.match-through.branch [
+        inl way ↦ grind_qf only (way.in-Some-through.is, way.is_before-after.ensures.value, way.after-is)
+        | inr way ↦ grind_qf only (way.in-None-through.is, way.after-is)
+      ] in
+    let stays : known.after-if-after.value ≡ (leb (newer through) (place x.start) || has (starts_of found) (place x.start)) =
+      elim known.after-if-after.branch [
+        inl way ↦ (elim way.after-if-after-2.branch [
+            inl first ↦ grind_qf only (way.value-is, first.if-after.is, after)
+            | inr second ↦ (let seen = second.is_some.ensures.value
+                ∙ ap (λ t. elim t [ Some _ ↦ true | None ↦ false ]) (second.written.ensures.value ∙ ap (λ f. written f (place x.start)) second.deref.ensures.value)
+                ∙ written_has found (place x.start) in
+              grind_qf only (way.value-is, seen, second.if-is_some.is))
+          ])
+        | inr way ↦ (let seen = way.is_some.ensures.value
+            ∙ ap (λ t. elim t [ Some _ ↦ true | None ↦ false ]) (way.written.ensures.value ∙ ap (λ f. written f (place x.start)) way.deref.ensures.value)
+            ∙ written_has found (place x.start) in
+          grind_qf only (way.value-is, seen, way.if-is_some.is, way.if-after.is, after))
+      ] in
+    ap (λ s. s ++ are_listed through found rest) (known.push.ensures.value ∙ ap (λ b. known.each.stays ++ [ b ]) stays)
+      ∙ append_assoc known.each.stays [ leb (newer through) (place x.start) || has (starts_of found) (place x.start) ] (are_listed through found rest)
+      ∙ ap (λ i. known.each.stays ++ are_listed through found i) (sym next) ∙ known.each.invariant
+
+pub shelf-impl-Shelf-reconcile-sweep-kept-requires {𝓁} : shelf-impl-Shelf-reconcile-sweep-kept-requires-goal {𝓁}
+shelf-impl-Shelf-reconcile-sweep-kept-requires known =
+    let objects = known.args.self.old.objects in
+    let through = known.args.through in
+    let found = known.in-Some.field-0 in
+    let done : known.each.each-iterator ≡ [] = grind_qf only (known.next.ensures.value, known.in-None-next.is) in
+    ap length (known.deref-3.ensures.value ∙ sym (append-nil known.each.stays)
+        ∙ ap (λ i. known.each.stays ++ are_listed through found i) (sym done) ∙ known.each.invariant)
+      ∙ are_listed_length through found objects ∙ ap length (sym known.deref-2.ensures.value)
+
+pub shelf-impl-Shelf-reconcile-invariant_of-self {𝓁} : shelf-impl-Shelf-reconcile-invariant_of-self-goal {𝓁}
+shelf-impl-Shelf-reconcile-invariant_of-self known =
+    let was = known.ranges.self-invariant in
+    let objects = known.args.self.old.objects in
+    let same : known.sweep-kept.result ≡ swept objects known.deref-3.result.now =
+      known.sweep-kept.ensures.value ∙ ap (λ o. swept o known.deref-3.result.now) known.deref-2.ensures.value in
+    let some = swept_some 0 objects known.deref-3.result.now was.rising.0 in
+    record {
+      rising = (subst (λ o. Rising 0 (starts_of o)) (sym same) some.0,
+        omega only (ap (λ o. ends 0 (starts_of o)) same, some.1, was.rising.1));
+      few = omega only (ap length same, some.2, was.few);
+      quiet = λ now less. absurd (omega only less);
+    }
+
+-- ---- One that is gone
+
+-- Every object was looked at.
+gone_over : (stays : List Bool) (iterator whole : List shelf-Held) (key : ℕ) → iterator ≡ [] → stays ++ are_not key iterator ≡ are_not key whole
+    → stays ≡ are_not key whole
+gone_over stays iterator whole key done is = sym (append-nil stays) ∙ ap (λ i. stays ++ are_not key i) (sym done) ∙ is
+
+pub shelf-impl-Shelf-remove-sweep-kept-requires {𝓁} : shelf-impl-Shelf-remove-sweep-kept-requires-goal {𝓁}
+shelf-impl-Shelf-remove-sweep-kept-requires known =
+    let objects = known.args.self.old.objects in
+    let key = place known.args.start.now in
+    let done : known.each.each-iterator ≡ [] = grind_qf only (known.next.ensures.value, known.in-None.is) in
+    let stays = gone_over known.each.stays known.each.each-iterator objects key done known.each.invariant in
+    ap length (known.deref-2.ensures.value ∙ stays) ∙ are_not_length key objects ∙ ap length (sym known.deref.ensures.value)
+
+pub shelf-impl-Shelf-remove-invariant_of-self {𝓁} : shelf-impl-Shelf-remove-invariant_of-self-goal {𝓁}
+shelf-impl-Shelf-remove-invariant_of-self known =
+    let was = known.ranges.self-invariant in
+    let objects = known.args.self.old.objects in
+    let same : known.sweep-kept.result ≡ swept objects known.deref-2.result.now =
+      known.sweep-kept.ensures.value ∙ ap (λ o. swept o known.deref-2.result.now) known.deref.ensures.value in
+    let some = swept_some 0 objects known.deref-2.result.now was.rising.0 in
+    record {
+      rising = (subst (λ o. Rising 0 (starts_of o)) (sym same) some.0,
+        omega only (ap (λ o. ends 0 (starts_of o)) same, some.1, was.rising.1));
+      few = omega only (ap length same, some.2, was.few);
+      quiet = λ now less. absurd (omega only less);
+    }
+
+pub shelf-impl-Shelf-remove-returns-clause-here {𝓁} : shelf-impl-Shelf-remove-returns-clause-here-goal {𝓁}
+shelf-impl-Shelf-remove-returns-clause-here known =
+    let objects = known.args.self.old.objects in
+    let key = place known.args.start.now in
+    let done : known.each.each-iterator ≡ [] = grind_qf only (known.next.ensures.value, known.in-None.is) in
+    let stays = gone_over known.each.stays known.each.each-iterator objects key done known.each.invariant in
+    let same : known.sweep-kept.result ≡ swept objects (are_not key objects) =
+      known.sweep-kept.ensures.value ∙ ap (λ o. swept o known.deref-2.result.now) known.deref.ensures.value
+        ∙ ap (swept objects) (known.deref-2.ensures.value ∙ stays) in
+    known.gone.is ∙ ap (λ n. ltb n known.len-2.result) (known.len.ensures.value ∙ ap length same)
+      ∙ ap (ltb (length (swept objects (are_not key objects)))) known.len-2.ensures.value
+      ∙ fewer_without 0 key objects known.ranges.self-invariant.rising.0
+
+-- ---- Age
+
+pub shelf-impl-Shelf-expire-returns-else-age {𝓁} : shelf-impl-Shelf-expire-returns-else-age-goal {𝓁}
+shelf-impl-Shelf-expire-returns-else-age known =
+    let objects = known.args.self.old.objects in
+    let from = protected objects in
+    ap (λ s. s.objects) known.end-self ∙ sym (none_old known.args.self.old.age known.args.now from objects
+      (ap (λ age. expired age known.args.now from objects) known.in-None.is ∙ ageless known.args.now from objects))
+
+pub shelf-impl-Shelf-expire-returns-else-age-clause-gone {𝓁} : shelf-impl-Shelf-expire-returns-else-age-clause-gone-goal {𝓁}
+shelf-impl-Shelf-expire-returns-else-age-clause-gone known =
+    let objects = known.args.self.old.objects in
+    let from = protected objects in
+    known.new-gone.ensures.value
+      ∙ sym (ap (λ age. expired age known.args.now from objects) known.in-None.is ∙ ageless known.args.now from objects)
+
+pub shelf-impl-Shelf-expire-returns-then-now-quiet {𝓁} : shelf-impl-Shelf-expire-returns-then-now-quiet-goal {𝓁}
+shelf-impl-Shelf-expire-returns-then-now-quiet known =
+    let was = known.args.self.old in
+    ap (λ s. s.objects) known.end-self ∙ sym (none_old was.age known.args.now (protected was.objects) was.objects (known.ranges.self-invariant.quiet known.args.now known.if-now-quiet.is))
+
+pub shelf-impl-Shelf-expire-sweep-objects-requires {𝓁} : shelf-impl-Shelf-expire-sweep-objects-requires-goal {𝓁}
+shelf-impl-Shelf-expire-sweep-objects-requires known =
+    let objects = known.args.self.old.objects in
+    let age = Some known.in-Some.field-0 in
+    let from = Some known.in-Some-protected.field-0 in
+    let done : known.each.each-iterator ≡ [] = grind_qf only (known.next.ensures.value, known.in-None-next.is) in
+    ap length (known.deref-then-not-is_empty-2.ensures.value ∙ sym (append-nil known.each.stays)
+        ∙ ap (λ i. known.each.stays ++ are_young age known.args.now from i) (sym done) ∙ known.each.invariant.stays)
+      ∙ are_young_length age known.args.now from objects ∙ ap length (sym known.deref-then-not-is_empty.ensures.value)
+
+-- What stays once all were looked at, if it was swept or not.
+left : (objects : List shelf-Held) (age : Option ℕ) (now : ℕ) (from : Option key-Start) (stays : List Bool) (gone : List key-Start) (after : List shelf-Held)
+    → stays ≡ are_young age now from objects → gone ≡ expired age now from objects → (after ≡ swept objects stays) ⊎ ((length gone ≡ 0) × (after ≡ objects))
+    → after ≡ swept objects (are_young age now from objects)
+left objects age now from stays gone after stays-is gone-is (inl is) = is ∙ ap (swept objects) stays-is
+left objects age now from stays gone after stays-is gone-is (inr (few, is)) = is ∙ sym (none_old age now from objects (sym gone-is ∙ empty gone few))
+  where
+    empty : (xs : List key-Start) → length xs ≡ 0 → xs ≡ []
+    empty [] _ = refl
+    empty (x ∷ xs) is = absurd (omega only is)
+
+pub shelf-impl-Shelf-expire-returns {𝓁} : shelf-impl-Shelf-expire-returns-goal {𝓁}
+shelf-impl-Shelf-expire-returns known =
+    let objects = known.args.self.old.objects in
+    let now = known.args.now in
+    let age = Some known.in-Some.field-0 in
+    let from = Some known.in-Some-protected.field-0 in
+    let done : known.each.each-iterator ≡ [] = grind_qf only (known.next.ensures.value, known.in-None-next.is) in
+    let stays : known.each.stays ≡ are_young age now from objects =
+      sym (append-nil known.each.stays) ∙ ap (λ i. known.each.stays ++ are_young age now from i) (sym done) ∙ known.each.invariant.stays in
+    let gone : known.each.gone ≡ expired age now from objects =
+      sym (append-nil known.each.gone) ∙ ap (λ i. known.each.gone ++ expired age now from i) (sym done) ∙ known.each.invariant.gone in
+    let first : protected objects ≡ from =
+      ap protected (sym known.deref.ensures.value) ∙ known.protected-from.ensures.value ∙ known.in-Some-protected.is in
+    let how : (known.if-not-is_empty.self-objects ≡ swept objects known.each.stays) ⊎ ((length known.each.gone ≡ 0) × (known.if-not-is_empty.self-objects ≡ objects)) =
+      elim known.if-not-is_empty.branch [
+        inl way ↦ inl (way.self-objects-is ∙ way.sweep-objects.ensures.value
+            ∙ ap (λ o. swept o way.deref-then-not-is_empty-2.result.now) way.deref-then-not-is_empty.ensures.value
+            ∙ ap (swept objects) way.deref-then-not-is_empty-2.ensures.value)
+        | inr way ↦ inr (grind_qf only (known.is_empty.ensures.value, way.if-not-is_empty.is), way.self-objects-is)
+      ] in
+    ap (λ s. s.objects) known.end-self ∙ left objects age now from known.each.stays known.each.gone known.if-not-is_empty.self-objects stays gone how
+      ∙ ap (λ a. swept objects (are_young a now from objects)) (sym known.in-Some.is)
+      ∙ ap (λ f. swept objects (are_young known.args.self.old.age now f objects)) (sym first)
+
+pub shelf-impl-Shelf-expire-invariant_of-self {𝓁} : shelf-impl-Shelf-expire-invariant_of-self-goal {𝓁}
+shelf-impl-Shelf-expire-invariant_of-self known =
+    let was = known.ranges.self-invariant in
+    let objects = known.args.self.old.objects in
+    let now = known.args.now in
+    let years = known.in-Some.field-0 in
+    let head = known.in-Some-protected.field-0 in
+    let done : known.each.each-iterator ≡ [] = grind_qf only (known.next.ensures.value, known.in-None-next.is) in
+    let stays : known.each.stays ≡ are_young (Some years) now (Some head) objects =
+      sym (append-nil known.each.stays) ∙ ap (λ i. known.each.stays ++ are_young (Some years) now (Some head) i) (sym done) ∙ known.each.invariant.stays in
+    let gone : known.each.gone ≡ expired (Some years) now (Some head) objects =
+      sym (append-nil known.each.gone) ∙ ap (λ i. known.each.gone ++ expired (Some years) now (Some head) i) (sym done) ∙ known.each.invariant.gone in
+    let first : protected objects ≡ Some head =
+      ap protected (sym known.deref.ensures.value) ∙ known.protected-from.ensures.value ∙ known.in-Some-protected.is in
+    let how : (known.if-not-is_empty.self-objects ≡ swept objects known.each.stays) ⊎ ((length known.each.gone ≡ 0) × (known.if-not-is_empty.self-objects ≡ objects)) =
+      elim known.if-not-is_empty.branch [
+        inl way ↦ inl (way.self-objects-is ∙ way.sweep-objects.ensures.value
+            ∙ ap (λ o. swept o way.deref-then-not-is_empty-2.result.now) way.deref-then-not-is_empty.ensures.value
+            ∙ ap (swept objects) way.deref-then-not-is_empty-2.ensures.value)
+        | inr way ↦ inr (grind_qf only (known.is_empty.ensures.value, way.if-not-is_empty.is), way.self-objects-is)
+      ] in
+    let young = are_young (Some years) now (Some head) objects in
+    let same : known.if-not-is_empty.self-objects ≡ swept objects young =
+      left objects (Some years) now (Some head) known.each.stays known.each.gone known.if-not-is_empty.self-objects stays gone how in
+    let some = swept_some 0 objects young was.rising.0 in
+    let long : StayYoung known.each.quiet years now head objects =
+      known.each.invariant.quiet known.each.quiet omega (subst (StayYoung known.each.quiet years now head) (sym done) tt) in
+    record {
+      rising = (subst (λ o. Rising 0 (starts_of o)) (sym same) some.0,
+        omega only (ap (λ o. ends 0 (starts_of o)) same, some.1, was.rising.1));
+      few = omega only (ap length same, some.2, was.few);
+      quiet = λ at less. ap (λ o. expired known.args.self.old.age at (protected o) o) same
+        ∙ ap (λ f. expired known.args.self.old.age at f (swept objects young)) (same_head years now objects head first)
+        ∙ ap (λ a. expired a at (Some head) (swept objects young)) known.in-Some.is
+        ∙ still_young known.each.quiet years now at head objects long less;
+    }

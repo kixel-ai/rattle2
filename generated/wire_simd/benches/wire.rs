@@ -1,4 +1,4 @@
-//! The loops of `wire_simd` beside hand-written Rust, for `just simd-bench`.
+//! The loops of `wire_simd` beside hand-written Rust, for `just rs-bench`.
 
 mod tungstenite;
 
@@ -118,32 +118,6 @@ fn mask_tungstenite(it: &mut Box<[u8]>) {
     tungstenite::apply_mask_fast32(it, black_box(KEY).to_be_bytes());
 }
 
-/// Runs a benchmark this often, for `simd_bench.sh wasm` and `perf` to count what more runs add.
-fn repeat(name: &str, count: u32) {
-    fn runs<T, R>(count: u32, mut it: T, run: fn(&mut T) -> R) {
-        for _ in 0..count {
-            black_box(run(black_box(&mut it)));
-        }
-    }
-    match name {
-        "varints_port[100]" => runs(count, run(100), varints_port),
-        "varints_port[95]" => runs(count, run(95), varints_port),
-        "varints_port[50]" => runs(count, run(50), varints_port),
-        "varints_by_hand[100]" => runs(count, run(100), varints_by_hand),
-        "varints_by_hand[95]" => runs(count, run(95), varints_by_hand),
-        "varints_by_hand[50]" => runs(count, run(50), varints_by_hand),
-        "mask_port[1200B]" => runs(count, payload(Length(1200)), mask_port),
-        "mask_tungstenite[1200B]" => runs(count, payload(Length(1200)), mask_tungstenite),
-        _ => panic!("no such benchmark: {name}"),
-    }
-}
-
 fn main() {
-    let args: Vec<String> = std::env::args().collect();
-    match &args[..] {
-        [_, name, count] if !name.starts_with('-') => {
-            repeat(name, count.parse().expect("a count"));
-        }
-        _ => swole::main(),
-    }
+    swole::main();
 }

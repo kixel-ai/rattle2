@@ -1,0 +1,42 @@
+
+pub fn snek_bench(entry: u64, count: u64, text: &[u8]) -> u64 {
+    let inputs = snek_inputs(text);
+    let inputs = inputs.as_slice();
+    match entry {
+        // ENTRIES
+        _ => 0,
+    }
+}
+
+fn snek_digit(it: u8) -> u8 {
+    if it >= 97 { it - 87 } else { it - 48 }
+}
+
+/// Each line is the digits of one input.
+fn snek_inputs(text: &[u8]) -> Vec<Vec<u8>> {
+    let mut inputs: Vec<Vec<u8>> = Vec::new();
+    let mut own: Vec<u8> = Vec::new();
+    let mut high: Option<u8> = None;
+    for &it in text {
+        if it == 10 {
+            inputs.push(own);
+            own = Vec::new();
+        } else {
+            match high {
+                None => high = Some(snek_digit(it)),
+                Some(first) => {
+                    own.push(first * 16 + snek_digit(it));
+                    high = None;
+                }
+            }
+        }
+    }
+    inputs
+}
+
+#[unconfined]
+fn main() {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let text = std::fs::read(&words[0]).unwrap();
+    println!("{}", snek_bench(words[1].parse::<u64>().unwrap(), words[2].parse::<u64>().unwrap(), text.as_slice()));
+}

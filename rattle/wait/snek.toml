@@ -44,3 +44,40 @@ interpreted = ["wait::cases::wait_cases"]
 # The packages by hand around it, and where they are tested.
 [rs.wrappers]
 rattle-wait = ["host", "asan", "armv7"]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "wait"
+name = "wait"
+pairs = [
+  [
+    "notify_channel[*]",
+    "notify_kio[*]",
+  ],
+  [
+    "notify_engine[*]",
+    "notify_kio[*]",
+  ],
+  [
+    "queue_engine",
+    "queue_kio",
+  ],
+  [
+    "repoll_channel",
+    "repoll_kio",
+  ],
+  [
+    "sparse_engine",
+    "sparse_kio",
+  ],
+]
+threads = [
+  [
+    "contended_channel",
+    "contended_kio",
+  ],
+  [
+    "contended_engine",
+    "contended_kio",
+  ],
+]

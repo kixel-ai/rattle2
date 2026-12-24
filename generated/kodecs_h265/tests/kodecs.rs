@@ -1,13 +1,8 @@
-//! Compares the translation with what the real `kodecs-h265` answers, which `just kodecs-record` wrote.
+//! Compares the translation with what the real `kodecs-h265` answers, which `just record kodecs_h265` wrote.
 
-use kodecs_h265::{Nalu, ParseError, Parser, Units, stream};
+use kodecs_h265::{Nalu, ParseError, Parser, Sps, Units};
 
-/// FNV-1a, as in `parity/kodecs`.
-fn hash(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, it| {
-        (hash ^ u64::from(*it)).wrapping_mul(0x100_0000_01b3)
-    })
-}
+mod said;
 
 fn inputs() -> impl Iterator<Item = (Box<[u8]>, u64)> {
     include_str!("../../../rattle/kodecs_h265/kodecs.txt")
@@ -31,7 +26,8 @@ fn real_h265_agrees() {
         if cfg!(miri) && (index % 8 != 4 || bytes.len() > 400) {
             continue;
         }
-        assert_eq!(hash(stream(&bytes).bytes()), answer, "{bytes:02x?}");
+        let said = said::stream(&bytes);
+        assert_eq!(said::hash(said.as_bytes()), answer, "{bytes:02x?}\n{said}");
     }
     assert!(count > 100);
 }
@@ -50,11 +46,12 @@ fn h265_sets_come_before_slices() {
             33 => assert!(matches!(parser.parse_sps(&nalu), Ok(0))),
             34 => assert!(matches!(parser.parse_pps(&nalu), Ok(0))),
             0..=31 => {
-                assert!(parser.parse_slice(&nalu).is_ok_and(|it| !it.is_dependent()));
-                assert!(matches!(
-                    early.parse_slice(&nalu),
-                    Err(ParseError::MissingPps(0))
-                ));
+                let header = parser.parse_slice(&nalu).expect("a header");
+                assert!(!header.dependent_slice_segment_flag);
+                let pps = parser.pps(header.pic_parameter_set_id).expect("its PPS");
+                let sps = parser.sps(pps.seq_parameter_set_id).expect("its SPS");
+                assert!(header.segment_address < sps.pic_size_in_ctbs_y);
+                assert_eq!(early.parse_slice(&nalu), Err(ParseError::MissingPps(0)));
                 slices += 1;
             }
             _ => {}
@@ -62,6 +59,31 @@ fn h265_sets_come_before_slices() {
     }
     assert!(slices > 0 && parser.vps(0).is_some() && parser.pps(0).is_some());
     assert!(parser.sps(1).is_none());
+}
+
+/// The fields are public, so a caller can say anything in them.
+#[test]
+fn any_sps_has_a_window() {
+    let (bytes, _) = inputs().next().expect("a stream");
+    let mut units = Units::new(&bytes);
+    let mut sps = loop {
+        let nalu = units.next(1 << 20).expect("a unit").expect("an SPS");
+        if nalu.kind() == 33 {
+            break Sps::parse(&nalu).expect("a valid one");
+        }
+    };
+    assert_eq!(
+        sps.pic_size_in_ctbs_y,
+        sps.pic_width_in_ctbs_y * sps.pic_height_in_ctbs_y
+    );
+    sps.conf_win_left_offset = u32::MAX;
+    sps.conf_win_bottom_offset = u32::MAX;
+    sps.chroma_array_type = 200;
+    sps.pic_size_in_samples_y = u32::MAX;
+    sps.profile_tier_level.general_level_idc = 255;
+    let shown = sps.clone().visible_rectangle();
+    assert_eq!((shown.min.x, shown.max.y), (u32::MAX, 0));
+    assert_eq!(sps.max_dpb_size(), 6);
 }
 
 #[test]

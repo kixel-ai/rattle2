@@ -1,9 +1,14 @@
 deps = [
+  "kio",
+  "kixel_net",
+  "moq_ietf",
+  "paths",
   "moq_coding",
   "moq_lite",
   "track_parts",
   "moq_track",
   "session_parts",
+  "session_control",
   "session_tracks",
 ]
 
@@ -42,13 +47,53 @@ exports = [
   "moq_session::edge::impl-Endpoint::with_limits",
   "moq_session::edge::impl-Endpoint::write",
   "moq_session::edge::impl-Endpoint::wrote",
+  "moq_session::edge::impl-Endpoint::abort_session",
+  "moq_session::edge::impl-Endpoint::estimate",
+  "moq_session::edge::impl-Endpoint::finish_session",
+  "moq_session::edge::impl-Endpoint::goaway",
+  "moq_session::edge::impl-Endpoint::goaway_uri",
+  "moq_session::edge::impl-Endpoint::grant",
+  "moq_session::edge::impl-Endpoint::may_publish",
+  "moq_session::edge::impl-Endpoint::may_subscribe",
+  "moq_session::edge::impl-Endpoint::peer_path",
+  "moq_session::edge::impl-Endpoint::peer_token",
+  "moq_session::edge::impl-Endpoint::permit",
+  "moq_session::edge::impl-Endpoint::present",
+  "moq_session::edge::impl-Endpoint::reason",
+  "moq_session::edge::impl-Endpoint::refuse",
+  "moq_session::edge::impl-Endpoint::set_estimate",
+  "moq_session::edge::impl-Endpoint::set_target",
+  "moq_session::edge::impl-Endpoint::target",
+  "moq_session::edge::impl-Endpoint::token",
+  "moq_session::edge::impl-Endpoint::want_estimate",
+  "moq_session::edge::impl-Endpoint::with_config",
+  "moq_session::edge::impl-Endpoint::withdraw",
+  "moq_session::edge::impl-Rights::all",
+  "moq_session::edge::impl-Rights::none",
+  "moq_session::edge::impl-Rights::publish",
+  "moq_session::edge::impl-Rights::subscribe",
   "moq_session::edge::impl-Stream::serial",
+  "moq_session::edge::impl-Token::serial",
   "moq_session::cases::pair_cases",
   "moq_session::cases::peer_cases",
+  "moq_session::life::life_cases",
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.
 interpreted = [
   "moq_session::cases::pair_cases",
   "moq_session::cases::peer_cases",
+  "moq_session::life::life_cases",
 ]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/wire"
+name = "session"
+pairs = [["delivery[*/port]", "delivery[*/moq]"]]
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/wire"
+checkout = "moq.wire"
+test = "session"

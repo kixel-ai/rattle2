@@ -1,1 +1,6 @@
 deps = ["kio", "kuic_base", "kuic_fields"]
+
+# What it is a port of.
+[oracle.files."moq.quic-ids"]
+"rs/kuic/src/cid_generator.rs" = "cdc5c41df0cce62d1d8968116983e816d42f5995"
+"rs/kuic/src/token.rs" = "1edb208c37f5ece23170659dcda740de3218cd33"

@@ -1,4 +1,4 @@
-# Not a member of the root's workspace: only `just mux` needs moq's repository, which `fetch.sh` downloads.
+# Not a member of the root's workspace: only `just parity moq_mux_core` needs moq's repository, which `snek` gets.
 [workspace]
 
 [package]
@@ -16,6 +16,13 @@ moq_mux_fmp4 = { path = "../../generated/moq_mux_fmp4" }
 mp4-atom = "0.17.1"
 rand = "0.10.5"
 rand_pcg = "0.10.3"
+
+[dev-dependencies]
+swole = "=0.2.0"
+
+[[bench]]
+name = "cases"
+harness = false
 
 # So that overflow and `ub_checks` are checked at a speed that is good for millions of inputs.
 [profile.fuzz]

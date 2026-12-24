@@ -1,1 +1,10 @@
 deps = ["kio", "kuic_base"]
+
+# What it is a port of.
+[oracle.files."moq.quic-ids"]
+"rs/kuic/src/config/transport/ack_frequency.rs" = "091bb24e23b8b0b128ddeb17e1cbb184c883e805"
+"rs/kuic/src/config/transport/datagram.rs" = "68776610cdcce913550bb6948327019a8e214185"
+"rs/kuic/src/config/transport/mod.rs" = "18c642f5adac34c926c87ad58f09b4ef979976f3"
+"rs/kuic/src/config/transport/mtu.rs" = "33cc7c816a04794f6c2444fdc1ccb777ead931ac"
+"rs/kuic/src/connection/rate.rs" = "a79bbbd4115d6fbab3ef3f2b02d3716446d234e7"
+"rs/kuic/src/limits.rs" = "515d0b17cc40c24304f7b8d2c5e26a3b9f26cf7d"

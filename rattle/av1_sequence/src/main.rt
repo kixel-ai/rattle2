@@ -1,0 +1,22 @@
+//! The fields of an AV1 sequence header, as `moq-mux` reads them with `scuffle-av1`. There is no `#![targets(..)]`, so each goal
+//! also holds for a 32-bit `usize`.
+//!
+//! It is a program because Rattle gives only a program a verdict, and only a verdict has the MIR that `mir2rs` translates to
+//! `generated/av1_sequence`.
+#![total]
+#![never_panics]
+
+pub mod cases;
+pub mod color;
+pub mod error;
+pub mod obu;
+pub mod sequence;
+
+/// 0 if the case is a header.
+fn main() -> u8 {
+    let header = [0x0a, 0x0b, 0, 0, 0, 0x24, 0xc4, 0xff, 0xdf, 0x12, 0xbe, 0x40, 0x10];
+    match sequence::SequenceHeader::parse(&header) {
+        Ok(it) => if it.max_frame_width == 640 && it.max_frame_height == 480 { 0 } else { 1 },
+        Err(_) => 2,
+    }
+}

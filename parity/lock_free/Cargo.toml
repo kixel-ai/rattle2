@@ -1,4 +1,4 @@
-# Not a member of the root's workspace: only `just lock-free-bench` needs `ringbuf`.
+# Not a member of the root's workspace: only `just rs-bench lock_free` needs `ringbuf`.
 [workspace]
 
 [package]

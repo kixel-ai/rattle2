@@ -1,4 +1,4 @@
-//! What the translated parser costs, beside `kodecs-h264`, for `just kodecs-syntax-sim`.
+//! What the translated parser costs, beside `kodecs-h264`, for `just rs-bench kodecs_h264`.
 
 use std::fmt;
 use std::hint::black_box;
@@ -44,10 +44,10 @@ fn cases() -> Vec<Case> {
 
 fn stream(case: Case) -> (By, Vec<u8>) {
     let path = format!(
-        "../../.tmp/kodecs-syntax/kodecs-h264/tests/data/{}.h264",
+        "../../.tmp/kodecs_syntax/kodecs/kodecs-h264/tests/data/{}.h264",
         case.name
     );
-    let bytes = std::fs::read(path).expect("`fetch.sh` downloads them");
+    let bytes = std::fs::read(path).expect("`snek` gets them");
     let units = [By::Kodecs, By::Port].map(|by| parse(by, &bytes));
     assert!(units[0] == units[1] && units[0] > 2);
     (case.by, bytes)

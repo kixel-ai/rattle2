@@ -5,6 +5,7 @@ pub mod Indexes
 pub mod Keys
 pub mod Loads
 pub mod Tables
+pub mod Written
 
 from Rattle.core.specs.Lemmas.Auto use with_lists
 from Rattle.moq_archive.specs.Lemmas.Tables use apart_snoc, entries_end_snoc, laid_snoc, ordered_snoc, runs_end_snoc

@@ -250,9 +250,9 @@ fn never_costs_more_than_its_limit() {
     let max = 4096;
     let (mut tracks, track) = open(Config::new(1 << 20).with_max(max).with_slabs(1024, 1 << 12));
     let mut short = 0;
-    // A write finds no room from the 14th on, so longer groups do no more. Those few reach all the code that the 200 do, by
-    // `rustc -Cinstrument-coverage`, but only with some short groups after the long ones.
-    let (groups, lengths) = if cfg!(miri) { (24, 16) } else { (200, 40) };
+    // A group's sixth write is the first without room. Two rounds of each length reach all the code that the 200 groups do, by
+    // `rustc -Cinstrument-coverage`. One round doesn't, as short groups do more after long ones, and neither do 9 lengths.
+    let (groups, lengths) = if cfg!(miri) { (24, 12) } else { (200, 40) };
     for key in 0..groups {
         let mut commands = tracks.commands();
         let Some(group) = commands.begin(track, key) else {

@@ -533,7 +533,7 @@ impl Rendition {
             return;
         };
         let mut chain = lock(&place.chain);
-        if place.turn() == chain.reading && !chain.port.is_finished() {
+        if place.turn() == chain.reading && !chain.is_over && !chain.port.is_finished() {
             chain.apart.get_or_insert("it closed without an end");
         }
     }

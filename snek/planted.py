@@ -32,6 +32,7 @@ UNIT = [
     ("session.rs", "            self.stdlib.as_bytes(),\n", ""),
     ("plan.rs", '            draft.reads(own.contracts, format!("{contracts}.records"));\n', '            draft.reads(own.contracts, format!("{contracts}.recorded"));\n'),
     ("plan.rs", '            draft.add(each("--spec", specs(it)));\n            sees_specs(&mut draft, it);', '            draft.add(each("--spec", specs(it)));'),
+    ("plan.rs", '            draft.reads(it.interface, it.file("rti"));\n', ""),
     ("plan.rs", "each(\"--only\", only.iter().cloned())", "each(\"--only\", only.iter().take(1).cloned())"),
     ("plan.rs", "self != Kind::Trial", "true || self != Kind::Trial"),
     # What Rattle prints.

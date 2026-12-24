@@ -16,6 +16,7 @@ plant() {
 		;;
 	# The numbers of two variants of one enum, as the C, the Python and the .wasm all get them.
 	discriminant)
+		# shellcheck disable=SC2016 # `build.sh` expands it.
 		sed -i '/^rust2-ffi --out/a sed -i "s/Code::RootMismatch {} => 3,/Code::RootMismatch {} => 4,/; s/Code::NoAccess {} => 4,/Code::NoAccess {} => 3,/" "$out/ffi/src/lib.rs"' \
 			ffi/build.sh
 		;;

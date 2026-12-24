@@ -12,12 +12,15 @@ build=$!
 cargo run --release -p rattle2-moq --example vectors -- rattle/moq_wire/moq.txt >"$out/vectors.jsonl"
 wait "$build"
 
+# The loop below calls these three.
+# shellcheck disable=SC2329
 typescript() {
 	cp ffi/{test.ts,node.d.ts,browser.mjs} "$out/built/"
 	echo '{ "type": "module" }' >"$out/built/package.json"
 	tsc --noEmit --strict --module nodenext --target esnext --allowImportingTsExtensions --skipLibCheck "$out"/built/{node.d,test}.ts
 	node --disable-warning=ExperimentalWarning "$out/built/browser.mjs" "$out/vectors.jsonl"
 }
+# shellcheck disable=SC2329
 c() {
 	local header=$out/built/ffi/include/rattle2_moq.h it
 	python3 ffi/calls.py "$header" >"$out/calls.c"
@@ -28,6 +31,7 @@ c() {
 	"$out/test"
 	python3 ffi/calls.py "$out/vectors.jsonl" "$header" "$out/calls"
 }
+# shellcheck disable=SC2329
 python() {
 	PYTHONPATH=$out/built/ffi/python python3 ffi/test.py "$out/vectors.jsonl"
 }

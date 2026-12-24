@@ -29,3 +29,7 @@ Lends old new space None = (numbers_at old space ≡ None) × (new ≡ old)
 -- When something that the peer has to acknowledge was last sent in a space.
 abbrev pub last_asked : spaces-Spaces → SpaceId → Option clock-Instant
 last_asked it space = elim (numbers_at it space) [ Some numbers ↦ numbers.time_of_last_ack_eliciting | None ↦ None ]
+
+-- That is as before in each space.
+unfoldable pub SameDates : (old new : spaces-Spaces) → Type 0
+SameDates old new = (space : SpaceId) → last_asked new space ≡ last_asked old space

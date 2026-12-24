@@ -122,6 +122,17 @@ impl<C: Controller> Path<C> {
         self.prev.as_deref()
     }
 
+    /// The address before, to change what was measured there.
+    #[inline]
+    pub fn previous_data(&mut self) -> Option<&mut PathData<C>>
+        ensures { self.new ≡ record self.old { prev = self.new.prev } }
+    {
+        match self.prev.as_deref_mut() {
+            Some(prev) => Some(&mut prev.data),
+            None => None,
+        }
+    }
+
     /// Whether it has frames of its own to send while another path carries the data.
     #[inline]
     pub fn owes_own_frames(&self) -> bool {
@@ -191,8 +202,7 @@ impl<C: Controller> Path<C> {
     pub fn on_acked(&mut self, space: SpaceId, number: u64, received: Option<Duration>) -> Option<(SentPacket, Option<Acked>)>
         ensures { sent_specs.sent self.new.tracked space ≡ sent_specs.without number (sent_specs.sent self.old.tracked space) }
         ensures none { result ≡ None → sent_specs.find number (sent_specs.sent self.old.tracked space) ≡ None }
-        ensures some { elim result [ Some it ↦ sent_specs.find number (sent_specs.sent self.old.tracked space) ≡ Some it.0 | None ↦ ⊤ ] }
-        ensures others { (other : _) → other ≢ space → sent_specs.sent self.new.tracked other ≡ sent_specs.sent self.old.tracked other }
+        ensures drains { sent_specs.Drains self.old.tracked self.new.tracked }
         ensures rest { self.new ≡ record self.old { tracked = self.new.tracked } }
     {
         let packet = self.tracked.remove(space, number)?;
@@ -211,7 +221,7 @@ impl<C: Controller> Path<C> {
     pub fn on_lost(&mut self, space: SpaceId, number: u64) -> Option<SentPacket>
         ensures { sent_specs.sent self.new.tracked space ≡ sent_specs.without number (sent_specs.sent self.old.tracked space) }
         ensures some { result ≡ sent_specs.find number (sent_specs.sent self.old.tracked space) }
-        ensures others { (other : _) → other ≢ space → sent_specs.sent self.new.tracked other ≡ sent_specs.sent self.old.tracked other }
+        ensures drains { sent_specs.Drains self.old.tracked self.new.tracked }
         ensures rest { self.new ≡ record self.old { tracked = self.new.tracked } }
     {
         self.tracked.remove(space, number)
@@ -219,7 +229,11 @@ impl<C: Controller> Path<C> {
 
     /// Takes out the first 1-RTT packet from `low` on and before `high`, which went to an address that was given up. Its mark may still
     /// be in the peer's counts.
-    pub fn give_up(&mut self, low: u64, high: u64) -> Option<(u64, SentPacket)> {
+    pub fn give_up(&mut self, low: u64, high: u64) -> Option<(u64, SentPacket)>
+        ensures drains { sent_specs.Drains self.old.tracked self.new.tracked }
+        ensures timely { space_specs.SameDates self.old.spaces self.new.spaces }
+        ensures rest { self.new ≡ record self.old { tracked = self.new.tracked; spaces = self.new.spaces } }
+    {
         let (number, packet) = self.tracked.pop(SpaceId::Data, low, high)?;
         self.spaces.data.marks.on_forgotten(packet.ecn as u64);
         Some((number, packet))
@@ -229,6 +243,7 @@ impl<C: Controller> Path<C> {
     pub fn discard(&mut self, space: SpaceId)
         ensures { sent_specs.sent self.new.tracked space ≡ [] }
         ensures others { (other : _) → other ≢ space → sent_specs.sent self.new.tracked other ≡ sent_specs.sent self.old.tracked other }
+        ensures drains { sent_specs.Drains self.old.tracked self.new.tracked }
         ensures timely { (other : _) → other ≢ space → space_specs.last_asked self.new.spaces other ≡ space_specs.last_asked self.old.spaces other }
         ensures rest { self.new ≡ record self.old { tracked = self.new.tracked; spaces = self.new.spaces } }
     {
@@ -241,6 +256,7 @@ impl<C: Controller> Path<C> {
     /// The handshake is over.
     pub fn end_handshake(&mut self)
         ensures { sent_specs.OnlyData self.old.tracked self.new.tracked }
+        ensures drains { sent_specs.Drains self.old.tracked self.new.tracked }
         ensures timely { self.new.spaces.«data» ≡ self.old.spaces.«data» }
         ensures rest { self.new ≡ record self.old { tracked = self.new.tracked; spaces = self.new.spaces } }
     {
@@ -251,7 +267,7 @@ impl<C: Controller> Path<C> {
     /// Owes what goes into a probe of a space.
     pub fn maybe_queue_probe<S: Streams>(&mut self, space: SpaceId, pending: &mut Retransmits, probe: Probe, streams: &mut S)
         ensures { sent_specs.SameFlight self.old.tracked self.new.tracked }
-        ensures timely { (any : _) → space_specs.last_asked self.new.spaces any ≡ space_specs.last_asked self.old.spaces any }
+        ensures timely { space_specs.SameDates self.old.spaces self.new.spaces }
         ensures rest { self.new ≡ record self.old { tracked = self.new.tracked; spaces = self.new.spaces } }
     {
         if let Some(numbers) = self.spaces.get_mut(space) {
@@ -327,7 +343,10 @@ impl<C: Controller> Path<C> {
     }
 
     /// Notes a probe with only a PING, and gives up the oldest if there are too many.
-    pub fn track_probe(&mut self, number: u64) {
+    pub fn track_probe(&mut self, number: u64)
+        ensures drains { sent_specs.Drains self.old.tracked self.new.tracked }
+        ensures rest { self.new ≡ record self.old { tracked = self.new.tracked; probes = self.new.probes } }
+    {
         if self.probes.len() >= MAX_TRACKED_PROBES {
             if let Some(old) = self.probes.pop_front() {
                 let _ = self.tracked.remove(SpaceId::Data, old);
@@ -351,7 +370,7 @@ impl<C: Controller> Path<C> {
     /// Takes out the losses that an ACK shows were none. Returns whether that undoes the answer of the congestion controller.
     /// `largest_before` is the highest number that was acknowledged before.
     pub fn spurious_loss(&mut self, ack: &Ack<'_>, space: SpaceId, largest_before: Option<u64>) -> bool
-        ensures timely { (any : _) → space_specs.last_asked self.new.spaces any ≡ space_specs.last_asked self.old.spaces any }
+        ensures timely { space_specs.SameDates self.old.spaces self.new.spaces }
         ensures rest { self.new ≡ record self.old { «data» = record self.old.«data» { reordering = self.new.«data».reordering }; spaces = self.new.spaces } }
     {
         let generation = self.tracked.current().generation();

@@ -5,6 +5,7 @@ from Prim.Native.Nat use ℕ
 from Rattle.kuic_packet.types use SpaceId
 from Rattle.kuic_sent.specs.Chunks {𝓁} use Value
 from Rattle.kuic_sent.specs.Entries use EndsBefore, Rising
+from Rattle.kuic_sent.specs.Leaving use Leaves
 from Rattle.kuic_sent.specs.Sent {𝓁} use Fit, Inserts, loads, packets, sum
 from Rattle.kuic_sent.types {𝓁} use flight-Flight, flight-Handshake, flight-Outstanding, flight-Tracked, sent-SentPackets
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, ltb, true, ◌+◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌
@@ -72,9 +73,15 @@ abbrev pub Tracks : (old new : flight-Outstanding) → SpaceId → (number : ℕ
 Tracks old new space number packet forgotten =
     Inserts (sent old space) (sent new space) number (record packet { generation = old.current.generation; }) forgotten
     × ((other : SpaceId) → (other ≡ space → ⊥) → sent new other ≡ sent old other)
+    × (new.current.generation ≡ old.current.generation)
+
+-- Packets of any space left, and none came, at the same address. What the others carry may have changed.
+unfoldable pub Drains : (old new : flight-Outstanding) → Type 0
+Drains old new =
+    (new.current.generation ≡ old.current.generation) × ((space : SpaceId) → Leaves (loads (sent old space)) (loads (sent new space)))
 
 -- At most what the packets carry changed.
-abbrev pub SameFlight : (old new : flight-Outstanding) → Type 0
+unfoldable pub SameFlight : (old new : flight-Outstanding) → Type 0
 SameFlight old new =
     (new.current ≡ old.current) × (new.previous ≡ old.previous) × ((space : SpaceId) → loads (sent new space) ≡ loads (sent old space))
 

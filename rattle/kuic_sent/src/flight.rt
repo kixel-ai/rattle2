@@ -188,6 +188,7 @@ impl Outstanding {
         ensures { result ≡ specs.find number (specs.sent self.old space) }
         ensures rest { specs.sent self.new space ≡ specs.without number (specs.sent self.old space) }
         ensures others { (other : _) → other ≢ space → specs.sent self.new other ≡ specs.sent self.old other }
+        ensures drains { specs.Drains self.old self.new }
     {
         let packet = self.tracked.get_mut(space).remove(number)?;
         uncount(&mut self.current, &mut self.previous, &packet);
@@ -204,6 +205,7 @@ impl Outstanding {
             ]
         }
         ensures others { (other : _) → other ≢ space → specs.sent self.new other ≡ specs.sent self.old other }
+        ensures drains { specs.Drains self.old self.new }
     {
         let (number, packet) = self.tracked.get_mut(space).pop(low, high)?;
         uncount(&mut self.current, &mut self.previous, &packet);
@@ -214,6 +216,7 @@ impl Outstanding {
     pub fn discard(&mut self, space: SpaceId)
         ensures { specs.sent self.new space ≡ [] }
         ensures others { (other : _) → other ≢ space → specs.sent self.new other ≡ specs.sent self.old other }
+        ensures drains { specs.Drains self.old self.new }
     {
         'packets: while self.pop_first(space) {}
     }
@@ -222,6 +225,7 @@ impl Outstanding {
     fn pop_first(&mut self, space: SpaceId) -> bool
         ensures { elim result [ true ↦ length (specs.sent self.new space) < length (specs.sent self.old space) | false ↦ specs.sent self.new space ≡ [] ] }
         ensures others { (other : _) → other ≢ space → specs.sent self.new other ≡ specs.sent self.old other }
+        ensures drains { specs.Drains self.old self.new }
     {
         self.tracked.bound();
         self.pop(space, 0, u64::MAX).is_some()
@@ -230,6 +234,7 @@ impl Outstanding {
     /// Drops the handshake's spaces, which are empty by then or are given up now.
     pub fn end_handshake(&mut self)
         ensures { specs.OnlyData self.old self.new }
+        ensures drains { specs.Drains self.old self.new }
     {
         self.discard(SpaceId::Initial);
         self.discard(SpaceId::Handshake);

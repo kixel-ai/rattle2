@@ -7,10 +7,12 @@ from Prim.Native.Nat use suc, zero, ℕ
 from Rattle.kuic_packet.types use SpaceId
 from Rattle.kuic_sent.specs.Chunks use Value
 from Rattle.kuic_sent.specs.Entries use EndsBefore, Each, Rising, find, without
-from Rattle.kuic_sent.specs.Flight use Changes, Bounded, Counts, Holds, Uncounted, UncountedBefore, after, asks_to, sent, size_to, total, tracked
+from Rattle.kuic_sent.specs.Flight use Changes, Bounded, Counts, Drains, Holds, SameFlight, Uncounted, UncountedBefore, after, asks_to, sent, size_to, total, tracked
+from Rattle.kuic_sent.specs.Lemmas.Drains use drains_out, drains_refl, drains_same, drains_then
+from Rattle.kuic_sent.specs.Lemmas.Leaving use same_space
 from Rattle.kuic_sent.specs.Lemmas.Totals use Adds, AddsBefore, Count, Kept, Out, adds_new, counts_out, kept_more, kept_out, kept_same, total_asks, total_bytes, total_inserts, total_out, total_push, total_same
 from Rattle.kuic_sent.specs.Lemmas.Listed use each_map, eq_false, eq_true, same, none_kept
-from Rattle.kuic_sent.specs.Sent use Forgets, Inserts, packets
+from Rattle.kuic_sent.specs.Sent use Forgets, Inserts, loads, packets
 from Rattle.kuic_sent.types use flight-Flight, flight-Outstanding, flight-Tracked
 from RattleGenerated.Prelude use List, None, Option, Some, [], cond, inl, inr, length, refl, ◌*◌, ◌+◌, ◌-◌, ◌++◌, ◌<◌, ◌^◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌∷◌
 from std.Path use ap, subst, sym, ◌∙◌
@@ -173,10 +175,12 @@ flight-impl-Outstanding-pop_first-returns known =
 -- ---- discard
 
 pub flight-impl-Outstanding-discard-packets-init {𝓁} : needs.flight-impl-Outstanding-discard-packets-init-goal {𝓁}
-flight-impl-Outstanding-discard-packets-init known = λ other apart. refl
+flight-impl-Outstanding-discard-packets-init known = ((λ other apart. refl), drains_refl known.args.self.old)
 
 pub flight-impl-Outstanding-discard-packets-preserved {𝓁} : needs.flight-impl-Outstanding-discard-packets-preserved-goal {𝓁}
-flight-impl-Outstanding-discard-packets-preserved known = λ other apart. known.pop_first.ensures.others other apart ∙ known.packets.invariant other apart
+flight-impl-Outstanding-discard-packets-preserved known =
+    ((λ other apart. known.pop_first.ensures.others other apart ∙ known.packets.invariant.0 other apart),
+      drains_then known.args.self.old known.packets.self known.borrow-pop_first.new known.packets.invariant.1 known.pop_first.ensures.drains)
 
 pub flight-impl-Outstanding-discard-packets-smaller {𝓁} : needs.flight-impl-Outstanding-discard-packets-smaller-goal {𝓁}
 flight-impl-Outstanding-discard-packets-smaller known = subst (λ b. Fewer (sent known.packets.self known.args.space) (sent known.borrow-pop_first.new known.args.space) b) known.packets-test.is known.pop_first.ensures.value
@@ -185,7 +189,70 @@ pub flight-impl-Outstanding-discard-returns {𝓁} : needs.flight-impl-Outstandi
 flight-impl-Outstanding-discard-returns known = rw known.end-self (subst (λ b. Fewer (sent known.packets.self known.args.space) (sent known.borrow-pop_first.new known.args.space) b) known.packets-test.is known.pop_first.ensures.value)
 
 pub flight-impl-Outstanding-discard-returns-clause-others {𝓁} : needs.flight-impl-Outstanding-discard-returns-clause-others-goal {𝓁}
-flight-impl-Outstanding-discard-returns-clause-others known = λ other apart. rw known.end-self (known.pop_first.ensures.others other apart ∙ known.packets.invariant other apart)
+flight-impl-Outstanding-discard-returns-clause-others known = λ other apart. rw known.end-self (known.pop_first.ensures.others other apart ∙ known.packets.invariant.0 other apart)
+
+pub flight-impl-Outstanding-discard-returns-clause-drains {𝓁} : needs.flight-impl-Outstanding-discard-returns-clause-drains-goal {𝓁}
+flight-impl-Outstanding-discard-returns-clause-drains known =
+    rw known.end-self (drains_then known.args.self.old known.packets.self known.borrow-pop_first.new known.packets.invariant.1 known.pop_first.ensures.drains)
+
+-- ---- What leaves
+
+-- The packets of a space without one, as a function lends them.
+one_out {𝓁} : (old new : flight-Outstanding {𝓁}) (space : SpaceId) (lent kept : List (ℕ × Value {𝓁})) (number : ℕ) → new.current.generation ≡ old.current.generation
+    → lent ≡ tracked old.tracked space → Changes old.tracked new.tracked space kept → kept ≡ without number lent → Drains old new
+one_out old new space lent kept number at is changes gone =
+    drains_out old new space number at (changes.0 ∙ gone ∙ ap (without number) is) (λ other apart. changes.1 other apart)
+
+pub flight-impl-Outstanding-remove-returns-in_err-packet-clause-drains {𝓁} : needs.flight-impl-Outstanding-remove-returns-in_err-packet-clause-drains-goal {𝓁}
+flight-impl-Outstanding-remove-returns-in_err-packet-clause-drains known =
+    let new = record known.args.self.old { tracked = known.borrow-get_mut.new; } in
+    rw known.end-self (one_out known.args.self.old new known.args.space _ _ known.args.number refl known.get_mut.ensures.value known.get_mut.ensures.changes known.remove-packet.ensures.rest)
+
+pub flight-impl-Outstanding-remove-returns-clause-drains {𝓁} : needs.flight-impl-Outstanding-remove-returns-clause-drains-goal {𝓁}
+flight-impl-Outstanding-remove-returns-clause-drains known =
+    let new = record known.args.self.old { tracked = known.borrow-get_mut.new; current = known.borrow-uncount.new; previous = known.borrow-uncount-2.new; } in
+    rw known.end-self (one_out known.args.self.old new known.args.space _ _ known.args.number known.uncount.ensures.value.2 known.get_mut.ensures.value known.get_mut.ensures.changes known.remove-packet.ensures.rest)
+
+pub flight-impl-Outstanding-pop-returns-in_err-number-clause-drains {𝓁} : needs.flight-impl-Outstanding-pop-returns-in_err-number-clause-drains-goal {𝓁}
+flight-impl-Outstanding-pop-returns-in_err-number-clause-drains known =
+    let new = record known.args.self.old { tracked = known.borrow-get_mut.new; } in
+    let ends = subst (λ it. Popped known.args.low known.args.high (packets known.get_mut.result.old) (packets known.get_mut.result.new) it) known.in_err-number.is known.pop-number.ensures.value in
+    let same : (any : SpaceId) → sent new any ≡ sent known.args.self.old any =
+      λ any. elim (same_space any known.args.space) [
+        inl here ↦ subst (λ at. sent new at ≡ sent known.args.self.old at) (sym here) (known.get_mut.ensures.changes.0 ∙ ends.0 ∙ known.get_mut.ensures.value)
+        | inr other ↦ known.get_mut.ensures.changes.1 any other
+      ] in
+    rw known.end-self (drains_same known.args.self.old new refl same)
+
+pub flight-impl-Outstanding-pop-returns-clause-drains {𝓁} : needs.flight-impl-Outstanding-pop-returns-clause-drains-goal {𝓁}
+flight-impl-Outstanding-pop-returns-clause-drains known =
+    let new = record known.args.self.old { tracked = known.borrow-get_mut.new; current = known.borrow-uncount.new; previous = known.borrow-uncount-2.new; } in
+    let ends = subst (λ it. Popped known.args.low known.args.high (packets known.get_mut.result.old) (packets known.get_mut.result.new) it) known.in_ok-number.is known.pop-number.ensures.value in
+    rw known.end-self (one_out known.args.self.old new known.args.space _ _ known.in_ok-number.field-0.0 known.uncount.ensures.value.2 known.get_mut.ensures.value known.get_mut.ensures.changes ends.3)
+
+pub flight-impl-Outstanding-end_handshake-returns-clause-drains {𝓁} : needs.flight-impl-Outstanding-end_handshake-returns-clause-drains-goal {𝓁}
+flight-impl-Outstanding-end_handshake-returns-clause-drains known =
+    let left = known.borrow-discard-2.new in
+    let none : (any : SpaceId) → sent known.args.self.new any ≡ sent left any =
+      elim [
+        SpaceId.Initial ↦ rw known.end-self (sym (known.discard-2.ensures.others SpaceId.Initial (λ is. absurd (grind_qf only (is))) ∙ known.discard.ensures.value))
+        | SpaceId.Handshake ↦ rw known.end-self (sym known.discard-2.ensures.value)
+        | SpaceId.Data ↦ rw known.end-self refl
+      ] in
+    drains_then known.args.self.old known.borrow-discard.new known.args.self.new known.discard.ensures.drains
+      (drains_then known.borrow-discard.new left known.args.self.new known.discard-2.ensures.drains (drains_same left known.args.self.new (rw known.end-self refl) none))
+
+pub flight-impl-Outstanding-take_retransmits-returns {𝓁} : needs.flight-impl-Outstanding-take_retransmits-returns-goal {𝓁}
+unfolding SameFlight
+flight-impl-Outstanding-take_retransmits-returns known =
+    let new = record known.args.self.old { tracked = known.borrow-get_mut.new; } in
+    let same : (any : SpaceId) → loads (sent new any) ≡ loads (sent known.args.self.old any) =
+      λ any. elim (same_space any known.args.space) [
+        inl here ↦ subst (λ at. loads (sent new at) ≡ loads (sent known.args.self.old at)) (sym here)
+          (ap loads known.get_mut.ensures.changes.0 ∙ known.take_retransmits.ensures.value.3 ∙ ap loads known.get_mut.ensures.value)
+        | inr other ↦ ap loads (known.get_mut.ensures.changes.1 any other)
+      ] in
+    rw known.end-self (refl, refl, same)
 
 -- ---- sent
 

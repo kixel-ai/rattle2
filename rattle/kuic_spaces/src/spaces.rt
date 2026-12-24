@@ -49,6 +49,12 @@ impl Spaces {
     pub fn get_mut(&mut self, space: SpaceId) -> Option<&mut NumberSpace>
         ensures { elim result [ Some _ ↦ specs.has self.old space ≡ true | None ↦ specs.has self.old space ≡ false ] }
         ensures lends { specs.Lends self.old self.new space result }
+        ensures dates {
+            elim result [
+              | Some it ↦ it.new.time_of_last_ack_eliciting ≡ it.old.time_of_last_ack_eliciting → specs.SameDates self.old self.new
+              | None ↦ specs.SameDates self.old self.new
+            ]
+        }
     {
         match space {
             SpaceId::Data => Some(&mut self.data),

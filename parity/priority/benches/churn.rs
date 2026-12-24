@@ -18,8 +18,17 @@ impl fmt::Display for Case {
 }
 
 fn all() -> Vec<Case> {
-    let both: [(_, fn(usize, u64) -> u64); 2] = [("moq", parity_priority::cases::churn), ("port", port::churn)];
-    let each = |streams| both.map(|(name, churn)| Case { streams, name, churn });
+    let both: [(_, fn(usize, u64) -> u64); 2] = [
+        ("moq", parity_priority::cases::churn),
+        ("port", port::churn),
+    ];
+    let each = |streams| {
+        both.map(|(name, churn)| Case {
+            streams,
+            name,
+            churn,
+        })
+    };
     [16, 200, 1000].into_iter().flat_map(each).collect()
 }
 

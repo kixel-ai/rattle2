@@ -14,7 +14,9 @@ Paths that start with `$R` are in the pinned checkout, `~/.cache/rattle2/<commit
 
 - **The first verdict is only memory safety.** Overflow, a bad index and `unwrap` on `None` panic, a cast truncates, and a loop may never end.
 - Use `.rt` and not `.rs`, which can hold no contract, and which `mirtext` doesn't read. Keep the crate's root to `mod` lines, since a root in the dialect counts as doing any IO.
-- The dialect costs nothing at run time: `ledger.rs` came out within 2% of native Rattle, in instructions of our Rust. `mir2rs` makes `Arc<Mutex>`, `Waker` and `Drop` as well, but moq's `priority.rs` came out 1.4 to 2.1 times as slow as moq's.
+- The dialect costs nothing at run time: `ledger.rs` came out within 2% of native Rattle, in instructions of our Rust, and [moq's `priority.rs`](../README.md#priority-queue) takes 8 to 22% fewer than moq's own. It first took 24 to 59% more, all in one loop, so count that before you blame the dialect. `.enumerate().skip(n)` steps through what it skips, and `extend` with an `Option` reserves even for a `None`.
+- **What such a port still costs is its invariant.** Under `#![never_panics]`, `priority.rs` left 45 goals in 20 functions, and closing them took 3,100 lines of specifications and proofs for 1,200 of source. Nearly all of that is what the list, the set and the slab keep true, which native Rattle would owe as well. The dialect itself only cost native `Ord`, `BTreeSet` and `KeyedMutex`, a search of our own, and `cmp` in place of `==`, which says nothing of its result there.
+- **A `Waker` may always panic,** since it runs its executor's code. Wake and drop it with the lock open, in few functions with `panics_only_if { ⊤ }`, and move all else out of them.
 - **Keep `#[derive(thiserror::Error)]`,** and pass `--dep rattle/thiserror`. [It](thiserror/src/lib.rt) takes `#[error(..)]`, `#[from]` and `#[source]` as they are, but no `#[from]` on a field with a name, and no field named by `.0` after the text. Outside the dialect, the type also derives `Drop`.
 
 ## Work in this order

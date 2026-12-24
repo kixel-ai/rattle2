@@ -26,7 +26,10 @@ pub fn run() {
         let bytes = script(seed);
         steps += bytes.len() / 3;
         let (moq, ours) = (cases::queue_cases(&bytes), port::queue_cases(&bytes));
-        assert_eq!(moq, ours, "moq-net's hash and ours of seed {seed}: {bytes:?}");
+        assert_eq!(
+            moq, ours,
+            "moq-net's hash and ours of seed {seed}: {bytes:?}"
+        );
     }
     println!("{count} scripts with {steps} steps agree");
 }

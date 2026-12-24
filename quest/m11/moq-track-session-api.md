@@ -14,14 +14,14 @@
   - **Why something ended:** distinguish finished vs closed on `End`, and age expiry vs eviction on `Dropped`.
 - State contracts for each new query/event, prove `#![never_panics]` and `#[total]`, add cases in `rattle/moq_track/src/cases.rt`, and delete the session-side workarounds once [the lite session spike](/quest/m11/moq-sessions-sansio-spike.md) lands.
 
+## Required
+
+- [Full track parity](/quest/m11/moq-track-full-parity.md) - adds frame timestamps needed by the newest-group-at-time lookup
+- [Spike moq-lite's session as a proven state machine](/quest/m11/moq-sessions-sansio-spike.md) - introduces `rattle/session_tracks` whose workarounds this removes
+
 ## Closes
 
 - [Give the track engine what sessions need: frame sizes and positions, room again, times, and why a track ended](https://github.com/kixel-ai/rattle2/issues/110)
-
-## Related
-
-- [Full track parity](/quest/m11/moq-track-full-parity.md) - adds timestamps and remaining `model/track` features
-- [Spike moq-lite's session as a proven state machine](/quest/m11/moq-sessions-sansio-spike.md) - removes the temporary `session_tracks` workarounds
 
 ## Hosts
 

@@ -15,8 +15,7 @@
 
 ## Related
 
-- [snek.toml and Rattle in CI](/quest/m7/snek-manifest.md) - runs `just ci` on hosts without Rattle, from fetched MIR
-- [snek test and bugs](/quest/m7/snek-test.md) - replaces [`planted.py`](/mir2rs/tests/planted.py), and has to keep what this skips and accepts
+- [snek test across targets](/quest/m7/snek-test.md) - [`planted.py`](/mir2rs/tests/planted.py) stays as the translator negative test and keeps what this skips and accepts
 
 ## Hosts
 

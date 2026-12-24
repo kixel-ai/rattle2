@@ -44,13 +44,12 @@ TOOLS = {"migrate", "mir2rs", "parity", "rattle-native", "snek"}
 BINDINGS = {"rattle2-spike"}
 # Rattle proved it only for x86-64, and `mir2rs` refuses it on 32 bits.
 WIDE = "spike"
-VECTORS = {"boundary", "h264_transform", "wire_simd"}
 # What the tests of `mir2rs` itself read of the crates, some of it while they run.
 READ_BY_MIR2RS = {
-    "generated/slab/mir2rs.toml",
     "rattle/boundary/mir/interface.txt",
     "rattle/slab/mir/interface.txt",
-    "rattle/slab/mir/program.mir",
+    "rattle/slab/mir/program.sha256",
+    "rattle/slab/snek.toml",
 }
 # `loom` switches stacks, which AddressSanitizer takes for an overflow on aarch64. This is a model without our code.
 SKIPPED = {("asan", "fanout", "wakes")} if IS_ARM else set()
@@ -67,8 +66,10 @@ class Target:
     runner: str | None = None
     # What `cargo test` builds of each crate.
     select: tuple = ("--tests",)
-    # Only these crates, or all but these.
-    only: frozenset | None = None
+    # Which target of a crate's `snek.toml` says that it is tested here. A crate of which no `snek.toml` speaks is tested
+    # everywhere, or with `is_chosen` nowhere.
+    listed: str = "host"
+    is_chosen: bool = False
     without: frozenset = frozenset(BINDINGS)
     has_docs: bool = False
     # Also those of the runtime's own tests that have this in their name.
@@ -97,26 +98,27 @@ TARGETS = {
     "debug": Target(without=frozenset(), has_docs=True),
     "release": Target(arguments=("--release",), has_docs=True),
     # Also for leaks.
-    "asan": Target(cargo=f"{TESTS}/asan.sh"),
+    "asan": Target(cargo=f"{TESTS}/asan.sh", listed="asan"),
     # For what threads share.
     "tsan": Target(
         cargo=f"{TESTS}/tsan.sh",
         select=("--lib", "--test", "threads"),
-        only=frozenset({"hls", "fanout", "rattle-worker"}),
+        listed="tsan",
+        is_chosen=True,
     ),
-    # Built for size, as a page does, so this also runs what `mir2rs` writes for that. The debug checks stay. These two have
-    # threads.
+    # Built for size, as a page does, so this also runs what `mir2rs` writes for that. The debug checks stay.
     "wasm32": Target(
         triple="wasm32-wasip1",
         environment=optimized("z"),
         runner="wasmtime",
-        without=frozenset(BINDINGS | {WIDE, "stand-ins", "rattle-worker", "rattle-wait"}),
+        listed="wasm32",
+        without=frozenset(BINDINGS | {"stand-ins"}),
         refuses=WIDE,
     ),
     "web": Target(
         triple="wasm32-unknown-unknown",
         environment=optimized("z"),
-        without=frozenset(BINDINGS | {WIDE}),
+        listed="wasm32",
         is_only_built=True,
     ),
     # A 32-bit machine that aligns a `u128` to 8 bytes, where Rattle has 16. QEMU takes a minute longer without
@@ -125,30 +127,33 @@ TARGETS = {
         triple=ARMV7,
         environment=optimized("2") | linker(ARMV7),
         runner="qemu-arm",
-        without=frozenset(BINDINGS | {WIDE, "stand-ins"}),
+        listed="armv7",
+        without=frozenset(BINDINGS | {"stand-ins"}),
         runtime="",
         refuses=WIDE,
     ),
     "armv7-gnu": Target(
         triple="armv7-unknown-linux-gnueabihf",
-        without=frozenset(BINDINGS | {WIDE}),
+        listed="armv7",
         is_only_built=True,
     ),
     # Each set of vector registers that `mir2rs/src/simd.rs` has. `debug` has SSE2 on x86-64, and NEON on aarch64.
-    "scalar": Target(environment=optimized("2") | {"RUSTFLAGS": "--cfg mir2rs_scalar"}, only=frozenset(VECTORS), runtime="simd"),
-    "avx2": Target(environment=optimized("2") | {"RUSTFLAGS": "-Ctarget-feature=+avx2"}, only=frozenset(VECTORS), runtime="simd"),
+    "scalar": Target(environment=optimized("2") | {"RUSTFLAGS": "--cfg mir2rs_scalar"}, listed="simd", is_chosen=True, runtime="simd"),
+    "avx2": Target(environment=optimized("2") | {"RUSTFLAGS": "-Ctarget-feature=+avx2"}, listed="simd", is_chosen=True, runtime="simd"),
     "simd128": Target(
         triple="wasm32-wasip1",
         environment=optimized("2") | {"RUSTFLAGS": "-Ctarget-feature=+simd128"},
         runner="wasmtime",
-        only=frozenset(VECTORS),
+        listed="simd",
+        is_chosen=True,
         runtime="simd",
     ),
     "neon": Target(
         triple=NEON,
         environment=optimized("2") | linker(NEON),
         runner=None if IS_ARM else "qemu-aarch64",
-        only=frozenset(VECTORS),
+        listed="simd",
+        is_chosen=True,
         runtime="simd",
     ),
 }
@@ -285,12 +290,29 @@ class Workspace:
         self.files = sorted(it for it in set(listed) if it and (REPO / it).is_file())
         self.stamps = {}
         self.hashes = {}
+        # The folder in rattle/ of each generated crate, by the name of its package.
+        self.programs = {}
+        for file in self.files:
+            if file.startswith("rattle/") and file.endswith("/snek.toml") and (rs := tomllib.loads((REPO / file).read_text()).get("rs")):
+                folder = os.path.dirname(file)
+                self.programs[rs.get("package", os.path.basename(folder))] = folder
+
+    def listed(self, target):
+        """The crates that a `snek.toml` has this target for."""
+        command = ["rattle/snek.sh", "rs", "packages", target.listed, *(["--build"] if target.is_only_built else [])]
+        return {it.split("@")[0] for it in output_of(*command).splitlines()}
+
+    def tested(self, target):
+        """The crates to test there."""
+        if target.is_chosen:
+            return sorted(self.listed(target))
+        return sorted(set(self.members) - TOOLS - target.without - (self.listed(TARGETS["debug"]) - self.listed(target)))
 
     def folder(self, name):
         return str(Path(self.packages[self.members[name]]["manifest_path"]).parent.relative_to(REPO))
 
     def is_generated(self, name):
-        return f"{self.folder(name)}/mir2rs.toml" in self.files
+        return name in self.programs
 
     def generated(self):
         return sorted(it for it in self.members if self.is_generated(it))
@@ -329,16 +351,15 @@ class Workspace:
             }
             if self.is_generated(crate):
                 found |= self.recorded(crate)
-                # This is between what it writes and what a build has.
-                found |= {"mir2rs/Cargo.toml", "mir2rs/src/config.rs"}
+                # These are between what it writes and what a build has.
+                found |= {"generated/build.rs", "generated/lib.rs", "mir2rs/Cargo.toml", "mir2rs/src/config.rs"}
         return sorted(found - {f"{TESTS}/planted.txt"})
 
     def recorded(self, crate):
         """The inputs and answers in rattle/ that its tests may read. `check_read` finds those that this misses."""
-        config = tomllib.loads((REPO / self.folder(crate) / "mir2rs.toml").read_text())
-        mir = os.path.normpath(f"{self.folder(crate)}/{config['mir']}")
-        folder = os.path.dirname(mir)
-        translated = {"interface.txt", "program.mir", "shown.mir", "sources.sha256"}
+        folder = self.programs[crate]
+        mir = f"{folder}/mir"
+        translated = {"interface.txt", "program.sha256", "shown.mir", "sources.sha256"}
         return {
             it
             for it in self.files
@@ -378,14 +399,15 @@ class Translator:
     def __init__(self, workspace, folder, features=()):
         self.workspace = workspace
         for file in workspace.files:
-            if file.startswith("mir2rs/") or "/mir/" in file:
+            # The MIR itself isn't here, but its hash is.
+            if file.startswith(("mir2rs/", "snek/")) or "/mir/" in file or file.endswith("snek.toml"):
                 workspace.stamps.setdefault(file, workspace.stamp(file))
         target = folder / f"translator{'-'.join(['', *features])}"
-        command = ["cargo", "build", "--release", "-p", "mir2rs", "--target-dir", target]
-        status, output = execute(command + [f"--features={it}" for it in features])
+        command = ["cargo", "build", "--release", "-p", "snek", "--target-dir", target]
+        status, output = execute(command + [f"--features=mir2rs/{it}" for it in features])
         if status != 0:
-            raise Failure(f"mir2rs doesn't build:\n{output}")
-        self.program = target / "release/mir2rs"
+            raise Failure(f"snek doesn't build:\n{output}")
+        self.program = target / "release/snek"
         self.folder = target / "written"
         self.documented = set()
 
@@ -393,8 +415,8 @@ class Translator:
         """The hash of the Rust that it writes for this crate, or of why it refuses to."""
         folder = self.folder / crate / goal / (mistake or "right")
         folder.mkdir(parents=True)
-        config = f"{self.workspace.folder(crate)}/mir2rs.toml"
-        command = [self.program, f"--{goal}", config, folder]
+        program = self.workspace.programs[crate].removeprefix("rattle/")
+        command = [self.program, "rs", "emit", program, "--out", folder, *(["--size"] if goal == "size" else [])]
         status, output = execute(command, {"MIR2RS_PLANTED": mistake} if mistake else {})
         if status != 0:
             if not output.startswith("error: ") or is_out_of_room(output):
@@ -621,11 +643,7 @@ def runtime(workspace):
 def gate(kind, workspace, translator, passes, folder):
     """Tests what didn't pass before, prints what it did, and says whether all is well."""
     target = TARGETS[kind]
-    names = sorted(set(workspace.members) - TOOLS - target.without)
-    if target.only is not None:
-        if missing := target.only - set(workspace.members):
-            raise Failure(f"there is no {sorted(missing)}")
-        names = sorted(target.only)
+    names = workspace.tested(target)
     digests = translator.digests[target.goal]
     # What the target is needs no place in them, as `Passes` has the text of this file.
     keys = {it: passes.key(workspace, it, digests, kind) for it in names}

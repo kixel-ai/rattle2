@@ -3,8 +3,8 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
-main=b6c15ed3c4b1babf95f5a48d34f3e0635a934ff5
-ring=8796a78f1ad94fdacd1817bf2b73fed601f8d205
+main=$(rattle/snek.sh pins moq.fanout)
+ring=$(rattle/snek.sh pins moq.ring)
 moq=.tmp/fanout/moq
 if [ "$(git -C "$moq" rev-parse HEAD 2>/dev/null)" != "$main" ] || [ ! -e "$moq/.git" ]; then
 	rm -rf "$moq"

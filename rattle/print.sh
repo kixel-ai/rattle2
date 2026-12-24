@@ -36,8 +36,8 @@ mapfile -t destructors < <(sed -n 's/^    drop "\(.*\)"$/\1/p' "$work/interface.
 	echo "== interface.txt"
 	cat "$work/interface.txt"
 } >&3
-# The interpreter uses one core, and no case sees another.
-split -n l/8 "$work/cases.txt" "$work/part."
+# The interpreter uses one core, and no case sees another. Some take far longer than others.
+split -n l/32 "$work/cases.txt" "$work/part."
 # shellcheck disable=SC2016 # The inner Bash expands it.
 for name in "${interpreted[@]}"; do
 	for part in "$work"/part.??; do printf '%s\0' "$name" "$part" "$work/${name##*::}.${part##*.}"; done

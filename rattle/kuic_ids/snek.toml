@@ -1,0 +1,33 @@
+deps = [
+  "kio",
+  "kuic_base",
+  "kuic_fields",
+  "kuic_frame",
+  "kuic_cids",
+  "kuic_tokens",
+  "kuic_settings",
+]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# What safe Rust can call.
+exports = [
+  "kuic_ids::script::queue_cases",
+  "kuic_ids::script::state_cases",
+  "kuic_ids::script::generator_cases",
+  "kuic_ids::script::token_cases",
+  "kuic_ids::script::setting_cases",
+  "kuic_ids::script::rate_cases",
+  "kuic_ids::script::siphash_cases",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = [
+  "kuic_ids::script::queue_cases",
+  "kuic_ids::script::state_cases",
+  "kuic_ids::script::generator_cases",
+  "kuic_ids::script::token_cases",
+  "kuic_ids::script::setting_cases",
+  "kuic_ids::script::rate_cases",
+  "kuic_ids::script::siphash_cases",
+]

@@ -13,7 +13,7 @@ rattle2 is a public set of experiments that compile [Rattle](https://github.com/
 
 You have no training data on Rattle, and it isn't Rust. Before you write any, read the [`rattle`](.agents/skills/rattle/SKILL.md) and [`antt`](.agents/skills/antt/SKILL.md) skills and [rattle/GUIDE.md](rattle/GUIDE.md).
 
-- **Order**: test and time with `just prove --unproved` (it checks no index or overflow), then `just check CRATE --only FUNCTION` until its goals close (a trial, never a proof), then `just prove`. Rely on Rattle's proofs and deterministic differential/parity tests rather than mutant or fuzz suites.
+- **Order**: test and time with `just prove --unproved` (it checks no index or overflow), then `just check CRATE --only FUNCTION` until its goals close (a trial, never a proof), then `just prove`. Rely on Rattle's proofs and differential parity tests rather than proof-contract mutant runners.
 - **Buffers**: `std::slot::{Slot, Slots}`, not raw pointers or `Vec<Option<T>>`.
 - **Linear by default**: a value must be used up. Opt out with `#[derive(Drop)]`, or `#[derive_where(Drop)]` to ask nothing of `T`.
 - **Locks**: `Mutex<T, Leveled>`. `lock()` gives the guard, with no `.unwrap()`. Never `drop(guard)`: call `guard.unlock()` or end the scope.
@@ -22,10 +22,14 @@ You have no training data on Rattle, and it isn't Rust. Before you write any, re
 - **Hot loops**: check the slack once, run a fixed-width loop, then a simple tail. Copy fields to locals. `#[inline]` and `#[cold]` reach the generated Rust, so time that.
 - **Scale**: keep crates near 1,000 lines, far below 3,000 functions, and label loops.
 - **Clauses**: an uppercase name in a pattern binds a variable, and `-` on `ℕ` stops at 0.
-- **Low-level & non-advertised features**: see [.agents/skills/rattle/references/features.md](.agents/skills/rattle/references/features.md) before adding a `Mutex` or `unsafe` — covers atomics (`Atomic<T>`, `KeyedOnce`/`SetOnce`/`TakeOnce`, `AtomicInvariant`/`history_row`), `specs/Allows.antt` OOM-abort freedom + fallible/arena allocators, `Condvar::listen`/`Promise::spawn`/`Scope::defer`, `get_disjoint_mut`/`find_byte`/`carrying_*`/`*_faithful`/`*_nearest`, proof modularity (`Brand`, `m-default_tactic`, `proofs/Impls.antt`, `#[dialect(Rust)]`), and native-only `asm fn` (BMI2/AVX2/AVX-512), linear `Future`s (`canceled`), ~205 `std::os::linux` syscalls (Landlock/`Signals`/`timerfd`/`sendmsg`), and PGO/LTO.
+- **Low-level & non-advertised features**: check [.agents/skills/rattle/references/features.md](.agents/skills/rattle/references/features.md) before adding a `Mutex`, `unsafe`, or foreign glue (atomics/one-shot cells, `specs/Allows.antt` OOM-abort freedom, allocators, bulk/SIMD/math helpers, proof modularity, and native-only `asm fn`, linear `Future`s, and Linux syscalls, with `mir2rs` support per feature).
 
 # Development
 
-PRs target `main`. Run `just ci` before pushing (`nix develop --command quest gate just ci`). `just ci` never needs Rattle itself.
+PRs target `main`. Run `just ci` before pushing (`nix develop --command quest gate just ci`). On x86-64 Linux, it proves with Rattle what changed. Other hosts fetch the MIR, which proves nothing there.
+
+- **After an edit in `rattle/`**: `just mir CRATE` proves it and writes the files in `mir/`, then `just upload CRATE` uploads its MIR. `just ci` fails without either.
+- **A new crate** has a `snek.toml` that names its dependencies, and edits no shared list, but for a new upstream commit in the root's. One that we translate also has an `[rs]`, and a `generated/NAME/Cargo.toml`.
+- **`mir2rs`** is a library for bootstrapping through Rust, behind `snek rs`.
 
 Quests: before any work, run `quest context` and follow it, or read https://github.com/kixel-ai/quest/blob/main/docs/context.md where `quest` is not installed, unless this session already holds its rules.

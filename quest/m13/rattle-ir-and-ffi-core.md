@@ -12,7 +12,7 @@ Not in scope: other languages, and exporting a Rust crate.
 
 - Move `syntax`, `parse`, `interface`, `types` and `layout` out of [`mir2rs/src`](/mir2rs/src), and the half of `surface` that reads a signature.
 - Two ties to the emitter have to go first. Half of [`surface.rs`](/mir2rs/src/surface.rs) is an `impl Emitter`, which stays in `mir2rs`. And `Types` in [`types.rs`](/mir2rs/src/types.rs) keeps a set of `emit::Instance`, which belongs in the emitter.
-- The Rust that `mir2rs` writes for every crate stays byte-identical. [Moving `mir2rs` into `snek rs`](/quest/m7/snek-manifest.md) touches the same crate, so whichever lands second merges the other.
+- The Rust that `mir2rs` writes for every crate stays byte-identical.
 
 **The collector**
 
@@ -47,7 +47,6 @@ Not in scope: other languages, and exporting a Rust crate.
 
 ## Required
 
-- [snek.toml](/quest/m7/snek-manifest.md) - defines per-crate and multi-crate package manifests (`snek.toml`) and turns `mir2rs` into a library behind `snek rs`
 - [The exports](/quest/m13/exports-and-total.md) - record the calls to compare with, and which functions end
 - [The gate on ARM64 and macOS](/quest/m13/gate-on-arm-and-macos.md) - this and all that builds on it can't be pushed from those hosts before
 

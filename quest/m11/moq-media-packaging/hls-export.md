@@ -10,7 +10,6 @@ The numbering of segments, the window of a rendition and the text of its playlis
 - **Prove** that numbers follow from timestamps alone and rise without a hole, that the window only moves forward, that a part belongs to one segment, that each URI in a playlist names a segment in the window, and that text from a catalog is escaped.
 - Take the `klaw` models of `grid`, `segments`, `renditions` and `driver` as statements to prove for any length.
 - Compare playlists and MPDs with `moq-hls`, byte for byte, on its test streams and random ones with sparse groups, long groups and tracks that stall. Test the translation in debug, release, ASan and Miri.
-- Plant a segment that is numbered by position, a window that drops a segment too early and a label that isn't escaped.
 
 ## Hosts
 

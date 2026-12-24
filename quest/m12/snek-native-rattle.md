@@ -16,10 +16,6 @@ The part of `snek` that decides what is `proven` is itself proven: no `trial` or
 - **Coexistence with Rust subcommands:** `mir2rs`, `snek rs`, `snek test`, `snek bench`, `snek ffi`, `snek js`, and hosts without Rattle stay in Rust. The native Rattle binary owns the proof-core decisions (`prove`, `check`, `status`, `explain` on x86-64 Linux), invoked directly or dispatched by the Rust `snek` CLI so one command still serves every subcommand.
 - Run both versions on the same recorded runs and negative unit tests (a ledger that mistakes a trial for a verdict, a key that drops an option), and compare every answer. Switch the default on x86-64 Linux only once they agree and the native one is no slower for an unchanged run.
 
-## Required
-
-- [snek.toml](/quest/m7/snek-manifest.md) - settles the manifest and the ledger that this ports
-
 ## Related
 
 - [Foreign calls](/README.md#foreign-calls) - how a verdict with foreign code is built and audited

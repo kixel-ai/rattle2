@@ -1,0 +1,26 @@
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+targets = ["host", "asan", "wasm32", "armv7", "tsan"]
+# What safe Rust can call.
+exports = [
+  "hls::export::impl-Cursor::bandwidth",
+  "hls::export::impl-Cursor::demand",
+  "hls::export::impl-Cursor::expire",
+  "hls::export::impl-Cursor::list",
+  "hls::export::impl-Cursor::release",
+  "hls::export::impl-Cursor::snapshot",
+  "hls::export::impl-Exporter::configure",
+  "hls::export::impl-Exporter::cursor",
+  "hls::export::impl-Exporter::cut",
+  "hls::export::impl-Exporter::fail",
+  "hls::export::impl-Exporter::new",
+  "hls::export::impl-Exporter::refresh",
+  "hls::export::impl-Exporter::remove",
+  "hls::export::impl-Exporter::set_generation",
+  "hls::export::impl-Exporter::snapshot",
+  "hls::export::impl-Snapshot::words",
+  "hls::cases::hls_cases",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = ["hls::cases::hls_cases"]

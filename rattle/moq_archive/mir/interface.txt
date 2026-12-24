@@ -1309,10 +1309,6 @@ public_impl moq_archive "crate::fmt::Debug" for "Reader < >"
 public_impl moq_archive "crate::fmt::Debug" for "Forbidden < >"
 public_impl moq_archive "crate::fmt::Debug" for "Prefix < >"
 public_impl moq_archive "crate::fmt::Debug" for "Archive < >"
-crate kio
-crate paths
-crate kixel_net
-crate moq_coding
 crate rangemap
 public_type rangemap::set::Set {
     doc Ranges that touch become one.
@@ -1323,3 +1319,7 @@ public_type rangemap::set::Set {
     implements "PartialEq"
     implements "Eq"
 }
+crate kio
+crate paths
+crate kixel_net
+crate moq_coding

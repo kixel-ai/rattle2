@@ -1,0 +1,34 @@
+deps = [
+  "kio",
+  "kixel_net",
+  "kixel_route",
+  "kixel_relay",
+  "kixel_node",
+  "moq_net",
+]
+
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# What safe Rust can call.
+exports = [
+  "moq_route::mesh",
+  "moq_route::hub",
+  "moq_route::drain",
+  "moq_route::tree",
+  "moq_route::moved",
+  "moq_route::mesh_cases",
+  "moq_route::hub_cases",
+  "moq_route::drain_cases",
+  "moq_route::tree_cases",
+  "moq_route::moved_cases",
+  "moq_route::impl-Trace::bytes",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = [
+  "moq_route::mesh_cases",
+  "moq_route::hub_cases",
+  "moq_route::drain_cases",
+  "moq_route::tree_cases",
+  "moq_route::moved_cases",
+]

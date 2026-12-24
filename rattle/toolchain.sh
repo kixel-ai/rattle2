@@ -7,7 +7,8 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-source rattle/pin.sh
+pins=$(rattle/snek.sh pins)
+eval "$pins"
 
 build=${1:-}
 if [ "$build" != --build ] && [ -e "$RATTLE_CACHE/src" ] && [ -e "$STDLIB" ]; then

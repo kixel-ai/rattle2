@@ -13,11 +13,12 @@ Features in the pinned Rattle checkout (`~/.cache/rattle2/<commit>/src/rattle`) 
 | `Once`, `OnceLock<T>`, `LazyLock<T, F>`, `Barrier` | yes | `std::sync::{Once, OnceLock, LazyLock, Barrier}`. Partial (no levels); memory-safe. |
 | `os::lock` & `os::semaphore` | yes | `os::lock::RawLock` (starvation-free Dice & Kogan Fissile Lock) and `os::semaphore` (weighted reader/writer semaphore). |
 | `Mutex<dyn Trait>` / `RwLock<dyn Trait>` / `ArcTail` | yes | `RefMutex`, `MutexGuardDyn`, `RefRwLock`, `RwLock*GuardDyn`, `ArcTail` / `WeakTail` (e.g. `Arc<Mutex<dyn Trait>>`). |
-| `Condvar::listen` → `Listener` | yes | Call `listen()` while holding a `Leveled` mutex, `unlock()`, then `listener.wait()` without losing deadlock freedom (partial). |
+| `Condvar::listen` → `Listener` | yes | Call `listen()` while holding a `Leveled` mutex, `unlock()`, then `listener.wait()` — preserves leveled lock ordering, though `Listener::wait` is partial (use `std::sync::promise` for total waiting). |
 | `std::sync::promise` & `Promise::spawn` | partial | `with_brand`, `Condvar::promise` → linear `Promise<'a, B>`, `Waiter<'a, B>` (`split`, `finds_set`, `sleep`, `wait`), `Flag<B>`. `Promise::spawn` transfers debt to a spawned `FnOnce(Self) + OnAccount + Send + 'static` (`spawn` is `native` only). |
 | `acquiring` / `releasing` & `OnAccount` | yes | Thread account triples (`partial_triple`, `total_triple`, `acquiring`, `releasing`, `core::marker::OnAccount`) let custom functions and closures transfer lock or promise debt across calls. |
 | `std::thread::Scope::defer` (`Deferred`) | native | `Scope::defer` / `defer_without_panics` return a type-erased `Send` closure borrowing `'env` that can be sent to a long-lived worker pool while the scope waits until every `Deferred` runs or drops. Also `spawn_detached`, `spawn_endless`, `join(f1, f2)`. |
-| Ordered thread-locals | native | Raw `#[thread_local] static` (zero-init, no drop); `os::thread_local::ThreadLocal<T>` with `#[thread_local(uses(A, B))]` exit-order proofs; `access::thread_local!` (`total` `replace`, usable in destructors). |
+| Raw `#[thread_local] static` | yes | Zero-initialized, no drop, `unsafe` access; `mir2rs` emits zeroed `std::thread_local!` statics (`mir2rs/src/emit.rs`). |
+| Ordered thread-locals (`ThreadLocal<T>`, `access::thread_local!`) | native | `os::thread_local::ThreadLocal<T>`, `std::thread_local!` with `#[uses(A, B)]` exit-order proofs, and `access::thread_local!` (`total` `replace`, usable in destructors). |
 
 ## Confinement, OOM-abort freedom and allocators
 
@@ -28,7 +29,7 @@ Features in the pinned Rattle checkout (`~/.cache/rattle2/<commit>/src/rattle`) 
 | `core::alloc::Allocator` & `#[global_allocator]` | yes | Verified receipt-based `Allocator` (`allocate`, `deallocate`, `allocate_zeroed`, `reallocate`) on `Vec<T, A>` and `Box<T, A>`. `alloc::global_allocator!` works through `mir2rs`. |
 | `arena::Arena<P>`, `arena::local::Arena<P>`, `Arena::from_block` | yes | Lock-free CAS `arena::Arena<P>`, single-threaded `Cell`-based `arena::local::Arena<P>`, and bare-memory `unsafe Arena::<NoParent>::from_block(start, size)`. `reset()` reclaims all blocks including leaked ones. Not in std bundle; copy symlinked files with `cp -RL`. |
 | `bump::PerThread` & `heap::Heap` | native | `bump::PerThread` (global per-thread bump, `map_pages`); `heap::Heap` (verified mimalloc-style segmented slab allocator with `heap::trim` and `heap::release_kept`). |
-| `Zeroable` & `Vec::zeroed` | yes | `alloc::vec::Zeroable`, `Vec::zeroed(len)`, `Vec::one_zeroed()`, `ExtendZeroed`: obtains OS zero pages (>4 MiB lazy touch) without `memset`. |
+| `Zeroable` & `Vec::zeroed` | yes | `alloc::vec::Zeroable`, `Vec::zeroed(len)`, `Vec::one_zeroed()`, `ExtendZeroed`: obtains OS zero pages lazily (>4 MiB without `memset`) under Rattle's `heap::Heap`; `mir2rs` delegates to Rust's `std::alloc::alloc_zeroed`, which may clear eagerly depending on the Rust allocator. |
 
 ## Slices, slots, arithmetic, SIMD and verified `asm fn`
 

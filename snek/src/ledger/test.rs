@@ -2,7 +2,9 @@ use super::*;
 use crate::explain::record;
 use crate::plan::{Crate, From, Level, Mode, Plan, Step};
 use crate::session::{Policy, State};
-use crate::simulate::{Random, World, file, library, plan, printing, program};
+use crate::simulate::{
+    Random, World, file, library, logic, plan, printing, program, stacked, tools,
+};
 use alloc::string::ToString;
 
 const PROVE: Mode = Mode::Prove { executable: None };
@@ -61,10 +63,18 @@ fn what_rests_on_foreign_code_never_says_proven() {
         assert!(matches!(&all[name], Standing::Conditional(it) if it.axioms().is_none()));
         assert_eq!(all[name].was(), Some(Was::Conditional));
     }
+    // One that comes after it in a list and doesn't use it isn't above it.
+    let mut plan = Plan::new();
+    let mut crates = stacked(&[foreign.clone(), library("other"), program("c")]);
+    crates[1].below.clear();
+    plan.add(&crates, &PROVE, &logic(), &tools(), None).unwrap();
+    let all = world.standings(&plan, Policy::Reuse);
+    assert!(matches!(all["rattle/other"], Standing::Proven(_)));
     let mut joined = |axioms| {
         let image = file("image");
         let crates = [foreign.clone(), program("c")];
-        standings(&crates, &Mode::Joined { image, axioms }).remove("rattle/c")
+        let plan = crate::simulate::plan(&crates, &Mode::Joined { image, axioms });
+        world.standings(&plan, Policy::Reuse).remove("rattle/c")
     };
     let proven = joined(Some(["a".to_owned()].into()));
     assert!(matches!(proven, Some(Standing::Conditional(it)) if it.axioms().is_some()));
@@ -216,7 +226,7 @@ fn a_status_without_a_run_here_is_what_the_cache_shows() {
 #[test]
 fn answers_need_the_proof() {
     let mut plan = Plan::new();
-    let crates = [library("a"), program("c")];
+    let crates = crate::simulate::stacked(&[library("a"), program("c")]);
     let (logic, tools) = (crate::simulate::logic(), crate::simulate::tools());
     plan.add(&crates, &PROVE, &logic, &tools, Some(&printing()))
         .unwrap();

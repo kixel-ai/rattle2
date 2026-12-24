@@ -1,0 +1,18 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌-◌
+from Rattle.wait_race.crate.given use round-given
+from RattleGenerated.Prelude use ⊤
+from std.Option use some
+
+abbrev pub round {𝓁} : round-given {𝓁, _}
+round = record {
+  with_level-ghosts = λ _. record { level = some 4 };
+  with_level-2-ghosts = λ _. record { level = some 4 };
+  new-ghosts = λ _. record { level = some 1 };
+  new-2-ghosts = λ _. record { level = some 1 };
+  new-3-ghosts = λ _. record { level = some 1 };
+  loop-steps = λ _. ⊤;
+  loop-steps-measure = λ now. 5000 - now.steps;
+}

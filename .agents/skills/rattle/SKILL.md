@@ -13,20 +13,15 @@ license: Apache-2.0
 > | Upstream | Here |
 > |---|---|
 > | `bazel run ..dev`, `-- --only PREFIX` | `just check path/to/crate`, `--only PREFIX`: a trial, in seconds, which prints open goals and proves nothing. It doesn't look at what those functions call. |
-> | `bazel build` | `just prove path/to/crate`, which is the verdict. A crate that no program in `rattle/crates.sh` uses needs those below it named first: `path/to/dep path/to/crate`. `just status` says what is proven, and `just explain` why a step ran again. |
+> | `bazel build` | `just prove path/to/crate`, which is the verdict. A crate in `rattle/` has a `snek.toml` with its `deps`. One elsewhere needs those below it named first: `path/to/dep path/to/crate`. `just status` says what is proven, and `just explain` why a step ran again. |
 > | `bazel test`, `.tests.dev` | `just prove --tests path/to/lib` |
 > | `proved = False`, `o3 = True` | `just prove --unproved path/to/bin`, then `rattle/sandbox.sh --offline --proofs /proofs/NAME-unproved` |
-> | `deps`, `const_eval`, a crate's name | The folders' order, always on, and the folder's name |
-> | A verdict | A program's proven MIR in `.tmp/proofs/NAME.mir`. `just mir` rewrites the MIR that we ship, whose Rust each build makes, and `just mir2rs NAME` writes that Rust to `.tmp/generated/NAME` to read. |
+> | `deps`, `const_eval`, a crate's name | `deps` in `snek.toml`, always on, and the folder's name |
+> | A verdict | A program's proven MIR in `.tmp/proofs/NAME.mir`. `just mir NAME` proves one that we translate, keeps its MIR and writes the MIR's hash, and `just upload NAME` uploads it for other hosts. Each build makes Rust of it, which `just rs NAME` writes to `.tmp/generated/NAME` to read. |
 >
 > Upstream paths such as `rattle/docs/GUIDE.md` and `antt/lib` start at `~/.cache/rattle2/3237c1496bb7566637d2bacf51c67d8c984d4e56/src/`, which `just toolchain` fills, and not at this repository. Read our [`rattle/GUIDE.md`](../../../rattle/GUIDE.md) next.
 >
-> **Low-level & non-advertised features** (full APIs, caveats and `mir2rs` support in [references/features.md](references/features.md)):
-> - **Lock-free / avoiding mutexes** (prefer single-owner per worker over lock-free rings; `Relaxed` is acquire/release, costing up to 4.2% on ARM64): `core::sync::atomic::Atomic<T>`, `SetOnce`/`TakeOnce`, `KeyedOnce<K, T>` + `Suits<K>`, `AtomicInvariant`/`history_row`, `os::lock` (Fissile Lock), `os::semaphore`, `Condvar::listen`, `Promise::spawn`, `acquiring`/`releasing` + `OnAccount`.
-> - **OOM-abort freedom & allocators**: `specs/Allows.antt` (`no_more` / `fallible_allocations` banning `heap_aborts`) + `Box::try_new_in`, `Vec::push_within_capacity`, `BTreeMap::try_put`, `Slots::try_*`; `arena::local::Arena`, `Arena::from_block`, `#[global_allocator]`, `Zeroable` / `Vec::zeroed`.
-> - **Fast slice/math/bulk**: `core::slice::{get_disjoint_mut, words::find_byte, are_bytes}`, `eq_in_bulk`/`clone_in_bulk`, `core::slot` bulk ops, `carrying_add`/`borrowing_sub`/`carrying_mul_add`, `NonZero`, `FloatCast`, `Simd` `*_faithful` (1 ULP) and `f64::*_nearest`.
-> - **Proof modularity & syntax**: `core::marker::Brand`, `Model::{given, facts}`, `NAME-short_slices`, scoped `m-default_tactic`, `proofs/Impls.antt` (opaque law proofs), `#![total(derives)]`, `bounds-end`/`bounds-panic`, `#[macro_derive]`, `#[dialect(Rust)]`, `ArcTail` (`Arc<Mutex<dyn Trait>>`).
-> - **Native Rattle binary only (refused by `mir2rs`)**: verified x86-64 `asm fn` (BMI1/BMI2, AVX2, FMA3, AVX-512 VNNI/VBMI2/VPOPCNTDQ; no AES-NI/SHA-NI/PCLMULQDQ/CT), language `&pin mut` + linear `Future::finish(pin self)` + `canceled { .. }` clauses, `std::thread::Scope::defer`, ordered `os::thread_local!`, ~205 `std::os::linux` syscalls (Landlock, `timerfd`, `signalfd4`/`Signals`, `sendfile`/`splice`, `sendmsg`/`recvmsg`, `setsockopt`), `std::fs::logged::Logged`, `std::net::dns::Resolver`, PGO (`profile`) & LTO (`whole_program`).
+> **Low-level & non-advertised features:** read [references/features.md](references/features.md) before adding a `Mutex`, `unsafe`, or foreign glue — it is the single reference for atomics (`Atomic<T>`, `KeyedOnce`/`SetOnce`/`TakeOnce`, `AtomicInvariant`), `specs/Allows.antt` OOM-abort freedom, allocators, slice/bulk/math helpers, proof modularity, and native-only `asm fn`/linear `Future`s/`std::os::linux`, with exact paths, caveats, and `mir2rs` support.
 
 Rattle looks like Rust, but contracts and proofs are written in AnTT, a proof assistant like Agda. Paths here start at the root of Rattle's repository, which holds `rattle/` and `antt/`. From another Bazel module, the `local_path_override` in `MODULE.bazel` names the `rattle/` folder.
 

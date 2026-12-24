@@ -7,7 +7,8 @@ set -euo pipefail
 
 output=$(realpath "$1")
 cd "$(dirname "$0")/.."
-source rattle/pin.sh
+pins=$(rattle/snek.sh pins)
+eval "$pins"
 
 work=$(mktemp -d "$RATTLE_CACHE/work.XXXXXX")
 trap 'rm -rf "$work"' EXIT

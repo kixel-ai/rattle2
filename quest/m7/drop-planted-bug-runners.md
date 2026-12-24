@@ -2,19 +2,20 @@
 
 ## Goal
 
-Delete the Rattle proof-contract mutant runners (`rattle/mutants.py`, `rattle/bugs.py`, `rattle/crate_bugs.py`, `rattle/kodecs_bugs.py`, `rattle/rounds.py`, all 27 `rattle/*/bugs.py`, and `just *-bugs` recipes) so CI and development rely on Rattle's proofs and deterministic differential/parity tests instead of spending ~16 gate hours per week copying crates to plant mutants.
+Delete the Rattle proof-contract mutant runners (`rattle/mutants.py`, `rattle/bugs.py`, `rattle/crate_bugs.py`, `rattle/kodecs_bugs.py`, `rattle/rounds.py`, all per-crate `rattle/*/bugs.py` proof-mutant suites, and their `just *-bugs` recipes) so CI and development rely on Rattle's proofs and differential parity tests instead of spending ~16 gate hours per week copying crates to plant mutants.
 
-Keep [`mir2rs/tests/planted.py`](/mir2rs/tests/planted.py) (which checks the unproved Rust translator against the interpreter) and fast non-copying negative unit tests inside `snek`.
+Keep the two unproved-translator negative checks — [`mir2rs/tests/planted.py`](/mir2rs/tests/planted.py) and the six translator `UNSEEN` cases in [`rattle/mir2wasm/bugs.py`](/rattle/mir2wasm/bugs.py) (`just mir2wasm-bugs`, used by [`m17/mir2wasm-soundness-spike.md`](/quest/m17/mir2wasm-soundness-spike.md)) — plus fast non-copying negative unit tests inside `snek`.
 
 ## Plan
 
-- Remove `rattle/mutants.py`, `rattle/bugs.py`, `rattle/crate_bugs.py`, `rattle/kodecs_bugs.py`, `rattle/rounds.py`, and every `rattle/*/bugs.py` (including `rattle/kuic_base/bugs.py`, `rattle/kuic_wire/bugs.py`, `rattle/mir2wasm/bugs.py`, `rattle/native_relay/bugs.py`).
-- Remove the corresponding `*-bugs` recipes from [`justfile`](/justfile) and any CI/gate references to them, keeping `mir2rs/tests/planted.py` (`[tests.planted]` in [`quest.toml`](/quest.toml)) and `snek`'s own unit tests.
+- Remove `rattle/mutants.py`, `rattle/bugs.py`, `rattle/crate_bugs.py`, `rattle/kodecs_bugs.py`, `rattle/rounds.py`, and every proof-contract `rattle/*/bugs.py` (including `rattle/kuic_base/bugs.py`, `rattle/kuic_wire/bugs.py`, `rattle/native_relay/bugs.py`).
+- Keep `rattle/mir2wasm/bugs.py` (narrowed to its six `UNSEEN` translator negative checks and `just mir2wasm-bugs`) alongside `mir2rs/tests/planted.py`, since `mir2wasm` has no semantic-preservation proof yet and `AGENTS.md` requires translator checks to fail on a deliberately broken translator.
+- Remove the deleted `*-bugs` recipes from [`justfile`](/justfile) and any CI/gate references to them, keeping `mir2rs/tests/planted.py` (`[tests.planted]` in [`quest.toml`](/quest.toml)), `just mir2wasm-bugs`, and `snek`'s own unit tests.
 - Update [`README.md`](/README.md) to drop stale links to removed `bugs.py` files while keeping the exact proven-vs-tested boundaries intact.
 
 **Decisions**
 
-- Decided 2026-12-23: ✅ delete `rattle/mutants.py` and `rattle/*/bugs.py`, supersede [#67](https://github.com/kixel-ai/rattle2/issues/67), and drop `snek bugs`/`snek mutate` from [snek test](/quest/m7/snek-test.md), keeping only `mir2rs/tests/planted.py` and fast unit tests (rejected: keeping opt-in `bugs.py` runners or keeping `#67` / `snek mutate`).
+- Decided 2026-12-23: ✅ delete `rattle/mutants.py` and proof-contract `rattle/*/bugs.py`, supersede [#67](https://github.com/kixel-ai/rattle2/issues/67), and drop `snek bugs`/`snek mutate` from [snek test](/quest/m7/snek-test.md), keeping only translator negative tests (`mir2rs/tests/planted.py` and `rattle/mir2wasm/bugs.py`'s six `UNSEEN` cases) and fast `snek` unit tests (rejected: keeping proof-mutant `bugs.py` runners or keeping `#67` / `snek mutate`).
 
 ## Closes
 
@@ -24,3 +25,4 @@ Keep [`mir2rs/tests/planted.py`](/mir2rs/tests/planted.py) (which checks the unp
 ## Related
 
 - [snek test across targets](/quest/m7/snek-test.md) - already trimmed to `snek test` only
+- [Spike a proof that mir2wasm keeps a program's meaning](/quest/m17/mir2wasm-soundness-spike.md) - relies on the six `UNSEEN` translator cases kept in `rattle/mir2wasm/bugs.py`

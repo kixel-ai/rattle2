@@ -21,6 +21,7 @@ UNIT = [
     ("ledger.rs", "(has(it, Kind::Typing) || has(it, Kind::Verdict))", "true"),
     ("ledger.rs", "        return now;\n    }\n    // The first", "        return now;\n    }\n    if record.was == Was::Proven {\n        return Standing::Proven(Proven { mir: None });\n    }\n    // The first"),
     ("plan.rs", "            true => Claim::Conditional { axioms: None },", "            true => Claim::Proven { mir: None },"),
+    ("plan.rs", "= it.is_foreign || used.iter().any(|it| it.is_foreign);", "= it.is_foreign;"),
     ("plan.rs", "        let claim = Claim::Conditional {\n            axioms: Some((joined, list)),\n        };", "        let _ = list;\n        let claim = Claim::Proven { mir: None };"),
     ("repo.rs", """            if path.starts_with("src/") {""", """            if path.starts_with("sources/") {"""),
     # Which steps run, and when.
@@ -79,6 +80,22 @@ UNIT = [
     ("store.rs", "if it.folder.parent() == Some(runs)", "if true"),
     ("store.rs", "digest.parse() == Ok(Digest::of(text.as_bytes()))", "digest.len() == 64"),
     ("repo.rs", "    let kind = fs::symlink_metadata(&whole)", "    let kind = fs::metadata(&whole)"),
+    # What decides whether a program's files are of these sources.
+    ("repo.rs", "        parts.extend([&rs.exports, &rs.interpreted, &rs.shown]", "        parts.extend([&rs.interpreted, &rs.interpreted, &rs.shown]"),
+    ("repo.rs", "        parts.push(manifest.chain(it).unwrap_or_default().join(\" \"));\n", ""),
+    ("repo.rs", "            owners.max_by_key(|it| it.len())", "            owners.min_by_key(|it| it.len())"),
+    ("repo.rs", "file.exists() || !folder.join(\"proofs\").exists()", "true"),
+    # Which crates there are, and what each can use.
+    ("manifest.rs", "            if is_open {", "            if is_open && open.len() > 100 {"),
+    ("manifest.rs", "skip_while(|it| *it != folder)", "skip_while(|_| false)"),
+    ("manifest.rs", "            if let Some(before) = names.insert(name, folder) {", "            if let Some(before) = names.insert(name, folder).filter(|_| false) {"),
+    ("plan.rs", ".filter(|other| it.below.contains(&other.name))", ".filter(|_| !it.below.is_empty())"),
+    # The MIR that others proved.
+    ("mir.rs", "    ensure!(\n        Digest::of(&bytes) == digest,", "    ensure!(\n        true || Digest::of(&bytes) == digest,"),
+    ("mir.rs", "        fs::read(self.path(digest))\n            .ok()\n            .filter(|it| Digest::of(it) == digest)", "        fs::read(self.path(digest)).ok()"),
+    ("mir.rs", "            .filter(|it| it.state == \"uploaded\")\n", ""),
+    ("mir.rs", "it.state == \"uploaded\" && it.digest", "it.digest"),
+    ("mir.rs", "whole.filter(|it| it.state == \"uploaded\")", "whole.filter(|_| true)"),
 ]
 WITH_RATTLE = [
     (
@@ -93,6 +110,12 @@ WITH_RATTLE = [
     ("step.sh", '"$@" 3>&- </dev/null || status=$?', '"$@" 3>&- </dev/null || status=0'),
     ("main.rs", "if !(is_program && is_library)", "if !is_program || is_library"),
     ("main.rs", "                Kind::Test => goals::of_tests(&text),\n", ""),
+    ("main.rs", "        outcome.ok &= outcome.differs.is_empty();\n", ""),
+    ("main.rs", "if was != sources.of(&manifest, folder)? {", "if was.is_empty() {"),
+    ("mir.rs", "        text == expected,", "        text.lines().count() == expected.lines().count(),"),
+    ("main.rs", "                continue;\n            }\n            let shown = format!(\"{folder}/mir/{name}\");\n            if answers == Answers::Check {", "                continue;\n            }\n            let shown = format!(\"{folder}/mir/{name}\");\n            if answers == Answers::Check && name != mir::HASH_FILE {"),
+    ("main.rs", "!repo.root.join(&old).exists()", "true"),
+    ("main.rs", "others.filter(|it| beside.iter().all(|new| new.0 != *it))", "others.filter(|_| false)"),
     ("repo.rs", "for part in PARTS {", 'for part in ["src", "specs", "lemmas"] {'),
 ]
 

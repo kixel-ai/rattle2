@@ -44,7 +44,7 @@ struct Bits(Vec<bool>);
 impl Bits {
     fn put(&mut self, count: u32, value: u64) {
         self.0
-            .extend((0..count).rev().map(|at| value >> at & 1 == 1));
+            .extend((0..count).rev().map(|at| at < 64 && value >> at & 1 == 1));
     }
 
     fn golomb(&mut self, value: u32) {
@@ -455,6 +455,42 @@ pub fn sets(random: &mut Pcg64Mcg) -> Vec<u8> {
     script
 }
 
+/// More sets than an `avcC` can have, and than any stream has: each number of an SPS, and then of a PPS.
+pub fn crowds() -> Vec<Vec<u8>> {
+    let frame = |header: &[u8], count: u32, rest: &[u8]| {
+        let mut frame = Vec::new();
+        for number in 0..count {
+            let mut bits = Bits::default();
+            bits.golomb(number);
+            let mut unit = bits.unit(header);
+            unit.extend(rest);
+            frame.extend([0, 0, 1]);
+            frame.extend(unit);
+        }
+        frame
+    };
+    let mut all = Vec::new();
+    for options in 0..4 {
+        for (sequences, pictures) in [(31, 1), (32, 1), (1, 255), (1, 256), (32, 256)] {
+            let mut script = vec![options];
+            let (sps, pps): (&[u8], &[u8]) = if options % 2 == 1 {
+                (HEVC_SETS[0], b"\x44\x01")
+            } else {
+                (b"\x67\x64\x00\x28", b"\x68")
+            };
+            for units in [
+                frame(sps, sequences, b"\x80"),
+                frame(pps, pictures, b"\x80"),
+            ] {
+                script.push(1);
+                put(&mut script, &units);
+            }
+            all.push(script);
+        }
+    }
+    all
+}
+
 /// A codec, what its catalog says, a record, and how long the prefixes in its frames are if it has one.
 fn video(random: &mut Pcg64Mcg) -> (u8, Vec<u8>, Option<usize>) {
     let codec = pick(random, &[0, 0, 1, 1, 2, 3, 4, 5]);
@@ -530,9 +566,10 @@ pub fn outcome(name: &str, whole: &[u8]) -> String {
             }
         }
         _ => match whole {
+            [0] => "waits".into(),
             [error] => format!("error {error}"),
             _ if whole.windows(4).any(|it| it == b"moov") => "an init segment".into(),
-            [.., 2, error] => format!("no init segment, error {error}"),
+            [.., 2, error @ 1..=255] => format!("no init segment, error {error}"),
             _ => "waits".into(),
         },
     }

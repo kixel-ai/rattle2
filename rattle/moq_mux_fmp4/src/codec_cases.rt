@@ -95,7 +95,12 @@ fn video(codec: u8, options: u8, record: &[u8]) -> heads::Rendition {
     heads::Rendition {
         // The last is another video.
         codec: if codec % 6 == 5 { 8 } else { codec % 6 },
-        details: [if options / 64 == 0 { 77 } else { 100 }, 0, 40, 0, 0, 0, 0, 0, 0, 0, 0, 93],
+        details: match codec % 6 {
+            1 => [1, 0x60, 0, 0, 0, 0x90, 0, 0, 0, 0, 0, 93],
+            2 => [0, 8, 0, 8, 0, 1, 1, 0, 0, 0, 0, 0],
+            4 => [0, 40, 8, 1, 1, 1, 1, 0, 0, 0, 0, 0],
+            _ => [if options / 64 == 0 { 77 } else { 100 }, 0, 40, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        },
         is_in_band: options % 2 == 1,
         width: if has_size { Some(640) } else { None },
         height: if has_size || options / 4 % 4 == 2 { Some(360) } else { None },

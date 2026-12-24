@@ -73,6 +73,11 @@ abbrev pub sets : List Set → List ℕ
 sets [] = []
 sets (it ∷ rest) = sized it.bytes ++ sets rest
 
+-- What those of a kind take, with 4 bytes of each for its length.
+abbrev pub held_of : (kind : ℕ) → List Set → ℕ
+held_of kind [] = 0
+held_of kind (it ∷ rest) = cond (eqb (it.place / 16384) kind) (4 + length it.bytes) 0 + held_of kind rest
+
 abbrev pub slice_in : Codec → (unit : List ℕ) → Bool
 slice_in codec [] = false
 slice_in codec (header ∷ _) = is_slice codec header

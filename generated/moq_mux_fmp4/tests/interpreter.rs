@@ -30,4 +30,5 @@ macro_rules! agree {
 
 agree! {
     write_cases segment_cases remux_cases scale_cases init_cases pass_cases stream_cases catalog_cases
+    sets_cases sizes_cases muxer_cases
 }

@@ -38,20 +38,23 @@ pub struct Transform {
     codec: Codec,
     keep: Keep,
     sets: Sets,
-    record: Option<Vec<u8>>,
+    made: Option<Vec<u8>>,
     /// How often the record was made.
     version: u64,
+    ghost small: { (it : _) → made ≡ Some it → length it ≤ sets.max_bytes + 32 },
 }
 
 impl Transform {
-    /// `max_bytes` is what the parameter sets may take, so a keyframe grows by no more, and a record is never much larger.
+    /// `max_bytes` is what the parameter sets may take, so a keyframe grows by no more, and a record has at most 32 bytes more.
     pub fn new(codec: Codec, keep: Keep, max_bytes: usize) -> Transform {
-        Transform { codec, keep, sets: Sets::new(max_bytes), record: None, version: 0 }
+        Transform { codec, keep, sets: Sets::new(max_bytes), made: None, version: 0 }
     }
 
     /// The record of the last sets, once there was one of each kind. Always `None` if they stay in the samples.
-    pub fn record(&self) -> Option<&[u8]> {
-        match &self.record {
+    pub fn record(&self) -> Option<&[u8]>
+        ensures { (it : _) → result ≡ Some it → length it.now ≤ self.now.sets.max_bytes + 32 }
+    {
+        match &self.made {
             Some(it) => Some(it.as_slice()),
             None => None,
         }
@@ -78,7 +81,7 @@ impl Transform {
                 records::hvcc(sets)?
             }
         };
-        self.record = Some(record);
+        self.made = Some(record);
         self.version = self.version.wrapping_add(1);
         Ok(())
     }

@@ -1,4 +1,4 @@
-from RattleGenerated.Prelude use ThisTarget
+from RattleGenerated.Prelude use ThisTarget, inl, inr
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Fragments
@@ -11,10 +11,26 @@ pub mod Whole
 
 pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
 
-from Rattle.moq_mux_core.crate.needs use annexb-find_start_code-returns-clause-none-goal
-from native.List use elements
+from Prim.Native.Nat use ◌-◌
+from Rattle.moq_mux_core.crate.needs use annexb-find_start_code-returns-clause-none-goal, annexb-next_unit-returns-clause-clear-goal
+from Rattle.moq_mux_core.specs use IsCode
+from Rattle.moq_mux_core.specs.Lemmas.Codes use behind
+from native.List use drop, elements
+from std.Path use subst, sym
 
 -- A start code ends inside the buffer, so none begins at its last two bytes.
 pub annexb-find_start_code-returns-clause-none {𝓁} : annexb-find_start_code-returns-clause-none-goal {𝓁}
 annexb-find_start_code-returns-clause-none known _ i code =
     grind (elements, known.scan.invariant.1 i, code.2)
+
+-- A code within the unit would begin before the one that was found behind it.
+pub annexb-next_unit-returns-clause-clear {𝓁} : annexb-next_unit-returns-clause-clear-goal {𝓁}
+annexb-next_unit-returns-clause-clear known it is i after before code =
+    let there = subst (λ rest. IsCode rest (i - known.in-Some.field-0)) (sym known.split_at.ensures.rest)
+        (behind known.args.data.now known.in-Some.field-0 i (grind) code) in
+    elim known.match-find_start_code.branch [
+      | inl way ↦
+        let found = known.find_start_code.ensures.found way.in-Some-find_start_code.field-0 way.in-Some-find_start_code.is in
+        found.4 (i - known.in-Some.field-0) (grind (found.0, way.at.ensures.value, way.end.is, way.end-is, known.new.ensures.value)) there
+      | inr way ↦ known.find_start_code.ensures.none way.in-None-find_start_code.is (i - known.in-Some.field-0) there
+    ]

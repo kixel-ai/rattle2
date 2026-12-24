@@ -9,7 +9,7 @@ use rbsp::bits::BitReader;
 use rbsp::escape::unescape;
 
 use crate::transform::Error;
-use crate::units::{put_unit, set_kind, PPS, SPS, VPS};
+use crate::units::{put_unit, set_kind, SPS, VPS};
 
 /// All that is read of a set to find its number: up to 90 bytes of an SPS, and what keeps start codes out of them.
 const LEAD: usize = 256;
@@ -42,7 +42,7 @@ fn skip_levels(r: &mut BitReader<'_>, count: u8) -> Option<()> {
     // The general profile, and its level.
     r.skip(96).ok()?;
     let mut bits: u32 = 0;
-    'present: for _ in 0..count {
+    'present: for level in 0..count {
         bits += if r.flag().ok()? { 88 } else { 0 };
         bits += if r.flag().ok()? { 8 } else { 0 };
     }
@@ -109,8 +109,8 @@ fn find<'a>(codec: Codec, data: &'a [u8], units: &[Span]) -> Result<Vec<Found<'a
 {
     // Each has its place above its index, so that a sort puts the last of a place behind the others.
     let mut order: Vec<u64> = Vec::new();
-    'units: for (index, span) in units.iter().enumerate() {
-        let unit = within(data, *span);
+    'units: for index in 0..units.len() {
+        let unit = within(data, units[index]);
         let Some(header) = unit.first() else { continue 'units };
         let kind = set_kind(codec, *header);
         if kind != 0 {
@@ -146,7 +146,9 @@ pub struct Sets {
 
 impl Sets {
     /// None yet. They never take more than `max_bytes`, with 4 bytes of each for its length.
-    pub fn new(max_bytes: usize) -> Sets {
+    pub fn new(max_bytes: usize) -> Sets
+        ensures { (result.all ≡ []) × (result.max_bytes ≡ max_bytes) }
+    {
         Sets { all: Vec::new(), held: 0, max_bytes }
     }
 
@@ -270,5 +272,3 @@ pub fn kind_of(place: u16) -> u8
 pub fn layer_of(place: u16) -> u8 {
     (place / 256 % 64) as u8
 }
-
-pub const KINDS: [u8; 3] = [VPS, SPS, PPS];

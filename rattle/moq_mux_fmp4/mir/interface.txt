@@ -47,17 +47,6 @@ public_fn moq_mux_fmp4::cases::catalog {
     parameter bytes "&[u8]"
     result "Vec<u8>" "alloc::vec::Vec"
 }
-public_type moq_mux_fmp4::catalogs::Learnt {
-    doc What a frame says that its catalog left out, or that changed: the codec's record, and how large the pictures are.
-    derive "Clone"
-    derive "Drop"
-    field "record" "Option<Vec<u8>>" public
-    field "size" "Option<(u32, u32)>" public
-    send
-    sync
-    implements "Clone"
-    drop "moq_mux_fmp4::catalogs::Learnt::impl-Drop::drop"
-}
 public_type moq_mux_fmp4::catalogs::Listed {
     doc A rendition of the catalog.
     derive "Clone"
@@ -76,10 +65,9 @@ public_type moq_mux_fmp4::catalogs::Mark {
     derive "Drop"
     enum
     variant "Frame" tuple
-    doc A frame and its group.
+    doc A frame as its track has it, and its group. What its catalog left out is read from it.
     field "0" "Given" private
     field "1" "u64" private
-    field "2" "Option<Learnt>" private
     variant "Read" unit
     doc Something that isn't a frame of its own.
     variant "End" tuple
@@ -212,6 +200,102 @@ public_fn "moq_mux_fmp4::catalogs::impl-Broadcast::states" {
     receiver "&self" "moq_mux_fmp4::catalogs::Broadcast"
     result "Vec<State>" "alloc::vec::Vec" "moq_mux_fmp4::catalogs::State"
 }
+public_fn moq_mux_fmp4::codec_cases::sets {
+    doc Makes samples of up to 255 frames, with the parameter sets in them or in a record.
+    total
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn moq_mux_fmp4::codec_cases::sizes {
+    doc Reads the size in a record and in a frame of each codec, apart and together.
+    total
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_fn moq_mux_fmp4::codec_cases::muxer {
+    doc Runs a `Muxer` over up to 255 frames: what each one's picture is, its sample, and the init segment behind it.
+    total
+    parameter bytes "&[u8]"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
+public_type moq_mux_fmp4::codecs::Units {
+    doc Samples of H.264 or H.265 made of frames that have start codes.
+    derive "Drop"
+    field "own" "Transform" private
+    send
+    sync
+    drop "moq_mux_fmp4::codecs::Units::impl-Drop::drop"
+}
+public_fn "moq_mux_fmp4::codecs::impl-Units::new" {
+    doc `is_kept` says that the parameter sets stay in the samples, or else they go to a record.
+    on "Units" "moq_mux_fmp4::codecs::Units"
+    total
+    parameter is_h265 "bool"
+    parameter is_kept "bool"
+    result "Units" "moq_mux_fmp4::codecs::Units"
+}
+public_fn "moq_mux_fmp4::codecs::impl-Units::take" {
+    doc The sample of a frame, or `None` if it has no picture.
+    on "Units" "moq_mux_fmp4::codecs::Units"
+    total
+    receiver "&mut self" "moq_mux_fmp4::codecs::Units"
+    parameter frame "&[u8]"
+    parameter is_keyframe "bool"
+    result "Result<Option<Vec<u8>>, u8>" "alloc::vec::Vec"
+}
+public_fn "moq_mux_fmp4::codecs::impl-Units::record" {
+    on "Units" "moq_mux_fmp4::codecs::Units"
+    total
+    receiver "&self" "moq_mux_fmp4::codecs::Units"
+    result "Option<Vec<u8>>" "alloc::vec::Vec"
+}
+public_fn moq_mux_fmp4::codecs::declared {
+    doc The size that the record says, or else a keyframe of a codec without one.
+    total
+    parameter codec "u8"
+    parameter record "&[u8]"
+    parameter frame "&[u8]"
+    result "Result<Option<(u32, u32)>, u8>"
+}
+public_type moq_mux_fmp4::codecs::Muxer {
+    doc What a `Muxer` knows of its rendition, and what it does with each frame.
+    derive "Drop"
+    field "config" "Rendition" private
+    field "track" "Track" private
+    send
+    sync
+    drop "moq_mux_fmp4::codecs::Muxer::impl-Drop::drop"
+}
+public_fn "moq_mux_fmp4::codecs::impl-Muxer::new" {
+    doc The rendition's record is the catalog's.
+    on "Muxer" "moq_mux_fmp4::codecs::Muxer"
+    total
+    parameter config "Rendition" "mux_catalog::rendition::Rendition"
+    result "Result<Muxer, u8>" "moq_mux_fmp4::codecs::Muxer"
+}
+public_fn "moq_mux_fmp4::codecs::impl-Muxer::take" {
+    doc The sample of a frame, or `None` if it has no picture.
+    on "Muxer" "moq_mux_fmp4::codecs::Muxer"
+    total
+    receiver "&mut self" "moq_mux_fmp4::codecs::Muxer"
+    parameter frame "&[u8]"
+    result "Result<Option<Vec<u8>>, u8>" "alloc::vec::Vec"
+}
+public_fn "moq_mux_fmp4::codecs::impl-Muxer::picture_size" {
+    doc How large the picture of a keyframe is, which leaves `init` as it is.
+    on "Muxer" "moq_mux_fmp4::codecs::Muxer"
+    total
+    receiver "&mut self" "moq_mux_fmp4::codecs::Muxer"
+    parameter keyframe "&[u8]"
+    result "Result<Option<(u32, u32)>, u8>"
+}
+public_fn "moq_mux_fmp4::codecs::impl-Muxer::init" {
+    doc The init segment, or `None` until a frame says what the catalog leaves out. It doesn't turn the picture.
+    on "Muxer" "moq_mux_fmp4::codecs::Muxer"
+    total
+    receiver "&self" "moq_mux_fmp4::codecs::Muxer"
+    result "Result<Option<Vec<u8>>, u8>" "alloc::vec::Vec"
+}
 public_fn moq_mux_fmp4::heads::init {
     doc The init segment of a file with these tracks, the videos first. If there are more than one, nobody says which error it is.
     total
@@ -219,8 +303,7 @@ public_fn moq_mux_fmp4::heads::init {
     result "Result<Vec<u8>, u8>" "alloc::vec::Vec"
 }
 public_fn moq_mux_fmp4::heads::single {
-    doc The init segment of a track by itself, as a `Muxer` writes it, or `None` until a keyframe says what the catalog leaves out. It
-    doc doesn't turn the picture.
+    doc The init segment of a track as a `Muxer` writes it, or `None` until a keyframe says what the catalog leaves out.
     total
     parameter it "&Rendition" "mux_catalog::rendition::Rendition"
     result "Result<Option<Vec<u8>>, u8>" "alloc::vec::Vec"
@@ -506,6 +589,21 @@ public_fn moq_mux_fmp4::catalog_cases {
     parameter bytes "&[u8]"
     result "u64"
 }
+public_fn moq_mux_fmp4::sets_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_mux_fmp4::sizes_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
+public_fn moq_mux_fmp4::muxer_cases {
+    total
+    parameter bytes "&[u8]"
+    result "u64"
+}
 crate rangemap
 crate record
 crate moq_mux_core
@@ -523,8 +621,8 @@ public_type mux_catalog::rendition::Rendition {
     derive "Drop"
     field "codec" "u8" public
     doc 0 to 4 are H.264, H.265, AV1, VP8 and VP9. 5 to 7 are Opus, AAC and FLAC. 8 is another video, and the rest other audio.
-    field "details" "[u8; 8]" public
-    doc The numbers of the codec's string.
+    field "details" "[u8; 12]" public
+    doc The numbers of the codec's string. Of H.265 they are what its record has from the profile to the level.
     field "is_in_band" "bool" public
     doc Its H.264 or H.265 has parameter sets in the samples.
     field "width" "Option<u32>" public
@@ -553,3 +651,9 @@ public_type mux_catalog::rendition::Rendition {
     implements "Clone"
     drop "mux_catalog::rendition::Rendition::impl-Drop::drop"
 }
+crate rbsp
+crate kodecs_h265
+crate mux_sets
+crate av1_sequence
+crate kodecs_h264
+crate mux_size

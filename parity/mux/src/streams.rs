@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::Run;
-use crate::video::put;
+use crate::video::{crowds, outcome, put};
 
 /// Splits Annex B in front of each delimiter.
 fn access_units(data: &[u8], delimiter: &[u8]) -> Vec<Vec<u8>> {
@@ -58,9 +58,13 @@ fn all() -> Vec<(u8, Vec<Vec<u8>>)> {
     all.into_iter().collect()
 }
 
-/// Scripts of each target that run these streams, whole and without any one frame.
+/// Scripts of each target that run these streams, whole and without any one frame, and some with more sets than fit.
 pub fn scripts(target: &str) -> Vec<Vec<u8>> {
-    let mut scripts = Vec::new();
+    let mut scripts = if target == "sets" {
+        crowds()
+    } else {
+        Vec::new()
+    };
     for (codec, frames) in all() {
         for options in 0..=1 {
             for left_out in 0..=frames.len() {
@@ -97,9 +101,10 @@ pub fn compare(target: &str, port: Run, real: Run) {
         assert!(port(script) == real(script), "{target}: {script:02x?}");
     }
     if !scripts.is_empty() {
-        println!(
-            "{target}: the same for {} scripts of real streams",
-            scripts.len()
-        );
+        let mut outcomes = BTreeMap::<String, u32>::new();
+        for script in &scripts {
+            *outcomes.entry(outcome(target, &real(script))).or_default() += 1;
+        }
+        println!("{target} of real streams: {outcomes:?}");
     }
 }

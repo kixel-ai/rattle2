@@ -4,7 +4,7 @@ use kodecs_h265::nal::Nalu;
 use kodecs_h265::sps::Sps;
 use rbsp::escape::unescape;
 
-use crate::sets::{kind_of, layer_of, Set, Sets, KINDS};
+use crate::sets::{kind_of, layer_of, Set, Sets};
 use crate::transform::Error;
 use crate::units::{PPS, SPS};
 
@@ -22,7 +22,9 @@ fn count(all: &[Set], kind: u8) -> usize
 }
 
 /// Copies the sets of a kind, each behind its length in 2 bytes.
-fn put_kind(out: &mut Vec<u8>, all: &[Set], kind: u8) -> Result<(), Error> {
+fn put_kind(out: &mut Vec<u8>, all: &[Set], kind: u8) -> Result<(), Error>
+    ensures { length out.new ≤ length out.old + specs.held_of kind all.now }
+{
     'sets: for it in all {
         if kind_of(it.place) == kind {
             let Ok(len) = u16::try_from(it.bytes.len()) else { return Err(Error::TooLarge) };
@@ -31,6 +33,19 @@ fn put_kind(out: &mut Vec<u8>, all: &[Set], kind: u8) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+/// An array of the sets with this `nal_unit_type`: 32 to 34, a VPS, an SPS and a PPS.
+fn put_array(out: &mut Vec<u8>, all: &[Set], number: u8) -> Result<(), Error>
+    requires { (32 ≤ number) × (number ≤ 34) }
+    ensures { length out.new ≤ length out.old + 3 + specs.held_of (number - 31) all.now }
+{
+    let kind = number - 31;
+    // It's whole.
+    out.push(0x80 | number);
+    let Ok(count) = u16::try_from(count(all, kind)) else { return Err(Error::TooLarge) };
+    out.extend_from_slice(&count.to_be_bytes());
+    put_kind(out, all, kind)
 }
 
 /// The first SPS, of the base layer.
@@ -44,7 +59,9 @@ fn first_sps(all: &[Set]) -> Result<&[u8], Error> {
 }
 
 /// A record of the H.264 sets, or an error if it can't have them all.
-pub fn avcc(sets: &Sets) -> Result<Vec<u8>, Error> {
+pub fn avcc(sets: &Sets) -> Result<Vec<u8>, Error>
+    ensures { (it : _) → result ≡ Ok it → length it ≤ sets.now.max_bytes + 32 }
+{
     let all = sets.all();
     let &[_, profile, constraints, level, ..] = first_sps(all)? else { return Err(Error::Sps) };
     // 5 bits, and a byte.
@@ -82,7 +99,9 @@ pub fn parse_sps(unit: &[u8]) -> Option<Sps> {
 }
 
 /// A record of the H.265 sets, or an error if it can't have them all.
-pub fn hvcc(sets: &Sets) -> Result<Vec<u8>, Error> {
+pub fn hvcc(sets: &Sets) -> Result<Vec<u8>, Error>
+    ensures { (it : _) → result ≡ Ok it → length it ≤ sets.now.max_bytes + 32 }
+{
     let all = sets.all();
     let first = first_sps(all)?;
     let sps = parse_sps(first).ok_or(Error::Sps)?;
@@ -96,13 +115,9 @@ pub fn hvcc(sets: &Sets) -> Result<Vec<u8>, Error> {
     let nested = if sps.temporal_id_nesting_flag { 4 } else { 0 };
     out.push(sps.max_sub_layers_minus1.wrapping_add(1) % 8 * 8 | nested | 3);
     out.push(3);
-    'kinds: for kind in KINDS {
-        // Whole, and from 32.
-        out.push(0x80 | 31 + kind);
-        let Ok(count) = u16::try_from(count(all, kind)) else { return Err(Error::TooLarge) };
-        out.extend_from_slice(&count.to_be_bytes());
-        put_kind(&mut out, all, kind)?;
-    }
+    put_array(&mut out, all, 32)?;
+    put_array(&mut out, all, 33)?;
+    put_array(&mut out, all, 34)?;
     Ok(out)
 }
 

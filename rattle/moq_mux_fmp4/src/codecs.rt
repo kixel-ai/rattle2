@@ -12,7 +12,9 @@ use mux_size::vpx::VpxError;
 /// How many bytes the parameter sets of a track may take. A stream has a few hundred, and a publisher could send any number.
 pub const MAX_SETS: usize = 1 << 20;
 
-fn unit_error(error: NalError) -> u8 {
+fn unit_error(error: NalError) -> u8
+    ensures { result ≤ 5 }
+{
     match error {
         NalError::MissingStartCode => 1,
         NalError::InvalidStartCode => 2,
@@ -22,7 +24,9 @@ fn unit_error(error: NalError) -> u8 {
     }
 }
 
-fn sets_error(error: transform::Error) -> u8 {
+fn sets_error(error: transform::Error) -> u8
+    ensures { result ≤ 16 }
+{
     match error {
         transform::Error::Unit(error) => unit_error(error),
         transform::Error::Number(_) => 6,
@@ -34,7 +38,9 @@ fn sets_error(error: transform::Error) -> u8 {
     }
 }
 
-fn size_error(error: size::Error) -> u8 {
+fn size_error(error: size::Error) -> u8
+    ensures { result ≤ 16 }
+{
     match error {
         size::Error::Unit(error) => unit_error(error),
         size::Error::NoSps => 8,
@@ -47,7 +53,9 @@ fn size_error(error: size::Error) -> u8 {
     }
 }
 
-pub(crate) fn number(error: track::Error) -> u8 {
+pub(crate) fn number(error: track::Error) -> u8
+    ensures { result ≤ 16 }
+{
     match error {
         track::Error::Sets(error) => sets_error(error),
         track::Error::Size(error) => size_error(error),
@@ -151,11 +159,11 @@ pub struct Muxer {
 impl Muxer {
     /// The rendition's record is the catalog's.
     pub fn new(config: Rendition) -> Result<Muxer, u8> {
-        let track = track(&config, false)?;
         // A `Muxer` can't have such a scale, which has to fit a QUIC varint.
         if !matches!(heads::scale(&config).0, 1..=0x3fff_ffff_ffff_ffff) {
             return Err(44);
         }
+        let track = track(&config, false)?;
         Ok(Muxer { config, track })
     }
 

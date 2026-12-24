@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use hang::catalog::{AudioCodec, AudioConfig, H264, VideoCodec, VideoConfig};
+use hang::catalog::{AudioCodec, AudioConfig, Container, H264, VideoCodec, VideoConfig};
 use moq_net::Timescale;
 
 use super::{HangWire, Kind, Muxer};
@@ -54,4 +54,25 @@ pub(crate) fn muxer(kind: crate::writer::Kind) -> Result<Muxer, u8> {
         default_frame: Duration::from_nanos(kind.cadence),
         opus: !kind.is_video && kind.is_opus,
     })
+}
+
+/// Makes one as always, but for this scale, and doesn't open the init segment of its container to read samples.
+pub(crate) fn of_video(config: &VideoConfig, timescale: Timescale) -> crate::Result<Muxer> {
+    let mut plain = config.clone();
+    (plain.container, plain.framerate) = (Container::Legacy, None);
+    let mut muxer = Muxer::video(&plain)?;
+    if let Kind::Video(own) = &mut muxer.kind {
+        (own.container, own.framerate) = (config.container.clone(), config.framerate);
+    }
+    muxer.timescale = timescale;
+    Ok(muxer)
+}
+
+pub(crate) fn of_audio(config: &AudioConfig, timescale: Timescale) -> crate::Result<Muxer> {
+    let mut plain = config.clone();
+    (plain.container, plain.sample_rate) = (Container::Legacy, 48_000);
+    let mut muxer = Muxer::audio(&plain)?;
+    muxer.kind = Kind::Audio(config.clone());
+    muxer.timescale = timescale;
+    Ok(muxer)
 }

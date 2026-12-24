@@ -260,12 +260,13 @@ fn extended(init: Bytes) -> crate::Result<Bytes> {
 
 /// `Muxer::init`, before any group was read.
 pub(crate) fn single(it: &Rendition) -> Result<Option<Vec<u8>>, u8> {
+    let timescale = moq_net::Timescale::new(scale(it).0).map_err(|_| 44)?;
     let muxer = if it.is_video() {
         let mut config = it.video();
         config.description = it.record.clone().map(Bytes::from);
-        muxer::Muxer::video(&config)
+        muxer::open::of_video(&config, timescale)
     } else {
-        muxer::Muxer::audio(&it.audio())
+        muxer::open::of_audio(&it.audio(), timescale)
     }
     .map_err(codecs::number)?;
     let init = muxer.init().and_then(|it| it.map(extended).transpose());

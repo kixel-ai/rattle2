@@ -1,0 +1,59 @@
+-- What the proofs need of lists of listeners.
+from RattleGenerated.Prelude use List, None, Option, Some, [], length, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌≡◌, ◌∷◌, refl
+from Prim.Native.Nat use suc, zero
+from native.List use drop, get_elem?, take
+from Rattle.moq_handoff.specs.Taker use AreWhole, Leaves, gathered, link_last, total
+from Rattle.moq_handoff.types use taker-Entry as Entry, taker-Held as Held
+from std.List use append-nil, append_assoc
+from std.Path use ap, sym, ◌∙◌
+
+pub total_snoc : (entries : List Entry) (entry : Entry) → total (entries ++ [ entry ]) ≡ total entries + entry.count
+total_snoc [] entry = grind
+total_snoc (first ∷ rest) entry = grind only (total_snoc rest entry)
+
+pub gathered_snoc : {S : Type 0} (held : List (Held S)) (it : Held S) → gathered (held ++ [ it ]) ≡ it.sockets ++ gathered held
+gathered_snoc [] it = sym (append-nil it.sockets)
+gathered_snoc (first ∷ rest) it = ap (λ sockets. sockets ++ first.sockets) (gathered_snoc rest it) ∙ append_assoc it.sockets (gathered rest) first.sockets
+
+pub whole_snoc : {S : Type 0} (held : List (Held S)) (it : Held S)
+    → AreWhole held
+    → length it.sockets ≡ it.entry.count
+    → AreWhole (held ++ [ it ])
+whole_snoc [] _ _ own = (own, _)
+whole_snoc (_ ∷ rest) it whole own = (whole.0, whole_snoc rest it whole.1 own)
+
+mod _ {A : Type 0} where
+  -- A list, around one of its elements.
+  pub around : (list : List A) (at : ℕ) {it : A} → get_elem? list at ≡ Some it → list ≡ take at list ++ it ∷ drop (suc at) list
+  around [] _ found = absurd (grind only found)
+  around (_ ∷ _) zero found = grind only found
+  around (first ∷ rest) (suc at) found = ap (first ∷◌) (around rest at found)
+
+  none_after : (list : List A) → drop (length list) list ≡ []
+  none_after [] = refl
+  none_after (_ ∷ rest) = none_after rest
+
+  -- What `Vec::pop` leaves, with what it gives.
+  pub popped : (old new : List A) (out : Option A)
+      → out ≡ get_elem? old (length old - 1)
+      → new ≡ take (length old - 1) old
+      → (out ≡ None → length old ≡ 0)
+      → link_last new out ≡ old
+  popped [] new None _ rest _ = grind only rest
+  popped (_ ∷ _) _ None _ _ some = absurd (grind only (some refl))
+  popped [] _ (Some _) last _ _ = absurd (grind only last)
+  popped (first ∷ more) new (Some it) last rest _ =
+      let less : length (first ∷ more) - 1 ≡ length more = omega in
+      let parts = around (first ∷ more) (length more) (ap (get_elem? (first ∷ more)) (sym less) ∙ sym last) in
+      ap (λ front. front ++ [ it ]) (rest ∙ ap (λ at. take at (first ∷ more)) less)
+      ∙ ap (λ after. take (length more) (first ∷ more) ++ it ∷ after) (sym (none_after more))
+      ∙ sym parts
+
+-- What `Vec::remove` gives has left the list.
+pub leaves : {S : Type 0} (old new : List (Held S)) (at : ℕ) {it : Held S}
+    → get_elem? old at ≡ Some it
+    → new ≡ take at old ++ drop (at + 1) old
+    → Leaves old new it
+leaves old new at {it} found rest =
+    let next : at + 1 ≡ suc at = omega in
+    (take at old, drop (suc at) old, around old at found, rest ∙ ap (λ from. take at old ++ drop from old) next)

@@ -16,7 +16,7 @@ pub enum ParseError {
     NalType(u8),
     MissingSps(u8),
     MissingPps(u8),
-    /// It is longer than the caller allows, or than [`crate::bits::MAX_BYTES`].
+    /// It is longer than the caller allows, or than [`rbsp::bits::MAX_BYTES`].
     Budget,
     /// The picture is larger than its level allows.
     Level,
@@ -26,4 +26,17 @@ pub fn ensure(valid: bool, field: &'static str) -> Result<(), ParseError>
     ensures { result ≡ Ok _ → valid ≡ true }
 {
     if valid { Ok(()) } else { Err(ParseError::Invalid(field)) }
+}
+
+impl From<rbsp::Error> for ParseError {
+    fn from(error: rbsp::Error) -> ParseError {
+        match error {
+            rbsp::Error::Eof => ParseError::Eof,
+            rbsp::Error::Golomb => ParseError::Golomb,
+            rbsp::Error::Range(value, min, max) => ParseError::Range(value, min, max),
+            rbsp::Error::NoStopBit => ParseError::Invalid("rbsp_stop_one_bit"),
+            rbsp::Error::Trailing => ParseError::Invalid("data after rbsp_trailing_bits"),
+            rbsp::Error::Budget => ParseError::Budget,
+        }
+    }
 }

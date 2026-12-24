@@ -14,7 +14,6 @@ Audit Rattle's ~205 verified `std::os::linux` syscalls, `std::io` vectored/socke
 
 ## Related
 
-- [Relay cluster links, handoff and shutdown](/quest/m11/moq-edge-protocols-and-relay/relay-handoff.md) - signal and drain semantics
 - [Move snek's core to a native Rattle binary](/quest/m12/snek-native-rattle.md) - verified `Logged` FS and `std::env` candidate
 - [Native x86-64 QUIC relay](/quest/m16/native-quic-relay.md) - consumes Landlock, `timerfd`, and `Signals`
 

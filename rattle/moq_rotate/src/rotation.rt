@@ -19,8 +19,8 @@ pub struct Dialed<L> {
 pub enum Renewal<L> {
     /// The live connection has it.
     Settled,
-    /// The live connection was asked to take it.
-    Asked,
+    /// The live connection was asked to take it, by this number.
+    Asked(u64),
     /// Rust shall dial a connection with it.
     Dial,
     /// That connection is being set up.
@@ -33,8 +33,8 @@ pub enum Renewal<L> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Act {
     Nothing,
-    /// Give the live connection the new token.
-    Ask,
+    /// Give the live connection the new token. Its answer goes to `answered` with this number.
+    Ask(u64),
     /// Dial with the new token, and say so with `dialed`.
     Dial,
 }
@@ -48,12 +48,14 @@ pub struct Rotation<L> {
     backoff: Backoff,
     /// The number of the next connection.
     next: u64,
+    /// The number of the next ask.
+    asks: u64,
 }
 
 /// What is left of a link whose live connection ended.
 #[derive(Drop)]
 pub enum Lost<L> {
-    /// The one that was being set up carries on.
+    /// The one that was being set up is the live one now. If its setup fails, that is `lost` too, and not `failed`.
     Carries(Rotation<L>, L),
     /// There is none.
     Ends(L, Leaving<L>),
@@ -70,6 +72,7 @@ impl<L> Rotation<L> {
             leaving: Leaving::new(),
             backoff: Backoff::new(),
             next: 1,
+            asks: 0,
         }
     }
 
@@ -102,13 +105,18 @@ impl<L> Rotation<L> {
     /// token, so it is given back to be closed.
     pub fn changed(&mut self, asks: bool) -> (Act, Option<L>)
         ensures keeps { specs.Keeps self.old self.new }
-        ensures renews { specs.Renews asks self.old.renewal self.new.renewal result.0 }
+        ensures renews {
+            specs.Renews (asks && not (eqb self.old.asks (2 ^ 64 - 1))) self.old.asks self.old.renewal self.new.renewal result.0
+        }
+        ensures counts { (ask : _) → result.0 ≡ types.Ask ask → (ask ≡ self.old.asks) × (ask < self.new.asks) }
         ensures drops { result.1 ≡ specs.replacing self.old.renewal }
     {
         self.backoff = Backoff::new();
-        if asks && matches!(self.renewal, Renewal::Settled | Renewal::Asked) {
-            self.renew(Renewal::Asked);
-            return (Act::Ask, None);
+        let ask = self.asks;
+        if asks && ask != u64::MAX && matches!(self.renewal, Renewal::Settled | Renewal::Asked(_)) {
+            self.asks = ask + 1;
+            self.renew(Renewal::Asked(ask));
+            return (Act::Ask(ask), None);
         }
         if let Renewal::Replacing(next) = std::mem::replace(&mut self.renewal, Renewal::Dial) {
             let Dialed { id: _, link } = next;
@@ -117,14 +125,16 @@ impl<L> Rotation<L> {
         (Act::Dial, None)
     }
 
-    /// The live connection took the token that it was asked to, or refused.
-    pub fn answered(&mut self, took: bool) -> Act
+    /// The live connection took the token of this ask, or refused. If another was asked since, this changes nothing, as the answer
+    /// is about an old token.
+    pub fn answered(&mut self, ask: u64, took: bool) -> Act
         ensures keeps { specs.Keeps self.old self.new }
-        ensures asked { self.old.renewal ≡ types.Asked → self.new.renewal ≡ cond took types.Settled types.Dial }
-        ensures other { self.old.renewal ≢ types.Asked → (self.new ≡ self.old) × (result ≡ types.Nothing) }
+        ensures asked { self.old.renewal ≡ types.Asked ask → self.new.renewal ≡ cond took types.Settled types.Dial }
+        ensures other { self.old.renewal ≢ types.Asked ask → (self.new ≡ self.old) × (result ≡ types.Nothing) }
         ensures dials { result ≡ types.Dial → self.new.renewal ≡ types.Dial }
     {
-        if !matches!(self.renewal, Renewal::Asked) {
+        let Renewal::Asked(newest) = &self.renewal else { return Act::Nothing };
+        if *newest != ask {
             return Act::Nothing;
         }
         if took {
@@ -219,11 +229,13 @@ impl<L> Rotation<L> {
             → (ended ≡ self.live.link) × (specs.replacing self.renewal ≡ None) × (rest ≡ self.leaving)
         }
     {
-        let Rotation { live, renewal, leaving, backoff, next } = self;
+        let Rotation { live, renewal, leaving, backoff, next, asks } = self;
         let Dialed { id: _, link } = live;
         match renewal {
-            Renewal::Replacing(it) => Lost::Carries(Rotation { live: it, renewal: Renewal::Settled, leaving, backoff, next }, link),
-            Renewal::Settled | Renewal::Asked | Renewal::Dial | Renewal::Waiting(_) => Lost::Ends(link, leaving),
+            Renewal::Replacing(it) => {
+                Lost::Carries(Rotation { live: it, renewal: Renewal::Settled, leaving, backoff, next, asks }, link)
+            }
+            Renewal::Settled | Renewal::Asked(_) | Renewal::Dial | Renewal::Waiting(_) => Lost::Ends(link, leaving),
         }
     }
 
@@ -233,7 +245,7 @@ impl<L> Rotation<L> {
         ensures all { specs.Stops now patience deadline self result.legs }
         ensures by { specs.AllLegs (λ it. it.by.nanos ≤ deadline.nanos) result.legs }
     {
-        let Rotation { live, renewal, mut leaving, backoff: _, next: _ } = self;
+        let Rotation { live, renewal, mut leaving, backoff: _, next: _, asks: _ } = self;
         leaving.hurry(deadline);
         let Dialed { id, link } = live;
         leaving.add(Leg { id, link, by: deadline });
@@ -242,7 +254,7 @@ impl<L> Rotation<L> {
                 let Dialed { id, link } = it;
                 leaving.add(Leg { id, link, by: earlier(now.saturating_add(patience), deadline) });
             }
-            Renewal::Settled | Renewal::Asked | Renewal::Dial | Renewal::Waiting(_) => {}
+            Renewal::Settled | Renewal::Asked(_) | Renewal::Dial | Renewal::Waiting(_) => {}
         }
         leaving
     }
@@ -305,7 +317,7 @@ impl<L> Rotation<L> {
     {
         match std::mem::replace(&mut self.renewal, to) {
             Renewal::Replacing(_it) => unreachable!(),
-            Renewal::Settled | Renewal::Asked | Renewal::Dial | Renewal::Waiting(_) => {}
+            Renewal::Settled | Renewal::Asked(_) | Renewal::Dial | Renewal::Waiting(_) => {}
         }
     }
 }

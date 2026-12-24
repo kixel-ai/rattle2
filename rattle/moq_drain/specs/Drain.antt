@@ -18,18 +18,23 @@ is_late (Some window) now = leb window.deadline.nanos now.nanos
 abbrev pub IsAfter : Instant → Duration → Instant → Type 0
 IsAfter now patience deadline = deadline.nanos ≡ min (now.nanos + nanos patience) (2 ^ 64 - 1)
 
+abbrev pub is_dialed : Role → Bool
+is_dialed Client = false
+is_dialed AcceptedLink = false
+is_dialed DialedLink = true
+
 -- What the two marks and the next number say of a session.
-abbrev pub Fits : (next told cut id : ℕ) → Phase → Type 0
-Fits next _ cut id Pending = (id < next) × (cut ≤ id)
-Fits next told cut id Fresh = (id < next) × (told ≤ id) × (cut ≤ id)
-Fits next told cut id Told = (id < told) × (cut ≤ id)
-Fits next told cut id Cut = (id < told) × (id < cut)
-Fits next _ _ id (Ending _) = id < next
+abbrev pub Fits : (next told cut id : ℕ) → Role → Phase → Type 0
+Fits next told cut id role Pending = (id < next) × (cut ≤ id) × (is_dialed role ≡ true → told ≤ id)
+Fits next told cut id _ Fresh = (id < next) × (told ≤ id) × (cut ≤ id)
+Fits next told cut id _ Told = (id < told) × (cut ≤ id)
+Fits next told cut id _ Cut = (id < told) × (id < cut)
+Fits next _ _ id _ (Ending _) = id < next
 
 abbrev pub IsSound : (next told cut : ℕ) → List (ℕ × Session) → Type 0
 IsSound next told cut sessions =
     (told ≤ next) × (cut ≤ told)
-    × ((id : ℕ) (it : Session) → at sessions id ≡ Some it → Fits next told cut id it.phase)
+    × ((id : ℕ) (it : Session) → at sessions id ≡ Some it → Fits next told cut id it.role it.phase)
 
 -- Whether a session is open. One that the deadline has closed is until Rust says that it `closed`.
 abbrev pub serves : Phase → Bool
@@ -46,11 +51,6 @@ is_over Fresh = false
 is_over Told = false
 is_over Cut = true
 is_over (Ending _) = true
-
-abbrev pub is_dialed : Role → Bool
-is_dialed Client = false
-is_dialed AcceptedLink = false
-is_dialed DialedLink = true
 
 -- What the table of open accepted sessions has for a session.
 abbrev pub held : Option Session → Option (Unit {0})
@@ -98,16 +98,30 @@ Does old new now (Some (Goaway id left)) =
     × Becomes old new id (Some (record { role = it.role; phase = Told }))
 Does old new now (Some (Close id)) =
     (it : Session)
-    × (has old id ≡ Some it) × (is_late old.window now ≡ true)
-    × (((it.phase ≡ Pending) × Becomes old new id None)
-      ⊎ ((it.phase ≡ Told) × Becomes old new id (Some (record { role = it.role; phase = Cut }))))
+    × (has old id ≡ Some it) × (old.window ≢ None)
+    × (((it.phase ≡ Pending) × ((is_late old.window now ≡ true) ⊎ (is_dialed it.role ≡ true)) × Becomes old new id None)
+      ⊎ ((it.phase ≡ Told) × (is_late old.window now ≡ true)
+        × Becomes old new id (Some (record { role = it.role; phase = Cut }))))
 Does old new _ (Some (Release id)) =
     SameSessions old new × (old.window ≢ None) × (is_link (has old id) ≡ true)
     × ((k : ℕ) → held (has old k) ≡ None)
 
--- Nothing is left to do: each session has had its GOAWAY, and past the deadline each was closed.
+-- The first thing that a drain does about a session: a GOAWAY, or the end of a dial.
+abbrev pub Tells : Drain → Drain → Duration → Option Step → Type 0
+Tells old new left (Some (Goaway id has)) =
+    (has ≡ left) × ((it : Session)
+      × (at old.sessions.map id ≡ Some it) × (it.phase ≡ Fresh)
+      × Becomes old new id (Some (record { role = it.role; phase = Told })))
+Tells old new _ (Some (Close id)) =
+    (it : Session)
+    × (at old.sessions.map id ≡ Some it) × (it.phase ≡ Pending) × (is_dialed it.role ≡ true)
+    × Becomes old new id None
+Tells _ _ _ _ = ⊥
+
+-- Nothing is left to do: each session has had its GOAWAY, no dial is still running, and past the deadline each was closed.
 abbrev pub IsQuiet : Drain → Instant → Type 0
 IsQuiet it now =
     ((id : ℕ) (session : Session) → has it id ≡ Some session → session.phase ≢ Fresh)
+    × ((id : ℕ) (session : Session) → has it id ≡ Some session → session.phase ≡ Pending → is_dialed session.role ≡ false)
     × (is_late it.window now ≡ true
         → (id : ℕ) (session : Session) → has it id ≡ Some session → is_over session.phase ≡ true)

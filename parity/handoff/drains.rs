@@ -87,9 +87,36 @@ async fn pair() -> Pair {
     }
 }
 
+/// A link whose first dial is still running, as `cluster.rs` has it, until the sender is dropped.
+fn dial(observer: &Observer) -> (futures::channel::oneshot::Sender<()>, sim::JoinHandle<()>) {
+    let (network, dials) = moq_tokio::sim::Network::new();
+    let mut config = moq_tokio::client::Config::default();
+    config.sim = Some(moq_tokio::client::Sim::Network(network));
+    let client = config
+        .init()
+        .expect("a client")
+        .with_publisher(crate::sim::origin().consume());
+    let link = client.connect("https://peer/".parse::<url::Url>().expect("a URL"));
+    let serving = observer.serve_link();
+    let (sender, ended) = futures::channel::oneshot::channel::<()>();
+    let waits = sim::spawn(async move {
+        let _dials = dials;
+        let mut shutdown = serving.shutdown.clone();
+        tokio::select! {
+            biased;
+            _ = ended => {}
+            () = async {
+                shutdown.started().await;
+                serving.drain_link(link).await;
+            } => {}
+        }
+    });
+    (sender, waits)
+}
+
 enum Phase {
-    /// The admission, and whether the deadline has cut it.
-    Pending(moq_tokio::server::Admitted, sim::JoinHandle<()>),
+    /// What ends this if it is dropped, and whether the drain has ended it.
+    Pending(Box<dyn std::any::Any>, sim::JoinHandle<()>),
     Open,
     Closed,
     Gone,
@@ -198,19 +225,25 @@ async fn run(script: &[u8]) -> String {
                     None => out.push_str("refused "),
                     Some(admitted) => {
                         let observer = relay.observer.clone();
-                        let waits = sim::spawn(async move {
-                            let _ = observer.until_deadline(std::future::pending::<()>()).await;
-                        });
+                        let (held, waits): (Box<dyn std::any::Any>, _) = if role == 2 {
+                            let (sender, waits) = dial(&observer);
+                            (Box::new(sender), waits)
+                        } else {
+                            let waits = sim::spawn(async move {
+                                let _ = observer.until_deadline(std::future::pending::<()>()).await;
+                            });
+                            (Box::new(admitted), waits)
+                        };
                         relay.all.push(One {
                             number: relay.next,
                             role,
-                            phase: Phase::Pending(admitted, waits),
+                            phase: Phase::Pending(held, waits),
                             pair: None,
                             done: Rc::default(),
                             was_told: false,
                         });
                         relay.next += 1;
-                        if rest < 16 || role == 2 {
+                        if rest < 16 {
                             let at = relay.all.len() - 1;
                             relay.serve(at).await;
                         }
@@ -258,7 +291,12 @@ async fn run(script: &[u8]) -> String {
             result = drained.as_mut().now_or_never();
         }
         let tally = relay.observer.tally();
-        write!(out, "open {} ending {} ", tally.open, tally.ending).expect("a string");
+        // moq counts a link from its first dial on, and ours once it serves.
+        let dials = (relay.all.iter())
+            .filter(|it| it.role == 2 && matches!(it.phase, Phase::Pending(..)))
+            .count();
+        let open = tally.open - dials;
+        write!(out, "open {open} ending {} ", tally.ending).expect("a string");
         if let Some(it) = result {
             write!(
                 out,
@@ -285,6 +323,13 @@ fn tell(out: &mut String, relay: &mut Relay, left_by_itself: Option<usize>) {
     order.sort_by_key(|at| relay.all[*at].number);
     for &at in &order {
         let one = &mut relay.all[at];
+        if let Phase::Pending(_, waits) = &one.phase
+            && one.role == 2
+            && waits.is_finished()
+        {
+            write!(out, "close {at} ").expect("a string");
+            one.phase = Phase::Gone;
+        }
         let Some(pair) = &one.pair else { continue };
         if one.was_told {
             continue;

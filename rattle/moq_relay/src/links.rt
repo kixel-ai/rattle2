@@ -4,7 +4,8 @@
 //! - 1: the token changes, and the live connection can take one.
 //! - 2: the token changes, and it can't.
 //! - 3 and 4: the peer accepts or refuses what it was last asked, the token or the new connection. For the latter the rest
-//!   picks how long to wait, in 32nds of the longest.
+//!   picks how long to wait, in 32nds of the longest. If it is odd, an accept or a refusal of a token is a late one, of what was asked
+//!   before.
 //! - 5: a connection that was replaced leaves, by the rest.
 //! - 6: the live connection ends by itself.
 //! - 7: the relay stops within a second, if the rest is odd.
@@ -36,7 +37,7 @@ pub fn run(script: &[u8]) -> String {
             1 => change(&mut out, &mut link, true),
             2 => change(&mut out, &mut link, false),
             3 => {
-                let act = link.answered(true);
+                let act = answer(&mut link, true, rest);
                 follow(&mut out, &mut link, act);
                 if let Some(id) = replacement(&link) {
                     let old = link.live().id;
@@ -54,7 +55,7 @@ pub fn run(script: &[u8]) -> String {
                     wait(&mut out, &mut link, now);
                 }
                 None => {
-                    let act = link.answered(false);
+                    let act = answer(&mut link, false, rest);
                     follow(&mut out, &mut link, act);
                 }
             },
@@ -94,6 +95,13 @@ pub fn run(script: &[u8]) -> String {
     out
 }
 
+/// Answers what was asked last, or before that.
+fn answer(link: &mut Rotation<u64>, took: bool, rest: u8) -> Act {
+    let Renewal::Asked(newest) = link.renewal() else { return Act::Nothing };
+    let ask = if rest % 2 == 1 { newest.wrapping_sub(1) } else { *newest };
+    link.answered(ask, took)
+}
+
 fn change(out: &mut String, link: &mut Rotation<u64>, asks: bool) {
     let (act, dropped) = link.changed(asks);
     if let Some(it) = dropped {
@@ -106,7 +114,7 @@ fn change(out: &mut String, link: &mut Rotation<u64>, asks: bool) {
 fn follow(out: &mut String, link: &mut Rotation<u64>, act: Act) {
     match act {
         Act::Nothing => {}
-        Act::Ask => put_word(out, "ask"),
+        Act::Ask(_) => put_word(out, "ask"),
         Act::Dial => {
             // It gives numbers in turn, so this is the next one.
             let next = link.next_id();
@@ -147,7 +155,7 @@ fn tell(out: &mut String, link: &Rotation<u64>) {
     put(out, "live", link.live().link);
     put_word(out, match link.renewal() {
         Renewal::Settled => "settled",
-        Renewal::Asked => "asked",
+        Renewal::Asked(_) => "asked",
         Renewal::Dial => "dials",
         Renewal::Replacing(_) => "replacing",
         Renewal::Waiting(_) => "waiting",

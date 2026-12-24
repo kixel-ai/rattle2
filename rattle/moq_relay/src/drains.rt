@@ -3,7 +3,7 @@
 //!
 //! - 0: time goes on by 50 ms, and as much again for each of the rest.
 //! - 1: the drain starts.
-//! - 2: someone connects, whose role is the rest modulo 3. From 16 on, a client or an accepted link isn't served yet.
+//! - 2: someone connects, whose role is the rest modulo 3. From 16 on, it isn't served yet, or still being dialed.
 //! - 3: it is served.
 //! - 4: its peer leaves.
 //! - 5: it has reported its end, or its connection failed before it was served.
@@ -73,7 +73,7 @@ fn connect(out: &mut String, drain: &mut Drain, ids: &mut Vec<u64>, rest: u64, n
         put_word(out, "refused");
         return;
     };
-    if rest < 16 || rest % 3 == 2 {
+    if rest < 16 {
         let Some(served) = drain.serve(id, now) else { return };
         id = served;
     }
@@ -88,7 +88,11 @@ fn change(out: &mut String, drain: &mut Drain, id: u64, step: u8, now: Instant) 
     let is_pending = matches!(it.phase, Phase::Pending);
     let is_ending = matches!(it.phase, Phase::Ending(_));
     match step {
-        3 if is_pending => return drain.serve(id, now),
+        3 if is_pending => {
+            let served = drain.serve(id, now)?;
+            drain.idle(served, true);
+            return Some(served);
+        }
         4 if !is_pending => drain.closed(id, now),
         5 if is_pending || is_ending => drain.left(id, now),
         6 => drain.idle(id, false),

@@ -45,6 +45,7 @@ pub struct Giver<S> {
     /// When it drains unless another relay takes over, once its service manager has left it.
     leaves: Option<Instant>,
     ghost sound: { specs.IsGiver successor accepts (length sockets) },
+    ghost waits: { leaves ≢ None → accepts ≡ true },
 }
 
 impl<S> Giver<S> {
@@ -118,7 +119,7 @@ impl<S> Giver<S> {
         ensures retires {
             result ≡ types.Retire
             → (self.old.successor ≡ types.Offered (length self.old.sockets)) × (answer.now ≡ [ types.giver-TOOK ])
-              × (self.new.successor ≡ types.Serves) × (self.new.accepts ≡ false)
+              × (self.new.successor ≡ types.Serves) × (self.new.accepts ≡ false) × (self.new.leaves ≡ None)
         }
         ensures otherwise { result ≢ types.Retire → specs.Keeps self.old self.new }
         ensures fails {
@@ -130,6 +131,7 @@ impl<S> Giver<S> {
         if sent == self.sockets.len() && answer.len() == 1 && answer[0] == TOOK {
             self.successor = Successor::Serves;
             self.accepts = false;
+            self.leaves = None;
             return Act::Retire;
         }
         self.successor = Successor::Nobody;
@@ -165,8 +167,9 @@ impl<S> Giver<S> {
     pub fn left(&mut self, now: Instant, window: Duration)
         ensures { specs.Keeps self.old self.new × (self.new.successor ≡ self.old.successor) }
         ensures again { (at : _) → self.old.leaves ≡ Some at → self.new.leaves ≡ Some at }
+        ensures retired { self.old.accepts ≡ false → self.new ≡ self.old }
     {
-        if self.leaves.is_none() && !matches!(self.successor, Successor::Serves) {
+        if self.leaves.is_none() && self.accepts {
             self.leaves = Some(now.saturating_add(window));
         }
     }
@@ -183,11 +186,12 @@ impl<S> Giver<S> {
         ensures { specs.Keeps self.old self.new × (self.new.successor ≡ self.old.successor) }
         ensures drains {
             result ≡ types.Drain
-            → (self.old.successor ≢ types.Serves) × ((at : _) × (self.old.leaves ≡ Some at) × (at.nanos ≤ now.nanos))
+            → (self.old.accepts ≡ true) × ((at : _) × (self.old.leaves ≡ Some at) × (at.nanos ≤ now.nanos))
         }
+        ensures later { (at : _) → self.new.leaves ≡ Some at → now.nanos < at.nanos }
     {
         let Some(at) = self.leaves else { return Act::Nothing };
-        if now < at || matches!(self.successor, Successor::Serves) {
+        if now < at {
             return Act::Nothing;
         }
         self.leaves = None;

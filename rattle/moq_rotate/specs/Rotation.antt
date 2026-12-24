@@ -12,7 +12,7 @@ mod _ {L : Type 0} where
   abbrev pub replacing : Renewal L → Option L
   replacing (Replacing it) = Some it.link
   replacing Settled = None
-  replacing Asked = None
+  replacing (Asked _) = None
   replacing Dial = None
   replacing (Waiting _) = None
 
@@ -20,14 +20,14 @@ mod _ {L : Type 0} where
   abbrev pub Keeps : (old new : Rotation L) → Type 0
   Keeps old new = (new.live ≡ old.live) × (new.leaving ≡ old.leaving)
 
-  -- How the newest token reaches the peer: the live connection takes it, or a new one does.
-  abbrev pub Renews : Bool → (old new : Renewal L) → Act → Type 0
-  Renews true Settled new act = (new ≡ Asked) × (act ≡ Ask)
-  Renews true Asked new act = (new ≡ Asked) × (act ≡ Ask)
-  Renews true Dial new act = (new ≡ Dial) × (act ≡ Dial)
-  Renews true (Replacing _) new act = (new ≡ Dial) × (act ≡ Dial)
-  Renews true (Waiting _) new act = (new ≡ Dial) × (act ≡ Dial)
-  Renews false _ new act = (new ≡ Dial) × (act ≡ Dial)
+  -- How the newest token reaches the peer: the live connection is asked to take it, by this number, or a new one does.
+  abbrev pub Renews : Bool → ℕ → (old new : Renewal L) → Act → Type 0
+  Renews true ask Settled new act = (new ≡ Asked ask) × (act ≡ Ask ask)
+  Renews true ask (Asked _) new act = (new ≡ Asked ask) × (act ≡ Ask ask)
+  Renews true _ Dial new act = (new ≡ Dial) × (act ≡ Dial)
+  Renews true _ (Replacing _) new act = (new ≡ Dial) × (act ≡ Dial)
+  Renews true _ (Waiting _) new act = (new ≡ Dial) × (act ≡ Dial)
+  Renews false _ _ new act = (new ≡ Dial) × (act ≡ Dial)
 
   -- The replacement of this number serves from now on. The old connection has this long to leave.
   abbrev pub Swaps : ℕ → Instant → Duration → (old new : Rotation L) → Type 0
@@ -41,7 +41,7 @@ mod _ {L : Type 0} where
       (by : Instant) × (by.nanos ≡ min (min (now.nanos + nanos patience) (2 ^ 64 - 1)) deadline.nanos)
       × (legs ≡ [ record { id = it.id; link = it.link; by = by; } ])
   EndsWith _ _ _ Settled legs = legs ≡ []
-  EndsWith _ _ _ Asked legs = legs ≡ []
+  EndsWith _ _ _ (Asked _) legs = legs ≡ []
   EndsWith _ _ _ Dial legs = legs ≡ []
   EndsWith _ _ _ (Waiting _) legs = legs ≡ []
 

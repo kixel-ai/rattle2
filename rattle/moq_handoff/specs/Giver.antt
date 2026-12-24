@@ -1,10 +1,11 @@
 -- What the relay that is replaced keeps.
-from RattleGenerated.Prelude use Bool, List, true, ℕ, ⊤, ◌≡◌, ◌≤◌
+from RattleGenerated.Prelude use Bool, List, false, ℕ, ⊤, ◌≡◌, ◌≤◌
 from Rattle.moq_handoff.types use Offered, Serves, giver-Giver as Giver, giver-Successor as Successor
 
--- It never sent more sockets than it has.
+-- It never sent more sockets than it has, and doesn't accept beside a successor that serves.
 abbrev pub IsGiver : Successor → Bool → ℕ → Type 0
 IsGiver (Offered sent) _ count = sent ≤ count
+IsGiver Serves accepts _ = accepts ≡ false
 IsGiver _ _ _ = ⊤
 
 -- It has the same sockets, and accepts on them if it did.

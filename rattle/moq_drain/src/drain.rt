@@ -22,7 +22,7 @@ pub enum Role {
 /// How far a session is. It only ever moves down this list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
-    /// Its handshake or its authorization is under way.
+    /// Its handshake or its authorization is under way, or the dial of a link.
     Pending,
     /// It serves, and has had no GOAWAY.
     Fresh,
@@ -52,7 +52,8 @@ pub struct Window {
 pub enum Step {
     /// Send this session a GOAWAY, with the time that it has left.
     Goaway { id: u64, left: Duration },
-    /// Close this session, as the deadline has passed. If it was pending, it is forgotten.
+    /// Close this session, as the deadline has passed, or stop this dial, as the drain has started. One that was pending is
+    /// forgotten.
     Close { id: u64 },
     /// Close this dialed link, which nobody needs any more.
     Release { id: u64 },
@@ -188,8 +189,8 @@ impl Drain {
         Some(id)
     }
 
-    /// Someone connected. The connection holds the drain until it is served or fails. `None` refuses it, which the caller
-    /// then closes: the drain is over, or past its deadline.
+    /// Someone connected, or this relay dials a link. It holds the drain until it is served or fails, but a drain stops a dial at
+    /// once. `None` refuses it, which the caller then closes: the drain is over, or past its deadline.
     pub fn enter(&mut self, role: Role, now: Instant) -> Option<u64>
         ensures {
             specs.Adds self.old self.new (record { role = role; phase = types.Pending }) result
@@ -206,8 +207,8 @@ impl Drain {
         self.add(Session { role, phase: Phase::Pending })
     }
 
-    /// A pending connection has a session now, or this relay dials a link, for which there is no `pending`. `None` refuses it,
-    /// which the caller then closes: the deadline has passed.
+    /// A pending connection has a session now. `None` refuses it, which the caller then closes: the deadline has passed, or the
+    /// drain has stopped the dial.
     pub fn serve(&mut self, pending: u64, now: Instant) -> Option<u64>
         ensures gone { specs.IsPending self.old pending → specs.has self.new pending ≡ None }
         ensures only { ¬ (specs.IsPending self.old pending) → (result ≡ None) × specs.SameSessions self.old self.new }
@@ -334,11 +335,15 @@ impl Drain {
         ensures { specs.Does self.old self.new now result }
         ensures quiet { result ≡ None → self.old.window ≢ None → specs.IsQuiet self.new now }
         ensures same { (self.new.window ≡ self.old.window) × (self.new.next ≡ self.old.next) }
+        ensures spent { result ≡ None → specs.is_late self.old.window now ≡ true → self.new.cut ≡ self.new.next }
         ensures moves { specs.Moves self.old self.new (specs.told result) }
     {
         let window = self.window?;
-        if let Some(id) = self.untold() {
-            return Some(Step::Goaway { id, left: window.deadline.saturating_duration_since(now) });
+        if let Some(step) = self.untold(window.deadline.saturating_duration_since(now)) {
+            if matches!(step, Step::Close { .. }) {
+                self.left_at(now);
+            }
+            return Some(step);
         }
         if window.deadline <= now {
             return match self.overdue() {
@@ -357,17 +362,14 @@ impl Drain {
         Some(Step::Release { id })
     }
 
-    /// Gives a session that has had no GOAWAY, and marks it as told.
-    fn untold(&mut self) -> Option<u64>
-        ensures told {
-            (id : _) → result ≡ Some id
-            → (it : _) × (specs.has self.old id ≡ Some it) × (it.phase ≡ types.Fresh)
-              × specs.Becomes self.old self.new id (Some (record { role = it.role; phase = types.Told }))
-        }
+    /// Gives a session that has had no GOAWAY, and marks it as told, or forgets a dial that is still running.
+    fn untold(&mut self, left: Duration) -> Option<Step>
+        ensures some { result ≢ None → specs.Tells self.old self.new left result }
         ensures none {
             result ≡ None
             → specs.SameSessions self.old self.new × (self.new.told ≡ self.new.next)
               × ((id : _) (it : _) → specs.has self.new id ≡ Some it → it.phase ≢ types.Fresh)
+              × ((id : _) (it : _) → specs.has self.new id ≡ Some it → it.phase ≡ types.Pending → specs.is_dialed it.role ≡ false)
         }
         ensures same {
             (self.new.window ≡ self.old.window) × (self.new.next ≡ self.old.next) × (self.new.cut ≡ self.old.cut)
@@ -375,10 +377,18 @@ impl Drain {
     {
         'search: while let Some(id) = self.sessions.next(self.told) {
             let Some(it) = self.session(id) else { break };
-            self.told = id + 1;
-            if matches!(it.phase, Phase::Fresh) {
-                self.sessions.set(id, Session { role: it.role, phase: Phase::Told });
-                return Some(id);
+            match it.phase {
+                Phase::Fresh => {
+                    self.sessions.set(id, Session { role: it.role, phase: Phase::Told });
+                    self.told = id + 1;
+                    return Some(Step::Goaway { id, left });
+                }
+                Phase::Pending if matches!(it.role, Role::DialedLink) => {
+                    self.forget(id);
+                    self.told = id + 1;
+                    return Some(Step::Close { id });
+                }
+                _ => self.told = id + 1,
             }
         }
         self.told = self.next;
@@ -401,6 +411,7 @@ impl Drain {
               × ((id : _) (it : _) → specs.has self.new id ≡ Some it → specs.is_over it.phase ≡ true)
         }
         ensures same { (self.new.window ≡ self.old.window) × (self.new.next ≡ self.old.next) }
+        ensures spent { result ≡ None → self.new.cut ≡ self.new.next }
     {
         'search: while let Some(id) = self.sessions.next(self.cut) {
             let Some(it) = self.session(id) else { break };
@@ -422,14 +433,21 @@ impl Drain {
         None
     }
 
-    /// When to ask for the next step though nothing else happened.
+    /// When to ask for the next step though nothing else happened: at the deadline. Once `next` has nothing more to do then, this
+    /// is `None`, though some sessions may have yet to report their end.
     pub fn wake(&self) -> Option<Instant>
-        ensures { result ≡ elim self.now.window [ Some window ↦ Some window.deadline | None ↦ None ] }
-    {
-        match self.window {
-            Some(window) => Some(window.deadline),
-            None => None,
+        ensures some { (at : _) → result ≡ Some at → (w : _) × (self.now.window ≡ Some w) × (at ≡ w.deadline) }
+        ensures none {
+            result ≡ None → self.now.window ≢ None
+            → (id : _) (it : _) → specs.has self.now id ≡ Some it → specs.is_over it.phase ≡ true
         }
+        ensures spent { self.now.cut ≡ self.now.next → result ≡ None }
+    {
+        let window = self.window?;
+        if self.cut == self.next {
+            return None;
+        }
+        Some(window.deadline)
     }
 
     /// How the drain went, once it is over.

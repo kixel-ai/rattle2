@@ -36,6 +36,8 @@ struct Peer {
     admissions: crate::auth::Admissions,
     /// The admission that waits for an answer, with the number of the connection that it is for.
     pending: Option<(u64, Admission)>,
+    /// What the live connection was asked before that, and has no answer.
+    older: Option<Admission>,
     leases: Leases,
     /// The number of the next connection, and of the live one.
     next: u64,
@@ -66,9 +68,13 @@ impl Peer {
                 grant(&self.leases, self.live, admission);
                 continue;
             }
-            if let Some((id, old)) = self.pending.take().filter(|(_, it)| !it.attached()) {
-                assert!(!admission.attached());
-                self.is_dropped(out, id, old).await;
+            match self.pending.take() {
+                Some((_, old)) if old.attached() => self.older = Some(old),
+                Some((id, old)) => {
+                    assert!(!admission.attached());
+                    self.is_dropped(out, id, old).await;
+                }
+                None => self.older = None,
             }
             if admission.attached() {
                 out.push_str("ask ");
@@ -146,6 +152,7 @@ async fn run(script: &[u8]) -> String {
     let mut peer = Peer {
         admissions,
         pending: None,
+        older: None,
         leases: Rc::default(),
         next: 1,
         live: 0,
@@ -161,7 +168,20 @@ async fn run(script: &[u8]) -> String {
     for (at, byte) in script.iter().enumerate() {
         let rest = u32::from(byte / 8);
         let is_fresh = peer.pending.as_ref().is_some_and(|(_, it)| !it.attached());
+        // It answers the token before the newest, if there is one.
+        let is_late = rest % 2 == 1 && peer.pending.as_ref().is_some_and(|(_, it)| it.attached());
         match byte % 8 {
+            step @ (3 | 4) if is_late => {
+                if let Some(it) = peer.older.take() {
+                    if step == 3 {
+                        grant(&peer.leases, peer.live, it);
+                    } else {
+                        it.refuse(crate::auth::Error::Refused(Default::default()));
+                    }
+                    settle().await;
+                    peer.look(&mut out).await;
+                }
+            }
             0 => {
                 now += Duration::from_millis(50 * (u64::from(rest) + 1));
                 kio::clock::sleep_until(start.saturating_add(now)).await;
@@ -265,7 +285,7 @@ fn make(random: &mut Random) -> Vec<u8> {
                 script.push(step);
             }
             3 => {
-                script.push(3);
+                script.push(3 + 8 * random.below(2) as u8);
                 let answer = translated::link(&script);
                 let text = std::str::from_utf8(answer.bytes()).expect("text");
                 let last = text.lines().last().expect("a line");
@@ -285,6 +305,9 @@ fn make(random: &mut Random) -> Vec<u8> {
             7 => {}
             _ => script.push(step + 8 * random.below(32) as u8),
         }
+    }
+    if script.is_empty() {
+        script.push(0);
     }
     script
 }

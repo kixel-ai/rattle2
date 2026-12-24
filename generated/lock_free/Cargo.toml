@@ -1,0 +1,19 @@
+[package]
+name = "lock_free"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+build = "../build.rs"
+
+[lib]
+path = "../lib.rs"
+
+[build-dependencies]
+mir2rs = { workspace = true }
+
+# Its threads are stacks that it switches between itself, which it can't do everywhere.
+[target.'cfg(all(any(target_os = "linux", target_os = "macos"), target_pointer_width = "64"))'.dev-dependencies]
+loom = "0.7"
+
+[lints]
+workspace = true

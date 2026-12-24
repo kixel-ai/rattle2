@@ -1,0 +1,72 @@
+//! An atomic place that always holds a block, which a caller can only swap for one of its own.
+//!
+//! So no caller finds it empty, waits, allocates or frees. It's the only part of this crate that is proved by hand.
+//!
+//! A block is on the heap in a `Vec` of one, not in a `Box`: Rattle lets `Box::from_raw` do whatever allocating may, though
+//! it does nothing. So a caller of that couldn't state that it never allocates.
+
+ghost { from Rattle.lock_free.specs use IsOne };
+
+use crate::block::Block;
+use std::boxed::Box;
+use std::marker::{Owns, PhantomData};
+use std::mem::{forget_linear, replace};
+use std::sync::atomic::{AtomicPtr, Ordering};
+
+/// It is linear: end one with `into_inner`. Its value is that of its first block, of which only the key stays.
+pub struct Exchange<T>(AtomicPtr<T>, PhantomData<*mut T>);
+
+unsafe impl<T> Owns for Exchange<T> {
+    ghost Value = { T };
+    ghost decode = { T-decode };
+    ghost agrees = { true };
+    ghost definition = { specs.exchange_definition Self-mir T-name };
+}
+
+unsafe impl<T: Send> Send for Exchange<T> {}
+unsafe impl<T: Send> Sync for Exchange<T> {}
+
+impl Exchange<Block> {
+    #[total]
+    pub fn new(first: Box<Block>) -> Exchange<Block>
+        ensures { result ≡ first }
+    {
+        let place = unsafe { Box::into_raw_linear(first) };
+        Exchange(AtomicPtr::new(place), PhantomData)
+    }
+
+    /// The block that was there, for `given`. What its last owner did to it happened before this.
+    ///
+    /// If `given` has room for more than one block, which nobody makes, it comes back.
+    #[inline]
+    #[total]
+    pub fn swap(&self, given: Vec<Block>) -> Vec<Block>
+        requires { IsOne self.now.key given }
+        ensures { IsOne self.now.key result }
+    {
+        let (buffer, len, capacity) = unsafe { given.into_parts() };
+        if capacity != 1 {
+            return unsafe { Vec::from_parts(buffer, len, capacity) };
+        }
+        let ours = buffer.as_ptr();
+        let taken = self.0.swap(ours, Ordering::AcqRel);
+        unsafe { Vec::from_raw_parts(taken, 1, 1) }
+    }
+
+    #[inline]
+    #[total]
+    pub fn trade(&self, mine: &mut Vec<Block>)
+        requires { IsOne self.now.key mine.old }
+        ensures { IsOne self.now.key mine.new }
+    {
+        let given = replace(mine, Vec::new());
+        // What this replaces is empty. To drop it would count as freeing.
+        unsafe { forget_linear(replace(mine, self.swap(given))) };
+    }
+
+    #[total]
+    pub fn into_inner(self) -> Vec<Block> {
+        let Exchange(place, _) = self;
+        unsafe { Vec::from_raw_parts(place.into_inner(), 1, 1) }
+    }
+}

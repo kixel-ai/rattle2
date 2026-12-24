@@ -1,0 +1,45 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.webrtc_ice.crate.given use
+    answer-impl-Unmapped-a-parse-given, answer-same-given, driver-impl-Driver-is_recent-given, driver-is_among-given,
+    local-pick_local-given
+from Rattle.webrtc_ice.specs.Answers use finds, is_success, pick
+from Rattle.webrtc_ice.specs.Drives use among, has_check
+from RattleGenerated.Prelude use drop, length, true, ℕ, ◌-◌, ◌<◌, ◌↔◌, ◌≡◌, ◌≤◌
+
+abbrev pub local-pick_local {𝓁} : local-pick_local-given {𝓁, _}
+local-pick_local = record {
+  loop-i = λ now. (now.i ≤ length now.locals.now) × (pick now.v4 now.locals.now 0 ≡ pick now.v4 (drop now.i now.locals.now) now.i);
+  loop-i-measure = λ now. length now.locals - now.i;
+}
+
+abbrev pub answer-same {𝓁} : answer-same-given {𝓁, _}
+answer-same = record {
+  loop-i = λ now.
+      (now.i ≤ length now.one.now) × (now.differs < 256)
+      × ((now.one.now ≡ now.other.now) ↔ ((now.differs ≡ 0) × (drop now.i now.one.now ≡ drop now.i now.other.now)));
+  loop-i-measure = λ now. length now.one - now.i;
+}
+
+abbrev pub answer-impl-Unmapped-a-parse {𝓁} : answer-impl-Unmapped-a-parse-given {𝓁, _}
+answer-impl-Unmapped-a-parse = record {
+  attributes = λ now.
+      (20 ≤ now.at) × (now.at ≤ length now.bytes.now) × (length now.bytes.now ≤ 65555) × (is_success now.bytes.now ≡ true)
+      × (finds (length now.bytes.now - now.at) now.bytes.now now.at ≡ finds (length now.bytes.now) now.bytes.now 20);
+  attributes-measure = λ now. length now.bytes - now.at;
+}
+
+abbrev pub driver-impl-Driver-is_recent {𝓁} : driver-impl-Driver-is_recent-given {𝓁, _}
+driver-impl-Driver-is_recent = record {
+  loop-i = λ now.
+      (now.i ≤ length now.self.now.recent)
+      × (has_check now.self.now.recent now.id now.dst ≡ has_check (drop now.i now.self.now.recent) now.id now.dst);
+  loop-i-measure = λ now. length now.self.recent - now.i;
+}
+
+abbrev pub driver-is_among {𝓁} : driver-is_among-given {𝓁, _}
+driver-is_among = record {
+  loop-other = λ now. among now.addrs.now now.addr ≡ among now.other-iterator now.addr;
+}

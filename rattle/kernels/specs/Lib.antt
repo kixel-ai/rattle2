@@ -1,0 +1,17 @@
+-- What the search for a start code gives.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from native.List use get_elem?
+from std.List use List
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- `0 0 1` begins here.
+abbrev pub IsCode : List ℕ → ℕ → Type 0
+IsCode bytes i = (get_elem? bytes i ≡ some 0) × (get_elem? bytes (i + 1) ≡ some 0) × (get_elem? bytes (i + 2) ≡ some 1)
+
+abbrev pub NoneBefore : List ℕ → ℕ → Type 0
+NoneBefore bytes end = (i : ℕ) → i < end → IsCode bytes i → ⊥
+
+abbrev pub IsFirstCode : List ℕ → Option ℕ → Type 0
+IsFirstCode bytes (some at) = IsCode bytes at × NoneBefore bytes at
+IsFirstCode bytes none = (i : ℕ) → IsCode bytes i → ⊥

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # simd_bench.sh sim | bench [TRIALS] | wasm [TRIALS]
 #
-# Compares the kernels on lanes with hand-written Rust, and with themselves on other registers: SSE2, AVX2 and none, which is
-# `--cfg mir2rs_scalar` with and without AVX2 for LLVM's own use. `sim` counts instructions, which swole does only on x86-64.
+# Compares the kernels on lanes with hand-written Rust, and with themselves on other registers: SSE2, AVX2 with and without FMA, and
+# none, which is `--cfg mir2rs_scalar` with and without AVX2 for LLVM's own use. `sim` counts instructions, which swole does only on x86-64.
 # `bench` times each in turn, 5 times or as often as asked, and prints the median and the range. On aarch64 the sets are NEON and
 # none. `wasm` compares `simd128` and none in wasmtime: swole can't run a wasm module, so perf counts what more runs of a kernel add
 # to the instructions and cycles of the whole process.
@@ -29,6 +29,9 @@ if [ "$(uname -m)" = x86_64 ]; then
 	sets+=(avx2 none+avx2)
 	flags["avx2"]="-Ctarget-feature=+avx2"
 	flags["none+avx2"]="--cfg mir2rs_scalar -Ctarget-feature=+avx2"
+	# `mul_add` calls libm for each lane without it.
+	sets+=(avx2+fma)
+	flags["avx2+fma"]="-Ctarget-feature=+avx2,+fma"
 fi
 one() {
 	# Each has its own target folder, so a trial builds nothing.
@@ -80,7 +83,7 @@ for kernel in " ".join(KERNELS.values()).split():
 PY
 	exit
 fi
-crates=(-p h264_transform -p wire_simd --benches)
+crates=(-p h264_transform -p wire_simd -p kernels -p loudness --benches)
 jobs=()
 for it in "${sets[@]}"; do
 	one "$it" "${flags[$it]}" cargo bench "${crates[@]}" --no-run &

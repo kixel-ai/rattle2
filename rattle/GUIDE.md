@@ -17,7 +17,6 @@ Paths that start with `$R` are in the pinned checkout, `~/.cache/rattle2/<commit
 |---|---|
 | Data layout, fewer branches, fixed-width loads, `Simd`, no bounds checks | A `&mut` that is unique: MIR passes raw pointers, so LLVM can't assume that. Copy fields to locals, and look a thing up once: [that gave more](../README.md#what-each-lever-is-worth) than `noalias` could |
 | `#[inline]`, `#[inline(always)]`, `#[inline(never)]` and `#[cold]` | |
-| `core::hint::select_unpredictable`, which Rattle's own compiler makes an ordinary `if` for now | |
 
 `mir2rs` also refuses to spawn a thread (so `thread::join` and `Promise::spawn` too), a `std::thread_local!` whose value has a drop (in a crate that Rust calls), files, the network and other system calls. Keep those in Rust.
 
@@ -159,7 +158,32 @@ index.insert(seeds.tag(key), node);
 - **An `as` between integers never truncates. It is a goal that the value fits.** The default tactic closes a widening `as` and a masked `(x & 0xff) as u8`. For the rest use `cast_signed` and `cast_unsigned` for a change of sign, `to_be_bytes` for bytes, and `try_from` for input.
 - `+`, `-`, `*`, `<<`, `/` and `[i]` are goals too. For input from a peer, use `checked_` or `saturating_`, or parse once into a type with the bound as an invariant.
 - Each operator on an `f32` or `f64` owes that the result isn't a NaN, even `x * 2.0`. `MaybeNan<f32>` and `Simd<T, N>` (up to 64 lanes) owe nothing: integer lanes wrap, and float lanes may be NaN. An integer lane's `/` or `%` by zero still panics.
-- `exp2_nearest`, `log2_nearest` and their kin give the nearest float, so the answer is the same everywhere. They are slower than `exp2`.
+- `exp2_nearest`, `log2_nearest` and their kin give the nearest float, so the answer is the same everywhere. `cbrt_nearest` takes 1.6 times the instructions of glibc's `cbrt`, and about as many with FMA.
+
+### Core's low-level helpers
+
+What each gave through `mir2rs`, in instructions on SSE2, beside the plainest Rattle. [The experiments](https://github.com/kixel-ai/rattle2/blob/adc3fb55dae9e1c1d8718bcff135cd8162edac14/rattle/kernels/src/helpers.rt) was measured once, at one commit.
+
+| Helper | Use it? |
+|---|---|
+| `Simd` with `first_set`, to find a pattern of a few bytes | **Yes.** A start code after 30,000 bytes takes 23,534 instructions and not 110,375 ([`kernels`](kernels/src/start_code.rt)). Compare a chunk at each offset, `&` the masks, and leave the last bytes to a loop |
+| `words::find_byte`, `rfind_byte` | **Yes, for one search:** 478 and not 8,439 for 1,200 bytes. **Not in a loop that goes on after each hit,** since a peer can make every byte one: that takes 6 times the plain loop's instructions, and 17 times its time. `str::find(char)` has it already |
+| `extend_from_copies`, `extend_from_slice`, `slot::copy_from`, `clone` | **Yes,** and never a loop of `push`: 546 and not 12,396 for 1,200 bytes. These reach `clone_in_bulk` by themselves |
+| `slot::move_from` | **Yes,** to move a run of slots: 172 ns and not 585 for 1,200 words, [each with one more copy](https://github.com/kixel-ai/rattle2/blob/3906eab8eac1d37fc80457be82ec66df69ac56ea/rattle/kernels/src/slots.rt) |
+| `fill_in_bulk`, `with_slots` | **No need to call them:** `[T]::fill` has both, and takes 1,541 instructions where a loop takes 1,557, as LLVM makes the same of it |
+| `==` on slices | **Yes:** it reaches `eq_in_bulk` by itself, which takes 60% of a loop's instructions, and a sixth with AVX2 |
+| `*_faithful` on lanes | **Only with FMA:** ARM64, native Rattle, or x86-64 with `+fma`. Else it is slower than one scalar call for each lane. It doesn't build for wasm32 or another 32-bit target ([the numbers](../README.md#a-start-code-and-the-low-level-helpers)) |
+| `*_nearest` | **Only where every machine has to give the same bits,** as in `kongest` |
+| `FloatCast` | **Yes, for Rust's `as` from a float.** It isn't faster |
+| `carrying_mul` and its kin | For clearer contracts. `u128` takes the same instructions |
+| `lowest_one`, `highest_one` | **Not in a hot loop:** a walk over set bits takes a third more than with `trailing_zeros` and a test for 0 |
+| `get_disjoint_mut` | **For its proof, not for speed:** 27% more than `split_at_mut` for two items |
+| `NonZero<T>` | For the size of an `Option`. A proven divisor has no check to save |
+| `are_bytes` | For a proof that needs `< 256`. It runs nothing |
+| `select_unpredictable` | **No:** the same instructions as an `if` in the loop that we tried. `mir2rs` makes Rust's own of it, and Rattle's compiler an ordinary `if` for now |
+| `asm fn` | **No, unless `Simd` can't say it.** The same loop was no faster by hand, needs a proof of its own, doesn't translate, and can't be in a program whose MIR we write. That rules out BMI2 and AVX-512 for our crates too, so we didn't time those |
+
+MIR also has `carryless_mul`, `bit_deposit`, `sha256_*`, `gather` and `masked_load`, which `core` doesn't expose. Nothing here waits for them: AES-GCM and SHA-256 are foreign, and no loop of ours reads from scattered places.
 
 ### Memory
 
@@ -172,6 +196,19 @@ A proof of "never panics" still allows an abort when an allocation fails, and sa
 - **`Vec::zeroed`** is right for a large buffer, or one that is only partly used: with a tenth of it written, it took half the instructions of `try_resize` at 64 KiB, and far fewer page faults at 8 MiB.
 - **Reuse a scratch `Vec` with `clear()`, or size it first.** For 4 items, a `Vec` that grows took 281 instructions, a sized one 259, `arena::local::Arena` 187 and a reused `Vec` 130. For 300 items, the last three are within 3%.
 - `arena::Arena<P>` takes every block back at once, and `bump::PerThread` is a global allocator that never frees and costs more in the kernel than it saves. We use neither, and `heap::Heap` is `std`'s allocator already. Neither of the two is in our standard library bundle, so list it as a crate of its own: `just prove $R/library/bump path/to/crate`, with folders and no `snek.toml`. `arena`'s files are links that the sandbox can't follow, so copy it first by `cp -RL`. Use `std::thread_local!`, and not `access::thread_local!`, which isn't in scope. Only `Vec` and `Box` take an allocator.
+
+- **A limit counts what a callee may do, not what it does.** `Box::{into_raw, from_raw}` and `Arc::ptr_eq` never allocate, but are limited to `allocations`, which allows waits too. `mem::forget` counts what the drop would do. Under `no_more`, keep the value in a `Vec` of one, whose `into_parts` and `from_raw_parts` are free of that, call `mem::forget_linear`, and tell two owners apart by a ghost name and not by `ptr_eq`.
+
+### Sharing without a lock
+
+Prefer one owner. Where a thread may never wait, or many read what one wrote, [`lock_free`](lock_free) has what worked, and the [README](../README.md#without-a-lock) what each costs.
+
+- **Never leave a shared place empty.** Let both sides only swap, each a value of its own. Then the invariant of the `AtomicPtr` is that it owns a value, `keeping_only_latest` proves the swap by hand once, and all above it is safe code.
+- **Say what must not change by a ghost key.** What comes out of a swap is any value that was put in, so its contract can only say that the first field is the same. Put a `std::cell::Seen` there.
+- **To show that a reader gets what a writer wrote,** give the writer a `history::Ledger` and each message a `Seen` of it. `Ledger::covers` then says that what was seen is how the log starts. It says nothing of what never arrives: test that with `loom`.
+- **Derive once, and prove that it fits.** `KeyedOnce<K, T>` with `Suits` holds only what suits its key, as in [`Derived`](lock_free/src/derived.rt). `set` gives the value back while another thread stores its own, so use that and don't wait.
+- **Give each writer a count of its own,** and have the reader add them up. With 4 threads that is over 100 times cheaper than a `fetch_add` that they share.
+- Write the order that you need, though Rattle makes `Relaxed` stronger: that is what a port to Rust would copy. On ARM64 the stronger one costs a writer about 3 ns, and a load nothing.
 
 ### Non-advertised low-level features
 

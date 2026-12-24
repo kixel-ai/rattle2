@@ -347,14 +347,14 @@ impl Engine {
         }
     }
 
-    /// The groups from `from` to before `end` aren't late: they came, or never will. Nobody waits for them any more.
+    /// The groups from `from` to before `end` never come, or came already. Nobody waits for them any more.
     #[total]
     pub fn skip(&mut self, track: Id, from: u64, end: u64) {
-        let Some(it) = self.tracks.get_mut(track) else { return };
-        if from >= end || it.line.gaps() == 0 {
+        if from >= end {
             return;
         }
-        it.line.close_gaps(from, end - 1, &mut self.woken);
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        it.line.skip(from, end, &mut self.woken);
         self.bill_gaps(track);
     }
 
@@ -651,15 +651,14 @@ impl Engine {
     /// before it. If it is before one of its frames, or after another group's start, the group is dropped.
     #[total]
     pub fn finish_at(&mut self, id: Id, end: u64) -> bool {
+        let fits = self.fits_end(id, end);
         let Some(cached) = self.groups.get_mut(id) else { return false };
-        let (track, key) = (cached.track, cached.key);
-        if !cached.group.close_at(end) || !self.fits_end(id, end) {
+        if !fits || !cached.group.close_at(end) {
             self.abort(id);
             return false;
         }
-        let Some(it) = self.tracks.get_mut(track) else { return false };
-        it.line.reach(key, end, &mut self.woken);
-        self.bill_gaps(track);
+        let (track, key) = (cached.track, cached.key);
+        self.skip(track, key.saturating_add(1), end);
         self.finish(id)
     }
 

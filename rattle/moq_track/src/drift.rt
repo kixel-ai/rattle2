@@ -22,6 +22,11 @@ struct Made {
     key: u64,
     high: u64,
     is_dropped: bool,
+    has_end: bool,
+    /// Whether none comes between it and the one before it, which moq-net would refuse.
+    is_next: bool,
+    /// The time of its first frame.
+    start: Option<u64>,
     group: Option<Id>,
 }
 
@@ -80,7 +85,7 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
         readers.push(Waiting { id, parked: false });
     }
     // moq-net's live joins start at the first group to come.
-    let mut made = vec![Made { key: 0, high: 0, is_dropped: false, group: engine.begin(track, 0) }];
+    let mut made = vec![Made { key: 0, high: 0, is_dropped: false, has_end: false, is_next: false, start: None, group: engine.begin(track, 0) }];
     let mut now: u64 = 0;
     let mut step = 4;
     'steps: while step < bytes.len() {
@@ -98,6 +103,9 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
         }
         match op % 16 {
             0 | 1 | 2 | 3 | 4 => create(engine, track, &mut made, op % 16, more, words),
+            // moq-net's live join starts at the first group that stays, and our readers know where they start. So that one is
+            // never dropped, which an end can do too.
+            9 | 10 | 14 if choose(&made, more % 16) == Some(0) => {}
             5 | 6 | 7 | 8 | 9 | 10 => {
                 if let Some(index) = choose(&made, more % 16) {
                     change(engine, &mut made, index, op % 16, more / 16, words);
@@ -109,8 +117,18 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
                 'last: for it in made.iter() {
                     next = it.high.saturating_add(1);
                 }
-                let time = next.saturating_add(4).saturating_sub(more / 32 * 2);
+                let mut time = next.saturating_add(4).saturating_sub(more / 32 * 2);
                 if let Some(index) = choose(&made, more % 16) {
+                    // An end after a group's key and before its first frame is right, and then moq-net's skip drops that group.
+                    let mut first = u64::MAX;
+                    'above: for (at, it) in made.iter().enumerate() {
+                        if at > index {
+                            first = first.min(if it.start.is_some_and(|start| start < time) { 0 } else { it.key });
+                        }
+                    }
+                    if more % 32 >= 24 && first > 0 {
+                        time = time.min(first);
+                    }
                     if let Some(it) = made.get_mut(index) {
                         if more % 32 < 24 {
                             write(engine, it, time, words);
@@ -172,7 +190,7 @@ fn create(engine: &mut Engine, track: Id, made: &mut Vec<Made>, kind: u64, more:
     let mut below = 0;
     'sorted: for it in made.iter() {
         if it.key >= key {
-            is_free = it.key > key && below <= key;
+            is_free = it.key > key && below <= key && !it.is_next;
             break;
         }
         below = it.high.saturating_add(1);
@@ -187,8 +205,12 @@ fn create(engine: &mut Engine, track: Id, made: &mut Vec<Made>, kind: u64, more:
     if !is_free {
         return;
     }
+    let is_next = kind == 2 && more % 4 > 1;
+    if is_next {
+        engine.skip(track, next, key);
+    }
     let Some(group) = engine.begin(track, key) else { return };
-    let mut it = Made { key, high: key, is_dropped: false, group: Some(group) };
+    let mut it = Made { key, high: key, is_dropped: false, has_end: false, is_next, start: None, group: Some(group) };
     if !is_new {
         tell(words, 20, key);
     }
@@ -205,11 +227,17 @@ fn create(engine: &mut Engine, track: Id, made: &mut Vec<Made>, kind: u64, more:
 /// The publisher of a group that it dropped tries again.
 #[total]
 fn again(engine: &mut Engine, track: Id, made: &mut Vec<Made>, key: u64, words: &mut Vec<u8>) -> bool {
+    let mut has_end = false;
     'made: for index in 0..made.len() {
         let Some(it) = made.get_mut(index) else { return false };
         if it.key == key {
             if !it.is_dropped {
                 return false;
+            }
+            // Ours waits past a group that is too late without giving up on a dropped one after it, as moq-net does. Only one
+            // with an end can be too late alone.
+            if has_end {
+                return true;
             }
             it.group = engine.begin(track, key);
             it.is_dropped = false;
@@ -217,6 +245,7 @@ fn again(engine: &mut Engine, track: Id, made: &mut Vec<Made>, key: u64, words: 
             write(engine, it, it.high, words);
             return true;
         }
+        has_end = has_end || it.has_end;
     }
     false
 }
@@ -252,6 +281,7 @@ fn write(engine: &mut Engine, it: &mut Made, time: u64, words: &mut Vec<u8>) {
     let is_right = engine.write_frame(group, Frame { bytes: b"x", last: true, time: Some(time) }).is_some();
     if is_right {
         it.high = time.max(it.key);
+        it.start = it.start.or(Some(time));
     }
     tell(words, 22, is_right as u64);
 }
@@ -262,6 +292,7 @@ fn finish_at(engine: &mut Engine, it: &mut Made, end: u64, words: &mut Vec<u8>) 
     let Some(group) = it.group.take() else { return };
     let is_right = engine.finish_at(group, end);
     it.is_dropped = !is_right;
+    it.has_end = is_right;
     if is_right {
         it.high = it.high.max(end.saturating_sub(1));
     }
@@ -352,8 +383,11 @@ fn wake(engine: &mut Engine, readers: &mut Vec<Waiting>, words: &mut Vec<u8>) {
         let Some(it) = readers.get(index).copied() else { return };
         if it.parked {
             let index = index as u64;
-            // Whatever waker it has now, this is another.
+            // Whatever waker it has now, this is another. That some groups are left out is nothing to wake it for.
             let mut found = engine.poll(it.id, AGAIN.saturating_add(index));
+            if let Step::Skipped(_) = found {
+                found = engine.poll(it.id, AGAIN.saturating_add(index));
+            }
             if let Step::Wait(_) = found {
                 engine.pop_woken();
                 found = engine.poll(it.id, index);

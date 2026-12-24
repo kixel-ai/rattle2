@@ -81,7 +81,10 @@ impl Arrivals {
                 Room { below, floor: 0, ceiling: Some(ceiling.unwrap_or(past.start).min(past.start)), is_late: true }
             }
             Some(past) if key == past.key => Room { below, floor: 0, ceiling, is_late: true },
-            Some(past) => Room { below, floor: past.next, ceiling, is_late: false },
+            // It may be here again, and further than it was.
+            Some(past) => {
+                Room { below: Some(below.unwrap_or(past.key).max(past.key)), floor: past.next, ceiling, is_late: false }
+            }
             None => Room { below, floor: 0, ceiling, is_late: false },
         }
     }
@@ -100,6 +103,11 @@ impl Arrivals {
     /// The group isn't here any more. The next one starts at `next` or later.
     #[total]
     pub fn release(&mut self, key: u64, next: u64) {
+        if let Some(it) = &mut self.past {
+            if it.key == key {
+                it.next = it.next.max(next);
+            }
+        }
         let Some(start) = self.bounds.remove(&key) else { return };
         if self.past.is_none_or(|it| it.key < key) {
             self.past = Some(Past { key, start, next });
@@ -114,12 +122,15 @@ impl Arrivals {
     }
 
     /// The group didn't work out, so it is as if it hadn't come. `from` and `to` are the ends of the gap that it leaves among
-    /// those that are here, both not in it.
+    /// those that are here, both not in it. Gives the lowest one that it was next to, whose readers have to look again: what
+    /// comes after it now may have been here for longer.
     #[total]
-    pub fn fail(&mut self, key: u64, from: Option<u64>, to: Option<u64>) {
+    pub fn fail(&mut self, key: u64, from: Option<u64>, to: Option<u64>) -> u64 {
         self.came.remove(&key);
         self.starts.remove(&key);
+        let below = below(&self.came, key).min(below(&self.starts, key));
         self.trim(from, to);
+        below
     }
 
     /// The group was evicted, which changes nothing for the ones before it.

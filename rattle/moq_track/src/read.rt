@@ -311,8 +311,8 @@ impl Engine {
         self.touch(id);
     }
 
-    /// Finds the reader's next group. It only leaves groups out once it has a later one, or none is left to wait for. Until then
-    /// one that was dropped may come again, and one that was too late may not be any more.
+    /// Finds the reader's next group. A group that was too late may not be any more if a later one is dropped. So the reader only
+    /// leaves it out once it has a later one, or none is left to wait for.
     #[total]
     fn poll_track(&mut self, reader: Id, waker: u64) -> Step {
         let Some(it) = self.readers.get(reader) else { return Step::End };
@@ -321,7 +321,7 @@ impl Engine {
             return Step::End;
         }
         let mut key = from;
-        // Up to where no group is here that is too late now.
+        // What is before this is gone, and not only too late.
         let mut settled = from;
         let mut looks = LOOKS;
         'looks: while key < end && looks > 0 {
@@ -333,6 +333,7 @@ impl Engine {
                     }
                     key = next.max(key.saturating_add(1));
                 }
+                Look::Tail | Look::Gap(_) if settled > from => return self.skip_to(reader, settled),
                 Look::Tail => {
                     let Some(it) = self.tracks.get_mut(track) else { return Step::End };
                     let Some(ticket) = it.line.park(key, reader.slot(), waker) else { return Step::End };
@@ -341,13 +342,7 @@ impl Engine {
                     }
                     return Step::Wait(ticket);
                 }
-                Look::Gap(until) => {
-                    return if settled > from && self.is_led(track, key) {
-                        self.skip_to(reader, settled)
-                    } else {
-                        self.wait_gap(reader, track, key, waker, until)
-                    };
-                }
+                Look::Gap(until) => return self.wait_gap(reader, track, key, waker, until),
                 _ if key > from => break,
                 Look::Here(group) => {
                     self.enter(reader, group);
@@ -358,15 +353,6 @@ impl Engine {
             }
         }
         self.skip_to(reader, key)
-    }
-
-    /// Whether the track has a group after this key.
-    #[total]
-    fn is_led(&self, track: Id, key: u64) -> bool {
-        match self.tracks.get(track) {
-            Some(it) => at_or_after(it.line.groups(), &key).is_some(),
-            None => false,
-        }
     }
 
     /// What there is for a reader at this key.

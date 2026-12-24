@@ -145,7 +145,8 @@ impl Engine {
         let (key, asked) = (cached.key, cached.asked);
         let is_shown = cached.group.end() > 0 || !cached.group.is_open();
         let next = cached.group.next().max(key.saturating_add(1));
-        let Some(it) = self.tracks.get_mut(cached.track) else { return };
+        let track = cached.track;
+        let Some(it) = self.tracks.get_mut(track) else { return };
         if came || asked { it.line.remove(key) } else { it.line.abandon(key, &mut self.woken) };
         it.came.release(key, next);
         let from = match key.checked_sub(1) {
@@ -164,7 +165,8 @@ impl Engine {
         } else if came && is_shown {
             it.came.depart(key, from, to);
         } else {
-            it.came.fail(key, from, to);
+            let below = it.came.fail(key, from, to);
+            self.wake_between(track, below, key);
         }
     }
 

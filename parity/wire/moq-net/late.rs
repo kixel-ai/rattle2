@@ -22,6 +22,11 @@ struct Made {
     key: u64,
     high: u64,
     is_dropped: bool,
+    has_end: bool,
+    /// Whether none comes between it and the one before it, which moq-net would refuse.
+    is_next: bool,
+    /// The time of its first frame.
+    start: Option<u64>,
     group: Option<group::Producer>,
 }
 
@@ -46,14 +51,20 @@ fn write(it: &mut Made, time: u64) -> bool {
     let is_right = group.write_frame(frame).is_ok();
     if is_right {
         it.high = time.max(it.key);
+        it.start = it.start.or(Some(time));
     }
     is_right
 }
 
-/// Ends a group at a time, which drops it if that isn't one that it can have now.
-fn finish_at(it: &mut Made, end: u64) -> bool {
+/// Ends a group at a time, which drops it if that isn't one that it can have now. No other starts before that, which a
+/// session says too.
+fn finish_at(track: &Producer, it: &mut Made, end: u64) -> bool {
     let is_right = it.group.take().unwrap().finish_at(end).is_ok();
+    if is_right && end > it.key + 1 {
+        track.skip_groups(it.key + 1..end);
+    }
     it.is_dropped = !is_right;
+    it.has_end = is_right;
     if is_right {
         it.high = it.high.max(end.max(1) - 1);
     }
@@ -121,7 +132,7 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
         .collect();
     // A live join starts at the first group to come.
     let group = track.create_empty(group::Info { start: 0 }).unwrap();
-    let mut made = vec![Made { key: 0, high: 0, is_dropped: false, group: Some(group) }];
+    let mut made = vec![Made { key: 0, high: 0, is_dropped: false, has_end: false, is_next: false, start: None, group: Some(group) }];
     let mut step = 4;
     while step < bytes.len() {
         let (op, more) = (at(step), at(step + 1));
@@ -134,8 +145,12 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
         match op % 16 {
             kind @ 0..=2 => {
                 let key = next_key + if kind == 0 { 0 } else { more % 8 };
+                let is_next = kind == 2 && more % 4 > 1;
+                if is_next {
+                    track.skip_groups(next_key..key);
+                }
                 let group = track.create_empty(group::Info { start: key }).unwrap();
-                made.push(Made { key, high: key, is_dropped: false, group: Some(group) });
+                made.push(Made { key, high: key, is_dropped: false, has_end: false, is_next, start: None, group: Some(group) });
                 if more < 192 {
                     tell(22, write(made.last_mut().unwrap(), key + more / 8 % 4).into());
                 }
@@ -148,8 +163,13 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                 // One below another, where there is room between their times.
                 let key = next_key.saturating_sub(more % 32 + 1);
                 let index = made.partition_point(|it| it.key < key);
-                let is_free = index < made.len() && made[index].key != key;
+                let is_free = index < made.len() && made[index].key != key && !made[index].is_next;
                 if index < made.len() && made[index].key == key && made[index].is_dropped {
+                    // Ours waits past a group that is too late without giving up on a dropped one after it, as moq-net does.
+                    // Only one with an end can be too late alone.
+                    if made[..index].iter().any(|it| it.has_end) {
+                        continue;
+                    }
                     // Its publisher tries again.
                     let it = &mut made[index];
                     it.group = Some(track.create_empty(group::Info { start: key }).unwrap());
@@ -160,13 +180,16 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                     // moq-net still counts the start of what was dropped, as long as nothing else needs its room.
                 } else if is_free && (index == 0 || made[index - 1].high < key) {
                     let group = track.create_empty(group::Info { start: key }).unwrap();
-                    made.insert(index, Made { key, high: key, is_dropped: false, group: Some(group) });
+                    made.insert(index, Made { key, high: key, is_dropped: false, has_end: false, is_next: false, start: None, group: Some(group) });
                     tell(20, key);
                     if more < 192 {
                         tell(22, write(&mut made[index], key).into());
                     }
                 }
             }
+            // A live join starts at the first group that stays, and our readers know where they start. So that one is never
+            // dropped, which an end can do too.
+            9 | 10 | 14 if chosen == Some(0) => {}
             5..=7 => {
                 if let Some(index) = chosen {
                     let most = made.get(index + 1).map_or(u64::MAX, |it| it.key - 1);
@@ -183,7 +206,7 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                 if let Some(index) = chosen {
                     let most = made.get(index + 1).map_or(u64::MAX, |it| it.key);
                     let end = (made[index].high + more / 16).min(most);
-                    tell(22, finish_at(&mut made[index], end).into());
+                    tell(22, finish_at(&track, &mut made[index], end).into());
                 }
             }
             10 => {
@@ -195,10 +218,15 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
             // A time that may be wrong.
             14 => {
                 if let Some(index) = chosen {
-                    let time = (next_key + 4).saturating_sub(more / 32 * 2);
+                    let mut time = (next_key + 4).saturating_sub(more / 32 * 2);
+                    // An end after a group's key and before its first frame is right, and then the skip drops that group.
+                    let above = &made[index + 1..];
+                    if more % 32 >= 24 && !above.iter().any(|it| it.start.is_some_and(|start| start < time)) {
+                        time = time.min(above.first().map_or(u64::MAX, |it| it.key));
+                    }
                     let is_right = match more % 32 < 24 {
                         true => write(&mut made[index], time),
-                        false => finish_at(&mut made[index], time),
+                        false => finish_at(&track, &mut made[index], time),
                     };
                     tell(22, is_right.into());
                 }

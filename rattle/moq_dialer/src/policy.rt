@@ -933,7 +933,7 @@ impl Policy {
 
     /// The live session closed.
     fn dropped(&mut self, now: Instant, why: u64, die: u32)
-        requires { (live : _) × (self.old.phase ≡ types.Live live) × (live.peer.closed ≡ Some why) }
+        requires { (live : _) × (self.old.phase ≡ types.Live live) × specs.Calls self.old.config now false live (types.Dropped why) }
         requires { self.old.news ≡ [] }
         ensures { specs.Step now self.old self.new None }
     {

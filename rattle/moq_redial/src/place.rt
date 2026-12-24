@@ -79,7 +79,7 @@ impl Redirect {
     /// that it was pinned for.
     pub fn target(self, to: Named, from: &Place, is_pinned: bool) -> Result<Option<Address>, Refusal>
         ensures goes { (it : _) → result ≡ Ok (Some it) → (to ≡ types.There it) × specs.Allows self from.now is_pinned it.place }
-        ensures stays { result ≡ Ok None → (to ≡ types.Nothing) ⊎ (self ≡ types.Ignore) }
+        ensures stays { result ≡ Ok None → (to ≡ types.Nothing) ⊎ ((self ≡ types.Ignore) × (to ≢ types.Malformed)) }
         ensures refuses { (why : _) → result ≡ Err why → specs.Breaks self from.now is_pinned to why }
     {
         let to = match to {

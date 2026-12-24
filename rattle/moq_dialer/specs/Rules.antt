@@ -14,7 +14,7 @@ from Rattle.moq_dialer.types use
 from Rattle.moq_redial.specs.Loops use departed, start
 from Rattle.moq_redial.specs.Pacing use Until, after, fresh, grown, is_spent
 from Rattle.moq_redial.specs.Places use Allows, Breaks
-from Rattle.moq_redial.types use There, place-Address as Address, place-Place as Place
+from Rattle.moq_redial.types use Ignore, Malformed, Nothing, There, place-Address as Address, place-Place as Place
 from native.List use get_elem?
 
 -- The address in use has this index.
@@ -42,7 +42,8 @@ abbrev pub SitsOut : Config → Instant → (old new : LiveSession) → Type 0
 SitsOut config now old new =
     (new ≡ old)
     ⊎ ((since : Instant) × (new ≡ record old { stage = Handoff; }) × (old.peer.goaway ≢ None) × (is_established old.stage ≡ true)
-       × (config.restart ≡ Handoff) × (config.is_once ≡ false) × ActsAt now (Live old) since
+       × (config.restart ≡ Handoff) × (config.is_once ≡ false)
+       × ((config.is_direct ≡ true) ⊎ ((goaway : Goaway) × (old.peer.goaway ≡ Some goaway) × (goaway.to ≡ Nothing))) × ActsAt now (Live old) since
        × (since.nanos - old.since.nanos < config.backoff.healthy))
 
 -- What the live session calls for is so, and if that is nothing, then all that Rust told of it is dealt with.
@@ -54,9 +55,9 @@ Calls _ _ _ it (Drained goaway) =
     (is_established it.stage ≡ true) × (it.stage ≢ Handoff) × (it.peer.goaway ≡ Some goaway)
 Calls _ _ _ it (Dropped why) = (it.peer.closed ≡ Some why) × ((it.peer.goaway ≡ None) ⊎ (it.stage ≡ Handoff))
 Calls _ _ is_wanted it HandOver =
-    (is_wanted ≡ true) × (is_established it.stage ≡ true) × (it.stage ≢ Handoff) × (it.peer.closed ≡ None)
+    (is_wanted ≡ true) × (is_established it.stage ≡ true) × (it.stage ≢ Handoff) × (it.peer.closed ≡ None) × (it.peer.goaway ≡ None)
 Calls _ now _ it (Unanswered deadline) =
-    (it.stage ≡ Pending (Some deadline)) × (deadline.at.nanos ≤ now.nanos) × (it.peer.closed ≡ None)
+    (it.stage ≡ Pending (Some deadline)) × (deadline.at.nanos ≤ now.nanos) × (it.peer.closed ≡ None) × (it.peer.goaway ≡ None)
 Calls config now is_wanted it Nothing =
     (it.peer.closed ≡ None) × ((it.peer.goaway ≡ None) ⊎ (it.stage ≡ Handoff))
     × (is_wanted ≡ true → is_established it.stage ≡ true → it.stage ≡ Handoff)
@@ -138,6 +139,15 @@ abbrev pub Redirects : Policy → (from to : Address) → Type 0
 Redirects it from to =
     (live : LiveSession) × (goaway : Goaway) × (it.phase ≡ Live live) × (live.peer.goaway ≡ Some goaway) × (goaway.to ≡ There to)
     × At it live.index from × Allows it.config.redirect from.place it.config.is_pinned to.place
+
+-- Once we leave a live session whose peer names a place, that is the only address, or the policy is over. So a redirect that our rule
+-- refuses ends it. A caller may ignore redirects, and one whose addresses aren't URLs does.
+abbrev pub Obeys : (old new : Policy) → Type 0
+Obeys old new =
+    (live : LiveSession) (goaway : Goaway) → old.phase ≡ Live live → live.stage ≢ Handoff → live.peer.goaway ≡ Some goaway
+    → goaway.to ≢ Nothing → is_live new.phase ≡ false
+    → (is_over new.phase ≡ true) ⊎ ((to : Address) × (goaway.to ≡ There to) × (new.moved ≡ Some to))
+      ⊎ (old.config.is_direct ≡ true) ⊎ ((old.config.redirect ≡ Ignore) × (goaway.to ≢ Malformed))
 
 -- The addresses change only by a redirect that is allowed, and are the caller's again after a failed walk.
 abbrev pub Moves : (old new : Policy) → Type 0
@@ -280,6 +290,7 @@ pub record Step (now : Instant) (old new : Policy) (action : Option Action) : Ty
   pub old_stays : OldStays old new
   pub old_comes : OldComes now old new
   pub live_stays : LiveStays now old new
+  pub obeys : Obeys old new
   pub moves : Moves old new
   pub trails : Trails old new
   pub loops : Says (Retrying Loop) new.news → new.trail.looped ≡ true

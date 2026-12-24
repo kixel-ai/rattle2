@@ -4,6 +4,7 @@ members = [
   "generated/*",
   "kuic_buffer",
   "migrate",
+  "mir2llvm",
   "mir2rs",
   "model",
   "mux",

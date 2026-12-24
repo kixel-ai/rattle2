@@ -35,7 +35,8 @@ fn prune_deletes_and_says_so() {
     assert!(object.exists());
     let said = prune(&["--json"], "20").stdout;
     let said: serde_json::Value = serde_json::from_slice(&said).unwrap();
-    let expected = serde_json::json!({"entries": 0, "objects": 1, "freed": 19, "left": 0});
+    let expected =
+        serde_json::json!({"entries": 0, "objects": 1, "copies": 0, "freed": 19, "left": 0});
     assert_eq!(said, expected);
     assert!(!object.exists());
 }

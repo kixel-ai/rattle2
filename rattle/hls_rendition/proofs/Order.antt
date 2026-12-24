@@ -1,12 +1,12 @@
 -- The rows of all tracks are in order: each row and any later one.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.hls_grid.specs use UpTo
-from Rattle.hls_rendition.crate.proofs.Chain use AreTracks, each-append, each-back, each-map, pairs-front, pairs-back
+from Rattle.hls_rendition.crate.proofs.Chain use AreTracks, each-append, each-back, each-map, pairs-front, pairs-back, pairs-with
 from Rattle.hls_rendition.crate.proofs.Groups use rises-free
 from Rattle.hls_rendition.specs use
     AreLater, AreRows, Below, Each, Ends, Entry, Has, IsPast, IsRow, Marks, Pairs, Passes, Precedes, Rises, Sound, earlier,
     entries, groups_of, limit, of_now, rows_shown, Shares, Joins, InTurn, get_elem?, length, inherited, drop, IsPlaylist,
-    OnlyGaps, all_shown
+    OnlyGaps, all_shown, counted
 from Rattle.hls_rendition.types use
     All, Through, share-Share as Share, track-Track as Track, tracks-Tracks as Tracks, tracks-Waiting as Waiting,
     listed-Listed as Listed
@@ -269,6 +269,28 @@ ordered it (chain, _, _, stale) sound = go it.next refl it.is_stale refl
     go (Some _) _ false _ = in-order true it.before it.now sounds sound chain
     go (Some _) _ true on = subst (λ before. Pairs Precedes (earlier before ++ [])) (sym (stale on).0) _
 
+-- No row has more discontinuities than there were so far.
+pub counted-rows : (it : Tracks) → AreTracks it → Sound it.now.grid it.now.lister
+    → Each (λ one. one.row.discontinuity ≤ counted it) (entries it)
+counted-rows it (chain, _, _, _) sound = each-append (earlier it.before) (of_now it)
+    (before it.before (all-sound it.before it.now chain) (pairs-with it.before it.now chain)) (go it.next it.is_stale)
+  where
+    now : (is_inherited : Bool) → Each (λ one. one.row.discontinuity ≤ counted it) (rows_shown is_inherited it.now it.now.lister.window.rows)
+    now is_inherited = each-shown is_inherited it.now it.now.lister.window.rows (λ row left. left.1) (rows-left it.now sound)
+    go : (next : Option Waiting) (is : Bool) → Each (λ one. one.row.discontinuity ≤ counted it) (elim next [
+        | None ↦ rows_shown false it.now it.now.lister.window.rows
+        | Some _ ↦ cond is [] (rows_shown true it.now it.now.lister.window.rows)
+      ])
+    go None _ = now false
+    go (Some _) true = _
+    go (Some _) false = now true
+    before : (tracks : List Track) → Each IsSound tracks → Each (λ one. Passes one it.now) tracks
+        → Each (λ one. one.row.discontinuity ≤ counted it) (earlier tracks)
+    before [] _ _ = _
+    before (track ∷ tracks) (is, sounds) (hands, more) = each-append (rows_shown true track track.lister.window.rows) (earlier tracks)
+        (each-shown true track track.lister.window.rows (λ row left. omega (left.1, hands.count, sound.lists.count)) (rows-left track is))
+        (before tracks sounds more)
+
 -- ---- Numbers without a hole
 
 some-segment : {one other : Entry} → Some one ≡ Some other → one.row.segment ≡ other.row.segment
@@ -390,6 +412,7 @@ listed-playlist it all listed left end sequence discontinuity tracks sound same 
       count = λ one rest at. sym (first one (ap (λ rows. get_elem? rows 0) at)).1;
       order = pairs-front (all_shown listed) later (pairs-back (take left rows) (all_shown listed ++ later)
           (subst (Pairs Precedes) split (ordered it tracks sound)));
+      most = counted-rows it tracks sound;
     }
 
 each-at : {A : Type 0} {Is : A → Type 0} (list : List A) (at : ℕ) {it : A} → Each Is list → get_elem? list at ≡ Some it → Is it

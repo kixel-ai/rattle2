@@ -164,6 +164,13 @@ impl Track {
         self.lister.raise_target(target);
     }
 
+    /// How many discontinuities there were so far.
+    pub fn discontinuity(&self) -> u64
+        ensures { result ≡ self.now.lister.listing.before.discontinuity }
+    {
+        self.lister.listing().before().discontinuity
+    }
+
     pub fn window(&self) -> &Window
         ensures { result.now ≡ self.now.lister.window }
     {
@@ -310,6 +317,9 @@ impl Track {
     /// track that is complete keeps its rows.
     pub fn restart(&mut self)
         ensures { specs.Goes (record self.old { init = None }) self.new }
+        ensures count {
+            self.new.lister.listing.before.discontinuity ≡ specs.raised self.old.lister.listing.before.discontinuity
+        }
         ensures drops { specs.IsLive self.old.lister.window → self.new.lister.window.rows ≡ [] }
         ensures stays {
             (specs.IsLive self.old.lister.window → ⊥) → self.new.lister.window.rows ≡ self.old.lister.window.rows

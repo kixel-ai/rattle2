@@ -4,7 +4,7 @@ from Rattle.hls_escape.types use text-Token as Token
 from Rattle.hls_rendition.crate.proofs.Chain use IsPassed
 from Rattle.hls_rendition.specs use
     Entry, Joins, all_shown, drop, get_elem?, length, shown_as, OnlyLeave, earlier, entries, fixed, of_now, rows_shown, Goes,
-    KeepRows, uninit
+    KeepRows, uninit, Each, IsLater
 from Rattle.hls_rendition.types use
     listed-Listed as Listed, track-Track as Track, tracks-Tracks as Tracks, tracks-Waiting as Waiting, track-Source as Source
 from Rattle.hls_window.types use listing-Row as Row
@@ -167,37 +167,47 @@ shown-more is_inherited track [] more = refl
 shown-more is_inherited track (row ∷ rows) more =
     ap (λ rest. record { row = row; track = track; is_inherited = is_inherited } ∷ rest) (shown-more is_inherited track rows more)
 
+abbrev AreLater : Track → List Fixed → Type 0
+AreLater old = Each (λ it. IsLater old.lister.listing.before.discontinuity it.0)
+
+shown-later : (is_inherited : Bool) (old track : Track) (rows : List Row) → Each (IsLater old.lister.listing.before.discontinuity) rows
+    → AreLater old (map fixed (rows_shown is_inherited track rows))
+shown-later is_inherited old track [] _ = _
+shown-later is_inherited old track (row ∷ rows) (is, rest) = (is, shown-later is_inherited old track rows rest)
+
 -- What an event does to the rows of the track that is read.
 moved-now : (is_inherited : Bool) (old now : Track) → Goes old now → (cut : ℕ) × (more : List Fixed)
     × (map fixed (rows_shown is_inherited now now.lister.window.rows) ≡ drop cut (map fixed (rows_shown is_inherited old old.lister.window.rows) ++ more))
-moved-now is_inherited old now (source, turn, init, _, _, _, _, (cut, more, rows)) =
+    × AreLater old more
+moved-now is_inherited old now (source, turn, init, _, _, _, _, (cut, more, rows, later)) =
     let was = old.lister.window.rows in
     let shown = rows_shown is_inherited in
     (cut, map fixed (shown old more),
       ap (λ rows. map fixed (shown now rows)) rows ∙ rows-same is_inherited is_inherited old now source turn init (drop cut (was ++ more))
       ∙ ap (map fixed) (shown-drop is_inherited old cut (was ++ more) ∙ ap (drop cut) (shown-more is_inherited old was more))
-      ∙ map-drop fixed cut (shown old was ++ shown old more) ∙ ap (drop cut) (map-append fixed (shown old was) (shown old more)))
+      ∙ map-drop fixed cut (shown old was ++ shown old more) ∙ ap (drop cut) (map-append fixed (shown old was) (shown old more)),
+      shown-later is_inherited old old more later)
 
 pub keep-now : (old : Tracks) (now : Track) → Goes old.now now → KeepRows old (record old { now = now })
 keep-now old now goes = go old.next refl old.is_stale refl
   where
     all : (cut : ℕ) × (more : List Fixed) × (map fixed (of_now (record old { now = now })) ≡ drop cut (map fixed (of_now old) ++ more))
-        → KeepRows old (record old { now = now })
-    all (cut, more, is) = (0, cut, more, map-append fixed (earlier old.before) (of_now (record old { now = now }))
-        ∙ ap (λ rows. map fixed (earlier old.before) ++ rows) is)
+        × AreLater old.now more → KeepRows old (record old { now = now })
+    all (cut, more, is, later) = (0, cut, more, map-append fixed (earlier old.before) (of_now (record old { now = now }))
+        ∙ ap (λ rows. map fixed (earlier old.before) ++ rows) is, later)
     go : (next : Option Waiting) → old.next ≡ next → (is : Bool) → old.is_stale ≡ is → KeepRows old (record old { now = now })
     go None none _ _ = all (rw none (moved-now false old.now now goes))
     go (Some _) some false fresh = all (rw (some, fresh) (moved-now true old.now now goes))
-    go (Some _) some true stale = all (rw (some, stale) (0, [], refl))
+    go (Some _) some true stale = all (rw (some, stale) (0, [], refl, _))
 
 pub keep-then : (old mid new : Tracks) → KeepRows old mid → OnlyLeave (entries mid) (entries new) → KeepRows old new
-keep-then old mid new (gone, cut, more, is) (count, leaves) =
+keep-then old mid new (gone, cut, more, is, later) (count, leaves) =
     let front = map fixed (earlier old.before) in
     let back = map fixed (of_now old) ++ more in
     (gone + count, (cut + (count - length (drop gone front))), more,
       leaves ∙ ap (drop count) is ∙ drop-append count (drop gone front) (drop cut back)
       ∙ ap (λ rows. rows ++ drop (count - length (drop gone front)) (drop cut back)) (drop-drop count gone front)
-      ∙ ap (λ rows. drop (gone + count) front ++ rows) (drop-drop (count - length (drop gone front)) cut back))
+      ∙ ap (λ rows. drop (gone + count) front ++ rows) (drop-drop (count - length (drop gone front)) cut back), later)
 
 -- ---- What a restart leaves
 

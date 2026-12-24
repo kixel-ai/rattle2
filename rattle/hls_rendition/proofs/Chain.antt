@@ -7,7 +7,7 @@ from Rattle.hls_rendition.specs use
     raised, Moves, drop, IsLive, Stops
 from Rattle.hls_rendition.types use
     All, Through, share-Share as Share, track-Claim as Claim, track-Source as Source, track-Track as Track, tracks-Tracks as Tracks, tracks-Waiting as Waiting
-from Rattle.hls_window.types use listing-Before as Before, Live, Ended, Failed, window-Phase as Phase, window-Window as Window
+from Rattle.hls_window.types use listing-Before as Before, Live, Ended, Failed, listing-Row as Row, window-Phase as Phase, window-Window as Window
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, inl, inr, refl, true, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
 from RattleOwnership.References use RefValue
 from native.List use drop-length
@@ -304,18 +304,19 @@ tracks-start old next claim now before is_anew (chain, waits, _, stale) is only 
 
 -- ---- What a call does to the rows
 
-pub moves-same : {A : Type 0} {old new : List A} → new ≡ old → Moves old new
-moves-same {old = old} same = (0, [], same ∙ sym (append-nil old))
+pub moves-same : (least : ℕ) {old new : List Row} → new ≡ old → Moves least old new
+moves-same least {old = old} same = (0, [], same ∙ sym (append-nil old), _)
 
-pub moves-none : {A : Type 0} {old new : List A} → new ≡ [] → Moves old new
-moves-none {old = old} none = (length old, [], none ∙ sym (ap (drop (length old)) (append-nil old) ∙ drop-length old))
+moves-none : (least : ℕ) {old new : List Row} → new ≡ [] → Moves least old new
+moves-none least {old = old} none = (length old, [], none ∙ sym (ap (drop (length old)) (append-nil old) ∙ drop-length old), _)
 
-pub moves-restart : {old new : Window} → (IsLive old → new.rows ≡ []) → ((IsLive old → ⊥) → new ≡ old) → Moves old.rows new.rows
-moves-restart {old} {new} gone stays = go old.phase refl
+pub moves-restart : (least : ℕ) {old new : Window} → (IsLive old → new.rows ≡ []) → ((IsLive old → ⊥) → new ≡ old)
+    → Moves least old.rows new.rows
+moves-restart least {old} {new} gone stays = go old.phase refl
   where
-    over : (IsLive old → ⊥) → Moves old.rows new.rows
-    over closed = moves-same (ap (λ it. it.rows) (stays closed))
-    go : (is : Phase) → old.phase ≡ is → Moves old.rows new.rows
-    go Live live = moves-none (gone live)
+    over : (IsLive old → ⊥) → Moves least old.rows new.rows
+    over closed = moves-same least (ap (λ it. it.rows) (stays closed))
+    go : (is : Phase) → old.phase ≡ is → Moves least old.rows new.rows
+    go Live live = moves-none least (gone live)
     go Ended is = over (λ live. absurd (cc (is, live)))
     go Failed is = over (λ live. absurd (cc (is, live)))

@@ -5,10 +5,12 @@
 mod api;
 pub mod cases;
 pub mod clock;
+pub mod counts;
 pub mod export;
 pub mod rendition;
 
 pub use clock::Clock;
+pub use counts::Counts;
 pub use export::{groups, groups_at, manifest, multivariant, rendition_uri, size, source, timestamp, token};
 pub use rendition::Rendition;
 

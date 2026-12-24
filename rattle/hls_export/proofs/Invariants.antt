@@ -4,13 +4,22 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 use Rattle.hls_export.crate.given as given
-from Rattle.hls_export.specs use AreSpans, entry_urls
+from Rattle.hls_export.specs use AreSpans, Has, Lives, entry_urls, held_in
 from Rattle.hls_playlist.specs use segment_urls
 from Rattle.hls_rendition.specs use all_shown
-from RattleGenerated.Prelude use ⊤, ◌++◌, ◌≡◌
+from Rattle.hls_window.specs use length
+from RattleGenerated.Prelude use Some, ⊤, ◌++◌, ◌≡◌
 
 abbrev pub cases-put {𝓁} : given.cases-put-given {𝓁, _}
 cases-put = record { bytes = λ now. ⊤; bytes-measure = λ now. now.rest; }
+
+abbrev pub counts-impl-Counts-forget {𝓁} : given.counts-impl-Counts-forget-given {𝓁, _}
+counts-impl-Counts-forget = record {
+  gone = λ now. (now.self.old.restarts ≡ now.args.self.old.restarts)
+      × ((name : _) → Lives now.args.self.old name → held_in now.self.old.names name ≡ held_in now.args.self.old.names name)
+      × ((name : _) → (held : _) → held_in now.self.old.names name ≡ Some held → held.renditions ≡ 0 → Has name now.self.old.gone);
+  gone-measure = λ now. length now.self.gone;
+}
 
 abbrev pub rendition-impl-Rendition-media_playlist {𝓁} : given.rendition-impl-Rendition-media_playlist-given {𝓁, _}
 rendition-impl-Rendition-media_playlist = record {

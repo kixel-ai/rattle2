@@ -7,13 +7,14 @@ from Rattle.hls_rendition.crate.proofs.Groups use ends-within, rises-free, rises
 from Rattle.hls_rendition.crate.proofs.Slots use
     IsOf, StartsAnew, anew-starts, counted-paid, counts_on, runs-anew, runs-later, runs-row, runs-skip, row-count, skip-count, slot-within
 from Rattle.hls_rendition.specs use
-    Anew, Gathered, Gathers, IsLast, IsListing, Lists, Pushed, Rises, Runs, Shares, Takes, groups_of, Moves
+    Anew, Gathered, Gathers, IsLast, IsListing, IsLater, Each, Lists, Pushed, Rises, Runs, Shares, Takes, groups_of, Moves
 from Rattle.hls_rendition.types use All, Nothing, Part, Whole, lister-Lister as Lister, share-Share as Share, share-Taken as Taken
-from Rattle.hls_window.specs use Adds, Follows, Lists as Listed, Pushes, drop, is_before, length, slot_groups
+from Rattle.hls_window.specs use Adds, Follows, Lists as Listed, Pushes, drop, is_before, length, raised, slot_groups, upcoming
 from Rattle.hls_window.specs.Lemmas.Numbered use follows-none
-from Rattle.hls_window.types use Live, listing-Listing as Listing, listing-Row as Row, window-Window as Window
+from Rattle.hls_window.types use Live, listing-Before as Before, listing-Listing as Listing, listing-Row as Row, window-Window as Window
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, false, inl, inr, min, refl, true, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from native.Decide use dec_lt
 from native.List use drop-drop, length-append, length-drop
 from std.List use append-nil, append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
@@ -153,6 +154,18 @@ last-none now slot runs off is over = last-after now now slot runs is over refl 
 
 -- ---- The rows of a call
 
+raised-more : (least count : ℕ) {new : ℕ} → least ≤ count → new ≡ raised count
+    → (least < new) ⊎ (18446744073709551615 ≤ new)
+raised-more least count {new} fewer is = elim (dec_lt count 18446744073709551615) [
+  | yes lower ↦ inl (grind (lower, fewer, is))
+  | no full ↦ inr (grind (full, is))
+]
+
+each-drop : {A : Type 0} {Is : A → Type 0} (count : ℕ) (rows : List A) → Each Is rows → Each Is (drop count rows)
+each-drop zero rows all = all
+each-drop (suc count) [] _ = _
+each-drop (suc count) (_ ∷ rows) (_, rest) = each-drop count rows rest
+
 drop-more : (count : ℕ) (rows more : List Row) → count ≤ length rows → drop count (rows ++ more) ≡ drop count rows ++ more
 drop-more zero rows more _ = refl
 drop-more (suc count) [] more few = absurd (omega few)
@@ -174,11 +187,22 @@ pushed-row old done now new row (inr (live, _, count, few, rows)) _ moves = elim
           ∙ ap (λ count. drop count (old ++ (done ++ [ row ]))) {x = count + more} {y = count + more} refl)
 ]
 
+-- A row that a listing makes goes on from its count.
+pub later-row : (least : ℕ) (before : Before) (row : Row) → least ≤ before.discontinuity → row.is_broken ≡ before.is_broken
+    → row.discontinuity ≡ upcoming before → IsLater least row
+later-row least before row fewer broken count = go before.is_broken refl
+  where
+    go : (is : Bool) → before.is_broken ≡ is → IsLater least row
+    go true on = inr (broken ∙ on, raised-more least before.discontinuity fewer
+        (count ∙ ap (λ is. cond is (raised before.discontinuity) before.discontinuity) on))
+    go false off = inl (broken ∙ off, omega (fewer, count ∙ ap (λ is. cond is (raised before.discontinuity) before.discontinuity) off))
+
 -- What a call did to the rows.
-pub moved : (old mid rows : List Row) {new : List Row} → (mid ≡ old) ⊎ (mid ≡ []) → (count : ℕ) → new ≡ drop count (mid ++ rows)
-    → Moves old new
-moved old mid rows (inl same) count is = (count, rows, is ∙ ap (λ mid. drop count (mid ++ rows)) same)
-moved old mid rows {new} (inr none) count is = (length old, new, sym (drop-all old new))
+pub moved : (least : ℕ) (old mid rows : List Row) {new : List Row} → (mid ≡ old) ⊎ (mid ≡ []) → (count : ℕ)
+    → new ≡ drop count (mid ++ rows) → Each (IsLater least) rows → Moves least old new
+moved least old mid rows (inl same) count is later = (count, rows, is ∙ ap (λ mid. drop count (mid ++ rows)) same, later)
+moved least old mid rows {new} (inr none) count is later = (length old, new, sym (drop-all old new),
+    subst (Each (IsLater least)) (sym (is ∙ ap (λ mid. drop count (mid ++ rows)) none)) (each-drop count rows later))
   where
     drop-all : (old new : List Row) → drop (length old) (old ++ new) ≡ new
     drop-all [] new = refl

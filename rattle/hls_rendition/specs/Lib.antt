@@ -1,5 +1,7 @@
 -- What is true of the rows of a track, and of those of the tracks that one playlist goes through.
 
+pub mod Lemmas
+
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.hls_grid.specs use UpTo, all_counted, listings, slot_segment
 from Rattle.hls_grid.specs.Lemmas.Numbers use Agrees
@@ -15,6 +17,10 @@ from Rattle.hls_window.types use Failed, Live, listing-Before as Before, listing
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, true, ⊤, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
 pub from Rattle.hls_grid.specs use Count, empty, held, state
 pub from Rattle.hls_window.specs use drop, get_elem?, is_gap, length, raised, slot_groups
+
+abbrev pub Each : {A : Type 0} (Is : A → Type 0) → List A → Type 0
+Each _ [] = ⊤
+Each Is (it ∷ rest) = Is it × Each Is rest
 
 -- ---- Groups
 
@@ -152,15 +158,20 @@ abbrev pub IsLast : Lister → List Row → Type 0
 IsLast it rows = (it.share ≢ All) × (it.from.1.start ≤ it.next) × Lists it.from.1 it.listing.before it.share it.next rows
     × (count : Count) × (count.owed ≡ 0) × Follows count rows
 
--- Rows are added at the end and leave at the front, and none changes.
-abbrev pub Moves : {A : Type 0} (old new : List A) → Type 0
-Moves {A} old new = (count : ℕ) × (more : List A) × (new ≡ drop count (old ++ more))
+-- A row that was added once there were `least` discontinuities. It has more if it starts with one, unless they can't be counted.
+abbrev pub IsLater : (least : ℕ) → Row → Type 0
+IsLater least row = ((row.is_broken ≡ false) × (least ≤ row.discontinuity))
+    ⊎ ((row.is_broken ≡ true) × ((least < row.discontinuity) ⊎ (18446744073709551615 ≤ row.discontinuity)))
+
+-- Rows are added at the end, once there were `least` discontinuities, and leave at the front. None changes.
+abbrev pub Moves : (least : ℕ) (old new : List Row) → Type 0
+Moves least old new = (count : ℕ) × (more : List Row) × (new ≡ drop count (old ++ more)) × Each (IsLater least) more
 
 -- What a call never changes, a count that never goes down, and a next track that starts no earlier than this one did.
 abbrev pub Stays : (old new : Lister) → Type 0
 Stays old new = (new.from ≡ old.from) × (limit new.share ≡ limit old.share)
     × (old.listing.before.discontinuity ≤ new.listing.before.discontinuity) × (new.from.1.start ≤ new.next)
-    × Moves old.window.rows new.window.rows
+    × Moves old.listing.before.discontinuity old.window.rows new.window.rows
 
 -- A new track: its rows go on from `before`.
 abbrev pub Begins : Before → Lister → Type 0
@@ -206,7 +217,7 @@ abbrev pub Goes : (old new : Track) → Type 0
 Goes old new = (new.source ≡ old.source) × (new.turn ≡ old.turn) × (new.init ≡ old.init) × (new.lister.from ≡ old.lister.from)
     × (limit new.lister.share ≡ limit old.lister.share) × (new.is_listing ≡ old.is_listing)
     × (old.lister.listing.before.discontinuity ≤ new.lister.listing.before.discontinuity)
-    × Moves old.lister.window.rows new.lister.window.rows
+    × Moves old.lister.listing.before.discontinuity old.lister.window.rows new.lister.window.rows
 
 -- The same, with the same rows.
 abbrev pub Rests : (old new : Track) → Type 0
@@ -264,10 +275,6 @@ pub record Hands (one : Track) (before : Before) (turn : ℕ) (source : Source) 
 
 abbrev pub Passes : (one other : Track) → Type 0
 Passes one other = Hands one other.lister.from.1 other.turn other.source
-
-abbrev pub Each : {A : Type 0} (Is : A → Type 0) → List A → Type 0
-Each _ [] = ⊤
-Each Is (it ∷ rest) = Is it × Each Is rest
 
 -- Each and any later one.
 abbrev pub Pairs : {A : Type 0} (Are : A → A → Type 0) → List A → Type 0
@@ -344,10 +351,15 @@ fixed it = (it.row, it.track.source, it.track.turn, it.track.init)
 abbrev pub OnlyLeave : (old new : List Entry) → Type 0
 OnlyLeave old new = (count : ℕ) × (map fixed new ≡ drop count (map fixed old))
 
+-- How many discontinuities there were so far.
+abbrev pub counted : Tracks → ℕ
+counted it = it.now.lister.listing.before.discontinuity
+
 -- Rows come after all others and none changes. Those of the track that is read leave oldest first, and so do those before them.
 abbrev pub KeepRows : (old new : Tracks) → Type 0
 KeepRows old new = (gone cut : ℕ) × (more : List _)
     × (map fixed (entries new) ≡ drop gone (map fixed (earlier old.before)) ++ drop cut (map fixed (of_now old) ++ more))
+    × Each (λ it. IsLater (counted old) it.0) more
 
 -- The same rows, of tracks that have no init segment yet.
 abbrev pub uninit : Entry → Entry
@@ -396,6 +408,7 @@ pub record IsPlaylist (it : Tracks) (result : Playlist) : Type 0 where
   pub count : (first : Entry) (rest : List Entry) → all_shown result.rows ≡ first ∷ rest
       → result.discontinuity ≡ first.row.discontinuity
   pub order : Pairs Precedes (all_shown result.rows)
+  pub most : Each (λ one. one.row.discontinuity ≤ counted it) (entries it)
 
 -- The track whose segments the manifest has: the newest, once that is read.
 abbrev pub newest_track : Tracks → Option Track

@@ -499,3 +499,4 @@ public_fn "kodecs_rtmp_wire::serializer::impl-Encoder::encode" {
     parameter out "&mut Vec<u8>" "alloc::vec::Vec"
     result "bool"
 }
+crate sha256

@@ -6,12 +6,13 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 use Rattle.hls_rendition.crate.given as given
 from Rattle.hls_rendition.specs use
-    Gathered, Pushed, Each, Joins, OnlyGaps, Unserved, all_shown, drop, earlier, entries, length, rows_shown
+    Gathered, IsLater, Pushed, Each, Joins, OnlyGaps, Unserved, all_shown, drop, earlier, entries, length, rows_shown
 from RattleGenerated.Prelude use ◌++◌, ◌≡◌
 
 abbrev pub lister-impl-Lister-gather {𝓁} : given.lister-impl-Lister-gather-given {𝓁, _}
 lister-impl-Lister-gather = record {
-  slots = λ now. Gathered now.args.self.old now.self.old now.args.slots now.slots-iterator now.rows;
+  slots = λ now. Gathered now.args.self.old now.self.old now.args.slots now.slots-iterator now.rows
+      × Each (IsLater now.args.self.old.listing.before.discontinuity) now.rows;
 }
 
 abbrev pub lister-impl-Lister-add {𝓁} : given.lister-impl-Lister-add-given {𝓁, _}

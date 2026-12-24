@@ -18,14 +18,17 @@ pub struct Rendition {
 }
 
 impl Rendition {
-    /// For a playlist that goes back `depth` nanoseconds, in a broadcast that restarted this often.
-    pub fn new(source: Source, depth: u128, restarts: u64) -> Rendition {
-        Rendition { tracks: Tracks::new(source, depth, restarts) }
+    /// For a playlist that goes back `depth` nanoseconds, and goes on from this many discontinuities, as `Counts` has them.
+    pub fn new(source: Source, depth: u128, discontinuity: u64) -> Rendition
+        ensures { specs.counted result.tracks ≡ discontinuity }
+    {
+        Rendition { tracks: Tracks::new(source, depth, discontinuity) }
     }
 
     /// How long the newest track serves a group after it is replaced, in nanoseconds.
     pub fn set_max_age(&mut self, max_age: Option<u128>)
         ensures { specs.OnlyLeave (specs.entries self.old.tracks) (specs.entries self.new.tracks) }
+        ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
     {
         self.tracks.set_max_age(max_age);
     }
@@ -33,6 +36,7 @@ impl Rendition {
     /// The init segment of the newest track, once it is built.
     pub fn set_init(&mut self, init: Option<Token>)
         ensures { specs.OnlyLeave (specs.map specs.uninit (specs.entries self.old.tracks)) (specs.map specs.uninit (specs.entries self.new.tracks)) }
+        ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
     {
         self.tracks.set_init(init);
     }
@@ -40,6 +44,14 @@ impl Rendition {
     /// Names the run of the publisher that is under way.
     pub fn label(&mut self, generation: Option<Token>) {
         self.tracks.label(generation);
+    }
+
+    /// How many discontinuities its playlist had so far, which never goes down. `Counts` keeps it for the next rendition of the
+    /// same name.
+    pub fn discontinuity(&self) -> u64
+        ensures { result ≡ specs.counted self.now.tracks }
+    {
+        self.tracks.discontinuity()
     }
 
     /// `EXT-X-TARGETDURATION` in seconds.
@@ -50,6 +62,7 @@ impl Rendition {
     /// `EXT-X-TARGETDURATION` is at least this, and never less than it was.
     pub fn raise_target_duration(&mut self, target: u64)
         ensures { specs.OnlyLeave (specs.entries self.old.tracks) (specs.entries self.new.tracks) }
+        ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
     {
         self.tracks.raise_target(target);
     }
@@ -60,6 +73,7 @@ impl Rendition {
     /// what the new one reads has to wait.
     pub fn replace(&mut self, source: Source)
         ensures { specs.OnlyLeave (specs.entries self.old.tracks) (specs.entries self.new.tracks) }
+        ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
     {
         self.tracks.replace(source);
     }
@@ -72,6 +86,7 @@ impl Rendition {
     /// The catalog no longer has it. It still lists the segment that waits for its end.
     pub fn retire(&mut self)
         ensures { specs.OnlyLeave (specs.entries self.old.tracks) (specs.entries self.new.tracks) }
+        ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
     {
         self.tracks.retire();
     }
@@ -79,6 +94,10 @@ impl Rendition {
     /// Another run of the publisher starts. The playlist drops all rows, and a discontinuity comes before the next.
     pub fn restart(&mut self, generation: Option<Token>)
         ensures { specs.OnlyLeave (specs.map specs.uninit (specs.entries self.old.tracks)) (specs.map specs.uninit (specs.entries self.new.tracks)) }
+        ensures count {
+            (self.old.tracks.over ≡ None → specs.counted self.new.tracks ≡ specs.raised (specs.counted self.old.tracks))
+            × (specs.counted self.old.tracks ≤ specs.counted self.new.tracks)
+        }
     {
         self.tracks.restart(generation);
     }
@@ -86,6 +105,7 @@ impl Rendition {
     /// Another rendition lists what the publisher sends from now on, so this one ends with what it has.
     pub fn cut(&mut self)
         ensures { specs.OnlyLeave (specs.entries self.old.tracks) (specs.entries self.new.tracks) }
+        ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
     {
         self.tracks.cut();
     }
@@ -94,6 +114,7 @@ impl Rendition {
     /// its newest so far at `reach`. `size` is what its keyframe says of the picture.
     pub fn group(&mut self, start: u64, pts: Timestamp, media: Timestamp, reach: Timestamp, size: Option<Size>)
         ensures { specs.KeepRows self.old.tracks self.new.tracks }
+        ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
     {
         self.tracks.group(start, pts, media, reach, size);
     }
@@ -101,6 +122,7 @@ impl Rendition {
     /// The newest group has a frame at `at`.
     pub fn reach(&mut self, at: Timestamp)
         ensures { specs.KeepRows self.old.tracks self.new.tracks }
+        ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
     {
         self.tracks.reach(at);
     }
@@ -108,6 +130,7 @@ impl Rendition {
     /// The newest group ended at `at`.
     pub fn end(&mut self, at: Timestamp)
         ensures { specs.KeepRows self.old.tracks self.new.tracks }
+        ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
     {
         self.tracks.end(at);
     }
@@ -115,6 +138,7 @@ impl Rendition {
     /// The content stopped at `at`, as a marker says, which is the only frame of the group at `start` if it is one of its own.
     pub fn stop(&mut self, start: Option<u64>, at: Timestamp)
         ensures { specs.KeepRows self.old.tracks self.new.tracks }
+        ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
     {
         self.tracks.stop(start, at);
     }
@@ -122,6 +146,7 @@ impl Rendition {
     /// Groups are missing after the newest.
     pub fn break_continuity(&mut self)
         ensures { specs.KeepRows self.old.tracks self.new.tracks }
+        ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
     {
         self.tracks.break_continuity();
     }
@@ -129,6 +154,7 @@ impl Rendition {
     /// The track ended. Its last frame is at `reach` and its content ends at `end`, if known.
     pub fn finish(&mut self, reach: Option<Timestamp>, end: Option<Timestamp>)
         ensures { specs.KeepRows self.old.tracks self.new.tracks }
+        ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
     {
         self.tracks.finish(reach, end);
     }
@@ -136,6 +162,7 @@ impl Rendition {
     /// The track that is read failed. So there is no playlist anymore, unless another track goes on.
     pub fn fail(&mut self)
         ensures { specs.KeepRows self.old.tracks self.new.tracks }
+        ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
     {
         self.tracks.fail();
     }
@@ -143,6 +170,7 @@ impl Rendition {
     /// The catalog failed, so there is no playlist anymore, unless it is complete. None says that it ended.
     pub fn fail_all(&mut self)
         ensures { specs.OnlyLeave (specs.entries self.old.tracks) (specs.entries self.new.tracks) }
+        ensures count { specs.counted self.old.tracks ≤ specs.counted self.new.tracks }
     {
         self.tracks.fail_all();
     }

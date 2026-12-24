@@ -156,6 +156,7 @@ impl Lister {
         requires open { specs.IsOpen self.old }
         requires lists { (grid : _) × (seen : _) × specs.IsListing grid seen self.old self.old.window.rows slots }
         ensures { specs.Gathers self.old self.new slots result.0 result.1 }
+        ensures later { specs.Each (specs.IsLater self.old.listing.before.discontinuity) result.0 }
     {
         let mut rows = Vec::new();
         'slots: for slot in slots {

@@ -1,17 +1,22 @@
 -- What a rendition's playlist and manifest say of its rows.
 
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌
+from Rattle.core.specs.Traits.Cmp use list_cmp, nat_cmp
 from Rattle.hls_escape.types use text-Token as Token
+from Rattle.hls_export.types use counts-Counts as Counts, counts-Named as Named
 from Rattle.hls_mpd.specs use Text, read
 from Rattle.hls_mpd.types use mpd-Span as Span
 pub from Rattle.hls_playlist.specs use Reads, audio_urls, video_urls
 from Rattle.hls_playlist.specs use Query, SaysFirst, segment_url
 pub from Rattle.hls_rendition.specs use KeepRows, OnlyLeave, Finds, entries, map, uninit
 from Rattle.hls_rendition.specs use Entry, IsPlaylist, all_shown, newest_track, tag_of
+pub from Rattle.hls_window.specs use raised
+pub from Rattle.hls_rendition.specs use counted
+from Rattle.std.specs.Collections.BTree use BTreeMap, entries as entries_of, lookup
 from Rattle.hls_rendition.types use listed-Playlist as Playlist, track-Track as Track, tracks-Tracks as Tracks
 from Rattle.hls_window.specs use NoneAt, get_elem?, starts_at
 from Rattle.hls_window.types use listing-Row as Row
-from RattleGenerated.Prelude use List, None, Option, Some, [], false, true, ⊤, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleGenerated.Prelude use List, None, Option, Some, [], false, min, true, ⊤, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
 
 -- ---- The playlist
 
@@ -26,6 +31,26 @@ abbrev pub ReadsTracks : Tracks → Query → Option (List ℕ) → Type 0
 ReadsTracks _ _ None = ⊤
 ReadsTracks it query (Some text) = (playlist : Playlist) × IsPlaylist it playlist × SaysFirst playlist.sequence text
     × Reads (entry_urls it.generation query (all_shown playlist.rows)) text
+
+-- ---- The discontinuities by name
+
+abbrev pub held_in : BTreeMap (List ℕ) Named → (name : List ℕ) → Option Named
+held_in names name = lookup (list_cmp nat_cmp name) (entries_of names)
+
+abbrev pub named : Counts → (name : List ℕ) → Option Named
+named it name = held_in it.names name
+
+-- How many a playlist of this name goes on from: one for each restart, and what it had beside those.
+abbrev pub count_of : Counts → (name : List ℕ) → ℕ
+count_of it name = min (it.restarts + elim (named it name) [ None ↦ 0 | Some held ↦ held.more ]) 18446744073709551615
+
+abbrev pub Has : (name : List ℕ) → List (List ℕ) → Type 0
+Has _ [] = ⊥
+Has name (it ∷ rest) = (name ≡ it) ⊎ Has name rest
+
+-- Some rendition has this name.
+abbrev pub Lives : Counts → (name : List ℕ) → Type 0
+Lives it name = elim (named it name) [ None ↦ ⊥ | Some held ↦ 0 < held.renditions ]
 
 -- ---- The manifest
 

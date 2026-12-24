@@ -1,0 +1,149 @@
+-- The goals of `lines.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Lines ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use with_elements
+use Rattle.snek_toml.crate.needs as needs
+from Prim.Native.Nat use ◌+◌, ◌<◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, drop_next, is_nil
+from Rattle.snek_toml.specs.Lemmas.Fits use after_step, from_first, lengthens, no_number, run_ends, run_fails, run_goes_on, stays_word
+from Rattle.snek_toml.specs.Lines use finish, number, number_from, parser, plain, read, run, step, take, with_digit
+from Rattle.snek_toml.specs.Tokens use SoFar
+from Rattle.snek_toml.types use Between, Other, Start
+from RattleGenerated.Prelude use Some
+from native.List use drop, drop_of_length-le, get_elem?, length
+from std.Logic use ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+pub lines-step-returns {𝓁} : needs.lines-step-returns-goal {𝓁}
+unfolding step
+lines-step-returns known = grind_qf
+
+pub lines-step-returns-in_err-now {𝓁} : needs.lines-step-returns-in_err-now-goal {𝓁}
+unfolding step
+lines-step-returns-in_err-now known = grind_qf
+
+pub lines-step-returns-in_err-take {𝓁} : needs.lines-step-returns-in_err-take-goal {𝓁}
+unfolding step
+lines-step-returns-in_err-take known = grind_qf
+
+pub lines-finish-returns {𝓁} : needs.lines-finish-returns-goal {𝓁}
+unfolding finish
+lines-finish-returns known = grind_qf
+
+pub lines-finish-returns-in-InText {𝓁} : needs.lines-finish-returns-in-InText-goal {𝓁}
+unfolding finish
+lines-finish-returns-in-InText known = grind_qf
+
+pub lines-finish-returns-in_err-now {𝓁} : needs.lines-finish-returns-in_err-now-goal {𝓁}
+unfolding finish
+lines-finish-returns-in_err-now known = grind_qf
+
+pub lines-finish-returns-in_err-now-2 {𝓁} : needs.lines-finish-returns-in_err-now-2-goal {𝓁}
+unfolding finish
+lines-finish-returns-in_err-now-2 known = grind_qf
+
+pub lines-take-returns {𝓁} : needs.lines-take-returns-goal {𝓁}
+unfolding take
+lines-take-returns known = grind_qf
+
+pub lines-taken-returns {𝓁} : needs.lines-taken-returns-goal {𝓁}
+unfolding take
+lines-taken-returns known = grind_qf
+
+pub lines-with_digit-returns {𝓁} : needs.lines-with_digit-returns-goal {𝓁}
+unfolding with_digit
+lines-with_digit-returns known = grind with_elements
+
+pub lines-with_digit-returns-in_err-checked_mul {𝓁} : needs.lines-with_digit-returns-in_err-checked_mul-goal {𝓁}
+unfolding with_digit
+lines-with_digit-returns-in_err-checked_mul known = grind with_elements
+
+pub lines-with_digit-returns-in_err-value {𝓁} : needs.lines-with_digit-returns-in_err-value-goal {𝓁}
+unfolding with_digit
+lines-with_digit-returns-in_err-value known = grind with_elements
+
+pub lines-with_digit-returns-then-digit-gt57 {𝓁} : needs.lines-with_digit-returns-then-digit-gt57-goal {𝓁}
+unfolding with_digit
+lines-with_digit-returns-then-digit-gt57 known = grind with_elements
+
+pub lines-step-scan-requires-clause-so_far {𝓁} : needs.lines-step-scan-requires-clause-so_far-goal {𝓁}
+lines-step-scan-requires-clause-so_far known =
+    subst (λ it. SoFar it known.args.text.now known.args.at) (sym (ap (λ it. it.1) known.ended-word.ensures.value))
+      (stays_word known.args.mode known.args.text.now known.args.at known.args.byte known.requires.so_far)
+
+pub lines-parse-bytes-init {𝓁} : needs.lines-parse-bytes-init-goal {𝓁}
+unfolding read
+lines-parse-bytes-init known = (ap (λ it. run (parser Start it 1) (Between Other) known.args.text.now) (sym known.new.ensures.value), _, omega)
+
+pub lines-parse-returns-in_err-next {𝓁} : needs.lines-parse-returns-in_err-next-goal {𝓁}
+lines-parse-returns-in_err-next known =
+    let text = known.args.text.now in let i = known.bytes.i in
+    sym (known.bytes.invariant.0 ∙ ap (run known.bytes.now known.bytes.mode) (drop_next text i known.element-text.is)
+      ∙ run_fails known.bytes.now known.bytes.mode known.element-text.value (drop (i + 1) text) known.in_err-next.field-0
+          (sym known.step-next.ensures.value ∙ known.in_err-next.is))
+
+-- The byte only lengthens what it is part of.
+pub lines-parse-bytes-preserved {𝓁} : needs.lines-parse-bytes-preserved-goal {𝓁}
+lines-parse-bytes-preserved known =
+    let text = known.args.text.now in let i = known.bytes.i in let next = known.in-Some.field-0 in
+    let stepped = lengthens known.bytes.now known.bytes.mode known.element-text.value next (known.lengthened.ensures.value next known.in-Some.is) in
+    rw known.i.is
+      (known.bytes.invariant.0 ∙ ap (run known.bytes.now known.bytes.mode) (drop_next text i known.element-text.is)
+        ∙ run_goes_on known.bytes.now known.bytes.mode known.element-text.value (drop (i + 1) text) known.bytes.now next stepped,
+        after_step known.bytes.now known.bytes.mode text i known.element-text.value known.bytes.now next known.bytes.invariant.1 known.element-text.is stepped,
+        omega (at_bound text i known.element-text.is))
+
+pub lines-parse-bytes-preserved-2 {𝓁} : needs.lines-parse-bytes-preserved-2-goal {𝓁}
+lines-parse-bytes-preserved-2 known =
+    let text = known.args.text.now in let i = known.bytes.i in let next = known.in_ok-next.field-0 in
+    let stepped = sym known.step-next.ensures.value ∙ known.in_ok-next.is in
+    rw known.i.is
+      (known.bytes.invariant.0 ∙ ap (run known.bytes.now known.bytes.mode) (drop_next text i known.element-text.is)
+        ∙ run_goes_on known.bytes.now known.bytes.mode known.element-text.value (drop (i + 1) text) next.0 next.1 stepped,
+        after_step known.bytes.now known.bytes.mode text i known.element-text.value next.0 next.1 known.bytes.invariant.1 known.element-text.is stepped,
+        omega (at_bound text i known.element-text.is))
+
+pub lines-parse-returns {𝓁} : needs.lines-parse-returns-goal {𝓁}
+lines-parse-returns known =
+    let text = known.args.text.now in let i = known.bytes.i in
+    known.finish.ensures.value
+      ∙ sym (known.bytes.invariant.0 ∙ ap (run known.bytes.now known.bytes.mode) (drop_of_length-le text {i = i} omega)
+        ∙ run_ends known.bytes.now known.bytes.mode)
+
+pub lines-plain-returns {𝓁} : needs.lines-plain-returns-goal {𝓁}
+unfolding plain
+lines-plain-returns known = grind_qf
+
+pub lines-plain-returns-in_err-number {𝓁} : needs.lines-plain-returns-in_err-number-goal {𝓁}
+unfolding plain
+lines-plain-returns-in_err-number known = grind_qf
+
+pub lines-plain-returns-then-eq {𝓁} : needs.lines-plain-returns-then-eq-goal {𝓁}
+unfolding plain
+lines-plain-returns-then-eq known = grind_qf
+
+pub lines-plain-returns-then-eq-2 {𝓁} : needs.lines-plain-returns-then-eq-2-goal {𝓁}
+unfolding plain
+lines-plain-returns-then-eq-2 known = grind_qf
+
+pub lines-number-returns-then-word-eq48 {𝓁} : needs.lines-number-returns-then-word-eq48-goal {𝓁}
+lines-number-returns-then-word-eq48 known =
+    let word = known.args.word.now in
+    let cases : (length word ≡ 0) ⊎ ((1 < length word) × (get_elem? word 0 ≡ Some 48)) = grind with_elements in
+    sym (no_number word cases)
+
+pub lines-number-digits-init {𝓁} : needs.lines-number-digits-init-goal {𝓁}
+lines-number-digits-init known = grind (with_elements, from_first known.args.word.now)
+
+pub lines-number-returns-in_err-value {𝓁} : needs.lines-number-returns-in_err-value-goal {𝓁}
+unfolding number_from
+lines-number-returns-in_err-value known = grind with_elements
+
+pub lines-number-digits-preserved {𝓁} : needs.lines-number-digits-preserved-goal {𝓁}
+unfolding number_from
+lines-number-digits-preserved known = grind with_elements
+
+pub lines-number-returns {𝓁} : needs.lines-number-returns-goal {𝓁}
+unfolding number_from
+lines-number-returns known = grind with_elements

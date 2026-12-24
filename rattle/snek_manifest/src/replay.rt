@@ -1,0 +1,202 @@
+//! Reads all files and writes what they say as bytes: how `snek` in Rust is compared with this.
+//!
+//! No contract says that the bytes are right. Only that comparison does.
+
+use crate::crates::{Crate, Manifest, Refused, manifest};
+use snek_file::checks::crate_of;
+use snek_file::entry::{Entry, Wanted};
+use snek_file::root::root_of;
+use snek_tables::sections::{Fault, Wrong};
+use snek_toml::replay::{coded, hashed, number, texts, write};
+
+/// Reads the file at the root, and then for each crate its folder and its file. Each of these texts has its length before it, in four
+/// bytes from the lowest. Writes 0 with the number of a file and what is wrong in it, or 1 with why they don't go together, or 2 with
+/// all that they say.
+pub fn replay(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let Some((text, mut rest)) = chunk(bytes) else {
+        return out;
+    };
+    let root = match root_of(text) {
+        Ok(it) => it,
+        Err(why) => {
+            fault(0, why, &mut out);
+            return out;
+        }
+    };
+    let mut crates = Vec::new();
+    // Each takes a byte at least.
+    'crates: for i in 0..bytes.len() {
+        let Some((folder, after)) = chunk(rest) else {
+            break 'crates;
+        };
+        let Some((text, after)) = chunk(after) else {
+            break 'crates;
+        };
+        rest = after;
+        match crate_of(text) {
+            Ok(file) => crates.push(Crate { folder, file }),
+            Err(why) => {
+                fault(i as u64 + 1, why, &mut out);
+                return out;
+            }
+        }
+    }
+    match manifest(root, crates) {
+        Ok(it) => all(&it, &mut out),
+        Err(why) => refused(&why, &mut out),
+    }
+    out
+}
+
+/// A text with its length before it, and what comes after it.
+fn chunk<'a>(bytes: &'a [u8]) -> Option<(&'a [u8], &'a [u8])> {
+    if bytes.len() < 4 {
+        return None;
+    }
+    let length = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
+    let rest = &bytes[4..];
+    if length > rest.len() {
+        return None;
+    }
+    Some((&rest[..length], &rest[length..]))
+}
+
+fn fault(file: u64, it: Fault, out: &mut Vec<u8>) {
+    out.push(0);
+    number(file, out);
+    number(it.line, out);
+    let of = match it.wrong {
+        Wrong::Toml(why) => {
+            let (why, byte) = coded(why);
+            out.extend_from_copies(&[0, why, byte]);
+            return;
+        }
+        Wrong::Lacks(key) => {
+            out.push(1);
+            write(key, out);
+            return;
+        }
+        Wrong::NoTable => 2,
+        Wrong::NoKey => 3,
+        Wrong::NotThat => 4,
+        Wrong::TableTwice => 5,
+        Wrong::KeyTwice => 6,
+        Wrong::NoName => 7,
+        Wrong::NoWord => 8,
+        Wrong::NoCommit => 9,
+        Wrong::NoPath => 10,
+        Wrong::ForeignRs => 11,
+        Wrong::OtherThanC => 12,
+        Wrong::NoHarness => 13,
+        Wrong::NoSources => 14,
+    };
+    out.push(of);
+}
+
+fn refused(why: &Refused<'_>, out: &mut Vec<u8>) {
+    out.push(1);
+    match why {
+        Refused::BadName(at) => {
+            out.push(0);
+            number(*at as u64, out);
+        }
+        Refused::NameTwice(at) => {
+            out.push(1);
+            number(*at, out);
+        }
+        Refused::PackageTwice(at) => {
+            out.push(2);
+            number(*at, out);
+        }
+        Refused::NoPin(at, name) => named(3, *at, name, out),
+        Refused::NoDep(at, name) => named(4, *at, name, out),
+        Refused::Cycle(way) => {
+            out.push(5);
+            numbers(way, out);
+        }
+        Refused::NoStandIn(at, name) => named(6, *at, name, out),
+    }
+}
+
+fn named(why: u8, at: usize, name: &[u8], out: &mut Vec<u8>) {
+    out.push(why);
+    number(at as u64, out);
+    write(name, out);
+}
+
+fn numbers(items: &[usize], out: &mut Vec<u8>) {
+    number(items.len() as u64, out);
+    'items: for &it in items {
+        number(it as u64, out);
+    }
+}
+
+fn all(it: &Manifest<'_>, out: &mut Vec<u8>) {
+    out.push(2);
+    let root = &it.root;
+    texts(&[root.repository, root.commit, root.compiler, root.release, root.sha256], out);
+    number(root.pins.len() as u64, out);
+    'pins: for pin in &root.pins {
+        texts(&[pin.upstream, pin.name], out);
+    }
+    number(it.crates.len() as u64, out);
+    'crates: for one in &it.crates {
+        entry(&one.file.entry, out);
+    }
+    'chains: for chain in &it.chains {
+        numbers(chain, out);
+    }
+}
+
+fn entry(it: &Entry<'_>, out: &mut Vec<u8>) {
+    texts(&it.deps, out);
+    match &it.rs {
+        Some(rs) => {
+            out.push(1);
+            maybe(rs.package, out);
+            wanted(&rs.wanted, out);
+        }
+        None => out.push(0),
+    }
+    match &it.c {
+        Some(c) => {
+            out.push(1);
+            wanted(c, out);
+        }
+        None => out.push(0),
+    }
+    match &it.foreign {
+        Some(foreign) => {
+            out.push(1);
+            write(foreign.image, out);
+            texts(&foreign.sources, out);
+            write(foreign.axioms, out);
+            number(foreign.stack, out);
+        }
+        None => out.push(0),
+    }
+    maybe(it.answers, out);
+}
+
+fn wanted(it: &Wanted<'_>, out: &mut Vec<u8>) {
+    texts(&it.exports, out);
+    texts(&it.interpreted, out);
+    texts(&it.shown, out);
+    maybe(it.calls, out);
+}
+
+fn maybe(it: Option<&[u8]>, out: &mut Vec<u8>) {
+    match it {
+        Some(text) => {
+            out.push(1);
+            write(text, out);
+        }
+        None => out.push(0),
+    }
+}
+
+/// A hash of what `replay` writes, for the interpreter, which only prints numbers.
+pub fn replayed(bytes: &[u8]) -> u64 {
+    hashed(&replay(bytes))
+}

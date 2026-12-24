@@ -7,7 +7,8 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
-use serde::Deserialize;
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer};
 
 #[cfg(test)]
 mod test;
@@ -240,11 +241,21 @@ pub struct Bench {
     /// The pin whose commit it builds, if no crate's `[oracle]` says so for that folder.
     pub checkout: Option<String>,
     /// Which to compare.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "pairs")]
     pub pairs: Vec<[String; 2]>,
     /// The same for those that run threads, which only a clock can measure.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "pairs")]
     pub threads: Vec<[String; 2]>,
+}
+
+/// Lists of two names. As `[String; 2]`, one of three would be read without its third.
+fn pairs<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<[String; 2]>, D::Error> {
+    let lists = Vec::<Vec<String>>::deserialize(from)?;
+    let two = |it: Vec<String>| {
+        it.try_into()
+            .map_err(|it: Vec<String>| D::Error::invalid_length(it.len(), &"two names"))
+    };
+    lists.into_iter().map(two).collect()
 }
 
 fn cases() -> String {

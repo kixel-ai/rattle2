@@ -1,0 +1,174 @@
+-- What the file of a crate says.
+from Prim.Native.Nat use ℕ
+from Rattle.snek_tables.specs.Keys use Bytes, Ref, all, is
+from Rattle.snek_tables.specs.Sections use fault, number
+from Rattle.snek_file.types use entry-Entry as Entry, entry-Foreign as Foreign, entry-Rs as Rs, entry-Wanted as Wanted
+from Rattle.snek_tables.types use
+    Bench, C, Exports, Foreign as TheForeign, Imports, Lacks, Oracle, Rs as TheRs, StandIns, Top, Wrappers, keys-Table as Table,
+    sections-Fault as Fault, sections-Row as Row, sections-Section as Section, sections-Wrong as Wrong
+from Rattle.snek_toml.types use Lists, Number, Text, Texts, Truth, lines-Value as Value
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleOwnership.References use RefValue
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from package.text.TextBytes use bytes
+
+abbrev pub same_number : Option (ℕ × Ref) → Option (ℕ × Ref) → Bool
+same_number None _ = false
+same_number (Some _) None = false
+same_number (Some (one, text)) (Some (other, name)) = eqb one other && is text.now name.now
+
+abbrev pub is_same : Table → Table → Bool
+is_same a b = same_number (number a) (number b)
+
+abbrev pub find : List Section → Table → Option (RefValue Section)
+find [] _ = None
+find (it ∷ rest) which = cond (is_same it.table which) (Some (record { now = it })) (find rest which)
+
+abbrev pub value : List Row → Bytes → Option (RefValue Row)
+value [] _ = None
+value (it ∷ rest) key = cond (is it.key.now key) (Some (record { now = it })) (value rest key)
+
+abbrev pub as_text : Value → Option Ref
+as_text (Text it) = Some it
+as_text _ = None
+
+abbrev pub text_of : Option (RefValue Row) → Option Ref
+text_of None = None
+text_of (Some it) = as_text it.now.value
+
+abbrev pub text : List Row → Bytes → Option Ref
+text rows key = text_of (value rows key)
+
+abbrev pub as_texts : Value → List Ref
+as_texts (Texts items) = items
+as_texts _ = []
+
+abbrev pub texts_of : Option (RefValue Row) → List Ref
+texts_of None = []
+texts_of (Some it) = as_texts it.now.value
+
+abbrev pub texts : List Row → Bytes → List Ref
+texts rows key = texts_of (value rows key)
+
+abbrev pub as_size : Value → Option ℕ
+as_size (Number it) = Some it
+as_size _ = None
+
+abbrev pub size_of : Option (RefValue Row) → Option ℕ
+size_of None = None
+size_of (Some it) = as_size it.now.value
+
+abbrev pub size : List Row → Bytes → Option ℕ
+size rows key = size_of (value rows key)
+
+abbrev pub need : {T : Type 0} → Option T → ℕ → Ref → Result T Fault
+need None line key = Err (fault line (Lacks key))
+need (Some it) _ _ = Ok it
+
+abbrev pub unless : Bool → ℕ → Wrong → Result (Unit {0}) Fault
+unless true _ _ = Ok tt
+unless false line wrong = Err (fault line wrong)
+
+abbrev pub and_then : {A B : Type 0} → Result A Fault → (A → Result B Fault) → Result B Fault
+and_then (Err why) _ = Err why
+and_then (Ok it) go = go it
+
+abbrev pub ref : Bytes → Ref
+ref text = record { now = text }
+
+abbrev pub is_there : {A : Type 0} → Option A → Bool
+is_there None = false
+is_there (Some _) = true
+
+abbrev pub has : List Section → Table → Bool
+has all which = is_there (find all which)
+
+abbrev pub is_bench : Table → Bool
+is_bench Bench = true
+is_bench _ = false
+
+abbrev pub has_bench : List Section → Bool
+has_bench [] = false
+has_bench (it ∷ rest) = is_bench it.table || has_bench rest
+
+abbrev pub listed_in : Option (RefValue Section) → Bytes → List Ref
+listed_in None _ = []
+listed_in (Some it) key = texts it.now.rows key
+
+abbrev pub listed : List Section → Table → Bytes → List Ref
+listed all which key = listed_in (find all which) key
+
+abbrev pub said_in : Option (RefValue Section) → Bytes → Option Ref
+said_in None _ = None
+said_in (Some it) key = text it.now.rows key
+
+abbrev pub said : List Section → Table → Bytes → Option Ref
+said all which key = said_in (find all which) key
+
+abbrev pub wanted : List Row → List Ref → Wanted
+wanted rows exports =
+    record {
+      exports = exports;
+      interpreted = texts rows (bytes "interpreted");
+      shown = texts rows (bytes "shown");
+      calls = text rows (bytes "calls");
+    }
+
+-- What a table without a key that it has to have is refused for.
+abbrev pub lacks : ℕ → Bytes → Fault
+lacks line key = fault line (Lacks (ref key))
+
+-- `[rs]`. One of its tables without it is refused, since it has to have `exports`.
+abbrev pub rs_in : List Section → Option (RefValue Section) → Result (Option Rs) Fault
+rs_in all None =
+    cond (has all StandIns || (has all Wrappers || has_bench all)) (Err (lacks 0 (bytes "exports"))) (Ok None)
+rs_in _ (Some it) =
+    cond (is_there (value it.now.rows (bytes "exports")))
+      (Ok (Some (record { «package» = text it.now.rows (bytes "package"); wanted = wanted it.now.rows (texts it.now.rows (bytes "exports")) })))
+      (Err (lacks it.now.line (bytes "exports")))
+
+abbrev pub rs_of : List Section → Result (Option Rs) Fault
+rs_of all = rs_in all (find all TheRs)
+
+abbrev pub names : List Row → List Ref
+names [] = []
+names (row ∷ rest) = row.key ∷ names rest
+
+abbrev pub rows_of : Option (RefValue Section) → List Row
+rows_of None = []
+rows_of (Some it) = it.now.rows
+
+-- `[c]` with `[c.exports]`, which has to be there if one of its tables is.
+abbrev pub c_in : List Section → Option (RefValue Section) → Result (Option Wanted) Fault
+c_in all None = cond (has all C || has all Imports) (Err (lacks 0 (bytes "exports"))) (Ok None)
+c_in all (Some exports) = Ok (Some (wanted (rows_of (find all C)) (names exports.now.rows)))
+
+abbrev pub c_of : List Section → Result (Option Wanted) Fault
+c_of all = c_in all (find all Exports)
+
+-- `[foreign]`, whose keys all have to be there.
+abbrev pub foreign_in : Option (RefValue Section) → Result (Option Foreign) Fault
+foreign_in None = Ok None
+foreign_in (Some it) =
+    cond (is_there (value it.now.rows (bytes "sources")))
+      (and_then (need (text it.now.rows (bytes "image")) it.now.line (ref (bytes "image"))) (λ image.
+        and_then (need (text it.now.rows (bytes "axioms")) it.now.line (ref (bytes "axioms"))) (λ axioms.
+        and_then (need (size it.now.rows (bytes "stack")) it.now.line (ref (bytes "stack"))) (λ stack.
+        Ok (Some (record { image = image; sources = texts it.now.rows (bytes "sources"); axioms = axioms; stack = stack }))))))
+      (Err (lacks it.now.line (bytes "sources")))
+
+abbrev pub foreign_of : List Section → Result (Option Foreign) Fault
+foreign_of all = foreign_in (find all TheForeign)
+
+abbrev pub entry : List Section → Result Entry Fault
+entry all =
+    and_then (rs_of all) (λ rs. and_then (c_of all) (λ c. and_then (foreign_of all) (λ foreign.
+      Ok (record {
+        deps = listed all Top (bytes "deps");
+        rs = rs;
+        c = c;
+        foreign = foreign;
+        answers = said all Oracle (bytes "answers");
+      }))))

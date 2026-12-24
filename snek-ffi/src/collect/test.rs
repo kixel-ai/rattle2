@@ -35,6 +35,31 @@ fn types() -> Vec<Named> {
     ]
 }
 
+#[test]
+fn a_struct_without_fields() {
+    let mut empty = opaque("Empty", "copy");
+    empty.kind = Rc::new(Kind::Value(api::Value {
+        variants: vec![(String::new(), Form::Unit, Vec::new())],
+        order: None,
+        traits: api::Traits {
+            clone: true,
+            debug: true,
+            partial_eq: true,
+            eq: true,
+        },
+    }));
+    let made = api::Api {
+        functions: Vec::new(),
+        types: vec![empty],
+        conversions: Vec::new(),
+    };
+    let refused = convert("c", &made, &HashMap::new()).err();
+    assert!(
+        refused.is_some_and(|it| it.contains("`Empty` has no fields")),
+        "C has no such struct"
+    );
+}
+
 /// The C form of one function, `on TYPE RECEIVER; NAME: TYPE, ...; RESULT`, whose MIR never waits.
 fn collected(receiver: &str, params: &[&str], result: &str) -> Result<Function> {
     let read = |text: &str| Surface::parse(text).unwrap_or_else(|error| panic!("{text}: {error}"));

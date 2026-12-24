@@ -171,6 +171,12 @@ impl<'a> Collector<'a> {
                 };
                 let only = self.fields(it)?.pop();
                 let (fields, tuple) = only.map_or((Vec::new(), false), |it| (it.fields, it.tuple));
+                if fields.is_empty() && opaque.is_none() {
+                    return Err(format!(
+                        "`{}` has no fields, and C has no such struct",
+                        it.name
+                    ));
+                }
                 self.api.records.push(Record {
                     path,
                     docs,

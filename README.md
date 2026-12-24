@@ -1842,9 +1842,9 @@ snek_bytes_ref chunk = slab_Cache_chunk_ref(slab_Cache_as_ref(cache), group, 0, 
 
 **A function has up to three forms.** The plain one takes handles and views. `_ref` takes and gives checked borrows, so what it lends isn't copied, and a later use fails with a status once the lender moved on. `_homed` runs a type that isn't `Send` on one thread of Rust's.
 
-**What it refuses, by name**: a callback that takes or gives an object, an optional callback, a result that borrows mutably or from something that isn't `Send` and `Sync`, and two names that are the same in C. A record or a list that is borrowed crosses as a copy. rust2 has futures, callback traits and constants too, which we left out, as no proven crate exports any.
+**What it refuses, by name**: a callback that takes or gives an object, an optional callback, a result that borrows mutably or from something that isn't `Send` and `Sync`, a struct without fields, and two names that are the same in C. A record or a list that is borrowed crosses as a copy. rust2 has futures, callback traits and constants too, which we left out, as no proven crate exports any.
 
-**A change that breaks callers is refused.** `snek ffi --lock` writes what a crate exports to its `api.json`, as for [`moq_wire`](rattle/moq_wire/api.json) and [`slab`](rattle/slab/api.json). Each later run compares C's declarations with those, and which handles may go to another thread. `--breaking` lets a change through, and `just ci` fails if the file isn't of the MIR. For `boundary`, whose examples may change, [its whole C surface](snek-ffi/surface/boundary.h) is there for a review to read.
+**A change that breaks callers is refused.** `snek ffi --lock` writes what a crate exports to its `api.json`, as for [`moq_wire`](rattle/moq_wire/api.json) and [`slab`](rattle/slab/api.json). Each later run compares C's declarations with those, the types that are the same in C, such as `Cache` and `Option<Cache>`, and which handles may go to another thread. `--breaking` lets a change through, and `just ci` fails if the file isn't of the MIR. For `boundary`, whose examples may change, [its whole C surface](snek-ffi/surface/boundary.h) is there for a review to read.
 
 **It costs what rust2's costs.** The same C program over both, each built with `--release`, made the same calls and as many copies of a payload of 1,200 bytes:
 
@@ -1864,12 +1864,14 @@ These are medians of nine rounds on a shared Core Ultra 7 270K, and we don't kno
 
 Python's GIL or a garbage collector may wait for a call that never waits itself. So each function in `api.json` has two facts, for the languages that need them. C only has them in the file:
 
-| Fact | What the call never does |
+| Fact | What the crate's function never does, with all that it calls |
 |---|---|
 | `no_foreign_callback` | Run code that isn't the crate's own: a callback, or a [stand-in](#stand-ins) |
 | `no_block` | Loop, call itself again, wait on a futex, make a system call, or allocate or free, as an allocator may take a lock |
 
 [The walk](snek-ffi/src/leaf.rs) reads both from the MIR of the function and of all that it calls. **A wrong yes is a deadlock, so whatever it can't follow is a no**: a function pointer or a method of a `dyn` loses both facts, and so do a stand-in, a function that isn't `#[total]`, and one where the glue may drop a value that another thread left behind. A `_homed` form always waits, whatever these say.
+
+**These facts are about the crate's code, and not about the glue around it.** C's copies what crosses, allocates a handle for each object, and takes the locks of the allocator and of its own pools for that. No thread runs anything but an allocation while it holds one of those, and a check of a borrow fails instead of waiting. So a caller may hold the GIL meanwhile, but each language has to see to the same for its own glue.
 
 This is **tested**, and not proven. [Its tests](snek-ffi/src/leaf/test.rs) have a small program for each rule, and [others](snek-ffi/tests/committed.rs) check functions of `boundary`. The eight mistakes that we planted in the walk and around it are seen. 18 of `slab`'s 37 functions have both facts, and 5 of `moq_wire`'s 44, as most of its functions allocate or call through a pointer.
 

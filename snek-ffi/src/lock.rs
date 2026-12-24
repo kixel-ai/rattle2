@@ -2,12 +2,14 @@
 //!
 //! It keeps the whole [`Api`] but for the docs, so that any language's names can be made of it again. C is compared by its
 //! declarations, as a change of one item can change another's: when a function first returns a borrow of an object, that
-//! object's own `_ref` functions go.
+//! object's own `_ref` functions go. The types are compared too, as some differ and are the same in C: a null handle may be the
+//! `None` of an `Option` or a mistake, and a `&mut T` leaves a handle to its caller where a `T` takes it.
 
 use crate::abi::Abi;
 use crate::header::outline;
-use crate::ir::Api;
+use crate::ir::{Api, Field, Type};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// The number of the rules that make a C ABI of an [`Api`]. Count it up when the same `Api` gets another ABI.
@@ -76,7 +78,14 @@ impl Lock {
                 Some(_) => None,
             })
             .collect();
-        // What C's declarations don't show: from which threads a handle can be used.
+        // What C's declarations don't show: the types that are the same there, and what a result borrows.
+        let (old, new) = (shapes(&self.api)?, shapes(&now.api)?);
+        for (name, was) in &old {
+            if let Some(is) = new.get(name).filter(|it| *it != was) {
+                breaks.push(format!("`{name}` had the types\n{was}\nand has\n{is}"));
+            }
+        }
+        // And from which threads a handle can be used.
         for old in &self.api.objects {
             let Some(new) = now.api.objects.iter().find(|it| it.path == old.path) else {
                 continue;
@@ -100,6 +109,54 @@ impl Lock {
         }
         Ok(all)
     }
+}
+
+/// The types of each item, by its path: of what a function gets and gives, with what that borrows, and of a value's fields. A
+/// binding made anew reads the facts of a function anew, and C has no names of parameters.
+fn shapes(api: &Api) -> Result<BTreeMap<String, Value>, String> {
+    let mut all = BTreeMap::new();
+    let mut add = |path: &[String], shape: Value| all.insert(path.join("::"), named(shape, api));
+    for (_, it) in api.all() {
+        let params: Vec<&Type> = it.params.iter().map(|it| &it.ty).collect();
+        let shape = json(&(it.receiver, params, &it.ok, &it.err, it.holds, &it.loans))?;
+        add(&it.path, shape);
+    }
+    let types = |fields: &[Field]| fields.iter().map(|it| json(&it.ty)).collect();
+    for it in &api.records {
+        add(&it.path, types(&it.fields)?);
+    }
+    for it in &api.enums {
+        let variants: Result<Vec<Value>, _> =
+            it.variants.iter().map(|it| types(&it.fields)).collect();
+        add(&it.path, Value::Array(variants?));
+    }
+    Ok(all)
+}
+
+/// The same with the path of each type in place of its number, which another type may have in another version.
+fn named(shape: Value, api: &Api) -> Value {
+    let path = |kind: &str, at: usize| match kind {
+        "Object" => api.objects.get(at).map(|it| it.path.join("::")),
+        "Record" => api.records.get(at).map(|it| it.path.join("::")),
+        "Enum" => api.enums.get(at).map(|it| it.path.join("::")),
+        _ => None,
+    };
+    match shape {
+        Value::Array(items) => items.into_iter().map(|it| named(it, api)).collect(),
+        Value::Object(items) => (items.into_iter())
+            .map(|(kind, it)| {
+                let at = it.as_u64().and_then(|it| usize::try_from(it).ok());
+                let path = at.and_then(|at| path(&kind, at));
+                let it = path.map_or_else(|| named(it, api), Value::String);
+                (kind, it)
+            })
+            .collect(),
+        it => it,
+    }
+}
+
+fn json<T: Serialize>(it: &T) -> Result<Value, String> {
+    serde_json::to_value(it).map_err(|error| error.to_string())
 }
 
 fn lines<T: Serialize>(items: &[T]) -> Result<String, String> {

@@ -88,6 +88,38 @@ fn what_is_gone_or_changed() {
     assert!(failing.contains("`c_sum` was"), "{failing}");
 }
 
+/// C declares each of these as before.
+#[test]
+fn what_c_does_not_show() {
+    let maybe = |ty: Type| Type::Option(Box::new(ty));
+    let made = breaks(|it| it.objects[0].methods[0].ok = maybe(Type::Object(0)));
+    assert!(
+        made.starts_with("`c::Page::new` had the types") && made.contains("c::Page\""),
+        "{made}"
+    );
+    let taken = breaks(|it| it.objects[0].methods[1].receiver = Some(Receiver::Owned));
+    assert!(taken.contains("`c::Page::size` had the types"), "{taken}");
+    let mut api = api();
+    api.functions[0].params[0].ty = Type::Vec;
+    let old = Lock::new(&api, "c");
+    api.functions[0].params[0].ty = Type::String;
+    let text = old.breaks(&Lock::new(&api, "c")).unwrap().join("\n");
+    assert!(text.starts_with("`c::sum` had the types"), "{text}");
+}
+
+/// A new type takes the number of an old one.
+#[test]
+fn types_with_other_numbers() {
+    let moved = breaks(|it| {
+        let mut other = it.objects[0].clone();
+        other.path[1] = "Other".into();
+        other.methods.clear();
+        it.objects.insert(0, other);
+        it.objects[1].methods[0].ok = Type::Object(1);
+    });
+    assert_eq!(moved, "");
+}
+
 #[test]
 fn threads_that_a_handle_may_not_go_to() {
     assert_eq!(

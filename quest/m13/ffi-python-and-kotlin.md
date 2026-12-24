@@ -10,7 +10,7 @@
 
 - Port `ffi/py`, which calls Rust directly: one `cp311-abi3` extension with type stubs, and zero-copy `memoryview`s of what Rust lends.
 - Free-threaded CPython gets its own `abi3t` build. rust2 [dropped that](https://github.com/kixel-ai/rust2/pull/1613), so take it from the commit before, [`61a6a765`](https://github.com/kixel-ai/rust2/tree/61a6a76556fd6aade73d12089f0676c82df87048/ffi). There is no GIL to keep there.
-- Keep the GIL across [a leaf call](/README.md#leaf-calls), and release it for any other.
+- Keep the GIL across [a leaf call](/README.md#leaf-calls), and release it for any other. Those facts leave out the glue, so say of Python's own why it waits for nothing that a thread holds while it wants the GIL, as [rust2 does](https://github.com/kixel-ai/rust2/blob/4c9ccf9ea9084dae84224e42905ab7071a5cb441/ffi/c/src/abi/class.rs).
 
 **Kotlin and Java**
 

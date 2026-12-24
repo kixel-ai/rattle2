@@ -357,7 +357,12 @@ pub struct Function {
     /// it. See [`crate::leaf`]. A `_homed` twin waits for another thread, whatever this and `no_block` say.
     /// A `_ref` twin may drop what other threads left to this one, unless the runtime's `Ref::is_direct` holds for each borrow.
     pub no_foreign_callback: bool,
-    /// Whether no code that it can reach waits or loops. See [`crate::leaf`].
+    /// Whether no code that it can reach waits, loops, allocates or frees. See [`crate::leaf`].
+    ///
+    /// As `no_foreign_callback`, it is about the crate's own code and what that drops, and not about what a binding does to
+    /// pass values: C's copies what crosses, allocates handles, and takes the locks of the allocator and of the runtime's
+    /// pools. No thread holds one of those while it runs anything but an allocation, and a check of a borrow fails rather than
+    /// waits, so a caller that keeps a lock of its own can wait for them. Each binding has to see to that for its own glue.
     pub no_block: bool,
     /// One entry per slot of what it returns: of a tuple each element, or else the value, and then the error, if any.
     pub loans: Vec<Loan>,

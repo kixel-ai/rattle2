@@ -60,7 +60,4 @@ exports = [
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.
-interpreted = [
-  "qmux::script::pair_cases",
-  "qmux::script::wire_cases",
-]
+interpreted = ["qmux::script::pair_cases", "qmux::script::wire_cases"]

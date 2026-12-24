@@ -2,6 +2,8 @@
 //!
 //! There is no `#![never_panics]`: what is proven is that nothing here reads or writes memory that it shouldn't.
 
+#![never_panics]
+
 pub mod cases;
 pub mod kio;
 pub mod priority;

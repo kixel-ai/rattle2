@@ -342,7 +342,7 @@ impl PriorityState {
 	// in `self.entries`; the entry's location is overwritten here.
 	fn place(&mut self, item: PriorityItem) {
 		let id = item.id;
-		self.entries[id].priority = item.priority;
+		self.entries.get_mut(id).expect("invalid key").priority = item.priority;
 
 		if self.vec.len() < MAX_VEC_SIZE {
 			// Note: Ord is reversed (higher priority = "less than"), so `top < item`
@@ -412,7 +412,7 @@ impl PriorityState {
 				item
 			}
 			Location::Overflow => {
-				let priority = self.entries[id].priority;
+				let priority = self.entries.get(id).expect("invalid key").priority;
 				self.overflow
 					.take(&PriorityItem { id, priority })
 					.expect("item not found in overflow set")

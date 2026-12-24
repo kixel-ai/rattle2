@@ -1,0 +1,40 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.moq_priority.contracts {𝓁} use slab-Entry-read
+from Rattle.moq_priority.crate.given {𝓁} use slab-Slab-is_parametric-goal
+from Rattle.moq_priority.specs.Slab use Chain, link, links, occupied
+from Rattle.moq_priority.types use slab-Entry
+from RattleGenerated.Logic.Types.Forms {𝓁} use read_code
+from RattleGenerated.Prelude use List, [], refl, ◌≡◌, ℕ, ◌∷◌
+from RattleOwnership.Ends use Ends
+from RattleOwnership.Model use Model, left_of, number, number_of, pair, right_of, unlisted
+from std.List use map
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Which slot is vacant, and the one that it names, don't depend on how a value is read.
+same_link : (a : _) (b : Type 0) (π : Ends) (read : Model → b) (m : Model)
+    → link (slab-Entry-read a b π read m) ≡ link (slab-Entry-read a Model π read_code m)
+same_link _ _ _ _ (pair (number zero) _) = refl
+same_link _ _ _ _ (pair (number (suc _)) _) = refl
+same_link _ _ _ _ (pair (pair _ _) _) = refl
+same_link _ _ _ _ (number _) = refl
+
+same_links : {A B : Type 0} (f : Model → slab-Entry A) (g : Model → slab-Entry B) → ((m : Model) → link (f m) ≡ link (g m))
+    → (ms : List Model) → links (map f ms) ≡ links (map g ms)
+same_links _ _ _ [] = refl
+same_links f g same (m ∷ ms) = λ i. same m i ∷ same_links f g same ms i
+
+pub slab-Slab-is_parametric : slab-Slab-is_parametric-goal
+slab-Slab-is_parametric a b π read e =
+    let same = same_links (slab-Entry-read a b π read) (slab-Entry-read a Model π read_code) (same_link a b π read)
+        (unlisted (left_of (right_of e))) in
+    (λ it. record { lower = record {
+        chained = (it.lower.chained.0, subst (λ l. Chain l (number_of (left_of (right_of (right_of (right_of e))))) it.lower.chained.0) (sym same) it.lower.chained.1);
+        counted = it.lower.counted ∙ ap occupied (sym same);
+      } },
+      λ it. record { lower = record {
+        chained = (it.lower.chained.0, subst (λ l. Chain l (number_of (left_of (right_of (right_of (right_of e))))) it.lower.chained.0) same it.lower.chained.1);
+        counted = it.lower.counted ∙ ap occupied same;
+      } })

@@ -1,0 +1,207 @@
+-- What each method of the slab leaves open.
+from RattleGenerated.Prelude use ThisTarget
+mod SlabSteps ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use List, None, Option, Some, inl, inr, length, [], ◌++◌, ◌<◌, ◌∷◌, refl, ℕ, ⊤, ◌⊎◌, ◌+◌, ◌≡◌, ◌≢◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.moq_priority.crate.needs use
+    slab-impl-Slab-T-get-returns-goal, slab-impl-Slab-T-get_mut-invariant_of-self-goal,
+    slab-impl-Slab-T-get_mut-returns-goal, slab-impl-Slab-T-insert-check_bound-allowed-goal,
+    slab-impl-Slab-T-insert-invariant_of-self-goal, slab-impl-Slab-T-insert-returns-clause-free-goal,
+    slab-impl-Slab-T-remove-check_bound-allowed-goal, slab-impl-Slab-T-remove-invariant_of-self-goal
+from Rattle.moq_priority.crate.proofs.Slabs use
+    Got, chain_freed, chain_grown, chain_taken, freed_at, got, got_mut, links_append, links_at, links_kept,
+    links_length, links_set, occupied_append, occupied_filled, occupied_freed, slots_at, slots_none, slots_set, slots_some, unlent
+from Rattle.moq_priority.specs.Slab use Chain, at, link, links, occupied, seen, slot, slots
+from Rattle.moq_priority.types use Occupied, Vacant, slab-Entry
+from RattleOwnership.References use MutValue
+from std.Path use ap, subst, sym, ◌∙◌
+from native.List use elements, get_elem?, get_elem?-eq-none, lengths, set
+
+pub slab-impl-Slab-T-get-returns {𝓁} : slab-impl-Slab-T-get-returns-goal {𝓁}
+slab-impl-Slab-T-get-returns _ known =
+    let es = known.fields_of-self.entries in
+    let k = known.args.key in
+    let is : known.args.self.now ≡ slots es = known.fields_of-self.is in
+    let same : known.deref.result.now ≡ es = known.deref.ensures.value in
+    let found : get_elem? known.deref.result.now k ≡ seen known.get.result =
+      got known.get.result known.deref.result.now k known.get.ensures.value in
+    elim known.after-match-get.branch [
+      | inl way ↦
+        let v = way.in-Occupied.field-0 in
+        let there : get_elem? es k ≡ Some (Occupied v) =
+          grind only (same, found, way.in-Some.is, way.in-Occupied.is) in
+        grind only (is, way.value-is, slots_at es k (Occupied v) there)
+      | inr way ↦ elim way.not-in-Some.branch [
+        | inl none ↦
+          let gone : get_elem? es k ≡ None = grind only (same, found, none.in-None.is) in
+          grind only (is, way.value-is, slots_none es k gone)
+        | inr vacant ↦
+          let e = Vacant vacant.in-Vacant.field-0 in
+          let there : get_elem? es k ≡ Some e = grind only (same, found, vacant.in-Some.is, vacant.in-Vacant.is) in
+          grind only (is, way.value-is, slots_at es k e there)
+      ]
+    ]
+
+pub slab-impl-Slab-T-get_mut-invariant_of-self {𝓁} : slab-impl-Slab-T-get_mut-invariant_of-self-goal {𝓁}
+slab-impl-Slab-T-get_mut-invariant_of-self _ known =
+    let es = known.fields_of-self.entries in
+    let new = known.borrow-deref_mut.new in
+    let k = known.args.key in
+    let whole = known.deref_mut.result in
+    let before : whole.old ≡ es = known.deref_mut.ensures.before in
+    let after : new ≡ whole.new = sym known.deref_mut.ensures.after in
+    let lent : Got whole.old whole.new k known.get_mut.result =
+      got_mut known.get_mut.result whole k known.get_mut.ensures.value in
+    let same : links new ≡ links es = elim known.after-match-get_mut.branch [
+      | inl way ↦
+        let lent_it : Got whole.old whole.new k (Some way.in-Some.field-0) =
+          subst (Got whole.old whole.new k) way.in-Some.is lent in
+        let v = way.in-Occupied.field-0 in
+        let there : get_elem? es k ≡ Some (Occupied v) = grind only (before, lent_it.0, way.in-Occupied.is) in
+        let is : new ≡ set es k (Occupied way.borrow-value.new) =
+          grind only (before, after, lent_it.1, way.end-value-field-0) in
+        ap links is ∙ links_kept es k v way.borrow-value.new there
+      | inr way ↦ ap links (after ∙ unlent whole.old whole.new k known.get_mut.result lent (λ it is. grind (auto, way.end-value, is)) ∙ before)
+    ] in
+    let it = known.invariant_of-self in
+    record {
+      chained = (it.chained.0, subst (λ l. Chain l known.fields_of-self.next it.chained.0) (sym same) it.chained.1);
+      counted = it.counted ∙ ap occupied (sym same);
+    }
+
+pub slab-impl-Slab-T-get_mut-returns {𝓁} : slab-impl-Slab-T-get_mut-returns-goal {𝓁}
+slab-impl-Slab-T-get_mut-returns _ known =
+    let es = known.fields_of-self.entries in
+    let new = known.borrow-deref_mut.new in
+    let k = known.args.key in
+    let whole = known.deref_mut.result in
+    let was : known.args.self.old ≡ slots es = known.fields_of-self.is in
+    let ends : known.args.self.new ≡ slots new = known.end-self in
+    let before : whole.old ≡ es = known.deref_mut.ensures.before in
+    let after : new ≡ whole.new = sym known.deref_mut.ensures.after in
+    let lent : Got whole.old whole.new k known.get_mut.result =
+      got_mut known.get_mut.result whole k known.get_mut.ensures.value in
+    elim known.after-match-get_mut.branch [
+      | inl way ↦
+        let lent_it : Got whole.old whole.new k (Some way.in-Some.field-0) =
+          subst (Got whole.old whole.new k) way.in-Some.is lent in
+        let v = way.in-Occupied.field-0 in
+        let there : get_elem? es k ≡ Some (Occupied v) = grind only (before, lent_it.0, way.in-Occupied.is) in
+        let is : new ≡ set es k (Occupied way.borrow-value.new) =
+          grind only (before, after, lent_it.1, way.end-value-field-0) in
+        grind only (was, ends, way.value-2-is, slots_at es k (Occupied v) there, is,
+          slots_set es k (Occupied way.borrow-value.new))
+      | inr way ↦
+        let same : new ≡ es =
+          after ∙ unlent whole.old whole.new k known.get_mut.result lent (λ it is. grind (auto, way.end-value, is)) ∙ before in
+        let gone : at (slots es) k ≡ None = elim way.not-in-Some.branch [
+          | inl none ↦
+            let lost : Got whole.old whole.new k None = subst (Got whole.old whole.new k) none.in-None.is lent in
+            slots_none es k (grind only (before, lost.0))
+          | inr vacant ↦
+            let e = Vacant vacant.in-Vacant.field-0 in
+            let lent_it : Got whole.old whole.new k (Some vacant.in-Some.field-0) =
+              subst (Got whole.old whole.new k) vacant.in-Some.is lent in
+            slots_at es k e (grind only (before, lent_it.0, vacant.in-Vacant.is))
+        ] in
+        grind only (was, ends, way.value-2-is, gone, ap slots same)
+    ]
+
+-- ---- insert
+
+-- The first free slot is in the list, unless it is the next one behind it.
+free_inside : {T : Type 0} (es : List (slab-Entry T)) (next : ℕ) (free : List ℕ) → Chain (links es) next free
+    → next ≢ length es → next < length es
+free_inside es next free chain differ =
+    let (after, names) = freed_at (links es) next free chain (λ e. differ (e ∙ links_length es)) in
+    grind only (at_bound (links es) next names, links_length es)
+
+pub slab-impl-Slab-T-insert-check_bound-allowed {𝓁} : slab-impl-Slab-T-insert-check_bound-allowed-goal {𝓁}
+slab-impl-Slab-T-insert-check_bound-allowed _ known past =
+    let it = known.invariant_of-self.chained in
+    let es = known.fields_of-self.entries in
+    let inside : known.fields_of-self.next < length es =
+      free_inside es known.fields_of-self.next it.0 it.1 (λ e. known.if-key-len.is (e ∙ sym known.len.ensures.value)) in
+    let same : length known.deref.result.now ≡ length es = ap length known.deref.ensures.value in
+    absurd (omega only (past, same, inside))
+
+pub slab-impl-Slab-T-insert-invariant_of-self {𝓁} : slab-impl-Slab-T-insert-invariant_of-self-goal {𝓁}
+slab-impl-Slab-T-insert-invariant_of-self _ known =
+    let es = known.fields_of-self.entries in
+    let next = known.fields_of-self.next in
+    let chained = known.invariant_of-self.chained in
+    let counted = known.invariant_of-self.counted in
+    elim known.if-key-len.branch [
+      | inl way ↦
+        let is : links known.if-key-len.self-entries ≡ links es ++ [ None ] =
+          ap links (way.self-entries-is ∙ way.push.ensures.value) ∙ links_append es (Occupied known.args.value) in
+        let last : next ≡ length (links es) = way.if-key-len.is ∙ known.len.ensures.value ∙ sym (links_length es) in
+        record {
+          chained = ([], subst (λ l. Chain l known.if-key-len.self-next []) (sym is)
+            (subst (λ n. Chain (links es ++ [ None ]) n []) (sym way.self-next-is)
+              (chain_grown (links es) next chained.0 chained.1 last)));
+          counted = grind only (is, counted, occupied_append (links es));
+        }
+      | inr way ↦
+        let same = known.fields_of-self in
+        let was : get_elem? es next ≡ Some (Vacant way.in-Vacant.field-0) =
+          grind only (way.deref.ensures.value, way.element-value.is, way.in-Vacant.is) in
+        let names : get_elem? (links es) next ≡ Some (Some way.in-Vacant.field-0) = links_at es next _ was in
+        let set_is : known.if-key-len.self-entries ≡ set es next (Occupied known.args.value) =
+          grind only (way.self-entries-is, way.deref_mut.ensures.before, way.deref_mut.ensures.after, way.end-value) in
+        let is : links known.if-key-len.self-entries ≡ set (links es) next None =
+          ap links set_is ∙ links_set es next (Occupied known.args.value) in
+        let (left, chain) = chain_taken (links es) next way.in-Vacant.field-0 chained.0 chained.1 names in
+        record {
+          chained = (left, subst (λ l. Chain l known.if-key-len.self-next left) (sym is)
+            (subst (λ n. Chain (set (links es) next None) n left) (sym way.self-next-is) chain));
+          counted = grind only (is, counted, occupied_filled (links es) next way.in-Vacant.field-0 names);
+        }
+    ]
+
+pub slab-impl-Slab-T-insert-returns-clause-free {𝓁} : slab-impl-Slab-T-insert-returns-clause-free-goal {𝓁}
+slab-impl-Slab-T-insert-returns-clause-free _ known =
+    let es = known.fields_of-self.entries in
+    let next = known.fields_of-self.next in
+    let was : known.args.self.old ≡ slots es = known.fields_of-self.is in
+    ap (λ l. at l next) was ∙ elim known.if-key-len.branch [
+      | inl way ↦ slots_none es next (get_elem?-eq-none es (omega only (way.if-key-len.is, known.len.ensures.value)))
+      | inr way ↦
+        slots_at es next (Vacant way.in-Vacant.field-0)
+          (grind only (way.deref.ensures.value, way.element-value.is, way.in-Vacant.is))
+    ]
+
+-- ---- remove
+
+pub slab-impl-Slab-T-remove-check_bound-allowed {𝓁} : slab-impl-Slab-T-remove-check_bound-allowed-goal {𝓁}
+slab-impl-Slab-T-remove-check_bound-allowed _ known past =
+    let es = known.fields_of-self.entries in
+    let k = known.args.key in
+    let was : known.args.self.old ≡ slots es = known.fields_of-self.is in
+    let (v, there) = known.requires in
+    let full : get_elem? es k ≡ Some (Occupied v) = slots_some es k v (ap (λ l. at l k) (sym was) ∙ there) in
+    let same : length known.deref_mut.result.old ≡ length es = ap length known.deref_mut.ensures.before in
+    absurd (omega only (past, same, at_bound es k full))
+
+pub slab-impl-Slab-T-remove-invariant_of-self {𝓁} : slab-impl-Slab-T-remove-invariant_of-self-goal {𝓁}
+slab-impl-Slab-T-remove-invariant_of-self _ known =
+    let es = known.fields_of-self.entries in
+    let next = known.fields_of-self.next in
+    let k = known.args.key in
+    let chained = known.invariant_of-self.chained in
+    let full : get_elem? es k ≡ Some (Occupied known.in-Occupied.field-0) =
+      grind only (
+        known.deref_mut.ensures.before, known.element-value.is, known.replace-entry.ensures.value, known.in-Occupied.is) in
+    let names : get_elem? (links es) k ≡ Some None = links_at es k (Occupied known.in-Occupied.field-0) full in
+    let set_is : known.borrow-deref_mut.new ≡ set es k (Vacant next) =
+      grind only (
+        known.deref_mut.ensures.before, known.deref_mut.ensures.after, known.end-value, known.replace-entry.ensures.unnamed-2) in
+    let is : links known.borrow-deref_mut.new ≡ set (links es) k (Some next) =
+      ap links set_is ∙ links_set es k (Vacant next) in
+    record {
+      chained = (k ∷ chained.0, subst (λ l. Chain l k (k ∷ chained.0)) (sym is)
+        (chain_freed (links es) k next chained.0 names chained.1));
+      counted = grind only (is, known.invariant_of-self.counted, occupied_freed (links es) k next names);
+    }

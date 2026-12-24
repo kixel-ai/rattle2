@@ -1,8 +1,10 @@
 #![dialect(Rust)]
 
 //! What the queue uses of the `slab` crate, with the same free list.
+//!
+//! A contract sees the list of its slots, where a vacant one is `None`.
 
-use std::ops::{Index, IndexMut};
+ghost { from native.List use set };
 
 enum Entry<T> {
 	Vacant(usize),
@@ -13,34 +15,55 @@ pub struct Slab<T> {
 	entries: Vec<Entry<T>>,
 	len: usize,
 	next: usize,
+	ghost chained: { (free : List ℕ) × specs.slab.Chain (specs.slab.links entries) next free },
+	ghost counted: { len ≡ specs.slab.occupied (specs.slab.links entries) },
+}
+
+impl<T> std::marker::Model for Slab<T> {
+	ghost Value = { List (Option T) };
+	ghost Slab = { λ entries _ _. specs.slab.slots entries };
 }
 
 impl<T> Default for Slab<T> {
+	ghost is_default = { λ it. it ≡ [] };
+
 	fn default() -> Self {
 		Self { entries: Vec::new(), len: 0, next: 0 }
 	}
 }
 
 impl<T> Slab<T> {
-	pub fn len(&self) -> usize {
-		self.len
-	}
-
-	pub fn get(&self, key: usize) -> Option<&T> {
+	#[total]
+	pub fn get(&self, key: usize) -> Option<&T>
+		ensures { specs.slab.seen result ≡ specs.slab.at self.now key }
+	{
 		match self.entries.get(key) {
 			Some(Entry::Occupied(value)) => Some(value),
 			_ => None,
 		}
 	}
 
-	pub fn get_mut(&mut self, key: usize) -> Option<&mut T> {
+	#[total]
+	pub fn get_mut(&mut self, key: usize) -> Option<&mut T>
+		ensures {
+            elim result [
+                | Some value ↦ (specs.slab.at self.old key ≡ Some value.old) × (self.new ≡ set self.old key (Some value.new))
+                | None ↦ (specs.slab.at self.old key ≡ None) × (self.new ≡ self.old)
+            ]
+        }
+	{
 		match self.entries.get_mut(key) {
 			Some(Entry::Occupied(value)) => Some(value),
 			_ => None,
 		}
 	}
 
-	pub fn insert(&mut self, value: T) -> usize {
+	/// Puts it into the slot that came free last, or a new one.
+	#[total]
+	pub fn insert(&mut self, value: T) -> usize
+		ensures free { specs.slab.at self.old result ≡ None }
+		ensures puts { self.new ≡ specs.slab.put self.old result value }
+	{
 		let key = self.next;
 		self.len += 1;
 		if key == self.entries.len() {
@@ -56,7 +79,12 @@ impl<T> Slab<T> {
 		key
 	}
 
-	pub fn remove(&mut self, key: usize) -> T {
+	#[total]
+	pub fn remove(&mut self, key: usize) -> T
+		requires { (value : T) × (specs.slab.at self.old key ≡ Some value) }
+		ensures gives { specs.slab.at self.old key ≡ Some result }
+		ensures frees { self.new ≡ set self.old key None }
+	{
 		let entry = std::mem::replace(&mut self.entries[key], Entry::Vacant(self.next));
 		match entry {
 			Entry::Occupied(value) => {
@@ -66,19 +94,5 @@ impl<T> Slab<T> {
 			}
 			Entry::Vacant(_) => panic!("invalid key"),
 		}
-	}
-}
-
-impl<T> Index<usize> for Slab<T> {
-	type Output = T;
-
-	fn index(&self, key: usize) -> &T {
-		self.get(key).expect("invalid key")
-	}
-}
-
-impl<T> IndexMut<usize> for Slab<T> {
-	fn index_mut(&mut self, key: usize) -> &mut T {
-		self.get_mut(key).expect("invalid key")
 	}
 }

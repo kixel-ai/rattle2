@@ -297,10 +297,10 @@ impl PriorityState {
 	}
 
 	fn update_indices_from(&mut self, start: usize) {
-		// Not `.enumerate().skip(start)`: Rattle's `Enumerate` has no `nth`, so that would step over each item before.
+		let items = &self.vec[..];
 		let mut idx = start;
-		for item in &self.vec[start..] {
-			Self::update_location(&mut self.entries, &mut self.pending, item.id, Location::Vec(idx));
+		while idx < items.len() {
+			Self::update_location(&mut self.entries, &mut self.pending, items[idx].id, Location::Vec(idx));
 			idx += 1;
 		}
 	}
@@ -319,7 +319,9 @@ impl PriorityState {
 		let rank = Self::rank_of(&entry.location);
 		if entry.rank != rank {
 			entry.rank = rank;
-			pending.extend(entry.waker.take());
+			if let Some(waker) = entry.waker.take() {
+				pending.push(waker);
+			}
 		}
 	}
 

@@ -14,6 +14,7 @@ mod log;
 mod lost;
 mod mtu;
 mod numbers;
+pub mod own;
 mod resend;
 pub mod script;
 mod sent;
@@ -25,6 +26,6 @@ fn main() -> u8 {
     let first = script::number_cases(&bytes) ^ script::sent_cases(&bytes) ^ script::lost_cases(&bytes);
     let second = script::queue_cases(&bytes) ^ script::key_cases(&bytes) ^ script::clock_cases(&bytes);
     let third = script::frequency_cases(&bytes) ^ script::mtu_cases(&bytes) ^ script::path_cases(&bytes);
-    let fourth = script::bandwidth_cases(&bytes) ^ script::map_cases(&bytes);
+    let fourth = script::bandwidth_cases(&bytes) ^ script::map_cases(&bytes) ^ own::own_cases(&bytes);
     if first == second ^ third ^ fourth { 1 } else { 0 }
 }

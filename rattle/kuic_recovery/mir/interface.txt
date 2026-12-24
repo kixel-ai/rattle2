@@ -3,6 +3,28 @@ public_impl kuic_recovery::keys "HeaderKey" for "Mask"
 public_impl kuic_recovery::keys "PacketKey" for "Seal"
 public_impl kuic_recovery::keys "OpenKey" for "Seal"
 public_impl kuic_recovery::numbers "Random" for "Draw"
+public_fn kuic_recovery::own::own_cases {
+    parameter "&[u8]"
+    result "u64"
+}
+public_fn kuic_recovery::script::fold {
+    parameter "&[u64]"
+    result "u64"
+}
+public_fn kuic_recovery::script::byte {
+    parameter "&mut &[u8]"
+    result "u8"
+}
+public_fn kuic_recovery::script::below {
+    parameter "&mut &[u8]"
+    parameter "u64"
+    result "u64"
+}
+public_fn kuic_recovery::script::small {
+    parameter "&mut &[u8]"
+    parameter "u8"
+    result "u8"
+}
 public_fn kuic_recovery::script::number_cases {
     parameter "&[u8]"
     result "u64"

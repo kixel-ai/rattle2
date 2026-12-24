@@ -7,7 +7,7 @@ use crate::api;
 
 const SEED: u64 = 0xcbf29ce484222325;
 
-fn fold(log: &[u64]) -> u64 {
+pub fn fold(log: &[u64]) -> u64 {
     let mut hash = SEED;
     for word in log {
         hash = (hash ^ *word).wrapping_mul(0x100000001b3);
@@ -16,19 +16,19 @@ fn fold(log: &[u64]) -> u64 {
 }
 
 /// Takes a byte, or 0 if none is left.
-fn byte(rest: &mut &[u8]) -> u8 {
+pub fn byte(rest: &mut &[u8]) -> u8 {
     let Some((first, more)) = rest.split_first() else { return 0 };
     *rest = more;
     *first
 }
 
 /// Takes a number below `end`, which isn't 0.
-fn below(rest: &mut &[u8], end: u64) -> u64 {
+pub fn below(rest: &mut &[u8], end: u64) -> u64 {
     byte(rest) as u64 % end.max(1)
 }
 
 /// Like [`below`], in the type that shows how small it is.
-fn small(rest: &mut &[u8], end: u8) -> u8 {
+pub fn small(rest: &mut &[u8], end: u8) -> u8 {
     byte(rest) % end.max(1)
 }
 
@@ -89,7 +89,7 @@ fn bytes_of(rest: &mut &[u8], len: usize) -> Vec<u8> {
 }
 
 /// The time before anything happens. `kuic` keeps some times as the difference to an earlier one.
-const START: u64 = 1_000_000_000;
+pub const START: u64 = 1_000_000_000;
 
 /// Packets come and are acknowledged, and others get their numbers.
 pub fn number_cases(bytes: &[u8]) -> u64 {

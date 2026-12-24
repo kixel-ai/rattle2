@@ -14,6 +14,7 @@ exports = [
   "kuic_recovery::script::path_cases",
   "kuic_recovery::script::bandwidth_cases",
   "kuic_recovery::script::map_cases",
+  "kuic_recovery::own::own_cases",
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.
@@ -29,4 +30,5 @@ interpreted = [
   "kuic_recovery::script::path_cases",
   "kuic_recovery::script::bandwidth_cases",
   "kuic_recovery::script::map_cases",
+  "kuic_recovery::own::own_cases",
 ]

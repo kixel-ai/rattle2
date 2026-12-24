@@ -23,7 +23,10 @@ fn agrees(function: fn(&[u8]) -> u64, answers: &str, column: usize) {
             continue;
         }
         let columns: Vec<&str> = recorded.split(' ').collect();
-        assert_eq!(columns[0], case, "`just mir kuic_recovery` has to run again");
+        assert_eq!(
+            columns[0], case,
+            "`just mir kuic_recovery` has to run again"
+        );
         let ours = function(&bytes(case)).to_string();
         assert_eq!(ours, answer, "Rattle's interpreter: {case}");
         assert_eq!(ours, columns[column], "kuic: {case}");
@@ -41,5 +44,5 @@ macro_rules! agree {
 }
 
 agree! {
-    number_cases 1 sent_cases 2 lost_cases 3 queue_cases 4 key_cases 5 clock_cases 6 frequency_cases 7 mtu_cases 8 path_cases 9 bandwidth_cases 10 map_cases 11
+    number_cases 1 sent_cases 2 lost_cases 3 queue_cases 4 key_cases 5 clock_cases 6 frequency_cases 7 mtu_cases 8 path_cases 9 bandwidth_cases 10 map_cases 11 own_cases 12
 }

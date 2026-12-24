@@ -18,6 +18,8 @@ mod harness;
 #[allow(dead_code, reason = "the same")]
 #[path = "../../../.tmp/kuic/limits.rs"]
 mod limits;
+#[path = "../../../rattle/kuic_recovery/src/own.rt"]
+mod own;
 #[allow(dead_code, reason = "the same")]
 #[path = "../../../.tmp/kuic/packet.rs"]
 mod packet;
@@ -137,6 +139,12 @@ fn main() {
                 name: "map",
                 kuic: script::map_cases,
                 port: kuic_recovery::map_cases,
+                distinct: 50,
+            },
+            Script {
+                name: "own",
+                kuic: own::own_cases,
+                port: kuic_recovery::own_cases,
                 distinct: 50,
             },
         ],

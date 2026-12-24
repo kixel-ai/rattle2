@@ -12,15 +12,12 @@ trap 'rm -rf "$logs"' EXIT
 
 measure() {
 	local dir=${CARGO_TARGET_DIR:-target}/$1
-	local manifest
-	for manifest in Cargo.toml net/Cargo.toml; do
-		CARGO_PROFILE_RELEASE_OPT_LEVEL=$1 CARGO_TARGET_DIR=$dir cargo build --release --target "$target" --manifest-path "$manifest" "${@:2}" 2>"$logs/$1.err" ||
-			{ cat "$logs/$1.err" >&2 && return 1; }
-	done
+	CARGO_PROFILE_RELEASE_OPT_LEVEL=$1 CARGO_TARGET_DIR=$dir cargo build --release --target "$target" "${@:2}" 2>"$logs/$1.err" ||
+		{ cat "$logs/$1.err" >&2 && return 1; }
 	dir=$dir/$target/release
 	size() { printf '%s %s\n' "$(stat -c %s "$dir/$1.wasm")" "$(gzip -9nc "$dir/$1.wasm" | wc -c)"; }
 	read -r raw gzipped < <(size empty)
-	for program in src/bin/*.rs net/*.rs; do
+	for program in src/bin/*.rs; do
 		program=$(basename "$program" .rs)
 		if [ "$program" = empty ]; then continue; fi
 		read -r own packed < <(size "$program")

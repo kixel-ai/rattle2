@@ -4,8 +4,8 @@ deps = ["kio", "paths", "kixel_net", "kixel_route", "front_track", "moq_front", 
 [rs]
 # What safe Rust can call.
 exports = [
-  "moq_origin::front",
-  "moq_origin::front_cases",
+  "moq_origin::answer",
+  "moq_origin::script_cases",
   "moq_origin::impl-Answer::bytes",
   "moq_origin::export::impl-Machine::alternate_attached",
   "moq_origin::export::impl-Machine::alternate_refused",
@@ -52,7 +52,7 @@ exports = [
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.
-interpreted = ["moq_origin::front_cases"]
+interpreted = ["moq_origin::script_cases"]
 
 # What it is a port of, and what compares the two.
 [oracle]

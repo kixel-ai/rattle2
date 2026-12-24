@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::process::{Command, Stdio};
 
-use moq_net::parity::{real, script};
+use moq_net::parity::{front, origin};
 
 #[path = "../../words.rs"]
 mod words;
@@ -58,25 +58,62 @@ fn tests() {
     println!("{} of moq-net's own tests pass", passed.unwrap_or_default());
 }
 
-fn main() {
-    let (_, work) = words::asked();
-    let (count, is_record) = match work {
-        Work::Compare(count) => (count, false),
-        Work::Record => (1500, true),
-    };
-    let mut random = Random(count);
-    // What the front did, to see that the scripts lead somewhere.
+/// What moq does by a script. If asked, the port runs beside it, and stops the program at the first answer that differs.
+type Real = fn(&[u8], bool) -> String;
+
+/// How to make up a script from random numbers below a given one.
+type Script = fn(&mut dyn FnMut(u64) -> u64) -> Vec<u8>;
+
+/// What moq answers, or where the two differ.
+fn agreed(script: &[u8], real: Real) -> Result<String, String> {
+    let answer = std::panic::catch_unwind(|| real(script, true));
+    let answer = answer.map_err(|it| match it.downcast::<String>() {
+        Ok(why) => *why,
+        Err(_) => "it panicked".to_owned(),
+    })?;
+    let ours = port::answer(script);
+    let ours = std::str::from_utf8(ours.bytes()).expect("text");
+    if answer == ours {
+        return Ok(answer);
+    }
+    let lines = answer.lines().zip(ours.lines());
+    let same = lines.take_while(|(one, two)| one == two).count();
+    let step = |text: &str| text.lines().nth(same).unwrap_or("nothing").to_string();
+    let before: Vec<_> = answer.lines().take(same).collect();
+    let before = before.join("\n");
+    let (theirs, ours) = (step(&answer), step(ours));
+    Err(format!("{before}\nmoq:  {theirs}\nours: {ours}"))
+}
+
+/// The shortest script that we find by leaving out bytes on which they still differ.
+fn shrunk(mut script: Vec<u8>, real: Real) -> Vec<u8> {
+    std::panic::set_hook(Box::new(|_| {}));
+    let mut size = script.len() / 2;
+    while size > 0 {
+        let mut at = 1;
+        while at + size <= script.len() {
+            let mut less = script.clone();
+            less.drain(at..at + size);
+            match agreed(&less, real) {
+                Ok(_) => at += size,
+                Err(_) => script = less,
+            }
+        }
+        size /= 2;
+    }
+    let _ = std::panic::take_hook();
+    script
+}
+
+fn compare(name: &str, count: u64, random: &mut Random, (script, real): (Script, Real)) {
+    // What it did, to see that the scripts lead somewhere.
     let mut words = BTreeMap::<String, u64>::new();
     for _ in 0..count {
         let script = script(&mut |end| random.below(end));
-        let hexadecimal: String = script.iter().map(|it| format!("{it:02x}")).collect();
-        if is_record {
-            println!("{hexadecimal} {}", hash(&real(&script, false)));
-            continue;
-        }
-        let answer = std::panic::catch_unwind(|| real(&script, true));
-        let Ok(answer) = answer else {
-            panic!("{hexadecimal}")
+        let Ok(answer) = agreed(&script, real) else {
+            let script = shrunk(script, real);
+            let why = agreed(&script, real).expect_err("they differ");
+            panic!("{}\n{why}", hexadecimal(&script));
         };
         for word in answer
             .split_whitespace()
@@ -84,26 +121,34 @@ fn main() {
         {
             *words.entry(word.to_string()).or_default() += 1;
         }
-        let ours = port::front(&script);
-        let ours = std::str::from_utf8(ours.bytes()).expect("text");
-        if answer != ours {
-            let same = answer
-                .lines()
-                .zip(ours.lines())
-                .take_while(|(one, two)| one == two)
-                .count();
-            let step = |text: &str| text.lines().nth(same).unwrap_or("nothing").to_string();
-            let before: Vec<_> = answer.lines().take(same).collect();
-            panic!(
-                "{hexadecimal}\n{}\nmoq:  {}\nours: {}",
-                before.join("\n"),
-                step(&answer),
-                step(ours)
-            );
-        }
     }
-    if !is_record {
-        println!("{count} scripts agree: {words:?}");
-        tests();
+    println!("{count} scripts of {name} agree: {words:?}");
+}
+
+fn hexadecimal(script: &[u8]) -> String {
+    script.iter().map(|it| format!("{it:02x}")).collect()
+}
+
+fn main() {
+    let front: (Script, Real) = (front::script, front::real);
+    let origin: (Script, Real) = (origin::script, origin::real);
+    let (_, work) = words::asked();
+    match work {
+        Work::Compare(count) => {
+            std::thread::scope(|scope| {
+                scope.spawn(|| compare("fronts", count, &mut Random(count), front));
+                scope.spawn(|| compare("origins", count, &mut Random(count + 1), origin));
+            });
+            tests();
+        }
+        Work::Record => {
+            for (script, real) in [front, origin] {
+                let mut random = Random(1500);
+                for _ in 0..1500 {
+                    let script = script(&mut |end| random.below(end));
+                    println!("{} {}", hexadecimal(&script), hash(&real(&script, false)));
+                }
+            }
+        }
     }
 }

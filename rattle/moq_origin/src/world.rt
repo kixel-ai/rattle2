@@ -1,0 +1,186 @@
+//! What the numbers in an origin's scripts stand for. `moq-net/world.rs` in `parity/origin` has the same for moq.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use kixel_net::identity::wire::decoded;
+use kixel_net::{Identity, NodeId, Path};
+use kixel_route::NodeName;
+use origin_route::route::{Grant, Horizon, Link, Nodes, Says, Server, depth};
+use origin_table::table::New;
+
+use crate::reader::Reader;
+
+/// The paths of a script.
+pub const PATHS: [&str; 8] = ["", "a", "a/b", "a/b/c", "a/.x", "a/.x/y", "b", "a/bc"];
+
+/// The path of this number.
+pub fn path(number: u8) -> Path {
+    match Path::new(PATHS[(number % 8) as usize]) {
+        Ok(path) => path,
+        Err(_) => Path::empty(),
+    }
+}
+
+/// The stream of this number. A session made up the last two.
+pub fn identity(number: u8) -> Option<Identity> {
+    let (text, is_minted) = match number % 6 {
+        0 => ("x", false),
+        1 => ("y", false),
+        2 => ("z", false),
+        3 => ("w", false),
+        4 => ("x", true),
+        _ => ("n", true),
+    };
+    decoded(text, is_minted).ok()
+}
+
+fn node(relay: u64, marked: bool) -> Option<NodeName> {
+    Some(NodeName { relay: NodeId::new(relay)?, marked })
+}
+
+/// Up to three relays, of which only the unnamed one may be there twice.
+fn hops(count: u8, which: u8) -> Vec<u64> {
+    let mut hops: Vec<u64> = Vec::new();
+    let mut which = which;
+    'hops: for _ in 0..count % 4 {
+        let hop = (which % 5) as u64;
+        which = which / 5;
+        let mut is_there = false;
+        'there: for it in &hops {
+            if *it == hop && hop != 0 {
+                is_there = true;
+            }
+        }
+        if !is_there {
+            hops.push(hop);
+        }
+    }
+    hops
+}
+
+fn paths(number: u8) -> Vec<Path> {
+    let mut paths = Vec::new();
+    paths.push(path(number));
+    paths
+}
+
+impl Reader {
+    /// What a route says, in seven bytes.
+    pub fn says(&mut self, script: &[u8]) -> Option<Says> {
+        let run = self.byte(script);
+        let count = self.byte(script);
+        let which = self.byte(script);
+        let price = self.byte(script);
+        let lane = self.byte(script);
+        let more = self.byte(script);
+        let is = self.byte(script);
+        Some(Says {
+            identity: identity(run)?,
+            epoch: (run / 6 % 4) as u64,
+            hops: hops(count, which),
+            cost: (price % 4) as u64,
+            auth: if more / 12 % 4 == 3 { Some((more / 48) as u64) } else { None },
+            via: (price / 4 % 5) as u64,
+            peer: if price / 20 % 3 == 2 { Some(1 + (price / 60) as u64) } else { None },
+            node: match lane % 5 {
+                2 => node(1, false),
+                3 => node(2, false),
+                4 => node(1, true),
+                _ => None,
+            },
+            is_primary: is % 2 == 1,
+            lowest: match lane / 5 % 4 {
+                0 => None,
+                1 => Some(-1),
+                2 => Some(0),
+                _ => Some(1),
+            },
+            above: (lane / 20 % 4).saturating_sub(1) as usize,
+            showing: (more % 3) as u64,
+            is_draining: is / 2 % 4 == 3,
+            is_available: is / 8 % 4 != 3,
+            is_marked: is / 32 % 4 == 3,
+        })
+    }
+
+    /// A route that is announced: its prefix, what it says, what its session may serve, and where it comes from in two bytes.
+    pub fn new_route(&mut self, script: &[u8]) -> Option<New> {
+        let prefix = path(self.byte(script));
+        let says = self.says(script)?;
+        let limits = self.byte(script);
+        let from = self.byte(script);
+        let more = self.byte(script);
+        let none = || Vec::new();
+        let (closed, veiled, exact) = match limits % 8 {
+            4 => (paths(limits / 8), none(), None),
+            5 => (none(), paths(limits / 8), None),
+            6 | 7 => {
+                let mut exact = BTreeSet::new();
+                exact.insert(path(limits / 8));
+                exact.insert(path(from));
+                exact.insert(prefix.clone());
+                (none(), none(), Some(exact))
+            }
+            _ => (none(), none(), None),
+        };
+        let below = ((more / 48 % 2) as usize).min(depth(&prefix));
+        Some(New {
+            below,
+            says: within(says, &prefix, below),
+            prefix,
+            grant: Arc::new(Grant { closed, veiled, exact, is_alone: limits % 8 == 7 }),
+            server: match from / 8 % 5 {
+                0 => Server::Nobody,
+                1 => Server::Broadcast,
+                2 => Server::Handler,
+                _ => Server::Session,
+            },
+            link: match more % 4 {
+                0 | 1 => Link::Local,
+                2 => Link::Peer,
+                _ => Link::Upstream,
+            },
+            priority: match more / 4 % 3 {
+                0 => 0,
+                1 => 1,
+                _ => -1,
+            },
+            is_local: from / 40 % 3 == 2,
+            is_shown: more / 12 % 4 != 3,
+        })
+    }
+
+    /// Which routes a reader sees, in two bytes.
+    pub fn horizon(&mut self, script: &[u8]) -> Horizon {
+        let from = self.byte(script);
+        let more = self.byte(script);
+        Horizon {
+            exclude: match from % 7 {
+                0..=2 => None,
+                it => Some((it - 3) as u64),
+            },
+            is_local: from / 7 % 4 == 3,
+            is_upstream: from / 28 % 4 == 3,
+            max_hops: if more % 4 == 3 { Some(1 + (more / 4 % 3) as usize) } else { None },
+            nodes: match more / 12 % 7 {
+                4 => Nodes::Own,
+                5 => named(1),
+                6 => named(2),
+                _ => Nodes::Any,
+            },
+        }
+    }
+}
+
+/// No claim is made above the root. moq's session refuses one that says so.
+pub fn within(says: Says, prefix: &Path, below: usize) -> Says {
+    Says { above: says.above.min(depth(prefix).saturating_sub(below)), ..says }
+}
+
+fn named(relay: u64) -> Nodes {
+    match node(relay, false) {
+        Some(name) => Nodes::One(name),
+        None => Nodes::Any,
+    }
+}

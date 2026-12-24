@@ -1,0 +1,174 @@
+//! Runs an origin on a script. Its first byte is 128 or more, and each step after it is a byte, which counts modulo 16, and those that it
+//! takes. `world.rt` says what the numbers stand for. A route is a byte too, and counts from the first that the script announced.
+//!
+//! - 0 to 2: a route is announced.
+//! - 3: a route says something else. The bytes are the route, and what it says.
+//! - 4: a route is hidden until it says something again.
+//! - 5: a route goes: the route, and how.
+//! - 6: a judge found one stream at a path silent and another live.
+//! - 7: somebody asks: the path, which routes they see, two routes that they don't want, and the stream.
+//!
+//! Each step gives a line. After a change it has the routes at the prefix that changed, each with when it got its rank and what
+//! hides it, and then the route that serves each path, for a reader who sees all of them.
+
+use std::collections::BTreeSet;
+
+use kixel_net::Path;
+use origin_route::route::{Horizon, Nodes, Route};
+use origin_table::table::{End, Table};
+
+use crate::reader::Reader;
+use crate::text::{put, put_word};
+use crate::world::{identity, path, within};
+
+const ALL: Horizon = Horizon { exclude: None, is_local: false, is_upstream: false, max_hops: None, nodes: Nodes::Any };
+
+#[derive(Drop)]
+struct Origin {
+    table: Table,
+    /// Each route that was announced, with its prefix and how far that is below the announced one.
+    announced: Vec<(u64, Path, usize)>,
+}
+
+fn put_route(out: &mut String, route: Option<&Route>) {
+    match route {
+        Some(route) => {
+            out.push_str(&route.id.to_string());
+            out.push(' ');
+        }
+        None => put_word(out, "-"),
+    }
+}
+
+fn bit(is: bool, bit: u64) -> u64 {
+    if is { bit } else { 0 }
+}
+
+impl Origin {
+    /// The route of this number.
+    fn nth(&self, number: u8) -> Option<(u64, Path, usize)> {
+        if self.announced.is_empty() {
+            return None;
+        }
+        self.announced.get(number as usize % self.announced.len()).cloned()
+    }
+
+    fn put_table(&self, prefix: &Path, out: &mut String) {
+        'routes: for route in self.table.at(prefix) {
+            put(out, "at", route.id);
+            put(out, "since", route.since);
+            put(out, "is", bit(route.is_shown, 1) | bit(route.is_stale, 2) | bit(route.is_retired, 4));
+        }
+        put_word(out, "best");
+        'paths: for number in 0..8u8 {
+            put_route(out, self.table.best(&path(number), &ALL, &BTreeSet::new()));
+        }
+    }
+
+    fn step(&mut self, script: &[u8], reader: &mut Reader, out: &mut String) {
+        match reader.byte(script) % 16 {
+            0..=2 => {
+                let Some(new) = reader.new_route(script) else { return; };
+                let (prefix, below) = (new.prefix.clone(), new.below);
+                let id = self.table.announce(new);
+                self.announced.push((id, prefix.clone(), below));
+                self.put_table(&prefix, out);
+            }
+            3 => {
+                let route = self.nth(reader.byte(script));
+                let Some(says) = reader.says(script) else { return; };
+                let Some((id, prefix, below)) = route else { return; };
+                if self.table.update(id, within(says, &prefix, below)) {
+                    self.put_table(&prefix, out);
+                }
+            }
+            4 => {
+                let Some((id, prefix, _)) = self.nth(reader.byte(script)) else { return; };
+                if self.table.withdraw(id) {
+                    self.put_table(&prefix, out);
+                }
+            }
+            5 => {
+                let route = self.nth(reader.byte(script));
+                let end = match reader.byte(script) % 5 {
+                    0 => End::Lost,
+                    1 => End::Ended,
+                    2 => End::Withdrawn,
+                    3 => End::Retired { has_ended: true },
+                    _ => End::Retired { has_ended: false },
+                };
+                let Some((id, prefix, _)) = route else { return; };
+                if self.table.retract(id, end).is_some() {
+                    self.put_table(&prefix, out);
+                }
+            }
+            6 => {
+                let path = path(reader.byte(script));
+                let silent = identity(reader.byte(script));
+                let live = identity(reader.byte(script));
+                let (Some(silent), Some(live)) = (silent, live) else { return; };
+                if silent != live && self.table.demote(&path, silent, live) {
+                    self.put_table(&path, out);
+                }
+            }
+            7 => {
+                let path = path(reader.byte(script));
+                let horizon = reader.horizon(script);
+                let mut excluded = BTreeSet::new();
+                'excluded: for _ in 0..2u8 {
+                    if let Some((id, _, _)) = self.nth(reader.byte(script)) {
+                        excluded.insert(id);
+                    }
+                }
+                let Some(identity) = identity(reader.byte(script)) else { return; };
+                let table = &self.table;
+                put_word(out, "best");
+                put_route(out, table.best(&path, &horizon, &BTreeSet::new()));
+                put_route(out, table.best(&path, &horizon, &excluded));
+                put_word(out, "of");
+                let best = table.best_of(&path, &horizon, &excluded, &identity);
+                put_route(out, best);
+                put_word(out, "others");
+                let best = match best {
+                    Some(best) => Some(best.id),
+                    None => None,
+                };
+                'others: for route in table.others(&path, &horizon, &excluded, &identity, best) {
+                    put_route(out, Some(route));
+                }
+                put(out, "covers", self.covers(&path));
+                put(out, "absent", bit(table.is_absent(&path, &horizon, None), 1) | bit(table.is_absent(&path, &horizon, Some(&identity)), 2));
+                'peers: for peer in 1..5u64 {
+                    put(out, "hides", bit(table.hides_from(&path, peer), 1));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// How many routes cover it, each counted by its place.
+    fn covers(&self, path: &Path) -> u64 {
+        let mut sum: u64 = 0;
+        let mut place: u64 = 1;
+        'routes: for (id, _, _) in &self.announced {
+            sum = sum.saturating_add(bit(self.table.covers(path, *id), place));
+            place = place.wrapping_mul(3);
+        }
+        sum
+    }
+}
+
+pub fn run(script: &[u8]) -> String {
+    let mut out = String::new();
+    let mut reader = Reader::new();
+    let _ = reader.byte(script);
+    let mut origin = Origin { table: Table::new(), announced: Vec::new() };
+    'steps: for _ in 0..script.len() {
+        if reader.is_done(script) {
+            break;
+        }
+        origin.step(script, &mut reader, &mut out);
+        out.push('\n');
+    }
+    out
+}

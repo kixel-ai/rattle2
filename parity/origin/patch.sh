@@ -22,7 +22,7 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 		printf '\n#[path = "%s"]\npub mod %s;\n' "$PWD/parity/origin/moq-net/$name.rs" "$name" >>"$crate/$front"
 	done
 	printf '\npub use front::real as front_parity;\n' >>"$crate/src/model/mod.rs"
-	printf '\npub mod parity {\n\tpub use crate::model::front_parity::*;\n}\n' >>"$crate/src/lib.rs"
+	printf '\npub mod parity {\n\tpub use crate::model::{front_parity as front, origin_parity as origin};\n}\n' >>"$crate/src/lib.rs"
 	replace $front $'pub(super) struct Front {\n' $'pub(super) struct Front {\n\ttwin: lockstep::Twin,\n'
 	replace $front $'\t\tSelf {\n\t\t\tserving: None,\n' $'\t\tSelf {\n\t\t\ttwin: Default::default(),\n\t\t\tserving: None,\n'
 	# `lockstep.rs` has this name, and calls both.
@@ -33,6 +33,8 @@ if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	replace $front $'track.lost.get_or_insert_with(|| refusal.error().clone());\n\t\t\treturn;' $'track.lost.get_or_insert_with(|| refusal.error().clone());\n\t\t\tif !serving {\n\t\t\t\tself.fail_over(name, actions);\n\t\t\t}\n\t\t\treturn;'
 	origin=src/model/origin.rs
 	printf '\n#[path = "%s"]\npub mod table_twin;\n' "$PWD/parity/origin/moq-net/table.rs" >>"$crate/$origin"
+	printf '\n#[path = "%s"]\npub mod scripts;\n' "$PWD/parity/origin/moq-net/origin.rs" >>"$crate/$origin"
+	printf '\npub mod origin_parity {\n\tpub use super::origin_impl::scripts::*;\n}\n' >>"$crate/src/model/mod.rs"
 	replace $origin $'struct RouteTable {\n' $'struct RouteTable {\n\ttwin: table_twin::Twin,\n'
 	# `table.rs` has these names, and asks both.
 	for name in best_of ranked covers absent; do

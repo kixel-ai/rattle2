@@ -542,8 +542,8 @@ public_fn "moq_origin::routes::impl-Routes::others" {
     parameter of "(&str, bool)"
     result "Option<Vec<u64>>" "alloc::vec::Vec"
 }
-public_fn moq_origin::front {
-    doc What a front does, by the script that `scripts.rt` describes.
+public_fn moq_origin::answer {
+    doc What a script gives: one for a front, as `scripts.rt` describes, or if its first byte is 128 or more, for an origin, as `origin.rt` does.
     total
     parameter script "&[u8]"
     result "Answer" "moq_origin::Answer"
@@ -562,7 +562,7 @@ public_fn "moq_origin::impl-Answer::bytes" {
     receiver "&self" "moq_origin::Answer"
     result "&[u8]"
 }
-public_fn moq_origin::front_cases {
+public_fn moq_origin::script_cases {
     total
     parameter script "&[u8]"
     result "u64"

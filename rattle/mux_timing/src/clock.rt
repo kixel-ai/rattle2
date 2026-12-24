@@ -303,6 +303,21 @@ impl Clock {
         self.group.floor = Some(Floor::At((end as i128).saturating_sub(self.shift.unwrap_or(0))));
     }
 
+    /// No frame waits.
+    pub fn is_empty(&self) -> bool
+        ensures { result ≡ true → specs.held_sizes self.now ≡ [] }
+    {
+        self.group.held.is_empty()
+    }
+
+    /// The last tick of the group at which a picture is shown.
+    pub fn latest(&self, scale: Timescale) -> Result<Option<Timestamp>, MuxError> {
+        match self.group.highest.last() {
+            Some(it) => Ok(Some(time(it.slot, scale)?)),
+            None => Ok(None),
+        }
+    }
+
     /// The newest frame that waits.
     pub fn newest(&self) -> Option<Frame> {
         match self.group.held.back() {

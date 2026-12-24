@@ -453,7 +453,7 @@ mux-record:
     parity/mux/fetch.sh
     quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- record annexb av1 fmp4 times >.tmp/mux/moq.txt
     mv .tmp/mux/moq.txt rattle/moq_mux_core/moq.txt
-    quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- record write segment remux >.tmp/mux/moq.txt
+    quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- record write segment remux scale init pass stream >.tmp/mux/moq.txt
     mv .tmp/mux/moq.txt rattle/moq_mux_fmp4/moq.txt
     quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- record jitter >.tmp/mux/moq.txt
     mv .tmp/mux/moq.txt rattle/moq_jitter/moq.txt

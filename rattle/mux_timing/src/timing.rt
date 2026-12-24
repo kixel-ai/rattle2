@@ -99,9 +99,14 @@ pub fn gap(start: Timestamp, end: Timestamp, scale: Timescale) -> Result<Option<
     if end <= start { Ok(None) } else { Ok(Some(time(end - start, scale)?)) }
 }
 
-/// A cadence in ticks, if it is within a nanosecond of a whole number of them.
-fn rounded_ticks(cadence: u128, scale: Timescale) -> Option<u64> {
-    let units = scale.units() as u128;
+/// A cadence in ticks, of which a second has `units`, if it is within a nanosecond of a whole number of them.
+pub fn rounded_ticks(cadence: u128, units: u64) -> Option<u64>
+    ensures {
+        (it : ℕ) → result ≡ Some it →
+            (cadence * units ≤ it * 1000000000 + units) × (it * 1000000000 ≤ cadence * units + units)
+    }
+{
+    let units = units as u128;
     let scaled = cadence.checked_mul(units)?;
     let rounded = scaled.checked_add(500_000_000)? / 1_000_000_000;
     let exact = rounded.checked_mul(1_000_000_000)?;
@@ -111,7 +116,7 @@ fn rounded_ticks(cadence: u128, scale: Timescale) -> Option<u64> {
 
 /// How long a sample lasts that nothing else times, where `cadence` is in nanoseconds.
 pub fn fallback(cadence: u128, scale: Timescale) -> Option<Timestamp> {
-    match rounded_ticks(cadence, scale) {
+    match rounded_ticks(cadence, scale.units()) {
         Some(ticks) => Timestamp::new(ticks, scale),
         None => Timestamp::new(u64::try_from(cadence).ok()?, Timescale::new(1_000_000_000)?),
     }

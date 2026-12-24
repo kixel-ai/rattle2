@@ -95,7 +95,7 @@ public_fn hls_export::export::timestamp {
 }
 public_fn hls_export::export::groups {
     doc The groups to fetch for the URL of a segment, by where each starts in the track's own units. `None` for a segment that isn't
-    doc listed, and none for a gap.
+    doc listed, and an empty slice for a gap, which has nothing to fetch.
     total
     parameter rendition "&Rendition" "hls_export::rendition::Rendition"
     parameter segment "u64"

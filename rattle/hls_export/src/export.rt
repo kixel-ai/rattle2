@@ -18,7 +18,7 @@ pub fn timestamp(value: u64, scale: u64) -> Option<Timestamp> {
 }
 
 /// The groups to fetch for the URL of a segment, by where each starts in the track's own units. `None` for a segment that isn't
-/// listed, and none for a gap.
+/// listed, and an empty slice for a gap, which has nothing to fetch.
 pub fn groups(rendition: &Rendition, segment: u64) -> Option<&[u64]> {
     let row = rendition.segment(segment)?;
     Some(row.groups.starts())

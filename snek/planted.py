@@ -140,6 +140,7 @@ UNIT = [
     ("manifest.rs", "skip_while(|it| *it != folder)", "skip_while(|_| false)"),
     ("manifest.rs", "            if let Some(before) = names.insert(name, folder) {", "            if let Some(before) = names.insert(name, folder).filter(|_| false) {"),
     ("plan.rs", ".filter(|other| it.below.contains(&other.name))", ".filter(|_| !it.below.is_empty())"),
+    ("plan.rs", "    rest.unwrap_or(path)\n", "    let _ = rest;\n    path.trim_start_matches(&format!(\"{folder}/\"))\n"),
     # How many interpreters run at once.
     ("../../rattle/interpret.sh", "bash -euc '\n\tread -rN 1 -u 5 _\n", "bash -euc '\n"),
     ("cores.rs", "vec![b'.'; count]", "vec![b'.'; count + 1]"),

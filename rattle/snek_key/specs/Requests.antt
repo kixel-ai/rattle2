@@ -1,7 +1,7 @@
 -- What a key is made of, and what it is worth.
 from Prim.Native.Nat use ℕ, ◌<◌, ◌^◌
 from Rattle.core.specs.Numbers.Bits use little_endian
-from Rattle.snek_key.specs.Sha256 use sha256
+from Rattle.sha256.specs use sha256
 from Rattle.snek_key.types use request-Entry as Entry, request-Keys as Keys, request-Request as Request, request-TAG as TAG
 from native.List use length
 from std.List use List, [], ◌++◌, ◌∷◌

@@ -43,6 +43,7 @@ fn code(message: &str) -> &'static str {
         ("rate must be ", "InvalidRate"),
         ("mixes the legacy ", "Conflict"),
         ("`link` is ", "Conflict"),
+        ("more than 1024 prefixes", "TooManyPrefixes"),
     ];
     if message.ends_with(" does not overlap the token root") {
         return "RootMismatch";

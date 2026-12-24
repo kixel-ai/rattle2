@@ -2,12 +2,13 @@
 //! is, so that goes out before the rest came.
 
 use crate::publish::Lost;
+use session_parts::talk::{Frames, HEAD_MAX};
 use crate::wire::{Slice, VERSION, ticks};
 use moq_coding::StreamError;
 use moq_lite::{Group, Groups};
 use track_engine::engine::Engine;
 use track_engine::read::Step;
-use session_parts::talk::{Frames, HEAD_MAX};
+use session_parts::pipe::Pipe;
 use std::time::Duration;
 use track_ledger::table::Id;
 use track_parts::owed::Moment;
@@ -21,8 +22,81 @@ const CHUNKS: u32 = 64;
 /// The number of a Group Stream.
 const KIND: u64 = 0;
 
-pub struct GroupOut {
-    pub frames: Frames,
+/// How the stream of a group says what is in it, which is all that depends on the protocol.
+pub trait Framing {
+    fn pipe(&self) -> &Pipe;
+
+    fn pipe_mut(&mut self) -> &mut Pipe;
+
+    /// What is missing of the frame.
+    fn left(&self) -> u64;
+
+    /// Starts a frame of so many bytes. False if none may start, or if it has no room for that.
+    fn start(&mut self, len: u64) -> bool;
+
+    /// The next bytes of the frame go through the pipe. False if it has no room for them, or they are too many.
+    fn copy(&mut self, bytes: &[u8]) -> bool;
+
+    /// The driver takes the next bytes of the frame from elsewhere, once the pipe is empty.
+    fn lend(&mut self, count: u64);
+
+    /// The number of an error on a reset stream.
+    fn code(error: &StreamError) -> u32;
+
+    /// Ends the stream, and says if that `is_whole` group. `is_empty` if it has no frames at all. False if it can't.
+    fn end(&mut self, is_whole: bool, is_empty: bool) -> bool;
+}
+
+impl Framing for Frames {
+    #[inline]
+    fn pipe(&self) -> &Pipe {
+        Frames::pipe(self)
+    }
+
+    #[inline]
+    fn pipe_mut(&mut self) -> &mut Pipe {
+        Frames::pipe_mut(self)
+    }
+
+    #[inline]
+    fn left(&self) -> u64 {
+        Frames::left(self)
+    }
+
+    #[inline]
+    fn start(&mut self, len: u64) -> bool {
+        self.is_ready() && self.frame(len, VERSION)
+    }
+
+    #[inline]
+    fn copy(&mut self, bytes: &[u8]) -> bool {
+        bytes.len() as u64 <= Frames::left(self) && Frames::pipe(self).is_open() && Frames::copy(self, bytes)
+    }
+
+    #[inline]
+    fn lend(&mut self, count: u64) {
+        if count <= Frames::left(self) {
+            Frames::lend(self, count);
+        }
+    }
+
+    fn code(error: &StreamError) -> u32 {
+        error.to_code()
+    }
+
+    /// GROUP_END says that it is whole, which can't be the first thing that is said of a group.
+    fn end(&mut self, is_whole: bool, is_empty: bool) -> bool {
+        if !self.is_ready() || (is_whole && !is_empty && !Frames::end(self, VERSION)) {
+            return false;
+        }
+        self.finish();
+        true
+    }
+}
+
+/// One group's stream, whose frames go out as `F` has them.
+pub struct GroupOut<F> {
+    pub frames: F,
     /// The stream of its subscription.
     pub publication: Id,
     track: Id,
@@ -41,9 +115,20 @@ pub struct GroupOut {
     pub lost: Option<Lost>,
 }
 
-impl GroupOut {
-    /// Starts a group's stream. False if that can't be written.
-    pub fn new(frames: Frames, publication: Id, track: Id, key: u64, slice: Slice, max_age: Option<Duration>, reader: Id) -> GroupOut {
+impl GroupOut<Frames> {
+    /// Says which group it is.
+    pub fn name(&mut self, subscribe: u64) {
+        if !self.frames.is_named() && self.frames.pipe().is_open() {
+            if !self.frames.group(KIND, &Group { subscribe, key: self.key, frame_start: self.slice.first }, VERSION) {
+                self.give_up(StreamError::Internal);
+            }
+        }
+    }
+}
+
+impl<F: Framing> GroupOut<F> {
+    /// The caller says on `frames` which group it is.
+    pub fn new(frames: F, publication: Id, track: Id, key: u64, slice: Slice, max_age: Option<Duration>, reader: Id) -> GroupOut<F> {
         GroupOut {
             frames,
             publication,
@@ -60,22 +145,13 @@ impl GroupOut {
         }
     }
 
-    /// Says which group it is.
-    pub fn name(&mut self, subscribe: u64) {
-        if !self.frames.is_named() && self.frames.pipe().is_open() {
-            if !self.frames.group(KIND, &Group { subscribe, key: self.key, frame_start: self.slice.first }, VERSION) {
-                self.give_up(StreamError::Internal);
-            }
-        }
-    }
-
     /// Resets it. The reset may overtake the GROUP, so the Subscribe Stream names the group too.
     fn give_up(&mut self, error: StreamError) {
         self.left = 0;
         if self.frames.pipe().is_open() || self.frames.pipe().len() > 0 {
             let max_age = if error == StreamError::Old { self.max_age } else { None };
             self.lost = Some(Lost { groups: Groups { start: self.key, end: self.key.saturating_add(1) }, max_age });
-            self.frames.pipe_mut().reset(error.to_code());
+            self.frames.pipe_mut().reset(F::code(&error));
         }
     }
 
@@ -136,9 +212,7 @@ impl GroupOut {
         let first = count.min(self.frames.pipe().len());
         self.frames.pipe_mut().wrote(first);
         let rest = (count - first).min(self.left);
-        if rest as u64 <= self.frames.left() {
-            self.frames.lend(rest as u64);
-        }
+        self.frames.lend(rest as u64);
         self.at = self.at.saturating_add(rest);
         self.left -= rest;
         if self.left > 0 && engine.bytes(self.reader).is_none() {
@@ -148,19 +222,16 @@ impl GroupOut {
 
     /// Starts a frame, or gives up.
     fn start(&mut self, len: u64) {
-        let is_ready = self.frames.is_named() && !self.frames.is_ended() && self.frames.left() == 0 && self.frames.pipe().is_open();
-        if !is_ready || !self.frames.frame(len, VERSION) {
+        if !self.frames.start(len) {
             self.give_up(StreamError::Internal);
         }
     }
 
-    /// The group ends. GROUP_END says if that is all of it, which can't be the first thing that is said of a group.
+    /// The group ends.
     fn finish(&mut self, is_whole: bool) {
-        let is_ready = self.frames.is_named() && !self.frames.is_ended() && self.frames.left() == 0 && self.frames.pipe().is_open();
-        if !is_ready || (is_whole && (self.next > 0 || self.slice.first > 0) && !self.frames.end(VERSION)) {
-            return self.give_up(StreamError::Internal);
+        if !self.frames.end(is_whole, self.next == 0 && self.slice.first == 0) {
+            self.give_up(StreamError::Internal);
         }
-        self.frames.finish();
     }
 
     /// The reader's last chunk goes out.
@@ -170,7 +241,7 @@ impl GroupOut {
         }
         if len <= SMALL {
             if let Some(bytes) = engine.bytes(self.reader) {
-                if bytes.len() as u64 <= self.frames.left() && self.frames.copy(bytes) {
+                if self.frames.copy(bytes) {
                     return;
                 }
             }
@@ -232,7 +303,7 @@ impl GroupOut {
     }
 
     /// The engine's readers go. Gives the stream back.
-    pub fn close(self, engine: &mut Engine) -> Frames {
+    pub fn close(self, engine: &mut Engine) -> F {
         let GroupOut {
             frames,
             publication: _,

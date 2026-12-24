@@ -1,0 +1,82 @@
+//! Which subscription a group belongs to, and the groups that came before that was said.
+
+use std::collections::BTreeMap;
+use track_ledger::table::Id;
+
+/// How many streams wait for an alias at once.
+///
+/// SUBSCRIBE_OK names the track's alias on one stream, and the first groups come on others, so some may overtake it. A peer
+/// can also send as many as it likes with an alias that nobody will ever name. This is a quarter of the streams that a session
+/// takes of the groups' kind, so strays never take the places of most groups that are wanted.
+pub const PARKED_MAX: usize = 16;
+
+/// The names that the peer gave to our subscriptions' tracks, and the streams with a name that it hasn't given yet.
+#[derive(Drop)]
+pub struct Aliases {
+    known: BTreeMap<u64, Id>,
+    parked: Vec<Id>,
+    /// How many may be.
+    most: usize,
+    ghost few: { length parked ≤ types.alias-PARKED_MAX },
+}
+
+impl Aliases {
+    /// With at most `most` that wait, or [`PARKED_MAX`].
+    pub fn new(most: usize) -> Aliases {
+        Aliases { known: BTreeMap::new(), parked: Vec::new(), most: most.min(PARKED_MAX) }
+    }
+
+    /// The subscription of this name.
+    pub fn find(&self, alias: u64) -> Option<Id> {
+        self.known.get(&alias).copied()
+    }
+
+    /// Names a subscription. The one that had it before, if any, keeps it.
+    pub fn name(&mut self, alias: u64, subscription: Id) -> Option<Id> {
+        if let Some(it) = self.known.get(&alias) {
+            return Some(*it);
+        }
+        self.known.insert(alias, subscription);
+        None
+    }
+
+    /// The subscription is over.
+    pub fn forget(&mut self, alias: u64, subscription: Id) {
+        if self.known.get(&alias) == Some(&subscription) {
+            self.known.remove(&alias);
+        }
+    }
+
+    /// Has a stream wait. False if too many do.
+    pub fn park(&mut self, stream: Id) -> bool
+        ensures { result ≡ true → length self.new.parked ≡ length self.old.parked + 1 }
+        ensures full { result ≡ false → self.new ≡ self.old }
+    {
+        if self.parked.len() >= self.most || self.parked.len() >= PARKED_MAX {
+            return false;
+        }
+        self.parked.push(stream);
+        true
+    }
+
+    /// Has none wait, and gives those that did.
+    pub fn unpark(&mut self) -> Vec<Id>
+        ensures { (result ≡ self.old.parked) × (self.new.parked ≡ []) × (length result ≤ types.alias-PARKED_MAX) }
+    {
+        std::mem::take(&mut self.parked)
+    }
+
+    /// This one waits no more.
+    pub fn leave(&mut self, stream: Id)
+        ensures { length self.new.parked ≤ length self.old.parked }
+    {
+        let mut at = 0;
+        'parked: while at < self.parked.len() {
+            if self.parked[at] == stream {
+                self.parked.swap_remove(at);
+            } else {
+                at += 1;
+            }
+        }
+    }
+}

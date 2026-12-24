@@ -255,7 +255,8 @@ fn read_all(states: &[State], inputs: &[Input]) -> Option<Vec<Entry>>
     Some(files)
 }
 
-fn copy(bytes: &[u8]) -> Vec<u8>
+/// A copy of these bytes.
+pub fn copy(bytes: &[u8]) -> Vec<u8>
     ensures { result ≡ bytes.now }
 {
     let mut it = Vec::new();

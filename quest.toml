@@ -42,7 +42,7 @@ git -C "$copy" init -q
 git -C "$copy" add -Af
 (cd "$copy" && treefmt --quiet --no-cache)
 git -C "$copy" diff --exit-code || { echo "\`just fix\` makes these changes" >&2 && exit 1; }
-# `parity/wire` runs the scripts of both with one.
+# `parity/net` runs the scripts of both with one.
 cmp rattle/{moq_wire,moq_model}/src/script.rt
 '''
 
@@ -126,6 +126,7 @@ paths = [
   "rattle/interpret.sh",
   "rattle/slab/mir/**",
   "rattle/snek_ledger/mir/**",
+  "rattle/snek_plan/mir/**",
   "rust-toolchain.toml",
   "snek-ffi/*/Cargo.toml",
   "snek.toml",
@@ -215,7 +216,7 @@ paths = [
 after = ["mir"]
 run = "cargo test -p snek-ffi -p snek-std"
 
-# Every exported function of three crates, called from C with AddressSanitizer.
+# Every exported function of three crates, called from C, and of two from Go, with AddressSanitizer.
 [tests.snek-ffi-c]
 tier = "gate"
 paths = [
@@ -359,6 +360,7 @@ paths = [
   "mir2rs/**",
   "model/**",
   "mux/**",
+  "priority/**",
   "rattle-ir/**",
   "rattle/**/calls.rt",
   "rattle/**/cases.rt",
@@ -394,6 +396,7 @@ paths = [
   "mir2rs/**",
   "model/**",
   "mux/**",
+  "priority/**",
   "rattle-ir/**",
   "rattle/**/calls.rt",
   "rattle/**/cases.rt",

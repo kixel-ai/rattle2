@@ -73,7 +73,7 @@ impl<'a> Transcript<'a> {
         self.bytes.extend(flags.map(u8::from));
     }
 
-    fn number(&mut self, it: usize) {
+    pub fn number(&mut self, it: usize) {
         let it = u16::try_from(it).expect("a transcript has numbers of 16 bits");
         self.bytes.extend(it.to_le_bytes());
     }
@@ -84,12 +84,12 @@ impl<'a> Transcript<'a> {
         self.number(self.numbers.get(&id).copied().unwrap_or(count));
     }
 
-    fn text(&mut self, it: &str) {
+    pub fn text(&mut self, it: &str) {
         self.number(it.len());
         self.bytes.extend(it.as_bytes());
     }
 
-    fn texts(&mut self, them: &[String]) {
+    pub fn texts(&mut self, them: &[String]) {
         self.number(them.len());
         them.iter().for_each(|it| self.text(it));
     }
@@ -126,6 +126,10 @@ impl<'a> Transcript<'a> {
     /// Asks what is known of a claim.
     pub fn settles(&mut self, aim: &Aim) {
         self.bytes.push(5);
+        self.aim(aim);
+    }
+
+    pub fn aim(&mut self, aim: &Aim) {
         let (tag, place) = match &aim.claim {
             Claim::Proven { mir: None } => (0, None),
             Claim::Proven { mir: Some(it) } => (1, Some(it)),

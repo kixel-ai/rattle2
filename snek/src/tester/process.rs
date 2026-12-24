@@ -140,6 +140,17 @@ impl Processes {
         self.running.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Never returns once `stop` began, as this process then ends.
+    fn unless_stopping<'a>(&self, mut running: MutexGuard<'a, Running>) -> MutexGuard<'a, Running> {
+        while running.is_stopping {
+            running = self
+                .ended
+                .wait(running)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+        running
+    }
+
     /// Ends all, and waits until each did. No other starts after that.
     fn stop(&self) {
         let mut running = self.running();
@@ -183,13 +194,7 @@ impl Processes {
         }
         command.stdout(writer);
         let mut child = {
-            let mut running = self.running();
-            while running.is_stopping {
-                running = self
-                    .ended
-                    .wait(running)
-                    .unwrap_or_else(PoisonError::into_inner);
-            }
+            let mut running = self.unless_stopping(self.running());
             let child = command.spawn();
             let child =
                 child.with_context(|| format!("can't start {:?}", command.get_program()))?;
@@ -207,8 +212,11 @@ impl Processes {
             own.and(other)
         });
         let status = child.wait();
-        self.running().groups.remove(&group);
+        let mut running = self.running();
+        running.groups.remove(&group);
         self.ended.notify_all();
+        // What `stop` ended has no result, and this process would end with that of its caller.
+        drop(self.unless_stopping(running));
         read?;
         Ok(Done {
             status: number(status?),

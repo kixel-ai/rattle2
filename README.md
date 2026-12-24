@@ -959,7 +959,7 @@ Eight more crates know what a connection sent and received, and when it has to a
 
 | | |
 |---|---|
-| **No panic, overflow or read out of bounds** (`#![never_panics]`), and every method ends (`#[total]`), for a 32-bit and a 64-bit `usize`. The scripts aren't total | **Proven** |
+| **No panic, overflow or read out of bounds** (`#![never_panics]`), and every method ends (`#[total]`), for a 32-bit and a 64-bit `usize`. The scripts aren't total. `kuic_loss` says so for any congestion controller that never panics | **Proven** |
 | **A packet number is accepted at most once** over any run of packets ([`at_most_once`](rattle/kuic_numbers/lemmas/Once.antt)). One that is too old to tell is refused, and any other that didn't come is accepted ([`Inserts`](rattle/kuic_numbers/specs/Dedup.antt)) | **Proven** |
 | **The numbers sent in a space only grow,** also with the ones that are skipped ([`grows`](rattle/kuic_numbers/lemmas/Growing.antt)) | **Proven** |
 | **The bytes in flight are the sum over the packets that are tracked** ([`Outstanding`](rattle/kuic_sent/src/flight.rt)), for the address that a path is at and for the one before. That stays so when a packet is acknowledged or lost, keys are discarded, or the path moves, goes back or stays | **Proven**, as an invariant of its type |
@@ -973,7 +973,7 @@ Eight more crates know what a connection sent and received, and when it has to a
 | Which packets count as lost, what an ACK does to the round trip and tells the congestion controller, and to when that timer is set ([`kuic_loss`](rattle/kuic_loss)). No contract says that, only that each call ends | Neither: it follows `kuic` line by line, and is **not tested** yet |
 | The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** by 12 scripts, one of which follows `kuic`'s own tests, on [462 recorded inputs](rattle/kuic_recovery/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on a sixteenth of the shorter ones in Miri, and by `just parity kuic_recovery` on 2 million random inputs of each kind |
 
-The scripts reach every function of the seven crates.
+The scripts reach every function of the first seven crates, but for the few that only `kuic_loss` calls.
 
 No contract says that an ACK's timer is set again after an ACK, or that an ACK has the last packet of each range. Both are only **tested**, by the recorded scripts.
 

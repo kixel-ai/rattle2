@@ -27,7 +27,6 @@ import tomllib
 import xml.etree.ElementTree
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from functools import cached_property
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -420,8 +419,8 @@ class Workspace:
     def check_read(self, name, built):
         """Fails if rustc read a file of ours for a crate that `inputs` doesn't have."""
         known, own = set(self.inputs(name)), set(self.closure(name)[0])
-        for (crate, is_test), files in built.read.items():
-            if crate in own and (crate == name or not is_test) and (missed := files - known):
+        for (crate, is_test), made in built.made.items():
+            if crate in own and (crate == name or not is_test) and (missed := set().union(*map(files_read, made)) - known):
                 raise Failure(f"{name} reads {sorted(missed)}, which gate.py's `inputs` doesn't have")
 
 
@@ -571,11 +570,6 @@ class Built:
     # What rustc made of each, and of its tests.
     made: dict = field(default_factory=dict)
     printed: str = ""
-
-    @cached_property
-    def read(self):
-        """Our files that rustc read for each, and for its tests. In Miri it reads a test only when that runs."""
-        return {it: set().union(*map(files_read, made)) for it, made in self.made.items()}
 
 
 def spec(name):
@@ -771,6 +765,7 @@ def gate(kind, workspace, translator, passes, folder):
             if status != 0:
                 failed.add(name)
                 problems.append(f"{name}'s {test} failed with {status}:\n{output[-20000:]}")
+    # Miri's rustc reads a test only when that runs.
     for name, built in checks:
         workspace.check_read(name, built)
     documented = [it for it in crates if it != "mir2rs" and target.has_docs and has_docs(workspace, translator, it)]

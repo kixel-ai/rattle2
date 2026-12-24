@@ -1,11 +1,12 @@
 -- What a decoder says of a frame.
-from Prim.Native.Nat use min, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Prim.Native.Nat use min, suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.common.specs.Reading use Reads, position, unread
 from Rattle.common.types use Error, bits-Bits as Bits
 from Rattle.flate_flush.specs.Flush use flush, frame
 from Rattle.flate_flush.specs.Keeps use Keeps
 from Rattle.flate_flush.specs.Steps use unless_last
 from Rattle.flate_inflate.types use Decoder, Refused, flow-Flow as Flow
+from Rattle.format.specs.Bits use from_lsb
 from Rattle.format.specs.Parser use and_then
 from Rattle.lemmas.specs.Chained.Deflate use block
 from Rattle.moq_data.specs.Flate use joined, written
@@ -20,7 +21,7 @@ pub from Rattle.common.specs.Reading use Reads, position, unread
 pub from Rattle.flate_flush.specs.Flush use flush, tail
 pub from Rattle.flate_flush.specs.Keeps use Keeps
 pub from Rattle.format.specs.Bits use bits
-pub from Rattle.inflate.specs.Entries use BothKept
+pub from Rattle.inflate.specs.Entries use OwnKept
 pub from Rattle.moq_data.specs.Flate use allocated, joined, written
 
 -- What a decoder keeps of what the group had, or none once a frame was refused.
@@ -96,6 +97,25 @@ Takes rest input at old new (Err e) = Stops rest old e
 abbrev pub Ends : (rest : Option (List ℕ)) (old new : Flow) → Result (Unit {0}) Error → Type 0
 Ends rest old new (Ok _) = (new.output.size ≡ old.output.size) × Goes rest (some (text new)) old new
 Ends rest old new (Err e) = Stops rest old e
+
+-- The block ends there, whatever its window became.
+abbrev pub Ends_at : (kind : ℕ) (input : List ℕ) → Bits → (out : List ℕ) → Result Bits Error → Type 0
+Ends_at kind input b out (Ok to) = (o : List ℕ) × (block kind (unread input b) out ≡ some (o, unread input to))
+Ends_at kind input b out (Err e) = Unit {0}
+
+-- the kind of the block that starts with these bits
+abbrev pub kind_of : List ℕ → ℕ
+kind_of bs = from_lsb (take 2 (drop 1 bs))
+
+-- One of the first blocks has codes of its own. Each starts where the one before it ends, whatever came before that.
+unfoldable pub own_within : (blocks : ℕ) (bs : List ℕ) → Type 0
+own_within zero bs = ⊥
+own_within (suc n) bs =
+    (kind_of bs ≡ 2)
+    ⊎ ((out : List ℕ) × (q : List ℕ × List ℕ) × (block (kind_of bs) (drop 3 bs) out ≡ some q) × own_within n q.1)
+
+abbrev pub HasOwn : List ℕ → Type 0
+HasOwn bs = (n : ℕ) × own_within n bs
 
 abbrev pub Slides : (old new : Flow) → Type 0
 Slides old new =

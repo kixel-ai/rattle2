@@ -97,13 +97,13 @@ impl-Decoder-frame-returns-in-TooSmall known =
 
 -- What the frame gave is what the output has and what is new in the window.
 read : (known : needs.impl-Decoder-frame-at-index-requires)
-    → let f = known.borrow-blocks-3.new in
+    → let f = known.borrow-blocks-2.new in
       let v = kept_end known.at-invariant_of-flow in
       let o = v ++ (written f.output ++ drop f.start (text f)) in
       (flush (all known.args.sent.now) v ≡ some o) × Keeps o (text f) × (f.output.size ≡ known.args.size)
 read known =
     let known' = known.at-invariant_of-flow in
-    let f = known.borrow-blocks-3.new in
+    let f = known.borrow-blocks-2.new in
     let v = kept_end known' in
     let (size, goes) = rw (known.as_slice.ensures.value, known.whole-input.ensures.value, known.in-Ok.is) at known.blocks.ensures.gives in
     let (is, keeps) = ended (goes _ _ (starts known')) in
@@ -112,9 +112,9 @@ read known =
     , size ∙ known.new-3.ensures.value.1)
 
 new_part : (known : needs.impl-Decoder-frame-at-returns-then-not-put)
-    → let f = known.borrow-blocks-3.new in known.index.result.now ≡ drop f.start (text f)
+    → let f = known.borrow-blocks-2.new in known.index.result.now ≡ drop f.start (text f)
 new_part known =
-    let f = known.borrow-blocks-3.new in
+    let f = known.borrow-blocks-2.new in
     known.index.ensures.value ∙ ap (λ (l : List ℕ). drop f.start (take f.end l)) known.as_slice-2.ensures.value
 
 pub impl-Decoder-frame-returns-then-not-put : needs.impl-Decoder-frame-returns-then-not-put-goal
@@ -122,7 +122,7 @@ unfolding Answers
 impl-Decoder-frame-returns-then-not-put known =
     let known' = known.at-invariant_of-flow in
     let (is, _, size) = read known.at-index-requires in
-    let f = known.borrow-blocks-3.new in
+    let f = known.borrow-blocks-2.new in
     let (_, more) = rw known.if-not-put.is at known.put.ensures.gives in
     let new = ap (λ (l : List ℕ). length l) (new_part known) in
     rw (known.end-self, known.if-is_lost.is)
@@ -132,9 +132,9 @@ impl-Decoder-frame-returns-then-not-put known =
           length-append (written f.output) (drop f.start (text f))))
 
 whole_output : (known : needs.impl-Decoder-frame-at-returns-else-finish)
-    → let f = known.borrow-blocks-3.new in written known.borrow-put.new ≡ written f.output ++ drop f.start (text f)
+    → let f = known.borrow-blocks-2.new in written known.borrow-put.new ≡ written f.output ++ drop f.start (text f)
 whole_output known =
-    let f = known.borrow-blocks-3.new in
+    let f = known.borrow-blocks-2.new in
     rw known.if-not-put.is at known.put.ensures.gives
     ∙ ap (λ (l : List ℕ). written f.output ++ l)
         (known.index.ensures.value ∙ ap (λ (l : List ℕ). drop f.start (take f.end l)) known.as_slice-2.ensures.value)
@@ -144,7 +144,7 @@ unfolding Answers
 impl-Decoder-frame-returns-else-finish known =
     let known' = known.at-invariant_of-flow in
     let (is, _, size) = read known.at-index-requires in
-    let f = known.borrow-blocks-3.new in
+    let f = known.borrow-blocks-2.new in
     let less = rw known.in-None.is at known.finish-out.ensures.value in
     let all = ap (λ (l : List ℕ). length l) (whole_output known) in
     rw (known.end-self, known.if-is_lost.is)
@@ -157,7 +157,7 @@ unfolding Answers
 impl-Decoder-frame-returns known =
     let known' = known.at-invariant_of-flow in
     let (is, keeps, size) = read known.at-index-requires in
-    let f = known.borrow-blocks-3.new in
+    let f = known.borrow-blocks-2.new in
     let v = kept_end known' in
     let out = written f.output ++ drop f.start (text f) in
     let (joins, long) = rw known.in-Some.is at known.finish-out.ensures.value in

@@ -24,8 +24,9 @@ fn frame(random: &mut Pcg64Mcg) -> Vec<u8> {
     frame
 }
 
-fn read(frames: &[(Vec<u8>, usize)]) -> Vec<Result<Vec<u8>, &'static str>> {
-    let mut decoder = Decoder::new();
+/// With a decoder that read other groups before, of which the last may have been refused.
+fn read(decoder: &mut Decoder, frames: &[(Vec<u8>, usize)]) -> Vec<Result<Vec<u8>, &'static str>> {
+    decoder.reset();
     let mut all = Vec::new();
     for (frame, size) in frames {
         let result = match decoder.frame(frame, *size) {
@@ -80,6 +81,7 @@ pub fn fuzz(count: u64) {
 fn explore(count: u64, seed: u64) -> Seen {
     let mut random = Pcg64Mcg::seed_from_u64(seed);
     let mut seen = Seen::default();
+    let mut decoder = Decoder::new();
     for index in 0..count {
         let mut frames: Vec<_> = (0..random.random_range(1..5))
             .map(|_| frame(&mut random))
@@ -100,7 +102,7 @@ fn explore(count: u64, seed: u64) -> Seen {
                 .zip(frames.iter().map(Vec::len))
                 .collect();
             let whole: Vec<_> = frames.iter().cloned().map(Ok).collect();
-            assert_eq!(read(&group), whole, "we read {group:?}");
+            assert_eq!(read(&mut decoder, &group), whole, "we read {group:?}");
             assert_eq!(moq_net::open::inflated(&group), whole, "it reads {group:?}");
             for (sent, size) in &mut group {
                 match random.random_range(0..16) {
@@ -110,15 +112,15 @@ fn explore(count: u64, seed: u64) -> Seen {
                     _ => {}
                 }
             }
-            answers(&group, &mut seen);
+            answers(&mut decoder, &group, &mut seen);
         }
     }
     seen
 }
 
 /// Both read a group that may be wrong.
-fn answers(group: &[(Vec<u8>, usize)], seen: &mut Seen) {
-    let (ours, theirs) = (read(group), moq_net::open::inflated(group));
+fn answers(decoder: &mut Decoder, group: &[(Vec<u8>, usize)], seen: &mut Seen) {
+    let (ours, theirs) = (read(decoder, group), moq_net::open::inflated(group));
     let same = (ours.iter().zip(&theirs)).take_while(|(ours, theirs)| ours == theirs);
     let at = same.count();
     match (ours.get(at), theirs.get(at)) {

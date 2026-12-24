@@ -53,6 +53,8 @@ struct Key {
 #[derive(Drop)]
 pub struct Demand {
     counts: BTreeMap<Key, u32>,
+    /// How many distinct ones wait for a late group for so long.
+    widths: BTreeMap<u64, u32>,
     /// Whether the sum may be another one since somebody looked.
     moved: bool,
 }
@@ -60,7 +62,7 @@ pub struct Demand {
 impl Demand {
     #[total]
     pub fn new() -> Demand {
-        Demand { counts: BTreeMap::new(), moved: false }
+        Demand { counts: BTreeMap::new(), widths: BTreeMap::new(), moved: false }
     }
 
     /// Whether nobody asks for anything.
@@ -78,6 +80,9 @@ impl Demand {
         if count > 0 {
             return false;
         }
+        let width = width_of(key);
+        let count = self.widths.get(&width).copied().unwrap_or(0);
+        self.widths.insert(width, count.saturating_add(1));
         self.moved = true;
         true
     }
@@ -92,8 +97,21 @@ impl Demand {
             return false;
         }
         self.counts.remove(&key);
+        let width = width_of(key);
+        let left = self.widths.get(&width).copied().unwrap_or(0).saturating_sub(1);
+        if left > 0 {
+            self.widths.insert(width, left);
+        } else {
+            self.widths.remove(&width);
+        }
         self.moved = true;
         true
+    }
+
+    /// Whether `take` has something.
+    #[total]
+    pub fn has_moved(&self) -> bool {
+        self.moved
     }
 
     /// What the publisher has to send, if that may be something else than the last time.
@@ -129,14 +147,19 @@ impl Demand {
     /// For how many ticks some reader waits for a late group. `None` if one always does.
     #[total]
     pub fn widest(&self) -> Option<u64> {
-        let mut widest: u64 = 0;
-        'ranges: for (key, _) in self.counts.iter() {
-            widest = widest.max(match key.span {
-                Span::Live { max, .. } => max,
-                _ => u64::MAX,
-            });
+        match self.widths.iter().next_back() {
+            Some((width, _)) => if *width == u64::MAX { None } else { Some(*width) },
+            None => Some(0),
         }
-        if widest == u64::MAX { None } else { Some(widest) }
+    }
+}
+
+/// For how long its reader waits for a late group.
+#[total]
+fn width_of(key: Key) -> u64 {
+    match key.span {
+        Span::Live { max, .. } => max,
+        _ => u64::MAX,
     }
 }
 

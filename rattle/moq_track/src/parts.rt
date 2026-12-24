@@ -3,6 +3,7 @@
 use crate::engine::READ_BOOST;
 use std::collections::{BTreeMap, VecDeque};
 use track_parts::group::Group;
+use track_demand::demand::{Demand, Range};
 use track_late::arrivals::Arrivals;
 use track_ledger::ledger::{Bill, Entry, FLOATING, FREE, HELD, Ledger, PINNED, PINS};
 use track_parts::owed::{Moment, Ticket};
@@ -127,8 +128,12 @@ pub(crate) struct Track {
     pub line: Timeline,
     /// When its groups came, and at what time each starts.
     pub came: Arrivals,
-    /// How old a group may get for anyone.
+    /// How old a group may get for anyone, which its publisher says.
     pub age: Moment,
+    /// How long a group that never came is waited for.
+    pub grace: u64,
+    /// What its readers ask for.
+    pub demand: Demand,
     pub latest: Option<Id>,
     pub gaps_bill: Bill,
     /// The evicted groups that a reader can ask for again, and when each was evicted last.
@@ -147,6 +152,8 @@ pub(crate) struct Track {
     pub cursor: usize,
     /// When some waiter's time is up, or earlier.
     pub due: Moment,
+    /// Whether a reader may wait for a group that would still take one before it if that came after all.
+    pub looks_back: bool,
     /// What its readers have on record, and how much of that they were asked to fold.
     pub recorded: u64,
     pub folding: u64,
@@ -192,6 +199,8 @@ pub(crate) struct Reader {
     pub group: Option<Id>,
     pub position: u64,
     pub parked: Option<Parked>,
+    /// What it asks its publisher for.
+    pub asks: Option<Range>,
     /// What it has on record elsewhere.
     pub record: Bill,
 }

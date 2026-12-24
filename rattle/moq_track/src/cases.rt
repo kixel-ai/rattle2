@@ -319,6 +319,7 @@ fn answer_all(engine: &mut Engine, writers: &Vec<Writer>, hash: u64, more: u64) 
             }
             Event::Evicted { track: _, key, passed: _ } => hash = fold(hash, key.saturating_add(50)),
             Event::Fold { track: _, bytes } => hash = fold(hash, bytes.saturating_add(60)),
+            Event::Asked { track: _ } => hash = fold(hash, 70),
         }
     }
     hash

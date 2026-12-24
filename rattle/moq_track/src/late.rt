@@ -25,6 +25,15 @@ impl Engine {
         Some(until.min(self.judge(it, key, closes, u64::MAX, it.age)?))
     }
 
+    /// The same for a group that never came. Only a later one that the reader wants makes it late.
+    #[total]
+    pub(crate) fn patience_for_none(&self, id: Id, key: u64, end: u64, budget: Moment) -> Option<Moment> {
+        match self.tracks.get(id)?.came.passed(key, end) {
+            Some(_) => self.patience(id, key, None, end, budget),
+            None => Some(Moment::never()),
+        }
+    }
+
     #[total]
     fn judge(&self, it: &Track, key: u64, closes: Option<u64>, end: u64, budget: Moment) -> Option<Moment> {
         let Some(passed) = it.came.passed(key, end) else { return Some(Moment::never()) };
@@ -195,14 +204,13 @@ impl Engine {
     /// Wakes a track's readers whose time is up, or that wait for frames as late as `media`, and gives up on late groups. Gives
     /// when to look again.
     #[total]
-    fn wake_late(&mut self, track: Id, media: u64) -> u64 {
+    pub(crate) fn wake_late(&mut self, track: Id, media: u64) -> u64 {
         let now = Moment { wall: self.now, media };
-        let grace = self.config.grace;
         let Some(it) = self.tracks.get_mut(track) else { return u64::MAX };
         if !it.due.is_due(now) {
             return it.due.wall;
         }
-        let mut due = it.line.expire(now, grace, &mut self.woken);
+        let mut due = it.line.expire(now, it.grace, &mut self.woken);
         'groups: for (_, id) in it.line.groups().iter() {
             if let Some(cached) = self.groups.get_mut(*id) {
                 due = due.min(cached.group.expire(now, &mut self.woken));

@@ -6,12 +6,17 @@
 use crate::config::Config;
 use crate::engine::Engine;
 use crate::read::Step;
+use track_demand::demand::{Order, Range, Start};
 use track_ledger::table::Id;
 use track_parts::group::Frame;
 use track_parts::owed::Moment;
 
-/// The widest budget, which is also how long a track waits for a group that never came.
+/// The widest budget. A track waits for a group that never came as long as its most patient reader does.
 const WIDEST: u64 = 24;
+/// For how long it does if none says. moq-net's second is over a little after a tick, for the host's clock goes on by itself.
+const GRACE: u64 = 2;
+/// The bytes before the steps.
+const HEAD: usize = 6;
 const READERS: usize = 4;
 /// A reader's other waker, to look again without waiting for the first.
 const AGAIN: u64 = 100;
@@ -35,6 +40,36 @@ struct Made {
 struct Waiting {
     id: Id,
     parked: bool,
+    /// Whether it had to wait when it was polled last.
+    waits: bool,
+    budget: u64,
+    end: u64,
+}
+
+/// Whether the last reader has less time to wait if another one has this budget. moq-net only lets it know once the time that
+/// it had is up.
+#[total]
+fn shortens(readers: &Vec<Waiting>, index: u64, budget: u64) -> bool {
+    let (mut before, mut after) = (0, 0);
+    let mut waits = false;
+    'budgets: for (at, it) in readers.iter().enumerate() {
+        before = it.budget.max(before);
+        after = if at as u64 == index { budget } else { it.budget }.max(after);
+        waits = it.waits;
+    }
+    waits && after < before
+}
+
+/// What a reader wants from now on.
+#[total]
+fn want(engine: &mut Engine, it: &mut Waiting, budget: u64, end: u64) {
+    it.budget = budget;
+    it.end = end;
+    engine.set_budget(it.id, Moment { wall: budget, media: budget });
+    engine.set_end(it.id, end);
+    let start = Start::Live { min: None, max: Some(budget) };
+    let last = if end == u64::MAX { None } else { end.checked_sub(1) };
+    engine.ask(it.id, Some(Range { start, end: last, priority: 0, order: Order::Ascending }));
 }
 
 #[total]
@@ -55,7 +90,7 @@ fn at(bytes: &[u8], index: usize) -> u64 {
 #[total]
 pub fn late_trace(bytes: &[u8]) -> Vec<u8> {
     let mut words = Vec::new();
-    let config = Config::new(1 << 30).with_expiry(u64::MAX).with_grace(WIDEST);
+    let config = Config::new(1 << 30).with_expiry(u64::MAX).with_grace(GRACE);
     let mut engine = Engine::new(config);
     trace(&mut engine, bytes, &mut words);
     engine.close();
@@ -76,18 +111,24 @@ pub fn late_cases(bytes: &[u8]) -> u64 {
 #[total]
 fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
     let Some(track) = engine.open_track(None, 0, false) else { return };
+    let age = at(bytes, 5) % 256;
+    if age >= 192 {
+        let age = age % 32 + 1;
+        engine.set_age(track, Moment { wall: age, media: age });
+    }
     let mut readers: Vec<Waiting> = Vec::new();
     'opens: for index in 0..READERS {
-        let budget = if index == 0 { WIDEST } else { at(bytes, index) % WIDEST };
+        let budget = if index == 0 { at(bytes, 4) } else { at(bytes, index) } % WIDEST;
         let end = if index == 3 { at(bytes, 0) + 1 } else { u64::MAX };
         let Some(id) = engine.open_reader(track, Some(0), end, budget) else { return };
-        engine.set_budget(id, Moment { wall: budget, media: budget });
-        readers.push(Waiting { id, parked: false });
+        let mut it = Waiting { id, parked: false, waits: false, budget, end };
+        want(engine, &mut it, budget, end);
+        readers.push(it);
     }
     // moq-net's live joins start at the first group to come.
     let mut made = vec![Made { key: 0, high: 0, is_dropped: false, has_end: false, is_next: false, start: None, group: engine.begin(track, 0) }];
     let mut now: u64 = 0;
-    let mut step = 4;
+    let mut step = HEAD;
     'steps: while step < bytes.len() {
         let op = at(bytes, step) % 256;
         let more = at(bytes, step.saturating_add(1)) % 256;
@@ -98,6 +139,7 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
             'looks: for index in 0..readers.len() {
                 if let Some(it) = readers.get_mut(index) {
                     it.parked = drain(engine, it.id, index as u64, 1, words);
+                    it.waits = it.parked;
                 }
             }
         }
@@ -120,13 +162,16 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
                 let mut time = next.saturating_add(4).saturating_sub(more / 32 * 2);
                 if let Some(index) = choose(&made, more % 16) {
                     // An end after a group's key and before its first frame is right, and then moq-net's skip drops that group.
-                    let mut first = u64::MAX;
+                    // So does one that is wrong, if a group above both was dropped.
+                    let (mut first, mut is_wrong, mut has_dropped) = (u64::MAX, false, false);
                     'above: for (at, it) in made.iter().enumerate() {
                         if at > index {
-                            first = first.min(if it.start.is_some_and(|start| start < time) { 0 } else { it.key });
+                            first = first.min(it.key);
+                            is_wrong = is_wrong || it.start.is_some_and(|start| start < time);
+                            has_dropped = has_dropped || it.is_dropped;
                         }
                     }
-                    if more % 32 >= 24 && first > 0 {
+                    if more % 32 >= 24 && (has_dropped || !is_wrong) {
                         time = time.min(first);
                     }
                     if let Some(it) = made.get_mut(index) {
@@ -143,16 +188,27 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
                 engine.advance(now);
             }
             15 => {
-                if let Some(it) = readers.get_mut((more % 2) as usize + 1) {
+                let mut next: u64 = 0;
+                'newest: for it in made.iter() {
+                    next = it.high.saturating_add(1);
+                }
+                if more % 8 < 6 {
                     let budget = more / 8 % WIDEST;
-                    engine.set_budget(it.id, Moment { wall: budget, media: budget });
-                    it.parked = false;
+                    if !shortens(&readers, more % 3, budget) {
+                        if let Some(it) = readers.get_mut((more % 3) as usize) {
+                            want(engine, it, budget, it.end);
+                        }
+                    }
+                } else if let Some(it) = readers.get_mut(3) {
+                    let end = if more / 8 == 31 { u64::MAX } else { next.saturating_add(more / 8 % 16).saturating_sub(8).saturating_add(1) };
+                    want(engine, it, it.budget, end);
                 }
             }
             _ => {
                 let index = more % 4;
                 if let Some(it) = readers.get_mut(index as usize) {
                     it.parked = drain(engine, it.id, index, more / 16 + 1, words);
+                    it.waits = it.parked;
                 }
             }
         }

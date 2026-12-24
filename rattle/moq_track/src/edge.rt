@@ -40,6 +40,8 @@ pub enum Event {
     Evicted { track: Track, key: u64 },
     /// The track's readers have to fold so many bytes of what they have on record.
     Fold { track: Track, bytes: u64 },
+    /// The track's readers may ask for something else together, which `demand` gives.
+    Asked { track: Track },
 }
 
 /// What a reader finds next.
@@ -129,6 +131,7 @@ impl Engine {
             Asked::Fetch { track, key } => Event::Fetch { track: Track(track), key },
             Asked::Evicted { track, key, passed: _ } => Event::Evicted { track: Track(track), key },
             Asked::Fold { track, bytes } => Event::Fold { track: Track(track), bytes },
+            Asked::Asked { track } => Event::Asked { track: Track(track) },
         })
     }
 

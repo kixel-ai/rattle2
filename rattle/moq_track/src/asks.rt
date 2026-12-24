@@ -1,0 +1,98 @@
+//! What readers ask for, how that changes, and what it means for their track: moq-net's `Subscriber::update` and
+//! `TrackState::arrival_grace`.
+
+use crate::engine::{Engine, Event};
+use crate::parts::Reader;
+use track_demand::demand::Range;
+use track_ledger::table::Id;
+use track_parts::owed::Moment;
+
+impl Engine {
+    /// From now on the reader stays with a group for `budget` once a later one came: so many ticks, and while the media is less
+    /// than so far past it. If it waits, its waker comes out of `pop_woken`, for there may be something for it now.
+    #[total]
+    pub fn set_budget(&mut self, reader: Id, budget: Moment) {
+        self.untie(reader);
+        if let Some(it) = self.readers.get_mut(reader) {
+            retune(it, it.end, budget, &mut self.woken);
+        }
+    }
+
+    /// The same for where it stops. A group that it is in, it still reads to the end.
+    #[total]
+    pub fn set_end(&mut self, reader: Id, end: u64) {
+        self.untie(reader);
+        if let Some(it) = self.readers.get_mut(reader) {
+            retune(it, end, it.budget, &mut self.woken);
+        }
+    }
+
+    /// What the reader wants its track's publisher to send, or nothing if it takes what is there.
+    #[total]
+    pub fn ask(&mut self, reader: Id, range: Option<Range>) {
+        let Some(it) = self.readers.get_mut(reader) else { return };
+        let before = std::mem::replace(&mut it.asks, range);
+        if before == range {
+            return;
+        }
+        let track = it.track;
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        let had_moved = it.demand.has_moved();
+        if let Some(range) = range {
+            it.demand.add(range);
+        }
+        if let Some(before) = before {
+            it.demand.remove(before);
+        }
+        if it.demand.has_moved() && !had_moved {
+            self.events.push_back(Event::Asked { track });
+        }
+        self.regrace(track);
+    }
+
+    /// What a track's readers ask for together, the most urgent first, if it may be something else than the last time.
+    #[total]
+    pub fn demand(&mut self, track: Id) -> Option<Vec<Range>> {
+        self.tracks.get_mut(track)?.demand.take()
+    }
+
+    /// The publisher keeps no group for longer than this, so nobody waits for one that is as late.
+    #[total]
+    pub fn set_age(&mut self, track: Id, age: Moment) {
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        it.age = age;
+        self.regrace(track);
+        // Whoever waits may have less time left.
+        self.wake_between(track, 0, u64::MAX);
+    }
+
+    /// How long a missing group is waited for: as long as the most patient reader does, or for the usual time if none says.
+    #[total]
+    fn regrace(&mut self, track: Id) {
+        let usual = self.config.grace;
+        let Some(it) = self.tracks.get_mut(track) else { return };
+        let widest = it.demand.widest().unwrap_or(u64::MAX).min(it.age.wall);
+        let grace = if usual == u64::MAX || widest == 0 || widest == u64::MAX { usual } else { widest };
+        if it.grace == grace {
+            return;
+        }
+        it.grace = grace;
+        if it.line.gaps() > 0 {
+            it.due.wall = 0;
+            self.due = self.due.min(self.wake_late(track, 0));
+        }
+    }
+}
+
+/// A reader is never left to wait for what it wanted before.
+#[total]
+fn retune(it: &mut Reader, end: u64, budget: Moment, woken: &mut Vec<u64>)
+    ensures free { it.new.parked ≡ None }
+    ensures woken { elim it.old.parked [ Some parked ↦ woken.new ≡ woken.old ++ [ parked.waker ] | None ↦ woken.new ≡ woken.old ] }
+{
+    it.end = end;
+    it.budget = budget;
+    if let Some(parked) = it.parked.take() {
+        woken.push(parked.waker);
+    }
+}

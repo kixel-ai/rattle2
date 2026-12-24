@@ -43,6 +43,8 @@ pub struct Timeline {
     began: u64,
     /// The newest key that it had, plus one. The next one may have to be later still, as `reach` says.
     newest: u64,
+    /// No gap was opened before this.
+    oldest: u64,
     /// Groups that never come, from the first to before the end, with some before them that still may. Only of the last skip.
     ahead: Option<(u64, u64)>,
     ghost landed: { specs.KeysBelow tail.next groups },
@@ -54,7 +56,7 @@ pub struct Timeline {
 impl Timeline {
     #[total]
     pub fn new() -> Timeline {
-        Timeline { groups: BTreeMap::new(), tail: Tail::new(), gaps: VecDeque::new(), first: None, began: 0, newest: 0, ahead: None }
+        Timeline { groups: BTreeMap::new(), tail: Tail::new(), gaps: VecDeque::new(), first: None, began: 0, newest: 0, oldest: u64::MAX, ahead: None }
     }
 
     #[inline]
@@ -131,6 +133,7 @@ impl Timeline {
         if key > start {
             if let Some(gap) = Gap::new(start, key - 1, now, 0) {
                 self.gaps.push_back(gap);
+                self.oldest = self.oldest.min(now);
                 leaves_gap = true;
             }
         }
@@ -189,6 +192,7 @@ impl Timeline {
         }
         if let Some(gap) = Gap::new(key + 1, first - 1, self.began, 0) {
             self.gaps.push_front(gap);
+            self.oldest = self.oldest.min(self.began);
         }
         self.first = Some(key);
     }
@@ -266,25 +270,51 @@ impl Timeline {
         }
     }
 
-    /// Wakes the readers of late groups whose time is up, and gives up on the gaps that are older than `grace`. Gives when
-    /// to call this next.
+    /// Wakes the readers of late groups whose time is up. The gaps that are older than `grace` stay until `fold`, for a more
+    /// patient reader may come. Gives when to call this next.
     #[total]
     pub fn expire(&mut self, now: Moment, grace: u64, woken: &mut Vec<u64>) -> Moment {
         let mut due = Moment::never();
-        let mut kept = VecDeque::new();
-        'gaps: while let Some(gap) = self.gaps.pop_front() {
-            let mut gap = gap;
+        let mut at = 0;
+        'gaps: while at < self.gaps.len() {
+            let Some(gap) = self.gaps.get_mut(at) else { return due };
             let end = gap.opened().saturating_add(grace);
             if end <= now.wall {
+                gap.wake(woken);
+            } else {
+                due = due.min(gap.expire(now, woken));
+                due.wall = due.wall.min(end);
+            }
+            at += 1;
+        }
+        due
+    }
+
+    /// Gives up on the gaps that are older than `grace`. Any landing calls it, so it only looks at them if there is one.
+    #[inline]
+    #[total]
+    pub fn fold(&mut self, now: u64, grace: u64, woken: &mut Vec<u64>) {
+        if self.oldest.saturating_add(grace) <= now && !self.gaps.is_empty() {
+            self.fold_old(now, grace, woken);
+        }
+    }
+
+    #[cold]
+    #[total]
+    fn fold_old(&mut self, now: u64, grace: u64, woken: &mut Vec<u64>) {
+        let mut kept = VecDeque::new();
+        let mut oldest = u64::MAX;
+        'gaps: while let Some(gap) = self.gaps.pop_front() {
+            let opened = gap.opened();
+            if opened.saturating_add(grace) <= now {
                 gap.close(woken);
                 continue;
             }
-            due = due.min(gap.expire(now, woken));
-            due.wall = due.wall.min(end);
+            oldest = oldest.min(opened);
             kept.push_back(gap);
         }
         std::mem::replace(&mut self.gaps, kept).destroy_empty();
-        due
+        self.oldest = oldest;
     }
 
     /// The first gap that has this key or a later one. They are in the order of their keys, which only tests say.
@@ -383,11 +413,18 @@ impl Timeline {
         }
     }
 
+    /// Wakes whoever waits for a group, and leaves the gaps.
+    #[total]
+    pub fn wake(&mut self, woken: &mut Vec<u64>) {
+        self.tail.wake(woken);
+        self.wake_late(0, u64::MAX, woken);
+    }
+
     /// Wakes whoever waits.
     #[total]
     pub fn end_of(mut self, woken: &mut Vec<u64>) {
         self.finish(woken);
-        let Timeline { groups: _, tail, gaps, first: _, began: _, newest: _, ahead: _ } = self;
+        let Timeline { groups: _, tail, gaps, first: _, began: _, newest: _, oldest: _, ahead: _ } = self;
         tail.end_of(woken);
         gaps.destroy_empty();
     }

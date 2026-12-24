@@ -12,8 +12,10 @@ use super::{Info, Item, Ordered, Producer};
 /// One tick is a second, and so is the track's unit of time. moq-net also looks at the host's clock, which goes on by itself,
 /// so a budget is half a tick less.
 const TICK: Duration = Duration::from_secs(1);
-/// The widest budget, which is also how long a track waits for a group that never came.
+/// The widest budget. A track waits for a group that never came as long as its most patient reader does.
 const WIDEST: u64 = 24;
+/// The bytes before the steps.
+const HEAD: usize = 6;
 const READERS: usize = 4;
 const CAPACITY: u64 = 1 << 30;
 
@@ -32,13 +34,20 @@ struct Made {
 
 struct Reader {
     groups: Ordered,
+    budget: u64,
+    /// Whether it had to wait when it was polled last.
+    waits: bool,
     end: Option<u64>,
     now: Option<group::Consumer>,
 }
 
+fn ticks(count: u64) -> Duration {
+    (TICK * count as u32).saturating_sub(TICK / 2)
+}
+
 fn within(budget: u64, end: Option<u64>) -> Subscription {
     Subscription::default().with_ranges([Range {
-        start: Start::Live { min: None, max: Some((TICK * budget as u32).saturating_sub(TICK / 2)) },
+        start: Start::Live { min: None, max: Some(ticks(budget)) },
         end,
         ..Default::default()
     }])
@@ -74,6 +83,7 @@ fn finish_at(track: &Producer, it: &mut Made, end: u64) -> bool {
 /// The next thing that a reader finds.
 fn next(it: &mut Reader, tell: &mut impl FnMut(u64, u64)) -> bool {
     let waiter = kio::Waiter::noop();
+    it.waits = false;
     loop {
         let Some(group) = &mut it.now else {
             match it.groups.poll_next_item(&waiter) {
@@ -86,7 +96,10 @@ fn next(it: &mut Reader, tell: &mut impl FnMut(u64, u64)) -> bool {
                 Poll::Ready(Ok(Some(Item::Gap { .. }))) => continue,
                 Poll::Ready(Ok(None)) => tell(7, 0),
                 Poll::Ready(Err(_)) => tell(8, 0),
-                Poll::Pending => tell(6, 0),
+                Poll::Pending => {
+                    it.waits = true;
+                    tell(6, 0);
+                }
             }
             return false;
         };
@@ -100,6 +113,7 @@ fn next(it: &mut Reader, tell: &mut impl FnMut(u64, u64)) -> bool {
             Poll::Ready(Ok(None)) => tell(3, start),
             Poll::Ready(Err(_)) => tell(4, start),
             Poll::Pending => {
+                it.waits = true;
                 tell(6, 0);
                 return false;
             }
@@ -120,20 +134,24 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
     let info = broadcast::Info { pool: pool.clone(), ..Default::default() };
     // Not from the host's clock, which would move by itself.
     pool.step(Duration::ZERO);
-    let track = Producer::new(Arc::new(info), "late".to_string(), Info::timed().with_timescale(Timescale::SECOND));
+    let mut about = Info::timed().with_timescale(Timescale::SECOND);
+    if at(5) >= 192 {
+        about = about.with_max_age(ticks(at(5) % 32 + 1));
+    }
+    let track = Producer::new(Arc::new(info), "late".to_string(), about);
     track.received();
     track.anchored();
     let mut readers: Vec<_> = (0..READERS)
         .map(|index| {
-            let budget = if index == 0 { WIDEST } else { at(index) % WIDEST };
+            let budget = at(if index == 0 { 4 } else { index }) % WIDEST;
             let end = (index == 3).then_some(at(0));
-            Reader { groups: track.subscribe(within(budget, end)).ordered(), end, now: None }
+            Reader { groups: track.subscribe(within(budget, end)).ordered(), budget, waits: false, end, now: None }
         })
         .collect();
     // A live join starts at the first group to come.
     let group = track.create_empty(group::Info { start: 0 }).unwrap();
     let mut made = vec![Made { key: 0, high: 0, is_dropped: false, has_end: false, is_next: false, start: None, group: Some(group) }];
-    let mut step = 4;
+    let mut step = HEAD;
     while step < bytes.len() {
         let (op, more) = (at(step), at(step + 1));
         step += 2;
@@ -219,9 +237,11 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
             14 => {
                 if let Some(index) = chosen {
                     let mut time = (next_key + 4).saturating_sub(more / 32 * 2);
-                    // An end after a group's key and before its first frame is right, and then the skip drops that group.
+                    // An end after a group's key and before its first frame is right, and then the skip drops that group. So
+                    // does one that is wrong, if a group above both was dropped.
                     let above = &made[index + 1..];
-                    if more % 32 >= 24 && !above.iter().any(|it| it.start.is_some_and(|start| start < time)) {
+                    let is_wrong = above.iter().any(|it| it.start.is_some_and(|start| start < time));
+                    if more % 32 >= 24 && (above.iter().any(|it| it.is_dropped) || !is_wrong) {
                         time = time.min(above.first().map_or(u64::MAX, |it| it.key));
                     }
                     let is_right = match more % 32 < 24 {
@@ -233,9 +253,26 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
             }
             11 => pool.step(TICK * (more % 16) as u32),
             15 => {
-                let index = (more % 2) as usize + 1;
+                // It only lets the last one know that it has less time to wait once the time that it had is up.
+                let budgets = |it: &Vec<Reader>| it.iter().map(|it| it.budget).max();
+                let before = budgets(&readers);
+                let index = if more % 8 < 6 { (more % 3) as usize } else { 3 };
+                let own = readers[index].budget;
+                if index < 3 {
+                    readers[index].budget = more / 8 % WIDEST;
+                }
+                if budgets(&readers) < before && readers[3].waits {
+                    readers[index].budget = own;
+                    continue;
+                }
                 let it = &mut readers[index];
-                it.groups.update(within(more / 8 % WIDEST, it.end)).unwrap();
+                if more % 8 < 6 {
+                    it.budget = more / 8 % WIDEST;
+                } else {
+                    // One before the first group is none at all.
+                    it.end = (more / 8 != 31).then(|| (next_key + more / 8 % 16).saturating_sub(8));
+                }
+                it.groups.update(within(it.budget, it.end)).unwrap();
             }
             _ => {
                 let it = &mut readers[(more % 4) as usize];

@@ -221,8 +221,8 @@ impl Engine {
     #[total]
     pub(crate) fn lose(&mut self, track: Id, key: u64) {
         let now = self.now;
-        let grace = self.config.grace;
         let Some(it) = self.tracks.get_mut(track) else { return };
+        let grace = it.grace;
         'old: while let Some(first) = it.losses.front() {
             if first.at.saturating_add(grace) > now {
                 break;

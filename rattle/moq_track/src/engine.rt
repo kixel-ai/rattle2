@@ -4,6 +4,7 @@ use crate::config::Config;
 use crate::parts::{Cached, Pinned, Reader, Session, Track, turn};
 use slab::store::StreamSlab;
 use std::collections::{BTreeMap, VecDeque};
+use track_demand::demand::Demand;
 use track_parts::group::{Frame, Group, Shed};
 use track_parts::owed::Moment;
 use track_late::arrivals::Arrivals;
@@ -39,6 +40,8 @@ pub enum Event {
     Evicted { track: Id, key: u64, passed: u64 },
     /// The track's readers have to fold so many bytes of what they have on record.
     Fold { track: Id, bytes: u64 },
+    /// The track's readers may ask for something else together, which `demand` gives.
+    Asked { track: Id },
 }
 
 pub struct Engine {
@@ -206,6 +209,8 @@ impl Engine {
             line: Timeline::new(),
             came: Arrivals::new(),
             age: Moment::never(),
+            grace: self.config.grace,
+            demand: Demand::new(),
             latest: None,
             gaps_bill,
             lost: BTreeMap::new(),
@@ -219,6 +224,7 @@ impl Engine {
             next_expiry: 0,
             cursor: 0,
             due: Moment::never(),
+            looks_back: false,
             recorded: 0,
             folding: 0,
         };
@@ -248,6 +254,8 @@ impl Engine {
             line,
             came: _,
             age: _,
+            grace: _,
+            demand: _,
             latest: _,
             gaps_bill,
             lost: _,
@@ -261,6 +269,7 @@ impl Engine {
             next_expiry: _,
             cursor: _,
             due: _,
+            looks_back: _,
             recorded: _,
             folding: _,
         } = track;
@@ -458,10 +467,14 @@ impl Engine {
     fn land(&mut self, track: Id, key: u64, id: Id) {
         self.found(track, key);
         let now = self.now;
-        let grace = self.config.grace;
         let Some(it) = self.tracks.get_mut(track) else { return };
         let landed = it.line.land(key, id, now, &mut self.woken);
         if !matches!(landed, Landed::Refused) {
+            it.line.fold(now, it.grace, &mut self.woken);
+            if it.looks_back && !matches!(landed, Landed::Newest { .. }) {
+                it.looks_back = false;
+                it.line.wake(&mut self.woken);
+            }
             let below = it.came.land(key, now);
             self.wake_between(track, below, key);
         }
@@ -490,7 +503,7 @@ impl Engine {
         };
         let before = it.latest.replace(id);
         if leaves_gap {
-            it.due.wall = it.due.wall.min(now.saturating_add(grace));
+            it.due.wall = it.due.wall.min(now.saturating_add(it.grace));
             self.due = self.due.min(it.due.wall);
         }
         if let Some(before) = before {

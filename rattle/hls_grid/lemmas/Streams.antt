@@ -1,6 +1,6 @@
 -- What follows for a track whose time never goes back.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌
-from Rattle.hls_grid.crate.proofs.Lines use
+from Rattle.hls_grid.specs.Lemmas.Lines use
     below_next, line-rises, number-high, number-low, number-on_line, number-rises, number-settled, quotient_rises, rounded-exact
 from Rattle.hls_grid.specs use
     Arrives, Breaks, Change, Declares, Ends, Event, Finishes, Follows, InOrder, Reaches, State, Steady, Stops, arrivals, begins,

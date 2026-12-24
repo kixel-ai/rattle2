@@ -9,7 +9,8 @@ from Rattle.hls_playlist.crate.needs use
     master-group_lines-loop-index-init-goal, master-group_lines-loop-index-preserved-goal,
     master-group_lines-media_line-requires-goal, master-language-returns-goal, master-media_line-returns-goal,
     master-video_lines-returns-goal, master-yes_or_no-returns-goal, media-map_line-returns-goal,
-    media-number_line-returns-goal, media-open_lines-returns-goal, media-head-returns-goal, master-name-returns-goal, master-audio_lines-returns-goal,
+    media-number_line-returns-clause-exact-goal, media-number_line-returns-goal, media-head-returns-clause-first-goal,
+    media-render-returns-clause-first-goal, media-open_lines-returns-goal, media-head-returns-goal, master-name-returns-goal, master-audio_lines-returns-goal,
     master-all_group_lines-groups-preserved-goal, master-variants-groups-preserved-goal, master-render-video-preserved-goal,
     master-render-alone-preserved-goal, media-tail-returns-goal, media-render-segments-init-goal,
     media-render-segments-preserved-goal, media-render-returns-goal, media-part_head-returns-goal,
@@ -17,10 +18,10 @@ from Rattle.hls_playlist.crate.needs use
     media-segment_uri-returns-clause-calm-goal, media-segment_uri-returns-goal, media-suffix-returns-clause-calm-goal,
     media-suffix-returns-goal
 from Rattle.hls_playlist.crate.proofs.Reading use
-    alone, calmly, each-append, each-take, ends_as, named-calm, nowhere, on, on_tags, plain-calm, plainly, quiet-calm, same, text, token-calm, upto, url_line,
+    alone, calmly, each-append, each-take, ends_as, named-calm, nowhere, on, on_tags, plain-calm, plainly, quiet-calm, same, still, text, token-calm, upto, url_line,
     variant_line, ◌▸◌
 from Rattle.hls_playlist.specs use
-    IsCalm, Reads, Start, Tag, at, audio_urls, calm, dotted, drop, length, quoted, read, repeated, segment_url, segment_urls, suffix,
+    Goes, IsCalm, Reads, SaysFirst, Start, Tag, at, audio_urls, calm, decimal, dotted, drop, length, quoted, read, repeated, segment_url, segment_urls, suffix,
     times, variant_url, video_urls
 from RattleGenerated.Prelude use List, None, Option, Some, [], false, inl, inr, refl, true, ◌++◌, ◌∷◌, ◌≡◌
 from std.List use append-nil, append_assoc
@@ -171,6 +172,15 @@ media-number_line-returns known = text known.write.ensures.value known.requires
     ▸ calmly known.decimal.ensures.value (plain-calm _ known.decimal.ensures.plain)
     ▸ text known.push.ensures.value (λ _. refl)
 
+pub media-number_line-returns-clause-exact {𝓁} : media-number_line-returns-clause-exact-goal {𝓁}
+media-number_line-returns-clause-exact known =
+    let tag = known.args.tag.now in
+    let before = known.args.out.old in
+    known.push.ensures.value ∙ ap (λ text. text ++ [ 10 ]) (known.decimal.ensures.value
+        ∙ ap (λ text. text ++ decimal known.args.number) known.write.ensures.value)
+        ∙ append_assoc (before ++ tag) (decimal known.args.number) [ 10 ]
+        ∙ append_assoc before tag (decimal known.args.number ++ [ 10 ])
+
 pub media-part_lines-loop-part-init {𝓁} : media-part_lines-loop-part-init-goal {𝓁}
 media-part_lines-loop-part-init known = nowhere Start _
 
@@ -250,6 +260,21 @@ media-head-returns known = known.number_line.ensures.value
       | inr way ↦ same way.end-out
     ]
 
+pub media-head-returns-clause-first {𝓁} : media-head-returns-clause-first-goal {𝓁}
+media-head-returns-clause-first known start =
+    let before = on_tags (on_tags start known.number_line.ensures.value) known.number_line-2.ensures.value in
+    let said : SaysFirst known.args.snapshot.now.media_sequence known.borrow-number_line-3.new
+          = (_, [], before, known.number_line-3.ensures.exact
+              ∙ ap (λ text. known.borrow-number_line-2.new ++ text) (sym (append-nil _))) in
+    still said (upto Start known.after-match-part_target.out (elim known.after-match-part_target.branch [
+      | inl way ↦ ends_as way.out-is way.part_head.ensures.value
+      | inr way ↦ same way.out-is
+    ])
+    ▸ elim known.if-discontinuity_sequence-gt0.branch [
+      | inl way ↦ way.number_line-then-discontinuity_sequence-gt0.ensures.value
+      | inr way ↦ same way.end-out
+    ])
+
 pub master-name-returns {𝓁} : master-name-returns-goal {𝓁}
 master-name-returns known = elim known.if-is_blank.branch [
   | inl way ↦ rw (way.out-is, alone way.write.ensures.value known.new-out.ensures.value)
@@ -309,24 +334,29 @@ pub media-render-segments-init {𝓁} : media-render-segments-init-goal {𝓁}
 media-render-segments-init known =
     let start : Reads [] known.new-out.result = ap (λ text. read (at [] Start) text) known.new-out.ensures.value in
     let head = on_tags start known.head.ensures.value in
-    ([], elim known.if-at-eq0.branch [
-      | inl way ↦ rw way.out-is (on_tags head way.map_line.ensures.value)
-      | inr way ↦ rw way.out-is (on_tags head way.number_line.ensures.value)
-    ], ap (λ left. segment_urls known.args.snapshot.now.generation known.args.query left) known.into_iter.ensures.value)
+    let said = known.head.ensures.first start in
+    let goes : Goes Start [] Start known.borrow-head.new known.if-at-eq0.out = elim known.if-at-eq0.branch [
+          | inl way ↦ ends_as way.out-is way.map_line.ensures.value
+          | inr way ↦ ends_as way.out-is way.number_line.ensures.value
+        ] in
+    ([], on_tags head goes,
+        ap (λ left. segment_urls known.args.snapshot.now.generation known.args.query left) known.into_iter.ensures.value,
+        still said goes)
 
 pub media-render-segments-preserved {𝓁} : media-render-segments-preserved-goal {𝓁}
 media-render-segments-preserved known =
-    let (urls, reads, is) = known.segments.invariant in
+    let (urls, reads, is, said) = known.segments.invariant in
     let next = (rw known.in-Some.is at known.next.ensures.value).lower in
     let generation = known.args.snapshot.now.generation in
     let more = segment_urls generation known.args.query [ known.in-Some.field-0.now ] in
     (urls ++ more, on (on_tags reads known.start_lines.ensures.value) known.segment_lines.ensures.value,
         append_assoc urls more _
-        ∙ ap (λ left. urls ++ segment_urls generation known.args.query left) (sym next) ∙ is)
+        ∙ ap (λ left. urls ++ segment_urls generation known.args.query left) (sym next) ∙ is,
+        still (still said known.start_lines.ensures.value) known.segment_lines.ensures.value)
 
 pub media-render-returns {𝓁} : media-render-returns-goal {𝓁}
 media-render-returns known =
-    let (urls, reads, is) = known.segments.invariant in
+    let (urls, reads, is, _) = known.segments.invariant in
     let ended = (rw known.in-None-next.is at known.next.ensures.value).lower in
     let all = segment_urls known.args.snapshot.now.generation known.args.query in
     let listed : urls ≡ all (drop known.min.result known.args.snapshot.now.segments)
@@ -334,3 +364,8 @@ media-render-returns known =
               ∙ ap (λ from. all (drop known.min.result from)) known.as_slice-segments.ensures.value in
     (known.min.result, λ whole. grind (known.min.ensures.value, known.left_out-at.ensures.value whole),
         on_tags reads known.tail.ensures.value ∙ ap (λ urls. at urls Start) listed)
+
+pub media-render-returns-clause-first {𝓁} : media-render-returns-clause-first-goal {𝓁}
+media-render-returns-clause-first known =
+    let (_, _, _, said) = known.segments.invariant in
+    still said known.tail.ensures.value

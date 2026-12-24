@@ -26,6 +26,29 @@ pub struct Rendition {
     listing: Listing,
     window: Window,
     expiry: Option<Expiry>,
+    ghost numbered: { specs.Numbered grid listing window },
+}
+
+/// Lists what the grid completed.
+fn list(slots: Vec<Slot>, listing: &mut Listing, window: &mut Window, expiry: Option<Expiry>)
+    ensures {
+        (count last : _) → specs.all_counted (Some count) slots ≡ Some last → specs.InTurn count listing.old window.old []
+        → specs.InTurn last listing.new window.new []
+    }
+{
+    let mut rows = Vec::new();
+    'slots: for slot in slots {
+        if slot.is_reset() {
+            rows.clear();
+            window.reset();
+            listing.reset();
+        } else if let Some(row) = listing.row(slot) {
+            rows.push(row);
+        }
+    }
+    'rows: for row in rows {
+        window.push(row, expiry);
+    }
 }
 
 impl Rendition {
@@ -49,61 +72,42 @@ impl Rendition {
         self.listing.target()
     }
 
-    /// Lists what the grid completed.
-    fn list(&mut self, slots: Vec<Slot>) {
-        let mut rows = Vec::new();
-        for slot in slots {
-            if slot == Slot::Reset {
-                rows.clear();
-                self.window.reset();
-                self.listing.reset();
-            } else if let Some(row) = self.listing.row(slot) {
-                rows.push(row);
-            }
-        }
-        for row in rows {
-            self.window.push(row, self.expiry);
-        }
-    }
-
     /// A group that starts at `start` in its track's own units, which is `pts` on the grid. Its first frame is at `media`, and
     /// its newest so far at `reach`.
     pub fn group(&mut self, start: u64, pts: Timestamp, media: Timestamp, reach: Timestamp) {
-        let mut slots = self.grid.group(start, pts, media);
-        for slot in self.grid.reach(reach) {
-            slots.push(slot);
-        }
-        self.list(slots);
+        let slots = self.grid.group(start, pts, media);
+        list(slots, &mut self.listing, &mut self.window, self.expiry);
+        self.reach(reach);
     }
 
     /// The newest group has a frame at `at`.
     pub fn reach(&mut self, at: Timestamp) {
         let slots = self.grid.reach(at);
-        self.list(slots);
+        list(slots, &mut self.listing, &mut self.window, self.expiry);
     }
 
     /// The newest group ended at `at`.
     pub fn end(&mut self, at: Timestamp) {
         let slots = self.grid.end(at);
-        self.list(slots);
+        list(slots, &mut self.listing, &mut self.window, self.expiry);
     }
 
     /// The content stopped at `at`, as a marker says.
     pub fn stop(&mut self, at: Timestamp) {
         let slots = self.grid.stop(at);
-        self.list(slots);
+        list(slots, &mut self.listing, &mut self.window, self.expiry);
     }
 
     /// Groups are missing after the newest.
     pub fn break_continuity(&mut self) {
         let slots = self.grid.break_continuity();
-        self.list(slots);
+        list(slots, &mut self.listing, &mut self.window, self.expiry);
     }
 
     /// The track ended. Its last frame is at `reach` and its content ends at `end`, if known.
     pub fn finish(&mut self, reach: Option<Timestamp>, end: Option<Timestamp>) {
         let slots = self.grid.finish(reach, end);
-        self.list(slots);
+        list(slots, &mut self.listing, &mut self.window, self.expiry);
         self.window.end();
     }
 
@@ -113,26 +117,37 @@ impl Rendition {
     }
 
     /// The row of segment `segment`, which says the groups to fetch for its URL.
-    pub fn segment(&self, segment: u64) -> Option<&Row> {
+    pub fn segment(&self, segment: u64) -> Option<&Row>
+        ensures { specs.Serves self.now segment result }
+    {
         self.window.find(segment)
     }
 
     /// The same for a segment as the DASH manifest names it: by its start in milliseconds.
-    pub fn segment_at(&self, millis: u64) -> Option<&Row> {
+    pub fn segment_at(&self, millis: u64) -> Option<&Row>
+        ensures { specs.ServesAt self.now millis result }
+    {
         self.window.find_at(millis)
     }
 
     /// How many rows to list. Players load the last one even if it has no duration, so one that another covers waits for the next.
-    fn listed(&self) -> usize {
+    fn listed(&self) -> usize
+        ensures { specs.Leaves self.now.window.rows result }
+    {
         let mut count = self.window.len();
-        'covered: while count > 0 && let Some(row) = self.window.get(count - 1) && row.is_gap() && row.duration() == 0 {
+        'covered: while count > 0 && let Some(row) = self.window.rows().get(count - 1) && row.is_gap() && row.duration() == 0 {
             count -= 1;
         }
         count
     }
 
     /// The media playlist. `None` until there is a segment, and for a track that failed. A `query` is added to each URL.
-    pub fn media_playlist(&self, names: &Names, clock: Option<Clock>, query: Option<&[u8]>) -> Option<Vec<u8>> {
+    ///
+    /// It says the number of its first segment, and its URLs are those of as many numbers from there on, all of which `segment`
+    /// finds. It leaves out no media.
+    pub fn media_playlist(&self, names: &Names, clock: Option<Clock>, query: Option<&[u8]>) -> Option<Vec<u8>>
+        ensures { (text : _) → result ≡ Some text → specs.ReadsRendition self.now names.now query text }
+    {
         let is_finished = match self.window.phase() {
             Phase::Live => false,
             Phase::Ended => true,
@@ -144,8 +159,10 @@ impl Rendition {
         }
         let mut segments = Vec::new();
         let mut last = None;
-        let mut at = 0;
-        'rows: while at < count && let Some(row) = self.window.get(at) {
+        'listed: for row in self.window.rows() {
+            if segments.len() == count {
+                break;
+            }
             segments.push(Segment {
                 segment: row.segment,
                 tag: names.tag.clone(),
@@ -160,7 +177,6 @@ impl Rendition {
                 parts: Vec::new(),
             });
             last = Some(row.discontinuity);
-            at += 1;
         }
         let snapshot = Snapshot {
             target_duration: self.listing.target(),
@@ -177,11 +193,12 @@ impl Rendition {
         Some(media::render(&snapshot, &names.init, query))
     }
 
-    /// The segments of the DASH manifest: those with media that lasts a millisecond.
-    pub fn timeline(&self) -> Vec<Span> {
+    /// The segments of the DASH manifest: those with media that lasts a millisecond. `segment_at` finds each by its start.
+    pub fn timeline(&self) -> Vec<Span>
+        ensures { specs.AreSpans self.now.window.rows result }
+    {
         let mut all = Vec::new();
-        let mut at = 0;
-        'rows: while let Some(row) = self.window.get(at) {
+        'spans: for row in self.window.rows() {
             if let Some(end) = row.content
                 && let Ok(start) = u64::try_from(row.media / 1_000_000)
                 && let Ok(end) = u64::try_from(end / 1_000_000)
@@ -189,7 +206,6 @@ impl Rendition {
             {
                 all.push(Span { start, duration: end - start });
             }
-            at += 1;
         }
         all
     }
@@ -224,7 +240,7 @@ impl Rendition {
     }
 
     /// What a recording finds next.
-    pub fn next(&self, cursor: &mut Cursor) -> Result<Next, Lost> {
+    pub fn next<'a>(&'a self, cursor: &mut Cursor) -> Result<Next<'a>, Lost> {
         cursor.row(&self.window)
     }
 }

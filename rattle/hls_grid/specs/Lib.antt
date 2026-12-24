@@ -1,4 +1,7 @@
--- The grid as a function of what it is told. `src/grid.rt` is proven to be this, and `proofs/` has what follows for any stream.
+-- The grid as a function of what it is told. `src/grid.rt` is proven to be this, and `lemmas/` has what follows for any stream.
+
+pub mod Lemmas
+
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌
 from Rattle.hls_grid.types use
     Broken, Clean, Gap, Media, Nothing, Open, Reset, grid-ContentEnd as ContentEnd, grid-Grid as Grid, grid-Group as Group,
@@ -362,6 +365,12 @@ counted (Some it) (Media media) =
 counted (Some it) (Gap segment _ _) =
     cond (is_next it.next segment) (Some (record { next = Some (segment + 1); owed = it.owed - 1 }))
         (cond (is_skipped it.next segment && eqb it.owed 0) (Some (record { next = Some (segment + 1); owed = 255 })) None)
+
+-- The segment of a slot, if it has one.
+abbrev pub slot_segment : Slot → Option ℕ
+slot_segment (Media media) = Some media.segment
+slot_segment (Gap segment _ _) = Some segment
+slot_segment Reset = None
 
 abbrev pub all_counted : Option Count → List Slot → Option Count
 all_counted it [] = it

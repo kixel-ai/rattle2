@@ -90,6 +90,15 @@ segment_urls _ _ [] = []
 segment_urls generation query (it ∷ rest) =
     segment_url generation it.tag it.segment query ∷ segment_urls generation query rest
 
+abbrev pub sequence_line : (first : ℕ) → List ℕ
+sequence_line first =
+    35 ∷ 69 ∷ 88 ∷ 84 ∷ 45 ∷ 88 ∷ 45 ∷ 77 ∷ 69 ∷ 68 ∷ 73 ∷ 65 ∷ 45 ∷ 83 ∷ 69 ∷ 81 ∷ 85 ∷ 69 ∷ 78 ∷ 67 ∷ 69 ∷ 58
+    ∷ (decimal first ++ [ 10 ])
+
+-- A line of the playlist says `#EXT-X-MEDIA-SEQUENCE:FIRST`, before any URL.
+abbrev pub SaysFirst : (first : ℕ) → (text : List ℕ) → Type 0
+SaysFirst first text = (before after : List ℕ) × Reads [] before × (text ≡ before ++ (sequence_line first ++ after))
+
 -- ---- The multivariant playlist
 
 -- The line of a variant, unless it has no URL.

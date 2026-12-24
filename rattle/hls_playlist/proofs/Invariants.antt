@@ -6,7 +6,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 use Rattle.hls_playlist.crate.given as given
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.hls_playlist.specs use
-    Goes, IsCalm, Reads, Start, Tags, audio_urls, repeated, segment_urls, times, variant_url, video_urls
+    Goes, IsCalm, Reads, SaysFirst, Start, Tags, audio_urls, repeated, segment_urls, times, variant_url, video_urls
 from RattleGenerated.Prelude use List, Some, [], ⊤, ◌∷◌, ◌++◌, ◌≡◌, ◌≢◌
 from native.List use length
 
@@ -44,7 +44,8 @@ abbrev pub media-render {𝓁} : given.media-render-given {𝓁, _}
 media-render = record {
   segments = λ now. (urls : _) × Reads urls now.out
       × (urls ++ segment_urls now.snapshot.now.generation now.query now.segments-iterator
-          ≡ segment_urls now.snapshot.now.generation now.query now.listed.now);
+          ≡ segment_urls now.snapshot.now.generation now.query now.listed.now)
+      × SaysFirst now.snapshot.now.media_sequence now.out;
 }
 
 abbrev pub master-variants {𝓁} : given.master-variants-given {𝓁, _}

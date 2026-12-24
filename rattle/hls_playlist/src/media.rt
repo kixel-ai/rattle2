@@ -105,6 +105,7 @@ fn map_line(map: &Token, query: Option<&[u8]>, out: &mut Vec<u8>)
 fn number_line(tag: &[u8], number: u64, out: &mut Vec<u8>)
     requires { (others : _) → specs.read (specs.at others specs.Start) tag.now ≡ specs.at others (specs.Tag false) }
     ensures { specs.Tags out.old out.new }
+    ensures exact { out.new ≡ out.old ++ (tag.now ++ (specs.decimal number ++ [ 10 ])) }
 {
     write(tag, out);
     decimal(number as u128, out);
@@ -246,6 +247,7 @@ fn open_lines(snapshot: &Snapshot, open: &Open, query: Option<&[u8]>, out: &mut 
 /// The tags that a playlist starts with.
 fn head(snapshot: &Snapshot, out: &mut Vec<u8>)
     ensures { specs.Tags out.old out.new }
+    ensures first { specs.Reads [] out.old → specs.SaysFirst snapshot.now.media_sequence out.new }
 {
     // The lowest version that has all the tags below.
     let version = if snapshot.part_target.is_some() {
@@ -318,12 +320,13 @@ fn tail(snapshot: &Snapshot, init: &Token, known: Option<&Token>, query: Option<
 
 /// The playlist. `init` is the rendition's own init segment. A `query` is added to each URL.
 ///
-/// Its URLs are those of the segments, but for the oldest in a delta update.
+/// Its URLs are those of the segments, but for the oldest in a delta update. It says the number of the first.
 pub fn render(snapshot: &Snapshot, init: &Token, query: Option<&[u8]>) -> Vec<u8>
     ensures {
         (skipped : ℕ) × (snapshot.now.is_delta ≡ false → skipped ≡ 0)
         × specs.Reads (specs.segment_urls snapshot.now.generation query (specs.drop skipped snapshot.now.segments)) result
     }
+    ensures first { specs.SaysFirst snapshot.now.media_sequence result }
 {
     let mut out = Vec::new();
     head(snapshot, &mut out);

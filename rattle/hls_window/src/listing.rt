@@ -76,7 +76,9 @@ pub struct Listing {
 
 impl Listing {
     /// For segments of this many nanoseconds.
-    pub fn new(length: u64) -> Listing {
+    pub fn new(length: u64) -> Listing
+        ensures { result.is_started ≡ false }
+    {
         Listing {
             length,
             target: target_duration(length),
@@ -94,14 +96,18 @@ impl Listing {
     }
 
     /// The timeline went back, so the next row starts anew.
-    pub fn reset(&mut self) {
+    pub fn reset(&mut self)
+        ensures { self.new.is_started ≡ false }
+    {
         self.is_started = false;
         self.is_broken = true;
         self.covered = None;
     }
 
     /// The row of a completed slot. `None` for a reset, and until there is a segment to start with.
-    pub fn row(&mut self, slot: Slot) -> Option<Row> {
+    pub fn row(&mut self, slot: Slot) -> Option<Row>
+        ensures { specs.Lists slot self.old.is_started self.new.is_started result }
+    {
         let (segment, groups, start, media, end, content) = match slot {
             Slot::Reset => return None,
             Slot::Gap { segment, start, end } => {

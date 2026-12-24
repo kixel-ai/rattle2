@@ -76,6 +76,18 @@ pub enum Slot {
     Reset,
 }
 
+impl Slot {
+    /// Whether what came before is dropped.
+    pub fn is_reset(&self) -> bool
+        ensures { (result ≡ true → self.now ≡ types.Reset) × (result ≡ false → self.now ≢ types.Reset) }
+    {
+        match self {
+            Slot::Reset => true,
+            _ => false,
+        }
+    }
+}
+
 /// A group that waits for its end, or for a frame past the next line, which says where it belongs.
 #[derive(Clone, Copy, Drop)]
 struct Group {

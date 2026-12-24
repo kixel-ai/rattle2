@@ -1,4 +1,217 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back
+from Rattle.hls_window.crate.needs use
+    cursor-impl-Cursor-open-returns-goal, cursor-impl-Cursor-row-returns-goal, cursor-impl-Cursor-row-returns-in-Some-goal,
+    window-impl-Window-find_at-returns-then-media-millis-goal, window-impl-Window-find_at-rows-preserved-goal,
+    window-impl-Window-find-returns-goal, window-impl-Window-find-rows-preserved-goal,
+    window-impl-Window-forget-recording-preserved-goal, window-impl-Window-kept_from-kept-preserved-goal,
+    window-impl-Window-kept_from-returns-goal, window-impl-Window-push-returns-clause-moves-goal,
+    window-impl-Window-retire-returns-clause-keeps-goal, window-impl-Window-trim-playlist-preserved-goal
+from Rattle.hls_window.specs use Before, Gaps, Holds, Keeps, Lacks, Pushes, Reads, drop, get_elem?, length, media_from, starts_at
+from Rattle.hls_window.specs.Lemmas.Kept use
+    before-append, first-taken, gaps-less, holds-forget, holds-retire, holds-same, keeps-over, keeps-then, lacks-append,
+    media-found, media-gap, media-one, none-append, none-taken, oldest-left, pushes, reads-gaps, reads-kept, reads-listed
+from Rattle.hls_window.types use Live, window-Window as Window
+from RattleGenerated.Prelude use [], false, inl, inr, max, refl, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌
+from native.List use drop-drop, length-append, length-drop, take
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+-- ---- Searches
+
+pub window-impl-Window-find-rows-preserved {𝓁} : window-impl-Window-find-rows-preserved-goal {𝓁}
+window-impl-Window-find-rows-preserved known =
+    let (before, is, lacks) = known.rows.invariant in
+    let item = known.in-Some.field-0.now in
+    let next = (rw known.in-Some.is at known.next.ensures.value).lower in
+    (before ++ [ item ], is ∙ ap (λ left. before ++ left) next ∙ sym (append_assoc before [ item ] _),
+        lacks-append known.args.segment before item lacks known.if-segment-segment.is)
+
+pub window-impl-Window-find-returns {𝓁} : window-impl-Window-find-returns-goal {𝓁}
+window-impl-Window-find-returns known =
+    let (before, is, lacks) = known.rows.invariant in
+    let (none, _) = (rw known.in-None.is at known.next.ensures.value).lower in
+    subst (Lacks known.args.segment) (sym (is ∙ ap (λ left. before ++ left) none ∙ append-nil before)) lacks
+
+pub window-impl-Window-find_at-rows-preserved {𝓁} : window-impl-Window-find_at-rows-preserved-goal {𝓁}
+window-impl-Window-find_at-rows-preserved known =
+    let (before, is, none) = known.rows.invariant in
+    let item = known.in-Some.field-0.now in
+    let next = (rw known.in-Some.is at known.next.ensures.value).lower in
+    let off : starts_at known.args.millis item ≡ false = elim known.not-then-not-is_gap.branch [
+          | inl way ↦ grind (known.is_gap.ensures.value, way.if-not-is_gap.is)
+          | inr way ↦ grind (known.is_gap.ensures.value, way.if-media-millis.is)
+        ] in
+    (before ++ [ item ], is ∙ ap (λ left. before ++ left) next ∙ sym (append_assoc before [ item ] _),
+        none-append known.args.millis before item none off)
+
+pub window-impl-Window-find_at-returns-then-media-millis {𝓁} : window-impl-Window-find_at-returns-then-media-millis-goal {𝓁}
+window-impl-Window-find_at-returns-then-media-millis known =
+    let (before, is, _) = known.rows.invariant in
+    let item = known.in-Some.field-0.now in
+    let next = (rw known.in-Some.is at known.next.ensures.value).lower in
+    ((length before, ap (λ rows. get_elem? rows (length before)) (is ∙ ap (λ left. before ++ left) next)
+        ∙ at_back before (item ∷ _) (length before) 0 omega),
+        grind (known.is_gap.ensures.value, known.if-not-is_gap.is, known.if-media-millis.is))
+
+pub window-impl-Window-kept_from-kept-preserved {𝓁} : window-impl-Window-kept_from-kept-preserved-goal {𝓁}
+window-impl-Window-kept_from-kept-preserved known =
+    let (before, is, early) = known.kept.invariant in
+    let item = known.in-Some.field-0.now in
+    let next = (rw known.in-Some.is at known.next.ensures.value).lower in
+    (before ++ [ item ], is ∙ ap (λ left. before ++ left) next ∙ sym (append_assoc before [ item ] _),
+        before-append known.args.next before item early known.if-at-next.is)
+
+pub window-impl-Window-kept_from-returns {𝓁} : window-impl-Window-kept_from-returns-goal {𝓁}
+window-impl-Window-kept_from-returns known =
+    let (before, is, early) = known.kept.invariant in
+    let (none, _) = (rw known.in-None.is at known.next.ensures.value).lower in
+    subst (Before known.args.next) (sym (is ∙ ap (λ left. before ++ left) none ∙ append-nil before)) early
+
+-- ---- Rows that leave
+
+pub window-impl-Window-retire-returns-clause-keeps {𝓁} : window-impl-Window-retire-returns-clause-keeps-goal {𝓁}
+window-impl-Window-retire-returns-clause-keeps known =
+    let old = known.args.self.old in
+    let at = known.at.result in
+    let first = known.pop_front.ensures.first in
+    let retained : known.after-match-pop_front.self-retained ≡ old.retained ++ media_from at (take 1 old.rows) =
+          elim known.after-match-pop_front.branch [
+            | inl way ↦
+                let row = way.in-Some.field-0 in
+                way.self-retained-is ∙ way.push_back.ensures.value
+                    ∙ ap (λ rest. old.retained ++ rest)
+                        (sym (ap (media_from at) (first-taken old.rows (sym first ∙ way.in-Some.is))
+                            ∙ media-one at row (sym way.is_gap.ensures.value ∙ way.if-not-is_gap.is)))
+            | inr way ↦
+                let nothing : media_from at (take 1 old.rows) ≡ [] = elim way.not-in-Some.branch [
+                      | inl none ↦ ap (media_from at) (none-taken old.rows (sym first ∙ none.in-None.is))
+                      | inr some ↦ ap (media_from at) (first-taken old.rows (sym first ∙ some.in-Some.is))
+                          ∙ media-gap at some.in-Some.field-0 (sym some.is_gap.ensures.value ∙ some.if-not-is_gap.is)
+                    ] in
+                way.self-retained-is ∙ sym (append-nil old.retained) ∙ ap (λ rest. old.retained ++ rest) (sym nothing)
+          ] in
+    subst (Keeps old) (sym known.end-self) (record {
+      phase = refl;
+      produced = refl;
+      resets = refl;
+      holds = λ base history. holds-retire at (omega (known.at.is, known.len.ensures.value)) known.pop_front.ensures.rest retained
+          refl refl;
+    })
+
+pub window-impl-Window-trim-playlist-preserved {𝓁} : window-impl-Window-trim-playlist-preserved-goal {𝓁}
+window-impl-Window-trim-playlist-preserved known =
+    let ((count, few, rows), keeps) = known.playlist.invariant in
+    let all = known.args.self.old.rows in
+    let some = known.surplus.ensures.some known.in-Some.field-0 known.in-Some.is in
+    ((count + 1, omega (few, some, ap length rows, length-drop count all),
+        known.retire.ensures.value ∙ ap (drop 1) rows ∙ drop-drop 1 count all),
+        keeps-over keeps known.retire.ensures.keeps refl refl refl refl refl refl)
+
+pub window-impl-Window-forget-recording-preserved {𝓁} : window-impl-Window-forget-recording-preserved-goal {𝓁}
+window-impl-Window-forget-recording-preserved known =
+    let (rows, keeps) = known.recording.invariant in
+    let kept = known.in-Some.field-0.now in
+    let all = known.recording.self-retained in
+    let front = oldest-left all kept ((rw known.in-Some.is at known.front.ensures.value).1) in
+    (rows, keeps-then keeps (record {
+      phase = refl;
+      produced = refl;
+      resets = refl;
+      holds = λ base history. holds-forget kept (drop 1 all) front known.pop_front.ensures.rest
+          known.saturating_add-lost_before.ensures.value omega refl refl;
+    }))
+
+pub window-impl-Window-push-returns-clause-moves {𝓁} : window-impl-Window-push-returns-clause-moves-goal {𝓁}
+window-impl-Window-push-returns-clause-moves known live =
+    let old = known.args.self.old in
+    let emptied : Window → Type 0 = λ start. (start.rows ≡ []) × (start.phase ≡ old.phase) × (start.produced ≡ old.produced)
+          × (old.lost_before ≤ old.produced → Holds old.produced [] start) in
+    subst (Pushes old known.args.row) (sym known.end-self) (pushes {start = known.after-match-back.self} known.args.row live
+        (elim known.after-match-back.branch [
+          | inl way ↦
+              let (none, phase, produced) = way.reset-then-segment-segment.ensures.value in
+              inr (subst emptied (sym way.self-is) (none, phase, produced, way.reset-then-segment-segment.ensures.holds))
+          | inr way ↦ inl way.self-is
+        ]) refl refl known.push_back.ensures.value refl refl refl known.trim.ensures.value
+        (keeps-then (keeps-then known.trim.ensures.keeps known.forget.ensures.keeps) (record {
+          phase = refl;
+          produced = refl;
+          resets = refl;
+          holds = λ base history. holds-same refl refl refl refl;
+        })) known.forget.ensures.value)
+
+-- ---- A recording
+
+pub cursor-impl-Cursor-open-returns {𝓁} : cursor-impl-Cursor-open-returns-goal {𝓁}
+cursor-impl-Cursor-open-returns known base history it = elim known.match-kept_from.branch [
+  | inl way ↦
+      let (before, after, all, le, early) = (rw way.in-Some.is at known.kept_from.ensures.value) in
+      let found = media-found (base + length it.lost) 0 it.gone before after way.in-Some.field-0.now (sym it.retained ∙ all) le
+            early in
+      omega (way.next-is, found.place)
+  | inr way ↦
+      let window = known.args.window.now in
+      omega (way.next-is, way.next.is, way.produced.ensures.value, way.len.ensures.value, it.produced, ap length it.is,
+          length-append it.lost (it.gone ++ window.rows), length-append it.gone window.rows)
+]
+
+pub cursor-impl-Cursor-row-returns-in-Some {𝓁} : cursor-impl-Cursor-row-returns-in-Some-goal {𝓁}
+cursor-impl-Cursor-row-returns-in-Some known base history it from =
+    let old = known.args.self.old.next in
+    let (at, place, le, found, gaps) = reads-kept old known.in-Some.field-0 it from
+          (omega (known.if-next-lost_before.is, known.lost_before.ensures.value))
+          (rw known.in-Some.is at known.kept_from.ensures.value) in
+    let next : known.args.self.new.next ≡ known.in-Some.field-0.now.at = ap (λ cursor. cursor.next) known.end-self in
+    (at, next ∙ place, omega (le, next), found, subst (Gaps base history old) (sym next) gaps)
+
+pub cursor-impl-Cursor-row-returns {𝓁} : cursor-impl-Cursor-row-returns-goal {𝓁}
+cursor-impl-Cursor-row-returns known base history it from =
+    let old = known.args.self.old.next in
+    let window = known.args.window.now in
+    let listed = window.produced - length window.rows in
+    let first : known.first.result ≡ listed
+          = omega (known.first.is, known.produced.ensures.value, known.len.ensures.value) in
+    let gaps : Gaps base history old (max old listed) = reads-gaps old it from
+          (omega (known.if-next-lost_before.is, known.lost_before.ensures.value)) (elim known.not-then-next-first.branch [
+            | inl way ↦ inl (omega (way.if-next-first.is, first))
+            | inr way ↦ inr (rw way.in-None.is at way.kept_from.ensures.value)
+          ]) in
+    let at : known.max-at.result ≡ max old listed = known.max-at.ensures.value ∙ ap (max old) first in
+    let gives = Reads base history known.args.self.old window known.args.self.new in
+    elim known.match-get.branch [
+      | inl way ↦
+          let (place, is, found) = reads-listed (known.max-at.result - known.first.result) way.in-Some-get.field-0.now it
+                (rw way.in-Some-get.is at known.get.ensures.value) in
+          let next : known.args.self.new.next ≡ known.max-at.result
+                = ap (λ cursor. cursor.next) known.end-self ∙ way.self-next-is in
+          subst gives (sym way.value-is)
+              (place, omega (next, at, is, first), omega (next, at), found, subst (Gaps base history old) (sym (next ∙ at)) gaps)
+      | inr way ↦
+          let same : known.args.self.new ≡ known.args.self.old
+                = known.end-self ∙ ap (λ next. record {
+                    resets = known.args.self.old.resets;
+                    next = next;
+                    listed = known.args.self.old.listed;
+                  }) way.self-next-is in
+          let past : length window.rows ≤ known.max-at.result - known.first.result
+                = rw way.in-None-get.is at known.get.ensures.value in
+          let all : Gaps base history old (base + length history)
+                = gaps-less base history old (max old listed) (base + length history) (omega (past, first, at, it.produced)) gaps in
+          let phase = way.phase.ensures.value in
+          elim way.match-phase.branch [
+            | inl more ↦ subst gives (sym (way.value-is ∙ more.value-is)) (same, sym phase ∙ more.in-Live.is, all)
+            | inr done ↦
+                let over : window.phase ≢ Live = λ live. elim done.in_default.is [
+                      | inl ended ↦ cc (live, phase, ended.is)
+                      | inr failed ↦ cc (live, phase, failed.is)
+                    ] in
+                subst gives (sym (way.value-is ∙ done.value-is)) (same, over, all)
+          ]
+    ]

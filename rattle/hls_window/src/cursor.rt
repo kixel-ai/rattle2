@@ -1,4 +1,4 @@
-//! Where a recording reads the window. It gets each row once and in order, or hears that it missed one.
+//! Where a recording reads the window. It gets each segment with media once and in order, or hears that it missed one.
 
 use crate::listing::Row;
 use crate::window::{Phase, Window};
@@ -16,9 +16,9 @@ pub struct Cursor {
 }
 
 /// What a cursor finds.
-#[derive(Debug, Clone, Drop, PartialEq, Eq)]
-pub enum Next {
-    Ready(Row),
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum Next<'a> {
+    Ready(&'a Row),
     /// There is no later row yet.
     Pending,
     /// There will be none.
@@ -31,8 +31,10 @@ pub struct Lost;
 
 impl Cursor {
     /// At the oldest row that there is.
-    pub fn open(window: &Window) -> Cursor {
-        let next = match window.retained().front() {
+    pub fn open(window: &Window) -> Cursor
+        ensures { (base : ℕ) (history : _) → specs.Holds base history window.now → base ≤ result.next }
+    {
+        let next = match window.kept_from(0) {
             Some(kept) => kept.at,
             None => window.produced() - window.len() as u64,
         };
@@ -40,37 +42,46 @@ impl Cursor {
     }
 
     /// The next row, which stays the next one until `emit` or `skip`. It passes gaps that left the playlist, but no media.
-    pub fn row(&mut self, window: &Window) -> Result<Next, Lost> {
+    ///
+    /// So a recording gets each segment with media once and in order, or hears that one is lost.
+    pub fn row<'a>(&mut self, window: &'a Window) -> Result<Next<'a>, Lost>
+        ensures {
+            (base : ℕ) (history : _) → specs.Holds base history window.now → base ≤ self.old.next
+            → specs.Reads base history self.old window.now self.new result
+        }
+    {
         if self.resets != window.resets() || self.next < window.lost_before() {
             return Err(Lost);
         }
         let first = window.produced() - window.len() as u64;
-        if self.next < first {
-            for kept in window.retained() {
-                if kept.at >= self.next {
-                    self.next = kept.at;
-                    return Ok(Next::Ready(kept.row.clone()));
-                }
-            }
+        if self.next < first && let Some(kept) = window.kept_from(self.next) {
+            self.next = kept.at;
+            return Ok(Next::Ready(&kept.row));
         }
         let at = self.next.max(first);
-        match window.get((at - first) as usize) {
+        match window.get(at - first) {
             Some(row) => {
                 self.next = at;
-                Ok(Next::Ready(row.clone()))
+                Ok(Next::Ready(row))
             }
-            None if window.phase() == Phase::Live => Ok(Next::Pending),
-            None => Ok(Next::Done),
+            None => match window.phase() {
+                Phase::Live => Ok(Next::Pending),
+                _ => Ok(Next::Done),
+            },
         }
     }
 
     /// The row was looked at, so none that was listed before it may be skipped anymore.
-    pub fn read(&mut self) {
+    pub fn read(&mut self)
+        ensures { (self.new.next ≡ self.old.next) × (self.new.resets ≡ self.old.resets) }
+    {
         self.listed = None;
     }
 
     /// The row is recorded.
-    pub fn emit(&mut self) {
+    pub fn emit(&mut self)
+        ensures { (self.new.next ≡ min (self.old.next + 1) 18446744073709551615) × (self.new.resets ≡ self.old.resets) }
+    {
         self.read();
         self.next = self.next.saturating_add(1);
     }

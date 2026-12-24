@@ -2,7 +2,7 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
 from Rattle.hls_escape.specs use barred, hex, quoted_after
 from Rattle.hls_playlist.specs use
-    Adds, Each, Goes, IsCalm, IsPlain, IsToken, Place, Quiet, Reader, Reads, Start, Tag, Url, at, calm, first, quoted, read, step, uri_line, variant_url
+    Adds, Each, Goes, IsCalm, IsPlain, IsToken, Place, Quiet, Reader, Reads, SaysFirst, Start, Tag, Url, at, calm, first, quoted, read, sequence_line, step, uri_line, variant_url
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, refl, true, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌
 from native.List use take
 from std.List use append-nil, append_assoc
@@ -156,3 +156,10 @@ on {urls} {before} reads goes =
 
 pub on_tags : {urls : List (List ℕ)} {before after : List ℕ} → Reads urls before → Goes Start [] Start before after → Reads urls after
 on_tags {urls} {after = after} reads goes = subst (λ urls. Reads urls after) (append-nil urls) (on reads goes)
+
+-- What it said, it still says once there is more.
+pub still : {first : ℕ} {p q : Place} {urls : List (List ℕ)} {before after : List ℕ} → SaysFirst first before
+    → Goes p urls q before after → SaysFirst first after
+still {first} (front, back, reads, is) goes = (front, back ++ goes.text, reads, goes.is ∙ ap (λ text. text ++ goes.text) is
+    ∙ append_assoc front (sequence_line first ++ back) goes.text
+    ∙ ap (λ text. front ++ text) (append_assoc (sequence_line first) back goes.text))

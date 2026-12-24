@@ -163,17 +163,6 @@ void {library}_buf_free(snek_buf buf);
 {must_use} snek_str_ref {library}_str_as_ref(snek_buf buf);
 "
         ));
-        if api.unsent() {
-            self.line(format!(
-                "/** A value that isn't Send, freed on another thread than the one that made it, drops on that one at its next call on such
- * a value, or when it exits. A thread that may make no call for a while passes a wake, instead of any earlier one, which a
- * free elsewhere then calls from its own thread: it should have {library}_thread_drain called on this one. */
-void {library}_thread_wake(snek_wake wake);
-void {library}_thread_drain(void);
-"
-            ));
-        }
-
         for i in 0..api.objects.len() {
             let name = abi.object(i);
             self.line(format!("typedef struct {name} {name};"));
@@ -457,12 +446,7 @@ static inline {name}_mut {name}_as_mut({name} *self) {{
         {
             docs += "\n\nIt moves the value out of `self`: free the handle after.";
         }
-        if function.holds
-            && function
-                .loans
-                .iter()
-                .any(|it| it.lenders.iter().any(|it| *it != Arg::Static))
-        {
+        if function.keeps() {
             docs += "\n\nWhat it returns borrows from its arguments: they stay borrowed until its value drops.";
         }
         if let Some(export) = &plain {
@@ -494,8 +478,8 @@ static inline {name}_mut {name}_as_mut({name} *self) {{
                 Mutability::Not => "a borrow",
                 Mutability::Mut => "a mutable borrow",
             };
-            docs += &match loan.lenders[..] {
-                [Arg::Static] => {
+            docs += &match loan.lender {
+                Some(Arg::Static) => {
                     format!(" It returns {how} of {what} that lives as long as the program.")
                 }
                 _ => format!(
@@ -520,9 +504,6 @@ static inline {name}_mut {name}_as_mut({name} *self) {{
         };
         let library = is_kept.then_some(&*abi.prefix);
         self.line(prototype(&export.call, library));
-        if export.homed {
-            self.line(prototype(&export.call.homed(), library));
-        }
     }
 }
 

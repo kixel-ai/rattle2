@@ -1,5 +1,7 @@
 //! Has `snek-ffi` write the bindings of three proven crates, and of one written by hand.
 
+mod refused;
+
 use snek_ffi::Library;
 use std::path::Path;
 use std::{env, fs};
@@ -18,7 +20,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             folder.join("snek.toml").display()
         );
         println!("cargo::rerun-if-changed={}", folder.join("mir").display());
-        write(&snek_ffi::read(&folder)?, &Path::new(&out).join(name))?;
+        let library = match name {
+            "boundary" => refused::boundary(&folder, None)?,
+            _ => snek_ffi::read(&folder)?,
+        };
+        write(&library, &Path::new(&out).join(name))?;
     }
     println!("cargo::rerun-if-changed=lent.json");
     let library = Library {

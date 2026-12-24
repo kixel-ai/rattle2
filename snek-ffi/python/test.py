@@ -373,6 +373,27 @@ def test_waits():
     assert waits.live() == 0
 
 
+def test_not_sync():
+    """A value that isn't `Sync` has one user at a time, though its method only reads it. The gate has many."""
+    gate, count, refused = waits.Gate.new(), waits.Count.new(), []
+
+    def run(n):
+        if n == 0:
+            assert count.after(gate) == 0
+            return
+        while gate.waiting() == 0:
+            pass
+        with Raises(waits.BorrowError, "already borrowed"):
+            count.after(gate)
+        refused.append(n)
+        while len(refused) < THREADS - 1:
+            pass
+        gate.open()
+
+    together(THREADS, run)
+    assert count.after(gate) == 1
+
+
 def test_storm():
     """Threads call, read views of, take and close the same handles. A call does all or raises `BorrowError`."""
     gate = waits.Gate.new()

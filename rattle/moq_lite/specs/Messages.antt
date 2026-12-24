@@ -3,7 +3,7 @@
 
 from Prim.Native.Nat use ℕ, ◌<◌, ◌≤◌
 from Rattle.moq_coding.specs use
-    Fits, Form, IsText, IsWirePath, from_option, is_some, optional, prefixed, since_3, since_4, since_5, since_6, since_7,
+    Fits, Form, IsText, IsWirePath, first_type, from_option, is_some, optional, prefixed, since_3, since_4, since_5, since_6, since_7,
     varint, hop_id
 from Rattle.moq_coding.types use lite-Version as Version
 from Rattle.moq_lite.specs.Fields use
@@ -128,7 +128,7 @@ IsTracks it version form =
 
 -- Since lite-07 a datagram has a type in place of a sequence.
 abbrev pub datagram_type : Version → Option ℕ
-datagram_type version = cond (since_7 version) (some 0) none
+datagram_type version = cond (since_7 version) (some (first_type version)) none
 
 abbrev pub sent_sequence : Version → Option ℕ → Option ℕ
 sent_sequence version sequence = cond (since_7 version) none sequence

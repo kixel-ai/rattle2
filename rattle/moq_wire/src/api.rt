@@ -1,4 +1,4 @@
-//! What the scripts call, by names that the real crates have too in `parity/wire`.
+//! What the scripts call, by names that the real crates have too in `parity/net`.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -12,7 +12,10 @@ use moq_ietf::cluster::{self, Peer};
 use moq_ietf::publish_namespace::Negotiated;
 use moq_ietf::{GoAway, Message, PublishDone, RequestError, object, option, properties};
 use moq_lite::handshake::{self, Client, Server};
-use moq_lite::{AnnounceInit, Auth, AuthError, Compression, ControlType, DataType, Framing, Goaway, PathRef, TrackInfo};
+use moq_lite::{
+    AnnounceInit, Auth, AuthError, Compression, ControlType, DataType, Datagram, DatagramsResponse, Framing, Goaway, Group,
+    PathRef, SubscribeResponse, TrackInfo, message,
+};
 
 pub use kio::clock::{Instant, Wall};
 pub use kixel_net::auth::Token as Credential;
@@ -480,18 +483,47 @@ pub fn closing_messages(token: &[u8], uri: &str, number: u64) -> String {
     text
 }
 
+/// What a stream is for says so in the number of moq-lite's version, and moq-transport has other ones, so its versions count as
+/// lite-07 here.
+fn numbers(version: Version) -> moq_lite::Version {
+    match version {
+        Version::Lite(it) => it,
+        Version::Ietf(_) => moq_lite::Version::Lite07,
+    }
+}
+
 pub fn control(bytes: &[u8], version: Version) -> Result<Vec<u8>, DecodeError> {
-    let kind = ControlType::decode(&mut Decoder::new(bytes, version.form()))?;
+    let kind = ControlType::decode(&mut Decoder::new(bytes, version.form()), numbers(version))?;
     let mut w = Encoder::new(Vec::new(), version.form());
-    let _ = kind.encode(&mut w);
+    let _ = kind.encode(&mut w, numbers(version));
     Ok(w.finish())
 }
 
 pub fn data(bytes: &[u8], version: Version) -> Result<Vec<u8>, DecodeError> {
-    let kind = DataType::decode(&mut Decoder::new(bytes, version.form()))?;
+    let kind = DataType::decode(&mut Decoder::new(bytes, version.form()), numbers(version))?;
     let mut w = Encoder::new(Vec::new(), version.form());
-    let _ = kind.encode(&mut w);
+    let _ = kind.encode(&mut w, numbers(version));
     Ok(w.finish())
+}
+
+/// The version over a Kixel link.
+pub fn kixel() -> moq_lite::Version {
+    moq_lite::Version::Kixel
+}
+
+/// Reads what one of six kinds of streams or datagrams has in this version, and writes it again.
+pub fn link(kind: u8, bytes: &[u8], version: moq_lite::Version) -> Result<Vec<u8>, DecodeError> {
+    let mut r = Decoder::new(bytes, version.form());
+    let mut w = Encoder::new(Vec::new(), version.form());
+    let written = match kind % 6 {
+        0 => SubscribeResponse::decode(&mut r, version)?.encode(&mut w, version),
+        1 => DatagramsResponse::decode(&mut r, version)?.encode(&mut w, version),
+        2 => Datagram::decode(&mut r, version)?.encode(&mut w, version),
+        3 => ControlType::decode(&mut r, version)?.encode(&mut w, version),
+        4 => DataType::decode(&mut r, version)?.encode(&mut w, version),
+        _ => message::encode(&message::decode::<Group>(&mut r, version)?, &mut w, version),
+    };
+    Ok(if written.is_ok() { w.finish() } else { Vec::new() })
 }
 
 /// How much a decoder wanted for a number and a text, and what it left.

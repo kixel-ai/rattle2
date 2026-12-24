@@ -35,8 +35,8 @@ describe() {
 		namespace=Lite lift=(0 1 2) program=moq_wire planted=('Lt => Some(plant!("<",' 'Lt => Some(plant!("<=",')
 		exports=(moq_wire::leaf::group moq_wire::leaf::datagram)
 		theorems=(group_reads datagram_reads only fresh)
-		sha256=(0b2d1155a63bf99e27f47de238267929f37674ef839a61bd4de7b38de4c30dc0
-			cb4ad143fb78b51a7f4b9eac491e0f6840672af1ea97a399580b18f1417f45cd)
+		sha256=(885e15a5e53a65ea159dac8a254395c0891f18abce6642e4429e2d4d297ece12
+			24fdaae78a144985e1cc0e0a2032c39cf2cc1005cb4e758a0f4ac057545baf50)
 		;;
 	packet)
 		namespace=Packet lift=(0 1 2 16) program=kuic_wire planted=('Lt => Some(plant!("<",' 'Lt => Some(plant!("<=",')

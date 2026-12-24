@@ -708,24 +708,57 @@ pub(crate) fn closing_messages(token: &[u8], uri: &str, number: u64) -> String {
     )
 }
 
-fn kind<K>(bytes: &[u8], version: Version) -> Result<Vec<u8>, DecodeError>
+fn rewritten<'a, K>(
+    bytes: &'a [u8],
+    form: Version,
+    lite: crate::lite::Version,
+) -> Result<Vec<u8>, DecodeError>
 where
-    K: for<'a> Decode<'a, crate::lite::Version> + Encode<crate::lite::Version>,
+    K: Decode<'a, crate::lite::Version> + Encode<crate::lite::Version>,
 {
-    // It makes no difference to these.
-    let lite = crate::lite::Version::Lite07;
-    let kind = K::decode(&mut Decoder::new(bytes, version.into()), lite)?;
+    let kind = K::decode(&mut Decoder::new(bytes, form.into()), lite)?;
     let mut written = Vec::new();
-    let _ = kind.encode(&mut Encoder::new(&mut written, version.into()), lite);
-    Ok(written)
+    let done = kind.encode(&mut Encoder::new(&mut written, form.into()), lite);
+    Ok(if done.is_ok() { written } else { Vec::new() })
+}
+
+fn numbers(version: Version) -> crate::lite::Version {
+    match version.0 {
+        crate::version::Draft::Lite(it) => it,
+        crate::version::Draft::Ietf(_) => crate::lite::Version::Lite07,
+    }
 }
 
 pub(crate) fn control(bytes: &[u8], version: Version) -> Result<Vec<u8>, DecodeError> {
-    kind::<ControlType>(bytes, version)
+    rewritten::<ControlType>(bytes, version, numbers(version))
 }
 
 pub(crate) fn data(bytes: &[u8], version: Version) -> Result<Vec<u8>, DecodeError> {
-    kind::<DataType>(bytes, version)
+    rewritten::<DataType>(bytes, version, numbers(version))
+}
+
+pub(crate) fn kixel() -> crate::lite::Version {
+    crate::lite::Version::Kixel
+}
+
+pub(crate) fn link(
+    kind: u8,
+    bytes: &[u8],
+    lite: crate::lite::Version,
+) -> Result<Vec<u8>, DecodeError> {
+    let form = lite.into();
+    match kind % 6 {
+        0 => rewritten::<crate::lite::SubscribeResponse>(bytes, form, lite),
+        1 => rewritten::<crate::lite::DatagramsResponse>(bytes, form, lite),
+        2 => {
+            let body = bytes::Bytes::copy_from_slice(bytes);
+            let it = crate::lite::Datagram::decode(body, lite)?;
+            Ok(it.encode_bytes(lite).map_or(Vec::new(), |it| it.to_vec()))
+        }
+        3 => rewritten::<ControlType>(bytes, form, lite),
+        4 => rewritten::<DataType>(bytes, form, lite),
+        _ => rewritten::<crate::lite::Group>(bytes, form, lite),
+    }
 }
 
 pub(crate) fn need(bytes: &[u8], version: Version) -> (usize, usize) {

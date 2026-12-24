@@ -1007,6 +1007,22 @@ public_type moq_lite::datagram::Datagrams {
     implements "Debug"
     drop "moq_lite::datagram::Datagrams::impl-Drop::drop"
 }
+public_type moq_lite::path::RelayPath {
+    doc The relays a track comes through, the sender last.
+    derive "Clone"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "0" "Vec<NodeId>" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_lite::path::RelayPath::impl-Drop::drop"
+}
 public_type moq_lite::ranges::Position {
     doc A frame of a track: its group, and its index within that group.
     derive "Clone"
@@ -1371,8 +1387,8 @@ public_type moq_lite::subscribe::SubscribeResponse {
     doc - Lite05/06: `0x0` SUBSCRIBE_START, `0x1` SUBSCRIBE_END, `0x2` SUBSCRIBE_DROP (SUBSCRIBE_OK was removed; acceptance is
     doc   implicit).
     doc - Lite07+: `0x1` SUBSCRIBE_END, `0x2` SUBSCRIBE_DROP, `0x3` SUBSCRIBE_SKIP, `0x4` SUBSCRIBE_START, `0x5` SUBSCRIBE_OLD.
+    doc - Over a Kixel link: also `0x6` SUBSCRIBE_PATH.
     derive "Clone"
-    derive "Copy"
     derive "Debug"
     derive "Drop"
     derive "PartialEq"
@@ -1390,6 +1406,8 @@ public_type moq_lite::subscribe::SubscribeResponse {
     field "0" "SubscribeSkip" private
     variant "Old" tuple
     field "0" "SubscribeOld" private
+    variant "Path" tuple
+    field "0" "RelayPath" private
     send
     sync
     implements "Clone"

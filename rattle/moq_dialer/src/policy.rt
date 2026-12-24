@@ -379,7 +379,8 @@ impl Policy {
         requires { specs.is_live self.old.phase ≡ false }
         requires { specs.Indexed (specs.count self.old.moved self.old.given) phase }
         requires { specs.is_over phase ≡ true → self.old.old ≡ None }
-        ensures { self.new ≡ record self.old { phase = phase; } }
+        ensures enters { self.new ≡ record self.old { phase = phase; } }
+        ensures flight { result ≡ specs.in_flight self.old.phase }
     {
         let old = std::mem::replace(&mut self.phase, phase);
         match old {
@@ -396,8 +397,7 @@ impl Policy {
     /// Takes the live session, whose probe ends with it.
     fn unseat(&mut self) -> Ended
         requires { specs.is_live self.old.phase ≡ true }
-        ensures starts { (self.new.phase ≡ types.Start) × (self.new.old ≡ self.old.old) × specs.Keeps self.old self.new }
-        ensures index { result.index < specs.count self.old.moved self.old.given }
+        ensures { (it : _) → self.old.phase ≡ types.Live it → specs.Unseats it self.old self.new result }
     {
         match std::mem::replace(&mut self.phase, Phase::Start) {
             Phase::Live(live) => {
@@ -482,8 +482,9 @@ impl Policy {
         None
     }
 
+    /// Gives back the old session, if there is one.
     fn retire(&mut self, fate: Fate)
-        ensures { (self.new.old ≡ None) × (self.new.phase ≡ self.old.phase) × specs.Keeps self.old self.new }
+        ensures { self.new ≡ record self.old { old = None; news = self.old.news ++ specs.gives_back self.old.old fate; } }
     {
         if let Some(old) = self.old.take() {
             let Old { peer, .. } = old;
@@ -506,7 +507,10 @@ impl Policy {
         requires { specs.is_live self.old.phase ≡ false }
         requires { specs.Indexed (specs.count self.old.moved self.old.given) phase }
         requires { specs.is_over phase ≡ true → self.old.old ≡ None }
-        ensures { (self.new.phase ≡ phase) × (self.new.old ≡ self.old.old) × specs.Keeps self.old self.new }
+        ensures {
+            self.new
+            ≡ record self.old { phase = phase; news = self.old.news ++ specs.abandons (specs.in_flight self.old.phase); }
+        }
     {
         if let Some(flight) = self.enter(phase) {
             self.news.push(News::Abandon(flight));
@@ -791,7 +795,7 @@ impl Policy {
     /// This is the old session now. The one before it has no more time.
     fn replace(&mut self, old: Old)
         requires { specs.is_over self.old.phase ≡ false }
-        ensures { (self.new.phase ≡ self.old.phase) × specs.Keeps self.old self.new }
+        ensures { self.new ≡ record self.old { old = Some old; news = self.old.news ++ specs.gives_back self.old.old types.Overdue; } }
     {
         self.retire(Fate::Overdue);
         match std::mem::replace(&mut self.old, Some(old)) {
@@ -961,7 +965,17 @@ fn at(deadline: Option<Deadline>) -> Option<Instant> {
     }
 }
 
-/// What was in flight has ended, or there was nothing.
+/// Nothing was in flight. Only an answer ends a flight without Rust being told.
+fn nothing(flight: Option<Flight>)
+    requires { flight ≡ None }
+{
+    match flight {
+        None => {}
+        Some(_flight) => unreachable!(),
+    }
+}
+
+/// What was in flight is no more, as Rust has said or as it ends with the policy.
 fn land(flight: Option<Flight>) {
     if let Some(flight) = flight {
         flight.land();

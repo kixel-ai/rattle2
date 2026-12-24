@@ -1,0 +1,85 @@
+-- What the clauses say of a policy's state.
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, length, leb, min, true, ℕ, ℤ, ⊤, ◌*◌, ◌&&◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌||◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
+from Rattle.kio.types use clock-Instant as Instant
+from Rattle.moq_dialer.types use
+    Abandon, Asked, Closed, Dialing, Due, Live, Migrating, Next, Ours, Over, Peer, Pending, Release, Signing, Start, action-Fate as Fate,
+    action-Flight as Flight, action-News as News, config-Config as Config, policy-Ended as Ended, policy-Phase as Phase,
+    policy-Policy as Policy, session-Answer as Answer, session-Cap as Cap, session-Deadline as Deadline, session-Live as LiveSession,
+    session-Old as Old, session-Peer as Session, session-Probe as Probe, session-Probing as Probing, session-Stage as Stage
+from Rattle.moq_redial.specs.Pacing use ProbeAt, after, first, fresh
+from Rattle.moq_redial.types use probing-LONGEST as LONGEST, place-Address as Address, place-Place as Place
+
+-- How many addresses a walk has.
+abbrev pub count : Option Address → List Address → ℕ
+count None given = length given
+count (Some _) _ = 1
+
+abbrev pub is_live : Phase → Bool
+is_live (Live _) = true
+is_live _ = false
+
+abbrev pub is_over : Phase → Bool
+is_over (Over _) = true
+is_over _ = false
+
+-- The address in use is one of them.
+abbrev pub Indexed : ℕ → Phase → Type 0
+Indexed all (Next index) = index < all
+Indexed all (Signing index _ _) = index < all
+Indexed all (Dialing index _ _) = index < all
+Indexed all (Live it) = it.index < all
+Indexed _ _ = ⊤
+
+abbrev pub is_some : {A : Type 0} → Option A → Bool
+is_some None = false
+is_some (Some _) = true
+
+-- The question that is still open.
+abbrev pub asked : Answer → Option Flight
+asked (Asked flight) = Some flight
+asked _ = None
+
+abbrev pub in_probing : Probing → Option Flight
+in_probing (Due _) = None
+in_probing (Signing _ answer) = asked answer
+in_probing (Dialing _ flight) = Some flight
+
+abbrev pub in_probe : Option Probe → Option Flight
+in_probe None = None
+in_probe (Some it) = in_probing it.state
+
+-- What Rust runs for the policy: a dial, a probe or a question.
+abbrev pub in_flight : Phase → Option Flight
+in_flight (Signing _ _ answer) = asked answer
+in_flight (Dialing _ _ flight) = Some flight
+in_flight (Live it) = in_probe it.probe
+in_flight _ = None
+
+abbrev pub abandons : Option Flight → List News
+abandons None = []
+abandons (Some flight) = [ Abandon flight ]
+
+-- What a session that is given back has come to.
+abbrev pub fate_of : Option ℕ → Fate → Fate
+fate_of None fate = fate
+fate_of (Some _) _ = Closed
+
+abbrev pub gives_back : Option Old → Fate → List News
+gives_back None _ = []
+gives_back (Some old) fate = [ Release old.peer.session (fate_of old.peer.closed fate) ]
+
+-- The live session is taken out of its seat, and its probe ends with it.
+abbrev pub Unseats : LiveSession → (old new : Policy) → Ended → Type 0
+Unseats it old new ended =
+    (new ≡ record old { phase = Start; news = old.news ++ abandons (in_probe it.probe); })
+    × (ended ≡ record { peer = it.peer; index = it.index; since = it.since; stage = it.stage; })
+
+-- The next probe waits twice as long.
+abbrev pub Later : Instant → (old new : Probe) → Type 0
+Later now old new =
+    (at : Instant) × (new.state ≡ Due at) × (new.pace.delay ≡ min (2 * old.pace.delay) LONGEST) × ProbeAt new.pace.delay now at
+
+-- The addresses stay.
+abbrev pub Keeps : (old new : Policy) → Type 0
+Keeps old new = (new.moved ≡ old.moved) × (new.given ≡ old.given)

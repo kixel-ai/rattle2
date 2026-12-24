@@ -64,7 +64,9 @@ impl Answer {
     }
 
     /// The question, if it is still open.
-    pub fn flight(self) -> Option<Flight> {
+    pub fn flight(self) -> Option<Flight>
+        ensures { result ≡ specs.asked self }
+    {
         match self {
             Answer::Asked(flight) => Some(flight),
             Answer::Signed | Answer::Refused(_) => None,
@@ -131,7 +133,10 @@ impl Probe {
     }
 
     /// Goes on to `state`, and gives what was in flight.
-    pub fn enter(&mut self, state: Probing) -> Option<Flight> {
+    pub fn enter(&mut self, state: Probing) -> Option<Flight>
+        ensures enters { self.new ≡ record self.old { state = state; } }
+        ensures flight { result ≡ specs.in_probing self.old.state }
+    {
         match std::mem::replace(&mut self.state, state) {
             Probing::Due(_) => None,
             Probing::Signing { deadline: _, answer } => answer.flight(),
@@ -140,13 +145,18 @@ impl Probe {
     }
 
     /// It didn't get through, so the next one waits longer. Gives what was in flight.
-    pub fn fail(&mut self, now: Instant, die: u32) -> Option<Flight> {
+    pub fn fail(&mut self, now: Instant, die: u32) -> Option<Flight>
+        ensures flight { result ≡ specs.in_probing self.old.state }
+        ensures later { specs.Later now self.old self.new }
+    {
         let at = self.pace.failed(now, die);
         self.enter(Probing::Due(at))
     }
 
     /// Gives what was in flight.
-    pub fn end(self) -> Option<Flight> {
+    pub fn end(self) -> Option<Flight>
+        ensures { result ≡ specs.in_probing self.state }
+    {
         let Probe { pace: _, state } = self;
         match state {
             Probing::Due(_) => None,

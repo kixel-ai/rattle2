@@ -506,6 +506,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_session"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "moq_track"
 version = "0.0.0"
 dependencies = [
@@ -569,6 +576,7 @@ dependencies = [
  "moq-net",
  "moq_model",
  "moq_route",
+ "moq_session",
  "moq_track",
  "moq_wire",
  "rand",
@@ -576,6 +584,7 @@ dependencies = [
  "rattle-model",
  "serde_json",
  "swole",
+ "tokio",
 ]
 
 [[package]]

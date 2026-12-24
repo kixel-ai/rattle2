@@ -12,6 +12,7 @@ kixel-net = { path = "../../.tmp/wire/moq/rs/kixel-net", features = ["_fuzz"] }
 moq-net = { path = "../../.tmp/wire/moq/rs/moq-net", features = ["_fuzz"] }
 moq_model = { path = "../../generated/moq_model" }
 moq_route = { path = "../../generated/moq_route" }
+moq_session = { path = "../../generated/moq_session" }
 moq_track = { path = "../../generated/moq_track" }
 moq_wire = { path = "../../generated/moq_wire" }
 rand = "0.10.5"
@@ -23,6 +24,11 @@ serde_json = "1"
 bytes = "1"
 kio = { path = "../../.tmp/wire/moq/rs/kio" }
 swole = "=0.2.0"
+tokio = { version = "1", features = ["rt", "time"] }
+
+[[bench]]
+name = "session"
+harness = false
 
 [[bench]]
 name = "track"

@@ -7265,8 +7265,7 @@ fn "moq_session::hear::impl-Session::stopped"(_0: non_null, _1: non_null, _2: t0
     term t7 = moq_session::group_out::GroupOut
     term t8 = moq_coding::error::StreamError
     term t9 = moq_track::engine::Engine
-    term t10 = moq_session::subscribe::Outcome
-    term t11 = session_parts::pipe::Pipe
+    term t10 = session_parts::pipe::Pipe
     let _4: non_null
     let _5: t2
     let _6: non_null
@@ -7282,37 +7281,30 @@ fn "moq_session::hear::impl-Session::stopped"(_0: non_null, _1: non_null, _2: t0
     let _16: t0
     let _17: t8
     let _18: unit
-    let _19: non_null
+    let _19: t2
     let _20: non_null
     let _21: non_null
-    let _22: non_null
-    let _23: t0
-    let _24: t10
-    let _25: unit
-    let _26: t2
+    let _22: t2
+    let _23: non_null
+    let _24: non_null
+    let _25: non_null
+    let _26: unit
     let _27: non_null
-    let _28: non_null
-    let _29: t2
+    let _28: unit
+    let _29: non_null
     let _30: non_null
-    let _31: non_null
-    let _32: non_null
+    let _31: usize
+    let _32: u32
     let _33: unit
-    let _34: non_null
-    let _35: unit
+    let _34: raw_pointer
+    let _35: non_null
     let _36: non_null
-    let _37: non_null
-    let _38: usize
-    let _39: u32
-    let _40: unit
-    let _41: raw_pointer
-    let _42: non_null
-    let _43: non_null
     block {
         block {
             _6 = address_of *(_0: t3).0.1
             _5 = call "track_parts::table::impl-Table-T::get_mut"<t4>(_6, _2)
-            _39 = variant_of _5
-            switch _39 {
+            _32 = variant_of _5
+            switch _32 {
                 1 => {
                 }
                 otherwise => {
@@ -7329,8 +7321,8 @@ fn "moq_session::hear::impl-Session::stopped"(_0: non_null, _1: non_null, _2: t0
         return 0:unit
     }
     _8 = address_of *(_4: t4).0.0
-    _39 = variant_at *(_8: t6)
-    switch _39 {
+    _32 = variant_at *(_8: t6)
+    switch _32 {
         9 => {
             _9 = address_of *(_8: t6).9.0
             _10 = address_of *(_9: t7)
@@ -7343,52 +7335,45 @@ fn "moq_session::hear::impl-Session::stopped"(_0: non_null, _1: non_null, _2: t0
             _15 = address_of *(_1: t9)
             _18 = call "moq_session::hear::impl-Session::withdraw"(_13, _15, _16, _17)
         }
-        8 => {
-            _23 = _2
-            _24 = construct t10.2(_3)
-            _20 = address_of *(_0: t3)
-            _22 = address_of *(_1: t9)
-            _25 = call "moq_session::session::impl-Session::conclude"(_20, _22, _23, _24)
-        }
         otherwise => {
         }
     }
     block {
         block {
-            _27 = address_of *(_0: t3).0.1
-            _26 = call "track_parts::table::impl-Table-T::get_mut"<t4>(_27, _2)
-            _39 = variant_of _26
-            switch _39 {
+            _20 = address_of *(_0: t3).0.1
+            _19 = call "track_parts::table::impl-Table-T::get_mut"<t4>(_20, _2)
+            _32 = variant_of _19
+            switch _32 {
                 1 => {
                 }
                 otherwise => {
                     exit 0
                 }
             }
-            _28 = extract _26.1.0
+            _21 = extract _19.1.0
             block {
                 block {
-                    _30 = address_of *(_28: t4)
-                    _29 = call "moq_session::stream::impl-Stream::pipe_mut"(_30)
-                    _39 = variant_of _29
-                    switch _39 {
+                    _23 = address_of *(_21: t4)
+                    _22 = call "moq_session::stream::impl-Stream::pipe_mut"(_23)
+                    _32 = variant_of _22
+                    switch _32 {
                         1 => {
                         }
                         otherwise => {
                             exit 0
                         }
                     }
-                    _31 = extract _29.1.0
-                    _32 = address_of *(_31: t11)
-                    _33 = call "session_parts::pipe::impl-Pipe::reset"(_32, _3)
+                    _24 = extract _22.1.0
+                    _25 = address_of *(_24: t10)
+                    _26 = call "session_parts::pipe::impl-Pipe::reset"(_25, _3)
                     exit 1
                 }
             }
             exit 1
         }
     }
-    _34 = address_of *(_0: t3)
-    _35 = call "moq_session::session::impl-Session::touch"(_34, _2)
+    _27 = address_of *(_0: t3)
+    _28 = call "moq_session::session::impl-Session::touch"(_27, _2)
     return 0:unit
 }
 

@@ -18,7 +18,6 @@
 
 ## Related
 
-- [Vector kernels as fast as by hand](/quest/m9/simd-kernels-and-regressions.md) - fixes what `mir2rs` makes of `Simd`, which this search gains from too
 
 ## Hosts
 

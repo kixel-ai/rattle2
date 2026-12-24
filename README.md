@@ -621,47 +621,82 @@ With no bounds checks to stop at, LLVM filters four samples at a time, in both t
 
 ## Kernels on vectors
 
-[`rattle/h264_transform`](rattle/h264_transform/src/main.rt) has the SATD, the forward transform and the quantization of a 4x4 block from [`kodecs-h264`](https://github.com/moq-dev/kodecs/blob/df83e17e3e0e6193c0e7d907cd8e5b763989aae9/kodecs-h264/src/encode/transform.rs). [`rattle/wire_simd`](rattle/wire_simd/src/main.rt) reads runs of QUIC varints, and does the XOR with four repeating bytes that masks a WebSocket payload or a QUIC packet number. Only the payload is long enough for vectors. Each kernel is there twice, with `Simd<T, N>` and one element at a time.
+[`rattle/h264_transform`](rattle/h264_transform/src/main.rt) has the SATD, the forward transform and the quantization of a 4x4 block from [`kodecs-h264`](https://github.com/moq-dev/kodecs/blob/df83e17e3e0e6193c0e7d907cd8e5b763989aae9/kodecs-h264/src/encode/transform.rs). [`rattle/wire_simd`](rattle/wire_simd/src/main.rt) reads runs of QUIC varints, and does the XOR with four repeating bytes that masks a WebSocket payload or a QUIC packet number. Only the payload is long enough for vectors. Each kernel is there twice, with `Simd<T, N>` and one element at a time. Those of H.264 also take four blocks side by side on `Simd<i16, 16>` (`satd16x4`, `forward16x4`, `quant16x4`), and `satd16x16` sums the cost of a macroblock, as `kodecs-h264` now does by hand.
 
 | Claim | How we know |
 |---|---|
 | No kernel panics, overflows or reads out of bounds, and each ends (`#![never_panics]`, `#![total]`) | **Proven** |
-| **SATD, transform and quantization give what [the matrices](rattle/h264_transform/specs/Lib.antt) say,** with vectors and without, so the two are equal | **Proven** |
+| **SATD, transform and quantization give what [the matrices](rattle/h264_transform/specs/Lib.antt) say,** with vectors and without, and four at once, so all are equal. `satd16x16` is the sum over its 16 blocks | **Proven** |
 | **A run of varints** has as many values as fit, each as `kuic_base` [specifies it](#quic-base), and stops only at the end of either slice, with vectors and without | **Proven** ([`ReadsAll`](rattle/wire_simd/specs/Lib.antt)). The values after the run can be anything |
 | **A mask** changes each byte by the right one of the key, with vectors and without | **Proven** (`masked`) |
-| The Rust does what Rattle's interpreter does, on each set of registers | **Tested** on 151 and 238 inputs with SSE2, AVX2, NEON in QEMU, `simd128` and loops, with debug checks. SSE2 also runs in release, AddressSanitizer and Miri, and the loops in Miri and on armv7 |
-| It does what the original does | **Tested** against `kodecs-h264`'s source on 200,000 random blocks, and against other varint and mask code on 50,000 runs and 2,000 lengths. The RFCs' examples pass too |
+| The Rust does what Rattle's interpreter does, on each set of registers | **Tested** on 192 and 238 inputs with SSE2, AVX2, NEON in QEMU, `simd128` and loops, with debug checks. SSE2 also runs in release, AddressSanitizer and Miri, and the loops in Miri and on armv7 |
+| It does what the original does | **Tested** against `kodecs-h264`'s source on 200,000 random blocks and 20,000 macroblocks, and against other varint and mask code on 50,000 runs and 2,000 lengths. The RFCs' examples pass too |
 | Our tests see a wrong instruction | **Tested** by six planted mistakes in `mir2rs`, such as lanes in another order |
 
 **Rattle's proof says nothing about the instructions.** They are ours, and only tested.
 
-A script that `just rs-bench` has replaced compared them with loops over the lanes, which is all that `mir2rs` wrote before. LLVM still turns many of those into vectors. All are medians of five runs in turn. A macroblock is 16 blocks, and a run is 1,000 varints. "By hand" is kodecs-h264's scalar source for the first four, the usual `match` on the length for varints, and [tungstenite](https://github.com/snapview/tungstenite-rs)'s mask.
+A script that `just rs-bench` has replaced compared them with loops over the lanes (`--cfg mir2rs_scalar`), many of which LLVM still turns into vectors. Each is the median of five runs in turn, with their range. Both hosts also did other work, but the counts of instructions never changed. All are of a macroblock, which is 16 blocks, or of a run of 1,000 varints. "By hand" is the scalar source of `kodecs-h264` that we ported, or, for all 16 and for both steps, what [replaced it](https://github.com/moq-dev/kodecs/pull/456), which picks AVX2 as it runs. For varints it is the usual `match` on the length, and for the mask [tungstenite](https://github.com/snapview/tungstenite-rs)'s.
 
-| x86-64, Ryzen 9 9950X | Loops | SSE2 | Loops, AVX2 | AVX2 | By hand |
+| x86-64, Ryzen 9 9950X, ns | Loops | SSE2 | Loops, AVX2 | AVX2 | By hand |
 |---|---:|---:|---:|---:|---:|
-| SATD of a macroblock | 157 ns | 63 ns | 94 ns | 59 ns | 181 ns |
-| Transform | 212 ns | 71 ns | 98 ns | 119 ns | 163 ns |
-| Quantization | 171 ns | 124 ns | 126 ns | 97 ns | 193 ns |
-| Transform and quantization | 505 ns | 279 ns | 270 ns | 360 ns | |
-| Varints, all of one byte | 506 ns | 131 ns | 313 ns | 151 ns | 454 ns |
-| Varints, 95% of one byte | 570 ns | 329 ns | 415 ns | 311 ns | 584 ns |
-| Varints, half of one byte | 1,053 ns | 956 ns | 984 ns | 927 ns | 672 ns |
-| Mask of 1,200 bytes | 16.2 ns | 14.9 ns | 9.6 ns | 9.6 ns | 14.8 ns |
+| SATD, a block at a time | 152 (151–155) | 62 (62–63) | 93 (93–150) | 56 (56–57) | 180 (177–182) |
+| SATD, 4 blocks | 161 (160–164) | 43 (42–60) | 33 (32–54) | 18.4 (18.3–18.4) | |
+| SATD, all 16 | 139 (137–143) | 31 | 114 (109–377) | 11.5 (11.4–11.6) | 13.5 (13.4–13.9) |
+| Transform, a block at a time | 210 (208–212) | 70 (70–71) | 99 (97–100) | 70 (69–71) | 160 (160–161) |
+| Transform, 4 blocks | 96 (96–98) | 32 (31–34) | 55 (54–56) | 18.8 (18.6–19) | |
+| Quantization, a block at a time | 187 (183–190) | 111 (110–114) | 122 (121–126) | 85 (85–97) | 195 (189–198) |
+| Quantization, 4 blocks | 187 (186–190) | 104 (104–106) | 63 (63–102) | 49 (49–50) | |
+| Both steps, a block at a time | 529 (521–594) | 267 (264–271) | 278 (269–435) | 190 (189–191) | |
+| Both steps, 4 blocks | 299 (295–305) | 156 (154–156) | 131 (131–136) | 90 (89–136) | 185 (182–193) |
+| Varints, all of one byte | 497 (494–513) | 126 (124–130) | 332 (327–334) | 82 (81–84) | 447 (437–903) |
+| Varints, 95% of one byte | 506 (501–522) | 187 (186–194) | 340 (336–343) | 181 (175–185) | 631 (600–764) |
+| Varints, half of one byte | 668 (658–684) | 475 (464–484) | 554 (547–557) | 482 (478–506) | 683 (673–859) |
+| Mask of 1,200 bytes | 16.7 (16.7–16.8) | 15 (14.5–25.4) | 13.2 (13–13.3) | 12.8 (12.7–13.1) | 15.5 (13–24) |
 
-| | ARM64, Azure: loops | NEON | By hand | wasm32, in wasmtime: loops | `simd128` | By hand |
+| | ARM64, Neoverse-V3, ns: loops | NEON | By hand | wasm32, in wasmtime, cycles: loops | `simd128` | By hand |
 |---|---:|---:|---:|---:|---:|---:|
-| SATD of a macroblock | 189 ns | 80 ns | 186 ns | 1,604 cycles | 1,365 | 1,384 |
-| Transform | 201 ns | 99 ns | 178 ns | 1,426 | 1,981 | 1,220 |
-| Quantization | 259 ns | 203 ns | 246 ns | 1,526 | 1,102 | 1,451 |
-| Transform and quantization | 546 ns | 305 ns | | 3,074 | 3,814 | |
-| Varints, all of one byte | 225 ns | 436 ns | 478 ns | 2,386 | 1,267 | 3,645 |
-| Varints, 95% of one byte | 597 ns | 497 ns | 481 ns | 6,394 | 5,349 | 5,283 |
-| Varints, half of one byte | 1,719 ns | 1,500 ns | 883 ns | 14,730 | 14,489 | 6,007 |
-| Mask of 1,200 bytes | 28.5 ns | 26.9 ns | 19.3 ns | 2,221 | 160 | 93 |
+| SATD, a block at a time | 187 (187–188) | 80 | 187 | 1,577 (1,577–1,591) | 1,364 (1,343–1,370) | 1,399 (1,384–1,402) |
+| SATD, 4 blocks | 200 (200–201) | 64 | | 1,018 (999–1,030) | 420 (408–424) | |
+| SATD, all 16 | 160 | 55 | 43 | 2,615 (2,579–2,652) | 339 (302–346) | 229 (224–243) |
+| Transform, a block at a time | 189 (189–190) | 99 | 217 (216–218) | 1,417 (1,408–1,452) | 1,459 (1,450–1,465) | 1,426 (1,415–1,446) |
+| Transform, 4 blocks | 190 | 78 | | 1,007 (967–1,080) | 495 (484–508) | |
+| Quantization, a block at a time | 264 | 131 (131–219) | 247 (247–250) | 1,553 (1,544–1,558) | 573 (565–593) | 1,574 (1,534–1,601) |
+| Quantization, 4 blocks | 309 | 131 (131–132) | | 1,520 (1,504–1,568) | 448 (437–454) | |
+| Both steps, a block at a time | 554 (554–555) | 244 (244–245) | | 3,077 (3,065–3,177) | 2,654 (2,629–2,656) | |
+| Both steps, 4 blocks | 504 | 222 (221–222) | 362 (362–363) | 2,847 (2,828–3,243) | 1,242 (1,075–1,261) | 2,632 (2,592–2,815) |
+| Varints, all of one byte | 228 (228–233) | 172 | 478 (477–627) | 2,431 (2,402–2,786) | 1,183 (928–1,375) | 3,624 (3,535–4,041) |
+| Varints, 95% of one byte | 382 (379–383) | 335 (328–338) | 481 | 5,136 (4,594–5,165) | 4,499 (4,138–4,611) | 5,472 (5,392–5,517) |
+| Varints, half of one byte | 1,171 (1,146–1,177) | 1,132 (1,118–1,157) | 896 (880–898) | 10,430 (10,304–10,818) | 10,448 (10,202–10,565) | 5,834 (4,392–7,054) |
+| Mask of 1,200 bytes | 28.4 (28.3–28.7) | 25.9 (25.9–27.2) | 19.4 | 2,188 (1,991–2,206) | 143 (135–148) | 88 (75–91) |
 
-- **`kodecs-h264` is still faster.** Since [we took its source](https://github.com/moq-dev/kodecs/pull/456), it does four blocks at once by hand. That SATD takes 14 ns on x86-64 and 43 ns on ARM64. Both steps together take 164 ns on x86-64, and on ARM64 320 ns, which ours beats. Ours takes one block, as the original did.
-- **AVX2 and `simd128` lose to the loops in the transform,** though they execute fewer instructions. On AVX2 the caller loads 32 bytes right after the kernel stored them as two halves, and we think that it waits there.
-- **NEON loses to the loops if every varint is of one byte.** We don't know why.
+| Instructions | SSE2 | By hand | AVX2 | By hand | NEON | By hand | `simd128` | By hand |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| SATD, a block at a time | 1,796 | 6,356 | 1,588 | 5,556 | 1,165 | 4,285 | 4,105 | 8,554 |
+| SATD, 4 blocks | 906 | | 486 | | 644 | | 1,480 | |
+| SATD, all 16 | 870 | 536 | 320 | 534 | 492 | 552 | 1,744 | 1,332 |
+| Transform, a block at a time | 2,111 | 5,020 | 1,982 | 4,972 | 1,518 | 3,911 | 4,187 | 7,771 |
+| Transform, 4 blocks | 978 | | 502 | | 719 | | 1,640 | |
+| Quantization, a block at a time | 2,640 | 4,902 | 1,760 | 4,786 | 1,498 | 5,066 | 2,914 | 8,840 |
+| Quantization, 4 blocks | 2,213 | | 1,205 | | 1,090 | | 2,407 | |
+| Both steps, a block at a time | 4,625 | | 3,634 | | 2,926 | | 6,825 | |
+| Both steps, 4 blocks | 3,270 | 3,782 | 1,669 | 3,556 | 1,758 | 3,231 | 4,254 | 12,175 |
+| Varints, all of one byte | 4,534 | 15,021 | 3,287 | 15,021 | 3,157 | 13,018 | 10,248 | 24,025 |
+| Varints, 95% of one byte | 8,119 | 15,347 | 7,268 | 15,347 | 6,205 | 13,355 | 25,659 | 24,820 |
+| Varints, half of one byte | 17,752 | 18,340 | 17,619 | 18,340 | 14,125 | 16,511 | 56,940 | 32,960 |
+| Mask of 1,200 bytes | 421 | 400 | 255 | 180 | 473 | 316 | 1,223 | 689 |
+
+`just rs-bench h264_transform wire_simd` counts the instructions of ours and of those by hand, and `--wall` takes the time.
+
+- **Four blocks at once keep up with `kodecs-h264`,** but for some SATDs. Both steps together take from about half to 84% of its time. SATD takes 85% of its time in a build for AVX2. In one for any x86-64 it takes 2.3 times as long, since ours then stays with SSE2. On ARM64 it takes 1.3 times as long by the clock and 1.17 times by the cycles, for fewer instructions, and we don't know why. On wasm32 it takes 1.5 times as long, all of it for the checks below.
+- **Checked numbers are what wasm32 pays for.** Rattle proved `core` for 64 bits, so on 32 `mir2rs` checks arithmetic. In a build without those checks, `satd16x16` took 225 cycles, as `kodecs-h264` does, and the run of mixed varints took 3,753, less than by hand. The checks stay until there is a proof.
+- **The transform of one block is no faster than a loop on `simd128`.** It runs half the instructions, but wasmtime stores some arguments of each call as 4 bytes and loads them as 8, for which the CPU waits, in the loops too. With four blocks at once there are a quarter of the calls, and it takes half the time of the loops.
+- **Varints of mixed lengths** load 2, 4 or 8 bytes at once, and no longer one at a time. That halved their time on x86-64, where they now beat the code by hand. On ARM64 they still take 1.26 times as long by the clock, though as many cycles in another run.
+
+**Why some lost to the loops**, as they did before:
+
+- **AVX2 waited for its own stores.** LLVM stored 32 bytes as the two halves they came from, and the caller then loaded all of them, which a CPU can't forward: 25 times for a macroblock's transform. `mir2rs` now keeps what a shuffle gives in one register, with an `asm!` of no instructions. LLVM doesn't unroll a loop with an `asm!`, so nothing else has one but a cast that widens on AVX2.
+- **wasm has no shift by a different amount for each lane,** and LLVM makes such shifts from a multiplication by powers of two, one lane at a time. It also stored some vectors lane by lane. An instruction that changes nothing hides both from it.
+- **NEON had too many instructions, not slow ones.** The Neoverse-V3 ran two vector instructions in a cycle, and eight varints took 19, to look at their lengths and widen them to 64 bits. A table lookup for each register does it now, and a multiplication gathers the eight top bits.
 
 ### A start code, and the low-level helpers
 
@@ -725,7 +760,9 @@ It differs from Rust's `rangemap` in what it does with an empty range, which has
 | **Ranges are in order, not empty, and have a gap between any two** (`Apart`). So both sets have the same ranges for the same numbers ([`same`](rattle/kuic_base/lemmas/Ranges.antt)) | **Proven**, as an invariant of both types |
 | The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on [462 recorded inputs](rattle/kuic_base/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, and by `just parity kuic_base` on 2 million random inputs of each kind |
 
-**It differs from `kuic` inside, not in its answers.** The array finds the ranges that change by two binary searches and moves the others once, where `kuic` merges one at a time. The tree is [`rangemap`](#ranges)'s, and like `kuic`'s needs no heap until it has a second range. A decoder reads from a `&[u8]`, not any `bytes::Buf`. `elts` isn't ported, nor `VarInt::from_u64_unchecked`. [`plain.rt`](rattle/kuic_base/src/plain.rt) is what Rust can call: both sets, as `Offsets` and `Packets`, and varints as numbers. That it ends and doesn't panic is **proven**. That it answers as the types below it is only **tested**, by its recorded calls. We haven't compared speeds.
+**It differs from `kuic` inside, not in its answers.** The array finds the ranges that change by two binary searches and moves the others once, where `kuic` merges one at a time. The tree is [`rangemap`](#ranges)'s, and like `kuic`'s needs no heap until it has a second range. A decoder reads from a `&[u8]`, not any `bytes::Buf`. `elts` isn't ported, nor `VarInt::from_u64_unchecked`. [`plain.rt`](rattle/kuic_base/src/plain.rt) is what Rust can call: both sets, as `Offsets` and `Packets`, and varints as numbers. That it ends and doesn't panic is **proven**. That it answers as the types below it is only **tested**, by its recorded calls.
+
+**A varint is loaded in one piece,** of 1, 2, 4 or 8 bytes. That took 18% off the instructions of our recorded varints, 8% off those of [`kuic_wire`](rattle/kuic_wire)'s written frames, 3% off its frames and parameters that are read, and under 1.5% off all else that uses it. Nothing took more. We haven't compared speeds with `kuic`.
 
 ## QUIC buffers
 

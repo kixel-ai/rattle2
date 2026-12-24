@@ -1,3 +1,4 @@
+pub mod Allows
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, length, min, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
 from Rattle.track_parts.types use group-Chunk, group-Group, ledger-Entry, owed-Owed, table-Id, tail-Gap, timeline-Timeline

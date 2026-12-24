@@ -50,3 +50,11 @@ pub at_of : (old new : Spaces) (space of : SpaceId) (lent : Option (MutValue Num
     → Lends old new of lent → lent ≡ Some it → of ≡ space → Changes it.old it.new → At old new space Changes
 at_of old new space of lent it Changes lends is same changes =
     lends_at old new space it Changes (subst (λ of. Lends old new of (Some it)) same (subst (Lends old new of) is lends)) changes
+
+-- When the wait for an ACK of 1-RTT began is as before, if it is in the space that changed.
+pub lends_since : (old new : Spaces) (space : SpaceId) (it : MutValue NumberSpace) → Lends old new space (Some it) → it.new.acks.since ≡ it.old.acks.since
+    → new.«data».acks.since ≡ old.«data».acks.since
+lends_since old new space it lends same_ =
+    at_each (λ it. elim it [ Some it ↦ it.acks.since | None ↦ None ]) (λ before after. after ≡ before) old new space
+      (λ before after. after.acks.since ≡ before.acks.since) (λ before after is. is) (λ it. refl)
+      (lends_at old new space it (λ before after. after.acks.since ≡ before.acks.since) lends same_) SpaceId.Data

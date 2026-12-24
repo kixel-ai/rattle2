@@ -1,7 +1,8 @@
-//! Runs `kuic_packets_out` as a connection does, with toy keys, and prints what the peer reads of each datagram.
+//! Runs `kuic_packets_out` and `kuic_packets_in` as a connection does, with toy keys, and prints what comes of each datagram.
 //!
-//! `rattle/kuic_packets.sh` compiles it unproved, and has Rattle's interpreter run it too. Its argument is how many random
-//! connections to run, or `bulk` to time packets of one stream.
+//! `scenes` and `chance` read what is sent by a reader of their own. `hear` reads made-up packets, and `pair` has two ends talk
+//! over a bad network. `rattle/kuic_packets.sh` compiles it unproved, and has Rattle's interpreter run it too. Its argument is how
+//! many random connections of each kind to run, or `bulk` to time packets of one stream.
 
 #![targets("x86_64-linux")]
 

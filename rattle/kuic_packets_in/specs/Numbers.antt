@@ -2,7 +2,7 @@
 from Prim.Native.Nat use ℕ
 from Rattle.kuic_ack.types use ecn-EcnCounts as EcnCounts
 from Rattle.kuic_base.specs.Sets use covers
-from Rattle.kuic_numbers.specs use Inserts
+from Rattle.kuic_numbers.specs use Inserts, Queued
 from Rattle.kuic_packet.types use SpaceId
 from Rattle.kuic_packets_in.types use datagram-Mark as Mark
 from Rattle.kuic_spaces.specs use numbers_at
@@ -32,15 +32,22 @@ marked (Some Mark.Ect0) it = record it { ect0 = one_more it.ect0 }
 marked (Some Mark.Ect1) it = record it { ect1 = one_more it.ect1 }
 marked (Some Mark.Ce) it = record it { ce = one_more it.ce }
 
--- The packet was read, so it counts. Of all that is to be acknowledged after that, only this one is new.
-abbrev pub Hears : (number : ℕ) → Option Mark → (before after : NumberSpace) → Type 0
-Hears number mark before after =
+abbrev is_ce : Option Mark → Bool
+is_ce (Some Mark.Ce) = true
+is_ce _ = false
+
+-- The packet was read, so it counts, and is to be acknowledged. Nothing else is that wasn't before. An ACK is due if one was, if the packet
+-- needs one `at_once`, or if the network was congested (RFC 9000, section 13.2.1).
+abbrev pub Hears : (number : ℕ) (at_once : Bool) → Option Mark → (before after : NumberSpace) → Type 0
+Hears number at_once mark before after =
     (after ≡ record before { rx_packet = max before.rx_packet number; acks = after.acks; ecn_counters = marked mark before.ecn_counters })
     × ((key : ℕ) → covers after.acks.ranges key ≡ true → key ≡ number ⊎ covers before.acks.ranges key ≡ true)
+    × ((key : ℕ) → (key ≡ number ⊎ covers before.acks.ranges key ≡ true) → Queued key after.acks.ranges)
+    × (before.acks.is_due ≡ true ⊎ at_once ≡ true ⊎ is_ce mark ≡ true → after.acks.is_due ≡ true)
 
 -- The same, if the path has the space still: a handshake may end before its last packet does.
-abbrev pub HearsAt : (old new : Spaces) → SpaceId → (number : ℕ) → Option Mark → Type 0
-HearsAt old new space number mark = elim (numbers_at old space) [ Some _ ↦ At old new space (Hears number mark) | None ↦ new ≡ old ]
+abbrev pub HearsAt : (old new : Spaces) → SpaceId → (number : ℕ) (at_once : Bool) → Option Mark → Type 0
+HearsAt old new space number at_once mark = elim (numbers_at old space) [ Some _ ↦ At old new space (Hears number at_once mark) | None ↦ new ≡ old ]
 
 -- Whether no higher number was read before.
 abbrev pub is_newest : Spaces → SpaceId → (number : ℕ) → Bool

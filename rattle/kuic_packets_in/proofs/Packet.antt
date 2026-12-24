@@ -1,0 +1,22 @@
+-- What reading a packet changes.
+from RattleGenerated.Prelude use ThisTarget
+mod Packet ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_packets_in.crate.needs as needs
+from Rattle.kuic_base.contracts use array_range_set-ArrayRangeSet-read-Hidden
+from Rattle.kuic_packets_in.specs.Lemmas.Numbers use lends_since
+from Rattle.kuic_spaces.specs use Lends
+from Rattle.std.contracts use
+    collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, collections-vec_deque-VecDeque-read-Hidden
+from RattleGenerated.Prelude use ◌≡◌
+from std.Path use subst
+
+pub packet-impl-Contents-a-note-returns-clause-quiet {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄
+    → needs.packet-impl-Contents-a-note-returns-clause-quiet-goal {𝓁}
+packet-impl-Contents-a-note-returns-clause-quiet generics known =
+    let it = known.in-Some.field-0 in
+    let old = known.args.path.old.spaces in
+    let new = known.borrow-get_mut.new in
+    let lent = subst (Lends old new known.space.result) known.in-Some.is known.get_mut-numbers.ensures.lends in
+    let same : it.new.acks.since ≡ it.old.acks.since = grind_qf only (known.if-is_newest, known.insert.ensures.due, known.after-if-is_urgent) in
+    grind_qf only (lends_since old new known.space.result it lent same, known.end-path)

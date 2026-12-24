@@ -4,6 +4,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Frames
 pub mod Open
+pub mod Packet
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.kuic_packets_in.specs.Lemmas.Credit use arms_more

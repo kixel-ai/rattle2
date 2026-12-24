@@ -9,7 +9,7 @@ fn chain() -> [Crate; 3] {
     [library("a"), library("b"), program("c")]
 }
 
-const PROVE: Mode = Mode::Prove { executable: false };
+const PROVE: Mode = Mode::Prove { executable: None };
 
 /// The names of all that a step reads, and of all that those read.
 fn below(plan: &Plan, id: StepId, found: &mut BTreeSet<String>) {

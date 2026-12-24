@@ -1,0 +1,55 @@
+//! What each worker gets, already open.
+
+use std::net::{TcpListener, UdpSocket};
+use std::os::linux;
+
+/// What Linux gave a number to. `OwnedFd::from_raw_fd` may panic, so it can't be that.
+pub struct Descriptor {
+    number: u32,
+}
+
+impl Descriptor {
+    /// Takes the answer of a call that opens something.
+    pub fn of(answer: isize) -> Option<Descriptor> {
+        Some(Descriptor { number: u32::try_from(answer).ok()? })
+    }
+
+    pub fn number(&self) -> u32 {
+        self.number
+    }
+}
+
+impl Drop for Descriptor {
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    fn drop(&mut self) {
+        // SAFETY: only this value has the number, since `of` got it new from Linux.
+        unsafe { linux::close(self.number) };
+    }
+}
+
+/// What `epoll` calls each. A stream is its slot, after these.
+pub const LISTENER: u64 = 0;
+pub const TIMER: u64 = 1;
+pub const BELL: u64 = 2;
+pub const DATAGRAMS: u64 = 3;
+pub const STREAMS: u64 = 4;
+
+/// What one worker has.
+pub struct Files {
+    pub shard: shard::Setup,
+    pub poll: Descriptor,
+    pub timer: Descriptor,
+    pub socket: UdpSocket,
+    /// Only the first worker has it, and shares out who comes.
+    pub listener: Option<TcpListener>,
+}
+
+impl Drop for Files {
+    /// Closes what it has open.
+    #[partial]
+    #[never_panics]
+    #[unconfined]
+    fn drop(&mut self) {}
+}

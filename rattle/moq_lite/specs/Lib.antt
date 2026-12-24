@@ -1,5 +1,6 @@
 -- The names that the crate's clauses use.
 
+pub mod Allows
 pub from Rattle.core.specs.Text.Utf8 use IsUtf8
 pub from Rattle.moq_coding.types use lite-Version as Version
 

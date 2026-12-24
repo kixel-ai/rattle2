@@ -28,7 +28,7 @@ use serde::Serialize;
 use snek::explain::{self, Record, Was};
 use snek::ledger::{self, Standing, Target};
 use snek::manifest::{Manifest, name_of};
-use snek::plan::{Aim, Claim, Crate, Kind, Logic, Mode, Plan, Printing, Tools};
+use snek::plan::{Aim, Claim, Crate, Kind, Level, Logic, Mode, Plan, Printing, Tools};
 use snek::session::{Policy, Session, State, Toolchain};
 use snek::{answers, goals};
 use std::collections::{BTreeMap, BTreeSet};
@@ -118,6 +118,9 @@ enum Task {
         /// Also compile the last crate, a program, to .tmp/proofs/NAME
         #[arg(long, group = "mode")]
         executable: bool,
+        /// The same, and as fast as Rattle can make it
+        #[arg(long, group = "mode")]
+        o3: bool,
         /// Prove the last crate, a library, with its #[test] functions, and run them
         #[arg(long, group = "mode")]
         tests: bool,
@@ -327,7 +330,7 @@ impl Host {
                 let record = self.repo.record(&last.folder, *target)?;
                 let only = record.as_ref().map(|it| it.only.clone());
                 let mode = match target {
-                    Target::Mir => Mode::Prove { executable: false },
+                    Target::Mir => Mode::Prove { executable: None },
                     Target::Linux if last.files.contains_key("src/lib.rt") => Mode::Tests,
                     Target::Trial => match only {
                         Some(only) => Mode::Trial { only },
@@ -727,6 +730,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             no_cache,
             write,
             executable,
+            o3,
             tests,
             unproved,
             out,
@@ -736,13 +740,17 @@ fn run(cli: Cli) -> Result<ExitCode> {
             if let Some(out) = out {
                 host.out = out;
             }
+            let level = match o3 {
+                true => Some(Level::O3),
+                false => executable.then_some(Level::Default),
+            };
             let mode = match (tests, unproved) {
                 (true, _) => Mode::Tests,
                 (_, true) => Mode::Unproved,
-                _ => Mode::Prove { executable },
+                _ => Mode::Prove { executable: level },
             };
             let words = match chosen.crates.is_empty() {
-                true if mode != (Mode::Prove { executable: false }) => bail!("say which crate"),
+                true if mode != (Mode::Prove { executable: None }) => bail!("say which crate"),
                 true => host.manifest.programs().map(str::to_owned).collect(),
                 false => chosen.crates,
             };

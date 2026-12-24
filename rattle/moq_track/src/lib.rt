@@ -1,4 +1,4 @@
-//! moq-net's tracks, groups, readers and cache for one owner, as a library for other crates of Rattle.
+//! The engine, for crates above it. `main.rt` is the same as a program, which gives the MIR that `mir2rs` translates.
 #![never_panics]
 
 pub mod cases;

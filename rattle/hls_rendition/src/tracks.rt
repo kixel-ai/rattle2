@@ -339,7 +339,9 @@ impl Tracks {
     }
 
     /// The init segment of the newest track.
-    pub fn init(&self) -> &Option<Token> {
+    pub fn init(&self) -> &Option<Token>
+        ensures { result.now ≡ specs.init_of self.now }
+    {
         match &self.next {
             Some(next) => &next.init,
             None => self.now.init(),

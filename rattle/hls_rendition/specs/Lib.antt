@@ -452,6 +452,10 @@ phase_of it = elim it.over [
   | None ↦ elim it.next [ Some _ ↦ cond it.is_dropped Ended Live | None ↦ it.now.lister.window.phase ]
 ]
 
+-- The init segment of the newest track, once that is built.
+abbrev pub init_of : Tracks → Option Token
+init_of it = elim it.next [ Some next ↦ next.init | None ↦ it.now.init ]
+
 -- It changes whenever the playlist starts anew.
 abbrev pub epoch_of : Tracks → Epoch
 epoch_of it = record { changes = it.changes; resets = elim it.next [ Some _ ↦ 0 | None ↦ it.now.lister.window.resets ] }

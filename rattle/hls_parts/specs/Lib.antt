@@ -7,7 +7,7 @@ from Rattle.hls_parts.types use Cutting, Gone, Ready, TooFar, Wait, Whole, cut-C
     reload-Answer as Answer, reload-Request as Request
 from Rattle.hls_playlist.types use media-Open as Open, media-Part as Part
 pub from Rattle.hls_rendition.specs use epoch_of, Each, Entry, all_shown, drop, get_elem?, shown_as, tag_of
-from Rattle.hls_rendition.specs use HasOpen, Pairs, entries, is_gap, newest_track, phase_of
+from Rattle.hls_rendition.specs use HasOpen, Pairs, entries, init_of, is_gap, newest_track, phase_of
 from Rattle.hls_rendition.types use listed-Listed as Listed, track-Open as Unlisted, track-Track as Track, tracks-Tracks as Tracks
 from Rattle.hls_window.types use Live
 from RattleOwnership.References use RefValue
@@ -212,4 +212,4 @@ abbrev pub Answers : (tracks : Tracks) (index : Index) → Option Request → An
 Answers tracks index request Ready = (phase_of tracks ≢ Live) ⊎ ((it : Request) → Asks tracks request it → HasAsked index it)
 Answers tracks index request TooFar = (it : Request) × Asks tracks request it × IsAhead index it
 Answers tracks index request Wait = (phase_of tracks ≡ Live) × ((it : Request) → Asks tracks request it
-    → IsBehind tracks index ⊎ ((index.«open» ≡ Some it.segment) ⊎ (HasAsked index it → ⊥)))
+    → IsBehind tracks index ⊎ (((index.«open» ≡ Some it.segment) × (init_of tracks ≡ None)) ⊎ (HasAsked index it → ⊥)))

@@ -8,7 +8,7 @@ mod trip;
 
 ghost { use Rattle.flate_deflate.specs as deflate };
 ghost { use Rattle.flate_inflate.specs as inflate };
-ghost { from Rattle.moq_data.specs.Flate use bound };
+ghost { from Rattle.moq_data.specs.Flate use bound, joined };
 ghost { from std.Option use some };
 
 pub use trip::round_trip;
@@ -61,6 +61,26 @@ pub enum Refused {
     Malformed,
 }
 
+/// The parts of a frame, each of 1 MiB but the last.
+#[derive(Drop)]
+pub struct Segments {
+    of: std::vec::IntoIter<Vec<u8>>,
+}
+
+impl Segments {
+    /// Takes the next part.
+    pub fn next(&mut self) -> Option<Vec<u8>>
+        ensures {
+            elim result [
+              | Some part ↦ joined self.old.of ≡ part ++ joined self.new.of
+              | None ↦ joined self.old.of ≡ []
+            ]
+        }
+    {
+        self.of.next()
+    }
+}
+
 /// Reads them.
 #[derive(Drop)]
 pub struct Decoder {
@@ -84,14 +104,16 @@ impl Decoder {
 
     /// Reads the next frame, which says that it has `size` bytes. After an error, the rest of the group is refused too.
     ///
-    /// A size that no frame this long can have is refused before anything is allocated for it.
-    pub fn frame(&mut self, sent: &[u8], size: usize) -> Result<Vec<u8>, Refused>
+    /// A size that no frame this long can have is refused before anything is allocated for it. Any other costs a copy of
+    /// `sent`, a window of 98,625 bytes at most, and segments with room for twice what the frame gives before it ends or
+    /// is refused.
+    pub fn frame(&mut self, sent: &[u8], size: usize) -> Result<Segments, Refused>
         ensures {
             specs.Answers sent.now size (2 ^ usize_bits) (inflate.kept self.old.of) (inflate.kept self.new.of) result
         }
     {
         match self.of.frame(sent, size) {
-            Ok(frame) => Ok(frame),
+            Ok(segments) => Ok(Segments { of: segments.into_iter() }),
             Err(flate_inflate::Refused::WrongSize) => Err(Refused::WrongSize),
             Err(flate_inflate::Refused::Malformed) => Err(Refused::Malformed),
         }

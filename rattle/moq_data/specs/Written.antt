@@ -12,6 +12,10 @@ pub joined-none : joined [] ≡ []
 unfolding joined
 joined-none = refl
 
+pub joined-first : (x : List ℕ) (xs : List (List ℕ)) → joined (x ∷ xs) ≡ x ++ joined xs
+unfolding joined
+joined-first x xs = refl
+
 pub joined-length : (xs : List (List ℕ)) → AreSegments xs → length (joined xs) ≡ length xs * 1048576
 unfolding joined
 joined-length [] h = refl

@@ -383,9 +383,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5f75376cdd048a779756122d303fbc591883b726d51683b0d6f681990d188f3f"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "r-efi",
  "rand_core",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -843,6 +845,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_model"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "nix"
 version = "0.32.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -908,6 +917,7 @@ dependencies = [
  "moq-stats",
  "rand",
  "rand_pcg",
+ "rattle-model",
  "serde_json",
  "swole",
 ]
@@ -1046,6 +1056,16 @@ name = "rattle-ir"
 version = "0.0.0"
 dependencies = [
  "sha2",
+]
+
+[[package]]
+name = "rattle-model"
+version = "0.0.0"
+dependencies = [
+ "bytes",
+ "flate2",
+ "getrandom",
+ "moq_model",
 ]
 
 [[package]]

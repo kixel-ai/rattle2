@@ -754,13 +754,14 @@ key.retire();                                                     // Without thi
 | | |
 |---|---|
 | **No two calls of `encrypt` on one key have the same nonce,** whatever the IV, in any order of calls that the contracts allow ([`NeverTwice`](rattle/kuic_seal/specs/Nonces.antt)). A call that writes nothing uses up its number too | **Proven**, as an invariant of `SealingKey` |
-| A number may be skipped, as by a packet that was given up, but none comes again, also after its path closed | **Proven**: `seal` can't be called then |
+| A path's numbers may be skipped, as by a packet that was given up, but never go back. If its ID is opened again, it goes on above them | **Proven**, by what `seal` asks for |
+| A path that closed seals nothing more | **Tested** only, as the key doesn't know which paths are open |
 | No key phase seals with the key before, and none is copied, or lost without `retire` | **Proven**: `SealingKey` is linear, and `update` takes the old one's place |
 | [Our nonce](rattle/kuic_seal/specs/Nonces.antt) is the one of the two RFCs | Written after them. The example in figure 3 of RFC 10069 comes out |
 | An implementation of `PacketKey` calls its cipher once for each `encrypt`, with that path and number, and the cipher makes the nonce of them as the RFCs say | Trusted. For [`native_crypto`](#foreign-calls) that is `rustls` |
 | No two `SealingKey`s have the same secret and IV | Trusted. Rattle doesn't see secrets, so whoever derives them has to |
 | The AEAD hides and protects what it seals if no nonce comes twice | Trusted |
-| [A connection's paths](rattle/kuic_recovery/src/sealing.rt) that open, close and share a key over its phases, such as path 1 from packet 0 after packet 100 on path 0, give the same packets as `kuic`'s | **Tested** by `seal_cases`, [as below](#quic-recovery) |
+| [A connection's paths](rattle/kuic_recovery/src/sealing.rt) that open, close and share a key over its phases, such as path 1 from packet 0 after path 0 has sent some, give the same packets as `kuic`'s | **Tested** by `seal_cases`, [as below](#quic-recovery) |
 
 **This holds only as long as the caller is Rattle.** A contract is no check at run time, and Rust ignores ours. Rust can forget a key, which does no harm, but could also copy one that an export hands it, or call `encrypt` with an old number. So keep the key inside: `mir2rs` refuses a public linear type.
 

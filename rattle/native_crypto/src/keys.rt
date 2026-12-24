@@ -5,7 +5,7 @@ use kuic_packet::{HeaderKey, PacketKey, Sent};
 
 use crate::foreign;
 
-/// Seals the packets that this side sends.
+/// Seals the packets that this side sends. It may be forgotten: a connection wraps it in the linear `kuic_seal::SealingKey`.
 #[derive(Drop)]
 pub struct SealingKey {
     key: foreign::PacketKey,

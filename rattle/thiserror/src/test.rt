@@ -1,0 +1,96 @@
+use std::error::Error as _;
+use crate::Error;
+
+#[derive(Debug, Clone, Drop, PartialEq, Eq, Error)]
+#[non_exhaustive]
+enum Inner {
+    /// A variant's docs aren't shown.
+    #[error("no error")]
+    Cancel,
+    #[error("app code={0}")]
+    App(u16),
+    #[error("hex {0:#06x} and {0}, below {most}", most = 8 * 100)]
+    Hex(u32),
+    #[error("nothing shown")]
+    Quiet(u16),
+    #[error("{1} before {0:?}")]
+    Two(u8, u8),
+    #[error("priority {existing} does not match {intended:?}")]
+    Mismatch {
+        /// Nor are a field's.
+        existing: u8,
+        intended: u8,
+    },
+}
+
+#[derive(crate::Error, Debug, Drop)]
+enum Outer {
+    #[error(transparent)]
+    Inner(#[from] Inner),
+    #[error("io: {0:?}")]
+    Other(#[source] Inner),
+    #[error("why: {0}")]
+    Why(/** A doc is no mark. */ Inner),
+    #[error("failed to open {0}")]
+    Open(&'static str, #[source] Inner),
+    #[error("at {place}")]
+    At { place: u8, #[source] why: Inner },
+    #[error("at {place}: {source}")]
+    Named { source: Inner, place: u8 },
+}
+
+#[derive(Debug, Drop, Error)]
+#[error("a unit")]
+#[non_exhaustive]
+struct Unit;
+
+#[derive(Debug, Drop, Error)]
+#[error("refused: {0}")]
+struct Refused(#[from] pub Inner);
+
+#[derive(Debug, Drop, Error)]
+#[error("limit {max} of {count}")]
+struct Limit {
+    pub max: usize,
+    count: usize,
+}
+
+/// What it shows, then what its source does.
+#[partial]
+fn shown(it: &(dyn std::error::Error + Drop + 'static)) -> String {
+    match it.source() {
+        Some(source) => format!("{it} < {source}"),
+        None => format!("{it}"),
+    }
+}
+
+fn asked() -> Result<(), Outer> {
+    Err(Inner::App(7))?
+}
+
+// The crate of that name shows each of these the same.
+#[test]
+#[partial]
+fn shows_what_the_attributes_say() {
+    assert!(shown(&Inner::Cancel) == "no error");
+    assert!(shown(&Inner::App(7)) == "app code=7");
+    assert!(shown(&Inner::Hex(300)) == "hex 0x012c and 300, below 800");
+    assert!(shown(&Inner::Quiet(3)) == "nothing shown");
+    assert!(shown(&Inner::Two(1, 2)) == "2 before 1");
+    assert!(shown(&Inner::Mismatch { existing: 1, intended: 2 }) == "priority 1 does not match 2");
+    assert!(shown(&Unit) == "a unit");
+    assert!(shown(&Refused::from(Inner::Cancel)) == "refused: no error < no error");
+    assert!(shown(&Limit { max: 1, count: 2 }) == "limit 1 of 2");
+}
+
+#[test]
+#[partial]
+fn a_source_comes_from_its_mark_or_name() {
+    assert!(shown(&asked().unwrap_err()) == "app code=7");
+    assert!(shown(&Outer::Inner(Inner::Cancel)) == "no error");
+    assert!(shown(&Outer::Other(Inner::App(9))) == "io: App(9) < app code=9");
+    assert!(shown(&Outer::Why(Inner::Cancel)) == "why: no error");
+    assert!(shown(&Outer::Open("it", Inner::Cancel)) == "failed to open it < no error");
+    assert!(shown(&Outer::At { place: 3, why: Inner::Cancel }) == "at 3 < no error");
+    assert!(shown(&Outer::Named { source: Inner::Cancel, place: 4 }) == "at 4: no error < no error");
+}

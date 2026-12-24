@@ -32,7 +32,7 @@ Rattle supports `macro_rules!` (and compiled `ietf/parameters.rs`'s `encode_para
 
 | Proc macro | `kixel-net` sans-IO | `moq-net` sans-IO | Disposition |
 |---|---|---|---|
-| `#[derive(thiserror::Error)]` / `#[error(...)]` / `#[from]` | 7 types (`auth`, `goaway`, `identity`, `path/mod`, `route/mod`, `transport`, `transport/memory`) | 7 types in 5 files (`error`, `coding/{decode,encode,varint}`, `model/time`) | Replace with manual `Display` + `Error` + `From` impls (or a small `macro_rules!`). |
+| `#[derive(thiserror::Error)]` / `#[error(...)]` / `#[from]` | 7 types (`auth`, `goaway`, `identity`, `path/mod`, `route/mod`, `transport`, `transport/memory`) | 7 types in 5 files (`error`, `coding/{decode,encode,varint}`, `model/time`) | Keep it: [`rattle/thiserror`](thiserror/src/lib.rt) derives it. |
 | `#[derive(num_enum::{FromPrimitive, TryFromPrimitive, IntoPrimitive})]` | 0 | 4 files (`ietf/{parameters,group}`, `lite/{announce,stream}`) | Replace with explicit `From`/`TryFrom` `match` arms (or a small `macro_rules!`). |
 | `#[derive(serde::{Serialize, Deserialize})]` | 1 type (`auth.rs:132` `Token`); `path/{mod,prefix}.rs` are already manual | `stats*.rs` (5 files); `version.rs` is already manual | Keep `serde` in thin Rust wrappers outside Rattle. |
 | `#[kio::machine]` / `#[kio::wrapper]` | 0 (`--no-default-features` erases `async` wrappers) | 0 (`--no-default-features` erases `#[cfg_attr(feature = "async", kio::wrapper)]`) | Not present in sans-IO builds; stays in thin Rust `async` glue. |
@@ -136,7 +136,7 @@ Inside `moq-net`'s `model/` (94 `Bytes` / 4 `BytesMut` / 3 `Buf` references), `b
 | 9 | `serde` | 5 files in `moq-net` (`version.rs`, `stats*.rs`); 3 in `kixel-net` (`auth.rs`, `path/{mod,prefix}.rs`) | **Thin Rust around Rattle** | Proc-macro derives are unsupported and serialization is a Rust/JSON boundary concern, not a wire-protocol invariant. Implement `Serialize`/`Deserialize` on the thin Rust wrapper types delegating to Rattle `as_str()` / `TryFrom<&str>`. |
 | 10 | `url` | 1 file (`moq-net/src/auth/tokens.rs`, 36 mentions; dead code without `async` except token query rewriting) | **Thin Rust around Rattle** | RFC 3986 URL / query-string rewriting belongs in Rust `url` beside the dialer/reconnect layer, never inside Rattle. |
 | 11 | `tracing` | 11 files in `moq-net` (27 macro calls; 0 in `kixel-net`) | **No-op `macro_rules!` stand-in (or return structured events to thin Rust)** | Keep Rattle crates confined (zero IO / global subscriber state). Provide a 10-line `macro_rules!` no-op `tracing` stub for `trace!`/`debug!`/`info!`/`warn!`/`error!` during porting (expanding to `{}` so match arms parse), or emit structured diagnostic enums at the Rust boundary where needed. |
-| 12 | `thiserror` | 5 files in `moq-net`, 7 types in `kixel-net` | **Delete / manual `Display` + `Error` + `From`** | Proc macro unsupported; 14 small enums total — trivial manual impls or a ~30-line `macro_rules!` helper. |
+| 12 | `thiserror` | 5 files in `moq-net`, 7 types in `kixel-net` | **Keep**, from [`rattle/thiserror`](thiserror/src/lib.rt) | Its derive takes the same attributes. |
 | 13 | `num_enum` | 4 files in `moq-net` (`ietf/{parameters,group}`, `lite/{announce,stream}`), 0 in `kixel-net` | **Delete / manual `From` + `TryFrom`** | Proc macro unsupported; only 6 small wire enums total — explicit `match` arms are cleaner to prove bijective in Rattle. |
 
 ---

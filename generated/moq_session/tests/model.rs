@@ -26,9 +26,9 @@ const SUBSCRIBE: u64 = 1;
 /// What a peer says that has no such track.
 const NOT_FOUND: u32 = 0x33;
 
-/// What the publisher writes into each group: one frame, longer than a lane holds.
-fn frame(key: u64) -> Vec<u8> {
-    (0..12).map(|it| (key * 50 + it) as u8).collect()
+/// What the publisher writes into each group: one frame.
+fn frame(key: u64, size: u64) -> Vec<u8> {
+    (0..size).map(|it| (key * 50 + it) as u8).collect()
 }
 
 /// The rule that the planted bugs break.
@@ -58,8 +58,9 @@ struct Scene {
     /// The subscriber may leave, or ask for an end before this group.
     leaves: bool,
     ends: Option<u64>,
-    /// How many bytes a direction of a stream holds.
+    /// How many bytes a direction of a stream holds, and a group's frame has.
     room: usize,
+    size: u64,
     /// How many streams an endpoint has, and groups at once for the subscription.
     streams: u32,
     at_once: u32,
@@ -76,6 +77,7 @@ const SCENE: Scene = Scene {
     leaves: false,
     ends: None,
     room: 64,
+    size: 12,
     streams: 256,
     at_once: 32,
     is_setup_late: false,
@@ -170,6 +172,8 @@ struct End {
     end: Endpoint,
     streams: BTreeMap<u64, Stream>,
     track: Track,
+    /// How long each frame is.
+    size: u64,
     subscription: Option<Stream>,
     reader: Option<Reader>,
     /// What the reader has of a group, the groups that it had, and whether it saw the end.
@@ -193,7 +197,7 @@ impl End {
                 assert!(end.publish("a", "v", track));
             }
             for key in 0..scene.before {
-                group(&mut end, track, key);
+                group(&mut end, track, key, scene.size);
             }
             if scene.is_over {
                 end.finish_track(track);
@@ -206,6 +210,7 @@ impl End {
             end,
             streams: BTreeMap::new(),
             track,
+            size: scene.size,
             subscription,
             reader,
             bytes: Vec::new(),
@@ -235,7 +240,7 @@ impl End {
             Input::Stopped(name, code) => self.end.stopped(stream(name), *code),
             Input::Wrote(name, count) => self.end.wrote(stream(name), *count),
             Input::Group => {
-                group(&mut self.end, self.track, *groups);
+                group(&mut self.end, self.track, *groups, self.size);
                 *groups += 1;
             }
             Input::End => self.end.finish_track(self.track),
@@ -282,7 +287,7 @@ impl End {
                     let chunk = self.end.chunk(reader).expect("it is there");
                     self.bytes.extend(chunk);
                 }
-                Step::Finished(key) if self.bytes == frame(key) => self.groups.push(key),
+                Step::Finished(key) if self.bytes == frame(key, self.size) => self.groups.push(key),
                 Step::Finished(_) => self.broken = Some("a group has other bytes"),
                 Step::Cut(_) => self.broken = Some("a whole group ended as if it was cut"),
                 Step::Lost => {}
@@ -291,9 +296,9 @@ impl End {
     }
 }
 
-fn group(end: &mut Endpoint, track: Track, key: u64) {
+fn group(end: &mut Endpoint, track: Track, key: u64, size: u64) {
     let group = end.begin(track, key).expect("room");
-    let bytes = frame(key);
+    let bytes = frame(key, size);
     assert_eq!(end.write(group, &bytes, true), Some(bytes.len()));
     assert!(end.finish(group));
 }
@@ -351,7 +356,8 @@ impl World {
                 Event::Open {
                     stream, is_bidi, ..
                 } => {
-                    let is_its = |(name, it): &(&Name, &Lane)| name.0 == side && it.is_bidi == is_bidi;
+                    let is_its =
+                        |(name, it): &(&Name, &Lane)| name.0 == side && it.is_bidi == is_bidi;
                     let order = self.lanes.iter().filter(is_its).count();
                     self.lanes
                         .insert((side, stream.serial()), Lane::new(None, is_bidi, order));
@@ -766,20 +772,28 @@ fn few_streams_stop_nobody() {
     holds(FEW, &[Ended::Complete]);
 }
 
-/// Nor do they once the subscriber asks for another end, in whatever order both hear of it. The groups that have all the
-/// streams wait for an answer.
+/// Two groups, of which the subscriber then wants those before `end`. Each is longer than its lane, so the one that has the
+/// subscription's stream ends only once the subscriber reads it, and it does so after an answer.
+fn updated(end: u64) -> Scene {
+    Scene {
+        before: 2,
+        later: 0,
+        is_over: true,
+        ends: Some(end),
+        size: 70,
+        ..FEW
+    }
+}
+
+/// Nor do they once the subscriber asks for another end, in whatever order both hear of it.
 #[test]
 fn few_streams_stop_no_update() {
-    for (before, end) in [(2, 1), (2, 2)] {
-        let scene = Scene {
-            before,
-            later: 0,
-            is_over: true,
-            ends: Some(end),
-            ..FEW
-        };
-        holds(scene, &[Ended::Complete]);
-    }
+    holds(updated(2), &[Ended::Complete]);
+}
+
+#[test]
+fn few_streams_stop_no_update_to_less() {
+    holds(updated(1), &[Ended::Complete]);
 }
 
 /// Here the session has no stream left before the subscription has all that it may.

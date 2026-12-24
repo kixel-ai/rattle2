@@ -1,0 +1,48 @@
+//! What moq-hls decides as it exports one rendition: from its groups' timestamps to the text of its playlists.
+#![total]
+#![never_panics]
+
+mod api;
+pub mod cases;
+pub mod clock;
+pub mod export;
+pub mod rendition;
+
+pub use clock::Clock;
+pub use export::{groups, groups_at, manifest, multivariant, rendition_uri, timestamp, token};
+pub use rendition::{Names, Rendition};
+
+/// Folds bytes into a hash.
+fn mix(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 1;
+    for it in bytes {
+        hash = hash.wrapping_mul(31).wrapping_add(*it as u64);
+    }
+    hash
+}
+
+pub fn grid_cases(bytes: &[u8]) -> u64 {
+    mix(cases::grid(bytes).as_slice())
+}
+
+pub fn export_cases(bytes: &[u8]) -> u64 {
+    mix(cases::export(bytes).as_slice())
+}
+
+pub fn media_cases(bytes: &[u8]) -> u64 {
+    mix(cases::media(bytes).as_slice())
+}
+
+pub fn master_cases(bytes: &[u8]) -> u64 {
+    mix(cases::master(bytes).as_slice())
+}
+
+pub fn mpd_cases(bytes: &[u8]) -> u64 {
+    mix(cases::mpd(bytes).as_slice())
+}
+
+fn main() -> u8 {
+    let bytes = [6, 13, 3, 1, 2, 0];
+    let texts = media_cases(&bytes) ^ master_cases(&bytes) ^ mpd_cases(&bytes);
+    if grid_cases(&bytes) ^ export_cases(&bytes) ^ texts == 0 { 1 } else { 0 }
+}

@@ -1,4 +1,4 @@
-//! Compares this crate with the answers of moq-mux, which `just mux-record` wrote. It runs the script of the core, but here
+//! Compares this crate with the answers of moq-mux, which `just record moq_mux_core` wrote. It runs the script of the core, but here
 //! each call crosses from safe Rust.
 
 mod api;

@@ -1,0 +1,9 @@
+-- Which bytes of a stream are to be sent.
+from Rattle.kuic_base.specs.Sets use covers
+from Rattle.qmux_half.types use outgoing-Outgoing
+from RattleGenerated.Prelude use Bool, ℕ, ◌&&◌, ◌||◌
+from native.Bool use leb, ltb
+
+-- It was lost, or it was never sent.
+abbrev pub is_due : outgoing-Outgoing → ℕ → Bool
+is_due it at = covers it.buffer.retransmits at || (leb it.buffer.unsent at && ltb at it.buffer.offset)

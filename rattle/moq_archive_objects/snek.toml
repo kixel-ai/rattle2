@@ -138,3 +138,13 @@ interpreted = [
   "moq_archive::cases::loads_cases",
   "moq_archive::cases::cuts_cases",
 ]
+
+# What it is a port of, and what compares both with moq's.
+[oracle]
+harness = "parity/archive"
+checkout = "moq.archive"
+answers = "moq.txt"
+count = 500000
+
+[oracle.files."moq.archive"]
+"rs/moq-archive/src/producer/track.rs" = "163ccdf1a97b3205e18c9a208df7cea481524fb4"

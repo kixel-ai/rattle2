@@ -35,3 +35,19 @@ interpreted = [
   "moq_msf::tracks_cases",
   "moq_msf::values_cases",
 ]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/msf"
+
+# What it is a port of, and what compares the two.
+[oracle]
+harness = "parity/msf"
+checkout = "moq.msf"
+answers = "moq.txt"
+count = 4000000
+
+[oracle.files."moq.msf"]
+"rs/moq-msf/src/lib.rs" = "8d3506abb5897581c6a2a73a7d6579a089ab3ff8"
+"rs/moq-mux/src/catalog/msf/consumer.rs" = "5fd115b84db6badacaced7206ce19b8b09725195"
+"rs/moq-mux/src/catalog/msf/mod.rs" = "b3797bf81c9d013c73a60dd1bc3d5645a510a194"

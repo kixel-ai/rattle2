@@ -1,4 +1,4 @@
-//! Packets that go out and come in at an even pace, which `just kuic-recovery-bench` counts the instructions of.
+//! Packets that go out and come in at an even pace, which `just rs-bench kuic_recovery` counts the instructions of.
 
 use crate::api;
 use crate::script::{Ack, START, fold};

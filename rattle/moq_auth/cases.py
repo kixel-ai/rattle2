@@ -1,4 +1,4 @@
-"""Prints the inputs in `moq.txt`, which `just auth-record` wrote with the real crates' answers, each as hexadecimal."""
+"""Prints the inputs in `moq.txt`, which `just record moq_auth` wrote with the real crates' answers, each as hexadecimal."""
 
 import pathlib
 

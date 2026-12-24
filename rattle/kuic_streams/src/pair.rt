@@ -1,0 +1,164 @@
+//! Two endpoints and the network between them.
+
+use crate::edge::{Endpoint, Packet};
+use crate::steps::{App, Hash, config, look, packet, size, transmit, wakes};
+
+/// One way of the network.
+#[derive(Drop)]
+struct Way {
+    /// The packets that didn't arrive yet.
+    flight: Vec<Packet>,
+    /// The numbers of those that did, which the sender doesn't know.
+    arrived: Vec<u64>,
+    /// Those that the sender neither heard of nor gave up.
+    open: Vec<u64>,
+}
+
+fn way() -> Way {
+    Way { flight: Vec::new(), arrived: Vec::new(), open: Vec::new() }
+}
+
+/// Puts a packet on its way, if there is one.
+fn leave(sent: Option<Packet>, way: &mut Way) -> bool {
+    let Some(packet) = sent else { return false };
+    way.open.push(packet.number);
+    way.flight.push(packet);
+    true
+}
+
+fn send(from: &mut App, way: &mut Way, size: usize, now: u64, hash: &mut Hash) -> bool {
+    leave(transmit(&mut from.it, size, now, hash), way)
+}
+
+/// Has the packet arrive that `at` picks. It arrives once more later if it `stays`.
+fn arrive(way: &mut Way, to: &mut App, at: usize, stays: bool, now: u64, hash: &mut Hash) {
+    let at = at % way.flight.len().max(1);
+    if let Some(packet) = way.flight.get(at) {
+        to.receive(&packet.bytes, now, hash);
+        way.arrived.push(packet.number);
+        if !stays {
+            way.flight.remove(at);
+        }
+    }
+}
+
+/// Tells the sender of all packets that arrived but the first `skipped`, which it hears of later.
+fn acknowledge(from: &mut App, way: &mut Way, skipped: usize) {
+    let mut left = Vec::new();
+    for (at, number) in way.arrived.iter().enumerate() {
+        if at < skipped {
+            left.push(*number);
+        } else {
+            from.it.acked(*number);
+            way.open.retain(|it| *it != *number);
+        }
+    }
+    way.arrived = left;
+    from.it.end_acks();
+}
+
+/// The number that `at` picks of the packets that the sender still waits for, if there is any.
+fn waiting(way: &Way, at: usize) -> Option<u64> {
+    match way.open.get(at % way.open.len().max(1)) {
+        Some(number) => Some(*number),
+        None => None,
+    }
+}
+
+/// Sends, hands over and acknowledges as many packets as `most`.
+fn flush(from: &mut App, way: &mut Way, to: &mut App, most: u8, now: u64, hash: &mut Hash) {
+    for _ in 0..most {
+        let some = send(from, way, 1200, now, hash);
+        arrive(way, to, 0, false, now, hash);
+        acknowledge(from, way, 0);
+        if !some && way.flight.is_empty() {
+            return;
+        }
+    }
+}
+
+pub fn run(bytes: &[u8]) -> Hash {
+    let mut hash = Hash::new();
+    let Some((setup, mut rest)) = bytes.split_first_chunk::<8>() else { return hash };
+    let [a, b, c, d, e, f, first, focus] = *setup;
+    let client = config(false, a, b, c);
+    let server = config(true, d, e, f);
+    let (Some(from), Some(to)) = (Endpoint::new(client), Endpoint::new(server)) else { return hash };
+    let mut client_app = App::new(from, focus);
+    let mut server_app = App::new(to, focus);
+    client_app.it.start(server);
+    // The server may hear from streams before it knows what the client takes.
+    let mut started = first < 220;
+    if started {
+        server_app.it.start(client);
+    }
+    let mut out = way();
+    let mut back = way();
+    let mut now = 0;
+    'steps: while let Some((step, more)) = rest.split_first_chunk::<3>() {
+        rest = more;
+        let [operation, a, b] = *step;
+        let (app, other, way, back) = if operation >= 128 {
+            (&mut client_app, &mut server_app, &mut out, &mut back)
+        } else {
+            (&mut server_app, &mut client_app, &mut back, &mut out)
+        };
+        match operation % 64 {
+            32..=35 => {
+                send(app, way, size(a), now, &mut hash);
+            }
+            36 | 37 => flush(app, way, other, 1 + a % 4, now, &mut hash),
+            38 | 39 => {
+                flush(app, way, other, 1 + a % 4, now, &mut hash);
+                flush(other, back, app, 1 + b % 4, now, &mut hash);
+            }
+            40 | 41 => arrive(way, other, 0, false, now, &mut hash),
+            42 | 43 => arrive(way, other, a as usize, false, now, &mut hash),
+            44 => arrive(way, other, a as usize, true, now, &mut hash),
+            45 => {
+                // It is lost, and the sender finds out later.
+                let at = a as usize % way.flight.len().max(1);
+                if at < way.flight.len() {
+                    way.flight.remove(at);
+                }
+            }
+            46..=48 => acknowledge(app, way, if a < 128 { 0 } else { b as usize % 4 }),
+            49..=51 => {
+                if let Some(number) = waiting(way, if a < 128 { 0 } else { b as usize }) {
+                    app.it.lost(number);
+                    way.open.retain(|it| *it != number);
+                }
+            }
+            52 => {
+                if let Some(number) = waiting(way, a as usize) {
+                    hash.flag(app.it.probe(number));
+                }
+            }
+            53 => {
+                if let Some(number) = waiting(way, a as usize) {
+                    let sent = app.it.duplicate(number, size(b));
+                    packet(&sent, &mut hash);
+                    leave(sent, way);
+                }
+            }
+            54 | 55 => {
+                now = now.saturating_add((a as u64 * b as u64 + 1) * if operation % 2 == 0 { 1_000_000 } else { 50_000 });
+                app.it.handle_timeout(now);
+                other.it.handle_timeout(now);
+            }
+            56..=59 => app.step(4 + a % 10, a / 4, b, now, &mut hash),
+            60 => {
+                if !started {
+                    started = true;
+                    server_app.it.start(client);
+                }
+            }
+            it => app.step(it % 32, a, b, now, &mut hash),
+        }
+        wakes(&mut client_app.it, &mut hash);
+        look(&client_app.it, &mut hash);
+        wakes(&mut server_app.it, &mut hash);
+        look(&server_app.it, &mut hash);
+    }
+    hash
+}

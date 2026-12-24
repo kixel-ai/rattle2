@@ -1,4 +1,4 @@
-//! The same with threads that run at once, for `just lock-free-bench threads`. Each has a core, so this measures how often
+//! The same with threads that run at once, for `just rs-bench lock_free --wall`. Each has a core, so this measures how often
 //! they fight for a cache line, and the scheduler moves it.
 
 use lock_free::Costs;

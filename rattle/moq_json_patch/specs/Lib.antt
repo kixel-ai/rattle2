@@ -1,0 +1,13 @@
+-- The names that the crate's clauses use.
+
+pub mod Documents
+pub mod Patch
+pub mod Steps
+pub mod Lemmas
+pub from Documents use *
+pub from Patch use *
+pub from Steps use *
+pub from Rattle.core.specs.Numbers.Bits use little_endian
+pub from Rattle.moq_json_doc.specs.Document use Members, flat, one
+pub from Rattle.moq_json_doc.specs.Reading use Is, IsDocument
+pub from Rattle.moq_json_doc.specs.Values use Contents

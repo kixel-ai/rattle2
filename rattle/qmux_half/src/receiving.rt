@@ -3,6 +3,7 @@
 //! The transport keeps the order, so there are never gaps, and one queue of bytes is enough. A reader leases its front: it sees
 //! the bytes and then says how many it took. Those it saw keep their credit until it gives that back.
 
+use crate::inbox::Reads;
 use crate::incoming::Incoming;
 use kuic_base::varint::VarInt;
 
@@ -58,12 +59,28 @@ pub struct Receiving {
     pub ranked: bool,
     /// Whether the reader has the bytes at hand, and may be about to give them back.
     pub out: bool,
+    ghost here: { start + seen ≤ length bytes },
+    ghost counts: { taken < 2 ^ 64 },
 }
 
+impl Reads for Receiving {
+    fn new() -> Receiving {
+        Receiving::empty()
+    }
 
+    fn position(&self) -> u64 {
+        self.taken.saturating_add(self.seen as u64)
+    }
+
+    fn saw_end(&self) -> bool {
+        matches!(self.finish, Some(Finish::Fin))
+    }
+}
 
 impl Receiving {
-    pub fn new() -> Receiving {
+    pub fn empty() -> Receiving
+        ensures { (result.bytes ≡ []) × (result.start ≡ 0) × (result.seen ≡ 0) × (result.taken ≡ 0) }
+    {
         Receiving {
             bytes: Vec::new(),
             start: 0,
@@ -99,30 +116,36 @@ impl Receiving {
         self.seen
     }
 
-    /// Up to where the reader saw the stream.
-    pub fn position(&self) -> u64 {
-        self.taken.saturating_add(self.seen as u64)
-    }
-
     /// Up to where bytes came that are still here.
-    fn stored(&self) -> u64 {
+    pub fn stored(&self) -> u64
+        ensures { result ≡ min (2 ^ 64 - 1) (self.now.taken + length (specs.unread self.now)) }
+    {
         self.taken.saturating_add(self.bytes.len().saturating_sub(self.start) as u64)
     }
 
     /// Stores bytes that arrived.
-    pub fn push(&mut self, bytes: &[u8]) {
+    pub fn push(&mut self, bytes: &[u8])
+        ensures { self.new ≡ record self.old { bytes = self.old.bytes ++ bytes.now } }
+    {
         self.bytes.extend_from_slice(bytes);
     }
 
     /// Data or the end arrived, and a reader who waits is woken.
-    pub fn arrived(&mut self) {
+    pub fn arrived(&mut self)
+        ensures { specs.SameBytes self.old self.new }
+    {
         if self.want.take().is_some() {
             self.ready = true;
         }
     }
 
     /// Drops the bytes that nobody saw from `end` on.
-    pub fn truncate(&mut self, end: u64) {
+    pub fn truncate(&mut self, end: u64)
+        ensures {
+            (self.new.taken ≡ self.old.taken) × (self.new.seen ≡ self.old.seen)
+                × (specs.unread self.new ≡ take (max (end - self.old.taken) self.old.seen) (specs.unread self.old))
+        }
+    {
         let keep = end.saturating_sub(self.taken).max(self.seen as u64);
         let left = self.bytes.len().saturating_sub(self.start);
         if keep < left as u64 {
@@ -133,7 +156,12 @@ impl Receiving {
     }
 
     /// The reader looks at all that came, and learns whether that is the end. Gives how many bytes it didn't see before.
-    pub fn look(&mut self, incoming: &Incoming) -> u64 {
+    pub fn look(&mut self, incoming: &Incoming) -> u64
+        ensures {
+            (self.new.taken ≡ self.old.taken) × (specs.unread self.new ≡ specs.unread self.old)
+                × (self.new.seen ≡ length (specs.unread self.new)) × (self.old.seen + result ≡ self.new.seen)
+        }
+    {
         self.ready = false;
         self.want = None;
         self.looked = true;
@@ -156,7 +184,9 @@ impl Receiving {
     }
 
     /// The bytes that the reader has at hand.
-    pub fn leased(&self) -> &[u8] {
+    pub fn leased(&self) -> &[u8]
+        ensures { result.now ≡ cond self.now.out (take self.now.seen (specs.unread self.now)) [] }
+    {
         if !self.out {
             return &[];
         }
@@ -165,8 +195,14 @@ impl Receiving {
         seen
     }
 
-    /// The reader took the first `count` bytes.
-    pub fn take(&mut self, count: usize) {
+    /// The reader took the first `count` bytes, or all that it saw.
+    pub fn take(&mut self, count: usize)
+        ensures {
+            (self.new.taken ≡ min (2 ^ 64 - 1) (self.old.taken + min count self.old.seen))
+                × (self.new.seen ≡ self.old.seen - count)
+                × (specs.unread self.new ≡ drop (min count self.old.seen) (specs.unread self.old))
+        }
+    {
         let count = count.min(self.seen);
         self.seen -= count;
         self.taken = self.taken.saturating_add(count as u64);
@@ -185,7 +221,9 @@ impl Receiving {
     }
 
     /// Drops all bytes, and forgets what the reader waits for.
-    pub fn clear(&mut self) {
+    pub fn clear(&mut self)
+        ensures { (self.new.bytes ≡ []) × (self.new.start ≡ 0) }
+    {
         self.taken = self.position();
         self.bytes = Vec::new();
         self.start = 0;
@@ -216,7 +254,9 @@ impl Receiving {
     }
 
     /// Lets the peer send at most this far ahead of what the reader took.
-    pub fn set_window(&mut self, window: u64) {
+    pub fn set_window(&mut self, window: u64)
+        ensures { specs.SameBytes self.old self.new }
+    {
         self.window = Some(window);
     }
 
@@ -224,7 +264,23 @@ impl Receiving {
     ///
     /// It counts from what the reader took, not from what it saw, so one who stops taking holds a window at most. One who waits
     /// for more than a window gets room for that.
+    #[inline]
     pub fn next_limit(&self, incoming: &Incoming, window: u64) -> (u64, bool) {
+        let (next, worth, short) = self.plan_limit(incoming, window);
+        (next, self.can_raise(incoming) && (worth || short))
+    }
+
+    /// The same, but a stream that started with less than a window keeps to that until its reader asked for another, or took an
+    /// eighth of it. It may only have looked at a header.
+    #[inline]
+    pub fn next_limit_begun(&self, incoming: &Incoming, window: u64) -> (u64, bool) {
+        let (next, worth, short) = self.plan_limit(incoming, window);
+        let begun = self.window.is_some() || self.taken >= incoming.limit() / 8;
+        (next, self.can_raise(incoming) && (worth && begun || short))
+    }
+
+    /// The limit, whether it adds enough, and whether the reader waits for more than the peer may send.
+    fn plan_limit(&self, incoming: &Incoming, window: u64) -> (u64, bool, bool) {
         let window = match self.window {
             Some(own) => own.min(window),
             None => window,
@@ -237,7 +293,7 @@ impl Receiving {
         let next = most(self.taken.saturating_add(window.max(want))).max(sent);
         let short = sent < most(self.taken.saturating_add(want));
         let worth = next - sent >= (window / 8).max(1);
-        (next, self.can_raise(incoming) && (worth || short))
+        (next, worth, short)
     }
 
     /// All the credit that it may hold: of bytes that came and that weren't given back, and of those that the peer may still send.

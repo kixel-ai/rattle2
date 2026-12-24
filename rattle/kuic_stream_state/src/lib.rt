@@ -1,0 +1,13 @@
+//! All streams and datagrams of a QUIC connection: which are open, what the peer's frames do to them, and what goes out.
+//!
+//! It follows `StreamsState` of `kuic::connection::streams`, with the datagrams that arrived. The connection keeps the frames that
+//! are to be sent in its [`Retransmits`](kuic_resend::Retransmits), as other frames are there too, and says what the peer
+//! acknowledged and what was lost.
+#![never_panics]
+#![total]
+
+mod control;
+mod quiesce;
+pub mod state;
+
+pub use state::{Params, StreamsState};

@@ -1,0 +1,127 @@
+-- What escaped text is, and what each kind of it can't hold.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, not, true, ⊤, ◌%◌, ◌&&◌, ◌++◌, ◌-◌, ◌||◌, ◌∷◌, ◌≡◌
+pub from native.List use get_elem?, length
+
+abbrev pub between : ℕ → ℕ → ℕ → Bool
+between low high x = leb low x && leb x high
+
+-- A letter or a digit of ASCII.
+abbrev pub alphanumeric : ℕ → Bool
+alphanumeric x = between 48 57 x || (between 65 90 x || between 97 122 x)
+
+abbrev pub unreserved : ℕ → Bool
+unreserved x = alphanumeric x || (eqb x 45 || (eqb x 46 || (eqb x 95 || eqb x 126)))
+
+abbrev pub hex_digit : ℕ → ℕ
+hex_digit half = cond (ltb half 10) (48 + half) (55 + half)
+
+abbrev pub hex : ℕ → List ℕ
+hex byte = [ 37, hex_digit (byte / 16), hex_digit (byte % 16) ]
+
+-- What a segment of a URL's path is written with: no slash, question mark, space or quote, and no end of a line.
+abbrev pub in_path : ℕ → Bool
+in_path x = unreserved x || eqb x 37
+
+abbrev pub percent : List ℕ → List ℕ
+percent [] = []
+percent (x ∷ rest) = cond (unreserved x) [ x ] (hex x) ++ percent rest
+
+-- The second byte of a control character that has two.
+abbrev pub long : ℕ → Bool
+long x = between 128 159 x
+
+abbrev pub first : List ℕ → ℕ
+first [] = 0
+first (x ∷ _) = x
+
+-- What a quoted attribute can't hold at a byte, given those on both sides.
+abbrev pub barred : ℕ → ℕ → ℕ → Bool
+barred last x next =
+    eqb x 34 || (ltb x 32 || (eqb x 127 || ((eqb x 194 && long next) || (eqb last 194 && long x))))
+
+abbrev pub quoted_after : ℕ → List ℕ → List ℕ
+quoted_after _ [] = []
+quoted_after last (x ∷ rest) = cond (barred last x (first rest)) (hex x) [ x ] ++ quoted_after x rest
+
+abbrev pub quoted : List ℕ → List ℕ
+quoted text = quoted_after 0 text
+
+-- Neither a quote nor a control character, given the byte before it.
+abbrev pub quiet : ℕ → ℕ → Bool
+quiet last x = not (eqb x 34 || (ltb x 32 || (eqb x 127 || (eqb last 194 && long x))))
+
+abbrev pub Quiet : ℕ → List ℕ → Type 0
+Quiet _ [] = ⊤
+Quiet last (x ∷ rest) = (quiet last x ≡ true) × Quiet x rest
+
+abbrev pub uri_line : List ℕ → List ℕ
+uri_line [] = []
+uri_line (x ∷ rest) = cond (eqb x 35) (hex 35 ++ quoted rest) (quoted (x ∷ rest))
+
+abbrev pub entity : ℕ → List ℕ
+entity x =
+    cond (eqb x 38) [ 38, 97, 109, 112, 59 ]
+    (cond (eqb x 60) [ 38, 108, 116, 59 ]
+    (cond (eqb x 62) [ 38, 103, 116, 59 ]
+    (cond (eqb x 34) [ 38, 113, 117, 111, 116, 59 ]
+    (cond (eqb x 39) [ 38, 97, 112, 111, 115, 59 ] [ x ]))))
+
+-- What may stand in an attribute. Each `&` starts one of five entities.
+abbrev pub in_attribute : ℕ → Bool
+in_attribute x = not (eqb x 60 || (eqb x 62 || (eqb x 34 || eqb x 39)))
+
+abbrev pub xml : List ℕ → List ℕ
+xml [] = []
+xml (x ∷ rest) = entity x ++ xml rest
+
+-- Each of these passes a test.
+abbrev pub Each : (ℕ → Bool) → List ℕ → Type 0
+Each _ [] = ⊤
+Each test (x ∷ rest) = (test x ≡ true) × Each test rest
+
+abbrev pub in_token : ℕ → Bool
+in_token x = alphanumeric x || (eqb x 45 || eqb x 95)
+
+abbrev pub IsToken : List ℕ → Type 0
+IsToken text = Each in_token text
+
+-- What numbers, times and dates are written with, which nothing has to escape.
+abbrev pub plain : ℕ → Bool
+plain x = in_token x || (eqb x 46 || eqb x 58)
+
+abbrev pub IsPlain : List ℕ → Type 0
+IsPlain text = Each plain text
+
+-- Text was added that is like this.
+abbrev pub Adds : (List ℕ → Type 0) → List ℕ → List ℕ → Type 0
+Adds Is before after = (text : List ℕ) × (after ≡ before ++ text) × Is text
+
+unfoldable pub digits : ℕ → ℕ → List ℕ
+digits zero _ = []
+digits (suc width) n = digits width (n / 10) ++ [ 48 + n % 10 ]
+
+-- How many digits a number has, up to one more than this many.
+abbrev pub width_of : ℕ → ℕ → ℕ
+width_of zero _ = 1
+width_of (suc most) n = cond (ltb n 10) 1 (suc (width_of most (n / 10)))
+
+-- How many digits come before those of a number, if `n` is what is left of it without them.
+abbrev pub more_digits : ℕ → ℕ → ℕ
+more_digits most n = cond (eqb n 0) 0 (width_of most n)
+
+unfoldable pub decimal : ℕ → List ℕ
+decimal n = digits (width_of 39 n) n
+
+-- ---- Reading it back
+
+abbrev pub digit_of : ℕ → ℕ
+digit_of x = cond (ltb x 65) (x - 48) (x - 55)
+
+-- A segment of a URL's path without its escapes, as a server reads it.
+abbrev pub unpercent : List ℕ → List ℕ
+unpercent [] = []
+unpercent (x ∷ []) = [ x ]
+unpercent (x ∷ y ∷ []) = [ x, y ]
+unpercent (x ∷ y ∷ z ∷ rest) =
+    cond (eqb x 37) ((digit_of y * 16 + digit_of z) ∷ unpercent rest) (x ∷ unpercent (y ∷ z ∷ rest))

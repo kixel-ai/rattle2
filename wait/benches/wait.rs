@@ -1,4 +1,4 @@
-//! What waiting costs, beside `kio`, for `just wait-bench`.
+//! What waiting costs, beside `kio`, for `just rs-bench wait`.
 //!
 //! `channel` is a value with a lock of its own beside the engine that Rattle proved, and keeps a `Waker` for each reader
 //! as `kio` does. `engine` is only the engine, for tasks that are numbers, such as those of a `Scheduler`.

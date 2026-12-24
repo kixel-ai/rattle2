@@ -1,0 +1,63 @@
+//! Presentation times. A track counts in units of its own, and the grid in nanoseconds.
+
+/// The largest value of a timestamp, so that a zigzag delta of two fits a QUIC varint.
+const MAX_VALUE: u64 = 0x1fff_ffff_ffff_ffff;
+
+/// The latest time that a timestamp holds, in nanoseconds: `2^61 - 1` seconds.
+pub const MAX_NANOS: u128 = 2_305_843_009_213_693_951_000_000_000;
+
+/// A time in some scale.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Timestamp {
+    value: u64,
+    scale: u64,
+    ghost fits: { (value ≤ 0x1fffffffffffffff) × (1 ≤ scale) },
+}
+
+impl Timestamp {
+    /// `value` units, of which a second has `scale`. `None` for no units per second, and above `2^61 - 1`.
+    pub fn new(value: u64, scale: u64) -> Option<Timestamp>
+        ensures { (it : _) → result ≡ Some it → (it.value ≡ value) × (it.scale ≡ scale) }
+    {
+        if scale == 0 || value > MAX_VALUE { None } else { Some(Timestamp { value, scale }) }
+    }
+
+    /// In nanoseconds, rounded down.
+    pub fn nanos(self) -> u128
+        ensures { result ≡ specs.nanos self }
+        ensures bounded { result ≤ specs.latest }
+    {
+        self.value as u128 * 1_000_000_000 / self.scale as u128
+    }
+
+    /// Whether this time is the earlier one, exactly. The same time in two scales goes by the scale, as in moq-net.
+    pub fn is_before(self, other: Timestamp) -> bool
+        ensures { result ≡ specs.before self other }
+    {
+        let (one, two) = (self.value as u128 * other.scale as u128, other.value as u128 * self.scale as u128);
+        if one != two {
+            one < two
+        } else if self.scale != other.scale {
+            self.scale < other.scale
+        } else {
+            self.value < other.value
+        }
+    }
+}
+
+/// What is left of a time once a timestamp holds it, in the finest unit that fits: nanoseconds for the first 73 years, then
+/// microseconds, milliseconds and seconds.
+pub fn rounded(nanos: u128) -> u128
+    ensures { result ≡ specs.rounded nanos }
+{
+    let max = MAX_VALUE as u128;
+    if nanos <= max {
+        nanos
+    } else if nanos / 1_000 <= max {
+        nanos / 1_000 * 1_000
+    } else if nanos / 1_000_000 <= max {
+        nanos / 1_000_000 * 1_000_000
+    } else {
+        (nanos / 1_000_000_000).min(max) * 1_000_000_000
+    }
+}

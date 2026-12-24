@@ -1,1 +1,6 @@
 deps = ["kio", "moq_coding", "moq_data"]
+
+# What it is a port of.
+[oracle.files."moq.wire"]
+"rs/moq-net/src/model/expiry.rs" = "f3a6c70989ba47fad1e544c4f4c9302cfa6a48ec"
+"rs/moq-net/src/model/pace.rs" = "bd8d69284d467b1eee5d9bdfa0d971bc91330c2e"

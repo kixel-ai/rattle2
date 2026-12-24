@@ -1,0 +1,11 @@
+-- The proofs of kuic_receive.
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Arriving
+pub mod Bytes
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic = (auto, append_assoc, append-nil)

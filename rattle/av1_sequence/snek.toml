@@ -11,3 +11,14 @@ exports = [
 
 # What Rattle's interpreter runs, for the tests to compare.
 interpreted = ["av1_sequence::cases::header_cases"]
+
+# What `snek rs bench` compares it with.
+[[rs.benches]]
+package = "parity/av1"
+
+# What compares it with moq-mux.
+[oracle]
+harness = "parity/av1"
+checkout = "moq.mux"
+answers = "moq.txt"
+count = 1000000

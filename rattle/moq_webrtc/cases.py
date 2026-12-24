@@ -1,4 +1,4 @@
-"""Prints the inputs in `moq.txt`, which `just webrtc-record` wrote with the real crate's answers, each as hexadecimal."""
+"""Prints the inputs in `moq.txt`, which `just record moq_webrtc` wrote with the real crate's answers, each as hexadecimal."""
 
 import pathlib
 

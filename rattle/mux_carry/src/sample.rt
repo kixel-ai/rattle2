@@ -193,7 +193,7 @@ fn is_kept(kind: u32, body: &[u8]) -> bool {
 }
 
 /// Takes a descriptor of MPEG-4, whose size takes 7 bits of each of up to 4 bytes.
-fn descriptor<'a>(it: &mut Reader<'a>, tag: u8) -> Option<&'a [u8]> {
+pub(crate) fn descriptor<'a>(it: &mut Reader<'a>, tag: u8) -> Option<&'a [u8]> {
     if it.byte()? != tag {
         return None;
     }

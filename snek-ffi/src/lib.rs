@@ -13,6 +13,7 @@
 pub mod abi;
 pub mod collect;
 pub mod cpp;
+pub mod direct;
 pub mod glue;
 pub mod header;
 pub mod ir;
@@ -20,5 +21,6 @@ pub mod leaf;
 pub mod lock;
 pub mod name;
 mod package;
+pub mod python;
 
 pub use package::{Files, Library, files, read};

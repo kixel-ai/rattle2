@@ -5,7 +5,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
 from RattleGenerated.Prelude use ⊤, ◌++◌, ◌≡◌
 from Rattle.mux_carry.crate.given use
-    defaults-given, dropped-is_elst-closure-2-FnMut-call_mut-given, dropped-is_ilst-given, dropped-is_meta-given, dropped-is_udta-given,
+    defaults-given, dropped-is_elst-closure-2-FnMut-call_mut-given, changing-fixed-given, changing-with-given, dropped-is_ilst-given, dropped-is_meta-given, dropped-is_udta-given,
     extras-given, impl-Source-read-given, reading-find-given, reading-has_only-given, reading-text-given, sample-copy-given,
     sample-impl-Entry-read-given, sample-is_plain-given, spatial-is_same-given, spatial-is_same-size-type, tables-given
 from Rattle.mux_carry.specs use Each, Has, IsEntry, IsHeader, Item, Kept, boxes
@@ -35,6 +35,12 @@ reading-find = record {
     × ((body : _) → now.found ≡ some body → Has now.kind body.now now.data.now);
   boxes-measure = λ now. length now.rest;
 }
+
+abbrev pub changing-fixed {𝓁} : changing-fixed-given {𝓁, _}
+changing-fixed = record { boxes = λ _. ⊤; boxes-measure = λ now. length now.rest; }
+
+abbrev pub changing-with {𝓁} : changing-with-given {𝓁, _}
+changing-with = record { boxes = λ _. ⊤; boxes-measure = λ now. length now.rest; }
 
 abbrev pub dropped-is_ilst {𝓁} : dropped-is_ilst-given {𝓁, _}
 dropped-is_ilst = record { boxes = λ _. ⊤; boxes-measure = λ now. length now.rest; }

@@ -61,7 +61,17 @@
         in
         {
           # The /usr that rattle/sandbox.sh shows to Rattle, which expects an ordinary Linux.
-          packages = lib.optionalAttrs isLinux {
+          packages = {
+            # What `snek-ffi/python/test.sh` tests an extension with, apart from the dev shell, so that no change to them builds that
+            # anew: the oldest CPython that `abi3` is for, the newest, the one without a GIL, and what checks a stub.
+            pythons = pkgs.linkFarm "pythons" {
+              oldest = pkgs.python311;
+              newest = pkgs.python315;
+              free-threaded = pkgs.python315FreeThreading;
+              typed = pkgs.python3.withPackages (it: [ it.mypy ]);
+            };
+          }
+          // lib.optionalAttrs isLinux {
             rattle-root =
               (pkgs.buildFHSEnv {
                 name = "rattle";

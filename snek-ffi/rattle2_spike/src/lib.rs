@@ -1,4 +1,4 @@
-//! What Python can call. rust2 writes the binding.
+//! What the README calls from Python. `api.json` is its `Api`, as the collector would have it, since this wrapper isn't Rattle's.
 
 /// Adds up the bytes.
 pub fn sum(bytes: &[u8]) -> u64 {

@@ -1,0 +1,9 @@
+//! What an export of a broadcast does as its catalog changes: which tracks it reads, which one goes on as another, and when it gives
+//! up. This is moq-mux's `Export` without its subscriptions, which the caller has.
+
+#![total]
+#![never_panics]
+
+pub mod entry;
+pub mod rendition;
+pub mod tracks;

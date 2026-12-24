@@ -121,7 +121,7 @@ pub struct Defaults {
 }
 
 /// A track, as an init segment declares it.
-#[derive(Debug, Drop)]
+#[derive(Debug, Clone, Drop)]
 pub struct Track {
     pub id: u32,
     pub header: Header,

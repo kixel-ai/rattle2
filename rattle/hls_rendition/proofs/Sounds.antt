@@ -38,7 +38,7 @@ drop-none : (count : ℕ) {rows : List Row} → rows ≡ [] → drop count rows 
 drop-none zero none = none
 drop-none (suc count) none = ap (drop (suc count)) none
 
-drop-all : (rows : List Row) → drop (length rows) rows ≡ []
+pub drop-all : (rows : List Row) → drop (length rows) rows ≡ []
 drop-all [] = refl
 drop-all (_ ∷ rows) = drop-all rows
 
@@ -47,7 +47,6 @@ pub lists-drop : {from now : Before} {share : Share} {next : ℕ} {rows : List R
 lists-drop {from} {now} {share} {next} {rows} count it = record {
   start = it.start;
   after = it.after;
-  left = it.left;
   count = it.count;
   coming = it.coming;
   marks = it.marks;
@@ -71,6 +70,7 @@ runs-drop {grid} {seen} {rows = rows} {rest = rest} count it =
       last = it.last;
       counts = it.counts;
       agrees = it.agrees;
+      left = it.left;
       follows = follows-drop it.count count rows it.follows;
       lists = lists-drop count it.lists;
       below = λ next is. below-drop next count rows (it.below next is);
@@ -86,12 +86,11 @@ runs-drop {grid} {seen} {rows = rows} {rest = rest} count it =
 
 -- ---- Another end
 
-pub lists-to : {from now : Before} {share : Share} {next : ℕ} {rows : List Row} (share' : Share) (next' : ℕ) → from.start ≤ next'
+pub lists-to : {from now : Before} {share : Share} {next : ℕ} {rows : List Row} (share' : Share) (next' : ℕ)
     → Below next' rows → Shares share' (groups_of rows) → Lists from now share next rows → Lists from now share' next' rows
-lists-to share' next' left below own it = record {
+lists-to share' next' below own it = record {
   start = it.start;
   after = it.after;
-  left = left;
   count = it.count;
   coming = it.coming;
   marks = it.marks;
@@ -112,8 +111,9 @@ runs-to share' next' phase' left below own live it = record {
   last = it.last;
   counts = it.counts;
   agrees = it.agrees;
+  left = left;
   follows = it.follows;
-  lists = lists-to share' next' left below own it.lists;
+  lists = lists-to share' next' below own it.lists;
   below = it.below;
   exact = λ now. it.exact (live now);
   waits = it.waits;
@@ -135,7 +135,7 @@ pub runs-share : {grid : Grid} {seen : Option ℕ} {from : Before} {share : Shar
     {rows : List Row} {rest : List Slot} (share' : Share) → limit share' ≡ limit share
     → Runs grid seen from share listing next phase rows rest → Runs grid seen from share' listing next phase rows rest
 runs-share {share = share} {next = next} {phase = phase} {rows = rows} share' same it =
-    runs-to share' next phase it.lists.left it.lists.below (limit-shares share share' (groups_of rows) same it.lists.shares)
+    runs-to share' next phase it.left it.lists.below (limit-shares share share' (groups_of rows) same it.lists.shares)
         (λ live. live) it
 
 -- ---- After a call
@@ -148,10 +148,11 @@ pushed-drops old rows new (inr (_, few, count, _, is)) = (count, is, few)
 pub sound-last : (grid : Grid) (mid : Lister) (new : Lister) {rows : List Row} (count : ℕ) → IsLast mid rows
     → new.window.rows ≡ drop count rows → length new.window.rows ≤ 256 → (IsLive new.window → ⊥)
     → new.from ≡ mid.from → new.share ≡ mid.share → new.next ≡ mid.next → new.listing ≡ mid.listing → Sound grid new
-sound-last grid mid new {rows} count (over, lists, counted, paid, follows) is few ended from share next listing =
+sound-last grid mid new {rows} count (over, left, lists, counted, paid, follows) is few ended from share next listing =
     let fewer = follows-drop counted count rows follows in
     record {
       lists = rw (from, share, next, listing, is) (lists-drop count lists);
+      left = inl (rw (from, next) left);
       turn = subst Consecutive (sym is) (consecutive counted (drop count rows) paid (omega (few, ap length is)) fewer);
       few = few;
       runs = inr (λ all. over (sym share ∙ all), ended);
@@ -162,7 +163,7 @@ pub sound-runs : (grid : Grid) (mid : Lister) (new : Lister) {rows : List Row} (
     → new.from ≡ mid.from → new.share ≡ mid.share → mid.next ≤ new.next → new.listing ≡ mid.listing → Sound grid new
 sound-runs grid mid new {rows} count runs is few live from share next listing =
     let fewer = runs-drop count runs in
-    let moved = runs-to mid.share new.next new.window.phase (omega (runs.lists.left, next))
+    let moved = runs-to mid.share new.next new.window.phase (omega (runs.left, next))
           (below-more mid.next new.next (drop count rows) next fewer.lists.below) fewer.lists.shares live fewer in
     let paid : runs.count.owed ≡ 0 = grind (runs.counts, runs.agrees.0) in
     let all : IsListing grid new.seen new new.window.rows []
@@ -170,6 +171,7 @@ sound-runs grid mid new {rows} count runs is few live from share next listing =
               (sym is) moved) in
     record {
       lists = all.lists;
+      left = inl all.left;
       turn = subst Consecutive (sym is) (consecutive runs.count (drop count rows) paid (omega (few, ap length is))
         (follows-drop runs.count count rows runs.follows));
       few = few;
@@ -179,4 +181,4 @@ sound-runs grid mid new {rows} count runs is few live from share next listing =
 -- What follows the last slot of a call is the next track's.
 pub runs-last : {grid : Grid} {seen : Option ℕ} (it : Lister) {rows : List Row} → IsListing grid seen it rows [] → it.share ≢ All
     → IsLast it rows
-runs-last it runs over = (over, runs.lists, runs.count, grind (runs.counts, runs.agrees.0), runs.follows)
+runs-last it runs over = (over, runs.left, runs.lists, runs.count, grind (runs.counts, runs.agrees.0), runs.follows)

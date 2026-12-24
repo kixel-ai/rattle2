@@ -120,7 +120,7 @@ pub last-before : {grid : Grid} {seen : Option ℕ} (it : Lister) {rows : List R
     → IsListing grid seen it rows (slot ∷ rest) → slot ≡ Media media → it.share ≢ All → IsLast it rows
 last-before it {rest = rest} slot runs is over =
     let on = counts_on runs.count slot rest runs.counts in
-    (over, runs.lists, runs.count, (counted-paid runs.count on.0 slot on.1 is).0, runs.follows)
+    (over, runs.left, runs.lists, runs.count, (counted-paid runs.count on.0 slot on.1 is).0, runs.follows)
 
 pub last-after : {grid : Grid} {seen : Option ℕ} (it after : Lister) {rows : List Row} {rest : List Slot} (slot : Slot) {media : _}
     (runs : IsListing grid seen it rows (slot ∷ rest)) → slot ≡ Media media → it.share ≢ All
@@ -128,7 +128,7 @@ pub last-after : {grid : Grid} {seen : Option ℕ} (it after : Lister) {rows : L
     → runs'.count ≡ (counts_on runs.count slot rest runs.counts).0 → IsLast after rows'
 last-after it after {rest = rest} slot runs is over same runs' count =
     let on = counts_on runs.count slot rest runs.counts in
-    (λ all. over (sym same ∙ all), runs'.lists, runs'.count,
+    (λ all. over (sym same ∙ all), runs'.left, runs'.lists, runs'.count,
         ap (λ count. count.owed) count ∙ (counted-paid runs.count on.0 slot on.1 is).1, runs'.follows)
 
 pub last-row : {grid : Grid} {seen : Option ℕ} (now : Lister) {rows : List Row} {rest : List Slot} (slot it : Slot)

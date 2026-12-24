@@ -28,7 +28,11 @@ pub struct Lister {
 
 impl Lister {
     /// For a playlist of `depth` nanoseconds that starts at `sequence` until it has a row.
-    pub fn new(listing: Listing, depth: u128, sequence: u64) -> Lister {
+    pub fn new(listing: Listing, depth: u128, sequence: u64) -> Lister
+        requires { listing.is_started ≡ false }
+        ensures { (grid : _) → specs.state grid ≡ specs.empty → specs.Sound grid result }
+        ensures begins { specs.Begins listing.before result }
+    {
         let before = listing.before();
         Lister {
             listing,
@@ -42,11 +46,15 @@ impl Lister {
         }
     }
 
-    pub fn listing(&self) -> &Listing {
+    pub fn listing(&self) -> &Listing
+        ensures { result.now ≡ self.now.listing }
+    {
         &self.listing
     }
 
-    pub fn window(&self) -> &Window {
+    pub fn window(&self) -> &Window
+        ensures { result.now ≡ self.now.window }
+    {
         &self.window
     }
 
@@ -55,37 +63,53 @@ impl Lister {
     }
 
     /// The first segment that isn't its own.
-    pub fn next(&self) -> u64 {
+    pub fn next(&self) -> u64
+        ensures { result ≡ self.now.next }
+    {
         self.next
     }
 
-    pub fn share(&self) -> Share {
+    pub fn share(&self) -> Share
+        ensures { result ≡ self.now.share }
+    {
         self.share
     }
 
     /// Whether a segment is still to be completed.
-    pub fn is_pending(&self) -> bool {
+    pub fn is_pending(&self) -> bool
+        ensures { result ≡ self.now.is_pending }
+    {
         self.is_pending
     }
 
     /// Whether it lists no more.
-    pub fn is_over(&self) -> bool {
+    pub fn is_over(&self) -> bool
+        ensures { (result ≡ false → specs.IsLive self.now.window) × (result ≡ true → specs.IsLive self.now.window → ⊥) }
+    {
         self.window.phase() != Phase::Live
     }
 
     /// Whether this group came already, or one after it.
-    pub fn has_seen(&self, group: u64) -> bool {
+    pub fn has_seen(&self, group: u64) -> bool
+        ensures { result ≡ false → specs.IsPast self.now.seen group }
+    {
         match self.seen {
             Some(seen) => group <= seen,
             None => false,
         }
     }
 
-    pub fn raise_target(&mut self, target: u64) {
+    pub fn raise_target(&mut self, target: u64)
+        ensures { specs.IsAlike self.old self.new }
+        ensures sound { (grid : _) → specs.Sound grid self.old → specs.Sound grid self.new }
+    {
         self.listing.raise_target(target);
     }
 
-    pub fn set_expiry(&mut self, expiry: Option<Expiry>) {
+    pub fn set_expiry(&mut self, expiry: Option<Expiry>)
+        ensures { specs.IsAlike self.old self.new }
+        ensures sound { (grid : _) → specs.Sound grid self.old → specs.Sound grid self.new }
+    {
         self.expiry = expiry;
     }
 
@@ -94,8 +118,7 @@ impl Lister {
     pub fn list(&mut self, grid: &Grid, tag: &Token, slots: Vec<Slot>, group: Option<(u64, Option<At>)>)
         requires open { specs.IsOpen self.old }
         requires lists { specs.IsListing grid.now (specs.newest self.old.seen group) self.old self.old.window.rows slots }
-        ensures { specs.Sound grid.now self.new }
-        ensures stays { specs.Stays self.old self.new }
+        ensures { specs.Sound grid.now self.new × specs.Stays self.old self.new }
     {
         if let Some((group, Some(at))) = group {
             self.share = self.share.after(group, at);
@@ -196,6 +219,7 @@ impl Lister {
         ensures {
             (self.new ≡ record self.old { window = self.new.window }) × (self.new.window.rows ≡ self.old.window.rows)
             × (specs.IsLive self.new.window → specs.IsLive self.old.window)
+            × (self.old.share ≢ types.All → self.old.is_pending ≡ false → specs.IsLive self.new.window → ⊥)
         }
     {
         if self.share.is_ending() && !self.is_pending {
@@ -204,19 +228,28 @@ impl Lister {
     }
 
     /// It failed before it was complete. Its rows stay, but nothing is added.
-    pub fn fail(&mut self) {
+    pub fn fail(&mut self)
+        ensures { specs.IsAlike self.old self.new × (specs.IsLive self.new.window → ⊥) }
+        ensures sound { (grid : _) → specs.Sound grid self.old → specs.Sound grid self.new }
+    {
         if !self.is_over() {
             self.window.fail();
         }
     }
 
     /// It lists no more, whatever comes.
-    pub fn end(&mut self) {
+    pub fn end(&mut self)
+        ensures { specs.IsAlike self.old self.new × (specs.IsLive self.new.window → ⊥) }
+        ensures sound { (grid : _) → specs.Sound grid self.old → specs.Sound grid self.new }
+    {
         self.window.end();
     }
 
     /// Another run of the publisher starts, whose groups follow a discontinuity, so the rows leave. If it is complete, they stay.
-    pub fn restart(&mut self) {
+    pub fn restart(&mut self)
+        ensures { specs.Restarts self.old self.new }
+        ensures sound { (grid : _) → specs.Sound grid self.old → specs.Sound grid self.new }
+    {
         if !self.is_over() {
             self.window.reset();
         }
@@ -224,7 +257,12 @@ impl Lister {
     }
 
     /// Another track goes on after what it has read, or from group `theirs` at `at` on, which `grid` hasn't completed yet.
-    pub fn retire(&mut self, grid: &Grid, theirs: Option<(u64, At)>) {
+    pub fn retire(&mut self, grid: &Grid, theirs: Option<(u64, At)>)
+        requires { self.old.share ≡ types.All }
+        requires sound { specs.Sound grid.now self.old }
+        requires open { specs.IsOpenGroup (specs.held (specs.state grid.now)) theirs }
+        ensures { specs.Retires self.old self.new × specs.Sound grid.now self.new }
+    {
         self.share = match theirs {
             None => Share::Through { last: self.seen, theirs: None },
             Some((group, at)) => {
@@ -242,7 +280,9 @@ impl Lister {
     }
 
     /// What it leaves to the next track, which reads the same groups or others.
-    pub fn leave(&self, is_same: bool) -> Before {
+    pub fn leave(&self, is_same: bool) -> Before
+        ensures { result ≡ specs.left self.now is_same }
+    {
         let before = self.listing.before();
         let after = match self.share {
             Share::Through { last, .. } if is_same => last,

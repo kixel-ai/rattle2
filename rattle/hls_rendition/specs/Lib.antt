@@ -1,16 +1,16 @@
 -- What is true of the rows of a track, and of those of the tracks that one playlist goes through.
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
-from Rattle.hls_grid.specs use UpTo, all_counted, held, listings, slot_segment, state
+from Rattle.hls_grid.specs use UpTo, all_counted, listings, slot_segment
 from Rattle.hls_grid.specs.Lemmas.Numbers use Agrees
 from Rattle.hls_grid.types use Media, grid-Grid as Grid, grid-Slot as Slot
 from Rattle.hls_rendition.types use All, Nothing, Part, Through, Whole, lister-Lister as Lister, share-At as At,
-    share-Share as Share, share-Taken as Taken
-from Rattle.hls_window.specs use Consecutive, Follows, drop, length, upcoming
+    share-Share as Share, share-Taken as Taken, track-Source as Source, track-Track as Track
+from Rattle.hls_window.specs use Consecutive, Follows, drop, get_elem?, length, upcoming
 from Rattle.hls_window.types use Failed, Live, listing-Before as Before, listing-Listing as Listing, listing-Row as Row, window-Phase as Phase, window-Window as Window
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, false, true, ⊤, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
-pub from Rattle.hls_grid.specs use Count
-pub from Rattle.hls_window.specs use slot_groups
+pub from Rattle.hls_grid.specs use Count, empty, held, state
+pub from Rattle.hls_window.specs use raised, slot_groups
 
 -- ---- Groups
 
@@ -80,7 +80,6 @@ Below next (row ∷ rows) = (row.segment < next) × Below next rows
 pub record Lists (from now : Before) (share : Share) (next : ℕ) (rows : List Row) : Type 0 where
   pub start : now.start ≡ from.start
   pub after : now.after ≡ from.after
-  pub left : from.start ≤ next
   pub count : from.discontinuity ≤ now.discontinuity
   pub coming : upcoming from ≤ upcoming now
   pub marks : ℕ
@@ -97,6 +96,7 @@ pub record Runs (grid : Grid) (seen : Option ℕ) (from : Before) (share : Share
   pub last : Count
   pub counts : all_counted (Some count) rest ≡ Some last
   pub agrees : Agrees last grid.newest
+  pub left : from.start ≤ next
   pub follows : Follows count rows
   pub lists : Lists from listing.before share next rows
   pub below : (next : ℕ) → count.next ≡ Some next → Below next rows
@@ -112,6 +112,7 @@ pub record Runs (grid : Grid) (seen : Option ℕ) (from : Before) (share : Share
 -- What is true of a track between any two calls. Once another replaced it and it is complete, its grid no longer counts.
 pub record Sound (grid : Grid) (it : Lister) : Type 0 where
   pub lists : Lists it.from.1 it.listing.before it.share it.next it.window.rows
+  pub left : (it.from.1.start ≤ it.next) ⊎ (it.window.rows ≡ [])
   pub turn : Consecutive it.window.rows
   pub few : length it.window.rows ≤ 256
   pub runs : Runs grid it.seen it.from.1 it.share it.listing it.next it.window.phase it.window.rows []
@@ -140,13 +141,66 @@ IsListing grid seen it rows rest = Runs grid seen it.from.1 it.share it.listing 
 
 -- All rows, once what follows is the next track's.
 abbrev pub IsLast : Lister → List Row → Type 0
-IsLast it rows = (it.share ≢ All) × Lists it.from.1 it.listing.before it.share it.next rows
+IsLast it rows = (it.share ≢ All) × (it.from.1.start ≤ it.next) × Lists it.from.1 it.listing.before it.share it.next rows
     × (count : Count) × (count.owed ≡ 0) × Follows count rows
 
--- What a call never changes, and a count that never goes down.
+-- What a call never changes, a count that never goes down, and a next track that starts no earlier than this one did.
 abbrev pub Stays : (old new : Lister) → Type 0
 Stays old new = (new.from ≡ old.from) × (limit new.share ≡ limit old.share)
-    × (old.listing.before.discontinuity ≤ new.listing.before.discontinuity)
+    × (old.listing.before.discontinuity ≤ new.listing.before.discontinuity) × (new.from.1.start ≤ new.next)
+
+-- A new track: its rows go on from `before`.
+abbrev pub Begins : Before → Lister → Type 0
+Begins before it = (it.from.1 ≡ before) × (it.listing.before ≡ before) × (it.share ≡ All) × (it.next ≡ before.start) × (it.seen ≡ None)
+    × (it.window.rows ≡ []) × IsLive it.window
+
+-- The same rows, for the same groups.
+abbrev pub IsAlike : (old new : Lister) → Type 0
+IsAlike old new = (new.from ≡ old.from) × (new.share ≡ old.share) × (new.next ≡ old.next) × (new.seen ≡ old.seen)
+    × (new.is_pending ≡ old.is_pending) × (new.listing.before ≡ old.listing.before) × (new.window.rows ≡ old.window.rows)
+    × (IsLive new.window → IsLive old.window)
+
+-- Another run of the publisher starts: one more discontinuity. Rows go unless the track is complete.
+abbrev pub Restarts : (old new : Lister) → Type 0
+Restarts old new = (new ≡ record old { listing = new.listing; window = new.window })
+    × (new.listing.before ≡ record old.listing.before { discontinuity = raised old.listing.before.discontinuity })
+    × (new.window.phase ≡ old.window.phase)
+    × (IsLive old.window → new.window.rows ≡ []) × ((IsLive old.window → ⊥) → new.window ≡ old.window)
+
+-- The first group of the next track is one that isn't in a complete segment.
+abbrev pub IsOpenGroup : (held : List ℕ) → Option (ℕ × At) → Type 0
+IsOpenGroup _ None = ⊤
+IsOpenGroup held (Some (group, _)) = (first : ℕ) × (get_elem? held 0 ≡ Some first) × (first ≤ group)
+
+-- Another track replaces this one. The next one starts no earlier than this one did, if this has a row or waits for one.
+abbrev pub Retires : (old new : Lister) → Type 0
+Retires old new = (new ≡ record old { window = new.window; next = new.next; is_pending = new.is_pending; share = new.share })
+    × (new.window.rows ≡ old.window.rows) × (new.share ≢ All) × (IsLive new.window → IsLive old.window)
+    × (IsLive new.window ⊎ ((new.is_pending ≡ true) ⊎ (new.window.rows ≢ [])) → new.from.1.start ≤ new.next)
+
+-- What a track leaves to the next, which reads the same groups if `is_same`.
+abbrev pub left : Lister → (is_same : Bool) → Before
+left it is_same = record it.listing.before {
+  start = it.next;
+  after = cond is_same (elim (limit it.share) [ None ↦ None | Some last ↦ last ]) None;
+}
+
+-- ---- What a call does to a track
+
+-- It stays the same track, with the same last group once it is replaced, and its count never goes down.
+abbrev pub Goes : (old new : Track) → Type 0
+Goes old new = (new.source ≡ old.source) × (new.turn ≡ old.turn) × (new.lister.from ≡ old.lister.from)
+    × (limit new.lister.share ≡ limit old.lister.share) × (new.is_listing ≡ old.is_listing)
+    × (old.lister.listing.before.discontinuity ≤ new.lister.listing.before.discontinuity)
+
+-- Another one replaces it. That leaves its rows as they are.
+abbrev pub Stops : (old new : Track) → Type 0
+Stops old new = (new.source ≡ old.source) × (new.turn ≡ old.turn) × (new.init ≡ old.init) × (new.lister.from ≡ old.lister.from)
+    × (new.lister.share ≢ All) × (new.lister.listing ≡ old.lister.listing) × (new.lister.window.rows ≡ old.lister.window.rows)
+
+-- What it leaves to a track of `source`: the numbers from its next on, and its groups if they read the same.
+abbrev pub Leaves : Track → Source → Before → Type 0
+Leaves it source result = (is_same : Bool) × (result ≡ left it.lister is_same) × (source.track ≡ it.source.track → is_same ≡ true)
 
 -- `rows` are to be added, which `old` made of `slots` but for `rest`.
 abbrev pub Gathered : (old new : Lister) → (slots rest : List Slot) → (rows : List Row) → Type 0

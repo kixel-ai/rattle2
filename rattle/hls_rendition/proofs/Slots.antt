@@ -78,7 +78,7 @@ rows-append from marks it rows row (first, how, rest) is less whole = (first, ho
 
 -- ---- Slots that give no row
 
-within-back : (front back : List ℕ) → Within back (front ++ back)
+pub within-back : (front back : List ℕ) → Within back (front ++ back)
 within-back front back = within-append [] front back back _ (within-same back)
 
 pub front-within : (front back : List ℕ) → Within front (front ++ back)
@@ -111,6 +111,7 @@ runs-skip {grid} {seen} {from} {share} {listing} {next} {phase} {rows} {rest} sl
       last = it.last;
       counts = on.2;
       agrees = it.agrees;
+      left = it.left;
       follows = subst (Follows on.0) (sym none) (follows-none on.0);
       lists = it.lists;
       below = λ next _. subst (Below next) (sym none) _;
@@ -183,11 +184,11 @@ runs-anew {grid} {seen} {from} {share} {listing} {next} {phase} {rows} {rest} sl
       last = it.last;
       counts = on.2;
       agrees = it.agrees;
+      left = it.left;
       follows = follows-none on.0;
       lists = record {
         start = start ∙ it.lists.start;
         after = after ∙ it.lists.after;
-        left = it.lists.left;
         count = omega (it.lists.count, more);
         coming = upcoming-anew from listing listing' fits anew it.lists.coming;
         marks = 0;
@@ -248,11 +249,11 @@ runs-row {grid} {seen} {from} {share} {listing} {next} {phase} {rows} {rest} slo
       last = runs.last;
       counts = on.2;
       agrees = runs.agrees;
+      left = omega (from_start);
       follows = follows-row runs.count on.0 slot rows row on.1 number runs.follows;
       lists = record {
         start = ap (λ before. before.start) adds.rest ∙ runs.lists.start;
         after = ap (λ before. before.after) adds.rest ∙ runs.lists.after;
-        left = omega (from_start);
         count = omega (counts, raises listing.before.is_broken from.discontinuity listing.before.discontinuity fits runs.lists.count,
             adds.count);
         coming = omega (runs.lists.coming, adds.count, upcoming_new);

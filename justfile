@@ -169,6 +169,11 @@ stdlib:
 stdlib32: toolchain
     quest gate --timeout 2h rattle/stdlib32/run.sh
 
+# Rewrite just what the catalog says of these programs, or of all that we translate, from their MIR. Takes a second for each.
+stdlib32-programs *programs:
+    rattle/snek.sh fetch {{ programs }}
+    quest gate python3 -I rattle/stdlib32/reach.py {{ programs }}
+
 # Run another recipe on another host, with our files as they are now, such as `just on azure-x64 bootstrap`.
 on host +recipe:
     rattle/on.sh {{ host }} just {{ recipe }}
@@ -280,6 +285,13 @@ size:
 route-algebra:
     rattle/snek.sh upstream parity/wire
     python3 -I rattle/algebra.py .tmp/wire/moq/rs/kixel-net/verify/route-algebra
+
+# Count what a frame of each of moq's compressed tracks takes with zlib-rs, through mir2rs, and as Rattle compiles it at -O3.
+flate-native *tracks: toolchain
+    rattle/snek.sh upstream parity/flate
+    quest gate rattle/snek.sh prove --o3 rattle/flate/flate_bench
+    quest gate cargo build --release --manifest-path parity/flate/Cargo.toml
+    nix develop .#bench --command quest gate python3 -I parity/flate/native.py {{ tracks }}
 
 # List where moq's Rust and TypeScript read an MSF catalog differently, on moq's fuzz seeds and this many random ones.
 msf-js count="200000":

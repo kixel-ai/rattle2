@@ -17,13 +17,18 @@ struct Case {
     by: By,
 }
 
-impl fmt::Display for Case {
+impl fmt::Display for By {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let by = match self.by {
+        f.write_str(match self {
             By::Moq => "moq",
             By::Port => "port",
-        };
-        write!(f, "{}/{by}", self.what)
+        })
+    }
+}
+
+impl fmt::Display for Case {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}/{}", self.what, self.by)
     }
 }
 
@@ -86,6 +91,57 @@ fn read_and_write((case, parts): &(Case, Vec<(u8, Vec<u8>)>)) {
             By::Port => drop(black_box(port(case.what, *kind, bytes))),
         }
     }
+}
+
+/// A subscriber's own steps for 2,000 groups, of which `late` in 256 come late.
+#[derive(Clone, Copy)]
+struct Flow {
+    late: u8,
+    by: By,
+}
+
+impl fmt::Display for Flow {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}/{}", self.late, self.by)
+    }
+}
+
+impl Flow {
+    fn run(self) -> u64 {
+        let run = match self.by {
+            By::Moq => open::ledger::flow,
+            By::Port => moq_wire::ledger_flow,
+        };
+        run(black_box(self.late), 2000)
+    }
+}
+
+fn flows() -> Vec<Flow> {
+    [0, 10, 100]
+        .iter()
+        .flat_map(|&late| [By::Moq, By::Port].map(|by| Flow { late, by }))
+        .collect()
+}
+
+fn same_answer(flow: Flow) -> Flow {
+    assert_eq!(
+        Flow {
+            by: By::Moq,
+            ..flow
+        }
+        .run(),
+        Flow {
+            by: By::Port,
+            ..flow
+        }
+        .run()
+    );
+    flow
+}
+
+#[bench(args = flows(), setup = same_answer)]
+fn ledger_flow(flow: &Flow) {
+    black_box(flow.run());
 }
 
 fn main() {

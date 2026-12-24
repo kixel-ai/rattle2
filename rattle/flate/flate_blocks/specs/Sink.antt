@@ -1,0 +1,45 @@
+-- Copyright 2026 Anthropic PBC
+-- SPDX-License-Identifier: Apache-2.0
+-- Modified by Kixel, 2026-12-24
+
+-- The bits that were written, and what they are to a reader.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.flate_blocks.specs.Tokens use Walks, span
+from Rattle.flate_flush.specs.Adds use Adds
+from Rattle.flate_flush.specs.Flush use flush, tail
+from Rattle.format.specs.Bits use bits, lsb
+from native.List use drop, length, take
+from std.List use List, [], ◌++◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- the bits in the first `at` bytes, and those that wait
+unfoldable pub written : (out : List ℕ) (at word count : ℕ) → List ℕ
+written out at word count = bits (take at out) ++ lsb count word
+
+abbrev pub Grows : (old new : List ℕ) → Type 0
+Grows old new = (more : List ℕ) × (new ≡ old ++ more)
+
+-- The bits are `at` whole bytes, and those of `word`.
+abbrev pub IsPlace : List ℕ → (at word count : ℕ) → Type 0
+IsPlace all at word count = (at * 8 ≤ length all) × (drop (at * 8) all ≡ lsb count word)
+
+abbrev pub padding : List ℕ → List ℕ
+padding all = lsb ((8 - length all % 8) % 8) 0
+
+-- A block of the tokens was added.
+abbrev pub AddsBlock : (tokens old new : List ℕ) → Type 0
+AddsBlock tokens old new =
+    (input : List ℕ) (from : ℕ)
+    → Walks input from tokens
+    → Adds old new (take from input) (take (from + span tokens) input)
+
+-- What is sent for the blocks in `all`. It takes a byte more than they do at most.
+abbrev pub Closes : (all sent : List ℕ) → Type 0
+Closes all sent =
+    (0 < length sent)
+    × (length sent ≤ (length all + 7) / 8 + 1)
+    × ((before after : List ℕ)
+        → Adds [] all before after
+        → flush (bits (sent ++ tail)) before ≡ some after)

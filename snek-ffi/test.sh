@@ -3,8 +3,9 @@
 #
 # Calls every C function that `snek ffi` writes for `boundary`, `moq_wire` and `slab` from C, and every C++ one from C++. It makes
 # each call that Rattle's interpreter recorded, in each form that the function has, and compares the answers. All of it, the Rust
-# too, runs with AddressSanitizer, but for Go on a Mac. It has to find a planted leak and two planted double frees in C and C++. `lent` is a
-# library written by hand. `go` makes the same calls of `moq_wire` and `slab` with the package that `snek ffi --lang go` writes.
+# too, runs with AddressSanitizer, but for Go on a Mac. That has to find a planted leak and two planted double frees in C and in
+# C++. `lent` is a library written by hand. `go` makes the same calls of `moq_wire` and `slab` with the package that
+# `snek ffi --lang go` writes.
 #
 # PROGRAMS has the programs to run, such as `boundary.c` or `handles.cpp`, for planted.sh. With none, it runs all of them, and
 # checks that they call every function. GO_MISTAKE is one that only the Go has.
@@ -104,19 +105,20 @@ messages() {
 # Go's own AddressSanitizer uses the C compiler's runtime, which the library shares then. cgocheck2 looks for pointers to Go's
 # memory where C could keep them. Nothing may wait for longer than a minute.
 go() {
-	local it library=$library sanitize=(-asan)
+	local it folder library=$library sanitize=(-asan)
 	if [ "$(uname)" = Darwin ]; then
 		echo "Go has no AddressSanitizer on a Mac, so its tests see no leak and no use after free here"
 		build debug
 		library=$built sanitize=()
 	fi
+	folder=$(dirname "$library")
 	mkdir "$out/go"
 	cp -r snek-ffi/go/. "$out/go"
 	for it in moq_wire slab; do MIR2RS_PLANTED=${GO_MISTAKE:-} "$writer" go "rattle/$it" "$out/go"; done
 	(
 		cd "$out/go"
 		export RATTLE=$OLDPWD/rattle GOEXPERIMENT=cgocheck2 GOTOOLCHAIN=local GOPROXY=off
-		export CGO_LDFLAGS="$library -Wl,-rpath,$(dirname "$library")"
+		export CGO_LDFLAGS="$library -Wl,-rpath,$folder"
 		nix develop "$OLDPWD#go" --command go test "${sanitize[@]}" -count=1 -timeout 60s -coverpkg=./go/... -coverprofile=covered .
 		nix develop "$OLDPWD#go" --command go tool cover -func=covered >functions
 		# Every function that a caller sees, but for those that only make text. The runtime is the same in each package, so there

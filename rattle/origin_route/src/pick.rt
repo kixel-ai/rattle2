@@ -160,7 +160,9 @@ pub struct Verdict {
     pub epoch: u64,
 }
 
-fn is_silent(verdicts: &[Verdict], identity: &Identity) -> bool {
+fn is_silent(verdicts: &[Verdict], identity: &Identity) -> bool
+    ensures { result ≡ specs.is_silent verdicts.now identity.now }
+{
     'verdicts: for verdict in verdicts {
         if verdict.silent == *identity {
             return true;
@@ -170,7 +172,9 @@ fn is_silent(verdicts: &[Verdict], identity: &Identity) -> bool {
 }
 
 /// The verdict against this identity.
-pub fn against<'a>(verdicts: &'a [Verdict], identity: &Identity) -> Option<&'a Verdict> {
+pub fn against<'a>(verdicts: &'a [Verdict], identity: &Identity) -> Option<&'a Verdict>
+    ensures { specs.seen result ≡ specs.against verdicts.now identity.now }
+{
     'verdicts: for verdict in verdicts {
         if verdict.silent == *identity {
             return Some(verdict);
@@ -189,7 +193,9 @@ pub enum Want {
 }
 
 /// The first of these for that reader.
-fn wanted<'a>(path: &Path, all: &[&'a Route], want: Want) -> Option<&'a Route> {
+fn wanted<'a>(path: &Path, all: &[&'a Route], want: Want) -> Option<&'a Route>
+    ensures { result ≡ specs.wanted path.now.text all.now want }
+{
     match want {
         Want::Shown => first(path, all),
         Want::Serving => best(path, all),
@@ -197,7 +203,9 @@ fn wanted<'a>(path: &Path, all: &[&'a Route], want: Want) -> Option<&'a Route> {
 }
 
 /// The first of these, but that a silent stream gives way to the one that goes on, or else to any that isn't silent.
-pub fn heard<'a>(path: &Path, all: &[&'a Route], verdicts: &[Verdict], want: Want) -> Option<&'a Route> {
+pub fn heard<'a>(path: &Path, all: &[&'a Route], verdicts: &[Verdict], want: Want) -> Option<&'a Route>
+    ensures { result ≡ specs.heard path.now.text all.now verdicts.now want }
+{
     let winner = wanted(path, all, want)?;
     let mut instead = &winner.says.identity;
     // Each names one that isn't silent for the next, so this ends.

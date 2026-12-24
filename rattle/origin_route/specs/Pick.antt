@@ -1,15 +1,17 @@
 -- Which route is the best.
 
-from Prim.Native.Nat use ℕ
+from Prim.Native.Nat use suc, zero, ℕ
 from Rattle.core.specs.Traits.Cmp use Equal, Ordering, and_then, bool_cmp, is_eq, list_cmp, nat_cmp, text_eq
 from Rattle.kixel_net.types use identity-Identity as Identity
 from Rattle.origin_route.specs.Rank use is_claim, is_less, place, place_cmp
 from Rattle.origin_route.specs.Route use admits, authorizes, serves, stands, tier
-from Rattle.origin_route.types use rank-Place as Place, route-Horizon as Horizon, route-Route as Route
-from Rattle.std.specs.Collections.BTree use BTreeMap, altered, has, lookup
+from Rattle.origin_route.types use
+    Serving, Shown, pick-Verdict as Verdict, pick-Want as Want, rank-Place as Place, route-Horizon as Horizon, route-Route as Route
+from Rattle.std.specs.Collections.BTree use BTreeMap, altered, has, lookup, seen
 from RattleGenerated.Prelude use None, Option, Some
 from RattleOwnership.References use RefValue
 from native.Bool use ltb
+from native.List use length
 from std.Bool use Bool, cond, false, not, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Path use ◌≡◌
@@ -133,3 +135,39 @@ is_of identity it = is_same_identity it.says.identity identity
 
 abbrev pub of : List (RefValue Route) → Identity → List (RefValue Route)
 of all identity = only (is_of identity) all
+
+-- ---- What judges found
+
+abbrev pub is_silent : List Verdict → Identity → Bool
+is_silent [] _ = false
+is_silent (first ∷ rest) identity = is_same_identity first.silent identity || is_silent rest identity
+
+abbrev pub against : List Verdict → Identity → Option Verdict
+against [] _ = None
+against (first ∷ rest) identity = cond (is_same_identity first.silent identity) (Some first) (against rest identity)
+
+-- The stream that goes on instead, after at most this many verdicts.
+abbrev pub onward : (left : ℕ) → List Verdict → Identity → Identity
+onward zero _ it = it
+onward (suc left) verdicts it = elim (against verdicts it) [ None ↦ it | Some verdict ↦ onward left verdicts verdict.live ]
+
+abbrev pub wanted : (text : List ℕ) → List (RefValue Route) → Want → Option (RefValue Route)
+wanted text all Shown = first text all
+wanted text all Serving = best text all
+
+abbrev pub is_heard : List Verdict → Route → Bool
+is_heard verdicts it = not (is_silent verdicts it.says.identity)
+
+abbrev pub or_else : Option (RefValue Route) → Option (RefValue Route) → Option (RefValue Route)
+or_else None other = other
+or_else (Some it) _ = Some it
+
+-- What a reader gets in place of the winner.
+abbrev pub instead : (text : List ℕ) → List (RefValue Route) → List Verdict → Want → (winner : RefValue Route) → Option (RefValue Route)
+instead text all verdicts want winner =
+    let next = onward (length verdicts) verdicts winner.now.says.identity in
+    cond (is_same_identity next winner.now.says.identity) (Some winner)
+      (or_else (wanted text (of all next) want) (or_else (wanted text (only (is_heard verdicts) all) want) (Some winner)))
+
+abbrev pub heard : (text : List ℕ) → List (RefValue Route) → List Verdict → Want → Option (RefValue Route)
+heard text all verdicts want = elim (wanted text all want) [ None ↦ None | Some winner ↦ instead text all verdicts want winner ]

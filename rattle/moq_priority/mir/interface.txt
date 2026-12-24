@@ -228,6 +228,8 @@ public_fn moq_priority::priority::recv_group {
     parameter key "u64"
     parameter order "Order" "moq_priority::track::Order"
     result "i64"
+    clause "ensures"
+    clause "ensures"
 }
 public_type moq_priority::slab::Slab {
     generic "T"

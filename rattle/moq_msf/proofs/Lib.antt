@@ -1,0 +1,9 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Index
+pub mod Inits
+pub mod Lists
+pub mod Tracks
+
+pub from Rattle.core.specs.Lemmas.Auto use with_lists as default_tactic

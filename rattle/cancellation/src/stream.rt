@@ -1,0 +1,62 @@
+//! A stream that a peer sends, as both versions see it.
+
+/// How a stream ended.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    /// All that was wanted came.
+    Read,
+    /// The peer was told to stop.
+    Stopped,
+}
+
+/// Bytes that come in chunks, with a wait after each.
+#[derive(Drop)]
+pub struct Stream<'a> {
+    rest: &'a [u8],
+    chunk: usize,
+    is_quiet: bool,
+    end: Option<End>,
+    ghost flows: { 0 < chunk },
+}
+
+impl<'a> Stream<'a> {
+    #[total]
+    pub fn new(bytes: &'a [u8], chunk: usize) -> Stream<'a>
+        requires { 0 < chunk }
+        ensures { (result.rest ≡ bytes) × (result.end ≡ None) }
+    {
+        Stream { rest: bytes, chunk, is_quiet: false, end: None }
+    }
+
+    #[total]
+    pub fn end(&self) -> Option<End>
+        ensures { result ≡ self.now.end }
+    {
+        self.end
+    }
+
+    /// The next bytes, or `None` if there are none yet. If `most` isn't 0, none in `Some` say that the peer is done.
+    #[total]
+    pub fn read(&mut self, most: usize) -> Option<&'a [u8]>
+        ensures bytes { specs.Reads self.old.rest.now result self.new.rest.now }
+        ensures most { (bytes : _) → result ≡ Some bytes → length bytes.now ≤ most }
+        ensures end { self.new.end ≡ self.old.end }
+        ensures left { specs.left self.new < specs.left self.old ⊎ ((bytes : _) × (result ≡ Some bytes) × (bytes.now ≡ [])) }
+    {
+        if self.is_quiet {
+            self.is_quiet = false;
+            return None;
+        }
+        let (bytes, rest) = self.rest.split_at(self.rest.len().min(self.chunk).min(most));
+        self.rest = rest;
+        self.is_quiet = true;
+        Some(bytes)
+    }
+
+    #[total]
+    pub fn close(&mut self, end: End)
+        ensures { self.new ≡ record self.old { end = Some end } }
+    {
+        self.end = Some(end);
+    }
+}

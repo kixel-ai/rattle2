@@ -11,6 +11,7 @@ Non-goals: Rattle proof mutant runners (`snek bugs`, `snek mutate`). Translator 
 - **`snek test [--target host,asan,tsan,wasm32,armv7,miri,interp]`**
   - Replaces [`gate.py`](/mir2rs/tests/gate.py) and the scripts in [`mir2rs/tests`](/mir2rs/tests), apart from `simd_bench.sh` (which moves to [`snek rs bench`](/quest/m7/snek-bench-parity.md)) and `planted.py` (which stays as the translator negative test). `host` also covers the vector registers.
   - Keep what they check besides passing, such as that `spike` is refused on 32 bits.
+  - Keep `miri` and `miri-scalar` out of what `just ci` runs, with `cargo miri nextest` for a process per test, and the report by which each crate's pass counts.
   - Keep `gate.py`'s cache of passes: the key of a crate has its generated Rust, its tests and what they read, the tools and the flags, and rustc's own lists show that nothing is missing.
   - An unsupported target, or one that ran no test, is an error. Without `--target`, name each one that the host can't run, and why, as [on a Mac](/README.md#on-a-mac).
   - Set `ASAN_OPTIONS=detect_leaks=1`. Without it a Mac finds no leaks, and says nothing.

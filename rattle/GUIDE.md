@@ -58,6 +58,24 @@ pub fn redeem_all(mut tickets: Vec<Ticket>) {
 - `Some(_) => unreachable!()` loses a linear value. Write `Some(_x) => unreachable!()`.
 - Safe Rust can forget anything, so `mir2rs` refuses a public linear type. Use it inside, as [`wait`](wait/src/ticket.rt) does.
 
+### Work that can be stopped
+
+[`cancellation`](cancellation/src) has one receiver as steps and as an `async fn`. [We keep the steps](../README.md#cancellation).
+
+- **Make the state linear, with one `end(self, ..)`** for success and for every way to stop. Then nobody can forget to clean up, not even by `mem::forget`. A `Drop` or a `canceled` clause misses that.
+- **State progress, or a stuck session passes.** `#[total]` says that a step ends, and not that it did something. Let "more" promise that it took all bytes, that there were some, and that it still lacks some:
+
+```rattle
+ensures progress {
+    result ≡ types.steps-Step.More
+    → (self.new.have ≡ self.old.have + length bytes.now) × (0 < length bytes.now) × (self.new.have < self.new.need)
+}
+```
+
+- Then the driver can promise a result once it had more turns than some measure of its input. That is a loop invariant on a sum: the measure now, plus the turns at the start, is at most the measure at the start, plus the turns now.
+- **No clause can say that a future is ever ready.** One that waits forever is proven `#[total]`, whatever its `ensures`.
+- If you do write an `async fn`, give it a `canceled` clause, and **take the guard as an argument.** Before the first poll none of its body runs, so a guard that the body makes isn't there yet. `#[linear]` in front of it allows linear values across an `await`, but then nothing can drop it.
+
 ### Borrows and what a clause sees
 
 | Where | `xs: &T` | `v: &mut T` |
@@ -140,9 +158,17 @@ index.insert(seeds.tag(key), node);
 - Each operator on an `f32` or `f64` owes that the result isn't a NaN, even `x * 2.0`. `MaybeNan<f32>` and `Simd<T, N>` (up to 64 lanes) owe nothing: integer lanes wrap, and float lanes may be NaN. An integer lane's `/` or `%` by zero still panics.
 - `exp2_nearest`, `log2_nearest` and their kin give the nearest float, so the answer is the same everywhere. They are slower than `exp2`.
 
-### Allocators
+### Memory
 
-`arena::Arena<P>` takes every block back at once, and `bump::PerThread` is a global allocator that never frees. **Neither is in our standard library bundle,** so list it as a crate of its own: `just prove $R/library/bump path/to/crate`, with folders and no `snek.toml`. `arena`'s files are links that the sandbox can't follow, so copy it first by `cp -RL`. Use `std::thread_local!`, and not `access::thread_local!`, which isn't in scope. Only `Vec` and `Box` take an allocator.
+A proof of "never panics" still allows an abort when an allocation fails, and says nothing about how much is held.
+
+- **State who bounds what a peer grows.** A crate that keeps something for a peer says so in a contract: an invariant with its own limit, or a `requires` that its caller has to meet. This matters more than a failed allocation, and a comment isn't enough.
+- **`specs/Allows.antt` has Rattle prove what a function may do.** `no_more` is no heap at all, `fallible_allocations` never aborts for memory, and `allocations` may. The longest path wins. Set the default `""` to `no_more` for one `just check CRATE`, and it lists each function that may allocate. [`slab`](slab/specs/Allows.antt) shows the form. A list doesn't change the MIR, but it changes `sources.sha256` of each program that uses the crate.
+- **A new parser can have `no_more` for all that it reads,** with no proof to write, if it is laid out for that. Put `read` and `write` in two traits: a generic function may do all that any method of its bounds may, so reading a pair `(A, B)` counts what `write` does. Keep an IP address as bytes, as `std::net` only promises `allocations`. `kuic`'s codecs do neither, so just the leaves of theirs could have it.
+- **To give an error instead of an abort**, use `try_push`, `try_extend_from_copies` and `try_reserve_exact`, and pass it on. Make each `ensures` hold only if `result ≡ Ok tt`. In the generated Rust these give the error too, where `push` calls `std::process::abort()`. It isn't free: 40% more instructions for a QUIC header, and about 1% for `slab`. `Vec::zeroed`, `VecDeque` and `HashMap` have no such form.
+- **`Vec::zeroed`** is right for a large buffer, or one that is only partly used: with a tenth of it written, it took half the instructions of `try_resize` at 64 KiB, and far fewer page faults at 8 MiB.
+- **Reuse a scratch `Vec` with `clear()`, or size it first.** For 4 items, a `Vec` that grows took 281 instructions, a sized one 259, `arena::local::Arena` 187 and a reused `Vec` 130. For 300 items, the last three are within 3%.
+- `arena::Arena<P>` takes every block back at once, and `bump::PerThread` is a global allocator that never frees and costs more in the kernel than it saves. We use neither, and `heap::Heap` is `std`'s allocator already. Neither of the two is in our standard library bundle, so list it as a crate of its own: `just prove $R/library/bump path/to/crate`, with folders and no `snek.toml`. `arena`'s files are links that the sandbox can't follow, so copy it first by `cp -RL`. Use `std::thread_local!`, and not `access::thread_local!`, which isn't in scope. Only `Vec` and `Box` take an allocator.
 
 ### Non-advertised low-level features
 
@@ -150,7 +176,7 @@ Before reaching for a `Mutex`, `unsafe`, or foreign glue, check [`.agents/skills
 
 ### Foreign calls
 
-What `std` lacks can come from C or Rust, by an `unsafe extern` block. Each contract there is an axiom, and a verdict with one covers the MIR and not the executable. [`native_ffi.sh`](native_ffi.sh) has the steps, `snek prove --foreign`, a link and `snek prove --image FILE --axiom CRATE`, and the [README](../README.md#foreign-calls) what they cost.
+What `std` lacks can come from C or Rust, by an `unsafe extern` block. Each contract there is an axiom, and a verdict with one covers the MIR and not the executable. The `[foreign]` of [`native_ffi`'s `snek.toml`](native_ffi/snek.toml) names the code and the list of axioms, `just prove` does the rest, and the [README](../README.md#foreign-calls) has what calls cost. For a new program, start with an empty list: the error has what belongs there.
 
 - **Ask for as few clauses as you can.** A `&mut [T]` keeps its length by its type, and a `u8` needs no bound. Leave out what the caller can check, and say nothing of the foreign side's own state.
 - **Test each axiom,** as [`native/tests/contracts`](../native/tests/contracts) does, and see a false one caught there. Rattle proves whatever it implies.

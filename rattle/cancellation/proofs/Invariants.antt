@@ -1,0 +1,57 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.cancellation.crate.contracts use task-run-Generics, task-run_for-Generics
+from Rattle.cancellation.crate.given use
+    steps-receive_for-given, task-hang-given, task-receive-given, task-receive_all-given, task-run-given, task-run_for-given
+from Rattle.cancellation.specs use Going, left
+from RattleGenerated.Prelude use None, Poll, ⊤, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+
+-- ---- Steps
+
+abbrev pub steps-receive_for {𝓁} : steps-receive_for-given {𝓁, _}
+steps-receive_for = record {
+  reads = λ now.
+      Going now.args.need now.args.store.old.slabs now.args.stream.old.rest.now now.receiver.piece now.store.old.slabs
+        now.stream.old.rest.now now.receiver.have
+      × (now.receiver.need ≡ now.args.need)
+      × ((now.receiver.have < now.receiver.need) ⊎ (now.receiver.piece ≡ None))
+      × (left now.stream.old + now.args.waits ≤ left now.args.stream.old + now.waits);
+  reads-measure = λ now. left now.stream;
+}
+
+-- ---- Task
+
+abbrev pub task-receive {𝓁} : task-receive-given {𝓁, _}
+task-receive = record {
+  reads = λ now.
+      Going now.args.need now.args.held.store.old.slabs now.args.held.stream.old.rest.now now.held.piece now.held.store.old.slabs
+        now.held.stream.old.rest.now now.held.have
+      × (now.held.stream.old.end ≡ None);
+  reads-measure = λ now. left now.held.stream.old;
+}
+
+abbrev pub task-hang {𝓁} : task-hang-given {𝓁, _}
+task-hang = record { hang = λ _. ⊤; hang-measure = λ _. 0 }
+
+-- ---- Linear task
+
+abbrev pub task-receive_all {𝓁} : task-receive_all-given {𝓁, _}
+task-receive_all = record {
+  reads = λ now.
+      Going now.args.need now.args.store.old.slabs now.args.stream.old.rest.now now.receiver.piece now.store.old.slabs
+        now.stream.old.rest.now now.receiver.have
+      × (now.receiver.need ≡ now.args.need);
+  reads-measure = λ now. left now.stream;
+}
+
+-- ---- Executors
+
+abbrev pub task-run_for {𝓁} : (generics : task-run_for-Generics {𝓁}) → task-run_for-given {𝓁, _} generics
+task-run_for generics = record {
+  polls = λ now. generics.F-Future.reaches now.args.future now.future Poll.Pending;
+  polls-measure = λ now. now.polls;
+}
+
+abbrev pub task-run {𝓁} : (generics : task-run-Generics {𝓁}) → task-run-given {𝓁, _} generics
+task-run generics = record { polls = λ now. generics.F-Future.reaches now.args.future now.future Poll.Pending }

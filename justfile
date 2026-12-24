@@ -131,10 +131,10 @@ crypto-bench: toolchain
     cargo build --release --manifest-path parity/crypto/Cargo.toml
     quest gate rattle/corpus/third_party.sh bench "${CARGO_TARGET_DIR:-target}/release/snek" "${CARGO_TARGET_DIR:-parity/crypto/target}/release/parity-crypto"
 
-# Look for undefined behavior and leaks in the generated crates with Miri, or only in tests with these names or of a crate, as with `-E 'package(slab)'`.
+# Look for undefined behavior and leaks with Miri in each crate that didn't pass before, or in the tests with these names or of a crate, as with `-E 'package(slab)'`.
 [positional-arguments]
 miri *args:
-    nix develop .#nightly --command quest gate mir2rs/tests/miri.sh "$@"
+    quest gate mir2rs/tests/{{ if args == "" { "gate.py miri miri-scalar" } else { "miri.sh nextest run --no-fail-fast --workspace --exclude migrate --exclude parity --exclude rattle-native --exclude snek --tests --target x86_64-unknown-linux-gnu" } }} "$@"
 
 # Build the bundle that `just toolchain` downloads from source, as .tmp/stdlib.tar.zst. Takes about 5 minutes.
 stdlib:
@@ -181,7 +181,7 @@ relay-process *args:
     parity/relay/fetch.sh
     cd .tmp/relay/moq && nix develop --command quest gate {{ justfile_directory() }}/parity/relay/process.sh {{ args }}
 
-# Prove rattle/native_ffi, which calls rustls, rind and UDP in C, with the pinned Rattle. Compare its axioms with the committed ones, and run it.
+# Prove rattle/native_ffi, which calls rustls, rind and UDP in C, given just the committed axioms, as `just ci` does too. Then run it.
 native-ffi: toolchain
     quest gate rattle/native_ffi.sh
 
@@ -196,6 +196,12 @@ native-relay: toolchain
 # Compare its instructions and time for each frame with the same cores through mir2rs and rustc.
 native-relay-bench *args: toolchain
     parity/native/bench.sh {{ args }}
+
+# Prove rattle/cancellation, compare its two receivers wherever they are stopped, and count what a frame costs each.
+cancellation-sim: toolchain
+    quest gate rattle/snek.sh prove --o3 rattle/cancellation
+    rattle/sandbox.sh --offline --read-proofs /proofs/cancellation
+    nix develop .#bench --command quest gate python3 -I rattle/cancellation/sim.py
 
 # Compare the translated slabs with moq's frame storage (sim or bench).
 slab-bench mode *args:
@@ -368,6 +374,23 @@ session-sim:
 auth count="4000000":
     parity/auth/fetch.sh
     quest gate cargo run --profile fuzz --manifest-path parity/auth/Cargo.toml -- {{ count }}
+
+# Compare rattle/moq_msf with moq's own crates on this many random inputs of each kind. It gets moq from GitHub.
+msf count="4000000":
+    parity/msf/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/msf/Cargo.toml -- {{ count }}
+
+# Record what moq's own crates answer, which `just ci` compares with rattle/moq_msf. Then run `just mir moq_msf`.
+msf-record:
+    parity/msf/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/msf/Cargo.toml -- record >.tmp/msf/moq.txt
+    mv .tmp/msf/moq.txt rattle/moq_msf/moq.txt
+
+# List where moq's Rust and TypeScript read an MSF catalog differently, on moq's fuzz seeds and this many random ones.
+msf-js count="200000":
+    parity/msf/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/msf/Cargo.toml -- catalogs {{ count }} >.tmp/msf/catalogs.jsonl
+    quest gate node --disable-warning=ExperimentalWarning parity/msf/compare.ts .tmp/msf/catalogs.jsonl .tmp/msf/moq/js
 
 # Record what moq's own crate answers, which `just ci` compares with rattle/moq_auth. Then run `just mir moq_auth`.
 auth-record:

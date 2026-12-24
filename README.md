@@ -52,6 +52,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | The codecs do the same as moq's own | **Tested**, [as below](#wire-codecs) |
 | What [`moq_auth`](#authorization) lets a token do at a path, the scope of its key allows too, in the same role | **Proven** by Rattle, about its MIR, [as below](#authorization) |
 | `moq_auth` decides the same as moq's own | **Tested**, [as below](#authorization) |
+| What a track of an [MSF catalog](#msf-catalogs) is, and that a name stands for one track. Init data that is written is read again | **Proven** by Rattle, about [`moq_msf`](rattle/moq_msf)'s MIR, [as below](#msf-catalogs) |
+| `moq_msf` decides the same as moq's Rust. moq's TypeScript [doesn't always](#where-moqs-rust-and-typescript-differ) | **Tested**, [as below](#msf-catalogs) |
 | [A relay that is replaced or stopped](#a-relay-that-leaves) gives each session one GOAWAY and one deadline, stops accepting only once its successor has confirmed all sockets, and ends a link's old connection only once the new one serves | **Proven** by Rattle, about its MIR, for any number of sessions, sockets and links |
 | Two relays that hand sockets over never leave one without an owner, whichever of them is killed when | **Tested**, on every small schedule, [but for what no step can prevent](#a-relay-that-leaves) |
 | It does the same as `moq-relay` | **Tested**, [as below](#a-relay-that-leaves) |
@@ -77,6 +79,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | `moq_track` evicts the same groups as `moq-net`'s cache | **Tested**, [as below](#tracks) |
 | [`moq_session`](#sessions), one path of a moq-lite session as steps without IO, never panics whatever a peer sends, has a bound on what it buffers, sends no message where the protocol has none, and ends each stream once | **Proven** by Rattle, about its MIR, [as below](#sessions) |
 | Two of these come to rest, and one talks with `moq-net` | **Tested**, [as below](#sessions) |
+| [`cancellation`](#cancellation), one subscriber as an `async fn` and as steps, leaves no piece of a slab behind and stops its stream, wherever its executor drops it | **Proven** by Rattle, about its MIR, [as below](#cancellation) |
 | [`mir2wasm`](#straight-to-webassembly), a spike of a compiler in Rattle, always ends, and gives only valid modules of WebAssembly | **Proven** by Rattle, about its MIR, [as below](#straight-to-webassembly) |
 | Those modules compute what the MIR says | **Tested**, [as below](#straight-to-webassembly) |
 | The [compiled bytes](#a-proof-of-compiled-bytes) of four small functions, from `mir2rs`, `rustc` and LLVM for wasm32, do what their standard or rule says, and never trap: a varint reader, a QUIC packet's header ([with two stricter rules](#what-packet-refuses)), three decisions of `moq_auth`, and moq-lite's group and datagram headers | **Proven** by Lean, not Rattle, about those bytes, given [what a caller promises](#a-proof-of-compiled-bytes) |
@@ -420,14 +423,16 @@ A stand-in takes numbers, `bool`, `&[u8]`, `&mut [u8]`, `String`, and arrays, tu
 | In debug, where `rustc` checks for undefined behavior | 203 inputs | 203 inputs | 180 simulated paths | 2,486 inputs | 26 |
 | In release | 203 inputs | 203 inputs | 180 | 2,486 | 26 |
 | AddressSanitizer, also for leaks | 203 inputs | 203 inputs | 180 | 2,486 | 26 |
-| Miri, also for leaks | 203 inputs | those of up to 12 bytes | the 57 shortest | every 24th | |
+| Miri, also for leaks | 203 inputs | those of up to 12 bytes, and 7 for the vectors | the 57 shortest | every 24th | |
 | wasm32 | Refused, as it is pinned to x86-64 | 203 inputs, in wasmtime | 180, in wasmtime | 2,486, in wasmtime | 26, only compiled |
 | armv7, with debug checks | Refused, as above | 203 inputs, in QEMU | 180, in QEMU | 2,486, in QEMU | |
 | aarch64 Linux, by hand, in debug | | 203 inputs | 180 | | |
 
 `just ci` runs all columns but the last, except for Miri, which needs a nightly Rust, and aarch64, which needs such a host (`just on azure-arm ci`). [A Mac](#on-a-mac) runs most of it too. On x86-64 Linux it also has Rattle prove what changed. Git has only [the hash of each crate's MIR](rattle/boundary/mir/program.sha256), and [each crate's build](generated/build.rs) translates the MIR with that hash, which other hosts [fetch](#mir-for-hosts-without-rattle).
 
-[`gate.py`](mir2rs/tests/gate.py) runs these targets, and [`planted.py`](mir2rs/tests/planted.py) has `mir2rs` make each planted mistake. **Neither tries again what passed before on the same host with the same Rust, tests, tools and flags.** So an edit of one crate tests that crate and those that use it, and one of `mir2rs` those whose Rust it changes. `mir2rs/tests/gate.py asan` runs one target, `mir2rs/tests/planted.py leak` one mistake, and `RATTLE2_NO_CACHE=1` takes no earlier pass.
+[`gate.py`](mir2rs/tests/gate.py) runs these targets, and [`planted.py`](mir2rs/tests/planted.py) has `mir2rs` make each planted mistake. **Neither tries again what passed before on the same host with the same Rust, tests, tools and flags.** So an edit of one crate tests that crate and those that use it, and one of `mir2rs` those whose Rust it changes. One of [`run.py`](mir2rs/tests/run.py), which decides what passes, tests all again. `mir2rs/tests/gate.py asan` runs one target, `mir2rs/tests/planted.py leak` one mistake, and `RATTLE2_NO_CACHE=1` takes no earlier pass.
+
+**`just miri` skips what passed before in the same way**, for each crate by its Rust, its tests and what they read, the crates below it, Miri's version and the flags. Miri interprets x86-64 on every host, as it lacks NEON's shifts, so it never sees the code for NEON. Two targets have that instead: `neon`, and `debug` on an ARM64 host. A test that would take Miri hours has fewer cases there, as its `cfg!(miri)` says.
 
 ### On a Mac
 
@@ -923,7 +928,7 @@ A native relay needs a TLS stack, an AEAD, and many datagrams in one system call
 | The executable: Rattle's compiler, the link, libc, and the foreign code | Trusted. With an axiom, a verdict is only about the MIR |
 | No packet number is used twice with one key, which would [give away what it sealed](#the-key-that-seals) | **Proven,** if the same axioms hold, and `rustls` makes a nonce of the numbers as QUIC says. The benchmark, which sends nothing and isn't proven, does use them again |
 
-**A false contract is proven all the same,** such as one by which `send` always sends everything. Only the tests can refute it. `just ci` fails if a declaration and the list differ, and `just native-ffi` compares the list with the verdict's own.
+**A false contract is proven all the same,** such as one by which `send` always sends everything. Only the tests can refute it. `just ci` proves the program too, and fails if the list isn't the verdict's own.
 
 **What it adds to the trust.** Rattle's part of the executable has 0.2 MB, and the foreign image 5.3 MB. That is 20 crates that others wrote, with 930,000 lines, of which `rind` has 670,000 and 3.8 MB. The C has 2 KB.
 
@@ -1790,6 +1795,69 @@ These don't do the same work. `moq-net` also has announcements, timestamps, stat
 
 **What it can't do:** timestamps, compression, datagrams, more than one range, a start at a time or within a group, announcements, fetches, probes and tokens. It refuses such a SUBSCRIBE with a reason, and resets such a stream. Without announcements our tracks have no identity, so it refuses a request for a certain one too. An update of the priority reaches the groups that start after it, but not those under way. [The plan](rattle/PORTING.md#6-session-drivers) has the rest.
 
+## Cancellation
+
+[`rattle/cancellation`](rattle/cancellation) has one small task twice, to decide if our state machines should be futures. A frame comes on a stream into a [slab](#slabs). Whoever stops early must give the slab its bytes back and tell the peer to stop. It is native Rattle with a stream in memory, and nothing ships it.
+
+- [`steps.rt`](rattle/cancellation/src/steps.rt) is the sans-IO way: a linear `Receiver` that borrows the store for each step, and one `end` for all ways to stop.
+- [`task.rt`](rattle/cancellation/src/task.rt) has `receive`, an `async fn` with a `canceled` clause, and `receive_all`, a `#[linear]` one around the steps.
+
+**We decided:**
+
+| | | Why |
+|---|---|---|
+| Coroutines in `mir2rs`, and in a translator to JavaScript | **No** | A pass of about 1,000 lines that only tests would check, for futures that we don't want to write |
+| `async fn` in native Rattle binaries | **No** for a protocol's state. At most a thin shell around steps, which then is `#[linear]` | It proves less, with more lines, and is no faster |
+| `canceled` clauses | **Yes** on any `async fn` that can be dropped and holds something. **No** as a reason to write one | They find real mistakes, but neither a hang nor `mem::forget` |
+
+| Claim | How we know |
+|---|---|
+| Both leave the same behind, wherever their executor stops them: the whole frame, or no piece of the slab and a stream that is told to stop | **Proven** by Rattle, as [one contract](rattle/cancellation/specs/Lib.antt) for both |
+| The steps have a result once they waited more often than twice the bytes that the stream has left, plus one | **Proven** for the steps. **No clause can say it of a future** |
+| Dropping the future at any `await`, or before its first poll, does the same | **Proven**, by its `canceled` clause |
+| They agree on 5 streams, each stopped after 0 to 11 waits | **Tested** by `just cancellation-sim` |
+| A waker is called | **Nothing says so,** of either. The stream in memory never needs one |
+
+**What each can say:**
+
+| | Steps | `async fn` | Linear `async fn` around the steps |
+|---|---|---|---|
+| Stopping early cleans up | `end`, which linearity makes everyone call. It says how to end the stream, and only the driver's contract says that this was done | `canceled`, and a guard whose `Drop` does it | Can't be stopped early |
+| `mem::forget` | Doesn't compile | **Passes:** the piece stays out and the stream open | Doesn't compile |
+| Progress | A clause of `push`, and one of the driver | Can't | Can't, but `push` still does |
+| Two at once on one store | They can borrow it in turn, but [see below](#what-the-cancellation-example-lacks) | No, as each borrows the store until it ends. In a `RefCell`, contracts see nothing of it | No |
+
+**A stuck task passes.** [`hang`](rattle/cancellation/src/task.rt) waits forever and never reads, and is proven `#[total]` with the clauses of `receive`. That is no mistake in Rattle, whose docs say that no contract says that a future is ever ready. A `push` that takes nothing and asks for more fails its `progress` clause.
+
+**What they cost.** Lines leave out blanks, comments and the 150 lines of proof that all share. Instructions are those in user space for each frame at `-O3`:
+
+| | Steps | `async fn` | Linear `async fn` around the steps |
+|---|---:|---:|---:|
+| Lines of source, with the driver | 88 | 78 | 40, and 65 of the steps |
+| Lines of proof | 102 | 175 | 73, and 25 of the steps |
+| A frame of 64 B in one read | 194 | 194 | 172 |
+| 1200 B in one | 323 | 322 | 300 |
+| 4096 B in 8 | 1,184 | 1,204 | 1,182 |
+| 4096 B in 64 | 5,423 | 5,612 | 5,590 |
+
+The linear one takes 22 fewer than the `async fn` for every frame, as its driver counts no waits and has no guard to drop. With 64 reads it still takes more than the steps.
+
+The `async fn` needs more proof for its guard, for each `await`, and to carry its clauses through an executor that takes any future. Its body reads better, as one loop with no `Step`.
+
+**What `mir2rs` would need.** In the MIR, `receive` is a struct with a tag and what lives across an `await`, and plain functions that make, poll, finish and drop it. Only `poll` is new: it starts with `entry resume`, which jumps to one of its `label`s by the tag, and here one of them is in a `switch` in a loop. Rust has no such jump.
+
+- With those three lines taken out of a copy, `mir2rs` translated all the rest, the `Waker` included. So the jump is all that is missing inside a crate.
+- Rattle has [a pass](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/backend/passes/common/resume) that turns the jump into nested blocks and copies the rest of a loop's turn. It is 1,004 lines of Rattle, and 2,389 of contracts and proofs. Ours would have no proof, and make the 11,200 lines that we only test up to a tenth longer, with the most intricate control flow in them.
+- To hand Rust such a future also takes `Pin`, wakers and lifetimes at the [boundary](#what-safe-rust-can-call), which we haven't estimated.
+
+So [`mir2rs` refuses a coroutine by name](mir2rs/tests/refuse.rs), as **tested**. If a crate that we ship ever needs one, port that pass first.
+
+### What the cancellation example lacks
+
+- **A frame in several pieces.** A piece only grows while nothing is written behind it. So if two receivers take turns on one store, the first gives up its frame, although the store has room. [`cache.rt`](rattle/slab/src/cache.rt) starts another piece there, and a real receiver has to as well.
+- **A promise that a frame arrives.** Any version may give up, and the contract only says what is left then. That a whole frame comes when there is room is **tested**.
+- **A real socket or runtime.** The stream is in memory, with one owner.
+
 ## Authorization
 
 What moq's [`moq-auth`](https://github.com/moq-dev/moq/tree/2e5af74809cea837435169bdcf2351b4b88d3d07/rs/moq-auth) decides, in [`moq_auth`](rattle/moq_auth): what a token, a key's scope and an auth server's grant allow, and when a lease is due or over. It stands on [`kixel_net`](rattle/kixel_net)'s prefixes, which the wire codecs use too.
@@ -1861,6 +1929,61 @@ What [`moq-relay`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137
 - If a link's live connection ends by itself, those that it replaced are given back with their deadlines. moq drops them.
 
 Not ported: a lease that reconnects, and the two phases in which a whole cluster shuts down.
+
+## MSF catalogs
+
+A broadcast lists its tracks in a catalog, as JSON. [`moq_msf`](rattle/moq_msf) ports what moq's [`moq-msf`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-msf/src/lib.rs) and [the reader in `moq-mux`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-mux/src/catalog/msf/consumer.rs) decide about it: which are valid, and which of their tracks a player can choose. It takes and gives plain values. moq doesn't use it yet.
+
+| [Function](rattle/moq_msf/src) | **Proven** by Rattle, about the MIR |
+|---|---|
+| All of them | Each ends and none panics or overflows, on any values |
+| `read` finds each track's init data, which may be in a list that tracks share | It accepts exactly the catalogs where no two entries have one identifier, each reference leads to an inline entry, a track that says its data twice says the same, and the data has at most 32 MiB in all. It gives each track that data |
+| `write` moves init data into that list | `read` accepts it and gives each track the same data, if that has at most 32 MiB in all |
+| `list` says what each track is | Of the tracks with one name at most one is listed, the last. It is listed exactly if its role, codec and packaging say so. The join interval is the longest group of the audio and video, if each says one above 0 |
+| `Packaging` and `Role` | Each name has one meaning, and what is written reads as the same |
+| `read_group` and `write_group` | A whole number of milliseconds up to 2^53 - 1 reads back as it was written. Any other duration is written as the next whole millisecond, or refused if that is too large |
+| `fits` and `renditions_fit` | At most 1 MiB of JSON, and 256 tracks with a role, a whole MPEG-2 multiplex aside |
+
+**Not proven, only tested:** which reason a refusal gives, which namespaces lead somewhere and where, which names are reserved, versions, durations and frame rates that are floats, where an audio track's numbers come from, and that `list` refuses only what it must.
+
+**It does the same as moq's own crates**, by [`just msf`](parity/msf/src): on 4 million random inputs of each of three kinds, and on 32 MiB of init data and a byte more. [1,481 inputs](rattle/moq_msf/moq.txt) are recorded, where Rattle's interpreter and our Rust give the same answers.
+
+What stays in Rust, and is trusted: JSON, base64, how a `jitter` or `delay` is read, whether a codec's text is valid, and what an init segment says.
+
+### Where moq's Rust and TypeScript differ
+
+`moq_msf` does what the Rust does. `just msf-js` asks both about moq's fuzz seeds, its shared `catalog-names.json` and 200,000 random catalogs. We reported [what we found](https://github.com/moq-dev/moq/issues/13513), with an input for each:
+
+| | Rust | TypeScript |
+|---|---|---|
+| Audio outside CMAF with no sample rate or channels, and no init data for a codec that is known | Refuses | Assumes 48 kHz and 2 channels |
+| The same, with a malformed OpusHead or AudioSpecificConfig | Refuses | Assumes 48 kHz and 2 channels |
+| CMAF without init data | Refuses | Leaves out the track |
+| CMAF with init data that is no init segment, or one without the video's codec | Refuses | Lists the track |
+| Video or audio with init data that isn't base64 | Refuses | Leaves out CMAF, and lists any other |
+| Base64 without its padding | Refuses | Reads it |
+| Video or audio with no codec | Refuses | Leaves out the track |
+| A malformed video codec | Refuses | Lists the track |
+| A count too large for its type | Refuses | Reads it |
+| A count with a fraction, even `1.0` | Refuses | Reads `1.0`, and refuses others only in the size, sample rate or bitrate of a track that it lists |
+| `null` for an optional member | Reads it as absent | Refuses |
+| `mpeg2tsPcrPid` outside 1 to 8190 | Reads it | Refuses |
+| `mpeg2tsMuxRate` or `generatedAt` over 2^53 - 1 | Reads it | Refuses |
+| `bitrate`, `jitter` or `delay` over 2^53 - 1, in a track that is listed | Reads it | Refuses |
+| Text with the codec `""` | Lists the track | Refuses |
+| Video with the codec `""` and a size of 0 | Refuses | Leaves out the track |
+| `maxGroupDuration` of all audio and video | The longest is the catalog's join interval, `sync.interval` | Ignored |
+| Video or audio with the codec `""` | Lists the track | Leaves it out |
+| Text in a packaging that has no container | Lists it, with an unknown container | Leaves it out |
+| Role `""` with a codec of text | Lists it as text | Leaves it out |
+| CMAF text with the `initData` `""` | Lists it | Leaves it out |
+| Video with the `initData` `""` | An empty description | No description |
+| `delay` 0 | 0 | Absent |
+| `channelConfig` over 32 bits | No number, so from the init data | 4294967296 channels |
+| CMAF audio with no sample rate or channels | From the init segment | Assumes 48 kHz and 2 channels |
+| Writing over 32 MiB of init data | [Writes what it then refuses](https://github.com/moq-dev/moq/issues/13512) | Refuses |
+
+A refusal is of the whole catalog.
 
 ## Straight to WebAssembly
 
@@ -2115,7 +2238,7 @@ just prune --dry-run               # say what is old in the cache of proofs, or 
 just migrate path/to/rust path/to/new --off feature=lab --dep path/to/lib # each --dep is a crate of native Rattle that it uses
 ```
 
-A program's proven MIR goes to `.tmp/proofs/NAME.mir`. `proven` is only ever Rattle's verdict on its own MIR: a trial says `trial`, Rattle's own binary passing its tests says `tested`, and what an edit made old says `stale`. What rests on contracts of [foreign code](#foreign-calls) says so, and never just `proven`.
+A program's proven MIR goes to `.tmp/proofs/NAME.mir`. `proven` is only ever Rattle's verdict on its own MIR: a trial says `trial`, Rattle's own binary passing its tests says `tested`, and what an edit made old says `stale`. What rests on contracts of [foreign code](#foreign-calls) says `conditional`, with the names of a program's axioms or of the crates that declare a library's, and never `proven`.
 
 **A step runs once for all checkouts.** `~/.cache/snek` has what each step wrote, by the hash of all that it could read: the compiler, the standard library, the tools in the sandbox, the command and each input. So a comment proves only its own crate again, and a second checkout proves nothing. Only `snek` writes there, never a sandbox, and it checks each file against its hash when it reads it. Steps start once the contracts below them are there, without waiting for proofs, but nothing is proven until all below it is.
 
@@ -2138,7 +2261,7 @@ These are single runs. The MIR had the same bytes each time.
 
 `snek` finds the crates by these files, so a new one edits no shared list. A port also pins its commit in the [root's](snek.toml), unless it is there already. The file has what the crate uses, and `[rs]` if Rust is made of its MIR: [what Rust can call, what Rattle's interpreter runs, and where that Rust is tested](rattle/worker/snek.toml). An unknown key is an error, and so are proofs without the file. The root's pins Rattle, its standard library and each commit that we ported from. A crate sees only what it names and what those use in turn, so an edit to any other makes no proof of it stale. `snek` doesn't complain if a crate uses one that it only has through another.
 
-A program that calls [foreign code](#foreign-calls) needs `--image` and `--axiom` for its verdict, which no `snek.toml` can say yet. So `just prove` without a name, and `just ci`, prove the foreign crates below `native_ffi`, given their contracts, and say that they leave out the program. `just native-ffi` proves that.
+**`[foreign]` is for a program that calls [foreign code](#foreign-calls)**, [such as `native_ffi`](rattle/native_ffi/snek.toml). It names the script that links that code with what Rattle writes, all files that this comes from, the committed list of axioms, and the stack that the code gets. `just prove` then links the image, proves the program with it, and fails if the verdict took other axioms than the list has. Both are steps like any other, so they run only after an edit, and one of the code, the script, the list or a declaration makes the proof `stale`. That script runs outside of `snek`'s sandbox, so it could read a file that `[foreign]` doesn't name, and nobody would notice an edit of that one. For a program without a `snek.toml`, there are `--foreign`, `--image` and `--axiom`.
 
 **`snek rs` is the Rust/LLVM backend for bootstrapping**, beside Rattle's own compiler, whose binaries `just prove --executable` makes. `snek rs emit` writes the Rust that a build makes, which only tests check. Both call the [`mir2rs`](mir2rs/src/lib.rs) library, and nothing that proves does. So an edit to the translator makes tests run again, and never a proof.
 
@@ -2148,18 +2271,18 @@ Git has the SHA-256 hash of each crate's MIR, and `~/.cache/snek/mir` has the MI
 
 Any other host gets the MIR with `just fetch`, which `just ci` runs, and refuses bytes with another hash and sources that changed since. It can then test the Rust, but nothing is `proven` there. A plain `cargo build` never uses the network: without the MIR, it fails and names these commands.
 
-**It is quick enough to run before every push.** `snek prove --check` of everything, 27 programs among it, on `azure-x64` with 64 cores and a load of 100 to 160 from other work, once each, except for the second row, which is the slower of two:
+**It is quick enough to run before every push.** What `snek prove --check` of 30 programs costs, in seconds of CPU time, once each on an x86-64 host with other work:
 
-| What changed | Time | Steps that ran, of 415 |
+| What changed | CPU time | Steps that ran, of 669 |
 |---|---:|---:|
-| everything, with an empty cache | 4 min 21 s | 415 |
-| nothing | 4.1 s | 0 |
-| a comment in `spike` | 4.7 s | 5 |
-| a comment in `kuic_ids` | 7.4 s | 5 |
-| a comment in `moq_wire` | 40 s | 5 |
-| a comment in `kio` | 1 min 7 s | 13 |
+| nothing | 9 s | 0 |
+| a comment in `kio` | 17 s | 12 |
+| a comment at the top of two files of `moq_wire` | 54 s | 5 |
+| one line of `moq_wire` | 198 s | 3 |
 
-An edit's time is mostly the interpreter's, which has to answer again since a comment moves the places that MIR names.
+With an empty cache, all 415 steps of 27 programs once took 4 min 21 s on `azure-x64`, with 64 cores and a load of 100 to 160 from other work.
+
+The interpreter costs the most, so each function that it runs is a step of its own, which sees only [the MIR that the function reaches](rattle/interpret.sh). It answers again only when that, its inputs or the interpreter changes.
 
 `just migrate` does the mechanical part of turning Rust into native Rattle. It resolves each `cfg`, drops tests, lints, debug assertions and `?Sized`, derives `Drop`, and then follows Rattle's errors to add `Drop` bounds and to write out what a lossy `as` does. A bound goes to a type parameter, its associated type or an `impl Trait`, and only where one place can be meant. The rest it leaves to you, and names, with each file that only tests used. Those tests still check the original Rust, not what it writes. For a stack of crates, migrate the lowest first, and pass those that a crate uses with `--dep`, in that order. [Its test](rattle/test_migrate.sh) does so with two small ones. Nothing it writes is proven until `just prove` passes. We compare its integer casts with Rust's, but not those from or to floats. It is adapted from [ts-rattle](https://github.com/pingdotgg/ts-rattle) ([MIT](migrate/LICENSE)).
 
@@ -2190,10 +2313,11 @@ just ffi-bugs                   # check that TypeScript, Python and C each notic
 just ffi-js                     # compare the same calls with moq's own TypeScript, and list how that differs (needs the network)
 just fanout                     # prove rattle/fanout, and run it
 just fanout-bench sim           # count the fanout ring's instructions beside moq-net's and moq's own ring's, or time threads (bench)
-just native-ffi                 # prove rattle/native_ffi, compare its axioms, and run it
+just native-ffi                 # prove rattle/native_ffi, given its axioms, and run it
 just native-ffi-bench bench     # time calls between Rattle and foreign code beside Rust alone, or count instructions (sim)
 just native-relay               # prove rattle/native_relay, compile it at -O3, and test it over loopback
 just native-relay-bench         # compare its instructions and time for each frame with the same cores through mir2rs and rustc
+just cancellation-sim           # prove rattle/cancellation, compare its two receivers, and count the instructions of each
 just slab-bench bench           # time the slabs beside moq's frames, or count instructions (sim)
 just relay-bench sim            # count what moq's relay runs for each frame with either, with moq's ring and as it is, or test the seam (test)
 just relay-process              # count a real moq-relay's instructions for each frame with each, over QUIC, 20 minutes
@@ -2212,6 +2336,9 @@ just archive                    # compare the archive core with moq's own on ran
 just archive-record             # record moq's answers again, for `just ci` to compare with
 just auth                       # compare moq_auth with moq's own crate on every short path and prefix, and on random inputs
 just auth-record                # record what moq's own crate answers again, for `just ci` to compare with
+just msf                        # compare moq_msf with moq's own crates on random inputs
+just msf-record                 # record what moq's own crates answer again, for `just ci` to compare with
+just msf-js                     # list where moq's own Rust and TypeScript differ on random MSF catalogs (needs the network)
 just handoff                    # compare how a relay hands over, drains and changes a link's token with moq-relay on random scripts
 just handoff-record             # record what moq-relay does again, for `just ci` to compare with
 just kodecs                     # compare the kodecs parsers with kodecs' own crates on random inputs
@@ -2261,8 +2388,8 @@ just third-party-prove          # prove those programs, with no axiom
 just third-party-tests          # run their own tests on the proven executables
 just crypto-check               # compare their cryptography with Wycheproof, rind, aws-lc and rustls
 just crypto-bench               # time it against rind and aws-lc
-just miri                       # look for undefined behavior and leaks with Miri
-just miri -E 'package(slab)'    # do that for one crate, which costs far less than all, or for tests by name
+just miri                       # look for undefined behavior and leaks with Miri, in each crate that didn't pass before
+just miri -E 'package(slab)'    # do that for one crate or for tests by name, whatever passed before
 just test-prove                 # test `snek` on true and false contracts, and with a damaged cache
 just snek-bugs                  # check that the tests of `snek` see mistakes in it
 just stdlib                     # prove the standard library from source instead, which takes minutes

@@ -16,7 +16,7 @@ mkdir -p "$work/cache" "$work/one/rattle"
 ln -s "${XDG_CACHE_HOME:-$HOME/.cache}/rattle2" "$work/cache/rattle2"
 export XDG_CACHE_HOME=$work/cache CARGO_MANIFEST_DIR=$work/one
 cp flake.nix flake.lock rust-toolchain.toml snek.toml "$work/one"
-cp -r rattle/{sandbox.sh,print.sh,steps.py,cases.py,mirtext} "$work/one/rattle"
+cp -r rattle/{sandbox.sh,print.sh,interpret.sh,steps.py,cases.py,mirtext,interpret} "$work/one/rattle"
 printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$snek" >"$work/one/rattle/snek.sh"
 # Its releases are folders.
 mkdir "$work/github"

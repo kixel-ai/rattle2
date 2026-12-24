@@ -46,7 +46,7 @@ impl-Encoder-make_room-returns-clause-keeps known =
     let old = known.args.self.old in
     let keep = known.min-keep.result in
     let mid = known.if-front-gt0 in
-    let last = known.if-len-need in
+    let last = known.if-len-lt65536 in
     let inside : old.end ≤ length old.window = known.ranges.self-invariant.inside in
     let front : take mid.self-end mid.self-window ≡ drop (old.end - keep) (take old.end old.window) =
       elim mid.branch [

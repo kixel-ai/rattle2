@@ -103,8 +103,9 @@ impl Encoder {
             self.links.drop_front(front);
             self.end = keep;
         }
-        let need = keep + more + SLACK;
-        if self.window.len() < need {
+        // One that is hardly larger than what stays would move that for each frame.
+        if self.window.len() < KEPT {
+            let need = keep + more + SLACK;
             let len = need.max((2 * self.window.len()).max(FIRST).min(KEPT));
             self.window.resize(len, 0);
         }

@@ -368,12 +368,12 @@ flate-bench mode *args:
     parity/wire/fetch.sh
     cd parity/flate && nix develop ../..#bench --command quest gate swole {{ mode }} {{ args }} -- --bench flate
 
-# Count what a frame of each takes with zlib-rs, through mir2rs, and as Rattle compiles it at -O3. The counters need `perf`.
+# Count what a frame of each takes with zlib-rs, through mir2rs, and as Rattle compiles it at -O3.
 flate-native *tracks: toolchain
     parity/wire/fetch.sh
     quest gate rattle/snek.sh prove --o3 rattle/flate/flate_bench
     quest gate cargo build --release --manifest-path parity/flate/Cargo.toml
-    quest gate python3 -I parity/flate/native.py {{ tracks }}
+    nix develop .#bench --command quest gate python3 -I parity/flate/native.py {{ tracks }}
 
 # Compare the cache of rattle/moq_track with moq-net's own, on an eighth of this many random scripts.
 track count="4000000":

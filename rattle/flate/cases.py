@@ -40,9 +40,9 @@ for period in (1, 2, 3, 4, 5, 257, 258, 259, 513):
         cases.append(relay(given, size) + relay(b"!") + relay(given, size))
 
 # As one long frame after another.
-for size in (4096, 4097, 16383, 16384, 16385):
+for size in (4096, 4097, 8000, 8250, 16383, 16384, 16385):
     given = random.randbytes(200)
-    cases.append(relay(given, size) + relay(given, 100) + reset() + relay(given, 50))
+    cases.append(relay(given, size) + relay(given, 100) + relay(given, 25000) + relay(given, 100) * 3 + reset() + relay(given, 50))
 cases.append(b"".join(relay(random.randbytes(30), 24000) for _ in range(5)))
 
 # A copy from as far back as one can, and from one byte further.

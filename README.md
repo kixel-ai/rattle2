@@ -1785,7 +1785,7 @@ What differs from `moq-net`:
 | Between frames, the encoder keeps at most 64 KiB of what the group had, and the decoder 65,858 bytes | **Proven** |
 | That specification is DEFLATE as others have it | **Tested**: `zlib-rs` reads what we write, we read what it writes, and both refuse the same broken frames, [but for one kind](#where-it-differs-from-zlib-rs) |
 
-`just flate` compares it with `zlib-rs` on seven tracks that moq's own encoders make, 1,152 frames in all, and on random groups. 300,000 of those had 7.2 million frames, of which both refused 1.7 million, and ours another 0.3 million that stop inside a block. **The Rust is tested** on [275 cases](rattle/flate/cases.py) that Rattle's interpreter runs too, and on some of those tracks and random groups, in debug, release, AddressSanitizer, wasm32 and armv7. Miri runs the short cases.
+`just flate` compares it with `zlib-rs` on seven tracks that moq's own encoders make, 1,152 frames in all, and on random groups. 300,000 of those had 7.2 million frames, of which both refused 1.7 million, and ours another 0.3 million that stop inside a block. **The Rust is tested** on [273 cases](rattle/flate/cases.py) that Rattle's interpreter runs too, and on some of those tracks and random groups, in debug, release, AddressSanitizer, wasm32 and armv7. Miri runs the short cases.
 
 ### Where it differs from zlib-rs
 
@@ -1799,15 +1799,15 @@ For a frame of each track, in user space on one core of a Core Ultra 7 270K Plus
 
 | Track, and bytes per frame | Sent by `zlib-rs`, and by ours | Instructions to write: `zlib-rs` | `mir2rs` | Rattle `-O3` | To read: `zlib-rs` | `mir2rs` | Rattle `-O3` |
 |---|---|---|---|---|---|---|---|
-| Telemetry, 321 | 59.5, 56.5 | 44,315 | 16,668 | 14,476 | 5,840 | 3,313 | 2,538 |
-| Routes, 113 | 23.8, 23.1 | 24,846 | 6,012 | 5,499 | 2,942 | 2,327 | 1,711 |
-| `moq-stats`, 1,872 | 301.0, 290.7 | 154,926 | 130,232 | 115,390 | 31,371 | 24,694 | 21,376 |
-| A log, 140 | 35.8, 35.5 | 30,786 | 7,716 | 6,963 | 3,808 | 2,684 | 1,982 |
-| Catalogs, 1,466 | 429.3, 425.2 | 157,994 | 112,695 | 99,000 | 43,842 | 45,000 | 34,821 |
-| `moq-net`'s `group_inflate`, 223 | 8.7, 8.7 | 15,818 | 4,250 | 3,725 | 1,756 | 1,507 | 1,056 |
-| `moq-net`'s `group_compressed_updates`, 513 | 26.0, 24.0 | 24,519 | 8,523 | 7,077 | 5,525 | 3,611 | 2,216 |
+| Telemetry, 321 | 59.5, 56.5 | 44,425 | 16,763 | 15,126 | 5,852 | 3,303 | 2,537 |
+| Routes, 113 | 23.8, 23.1 | 24,874 | 6,048 | 5,488 | 2,931 | 2,343 | 1,710 |
+| `moq-stats`, 1,872 | 301.0, 290.7 | 155,009 | 130,307 | 115,000 | 31,426 | 24,731 | 20,983 |
+| A log, 140 | 35.8, 35.5 | 30,828 | 7,572 | 6,913 | 3,796 | 2,699 | 1,982 |
+| Catalogs, 1,466 | 429.3, 425.2 | 158,014 | 112,689 | 98,933 | 43,830 | 44,993 | 34,780 |
+| `moq-net`'s `group_inflate`, 223 | 8.7, 8.7 | 15,850 | 4,271 | 3,713 | 1,775 | 1,481 | 1,057 |
+| `moq-net`'s `group_compressed_updates`, 513 | 26.0, 24.0 | 24,590 | 8,501 | 7,070 | 5,273 | 3,496 | 2,222 |
 
-- **It writes 1.3 to 8.7 times as fast** as `zlib-rs` by the clock (`just flate-bench bench`, through `mir2rs`), and sends a little less. For each frame, `zlib-rs` clears a buffer of 48 KiB, and for each group a table of 128 KiB, which costs it more than most of these frames do.
+- **It writes 1.4 to 8.5 times as fast** as `zlib-rs` by the clock (`just flate-bench bench`, through `mir2rs`), and sends a little less. For each frame, `zlib-rs` clears a buffer of 48 KiB, and for each group a table of 128 KiB, which costs it more than most of these frames do.
 - **It reads 0.5 to 1.4 times as fast.** It wins on `moq-stats`, telemetry and catalogs. It loses on groups of tiny frames, where its window grows from nothing in each new decoder. Those take 4 µs for 32 frames.
 - **An encoder has up to 210 KiB**, and that of `zlib-rs` 384 KiB.
 

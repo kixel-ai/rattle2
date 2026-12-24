@@ -2265,7 +2265,7 @@ A refusal is of the whole catalog.
 A JSON track of moq starts each group with a value, and then sends merge patches ([RFC 7396](https://www.rfc-editor.org/rfc/rfc7396)) that bring its readers to each next value. [`moq_json_doc`](rattle/moq_json_doc) says which values there are, [`moq_json_patch`](rattle/moq_json_patch) finds and applies patches, and [`moq_json`](rattle/moq_json) is the encoder and the decoder of [`moq-json`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-json)'s `snapshot`. [`rattle-json`](json) is a Rust crate around them, for text and the types of `serde`. moq doesn't use it yet, and its [streams and windows](quest/m11/moq-edge-protocols-and-relay/moq-json.md) aren't ported.
 
 ```rust
-let (mut writer, mut reader) = (Encoder::new(Default::default()), Decoder::new(max_size));
+let (mut writer, mut reader) = (Encoder::new(Default::default()), Decoder::new(max_block));
 if let Some(frame) = writer.update(&value)? {
     if frame.is_snapshot() { reader.snapshot(frame.text())? } else { reader.delta(frame.text())? }
     frame.commit(); // One that is dropped instead counts as lost, so a snapshot follows.
@@ -2298,7 +2298,7 @@ if let Some(frame) = writer.update(&value)? {
 
 - [A change between 0.0 and -0.0](https://github.com/moq-dev/moq/issues/13561) is sent.
 - [A value whose type writes a key twice](https://github.com/moq-dev/moq/issues/13559) is refused by the writer, and not only by each reader.
-- Our reader always has a limit, of the value as a block: at most 8 bytes for each of its text, and 8 more. [A patch may have twice that](https://github.com/moq-dev/moq/issues/13560), as it can be larger than both values.
+- Our reader always has a limit, `max_block`, of the value as a block: at most 8 bytes for each of its text, and 8 more. `max_size` in `moq-json` is of the text. [A patch may have twice that](https://github.com/moq-dev/moq/issues/13560), as it can be larger than both values.
 - `rattle-json` borrows what it reads, and an error doesn't name the field.
 
 Rust and TypeScript already send different frames of some values, so one core for both can't agree with both. We do what the Rust does. `just json-js` compares them on 20,000 random scripts:

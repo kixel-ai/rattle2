@@ -12,32 +12,32 @@ pub struct Decoder {
     /// Nothing before the first snapshot, and after a frame that was refused.
     value: Vec<u8>,
     spare: Vec<u8>,
-    max_size: usize,
-    ghost valid: { specs.Held value max_size },
+    max_block: usize,
+    ghost valid: { specs.Held value max_block },
 }
 
 impl Decoder {
-    /// No value's block is larger than `max_size`, or [`MAX_BLOCK`] if that is less. The memory for a delta is at most three
+    /// No value's block is larger than `max_block`, or [`MAX_BLOCK`] if that is less. The memory for a delta is at most three
     /// times that, and a value's block has at most 8 bytes for each of its text, and 8 more.
-    pub fn new(max_size: usize) -> Decoder
+    pub fn new(max_block: usize) -> Decoder
         ensures { result.value ≡ [] }
-        ensures { max_size ≤ 0x40000000 → result.max_size ≡ max_size }
+        ensures { max_block ≤ 0x40000000 → result.max_block ≡ max_block }
     {
-        let most = if max_size < MAX_BLOCK { max_size } else { MAX_BLOCK };
-        Decoder { value: Vec::new(), spare: Vec::new(), max_size: most }
+        let most = if max_block < MAX_BLOCK { max_block } else { MAX_BLOCK };
+        Decoder { value: Vec::new(), spare: Vec::new(), max_block: most }
     }
 
     /// Takes the first frame of a group, a whole value.
     pub fn snapshot(&mut self, block: &[u8]) -> Result<(), Error>
-        ensures limit { self.new.max_size ≡ self.old.max_size }
+        ensures limit { self.new.max_block ≡ self.old.max_block }
         ensures read { result ≡ Ok tt → specs.Reads self.old.value (specs.snapshot block.now) self.new.value }
         ensures refused { (error : _) → result ≡ Err error → self.new.value ≡ [] }
         ensures takes {
-            (after : List ℕ) → specs.Fits self.old.max_size self.old.value (specs.snapshot block.now) after → result ≡ Ok tt
+            (after : List ℕ) → specs.Fits self.old.max_block self.old.value (specs.snapshot block.now) after → result ≡ Ok tt
         }
     {
         self.value.clear();
-        if block.len() > self.max_size {
+        if block.len() > self.max_block {
             return Err(Error::TooLarge);
         }
         if let Err(error) = open(block) {
@@ -49,17 +49,17 @@ impl Decoder {
 
     /// Takes a later frame of a group, a merge patch. After an error, there is no value until the next snapshot.
     pub fn delta(&mut self, patch: &[u8]) -> Result<(), Error>
-        ensures limit { self.new.max_size ≡ self.old.max_size }
+        ensures limit { self.new.max_block ≡ self.old.max_block }
         ensures read { result ≡ Ok tt → specs.Reads self.old.value (specs.delta patch.now) self.new.value }
         ensures refused { (error : _) → result ≡ Err error → self.new.value ≡ [] }
         ensures takes {
-            (after : List ℕ) → specs.Fits self.old.max_size self.old.value (specs.delta patch.now) after → result ≡ Ok tt
+            (after : List ℕ) → specs.Fits self.old.max_block self.old.value (specs.delta patch.now) after → result ≡ Ok tt
         }
     {
         if self.value.is_empty() {
             return Err(Error::MissingSnapshot);
         }
-        if patch.len() > 2 * self.max_size {
+        if patch.len() > 2 * self.max_block {
             self.value.clear();
             return Err(Error::TooLarge);
         }
@@ -69,7 +69,7 @@ impl Decoder {
         }
         self.spare.clear();
         apply(&self.value, patch, &mut self.spare);
-        if self.spare.len() > self.max_size {
+        if self.spare.len() > self.max_block {
             self.value.clear();
             return Err(Error::TooLarge);
         }
@@ -79,7 +79,7 @@ impl Decoder {
 
     /// Forgets the value, as after a frame that isn't JSON.
     pub fn reset(&mut self)
-        ensures { (self.new.value ≡ []) × (self.new.max_size ≡ self.old.max_size) }
+        ensures { (self.new.value ≡ []) × (self.new.max_block ≡ self.old.max_block) }
     {
         self.value.clear();
     }

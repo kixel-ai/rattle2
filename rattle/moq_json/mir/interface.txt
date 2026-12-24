@@ -4,18 +4,18 @@ public_type moq_json::decoder::Decoder {
     field "value" "Vec<u8>" private invariant
     doc Nothing before the first snapshot, and after a frame that was refused.
     field "spare" "Vec<u8>" private
-    field "max_size" "usize" private invariant
+    field "max_block" "usize" private invariant
     ghost "valid"
     send
     sync
     drop "moq_json::decoder::Decoder::impl-Drop::drop"
 }
 public_fn "moq_json::decoder::impl-Decoder::new" {
-    doc No value's block is larger than `max_size`, or [`MAX_BLOCK`] if that is less. The memory for a delta is at most three
+    doc No value's block is larger than `max_block`, or [`MAX_BLOCK`] if that is less. The memory for a delta is at most three
     doc times that, and a value's block has at most 8 bytes for each of its text, and 8 more.
     on "Decoder" "moq_json::decoder::Decoder"
     total
-    parameter max_size "usize"
+    parameter max_block "usize"
     result "Decoder" "moq_json::decoder::Decoder"
     clause "ensures"
     clause "ensures"

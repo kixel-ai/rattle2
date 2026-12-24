@@ -566,3 +566,24 @@ fn headers_come_alone() {
     pair.ends[1].close_headers_reader(reader);
     pair.ends[1].close_headers(headers);
 }
+
+/// A frame that is written without a time has none, also after one that has one.
+#[test]
+fn a_time_is_of_one_frame() {
+    let mut end = endpoint();
+    let track = end.open_track().unwrap();
+    let reader = end.open_reader(track, Some(0)).unwrap();
+    let group = end.append(track, 0).unwrap();
+    frame_at(&mut end, group, 0, 1);
+    frame_at(&mut end, group, 4, 1);
+    assert_eq!(end.write(group, b"x", 0), Some(1));
+    let mut times = Vec::new();
+    loop {
+        match end.poll(reader, 0) {
+            Step::Chunk { .. } => times.push(end.time(reader)),
+            Step::Wait => break,
+            _ => {}
+        }
+    }
+    assert_eq!(times, [Some(0), Some(4), None]);
+}

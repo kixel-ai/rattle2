@@ -48,7 +48,9 @@ pub fn recorded() -> usize {
         include_str!("../../rattle/moq_mux_core/moq.txt"),
     ];
     let mut count = 0;
-    for line in files.into_iter().flat_map(str::lines) {
+    let lines = files.into_iter().flat_map(|it| it.lines().enumerate());
+    // Miri takes few of them, and some of each script.
+    for (_, line) in lines.filter(|(index, it)| !cfg!(miri) || index % 24 == 5 && it.len() < 300) {
         let parts: Vec<_> = line.split(' ').collect();
         let [script, input, hash] = parts[..] else {
             panic!("{line} hasn't three parts");

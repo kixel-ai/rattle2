@@ -17,8 +17,9 @@ use replay::api;
 #[test]
 fn real_crates_agree() {
     let count = replay::recorded();
-    assert!(count > 3000, "{count}");
-    assert!(replay::calls::take().len() > 10_000);
+    assert!(cfg!(miri) || count > 3000, "{count}");
+    let calls = replay::calls::take().len();
+    assert!(calls > if cfg!(miri) { 100 } else { 10_000 }, "{calls}");
 }
 
 #[test]

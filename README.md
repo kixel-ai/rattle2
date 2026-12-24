@@ -2047,6 +2047,7 @@ just third-party-tests          # run their own tests on the proven executables
 just crypto-check               # compare their cryptography with Wycheproof, rind, aws-lc and rustls
 just crypto-bench               # time it against rind and aws-lc
 just miri                       # look for undefined behavior and leaks with Miri
+just miri -E 'package(slab)'    # do that for one crate, which costs far less than all, or for tests by name
 just test-prove                 # test `snek` on true and false contracts, and with a damaged cache
 just snek-bugs                  # check that the tests of `snek` see mistakes in it
 just stdlib                     # prove the standard library from source instead, which takes minutes

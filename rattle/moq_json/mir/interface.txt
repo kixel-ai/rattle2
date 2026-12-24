@@ -1,0 +1,311 @@
+public_type moq_json::decoder::Decoder {
+    doc The value after the frames that were read.
+    derive "Drop"
+    field "value" "Vec<u8>" private invariant
+    doc Nothing before the first snapshot, and after a frame that was refused.
+    field "spare" "Vec<u8>" private
+    field "max_size" "usize" private invariant
+    ghost "valid"
+    send
+    sync
+    drop "moq_json::decoder::Decoder::impl-Drop::drop"
+}
+public_fn "moq_json::decoder::impl-Decoder::new" {
+    doc No value's block is larger than `max_size`, or [`MAX_BLOCK`] if that is less. The memory for a delta is at most three
+    doc times that, and a value's block has at most 8 bytes for each of its text, and 16 more.
+    on "Decoder" "moq_json::decoder::Decoder"
+    parameter max_size "usize"
+    result "Decoder" "moq_json::decoder::Decoder"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_json::decoder::impl-Decoder::snapshot" {
+    doc Takes the first frame of a group, a whole value.
+    on "Decoder" "moq_json::decoder::Decoder"
+    receiver "&mut self" "moq_json::decoder::Decoder"
+    parameter block "&[u8]"
+    result "Result<(), Error>" "moq_json::Error"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_json::decoder::impl-Decoder::delta" {
+    doc Takes a later frame of a group, a merge patch. After an error, there is no value until the next snapshot.
+    on "Decoder" "moq_json::decoder::Decoder"
+    receiver "&mut self" "moq_json::decoder::Decoder"
+    parameter patch "&[u8]"
+    result "Result<(), Error>" "moq_json::Error"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_json::decoder::impl-Decoder::value" {
+    doc The value, if there is one.
+    on "Decoder" "moq_json::decoder::Decoder"
+    receiver "&self" "moq_json::decoder::Decoder"
+    result "Option<Value<'_>>" "moq_json_doc::value::Value"
+    clause "ensures"
+    clause "ensures"
+}
+public_type moq_json::encoder::Kind {
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    enum
+    variant "Snapshot" unit
+    doc The whole value, which starts a group.
+    variant "Delta" unit
+    doc A merge patch, which goes after the last frame of the group.
+    send
+    sync
+    implements "Clone"
+    drop "moq_json::encoder::Kind::impl-Drop::drop"
+}
+public_type moq_json::encoder::Offer {
+    doc What becomes of a frame whose text has this length.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    enum
+    variant "Send" unit
+    doc Send it, and then commit.
+    variant "Instead" unit
+    doc The group has no room for the delta, so a snapshot is staged in its place. Write and offer that.
+    variant "TooLarge" unit
+    doc No group has room for this snapshot. Nothing is staged, and readers keep the last value.
+    variant "Nothing" unit
+    doc Nothing was staged.
+    send
+    sync
+    implements "Clone"
+    drop "moq_json::encoder::Offer::impl-Drop::drop"
+}
+public_type moq_json::encoder::Encoder {
+    doc The value that readers have, and the frame that brings them to the next.
+    derive "Drop"
+    field "last" "Vec<u8>" private invariant
+    doc The last value that was committed, or nothing before the first.
+    field "next" "Vec<u8>" private invariant
+    field "patch" "Vec<u8>" private invariant
+    field "staged" "Option<Kind>" private invariant
+    field "text" "Option<u64>" private invariant
+    doc How long the text of the staged frame is, once it was offered.
+    field "group_bytes" "u64" private invariant
+    field "group_frames" "u32" private invariant
+    doc None if the next frame has to start a group.
+    field "max_group_bytes" "u64" private invariant
+    field "deltas" "bool" private
+    ghost "valid"
+    send
+    sync
+    drop "moq_json::encoder::Encoder::impl-Drop::drop"
+}
+public_fn "moq_json::encoder::impl-Encoder::new" {
+    doc Without `deltas`, each value is a snapshot. A group has at most `max_group_bytes` of text, or [`MAX_GROUP_BYTES`] if
+    doc that is less.
+    on "Encoder" "moq_json::encoder::Encoder"
+    parameter max_group_bytes "u64"
+    parameter deltas "bool"
+    result "Encoder" "moq_json::encoder::Encoder"
+    clause "ensures"
+}
+public_fn "moq_json::encoder::impl-Encoder::update" {
+    doc Stages the frame that brings readers to this value, or gives `None` if they have it. A frame that is still staged
+    doc counts as lost.
+    on "Encoder" "moq_json::encoder::Encoder"
+    receiver "&mut self" "moq_json::encoder::Encoder"
+    parameter value "&[u8]"
+    result "Result<Option<Kind>, Error>" "moq_json::encoder::Kind" "moq_json::Error"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_json::encoder::impl-Encoder::restate" {
+    doc Stages a snapshot of the last value, for a reader who wants a new group. There is none before the first value.
+    on "Encoder" "moq_json::encoder::Encoder"
+    receiver "&mut self" "moq_json::encoder::Encoder"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_json::encoder::impl-Encoder::frame" {
+    doc The staged frame, a block to write as text, or nothing.
+    on "Encoder" "moq_json::encoder::Encoder"
+    receiver "&self" "moq_json::encoder::Encoder"
+    result "&[u8]"
+    clause "ensures"
+}
+public_fn "moq_json::encoder::impl-Encoder::offer" {
+    doc Says how long the text of the staged frame is. A frame has to be offered before it is committed.
+    on "Encoder" "moq_json::encoder::Encoder"
+    receiver "&mut self" "moq_json::encoder::Encoder"
+    parameter text "u64"
+    result "Offer" "moq_json::encoder::Offer"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_json::encoder::impl-Encoder::commit" {
+    doc The frame that was offered is sent, so its value is the last. It says whether there was one.
+    on "Encoder" "moq_json::encoder::Encoder"
+    receiver "&mut self" "moq_json::encoder::Encoder"
+    result "bool"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_json::encoder::impl-Encoder::reset" {
+    doc Has the next frame be a snapshot, since the staged one was lost or its group ended.
+    on "Encoder" "moq_json::encoder::Encoder"
+    receiver "&mut self" "moq_json::encoder::Encoder"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn "moq_json::encoder::impl-Encoder::value" {
+    doc The last value that was committed.
+    on "Encoder" "moq_json::encoder::Encoder"
+    receiver "&self" "moq_json::encoder::Encoder"
+    result "Option<Value<'_>>" "moq_json_doc::value::Value"
+    clause "ensures"
+}
+public_type moq_json::Error {
+    doc Why a frame or a value is refused.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    enum
+    variant "Refused" tuple
+    doc It isn't a value that `moq_json_doc` takes.
+    field "0" "moq_json_doc::Refusal" private
+    variant "TooLarge" unit
+    doc It is larger than the limit.
+    variant "MissingSnapshot" unit
+    doc A delta came before any snapshot.
+    send
+    sync
+    implements "Clone"
+    drop "moq_json::Error::impl-Drop::drop"
+}
+public_fn moq_json::read {
+    doc Checks a block, and gives its value.
+    parameter block "&[u8]"
+    result "Result<moq_json_doc::Value<'_>, moq_json_doc::Refusal>" "moq_json_doc::value::Value" "moq_json_doc::Refusal"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn moq_json::next_element {
+    doc The first value of an array, and the array after it, or `None` if there is no more.
+    lifetime "'a"
+    parameter elements "moq_json_doc::Elements<'a>" "moq_json_doc::value::Elements"
+    result "Option<(moq_json_doc::Value<'a>, moq_json_doc::Elements<'a>)>" "moq_json_doc::value::Value" "moq_json_doc::value::Elements"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn moq_json::next_member {
+    doc The first key of an object with its value, and the object after them, or `None` if there is no more.
+    lifetime "'a"
+    parameter members "moq_json_doc::Members<'a>" "moq_json_doc::value::Members"
+    result "Option<(&'a str, moq_json_doc::Value<'a>, moq_json_doc::Members<'a>)>" "moq_json_doc::value::Value" "moq_json_doc::value::Members"
+    clause "ensures"
+    clause "ensures"
+}
+public_fn moq_json::header {
+    doc The header of a value: how long its key is, its tag, and how long its payload is. There is none if a part doesn't fit.
+    doc
+    doc The tags are 0 for null, 1 for false, 2 for true, 3 for an integer from 0 on, 4 for the bits of a negative one, 5 for
+    doc those of a double, 6 for a string, 7 for an array and 8 for an object.
+    parameter key "usize"
+    parameter tag "u64"
+    parameter payload "usize"
+    result "Option<u64>"
+}
+public_fn moq_json::frames_cases {
+    doc What the steps of a script gave, as `cases.rt` describes.
+    parameter script "&[u8]"
+    result "u64"
+}
+crate moq_json_doc
+public_type moq_json_doc::value::Value {
+    doc A value of a document.
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    enum
+    variant "Null" unit
+    variant "Boolean" tuple
+    field "0" "bool" private
+    variant "Unsigned" tuple
+    doc An integer from 0 on.
+    field "0" "u64" private
+    variant "Negative" tuple
+    doc The 64 bits of an `i64` below 0.
+    field "0" "u64" private
+    variant "Float" tuple
+    doc The bits of an `f64` that is finite.
+    field "0" "u64" private
+    variant "String" tuple
+    field "0" "&'a str" private
+    variant "Array" tuple
+    field "0" "Elements<'a>" private
+    variant "Object" tuple
+    field "0" "Members<'a>" private
+    send
+    sync
+    implements "Clone"
+    drop "moq_json_doc::value::Value::impl-Drop::drop"
+}
+public_type moq_json_doc::value::Elements {
+    doc The values of an array.
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "rest" "&'a [u8]" private
+    ghost "valid"
+    send
+    sync
+    implements "Clone"
+    drop "moq_json_doc::value::Elements::impl-Drop::drop"
+}
+public_type moq_json_doc::value::Members {
+    doc The members of an object, whose keys ascend.
+    lifetime "'a"
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    field "rest" "&'a [u8]" private
+    ghost "valid"
+    send
+    sync
+    implements "Clone"
+    drop "moq_json_doc::value::Members::impl-Drop::drop"
+}
+public_type moq_json_doc::Refusal {
+    doc Why a block isn't a document.
+    derive "Clone"
+    derive "Copy"
+    derive "Debug"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Malformed" unit
+    doc Its lengths, tags or numbers make no sense, or its keys don't ascend. Text can't cause this.
+    variant "DuplicateKey" unit
+    doc An object has a key twice.
+    variant "TooDeep" unit
+    doc Containers nest deeper than [`MAX_DEPTH`].
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_json_doc::Refusal::impl-Drop::drop"
+}
+crate moq_json_patch

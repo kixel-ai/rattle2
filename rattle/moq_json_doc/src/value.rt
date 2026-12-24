@@ -1,7 +1,7 @@
 //! Reading the values of a document.
 
 use crate::member::{first, load64, Member};
-use crate::{open, Error, ARRAY, FALSE, FLOAT, NEGATIVE, NULL, STRING, TRUE, UNSIGNED};
+use crate::{open, Refusal, ARRAY, FALSE, FLOAT, NEGATIVE, NULL, STRING, TRUE, UNSIGNED};
 
 /// A value of a document.
 #[derive(Clone, Copy, Drop)]
@@ -34,7 +34,7 @@ pub struct Members<'a> {
 }
 
 /// Checks a block, and gives its value.
-pub fn read(block: &[u8]) -> Result<Value<'_>, Error>
+pub fn read(block: &[u8]) -> Result<Value<'_>, Refusal>
     ensures sound { (value : _) → result ≡ Ok value → block.now ≡ specs.spelled [] value }
     ensures complete { specs.IsDocument block.now → (value : _) × (result ≡ Ok value) }
 {

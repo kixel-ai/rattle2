@@ -18,9 +18,9 @@ exports = [
   "moq_json::encoder::impl-Encoder::value",
   "moq_json::frames_cases",
   "moq_json::header",
+  "moq_json::next_element",
+  "moq_json::next_member",
   "moq_json::read",
-  "moq_json_doc::value::impl-Elements::next",
-  "moq_json_doc::value::impl-Members::next",
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.

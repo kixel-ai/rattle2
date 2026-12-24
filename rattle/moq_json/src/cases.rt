@@ -32,9 +32,9 @@ impl Hash {
 
     fn error(&mut self, error: Error) {
         self.number(match error {
-            Error::Refused(moq_json_doc::Error::Malformed) => 11,
-            Error::Refused(moq_json_doc::Error::DuplicateKey) => 12,
-            Error::Refused(moq_json_doc::Error::TooDeep) => 13,
+            Error::Refused(moq_json_doc::Refusal::Malformed) => 11,
+            Error::Refused(moq_json_doc::Refusal::DuplicateKey) => 12,
+            Error::Refused(moq_json_doc::Refusal::TooDeep) => 13,
             Error::TooLarge => 14,
             Error::MissingSnapshot => 15,
         });

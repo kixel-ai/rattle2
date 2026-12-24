@@ -14,7 +14,7 @@ pub mod encoder;
 #[derive(Clone, Copy, Drop)]
 pub enum Error {
     /// It isn't a value that `moq_json_doc` takes.
-    Refused(moq_json_doc::Error),
+    Refused(moq_json_doc::Refusal),
     /// It is larger than the limit.
     TooLarge,
     /// A delta came before any snapshot.
@@ -25,11 +25,40 @@ pub enum Error {
 pub const MAX_BLOCK: usize = 0x4000_0000;
 
 /// Checks a block, and gives its value.
-pub fn read(block: &[u8]) -> Result<moq_json_doc::Value<'_>, moq_json_doc::Error>
+pub fn read(block: &[u8]) -> Result<moq_json_doc::Value<'_>, moq_json_doc::Refusal>
     ensures sound { (value : _) → result ≡ Ok value → block.now ≡ specs.spelled [] value }
     ensures complete { specs.IsDocument block.now → (value : _) × (result ≡ Ok value) }
 {
     moq_json_doc::read(block)
+}
+
+/// The first value of an array, and the array after it, or `None` if there is no more.
+#[inline]
+pub fn next_element<'a>(elements: moq_json_doc::Elements<'a>) -> Option<(moq_json_doc::Value<'a>, moq_json_doc::Elements<'a>)>
+    ensures some {
+        (value rest : _) → result ≡ Some (value, rest) → elements.rest.now ≡ specs.spelled [] value ++ rest.rest.now
+    }
+    ensures none { result ≡ None → elements.rest.now ≡ [] }
+{
+    let mut rest = elements;
+    let value = rest.next()?;
+    Some((value, rest))
+}
+
+/// The first key of an object with its value, and the object after them, or `None` if there is no more.
+#[inline]
+pub fn next_member<'a>(
+    members: moq_json_doc::Members<'a>,
+) -> Option<(&'a str, moq_json_doc::Value<'a>, moq_json_doc::Members<'a>)>
+    ensures some {
+        (key value rest : _) → result ≡ Some (key, value, rest)
+          → members.rest.now ≡ specs.spelled key.now value ++ rest.rest.now
+    }
+    ensures none { result ≡ None → members.rest.now ≡ [] }
+{
+    let mut rest = members;
+    let (key, value) = rest.next()?;
+    Some((key, value, rest))
 }
 
 /// The header of a value: how long its key is, its tag, and how long its payload is. There is none if a part doesn't fit.

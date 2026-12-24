@@ -1,6 +1,6 @@
 -- What escaped text is, and what each kind of it can't hold.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌
-from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, true, ⊤, ◌%◌, ◌&&◌, ◌++◌, ◌-◌, ◌||◌, ◌∷◌, ◌≡◌
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, not, true, ⊤, ◌%◌, ◌&&◌, ◌++◌, ◌-◌, ◌||◌, ◌∷◌, ◌≡◌
 pub from native.List use get_elem?, length
 
 abbrev pub between : ℕ → ℕ → ℕ → Bool
@@ -18,6 +18,10 @@ hex_digit half = cond (ltb half 10) (48 + half) (55 + half)
 
 abbrev pub hex : ℕ → List ℕ
 hex byte = [ 37, hex_digit (byte / 16), hex_digit (byte % 16) ]
+
+-- What a segment of a URL's path is written with: no slash, question mark, space or quote, and no end of a line.
+abbrev pub in_path : ℕ → Bool
+in_path x = unreserved x || eqb x 37
 
 abbrev pub percent : List ℕ → List ℕ
 percent [] = []
@@ -43,6 +47,14 @@ quoted_after last (x ∷ rest) = cond (barred last x (first rest)) (hex x) [ x ]
 abbrev pub quoted : List ℕ → List ℕ
 quoted text = quoted_after 0 text
 
+-- Neither a quote nor a control character, given the byte before it.
+abbrev pub quiet : ℕ → ℕ → Bool
+quiet last x = not (eqb x 34 || (ltb x 32 || (eqb x 127 || (eqb last 194 && long x))))
+
+abbrev pub Quiet : ℕ → List ℕ → Type 0
+Quiet _ [] = ⊤
+Quiet last (x ∷ rest) = (quiet last x ≡ true) × Quiet x rest
+
 abbrev pub uri_line : List ℕ → List ℕ
 uri_line [] = []
 uri_line (x ∷ rest) = cond (eqb x 35) (hex 35 ++ quoted rest) (quoted (x ∷ rest))
@@ -54,6 +66,10 @@ entity x =
     (cond (eqb x 62) [ 38, 103, 116, 59 ]
     (cond (eqb x 34) [ 38, 113, 117, 111, 116, 59 ]
     (cond (eqb x 39) [ 38, 97, 112, 111, 115, 59 ] [ x ]))))
+
+-- What may stand in an attribute. Each `&` starts one of five entities.
+abbrev pub in_attribute : ℕ → Bool
+in_attribute x = not (eqb x 60 || (eqb x 62 || (eqb x 34 || eqb x 39)))
 
 abbrev pub xml : List ℕ → List ℕ
 xml [] = []

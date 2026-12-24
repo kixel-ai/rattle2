@@ -4,7 +4,7 @@ from Rattle.hls_grid.types use
     Broken, Clean, Gap, Media, Nothing, Open, Reset, grid-ContentEnd as ContentEnd, grid-Grid as Grid, grid-Group as Group,
     grid-Newest as Newest, grid-Segment as Segment, grid-Slot as Slot, groups-Groups as Groups, time-Timestamp as Timestamp
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, max, min, not, true, ⊤, ◌%◌, ◌&&◌, ◌++◌, ◌-◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, max, min, not, true, ⊤, ◌%◌, ◌&&◌, ◌++◌, ◌-◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌⊎◌
 pub from native.List use get_elem?, length
 
 -- ---- Times
@@ -366,3 +366,68 @@ counted (Some it) (Gap segment _ _) =
 abbrev pub all_counted : Option Count → List Slot → Option Count
 all_counted it [] = it
 all_counted it (slot ∷ slots) = all_counted (counted it slot) slots
+
+-- ---- Order
+
+-- The first 72 years, for which nanoseconds are exact.
+abbrev pub early : ℕ
+early = 2300000000000000000
+
+-- How far a track is known after an event.
+abbrev pub clock : (time : ℕ) → Event → ℕ
+clock _ (Arrives _ group) = group.pts
+clock _ (Reaches at) = at
+clock _ (Declares at) = at
+clock _ (Ends at) = at
+clock _ (Stops at) = at
+clock time Breaks = time
+clock time (Finishes _ _) = time
+
+abbrev pub Follows : (time : ℕ) → Event → Type 0
+Follows time (Arrives is_back group) = (is_back ≡ false) × (time ≤ group.pts)
+Follows time (Reaches at) = time ≤ at
+Follows time (Declares at) = time ≤ at
+Follows time (Ends at) = (time ≤ at) × (at ≤ early)
+Follows time (Stops at) = time ≤ at
+Follows _ Breaks = ⊤
+Follows _ (Finishes _ _) = ⊤
+
+-- Time never goes back: no group starts before the frames and the end of the one before it. Nothing comes after the end.
+abbrev pub InOrder : (time : ℕ) → List Event → Type 0
+InOrder _ [] = ⊤
+InOrder _ (Finishes _ _ ∷ events) = events ≡ []
+InOrder time (event ∷ events) = Follows time event × InOrder (clock time event) events
+
+abbrev pub Steady : List Slot → Type 0
+Steady [] = ⊤
+Steady (Reset ∷ _) = ⊥
+Steady (_ ∷ slots) = Steady slots
+
+-- The first list has items of the second, in the same order and none of them twice.
+abbrev pub Within : List ℕ → List ℕ → Type 0
+Within [] _ = ⊤
+Within (_ ∷ _) [] = ⊥
+Within (x ∷ few) (y ∷ all) = ((x ≡ y) × Within few all) ⊎ Within (x ∷ few) all
+
+-- The groups that came, and those that are listed.
+abbrev pub arrivals : List Event → List ℕ
+arrivals [] = []
+arrivals (Arrives _ group ∷ events) = group.start ∷ arrivals events
+arrivals (_ ∷ events) = arrivals events
+
+abbrev pub listings : List Slot → List ℕ
+listings [] = []
+listings (Media it ∷ slots) = it.groups.starts ++ listings slots
+listings (_ ∷ slots) = listings slots
+
+-- Those that aren't listed yet.
+abbrev pub collected : Newest → List ℕ
+collected (Open it) = it.groups.starts
+collected _ = []
+
+abbrev pub waiting : Option Group → List ℕ
+waiting None = []
+waiting (Some group) = [ group.start ]
+
+abbrev pub held : State → List ℕ
+held it = collected it.newest ++ waiting it.pending

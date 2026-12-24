@@ -1,4 +1,336 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+pub mod Reading
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.hls_playlist.crate.needs use
+    labels-impl-Labels-unique-marks-init-goal, labels-impl-Labels-unique-marks-preserved-goal, master-group_id-returns-goal,
+    master-group_lines-loop-index-init-goal, master-group_lines-loop-index-preserved-goal,
+    master-group_lines-media_line-requires-goal, master-language-returns-goal, master-media_line-returns-goal,
+    master-video_lines-returns-goal, master-yes_or_no-returns-goal, media-map_line-returns-goal,
+    media-number_line-returns-goal, media-open_lines-returns-goal, media-head-returns-goal, master-name-returns-goal, master-audio_lines-returns-goal,
+    master-all_group_lines-groups-preserved-goal, master-variants-groups-preserved-goal, master-render-video-preserved-goal,
+    master-render-alone-preserved-goal, media-tail-returns-goal, media-render-segments-init-goal,
+    media-render-segments-preserved-goal, media-render-returns-goal, media-part_head-returns-goal,
+    media-part_lines-loop-part-init-goal, media-part_lines-loop-part-preserved-goal, media-segment_lines-returns-goal,
+    media-segment_uri-returns-clause-calm-goal, media-segment_uri-returns-goal, media-suffix-returns-clause-calm-goal,
+    media-suffix-returns-goal
+from Rattle.hls_playlist.crate.proofs.Reading use
+    alone, calmly, each-append, each-take, ends_as, named-calm, nowhere, on, on_tags, plain-calm, plainly, quiet-calm, same, text, token-calm, upto, url_line,
+    variant_line, ◌▸◌
+from Rattle.hls_playlist.specs use
+    IsCalm, Reads, Start, Tag, at, audio_urls, calm, dotted, drop, length, quoted, read, repeated, segment_url, segment_urls, suffix,
+    times, variant_url, video_urls
+from RattleGenerated.Prelude use List, None, Option, Some, [], false, inl, inr, refl, true, ◌++◌, ◌∷◌, ◌≡◌
+from std.List use append-nil, append_assoc
+from std.Path use ap, sym, ◌∙◌
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+-- ---- Names
+
+pub labels-impl-Labels-unique-marks-init {𝓁} : labels-impl-Labels-unique-marks-init-goal {𝓁}
+labels-impl-Labels-unique-marks-init known fine =
+    rw known.truncate.ensures.keeps (each-take calm known.text.end known.args.name fine)
+
+pub labels-impl-Labels-unique-marks-preserved {𝓁} : labels-impl-Labels-unique-marks-preserved-goal {𝓁}
+labels-impl-Labels-unique-marks-preserved known fine =
+    rw known.push-2.ensures.value (each-append calm known.marks.name [ 126 ] (known.marks.invariant fine) (refl, _))
+
+-- ---- The multivariant playlist
+
+pub master-group_id-returns {𝓁} : master-group_id-returns-goal {𝓁}
+master-group_id-returns known = text known.write.ensures.value (λ _. refl)
+    ▸ elim known.after-match-number.branch [
+      | inl way ↦ text way.push.ensures.value (λ _. refl)
+          ▸ calmly way.decimal.ensures.value (plain-calm _ way.decimal.ensures.plain)
+      | inr way ↦ same way.end-out
+    ]
+
+pub master-yes_or_no-returns {𝓁} : master-yes_or_no-returns-goal {𝓁}
+master-yes_or_no-returns known = elim known.if-is_yes.branch [
+  | inl way ↦ text way.write.ensures.value (λ _. refl)
+  | inr way ↦ text way.write-else-is_yes.ensures.value (λ _. refl)
+]
+
+pub master-language-returns {𝓁} : master-language-returns-goal {𝓁}
+master-language-returns known it is = elim known.after-match-lang.branch [
+  | inl way ↦
+      let same : it ≡ quoted way.deref-then-not-is_blank.result.now =
+          grind (is, way.value-is, way.quote.ensures.value, way.new-out.ensures.value) in
+      rw same (quiet-calm 0 _ way.quote.ensures.quiet)
+  | inr way ↦ absurd (cc (way.value-is, is))
+]
+
+pub master-media_line-returns {𝓁} : master-media_line-returns-goal {𝓁}
+master-media_line-returns known = text known.write.ensures.value (λ _. refl)
+    ▸ known.group_id.ensures.value
+    ▸ text known.write-2.ensures.value (λ _. refl)
+    ▸ calmly known.write-3.ensures.value known.requires.0
+    ▸ text known.write-4.ensures.value (λ _. refl)
+    ▸ known.yes_or_no.ensures.value
+    ▸ text known.write-5.ensures.value (λ _. refl)
+    ▸ known.yes_or_no-2.ensures.value
+    ▸ upto (Tag false) known.after-match-language.out (elim known.after-match-language.branch [
+      | inl way ↦ ends_as way.out-is (text way.write-in-Some.ensures.value (λ _. refl)
+          ▸ calmly way.write-in-Some-2.ensures.value
+              (rw way.deref.ensures.value (known.requires.1 way.in-Some.field-0 way.in-Some.is))
+          ▸ text way.push.ensures.value (λ _. refl))
+      | inr way ↦ same way.out-is
+    ])
+    ▸ text known.write-6.ensures.value (λ _. refl)
+    ▸ calmly known.quote.ensures.value (quiet-calm 0 _ known.quote.ensures.quiet)
+    ▸ text known.write-7.ensures.value (λ _. refl)
+
+pub master-group_lines-loop-index-init {𝓁} : master-group_lines-loop-index-init-goal {𝓁}
+master-group_lines-loop-index-init known = nowhere Start _
+
+pub master-group_lines-media_line-requires {𝓁} : master-group_lines-media_line-requires-goal {𝓁}
+master-group_lines-media_line-requires known = (
+    rw known.deref.ensures.value (known.unique-name.ensures.value known.name.ensures.value),
+    known.language-language.ensures.value)
+
+pub master-group_lines-loop-index-preserved {𝓁} : master-group_lines-loop-index-preserved-goal {𝓁}
+master-group_lines-loop-index-preserved known = known.loop-index.invariant ▸ known.media_line.ensures.value
+
+pub master-video_lines-returns {𝓁} : master-video_lines-returns-goal {𝓁}
+master-video_lines-returns known = text known.write.ensures.value (λ _. refl)
+    ▸ calmly known.decimal.ensures.value (plain-calm _ known.decimal.ensures.plain)
+    ▸ upto (Tag false) known.after-match.out (elim known.after-match.branch [
+      | inl way ↦ ends_as way.out-is (text way.write-in-Some.ensures.value (λ _. refl)
+          ▸ calmly way.decimal-in-Some.ensures.value (plain-calm _ way.decimal-in-Some.ensures.plain)
+          ▸ text way.push.ensures.value (λ _. refl)
+          ▸ calmly way.decimal-in-Some-2.ensures.value (plain-calm _ way.decimal-in-Some-2.ensures.plain))
+      | inr way ↦ same way.out-is
+    ])
+    ▸ text known.write-2.ensures.value (λ _. refl)
+    ▸ calmly known.quote.ensures.value (quiet-calm 0 _ known.quote.ensures.quiet)
+    ▸ upto (Tag true) known.after-match-audio.out (elim known.after-match-audio.branch [
+      | inl way ↦ ends_as way.out-is (text way.push-in-Some.ensures.value (λ _. refl)
+          ▸ calmly way.quote-in-Some.ensures.value (quiet-calm 0 _ way.quote-in-Some.ensures.quiet))
+      | inr way ↦ same way.out-is
+    ])
+    ▸ text known.push-2.ensures.value (λ _. refl)
+    ▸ upto (Tag false) known.after-match-audio-2.out (elim known.after-match-audio-2.branch [
+      | inl way ↦ ends_as way.out-is (text way.write-in-Some-2.ensures.value (λ _. refl)
+          ▸ way.group_id.ensures.value
+          ▸ text way.push-in-Some-2.ensures.value (λ _. refl))
+      | inr way ↦ same way.out-is
+    ])
+    ▸ text known.push-3.ensures.value (λ _. refl)
+    ▸ variant_line known.args.variant.now.uri (rw known.deref-2.ensures.value at known.uri_line.ensures.value)
+        known.push-4.ensures.value (rw known.deref-2.ensures.value at known.uri_line.ensures.quiet)
+        (rw known.deref-2.ensures.value at known.uri_line.ensures.first)
+
+-- ---- A media playlist
+
+pub media-suffix-returns {𝓁} : media-suffix-returns-goal {𝓁}
+media-suffix-returns known = elim known.after-match-query.branch [
+  | inl way ↦ rw way.in-Some.is (grind (way.push.ensures.value, way.quote.ensures.value, append_assoc))
+  | inr way ↦ rw way.in-None.is (way.end-out ∙ sym (append-nil _))
+]
+
+pub media-suffix-returns-clause-calm {𝓁} : media-suffix-returns-clause-calm-goal {𝓁}
+media-suffix-returns-clause-calm known = elim known.after-match-query.branch [
+  | inl way ↦ rw way.in-Some.is (refl, quiet-calm 0 _ way.quote.ensures.quiet)
+  | inr way ↦ rw way.in-None.is _
+]
+
+pub media-segment_uri-returns {𝓁} : media-segment_uri-returns-goal {𝓁}
+media-segment_uri-returns known = elim known.after-match-generation.branch [
+  | inl way ↦ rw way.in-Some.is (grind (known.write.ensures.value, way.write-in-Some.ensures.value, way.bytes.ensures.value,
+      way.push.ensures.value, way.out-is, known.write-2.ensures.value, known.bytes-2.ensures.value, known.push-2.ensures.value,
+      known.decimal.ensures.value, known.write-3.ensures.value, known.suffix.ensures.value, append_assoc))
+  | inr way ↦ rw way.in-None.is (grind (known.write.ensures.value, way.out-is, known.write-2.ensures.value,
+      known.bytes-2.ensures.value, known.push-2.ensures.value, known.decimal.ensures.value, known.write-3.ensures.value,
+      known.suffix.ensures.value, append_assoc))
+]
+
+pub media-segment_uri-returns-clause-calm {𝓁} : media-segment_uri-returns-clause-calm-goal {𝓁}
+media-segment_uri-returns-clause-calm known =
+    let front : IsCalm (dotted known.args.generation.now) = elim known.after-match-generation.branch [
+      | inl way ↦ rw way.in-Some.is
+          (each-append calm _ [ 46 ] (named-calm way.bytes.ensures.value way.bytes.ensures.safe) (refl, _))
+      | inr way ↦ rw way.in-None.is _
+    ] in
+    (refl, (refl, (refl, (refl, each-append calm _ _ front (each-append calm _ _
+        (named-calm known.bytes-2.ensures.value known.bytes-2.ensures.safe)
+        (refl, each-append calm _ _ (plain-calm _ known.decimal.ensures.plain)
+            (refl, (refl, (refl, (refl, known.suffix.ensures.calm))))))))))
+
+pub media-map_line-returns {𝓁} : media-map_line-returns-goal {𝓁}
+media-map_line-returns known = text known.write.ensures.value (λ _. refl)
+    ▸ calmly known.write-2.ensures.value (token-calm _ known.bytes.ensures.safe)
+    ▸ text known.write-3.ensures.value (λ _. refl)
+    ▸ calmly known.suffix.ensures.value known.suffix.ensures.calm
+    ▸ text known.write-4.ensures.value (λ _. refl)
+
+pub media-number_line-returns {𝓁} : media-number_line-returns-goal {𝓁}
+media-number_line-returns known = text known.write.ensures.value known.requires
+    ▸ calmly known.decimal.ensures.value (plain-calm _ known.decimal.ensures.plain)
+    ▸ text known.push.ensures.value (λ _. refl)
+
+pub media-part_lines-loop-part-init {𝓁} : media-part_lines-loop-part-init-goal {𝓁}
+media-part_lines-loop-part-init known = nowhere Start _
+
+pub media-part_lines-loop-part-preserved {𝓁} : media-part_lines-loop-part-preserved-goal {𝓁}
+media-part_lines-loop-part-preserved known = known.loop-part.invariant
+    ▸ text known.write.ensures.value (λ _. refl)
+    ▸ plainly known.seconds.ensures.value
+    ▸ text known.write-2.ensures.value (λ _. refl)
+    ▸ calmly known.write-3.ensures.value known.requires
+    ▸ text known.write-4.ensures.value (λ _. refl)
+    ▸ calmly known.decimal.ensures.value (plain-calm _ known.decimal.ensures.plain)
+    ▸ text known.push.ensures.value (λ _. refl)
+    ▸ calmly known.decimal-2.ensures.value (plain-calm _ known.decimal-2.ensures.plain)
+    ▸ text known.push-2.ensures.value (λ _. refl)
+    ▸ upto (Tag false) known.if-is_independent.out (elim known.if-is_independent.branch [
+      | inl way ↦ ends_as way.out-is (text way.write-then-is_independent.ensures.value (λ _. refl))
+      | inr way ↦ same way.out-is
+    ])
+    ▸ text known.push-3.ensures.value (λ _. refl)
+
+pub media-part_head-returns {𝓁} : media-part_head-returns-goal {𝓁}
+media-part_head-returns known = text known.write.ensures.value (λ _. refl)
+    ▸ plainly known.ends_above.ensures.value
+    ▸ text known.write-2.ensures.value (λ _. refl)
+    ▸ upto (Tag false) known.if-not-is_finished.out (elim known.if-not-is_finished.branch [
+      | inl way ↦ ends_as way.out-is (text way.write-then-not-is_finished.ensures.value (λ _. refl)
+          ▸ calmly way.decimal.ensures.value (plain-calm _ way.decimal.ensures.plain)
+          ▸ text way.push.ensures.value (λ _. refl))
+      | inr way ↦ same way.out-is
+    ])
+    ▸ text known.write-3.ensures.value (λ _. refl)
+    ▸ plainly known.hold_back.ensures.value
+    ▸ text known.push-2.ensures.value (λ _. refl)
+
+pub media-segment_lines-returns {𝓁} : media-segment_lines-returns-goal {𝓁}
+media-segment_lines-returns known = upto Start known.after-match-date.out (elim known.after-match-date.branch [
+      | inl way ↦ ends_as way.out-is (text way.write.ensures.value (λ _. refl)
+          ▸ plainly way.date.ensures.value
+          ▸ text way.push.ensures.value (λ _. refl))
+      | inr way ↦ same way.out-is
+    ])
+    ▸ upto Start known.if-is_gap.out (elim known.if-is_gap.branch [
+      | inl way ↦ ends_as way.out-is (text way.write-then-is_gap.ensures.value (λ _. refl))
+      | inr way ↦ same way.out-is
+    ])
+    ▸ upto Start known.if-is_some.out (elim known.if-is_some.branch [
+      | inl way ↦ ends_as way.out-is way.part_lines.ensures.value
+      | inr way ↦ same way.out-is
+    ])
+    ▸ text known.write-2.ensures.value (λ _. refl)
+    ▸ plainly known.seconds.ensures.value
+    ▸ text known.write-3.ensures.value (λ _. refl)
+    ▸ url_line 115 _ known.write-4.ensures.value
+        (known.deref-2.ensures.value ∙ alone known.segment_uri.ensures.value known.new-uri.ensures.value)
+        known.push-2.ensures.value known.segment_uri.ensures.calm (λ is. absurd (omega is))
+
+pub media-open_lines-returns {𝓁} : media-open_lines-returns-goal {𝓁}
+media-open_lines-returns known = known.part_lines-offset.ensures.value
+    ▸ text known.write.ensures.value (λ _. refl)
+    ▸ calmly known.write-2.ensures.value 
+        (rw (known.deref-3.ensures.value, alone known.segment_uri.ensures.value known.new-uri.ensures.value)
+            known.segment_uri.ensures.calm)
+    ▸ text known.write-3.ensures.value (λ _. refl)
+    ▸ calmly known.decimal.ensures.value (plain-calm _ known.decimal.ensures.plain)
+    ▸ text known.push.ensures.value (λ _. refl)
+
+pub media-head-returns {𝓁} : media-head-returns-goal {𝓁}
+media-head-returns known = known.number_line.ensures.value
+    ▸ known.number_line-2.ensures.value
+    ▸ known.number_line-3.ensures.value
+    ▸ upto Start known.after-match-part_target.out (elim known.after-match-part_target.branch [
+      | inl way ↦ ends_as way.out-is way.part_head.ensures.value
+      | inr way ↦ same way.out-is
+    ])
+    ▸ elim known.if-discontinuity_sequence-gt0.branch [
+      | inl way ↦ way.number_line-then-discontinuity_sequence-gt0.ensures.value
+      | inr way ↦ same way.end-out
+    ]
+
+pub master-name-returns {𝓁} : master-name-returns-goal {𝓁}
+master-name-returns known = elim known.if-is_blank.branch [
+  | inl way ↦ rw (way.out-is, alone way.write.ensures.value known.new-out.ensures.value)
+      (refl, (refl, (refl, (refl, (refl, _)))))
+  | inr way ↦ rw (way.out-is, alone way.quote.ensures.value known.new-out.ensures.value)
+      (quiet-calm 0 _ way.quote.ensures.quiet)
+]
+
+pub master-audio_lines-returns {𝓁} : master-audio_lines-returns-goal {𝓁}
+master-audio_lines-returns known = text known.write.ensures.value (λ _. refl)
+    ▸ calmly known.decimal.ensures.value (plain-calm _ known.decimal.ensures.plain)
+    ▸ text known.write-2.ensures.value (λ _. refl)
+    ▸ calmly known.quote.ensures.value (quiet-calm 0 _ known.quote.ensures.quiet)
+    ▸ text known.write-3.ensures.value (λ _. refl)
+    ▸ variant_line known.args.variant.now.uri (rw known.deref-2.ensures.value at known.uri_line.ensures.value)
+        known.push.ensures.value (rw known.deref-2.ensures.value at known.uri_line.ensures.quiet)
+        (rw known.deref-2.ensures.value at known.uri_line.ensures.first)
+
+pub master-all_group_lines-groups-preserved {𝓁} : master-all_group_lines-groups-preserved-goal {𝓁}
+master-all_group_lines-groups-preserved known = known.groups.invariant ▸ known.group_lines.ensures.value
+
+pub master-variants-groups-preserved {𝓁} : master-variants-groups-preserved-goal {𝓁}
+master-variants-groups-preserved known =
+    let (urls, goes, is) = known.groups.invariant in
+    let next = (rw known.in-Some.is at known.next.ensures.value).lower in
+    let url = variant_url known.args.variant.now.uri in
+    (urls ++ url, goes ▸ known.video_lines-2.ensures.value, append_assoc urls url _
+        ∙ ap (λ left. urls ++ repeated (length left) url) (sym next) ∙ is)
+
+pub master-render-video-preserved {𝓁} : master-render-video-preserved-goal {𝓁}
+master-render-video-preserved known =
+    let (urls, reads, is) = known.video.invariant in
+    let next = (rw known.in-Some-next.is at known.next-2.ensures.value).lower in
+    let count = times known.loop-variant.groups in
+    let more = repeated count (variant_url known.in-Some-next.field-0.now.uri) in
+    (urls ++ more, on reads (rw known.deref-3.ensures.value at known.variants.ensures.value), append_assoc urls more _
+        ∙ ap (λ left. urls ++ video_urls count left) (sym next) ∙ is)
+
+pub master-render-alone-preserved {𝓁} : master-render-alone-preserved-goal {𝓁}
+master-render-alone-preserved known =
+    let (urls, reads, is) = known.alone.invariant in
+    let next = (rw known.in-Some-next-2.is at known.next-then-is_empty.ensures.value).lower in
+    let more = variant_url known.in-Some-next-2.field-0.now.uri in
+    (urls ++ more, on reads known.audio_lines.ensures.value, append_assoc urls more _
+        ∙ ap (λ left. urls ++ audio_urls left) (sym next) ∙ is)
+
+pub media-tail-returns {𝓁} : media-tail-returns-goal {𝓁}
+media-tail-returns known = elim known.if-is_finished.branch [
+  | inl way ↦ text way.write.ensures.value (λ _. refl)
+  | inr way ↦ elim way.after-match-open.branch [
+    | inl way ↦ way.start_lines.ensures.value ▸ way.open_lines.ensures.value
+    | inr way ↦ same way.end-out
+  ]
+]
+
+pub media-render-segments-init {𝓁} : media-render-segments-init-goal {𝓁}
+media-render-segments-init known =
+    let start : Reads [] known.new-out.result = ap (λ text. read (at [] Start) text) known.new-out.ensures.value in
+    let head = on_tags start known.head.ensures.value in
+    ([], elim known.if-at-eq0.branch [
+      | inl way ↦ rw way.out-is (on_tags head way.map_line.ensures.value)
+      | inr way ↦ rw way.out-is (on_tags head way.number_line.ensures.value)
+    ], ap (λ left. segment_urls known.args.snapshot.now.generation known.args.query left) known.into_iter.ensures.value)
+
+pub media-render-segments-preserved {𝓁} : media-render-segments-preserved-goal {𝓁}
+media-render-segments-preserved known =
+    let (urls, reads, is) = known.segments.invariant in
+    let next = (rw known.in-Some.is at known.next.ensures.value).lower in
+    let generation = known.args.snapshot.now.generation in
+    let more = segment_urls generation known.args.query [ known.in-Some.field-0.now ] in
+    (urls ++ more, on (on_tags reads known.start_lines.ensures.value) known.segment_lines.ensures.value,
+        append_assoc urls more _
+        ∙ ap (λ left. urls ++ segment_urls generation known.args.query left) (sym next) ∙ is)
+
+pub media-render-returns {𝓁} : media-render-returns-goal {𝓁}
+media-render-returns known =
+    let (urls, reads, is) = known.segments.invariant in
+    let ended = (rw known.in-None-next.is at known.next.ensures.value).lower in
+    let all = segment_urls known.args.snapshot.now.generation known.args.query in
+    let listed : urls ≡ all (drop known.min.result known.args.snapshot.now.segments)
+          = sym (append-nil urls) ∙ ap (λ left. urls ++ all left) (sym ended.0) ∙ is ∙ ap all known.split_at-listed.ensures.rest
+              ∙ ap (λ from. all (drop known.min.result from)) known.as_slice-segments.ensures.value in
+    (known.min.result, λ whole. grind (known.min.ensures.value, known.left_out-at.ensures.value whole),
+        on_tags reads known.tail.ensures.value ∙ ap (λ urls. at urls Start) listed)

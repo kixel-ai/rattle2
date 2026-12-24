@@ -1,11 +1,12 @@
 -- What escaped text can't hold, and that it can be read back.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌, ◌^◌
 from Rattle.hls_escape.specs use
-    Adds, Each, IsPlain, barred, decimal, digit_of, digits, entity, first, hex, hex_digit, long, more_digits, percent, plain, quoted,
+    Adds, Each, IsPlain, Quiet, barred, decimal, digit_of, digits, entity, first, hex, hex_digit, in_attribute, in_path, long, more_digits, percent, plain, quiet, quoted,
     quoted_after, unpercent, unreserved, uri_line, width_of, xml
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, ltb, not, refl, true, ⊤, ◌%◌, ◌&&◌, ◌++◌, ◌||◌, ◌∷◌, ◌≡◌,
     ◌≢◌, ◌⊎◌
+from native.List use get_elem?
 from std.List use append-nil, append_assoc
 from std.Path use ap, sym, ◌∙◌
 
@@ -67,12 +68,13 @@ one_more value width rest (low, high, fits, is) some = go (39 - width) refl
 
 -- ---- URLs
 
--- What a segment of a URL's path is written with.
-abbrev pub in_path : ℕ → Bool
-in_path x = unreserved x || eqb x 37
-
 abbrev pub IsBytes : List ℕ → Type 0
 IsBytes text = Each (λ x. ltb x 256) text
+
+-- As Rattle knows of any list of `u8`.
+pub bytes : (text : List ℕ) → ((index item : ℕ) → get_elem? text index ≡ Some item → item < 256) → IsBytes text
+bytes [] _ = _
+bytes (x ∷ text) each = (grind (each 0 x refl), bytes text (λ index item is. each (suc index) item is))
 
 hex-in_path : (half : ℕ) → half < 16 → in_path (hex_digit half) ≡ true
 hex-in_path half small = grind
@@ -107,14 +109,6 @@ percent-lossless (x ∷ text) (byte, rest) = go (unreserved x) refl (percent-los
         (grind (hex-digit_of (x / 16) (grind (byte)), hex-digit_of (x % 16) omega, rest))
 
 -- ---- Quoted attributes and lines
-
--- Neither a quote nor a control character, given the byte before it.
-abbrev pub quiet : ℕ → ℕ → Bool
-quiet last x = not (eqb x 34 || (ltb x 32 || (eqb x 127 || (eqb last 194 && long x))))
-
-abbrev pub Quiet : ℕ → List ℕ → Type 0
-Quiet _ [] = ⊤
-Quiet last (x ∷ rest) = (quiet last x ≡ true) × Quiet x rest
 
 hex-quiet : (last half : ℕ) → half < 16 → quiet last (hex_digit half) ≡ true
 hex-quiet last half small = grind
@@ -165,10 +159,6 @@ uri_line-quiet (x ∷ rest) (byte, bytes) = go (eqb x 35) refl
         split false same = absurd (grind (is, same))
 
 -- ---- XML
-
--- What may stand in an attribute. Each `&` starts one of five entities.
-abbrev pub in_attribute : ℕ → Bool
-in_attribute x = not (eqb x 60 || (eqb x 62 || (eqb x 34 || eqb x 39)))
 
 entity-clean : (x : ℕ) → Each in_attribute (entity x)
 entity-clean x = grind_qf

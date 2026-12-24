@@ -1,1 +1,116 @@
--- What a playlist says.
+-- What a player reads in a playlist.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
+from Rattle.hls_escape.types use text-Token as Token
+pub from Rattle.hls_escape.specs use Adds, Each, IsPlain, IsToken, Quiet, decimal, first, percent, plain, quoted, uri_line
+from Rattle.hls_playlist.types use media-Segment as Segment, master-Audio as Audio, master-Video as Video
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, leb, ltb, not, ◌&&◌, ◌++◌, ◌∷◌, ◌≡◌
+from RattleOwnership.References use RefValue
+pub from native.List use drop, length
+
+-- ---- A reader
+
+-- Where a reader is: at the start of a line, in a tag, where a quoted attribute may be open, or in a URL.
+pub data Place : Type 0 where
+  Start : Place
+  Tag : (is_quoted : Bool) → Place
+  Url : (seen : List ℕ) → Place
+
+-- What it read so far.
+pub record Reader : Type 0 where
+  pub urls : List (List ℕ)
+  pub place : Place
+
+abbrev pub at : List (List ℕ) → Place → Option Reader
+at urls place = Some (record { urls = urls; place = place })
+
+-- A line starts with `#` if it is a tag, and is a URL otherwise. `None` for a control character, or a quote that ends with its line.
+abbrev pub step_at : List (List ℕ) → Place → ℕ → Option Reader
+step_at urls Start x =
+    cond (eqb x 10) (at urls Start) (cond (ltb x 32) None (cond (eqb x 35) (at urls (Tag false)) (at urls (Url [ x ]))))
+step_at urls (Tag is_quoted) x =
+    cond (eqb x 10) (cond is_quoted None (at urls Start))
+        (cond (ltb x 32) None (at urls (Tag (cond (eqb x 34) (not is_quoted) is_quoted))))
+step_at urls (Url seen) x =
+    cond (eqb x 10) (at (urls ++ [ seen ]) Start) (cond (ltb x 32) None (at urls (Url (seen ++ [ x ]))))
+
+abbrev pub step : Option Reader → ℕ → Option Reader
+step None _ = None
+step (Some it) x = step_at it.urls it.place x
+
+abbrev pub read : Option Reader → List ℕ → Option Reader
+read it [] = it
+read it (x ∷ text) = read (step it x) text
+
+-- Text was added that takes a reader from one place to another, past these URLs.
+pub record Goes (from : Place) (urls : List (List ℕ)) (to : Place) (before after : List ℕ) : Type 0 where
+  pub text : List ℕ
+  pub is : after ≡ before ++ text
+  pub reads : (others : List (List ℕ)) → read (at others from) text ≡ at (others ++ urls) to
+
+-- A player reads these URLs in a playlist, and nothing that is out of place.
+abbrev pub Reads : (urls : List (List ℕ)) → (text : List ℕ) → Type 0
+Reads urls text = read (at [] Start) text ≡ at urls Start
+
+-- Whole lines were added, all of which are tags.
+abbrev pub Tags : (before after : List ℕ) → Type 0
+Tags before after = Goes Start [] Start before after
+
+-- ---- Text
+
+-- Neither a quote nor a control character of one byte.
+abbrev pub calm : ℕ → Bool
+calm x = leb 32 x && not (eqb x 34)
+
+abbrev pub IsCalm : List ℕ → Type 0
+IsCalm text = Each calm text
+
+abbrev pub IsBytes : List ℕ → Type 0
+IsBytes text = Each (λ x. ltb x 256) text
+
+abbrev pub Query : Type 0
+Query = Option (RefValue (List ℕ))
+
+abbrev pub suffix : Query → List ℕ
+suffix None = []
+suffix (Some query) = 63 ∷ quoted query.now
+
+abbrev pub dotted : Option Token → List ℕ
+dotted None = []
+dotted (Some token) = token.text ++ [ 46 ]
+
+-- `seg/GENERATION.TAG.SEGMENT.m4s?QUERY`
+abbrev pub segment_url : Option Token → Token → (segment : ℕ) → Query → List ℕ
+segment_url generation tag segment query =
+    115 ∷ 101 ∷ 103 ∷ 47 ∷ (dotted generation ++ (tag.text ++ (46 ∷ (decimal segment ++ (46 ∷ 109 ∷ 52 ∷ 115 ∷ suffix query)))))
+
+-- The URL of each segment.
+abbrev pub segment_urls : Option Token → Query → List Segment → List (List ℕ)
+segment_urls _ _ [] = []
+segment_urls generation query (it ∷ rest) =
+    segment_url generation it.tag it.segment query ∷ segment_urls generation query rest
+
+-- ---- The multivariant playlist
+
+-- The line of a variant, unless it has no URL.
+abbrev pub variant_url : List ℕ → List (List ℕ)
+variant_url [] = []
+variant_url (x ∷ uri) = [ uri_line (x ∷ uri) ]
+
+abbrev pub repeated : ℕ → List (List ℕ) → List (List ℕ)
+repeated zero _ = []
+repeated (suc count) urls = urls ++ repeated count urls
+
+-- How often each video is listed: once for each audio group, and at least once.
+abbrev pub times {ℓ} : {A : Type ℓ} → List A → ℕ
+times [] = 1
+times (_ ∷ rest) = suc (length rest)
+
+-- The URL of each video, that often.
+abbrev pub video_urls : (groups : ℕ) → List Video → List (List ℕ)
+video_urls _ [] = []
+video_urls groups (it ∷ rest) = repeated groups (variant_url it.uri) ++ video_urls groups rest
+
+abbrev pub audio_urls : List Audio → List (List ℕ)
+audio_urls [] = []
+audio_urls (it ∷ rest) = variant_url it.uri ++ audio_urls rest

@@ -1,5 +1,13 @@
 //! Escaping, on bytes of UTF-8.
 
+/// Text as it is.
+#[inline]
+pub fn write(text: &[u8], out: &mut Vec<u8>)
+    ensures { out.new ≡ out.old ++ text.now }
+{
+    out.extend_from_slice(text);
+}
+
 /// Whether a byte is unreserved in a URL (RFC 3986).
 fn is_unreserved(byte: u8) -> bool
     ensures { result ≡ specs.unreserved byte }
@@ -20,6 +28,7 @@ fn hex(byte: u8, out: &mut Vec<u8>)
 /// Text for one segment of a URL's path, from which it can be read back.
 pub fn percent(text: &[u8], out: &mut Vec<u8>)
     ensures { out.new ≡ out.old ++ specs.percent text.now }
+    ensures clean { specs.Each specs.in_path (specs.percent text.now) }
 {
     for &byte in text {
         if is_unreserved(byte) {
@@ -34,6 +43,7 @@ pub fn percent(text: &[u8], out: &mut Vec<u8>)
 /// 0xC2. The rest stays as it is, since players show a name or read a codec without decoding it.
 pub fn quote(text: &[u8], out: &mut Vec<u8>)
     ensures { out.new ≡ out.old ++ specs.quoted text.now }
+    ensures quiet { specs.Quiet 0 (specs.quoted text.now) }
 {
     let mut last = 0;
     let mut rest = text;
@@ -56,6 +66,8 @@ pub fn quote(text: &[u8], out: &mut Vec<u8>)
 /// A URL for a line of its own, where a leading `#` would make it a comment.
 pub fn uri_line(uri: &[u8], out: &mut Vec<u8>)
     ensures { out.new ≡ out.old ++ specs.uri_line uri.now }
+    ensures quiet { specs.Quiet 0 (specs.uri_line uri.now) }
+    ensures first { specs.first (specs.uri_line uri.now) ≢ 35 }
 {
     if let Some((&first, rest)) = uri.split_first() && first == b'#' {
         hex(first, out);
@@ -68,6 +80,7 @@ pub fn uri_line(uri: &[u8], out: &mut Vec<u8>)
 /// Text for an attribute of XML.
 pub fn xml(text: &[u8], out: &mut Vec<u8>)
     ensures { out.new ≡ out.old ++ specs.xml text.now }
+    ensures clean { specs.Each specs.in_attribute (specs.xml text.now) }
 {
     for &byte in text {
         match byte {
@@ -136,6 +149,7 @@ impl Token {
 
     pub fn bytes(&self) -> &[u8]
         ensures { result.now ≡ self.now.text }
+        ensures safe { specs.IsToken result.now }
     {
         self.text.as_slice()
     }

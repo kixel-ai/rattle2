@@ -4,6 +4,7 @@ use std::num::MaybeNan;
 use std::num::casts::FloatCast;
 
 use crate::number::{decimal, digits};
+use crate::text::write;
 
 const SECOND: u128 = 1_000_000_000;
 
@@ -92,7 +93,7 @@ pub fn xs_duration(nanos: u128, out: &mut Vec<u8>)
         fraction /= 10;
         width -= 1;
     }
-    out.extend_from_slice(b"PT");
+    write(b"PT", out);
     decimal(nanos / SECOND, out);
     out.push(b'.');
     digits(width, fraction, out);

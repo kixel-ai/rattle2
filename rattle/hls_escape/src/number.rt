@@ -3,6 +3,7 @@
 /// Exactly `width` digits: the last ones, with zeros before them.
 pub fn digits(width: usize, value: u128, out: &mut Vec<u8>)
     ensures { out.new ≡ out.old ++ specs.digits width value }
+    ensures plain { specs.IsPlain (specs.digits width value) }
 {
     if width == 0 {
         return;
@@ -14,6 +15,7 @@ pub fn digits(width: usize, value: u128, out: &mut Vec<u8>)
 /// A number, without zeros before it.
 pub fn decimal(value: u128, out: &mut Vec<u8>)
     ensures { out.new ≡ out.old ++ specs.decimal value }
+    ensures plain { specs.IsPlain (specs.decimal value) }
 {
     let mut width = 1;
     let mut rest = value / 10;

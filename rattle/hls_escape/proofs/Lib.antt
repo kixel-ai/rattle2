@@ -4,16 +4,39 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Text
 
 from Rattle.core.specs.Lemmas.Auto use auto, with_powers
+from Rattle.core.specs.Lemmas.Traits.Clone use equal_appends
 from Rattle.hls_escape.crate.needs use
-    number-decimal-returns-goal, number-decimal-width-preserved-goal, number-digits-returns-goal,
+    number-decimal-returns-clause-plain-goal, number-decimal-returns-goal, number-decimal-width-preserved-goal,
+    number-digits-returns-clause-plain-goal, number-digits-returns-goal, number-digits-returns-then-width-eq0-clause-plain-goal,
     number-digits-returns-then-width-eq0-goal, time-date-returns-goal, time-fixed-returns-goal,
-    time-frame_rate-nonzero_rem-mantissa-goal, time-xs_duration-returns-goal
-from Rattle.hls_escape.crate.proofs.Text use added, decimal-plain, digits-plain, last_digit, one_more, then
+    text-percent-returns-clause-clean-goal, text-quote-returns-clause-quiet-goal, text-uri_line-returns-clause-first-goal,
+    text-uri_line-returns-clause-quiet-goal, text-write-returns-goal, text-xml-returns-clause-clean-goal, time-frame_rate-nonzero_rem-mantissa-goal,
+    time-xs_duration-returns-goal
+from Rattle.hls_escape.crate.proofs.Text use
+    added, bytes, decimal-plain, digits-plain, last_digit, one_more, percent-clean, quoted-quiet, then, uri_line-quiet, xml-clean
 from Rattle.hls_escape.specs use decimal, digits
 from RattleGenerated.Prelude use [], refl, ◌++◌, ◌∷◌, ◌≡◌
 from std.List use append-nil, append_assoc
 
 pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+pub text-write-returns {𝓁} : text-write-returns-goal {𝓁}
+text-write-returns known = equal_appends known.extend_from_slice.ensures.value
+
+pub text-percent-returns-clause-clean {𝓁} : text-percent-returns-clause-clean-goal {𝓁}
+text-percent-returns-clause-clean known = percent-clean _ (bytes _ known.ranges.text-items)
+
+pub text-quote-returns-clause-quiet {𝓁} : text-quote-returns-clause-quiet-goal {𝓁}
+text-quote-returns-clause-quiet known = quoted-quiet _ (bytes _ known.ranges.text-items)
+
+pub text-uri_line-returns-clause-quiet {𝓁} : text-uri_line-returns-clause-quiet-goal {𝓁}
+text-uri_line-returns-clause-quiet known = (uri_line-quiet _ (bytes _ known.ranges.uri-items)).0
+
+pub text-uri_line-returns-clause-first {𝓁} : text-uri_line-returns-clause-first-goal {𝓁}
+text-uri_line-returns-clause-first known = (uri_line-quiet _ (bytes _ known.ranges.uri-items)).1
+
+pub text-xml-returns-clause-clean {𝓁} : text-xml-returns-clause-clean-goal {𝓁}
+text-xml-returns-clause-clean known = xml-clean known.args.text.now
 
 pub number-digits-returns-then-width-eq0 {𝓁} : number-digits-returns-then-width-eq0-goal {𝓁}
 unfolding digits
@@ -23,6 +46,15 @@ pub number-digits-returns {𝓁} : number-digits-returns-goal {𝓁}
 unfolding digits
 number-digits-returns known =
     grind (last_digit known.args.width known.args.value known.if-width-eq0.is, append_assoc)
+
+pub number-digits-returns-then-width-eq0-clause-plain {𝓁} : number-digits-returns-then-width-eq0-clause-plain-goal {𝓁}
+number-digits-returns-then-width-eq0-clause-plain known = digits-plain _ _
+
+pub number-digits-returns-clause-plain {𝓁} : number-digits-returns-clause-plain-goal {𝓁}
+number-digits-returns-clause-plain known = digits-plain _ _
+
+pub number-decimal-returns-clause-plain {𝓁} : number-decimal-returns-clause-plain-goal {𝓁}
+number-decimal-returns-clause-plain known = decimal-plain _
 
 pub number-decimal-width-preserved {𝓁} : number-decimal-width-preserved-goal {𝓁}
 number-decimal-width-preserved known =
@@ -41,8 +73,7 @@ time-fixed-returns known = then (added known.decimal.ensures.value (decimal-plai
 
 pub time-xs_duration-returns {𝓁} : time-xs_duration-returns-goal {𝓁}
 time-xs_duration-returns known =
-    let start : known.borrow-extend_from_slice.new ≡ known.args.out.old ++ [ 80, 84 ] = grind (auto) in
-    then (added start (refl, (refl, _)))
+    then (added known.write.ensures.value (refl, (refl, _)))
     (then (added known.decimal.ensures.value (decimal-plain _))
     (then (added known.push.ensures.value (refl, _))
     (then (added known.digits.ensures.value (digits-plain _ _)) (added known.push-2.ensures.value (refl, _)))))

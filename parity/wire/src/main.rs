@@ -50,7 +50,16 @@ fn main() {
             moq_net::open::cached::costs(),
             [1720, 72, 160, 104, 48, 12 << 15]
         );
-        scripts::fuzz(&scripts::TRACK, count, 160);
+        // Or only one of them.
+        let name = std::env::args().nth(3);
+        let some: Vec<_> = (scripts::TRACK.iter().copied())
+            .filter(|it| name.as_deref().is_none_or(|name| name == it.0))
+            .collect();
+        // Each script of `ahead` fills a frame of 4 MiB, so it takes a hundred times as long as the others.
+        for it in some {
+            let count = if it.0 == "ahead" { count / 32 } else { count };
+            scripts::fuzz(&[it], count, 160);
+        }
     }
     if runs("wire") {
         scripts::fuzz(&scripts::SCRIPTS, count, 160);

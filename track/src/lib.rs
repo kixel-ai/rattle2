@@ -32,7 +32,9 @@
     clippy::unwrap_used
 )]
 
-pub use moq_track::{Config, Engine, Event, Group, Pin, Session, Taken, Track};
+pub use moq_track::{
+    Came, Config, Engine, Event, Group, Moment, Order, Pin, Range, Session, Start, Taken, Track,
+};
 use std::ops::Deref;
 use std::task::{Context, Poll, Waker};
 
@@ -150,6 +152,31 @@ impl Tracks {
         self.engine.bytes(reader.id)
     }
 
+    /// The time of the frame that the last chunk is of, if it came with one.
+    pub fn time(&self, reader: &Reader) -> Option<u64> {
+        self.engine.time(reader.id)
+    }
+
+    /// From now on the reader stays with a group for this long once a later one came: so many ticks, and while the media is
+    /// less than so far past it.
+    pub fn set_budget(&mut self, reader: &Reader, budget: Moment) {
+        self.engine.set_budget(reader.id, budget);
+        self.wake();
+    }
+
+    /// The reader stops before this group. One that it is in, it still reads to the end.
+    pub fn set_end(&mut self, reader: &Reader, end: u64) {
+        self.engine.set_end(reader.id, end);
+        self.wake();
+    }
+
+    /// What the reader wants the track's publisher to send, or nothing if it takes what is there. [`Event::Asked`] says that
+    /// [`Commands::demand`] changed.
+    pub fn ask(&mut self, reader: &Reader, range: Option<Range>) {
+        self.engine.ask(reader.id, range);
+        self.wake();
+    }
+
     /// Bills a reader for what it has on record elsewhere. False if there is no room for more.
     pub fn record(&mut self, reader: &Reader, bytes: u64) -> bool {
         self.engine.record(reader.id, bytes)
@@ -260,6 +287,18 @@ impl Commands<'_> {
         self.tracks.engine.write(group, bytes, last)
     }
 
+    /// The same for a frame with a time, which each part of it says. The group is dropped, and the answer is `None`, if that is
+    /// before the last frame's, or not between the times of the groups around it.
+    pub fn write_timed(
+        &mut self,
+        group: Group,
+        time: u64,
+        bytes: &[u8],
+        last: bool,
+    ) -> Option<Taken> {
+        self.tracks.engine.write_timed(group, time, bytes, last)
+    }
+
     /// Ends a group. Its last frame has to be whole, or the group is dropped.
     pub fn finish(&mut self, group: Group) -> bool {
         self.tracks.engine.finish(group)
@@ -271,7 +310,47 @@ impl Commands<'_> {
         self.tracks.engine.cut(group)
     }
 
-    /// Drops a group, which nobody can ask for again.
+    /// Ends a group at this time, before which no later group starts. If one of its frames is later, or another group starts
+    /// before, the group is dropped.
+    pub fn finish_at(&mut self, group: Group, end: u64) -> bool {
+        self.tracks.engine.finish_at(group, end)
+    }
+
+    /// The track starts at this group, so a reader waits for it even if later ones come first.
+    pub fn expect(&mut self, track: Track, first: u64) {
+        self.tracks.engine.expect(track, first)
+    }
+
+    /// The groups from `from` to before `end` never come, or came already. Nobody waits for them any more.
+    pub fn skip(&mut self, track: Track, from: u64, end: u64) {
+        self.tracks.engine.skip(track, from, end)
+    }
+
+    /// The track's publisher keeps no group for longer than this, so nobody waits for one that is as late.
+    pub fn set_age(&mut self, track: Track, age: Moment) {
+        self.tracks.engine.set_age(track, age)
+    }
+
+    /// What a track's readers ask for together, the most urgent first, if that may have changed since the last time.
+    pub fn demand(&mut self, track: Track) -> Option<Vec<Range>> {
+        self.tracks.engine.demand(track)
+    }
+
+    /// Another source feeds the track. [`Event::Fetch`] asks it for each group that the last one didn't finish and a reader is
+    /// in, but for the newest: its subscription goes on with that where [`Engine::came`] says. Nothing may write for the last
+    /// one any more.
+    pub fn reroute(&mut self, track: Track) {
+        self.tracks.engine.reroute(track)
+    }
+
+    /// Asks the source for the rest of a group that it didn't finish, by another [`Event::Fetch`]. [`Commands::begin`] then
+    /// gives the group again, and [`Engine::came`] says from where it goes on. If no reader is in it, or this source was asked
+    /// twice already, it is dropped, and the answer is false.
+    pub fn retry(&mut self, group: Group) -> bool {
+        self.tracks.engine.retry(group)
+    }
+
+    /// Drops a group that this side couldn't finish. A reader can ask for it again if the source has it.
     pub fn abort(&mut self, group: Group) {
         self.tracks.engine.abort(group)
     }

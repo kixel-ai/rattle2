@@ -348,12 +348,12 @@ model-record:
     quest gate cargo run --profile fuzz --manifest-path parity/wire/Cargo.toml -- record model >.tmp/wire/model.txt
     mv .tmp/wire/model.txt rattle/moq_model/moq.txt
 
-# Compare the cache of rattle/moq_track with moq-net's own, on an eighth of this many random scripts.
-track count="4000000":
+# Compare the cache and tracks of rattle/moq_track with moq-net's own, on an eighth of this many random scripts of each kind, or of one.
+track count="4000000" *kind:
     parity/wire/fetch.sh
-    quest gate cargo run --profile cache --manifest-path parity/wire/Cargo.toml -- {{ count }} track
+    quest gate cargo run --profile cache --manifest-path parity/wire/Cargo.toml -- {{ count }} track {{ kind }}
 
-# Record what moq-net's own cache answers, which `just ci` compares with rattle/moq_track. Then run `just mir moq_track`.
+# Record what moq-net's own cache and track answer, which `just ci` compares with rattle/moq_track. Then run `just mir moq_track`.
 track-record:
     parity/wire/fetch.sh
     quest gate cargo run --profile cache --manifest-path parity/wire/Cargo.toml -- record track >.tmp/wire/track.txt

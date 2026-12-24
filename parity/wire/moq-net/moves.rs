@@ -38,7 +38,10 @@ struct Slot {
 }
 
 fn slot(key: u64) -> Slot {
-    Slot { key, ..Default::default() }
+    Slot {
+        key,
+        ..Default::default()
+    }
 }
 
 fn info() -> Info {
@@ -46,7 +49,11 @@ fn info() -> Info {
 }
 
 fn copy() -> Producer {
-    let copy = Producer::new(Arc::new(broadcast::Info::default()), "moves".to_string(), info());
+    let copy = Producer::new(
+        Arc::new(broadcast::Info::default()),
+        "moves".to_string(),
+        info(),
+    );
     copy.received();
     copy
 }
@@ -62,7 +69,9 @@ fn byte(key: u64, frame: u64, offset: u64) -> u8 {
 impl Slot {
     /// The route starts what it was asked for. It gives a frame from its start, also if a part of it came from the last route.
     fn answer(&mut self, tell: &mut impl FnMut(u64, u64)) {
-        let Some(asked) = self.asked.take() else { return };
+        let Some(asked) = self.asked.take() else {
+            return;
+        };
         let start = asked.frame_start();
         self.gave = false;
         let Ok(Some(group)) = asked.accept_from(info(), group::Bounds { start, end: None }) else {
@@ -77,11 +86,20 @@ impl Slot {
 
     /// Starts the next frame, with what came of it before.
     fn begin(&mut self) {
-        let Some(Open::Between(group)) = self.group.take() else { return };
+        let Some(Open::Between(group)) = self.group.take() else {
+            return;
+        };
         let timestamp = Timestamp::new(self.key, Timescale::SECOND).unwrap();
         let handle = group.handle().clone();
-        let mut frame = group.create_frame(frame::Info { size: size(self.key, self.frames), timestamp }).unwrap();
-        let came: Vec<u8> = (0..self.offset).map(|at| byte(self.key, self.frames, at)).collect();
+        let mut frame = group
+            .create_frame(frame::Info {
+                size: size(self.key, self.frames),
+                timestamp,
+            })
+            .unwrap();
+        let came: Vec<u8> = (0..self.offset)
+            .map(|at| byte(self.key, self.frames, at))
+            .collect();
         if !came.is_empty() {
             frame.write(bytes::Bytes::from(came)).unwrap();
         }
@@ -102,8 +120,12 @@ impl Slot {
         if self.offset == 0 {
             self.begin();
         }
-        let Some(Open::Within(mut frame, handle)) = self.group.take() else { return };
-        let piece: Vec<u8> = (0..count).map(|at| byte(self.key, self.frames, self.offset + at)).collect();
+        let Some(Open::Within(mut frame, handle)) = self.group.take() else {
+            return;
+        };
+        let piece: Vec<u8> = (0..count)
+            .map(|at| byte(self.key, self.frames, self.offset + at))
+            .collect();
         frame.write(bytes::Bytes::from(piece)).unwrap();
         self.offset += count;
         self.group = Some(if count == left {
@@ -141,20 +163,23 @@ impl Slot {
                         break;
                     }
                 },
-                Some(Reader::Reads(_, now @ Some(_))) => match now.as_mut().unwrap().poll_read_chunk(&waiter) {
-                    Poll::Pending => break,
-                    Poll::Ready(Ok(Some(bytes))) => {
-                        for it in bytes {
-                            self.hash = self.hash.wrapping_mul(31).wrapping_add(u64::from(it) + 1);
-                            self.bytes += 1;
+                Some(Reader::Reads(_, now @ Some(_))) => {
+                    match now.as_mut().unwrap().poll_read_chunk(&waiter) {
+                        Poll::Pending => break,
+                        Poll::Ready(Ok(Some(bytes))) => {
+                            for it in bytes {
+                                self.hash =
+                                    self.hash.wrapping_mul(31).wrapping_add(u64::from(it) + 1);
+                                self.bytes += 1;
+                            }
+                        }
+                        Poll::Ready(Ok(None)) => *now = None,
+                        Poll::Ready(Err(_)) => {
+                            end = 4;
+                            break;
                         }
                     }
-                    Poll::Ready(Ok(None)) => *now = None,
-                    Poll::Ready(Err(_)) => {
-                        end = 4;
-                        break;
-                    }
-                },
+                }
             }
         }
         tell(self.bytes, self.hash);
@@ -186,8 +211,12 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
     };
     let waiter = kio::Waiter::noop();
     let routes = resume::Producer::new();
-    let logical: RouteProducer =
-        RouteRequest::new(Arc::new(broadcast::Info::default()), "moves", routes.consume()).accept(info());
+    let logical: RouteProducer = RouteRequest::new(
+        Arc::new(broadcast::Info::default()),
+        "moves",
+        routes.consume(),
+    )
+    .accept(info());
     let mut now = route(&routes);
     let mut slots: Vec<_> = (0..SLOTS as u64).map(slot).collect();
     let mut step = 0;
@@ -221,6 +250,10 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                 if it.gave {
                     let lost = Error::Stream(StreamError::Evicted);
                     it.moved |= it.group.is_some();
+                    // Nobody has any of it, so the next one who comes asks for all of it.
+                    if it.group.is_some() && it.reader.is_none() {
+                        (it.frames, it.offset) = (0, 0);
+                    }
                     match it.group.take() {
                         Some(Open::Between(group)) => drop(group.handle().abort(lost)),
                         Some(Open::Within(_frame, handle)) => drop(handle.abort(lost)),

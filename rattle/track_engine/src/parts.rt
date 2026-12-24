@@ -28,6 +28,9 @@ pub(crate) struct Cached {
     pub asked: bool,
     /// Whether the source was asked again, for what it didn't give yet.
     pub again: bool,
+    /// Whether a source ever began it, and how often this one was asked for its rest since.
+    pub answered: bool,
+    pub asks: u32,
     /// How many readers are in it, whether there ever was one, and who of the table may be the first.
     pub readers: u32,
     pub was_read: bool,

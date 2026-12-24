@@ -5,7 +5,7 @@
 //! for the first of both. What makes it earlier wakes the reader to look again: a group or a first frame above its own.
 
 use crate::engine::Engine;
-use crate::parts::Track;
+use crate::parts::{Cached, Track};
 use rangemap::one_sided::{at_or_after, at_or_before};
 use track_late::arrivals::Room;
 use track_ledger::table::Id;
@@ -111,7 +111,7 @@ impl Engine {
         let Some(below) = room.below else { return room.floor };
         match it.line.get(below) {
             Some(id) => match self.groups.get(id) {
-                Some(cached) => room.floor.max(cached.group.next()).max(below.saturating_add(1)),
+                Some(cached) => room.floor.max(next_time(it, cached)),
                 None => room.floor,
             },
             None => room.floor,
@@ -153,10 +153,15 @@ impl Engine {
         let Some(cached) = self.groups.get(id) else { return };
         let (key, asked) = (cached.key, cached.asked);
         let is_shown = cached.group.end() > 0 || !cached.group.is_open();
-        let next = cached.group.next().max(key.saturating_add(1));
         let track = cached.track;
         let Some(it) = self.tracks.get_mut(track) else { return };
+        let next = next_time(it, cached);
         if came || asked { it.line.remove(key) } else { it.line.abandon(key, &mut self.woken) };
+        // Who waits past groups that are too late may find now that they aren't, or that they are gone.
+        if it.looks_back {
+            it.looks_back = false;
+            it.line.wake(&mut self.woken);
+        }
         it.came.release(key, next);
         let from = match key.checked_sub(1) {
             Some(last) => match at_or_before(it.line.groups(), &last) {
@@ -220,4 +225,12 @@ impl Engine {
         self.bill_gaps(track);
         due.wall
     }
+}
+
+/// The first time at which a group after this one may start.
+#[total]
+fn next_time(track: &Track, cached: &Cached) -> u64 {
+    let next = cached.group.next();
+    // One that ended without a frame started where its key says.
+    if cached.group.started().is_none() && track.came.is_bound(cached.key) { next.max(cached.key.saturating_add(1)) } else { next }
 }

@@ -213,12 +213,19 @@ impl Engine {
                 self.wait_late(reader, group, waker)
             }
             Found::Shed(position) => {
+                // To take an answer is a use, even if its frames are gone already.
+                if cached.asked && it.position == 0 {
+                    cached.touch(self.now, &mut self.ledger);
+                }
                 it.position = position;
                 Step::Shed(position)
             }
             Found::End => {
                 let key = it.next;
                 let is_cut = cached.is_cut;
+                if cached.asked && it.position == 0 {
+                    cached.touch(self.now, &mut self.ledger);
+                }
                 self.leave(reader);
                 if is_cut { Step::Cut(key) } else { Step::Finished(key) }
             }
@@ -370,7 +377,14 @@ impl Engine {
         }
         match hole {
             Some((open, until)) if key >= end => {
-                if settled > from { self.skip_to(reader, settled) } else { self.wait_gap(reader, track, open, waker, Moment::at(until)) }
+                if settled > from {
+                    return self.skip_to(reader, settled);
+                }
+                // What comes after this gap was too late, or gone.
+                if let Some(it) = self.tracks.get_mut(track) {
+                    it.looks_back = true;
+                }
+                self.wait_gap(reader, track, open, waker, Moment::at(until))
             }
             _ => self.skip_to(reader, key),
         }

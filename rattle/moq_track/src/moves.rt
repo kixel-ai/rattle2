@@ -97,6 +97,8 @@ fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
                     engine.retry(id);
                     it.moved = true;
                     it.began = false;
+                    // It was dropped then, and the next reader asks for all of it.
+                    it.answered = it.answered && it.reader.is_some();
                 }
             },
             15 => if let Some(reader) = it.reader.take() {

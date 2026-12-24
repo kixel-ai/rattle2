@@ -302,7 +302,7 @@ impl Engine {
         }
     }
 
-    /// Drops a group, which nobody can ask for again.
+    /// Drops a group that this side couldn't finish. A reader can ask for it again if the source has it.
     #[total]
     pub fn abort(&mut self, group: Group) {
         if let Some(it) = self.it_mut() {
@@ -334,8 +334,8 @@ impl Engine {
         }
     }
 
-    /// Another source feeds the track. A `Fetch` asks it for each group that the last one didn't finish and a reader is in.
-    /// Nothing may write for the last one any more.
+    /// Another source feeds the track. A `Fetch` asks it for each group that the last one didn't finish and a reader is in, but
+    /// for the newest: its subscription goes on with that where `came` says. Nothing may write for the last one any more.
     #[total]
     pub fn reroute(&mut self, track: Track) {
         if let Some(it) = self.it_mut() {
@@ -344,7 +344,8 @@ impl Engine {
     }
 
     /// Asks the source for the rest of a group that it didn't finish, by another `Fetch`. `begin` then gives the group again,
-    /// and `came` says from where it goes on. If no reader is in it, it is dropped, and the answer is false.
+    /// and `came` says from where it goes on. If no reader is in it, or this source was asked twice already, it is dropped, and
+    /// the answer is false.
     #[total]
     pub fn retry(&mut self, group: Group) -> bool {
         match self.it_mut() {

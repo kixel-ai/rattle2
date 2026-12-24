@@ -205,7 +205,6 @@ fn trace(engine: &mut Engine, bytes: &[u8], shape: u64, words: &mut Vec<u8>) {
         };
         put(&mut tracks, index, it);
         tell(words, op * 256 + more);
-        tell(words, answer);
         if answer == ASKED {
             asked.push((it.track, back));
         }
@@ -217,6 +216,7 @@ fn trace(engine: &mut Engine, bytes: &[u8], shape: u64, words: &mut Vec<u8>) {
                 return;
             }
         }
+        tell(words, answer);
         tell(words, engine.ledger().used());
         tell(words, engine.ledger().sum(PINNED));
         tell(words, engine.ledger().sum(PINS));

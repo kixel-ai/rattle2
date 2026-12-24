@@ -28,7 +28,10 @@ struct Reader {
 /// All groups up to the last one, if there is one.
 fn until(end: Option<u64>) -> Subscription {
     Subscription::default().with_ranges([Range {
-        start: Start::Live { min: None, max: Some(Duration::from_secs(1000)) },
+        start: Start::Live {
+            min: None,
+            max: Some(Duration::from_secs(1000)),
+        },
         end,
         ..Default::default()
     }])
@@ -89,22 +92,38 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
         words.extend_from_slice(&word.to_le_bytes());
         words.extend_from_slice(&more.to_le_bytes());
     };
-    let pool = cache::Pool::new(cache::Config::default().with_capacity(1 << 30).with_expiry(None));
-    let info = broadcast::Info { pool: pool.clone(), ..Default::default() };
+    let pool = cache::Pool::new(
+        cache::Config::default()
+            .with_capacity(1 << 30)
+            .with_expiry(None),
+    );
+    let info = broadcast::Info {
+        pool: pool.clone(),
+        ..Default::default()
+    };
     pool.step(Duration::ZERO);
-    let track = Producer::new(Arc::new(info), "ahead".to_string(), Info::timed().with_timescale(Timescale::SECOND));
+    let track = Producer::new(
+        Arc::new(info),
+        "ahead".to_string(),
+        Info::timed().with_timescale(Timescale::SECOND),
+    );
     track.received();
     track.anchored();
     let mut readers: Vec<_> = (0..READERS)
         .map(|index| {
-            let groups = track.subscribe(until((index == 2).then_some(at(3) % 8))).ordered();
+            let groups = track
+                .subscribe(until((index == 2).then_some(at(3) % 8)))
+                .ordered();
             Some(Reader { groups, now: None })
         })
         .collect();
     let waiter = kio::Waiter::noop();
     let mut keys = vec![0];
     let create = |key| track.create_empty(group::Info { start: key }).unwrap();
-    let mut writers = vec![Writer { key: 0, group: create(0) }];
+    let mut writers = vec![Writer {
+        key: 0,
+        group: create(0),
+    }];
     for it in readers.iter_mut().flatten() {
         read(it, &mut tell);
     }
@@ -117,20 +136,32 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
         let next = keys.iter().max().unwrap() + 1;
         match (op % 16, chosen) {
             (kind @ 0..=2, _) => {
-                let key = if kind < 2 { next + more % 3 } else { next.saturating_sub(more % 4 + 2) };
+                let key = if kind < 2 {
+                    next + more % 3
+                } else {
+                    next.saturating_sub(more % 4 + 2)
+                };
                 if !keys.contains(&key) {
                     keys.push(key);
-                    writers.push(Writer { key, group: create(key) });
+                    writers.push(Writer {
+                        key,
+                        group: create(key),
+                    });
                 }
             }
             (kind @ 3..=6, Some(index)) => {
                 let it = &mut writers[index];
                 let size = (more % 8 + 1) * UNIT;
-                let waits = it.group.poll_paced(&waiter, size, window(it.key)).is_pending();
+                let waits = it
+                    .group
+                    .poll_paced(&waiter, size, window(it.key))
+                    .is_pending();
                 tell(20, waits.into());
                 if !waits || kind > 4 {
                     let time = Timestamp::new(it.key, Timescale::SECOND).unwrap();
-                    it.group.write_frame(Frame::new(time, bytes::Bytes::from(vec![0; size as usize]))).unwrap();
+                    it.group
+                        .write_frame(Frame::new(time, bytes::Bytes::from(vec![0; size as usize])))
+                        .unwrap();
                 }
             }
             (7, Some(index)) => {
@@ -160,8 +191,16 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
             }
         }
         for it in &writers {
-            let waits = it.group.poll_paced(&waiter, UNIT, window(it.key)).is_pending();
-            tell(waits.into(), it.group.room(0, window(it.key)).map_or(99, |room| room / UNIT));
+            let waits = it
+                .group
+                .poll_paced(&waiter, UNIT, window(it.key))
+                .is_pending();
+            tell(
+                waits.into(),
+                it.group
+                    .room(0, window(it.key))
+                    .map_or(99, |room| room / UNIT),
+            );
         }
     }
     words

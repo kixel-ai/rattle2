@@ -25,7 +25,11 @@ fn read(bytes: &[u8], from: usize) -> Range {
         start,
         end: (at(2) % 8 > 0).then_some(at(2) % 20),
         priority: (at(3) % 3) as i8 - 1,
-        order: if at(3) % 8 < 4 { Order::Ascending } else { Order::Descending },
+        order: if at(3) % 8 < 4 {
+            Order::Ascending
+        } else {
+            Order::Descending
+        },
     }
 }
 
@@ -36,7 +40,11 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
     let some = |it: Option<u64>| it.map_or(0, |it| it + 1);
     let ticks = |it: Duration| it.as_millis() as u64;
     let info = Arc::new(broadcast::Info::default());
-    let track = Producer::new(info, "asked".to_string(), Info::timed().with_timescale(Timescale::MILLI));
+    let track = Producer::new(
+        info,
+        "asked".to_string(),
+        Info::timed().with_timescale(Timescale::MILLI),
+    );
     let mut readers: Vec<Option<super::Subscriber>> = Vec::new();
     let mut step = 0;
     while step < bytes.len() {
@@ -65,7 +73,11 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                 Start::Time(start) => (1, start, None),
                 Start::Live { min, .. } => (2, 0, Some((min, end))),
             };
-            (std::cmp::Reverse(it.priority), std::cmp::Reverse(it.order), place)
+            (
+                std::cmp::Reverse(it.priority),
+                std::cmp::Reverse(it.order),
+                place,
+            )
         });
         tell(ranges.len() as u64);
         for it in &ranges {

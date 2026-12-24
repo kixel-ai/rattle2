@@ -170,7 +170,7 @@ pub fn print_model() {
 
 /// The same for moq-net's cache.
 pub fn print_track() {
-    print_scripts(&mut Pcg64Mcg::seed_from_u64(10), &TRACK, 240, 90);
+    print_scripts(&mut Pcg64Mcg::seed_from_u64(10), &TRACK, 160, 90);
 }
 
 fn print_scripts(

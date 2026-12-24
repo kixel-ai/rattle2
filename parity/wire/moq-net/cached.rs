@@ -116,7 +116,8 @@ impl Written {
             return 25;
         }
         let fetch = self.track.consume().fetch_group(key, None);
-        let Poll::Ready(Ok(Some(fill))) = self.requests.poll_requested_fill(&kio::Waiter::noop()) else {
+        let Poll::Ready(Ok(Some(fill))) = self.requests.poll_requested_fill(&kio::Waiter::noop())
+        else {
             return 26;
         };
         if let Some(mut group) = fill.accept(key, None).unwrap() {
@@ -292,15 +293,18 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
         };
         let raw = pool.raw_counters();
         tell(op * 256 + more);
-        tell(answer);
         if answer == ASKED {
             asked.push((index, back));
         }
         // Ours remembers that an answer can be asked for once more after it was evicted, and bills that.
-        if asked.iter().any(|(index, key)| size(&tracks[*index].track, *key) == 0) {
+        if asked
+            .iter()
+            .any(|(index, key)| size(&tracks[*index].track, *key) == 0)
+        {
             tell(u64::MAX);
             break;
         }
+        tell(answer);
         tell(raw.used);
         tell(raw.pinned.unsigned_abs());
         tell(raw.pins.unsigned_abs());

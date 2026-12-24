@@ -31,7 +31,11 @@ impl Written {
         if let Some(mut group) = self.group.take() {
             let _ = group.finish();
         }
-        self.group = Some(self.track.create_empty(group::Info { start: self.next }).unwrap());
+        self.group = Some(
+            self.track
+                .create_empty(group::Info { start: self.next })
+                .unwrap(),
+        );
         self.next += 1;
     }
 
@@ -68,7 +72,11 @@ impl Written {
                     count += 1;
                     continue;
                 }
-                Poll::Pending => match self.requests.as_ref().map(|it| it.poll_requested_fill(&waiter)) {
+                Poll::Pending => match self
+                    .requests
+                    .as_ref()
+                    .map(|it| it.poll_requested_fill(&waiter))
+                {
                     Some(Poll::Ready(Ok(Some(fill)))) => {
                         drop(reader);
                         drop(fill);

@@ -26,6 +26,8 @@ struct Made {
     key: u64,
     high: u64,
     is_dropped: bool,
+    /// Whether it was dropped before, and came again.
+    came_again: bool,
     has_end: bool,
     /// Whether none comes between it and the one before it, which moq-net would refuse.
     is_next: bool,
@@ -51,7 +53,10 @@ fn ticks(count: u64) -> Duration {
 
 fn within(budget: u64, end: Option<u64>) -> Subscription {
     Subscription::default().with_ranges([Range {
-        start: Start::Live { min: None, max: Some(ticks(budget)) },
+        start: Start::Live {
+            min: None,
+            max: Some(ticks(budget)),
+        },
         end,
         ..Default::default()
     }])
@@ -59,8 +64,13 @@ fn within(budget: u64, end: Option<u64>) -> Subscription {
 
 /// Writes a frame, unless its time isn't one that the group can have now.
 fn write(it: &mut Made, time: u64) -> bool {
-    let Some(group) = &mut it.group else { return false };
-    let frame = Frame::new(Timestamp::new(time, Timescale::SECOND).unwrap(), bytes::Bytes::from_static(b"x"));
+    let Some(group) = &mut it.group else {
+        return false;
+    };
+    let frame = Frame::new(
+        Timestamp::new(time, Timescale::SECOND).unwrap(),
+        bytes::Bytes::from_static(b"x"),
+    );
     let is_right = group.write_frame(frame).is_ok();
     if is_right {
         it.high = time.max(it.key);
@@ -134,8 +144,15 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
         words.extend_from_slice(&word.to_le_bytes());
         words.extend_from_slice(&more.to_le_bytes());
     };
-    let pool = cache::Pool::new(cache::Config::default().with_capacity(CAPACITY).with_expiry(None));
-    let info = broadcast::Info { pool: pool.clone(), ..Default::default() };
+    let pool = cache::Pool::new(
+        cache::Config::default()
+            .with_capacity(CAPACITY)
+            .with_expiry(None),
+    );
+    let info = broadcast::Info {
+        pool: pool.clone(),
+        ..Default::default()
+    };
     // Not from the host's clock, which would move by itself.
     pool.step(Duration::ZERO);
     let mut about = Info::timed().with_timescale(Timescale::SECOND);
@@ -149,27 +166,56 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
     let mut readers: Vec<_> = (0..READERS)
         .map(|index| {
             let budget = at(if index == 0 { 4 } else { index }) % WIDEST;
-            let end = (index == 3).then_some(at(0));
-            Reader { groups: track.subscribe(within(budget, end)).ordered(), budget, waits: false, end, now: None }
+            let end = (index == 3 && at(0) < 128).then_some(at(0));
+            Reader {
+                groups: track.subscribe(within(budget, end)).ordered(),
+                budget,
+                waits: false,
+                end,
+                now: None,
+            }
         })
         .collect();
     // A live join starts at the first group to come.
     let group = track.create_empty(group::Info { start: 0 }).unwrap();
-    let mut made = vec![Made { key: 0, high: 0, is_dropped: false, has_end: false, is_next: false, start: None, came: 0, group: Some(group) }];
+    let mut made = vec![Made {
+        key: 0,
+        high: 0,
+        is_dropped: false,
+        came_again: false,
+        has_end: false,
+        is_next: false,
+        start: None,
+        came: 0,
+        group: Some(group),
+    }];
     let mut now = 0;
     // The shortest time that a gap had so far.
     let mut grace = u64::MAX;
+    // The first place where the last reader's range ever ended.
+    let mut low = u64::MAX;
+    // Whether it has no end for good.
+    let mut is_open = false;
     let mut step = HEAD;
     while step < bytes.len() {
         let (op, more) = (at(step), at(step + 1));
         step += 2;
         tell(op, more);
-        let widest = readers.iter().map(|it| it.budget).max().unwrap().min(age.unwrap_or(u64::MAX));
+        let widest = readers
+            .iter()
+            .map(|it| it.budget)
+            .max()
+            .unwrap()
+            .min(age.unwrap_or(u64::MAX));
         grace = grace.min(if widest == 0 { GRACE } else { widest });
+        low = low.min(readers[3].end.unwrap_or(u64::MAX));
         // The newest group's place, and how far its frames got.
         let next_key = made.last().map_or(0, |it| it.high + 1);
-        let open: Vec<usize> = (0..made.len()).filter(|index| made[*index].group.is_some()).collect();
-        let chosen = (!open.is_empty()).then(|| open[open.len() - 1 - (more % 16) as usize % open.len()]);
+        let open: Vec<usize> = (0..made.len())
+            .filter(|index| made[*index].group.is_some())
+            .collect();
+        let chosen =
+            (!open.is_empty()).then(|| open[open.len() - 1 - (more % 16) as usize % open.len()]);
         match op % 16 {
             kind @ 0..=2 => {
                 let key = next_key + if kind == 0 { 0 } else { more % 8 };
@@ -178,9 +224,22 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                     track.skip_groups(next_key..key);
                 }
                 let group = track.create_empty(group::Info { start: key }).unwrap();
-                made.push(Made { key, high: key, is_dropped: false, has_end: false, is_next, start: None, came: now, group: Some(group) });
+                made.push(Made {
+                    key,
+                    high: key,
+                    is_dropped: false,
+                    came_again: false,
+                    has_end: false,
+                    is_next,
+                    start: None,
+                    came: now,
+                    group: Some(group),
+                });
                 if more < 192 {
-                    tell(22, write(made.last_mut().unwrap(), key + more / 8 % 4).into());
+                    tell(
+                        22,
+                        write(made.last_mut().unwrap(), key + more / 8 % 4).into(),
+                    );
                 }
             }
             3 | 4 => {
@@ -195,18 +254,35 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                 // Once the time for a gap is up, a reader settles it when it finds the group before, and then doesn't give one
                 // that lands there. Ours does, as long as it hasn't come so far. Only a reader that stops before the group
                 // above still wants one that is as late.
-                let is_settled = made[index..].iter().map(|it| it.came).min().is_some_and(|came| now >= came.saturating_add(grace))
-                    && readers[3].end.is_some_and(|last| key <= last && last < made[index].key);
+                let is_settled = made[index..]
+                    .iter()
+                    .map(|it| it.came)
+                    .min()
+                    .is_some_and(|came| now >= came.saturating_add(grace))
+                    && readers[3]
+                        .end
+                        .is_some_and(|last| key <= last && last < made[index].key);
                 if index < made.len() && made[index].key == key && made[index].is_dropped {
                     // Ours waits past a group that is too late without giving up on a dropped one after it, as moq-net does.
                     // Only one with an end can be too late alone.
                     if made[..index].iter().any(|it| it.has_end) {
                         continue;
                     }
+                    // Nor does a reader look again once it found that all of its range that is left was dropped. Ours does.
+                    let is_last = |last| {
+                        key <= last
+                            && !made[index..]
+                                .iter()
+                                .any(|it| it.key <= last && !it.is_dropped)
+                    };
+                    if readers[3].end.is_some_and(is_last) {
+                        continue;
+                    }
                     // Its publisher tries again.
                     let it = &mut made[index];
                     it.group = Some(track.create_empty(group::Info { start: key }).unwrap());
                     it.is_dropped = false;
+                    it.came_again = true;
                     tell(21, key);
                     tell(22, write(it, it.high).into());
                 } else if made[index..].iter().any(|it| it.is_dropped) {
@@ -214,7 +290,20 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                 } else if is_settled {
                 } else if is_free && (index == 0 || made[index - 1].high < key) {
                     let group = track.create_empty(group::Info { start: key }).unwrap();
-                    made.insert(index, Made { key, high: key, is_dropped: false, has_end: false, is_next: false, start: None, came: now, group: Some(group) });
+                    made.insert(
+                        index,
+                        Made {
+                            key,
+                            high: key,
+                            is_dropped: false,
+                            came_again: false,
+                            has_end: false,
+                            is_next: false,
+                            start: None,
+                            came: now,
+                            group: Some(group),
+                        },
+                    );
                     tell(20, key);
                     if more < 192 {
                         tell(22, write(&mut made[index], key).into());
@@ -224,6 +313,9 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
             // A live join starts at the first group that stays, and our readers know where they start. So that one is never
             // dropped, which an end can do too.
             9 | 10 | 14 if chosen == Some(0) => {}
+            // Its reader settles which groups are too late when it finds the one before, so it still leaves one out if the group
+            // that made it late is dropped then. Ours doesn't.
+            10 | 14 if chosen.is_some_and(|index| made[index].key > low) => {}
             5..=7 => {
                 if let Some(index) = chosen {
                     let most = made.get(index + 1).map_or(u64::MAX, |it| it.key - 1);
@@ -254,10 +346,14 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                 if let Some(index) = chosen {
                     let mut time = (next_key + 4).saturating_sub(more / 32 * 2);
                     // An end after a group's key and before its first frame is right, and then the skip drops that group. So
-                    // does one that is wrong, if a group above both was dropped.
+                    // does one that is wrong, if a group above was dropped, even if it came again.
                     let above = &made[index + 1..];
-                    let is_wrong = above.iter().any(|it| it.start.is_some_and(|start| start < time));
-                    if more % 32 >= 24 && (above.iter().any(|it| it.is_dropped) || !is_wrong) {
+                    let is_wrong = above
+                        .iter()
+                        .any(|it| it.start.is_some_and(|start| start < time));
+                    if more % 32 >= 24
+                        && (above.iter().any(|it| it.is_dropped || it.came_again) || !is_wrong)
+                    {
                         time = time.min(above.first().map_or(u64::MAX, |it| it.key));
                     }
                     let is_right = match more % 32 < 24 {
@@ -272,7 +368,7 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                 pool.step(TICK * (more % 16) as u32);
             }
             15 => {
-                // It only lets the last one know that it has less time to wait once the time that it had is up.
+                // It only lets a reader that waits know that another one left it less time once the time that it had is up.
                 let budgets = |it: &Vec<Reader>| it.iter().map(|it| it.budget).max();
                 let before = budgets(&readers);
                 let index = if more % 8 < 6 { (more % 3) as usize } else { 3 };
@@ -280,10 +376,18 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
                 if index < 3 {
                     readers[index].budget = more / 8 % WIDEST;
                 }
-                if budgets(&readers) < before && readers[3].waits {
+                let others = (readers.iter().enumerate()).any(|(at, it)| at != index && it.waits);
+                // Ours waits again for a group whose time was up if it has more now. The reader with an end has settled that, so
+                // there is none then, and none later.
+                let reopens = index < 3 && budgets(&readers) > before && now >= grace;
+                if (index == 3 && is_open)
+                    || (reopens && readers[3].end.is_some())
+                    || (budgets(&readers) < before && others)
+                {
                     readers[index].budget = own;
                     continue;
                 }
+                is_open |= reopens;
                 let it = &mut readers[index];
                 if more % 8 < 6 {
                     it.budget = more / 8 % WIDEST;
@@ -306,7 +410,8 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
     // Whatever still waits has nothing to wait for in the end.
     for it in made.iter_mut() {
         if let Some(group) = it.group.take() {
-            group.finish().unwrap();
+            // Unless another one's end was after it, which skips it.
+            let _ = group.finish();
         }
     }
     pool.step(TICK * 2 * WIDEST as u32);

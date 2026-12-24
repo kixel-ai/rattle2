@@ -17,7 +17,10 @@ fn drain(reader: &mut Consumer, most: u64, tell: &mut impl FnMut(u64, u64)) {
         match reader.poll_recv(&waiter) {
             Poll::Ready(Ok(Some(datagram))) => {
                 tell(1, datagram.timestamp.value());
-                tell(datagram.payload.len() as u64, datagram.payload.first().map_or(0, |it| u64::from(*it)));
+                tell(
+                    datagram.payload.len() as u64,
+                    datagram.payload.first().map_or(0, |it| u64::from(*it)),
+                );
                 continue;
             }
             Poll::Ready(Ok(None)) => tell(7, 0),
@@ -39,7 +42,9 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
     // Only the script moves the time.
     let (now, start) = (Arc::new(AtomicU64::new(0)), kio::clock::now());
     let clock = now.clone();
-    track.state.lock().clock = Captured(Box::new(move || start.saturating_add(Duration::from_millis(clock.load(Ordering::Relaxed)))));
+    track.state.lock().clock = Captured(Box::new(move || {
+        start.saturating_add(Duration::from_millis(clock.load(Ordering::Relaxed)))
+    }));
     let mut readers: Vec<Option<Consumer>> = Vec::new();
     let mut step = 0;
     while step < bytes.len() {
@@ -52,17 +57,22 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
             0..=3 => {
                 let len = if op % 16 == 3 { more * 256 } else { more % 8 };
                 let payload = bytes::Bytes::from(vec![(step % 251) as u8; len as usize]);
-                let sent = track.write(Datagram { timestamp: Timestamp::unscaled(step as u64), payload });
+                let sent = track.write(Datagram {
+                    timestamp: Timestamp::unscaled(step as u64),
+                    payload,
+                });
                 tell(20, sent.is_ok().into());
             }
             4 | 5 if count < 8 => {
                 let weak = track.weak();
                 readers.push(match more % 4 {
                     0 => weak.observe(stats::Scope::default()),
-                    priority => weak.try_consume(stats::Scope::default(), true).map(|mut it| {
-                        it.set_priority(priority as i8 - 2);
-                        it
-                    }),
+                    priority => weak
+                        .try_consume(stats::Scope::default(), true)
+                        .map(|mut it| {
+                            it.set_priority(priority as i8 - 2);
+                            it
+                        }),
                 });
             }
             6 => {
@@ -83,7 +93,12 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
             }
             _ => {}
         }
-        tell(21, track.priority().map_or(0, |it| (i64::from(it) + 129) as u64));
+        tell(
+            21,
+            track
+                .priority()
+                .map_or(0, |it| (i64::from(it) + 129) as u64),
+        );
     }
     drop(readers);
     tell(22, track.state.lock().held.get_mut().bytes as u64);

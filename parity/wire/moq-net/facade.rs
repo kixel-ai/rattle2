@@ -14,6 +14,7 @@ use kio::{Waiter, WaiterList};
 use rangemap::RangeSet;
 
 use super::bytes::IntoBytes;
+pub use super::datagram::datagrams;
 use super::delivered::Delivered;
 use super::expiry::Wakes;
 use super::frame::Payload;
@@ -25,7 +26,6 @@ use super::skips::Skips;
 use super::slots::Slots;
 use super::subscription::{Budget, Cover};
 use super::track::Hole;
-pub use super::datagram::datagrams;
 pub use super::track::{ahead, asked, cached, heads, late, moves};
 use super::weak_cache::{WeakCache, WeakEntry};
 use super::{Timestamp, cache, clock, flate, frame, group, pace, record, skips};

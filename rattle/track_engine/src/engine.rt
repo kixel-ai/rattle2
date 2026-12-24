@@ -339,6 +339,7 @@ impl Engine {
             let cached = self.groups.get_mut(id)?;
             let is_answer = cached.asked && cached.group.is_open() && (cached.group.end() == 0 || cached.again);
             cached.again = false;
+            cached.answered = cached.answered || is_answer;
             return if is_answer { Some(id) } else { None };
         }
         if !it.line.is_open() || key == u64::MAX {
@@ -417,6 +418,8 @@ impl Engine {
             floor: false,
             asked,
             again: false,
+            answered: !asked,
+            asks: 0,
             readers: 0,
             was_read: false,
             first: 0,
@@ -453,6 +456,8 @@ impl Engine {
             floor: _,
             asked: _,
             again: _,
+            answered: _,
+            asks: _,
             readers: _,
             was_read: _,
             first: _,

@@ -70,13 +70,19 @@ pub(crate) struct Stats {
     pub spare_seen: Option<f64>,
 }
 
-/// The script's clock starts here, which leaves room before the oldest instant that a host can name.
-const START: u64 = 1_000_000_000_000_000;
-
 pub(crate) struct Jitter {
     buffer: Buffer<u16, u64>,
     clock: Deadlines,
-    start: Instant,
+}
+
+fn at(nanos: u64) -> Instant {
+    let at = Instant::ZERO.checked_add(Duration::from_nanos(nanos));
+    at.expect("nanoseconds that fit")
+}
+
+fn nanos(at: Instant) -> u64 {
+    let since = at.duration_since(Instant::ZERO).as_nanos();
+    u64::try_from(since).expect("nanoseconds that fit")
 }
 
 fn refusal(error: Error) -> Refusal {
@@ -100,30 +106,15 @@ impl Jitter {
         let mut buffer = Buffer::new(Duration::from_nanos(delay));
         buffer.active.max_bytes = max_bytes;
         buffer.active.replay = replay;
-        let start = Instant::now();
         Jitter {
             buffer,
-            clock: Deadlines::new(start),
-            start,
+            clock: Deadlines::new(Instant::ZERO),
         }
-    }
-
-    fn at_instant(&self, at: u64) -> Instant {
-        match at.checked_sub(START) {
-            Some(after) => self.start + Duration::from_nanos(after),
-            None => self.start - Duration::from_nanos(START - at),
-        }
-    }
-
-    fn nanos(&self, at: Instant) -> u64 {
-        let after = u64::try_from(at.saturating_duration_since(self.start).as_nanos());
-        let before = u64::try_from(self.start.saturating_duration_since(at).as_nanos());
-        START + after.expect("a near time") - before.expect("a near time")
     }
 
     /// Runs this at that time.
     fn then<R>(&mut self, now: u64, run: impl FnOnce(&mut Buffer<u16, u64>) -> R) -> R {
-        self.clock.advance(self.at_instant(now));
+        self.clock.advance(at(now));
         let _entered = self.clock.enter();
         run(&mut self.buffer)
     }
@@ -141,7 +132,7 @@ impl Jitter {
             first: it.first,
             generation: it.generation,
             decode: it.decode.as_nanos(),
-            deadline: self.nanos(it.deadline),
+            deadline: nanos(it.deadline),
             cost: it.bytes,
             sync: it.place.sync,
             leading: it.place.leading,
@@ -155,7 +146,7 @@ impl Jitter {
             generation: it.generation,
             item: it.ticket,
             decode: Decode::from_nanos(it.decode),
-            deadline: self.at_instant(it.deadline),
+            deadline: at(it.deadline),
             first: it.first,
             bytes: it.cost,
             place: Place {
@@ -169,9 +160,9 @@ impl Jitter {
     pub(crate) fn push(&mut self, it: Given, now: u64) -> Result<Pushed, Refusal> {
         let own = std::mem::size_of::<Arrival<u64>>();
         let arrival = Arrival {
-            arrived: self.at_instant(it.arrived),
-            read: self.at_instant(it.read),
-            deadline_floor: it.floor.map(|it| self.at_instant(it)),
+            arrived: at(it.arrived),
+            read: at(it.read),
+            deadline_floor: it.floor.map(at),
             decode: Decode::from_nanos(it.decode),
             restart: it.restart,
             sync: it.sync,
@@ -195,7 +186,7 @@ impl Jitter {
         match polled {
             Poll::Ready(Ok(it)) => Next::Ready(self.out(it)),
             Poll::Ready(Err(it)) => Next::Failed(refusal(it)),
-            Poll::Pending => Next::Wait(wake.map(|it| self.nanos(it))),
+            Poll::Pending => Next::Wait(wake.map(nanos)),
         }
     }
 
@@ -242,24 +233,24 @@ impl Jitter {
     }
 
     pub(crate) fn front_deadline(&self) -> Option<u64> {
-        self.buffer.front_deadline().map(|it| self.nanos(it))
+        self.buffer.front_deadline().map(nanos)
     }
 
     pub(crate) fn placement(&self, track: usize, restart: u64, decode: i128) -> Option<u64> {
         let decode = Decode::from_nanos(decode);
-        let at = self.buffer.placement(&key(track), restart, decode);
-        at.map(|it| self.nanos(it))
+        let found = self.buffer.placement(&key(track), restart, decode);
+        found.map(nanos)
     }
 
     pub(crate) fn projected(&self, track: usize, restart: u64, decode: i128) -> Option<u64> {
         let decode = Decode::from_nanos(decode);
-        let at = self.buffer.projected(&key(track), restart, decode);
-        at.map(|it| self.nanos(it))
+        let found = self.buffer.projected(&key(track), restart, decode);
+        found.map(nanos)
     }
 
     pub(crate) fn at(&self, generation: u64, decode: i128) -> Option<u64> {
-        let at = self.buffer.at(generation, Decode::from_nanos(decode));
-        at.map(|it| self.nanos(it))
+        let found = self.buffer.at(generation, Decode::from_nanos(decode));
+        found.map(nanos)
     }
 
     pub(crate) fn stats(&self) -> Stats {
@@ -278,7 +269,7 @@ impl Jitter {
     }
 
     pub(crate) fn shed(&mut self, before: u64) {
-        let before = self.at_instant(before);
+        let before = at(before);
         self.now(|buffer| buffer.shed(before));
     }
 
@@ -290,7 +281,7 @@ impl Jitter {
             first,
             generation: 0,
             decode: 0,
-            deadline: START,
+            deadline: 0,
             cost: 0,
             sync: false,
             leading: false,

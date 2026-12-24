@@ -46,7 +46,7 @@ if ! grep -q "mod open_jitter;" "$mux/lib.rs"; then
 		#[allow(missing_docs)]
 		pub mod open_writer;
 		#[path = "../../../../../../rattle/moq_jitter/src/cases.rt"]
-		#[allow(missing_docs)]
+		#[allow(missing_docs, unused_labels)]
 		pub mod open_jitter;
 	RUST
 fi

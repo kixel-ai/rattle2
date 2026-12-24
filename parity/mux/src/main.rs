@@ -149,6 +149,26 @@ fn fixtures(target: &Target) {
     );
 }
 
+/// Leaves out parts of an input for as long as the answers differ.
+fn shrink(target: &Target, mut input: Vec<u8>) -> Vec<u8> {
+    let mut size = input.len();
+    while size > 0 {
+        let mut at = 0;
+        while at < input.len() {
+            let mut less = input.clone();
+            less.drain(at..(at + size).min(input.len()));
+            let real = catch_unwind(|| (target.real)(&less));
+            if real.is_ok_and(|it| it != (target.port)(&less)) {
+                input = less;
+            } else {
+                at += size;
+            }
+        }
+        size /= 2;
+    }
+    input
+}
+
 fn fuzz(target: &Target, count: u64) {
     let threads = std::thread::available_parallelism().map_or(1, |it| it.get() as u64);
     let mut outcomes: BTreeMap<String, u64> = BTreeMap::new();
@@ -163,15 +183,16 @@ fn fuzz(target: &Target, count: u64) {
                     let Ok(real) = real else {
                         panic!("moq-mux panics: {} {}", target.name, hex(&input));
                     };
-                    let port = (target.port)(&input);
-                    assert!(
-                        real == port,
-                        "{} {}\nmoq-mux {}\nport    {}",
-                        target.name,
-                        hex(&input),
-                        hex(&real),
-                        hex(&port)
-                    );
+                    if real != (target.port)(&input) {
+                        let input = shrink(target, input);
+                        panic!(
+                            "{} {}\nmoq-mux {}\nport    {}",
+                            target.name,
+                            hex(&input),
+                            hex(&(target.real)(&input)),
+                            hex(&(target.port)(&input))
+                        );
+                    }
                     *outcomes.entry(outcome(target.name, &real)).or_default() += 1;
                 }
                 outcomes

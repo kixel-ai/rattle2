@@ -221,6 +221,11 @@ impl Run {
         if self.base == 0 { TRACKS } else { 0 }
     }
 
+    /// Whether the other publisher's frames have somewhere to go. No track is ever in both.
+    fn replacing(&self) -> bool {
+        self.buffer.has_pending() || self.buffer.is_committed()
+    }
+
     /// Starts to replace the publisher, or goes on with that.
     fn hand_off(&mut self, script: &mut Script<'_>) {
         let other = self.other();
@@ -231,7 +236,12 @@ impl Run {
                     self.buffer.cancel();
                     self.base = other;
                 }
-                _ => self.buffer.adopted(),
+                _ => {
+                    self.buffer.adopted();
+                    'keys: for key in 0..TRACKS {
+                        self.buffer.forget(other.saturating_add(key));
+                    }
+                }
             }
             return;
         }
@@ -337,8 +347,9 @@ impl Run {
             }
             13 => {
                 let frames = script.byte();
-                let other = self.other();
-                self.pace(other, (action / 32) as usize % TRACKS + 1, frames as u16 / 4, 0, 2);
+                if self.replacing() {
+                    self.pace(self.other(), (action / 32) as usize % TRACKS + 1, frames as u16 / 4, 0, 2);
+                }
             }
             // The source's timeline jumps, and it says so or not.
             14 | 15 => {
@@ -398,7 +409,9 @@ impl Run {
                 let other = self.other().saturating_add(track % TRACKS);
                 let how = script.byte();
                 let late = script.span();
-                self.push(other, how, late, None);
+                if self.replacing() {
+                    self.push(other, how, late, None);
+                }
             }
             27..=29 => self.hand_off(script),
             30 => {

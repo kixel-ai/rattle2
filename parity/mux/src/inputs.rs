@@ -295,7 +295,7 @@ pub fn fmp4(random: &mut Pcg64Mcg) -> Vec<u8> {
 }
 
 /// A `moof` and its `mdat`, with other boxes now and then.
-fn fragment(random: &mut Pcg64Mcg) -> Vec<u8> {
+pub fn fragment(random: &mut Pcg64Mcg) -> Vec<u8> {
     let mut moof = atom(random, b"mfhd", &[0, 0, 0, 0, 0, 0, 0, 1], false);
     let mut places = Vec::new();
     for _ in 0..pick(random, &[1, 1, 1, 1, 2, 0]) {

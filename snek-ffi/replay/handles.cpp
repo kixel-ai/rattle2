@@ -167,6 +167,10 @@ static void borrows() {
 	journal->push(8);
 	THROWS(boundary::ref_bytes(all), SNEK_STATUS_OUTLIVED);
 	THROWS(boundary::hash(all), SNEK_STATUS_OUTLIVED);
+	// Rust has the first buffer even so, and frees it.
+	snek::bytes first = boundary::buf_copy(bytes("first", 5));
+	THROWS(boundary::extended(std::move(first), all), SNEK_STATUS_OUTLIVED);
+	CHECK(first.empty());
 
 	// C++ writes through this one, and Rust reads it.
 	snek::ref_mut<snek::bytes> place = journal->as_mut().bytes_mut();

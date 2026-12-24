@@ -1,0 +1,158 @@
+//! Chunks of values, and a sorted map of those that stay behind.
+
+use std::collections::BTreeMap;
+
+use crate::SentPacket;
+use crate::chunks::Chunks;
+use rangemap::one_sided;
+
+/// Values by number.
+///
+/// Numbers in a row share a chunk, so that adding and taking out mostly touches one. A value that stays behind keeps its chunk,
+/// so they move to a map if too few are left.
+#[derive(Drop)]
+pub struct Store {
+    sparse: BTreeMap<u64, SentPacket>,
+    chunks: Chunks,
+    ghost rising: { specs.Rising (sparse ++ specs.flat chunks.list) },
+}
+
+impl Store {
+    /// No value.
+    pub fn new() -> Store
+        ensures { specs.all result ≡ [] }
+    {
+        Store { sparse: BTreeMap::new(), chunks: Chunks::new() }
+    }
+
+    /// Whether there is no value.
+    pub fn is_empty(&self) -> bool
+        ensures { result ≡ eqb (length (specs.all self.now)) 0 }
+    {
+        self.chunks.is_empty() && self.sparse.is_empty()
+    }
+
+    /// The highest number.
+    pub fn last(&self) -> Option<u64>
+        ensures { elim result [ Some it ↦ specs.Last (specs.all self.now) it | None ↦ specs.all self.now ≡ [] ] }
+    {
+        match self.chunks.last() {
+            Some(number) => Some(number),
+            None => last_sparse(&self.sparse),
+        }
+    }
+
+    /// The value of a number.
+    pub fn get(&self, number: u64) -> Option<&SentPacket>
+        ensures { specs.seen result ≡ specs.find number (specs.all self.now) }
+    {
+        if !self.sparse.is_empty() {
+            if let Some(value) = get_sparse(&self.sparse, number) {
+                return Some(value);
+            }
+        }
+        self.chunks.get(number)
+    }
+
+    /// The value of a number, to change it.
+    pub fn get_mut(&mut self, number: u64) -> Option<&mut SentPacket>
+        ensures { specs.Lent number (specs.all self.old) (specs.all self.new) result }
+    {
+        if !self.sparse.is_empty() && has_sparse(&self.sparse, number) {
+            return self.sparse.get_mut(&number);
+        }
+        self.chunks.get_mut(number)
+    }
+
+    /// The first number from `low` on that has a value.
+    pub fn next(&self, low: u64) -> Option<u64>
+        ensures { specs.Next (specs.all self.now) low result }
+    {
+        if !self.sparse.is_empty() {
+            if let Some(number) = next_sparse(&self.sparse, low) {
+                return Some(number);
+            }
+        }
+        self.chunks.next(low)
+    }
+
+    /// Adds a value after all others.
+    pub fn insert(&mut self, number: u64, value: SentPacket)
+        requires small { number < 2 ^ 62 }
+        requires last { specs.EndsBefore (specs.all self.old) number }
+        ensures { specs.all self.new ≡ specs.all self.old ++ [ (number, value) ] }
+    {
+        let Err(value) = self.chunks.push(number, value) else { return };
+        if self.chunks.is_sparse() {
+            self.compact();
+        }
+        self.chunks.push_apart(number, value);
+    }
+
+    /// Moves all values to the map.
+    #[cold]
+    fn compact(&mut self)
+        ensures { specs.all self.new ≡ specs.all self.old }
+        ensures none { self.new.chunks.list ≡ [] }
+    {
+        'values: while let Some((number, value)) = self.chunks.pop() {
+            self.sparse.insert(number, value);
+        }
+    }
+
+    /// Takes out the value of a number.
+    pub fn remove(&mut self, number: u64) -> Option<SentPacket>
+        ensures { result ≡ specs.find number (specs.all self.old) }
+        ensures rest { specs.all self.new ≡ specs.without number (specs.all self.old) }
+    {
+        if !self.sparse.is_empty() {
+            if let Some(value) = remove_sparse(&mut self.sparse, number) {
+                return Some(value);
+            }
+        }
+        self.chunks.remove(number)
+    }
+}
+
+#[cold]
+fn last_sparse(sparse: &BTreeMap<u64, SentPacket>) -> Option<u64>
+    requires { specs.Rising sparse.now }
+    ensures { elim result [ Some it ↦ specs.Last sparse.now it | None ↦ sparse.now ≡ [] ] }
+{
+    let (number, _) = sparse.last_key_value()?;
+    Some(*number)
+}
+
+#[cold]
+fn get_sparse(sparse: &BTreeMap<u64, SentPacket>, number: u64) -> Option<&SentPacket>
+    requires { specs.Rising sparse.now }
+    ensures { specs.seen result ≡ specs.find number sparse.now }
+{
+    sparse.get(&number)
+}
+
+#[cold]
+fn has_sparse(sparse: &BTreeMap<u64, SentPacket>, number: u64) -> bool
+    requires { specs.Rising sparse.now }
+    ensures { elim result [ true ↦ specs.find number sparse.now ≢ None | false ↦ specs.find number sparse.now ≡ None ] }
+{
+    sparse.contains_key(&number)
+}
+
+#[cold]
+fn next_sparse(sparse: &BTreeMap<u64, SentPacket>, low: u64) -> Option<u64>
+    requires { specs.Rising sparse.now }
+    ensures { specs.Next sparse.now low result }
+{
+    let (number, _) = one_sided::at_or_after(sparse, &low)?;
+    Some(*number)
+}
+
+#[cold]
+fn remove_sparse(sparse: &mut BTreeMap<u64, SentPacket>, number: u64) -> Option<SentPacket>
+    requires { specs.Rising sparse.old }
+    ensures { result ≡ specs.find number sparse.old }
+    ensures rest { sparse.new ≡ specs.without number sparse.old }
+{
+    sparse.remove(&number)
+}

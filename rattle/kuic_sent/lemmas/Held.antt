@@ -1,0 +1,129 @@
+-- What the proofs of the store's functions share.
+mod Held {𝓁} where
+
+from Prim.Native.Nat use log2, suc, zero, ℕ
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some
+from Rattle.core.specs.Unsafe.Slot use vacant
+from Rattle.kuic_sent.specs.Chunks {𝓁} use Ordered, Value, flat, held
+from Rattle.kuic_sent.specs.Entries use Each, EndsBefore, Last, Next, Rising, find, seen, without
+from Rattle.kuic_sent.specs.Lemmas.Flat {𝓁} use at_one, held_from, not_none, same_at
+from Rattle.kuic_sent.specs.Lemmas.Listed use
+    absent, each_join, each_map, each_split, eq_false, find_first, find_second, full_more, full_value, holds_at, join, listed_find, none_kept, rising_split, together, without_join
+from Rattle.kuic_sent.specs.Lemmas.Mask use top_bit
+from Rattle.kuic_sent.specs.Slots use Agrees, is_full, listed
+from Rattle.kuic_sent.types {𝓁} use chunk-Chunk
+use Rattle.std.specs.Collections.BTree as BTree
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], drop, eqb, inl, inr, length, refl, take, true, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from RattleOwnership.References use RefValue
+from native.List use drop-replicate, get_elem?, length-append, replicate, set
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+
+pub first_slot : (value : Value) (at : ℕ) → eqb at 0 ≡ is_full (get_elem? (set (vacant 4) 0 (Some value)) at)
+unfolding replicate
+first_slot value zero = refl
+first_slot value (suc at) = eq_false (suc at) 0 omega ∙ sym (full_more {T = Value} [] 3 at)
+
+pub joined : (old new room part : List (Option Value)) (count : ℕ) → new ≡ part ++ drop count room → part ≡ old → count ≡ length old
+    → room ≡ vacant 64 → new ≡ old ++ vacant (64 - length old)
+joined old new room part count whole same_ all empty_ =
+    whole ∙ ap₂ (λ one two. one ++ two) same_ (ap₂ (λ n it. drop n it) all empty_ ∙ drop-replicate (length old) 64 None)
+
+pub not_empty : (number : ℕ) (all : List (ℕ × Value)) (value : Value) → find number all ≡ Some value → 0 < length all
+not_empty number [] value is = absurd (grind only (is))
+not_empty number (it ∷ rest) value is = omega
+
+pub some_there : (offset mask : ℕ) (slots : List (Option Value)) → 0 < mask → Agrees mask slots → 0 < length (listed offset slots)
+some_there offset mask slots some agrees =
+    let there = full_value slots (log2 mask) (sym (agrees (log2 mask)) ∙ top_bit mask some) in
+    let found : find (offset + log2 mask) (listed offset slots) ≡ Some there.0 = listed_find offset (log2 mask) slots ∙ ap join there.1 in
+    not_empty (offset + log2 mask) (listed offset slots) there.0 found
+
+pub is_empty_as : (chunks : List chunk-Chunk) → Ordered chunks → eqb (length chunks) 0 ≡ eqb (length (flat chunks)) 0
+is_empty_as [] ordered = refl
+is_empty_as (chunk ∷ rest) ordered = grind only (length-append (held chunk) (flat rest), ordered.1)
+
+-- All numbers of the last chunk come before a new one.
+pub ends_there : (chunks : List chunk-Chunk) (at number : ℕ) (it : chunk-Chunk) → get_elem? chunks at ≡ Some it → EndsBefore (flat chunks) number → EndsBefore (held it) number
+ends_there chunks at number it is ends =
+    (each_split (held it) (flat (drop (suc at) chunks)) (each_split (flat (take at chunks)) (held it ++ flat (drop (suc at) chunks))
+      (subst (λ all. EndsBefore all number) (at_one chunks at it is) ends)).1).0
+
+pub starts_there : (chunk : chunk-Chunk) (number : ℕ) → 0 < length (held chunk) → EndsBefore (held chunk) number → chunk.offset ≤ number
+starts_there chunk number some ends =
+    let cases : (chunk.offset ≤ number) ⊎ (number < chunk.offset) = omega in
+    elim cases [
+      inl fits ↦ fits
+      | inr under ↦ absurd (not_none (held chunk) number some (each_map (held chunk) (λ n from. omega (from, under)) (held_from chunk)) ends)
+    ]
+
+-- The list as it was, if the last chunk is given back unchanged.
+pub unchanged : (chunks : List chunk-Chunk) (at : ℕ) (it : chunk-Chunk) → get_elem? chunks at ≡ Some it → set chunks at it ≡ chunks
+unchanged [] at it is = refl
+unchanged (chunk ∷ rest) zero it is = ap (λ c. c ∷ rest) (same_at (chunk ∷ rest) zero it chunk is refl)
+unchanged (chunk ∷ rest) (suc at) it is = ap (λ all. chunk ∷ all) (unchanged rest at it is)
+
+pub empty_map : (all : List (ℕ × Value)) (answer : Bool) → answer ≡ eqb (length all) 0 → answer ≡ true → all ≡ []
+empty_map [] answer is on = refl
+empty_map (it ∷ rest) answer is on = absurd (grind only (is, on))
+
+abbrev pub last_is : List (ℕ × Value) → Option ℕ → Type 0
+last_is all (Some it) = Last all it
+last_is all None = all ≡ []
+
+abbrev pub last_or_none : List chunk-Chunk → Option ℕ → Type 0
+last_or_none chunks (Some it) = Last (flat chunks) it
+last_or_none chunks None = chunks ≡ []
+
+pub last_second : (first second : List (ℕ × Value)) (it : ℕ) → Rising (first ++ second) → Last second it → Last (first ++ second) it
+last_second first second it rising last =
+    let parts = rising_split first second rising in
+    let under : Each (λ low. low < it) first = each_map first (λ low before. holds_at {P = λ n. low < n} it second before last.0) parts.2 in
+    (rw (find_second it first second (each_map first (λ low less. omega less) under)) last.0,
+      each_join first second (each_map first (λ low less. omega less) under) last.1)
+
+pub next_first : (first second : List (ℕ × Value)) (low it : ℕ) → Rising (first ++ second) → Next first low (Some it) → Next (first ++ second) low (Some it)
+next_first first second low it rising next =
+    let before = (rising_split first second rising).2 in
+    let over : Each (λ high. it < high) second = holds_at {P = λ n. Each (λ high. n < high) second} it first before next.1 in
+    (next.0, find_first it first second next.1, each_join first second next.2 (each_map second (λ high more from. omega more) over))
+
+pub next_second : (first second : List (ℕ × Value)) (low : ℕ) (it : Option ℕ) → Rising (first ++ second) → Each (λ n. n < low) first → Next second low it → Next (first ++ second) low it
+next_second first second low None rising under next = each_join first second under next
+next_second first second low (Some it) rising under next =
+    (next.0, rw (find_second it first second (each_map first (λ n less. omega (less, next.0)) under)) next.1,
+      each_join first second (each_map first (λ n less from. omega (less, from)) under) next.2)
+
+-- A value at the end of the chunks is at the end of all.
+pub at_end : (sparse chunks new : List (ℕ × Value)) (it : ℕ × Value) → new ≡ chunks ++ [ it ] → sparse ++ new ≡ (sparse ++ chunks) ++ [ it ]
+at_end sparse chunks new it is = ap (λ all. sparse ++ all) is ∙ sym (together sparse chunks [ it ])
+
+-- A number that the map has, no chunk does.
+pub only_first : (first second : List (ℕ × Value)) (number : ℕ) (value : Value) → Rising (first ++ second) → find number first ≡ Some value → without number second ≡ second
+only_first first second number value rising is =
+    let before = (rising_split first second rising).2 in
+    let there : find number first ≢ None = λ none. absurd (grind only (none, is)) in
+    let over : Each (λ high. number < high) second = holds_at {P = λ n. Each (λ high. n < high) second} number first before there in
+    none_kept number second (absent number second (each_map second (λ high more. omega more) over))
+
+-- After the map, which has no such number.
+pub second_out : (first left second chunks : List (ℕ × Value)) (number : ℕ) → left ≡ without number first → chunks ≡ without number second
+    → left ++ chunks ≡ without number (first ++ second)
+second_out first left second chunks number one two = ap₂ (λ one two. one ++ two) one two ∙ sym (without_join number first second)
+
+pub at_none : (all : List (ℕ × Value)) (at : ℕ) → get_elem? all at ≡ None → length all ≤ at
+at_none [] at is = omega
+at_none (it ∷ rest) zero is = absurd (grind only (is))
+at_none (it ∷ rest) (suc at) is = omega (at_none rest at is)
+
+pub same_seen : (it : Option (RefValue Value)) → seen it ≡ BTree.seen it
+same_seen None = refl
+same_seen (Some it) = refl
+
+abbrev pub pair : Option (RefValue ℕ × RefValue Value) → Option (ℕ × Value)
+pair (Some it) = Some (it.0.now, it.1.now)
+pair None = None
+
+pub none_last : (all : List (ℕ × Value)) → None ≡ get_elem? all (length all - 1) → all ≡ []
+none_last [] is = refl
+none_last (it ∷ rest) is = absurd (omega (at_none (it ∷ rest) (length (it ∷ rest) - 1) (sym is)))

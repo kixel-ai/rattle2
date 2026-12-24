@@ -1,0 +1,367 @@
+-- Values by number: what is there, and what a change does.
+mod Listed where
+
+from RattleOwnership.References use MutValue
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set_other, at_set_same
+from Rattle.core.specs.Unsafe.Slot use vacant
+from Rattle.kuic_sent.specs.Slots use Before, is_full, listed
+from Rattle.kuic_sent.specs.Entries use Lent, replaced, Each, EndsBefore, Last, Next, Rising, find, without
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, length, refl, true, ◌+◌, ◌++◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from native.List use get_elem?, replicate, set
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+
+pub same : (a b : ℕ) → (a ≡ b) ⊎ (a ≢ b)
+same a b = grind
+
+pub eq_true : (a b : ℕ) → a ≡ b → eqb a b ≡ true
+eq_true a b is = grind only (is)
+
+pub eq_false : (a b : ℕ) → a ≢ b → eqb a b ≡ false
+eq_false a b is = grind only (is)
+
+pub together : {A : Type 0} (one two three : List A) → (one ++ two) ++ three ≡ one ++ (two ++ three)
+together [] two three = refl
+together (it ∷ rest) two three = ap (λ all. it ∷ all) (together rest two three)
+
+mod _ {T : Type 0} where
+  -- ---- Any list
+
+  pub each_map : {P Q : ℕ → Type 0} (all : List (ℕ × T)) → ((it : ℕ) → P it → Q it) → Each P all → Each Q all
+  each_map [] gives holds = _
+  each_map (it ∷ rest) gives holds = (gives it.0 holds.0, each_map rest gives holds.1)
+
+  pub each_both : {P Q : ℕ → Type 0} (all : List (ℕ × T)) → Each P all → Each Q all → Each (λ it. P it × Q it) all
+  each_both [] one two = _
+  each_both (it ∷ rest) one two = ((one.0, two.0), each_both rest one.1 two.1)
+
+  pub each_join : {P : ℕ → Type 0} (first second : List (ℕ × T)) → Each P first → Each P second → Each P (first ++ second)
+  each_join [] second one two = two
+  each_join (it ∷ rest) second one two = (one.0, each_join rest second one.1 two)
+
+  pub each_split : {P : ℕ → Type 0} (first second : List (ℕ × T)) → Each P (first ++ second) → Each P first × Each P second
+  each_split [] second holds = (_, holds)
+  each_split (it ∷ rest) second holds = let more = each_split rest second holds.1 in ((holds.0, more.0), more.1)
+
+  pub each_all : {P : ℕ → Type 0} (all : List (ℕ × T)) → ((it : ℕ) → P it) → Each P all
+  each_all [] holds = _
+  each_all (it ∷ rest) holds = (holds it.0, each_all rest holds)
+
+  pub each_without : {P : ℕ → Type 0} (number : ℕ) (all : List (ℕ × T)) → Each P all → Each P (without number all)
+  each_without number [] holds = _
+  each_without number (it ∷ rest) holds = elim (same it.0 number) [
+      inl is ↦ rw (eq_true it.0 number is) (each_without number rest holds.1)
+      | inr other ↦ rw (eq_false it.0 number other) (holds.0, each_without number rest holds.1)
+    ]
+
+  pub find_join : (number : ℕ) (first second : List (ℕ × T))
+      → find number (first ++ second) ≡ elim (find number first) [ Some value ↦ Some value | None ↦ find number second ]
+  find_join number [] second = refl
+  find_join number (it ∷ rest) second = elim (same it.0 number) [
+      inl is ↦ rw (eq_true it.0 number is) refl
+      | inr other ↦ rw (eq_false it.0 number other) (find_join number rest second)
+    ]
+
+  pub without_join : (number : ℕ) (first second : List (ℕ × T)) → without number (first ++ second) ≡ without number first ++ without number second
+  without_join number [] second = refl
+  without_join number (it ∷ rest) second = elim (same it.0 number) [
+      inl is ↦ rw (eq_true it.0 number is) (without_join number rest second)
+      | inr other ↦ rw (eq_false it.0 number other) (ap (λ all. it ∷ all) (without_join number rest second))
+    ]
+
+  pub absent : (number : ℕ) (all : List (ℕ × T)) → Each (λ it. it ≢ number) all → find number all ≡ None
+  absent number [] none = refl
+  absent number (it ∷ rest) none = rw (eq_false it.0 number none.0) (absent number rest none.1)
+
+  pub kept : (number : ℕ) (all : List (ℕ × T)) → Each (λ it. it ≢ number) all → without number all ≡ all
+  kept number [] none = refl
+  kept number (it ∷ rest) none = rw (eq_false it.0 number none.0) (ap (λ all. it ∷ all) (kept number rest none.1))
+
+  pub holds_at : {P : ℕ → Type 0} (number : ℕ) (all : List (ℕ × T)) → Each P all → find number all ≢ None → P number
+  holds_at number [] holds is = absurd (is refl)
+  holds_at {P} number (it ∷ rest) holds is = elim (same it.0 number) [
+      inl here ↦ subst P here holds.0
+      | inr other ↦ holds_at {P = P} number rest holds.1 (subst (λ b. cond b (Some it.1) (find number rest) ≢ None) (eq_false it.0 number other) is)
+    ]
+
+  pub empty : (all : List (ℕ × T)) → length all ≡ 0 → all ≡ []
+  empty [] none = refl
+  empty (it ∷ rest) none = absurd omega
+
+  pub find_first : (number : ℕ) (first second : List (ℕ × T)) → find number first ≢ None → find number (first ++ second) ≢ None
+  find_first number [] second is = absurd (is refl)
+  find_first number (it ∷ rest) second is = elim (same it.0 number) [
+      inl here ↦ rw (eq_true it.0 number here) (λ none. absurd (grind only (none)))
+      | inr other ↦ rw (eq_false it.0 number other)
+        (find_first number rest second (subst (λ b. cond b (Some it.1) (find number rest) ≢ None) (eq_false it.0 number other) is))
+    ]
+
+  pub find_second : (number : ℕ) (first second : List (ℕ × T)) → Each (λ it. it ≢ number) first → find number (first ++ second) ≡ find number second
+  find_second number first second none = find_join number first second ∙ rw (absent number first none) refl
+
+  -- ---- Order
+
+  pub rising_join : (first second : List (ℕ × T)) → Rising first → Rising second → Before first second → Rising (first ++ second)
+  rising_join [] second one two before = two
+  rising_join (it ∷ rest) second one two before = (each_join {P = λ later. it.0 < later} rest second one.0 before.0, rising_join rest second one.1 two before.1)
+
+  pub rising_split : (first second : List (ℕ × T)) → Rising (first ++ second) → Rising first × Rising second × Before first second
+  rising_split [] second rising = (_, rising, _)
+  rising_split (it ∷ rest) second rising =
+      let more = rising_split rest second rising.1 in
+      let later = each_split {P = λ later. it.0 < later} rest second rising.0 in
+      ((later.0, more.0), more.1, (later.1, more.2))
+
+  pub rising_without : (number : ℕ) (all : List (ℕ × T)) → Rising all → Rising (without number all)
+  rising_without number [] rising = _
+  rising_without number (it ∷ rest) rising = elim (same it.0 number) [
+      inl is ↦ rw (eq_true it.0 number is) (rising_without number rest rising.1)
+      | inr other ↦ rw (eq_false it.0 number other) (each_without {P = λ later. it.0 < later} number rest rising.0, rising_without number rest rising.1)
+    ]
+
+  pub rising_push : (number : ℕ) (value : T) (all : List (ℕ × T)) → Rising all → EndsBefore all number → Rising (all ++ [ (number, value) ])
+  rising_push number value all rising ends =
+      rising_join all [ (number, value) ] rising (_, _) (each_map all (λ it under. (under, _)) ends)
+
+  -- The first one comes first.
+  pub leads : (number : ℕ) (value : T) (all : List (ℕ × T)) → Rising all → Each (λ it. number ≤ it) all → find number all ≡ Some value
+      → all ≡ (number, value) ∷ without number all
+  leads number value [] rising least is = absurd (grind only (is))
+  leads number value (it ∷ rest) rising least is = elim (same it.0 number) [
+      inl here ↦
+        let stay = kept number rest (each_map rest (λ later over. omega (over, here)) rising.0) in
+        let found : Some it.1 ≡ Some value = subst (λ b. cond b (Some it.1) (find number rest) ≡ Some value) (eq_true it.0 number here) is in
+        let value_ : it.1 ≡ value = grind only (found) in
+        rw (eq_true it.0 number here, stay) (ap₂ (λ n v. (n, v) ∷ rest) here value_)
+      | inr other ↦
+        let later : find number rest ≢ None =
+          λ none. absurd (grind only (none, subst (λ b. cond b (Some it.1) (find number rest) ≡ Some value) (eq_false it.0 number other) is)) in
+        absurd (omega (holds_at {P = λ n. it.0 < n} number rest rising.0 later, least.0))
+    ]
+
+  -- ---- What some slots hold
+
+  pub listed_from : (number : ℕ) (slots : List (Option T)) → Each (λ it. number ≤ it) (listed number slots)
+  listed_from number [] = _
+  listed_from number (None ∷ rest) = each_map (listed (number + 1) rest) (λ it over. omega over) (listed_from (number + 1) rest)
+  listed_from number (Some value ∷ rest) =
+      (omega, each_map (listed (number + 1) rest) (λ it over. omega over) (listed_from (number + 1) rest))
+
+  pub listed_rising : (number : ℕ) (slots : List (Option T)) → Rising (listed number slots)
+  listed_rising number [] = _
+  listed_rising number (None ∷ rest) = listed_rising (number + 1) rest
+  listed_rising number (Some value ∷ rest) =
+      (each_map (listed (number + 1) rest) (λ it over. omega over) (listed_from (number + 1) rest), listed_rising (number + 1) rest)
+
+  -- What holds for each full slot does for each value.
+  pub each_full : {P : ℕ → Type 0} (number : ℕ) (slots : List (Option T))
+      → ((at : ℕ) → is_full (get_elem? slots at) ≡ true → P (number + at)) → Each P (listed number slots)
+  each_full number [] holds = _
+  each_full {P} number (None ∷ rest) holds =
+      each_full {P = P} (number + 1) rest (λ at is. let next : number + suc at ≡ number + 1 + at = omega in subst P next (holds (suc at) is))
+  each_full {P} number (Some value ∷ rest) holds =
+      let here : number + 0 ≡ number = omega in
+      (subst P here (holds 0 refl),
+        each_full {P = P} (number + 1) rest (λ at is. let next : number + suc at ≡ number + 1 + at = omega in subst P next (holds (suc at) is)))
+
+  abbrev pub join : Option (Option T) → Option T
+  join (Some (Some value)) = Some value
+  join (Some None) = None
+  join None = None
+
+  pub listed_find : (number at : ℕ) (slots : List (Option T)) → find (number + at) (listed number slots) ≡ join (get_elem? slots at)
+  listed_find number at [] = refl
+  listed_find number zero (None ∷ rest) =
+      absent (number + 0) (listed (number + 1) rest) (each_map (listed (number + 1) rest) (λ it over. omega over) (listed_from (number + 1) rest))
+  listed_find number zero (Some value ∷ rest) = rw (eq_true number (number + 0) omega) refl
+  listed_find number (suc at) (None ∷ rest) =
+      let next : number + suc at ≡ number + 1 + at = omega in rw next (listed_find (number + 1) at rest)
+  listed_find number (suc at) (Some value ∷ rest) =
+      let next : number + suc at ≡ number + 1 + at = omega in
+      rw (eq_false number (number + suc at) omega, next) (listed_find (number + 1) at rest)
+
+  pub listed_take : (number at : ℕ) (slots : List (Option T)) → listed number (set slots at None) ≡ without (number + at) (listed number slots)
+  listed_take number at [] = refl
+  listed_take number zero (None ∷ rest) =
+      sym (kept (number + 0) (listed (number + 1) rest) (each_map (listed (number + 1) rest) (λ it over. omega over) (listed_from (number + 1) rest)))
+  listed_take number zero (Some value ∷ rest) =
+      rw (eq_true number (number + 0) omega)
+        (sym (kept (number + 0) (listed (number + 1) rest) (each_map (listed (number + 1) rest) (λ it over. omega over) (listed_from (number + 1) rest))))
+  listed_take number (suc at) (None ∷ rest) =
+      let next : number + suc at ≡ number + 1 + at = omega in rw next (listed_take (number + 1) at rest)
+  listed_take number (suc at) (Some value ∷ rest) =
+      let next : number + suc at ≡ number + 1 + at = omega in
+      rw (eq_false number (number + suc at) omega, next) (ap (λ all. (number, value) ∷ all) (listed_take (number + 1) at rest))
+
+  nothing : (number : ℕ) (all : List (ℕ × T)) → Each (λ it. number < it) all → Each (λ it. it < number + 1) all → all ≡ []
+  nothing number [] over under = refl
+  nothing number (it ∷ rest) over under = absurd (omega (over.0, under.0))
+
+  pub listed_put : (number at : ℕ) (slots : List (Option T)) (value : T) → at < length slots → EndsBefore (listed number slots) (number + at)
+      → listed number (set slots at (Some value)) ≡ listed number slots ++ [ (number + at, value) ]
+  listed_put number at [] value within ends = absurd omega
+  listed_put number zero (None ∷ rest) value within ends =
+      let none : listed (number + 1) rest ≡ [] =
+        nothing number (listed (number + 1) rest) (each_map (listed (number + 1) rest) (λ it over. omega over) (listed_from (number + 1) rest))
+          (each_map (listed (number + 1) rest) (λ it under. omega under) ends) in
+      let here : number + 0 ≡ number = omega in
+      rw (none, here) refl
+  listed_put number zero (Some old ∷ rest) value within ends = absurd (omega ends.0)
+  listed_put number (suc at) (None ∷ rest) value within ends =
+      let next : number + suc at ≡ number + 1 + at = omega in
+      rw next (listed_put (number + 1) at rest value (omega within) (subst (λ to. EndsBefore (listed (number + 1) rest) to) next ends))
+  listed_put number (suc at) (Some old ∷ rest) value within ends =
+      let next : number + suc at ≡ number + 1 + at = omega in
+      rw next (ap (λ all. (number, old) ∷ all)
+        (listed_put (number + 1) at rest value (omega within) (subst (λ to. EndsBefore (listed (number + 1) rest) to) next ends.1)))
+
+  pub listed_vacant : (number count : ℕ) → listed number (vacant {A = T} count) ≡ []
+  unfolding replicate
+  listed_vacant number zero = refl
+  listed_vacant number (suc count) = listed_vacant (number + 1) count
+
+  pub listed_more : (number count : ℕ) (slots : List (Option T)) → listed number (slots ++ vacant count) ≡ listed number slots
+  listed_more number count [] = listed_vacant number count
+  listed_more number count (None ∷ rest) = listed_more (number + 1) count rest
+  listed_more number count (Some value ∷ rest) = ap (λ all. (number, value) ∷ all) (listed_more (number + 1) count rest)
+
+  -- ---- Which slots are full
+
+  pub full_other : (slots : List (Option T)) (at i : ℕ) (it : Option T) → i ≢ at → is_full (get_elem? (set slots at it) i) ≡ is_full (get_elem? slots i)
+  full_other slots at i it other = ap is_full (at_set_other slots at i it other)
+
+  pub full_here : (slots : List (Option T)) (at : ℕ) (it : Option T) → at < length slots → is_full (get_elem? (set slots at it) at) ≡ is_full (Some it)
+  full_here slots at it within = ap is_full (at_set_same slots at it within)
+
+  pub full_more : (slots : List (Option T)) (count i : ℕ) → is_full (get_elem? (slots ++ vacant count) i) ≡ is_full (get_elem? slots i)
+  unfolding replicate
+  full_more [] zero i = refl
+  full_more [] (suc count) zero = refl
+  full_more [] (suc count) (suc i) = full_more [] count i
+  full_more (it ∷ rest) count zero = refl
+  full_more (it ∷ rest) count (suc i) = full_more rest count i
+
+  has_value : (it : Option (Option T)) → is_full it ≡ true → (value : T) × (it ≡ Some (Some value))
+  has_value (Some (Some value)) is = (value, refl)
+  has_value (Some None) is = absurd (grind only (is))
+  has_value None is = absurd (grind only (is))
+
+  pub full_value : (slots : List (Option T)) (at : ℕ) → is_full (get_elem? slots at) ≡ true → (value : T) × (get_elem? slots at ≡ Some (Some value))
+  full_value slots at is = has_value (get_elem? slots at) is
+
+  pub full_within : (slots : List (Option T)) (at : ℕ) → is_full (get_elem? slots at) ≡ true → at < length slots
+  full_within slots at is = let there = full_value slots at is in at_bound slots at there.1
+
+  pub nothing_there : (it : Option (Option T)) → is_full it ≡ false → join it ≡ None
+  nothing_there (Some (Some value)) is = absurd (grind only (is))
+  nothing_there (Some None) is = refl
+  nothing_there None is = refl
+
+  pub alone : (number : ℕ) (all : List (ℕ × T)) → Each (λ it. it ≡ number) all → without number all ≡ []
+  alone number [] only_ = refl
+  alone number (it ∷ rest) only_ = rw (eq_true it.0 number only_.0) (alone number rest only_.1)
+
+  pub nil_right : (all : List (ℕ × T)) → all ++ [] ≡ all
+  nil_right [] = refl
+  nil_right (it ∷ rest) = ap (λ more. it ∷ more) (nil_right rest)
+
+  pub none_kept : (number : ℕ) (all : List (ℕ × T)) → find number all ≡ None → without number all ≡ all
+  none_kept number [] none = refl
+  none_kept number (it ∷ rest) none = elim (same it.0 number) [
+      inl here ↦ absurd (grind only (none, eq_true it.0 number here))
+      | inr other ↦ rw (eq_false it.0 number other)
+        (ap (λ all. it ∷ all) (none_kept number rest (subst (λ b. cond b (Some it.1) (find number rest) ≡ None) (eq_false it.0 number other) none)))
+    ]
+
+  -- ---- A value that changed
+
+  pub each_replaced : {P : ℕ → Type 0} (number : ℕ) (new : T) (all : List (ℕ × T)) → Each P all → Each P (replaced number new all)
+  each_replaced number new [] holds = _
+  each_replaced {P} number new (it ∷ rest) holds = elim (same it.0 number) [
+      inl here ↦ rw (eq_true it.0 number here) holds
+      | inr other ↦ rw (eq_false it.0 number other) (holds.0, each_replaced {P = P} number new rest holds.1)
+    ]
+
+  pub rising_replaced : (number : ℕ) (new : T) (all : List (ℕ × T)) → Rising all → Rising (replaced number new all)
+  rising_replaced number new [] rising = _
+  rising_replaced number new (it ∷ rest) rising = elim (same it.0 number) [
+      inl here ↦ rw (eq_true it.0 number here) rising
+      | inr other ↦ rw (eq_false it.0 number other) (each_replaced {P = λ later. it.0 < later} number new rest rising.0, rising_replaced number new rest rising.1)
+    ]
+
+  pub length_replaced : (number : ℕ) (new : T) (all : List (ℕ × T)) → length (replaced number new all) ≡ length all
+  length_replaced number new [] = refl
+  length_replaced number new (it ∷ rest) = elim (same it.0 number) [
+      inl here ↦ rw (eq_true it.0 number here) refl
+      | inr other ↦ rw (eq_false it.0 number other) (ap (λ n. suc n) (length_replaced number new rest))
+    ]
+
+  -- One that isn't there changes nothing.
+  pub none_replaced : (number : ℕ) (new : T) (all : List (ℕ × T)) → find number all ≡ None → replaced number new all ≡ all
+  none_replaced number new [] none = refl
+  none_replaced number new (it ∷ rest) none = elim (same it.0 number) [
+      inl here ↦ absurd (grind only (none, eq_true it.0 number here))
+      | inr other ↦ rw (eq_false it.0 number other)
+        (ap (λ all. it ∷ all) (none_replaced number new rest (subst (λ b. cond b (Some it.1) (find number rest) ≡ None) (eq_false it.0 number other) none)))
+    ]
+
+  -- It changes where it is.
+  pub first_replaced : (number : ℕ) (new : T) (first second : List (ℕ × T)) → find number first ≢ None → replaced number new (first ++ second) ≡ replaced number new first ++ second
+  first_replaced number new [] second is = absurd (is refl)
+  first_replaced number new (it ∷ rest) second is = elim (same it.0 number) [
+      inl here ↦ rw (eq_true it.0 number here) refl
+      | inr other ↦ rw (eq_false it.0 number other)
+        (ap (λ all. it ∷ all) (first_replaced number new rest second (subst (λ b. cond b (Some it.1) (find number rest) ≢ None) (eq_false it.0 number other) is)))
+    ]
+
+  pub second_replaced : (number : ℕ) (new : T) (first second : List (ℕ × T)) → find number first ≡ None → replaced number new (first ++ second) ≡ first ++ replaced number new second
+  second_replaced number new [] second none = refl
+  second_replaced number new (it ∷ rest) second none = elim (same it.0 number) [
+      inl here ↦ absurd (grind only (none, eq_true it.0 number here))
+      | inr other ↦ rw (eq_false it.0 number other)
+        (ap (λ all. it ∷ all) (second_replaced number new rest second (subst (λ b. cond b (Some it.1) (find number rest) ≡ None) (eq_false it.0 number other) none)))
+    ]
+
+  -- The slot of the number has the new value.
+  pub listed_replaced : (number at : ℕ) (old new : T) (slots : List (Option T)) → get_elem? slots at ≡ Some (Some old)
+      → listed number (set slots at (Some new)) ≡ replaced (number + at) new (listed number slots)
+  listed_replaced number at old new [] is = absurd (grind only (is))
+  listed_replaced number zero old new (None ∷ rest) is = absurd (grind only (is))
+  listed_replaced number zero old new (Some value ∷ rest) is = rw (eq_true number (number + 0) omega) refl
+  listed_replaced number (suc at) old new (None ∷ rest) is =
+      let next : number + 1 + at ≡ number + suc at = omega in
+      listed_replaced (number + 1) at old new rest is ∙ ap (λ n. replaced n new (listed (number + 1) rest)) next
+  listed_replaced number (suc at) old new (Some value ∷ rest) is =
+      let next : number + 1 + at ≡ number + suc at = omega in
+      rw (eq_false number (number + suc at) (λ is. omega is))
+        (ap (λ all. (number, value) ∷ all) (listed_replaced (number + 1) at old new rest is ∙ ap (λ n. replaced n new (listed (number + 1) rest)) next))
+
+  one_full : (slot : Option T) (old : T) → Some slot ≡ Some (Some old) → true ≡ is_full (Some slot)
+  one_full None old is = absurd (grind only (is))
+  one_full (Some value) old is = refl
+
+  pub still_full : (slots : List (Option T)) (at : ℕ) (old new : T) (i : ℕ) → get_elem? slots at ≡ Some (Some old)
+      → is_full (get_elem? (set slots at (Some new)) i) ≡ is_full (get_elem? slots i)
+  still_full [] at old new i is = refl
+  still_full (slot ∷ rest) zero old new zero is = one_full slot old is
+  still_full (slot ∷ rest) zero old new (suc i) is = refl
+  still_full (slot ∷ rest) (suc at) old new zero is = refl
+  still_full (slot ∷ rest) (suc at) old new (suc i) is = still_full rest at old new i is
+
+  -- ---- A value that is lent
+
+  pub lent_rising : (number : ℕ) (old new : List (ℕ × T)) (it : Option (MutValue T)) → Lent number old new it → Rising old → Rising new
+  lent_rising number old new None lent rising = rw lent.1 rising
+  lent_rising number old new (Some it) lent rising = rw lent.1 (rising_replaced number it.new old rising)
+
+  pub lent_second : (number : ℕ) (first old new : List (ℕ × T)) (it : Option (MutValue T)) → find number first ≡ None → Lent number old new it
+      → Lent number (first ++ old) (first ++ new) it
+  lent_second number first old new None none lent = (find_join number first old ∙ rw none lent.0, ap (λ all. first ++ all) lent.1)
+  lent_second number first old new (Some it) none lent =
+      (find_join number first old ∙ rw none lent.0, ap (λ all. first ++ all) lent.1 ∙ sym (second_replaced number it.new first old none))
+
+  pub lent_first : (number : ℕ) (old new second : List (ℕ × T)) (it : Option (MutValue T)) → find number old ≢ None → Lent number old new it
+      → Lent number (old ++ second) (new ++ second) it
+  lent_first number old new second None there lent = absurd (there lent.0)
+  lent_first number old new second (Some it) there lent =
+      (find_join number old second ∙ rw lent.0 refl, ap (λ all. all ++ second) lent.1 ∙ sym (first_replaced number it.new old second there))

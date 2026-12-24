@@ -1,0 +1,165 @@
+//! Chunks in order, each for its own numbers.
+
+use std::collections::VecDeque;
+
+use crate::SentPacket;
+use crate::chunk::{CHUNK, Chunk};
+
+/// Once more slots than this for each value are there, and `SPARE` more, too few are full.
+const SPARSE: u64 = 4;
+const SPARE: u64 = 128;
+
+/// The chunks, each with a value.
+#[derive(Drop)]
+pub struct Chunks {
+    list: VecDeque<Chunk>,
+    ghost ordered: { specs.Ordered list },
+}
+
+impl Chunks {
+    /// No chunk.
+    pub(crate) fn new() -> Chunks
+        ensures { result.list ≡ [] }
+    {
+        Chunks { list: VecDeque::new() }
+    }
+
+    pub(crate) fn is_empty(&self) -> bool
+        ensures { result ≡ eqb (length (specs.flat self.now.list)) 0 }
+    {
+        self.list.is_empty()
+    }
+
+    /// The highest number.
+    pub(crate) fn last(&self) -> Option<u64>
+        ensures { elim result [ Some it ↦ specs.Last (specs.flat self.now.list) it | None ↦ self.now.list ≡ [] ] }
+    {
+        Some(self.list.back()?.last())
+    }
+
+    /// The last chunk that starts at or before a number, or else the first.
+    fn place(&self, number: u64) -> Option<usize>
+        ensures { elim result [ Some at ↦ specs.IsPlace self.now.list number at | None ↦ self.now.list ≡ [] ] }
+    {
+        let last = self.list.len().checked_sub(1)?;
+        if number >= self.list[last].offset {
+            return Some(last);
+        }
+        if number < self.list[0].offset + CHUNK as u64 {
+            return Some(0);
+        }
+        let mut low = 0;
+        let mut high = last;
+        'search: while high - low > 1 {
+            let middle = low + (high - low) / 2;
+            if self.list[middle].offset <= number {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        Some(low)
+    }
+
+    /// The value of a number.
+    pub(crate) fn get(&self, number: u64) -> Option<&SentPacket>
+        ensures { specs.seen result ≡ specs.find number (specs.flat self.now.list) }
+    {
+        let chunk = &self.list[self.place(number)?];
+        Some(chunk.slots.at(chunk.slot(number)?))
+    }
+
+    /// The value of a number, to change it.
+    pub(crate) fn get_mut(&mut self, number: u64) -> Option<&mut SentPacket>
+        ensures { specs.Lent number (specs.flat self.old.list) (specs.flat self.new.list) result }
+    {
+        let index = self.place(number)?;
+        let at = self.list[index].slot(number)?;
+        Some(self.list[index].value_mut(at))
+    }
+
+    /// The first number from `low` on.
+    pub(crate) fn next(&self, low: u64) -> Option<u64>
+        ensures { specs.Next (specs.flat self.now.list) low result }
+    {
+        let at = self.place(low)?;
+        if let Some(number) = self.list[at].next(low) {
+            return Some(number);
+        }
+        self.list.get(at + 1)?.next(low)
+    }
+
+    /// Adds a value to the last chunk, if that is for its number.
+    pub(crate) fn push(&mut self, number: u64, value: SentPacket) -> Result<(), SentPacket>
+        requires last { specs.EndsBefore (specs.flat self.old.list) number }
+        ensures {
+            elim result [
+              | Ok _ ↦ specs.flat self.new.list ≡ specs.flat self.old.list ++ [ (number, value) ]
+              | Err it ↦ (it ≡ value) × (self.new.list ≡ self.old.list) × specs.All (λ it. it.offset + 64 ≤ number) self.old.list
+            ]
+        }
+    {
+        let Some(chunk) = self.list.back_mut() else { return Err(value) };
+        let at = number - chunk.offset;
+        if at >= CHUNK as u64 {
+            return Err(value);
+        }
+        chunk.push(at as usize, value);
+        Ok(())
+    }
+
+    /// Adds a value with a chunk of its own.
+    pub(crate) fn push_apart(&mut self, number: u64, value: SentPacket)
+        requires small { number < 2 ^ 62 }
+        requires last { specs.All (λ it. it.offset + 64 ≤ number) self.old.list }
+        ensures { specs.flat self.new.list ≡ specs.flat self.old.list ++ [ (number, value) ] }
+    {
+        self.list.push_back(Chunk::new(number, value));
+    }
+
+    /// Whether so few slots are full that the values should move.
+    pub(crate) fn is_sparse(&self) -> bool {
+        // Two chunks have no more slots than the spare ones.
+        if self.list.len() < 3 {
+            return false;
+        }
+        let mut slots = 0u64;
+        let mut full = 0u64;
+        let mut at = 0;
+        'count: while at < self.list.len() {
+            let chunk = &self.list[at];
+            slots = slots.saturating_add(chunk.slots.capacity() as u64);
+            full = full.saturating_add(chunk.mask.count_ones() as u64);
+            at += 1;
+        }
+        slots > full.saturating_mul(SPARSE).saturating_add(SPARE)
+    }
+
+    /// Takes out the first value.
+    pub(crate) fn pop(&mut self) -> Option<(u64, SentPacket)>
+        ensures {
+            elim result [
+              | Some it ↦ specs.flat self.old.list ≡ it ∷ specs.flat self.new.list
+              | None ↦ (self.old.list ≡ []) × (self.new.list ≡ [])
+            ]
+        }
+    {
+        let number = self.next(0)?;
+        let value = self.remove(number)?;
+        Some((number, value))
+    }
+
+    /// Takes out the value of a number.
+    pub(crate) fn remove(&mut self, number: u64) -> Option<SentPacket>
+        ensures { result ≡ specs.find number (specs.flat self.old.list) }
+        ensures rest { specs.flat self.new.list ≡ specs.without number (specs.flat self.old.list) }
+    {
+        let index = self.place(number)?;
+        let at = self.list[index].slot(number)?;
+        if self.list[index].is_only(at) {
+            let Some(chunk) = self.list.remove(index) else { unreachable!() };
+            return Some(chunk.take_only(at));
+        }
+        Some(self.list[index].take(at))
+    }
+}

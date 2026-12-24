@@ -141,3 +141,31 @@ pub fn run(bytes: &[u8]) -> Vec<u8> {
     }
     out
 }
+
+fn is_late(key: u64, late: u8) -> bool {
+    let mixed = (key ^ key >> 30).wrapping_mul(0xbf58476d1ce4e5b9);
+    (mixed ^ mixed >> 27).wrapping_mul(0x94d049bb133111eb) >> 56 < late as u64
+}
+
+/// A subscriber's own steps, for as many groups, of which `late` in 256 come 8 behind their turn. A quarter of those never
+/// come, so that their gaps fold. Gives a hash of what it said.
+pub fn flow(late: u8, groups: u32) -> u64 {
+    let mut ledger = Ledger::new(Duration::from_millis(100));
+    let mut now: Instant = instant(0);
+    let mut said: u64 = 0;
+    for key in 0..groups as u64 {
+        now = now.saturating_add(Duration::from_millis(1));
+        if !is_late(key, late) {
+            ledger.arrive(key, now);
+        }
+        let behind = key.saturating_sub(8);
+        if behind % 4 != 0 && is_late(behind, late) {
+            ledger.arrive(behind, now);
+        }
+        ledger.expire(now);
+        for it in [ledger.run_end(behind).unwrap_or(0), ledger.revision(), ledger.len() as u64] {
+            said = said.wrapping_mul(31).wrapping_add(it);
+        }
+    }
+    said
+}

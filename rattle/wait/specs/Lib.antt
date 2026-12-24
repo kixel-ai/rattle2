@@ -1,6 +1,4 @@
 pub mod State
-pub mod History
-pub use Rattle.wait.specs.History as history
 pub mod Waiters
 pub mod Tasks
 pub mod Theorems

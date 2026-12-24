@@ -1,0 +1,55 @@
+//! What is worked out from a key once, and then read by any thread.
+//!
+//! Rust's `OnceLock` holds whatever the first caller put there. This one's type says how it follows from the key beside it,
+//! so nobody can change one of them, or put in what belongs to another key.
+
+use std::sync::{KeyedOnce, Suits};
+
+#[derive(Drop)]
+#[keyed_by(Suits)]
+pub struct Derived<K, T: Suits<K>> {
+    key: K,
+    value: KeyedOnce<K, T>,
+    ghost tied: { value ≡ key },
+}
+
+impl<K, T: Suits<K> + Drop> Derived<K, T> {
+    #[total]
+    pub fn new(key: K) -> Derived<K, T>
+        ensures { result.key ≡ key }
+    {
+        let value = KeyedOnce::new(&key);
+        Derived { key, value }
+    }
+
+    #[inline]
+    #[total]
+    pub fn key(&self) -> &K
+        ensures { result.now ≡ self.now.key }
+    {
+        &self.key
+    }
+
+    /// `None` if nobody has stored it yet.
+    #[inline]
+    #[total]
+    pub fn get(&self) -> Option<&T>
+        ensures { (it : _) → result ≡ Some it → T-Suits.suits self.now.key it.now }
+    {
+        self.value.get()
+    }
+
+    /// Stores what the caller worked out. It never waits: if another thread is just storing its own, the caller's goes to
+    /// `spare`, and serves as well.
+    #[cold]
+    #[total]
+    pub fn fill<'a>(&'a self, own: T, spare: &'a mut Option<T>) -> &'a T
+        requires { T-Suits.suits self.now.key own }
+        ensures { T-Suits.suits self.now.key result.now }
+    {
+        match self.value.set(own) {
+            Ok(it) => it,
+            Err(own) => spare.insert(own),
+        }
+    }
+}

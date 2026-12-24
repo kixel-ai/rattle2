@@ -1,8 +1,11 @@
 -- What the pacers keep true of their credit.
 
-from Prim.Native.Nat use ℕ, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.kongest.types use pacer-payload-Reservation
+from Prim.Native.Nat use max, ℕ, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.kongest.types use pacer-payload-Pacer, pacer-payload-Reservation
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond
 from std.Option use Option, none, some
+from std.Path use ◌≡◌
 
 -- What a `u64` holds at most.
 abbrev pub LARGEST : ℕ
@@ -16,3 +19,25 @@ LARGEST_BURST = 256 * 65535
 abbrev pub IsBeyond : ℕ → Option pacer-payload-Reservation → Type 0
 IsBeyond _ none = Unit
 IsBeyond burst (some wait) = (burst < wait.bytes) × (wait.extra ≤ (wait.bytes - burst) * 8000000000)
+
+abbrev pub extra : Option pacer-payload-Reservation → ℕ
+extra none = 0
+extra (some wait) = wait.extra
+
+-- All that a payload pacer can still let go out, in bit-nanoseconds.
+abbrev pub worth : pacer-payload-Pacer → ℕ
+worth it = it.credit + extra it.reserved + extra it.suspended
+
+-- What it lets go out is paid out of what it had and what it earned since, by its own clock, which `now` moves on.
+pub record IsPaid (old : pacer-payload-Pacer) (now bytes : ℕ) (new : pacer-payload-Pacer) : Type 0 where
+  pub pays : worth new + bytes * 8000000000 ≤ worth old + old.bps * (new.prev.nanos - old.prev.nanos)
+  pub clock : (old.prev.nanos ≤ new.prev.nanos) × (new.prev.nanos ≤ max old.prev.nanos now)
+  pub keeps : (new.bps ≡ old.bps) × (new.burst ≡ old.burst)
+
+abbrev pub saved_for : Option pacer-payload-Reservation → (bytes : ℕ) → ℕ
+saved_for none _ = 0
+saved_for (some wait) bytes = cond (eqb wait.bytes bytes) wait.extra 0
+
+-- Whether it has the credit for a packet of this size. Credit only grows with time.
+abbrev pub covers : pacer-payload-Pacer → (bytes : ℕ) → Bool
+covers it bytes = leb (bytes * 8000000000) (it.credit + saved_for it.reserved bytes)

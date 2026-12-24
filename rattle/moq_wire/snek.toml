@@ -18,6 +18,7 @@ exports = [
   "moq_wire::path::relative_path",
   "moq_wire::clock",
   "moq_wire::ledger",
+  "moq_wire::ledger_flow",
   "moq_wire::paths",
   "moq_wire::times",
   "moq_wire::codes",

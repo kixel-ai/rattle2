@@ -64,6 +64,7 @@ fn cmaf(error: isobmff::Error) -> u8 {
         Error::SampleDurationInexact(_) => 4,
         Error::SampleDurationTooLarge(_) => 5,
         Error::TrackRewound { .. } => 13,
+        Error::TrackUndescribed(_) => 60,
         Error::Mp4(_) => 21,
         Error::MetadataTooLarge { .. } => 22,
         Error::TooManySamples(_) => 23,

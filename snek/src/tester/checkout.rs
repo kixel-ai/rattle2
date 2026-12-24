@@ -157,12 +157,16 @@ impl Checkout {
                 "{name} reads {missed:?}, which `Workspace::inputs` doesn't have"
             );
         }
-        self.check_written(name, built, written)
+        self.check_written(&own, built, written)
     }
 
-    /// The part of that which is about the Rust that `mir2rs` writes.
-    pub fn check_written(&self, name: &str, built: &Built, written: &Written) -> Result<()> {
-        let own = self.workspace.closure(name)?.own;
+    /// The part of that which is about the Rust that `mir2rs` writes, for all of these crates that it is of.
+    pub fn check_written(
+        &self,
+        own: &BTreeSet<String>,
+        built: &Built,
+        written: &Written,
+    ) -> Result<()> {
         for it in own.iter().filter(|it| self.workspace.is_generated(it)) {
             for folder in built.written(it)? {
                 let (digest, _) = read_written(Path::new(folder))?;

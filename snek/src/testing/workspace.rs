@@ -179,6 +179,15 @@ impl Workspace {
 
     /// A crate with all that it and its tests use. What `mir2rs` writes stands for it below others.
     pub fn closure(&self, name: &str) -> Result<Closure, Error> {
+        self.reach(name, true)
+    }
+
+    /// The crates of ours that a build without tests has: this one with all that it uses, but for its tests.
+    pub fn below(&self, name: &str) -> Result<BTreeSet<String>, Error> {
+        Ok(self.reach(name, false)?.own)
+    }
+
+    fn reach(&self, name: &str, has_tests: bool) -> Result<Closure, Error> {
         let missing = |it: &str| Error(format!("Cargo's metadata has no crate `{it}`"));
         let first = self.members.get(name).ok_or_else(|| missing(name))?;
         let (mut own, mut others) = (BTreeSet::new(), BTreeSet::new());
@@ -201,7 +210,7 @@ impl Workspace {
             }
             // Only a crate's own tests use what it has for tests.
             let is_used = |it: &&Dependency| {
-                id == first
+                (has_tests && id == first)
                     || it
                         .dep_kinds
                         .iter()

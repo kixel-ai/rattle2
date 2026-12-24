@@ -106,15 +106,19 @@ pub fn which(environment: &Environment, name: &str) -> Option<PathBuf> {
     })
 }
 
+/// Some tests abort on purpose, and QEMU would leave a core file of that.
+pub fn leave_no_cores() -> Result<()> {
+    let none = Rlimit {
+        current: Some(0),
+        maximum: Some(0),
+    };
+    setrlimit(Resource::Core, none).context("can't turn off core files")
+}
+
 impl Processes {
     /// Ends them all, and then this process, when it is asked to end. `clean` runs before that.
     pub fn new(environment: Environment, clean: impl Fn() + Send + 'static) -> Result<Arc<Self>> {
-        // Some tests abort on purpose, and QEMU would leave a core file of that.
-        let none = Rlimit {
-            current: Some(0),
-            maximum: Some(0),
-        };
-        setrlimit(Resource::Core, none).context("can't turn off core files")?;
+        leave_no_cores()?;
         let ours = Arc::new(Processes {
             environment,
             running: Mutex::default(),

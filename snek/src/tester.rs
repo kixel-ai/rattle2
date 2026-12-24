@@ -109,9 +109,12 @@ fn run_cargo(words: &Words) -> Result<ExitCode> {
         cargo.env("CARGO_BUILD_TARGET", triple);
         if let Some(emulator) = target.emulator {
             let name = triple.to_uppercase().replace('-', "_");
-            cargo.env(format!("CARGO_TARGET_{name}_RUNNER"), emulator);
+            cargo
+                .env(format!("CARGO_TARGET_{name}_RUNNER"), emulator)
+                .env("RATTLE2_EMULATOR", emulator);
         }
     }
+    process::leave_no_cores()?;
     // What comes after `--` is for the tests.
     let own = words.cargo.iter().take_while(|it| *it != "--");
     let rest = words.cargo.iter().skip_while(|it| *it != "--");

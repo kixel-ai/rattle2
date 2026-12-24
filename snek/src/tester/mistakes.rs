@@ -9,7 +9,7 @@ use anyhow::{Context, Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
 use snek::Digest;
 use snek::testing::key;
-use snek::testing::targets::{Host, Target, named};
+use snek::testing::targets::{Host, Target, known};
 use snek::testing::verdict::is_out_of_room;
 use snek::testing::workspace::TRANSLATOR;
 use std::collections::{BTreeMap, BTreeSet};
@@ -106,7 +106,8 @@ pub fn answer(
     let mut rows = BTreeMap::new();
     let mut groups: BTreeMap<(&str, &str), Group> = BTreeMap::new();
     for row in &asked.rows {
-        let target = named(host, &row.target)?;
+        // rustc refuses the one mistake for a target that a Mac can't run.
+        let target = known(host, &row.target)?;
         let how = passes.of_target(&target);
         let shown = format!("{row:?}");
         let (mistake, written, changed) = if row.is_translator() {

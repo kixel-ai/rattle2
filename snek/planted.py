@@ -145,6 +145,7 @@ UNIT = [
     ("testing/workspace.rs", "it != name && matches!(part, \"examples\" | \"tests\")", "matches!(part, \"examples\" | \"tests\")"),
     ("testing/workspace.rs", "                found.extend(self.recorded(program));\n", "                let _ = program;\n"),
     ("testing/workspace.rs", "                Some(TRANSLATOR) if id != first => continue,\n", ""),
+    ("testing/workspace.rs", "(has_tests && id == first)", "id == first"),
     ("testing/cargo.rs", "if found.is_none() && self.is_whole {", "if false {"),
     ("testing/cargo.rs", "it == name || !is_test", "!is_test"),
     ("tester/checkout.rs", "                missed.is_empty(),", "                true || missed.is_empty(),"),

@@ -88,6 +88,8 @@ fn a_crate_is_made_of_all_below_it() {
     assert_eq!(app.own, set(&["app", "low", "record"]));
     // What `mir2rs` uses stands behind the Rust that it writes, and only the tests of `low` use `loom`.
     assert_eq!(app.others, set(&["serde#1 [\"derive\", \"std\"]"]));
+    // A build without tests has nothing of `record`.
+    assert_eq!(workspace.below("app").unwrap(), set(&["app", "low"]));
     let low = workspace.closure("low").unwrap();
     assert_eq!((low.own, low.others), (set(&["low"]), set(&["loom#1 []"])));
     let own = workspace.closure("mir2rs").unwrap();

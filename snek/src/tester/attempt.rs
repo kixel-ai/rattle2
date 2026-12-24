@@ -195,7 +195,8 @@ impl Tester<'_> {
             for name in tried.crates.iter().filter(|_| built.is_whole) {
                 if target.is_only_built {
                     // This leaves Cargo's own lists, which also have what build scripts read. `debug` checks those crates.
-                    self.checkout.check_written(name, &built, written)?;
+                    let own = self.checkout.workspace.below(name)?;
+                    self.checkout.check_written(&own, &built, written)?;
                 } else {
                     self.checkout.check_read(name, &built, written)?;
                 }
@@ -331,7 +332,8 @@ impl Tester<'_> {
             ..Building::default()
         };
         let built = self.build(target, into, &[name.to_owned()].into(), &how)?;
-        self.checkout.check_written(name, &built, written)?;
+        let own = self.checkout.workspace.below(name)?;
+        self.checkout.check_written(&own, &built, written)?;
         if built.is_whole {
             outcome.problems.push(format!(
                 "{name} builds for {}",

@@ -400,10 +400,15 @@ pub fn choose(host: &Host, words: &[String]) -> Result<Chosen, Error> {
     Ok(chosen)
 }
 
-/// The target of this name, which is never a group.
-pub fn named(host: &Host, name: &str) -> Result<Target, Error> {
+/// The target of this name, which is never a group. This host can build for it, and may not run it.
+pub fn known(host: &Host, name: &str) -> Result<Target, Error> {
     let found = all(host).into_iter().find(|it| it.name == name);
-    let found = found.ok_or_else(|| Error(format!("no target has the name `{name}`")))?;
+    found.ok_or_else(|| Error(format!("no target has the name `{name}`")))
+}
+
+/// The same, or an error if this host can't run it.
+pub fn named(host: &Host, name: &str) -> Result<Target, Error> {
+    let found = known(host, name)?;
     match foreign(host, &found) {
         Some(why) => Err(Error(format!("this host can't run {name}: {why}"))),
         None => Ok(found),

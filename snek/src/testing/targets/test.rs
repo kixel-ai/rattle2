@@ -208,6 +208,8 @@ fn a_host_names_what_it_cannot_run() {
             "{error}"
         );
     }
+    // It can still build for it.
+    assert_eq!(known(&mac, "armv7").unwrap().name, "armv7");
     let chosen = choose(&mac, &asked(&["host"])).unwrap();
     assert_eq!(names(&chosen), ["debug", "release", "scalar", "simd128"]);
     assert_eq!(chosen.skipped.len(), 2);

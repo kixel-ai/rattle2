@@ -1,4 +1,4 @@
-deps = ["kio", "paths", "kixel_net"]
+deps = ["kio", "paths", "kixel_net", "record"]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
@@ -62,3 +62,6 @@ interpreted = [
   "moq_auth::lease_cases",
   "moq_auth::leaf::leaf_cases",
 ]
+
+# It prints a line for each call in `mir/calls.txt`.
+calls = "moq_auth::recorded"

@@ -21,6 +21,7 @@ public_type moq_auth::access::Access {
 public_fn "moq_auth::access::impl-Access::new" {
     doc Access to these prefixes, with no cap.
     on "Access" "moq_auth::access::Access"
+    total
     parameter path "Prefixes" "kixel_net::prefix::Prefixes"
     result "Access" "moq_auth::access::Access"
     clause "ensures"
@@ -28,6 +29,7 @@ public_fn "moq_auth::access::impl-Access::new" {
 public_fn "moq_auth::access::impl-Access::is_unset" {
     doc Whether nothing is granted or capped, so the wire leaves the field out.
     on "Access" "moq_auth::access::Access"
+    total
     receiver "&self" "moq_auth::access::Access"
     result "bool"
 }
@@ -60,6 +62,7 @@ public_type moq_auth::claims::Scope {
 public_fn "moq_auth::claims::impl-Scope::validate" {
     doc Returns an error when the scope permits nothing, making the key unusable, or names a malformed root.
     on "Scope" "moq_auth::claims::Scope"
+    total
     receiver "&self" "moq_auth::claims::Scope"
     result "Result<(), Error>" "moq_auth::error::Error"
 }
@@ -70,6 +73,7 @@ public_fn "moq_auth::claims::impl-Scope::allows" {
     doc `publish: ["room"]` or as `publish: ["demo/room"]` is treated identically. Coverage is by segment, and the roles
     doc are checked independently: a publish-only scope never authorizes a subscribe grant.
     on "Scope" "moq_auth::claims::Scope"
+    total
     receiver "&self" "moq_auth::claims::Scope"
     parameter claims "&Claims" "moq_auth::claims::Claims"
     result "bool"
@@ -80,6 +84,7 @@ public_fn "moq_auth::claims::impl-Scope::authorize" {
     doc The access `claims` grant at `path`, if this scope allows them: what verifying a token with a scoped key and then
     doc [`authorize`](Claims::authorize) give. Whatever it grants, the scope does too, in the same role.
     on "Scope" "moq_auth::claims::Scope"
+    total
     receiver "&self" "moq_auth::claims::Scope"
     parameter claims "&Claims" "moq_auth::claims::Claims"
     parameter path "&str"
@@ -109,6 +114,7 @@ public_type moq_auth::claims::Role {
 public_fn "moq_auth::claims::impl-Role::of" {
     doc Of what is granted to publishers and to subscribers, what this role has.
     on "Role" "moq_auth::claims::Role"
+    total
     generic "T"
     receiver "self" "moq_auth::claims::Role"
     parameter publish "T"
@@ -141,6 +147,7 @@ public_type moq_auth::claims::Permissions {
 public_fn "moq_auth::claims::impl-Permissions::is_empty" {
     doc Whether nothing is granted, which is a refusal.
     on "Permissions" "moq_auth::claims::Permissions"
+    total
     receiver "&self" "moq_auth::claims::Permissions"
     result "bool"
 }
@@ -181,6 +188,7 @@ public_type moq_auth::claims::Claims {
 public_fn "moq_auth::claims::impl-Claims::validate" {
     doc Returns an error when the token grants nothing at all, making it useless.
     on "Claims" "moq_auth::claims::Claims"
+    total
     receiver "&self" "moq_auth::claims::Claims"
     result "Result<(), Error>" "moq_auth::error::Error"
 }
@@ -202,6 +210,7 @@ public_fn "moq_auth::claims::impl-Claims::authorize" {
     doc
     doc This is authorization only. Verify the signature first, which is where expiry is enforced.
     on "Claims" "moq_auth::claims::Claims"
+    total
     receiver "&self" "moq_auth::claims::Claims"
     parameter path "&str"
     result "Result<Permissions, Error>" "moq_auth::claims::Permissions" "moq_auth::error::Error"
@@ -352,12 +361,14 @@ public_type moq_auth::decide::Permissions {
 public_fn "moq_auth::decide::impl-Scope::validate" {
     doc Refuses a scope that allows nothing, or has a malformed root.
     on "Scope" "moq_auth::decide::Scope"
+    total
     receiver "self" "moq_auth::decide::Scope"
     result "Result<(), Refused>" "moq_auth::decide::Refused"
 }
 public_fn "moq_auth::decide::impl-Scope::allows" {
     doc Whether a key with this scope may sign these claims. With a malformed prefix in either, it may not.
     on "Scope" "moq_auth::decide::Scope"
+    total
     receiver "self" "moq_auth::decide::Scope"
     parameter claims "Claims" "moq_auth::decide::Claims"
     result "bool"
@@ -368,6 +379,7 @@ public_fn "moq_auth::decide::impl-Scope::authorize" {
     doc What a token that a key with this scope signed lets its holder do at a path. Whatever that is, the scope allows it
     doc too. See [`Claims::authorize`].
     on "Scope" "moq_auth::decide::Scope"
+    total
     receiver "self" "moq_auth::decide::Scope"
     parameter claims "Claims" "moq_auth::decide::Claims"
     parameter path "&str"
@@ -378,6 +390,7 @@ public_fn "moq_auth::decide::impl-Scope::authorize" {
 public_fn "moq_auth::decide::impl-Claims::validate" {
     doc Refuses claims that grant nothing.
     on "Claims" "moq_auth::decide::Claims"
+    total
     receiver "self" "moq_auth::decide::Claims"
     result "Result<(), Refused>" "moq_auth::decide::Refused"
 }
@@ -386,6 +399,7 @@ public_fn "moq_auth::decide::impl-Claims::authorize" {
     doc
     doc Verify the token's signature and expiry first: nothing here does.
     on "Claims" "moq_auth::decide::Claims"
+    total
     receiver "self" "moq_auth::decide::Claims"
     parameter path "&str"
     result "Result<Permissions, Refused>" "moq_auth::decide::Permissions" "moq_auth::decide::Refused"
@@ -435,57 +449,68 @@ public_type moq_auth::decide::Grant {
 public_fn "moq_auth::decide::impl-Grant::validate" {
     doc Refuses a grant that a relay may not admit a session with, when the wall clock reads `wall` nanoseconds since 1970.
     on "Grant" "moq_auth::decide::Grant"
+    total
     receiver "self" "moq_auth::decide::Grant"
     parameter wall "u64"
     result "Result<(), Refused>" "moq_auth::decide::Refused"
 }
 public_fn moq_auth::decide::check_prefix {
     doc Refuses a prefix that isn't spelled as a grant's must be.
+    total
     parameter prefix "&str"
     result "Result<(), Refused>" "moq_auth::decide::Refused"
 }
 public_fn moq_auth::decide::check_root {
     doc Refuses a root that verifying a token does.
+    total
     parameter root "&str"
     result "Result<(), Refused>" "moq_auth::decide::Refused"
 }
 public_fn moq_auth::decide::check_signable {
     doc Refuses a root that signing a token does, which is stricter than `check_root`.
+    total
     parameter root "&str"
     result "Result<(), Refused>" "moq_auth::decide::Refused"
 }
 public_fn moq_auth::decide::check_tier {
     doc Refuses a stats tier that a relay can't use as a metrics label.
+    total
     parameter tier "&str"
     result "Result<(), Refused>" "moq_auth::decide::Refused"
 }
 public_fn moq_auth::decide::check_token_id {
     doc Refuses a token's identifier that isn't 1 to 128 printable ASCII characters.
+    total
     parameter id "&str"
     result "Result<(), Refused>" "moq_auth::decide::Refused"
 }
 public_fn moq_auth::decide::check_detail {
     doc Refuses a refusal's detail that isn't 1 to 32 of `a-z`, `0-9`, `_` and `-`.
+    total
     parameter detail "&str"
     result "Result<(), Refused>" "moq_auth::decide::Refused"
 }
 public_fn moq_auth::decide::check_rate {
     doc Refuses a bitrate cap that is zero, or more than every JSON reader holds exactly.
+    total
     parameter bits_per_second "u64"
     result "Result<(), Refused>" "moq_auth::decide::Refused"
 }
 public_fn moq_auth::decide::refused_root {
     doc The root that a refusal counts the session at, without surplus slashes. A malformed one counts nowhere.
+    total
     parameter root "&str"
     result "Option<String>" "std::string::String"
 }
 public_fn moq_auth::decide::read_pattern {
     doc The prefix that a document's pattern means: `foo/**` is `foo`, and `**` is the empty prefix.
+    total
     parameter pattern "&str"
     result "Result<String, Refused>" "std::string::String" "moq_auth::decide::Refused"
 }
 public_fn moq_auth::decide::write_pattern {
     doc The pattern that a document has for a prefix. Refuses what is a pattern already.
+    total
     parameter prefix "&str"
     result "Result<String, Refused>" "std::string::String" "moq_auth::decide::Refused"
 }
@@ -516,37 +541,44 @@ public_type moq_auth::decide::Fields {
 public_fn "moq_auth::decide::impl-Fields::read" {
     doc The prefixes that these fields mean. Refuses to mix the two spellings.
     on "Fields" "moq_auth::decide::Fields"
+    total
     receiver "self" "moq_auth::decide::Fields"
     result "Result<Permissions, Refused>" "moq_auth::decide::Permissions" "moq_auth::decide::Refused"
 }
 public_fn moq_auth::decide::parse_link {
     doc The link that a document's text names.
+    total
     parameter link "&str"
     result "Result<Link, Refused>" "moq_auth::grant::Link" "moq_auth::decide::Refused"
 }
 public_fn moq_auth::decide::read_link {
     doc The link that a grant's `link` and `peer` name together. A bare `peer` is what a relay before 0.22 reads.
+    total
     parameter link "Option<Link>" "moq_auth::grant::Link"
     parameter peer "Option<bool>"
     result "Result<Option<Link>, Refused>" "moq_auth::grant::Link" "moq_auth::decide::Refused"
 }
 public_fn moq_auth::decide::from_seconds {
     doc The nanoseconds of a document's seconds, or nothing if they are too many.
+    total
     parameter seconds "u64"
     result "Option<u64>"
 }
 public_fn moq_auth::decide::expiry_seconds {
     doc The seconds that a document has for an expiry, which are never later than it is.
+    total
     parameter expires "u64"
     result "u64"
 }
 public_fn moq_auth::decide::not_before_seconds {
     doc The seconds that a document has for the time before which a token is refused, which are never earlier than it is.
+    total
     parameter not_before "u64"
     result "u64"
 }
 public_fn moq_auth::decide::cadence_seconds {
     doc The seconds that a document has for a cadence of this many nanoseconds.
+    total
     parameter cadence "u64"
     result "u64"
 }
@@ -585,6 +617,7 @@ public_fn "moq_auth::decide::impl-Lease::new" {
     doc Of a grant with this expiry and cadence, which came when the monotonic clock read `now` and then the wall clock
     doc read `wall`.
     on "Lease" "moq_auth::decide::Lease"
+    total
     parameter expires "Option<u64>"
     parameter revalidate "Option<u64>"
     parameter now "u64"
@@ -594,6 +627,7 @@ public_fn "moq_auth::decide::impl-Lease::new" {
 public_fn "moq_auth::decide::impl-Lease::renew" {
     doc The auth server gave another grant. After the end that changes nothing.
     on "Lease" "moq_auth::decide::Lease"
+    total
     receiver "&mut self" "moq_auth::decide::Lease"
     parameter expires "Option<u64>"
     parameter revalidate "Option<u64>"
@@ -603,6 +637,7 @@ public_fn "moq_auth::decide::impl-Lease::renew" {
 public_fn "moq_auth::decide::impl-Lease::due" {
     doc What there is to do now, if anything.
     on "Lease" "moq_auth::decide::Lease"
+    total
     receiver "&mut self" "moq_auth::decide::Lease"
     parameter now "u64"
     result "Option<Due>" "moq_auth::lease::Due"
@@ -611,6 +646,7 @@ public_fn "moq_auth::decide::impl-Lease::failed" {
     doc The auth server didn't answer. Asks again after the nanoseconds that this gives, which double with each failure up
     doc to the cadence or a minute, times `jitter` thousandths. Draw those from 750 to 1250.
     on "Lease" "moq_auth::decide::Lease"
+    total
     receiver "&mut self" "moq_auth::decide::Lease"
     parameter now "u64"
     parameter jitter "u32"
@@ -619,16 +655,19 @@ public_fn "moq_auth::decide::impl-Lease::failed" {
 public_fn "moq_auth::decide::impl-Lease::revalidate" {
     doc A session asks to have the grant checked again.
     on "Lease" "moq_auth::decide::Lease"
+    total
     receiver "&mut self" "moq_auth::decide::Lease"
 }
 public_fn "moq_auth::decide::impl-Lease::immediate" {
     doc A check starts now, so none is scheduled.
     on "Lease" "moq_auth::decide::Lease"
+    total
     receiver "&mut self" "moq_auth::decide::Lease"
 }
 public_fn "moq_auth::decide::impl-Lease::close" {
     doc The session ends it, for a reason as the wire spells it. Gives how it ended, which is what ended it first.
     on "Lease" "moq_auth::decide::Lease"
+    total
     receiver "&mut self" "moq_auth::decide::Lease"
     parameter reason "&str"
     parameter sent "u64"
@@ -638,6 +677,7 @@ public_fn "moq_auth::decide::impl-Lease::close" {
 public_fn "moq_auth::decide::impl-Lease::refuse" {
     doc The auth server refuses it. Only a forbidden one keeps its detail, if that is well formed.
     on "Lease" "moq_auth::decide::Lease"
+    total
     receiver "&mut self" "moq_auth::decide::Lease"
     parameter reason "refusal::Reason" "moq_auth::refusal::Reason"
     parameter detail "Option<&str>"
@@ -646,24 +686,28 @@ public_fn "moq_auth::decide::impl-Lease::refuse" {
 public_fn "moq_auth::decide::impl-Lease::closed" {
     doc How it ended, if it did.
     on "Lease" "moq_auth::decide::Lease"
+    total
     receiver "&self" "moq_auth::decide::Lease"
     result "Option<Closed>" "moq_auth::decide::Closed"
 }
 public_fn "moq_auth::decide::impl-Lease::next" {
     doc When it asks the auth server again, by the monotonic clock.
     on "Lease" "moq_auth::decide::Lease"
+    total
     receiver "&self" "moq_auth::decide::Lease"
     result "Option<u64>"
 }
 public_fn "moq_auth::decide::impl-Lease::expires" {
     doc When it expires, by the monotonic clock.
     on "Lease" "moq_auth::decide::Lease"
+    total
     receiver "&self" "moq_auth::decide::Lease"
     result "Option<u64>"
 }
 public_fn "moq_auth::decide::impl-Lease::epoch" {
     doc How often the grant changed.
     on "Lease" "moq_auth::decide::Lease"
+    total
     receiver "&self" "moq_auth::decide::Lease"
     result "u64"
 }
@@ -729,14 +773,16 @@ public_type moq_auth::error::Error {
 public_fn "moq_auth::error::impl-Error::grant_path" {
     doc A path of the grant that isn't spelled as one must be.
     on "Error" "moq_auth::error::Error"
+    total
     parameter what "&str"
     parameter path "&str"
-    parameter error "InvalidPath" "kixel_net::path::Error"
+    parameter error "Error" "kixel_net::path::Error"
     result "Error" "moq_auth::error::Error"
 }
 public_fn "moq_auth::error::impl-Error::is_final_grant" {
     doc The auth server's answer is a grant that can never admit, so the refusal is final, not an outage to retry.
     on "Error" "moq_auth::error::Error"
+    total
     receiver "&self" "moq_auth::error::Error"
     result "bool"
 }
@@ -744,6 +790,7 @@ public_impl moq_auth::error "fmt::Display" for "Error"
 public_fn moq_auth::error::shown {
     doc What `to_string` gives. A proof of `format!` would need that no part's `Display` fails, and here none is asked for: if
     doc one did, the text would only be cut short.
+    total
     generic "T"
     parameter it "&T"
     result "String" "std::string::String"
@@ -811,6 +858,7 @@ public_type moq_auth::grant::Publish {
 public_fn "moq_auth::grant::impl-Publish::new" {
     doc These prefixes, with no cap or exclusion.
     on "Publish" "moq_auth::grant::Publish"
+    total
     parameter path "Prefixes" "kixel_net::prefix::Prefixes"
     result "Publish" "moq_auth::grant::Publish"
     clause "ensures"
@@ -818,6 +866,7 @@ public_fn "moq_auth::grant::impl-Publish::new" {
 public_fn "moq_auth::grant::impl-Publish::access" {
     doc The prefixes and the cap.
     on "Publish" "moq_auth::grant::Publish"
+    total
     receiver "&self" "moq_auth::grant::Publish"
     result "Access" "moq_auth::access::Access"
     clause "ensures"
@@ -845,6 +894,7 @@ public_type moq_auth::grant::Link {
 public_fn "moq_auth::grant::impl-Link::as_str" {
     doc As the wire spells it.
     on "Link" "moq_auth::grant::Link"
+    total
     receiver "self" "moq_auth::grant::Link"
     result "&'static str"
 }
@@ -879,6 +929,7 @@ public_fn "moq_auth::grant::impl-Grant::deadline" {
     doc The caller has to read `now` first, so that a pause between the two shortens the grant instead of extending it.
     doc Nothing here can check that it does.
     on "Grant" "moq_auth::grant::Grant"
+    total
     receiver "&self" "moq_auth::grant::Grant"
     parameter now "Instant" "kio::clock::Instant"
     parameter wall "Wall" "kio::clock::wall::Wall"
@@ -888,6 +939,7 @@ public_fn "moq_auth::grant::impl-Grant::deadline" {
 public_fn "moq_auth::grant::impl-Grant::validate" {
     doc Whether a relay may admit a session with this grant when the time is `wall`.
     on "Grant" "moq_auth::grant::Grant"
+    total
     receiver "&self" "moq_auth::grant::Grant"
     parameter wall "Wall" "kio::clock::wall::Wall"
     result "Result<(), Error>" "moq_auth::error::Error"
@@ -896,6 +948,7 @@ public_fn "moq_auth::grant::impl-Grant::validate" {
 }
 public_fn moq_auth::leaf::asked {
     doc Which of two grants is asked for a role, by numbers that stand for them.
+    total
     parameter subscribes "bool"
     parameter publish "u64"
     parameter subscribe "u64"
@@ -905,6 +958,7 @@ public_fn moq_auth::leaf::asked {
 public_fn moq_auth::leaf::ends {
     doc Whether a prefix ends at a segment of the path that starts with its bytes. `more` is whether the path goes on, and then
     doc `next` is its next byte.
+    total
     parameter more "bool"
     parameter next "u8"
     parameter escaped "bool"
@@ -913,6 +967,7 @@ public_fn moq_auth::leaf::ends {
 public_fn moq_auth::leaf::due {
     doc What a lease has to do at `now`: 0 for nothing, 1 to ask again and 2 to end. It asks again at `next` if it `asks`. It
     doc never ends if `ends` is 0, does at `expires` if it is 1, and does at a time past the clock's range otherwise.
+    total
     parameter asks "bool"
     parameter next "u64"
     parameter ends "u8"
@@ -923,6 +978,7 @@ public_fn moq_auth::leaf::due {
 }
 public_fn moq_auth::leaf::leaf_cases {
     doc A hash of what all three give for the numbers in a case. They are small, so that times are often the same.
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
@@ -964,12 +1020,14 @@ public_type moq_auth::lease::Reason {
 public_fn "moq_auth::lease::impl-Reason::as_str" {
     doc As the wire spells it.
     on "Reason" "moq_auth::lease::Reason"
+    total
     receiver "&self" "moq_auth::lease::Reason"
     result "&str"
 }
 public_fn "moq_auth::lease::impl-Reason::read" {
     doc The reason that the wire spells so.
     on "Reason" "moq_auth::lease::Reason"
+    total
     parameter reason "&str"
     result "Reason" "moq_auth::lease::Reason"
 }
@@ -1013,6 +1071,7 @@ public_type moq_auth::lease::Closed {
 }
 public_fn "moq_auth::lease::impl-Closed::new" {
     on "Closed" "moq_auth::lease::Closed"
+    total
     parameter reason "Reason" "moq_auth::lease::Reason"
     parameter bytes "Bytes" "moq_auth::lease::Bytes"
     result "Closed" "moq_auth::lease::Closed"
@@ -1021,6 +1080,7 @@ public_fn "moq_auth::lease::impl-Closed::new" {
 public_fn "moq_auth::lease::impl-Closed::refused" {
     doc What an auth server's refusal ends a lease with. Only a forbidden one keeps its detail.
     on "Closed" "moq_auth::lease::Closed"
+    total
     parameter refusal "Refusal" "moq_auth::refusal::Refusal"
     result "Closed" "moq_auth::lease::Closed"
 }
@@ -1060,6 +1120,7 @@ public_type moq_auth::lease::Clock {
 public_fn "moq_auth::lease::impl-Clock::new" {
     doc The clock of a grant that came when the clocks read `now` and `wall`, in that order.
     on "Clock" "moq_auth::lease::Clock"
+    total
     parameter grant "&Grant" "moq_auth::grant::Grant"
     parameter now "Instant" "kio::clock::Instant"
     parameter wall "Wall" "kio::clock::wall::Wall"
@@ -1069,6 +1130,7 @@ public_fn "moq_auth::lease::impl-Clock::new" {
 public_fn "moq_auth::lease::impl-Clock::expires" {
     doc When it expires.
     on "Clock" "moq_auth::lease::Clock"
+    total
     receiver "&self" "moq_auth::lease::Clock"
     result "Deadline" "moq_auth::grant::Deadline"
     clause "ensures"
@@ -1076,6 +1138,7 @@ public_fn "moq_auth::lease::impl-Clock::expires" {
 public_fn "moq_auth::lease::impl-Clock::next" {
     doc When it asks again.
     on "Clock" "moq_auth::lease::Clock"
+    total
     receiver "&self" "moq_auth::lease::Clock"
     result "Option<Instant>" "kio::clock::Instant"
     clause "ensures"
@@ -1083,6 +1146,7 @@ public_fn "moq_auth::lease::impl-Clock::next" {
 public_fn "moq_auth::lease::impl-Clock::due" {
     doc What there is to do at `now`, where `requested` is whether a session asked for a re-check. An expiry comes first.
     on "Clock" "moq_auth::lease::Clock"
+    total
     receiver "&mut self" "moq_auth::lease::Clock"
     parameter now "Instant" "kio::clock::Instant"
     parameter requested "bool"
@@ -1097,6 +1161,7 @@ public_fn "moq_auth::lease::impl-Clock::failed" {
     doc
     doc moq-auth multiplies with an `f64`, so of half a nanosecond it may make one less.
     on "Clock" "moq_auth::lease::Clock"
+    total
     receiver "&mut self" "moq_auth::lease::Clock"
     parameter now "Instant" "kio::clock::Instant"
     parameter jitter "u32"
@@ -1107,11 +1172,13 @@ public_fn "moq_auth::lease::impl-Clock::failed" {
 public_fn "moq_auth::lease::impl-Clock::immediate" {
     doc A re-check starts now, so none is scheduled.
     on "Clock" "moq_auth::lease::Clock"
+    total
     receiver "&mut self" "moq_auth::lease::Clock"
     clause "ensures"
 }
 public_fn moq_auth::lease::due {
     doc What there is to do at `now` for a lease that asks again at `next`; see [`Clock::due`].
+    total
     parameter next "Option<Instant>" "kio::clock::Instant"
     parameter expires "Deadline" "moq_auth::grant::Deadline"
     parameter now "Instant" "kio::clock::Instant"
@@ -1135,6 +1202,7 @@ public_type moq_auth::lease::Lease {
 public_fn "moq_auth::lease::impl-Lease::new" {
     doc A lease on a grant that came when the clocks read `now` and `wall`, in that order.
     on "Lease" "moq_auth::lease::Lease"
+    total
     parameter grant "Grant" "moq_auth::grant::Grant"
     parameter now "Instant" "kio::clock::Instant"
     parameter wall "Wall" "kio::clock::wall::Wall"
@@ -1144,6 +1212,7 @@ public_fn "moq_auth::lease::impl-Lease::new" {
 public_fn "moq_auth::lease::impl-Lease::grant" {
     doc The grant that holds now, or held last.
     on "Lease" "moq_auth::lease::Lease"
+    total
     receiver "&self" "moq_auth::lease::Lease"
     result "&Grant" "moq_auth::grant::Grant"
     clause "ensures"
@@ -1151,12 +1220,14 @@ public_fn "moq_auth::lease::impl-Lease::grant" {
 public_fn "moq_auth::lease::impl-Lease::closed" {
     doc How it ended.
     on "Lease" "moq_auth::lease::Lease"
+    total
     receiver "&self" "moq_auth::lease::Lease"
     result "Option<&Closed>" "moq_auth::lease::Closed"
 }
 public_fn "moq_auth::lease::impl-Lease::clock" {
     doc When it has something to do.
     on "Lease" "moq_auth::lease::Lease"
+    total
     receiver "&self" "moq_auth::lease::Lease"
     result "Clock" "moq_auth::lease::Clock"
     clause "ensures"
@@ -1164,6 +1235,7 @@ public_fn "moq_auth::lease::impl-Lease::clock" {
 public_fn "moq_auth::lease::impl-Lease::epoch" {
     doc How often the grant changed.
     on "Lease" "moq_auth::lease::Lease"
+    total
     receiver "&self" "moq_auth::lease::Lease"
     result "u64"
     clause "ensures"
@@ -1171,6 +1243,7 @@ public_fn "moq_auth::lease::impl-Lease::epoch" {
 public_fn "moq_auth::lease::impl-Lease::renew" {
     doc The auth server gave another grant. After the end that changes nothing.
     on "Lease" "moq_auth::lease::Lease"
+    total
     receiver "&mut self" "moq_auth::lease::Lease"
     parameter grant "Grant" "moq_auth::grant::Grant"
     parameter now "Instant" "kio::clock::Instant"
@@ -1181,6 +1254,7 @@ public_fn "moq_auth::lease::impl-Lease::renew" {
 public_fn "moq_auth::lease::impl-Lease::due" {
     doc What there is to do at `now`; see [`Clock::due`].
     on "Lease" "moq_auth::lease::Lease"
+    total
     receiver "&mut self" "moq_auth::lease::Lease"
     parameter now "Instant" "kio::clock::Instant"
     result "Option<Due>" "moq_auth::lease::Due"
@@ -1191,6 +1265,7 @@ public_fn "moq_auth::lease::impl-Lease::due" {
 public_fn "moq_auth::lease::impl-Lease::failed" {
     doc The auth server didn't answer; see [`Clock::failed`].
     on "Lease" "moq_auth::lease::Lease"
+    total
     receiver "&mut self" "moq_auth::lease::Lease"
     parameter now "Instant" "kio::clock::Instant"
     parameter jitter "u32"
@@ -1201,18 +1276,21 @@ public_fn "moq_auth::lease::impl-Lease::failed" {
 public_fn "moq_auth::lease::impl-Lease::revalidate" {
     doc A session asks for a re-check.
     on "Lease" "moq_auth::lease::Lease"
+    total
     receiver "&mut self" "moq_auth::lease::Lease"
     clause "ensures"
 }
 public_fn "moq_auth::lease::impl-Lease::immediate" {
     doc A re-check starts now, so none is scheduled.
     on "Lease" "moq_auth::lease::Lease"
+    total
     receiver "&mut self" "moq_auth::lease::Lease"
     clause "ensures"
 }
 public_fn "moq_auth::lease::impl-Lease::close" {
     doc The session ends it.
     on "Lease" "moq_auth::lease::Lease"
+    total
     receiver "&mut self" "moq_auth::lease::Lease"
     parameter reason "Reason" "moq_auth::lease::Reason"
     parameter bytes "Bytes" "moq_auth::lease::Bytes"
@@ -1223,6 +1301,7 @@ public_fn "moq_auth::lease::impl-Lease::close" {
 public_fn "moq_auth::lease::impl-Lease::end" {
     doc Ends it, if it didn't already. What ended it first stays.
     on "Lease" "moq_auth::lease::Lease"
+    total
     receiver "&mut self" "moq_auth::lease::Lease"
     parameter closed "Closed" "moq_auth::lease::Closed"
     result "&Closed" "moq_auth::lease::Closed"
@@ -1234,11 +1313,13 @@ public_fn moq_auth::path::validate {
     doc Refuse a root longer than 4096 bytes, with a `\` before anything but `\` or `/`, or with a leading, trailing, or
     doc doubled `/` no `\` escapes. Verifying a key's scope checks this, so keys minted before [`signable`] tightened it still
     doc load.
+    total
     parameter root "&str"
     result "Result<(), Error>" "moq_auth::error::Error"
 }
 public_fn moq_auth::path::signable {
     doc Refuse a root `kixel_net::Path::new` would, so a token or key scope is never minted for a root no session can dial.
+    total
     parameter root "&str"
     result "Result<(), Error>" "moq_auth::error::Error"
 }
@@ -1278,6 +1359,7 @@ public_type moq_auth::rate::InvalidRate {
 public_fn "moq_auth::rate::impl-Rate::from_bps" {
     doc A cap of `bps` bits per second.
     on "Rate" "moq_auth::rate::Rate"
+    total
     parameter bps "u64"
     result "Result<Rate, InvalidRate>" "moq_auth::rate::Rate" "moq_auth::rate::InvalidRate"
     clause "ensures"
@@ -1286,6 +1368,7 @@ public_fn "moq_auth::rate::impl-Rate::from_bps" {
 public_fn "moq_auth::rate::impl-Rate::as_bps" {
     doc This cap in bits per second.
     on "Rate" "moq_auth::rate::Rate"
+    total
     receiver "self" "moq_auth::rate::Rate"
     result "u64"
     clause "ensures"
@@ -1322,6 +1405,7 @@ public_impl moq_auth::refusal "fmt::Display" for "Reason"
 public_fn "moq_auth::refusal::impl-Reason::lease" {
     doc The lease that ends for this.
     on "Reason" "moq_auth::refusal::Reason"
+    total
     receiver "self" "moq_auth::refusal::Reason"
     result "lease::Reason" "moq_auth::lease::Reason"
 }
@@ -1345,6 +1429,7 @@ public_type moq_auth::refusal::Detail {
 public_fn "moq_auth::refusal::impl-Detail::new" {
     doc Validate and create a detail.
     on "Detail" "moq_auth::refusal::Detail"
+    total
     parameter detail "&str"
     result "Result<Detail, Error>" "moq_auth::refusal::Detail" "moq_auth::error::Error"
     clause "ensures"
@@ -1352,6 +1437,7 @@ public_fn "moq_auth::refusal::impl-Detail::new" {
 public_fn "moq_auth::refusal::impl-Detail::as_str" {
     doc The detail as a string slice.
     on "Detail" "moq_auth::refusal::Detail"
+    total
     receiver "&self" "moq_auth::refusal::Detail"
     result "&str"
     clause "ensures"
@@ -1384,6 +1470,7 @@ public_fn "moq_auth::refusal::impl-Refusal::read" {
     doc What a refusal's fields say. A root or detail that this reader refuses costs that attribution, never the reason
     doc the relay acts on.
     on "Refusal" "moq_auth::refusal::Refusal"
+    total
     parameter reason "Reason" "moq_auth::refusal::Reason"
     parameter root "Option<&str>"
     parameter tier "Option<&str>"
@@ -1397,6 +1484,7 @@ public_fn moq_auth::tier::validate {
     doc
     doc A relay renders the tier as a metrics label, so this keeps an auth server from forging or breaking a series. The empty
     doc tier is the default one.
+    total
     parameter tier "&str"
     result "Result<(), Error>" "moq_auth::error::Error"
 }
@@ -1444,6 +1532,7 @@ public_type moq_auth::token_id::TokenIdError {
 public_fn "moq_auth::token_id::impl-TokenId::decode" {
     doc Validate and create a token ID from a string.
     on "TokenId" "moq_auth::token_id::TokenId"
+    total
     parameter text "&str"
     result "Result<TokenId, TokenIdError>" "moq_auth::token_id::TokenId" "moq_auth::token_id::TokenIdError"
     clause "ensures"
@@ -1451,6 +1540,7 @@ public_fn "moq_auth::token_id::impl-TokenId::decode" {
 public_fn "moq_auth::token_id::impl-TokenId::as_str" {
     doc The token ID as a string slice.
     on "TokenId" "moq_auth::token_id::TokenId"
+    total
     receiver "&self" "moq_auth::token_id::TokenId"
     result "&str"
     clause "ensures"
@@ -1472,6 +1562,7 @@ public_fn "moq_auth::wire::impl-Grants::decode" {
     doc What a publisher and a subscriber may reach. Refuses to mix the two spellings, since a reader that knows only one
     doc would see another grant.
     on "Grants" "moq_auth::wire::Grants"
+    total
     receiver "self" "moq_auth::wire::Grants"
     result "Result<(Access, Access), String>" "moq_auth::access::Access" "moq_auth::access::Access" "std::string::String"
     clause "ensures"
@@ -1480,6 +1571,7 @@ public_fn "moq_auth::wire::impl-Grants::decode" {
 public_fn moq_auth::wire::read {
     doc Reads a prefix as a grant spells it: `foo/**` is `foo`, and `**` is the empty prefix. Any other wildcard names
     doc something other than one subtree, and is refused.
+    total
     parameter text "&str"
     result "Result<Prefix, InvalidPrefix>" "kixel_net::prefix::Prefix" "kixel_net::prefix::InvalidPrefix"
     clause "ensures"
@@ -1487,12 +1579,14 @@ public_fn moq_auth::wire::read {
 public_fn moq_auth::wire::written {
     doc Writes a prefix as the subtree pattern a release before 0.22 reads. Nothing lies beneath a prefix of the most segments
     doc a path holds, and a pattern one segment longer is refused, so that one is written as it is.
+    total
     parameter prefix "&Prefix" "kixel_net::prefix::Prefix"
     result "String" "std::string::String"
     clause "ensures"
 }
 public_fn moq_auth::wire::link {
     doc The link that a grant names. A bare `peer` is what a relay before 0.22 reads.
+    total
     parameter link "Option<Link>" "moq_auth::grant::Link"
     parameter peer "Option<bool>"
     result "Result<Option<Link>, String>" "moq_auth::grant::Link" "std::string::String"
@@ -1502,6 +1596,7 @@ public_fn moq_auth::wire::link {
 }
 public_fn moq_auth::wire::from_seconds {
     doc A time in whole seconds since 1970. `None` past the last one that a `Wall` has.
+    total
     parameter seconds "u64"
     result "Option<Wall>" "kio::clock::wall::Wall"
     clause "ensures"
@@ -1509,44 +1604,52 @@ public_fn moq_auth::wire::from_seconds {
 }
 public_fn moq_auth::wire::seconds {
     doc An expiry in whole seconds, never later than it is.
+    total
     parameter wall "Wall" "kio::clock::wall::Wall"
     result "u64"
     clause "ensures"
 }
 public_fn moq_auth::wire::seconds_after {
     doc A not-before time in whole seconds, never earlier than it is.
+    total
     parameter wall "Wall" "kio::clock::wall::Wall"
     result "u64"
     clause "ensures"
 }
 public_fn moq_auth::wire::cadence_seconds {
     doc A cadence to the nearest second. One of at least a second never rounds to the zero that the wire can't carry.
+    total
     parameter cadence "Duration"
     result "u64"
     clause "ensures"
 }
 public_fn moq_auth::claims {
     doc What a key's scope and a token's claims allow at a path, by the text that `cases.rt` describes.
+    total
     parameter bytes "&[u8]"
     result "Answer" "moq_auth::Answer"
 }
 public_fn moq_auth::text {
     doc What a text is as a root, tier, identifier, detail, link, reason or pattern, by the text that `cases.rt` describes.
+    total
     parameter bytes "&[u8]"
     result "Answer" "moq_auth::Answer"
 }
 public_fn moq_auth::grant {
     doc Whether an auth server's grant is valid, by the text that `cases.rt` describes.
+    total
     parameter bytes "&[u8]"
     result "Answer" "moq_auth::Answer"
 }
 public_fn moq_auth::wire {
     doc What a document's fields mean, by the text that `cases.rt` describes.
+    total
     parameter bytes "&[u8]"
     result "Answer" "moq_auth::Answer"
 }
 public_fn moq_auth::lease {
     doc What happens to a lease, by the text that `leases.rt` describes.
+    total
     parameter bytes "&[u8]"
     result "Answer" "moq_auth::Answer"
 }
@@ -1560,30 +1663,49 @@ public_type moq_auth::Answer {
 }
 public_fn "moq_auth::impl-Answer::bytes" {
     on "Answer" "moq_auth::Answer"
+    total
     receiver "&self" "moq_auth::Answer"
     result "&[u8]"
 }
 public_fn moq_auth::claims_cases {
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_auth::text_cases {
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_auth::grant_cases {
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_auth::wire_cases {
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_auth::lease_cases {
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
 public_impl moq_auth "crate::fmt::Debug" for "Access < >"
+public_impl moq_auth "Show < Here >" for "Answer"
+public_impl moq_auth "Show < Here >" for "Lease"
+public_impl moq_auth "Show < Here >" for "Claims"
+public_impl moq_auth "Show < Here >" for "Closed"
+public_impl moq_auth "Show < Here >" for "Fields"
+public_impl moq_auth "Show < Here >" for "Grant"
+public_impl moq_auth "Show < Here >" for "Permissions"
+public_impl moq_auth "Show < Here >" for "Refused"
+public_impl moq_auth "Show < Here >" for "Scope"
+public_impl moq_auth "Show < Here >" for "Due"
+public_impl moq_auth "Show < Here >" for "Link"
+public_impl moq_auth "Show < Here >" for "Reason"
+public_impl moq_auth "Show < Here >" for "Code"
 public_impl moq_auth "crate::fmt::Debug" for "Scope < >"
 public_impl moq_auth "crate::fmt::Debug" for "Role < >"
 public_impl moq_auth "crate::fmt::Debug" for "Permissions < >"
@@ -1754,3 +1876,4 @@ public_type kixel_net::prefix::Prefixes {
     implements "Eq"
     drop "kixel_net::prefix::Prefixes::impl-Drop::drop"
 }
+crate record

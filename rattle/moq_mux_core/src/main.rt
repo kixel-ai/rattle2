@@ -8,6 +8,7 @@
 pub mod annexb;
 mod api;
 pub mod av1;
+mod calls;
 pub mod cases;
 pub mod edit;
 pub mod fmp4;
@@ -40,7 +41,17 @@ pub fn times_cases(bytes: &[u8]) -> u64 {
     mix(cases::times(bytes).as_slice())
 }
 
+/// Prints `mir/calls.txt`.
+#[partial]
+#[unconfined]
+fn recorded() {
+    record::print(&calls::script());
+}
+
+#[partial]
+#[unconfined]
 fn main() -> u8 {
+    recorded();
     let bytes = [6, 13, 3, 1, 2, 0];
     if annexb_cases(&bytes) ^ av1_cases(&bytes) ^ fmp4_cases(&bytes) ^ times_cases(&bytes) == 0 { 1 } else { 0 }
 }

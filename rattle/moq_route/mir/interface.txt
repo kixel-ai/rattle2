@@ -1,3 +1,832 @@
+public_type moq_route::node::Refused {
+    doc Why a call was refused.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Path" unit
+    doc A path isn't spelled as one must be.
+    variant "Identity" unit
+    doc An identity is empty, or longer than 256 bytes.
+    variant "Node" unit
+    doc A node has the number 0.
+    variant "Rule" tuple
+    doc The rule refuses it, which closes a session whose peer sent it.
+    field "0" "Error" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_route::node::NodeName {
+    doc A forwarding node.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "relay" "u64" public
+    doc Its number, which is never 0.
+    field "marked" "bool" public
+    doc Whether it is known only across a marked link.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_route::node::Hop {
+    doc One session on a route: the node at its near end, and the node's number for it.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "node" "NodeName" public
+    field "session" "u64" public
+    doc 0 for the first hop.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_route::node::Broadcast {
+    doc A stream at a path.
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "path" "String" public
+    field "identity" "String" public
+    doc Which stream it is, which stays the same on every route. 1 to 256 bytes.
+    field "minted" "bool" public
+    doc Whether a session made the identity up, for a route that carries none.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_route::node::Broadcast::impl-Drop::drop"
+}
+public_type moq_route::node::Offer {
+    doc A route to the node that its path begins with.
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "path" "Vec<Hop>" public
+    field "draining" "bool" public
+    field "priority" "i8" public
+    doc The lowest priority of a link on the way.
+    field "cost" "u64" public
+    doc The sum of the links' costs.
+    field "marked" "bool" public
+    doc Whether the way crosses a marked link.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_route::node::Offer::impl-Drop::drop"
+}
+public_type moq_route::node::Claim {
+    doc How a node serves a broadcast.
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "item" "Attr" public
+    field "cost" "u64" public
+    doc From the node that claims it to the publisher.
+    field "priority" "i8" public
+    field "draining" "bool" public
+    field "unavailable" "bool" public
+    doc Whether no route reaches it.
+    field "chain" "Vec<u64>" public
+    doc Each relay by which it entered or left a routing domain.
+    field "marked" "bool" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_route::node::Claim::impl-Drop::drop"
+}
+public_type moq_route::node::Change {
+    doc How a claim changed.
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Live" tuple
+    doc It stands as this.
+    field "0" "Claim" private
+    variant "Ended" unit
+    doc Its publisher withdrew it.
+    variant "Lost" unit
+    doc The sender lost its way to it.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_route::node::Change::impl-Drop::drop"
+}
+public_type moq_route::node::Changed {
+    doc A broadcast whose claim changed.
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "broadcast" "Broadcast" public
+    field "change" "Change" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_route::node::Changed::impl-Drop::drop"
+}
+public_type moq_route::node::Own {
+    doc One of the origin's own broadcasts that changed.
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "filing" "Filing" public
+    field "changed" "Changed" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_route::node::Own::impl-Drop::drop"
+}
+public_type moq_route::node::Edit {
+    doc How the prefixes that a peer asks for change.
+    derive "Debug"
+    derive "Clone"
+    derive "Default"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "remove" "Vec<String>" public
+    field "add" "Vec<String>" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_route::node::Edit::impl-Drop::drop"
+}
+public_type moq_route::node::Msg {
+    doc What an announce stream carries, either way.
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Route" named
+    doc The sender's route to `origin`, or `None` for no more.
+    field "origin" "NodeName" private
+    field "offer" "Option<Offer>" private
+    variant "Claims" named
+    doc Claims of `origin`, which are complete as of the revision `floor`.
+    field "origin" "NodeName" private
+    field "changes" "Vec<Changed>" private
+    field "floor" "u64" private
+    variant "Dead" named
+    doc A session closed, whose far end was at `far`.
+    field "hop" "Hop" private
+    field "far" "NodeName" private
+    variant "Drain" named
+    doc The node sent GOAWAY.
+    field "node" "NodeName" private
+    variant "Announce" named
+    doc Claims of the sender's own, on a session that has no routes.
+    field "changes" "Vec<Changed>" private
+    variant "Ask" tuple
+    doc Asks for other prefixes.
+    field "0" "Edit" private
+    variant "Edited" unit
+    doc The oldest edit without an answer takes effect here.
+    variant "Synced" tuple
+    doc All that was there below this prefix was sent.
+    field "0" "String" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_route::node::Msg::impl-Drop::drop"
+}
+public_type moq_route::node::Role {
+    doc What the peer of a session is.
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Routing" tuple
+    doc Another forwarding node.
+    field "0" "NodeName" private
+    variant "Scoped" tuple
+    doc It asks for what is below these prefixes.
+    field "0" "Vec<String>" private
+    variant "Endpoint" unit
+    doc It gives claims, and is told nothing that it doesn't ask for.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_route::node::Role::impl-Drop::drop"
+}
+public_type moq_route::node::Port {
+    doc A session's link.
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "cost" "u64" public
+    doc What crossing it costs.
+    field "priority" "i8" public
+    field "upstream" "bool" public
+    doc Whether the peer is an upstream, whose link is marked.
+    field "local" "bool" public
+    doc Whether what it gives counts as local.
+    field "view_local" "bool" public
+    doc Whether it is told only what is local.
+    field "role" "Role" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_route::node::Port::impl-Drop::drop"
+}
+public_type moq_route::node::Served {
+    doc How a session serves a claim into the origin.
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "attr" "Attr" public
+    field "cost" "u64" public
+    doc From this node to the publisher.
+    field "priority" "i8" public
+    doc The lowest priority of a link on the way.
+    field "draining" "bool" public
+    doc Whether the way crosses a node that sent GOAWAY.
+    field "available" "bool" public
+    doc Whether a route reaches it. Without one it stays shown, and serves nothing.
+    field "primary" "bool" public
+    doc Whether a reader here follows it, and a request that names no node.
+    field "exported" "bool" public
+    doc Whether this node tells its neighbours of this way.
+    field "chain" "Vec<u64>" public
+    doc Each relay by which it entered or left a routing domain.
+    field "marked" "bool" public
+    doc Whether the way crosses a marked link.
+    field "named" "Option<NodeName>" public
+    doc The node that a request through the session names, or `None` when the peer selects.
+    field "lifecycle" "u64" public
+    doc Which showing of the claim this is. One that is shown again gets a new number.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_route::node::Served::impl-Drop::drop"
+}
+public_type moq_route::node::Output {
+    doc A change to what a session serves into the origin.
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Serve" named
+    doc Serve `origin`'s claim, or change how. Answer with [`Node::serving`].
+    field "origin" "NodeName" private
+    field "broadcast" "Broadcast" private
+    field "served" "Served" private
+    variant "Unserve" named
+    doc Stop serving it.
+    field "origin" "NodeName" private
+    field "broadcast" "Broadcast" private
+    field "gone" "Gone" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_route::node::Output::impl-Drop::drop"
+}
+public_type moq_route::node::Forward {
+    doc Where a request goes that a peer sent.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Wait" unit
+    doc Ask again once [`Node::moved`] changes.
+    variant "Nowhere" unit
+    doc Nothing reaches it, or the way would lead back to the peer.
+    variant "Here" unit
+    doc The origin serves it itself.
+    variant "To" tuple
+    doc Along the claim that the origin serves for this node.
+    field "0" "NodeName" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_route::node::Released {
+    doc What a session left behind that nothing needs any more.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "orphan" "u64" public
+    doc The caller's number for it, from [`Node::orphan`].
+    field "gone" "Gone" public
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_route::node::Node {
+    doc The node that every session of one origin shares. It does no I/O: it takes what each peer sent, and has the messages and
+    doc the changes for each session. A session has a key, which [`Node::connect`] gives.
+    derive "Drop"
+    field "node" "shared::Node" private
+    send
+    sync
+    drop "moq_route::node::Node::impl-Drop::drop"
+}
+public_fn "moq_route::node::impl-Node::new" {
+    doc A node with this name, which carries claims between its peers if it `forwards`, as a relay does.
+    on "Node" "moq_route::node::Node"
+    total
+    parameter me "NodeName" "moq_route::node::NodeName"
+    parameter forwards "bool"
+    parameter now "u64"
+    result "Result<Node, Refused>" "moq_route::node::Node" "moq_route::node::Refused"
+}
+public_fn "moq_route::node::impl-Node::me" {
+    doc Its name.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&self" "moq_route::node::Node"
+    result "NodeName" "moq_route::node::NodeName"
+}
+public_fn "moq_route::node::impl-Node::clock" {
+    doc What it is told from here on happened `now`. The clock never goes back.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&mut self" "moq_route::node::Node"
+    parameter now "u64"
+}
+public_fn "moq_route::node::impl-Node::deadline" {
+    doc When to call [`Node::timeout`].
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&self" "moq_route::node::Node"
+    result "Option<u64>"
+}
+public_fn "moq_route::node::impl-Node::timeout" {
+    doc Fires the timers that are due `now`.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&mut self" "moq_route::node::Node"
+    parameter now "u64"
+}
+public_fn "moq_route::node::impl-Node::moved" {
+    doc How many times what the origin serves changed, for requests that wait.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&self" "moq_route::node::Node"
+    result "u64"
+}
+public_fn "moq_route::node::impl-Node::released" {
+    doc Takes what sessions left behind that nothing needs any more.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&mut self" "moq_route::node::Node"
+    result "Vec<Released>" "alloc::vec::Vec" "moq_route::node::Released"
+}
+public_fn "moq_route::node::impl-Node::reports" {
+    doc Takes what observers are to be told, in order.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&mut self" "moq_route::node::Node"
+    result "Vec<Report>" "alloc::vec::Vec" "kixel_node::node::Report"
+}
+public_fn "moq_route::node::impl-Node::own" {
+    doc Broadcasts of the origin's own changed.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&mut self" "moq_route::node::Node"
+    parameter changes "Vec<Own>" "alloc::vec::Vec" "moq_route::node::Own"
+    result "Result<(), Refused>" "moq_route::node::Refused"
+}
+public_fn "moq_route::node::impl-Node::connect" {
+    doc Adds an announce stream of the session `tag`, and gives its key.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&mut self" "moq_route::node::Node"
+    parameter tag "u64"
+    parameter port "Port" "moq_route::node::Port"
+    result "Result<u64, Refused>" "moq_route::node::Refused"
+}
+public_fn "moq_route::node::impl-Node::mount" {
+    doc Adds a key that answers a part of what the peer of `main` asks for.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&mut self" "moq_route::node::Node"
+    parameter main "u64"
+    result "Result<u64, Refused>" "moq_route::node::Refused"
+}
+public_fn "moq_route::node::impl-Node::observe" {
+    doc Reports the route changes that the session's peer causes under this number.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&mut self" "moq_route::node::Node"
+    parameter key "u64"
+    parameter observer "u64"
+}
+public_fn "moq_route::node::impl-Node::disconnect" {
+    doc The session closed, which also closes its mounts.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&mut self" "moq_route::node::Node"
+    parameter key "u64"
+}
+public_fn "moq_route::node::impl-Node::forward" {
+    doc Where a request of the session `tag` goes, which may name the node to ask.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&self" "moq_route::node::Node"
+    parameter tag "u64"
+    parameter named "Option<NodeName>" "moq_route::node::NodeName"
+    parameter broadcast "&Broadcast" "moq_route::node::Broadcast"
+    result "Result<Forward, Refused>" "moq_route::node::Forward" "moq_route::node::Refused"
+}
+public_fn "moq_route::node::impl-Node::blocks" {
+    doc Whether a request for the broadcast has to wait.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&self" "moq_route::node::Node"
+    parameter broadcast "&Broadcast" "moq_route::node::Broadcast"
+    result "Result<bool, Refused>" "moq_route::node::Refused"
+}
+public_fn "moq_route::node::impl-Node::blocks_for" {
+    doc Whether a request of the session `tag` for the broadcast has to wait.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&self" "moq_route::node::Node"
+    parameter tag "u64"
+    parameter broadcast "&Broadcast" "moq_route::node::Broadcast"
+    result "Result<bool, Refused>" "moq_route::node::Refused"
+}
+public_fn "moq_route::node::impl-Node::release_orphans" {
+    doc Releases all that sessions left behind.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&mut self" "moq_route::node::Node"
+}
+public_fn "moq_route::node::impl-Node::wire" {
+    doc The next message for the peer. One that reads slowly gets fewer, and never falls further behind.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&mut self" "moq_route::node::Node"
+    parameter key "u64"
+    result "Option<Msg>" "moq_route::node::Msg"
+}
+public_fn "moq_route::node::impl-Node::serve" {
+    doc The next change to what the session serves into the origin.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&mut self" "moq_route::node::Node"
+    parameter key "u64"
+    result "Option<Output>" "moq_route::node::Output"
+}
+public_fn "moq_route::node::impl-Node::recv" {
+    doc Takes a message that the peer sent. An error closes the session. The other sessions hear of it at the next
+    doc [`Node::flush`].
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&mut self" "moq_route::node::Node"
+    parameter key "u64"
+    parameter msg "Msg" "moq_route::node::Msg"
+    result "Result<(), Refused>" "moq_route::node::Refused"
+}
+public_fn "moq_route::node::impl-Node::reshape" {
+    doc Changes what the peer asks for, without telling it. The other sessions hear of it at the next [`Node::flush`].
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&mut self" "moq_route::node::Node"
+    parameter key "u64"
+    parameter edit "Edit" "moq_route::node::Edit"
+    result "Result<(), Refused>" "moq_route::node::Refused"
+}
+public_fn "moq_route::node::impl-Node::price" {
+    doc Sets what the session's link costs, before the peer answers anything.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&mut self" "moq_route::node::Node"
+    parameter key "u64"
+    parameter cost "u64"
+    result "Result<(), Refused>" "moq_route::node::Refused"
+}
+public_fn "moq_route::node::impl-Node::ask" {
+    doc Changes what this node asks the peer for.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&mut self" "moq_route::node::Node"
+    parameter key "u64"
+    parameter edit "Edit" "moq_route::node::Edit"
+    result "Result<(), Refused>" "moq_route::node::Refused"
+}
+public_fn "moq_route::node::impl-Node::asking" {
+    doc The prefixes that this node asks the peer for, in order.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&self" "moq_route::node::Node"
+    parameter key "u64"
+    result "Vec<String>" "alloc::vec::Vec" "std::string::String"
+}
+public_fn "moq_route::node::impl-Node::answered" {
+    doc Whether the peer answered every change to that.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&self" "moq_route::node::Node"
+    parameter key "u64"
+    result "bool"
+}
+public_fn "moq_route::node::impl-Node::goaway" {
+    doc The peer sent GOAWAY, so what it gave ranks last.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&mut self" "moq_route::node::Node"
+    parameter key "u64"
+}
+public_fn "moq_route::node::impl-Node::leave" {
+    doc This side leaves the session, so every route over it ranks last.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&mut self" "moq_route::node::Node"
+    parameter key "u64"
+}
+public_fn "moq_route::node::impl-Node::stale" {
+    doc The peer is stale, or live again. While it is stale, what it gave ranks last.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&mut self" "moq_route::node::Node"
+    parameter key "u64"
+    parameter stale "bool"
+}
+public_fn "moq_route::node::impl-Node::mute" {
+    doc The session is leaving, so nothing more is sent to its peer.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&mut self" "moq_route::node::Node"
+    parameter key "u64"
+}
+public_fn "moq_route::node::impl-Node::finished" {
+    doc The peer finished its stream, so all that it gave goes.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&mut self" "moq_route::node::Node"
+    parameter key "u64"
+}
+public_fn "moq_route::node::impl-Node::serving" {
+    doc Whether the session now serves `origin`'s claim as [`Node::serve`] said last. Gives whether this newly refuses it.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&mut self" "moq_route::node::Node"
+    parameter key "u64"
+    parameter origin "NodeName" "moq_route::node::NodeName"
+    parameter broadcast "&Broadcast" "moq_route::node::Broadcast"
+    parameter ok "bool"
+    result "Result<bool, Refused>" "moq_route::node::Refused"
+}
+public_fn "moq_route::node::impl-Node::orphan" {
+    doc A session that closes leaves behind what it serves of `origin`'s claim, under a number of the caller's. The node
+    doc releases it once another session serves the claim.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&mut self" "moq_route::node::Node"
+    parameter key "u64"
+    parameter origin "NodeName" "moq_route::node::NodeName"
+    parameter broadcast "&Broadcast" "moq_route::node::Broadcast"
+    parameter orphan "u64"
+    result "Result<(), Refused>" "moq_route::node::Refused"
+}
+public_fn "moq_route::node::impl-Node::flush" {
+    doc Tells the other sessions what changed since the last call.
+    on "Node" "moq_route::node::Node"
+    total
+    receiver "&mut self" "moq_route::node::Node"
+}
+public_fn moq_route::node::close_reason {
+    doc How a session that this error closes counts in its stats.
+    total
+    parameter error "Error" "kixel_route::Error"
+    result "RouteClose" "moq_net::route::RouteClose"
+}
+public_fn moq_route::node::moved_paths {
+    doc Which of the paths in `held` can read otherwise once a session's prefixes change from `before` to `after`, in order.
+    total
+    parameter before "Vec<String>" "alloc::vec::Vec" "std::string::String"
+    parameter after "Vec<String>" "alloc::vec::Vec" "std::string::String"
+    parameter held "Vec<String>" "alloc::vec::Vec" "std::string::String"
+    result "Result<Vec<String>, Refused>" "alloc::vec::Vec" "std::string::String" "moq_route::node::Refused"
+}
+public_fn moq_route::node::moved_grant {
+    doc The same for a grant at `root`, whose prefixes are relative to it: it had `gone`, and now has `came` in its place.
+    total
+    parameter root "&str"
+    parameter gone "Vec<String>" "alloc::vec::Vec" "std::string::String"
+    parameter came "Vec<String>" "alloc::vec::Vec" "std::string::String"
+    parameter held "Vec<String>" "alloc::vec::Vec" "std::string::String"
+    result "Result<Vec<String>, Refused>" "alloc::vec::Vec" "std::string::String" "moq_route::node::Refused"
+}
+public_type moq_route::node::Goaway {
+    doc A GOAWAY: its sender soon closes the session, and the peer should move.
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    derive "PartialEq"
+    derive "Eq"
+    field "uri" "String" public
+    doc Where to connect instead, or empty for the same place. It can have credentials.
+    field "timeout" "Option<u64>" public
+    doc In how many nanoseconds the sender closes the session, or `None` for no limit. Whole milliseconds, rounded up.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_route::node::Goaway::impl-Drop::drop"
+}
+public_type moq_route::node::DrainError {
+    doc Why a GOAWAY was refused, or never came.
+    derive "Debug"
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Closed" unit
+    doc The session closed before one came.
+    variant "Duplicate" unit
+    doc It is the second.
+    variant "ProtocolViolation" unit
+    doc A client named another place, or the text is longer than 8192 bytes.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type moq_route::node::Drain {
+    doc Both directions of one session's GOAWAY, and whether its peer is stale.
+    derive "Drop"
+    field "drain" "goaway::Drain" private
+    field "deadline" "Option<u64>" private
+    doc Once this side sent a GOAWAY and [`Drain::expires`] saw it.
+    send
+    sync
+    drop "moq_route::node::Drain::impl-Drop::drop"
+}
+public_fn "moq_route::node::impl-Drain::new" {
+    doc Whether this side may name another place in its GOAWAY, as only a server may.
+    on "Drain" "moq_route::node::Drain"
+    total
+    parameter redirect "bool"
+    result "Drain" "moq_route::node::Drain"
+}
+public_fn "moq_route::node::impl-Drain::send" {
+    doc Sends this side's GOAWAY.
+    on "Drain" "moq_route::node::Drain"
+    total
+    receiver "&mut self" "moq_route::node::Drain"
+    parameter goaway "&Goaway" "moq_route::node::Goaway"
+    result "Result<(), DrainError>" "moq_route::node::DrainError"
+}
+public_fn "moq_route::node::impl-Drain::leave" {
+    doc Leaves for another session to the same peer, without telling it. That is for a session between two relays, where a
+    doc GOAWAY would name this whole node. Any other peer has no other way to learn of it, so send it one.
+    on "Drain" "moq_route::node::Drain"
+    total
+    receiver "&mut self" "moq_route::node::Drain"
+}
+public_fn "moq_route::node::impl-Drain::record" {
+    doc Takes the peer's GOAWAY. A second one is refused.
+    on "Drain" "moq_route::node::Drain"
+    total
+    receiver "&mut self" "moq_route::node::Drain"
+    parameter goaway "&Goaway" "moq_route::node::Goaway"
+    result "Result<(), DrainError>" "moq_route::node::DrainError"
+}
+public_fn "moq_route::node::impl-Drain::release" {
+    doc The caller lets go of the session.
+    on "Drain" "moq_route::node::Drain"
+    total
+    receiver "&mut self" "moq_route::node::Drain"
+}
+public_fn "moq_route::node::impl-Drain::close" {
+    doc The session closed.
+    on "Drain" "moq_route::node::Drain"
+    total
+    receiver "&mut self" "moq_route::node::Drain"
+}
+public_fn "moq_route::node::impl-Drain::stale" {
+    doc The peer's transport is stale, or live again.
+    on "Drain" "moq_route::node::Drain"
+    total
+    receiver "&mut self" "moq_route::node::Drain"
+    parameter stale "bool"
+}
+public_fn "moq_route::node::impl-Drain::sending" {
+    doc The GOAWAY to write, if there is one.
+    on "Drain" "moq_route::node::Drain"
+    total
+    receiver "&self" "moq_route::node::Drain"
+    result "Option<Goaway>" "moq_route::node::Goaway"
+}
+public_fn "moq_route::node::impl-Drain::received" {
+    doc The peer's GOAWAY, if it came. Fails once the session closed without one.
+    on "Drain" "moq_route::node::Drain"
+    total
+    receiver "&self" "moq_route::node::Drain"
+    result "Result<Option<Goaway>, DrainError>" "moq_route::node::Goaway" "moq_route::node::DrainError"
+}
+public_fn "moq_route::node::impl-Drain::is_draining" {
+    doc Whether either side leaves.
+    on "Drain" "moq_route::node::Drain"
+    total
+    receiver "&self" "moq_route::node::Drain"
+    result "bool"
+}
+public_fn "moq_route::node::impl-Drain::is_demoted" {
+    doc Whether the session's routes rank last now, as either side leaves or the peer is stale.
+    on "Drain" "moq_route::node::Drain"
+    total
+    receiver "&self" "moq_route::node::Drain"
+    result "bool"
+}
+public_fn "moq_route::node::impl-Drain::expires" {
+    doc When to close the session, if this side's GOAWAY says so. The time runs from the first call after it was sent.
+    on "Drain" "moq_route::node::Drain"
+    total
+    receiver "&mut self" "moq_route::node::Drain"
+    parameter now "u64"
+    result "Option<u64>"
+}
 public_type moq_route::Trace {
     doc Bytes that a script gave.
     derive "Drop"
@@ -8,59 +837,279 @@ public_type moq_route::Trace {
 }
 public_fn "moq_route::impl-Trace::bytes" {
     on "Trace" "moq_route::Trace"
+    total
     receiver "&self" "moq_route::Trace"
     result "&[u8]"
 }
 public_fn moq_route::mesh {
     doc Runs the script on `mesh.rt`: relays that exchange routes and claims.
+    total
     parameter bytes "&[u8]"
     result "Trace" "moq_route::Trace"
 }
 public_fn moq_route::hub {
     doc Runs the script on `hub.rt`: origins whose sessions share a node.
+    total
     parameter bytes "&[u8]"
     result "Trace" "moq_route::Trace"
 }
 public_fn moq_route::drain {
     doc Runs the script on `drain.rt`: GOAWAY.
+    total
     parameter bytes "&[u8]"
     result "Trace" "moq_route::Trace"
 }
 public_fn moq_route::tree {
     doc Runs the script on `tree.rt`: lookups by prefix.
+    total
     parameter bytes "&[u8]"
     result "Trace" "moq_route::Trace"
 }
 public_fn moq_route::moved {
     doc Runs the script on `moved.rt`: where two sets of regions disagree.
+    total
     parameter bytes "&[u8]"
     result "Trace" "moq_route::Trace"
 }
 public_fn moq_route::mesh_cases {
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_route::hub_cases {
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_route::drain_cases {
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_route::tree_cases {
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
 public_fn moq_route::moved_cases {
+    total
     parameter bytes "&[u8]"
     result "u64"
 }
+public_impl moq_route "Show < Here >" for "Trace"
+public_impl moq_route "Show < Here >" for "Node"
+public_impl moq_route "Show < Here >" for "Drain"
+public_impl moq_route "Show < Here >" for "Error"
+public_impl moq_route "Show < Here >" for "Refused"
+public_impl moq_route "Show < Here >" for "RouteClose"
+public_impl moq_route "Show < Here >" for "NodeName"
+public_impl moq_route "Show < Here >" for "Hop"
+public_impl moq_route "Show < Here >" for "Broadcast"
+public_impl moq_route "Show < Here >" for "Offer"
+public_impl moq_route "Show < Here >" for "Attr"
+public_impl moq_route "Show < Here >" for "Claim"
+public_impl moq_route "Show < Here >" for "Change"
+public_impl moq_route "Show < Here >" for "Changed"
+public_impl moq_route "Show < Here >" for "Filing"
+public_impl moq_route "Show < Here >" for "Own"
+public_impl moq_route "Show < Here >" for "Edit"
+public_impl moq_route "Show < Here >" for "Msg"
+public_impl moq_route "Show < Here >" for "Role"
+public_impl moq_route "Show < Here >" for "Port"
+public_impl moq_route "Show < Here >" for "Served"
+public_impl moq_route "Show < Here >" for "Output"
+public_impl moq_route "Show < Here >" for "Gone"
+public_impl moq_route "Show < Here >" for "Forward"
+public_impl moq_route "Show < Here >" for "Released"
+public_impl moq_route "Show < Here >" for "Report"
+public_impl moq_route "Show < Here >" for "Goaway"
+public_impl moq_route "Show < Here >" for "DrainError"
+public_impl moq_route "crate::fmt::Debug" for "Refused < >"
+public_impl moq_route "crate::fmt::Debug" for "NodeName < >"
+public_impl moq_route "crate::fmt::Debug" for "Hop < >"
+public_impl moq_route "crate::fmt::Debug" for "Broadcast < >"
+public_impl moq_route "crate::fmt::Debug" for "Offer < >"
+public_impl moq_route "crate::fmt::Debug" for "Claim < >"
+public_impl moq_route "crate::fmt::Debug" for "Change < >"
+public_impl moq_route "crate::fmt::Debug" for "Changed < >"
+public_impl moq_route "crate::fmt::Debug" for "Own < >"
+public_impl moq_route "crate::fmt::Debug" for "Edit < >"
+public_impl moq_route "crate::fmt::Debug" for "Msg < >"
+public_impl moq_route "crate::fmt::Debug" for "Role < >"
+public_impl moq_route "crate::fmt::Debug" for "Port < >"
+public_impl moq_route "crate::fmt::Debug" for "Served < >"
+public_impl moq_route "crate::fmt::Debug" for "Output < >"
+public_impl moq_route "crate::fmt::Debug" for "Forward < >"
+public_impl moq_route "crate::fmt::Debug" for "Released < >"
+public_impl moq_route "crate::fmt::Debug" for "Goaway < >"
+public_impl moq_route "crate::fmt::Debug" for "DrainError < >"
 crate kio
 crate paths
 crate kixel_net
 crate kixel_route
+public_type kixel_route::claim::Attr {
+    doc What a claim's publisher says of it.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "PartialOrd"
+    derive "Ord"
+    derive "Hash"
+    field "epoch" "u64" public
+    doc Publisher run epoch; higher epochs supersede lower ones.
+    field "above" "u64" public
+    doc How many segments the claim's own prefix lacks of the path it is announced at: 0 for a claim exactly there.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kixel_route::claim::Attr::impl-Drop::drop"
+}
+public_type kixel_route::Error {
+    doc A refused input.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "ZeroCost" unit
+    doc Link cost was zero.
+    variant "UnknownNeighbor" unit
+    doc Neighbor key was not registered on the router.
+    variant "Nested" unit
+    doc An interest prefix overlapped another on the same neighbor.
+    variant "UnknownPrefix" unit
+    doc An edit named an interest prefix not currently watched.
+    variant "Duplicate" unit
+    doc A neighbor key was connected twice.
+    variant "Partial" unit
+    doc A routing neighbor asked for only part of the tree.
+    variant "Unasked" unit
+    doc A claim arrived outside the watched prefixes or before the answer began.
+    variant "Unrouted" unit
+    doc Claims or news arrived for a node the neighbor never offered a route to.
+    variant "Malformed" unit
+    doc A route path or claim chain violated wire invariants.
+    variant "Role" unit
+    doc A message arrived that the neighbor's role cannot send.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kixel_route::Error::impl-Drop::drop"
+}
 crate kixel_relay
 crate kixel_node
+public_type kixel_node::node::Filing {
+    doc How the origin files one of its own claims.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "Default"
+    derive "PartialEq"
+    derive "Eq"
+    field "marked" "bool" public
+    doc It crossed a marked link before it reached the origin, so a marked neighbour is never told it.
+    field "remote" "bool" public
+    doc It entered the origin from a cluster peer or upstream, so a neighbour reading the local view is never told it.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kixel_node::node::Filing::impl-Drop::drop"
+}
+public_type kixel_node::node::Gone {
+    doc Why a session stops serving a claim.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Moved" unit
+    doc Another session serves it now.
+    variant "Lost" unit
+    doc The node let go of it here: every copy the origin holds goes, offline.
+    variant "Ended" unit
+    doc Its publisher withdrew it, as far as this node knows: every copy the origin holds ends.
+    variant "Withdrawn" unit
+    doc Its publisher withdrew this copy, and the reader shows the claim again at once: this copy alone ends, and the copies
+    doc still serving it stay.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kixel_node::node::Gone::impl-Drop::drop"
+}
+public_type kixel_node::node::Report {
+    doc What a session's observer is told. Each session names its own by any number.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "RefuseLooped" named
+    doc Route offers refused due to loops.
+    field "observer" "u64" private
+    doc The observer to tell.
+    field "count" "u64" private
+    doc How many.
+    variant "RouteChanged" named
+    doc Broadcasts affected by a route change that the session caused.
+    field "observer" "u64" private
+    doc The observer to tell.
+    field "rewritten" "u64" private
+    doc How many.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kixel_node::node::Report::impl-Drop::drop"
+}
 crate moq_coding
 crate moq_net
+public_type moq_net::route::RouteClose {
+    doc How a session that the router closed counts in its stats.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Malformed" unit
+    doc A message that the rule never builds.
+    variant "Role" unit
+    doc A message that its role never sends.
+    variant "Unasked" unit
+    doc Something that nobody asked for.
+    variant "Other" unit
+    doc This side's own mistake.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "moq_net::route::RouteClose::impl-Drop::drop"
+}
+crate record

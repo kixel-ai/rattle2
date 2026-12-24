@@ -45,10 +45,6 @@ Not in scope: other languages, and exporting a Rust crate.
 - Decided 2026-12-23: ✅ one library, `rattle-ir`, under `mir2rs`, `snek ffi`, `mir2js` and `mir2llvm` (rejected: a parser in each).
 - Decided 2026-12-23: ✅ read Rattle's `interface.txt` and MIR (rejected: porting `rust2-extract` and its nightly `rustc`).
 
-## Required
-
-- [The exports](/quest/m13/exports-and-total.md) - record the calls to compare with, and which functions end
-
 ## Hosts
 
 - linux - from committed or fetched MIR, so `azure-arm`, `fedora` or `desktop`

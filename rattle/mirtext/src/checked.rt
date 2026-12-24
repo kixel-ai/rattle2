@@ -20,7 +20,7 @@ pub struct Crates {
 }
 
 impl Crates {
-    fn all(&self) -> Vec<&Checked> {
+    pub fn all(&self) -> Vec<&Checked> {
         let mut all = vec![&self.own];
         all.extend(self.libraries.iter());
         all
@@ -47,6 +47,20 @@ impl Crates {
             return Err(format!("{} has no result", function.path().as_str()));
         }
         Ok(all)
+    }
+
+    /// The types of the same, which are in the function's own table.
+    pub fn signature_of(function: &Item) -> Vec<Ty> {
+        match function.kind() {
+            ItemKind::Function(signature) => function.table().children_at(signature.ty()).to_vec(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The types of the fields of each variant, which are in the type's own table.
+    pub fn variants_of(ty: &Item) -> Vec<Vec<Ty>> {
+        let ItemKind::Type(it) = ty.kind() else { return Vec::new() };
+        it.variants().iter().map(|variant| variant.fields().iter().map(|it| it.ty()).collect()).collect()
     }
 
     /// The paths of the libraries' types that a type's fields name.
@@ -103,7 +117,7 @@ impl Checked {
         self.interface.items().iter().find(|it| it.path().as_str() == path)
     }
 
-    fn by_id(&self, id: ItemId) -> Option<&Item> {
+    pub fn by_id(&self, id: ItemId) -> Option<&Item> {
         self.interface.items().iter().find(|it| it.id() == id)
     }
 
@@ -138,8 +152,20 @@ impl Checked {
     }
 
     /// An item of this crate, and not of one that it uses.
-    fn own_by_id(&self, id: ItemId) -> Option<&Item> {
+    pub fn own_by_id(&self, id: ItemId) -> Option<&Item> {
         self.by_id(id).filter(|it| it.krate() == self.interface.krate())
+    }
+
+    pub fn has_own_alias(&self, name: &str) -> bool {
+        self.has_own(name, |it| matches!(it, ItemKind::Alias(_)))
+    }
+
+    pub fn has_own_type(&self, name: &str) -> bool {
+        self.has_own(name, |it| matches!(it, ItemKind::Type(_)))
+    }
+
+    fn has_own(&self, name: &str, is_wanted: fn(&ItemKind) -> bool) -> bool {
+        self.interface.items().iter().any(|it| it.krate() == self.interface.krate() && it.name() == name && is_wanted(it.kind()))
     }
 
     /// Whether some value of the type has this trait, by a derive or by any other impl.

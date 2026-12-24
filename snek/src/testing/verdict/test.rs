@@ -1,0 +1,121 @@
+use super::*;
+
+fn names(names: &[&str]) -> BTreeSet<String> {
+    names.iter().map(|it| (*it).to_owned()).collect()
+}
+
+#[test]
+fn only_tests_that_passed_count() {
+    let output = "running 3 tests\ntest a ... ok\n\ntest result: ok. 3 passed; 0 failed\n\
+                  test result: ok. 14 passed; 0 failed\ntest result: FAILED. 7 passed; 1 failed\n\
+                  said test result: ok. 9 passed\n";
+    assert_eq!(passed_in(output), 17);
+    assert_eq!(
+        passed_in("test result: ok. 0 passed; 0 failed; 5 ignored"),
+        0
+    );
+}
+
+#[test]
+fn a_crate_passes_only_with_a_test_that_ran() {
+    let counts = [("a", 3), ("none", 0), ("bad", 2)];
+    let ended = Ended {
+        counts: counts.map(|it| (it.0.to_owned(), it.1)).into(),
+        failed: names(&["bad"]),
+    };
+    let all = names(&["a", "none", "bad", "gone", "rattle2-spike"]);
+    let (passed, problems) = judge(&all, &ended, false);
+    assert_eq!(passed, ["a", "rattle2-spike"]);
+    assert_eq!(
+        problems,
+        ["gone has no test that ran", "none has no test that ran"]
+    );
+    // A build runs none.
+    let (passed, problems) = judge(&names(&["a", "gone"]), &Ended::default(), true);
+    assert_eq!((passed.len(), problems.len()), (2, 0));
+}
+
+const REPORT: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="nextest-run" tests="7" failures="1" errors="0" uuid="x" timestamp="y" time="1">
+    <testsuite name="a" tests="2" skipped="1" errors="0" failures="0">
+        <testcase name="t &lt;testsuite " classname="a" time="1"/>
+    </testsuite>
+    <testsuite name="a::interpreter" tests="3" skipped="0" errors="0" failures="0"/>
+    <testsuite name="b::interpreter" tests="2" skipped="0" errors="0" failures="1">
+        <testcase name="t"><failure message="x">left == right</failure></testcase>
+    </testsuite>
+</testsuites>"#;
+
+#[test]
+fn a_report_has_to_agree_with_nextest() {
+    let all = names(&["a", "b"]);
+    let ended = of_report(REPORT, 100, &all).unwrap();
+    let counts: Vec<_> = ended
+        .counts
+        .iter()
+        .map(|it| (it.0.as_str(), *it.1))
+        .collect();
+    assert_eq!(counts, [("a", 4), ("b", 1)]);
+    assert_eq!(ended.failed, names(&["b"]));
+
+    let good = REPORT.replace("failures=\"1\"", "failures=\"0\"");
+    assert!(of_report(&good, 0, &all).unwrap().failed.is_empty());
+    for (report, status, all) in [
+        (REPORT, 0, &all),
+        (&good, 100, &all),
+        (REPORT, 100, &names(&["b"])),
+        (&REPORT.replace("skipped", "ignored"), 100, &all),
+        (&REPORT.replace("tests=\"3\"", "tests=\"many\""), 100, &all),
+        (&REPORT.replace("left", "<![CDATA[left]]>"), 100, &all),
+    ] {
+        assert!(of_report(report, status, all).is_err(), "{status} {report}");
+    }
+}
+
+#[test]
+fn rustdoc_tests_what_is_fenced_or_indented() {
+    for text in [
+        "/// ```",
+        "fn f() {}\n    //! ```rust",
+        "///     let a = 1;",
+        "///\tlet a = 1;",
+        "///   ~~~",
+    ] {
+        assert!(has_example(text), "{text}");
+    }
+    for text in [
+        "// ```",
+        "/// A `word`.",
+        "///    three more",
+        "let a = \"``` \";",
+    ] {
+        assert!(!has_example(text), "{text}");
+    }
+}
+
+#[test]
+fn a_full_disk_is_no_answer() {
+    assert!(is_out_of_room(
+        "error: No space left on device (os error 28)"
+    ));
+    assert!(is_out_of_room(
+        "process didn't exit successfully (signal: 9, SIGKILL: kill)"
+    ));
+    assert!(!is_out_of_room("assertion `left == right` failed"));
+}
+
+#[test]
+fn only_its_own_refusal_counts() {
+    let output =
+        "error: rattle/spike: Rattle proved `spike` only for x86_64-linux, which has 64 bits\n";
+    assert!(is_refusal("spike", output));
+    assert!(!is_refusal("slab", output));
+    assert!(!is_refusal("spike", "error: linking failed"));
+}
+
+#[test]
+fn one_model_is_left_out_on_one_host() {
+    assert!(is_skipped("asan", "fanout", "wakes", true));
+    assert!(!is_skipped("asan", "fanout", "wakes", false));
+    assert!(!is_skipped("asan", "fanout", "model", true));
+}

@@ -24,6 +24,7 @@ ring-impl-Drop-for-Shared-drop = record {
 
 abbrev pub ring-ring {𝓁} : ring-ring-given {𝓁, _}
 ring-ring = record {
+  new-ledger-ghosts = λ _. record { items = [] };
   places = λ now. record {
     fits : now.at ≤ now.args.count;
     long : length now.places ≡ now.args.count;

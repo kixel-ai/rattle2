@@ -1,4 +1,4 @@
-//! `snek rs`: Rust, which `mir2rs` makes of proven MIR. Only this module uses `mir2rs`, so no edit to it makes a proof stale.
+//! `snek rs`: Rust, which `mir2rs` makes of proven MIR. Only this module uses `mir2rs`, for `snek test` too, so no edit to it makes a proof stale.
 
 use crate::repo::Repo;
 use anyhow::{Result, anyhow, ensure};
@@ -87,6 +87,13 @@ pub fn run(task: Task) -> Result<()> {
             Ok(())
         }
     }
+}
+
+/// Writes what the build of the crate in this folder makes, for `snek test`.
+#[cfg(unix)]
+pub fn write(folder: &Path, out: &Path, is_for_size: bool) -> Result<()> {
+    let goal = if is_for_size { Goal::Size } else { Goal::Speed };
+    mir2rs::write(folder, out, goal, None).map_err(|it| anyhow!(it))
 }
 
 fn emit(

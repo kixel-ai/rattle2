@@ -1,0 +1,254 @@
+-- What follows for a track whose time never goes back.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.hls_grid.specs.Lemmas.Lines use
+    below_next, line-rises, number-high, number-low, number-on_line, number-rises, number-settled, quotient_rises, rounded-exact
+from Rattle.hls_grid.specs use
+    Arrives, Breaks, Change, Declares, Ends, Event, Finishes, Follows, InOrder, Reaches, State, Steady, Stops, arrivals, begins,
+    boundary, clock, closed, closes, collected, complete, content, declared, early, empty, ended, final_end, finished, first_gap, follows,
+    gaps, grouped, held, is_on_line, joined, last_end, line, listings, marked, number, opened, placed, puts, reached, rounded, run,
+    settled, severed, skipped, step, still, stopped, stopping, taken, waiting
+from Rattle.hls_grid.types use
+    Broken, Clean, Gap, Media, Nothing, Open, Reset, grid-ContentEnd as ContentEnd, grid-Group as Group, grid-Newest as Newest,
+    grid-Segment as Segment, grid-Slot as Slot
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, false, inl, inr, leb, ltb, refl, true, ⊤, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from native.Decide use dec_le, dec_lt
+from native.Nat use mul-le-mul_right
+from std.List use append-nil, append_assoc
+from std.Path use ap, sym, ◌∙◌
+
+-- ---- No reset
+
+steady-append : (front back : List Slot) → Steady front → Steady back → Steady (front ++ back)
+steady-append [] back _ more = more
+steady-append (Media _ ∷ front) back rest more = steady-append front back rest more
+steady-append (Gap _ _ _ ∷ front) back rest more = steady-append front back rest more
+steady-append (Reset ∷ front) back never _ = absurd never
+
+gaps-steady : (length count first segment pts : ℕ) → Steady (gaps length count first segment pts)
+gaps-steady length zero first segment pts = _
+gaps-steady length (suc count) first segment pts = gaps-steady length count (first + 1) segment pts
+
+-- The first segment that the next group may be put in without a reset.
+abbrev pub least : Newest → ℕ
+least Nothing = 0
+least (Open it) = it.segment
+least (Clean last) = last + 1
+least (Broken None _) = 0
+least (Broken (Some last) _) = last
+
+follows-steady : (length before : ℕ) (is_continuous : Bool) (group : Group) (segment : ℕ) → before < segment
+    → Steady (follows length before is_continuous group segment).1
+        × (least (follows length before is_continuous group segment).0 ≤ segment)
+follows-steady length before is_continuous group segment lt =
+    let test : ltb before segment ≡ true = grind in
+    rw test (gaps-steady length (segment - first_gap before segment) (first_gap before segment) segment group.pts, omega)
+
+placed-steady : (length : ℕ) (newest : Newest) (group : Group) (segment : ℕ) → least newest ≤ segment
+    → Steady (placed length newest group segment).1 × (least (placed length newest group segment).0 ≤ segment)
+placed-steady length Nothing group segment _ = (_, omega)
+placed-steady length (Open it) group segment le = elim (dec_lt it.segment segment) [
+  | yes lt ↦
+      let differs : eqb segment it.segment ≡ false = grind in
+      let test : ltb it.segment segment ≡ true = grind in
+      rw (differs, test) (gaps-steady length (segment - first_gap it.segment segment) (first_gap it.segment segment) segment
+          group.pts, omega)
+  | no late ↦ let same : eqb segment it.segment ≡ true = grind in rw same (_, le)
+]
+placed-steady length (Clean last) group segment le = follows-steady length last true group segment omega
+placed-steady length (Broken None is_continuous) group segment _ = (_, omega)
+placed-steady length (Broken (Some last) is_continuous) group segment le = elim (dec_lt last segment) [
+  | yes lt ↦
+      let differs : eqb segment last ≡ false = grind in
+      rw differs (follows-steady length last is_continuous group segment lt)
+  | no late ↦ let same : eqb segment last ≡ true = grind in rw same (_, le)
+]
+
+-- No group from `time` on belongs before the newest segment.
+abbrev pub Behind : (length : ℕ) → Newest → (time : ℕ) → Type 0
+Behind length newest time = (pts end : ℕ) → time ≤ pts → least newest ≤ number length pts end
+
+abbrev pub Timely : (length : ℕ) → Option Group → Newest → (time : ℕ) → Type 0
+Timely length None newest time = Behind length newest time
+Timely length (Some group) newest time = (group.pts ≤ time) × Behind length newest group.pts
+
+-- What an event lists has no reset, and leaves a state that is ready for what is later.
+abbrev pub Fine : (length : ℕ) → Change → (time : ℕ) → Type 0
+Fine length change time = Steady change.1 × Timely length change.0.pending change.0.newest time
+
+-- A group from `pts` to `end` leaves the next ones a place.
+puts-fine : (length : ℕ) (newest : Newest) (group : Group) (end time : ℕ) → 1 ≤ length → Behind length newest group.pts
+    → group.pts ≤ time → end ≤ time → Fine length (puts length newest group (number length group.pts end)) time
+puts-fine length newest group end time some behind after before =
+    let done = placed-steady length newest group (number length group.pts end) (behind group.pts end omega) in
+    (done.0, λ pts' end' le. omega (done.1, number-rises length {pts = group.pts} {end = end} {pts' = pts'} end' some
+        (omega (after, le)) (omega (before, le))))
+
+settled-fine : (length : ℕ) (pending : Option Group) (newest : Newest) (end time : ℕ) → 1 ≤ length
+    → Timely length pending newest time → time ≤ end
+    → Steady (settled length (record { pending = pending; newest = newest }) end).1
+        × Behind length (settled length (record { pending = pending; newest = newest }) end).0.newest end
+settled-fine length None newest end time _ behind le = (_, λ pts' end' le'. behind pts' end' (omega (le, le')))
+settled-fine length (Some group) newest end time some (after, behind) le =
+    puts-fine length newest group end end some behind (omega (after, le)) omega
+
+taken-fine : (length : ℕ) (it : State) (group : Group) → 1 ≤ length → Behind length it.newest group.pts
+    → Fine length (taken length it group) group.pts
+taken-fine length it group some behind = go (is_on_line length group.pts)
+  where
+    go : (test : Bool) → Fine length (cond test (puts length it.newest group (number length group.pts group.pts))
+        (still (record { pending = Some group; newest = it.newest }))) group.pts
+    go true = puts-fine length it.newest group group.pts group.pts some behind omega omega
+    go false = (_, (omega, behind))
+
+grouped-fine : (length : ℕ) (it : State) (group : Group) (time : ℕ) → 1 ≤ length → Timely length it.pending it.newest time
+    → time ≤ group.pts → Fine length (grouped length it group) group.pts
+grouped-fine length it group time some timely le =
+    let first = settled-fine length it.pending it.newest group.pts time some timely le in
+    let second = taken-fine length (settled length it group.pts).0 group some first.1 in
+    (steady-append (settled length it group.pts).1 (taken length (settled length it group.pts).0 group).1 first.0 second.0,
+        second.1)
+
+stopping-behind : (length : ℕ) (newest : Newest) (at time : ℕ) → Behind length newest time → Behind length (stopping newest at) time
+stopping-behind length Nothing at time behind = behind
+stopping-behind length (Open it) at time behind = behind
+stopping-behind length (Clean last) at time behind = behind
+stopping-behind length (Broken last is_continuous) at time behind = behind
+
+later-behind : (length : ℕ) (newest : Newest) (time later : ℕ) → time ≤ later → Behind length newest time
+    → Behind length newest later
+later-behind length newest time later le behind pts end le' = behind pts end (omega (le, le'))
+
+-- A line that an early time has passed is exact, so whatever comes later is in a later segment.
+pub past-line : (length segment at : ℕ) → at ≤ early → line length segment ≤ at → segment * length ≤ at
+unfolding rounded
+past-line length segment at soon past = grind (soon, past)
+
+pub next-segment : (length segment at pts end : ℕ) → 1 ≤ length → segment * length ≤ at → at ≤ pts
+    → segment ≤ number length pts end
+next-segment length segment at pts end some past le = elim (dec_le segment (pts / length)) [
+  | yes there ↦ omega there
+  | no before ↦
+      let next : (pts / length + 1) * length ≤ segment * length = mul-le-mul_right length (omega before) in
+      absurd (omega (next, below_next length pts some, past, le))
+]
+
+closed-fine : (length : ℕ) (newest : Newest) (at time : ℕ) → 1 ≤ length → time ≤ at → at ≤ early → Behind length newest time
+    → Fine length (closed length newest at) at
+closed-fine length Nothing at time _ le _ behind = (_, later-behind length Nothing time at le behind)
+closed-fine length (Open it) at time some le soon behind = go (leb (line length (it.segment + 1)) at) refl
+  where
+    go : (test : Bool) → leb (line length (it.segment + 1)) at ≡ test
+        → Fine length (cond test
+            (record { pending = None; newest = Clean it.segment },
+                [ complete length it (line length (it.segment + 1)) (record { at = at; is_declared = true }) ])
+            (still (record { pending = None; newest = Open it }))) at
+    go true is = (_, λ pts end le'. next-segment length (it.segment + 1) at pts end some
+        (past-line length (it.segment + 1) at soon (grind (is))) le')
+    go false _ = (_, later-behind length (Open it) time at le behind)
+closed-fine length (Clean last) at time _ le _ behind = (_, later-behind length (Clean last) time at le behind)
+closed-fine length (Broken last is_continuous) at time _ le _ behind =
+    (_, later-behind length (Broken last is_continuous) time at le behind)
+
+marked-behind : (length : ℕ) (newest : Newest) (at time : ℕ) → Behind length newest time → Behind length (marked newest at) time
+marked-behind length Nothing at time behind = behind
+marked-behind length (Open it) at time behind = go it.stop
+  where
+    go : (stop : Option ℕ)
+        → Behind length (elim stop [ None ↦ Open (record it { stop = Some at }) | Some _ ↦ Open it ]) time
+    go None = behind
+    go (Some _) = behind
+marked-behind length (Clean last) at time behind = behind
+marked-behind length (Broken last is_continuous) at time behind = behind
+
+severed-fine : (length : ℕ) (newest : Newest) (time : ℕ) → Behind length newest time → Fine length (severed length newest) time
+severed-fine length Nothing time behind = (_, behind)
+severed-fine length (Open it) time behind = (_, behind)
+severed-fine length (Clean last) time behind = (_, λ pts end le. omega (behind pts end le))
+severed-fine length (Broken None is_continuous) time behind = (_, behind)
+severed-fine length (Broken (Some last) is_continuous) time behind = (_, behind)
+
+timely-behind : (length : ℕ) (pending : Option Group) (newest : Newest) (time : ℕ) → Timely length pending newest time
+    → Behind length newest time
+timely-behind length None newest time behind = behind
+timely-behind length (Some group) newest time (le, behind) = later-behind length newest group.pts time le behind
+
+closes-steady : (length : ℕ) (newest : Newest) (reach end : Option ℕ) → Steady (closes length newest reach end).1
+closes-steady length Nothing reach end = _
+closes-steady length (Open it) reach end = _
+closes-steady length (Clean last) reach end = _
+closes-steady length (Broken last is_continuous) reach end = _
+
+-- ---- Each event of a stream in order
+
+reached-fine : (length : ℕ) (pending : Option Group) (newest : Newest) (at time : ℕ) → 1 ≤ length
+    → Timely length pending newest time → time ≤ at
+    → Fine length (reached length (record { pending = pending; newest = newest }) at) at
+reached-fine length None newest at time _ behind le = (_, later-behind length newest time at le behind)
+reached-fine length (Some group) newest at time some (after, behind) le = go (ltb ((group.pts / length + 1) * length) at)
+  where
+    waits : State
+    waits = record { pending = Some group; newest = newest }
+    go : (test : Bool) → Fine length (cond test (settled length waits at) (still waits)) at
+    go true = settled-fine length (Some group) newest at time some (after, behind) le
+    go false = (_, (omega (after, le), behind))
+
+declared-fine : (length : ℕ) (pending : Option Group) (newest : Newest) (at time : ℕ) → Timely length pending newest time
+    → time ≤ at → Fine length (still (declared (record { pending = pending; newest = newest }) at)) at
+declared-fine length None newest at time behind le =
+    (_, later-behind length (stopping newest at) time at le (stopping-behind length newest at time behind))
+declared-fine length (Some group) newest at time (after, behind) le = (_, (omega (after, le), behind))
+
+ended-fine : (length : ℕ) (pending : Option Group) (newest : Newest) (at time : ℕ) → 1 ≤ length
+    → Timely length pending newest time → time ≤ at → at ≤ early
+    → Fine length (ended length (record { pending = pending; newest = newest }) at) at
+ended-fine length None newest at time some behind le soon =
+    closed-fine length (stopping newest at) at time some le soon (stopping-behind length newest at time behind)
+ended-fine length (Some group) newest at time some timely le soon = declared-fine length (Some group) newest at time timely le
+
+stopped-fine : (length : ℕ) (it : State) (at time : ℕ) → 1 ≤ length → Timely length it.pending it.newest time → time ≤ at
+    → Fine length (stopped length it at) at
+stopped-fine length it at time some timely le =
+    let fine = settled-fine length it.pending it.newest at time some timely le in
+    (fine.0, marked-behind length (settled length it at).0.newest at at fine.1)
+
+settled-steady : (length : ℕ) (pending : Option Group) (newest : Newest) (end time : ℕ) → Timely length pending newest time
+    → Steady (settled length (record { pending = pending; newest = newest }) end).1
+settled-steady length None newest end time _ = _
+settled-steady length (Some group) newest end time (_, behind) =
+    (placed-steady length newest group (number length group.pts end) (behind group.pts end omega)).0
+
+finished-steady : (length : ℕ) (it : State) (reach end : Option ℕ) (time : ℕ) → Timely length it.pending it.newest time
+    → Steady (finished length it reach end).1
+finished-steady length it reach end time timely =
+    steady-append (settled length it (last_end it reach)).1
+        (closes length (settled length it (last_end it reach)).0.newest reach end).1
+        (settled-steady length it.pending it.newest (last_end it reach) time timely)
+        (closes-steady length (settled length it (last_end it reach)).0.newest reach end)
+
+-- While time never goes back, a grid never resets: each group is in the newest segment or in a later one.
+pub run-steady : (length : ℕ) (it : State) (time : ℕ) (events : List Event) → 1 ≤ length
+    → Timely length it.pending it.newest time → InOrder time events → Steady (run length it events).1
+run-steady length it time [] _ _ _ = _
+run-steady length it time (Arrives is_back group ∷ events) some timely ((forward, le), order) =
+    let fine : Fine length (step length it (Arrives is_back group)) group.pts
+          = rw forward (grouped-fine length it group time some timely le) in
+    steady-append (step length it (Arrives is_back group)).1 _ fine.0
+        (run-steady length (step length it (Arrives is_back group)).0 group.pts events some fine.1 order)
+run-steady length it time (Reaches at ∷ events) some timely (le, order) =
+    let fine = reached-fine length it.pending it.newest at time some timely le in
+    steady-append (reached length it at).1 _ fine.0 (run-steady length (reached length it at).0 at events some fine.1 order)
+run-steady length it time (Declares at ∷ events) some timely (le, order) =
+    run-steady length (declared it at) at events some (declared-fine length it.pending it.newest at time timely le).1 order
+run-steady length it time (Ends at ∷ events) some timely ((le, soon), order) =
+    let fine = ended-fine length it.pending it.newest at time some timely le soon in
+    steady-append (ended length it at).1 _ fine.0 (run-steady length (ended length it at).0 at events some fine.1 order)
+run-steady length it time (Stops at ∷ events) some timely (le, order) =
+    let fine = stopped-fine length it at time some timely le in
+    steady-append (stopped length it at).1 _ fine.0 (run-steady length (stopped length it at).0 at events some fine.1 order)
+run-steady length it time (Breaks ∷ events) some timely (_, order) =
+    let fine = severed-fine length it.newest time (timely-behind length it.pending it.newest time timely) in
+    steady-append (severed length it.newest).1 _ fine.0
+        (run-steady length (severed length it.newest).0 time events some fine.1 order)
+run-steady length it time (Finishes reach end ∷ events) some timely none =
+    rw none (steady-append (finished length it reach end).1 [] (finished-steady length it reach end time timely) _)

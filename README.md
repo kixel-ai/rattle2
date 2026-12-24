@@ -47,6 +47,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | It answers as moq's own `kuic` does | **Tested**, [as below](#quic-recovery) |
 | [`qmux`](#qmux), QUIC's streams over a transport that keeps the order, never panics, never sends or takes more than was granted, and stays closed once it is | **Proven** by Rattle, about its MIR, [as below](#qmux) |
 | `qmux` does the same as moq's own `kuic`, and two of its endpoints come to rest on every small schedule | **Tested**, [as below](#qmux) |
+| [QUIC's streams](#quic-streams) over a network that loses, repeats and reorders packets never panic, never send or take more than was granted, and give a stream's reader each byte once and in order | **Proven** by Rattle, about their MIR, [as below](#quic-streams) |
+| They do the same as moq's own `kuic`, and two endpoints get every byte across | **Tested**, [as below](#quic-streams) |
 | [moq's wire codecs](#wire-codecs) never panic, overflow or read out of bounds, whatever a peer sends, and always end | **Proven** by Rattle, about their MIR |
 | A message reads back as it was written | **Proven** for [22 of their messages](#wire-codecs), and **tested** for the rest |
 | The codecs do the same as moq's own | **Tested**, [as below](#wire-codecs) |
@@ -54,6 +56,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | `moq_auth` decides the same as moq's own | **Tested**, [as below](#authorization) |
 | What a track of an [MSF catalog](#msf-catalogs) is, and that a name stands for one track. Init data that is written is read again | **Proven** by Rattle, about [`moq_msf`](rattle/moq_msf)'s MIR, [as below](#msf-catalogs) |
 | `moq_msf` decides the same as moq's Rust. moq's TypeScript [doesn't always](#where-moqs-rust-and-typescript-differ) | **Tested**, [as below](#msf-catalogs) |
+| A reader of a [JSON track](#json-tracks) has the writer's value after each frame, from any snapshot on, whatever it lost before | **Proven** by Rattle, about the MIR of [`moq_json`](rattle/moq_json) and what it uses, [as below](#json-tracks). That JSON text says the same as what they take is only **tested** |
+| `moq_json` sends and reads the same as `moq-json` | **Tested**, [as below](#json-tracks), but for [two values](#what-differs-from-moq-json) |
 | [A relay that is replaced or stopped](#a-relay-that-leaves) gives each session one GOAWAY and one deadline, stops accepting only once its successor has confirmed all sockets, and ends a link's old connection only once the new one serves | **Proven** by Rattle, about its MIR, for any number of sessions, sockets and links |
 | Two relays that hand sockets over never leave one without an owner, whichever of them is killed when | **Tested**, on every small schedule, [but for what no step can prevent](#a-relay-that-leaves) |
 | It does the same as `moq-relay` | **Tested**, [as below](#a-relay-that-leaves) |
@@ -68,6 +72,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | The writer and the buffer do the same as moq-mux | **Tested**, [byte for byte](#fragment-writer) and [step by step](#jitter-buffer) |
 | [What moq's WebRTC gateway does itself to packets and SDP](#webrtc-gateway) never panics, whatever a stranger sends. A signed request and media reach at most one session, each session has at most 16 addresses, and none sends or takes more payload than its credit | **Proven** by Rattle, about its MIR, given that `str0m` checks signatures right |
 | It does the same as `moq-webrtc` | **Tested**, [as below](#webrtc-gateway), also beside it in real WHIP and WHEP handshakes |
+| [What moq-hls lists of a rendition](#hls-playlists): each group is in at most one segment, whose number follows from the group's timestamps, and numbers have no hole that a playlist shows. Each URL in a playlist finds its segment, and no text of a catalog leaves the quotes or the line that it is written in | **Proven** by Rattle, about its MIR, [as below](#hls-playlists) |
+| It writes the same playlists and manifests as `moq-hls` | **Tested**, [byte for byte](#hls-playlists), also beside it on live broadcasts |
 | [`wait`](rattle/wait) wakes whoever waits for a change, exactly once, and nobody else | **Proven** by Rattle, [as below](#waiting) |
 | [`rattle-wait`](wait), the same in safe Rust, loses no wake either | **Tested**, [as below](#waiting-in-rust) |
 | [`hls`](#locks), the locks of moq-hls's fanout, can't deadlock, whatever the schedule | **Proven** by Rattle, about its MIR, [as below](#locks) |
@@ -741,7 +747,7 @@ It differs from Rust's `rangemap` in what it does with an empty range, which has
 | **The send buffer has every byte from `acked` to `offset`,** with no gap, and `ack` frees only what it covers | **Proven** (`Tiles`) |
 | **A range is sent again only if it was lost** and the peer lacks it, what is lost stays until it is sent, and a frame's bytes, offset and length fit in the space that its caller gives, if that is 16 bytes at least. The caller leaves room for the type and the stream's ID | **Proven** |
 | A peer's gaps make at most 2,048 pieces, and then one window of cells | **Proven** |
-| What an assembler keeps of a peer's bytes takes at most four windows of memory and 8 slabs, not counting its list of pieces. A send buffer has no window, and keeps what its caller wrote. Either keeps, once a stream was read or acknowledged to its end, one slab at most, and an assembler none after `clear`. If `truncate` leaves only gaps in the one window of cells, that stays until the missing bytes come and are read, or until `clear`. A slab is freed once its bytes are gone, but for the one that the next bytes go to | **Tested** on [frames that a peer could pick](kuic_buffer/tests/buffers.rs) |
+| What an assembler keeps of a peer's bytes takes at most four windows of memory and 8 slabs, not counting its list of pieces. A send buffer has no window, and keeps what its caller wrote, in slabs that are each as large as the stream so far, from 64 bytes to 4 KiB. Either keeps, once a stream was read or acknowledged to its end, one slab at most, and an assembler none after `clear`. If `truncate` leaves only gaps in the one window of cells, that stays until the missing bytes come and are read, or until `clear`. A slab is freed once its bytes are gone, but for the one that the next bytes go to | **Tested** on [frames that a peer could pick](kuic_buffer/tests/buffers.rs) |
 | The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** on [462 recorded inputs](rattle/kuic_buffer/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on a sixteenth of the shorter ones in Miri, and by `just parity kuic_buffer` on 300,000 random inputs of each kind |
 | [`rattle-kuic-buffer`](kuic_buffer), the same in safe Rust with `Range` and `Bytes` | **Tested** against [plain maps](kuic_buffer/tests/buffers.rs), also in Miri, with no leak. It forbids `unsafe` |
 
@@ -767,8 +773,8 @@ It differs from Rust's `rangemap` in what it does with an empty range, which has
 | The same, 16 MiB | 20,845, 2.33 µs | 2,210,658, 15.0 µs | 72,034, 3.63 µs |
 | The first is lost and comes last | 28,738, 3.24 µs | 135,971, 4.82 µs | 112,417, 4.50 µs |
 | Shuffled | 42,980, 3.74 µs | 186,354, 7.66 µs | 142,750, 5.71 µs |
-| Sent and acknowledged, a tenth of it lost, from writes of 16 KiB | 72,508, 4.69 µs | 207,032, 9.05 µs | 200,635, 9.00 µs |
-| The same, from writes of 200 bytes | 140,527, 14.5 µs | 247,603, 12.4 µs | 241,265, 11.1 µs |
+| Sent and acknowledged, a tenth of it lost, from writes of 16 KiB | 72,508, 4.69 µs | 207,032, 9.05 µs | 200,830, 9.00 µs |
+| The same, from writes of 200 bytes | 140,527, 14.5 µs | 247,603, 12.4 µs | 240,023, 11.1 µs |
 
 | 4,200 frames, every other one first, so that both buffers use one window | `kuic` | Before | Now |
 |---|---:|---:|---:|
@@ -969,9 +975,67 @@ No proof about one endpoint says that two go on, so `klaw` also has to find two 
 - Groups are numbers, and one that is closed is refused, where `kuic` has handles that closing takes.
 - When it evicts, streams that tie go in order of their IDs, where `kuic` has the order of a hash map.
 - To take back credit that a writer didn't use, ours builds the map of all such grants again, where `kuic` edits it in place. Both walk all of it. What a stream received is one `Vec`, so its growth now and then moves all that is queued in that stream.
-- What only QUIC needs isn't there: retransmission, limits on the rate, and to quiesce.
+- What only QUIC needs isn't there, as retransmission, limits on the rate, and to quiesce. [QUIC's streams](#quic-streams) have it.
 
 We haven't compared speeds, and [nothing gives it to TypeScript yet](quest/m14/mir2js-collections-and-moq.md).
+
+## QUIC streams
+
+[`rattle/kuic_streams`](rattle/kuic_streams) is the streams and datagrams of a QUIC connection, over a network that loses, repeats and reorders packets. It is a port of `kuic`'s [`streams`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/kuic/src/connection/streams) and [`datagram`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/kuic/src/connection/datagram.rs). It does no IO, has one owner and takes the time as an argument. [The connection around it](quest/m10/kuic-connection.md) isn't ported yet.
+
+| Crate | Holds |
+|---|---|
+| [`kuic_receive`](rattle/kuic_receive) | What the peer sends: each stream's bytes on [`kuic_buffer`](#quic-buffers)'s `Assembler`, the window, and a limit on the peer's rate |
+| [`kuic_send`](rattle/kuic_send) | What we send: each stream's bytes until the peer has them, resets, and what ACKs tell |
+| [`kuic_stream_state`](rattle/kuic_stream_state) | All streams with their control frames and datagrams, and the end of a session |
+| [`kuic_streams`](rattle/kuic_streams) | What Rust calls, and the scripts |
+
+It shares the order, the line of writers and the credit with [QMux](#qmux), in `qmux_order`, `qmux_half` and `qmux_streams`. Those are generic over what a transport keeps of a stream, so QMux has no `Assembler`.
+
+| | |
+|---|---|
+| **No panic, overflow or read out of bounds,** whatever a peer or a caller does (`#![never_panics]`), and each call ends (`#![total]`), for a 32-bit and a 64-bit `usize`. The two scripts end too | **Proven** |
+| **A stream's reader gets each byte once and in order,** whatever the order of the frames, and however often one comes. It gets what came for that offset first, and stops only at a gap ([`Arriving`](rattle/kuic_receive/src/arriving.rt)) | **Proven**, for the bytes of one stream |
+| **We never take more than we granted, nor send more than the peer did,** on a stream or on all of them | **Proven**, by [QMux's contracts](#qmux) |
+| **A limit on the rate holds:** each time that all streams get credit, it ends at most as far ahead of what came as the peer earned by then ([`Flow`](rattle/kuic_receive/src/flow.rt)) | **Proven** |
+| **No byte is forgotten:** one that was written, or lost, stays due until a frame has it, the peer acknowledges it or a reset cuts it off. Nothing new is skipped ([`Outgoing`](rattle/qmux_half/src/outgoing.rt)) | **Proven**, for the bytes of one stream |
+| **A STREAM frame fits** in the space that it gets, if that is 16 bytes and its type and ID ([`Outbox`](rattle/qmux_half/src/outbox.rt)) | **Proven** |
+| **The bytes that wait for an acknowledgement take at most the send window** and a slab on the heap. The window counts the slabs of all streams and about what their lists of ranges take, and nothing else | Only **tested**: the comparison has `kuic` count by [a model of our slabs](parity/kuic_streams/kuic/slabs.rs), and stops at any difference |
+| That a frame reaches its stream, and that a stream with bytes due gets its turn. Who goes first, whom a call wakes, how many streams may be open, which one is evicted, which error a peer's mistake gives, when a lost control frame is sent again, what a session's end keeps, and all about datagrams, packets that fit included | Only **tested**, as in the rows below |
+| The Rust that we translate it to answers as Rattle's interpreter and as `kuic` itself | **Tested** on [462 recorded scripts](rattle/kuic_streams/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on some of them in Miri, and by `just parity kuic_streams` on 1 million random scripts of each kind: two endpoints over a bad network, and one whose peer sends any frames and acknowledges any packets |
+| **Two endpoints go on together.** Every byte arrives, once and in order, each writer learns of it, and nobody sleeps for good | **Tested** on [random pairs](generated/kuic_streams/tests/endpoints.rs) that lose or repeat up to half of all packets, with windows from 40 bytes and limits on the rate. `kuic` passes the same test |
+
+**It differs from `kuic`:**
+
+- **In what it takes and answers**, as [QMux](#qmux) does: groups are numbers, a second lease hands the first one back, streams that tie are evicted by their IDs, and the send window counts our slabs, where `kuic` counts the buffers that its caller handed over. The comparison has `kuic` do the last two our way.
+- **Bytes.** `kuic` keeps each datagram's `Bytes`. Ours copies what is in order into one `Vec` for each stream. Only what comes after a gap waits in an `Assembler`, so a stream without loss has none.
+- **What a peer sent twice.** The first byte that came for an offset stays, which matters only for a peer that breaks QUIC. The scripts send what `kuic` treats alike.
+- **ACKs that an application watches** give an event with the offset and the last count for each stream, in place of a callback. None is woken for it.
+- **`discard_unread`** also gives back the credit of what it forgets, of which nobody hears, as the connection ended.
+- What a packet carried is counted by whoever reads its frames, and not by the streams.
+
+`just rs-bench kuic_streams` runs each flow with 4,096 packets and with twice as many, beside `kuic`'s own streams. The difference is what a packet costs both endpoints together, once the flow is steady. This is measured, and not proven.
+
+| Instructions for each packet | `kuic` | Ours | |
+|---|---|---|---|
+| 1 stream, 10 in flight | 10,337 | 7,728 | −25% |
+| 1 stream, 1,000 in flight | 10,110 | 7,866 | −22% |
+| The same, 1 in 10 lost | 13,376 | 10,837 | −19% |
+| 1,000 streams, 10 in flight | 10,234 | 10,990 | +7% |
+| 1,000 streams, 1,000 in flight, 1 in 10 lost | 11,514 | 12,752 | +11% |
+| A stream for each packet, 10 in flight | 12,435 | 10,703 | −14% |
+| A stream for each packet, 1,000 in flight | 12,614 | 11,238 | −11% |
+| The same, 1 in 10 lost | 14,183 | 14,331 | +1% |
+| Datagrams, 10 in flight | 6,998 | 4,414 | −37% |
+| Datagrams, 1,000 in flight, 1 in 10 lost | 7,310 | 4,424 | −39% |
+
+`kuic` hands each waiting task a waker. The comparison's table of those tasks takes 348 to 3,931 instructions, which are left out here. Ours has its own table of who waits, and the numbers have what that costs. A tenth means little: glibc's allocator takes other ways from build to build, which moved single flows by up to that much on either side.
+
+**An ACK walks no lost packet that it isn't about.** On a single stream, to lose one packet in ten adds 3,000 instructions to each packet on either side, with 1,000 in flight.
+
+**With many streams open, ours costs a little more,** as we look a stream up in trees, where `kuic` has hash maps.
+
+**Sharing its crates costs QMux nothing.** A record takes 3 to 32 instructions more than before, of 5,793 to 11,687, and 27% fewer if each is a stream of its own, as small streams no longer zero a slab of 4 KiB.
 
 ## Foreign calls
 
@@ -1493,7 +1557,7 @@ What `std` has beside that, and whether it could replace the C and Rust that [`n
 
 ## Slabs
 
-[`rattle/slab`](rattle/slab) stores moq's frames in native Rattle, for one owner. [`store.rt`](rattle/slab/src/store.rt) has slabs of one size, whose published front never changes while someone reads it, and whose rest a writer or a socket fills. A `SliceRef` is 12 bytes: which slab, where, and how many. There is no lock, no atomic and no `unsafe`. [`cache.rt`](rattle/slab/src/cache.rt) keeps groups of frames in it, and evicts them by the policy of moq's [`model/cache`](https://github.com/moq-dev/moq/blob/4b945b473ae158ba06e3b910572674bba13e6e74/rs/moq-net/src/model/cache.rs). It has a target for the number of slabs too. A write that would go beyond it first evicts the groups of the slabs that weren't used for the longest, also below the capacity, and goes beyond only if what eviction spares is in every slab. `trim` and `resize` give the memory of unread slabs back.
+[`rattle/slab`](rattle/slab) stores moq's frames in native Rattle, for one owner. [`store.rt`](rattle/slab/src/store.rt) has slabs of one size, unless `set_size` changes it for new ones, whose published front never changes while someone reads it, and whose rest a writer or a socket fills. A `SliceRef` is 12 bytes: which slab, where, and how many. There is no lock, no atomic and no `unsafe`. [`cache.rt`](rattle/slab/src/cache.rt) keeps groups of frames in it, and evicts them by the policy of moq's [`model/cache`](https://github.com/moq-dev/moq/blob/4b945b473ae158ba06e3b910572674bba13e6e74/rs/moq-net/src/model/cache.rs). It has a target for the number of slabs too. A write that would go beyond it first evicts the groups of the slabs that weren't used for the longest, also below the capacity, and goes beyond only if what eviction spares is in every slab. `trim` and `resize` give the memory of unread slabs back.
 
 ```rust
 let mut store = StreamSlab::new(64 * 1024, 16);
@@ -1924,7 +1988,7 @@ Agda has no unavailable claims, so nothing here speaks of those. Its down links 
 
 ## Groups and frames
 
-What `moq-net` decides about groups and frames, apart from its cache, at the same commit. [`moq_data`](rattle/moq_data) has its tables, [`moq_record`](rattle/moq_record) which groups a reader got, skipped or lost, and [`moq_pace`](rattle/moq_pace) how fast a frame is read and when a group expires. All of it has one owner and no lock, clock or I/O. [`moq_model`](rattle/moq_model) is what Rust can call. [`rattle-model`](model) wraps that in safe Rust, with the DEFLATE codec, and with random hash keys for maps that a peer fills. The rest is only called by test scripts so far.
+What `moq-net` decides about groups and frames, apart from its cache, at the same commit. [`moq_data`](rattle/moq_data) has its tables, [`moq_record`](rattle/moq_record) which groups a reader got, skipped or lost, and [`moq_pace`](rattle/moq_pace) how fast a frame is read and when a group expires. All of it has one owner and no lock, clock or I/O. [`moq_model`](rattle/moq_model) is what Rust can call. [`rattle-model`](model) wraps that in safe Rust, with [our DEFLATE codec](#deflate), and with random hash keys for maps that a peer fills. The rest is only called by test scripts so far.
 
 | Claim | How we know |
 |---|---|
@@ -1933,9 +1997,9 @@ What `moq-net` decides about groups and frames, apart from its cache, at the sam
 | The map and the list behind an ordered map agree: every key has its own node, and that node has the key | **Proven** ([`Ordered`](rattle/moq_data/specs/Ordered.antt)). That the list goes from the newest entry to the oldest is only **tested** |
 | A slot's key is never used again, and finds the value that was put there | **Proven** ([`Slots`](rattle/moq_data/src/slots.rt)) |
 | A group is handed out once, unless it was given back | **Proven** ([`Delivered`](rattle/moq_record/src/delivered.rt)), over the proven [ranges](#ranges) |
-| Inflating never writes beyond the size that a frame declared, and only a frame of exactly that size is whole | **Proven** of [`Output`](rattle/moq_data/src/flate.rt), which `rattle-model` asks before and after each call of the codec. The codec, `zlib-rs`, and that code around it are only **tested**. [Ours](#deflate) can take its place |
+| The segments of a frame that is read never have more bytes than it declared, only a frame of exactly that size is whole, and all of them together have room for at most twice the bytes that they hold | **Proven** of [`Output`](rattle/moq_data/src/flate.rt), which [the codec](#deflate) writes to |
 | A peer can't pick keys that collide | **Trusted** to SipHash and the system's random numbers. Rattle's `HashMap` promises nothing of a hasher with keys, so a map hashes [a tag](rattle/moq_data/src/seeds.rt) that SipHash made. That equal keys have equal tags is only **tested** |
-| What it reports as skipped or lost, which reads it wakes, and every other answer is `moq-net`'s | **Tested** by `just parity moq_model`: 500,000 random scripts for each of eight parts, and 125,000 groups of compressed frames |
+| What it reports as skipped or lost, which reads it wakes, and every other answer is `moq-net`'s | **Tested** by `just parity moq_model`: 500,000 random scripts for each of eight parts, and 125,000 groups of frames that each side compressed, some of them broken, [but for one kind](#where-it-differs-from-zlib-rs) |
 
 What differs from `moq-net`:
 
@@ -1956,14 +2020,17 @@ What differs from `moq-net`:
 | A frame that the decoder takes has the size that it declared, and is what [the specification](rattle/flate/flate_flush/specs/Flush.antt) says its bits mean after the frames before it. One that it calls malformed has no meaning there | **Proven** ([`Answers`](rattle/flate/flate_inflate/specs/Lib.antt)), over that example's specification of a block |
 | What the encoder sends is within `moq-net`'s own `flate::bound` | **Proven** |
 | Between frames, the encoder keeps at most 64 KiB of what the group had, and the decoder 65,858 bytes | **Proven** |
+| While it reads a frame, the decoder's window and segments have room for at most 98,625 bytes and twice what the frame gave so far, whatever size it declared | **Proven** ([`Flow`](rattle/flate/flate_inflate/src/flow.rt)), in every state between two calls. Rattle's `Vec` promises only at least the room that was asked for, so of the window this is its length |
+| With all that comes on top, `rattle-model` allocates for a frame at most its length, three times what it gives, and 192 KiB | **Tested** with [an allocator that counts](model/tests/flate_memory.rs). On top are a copy of what was sent, the tables, and what is copied from while a window or a segment grows |
 | That specification is DEFLATE as others have it | **Tested**: `zlib-rs` reads what we write, we read what it writes, and both refuse the same broken frames, [but for one kind](#where-it-differs-from-zlib-rs) |
 
-`just parity flate` compares it with `zlib-rs` on seven tracks that moq's own encoders make, 1,152 frames in all, and on random groups. 300,000 of those had 7.2 million frames, of which both refused 1.7 million, and ours another 0.3 million that stop inside a block. **The Rust is tested** on [273 cases](rattle/flate/cases.py) that Rattle's interpreter runs too, and on some of those tracks and random groups, in debug, release, AddressSanitizer, wasm32 and armv7. Miri runs the short cases.
+`just parity flate` compares it with `zlib-rs` on seven tracks that moq's own encoders make, 1,152 frames in all, and on random groups. The 40,000 that it takes by default had 966,000 frames, of which both refused 232,000, and ours another 43,000 that stop inside a block. **The Rust is tested** on [279 cases](rattle/flate/cases.py) that Rattle's interpreter runs too, and on some of those tracks and random groups, in debug, release, AddressSanitizer, wasm32 and armv7. Miri runs the short cases.
 
 ### Where it differs from zlib-rs
 
 - **A frame that stops inside a block is refused.** `zlib-rs` gives what it has so far, and waits. No writer that flushes sends one, so for `moq-net` it's a broken frame.
-- **The decoder refuses a size that no frame this short can have** (about 1,032 bytes for each that was sent), before it allocates anything for it. For any other it allocates about twice what was declared, so a caller still has to cap that, as `moq-net` does at 32 MiB.
+- **The decoder refuses a size that no frame this short can have** (about 1,032 bytes for each that was sent), before it allocates anything for it. Any other costs what it gives. One of 32 KiB that declares 32 MiB and gives 3 bytes makes `rattle-model` allocate 128 KiB. What a frame really gives can still be 1,032 times what was sent, so a caller has to cap the size, as `moq-net` does at 32 MiB.
+- **It gives segments of 1 MiB**, the last of which can be shorter.
 - **The encoder has one level.** It tries up to 16 places for a match, where `zlib-rs` tries up to 128 at level 6, and it takes no dictionary.
 
 ### What it costs
@@ -1972,19 +2039,33 @@ For a frame of each track, in user space on one core of a Core Ultra 7 270K Plus
 
 | Track, and bytes per frame | Sent by `zlib-rs`, and by ours | Instructions to write: `zlib-rs` | `mir2rs` | Rattle `-O3` | To read: `zlib-rs` | `mir2rs` | Rattle `-O3` |
 |---|---|---|---|---|---|---|---|
-| Telemetry, 321 | 59.5, 56.5 | 44,425 | 16,763 | 15,126 | 5,852 | 3,303 | 2,537 |
-| Routes, 113 | 23.8, 23.1 | 24,874 | 6,048 | 5,488 | 2,931 | 2,343 | 1,710 |
-| `moq-stats`, 1,872 | 301.0, 290.7 | 155,009 | 130,307 | 115,000 | 31,426 | 24,731 | 20,983 |
-| A log, 140 | 35.8, 35.5 | 30,828 | 7,572 | 6,913 | 3,796 | 2,699 | 1,982 |
-| Catalogs, 1,466 | 429.3, 425.2 | 158,014 | 112,689 | 98,933 | 43,830 | 44,993 | 34,780 |
-| `moq-net`'s `group_inflate`, 223 | 8.7, 8.7 | 15,850 | 4,271 | 3,713 | 1,775 | 1,481 | 1,057 |
-| `moq-net`'s `group_compressed_updates`, 513 | 26.0, 24.0 | 24,590 | 8,501 | 7,070 | 5,273 | 3,496 | 2,222 |
+| Telemetry, 321 | 59.5, 56.5 | 44,424 | 16,765 | 15,126 | 5,853 | 3,538 | 2,717 |
+| Routes, 113 | 23.8, 23.1 | 24,873 | 6,050 | 5,488 | 2,932 | 2,562 | 1,888 |
+| `moq-stats`, 1,872 | 301.0, 290.7 | 155,008 | 130,320 | 115,000 | 31,427 | 25,041 | 21,269 |
+| A log, 140 | 35.8, 35.5 | 30,827 | 7,574 | 6,913 | 3,797 | 2,918 | 2,180 |
+| Catalogs, 1,466 | 429.3, 425.2 | 158,015 | 112,702 | 98,933 | 43,833 | 44,343 | 34,933 |
+| `moq-net`'s `group_inflate`, 223 | 8.7, 8.7 | 15,849 | 4,273 | 3,713 | 1,776 | 1,726 | 1,256 |
+| `moq-net`'s `group_compressed_updates`, 513 | 26.0, 24.0 | 24,591 | 8,503 | 7,070 | 5,276 | 3,535 | 2,389 |
 
 - **It writes 1.4 to 8.5 times as fast** as `zlib-rs` by the clock (`just rs-bench flate --wall`, through `mir2rs`), and sends a little less. For each frame, `zlib-rs` clears a buffer of 48 KiB, and for each group a table of 128 KiB, which costs it more than most of these frames do.
-- **It reads 0.5 to 1.4 times as fast.** It wins on `moq-stats`, telemetry and catalogs. It loses on groups of tiny frames, where its window grows from nothing in each new decoder. Those take 4 µs for 32 frames.
+- **It reads 0.5 to 1.4 times as fast**, with a decoder that is used again. It wins on `moq-stats`, telemetry and catalogs, and loses on the other four, by up to 0.07 µs a frame.
+- **Segments cost a copy more**: about 240 instructions for a small frame, most of them for the list of its segments, up to 16% more than without them. A frame of 3 MB that doesn't compress takes 0.29 ms, and `zlib-rs` 0.13 ms. One of text takes 0.86 ms, and `zlib-rs` 1.67 ms.
+- **A new decoder costs 1.4 µs**, or 29,000 instructions, once it reads a block with the fixed codes. It makes their tables, which `zlib-rs` has as constants. `reset` keeps them and the window, so a group of one tiny frame then takes 0.18 µs instead of 1.6. `moq-net` makes a new one for each group.
 - **An encoder has up to 210 KiB**, and that of `zlib-rs` 384 KiB.
 
-[`rattle-model`](model) still has `zlib-rs`.
+[`rattle-model`](model) calls it. Beside the `zlib-rs` that it had, and which it also made anew for each group to read, a frame of those seven tracks takes this many instructions:
+
+| Track | To write, before | Now | To read, before | Now |
+|---|---|---|---|---|
+| Telemetry | 113,662 | 17,818 | 7,549 | 4,386 |
+| Routes | 94,013 | 7,104 | 4,635 | 3,124 |
+| `moq-stats` | 225,596 | 132,722 | 33,422 | 27,377 |
+| A log | 99,931 | 8,879 | 5,461 | 3,548 |
+| Catalogs | 412,171 | 114,893 | 94,453 | 51,814 |
+| `group_inflate` | 103,396 | 8,228 | 6,106 | 2,879 |
+| `group_compressed_updates` | 286,731 | 12,379 | 56,449 | 31,914 |
+
+These are `swole`'s, which counts what clears memory byte by byte, so they are higher than those above. By the clock, reading takes 0.7 to 1.1 times as long as before on the first six. Groups of a frame or a few read slower, as each pays for the tables: `group_compressed_updates` went from 0.7 to 1.5 µs a frame, and groups of one frame of 21 bytes from 0.6 to 1.5 µs. Writing one of those went from 3.4 to 0.4 µs, and from 3.2 to 0.1 µs.
 
 ## Tracks
 
@@ -2331,6 +2412,72 @@ What stays in Rust, and is trusted: JSON, base64, how a `jitter` or `delay` is r
 | Writing over 32 MiB of init data | [Writes what it then refuses](https://github.com/moq-dev/moq/issues/13512) | Refuses |
 
 A refusal is of the whole catalog.
+
+## JSON tracks
+
+A JSON track of moq starts each group with a value, and then sends merge patches ([RFC 7396](https://www.rfc-editor.org/rfc/rfc7396)) that bring its readers to each next value. [`moq_json_doc`](rattle/moq_json_doc) says which values there are, [`moq_json_patch`](rattle/moq_json_patch) finds and applies patches, and [`moq_json`](rattle/moq_json) is the encoder and the decoder of [`moq-json`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-json)'s `snapshot`. [`rattle-json`](json) is a Rust crate around them, for text and the types of `serde`. moq doesn't use it yet, and its [streams and windows](quest/m11/moq-edge-protocols-and-relay/moq-json.md) aren't ported.
+
+```rust
+let (mut writer, mut reader) = (Encoder::new(Default::default()), Decoder::new(max_block));
+if let Some(frame) = writer.update(&value)? {
+    if frame.is_snapshot() { reader.snapshot(frame.text())? } else { reader.delta(frame.text())? }
+    frame.commit(); // One that is dropped instead counts as lost, so a snapshot follows.
+}
+```
+
+| Claim | How we know |
+|---|---|
+| No call panics, overflows or runs forever, whatever a peer sends | **Proven** by Rattle, about the MIR of the three crates |
+| **A reader has the writer's value** after each frame, from any snapshot on, whatever it had before and whichever groups it lost | [**Proven**](rattle/moq_json/lemmas/Converges.antt), of frames as [blocks](#a-value-is-one-block) |
+| `merge(old, diff(old, new))` is `new`, unless `new` has a null that a patch can't say. Then the encoder sends `new` itself | **Proven**, [as defined here](rattle/moq_json_patch/specs/Patch.antt) after the RFC |
+| A reader whose limit holds each of the writer's values takes each frame. No value of a reader exceeds its limit | **Proven** |
+| A value is taken exactly if its keys ascend with none twice, its text is UTF-8, its floats are finite, and at most 127 arrays and objects are inside each other. So is what a patch makes | **Proven** |
+| A group has at most 256 frames, and at most 32 MiB of text or the limit that a caller sets, given how long the caller says that each text is | **Proven** |
+| **Text**: that a block and its JSON are the same value, and that `serde` writes a type as `serde_json` does | **Tested** only, by [these](json/tests/serde.rs) and all below |
+| It does the same as `moq-json`: a snapshot, a patch or nothing, with the same value and as many bytes, and refusals for the same reason | **Tested** by [`just parity moq_json`](parity/json/src), on a million random scripts of values, edits, lost frames and broken texts, but for [the differences below](#what-differs-from-moq-json) |
+| Its patches merge as in the `json-patch` crate | **Tested** on the 400,000 patches in those |
+
+**The Rust is tested** on [759 recorded scripts](rattle/moq_json/moq.txt) with moq-json's answers, and on [738 inputs](rattle/moq_json/cases.py) that Rattle's interpreter runs, in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes some of them.
+
+**What `moq-json` promises of a value**, and we do too:
+
+- **Integers** from -2^63 to 2^64 - 1 are exact. Any other becomes the nearest `f64`.
+- **Floats** are exact. `1` and `1.0` are different values. `1e400` is refused, and `1e-400` is 0.0. NaN and the infinities are written as null.
+- **A key** that an object repeats is refused at any depth, also if one of them is escaped.
+- **Null** in an object, but not in an array, forces a snapshot once it is new, as a patch would delete the member. A patch of `null` makes the whole value null.
+- **Order** of keys isn't kept, and equal values may have different texts.
+
+### What differs from moq-json
+
+- [A change between 0.0 and -0.0](https://github.com/moq-dev/moq/issues/13561) is sent.
+- [A value whose type writes a key twice](https://github.com/moq-dev/moq/issues/13559) is refused by the writer, and not only by each reader.
+- Our reader always has a limit, `max_block`, of the value as a block: at most 8 bytes for each of its text, and 8 more. `max_size` in `moq-json` is of the text. [A patch may have twice that](https://github.com/moq-dev/moq/issues/13560), as it can be larger than both values.
+- `rattle-json` borrows what it reads, and an error doesn't name the field.
+
+Rust and TypeScript already send different frames of some values, so one core for both can't agree with both. We do what the Rust does. `just json-js` compares them on 20,000 random scripts:
+
+| | Rust | TypeScript |
+|---|---|---|
+| Integers beyond 2^53 | Exact in 64 bits | The nearest double |
+| `1` and `1.0` | A change | The same |
+| The text of 1.0, -0.0 and 10^20 | `1.0`, `-0.0` and `1e+20` | `1`, `0` and `100000000000000000000` |
+| When a group is full | By Rust's text | By TypeScript's, so it can be a frame sooner or later |
+| After a value that no group has room for | The group goes on | A new group, even if the value is the old one |
+
+### A value is one block
+
+A value is one slice of bytes: a header of 8 bytes, then text, a number, or what is inside, with the members of each object in the order of their keys. So equal values are equal bytes, a diff skips what is equal without looking inside, and neither side has a tree to allocate. Instructions, by `just rs-bench moq_json`, on the documents of moq-json's own benchmarks:
+
+| | Send a change | Read it | Read it, with a limit in `moq-json` too | A new reader's snapshot |
+|---|---|---|---|---|
+| 1,024 integers, 1% new | 570K, **0.66x** of `moq-json`'s | 38K, 2.5x | 0.07x | 894K, 0.27x |
+| 1,024 integers, all new | 1.1M, 0.40x | 1.0M, 0.57x | 0.43x | 894K, 0.27x |
+| 1,000 objects, 1% new | 6.8M, **1.26x** | 583K, **10x** | 0.06x | 17.7M, 0.45x |
+| 1,000 objects, all new | 11.7M, 0.62x | 4.7M, 0.80x | 0.30x | 17.7M, 0.45x |
+| A vehicle's telemetry | 37K, 0.65x | 25K, 0.78x | 0.41x | 48K, 0.45x |
+| 80 routes that stay, 4 counters new | 246K, 1.34x | 18K, 3.3x | 0.05x | 598K, 0.44x |
+
+**What it costs**: our reader copies the whole value for each patch, where `moq-json` changes its tree in place. That is the 10x. But with a limit, `moq-json` writes the whole value again after each patch, to measure it. `moq-json`'s writer compares the text of the root's members, and never looks inside those that are the same. Ours makes a block of the whole value first, which is the 1.26x.
 
 ## Straight to WebAssembly
 
@@ -2703,6 +2850,49 @@ What differs from moq-webrtc:
 - The rate that a publisher is steered to is 9/10 of its limit in integers, and not in floats. They differ only above 2^49 bits per second.
 - Not ported: the sockets, HTTP, and the wait for a late parameter set. The [media parsers](#media-parsers) turn length prefixes into start codes.
 
+## HLS playlists
+
+What [`moq-hls`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-hls/src/export) decides as it serves one rendition of a broadcast: which segment each group is in, which segments a playlist has, and what it says. HTTP, storage and tasks stay in Rust.
+
+- [`hls_grid`](rattle/hls_grid/src): the grid that all renditions of a broadcast cut at, and the segment that a group's timestamps give it
+- [`hls_window`](rattle/hls_window/src): the segments that a playlist has, and those that a recording may still read
+- [`hls_escape`](rattle/hls_escape/src), [`hls_playlist`](rattle/hls_playlist/src) and [`hls_mpd`](rattle/hls_mpd/src): text in URLs, quotes and XML, both HLS playlists, and the DASH manifest
+- [`hls_export`](rattle/hls_export/src): all of them as one `Rendition`, which is the program that we translate
+
+```rust
+let mut it = hls_export::Rendition::new(interval, depth);
+it.group(start, pts, media, reach);              // or reach, end, stop, break_continuity, finish and fail
+let text = it.media_playlist(&names, clock, query); // None until there is a segment
+let starts = hls_export::groups(&it, 7);         // the groups to fetch for the URL of segment 7
+```
+
+| Claim | How we know |
+|---|---|
+| Every function ends, and none panics, overflows, or reads out of bounds, whatever the timestamps, the text and the order of calls | **Proven** by Rattle, for 64 bits. The standard library below it is only proven for x86-64 Linux |
+| **A segment's number follows from timestamps alone.** The grid is [a function](rattle/hls_grid/specs/Lib.antt) of what it was told, and [`number`](rattle/hls_grid/specs/Lib.antt) of a group's start and end. A frame past the next line settles it as the group's end does | **Proven** |
+| **Numbers rise without a hole**, with a gap for each segment that has no group. Only a skip of more than 256 leaves some out, and the 256 gaps that then follow fill a playlist ([`Numbers`](rattle/hls_grid/lemmas/Numbers.antt)). They start anew only if the timeline goes back, and never while no group starts before the frames of the last one ([`Streams`](rattle/hls_grid/lemmas/Streams.antt)) | **Proven**, for streams of any length, the second for a timeline's first 72 years |
+| **A group is in at most one segment**, and they stay in the order that they came ([`Groups`](rattle/hls_grid/lemmas/Groups.antt)) | **Proven**, whatever the timestamps. That none is left out at the end of a track is **tested** |
+| **Two edges agree.** One that came later lists, from the first segment on of which it has every group, what one that heard the whole stream lists at its end: the same numbers, groups and times ([`Edges`](rattle/hls_grid/lemmas/Edges.antt)) | **Proven** for streams of any length in those 72 years, if each group starts after the last one and its frames, and both edges hear the same from there on |
+| No segment or gap is longer than two segment lengths, but for the last one of a track that ended ([`Durations`](rattle/hls_grid/lemmas/Durations.antt)) | **Proven** |
+| **The window only moves forward.** It adds rows at the back and drops them at the front, or all of them if the timeline goes back, and has at most 256 ([`Pushes`](rattle/hls_window/specs/Lib.antt)) | **Proven**. How long it keeps a segment is **tested** |
+| **Each URL in a playlist finds its segment.** A media playlist says the number of the window's first segment, its URLs are those of the numbers from there on, and `segment` gives the row of each. It leaves out no segment with media, only gaps at the end ([`ReadsRendition`](rattle/hls_export/specs/Lib.antt), [`Serves`](rattle/hls_export/specs/Lib.antt)) | **Proven**, by a [reader of playlists](rattle/hls_playlist/specs/Lib.antt) that the spec defines. A gap has a URL too. That it is marked `EXT-X-GAP`, and what the other tags say, is **tested** |
+| Each segment in the DASH manifest starts where one of the window does, so `segment_at` finds it | **Proven** |
+| A recording gets each segment with media once and in order, or hears that it lost some | **Proven**, of [`Cursor`](rattle/hls_window/src/cursor.rt), which Rust can't call yet |
+| **No text of a catalog gets out of its place**, whatever its bytes. A name in a URL is only unreserved characters and `%`. One in quotes has no quote and no control character. A playlist has no URL but those of its renditions, and a line that isn't one starts with `#`. In the manifest, each name stays in its attribute, and each `&` there starts one of XML's five references | **Proven**, for [every string](rattle/hls_escape/src/text.rt) and for the whole [multivariant playlist](rattle/hls_playlist/src/master.rt), [media playlist](rattle/hls_playlist/src/media.rt) and [manifest](rattle/hls_mpd/src/mpd.rt) |
+| Names in one group of audio differ | **Tested** only |
+| All of it does the same as moq-hls | **Tested** by [`just parity hls_export`](parity/hls/src): a million random scripts of each of five kinds give the same bytes |
+| So it does on live broadcasts | **Tested** by [`just hls-export-tests`](parity/hls/lockstep). It runs moq-hls's own 403 tests of all but its import, and 1,000 random broadcasts with sparse groups, long groups and tracks that stall or go back, while the port follows each rendition. Playlists, manifests, URLs, the groups of each segment and the timeline were the same in all of 299,101 comparisons |
+
+**The Rust is tested** on [1,168 recorded scripts](rattle/hls_export/moq.txt), whose 993 different inputs Rattle's interpreter answers too: all give the same in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 40th of the short ones. On those scripts it runs 0.61 times the instructions of moq-hls, by `just rs-bench hls_export`: from 0.30 times for whole renditions to 1.03 for the grid alone. That is measured, scripts included, and not proven.
+
+**What isn't here yet:** [the rest of the export](quest/m11/moq-media-packaging/hls-export.md), which is where more than one rendition or publisher meets. That is a track that is replaced or changes its picture's size, a restart across renditions, parts and blocking reloads of low-latency HLS, and which renditions a request includes. In the live broadcasts, the port stopped following a rendition there, 341 of 2,709 times. The playlist writer already knows parts, which only random scripts test.
+
+A few things differ from moq-hls:
+
+- Times on the grid are nanoseconds in 128 bits, so none is out of range.
+- A segment that starts more than 2^64 milliseconds after zero isn't in the DASH manifest. moq-hls cuts that number off. The same goes for a duration of more than 584 years.
+- A rendition fails after 2^64 segments, instead of counting on.
+
 ## Was it painful?
 
 Less than we expected. Proving `sum` and compiling our Rattle tools both worked on the first try, and MIR maps to Rust almost line by line. What it cost:
@@ -2866,11 +3056,13 @@ just parity moq_wire            # compare a port with what it was ported from, o
 just record moq_wire            # record what the original answers again, for `just ci` to compare with
 just size                       # compare how many bytes the translated crates and those they port add to a wasm32 program
 just msf-js                     # list where moq's own Rust and TypeScript differ on random MSF catalogs (needs the network)
+just json-js                    # list where moq's own Rust and TypeScript send other frames of the same values (needs the network)
 just kodecs-syntax-streams      # compare the H.264 parser with kodecs' own on ITU-T's conformance streams
 just opus-range release         # test the range decoder inside kodecs-opus (debug, release or asan), or count its instructions (sim)
 just route-algebra              # translate the rule and cases of kixel-net's Agda proof again, which `just prove` checks
 just mux-tests                  # run moq-mux's own jitter tests with the port beside the real buffer
 just webrtc-lockstep            # run moq-webrtc's own tests with the port beside it, handshakes included
+just hls-export-tests           # run moq-hls's own tests and random broadcasts with the port beside each rendition
 just moq lockstep debug         # run moq's own tests on the translated kongest, or compare its instructions (just moq count kuic)
 just comb release               # test the comb filter inside kodecs-opus (debug, release or asan), or time it (sim or bench)
 just rs spike                   # write the Rust that a crate's build makes to .tmp/generated/spike, to read it

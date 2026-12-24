@@ -309,10 +309,24 @@ msf-js count="200000":
     quest gate cargo run --profile fuzz --manifest-path parity/msf/Cargo.toml -- catalogs {{ count }} >.tmp/msf/catalogs.jsonl
     quest gate node --disable-warning=ExperimentalWarning parity/msf/compare.ts .tmp/msf/catalogs.jsonl .tmp/msf/moq/js
 
+# List where moq's Rust and TypeScript send other frames of the same values, on this many random scripts.
+json-js count="20000":
+    rattle/snek.sh upstream parity/json
+    parity/npm.sh json pako
+    quest gate cargo run --profile fuzz --manifest-path parity/json/Cargo.toml -- scripts {{ count }} >.tmp/json/scripts.jsonl
+    quest gate node --disable-warning=ExperimentalWarning parity/json/compare.ts .tmp/json/scripts.jsonl .tmp/json/moq/js
+
 # Run moq-mux's own tests of the jitter buffer, with rattle/moq_jitter beside it: both answer each call, and have to agree.
 mux-tests:
     rattle/snek.sh upstream parity/mux
     quest gate cargo test --manifest-path .tmp/mux/moq/rs/moq-mux/Cargo.toml --lib -- jitter::
+
+# Run moq-hls's own tests of its export, and this many random broadcasts through it, with rattle/hls_export beside each rendition: both have to list the same groups and write the same text. Prints what they compared, and why some renditions left the port behind.
+hls-export-tests broadcasts="1000":
+    rattle/snek.sh upstream parity/hls
+    rm -f .tmp/hls/lockstep.tsv
+    cd .tmp/hls/moq && STREAMS={{ broadcasts }} quest gate cargo test -p moq-hls --lib -- --skip import::
+    awk -F'\t' '{ n[$1 "\t" $3]++; sum[$1 "\t" $3] += $2 } /DIFFERENT/ { bad = 1 } END { for (it in n) print it "\t" n[it] "\t" sum[it]; exit bad }' .tmp/hls/lockstep.tsv
 
 # Run moq-webrtc's own tests, with real WHIP and WHEP handshakes, while the port runs beside each part that it has and has to do
 # the same. Without two tests that fill its routing table by hand.

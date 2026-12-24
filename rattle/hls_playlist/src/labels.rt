@@ -1,0 +1,80 @@
+//! The names of a group's renditions, which have to differ.
+
+use crate::codecs::sink;
+
+/// Names with the same text before their trailing `~`.
+#[derive(Drop)]
+struct Label {
+    text: Vec<u8>,
+    /// How many `~` each has, in order.
+    counts: Vec<usize>,
+}
+
+/// The names that a group has so far.
+#[derive(Drop)]
+pub struct Labels {
+    taken: Vec<Label>,
+}
+
+/// The first number from `count` that isn't in a list in order.
+fn free(counts: &[usize], count: usize) -> usize {
+    let mut free = count;
+    for &taken in counts {
+        if taken == free {
+            free = free.saturating_add(1);
+        }
+    }
+    free
+}
+
+/// Puts a number where it belongs in a list in order.
+fn insert(counts: &mut Vec<usize>, count: usize) {
+    let mut at = counts.len();
+    'at: while at > 0 && counts[at - 1] > count {
+        at -= 1;
+    }
+    counts.push(count);
+    sink(counts.as_mut_slice(), at);
+}
+
+impl Labels {
+    pub fn new() -> Labels {
+        Labels { taken: Vec::new() }
+    }
+
+    /// This name, with as few more `~` as make it differ from the others.
+    pub fn unique(&mut self, name: Vec<u8>) -> Vec<u8>
+        ensures { specs.IsCalm name → specs.IsCalm result }
+    {
+        let mut name = name;
+        let len = name.len();
+        let mut end = len;
+        'text: while end > 0 && name[end - 1] == b'~' {
+            end -= 1;
+        }
+        name.truncate(end);
+        let count = len - end;
+        let mut at = 0;
+        'taken: while at < self.taken.len() {
+            if self.taken[at].text == name {
+                break;
+            }
+            at += 1;
+        }
+        let count = if at < self.taken.len() {
+            let counts = &mut self.taken[at].counts;
+            let count = free(counts, count);
+            insert(counts, count);
+            count
+        } else {
+            let mut counts = Vec::new();
+            counts.push(count);
+            self.taken.push(Label { text: name.clone(), counts });
+            count
+        };
+        'marks: for _ in 0..count {
+            name.push(b'~');
+        }
+        name
+    }
+}

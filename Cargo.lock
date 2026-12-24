@@ -487,6 +487,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "hls_export"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -648,6 +655,13 @@ dependencies = [
 
 [[package]]
 name = "kuic_recovery"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "kuic_streams"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
@@ -822,6 +836,13 @@ dependencies = [
 
 [[package]]
 name = "moq_jitter"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "moq_json"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
@@ -1157,6 +1178,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rattle-json"
+version = "0.0.0"
+dependencies = [
+ "moq_json",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "rattle-kuic-buffer"
 version = "0.0.0"
 dependencies = [
@@ -1169,7 +1199,7 @@ name = "rattle-model"
 version = "0.0.0"
 dependencies = [
  "bytes",
- "flate2",
+ "flate",
  "getrandom 0.4.4",
  "moq_model",
 ]

@@ -1,0 +1,33 @@
+//! The wall clock of a broadcast, which its catalog gives.
+
+/// The largest whole number that JSON keeps.
+const MAX_WALL: u64 = 0x1f_ffff_ffff_ffff;
+
+/// The start of 2020, from which a catalog counts, in nanoseconds after 1970.
+const EPOCH: u64 = 1_577_836_800_000_000_000;
+
+/// When the timeline's zero was.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub struct Clock {
+    /// In units of which a second has `scale`, after the start of 2020.
+    wall: u64,
+    scale: u32,
+    ghost fits: { (wall ≤ 0x1fffffffffffff) × (1 ≤ scale) },
+}
+
+impl Clock {
+    /// `None` for numbers that no catalog has.
+    pub fn new(wall: u64, scale: u32) -> Option<Clock> {
+        if wall > MAX_WALL || scale == 0 { None } else { Some(Clock { wall, scale }) }
+    }
+
+    /// The date at a time of the track, both in nanoseconds, or `None` if it is later than a catalog's clock or 64 bits hold.
+    pub fn date(self, at: u128) -> Option<u64> {
+        let scale = self.scale as u128;
+        let sum = (at.checked_mul(scale)?).checked_add(self.wall as u128 * 1_000_000_000)?;
+        if sum > MAX_WALL as u128 * 1_000_000_000 {
+            return None;
+        }
+        u64::try_from(sum / scale).ok()?.checked_add(EPOCH)
+    }
+}

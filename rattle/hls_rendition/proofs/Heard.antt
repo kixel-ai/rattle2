@@ -2,15 +2,16 @@
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.hls_rendition.crate.proofs.Chain use IsPassed, each-append, each-back, init-none, pairs-with
 from Rattle.hls_rendition.specs use
-    Begins, Below, Climbs, Each, Forgets, InOrder, IsOneOf, Pairs, Passes, Plays, Reads, Rests, Retains, SameButInit, Serves, Sound, all_of, counting, dropped,
+    Begins, Below, Climbs, Each, FindsFrom, Forgets, InOrder, IsOneOf, Pairs, Passes, Plays, Reads, Rests, Retains, SameButInit, Serves, Sound, all_of, counting, dropped,
     drop, ends, front, get_elem?, is_gap, length, lost_of, now_of, raised, readable, resets_of, rows_of
 from Rattle.hls_rendition.types use recording-Past as Past, track-Track as Track, tracks-Tracks as Tracks
 from Rattle.hls_window.specs use IsEnd, Sits
 from Rattle.hls_window.specs.Lemmas.Kept use
     climbs-back, ends-last, climbs-front, climbs-join, climbs-least, climbs-lower, each-low, each-one, ends-append, ends-any, one-back, one-either,
-    one-front, serves-same, serves-then
+    one-front, serves-same, serves-then, finds-front
 from Rattle.hls_escape.types use text-Token as Token
 from Rattle.hls_window.types use listing-Before as Before, listing-Row as Row, window-Window as Window
+from RattleOwnership.References use RefValue
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, false, inl, inr, max, min, refl, true, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
 from std.List use append-nil, append_assoc
@@ -286,6 +287,16 @@ ends-media it end (_, _, empty, _) (_, most, _) = go it.retained it.rows refl re
         some (_ ∷ _) other none _ = cc (none)
     go retained [] _ none = let (left, low) = empty none in omega (most, ap (λ low. ends low (all_of it)) low)
 
+-- The first segment is in the first list that has one.
+pub finds-back : (next : ℕ) (front back : List Row) {result : Option (RefValue Row)} → FindsFrom next front None → FindsFrom next back result
+    → FindsFrom next (front ++ back) result
+finds-back next front back {result = None} none none' = each-append front back none none'
+finds-back next front back {result = Some row} none (before, after, is, late, early) =
+    (front ++ before, after, ap (λ back. front ++ back) is ∙ sym (append_assoc front before (row.now ∷ after)), late, each-append front before none early)
+
+pub finds-in-front : (next : ℕ) (front back : List Row) (row : RefValue Row) → FindsFrom next front (Some row) → FindsFrom next (front ++ back) (Some row)
+finds-in-front next front back row found = finds-front next front back row refl found
+
 -- Where a window's rows end, after others that end at `end`.
 pub end-of : (it : Window) (end end' : ℕ) → Sitting it
     → ((last : Row) × (0 < length it.rows) × (get_elem? it.rows (length it.rows - 1) ≡ Some last) × (end' ≡ min (last.segment + 1) 18446744073709551615))
@@ -297,6 +308,28 @@ end-of it end end' sits (inr (none, is)) = is ∙ sym (ap (ends end) (none-left 
     no-row : (rows : List Row) → length rows ≤ 0 → rows ≡ []
     no-row [] _ = refl
     no-row (_ ∷ _) few = absurd (omega few)
+
+-- The last of these tracks has the last row.
+pub ends-last-track : (low : ℕ) (before : List Track) (at : ℕ) {track : Track} → get_elem? before at ≡ Some track → at + 1 ≡ length before
+    → (from : ℕ) × (ends low (rows_of before) ≡ ends from (all_of track.lister.window))
+ends-last-track low [] at is _ = absurd (cc (is))
+ends-last-track low (one ∷ []) zero {track} is _ = (low, ap (ends low) (append-nil (all_of one.lister.window))
+    ∙ ap (λ it. ends low (all_of it.lister.window)) (ap (λ found. elim found [ None ↦ one | Some it ↦ it ]) is))
+ends-last-track low (one ∷ []) (suc at) _ last = absurd (omega (last))
+ends-last-track low (one ∷ (two ∷ rest)) zero _ last = absurd (omega (last))
+ends-last-track low (one ∷ (two ∷ rest)) (suc at) is last =
+    let own = all_of one.lister.window in
+    let (from, same) = ends-last-track (ends low own) (two ∷ rest) at is omega in
+    (from, ends-append low own (rows_of (two ∷ rest)) ∙ same)
+
+-- Nothing of the track that is read can be read.
+pub none-now : (it : Tracks) → Sitting it.now.lister.window → (it.is_stale ≡ true) ⊎ (it.now.lister.window.rows ≡ []) → now_of it.now it.is_stale ≡ []
+none-now it sits (inl on) = ap (now_of it.now) on
+none-now it sits (inr none) = go it.is_stale
+  where
+    go : (is : Bool) → now_of it.now is ≡ []
+    go true = refl
+    go false = (none-left it.now.lister.window sits none).0
 
 ends-more : (low high : ℕ) (rows : List Row) → low ≤ high → ends low rows ≤ ends high rows
 ends-more low high [] le = le

@@ -615,21 +615,23 @@ impl Tracks {
     /// Starts a recording, with the oldest segment that there is.
     pub fn record(&self) -> Recording
         ensures {
-            (result.resets ≡ specs.resets_of self.now) × (result.next ≡ specs.lost_of self.now) × (result.listed ≤ specs.front self.now)
+            (result.resets ≡ specs.resets_of self.now) × (result.next ≡ specs.lost_of self.now) × (result.listed ≡ specs.front self.now)
         }
     {
-        let last = match self.held().0.last() {
-            Some(last) => Some(last.row),
-            None => match self.past.tracks().back() {
-                Some(track) => track.window().rows().back(),
-                None => None,
-            },
-        };
-        let listed = match last {
-            Some(row) => row.segment.saturating_add(1),
-            None => 0,
-        };
-        Recording::new(self.resets(), self.lost_before(), listed)
+        Recording::new(self.resets(), self.lost_before(), self.front())
+    }
+
+    /// The number after the last segment that a recording could read, also if that is gone.
+    fn front(&self) -> u64
+        ensures { result ≡ specs.front self.now }
+    {
+        if !self.is_stale && let Some(row) = self.now.window().rows().back() {
+            return row.segment.saturating_add(1);
+        }
+        if let Some(track) = self.before.back() && let Some(row) = track.window().rows().back() {
+            return row.segment.saturating_add(1);
+        }
+        self.past.end()
     }
 
     /// How often all segments were dropped.

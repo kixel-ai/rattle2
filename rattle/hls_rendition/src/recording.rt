@@ -125,6 +125,12 @@ impl Past {
         &self.tracks
     }
 
+    pub fn end(&self) -> u64
+        ensures { result ≡ self.now.end }
+    {
+        self.end
+    }
+
     pub fn lost_before(&self) -> u64
         ensures { result ≡ self.now.lost_before }
     {

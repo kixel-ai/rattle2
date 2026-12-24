@@ -1,0 +1,144 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc
+from RattleGenerated.Prelude use Some, false, length, take, true, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from Rattle.snek_ledger.specs.Steps use Has, at
+from Rattle.snek_plan.crate.given use
+    covers-all_before-given, covers-are_apart-given, covers-are_in-given, covers-are_libraries-given, covers-are_ours-given,
+    covers-are_same-given, covers-comes_before-given, covers-is_before-given, covers-is_chain-given, covers-is_in-given,
+    covers-is_name-given, crates-is_one_of-given, steps-all_bodies-given, steps-all_typings-given, steps-contracts_below-given,
+    steps-interfaces-given, steps-logic-given, steps-name-given, steps-see-given
+from Rattle.snek_plan.specs.Crates use is_one_of
+from Rattle.snek_plan.specs.Plans use IsLibrary, IsNew, IsNobody, IsPlaced, IsSomebody, is_letter
+from Rattle.snek_plan.specs.Steps use
+    all_bodies, all_typings, contracts_below, each_contracts, each_interface, interfaces, libraries, logic, name, see
+
+abbrev pub crates-is_one_of {𝓁} : crates-is_one_of-given {𝓁, _}
+crates-is_one_of = record { loop-it = λ now. is_one_of now.it-iterator now.word.now ≡ is_one_of now.list.now now.word.now }
+
+-- What is left of each list, and the step so far, make the same step as the whole list and the one at the start.
+abbrev pub steps-logic {𝓁} : steps-logic-given {𝓁, _}
+steps-logic = record {
+  loop-it = λ now. libraries now.it-iterator now.draft.old ≡ logic now.checked.now now.hashes.now now.libraries.now now.args.draft.old
+}
+
+abbrev pub steps-interfaces {𝓁} : steps-interfaces-given {𝓁, _}
+steps-interfaces = record {
+  loop-other = λ now.
+    each_interface now.it.now.below now.with.now now.end.now now.other-iterator now.draft.old
+    ≡ interfaces now.it.now.below now.with.now now.end.now now.made.now now.args.draft.old
+}
+
+abbrev pub steps-contracts_below {𝓁} : steps-contracts_below-given {𝓁, _}
+steps-contracts_below = record {
+  loop-other = λ now.
+    each_contracts now.it.now.below now.beside.now now.other-iterator now.draft.old
+    ≡ contracts_below now.it.now.below now.beside.now now.made.now now.args.draft.old
+}
+
+abbrev pub steps-all_bodies {𝓁} : steps-all_bodies-given {𝓁, _}
+steps-all_bodies = record {
+  loop-other = λ now.
+    all_bodies now.it.now.below now.other-iterator now.draft.old ≡ all_bodies now.it.now.below now.made.now now.args.draft.old
+}
+
+abbrev pub steps-all_typings {𝓁} : steps-all_typings-given {𝓁, _}
+steps-all_typings = record {
+  loop-other = λ now.
+    all_typings now.it.now.below now.other-iterator now.draft.old ≡ all_typings now.it.now.below now.made.now now.args.draft.old
+}
+
+abbrev pub steps-see {𝓁} : steps-see-given {𝓁, _}
+steps-see = record {
+  loop-file = λ now.
+    see now.it.now now.as_program now.part now.file-iterator now.draft.old
+    ≡ see now.it.now now.as_program now.part now.it.now.files now.args.draft.old
+}
+
+abbrev pub steps-name {𝓁} : steps-name-given {𝓁, _}
+steps-name = record {
+  loop-file = λ now.
+    name now.it.now now.as_program now.part now.with.now now.file-iterator now.draft.old
+    ≡ name now.it.now now.as_program now.part now.with.now now.it.now.files now.args.draft.old
+}
+
+abbrev pub covers-are_libraries {𝓁} : covers-are_libraries-given {𝓁, _}
+covers-are_libraries = record {
+  crates = λ now.
+    ((k : _) (own : _) → k < now.i → at now.made.now k ≡ Some own
+      → (one : _) × (at now.of.now.chain k ≡ Some one) × IsLibrary now.it.now.steps now.needs.now now.of.now.logic now.made.now one own)
+    × (now.i ≤ length now.made.now);
+  crates-measure = λ now. length now.made - now.i;
+}
+
+abbrev pub covers-are_same {𝓁} : covers-are_same-given {𝓁, _}
+covers-are_same = record {
+  words = λ now. (take now.i now.some.now ≡ take now.i now.others.now) × (now.i ≤ length now.some.now);
+  words-measure = λ now. length now.some - now.i;
+}
+
+abbrev pub covers-are_in {𝓁} : covers-are_in-given {𝓁, _}
+covers-are_in = record {
+  inputs = λ now.
+    ((k : _) (one : _) → k < now.i → at now.some.now k ≡ Some one → Has now.others.now one) × (now.i ≤ length now.some.now);
+  inputs-measure = λ now. length now.some - now.i;
+}
+
+abbrev pub covers-is_in {𝓁} : covers-is_in-given {𝓁, _}
+covers-is_in = record {
+  inputs = λ now. now.i ≤ length now.others.now;
+  inputs-measure = λ now. length now.others - now.i;
+}
+
+abbrev pub covers-are_apart {𝓁} : covers-are_apart-given {𝓁, _}
+covers-are_apart = record {
+  inputs = λ now. ((k : _) → k < now.i → IsNew now.inputs.now k) × (now.i ≤ length now.inputs.now);
+  inputs-measure = λ now. length now.inputs - now.i;
+}
+
+abbrev pub covers-is_before {𝓁} : covers-is_before-given {𝓁, _}
+covers-is_before = record {
+  inputs = λ now.
+    ((k : _) (a b : _) → k < now.i → at now.inputs.now k ≡ Some a → at now.inputs.now now.at ≡ Some b → a.path ≡ b.path → ⊥)
+    × (now.i ≤ now.at);
+  inputs-measure = λ now. now.at - now.i;
+}
+
+abbrev pub covers-comes_before {𝓁} : covers-comes_before-given {𝓁, _}
+covers-comes_before = record {
+  crates = λ now. IsNobody now.chain.now now.i now.name.now × (now.i ≤ now.count);
+  crates-measure = λ now. now.count - now.i;
+}
+
+abbrev pub covers-all_before {𝓁} : covers-all_before-given {𝓁, _}
+covers-all_before = record {
+  names = λ now.
+    ((k : _) (name : _) → k < now.i → at now.names.now k ≡ Some name → IsSomebody now.chain.now now.count name)
+    × (now.i ≤ length now.names.now);
+  names-measure = λ now. length now.names - now.i;
+}
+
+abbrev pub covers-is_chain {𝓁} : covers-is_chain-given {𝓁, _}
+covers-is_chain = record {
+  crates = λ now.
+    ((k : _) (one : _) → k < now.i → at now.chain.now k ≡ Some one → IsPlaced now.chain.now k one)
+    × ((k : _) (one : _) → k < now.i → suc k < length now.chain.now → at now.chain.now k ≡ Some one
+        → is_one_of now.last.now.below one.name ≡ true)
+    × (now.i ≤ length now.chain.now);
+  crates-measure = λ now. length now.chain - now.i;
+}
+
+abbrev pub covers-are_ours {𝓁} : covers-are_ours-given {𝓁, _}
+covers-are_ours = record {
+  crates = λ now.
+    ((k : _) (one : _) → k < now.i → at now.chain.now k ≡ Some one → one.is_foreign ≡ false) × (now.i ≤ length now.chain.now);
+  crates-measure = λ now. length now.chain - now.i;
+}
+
+abbrev pub covers-is_name {𝓁} : covers-is_name-given {𝓁, _}
+covers-is_name = record {
+  letters = λ now.
+    ((k : _) (letter : _) → k < now.i → at now.name.now k ≡ Some letter → is_letter letter ≡ true) × (now.i ≤ length now.name.now);
+  letters-measure = λ now. length now.name - now.i;
+}

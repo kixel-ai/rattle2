@@ -18,6 +18,7 @@ fn moq_mux_agrees() {
             "init" => moq_mux_fmp4::init_cases,
             "pass" => moq_mux_fmp4::pass_cases,
             "stream" => moq_mux_fmp4::stream_cases,
+            "catalog" => moq_mux_fmp4::catalog_cases,
             other => panic!("{other} is new"),
         };
         // A block of its own, so that a sanitizer sees a read past the end.

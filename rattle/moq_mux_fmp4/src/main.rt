@@ -6,6 +6,7 @@
 #![never_panics]
 
 pub mod cases;
+pub mod catalogs;
 pub mod heads;
 pub mod streams;
 pub mod writer;
@@ -47,7 +48,11 @@ pub fn stream_cases(bytes: &[u8]) -> u64 {
     mix(cases::stream(bytes).as_slice())
 }
 
+pub fn catalog_cases(bytes: &[u8]) -> u64 {
+    mix(cases::catalog(bytes).as_slice())
+}
+
 fn main() -> u8 {
     let bytes = [1, 0, 0, 5, 1, 1, 0, 4, 1, 4, 3, 1, 2, 3];
-    if write_cases(&bytes) ^ segment_cases(&bytes) ^ remux_cases(&bytes) ^ scale_cases(&bytes) ^ init_cases(&bytes) ^ pass_cases(&bytes) ^ stream_cases(&bytes) == 0 { 1 } else { 0 }
+    if write_cases(&bytes) ^ segment_cases(&bytes) ^ remux_cases(&bytes) ^ scale_cases(&bytes) ^ init_cases(&bytes) ^ pass_cases(&bytes) ^ stream_cases(&bytes) ^ catalog_cases(&bytes) == 0 { 1 } else { 0 }
 }

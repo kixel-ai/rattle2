@@ -1,0 +1,45 @@
+//! A connection's keys as a function of what the connection did, for tests that try many orders of it.
+
+use crate::script::{byte, bytes_of, word};
+use crate::sealing::Sealing;
+
+/// How the keys are after these steps, and what came of the last one.
+///
+/// Each step is a byte, and what it needs after it. A path leaves out no number below 63.
+pub fn replay(steps: &[u8]) -> Vec<u64> {
+    let mut rest = steps;
+    let first = word(&mut rest);
+    let seals = word(&mut rest);
+    let mut keys = Sealing::new(first, seals, word(&mut rest), u64::MAX);
+    let mut log = Vec::new();
+    'steps: while !rest.is_empty() {
+        log.clear();
+        let step = byte(&mut rest);
+        let which = byte(&mut rest);
+        match step {
+            0 => keys.install(which, byte(&mut rest)),
+            1 => keys.confirm(),
+            2 => keys.update(&mut log),
+            3 => {
+                let path = byte(&mut rest) as usize;
+                let len = byte(&mut rest) as usize;
+                let payload = bytes_of(&mut rest, len);
+                keys.seal(which, path, u64::MAX, 0, &payload, &mut log);
+            }
+            4 => keys.acked(which as usize, byte(&mut rest) as u64),
+            5 => keys.advance(word(&mut rest)),
+            6 => {
+                let now = word(&mut rest);
+                let len = byte(&mut rest) as usize;
+                let packet = bytes_of(&mut rest, len);
+                keys.receive(&packet, which as usize, None, now, &mut log);
+            }
+            _ => keys.open(u64::MAX),
+        }
+    }
+    let mut out = Vec::new();
+    keys.note(&mut out);
+    out.extend_from_slice(&log);
+    keys.finish();
+    out
+}

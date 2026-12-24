@@ -15,12 +15,20 @@ public_fn kuic_recovery::flow::receiving {
 }
 public_impl kuic_recovery::keys "HeaderKey" for "Mask"
 public_impl kuic_recovery::keys "PacketKey" for "Seal"
-public_impl kuic_recovery::keys "OpenKey" for "Seal"
+public_impl kuic_recovery::keys "OpenKey" for "Opener"
+public_impl kuic_recovery::keys "NextKeys<Seal, Opener>" for "Session"
 public_impl kuic_recovery::numbers "Random" for "Draw"
 public_fn kuic_recovery::own::own_cases {
     doc The first byte says which test, and the others change it.
     parameter bytes "&[u8]"
     result "u64"
+}
+public_fn kuic_recovery::replay::replay {
+    doc How the keys are after these steps, and what came of the last one.
+    doc
+    doc Each step is a byte, and what it needs after it. A path leaves out no number below 63.
+    parameter steps "&[u8]"
+    result "Vec<u64>" "alloc::vec::Vec"
 }
 public_fn kuic_recovery::script::fold {
     parameter log "&[u64]"
@@ -43,6 +51,17 @@ public_fn kuic_recovery::script::small {
     parameter end "u8"
     result "u8"
 }
+public_fn kuic_recovery::script::word {
+    doc Takes 8 bytes, with 0 for those that are missing.
+    parameter rest "&mut &[u8]"
+    result "u64"
+}
+public_fn kuic_recovery::script::bytes_of {
+    doc So many bytes, with 0 for those that are missing.
+    parameter rest "&mut &[u8]"
+    parameter len "usize"
+    result "Vec<u8>" "alloc::vec::Vec"
+}
 public_fn kuic_recovery::script::number_cases {
     doc Packets come and are acknowledged, and others get their numbers.
     parameter bytes "&[u8]"
@@ -63,13 +82,8 @@ public_fn kuic_recovery::script::queue_cases {
     parameter bytes "&[u8]"
     result "u64"
 }
-public_fn kuic_recovery::script::seal_cases {
-    doc Packets are sealed on several paths, while keys change and paths come and go.
-    parameter bytes "&[u8]"
-    result "u64"
-}
 public_fn kuic_recovery::script::key_cases {
-    doc Packets are opened while keys change.
+    doc Keys come and go while a connection seals and opens packets on several paths, and either side starts key phases.
     parameter bytes "&[u8]"
     result "u64"
 }
@@ -127,3 +141,4 @@ crate kuic_buffer
 crate kuic_spaces
 crate kuic_paths
 crate kuic_seal
+crate kuic_keys

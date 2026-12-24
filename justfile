@@ -254,6 +254,18 @@ ffi-bugs:
 snek-ffi-bugs *mistakes:
     quest gate snek-ffi/planted.sh {{ mistakes }}
 
+# Test the Python that `snek ffi` writes, or only these crates and tests of it on the newest CPython.
+snek-ffi-python *names:
+    quest gate snek-ffi/python/test.sh {{ names }}
+
+# Check that those tests see each mistake planted in it, or these.
+snek-ffi-python-bugs *mistakes:
+    quest gate snek-ffi/python/planted.sh {{ mistakes }}
+
+# Time the same calls through what `snek ffi` writes and through rust2's Python, and count the copies of a payload.
+snek-ffi-python-measure:
+    quest gate snek-ffi/python/measure.sh
+
 # Compare the same calls with moq's own TypeScript, and list how that differs. It gets moq from GitHub and zod from npm.
 ffi-js:
     rattle/snek.sh upstream parity/auth

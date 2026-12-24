@@ -1,0 +1,15 @@
+[package]
+name = "rattle2_spike"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+test = false
+
+[dependencies]
+spike = { workspace = true }
+
+[lints]
+workspace = true

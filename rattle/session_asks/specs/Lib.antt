@@ -1,0 +1,34 @@
+-- What a peer's claims take, and what brings about what this side wants.
+
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.session_asks.types use held-Held, routed-Part, routed-Routed
+from Rattle.session_parts.specs use Room
+from Rattle.session_parts.types use announce-Says, announce-Stepped
+from RattleGenerated.Prelude use None, Some, false, length, true, ⊤
+from std.Bool use ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- The sum of one number of each entry.
+abbrev pub total : {K V : Type 0} → (part : V → ℕ) → List (K × V) → ℕ
+total _ [] = 0
+total part (first ∷ rest) = part first.1 + total part rest
+
+-- How many bytes a claim's path has.
+abbrev pub bytes_of : held-Held → ℕ
+bytes_of held = elim held.path [ Some path ↦ length path.text | None ↦ 0 ]
+
+-- How many places it is filed at.
+abbrev pub places_of : held-Held → ℕ
+places_of held = length held.filed
+
+-- What is wanted was asked for, unless the peer has yet to answer the last edit. Then it is asked for after that. A peer
+-- with routes was asked for all, and nothing is asked for once a stream is over.
+abbrev pub Asks : routed-Routed → Type 0
+Asks it = it.is_moved ≡ true → it.is_asking || it.routing || it.finished || it.silent ≡ true
+
+-- There is no room for the next part of an edit, or there was none.
+abbrev pub Rests : List routed-Part → (old new : announce-Says) → announce-Stepped → Type 0
+Rests parts old new announce-Stepped.Idle = parts ≡ []
+Rests parts old new announce-Stepped.Full = (new ≡ old) × (Room new → ⊥)
+Rests parts old new announce-Stepped.More = ⊤

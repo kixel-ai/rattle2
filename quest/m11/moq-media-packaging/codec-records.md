@@ -16,10 +16,6 @@ The fMP4 writer declares a video whose catalog leaves out its codec record or it
 - **Compare** with `moq-mux` on its fixtures, on real streams whose size changes, and on random bytes, and test the translation as for the other parts. Plant a size without its cropping, one from the first of two parameter sets, and a keyframe that loses its sets.
 - Say in the README what is left in Rust.
 
-## Required
-
-- [Follow a changing catalog](/quest/m11/moq-media-packaging/fmp4-export-catalog.md) - describes a track by its keyframe, and changes the same files
-
 ## Closes
 
 - [Port the rest of moq-mux's fMP4 Export: catalog changes, the init deadline and sizes from codec records](https://github.com/kixel-ai/rattle2/issues/190)

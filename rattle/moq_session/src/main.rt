@@ -4,19 +4,23 @@
 //! to `generated/moq_session`.
 #![total]
 
+mod announce;
+pub mod announcing;
 pub mod cases;
 mod control;
 pub mod edge;
-pub mod life;
 mod hear;
+pub mod life;
 pub mod session;
 mod stream;
 
+pub use announcing::announce_cases;
 pub use cases::{pair_cases, peer_cases};
 pub use life::life_cases;
 
 /// 0 if the cases find nothing wrong.
 fn main() -> u8 {
     let bytes = &[80, 73, 91, 45, 12, 200, 36, 71, 28, 7, 100, 14, 254, 246, 9, 16, 83, 3, 33];
-    if pair_cases(bytes) == 0 || peer_cases(bytes) == 0 || life_cases(bytes) < life::WRONG { 1 } else { 0 }
+    let is_wrong = pair_cases(bytes) == 0 || peer_cases(bytes) == 0 || announce_cases(bytes) == 0 || life_cases(bytes) < life::WRONG;
+    if is_wrong { 1 } else { 0 }
 }

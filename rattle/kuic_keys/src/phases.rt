@@ -1,0 +1,314 @@
+//! The keys of 1-RTT, which change from one key phase to the next (RFC 9001, section 6).
+
+use kuic_fields::PathId;
+use kuic_packet::{HeaderKey, Packet, PacketKey, PartialEncode};
+use std::marker::Model;
+
+use crate::level::{Level, LevelKeys, NextKeys, PacketKeys, Pair};
+use crate::open::{Arrival, EndPacket, OpenKey, Opened, OtherPhase, Refused, other_phase};
+
+ghost { from Rattle.kuic_packet.specs use MaySeal, PacketFits, next };
+ghost { from native.List use get_elem? };
+
+/// How many packet numbers are still good for a key when the next key phase starts.
+const MARGIN: u64 = 10_000;
+
+/// The peer's key of the phase before, for packets that it sent before its update.
+#[derive(Drop)]
+struct Prev<O> {
+    open: O,
+    /// None until the peer uses newer keys, and then the update was ours.
+    end: Option<EndPacket>,
+    /// The peer's update, which we didn't answer with a packet yet.
+    update_unacked: bool,
+}
+
+/// A packet that the key of now sealed.
+#[derive(Copy, Clone, Debug)]
+struct Mark {
+    path: PathId,
+    number: u64,
+}
+
+#[keyed_by(HeaderKey, PacketKey)]
+pub struct Phases<H: HeaderKey, S: PacketKey, O> {
+    level: Level<H, S, O>,
+    next: Pair<S, O>,
+    prev: Option<Prev<O>>,
+    phase: bool,
+    /// Our next update is due when the key has no more than this left.
+    update_at: u64,
+    /// The first packet of each path in this phase, until the peer acknowledged one.
+    firsts: Vec<Mark>,
+    /// The first packet of a path in this phase, which was acknowledged, or one after it was.
+    answered: Option<Mark>,
+    ghost sealed: { specs.AllSealed level.sent firsts },
+    ghost answer: { specs.AnySealed level.sent answered },
+}
+
+/// A contract sees what the key of now sealed, and all that says when the next may take its place.
+impl<H: HeaderKey, S: PacketKey, O> Model for Phases<H, S, O> {
+    ghost Value = { specs.Phases O };
+    ghost Phases = {
+        λ level next prev phase _ _ answered.
+        record {
+            level = level;
+            bit = phase;
+            kept = elim prev [ Some it ↦ Some (specs.kept it.end it.update_unacked) | None ↦ None ];
+            answered = elim answered [ Some it ↦ Some (it.path.field-0, it.number) | None ↦ None ];
+            next = next.open
+        }
+    };
+}
+
+impl<H: HeaderKey, S: PacketKey, O: OpenKey> Phases<H, S, O> {
+    /// `first` is how many packet numbers the first key phase has before we end it.
+    pub fn new(keys: LevelKeys<H, S, O>, next: PacketKeys<S, O>, first: u64) -> Phases<H, S, O>
+        requires { (S-PacketKey.sent keys.packet.seal ≡ []) × (S-PacketKey.sent next.seal ≡ []) }
+        ensures { (result.level.sent ≡ []) × (result.kept ≡ None) × (result.answered ≡ None) }
+    {
+        let level = Level::new(keys);
+        let update_at = level.left().saturating_sub(first);
+        Phases { level, next: Pair::new(next), prev: None, phase: false, update_at, firsts: Vec::new(), answered: None }
+    }
+
+    #[inline]
+    pub fn level(&self) -> &Level<H, S, O>
+        ensures { result.now ≡ self.now.level }
+    {
+        &self.level
+    }
+
+    #[inline]
+    pub fn phase(&self) -> bool
+        ensures { result ≡ self.now.bit }
+    {
+        self.phase
+    }
+
+    #[inline]
+    pub fn keeps_prev(&self) -> bool
+        ensures { result ≡ specs.some self.now.kept }
+    {
+        self.prev.is_some()
+    }
+
+    /// Whether enough was sealed with this key.
+    #[inline]
+    pub fn is_due(&self) -> bool {
+        self.level.left() <= self.update_at
+    }
+
+    /// Whether RFC 9001, section 6.1, lets us start the next key phase, once the handshake is confirmed: the peer has to have
+    /// acknowledged a packet of this one, and no older one may still arrive.
+    #[inline]
+    pub fn may_update(&self) -> bool
+        ensures { result ≡ specs.may_update self.now }
+    {
+        self.prev.is_none() && self.answered.is_some()
+    }
+
+    /// Seals a packet with the key of now.
+    #[inline]
+    pub fn seal(&mut self, path: PathId, number: u64, skipped: u64, header: PartialEncode, packet: &mut [u8])
+        requires room { 0 < self.old.level.left }
+        requires fresh { MaySeal self.old.level.sent path.field-0 number }
+        requires protected { header.number ≢ None }
+        requires len { PacketFits header.header_len header.number self.old.level.sample (length packet.old) }
+        requires tag { header.header_len + self.old.level.tag ≤ length packet.old }
+        ensures { (length packet.new ≡ length packet.old) × specs.Seals self.old.level self.new.level path.field-0 number }
+        ensures within { length self.new.level.sent ≤ self.new.level.limit }
+        ensures next { (other : ℕ) → next self.new.level.sent other ≡ cond (eqb path.field-0 other) (number + 1) (next self.old.level.sent other) }
+        ensures same { (self.new.bit ≡ self.old.bit) × (self.new.answered ≡ self.old.answered) × (self.new.next ≡ self.old.next) }
+    {
+        self.level.seal(path, number, skipped, header, packet);
+        if self.answered.is_none() {
+            self.note_first(path, number);
+        }
+        if let Some(prev) = &mut self.prev {
+            prev.update_unacked = false;
+        }
+    }
+
+    /// Notes a packet that was just sealed, if it's the first of its path.
+    fn note_first(&mut self, path: PathId, number: u64)
+        requires { specs.IsSealed self.old.level.sent path.field-0 number }
+        ensures { self.new ≡ self.old }
+    {
+        if position(&self.firsts, path).is_none() {
+            self.firsts.push(Mark { path, number });
+        }
+    }
+
+    /// The peer acknowledged this packet of a path, which was sent, and maybe more before it.
+    pub fn on_acked(&mut self, path: PathId, number: u64)
+        ensures { (self.new.level ≡ self.old.level) × (self.new.bit ≡ self.old.bit) × (self.new.kept ≡ self.old.kept) × (self.new.next ≡ self.old.next) }
+        ensures answered {
+            elim self.new.answered [
+                Some it ↦ (self.old.answered ≡ Some it) ⊎ ((self.old.answered ≡ None) × (it.0 ≡ path.field-0) × (it.1 ≤ number))
+                | None ↦ self.old.answered ≡ None
+            ]
+        }
+        ensures sealed { elim self.new.answered [ Some it ↦ specs.IsSealed self.new.level.sent it.0 it.1 | None ↦ ⊤ ] }
+    {
+        if self.answered.is_some() {
+            return;
+        }
+        let Some(at) = position(&self.firsts, path) else { return };
+        let first = self.firsts[at];
+        if first.number <= number {
+            self.answered = Some(first);
+            self.firsts.clear();
+        }
+    }
+
+    /// A path is gone, and none has its ID again.
+    pub fn forget_path(&mut self, path: PathId)
+        ensures { self.new ≡ self.old }
+    {
+        if let Some(at) = position(&self.firsts, path) {
+            let _ = self.firsts.remove(at);
+        }
+    }
+}
+
+/// Where the mark of a path is.
+fn position(marks: &[Mark], path: PathId) -> Option<usize>
+    ensures { elim result [ Some at ↦ (at < length marks.now) × ((it : _) → get_elem? marks.now at ≡ Some it → it.path.field-0 ≡ path.field-0) | None ↦ ⊤ ] }
+{
+    let mut at = 0;
+    'marks: while at < marks.len() {
+        if marks[at].path.0 == path.0 {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+impl<H: HeaderKey, S: PacketKey + Drop, O: OpenKey + Drop> Phases<H, S, O> {
+    /// No packet of the phase before can still arrive. It does nothing while the peer didn't answer our update.
+    pub fn forget_prev(&mut self)
+        ensures { (self.new.level ≡ self.old.level) × (self.new.bit ≡ self.old.bit) × (self.new.answered ≡ self.old.answered) × (self.new.next ≡ self.old.next) }
+        ensures kept { self.new.kept ≡ specs.forgotten self.old.kept }
+    {
+        if let Some(prev) = &self.prev {
+            if prev.end.is_some() {
+                self.prev = None;
+            }
+        }
+    }
+
+    /// The next key phase starts. Its key sealed nothing yet. `end` is the packet of the peer that started it, or none if we did.
+    fn advance<N: NextKeys<S, O>>(&mut self, end: Option<EndPacket>, session: &mut N)
+        ensures { specs.Advanced self.old self.new }
+        ensures kept { self.new.kept ≡ Some (specs.kept end (specs.some end)) }
+    {
+        let next = std::mem::replace(&mut self.next, Pair::new(session.next_keys()));
+        self.firsts.clear();
+        self.answered = None;
+        let open = self.level.update(next);
+        self.prev = Some(Prev { open, end, update_unacked: end.is_some() });
+        self.phase = !self.phase;
+        self.update_at = MARGIN;
+    }
+
+    /// Starts the next key phase, if we may.
+    pub fn update<N: NextKeys<S, O>>(&mut self, session: &mut N) -> bool
+        ensures { result ≡ specs.may_update self.old }
+        ensures updated { result ≡ true → specs.Advanced self.old self.new }
+        ensures same { result ≡ false → self.new ≡ self.old }
+    {
+        if !self.may_update() {
+            return false;
+        }
+        self.advance(None, session);
+        true
+    }
+
+    /// Opens a packet in place, and follows the peer into the next key phase if this is the first packet of that.
+    pub fn open<N: NextKeys<S, O>>(&mut self, read: &Packet, packet: &mut [u8], number: u64, arrival: &Arrival, session: &mut N) -> Result<Opened, Refused>
+        requires { read.now.header_len ≤ length packet.old }
+        ensures { length packet.new ≡ length packet.old }
+        ensures inside { (it : _) → result ≡ Ok it → (it.number ≡ number) × (read.now.header_len + it.payload_len ≤ length packet.new) }
+        ensures phase { specs.Follows O-OpenKey.opens self.old self.new arrival.now.path.field-0 read.now.header_len packet.old result }
+        ensures counts { result ≢ Err types.open-Refused.Exhausted }
+    {
+        let header_len = read.header_len;
+        let is_current = read.header.key_phase() == self.phase;
+        let (is_update, payload_len) = if is_current {
+            (false, self.level.opens().decrypt(arrival.path, number, packet, header_len).ok_or(Refused::Forged)?)
+        } else {
+            self.open_other(packet, header_len, number, arrival).ok_or(Refused::Forged)?
+        };
+        if packet.is_empty() || !read.reserved_bits_valid(packet[0]) {
+            return Err(Refused::ReservedBits);
+        }
+        let end = EndPacket { path: arrival.path, number, at: arrival.at };
+        let mut update_acked = false;
+        if is_update {
+            let is_early = match &self.prev {
+                Some(prev) => prev.update_unacked,
+                None => false,
+            };
+            // A path that the peer just opened may start with an update.
+            let is_old = match arrival.highest {
+                Some(highest) => number <= highest,
+                None => false,
+            };
+            if is_early || is_old {
+                return Err(Refused::KeyUpdate);
+            }
+            self.advance(Some(end), session);
+        } else if is_current {
+            if let Some(prev) = &mut self.prev {
+                if prev.end.is_none() {
+                    prev.end = Some(end);
+                    update_acked = true;
+                }
+            }
+        }
+        Ok(Opened { number, payload_len, is_current, update_acked, is_update })
+    }
+
+    /// Opens a packet with other keys than those of now. Returns whether they were the next, and how many bytes there are.
+    #[inline(never)]
+    fn open_other(&self, packet: &mut [u8], header_len: usize, number: u64, arrival: &Arrival) -> Option<(bool, usize)>
+        requires { header_len ≤ length packet.old }
+        ensures { length packet.new ≡ length packet.old }
+        ensures inside { elim result [ Some it ↦ header_len + it.1 ≤ length packet.new | None ↦ ⊤ ] }
+        ensures opened { (it : _) → result ≡ Some it → it.0 ≡ true → O-OpenKey.opens self.now.next arrival.now.path.field-0 number header_len packet.old ≡ Some it.1 }
+    {
+        let path = arrival.path;
+        let end = match &self.prev {
+            Some(prev) => Some(prev.end),
+            None => None,
+        };
+        let phase = other_phase(end, path, number, arrival.phase_start);
+        if phase == OtherPhase::Next {
+            return Some((true, self.next.opens().decrypt(path, number, packet, header_len)?));
+        }
+        let prev = match &self.prev {
+            Some(prev) => &prev.open,
+            None => return None,
+        };
+        if phase == OtherPhase::Prev {
+            return Some((false, prev.decrypt(path, number, packet, header_len)?));
+        }
+        // A wrong key leaves any bytes, so the other one gets a copy.
+        let sealed = packet.to_vec();
+        if let Some(len) = prev.decrypt(path, number, packet, header_len) {
+            return Some((false, len));
+        }
+        packet.copy_from_slice(&sealed);
+        Some((true, self.next.opens().decrypt(path, number, packet, header_len)?))
+    }
+}
+
+impl<H: HeaderKey + Drop, S: PacketKey + Drop, O: OpenKey + Drop> Phases<H, S, O> {
+    pub fn retire(self) {
+        let Phases { level, next, prev: _, phase: _, update_at: _, firsts: _, answered: _ } = self;
+        level.retire();
+        next.retire();
+    }
+}

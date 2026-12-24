@@ -1,101 +1,92 @@
-//! All that a stream says, for tests to compare with the interpreter and with `kodecs-h265`.
+//! What Rattle's interpreter runs, for tests to compare with the translation. The tests against `kodecs-h265` compare every field
+//! in Rust instead.
+
+use std::hash::{Hash, Hasher};
 
 use crate::nal::{self, Nalu, Units};
 use crate::parser::Parser;
 use crate::slice::SliceHeader;
 use crate::sps::Sps;
-use crate::trace::Trace;
 use crate::vps::Vps;
 
 /// The most bytes of a unit.
 const MAX_BYTES: usize = 0x100_0000;
 
-/// Reads each unit of an Annex B stream.
-pub fn stream(bytes: &[u8]) -> Trace {
-    let mut out = Trace::new();
+/// FNV-1a.
+#[derive(Clone, Copy, Drop)]
+struct Fnv(u64);
+
+impl Hasher for Fnv {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.0 = (self.0 ^ *byte as u64).wrapping_mul(0x100_0000_01b3);
+        }
+    }
+}
+
+/// A hash of all that an Annex B stream says.
+pub fn stream_cases(bytes: &[u8]) -> u64 {
+    let mut hash = Fnv(0xcbf2_9ce4_8422_2325);
     let mut parser = Parser::new(MAX_BYTES);
     let mut independent: Option<SliceHeader> = None;
     let mut units = Units::new(bytes);
     'units: loop {
         match units.next(MAX_BYTES) {
-            Ok(Some(nalu)) => unit(&nalu, &mut parser, &mut independent, &mut out),
+            Ok(Some(nalu)) => unit(&nalu, &mut parser, &mut independent, &mut hash),
             Ok(None) => break,
             Err(error) => {
-                out.error(error);
+                error.hash(&mut hash);
                 break;
             }
         }
     }
-    out
+    hash.finish()
 }
 
-fn unit(nalu: &Nalu<'_>, parser: &mut Parser, independent: &mut Option<SliceHeader>, out: &mut Trace) {
-    out.byte(nalu.kind());
-    out.byte(nalu.layer());
-    out.byte(nalu.temporal_id());
-    out.number(nalu.data().len().min(0xffff_ffff) as u32);
+fn unit(nalu: &Nalu<'_>, parser: &mut Parser, independent: &mut Option<SliceHeader>, hash: &mut Fnv) {
+    nalu.kind().hash(hash);
+    nalu.layer().hash(hash);
+    nalu.temporal_id().hash(hash);
+    nalu.data().len().hash(hash);
     let kind = nalu.kind();
     if kind == nal::VPS {
-        match Vps::parse(nalu) {
-            Ok(vps) => vps.put(out),
-            Err(error) => out.error(error),
-        }
-        match parser.parse_vps(nalu) {
-            Ok(id) => out.byte(id),
-            Err(error) => out.error(error),
-        }
-        out.flag(parser.vps(0).is_some());
+        Vps::parse(nalu).hash(hash);
+        parser.parse_vps(nalu).hash(hash);
+        parser.vps(0).hash(hash);
     } else if kind == nal::SPS {
-        match Sps::parse(nalu, false) {
-            Ok(sps) => sps.put(out),
-            Err(error) => out.error(error),
+        Sps::parse_without_vui(nalu).hash(hash);
+        let id = parser.parse_sps(nalu);
+        id.hash(hash);
+        if let Some(sps) = parser.sps(id.unwrap_or(0)) {
+            sps.hash(hash);
+            sps.clone().visible_rectangle().hash(hash);
+            sps.max_dpb_size().hash(hash);
         }
-        match parser.parse_sps(nalu) {
-            Ok(id) => if let Some(sps) = parser.sps(id) {
-                sps.put(out);
-            },
-            Err(error) => out.error(error),
-        }
-        out.flag(parser.sps(0).is_some());
     } else if kind == nal::PPS {
-        match parser.parse_pps(nalu) {
-            Ok(id) => if let Some(pps) = parser.pps(id) {
-                pps.put(out);
-            },
-            Err(error) => out.error(error),
-        }
-        out.flag(parser.pps(0).is_some());
+        let id = parser.parse_pps(nalu);
+        id.hash(hash);
+        parser.pps(id.unwrap_or(0)).hash(hash);
     } else if nalu.is_slice() {
-        match parser.parse_slice(nalu) {
-            Ok(header) => slice(header, independent, out),
-            Err(error) => out.error(error),
+        let header = parser.parse_slice(nalu);
+        header.hash(hash);
+        if let Ok(header) = header {
+            slice(header, independent, hash);
         }
     }
 }
 
-fn slice(header: SliceHeader, independent: &mut Option<SliceHeader>, out: &mut Trace) {
-    header.put(out);
-    if !header.is_dependent() {
+fn slice(header: SliceHeader, independent: &mut Option<SliceHeader>, hash: &mut Fnv) {
+    if !header.dependent_slice_segment_flag {
         *independent = Some(header);
         return;
     }
     if let Some(from) = independent {
         let mut whole = header;
         whole.inherit(from);
-        whole.put(out);
+        whole.hash(hash);
     }
-}
-
-/// A hash of [`stream`]'s answer.
-pub fn stream_cases(bytes: &[u8]) -> u64 {
-    hash(stream(bytes).bytes())
-}
-
-/// FNV-1a.
-fn hash(bytes: &[u8]) -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in bytes {
-        hash = (hash ^ *byte as u64).wrapping_mul(0x100_0000_01b3);
-    }
-    hash
 }

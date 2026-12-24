@@ -1,11 +1,6 @@
-public_fn kodecs_h265::cases::stream {
-    doc Reads each unit of an Annex B stream.
-    total
-    parameter bytes "&[u8]"
-    result "Trace" "kodecs_h265::trace::Trace"
-}
+public_impl kodecs_h265::cases "Hasher" for "Fnv"
 public_fn kodecs_h265::cases::stream_cases {
-    doc A hash of [`stream`]'s answer.
+    doc A hash of all that an Annex B stream says.
     total
     parameter bytes "&[u8]"
     result "u64"
@@ -15,6 +10,10 @@ public_type kodecs_h265::error::ParseError {
     derive "Clone"
     derive "Copy"
     derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
     enum
     variant "Eof" unit
     doc It ends inside a value.
@@ -47,6 +46,9 @@ public_type kodecs_h265::error::ParseError {
     send
     sync
     implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
     drop "kodecs_h265::error::ParseError::impl-Drop::drop"
 }
 public_fn kodecs_h265::error::ensure {
@@ -57,6 +59,107 @@ public_fn kodecs_h265::error::ensure {
     clause "ensures"
 }
 public_impl kodecs_h265::error "From<rbsp::Error>" for "ParseError"
+public_type kodecs_h265::hrd::CpbSpec {
+    doc What a coded picture buffer is fed with (E.2.3).
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "bit_rate_value_minus1" "u32" public
+    doc `bit_rate_value_minus1`.
+    field "cpb_size_value_minus1" "u32" public
+    doc `cpb_size_value_minus1`.
+    field "cpb_size_du_value_minus1" "u32" public
+    doc `cpb_size_du_value_minus1`, or 0 without parameters for parts of a picture.
+    field "bit_rate_du_value_minus1" "u32" public
+    doc `bit_rate_du_value_minus1`, or 0 without parameters for parts of a picture.
+    field "cbr_flag" "bool" public
+    doc `cbr_flag`.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h265::hrd::CpbSpec::impl-Drop::drop"
+}
+public_type kodecs_h265::hrd::SubLayerHrd {
+    doc The parameters of a sub-layer (E.2.2).
+    derive "Clone"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "fixed_pic_rate_general_flag" "bool" public
+    doc `fixed_pic_rate_general_flag`.
+    field "fixed_pic_rate_within_cvs_flag" "bool" public
+    doc `fixed_pic_rate_within_cvs_flag`, which the flag above implies.
+    field "elemental_duration_in_tc_minus1" "u32" public
+    doc `elemental_duration_in_tc_minus1`.
+    field "low_delay_hrd_flag" "bool" public
+    doc `low_delay_hrd_flag`.
+    field "cpb_cnt_minus1" "u8" public
+    doc `cpb_cnt_minus1`, up to 31.
+    field "nal" "Vec<CpbSpec>" public
+    doc `cpb_cnt_minus1 + 1` buffers for NAL units, or none.
+    field "vcl" "Vec<CpbSpec>" public
+    doc `cpb_cnt_minus1 + 1` buffers for slices alone, or none.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h265::hrd::SubLayerHrd::impl-Drop::drop"
+}
+public_type kodecs_h265::hrd::Hrd {
+    doc `hrd_parameters` (E.2.2).
+    derive "Clone"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "nal_hrd_parameters_present_flag" "bool" public
+    doc `nal_hrd_parameters_present_flag`.
+    field "vcl_hrd_parameters_present_flag" "bool" public
+    doc `vcl_hrd_parameters_present_flag`.
+    field "sub_pic_hrd_params_present_flag" "bool" public
+    doc `sub_pic_hrd_params_present_flag`.
+    field "tick_divisor_minus2" "u8" public
+    doc `tick_divisor_minus2`.
+    field "du_cpb_removal_delay_increment_length_minus1" "u8" public
+    doc `du_cpb_removal_delay_increment_length_minus1`.
+    field "sub_pic_cpb_params_in_pic_timing_sei_flag" "bool" public
+    doc `sub_pic_cpb_params_in_pic_timing_sei_flag`.
+    field "dpb_output_delay_du_length_minus1" "u8" public
+    doc `dpb_output_delay_du_length_minus1`.
+    field "bit_rate_scale" "u8" public
+    doc `bit_rate_scale`.
+    field "cpb_size_scale" "u8" public
+    doc `cpb_size_scale`.
+    field "cpb_size_du_scale" "u8" public
+    doc `cpb_size_du_scale`.
+    field "initial_cpb_removal_delay_length_minus1" "u8" public
+    doc `initial_cpb_removal_delay_length_minus1`.
+    field "au_cpb_removal_delay_length_minus1" "u8" public
+    doc `au_cpb_removal_delay_length_minus1`.
+    field "dpb_output_delay_length_minus1" "u8" public
+    doc `dpb_output_delay_length_minus1`.
+    field "sub_layers" "Vec<SubLayerHrd>" public
+    doc One per sub-layer, up to 7.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h265::hrd::Hrd::impl-Drop::drop"
+}
 public_type kodecs_h265::nal::Nalu {
     doc A unit without its start code and without zeros after it.
     lifetime "'a"
@@ -202,11 +305,12 @@ public_fn kodecs_h265::nal::escapes_before {
     result "u32"
 }
 public_type kodecs_h265::parser::Parser {
+    doc The parameter sets that a stream has sent, by id.
     derive "Drop"
     field "max_bytes" "usize" private
-    field "vps" "BTreeMap<u8, Vps>" private
-    field "sps" "BTreeMap<u8, Sps>" private
-    field "pps" "BTreeMap<u8, Stored>" private
+    field "vps" "BTreeMap<u8, StoredVps>" private
+    field "sps" "BTreeMap<u8, StoredSps>" private
+    field "pps" "BTreeMap<u8, StoredPps>" private
     send
     sync
     drop "kodecs_h265::parser::Parser::impl-Drop::drop"
@@ -219,26 +323,31 @@ public_fn "kodecs_h265::parser::impl-Parser::new" {
     result "Parser" "kodecs_h265::parser::Parser"
 }
 public_fn "kodecs_h265::parser::impl-Parser::vps" {
+    doc The VPS stored under `id`.
     on "Parser" "kodecs_h265::parser::Parser"
     total
     receiver "&self" "kodecs_h265::parser::Parser"
     parameter id "u8"
-    result "Option<&Vps>" "kodecs_h265::vps::Vps"
+    result "Option<Vps>" "kodecs_h265::vps::Vps"
+    clause "ensures"
 }
 public_fn "kodecs_h265::parser::impl-Parser::sps" {
+    doc The SPS stored under `id`.
     on "Parser" "kodecs_h265::parser::Parser"
     total
     receiver "&self" "kodecs_h265::parser::Parser"
     parameter id "u8"
-    result "Option<&Sps>" "kodecs_h265::sps::Sps"
+    result "Option<Sps>" "kodecs_h265::sps::Sps"
+    clause "ensures"
 }
 public_fn "kodecs_h265::parser::impl-Parser::pps" {
-    doc It may be of an SPS that was replaced since.
+    doc The PPS stored under `id`. It may be of an SPS that was replaced since.
     on "Parser" "kodecs_h265::parser::Parser"
     total
     receiver "&self" "kodecs_h265::parser::Parser"
     parameter id "u8"
-    result "Option<&Pps>" "kodecs_h265::pps::Pps"
+    result "Option<Pps>" "kodecs_h265::pps::Pps"
+    clause "ensures"
 }
 public_fn "kodecs_h265::parser::impl-Parser::parse_vps" {
     doc Stores a VPS and gives its id. A wrong one removes the one that it would replace.
@@ -271,821 +380,1049 @@ public_fn "kodecs_h265::parser::impl-Parser::parse_slice" {
     receiver "&mut self" "kodecs_h265::parser::Parser"
     parameter nalu "&Nalu<'_>" "kodecs_h265::nal::Nalu"
     result "Result<SliceHeader, ParseError>" "kodecs_h265::slice::SliceHeader" "kodecs_h265::error::ParseError"
+    clause "ensures"
 }
-public_type kodecs_h265::pps::Deblocking {
+public_type kodecs_h265::pps::PpsRangeExtension {
+    doc `pps_range_extension` (7.3.2.3.2).
     derive "Clone"
     derive "Copy"
     derive "Drop"
-    field "disabled" "bool" public
-    field "beta_offset_div2" "i8" public
-    field "tc_offset_div2" "i8" public
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "log2_max_transform_skip_block_size_minus2" "u8" public
+    doc `log2_max_transform_skip_block_size_minus2`.
+    field "cross_component_prediction_enabled_flag" "bool" public
+    doc `cross_component_prediction_enabled_flag`.
+    field "chroma_qp_offset_list_enabled_flag" "bool" public
+    doc `chroma_qp_offset_list_enabled_flag`.
+    field "diff_cu_chroma_qp_offset_depth" "u8" public
+    doc `diff_cu_chroma_qp_offset_depth`.
+    field "chroma_qp_offset_list_len_minus1" "u8" public
+    doc `chroma_qp_offset_list_len_minus1`.
+    field "cb_qp_offset_list" "[i8; 6]" public
+    doc `cb_qp_offset_list[i]`.
+    field "cr_qp_offset_list" "[i8; 6]" public
+    doc `cr_qp_offset_list[i]`.
+    field "log2_sao_offset_scale_luma" "u8" public
+    doc `log2_sao_offset_scale_luma`.
+    field "log2_sao_offset_scale_chroma" "u8" public
+    doc `log2_sao_offset_scale_chroma`.
     send
     sync
     implements "Clone"
-    drop "kodecs_h265::pps::Deblocking::impl-Drop::drop"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h265::pps::PpsRangeExtension::impl-Drop::drop"
 }
-public_fn "kodecs_h265::pps::impl-Deblocking::read" {
-    on "Deblocking" "kodecs_h265::pps::Deblocking"
-    total
-    parameter r "&mut BitReader<'_>" "rbsp::bits::BitReader"
-    result "Result<Deblocking, ParseError>" "kodecs_h265::pps::Deblocking" "kodecs_h265::error::ParseError"
-}
-public_fn "kodecs_h265::pps::impl-Deblocking::put" {
-    on "Deblocking" "kodecs_h265::pps::Deblocking"
-    total
-    receiver "&self" "kodecs_h265::pps::Deblocking"
-    parameter out "&mut Trace" "kodecs_h265::trace::Trace"
-}
-public_type kodecs_h265::pps::Pps {
-    derive "Drop"
-    field "id" "u8" private invariant
-    field "sps" "u8" private invariant
-    field "dependent_slices" "bool" private
-    field "output_flag" "bool" private
-    field "extra_slice_bits" "u8" private
-    field "sign_data_hiding" "bool" private
-    field "cabac_init" "bool" private
-    field "inter" "Inter" private
-    field "qp" "Qp" private
-    field "slice_chroma_qp_offsets" "bool" private
-    field "weighted_pred" "bool" private
-    field "weighted_bipred" "bool" private
-    field "transquant_bypass" "bool" private
-    field "entropy_sync" "bool" private
-    field "tiles" "Tiles" private
-    field "loop_filter_across_slices" "bool" private
-    field "deblocking_control" "bool" private
-    field "deblocking_override" "bool" private
-    field "deblocking" "Deblocking" private
-    field "scaling_present" "bool" private
-    field "scaling" "ScalingLists" private
-    field "lists_modification" "bool" private
-    field "log2_parallel_merge_minus2" "u8" private
-    field "slice_header_extension" "bool" private
-    field "extensions" "Extensions" private
-    ghost "name"
-    ghost "of"
-    send
-    sync
-    drop "kodecs_h265::pps::Pps::impl-Drop::drop"
-}
-public_fn "kodecs_h265::pps::impl-Pps::id" {
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "u8"
-    clause "ensures"
-}
-public_fn "kodecs_h265::pps::impl-Pps::sps" {
-    doc The SPS that it belongs to.
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "u8"
-    clause "ensures"
-}
-public_fn "kodecs_h265::pps::impl-Pps::dependent_slices" {
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "bool"
-}
-public_fn "kodecs_h265::pps::impl-Pps::output_flag" {
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "bool"
-}
-public_fn "kodecs_h265::pps::impl-Pps::extra_slice_bits" {
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "u8"
-}
-public_fn "kodecs_h265::pps::impl-Pps::cabac_init" {
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "bool"
-}
-public_fn "kodecs_h265::pps::impl-Pps::l0_active_minus1" {
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "u8"
-    clause "ensures"
-}
-public_fn "kodecs_h265::pps::impl-Pps::l1_active_minus1" {
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "u8"
-    clause "ensures"
-}
-public_fn "kodecs_h265::pps::impl-Pps::depth_qp_offset" {
-    doc `QpBdOffsetY`.
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "i32"
-    clause "ensures"
-}
-public_fn "kodecs_h265::pps::impl-Pps::init_qp" {
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "i32"
-    clause "ensures"
-}
-public_fn "kodecs_h265::pps::impl-Pps::cb_qp_offset" {
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "i32"
-    clause "ensures"
-}
-public_fn "kodecs_h265::pps::impl-Pps::cr_qp_offset" {
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "i32"
-    clause "ensures"
-}
-public_fn "kodecs_h265::pps::impl-Pps::slice_chroma_qp_offsets" {
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "bool"
-}
-public_fn "kodecs_h265::pps::impl-Pps::weighted_pred" {
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "bool"
-}
-public_fn "kodecs_h265::pps::impl-Pps::weighted_bipred" {
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "bool"
-}
-public_fn "kodecs_h265::pps::impl-Pps::entropy_sync" {
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "bool"
-}
-public_fn "kodecs_h265::pps::impl-Pps::tiles" {
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "bool"
-}
-public_fn "kodecs_h265::pps::impl-Pps::tile_columns" {
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "u32"
-    clause "ensures"
-}
-public_fn "kodecs_h265::pps::impl-Pps::tile_rows" {
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "u32"
-    clause "ensures"
-}
-public_fn "kodecs_h265::pps::impl-Pps::loop_filter_across_slices" {
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "bool"
-}
-public_fn "kodecs_h265::pps::impl-Pps::deblocking_override" {
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "bool"
-}
-public_fn "kodecs_h265::pps::impl-Pps::deblocking" {
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "Deblocking" "kodecs_h265::pps::Deblocking"
-}
-public_fn "kodecs_h265::pps::impl-Pps::lists_modification" {
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "bool"
-}
-public_fn "kodecs_h265::pps::impl-Pps::slice_header_extension" {
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "bool"
-}
-public_fn "kodecs_h265::pps::impl-Pps::chroma_qp_offsets" {
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "bool"
-}
-public_fn "kodecs_h265::pps::impl-Pps::slice_act_qp_offsets" {
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "bool"
-}
-public_fn "kodecs_h265::pps::impl-Pps::curr_pic_ref" {
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    result "bool"
-}
-public_fn "kodecs_h265::pps::impl-Pps::peek_id" {
-    doc The id of a set that may be wrong after it.
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    parameter payload "&[u8]"
-    result "Result<u8, ParseError>" "kodecs_h265::error::ParseError"
-}
-public_fn "kodecs_h265::pps::impl-Pps::read" {
-    doc The rest, after the ids.
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    parameter r "&mut BitReader<'_>" "rbsp::bits::BitReader"
-    parameter id "u8"
-    parameter sps "&Sps" "kodecs_h265::sps::Sps"
-    result "Result<Pps, ParseError>" "kodecs_h265::pps::Pps" "kodecs_h265::error::ParseError"
-    clause "requires"
-}
-public_fn "kodecs_h265::pps::impl-Pps::finish" {
-    doc Checks what comes after it.
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    parameter r "BitReader<'_>" "rbsp::bits::BitReader"
-    result "Result<(), ParseError>" "kodecs_h265::error::ParseError"
-}
-public_fn "kodecs_h265::pps::impl-Pps::put" {
-    on "Pps" "kodecs_h265::pps::Pps"
-    total
-    receiver "&self" "kodecs_h265::pps::Pps"
-    parameter out "&mut Trace" "kodecs_h265::trace::Trace"
-}
-public_type kodecs_h265::slice::SliceHeader {
+public_type kodecs_h265::pps::PpsSccExtension {
+    doc `pps_scc_extension` (7.3.2.3.3), for screen content.
     derive "Clone"
     derive "Drop"
-    field "first_in_pic" "bool" private
-    field "no_output_of_prior_pics" "bool" private
-    field "pps" "u8" private
-    field "dependent" "bool" private
-    field "address" "u32" private
-    doc Its first coding tree block.
-    field "independent" "Independent" private
-    field "offset_len_minus1" "u8" private
-    field "entry_points" "Vec<u32>" private
-    doc How long each part is that can be decoded on its own, minus 1.
-    field "bits" "u32" private
-    doc With the NAL unit's header, but without escapes.
-    field "escapes" "u32" private
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "curr_pic_ref_enabled_flag" "bool" public
+    doc `pps_curr_pic_ref_enabled_flag`.
+    field "residual_adaptive_colour_transform_enabled_flag" "bool" public
+    doc `residual_adaptive_colour_transform_enabled_flag`.
+    field "slice_act_qp_offsets_present_flag" "bool" public
+    doc `pps_slice_act_qp_offsets_present_flag`.
+    field "act_y_qp_offset_plus5" "i8" public
+    doc `pps_act_y_qp_offset_plus5`.
+    field "act_cb_qp_offset_plus5" "i8" public
+    doc `pps_act_cb_qp_offset_plus5`.
+    field "act_cr_qp_offset_plus3" "i8" public
+    doc `pps_act_cr_qp_offset_plus3`.
+    field "palette_predictor_initializers_present_flag" "bool" public
+    doc `pps_palette_predictor_initializers_present_flag`.
+    field "num_palette_predictor_initializers" "u8" public
+    doc `pps_num_palette_predictor_initializers`.
+    field "monochrome_palette_flag" "bool" public
+    doc `monochrome_palette_flag`.
+    field "luma_bit_depth_entry_minus8" "u8" public
+    doc `luma_bit_depth_entry_minus8`.
+    field "chroma_bit_depth_entry_minus8" "u8" public
+    doc `chroma_bit_depth_entry_minus8`.
+    field "palette_predictor_initializer" "[Vec<u16>; 3]" public
+    doc `pps_palette_predictor_initializer[comp][i]`, one list per colour component coded.
     send
     sync
     implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h265::pps::PpsSccExtension::impl-Drop::drop"
+}
+public_type kodecs_h265::pps::Pps {
+    doc A picture parameter set (7.3.2.3.1).
+    derive "Clone"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "pic_parameter_set_id" "u8" public
+    doc `pps_pic_parameter_set_id`.
+    field "seq_parameter_set_id" "u8" public
+    doc `pps_seq_parameter_set_id`.
+    field "dependent_slice_segments_enabled_flag" "bool" public
+    doc `dependent_slice_segments_enabled_flag`.
+    field "output_flag_present_flag" "bool" public
+    doc `output_flag_present_flag`.
+    field "num_extra_slice_header_bits" "u8" public
+    doc `num_extra_slice_header_bits`.
+    field "sign_data_hiding_enabled_flag" "bool" public
+    doc `sign_data_hiding_enabled_flag`.
+    field "cabac_init_present_flag" "bool" public
+    doc `cabac_init_present_flag`.
+    field "num_ref_idx_l0_default_active_minus1" "u8" public
+    doc `num_ref_idx_l0_default_active_minus1`.
+    field "num_ref_idx_l1_default_active_minus1" "u8" public
+    doc `num_ref_idx_l1_default_active_minus1`.
+    field "init_qp_minus26" "i8" public
+    doc `init_qp_minus26`.
+    field "constrained_intra_pred_flag" "bool" public
+    doc `constrained_intra_pred_flag`.
+    field "transform_skip_enabled_flag" "bool" public
+    doc `transform_skip_enabled_flag`.
+    field "cu_qp_delta_enabled_flag" "bool" public
+    doc `cu_qp_delta_enabled_flag`.
+    field "diff_cu_qp_delta_depth" "u8" public
+    doc `diff_cu_qp_delta_depth`.
+    field "cb_qp_offset" "i8" public
+    doc `pps_cb_qp_offset`.
+    field "cr_qp_offset" "i8" public
+    doc `pps_cr_qp_offset`.
+    field "slice_chroma_qp_offsets_present_flag" "bool" public
+    doc `pps_slice_chroma_qp_offsets_present_flag`.
+    field "weighted_pred_flag" "bool" public
+    doc `weighted_pred_flag`.
+    field "weighted_bipred_flag" "bool" public
+    doc `weighted_bipred_flag`.
+    field "transquant_bypass_enabled_flag" "bool" public
+    doc `transquant_bypass_enabled_flag`.
+    field "tiles_enabled_flag" "bool" public
+    doc `tiles_enabled_flag`.
+    field "entropy_coding_sync_enabled_flag" "bool" public
+    doc `entropy_coding_sync_enabled_flag`.
+    field "num_tile_columns_minus1" "u8" public
+    doc `num_tile_columns_minus1`.
+    field "num_tile_rows_minus1" "u8" public
+    doc `num_tile_rows_minus1`.
+    field "uniform_spacing_flag" "bool" public
+    doc `uniform_spacing_flag`, inferred set without tiles.
+    field "column_width_minus1" "[u32; 20]" public
+    doc `colBd`'s widths (6.5.1): `column_width_minus1[i]`, signalled or derived, for every column.
+    field "row_height_minus1" "[u32; 22]" public
+    doc `rowBd`'s heights (6.5.1): `row_height_minus1[i]`, signalled or derived, for every row.
+    field "loop_filter_across_tiles_enabled_flag" "bool" public
+    doc `loop_filter_across_tiles_enabled_flag`, inferred set without tiles.
+    field "loop_filter_across_slices_enabled_flag" "bool" public
+    doc `pps_loop_filter_across_slices_enabled_flag`.
+    field "deblocking_filter_control_present_flag" "bool" public
+    doc `deblocking_filter_control_present_flag`.
+    field "deblocking_filter_override_enabled_flag" "bool" public
+    doc `deblocking_filter_override_enabled_flag`.
+    field "deblocking_filter_disabled_flag" "bool" public
+    doc `pps_deblocking_filter_disabled_flag`.
+    field "beta_offset_div2" "i8" public
+    doc `pps_beta_offset_div2`.
+    field "tc_offset_div2" "i8" public
+    doc `pps_tc_offset_div2`.
+    field "scaling_list_data_present_flag" "bool" public
+    doc `pps_scaling_list_data_present_flag`.
+    field "scaling_list" "ScalingLists" public
+    doc The scaling lists signalled, or the SPS's when not (7.4.3.3.1).
+    field "lists_modification_present_flag" "bool" public
+    doc `lists_modification_present_flag`.
+    field "log2_parallel_merge_level_minus2" "u8" public
+    doc `log2_parallel_merge_level_minus2`.
+    field "slice_segment_header_extension_present_flag" "bool" public
+    doc `slice_segment_header_extension_present_flag`.
+    field "extension_present_flag" "bool" public
+    doc `pps_extension_present_flag`.
+    field "range_extension_flag" "bool" public
+    doc `pps_range_extension_flag`.
+    field "range_extension" "PpsRangeExtension" public
+    doc `pps_range_extension`.
+    field "scc_extension_flag" "bool" public
+    doc `pps_scc_extension_flag`.
+    field "scc_extension" "PpsSccExtension" public
+    doc `pps_scc_extension`.
+    field "extension_4bits" "u8" public
+    doc `pps_extension_4bits`: extension data, which is skipped, follows when nonzero.
+    field "qp_bd_offset_y" "u32" public
+    doc `QpBdOffsetY` (7-5).
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h265::pps::Pps::impl-Drop::drop"
+}
+public_type kodecs_h265::ptl::ProfileInfo {
+    doc A profile and tier, and what the stream says that it keeps to (7.3.3).
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "profile_space" "u8" public
+    doc `general_profile_space`, up to 3.
+    field "tier_flag" "bool" public
+    doc `general_tier_flag`.
+    field "profile_idc" "u8" public
+    doc `general_profile_idc`, up to 31.
+    field "profile_compatibility_flag" "[bool; 32]" public
+    doc `general_profile_compatibility_flag`, by profile.
+    field "constraint_indicator_flags" "[u8; 6]" public
+    doc All 48 bits of the constraint flags, also those that the profile leaves reserved.
+    field "progressive_source_flag" "bool" public
+    doc `general_progressive_source_flag`.
+    field "interlaced_source_flag" "bool" public
+    doc `general_interlaced_source_flag`.
+    field "non_packed_constraint_flag" "bool" public
+    doc `general_non_packed_constraint_flag`.
+    field "frame_only_constraint_flag" "bool" public
+    doc `general_frame_only_constraint_flag`.
+    field "max_12bit_constraint_flag" "bool" public
+    doc `general_max_12bit_constraint_flag`. This and those below are false if the profile doesn't define them.
+    field "max_10bit_constraint_flag" "bool" public
+    doc `general_max_10bit_constraint_flag`.
+    field "max_8bit_constraint_flag" "bool" public
+    doc `general_max_8bit_constraint_flag`.
+    field "max_422chroma_constraint_flag" "bool" public
+    doc `general_max_422chroma_constraint_flag`.
+    field "max_420chroma_constraint_flag" "bool" public
+    doc `general_max_420chroma_constraint_flag`.
+    field "max_monochrome_constraint_flag" "bool" public
+    doc `general_max_monochrome_constraint_flag`.
+    field "intra_constraint_flag" "bool" public
+    doc `general_intra_constraint_flag`.
+    field "one_picture_only_constraint_flag" "bool" public
+    doc `general_one_picture_only_constraint_flag`.
+    field "lower_bit_rate_constraint_flag" "bool" public
+    doc `general_lower_bit_rate_constraint_flag`.
+    field "max_14bit_constraint_flag" "bool" public
+    doc `general_max_14bit_constraint_flag`.
+    field "inbld_flag" "bool" public
+    doc `general_inbld_flag`.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h265::ptl::ProfileInfo::impl-Drop::drop"
+}
+public_type kodecs_h265::ptl::ProfileTierLevel {
+    doc `profile_tier_level` (7.3.3).
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "general" "ProfileInfo" public
+    doc The `general_` fields.
+    field "general_level_idc" "u8" public
+    doc `general_level_idc`, 30 times the level. It can be any number.
+    field "sub_layer_profile_present_flag" "[bool; 6]" public
+    doc `sub_layer_profile_present_flag`.
+    field "sub_layer_level_present_flag" "[bool; 6]" public
+    doc `sub_layer_level_present_flag`.
+    field "sub_layer" "[ProfileInfo; 6]" public
+    doc The `sub_layer_` fields, where present.
+    field "sub_layer_level_idc" "[u8; 6]" public
+    doc `sub_layer_level_idc`, where present, else 0.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h265::ptl::ProfileTierLevel::impl-Drop::drop"
+}
+public_type kodecs_h265::rps::ShortTermRefPicSet {
+    doc `st_ref_pic_set` (7.3.7), with the pictures that 7.4.8 derives.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "inter_ref_pic_set_prediction_flag" "bool" public
+    doc `inter_ref_pic_set_prediction_flag`.
+    field "delta_idx_minus1" "u8" public
+    doc `delta_idx_minus1`.
+    field "delta_rps_sign" "bool" public
+    doc `delta_rps_sign`.
+    field "abs_delta_rps_minus1" "u16" public
+    doc `abs_delta_rps_minus1`.
+    field "num_negative_pics" "u8" public
+    doc `NumNegativePics`: how many pictures are before the current one in output order.
+    field "num_positive_pics" "u8" public
+    doc `NumPositivePics`: how many are after it. Both together are up to 16.
+    field "used_by_curr_pic_s0" "[bool; 16]" public
+    doc `UsedByCurrPicS0`: whether the current picture uses each one before it.
+    field "used_by_curr_pic_s1" "[bool; 16]" public
+    doc `UsedByCurrPicS1`: the same for those after it.
+    field "delta_poc_s0" "[i32; 16]" public
+    doc `DeltaPocS0`: how far each one before it is, from the nearest.
+    field "delta_poc_s1" "[i32; 16]" public
+    doc `DeltaPocS1`: the same for those after it.
+    field "num_delta_pocs" "u32" public
+    doc `NumDeltaPocs`: both numbers together.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h265::rps::ShortTermRefPicSet::impl-Drop::drop"
+}
+public_type kodecs_h265::scaling::ScalingLists {
+    doc `scaling_list_data` (7.3.4), or the lists that stand for it. No coefficient is 0.
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "scaling_list_dc_coef_minus8_16x16" "[i16; 6]" public
+    doc `scaling_list_dc_coef_minus8` of the 16x16 lists, by matrix.
+    field "scaling_list_dc_coef_minus8_32x32" "[i16; 6]" public
+    doc `scaling_list_dc_coef_minus8` of the 32x32 lists, by matrix.
+    field "scaling_list_4x4" "[[u8; 16]; 6]" public
+    doc `ScalingList` of the 4x4 blocks, by matrix.
+    field "scaling_list_8x8" "[[u8; 64]; 6]" public
+    doc `ScalingList` of the 8x8 blocks, by matrix.
+    field "scaling_list_16x16" "[[u8; 64]; 6]" public
+    doc `ScalingList` of the 16x16 blocks, by matrix.
+    field "scaling_list_32x32" "[[u8; 64]; 6]" public
+    doc `ScalingList` of the 32x32 blocks, by matrix.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h265::scaling::ScalingLists::impl-Drop::drop"
+}
+public_type kodecs_h265::slice::SliceType {
+    doc `slice_type` (table 7-7).
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    enum
+    variant "B" unit
+    doc It predicts from one or two pictures for each block.
+    variant "P" unit
+    doc It predicts from one picture for each block.
+    variant "I" unit
+    doc It predicts from no other picture.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h265::slice::SliceType::impl-Drop::drop"
+}
+public_type kodecs_h265::slice::RefPicListModification {
+    doc `ref_pic_lists_modification` (7.3.6.2): another order for the pictures of each list.
+    derive "Clone"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "ref_pic_list_modification_flag_l0" "bool" public
+    doc `ref_pic_list_modification_flag_l0`.
+    field "list_entry_l0" "Vec<u32>" public
+    doc `list_entry_l0`, one for each active picture, or none.
+    field "ref_pic_list_modification_flag_l1" "bool" public
+    doc `ref_pic_list_modification_flag_l1`.
+    field "list_entry_l1" "Vec<u32>" public
+    doc `list_entry_l1`, one for each active picture, or none.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h265::slice::RefPicListModification::impl-Drop::drop"
+}
+public_type kodecs_h265::slice::PredWeightTable {
+    doc `pred_weight_table` (7.3.6.3).
+    derive "Clone"
+    derive "Copy"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "luma_log2_weight_denom" "u8" public
+    doc `luma_log2_weight_denom`.
+    field "delta_chroma_log2_weight_denom" "i8" public
+    doc `delta_chroma_log2_weight_denom`.
+    field "chroma_log2_weight_denom" "u8" public
+    doc `ChromaLog2WeightDenom`.
+    field "luma_weight_l0_flag" "[bool; 15]" public
+    doc `luma_weight_l0_flag[i]`.
+    field "chroma_weight_l0_flag" "[bool; 15]" public
+    doc `chroma_weight_l0_flag[i]`.
+    field "delta_luma_weight_l0" "[i8; 15]" public
+    doc `delta_luma_weight_l0[i]`.
+    field "luma_offset_l0" "[i16; 15]" public
+    doc `luma_offset_l0[i]`.
+    field "delta_chroma_weight_l0" "[[i8; 2]; 15]" public
+    doc `delta_chroma_weight_l0[i][j]`, Cb then Cr.
+    field "delta_chroma_offset_l0" "[[i32; 2]; 15]" public
+    doc `delta_chroma_offset_l0[i][j]`, Cb then Cr.
+    field "luma_weight_l1_flag" "[bool; 15]" public
+    doc `luma_weight_l1_flag[i]`.
+    field "chroma_weight_l1_flag" "[bool; 15]" public
+    doc `chroma_weight_l1_flag[i]`.
+    field "delta_luma_weight_l1" "[i8; 15]" public
+    doc `delta_luma_weight_l1[i]`.
+    field "luma_offset_l1" "[i16; 15]" public
+    doc `luma_offset_l1[i]`.
+    field "delta_chroma_weight_l1" "[[i8; 2]; 15]" public
+    doc `delta_chroma_weight_l1[i][j]`, Cb then Cr.
+    field "delta_chroma_offset_l1" "[[i32; 2]; 15]" public
+    doc `delta_chroma_offset_l1[i][j]`, Cb then Cr.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h265::slice::PredWeightTable::impl-Drop::drop"
+}
+public_type kodecs_h265::slice::SliceHeader {
+    doc `slice_segment_header` (7.3.6.1), with what 7.4.7.1 derives from it.
+    derive "Clone"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "first_slice_segment_in_pic_flag" "bool" public
+    doc `first_slice_segment_in_pic_flag`.
+    field "no_output_of_prior_pics_flag" "bool" public
+    doc `no_output_of_prior_pics_flag`.
+    field "pic_parameter_set_id" "u8" public
+    doc `slice_pic_parameter_set_id`.
+    field "dependent_slice_segment_flag" "bool" public
+    doc `dependent_slice_segment_flag`: what comes after `segment_address` is then what is inferred, until [`SliceHeader::inherit`].
+    field "segment_address" "u32" public
+    doc `slice_segment_address`.
+    field "type_" "SliceType" public
+    doc `slice_type`.
+    field "pic_output_flag" "bool" public
+    doc `pic_output_flag`, inferred set when absent.
+    field "colour_plane_id" "u8" public
+    doc `colour_plane_id`.
+    field "pic_order_cnt_lsb" "u16" public
+    doc `slice_pic_order_cnt_lsb`, 0 for an IDR picture.
+    field "short_term_ref_pic_set_sps_flag" "bool" public
+    doc `short_term_ref_pic_set_sps_flag`.
+    field "short_term_ref_pic_set" "ShortTermRefPicSet" public
+    doc The `st_ref_pic_set` the header carries itself, when it names none of the SPS's.
+    field "short_term_ref_pic_set_idx" "u8" public
+    doc `short_term_ref_pic_set_idx`.
+    field "num_long_term_sps" "u8" public
+    doc `num_long_term_sps`.
+    field "num_long_term_pics" "u8" public
+    doc `num_long_term_pics`.
+    field "lt_idx_sps" "[u8; 16]" public
+    doc `lt_idx_sps[i]`.
+    field "poc_lsb_lt" "[u32; 16]" public
+    doc `PocLsbLt[i]`.
+    field "used_by_curr_pic_lt" "[bool; 16]" public
+    doc `UsedByCurrPicLt[i]`.
+    field "delta_poc_msb_present_flag" "[bool; 16]" public
+    doc `delta_poc_msb_present_flag[i]`.
+    field "delta_poc_msb_cycle_lt" "[u32; 16]" public
+    doc `DeltaPocMsbCycleLt[i]` (7-52).
+    field "temporal_mvp_enabled_flag" "bool" public
+    doc `slice_temporal_mvp_enabled_flag`.
+    field "sao_luma_flag" "bool" public
+    doc `slice_sao_luma_flag`.
+    field "sao_chroma_flag" "bool" public
+    doc `slice_sao_chroma_flag`.
+    field "num_ref_idx_active_override_flag" "bool" public
+    doc `num_ref_idx_active_override_flag`.
+    field "num_ref_idx_l0_active_minus1" "u8" public
+    doc `num_ref_idx_l0_active_minus1`, signalled or the PPS's default.
+    field "num_ref_idx_l1_active_minus1" "u8" public
+    doc `num_ref_idx_l1_active_minus1`, signalled or the PPS's default.
+    field "ref_pic_list_modification" "RefPicListModification" public
+    doc `ref_pic_lists_modification`.
+    field "mvd_l1_zero_flag" "bool" public
+    doc `mvd_l1_zero_flag`.
+    field "cabac_init_flag" "bool" public
+    doc `cabac_init_flag`.
+    field "collocated_from_l0_flag" "bool" public
+    doc `collocated_from_l0_flag`, inferred set when absent.
+    field "collocated_ref_idx" "u8" public
+    doc `collocated_ref_idx`.
+    field "pred_weight_table" "PredWeightTable" public
+    doc `pred_weight_table`.
+    field "five_minus_max_num_merge_cand" "u8" public
+    doc `five_minus_max_num_merge_cand`.
+    field "use_integer_mv_flag" "bool" public
+    doc `use_integer_mv_flag`, inferred from `motion_vector_resolution_control_idc` when absent.
+    field "qp_delta" "i8" public
+    doc `slice_qp_delta`.
+    field "cb_qp_offset" "i8" public
+    doc `slice_cb_qp_offset`.
+    field "cr_qp_offset" "i8" public
+    doc `slice_cr_qp_offset`.
+    field "slice_act_y_qp_offset" "i8" public
+    doc `slice_act_y_qp_offset`.
+    field "slice_act_cb_qp_offset" "i8" public
+    doc `slice_act_cb_qp_offset`.
+    field "slice_act_cr_qp_offset" "i8" public
+    doc `slice_act_cr_qp_offset`.
+    field "cu_chroma_qp_offset_enabled_flag" "bool" public
+    doc `cu_chroma_qp_offset_enabled_flag`.
+    field "deblocking_filter_override_flag" "bool" public
+    doc `deblocking_filter_override_flag`.
+    field "deblocking_filter_disabled_flag" "bool" public
+    doc `slice_deblocking_filter_disabled_flag`, inferred from the PPS when absent.
+    field "beta_offset_div2" "i8" public
+    doc `slice_beta_offset_div2`, inferred from the PPS when absent.
+    field "tc_offset_div2" "i8" public
+    doc `slice_tc_offset_div2`, inferred from the PPS when absent.
+    field "loop_filter_across_slices_enabled_flag" "bool" public
+    doc `slice_loop_filter_across_slices_enabled_flag`, inferred from the PPS when absent.
+    field "num_entry_point_offsets" "u32" public
+    doc `num_entry_point_offsets`.
+    field "offset_len_minus1" "u8" public
+    doc `offset_len_minus1`.
+    field "entry_point_offset_minus1" "Vec<u32>" public
+    doc `entry_point_offset_minus1[i]`.
+    field "num_pic_total_curr" "u32" public
+    doc `NumPicTotalCurr` (7-55).
+    field "header_bit_size" "u32" public
+    doc The header's size in bits, NAL unit header included and emulation prevention excluded:
+    doc slice data starts at byte `header_bit_size / 8` of the unescaped NAL unit.
+    field "n_emulation_prevention_bytes" "u32" public
+    doc The emulation prevention bytes the header holds.
+    field "curr_rps_idx" "u8" public
+    doc `CurrRpsIdx`: the SPS's set the picture uses, or `num_short_term_ref_pic_sets` for the
+    doc header's own.
+    field "st_rps_bits" "u32" public
+    doc The bits of the header's own `st_ref_pic_set`, emulation prevention excluded.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
     drop "kodecs_h265::slice::SliceHeader::impl-Drop::drop"
 }
-public_fn "kodecs_h265::slice::impl-SliceHeader::is_dependent" {
-    doc Whether it takes most of its header from an independent slice segment before it.
-    on "SliceHeader" "kodecs_h265::slice::SliceHeader"
-    total
-    receiver "&self" "kodecs_h265::slice::SliceHeader"
-    result "bool"
-}
 public_fn "kodecs_h265::slice::impl-SliceHeader::inherit" {
-    doc Takes what a dependent segment leaves out from the independent one.
+    doc Takes what a dependent segment leaves out from the independent one before it.
     on "SliceHeader" "kodecs_h265::slice::SliceHeader"
     total
     receiver "&mut self" "kodecs_h265::slice::SliceHeader"
     parameter from "&SliceHeader" "kodecs_h265::slice::SliceHeader"
 }
-public_fn "kodecs_h265::slice::impl-SliceHeader::read" {
-    doc The header from its first bit. `pps` is the one that it names, and `sps` the one that this names.
-    on "SliceHeader" "kodecs_h265::slice::SliceHeader"
-    total
-    parameter r "&mut BitReader<'_>" "rbsp::bits::BitReader"
-    parameter nalu "&Nalu<'_>" "kodecs_h265::nal::Nalu"
-    parameter sps "&Sps" "kodecs_h265::sps::Sps"
-    parameter pps "&Pps" "kodecs_h265::pps::Pps"
-    result "Result<SliceHeader, ParseError>" "kodecs_h265::slice::SliceHeader" "kodecs_h265::error::ParseError"
-}
-public_fn "kodecs_h265::slice::impl-SliceHeader::put" {
-    on "SliceHeader" "kodecs_h265::slice::SliceHeader"
-    total
-    receiver "&self" "kodecs_h265::slice::SliceHeader"
-    parameter out "&mut Trace" "kodecs_h265::trace::Trace"
-}
-public_type kodecs_h265::sps::Format {
-    doc The format of the pictures.
+public_type kodecs_h265::sps::SpsRangeExtension {
+    doc `sps_range_extension` (7.3.2.2.2).
     derive "Clone"
     derive "Copy"
     derive "Drop"
-    field "chroma_format_idc" "u8" private
-    field "separate_colour_planes" "bool" private
-    field "width" "u16" private invariant
-    field "height" "u16" private invariant
-    field "has_window" "bool" private
-    field "window" "[u32; 4]" private
-    doc What isn't shown at the left, right, top and bottom.
-    field "depth_luma_minus8" "u8" private invariant
-    field "depth_chroma_minus8" "u8" private invariant
-    ghost "wide"
-    ghost "high"
-    ghost "deep"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "transform_skip_rotation_enabled_flag" "bool" public
+    doc `transform_skip_rotation_enabled_flag`.
+    field "transform_skip_context_enabled_flag" "bool" public
+    doc `transform_skip_context_enabled_flag`.
+    field "implicit_rdpcm_enabled_flag" "bool" public
+    doc `implicit_rdpcm_enabled_flag`.
+    field "explicit_rdpcm_enabled_flag" "bool" public
+    doc `explicit_rdpcm_enabled_flag`.
+    field "extended_precision_processing_flag" "bool" public
+    doc `extended_precision_processing_flag`.
+    field "intra_smoothing_disabled_flag" "bool" public
+    doc `intra_smoothing_disabled_flag`.
+    field "high_precision_offsets_enabled_flag" "bool" public
+    doc `high_precision_offsets_enabled_flag`.
+    field "persistent_rice_adaptation_enabled_flag" "bool" public
+    doc `persistent_rice_adaptation_enabled_flag`.
+    field "cabac_bypass_alignment_enabled_flag" "bool" public
+    doc `cabac_bypass_alignment_enabled_flag`.
     send
     sync
     implements "Clone"
-    drop "kodecs_h265::sps::Format::impl-Drop::drop"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h265::sps::SpsRangeExtension::impl-Drop::drop"
 }
-public_fn "kodecs_h265::sps::impl-Format::separate_colour_planes" {
-    on "Format" "kodecs_h265::sps::Format"
-    total
-    receiver "&self" "kodecs_h265::sps::Format"
-    result "bool"
+public_type kodecs_h265::sps::SpsSccExtension {
+    doc `sps_scc_extension` (7.3.2.2.3), for screen content.
+    derive "Clone"
+    derive "Drop"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "curr_pic_ref_enabled_flag" "bool" public
+    doc `sps_curr_pic_ref_enabled_flag`.
+    field "palette_mode_enabled_flag" "bool" public
+    doc `palette_mode_enabled_flag`.
+    field "palette_max_size" "u8" public
+    doc `palette_max_size`.
+    field "delta_palette_max_predictor_size" "u8" public
+    doc `delta_palette_max_predictor_size`.
+    field "palette_predictor_initializers_present_flag" "bool" public
+    doc `sps_palette_predictor_initializers_present_flag`.
+    field "num_palette_predictor_initializers_minus1" "u8" public
+    doc `sps_num_palette_predictor_initializers_minus1`.
+    field "palette_predictor_initializer" "[Vec<u16>; 3]" public
+    doc `sps_palette_predictor_initializer[comp][i]`, one list per colour component coded.
+    field "motion_vector_resolution_control_idc" "u8" public
+    doc `motion_vector_resolution_control_idc`.
+    field "intra_boundary_filtering_disabled_flag" "bool" public
+    doc `intra_boundary_filtering_disabled_flag`.
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h265::sps::SpsSccExtension::impl-Drop::drop"
 }
-public_fn "kodecs_h265::sps::impl-Format::chroma" {
-    doc `ChromaArrayType`, which is 0 without chroma or where each plane is a picture of its own.
-    on "Format" "kodecs_h265::sps::Format"
-    total
-    receiver "&self" "kodecs_h265::sps::Format"
-    result "u8"
-}
-public_fn "kodecs_h265::sps::impl-Format::depth_luma_minus8" {
-    on "Format" "kodecs_h265::sps::Format"
-    total
-    receiver "&self" "kodecs_h265::sps::Format"
-    result "u8"
-    clause "ensures"
-}
-public_fn "kodecs_h265::sps::impl-Format::depth_chroma_minus8" {
-    on "Format" "kodecs_h265::sps::Format"
-    total
-    receiver "&self" "kodecs_h265::sps::Format"
-    result "u8"
-    clause "ensures"
-}
-public_type kodecs_h265::sps::Blocks {
-    doc How a picture is split into blocks. The sizes are powers of 2.
+public_type kodecs_h265::sps::Point {
+    doc A corner of a [`Rect`].
     derive "Clone"
     derive "Copy"
     derive "Drop"
-    field "min_coding_minus3" "u8" private invariant
-    field "coding_range" "u8" private invariant
-    field "min_transform_minus2" "u8" private invariant
-    field "transform_range" "u8" private invariant
-    field "max_depth_inter" "u8" private
-    field "max_depth_intra" "u8" private
-    field "columns" "u32" private invariant
-    doc How many coding tree blocks a picture is wide and high.
-    field "rows" "u32" private invariant
-    ghost "coding"
-    ghost "transform"
-    ghost "wide"
-    ghost "high"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "x" "u32" public
+    doc From the left.
+    field "y" "u32" public
+    doc From the top.
     send
     sync
     implements "Clone"
-    drop "kodecs_h265::sps::Blocks::impl-Drop::drop"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h265::sps::Point::impl-Drop::drop"
 }
-public_fn "kodecs_h265::sps::impl-Blocks::coding_range" {
-    doc How many times a coding tree block can be split.
-    on "Blocks" "kodecs_h265::sps::Blocks"
-    total
-    receiver "&self" "kodecs_h265::sps::Blocks"
-    result "u8"
-    clause "ensures"
-}
-public_fn "kodecs_h265::sps::impl-Blocks::tree" {
-    doc The size of a coding tree block, as a power of 2.
-    on "Blocks" "kodecs_h265::sps::Blocks"
-    total
-    receiver "&self" "kodecs_h265::sps::Blocks"
-    result "u8"
-    clause "ensures"
-}
-public_fn "kodecs_h265::sps::impl-Blocks::max_transform" {
-    doc The size of the largest transform block, as a power of 2.
-    on "Blocks" "kodecs_h265::sps::Blocks"
-    total
-    receiver "&self" "kodecs_h265::sps::Blocks"
-    result "u8"
-    clause "ensures"
-}
-public_fn "kodecs_h265::sps::impl-Blocks::columns" {
-    on "Blocks" "kodecs_h265::sps::Blocks"
-    total
-    receiver "&self" "kodecs_h265::sps::Blocks"
-    result "u32"
-    clause "ensures"
-}
-public_fn "kodecs_h265::sps::impl-Blocks::rows" {
-    on "Blocks" "kodecs_h265::sps::Blocks"
-    total
-    receiver "&self" "kodecs_h265::sps::Blocks"
-    result "u32"
-    clause "ensures"
-}
-public_fn "kodecs_h265::sps::impl-Blocks::count" {
-    on "Blocks" "kodecs_h265::sps::Blocks"
-    total
-    receiver "&self" "kodecs_h265::sps::Blocks"
-    result "u32"
-    clause "ensures"
-}
-public_type kodecs_h265::sps::LongTerm {
-    doc The long-term reference pictures that a slice can name by their number.
+public_type kodecs_h265::sps::Rect {
+    doc A part of a picture, in luma samples.
     derive "Clone"
     derive "Copy"
     derive "Drop"
-    field "present" "bool" private
-    field "count" "u8" private invariant
-    field "lsbs" "[u32; 32]" private
-    field "used" "[bool; 32]" private
-    ghost "few"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "min" "Point" public
+    doc Its first sample.
+    field "max" "Point" public
+    doc What its last sample is before, in both directions.
     send
     sync
     implements "Clone"
-    drop "kodecs_h265::sps::LongTerm::impl-Drop::drop"
-}
-public_fn "kodecs_h265::sps::impl-LongTerm::present" {
-    on "LongTerm" "kodecs_h265::sps::LongTerm"
-    total
-    receiver "&self" "kodecs_h265::sps::LongTerm"
-    result "bool"
-}
-public_fn "kodecs_h265::sps::impl-LongTerm::count" {
-    on "LongTerm" "kodecs_h265::sps::LongTerm"
-    total
-    receiver "&self" "kodecs_h265::sps::LongTerm"
-    result "u8"
-    clause "ensures"
-}
-public_fn "kodecs_h265::sps::impl-LongTerm::picture" {
-    doc The low bits of a picture's number, and whether the current one uses it.
-    on "LongTerm" "kodecs_h265::sps::LongTerm"
-    total
-    receiver "&self" "kodecs_h265::sps::LongTerm"
-    parameter index "u8"
-    result "(u32, bool)"
-    clause "requires"
-}
-public_type kodecs_h265::sps::Palette {
-    doc The colours that a picture's palettes start with.
-    derive "Drop"
-    field "luma" "Vec<u16>" private
-    field "cb" "Vec<u16>" private
-    field "cr" "Vec<u16>" private
-    send
-    sync
-    drop "kodecs_h265::sps::Palette::impl-Drop::drop"
-}
-public_fn "kodecs_h265::sps::impl-Palette::empty" {
-    on "Palette" "kodecs_h265::sps::Palette"
-    total
-    result "Palette" "kodecs_h265::sps::Palette"
-}
-public_fn "kodecs_h265::sps::impl-Palette::read" {
-    on "Palette" "kodecs_h265::sps::Palette"
-    total
-    parameter r "&mut BitReader<'_>" "rbsp::bits::BitReader"
-    parameter count "u8"
-    parameter chroma "bool"
-    parameter depth_luma_minus8 "u8"
-    parameter depth_chroma_minus8 "u8"
-    result "Result<Palette, ParseError>" "kodecs_h265::sps::Palette" "kodecs_h265::error::ParseError"
-    clause "requires"
-}
-public_fn "kodecs_h265::sps::impl-Palette::put" {
-    on "Palette" "kodecs_h265::sps::Palette"
-    total
-    receiver "&self" "kodecs_h265::sps::Palette"
-    parameter out "&mut Trace" "kodecs_h265::trace::Trace"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h265::sps::Rect::impl-Drop::drop"
 }
 public_type kodecs_h265::sps::Sps {
-    derive "Drop"
-    field "vps" "u8" private
-    field "max_sub_layers_minus1" "u8" private
-    field "temporal_id_nesting" "bool" private
-    field "ptl" "ProfileTierLevel" private
-    field "id" "u8" private invariant
-    field "format" "Format" private
-    field "poc_bits_minus4" "u8" private invariant
-    field "ordering_present" "bool" private
-    field "ordering" "Ordering" private
-    field "blocks" "Blocks" private
-    field "scaling_enabled" "bool" private
-    field "scaling_present" "bool" private
-    field "scaling" "ScalingLists" private
-    field "asymmetric_motion_partitions" "bool" private
-    field "sample_adaptive_offset" "bool" private
-    field "pcm" "Pcm" private
-    field "sets" "Vec<RefPicSet>" private invariant
-    field "long_term" "LongTerm" private
-    field "temporal_mvp" "bool" private
-    field "strong_intra_smoothing" "bool" private
-    field "vui" "Option<Vui>" private
-    doc `None` also if the caller didn't want it.
-    field "extensions" "Extensions" private
-    ghost "name"
-    ghost "poc"
-    ghost "few_sets"
-    send
-    sync
-    drop "kodecs_h265::sps::Sps::impl-Drop::drop"
-}
-public_fn "kodecs_h265::sps::impl-Sps::id" {
-    on "Sps" "kodecs_h265::sps::Sps"
-    total
-    receiver "&self" "kodecs_h265::sps::Sps"
-    result "u8"
-    clause "ensures"
-}
-public_fn "kodecs_h265::sps::impl-Sps::format" {
-    on "Sps" "kodecs_h265::sps::Sps"
-    total
-    receiver "&self" "kodecs_h265::sps::Sps"
-    result "&Format" "kodecs_h265::sps::Format"
-}
-public_fn "kodecs_h265::sps::impl-Sps::blocks" {
-    on "Sps" "kodecs_h265::sps::Sps"
-    total
-    receiver "&self" "kodecs_h265::sps::Sps"
-    result "&Blocks" "kodecs_h265::sps::Blocks"
-}
-public_fn "kodecs_h265::sps::impl-Sps::poc_bits" {
-    doc How many bits of a picture's number a slice has.
-    on "Sps" "kodecs_h265::sps::Sps"
-    total
-    receiver "&self" "kodecs_h265::sps::Sps"
-    result "u32"
-    clause "ensures"
-}
-public_fn "kodecs_h265::sps::impl-Sps::max_pics" {
-    doc How many pictures a slice can name.
-    on "Sps" "kodecs_h265::sps::Sps"
-    total
-    receiver "&self" "kodecs_h265::sps::Sps"
-    result "u8"
-    clause "ensures"
-}
-public_fn "kodecs_h265::sps::impl-Sps::scaling_enabled" {
-    on "Sps" "kodecs_h265::sps::Sps"
-    total
-    receiver "&self" "kodecs_h265::sps::Sps"
-    result "bool"
-}
-public_fn "kodecs_h265::sps::impl-Sps::scaling" {
-    on "Sps" "kodecs_h265::sps::Sps"
-    total
-    receiver "&self" "kodecs_h265::sps::Sps"
-    result "ScalingLists" "kodecs_h265::scaling::ScalingLists"
-}
-public_fn "kodecs_h265::sps::impl-Sps::sample_adaptive_offset" {
-    on "Sps" "kodecs_h265::sps::Sps"
-    total
-    receiver "&self" "kodecs_h265::sps::Sps"
-    result "bool"
-}
-public_fn "kodecs_h265::sps::impl-Sps::sets" {
-    on "Sps" "kodecs_h265::sps::Sps"
-    total
-    receiver "&self" "kodecs_h265::sps::Sps"
-    result "&[RefPicSet]" "kodecs_h265::rps::RefPicSet"
-    clause "ensures"
-}
-public_fn "kodecs_h265::sps::impl-Sps::long_term" {
-    on "Sps" "kodecs_h265::sps::Sps"
-    total
-    receiver "&self" "kodecs_h265::sps::Sps"
-    result "&LongTerm" "kodecs_h265::sps::LongTerm"
-}
-public_fn "kodecs_h265::sps::impl-Sps::temporal_mvp" {
-    on "Sps" "kodecs_h265::sps::Sps"
-    total
-    receiver "&self" "kodecs_h265::sps::Sps"
-    result "bool"
-}
-public_fn "kodecs_h265::sps::impl-Sps::motion_vector_resolution_control_idc" {
-    on "Sps" "kodecs_h265::sps::Sps"
-    total
-    receiver "&self" "kodecs_h265::sps::Sps"
-    result "u8"
-}
-public_fn "kodecs_h265::sps::impl-Sps::max_palette_predictor" {
-    doc How many colours a palette can be predicted from.
-    on "Sps" "kodecs_h265::sps::Sps"
-    total
-    receiver "&self" "kodecs_h265::sps::Sps"
-    result "u8"
-    clause "ensures"
-}
-public_fn "kodecs_h265::sps::impl-Sps::weight_offsets" {
-    doc `WpOffsetHalfRange` for a component of this depth.
-    on "Sps" "kodecs_h265::sps::Sps"
-    total
-    receiver "&self" "kodecs_h265::sps::Sps"
-    parameter depth_minus8 "u8"
-    result "i32"
-    clause "requires"
-    clause "ensures"
-}
-public_fn "kodecs_h265::sps::impl-Sps::parse" {
-    doc `vui` is whether the caller wants that part and so whether its values are checked.
-    on "Sps" "kodecs_h265::sps::Sps"
-    total
-    parameter nalu "&Nalu<'_>" "kodecs_h265::nal::Nalu"
-    parameter vui "bool"
-    result "Result<Sps, ParseError>" "kodecs_h265::sps::Sps" "kodecs_h265::error::ParseError"
-}
-public_fn "kodecs_h265::sps::impl-Sps::peek_id" {
-    doc The id of a set that may be wrong after it.
-    on "Sps" "kodecs_h265::sps::Sps"
-    total
-    parameter payload "&[u8]"
-    result "Result<u8, ParseError>" "kodecs_h265::error::ParseError"
-}
-public_fn "kodecs_h265::sps::impl-Sps::put" {
-    on "Sps" "kodecs_h265::sps::Sps"
-    total
-    receiver "&self" "kodecs_h265::sps::Sps"
-    parameter out "&mut Trace" "kodecs_h265::trace::Trace"
-}
-public_type kodecs_h265::trace::Trace {
-    derive "Drop"
-    field "bytes" "Vec<u8>" private
-    send
-    sync
-    drop "kodecs_h265::trace::Trace::impl-Drop::drop"
-}
-public_fn "kodecs_h265::trace::impl-Trace::new" {
-    on "Trace" "kodecs_h265::trace::Trace"
-    total
-    result "Trace" "kodecs_h265::trace::Trace"
-}
-public_fn "kodecs_h265::trace::impl-Trace::bytes" {
-    on "Trace" "kodecs_h265::trace::Trace"
-    total
-    receiver "&self" "kodecs_h265::trace::Trace"
-    result "&[u8]"
-}
-public_fn "kodecs_h265::trace::impl-Trace::flag" {
-    on "Trace" "kodecs_h265::trace::Trace"
-    total
-    receiver "&mut self" "kodecs_h265::trace::Trace"
-    parameter it "bool"
-}
-public_fn "kodecs_h265::trace::impl-Trace::byte" {
-    on "Trace" "kodecs_h265::trace::Trace"
-    total
-    receiver "&mut self" "kodecs_h265::trace::Trace"
-    parameter it "u8"
-}
-public_fn "kodecs_h265::trace::impl-Trace::number" {
-    on "Trace" "kodecs_h265::trace::Trace"
-    total
-    receiver "&mut self" "kodecs_h265::trace::Trace"
-    parameter it "u32"
-}
-public_fn "kodecs_h265::trace::impl-Trace::signed" {
-    on "Trace" "kodecs_h265::trace::Trace"
-    total
-    receiver "&mut self" "kodecs_h265::trace::Trace"
-    parameter it "i64"
-}
-public_fn "kodecs_h265::trace::impl-Trace::slice" {
-    on "Trace" "kodecs_h265::trace::Trace"
-    total
-    receiver "&mut self" "kodecs_h265::trace::Trace"
-    parameter it "&[u8]"
-}
-public_fn "kodecs_h265::trace::impl-Trace::flags" {
-    on "Trace" "kodecs_h265::trace::Trace"
-    total
-    receiver "&mut self" "kodecs_h265::trace::Trace"
-    parameter them "&[bool]"
-}
-public_fn "kodecs_h265::trace::impl-Trace::numbers" {
-    on "Trace" "kodecs_h265::trace::Trace"
-    total
-    receiver "&mut self" "kodecs_h265::trace::Trace"
-    parameter them "&[u32]"
-}
-public_fn "kodecs_h265::trace::impl-Trace::words" {
-    on "Trace" "kodecs_h265::trace::Trace"
-    total
-    receiver "&mut self" "kodecs_h265::trace::Trace"
-    parameter them "&[u16]"
-}
-public_fn "kodecs_h265::trace::impl-Trace::error" {
-    on "Trace" "kodecs_h265::trace::Trace"
-    total
-    receiver "&mut self" "kodecs_h265::trace::Trace"
-    parameter error "ParseError" "kodecs_h265::error::ParseError"
-}
-public_type kodecs_h265::vps::Ordering {
-    doc How many pictures each sub-layer keeps, reorders, and has wait.
+    doc A sequence parameter set (7.3.2.2.1), with what 7.4.3.2.1 derives from it.
     derive "Clone"
-    derive "Copy"
     derive "Drop"
-    field "max_dec_pic_buffering_minus1" "[u8; 7]" private
-    field "max_num_reorder" "[u8; 7]" private
-    field "max_latency_increase_plus1" "[u32; 7]" private
-    field "max_pics" "u8" private invariant
-    doc `max_dec_pic_buffering_minus1` of the highest sub-layer, which is how many pictures a slice can name.
-    ghost "few"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "video_parameter_set_id" "u8" public
+    doc `sps_video_parameter_set_id`.
+    field "max_sub_layers_minus1" "u8" public
+    doc `sps_max_sub_layers_minus1`.
+    field "temporal_id_nesting_flag" "bool" public
+    doc `sps_temporal_id_nesting_flag`.
+    field "profile_tier_level" "ProfileTierLevel" public
+    doc `profile_tier_level`.
+    field "seq_parameter_set_id" "u8" public
+    doc `sps_seq_parameter_set_id`.
+    field "chroma_format_idc" "u8" public
+    doc `chroma_format_idc`.
+    field "separate_colour_plane_flag" "bool" public
+    doc `separate_colour_plane_flag`.
+    field "pic_width_in_luma_samples" "u16" public
+    doc `pic_width_in_luma_samples`.
+    field "pic_height_in_luma_samples" "u16" public
+    doc `pic_height_in_luma_samples`.
+    field "conformance_window_flag" "bool" public
+    doc `conformance_window_flag`.
+    field "conf_win_left_offset" "u32" public
+    doc `conf_win_left_offset`, in chroma samples.
+    field "conf_win_right_offset" "u32" public
+    doc `conf_win_right_offset`, in chroma samples.
+    field "conf_win_top_offset" "u32" public
+    doc `conf_win_top_offset`, in chroma samples.
+    field "conf_win_bottom_offset" "u32" public
+    doc `conf_win_bottom_offset`, in chroma samples.
+    field "bit_depth_luma_minus8" "u8" public
+    doc `bit_depth_luma_minus8`.
+    field "bit_depth_chroma_minus8" "u8" public
+    doc `bit_depth_chroma_minus8`.
+    field "log2_max_pic_order_cnt_lsb_minus4" "u8" public
+    doc `log2_max_pic_order_cnt_lsb_minus4`.
+    field "sub_layer_ordering_info_present_flag" "bool" public
+    doc `sps_sub_layer_ordering_info_present_flag`.
+    field "max_dec_pic_buffering_minus1" "[u8; 7]" public
+    doc `sps_max_dec_pic_buffering_minus1[i]` of each sub-layer, inferred for those not signalled.
+    field "max_num_reorder_pics" "[u8; 7]" public
+    doc `sps_max_num_reorder_pics[i]` of each sub-layer, inferred for those not signalled.
+    field "max_latency_increase_plus1" "[u32; 7]" public
+    doc `sps_max_latency_increase_plus1[i]` of each sub-layer, inferred for those not signalled.
+    field "log2_min_luma_coding_block_size_minus3" "u8" public
+    doc `log2_min_luma_coding_block_size_minus3`.
+    field "log2_diff_max_min_luma_coding_block_size" "u8" public
+    doc `log2_diff_max_min_luma_coding_block_size`.
+    field "log2_min_luma_transform_block_size_minus2" "u8" public
+    doc `log2_min_luma_transform_block_size_minus2`.
+    field "log2_diff_max_min_luma_transform_block_size" "u8" public
+    doc `log2_diff_max_min_luma_transform_block_size`.
+    field "max_transform_hierarchy_depth_inter" "u8" public
+    doc `max_transform_hierarchy_depth_inter`.
+    field "max_transform_hierarchy_depth_intra" "u8" public
+    doc `max_transform_hierarchy_depth_intra`.
+    field "scaling_list_enabled_flag" "bool" public
+    doc `scaling_list_enabled_flag`.
+    field "scaling_list_data_present_flag" "bool" public
+    doc `sps_scaling_list_data_present_flag`.
+    field "scaling_list" "ScalingLists" public
+    doc The scaling lists signalled, or the defaults when enabled but not signalled.
+    field "amp_enabled_flag" "bool" public
+    doc `amp_enabled_flag`.
+    field "sample_adaptive_offset_enabled_flag" "bool" public
+    doc `sample_adaptive_offset_enabled_flag`.
+    field "pcm_enabled_flag" "bool" public
+    doc `pcm_enabled_flag`.
+    field "pcm_sample_bit_depth_luma_minus1" "u8" public
+    doc `pcm_sample_bit_depth_luma_minus1`.
+    field "pcm_sample_bit_depth_chroma_minus1" "u8" public
+    doc `pcm_sample_bit_depth_chroma_minus1`.
+    field "log2_min_pcm_luma_coding_block_size_minus3" "u8" public
+    doc `log2_min_pcm_luma_coding_block_size_minus3`.
+    field "log2_diff_max_min_pcm_luma_coding_block_size" "u8" public
+    doc `log2_diff_max_min_pcm_luma_coding_block_size`.
+    field "pcm_loop_filter_disabled_flag" "bool" public
+    doc `pcm_loop_filter_disabled_flag`.
+    field "num_short_term_ref_pic_sets" "u8" public
+    doc `num_short_term_ref_pic_sets`.
+    field "short_term_ref_pic_set" "Vec<ShortTermRefPicSet>" public
+    doc The `st_ref_pic_set` structures, one per `num_short_term_ref_pic_sets`.
+    field "long_term_ref_pics_present_flag" "bool" public
+    doc `long_term_ref_pics_present_flag`.
+    field "num_long_term_ref_pics_sps" "u8" public
+    doc `num_long_term_ref_pics_sps`.
+    field "lt_ref_pic_poc_lsb_sps" "[u32; 32]" public
+    doc `lt_ref_pic_poc_lsb_sps[i]`.
+    field "used_by_curr_pic_lt_sps_flag" "[bool; 32]" public
+    doc `used_by_curr_pic_lt_sps_flag[i]`.
+    field "temporal_mvp_enabled_flag" "bool" public
+    doc `sps_temporal_mvp_enabled_flag`.
+    field "strong_intra_smoothing_enabled_flag" "bool" public
+    doc `strong_intra_smoothing_enabled_flag`.
+    field "vui_parameters_present_flag" "bool" public
+    doc `vui_parameters_present_flag`.
+    field "vui_parameters" "Vui" public
+    doc `vui_parameters`, or the values E.3.1 infers when absent.
+    field "extension_present_flag" "bool" public
+    doc `sps_extension_present_flag`.
+    field "range_extension_flag" "bool" public
+    doc `sps_range_extension_flag`.
+    field "range_extension" "SpsRangeExtension" public
+    doc `sps_range_extension`.
+    field "multilayer_extension_flag" "bool" public
+    doc `sps_multilayer_extension_flag`.
+    field "inter_view_mv_vert_constraint_flag" "bool" public
+    doc `inter_view_mv_vert_constraint_flag`, the whole `sps_multilayer_extension` (F.7.3.2.2.4).
+    field "three_d_extension_flag" "bool" public
+    doc `sps_3d_extension_flag`; the extension (I.7.3.2.2.5) is read but not kept.
+    field "scc_extension_flag" "bool" public
+    doc `sps_scc_extension_flag`.
+    field "scc_extension" "SpsSccExtension" public
+    doc `sps_scc_extension`.
+    field "extension_4bits" "u8" public
+    doc `sps_extension_4bits`: extension data, which is skipped, follows when nonzero.
+    field "min_cb_log2_size_y" "u32" public
+    doc `MinCbLog2SizeY` (7-10).
+    field "ctb_log2_size_y" "u32" public
+    doc `CtbLog2SizeY` (7-11).
+    field "ctb_size_y" "u32" public
+    doc `CtbSizeY` (7-13).
+    field "pic_height_in_ctbs_y" "u32" public
+    doc `PicHeightInCtbsY` (7-17).
+    field "pic_width_in_ctbs_y" "u32" public
+    doc `PicWidthInCtbsY` (7-15).
+    field "pic_size_in_ctbs_y" "u32" public
+    doc `PicSizeInCtbsY` (7-19).
+    field "chroma_array_type" "u8" public
+    doc `ChromaArrayType`.
+    field "wp_offset_half_range_y" "u32" public
+    doc `WpOffsetHalfRangeY` (7-30).
+    field "wp_offset_half_range_c" "u32" public
+    doc `WpOffsetHalfRangeC` (7-31).
+    field "max_tb_log2_size_y" "u32" public
+    doc `MaxTbLog2SizeY`.
+    field "pic_size_in_samples_y" "u32" public
+    doc `PicSizeInSamplesY` (7-22).
     send
     sync
     implements "Clone"
-    drop "kodecs_h265::vps::Ordering::impl-Drop::drop"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h265::sps::Sps::impl-Drop::drop"
 }
-public_fn "kodecs_h265::vps::impl-Ordering::max_pics" {
-    on "Ordering" "kodecs_h265::vps::Ordering"
+public_fn "kodecs_h265::sps::impl-Sps::parse" {
+    doc Reads a whole NAL unit.
+    on "Sps" "kodecs_h265::sps::Sps"
     total
-    receiver "&self" "kodecs_h265::vps::Ordering"
-    result "u8"
+    parameter nalu "&Nalu<'_>" "kodecs_h265::nal::Nalu"
+    result "Result<Sps, ParseError>" "kodecs_h265::sps::Sps" "kodecs_h265::error::ParseError"
     clause "ensures"
 }
-public_fn "kodecs_h265::vps::impl-Ordering::read" {
-    on "Ordering" "kodecs_h265::vps::Ordering"
+public_fn "kodecs_h265::sps::impl-Sps::parse_without_vui" {
+    doc Reads a whole NAL unit, but checks no value of its VUI, and gives what is inferred without one.
+    on "Sps" "kodecs_h265::sps::Sps"
     total
-    parameter r "&mut BitReader<'_>" "rbsp::bits::BitReader"
-    parameter highest "usize"
-    parameter present "bool"
-    parameter buffering "&'static str"
-    parameter reorder "&'static str"
-    result "Result<Ordering, ParseError>" "kodecs_h265::vps::Ordering" "kodecs_h265::error::ParseError"
-    clause "requires"
+    parameter nalu "&Nalu<'_>" "kodecs_h265::nal::Nalu"
+    result "Result<Sps, ParseError>" "kodecs_h265::sps::Sps" "kodecs_h265::error::ParseError"
+    clause "ensures"
 }
-public_fn "kodecs_h265::vps::impl-Ordering::put" {
-    on "Ordering" "kodecs_h265::vps::Ordering"
+public_fn "kodecs_h265::sps::impl-Sps::visible_rectangle" {
+    doc The part of the picture that is shown (7.4.3.2.1).
+    on "Sps" "kodecs_h265::sps::Sps"
     total
-    receiver "&self" "kodecs_h265::vps::Ordering"
-    parameter out "&mut Trace" "kodecs_h265::trace::Trace"
+    receiver "self" "kodecs_h265::sps::Sps"
+    result "Rect" "kodecs_h265::sps::Rect"
+}
+public_fn "kodecs_h265::sps::impl-Sps::max_dpb_size" {
+    doc `MaxDpbSize` (A-2): how many pictures a decoder keeps at the level that the stream says, up to 16.
+    on "Sps" "kodecs_h265::sps::Sps"
+    total
+    receiver "self" "kodecs_h265::sps::Sps"
+    result "usize"
+    clause "ensures"
 }
 public_type kodecs_h265::vps::Vps {
+    doc A video parameter set (7.3.2.1).
+    derive "Clone"
     derive "Drop"
-    field "id" "u8" private
-    field "base_layer_internal" "bool" private
-    field "base_layer_available" "bool" private
-    field "max_layers_minus1" "u8" private
-    field "max_sub_layers_minus1" "u8" private
-    field "temporal_id_nesting" "bool" private
-    field "ptl" "ProfileTierLevel" private
-    field "ordering_present" "bool" private
-    field "ordering" "Ordering" private
-    field "max_layer_id" "u8" private
-    field "num_layer_sets_minus1" "u16" private
-    field "timing" "Option<Timing>" private
-    field "hrds" "Vec<LayerSetHrd>" private
-    field "extension" "bool" private
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "video_parameter_set_id" "u8" public
+    doc `vps_video_parameter_set_id`, up to 15.
+    field "base_layer_internal_flag" "bool" public
+    doc `vps_base_layer_internal_flag`.
+    field "base_layer_available_flag" "bool" public
+    doc `vps_base_layer_available_flag`.
+    field "max_layers_minus1" "u8" public
+    doc `vps_max_layers_minus1`, up to 63.
+    field "max_sub_layers_minus1" "u8" public
+    doc `vps_max_sub_layers_minus1`, up to 6.
+    field "temporal_id_nesting_flag" "bool" public
+    doc `vps_temporal_id_nesting_flag`.
+    field "profile_tier_level" "ProfileTierLevel" public
+    doc `profile_tier_level`.
+    field "sub_layer_ordering_info_present_flag" "bool" public
+    doc `vps_sub_layer_ordering_info_present_flag`.
+    field "max_dec_pic_buffering_minus1" "[u8; 7]" public
+    doc `vps_max_dec_pic_buffering_minus1`, by sub-layer, each up to 15.
+    field "max_num_reorder_pics" "[u8; 7]" public
+    doc `vps_max_num_reorder_pics`, by sub-layer.
+    field "max_latency_increase_plus1" "[u32; 7]" public
+    doc `vps_max_latency_increase_plus1`, by sub-layer.
+    field "max_layer_id" "u8" public
+    doc `vps_max_layer_id`, up to 62.
+    field "num_layer_sets_minus1" "u16" public
+    doc `vps_num_layer_sets_minus1`, up to 1023.
+    field "timing_info_present_flag" "bool" public
+    doc `vps_timing_info_present_flag`.
+    field "num_units_in_tick" "u32" public
+    doc `vps_num_units_in_tick`, or 0 without timing.
+    field "time_scale" "u32" public
+    doc `vps_time_scale`, or 0 without timing.
+    field "poc_proportional_to_timing_flag" "bool" public
+    doc `vps_poc_proportional_to_timing_flag`.
+    field "num_ticks_poc_diff_one_minus1" "u32" public
+    doc `vps_num_ticks_poc_diff_one_minus1`.
+    field "hrd_layer_set_idx" "Vec<u16>" public
+    doc `hrd_layer_set_idx` of each HRD.
+    field "cprms_present_flag" "Vec<bool>" public
+    doc `cprms_present_flag`: whether each HRD has its own common part, and not that of the one before it.
+    field "hrd_parameters" "Vec<Hrd>" public
+    doc `hrd_parameters`, as many as layer sets above.
+    field "extension_flag" "bool" public
+    doc `vps_extension_flag`.
     send
     sync
+    implements "Clone"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
     drop "kodecs_h265::vps::Vps::impl-Drop::drop"
 }
-public_fn "kodecs_h265::vps::impl-Vps::id" {
-    on "Vps" "kodecs_h265::vps::Vps"
-    total
-    receiver "&self" "kodecs_h265::vps::Vps"
-    result "u8"
-}
 public_fn "kodecs_h265::vps::impl-Vps::parse" {
+    doc Reads a whole NAL unit.
     on "Vps" "kodecs_h265::vps::Vps"
     total
     parameter nalu "&Nalu<'_>" "kodecs_h265::nal::Nalu"
     result "Result<Vps, ParseError>" "kodecs_h265::vps::Vps" "kodecs_h265::error::ParseError"
+    clause "ensures"
 }
-public_fn "kodecs_h265::vps::impl-Vps::put" {
-    on "Vps" "kodecs_h265::vps::Vps"
-    total
-    receiver "&self" "kodecs_h265::vps::Vps"
-    parameter out "&mut Trace" "kodecs_h265::trace::Trace"
-}
-crate rbsp
-public_type rbsp::bits::BitReader {
-    doc A read that fails leaves the position as it was.
-    lifetime "'a"
+public_type kodecs_h265::vui::Vui {
+    doc `vui_parameters` (E.2.1).
     derive "Clone"
-    derive "Copy"
     derive "Drop"
-    field "data" "&'a [u8]" private
-    field "position" "u32" private invariant
-    doc In bits.
-    field "end" "u32" private invariant
-    doc Where the bits end that can be read.
-    ghost "short"
-    ghost "inside"
+    derive "Debug"
+    derive "PartialEq"
+    derive "Eq"
+    derive "Hash"
+    field "aspect_ratio_info_present_flag" "bool" public
+    doc `aspect_ratio_info_present_flag`.
+    field "aspect_ratio_idc" "u8" public
+    doc `aspect_ratio_idc`, where 255 is a size of its own.
+    field "sar_width" "u16" public
+    doc `sar_width`, or 0 without a size of its own.
+    field "sar_height" "u16" public
+    doc `sar_height`, or 0 without a size of its own.
+    field "overscan_info_present_flag" "bool" public
+    doc `overscan_info_present_flag`.
+    field "overscan_appropriate_flag" "bool" public
+    doc `overscan_appropriate_flag`.
+    field "video_signal_type_present_flag" "bool" public
+    doc `video_signal_type_present_flag`.
+    field "video_format" "u8" public
+    doc `video_format`, or 5, which is none in particular.
+    field "video_full_range_flag" "bool" public
+    doc `video_full_range_flag`.
+    field "colour_description_present_flag" "bool" public
+    doc `colour_description_present_flag`.
+    field "colour_primaries" "u8" public
+    doc `colour_primaries`, or 2 if unknown.
+    field "transfer_characteristics" "u8" public
+    doc `transfer_characteristics`, or 2 if unknown.
+    field "matrix_coeffs" "u8" public
+    doc `matrix_coeffs`, or 2 if unknown.
+    field "chroma_loc_info_present_flag" "bool" public
+    doc `chroma_loc_info_present_flag`.
+    field "chroma_sample_loc_type_top_field" "u8" public
+    doc `chroma_sample_loc_type_top_field`, up to 5.
+    field "chroma_sample_loc_type_bottom_field" "u8" public
+    doc `chroma_sample_loc_type_bottom_field`, up to 5.
+    field "neutral_chroma_indication_flag" "bool" public
+    doc `neutral_chroma_indication_flag`.
+    field "field_seq_flag" "bool" public
+    doc `field_seq_flag`.
+    field "frame_field_info_present_flag" "bool" public
+    doc `frame_field_info_present_flag`.
+    field "default_display_window_flag" "bool" public
+    doc `default_display_window_flag`.
+    field "def_disp_win_left_offset" "u32" public
+    doc `def_disp_win_left_offset`. No limit is checked.
+    field "def_disp_win_right_offset" "u32" public
+    doc `def_disp_win_right_offset`.
+    field "def_disp_win_top_offset" "u32" public
+    doc `def_disp_win_top_offset`.
+    field "def_disp_win_bottom_offset" "u32" public
+    doc `def_disp_win_bottom_offset`.
+    field "timing_info_present_flag" "bool" public
+    doc `vui_timing_info_present_flag`.
+    field "num_units_in_tick" "u32" public
+    doc `vui_num_units_in_tick`, or 0 without timing.
+    field "time_scale" "u32" public
+    doc `vui_time_scale`, or 0 without timing.
+    field "poc_proportional_to_timing_flag" "bool" public
+    doc `vui_poc_proportional_to_timing_flag`.
+    field "num_ticks_poc_diff_one_minus1" "u32" public
+    doc `vui_num_ticks_poc_diff_one_minus1`.
+    field "hrd_parameters_present_flag" "bool" public
+    doc `vui_hrd_parameters_present_flag`.
+    field "hrd" "Hrd" public
+    doc `hrd_parameters`, or what is inferred without them.
+    field "bitstream_restriction_flag" "bool" public
+    doc `bitstream_restriction_flag`.
+    field "tiles_fixed_structure_flag" "bool" public
+    doc `tiles_fixed_structure_flag`.
+    field "motion_vectors_over_pic_boundaries_flag" "bool" public
+    doc `motion_vectors_over_pic_boundaries_flag`, true if absent.
+    field "restricted_ref_pic_lists_flag" "bool" public
+    doc `restricted_ref_pic_lists_flag`.
+    field "min_spatial_segmentation_idc" "u16" public
+    doc `min_spatial_segmentation_idc`, up to 4095.
+    field "max_bytes_per_pic_denom" "u8" public
+    doc `max_bytes_per_pic_denom`, up to 16.
+    field "max_bits_per_min_cu_denom" "u8" public
+    doc `max_bits_per_min_cu_denom`, up to 16.
+    field "log2_max_mv_length_horizontal" "u8" public
+    doc `log2_max_mv_length_horizontal`, up to 16.
+    field "log2_max_mv_length_vertical" "u8" public
+    doc `log2_max_mv_length_vertical`, up to 15.
     send
     sync
     implements "Clone"
-    drop "rbsp::bits::BitReader::impl-Drop::drop"
+    implements "Debug"
+    implements "PartialEq"
+    implements "Eq"
+    drop "kodecs_h265::vui::Vui::impl-Drop::drop"
 }
+public_impl kodecs_h265 "crate::fmt::Debug" for "ParseError < >"
+public_impl kodecs_h265 "crate::fmt::Debug" for "CpbSpec < >"
+public_impl kodecs_h265 "crate::fmt::Debug" for "SubLayerHrd < >"
+public_impl kodecs_h265 "crate::fmt::Debug" for "Hrd < >"
+public_impl kodecs_h265 "crate::fmt::Debug" for "PpsRangeExtension < >"
+public_impl kodecs_h265 "crate::fmt::Debug" for "PpsSccExtension < >"
+public_impl kodecs_h265 "crate::fmt::Debug" for "Pps < >"
+public_impl kodecs_h265 "crate::fmt::Debug" for "ProfileInfo < >"
+public_impl kodecs_h265 "crate::fmt::Debug" for "ProfileTierLevel < >"
+public_impl kodecs_h265 "crate::fmt::Debug" for "ShortTermRefPicSet < >"
+public_impl kodecs_h265 "crate::fmt::Debug" for "ScalingLists < >"
+public_impl kodecs_h265 "crate::fmt::Debug" for "SliceType < >"
+public_impl kodecs_h265 "crate::fmt::Debug" for "RefPicListModification < >"
+public_impl kodecs_h265 "crate::fmt::Debug" for "PredWeightTable < >"
+public_impl kodecs_h265 "crate::fmt::Debug" for "SliceHeader < >"
+public_impl kodecs_h265 "crate::fmt::Debug" for "SpsRangeExtension < >"
+public_impl kodecs_h265 "crate::fmt::Debug" for "SpsSccExtension < >"
+public_impl kodecs_h265 "crate::fmt::Debug" for "Point < >"
+public_impl kodecs_h265 "crate::fmt::Debug" for "Rect < >"
+public_impl kodecs_h265 "crate::fmt::Debug" for "Sps < >"
+public_impl kodecs_h265 "crate::fmt::Debug" for "Vps < >"
+public_impl kodecs_h265 "crate::fmt::Debug" for "Vui < >"
+crate rbsp

@@ -2,6 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 use Rattle.kodecs_h265.crate.given as given
+from Rattle.kodecs_h265.specs use Below, HrdsWithin, LayersWithin, SetsWithin, Upto15
 from Rattle.rbsp.specs use Reads, left
 from RattleGenerated.Prelude use ⊤, length, ◌-◌, ◌+◌, ◌*◌, ◌≤◌, ◌<◌, ◌≡◌, ◌^◌
 
@@ -30,8 +31,8 @@ rps-impl-Pictures-read = record {
 abbrev pub rps-count_used {𝓁} : given.rps-count_used-given {𝓁, _}
 rps-count_used = record { flags = λ now. now.used ≤ now.i }
 
-abbrev pub rps-impl-RefPicSet-predict {𝓁} : given.rps-impl-RefPicSet-predict-given {𝓁, _}
-rps-impl-RefPicSet-predict = record {
+abbrev pub rps-impl-ShortTermRefPicSet-predict {𝓁} : given.rps-impl-ShortTermRefPicSet-predict-given {𝓁, _}
+rps-impl-ShortTermRefPicSet-predict = record {
   flags = λ now. Reads now.r.old;
   after_reversed = λ now. (now.j ≤ now.second) × (now.before.count ≤ now.max_pics);
   after_reversed-measure = λ now. now.j;
@@ -45,12 +46,27 @@ rps-impl-RefPicSet-predict = record {
 
 abbrev pub vps-impl-Ordering-read {𝓁} : given.vps-impl-Ordering-read-given {𝓁, _}
 vps-impl-Ordering-read = record {
-  sub_layers = λ now. Reads now.r.old × (now.it.max_pics ≤ 15);
-  inferred = λ now. now.it.max_pics ≤ 15;
+  sub_layers = λ now. Reads now.r.old × Upto15 now.it.max_dec_pic_buffering_minus1;
+  inferred = λ now. Upto15 now.it.max_dec_pic_buffering_minus1;
 }
 
+abbrev pub vps-impl-Hrds-read {𝓁} : given.vps-impl-Hrds-read-given {𝓁, _}
+vps-impl-Hrds-read = record {
+  hrds = λ now. Reads now.r.old × (length now.layer_sets ≡ now.i) × (length now.common_present ≡ now.i)
+      × (length now.parameters ≡ now.i) × HrdsWithin now.parameters
+}
+
+abbrev pub hrd-impl-Hrd-read {𝓁} : given.hrd-impl-Hrd-read-given {𝓁, _}
+hrd-impl-Hrd-read = record {
+  sub_layers = λ now. Reads now.r.old × (length now.sub_layers ≡ now.i)
+      × LayersWithin now.common.nal now.common.vcl now.sub_layers
+}
+
+abbrev pub hrd-read_buffers {𝓁} : given.hrd-read_buffers-given {𝓁, _}
+hrd-read_buffers = record { buffers = λ now. Reads now.r.old × (length now.all ≡ now.i) }
+
 abbrev pub sps-read_sets {𝓁} : given.sps-read_sets-given {𝓁, _}
-sps-read_sets = record { sets = λ now. Reads now.r.old × (length now.all ≡ now.i) }
+sps-read_sets = record { sets = λ now. Reads now.r.old × (length now.all ≡ now.i) × SetsWithin now.all }
 
 abbrev pub pps-split_evenly {𝓁} : given.pps-split_evenly-given {𝓁, _}
 pps-split_evenly = record { sizes = λ now. now.before * now.count ≤ now.i * now.total }
@@ -60,8 +76,16 @@ pps-read_sizes = record { sizes = λ now. Reads now.r.old × (now.last - now.i <
 
 -- ---- Slices
 
-abbrev pub cases-stream {𝓁} : given.cases-stream-given {𝓁, _}
-cases-stream = record { units = λ now. ⊤; units-measure = λ now. length now.units.rest.now }
+abbrev pub cases-stream_cases {𝓁} : given.cases-stream_cases-given {𝓁, _}
+cases-stream_cases = record { units = λ now. ⊤; units-measure = λ now. length now.units.rest.now }
+
+abbrev pub slice-impl-Order-read {𝓁} : given.slice-impl-Order-read-given {𝓁, _}
+slice-impl-Order-read = record {
+  entries = λ now. Reads now.r.old × (length now.entries ≡ now.i) × Below now.pictures now.entries
+}
+
+abbrev pub slice-read_entry_points {𝓁} : given.slice-read_entry_points-given {𝓁, _}
+slice-read_entry_points = record { entry_points = λ now. Reads now.r.old × (length now.all ≡ now.i) }
 
 abbrev pub slice-impl-SliceHeader-read {𝓁} : given.slice-impl-SliceHeader-read-given {𝓁, _}
 slice-impl-SliceHeader-read = record { align = λ now. Reads now.r.old; align-measure = λ now. left now.r }

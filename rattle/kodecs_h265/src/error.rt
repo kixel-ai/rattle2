@@ -1,5 +1,5 @@
 /// Why a NAL unit isn't valid, as `kodecs-h265` names it.
-#[derive(Clone, Copy, Drop)]
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq, Hash)]
 pub enum ParseError {
     /// It ends inside a value.
     Eof,

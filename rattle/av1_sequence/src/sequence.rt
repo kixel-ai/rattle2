@@ -1,0 +1,331 @@
+//! `sequence_header_obu` (5.5).
+
+use rbsp::bits::BitReader;
+
+use crate::color::Color;
+use crate::error::Error;
+use crate::obu::ObuHeader;
+
+/// `timing_info` (5.5.3).
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq, Hash)]
+pub struct Timing {
+    /// `num_units_in_display_tick`.
+    pub num_units_in_display_tick: u32,
+    /// `time_scale`.
+    pub time_scale: u32,
+    /// `num_ticks_per_picture_minus_1 + 1`, when each picture is shown for as long.
+    pub num_ticks_per_picture: Option<u32>,
+}
+
+/// `decoder_model_info` (5.5.4).
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq, Hash)]
+pub struct DecoderModel {
+    /// `buffer_delay_length_minus_1 + 1`: 1 to 32.
+    pub buffer_delay_length: u8,
+    /// `num_units_in_decoding_tick`.
+    pub num_units_in_decoding_tick: u32,
+    /// `buffer_removal_time_length_minus_1 + 1`: 1 to 32.
+    pub buffer_removal_time_length: u8,
+    /// `frame_presentation_time_length_minus_1 + 1`: 1 to 32.
+    pub frame_presentation_time_length: u8,
+}
+
+/// `operating_parameters_info` (5.5.5).
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq, Hash)]
+pub struct OperatingParameters {
+    /// `decoder_buffer_delay`, of `buffer_delay_length` bits.
+    pub decoder_buffer_delay: u32,
+    /// `encoder_buffer_delay`, of `buffer_delay_length` bits.
+    pub encoder_buffer_delay: u32,
+    /// `low_delay_mode_flag`.
+    pub low_delay_mode: bool,
+}
+
+/// A set of layers that a decoder can choose, and what it needs for them.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq, Hash)]
+pub struct OperatingPoint {
+    /// `operating_point_idc`: the layers, as 12 bits.
+    pub idc: u16,
+    /// `seq_level_idx`, up to 31.
+    pub level: u8,
+    /// `seq_tier`, only set above level 7.
+    pub is_high_tier: bool,
+    /// `operating_parameters_info`, only with a decoder model.
+    pub parameters: Option<OperatingParameters>,
+    /// `initial_display_delay_minus_1 + 1`, when present: 1 to 16.
+    pub initial_display_delay: Option<u8>,
+}
+
+/// How long the ID of a frame is.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq, Hash)]
+pub struct FrameIds {
+    /// `delta_frame_id_length_minus_2 + 2`: 2 to 17.
+    pub delta_length: u8,
+    /// `additional_frame_id_length_minus_1 + 1`: 1 to 8.
+    pub additional_length: u8,
+}
+
+/// What a frame that refers to others may use. None of it is set in a reduced header.
+#[derive(Clone, Copy, Drop, Debug, PartialEq, Eq, Hash)]
+pub struct Inter {
+    /// `enable_interintra_compound`.
+    pub interintra_compound: bool,
+    /// `enable_masked_compound`.
+    pub masked_compound: bool,
+    /// `enable_warped_motion`.
+    pub warped_motion: bool,
+    /// `enable_dual_filter`.
+    pub dual_filter: bool,
+    /// `enable_jnt_comp`, only with an order hint.
+    pub jnt_comp: bool,
+    /// `enable_ref_frame_mvs`, only with an order hint.
+    pub ref_frame_mvs: bool,
+    /// `seq_force_screen_content_tools`: 0, 1, or 2 if each frame chooses.
+    pub force_screen_content_tools: u8,
+    /// `seq_force_integer_mv`: 0, 1, or 2 if each frame chooses.
+    pub force_integer_mv: u8,
+    /// `OrderHintBits`: 1 to 8, or 0 without `enable_order_hint`.
+    pub order_hint_bits: u8,
+}
+
+/// `sequence_header_obu` (5.5).
+#[derive(Clone, Drop, Debug, PartialEq, Eq, Hash)]
+pub struct SequenceHeader {
+    /// The header of its unit, whose `obu_type` nobody has compared.
+    pub obu: ObuHeader,
+    /// `seq_profile`, up to 7. Those above 2 are reserved.
+    pub profile: u8,
+    /// `still_picture`.
+    pub still_picture: bool,
+    /// `reduced_still_picture_header`, only set for a still picture.
+    pub reduced_still_picture_header: bool,
+    /// `timing_info`, when present.
+    pub timing: Option<Timing>,
+    /// `decoder_model_info`, only with `timing`.
+    pub decoder_model: Option<DecoderModel>,
+    /// 1 to 32 of them.
+    pub operating_points: Vec<OperatingPoint>,
+    /// `frame_width_bits_minus_1 + 1`: 1 to 16. The size that a frame gives itself has as many.
+    pub frame_width_bits: u8,
+    /// `frame_height_bits_minus_1 + 1`: 1 to 16.
+    pub frame_height_bits: u8,
+    /// `max_frame_width_minus_1 + 1`: 1 to 65536.
+    pub max_frame_width: u32,
+    /// `max_frame_height_minus_1 + 1`: 1 to 65536.
+    pub max_frame_height: u32,
+    /// Set if frames have IDs.
+    pub frame_ids: Option<FrameIds>,
+    /// `use_128x128_superblock`.
+    pub use_128x128_superblock: bool,
+    /// `enable_filter_intra`.
+    pub filter_intra: bool,
+    /// `enable_intra_edge_filter`.
+    pub intra_edge_filter: bool,
+    /// What a frame that refers to others may use.
+    pub inter: Inter,
+    /// `enable_superres`.
+    pub superres: bool,
+    /// `enable_cdef`.
+    pub cdef: bool,
+    /// `enable_restoration`.
+    pub restoration: bool,
+    /// `color_config`.
+    pub color: Color,
+    /// `film_grain_params_present`.
+    pub film_grain_params_present: bool,
+}
+
+impl Timing {
+    fn read(r: &mut BitReader<'_>) -> Result<Timing, Error>
+        ensures within { (it : _) → result ≡ Ok it → specs.TimingWithin it }
+    {
+        Ok(Timing {
+            num_units_in_display_tick: r.bits(32)?,
+            time_scale: r.bits(32)?,
+            num_ticks_per_picture: if r.flag()? { Some(r.code()? + 1) } else { None },
+        })
+    }
+}
+
+impl DecoderModel {
+    fn read(r: &mut BitReader<'_>) -> Result<DecoderModel, Error>
+        ensures within { (it : _) → result ≡ Ok it → specs.ModelWithin it }
+    {
+        Ok(DecoderModel {
+            buffer_delay_length: r.bits8(5)? + 1,
+            num_units_in_decoding_tick: r.bits(32)?,
+            buffer_removal_time_length: r.bits8(5)? + 1,
+            frame_presentation_time_length: r.bits8(5)? + 1,
+        })
+    }
+}
+
+impl OperatingPoint {
+    fn read(r: &mut BitReader<'_>, model: &Option<DecoderModel>, has_display_delay: bool) -> Result<OperatingPoint, Error>
+        requires modelled { (it : _) → model.now ≡ Some it → specs.ModelWithin it }
+        ensures within { (it : _) → result ≡ Ok it → specs.PointWithin model.now it }
+    {
+        let idc = r.bits16(12)?;
+        let level = r.bits8(5)?;
+        let is_high_tier = level > 7 && r.flag()?;
+        let parameters = match model {
+            Some(model) => {
+                if r.flag()? {
+                    let length = model.buffer_delay_length as u32;
+                    Some(OperatingParameters {
+                        decoder_buffer_delay: r.bits(length)?,
+                        encoder_buffer_delay: r.bits(length)?,
+                        low_delay_mode: r.flag()?,
+                    })
+                } else {
+                    None
+                }
+            }
+            None => None,
+        };
+        let initial_display_delay = if has_display_delay && r.flag()? { Some(r.bits8(4)? + 1) } else { None };
+        Ok(OperatingPoint { idc, level, is_high_tier, parameters, initial_display_delay })
+    }
+}
+
+impl FrameIds {
+    fn read(r: &mut BitReader<'_>) -> Result<FrameIds, Error>
+        ensures within { (it : _) → result ≡ Ok it → specs.IdsWithin it }
+    {
+        Ok(FrameIds { delta_length: r.bits8(4)? + 2, additional_length: r.bits8(3)? + 1 })
+    }
+}
+
+impl Inter {
+    fn read(r: &mut BitReader<'_>) -> Result<Inter, Error>
+        ensures within { (it : _) → result ≡ Ok it → specs.InterWithin it }
+    {
+        let interintra_compound = r.flag()?;
+        let masked_compound = r.flag()?;
+        let warped_motion = r.flag()?;
+        let dual_filter = r.flag()?;
+        let has_order_hint = r.flag()?;
+        let jnt_comp = has_order_hint && r.flag()?;
+        let ref_frame_mvs = has_order_hint && r.flag()?;
+        // `seq_choose_screen_content_tools`, and then `seq_choose_integer_mv`.
+        let force_screen_content_tools = if r.flag()? { 2 } else { r.bits8(1)? };
+        let force_integer_mv = if force_screen_content_tools == 0 || r.flag()? { 2 } else { r.bits8(1)? };
+        let order_hint_bits = if has_order_hint { r.bits8(3)? + 1 } else { 0 };
+        Ok(Inter {
+            interintra_compound,
+            masked_compound,
+            warped_motion,
+            dual_filter,
+            jnt_comp,
+            ref_frame_mvs,
+            force_screen_content_tools,
+            force_integer_mv,
+            order_hint_bits,
+        })
+    }
+
+    /// What a reduced header stands for.
+    fn reduced() -> Inter
+        ensures within { specs.InterWithin result }
+    {
+        Inter {
+            interintra_compound: false,
+            masked_compound: false,
+            warped_motion: false,
+            dual_filter: false,
+            jnt_comp: false,
+            ref_frame_mvs: false,
+            force_screen_content_tools: 2,
+            force_integer_mv: 2,
+            order_hint_bits: 0,
+        }
+    }
+}
+
+impl SequenceHeader {
+    /// Reads a whole unit: its header, and then the fields. What follows them isn't read.
+    pub fn parse(unit: &[u8]) -> Result<SequenceHeader, Error>
+        ensures within { (it : _) → result ≡ Ok it → specs.SequenceWithin it }
+    {
+        let mut r = BitReader::new(unit)?;
+        let obu = ObuHeader::read(&mut r)?;
+        SequenceHeader::read(&mut r, obu)
+    }
+
+    fn read(r: &mut BitReader<'_>, obu: ObuHeader) -> Result<SequenceHeader, Error>
+        requires { specs.ObuWithin obu }
+        ensures within { (it : _) → result ≡ Ok it → specs.SequenceWithin it }
+    {
+        let profile = r.bits8(3)?;
+        let still_picture = r.flag()?;
+        let reduced = r.flag()?;
+        if reduced && !still_picture {
+            return Err(Error::Reduced);
+        }
+        let mut timing = None;
+        let mut decoder_model = None;
+        let operating_points = if reduced {
+            let mut only = Vec::new();
+            only.push(OperatingPoint { idc: 0, level: r.bits8(5)?, is_high_tier: false, parameters: None, initial_display_delay: None });
+            only
+        } else {
+            if r.flag()? {
+                timing = Some(Timing::read(r)?);
+                if r.flag()? {
+                    decoder_model = Some(DecoderModel::read(r)?);
+                }
+            }
+            read_points(r, &decoder_model)?
+        };
+        let frame_width_bits = r.bits8(4)? + 1;
+        let frame_height_bits = r.bits8(4)? + 1;
+        let max_frame_width = read_size(r, frame_width_bits)?;
+        let max_frame_height = read_size(r, frame_height_bits)?;
+        let frame_ids = if !reduced && r.flag()? { Some(FrameIds::read(r)?) } else { None };
+        Ok(SequenceHeader {
+            obu,
+            profile,
+            still_picture,
+            reduced_still_picture_header: reduced,
+            timing,
+            decoder_model,
+            operating_points,
+            frame_width_bits,
+            frame_height_bits,
+            max_frame_width,
+            max_frame_height,
+            frame_ids,
+            use_128x128_superblock: r.flag()?,
+            filter_intra: r.flag()?,
+            intra_edge_filter: r.flag()?,
+            inter: if reduced { Inter::reduced() } else { Inter::read(r)? },
+            superres: r.flag()?,
+            cdef: r.flag()?,
+            restoration: r.flag()?,
+            color: Color::read(r, profile)?,
+            film_grain_params_present: r.flag()?,
+        })
+    }
+}
+
+/// `initial_display_delay_present_flag`, and then all operating points.
+fn read_points(r: &mut BitReader<'_>, model: &Option<DecoderModel>) -> Result<Vec<OperatingPoint>, Error>
+    requires modelled { (it : _) → model.now ≡ Some it → specs.ModelWithin it }
+    ensures within { (it : _) → result ≡ Ok it → specs.PointsWithin model.now it }
+{
+    let has_display_delay = r.flag()?;
+    let count = r.bits(5)? + 1;
+    let mut points = Vec::new();
+    'points: for i in 0..count {
+        points.push(OperatingPoint::read(r, model, has_display_delay)?);
+    }
+    Ok(points)
+}
+
+/// The most columns or rows of a frame, which has so many bits.
+fn read_size(r: &mut BitReader<'_>, bits: u8) -> Result<u32, Error>
+    requires { bits ≤ 16 }
+    ensures within { (it : _) → result ≡ Ok it → (1 ≤ it) × (it ≤ 2 ^ bits) }
+{
+    Ok(r.bits(bits as u32)? + 1)
+}

@@ -976,7 +976,14 @@ impl Body<'_, '_, '_> {
                     let (value, found) = self.operand(operand)?;
                     let expected = types.get(index).ok_or("a value has too many fields")?;
                     self.same(found, expected)?;
-                    values.push(value);
+                    // MIR faults where a value isn't of its type, and Rattle proves that no program does. A `non_null`'s
+                    // address is at least 1, also after an `offset` that wraps. LLVM can't tell, and would ask of each
+                    // `Some` of one whether it is null, as that is `None`.
+                    let is_non_null = *self.emitter.types.get(expected) == Type::NonNull;
+                    values.push(match plant!(is_non_null, "non-null-field" => is_non_null || expected == pointer) {
+                        true => format!("rt::non_null_field({value})"),
+                        false => value,
+                    });
                 }
                 (self.emitter.construct(ty, *variant, &values)?, ty)
             }

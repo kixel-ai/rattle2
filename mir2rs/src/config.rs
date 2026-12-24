@@ -21,7 +21,7 @@ struct Manifest {
 struct Config {
     /// The name of its package, if that isn't its folder's.
     package: Option<String>,
-    /// The functions that safe Rust can call.
+    /// The functions that safe Rust can call. The first is of the crate itself, and the others may be of crates that it uses.
     exports: Vec<String>,
     /// The Rust module that takes the place of a Rattle crate.
     #[serde(default)]

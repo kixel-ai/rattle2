@@ -1,6 +1,6 @@
 //! Compares the translation with the answers of moq's own `moq-archive`, which `just record moq_archive` wrote.
 
-const RECORDED: &str = include_str!("../../../rattle/moq_archive/moq.txt");
+const RECORDED: &str = include_str!("../../../rattle/moq_archive_objects/moq.txt");
 
 struct Case {
     target: &'static str,
@@ -37,11 +37,14 @@ fn moq_agrees() {
             "tables" => moq_archive::tables_cases,
             "indexes" => moq_archive::indexes_cases,
             "writes" => moq_archive::writes_cases,
+            "written" => moq_archive::written_cases,
+            "retained" => moq_archive::retained_cases,
+            "tracks" => moq_archive::tracks_cases,
             other => panic!("{other} is new"),
         };
         let answer = function(&case.bytes);
         assert_eq!(answer, case.answer, "{} {:?}", case.target, case.bytes);
         count += 1;
     }
-    assert!(cfg!(miri) || count == 1600);
+    assert!(cfg!(miri) || count == 2900);
 }

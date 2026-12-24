@@ -139,12 +139,15 @@ public_type shard::note::Note {
 }
 public_type shard::note::Batch {
     doc What one worker has for another at one time.
+    doc
+    doc If all of its fields were public, `mir2rs` would make a Rust struct of it, and refuse each `&mut` to one: a call would
+    doc convert every element.
     derive "Drop"
     derive "Default"
-    field "notes" "Vec<Note>" public
-    field "messages" "Vec<(Message, usize)>" public
+    field "notes" "Vec<Note>" private
+    field "messages" "Vec<(Message, usize)>" private
     doc The engine's messages, each with the length of its part of `bytes`.
-    field "bytes" "Vec<u8>" public
+    field "bytes" "Vec<u8>" private
     send
     sync
     drop "shard::note::Batch::impl-Drop::drop"
@@ -1407,37 +1410,6 @@ public_type worker::engine::Reader {
     derive "Copy"
     field "slot" "u32" private
     field "serial" "u64" private
-    send
-    sync
-    implements "Clone"
-}
-public_type worker::engine::Message {
-    doc What one worker tells another. Every worker gives a track the same number.
-    derive "Clone"
-    derive "Copy"
-    enum
-    variant "Publish" named
-    doc A group, whose bytes come beside it.
-    field "track" "u32" private
-    field "sequence" "u64" private
-    variant "Subscribe" named
-    doc Send me what comes from `next` on, or if that is 0, from the newest group on.
-    field "track" "u32" private
-    field "epoch" "u32" private
-    field "next" "u64" private
-    variant "Unsubscribe" named
-    field "track" "u32" private
-    field "epoch" "u32" private
-    variant "Switch" named
-    doc Another worker publishes the track now, from `next` on.
-    field "track" "u32" private
-    field "source" "u32" private
-    field "epoch" "u32" private
-    field "next" "u64" private
-    variant "Evict" named
-    doc The groups before `floor` are gone.
-    field "track" "u32" private
-    field "floor" "u64" private
     send
     sync
     implements "Clone"

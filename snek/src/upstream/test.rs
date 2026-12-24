@@ -214,12 +214,14 @@ fn a_commit_from_before_runs_its_own_script() {
 }
 
 #[test]
-fn a_commit_from_before_had_one_script_for_kuic() {
-    let it = fixture();
-    it.save();
-    it.write("parity/kuic/fetch.sh", "touch fetched");
-    prepare(&it.root(), &it.manifest(), "parity/kuic_recovery").unwrap();
-    assert!(it.root().join("fetched").exists());
+fn a_commit_from_before_had_one_script_for_some() {
+    for (script, harness) in [("kuic", "kuic_recovery"), ("wire", "flate")] {
+        let it = fixture();
+        it.save();
+        it.write(&format!("parity/{script}/fetch.sh"), "touch fetched");
+        prepare(&it.root(), &it.manifest(), &format!("parity/{harness}")).unwrap();
+        assert!(it.root().join("fetched").exists());
+    }
 }
 
 fn drifted(it: &Fixture) -> Vec<String> {

@@ -82,6 +82,9 @@ opt-level = 1
 [profile.dev.package.snek_plan]
 opt-level = 1
 
+[profile.dev.package.snek_schedule]
+opt-level = 1
+
 [profile.release.package.mir2rs]
 opt-level = 3
 

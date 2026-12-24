@@ -131,6 +131,7 @@ rbsp: 45 functions, 42 of the library, 0 only for 64 bits
 slab: 688 functions, 569 of the library, 0 only for 64 bits
 snek_ledger: 490 functions, 400 of the library, 0 only for 64 bits
 snek_plan: 607 functions, 422 of the library, 0 only for 64 bits
+snek_schedule: 443 functions, 383 of the library, 0 only for 64 bits
 spike: 312 functions, 307 of the library, 1 only for 64 bits
   spike::impl-TryFrom-a-u8-for-Summable-a::try_from
 varint: 17 functions, 4 of the library, 0 only for 64 bits

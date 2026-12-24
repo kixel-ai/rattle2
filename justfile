@@ -305,6 +305,13 @@ msf-js count="200000":
     quest gate cargo run --profile fuzz --manifest-path parity/msf/Cargo.toml -- catalogs {{ count }} >.tmp/msf/catalogs.jsonl
     quest gate node --disable-warning=ExperimentalWarning parity/msf/compare.ts .tmp/msf/catalogs.jsonl .tmp/msf/moq/js
 
+# List where moq's Rust and TypeScript send other frames of the same values, on this many random scripts.
+json-js count="20000":
+    rattle/snek.sh upstream parity/json
+    parity/npm.sh json pako
+    quest gate cargo run --profile fuzz --manifest-path parity/json/Cargo.toml -- scripts {{ count }} >.tmp/json/scripts.jsonl
+    quest gate node --disable-warning=ExperimentalWarning parity/json/compare.ts .tmp/json/scripts.jsonl .tmp/json/moq/js
+
 # Run moq-mux's own tests of the jitter buffer, with rattle/moq_jitter beside it: both answer each call, and have to agree.
 mux-tests:
     rattle/snek.sh upstream parity/mux

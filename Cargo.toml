@@ -2,6 +2,7 @@
 members = [
   "ffi",
   "generated/*",
+  "json",
   "kuic_buffer",
   "migrate",
   "mir2rs",

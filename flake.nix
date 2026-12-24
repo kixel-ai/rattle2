@@ -127,12 +127,18 @@
               pkgs.qemu-user
               pkgs.zstd
             ]
+            # Linux has it in util-linux.
+            ++ lib.optionals (!isLinux) [ pkgs.flock ]
             ++ [
               # Runs and checks the TypeScript that rust2 writes.
               pkgs.nodejs_24
               (pkgs.runCommand "chromium-headless" { } ''
                 mkdir -p "$out/bin"
-                ln -s "$(find ${pkgs.playwright-driver.components.chromium-headless-shell}/ -type f -perm -0100 -name '*headless*shell')" "$out/bin/chromium-headless"
+                program=$(find ${pkgs.playwright-driver.components.chromium-headless-shell}/ -type f -perm -0100 -name '*headless*shell')
+                test -x "$program"
+                # On a Mac it looks for its files beside the name that it was started by, so a link won't do.
+                printf '#!%s\nexec "%s" "$@"\n' ${pkgs.runtimeShell} "$program" >"$out/bin/chromium-headless"
+                chmod +x "$out/bin/chromium-headless"
               '')
               pkgs.python3
               pkgs.typescript

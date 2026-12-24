@@ -38,7 +38,8 @@ LANES = max(2, CPUS // 8)
 # would keep the host busy until someone looks. The most that one uses is 40, for the runtime on armv7 in QEMU.
 MOST_CPU = 200
 UNUSED_FOR = 30 * 24 * 60 * 60
-IS_ARM = platform.machine() == "aarch64"
+# A Mac says `arm64`.
+IS_ARM_LINUX = platform.machine() == "aarch64"
 
 # These have tests that no generated crate is in, which `quest.toml` runs by themselves.
 TOOLS = {"migrate", "mir2rs", "parity", "rattle-native", "snek"}
@@ -53,8 +54,9 @@ READ_BY_MIR2RS = {
     "rattle/slab/mir/program.sha256",
     "rattle/slab/snek.toml",
 }
-# `loom` switches stacks, which AddressSanitizer takes for an overflow on aarch64. This is a model without our code.
-SKIPPED = {("asan", "fanout", "wakes")} if IS_ARM else set()
+# `loom` switches stacks, which AddressSanitizer takes for an overflow on ARM64 Linux, and not on a Mac. This is a model without
+# our code.
+SKIPPED = {("asan", "fanout", "wakes")} if IS_ARM_LINUX else set()
 
 
 @dataclass(frozen=True)
@@ -100,6 +102,8 @@ def linker(triple):
 
 ARMV7 = "armv7-unknown-linux-musleabihf"
 NEON = "aarch64-unknown-linux-musl"
+# What Miri interprets, on any host. It lacks NEON's shifts, so an ARM host's own target would fail.
+INTERPRETED = "x86_64-unknown-linux-gnu"
 TARGETS = {
     "debug": Target(without=frozenset(), has_docs=True),
     "release": Target(arguments=("--release",), has_docs=True),
@@ -157,16 +161,17 @@ TARGETS = {
     "neon": Target(
         triple=NEON,
         environment=optimized("2") | linker(NEON),
-        runner=None if IS_ARM else "qemu-aarch64",
+        runner=None if IS_ARM_LINUX else "qemu-aarch64",
         listed="simd",
         is_chosen=True,
         runtime="simd",
     ),
     # For undefined behavior that no other target sees, and for leaks.
-    "miri": Target(cargo=f"{TESTS}/miri.sh", without=frozenset(), runtime="", is_miri=True),
-    # Miri has the host's own vector registers. This is the loops that a target without them gets.
+    "miri": Target(cargo=f"{TESTS}/miri.sh", triple=INTERPRETED, without=frozenset(), runtime="", is_miri=True),
+    # That has the vector registers of SSE2. This is the loops that a target without any gets.
     "miri-scalar": Target(
         cargo=f"{TESTS}/miri.sh",
+        triple=INTERPRETED,
         environment={"RUSTFLAGS": "--cfg mir2rs_scalar"},
         select=("--test", "interpreter"),
         only=("h264_transform", "wire_simd"),
@@ -174,8 +179,12 @@ TARGETS = {
     ),
 }
 
-# Of these, AVX2 needs such a machine, and QEMU runs Linux programs only on Linux.
-FOREIGN = (set() if platform.machine() == "x86_64" else {"avx2"}) | (set() if platform.system() == "Linux" else {"armv7", "neon"})
+# Those that this host can't run, and why.
+FOREIGN = {}
+if platform.machine() != "x86_64":
+    FOREIGN["avx2"] = "it needs an x86-64 CPU"
+if platform.system() != "Linux":
+    FOREIGN |= dict.fromkeys(["armv7", "neon"], "QEMU runs Linux programs only on Linux")
 
 
 class Failure(Exception):
@@ -278,6 +287,8 @@ def scratch():
         "MAKEFLAGS": f"-j --jobserver-auth=fifo:{jobs}",
         # mbx would stop looking for a crate in its cache that keeps changing, as with each planted mistake.
         "MBX_LEARNED_INCREMENTAL": "false",
+        # On a Mac, AddressSanitizer looks for leaks only when asked to.
+        "ASAN_OPTIONS": ":".join(filter(None, ["detect_leaks=1", os.environ.get("ASAN_OPTIONS")])),
     }
     # Some tests abort on purpose, and QEMU would leave a core file of that.
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
@@ -504,7 +515,7 @@ class Passes:
         """Its version, which has the commit of rustc and `core` too, and what says how it runs the tests. It also builds that
         `core`, so that no two do at once."""
         script = f"{TESTS}/miri.sh"
-        output_of(script, "setup")
+        output_of(script, "setup", "--target", INTERPRETED)
         asked = [output_of(script, *it) for it in [("--version",), ("nextest", "--version")]]
         return [*asked, *((REPO / it).read_bytes() for it in [script, ".config/nextest.toml"])]
 
@@ -675,7 +686,7 @@ def interpret(target, folder, names):
     Miri has one core for a program, so nextest starts one for each test."""
     report = folder / "miri/nextest/default-miri/junit.xml"
     command = [target.cargo, "nextest", "run", "--no-fail-fast", "--status-level=fail", "--final-status-level=fail"]
-    command += [*target.select, "--target-dir", folder, *map(spec, names)]
+    command += [*target.select, "--target", target.triple, "--target-dir", folder, *map(spec, names)]
     # nextest has its tests in process groups of their own, and ends them when it is asked to end.
     status, output = execute(command, target.environment, ends_with=signal.SIGTERM)
     # 100 says that a test failed.
@@ -798,7 +809,11 @@ def digests_of(translator, goals):
 def main(kinds):
     if set(kinds) - set(TARGETS):
         sys.exit(f"{__doc__}\n\nThe targets are {', '.join(TARGETS)}.")
-    kinds = kinds or [it for it in TARGETS if it not in FOREIGN and not TARGETS[it].is_miri]
+    if not kinds:
+        gated = [name for name, target in TARGETS.items() if not target.is_miri]
+        kinds = [it for it in gated if it not in FOREIGN]
+        skipped = "".join(f"\n  {name}: {why}" for name, why in FOREIGN.items())
+        print(f"{len(FOREIGN)} of {len(gated)} targets are skipped on this host{skipped}", flush=True)
     folder = scratch()
     workspace, passes = Workspace(), Passes()
     if any(TARGETS[it].is_miri for it in kinds):

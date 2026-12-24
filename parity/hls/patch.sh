@@ -15,11 +15,18 @@ replace() {
 	fi
 	perl -0pi -e 'BEGIN { ($from, $to) = splice @ARGV, 0, 2 } s/\Q$from\E/$to/' -- "$2" "$3" "$hls/$1"
 }
+# What moq-hls gets wrong, and the port doesn't: it hides the open segment if the one before covers it, but only compares the two
+# times if they have the same scale, and with the segment's line instead of its first group. The README says so.
+mistakes() {
+	replace src/export/rendition.rs $'(claim.covered, self.grid.open_start())\n\t\t\t&& let Some(delta) = covered\n\t\t\t\t.checked_sub(start)\n\t\t\t\t.ok()\n\t\t\t\t.and_then(|timestamp| Duration::try_from(timestamp).ok())\n\t\t\t&& delta > ' $'(claim.covered, self.grid.open_pts())\n\t\t\t&& super::span(covered).saturating_sub(super::span(start)) > '
+	replace src/export/grid.rs $'\t/// The groups of the open segment so far.\n' $'\tpub fn open_pts(&self) -> Option<Timestamp> {\n\t\tself.open.as_ref().map(|open| open.pts)\n\t}\n\n\t/// The groups of the open segment so far.\n'
+}
 # What the scripts move. A child sees what is private to its parent, so nothing of moq's own changes.
 scripts() {
 	for it in rendition renditions segments; do
 		printf '\n#[path = "../%s/moq-hls/%s.rs"]\npub(crate) mod open;\n' "$up" "$it" >>"$hls/src/export/$it.rs"
 	done
+	printf '\n#[path = "../../%s/moq-hls/parts.rs"]\npub(crate) mod open;\n' "$up" >>"$hls/src/export/rendition/parts.rs"
 	printf '\n#[path = "../%s/moq-hls/api.rs"]\npub(crate) mod api;\n' "$up" >>"$hls/src/export/mod.rs"
 	cat >>"$hls/src/lib.rs" <<-'RUST'
 
@@ -38,6 +45,9 @@ lockstep() {
 	replace $rendition $'\tgrid: grid::Grid,\n' $'\t#[cfg(not(test))]\n\tgrid: grid::Grid,\n\t#[cfg(test)]\n\tgrid: twin::Numbers,\n'
 	replace $rendition $'\t\t\tgrid: grid::Grid::new(rendition.segment, segments::MAX_SEGMENTS),\n' $'\t\t\t#[cfg(not(test))]\n\t\t\tgrid: grid::Grid::new(rendition.segment, segments::MAX_SEGMENTS),\n\t\t\t#[cfg(test)]\n\t\t\tgrid: twin::Numbers::new(rendition.segment, segments::MAX_SEGMENTS),\n'
 	replace $rendition $'\t) -> Option<Result<()>> {\n\t\tlet done = self.place(rendition, slots, read, size, ended);' $'\t) -> Option<Result<()>> {\n\t\tlet done = self.list_alone(rendition, slots, read, size, ended);\n\t\t#[cfg(test)]\n\t\tself.beside(rendition, read, size, done.is_some());\n\t\tdone\n\t}\n\n\tfn list_alone(\n\t\t&mut self,\n\t\trendition: &Weak<Rendition>,\n\t\tslots: Vec<grid::Slot>,\n\t\tread: Option<Read>,\n\t\tsize: Option<(u32, u32)>,\n\t\tended: bool,\n\t) -> Option<Result<()>> {\n\t\tlet done = self.place(rendition, slots, read, size, ended);'
+	for it in $'\t\t\trendition.live.set_open(None);\n\t\t}\n\t}\n' $'\t\t} else {\n\t\t\tself.pending_gap = Some(gap);\n\t\t}\n\t}\n'; do
+		replace $rendition "$it" "${it%$'\t}\n'}"$'\t\t#[cfg(test)]\n\t\tself.beside_doubt(rendition);\n\t}\n'
+	done
 	replace $rendition $'\t\tself.live.end();\n' $'\t\t#[cfg(test)]\n\t\tlet was_listing = self.live.lists();\n\t\tself.live.end();\n\t\t#[cfg(test)]\n\t\tself.port_ended(was_listing);\n'
 	replace $rendition $'\t\tself.live.fail(err);\n' $'\t\t#[cfg(test)]\n\t\tlet why = err.clone();\n\t\tself.live.fail(err);\n\t\t#[cfg(test)]\n\t\tself.port_failed(&why);\n'
 	replace $rendition $'\t\tself.live.close();\n' $'\t\tself.live.close();\n\t\t#[cfg(test)]\n\t\tself.port_closed();\n'
@@ -48,8 +58,15 @@ lockstep() {
 	replace $rendition $'\t\tlet lists = pending || !self.live.window().segments.is_empty();\n' $'\t\tlet lists = pending || !self.live.window().segments.is_empty();\n\t\t#[cfg(test)]\n\t\tself.port_retired();\n'
 	replace $rendition $'\t\trendition.media.handle.lock().expect("media lock poisoned").capture = Capture::Idle;\n' $'\t\t#[cfg(test)]\n\t\trendition.apart("nothing read it for a while");\n\t\trendition.media.handle.lock().expect("media lock poisoned").capture = Capture::Idle;\n'
 	replace $rendition $'\t\tOk(Some((super::render_media(&snapshot, &init, query), sources)))' $'\t\tlet text = super::render_media(&snapshot, &init, query);\n\t\t#[cfg(test)]\n\t\tif low_latency.is_none() {\n\t\t\tself.same_playlist(query, &text);\n\t\t}\n\t\tOk(Some((text, sources)))'
+	local low_latency=$'\t\tquery: Option<&str>,\n\t\tlow_latency: Option<LowLatency>,\n\t) -> Result<Option<(String, Sources)>> {\n'
+	replace $rendition $'\tpub(crate) fn render_playlist(\n\t\t&self,\n'"$low_latency" $'\tpub(crate) fn render_playlist(\n\t\t&self,\n'"$low_latency"$'\t\tlet result = self.render_alone(query, low_latency);\n\t\t#[cfg(test)]\n\t\tif let Some(low_latency) = low_latency {\n\t\t\tself.same_low_latency(query, low_latency, &result);\n\t\t}\n\t\tresult\n\t}\n\n\tfn render_alone(\n\t\t&self,\n'"$low_latency"
+	replace $rendition $'\t\t*rendition.parts.write_any() = Arc::default();\n' $'\t\t*rendition.parts.write_any() = Arc::default();\n\t\t#[cfg(test)]\n\t\trendition.port_clear();\n'
+	local parts=src/export/rendition/parts.rs
+	replace $parts $'\t\t\t\t*published = Arc::new(next);\n\t\t\t}\n' $'\t\t\t\t*published = Arc::new(next);\n\t\t\t}\n\t\t\tdrop(published);\n\t\t\t#[cfg(test)]\n\t\t\trendition.port_parts();\n'
+	local reload='(&self, waiter: &kio::Waiter, reload: Option<(u64, Option<usize>, u64)>) -> Poll<bool> {'
+	replace $parts "	pub(crate) fn poll_reload$reload" "	pub(crate) fn poll_reload$reload"$'\n\t\tlet result = self.reload_alone(waiter, reload);\n\t\t#[cfg(test)]\n\t\tself.same_reload(reload, &result);\n\t\tresult\n\t}\n\n\tfn reload_alone'"$reload"
 	replace $rendition $'\t\tlet (framerate, sample_rate, channel_count) = match &self.config {\n' $'\t\t#[cfg(test)]\n\t\tself.same_timeline(&segments, depth);\n\t\tlet (framerate, sample_rate, channel_count) = match &self.config {\n'
-	printf '\n#[cfg(test)]\n#[path = "../%s/lockstep/twin.rs"]\npub(super) mod twin;\n' "$up" >>"$hls/$rendition"
+	printf '\n#[cfg(test)]\n#[path = "../%s/lockstep/twin.rs"]\npub(super) mod twin;\n#[cfg(test)]\n#[path = "../%s/lockstep/parts.rs"]\nmod beside;\n' "$up" "$up" >>"$hls/$rendition"
 	local renditions=src/export/renditions.rs
 	local same=$'\t\t#[cfg(test)]\n\t\tfor rendition in &live {\n\t\t\trendition.port_same();\n\t\t}\n'
 	replace $renditions $'pub(crate) struct Fanout {\n' $'pub(crate) struct Fanout {\n\t#[cfg(test)]\n\tpub(super) names: Arc<std::sync::Mutex<super::rendition::twin::Names>>,\n'
@@ -72,6 +89,7 @@ lockstep() {
 patched=$(sha256sum "$0")
 if [ "$(cat "$moq/.git/patched" 2>/dev/null)" != "$patched" ]; then
 	git -C "$moq" checkout -q -f HEAD -- rs
+	mistakes
 	scripts
 	lockstep
 	echo "$patched" >"$moq/.git/patched"

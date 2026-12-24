@@ -7,3 +7,4 @@ pub mod Groups
 pub mod Durations
 pub mod Edges
 pub mod Splits
+pub mod Opens

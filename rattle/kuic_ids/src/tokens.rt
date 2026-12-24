@@ -1,0 +1,168 @@
+//! Tokens, with toys for the key and the log that a crypto provider and a server have.
+
+use crate::api::cid;
+use crate::log::{note_bytes, note_flag, note_some};
+use kio::clock::Wall;
+use kuic_fields::ConnectionId;
+use kuic_tokens::{
+    HandshakeTokenKey, HmacKey, IncomingToken, Issued, Payload, Token, TokenLog, TokenPolicy, reset_token,
+};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};
+use std::time::Duration;
+
+/// Seals a text by putting the nonce after it.
+struct Key;
+
+impl HandshakeTokenKey for Key {
+    ghost sealed = { λ self nonce plain. plain ++ nonce };
+
+    fn seal(&self, nonce: &[u8], data: &mut Vec<u8>) {
+        data.extend_from_copies(nonce);
+    }
+
+    fn open(&self, nonce: &[u8], data: &mut Vec<u8>) -> bool {
+        let Some(len) = data.len().checked_sub(16) else { return false };
+        if data[len..] != *nonce {
+            return false;
+        }
+        data.truncate(len);
+        true
+    }
+}
+
+ghost { from native.List use replicate };
+
+/// Signs a text with its start, and pads that.
+#[derive(Drop)]
+struct Hmac {
+    len: usize,
+    ghost some: { (16 ≤ len) × (len ≤ 64) },
+}
+
+impl HmacKey for Hmac {
+    ghost signature = { λ self text. take self.len (text ++ replicate 64 7) };
+
+    fn signature_len(&self) -> usize {
+        self.len
+    }
+
+    fn sign(&self, data: &[u8], out: &mut [u8]) {
+        let mut all = Vec::new();
+        all.extend_from_copies(data);
+        all.extend_from_copies(&[7; 64]);
+        out.copy_from_slice(&all[..self.len]);
+    }
+}
+
+/// Refuses each token whose nonce is a multiple of 3.
+struct Log;
+
+impl TokenLog for Log {
+    fn check_and_insert(&self, nonce: u128, issued: Wall, lifetime: Duration) -> bool {
+        nonce % 3 != 0 && issued.to_nanos() % 7 != lifetime.as_secs() % 7
+    }
+}
+
+/// When a token is checked, and how many nanoseconds one of a Retry packet and one of a NEW_TOKEN frame live.
+#[derive(Drop)]
+pub struct Clock {
+    pub now: u64,
+    pub lifetimes: [u64; 2],
+}
+
+fn nonce_of(words: [u64; 2]) -> u128 {
+    (words[0] as u128) << 64 | words[1] as u128
+}
+
+/// What the toy key and the nonce make of a text.
+pub fn sealed(text: &[u8], nonce: [u64; 2]) -> Vec<u8> {
+    let nonce = nonce_of(nonce).to_le_bytes();
+    let mut out = text.to_vec();
+    out.extend_from_copies(&nonce);
+    out.extend_from_copies(&nonce);
+    out
+}
+
+/// The address with these 4 or 16 bytes.
+fn address(bytes: &[u8]) -> IpAddr {
+    if let Some(bytes) = bytes.first_chunk::<16>() {
+        return IpAddr::V6(Ipv6Addr::from_bits(u128::from_be_bytes(*bytes)));
+    }
+    match bytes.first_chunk::<4>() {
+        Some(bytes) => IpAddr::V4(Ipv4Addr::from_bits(u32::from_be_bytes(*bytes))),
+        None => IpAddr::V4(Ipv4Addr::from_bits(0)),
+    }
+}
+
+/// A token of a Retry packet, if there is an ID, or else of a NEW_TOKEN frame. It is issued in this second, or the last.
+pub fn token(ip: &[u8], port: u16, id: Option<Vec<u8>>, secs: u64, nonce: [u64; 2]) -> Vec<u8> {
+    let secs = secs.min(u64::MAX / 1_000_000_000);
+    let issued = Issued::at(Wall::from_unix_secs(secs));
+    let ip = address(ip);
+    let payload = match id {
+        Some(id) => Payload::Retry { ip, port, orig_dst_cid: cid(&id), issued },
+        None => Payload::Validation { ip, issued },
+    };
+    Token { payload, nonce: nonce_of(nonce) }.encode(&Key)
+}
+
+fn note_ip(log: &mut Vec<u64>, ip: IpAddr) {
+    match ip {
+        IpAddr::V4(it) => note_bytes(log, &it.octets()),
+        IpAddr::V6(it) => note_bytes(log, &it.octets()),
+    }
+}
+
+/// Notes what a token says.
+pub fn read(token: &[u8], log: &mut Vec<u64>) {
+    let Some(token) = Token::decode(&Key, token) else { return log.push(0) };
+    log.push((token.nonce >> 64) as u64);
+    log.push((token.nonce % (1 << 64)) as u64);
+    match token.payload {
+        Payload::Retry { ip, port, orig_dst_cid, issued } => {
+            note_ip(log, ip);
+            log.push(port as u64);
+            note_bytes(log, orig_dst_cid.as_slice());
+            log.push(issued.to_wall().to_nanos());
+        }
+        Payload::Validation { ip, issued } => {
+            note_ip(log, ip);
+            log.push(issued.to_wall().to_nanos());
+        }
+    }
+}
+
+/// Notes what a server makes of a token. A few packets are from an address with a scope.
+pub fn check(token: &[u8], dst_cid: &[u8], ip: &[u8], port: u16, scope: u8, clock: &Clock, log: &mut Vec<u64>) {
+    let policy = TokenPolicy {
+        key: &Key,
+        retry_lifetime: Duration::from_nanos(clock.lifetimes[0]),
+        validation_lifetime: Duration::from_nanos(clock.lifetimes[1]),
+        log: &Log,
+    };
+    let remote = match address(ip) {
+        IpAddr::V6(ip) if scope == 1 => SocketAddr::V6(SocketAddrV6::new(ip, port, 0, 1)),
+        ip => SocketAddr::new(ip, port),
+    };
+    match IncomingToken::check(&policy, cid(dst_cid), token, remote, Wall::from_nanos(clock.now)) {
+        Ok(it) => {
+            note_flag(log, it.validated);
+            note_id(log, it.retry_src_cid);
+            note_bytes(log, it.orig_dst_cid.as_slice());
+        }
+        Err(_) => log.push(9),
+    }
+}
+
+fn note_id(log: &mut Vec<u64>, id: Option<ConnectionId>) {
+    match id {
+        Some(id) => note_bytes(log, id.as_slice()),
+        None => note_some(log, None),
+    }
+}
+
+/// Notes the token of a stateless reset for an ID, signed with so many bytes.
+pub fn reset(id: &[u8], len: usize, log: &mut Vec<u64>) {
+    let key = Hmac { len: len.clamp(16, 64) };
+    note_bytes(log, &reset_token(&key, &cid(id)).0);
+}

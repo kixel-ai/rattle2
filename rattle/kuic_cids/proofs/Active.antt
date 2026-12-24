@@ -1,0 +1,327 @@
+-- What issuing and retiring IDs does to the list of the active ones, and to the batches in which they expire.
+from RattleGenerated.Prelude use ThisTarget
+mod Active ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.kio.types use clock-Instant
+from Rattle.kuic_cids.specs.State use
+    Live, Rising, Within, any_within, count_from, ends_first, has, pruned, reach, tracked, upto, without
+from Rattle.kuic_cids.types use state-Batch
+from RattleGenerated.Prelude use
+    List, [], cond, eqb, false, inl, inr, leb, length, refl, true, ℕ, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+either : (a b : ℕ) → (a ≤ b) ⊎ (b < a)
+either a b = omega
+
+same : (a b : ℕ) → (a ≡ b) ⊎ (a ≢ b)
+same a b = grind
+
+-- ---- Numbers that rise
+
+pub rising_from : (lower low : ℕ) (active : List ℕ) (high : ℕ) → lower ≤ low → Rising low active high → Rising lower active high
+rising_from lower low [] high under rising = omega (under, rising)
+rising_from lower low (first ∷ rest) high under rising = (omega (under, rising.0), rising.1)
+
+pub rising_over : (low : ℕ) (active : List ℕ) (high : ℕ) → Rising low active high → low ≤ high
+rising_over low [] high rising = rising
+rising_over low (first ∷ rest) high rising = omega (rising.0, rising_over (first + 1) rest high rising.1)
+
+pub rising_append : (low : ℕ) (active more : List ℕ) (between high : ℕ) → Rising low active between → Rising between more high
+    → Rising low (active ++ more) high
+rising_append low [] more between high rising after = rising_from low between more high rising after
+rising_append low (first ∷ rest) more between high rising after = (rising.0, rising_append (first + 1) rest more between high rising.1 after)
+
+pub rising_upto : (first count : ℕ) → Rising first (upto first count) (first + count)
+rising_upto first zero = omega
+rising_upto first (suc count) =
+    let next : first + 1 + count ≡ first + suc count = omega in
+    (omega, subst (λ n. Rising (first + 1) (upto (first + 1) count) n) next (rising_upto (first + 1) count))
+
+pub rising_without : (number low : ℕ) (active : List ℕ) (high : ℕ) → Rising low active high → Rising low (without number active) high
+rising_without number low [] high rising = rising
+rising_without number low (first ∷ rest) high rising = elim (same first number) [
+  inl is ↦ let kept = rising_from low (first + 1) rest high (omega rising.0) rising.1 in grind only (is, kept)
+  | inr other ↦ let kept = rising_without number (first + 1) rest high rising.1 in grind only (other, kept, rising.0)
+]
+
+pub has_within : (number low : ℕ) (active : List ℕ) (high : ℕ) → Rising low active high → has number active ≡ true
+    → (low ≤ number) × (number < high)
+has_within number low [] high rising is = absurd (grind only (is))
+has_within number low (first ∷ rest) high rising is = elim (same first number) [
+  inl here ↦ omega (here, rising.0, rising_over (first + 1) rest high rising.1)
+  | inr other ↦ omega (has_within number (first + 1) rest high rising.1 (grind only (is, other)), rising.0)
+]
+
+pub has_none : (number low : ℕ) (active : List ℕ) (high : ℕ) → Rising low active high → number < low → has number active ≡ false
+has_none number low [] high rising under = refl
+has_none number low (first ∷ rest) high rising under =
+    let later = has_none number (first + 1) rest high rising.1 (omega (rising.0, under)) in
+    let other : first ≢ number = grind only (rising.0, under) in
+    grind only (later, other)
+
+pub gone : (number low : ℕ) (active : List ℕ) (high : ℕ) → Rising low active high → has number (without number active) ≡ false
+gone number low [] high rising = refl
+gone number low (first ∷ rest) high rising = elim (same first number) [
+  inl is ↦ let later = has_none number (first + 1) rest high rising.1 (omega is) in grind only (is, later)
+  | inr other ↦ let later = gone number (first + 1) rest high rising.1 in grind only (other, later)
+]
+
+pub still_gone : (number other : ℕ) (active : List ℕ) → has number active ≡ false → has number (without other active) ≡ false
+still_gone number other [] none = none
+still_gone number other (first ∷ rest) none =
+    let later = still_gone number other rest (grind only (none)) in
+    elim (same first other) [ inl is ↦ grind only (is, none) | inr apart ↦ grind only (apart, none, later) ]
+
+pub has_append : (number : ℕ) (active more : List ℕ) → has number active ≡ false → has number more ≡ false → has number (active ++ more) ≡ false
+has_append number [] more none after = after
+has_append number (first ∷ rest) more none after =
+    let later = has_append number rest more (grind only (none)) after in grind only (none, later)
+
+pub len_without : (number : ℕ) (active : List ℕ) → has number active ≡ true → length active ≡ length (without number active) + 1
+len_without number [] is = absurd (grind only (is))
+len_without number (first ∷ rest) is = elim (same first number) [
+  inl here ↦ grind only (here)
+  | inr other ↦ let later = len_without number rest (grind only (is, other)) in grind only (other, later)
+]
+
+-- ---- How many are from some number on
+
+pub count_all : (low : ℕ) (active : List ℕ) → count_from low active ≤ length active
+count_all low [] = omega
+count_all low (first ∷ rest) =
+    let later = count_all low rest in elim (either low first) [ inl _ ↦ grind | inr _ ↦ grind ]
+
+pub count_append : (low : ℕ) (active more : List ℕ) → count_from low (active ++ more) ≡ count_from low active + count_from low more
+count_append low [] more = omega
+count_append low (first ∷ rest) more = let later = count_append low rest more in omega later
+
+pub count_upto : (low first count : ℕ) → low ≤ first → count_from low (upto first count) ≡ count
+count_upto low first zero under = refl
+count_upto low first (suc count) under = let later = count_upto low (first + 1) count (omega under) in grind only (later, under)
+
+pub count_without : (number low : ℕ) (active : List ℕ) → has number active ≡ true
+    → count_from low active ≡ count_from low (without number active) + cond (leb low number) 1 0
+count_without number low [] is = absurd (grind only (is))
+count_without number low (first ∷ rest) is = elim (same first number) [
+  inl here ↦ let swap : cond {A = ℕ} (leb low first) 1 0 ≡ cond (leb low number) 1 0 = ap (λ n. cond (leb low n) 1 0) here in grind only (here, swap)
+  | inr other ↦ let later = count_without number low rest (grind only (is, other)) in grind only (other, later)
+]
+
+-- From a later number on there are no more.
+pub count_later : (low later : ℕ) (active : List ℕ) → low ≤ later → count_from later active ≤ count_from low active
+count_later low later [] after = omega
+count_later low later (first ∷ rest) after =
+    let more = count_later low later rest after in
+    elim (either later first) [ inl _ ↦ grind | inr _ ↦ elim (either low first) [ inl _ ↦ grind | inr _ ↦ grind ] ]
+
+any_ordered : (low last : ℕ) (active : List ℕ) → any_within low last active ≡ true → low ≤ last
+any_ordered low last [] is = absurd (grind only (is))
+any_ordered low last (first ∷ rest) is =
+    let cases : ((low ≤ first) × (first ≤ last)) ⊎ ((low ≤ first) × (last < first)) ⊎ (first < low) = omega in
+    elim cases [
+      inl here ↦ omega here
+      | inr (inl over) ↦ any_ordered low last rest (grind only (is, over))
+      | inr (inr under) ↦ any_ordered low last rest (grind only (is, under))
+    ]
+
+-- If a batch has one, there are fewer after it.
+pub count_after : (low last : ℕ) (active : List ℕ) → any_within low last active ≡ true
+    → count_from (last + 1) active + 1 ≤ count_from low active
+count_after low last [] is = absurd (grind only (is))
+count_after low last (first ∷ rest) is =
+    let cases : ((low ≤ first) × (first ≤ last)) ⊎ ((low ≤ first) × (last < first)) ⊎ (first < low) = omega in
+    elim cases [
+      inl here ↦ let less = count_later low (last + 1) rest (omega here) in grind only (less, here)
+      | inr (inl over) ↦ let later = count_after low last rest (grind only (is, over)) in grind only (later, over)
+      | inr (inr under) ↦
+        let later = count_after low last rest (grind only (is, under)) in
+        elim (either (last + 1) first) [
+          inl past ↦ absurd (let ends : low ≤ last = any_ordered low last rest (grind only (is, under)) in omega (ends, past, under))
+          | inr short ↦ grind only (later, under, short)
+        ]
+    ]
+
+-- ---- Whether one is in some range
+
+pub any_wider : (lower low last : ℕ) (active : List ℕ) → lower ≤ low → any_within low last active ≡ true → any_within lower last active ≡ true
+any_wider lower low last [] under is = is
+any_wider lower low last (first ∷ rest) under is =
+    let cases : ((low ≤ first) × (first ≤ last)) ⊎ ((low ≤ first) × (last < first)) ⊎ (first < low) = omega in
+    elim cases [
+      inl here ↦ grind only (here, under)
+      | inr (inl over) ↦ let later = any_wider lower low last rest under (grind only (is, over)) in grind only (later)
+      | inr (inr before) ↦ let later = any_wider lower low last rest under (grind only (is, before)) in grind only (later)
+    ]
+
+pub any_append : (low last : ℕ) (active more : List ℕ) → any_within low last active ≡ true → any_within low last (active ++ more) ≡ true
+any_append low last [] more is = absurd (grind only (is))
+any_append low last (first ∷ rest) more is =
+    let cases : ((low ≤ first) × (first ≤ last)) ⊎ ((low ≤ first) × (last < first)) ⊎ (first < low) = omega in
+    elim cases [
+      inl here ↦ grind only (here)
+      | inr (inl over) ↦ let later = any_append low last rest more (grind only (is, over)) in grind only (later)
+      | inr (inr before) ↦ let later = any_append low last rest more (grind only (is, before)) in grind only (later)
+    ]
+
+pub any_after : (low last : ℕ) (active more : List ℕ) → any_within low last more ≡ true → any_within low last (active ++ more) ≡ true
+any_after low last [] more is = is
+any_after low last (first ∷ rest) more is = let later = any_after low last rest more is in grind only (later)
+
+pub any_upto : (low first count : ℕ) → low ≤ first + count → any_within low (first + count) (upto first (suc count)) ≡ true
+any_upto low first zero under = grind only (under)
+any_upto low first (suc count) under =
+    let later : any_within low (first + 1 + count) (upto (first + 1) (suc count)) ≡ true = any_upto low (first + 1) count (omega under) in
+    let last : first + 1 + count ≡ first + suc count = omega in
+    let moved = sym (ap (λ n. any_within low n (upto (first + 1) (suc count))) last) ∙ later in
+    grind only (moved)
+
+pub any_without : (number low last : ℕ) (active : List ℕ) → (number < low) ⊎ (last < number)
+    → any_within low last (without number active) ≡ any_within low last active
+any_without number low last [] outside = refl
+any_without number low last (first ∷ rest) outside = elim (same first number) [
+  inl is ↦ grind only (is, outside)
+  | inr other ↦ let later = any_without number low last rest outside in grind only (other, later)
+]
+
+-- If none is in the last batch, they all come before it.
+pub squeezed : (from_ low last : ℕ) (active : List ℕ) → from_ ≤ low → Rising from_ active (last + 1) → any_within low last active ≡ false
+    → Rising from_ active low
+squeezed from_ low last [] under rising none = under
+squeezed from_ low last (first ∷ rest) under rising none =
+    let over : first + 1 ≤ last + 1 = rising_over (first + 1) rest (last + 1) rising.1 in
+    let before : first < low = elim (either low first) [ inl past ↦ absurd (grind only (none, past, over)) | inr it ↦ it ] in
+    (rising.0, squeezed (first + 1) low last rest (omega before) rising.1 (grind only (none, before)))
+
+-- ---- Batches
+
+pub within_over : (low : ℕ) (batches : List state-Batch) (high : ℕ) → Within low batches high → low ≤ high
+within_over low [] high within = within
+within_over low (first ∷ rest) high within = omega (within.0, within_over (first.sequence + 1) rest high within.1)
+
+within_from : (lower low : ℕ) (batches : List state-Batch) (high : ℕ) → lower ≤ low → Within low batches high → Within lower batches high
+within_from lower low [] high under within = omega (under, within)
+within_from lower low (first ∷ rest) high under within = (omega (under, within.0), within.1)
+
+pub within_later : (low : ℕ) (batches : List state-Batch) (high later : ℕ) → high ≤ later → Within low batches high → Within low batches later
+within_later low [] high later after within = omega (after, within)
+within_later low (first ∷ rest) high later after within = (within.0, within_later (first.sequence + 1) rest high later after within.1)
+
+live_from : (lower low : ℕ) (batches : List state-Batch) (active : List ℕ) → lower ≤ low → Live low batches active → Live lower batches active
+live_from lower low [] active under live = live
+live_from lower low (first ∷ rest) active under live = (any_wider lower low first.sequence active under live.0, live.1)
+
+pub live_append : (low : ℕ) (batches : List state-Batch) (active more : List ℕ) → Live low batches active → Live low batches (active ++ more)
+live_append low [] active more live = tt
+live_append low (first ∷ rest) active more live =
+    (any_append low first.sequence active more live.0, live_append (first.sequence + 1) rest active more live.1)
+
+-- What was retired before the batches changes nothing.
+live_without : (number low : ℕ) (batches : List state-Batch) (active : List ℕ) → number < low → Live low batches active
+    → Live low batches (without number active)
+live_without number low [] active before live = tt
+live_without number low (first ∷ rest) active before live =
+    let kept = any_without number low first.sequence active (inl before) ∙ live.0 in
+    (kept, elim (either (first.sequence + 1) number) [
+      inl past ↦ absurd (omega (any_ordered low first.sequence active live.0, past, before))
+      | inr later ↦ live_without number (first.sequence + 1) rest active later live.1
+    ])
+
+pub within_pruned : (number low : ℕ) (batches : List state-Batch) (active : List ℕ) (high : ℕ) → Within low batches high
+    → Within low (pruned number low batches active) high
+within_pruned number low [] active high within = within
+within_pruned number low (first ∷ rest) active high within = elim (either number first.sequence) [
+  inl here ↦
+    let after = within_from low (first.sequence + 1) rest high (omega within.0) within.1 in
+    let kept : (any_within low first.sequence active ≡ true) ⊎ (any_within low first.sequence active ≡ false) = grind in
+    elim kept [ inl some ↦ grind only (here, some, within) | inr none ↦ grind only (here, none, after) ]
+  | inr past ↦ let later = within_pruned number (first.sequence + 1) rest active high within.1 in grind only (past, later, within.0)
+]
+
+pub live_pruned : (number low : ℕ) (batches : List state-Batch) (active : List ℕ) → Live low batches active
+    → Live low (pruned number low batches (without number active)) (without number active)
+live_pruned number low [] active live = tt
+live_pruned number low (first ∷ rest) active live = elim (either number first.sequence) [
+  inl here ↦
+    let left = without number active in
+    let later = live_without number (first.sequence + 1) rest active (omega here) live.1 in
+    let after = live_from low (first.sequence + 1) rest left (omega (any_ordered low first.sequence active live.0)) later in
+    let kept : (any_within low first.sequence left ≡ true) ⊎ (any_within low first.sequence left ≡ false) = grind in
+    elim kept [ inl some ↦ grind only (here, some, later) | inr none ↦ grind only (here, none, after) ]
+  | inr past ↦
+    let later = live_pruned number (first.sequence + 1) rest active live.1 in
+    let kept = any_without number low first.sequence active (inr past) ∙ live.0 in
+    grind only (past, later, kept)
+]
+
+-- IDs that all expire still do once one is retired.
+pub reach_pruned : (number low : ℕ) (batches : List state-Batch) (active : List ℕ) → Live low batches active
+    → Rising 0 active (reach low batches)
+    → Rising 0 (without number active) (reach low (pruned number low batches (without number active)))
+reach_pruned number low [] active live rising = rising_without number 0 active low rising
+reach_pruned number low (first ∷ []) active live rising =
+    let left = without number active in
+    let fewer : Rising 0 left (first.sequence + 1) = rising_without number 0 active (first.sequence + 1) rising in
+    let kept : (any_within low first.sequence left ≡ true) ⊎ (any_within low first.sequence left ≡ false) = grind in
+    elim (either number first.sequence) [
+      inl here ↦ elim kept [
+        inl some ↦ grind only (here, some, fewer)
+        | inr none ↦ let before = squeezed 0 low first.sequence left omega fewer none in grind only (here, none, before)
+      ]
+      | inr past ↦ grind only (past, fewer)
+    ]
+reach_pruned number low (first ∷ next ∷ rest) active live rising =
+    let left = without number active in
+    let fewer : Rising 0 left (reach low (first ∷ next ∷ rest)) = rising_without number 0 active (reach low (first ∷ next ∷ rest)) rising in
+    let kept : (any_within low first.sequence left ≡ true) ⊎ (any_within low first.sequence left ≡ false) = grind in
+    elim (either number first.sequence) [
+      inl here ↦ elim kept [ inl some ↦ grind only (here, some, fewer) | inr none ↦ grind only (here, none, fewer) ]
+      | inr past ↦ let later = reach_pruned number (first.sequence + 1) (next ∷ rest) active live.1 rising in grind only (past, later)
+    ]
+
+pub some_pruned : (number low : ℕ) (batches : List state-Batch) (active : List ℕ) → batches ≢ [] → ends_first number low batches active ≡ false
+    → pruned number low batches active ≢ []
+some_pruned number low [] active some still = absurd (some refl)
+some_pruned number low (first ∷ rest) active some still =
+    let kept : (any_within low first.sequence active ≡ true) ⊎ (any_within low first.sequence active ≡ false) = grind in
+    elim (either number first.sequence) [
+      inl here ↦ elim kept [ inl live ↦ grind only (here, live) | inr none ↦ absurd (grind only (here, none, still)) ]
+      | inr past ↦ grind only (past)
+    ]
+
+-- ---- A batch that is issued
+
+pub reach_tracked : (low sequence : ℕ) (expires : clock-Instant) (batches : List state-Batch)
+    → reach low (tracked sequence expires batches) ≡ sequence + 1
+reach_tracked low sequence expires [] = refl
+reach_tracked low sequence expires (first ∷ []) = elim (same first.expires.nanos expires.nanos) [ inl is ↦ grind only (is) | inr other ↦ grind only (other) ]
+reach_tracked low sequence expires (first ∷ next ∷ rest) = reach_tracked (first.sequence + 1) sequence expires (next ∷ rest)
+
+pub within_tracked : (low first count : ℕ) (expires : clock-Instant) (batches : List state-Batch) → Within low batches first
+    → Within low (tracked (first + count) expires batches) (first + suc count)
+within_tracked low first count expires [] within = (omega within, omega)
+within_tracked low first count expires (it ∷ []) within =
+    let here : (low ≤ first + count) × (first + count + 1 ≤ first + suc count) = (omega within, omega) in
+    elim (same it.expires.nanos expires.nanos) [ inl is ↦ grind only (is, here) | inr other ↦ grind only (other, here, within) ]
+within_tracked low first count expires (it ∷ next ∷ rest) within =
+    (within.0, within_tracked (it.sequence + 1) first count expires (next ∷ rest) within.1)
+
+pub live_tracked : (low first count : ℕ) (expires : clock-Instant) (batches : List state-Batch) (active : List ℕ) → Within low batches first
+    → Live low batches active → Live low (tracked (first + count) expires batches) (active ++ upto first (suc count))
+live_tracked low first count expires [] active within live =
+    (any_after low (first + count) active (upto first (suc count)) (any_upto low first count (omega within)), tt)
+live_tracked low first count expires (it ∷ []) active within live =
+    let more = upto first (suc count) in
+    let whole = any_after low (first + count) active more (any_upto low first count (omega within)) in
+    let new = any_after (it.sequence + 1) (first + count) active more (any_upto (it.sequence + 1) first count (omega within.1)) in
+    let old = any_append low it.sequence active more live.0 in
+    elim (same it.expires.nanos expires.nanos) [ inl is ↦ grind only (is, whole) | inr other ↦ grind only (other, old, new) ]
+live_tracked low first count expires (it ∷ next ∷ rest) active within live =
+    ( any_append low it.sequence active (upto first (suc count)) live.0
+    , live_tracked (it.sequence + 1) first count expires (next ∷ rest) active within.1 live.1 )
+
+-- As every batch has an ID, there are no more batches than IDs.
+pub batches_few : (low : ℕ) (batches : List state-Batch) (active : List ℕ) → Live low batches active → length batches ≤ count_from low active
+batches_few low [] active live = omega
+batches_few low (first ∷ rest) active live =
+    omega (batches_few (first.sequence + 1) rest active live.1, count_after low first.sequence active live.0)

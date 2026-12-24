@@ -73,4 +73,7 @@ exports = [
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.
-interpreted = ["kuic_streams::script::pair_cases", "kuic_streams::script::wire_cases"]
+interpreted = [
+  "kuic_streams::script::pair_cases",
+  "kuic_streams::script::wire_cases",
+]

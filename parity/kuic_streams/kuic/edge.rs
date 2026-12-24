@@ -379,8 +379,12 @@ impl Endpoint {
             end,
         );
         let mut frames = frame::StreamMetaVec::default();
-        self.state
-            .write_frames(&mut bytes, HEADER..end, self.config.send_fairness, &mut frames);
+        self.state.write_frames(
+            &mut bytes,
+            HEADER..end,
+            self.config.send_fairness,
+            &mut frames,
+        );
         if bytes.len() == HEADER {
             let waiter = self.waiter(Wake::Transmit);
             self.state.waits.register_transmit(&waiter);
@@ -965,8 +969,7 @@ impl Endpoint {
 
     pub fn received_reset(&mut self, id: VarInt) -> Result<Option<VarInt>, Fail> {
         let waiter = self.waiter(Wake::Read(id.0));
-        let code =
-            ready(self.recv_stream(id).poll_received_reset(&waiter)).transpose()?;
+        let code = ready(self.recv_stream(id).poll_received_reset(&waiter)).transpose()?;
         Ok(code.map(outer))
     }
 

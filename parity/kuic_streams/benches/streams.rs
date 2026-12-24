@@ -52,20 +52,37 @@ pub(crate) struct Flow {
 }
 
 const fn flow(work: Work, in_flight: usize, lost: u64) -> Flow {
-    Flow { work, packets: PACKETS, in_flight, lost }
+    Flow {
+        work,
+        packets: PACKETS,
+        in_flight,
+        lost,
+    }
 }
 
 const FLOWS: [(&str, Flow); 10] = [
     ("1 stream", flow(Work::Long(1), 10, 0)),
     ("1 stream, 1000 in flight", flow(Work::Long(1), 1000, 0)),
-    ("1 stream, 1000 in flight, 1 in 10 lost", flow(Work::Long(1), 1000, 10)),
+    (
+        "1 stream, 1000 in flight, 1 in 10 lost",
+        flow(Work::Long(1), 1000, 10),
+    ),
     ("1000 streams", flow(Work::Long(1000), 10, 0)),
-    ("1000 streams, 1000 in flight, 1 in 10 lost", flow(Work::Long(1000), 1000, 10)),
+    (
+        "1000 streams, 1000 in flight, 1 in 10 lost",
+        flow(Work::Long(1000), 1000, 10),
+    ),
     ("a stream each", flow(Work::Short, 10, 0)),
     ("a stream each, 1000 in flight", flow(Work::Short, 1000, 0)),
-    ("a stream each, 1000 in flight, 1 in 10 lost", flow(Work::Short, 1000, 10)),
+    (
+        "a stream each, 1000 in flight, 1 in 10 lost",
+        flow(Work::Short, 1000, 10),
+    ),
     ("datagrams", flow(Work::Datagrams, 10, 0)),
-    ("datagrams, 1000 in flight, 1 in 10 lost", flow(Work::Datagrams, 1000, 10)),
+    (
+        "datagrams, 1000 in flight, 1 in 10 lost",
+        flow(Work::Datagrams, 1000, 10),
+    ),
 ];
 
 #[derive(Clone, Copy)]

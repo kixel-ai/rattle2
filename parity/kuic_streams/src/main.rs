@@ -30,8 +30,18 @@ fn main() {
     }
     harness::run(
         &[
-            Script { name: "pair", kuic: kuic::script::pair_cases, port: port::pair_cases, distinct: 90 },
-            Script { name: "wire", kuic: kuic::script::wire_cases, port: port::wire_cases, distinct: 90 },
+            Script {
+                name: "pair",
+                kuic: kuic::script::pair_cases,
+                port: port::pair_cases,
+                distinct: 90,
+            },
+            Script {
+                name: "wire",
+                kuic: kuic::script::wire_cases,
+                port: port::wire_cases,
+                distinct: 90,
+            },
         ],
         arguments.first().map(String::as_str),
     );

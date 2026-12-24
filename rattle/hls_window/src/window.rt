@@ -64,6 +64,7 @@ pub struct Media {
 /// Whether to drop the oldest of `count` rows, of which the others last for `rest`.
 pub fn evicts(depth: u128, count: usize, rest: u128) -> bool
     ensures { result ≡ false → count ≤ 256 }
+    ensures some { result ≡ true → 2 ≤ count }
 {
     count > MAX_ROWS || count >= 2 && rest >= depth
 }
@@ -90,13 +91,13 @@ pub struct Window {
     resets: u64,
     /// Whether a row left early, as its media would have.
     is_shortened: bool,
+    ghost sits: { specs.Sits retained rows lost_before media.count },
 }
 
 impl Window {
     /// An empty one, for a playlist of `depth` nanoseconds whose first segment is `start` or a later one.
     pub fn new(depth: u128, start: u64) -> Window
-        ensures { (result.rows ≡ []) × (result.phase ≡ types.Live) }
-        ensures holds { specs.Holds 0 [] result }
+        ensures { (result.rows ≡ []) × (result.phase ≡ types.Live) × (result.resets ≡ 0) }
     {
         Window {
             depth,
@@ -196,7 +197,7 @@ impl Window {
     /// No more rows arrive.
     pub fn end(&mut self)
         ensures {
-            (self.new.rows ≡ self.old.rows) × (self.new.phase ≢ types.Live)
+            (self.new ≡ record self.old { phase = self.new.phase }) × (self.new.phase ≢ types.Live)
             × (self.old.phase ≢ types.Live → self.new.phase ≡ self.old.phase)
         }
     {
@@ -206,15 +207,17 @@ impl Window {
     }
 
     pub fn fail(&mut self)
-        ensures { (self.new.rows ≡ self.old.rows) × (self.new.phase ≡ types.Failed) }
+        ensures { self.new ≡ record self.old { phase = types.Failed } }
     {
         self.phase = Phase::Failed;
     }
 
     /// Drops all rows, as the timeline starts anew.
     pub fn reset(&mut self)
-        ensures { (self.new.rows ≡ []) × (self.new.phase ≡ self.old.phase) × (self.new.produced ≡ self.old.produced) }
-        ensures holds { self.old.lost_before ≤ self.old.produced → specs.Holds self.old.produced [] self.new }
+        ensures {
+            (self.new.rows ≡ []) × (self.new.phase ≡ self.old.phase)
+            × (self.new.resets ≡ min (self.old.resets + 1) 18446744073709551615)
+        }
     {
         self.rows.clear();
         self.retained.clear();
@@ -225,6 +228,7 @@ impl Window {
 
     /// Moves the oldest row out of the playlist, and keeps it for a recording if it has media.
     fn retire(&mut self)
+        requires { 2 ≤ specs.length self.old.rows }
         ensures { self.new.rows ≡ specs.drop 1 self.old.rows }
         ensures keeps { specs.Keeps self.old self.new }
     {
@@ -285,6 +289,7 @@ impl Window {
 
     /// Adds a row, and drops those that the playlist no longer needs.
     pub fn push(&mut self, row: Row, expiry: Option<Expiry>)
+        requires { row.segment < 18446744073709551615 }
         ensures stays { self.old.phase ≢ types.Live → self.new ≡ self.old }
         ensures moves { self.old.phase ≡ types.Live → specs.Pushes self.old row self.new }
     {
@@ -327,7 +332,9 @@ impl Window {
 
     /// What a recording gets that wants segment `next` or a later one: the first row from there on. It omits gaps once they left
     /// the playlist, but no media.
-    pub fn from(&self, next: u64) -> Option<&Row> {
+    pub fn from(&self, next: u64) -> Option<&Row>
+        ensures { specs.FindsFrom next (specs.all_of self.now) result }
+    {
         'retained: for row in &self.retained {
             if row.segment >= next {
                 return Some(row);
@@ -342,7 +349,9 @@ impl Window {
     }
 
     /// The segment after its last one with media. A recording that wants that one or a later one misses nothing if it all goes.
-    pub fn end_of_media(&self) -> u64 {
+    pub fn end_of_media(&self) -> u64
+        ensures { specs.IsEnd self.now.lost_before (specs.all_of self.now) result }
+    {
         let mut end = self.lost_before;
         'retained: for row in &self.retained {
             end = row.segment.saturating_add(1);

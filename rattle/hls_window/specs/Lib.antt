@@ -7,10 +7,9 @@ from Rattle.hls_grid.types use Gap, Media, Reset, grid-Slot as Slot
 pub from Rattle.hls_grid.specs use slot_segment
 from Rattle.hls_grid.specs use Count
 from Rattle.hls_window.types use
-    Done, Ended, Failed, Live, Pending, Ready, cursor-Cursor as Cursor, cursor-Lost as Lost, cursor-Next as Next,
-    listing-Before as Before, listing-Listing as Listing, listing-Row as Row, window-Kept as Kept, window-Phase as Phase, window-Window as Window
+    Ended, Failed, Live, listing-Before as Before, listing-Listing as Listing, listing-Row as Row, window-Phase as Phase, window-Window as Window
 from RattleGenerated.Prelude use
-    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, false, ltb, min, not, true, ⊤, ◌&&◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
+    Bool, List, None, Option, Some, [], cond, eqb, false, ltb, min, not, true, ⊤, ◌&&◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
 from RattleOwnership.References use RefValue
 pub from native.List use drop, get_elem?, length
 
@@ -100,65 +99,81 @@ abbrev pub FindsAt : (millis : ℕ) → List Row → Option (RefValue Row) → T
 FindsAt millis rows (Some row) = ((index : ℕ) × (get_elem? rows index ≡ Some row.now)) × (starts_at millis row.now ≡ true)
 FindsAt millis rows None = NoneAt millis rows
 
--- ---- What a window drops
+-- ---- What a recording may read
 
--- The rows with media, each with how many rows came before it, if `at` came before the first.
-abbrev pub media_from : (at : ℕ) → List Row → List Kept
-media_from _ [] = []
-media_from at (row ∷ rows) = cond (is_gap row) (media_from (at + 1) rows) (record { at = at; row = row } ∷ media_from (at + 1) rows)
+abbrev pub Each : {A : Type 0} (Is : A → Type 0) → List A → Type 0
+Each _ [] = ⊤
+Each Is (it ∷ rest) = Is it × Each Is rest
 
--- `history` has all rows since the timeline last started anew, of which `base` came before. The newest are in the playlist. A
--- recording may read the media of those that are `gone` from it, and not what is `lost`.
-pub record Holds (base : ℕ) (history : List Row) (window : Window) : Type 0 where
-  pub lost : List Row
-  pub gone : List Row
-  pub is : history ≡ lost ++ (gone ++ window.rows)
-  pub retained : window.retained ≡ media_from (base + length lost) gone
-  pub produced : window.produced ≡ base + length history
-  pub dropped : ((lost ≡ []) × (window.lost_before ≤ base)) ⊎ (window.lost_before ≡ base + length lost)
+abbrev pub IsGap : Row → Type 0
+IsGap row = is_gap row ≡ true
+
+abbrev pub IsBefore : (next : ℕ) → Row → Type 0
+IsBefore next row = row.segment < next
+
+abbrev pub IsMediaBefore : (next : ℕ) → Row → Type 0
+IsMediaBefore next row = is_gap row ≡ false → row.segment < next
+
+abbrev pub IsOneOf : Row → List Row → Type 0
+IsOneOf _ [] = ⊥
+IsOneOf row (it ∷ rest) = (row ≡ it) ⊎ IsOneOf row rest
+
+-- All rows that it has, oldest first: the media that left the playlist, and then the playlist.
+abbrev pub all_of : Window → List Row
+all_of it = it.retained ++ it.rows
+
+-- Each number is greater than the one before it, and the first is `low` or a later one.
+abbrev pub Climbs : (low : ℕ) → List Row → Type 0
+Climbs _ [] = ⊤
+Climbs low (row ∷ rest) = (low ≤ row.segment) × Climbs (row.segment + 1) rest
+
+-- The number after their last one, or `low` if there is none.
+abbrev pub ends : (low : ℕ) → List Row → ℕ
+ends low [] = low
+ends _ (row ∷ rest) = ends (row.segment + 1) rest
+
+-- What is always true of what a window has. Its newest row stays in the playlist, `low` is before any that is left, and a window
+-- that counts no media has none.
+abbrev pub Sits : (retained rows : List Row) (low count : ℕ) → Type 0
+Sits retained rows low count = Climbs low (retained ++ rows) × (ends 0 (retained ++ rows) ≤ 18446744073709551615)
+    × (rows ≡ [] → (retained ≡ []) × (low ≡ 0)) × (count ≡ 0 → Each IsGap (retained ++ rows))
+
+-- What a recording could read is `had`, and is `has` from then on. Media is still there, unless one that wants it hears that it is
+-- lost: it still wants a segment before `low'`, which was `low`. A row that wasn't there is one from `top` on, where the others
+-- ended, so nothing comes behind a recording. From then on they end at `top'`.
+pub record Serves (had has : List Row) (low low' top top' : ℕ) : Type 0 where
+  pub lost : low ≤ low'
+  pub end : top ≤ top'
+  pub kept : (row : Row) → IsOneOf row had → is_gap row ≡ false → IsOneOf row has ⊎ (row.segment < low')
+  pub more : (row : Row) → IsOneOf row has → IsOneOf row had ⊎ (top ≤ row.segment)
+
+abbrev pub ServesAs : (old new : Window) → Type 0
+ServesAs old new = Serves (all_of old) (all_of new) old.lost_before new.lost_before (ends 0 (all_of old)) (ends 0 (all_of new))
+
+-- The same, unless its timeline started anew, which a recording hears as it is counted. That can't be told once it isn't.
+abbrev pub GoesOn : (old new : Window) → Type 0
+GoesOn old new = (old.resets ≤ new.resets) × (new.resets ≡ old.resets → new.resets < 18446744073709551615 → ServesAs old new)
 
 -- What a window does as it moves a row on.
-pub record Keeps (old new : Window) : Type 0 where
-  pub phase : new.phase ≡ old.phase
-  pub produced : new.produced ≡ old.produced
-  pub resets : new.resets ≡ old.resets
-  pub holds : (base : ℕ) (history : List Row) → Holds base history old → Holds base history new
+abbrev pub Keeps : (old new : Window) → Type 0
+Keeps old new = (new.phase ≡ old.phase) × (new.resets ≡ old.resets) × ServesAs old new
+    × ((row : Row) → IsOneOf row (all_of new) → IsOneOf row (all_of old))
 
 -- What adding `row` does. It drops rows only from the front, so the numbers in a playlist only go forward. If the timeline went
--- back or it can't count more, it drops all of them.
+-- back, it drops all of them.
 abbrev pub Pushes : (old : Window) (row : Row) (new : Window) → Type 0
-Pushes old row new = ((new.phase ≡ Failed) × (new.rows ≡ []))
-  ⊎ ((new.phase ≡ Live) × (count : ℕ) × (count ≤ length old.rows) × (new.rows ≡ drop count (old.rows ++ [ row ]))
-      × (length new.rows ≤ 256)
-      × ((base : ℕ) (history : List Row) → Holds base history old
-          → ((new.resets ≡ old.resets) × Holds base (history ++ [ row ]) new) ⊎ Holds old.produced [ row ] new))
+Pushes old row new = (new.phase ≡ Live) × (count : ℕ) × (count ≤ length old.rows) × (new.rows ≡ drop count (old.rows ++ [ row ]))
+    × (length new.rows ≤ 256) × GoesOn old new × ((it : Row) → IsOneOf it (all_of new) → IsOneOf it (all_of old) ⊎ (it ≡ row))
 
--- ---- What a recording reads
+-- Where the media of `rows` ends: past each, and not past the end of all of them.
+abbrev pub IsEnd : (low : ℕ) (rows : List Row) (end : ℕ) → Type 0
+IsEnd low rows end = (low ≤ end) × (end ≤ ends low rows) × Each (IsMediaBefore end) rows
 
-abbrev pub AllBefore : (next : ℕ) → List Kept → Type 0
-AllBefore _ [] = ⊤
-AllBefore next (kept ∷ rest) = (kept.at < next) × AllBefore next rest
-
--- The first from row `next` on.
-abbrev pub FindsKept : (next : ℕ) → List Kept → Option (RefValue Kept) → Type 0
-FindsKept next all (Some kept) =
-    (before after : List Kept) × (all ≡ before ++ (kept.now ∷ after)) × (next ≤ kept.now.at) × AllBefore next before
-FindsKept next all None = AllBefore next all
-
--- Rows `from` up to `to` have no media.
-abbrev pub Gaps : (base : ℕ) (history : List Row) (from to : ℕ) → Type 0
-Gaps base history from to =
-    (at : ℕ) (row : Row) → from ≤ base + at → base + at < to → get_elem? history at ≡ Some row → is_gap row ≡ true
-
--- A cursor gives the row at its place, after gaps only. Without one, there is no media left. It is lost if the timeline started
--- anew, or if the window dropped media that it didn't read.
-abbrev pub Reads : (base : ℕ) (history : List Row) (old : Cursor) (window : Window) (new : Cursor) → Result Next Lost → Type 0
-Reads base history old window new (Ok (Ready row)) =
-    (at : ℕ) × (new.next ≡ base + at) × (old.next ≤ new.next) × (get_elem? history at ≡ Some row.now)
-    × Gaps base history old.next new.next
-Reads base history old window new (Ok Pending) = (new ≡ old) × (window.phase ≡ Live) × Gaps base history old.next (base + length history)
-Reads base history old window new (Ok Done) = (new ≡ old) × (window.phase ≢ Live) × Gaps base history old.next (base + length history)
-Reads base history old window new (Err _) = (old.resets ≢ window.resets) ⊎ (old.next < window.lost_before)
+-- The first row from segment `next` on, or `None` if there is none.
+abbrev pub FindsFrom : (next : ℕ) → List Row → Option (RefValue Row) → Type 0
+FindsFrom next rows (Some row) =
+    (before after : List Row) × (rows ≡ before ++ (row.now ∷ after)) × (next ≤ row.now.segment) × Each (IsBefore next) before
+FindsFrom next rows None = Each (IsBefore next) rows
 
 -- ---- Rows of a grid
 

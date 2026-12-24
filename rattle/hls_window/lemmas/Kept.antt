@@ -1,195 +1,15 @@
 -- What a recording may still read.
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from Rattle.hls_window.specs use
-    AllBefore, FindsKept, Gaps, Gets, Holds, Keeps, Lacks, NoneAt, Pushes, drop, get_elem?, is_gap, length, media_from, starts_at
-from Rattle.hls_window.types use Live, listing-Row as Row, window-Kept as Kept, window-Window as Window
+    Climbs, Each, FindsFrom, GoesOn, IsBefore, IsEnd, IsGap, IsMediaBefore, IsOneOf, Keeps, Lacks, NoneAt, Pushes, Serves, ServesAs, Sits, all_of,
+    drop, ends, get_elem?, is_gap, length, starts_at
+from Rattle.hls_window.types use Live, listing-Row as Row, window-Window as Window
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, false, inl, inr, max, min, refl, true, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌
-from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_front
 from RattleOwnership.References use RefValue
-from native.Decide use dec_lt
-from native.List use drop_left, length-append, take, take-append-drop
+from native.List use drop_left, length-append
 from std.List use append_assoc
 from std.Path use ap, subst, sym, ◌∙◌
-
-pub media-append : (at : ℕ) (front back : List Row)
-    → media_from at (front ++ back) ≡ media_from at front ++ media_from (at + length front) back
-media-append at [] back = ap (λ at. media_from at back) {x = at} {y = at + 0} omega
-media-append at (row ∷ front) back = go (media-append (at + 1) front back) (is_gap row)
-  where
-    here : Kept
-    here = record { at = at; row = row }
-    along : media_from (at + 1) (front ++ back) ≡ media_from (at + 1) front ++ media_from ((at + 1) + length front) back
-        → media_from (at + 1) (front ++ back) ≡ media_from (at + 1) front ++ media_from (at + length (row ∷ front)) back
-    along rest = rest
-        ∙ ap (λ place. media_from (at + 1) front ++ media_from place back) {x = (at + 1) + length front} omega
-    go : media_from (at + 1) (front ++ back) ≡ media_from (at + 1) front ++ media_from ((at + 1) + length front) back
-        → (test : Bool) → cond test (media_from (at + 1) (front ++ back)) (here ∷ media_from (at + 1) (front ++ back))
-        ≡ cond test (media_from (at + 1) front) (here ∷ media_from (at + 1) front) ++ media_from (at + length (row ∷ front)) back
-    go rest true = along rest
-    go rest false = ap (λ list. here ∷ list) (along rest)
-
-pub media-one : (at : ℕ) (row : Row) → is_gap row ≡ false → media_from at [ row ] ≡ [ record { at = at; row = row } ]
-media-one at row is = ap (λ test. cond test [] [ record { at = at; row = row } ]) is
-
-pub media-gap : (at : ℕ) (row : Row) → is_gap row ≡ true → media_from at [ row ] ≡ []
-media-gap at row is = ap (λ test. cond test [] [ record { at = at; row = row } ]) is
-
--- What comes with the oldest media: the gaps before it, and the rows after it.
-pub record First (at : ℕ) (gone : List Row) (kept : Kept) (rest : List Kept) : Type 0 where
-  pub gaps : List Row
-  pub after : List Row
-  pub is : gone ≡ gaps ++ (kept.row ∷ after)
-  pub place : kept.at ≡ at + length gaps
-  pub left : rest ≡ media_from (kept.at + 1) after
-
-pub media-first : (at : ℕ) (gone : List Row) (kept : Kept) (rest : List Kept) → media_from at gone ≡ kept ∷ rest
-    → First at gone kept rest
-media-first at [] kept rest is = absurd (cc (is))
-media-first at (row ∷ gone) kept rest is = go (media-first (at + 1) gone kept rest) (is_gap row) is
-  where
-    here : Kept
-    here = record { at = at; row = row }
-    go : (media_from (at + 1) gone ≡ kept ∷ rest → First (at + 1) gone kept rest)
-        → (test : Bool) → cond test (media_from (at + 1) gone) (here ∷ media_from (at + 1) gone) ≡ kept ∷ rest
-        → First at (row ∷ gone) kept rest
-    go first true is =
-        let later = first is in
-        record {
-          gaps = row ∷ later.gaps;
-          after = later.after;
-          is = ap (λ rest. row ∷ rest) later.is;
-          place = omega (later.place);
-          left = later.left;
-        }
-    go _ false is =
-        let same : here ≡ kept = head-is is in
-        let left : media_from (at + 1) gone ≡ rest = ap tail is in
-        record {
-          gaps = [];
-          after = gone;
-          is = ap (λ it. it.row ∷ gone) same;
-          place = omega (ap (λ it. it.at) same);
-          left = sym left ∙ ap (λ it. media_from (it.at + 1) gone) same;
-        }
-      where
-        head-is : here ∷ media_from (at + 1) gone ≡ kept ∷ rest → here ≡ kept
-        head-is is = ap oldest is
-          where
-            oldest : List Kept → Kept
-            oldest [] = here
-            oldest (it ∷ _) = it
-        tail : List Kept → List Kept
-        tail [] = []
-        tail (_ ∷ list) = list
-
--- ---- Gaps
-
-gaps-none : (base : ℕ) (history : List Row) (from to : ℕ) → to ≤ from → Gaps base history from to
-gaps-none base history from to le at row after before is = absurd (omega (le, after, before))
-
-gaps-cons : (base : ℕ) (row : Row) (rest : List Row) (from to : ℕ) → (from ≤ base → base < to → is_gap row ≡ true)
-    → Gaps (base + 1) rest from to → Gaps base (row ∷ rest) from to
-gaps-cons base row rest from to here later zero it after before is =
-    subst (λ it. is_gap it ≡ true) (some-is is) (here (omega after) (omega before))
-  where
-    some-is : Some row ≡ Some it → row ≡ it
-    some-is is = ap (λ found. elim found [ None ↦ row | Some it ↦ it ]) is
-gaps-cons base row rest from to here later (suc at) it after before is = later at it (omega after) (omega before) is
-
--- The first media from row `next` on.
-pub record Found (base : ℕ) (gone : List Row) (next : ℕ) (kept : Kept) : Type 0 where
-  pub at : ℕ
-  pub place : kept.at ≡ base + at
-  pub inside : at < length gone
-  pub is : get_elem? gone at ≡ Some kept.row
-  pub gaps : Gaps base gone next kept.at
-
-pub media-found : (base next : ℕ) (gone : List Row) (before after : List Kept) (kept : Kept)
-    → media_from base gone ≡ before ++ (kept ∷ after) → next ≤ kept.at → AllBefore next before → Found base gone next kept
-media-found base next [] [] after kept is _ _ = absurd (cc (is))
-media-found base next [] (_ ∷ _) after kept is _ _ = absurd (cc (is))
-media-found base next (row ∷ gone) before after kept is le early =
-    go (λ before is early. media-found (base + 1) next gone before after kept is le early) (is_gap row) refl before is early
-  where
-    here : Kept
-    here = record { at = base; row = row }
-    head : List Kept → Kept
-    head [] = here
-    head (it ∷ _) = it
-    tail : List Kept → List Kept
-    tail [] = []
-    tail (_ ∷ list) = list
-    more : (is_gap row ≡ true) ⊎ (base < next) → Found (base + 1) gone next kept → Found base (row ∷ gone) next kept
-    more skip later = record {
-      at = suc later.at;
-      place = omega (later.place);
-      inside = omega (later.inside);
-      is = later.is;
-      gaps = gaps-cons base row gone next kept.at
-          (λ from _. elim skip [ | inl gap ↦ gap | inr past ↦ absurd (omega (past, from)) ]) later.gaps;
-    }
-    go : ((before : List Kept) → media_from (base + 1) gone ≡ before ++ (kept ∷ after) → AllBefore next before
-            → Found (base + 1) gone next kept)
-        → (test : Bool) → is_gap row ≡ test → (before : List Kept)
-        → cond test (media_from (base + 1) gone) (here ∷ media_from (base + 1) gone) ≡ before ++ (kept ∷ after)
-        → AllBefore next before → Found base (row ∷ gone) next kept
-    go found true gap before is early = more (inl gap) (found before is early)
-    go _ false _ [] is _ =
-        let same : here ≡ kept = ap head is in
-        record {
-          at = 0;
-          place = omega (ap (λ it. it.at) same);
-          inside = omega;
-          is = ap (λ it. Some it.row) same;
-          gaps = λ at _ _ before _. absurd (omega (before, ap (λ it. it.at) same));
-        }
-    go found false _ (it ∷ before) is (past, early) =
-        let same : here ≡ it = ap head is in
-        more (inr (omega (ap (λ it. it.at) same, past))) (found before (ap tail is) early)
-
-pub media-none : (base next : ℕ) (gone : List Row) → AllBefore next (media_from base gone)
-    → Gaps base gone next (base + length gone)
-media-none base next [] _ = gaps-nil
-  where
-    gaps-nil : Gaps base [] next (base + 0)
-    gaps-nil at row _ _ is = absurd (cc (is))
-media-none base next (row ∷ gone) early = go (media-none (base + 1) next gone) (is_gap row) refl early
-  where
-    here : Kept
-    here = record { at = base; row = row }
-    more : (is_gap row ≡ true) ⊎ (base < next) → Gaps (base + 1) gone next ((base + 1) + length gone)
-        → Gaps base (row ∷ gone) next (base + length (row ∷ gone))
-    more skip later = gaps-cons base row gone next (base + length (row ∷ gone))
-        (λ from _. elim skip [ | inl gap ↦ gap | inr past ↦ absurd (omega (past, from)) ])
-        (subst (Gaps (base + 1) gone next) {x = (base + 1) + length gone} omega later)
-    go : (AllBefore next (media_from (base + 1) gone) → Gaps (base + 1) gone next ((base + 1) + length gone))
-        → (test : Bool) → is_gap row ≡ test
-        → AllBefore next (cond test (media_from (base + 1) gone) (here ∷ media_from (base + 1) gone))
-        → Gaps base (row ∷ gone) next (base + length (row ∷ gone))
-    go none true gap early = more (inl gap) (none early)
-    go none false _ (past, early) = more (inr past) (none early)
-
--- The same among more rows, on both sides.
-pub gaps-inside : (base : ℕ) (front middle back : List Row) (from to : ℕ) → base + length front ≤ from
-    → to ≤ base + length front + length middle → Gaps (base + length front) middle from to
-    → Gaps base (front ++ (middle ++ back)) from to
-gaps-inside base front middle back from to low high gaps at row after before is =
-    let place : at ≡ length front + (at - length front) = omega (low, after) in
-    let inside : at - length front < length middle = omega (low, high, after, before) in
-    gaps (at - length front) row (omega (after, place)) (omega (before, place))
-        (sym (at_back front (middle ++ back) at (at - length front) place ∙ at_front middle back (at - length front) inside) ∙ is)
-
--- One stretch after another.
-pub gaps-join : (base : ℕ) (history : List Row) (from middle to : ℕ) → Gaps base history from middle
-    → Gaps base history middle to → Gaps base history from to
-gaps-join base history from middle to one two at row after before is = elim (dec_lt (base + at) middle) [
-  | yes early ↦ one at row after early is
-  | no late ↦ two at row (omega late) before is
-]
-
-pub gaps-less : (base : ℕ) (history : List Row) (from to less : ℕ) → less ≤ to → Gaps base history from to → Gaps base history from less
-gaps-less base history from to less le gaps at row after before is = gaps at row after (omega (before, le)) is
 
 -- ---- Lists
 
@@ -203,206 +23,390 @@ pub none-append : (millis : ℕ) (rows : List Row) (row : Row) → NoneAt millis
 none-append millis [] row _ off = (off, _)
 none-append millis (it ∷ rows) row (here, rest) off = (here, none-append millis rows row rest off)
 
-pub before-append : (next : ℕ) (all : List Kept) (kept : Kept) → AllBefore next all → kept.at < next → AllBefore next (all ++ [ kept ])
-before-append next [] kept _ early = (early, _)
-before-append next (it ∷ all) kept (here, rest) early = (here, before-append next all kept rest early)
+pub each-join : {A : Type 0} {Is : A → Type 0} (front back : List A) → Each Is front → Each Is back → Each Is (front ++ back)
+each-join [] back _ more = more
+each-join (it ∷ front) back (is, rest) more = (is, each-join front back rest more)
+
+pub each-front : {A : Type 0} {Is : A → Type 0} (front back : List A) → Each Is (front ++ back) → Each Is front
+each-front [] back _ = _
+each-front (it ∷ front) back (is, rest) = (is, each-front front back rest)
+
+pub each-back : {A : Type 0} {Is : A → Type 0} (front back : List A) → Each Is (front ++ back) → Each Is back
+each-back [] back all = all
+each-back (it ∷ front) back (_, rest) = each-back front back rest
+
+pub each-to : {A : Type 0} {Is Are : A → Type 0} (list : List A) → ((it : A) → Is it → Are it) → Each Is list → Each Are list
+each-to [] _ _ = _
+each-to (it ∷ rest) to (is, more) = (to it is, each-to rest to more)
+
+pub each-one : {Is : Row → Type 0} (rows : List Row) (row : Row) → Each Is rows → IsOneOf row rows → Is row
+each-one [] row _ never = absurd never
+each-one {Is} (it ∷ rows) row (here, _) (inl is) = subst Is (sym is) here
+each-one (it ∷ rows) row (_, rest) (inr one) = each-one rows row rest one
+
+pub each-all : {Is : Row → Type 0} (rows : List Row) → ((row : Row) → IsOneOf row rows → Is row) → Each Is rows
+each-all [] _ = _
+each-all (it ∷ rows) all = (all it (inl refl), each-all rows (λ row one. all row (inr one)))
+
+pub one-front : (front back : List Row) (row : Row) → IsOneOf row front → IsOneOf row (front ++ back)
+one-front [] back row never = absurd never
+one-front (it ∷ front) back row (inl is) = inl is
+one-front (it ∷ front) back row (inr one) = inr (one-front front back row one)
+
+pub one-back : (front back : List Row) (row : Row) → IsOneOf row back → IsOneOf row (front ++ back)
+one-back [] back row one = one
+one-back (it ∷ front) back row one = inr (one-back front back row one)
+
+pub one-either : (front back : List Row) (row : Row) → IsOneOf row (front ++ back) → IsOneOf row front ⊎ IsOneOf row back
+one-either [] back row one = inr one
+one-either (it ∷ front) back row (inl is) = inl (inl is)
+one-either (it ∷ front) back row (inr one) = elim (one-either front back row one) [
+  | inl one ↦ inl (inr one)
+  | inr one ↦ inr one
+]
+
+pub oldest-left : (all : List Row) (row : Row) → get_elem? all 0 ≡ Some row → all ≡ row ∷ drop 1 all
+oldest-left [] row is = absurd (cc (is))
+oldest-left (it ∷ all) row is = ap (λ found. elim found [ None ↦ it ∷ all | Some it ↦ it ∷ all ]) is
+
+pub split-more : (front done : List Row) (item : Row) (left : List Row) {rows : List Row} → rows ≡ (done ++ [ item ]) ++ left
+    → front ++ rows ≡ ((front ++ done) ++ [ item ]) ++ left
+split-more front done item left is = ap (λ rows. front ++ rows) is ∙ sym (append_assoc front (done ++ [ item ]) left)
+    ∙ ap (λ all. all ++ left) (sym (append_assoc front done [ item ]))
+
+-- ---- Numbers that rise
+
+pub ends-append : (low : ℕ) (front back : List Row) → ends low (front ++ back) ≡ ends (ends low front) back
+ends-append low [] back = refl
+ends-append low (row ∷ front) back = ends-append (row.segment + 1) front back
+
+pub ends-any : (low other : ℕ) (rows : List Row) → rows ≢ [] → ends low rows ≡ ends other rows
+ends-any low other [] some = absurd (some refl)
+ends-any low other (row ∷ rows) _ = refl
+
+pub climbs-lower : (low less : ℕ) (rows : List Row) → less ≤ low → Climbs low rows → Climbs less rows
+climbs-lower low less [] _ _ = _
+climbs-lower low less (row ∷ rows) le (here, rest) = (omega (le, here), rest)
+
+pub climbs-least : (low : ℕ) (rows : List Row) → Climbs low rows → low ≤ ends low rows
+climbs-least low [] _ = omega
+climbs-least low (row ∷ rows) (here, rest) = omega (here, climbs-least (row.segment + 1) rows rest)
+
+pub climbs-front : (low : ℕ) (front back : List Row) → Climbs low (front ++ back) → Climbs low front
+climbs-front low [] back _ = _
+climbs-front low (row ∷ front) back (here, rest) = (here, climbs-front (row.segment + 1) front back rest)
+
+pub climbs-back : (low : ℕ) (front back : List Row) → Climbs low (front ++ back) → Climbs (ends low front) back
+climbs-back low [] back all = all
+climbs-back low (row ∷ front) back (_, rest) = climbs-back (row.segment + 1) front back rest
+
+pub climbs-join : (low : ℕ) (front back : List Row) → Climbs low front → Climbs (ends low front) back → Climbs low (front ++ back)
+climbs-join low [] back _ more = more
+climbs-join low (row ∷ front) back (here, rest) more = (here, climbs-join (row.segment + 1) front back rest more)
+
+-- Without a row in the middle.
+pub climbs-skip : (low : ℕ) (front : List Row) (row : Row) (rest : List Row) → Climbs low (front ++ (row ∷ rest)) → Climbs low (front ++ rest)
+climbs-skip low [] row rest (here, more) = climbs-lower (row.segment + 1) low rest (omega here) more
+climbs-skip low (it ∷ front) row rest (here, more) = (here, climbs-skip (it.segment + 1) front row rest more)
+
+pub each-low : (low : ℕ) (rows : List Row) → Climbs low rows → Each (λ row. low ≤ row.segment) rows
+each-low low [] _ = _
+each-low low (row ∷ rows) (here, rest) = (here, each-to rows (λ it le. omega (here, le)) (each-low (row.segment + 1) rows rest))
+
+pub each-below : (low : ℕ) (rows : List Row) → Climbs low rows → Each (IsBefore (ends low rows)) rows
+each-below low [] _ = _
+each-below low (row ∷ rows) (_, rest) =
+    (omega (climbs-least (row.segment + 1) rows rest), each-below (row.segment + 1) rows rest)
+
+-- A row after the last one.
+pub climbs-more : (low : ℕ) (rows : List Row) (row : Row) → Climbs low rows → ends low rows ≤ row.segment → Climbs low (rows ++ [ row ])
+climbs-more low rows row all le = climbs-join low rows [ row ] all (le, _)
+
+pub ends-last : (low : ℕ) (rows : List Row) (at : ℕ) {last : Row} → get_elem? rows at ≡ Some last → at + 1 ≡ length rows
+    → ends low rows ≡ last.segment + 1
+ends-last low [] at is _ = absurd (cc (is))
+ends-last low (row ∷ []) zero {last} is _ = ap (λ found. elim found [ None ↦ row.segment + 1 | Some it ↦ it.segment + 1 ]) is
+ends-last low (row ∷ []) (suc at) is _ = absurd (cc (is))
+ends-last low (row ∷ (next ∷ rows)) zero _ end = absurd (omega end)
+ends-last low (row ∷ (next ∷ rows)) (suc at) is end = ends-last (row.segment + 1) (next ∷ rows) at is (omega end)
+
+-- ---- What there is to read
+
+pub serves-same : (rows : List Row) (lost end : ℕ) → Serves rows rows lost lost end end
+serves-same rows lost end = record { lost = omega; end = omega; kept = λ _ one _. inl one; more = λ _ one. inl one; }
+
+pub serves-then : {one two three : List Row} {lost lost' lost'' end end' end'' : ℕ} → Serves one two lost lost' end end'
+    → Serves two three lost' lost'' end' end'' → Serves one three lost lost'' end end''
+serves-then first next = record {
+  lost = omega (first.lost, next.lost);
+  end = omega (first.end, next.end);
+  kept = λ row one media. elim (first.kept row one media) [
+    | inl still ↦ next.kept row still media
+    | inr gone ↦ inr (omega (gone, next.lost))
+  ];
+  more = λ row one. elim (next.more row one) [
+    | inl was ↦ first.more row was
+    | inr late ↦ inr (omega (late, first.end))
+  ];
+}
+
+-- A gap is no longer there.
+pub serves-gap : (front : List Row) (gap : Row) (rest : List Row) (lost : ℕ) → is_gap gap ≡ true → rest ≢ []
+    → Serves (front ++ (gap ∷ rest)) (front ++ rest) lost lost (ends 0 (front ++ (gap ∷ rest))) (ends 0 (front ++ rest))
+serves-gap front gap rest lost is some = record {
+  lost = omega;
+  end = omega (ends-append 0 front (gap ∷ rest), ends-append 0 front rest, ends-any (gap.segment + 1) (ends 0 front) rest some);
+  kept = λ row one media. elim (one-either front (gap ∷ rest) row one) [
+    | inl one ↦ inl (one-front front rest row one)
+    | inr (inl same) ↦ absurd (cc (is, ap is_gap same, media))
+    | inr (inr one) ↦ inl (one-back front rest row one)
+  ];
+  more = λ row one. inl (elim (one-either front rest row one) [
+    | inl one ↦ one-front front (gap ∷ rest) row one
+    | inr one ↦ one-back front (gap ∷ rest) row (inr one)
+  ]);
+}
+
+-- The oldest media is no longer there.
+pub serves-rest : (first : Row) (rest : List Row) (lost : ℕ) → lost ≤ first.segment → rest ≢ []
+    → Serves (first ∷ rest) rest lost (first.segment + 1) (ends 0 (first ∷ rest)) (ends 0 rest)
+serves-rest first rest lost le some = record {
+  lost = omega le;
+  end = omega (ends-any (first.segment + 1) 0 rest some);
+  kept = λ row one _. elim one [ | inl same ↦ inr (omega (ap (λ it. it.segment) same)) | inr one ↦ inl one ];
+  more = λ row one. inl (inr one);
+}
+
+-- One more row.
+pub serves-more : (rows : List Row) (row : Row) (lost : ℕ) → ends 0 rows ≤ row.segment
+    → Serves rows (rows ++ [ row ]) lost lost (ends 0 rows) (ends 0 (rows ++ [ row ]))
+serves-more rows row lost le = record {
+  lost = omega;
+  end = omega (ends-append 0 rows [ row ], le);
+  kept = λ it one _. inl (one-front rows [ row ] it one);
+  more = λ it one. elim (one-either rows [ row ] it one) [
+    | inl one ↦ inl one
+    | inr (inl same) ↦ inr (omega (le, ap (λ it. it.segment) same))
+    | inr (inr never) ↦ absurd never
+  ];
+}
 
 -- ---- What a window does
 
--- It never counts further than its rows.
-pub lost-early : {base : ℕ} {history : List Row} {window : Window} → Holds base history window
-    → window.lost_before ≤ window.produced
-lost-early {base} {history} {window} it =
-    let all = ap length it.is ∙ length-append it.lost (it.gone ++ window.rows) in
-    elim it.dropped [ | inl (_, early) ↦ omega (early, it.produced) | inr is ↦ omega (is, it.produced, all) ]
-
-pub holds-push : {base : ℕ} {history : List Row} {old new : Window} (row : Row) → new.rows ≡ old.rows ++ [ row ]
-    → new.retained ≡ old.retained → new.produced ≡ old.produced + 1 → new.lost_before ≡ old.lost_before → Holds base history old
-    → Holds base (history ++ [ row ]) new
-holds-push {base} {history} {old} {new} row rows retained produced lost_before it = record {
-  lost = it.lost;
-  gone = it.gone;
-  is = ap (λ rows. rows ++ [ row ]) it.is ∙ append_assoc it.lost (it.gone ++ old.rows) [ row ]
-      ∙ ap (λ rest. it.lost ++ rest) (append_assoc it.gone old.rows [ row ])
-      ∙ ap (λ rows. it.lost ++ (it.gone ++ rows)) (sym rows);
-  retained = retained ∙ it.retained;
-  produced = omega (produced, it.produced, length-append history [ row ]);
-  dropped = elim it.dropped [ | inl (none, early) ↦ inl (none, omega (early, lost_before)) | inr is ↦ inr (lost_before ∙ is) ];
-}
-
--- The oldest row leaves the playlist, and stays for a recording if it has media.
-pub holds-retire : {base : ℕ} {history : List Row} {old new : Window} (at : ℕ) → at ≡ old.produced - length old.rows
-    → new.rows ≡ drop 1 old.rows → new.retained ≡ old.retained ++ media_from at (take 1 old.rows)
-    → new.produced ≡ old.produced → new.lost_before ≡ old.lost_before → Holds base history old → Holds base history new
-holds-retire {base} {history} {old} {new} at place rows retained produced lost_before it =
-    let all = ap length it.is ∙ length-append it.lost (it.gone ++ old.rows) in
-    let some = length-append it.gone old.rows in
-    let here : at ≡ base + length it.lost + length it.gone = omega (place, it.produced, all, some) in
-    record {
-      lost = it.lost;
-      gone = it.gone ++ take 1 old.rows;
-      is = it.is ∙ ap (λ rest. it.lost ++ rest)
-          (ap (λ rows. it.gone ++ rows) (sym (take-append-drop 1 old.rows))
-          ∙ sym (append_assoc it.gone (take 1 old.rows) (drop 1 old.rows))
-          ∙ ap (λ rows. (it.gone ++ take 1 old.rows) ++ rows) (sym rows));
-      retained = retained ∙ ap (λ kept. kept ++ media_from at (take 1 old.rows)) it.retained
-          ∙ ap (λ at. media_from (base + length it.lost) it.gone ++ media_from at (take 1 old.rows)) here
-          ∙ sym (media-append (base + length it.lost) it.gone (take 1 old.rows));
-      produced = produced ∙ it.produced;
-      dropped = elim it.dropped [ | inl (none, early) ↦ inl (none, omega (early, lost_before)) | inr is ↦ inr (lost_before ∙ is) ];
-    }
-
-pub first-taken : (rows : List Row) {row : Row} → get_elem? rows 0 ≡ Some row → take 1 rows ≡ [ row ]
-first-taken [] is = absurd (cc (is))
-first-taken (it ∷ rows) {row} is = ap (λ found. elim found [ None ↦ [ row ] | Some it ↦ [ it ] ]) is
-
-pub none-taken : (rows : List Row) → get_elem? rows 0 ≡ None → take 1 rows ≡ []
-none-taken [] _ = refl
-none-taken (it ∷ rows) is = absurd (cc (is))
-
--- The oldest media that a recording could read is dropped.
-pub holds-forget : {base : ℕ} {history : List Row} {old new : Window} (kept : Kept) (rest : List Kept)
-    → old.retained ≡ kept ∷ rest → new.retained ≡ rest → new.lost_before ≡ min (kept.at + 1) 18446744073709551615
-    → old.produced ≤ 18446744073709551615 → new.rows ≡ old.rows → new.produced ≡ old.produced → Holds base history old
-    → Holds base history new
-holds-forget {base} {history} {old} {new} kept rest front retained lost_before fits rows produced it =
-    let first = media-first (base + length it.lost) it.gone kept rest (sym it.retained ∙ front) in
-    let all = ap length it.is ∙ length-append it.lost (it.gone ++ old.rows) in
-    let some = length-append it.gone old.rows in
-    let there = ap length first.is ∙ length-append first.gaps (kept.row ∷ first.after) in
-    let ends = length-append first.gaps [ kept.row ] in
-    let place : base + length (it.lost ++ (first.gaps ++ [ kept.row ])) ≡ kept.at + 1
-          = omega (length-append it.lost (first.gaps ++ [ kept.row ]), ends, first.place) in
-    record {
-      lost = it.lost ++ (first.gaps ++ [ kept.row ]);
-      gone = first.after;
-      is = it.is ∙ ap (λ rest. it.lost ++ rest)
-          (ap (λ gone. gone ++ old.rows) (first.is ∙ sym (append_assoc first.gaps [ kept.row ] first.after))
-          ∙ append_assoc (first.gaps ++ [ kept.row ]) first.after old.rows)
-          ∙ sym (append_assoc it.lost (first.gaps ++ [ kept.row ]) (first.after ++ old.rows))
-          ∙ ap (λ rows. (it.lost ++ (first.gaps ++ [ kept.row ])) ++ (first.after ++ rows)) (sym rows);
-      retained = retained ∙ first.left ∙ ap (λ at. media_from at first.after) (sym place);
-      produced = produced ∙ it.produced;
-      dropped = inr (omega (lost_before, place, fits, it.produced, all, some, there, first.place));
-    }
-
-pub oldest-left : (all : List Kept) (kept : Kept) → get_elem? all 0 ≡ Some kept → all ≡ kept ∷ drop 1 all
-oldest-left [] kept is = absurd (cc (is))
-oldest-left (it ∷ all) kept is = ap (λ found. elim found [ None ↦ it ∷ all | Some it ↦ it ∷ all ]) is
-
--- The rest of a window doesn't matter.
-pub holds-same : {base : ℕ} {history : List Row} {old new : Window} → new.rows ≡ old.rows → new.retained ≡ old.retained
-    → new.produced ≡ old.produced → new.lost_before ≡ old.lost_before → Holds base history old → Holds base history new
-holds-same rows retained produced lost_before it = record {
-  lost = it.lost;
-  gone = it.gone;
-  is = it.is ∙ ap (λ rows. it.lost ++ (it.gone ++ rows)) (sym rows);
-  retained = retained ∙ it.retained;
-  produced = produced ∙ it.produced;
-  dropped = elim it.dropped [ | inl (none, early) ↦ inl (none, omega (early, lost_before)) | inr is ↦ inr (lost_before ∙ is) ];
-}
+pub keeps-same : (it : Window) → Keeps it it
+keeps-same it = (refl, refl, serves-same (all_of it) it.lost_before (ends 0 (all_of it)), λ _ one. one)
 
 pub keeps-then : {one two three : Window} → Keeps one two → Keeps two three → Keeps one three
-keeps-then first next = record {
-  phase = next.phase ∙ first.phase;
-  produced = next.produced ∙ first.produced;
-  resets = next.resets ∙ first.resets;
-  holds = λ base history it. next.holds base history (first.holds base history it);
-}
+keeps-then (phase, resets, serves, few) (phase', resets', serves', few') =
+    (phase' ∙ phase, resets' ∙ resets, serves-then serves serves', λ row one. few row (few' row one))
 
--- The same if something changed in between that doesn't matter.
-pub keeps-over : {one two shown three : Window} → Keeps one two → Keeps shown three → shown.phase ≡ two.phase
-    → shown.produced ≡ two.produced → shown.resets ≡ two.resets → shown.rows ≡ two.rows → shown.retained ≡ two.retained
-    → shown.lost_before ≡ two.lost_before → Keeps one three
-keeps-over first next phase produced resets rows retained lost_before = record {
-  phase = next.phase ∙ phase ∙ first.phase;
-  produced = next.produced ∙ produced ∙ first.produced;
-  resets = next.resets ∙ resets ∙ first.resets;
-  holds = λ base history it.
-      next.holds base history (holds-same rows retained produced lost_before (first.holds base history it));
-}
+pub goes-on-then : {one two three : Window} → GoesOn one two → GoesOn two three → GoesOn one three
+goes-on-then (rise, serves) (rise', serves') = (omega (rise, rise'),
+    λ same fits. serves-then (serves (omega (same, rise, rise')) (omega (same, rise, rise', fits))) (serves' (omega (same, rise, rise')) fits))
 
--- A row is added to a window that goes on or starts anew, and then it drops what it no longer needs.
-pub pushes : {old start placed new : Window} {trimmed : List Row} (row : Row) → old.phase ≡ Live
-    → (start ≡ old) ⊎ ((start.rows ≡ []) × (start.phase ≡ old.phase) × (start.produced ≡ old.produced)
-        × (old.lost_before ≤ old.produced → Holds old.produced [] start))
-    → placed.phase ≡ start.phase → placed.resets ≡ start.resets → placed.rows ≡ start.rows ++ [ row ]
-    → placed.retained ≡ start.retained → placed.produced ≡ start.produced + 1 → placed.lost_before ≡ start.lost_before
-    → (count : ℕ) × (count < length placed.rows) × (trimmed ≡ drop count placed.rows) × (length trimmed ≤ 256)
-    → Keeps placed new → new.rows ≡ trimmed → Pushes old row new
-pushes {old} {start} {placed} {new} row live from phase resets rows retained produced lost_before
-    (count, few, dropped, small) keeps last = elim from [
-  | inl same ↦ inr (
-      keeps.phase ∙ phase ∙ ap (λ window. window.phase) same ∙ live,
-      count,
-      omega (few, ap length rows, length-append start.rows [ row ], ap (λ window. length window.rows) same),
-      last ∙ dropped ∙ ap (drop count) (rows ∙ ap (λ window. window.rows ++ [ row ]) same),
-      omega (small, ap length last),
-      λ base history it. inl (
-          keeps.resets ∙ resets ∙ ap (λ window. window.resets) same,
-          keeps.holds base (history ++ [ row ])
-              (holds-push row rows retained produced lost_before (subst (Holds base history) (sym same) it))))
-  | inr (none, still, count-same, holds) ↦
-      let alone : placed.rows ≡ [ row ] = rows ∙ ap (λ rows. rows ++ [ row ]) none in
-      let first : count ≡ 0 = omega (few, ap length alone) in
-      inr (
-        keeps.phase ∙ phase ∙ still ∙ live,
-        length old.rows,
-        omega,
-        last ∙ dropped ∙ ap (λ count. drop count placed.rows) first ∙ alone ∙ sym (drop_left old.rows [ row ]),
-        omega (small, ap length last),
-        λ base history it. inr (keeps.holds old.produced [ row ]
-            (holds-push row rows retained produced lost_before (holds (lost-early it)))))
+pub goes-on-same : (it : Window) → GoesOn it it
+goes-on-same it = (omega, λ _ _. serves-same (all_of it) it.lost_before (ends 0 (all_of it)))
+
+some-left : {A : Type 0} (rest : List A) → 1 ≤ length rest → rest ≢ []
+some-left rest some none = omega (some, ap length none)
+
+-- Whether media is there, once its oldest row left the playlist.
+abbrev pub Retires : (retained rows : List Row) (low count : ℕ) (retained' : List Row) → Type 0
+Retires retained rows low count retained' = Sits retained' (drop 1 rows) low count
+    × Serves (retained ++ rows) (retained' ++ drop 1 rows) low low (ends 0 (retained ++ rows)) (ends 0 (retained' ++ drop 1 rows))
+    × ((row : Row) → IsOneOf row (retained' ++ drop 1 rows) → IsOneOf row (retained ++ rows))
+
+pub retires : (retained rows : List Row) (low count : ℕ) (retained' : List Row) (first : Row) → get_elem? rows 0 ≡ Some first
+    → 2 ≤ length rows
+    → ((is_gap first ≡ false) × (retained' ≡ retained ++ [ first ])) ⊎ ((is_gap first ≡ true) × (retained' ≡ retained))
+    → Sits retained rows low count → Retires retained rows low count retained'
+retires retained rows low count retained' first is many how (climbs, fits, _, gaps) = elim how [
+  | inl (_, moved) ↦
+      let same : new ≡ old = ap (λ retained. retained ++ rest) moved ∙ append_assoc retained [ first ] rest
+            ∙ ap (λ rows. retained ++ rows) (sym split) in
+      ((subst (Climbs low) (sym same) climbs, omega (fits, ap (ends 0) same), λ none. absurd (left none),
+          λ nothing. subst (Each IsGap) (sym same) (gaps nothing)),
+        subst (λ all. Serves old all low low (ends 0 old) (ends 0 all)) (sym same) (serves-same old low (ends 0 old)),
+        λ row one. subst (IsOneOf row) same one)
+  | inr (gap, stays) ↦
+      let same : new ≡ retained ++ rest = ap (λ retained. retained ++ rest) stays in
+      let before : old ≡ retained ++ (first ∷ rest) = ap (λ rows. retained ++ rows) split in
+      let serves : Serves (retained ++ (first ∷ rest)) (retained ++ rest) low low (ends 0 (retained ++ (first ∷ rest))) (ends 0 (retained ++ rest))
+            = serves-gap retained first rest low gap left in
+      ((subst (Climbs low) (sym same) (climbs-skip low retained first rest (subst (Climbs low) before climbs)),
+          omega (fits, ap (ends 0) same, ap (ends 0) before, ends-append 0 retained (first ∷ rest), ends-append 0 retained rest,
+              ends-any (first.segment + 1) (ends 0 retained) rest left),
+          λ none. absurd (left none),
+          λ nothing.
+              let all = subst (Each IsGap) before (gaps nothing) in
+              subst (Each IsGap) (sym same)
+                (each-join retained rest (each-front retained (first ∷ rest) all) (each-back retained (first ∷ rest) all).1)),
+        subst (λ all. Serves all new low low (ends 0 all) (ends 0 new)) (sym before)
+          (subst (λ all. Serves (retained ++ (first ∷ rest)) all low low (ends 0 (retained ++ (first ∷ rest))) (ends 0 all)) (sym same) serves),
+        λ row one. subst (IsOneOf row) (sym before) (elim (one-either retained rest row (subst (IsOneOf row) same one)) [
+          | inl one ↦ one-front retained (first ∷ rest) row one
+          | inr one ↦ one-back retained (first ∷ rest) row (inr one)
+        ]))
 ]
+  where
+    rest : List Row
+    rest = drop 1 rows
+    old : List Row
+    old = retained ++ rows
+    new : List Row
+    new = retained' ++ rest
+    split : rows ≡ first ∷ rest
+    split = oldest-left rows first is
+    left : rest ≢ []
+    left = some-left rest (omega (many, ap length split))
 
--- ---- What a cursor finds
+pub has-first : (rows : List Row) → 1 ≤ length rows → get_elem? rows 0 ≢ None
+has-first [] many _ = omega many
+has-first (_ ∷ _) _ is = cc (is)
 
-pub after-base : {base : ℕ} {history : List Row} {window : Window} → Holds base history window
-    → base + length history ≡ window.produced
-after-base it = sym it.produced
+-- The same, of what the oldest row was, if there is one.
+abbrev pub IsMoved : (popped : Option Row) (retained retained' : List Row) → Type 0
+IsMoved popped retained retained' = ((row : Row) × (popped ≡ Some row) × (is_gap row ≡ false) × (retained' ≡ retained ++ [ row ]))
+    ⊎ (((popped ≡ None) ⊎ ((row : Row) × (popped ≡ Some row) × (is_gap row ≡ true))) × (retained' ≡ retained))
 
--- Media that left the playlist.
-pub reads-kept : {base : ℕ} {history : List Row} {window : Window} (next : ℕ) (kept : RefValue Kept)
-    → Holds base history window → base ≤ next → window.lost_before ≤ next → FindsKept next window.retained (Some kept)
-    → (at : ℕ) × (kept.now.at ≡ base + at) × (next ≤ kept.now.at) × (get_elem? history at ≡ Some kept.now.row)
-        × Gaps base history next kept.now.at
-reads-kept {base} {history} {window} next kept it from read (before, after, all, le, early) =
-    let found = media-found (base + length it.lost) next it.gone before after kept.now (sym it.retained ∙ all) le early in
-    let low : base + length it.lost ≤ next
-          = elim it.dropped [ | inl (none, _) ↦ omega (ap length none, from) | inr is ↦ omega (is, read) ] in
-    (length it.lost + found.at, omega (found.place), le,
-        ap (λ history. get_elem? history (length it.lost + found.at)) it.is
-            ∙ at_back it.lost (it.gone ++ window.rows) (length it.lost + found.at) found.at refl
-            ∙ at_front it.gone window.rows found.at found.inside ∙ found.is,
-        subst (λ history. Gaps base history next kept.now.at) (sym it.is)
-            (gaps-inside base it.lost it.gone window.rows next kept.now.at low (omega (found.place, found.inside)) found.gaps))
+pub retires-any : (retained rows : List Row) (low count : ℕ) (retained' : List Row) {popped : Option Row} → popped ≡ get_elem? rows 0
+    → 2 ≤ length rows → IsMoved popped retained retained' → Sits retained rows low count → Retires retained rows low count retained'
+retires-any retained rows low count retained' is many (inl (row, some, media, moved)) sits =
+    retires retained rows low count retained' row (sym is ∙ some) many (inl (media, moved)) sits
+retires-any retained rows low count retained' is many (inr (inl none, _)) sits = absurd (has-first rows (omega many) (sym is ∙ none))
+retires-any retained rows low count retained' is many (inr (inr (row, some, gap), stays)) sits =
+    retires retained rows low count retained' row (sym is ∙ some) many (inr (gap, stays)) sits
 
--- No media is left between the place of a cursor and the playlist.
-pub reads-gaps : {base : ℕ} {history : List Row} {window : Window} (next : ℕ) → Holds base history window → base ≤ next
-    → window.lost_before ≤ next → (window.produced - length window.rows ≤ next) ⊎ AllBefore next window.retained
-    → Gaps base history next (max next (window.produced - length window.rows))
-reads-gaps {base} {history} {window} next it from read (inl past) =
-    gaps-none base history next (max next (window.produced - length window.rows)) omega
-reads-gaps {base} {history} {window} next it from read (inr early) =
-    let low : base + length it.lost ≤ next
-          = elim it.dropped [ | inl (none, _) ↦ omega (ap length none, from) | inr is ↦ omega (is, read) ] in
-    let all = ap length it.is ∙ length-append it.lost (it.gone ++ window.rows) in
-    let some = length-append it.gone window.rows in
-    let first : base + length it.lost + length it.gone ≡ window.produced - length window.rows
-          = omega (it.produced, all, some) in
-    let inside = gaps-inside base it.lost it.gone window.rows next (base + length it.lost + length it.gone) low omega
-          (media-none (base + length it.lost) next it.gone (subst (AllBefore next) it.retained early)) in
-    λ at row after before is. subst (λ history. Gaps base history next (base + length it.lost + length it.gone)) (sym it.is)
-        inside at row after (omega (before, after, first)) is
+-- The oldest media that a recording could read is dropped.
+pub forgets : (retained rows : List Row) (low count : ℕ) (first : Row) → get_elem? retained 0 ≡ Some first → 2 ≤ count
+    → Sits retained rows low count
+    → Sits (drop 1 retained) rows (first.segment + 1) (count - 1)
+        × Serves (retained ++ rows) (drop 1 retained ++ rows) low (first.segment + 1) (ends 0 (retained ++ rows)) (ends 0 (drop 1 retained ++ rows))
+        × ((row : Row) → IsOneOf row (drop 1 retained ++ rows) → IsOneOf row (retained ++ rows)) × (first.segment + 1 ≤ 18446744073709551615)
+forgets retained rows low count first is many (climbs, fits, empty, _) =
+    let left : drop 1 retained ++ rows ≢ [] = λ none. some none in
+    let (here, rest) = subst (Climbs low) split climbs in
+    let end = ends-any (first.segment + 1) 0 (drop 1 retained ++ rows) left in
+    ((rest, omega (fits, ap (ends 0) split, end), λ none. absurd (cc ((empty none).0, is)), λ nothing. absurd (omega (nothing, many))),
+      subst (λ all. Serves all (drop 1 retained ++ rows) low (first.segment + 1) (ends 0 all) (ends 0 (drop 1 retained ++ rows))) (sym split)
+        (serves-rest first (drop 1 retained ++ rows) low here left),
+      λ row one. subst (IsOneOf row) (sym split) (inr one),
+      omega (climbs-least (first.segment + 1) (drop 1 retained ++ rows) rest, fits, ap (ends 0) split))
+  where
+    split : retained ++ rows ≡ first ∷ (drop 1 retained ++ rows)
+    split = ap (λ retained. retained ++ rows) (oldest-left retained first is)
+    last-none : (front back : List Row) → front ++ back ≡ [] → back ≡ []
+    last-none [] back none = none
+    last-none (_ ∷ _) back none = absurd (cc (none))
+    some : drop 1 retained ++ rows ≡ [] → ⊥
+    some none = cc ((empty (last-none (drop 1 retained) rows none)).0, is)
 
--- A row of the playlist, by its place among all.
-pub reads-listed : {base : ℕ} {history : List Row} {window : Window} (index : ℕ) (row : Row) → Holds base history window
-    → get_elem? window.rows index ≡ Some row
-    → (at : ℕ) × ((window.produced - length window.rows) + index ≡ base + at) × (get_elem? history at ≡ Some row)
-reads-listed {base} {history} {window} index row it is =
-    let all = ap length it.is ∙ length-append it.lost (it.gone ++ window.rows) in
-    let some = length-append it.gone window.rows in
-    (length it.lost + (length it.gone + index), omega (it.produced, all, some),
-        ap (λ history. get_elem? history (length it.lost + (length it.gone + index))) it.is
-            ∙ at_back it.lost (it.gone ++ window.rows) (length it.lost + (length it.gone + index)) (length it.gone + index) refl
-            ∙ at_back it.gone window.rows (length it.gone + index) index refl ∙ is)
+-- One more row, after the last one.
+pub places : (retained rows : List Row) (low count count' : ℕ) (row : Row) → row.segment < 18446744073709551615
+    → (rows ≡ []) ⊎ ((last : Row) × (at : ℕ) × (get_elem? rows at ≡ Some last) × (at + 1 ≡ length rows) × (last.segment < row.segment))
+    → (count' ≡ 0 → (count ≡ 0) × (is_gap row ≡ true)) → Sits retained rows low count
+    → Sits retained (rows ++ [ row ]) low count'
+        × Serves (retained ++ rows) (retained ++ (rows ++ [ row ])) low low (ends 0 (retained ++ rows)) (ends 0 (retained ++ (rows ++ [ row ])))
+        × ((it : Row) → IsOneOf it (retained ++ (rows ++ [ row ])) → IsOneOf it (retained ++ rows) ⊎ (it ≡ row))
+places retained rows low count count' row small how none (climbs, fits, empty, gaps) =
+    let same : retained ++ (rows ++ [ row ]) ≡ (retained ++ rows) ++ [ row ] = sym (append_assoc retained rows [ row ]) in
+    let all = retained ++ rows in
+    let (after, high) : (ends low all ≤ row.segment) × (ends 0 all ≤ row.segment) = elim how [
+          | inl alone ↦
+              let (nothing, start) = empty alone in
+              let is : all ≡ [] = ap (λ retained. retained ++ rows) nothing ∙ alone in
+              (omega (ap (ends low) is, start), omega (ap (ends 0) is))
+          | inr (last, at, is, end, less) ↦ (
+              omega (ends-append low retained rows, ends-last (ends low retained) rows at is end, less),
+              omega (ends-append 0 retained rows, ends-last (ends 0 retained) rows at is end, less))
+        ] in
+    ((subst (Climbs low) (sym same) (climbs-more low all row climbs after),
+        omega (ap (ends 0) same, ends-append 0 all [ row ], small),
+        λ nothing. absurd (some rows nothing),
+        λ nothing.
+            let (before, gap) = none nothing in
+            subst (Each IsGap) (sym same) (each-join all [ row ] (gaps before) (gap, _))),
+      subst (λ new. Serves all new low low (ends 0 all) (ends 0 new)) (sym same) (serves-more all row low high),
+      λ it one. elim (one-either all [ row ] it (subst (IsOneOf it) same one)) [
+        | inl one ↦ inl one
+        | inr (inl is) ↦ inr is
+        | inr (inr never) ↦ absurd never
+      ])
+  where
+    some : (rows : List Row) → rows ++ [ row ] ≢ []
+    some [] is = cc (is)
+    some (_ ∷ _) is = cc (is)
+
+-- A window that took `row`, as it was or once its timeline started anew.
+pub pushes : {old start placed trimmed new : Window} (row : Row) → row.segment < 18446744073709551615 → old.phase ≡ Live
+    → Sits start.retained start.rows start.lost_before start.media.count
+    → ((start ≡ old) × ((start.rows ≡ []) ⊎ ((last : Row) × (at : ℕ) × (get_elem? start.rows at ≡ Some last) × (at + 1 ≡ length start.rows) × (last.segment < row.segment))))
+        ⊎ ((start.rows ≡ []) × (start.phase ≡ old.phase) × (start.resets ≡ min (old.resets + 1) 18446744073709551615))
+    → placed.phase ≡ start.phase → placed.resets ≡ start.resets → placed.rows ≡ start.rows ++ [ row ]
+    → placed.retained ≡ start.retained → placed.lost_before ≡ start.lost_before
+    → (count : ℕ) × (count < length placed.rows) × (trimmed.rows ≡ drop count placed.rows) × (length trimmed.rows ≤ 256)
+    → Keeps placed trimmed → Keeps trimmed new → new.rows ≡ trimmed.rows → old.resets ≤ 18446744073709551615 → Pushes old row new
+pushes {old} {start} {placed} {trimmed} {new} row small live sits from phase resets rows retained lost (count, few, dropped, short) trims forgets last most =
+    let (phase', resets', serves, fewer) = keeps-then {one = placed} {two = trimmed} {three = new} trims forgets in
+    let alone : start.rows ≡ [] → start.retained ≡ [] = λ none. (sits.2 none).0 in
+    let all : all_of placed ≡ start.retained ++ (start.rows ++ [ row ])
+          = ap (λ retained. retained ++ placed.rows) retained ∙ ap (λ rows. start.retained ++ rows) rows in
+    elim from [
+      | inl (same, how) ↦
+          let (_, serves', fewer') = places start.retained start.rows start.lost_before start.media.count 1 row small how
+                (λ none. absurd (cc (none))) sits in
+          let now : ServesAs start placed = subst (λ lost. Serves (all_of start) (all_of placed) start.lost_before lost (ends 0 (all_of start)) (ends 0 (all_of placed)))
+                (sym lost) (subst (λ all. Serves (all_of start) all start.lost_before start.lost_before (ends 0 (all_of start)) (ends 0 all)) (sym all) serves') in
+          (
+            phase' ∙ phase ∙ ap (λ it. it.phase) same ∙ live,
+            count,
+            omega (few, ap length rows, length-append start.rows [ row ], ap (λ it. length it.rows) same),
+            last ∙ dropped ∙ ap (drop count) (rows ∙ ap (λ it. it.rows ++ [ row ]) same),
+            omega (short, ap length last),
+            (omega (resets', resets, ap (λ it. it.resets) same),
+              λ _ _. subst (λ old. ServesAs old new) same (serves-then now serves)),
+            λ it one. subst (λ old. IsOneOf it (all_of old) ⊎ (it ≡ row)) same (fewer' it (subst (IsOneOf it) all (fewer it one)))
+          )
+      | inr (none, still, raised) ↦
+          let only : placed.rows ≡ [ row ] = rows ∙ ap (λ rows. rows ++ [ row ]) none in
+          let first : count ≡ 0 = omega (few, ap length only) in
+          let is : all_of placed ≡ [ row ] = all ∙ ap (λ retained. retained ++ (start.rows ++ [ row ])) (alone none) ∙ ap (λ rows. rows ++ [ row ]) none in
+          (
+            phase' ∙ phase ∙ still ∙ live,
+            length old.rows,
+            omega,
+            last ∙ dropped ∙ ap (λ count. drop count placed.rows) first ∙ only ∙ sym (drop_left old.rows [ row ]),
+            omega (short, ap length last),
+            (omega (resets', resets, raised, most), λ same fits. absurd (omega (same, fits, resets', resets, raised))),
+            λ it one. elim (subst (IsOneOf it) is (fewer it one)) [ | inl same ↦ inr same | inr never ↦ absurd never ]
+          )
+    ]
+
+-- ---- What a recording finds
+
+pub finds-front : (next : ℕ) (front back : List Row) {result : Option (RefValue Row)} (row : RefValue Row) → result ≡ Some row
+    → FindsFrom next front (Some row) → FindsFrom next (front ++ back) (Some row)
+finds-front next front back row _ (before, after, is, le, early) =
+    (before, after ++ back, ap (λ front. front ++ back) is ∙ append_assoc before (row.now ∷ after) back, le, early)
+
+-- ---- Where the media ends
+
+pub media-more : (low end : ℕ) (done : List Row) (row : Row) → IsEnd low done end → Climbs low (done ++ [ row ])
+    → IsEnd low (done ++ [ row ]) (row.segment + 1)
+media-more low end done row (least, most, all) climbs =
+    let (here, _) = climbs-back low done [ row ] climbs in
+    (omega (least, most, here), omega (ends-append low done [ row ]),
+        each-join done [ row ] (each-to done (λ it before media. omega (before media, most, here)) all) ((λ _. omega), _))
+
+pub media-gap : (low end : ℕ) (done : List Row) (row : Row) → is_gap row ≡ true → IsEnd low done end → Climbs low (done ++ [ row ])
+    → IsEnd low (done ++ [ row ]) end
+media-gap low end done row gap (least, most, all) climbs =
+    let (here, _) = climbs-back low done [ row ] climbs in
+    (least, omega (most, here, ends-append low done [ row ]), each-join done [ row ] all ((λ media. absurd (cc (gap, media))), _))
+
+-- Each has a number after it.
+pub each-fits : (low : ℕ) (rows : List Row) (row : Row) → Climbs low rows → ends 0 rows ≤ 18446744073709551615 → IsOneOf row rows
+    → row.segment + 1 ≤ 18446744073709551615
+each-fits low [] row _ _ never = absurd never
+each-fits low (it ∷ rows) row climbs fits one =
+    omega (each-one (it ∷ rows) row (each-below low (it ∷ rows) climbs) one, fits)

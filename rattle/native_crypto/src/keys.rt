@@ -1,0 +1,104 @@
+//! The keys of one side, behind the traits of `kuic_packet`.
+
+use kuic_fields::PathId;
+use kuic_packet::{HeaderKey, PacketKey};
+
+use crate::foreign;
+
+/// Seals the packets that this side sends.
+#[derive(Drop)]
+pub struct SealingKey {
+    key: foreign::PacketKey,
+    tag: u8,
+}
+
+impl SealingKey {
+    /// None if the session had no such key.
+    #[total]
+    pub fn new(key: foreign::PacketKey) -> Option<SealingKey> {
+        match foreign::tag_len(&key) {
+            0 => None,
+            tag => Some(SealingKey { key, tag }),
+        }
+    }
+}
+
+impl PacketKey for SealingKey {
+    ghost tag = { λ self. self.tag };
+
+    #[total]
+    fn tag_len(&self) -> usize {
+        self.tag as usize
+    }
+
+    /// A packet that can't be sealed is wiped, so its peer drops it.
+    #[total]
+    fn encrypt(&self, path: PathId, number: u64, packet: &mut [u8], header_len: usize) {
+        let _is_sealed = foreign::seal(&self.key, path.0, number, packet, header_len);
+    }
+}
+
+/// Opens the packets of its peer.
+#[derive(Drop)]
+pub struct OpeningKey {
+    key: foreign::PacketKey,
+}
+
+impl OpeningKey {
+    #[total]
+    pub fn new(key: foreign::PacketKey) -> Option<OpeningKey> {
+        match foreign::tag_len(&key) {
+            0 => None,
+            _ => Some(OpeningKey { key }),
+        }
+    }
+
+    /// Decrypts what is after the header in place, and gives the plain bytes if the packet is genuine.
+    #[total]
+    pub fn decrypt<'a>(&self, path: PathId, number: u64, header: &[u8], payload: &'a mut [u8]) -> Option<&'a [u8]>
+        ensures { (plain : _) → result ≡ Some plain → length plain.now ≤ length payload.old }
+    {
+        let mut len = 0;
+        if foreign::open(&self.key, path.0, number, header, payload, &mut len) {
+            Some(&payload[..len])
+        } else {
+            None
+        }
+    }
+}
+
+/// Hides or shows packet numbers.
+#[derive(Drop)]
+pub struct HidingKey {
+    key: foreign::HeaderKey,
+    sample: u8,
+}
+
+impl HidingKey {
+    #[total]
+    pub fn new(key: foreign::HeaderKey) -> Option<HidingKey> {
+        match foreign::sample_len(&key) {
+            0 => None,
+            sample => Some(HidingKey { key, sample }),
+        }
+    }
+}
+
+impl HeaderKey for HidingKey {
+    ghost sample = { λ self. self.sample };
+
+    #[total]
+    fn sample_size(&self) -> usize {
+        self.sample as usize
+    }
+
+    #[total]
+    fn decrypt(&self, number_at: usize, packet: &mut [u8]) {
+        let _is_shown = foreign::show(&self.key, number_at, packet);
+    }
+
+    #[total]
+    fn encrypt(&self, number_at: usize, packet: &mut [u8]) {
+        let _is_hidden = foreign::hide(&self.key, number_at, packet);
+    }
+}

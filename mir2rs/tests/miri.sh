@@ -18,8 +18,8 @@ for it; do
 	fi
 done
 # Miri runs a program on one core, so nextest starts one for each test, as many at once as there are cores.
-# These crates are tools, without translated code. The runtime's own tests are in `mir2rs`.
-cargo miri nextest run --no-fail-fast --workspace --exclude migrate --exclude parity --exclude snek --tests "$@"
+# These are `TOOLS` in gate.py, without translated code. Of those, `mir2rs` runs too, for the runtime's own tests.
+cargo miri nextest run --no-fail-fast --workspace --exclude migrate --exclude parity --exclude rattle-native --exclude snek --tests "$@"
 # Miri runs the SSE2 of an x86-64 host. This is the loops that a target without vectors gets.
 if [ $# = 0 ]; then
 	RUSTFLAGS="--cfg mir2rs_scalar" cargo miri nextest run --no-fail-fast -p h264_transform -p wire_simd --test interpreter

@@ -20,9 +20,9 @@ if [ "${1:-}" = --planted ]; then
 	mkdir "$checkout"
 	git ls-files -z -co --exclude-standard -- Cargo.toml Cargo.lock rust-toolchain.toml mir2rs generated/varint rattle/varint \
 		wasm2lean | xargs -0 cp --parents -t "$checkout"
-	rule='Binary::Lt => Some("<")'
+	rule='Binary::Lt => Some(plant!("<",'
 	[ "$(grep -cF "$rule" "$checkout/mir2rs/src/ops.rs")" = 1 ]
-	sed -i "s/$rule/Binary::Lt => Some(\"<=\")/" "$checkout/mir2rs/src/ops.rs"
+	sed -i "s/$rule/${rule/</<=}/" "$checkout/mir2rs/src/ops.rs"
 fi
 
 wasm2lean/varint/build.sh "$checkout" "$work/target"

@@ -1,0 +1,335 @@
+//! What peers send.
+
+use kixel_route::{Attr, Broadcast, Change, Claim};
+use moq_coding::coding::Decoder;
+use moq_lite::{AnnounceBroadcast, ControlType, DataType, Range, message};
+use moq_track::edge::Step;
+use moq_track::engine::Taken;
+
+use crate::note::{Name, Note};
+use crate::peer::{MAX_CLAIMS, MAX_READS, Sub};
+use crate::state::{HOME, MAX_GROUP, Open, Shard};
+use crate::wire::{self, Body, Kind, Length, PREFIX, Part, VERSION};
+
+/// The most bytes in the names of a track and its broadcast, which a relay keeps for as long as it runs.
+const MAX_NAME: usize = 4096;
+
+impl Shard {
+    /// Takes in what a peer sent. False if the loop has to close it.
+    pub fn receive(&mut self, slot: u32, bytes: &[u8]) -> bool {
+        let mut bytes = bytes;
+        loop {
+            let Some(peer) = self.peer(slot) else { return false };
+            if peer.input.is_empty() {
+                // A whole record is read where it lies.
+                match wire::length(bytes) {
+                    Length::Is(len) if len <= bytes.len() => {
+                        let (whole, rest) = bytes.split_at(len);
+                        if !self.record(slot, whole.get(PREFIX..).unwrap_or(&[])) {
+                            return false;
+                        }
+                        bytes = rest;
+                        continue;
+                    }
+                    Length::TooLong => return false,
+                    _ => return peer.input.extend(bytes),
+                }
+            }
+            let has = peer.input.as_slice().len();
+            let (needs, is_whole) = match wire::length(peer.input.as_slice()) {
+                Length::Is(len) => (len.saturating_sub(has), true),
+                Length::Unknown => (PREFIX.saturating_sub(has), false),
+                Length::TooLong => return false,
+            };
+            if needs > bytes.len() {
+                return peer.input.extend(bytes);
+            }
+            let (first, rest) = bytes.split_at(needs);
+            if !peer.input.extend(first) {
+                return false;
+            }
+            bytes = rest;
+            if is_whole {
+                let input = std::mem::replace(&mut peer.input, crate::peer::Input::new());
+                if !self.record(slot, input.as_slice().get(PREFIX..).unwrap_or(&[])) {
+                    return false;
+                }
+                // Its room is for the next one.
+                if let Some(peer) = self.peer(slot) {
+                    peer.input = input;
+                    peer.input.clear();
+                }
+            }
+        }
+    }
+
+    fn record(&mut self, slot: u32, record: &[u8]) -> bool {
+        let Some((kind, body)) = wire::open(record) else { return false };
+        match kind {
+            Kind::Stream => self.stream(slot, body, true),
+            Kind::Part => self.stream(slot, body, false),
+            Kind::Request => self.request(slot, body),
+            Kind::Answer => self.answered(slot, body),
+            Kind::Stop => self.end(slot, body),
+            Kind::Port => self.port(slot, body),
+        }
+    }
+
+    fn stream(&mut self, slot: u32, body: &[u8], is_last: bool) -> bool {
+        let mut r = Decoder::new(body, VERSION.form());
+        match DataType::decode(&mut r) {
+            Ok(DataType::Group) => match wire::group(&mut r) {
+                Ok(part) => self.group(slot, part, is_last),
+                Err(_) => false,
+            },
+            Ok(DataType::Announce) if is_last => self.announce(slot, &mut r),
+            _ => false,
+        }
+    }
+
+    /// Whether the peer publishes the track, and it isn't one of datagrams.
+    fn publishes(&self, slot: u32, track: u32, is_datagrams: bool) -> bool {
+        let Some(state) = self.tracks.get(track as usize) else { return false };
+        let Some(Some(peer)) = self.peers.get(slot as usize) else { return false };
+        state.publisher == peer.key && state.is_datagrams == is_datagrams && !state.is_ended
+    }
+
+    fn group(&mut self, slot: u32, part: Part<'_>, is_last: bool) -> bool {
+        let Ok(track) = u32::try_from(part.subscribe) else { return false };
+        if !self.publishes(slot, track, false) {
+            return false;
+        }
+        if is_last && part.frame_start == 0 {
+            self.publish(track, part.tail);
+            return true;
+        }
+        self.part(track, part, is_last)
+    }
+
+    fn publish(&mut self, track: u32, bytes: &[u8]) {
+        if bytes.len() <= MAX_GROUP as usize {
+            self.engine.publish(track, bytes);
+        }
+    }
+
+    /// Some of a group. `moq_track`'s engine has it until its end comes, within what that may ever hold.
+    fn part(&mut self, track: u32, part: Part<'_>, is_last: bool) -> bool {
+        let Some(state) = self.tracks.get_mut(track as usize) else { return false };
+        let mut open = match state.open {
+            // The same group, further on.
+            Some(open) if part.frame_start > 0 => {
+                if open.key != part.key || part.frame_start <= open.frame {
+                    return false;
+                }
+                open
+            }
+            // Its start is lost, which the peer can't know.
+            None if part.frame_start > 0 => return true,
+            old => {
+                if let Some(old) = old {
+                    self.parts.abort(old.group);
+                }
+                state.open = None;
+                if state.parts.is_none() {
+                    state.parts = self.parts.open_track(None, 0, false);
+                }
+                let begun = match state.parts {
+                    Some(parts) => self.parts.begin(parts, part.key),
+                    None => None,
+                };
+                let Some(group) = begun else {
+                    return true;
+                };
+                Open { key: part.key, frame: 0, group }
+            }
+        };
+        // The first part has the group's key in it, as a whole group does.
+        let bytes = if part.frame_start == 0 { part.tail } else { part.frames };
+        open.frame = part.frame_start;
+        let is_taken = match self.parts.write(open.group, bytes, true) {
+            Some(Taken::All) => true,
+            _ => false,
+        };
+        if !is_taken {
+            // There is no room, so nobody gets this group.
+            self.parts.abort(open.group);
+            state.open = None;
+            return true;
+        }
+        if !is_last {
+            state.open = Some(open);
+            return true;
+        }
+        state.open = None;
+        let parts = state.parts;
+        if self.parts.finish(open.group) {
+            if let Some(parts) = parts {
+                let whole = self.assemble(parts, open.key);
+                self.publish(track, &whole);
+            }
+        }
+        self.parts.abort(open.group);
+        true
+    }
+
+    /// The bytes of a group whose last part has come.
+    fn assemble(&mut self, track: moq_track::edge::Track, key: u64) -> Vec<u8> {
+        let mut whole = Vec::new();
+        let Some(end) = key.checked_add(1) else { return whole };
+        let Some(reader) = self.parts.open_reader(track, Some(key), end, 0) else { return whole };
+        loop {
+            match self.parts.poll(reader, 0) {
+                Step::Group(_) => {}
+                Step::Chunk { len: _, last: _ } => {
+                    if let Some(bytes) = self.parts.bytes(reader) {
+                        // One byte too many is enough for `publish` to refuse it.
+                        if whole.len() <= MAX_GROUP as usize {
+                            whole.extend_from_slice(bytes);
+                        }
+                    }
+                }
+                _ => break,
+            }
+        }
+        self.parts.close_reader(reader);
+        whole
+    }
+
+    /// One message of the peer's Announce Stream. A publisher only starts and ends its own broadcasts.
+    fn announce(&mut self, slot: u32, r: &mut Decoder<'_>) -> bool {
+        let Ok(said) = AnnounceBroadcast::decode(r, VERSION) else { return false };
+        if !r.is_empty() || !self.may_ask() {
+            return false;
+        }
+        let Some(peer) = self.peer(slot) else { return false };
+        let key = peer.key;
+        let (broadcast, change) = match said {
+            AnnounceBroadcast::Start { suffix, identity, claim } => {
+                let is_own = claim.chain.is_empty() && claim.above == 0 && !claim.unavailable && !claim.marked;
+                if suffix.base != 0 || suffix.rest.len() > MAX_NAME || !is_own || peer.claims.len() >= MAX_CLAIMS {
+                    return false;
+                }
+                let broadcast: Broadcast = (suffix.rest, identity);
+                peer.claims.push(Some(broadcast.clone()));
+                let claim = Claim {
+                    item: Attr { epoch: claim.epoch, above: 0 },
+                    cost: claim.cost,
+                    priority: claim.priority,
+                    draining: claim.draining,
+                    unavailable: false,
+                    chain: Vec::new(),
+                    marked: false,
+                };
+                (broadcast, Change::Live(claim))
+            }
+            AnnounceBroadcast::End { id, lost } => {
+                let Ok(id) = usize::try_from(id) else { return false };
+                let Some(claim) = peer.claims.get_mut(id) else { return false };
+                let Some(broadcast) = claim.take() else { return false };
+                (broadcast, if lost { Change::Lost } else { Change::Ended })
+            }
+            _ => return false,
+        };
+        self.tell(HOME, Note::Claim { peer: key, broadcast, change });
+        true
+    }
+
+    fn request(&mut self, slot: u32, body: &[u8]) -> bool {
+        let mut r = Decoder::new(body, VERSION.form());
+        let (id, path, identity, track, is_datagrams) = match ControlType::decode(&mut r) {
+            Ok(ControlType::Subscribe) => {
+                let Ok(it) = message::decode::<moq_lite::Subscribe<'_>>(&mut r, VERSION) else { return false };
+                // This relay only sends what comes from now on, and whole groups.
+                let is_live = match it.ranges.as_slice() {
+                    [range] => range.start == Range::OPEN.start && range.end == Range::OPEN.end,
+                    _ => false,
+                };
+                if !is_live || it.meta || it.node.is_some() {
+                    return false;
+                }
+                (it.id, it.broadcast, it.identity, it.track, false)
+            }
+            Ok(ControlType::Datagrams) => {
+                let Ok(it) = message::decode::<moq_lite::Datagrams<'_>>(&mut r, VERSION) else { return false };
+                if it.node.is_some() {
+                    return false;
+                }
+                (it.id, it.broadcast, it.identity, it.track, true)
+            }
+            _ => return false,
+        };
+        let Some(identity) = identity else { return false };
+        let is_short = path.len().saturating_add(track.len()) <= MAX_NAME;
+        if !r.is_empty() || !is_short || !self.may_ask() {
+            return false;
+        }
+        let Some(peer) = self.peer(slot) else { return false };
+        // An answer of the home worker says only the ID, so none may come again.
+        let is_new = match peer.last {
+            Some(last) => id > last,
+            None => true,
+        };
+        if peer.reads.len() >= MAX_READS || !is_new {
+            return false;
+        }
+        peer.last = Some(id);
+        peer.reads.insert(id, Sub::Asked);
+        let key = peer.key;
+        self.tell(HOME, Note::Ask { peer: key, id, name: Name { broadcast: (path, identity), track: track.into(), is_datagrams } });
+        true
+    }
+
+    /// The peer ends a subscription of its own.
+    fn end(&mut self, slot: u32, body: &[u8]) -> bool {
+        let mut r = Decoder::new(body, VERSION.form());
+        let Ok(id) = r.varint() else { return false };
+        let Some(peer) = self.peer(slot) else { return false };
+        if let Some(sub) = peer.reads.remove(&id) {
+            self.stop(sub);
+        }
+        r.is_empty()
+    }
+
+    /// The peer says something of a track that the relay asked for. Only that it won't send it changes anything.
+    fn answered(&mut self, slot: u32, body: &[u8]) -> bool {
+        let mut r = Decoder::new(body, VERSION.form());
+        let Ok(id) = r.varint() else { return false };
+        let Ok(track) = u32::try_from(id) else { return false };
+        let is_own = self.publishes(slot, track, false) || self.publishes(slot, track, true);
+        if !r.is_empty() || !is_own {
+            return true;
+        }
+        if !self.may_ask() {
+            return false;
+        }
+        self.tell(HOME, Note::Decline { track });
+        true
+    }
+
+    /// The peer says where its datagrams come from, once, and hears where to send them.
+    fn port(&mut self, slot: u32, body: &[u8]) -> bool {
+        let &[high, low] = body else { return false };
+        let port = u16::from_be_bytes([high, low]);
+        let Some(peer) = self.peer(slot) else { return false };
+        let address = (peer.address, port);
+        if peer.port.is_some() || self.senders.contains_key(&address) {
+            return false;
+        }
+        self.senders.insert(address, slot);
+        if let Some(peer) = self.peer(slot) {
+            peer.port = Some(port);
+        }
+        self.say(slot, Kind::Port, Body::Port(self.setup.port));
+        true
+    }
+
+    /// Takes in a datagram. One that isn't from a peer that publishes its track is dropped.
+    pub fn receive_datagram(&mut self, from: (u32, u16), bytes: &[u8]) {
+        let Some(slot) = self.senders.get(&from).copied() else { return };
+        let Ok((subscribe, tail)) = wire::datagram(bytes) else { return };
+        let Ok(track) = u32::try_from(subscribe) else { return };
+        if self.publishes(slot, track, true) {
+            self.engine.publish(track, tail);
+        }
+    }
+}

@@ -95,6 +95,9 @@ func TestHeldAfterFree(t *testing.T) {
 	none.Free()
 	var no_tail *slab.BytesMut
 	no_tail.Free()
+	frame, err := cache.Frame(id, 1)
+	same(t, "no frame", frame == nil && err == nil, true)
+	frame.Free()
 }
 
 func ended[T any](t *testing.T, it held[T], freed error) {

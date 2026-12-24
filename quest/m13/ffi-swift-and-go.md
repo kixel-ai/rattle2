@@ -21,7 +21,7 @@ Not in scope: `async` in Swift, and Dart or C# (dropped unless requested).
 **Decisions**
 
 - Decided 2026-12-23: ✅ ship Swift and Go only, dropping Dart and C# unless requested (rejected: restoring Dart and C# from rust2 history).
-- Decided 2026-12-24: ✅ land Go and Swift in parts, Go first, as [its PR](https://github.com/kixel-ai/rattle2/pull/210) did.
+- Decided 2026-12-24: ✅ land Go and Swift in parts, Go first, as the advisor ruled in [its PR](https://github.com/kixel-ai/rattle2/pull/210).
 
 ## Required
 

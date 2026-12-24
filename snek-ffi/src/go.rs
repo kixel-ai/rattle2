@@ -594,9 +594,9 @@ impl Writer<'_> {
         let (c, name) = (self.abi.object(i), pascal(&it.path[1..]));
         self.line(format!(
             "{}type {name} struct {{\n\th handle_\n}}\n\n\
-             // Free ends it now: a later call fails with ErrFreed, and its value drops once no call uses it. It may be called again, and\n\
-             // from any goroutine. The garbage collector does the same some time after nothing has it anymore.\n\
-             func (self *{name}) Free() {{\n\tself.h.end_()\n}}\n\n\
+             // Free ends it now: a later call fails with ErrFreed, and its value drops once no call uses it. It may be called again,\n\
+             // from any goroutine, and on nil. The garbage collector does the same some time after nothing has it anymore.\n\
+             func (self *{name}) Free() {{\n\tif self != nil {{\n\t\tself.h.end_()\n\t}}\n}}\n\n\
              func free_{c}(h *handle_) {{\n\tC.{c}_free((*C.{c})(h.raw))\n}}\n\n\
              func lift_{c}(c *C.{c}) *{name} {{\n\tif c == nil {{\n\t\treturn nil\n\t}}\n\tit := new({name})\n\tit.h.raw = unsafe.Pointer(c)\n\tit.h.start_(free_{c})\n\treturn it\n}}\n",
             docs(&it.docs, "")

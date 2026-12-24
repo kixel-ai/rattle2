@@ -1,4 +1,4 @@
-# Not a member of the root's workspace: it needs what `rattle/native_ffi.sh` has Rattle write, and `just ci` has no Rattle.
+# Not a member of the root's workspace: it needs what Rattle writes, and only `rattle/native_ffi/image.sh` builds it, for `snek`.
 [workspace]
 
 [package]

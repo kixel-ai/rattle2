@@ -1,0 +1,24 @@
+# The Rust that `snek rs` makes of its MIR, for bootstrapping.
+[rs]
+# What safe Rust can call.
+exports = [
+  "opus_range::decoder::impl-Decoder-a::new",
+  "opus_range::decoder::impl-Decoder-a::decode",
+  "opus_range::decoder::impl-Decoder-a::decode_bin",
+  "opus_range::decoder::impl-Decoder-a::update",
+  "opus_range::decoder::impl-Decoder-a::bit_logp",
+  "opus_range::decoder::impl-Decoder-a::icdf",
+  "opus_range::decoder::impl-Decoder-a::uint",
+  "opus_range::decoder::impl-Decoder-a::bits",
+  "opus_range::decoder::impl-Decoder-a::len",
+  "opus_range::decoder::impl-Decoder-a::truncate",
+  "opus_range::decoder::impl-Decoder-a::range",
+  "opus_range::decoder::impl-Decoder-a::tell",
+  "opus_range::decoder::impl-Decoder-a::tell_frac",
+  "opus_range::decoder::impl-Decoder-a::skip_to_end",
+  "opus_range::decoder::impl-Symbol::index",
+  "opus_range::cases::range_cases",
+]
+
+# What Rattle's interpreter runs, for the tests to compare.
+interpreted = ["opus_range::cases::range_cases"]

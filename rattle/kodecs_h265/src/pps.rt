@@ -1,6 +1,7 @@
 //! Picture parameter sets.
 
-use crate::bits::BitReader;
+use rbsp::bits::BitReader;
+use rbsp::escape::unescape;
 use crate::error::{ensure, ParseError};
 use crate::nal;
 use crate::scaling::ScalingLists;
@@ -554,9 +555,9 @@ impl Pps {
 
     /// The id of a set that may be wrong after it.
     pub fn peek_id(payload: &[u8]) -> Result<u8, ParseError> {
-        let (payload, _) = nal::unescape(payload);
+        let (payload, _) = unescape(payload);
         let mut r = BitReader::new(&payload)?;
-        r.upto8(63)
+        Ok(r.upto8(63)?)
     }
 
     /// The rest, after the ids.
@@ -624,7 +625,7 @@ impl Pps {
 
     /// Checks what comes after it.
     pub fn finish(&self, r: BitReader<'_>) -> Result<(), ParseError> {
-        if self.extensions.more != 0 { r.finish_extension() } else { r.finish() }
+        Ok(if self.extensions.more != 0 { r.finish_extension()? } else { r.finish()? })
     }
 
     pub fn put(&self, out: &mut Trace) {

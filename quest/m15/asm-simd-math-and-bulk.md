@@ -18,7 +18,6 @@ Investigate every low-level compute primitive in Rattle—verified x86-64 `asm f
 ## Related
 
 - [Make the vector kernels as fast as the hand-written ones](/quest/m9/simd-kernels-and-regressions.md) - SIMD baselines on `h264_transform` and `wire_simd`
-- [Codec parsers](/quest/m11/moq-edge-protocols-and-relay/codec-parsers.md) - H.264 syntax and Opus range decoder
 
 ## Hosts
 

@@ -537,6 +537,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "kodecs_h264"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "kodecs_h265"
 version = "0.0.0"
 dependencies = [
@@ -828,6 +835,13 @@ name = "once_cell_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
+
+[[package]]
+name = "opus_range"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
 
 [[package]]
 name = "parity"

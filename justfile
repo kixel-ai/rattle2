@@ -131,10 +131,10 @@ crypto-bench: toolchain
     cargo build --release --manifest-path parity/crypto/Cargo.toml
     quest gate rattle/corpus/third_party.sh bench "${CARGO_TARGET_DIR:-target}/release/snek" "${CARGO_TARGET_DIR:-parity/crypto/target}/release/parity-crypto"
 
-# Look for undefined behavior and leaks in the generated crates with Miri, or only in tests with these names or of a crate, as with `-E 'package(slab)'`.
+# Look for undefined behavior and leaks with Miri in each crate that didn't pass before, or in the tests with these names or of a crate, as with `-E 'package(slab)'`.
 [positional-arguments]
 miri *args:
-    nix develop .#nightly --command quest gate mir2rs/tests/miri.sh "$@"
+    quest gate mir2rs/tests/{{ if args == "" { "gate.py miri miri-scalar" } else { "miri.sh nextest run --no-fail-fast --workspace --exclude migrate --exclude parity --exclude rattle-native --exclude snek --tests --target x86_64-unknown-linux-gnu" } }} "$@"
 
 # Build the bundle that `just toolchain` downloads from source, as .tmp/stdlib.tar.zst. Takes about 5 minutes.
 stdlib:
@@ -181,7 +181,7 @@ relay-process *args:
     parity/relay/fetch.sh
     cd .tmp/relay/moq && nix develop --command quest gate {{ justfile_directory() }}/parity/relay/process.sh {{ args }}
 
-# Prove rattle/native_ffi, which calls rustls, rind and UDP in C, with the pinned Rattle. Compare its axioms with the committed ones, and run it.
+# Prove rattle/native_ffi, which calls rustls, rind and UDP in C, given just the committed axioms, as `just ci` does too. Then run it.
 native-ffi: toolchain
     quest gate rattle/native_ffi.sh
 
@@ -227,6 +227,10 @@ worker-bench mode *args:
 # Test the translated comb filter inside kodecs-opus (debug, release or asan), or compare their speed (sim or bench).
 comb mode:
     quest gate generated/comb/kodecs.sh {{ mode }}
+
+# Test the translated range decoder inside kodecs-opus (debug, release or asan), or compare their instructions (sim).
+opus-range mode:
+    quest gate generated/opus_range/kodecs.sh {{ mode }}
 
 # Run moq's own tests on the translated kongest (replace or lockstep; debug, release, asan, sims or cc-sim), or compare its instructions (count; controllers, kuic or kuic-kbr).
 moq patch what:
@@ -439,6 +443,31 @@ kodecs-record:
     parity/kodecs/fetch.sh
     for crate in kodecs_h265 kodecs_rtmp_wire; do
         quest gate cargo run --profile fuzz --manifest-path parity/kodecs/Cargo.toml -- record "$crate" >".tmp/$crate.txt"
+        mv ".tmp/$crate.txt" "rattle/$crate/kodecs.txt"
+    done
+
+# Compare rattle/kodecs_h264 and rattle/opus_range with kodecs' own crates, on random inputs for this many seconds. It gets kodecs from GitHub.
+kodecs-syntax seconds="20":
+    parity/kodecs_syntax/fetch.sh
+    quest gate cargo run --profile fuzz --manifest-path parity/kodecs_syntax/Cargo.toml -- {{ seconds }}
+
+# Compare rattle/kodecs_h264 with kodecs-h264 on the conformance streams of ITU-T H.264.1, which it downloads.
+kodecs-syntax-streams:
+    parity/kodecs_syntax/fetch.sh conformance
+    quest gate cargo run --profile fuzz --manifest-path parity/kodecs_syntax/Cargo.toml -- streams
+
+# Compare how many instructions rattle/kodecs_h264 and kodecs-h264 take to read streams, with swole.
+kodecs-syntax-sim:
+    parity/kodecs_syntax/fetch.sh
+    cd parity/kodecs_syntax && nix develop ../..#bench --command quest gate swole sim -- --bench h264
+
+# Record what kodecs' own crates answer, which `just ci` compares with ours. Then run `just mir kodecs_h264 opus_range`.
+kodecs-syntax-record:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    parity/kodecs_syntax/fetch.sh
+    for crate in kodecs_h264 opus_range; do
+        quest gate cargo run --profile fuzz --manifest-path parity/kodecs_syntax/Cargo.toml -- record "$crate" >".tmp/$crate.txt"
         mv ".tmp/$crate.txt" "rattle/$crate/kodecs.txt"
     done
 

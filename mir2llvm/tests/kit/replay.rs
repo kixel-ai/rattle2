@@ -4,7 +4,7 @@
 use super::Crate;
 use std::collections::BTreeMap;
 use std::fmt::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// A crate, the tests of it that run, and the exports that only Rust's own closures can call.
 pub struct Subject {
@@ -13,7 +13,7 @@ pub struct Subject {
     pub refused: &'static [&'static str],
 }
 
-pub const SUBJECTS: [Subject; 6] = [
+pub const SUBJECTS: [Subject; 7] = [
     Subject {
         name: "spike",
         tests: &["calls", "interpreter"],
@@ -54,6 +54,11 @@ pub const SUBJECTS: [Subject; 6] = [
     },
     Subject {
         name: "moq_wire",
+        tests: &["calls", "interpreter", "moq"],
+        refused: &[],
+    },
+    Subject {
+        name: "moq_track",
         tests: &["calls", "interpreter", "moq"],
         refused: &[],
     },
@@ -155,6 +160,44 @@ fn only_types(mir: &str) -> String {
     text
 }
 
+/// The benchmark's program, which is Rattle too. Rust has all modules of a crate in one.
+fn benchmark(root: &Path, name: &str) -> Result<String, String> {
+    let path = root.join(format!("mir2llvm/bench/bench_{name}/src/main.rt"));
+    let text = std::fs::read_to_string(&path).map_err(|it| format!("{}: {it}", path.display()))?;
+    let modules = ["cases", "leaf", "script"];
+    let flat = |text: String, it: &&str| text.replace(&format!("{name}::{it}::"), &format!("{name}::"));
+    Ok(modules.iter().fold(text, flat))
+}
+
+/// Writes the package `rs_` and the crate's name, which has `mir2rs`'s own code, to compare with ours.
+pub fn write_rust(own: &Crate, name: &str, root: &Path, out: &Path) -> Result<(), String> {
+    let source = out.join("src");
+    std::fs::create_dir_all(&source).map_err(|it| it.to_string())?;
+    let manifest = format!(
+        "[package]\nname = \"rs_{name}\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\n[lib]\nname = \"{name}\"\n\n\
+         [dependencies]\nstand-ins = {{ path = \"{}/stand-ins\" }}\n\n[[bin]]\nname = \"rs_{name}\"\npath = \"src/bench.rs\"\n",
+        root.display()
+    );
+    let mut files = vec![
+        (out.join("Cargo.toml"), manifest),
+        (source.join("bench.rs"), benchmark(root, name)?),
+    ];
+    for (file, text) in mir2rs::generate(&own.folder, &own.mir, mir2rs::Goal::Speed, None)? {
+        files.push((source.join(file), text));
+    }
+    save(files)
+}
+
+/// Writes what isn't there yet, as Cargo builds again what is newer.
+fn save(files: Vec<(PathBuf, String)>) -> Result<(), String> {
+    for (path, text) in files {
+        if std::fs::read_to_string(&path).ok().as_ref() != Some(&text) {
+            std::fs::write(&path, text).map_err(|it| format!("{}: {it}", path.display()))?;
+        }
+    }
+    Ok(())
+}
+
 /// Writes the package, and gives the paths that it calls, which our object has to export.
 pub fn write(own: &Crate, subject: &Subject, root: &Path, out: &Path) -> Result<Vec<String>, String> {
     let files = mir2rs::generate(&own.folder, &own.mir, mir2rs::Goal::Speed, None)?;
@@ -212,20 +255,20 @@ pub fn write(own: &Crate, subject: &Subject, root: &Path, out: &Path) -> Result<
     }
     let build = "fn main() {\n    println!(\"cargo::rustc-link-search=native={}/lib\", env!(\"CARGO_MANIFEST_DIR\"));\n    \
                  println!(\"cargo::rustc-link-lib=dylib=ours\");\n}\n";
-    for (path, text) in [
-        (out.join("Cargo.toml"), &manifest),
-        (out.join("build.rs"), &build.to_string()),
-        (source.join("api.rs"), &api),
-        (source.join("lib.rs"), &lib),
-        (source.join("mir.rs"), &mir),
-        (source.join("ours.rs"), &ours),
-        (source.join("rt.rs"), &texts["rt.rs"]),
-        (source.join("simd.rs"), &texts["simd.rs"]),
-    ] {
-        // Cargo builds again what is newer.
-        if std::fs::read_to_string(&path).ok().as_ref() != Some(text) {
-            std::fs::write(&path, text).map_err(|it| format!("{}: {it}", path.display()))?;
-        }
+    let mut files = vec![
+        (out.join("build.rs"), build.to_string()),
+        (source.join("api.rs"), api),
+        (source.join("lib.rs"), lib),
+        (source.join("mir.rs"), mir),
+        (source.join("ours.rs"), ours),
+        (source.join("rt.rs"), texts["rt.rs"].clone()),
+        (source.join("simd.rs"), texts["simd.rs"].clone()),
+    ];
+    if let Ok(text) = benchmark(root, name) {
+        manifest += &format!("\n[[bin]]\nname = \"ours_{name}\"\npath = \"src/bench.rs\"\n");
+        files.push((source.join("bench.rs"), text));
     }
+    files.push((out.join("Cargo.toml"), manifest));
+    save(files)?;
     Ok(exports)
 }

@@ -122,6 +122,22 @@
               LIBURING_LIB = "${pkgs.liburing}/lib";
             };
           };
+          # `mir2llvm` writes text for just this LLVM, which has the version of rustc's own. `just llvm` uses this shell.
+          devShells.llvm =
+            let
+              llvm = pkgs.llvmPackages_23;
+            in
+            pkgs.mkShellNoCC {
+              packages = [
+                # Without the `cc` that would take the place of the other shell's.
+                (pkgs.runCommand "llvm-tools" { } ''
+                  mkdir -p "$out/bin"
+                  ln -s ${llvm.clang}/bin/clang ${lib.getBin llvm.llvm}/bin/{opt,llc,llvm-size} "$out/bin"
+                '')
+              ];
+              # For another target than this host.
+              MIR2LLVM_CLANG = "${lib.getBin llvm.clang-unwrapped}/bin/clang";
+            };
           # What the third-party programs' own tests need: `just third-party-tests` uses this shell. They ask for exactly
           # this OpenSSL, and some stop at any other before they check much.
           devShells.third-party =

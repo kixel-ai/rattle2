@@ -55,6 +55,7 @@ public_fn "rangemap::map::impl-Map-R-V::new" {
     on "Map<R, V>" "rangemap::map::Map"
     generic "R"
     generic "V"
+    total
     result "Map<R, V>" "rangemap::map::Map"
     clause "ensures"
 }
@@ -63,6 +64,7 @@ public_fn "rangemap::map::impl-Map-R-V::len" {
     on "Map<R, V>" "rangemap::map::Map"
     generic "R"
     generic "V"
+    total
     receiver "&self" "rangemap::map::Map"
     result "usize"
     clause "ensures"
@@ -71,6 +73,7 @@ public_fn "rangemap::map::impl-Map-R-V::is_empty" {
     on "Map<R, V>" "rangemap::map::Map"
     generic "R"
     generic "V"
+    total
     receiver "&self" "rangemap::map::Map"
     result "bool"
     clause "ensures"
@@ -79,6 +82,7 @@ public_fn "rangemap::map::impl-Map-R-V::get" {
     on "Map<R, V>" "rangemap::map::Map"
     generic "R"
     generic "V"
+    total
     receiver "&self" "rangemap::map::Map"
     parameter key "u64"
     result "Option<&V>"
@@ -89,6 +93,7 @@ public_fn "rangemap::map::impl-Map-R-V::get_key_value" {
     on "Map<R, V>" "rangemap::map::Map"
     generic "R"
     generic "V"
+    total
     receiver "&self" "rangemap::map::Map"
     parameter key "u64"
     result "Option<(R, &V)>"
@@ -98,6 +103,7 @@ public_fn "rangemap::map::impl-Map-R-V::contains_key" {
     on "Map<R, V>" "rangemap::map::Map"
     generic "R"
     generic "V"
+    total
     receiver "&self" "rangemap::map::Map"
     parameter key "u64"
     result "bool"
@@ -108,6 +114,7 @@ public_fn "rangemap::map::impl-Map-R-V::iter" {
     on "Map<R, V>" "rangemap::map::Map"
     generic "R"
     generic "V"
+    total
     receiver "&self" "rangemap::map::Map"
     result "Iter<'_, R, V>" "rangemap::iter::Iter"
     clause "ensures"
@@ -118,6 +125,7 @@ public_fn "rangemap::map::impl-Map-R-V::overlapping" {
     on "Map<R, V>" "rangemap::map::Map"
     generic "R"
     generic "V"
+    total
     receiver "&self" "rangemap::map::Map"
     parameter range "&R"
     result "Iter<'_, R, V>" "rangemap::iter::Iter"
@@ -129,6 +137,7 @@ public_fn "rangemap::map::impl-Map-R-V::overlaps" {
     on "Map<R, V>" "rangemap::map::Map"
     generic "R"
     generic "V"
+    total
     receiver "&self" "rangemap::map::Map"
     parameter range "&R"
     result "bool"
@@ -139,6 +148,7 @@ public_fn "rangemap::map::impl-Map-R-V::gaps" {
     on "Map<R, V>" "rangemap::map::Map"
     generic "R"
     generic "V"
+    total
     receiver "&self" "rangemap::map::Map"
     parameter range "&R"
     result "Gaps<'_, R, V>" "rangemap::iter::Gaps"
@@ -149,6 +159,7 @@ public_fn "rangemap::map::impl-Map-R-V::first_range_value" {
     on "Map<R, V>" "rangemap::map::Map"
     generic "R"
     generic "V"
+    total
     receiver "&self" "rangemap::map::Map"
     result "Option<(R, &V)>"
     clause "ensures"
@@ -157,6 +168,7 @@ public_fn "rangemap::map::impl-Map-R-V::last_range_value" {
     on "Map<R, V>" "rangemap::map::Map"
     generic "R"
     generic "V"
+    total
     receiver "&self" "rangemap::map::Map"
     result "Option<(R, &V)>"
     clause "ensures"
@@ -165,6 +177,7 @@ public_fn "rangemap::map::impl-Map-R-V-2::clear" {
     on "Map<R, V>" "rangemap::map::Map"
     generic "R"
     generic "V"
+    total
     receiver "&mut self" "rangemap::map::Map"
     clause "ensures"
 }
@@ -173,6 +186,7 @@ public_fn "rangemap::map::impl-Map-R-V-3::insert" {
     on "Map<R, V>" "rangemap::map::Map"
     generic "R"
     generic "V"
+    total
     receiver "&mut self" "rangemap::map::Map"
     parameter range "&R"
     parameter value "V"
@@ -183,6 +197,7 @@ public_fn "rangemap::map::impl-Map-R-V-3::remove" {
     on "Map<R, V>" "rangemap::map::Map"
     generic "R"
     generic "V"
+    total
     receiver "&mut self" "rangemap::map::Map"
     parameter range "&R"
     clause "ensures"
@@ -195,6 +210,7 @@ public_impl rangemap::map "Extend<(R, V)>" for "Map<R, V>" where
 public_impl rangemap::map "FromIterator<(R, V)>" for "Map<R, V>" where
 public_fn rangemap::one_sided::at_or_before {
     doc The entry with the largest key that isn't above this one.
+    total
     lifetime "'a"
     generic "K"
     generic "V"
@@ -205,6 +221,7 @@ public_fn rangemap::one_sided::at_or_before {
 }
 public_fn rangemap::one_sided::at_or_after {
     doc The entry with the smallest key that isn't below this one.
+    total
     lifetime "'a"
     generic "K"
     generic "V"
@@ -215,6 +232,7 @@ public_fn rangemap::one_sided::at_or_after {
 }
 public_fn rangemap::one_sided::before_mut {
     doc The entry with the largest key below this one, to change its value.
+    total
     lifetime "'a"
     generic "K"
     generic "V"
@@ -242,12 +260,14 @@ public_impl rangemap::runs "Model" for "Runs<V>" where
 public_fn "rangemap::runs::impl-Runs-V::new" {
     on "Runs<V>" "rangemap::runs::Runs"
     generic "V"
+    total
     result "Runs<V>" "rangemap::runs::Runs"
     clause "ensures"
 }
 public_fn "rangemap::runs::impl-Runs-V::len" {
     on "Runs<V>" "rangemap::runs::Runs"
     generic "V"
+    total
     receiver "&self" "rangemap::runs::Runs"
     result "usize"
     clause "ensures"
@@ -255,6 +275,7 @@ public_fn "rangemap::runs::impl-Runs-V::len" {
 public_fn "rangemap::runs::impl-Runs-V::is_empty" {
     on "Runs<V>" "rangemap::runs::Runs"
     generic "V"
+    total
     receiver "&self" "rangemap::runs::Runs"
     result "bool"
     clause "ensures"
@@ -263,6 +284,7 @@ public_fn "rangemap::runs::impl-Runs-V::get" {
     doc The run that holds the key.
     on "Runs<V>" "rangemap::runs::Runs"
     generic "V"
+    total
     receiver "&self" "rangemap::runs::Runs"
     parameter key "u64"
     result "Option<(u64, &(u64, V))>"
@@ -272,6 +294,7 @@ public_fn "rangemap::runs::impl-Runs-V::overlapping" {
     doc The runs that have any of these keys.
     on "Runs<V>" "rangemap::runs::Runs"
     generic "V"
+    total
     receiver "&self" "rangemap::runs::Runs"
     parameter first "u64"
     parameter last "u64"
@@ -284,6 +307,7 @@ public_fn "rangemap::runs::impl-Runs-V::iter" {
     doc Every run.
     on "Runs<V>" "rangemap::runs::Runs"
     generic "V"
+    total
     receiver "&self" "rangemap::runs::Runs"
     result "btree_map::Range<'_, u64, (u64, V)>"
     clause "ensures"
@@ -293,6 +317,7 @@ public_fn "rangemap::runs::impl-Runs-V::nothing" {
     doc No run, as an iterator.
     on "Runs<V>" "rangemap::runs::Runs"
     generic "V"
+    total
     receiver "&self" "rangemap::runs::Runs"
     result "btree_map::Range<'_, u64, (u64, V)>"
     clause "ensures"
@@ -302,6 +327,7 @@ public_fn "rangemap::runs::impl-Runs-V-2::insert" {
     doc Gives these keys a value, and joins the run with those that it touches and that have an equal one.
     on "Runs<V>" "rangemap::runs::Runs"
     generic "V"
+    total
     receiver "&mut self" "rangemap::runs::Runs"
     parameter first "u64"
     parameter last "u64"
@@ -315,6 +341,7 @@ public_fn "rangemap::runs::impl-Runs-V-2::remove" {
     doc Takes the value from these keys.
     on "Runs<V>" "rangemap::runs::Runs"
     generic "V"
+    total
     receiver "&mut self" "rangemap::runs::Runs"
     parameter first "u64"
     parameter last "u64"
@@ -327,6 +354,7 @@ public_fn "rangemap::runs::impl-Runs-V-3::pop_first" {
     doc Takes out the first run.
     on "Runs<V>" "rangemap::runs::Runs"
     generic "V"
+    total
     receiver "&mut self" "rangemap::runs::Runs"
     result "Option<(u64, (u64, V))>"
     clause "ensures"
@@ -349,6 +377,7 @@ public_impl rangemap::set "Model" for "Set<R>" where
 public_fn "rangemap::set::impl-Set-R::new" {
     on "Set<R>" "rangemap::set::Set"
     generic "R"
+    total
     result "Set<R>" "rangemap::set::Set"
     clause "ensures"
 }
@@ -356,6 +385,7 @@ public_fn "rangemap::set::impl-Set-R::len" {
     doc How many ranges there are.
     on "Set<R>" "rangemap::set::Set"
     generic "R"
+    total
     receiver "&self" "rangemap::set::Set"
     result "usize"
     clause "ensures"
@@ -363,6 +393,7 @@ public_fn "rangemap::set::impl-Set-R::len" {
 public_fn "rangemap::set::impl-Set-R::is_empty" {
     on "Set<R>" "rangemap::set::Set"
     generic "R"
+    total
     receiver "&self" "rangemap::set::Set"
     result "bool"
     clause "ensures"
@@ -370,6 +401,7 @@ public_fn "rangemap::set::impl-Set-R::is_empty" {
 public_fn "rangemap::set::impl-Set-R::contains" {
     on "Set<R>" "rangemap::set::Set"
     generic "R"
+    total
     receiver "&self" "rangemap::set::Set"
     parameter key "u64"
     result "bool"
@@ -379,6 +411,7 @@ public_fn "rangemap::set::impl-Set-R::get" {
     doc The range that holds the key.
     on "Set<R>" "rangemap::set::Set"
     generic "R"
+    total
     receiver "&self" "rangemap::set::Set"
     parameter key "u64"
     result "Option<R>"
@@ -388,6 +421,7 @@ public_fn "rangemap::set::impl-Set-R::iter" {
     doc Every range.
     on "Set<R>" "rangemap::set::Set"
     generic "R"
+    total
     receiver "&self" "rangemap::set::Set"
     result "Ranges<'_, R>" "rangemap::set::Ranges"
     clause "ensures"
@@ -397,6 +431,7 @@ public_fn "rangemap::set::impl-Set-R::overlapping" {
     doc The ranges that share a key with this one.
     on "Set<R>" "rangemap::set::Set"
     generic "R"
+    total
     receiver "&self" "rangemap::set::Set"
     parameter range "&R"
     result "Ranges<'_, R>" "rangemap::set::Ranges"
@@ -407,6 +442,7 @@ public_fn "rangemap::set::impl-Set-R::overlaps" {
     doc Whether the set has any of these keys.
     on "Set<R>" "rangemap::set::Set"
     generic "R"
+    total
     receiver "&self" "rangemap::set::Set"
     parameter range "&R"
     result "bool"
@@ -416,6 +452,7 @@ public_fn "rangemap::set::impl-Set-R::gaps" {
     doc The ranges of these keys that the set doesn't have.
     on "Set<R>" "rangemap::set::Set"
     generic "R"
+    total
     receiver "&self" "rangemap::set::Set"
     parameter range "&R"
     result "Gaps<'_, R, ()>" "rangemap::iter::Gaps"
@@ -425,6 +462,7 @@ public_fn "rangemap::set::impl-Set-R::gaps" {
 public_fn "rangemap::set::impl-Set-R::first" {
     on "Set<R>" "rangemap::set::Set"
     generic "R"
+    total
     receiver "&self" "rangemap::set::Set"
     result "Option<R>"
     clause "ensures"
@@ -432,6 +470,7 @@ public_fn "rangemap::set::impl-Set-R::first" {
 public_fn "rangemap::set::impl-Set-R::last" {
     on "Set<R>" "rangemap::set::Set"
     generic "R"
+    total
     receiver "&self" "rangemap::set::Set"
     result "Option<R>"
     clause "ensures"
@@ -439,6 +478,7 @@ public_fn "rangemap::set::impl-Set-R::last" {
 public_fn "rangemap::set::impl-Set-R::clear" {
     on "Set<R>" "rangemap::set::Set"
     generic "R"
+    total
     receiver "&mut self" "rangemap::set::Set"
     clause "ensures"
 }
@@ -446,6 +486,7 @@ public_fn "rangemap::set::impl-Set-R::insert" {
     doc Adds these keys. An empty range has none, and changes nothing.
     on "Set<R>" "rangemap::set::Set"
     generic "R"
+    total
     receiver "&mut self" "rangemap::set::Set"
     parameter range "&R"
     clause "ensures"
@@ -454,6 +495,7 @@ public_fn "rangemap::set::impl-Set-R::remove" {
     doc Takes these keys out.
     on "Set<R>" "rangemap::set::Set"
     generic "R"
+    total
     receiver "&mut self" "rangemap::set::Set"
     parameter range "&R"
     clause "ensures"

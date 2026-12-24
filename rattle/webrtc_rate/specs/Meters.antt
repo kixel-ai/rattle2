@@ -1,0 +1,88 @@
+-- What a session's credit is, in bit-nanoseconds: 8 × 10⁹ of them pay for a byte.
+from Prim.Native.Nat use max, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌≤◌
+from Rattle.kongest.specs.Pacers use IsPaid
+from Rattle.kongest.specs.Pacers use covers as pacer_covers, worth as pacer_worth
+from Rattle.webrtc_rate.types use meter-Cap as Cap, meter-Limited as Limited, meter-Meter as Meter
+from native.Bool use eqb
+from std.Bool use Bool, false, true
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub cap_in : Option Limited → Option Cap
+cap_in none = none
+cap_in (some it) = some it.cap
+
+abbrev pub cap_of : Meter → Option Cap
+cap_of it = cap_in it.limited
+
+-- All that a session can still send, if it has a limit.
+abbrev pub worth_in : Option Limited → ℕ
+worth_in none = 0
+worth_in (some it) = pacer_worth it.pacer
+
+abbrev pub worth : Meter → ℕ
+worth it = worth_in it.limited
+
+-- What a limit lets go at once.
+abbrev pub burst : Option Cap → ℕ
+burst none = 0
+burst (some cap) = cap.bps * cap.burst
+
+-- What it can have after a change of its limit, once its clock is at `clock`: a session that had a limit keeps what it
+-- had and what it earned at the old one, and only one without any gets a whole burst.
+abbrev pub set_in : Option Limited → (clock : ℕ) → Option Cap → ℕ
+set_in _ _ none = 0
+set_in none _ (some cap) = cap.bps * cap.burst
+set_in (some it) clock (some _) = pacer_worth it.pacer + it.cap.bps * (clock - it.pacer.prev.nanos)
+
+abbrev pub after_set : Meter → (clock : ℕ) → Option Cap → ℕ
+after_set it clock cap = set_in it.limited clock cap
+
+abbrev pub Spends_in : Option Limited → (now bytes : ℕ) → Option Limited → Type 0
+Spends_in none _ _ none = Unit
+Spends_in none _ _ (some _) = ⊥
+Spends_in (some _) _ _ none = ⊥
+Spends_in (some old) now bytes (some new) = (new.cap ≡ old.cap) × IsPaid old.pacer now bytes new.pacer
+
+-- The limit stays, and these bytes are paid out of what it had and what it earned since, by a clock that `now` moves on.
+-- Without a limit, there is nothing to pay.
+abbrev pub Spends : Meter → (now bytes : ℕ) → Meter → Type 0
+Spends old now bytes new = Spends_in old.limited now bytes new.limited
+
+abbrev pub covers_in : Option Limited → (bytes : ℕ) → Bool
+covers_in none _ = true
+covers_in (some it) bytes = pacer_covers it.pacer bytes
+
+abbrev pub covers : Meter → (bytes : ℕ) → Bool
+covers it bytes = covers_in it.limited bytes
+
+abbrev pub leaves_in : Option Limited → (bytes : ℕ) → Type 0
+leaves_in none _ = Unit
+leaves_in (some it) bytes = bytes * 8000000000 ≤ it.pacer.credit
+
+-- Whether it has as much without what it saves for a larger packet.
+abbrev pub leaves : Meter → (bytes : ℕ) → Type 0
+leaves it bytes = leaves_in it.limited bytes
+
+abbrev pub paused_in : Option Cap → Bool
+paused_in none = false
+paused_in (some cap) = eqb cap.bps 0
+
+abbrev pub is_paused : Meter → Bool
+is_paused it = paused_in (cap_of it)
+
+-- Up to when a limited session earned credit.
+abbrev pub clock_in : Option Limited → (now : ℕ) → ℕ
+clock_in none now = now
+clock_in (some it) _ = it.pacer.prev.nanos
+
+abbrev pub clock : Meter → (now : ℕ) → ℕ
+clock it now = clock_in it.limited now
+
+abbrev pub rate_in : Option Limited → ℕ
+rate_in none = 0
+rate_in (some it) = it.pacer.bps
+
+-- The bits per second at which it earns.
+abbrev pub rate : Meter → ℕ
+rate it = rate_in it.limited

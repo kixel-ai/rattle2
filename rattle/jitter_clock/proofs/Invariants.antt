@@ -1,0 +1,39 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌-◌, ◌≤◌
+from Rattle.jitter_clock.crate.given use fit-impl-Leads-push-given, fit-impl-Series-envelope-given, fit-impl-Series-lower-given, fit-impl-Series-sample-given, fit-impl-Series-window-given
+from Rattle.jitter_clock.types use fit-FLOORS as FLOORS
+from native.List use length
+from RattleGenerated.Prelude use ⊤
+
+abbrev pub fit-impl-Leads-push {𝓁} : fit-impl-Leads-push-given {𝓁, _}
+fit-impl-Leads-push = record {
+  keys = λ now. ⊤;
+}
+
+abbrev pub fit-impl-Series-sample {𝓁} : fit-impl-Series-sample-given {𝓁, _}
+fit-impl-Series-sample = record {
+  place = λ now. now.place ≤ length now.self.old.points;
+  place-measure = λ now. now.place;
+}
+
+abbrev pub fit-impl-Series-window {𝓁} : fit-impl-Series-window-given {𝓁, _}
+fit-impl-Series-window = record {
+  window = λ now. length now.self.old.points ≤ FLOORS;
+  window-measure = λ now. length now.self.points;
+}
+
+abbrev pub fit-impl-Series-lower {𝓁} : fit-impl-Series-lower-given {𝓁, _}
+fit-impl-Series-lower = record {
+  points = λ now. length now.self.old.points ≤ FLOORS;
+  points-measure = λ now. length now.self.points - now.at;
+}
+
+abbrev pub fit-impl-Series-envelope {𝓁} : fit-impl-Series-envelope-given {𝓁, _}
+fit-impl-Series-envelope = record {
+  points = λ now. ⊤;
+  hull = λ now. ⊤;
+  hull-measure = λ now. length now.hull;
+  edges = λ now. ⊤;
+}

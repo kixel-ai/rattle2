@@ -1,0 +1,51 @@
+-- A binding success response without XOR-MAPPED-ADDRESS (RFC 8489 §5, §14), and which candidate it reached.
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌
+from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.webrtc_mux.types use key-Addr as Addr
+from native.Bool use eqb, leb
+from native.List use drop, get_or, length, take
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+abbrev pub byte : List ℕ → ℕ → ℕ
+byte bytes i = get_or bytes i 0
+
+-- Two bytes in network order.
+abbrev pub be16 : List ℕ → ℕ → ℕ
+be16 bytes i = byte bytes i * 256 + byte bytes (i + 1)
+
+abbrev pub is_success : List ℕ → Bool
+is_success bytes =
+    leb 20 (length bytes) && (eqb (byte bytes 0) 1 && (eqb (byte bytes 1) 1 && (eqb (byte bytes 4) 0x21 && (eqb (byte bytes 5) 0x12
+      && (eqb (byte bytes 6) 0xa4 && (eqb (byte bytes 7) 0x42 && eqb (be16 bytes 2) (length bytes - 20)))))))
+
+-- Where MESSAGE-INTEGRITY starts, if no XOR-MAPPED-ADDRESS comes before it. No attribute is shorter than four bytes, so
+-- the datagram's length bounds the steps.
+abbrev pub finds : (steps : ℕ) → List ℕ → (at : ℕ) → Option ℕ
+finds zero _ _ = none
+finds (suc steps) bytes at =
+    cond (leb (at + 4) (length bytes))
+      (cond (eqb (be16 bytes at) 0x20) none
+        (cond (eqb (be16 bytes at) 8) (cond (eqb (be16 bytes (at + 2)) 20 && leb (at + 24) (length bytes)) (some at) none)
+          (finds steps bytes (at + (4 + (be16 bytes (at + 2) + 3) / 4 * 4)))))
+      none
+
+-- What the peer signs: the message up to its MESSAGE-INTEGRITY, with the length up to its end.
+abbrev pub covered : List ℕ → ℕ → List ℕ
+covered bytes at = take 2 bytes ++ big_endian 2 (at + 4) ++ take (at - 4) (drop 4 bytes)
+
+abbrev pub signature : List ℕ → ℕ → List ℕ
+signature bytes at = take 20 (drop (at + 4) bytes)
+
+abbrev pub is_v4 : Addr → Bool
+is_v4 addr = eqb (addr.ip / 0x100000000) 0xffff
+
+abbrev pub is_same : Bool → Bool → Bool
+is_same true it = it
+is_same false it = cond it false true
+
+-- The index of the first of a family, where the list starts at `i`, or 0 if there is none.
+abbrev pub pick : Bool → List Addr → (i : ℕ) → ℕ
+pick _ [] _ = 0
+pick v4 (first ∷ rest) i = cond (is_same (is_v4 first) v4) i (pick v4 rest (suc i))

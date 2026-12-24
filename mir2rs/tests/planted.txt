@@ -134,6 +134,9 @@ lane-choice | lane-choice | h264_transform | interpreter | debug | left == right
 lane-fold | lane-fold | h264_transform | interpreter | debug | unsafe precondition
 lane-width | lane-width | wire_simd | interpreter | debug | left == right
 lane-bounds | bounds | wire_simd | interpreter xor_cases | asan | -buffer-overflow
+kernels-bitmask | bitmask | kernels | interpreter start_codes | debug | left == right
+kernels-bounds | bounds | kernels | interpreter start_codes | asan | -buffer-overflow
+loudness-float | float | loudness | interpreter levels_of_sound | debug | left == right
 select | select | kongest | interpreter | debug | left == right
 wide | wide | boundary kongest | interpreter | armv7 | another alignment
 wide-slice | wide-slice | mir2rs | refuse | debug | it has another alignment
@@ -166,3 +169,7 @@ long-name | long-name | mir2rs | runs | debug | the names are too long
 fold-names | fold-names | mir2rs | runs | debug | only_what_does_the_same_is_there_once
 fold-callees | fold-callees | boundary | interpreter | debug | SIGABRT
 owned-linear | owned-linear | mir2rs | refuse | debug | pub struct T
+doorbell-variant | variant-swap | doorbell | interpreter | debug | left == right
+doorbell-precondition | subtraction | doorbell | interpreter | debug | unsafe precondition
+doorbell-bounds | bounds | doorbell | interpreter | asan | -buffer-overflow
+doorbell-race | race | doorbell | threads | tsan | data race

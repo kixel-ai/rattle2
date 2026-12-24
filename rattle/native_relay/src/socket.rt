@@ -1,0 +1,118 @@
+//! Streams and datagrams on IPv4, by calls that never wait. `std::net` has the same, but says nothing of its calls.
+
+use std::io::{self, IoSlice};
+use std::os::linux;
+
+use crate::files::Descriptor;
+
+const CLOSE_ON_EXEC: u32 = 0x8_0000;
+const NONBLOCK: u32 = 0x800;
+/// So that a peer that left is an error, and not a `SIGPIPE`.
+const NO_SIGNAL: u32 = 0x4000;
+const TCP: u32 = 6;
+const NO_DELAY: u32 = 1;
+/// The room for an address, and how Linux wants to be told of it.
+const ROOM: usize = 128;
+const ROOM_BYTES: [u8; 4] = [128, 0, 0, 0];
+
+/// How a read or a write went.
+#[derive(Clone, Copy, Drop)]
+pub enum Outcome {
+    /// How many bytes it moved.
+    Moved(usize),
+    /// There is nothing to read, or no room to write.
+    Blocked,
+    /// A signal came first.
+    Interrupted,
+    Failed,
+}
+
+fn outcome(error: u16) -> Outcome {
+    match error {
+        11 => Outcome::Blocked,
+        4 => Outcome::Interrupted,
+        _ => Outcome::Failed,
+    }
+}
+
+/// An IPv4 address and a port, as Linux writes them.
+fn decode(address: &[u8; ROOM]) -> Option<(u32, u16)> {
+    if address[0] != 2 || address[1] != 0 {
+        return None;
+    }
+    let port = u16::from_be_bytes([address[2], address[3]]);
+    Some((u32::from_be_bytes([address[4], address[5], address[6], address[7]]), port))
+}
+
+/// Takes a new connection and its peer's address, if there is one.
+#[partial]
+#[unconfined]
+pub fn accept(listener: u32) -> Option<(Descriptor, u32)>
+    requires io { specs.Serving io.old }
+    always io { specs.Own specs.Serving io.log }
+    ensures io { specs.Serving io.new }
+{
+    let mut address = [0; ROOM];
+    let answer = linux::accept4(listener, &mut address, &mut ROOM_BYTES, CLOSE_ON_EXEC + NONBLOCK);
+    let stream = Descriptor::new(u32::try_from(answer).ok()?);
+    let Some((address, _)) = decode(&address) else {
+        stream.close();
+        return None;
+    };
+    linux::setsockopt_nodelay(stream.number(), TCP, NO_DELAY, Some(&[1, 0, 0, 0]), 4);
+    Some((stream, address))
+}
+
+#[partial]
+#[unconfined]
+pub fn read(stream: u32, buffer: &mut [u8]) -> Outcome
+    requires io { specs.Serving io.old }
+    always io { specs.Own specs.Serving io.log }
+    ensures io { specs.Serving io.new }
+{
+    let answer = linux::read(stream, buffer);
+    if answer < 0 { outcome(u16::try_from(-answer).unwrap_or(0)) } else { Outcome::Moved(answer.cast_unsigned()) }
+}
+
+#[partial]
+#[unconfined]
+pub fn write(stream: u32, front: &[u8], body: &[u8]) -> Outcome
+    requires io { specs.Serving io.old }
+    always io { specs.Own specs.Serving io.log }
+    ensures io { specs.Serving io.new }
+{
+    match io::send_message(stream, &[IoSlice::new(front), IoSlice::new(body)], &[], NO_SIGNAL) {
+        Ok(count) => Outcome::Moved(count),
+        Err(error) => outcome(error.0),
+    }
+}
+
+/// Sends a datagram. If there is no room, it is lost, as it may be anywhere.
+#[partial]
+#[unconfined]
+pub fn send_to(socket: u32, bytes: &[u8], address: u32, port: u16)
+    requires io { specs.Serving io.old }
+    always io { specs.Own specs.Serving io.log }
+    ensures io { specs.Serving io.new }
+{
+    let [a, b, c, d] = address.to_be_bytes();
+    let [e, f] = port.to_be_bytes();
+    linux::sendto(socket, bytes, NO_SIGNAL, Some(&[2, 0, e, f, a, b, c, d, 0, 0, 0, 0, 0, 0, 0, 0]), 16);
+}
+
+/// Takes a datagram, with its size, address and port. The size is 0 if it isn't from IPv4.
+#[partial]
+#[unconfined]
+pub fn receive_from(socket: u32, buffer: &mut [u8]) -> Option<(usize, u32, u16)>
+    requires io { specs.Serving io.old }
+    always io { specs.Own specs.Serving io.log }
+    ensures io { specs.Serving io.new }
+{
+    let mut address = [0; ROOM];
+    let count = linux::recvfrom(socket, buffer, 0, &mut address, &mut ROOM_BYTES);
+    if count < 0 {
+        return None;
+    }
+    let Some((address, port)) = decode(&address) else { return Some((0, 0, 0)) };
+    Some((count.cast_unsigned(), address, port))
+}

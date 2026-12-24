@@ -894,8 +894,8 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 name = "mir2rs"
 version = "0.0.0"
 dependencies = [
+ "rattle-ir",
  "serde",
- "sha2",
  "toml",
 ]
 
@@ -975,7 +975,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_jitter"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "moq_mux_core"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "moq_mux_fmp4"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
@@ -1129,7 +1143,9 @@ name = "parity-mux"
 version = "0.0.0"
 dependencies = [
  "moq-mux",
+ "moq_jitter",
  "moq_mux_core",
+ "moq_mux_fmp4",
  "rand",
  "rand_pcg",
 ]
@@ -1286,6 +1302,13 @@ name = "rangemap"
 version = "1.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29c02dfcabcb2d496f41c9cdf9d5a33e115455225c68012e1a98f589e04dbffd"
+
+[[package]]
+name = "rattle-ir"
+version = "0.0.0"
+dependencies = [
+ "sha2",
+]
 
 [[package]]
 name = "redox_syscall"

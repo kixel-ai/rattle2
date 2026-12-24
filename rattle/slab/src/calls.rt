@@ -1,0 +1,112 @@
+//! The calls in `mir/calls.txt`. The tests in `generated/slab` compile this same file as Rust.
+
+use crate::arena::GroupId;
+use crate::cache::{Cache, Frame, TrackId};
+use crate::store::{SliceRef, StreamSlab};
+use record::{Log, Show, call, shown};
+
+struct Here;
+
+shown! { hidden Cache, Frame, GroupId, SliceRef, StreamSlab, TrackId }
+
+pub fn script() -> String {
+    let mut log: Log<Here> = Log::empty();
+    store(&mut log);
+    cache(&mut log);
+    log.into_text()
+}
+
+fn store(log: &mut Log<Here>) {
+    log.gives("store");
+    let mut store = call!(log, StreamSlab::new(8, 2));
+    log.gives("first");
+    if let Some(mut first) = call!(log, StreamSlab::append(log.object("store", &mut store), &[1, 2, 3])) {
+        call!(log, SliceRef::len(log.object("first", &first)));
+        let to = log.object("store", &mut store);
+        call!(log, StreamSlab::extend(to, log.object("first", &mut first), &[4, 5]));
+        let from = log.object("store", &store);
+        call!(log, StreamSlab::get(from, log.object("first", &first)));
+        let to = log.object("store", &mut store);
+        log.gives("middle");
+        if let Some(middle) = call!(log, StreamSlab::slice(to, log.object("first", &first), 1, 3)) {
+            let from = log.object("store", &store);
+            call!(log, StreamSlab::get(from, log.object("middle", &middle)));
+            let to = log.object("store", &mut store);
+            call!(log, StreamSlab::release(to, log.object("middle", middle)));
+        }
+        let to = log.object("store", &mut store);
+        call!(log, StreamSlab::slice(to, log.object("first", &first), 1, 5));
+        let to = log.object("store", &mut store);
+        call!(log, StreamSlab::release(to, log.object("first", first)));
+    }
+    call!(log, StreamSlab::append_whole(log.object("store", &mut store), &[0; 9]));
+    log.gives("whole");
+    let _whole = call!(log, StreamSlab::append_whole(log.object("store", &mut store), &[7; 8]));
+    // What it lends is still zeros.
+    call!(log, StreamSlab::tail(log.object("store", &mut store), 2));
+    log.gives("lent");
+    if let Some(lent) = call!(log, StreamSlab::publish(log.object("store", &mut store), 2)) {
+        let from = log.object("store", &store);
+        call!(log, StreamSlab::get(from, log.object("lent", &lent)));
+    }
+    call!(log, StreamSlab::publish(log.object("store", &mut store), 1));
+    call!(log, StreamSlab::allocated(log.object("store", &store)));
+    call!(log, StreamSlab::trim(log.object("store", &mut store)));
+    call!(log, StreamSlab::allocated(log.object("store", &store)));
+}
+
+fn cache(log: &mut Log<Here>) {
+    log.gives("cache");
+    let mut cache = call!(log, Cache::new(16, 4, 40));
+    call!(log, Cache::advance(log.object("cache", &mut cache), 5));
+    log.gives("track");
+    let Some(track) = call!(log, Cache::open(log.object("cache", &mut cache))) else { return };
+    let to = log.object("cache", &mut cache);
+    log.gives("old");
+    let Some(old) = call!(log, Cache::begin(to, log.object("track", track))) else { return };
+    let to = log.object("cache", &mut cache);
+    call!(log, Cache::append(to, log.object("old", old), &[1, 2, 3]));
+    let to = log.object("cache", &mut cache);
+    call!(log, Cache::finish(to, log.object("old", old)));
+    let to = log.object("cache", &mut cache);
+    call!(log, Cache::push(to, log.object("old", old), &[4; 20]));
+    for index in [0, 1, 2] {
+        let from = log.object("cache", &cache);
+        log.gives("frame");
+        if let Some(frame) = call!(log, Cache::frame(from, log.object("old", old), index)) {
+            call!(log, Frame::first(log.object("frame", &frame)));
+            call!(log, Frame::end(log.object("frame", &frame)));
+            call!(log, Frame::is_finished(log.object("frame", &frame)));
+        }
+        let from = log.object("cache", &cache);
+        call!(log, Cache::chunk(from, log.object("old", old), index));
+    }
+    let to = log.object("cache", &mut cache);
+    log.gives("new");
+    let Some(new) = call!(log, Cache::begin(to, log.object("track", track))) else { return };
+    let to = log.object("cache", &mut cache);
+    call!(log, Cache::push(to, log.object("new", new), &[5; 10]));
+    let to = log.object("cache", &mut cache);
+    call!(log, Cache::pin(to, log.object("old", old)));
+    call!(log, Cache::used(log.object("cache", &cache)));
+    call!(log, Cache::kept(log.object("cache", &cache)));
+    let to = log.object("cache", &mut cache);
+    call!(log, Cache::unpin(to, log.object("old", old)));
+    call!(log, Cache::kept(log.object("cache", &cache)));
+    let to = log.object("cache", &mut cache);
+    call!(log, Cache::touch(to, log.object("old", old)));
+    call!(log, Cache::allocated(log.object("cache", &cache)));
+    call!(log, Cache::resize(log.object("cache", &mut cache), 16));
+    let from = log.object("cache", &cache);
+    call!(log, Cache::contains(from, log.object("old", old)));
+    let from = log.object("cache", &cache);
+    call!(log, Cache::contains(from, log.object("new", new)));
+    call!(log, Cache::trim(log.object("cache", &mut cache)));
+    call!(log, Cache::allocated(log.object("cache", &cache)));
+    call!(log, Cache::expire(log.object("cache", &mut cache), 1000, 8));
+    let to = log.object("cache", &mut cache);
+    call!(log, Cache::close(to, log.object("track", track)));
+    let to = log.object("cache", &mut cache);
+    call!(log, Cache::begin(to, log.object("track", track)));
+    call!(log, Cache::used(log.object("cache", &cache)));
+}

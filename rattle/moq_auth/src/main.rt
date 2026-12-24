@@ -7,6 +7,7 @@
 
 pub mod access;
 mod api;
+mod calls;
 mod cases;
 pub mod claims;
 pub mod decide;
@@ -88,7 +89,17 @@ pub fn lease_cases(bytes: &[u8]) -> u64 {
     lease(bytes).hash()
 }
 
+/// Prints `mir/calls.txt`.
+#[partial]
+#[unconfined]
+fn recorded() {
+    record::print(&calls::script());
+}
+
+#[partial]
+#[unconfined]
 fn main() -> u8 {
+    recorded();
     let bytes = b"demo\na,\n\ndemo\na/b,\n\ndemo/a";
     let all = claims_cases(bytes) ^ text_cases(bytes) ^ grant_cases(bytes) ^ wire_cases(bytes) ^ lease_cases(bytes);
     let all = all ^ leaf::leaf_cases(bytes);

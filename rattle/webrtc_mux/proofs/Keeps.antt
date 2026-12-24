@@ -1,0 +1,246 @@
+-- What keeps the registry valid.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use by_bool
+from Rattle.core.specs.Lemmas.Traits.Hash use same_nat
+from Rattle.moq_data.types use seeds-Tagged as Tagged
+from Rattle.std.specs.Collections.Hashed use is_some, lookup
+from Rattle.webrtc_mux.crate.proofs.Bounds use same_name_is, same_name_refl, same_own
+from Rattle.webrtc_mux.crate.proofs.Lists use length_without, lists_append, lists_without, same_addr
+from Rattle.webrtc_mux.specs.Keys use lists, same, without
+from Rattle.webrtc_mux.specs.Tables use
+    Relists, Valid, addrs, addrs_of, has, is, is_named, latest, less, named, other_than, relisted, same_id, same_name, session, who
+from Rattle.webrtc_mux.types use key-Addr as Addr, registry-Hold as Hold, registry-Session as Session
+from native.List use length, length-append
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+relisted_some : {change : List (Tagged Addr) → List (Tagged Addr)} (it : Option Session)
+    → is_some (relisted change it) ≡ is_some it
+relisted_some none = refl
+relisted_some (some _) = refl
+
+relisted_named : {change : List (Tagged Addr) → List (Tagged Addr)} (name : Tagged (List ℕ)) (it : Option Session)
+    → is_named name (relisted change it) ≡ is_named name it
+relisted_named _ none = refl
+relisted_named _ (some _) = refl
+
+mod _ {next : ℕ} {sessions new : List (ℕ × Session)} {names : List (Tagged (List ℕ) × ℕ)}
+    {held : List (Tagged Addr × Hold)} (it : Valid next sessions names held) where
+  -- One session's list changes, and keeps each address that names the session.
+  pub relists : (change : List (Tagged Addr) → List (Tagged Addr)) (id : ℕ)
+      → Relists change id sessions new
+      → length (addrs (relisted change (session sessions id))) ≤ 16
+      → ((addr : Tagged Addr) → has (who held addr) id ≡ true → lists (addrs_of sessions id) addr ≡ true
+          → lists (addrs (relisted change (session sessions id))) addr ≡ true)
+      → Valid next new names held
+  relists change id each short keeps = record {
+    known = λ other there. by_bool (same_id id other)
+      (λ e. it.known other
+        (ap (λ n. is_some (session sessions n)) (sym (same_nat id other e))
+          ∙ sym (relisted_some {change = change} (session sessions id)) ∙ ap is_some (sym (picked other e)) ∙ there))
+      λ e. it.known other (ap is_some (sym (left other e)) ∙ there);
+    few = λ other. by_bool (same_id id other)
+      (λ e. subst (λ s. length (addrs s) ≤ 16) (sym (picked other e)) short)
+      λ e. subst (λ s. length (addrs s) ≤ 16) (sym (left other e)) (it.few other);
+    named = λ name other finds. by_bool (same_id id other)
+      (λ e. ap (is_named name) (picked other e) ∙ relisted_named name (session sessions id)
+        ∙ ap (λ n. is_named name (session sessions n)) (same_nat id other e) ∙ it.named name other finds)
+      λ e. ap (is_named name) (left other e) ∙ it.named name other finds;
+    called = λ name other names_it. by_bool (same_id id other)
+      (λ e. it.called name other (ap (λ n. is_named name (session sessions n)) (sym (same_nat id other e))
+        ∙ sym (relisted_named {change = change} name (session sessions id)) ∙ ap (is_named name) (sym (picked other e)) ∙ names_it))
+      λ e. it.called name other (ap (is_named name) (sym (left other e)) ∙ names_it);
+    listed = λ addr other holds. by_bool (same_id id other)
+      (λ e.
+        let here : has (who held addr) id ≡ true = ap (has (who held addr)) (same_nat id other e) ∙ holds in
+        ap (λ s. lists (addrs s) addr) (picked other e) ∙ keeps addr here (it.listed addr id here))
+      λ e. ap (λ s. lists (addrs s) addr) (left other e) ∙ it.listed addr other holds;
+    apart = it.apart;
+    full = it.full;
+  }
+    where
+      picked : (other : ℕ) → same_id id other ≡ true → session new other ≡ relisted change (session sessions id)
+      picked other e = each other ∙ ap (λ b. cond b (relisted change (session sessions id)) (session sessions other)) e
+      left : (other : ℕ) → same_id id other ≡ false → session new other ≡ session sessions other
+      left other e = each other ∙ ap (λ b. cond b (relisted change (session sessions id)) (session sessions other)) e
+
+short_relisted : (change : List (Tagged Addr) → List (Tagged Addr)) (it : Option Session)
+    → length (change (addrs it)) ≤ 16 → length (addrs (relisted change it)) ≤ 16
+short_relisted _ none _ = omega
+short_relisted _ (some _) short = short
+
+keeps_relisted : (change : List (Tagged Addr) → List (Tagged Addr)) (it : Option Session) (addr : Tagged Addr)
+    → (lists (addrs it) addr ≡ true → lists (change (addrs it)) addr ≡ true)
+    → lists (addrs it) addr ≡ true → lists (addrs (relisted change it)) addr ≡ true
+keeps_relisted _ none _ _ there = there
+keeps_relisted _ (some _) _ keeps there = keeps there
+
+mod _ {next : ℕ} {sessions new : List (ℕ × Session)} {names : List (Tagged (List ℕ) × ℕ)}
+    {held : List (Tagged Addr × Hold)} (it : Valid next sessions names held) (id : ℕ) (addr : Tagged Addr) where
+  pub unlisted_valid : has (who held addr) id ≡ false → Relists (without addr) id sessions new → Valid next new names held
+  unlisted_valid free each = relists it (without addr) id each
+      (short_relisted (without addr) (session sessions id)
+        (omega only (length_without addr (addrs_of sessions id), it.few id)))
+      λ other holds. keeps_relisted (without addr) (session sessions id) other λ there.
+        lists_without addr (addrs_of sessions id) other ∙ by_bool (same other addr)
+          (λ e. absurd (grind only (holds, free, ap (λ a. has (who held a) id) (same_addr other addr e))))
+          λ e. grind only (there, e)
+
+  pub appended_valid : length (without addr (addrs_of sessions id)) < 16 → Relists (latest addr) id sessions new → Valid next new names held
+  appended_valid room each = relists it (latest addr) id each
+      (short_relisted (latest addr) (session sessions id)
+        (omega only (length-append (without addr (addrs_of sessions id)) [ addr ], room)))
+      λ other _. keeps_relisted (latest addr) (session sessions id) other λ there.
+        lists_append (without addr (addrs_of sessions id)) [ addr ] other
+          ∙ grind only (lists_without addr (addrs_of sessions id) other, there)
+
+is_there : {id : ℕ} (addr : Tagged Addr) (it : Option Session) → lists (addrs it) addr ≡ true → is_some it ≡ true
+is_there _ none e = absurd (grind only e)
+is_there _ (some _) _ = refl
+
+named_there : (name : Tagged (List ℕ)) (it : Option Session) → is_named name it ≡ true → is_some it ≡ true
+named_there _ none e = absurd (grind only e)
+named_there _ (some _) _ = refl
+
+mod _ {next after : ℕ} {sessions new : List (ℕ × Session)} {names more : List (Tagged (List ℕ) × ℕ)}
+    {held : List (Tagged Addr × Hold)} (it : Valid next sessions names held) where
+  -- A session with a new number and a new name, and no address.
+  pub added_valid : (own : Session) → own.addrs ≡ [] → next < after → named names own.name ≡ none
+      → ((other : ℕ) → session new other ≡ cond (same_id next other) (some own) (session sessions other))
+      → ((other : Tagged (List ℕ)) → named more other ≡ cond (same_name own.name other) (some next) (named names other))
+      → Valid after new more held
+  added_valid own empty later fresh each each_name = record {
+    known = λ id there. by_bool (same_id next id)
+      (λ e. grind only (later, same_nat next id e))
+      λ e. omega only (later, it.known id (ap is_some (sym (left id e)) ∙ there));
+    few = λ id. by_bool (same_id next id)
+      (λ e. subst (λ s. length (addrs s) ≤ 16) (sym (each id ∙ ap (λ b. cond b (some own) (session sessions id)) e))
+        (subst (λ l. length l ≤ 16) (sym empty) omega))
+      λ e. subst (λ s. length (addrs s) ≤ 16) (sym (left id e)) (it.few id);
+    named = λ name id finds. by_bool (same_name own.name name)
+      (λ e.
+        let is : next ≡ id = grind only (each_name name, e, finds) in
+        grind only (each id, ap (same_id next) (sym is), same_own next, name_symm own.name name, e))
+      λ e.
+        let was = it.named name id (grind only (each_name name, e, finds)) in
+        ap (is_named name) (left id (older id (named_there name (session sessions id) was))) ∙ was;
+    called = λ name id names_it. by_bool (same_id next id)
+      (λ e.
+        let own_is : same_name name own.name ≡ true = grind only (each id, e, names_it) in
+        grind only (each_name name, name_symm own.name name, own_is, same_nat next id e))
+      λ e.
+        let was = it.called name id (ap (is_named name) (sym (left id e)) ∙ names_it) in
+        by_bool (same_name own.name name)
+          (λ n. absurd (grind only (was, fresh, ap (named names) (same_name_is own.name name n))))
+          λ n. grind only (each_name name, n, was);
+    listed = λ addr id holds.
+      let was = it.listed addr id holds in
+      ap (λ s. lists (addrs s) addr) (left id (older id (is_there {id = id} addr (session sessions id) was))) ∙ was;
+    apart = it.apart;
+    full = it.full;
+  }
+    where
+      left : (id : ℕ) → same_id next id ≡ false → session new id ≡ session sessions id
+      left id e = each id ∙ ap (λ b. cond b (some own) (session sessions id)) e
+      older : (id : ℕ) → is_some (session sessions id) ≡ true → same_id next id ≡ false
+      older id there = let less = it.known id there in grind
+      name_symm : (x y : Tagged (List ℕ)) → same_name x y ≡ same_name y x
+      name_symm x y = by_bool (same_name x y)
+        (λ e. ap (λ n. same_name n y) (same_name_is x y e) ∙ ap (same_name y) (sym (same_name_is x y e)))
+        λ e. by_bool (same_name y x)
+          (λ o. ap (λ n. same_name n y) (sym (same_name_is y x o)) ∙ ap (same_name y) (same_name_is y x o))
+          λ o. e ∙ sym o
+
+-- ---- A session that ends
+
+not_id : (id other : ℕ) → same_id id other ≡ false → same_id other id ≡ false
+not_id id other e = grind
+
+mod _ {next : ℕ} {sessions : List (ℕ × Session)} {names : List (Tagged (List ℕ) × ℕ)}
+    {held : List (Tagged Addr × Hold)} (it : Valid next sessions names held) (id : ℕ) where
+  -- Without its name, no name leads to it.
+  pub unnamed : (own : Session) → session sessions id ≡ some own → (name : Tagged (List ℕ))
+      → cond (same_name own.name name) none (named names name) ≡ other_than id (named names name)
+  unnamed own is name = by_bool (same_name own.name name)
+      (λ e.
+        let there : named names name ≡ some id = it.called name id (grind only (is, same_name_refl name, ap (same_name name) (same_name_is own.name name e))) in
+        grind only (e, there, same_own id))
+      λ e. leads (named names name) refl e
+    where
+      leads : (found : Option ℕ) → named names name ≡ found → same_name own.name name ≡ false
+          → cond (same_name own.name name) none (named names name) ≡ other_than id (named names name)
+      leads none finds e = grind only (finds, e)
+      leads (some other) finds e = by_bool (same_id other id)
+          (λ o.
+            let names_own : same_name name own.name ≡ true =
+              grind only (it.named name other finds, ap (session sessions) (same_nat other id o), is) in
+            absurd (grind only (e, same_name_refl name, ap (λ n. same_name n name) (same_name_is name own.name names_own))))
+          λ o. grind only (finds, e, o)
+
+  -- There is no such session, so no name led to it.
+  pub never_named : session sessions id ≡ none → (name : Tagged (List ℕ)) → named names name ≡ other_than id (named names name)
+  never_named gone name = leads (named names name) refl
+    where
+      leads : (found : Option ℕ) → named names name ≡ found → named names name ≡ other_than id (named names name)
+      leads none finds = grind only finds
+      leads (some other) finds = by_bool (same_id other id)
+          (λ o. absurd (grind only (it.named name other finds, ap (session sessions) (same_nat other id o), gone)))
+          λ o. grind only (finds, o)
+
+  -- It lists nothing, so it holds and claims nothing.
+  pub holds_nothing : addrs_of sessions id ≡ [] → (addr : Tagged Addr) → has (who held addr) id ≡ false
+  holds_nothing empty addr = by_bool (has (who held addr) id)
+      (λ e. absurd (grind only (it.listed addr id e, empty)))
+      λ e. e
+
+  pub ended_valid : {new : List (ℕ × Session)} {left : List (Tagged (List ℕ) × ℕ)}
+      → ((addr : Tagged Addr) → has (who held addr) id ≡ false)
+      → ((other : ℕ) → session new other ≡ cond (same_id id other) none (session sessions other))
+      → ((name : Tagged (List ℕ)) → named left name ≡ other_than id (named names name))
+      → Valid next new left held
+  ended_valid {new} {left} free each each_name = record {
+    known = λ other there. it.known other (ap is_some (sym (rest other (stays other there))) ∙ there);
+    few = λ other. by_bool (same_id id other)
+      (λ e. subst (λ s. length (addrs s) ≤ 16) (sym (each other ∙ ap (λ b. cond b none (session sessions other)) e)) omega)
+      λ e. subst (λ s. length (addrs s) ≤ 16) (sym (rest other e)) (it.few other);
+    named = λ name other finds. led name other (named names name) refl finds;
+    called = λ name other names_it.
+      let apart = stays other (named_there name (session new other) names_it) in
+      each_name name ∙ ap (other_than id) (it.called name other (ap (is_named name) (sym (rest other apart)) ∙ names_it))
+        ∙ grind only (not_id id other apart, not_id other id (not_id id other apart));
+    listed = λ addr other holds. by_bool (same_id id other)
+      (λ e. absurd (grind only (free addr, holds, ap (has (who held addr)) (same_nat id other e))))
+      λ e. ap (λ s. lists (addrs s) addr) (rest other e) ∙ it.listed addr other holds;
+    apart = it.apart;
+    full = it.full;
+  }
+    where
+      rest : (other : ℕ) → same_id id other ≡ false → session new other ≡ session sessions other
+      rest other e = each other ∙ ap (λ b. cond b none (session sessions other)) e
+      stays : (other : ℕ) → is_some (session new other) ≡ true → same_id id other ≡ false
+      stays other there = by_bool (same_id id other) (λ e. absurd (grind only (each other, e, there))) λ e. e
+      led : (name : Tagged (List ℕ)) (other : ℕ) (found : Option ℕ) → named names name ≡ found → named left name ≡ some other
+          → is_named name (session new other) ≡ true
+      led name other none was finds = absurd (grind only (each_name name, was, finds))
+      led name other (some before) was finds = by_bool (same_id before id)
+          (λ e. absurd (grind only (each_name name, was, finds, e)))
+          λ e.
+            let is : before ≡ other = grind only (each_name name, was, finds, e) in
+            let apart : same_id id other ≡ false = not_id other id (ap (λ n. same_id n id) (sym is) ∙ e) in
+            ap (is_named name) (rest other apart) ∙ it.named name other (was ∙ ap some is)
+
+-- What a session's hold is once it is gone from it.
+pub gone : (id : ℕ) (hold : Hold) → has hold id ≡ false → less id hold ≡ hold
+gone id hold free = λ i. record { holder = keeps hold.holder (grind only free) i; claim = keeps hold.claim (grind only free) i }
+  where
+    keeps : (it : Option ℕ) → is it id ≡ false → other_than id it ≡ it
+    keeps it e = grind only e
+
+pub less_twice : (id : ℕ) (hold : Hold) → less id (less id hold) ≡ less id hold
+less_twice id hold = λ i. record { holder = twice hold.holder i; claim = twice hold.claim i }
+  where
+    twice : (it : Option ℕ) → other_than id (other_than id it) ≡ other_than id it
+    twice none = refl
+    twice (some other) = by_bool (same_id id other) (λ e. grind only e) λ e. grind only e

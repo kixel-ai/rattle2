@@ -10,6 +10,7 @@ mod docs;
 mod interface;
 mod names;
 mod print;
+mod written;
 
 use base::{IdVec, ItemId};
 use codegen::Unit;

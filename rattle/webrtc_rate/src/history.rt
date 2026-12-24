@@ -1,0 +1,171 @@
+//! Which repairs (RTX) repeat a packet that was paid for, so that they are free, while new media that is sent as a repair
+//! costs credit.
+//!
+//! It keeps fingerprints alone, by the original sequence number, for str0m's whole NACK window: 100 packets, rounded up
+//! to a power of two. A repeat of one that is gone costs credit again, and no number of streams makes the table grow.
+
+use crate::meter::Meter;
+use kio::clock::Instant;
+use kuic_tokens::siphash::siphash24;
+
+pub const SLOTS: usize = 128;
+
+/// How the session negotiated a packet's payload type. A payload type is the codec's own here, never its repairs'.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Media {
+    /// Its codec has no repairs.
+    Plain,
+    Primary(u8),
+    Repair(u8),
+}
+
+/// What an RTP packet's header says.
+#[derive(Clone, Copy)]
+pub struct Header {
+    pub seq: u16,
+    pub timestamp: u32,
+    pub ssrc: u32,
+}
+
+/// Where a packet belongs in the table, and what it costs.
+#[derive(Clone, Copy)]
+pub struct Seen {
+    /// How many bytes it costs.
+    pub bytes: u64,
+    /// Without repairs, there is no more to say.
+    pub place: Option<Place>,
+}
+
+#[derive(Clone, Copy)]
+pub struct Place {
+    /// The original sequence number.
+    pub seq: u16,
+    pub print: Fingerprint,
+    pub is_repair: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Fingerprint {
+    pub ssrc: u32,
+    /// SipHash-2-4 of what the packet carries, under this session's own key.
+    pub tag: u64,
+}
+
+#[derive(Drop)]
+pub struct History {
+    /// Random, and never told.
+    key0: u64,
+    key1: u64,
+    /// Empty until a limited session gets media, and then 128 slots.
+    recent: Vec<Option<Fingerprint>>,
+    ghost slots: { (length recent ≡ 0) ⊎ (length recent ≡ 128) },
+}
+
+impl History {
+    pub fn new(key0: u64, key1: u64) -> History
+        ensures { result ≡ (record { key0 = key0; key1 = key1; recent = [] }) }
+    {
+        History { key0, key1, recent: Vec::new() }
+    }
+
+    /// What this packet costs. One without payload is free, and gives `None`.
+    pub fn read(&self, media: Media, header: Header, data: &[u8]) -> Option<Seen>
+        ensures { result ≡ specs.seen self.now media header data.now }
+    {
+        if data.is_empty() {
+            return None;
+        }
+        let (pt, is_repair) = match media {
+            Media::Plain => return Some(Seen { bytes: data.len() as u64, place: None }),
+            Media::Primary(pt) => (pt, false),
+            Media::Repair(pt) => (pt, true),
+        };
+        let mut seq = header.seq;
+        let mut payload = data;
+        if is_repair && data.len() >= 2 {
+            seq = u16::from_be_bytes([data[0], data[1]]);
+            payload = &data[2..];
+        }
+        if payload.is_empty() {
+            return None;
+        }
+        let tag = self.tag(pt, seq, header.timestamp, payload);
+        let print = Fingerprint { ssrc: header.ssrc, tag };
+        Some(Seen { bytes: payload.len() as u64, place: Some(Place { seq, print, is_repair }) })
+    }
+
+    fn tag(&self, pt: u8, seq: u16, timestamp: u32, payload: &[u8]) -> u64
+        ensures { result ≡ specs.tag self.now pt seq timestamp payload.now }
+    {
+        let key = (self.key0, self.key1);
+        let mut bytes = [0; 15];
+        bytes[..8].copy_from_slice(&siphash24(key, payload).to_be_bytes());
+        bytes[8..12].copy_from_slice(&timestamp.to_be_bytes());
+        bytes[12..14].copy_from_slice(&seq.to_be_bytes());
+        bytes[14] = pt;
+        siphash24(key, &bytes)
+    }
+
+    /// The SSRC of the packet that this one seems to repeat. If it isn't the repair's own, the caller asks str0m whether
+    /// this repair's stream belongs to it, since raw RTP arrives before str0m does that.
+    pub fn repeats(&self, seen: &Seen) -> Option<u32>
+        ensures { result ≡ specs.repeats self.now.recent seen.now }
+    {
+        let place = seen.place?;
+        if !place.is_repair {
+            return None;
+        }
+        let print = (*self.recent.get(place.seq as usize % SLOTS)?)?;
+        if print.tag == place.print.tag { Some(print.ssrc) } else { None }
+    }
+
+    /// Takes the credit for this packet, unless it repeats one that was paid for on the same stream or `is_related`, the
+    /// caller's answer about the SSRC that `repeats` gave. False if there is too little.
+    pub fn charge(&mut self, meter: &mut Meter, seen: Seen, is_related: bool, now: Instant) -> bool
+        // Either it is free, by the table, or the meter took all of its bytes or refused it.
+        ensures {
+            elim (specs.is_free self.old.recent seen is_related) [
+              | true ↦ (result ≡ true) × (self.new ≡ self.old) × (meter.new ≡ meter.old)
+              | false ↦ specs.Spends meter.old now.nanos (cond result seen.bytes 0) meter.new
+            ]
+        }
+        // The table only learns what was paid.
+        ensures learns {
+            (paid : _) → specs.AllPaid paid self.old.recent
+            → specs.AllPaid (cond (result && not (specs.is_free self.old.recent seen is_related)) (specs.prints seen ++ paid) paid) self.new.recent
+        }
+        ensures keys { (self.new.key0 ≡ self.old.key0) × (self.new.key1 ≡ self.old.key1) }
+    {
+        if let Some(ssrc) = self.repeats(&seen) {
+            if is_related || Some(ssrc) == ssrc_of(&seen) {
+                return true;
+            }
+        }
+        if !meter.charge(seen.bytes, now) {
+            return false;
+        }
+        if let Some(place) = seen.place {
+            self.learn(place);
+        }
+        true
+    }
+
+    fn learn(&mut self, place: Place)
+        ensures {
+            (seq : ℕ) → specs.in_slot self.new.recent seq
+              ≡ cond (eqb (seq % 128) (place.seq % 128)) (Some place.print) (specs.in_slot self.old.recent seq)
+        }
+        ensures keys { (self.new.key0 ≡ self.old.key0) × (self.new.key1 ≡ self.old.key1) }
+    {
+        if self.recent.is_empty() {
+            self.recent = Vec::from([None; SLOTS]);
+        }
+        self.recent[place.seq as usize % SLOTS] = Some(place.print);
+    }
+}
+
+fn ssrc_of(seen: &Seen) -> Option<u32>
+    ensures { result ≡ specs.ssrc_of seen.now }
+{
+    Some(seen.place?.print.ssrc)
+}

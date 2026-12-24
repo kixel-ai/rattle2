@@ -1,0 +1,114 @@
+-- What a packet costs, and which one repeats another.
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌%◌
+from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.core.specs.Traits.Cmp use is_eq, nat_cmp
+from Rattle.kuic_tokens.specs.Hashes use siphash
+from Rattle.webrtc_rate.types use
+    Plain, Primary, Repair, history-Fingerprint as Fingerprint, history-Header as Header, history-History as History,
+    history-Media as Media, history-Place as Place, history-Seen as Seen
+from native.Bool use eqb, leb
+from native.List use drop, get_elem?, get_or, length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+abbrev pub minus : (length count : ℕ) → Option ℕ
+minus length count = cond (leb count length) (some (length - count)) none
+
+abbrev pub without_padding : List ℕ → Bool → Option ℕ
+without_padding payload false = some (length payload)
+without_padding [] true = none
+without_padding (first ∷ rest) true =
+    cond (eqb (get_or (first ∷ rest) (length rest) 0) 0) none (minus (length (first ∷ rest)) (get_or (first ∷ rest) (length rest) 0))
+
+abbrev pub without_sequence : Option ℕ → Bool → Option ℕ
+without_sequence none _ = none
+without_sequence (some size) false = some size
+without_sequence (some size) true = cond (eqb size 0) (some 0) (minus size 2)
+
+abbrev pub payload_size : List ℕ → (padded resend : Bool) → Option ℕ
+payload_size payload padded resend = without_sequence (without_padding payload padded) resend
+
+-- Under a key that nobody else knows.
+abbrev pub tag : History → (pt seq timestamp : ℕ) → List ℕ → ℕ
+tag it pt seq timestamp payload =
+    siphash it.key0 it.key1
+      (big_endian 8 (siphash it.key0 it.key1 payload) ++ big_endian 4 timestamp ++ big_endian 2 seq ++ pt ∷ [])
+
+abbrev pub seen_as : History → (pt : ℕ) (is_repair : Bool) (seq : ℕ) → Header → List ℕ → Option Seen
+seen_as _ _ _ _ _ [] = none
+seen_as it pt is_repair seq header (first ∷ rest) =
+    some (record {
+      bytes = length (first ∷ rest);
+      place = some (record { seq = seq; print = record { ssrc = header.ssrc; tag = tag it pt seq header.timestamp (first ∷ rest) }; is_repair = is_repair });
+    })
+
+-- A repair starts with the original sequence number.
+abbrev pub seen_in : History → Media → Header → List ℕ → Option Seen
+seen_in _ Plain _ [] = none
+seen_in _ Plain _ (first ∷ rest) = some (record { bytes = length (first ∷ rest); place = none })
+seen_in it (Primary pt) header body = seen_as it pt false header.seq header body
+seen_in it (Repair pt) header (high ∷ low ∷ rest) = seen_as it pt true (high * 256 + low) header rest
+seen_in it (Repair pt) header (only ∷ []) = seen_as it pt true header.seq header (only ∷ [])
+seen_in _ (Repair _) _ [] = none
+
+abbrev pub seen : History → Media → Header → List ℕ → Option Seen
+seen it media header body = seen_in it media header body
+
+abbrev pub flat : Option (Option Fingerprint) → Option Fingerprint
+flat none = none
+flat (some it) = it
+
+abbrev pub in_slot : List (Option Fingerprint) → ℕ → Option Fingerprint
+in_slot recent seq = flat (get_elem? recent (seq % 128))
+
+abbrev pub if_same : Option Fingerprint → (tag : ℕ) → Option ℕ
+if_same none _ = none
+if_same (some it) tag = cond (is_eq (nat_cmp it.tag tag)) (some it.ssrc) none
+
+abbrev pub repeats_at : List (Option Fingerprint) → Option Place → Option ℕ
+repeats_at _ none = none
+repeats_at recent (some place) = cond place.is_repair (if_same (in_slot recent place.seq) place.print.tag) none
+
+-- The SSRC of the one that a repair repeats, if the table has it.
+abbrev pub repeats : List (Option Fingerprint) → Seen → Option ℕ
+repeats recent it = repeats_at recent it.place
+
+abbrev pub ssrc_in : Option Place → Option ℕ
+ssrc_in none = none
+ssrc_in (some place) = some place.print.ssrc
+
+abbrev pub ssrc_of : Seen → Option ℕ
+ssrc_of it = ssrc_in it.place
+
+abbrev pub is_that : Option ℕ → Option ℕ → Bool
+is_that none _ = false
+is_that (some _) none = false
+is_that (some x) (some y) = is_eq (nat_cmp x y)
+
+abbrev pub is_free : List (Option Fingerprint) → Seen → (is_related : Bool) → Bool
+is_free recent it is_related = some_and (repeats recent it) (is_related || is_that (repeats recent it) (ssrc_of it))
+  where
+    some_and : Option ℕ → Bool → Bool
+    some_and none _ = false
+    some_and (some _) also = also
+
+abbrev pub prints_at : Option Place → List Fingerprint
+prints_at none = []
+prints_at (some place) = place.print ∷ []
+
+abbrev pub prints : Seen → List Fingerprint
+prints it = prints_at it.place
+
+abbrev pub same_print : Fingerprint → Fingerprint → Bool
+same_print x y = is_eq (nat_cmp x.ssrc y.ssrc) && (is_eq (nat_cmp x.tag y.tag) && true)
+
+abbrev pub has_print : List Fingerprint → Fingerprint → Bool
+has_print [] _ = false
+has_print (first ∷ rest) it = same_print first it || has_print rest it
+
+-- Every fingerprint in the table is of a packet that was paid for.
+abbrev pub AllPaid : List Fingerprint → List (Option Fingerprint) → Type 0
+AllPaid paid recent = (seq : ℕ) (it : Fingerprint) → in_slot recent seq ≡ some it → has_print paid it ≡ true

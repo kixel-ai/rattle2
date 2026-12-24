@@ -36,12 +36,14 @@ public_type fanout::entry::Entry {
 }
 public_fn "fanout::entry::impl-Entry::stamp" {
     on "Entry" "fanout::entry::Entry"
+    total
     receiver "&self" "fanout::entry::Entry"
     result "Stamp" "fanout::entry::Stamp"
     clause "ensures"
 }
 public_fn "fanout::entry::impl-Entry::payload" {
     on "Entry" "fanout::entry::Entry"
+    total
     receiver "&self" "fanout::entry::Entry"
     result "&[u8]"
     clause "ensures"
@@ -146,12 +148,14 @@ public_type fanout::reader::Reader {
 }
 public_fn "fanout::reader::impl-Reader::missed" {
     on "Reader" "fanout::reader::Reader"
+    total
     receiver "&self" "fanout::reader::Reader"
     result "u64"
     clause "ensures"
 }
 public_fn "fanout::reader::impl-Reader::expired" {
     on "Reader" "fanout::reader::Reader"
+    total
     receiver "&self" "fanout::reader::Reader"
     result "u64"
     clause "ensures"
@@ -233,12 +237,14 @@ public_fn "fanout::writer::impl-Writer::new" {
 }
 public_fn "fanout::writer::impl-Writer::max_age" {
     on "Writer" "fanout::writer::Writer"
+    total
     receiver "&self" "fanout::writer::Writer"
     result "u64"
     clause "ensures"
 }
 public_fn "fanout::writer::impl-Writer::route" {
     on "Writer" "fanout::writer::Writer"
+    total
     receiver "&self" "fanout::writer::Writer"
     result "u64"
     clause "ensures"
@@ -247,6 +253,7 @@ public_fn "fanout::writer::impl-Writer::switch" {
     doc Hands the log to another publisher, whose route this returns. Whatever the old one still sends is refused. Readers
     doc stay where they are, and go on from the old one's entries to the new one's, whose groups may start over.
     on "Writer" "fanout::writer::Writer"
+    total
     receiver "&mut self" "fanout::writer::Writer"
     result "Result<u64, Refused>" "fanout::writer::Refused"
     clause "ensures"
@@ -281,6 +288,7 @@ public_fn "fanout::writer::impl-Writer::expire" {
 public_fn "fanout::writer::impl-Writer::close" {
     doc Refuses further entries, and leaves those that it keeps to the readers. Then call `ring`.
     on "Writer" "fanout::writer::Writer"
+    total
     receiver "&mut self" "fanout::writer::Writer"
     clause "ensures"
 }
@@ -318,6 +326,7 @@ public_fn "fanout::export::impl-Publisher::publish" {
 public_fn "fanout::export::impl-Publisher::route" {
     doc The route whose messages are welcome.
     on "Publisher" "fanout::export::Publisher"
+    total
     receiver "&self" "fanout::export::Publisher"
     result "u64"
 }
@@ -325,6 +334,7 @@ public_fn "fanout::export::impl-Publisher::switch" {
     doc Hands the log to another route, and returns it. Whatever the old one still sends is refused, and readers just read
     doc on. The new one's groups may start over. It is `None` if there were 2^64.
     on "Publisher" "fanout::export::Publisher"
+    total
     receiver "&mut self" "fanout::export::Publisher"
     result "Option<u64>"
 }
@@ -346,6 +356,7 @@ public_fn "fanout::export::impl-Publisher::close" {
 }
 public_fn "fanout::export::impl-Publisher::log" {
     on "Publisher" "fanout::export::Publisher"
+    total
     receiver "&self" "fanout::export::Publisher"
     result "Log" "fanout::export::Log"
 }
@@ -362,6 +373,7 @@ public_type fanout::export::Log {
 public_fn "fanout::export::impl-Log::share" {
     doc The same log, for another thread.
     on "Log" "fanout::export::Log"
+    total
     receiver "&self" "fanout::export::Log"
     result "Log" "fanout::export::Log"
 }
@@ -401,6 +413,7 @@ public_type fanout::export::Alarm {
 public_fn "fanout::export::impl-Alarm::take" {
     doc Call this first, then `poll` each reader until it is `Empty`, and only then sleep.
     on "Alarm" "fanout::export::Alarm"
+    total
     receiver "&self" "fanout::export::Alarm"
     result "bool"
 }
@@ -436,12 +449,14 @@ public_fn "fanout::export::impl-Subscription::poll" {
 public_fn "fanout::export::impl-Subscription::missed" {
     doc How many messages were evicted before it came to them.
     on "Subscription" "fanout::export::Subscription"
+    total
     receiver "&self" "fanout::export::Subscription"
     result "u64"
 }
 public_fn "fanout::export::impl-Subscription::expired" {
     doc How many messages were too old when it came to them.
     on "Subscription" "fanout::export::Subscription"
+    total
     receiver "&self" "fanout::export::Subscription"
     result "u64"
 }
@@ -455,6 +470,7 @@ public_type fanout::export::Message {
 }
 public_fn "fanout::export::impl-Message::payload" {
     on "Message" "fanout::export::Message"
+    total
     receiver "&self" "fanout::export::Message"
     result "&[u8]"
     clause "ensures"
@@ -462,24 +478,28 @@ public_fn "fanout::export::impl-Message::payload" {
 public_fn "fanout::export::impl-Message::seq" {
     doc Its position in the log.
     on "Message" "fanout::export::Message"
+    total
     receiver "&self" "fanout::export::Message"
     result "u64"
     clause "ensures"
 }
 public_fn "fanout::export::impl-Message::group" {
     on "Message" "fanout::export::Message"
+    total
     receiver "&self" "fanout::export::Message"
     result "u64"
     clause "ensures"
 }
 public_fn "fanout::export::impl-Message::route" {
     on "Message" "fanout::export::Message"
+    total
     receiver "&self" "fanout::export::Message"
     result "u64"
     clause "ensures"
 }
 public_fn "fanout::export::impl-Message::time" {
     on "Message" "fanout::export::Message"
+    total
     receiver "&self" "fanout::export::Message"
     result "u64"
     clause "ensures"

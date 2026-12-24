@@ -1,0 +1,26 @@
+//! Which of our candidates a datagram reached.
+
+use webrtc_mux::key::Addr;
+
+/// Whether an address is IPv4, which has the prefix `::ffff:0:0/96` here.
+pub fn is_v4(addr: Addr) -> bool
+    ensures { result ≡ specs.is_v4 addr }
+{
+    addr.ip / 0x1_0000_0000 == 0xffff
+}
+
+/// The index of the first candidate of the source's family, or else of the first, so that a peer's packets keep one.
+pub fn pick_local(locals: &[Addr], src: Addr) -> usize
+    ensures bound { 0 < length locals.now → result < length locals.now }
+    ensures family { result ≡ specs.pick (specs.is_v4 src) locals.now 0 }
+{
+    let v4 = is_v4(src);
+    let mut i = 0;
+    while i < locals.len() {
+        if is_v4(locals[i]) == v4 {
+            return i;
+        }
+        i += 1;
+    }
+    0
+}

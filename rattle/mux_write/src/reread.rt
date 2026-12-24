@@ -1,0 +1,28 @@
+//! Writing a fragment and reading it again.
+
+use crate::frames::{Frame, WriteError};
+use crate::{Info, Written};
+use moq_mux_core::fmp4::{Defaults, Fragment, FragmentError, Track};
+
+/// A fragment that was written, and what the reader made of it.
+#[derive(Drop)]
+pub struct Reread {
+    pub written: Written,
+    pub read: Result<Fragment, FragmentError>,
+}
+
+/// Writes frames as one fragment, and reads that. Its contract is what the two crates say together: the reader takes what
+/// was written, and gives back the same frames.
+pub fn reread(info: Info, base: u64, frames: &[Frame], payload: &[u8]) -> Result<Reread, WriteError>
+    ensures {
+        specs.Plain info.timescale.units frames.now → (it : _) → result ≡ Ok it
+        → (found : _) × (it.read ≡ Ok found)
+          × (start : ℕ) × specs.Returned info.timescale info.is_video start frames.now found.samples
+          × (length it.written.bytes ≡ start + length payload.now) × (drop start it.written.bytes ≡ payload.now)
+    }
+{
+    let written = crate::write(info, base, frames, payload)?;
+    let track = Track::new(info.timescale, info.is_video, Defaults::new(0, 0, 0));
+    let read = Fragment::read(&written.bytes, None, track);
+    Ok(Reread { written, read })
+}

@@ -1,0 +1,54 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Emitting ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use Some, [], cond, false, inl, inr, length, true, ◌*◌, ◌+◌, ◌++◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+use Rattle.mux_write.crate.needs as needs
+from Rattle.mux_write.specs use head, muxed
+from Rattle.mux_write.specs.Lemmas.Emit use assembled, first_of, fragment_size, steps, sized
+from Rattle.moq_mux_core.specs.Lemmas.Written use width
+from Rattle.moq_mux_core.specs.Written use
+    MDAT, Shape, entries, file, first_flags, fragment, moof, moof_size, shape, trun_word, word
+from std.List use append-nil
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub emit-moof_size-returns {𝓁} : needs.emit-moof_size-returns-goal {𝓁}
+emit-moof_size-returns known n is =
+    let wide = known.width.ensures.value.0 ∙ ap width known.requires in
+    let single = ap (λ (it : Shape). it.is_single) known.requires in
+    let first : known.if-is_single.first ≡ cond (shape known.args.samples.now).is_single 4 0 = grind_qf only (known.if-is_single.branch, single) in
+    let small : (n ≡ known.in_ok-size.field-0) × (known.in_ok-size.field-0 ≤ 2147483639) = grind (auto, is, known.if-size.branch) in
+    let made : n ≡ length known.args.samples.now * width (shape known.args.samples.now) + (88 + cond (shape known.args.samples.now).is_single 4 0) =
+      grind (auto, wide, first, small.0, known.len.ensures.value, known.checked_mul.ensures.value, known.in_ok-checked_mul.is,
+        known.checked_add-size.ensures.value, known.in_ok-size.is) in
+    (sized known.args.samples.now n made, omega small)
+
+pub emit-fragment-returns {𝓁} : needs.emit-fragment-returns-goal {𝓁}
+emit-fragment-returns known out is =
+    let all = known.args.samples.now in
+    let has = known.fields-has.ensures.value in
+    let size = known.moof_size-size.ensures.value known.in_ok-size.field-0 known.in_ok-size.is in
+    let count : known.in_ok-count.field-0 ≡ length all =
+      grind (auto, known.len.ensures.value, known.try_from.ensures.value, known.ok-count.ensures.value, known.in_ok-count.is) in
+    let mdat : (known.in_ok-mdat.field-0 ≡ 8 + length known.args.payload.now) × (8 + length known.args.payload.now < 2 ^ 32) =
+      grind (auto, known.len-2.ensures.value, known.try_from-2.ensures.value, known.ok.ensures.value, known.in_ok-ok.is,
+        known.checked_add-mdat.ensures.value, known.in_ok-mdat.is) in
+    let single = ap (λ (it : Shape). it.is_single) has in
+    let first : known.if-is_single.out ≡ known.borrow-put-3.new ++ cond (shape all).is_single (word (first_flags all)) [] =
+      elim known.if-is_single.branch [
+        inl way ↦ way.out-is ∙ way.put-then-is_single.ensures.value ∙ ap (λ l. known.borrow-put-3.new ++ l)
+          (ap word (way.flags.ensures.value ∙ first_of all way.element-samples.value way.element-samples.is)
+           ∙ sym (ap (λ b. cond b (word (first_flags all)) []) (sym single ∙ way.if-is_single.is)))
+        | inr way ↦ way.out-is ∙ sym (append-nil known.borrow-put-3.new)
+          ∙ ap (λ l. known.borrow-put-3.new ++ l) (sym (ap (λ b. cond b (word (first_flags all)) []) (sym single ∙ way.if-is_single.is)))
+      ] in
+    let out_is : out ≡ known.borrow-extend_from_slice.new = grind_qf only is in
+    let word_is : known.word.result ≡ trun_word (shape all) = known.word.ensures.value ∙ ap trun_word has in
+    let entries_are : known.borrow-entries.new ≡ known.if-is_single.out ++ entries (shape all) all =
+      known.entries.ensures.value ∙ ap (λ it. known.if-is_single.out ++ entries it all) has in
+    let whole : out ≡ fragment (muxed known.args.track known.args.sequence known.args.base all known.args.payload.now) =
+      out_is ∙ steps known.with_capacity-out.ensures.value known.head.ensures.value (known.put.ensures.value ∙ ap (λ n. known.borrow-head.new ++ word n) word_is)
+        known.put-2.ensures.value known.put-3.ensures.value first entries_are (known.put-4.ensures.value ∙ ap (λ n. known.borrow-entries.new ++ word n) mdat.0)
+        known.put-5.ensures.value (grind (auto, known.extend_from_slice.ensures.value))
+      ∙ assembled known.args.track known.args.sequence known.args.base known.in_ok-size.field-0 known.in_ok-count.field-0 all known.args.payload.now size.0 count in
+    (whole, ap length whole ∙ fragment_size known.args.track known.args.sequence known.args.base all known.args.payload.now, omega size, mdat.1)

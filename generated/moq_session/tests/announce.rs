@@ -195,7 +195,7 @@ fn changes_that_a_peer_never_read_are_gone() {
     peer.say(ALL);
     let ended = "y".repeat(100);
     let kept = "x".repeat(100);
-    let count = if cfg!(miri) { 100 } else { 2000 };
+    let count = if cfg!(miri) { 10 } else { 2000 };
     for epoch in 1..count {
         assert!(peer.end.announce(&kept, "one", epoch));
         assert!(peer.end.announce(&ended, "two", epoch));
@@ -436,7 +436,8 @@ fn a_peer_can_say_it_in_any_pieces() {
     said.extend(start(0, "a", "one"));
     said.extend(start(1, "b", "two"));
     said.extend([4, 1, 0]);
-    for size in 1..said.len() {
+    let sizes = 1..said.len();
+    for size in sizes.step_by(if cfg!(miri) { 9 } else { 1 }) {
         let mut end = Endpoint::with_origin(
             1 << 16,
             256,

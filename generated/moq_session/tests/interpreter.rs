@@ -1,14 +1,14 @@
 //! Compares the translation with the answers of Rattle's interpreter, which `rattle/mir.sh` wrote.
 
-/// On each case, in a block of its own so that a sanitizer sees a read past the end.
+/// On each case, in a block of its own so that a sanitizer sees a read past the end. Miri would take hours for all, so it
+/// has only every `every`th.
 #[track_caller]
-fn agrees(answers: &str, function: fn(&[u8]) -> u64) {
+fn agrees(answers: &str, function: fn(&[u8]) -> u64, every: usize) {
     let cases = include_str!("../../../rattle/moq_session/mir/cases.txt");
     assert_eq!(cases.lines().count(), answers.lines().count());
     assert!(answers.lines().count() > 100);
     for (index, (case, answer)) in cases.lines().zip(answers.lines()).enumerate() {
-        // Miri would take hours for all.
-        if cfg!(miri) && (index % 24 != 0 || case.len() > 2 * 60) {
+        if cfg!(miri) && (index % every != 0 || case.len() > 2 * 60) {
             continue;
         }
         let bytes: Box<[u8]> = (0..case.len() / 2)
@@ -19,17 +19,17 @@ fn agrees(answers: &str, function: fn(&[u8]) -> u64) {
 }
 
 macro_rules! agree {
-    ($($name:ident)*) => {$(
+    ($($name:ident / $every:literal)*) => {$(
         #[test]
         fn $name() {
             let answers = include_str!(concat!("../../../rattle/moq_session/mir/", stringify!($name), ".txt"));
-            agrees(answers, moq_session::$name);
+            agrees(answers, moq_session::$name, $every);
         }
     )*};
 }
 
 agree! {
-    pair_cases peer_cases announce_cases
+    pair_cases / 24 peer_cases / 24 announce_cases / 120
 }
 
 /// Random scripts, which end with 0 if an endpoint is stuck, breaks a rule, gives a wrong byte or shows a wrong broadcast.

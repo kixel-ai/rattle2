@@ -604,11 +604,10 @@ impl World {
     }
 
     fn deliver(&mut self, name: Name) -> Result<(), Disabled> {
-        let lane = self.lanes.get(&name).ok_or(Disabled)?;
-        let is_end = lane.bytes.is_empty();
-        if lane.is_over || lane.is_held || is_end && (!lane.fin || lane.is_full) {
+        if !self.can(&Act::Deliver(name)) {
             return Err(Disabled);
         }
+        let is_end = self.lanes[&name].bytes.is_empty();
         let to = 1 - name.0;
         let mut end = self.end(to);
         let Some(receiver) = self.accept(name, &mut end)? else {
@@ -669,71 +668,59 @@ impl Machine for World {
     type Output = ();
 
     fn step(&mut self, event: Act, _: &mut Vec<()>) -> Result<(), Disabled> {
-        if self.broken.is_some() {
+        if !self.can(&event) {
             return Err(Disabled);
         }
         match event {
             Act::Deliver(name) => self.deliver(name)?,
             Act::Cut(name) => {
-                let lane = self.lanes.get(&name).ok_or(Disabled)?;
-                let Some(code) = lane.reset.filter(|_| !lane.is_over) else {
-                    return Err(Disabled);
-                };
                 let to = 1 - name.0;
                 let mut end = self.end(to);
                 let Some(receiver) = self.accept(name, &mut end)? else {
                     return Ok(());
                 };
                 let lane = self.lane(name);
+                let code = lane.reset.expect("it was reset");
                 lane.is_over = true;
                 lane.bytes.clear();
                 self.tell(to, &mut end, Input::Reset(receiver, code));
             }
             Act::Stop(name) => {
-                let lane = self.lanes.get_mut(&name).ok_or(Disabled)?;
-                let code = lane.stop.take().ok_or(Disabled)?;
+                let lane = self.lane(name);
+                let code = lane.stop.take().expect("it was stopped");
                 // A sender that ended already has nothing to stop.
                 if !lane.fin && lane.reset.is_none() {
                     self.act(name.0, Input::Stopped(name.1, code));
                 }
             }
             Act::Write(name) => {
-                let room = self.scene.room;
-                let lane = self.lanes.get(&name).ok_or(Disabled)?;
-                if !lane.is_full || lane.is_over || lane.bytes.len() == room || lane.reset.is_some()
-                {
-                    return Err(Disabled);
-                }
                 let mut end = self.end(name.0);
                 let stream = end.streams[&name.1];
                 self.write(name.0, &mut end, stream);
                 self.drive(name.0, &mut end);
             }
-            Act::Group | Act::End if !self.scene.has_track => return Err(Disabled),
-            Act::Group if self.groups < self.scene.before + self.scene.later && !self.is_ended => {
+            Act::Group => {
                 self.act(PUBLISHER, Input::Group);
                 self.groups += 1;
             }
-            Act::End if self.groups == self.scene.before + self.scene.later && !self.is_ended => {
+            Act::End => {
                 self.is_ended = true;
                 self.act(PUBLISHER, Input::End);
             }
-            Act::Leave if self.scene.leaves && !self.has_left && self.outcome.is_none() => {
+            Act::Leave => {
                 self.has_left = true;
                 self.act(SUBSCRIBER, Input::Leave);
             }
-            Act::Update if !self.has_updated && self.outcome.is_none() => {
-                let end = self.scene.ends.ok_or(Disabled)?;
+            Act::Update => {
+                let end = self.scene.ends.expect("it asks for one");
                 self.has_updated = true;
                 self.act(SUBSCRIBER, Input::Update(end));
             }
             Act::Say(side) => {
-                let says = self.scene.says[side];
-                let say = says.get(self.said[side]).ok_or(Disabled)?;
+                let say = self.scene.says[side][self.said[side]];
                 self.said[side] += 1;
-                self.act(side, Input::Say(*say));
+                self.act(side, Input::Say(say));
             }
-            _ => return Err(Disabled),
         }
         Ok(())
     }
@@ -744,6 +731,31 @@ impl Machine for World {
 }
 
 impl World {
+    /// Whether this may happen now, but for a stream that the receiver has no room for yet.
+    fn can(&self, act: &Act) -> bool {
+        let scene = &self.scene;
+        let groups = scene.before + scene.later;
+        let lane = |name| self.lanes.get(name);
+        self.broken.is_none()
+            && match act {
+                Act::Deliver(name) => lane(name).is_some_and(|it| {
+                    let has_more = !it.bytes.is_empty() || it.fin && !it.is_full;
+                    has_more && !it.is_over && !it.is_held
+                }),
+                Act::Cut(name) => lane(name).is_some_and(|it| it.reset.is_some() && !it.is_over),
+                Act::Stop(name) => lane(name).is_some_and(|it| it.stop.is_some()),
+                Act::Write(name) => lane(name).is_some_and(|it| {
+                    let has_room = it.bytes.len() < scene.room;
+                    it.is_full && has_room && !it.is_over && it.reset.is_none()
+                }),
+                Act::Group => scene.has_track && self.groups < groups && !self.is_ended,
+                Act::End => scene.has_track && self.groups == groups && !self.is_ended,
+                Act::Leave => scene.leaves && !self.has_left && self.outcome.is_none(),
+                Act::Update => scene.ends.is_some() && !self.has_updated && self.outcome.is_none(),
+                Act::Say(side) => self.said[*side] < scene.says[*side].len(),
+            }
+    }
+
     /// Nothing is under way, and no endpoint has a stream but for announcements.
     fn is_at_rest(&self) -> bool {
         self.lanes.iter().all(|(name, it)| {
@@ -768,6 +780,8 @@ impl Explore for World {
         }
         out.extend([Act::Group, Act::End, Act::Leave, Act::Update]);
         out.extend([Act::Say(PUBLISHER), Act::Say(SUBSCRIBER)]);
+        // To refuse one has `klaw` compare whole states.
+        out.retain(|it| self.can(it));
     }
 
     fn quiet(&self) -> Result<(), &'static str> {

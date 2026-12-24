@@ -1,0 +1,167 @@
+//! Where a connection is in its life, which only moves forward.
+
+/// The phase of a connection. Only what is here moves it, and nothing follows [`Phase::Drained`].
+///
+/// `R` is the reason for closing.
+#[derive(Clone, Drop)]
+pub struct State<R> {
+    phase: Phase<R>,
+}
+
+/// The phases, in order. Any but the first and the last may be skipped.
+#[derive(Clone, Drop)]
+pub enum Phase<R> {
+    Handshake(Handshake),
+    Established,
+    /// This end closed, and answers with that what the peer still sends.
+    Closed {
+        reason: R,
+        /// A packet that says so is due: at first, and again for what the peer sends.
+        send_close: bool,
+    },
+    /// The peer closed. Nothing that it sends is read.
+    Draining {
+        send_close: bool,
+    },
+    /// Everything can go.
+    Drained,
+}
+
+/// What a connection knows until its handshake is complete.
+#[derive(Clone, Drop)]
+pub struct Handshake {
+    /// The peer chose its connection ID. A server always knows it.
+    pub rem_cid_set: bool,
+    /// The token of the client's first Initial, which each of its Initials has to have. Empty for a client.
+    pub expected_token: Vec<u8>,
+    /// The client's first handshake message.
+    pub client_hello: Option<Vec<u8>>,
+    /// The peer acknowledged a Handshake packet that has an ACK of ours. So it knows that its address is validated, and which of
+    /// its Handshake packets are missing.
+    pub ack_heard: bool,
+}
+
+impl<R: Drop> State<R> {
+    pub fn new(handshake: Handshake) -> State<R>
+        ensures { specs.rank result.phase ≡ 0 }
+    {
+        State { phase: Phase::Handshake(handshake) }
+    }
+
+    #[inline]
+    pub fn phase(&self) -> &Phase<R>
+        ensures { result.now ≡ self.now.phase }
+    {
+        &self.phase
+    }
+
+    /// How far the handshake is, until it completes.
+    pub fn handshake_mut(&mut self) -> Option<&mut Handshake>
+        ensures { specs.rank self.new.phase ≡ specs.rank self.old.phase }
+    {
+        match &mut self.phase {
+            Phase::Handshake(handshake) => Some(handshake),
+            _ => None,
+        }
+    }
+
+    /// The handshake is complete.
+    pub fn establish(&mut self)
+        ensures { specs.rank self.new.phase ≡ max 1 (specs.rank self.old.phase) }
+    {
+        if self.is_handshake() {
+            self.phase = Phase::Established;
+        }
+    }
+
+    /// Closes. A connection that is closed already keeps its reason.
+    pub fn close(&mut self, reason: R, send_close: bool)
+        ensures { specs.rank self.new.phase ≡ max 2 (specs.rank self.old.phase) }
+        ensures first { 2 ≤ specs.rank self.old.phase → self.new ≡ self.old }
+    {
+        if !self.is_closed() {
+            self.phase = Phase::Closed { reason, send_close };
+        }
+    }
+
+    /// Reads no more of what the peer sends.
+    pub fn start_draining(&mut self, send_close: bool)
+        ensures { specs.rank self.new.phase ≡ max 3 (specs.rank self.old.phase) }
+    {
+        if !self.is_draining() {
+            self.phase = Phase::Draining { send_close };
+        }
+    }
+
+    /// Ends. Returns whether this call did that, as the endpoint has to hear of it once.
+    #[must_use]
+    pub fn drain(&mut self) -> bool
+        ensures { (specs.rank self.new.phase ≡ 4) × (result ≡ ltb (specs.rank self.old.phase) 4) }
+    {
+        let first = !self.is_drained();
+        self.phase = Phase::Drained;
+        first
+    }
+
+    /// Whether a closed connection has to say so again, for the packet that the peer just sent.
+    pub fn answer(&mut self, due: bool)
+        ensures { specs.rank self.new.phase ≡ specs.rank self.old.phase }
+    {
+        if let Phase::Closed { send_close, .. } = &mut self.phase {
+            *send_close = due;
+        }
+    }
+
+    /// The packet that says so went out, and none is due until the peer sends another.
+    pub fn close_sent(&mut self)
+        ensures { (specs.rank self.new.phase ≡ specs.rank self.old.phase) × (specs.owes_close self.new.phase ≡ false) }
+    {
+        match &mut self.phase {
+            Phase::Closed { send_close, .. } => *send_close = false,
+            Phase::Draining { send_close } => *send_close = false,
+            _ => {}
+        }
+    }
+
+    pub fn is_handshake(&self) -> bool
+        ensures { result ≡ eqb (specs.rank self.now.phase) 0 }
+    {
+        matches!(self.phase, Phase::Handshake(_))
+    }
+
+    pub fn is_established(&self) -> bool
+        ensures { result ≡ eqb (specs.rank self.now.phase) 1 }
+    {
+        matches!(self.phase, Phase::Established)
+    }
+
+    /// Closed, or any phase after that.
+    pub fn is_closed(&self) -> bool
+        ensures { result ≡ leb 2 (specs.rank self.now.phase) }
+    {
+        matches!(self.phase, Phase::Closed { .. } | Phase::Draining { .. } | Phase::Drained)
+    }
+
+    pub fn is_draining(&self) -> bool
+        ensures { result ≡ leb 3 (specs.rank self.now.phase) }
+    {
+        matches!(self.phase, Phase::Draining { .. } | Phase::Drained)
+    }
+
+    pub fn is_drained(&self) -> bool
+        ensures { result ≡ eqb (specs.rank self.now.phase) 4 }
+    {
+        matches!(self.phase, Phase::Drained)
+    }
+
+    /// Whether a packet that says that the connection closed is due.
+    pub fn owes_close(&self) -> bool
+        ensures { result ≡ specs.owes_close self.now.phase }
+    {
+        match &self.phase {
+            Phase::Closed { send_close, .. } => *send_close,
+            Phase::Draining { send_close } => *send_close,
+            _ => false,
+        }
+    }
+}

@@ -1,0 +1,46 @@
+-- The first of more and more deadlines.
+mod Timers where
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.kio.types use clock-Instant
+from Rattle.kuic_timing.specs.Timer use IsFirstOf, at, earlier
+from RattleGenerated.Prelude use List, None, Option, Some, cond, false, inl, inr, length, ltb, refl, true, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from native.List use get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, get_or-eq_default, get_or-replicate, length-replicate, replicate
+from std.Path use subst, sym, ◌∙◌
+
+pub found : (deadlines : List (Option clock-Instant)) (index : ℕ) {it : Option clock-Instant} → get_elem? deadlines index ≡ Some it → at deadlines index ≡ it
+found deadlines index is = grind only (is, get_elem?-eq-get_or, get_elem?-eq-none)
+
+pub unset : (count index : ℕ) → at (replicate count None) index ≡ None
+unset count index = grind only (get_or-replicate, get_or-eq_default, length-replicate)
+
+last_or : (index count : ℕ) → index < count + 1 → (index < count) ⊎ (index ≡ count)
+last_or index count below = grind
+
+-- One more deadline.
+pub first_next : (count : ℕ) (deadlines : List (Option clock-Instant)) (first next : Option clock-Instant) → IsFirstOf count deadlines first → at deadlines count ≡ next
+    → IsFirstOf (count + 1) deadlines (earlier first next)
+first_next count deadlines None None none is = λ index below. elim (last_or index count below) [ inl before ↦ none index before | inr here ↦ subst (λ i. at deadlines i ≡ None) (sym here) is ]
+first_next count deadlines None (Some next) none is =
+    ((count, omega, is), λ index it below has. elim (last_or index count below) [
+        inl before ↦ absurd (grind only (none index before, has))
+        | inr here ↦ let same : at deadlines count ≡ Some it = subst (λ i. at deadlines i ≡ Some it) here has in grind only (is, same)
+      ])
+first_next count deadlines (Some first) None one is =
+    ((one.0.0, omega (one.0.1), one.0.2), λ index it below has. elim (last_or index count below) [
+        inl before ↦ one.1 index it before has
+        | inr here ↦ let same : at deadlines count ≡ Some it = subst (λ i. at deadlines i ≡ Some it) here has in absurd (grind only (is, same))
+      ])
+first_next count deadlines (Some first) (Some next) one is = by_order (ltb next.nanos first.nanos) refl
+  where
+    by_order : (sooner : _) → ltb next.nanos first.nanos ≡ sooner → IsFirstOf (count + 1) deadlines (cond sooner (Some next) (Some first))
+    by_order true sooner =
+        ((count, omega, is), λ index it below has. elim (last_or index count below) [
+            inl before ↦ let old = one.1 index it before has in grind only (old, sooner)
+            | inr here ↦ let same : at deadlines count ≡ Some it = subst (λ i. at deadlines i ≡ Some it) here has in grind only (is, same)
+          ])
+    by_order false sooner =
+        ((one.0.0, omega (one.0.1), one.0.2), λ index it below has. elim (last_or index count below) [
+            inl before ↦ one.1 index it before has
+            | inr here ↦ let same : at deadlines count ≡ Some it = subst (λ i. at deadlines i ≡ Some it) here has in grind only (is, same, sooner)
+          ])

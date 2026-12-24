@@ -1,0 +1,307 @@
+//! The largest datagrams that a path carries (RFC 8899).
+
+use kio::clock::Instant;
+use kuic_packet::SpaceId;
+use kuic_settings::transport::MtuDiscovery as Settings;
+
+use crate::black_hole::Detector;
+
+/// The largest payload of a UDP datagram.
+pub const MAX_UDP_PAYLOAD: u16 = 65527;
+
+/// How often a probe of one size may be lost (`MAX_PROBES` of RFC 8899).
+const MAX_PROBE_LOSSES: u8 = 3;
+
+#[derive(Copy, Clone, Debug)]
+pub struct MtuDiscovery {
+    /// What the path carries, as far as we know.
+    current: u16,
+    /// The peer's `max_udp_payload_size`.
+    peer_max: u16,
+    /// What looks for more, if it's on.
+    search: Option<Discovery>,
+    black_hole: Detector,
+    ghost taken: { current ≤ peer_max },
+    ghost confirmed: { elim search [ Some it ↦ specs.Confirms it.phase current peer_max | None ↦ ⊤ ] },
+}
+
+#[derive(Copy, Clone, Debug)]
+struct Discovery {
+    phase: Phase,
+    settings: Settings,
+}
+
+#[derive(Copy, Clone, Debug)]
+enum Phase {
+    /// Nothing asked for a probe yet.
+    Initial,
+    Searching(Search),
+    /// It starts again then.
+    Complete(Instant),
+}
+
+/// A binary search.
+#[derive(Copy, Clone, Debug)]
+struct Search {
+    low: u16,
+    high: u16,
+    /// A smaller step isn't worth a probe.
+    minimum_change: u16,
+    /// The size of the last probe, or `low` before the first.
+    last: u16,
+    in_flight: Option<u64>,
+    /// How often a probe of size `last` was lost.
+    lost: u8,
+    ghost ordered: { specs.Orders low high last in_flight lost },
+}
+
+impl Search {
+    /// From a size that the path carries on.
+    fn new(low: u16, peer_max: u16, settings: &Settings) -> Search
+        requires { low ≤ peer_max }
+        ensures { (specs.confirmed result ≡ low) × (result.high ≤ peer_max) × (result.in_flight ≡ None) }
+    {
+        let high = settings.upper_bound.min(peer_max).max(low);
+        Search { low, high, minimum_change: settings.minimum_change, last: low, in_flight: None, lost: 0 }
+    }
+
+    /// Whether the last size is tried again.
+    fn is_repeating(&self) -> bool
+        ensures { result ≡ (ltb 0 self.now.lost && ltb self.now.lost 3) }
+    {
+        0 < self.lost && self.lost < MAX_PROBE_LOSSES
+    }
+
+    /// The size of the next probe, if any is worth it. The outcome of the last one bounds it.
+    fn next(&self) -> Option<u16>
+        requires { self.now.in_flight ≡ None }
+        ensures { elim result [ Some it ↦ (specs.confirmed self.now < it) × (it ≤ specs.limit self.now) | None ↦ ⊤ ] }
+    {
+        let (low, high) = if self.lost == 0 { (self.last, self.high) } else { (self.low, self.last - 1) };
+        if high <= low {
+            return None;
+        }
+        let middle = (((low as u32 + high as u32) / 2) as u16).max(low + 1);
+        if middle.abs_diff(self.last) < self.minimum_change {
+            // The bound itself may be worth a last probe. Halving would never reach it.
+            return if high.saturating_sub(self.last) >= self.minimum_change { Some(high) } else { None };
+        }
+        Some(middle)
+    }
+
+    /// The probe of the size that [`next`](Self::next) gave went out.
+    fn on_sent(&mut self, packet: u64)
+        requires { self.old.in_flight ≡ None }
+        ensures { (specs.confirmed self.new ≡ specs.confirmed self.old) × (self.new.high ≤ self.old.high) }
+    {
+        if self.is_repeating() {
+            self.in_flight = Some(packet);
+            return;
+        }
+        let Some(size) = self.next() else { return };
+        *self = if self.lost == 0 {
+            Search { low: self.last, high: self.high, minimum_change: self.minimum_change, last: size, in_flight: Some(packet), lost: 0 }
+        } else {
+            Search { low: self.low, high: self.last - 1, minimum_change: self.minimum_change, last: size, in_flight: Some(packet), lost: 0 }
+        };
+    }
+}
+
+impl Discovery {
+    /// Starts a search if it's time for one, and returns the size of the probe to send.
+    fn poll(&mut self, now: Instant, current: u16, peer_max: u16) -> Option<u16>
+        requires { current ≤ peer_max }
+        requires confirmed { specs.Confirms self.old.phase current peer_max }
+        ensures { specs.Confirms self.new.phase current peer_max }
+        ensures larger { elim result [ Some it ↦ (current < it) × (it ≤ peer_max) | None ↦ ⊤ ] }
+    {
+        let search = match self.phase {
+            Phase::Searching(search) => search,
+            Phase::Initial => Search::new(current, peer_max, &self.settings),
+            Phase::Complete(until) => {
+                if now.to_nanos() < until.to_nanos() {
+                    return None;
+                }
+                Search::new(current, peer_max, &self.settings)
+            }
+        };
+        self.phase = Phase::Searching(search);
+        if search.in_flight.is_some() {
+            return None;
+        }
+        if search.is_repeating() {
+            return Some(search.last);
+        }
+        let next = search.next();
+        if next.is_none() {
+            self.phase = Phase::Complete(now.saturating_add(self.settings.interval));
+        }
+        next
+    }
+}
+
+impl MtuDiscovery {
+    /// Looks for more than `initial`. `min_mtu` is what any path is taken to carry.
+    pub fn new(initial: u16, min_mtu: u16, settings: Settings) -> MtuDiscovery
+        ensures { result.current ≡ min initial 65527 }
+    {
+        MtuDiscovery {
+            current: initial.min(MAX_UDP_PAYLOAD),
+            peer_max: MAX_UDP_PAYLOAD,
+            search: Some(Discovery { phase: Phase::Initial, settings }),
+            black_hole: Detector::new(min_mtu),
+        }
+    }
+
+    /// Sends no probes. The MTU stays as it is, unless the peer takes less or there is a black hole.
+    pub fn disabled(initial: u16, min_mtu: u16) -> MtuDiscovery
+        ensures { (result.current ≡ min initial 65527) × (result.search ≡ None) }
+    {
+        MtuDiscovery { current: initial.min(MAX_UDP_PAYLOAD), peer_max: MAX_UDP_PAYLOAD, search: None, black_hole: Detector::new(min_mtu) }
+    }
+
+    /// The largest datagram to send.
+    #[inline]
+    pub fn current_mtu(&self) -> u16
+        ensures { (result ≡ self.now.current) × (result ≤ self.now.peer_max) }
+    {
+        self.current
+    }
+
+    /// The size of the probe to send, if one is due. It's due until [`on_probe_sent`](Self::on_probe_sent).
+    pub fn poll_transmit(&mut self, now: Instant) -> Option<u16>
+        ensures { elim result [ Some it ↦ (self.old.current < it) × (it ≤ self.old.peer_max) | None ↦ ⊤ ] }
+        ensures same { (self.new.current ≡ self.old.current) × (self.new.peer_max ≡ self.old.peer_max) }
+    {
+        let Some(mut search) = self.search else { return None };
+        let due = search.poll(now, self.current, self.peer_max);
+        self.search = Some(search);
+        due
+    }
+
+    /// For another of the peer's addresses, which is taken to carry as much. A probe in flight stays with the path that sent it, so
+    /// the search starts over.
+    pub fn fork(&self) -> MtuDiscovery
+        ensures { (result.current ≡ self.now.current) × (result.peer_max ≡ self.now.peer_max) }
+        ensures probe { specs.probe result ≡ None }
+    {
+        let mut fork = *self;
+        if self.in_flight_probe(SpaceId::Data).is_some() {
+            if let Some(discovery) = &self.search {
+                fork.search = Some(Discovery { phase: Phase::Initial, settings: discovery.settings });
+            }
+        }
+        fork
+    }
+
+    /// The probe that was due went out.
+    pub fn on_probe_sent(&mut self, packet: u64)
+        ensures { (self.new.current ≡ self.old.current) × (self.new.peer_max ≡ self.old.peer_max) }
+    {
+        let Some(discovery) = self.search else { return };
+        let Phase::Searching(mut search) = discovery.phase else { return };
+        if search.in_flight.is_none() {
+            search.on_sent(packet);
+            self.search = Some(Discovery { phase: Phase::Searching(search), settings: discovery.settings });
+        }
+    }
+
+    /// The peer said how much it takes. No probe goes out before that, so a search starts over.
+    pub fn on_peer_max(&mut self, peer_max: u16)
+        ensures { (self.new.current ≡ min self.old.current peer_max) × (self.new.peer_max ≡ peer_max) }
+    {
+        let search = match &self.search {
+            Some(Discovery { phase: Phase::Searching(_), settings }) => Some(Discovery { phase: Phase::Initial, settings: *settings }),
+            _ => self.search,
+        };
+        *self = MtuDiscovery { current: self.current.min(peer_max), peer_max, search, black_hole: self.black_hole };
+    }
+
+    /// A packet was acknowledged. Returns whether it was the probe, and then the path carries more.
+    #[inline]
+    pub fn on_acked(&mut self, space: SpaceId, packet: u64, size: u16) -> bool
+        ensures { cond result (self.old.current < self.new.current) (self.new.current ≡ self.old.current) }
+        ensures peer { self.new.peer_max ≡ self.old.peer_max }
+    {
+        // Only 1-RTT packets are probes. The numbers of the others say nothing here.
+        if space != SpaceId::Data {
+            return false;
+        }
+        if self.in_flight_probe(space) == Some(packet) {
+            return self.probe_acked(packet, size);
+        }
+        self.black_hole.on_acked(packet, size);
+        false
+    }
+
+    #[inline(never)]
+    fn probe_acked(&mut self, packet: u64, size: u16) -> bool
+        requires { specs.probe self.old ≡ Some packet }
+        ensures { (self.old.current < self.new.current) × (result ≡ true) }
+        ensures peer { self.new.peer_max ≡ self.old.peer_max }
+    {
+        let Some(Discovery { phase: Phase::Searching(search), settings }) = self.search else { return false };
+        let mut black_hole = self.black_hole;
+        black_hole.on_probe_acked(packet, size);
+        let phase = Phase::Searching(Search { in_flight: None, lost: 0, ..search });
+        *self = MtuDiscovery { current: search.last, peer_max: self.peer_max, search: Some(Discovery { phase, settings }), black_hole };
+        true
+    }
+
+    /// The probe that was sent and is neither acknowledged nor lost.
+    #[inline]
+    pub fn in_flight_probe(&self, space: SpaceId) -> Option<u64>
+        ensures { result ≡ specs.probe_in self.now space }
+    {
+        if space != SpaceId::Data {
+            return None;
+        }
+        match &self.search {
+            Some(Discovery { phase: Phase::Searching(search), .. }) => search.in_flight,
+            _ => None,
+        }
+    }
+
+    /// The probe was lost.
+    pub fn on_probe_lost(&mut self)
+        ensures { (self.new.current ≡ self.old.current) × (self.new.peer_max ≡ self.old.peer_max) × (specs.probe self.new ≡ None) }
+    {
+        // A black hole may have ended the search.
+        let Some(discovery) = self.search else { return };
+        let Phase::Searching(search) = discovery.phase else { return };
+        if search.in_flight.is_some() {
+            let search = Search { in_flight: None, lost: search.lost + 1, ..search };
+            self.search = Some(Discovery { phase: Phase::Searching(search), settings: discovery.settings });
+        }
+    }
+
+    /// Another packet was lost. [`black_hole_detected`](Self::black_hole_detected) has to follow the last of them.
+    pub fn on_non_probe_lost(&mut self, space: SpaceId, packet: u64, size: u16)
+        ensures { (self.new.current ≡ self.old.current) × (self.new.peer_max ≡ self.old.peer_max) }
+    {
+        if space == SpaceId::Data {
+            self.black_hole.on_lost(packet, size);
+        }
+    }
+
+    /// Whether the path carries less than it did. If so, the MTU is what any path carries, and the next search waits a while.
+    pub fn black_hole_detected(&mut self, now: Instant) -> bool
+        ensures { cond result (self.new.current ≡ min self.old.black_hole.min_mtu self.old.peer_max) (self.new.current ≡ self.old.current) }
+        ensures peer { self.new.peer_max ≡ self.old.peer_max }
+    {
+        let mut black_hole = self.black_hole;
+        if !black_hole.found() {
+            self.black_hole = black_hole;
+            return false;
+        }
+        let search = match &self.search {
+            Some(discovery) => {
+                let until = now.saturating_add(discovery.settings.black_hole_cooldown);
+                Some(Discovery { phase: Phase::Complete(until), settings: discovery.settings })
+            }
+            None => None,
+        };
+        *self = MtuDiscovery { current: black_hole.min_mtu().min(self.peer_max), peer_max: self.peer_max, search, black_hole };
+        true
+    }
+}

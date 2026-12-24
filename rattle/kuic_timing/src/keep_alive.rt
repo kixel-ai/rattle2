@@ -1,0 +1,259 @@
+//! When to ask a peer that says nothing, and when the connection counts as stale.
+//!
+//! The peer is asked once it wasn't heard for the ping interval, or up to an eighth sooner, see [`Jitter`]. After two intervals
+//! the connection is stale, so that one lost packet doesn't make it so. That we hear the peer doesn't say that it hears us: one
+//! that only acknowledges sends nothing to answer. So the path of the data asks for an ACK once in each interval, with an ACK that
+//! goes out anyway if it can. Two intervals with packets that wait and none acknowledged make the connection stale too. Only the
+//! idle timeout closes it.
+
+use kio::clock::Instant;
+use kuic_fields::Side;
+use std::time::Duration;
+
+use crate::rtt::to_nanos;
+
+/// What the peer still has to acknowledge on the path of the data.
+#[derive(Copy, Clone, Debug)]
+pub enum Outbound {
+    /// Nothing. It heard us at `acked` or later.
+    Idle { acked: Instant },
+    /// Something, which went out at `since`, or something before it was acknowledged then.
+    InFlight { since: Instant },
+}
+
+#[derive(Copy, Clone, Debug)]
+enum Contact {
+    Live(Outbound),
+    /// Stale as the peer said nothing. The next packet ends that.
+    Unheard(Outbound),
+    /// Stale as nothing sent since then was answered. An ACK of something sent later ends that.
+    Unanswered { since: Instant },
+}
+
+/// Whether both ends still hear each other.
+#[derive(Copy, Clone, Debug)]
+pub struct Liveness {
+    /// When the peer was last heard.
+    pub heard: Instant,
+    state: Contact,
+}
+
+/// How long the peer may say nothing until the connection is stale: two intervals.
+pub fn stale_after(interval: Duration) -> Duration
+    ensures { specs.nanos result ≡ specs.long interval }
+{
+    interval.saturating_mul(2)
+}
+
+impl Outbound {
+    /// Stale, if something waited for an answer for too long by `now`.
+    fn unanswered(self, now: Instant, interval: Duration) -> Option<Contact>
+        ensures {
+            elim result [
+              | Some it ↦ (specs.stale it ≡ true) × (specs.due it ≡ specs.asked self) × (specs.waits it ≡ true) × (specs.in_flight self ≡ true)
+                  × (specs.long interval ≤ now.nanos - specs.asked self)
+              | None ↦ specs.in_flight self ≡ true → now.nanos - specs.asked self < specs.long interval
+            ]
+        }
+    {
+        match self {
+            Outbound::InFlight { since } => {
+                if now.duration_since(since) >= stale_after(interval) { Some(Contact::Unanswered { since }) } else { None }
+            }
+            Outbound::Idle { .. } => None,
+        }
+    }
+}
+
+impl Liveness {
+    /// Both ends just heard each other.
+    pub fn new(now: Instant) -> Liveness
+        ensures { (result.heard ≡ now) × (specs.stale result.state ≡ false) × (specs.due result.state ≡ now.nanos) × (specs.waits result.state ≡ false) }
+    {
+        Liveness { heard: now, state: Contact::Live(Outbound::Idle { acked: now }) }
+    }
+
+    pub fn is_stale(&self) -> bool
+        ensures { result ≡ specs.stale self.now.state }
+    {
+        !matches!(self.state, Contact::Live(_))
+    }
+
+    /// When the connection becomes stale, if it isn't. `None` past the clock's range too.
+    pub fn stale_deadline(&self, interval: Duration) -> Option<Instant>
+        ensures {
+            elim result [
+              | Some it ↦ (specs.stale self.now.state ≡ false) × (it.nanos ≡ specs.quiet self.now + specs.long interval)
+              | None ↦ specs.stale self.now.state ≡ false → 2 ^ 64 ≤ specs.quiet self.now + specs.long interval
+            ]
+        }
+    {
+        let Contact::Live(outbound) = self.state else { return None };
+        let start = match outbound {
+            Outbound::Idle { .. } => self.heard,
+            Outbound::InFlight { since } => if since.to_nanos() < self.heard.to_nanos() { since } else { self.heard },
+        };
+        start.checked_add(stale_after(interval))
+    }
+
+    /// When the path of the data has to ask whether the peer hears us, whatever we hear: an interval after it last did, or after
+    /// what waits since. It isn't sooner by any jitter, so that a peer that asks first gets our question with its ACK.
+    pub fn outbound_due(&self, interval: Duration) -> Option<Instant>
+        ensures {
+            elim result [
+              | Some it ↦ it.nanos ≡ specs.due self.now.state + specs.nanos interval
+              | None ↦ 2 ^ 64 ≤ specs.due self.now.state + specs.nanos interval
+            ]
+        }
+    {
+        let from = match self.state {
+            Contact::Live(Outbound::Idle { acked }) => acked,
+            Contact::Unheard(Outbound::Idle { acked }) => acked,
+            Contact::Live(Outbound::InFlight { since }) => since,
+            Contact::Unheard(Outbound::InFlight { since }) => since,
+            Contact::Unanswered { since } => since,
+        };
+        from.checked_add(interval)
+    }
+
+    /// Whether an ACK that would go out alone should ask, so that nothing else has to by the end of the interval.
+    ///
+    /// It should from half of the interval on. A peer with the same interval asks up to an eighth sooner, so with all of it we would
+    /// miss that ACK. If the peer sends at any steady rate of at least one packet in each interval, some ACK is in the second half.
+    pub fn wants_proof(&self, now: Instant, interval: Duration) -> bool
+        ensures { result ≡ not (specs.waits self.now.state) && leb (specs.nanos interval / 2) (now.nanos - specs.due self.now.state) }
+    {
+        let acked = match self.state {
+            Contact::Live(Outbound::Idle { acked }) => acked,
+            Contact::Unheard(Outbound::Idle { acked }) => acked,
+            _ => return false,
+        };
+        now.duration_since(acked).as_nanos() >= interval.as_nanos() / 2
+    }
+
+    /// Something that the peer has to acknowledge went out. What already waits goes on doing that, whatever is sent again.
+    #[inline]
+    pub fn on_sent(&mut self, now: Instant)
+        ensures { self.new ≡ record { heard = self.old.heard; state = specs.sent_at self.old.state now } }
+    {
+        match self.state {
+            Contact::Live(Outbound::Idle { .. }) => self.state = Contact::Live(Outbound::InFlight { since: now }),
+            Contact::Unheard(Outbound::Idle { .. }) => self.state = Contact::Unheard(Outbound::InFlight { since: now }),
+            _ => {}
+        }
+    }
+
+    /// The time that `stale_deadline` gave came.
+    pub fn on_timeout(&mut self, now: Instant, interval: Duration)
+        ensures { (self.new.heard ≡ self.old.heard) × (specs.stale self.new.state ≡ true) × (specs.due self.new.state ≡ specs.due self.old.state) × (specs.waits self.new.state ≡ specs.waits self.old.state) }
+    {
+        if let Contact::Live(outbound) = self.state {
+            self.state = match outbound.unanswered(now, interval) {
+                Some(state) => state,
+                None => Contact::Unheard(outbound),
+            };
+        }
+    }
+
+    /// The peer said something. Returns whether that ended staleness: not if something waited for an answer for too long.
+    pub fn on_heard(&mut self, now: Instant, interval: Duration) -> bool
+        ensures {
+            (self.new.heard ≡ self.old.heard) × (specs.due self.new.state ≡ specs.due self.old.state) × (specs.waits self.new.state ≡ specs.waits self.old.state)
+            × (specs.stale self.new.state ≡ specs.stale self.old.state && not result)
+        }
+        ensures ended { result ≡ true → specs.waits self.old.state ≡ true → now.nanos - specs.due self.old.state < specs.long interval }
+    {
+        let Contact::Unheard(outbound) = self.state else { return false };
+        self.state = match outbound.unanswered(now, interval) {
+            Some(state) => state,
+            None => Contact::Live(outbound),
+        };
+        !self.is_stale()
+    }
+
+    /// The peer heard us at `heard_us` or later, as it acknowledged a packet. That packet was on the path of the data if
+    /// `data_path`, which still has some that the peer has to acknowledge if `remaining`. Returns whether that ended staleness.
+    pub fn on_ack_progress(&mut self, now: Instant, heard_us: Instant, data_path: bool, remaining: bool) -> bool
+        ensures {
+            elim (specs.waits self.old.state && ltb heard_us.nanos (specs.due self.old.state)) [
+              | true ↦ (self.new ≡ self.old) × (result ≡ false)
+              | false ↦ (self.new ≡ record { heard = self.old.heard; state = specs.answered self.old.state now heard_us data_path remaining }) × (result ≡ specs.stale self.old.state)
+            ]
+        }
+    {
+        let recovered = self.is_stale();
+        let since = match self.state {
+            Contact::Live(Outbound::Idle { acked }) => return self.idle_heard(acked, heard_us, data_path, recovered),
+            Contact::Unheard(Outbound::Idle { acked }) => return self.idle_heard(acked, heard_us, data_path, recovered),
+            Contact::Live(Outbound::InFlight { since }) => since,
+            Contact::Unheard(Outbound::InFlight { since }) => since,
+            Contact::Unanswered { since } => since,
+        };
+        // It heard us before any of this waited, such as an ACK that it only now acknowledges.
+        if heard_us.to_nanos() < since.to_nanos() {
+            return false;
+        }
+        self.state = Contact::Live(if remaining { Outbound::InFlight { since: now } } else { Outbound::Idle { acked: heard_us } });
+        recovered
+    }
+
+    /// The peer heard us, and nothing waited on the path of the data. Another path's ACK doesn't put off the question there.
+    #[inline]
+    fn idle_heard(&mut self, acked: Instant, heard_us: Instant, data_path: bool, recovered: bool) -> bool
+        ensures { (self.new ≡ record { heard = self.old.heard; state = specs.heard_idle acked heard_us data_path }) × (result ≡ recovered) }
+    {
+        let acked = if data_path && acked.to_nanos() < heard_us.to_nanos() { heard_us } else { acked };
+        self.state = Contact::Live(Outbound::Idle { acked });
+        recovered
+    }
+}
+
+/// How much sooner than the interval a connection asks.
+///
+/// When everything stalls, all idle connections last heard their peers at the same time, and would ask in lockstep from then on. So
+/// each takes its own share off, and only ever asks sooner, as the idle timeout has no room for more.
+#[derive(Copy, Clone, Debug)]
+pub struct Jitter {
+    /// In parts of 2^16 of the interval, up to an eighth of it.
+    share: u64,
+    ghost least: { share ≤ 8192 },
+}
+
+/// The most that is taken off, in parts of 2^16.
+const MAX_SHARE: u64 = 1 << 13;
+
+impl Jitter {
+    /// The share of one side of the connection, whose client chose this first connection ID. The sides have different ones, or two
+    /// that once asked at the same time would do so forever.
+    ///
+    /// The ID is random, and the peer saw it, so its hash spreads connections and gives nothing away.
+    pub fn new(initial_dst_cid: &[u8], side: Side) -> Jitter {
+        let mut hash = mix(0xcbf2_9ce4_8422_2325, matches!(side, Side::Server) as u8);
+        let mut left = initial_dst_cid;
+        'bytes: while let [byte, rest @ ..] = left {
+            hash = mix(hash, *byte);
+            left = rest;
+        }
+        Jitter { share: (hash >> 32) % (MAX_SHARE + 1) }
+    }
+
+    /// The share that a random number gives, for a connection that has no such ID.
+    pub fn from_random(random: u64) -> Jitter {
+        Jitter { share: random % (MAX_SHARE + 1) }
+    }
+
+    /// When to ask a peer that wasn't heard for `interval`. An interval that doesn't fit counts as 584 years.
+    #[inline]
+    pub fn probe_after(self, interval: Duration) -> Duration
+        ensures { (specs.nanos result ≤ specs.short interval) × (specs.short interval - specs.nanos result ≤ specs.short interval / 8) }
+    {
+        let nanos = to_nanos(interval);
+        Duration::from_nanos(nanos - (nanos >> 16) * self.share)
+    }
+}
+
+/// A step of FNV-1a.
+#[inline]
+fn mix(hash: u64, byte: u8) -> u64 {
+    (hash ^ byte as u64).wrapping_mul(0x0100_0000_01b3)
+}

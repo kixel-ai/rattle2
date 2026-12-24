@@ -1,0 +1,156 @@
+//! Whether losses say that the path carries smaller datagrams than it did.
+//!
+//! It goes by the order and the sizes of the packets that were lost. Those lost in a row were probably lost for the same reason, and
+//! count as one burst. A burst is suspicious if each packet of it was larger than the least MTU, and larger than any that was
+//! acknowledged later, as a smaller MTU would explain that. More than [`THRESHOLD`] of them say that there is a black hole.
+
+/// The most suspicious bursts that aren't a black hole yet.
+const THRESHOLD: usize = 3;
+
+/// Packets lost in a row, without probes.
+#[derive(Copy, Clone, Debug)]
+struct Burst {
+    smallest: u16,
+    latest: u64,
+}
+
+#[derive(Copy, Clone, Debug)]
+pub struct Detector {
+    /// The size of the smallest packet of each suspicious burst.
+    suspicious: [u16; THRESHOLD + 1],
+    count: usize,
+    /// The burst that may go on.
+    current: Option<Burst>,
+    /// The last packet of size `acked_mtu` that was acknowledged since any suspicious burst.
+    largest: u64,
+    /// The largest size that was acknowledged since then, or the least MTU.
+    acked_mtu: u16,
+    /// What any path carries.
+    min_mtu: u16,
+    ghost few: { count ≤ 4 },
+}
+
+impl Detector {
+    pub fn new(min_mtu: u16) -> Detector
+        ensures { result.min_mtu ≡ min_mtu }
+    {
+        Detector { suspicious: [0; THRESHOLD + 1], count: 0, current: None, largest: 0, acked_mtu: min_mtu, min_mtu }
+    }
+
+    pub fn min_mtu(&self) -> u16
+        ensures { result ≡ self.now.min_mtu }
+    {
+        self.min_mtu
+    }
+
+    /// A probe was acknowledged. It's larger than all before it, so that no burst is suspicious now.
+    pub fn on_probe_acked(&mut self, packet: u64, size: u16)
+        ensures { self.new.min_mtu ≡ self.old.min_mtu }
+    {
+        self.count = 0;
+        self.acked_mtu = size;
+        // This may go back, if a later packet isn't found lost yet.
+        self.largest = packet;
+    }
+
+    /// Any other packet was acknowledged.
+    #[inline]
+    pub fn on_acked(&mut self, packet: u64, size: u16)
+        ensures { self.new.min_mtu ≡ self.old.min_mtu }
+    {
+        if size < self.acked_mtu {
+            return;
+        }
+        if size == self.acked_mtu {
+            // The MTU doesn't explain a burst before this one either.
+            self.largest = self.largest.max(packet);
+            return;
+        }
+        self.acked_mtu = size;
+        self.largest = packet;
+        self.keep_above(size);
+    }
+
+    /// Keeps the bursts of larger packets only.
+    #[inline(never)]
+    fn keep_above(&mut self, size: u16)
+        ensures { self.new.min_mtu ≡ self.old.min_mtu }
+    {
+        let mut kept = 0;
+        let mut at = 0;
+        'bursts: while at < self.count {
+            let smallest = self.suspicious[at];
+            if smallest > size {
+                self.suspicious[kept] = smallest;
+                kept += 1;
+            }
+            at += 1;
+        }
+        self.count = kept;
+    }
+
+    /// A packet that is no probe was lost.
+    pub fn on_lost(&mut self, packet: u64, size: u16)
+        ensures { self.new.min_mtu ≡ self.old.min_mtu }
+    {
+        let smallest = match &self.current {
+            Some(burst) if burst.latest.checked_add(1) == Some(packet) => burst.smallest.min(size),
+            _ => {
+                self.end_burst();
+                size
+            }
+        };
+        self.current = Some(Burst { smallest, latest: packet });
+    }
+
+    /// Whether there is a black hole, after all that were lost. If so, it starts over.
+    pub fn found(&mut self) -> bool
+        ensures { self.new.min_mtu ≡ self.old.min_mtu }
+    {
+        self.end_burst();
+        if self.count <= THRESHOLD {
+            return false;
+        }
+        self.count = 0;
+        true
+    }
+
+    /// The burst doesn't go on, and may be suspicious.
+    fn end_burst(&mut self)
+        ensures { self.new.min_mtu ≡ self.old.min_mtu }
+    {
+        let Some(burst) = self.current.take() else { return };
+        if burst.smallest <= self.min_mtu || (burst.latest < self.largest && burst.smallest <= self.acked_mtu) {
+            return;
+        }
+        // What was acknowledged before this burst says nothing any more. It would be better to know the largest since, but that takes
+        // the sizes of any number of packets, and too much suspicion is safe.
+        if burst.latest > self.largest {
+            self.acked_mtu = self.min_mtu;
+        }
+        if self.count <= THRESHOLD {
+            self.suspicious[self.count] = burst.smallest;
+            self.count += 1;
+        } else {
+            self.replace_least(burst.smallest);
+        }
+    }
+
+    /// Keeps the most suspicious bursts only: those of the largest packets.
+    #[inline(never)]
+    fn replace_least(&mut self, smallest: u16)
+        ensures { self.new.min_mtu ≡ self.old.min_mtu }
+    {
+        let mut least = 0;
+        let mut at = 1;
+        'bursts: while at <= THRESHOLD {
+            if self.suspicious[at] < self.suspicious[least] {
+                least = at;
+            }
+            at += 1;
+        }
+        if self.suspicious[least] < smallest {
+            self.suspicious[least] = smallest;
+        }
+    }
+}

@@ -1,0 +1,12 @@
+-- What a table of values by number has at each.
+from RattleGenerated.Prelude use None, Option, Some, List, ℕ, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌
+from Rattle.core.specs.Traits.Cmp use nat_cmp
+from Rattle.std.specs.Collections.BTree use lookup
+
+abbrev pub at : {V : Type 0} → List (ℕ × V) → ℕ → Option V
+at map id = lookup (nat_cmp id) map
+
+-- The lowest number from this one on that has a value.
+abbrev pub IsNext : {V : Type 0} → List (ℕ × V) → ℕ → Option ℕ → Type 0
+IsNext map from None = (k : ℕ) → from ≤ k → at map k ≡ None
+IsNext map from (Some id) = (from ≤ id) × (at map id ≢ None) × ((k : ℕ) → from ≤ k → k < id → at map k ≡ None)

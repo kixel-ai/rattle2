@@ -1,0 +1,44 @@
+-- Code that polls a future, for `task::receive_for`.
+from RattleGenerated.Prelude use ThisTarget
+mod Running ⦃this_target : ThisTarget⦄ where
+
+from Rattle.cancellation.contracts use task-receive-future-Hidden
+from Rattle.cancellation.crate.needs use
+    task-receive_for-returns-goal, task-receive_for-run_for-allowed-goal, task-run_for-poll-allowed-goal
+from Rattle.cancellation.specs use Outcome, as_poll
+from RattleDescriptions.Calls use panic
+from Rattle.slab.types use store-SliceRef
+from RattleGenerated.Prelude use None, Option, Some, inl, inr
+from std.Bool use false≢true
+from std.Path use sym
+
+pub task-run_for-poll-allowed {𝓁} : task-run_for-poll-allowed-goal {𝓁}
+task-run_for-poll-allowed _ known panics = inl (inl (_, _, known.polls.invariant, panics))
+
+pub task-receive_for-run_for-allowed {𝓁} : 
+    ⦃hidden : task-receive-future-Hidden {𝓁}⦄ → task-receive_for-run_for-allowed-goal {𝓁}
+task-receive_for-run_for-allowed known =
+    let future = known.receive.ensures in
+    elim [
+      | inl awaits ↦ elim awaits [
+          | inl (self, context, reached, panics) ↦
+              (future.promises.polls known.this-call self context reached).1 panic false≢true panics
+          | inr (last, _, _, panics) ↦ absurd ((future.promises.finishes known.this-call last).1 panics)
+        ]
+      | inr (last, result, reached, panics) ↦
+          (future.cancels.drops known.this-call last result reached).1 panic false≢true panics
+    ]
+
+pub task-receive_for-returns {𝓁} : ⦃hidden : task-receive-future-Hidden {𝓁}⦄ → task-receive_for-returns-goal {𝓁}
+task-receive_for-returns ⦃hidden⦄ known =
+    let future = known.receive.ensures in
+    let held = known.new.result in
+    let (last, reached, dropped) = known.run_for.ensures.value in
+    let Gives : Option (Option store-SliceRef) → Type 𝓁 = λ result.
+      hidden.Future.reaches known.receive.result last (as_poll result)
+      → Outcome known.args.need held.store.old.slabs held.stream.old result held.store.new.slabs held.stream.new in
+    rw (sym known.new.ensures.value.0, sym known.new.ensures.value.1)
+      (elim known.run_for.result as (λ result. Gives result) [
+        | None ↦ λ reached. (future.cancels.canceled last reached dropped).lower
+        | Some frame ↦ λ reached. (future.promises.ensures last frame reached).lower
+      ] reached)

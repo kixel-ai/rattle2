@@ -3,7 +3,7 @@
 from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, nat_cmp
 from Rattle.core.specs.Derive.Paths use nat-less
 from Rattle.std.specs.Collections.BTree use altered
-from Rattle.track_parts.specs use AllIn, GapsBelow, Keys, KeysBelow, KeysOutside, NotFor, NotInGaps, Outside, SameEnds
+from Rattle.track_parts.specs use AllIn, GapsBelow, Keys, KeysBelow, KeysOutside, NotFor, NotInGaps, Outside, Past, SameEnds
 from Rattle.track_parts.types use owed-Owed, table-Id, tail-Gap
 from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false,
@@ -36,10 +36,14 @@ pub behind_more : (next more : ℕ) (gaps : Gaps) → next ≤ more → GapsBelo
 behind_more _ _ [] _ _ = tt
 behind_more next more (_ ∷ rest) less all = (all.0, omega (less, all.1), all.2, behind_more next more rest less all.3)
 
+pub past_push : (from to : ℕ) (gaps : Gaps) (gap : tail-Gap) → Past from to gaps → (to < gap.first) ⊎ (gap.last < from)
+    → Past from to (gaps ++ [ gap ])
+past_push _ _ [] _ _ one = (one, tt)
+past_push from to (_ ∷ rest) gap all one = (all.0, past_push from to rest gap all.1 one)
+
 pub outside_push : (key : ℕ) (gaps : Gaps) (gap : tail-Gap) → Outside key gaps → (key < gap.first) ⊎ (gap.last < key)
     → Outside key (gaps ++ [ gap ])
-outside_push _ [] _ _ one = (one, tt)
-outside_push key (_ ∷ rest) gap all one = (all.0, outside_push key rest gap all.1 one)
+outside_push key = past_push key key
 
 pub outside_above : (next key : ℕ) (gaps : Gaps) → GapsBelow next gaps → next ≤ key → Outside key gaps
 outside_above _ _ [] _ _ = tt

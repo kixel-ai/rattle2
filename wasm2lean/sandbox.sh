@@ -20,7 +20,7 @@ else
 	shift
 fi
 
-root=$(nix build --no-link --print-out-paths "$repo#rattle-root")
+root=$("$repo/rattle/sandbox.sh" --root)
 exec bwrap --unshare-all --die-with-parent --new-session --clearenv \
 	--setenv PATH /lean/bin:/usr/bin --setenv HOME /tmp --setenv LANG C.UTF-8 --setenv PYTHONPATH /wasm2lean \
 	--setenv PYTHONDONTWRITEBYTECODE 1 --setenv LEAN_BIN /lean/bin --setenv LEAN_PATH /wasm2lean/lean/.lake/build/lib/lean:/work \

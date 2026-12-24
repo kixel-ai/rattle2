@@ -96,7 +96,8 @@ pub extern "C" fn rattle2_bench_port(bench: &Bench) -> u16 {
     bench.socket.local_addr().unwrap().port()
 }
 
-/// Seals each packet in place, after a header of fixed bytes.
+/// Seals each packet in place, after a header of fixed bytes. Every call uses the same numbers again, which `encrypt` forbids and
+/// nothing here checks. That is for a benchmark only, whose packets nobody sends.
 #[unsafe(no_mangle)]
 pub extern "C" fn rattle2_bench_seal(bench: &mut Bench) {
     'packets: for number in 0..PACKETS {
@@ -123,13 +124,13 @@ pub extern "C" fn rattle2_bench_open(bench: &mut Bench) -> usize {
     genuine
 }
 
-/// Writes each packet with the header that `kuic_packet` makes, and returns whether it could.
+/// Writes each packet with the header that `kuic_packet` makes, and returns whether it could. It uses numbers again too.
 #[unsafe(no_mangle)]
 pub extern "C" fn rattle2_bench_write(bench: &mut Bench) -> bool {
     bench.packets.clear();
     let mut is_whole = true;
     'packets: for number in 0..PACKETS as u64 {
-        is_whole &= packet::seal(&mut bench.packets, &bench.client, number, &PAYLOAD);
+        is_whole &= packet::seal(&mut bench.packets, &mut bench.client, number, &PAYLOAD);
     }
     is_whole
 }

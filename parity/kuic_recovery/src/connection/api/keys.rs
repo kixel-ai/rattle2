@@ -9,7 +9,7 @@ use crate::packet::{FixedLengthConnectionIdParser, PartialDecode, SpaceId};
 use crate::{ResetToken, TransportErrorCode, instant, path};
 use bytes::BytesMut;
 
-struct Mask;
+pub(super) struct Mask;
 
 impl Mask {
     fn apply(packet: &mut [u8], number_at: usize, hides: bool) {
@@ -37,7 +37,7 @@ impl HeaderKey for Mask {
     }
 }
 
-struct Seal(u8);
+pub(super) struct Seal(pub(super) u8);
 
 impl Seal {
     fn key(&self, path: path::Id, number: u64) -> u8 {
@@ -89,7 +89,7 @@ pub(crate) fn protect(
 ) {
     packet.extend([0; 3]);
     let len = packet.len();
-    if header_len <= len - 3 && len >= number_at + 6 {
+    if header_len <= len - 3 && len >= number_at + 6 && number <= LAST {
         Seal(secret).encrypt(path::Id(path), number, packet, header_len);
         Mask.encrypt(number_at, packet);
     }

@@ -1,0 +1,133 @@
+-- What a store's steps do to a piece, and how far a receiver is after each.
+from RattleGenerated.Prelude use ThisTarget
+mod Pieces ⦃this_target : ThisTarget⦄ where
+
+from Rattle.cancellation.specs use Emptied, Ends, Going, Holds, LetGo, Reads, Received, Slabs, closed
+from Rattle.cancellation.types use stream-End, stream-Stream
+from Rattle.slab.specs use Accounts, Follows, Held, Unmoved, content
+from Rattle.slab.types use store-SliceRef
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], drop, length, min, take, ℕ, ◌+◌, ◌++◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌
+from RattleOwnership.References use RefValue
+from native.List use drop-drop, length-drop, take-add, take-take
+from std.List use append-nil
+from std.Path use ap, refl, sym, ◌∙◌
+
+unmoved : (slabs : Slabs) (pieces : List store-SliceRef) → Unmoved slabs slabs pieces
+unmoved _ [] = record { }
+unmoved slabs (_ ∷ rest) = (refl, unmoved slabs rest)
+
+then : (a b c : Slabs) (pieces : List store-SliceRef) → Unmoved a b pieces → Unmoved b c pieces → Unmoved a c pieces
+then _ _ _ [] _ _ = record { }
+then a b c (_ ∷ rest) (one, first) (other, second) = (other ∙ one, then a b c rest first second)
+
+pub still : (slabs : Slabs) → Holds slabs None slabs []
+still slabs _ others accounts = (accounts, unmoved slabs others, refl)
+
+pub same : (first now : Slabs) (piece : Option store-SliceRef) (got got' : List ℕ) → got ≡ got'
+    → Holds first piece now got → Holds first piece now got'
+same _ _ _ _ _ e held lost others accounts = let (a, b, c) = held lost others accounts in (a, b, c ∙ e)
+
+pub kept_none : (first now : Slabs) (piece : Option store-SliceRef) (got bytes : List ℕ)
+    → Holds first piece now got → Holds first piece now (got ++ take 0 bytes)
+kept_none first now piece got _ = same first now piece got _ (sym (append-nil got))
+
+-- Steps that leave all pieces alone.
+pub after : (first old new : Slabs) (piece : Option store-SliceRef) (got : List ℕ)
+    → Holds first piece old got → Follows old [] new → Holds first piece new got
+after first old new None _ held follows lost others accounts =
+    let (a, b, c) = held lost others accounts in
+    let (d, e) = follows lost others a in (d, then first old new others b e, c)
+after first old new (Some piece) _ held follows lost others accounts =
+    let (a, b, c) = held lost others accounts in
+    let (d, e) = follows lost (piece ∷ others) a in (d, then first old new others b e.1, e.0 ∙ c)
+
+pub appended : (first old new : Slabs) (piece : store-SliceRef) (got more : List ℕ)
+    → Holds first None old got → Follows old [ piece ] new → content new piece ≡ more
+    → Holds first (Some piece) new (got ++ more)
+appended first old new _ _ more held follows is lost others accounts =
+    let (a, b, c) = held lost others accounts in
+    let (d, e) = follows lost others a in (d, then first old new others b e, is ∙ ap (λ got. got ++ more) c)
+
+pub extended : (first old new : Slabs) (piece piece' : store-SliceRef) (got more : List ℕ)
+    → Holds first (Some piece) old got
+    → ((lost : ℕ → ℕ) (others : List store-SliceRef) → Accounts old lost (piece ∷ others)
+        → Accounts new lost (piece' ∷ others) × Unmoved old new others)
+    → (Held old piece → content new piece' ≡ content old piece ++ more)
+    → Holds first (Some piece') new (got ++ more)
+extended first old new _ _ _ more held keeps is lost others accounts =
+    let (a, b, c) = held lost others accounts in
+    let (d, e) = keeps lost others a in
+    (d, then first old new others b e, is a.2.0 ∙ ap (λ got. got ++ more) c)
+
+pub released : (old new : Slabs) (piece : store-SliceRef)
+    → ((lost : ℕ → ℕ) (others : List store-SliceRef) → Accounts old lost (piece ∷ others)
+        → Accounts new lost others × Unmoved old new others)
+    → Emptied old (Some piece) new
+released old new _ keeps first _ held lost others accounts =
+    let (a, b, _) = held lost others accounts in
+    let (c, d) = keeps lost others a in (c, then first old new others b d, refl)
+
+pub nothing : (slabs : Slabs) → Emptied slabs None slabs
+nothing _ _ _ held lost others accounts = let (a, b, _) = held lost others accounts in (a, b, refl)
+
+-- A drop of nothing leaves all pieces alone.
+pub follows : (old new : Slabs) → Emptied old None new → Follows old [] new
+follows old _ emptied lost others accounts = let (a, b, _) = emptied old [] (still old) lost others accounts in (a, b)
+
+-- ---- How far it is
+
+pub begins : (need : ℕ) (slabs : Slabs) (all : List ℕ) → Going need slabs all None slabs all 0
+begins _ slabs _ = (omega, omega, refl, still slabs)
+
+joined : (have n : ℕ) (all rest bytes : List ℕ) → rest ≡ drop have all → bytes ≡ take (length bytes) rest → n ≤ length bytes
+    → take have all ++ take n bytes ≡ take (have + n) all
+joined have n all rest bytes at is most =
+    let cut : take n bytes ≡ take n (drop have all) =
+          ap (take n) (is ∙ ap (take (length bytes)) at) ∙ take-take n (length bytes) (drop have all)
+          ∙ ap (λ m. take m (drop have all)) (grind only most) in
+    ap (λ more. take have all ++ more) cut ∙ sym (take-add have n all)
+
+-- After a read of these bytes, of which it kept `n`, it has `have'`.
+mod _ (need : ℕ) (first : Slabs) (all : List ℕ) (piece piece' : Option store-SliceRef) (now now' : Slabs) (rest rest' : List ℕ)
+    (have have' n : ℕ) (bytes : RefValue (List ℕ))
+    (going : Going need first all piece now rest have) (reads : Reads rest (Some bytes) rest') (sum : have + n ≡ have')
+    (keeps : (first : Slabs) (got : List ℕ) → Holds first piece now got → Holds first piece' now' (got ++ take n bytes.now)) where
+  pub took : n ≤ length bytes.now → (have' ≤ length all) × Holds first piece' now' (take have' all)
+  took few = (
+      grind only (going.1, few, reads.2, sum, ap length going.2, length-drop have all),
+      same first now' piece' _ _
+        (joined have n all rest bytes.now going.2 reads.0 few ∙ ap (λ m. take m all) sum) (keeps first (take have all) going.3))
+
+  pub goes_on : n ≡ length bytes.now → have' ≤ need → Going need first all piece' now' rest' have'
+  goes_on whole below =
+      let (fits, held) = took (omega only whole) in
+      let next : rest' ≡ drop have' all =
+            reads.1 ∙ ap (drop (length bytes.now)) going.2 ∙ drop-drop (length bytes.now) have all
+            ∙ ap (λ m. drop m all) (omega only (whole, sum)) in
+      (below, fits, next, held)
+
+-- ---- How it ends
+
+pub stopped : (first now new : Slabs) (piece : Option store-SliceRef) (got : List ℕ) (stream : stream-Stream)
+    → Holds first piece now got → Emptied now piece new → stream.end ≡ Some stream-End.Stopped → LetGo first new stream
+stopped first _ _ _ got _ held emptied is = (emptied first got held, is)
+
+pub ended : (need have : ℕ) (first now new : Slabs) (before after : stream-Stream) (piece result : Option store-SliceRef)
+    (end : stream-End)
+    → Holds first piece now (take have before.rest.now) → have ≤ length before.rest.now
+    → Ends need have piece now result end new → after.end ≡ Some end
+    → Received need first before result new after
+ended _ _ _ _ _ _ _ None _ stream-End.Read _ _ (_, _, some, _) _ = absurd (some refl)
+ended _ _ _ _ _ _ _ (Some _) _ stream-End.Read held fits (all, is, _, stays) at =
+    rw (is, stays, sym all) (held, fits, at)
+ended _ have first now new before after piece _ stream-End.Stopped held _ (is, emptied) at =
+    rw is (stopped first now new piece (take have before.rest.now) after held emptied at)
+
+pub ended_early : (need have : ℕ) (first now new : Slabs) (all : List ℕ) (after : stream-Stream)
+    (piece result : Option store-SliceRef) (end : stream-End)
+    → Holds first piece now (take have all) → Ends need have piece now result end new → end ≡ stream-End.Stopped
+    → after.end ≡ Some end → LetGo first new after
+ended_early _ _ _ _ _ _ _ _ _ stream-End.Read _ _ wrong _ = absurd (cc only wrong)
+ended_early _ have first now new all after piece _ stream-End.Stopped held (_, emptied) _ at =
+    stopped first now new piece (take have all) after held emptied at

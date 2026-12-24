@@ -1,0 +1,120 @@
+//! One subscriber's work, written twice under one contract: a frame comes on a stream into a slab. Whoever stops early must
+//! leave no piece of the slab behind, and tell the peer to stop. [`steps`] has it as a sans-IO core, and [`task`] as an
+//! `async fn`. What we learned is in the README, under "Cancellation".
+//!
+//! `cancellation` compares both, stopped after any number of waits, and exits with 0 if they agree. `cancellation VERSION
+//! FRAMES BYTES CHUNK`, for `just cancellation-sim`, receives so many frames with one of them.
+#![targets("x86_64-linux")]
+#![never_panics]
+
+mod pieces;
+mod steps;
+mod stream;
+mod task;
+
+use slab::store::StreamSlab;
+use std::ffi::OsString;
+use stream::{End, Stream};
+
+const SLAB: u32 = 1 << 16;
+
+/// What was left once a receiver was gone: whether it ended by itself, its bytes, how the stream ended, and how many bytes a
+/// store of one slab still has room for.
+#[derive(Drop, PartialEq, Eq)]
+struct Left {
+    is_over: bool,
+    frame: Option<Vec<u8>>,
+    end: Option<End>,
+    is_free: bool,
+}
+
+fn run(is_task: bool, waits: u32, bytes: &[u8], need: u32, size: u32) -> Left {
+    let mut store = StreamSlab::new(size, 1);
+    let mut stream = Stream::new(bytes, 3);
+    let result = if is_task {
+        task::receive_for(waits, &mut store, &mut stream, need)
+    } else {
+        steps::receive_for(waits, &mut store, &mut stream, need)
+    };
+    let is_over = result.is_some();
+    let mut frame = None;
+    if let Some(Some(piece)) = result {
+        frame = store.get(&piece).map(|it| it.to_vec());
+        store.release(piece);
+    }
+    let whole = Vec::zeroed(size as usize);
+    // The only slab takes as much as it ever does, so nobody has a piece of it.
+    let is_free = store.append(whole.as_slice()).is_some_and(|it| it.len() == size);
+    Left { is_over, frame, end: stream.end(), is_free }
+}
+
+/// Both leave the same, whenever they are stopped, and it is what it should be.
+#[partial]
+fn agree(sent: usize, need: u32, size: u32) -> bool {
+    let bytes = b"one frame of a group";
+    let Some(bytes) = bytes.get(..sent) else { return false };
+    for waits in 0..12 {
+        let steps = run(false, waits, bytes, need, size);
+        if steps != run(true, waits, bytes, need, size) || !steps.is_free {
+            return false;
+        }
+        let is_whole = steps.end == Some(End::Read);
+        if is_whole != steps.frame.is_some() || !is_whole && steps.end != Some(End::Stopped) {
+            return false;
+        }
+        if let Some(frame) = &steps.frame {
+            if Some(frame.as_slice()) != bytes.get(..need as usize) {
+                return false;
+            }
+        }
+        // It waits after each 3 bytes, and once more to hear of an end.
+        if waits as usize > sent / 3 + 1 && !steps.is_over {
+            return false;
+        }
+    }
+    true
+}
+
+#[partial]
+fn check() -> bool {
+    // A whole frame, one with more behind it, one that ends too soon, one with no bytes, and one that is larger than a slab.
+    agree(10, 10, 32) && agree(20, 10, 32) && agree(9, 10, 32) && agree(3, 0, 32) && agree(20, 20, 10)
+}
+
+/// How many frames came whole.
+#[partial]
+fn repeat(version: usize, frames: usize, bytes: &[u8], chunk: usize) -> usize {
+    let mut store = StreamSlab::new(SLAB, 4);
+    let need = u32::try_from(bytes.len()).unwrap_or(0);
+    let mut whole = 0usize;
+    for _ in 0..frames {
+        let mut stream = Stream::new(bytes, chunk.max(1));
+        let piece = match version {
+            0 => steps::receive_for(u32::MAX, &mut store, &mut stream, need).flatten(),
+            1 => task::receive_for(u32::MAX, &mut store, &mut stream, need).flatten(),
+            _ => task::receive_whole(&mut store, &mut stream, need),
+        };
+        if let Some(piece) = piece {
+            whole = whole.saturating_add(1);
+            store.release(piece);
+        }
+    }
+    whole
+}
+
+#[partial]
+#[unconfined]
+fn main() -> u8 {
+    let mut words = std::env::args_os();
+    words.next();
+    let Some(version) = number(words.next()) else { return if check() { 0 } else { 1 } };
+    let (Some(frames), Some(size), Some(chunk)) = (number(words.next()), number(words.next()), number(words.next())) else {
+        return 2;
+    };
+    let bytes = Vec::zeroed(size);
+    if repeat(version, frames, bytes.as_slice(), chunk) == frames { 0 } else { 1 }
+}
+
+fn number(word: Option<OsString>) -> Option<usize> {
+    word?.to_str()?.parse().ok()
+}

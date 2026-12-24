@@ -1,0 +1,165 @@
+//! Runs all of the decisions on a text, and tells what they gave as another.
+//!
+//! `parity/msf` compiles this file as Rust, with moq's own crates behind `api`. So the two run the same steps, and their answers
+//! have to be the same bytes. A text has a thing on each line, whose fields have a tab between them. A field that may be
+//! missing starts with `=` if it is there.
+
+use super::api::{self, Shown, Track};
+
+/// A text of parts, such as lines.
+#[derive(Clone, Copy)]
+struct Parts<'a> {
+    text: &'a str,
+    separator: char,
+}
+
+impl<'a> Parts<'a> {
+    fn lines(bytes: &'a [u8]) -> Parts<'a> {
+        Parts { text: std::str::from_utf8(bytes).unwrap_or(""), separator: '\n' }
+    }
+
+    fn fields(line: &'a str) -> Parts<'a> {
+        Parts { text: line, separator: '\t' }
+    }
+
+    /// Empty if there is no such part.
+    fn at(&self, index: usize) -> &'a str {
+        self.text.split(self.separator).nth(index).unwrap_or("")
+    }
+
+    fn option(&self, index: usize) -> Option<String> {
+        self.at(index).strip_prefix('=').map(|it| it.to_string())
+    }
+
+    fn number(&self, index: usize) -> Option<u64> {
+        self.at(index).parse::<u64>().ok()
+    }
+
+    fn small(&self, index: usize) -> Option<u32> {
+        self.at(index).parse::<u32>().ok()
+    }
+}
+
+fn put(out: &mut String, name: &str, value: &str) {
+    out.push_str(name);
+    out.push(' ');
+    out.push_str(value);
+    out.push('\n');
+}
+
+fn put_option(out: &mut String, name: &str, value: Option<&str>) {
+    match value {
+        Some(value) => {
+            out.push('=');
+            put(out, name, value);
+        }
+        None => put(out, name, ""),
+    }
+}
+
+fn put_number(out: &mut String, name: &str, value: Option<u128>) {
+    match value {
+        Some(value) => put(out, name, &value.to_string()),
+        None => put(out, name, "none"),
+    }
+}
+
+fn put_bool(out: &mut String, name: &str, value: bool) {
+    put(out, name, if value { "yes" } else { "no" });
+}
+
+/// The catalog's path, and then a track on each line.
+pub fn tracks(bytes: &[u8]) -> String {
+    let lines = Parts::lines(bytes);
+    let mut out = String::new();
+    let mut tracks: Vec<Track> = Vec::new();
+    for line in lines.text.split('\n').skip(1) {
+        let fields = Parts::fields(line);
+        tracks.push(Track {
+            name: fields.at(0).to_string(),
+            namespace: fields.option(1),
+            packaging: fields.at(2).to_string(),
+            role: fields.option(3),
+            codec: fields.option(4),
+            channels: fields.at(5).parse::<u8>().ok(),
+            samplerate: fields.small(6),
+            channel_config: fields.option(7),
+            width: fields.small(8),
+            height: fields.small(9),
+            framerate: fields.number(10),
+            group: fields.number(11),
+        });
+    }
+    let fit = api::renditions_fit(&tracks);
+    put_bool(&mut out, "fit", fit);
+    if !fit {
+        return out;
+    }
+    match api::list(lines.at(0), &tracks) {
+        Err(error) => put(&mut out, "refused", &error),
+        Ok((all, interval)) => {
+            for it in &all {
+                let it: &Shown = it;
+                put(&mut out, it.section, &it.name);
+                put(&mut out, "container", &it.container);
+                put_option(&mut out, "broadcast", it.broadcast.as_deref());
+                put_number(&mut out, "framerate", it.framerate.map(|it| it as u128));
+                put_number(&mut out, "samplerate", it.samplerate.map(|it| it as u128));
+                put_number(&mut out, "channels", it.channels.map(|it| it as u128));
+            }
+            put_number(&mut out, "interval", interval.map(|it| it as u128));
+        }
+    }
+    out
+}
+
+/// On each line an entry, as `e`, its identifier, its kind and its data, or a track, as `t`, its data and what it points to.
+pub fn inits(bytes: &[u8]) -> String {
+    let lines = Parts::lines(bytes);
+    let mut out = String::new();
+    let mut entries: Vec<(String, String, String)> = Vec::new();
+    let mut tracks: Vec<(Option<String>, Option<String>)> = Vec::new();
+    for line in lines.text.split('\n') {
+        let fields = Parts::fields(line);
+        if fields.at(0) == "e" {
+            entries.push((fields.at(1).to_string(), fields.at(2).to_string(), fields.at(3).to_string()));
+        } else if fields.at(0) == "t" {
+            tracks.push((fields.option(1), fields.option(2)));
+        }
+    }
+    match api::read_inits(&entries, &tracks) {
+        Err(error) => put(&mut out, "refused", &error),
+        Ok(all) => {
+            for it in &all {
+                put_option(&mut out, "has", it.as_deref());
+            }
+            out.push_str(&api::write_inits(&all));
+        }
+    }
+    out
+}
+
+/// A text, another, and a number as its kind and its digits: `w` for a whole one, and `f` for the bits of a float.
+pub fn values(bytes: &[u8]) -> String {
+    let lines = Parts::lines(bytes);
+    let mut out = String::new();
+    let (text, other) = (lines.at(0), lines.at(1));
+    put(&mut out, "packaging", &api::packaging(text));
+    put(&mut out, "role", &api::role(text));
+    put_bool(&mut out, "reserved", api::is_reserved(text));
+    match api::place(text, other) {
+        Ok(it) => put_option(&mut out, "place", it.as_deref()),
+        Err(error) => put(&mut out, "nowhere", &error),
+    }
+    let number = lines.at(2);
+    let digits = number.get(1..).unwrap_or("").parse::<u64>().unwrap_or(0);
+    let is_whole = number.starts_with('w');
+    put_bool(&mut out, "version", api::reads_version(is_whole, digits));
+    let group = api::read_group(is_whole, digits);
+    put_number(&mut out, "group", group);
+    if let Some(group) = group {
+        put_number(&mut out, "written", api::write_group(group));
+    }
+    put_number(&mut out, "writes", api::write_group(digits as u128 * 1_000_003));
+    out
+}

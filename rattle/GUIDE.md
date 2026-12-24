@@ -58,6 +58,24 @@ pub fn redeem_all(mut tickets: Vec<Ticket>) {
 - `Some(_) => unreachable!()` loses a linear value. Write `Some(_x) => unreachable!()`.
 - Safe Rust can forget anything, so `mir2rs` refuses a public linear type. Use it inside, as [`wait`](wait/src/ticket.rt) does.
 
+### Work that can be stopped
+
+[`cancellation`](cancellation/src) has one receiver as steps and as an `async fn`. [We keep the steps](../README.md#cancellation).
+
+- **Make the state linear, with one `end(self, ..)`** for success and for every way to stop. Then nobody can forget to clean up, not even by `mem::forget`. A `Drop` or a `canceled` clause misses that.
+- **State progress, or a stuck session passes.** `#[total]` says that a step ends, and not that it did something. Let "more" promise that it took all bytes, that there were some, and that it still lacks some:
+
+```rattle
+ensures progress {
+    result ≡ types.steps-Step.More
+    → (self.new.have ≡ self.old.have + length bytes.now) × (0 < length bytes.now) × (self.new.have < self.new.need)
+}
+```
+
+- Then the driver can promise a result once it had more turns than some measure of its input. That is a loop invariant on a sum: the measure now, plus the turns at the start, is at most the measure at the start, plus the turns now.
+- **No clause can say that a future is ever ready.** One that waits forever is proven `#[total]`, whatever its `ensures`.
+- If you do write an `async fn`, give it a `canceled` clause, and **take the guard as an argument.** Before the first poll none of its body runs, so a guard that the body makes isn't there yet. `#[linear]` in front of it allows linear values across an `await`, but then nothing can drop it.
+
 ### Borrows and what a clause sees
 
 | Where | `xs: &T` | `v: &mut T` |
@@ -112,7 +130,7 @@ bump = record { with_level-count-ghosts = record { level = some 0 } }
 - **Never `drop(guard)`.** Through that bound it pays no debt, and `owes_nothing` stays open. End the scope, or call `guard.unlock()`, which only a `Mutex`'s guard has.
 - Nothing is poisoned: `lock()` gives the guard and a thread's `join()` its value, with no `unwrap()`.
 - Take what you need, unlock, and only then wake or call back.
-- **A drop that locks says so,** as in `fn drop(&mut self) total_if { 4 < this-call.lock_limit };`, and so does each type that owns one. Then dropping the last `Arc` under that lock is refused, as [`hls/bugs.py`](hls/bugs.py) shows. Put each lock's level in a `ghost` field, and `auto` does the rest.
+- **A drop that locks says so,** as in `fn drop(&mut self) total_if { 4 < this-call.lock_limit };`, and so does each type that owns one. Then dropping the last `Arc` under that lock is refused. Put each lock's level in a `ghost` field, and `auto` does the rest.
 - `Weak::upgrade` isn't total, so call it under no lock with a level. Under one, keep an `Arc` to a part that has no way back, and prune by `strong_count`.
 - `Condvar::wait` is never total. `std::sync::promise` is: `with_brand` gives a `Brand`, and `Condvar::promise` a `Promise` that has to be kept, a `Waiter` to sleep on and a `Flag` for the lock. Copy `$R/tests/library/promised`.
 
@@ -150,7 +168,7 @@ Before reaching for a `Mutex`, `unsafe`, or foreign glue, check [`.agents/skills
 
 ### Foreign calls
 
-What `std` lacks can come from C or Rust, by an `unsafe extern` block. Each contract there is an axiom, and a verdict with one covers the MIR and not the executable. [`native_ffi.sh`](native_ffi.sh) has the steps, `snek prove --foreign`, a link and `snek prove --image FILE --axiom CRATE`, and the [README](../README.md#foreign-calls) what they cost.
+What `std` lacks can come from C or Rust, by an `unsafe extern` block. Each contract there is an axiom, and a verdict with one covers the MIR and not the executable. The `[foreign]` of [`native_ffi`'s `snek.toml`](native_ffi/snek.toml) names the code and the list of axioms, `just prove` does the rest, and the [README](../README.md#foreign-calls) has what calls cost. For a new program, start with an empty list: the error has what belongs there.
 
 - **Ask for as few clauses as you can.** A `&mut [T]` keeps its length by its type, and a `u8` needs no bound. Leave out what the caller can check, and say nothing of the foreign side's own state.
 - **Test each axiom,** as [`native/tests/contracts`](../native/tests/contracts) does, and see a false one caught there. Rattle proves whatever it implies.

@@ -1,6 +1,6 @@
 //! Profiles, tiers and levels.
 
-use crate::bits::BitReader;
+use rbsp::bits::BitReader;
 use crate::error::{ensure, ParseError};
 use crate::trace::Trace;
 

@@ -210,6 +210,19 @@ A proof of "never panics" still allows an abort when an allocation fails, and sa
 - **Reuse a scratch `Vec` with `clear()`, or size it first.** For 4 items, a `Vec` that grows took 281 instructions, a sized one 259, `arena::local::Arena` 187 and a reused `Vec` 130. For 300 items, the last three are within 3%.
 - `arena::Arena<P>` takes every block back at once, and `bump::PerThread` is a global allocator that never frees and costs more in the kernel than it saves. We use neither, and `heap::Heap` is `std`'s allocator already. Neither of the two is in our standard library bundle, so list it as a crate of its own: `just prove $R/library/bump path/to/crate`, with folders and no `snek.toml`. `arena`'s files are links that the sandbox can't follow, so copy it first by `cp -RL`. Use `std::thread_local!`, and not `access::thread_local!`, which isn't in scope. Only `Vec` and `Box` take an allocator.
 
+- **A limit counts what a callee may do, not what it does.** `Box::{into_raw, from_raw}` and `Arc::ptr_eq` never allocate, but are limited to `allocations`, which allows waits too. `mem::forget` counts what the drop would do. Under `no_more`, keep the value in a `Vec` of one, whose `into_parts` and `from_raw_parts` are free of that, call `mem::forget_linear`, and tell two owners apart by a ghost name and not by `ptr_eq`.
+
+### Sharing without a lock
+
+Prefer one owner. Where a thread may never wait, or many read what one wrote, [`lock_free`](lock_free) has what worked, and the [README](../README.md#without-a-lock) what each costs.
+
+- **Never leave a shared place empty.** Let both sides only swap, each a value of its own. Then the invariant of the `AtomicPtr` is that it owns a value, `keeping_only_latest` proves the swap by hand once, and all above it is safe code.
+- **Say what must not change by a ghost key.** What comes out of a swap is any value that was put in, so its contract can only say that the first field is the same. Put a `std::cell::Seen` there.
+- **To show that a reader gets what a writer wrote,** give the writer a `history::Ledger` and each message a `Seen` of it. `Ledger::covers` then says that what was seen is how the log starts. It says nothing of what never arrives: test that with `loom`.
+- **Derive once, and prove that it fits.** `KeyedOnce<K, T>` with `Suits` holds only what suits its key, as in [`Derived`](lock_free/src/derived.rt). `set` gives the value back while another thread stores its own, so use that and don't wait.
+- **Give each writer a count of its own,** and have the reader add them up. With 4 threads that is over 100 times cheaper than a `fetch_add` that they share.
+- Write the order that you need, though Rattle makes `Relaxed` stronger: that is what a port to Rust would copy. On ARM64 the stronger one costs a writer about 3 ns, and a load nothing.
+
 ### Non-advertised low-level features
 
 Before reaching for a `Mutex`, `unsafe`, or foreign glue, check [`.agents/skills/rattle/references/features.md`](../.agents/skills/rattle/references/features.md) for the full table of low-level Rattle primitives (`Atomic<T>`, `KeyedOnce`/`SetOnce`/`TakeOnce`, `specs/Allows.antt` OOM-abort freedom, fallible/arena allocators, slice/bulk/math helpers, proof modularity, and native-only `asm fn`, linear `Future`s, and `std::os::linux` syscalls) with exact APIs, caveats, and `mir2rs` support.

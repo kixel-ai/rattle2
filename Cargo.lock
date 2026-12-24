@@ -678,6 +678,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lock_free"
+version = "0.0.0"
+dependencies = [
+ "loom",
+ "mir2rs",
+]
+
+[[package]]
 name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"

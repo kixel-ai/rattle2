@@ -66,4 +66,41 @@ impl Ledger {
         self.whole = whole;
         Seen { prefix }
     }
+
+    /// Whatever was seen of it is how it starts.
+    #[total]
+    pub fn covers(&mut self, seen: &mut Seen)
+        requires { self.old.name ≡ seen.old.name }
+        ensures same { (self.new ≡ self.old) × (seen.new ≡ seen.old) }
+        ensures starts { seen.old.items ≡ take (length seen.old.items) self.old.items }
+    {
+        let mut spare = Element::new();
+        std::mem::swap(&mut self.whole, &mut spare);
+        self.whole = spare.join(seen.copy().prefix);
+    }
+}
+
+impl Seen {
+    #[total]
+    pub fn copy(&mut self) -> Seen
+        ensures same { self.new ≡ self.old }
+        ensures copied { result ≡ self.old }
+    {
+        let mut spare = Element::new();
+        std::mem::swap(&mut self.prefix, &mut spare);
+        let (prefix, copied) = spare.split();
+        self.prefix = prefix;
+        Seen { prefix: copied }
+    }
+
+    /// Two views of one log, of which one starts the other. So they are the same if they are as long.
+    #[total]
+    pub fn agree(&mut self, other: &mut Seen)
+        requires { self.old.name ≡ other.old.name }
+        ensures same { (self.new ≡ self.old) × (other.new ≡ other.old) }
+        ensures agree { length self.old.items ≡ length other.old.items → self.old.items ≡ other.old.items }
+    {
+        let (one, two) = (self.copy(), other.copy());
+        let _both = one.prefix.join(two.prefix);
+    }
 }

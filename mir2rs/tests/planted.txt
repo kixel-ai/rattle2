@@ -19,6 +19,9 @@ fanout-leak | leak | fanout | interpreter | asan | LeakSanitizer
 fanout-race | race | fanout | threads | tsan | data race
 priority-order | order | moq_priority | interpreter | debug | unchecked_sub cannot overflow
 priority-leak | leak | moq_priority | interpreter | asan | LeakSanitizer
+lock_free-order | order | lock_free | interpreter | debug | left == right
+lock_free-leak | leak | lock_free | ring | asan | LeakSanitizer
+lock_free-race | race | lock_free | threads | tsan | data race
 slab-saturating | saturating | slab | interpreter | debug | left == right
 slab-precondition | subtraction | slab | interpreter | debug | unsafe precondition
 slab-bounds | bounds | slab | interpreter | debug | unsafe precondition

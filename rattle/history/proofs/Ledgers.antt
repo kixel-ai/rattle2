@@ -3,11 +3,13 @@ from RattleGenerated.Prelude use ThisTarget
 mod Ledgers ⦃this_target : ThisTarget⦄ where
 
 from Rattle.history.crate.needs use
-    impl-Ledger-append-needs, impl-Ledger-new-needs, impl-Ledger-witness-needs
+    impl-Ledger-append-needs, impl-Ledger-covers-needs, impl-Ledger-new-needs, impl-Ledger-witness-needs,
+    impl-Seen-agree-returns-clause-agree-goal, impl-Seen-copy-needs
 from Rattle.history.crate.proofs.Laws use
-    as_owner, as_seen, fits_appended, fits_same, laws
-from Rattle.core.specs.Threads.Algebra.Parts use Owned
-from Rattle.history.specs use Log, Model, listed_in, log_of, owner, seen
+    agreeing, as_owner, as_seen, covering, fits_appended, fits_copied, fits_same, laws
+from Rattle.core.specs.Threads.Algebra.Parts use IsValid, Owned, composed
+from Rattle.history.specs use Log, Model, composition, listed_in, log_of, owner, seen
+from native.List use length, take
 from std.List use List, [], ◌∷◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
@@ -62,4 +64,72 @@ impl-Ledger-witness = record {
       owner_seen known.split-whole.ensures.left);
   returns-clause-seen = λ known. grind only (
       known.fields_of-self.is, known.swap.ensures.unnamed-2, prefix_seen known.split-whole.ensures.right);
+}
+
+moved_prefix : {one other : Owned} → one ≡ other
+    → other.part ≡ seen (listed_in other.part)
+    → one.part ≡ seen (listed_in one.part)
+moved_prefix e is = subst (λ (it : Owned). it.part ≡ seen (listed_in it.part)) (sym e) is
+
+pub impl-Seen-copy {𝓁} : impl-Seen-copy-needs {𝓁}
+impl-Seen-copy = record {
+  split-prefix-requires-clause-laws = λ _. laws;
+  split-prefix-requires-clause-fits = λ known.
+      fits_copied _ (moved_prefix known.swap.ensures.unnamed-2 known.invariant_of-self.keeps);
+  invariant_of-result = λ known. record { keeps = (as_seen (part_of known.split-prefix.ensures.right)).0 };
+  invariant_of-self = λ known. record { keeps = (as_seen (part_of known.split-prefix.ensures.left)).0 };
+  returns-clause-same = λ known. grind only (
+      known.end-self, known.fields_of-self.is, known.swap.ensures.unnamed-2,
+      prefix_seen known.split-prefix.ensures.left);
+  returns-clause-copied = λ known. grind only (
+      known.fields_of-self.is, known.swap.ensures.unnamed-2, prefix_seen known.split-prefix.ensures.right);
+}
+
+agreed : {m n : Model} {whole : Owned} {name : _}
+    → m ≡ seen (listed_in m) → n ≡ seen (listed_in n)
+    → whole ≡ record { name = name; part = composed composition m n } → IsValid whole.part
+    → length (listed_in m) ≡ length (listed_in n)
+    → listed_in m ≡ listed_in n
+agreed {m} {n} is is_too joined valid =
+    agreeing (listed_in m) (listed_in n)
+      (subst IsValid (part_of joined ∙ (λ i. composed composition (is i) (is_too i))) valid)
+
+pub impl-Seen-agree-returns-clause-agree {𝓁} : impl-Seen-agree-returns-clause-agree-goal {𝓁}
+impl-Seen-agree-returns-clause-agree known long =
+    let same = agreed known.invariant_of-one.keeps known.invariant_of-two.keeps
+        known.join-_both.ensures.whole known.join-_both.ensures.valid in
+    grind only (known.fields_of-one.is, known.fields_of-two.is, known.copy.ensures.copied,
+      known.copy-2.ensures.copied, long, same)
+
+covered : {m n : Model} {it : Owned} {name : _}
+    → m ≡ owner (listed_in m) → n ≡ seen (listed_in n)
+    → it ≡ record { name = name; part = composed composition m n } → IsValid it.part
+    → (it.part ≡ owner (listed_in m)) × (listed_in n ≡ take (length (listed_in n)) (listed_in m))
+covered {m} {n} is is_too joined valid =
+    let part = part_of joined ∙ (λ i. composed composition (is i) (is_too i)) in
+    let (same, starts) = covering (listed_in n) (listed_in m) (subst IsValid part valid) in
+    (part ∙ same, starts)
+
+pub impl-Ledger-covers {𝓁} : impl-Ledger-covers-needs {𝓁}
+impl-Ledger-covers = record {
+  join-whole-requires = λ known. grind only (
+      known.requires, known.fields_of-self.is, known.swap.ensures.unnamed-2, known.copy.ensures.copied, known.fields_of-value.is);
+  invariant_of-self = λ known.
+      let owns = moved known.swap.ensures.unnamed-2 known.invariant_of-self.owns in
+      let both = covered owns known.invariant_of-value.keeps
+          known.join-whole.ensures.whole known.join-whole.ensures.valid in
+      record { owns = (as_owner both.0).0 };
+  returns-clause-same = λ known.
+      let owns = moved known.swap.ensures.unnamed-2 known.invariant_of-self.owns in
+      let both = covered owns known.invariant_of-value.keeps
+          known.join-whole.ensures.whole known.join-whole.ensures.valid in
+      grind only (
+        known.end-self, known.fields_of-self.is, known.swap.ensures.unnamed-2, known.copy.ensures.same,
+        known.join-whole.ensures.whole, (as_owner both.0).1);
+  returns-clause-starts = λ known.
+      let owns = moved known.swap.ensures.unnamed-2 known.invariant_of-self.owns in
+      let both = covered owns known.invariant_of-value.keeps
+          known.join-whole.ensures.whole known.join-whole.ensures.valid in
+      grind only (
+        known.fields_of-self.is, known.swap.ensures.unnamed-2, known.copy.ensures.copied, known.fields_of-value.is, both.1);
 }

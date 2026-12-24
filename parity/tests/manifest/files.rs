@@ -910,6 +910,9 @@ fn damage(random: &mut Random, text: &str) -> String {
 }
 
 /// Changes one of our own files at a time.
+///
+/// Each crate that comes or goes changes what is picked, so this asks only for much of what nearly any pick gives.
+/// `random` asks for each kind of fault.
 fn damaged(seed: u64) {
     let whole = ours();
     let mut random = Random(seed);
@@ -929,21 +932,7 @@ fn damaged(seed: u64) {
         }
         compare(&files, Faults::Any, &mut known, &mut seen);
     }
-    check(
-        &seen,
-        &[
-            ("commit", 5),
-            ("no dep", 30),
-            ("no pin", 4),
-            ("only ours", 10),
-            ("read", 80),
-            ("the same", 90),
-            ("toml", 9),
-            ("twice", 10),
-            ("unknown", 30),
-            ("value", 3),
-        ],
-    );
+    check(&seen, &[("read", 80), ("the same", 90)]);
 }
 
 #[test]

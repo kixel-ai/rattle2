@@ -11,6 +11,7 @@
 #[macro_use(plant)]
 extern crate rattle_ir;
 
+pub mod api;
 mod arms;
 mod body;
 mod boundary;

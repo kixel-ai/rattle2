@@ -1,38 +1,30 @@
-# [M] Write C and C++ with snek ffi
+# [M] Write C++, and one library of several crates, with snek ffi
 
 ## Goal
 
-`snek ffi CRATE --lang c,cpp --out FOLDER` writes a C header, a C++ header and the glue for a proven crate, from its `interface.txt` and MIR alone. It reads both with [`rattle-ir`](/rattle-ir), as `mir2rs` does.
+`snek ffi CRATE --lang cpp --out FOLDER` writes a C++ header over [the C ABI](/README.md#other-languages-without-rust2) of a proven crate, and one library can hold several crates. [`ffi`](/ffi) is then such a library, with no Rust of its own for C.
 
 Not in scope: other languages, and exporting a Rust crate.
 
 ## Plan
 
-**The collector**
+**C++**
 
-- Port rust2's `Api` from `ffi/ir/src/ir.rs`, and fill it from `rattle-ir`'s `Interface` in about 800 lines, in place of `nightly/extract`. It has no `rustc_private` and builds on our stable toolchain.
-- It takes what [`mir2rs` gives safe Rust](/README.md#what-safe-rust-can-call), and refuses the rest by name. The two share one check of what crosses, so they can't disagree. It is in [`surface.rs`](/mir2rs/src/surface.rs) of `mir2rs` today, tied to its emitter.
-- **Leaf calls.** Python's GIL and Kotlin's `@FastNative` make other threads wait for a call. rust2 allows that by two facts, `no_foreign_callback` and `no_block` (`ffi/c/src/abi/class.rs`). Fill them for a function that is `total` in `interface.txt`, from a walk over its MIR and all that it calls:
-  - `no_foreign_callback`: it reaches no callback and no [stand-in](/README.md#stand-ins).
-  - `no_block`: it reaches no futex and no loop, as in rust2. `#[total]` says that a loop ends, and not how soon.
-  - A function pointer or a `dyn` that the walk can't follow loses both.
+- Port the C++ generator (`ffi/cpp` in rust2) over [`Abi`](/snek-ffi/src/abi.rs), for what that has: a class for each object, its checked borrows, `std::variant` for an enum with fields, and exceptions for a failed status.
+- Commit its outline for `boundary`, as [C has one](/snek-ffi/surface).
+- Clang 23 refuses to compare a reference's address with null, which rust2's `mut_api_Fetch(Fetch &)` does.
 
-**C and C++**
+**One library of several crates**
 
-- Port the C ABI (`ffi/c/src/abi.rs`), the glue, the headers, the C++ generator, and the runtime `ffi/std` without its `future.rs`, since [we write no futures](/README.md#cancellation) in Rattle. Our runtime gets a name of its own, so it can't clash with the published `rust2-std`.
-- Port the lock: `api.json` next to a crate records what it exports, and a breaking change fails. Port the outlines in `ffi/*/surface` as snapshots that a review can read.
-
-**One package from several crates**
-
-- `rattle2-moq` in [`ffi`](/ffi) is a facade in Rust over `moq_wire` and `slab`, so it has no `interface.txt`. In its place, a package's manifest lists proven crates and what it exports of each. `snek ffi` then writes one library, with a module for each crate. A type that two crates use comes from the one that exports it, and a name that two share in one module is refused.
-- Make `ffi` such a package, and move its C there. Its Python and TypeScript stay on rust2 and the facade until their quests.
+- `rattle2-moq` in [`ffi`](/ffi) is a facade in Rust over `moq_wire`, `slab`, `moq_auth` and `moq_mux_core`, so it has no `interface.txt`. In its place, a library's manifest lists proven crates and what it exports of each. `snek ffi` then writes one library, with a module for each crate. A type that two crates use comes from the one that exports it, and a name that two share in one module is refused.
+- Make `ffi` such a library, and move its C there. Its Python and TypeScript stay on rust2 and the facade until their quests.
+- Say how large the library is, beside the 399 kB that `rattle2-moq`'s `.wasm` has now and the 99 kB it had before `moq_auth` and `moq_mux_core`.
 
 **Checks**
 
-- Run each exported function of `moq_wire`, `slab` and `boundary` from C and C++ by replaying the recorded calls of Rattle's interpreter. Keep what [`ffi/test.c`](/ffi/test.c) checks.
-- Compare with what rust2 writes today for the same crate: calls, copies and bytes across the boundary.
-- Run C and C++ under ASan, with leaked and doubly freed handles among the cases.
-- Plant in the collector and the glue a swapped argument, a wrong discriminant, a missing free, and a function that waits on a futex but counts as a leaf. See a test fail for each.
+- Have [the writer of the C replay](/snek-ffi/examples/replay) write C++ too, so that it makes each recorded call of `moq_wire`, `slab` and `boundary`. Keep what [`ffi/test.c`](/ffi/test.c) checks.
+- Compare calls, copies and bytes across the boundary with rust2's C++.
+- Run C++ under ASan, with leaked and doubly freed handles among the cases, and see it fail for a swapped argument, a wrong discriminant and a missing free, as [`planted.sh`](/snek-ffi/planted.sh) does for C.
 
 **Decisions**
 

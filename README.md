@@ -104,6 +104,7 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`kernels`](#a-start-code-and-the-low-level-helpers) finds the first `0 0 1` of a buffer with `Simd`, 32 places at a time | **Proven** by Rattle, about its MIR, [as below](#a-start-code-and-the-low-level-helpers) |
 | Those vectors become the right SSE2, AVX2, NEON and `simd128` instructions | **Tested**, [as below](#kernels-on-vectors) |
+| [`snek ffi`](#other-languages-without-rust2) gives C the functions of a proven crate, and says which of them [never wait](#leaf-calls) | **Tested**, [as below](#other-languages-without-rust2), against Rattle's interpreter and with planted mistakes |
 | [`native_ffi`](#foreign-calls), a program that calls `rustls`, `rind` and UDP in C, never panics, overflows or goes out of bounds | **Proven** by Rattle, about its MIR, if [25 axioms](rattle/native_ffi/native_ffi.verdict.axioms) about that foreign code hold |
 | Those axioms hold | **Tested**, [as below](#foreign-calls) |
 
@@ -1879,6 +1880,66 @@ That test found a difference that no test of Rust alone had: a declared length a
 | | Gives a negative time | 2 |
 | | Rounds to microseconds, where ours keeps the track's timescale | the rest |
 
+## Other languages without rust2
+
+`snek ffi` writes the C of a proven crate from its MIR and [`interface.txt`](rattle/slab/mir/interface.txt), with no `rustc` and no rust2. It is [a port](snek-ffi/src/lib.rs) of rust2's generator and [its runtime](snek-std/src/lib.rs), for what Rattle has. Nothing here uses it yet: `rattle2-moq` and its three languages stay on rust2 until [their quests](quest/m13/README.md).
+
+```bash
+rattle/snek.sh ffi slab --lang c --out FOLDER # slab.h, snek/std.h and the Rust under them
+```
+
+```c
+snek_status status = 0;
+slab_Cache *cache = slab_Cache_new(65536, 64, 1 << 20);
+slab_TrackId *track = slab_Cache_open(cache, &status);
+slab_GroupId *group = slab_Cache_begin(cache, track, &status);
+slab_Cache_push(cache, group, bytes, &status);
+snek_bytes_ref chunk = slab_Cache_chunk_ref(slab_Cache_as_ref(cache), group, 0, &status); // no copy
+```
+
+| Claim | How we know |
+|---|---|
+| The crate's MIR has what [its section](#what-is-proven-and-what-is-only-tested) says | **Proven** by Rattle. That ends at the MIR: no proof covers the Rust, the glue, the runtime or C |
+| Each of the 721 C functions of `boundary`, `moq_wire`, `slab` and [a small library written by hand](snek-ffi/replay/src/lent.rs) does what Rattle's interpreter does | **Tested** by [`snek-ffi/test.sh`](snek-ffi/test.sh), with AddressSanitizer in C and Rust: each call that the interpreter recorded, in each form that the function has. It fails if no test calls a function |
+| A borrow that C kept too long is refused, and not read | **Tested** [there too](snek-ffi/replay/handles.c), with handles used after they moved or were freed, from several threads |
+| The checks behind that hold in every order of a few threads | **Tested** with [`loom`](snek-std/tests/models.rs), about small models of the runtime's own code |
+| Those tests see mistakes | [`snek-ffi/planted.sh`](snek-ffi/planted.sh) plants 17, one at a time: swapped arguments, a wrong discriminant, a missing free, a freed lender and [wrong leaves](#leaf-calls) among them |
+
+**A function has up to three forms.** The plain one takes handles and views. `_ref` takes and gives checked borrows, so what it lends isn't copied, and a later use fails with a status once the lender moved on. `_homed` runs a type that isn't `Send` on one thread of Rust's.
+
+**What it refuses, by name**: a callback that takes or gives an object, an optional callback, a result that borrows mutably or from something that isn't `Send` and `Sync`, a struct without fields, and two names that are the same in C. A record or a list that is borrowed crosses as a copy. rust2 has futures, callback traits and constants too, which we left out, as no proven crate exports any.
+
+**A change that breaks callers is refused.** `snek ffi --lock` writes what a crate exports to its `api.json`, as for [`moq_wire`](rattle/moq_wire/api.json) and [`slab`](rattle/slab/api.json). Each later run compares C's declarations with those, the types that are the same in C, such as `Cache` and `Option<Cache>`, and which handles may go to another thread. `--breaking` lets a change through, and `just ci` fails if the file isn't of the MIR. For `boundary`, whose examples may change, [its whole C surface](snek-ffi/surface/boundary.h) is there for a review to read.
+
+**It costs what rust2's costs.** The same C program over both, each built with `--release`, made the same calls and as many copies of a payload of 1,200 bytes:
+
+| | Calls | Copies of the payload | `snek ffi` | rust2 |
+|---|---|---|---|---|
+| Push a frame to `slab` | 1 | 1 | 38 ns | 61 ns |
+| Get one, copied, and free it | 2 | 1 | 29 ns | 33 ns |
+| Borrow one | 1 | 0 | 33 ns | 36 ns |
+| Read a `GROUP` | 1 | 0 | 40 ns | 39 ns |
+| Write one, and free it | 2 | 0 | 46 ns | 46 ns |
+| Read a datagram, and free it | 2 | 1 | 68 ns | 69 ns |
+| Write one, and free it | 2 | 2 | 78 ns | 81 ns |
+
+These are medians of nine rounds on a shared Core Ultra 7 270K, and we don't know why rust2's push is slower. 84 of the 91 functions that rust2 has for `slab` are the same in both headers but for the prefix `snek_` for its `std_`.
+
+### Leaf calls
+
+Python's GIL or a garbage collector may wait for a call that never waits itself. So each function in `api.json` has two facts, for the languages that need them. C only has them in the file:
+
+| Fact | What the crate's function never does, with all that it calls |
+|---|---|
+| `no_foreign_callback` | Run code that isn't the crate's own: a callback, or a [stand-in](#stand-ins) |
+| `no_block` | Loop, call itself again, wait on a futex, make a system call, or allocate or free, as an allocator may take a lock |
+
+[The walk](snek-ffi/src/leaf.rs) reads both from the MIR of the function and of all that it calls. **A wrong yes is a deadlock, so whatever it can't follow is a no**: a function pointer or a method of a `dyn` loses both facts, and so do a stand-in, a function that isn't `#[total]`, and one where the glue may drop a value that another thread left behind. A `_homed` form always waits, whatever these say.
+
+**These facts are about the crate's code, and not about the glue around it.** C's copies what crosses, allocates a handle for each object, and takes the locks of the allocator and of its own pools for that. No thread runs anything but an allocation while it holds one of those, and a check of a borrow fails instead of waiting. So a caller may hold the GIL meanwhile, but each language has to see to the same for its own glue.
+
+This is **tested**, and not proven. [Its tests](snek-ffi/src/leaf/test.rs) have a small program for each rule, and [others](snek-ffi/tests/committed.rs) check functions of `boundary`. The eight mistakes that we planted in the walk and around it are seen. 18 of `slab`'s 37 functions have both facts, and 5 of `moq_wire`'s 44, as most of its functions allocate or call through a pointer.
+
 ## Routes
 
 The route layer of `kixel-net` at the same commit: how relays tell each other which broadcasts they reach. [`kixel_route`](rattle/kixel_route) is the rule for one route or claim, [`kixel_relay`](rattle/kixel_relay) the router that keeps them, [`kixel_node`](rattle/kixel_node) the node that sessions share, with its outbox and GOAWAY, and [`moq_net`](rattle/moq_net) what `moq-net` adds. [`moq_route`](rattle/moq_route) is what Rust can call: [the node and a session's drain](rattle/moq_route/src/node.rt), with plain values in place of the types that keep an invariant. No contract says that these stand for the right ones, so that is only **tested**, by the recorded calls. All of it has one owner and no I/O, where `kixel-net` has a lock and wakers.
@@ -2972,6 +3033,7 @@ just hls                        # prove rattle/hls, and run it
 just ffi-measure                # measure what TypeScript and Python cost: the .wasm's size, calls, copies and times
 just ffi-bench                  # time the same calls from Rust
 just ffi-bugs                   # check that TypeScript, Python and C each notice a swapped parameter name and a wrong discriminant
+just snek-ffi-bugs              # check that the tests of `snek ffi` see each mistake planted in it, or name some
 just ffi-js                     # compare the same calls with moq's own TypeScript, and list how that differs (needs the network)
 just fanout                     # prove rattle/fanout, and run it
 just native-ffi                 # prove rattle/native_ffi, given its axioms, and run it

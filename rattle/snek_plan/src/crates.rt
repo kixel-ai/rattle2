@@ -1,0 +1,91 @@
+//! What a plan is made for: crates, and the logic that their proofs may import.
+
+use snek_key::request::Digest;
+
+/// A file of a crate, by its path in the crate's folder.
+#[derive(Drop)]
+pub struct File {
+    pub path: Vec<u8>,
+    pub digest: Digest,
+    /// Whether only the crate's program has it, if the crate is a library too.
+    pub is_of_program: bool,
+}
+
+/// Something that can be proved: a folder with src/, specs/, lemmas/ and proofs/.
+#[derive(Drop)]
+pub struct Crate {
+    pub name: Vec<u8>,
+    /// All that Rattle may see, each folder's in the order in which it is given them.
+    pub files: Vec<File>,
+    /// The names of the crates that it can use, and of all that those use.
+    pub below: Vec<Vec<u8>>,
+    /// Whether it may declare functions of C or Rust, whose contracts nothing proves.
+    pub is_foreign: bool,
+}
+
+/// The names of the logic's libraries, each after those that it imports.
+#[derive(Drop)]
+pub struct Logic {
+    /// What crates are proved with.
+    pub crates: Vec<Vec<u8>>,
+    /// What a verdict is, which adds the model of Linux.
+    pub linux: Vec<Vec<u8>>,
+}
+
+/// Some of a crate's files.
+#[derive(Clone, Copy)]
+pub enum Part {
+    Src,
+    Specs,
+    Lemmas,
+    /// The proofs that give the members of impls, so contracts read them.
+    Impls,
+    Proofs,
+}
+
+pub const SRC: [u8; 4] = *b"src/";
+pub const SPECS: [u8; 6] = *b"specs/";
+pub const LEMMAS: [u8; 7] = *b"lemmas/";
+pub const PROOFS: [u8; 7] = *b"proofs/";
+pub const IMPLS: [u8; 13] = *b"proofs/Impls/";
+pub const IMPLS_ROOT: [u8; 17] = *b"proofs/Impls.antt";
+pub const ANTT: [u8; 5] = *b".antt";
+
+/// Whether this path is in this part.
+pub fn is_in(part: Part, path: &[u8]) -> bool
+    ensures { result ≡ specs.is_in part path.now }
+{
+    match part {
+        Part::Src => path.starts_with(&SRC),
+        Part::Specs => path.starts_with(&SPECS),
+        Part::Lemmas => path.starts_with(&LEMMAS),
+        Part::Impls => path == IMPLS_ROOT.as_slice() || path.starts_with(&IMPLS),
+        Part::Proofs => path.starts_with(&PROOFS),
+    }
+}
+
+/// Whether a proof of the crate as a program, or only as the library that it is for others, has this file.
+pub fn is_there(file: &File, as_program: bool) -> bool
+    ensures { result ≡ specs.is_there as_program file.now }
+{
+    as_program || !file.is_of_program
+}
+
+/// Whether these are the same bytes.
+pub fn is_same(a: &[u8], b: &[u8]) -> bool
+    ensures { result ≡ specs.is_same a.now b.now }
+{
+    a == b
+}
+
+/// Whether this is one of these.
+pub fn is_one_of(list: &[Vec<u8>], word: &[u8]) -> bool
+    ensures { result ≡ specs.is_one_of list.now word.now }
+{
+    for it in list {
+        if it.as_slice() == word {
+            return true;
+        }
+    }
+    false
+}

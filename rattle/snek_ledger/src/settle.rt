@@ -132,7 +132,8 @@ fn output(it: &Ledger, needs: &[usize], place: &Place) -> Option<Digest>
     if has(needs, place.step) { written(&it.states, place.step, &place.path) } else { None }
 }
 
-fn has(needs: &[usize], id: usize) -> bool
+/// Whether this is one of these steps.
+pub fn has(needs: &[usize], id: usize) -> bool
     ensures { result ≡ true → specs.Has needs.now id }
 {
     let mut i = 0;

@@ -1,0 +1,146 @@
+-- What `proven` comes to: for each file that the crates have now, a process finished that read it as it is and proved.
+from Prim.Native.Nat use ℕ, suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some, same_or_not
+from Rattle.snek_key.types use request-Entry as Entry
+from Rattle.snek_ledger.specs.Commands use Text
+from Rattle.snek_ledger.specs.Lemmas.Trees use same_some
+from Rattle.snek_ledger.specs.Lemmas.Verdicts use Verdict, a_verdict_finished
+from Rattle.snek_ledger.specs.Runs use Backed, IsProven, Run, none, theirs
+use Rattle.snek_ledger.specs.Runs as runs
+from Rattle.snek_ledger.specs.Steps use Has, at
+from Rattle.snek_ledger.types use
+    File, ledger-Input as Input, ledger-Ledger as Ledger, ledger-Step as Step, ledger-Toolchain as Toolchain, settle-Aim as Aim
+use Rattle.snek_ledger.types as ledger
+from Rattle.snek_plan.specs.Crates use is_in, is_there
+from Rattle.snek_plan.specs.Lemmas.Reading use
+    StepOf, a_theorem, a_theorem_of_program, its_contracts, reads_only_its_own, see_keeps, see_reads
+from Rattle.snek_plan.specs.Plans use AreLibraries, Covers, Is, IsLibrary, IsProgram
+from Rattle.snek_plan.specs.Steps use at_path, contracts, name_specs, see, theorem, theorem_of_program
+from Rattle.snek_plan.types use
+    Lemmas, Proofs, Specs, Src, covers-Subject as Subject, crates-Crate as Crate, crates-File as CrateFile, crates-Logic as Logic,
+    crates-Part as Part, draft-Draft as Draft, steps-Planned as Planned
+from RattleGenerated.Prelude use Bool, Option, Some, eqb, false, true, ◌&&◌, ◌<◌, ◌≤◌
+from native.List use length
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- A file that a crate has for its proof.
+pub data IsSource (path : Text) : Type 0 where
+  a_source : is_in Src path ≡ true → IsSource path
+  a_spec : is_in Specs path ≡ true → IsSource path
+  a_lemma : is_in Lemmas path ≡ true → IsSource path
+  a_proof : is_in Proofs path ≡ true → IsSource path
+
+abbrev pub entry : Crate → CrateFile → Entry
+entry one file = record { path = at_path one file.path; digest = file.digest }
+
+abbrev pub input : Crate → CrateFile → Input
+input one file = record { path = at_path one file.path; source = File file.digest }
+
+-- Some step of the crate's proof read this file as it is now. `verdict` says that a process finished with status 0 that had just what
+-- this step asks for, `verdict.files` among it, and that its command proves and is no trial. Or two texts that it names have one hash.
+pub record IsRead (h : List Run) (it : Ledger) (aim : Aim) (logics : Logic) (made : List Planned) (one : Crate) (as_program : Bool)
+    (file : CrateFile) : Type 0 where
+  pub id : ℕ
+  pub wanted : Draft
+  pub kind : StepOf logics made one as_program wanted
+  pub is : Is it.steps aim.needs id wanted
+  pub verdict : Verdict h it id
+  pub command : verdict.step.command ≡ wanted.command
+  pub read : Has verdict.files (entry one file)
+
+same_source : {a b : Text} → File a ≡ File b → a ≡ b
+same_source is = cc
+
+read_ours : {h : List Run} {tools : Toolchain} {steps : List Step} {fine : Step → Bool} {inputs : List Input} {files : List Entry}
+    (one : Crate) (file : CrateFile)
+    → Backed h tools steps fine inputs files → Has inputs (input one file) → Has files (entry one file)
+read_ours one file none there = absurd (grind_qf only there.1)
+read_ours one file (runs.ours path digest rest) (zero, is) =
+    let same = same_some is in
+    (0, λ i. Some (record { path = (same i).path; digest = same_source (ap (λ it. it.source) same) i }))
+read_ours one file (runs.ours path digest rest) (suc i, is) = let it = read_ours one file rest (i, is) in (suc it.0, it.1)
+read_ours one file (theirs path digest id wrote below is_it rest) (zero, is) =
+    absurd (grind_qf only (ap (λ it. it.source) (same_some is)))
+read_ours one file (theirs path digest id wrote below is_it rest) (suc i, is) = let it = read_ours one file rest (i, is) in (suc it.0, it.1)
+
+mod _ (h : List Run) (it : Ledger) (aim : Aim) (logics : Logic) (mir : Option Text) (proven : IsProven h it aim mir) where
+  by_step : {made : List Planned} {one : Crate} {as_program : Bool} {file : CrateFile} {id : ℕ} {wanted : Draft}
+      → StepOf logics made one as_program wanted → Is it.steps aim.needs id wanted → Has wanted.inputs (input one file)
+      → IsRead h it aim logics made one as_program file
+  by_step {one = one} {file = file} {id = id} {wanted = wanted} kind is there =
+      let verdict = a_verdict_finished h it aim mir proven id is.needed in
+      let same : is.step ≡ verdict.step = same_some (sym is.is_step ∙ verdict.is_step) in
+      record {
+        id = id; wanted = wanted; kind = kind; is = is; verdict = verdict;
+        command = sym (ap (λ it. it.command) same) ∙ is.command;
+        read = read_ours one file verdict.read (subst (λ it. Has it.inputs (input one file)) same (is.no_less (input one file) there))
+      }
+
+  of_library : {made : List Planned} {one : Crate} {own : Planned} {file : CrateFile}
+      → IsLibrary it.steps aim.needs logics made one own → Has one.files file → is_there false file ≡ true → IsSource file.path
+      → IsRead h it aim logics made one false file
+  of_library {made} {one} {own} {file} library there present (a_source inside) =
+      by_step (a_theorem own.contracts) library.has_theorem
+        (see_keeps one false Proofs one.files _ (see_reads one false Src one.files _ file there inside present))
+  of_library {made} {one} {own} {file} library there present (a_proof inside) =
+      by_step (a_theorem own.contracts) library.has_theorem (see_reads one false Proofs one.files _ file there inside present)
+  of_library {made} {one} {own} {file} library there present (a_spec inside) =
+      by_step its_contracts library.has_contracts
+        (see_keeps one false Rattle.snek_plan.types.Impls one.files _ (see_keeps one false Lemmas one.files _
+          (see_reads one false Specs one.files _ file there inside present)))
+  of_library {made} {one} {own} {file} library there present (a_lemma inside) =
+      by_step its_contracts library.has_contracts
+        (see_keeps one false Rattle.snek_plan.types.Impls one.files _ (see_reads one false Lemmas one.files _ file there inside present))
+
+  of_program : {made : List Planned} {one : Crate} {file : CrateFile}
+      → IsProgram it.steps aim logics made one → Has one.files file → IsSource file.path → IsRead h it aim logics made one true file
+  of_program {made} {one} {file} program there inside = by_step a_theorem_of_program program.has_theorem (go inside)
+    where
+      go : IsSource file.path → Has (theorem_of_program one logics made).inputs (input one file)
+      go (a_source inside) =
+          see_keeps one true Proofs one.files _ (see_keeps one true Lemmas one.files _ (see_keeps one true Specs one.files _
+            (see_reads one true Src one.files _ file there inside refl)))
+      go (a_spec inside) =
+          see_keeps one true Proofs one.files _ (see_keeps one true Lemmas one.files _ (see_reads one true Specs one.files _ file there inside refl))
+      go (a_lemma inside) = see_keeps one true Proofs one.files _ (see_reads one true Lemmas one.files _ file there inside refl)
+      go (a_proof inside) = see_reads one true Proofs one.files _ file there inside refl
+
+-- Only the last crate can be proved as a program.
+abbrev pub role : Subject → ℕ → Bool
+role of i = of.as_program && eqb (suc i) (length of.chain)
+
+-- If `settle` says `proven` of these crates, then every file of each, under src/, specs/, lemmas/ and proofs/, was read as it is now by a
+-- process that finished and proved. What only a library's program has is no part of the library.
+pub nothing_is_stale : (h : List Run) (it : Ledger) (aim : Aim) (of : Subject) (mir : Option Text) (covers : Covers it.steps aim of)
+    → IsProven h it aim mir
+    → (i : ℕ) (one : Crate) (file : CrateFile)
+    → at of.chain i ≡ Some one → Has one.files file → is_there (role of i) file ≡ true → IsSource file.path
+    → IsRead h it aim of.logic covers.made one (role of i) file
+nothing_is_stale h it aim of mir covers proven i one file is there present inside =
+    elim covers.last [
+    | inl library ↦
+      let as_library : role of i ≡ false = ap (λ it. it && eqb (suc i) (length of.chain)) library.0 in
+      first as_library (omega (at_bound of.chain i is, library.1))
+    | inr program ↦
+      elim (same_or_not i (length covers.made)) [
+      | inl last ↦
+        let as_program : role of i ≡ true = grind only (program.0, last, program.1) in
+        let same : program.2.0 ≡ one = same_some (sym program.2.1 ∙ ap (at of.chain) (sym last) ∙ is) in
+        subst (λ role. IsRead h it aim of.logic covers.made one role file) (sym as_program)
+          (of_program h it aim of.logic mir proven (subst (IsProgram it.steps aim of.logic covers.made) same program.2.2) there inside)
+      | inr other ↦
+        let as_library : role of i ≡ false = grind only (other, program.1) in
+        first as_library (omega (at_bound of.chain i is, program.1, other))
+      ]
+    ]
+  where
+    first : role of i ≡ false → i < length covers.made → IsRead h it aim of.logic covers.made one (role of i) file
+    first as_library below =
+        let own = has_some covers.made i below in
+        let found = covers.below i own.0 own.1 in
+        let same : found.0 ≡ one = same_some (sym found.1 ∙ is) in
+        subst (λ role. IsRead h it aim of.logic covers.made one role file) (sym as_library)
+          (of_library h it aim of.logic mir proven (subst (λ it_is. IsLibrary it.steps aim.needs of.logic covers.made it_is own.0) same found.2)
+            there (sym (ap (λ role. is_there role file) as_library) ∙ present) inside)

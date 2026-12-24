@@ -1,0 +1,12 @@
+//! Whether a plan is what a claim says: the steps that prove these crates, each of which reads all that they are now.
+//!
+//! The ledger says that the steps of a claim are proofs, and that they ran. It takes from the plan which steps those are and what
+//! they read. So [`settle`](covers::settle) makes each step that a proof of these crates has, by [`steps`], and says `Proven`
+//! only of a plan that has just those. `lemmas/Current.antt` says what that comes to.
+
+#![total]
+
+pub mod covers;
+pub mod crates;
+pub mod draft;
+pub mod steps;

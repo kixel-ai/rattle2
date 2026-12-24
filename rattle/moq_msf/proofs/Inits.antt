@@ -1,0 +1,409 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Inits ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Numbers.Decimal use is_numeral
+from Rattle.core.specs.Lemmas.Text.Pattern use text_eq-eq
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_end, has_some
+from Rattle.core.specs.Numbers.Decimal use of_natural, value_after
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, is_eq, list_cmp, nat_cmp, text_eq
+from Rattle.moq_msf.crate.needs use
+    inits-read-entries-preserved-goal, inits-read-returns-clause-accepts-goal,
+    inits-read-returns-in-Err-clause-accepts-goal, inits-read-returns-then-is_some-clause-accepts-goal,
+    inits-read-returns-then-len-left-clause-accepts-goal, inits-read-tracks-preserved-2-goal,
+    inits-read-tracks-preserved-goal, inits-resolve-returns-else-get-clause-refuses-goal,
+    inits-resolve-returns-then-not-eq-2-clause-refuses-goal, inits-resolve-returns-then-not-eq-clause-refuses-goal,
+    inits-write-returns-goal, inits-write-tracks-preserved-2-goal, inits-write-tracks-preserved-goal
+from Rattle.moq_msf.crate.proofs.Index use apart_next, found_next, index_next, same_text
+from Rattle.moq_msf.crate.proofs.Lists use at_more, longer, next_index, pairs_next, still_at, take_all, take_more, total_more, total_take
+from Rattle.moq_msf.specs.Inits use
+    Agrees, Has, HasBy, IsApart, IsIndex, IsLast, IsNamed, IsNumbered, Leads, Means, Reads, Resolves, WritesTo, found_in,
+    id_of, name, size, text_of, total
+from Rattle.moq_msf.types use inits-Entry as Entry, inits-MAX_INIT_BYTES as MAX_INIT_BYTES, inits-Wired as Wired
+from Rattle.std.specs.Collections.BTree use BTreeMap, seen
+from RattleGenerated.Prelude use Err, None, Ok, Option, Some, inl, inr, length
+from RattleOwnership.References use RefValue
+from native.List use get_elem?, take
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ap, refl, subst, subst⁻¹, sym, ◌∙◌, ◌≡◌
+from text.TextBytes use bytes
+
+-- ---- What a reference leads to
+
+mod _ (all : List Entry) where
+  leads_nowhere : (id : List ℕ) (own init : Option (List ℕ)) (found : Option ℕ) → IsLast id_of all (length all) id found
+      → found ≡ None → HasBy all (Some id) own init → ⊥
+  leads_nowhere id own init found last none has =
+      subst (IsLast id_of all (length all) id) none last has.0 (at_bound all has.0 has.2)
+        (has.1, has.2, has.3)
+
+  leads_to : (id : List ℕ) (own init : Option (List ℕ)) (at : ℕ) (entry : Entry)
+      → IsApart id_of all (length all) → IsNamed id_of all at id → get_elem? all at ≡ Some entry
+      → HasBy all (Some id) own init
+      → (entry.kind ≡ bytes "inline") × Agrees own entry.«data» × (init ≡ Some entry.«data»)
+  leads_to id own init at entry apart named is has =
+      let same : has.0 ≡ at =
+        apart has.0 at id (at_bound all has.0 has.2) (at_bound all at is) (has.1, has.2, has.3) named in
+      let entry_is : has.1 ≡ entry = grind only (has.2, is, same) in
+      subst (λ (it : Entry). (it.kind ≡ bytes "inline") × Agrees own it.«data» × (init ≡ Some it.«data»)) entry_is
+        (has.4, has.5, has.6)
+
+  has_one_by : (reference own one other : Option (List ℕ)) → IsApart id_of all (length all)
+      → HasBy all reference own one → HasBy all reference own other → one ≡ other
+  has_one_by None own one other apart is also = is ∙ sym also
+  has_one_by (Some id) own one other apart is also =
+      let to = leads_to id own other is.0 is.1 apart (is.1, is.2, is.3) is.2 also in is.6 ∙ sym to.2
+
+-- The map leads to the entry with this identifier, if there is one.
+found_as : (all : List Entry) (map : BTreeMap (RefValue (List ℕ)) ℕ) (id key : List ℕ) (found : Option (RefValue ℕ))
+    → IsIndex id_of all (length all) map → key ≡ id → seen found ≡ found_in map key
+    → IsLast id_of all (length all) id (seen found)
+found_as all map id key found index same is =
+    subst⁻¹ (IsLast id_of all (length all) id) (subst (λ text. seen found ≡ found_in map text) same is) (index id)
+
+is_not : (result : Bool) → result ≡ false → result ≡ text_eq (bytes "inline") (bytes "inline") → ⊥
+is_not result fails is = grind only (fails, is ∙ (text_eq-eq (bytes "inline") (bytes "inline")).1 refl)
+
+differs : (own : Option (List ℕ)) (theirs text : List ℕ) (result : Bool) → Agrees own theirs → own ≡ Some text
+    → result ≡ text_eq text theirs → result ≡ false → ⊥
+differs own theirs text result agrees is compared fails =
+    elim agrees [
+      | inl none ↦ absurd (grind only (none, is))
+      | inr same ↦
+        let one : text ≡ theirs = grind only (same, is) in
+        absurd (grind only (fails, compared, (text_eq-eq text theirs).1 one))
+    ]
+
+pub inits-resolve-returns-else-get-clause-refuses {𝓁} : inits-resolve-returns-else-get-clause-refuses-goal {𝓁}
+inits-resolve-returns-else-get-clause-refuses known reason is init apart has =
+    let all = known.args.entries.now in let track = known.args.track.now in let id = known.in-Some.field-0 in
+    leads_nowhere all id track.«data» init (seen known.get-at.result)
+      (found_as all known.args.ids.now id known.as_str.result.now known.get-at.result known.requires
+        known.as_str.ensures.value known.get-at.ensures.value)
+      (ap seen known.in-None-get.is)
+      (subst (λ reference. HasBy all reference track.«data» init) known.in-Some.is has)
+
+pub inits-resolve-returns-then-not-eq-clause-refuses {𝓁} : inits-resolve-returns-then-not-eq-clause-refuses-goal {𝓁}
+inits-resolve-returns-then-not-eq-clause-refuses known reason is init apart has =
+    let all = known.args.entries.now in let track = known.args.track.now in let id = known.in-Some.field-0 in
+    let last =
+      subst (IsLast id_of all (length all) id) (ap seen known.in-Some-get.is)
+        (found_as all known.args.ids.now id known.as_str.result.now known.get-at.result known.requires
+          known.as_str.ensures.value known.get-at.ensures.value) in
+    let to =
+      leads_to all id track.«data» init known.in-Some-get.field-0.now known.element-entries.value apart last.1
+        known.element-entries.is (subst (λ reference. HasBy all reference track.«data» init) known.in-Some.is has) in
+    absurd (is_not (known.eq.result) known.if-not-eq.is
+      (subst (λ text. known.eq.result ≡ text_eq text (bytes "inline")) (known.deref.ensures.value ∙ to.0)
+        known.eq.ensures.value))
+
+pub inits-resolve-returns-then-not-eq-2-clause-refuses {𝓁} : inits-resolve-returns-then-not-eq-2-clause-refuses-goal {𝓁}
+inits-resolve-returns-then-not-eq-2-clause-refuses known reason is init apart has =
+    let all = known.args.entries.now in let track = known.args.track.now in let id = known.in-Some.field-0 in
+    let last =
+      subst (IsLast id_of all (length all) id) (ap seen known.in-Some-get.is)
+        (found_as all known.args.ids.now id known.as_str.result.now known.get-at.result known.requires
+          known.as_str.ensures.value known.get-at.ensures.value) in
+    let to =
+      leads_to all id track.«data» init known.in-Some-get.field-0.now known.element-entries.value apart last.1
+        known.element-entries.is (subst (λ reference. HasBy all reference track.«data» init) known.in-Some.is has) in
+    absurd (differs track.«data» known.element-entries.value.«data» known.in-Some-data.field-0 known.eq-in-Some.result
+      to.1 known.in-Some-data.is known.eq-in-Some.ensures.value known.if-not-eq-in-Some.is)
+
+-- ---- Reading
+
+had : (found : Option ℕ) → (found ≡ None → ⊥) → (at : ℕ) × (found ≡ Some at)
+had None is = absurd (is refl)
+had (Some at) is = (at, refl)
+
+pub inits-read-returns-then-is_some-clause-accepts {𝓁} : inits-read-returns-then-is_some-clause-accepts-goal {𝓁}
+inits-read-returns-then-is_some-clause-accepts known found means =
+    let all = known.args.entries in
+    let at = known.entries.at in
+    let entry = known.element-value.value in
+    let is : get_elem? all at ≡ Some entry = grind only (known.element-value.is, known.deref.ensures.value) in
+    let old =
+      had (found_in known.entries.ids known.as_str.result.now)
+        (grind (known.insert.ensures.value.0, known.is_some.ensures.value, known.if-is_some.is)) in
+    let last =
+      subst (IsLast id_of all at known.as_str.result.now) old.1 (known.entries.invariant.0 known.as_str.result.now) in
+    let below : at < length all = grind only (known.entries-test.is, known.len.ensures.value) in
+    let same =
+      means.0 old.0 at known.as_str.result.now (omega only (last.0, below)) below last.1
+        (entry, is, sym known.as_str.ensures.value) in
+    absurd (omega only (same, last.0))
+
+pub inits-read-entries-preserved {𝓁} : inits-read-entries-preserved-goal {𝓁}
+inits-read-entries-preserved known =
+    let all = known.args.entries in
+    let at = known.entries.at in
+    let entry = known.element-value.value in
+    let next = next_index at known.len.result _ known.entries-test.is known.len.range in
+    let is : get_elem? all at ≡ Some entry = grind only (known.element-value.is, known.deref.ensures.value) in
+    let new : found_in known.entries.ids entry.id ≡ None =
+      subst (λ text. found_in known.entries.ids text ≡ None) known.as_str.ensures.value
+        (grind (known.insert.ensures.value.0, known.is_some.ensures.value, known.if-is_some.is)) in
+    subst⁻¹ (λ end. IsIndex id_of all end known.borrow-insert.new × IsApart id_of all end) next
+      (index_next id_of all at entry is known.as_str.result known.entries.ids known.borrow-insert.new
+          known.as_str.ensures.value known.insert.ensures.value.1 known.entries.invariant.0,
+        apart_next id_of all at entry is (found_in known.entries.ids entry.id) new
+          (known.entries.invariant.0 entry.id) known.entries.invariant.1)
+
+mod _ (all : List Entry) (tracks : List Wired) (apart : IsApart id_of all (length all)) where
+  -- What any right answer has for a track.
+  has_there : (found : List (Option (List ℕ))) (at : ℕ) (track : Wired) → Means all tracks found
+      → get_elem? tracks at ≡ Some track
+      → (init : Option (List ℕ)) × (get_elem? found at ≡ Some init) × Has all track init
+  has_there found at track means is =
+      let below = at_bound tracks at is in
+      let there = has_some found at (omega only (below, means.1)) in
+      (there.0, there.1, means.2 at track there.0 below is there.1)
+
+  reads_next : (found : List (Option (List ℕ))) (left less at : ℕ) (track : Wired) (new : Option (List ℕ))
+      → get_elem? tracks at ≡ Some track → Has all track new → less + size new ≡ left → Reads all tracks found left at
+      → Reads all tracks (found ++ [ new ]) less (at + 1)
+  reads_next found left less at track new is has fits reads =
+      (longer found new ∙ ap (λ n. n + 1) reads.0,
+        pairs_next (λ _ track init. Has all track init) tracks found at track new reads.0 is has reads.1,
+        omega only (total_more found new, fits, reads.2), λ other means.
+          let there = has_there other at track means is in
+          let same : there.0 ≡ new =
+            has_one_by all track.reference track.«data» there.0 new apart there.2 has in
+          let step : at + 1 ≡ suc at = omega in
+          ap (λ n. take n other) step ∙ take_more other at there.0 there.1
+            ∙ ap (λ init. take at other ++ [ init ]) same ∙ ap (λ list. list ++ [ new ]) (reads.3 other means))
+
+-- After the loop over the entries, no two have one identifier.
+all_apart : (all : List Entry) (at len : ℕ) → len ≡ length all → at ≤ len → len ≤ at → IsApart id_of all at
+    → IsApart id_of all (length all)
+all_apart all at len size low high apart = subst (IsApart id_of all) (omega only (size, low, high)) apart
+
+pub inits-read-returns-in-Err-clause-accepts {𝓁} : inits-read-returns-in-Err-clause-accepts-goal {𝓁}
+inits-read-returns-in-Err-clause-accepts known found means =
+    let all = known.args.entries in
+    let track = known.element-value.value in
+    let is : get_elem? known.args.tracks known.tracks.at ≡ Some track =
+      grind only (known.element-value.is, known.deref-3.ensures.value) in
+    let there = has_there all known.args.tracks means.0 found known.tracks.at track means is in
+    let refuses =
+      subst (λ list. (reason : _) → known.resolve.result ≡ Err reason → (init : _) → IsApart id_of list (length list)
+          → Has list track init → ⊥)
+        known.deref-2.ensures.value known.resolve.ensures.refuses in
+    absurd (refuses known.in-Err.field-0 known.in-Err.is there.0 means.0 there.2)
+
+pub inits-read-tracks-preserved {𝓁} : inits-read-tracks-preserved-goal {𝓁}
+inits-read-tracks-preserved known =
+    let all = known.args.entries in
+    let tracks = known.args.tracks in
+    let at = known.tracks.at in
+    let track = known.element-value.value in
+    let next = next_index at known.len-2.result _ known.tracks-test.is known.len-2.range in
+    let is : get_elem? tracks at ≡ Some track = grind only (known.element-value.is, known.deref-3.ensures.value) in
+    let apart =
+      all_apart all known.entries.at known.len.result known.len.ensures.value known.entries.is-between
+        known.entries-test.is known.entries.invariant.1 in
+    let has : Has all track None =
+      subst (Has all track) (ap text_of known.in-None.is)
+        (subst (λ list. Has list track (text_of known.in-Ok.field-0)) known.deref-2.ensures.value
+          (known.resolve.ensures.has known.in-Ok.field-0 known.in-Ok.is)) in
+    subst⁻¹ (Reads all tracks known.borrow-push.new known.tracks.left) next
+      (subst⁻¹ (λ found. Reads all tracks found known.tracks.left (at + 1)) known.push.ensures.value
+        (reads_next all tracks apart known.tracks.found known.tracks.left known.tracks.left at track None is has omega
+          known.tracks.invariant))
+
+pub inits-read-returns-then-len-left-clause-accepts {𝓁} : inits-read-returns-then-len-left-clause-accepts-goal {𝓁}
+inits-read-returns-then-len-left-clause-accepts known found means =
+    let all = known.args.entries in
+    let tracks = known.args.tracks in
+    let at = known.tracks.at in
+    let track = known.element-value.value in
+    let is : get_elem? tracks at ≡ Some track = grind only (known.element-value.is, known.deref-3.ensures.value) in
+    let there = has_there all tracks means.0 found at track means is in
+    let has : Has all track (Some known.in-Some.field-0.now) =
+      subst (Has all track) (ap text_of known.in-Some.is)
+        (subst (λ list. Has list track (text_of known.in-Ok.field-0)) known.deref-2.ensures.value
+          (known.resolve.ensures.has known.in-Ok.field-0 known.in-Ok.is)) in
+    let same : there.0 ≡ Some known.in-Some.field-0.now =
+      has_one_by all track.reference track.«data» there.0 (Some known.in-Some.field-0.now) means.0 there.2 has in
+    let grown : total (take (suc at) found) ≡ total known.tracks.found + length known.in-Some.field-0.now =
+      ap total (take_more found at there.0 there.1) ∙ total_more (take at found) there.0
+        ∙ ap (λ n. n + size there.0) (ap total (known.tracks.invariant.3 found means))
+        ∙ ap (λ init. total known.tracks.found + size init) same in
+    absurd (omega only
+      (grown, total_take found (suc at), means.3, known.tracks.invariant.2, known.if-len-left.is,
+        known.len-3.ensures.value))
+
+pub inits-read-tracks-preserved-2 {𝓁} : inits-read-tracks-preserved-2-goal {𝓁}
+inits-read-tracks-preserved-2 known =
+    let all = known.args.entries in
+    let tracks = known.args.tracks in
+    let at = known.tracks.at in
+    let track = known.element-value.value in
+    let new = known.to_string.result in
+    let next = next_index at known.len-2.result _ known.tracks-test.is known.len-2.range in
+    let is : get_elem? tracks at ≡ Some track = grind only (known.element-value.is, known.deref-3.ensures.value) in
+    let apart =
+      all_apart all known.entries.at known.len.result known.len.ensures.value known.entries.is-between
+        known.entries-test.is known.entries.invariant.1 in
+    let same : known.in-Some.field-0.now ≡ new = grind (known.to_string.ensures.value) in
+    let has : Has all track (Some new) =
+      subst (λ text. Has all track (Some text)) same
+        (subst (Has all track) (ap text_of known.in-Some.is)
+          (subst (λ list. Has list track (text_of known.in-Ok.field-0)) known.deref-2.ensures.value
+            (known.resolve.ensures.has known.in-Ok.field-0 known.in-Ok.is))) in
+    let fits : known.left.result + length new ≡ known.tracks.left =
+      let size = ap length same in
+      omega only (size, known.left.is, known.len-4.ensures.value, known.len-3.ensures.value, known.if-len-left.is) in
+    subst⁻¹ (Reads all tracks known.borrow-push-2.new known.left.result) next
+      (subst⁻¹ (λ found. Reads all tracks found known.left.result (at + 1)) known.push-2.ensures.value
+        (reads_next all tracks apart known.tracks.found known.tracks.left known.left.result at track (Some new) is has
+          fits known.tracks.invariant))
+
+pub inits-read-returns-clause-accepts {𝓁} : inits-read-returns-clause-accepts-goal {𝓁}
+inits-read-returns-clause-accepts known found means =
+    let ended : length found ≡ known.tracks.at =
+      omega only (means.1, known.tracks-test.is, known.tracks.is-between, known.len-2.ensures.value) in
+    ap Ok (sym (known.tracks.invariant.3 found means) ∙ take_all found known.tracks.at ended)
+
+-- ---- Writing
+
+after_init : (one other : List ℕ) → bytes "init" ++ one ≡ bytes "init" ++ other → one ≡ other
+after_init one other same = cc only same
+
+one_name : (i j : ℕ) → name i ≡ name j → i ≡ j
+one_name i j same =
+    sym (is_numeral i).2 ∙ ap (value_after 0) (after_init (of_natural i) (of_natural j) same) ∙ (is_numeral j).2
+
+numbered_apart : (all : List Entry) → IsNumbered all → IsApart id_of all (length all)
+numbered_apart all numbered i j sought _ _ first second =
+    one_name i j (sym (numbered i first.0 first.1).0 ∙ first.2 ∙ sym second.2 ∙ (numbered j second.0 second.1).0)
+
+has_more_by : (all more : List Entry) (reference own init : Option (List ℕ))
+    → ((at : ℕ) (it : Entry) → get_elem? all at ≡ Some it → get_elem? more at ≡ Some it)
+    → HasBy all reference own init → HasBy more reference own init
+has_more_by all more None own init keeps has = has
+has_more_by all more (Some id) own init keeps has =
+    (has.0, has.1, keeps has.0 has.1 has.2, has.3, has.4, has.5, has.6)
+
+-- One more track, which has no init data or is led to an entry that was there or is new.
+writes_next : (inits : List (Option (List ℕ))) (places after : BTreeMap (RefValue (List ℕ)) ℕ) (all more : List Entry)
+    (tracks : List Wired) (at : ℕ) (init : Option (List ℕ)) (track : Wired) → get_elem? inits at ≡ Some init
+    → ((at : ℕ) (it : Entry) → get_elem? all at ≡ Some it → get_elem? more at ≡ Some it) → IsNumbered more
+    → ((init : List ℕ) → Leads more init (found_in after init)) → Has more track init
+    → WritesTo inits places all tracks at → WritesTo inits after more (tracks ++ [ track ]) (at + 1)
+writes_next inits places after all more tracks at init track is keeps numbered leads has writes =
+    (longer tracks track ∙ ap (λ n. n + 1) writes.0, numbered, leads, λ i it x below first second.
+      pairs_next (λ _ init track. Has more track init) inits tracks at init track writes.0 is has
+        (λ i x it below second first.
+          has_more_by all more it.reference it.«data» x keeps (writes.3 i it x below first second))
+        i x it below second first)
+
+pub inits-write-tracks-preserved {𝓁} : inits-write-tracks-preserved-goal {𝓁}
+inits-write-tracks-preserved known =
+    let writes = known.tracks.invariant in
+    let next = next_index known.tracks.at known.len.result _ known.tracks-test.is known.len.range in
+    let is : get_elem? known.args.all known.tracks.at ≡ Some None =
+      grind only (known.element-value.is, known.deref-data.ensures.value, known.in-None.is) in
+    subst⁻¹ (WritesTo known.args.all known.tracks.places known.tracks.entries known.borrow-push.new) next
+      (subst⁻¹ (λ list. WritesTo known.args.all known.tracks.places known.tracks.entries list (known.tracks.at + 1))
+        known.push.ensures.value
+        (writes_next known.args.all known.tracks.places known.tracks.places known.tracks.entries known.tracks.entries
+          known.tracks.tracks known.tracks.at None (record { «data» = None; reference = None }) is (λ _ _ found. found)
+          writes.1 writes.2 refl writes))
+
+-- An entry that an index leads to has this data.
+abbrev IsAt : List Entry → ℕ → List ℕ → Type 0
+IsAt all at init = (entry : Entry) × (get_elem? all at ≡ Some entry) × (entry.«data» ≡ init)
+
+leads_next : (all : List Entry) (new : Entry) (init : List ℕ) (found : Option ℕ) → Leads all init found
+    → Leads (all ++ [ new ]) init found
+leads_next all new init None leads = tt
+leads_next all new init (Some at) leads = (leads.0, still_at all new at leads.0 leads.1, leads.2)
+
+leads_new : (all : List Entry) (new : Entry) (init : List ℕ) (found : Option ℕ) (same : Ordering)
+    → list_cmp nat_cmp init new.«data» ≡ same → Leads all init found
+    → Leads (all ++ [ new ]) init (cond (is_eq same) (Some (length all)) found)
+leads_new all new init found Equal equal leads = (new, at_end all new, sym (same_text init new.«data» equal))
+leads_new all new init found Less _ leads = leads_next all new init found leads
+leads_new all new init found Greater _ leads = leads_next all new init found leads
+
+pub inits-write-tracks-preserved-2 {𝓁} : inits-write-tracks-preserved-2-goal {𝓁}
+inits-write-tracks-preserved-2 known =
+    let writes = known.tracks.invariant in
+    let all = known.tracks.entries in
+    let more = known.match-get.entries in
+    let after = known.match-get.places in
+    let text = known.in-Some.field-0 in
+    let next = next_index known.tracks.at known.len.result _ known.tracks-test.is known.len.range in
+    let is : get_elem? known.args.all known.tracks.at ≡ Some (Some text) =
+      grind only (known.element-value.is, known.deref-data.ensures.value, known.in-Some.is) in
+    let put : ((at : ℕ) (it : Entry) → get_elem? all at ≡ Some it → get_elem? more at ≡ Some it) × IsNumbered more
+        × ((init : List ℕ) → Leads more init (found_in after init)) × IsAt more known.match-get.place text =
+      elim known.match-get.branch [
+        | inl way ↦
+          let same : more ≡ all = way.entries-is in
+          let found : found_in known.tracks.places text ≡ Some known.match-get.place =
+            subst (λ key. found_in known.tracks.places key ≡ Some known.match-get.place) known.as_str.ensures.value
+              (sym known.get.ensures.value ∙ ap seen way.in-Some-get.is ∙ ap Some (sym way.place-is)) in
+          subst⁻¹ (λ list. ((at : ℕ) (it : Entry) → get_elem? all at ≡ Some it → get_elem? list at ≡ Some it)
+              × IsNumbered list × ((init : List ℕ) → Leads list init (found_in after init))
+              × IsAt list known.match-get.place text)
+            same
+            (λ _ _ found. found, writes.1,
+              subst⁻¹ (λ map. (init : List ℕ) → Leads all init (found_in map init)) way.places-is writes.2,
+              subst (Leads all text) found (writes.2 text))
+        | inr way ↦
+          let new : Entry =
+            record { id = way.name.result; kind = way.to_string.result; «data» = way.clone.result } in
+          let grown : more ≡ all ++ [ new ] = way.entries-is ∙ way.push-in-None.ensures.value in
+          let place : known.match-get.place ≡ length all = way.place-is ∙ way.len-place.ensures.value in
+          let kind : new.kind ≡ bytes "inline" = grind (way.to_string.ensures.value) in
+          let same : new.«data» ≡ text = grind (way.clone.ensures.value) in
+          let id : new.id ≡ name (length all) = way.name.ensures.value ∙ ap name way.len-place.ensures.value in
+          let numbered : IsNumbered (all ++ [ new ]) =
+            λ at entry found. elim (at_more all new (length all) at entry refl found) [
+              | inl old ↦ writes.1 at entry old.1
+              | inr last ↦
+                subst⁻¹ (λ (it : Entry). (it.id ≡ name at) × (it.kind ≡ bytes "inline")) last.1
+                  (id ∙ ap name (sym last.0), kind)
+            ] in
+          let leads : (init : List ℕ) → Leads (all ++ [ new ]) init (found_in way.borrow-insert.new init) =
+            λ init.
+              let key : way.as_str-in-None.result.now ≡ new.«data» = way.as_str-in-None.ensures.value ∙ sym same in
+              let finds =
+                found_next way.as_str-in-None.result way.len-place.result known.tracks.places way.borrow-insert.new
+                  way.insert.ensures.value.1 init in
+              subst⁻¹ (Leads (all ++ [ new ]) init) finds
+                (subst⁻¹ (λ (it : List ℕ × ℕ). Leads (all ++ [ new ]) init
+                    (cond (is_eq (list_cmp nat_cmp init it.0)) (Some it.1) (found_in known.tracks.places init)))
+                  (λ i. (key i, way.len-place.ensures.value i))
+                  (leads_new all new init (found_in known.tracks.places init) (list_cmp nat_cmp init new.«data») refl
+                    (writes.2 init))) in
+          subst⁻¹ (λ list. ((at : ℕ) (it : Entry) → get_elem? all at ≡ Some it → get_elem? list at ≡ Some it)
+              × IsNumbered list × ((init : List ℕ) → Leads list init (found_in after init))
+              × IsAt list known.match-get.place text)
+            grown
+            (still_at all new, numbered,
+              subst⁻¹ (λ map. (init : List ℕ) → Leads (all ++ [ new ]) init (found_in map init)) way.places-is leads,
+              subst⁻¹ (λ at. IsAt (all ++ [ new ]) at text) place (new, at_end all new, same))
+      ] in
+    let there = put.3 in
+    let track : Wired = record { «data» = None; reference = Some known.name-2.result } in
+    let has : Has more track (Some text) =
+      (known.match-get.place, there.0, there.1,
+        (put.1 known.match-get.place there.0 there.1).0 ∙ sym known.name-2.ensures.value,
+        (put.1 known.match-get.place there.0 there.1).1, inl refl, ap Some (sym there.2)) in
+    subst⁻¹ (WritesTo known.args.all after more known.borrow-push-2.new) next
+      (subst⁻¹ (λ list. WritesTo known.args.all after more list (known.tracks.at + 1)) known.push-2.ensures.value
+        (writes_next known.args.all known.tracks.places after all more known.tracks.tracks known.tracks.at (Some text)
+          track is put.0 put.1 put.2 has writes))
+
+pub inits-write-returns {𝓁} : inits-write-returns-goal {𝓁}
+inits-write-returns known fits =
+    let ended : known.tracks.at ≡ length known.args.all =
+      omega only (known.tracks-test.is, known.tracks.is-between, known.len.ensures.value) in
+    let writes = known.tracks.invariant in
+    (numbered_apart known.tracks.entries writes.1, sym (writes.0 ∙ ended),
+      subst (Resolves known.tracks.entries known.tracks.tracks known.args.all) (sym writes.0) writes.3, fits)

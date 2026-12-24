@@ -3,7 +3,7 @@
 use crate::log::{note_bytes, note_flag};
 use kio::clock::Instant;
 use kuic_fields::PathId;
-use kuic_packet::{FixedLength, HeaderKey, PacketKey, PartialDecode, SpaceId};
+use kuic_packet::{FixedLength, HeaderKey, PacketKey, PartialDecode, Sent, SpaceId};
 use kuic_spaces::keys::{EndPacket, Phases, Refused, open, unprotect_header};
 use kuic_spaces::{KeyPair, Keys, OpenKey, PacketSpace, PacketSpaces, PrevKeys, Spaces};
 
@@ -46,11 +46,20 @@ impl HeaderKey for Mask {
 
 /// Changes every byte of a payload by its secret, and ends it with a sum of three.
 #[derive(Drop)]
-pub struct Seal(u8);
+pub struct Seal {
+    secret: u8,
+    sent: Sent,
+}
 
 impl Seal {
+    pub fn new(secret: u8) -> Seal
+        ensures { result.sent ≡ [] }
+    {
+        Seal { secret, sent: Sent::new() }
+    }
+
     fn key(&self, path: PathId, number: u64) -> u8 {
-        (number % 0x100) as u8 ^ (path.0 % 0x100) as u8 ^ self.0
+        (number % 0x100) as u8 ^ (path.0 % 0x100) as u8 ^ self.secret
     }
 
     /// The sum of a packet up to `end`, whose payload it changes. With `opens` it was changed before.
@@ -71,13 +80,15 @@ impl Seal {
 }
 
 impl PacketKey for Seal {
+    ghost sent = { λ key. key.sent };
     ghost tag = { λ _. 3 };
 
     fn tag_len(&self) -> usize {
         3
     }
 
-    fn encrypt(&self, path: PathId, number: u64, packet: &mut [u8], header_len: usize) {
+    fn encrypt(&mut self, path: PathId, number: u64, packet: &mut [u8], header_len: usize) {
+        self.sent.add(path, number);
         let end = packet.len() - 3;
         let key = self.key(path, number);
         let sum = self.apply(key, packet, header_len, end, false);
@@ -105,14 +116,14 @@ impl OpenKey for Seal {
 pub fn protect(packet: &mut Vec<u8>, number_at: usize, header_len: usize, secret: u8, path: u32, number: u64) {
     packet.extend_from_slice(&[0; 3]);
     let len = packet.len();
-    if header_len <= len - 3 && number_at < len && len - number_at >= 6 {
-        Seal(secret).encrypt(PathId(path), number, packet, header_len);
+    if header_len <= len - 3 && number_at < len && len - number_at >= 6 && number <= crate::numbers::LAST {
+        Seal::new(secret).encrypt(PathId(path), number, packet, header_len);
         Mask.encrypt(number_at, packet);
     }
 }
 
 fn pair(secret: u8) -> KeyPair<Seal> {
-    KeyPair { local: Seal(secret), remote: Seal(secret) }
+    KeyPair { local: Seal::new(secret), remote: Seal::new(secret) }
 }
 
 fn space(number: u8) -> SpaceId {

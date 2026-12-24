@@ -20,9 +20,21 @@ UNIT = [
     ("ledger.rs", "has(it, Kind::Bodies)", "true || has(it, Kind::Bodies)"),
     ("ledger.rs", "(has(it, Kind::Typing) || has(it, Kind::Verdict))", "true"),
     ("ledger.rs", "        return now;\n    }\n    // The first", "        return now;\n    }\n    if record.was == Was::Proven {\n        return Standing::Proven(Proven { mir: None });\n    }\n    // The first"),
-    ("plan.rs", "            true => Claim::Conditional { axioms: None },", "            true => Claim::Proven { mir: None },"),
-    ("plan.rs", "= it.is_foreign || used.iter().any(|it| it.is_foreign);", "= it.is_foreign;"),
-    ("plan.rs", "        let claim = Claim::Conditional {\n            axioms: Some((joined, list)),\n        };", "        let _ = list;\n        let claim = Claim::Proven { mir: None };"),
+    ("plan.rs", "            match foreign.is_empty() {", "            match foreign.is_empty() || true {"),
+    ("plan.rs", "let foreign = below.iter().chain(own).filter(|it| it.is_foreign);", "let foreign = below.iter().take(0).chain(own).filter(|it| it.is_foreign);"),
+    ("plan.rs", "        let claim = Claim::Conditional {\n            foreign: declaring,\n            axioms: Some((joined, list)),\n        };", "        let _ = (declaring, list);\n        let claim = Claim::Proven { mir: None };"),
+    ("ledger.rs", "it.kind.proves() || is_conditional && it.kind.serves_foreign()", "it.kind.proves() || it.kind.serves_foreign()"),
+    ("ledger.rs", "it.list != Some(Digest::of(list.as_bytes())) || axioms.is_empty()", "axioms.is_empty()"),
+    ("ledger.rs", "it.list != Some(Digest::of(list.as_bytes())) || axioms.is_empty()", "it.list != Some(Digest::of(list.as_bytes()))"),
+    # The foreign code of a program, and what its proof takes as given of it.
+    ("plan.rs", "            inputs: sources.chain(written).collect(),", "            inputs: written.chain(sources.take(0)).collect(),"),
+    ("plan.rs", "        proof.extend([image, joined, compared]);", "        let _ = compared;\n        proof.extend([image, joined]);"),
+    ("plan.rs", "        proof.append(&mut needs);\n", "        needs.clear();\n"),
+    ("manifest.rs", "                foreign.check(folder)?;\n", ""),
+    ("repo.rs", "chain([&declared.image])", "chain([&declared.image].into_iter().take(0))"),
+    ("repo.rs", "                missing.push(path.clone());\n", ""),
+    ("image.rs", "crate::hash(&path).ok() == Some(digest)", "crate::hash(&path).ok() == Some(digest) || true"),
+    ("image.rs", "        done.status.success(),", "        done.status.success() || true,"),
     ("repo.rs", """            if path.starts_with("src/") {""", """            if path.starts_with("sources/") {"""),
     # Which steps run, and when.
     ("session.rs", "if self.policy != Policy::Afresh && step.kind.is_reusable() && !is_missed", "if step.kind.is_reusable() && !is_missed"),
@@ -39,6 +51,8 @@ UNIT = [
     ("plan.rs", '            draft.reads(it.interface, it.file("rti"));\n', ""),
     ("plan.rs", "each(\"--only\", only.iter().cloned())", "each(\"--only\", only.iter().take(1).cloned())"),
     ("plan.rs", "self != Kind::Trial", "true || self != Kind::Trial"),
+    ("plan.rs", "            .chain(ran.iter().map(|it| it.0))\n", ""),
+    ("plan.rs", "            draft\n                .reads(Some(print), slice)\n", "            draft\n                .reads(Some(print), slice)\n                .reads(Some(mir), own.file(\"mir\"))\n"),
     # What Rattle prints.
     ("goals.rs", "        reader.take(line);", "        if line.len() < 200 {\n            reader.take(line);\n        }"),
     ("goals.rs", "            if printed != report.problems.len()", "            if printed < report.problems.len()"),
@@ -91,7 +105,7 @@ UNIT = [
     ("manifest.rs", "            if let Some(before) = names.insert(name, folder) {", "            if let Some(before) = names.insert(name, folder).filter(|_| false) {"),
     ("plan.rs", ".filter(|other| it.below.contains(&other.name))", ".filter(|_| !it.below.is_empty())"),
     # How many interpreters run at once.
-    ("../../rattle/print.sh", "\tread -rN 1 -u 5 _\n", ""),
+    ("../../rattle/interpret.sh", "\tread -rN 1 -u 5 _\n", ""),
     ("cores.rs", "vec![b'.'; count]", "vec![b'.'; count + 1]"),
     # The MIR that others proved.
     ("mir.rs", "    ensure!(\n        Digest::of(&bytes) == digest,", "    ensure!(\n        true || Digest::of(&bytes) == digest,"),

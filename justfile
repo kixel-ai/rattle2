@@ -105,6 +105,26 @@ mir2rs-third-party *names: toolchain
     rattle/corpus/fetch.sh
     quest gate rattle/corpus.py --third-party {{ names }}
 
+# Prove those programs, all that they use and rattle/corpus/bench with the pinned Rattle, allowing no axiom.
+third-party-prove: toolchain
+    rattle/corpus/fetch.sh
+    quest gate rattle/corpus/third_party.sh prove $(python3 -I rattle/corpus/patch.py labels)
+
+# Run their own tests, or those with these names, on what `just third-party-prove` made. Once all have passed, rattle/corpus/requests.py picks from what they sent.
+third-party-tests *names: toolchain
+    nix develop .#third-party --command quest gate rattle/corpus/third_party.sh tests {{ names }}
+
+# Compare their cryptography, as `just third-party-prove` made it, with Wycheproof, and with rind and aws-lc on random inputs, and shake hands with rustls.
+crypto-check count="500" seed="1": toolchain
+    parity/crypto/fetch.sh
+    quest gate cargo run --release --manifest-path parity/crypto/Cargo.toml -- check {{ count }} {{ seed }}
+
+# Time their cryptography, as `just third-party-prove` made it and through mir2rs, against rind and aws-lc.
+crypto-bench: toolchain
+    cargo build --release -p mir2rs
+    cargo build --release --manifest-path parity/crypto/Cargo.toml
+    quest gate rattle/corpus/third_party.sh bench "${CARGO_TARGET_DIR:-target}/release/mir2rs" "${CARGO_TARGET_DIR:-parity/crypto/target}/release/parity-crypto"
+
 # Look for undefined behavior and leaks in the generated crates with Miri, which needs a nightly Rust.
 miri *args:
     nix develop .#nightly --command quest gate mir2rs/tests/miri.sh {{ args }}

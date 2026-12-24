@@ -1,0 +1,20 @@
+//! The text that a script gives.
+
+use std::time::Duration;
+
+/// Adds `name number `.
+pub fn put(out: &mut String, name: &str, number: u64) {
+    out.push_str(name);
+    out.push(' ');
+    out.push_str(&number.to_string());
+    out.push(' ');
+}
+
+pub fn put_word(out: &mut String, word: &str) {
+    out.push_str(word);
+    out.push(' ');
+}
+
+pub fn millis(it: Duration) -> u64 {
+    (it.as_nanos() / 1_000_000).min(u64::MAX as u128) as u64
+}

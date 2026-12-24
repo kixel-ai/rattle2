@@ -1,0 +1,127 @@
+-- What the functions say of whole lists of connections.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Lists ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use Some, [], inl, inr, length, min, ℕ, ◌++◌, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌, ◌≢◌, ◌∷◌, refl
+use Rattle.moq_rotate.crate.needs as needs
+from Rattle.moq_rotate.specs.Leaving use AllLegs, Hurried, Leaves
+from Rattle.moq_rotate.specs.Lemmas use all_snoc, all_taken, hurry_one, in_time, leaves, none_after, one_more, sooner
+from Rattle.moq_rotate.types use leaving-Leg as Leg, rotation-Renewal as Renewal
+from native.List use drop, get_elem?, set, take
+from Rattle.moq_rotate.specs.Rotation use EndsWith
+from std.List use append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub leaving-impl-Leaving-L-left-returns-then-id-id-clause-some {𝓁} : needs.leaving-impl-Leaving-L-left-returns-then-id-id-clause-some-goal {𝓁}
+leaving-impl-Leaving-L-left-returns-then-id-id-clause-some _ known it is =
+    let same : known.remove.result ≡ it = grind only is in
+    let removed = known.remove.ensures in
+    let gone = leaves known.args.self.old.legs _ known.search.at removed.value removed.rest in
+    (subst (λ self. Leaves known.args.self.old.legs self.legs it) (sym known.end-self)
+        (subst (Leaves known.args.self.old.legs known.borrow-remove.new) same gone),
+     grind (same, removed.value, known.if-id-id.is, known.element-value.is, known.deref.ensures.value))
+
+pub leaving-impl-Leaving-L-left-search-preserved {𝓁} : needs.leaving-impl-Leaving-L-left-search-preserved-goal {𝓁}
+leaving-impl-Leaving-L-left-search-preserved _ known rest =
+    let found : get_elem? known.args.self.old.legs known.search.at ≡ Some known.element-value.value =
+        grind only (known.deref.ensures.value, known.element-value.is) in
+    known.search.invariant (one_more known.args.self.old.legs known.search.at found
+      (grind (known.if-id-id.is))
+      (subst (λ at. AllLegs (λ it. it.id ≢ known.args.id) (drop at known.args.self.old.legs)) known.at.is rest))
+
+pub leaving-impl-Leaving-L-overdue-returns-then-clause-some {𝓁} : needs.leaving-impl-Leaving-L-overdue-returns-then-clause-some-goal {𝓁}
+leaving-impl-Leaving-L-overdue-returns-then-clause-some _ known it is =
+    let same : known.remove.result ≡ it = grind only is in
+    let removed = known.remove.ensures in
+    let gone = leaves known.args.self.old.legs _ known.search.at removed.value removed.rest in
+    (subst (λ self. Leaves known.args.self.old.legs self.legs it) (sym known.end-self)
+        (subst (Leaves known.args.self.old.legs known.borrow-remove.new) same gone),
+     grind (same, removed.value, known.if.is, known.after-match-partial_cmp.branch, known.partial_cmp.ensures.value, known.element-value.is, known.deref.ensures.value))
+
+pub leaving-impl-Leaving-L-overdue-search-preserved {𝓁} : needs.leaving-impl-Leaving-L-overdue-search-preserved-goal {𝓁}
+leaving-impl-Leaving-L-overdue-search-preserved _ known rest =
+    let found : get_elem? known.args.self.old.legs known.search.at ≡ Some known.element-value.value =
+        grind only (known.deref.ensures.value, known.element-value.is) in
+    known.search.invariant (one_more known.args.self.old.legs known.search.at found
+      (grind (known.if.is, known.after-match-partial_cmp.branch, known.partial_cmp.ensures.value))
+      (subst (λ at. AllLegs (λ it. known.args.now.nanos < it.by.nanos) (drop at known.args.self.old.legs)) known.at.is rest))
+
+pub leaving-impl-Leaving-L-wake-search-preserved {𝓁} : needs.leaving-impl-Leaving-L-wake-search-preserved-goal {𝓁}
+leaving-impl-Leaving-L-wake-search-preserved _ known early before rest =
+    let found : get_elem? known.args.self.now.legs known.search.at ≡ Some known.element-value-2.value =
+        grind only (known.deref.ensures.value, known.element-value-2.is) in
+    let least = known.earlier-wake.ensures.value in
+    known.search.invariant early (omega only (before, least)) (one_more known.args.self.now.legs known.search.at found
+      (omega only (before, least))
+      (subst (λ at. AllLegs (λ it. early ≤ it.by.nanos) (drop at known.args.self.now.legs)) known.at.is rest))
+
+pub leaving-impl-Leaving-L-hurry-hurry-preserved {𝓁} : needs.leaving-impl-Leaving-L-hurry-hurry-preserved-goal {𝓁}
+leaving-impl-Leaving-L-hurry-hurry-preserved _ known rest hurried =
+    let was = known.element-value.value in
+    let found : get_elem? known.hurry.self-legs known.hurry.at ≡ Some was =
+        grind only (known.deref.ensures.value, known.element-value.is) in
+    let new = set known.hurry.self-legs known.hurry.at record { id = was.id; link = was.link; by = known.earlier-by.result; } in
+    let is : known.borrow-deref_mut.new ≡ new =
+        grind only (known.deref.ensures.value, known.element-value.is, known.element-value-2.is, known.deref_mut.ensures, known.end-value) in
+    let whole = hurry_one known.args.deadline known.args.self.old.legs known.hurry.self-legs known.hurry.at known.earlier-by.result found
+        known.earlier-by.ensures.value known.hurry.invariant rest
+        (subst (λ at. Hurried known.args.deadline (drop at new) rest) known.at.is
+          (subst (λ legs. Hurried known.args.deadline (drop known.at.result legs) rest) is hurried)) in
+    subst (λ legs. Hurried known.args.deadline known.args.self.old.legs (take known.at.result legs ++ rest)) (sym is)
+      (subst (λ at. Hurried known.args.deadline known.args.self.old.legs (take at new ++ rest)) (sym known.at.is) whole)
+
+pub leaving-impl-Leaving-L-hurry-returns {𝓁} : needs.leaving-impl-Leaving-L-hurry-returns-goal {𝓁}
+leaving-impl-Leaving-L-hurry-returns _ known =
+    let done : length known.hurry.self-legs ≤ known.hurry.at = grind only (known.hurry-test.is, known.len.ensures.value) in
+    let whole = known.hurry.invariant []
+        (subst (λ legs. Hurried known.args.deadline legs []) (sym (none_after known.hurry.self-legs known.hurry.at done)) refl) in
+    subst (Hurried known.args.deadline known.args.self.old.legs)
+      (all_taken known.hurry.self-legs known.hurry.at done ∙ sym (ap (λ it. it.legs) known.end-self)) whole
+
+pub rotation-impl-Rotation-L-stop-returns-clause-all {𝓁} : needs.rotation-impl-Rotation-L-stop-returns-clause-all-goal {𝓁}
+rotation-impl-Rotation-L-stop-returns-clause-all _ known =
+    let hurried = known.hurry.ensures.value in
+    let added = known.add.ensures.value in
+    elim known.match-renewal.branch [
+      inl way ↦
+        let it = way.in-Replacing.field-0 in
+        let last : Leg _ = record { id = it.id; link = it.link; by = way.earlier.result; } in
+        (known.borrow-hurry.new.legs, [ last ],
+         ap (λ it. it.legs) way.leaving-is ∙ way.add-in-Replacing.ensures.value ∙ ap (λ legs. legs ++ [ last ]) added
+           ∙ append_assoc known.borrow-hurry.new.legs _ [ last ],
+         hurried,
+         subst (λ renewal. EndsWith known.args.now known.args.patience known.args.deadline renewal [ last ]) (sym way.in-Replacing.is)
+           (way.earlier.result, grind only (way.earlier.ensures.value, way.saturating_add.ensures.value), refl))
+    | inr way ↦ (known.borrow-hurry.new.legs, [], ap (λ it. it.legs) way.leaving-is ∙ added, hurried,
+        let Nothing : Renewal _ → Type 0 = λ renewal. EndsWith known.args.now known.args.patience known.args.deadline renewal [] in
+        elim way.match-renewal-in-Settled.branch [
+          inl it ↦ subst Nothing (sym it.in-Settled-renewal.is) refl
+        | inr (inl it) ↦ subst Nothing (sym it.in-Asked.is) refl
+        | inr (inr (inl it)) ↦ subst Nothing (sym it.in-Dial.is) refl
+        | inr (inr (inr it)) ↦ subst Nothing (sym it.in-Waiting.is) refl
+        ])
+    ]
+
+pub rotation-impl-Rotation-L-stop-returns-clause-by {𝓁} : needs.rotation-impl-Rotation-L-stop-returns-clause-by-goal {𝓁}
+rotation-impl-Rotation-L-stop-returns-clause-by _ known =
+    let Timely = AllLegs (λ it. it.by.nanos ≤ known.args.deadline.nanos) in
+    let first : Timely known.borrow-hurry.new.legs = in_time _ _ _ known.hurry.ensures.value in
+    let second : Timely known.borrow-add.new.legs = subst Timely (sym known.add.ensures.value) (all_snoc _ _ first (omega only)) in
+    elim known.match-renewal.branch [
+      inl way ↦ subst Timely (sym (ap (λ it. it.legs) way.leaving-is ∙ way.add-in-Replacing.ensures.value))
+          (all_snoc _ _ second (omega only way.earlier.ensures.value))
+    | inr way ↦ subst Timely (sym (ap (λ it. it.legs) way.leaving-is)) second
+    ]
+
+pub rotation-impl-Rotation-L-wake-returns-clause-some {𝓁} : needs.rotation-impl-Rotation-L-wake-returns-clause-some-goal {𝓁}
+rotation-impl-Rotation-L-wake-returns-clause-some _ known at is =
+    elim known.match-wake.branch [
+      inl way ↦
+        let least = way.earlier.ensures.value in
+        let same : at ≡ way.earlier.result = grind only (is, way.value-is) in
+        (sooner _ (grind only (same, least)) (known.wake-2.ensures.some _ way.in-Some.is), λ retry waits. grind only (same, least, waits, known.in-Waiting.is))
+    | inr way ↦
+        (subst (AllLegs (λ it. at.nanos ≤ it.by.nanos)) (sym (known.wake-2.ensures.none way.in-None.is)) _,
+         λ retry waits. grind only (is, way.value-is, waits, known.in-Waiting.is))
+    ]

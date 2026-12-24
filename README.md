@@ -1823,7 +1823,7 @@ These don't do the same work. `moq-net` also has announcements, timestamps, stat
 | Stopping early cleans up | `end`, which linearity makes everyone call. It says how to end the stream, and only the driver's contract says that this was done | `canceled`, and a guard whose `Drop` does it | Can't be stopped early |
 | `mem::forget` | Doesn't compile | **Passes:** the piece stays out and the stream open | Doesn't compile |
 | Progress | A clause of `push`, and one of the driver | Can't | Can't, but `push` still does |
-| Two at once on one store | Yes | No, as each borrows the store until it ends. In a `RefCell`, contracts see nothing of it | No |
+| Two at once on one store | They can borrow it in turn, but [see below](#what-the-cancellation-example-lacks) | No, as each borrows the store until it ends. In a `RefCell`, contracts see nothing of it | No |
 
 **A stuck task passes.** [`hang`](rattle/cancellation/src/task.rt) waits forever and never reads, and is proven `#[total]` with the clauses of `receive`. That is no mistake in Rattle, whose docs say that no contract says that a future is ever ready. A `push` that takes nothing and asks for more fails its `progress` clause.
 
@@ -1850,7 +1850,11 @@ The `async fn` needs more proof for its guard, for each `await`, and to carry it
 
 So [`mir2rs` refuses a coroutine by name](mir2rs/tests/refuse.rs), as **tested**. If a crate that we ship ever needs one, port that pass first.
 
-**What this can't show:** the task has one owner, one stream and one piece at a time, and nothing here ran on a real socket or runtime.
+### What the cancellation example lacks
+
+- **A frame in several pieces.** A piece only grows while nothing is written behind it. So if two receivers take turns on one store, the first gives up its frame, although the store has room. [`cache.rt`](rattle/slab/src/cache.rt) starts another piece there, and a real receiver has to as well.
+- **A promise that a frame arrives.** Any version may give up, and the contract only says what is left then. That a whole frame comes when there is room is **tested**.
+- **A real socket or runtime.** The stream is in memory, with one owner.
 
 ## Authorization
 

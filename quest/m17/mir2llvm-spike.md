@@ -10,7 +10,7 @@ It ships nothing.
 
 **The translator**
 
-- A library crate on [`rattle-ir`](/quest/m13/rattle-ir-and-ffi-core.md) that writes `.ll` text, with no binding to LLVM's libraries. The flake pins one LLVM, whose `opt` and `llc` make the objects.
+- A library crate on [`rattle-ir`](/rattle-ir) that writes `.ll` text, with no binding to LLVM's libraries. The flake pins one LLVM, whose `opt` and `llc` make the objects.
 - Take layouts from `rattle-ir`, for 64-bit targets only. Refuse any construct without a rule by name, as `mir2rs` does, and also `boundary`'s stand-ins, which are Rust.
 - The runtime is a small C file: allocation, abort and the futex. Exports are plain C functions.
 - Vectors become LLVM's vector types. That should need far less than the 1,297 lines of [`simd.rs`](/mir2rs/src/simd.rs).
@@ -48,10 +48,6 @@ It ships nothing.
 - Decided 2026-12-23: ✅ spike a backend of our own to LLVM IR (rejected: only `mir2rs`).
 - Decided 2026-12-23: ✅ `mir2llvm` targets FFI for languages other than Rust (the compiled `.a`, `.so`, `.dylib` and `.dll` files of `snek ffi`), and our own builds and benchmarks. The spike itself still ships nothing.
 - Decided 2026-12-23: ✅ `snek rs` (`mir2rs`) owns publishing to crates.io (rejected: `.ll` or `.bc` through `build.rs`). crates.io ships source, and `rustc` brings its own LLVM everywhere. IR would need `clang` or `llc` on every user's machine, and would break LTO between Rust and LLVM whenever their LLVM versions differ.
-
-## Required
-
-- [rattle-ir and the core](/quest/m13/rattle-ir-and-ffi-core.md) - has the parser, the types and the layouts
 
 ## Hosts
 

@@ -5,7 +5,7 @@ use crate::syntax::{
     Callee, Format, Function, Generics, ImplConstant, Int, Operand, Program, Rvalue, Statement,
     Term, Ty,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 /// Rattle's own heap, whose place Rust's allocator takes. A program's `global::extern-allocate` and the like call it,
@@ -90,8 +90,6 @@ pub struct Types<'p> {
     nesting: Vec<usize>,
     ids: HashMap<Type, Id>,
     environments: HashMap<Id, Rc<Environment>>,
-    /// The functions that `arms::fits` found to use each witness as one of its own trait.
-    pub fits: HashSet<crate::emit::Instance>,
     /// What `in_rattle` found.
     same: HashMap<Id, Id>,
     pub(crate) layouts: HashMap<(Id, Width), Rc<Layout>>,
@@ -117,7 +115,6 @@ impl<'p> Types<'p> {
             ids: HashMap::new(),
             environments: HashMap::new(),
             same: HashMap::new(),
-            fits: HashSet::new(),
             layouts: HashMap::new(),
         }
     }

@@ -12,7 +12,7 @@ use crate::ops::{self, Scalar};
 use crate::surface::{Callback, Kind, Wrapped};
 use crate::syntax::{Constant, Inline, Term, Ty};
 use crate::types::{Environment, HEAP, Held, Id, Result, Type, Types, pick};
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fmt::Write;
 use std::rc::Rc;
 
@@ -79,6 +79,8 @@ pub struct Emitter<'t, 'p> {
     pub types: &'t mut Types<'p>,
     /// Every witness that has had a table. A pass that finds more has to be done again.
     pub tables: &'t mut Vec<Id>,
+    /// The functions that `arms::fits` found to use each witness as one of its own trait.
+    pub fits: &'t mut HashSet<Instance>,
     pub interface: &'t Interface,
     /// The Rust module that takes the place of each of these crates.
     pub stand_ins: &'t BTreeMap<String, String>,
@@ -136,11 +138,13 @@ pub struct Output {
 
 pub fn emit(types: &mut Types, request: &Request) -> Result<Output> {
     let mut tables = Vec::new();
+    let mut fits = HashSet::new();
     loop {
         let before = tables.len();
         let mut emitter = Emitter {
             types,
             tables: &mut tables,
+            fits: &mut fits,
             interface: request.interface,
             stand_ins: request.stand_ins,
             wrapped: Vec::new(),

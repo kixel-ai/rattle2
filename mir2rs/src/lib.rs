@@ -8,8 +8,8 @@
     deny(clippy::expect_used, clippy::panic, clippy::unwrap_used)
 )]
 
-#[macro_use]
-mod planted;
+#[macro_use(plant)]
+extern crate rattle_ir;
 
 mod arms;
 mod body;
@@ -17,11 +17,9 @@ mod boundary;
 mod config;
 mod emit;
 mod fold;
-mod interface;
-mod layout;
 mod map;
 mod ops;
-mod parse;
+mod planted;
 #[cfg(test)]
 #[expect(
     dead_code,
@@ -32,14 +30,14 @@ mod rt;
 #[cfg(test)]
 mod simd;
 mod surface;
-mod syntax;
 #[cfg(test)]
 mod test;
-mod types;
 
-pub use config::{MAP, build, generate, mir, store, write};
+pub use config::{MAP, build, generate, write};
 pub use emit::Goal;
 pub use map::{Map, functions, marks};
+pub use rattle_ir::proof::{mir, store};
+use rattle_ir::{interface, layout, parse, syntax, types};
 
 /// The names and the text of the files of support code that each translation has a copy of.
 pub fn runtime() -> [(&'static str, String); 2] {

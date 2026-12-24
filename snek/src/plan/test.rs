@@ -10,7 +10,7 @@ fn step<'a>(plan: &'a Plan, name: &str) -> &'a Step {
 
 fn joined(axiom: Option<&str>) -> Mode {
     Mode::Joined {
-        image: crate::simulate::file("image"),
+        image: file("image"),
         axioms: axiom.map(|it| vec![it.to_owned()]),
     }
 }
@@ -224,6 +224,24 @@ fn the_interpreter_sees_only_what_a_function_reaches() {
         assert_eq!(step.inputs[&slice], From::Step(print));
         assert!(plan.aims().last().unwrap().needs.contains(&id));
     }
+}
+
+#[test]
+fn only_a_program_sees_its_own_files() {
+    let mut both = library("a");
+    let more = ["src/main.rt", "src/cases.rt"].map(ToOwned::to_owned);
+    both.files.extend(more.clone().map(|it| (it, file("a"))));
+    both.of_program = more.clone().into();
+    let seen = |crates: &[Crate], mode: &Mode| {
+        let plan = plan(crates, mode);
+        let inputs = plan.steps().flat_map(|it| it.1.inputs.keys().cloned());
+        let own = more.each_ref().map(|it| format!("/crates/a/{it}"));
+        inputs.filter(|it| own.contains(it)).count()
+    };
+    assert_eq!(seen(&[both.clone(), program("b")], &PROVE), 0);
+    assert_eq!(seen(&[both.clone()], &Mode::Tests), 0);
+    // The interface, the bodies and the theorem.
+    assert_eq!(seen(&[both], &PROVE), 6);
 }
 
 #[test]

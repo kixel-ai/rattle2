@@ -455,7 +455,12 @@ impl Body<'_, '_, '_> {
             self.emitter
                 .types
                 .add_terms(&opened.terms, &mut self.environment, 0);
-            if !arms::fits(self.emitter.types, &opened.body, &self.environment) {
+            if !arms::fits(
+                self.emitter.types,
+                self.emitter.fits,
+                &opened.body,
+                &self.environment,
+            ) {
                 self.environment.truncate(outer_terms);
                 continue;
             }

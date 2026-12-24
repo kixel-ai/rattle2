@@ -8,7 +8,7 @@ use crate::answers::{self, Wanted};
 use crate::bench::{self, Programs};
 use crate::manifest::{self, LIBRARY};
 use alloc::borrow::ToOwned;
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec;
@@ -39,12 +39,21 @@ pub struct Crate {
     pub below: Vec<String>,
     /// Whether it may declare functions of C or Rust. Its proof takes their contracts as given.
     pub is_foreign: bool,
+    /// Those of its files that only its program has, if it is a library too.
+    pub of_program: BTreeSet<String>,
 }
 
 impl Crate {
     /// The name that Rattle has for it.
     pub fn name(&self) -> &str {
         manifest::name_of(&self.folder)
+    }
+
+    /// The same as only a library, which is all that a crate above it or its tests have of it.
+    fn library(&self) -> Self {
+        let mut it = self.clone();
+        it.files.retain(|path, _| !self.of_program.contains(path));
+        it
     }
 
     fn has(&self, file: &str) -> bool {
@@ -680,6 +689,16 @@ impl Plan {
         let folders: Vec<_> = crates.iter().map(|it| it.folder.clone()).collect();
         let name = folders.last().map_or("", |it| manifest::name_of(it));
         manifest::check_chain(name, &folders)?;
+        let last_at = crates.len().saturating_sub(1);
+        let crates = crates.iter().enumerate();
+        let crates: Vec<_> = crates
+            .map(
+                |(index, it)| match index == last_at && *mode != Mode::Tests {
+                    true => it.clone(),
+                    false => it.library(),
+                },
+            )
+            .collect();
         let Some((last, libraries)) = crates.split_last() else {
             return Ok(());
         };
@@ -720,26 +739,26 @@ impl Plan {
                 return Err(Error::NotAProgram(last.folder.clone()));
             }
             Mode::Unproved => {
-                self.build(crates, last);
+                self.build(&crates, last);
                 return Ok(());
             }
             Mode::Entry { path } => {
-                self.entry(crates, last, path, tools);
+                self.entry(&crates, last, path, tools);
                 return Ok(());
             }
             Mode::Marks { functions } => {
-                self.marks(crates, last, *functions, tools);
+                self.marks(&crates, last, *functions, tools);
                 return Ok(());
             }
             Mode::Foreign => {
-                self.foreign(crates, last);
+                self.foreign(&crates, last);
                 return Ok(());
             }
             Mode::Joined {
                 image,
                 axioms: None,
             } => {
-                self.link(crates, last, *image);
+                self.link(&crates, last, *image);
                 return Ok(());
             }
             Mode::Joined { .. } | Mode::Linked(_) if !last.has("src/main.rt") => {
@@ -796,12 +815,12 @@ impl Plan {
             Mode::Linked(foreign) => {
                 let mut own = self.plan(last, Role::Program, &planned, logic, false);
                 self.prove(last, &mut own, &planned, logic);
-                self.linked(crates, last, &own, &planned, logic, foreign);
+                self.linked(&crates, last, &own, &planned, logic, foreign);
             }
             _ if last.has("src/main.rt") => {
                 let mut own = self.plan(last, Role::Program, &planned, logic, false);
                 self.prove(last, &mut own, &planned, logic);
-                self.verdicts(crates, last, own, &planned, logic, tools, mode, printing);
+                self.verdicts(&crates, last, own, &planned, logic, tools, mode, printing);
             }
             _ => {
                 let mut own = self.plan(last, Role::Library, &planned, logic, false);
@@ -1495,6 +1514,7 @@ impl Plan {
                 .map(|it| it.name.clone())
                 .collect(),
             is_foreign: false,
+            of_program: BTreeSet::new(),
         };
         let (stem, list) = (own.stem.clone(), own.file("test-list"));
         below.push(own);

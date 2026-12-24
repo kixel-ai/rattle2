@@ -8,7 +8,7 @@
 
 - **Node:** port `ffi/node`, which calls Rust directly.
 - **React Native:** rust2 [dropped it](https://github.com/kixel-ai/rust2/pull/1597). Take `ffi/src/jsi.rs`, `ffi/runtime/rt.jsi.hpp`, `ffi/runtime/rt.rn.ts` and the host in `ffi/tests/rn_host.cpp` from [`54aca9e5`](https://github.com/kixel-ai/rust2/tree/54aca9e513c75d4eb2a312d1981ba06377789cd5/ffi), and bring them up to the core's `Api`.
-- **One API:** write the `.d.ts` once from the `Api`, for both of these and for `mir2js`. A `u64` is a number up to 2^53 and an object above, as in rust2's `int.ts`, and never a `bigint`. Whichever of this and [the `mir2js` spike](/quest/m14/mir2js-core-spike.md) lands first writes it, and the other uses it.
+- **One API:** write the `.d.ts` once from the `Api`, for both of these and for `mir2js`. A `u64` is a number up to 2^53 and an object above, as in rust2's `int.ts`, and never a `bigint`. Whichever of this and [the `mir2js` spike](/quest/m14/mir2js-core-spike.md) lands first writes it, and the other uses it. A spike that lands before [the core](/quest/m13/rattle-ir-and-ffi-core.md) leaves it to this one.
 - Where the two can't be the same, the types say so. Native code has handles to close, and plain TypeScript has none.
 
 **Checks**
@@ -25,7 +25,7 @@
 
 ## Required
 
-- [rattle-ir and the core](/quest/m13/rattle-ir-and-ffi-core.md) - has the `Api`, the glue and the runtime
+- [The core](/quest/m13/rattle-ir-and-ffi-core.md) - has the `Api`, the glue and the runtime
 
 ## Related
 

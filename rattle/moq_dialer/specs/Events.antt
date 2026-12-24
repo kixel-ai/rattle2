@@ -1,0 +1,143 @@
+-- What the policy makes of each thing that Rust tells. What isn't named here stays.
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, false, not, true, ℕ, ◌&&◌, ◌++◌, ◌||◌, ◌≡◌, ◌≢◌, ◌⊎◌
+from Rattle.kio.types use clock-Instant as Instant
+from Rattle.moq_dialer.specs.Rules use Leaves
+from Rattle.moq_dialer.specs.State use Answers, Begins, Later, Missed, abandons, at, connect_by, in_flight, in_probe, is_established
+from Rattle.moq_dialer.types use
+    Closes, Dialing, Goes, Handoff, Idle, Live, Pending, Said, Signing, Start, action-Flight as Flight, action-Verdict as Verdict, config-Config as Config,
+    policy-Phase as Phase, policy-Policy as Policy, session-Answer as Answer, session-Deadline as Deadline, session-Fact as Fact,
+    session-Live as LiveSession, session-Old as Old, session-Peer as Session, session-Probe as Probe
+from Rattle.moq_redial.specs.Loops use start
+from Rattle.moq_redial.specs.Pacing use fresh
+from Rattle.moq_redial.types use place-Address as Address
+
+abbrev pub or_else : {A : Type 0} → (one two : Option A) → Option A
+or_else None two = two
+or_else (Some one) _ = Some one
+
+-- The fact counts for the session with its number alone. A first GOAWAY and a first close stay.
+abbrev pub peer_heard : ℕ → Fact → Session → Session
+peer_heard id fact it = cond (eqb it.session.id id) (said fact) it
+  where
+    said : Fact → Session
+    said (Goes goaway) = record it { goaway = or_else it.goaway (Some goaway); }
+    said (Closes why) = record it { closed = or_else it.closed (Some why); }
+    said (Idle is_idle) = record it { is_idle = is_idle; }
+
+abbrev pub with_live : (LiveSession → LiveSession) → Phase → Phase
+with_live change (Live it) = Live (change it)
+with_live _ phase = phase
+
+abbrev pub heard : ℕ → Fact → Policy → Policy
+heard id fact it =
+    record it { phase = with_live (λ live. record live { peer = peer_heard id fact live.peer; }) it.phase; old = old it.old; }
+  where
+    old : Option Old → Option Old
+    old None = None
+    old (Some was) = Some (record was { peer = peer_heard id fact was.peer; })
+
+abbrev pub accepted : ℕ → Policy → Policy
+accepted id it =
+    record it {
+      phase = with_live (λ live. record live { is_accepted = eqb live.peer.session.id id || live.is_accepted; }) it.phase;
+    }
+
+abbrev pub synced : ℕ → Policy → Policy
+synced id it =
+    record it { phase = with_live (λ live. record live { is_synced = eqb live.peer.session.id id || live.is_synced; }) it.phase; }
+
+-- There is a session, or a dial for one, that another could take the place of.
+abbrev pub may_want : Policy → Bool
+may_want it = not it.config.is_once && is_there it.phase
+  where
+    is_there : Phase → Bool
+    is_there (Signing _ _ _) = true
+    is_there (Dialing _ _ _) = true
+    is_there (Live _) = true
+    is_there _ = false
+
+-- The dial that is in flight.
+abbrev pub dialing : Phase → Option ℕ
+dialing (Dialing _ _ flight) = Some flight.id
+dialing _ = None
+
+-- The dial of this number becomes the live session, which its peer has yet to accept by the same deadline.
+abbrev pub Connects : Instant → ℕ → Bool → (old new : Policy) → Bool → Type 0
+Connects now id is_silent old new result =
+    ((result ≡ false) × (new ≡ old) × (dialing old.phase ≢ Some id))
+    ⊎ ((index : ℕ) × (deadline : Option Deadline) × (result ≡ true) × (old.phase ≡ Dialing index deadline (record { id = id; }))
+       × (new
+          ≡ record old {
+              walk = None;
+              phase = Live (record {
+                peer = record { session = record { id = id; }; goaway = None; closed = None; is_idle = false; };
+                since = now;
+                index = index;
+                is_silent = is_silent;
+                is_accepted = false;
+                is_synced = false;
+                stage = Pending deadline;
+                probe = None;
+              });
+            }))
+
+abbrev pub Fails : Instant → ℕ → ℕ → Verdict → (old new : Policy) → Type 0
+Fails now id why verdict old new =
+    ((new ≡ old) × (dialing old.phase ≢ Some id))
+    ⊎ ((index : ℕ) × (deadline : Option Deadline) × (old.phase ≡ Dialing index deadline (record { id = id; }))
+       × Missed now index (Said why) verdict (record old { phase = Start; }) new)
+
+-- An answer counts for the question with its number alone.
+abbrev pub Answered : ℕ → Option ℕ → (old new : Policy) → Bool → Type 0
+Answered id refused old new is_right =
+    ((is_right ≡ false) × (new ≡ old))
+    ⊎ ((is_right ≡ true) × (in_flight old.phase ≡ Some (record { id = id; })) × (in_flight new.phase ≡ None)
+       × (new ≡ record old { phase = new.phase; }))
+
+-- A probe is due after the first delay, in place of one from before.
+abbrev pub FallsBack : Instant → ℕ → (old new : Policy) → Type 0
+FallsBack now id old new =
+    (new ≡ old)
+    ⊎ ((it : LiveSession) × (probe : Probe) × (old.phase ≡ Live it) × (it.peer.session.id ≡ id) × Begins now probe
+       × (new ≡ record old { phase = Live (record it { probe = Some probe; }); news = old.news ++ abandons (in_probe it.probe); }))
+
+-- The probe of this number is the dial in flight now, and the session is the old one, unless its peer told us to go or closed it. If the
+-- probe didn't get through, the next one is due after a longer delay.
+abbrev pub Probes : Instant → ℕ → Bool → (old new : Policy) → Bool → Type 0
+Probes now id is_reached old new result =
+    ((result ≡ false) × (new ≡ old))
+    ⊎ ((it : LiveSession) × (probe : Probe) × (deadline : Option Instant) × (old.phase ≡ Live it) × (it.probe ≡ Some probe)
+       × (probe.state ≡ Dialing deadline (record { id = id; }))
+       × (((result ≡ false) × ((is_reached ≡ false) ⊎ (it.peer.goaway ≢ None) ⊎ (it.peer.closed ≢ None))
+           × ((next : Probe) × Later now probe next × (new ≡ record old { phase = Live (record it { probe = Some next; }); })))
+          ⊎ ((result ≡ true) × (is_reached ≡ true) × (((it.peer.goaway ≡ None) × (it.peer.closed ≡ None)) ⊎ (it.stage ≡ Handoff))
+             × ((left : Policy) × Leaves now (record it { probe = None; }) old left
+                × (new ≡ record left { phase = Dialing it.index (connect_by old.config now) (record { id = id; }); })))))
+
+abbrev pub begun : Config → List Address → Instant → Policy
+begun config given now = record {
+  config = config;
+  given = given;
+  moved = None;
+  retry = fresh config.backoff now;
+  last = None;
+  failure = None;
+  trail = start;
+  phase = Start;
+  walk = None;
+  is_established = false;
+  is_wanted = false;
+  revoked = None;
+  old = None;
+  news = [];
+  next_id = 0;
+}
+
+-- What Rust may ask: the number of each session, whether the live one is established, and when the old one's time is up.
+abbrev pub live : Phase → Option (ℕ × Bool)
+live (Live it) = Some (it.peer.session.id , is_established it.stage)
+live _ = None
+
+abbrev pub old : Option Old → Option (ℕ × Instant)
+old None = None
+old (Some it) = Some (it.peer.session.id , at it.cap)

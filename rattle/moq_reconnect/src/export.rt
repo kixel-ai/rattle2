@@ -1,0 +1,302 @@
+//! What safe Rust drives. It can't have a linear value, so this holds the policy, and ends it when it is dropped.
+//!
+//! Times and spans are in nanoseconds, and no Rust type is in here.
+
+use std::slot::{self, Slot};
+
+use kio::clock::Instant;
+use moq_dialer::action::{Action, End, Fate, Goaway, News, Verdict, Why};
+use moq_dialer::config::{Config, Invalid};
+use moq_dialer::policy::{Next, Policy};
+use moq_dialer::policy::state::{Clock, State};
+use moq_redial::place::Address;
+
+/// What Rust does next. An id is the number of a dial, a probe or a question, and a session has that of its dial.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Order {
+    /// Get the credentials for a dial of this address, or for a probe, and answer with `signed` or `unsigned`. This also has why the
+    /// last dial or session ended, if none was established since.
+    Sign { id: u64, address: u64, is_probe: bool, why: Option<Why> },
+    /// Dial this address, and answer with `connected` or `failed`.
+    Dial { id: u64, address: u64 },
+    /// See whether this address answers over the better transport, and answer with `probed`.
+    Probe { id: u64, address: u64 },
+    /// Stop this dial, probe or question. An answer to it changes nothing any more.
+    Abandon(u64),
+    /// This session serves from now on.
+    Established(u64),
+    /// We leave this session for another one. Tell its peer, so that new work goes elsewhere.
+    Leave(u64),
+    /// Close this old session gracefully. It carries nothing any more.
+    Finish(u64),
+    /// The policy is done with this session. Close it if it is still open.
+    Release { id: u64, fate: Fate },
+    /// The old session serves while another one is dialed.
+    Migrating,
+    /// The old session is gone.
+    Retired,
+    /// Nothing serves any more.
+    Offline(Option<Why>),
+    /// The policy tries again, because of this.
+    Retrying(Why),
+    /// Nothing, until something happens or at this time.
+    Wait(Option<u64>),
+    /// The policy is over.
+    Done(End),
+}
+
+/// The connection to one peer, until it is over.
+pub struct Machine {
+    slot: Slot<Policy>,
+    is_open: bool,
+    ghost full: { is_open ≡ true → specs.IsFull slot },
+}
+
+impl Drop for Machine {
+    /// Nobody hears of the sessions that it still has, so call `end` before.
+    fn drop(&mut self) {
+        self.end();
+    }
+}
+
+impl Machine {
+    pub fn new(config: Config, addresses: Vec<Address>, now: u64) -> Result<Machine, Invalid> {
+        let policy = Policy::new(config, addresses, Instant::from_nanos(now))?;
+        let [slot] = slot::from_array([policy]);
+        Ok(Machine { slot, is_open: true })
+    }
+
+    /// The one thing to do next, or `None` once the policy is over. `die` is a random number, for the waits.
+    pub fn next(&mut self, now: u64, die: u32) -> Option<Order> {
+        if !self.is_open {
+            return None;
+        }
+        self.is_open = false;
+        match self.slot.take().next(Instant::from_nanos(now), die) {
+            Next::Do(policy, action) => {
+                self.slot.put(policy);
+                self.is_open = true;
+                Some(order(action))
+            }
+            Next::Done(end) => Some(Order::Done(end)),
+        }
+    }
+
+    /// Stops the policy, and gives the numbers of its sessions, to be closed. The dial, probe or question that is in flight is to be
+    /// stopped too.
+    pub fn end(&mut self) -> Vec<u64> {
+        let mut ids = Vec::new();
+        if self.is_open {
+            self.is_open = false;
+            let mut sessions = self.slot.take().end();
+            'sessions: while let Some(session) = sessions.pop() {
+                ids.push(session.end());
+            }
+            sessions.destroy_empty();
+        }
+        ids
+    }
+
+    fn it(&self) -> Option<&Policy> {
+        if self.is_open { Some(self.slot.get()) } else { None }
+    }
+
+    fn it_mut(&mut self) -> Option<&mut Policy> {
+        if self.is_open { Some(self.slot.get_mut()) } else { None }
+    }
+
+    /// The dial of this number gave a session. `is_silent` says that the peer's version has no answer to a credential. If this gives
+    /// `false`, the dial isn't the one in flight, so close the session.
+    pub fn connected(&mut self, now: u64, id: u64, is_silent: bool) -> bool {
+        match self.it_mut() {
+            Some(it) => it.connected(Instant::from_nanos(now), id, is_silent),
+            None => false,
+        }
+    }
+
+    /// The dial of this number failed, by the caller's number of the error.
+    pub fn failed(&mut self, now: u64, id: u64, why: u64, verdict: Verdict, die: u32) {
+        if let Some(it) = self.it_mut() {
+            it.failed(Instant::from_nanos(now), id, why, verdict, die);
+        }
+    }
+
+    /// Whether the probe of this number reached the address over the better transport. If this gives `true`, it is the dial in flight
+    /// now. First do what `next` says until that waits, as the live session has to leave before another one can use its credentials.
+    /// Only then go on with the handshake, and answer with `connected` or `failed`. If this gives `false`, drop the probe.
+    pub fn probed(&mut self, now: u64, id: u64, is_reached: bool, die: u32) -> bool {
+        match self.it_mut() {
+            Some(it) => it.probed(Instant::from_nanos(now), id, is_reached, die),
+            None => false,
+        }
+    }
+
+    /// The credentials for the question of this number are there. If this gives `false`, that question isn't open any more, so drop them.
+    pub fn signed(&mut self, id: u64) -> bool {
+        match self.it_mut() {
+            Some(it) => it.signed(id),
+            None => false,
+        }
+    }
+
+    /// There are none, by the caller's number of the error. That ends the policy, or skips a probe.
+    pub fn unsigned(&mut self, id: u64, why: u64) -> bool {
+        match self.it_mut() {
+            Some(it) => it.unsigned(id, why),
+            None => false,
+        }
+    }
+
+    /// The live session runs on a fallback, so the policy looks for the better transport from time to time.
+    pub fn fallback(&mut self, now: u64, id: u64, die: u32) {
+        if let Some(it) = self.it_mut() {
+            it.fallback(Instant::from_nanos(now), id, die);
+        }
+    }
+
+    /// The peer accepted this session's credential.
+    pub fn accepted(&mut self, id: u64) {
+        if let Some(it) = self.it_mut() {
+            it.accepted(id);
+        }
+    }
+
+    /// This session has all that its peer announced at first.
+    pub fn synced(&mut self, id: u64) {
+        if let Some(it) = self.it_mut() {
+            it.synced(id);
+        }
+    }
+
+    /// Whether this session carries nothing now. Say so each time that this changes.
+    pub fn idle(&mut self, id: u64, is_idle: bool) {
+        if let Some(it) = self.it_mut() {
+            it.idle(id, is_idle);
+        }
+    }
+
+    /// The peer told us to leave this session. Only the first time counts.
+    pub fn goaway(&mut self, id: u64, goaway: Goaway) {
+        if let Some(it) = self.it_mut() {
+            it.goaway(id, goaway);
+        }
+    }
+
+    /// This session closed, by the caller's number of the error.
+    pub fn closed(&mut self, id: u64, why: u64) {
+        if let Some(it) = self.it_mut() {
+            it.closed(id, why);
+        }
+    }
+
+    /// The caller wants another session, such as one with new credentials. The policy dials it as soon as nothing goes before that, and
+    /// the old session serves until then.
+    pub fn handover(&mut self) {
+        if let Some(it) = self.it_mut() {
+            it.handover();
+        }
+    }
+
+    /// No dial can have credentials any more, by the caller's number of the error. The next walk ends the policy.
+    pub fn revoked(&mut self, why: u64) {
+        if let Some(it) = self.it_mut() {
+            it.revoked(why);
+        }
+    }
+
+    /// The numbers of the addresses that the next walk dials, in this order.
+    pub fn addresses(&self) -> Vec<u64> {
+        let mut ids = Vec::new();
+        if let Some(it) = self.it() {
+            for index in 0..it.count() {
+                ids.push(it.address(index).id);
+            }
+        }
+        ids
+    }
+
+    /// The number of the newest session, and whether it is established.
+    pub fn live(&self) -> Option<(u64, bool)> {
+        self.it()?.live()
+    }
+
+    /// The number of the session before it, and when its time is up. While no other session is established, that time counts only if its
+    /// peer told it to go.
+    pub fn old(&self) -> Option<(u64, u64)> {
+        let (id, at) = self.it()?.old()?;
+        Some((id, at.to_nanos()))
+    }
+
+    /// All that it knows, but for `told` and the numbers of its sessions and dials.
+    ///
+    /// Only for tests: nothing is proven of what this gives.
+    pub fn state(&self) -> Option<State> {
+        Some(self.it()?.state())
+    }
+
+    /// What the next calls of `next` give, before anything else.
+    ///
+    /// Only for tests: nothing is proven of what this gives.
+    pub fn told(&self) -> Vec<Order> {
+        let mut orders = Vec::new();
+        if let Some(it) = self.it() {
+            let news = it.news();
+            for index in 0..news.len() {
+                orders.push(telling(&news[index]));
+            }
+        }
+        orders
+    }
+
+    /// Has one of its times come at `at`, so that a model checker can let the times come in any order.
+    ///
+    /// Only for tests: nothing is proven of what this changes.
+    pub fn set_clock(&mut self, clock: Clock, at: u64) {
+        if let Some(it) = self.it_mut() {
+            it.set_clock(clock, Instant::from_nanos(at));
+        }
+    }
+
+    /// Forgets the last failure, the trail of redirects, and how many probes failed.
+    ///
+    /// Only for tests: nothing is proven of what this changes.
+    pub fn forget(&mut self) {
+        if let Some(it) = self.it_mut() {
+            it.forget();
+        }
+    }
+}
+
+fn telling(news: &News) -> Order {
+    match news {
+        News::Abandon(flight) => Order::Abandon(flight.id()),
+        News::Leave(id) => Order::Leave(*id),
+        News::Release(session, fate) => Order::Release { id: session.id(), fate: *fate },
+        News::Migrating => Order::Migrating,
+        News::Retired => Order::Retired,
+        News::Offline(why) => Order::Offline(*why),
+        News::Retrying(why) => Order::Retrying(*why),
+    }
+}
+
+/// The linear handles end here. Rust has only their numbers.
+fn order(action: Action) -> Order {
+    match action {
+        Action::Sign { id, address, is_probe, why } => Order::Sign { id, address, is_probe, why },
+        Action::Dial { id, address } => Order::Dial { id, address },
+        Action::Probe { id, address } => Order::Probe { id, address },
+        Action::Established(id) => Order::Established(id),
+        Action::Finish(id) => Order::Finish(id),
+        Action::Wait(None) => Order::Wait(None),
+        Action::Wait(Some(at)) => Order::Wait(Some(at.to_nanos())),
+        Action::News(news) => {
+            let it = telling(&news);
+            match news {
+                News::Abandon(flight) => { flight.land(); }
+                News::Release(session, _) => { session.end(); }
+                News::Leave(_) | News::Migrating | News::Retired | News::Offline(_) | News::Retrying(_) => {}
+            }
+            it
+        }
+    }
+}

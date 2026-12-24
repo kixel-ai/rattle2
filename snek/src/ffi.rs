@@ -11,7 +11,11 @@ use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Language {
+    /// The C ABI and its header
     C,
+    /// C++23 over the C ABI, with that
+    Cpp,
+    /// A CPython extension, which calls the Rust directly
     Python,
 }
 
@@ -46,18 +50,22 @@ pub fn run(task: Task) -> Result<()> {
         task.lock,
         task.breaking,
     )?;
-    if task.lang.contains(&Language::C) {
-        write(&out, snek_ffi::files(&library))?;
-    }
-    if task.lang.contains(&Language::Python) {
-        let paths = snek_ffi::python::Paths {
-            runtime: repo.root.join("snek-python").display().to_string(),
-            crates: repo.root.join("generated").display().to_string(),
-        };
-        write(
-            &out.join("python"),
-            snek_ffi::python::files(&library, &paths),
-        )?;
+    for lang in task.lang {
+        match lang {
+            Language::C => write(&out, snek_ffi::files(&library))?,
+            Language::Cpp => {
+                write(&out, snek_ffi::files(&library))?;
+                write(&out, snek_ffi::cpp::files(&library))?;
+            }
+            Language::Python => {
+                let paths = snek_ffi::python::Paths {
+                    runtime: repo.root.join("snek-python").display().to_string(),
+                    crates: repo.root.join("generated").display().to_string(),
+                };
+                let files = snek_ffi::python::files(&library, &paths);
+                write(&out.join("python"), files)?;
+            }
+        }
     }
     Ok(())
 }

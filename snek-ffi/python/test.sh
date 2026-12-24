@@ -52,7 +52,7 @@ replay() {
 }
 snek-ffi/example.sh replay "$out/writer"
 writer() {
-	"$out/writer" --python "rattle/$1" >"$out/replay/replay_$1.py"
+	"$out/writer" python "rattle/$1" >"$out/replay/replay_$1.py"
 }
 
 if [ $# != 0 ]; then

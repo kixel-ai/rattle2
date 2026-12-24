@@ -151,7 +151,7 @@ pub fn number(value: &Value) -> Result<String> {
     }
 }
 
-fn hex(value: &Value) -> Result<Vec<u8>> {
+pub fn hex(value: &Value) -> Result<Vec<u8>> {
     let text = value
         .as_str()
         .ok_or_else(|| format!("{value} isn't bytes"))?;
@@ -166,7 +166,7 @@ fn hex(value: &Value) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn int(int: Int, digits: &str) -> String {
+pub fn int(int: Int, digits: &str) -> String {
     let ty = snek_ffi::header::c_int(int);
     match digits {
         "-9223372036854775808" => "INT64_MIN".into(),
@@ -176,7 +176,7 @@ fn int(int: Int, digits: &str) -> String {
 }
 
 /// The bytes that Rattle shows a `[u8]`, a `Vec<u8>` or a text as.
-fn bytes(ty: &Type, value: &Value) -> Result<Vec<u8>> {
+pub fn bytes(ty: &Type, value: &Value) -> Result<Vec<u8>> {
     match ty.base() {
         Type::Str | Type::String => Ok(value
             .as_str()

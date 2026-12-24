@@ -1,0 +1,12 @@
+//! When to dial a peer again, and where: the waits of moq-net's reconnect policy, the redirects that it follows, and how it notices
+//! peers that send it around in a loop.
+//!
+//! Nothing here has a clock, a die or a URL. Rust gives the time and the dice, and says of each URL what [`place::Place`] asks for.
+//! Every span of time is a number of nanoseconds.
+
+#![total]
+
+pub mod pacing;
+pub mod place;
+pub mod probing;
+pub mod trail;

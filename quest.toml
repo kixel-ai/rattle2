@@ -1,5 +1,6 @@
 # `just ci` runs the gate tier. A test's `paths` are the files it reads, so `quest test` skips a test no change reaches
 # and reuses its pass for the same files. A test without `paths` reads every file.
+# Cargo loads the manifest of every member of the workspace, whichever it builds, so each test that runs it has them all there.
 
 [repo]
 # mkFlake builds the dev shell's toolchain from it.
@@ -7,7 +8,15 @@ shell = ["rust-toolchain.toml"]
 
 [tests.lint]
 tier = "gate"
-paths = ["**/*.sh", ".envrc", ".githooks/*", "**/*.nix", "**/*.toml"]
+paths = [
+  "**/*.sh",
+  ".envrc",
+  ".githooks/*",
+  "**/*.nix",
+  "**/*.toml",
+  "**/.editorconfig",
+  "**/.shellcheckrc",
+]
 run = """
 git ls-files -z -- '*.sh' .envrc '.githooks/*' | xargs -0 -r shfmt -d
 git ls-files -z -- '*.sh' '.githooks/*' | xargs -0 -r shellcheck
@@ -15,214 +24,148 @@ git ls-files -z -- '*.nix' | xargs -0 -r nixfmt --check
 git ls-files -z -- '*.toml' | xargs -0 -r taplo format --check
 """
 
-[tests.rust]
+[tests.format]
 tier = "gate"
 paths = [
+  "**/*.rs",
+  "**/Cargo.toml",
+  "**/*rustfmt.toml",
   "Cargo.*",
   "rust-toolchain.toml",
-  "ffi/**",
-  "generated/**",
-  "kuic_buffer/**",
-  "migrate/**",
-  "mir2rs/**",
-  "model/**",
-  "mux/**",
-  "parity/**",
-  "python/**",
-  "rattle/**",
-  "slab/**",
-  "snek/**",
-  "stand-ins/**",
-  "track/**",
-  "wait/**",
-  "worker/**",
 ]
 run = """
-rattle/crates.sh | while read -r it; do rattle/sources.sh "$it" | diff "rattle/$(rattle/crates.sh "$it" | tail -n 1)/mir/sources.sha256" -; done
 cargo fmt --all --check
 cargo fmt --manifest-path parity/kongest/Cargo.toml --check
 # Each from stdin, or `rustfmt` goes on to the Rattle that `open.rs` shares. There `--check` never fails.
-# `parity/wire` runs the scripts of both with one.
-cmp rattle/{moq_wire,moq_model}/src/script.rt
 for it in parity/kodecs/src/*.rs parity/kuic/{src,benches}/*.rs parity/kuic_wire/src/{,api/}*.rs parity/kuic_ids/{src,src/api,kio/src,rind/src}/*.rs parity/wire/{src,benches,moq-net,kixel-net}/*.rs parity/auth/{src,moq-auth}/*.rs parity/size/src/*.rs parity/size/src/bin/*.rs parity/archive/*.rs parity/mux/{src,moq-mux}/*.rs parity/worker/{src,benches,tests}/*.rs parity/fanout/{src,benches}/*.rs parity/relay/{src,benches,tests,moq-net}/*.rs; do rustfmt --edition 2024 <"$it" | diff "$it" -; done
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cargo test --release -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p worker -p rattle-worker -p wait -p rattle-wait -p hls -p fanout -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p moq_track -p rattle-track -p kuic_base -p kuic_buffer -p rattle-kuic-buffer -p kuic_wire -p kuic_ids -p h264_transform -p wire_simd -p moq_archive -p kodecs_rtmp_wire -p kodecs_h265 -p moq_mux_core -p rattle-mux -p rattle2-moq
 """
 
-# AddressSanitizer, also for leaks. Each crate in generated/ is what mir2rs/ makes of its MIR, so this reads all of these.
-[tests.asan]
+# That the committed MIR is of these sources, and that `parity/wire` can run the scripts of both with one.
+[tests.sources]
+tier = "gate"
+paths = ["rattle/**"]
+run = """
+rattle/crates.sh | while read -r it; do rattle/sources.sh "$it" | diff "rattle/$(rattle/crates.sh "$it" | tail -n 1)/mir/sources.sha256" -; done
+cmp rattle/{moq_wire,moq_model}/src/script.rt
+"""
+
+[tests.clippy]
 tier = "gate"
 paths = [
+  "**/*.rs",
+  "**/*clippy.toml",
+  "**/Cargo.toml",
   "Cargo.*",
-  "rust-toolchain.toml",
-  "ffi/**",
-  "generated/**",
-  "kuic_buffer/**",
-  "mir2rs/**",
-  "model/**",
+  "generated/*/mir2rs.toml",
+  "parity/*.txt",
+  "rattle/**/cases.rt",
+  "rattle/**/leases.rt",
+  "rattle/**/mir/**",
+  "rattle/*/*.s16le",
   "rattle/*/*.txt",
-  "mux/**",
-  "rattle/*/mir/**",
-  "rattle/comb/clip.s16le",
-  "rattle/kongest/facade/mir/**",
-  "rattle/h264_transform/src/cases.rt",
-  "rattle/kongest/facade/src/cases.rt",
-  "rattle/moq_auth/src/cases.rt",
-  "rattle/moq_auth/src/leases.rt",
-  "rattle/moq_mux_core/src/cases.rt",
-  "rattle/wire_simd/src/cases.rt",
-  "slab/**",
-  "stand-ins/**",
-  "track/**",
-  "wait/**",
-  "worker/**",
+  "rust-toolchain.toml",
+  "snek/tests/**",
 ]
-run = "mir2rs/tests/asan.sh test -p spike -p boundary -p comb -p rangemap@0.0.0 -p slab -p rattle-slab -p worker -p rattle-worker -p wait -p rattle-wait -p hls -p fanout -p kongest -p moq_wire -p moq_auth -p moq_route -p moq_model -p rattle-model -p moq_track -p rattle-track -p kuic_base -p kuic_buffer -p rattle-kuic-buffer -p kuic_wire -p kuic_ids -p h264_transform -p wire_simd -p moq_archive -p kodecs_rtmp_wire -p kodecs_h265 -p moq_mux_core -p rattle-mux -p rattle2-moq --tests"
+run = "cargo clippy --workspace --all-targets -- -D warnings"
 
-# ThreadSanitizer, for what threads share.
-[tests.tsan]
+# The crates that no generated one is below. `TOOLS` in mir2rs/tests/gate.py names them, and `crates` tests all others.
+[tests.tools]
 tier = "gate"
 paths = [
+  "*/Cargo.toml",
   "Cargo.*",
-  "rust-toolchain.toml",
-  "generated/fanout/**",
-  "generated/hls/**",
-  "generated/worker/**",
+  "generated/*/Cargo.toml",
+  "generated/slab/mir2rs.toml",
+  "migrate/**",
   "mir2rs/**",
-  "rattle/fanout/mir/**",
-  "rattle/hls/mir/**",
-  "rattle/worker/mir/**",
-  "worker/**",
-]
-run = "mir2rs/tests/tsan.sh test -p hls -p fanout -p rattle-worker --lib --test threads"
-
-# The interpreter's answers have to hold for pointers of 32 bits too.
-[tests.wasm32]
-tier = "gate"
-paths = [
-  "Cargo.*",
-  "rust-toolchain.toml",
-  "ffi/**",
-  "generated/**",
-  "kuic_buffer/**",
-  "mir2rs/**",
-  "model/**",
-  "rattle/*/*.txt",
-  "mux/**",
-  "rattle/*/mir/**",
-  "rattle/comb/clip.s16le",
-  "rattle/kongest/facade/mir/**",
-  "rattle/h264_transform/src/cases.rt",
-  "rattle/kongest/facade/src/cases.rt",
-  "rattle/moq_auth/src/cases.rt",
-  "rattle/moq_auth/src/leases.rt",
-  "rattle/moq_mux_core/src/cases.rt",
-  "rattle/wire_simd/src/cases.rt",
-  "slab/**",
-  "stand-ins/**",
-  "track/**",
-  "wait/**",
-  "worker/**",
-]
-run = "mir2rs/tests/wasm32.sh"
-
-# And on a 32-bit machine that aligns a `u128` to 8 bytes, where Rattle has 16.
-[tests.armv7]
-tier = "gate"
-paths = [
-  "Cargo.*",
-  "rust-toolchain.toml",
-  "ffi/**",
-  "generated/**",
-  "kuic_buffer/**",
-  "mir2rs/**",
-  "model/**",
-  "rattle/*/*.txt",
-  "mux/**",
-  "rattle/*/mir/**",
-  "rattle/comb/clip.s16le",
-  "rattle/kongest/facade/mir/**",
-  "rattle/h264_transform/src/cases.rt",
-  "rattle/kongest/facade/src/cases.rt",
-  "rattle/moq_auth/src/cases.rt",
-  "rattle/moq_auth/src/leases.rt",
-  "rattle/moq_mux_core/src/cases.rt",
-  "rattle/wire_simd/src/cases.rt",
-  "slab/**",
-  "stand-ins/**",
-  "track/**",
-  "wait/**",
-  "worker/**",
-]
-run = "mir2rs/tests/armv7.sh"
-
-# The vector registers that `cargo test` doesn't use on x86-64, and none of them.
-[tests.simd]
-tier = "gate"
-paths = [
-  "Cargo.*",
-  "rust-toolchain.toml",
-  "generated/boundary/**",
-  "generated/h264_transform/**",
-  "generated/wire_simd/**",
-  "mir2rs/**",
+  "parity/*",
+  "parity/src/**",
+  "parity/tests/**",
   "rattle/boundary/mir/**",
-  "rattle/h264_transform/mir/**",
-  "rattle/h264_transform/src/cases.rt",
-  "rattle/wire_simd/mir/**",
-  "rattle/wire_simd/src/cases.rt",
-  "stand-ins/**",
+  "rattle/slab/mir/**",
+  "rust-toolchain.toml",
+  "snek/**",
 ]
-run = "mir2rs/tests/simd.sh"
+run = "cargo test -p mir2rs -p migrate -p parity -p snek"
 
-# That the tests above would see a mistake in the translator.
+# The generated crates and those that use them, on each target that gate.py lists. It skips each crate that passed before
+# with the same Rust, so what a change reaches here is found crate by crate.
+[tests.crates]
+tier = "gate"
+paths = [
+  "*/Cargo.toml",
+  "Cargo.*",
+  "ffi/**",
+  "generated/**",
+  "kuic_buffer/**",
+  "mir2rs/**",
+  "model/**",
+  "mux/**",
+  "python/**",
+  "rattle/**/cases.rt",
+  "rattle/**/leases.rt",
+  "rattle/**/mir/**",
+  "rattle/*/*.s16le",
+  "rattle/*/*.txt",
+  "rust-toolchain.toml",
+  "slab/**",
+  "stand-ins/**",
+  "track/**",
+  "wait/**",
+  "worker/**",
+]
+run = "mir2rs/tests/gate.py"
+
+# That the tests above would see a mistake in the translator. It skips what was seen before in the same way.
 [tests.planted]
 tier = "gate"
 paths = [
+  "*/Cargo.toml",
   "Cargo.*",
-  "rust-toolchain.toml",
   "ffi/**",
   "generated/**",
   "kuic_buffer/**",
   "mir2rs/**",
   "model/**",
-  "rattle/*/*.txt",
   "mux/**",
-  "rattle/*/mir/**",
-  "rattle/comb/clip.s16le",
-  "rattle/kongest/facade/mir/**",
-  "rattle/h264_transform/src/cases.rt",
-  "rattle/kongest/facade/src/cases.rt",
-  "rattle/moq_auth/src/cases.rt",
-  "rattle/moq_auth/src/leases.rt",
-  "rattle/moq_mux_core/src/cases.rt",
-  "rattle/wire_simd/src/cases.rt",
+  "python/**",
+  "rattle/**/cases.rt",
+  "rattle/**/leases.rt",
+  "rattle/**/mir/**",
+  "rattle/*/*.s16le",
+  "rattle/*/*.txt",
+  "rust-toolchain.toml",
   "slab/**",
   "stand-ins/**",
   "track/**",
   "wait/**",
   "worker/**",
 ]
-run = "mir2rs/tests/planted.sh"
+run = "mir2rs/tests/planted.py"
 
 [tests.python]
 tier = "gate"
 paths = [
+  "*/Cargo.toml",
   "Cargo.*",
+  "generated/*/Cargo.toml",
   "rust-toolchain.toml",
   "generated/spike/**",
   "mir2rs/**",
   "python/**",
   "rattle/spike/mir/**",
 ]
+# rust2-ffi has Cargo choose the newest versions of what the binding adds to our lockfile, such as pyo3.
+cache = false
 run = "python/test.sh"
 
 # moq-lite's messages, the frame cache, and what `moq_auth` and `moq_mux_core` export, from TypeScript, Python and C.
 [tests.ffi]
 tier = "gate"
 paths = [
+  "*/Cargo.toml",
   "Cargo.*",
+  "generated/*/Cargo.toml",
   "flake.*",
   "rust-toolchain.toml",
   "ffi/**",
@@ -244,9 +187,13 @@ paths = [
   "rattle/moq_wire/moq.txt",
   "rattle/slab/mir/**",
 ]
+# As above.
+cache = false
 run = "ffi/test.sh"
 
 # Reads every quest and root file it links.
 [tests.quest-check]
 tier = "gate"
+# The dev shell leaves `quest` to the host, and each may have another.
+cache = false
 run = "quest check"

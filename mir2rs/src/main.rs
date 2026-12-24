@@ -5,8 +5,8 @@ use std::path::Path;
 use std::process::ExitCode;
 
 const USAGE: &str = "\
-usage: mir2rs CONFIG FOLDER
-           write the Rust of this mir2rs.toml's crate to this folder, as the crate's build for speed does
+usage: mir2rs [--speed | --size] CONFIG FOLDER
+           write the Rust of this mir2rs.toml's crate to this folder, as the crate's build for speed or size does
        mir2rs --entries PATH... < program.mir > mir.rs
            write only the unsafe functions at these paths, and those that they call";
 
@@ -15,8 +15,11 @@ fn main() -> ExitCode {
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let outcome = match words[..] {
         ["--entries", ref entries @ ..] if !entries.is_empty() => translate(entries),
-        [config, folder] if !config.starts_with('-') => {
+        [config, folder] | ["--speed", config, folder] if !config.starts_with('-') => {
             mir2rs::write(Path::new(config), Path::new(folder), mir2rs::Goal::Speed)
+        }
+        ["--size", config, folder] => {
+            mir2rs::write(Path::new(config), Path::new(folder), mir2rs::Goal::Size)
         }
         _ => Err(USAGE.to_string()),
     };

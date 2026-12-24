@@ -28,7 +28,7 @@
 
 - Compare each translated function with the interpreter's answers in Node and Bun, and those of `boundary` and `kuic_base` on random inputs with `mir2rs`.
 - `tsc --strict` accepts the output, with no `any` and no cast that isn't in the runtime.
-- Plant bugs in `mir2js` as [`planted.sh`](/mir2rs/tests/planted.sh) does for `mir2rs`, such as `<=` for `<`, a lost carry between limbs, a slice that forgets its offset, a wrong enum tag, an `exit` one level short, and a struct shared where MIR copies it. Every one is seen by a test.
+- Plant bugs in `mir2js` as [`planted.py`](/mir2rs/tests/planted.py) does for `mir2rs`, such as `<=` for `<`, a lost carry between limbs, a slice that forgets its offset, a wrong enum tag, an `exit` one level short, and a struct shared where MIR copies it. Every one is seen by a test.
 - **Measure**, each in a table of its own: `mir2js` in V8 and in Bun, the WebAssembly of `snek rs` in V8, and handwritten JavaScript from a pinned `moq/js` where it has the same function. `mir2rs` refuses `spike` for wasm32, so it has no row there. Give the gzipped size of each too.
 - Record in the README what is proven and what is tested, which constructs are refused, and whether to go on. Losing to handwritten JavaScript is a result, and not a reason to weaken a check.
 

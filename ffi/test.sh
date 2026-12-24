@@ -4,8 +4,14 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-out=$(mktemp -d)
+mkdir -p .tmp
+# Always the same folder, which one run uses at a time and starts empty. To Cargo, the same crate elsewhere is another one.
+exec 9>.tmp/ffi.lock
+flock 9
+out=$PWD/.tmp/ffi
 trap 'rm -rf "$out"' EXIT
+rm -rf "$out"
+mkdir "$out"
 
 ffi/build.sh "$out/built" &
 build=$!

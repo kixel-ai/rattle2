@@ -1,0 +1,115 @@
+//! What only worker 0 has: the routes, and which number each track has.
+
+use kio::clock::Instant;
+use kixel_net::NodeId;
+use kixel_relay::Router;
+use kixel_route::{Broadcast, Change, Error, Key, Msg, Next, NodeName, Port, Role};
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
+
+use crate::note::Name;
+
+/// The tracks that a relay ever has. `worker` never gives a number back.
+pub const MAX_TRACKS: u32 = 65536;
+
+#[derive(Drop)]
+pub struct Home {
+    router: Router,
+    tracks: BTreeMap<Name, (u32, Key)>,
+    /// What each publisher publishes.
+    published: BTreeMap<Key, Vec<(Name, u32)>>,
+    known: BTreeSet<Key>,
+    next: u32,
+}
+
+/// The answer to a subscription.
+#[derive(Clone, Copy, Drop)]
+pub enum Answer {
+    Nobody,
+    Old(u32),
+    New(u32, Key),
+}
+
+impl Home {
+    pub fn new(node: NodeId) -> Home {
+        Home {
+            router: Router::new(NodeName::new(node), Duration::from_secs(1)),
+            tracks: BTreeMap::new(),
+            published: BTreeMap::new(),
+            known: BTreeSet::new(),
+            next: 0,
+        }
+    }
+
+    /// A peer announces a broadcast, or takes it back.
+    pub fn claim(&mut self, peer: Key, broadcast: Broadcast, change: Change) -> Result<(), Error> {
+        if !self.known.contains(&peer) {
+            let port = Port { cost: 0, priority: 0, upstream: false, local: true, view_local: false, role: Role::Endpoint };
+            self.router.connect(peer, port)?;
+            // The router asks each peer for all that it has. Ours tell that unasked, so we answer for them.
+            self.router.recv(peer, Msg::Edited)?;
+            self.known.insert(peer);
+        }
+        let mut changes = Vec::new();
+        changes.push((broadcast, change));
+        let taken = self.router.recv(peer, Msg::Announce { changes });
+        self.quiet();
+        taken
+    }
+
+    /// Nobody asks this router for its routes, so what it has to say goes nowhere.
+    fn quiet(&mut self) {
+        self.router.drain();
+        self.router.events();
+    }
+
+    /// Who has this track, and its number.
+    pub fn ask(&mut self, name: &Name) -> Answer {
+        let Some(origin) = self.router.pick(&name.broadcast) else { return Answer::Nobody };
+        let publisher = match self.router.step(origin, &name.broadcast, None) {
+            Some(Next::Via(key)) | Some(Next::Local(key)) => key,
+            None => return Answer::Nobody,
+        };
+        if let Some((track, from)) = self.tracks.get(name) {
+            if *from == publisher {
+                return Answer::Old(*track);
+            }
+        }
+        let track = self.next;
+        if track >= MAX_TRACKS {
+            return Answer::Nobody;
+        }
+        self.next = track + 1;
+        self.tracks.insert(name.clone(), (track, publisher));
+        self.published.entry(publisher).or_default().push((name.clone(), track));
+        Answer::New(track, publisher)
+    }
+
+    /// Forgets a peer, and gives the tracks that it published.
+    pub fn gone(&mut self, peer: Key) -> Vec<u32> {
+        let mut ended = Vec::new();
+        if !self.known.remove(&peer) {
+            return ended;
+        }
+        self.router.disconnect(peer);
+        self.quiet();
+        let Some(names) = self.published.remove(&peer) else { return ended };
+        for (name, track) in names {
+            ended.push(track);
+            // By now the name may be another peer's track.
+            let is_same = match self.tracks.get(&name) {
+                Some((other, _)) => *other == track,
+                None => false,
+            };
+            if is_same {
+                self.tracks.remove(&name);
+            }
+        }
+        ended
+    }
+
+    pub fn tick(&mut self, nanos: u64) {
+        self.router.timeout(Instant::from_nanos(nanos));
+        self.quiet();
+    }
+}

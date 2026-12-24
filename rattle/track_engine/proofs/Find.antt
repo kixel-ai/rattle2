@@ -1,0 +1,191 @@
+-- `find.rt`: that no group is between the one that is found and the end of the run.
+from RattleGenerated.Prelude use ThisTarget
+mod Find ⦃this_target : ThisTarget⦄ where
+
+use Rattle.track_engine.crate.needs as needs
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, nat_cmp
+from Rattle.rangemap.specs.OneSided use IsAtOrAfter, IsAtOrBefore
+from Rattle.std.contracts use collections-btree_map-BTreeMap-kept_invariants-Hidden, collections-btree_map-BTreeMap-read-Hidden
+from Rattle.std.specs.Collections.BTree use lookup
+from Rattle.track_engine.specs use Ascending, Descending, NoneIn, groups_of, is_here
+from Rattle.track_engine.types use engine-Engine as Engine, parts-Track as Track
+from Rattle.track_ledger.specs use value_at
+from Rattle.track_ledger.types use table-Id
+from Rattle.track_demand.types use demand-Order as Order
+from RattleGenerated.Prelude use List, None, Option, Some, inl, inr, true, ℕ, ⊤, ◌+◌, ◌≡◌, ◌≤◌, ◌<◌
+from RattleOwnership.References use RefValue
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+mod _ {V : Type 0} where
+  abbrev Entry : Type 0
+  Entry = RefValue ℕ × RefValue V
+
+  -- An answer, as the clause has it.
+  abbrev plain : Option Entry → Option (ℕ × V)
+  plain it = elim it [ Some it ↦ Some (it.0.now, it.1.now) | None ↦ None ]
+
+  found : (key : ℕ) (map : List (ℕ × V)) → is_here key map ≡ true → (v : V) × (lookup (nat_cmp key) map ≡ Some v)
+  found key map here = by (lookup (nat_cmp key) map) refl
+    where
+      by : (it : Option V) → lookup (nat_cmp key) map ≡ it → (v : V) × (lookup (nat_cmp key) map ≡ Some v)
+      by None is = absurd (grind_qf only (is, here))
+      by (Some v) is = (v, is)
+
+  -- What each of the two says of its answer.
+  abbrev pub Newest : (first last : ℕ) → List (ℕ × V) → Option ℕ → Type 0
+  Newest first last map None = NoneIn first (last + 1) map
+  Newest first last map (Some key) = (first ≤ key) × (key ≤ last) × (is_here key map ≡ true) × NoneIn (key + 1) (last + 1) map
+
+  abbrev pub Oldest : (first last : ℕ) → List (ℕ × V) → Option ℕ → Type 0
+  Oldest first last map None = NoneIn first (last + 1) map
+  Oldest first last map (Some key) = (first ≤ key) × (key ≤ last) × (is_here key map ≡ true) × NoneIn first key map
+
+  pub none_before : (last first : ℕ) (map : List (ℕ × V)) → IsAtOrBefore nat_cmp last map None → NoneIn first (last + 1) map
+  none_before last first map none key here _ below =
+      let (v, is) = found key map here in
+      let above = none key v is in
+      grind_qf only (above, below)
+
+  pub none_past : (last : ℕ) (map : List (ℕ × V)) (it : ℕ × V) → IsAtOrBefore nat_cmp last map (Some it) → NoneIn (it.0 + 1) (last + 1) map
+  none_past last map it some key here above below =
+      let (v, is) = found key map here in
+      let less : nat_cmp it.0 key ≡ Less = grind_qf only above in
+      let past = some.2 key v is less in
+      grind_qf only (past, below)
+
+  pub none_after : (first end : ℕ) (map : List (ℕ × V)) → IsAtOrAfter nat_cmp first map None → NoneIn first end map
+  none_after first end map none key here above _ =
+      let (v, is) = found key map here in
+      let below = none key v is in
+      grind_qf only (above, below)
+
+  pub none_under : (first : ℕ) (map : List (ℕ × V)) (it : ℕ × V) → IsAtOrAfter nat_cmp first map (Some it) → NoneIn first it.0 map
+  none_under first map it some key here above below =
+      let (v, is) = found key map here in
+      let greater : nat_cmp it.0 key ≡ Greater = grind_qf only below in
+      let under = some.2 key v is greater in
+      grind_qf only (above, under)
+
+mod _ {𝓁} ⦃the-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄
+    ⦃the-kept : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄ where
+  pub find-newest_in-returns-in_err-key : needs.find-newest_in-returns-in_err-key-goal {𝓁}
+  find-newest_in-returns-in_err-key generics known =
+      let map = known.args.map.now in
+      let last = known.args.last in
+      none_before last known.args.first map (subst (λ it. IsAtOrBefore nat_cmp last map (plain it)) known.in_err-key.is known.at_or_before-key.ensures.found)
+
+  pub find-newest_in-returns : needs.find-newest_in-returns-goal {𝓁}
+  find-newest_in-returns generics known =
+      let map = known.args.map.now in
+      let last = known.args.last in
+      let it = known.in_ok-key.field-0 in
+      let some : IsAtOrBefore nat_cmp last map (Some (it.0.now, it.1.now)) =
+        subst (λ it. IsAtOrBefore nat_cmp last map (plain it)) known.in_ok-key.is known.at_or_before-key.ensures.found in
+      let past = none_past last map (it.0.now, it.1.now) some in
+      elim known.if-key-first.branch [
+        | inl under ↦ subst (λ (it : Option ℕ). Newest known.args.first last map it) (sym under.value-is)
+            λ key here above below. past key here (omega (under.if-key-first.is, above)) below
+        | inr found ↦ subst (λ (it : Option ℕ). Newest known.args.first last map it) (sym found.value-is)
+            (found.if-key-first.is, grind_qf only some.1, grind_qf only some.0, past)
+      ]
+
+  pub find-oldest_in-returns-in_err-key : needs.find-oldest_in-returns-in_err-key-goal {𝓁}
+  find-oldest_in-returns-in_err-key generics known =
+      let map = known.args.map.now in
+      let first = known.args.first in
+      none_after first (known.args.last + 1) map (subst (λ it. IsAtOrAfter nat_cmp first map (plain it)) known.in_err-key.is known.at_or_after-key.ensures.found)
+
+  pub find-oldest_in-returns : needs.find-oldest_in-returns-goal {𝓁}
+  find-oldest_in-returns generics known =
+      let map = known.args.map.now in
+      let first = known.args.first in
+      let it = known.in_ok-key.field-0 in
+      let some : IsAtOrAfter nat_cmp first map (Some (it.0.now, it.1.now)) =
+        subst (λ it. IsAtOrAfter nat_cmp first map (plain it)) known.in_ok-key.is known.at_or_after-key.ensures.found in
+      let under = none_under first map (it.0.now, it.1.now) some in
+      elim known.if-key-last.branch [
+        | inl over ↦ subst (λ (it : Option ℕ). Oldest first known.args.last map it) (sym over.value-is)
+            λ key here above below. under key here above (omega (over.if-key-last.is, below))
+        | inr found ↦ subst (λ (it : Option ℕ). Oldest first known.args.last map it) (sym found.value-is)
+            (grind_qf only some.1, found.if-key-last.is, grind_qf only some.0, under)
+      ]
+
+-- The groups that the search looked at are the track's.
+track_groups : (engine : Engine) (track : table-Id) (it : Option (RefValue Track)) (one : RefValue Track)
+    → elim it [ Some it ↦ Some it.now | None ↦ None ] ≡ value_at engine.tracks.places track
+    → it ≡ Some one
+    → one.now.line.groups ≡ groups_of engine track
+track_groups _ _ _ _ is some = grind_qf only (is, some)
+
+mod _ (map : List (ℕ × table-Id)) (first last : ℕ) where
+  -- The clauses, each of which leaves some of it out.
+  abbrev Any : Option ℕ → Type 0
+  Any it = elim it [ Some key ↦ (first ≤ key) × (key ≤ last) × (is_here key map ≡ true) | None ↦ NoneIn first (last + 1) map ]
+
+  of_newest : (it : Option ℕ) → Newest first last map it → Any it
+  of_newest None none = none
+  of_newest (Some _) (above, below, here, _) = (above, below, here)
+
+  of_oldest : (it : Option ℕ) → Oldest first last map it → Any it
+  of_oldest None none = none
+  of_oldest (Some _) (above, below, here, _) = (above, below, here)
+
+  abbrev NoNewer : Order → Option ℕ → Type 0
+  NoNewer order it = elim it [ Some key ↦ order ≡ Descending → NoneIn (key + 1) (last + 1) map | None ↦ ⊤ ]
+
+  no_newer : (order : Order) (it : Option ℕ) → Newest first last map it → NoNewer order it
+  no_newer _ None _ = tt
+  no_newer _ (Some _) (_, _, _, none) = λ _. none
+
+  other_newer : (order : Order) (it : Option ℕ) → order ≡ Ascending → NoNewer order it
+  other_newer _ None _ = tt
+  other_newer _ (Some _) is = λ not. absurd (grind_qf only (is, not))
+
+  abbrev NoOlder : Order → Option ℕ → Type 0
+  NoOlder order it = elim it [ Some key ↦ order ≡ Ascending → NoneIn first key map | None ↦ ⊤ ]
+
+  no_older : (order : Order) (it : Option ℕ) → Oldest first last map it → NoOlder order it
+  no_older _ None _ = tt
+  no_older _ (Some _) (_, _, _, none) = λ _. none
+
+  other_older : (order : Order) (it : Option ℕ) → order ≡ Descending → NoOlder order it
+  other_older _ None _ = tt
+  other_older _ (Some _) is = λ not. absurd (grind_qf only (is, not))
+
+pub find-impl-Engine-group_in-returns {𝓁} : needs.find-impl-Engine-group_in-returns-goal {𝓁}
+find-impl-Engine-group_in-returns known =
+    let map = known.groups-groups.result.now in
+    let same : map ≡ groups_of known.args.self.now known.args.track =
+      known.groups-groups.ensures.value ∙ track_groups known.args.self.now known.args.track known.get.result known.in_ok-get.field-0 known.get.ensures.value known.in_ok-get.is in
+    let first = known.args.first in
+    let last = known.args.last in
+    subst (λ map. Any map first last known.match-order.value) same (elim known.match-order.branch [
+      | inl down ↦ subst (Any map first last) (sym down.value-is) (of_newest map first last down.newest_in.result down.newest_in.ensures.value)
+      | inr up ↦ subst (Any map first last) (sym up.value-is) (of_oldest map first last up.oldest_in.result up.oldest_in.ensures.value)
+    ])
+
+pub find-impl-Engine-group_in-returns-clause-newest {𝓁} : needs.find-impl-Engine-group_in-returns-clause-newest-goal {𝓁}
+find-impl-Engine-group_in-returns-clause-newest known =
+    let map = known.groups-groups.result.now in
+    let same : map ≡ groups_of known.args.self.now known.args.track =
+      known.groups-groups.ensures.value ∙ track_groups known.args.self.now known.args.track known.get.result known.in_ok-get.field-0 known.get.ensures.value known.in_ok-get.is in
+    let first = known.args.first in
+    let last = known.args.last in
+    let order = known.args.order in
+    subst (λ map. NoNewer map first last order known.match-order.value) same (elim known.match-order.branch [
+      | inl down ↦ subst (NoNewer map first last order) (sym down.value-is) (no_newer map first last order down.newest_in.result down.newest_in.ensures.value)
+      | inr up ↦ other_newer map first last order known.match-order.value up.in-Ascending.is
+    ])
+
+pub find-impl-Engine-group_in-returns-clause-oldest {𝓁} : needs.find-impl-Engine-group_in-returns-clause-oldest-goal {𝓁}
+find-impl-Engine-group_in-returns-clause-oldest known =
+    let map = known.groups-groups.result.now in
+    let same : map ≡ groups_of known.args.self.now known.args.track =
+      known.groups-groups.ensures.value ∙ track_groups known.args.self.now known.args.track known.get.result known.in_ok-get.field-0 known.get.ensures.value known.in_ok-get.is in
+    let first = known.args.first in
+    let last = known.args.last in
+    let order = known.args.order in
+    subst (λ map. NoOlder map first last order known.match-order.value) same (elim known.match-order.branch [
+      | inl down ↦ other_older map first last order known.match-order.value down.in-Descending.is
+      | inr up ↦ subst (NoOlder map first last order) (sym up.value-is) (no_older map first last order up.oldest_in.result up.oldest_in.ensures.value)
+    ])

@@ -1,27 +1,18 @@
--- What stays valid when a module gets more functions, a function more variables, or its code more instructions.
+-- What is valid still is with one more function, export or instruction.
 
 from RattleGenerated.Prelude use ThisTarget
 mod Growing ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌, ◌<◌
-from Rattle.wasm.specs.Instr use Scope, Step, Steps, encode, encode_all
-from Rattle.wasm.specs.Module use AreBodies, AreFunctions, Each, Function, IsBody, IsExport, IsFunction, Unique
-from Rattle.wasm.types use
-    Block, Branch, BranchIf, Call, ConstF32, ConstF64, ConstI32, ConstI64, Drop, Else, End, GlobalGet, GlobalSet, If, Load,
-    LocalGet, LocalSet, Loop, Numeric, Return, Store, Unreachable, code-Instr as Instr, state-State as State,
-    types-Export as Export, types-Signature as Signature, types-Val as Val
+from Rattle.wasm.specs.Instr use Fits, Scope, Steps, encode, encode_all
+from Rattle.wasm.specs.Module use AreBodies, AreFunctions, Each, IsBody, IsFunction, Unique, Writes
+from Rattle.wasm.types use code-Instr as Instr, module-Function as Function, state-State as State, types-Signature as Signature
 from native.List use get_elem?, length, take
 from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
-from std.Option use Option, some
+from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 mod _ {A : Type 0} where
-  pub get_more : (list more : List A) (at : ℕ) (x : A)
-      → get_elem? list at ≡ some x → get_elem? (list ++ more) at ≡ some x
-  get_more [] _ _ _ is = absurd cc
-  get_more (_ ∷ _) _ zero _ is = is
-  get_more (_ ∷ list) more (suc at) x is = get_more list more at x is
-
   pub take_next : (list : List A) (at : ℕ) (x : A)
       → get_elem? list at ≡ some x → take (suc at) list ≡ take at list ++ [ x ]
   take_next [] _ _ is = absurd cc
@@ -32,10 +23,6 @@ mod _ {A : Type 0} where
   each_then _ [] _ _ is = (is, tt)
   each_then Is (_ ∷ rest) x (first, each) is = (first, each_then Is rest x each is)
 
-  pub each_so : (Is So : A → Type 0) (list : List A) → ((x : A) → Is x → So x) → Each Is list → Each So list
-  each_so _ _ [] _ _ = tt
-  each_so Is So (x ∷ rest) so (first, each) = (so x first, each_so Is So rest so each)
-
   pub unique_then : (list : List A) (x : A)
       → Unique list → Each (λ it. it ≡ x → ⊥) list → Unique (list ++ [ x ])
   unique_then [] _ _ _ = (tt, tt)
@@ -44,77 +31,41 @@ mod _ {A : Type 0} where
 
 -- ---- Code
 
-step_more : (scope : Scope) (more : List Signature) (others : List Val) (instr : Instr) {before after : State}
-    → Step scope instr before after
-    → Step (record { signatures = scope.signatures ++ more; locals = scope.locals ++ others; result = scope.result })
-        instr before after
-step_more _ _ _ Unreachable step = step
-step_more _ _ _ Block step = step
-step_more _ _ _ Loop step = step
-step_more _ _ _ If step = step
-step_more _ _ _ Else step = step
-step_more _ _ _ End step = step
-step_more _ _ _ (Branch _) step = step
-step_more _ _ _ (BranchIf _) step = step
-step_more _ _ _ Return step = step
-step_more scope more _ (Call at) (it, found, rest) = (it, get_more scope.signatures more at it found, rest)
-step_more _ _ _ Drop step = step
-step_more scope _ others (LocalGet at) (it, found, rest) = (it, get_more scope.locals others at it found, rest)
-step_more scope _ others (LocalSet at) (it, found, rest) = (it, get_more scope.locals others at it found, rest)
-step_more _ _ _ GlobalGet step = step
-step_more _ _ _ GlobalSet step = step
-step_more _ _ _ (Load _ _) step = step
-step_more _ _ _ (Store _ _) step = step
-step_more _ _ _ (ConstI32 _) step = step
-step_more _ _ _ (ConstI64 _) step = step
-step_more _ _ _ (ConstF32 _) step = step
-step_more _ _ _ (ConstF64 _) step = step
-step_more _ _ _ (Numeric _) step = step
+pub steps_after : (scope : Scope) (code more : List Instr) {before between after : State}
+    → Steps scope code before between → Steps scope more between after → Steps scope (code ++ more) before after
+steps_after scope [] more {after = after} same steps = subst (λ it. Steps scope more it after) (sym same) steps
+steps_after scope (_ ∷ code) more (first, one, steps) later = (first, one, steps_after scope code more steps later)
 
-steps_more : (scope : Scope) (more : List Signature) (others : List Val) (code : List Instr) {before after : State}
-    → Steps scope code before after
-    → Steps (record { signatures = scope.signatures ++ more; locals = scope.locals ++ others; result = scope.result })
-        code before after
-steps_more _ _ _ [] same = same
-steps_more scope more others (instr ∷ code) (between, step, steps) =
-    (between, step_more scope more others instr step, steps_more scope more others code steps)
+pub encode_after : (code more : List Instr) → encode_all (code ++ more) ≡ encode_all code ++ encode_all more
+encode_after [] _ = refl
+encode_after (first ∷ code) more =
+    ap (encode first ++◌) (encode_after code more) ∙ sym (append_assoc (encode first) (encode_all code) (encode_all more))
 
-pub steps_with_signatures : (all more : List Signature) (locals : List Val) (result : Option Val) (code : List Instr)
-    {before after : State}
-    → Steps (record { signatures = all; locals = locals; result = result }) code before after
-    → Steps (record { signatures = all ++ more; locals = locals; result = result }) code before after
-steps_with_signatures all more locals result code {before} {after} steps =
-    subst (λ it. Steps (record { signatures = all ++ more; locals = it; result = result }) code before after) (append-nil locals)
-      (steps_more (record { signatures = all; locals = locals; result = result }) more [] code steps)
+pub each_after : (code more : List Instr) → Each Fits code → Each Fits more → Each Fits (code ++ more)
+each_after [] _ _ later = later
+each_after (_ ∷ code) more (first, each) later = (first, each_after code more each later)
 
-pub steps_with_locals : (all : List Signature) (locals others : List Val) (result : Option Val) (code : List Instr)
-    {before after : State}
-    → Steps (record { signatures = all; locals = locals; result = result }) code before after
-    → Steps (record { signatures = all; locals = locals ++ others; result = result }) code before after
-steps_with_locals all locals others result code {before} {after} steps =
-    subst (λ it. Steps (record { signatures = it; locals = locals ++ others; result = result }) code before after) (append-nil all)
-      (steps_more (record { signatures = all; locals = locals; result = result }) [] others code steps)
+pub writes_nothing : (scope : Scope) (out : List ℕ) (state : State) → Writes scope [] out out state state
+writes_nothing _ out _ = (sym (append-nil out), tt, refl)
 
-pub steps_then : (scope : Scope) (code : List Instr) (instr : Instr) {before between after : State}
-    → Steps scope code before between → Step scope instr between after → Steps scope (code ++ [ instr ]) before after
-steps_then scope [] instr {after = after} same step = (after, subst (λ it. Step scope instr it after) (sym same) step, refl)
-steps_then scope (_ ∷ code) instr (first, one, steps) step = (first, one, steps_then scope code instr steps step)
+pub writes_after : {scope : Scope} {code more : List Instr} {out0 out1 out2 : List ℕ} {state0 state1 state2 : State}
+    → Writes scope code out0 out1 state0 state1
+    → Writes scope more out1 out2 state1 state2
+    → Writes scope (code ++ more) out0 out2 state0 state2
+writes_after {scope} {code} {more} {out0} (is1, fit1, steps1) (is2, fit2, steps2) =
+    (is2 ∙ ap (◌++ encode_all more) is1 ∙ append_assoc out0 (encode_all code) (encode_all more)
+        ∙ ap (out0 ++◌) (sym (encode_after code more)),
+      each_after code more fit1 fit2, steps_after scope code more steps1 steps2)
 
-pub encode_then : (code : List Instr) (instr : Instr) → encode_all (code ++ [ instr ]) ≡ encode_all code ++ encode instr
-encode_then [] instr = append-nil (encode instr)
-encode_then (first ∷ code) instr =
-    ap (encode first ++◌) (encode_then code instr) ∙ sym (append_assoc (encode first) (encode_all code) (encode instr))
+-- One instruction before others.
+pub writes_before : (scope : Scope) (instr : Instr) (more : List Instr) {out0 out1 out2 : List ℕ} (state0 state1 state2 : State)
+    → Writes scope [ instr ] out0 out1 state0 state1
+    → Writes scope more out1 out2 state1 state2
+    → Writes scope (instr ∷ more) out0 out2 state0 state2
+writes_before scope instr more state0 state1 state2 one later =
+    writes_after {scope = scope} {code = [ instr ]} {more = more} {state0 = state0} {state1 = state1} {state2 = state2} one later
 
 -- ---- Functions
-
-pub functions_more : (all more types : List Signature) (functions : List Function)
-    → AreFunctions all types functions → AreFunctions (all ++ more) types functions
-functions_more _ _ [] [] _ = tt
-functions_more _ _ [] (_ ∷ _) are = are
-functions_more _ _ (_ ∷ _) [] are = are
-functions_more all more (type ∷ types) (it ∷ rest) ((small, fit, steps), are) =
-    ((small, fit, steps_with_signatures all more (type.params ++ it.locals) type.result it.code steps),
-      functions_more all more types rest are)
 
 pub functions_then : (all types : List Signature) (functions : List Function) (type : Signature) (it : Function)
     → AreFunctions all types functions → IsFunction all type it → AreFunctions all (types ++ [ type ]) (functions ++ [ it ])

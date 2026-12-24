@@ -2,14 +2,14 @@
 
 from Prim.Native.Nat use ℕ
 from Rattle.core.specs.Sequences.Slice.Bound use Bound, Excluded, Included
-from Rattle.core.specs.Traits.Cmp use Greater, Less, Ordering, list_eq
+from Rattle.core.specs.Traits.Cmp use Greater, Less, Ordering, is_gt, list_eq
 from Rattle.kixel_net.specs.Path use floor, text_cmp, under, within
 from Rattle.kixel_net.types use path-Path as Path
 from Rattle.std.specs.Collections.BTree use Each, has
 from RattleGenerated.Prelude use None, Option, Some
 from RattleOwnership.References use RefValue
 from native.Bool use eqb, ltb
-from native.List use length
+from native.List use length, take
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], map, ◌++◌, ◌∷◌
 from std.Logic use ◌≢◌
@@ -78,6 +78,15 @@ any_between above text set (head ∷ rest) =
     ((ltb (length above) (length head) && ltb (length head) (length text)) && has (looks_up head) set)
       || any_between above text set rest
 
+-- Whether this text sorts before where a lookup begins, and where in the paths with this floor it does.
+abbrev pub is_past : (from : Option (RefValue Path)) (text : List ℕ) → Bool
+is_past None _ = false
+is_past (Some from) text = is_gt (Some (text_cmp from.now.text text))
+
+abbrev pub start_from : (from : Option (RefValue Path)) (floor : RefValue Path) → Bound (RefValue Path)
+start_from None floor = start_of floor
+start_from (Some from) floor = cond (is_past (Some from) floor.now.text) (Included from) (start_of floor)
+
 mod _ {V : Type 0} where
   -- What a list of borrowed entries reads.
   abbrev pub nows : List (RefValue Path × RefValue V) → List (Path × V)
@@ -108,6 +117,14 @@ mod _ {V : Type 0} where
   scan_reshaped region other (first ∷ rest) =
       cond (is_reshaped region other first.0.text) (first ∷ scan_reshaped region other rest)
         (scan_reshaped region other rest)
+
+  -- Each entry that doesn't sort before where the lookup begins, and the first of a list.
+  abbrev pub scan_from : (from : Option (RefValue Path)) → List (Path × V) → List (Path × V)
+  scan_from _ [] = []
+  scan_from from (first ∷ rest) = cond (is_past from first.0.text) (scan_from from rest) (first ∷ scan_from from rest)
+
+  abbrev pub firsts : (limit : ℕ) → List (Path × V) → List (Path × V)
+  firsts = take
 
   abbrev pub is_some_in : List (Path × V) → Bool
   is_some_in [] = false

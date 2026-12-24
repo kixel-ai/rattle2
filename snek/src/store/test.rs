@@ -209,8 +209,9 @@ fn of_runs_that_want_the_same_at_once_only_one_unpacks_it() {
     assert_eq!(fs::read_dir(root.path().join("runs")).unwrap().count(), 0);
 }
 
-/// Another process gets the first half of an object, and is killed while it waits for the rest.
-#[cfg(unix)]
+/// Another process gets the first half of an object, and is killed while it waits for the rest. A Mac can't lock a FIFO, as this has
+/// in the object's place.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_run_that_is_killed_as_it_unpacks_leaves_no_copy() {
     use std::process::{Command, Stdio};

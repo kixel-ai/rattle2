@@ -2,7 +2,24 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 use Rattle.mir2wasm.crate.given as given
-from RattleGenerated.Prelude use ⊤, length, ◌+◌, ◌*◌, ◌-◌
+use Rattle.mir2wasm.specs.Means as means
+use Rattle.mir2wasm.specs.Layouts as layouts
+use Rattle.mir2wasm.crate.proofs.Rules as rules
+use RattleLanguage.Layout.Rules as rattle
+from Prim.Native.Nat use max, suc, zero, ℕ, ◌<◌, ◌≤◌
+from Rattle.mir2wasm.specs.Lower use
+    address_of, all_vals, construct, count_of, depth_of, field_sets, function_of, gets, is_any, load_elements, load_code, load_fields, load_variants,
+    offset_at, or_keys, place_code, place_offset, place_type, push_all, push_times, sets, signature_of, size_of, slots, steps_code, store_code,
+    store_elements, store_fields, store_variants, table_of, type_at, val_of, vals_of, width
+from Rattle.mir2wasm.types use
+    Arm, Cond, Otherwise, Seq, Skip, Switch, WithStorage, mir-Arms as Arms, mir-Body as Body, mir-Function as Function, mir-Statement as Statement, types-Field as FieldAt
+from Rattle.wasm.types use Plain
+from RattleGenerated.Prelude use Some, ⊤, cond, length, true, false, ◌++◌, ◌≡◌, ◌+◌, ◌*◌, ◌-◌
+from RattleLanguage.Options use all
+from native.Bool use ltb
+from native.List use drop, get_elem?, take
+from std.List use List, [], map
+from std.Option use none, some
 
 -- A type's terms may have types with terms of their own, up to a depth.
 
@@ -15,7 +32,339 @@ types-impl-Types-read_term-size _ _ _ _ depth = 3 * depth + 1
 abbrev pub types-impl-Types-define-size {𝓁} : given.types-impl-Types-define-size-type {𝓁}
 types-impl-Types-define-size _ _ _ _ _ depth = 3 * depth + 3
 
--- These loops end because something gets smaller.
+-- ---- Nested statements
+
+abbrev mutual
+  statement_size : Statement → ℕ
+  statement_size (WithStorage _ _ body) = suc (body_size body)
+  statement_size (Cond _ on_true on_false) = suc (body_size on_true + body_size on_false)
+  statement_size (Switch _ arms) = suc (arms_size arms)
+  statement_size (Statement.Block body) = suc (body_size body)
+  statement_size (Statement.Loop body) = suc (body_size body)
+  statement_size _ = 0
+
+  body_size : Body → ℕ
+  body_size Skip = 0
+  body_size (Seq first rest) = suc (statement_size first + body_size rest)
+
+  arms_size : Arms → ℕ
+  arms_size (Arm _ body rest) = suc (body_size body + arms_size rest)
+  arms_size (Otherwise body) = suc (body_size body)
+
+abbrev pub mir-Statement-impl-Drop-drop-size : Statement → ℕ
+mir-Statement-impl-Drop-drop-size = statement_size
+
+abbrev pub mir-Body-impl-Drop-drop-size : Body → ℕ
+mir-Body-impl-Drop-drop-size = body_size
+
+abbrev pub mir-Arms-impl-Drop-drop-size : Arms → ℕ
+mir-Arms-impl-Drop-drop-size = arms_size
+
+abbrev pub lower-frame_of-size {𝓁} : given.lower-frame_of-size-type {𝓁}
+lower-frame_of-size _ body _ = body_size body.now
+
+abbrev pub lower-frame_of_statement-size {𝓁} : given.lower-frame_of_statement-size-type {𝓁}
+lower-frame_of_statement-size _ statement _ = statement_size statement.now
+
+abbrev pub lower-frame_of_arms-size {𝓁} : given.lower-frame_of_arms-size-type {𝓁}
+lower-frame_of_arms-size _ arms _ = arms_size arms.now
+
+abbrev pub lower-impl-Lower-a-body-size {𝓁} : given.lower-impl-Lower-a-body-size-type {𝓁}
+lower-impl-Lower-a-body-size _ body _ _ = body_size body.now
+
+abbrev pub lower-impl-Lower-a-statement-size {𝓁} : given.lower-impl-Lower-a-statement-size-type {𝓁}
+lower-impl-Lower-a-statement-size _ statement _ _ = statement_size statement.now
+
+abbrev pub lower-impl-Lower-a-arms-size {𝓁} : given.lower-impl-Lower-a-arms-size-type {𝓁}
+lower-impl-Lower-a-arms-size _ _ arms _ _ = arms_size arms.now
+
+abbrev pub lower-impl-Lower-a-load-size {𝓁} : given.lower-impl-Lower-a-load-size-type {𝓁}
+lower-impl-Lower-a-load-size _ _ _ _ _ depth = depth
+
+abbrev pub lower-impl-Lower-a-store-size {𝓁} : given.lower-impl-Lower-a-store-size-type {𝓁}
+lower-impl-Lower-a-store-size _ _ _ _ _ depth = depth
+
+abbrev pub cover-impl-Covers-a-body-size {𝓁} : given.cover-impl-Covers-a-body-size-type {𝓁}
+cover-impl-Covers-a-body-size _ body = body_size body.now
+
+abbrev pub cover-impl-Covers-a-statement-size {𝓁} : given.cover-impl-Covers-a-statement-size-type {𝓁}
+cover-impl-Covers-a-statement-size _ statement = statement_size statement.now
+
+abbrev pub cover-impl-Covers-a-arms-size {𝓁} : given.cover-impl-Covers-a-arms-size-type {𝓁}
+cover-impl-Covers-a-arms-size _ _ arms = arms_size arms.now
+
+abbrev pub cover-are_apart-size {𝓁} : given.cover-are_apart-size-type {𝓁}
+cover-are_apart-size _ fields = length fields.now
+
+abbrev pub cover-lays-size {𝓁} : given.cover-lays-size-type {𝓁}
+cover-lays-size _ depth _ = 2 * depth
+
+abbrev pub cover-lays_fields-size {𝓁} : given.cover-lays_fields-size-type {𝓁}
+cover-lays_fields-size _ depth _ = 2 * depth + 1
+
+-- Each statement leaves less room for those after it and in it.
+
+abbrev pub parse-impl-Reading-a-b-body-size {𝓁} : given.parse-impl-Reading-a-b-body-size-type {𝓁}
+parse-impl-Reading-a-b-body-size _ room _ = 4 * room
+
+abbrev pub parse-impl-Reading-a-b-block-size {𝓁} : given.parse-impl-Reading-a-b-block-size-type {𝓁}
+parse-impl-Reading-a-b-block-size _ room _ = 4 * room + 1
+
+abbrev pub parse-impl-Reading-a-b-arms-size {𝓁} : given.parse-impl-Reading-a-b-arms-size-type {𝓁}
+parse-impl-Reading-a-b-arms-size _ _ room _ = 4 * room + 2
+
+abbrev pub parse-impl-Reading-a-b-statement-size {𝓁} : given.parse-impl-Reading-a-b-statement-size-type {𝓁}
+parse-impl-Reading-a-b-statement-size _ room _ = 4 * room + 3
+
+abbrev pub parse-impl-Reading-a-b-body {𝓁} : given.parse-impl-Reading-a-b-body-given {𝓁, _}
+parse-impl-Reading-a-b-body = record {
+  statements = λ now. now.left ≤ now.args.room;
+  statements-measure = λ now. now.left;
+  fold = λ _. ⊤;
+  fold-measure = λ now. length now.statements;
+}
+
+abbrev pub parse-impl-Reading-a-b-arms {𝓁} : given.parse-impl-Reading-a-b-arms-given {𝓁, _}
+parse-impl-Reading-a-b-arms = record {
+  arms = λ now. now.left ≤ now.args.room;
+  arms-measure = λ now. now.left;
+  keys = λ now. now.left < now.args.room;
+  fold = λ _. ⊤;
+  fold-measure = λ now. length now.arms;
+}
+
+-- ---- What a loop has written, with the code of what is left, is all of it.
+
+abbrev pub lower-add_vals {𝓁} : given.lower-add_vals-given {𝓁, _}
+lower-add_vals = record {
+  leaves = λ now.
+      now.vals.old ++ map val_of now.leaves-iterator ≡ now.args.vals.old ++ vals_of now.types.now.types now.args.ty;
+}
+
+abbrev pub lower-lower {𝓁} : given.lower-lower-given {𝓁, _}
+lower-lower = record {
+  functions = λ now.
+      let first = take now.index now.program.now.functions in
+      (now.signatures ≡ map (signature_of now.types.now.types) first)
+      × (now.functions ≡ map (function_of now.types) first);
+}
+
+abbrev pub lower-copied {𝓁} : given.lower-copied-given {𝓁, _}
+lower-copied = record { exports = λ now. now.all ++ now.exports-iterator ≡ now.exports.now; }
+
+abbrev pub lower-add_all {𝓁} : given.lower-add_all-given {𝓁, _}
+lower-add_all = record {
+  tys = λ now.
+      now.vals.old ++ all_vals now.types.now.types now.tys-iterator ≡ now.args.vals.old ++ all_vals now.types.now.types now.tys.now;
+}
+
+abbrev pub lower-scope {𝓁} : given.lower-scope-given {𝓁, _}
+lower-scope = record {
+  locals = λ now.
+      let table = now.types.now.types in
+      (now.locals ++ slots table now.locals-iterator now.top ≡ slots table now.it.now.locals 0)
+      × (now.top + width table now.locals-iterator ≡ width table now.it.now.locals);
+}
+
+abbrev pub lower-gets {𝓁} : given.lower-gets-given {𝓁, _}
+lower-gets = record {
+  leaves = λ now.
+      now.out.old ++ gets now.next (now.leaves-end - now.leaves-counter)
+        ≡ now.args.out.old ++ gets now.args.first now.args.count;
+}
+
+abbrev pub lower-sets {𝓁} : given.lower-sets-given {𝓁, _}
+lower-sets = record {
+  leaves = λ now. now.out.old ++ sets now.first now.left ≡ now.args.out.old ++ sets now.first now.args.count;
+  leaves-measure = λ now. now.left;
+}
+
+abbrev pub lower-depth_of {𝓁} : given.lower-depth_of-given {𝓁, _}
+lower-depth_of = record {
+  labels = λ now. now.depth + depth_of now.labels-iterator now.left ≡ depth_of now.labels.now now.args.blocks;
+}
+
+abbrev pub lower-impl-Lower-a-push_all {𝓁} : given.lower-impl-Lower-a-push_all-given {𝓁, _}
+lower-impl-Lower-a-push_all = record {
+  operands = λ now.
+      now.out.old ++ push_all now.self.now now.operands-iterator ≡ now.args.out.old ++ push_all now.self.now now.operands.now;
+}
+
+abbrev pub lower-impl-Lower-a-is_any {𝓁} : given.lower-impl-Lower-a-is_any-given {𝓁, _}
+lower-impl-Lower-a-is_any = record {
+  keys = λ now.
+      now.out.old
+          ++ cond now.is_first (is_any now.self.now now.operand now.keys-iterator)
+            (or_keys now.self.now now.operand now.keys-iterator)
+        ≡ now.args.out.old ++ is_any now.self.now now.operand now.keys.now;
+}
+
+abbrev pub lower-impl-Lower-a-repeat {𝓁} : given.lower-impl-Lower-a-repeat-given {𝓁, _}
+lower-impl-Lower-a-repeat = record {
+  elements = λ now.
+      now.out.old ++ push_times now.self.now now.operand (now.elements-end - now.elements-counter)
+        ≡ now.args.out.old ++ push_times now.self.now now.operand now.elements-end;
+}
+
+abbrev pub lower-impl-Lower-a-construct {𝓁} : given.lower-impl-Lower-a-construct-given {𝓁, _}
+lower-impl-Lower-a-construct = record {
+  fields = λ now.
+      let table = now.self.now.types.now.types in
+      (now.left ≤ length now.fields.now)
+      × (now.out.old ++ field_sets table now.first (take now.left now.fields.now)
+          ≡ now.args.out.old ++ field_sets table now.first now.fields.now);
+  fields-measure = λ now. now.left;
+}
+
+abbrev pub lower-impl-Lower-a-address {𝓁} : given.lower-impl-Lower-a-address-given {𝓁, _}
+lower-impl-Lower-a-address = record {
+  steps = λ now.
+      let table = now.self.now.types.now.types in
+      (now.out.old ++ steps_code now.self.now now.steps-iterator now.ty
+          ≡ now.args.out.old ++ place_code now.self.now now.place.now)
+      × (place_type table now.steps-iterator now.ty ≡ type_at now.self.now now.place.now)
+      × (now.offset + place_offset table now.steps-iterator now.ty ≡ offset_at now.self.now now.place.now);
+}
+
+abbrev pub lower-impl-Lower-a-load {𝓁} : given.lower-impl-Lower-a-load-given {𝓁, _}
+lower-impl-Lower-a-load = record {
+  elements = λ now.
+      let table = now.self.now.types.now.types in
+      let load = load_elements (load_code table (address_of now.self.now) (now.depth - 1) now.element)
+        (count_of table now.element) (size_of table now.element) in
+      now.out.old ++ load (now.elements-end - now.elements-counter) now.leaf now.at
+        ≡ now.args.out.old ++ load now.elements-end now.first now.offset;
+  variants = λ now.
+      let table = now.self.now.types.now.types in
+      let load = load_variants (load_code table (address_of now.self.now) (now.depth - 1)) in
+      now.out.old ++ load now.variants-iterator now.first now.offset
+        ≡ now.out-initial.old ++ load now.it.now.variants now.first now.offset;
+  fields = λ now.
+      let table = now.self.now.types.now.types in
+      let load = load_fields (load_code table (address_of now.self.now) (now.depth - 1)) in
+      now.out.old ++ load now.fields-iterator now.first now.offset
+        ≡ now.out-initial.old ++ load now.fields.now now.first now.offset;
+}
+
+abbrev pub lower-impl-Lower-a-store {𝓁} : given.lower-impl-Lower-a-store-given {𝓁, _}
+lower-impl-Lower-a-store = record {
+  elements = λ now.
+      let table = now.self.now.types.now.types in
+      let store = store_elements (store_code now.self.now now.operand (now.depth - 1) now.element)
+        (count_of table now.element) (size_of table now.element) in
+      store (now.elements-end - now.elements-counter) now.leaf now.at now.code
+        ≡ store now.elements-end now.args.leaf now.offset (Plain []);
+  variants = λ now.
+      let store = store_variants now.self.now now.operand (store_code now.self.now now.operand (now.depth - 1))
+        (elim now.it.now.tag [ some _ ↦ true | none ↦ false ]) in
+      store now.variants-iterator now.leaf now.offset now.variant now.code
+        ≡ store now.it.now.variants now.leaf now.offset 0 now.code-initial;
+  fields = λ now.
+      let store = store_fields (store_code now.self.now now.operand (now.depth - 1)) in
+      store now.fields-iterator now.leaf now.offset now.inner ≡ store now.fields.now now.leaf now.offset (Plain []);
+}
+
+-- ---- If what is left is covered, then all of it is.
+
+abbrev pub cover-covered {𝓁} : given.cover-covered-given {𝓁, _}
+cover-covered = record {
+  functions = λ _. ⊤;
+  rounds = λ _. ⊤;
+  functions-2 = λ now. now.is_closed ≡ true
+      → (index : ℕ) (it : Function) → index < now.index → get_elem? now.functions.now index ≡ some it
+      → means.covered_in now.found index ≡ true
+      → means.covers_function now.types now.functions.now (means.covered_in now.found) it ≡ true;
+}
+
+abbrev pub cover-fields_fit {𝓁} : given.cover-fields_fit-given {𝓁, _}
+cover-fields_fit = record {
+  fields = λ now. (past : ℕ) (rest : List FieldAt)
+      → means.fields_fit now.types.now.types now.at past (now.fields-iterator ++ rest) ≡ true
+      → means.fields_fit now.types.now.types now.args.first past (now.fields.now ++ rest) ≡ true;
+}
+
+abbrev pub cover-covers_parts {𝓁} : given.cover-covers_parts-given {𝓁, _}
+cover-covers_parts = record {
+  variants = λ now.
+      let fit = means.fields_fit now.types.now.types (cond (ltb 1 (length now.it.now.variants)) 1 0) (length now.it.now.leaves) in
+      all fit now.variants-iterator ≡ true → all fit now.it.now.variants ≡ true;
+}
+
+abbrev pub cover-covers_types {𝓁} : given.cover-covers_types-given {𝓁, _}
+cover-covers_types = record {
+  types = λ now. means.covers_types now.types.now.types now.types-iterator ≡ true → means.covers_types now.types.now.types now.tys.now ≡ true;
+}
+
+abbrev pub cover-is_apart_from {𝓁} : given.cover-is_apart_from-given {𝓁, _}
+cover-is_apart_from = record {
+  fields = λ now. means.is_apart_from now.types.now.types now.first now.size now.fields-iterator ≡ true
+      → means.is_apart_from now.types.now.types now.first now.size now.fields.now ≡ true;
+}
+
+abbrev pub cover-are_inside {𝓁} : given.cover-are_inside-given {𝓁, _}
+cover-are_inside = record {
+  fields = λ now. means.are_inside now.types.now.types now.size now.fields-iterator ≡ true
+      → means.are_inside now.types.now.types now.size now.fields.now ≡ true;
+}
+
+abbrev pub cover-lays_tag {𝓁} : given.cover-lays_tag-given {𝓁, _}
+cover-lays_tag = record {
+  variants = λ now.
+      let apart = means.is_apart_from now.types.now.types now.tag.offset now.tag.size in
+      all apart now.variants-iterator ≡ true → all apart now.variants.now ≡ true;
+}
+
+abbrev pub cover-lays_variants {𝓁} : given.cover-lays_variants-given {𝓁, _}
+cover-lays_variants = record {
+  variants = λ now.
+      let table = now.types.now.types in
+      let first = cond (ltb 1 (length now.it.now.variants)) 1 0 in
+      ((past : ℕ) → means.fields_fit table now.at past (means.all_fields now.variants-iterator) ≡ true
+        → means.fields_fit table first past (means.all_fields now.it.now.variants) ≡ true)
+      × (all (means.are_apart table) now.variants-iterator ≡ true → all (means.are_apart table) now.it.now.variants ≡ true)
+      × (means.are_inside table now.it.now.layout.size (means.all_fields now.variants-iterator) ≡ true
+        → means.are_inside table now.it.now.layout.size (means.all_fields now.it.now.variants) ≡ true);
+}
+
+abbrev pub cover-lays {𝓁} : given.cover-lays-given {𝓁, _}
+cover-lays = record {
+  variants = λ now. means.lays_fields now.types.now.types (now.depth - 1) (means.all_fields now.variants-iterator) ≡ true
+      → means.lays_fields now.types.now.types (now.depth - 1) (means.all_fields now.it.now.variants) ≡ true;
+}
+
+abbrev pub cover-lays_fields {𝓁} : given.cover-lays_fields-given {𝓁, _}
+cover-lays_fields = record {
+  fields = λ now. means.lays_fields now.types.now.types now.depth now.fields-iterator ≡ true
+      → means.lays_fields now.types.now.types now.depth now.fields.now ≡ true;
+}
+
+abbrev pub cover-impl-Covers-a-operands {𝓁} : given.cover-impl-Covers-a-operands-given {𝓁, _}
+cover-impl-Covers-a-operands = record {
+  sources = λ now. means.covers_all now.self.scope.now (drop now.index now.sources.now) (drop now.index now.tys.now) ≡ true
+      → means.covers_all now.self.scope.now now.sources.now now.tys.now ≡ true;
+}
+
+abbrev pub cover-impl-Covers-a-place {𝓁} : given.cover-impl-Covers-a-place-given {𝓁, _}
+cover-impl-Covers-a-place = record {
+  steps = λ now.
+      let table = now.self.scope.now.types.now.types in
+      (means.covers_steps now.self.scope.now now.steps-iterator now.ty now.is_inside ≡ true
+        → means.covers_steps now.self.scope.now now.place.now.steps now.place.now.ty false ≡ true)
+      × (place_type table now.steps-iterator now.ty ≡ type_at now.self.scope.now now.place.now);
+}
+
+abbrev pub cover-impl-Covers-a-construct {𝓁} : given.cover-impl-Covers-a-construct-given {𝓁, _}
+cover-impl-Covers-a-construct = record {
+  elements = λ now. now.tys ++ means.times (now.elements-end - now.elements-counter) now.element ≡ means.times now.elements-end now.element;
+  fields = λ now. now.tys ++ means.types_in now.fields-iterator ≡ means.types_in now.fields.now;
+}
+
+abbrev pub cover-impl-Covers-a-arms {𝓁} : given.cover-impl-Covers-a-arms-given {𝓁, _}
+cover-impl-Covers-a-arms = record {
+  keys = λ now. means.all_keys now.scalar now.keys-iterator ≡ true → means.all_keys now.scalar now.keys.now ≡ true;
+}
+
+-- ---- These loops end because something gets smaller.
 
 abbrev pub text-impl-Reader-a-skip_line {𝓁} : given.text-impl-Reader-a-skip_line-given {𝓁, _}
 text-impl-Reader-a-skip_line = record { line = λ _. ⊤; line-measure = λ now. now.len - now.self.at; }
@@ -32,3 +381,24 @@ text-impl-Reader-a-next = record {
 
 abbrev pub compile-write_number {𝓁} : given.compile-write_number-given {𝓁, _}
 compile-write_number = record { digits = λ _. ⊤; digits-measure = λ now. now.rest; reverse = λ _. ⊤; reverse-measure = λ now. length now.digits; }
+
+-- ---- Where fields lie
+
+abbrev pub types-impl-Types-place {𝓁} : given.types-impl-Types-place-given {𝓁, _}
+types-impl-Types-place = record {
+  fields = λ now.
+    let rest = layouts.extents_of now.self.now.types now.fields-iterator in
+    let all = layouts.extents_of now.self.now.types now.fields.now in
+    let slots = rattle.place_fields now.run.end rest in
+    let all_slots = rattle.place_fields now.start all in
+    (now.offsets ++ layouts.offsets_of slots ≡ layouts.offsets_of all_slots)
+    × (max now.run.end (rattle.fields_end slots) ≡ max now.start (rattle.fields_end all_slots))
+    × (max now.run.align (rattle.largest rules.align_of rest) ≡ max 1 (rattle.largest rules.align_of all));
+}
+
+abbrev pub types-impl-Types-place_by {𝓁} : given.types-impl-Types-place_by-given {𝓁, _}
+types-impl-Types-place_by = record {
+  none = λ now. now.found ++ rules.nothing now.none-iterator ≡ rules.nothing now.fields.now;
+  order = λ now. rules.Placed (layouts.extents_of now.self.now.types now.fields.now) now.order.now now.start now.order-iterator now.run now.found;
+  offsets = λ now. map Some now.offsets ++ now.offsets-iterator ≡ now.found;
+}

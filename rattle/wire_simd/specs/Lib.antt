@@ -27,6 +27,11 @@ ReadsNext bytes used (some next) =
     (first : List ℕ) × ReadsVarint first next.0 × (drop used bytes ≡ first ++ drop next.1 bytes)
     × (next.1 ≡ used + length first) × next.1 ≤ length bytes
 
+-- A varint is at the front of these bytes, and `after` is what follows it.
+abbrev pub ReadsFront : (bytes : List ℕ) (value : ℕ) (after : List ℕ) → Type 0
+ReadsFront bytes value after =
+    (first : List ℕ) × ReadsVarint first value × (bytes ≡ first ++ after) × length first ≤ 8
+
 -- The first `used` bytes are the first `count` values.
 abbrev pub HasRead : (bytes values : List ℕ) (count used : ℕ) → Type 0
 HasRead bytes values count used =

@@ -23,13 +23,13 @@ It publishes nothing.
 - **From MIR:** a package is built from the crate's MIR, so its consumer and its builder need no Rattle. The package names the hash of that MIR and the commit of Rattle that proved it. It says that the proof covers the MIR, and not the binary.
 - **The lock:** a package whose `api.json` breaks the last one is refused without a new major version.
 - **Reproducible:** build everything twice from two checkouts, and compare the bytes. Fix the cause of each difference, and don't leave a file out.
-- **Several hosts:** each host builds its own targets, and one step joins them. Refuse to join two that came from different commits or MIR.
+- **One host builds all targets:** [`just c --target all`](/README.md#every-platform) needs no SDK, and only the XCFramework needs a Mac. Refuse to join two libraries that came from different commits or MIR.
+- **Apple:** the libraries say that they were built with the SDK of the oldest system that they run on, 14.4 or 17.4. That is fine for a static one, but App Store checks the SDK of a framework.
 - **Consumers:** install each package as a user would, with nothing of this checkout in reach, and run the recorded inputs of `moq_wire`.
 - Add unit tests catching a stale library in a wheel, a missing exported symbol, and a timestamp in an archive.
 
 ## Required
 
-- [Every platform](/quest/m13/llvm-platforms.md) - builds the libraries that are packed
 - [One library of several crates](/quest/m13/rattle-ir-and-ffi-core.md) - writes libraries like [`ffi`](/ffi), which are packed
 - [Kotlin](/quest/m13/ffi-python-and-kotlin.md) - writes what the JAR and the AAR hold
 - [Swift](/quest/m13/ffi-swift-and-go.md) - writes what their packages hold

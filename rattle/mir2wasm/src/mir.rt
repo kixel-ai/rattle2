@@ -1,0 +1,106 @@
+//! A program as the translation takes it: with no generics, and with a number for each type, function and variable.
+
+use crate::ops::Binary;
+use crate::types::Types;
+use wasm::Export;
+
+#[derive(Clone, Copy)]
+pub enum Operand {
+    Local(usize),
+    /// A number of this type, by its bits.
+    Bits(usize, u64),
+}
+
+/// From a place in memory to another.
+#[derive(Clone, Copy)]
+pub enum Step {
+    /// To this variant's field with this index.
+    Field(u64, u64),
+    Element(Operand),
+    /// By this many values of the place's type.
+    Further(Operand),
+}
+
+#[derive(Drop)]
+pub struct Place {
+    pub pointer: Operand,
+    /// Of what is at the pointer.
+    pub ty: usize,
+    pub steps: Vec<Step>,
+}
+
+#[derive(Drop)]
+pub enum Rvalue {
+    Use(Operand),
+    Binary(Binary, usize, Operand, Operand),
+    Not(Operand),
+    /// From one type to another, which has to hold the number.
+    Cast(usize, usize, Operand),
+    /// A variant with its fields, or an array with its elements.
+    Construct(usize, u64, Vec<Operand>),
+    /// An array of this type, with the same element everywhere.
+    Repeat(usize, Operand),
+    /// A variant's field.
+    Extract(Operand, u64, u64),
+    VariantOf(Operand),
+    SizeOf(usize),
+    Load(Place),
+    VariantAt(Place),
+    AddressOf(Place),
+    /// Of a pointer.
+    Addr(Operand),
+    /// A pointer into the same memory as the first, with this address.
+    WithAddr(Operand, Operand),
+}
+
+#[derive(Drop)]
+#[total]
+pub enum Statement {
+    Assign(usize, Rvalue),
+    Store(Place, Operand),
+    /// Of this function, for this variable.
+    Call(usize, usize, Vec<Operand>),
+    /// Runs with this variable as a pointer to fresh memory for this type.
+    WithStorage(usize, usize, Box<Body>),
+    Cond(Operand, Box<Body>, Box<Body>),
+    Switch(Operand, Box<Arms>),
+    Block(Box<Body>),
+    Loop(Box<Body>),
+    /// To the end of a block around it, or the start of a loop, with 0 for the innermost.
+    Exit(u64),
+    Return(Operand),
+    Abort,
+    Unreachable,
+}
+
+#[derive(Drop)]
+#[total]
+pub enum Body {
+    Skip,
+    Seq(Box<Statement>, Box<Body>),
+}
+
+#[derive(Drop)]
+#[total]
+pub enum Arms {
+    /// For these numbers.
+    Arm(Vec<u64>, Box<Body>, Box<Arms>),
+    Otherwise(Box<Body>),
+}
+
+#[derive(Drop)]
+pub struct Function {
+    /// How many of the variables are parameters, which come first.
+    pub params: usize,
+    /// Each variable's type.
+    pub locals: Vec<usize>,
+    pub result: usize,
+    pub body: Body,
+}
+
+#[derive(Drop)]
+pub struct Program {
+    pub types: Types,
+    pub functions: Vec<Function>,
+    pub exports: Vec<Export>,
+}

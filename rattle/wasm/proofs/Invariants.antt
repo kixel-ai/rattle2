@@ -2,14 +2,14 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.wasm.crate.given use
-    leb-write_little_endian-given, leb-write_signed-given, leb-write_unsigned-given, module-impl-Module-export-given,
-    section-write_exports-given, section-write_functions-given, section-write_locals-given, section-write_signature-given,
-    section-write_types-given
+    leb-write_little_endian-given, leb-write_signed-given, leb-write_unsigned-given, module-check_exports-given,
+    module-write_bodies-given, module-write_code-given, module-write_code-size-type, section-write_exports-given, section-write_functions-given, section-write_locals-given, section-write_types-given, section-write_vals-given
 from Rattle.wasm.specs.Module use
-    Each, each, export_bytes, exports_bytes, group_bytes, indices, signature_bytes, ungroup, val_bytes, vector
+    AreBodies, AreFunctions, Each, Exported, Writes, each, export_bytes, exports_bytes, group_bytes, indices, signature_bytes, ungroup, val_bytes, vector
 from Rattle.wasm.specs.Leb use digits, little_endian, opposite, same, signed_digits, unsigned
 from RattleGenerated.Prelude use Some, cond, length, ◌++◌, ◌-◌, ◌≡◌, ◌≤◌
-from Rattle.wasm.types use types-Export as Export, types-Val as Val
+from Rattle.wasm.types use
+    InBlock, InIf, InLoop, Plain, Then, code-Code as Code, code-Instr as Instr, types-Export as Export, types-Val as Val
 from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌
 from native.List use get_elem?, replicate, take
 from std.List use List, ◌∷◌
@@ -54,11 +54,10 @@ section-write_types = record {
         ≡ now.args.out.old ++ vector signature_bytes now.signatures.now;
 }
 
-abbrev pub section-write_signature {𝓁} : section-write_signature-given {𝓁, _}
-section-write_signature = record {
-  params = λ now.
-      now.out.old ++ each val_bytes now.params-iterator
-        ≡ now.args.out.old ++ 0x60 ∷ vector val_bytes now.signature.now.params;
+abbrev pub section-write_vals {𝓁} : section-write_vals-given {𝓁, _}
+section-write_vals = record {
+  vals = λ now.
+      now.out.old ++ each val_bytes now.vals-iterator ≡ now.args.out.old ++ vector val_bytes now.vals.now;
 }
 
 abbrev pub section-write_functions {𝓁} : section-write_functions-given {𝓁, _}
@@ -95,11 +94,45 @@ section-write_locals = record {
   neighbors-measure = λ now. length now.locals - now.at;
 }
 
--- What is left decides whether the name is fit.
-abbrev pub module-impl-Module-export {𝓁} : module-impl-Module-export-given {𝓁, _}
-module-impl-Module-export = record {
-  loop-byte = λ now. Each (λ byte. byte < 128) now.byte-iterator → Each (λ byte. byte < 128) now.name.now;
-  loop-it = λ now.
-      let IsOther : Export → Type 0 = λ it. it.name ≡ now.name.now → ⊥ in
-      Each IsOther now.it-iterator → Each IsOther now.self.old.exports;
+-- What is left of the loops inside decides whether the name is fit.
+abbrev pub module-check_exports {𝓁} : module-check_exports-given {𝓁, _}
+module-check_exports = record {
+  exports = λ now.
+      (now.at ≤ length now.exports.now) × Exported now.functions (take now.at now.exports.now);
+  exports-measure = λ now. length now.exports - now.at;
+  bytes = λ now. Each (λ byte. byte < 128) now.bytes-iterator → Each (λ byte. byte < 128) now.it.now.name;
+  others = λ now.
+      let IsOther : Export → Type 0 = λ it. it.name ≡ now.it.now.name → ⊥ in
+      Each IsOther now.others-iterator → Each IsOther (take now.at now.exports.now);
+}
+
+-- The functions before `at` are written.
+abbrev pub module-write_bodies {𝓁} : module-write_bodies-given {𝓁, _}
+module-write_bodies = record {
+  functions = λ now.
+      (now.at ≤ length now.functions.now)
+      × AreFunctions now.signatures.now (take now.at now.signatures.now) (take now.at now.functions.now)
+      × ((bytes : List ℕ) × AreBodies (take now.at now.functions.now) bytes × (now.out.old ≡ now.args.out.old ++ bytes));
+  functions-measure = λ now. length now.functions - now.at;
+}
+
+abbrev pub code_size : Code → ℕ
+code_size (Plain _) = 0
+code_size (Then first rest) = suc (code_size first + code_size rest)
+code_size (InBlock body) = suc (code_size body)
+code_size (InLoop body) = suc (code_size body)
+code_size (InIf on_true on_false) = suc (code_size on_true + code_size on_false)
+
+abbrev pub code-Code-impl-Drop-drop-size : Code → ℕ
+code-Code-impl-Drop-drop-size = code_size
+
+abbrev pub module-write_code-size {𝓁} : module-write_code-size-type {𝓁}
+module-write_code-size _ _ code _ _ _ = code_size code.now
+
+abbrev pub module-write_code {𝓁} : module-write_code-given {𝓁, _}
+module-write_code = record {
+  instrs = λ now.
+      (done : List Instr) × (done ++ now.instrs-iterator ≡ now.instrs.now)
+      × Writes (record { signatures = now.signatures.now; locals = now.locals.now; results = now.results.now }) done
+          now.args.out.old now.out.old now.args.state.old now.state.old;
 }

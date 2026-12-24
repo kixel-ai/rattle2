@@ -38,6 +38,13 @@ pub fn copied<T: Ord + Copy>(set: &BTreeSet<T>) -> Vec<T> {
     all
 }
 
+/// The paths at or above `path`, the deepest first.
+pub fn covering(path: &Path) -> Vec<Path> {
+    let mut all = path.ancestors();
+    all.reverse();
+    all
+}
+
 /// Drop exactly the paths covered by an edit, including the prefix itself.
 pub fn remove_region<V: Drop>(map: &mut BTreeMap<Path, V>, prefix: &Path) -> Vec<(Path, V)> {
     let mut paths: Vec<Path> = Vec::new();

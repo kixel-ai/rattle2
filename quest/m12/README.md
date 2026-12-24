@@ -2,7 +2,7 @@
 
 ## Goal
 
-Fewer things to trust between a contract and what runs. The proof core of `snek` becomes a native Rattle binary. Lean proofs for four compiled WebAssembly leaves (`varint`, `packet`, `auth`, `lite`) are done; `mir2wasm` soundness moved to [`m17`](/quest/m17/README.md).
+Fewer things to trust between a contract and what runs. The proof core of `snek` becomes a native Rattle binary. Lean proofs for four compiled WebAssembly leaves (`varint`, `packet`, `auth`, `lite`) are done; `mir2wasm` soundness is done for functions without floats, in [`m17`](/quest/m17/README.md).
 
 ## Plan
 

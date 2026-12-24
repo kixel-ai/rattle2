@@ -1,0 +1,439 @@
+//! The segments whose parts a playlist may list, and what it lists of them.
+
+use std::collections::VecDeque;
+use std::mem;
+
+use hls_escape::{Token, estimate, part_target};
+use hls_grid::part_step;
+use hls_playlist::{Open, Part};
+use hls_rendition::{Epoch, Listed, Tracks};
+use hls_window::{Phase, max_groups};
+
+use crate::cut::{Cut, State};
+
+/// What a playlist lists of its rows, and after them.
+#[derive(Drop)]
+pub struct Shown {
+    /// How many rows. Those after them wait for their parts, as a playlist can't add any once it has listed the segment.
+    pub count: usize,
+    /// The segment that isn't complete, or whose parts aren't.
+    pub open: Option<Open>,
+}
+
+/// The parts of a rendition's newest segments.
+#[derive(Drop)]
+pub struct Index {
+    /// What the tracks were as it last followed them.
+    epoch: Option<Epoch>,
+    generation: Option<Token>,
+    listed: Option<u64>,
+    open: Option<u64>,
+    is_ended: bool,
+    /// Whether the track that is read has caught up with its live edge.
+    is_caught_up: bool,
+    /// Oldest first.
+    cuts: Vec<Cut>,
+    /// What the next one is named by.
+    next: u64,
+    /// The most parts that a segment has, and how long one is, in nanoseconds.
+    most: u64,
+    step: u64,
+    /// `PART-TARGET`, once it is known. It never changes.
+    target: Option<u128>,
+    ghost sound: { specs.AreCuts next cuts },
+}
+
+/// Whether two runs of the publisher have the same name.
+fn is_same(one: &Option<Token>, other: &Option<Token>) -> bool {
+    match (one, other) {
+        (Some(one), Some(other)) => one.bytes() == other.bytes(),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+/// How many of the newest `rows` last for `span` nanoseconds at most.
+fn recent(rows: &Vec<Listed<'_>>, span: u128) -> usize
+    ensures { result ≤ specs.length rows.now }
+{
+    let mut count = 0;
+    let mut sum: u128 = 0;
+    'recent: while count < rows.len() {
+        sum = sum.saturating_add(rows[rows.len() - 1 - count].row.duration());
+        if sum > span {
+            break;
+        }
+        count += 1;
+    }
+    count
+}
+
+fn copied(parts: &[Part]) -> Vec<Part>
+    ensures { result ≡ parts.now }
+{
+    let mut all = Vec::with_capacity(parts.len());
+    all.extend_from_slice(parts);
+    all
+}
+
+impl Index {
+    /// For segments of `length` nanoseconds.
+    pub fn new(length: u64) -> Index
+        ensures { result.cuts ≡ [] }
+    {
+        Index {
+            epoch: None,
+            generation: None,
+            listed: None,
+            open: None,
+            is_ended: false,
+            is_caught_up: false,
+            cuts: Vec::new(),
+            next: 0,
+            most: max_groups(length),
+            step: part_step(length),
+            target: None,
+        }
+    }
+
+    /// What the catalog says that the first track's frame rate is, as the bits of an `f64`. That gives the part target, unless there
+    /// is one.
+    pub fn declare_rate(&mut self, rate: u64)
+        ensures { specs.Goes self.old self.new }
+    {
+        if self.target.is_none() {
+            self.target = part_target(self.step, rate);
+        }
+    }
+
+    /// `PART-TARGET` in nanoseconds, once it is known.
+    pub fn target(&self) -> Option<u128> {
+        self.target
+    }
+
+    /// The part target that all renditions of a broadcast hold back for, or an estimate until there is a part.
+    pub fn known_target(&self, tracks: &Tracks) -> u128 {
+        let estimate = estimate(part_step(tracks.length()));
+        match self.target {
+            Some(target) => target.max(estimate),
+            None => estimate,
+        }
+    }
+
+    /// Lets go of all parts. The next `follow` has each segment cut once more.
+    pub fn clear(&mut self)
+        ensures { specs.Goes self.old self.new }
+        ensures all { self.new.cuts ≡ [] }
+    {
+        self.epoch = None;
+        self.listed = None;
+        self.open = None;
+        self.is_ended = false;
+        self.cuts.clear();
+    }
+
+    /// Follows the rows that a playlist has now: those of the last three target durations, and the segment that isn't complete.
+    /// Until then a playlist goes on with what there was, and a request waits.
+    ///
+    /// The parts of new ones have to be cut, as `cutting` says. Those of others are let go.
+    pub fn follow(&mut self, tracks: &Tracks, is_caught_up: bool)
+        ensures { specs.Goes self.old self.new × specs.AreOf tracks.now self.new.cuts }
+    {
+        let epoch = tracks.epoch();
+        let mut had = VecDeque::from(mem::take(&mut self.cuts));
+        if self.epoch != Some(epoch) || !is_same(&self.generation, tracks.generation()) {
+            had.clear();
+        }
+        let rows = tracks.playlist().rows;
+        let length = tracks.length();
+        self.most = max_groups(length);
+        self.step = part_step(length);
+        let span = tracks.target_duration() as u128 * 3 * 1_000_000_000;
+        let mut at = rows.len() - recent(&rows, span);
+        'rows: while at < rows.len() {
+            let row = rows[at].row;
+            if let Some(first) = row.groups.first() {
+                self.want(&mut had, rows[at].tag(), row.segment, first);
+            }
+            at += 1;
+        }
+        self.listed = match rows.last() {
+            Some(last) => Some(last.row.segment),
+            None => None,
+        };
+        self.open = None;
+        if let (Some(last), Some(track), Some(open)) = (self.listed, tracks.newest(), tracks.open())
+            && last.checked_add(1) == Some(open.segment)
+            && let Some(&first) = open.groups.first()
+        {
+            self.want(&mut had, &track.source().tag, open.segment, first);
+            self.open = Some(open.segment);
+        }
+        self.epoch = Some(epoch);
+        self.generation = tracks.generation().clone();
+        self.is_ended = tracks.phase() == Phase::Ended;
+        self.is_caught_up = is_caught_up;
+    }
+
+    /// Goes on with the cut of a segment that it had, or starts one. Segments come oldest first.
+    fn want(&mut self, had: &mut VecDeque<Cut>, tag: &Token, segment: u64, first: u64)
+        requires { specs.Fits segment self.old had.old }
+        ensures { specs.Wants (tag.now.text, segment, first) self.old self.new had.old had.new }
+    {
+        'older: while let Some(oldest) = had.front() && oldest.segment() < segment {
+            had.pop_front();
+        }
+        if let Some(oldest) = had.front()
+            && oldest.is_of(tag, segment, first)
+            && let Some(cut) = had.pop_front()
+        {
+            self.cuts.push(cut);
+            return;
+        }
+        // After 2^64 segments there is no name left for another, which is then listed without parts.
+        if let Some(next) = self.next.checked_add(1) {
+            self.cuts.push(Cut::new(self.next, tag.clone(), segment, first));
+            self.next = next;
+        }
+    }
+
+    /// Where the cut of this name is.
+    fn position(&self, id: u64) -> Option<usize>
+        ensures { specs.IsAt id self.now.cuts result }
+    {
+        let mut at = 0;
+        'cuts: while at < self.cuts.len() {
+            if self.cuts[at].id() == id {
+                return Some(at);
+            }
+            at += 1;
+        }
+        None
+    }
+
+    /// The next part of cut `id`. Of one that was let go, it is ignored.
+    pub fn part(&mut self, id: u64, part: Part)
+        ensures { specs.Goes self.old self.new }
+        ensures one { specs.Changes id (specs.Pushes part self.old.most) self.old.cuts self.new.cuts }
+    {
+        let Some(at) = self.position(id) else { return };
+        if self.target.is_none() && self.cuts[at].is_new() && part.duration >= self.step as u128 {
+            self.target = Some(part.duration);
+        }
+        self.cuts[at].push(part, self.most);
+    }
+
+    /// Cut `id` has all parts of its segment.
+    pub fn finish(&mut self, id: u64)
+        ensures { specs.Goes self.old self.new }
+        ensures one { specs.Changes id specs.Finishes self.old.cuts self.new.cuts }
+    {
+        if let Some(at) = self.position(id) {
+            self.cuts[at].finish();
+        }
+    }
+
+    /// The media of cut `id` is gone.
+    pub fn lose(&mut self, id: u64)
+        ensures { specs.Goes self.old self.new }
+        ensures one { specs.Changes id specs.Loses self.old.cuts self.new.cuts }
+    {
+        if let Some(at) = self.position(id) {
+            self.cuts[at].lose();
+        }
+    }
+
+    /// The cut of this name. `None` if it was let go, and once the timeline started anew.
+    pub fn named(&self, tracks: &Tracks, id: u64) -> Option<&Cut>
+        ensures { (it : _) → result ≡ Some it → specs.IsIn self.now.cuts it.now × (it.now.id ≡ id) }
+    {
+        if self.is_valid(tracks) { self.cuts.get(self.position(id)?) } else { None }
+    }
+
+    /// The cuts that wait for parts, each with its segment, oldest first.
+    pub fn cutting(&self, tracks: &Tracks) -> Vec<(u64, u64)> {
+        let mut all = Vec::new();
+        for cut in self.valid(tracks) {
+            if cut.state() == State::Cutting {
+                all.push((cut.id(), cut.segment()));
+            }
+        }
+        all
+    }
+
+    /// Oldest first.
+    pub fn cuts(&self) -> &[Cut]
+        ensures { result.now ≡ self.now.cuts }
+    {
+        self.cuts.as_slice()
+    }
+
+    /// The last segment that was listed as it last followed.
+    pub fn listed(&self) -> Option<u64>
+        ensures { result ≡ self.now.listed }
+    {
+        self.listed
+    }
+
+    /// The one that wasn't complete.
+    pub fn open(&self) -> Option<u64>
+        ensures { result ≡ self.now.«open» }
+    {
+        self.open
+    }
+
+    pub fn is_ended(&self) -> bool {
+        self.is_ended
+    }
+
+    pub fn is_caught_up(&self) -> bool
+        ensures { result ≡ self.now.is_caught_up }
+    {
+        self.is_caught_up
+    }
+
+    /// How long a part is, in nanoseconds: at most so long, or about.
+    pub fn part_length(&self) -> u128 {
+        self.target.unwrap_or(self.step as u128)
+    }
+
+    /// Whether the timeline is still the one that it followed.
+    pub fn is_valid(&self, tracks: &Tracks) -> bool
+        ensures { result ≡ false → self.now.epoch ≢ Some (specs.epoch_of tracks.now) }
+    {
+        self.epoch == Some(tracks.epoch())
+    }
+
+    /// The cuts, unless the timeline started anew.
+    fn valid(&self, tracks: &Tracks) -> &[Cut]
+        ensures { (result.now ≡ []) ⊎ (result.now ≡ self.now.cuts) }
+    {
+        if self.is_valid(tracks) { self.cuts.as_slice() } else { &[] }
+    }
+
+    /// The cut of a segment.
+    fn find(&self, tracks: &Tracks, tag: &Token, segment: u64, first: Option<u64>) -> Option<&Cut>
+        ensures {
+            (it : _) → result ≡ Some it → specs.IsIn self.now.cuts it.now
+                × ((group : ℕ) × (first ≡ Some group) × (specs.name_of it.now ≡ (tag.now.text, segment, group)))
+        }
+    {
+        let first = first?;
+        'cuts: for cut in self.valid(tracks) {
+            if cut.is_of(tag, segment, first) {
+                return Some(cut);
+            }
+        }
+        None
+    }
+
+    /// The cut of a row.
+    pub fn find_row(&self, tracks: &Tracks, it: &Listed<'_>) -> Option<&Cut>
+        ensures { (cut : _) → result ≡ Some cut → specs.IsIn self.now.cuts cut.now × specs.IsOf (specs.shown_as it.now) cut.now }
+    {
+        self.find(tracks, it.tag(), it.row.segment, it.row.groups.first())
+    }
+
+    /// Whether a row waits for its parts, of those that no playlist had with a row after it.
+    fn is_held(&self, tracks: &Tracks, it: &Listed<'_>) -> bool
+        ensures { result ≡ true → specs.Waits self.now.cuts (specs.shown_as it.now) }
+    {
+        let is_new = match self.listed {
+            Some(listed) => it.row.segment >= listed,
+            None => true,
+        };
+        match self.find_row(tracks, it) {
+            Some(cut) => is_new && cut.state() == State::Cutting,
+            None => false,
+        }
+    }
+
+    /// The parts that a playlist lists of a row: all, or none.
+    pub fn parts(&self, tracks: &Tracks, it: &Listed<'_>) -> Vec<Part>
+        ensures { specs.HasAll self.now.cuts (specs.shown_as it.now) result }
+    {
+        match self.find_row(tracks, it) {
+            Some(cut) if cut.state() == State::Whole => copied(cut.parts()),
+            _ => Vec::new(),
+        }
+    }
+
+    /// What a live playlist lists of `rows`, which are the ones that it has now.
+    pub fn show(&self, tracks: &Tracks, rows: &Vec<Listed<'_>>) -> Shown
+        ensures { specs.Shows tracks.now self.now.cuts (specs.all_shown rows.now) result.count result.open }
+    {
+        let mut count = rows.len();
+        let mut held = None;
+        'held: while count > 0 && !rows[count - 1].is_inherited {
+            let row = &rows[count - 1];
+            if row.row.is_gap() {
+                // The segment before it covers all of it.
+                if row.row.duration() > 0 || !self.is_after_held(tracks, rows, count - 1) {
+                    break;
+                }
+            } else if self.is_held(tracks, row) {
+                held = Some(row);
+            } else {
+                break;
+            }
+            count -= 1;
+        }
+        let last = if count > 0 { rows.get(count - 1) } else { None };
+        if let Some(it) = held && let Some(open) = self.open_row(tracks, last, it) {
+            return Shown { count, open: Some(open) };
+        }
+        Shown { count, open: self.open_segment(tracks, last) }
+    }
+
+    /// Whether the last segment with media of the first `count` rows waits for its parts.
+    fn is_after_held(&self, tracks: &Tracks, rows: &Vec<Listed<'_>>, count: usize) -> bool {
+        let mut at = count;
+        'gaps: while at > 0 {
+            at -= 1;
+            if at < rows.len() && !rows[at].row.is_gap() {
+                return self.is_held(tracks, &rows[at]);
+            }
+        }
+        false
+    }
+
+    /// A row that waits for its parts, if it directly follows the last one listed.
+    fn open_row(&self, tracks: &Tracks, last: Option<&Listed<'_>>, it: &Listed<'_>) -> Option<Open>
+        ensures {
+            (one : _) → result ≡ Some one → specs.Next (specs.shown_last last) one.segment
+                × specs.IsHeldRow self.now.cuts (specs.shown_as it.now) one
+        }
+    {
+        let is_discontinuity = match last {
+            Some(last) if last.row.segment.checked_add(1) != Some(it.row.segment) => return None,
+            Some(last) => last.row.discontinuity != it.row.discontinuity,
+            None => false,
+        };
+        let parts = match self.find_row(tracks, it) {
+            Some(cut) => copied(cut.parts()),
+            None => Vec::new(),
+        };
+        Some(Open { segment: it.row.segment, tag: it.tag().clone(), map: None, is_discontinuity, parts })
+    }
+
+    /// The segment that isn't complete, if it directly follows the last row.
+    fn open_segment(&self, tracks: &Tracks, last: Option<&Listed<'_>>) -> Option<Open>
+        ensures {
+            (one : _) → result ≡ Some one → specs.Next (specs.shown_last last) one.segment × specs.IsUnlisted tracks.now self.now.cuts one
+        }
+    {
+        let last = last?;
+        let open = tracks.open()?;
+        if last.row.segment.checked_add(1) != Some(open.segment) {
+            return None;
+        }
+        let tag = &tracks.newest()?.source().tag;
+        let parts = match self.find(tracks, tag, open.segment, open.groups.first().copied()) {
+            Some(cut) if cut.state() == State::Gone => return None,
+            Some(cut) => copied(cut.parts()),
+            None => Vec::new(),
+        };
+        let is_discontinuity = last.tag().bytes() != tag.bytes();
+        Some(Open { segment: open.segment, tag: tag.clone(), map: None, is_discontinuity, parts })
+    }
+}

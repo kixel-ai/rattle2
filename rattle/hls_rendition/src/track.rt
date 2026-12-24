@@ -1,11 +1,12 @@
 //! One track of a rendition, from its groups to its rows, and what it leaves to the track that replaces it.
 
 use hls_escape::Token;
+use hls_grid::grid::SLACK;
 use hls_grid::{Grid, Timestamp};
 use hls_window::{Before, Expiry, Listing, Window, target_duration};
 
 use crate::lister::Lister;
-use crate::share::At;
+use crate::share::{At, Share};
 
 /// A picture's size in pixels.
 #[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
@@ -35,6 +36,26 @@ struct Resize {
     group: u64,
     at: At,
     size: Size,
+}
+
+/// A segment that isn't complete, of which a playlist may list the parts.
+#[derive(Clone, Copy, Drop)]
+pub struct Open<'a> {
+    pub segment: u64,
+    /// Its groups so far, oldest first. There is at least one.
+    pub groups: &'a [u64],
+}
+
+/// The first `groups`, up to the one that starts at `last`.
+fn up_to(groups: &[u64], last: u64) -> &[u64]
+    ensures { (rest : List ℕ) × (groups.now ≡ result.now ++ rest) }
+{
+    let mut count = groups.len();
+    // Only the newest are ever past it.
+    'newer: while count > 0 && groups[count - 1] > last {
+        count -= 1;
+    }
+    groups.split_at(count).0
 }
 
 /// What a track leaves to the one that replaces it. It isn't `Drop`, so it goes to exactly one track, and only that one numbers
@@ -109,6 +130,8 @@ pub struct Track {
     resized: Option<Resize>,
     /// Whether it had rows as it was replaced, or was still to get one.
     is_listing: bool,
+    /// Whether it heard nothing since the publisher restarted. What its grid has open is of the run before then.
+    is_anew: bool,
     ghost sound: { specs.Sound grid lister },
     ghost low: { is_listing ≡ true → lister.from.1.start ≤ lister.next },
     ghost silent: { lister.share ≢ types.All → is_listing ≡ false → specs.IsSilent lister.window },
@@ -126,7 +149,7 @@ impl Track {
         let grid = Grid::new(source.interval);
         let lister = Lister::new(Listing::new(grid.length(), target, before), depth, sequence);
         let size = source.size;
-        Track { source, turn, init: None, grid, lister, size, resized: None, is_listing: false }
+        Track { source, turn, init: None, grid, lister, size, resized: None, is_listing: false, is_anew: false }
     }
 
     pub fn source(&self) -> &Source
@@ -197,6 +220,50 @@ impl Track {
         self.is_listing
     }
 
+    /// The segment that isn't complete, if a playlist may list its parts before the segment: it will be a row of this track, with
+    /// these groups first.
+    pub fn open(&self) -> Option<Open<'_>>
+        ensures { specs.HasOpen self.now result }
+    {
+        if self.is_over() || self.is_anew {
+            return None;
+        }
+        let (segment, groups, is_whole) = self.grid.open()?;
+        let listing = self.lister.listing();
+        let before = listing.before();
+        if !is_whole
+            || segment < before.start
+            || !listing.is_started() && !listing.is_own(groups)
+            || groups.count() > listing.max_groups()
+        {
+            return None;
+        }
+        // The row before it covers some of its media, which would count twice.
+        if let (Some(covered), Some(start)) = (before.covered, self.grid.open_pts())
+            && covered.saturating_sub(start) > (self.grid.length() / SLACK) as u128
+        {
+            return None;
+        }
+        let mut groups = groups.starts();
+        if let Share::Through { last, .. } = self.lister.share() {
+            groups = up_to(groups, last?);
+        }
+        // A group of another size may start the segments of a track that replaces this one.
+        if let Some(resized) = self.resized
+            && self.source.size != Some(resized.size)
+            && let Some(&first) = groups.first()
+            && resized.group >= first
+        {
+            groups = up_to(groups, resized.group.checked_sub(1)?);
+        }
+        if groups.is_empty() { None } else { Some(Open { segment, groups }) }
+    }
+
+    /// How long its segments are, in nanoseconds.
+    pub fn length(&self) -> u64 {
+        self.grid.length()
+    }
+
     /// The first segment that isn't its own.
     pub fn next(&self) -> u64
         ensures { result ≡ self.now.lister.next }
@@ -223,6 +290,7 @@ impl Track {
         if self.is_over() || self.lister.has_seen(start) {
             return;
         }
+        self.is_anew = false;
         let mut slots = self.grid.group(start, pts, media);
         slots.append(&mut self.grid.reach(reach));
         let at = At { place: pts.nanos(), media: media.nanos() };
@@ -240,6 +308,7 @@ impl Track {
         if self.is_over() {
             return;
         }
+        self.is_anew = false;
         let slots = self.grid.reach(at);
         self.lister.list(&self.grid, &self.source.tag, slots, None);
     }
@@ -258,6 +327,7 @@ impl Track {
             self.grid.declare(at);
             return;
         }
+        self.is_anew = false;
         let slots = self.grid.end(at);
         self.lister.list(&self.grid, &self.source.tag, slots, None);
     }
@@ -274,8 +344,16 @@ impl Track {
             Some(start) => Some((start, None)),
             None => None,
         };
+        self.is_anew = false;
         let slots = self.grid.stop(at);
         self.lister.list(&self.grid, &self.source.tag, slots, group);
+    }
+
+    /// Whether groups are missing was settled, or is in doubt.
+    pub fn hear(&mut self)
+        ensures { specs.Rests self.old self.new }
+    {
+        self.is_anew = false;
     }
 
     /// Groups are missing after the newest.
@@ -285,6 +363,7 @@ impl Track {
         if self.is_over() {
             return;
         }
+        self.is_anew = false;
         let slots = self.grid.break_continuity();
         self.lister.list(&self.grid, &self.source.tag, slots, None);
     }
@@ -329,6 +408,7 @@ impl Track {
     {
         self.lister.restart();
         self.init = None;
+        self.is_anew = true;
     }
 
     /// Another track replaces this one, or none. It goes on with the segment that waits, if that has groups of its own.

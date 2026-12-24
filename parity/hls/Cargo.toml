@@ -10,7 +10,7 @@ publish = false
 [dependencies]
 # Before the port in this order, which is Cargo's too: once it has seen our workspace, it takes moq's crates for ours.
 moq-hls = { path = "../../.tmp/hls/moq/rs/moq-hls", default-features = false, features = [
-  "async",
+  "server",
 ] }
 port = { package = "hls_export", path = "../../generated/hls_export" }
 rand = "0.10.5"

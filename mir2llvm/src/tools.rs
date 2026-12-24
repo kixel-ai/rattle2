@@ -58,9 +58,20 @@ pub fn clang(target: Target) -> Command {
     if Target::host() == Some(target) {
         return Command::new("clang");
     }
+    plain_clang(target)
+}
+
+/// `clang` for a target, with only the headers that come with it.
+pub fn plain_clang(target: Target) -> Command {
     let plain = std::env::var_os("MIR2LLVM_CLANG").unwrap_or("clang".into());
     let mut clang = Command::new(plain);
-    clang.args(["-target", target.triple(), "-ffreestanding"]);
+    // Some systems' protector of the stack takes more names of them, which no library here may.
+    let options = ["-ffreestanding", "-fno-stack-protector"];
+    clang.args(["-target", target.triple()]).args(options);
+    if target.is_arm() && !target.is_apple() && !target.is_windows() {
+        // Or it calls a library of its own for each atomic.
+        clang.arg("-mno-outline-atomics");
+    }
     clang.env_remove("SDKROOT");
     clang
 }
@@ -99,9 +110,9 @@ pub fn llc(module: &Path, level: u32, object: &Path) -> Command {
 /// `clang` for the C that is part of a library. Sanitized C stops where UndefinedBehaviorSanitizer or AddressSanitizer finds
 /// something.
 pub fn compile(source: &Path, target: Target, is_sanitized: bool, output: &Path) -> Command {
-    let mut clang = clang(target);
+    let mut clang = plain_clang(target);
     clang.args(["-std=c23", "-O2", "-Wall", "-Wextra", "-Werror", "-c"]);
-    if !target.triple().contains("windows") {
+    if !target.is_windows() {
         clang.arg("-fPIC");
     }
     if is_sanitized {
@@ -109,6 +120,24 @@ pub fn compile(source: &Path, target: Target, is_sanitized: bool, output: &Path)
     }
     clang.arg(source).arg("-o").arg(output);
     clang
+}
+
+/// AddressSanitizer's own library, which has to be there before any other.
+pub fn address_sanitizer() -> Result<String> {
+    let name = match Target::host() {
+        Some(Target::LinuxX64) => "libclang_rt.asan-x86_64.so",
+        Some(Target::LinuxArm64) => "libclang_rt.asan-aarch64.so",
+        _ => "libclang_rt.asan_osx_dynamic.dylib",
+    };
+    let path = run_within(
+        Command::new("clang").arg(format!("-print-file-name={name}")),
+        Duration::from_secs(60),
+    )?;
+    let path = path.trim();
+    match Path::new(path).is_absolute() {
+        true => Ok(path.into()),
+        false => Err(format!("clang has no {name}")),
+    }
 }
 
 /// Writes a file, or says which one it can't write.

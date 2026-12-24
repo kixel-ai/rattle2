@@ -172,7 +172,7 @@ pub fn life_cases(bytes: &[u8]) -> u64 {
             1 => {
                 if let Some(it) = pair.end(1) {
                     if let Some(sink) = it.open_track() {
-                        match it.subscribe("a/b", "v", Start::Oldest, None, 0, sink) {
+                        match it.subscribe("a/b", Some(&identity), "v", Start::Oldest, None, 0, sink) {
                             Some(stream) => subscriptions.push(stream),
                             None => it.close_track(sink),
                         }

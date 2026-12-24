@@ -1,0 +1,201 @@
+-- What becomes of the open segment: it only gets more groups, and is then listed with all of them.
+from Rattle.hls_grid.specs use
+    Arrives, Breaks, Change, Declares, Ends, Event, Finishes, Reaches, State, Stops, arrived, boundary, closed, closes, complete, content,
+    declared, empty, ended, finished, first_gap, gaps, grouped, is_on_line, joined, last_end, line, marked, number, opened, placed, pushed,
+    puts, reached, run, settled, severed, skipped, step, still, stopped, stopping, taken
+from Rattle.hls_grid.types use
+    Broken, Clean, Gap, Media, Nothing, Open, Reset, grid-Group as Group, grid-Newest as Newest, grid-Segment as Segment,
+    grid-Slot as Slot, groups-Groups as Groups
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, ℕ, [], cond, eqb, false, leb, ltb, min, refl, true, ⊤, ◌+◌, ◌*◌, ◌/◌, ◌++◌, ◌∷◌, ◌≡◌
+from native.List use length
+from std.List use append-nil, append_assoc
+from std.Path use ap, sym, ◌∙◌
+
+-- The first list starts with the second.
+abbrev pub StartsWith : (all first : List ℕ) → Type 0
+StartsWith all first = (more : List ℕ) × (all ≡ first ++ more)
+
+-- The segment is still open, with the groups that it had and maybe more.
+abbrev pub StaysOpen : Segment → Newest → Type 0
+StaysOpen it (Open now) = (now.segment ≡ it.segment) × StartsWith now.groups.starts it.groups.starts
+StaysOpen _ _ = ⊥
+
+-- The slot is of the segment. If that is listed with media, it has the groups that it had and maybe more. A gap says that groups went
+-- missing, and after a reset nothing that came before is listed anymore.
+abbrev pub IsOf : Segment → Slot → Type 0
+IsOf it (Media media) = (media.segment ≡ it.segment) × StartsWith media.groups.starts it.groups.starts
+IsOf it (Gap segment _ _) = segment ≡ it.segment
+IsOf _ Reset = ⊤
+
+-- The first slot after a segment opened is its own, and until there is one it stays open.
+abbrev pub Becomes : Segment → Newest → List Slot → Type 0
+Becomes it newest [] = StaysOpen it newest
+Becomes it _ (slot ∷ _) = IsOf it slot
+
+starts-itself : (groups : List ℕ) → StartsWith groups groups
+starts-itself groups = ([], sym (append-nil groups))
+
+starts-trans : {all some first : List ℕ} → StartsWith all some → StartsWith some first → StartsWith all first
+starts-trans {first} (more, is) (less, was) =
+    (less ++ more, is ∙ ap (λ front. front ++ more) was ∙ append_assoc first less more)
+
+stays-itself : (it : Segment) → StaysOpen it (Open it)
+stays-itself it = (refl, starts-itself it.groups.starts)
+
+of-later : (it now : Segment) (slot : Slot) → StaysOpen it (Open now) → IsOf now slot → IsOf it slot
+of-later it now (Media media) (same, more) (is, all) = (is ∙ same, starts-trans all more)
+of-later it now (Gap segment _ _) (same, _) is = is ∙ same
+of-later it now Reset _ _ = _
+
+-- One change after another.
+becomes-then : (it : Segment) (between newest : Newest) (front back : List Slot) → Becomes it between front
+    → ((now : Segment) → between ≡ Open now → Becomes now newest back) → Becomes it newest (front ++ back)
+becomes-then it between newest (slot ∷ front) back first _ = first
+becomes-then it (Open now) newest [] back (same, more) next = go newest back (next now refl)
+  where
+    go : (newest : Newest) (back : List Slot) → Becomes now newest back → Becomes it newest back
+    go (Open last) [] (is, all) = (is ∙ same, starts-trans all more)
+    go Nothing [] never = absurd never
+    go (Clean _) [] never = absurd never
+    go (Broken _ _) [] never = absurd never
+    go newest (slot ∷ _) is = of-later it now slot (same, more) is
+becomes-then it Nothing newest [] back never _ = absurd never
+becomes-then it (Clean _) newest [] back never _ = absurd never
+becomes-then it (Broken _ _) newest [] back never _ = absurd never
+
+-- ---- Each event
+
+pushed-more : (it : Groups) (start : ℕ) → StartsWith (pushed it start).starts it.starts
+pushed-more it start = go (ltb (length it.starts) 65537)
+  where
+    go : (test : Bool) → StartsWith (cond {A = Groups} test
+        (record { starts = it.starts ++ [ start ]; unlisted = it.unlisted })
+        (record { starts = it.starts; unlisted = min (it.unlisted + 1) 18446744073709551615 })).starts it.starts
+    go true = ([ start ], refl)
+    go false = starts-itself it.starts
+
+placed-becomes : (length : ℕ) (it : Segment) (group : Group) (segment : ℕ)
+    → Becomes it (placed length (Open it) group segment).0 (placed length (Open it) group segment).1
+placed-becomes length it group segment = go (eqb segment it.segment) (ltb it.segment segment)
+  where
+    later : Newest × List Slot
+    later = (Open (opened length group segment true),
+        complete length it (boundary length (it.segment + 1) segment group.pts) (content it group.media)
+        ∷ skipped length it.segment segment group.pts)
+    put : (is_same is_later : Bool) → Newest × List Slot
+    put is_same is_later = cond {A = Newest × List Slot} is_same (Open (joined it group), [])
+        (cond {A = Newest × List Slot} is_later later (Open (opened length group segment false), [ Reset ]))
+    go : (is_same is_later : Bool) → Becomes it (put is_same is_later).0 (put is_same is_later).1
+    go true _ = (refl, pushed-more it.groups group.start)
+    go false true = (refl, starts-itself it.groups.starts)
+    go false false = _
+
+settled-becomes : (length : ℕ) (pending : Option Group) (it : Segment) (end : ℕ)
+    → let done = settled length (record { pending = pending; newest = Open it }) end in Becomes it done.0.newest done.1
+settled-becomes length None it end = stays-itself it
+settled-becomes length (Some group) it end = placed-becomes length it group (number length group.pts end)
+
+taken-becomes : (length : ℕ) (state : State) (group : Group) (it : Segment) → state.newest ≡ Open it
+    → Becomes it (taken length state group).0.newest (taken length state group).1
+taken-becomes length state group it is = rw is (go (is_on_line length group.pts))
+  where
+    go : (test : Bool) → let change = cond test (puts length (Open it) group (number length group.pts group.pts))
+        (still (record { pending = Some group; newest = Open it })) in Becomes it change.0.newest change.1
+    go true = placed-becomes length it group (number length group.pts group.pts)
+    go false = stays-itself it
+
+grouped-becomes : (length : ℕ) (pending : Option Group) (it : Segment) (group : Group)
+    → let done = grouped length (record { pending = pending; newest = Open it }) group in Becomes it done.0.newest done.1
+grouped-becomes length pending it group =
+    let first = settled length (record { pending = pending; newest = Open it }) group.pts in
+    becomes-then it first.0.newest (taken length first.0 group).0.newest first.1 (taken length first.0 group).1
+        (settled-becomes length pending it group.pts) (taken-becomes length first.0 group)
+
+arrived-becomes : (length : ℕ) (pending : Option Group) (it : Segment) (is_back : Bool) (group : Group)
+    → let done = arrived length (record { pending = pending; newest = Open it }) is_back group in Becomes it done.0.newest done.1
+arrived-becomes length pending it true group = _
+arrived-becomes length pending it false group = grouped-becomes length pending it group
+
+reached-becomes : (length : ℕ) (pending : Option Group) (it : Segment) (at : ℕ)
+    → let done = reached length (record { pending = pending; newest = Open it }) at in Becomes it done.0.newest done.1
+reached-becomes length None it at = stays-itself it
+reached-becomes length (Some group) it at = go (ltb ((group.pts / length + 1) * length) at)
+  where
+    waits : State
+    waits = record { pending = Some group; newest = Open it }
+    go : (test : Bool) → let done = cond test (settled length waits at) (still waits) in Becomes it done.0.newest done.1
+    go true = settled-becomes length (Some group) it at
+    go false = stays-itself it
+
+declared-becomes : (pending : Option Group) (it : Segment) (at : ℕ)
+    → StaysOpen it (declared (record { pending = pending; newest = Open it }) at).newest
+declared-becomes None it at = stays-itself it
+declared-becomes (Some group) it at = stays-itself it
+
+ended-becomes : (length : ℕ) (pending : Option Group) (it : Segment) (at : ℕ)
+    → let done = ended length (record { pending = pending; newest = Open it }) at in Becomes it done.0.newest done.1
+ended-becomes length None it at = go (leb (line length (it.segment + 1)) at)
+  where
+    stops : Segment
+    stops = record it { stop = Some at }
+    go : (test : Bool) → let done = cond test
+        (record { pending = None; newest = Clean it.segment },
+            [ complete length stops (line length (it.segment + 1)) (record { at = at; is_declared = true }) ])
+        (still (record { pending = None; newest = Open stops })) in Becomes it done.0.newest done.1
+    go true = (refl, starts-itself it.groups.starts)
+    go false = stays-itself it
+ended-becomes length (Some group) it at = stays-itself it
+
+marked-becomes : (it : Segment) (newest : Newest) (at : ℕ) → StaysOpen it newest → StaysOpen it (marked newest at)
+marked-becomes it (Open now) at stays = go now.stop
+  where
+    go : (stop : Option ℕ) → StaysOpen it (elim stop [ None ↦ Open (record now { stop = Some at }) | Some _ ↦ Open now ])
+    go None = stays
+    go (Some _) = stays
+marked-becomes it Nothing at never = never
+marked-becomes it (Clean _) at never = never
+marked-becomes it (Broken _ _) at never = never
+
+stopped-becomes : (length : ℕ) (pending : Option Group) (it : Segment) (at : ℕ)
+    → let done = stopped length (record { pending = pending; newest = Open it }) at in Becomes it done.0.newest done.1
+stopped-becomes length pending it at =
+    let done = settled length (record { pending = pending; newest = Open it }) at in
+    go done.0.newest done.1 (settled-becomes length pending it at)
+  where
+    go : (newest : Newest) (slots : List Slot) → Becomes it newest slots → Becomes it (marked newest at) slots
+    go newest [] stays = marked-becomes it newest at stays
+    go newest (slot ∷ _) is = is
+
+closes-becomes : (length : ℕ) (newest : Newest) (reach end : Option ℕ) (it : Segment) → newest ≡ Open it
+    → Becomes it (closes length newest reach end).0.newest (closes length newest reach end).1
+closes-becomes length newest reach end it is = rw is (refl, starts-itself it.groups.starts)
+
+finished-becomes : (length : ℕ) (pending : Option Group) (it : Segment) (reach end : Option ℕ)
+    → let done = finished length (record { pending = pending; newest = Open it }) reach end in Becomes it done.0.newest done.1
+finished-becomes length pending it reach end =
+    let state : State = record { pending = pending; newest = Open it } in
+    let first = settled length state (last_end state reach) in
+    becomes-then it first.0.newest (closes length first.0.newest reach end).0.newest first.1 (closes length first.0.newest reach end).1
+        (settled-becomes length pending it (last_end state reach)) (closes-becomes length first.0.newest reach end)
+
+step-becomes : (length : ℕ) (pending : Option Group) (it : Segment) (event : Event)
+    → let done = step length (record { pending = pending; newest = Open it }) event in Becomes it done.0.newest done.1
+step-becomes length pending it (Arrives is_back group) = arrived-becomes length pending it is_back group
+step-becomes length pending it (Reaches at) = reached-becomes length pending it at
+step-becomes length pending it (Declares at) = declared-becomes pending it at
+step-becomes length pending it (Ends at) = ended-becomes length pending it at
+step-becomes length pending it (Stops at) = stopped-becomes length pending it at
+step-becomes length pending it Breaks = refl
+step-becomes length pending it (Finishes reach end) = finished-becomes length pending it reach end
+
+-- Whatever a grid is told, for as long as it is told anything: until the first slot, the open segment keeps its number and its groups,
+-- and only gets more. That slot is its own, and has all of them if it has media.
+pub run-becomes : (length : ℕ) (state : State) (events : List Event) (it : Segment) → state.newest ≡ Open it
+    → Becomes it (run length state events).0.newest (run length state events).1
+run-becomes length state [] it is = rw is (stays-itself it)
+run-becomes length state (event ∷ events) it is =
+    let first = step length state event in
+    let one : Becomes it first.0.newest first.1 = rw is (step-becomes length state.pending it event) in
+    becomes-then it first.0.newest (run length first.0 events).0.newest first.1 (run length first.0 events).1
+        one (run-becomes length first.0 events)

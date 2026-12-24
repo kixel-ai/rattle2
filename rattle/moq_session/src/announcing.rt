@@ -410,7 +410,7 @@ pub fn announce_cases(bytes: &[u8]) -> u64 {
     publisher.finish_track(source);
     let Some(subscriber) = pair.end(1) else { return 0 };
     let Some(sink) = subscriber.open_track() else { return 0 };
-    if subscriber.subscribe("a/b", "video", Start::Oldest, None, 3, sink).is_none() {
+    if subscriber.subscribe("a/b", None, "video", Start::Oldest, None, 3, sink).is_none() {
         return 0;
     }
     let mut now: u64 = 0;

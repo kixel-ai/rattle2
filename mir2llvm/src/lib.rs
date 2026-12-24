@@ -27,6 +27,7 @@ mod form;
 mod intrinsic;
 pub mod library;
 mod once;
+pub mod system;
 mod target;
 pub mod tools;
 mod value;
@@ -42,6 +43,12 @@ pub use target::Target;
 /// The C that a translation is linked with: allocation, `abort`, the futex and standard output. It includes only headers that come
 /// with the compiler, so `clang` compiles it for each target.
 pub const RUNTIME: &str = include_str!("runtime.c");
+
+/// What LLVM calls for numbers of 128 bits, which a library has beside [`RUNTIME`] if it has such numbers.
+pub const WIDE: &str = include_str!("wide.c");
+
+/// What a shared library or a program for Windows has in place of Visual Studio's own library.
+pub const WINDOWS: &str = include_str!("windows.c");
 
 /// What Rattle proved that LLVM can't see, by kind. All are off by default, and each rule says beside itself why it holds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -93,6 +100,8 @@ pub enum Mistake {
     WrongSymbol,
     /// A library shows all that it has.
     NotHidden,
+    /// A library for Android is only for pages of 4 KiB.
+    SmallPage,
 }
 
 /// How to translate.

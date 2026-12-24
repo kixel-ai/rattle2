@@ -318,6 +318,12 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
             // Its reader settles which groups are too late when it finds the one before, so it still leaves one out if the group
             // that made it late is dropped then. Ours doesn't.
             10 | 14 if chosen.is_some_and(|index| made[index].key > low) => {}
+            // It still knows that a group was dropped which came again. If that was too late when the reader came to it, it isn't
+            // given any more, even once the group that made it late is dropped. Ours is.
+            10 | 14
+                if chosen.is_some_and(|index| {
+                    (made[..index].iter()).any(|it| it.came_again && !it.is_dropped)
+                }) => {}
             5..=7 => {
                 if let Some(index) = chosen {
                     let most = made.get(index + 1).map_or(u64::MAX, |it| it.key - 1);

@@ -157,6 +157,13 @@ fn move_all(chunks: &mut VecDeque<Chunk>, store: &mut StreamSlab)
     }
 }
 
+/// How much of a group came: so many whole frames, and so many bytes of the next one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Came {
+    pub frames: u64,
+    pub bytes: u64,
+}
+
 /// Chunks by position, and who waits for the next.
 ///
 /// Its invariants are why no reader is stranded: whoever waits here waits for the very next chunk, and nobody waits once
@@ -187,6 +194,7 @@ pub struct Group {
     slots: Slots,
     slots_cost: u64,
     times: Times,
+    came: Came,
     /// The position that no reader is past, and the bytes from there on.
     taken: u64,
     unread: u64,
@@ -219,6 +227,7 @@ impl Group {
             slots: Slots::new(0),
             slots_cost: 0,
             times: Times { first: None, latest: 0, end: None },
+            came: Came { frames: 0, bytes: 0 },
             taken: 0,
             unread: 0,
             writer: None,
@@ -238,6 +247,13 @@ impl Group {
     #[total]
     pub fn is_partial(&self) -> bool {
         self.partial < self.end
+    }
+
+    /// How much came, also of what was shed since.
+    #[inline]
+    #[total]
+    pub fn came(&self) -> Came {
+        self.came
     }
 
     #[inline]
@@ -374,6 +390,9 @@ impl Group {
         if last {
             self.newest = self.partial;
             self.partial = self.end;
+            self.came = Came { frames: self.came.frames.saturating_add(1), bytes: 0 };
+        } else {
+            self.came.bytes = self.came.bytes.saturating_add(count as u64);
         }
         Some((count, Unbilled::new(before, self.cost())))
     }
@@ -714,6 +733,7 @@ impl Group {
             slots: _,
             slots_cost: _,
             times: _,
+            came: _,
             taken: _,
             unread: _,
             writer,

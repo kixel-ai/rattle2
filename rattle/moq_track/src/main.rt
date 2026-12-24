@@ -10,12 +10,14 @@ pub mod cases;
 pub mod config;
 pub mod drift;
 pub mod edge;
+pub mod moves;
 pub mod quiet;
 pub mod script;
 
 pub use ahead::ahead_cases;
 pub use cases::engine_cases;
 pub use drift::late_cases;
+pub use moves::moves_cases;
 pub use quiet::quiet_cases;
 pub use script::cache_cases;
 

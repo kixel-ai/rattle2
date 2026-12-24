@@ -26,6 +26,8 @@ pub(crate) struct Cached {
     pub floor: bool,
     /// Whether it was asked for, and so its readers hold it.
     pub asked: bool,
+    /// Whether the source was asked again, for what it didn't give yet.
+    pub again: bool,
     /// How many readers are in it, whether there ever was one, and who of the table may be the first.
     pub readers: u32,
     pub was_read: bool,

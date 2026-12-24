@@ -330,14 +330,15 @@ impl Engine {
         }
     }
 
-    /// Starts a group, or answers a `Fetch` for it. `None` if it is there, if the track takes no more, or if there is no
+    /// Starts a group, or answers a `Fetch` for it, or for its rest after `retry`. `None` if it is there, if the track takes no more, or if there is no
     /// room for it.
     #[total]
     pub fn begin(&mut self, track: Id, key: u64) -> Option<Id> {
         let it = self.tracks.get(track)?;
         if let Some(id) = it.line.get(key) {
-            let cached = self.groups.get(id)?;
-            let is_answer = cached.asked && cached.group.is_open() && cached.group.end() == 0;
+            let cached = self.groups.get_mut(id)?;
+            let is_answer = cached.asked && cached.group.is_open() && (cached.group.end() == 0 || cached.again);
+            cached.again = false;
             return if is_answer { Some(id) } else { None };
         }
         if !it.line.is_open() || key == u64::MAX {
@@ -415,6 +416,7 @@ impl Engine {
             pins: 0,
             floor: false,
             asked,
+            again: false,
             readers: 0,
             was_read: false,
             first: 0,
@@ -450,6 +452,7 @@ impl Engine {
             pins: _,
             floor: _,
             asked: _,
+            again: _,
             readers: _,
             was_read: _,
             first: _,
@@ -724,13 +727,13 @@ impl Engine {
         Some((track, key))
     }
 
-    /// Nobody has the group that a `Fetch` asked for.
+    /// Nobody has the group that a `Fetch` asked for, or its rest.
     #[total]
     pub fn refuse(&mut self, track: Id, key: u64) {
         let Some(it) = self.tracks.get(track) else { return };
         let Some(id) = it.line.get(key) else { return };
         if let Some(cached) = self.groups.get(id) {
-            if cached.asked && cached.group.end() == 0 {
+            if cached.asked && cached.group.is_open() && (cached.group.end() == 0 || cached.again) {
                 self.give_up(id);
             }
         }

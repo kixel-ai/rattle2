@@ -67,10 +67,11 @@ pub const ROUTES: [(&str, Run, Run); 5] = [
 ];
 
 /// The same for the track engine, whose scripts `parity/wire/moq-net/{cached,late}.rs` have for moq-net's cache and track.
-pub const TRACK: [(&str, Run, Run); 5] = [
+pub const TRACK: [(&str, Run, Run); 6] = [
     ("cache", open::cached::trace, moq_track::cache_trace),
     ("late", open::late::trace, |_| Vec::new()),
     ("ahead", open::ahead::trace, |_| Vec::new()),
+    ("moves", open::moves::trace, |_| Vec::new()),
     ("asked", open::asked::trace, |_| Vec::new()),
     ("datagrams", open::datagrams::trace, |_| Vec::new()),
 ];

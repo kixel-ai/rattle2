@@ -7,6 +7,7 @@ mod audit;
 pub mod config;
 pub mod engine;
 mod late;
+mod moves;
 mod pace;
 mod parts;
 mod policy;

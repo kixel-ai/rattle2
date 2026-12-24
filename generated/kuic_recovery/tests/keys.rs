@@ -15,7 +15,6 @@ const DATA: u8 = 2;
 
 /// What came of a packet that wasn't opened.
 const FORGED: u64 = 60;
-const UPDATE_ERROR: u64 = 63;
 const EXHAUSTED: u64 = 64;
 
 /// More than any test here uses.
@@ -102,10 +101,6 @@ impl Keys {
 
     fn advance(&mut self, now: u64) {
         self.step(5, 0, &now.to_be_bytes());
-    }
-
-    fn open_path(&mut self) {
-        self.step(7, 0, &[]);
     }
 
     /// Gives the number and the payload, or why there are none.
@@ -241,9 +236,12 @@ fn padded(payload: &[u8]) -> Vec<u8> {
 /// Only in release builds, as it takes much longer in debug.
 #[cfg(all(not(debug_assertions), not(miri), target_pointer_width = "64"))]
 mod model {
-    use super::{DATA, FORGED, Keys, MANY, UPDATE_ERROR};
+    use super::{DATA, FORGED, Keys, MANY};
     use klaw::{Disabled, Explore, Machine};
     use std::collections::BTreeMap;
+
+    /// What came of a packet that wasn't opened, as it starts a key phase that the peer may not start.
+    const UPDATE_ERROR: u64 = 63;
 
     /// What breaks, as if the endpoints had this bug.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -329,7 +327,7 @@ mod model {
             let end = || {
                 let mut keys = Keys::confirmed(MANY, MANY, MANY);
                 for _ in 1..scene.paths {
-                    keys.open_path();
+                    keys.step(7, 0, &[]);
                 }
                 End {
                     keys,

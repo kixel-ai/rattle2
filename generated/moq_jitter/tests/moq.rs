@@ -6,7 +6,7 @@ const RECORDED: &str = include_str!("../../../rattle/moq_jitter/moq.txt");
 fn moq_mux_agrees() {
     // Miri would take hours for all.
     let lines = RECORDED.lines().enumerate();
-    for (_, line) in lines.filter(|(index, it)| !cfg!(miri) || index % 24 == 5 && it.len() < 300) {
+    for (_, line) in lines.filter(|(index, it)| !cfg!(miri) || index % 24 == 5 && !it.starts_with("jitter-long")) {
         let mut parts = line.split(' ');
         let mut part = || parts.next().expect("three parts");
         let (target, hex, answer) = (part(), part(), part());

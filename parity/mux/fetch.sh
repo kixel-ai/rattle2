@@ -32,7 +32,14 @@ if ! grep -q "mod open_jitter;" "$mux/lib.rs"; then
 		#[path = "../../../../../../parity/mux/moq-mux/jitter.rs"]
 		pub(crate) mod open;
 		pub(crate) use open::{Given, Jitter, Next, Out, Pushed, Refusal};
+		#[cfg(test)]
+		#[path = "../../../../../../parity/mux/moq-mux/twin.rs"]
+		mod twin;
 	RUST
+	# Its own tests of the buffer drive the port too.
+	sed -i '/^mod tests {/,$ s/^\tuse super::\*;/\tuse super::twin::Buffer;\n&/' "$mux/jitter.rs"
+	sed -i 's/^use super::\*;/use super::twin::Buffer;\n&/' "$mux/jitter/backlog.rs"
+	sed -i 's|^\[dev-dependencies\]|&\nmoq_jitter = { path = "../../../../../generated/moq_jitter" }|' "$mux/../Cargo.toml"
 	cat >>"$mux/lib.rs" <<-'RUST'
 
 		#[path = "../../../../../../parity/mux/moq-mux/api.rs"]

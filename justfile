@@ -403,6 +403,11 @@ mux count="4000000" *kinds:
     parity/mux/fetch.sh
     quest gate cargo run --profile fuzz --manifest-path parity/mux/Cargo.toml -- {{ count }} {{ kinds }}
 
+# Run moq-mux's own tests of the jitter buffer, with rattle/moq_jitter beside it: both answer each call, and have to agree.
+mux-tests:
+    parity/mux/fetch.sh
+    quest gate cargo test --manifest-path .tmp/mux/moq/rs/moq-mux/Cargo.toml --lib -- jitter::
+
 # Record what moq-mux answers, which `just ci` compares with the port's crates. Then run `just mir moq_mux_core moq_mux_fmp4 moq_jitter`.
 mux-record:
     parity/mux/fetch.sh

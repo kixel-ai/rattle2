@@ -1003,7 +1003,7 @@ The congestion controller and `qlog` in a transport's settings aren't ported. We
 
 ## QUIC recovery
 
-Seven more crates know what a connection sent and received, and when it has to act, at [`db25a88`](https://github.com/moq-dev/moq/tree/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic):
+Eight more crates know what a connection sent and received, and when it has to act, at [`db25a88`](https://github.com/moq-dev/moq/tree/db25a8857684861cefd2bdd681d4ec310fd9c46d/rs/kuic):
 
 | Crate | Holds | Ports |
 |---|---|---|
@@ -1014,24 +1014,27 @@ Seven more crates know what a connection sent and received, and when it has to a
 | [`kuic_probe`](rattle/kuic_probe) | The searches for the MTU and for more bandwidth | `mtud.rs`, `bandwidth_probe.rs` |
 | [`kuic_spaces`](rattle/kuic_spaces) | Packet number spaces, and the packets that count as lost | `spaces.rs`, `lost_packets.rs` |
 | [`kuic_paths`](rattle/kuic_paths) | Paths, and the addresses that each was at | `paths.rs` |
+| [`kuic_loss`](rattle/kuic_loss) | What an ACK, a loss and a timeout do to a path | `connection/mod.rs`, `packet_builder.rs` |
 
-[`kuic_recovery`](rattle/kuic_recovery) is the program that runs them, and [the keys](#the-keys-of-a-connection).
+[`kuic_recovery`](rattle/kuic_recovery) is the program that runs the first seven, and [the keys](#the-keys-of-a-connection). Nothing runs `kuic_loss` yet: its translation to Rust and its comparison with `kuic` come with [the connection](quest/m10/kuic-connection.md).
 
 | | |
 |---|---|
-| **No panic, overflow or read out of bounds** (`#![never_panics]`), and every method ends (`#[total]`), for a 32-bit and a 64-bit `usize`. The scripts aren't total | **Proven** |
+| **No panic, overflow or read out of bounds** (`#![never_panics]`), and every method ends (`#[total]`), for a 32-bit and a 64-bit `usize`. The scripts aren't total. `kuic_loss` says so for any congestion controller that never panics | **Proven** |
 | **A packet number is accepted at most once** over any run of packets ([`at_most_once`](rattle/kuic_numbers/lemmas/Once.antt)). One that is too old to tell is refused, and any other that didn't come is accepted ([`Inserts`](rattle/kuic_numbers/specs/Dedup.antt)) | **Proven** |
 | **The numbers sent in a space only grow,** also with the ones that are skipped ([`grows`](rattle/kuic_numbers/lemmas/Growing.antt)) | **Proven** |
 | **The bytes in flight are the sum over the packets that are tracked** ([`Outstanding`](rattle/kuic_sent/src/flight.rt)), for the address that a path is at and for the one before. That stays so when a packet is acknowledged or lost, keys are discarded, or the path moves, goes back or stays | **Proven**, as an invariant of its type |
+| **Each packet that was sent leaves flight once, or is there still,** over any run of calls on a path, whether it's acknowledged, lost, given up or its keys go ([`each_once`](rattle/kuic_loss/lemmas/Once.antt)). The numbers have to grow, as those of [`SentNumbers`](rattle/kuic_numbers/src/filter.rt) do | **Proven** |
+| **The timer of loss detection is set while a packet asks for an ACK,** after an ACK that is no error, a timeout, a packet that is sent, and keys that go ([`Armed`](rattle/kuic_loss/specs/Timer.antt)). [`Excused`](rattle/kuic_loss/specs/Timer.antt) names each exception: the connection is closed, the address isn't validated and got three times what came from it, 1-RTT until the handshake is confirmed, and packets that went to an address before | **Proven** |
 | **Packets are found by their numbers** as in [a sorted list](rattle/kuic_sent/specs/Entries.antt), and the mask of each 64 [agrees with its slots](rattle/kuic_sent/specs/Slots.antt) | **Proven** |
 | A path's packets are all dropped with it. A slot never drops its value, and to leak is safe, so only [one contract](rattle/kuic_sent/src/chunks.rt) says so | **Proven** for `Chunks::clear`, and **tested** with AddressSanitizer and Miri |
 | The next deadline is the first one that is set. A connection's phase only moves forward, and it keeps its first reason to close | **Proven** |
 | The MTU rises only when a probe is acknowledged, and no probe is larger than what the peer takes | **Proven** |
 | Which packets an ACK is the first to acknowledge, and that one of a skipped number is an error ([`newly_acked`](rattle/kuic_spaces/src/numbers.rt)). What waits to be sent again. When a path asks for fewer ACKs | Only **tested**, as in the last row. No contract says what they do, only that they end and never panic |
-| When a loss is found, what an ACK does to the round trip, and which timer is set then. That is `kuic`'s connection, which [isn't ported yet](quest/m10/kuic-connection.md) | Neither |
+| Which packets count as lost, what an ACK does to the round trip and tells the congestion controller, and to when that timer is set ([`kuic_loss`](rattle/kuic_loss)). No contract says that, only that each call ends | Neither: it follows `kuic` line by line, and is **not tested** yet |
 | The Rust that we translate it to answers as Rattle's interpreter and as `kuic`'s own files | **Tested** by 12 scripts, one of which follows `kuic`'s own tests, on [462 recorded inputs](rattle/kuic_recovery/moq.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on a sixteenth of the shorter ones in Miri, and by `just parity kuic_recovery` on 2 million random inputs of each kind |
 
-The scripts reach every function of the seven crates.
+The scripts reach every function of the first seven crates, but for the few that only `kuic_loss` calls.
 
 No contract says that an ACK's timer is set again after an ACK, or that an ACK has the last packet of each range. Both are only **tested**, by the recorded scripts.
 

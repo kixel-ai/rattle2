@@ -53,6 +53,7 @@ impl<const N: usize> Table<N> {
     fn put(&mut self, index: usize, to: Option<Instant>)
         requires { index < N }
         ensures { self.new.deadlines ≡ set self.old.deadlines index to }
+        ensures here { specs.at self.new.deadlines index ≡ to }
     {
         self.deadlines[index] = to;
     }
@@ -122,6 +123,7 @@ macro_rules! table {
             #[inline]
             pub fn set(&mut self, timer: $Timer, time: Instant)
                 ensures { self.new.table.deadlines ≡ set self.old.table.deadlines ($index timer) (Some time) }
+                ensures here { specs.at self.new.table.deadlines ($index timer) ≡ Some time }
             {
                 self.table.put(timer.index(), Some(time));
             }
@@ -137,6 +139,7 @@ macro_rules! table {
             #[inline]
             pub fn stop(&mut self, timer: $Timer)
                 ensures { self.new.table.deadlines ≡ set self.old.table.deadlines ($index timer) None }
+                ensures here { specs.at self.new.table.deadlines ($index timer) ≡ None }
             {
                 self.table.put(timer.index(), None);
             }

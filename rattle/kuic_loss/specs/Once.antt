@@ -1,0 +1,23 @@
+-- What became of the packets of a space, call by call.
+mod Once {𝓁} where
+
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_loss.specs.Timer {𝓁} use Joined
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_sent.specs {𝓁} use Value, loads, sent
+from Rattle.kuic_sent.specs.Leaving use Leaves
+from Rattle.kuic_sent.types {𝓁} use flight-Outstanding
+from RattleGenerated.Prelude use List, None, Option, Some, [], cond, eqb, ◌+◌, ◌≡◌, ◌≤◌, ◌∷◌
+
+-- After each call the path had these packets, and the call sent this one of the space, or none. Its number is above all before it: it
+-- comes from `SentNumbers::take`, which says so.
+abbrev pub History : SpaceId → (next : ℕ) (old : flight-Outstanding) → List (flight-Outstanding × Option (ℕ × Value)) → (new : flight-Outstanding) → Type 0
+History space next old [] new = new ≡ old
+History space next old ((after, None) ∷ rest) new = Leaves (loads (sent old space)) (loads (sent after space)) × History space next after rest new
+History space next old ((after, Some it) ∷ rest) new = Joined old after space it.0 it.1 × (next ≤ it.0) × History space (it.0 + 1) after rest new
+
+-- How often a number was sent.
+abbrev pub sends : ℕ → List (flight-Outstanding × Option (ℕ × Value)) → ℕ
+sends n [] = 0
+sends n ((_, None) ∷ rest) = sends n rest
+sends n ((_, Some it) ∷ rest) = cond (eqb it.0 n) 1 0 + sends n rest

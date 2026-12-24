@@ -1,8 +1,10 @@
 -- What follows from the specs.
 mod Lemmas {𝓁} where
 
+pub mod Drains
 pub mod Flat
 pub mod Held
+pub mod Leaving
 pub mod Listed
 pub mod Mask
 pub mod Sorted

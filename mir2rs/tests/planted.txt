@@ -40,6 +40,11 @@ archive-leak | leak | moq_archive | moq | asan | LeakSanitizer
 auth-saturating | saturating | moq_auth | interpreter | debug | left == right
 auth-precondition | subtraction | moq_auth | interpreter | debug | unsafe precondition
 auth-leak | leak | moq_auth | moq | asan | LeakSanitizer
+relay-less | less | moq_relay | interpreter drain_cases | debug | unsafe precondition
+relay-remainder | remainder | moq_relay | interpreter | debug | left == right
+relay-precondition | subtraction | moq_relay | interpreter | debug | unsafe precondition
+relay-bounds | bounds | moq_relay | interpreter | asan | -buffer-overflow
+relay-leak | leak | moq_relay | moq | asan | LeakSanitizer
 route-less | less | moq_route | interpreter tree_cases | debug | unsafe precondition
 model-select | lane-choice | moq_model | interpreter hashed_cases | debug | unsafe precondition
 model-saturating | saturating | moq_model | interpreter | debug | left == right

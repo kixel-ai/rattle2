@@ -1,0 +1,26 @@
+-- What a table says of its tree.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Table ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+use Rattle.moq_drain.crate.needs as needs
+from Rattle.moq_drain.specs.Lemmas use none_there, removed_at, set_at
+from Rattle.moq_drain.specs.Table use at
+from Rattle.std.contracts use collections-btree_map-BTreeMap-kept_invariants-Hidden, collections-btree_map-BTreeMap-read-Hidden
+from std.Path use ap, sym, ◌∙◌
+
+mod _ {𝓁} ⦃the-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄
+    ⦃the-kept : collections-btree_map-BTreeMap-kept_invariants-Hidden {𝓁}⦄ where
+  pub table-impl-Table-V-is_empty-returns-clause-full : needs.table-impl-Table-V-is_empty-returns-clause-full-goal {𝓁}
+  table-impl-Table-V-is_empty-returns-clause-full _ known none = grind (none_there _ none, known.is_empty.ensures.value)
+
+  pub table-impl-Table-V-set-returns : needs.table-impl-Table-V-set-returns-goal {𝓁}
+  table-impl-Table-V-set-returns _ known k =
+      let alters = known.insert.ensures.value.1 in
+      ap (λ it. at it.map k) known.end-self ∙ ap (λ map. at map k) alters.1 ∙ set_at _ _ _ k alters.0.0.ascends
+
+  pub table-impl-Table-V-remove-returns : needs.table-impl-Table-V-remove-returns-goal {𝓁}
+  table-impl-Table-V-remove-returns _ known k =
+      let alters = known.remove.ensures.removes.1 in
+      ap (λ it. at it.map k) known.end-self ∙ ap (λ map. at map k) alters.1 ∙ removed_at _ _ k alters.0.0.ascends

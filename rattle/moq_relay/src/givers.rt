@@ -1,0 +1,97 @@
+//! Runs a relay that others would replace on a script. The first byte says how many sockets it has, by the byte modulo 6, and from 128
+//! on, that the relay which it replaced still runs. Each other byte is a step, by the byte modulo 8:
+//!
+//! - 0: a relay connects, unless one is there. It gets all sockets, and 300 ms.
+//! - 1: that one says that it serves.
+//! - 2: it says something else, by the rest of the byte.
+//! - 3: it exits.
+//! - 4: the relay that this one replaced exits.
+//! - 5: the stand-in leaves this relay, and gives a successor 200 ms.
+//! - 6 and 7: time goes on by 50 ms, and as much again for each of the rest.
+
+use std::time::Duration;
+
+use kio::clock::Instant;
+use moq_handoff::giver::{Act, Giver, Successor, TOOK};
+
+use crate::text::{put, put_word};
+
+/// How many descriptors a message on a Unix socket takes, `kuic_sock::fd::MAX`.
+const MOST: usize = 253;
+
+pub fn run(script: &[u8]) -> String {
+    let mut out = String::new();
+    let Some((first, steps)) = script.split_first() else { return out };
+    let count: u64 = match *first % 6 {
+        0 => 0,
+        1 => 1,
+        2 => 2,
+        3 => 5,
+        4 => 253,
+        _ => 254,
+    };
+    let mut sockets = Vec::new();
+    for socket in 0..count {
+        sockets.push(socket);
+    }
+    let mut giver = Giver::new(sockets, *first >= 128);
+    let mut now = Instant::from_nanos(0);
+    for byte in steps {
+        let rest = *byte / 8;
+        let is_offered = matches!(giver.successor(), Successor::Offered { .. });
+        let act = match *byte % 8 {
+            0 if giver.listens() => giver.connected(now, Duration::from_millis(300)),
+            1 if is_offered => giver.answered(&[TOOK]),
+            2 if is_offered => match rest % 3 {
+                0 => giver.answered(&[70]),
+                1 => giver.answered(&[TOOK, TOOK]),
+                _ => giver.answered(&[70, TOOK]),
+            },
+            3 => giver.gone(),
+            4 => giver.alone(),
+            5 => {
+                giver.left(now, Duration::from_millis(200));
+                Act::Nothing
+            }
+            6 | 7 => {
+                now = now.saturating_add(Duration::from_millis(50 * (rest as u64 + 1)));
+                // The first may give a successor up, and the second drains then.
+                match giver.due(now) {
+                    Act::TakeBack => {
+                        put_word(&mut out, "take-back");
+                        giver.due(now)
+                    }
+                    act => act,
+                }
+            }
+            _ => Act::Nothing,
+        };
+        match act {
+            Act::Nothing => put_word(&mut out, "nothing"),
+            Act::Refuse => put_word(&mut out, "refuse"),
+            Act::Offer => offer(&mut out, &mut giver),
+            Act::TakeBack => put_word(&mut out, "take-back"),
+            Act::Retire => put_word(&mut out, "retire"),
+            Act::Drain => put_word(&mut out, "drain"),
+        }
+        put_word(&mut out, if giver.accepts() { "accepts" } else { "retired" });
+        out.push('\n');
+    }
+    let _ = giver.gone();
+    if let Ok(sockets) = giver.exit() {
+        put(&mut out, "closes", sockets.len() as u64);
+    }
+    out
+}
+
+fn offer(out: &mut String, giver: &mut Giver<u64>) {
+    let mut sent: u64 = 0;
+    let mut batches: u64 = 0;
+    for _ in 0..giver.sockets().len() {
+        let Some((from, to)) = giver.batch(MOST) else { break };
+        sent = sent.saturating_add(to.saturating_sub(from) as u64);
+        batches = batches.saturating_add(1);
+    }
+    put(out, "offer", sent);
+    put(out, "in", batches);
+}

@@ -1,0 +1,36 @@
+-- A packet, while its frames are read.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_frame.types use frame-Frames
+from Rattle.kuic_packet.specs use space_of
+from Rattle.kuic_packets_in.specs.Numbers use is_newest
+from Rattle.kuic_packets_in.types use packet-About, packet-Contents, packet-Read
+from Rattle.kuic_spaces.types use spaces-Spaces
+from Rattle.kuic_timing.specs use at, path_timer
+from Rattle.kuic_timing.types use timer-PathTimer
+from Rattle.kio.types use clock-Instant
+from RattleGenerated.Prelude use Bool, Err, List, None, Ok, Option, Result, Some, false, true, ◌&&◌, ◌≡◌, ◌||◌, ◌⊎◌
+from native.List use set
+
+abbrev pub unread : packet-About → frame-Frames → packet-Contents
+unread about frames = record { about = about; frames = frames; is_refused = false; asks = false; probes = true }
+
+abbrev pub refuses : {A E : Type 0} → Option (Result A E) → Bool
+refuses (Some (Err _)) = true
+refuses _ = false
+
+-- What a frame changes of its packet, besides the bytes that are left.
+abbrev pub Notes : (old new : packet-Contents) → (asks probes refused : Bool) → Type 0
+Notes old new asks probes refused =
+    new ≡ record old { frames = new.frames; asks = old.asks || asks; probes = old.probes && probes; is_refused = old.is_refused || refused }
+
+abbrev pub sizeless : packet-Contents → packet-Contents
+sizeless it = record it { about = record it.about { size = 0 } }
+
+-- What is said of a packet that was read to its end.
+abbrev pub read : packet-Contents → (before : spaces-Spaces) → packet-Read
+read it before =
+    record { number = it.about.number; asks = it.asks; probes = it.probes; is_newest = is_newest before (space_of it.about.header) it.about.number }
+
+-- No timer changed, but for the one of the next ACK.
+abbrev pub AcksLater : (old new : List (Option clock-Instant)) → Type 0
+AcksLater old new = (new ≡ old) ⊎ (new ≡ set old (path_timer timer-PathTimer.MaxAckDelay) (at new (path_timer timer-PathTimer.MaxAckDelay)))

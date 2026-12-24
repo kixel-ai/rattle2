@@ -1,0 +1,18 @@
+-- The proofs of kuic_packets_in.
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Frames
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.kuic_packets_in.specs.Lemmas.Credit use arms_more
+from Rattle.kuic_packets_in.specs.Lemmas.Datagram use splits
+from Rattle.kuic_packets_in.specs.Lemmas.Kept use none_ready_more, unlocks
+from Rattle.kuic_packets_in.specs.Lemmas.Numbers use lends_at
+from Rattle.kuic_spaces.specs.Lemmas.Dates use same_dates_data, same_dates_refl, same_dates_then
+from Rattle.kuic_spaces.specs.Lemmas.Numbers use same_numbers_data, same_numbers_refl, same_numbers_then
+from std.List use append-nil, append_assoc
+
+pub ruleset default_tactic =
+    (append-nil, append_assoc, arms_more, auto, lends_at, none_ready_more, same_dates_data, same_dates_refl, same_dates_then, same_numbers_data, same_numbers_refl, same_numbers_then,
+     splits, unlocks)

@@ -166,7 +166,7 @@ impl Scene {
                 text.push('[');
                 while let Some(frame) = packet.next(&mut stats) {
                     match frame {
-                        Ok(HandshakeFrame::Quiet) => text.push('.'),
+                        Ok(HandshakeFrame::Padding | HandshakeFrame::Ping) => text.push('.'),
                         Ok(HandshakeFrame::Ack(_)) => text.push('a'),
                         Ok(HandshakeFrame::Crypto(_)) => text.push('c'),
                         Ok(HandshakeFrame::Close(_)) => text.push('x'),

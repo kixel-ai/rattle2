@@ -89,6 +89,8 @@ pub struct Level<H: HeaderKey, S: PacketKey, O> {
     seal: SealingKey<S>,
     open: O,
     sample: usize,
+    /// How many bytes the key that shows a header looks at.
+    looks: usize,
     tag: usize,
     /// How many more packet numbers the sealing key may be used with, of how many. The skipped ones count too.
     left: u64,
@@ -96,7 +98,7 @@ pub struct Level<H: HeaderKey, S: PacketKey, O> {
     /// What the key sealed, for proofs only.
     sent: Sent,
     ghost same: { S-PacketKey.sent seal ≡ sent },
-    ghost sizes: { (tag ≡ S-PacketKey.tag seal) × (sample ≡ H-HeaderKey.sample hide) × (tag ≤ 255) × (sample ≤ 255) },
+    ghost sizes: { (tag ≡ S-PacketKey.tag seal) × (sample ≡ H-HeaderKey.sample hide) × (looks ≡ H-HeaderKey.sample «show») × (tag ≤ 255) × (sample ≤ 255) },
     ghost within: { length sent + left ≤ limit },
 }
 
@@ -104,8 +106,8 @@ pub struct Level<H: HeaderKey, S: PacketKey, O> {
 impl<H: HeaderKey, S: PacketKey, O> Model for Level<H, S, O> {
     ghost Value = { specs.Level O };
     ghost Level = {
-        λ _ _ _ «open» sample tag left limit sent.
-        record { sent = sent; tag = tag; sample = sample; left = left; limit = limit; opener = «open» }
+        λ _ _ _ «open» sample looks tag left limit sent.
+        record { sent = sent; tag = tag; sample = sample; looks = looks; left = left; limit = limit; opener = «open» }
     };
 }
 
@@ -120,8 +122,8 @@ impl<H: HeaderKey, S: PacketKey, O> Level<H, S, O> {
         let LevelKeys { hide, show, packet } = keys;
         let PacketKeys { seal, open, limits } = packet;
         let seal = SealingKey::new(seal);
-        let (sample, tag) = (hide.sample_size(), seal.tag_len());
-        Level { hide, show, seal, open, sample, tag, left: limits.seals, limit: limits.seals, sent: Sent::new() }
+        let (sample, looks, tag) = (hide.sample_size(), show.sample_size(), seal.tag_len());
+        Level { hide, show, seal, open, sample, looks, tag, left: limits.seals, limit: limits.seals, sent: Sent::new() }
     }
 
     #[inline]
@@ -132,7 +134,9 @@ impl<H: HeaderKey, S: PacketKey, O> Level<H, S, O> {
     }
 
     #[inline]
-    pub fn shows(&self) -> &H {
+    pub fn shows(&self) -> &H
+        ensures { H-HeaderKey.sample result.now ≡ self.now.looks }
+    {
         &self.show
     }
 
@@ -173,7 +177,7 @@ impl<H: HeaderKey, S: PacketKey + Drop, O: Drop> Level<H, S, O> {
     /// Goes on with the packet keys of the next key phase. The header's keys stay.
     pub fn update(&mut self, next: Pair<S, O>) -> O
         ensures { (self.new.sent ≡ []) × (self.new.sample ≡ self.old.sample) × (self.new.left ≡ next.limits.seals) × (self.new.limit ≡ next.limits.seals) }
-        ensures openers { (self.new.opener ≡ next.«open») × (result ≡ self.old.opener) }
+        ensures openers { (self.new.opener ≡ next.«open») × (result ≡ self.old.opener) × (self.new.looks ≡ self.old.looks) }
     {
         let Pair { seal, open, limits } = next;
         self.tag = seal.tag_len();
@@ -187,7 +191,7 @@ impl<H: HeaderKey, S: PacketKey + Drop, O: Drop> Level<H, S, O> {
 
 impl<H: HeaderKey + Drop, S: PacketKey + Drop, O: Drop> Level<H, S, O> {
     pub fn retire(self) {
-        let Level { hide: _, show: _, seal, open: _, sample: _, tag: _, left: _, limit: _, sent: _ } = self;
+        let Level { hide: _, show: _, seal, open: _, sample: _, looks: _, tag: _, left: _, limit: _, sent: _ } = self;
         seal.retire();
     }
 }

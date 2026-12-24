@@ -193,6 +193,7 @@ impl<H: HeaderKey, S: PacketKey, O: OpenKey> Keyring<H, S, O> {
         requires { length packet.old ≡ partial.len }
         ensures { length packet.new ≡ length packet.old }
         ensures inside { elim result [ Some it ↦ elim it.packet [ Some read ↦ read.header_len ≤ length packet.new | None ↦ ⊤ ] | None ↦ ⊤ ] }
+        ensures shown { specs.Shown self.now partial (length packet.old) reset_token result }
     {
         let key = match partial.header().space() {
             Some(space) => match self.level(space) {

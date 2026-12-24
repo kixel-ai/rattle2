@@ -19,6 +19,14 @@ has_number (Protected.Retry _ _ _) = false
 has_number (Protected.Short _ _) = true
 has_number (Protected.VersionNegotiate _ _ _) = false
 
+-- The level whose keys it takes to read on, or none if it takes no key.
+abbrev pub needs : Protected → Option SpaceId
+needs (Protected.Initial _ _ _ _ _ _) = some SpaceId.Initial
+needs (Protected.Handshake _ _ _ _) = some SpaceId.Handshake
+needs (Protected.Retry _ _ _) = none
+needs (Protected.Short _ _) = some SpaceId.Data
+needs (Protected.VersionNegotiate _ _ _) = none
+
 -- The token is among what was read.
 abbrev pub token_end : Protected → ℕ
 token_end (Protected.Initial _ _ at len _ _) = at + len
@@ -76,6 +84,15 @@ phase_of (Header.Handshake _ _ _ _) = false
 phase_of (Header.Retry _ _ _) = false
 phase_of (Header.Short _ phase _ _) = phase
 phase_of (Header.VersionNegotiate _ _ _) = false
+
+-- The whole header says what the part of it says that needs no key.
+abbrev pub Shows : Protected → Header → Type 0
+Shows (Protected.Initial dst src at len _ version) header =
+    (number : PacketNumber) × (header ≡ Header.Initial dst src at len number version)
+Shows (Protected.Handshake dst src _ version) header = (number : PacketNumber) × (header ≡ Header.Handshake dst src number version)
+Shows (Protected.Retry dst src version) header = header ≡ Header.Retry dst src version
+Shows (Protected.Short spin dst) header = (phase : Bool) × (number : PacketNumber) × (header ≡ Header.Short spin phase dst number)
+Shows (Protected.VersionNegotiate random dst src) header = header ≡ Header.VersionNegotiate random dst src
 
 -- The bytes of a number stand for this one, which is less than half of what they can say from the expected one (RFC 9000, appendix A.3).
 abbrev pub StandsFor : PacketNumber → (expected number : ℕ) → Type 0

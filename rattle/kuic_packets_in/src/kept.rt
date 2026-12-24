@@ -3,10 +3,13 @@
 //! Packets may overtake each other, so without these a peer would have to send again what did arrive.
 
 use kuic_frame::{Frames, TransportError};
-use kuic_packet::{Header, PartialDecode, SpaceId};
+use kuic_packet::{PartialDecode, SpaceId};
+
+ghost { use Rattle.kuic_packet.types as packet_types };
+ghost { from Rattle.kuic_packet.specs use space_of };
 
 use crate::datagram::{Arrived, Sealed};
-use crate::packet::{Contents, DataPacket};
+use crate::packet::{About, Contents, DataPacket};
 
 /// How many packets are kept until there are keys for them. Anyone may have sent them.
 const MOST_LOCKED: usize = 4;
@@ -23,17 +26,17 @@ pub struct Locked {
     partial: PartialDecode,
     bytes: Vec<u8>,
     pub arrived: Arrived,
+    ghost whole: { length bytes ≡ partial.len },
+    ghost small: { length bytes ≤ 65535 },
 }
 
 /// An open packet of 1-RTT that came before the handshake was complete (RFC 9001, section 5.7).
 #[derive(Drop)]
 pub struct Early {
-    pub(crate) header: Header,
-    pub(crate) number: u64,
-    /// How many bytes of its datagram it was.
-    pub(crate) size: usize,
-    pub(crate) payload: Vec<u8>,
-    pub arrived: Arrived,
+    about: About,
+    payload: Vec<u8>,
+    ghost small: { length payload ≤ 65535 },
+    ghost data_level: { space_of about.header ≡ packet_types.SpaceId.Data },
 }
 
 /// The packets that came too early. All go once the connection closes.
@@ -41,11 +44,14 @@ pub struct Early {
 pub struct Kept {
     locked: Vec<Locked>,
     early: Vec<Early>,
+    ghost few: { (length locked ≤ 4) × (length early ≤ 16) },
 }
 
 /// How far a level is in the handshake.
 #[inline]
-pub(crate) fn rank(space: SpaceId) -> u8 {
+pub(crate) fn rank(space: SpaceId) -> u8
+    ensures { result ≡ specs.rank space }
+{
     match space {
         SpaceId::Initial => 0,
         SpaceId::Handshake => 1,
@@ -55,21 +61,33 @@ pub(crate) fn rank(space: SpaceId) -> u8 {
 
 impl Locked {
     /// The packet, to open it now.
-    pub fn sealed(&mut self) -> Sealed<'_> {
+    pub fn sealed(&mut self) -> Sealed<'_>
+        ensures { (result.partial ≡ self.old.partial) × (result.bytes.old ≡ self.old.bytes) }
+    {
         Sealed { partial: self.partial, bytes: &mut self.bytes }
     }
 }
 
 impl Early {
     /// The packet, to read its frames now. A packet has to have some.
-    pub fn read(&self) -> Result<DataPacket<'_>, TransportError> {
+    pub fn read(&self) -> Result<DataPacket<'_>, TransportError>
+        ensures {
+            elim result [
+                Ok it ↦ (it.contents.about ≡ self.now.about) × (it.contents.frames.rest.now ≡ self.now.payload)
+                × (it.contents ≡ specs.unread it.contents.about it.contents.frames)
+                | Err _ ↦ self.now.payload ≡ []
+            ]
+        }
+    {
         let frames = Frames::new(&self.payload, false)?;
-        Ok(DataPacket { contents: Contents::new(self.header, self.number, self.size, self.arrived, frames) })
+        Ok(DataPacket { contents: Contents::new(self.about, frames) })
     }
 }
 
 impl Kept {
-    pub fn new() -> Kept {
+    pub fn new() -> Kept
+        ensures { (result.locked ≡ []) × (result.early ≡ []) }
+    {
         Kept { locked: Vec::new(), early: Vec::new() }
     }
 
@@ -78,7 +96,9 @@ impl Kept {
     }
 
     /// Keeps a copy of a packet that has no keys yet, unless there are enough. Returns whether it did.
-    pub(crate) fn lock(&mut self, sealed: &Sealed<'_>, arrived: Arrived) -> bool {
+    pub(crate) fn lock(&mut self, sealed: &Sealed<'_>, arrived: Arrived) -> bool
+        ensures { specs.Locks self.old self.new (specs.locked sealed.now arrived) result }
+    {
         if self.locked.len() >= MOST_LOCKED || sealed.bytes.len() > MOST_BYTES {
             return false;
         }
@@ -86,19 +106,26 @@ impl Kept {
         true
     }
 
-    /// Keeps an open packet, unless there are enough. Returns whether it did.
-    pub(crate) fn keep(&mut self, early: Early) -> bool {
-        if self.early.len() >= MOST_EARLY || early.payload.len() > MOST_BYTES {
+    /// Keeps a copy of an open packet, unless there are enough. Returns whether it did.
+    pub(crate) fn keep(&mut self, about: About, payload: &[u8]) -> bool
+        requires { space_of about.header ≡ packet_types.SpaceId.Data }
+        ensures { specs.Keeps self.old self.new (specs.early about payload.now) result }
+    {
+        if self.early.len() >= MOST_EARLY || payload.len() > MOST_BYTES {
             return false;
         }
-        self.early.push(early);
+        self.early.push(Early { about, payload: payload.to_vec() });
         true
     }
 
     /// Takes the first packet that may have keys by now. `highest` is the highest level that has.
     ///
     /// Ask again after each packet that was read, as that may give keys.
-    pub fn unlock(&mut self, highest: SpaceId) -> Option<Locked> {
+    pub fn unlock(&mut self, highest: SpaceId) -> Option<Locked>
+        ensures { specs.Unlocks highest self.old.locked self.new.locked result }
+        ensures fewer { result ≢ None → length self.new.locked + 1 ≡ length self.old.locked }
+        ensures same { self.new.early ≡ self.old.early }
+    {
         let mut at = 0;
         'packets: while at < self.locked.len() {
             let is_ready = match self.locked[at].partial.header().space() {
@@ -114,12 +141,16 @@ impl Kept {
     }
 
     /// Takes the packets of 1-RTT, in the order that they came, once the handshake is complete.
-    pub fn take_early(&mut self) -> Vec<Early> {
+    pub fn take_early(&mut self) -> Vec<Early>
+        ensures { (result ≡ self.old.early) × (self.new.early ≡ []) × (self.new.locked ≡ self.old.locked) }
+    {
         std::mem::take(&mut self.early)
     }
 
     /// The connection closed, and reads none of them.
-    pub fn clear(&mut self) {
+    pub fn clear(&mut self)
+        ensures { (self.new.locked ≡ []) × (self.new.early ≡ []) }
+    {
         self.locked = Vec::new();
         self.early = Vec::new();
     }

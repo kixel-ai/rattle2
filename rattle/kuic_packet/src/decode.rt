@@ -64,6 +64,7 @@ impl Protected {
     pub fn space(&self) -> Option<SpaceId>
         ensures { specs.has_number self.now ≡ false → result ≡ None }
         ensures needs { specs.has_number self.now ≡ true → result ≢ None }
+        ensures level { result ≡ specs.needs self.now }
     {
         match self {
             Protected::Initial { .. } => Some(SpaceId::Initial),
@@ -155,6 +156,11 @@ impl PartialDecode {
         requires key { specs.has_number self.header ≡ true → key ≢ None }
         ensures len { length packet.new ≡ length packet.old }
         ensures { (it : _) → result ≡ Ok it → it.header_len ≤ length packet.new }
+        ensures shows { (it : _) → result ≡ Ok it → specs.Shows self.header it.header }
+        ensures short {
+            (error : _) → result ≡ Err error → specs.has_number self.header ≡ true
+            × elim key [ Some key ↦ length packet.old < self.read + 4 + K-HeaderKey.sample key.now | None ↦ ⊥ ]
+        }
     {
         let (header, header_len) = match self.header {
             Protected::Initial { dst_cid, src_cid, token_at, token_len, version, .. } => {
@@ -184,6 +190,9 @@ fn show<K: HeaderKey>(packet: &mut [u8], at: usize, key: Option<&K>) -> Result<(
     requires key { key ≢ None }
     ensures len { length packet.new ≡ length packet.old }
     ensures { (it : _) → result ≡ Ok it → (at < it.2) × (it.2 ≤ length packet.new) }
+    ensures short {
+        (error : _) → result ≡ Err error → elim key [ Some key ↦ length packet.old < at + 4 + K-HeaderKey.sample key.now | None ↦ ⊥ ]
+    }
 {
     let Some(key) = key else { unreachable!() };
     if packet.len() - at < 4 + key.sample_size() {

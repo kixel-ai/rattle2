@@ -1,0 +1,36 @@
+-- What follows for all spaces.
+from Prim.Native.Nat use ℕ
+from Rattle.kio.types use clock-Instant
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_packets_in.specs.Numbers use At, Hears, HearsAt
+from Rattle.kuic_packets_in.types use datagram-Mark as Mark
+from Rattle.kuic_spaces.specs.Spaces use Lends, SameDates, SameNumbers, last_asked, next_of, numbers_at
+from Rattle.kuic_spaces.types use numbers-NumberSpace as NumberSpace, spaces-Spaces as Spaces
+from RattleGenerated.Prelude use None, Option, Some, inl, inr, refl, ◌≡◌, ◌≢◌, ◌⊎◌
+from RattleOwnership.References use MutValue
+from std.Path use subst, sym, ◌∙◌
+
+same : (a b : SpaceId) → (a ≡ b) ⊎ (a ≢ b)
+same a b = grind_qf
+
+-- By what `Spaces::get_mut` says.
+pub lends_at : (old new : Spaces) (space : SpaceId) (it : MutValue NumberSpace) (Changes : (before after : NumberSpace) → Type 0) → Lends old new space (Some it)
+    → Changes it.old it.new → At old new space Changes
+lends_at old new space it Changes (was, is, others) changes =
+    (subst (λ at. elim at [ Some before ↦ elim (numbers_at new space) [ Some after ↦ Changes before after | None ↦ ⊥ ] | None ↦ ⊥ ]) (sym was)
+      (subst (λ at. elim at [ Some after ↦ Changes it.old after | None ↦ ⊥ ]) (sym is) changes), others)
+
+-- What no change of the space touches is as before in all of them.
+kept : {A : Type 0} (of : Option NumberSpace → A) (old new : Spaces) (space : SpaceId) (Changes : (before after : NumberSpace) → Type 0)
+    → ((before after : NumberSpace) → Changes before after → of (Some after) ≡ of (Some before)) → At old new space Changes
+    → (at : SpaceId) → of (numbers_at new at) ≡ of (numbers_at old at)
+kept of old new space Changes keeps (here, others) at = elim (same at space) [
+    inl is ↦ subst (λ at. of (numbers_at new at) ≡ of (numbers_at old at)) (sym is) (both (numbers_at old space) (numbers_at new space) here)
+    | inr apart ↦ grind only (others at apart)
+  ]
+  where
+    both : (before after : Option NumberSpace) → elim before [ Some before ↦ elim after [ Some after ↦ Changes before after | None ↦ ⊥ ] | None ↦ ⊥ ]
+        → of after ≡ of before
+    both (Some before) (Some after) here = keeps before after here
+    both (Some before) None here = elim here [ ]
+    both None _ here = elim here [ ]

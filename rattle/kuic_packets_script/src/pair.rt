@@ -206,7 +206,7 @@ impl Ear {
         while let Some(frame) = packet.next(&mut self.stats) {
             self.tally.frames += 1;
             match frame {
-                Ok(HandshakeFrame::Quiet) => {}
+                Ok(HandshakeFrame::Padding | HandshakeFrame::Ping) => {}
                 Ok(HandshakeFrame::Ack(ack)) => self.acked(space, &ack),
                 Ok(HandshakeFrame::Crypto(it)) => {
                     check(it.bytes.iter().all(|&byte| byte == 5), "a wrong byte of the handshake");

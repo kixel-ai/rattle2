@@ -1,0 +1,73 @@
+-- Which frames a packet may have.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_fields.types use stream-Side as Side
+from Rattle.kuic_frame.types use Application, Connection, frame-Frame as Frame
+from Rattle.kuic_packets_in.types use frames-HandshakeFrame as HandshakeFrame, frames-Rules as Rules
+from RattleGenerated.Prelude use Bool, None, Option, Some, cond, eqb, false, leb, length, not, true, ◌&&◌, ◌||◌
+
+-- The types that an Initial or a Handshake packet may have, by RFC 9000's table 3.
+abbrev pub in_handshake : (ty : ℕ) → Bool
+in_handshake ty = eqb ty 0 || (eqb ty 1 || (eqb ty 2 || (eqb ty 3 || (eqb ty 6 || eqb ty 0x1c))))
+
+-- What such a packet says with a frame that was read by this type, or none if it may not have it.
+abbrev pub says : (ty : ℕ) → Frame → Option HandshakeFrame
+says ty Frame.Padding = cond (eqb ty 0) (Some HandshakeFrame.Padding) None
+says ty Frame.Ping = cond (eqb ty 1) (Some HandshakeFrame.Ping) None
+says ty (Frame.Ack it) = cond (eqb ty 2 || eqb ty 3) (Some (HandshakeFrame.Ack it)) None
+says ty (Frame.Crypto it) = cond (eqb ty 6) (Some (HandshakeFrame.Crypto it)) None
+says ty (Frame.Close (Connection it)) = cond (eqb ty 0x1c) (Some (HandshakeFrame.Close it)) None
+says _ _ = None
+
+abbrev some : {A : Type 0} → Option A → Bool
+some (Some _) = true
+some None = false
+
+abbrev is_client : Side → Bool
+is_client Side.Client = true
+is_client Side.Server = false
+
+-- Whether the peer may send a frame in 1-RTT, where all types may be. `size` is how many bytes it took. No frame of RFC 10069 may come, as
+-- there is just one path.
+abbrev pub may_send : Rules → Frame → (size : ℕ) → Bool
+may_send rules (Frame.Ack it) size = not (some it.timestamps) || rules.timestamps
+may_send rules (Frame.ResetStream it) size = not (some it.reliable_size) || rules.reset_stream_at
+may_send rules (Frame.NewToken it) size = is_client rules.side && not (eqb (length it.token.now) 0)
+may_send rules Frame.HandshakeDone size = is_client rules.side
+may_send rules (Frame.Datagram it) size = elim rules.datagram [ Some most ↦ leb size most | None ↦ false ]
+may_send rules (Frame.ObservedAddress it) size = rules.address
+may_send rules (Frame.PathAck it) size = false
+may_send rules (Frame.PathAbandon it) size = false
+may_send rules (Frame.PathStatus _ _ _) size = false
+may_send rules (Frame.MaxPathId it) size = false
+may_send rules (Frame.PathsBlocked it) size = false
+may_send rules (Frame.PathCidsBlocked _ _) size = false
+may_send _ _ _ = true
+
+-- Whether the peer waits for an ACK of a packet with this frame (RFC 9002, section 2).
+abbrev pub asks : Frame → Bool
+asks Frame.Padding = false
+asks (Frame.Ack it) = false
+asks (Frame.PathAck it) = false
+asks (Frame.Close it) = false
+asks _ = true
+
+-- Whether it may go in a packet that only probes a path (RFC 9000, section 9.1).
+abbrev pub probes : Frame → Bool
+probes Frame.Padding = true
+probes (Frame.PathChallenge it) = true
+probes (Frame.PathResponse it) = true
+probes (Frame.ObservedAddress it) = true
+probes (Frame.NewConnectionId it) = true
+probes _ = false
+
+-- The same of what a handshake's packet says.
+abbrev pub asks_early : HandshakeFrame → Bool
+asks_early HandshakeFrame.Padding = false
+asks_early HandshakeFrame.Ping = true
+asks_early (HandshakeFrame.Ack it) = false
+asks_early (HandshakeFrame.Crypto it) = true
+asks_early (HandshakeFrame.Close it) = false
+
+abbrev pub probes_early : HandshakeFrame → Bool
+probes_early HandshakeFrame.Padding = true
+probes_early _ = false

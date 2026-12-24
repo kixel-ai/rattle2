@@ -1,22 +1,24 @@
 -- What a contract sees of a connection's keys: the packets that each one sealed, which ones open the peer's, and when the 1-RTT keys may change.
 
 
-from Rattle.kuic_keys.types use open-EndPacket as EndPacket, open-Opened as Opened, open-OtherPhase as OtherPhase, open-Refused as Refused, phases-Mark as Mark
+from Rattle.kuic_keys.types use open-EndPacket as EndPacket, open-Opened as Opened, open-OtherPhase as OtherPhase, open-Refused as Refused, open-Unprotected as Unprotected, phases-Mark as Mark
 from Rattle.kuic_fields.types use id-PathId as PathId
 from Rattle.kuic_packet.specs.Nonces use next
-from Rattle.kuic_packet.specs.Headers use StandsFor, number_of, phase_of, space_of
-from Rattle.kuic_packet.types use SpaceId, encode-Header as Header
+from Rattle.kuic_packet.specs.Headers use Shows, StandsFor, needs, number_of, phase_of, space_of
+from Rattle.kuic_packet.types use SpaceId, decode-PartialDecode as PartialDecode, encode-Header as Header
 from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], cond, eqb, false, leb, length, ltb, min, not, true, ℕ, ⊤,
     ◌&&◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from RattleOwnership.References use RefValue
 from native.List use get_elem?
 
--- The keys of a level: the path and number of each packet that they sealed, and how many more numbers they are good for. `O` is the
--- peer's key for its packets.
+-- The keys of a level: the path and number of each packet that they sealed, and how many more numbers they are good for. `sample` is
+-- how many bytes of a packet of ours its header's key looks at, and `looks` the same for one of the peer's. `O` is what opens those.
 pub record Level (O : Type 0) : Type 0 where
   pub sent : List (ℕ × ℕ)
   pub tag : ℕ
   pub sample : ℕ
+  pub looks : ℕ
   pub left : ℕ
   pub limit : ℕ
   pub opener : O
@@ -86,7 +88,7 @@ sample keys space = number_at (λ it. it.sample) (level keys space)
 abbrev pub Seals : {O : Type 0} → (old new : Level O) (path number : ℕ) → Type 0
 Seals old new path number =
     (new.sent ≡ old.sent ++ [ (path, number) ]) × (new.tag ≡ old.tag) × (new.sample ≡ old.sample) × (new.limit ≡ old.limit) × (new.left < old.left)
-    × (new.opener ≡ old.opener)
+    × (new.opener ≡ old.opener) × (new.looks ≡ old.looks)
 
 -- ---- Key phases
 
@@ -124,7 +126,7 @@ may_start keys = is_confirmed_and keys.confirmed keys.one_rtt
 abbrev pub Advanced : {O : Type 0} → (old new : Phases O) → Type 0
 Advanced old new =
     (new.bit ≡ not old.bit) × (new.level.sent ≡ []) × (new.answered ≡ None) × (new.level.sample ≡ old.level.sample)
-    × (new.level.opener ≡ old.next) × elim new.kept [ Some it ↦ it.opener ≡ old.level.opener | None ↦ ⊥ ]
+    × (new.level.looks ≡ old.level.looks) × (new.level.opener ≡ old.next) × elim new.kept [ Some it ↦ it.opener ≡ old.level.opener | None ↦ ⊥ ]
 
 -- The same key phase.
 abbrev pub Stays : {O : Type 0} → (old new : Phases O) → Type 0
@@ -194,6 +196,19 @@ abbrev pub Counts : {O : Type 0} → (old new : Keys O) → Result Opened Refuse
 Counts old new result = Counted old new result × (new.most_failures ≡ old.most_failures)
 
 -- ---- Which key opened a packet
+
+-- Why the header of a packet can't be shown: its level has no keys, or it's too short for them.
+abbrev pub Hidden : {O : Type 0} → Keys O → PartialDecode → (len : ℕ) → Type 0
+Hidden keys partial len = elim (needs partial.header) [
+    Some space ↦ elim (level keys space) [ Some level ↦ len < partial.read + 4 + level.looks | None ↦ ⊤ ]
+    | None ↦ ⊥
+  ]
+
+-- What is shown of a packet's header is what it says without a key, and more. If it doesn't decode, it's a stateless reset.
+abbrev pub Shown : {O : Type 0} → Keys O → PartialDecode → (len : ℕ) → (token : Option (RefValue (List ℕ))) → Option Unprotected → Type 0
+Shown keys partial len token (Some it) =
+    elim it.packet [ Some read ↦ Shows partial.header read.header | None ↦ it.stateless_reset ≡ true ] × (it.stateless_reset ≡ true → token ≢ None)
+Shown keys partial len token None = Hidden keys partial len
 
 -- The peer's keys that a 1-RTT packet of a key phase may be of: that of now, or else those of the phases before and after.
 abbrev pub OfPhase : {O : Type 0} → Phases O → (phase : Bool) → O → Type 0

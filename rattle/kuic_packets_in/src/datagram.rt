@@ -9,6 +9,8 @@ use kuic_paths::responses::same_local;
 use kuic_timing::AckFrequencyState;
 use std::net::{IpAddr, SocketAddr};
 
+ghost { use Rattle.kuic_loss.specs as loss_specs };
+
 /// The congestion mark that a datagram came with (RFC 3168).
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum Mark {
@@ -46,10 +48,13 @@ pub struct Credit {
 pub struct Sealed<'a> {
     pub(crate) partial: PartialDecode,
     pub(crate) bytes: &'a mut [u8],
+    ghost whole: { length bytes.old ≡ partial.len },
 }
 
 impl<'a> Datagram<'a> {
-    pub fn new(bytes: &'a mut [u8]) -> (Datagram<'a>, Credit) {
+    pub fn new(bytes: &'a mut [u8]) -> (Datagram<'a>, Credit)
+        ensures { (result.0.rest ≡ bytes) × (result.1.bytes ≡ length bytes.old) }
+    {
         let credit = Credit { bytes: bytes.len() as u64 };
         (Datagram { rest: bytes }, credit)
     }
@@ -57,7 +62,12 @@ impl<'a> Datagram<'a> {
     /// Takes the next packet. 0-RTT packets are skipped unread, and nothing follows a header that isn't one.
     ///
     /// `ids` is how long our connection IDs are, and `grease` whether the peer may leave out the fixed bit (RFC 9287).
-    pub fn next(&mut self, ids: &FixedLength, grease: bool) -> Option<Sealed<'a>> {
+    pub fn next(&mut self, ids: &FixedLength, grease: bool) -> Option<Sealed<'a>>
+        ensures {
+            elim result [ Some it ↦ specs.Splits self.old.rest.old it.partial.start it.bytes.old self.new.rest.old | None ↦ self.new.rest.old ≡ [] ]
+        }
+        ensures moves { result ≢ None → length self.new.rest.old < length self.old.rest.old }
+    {
         let rest = std::mem::take(&mut self.rest);
         let partial = PartialDecode::new(rest, ids, grease).ok()?;
         let (packet, rest) = rest.split_at_mut(partial.start() + partial.len());
@@ -72,7 +82,19 @@ impl Credit {
     /// have moved the path. `local` is the address of ours that the path uses.
     ///
     /// An address that isn't validated may get three times as much. A server that waited for that can go on.
-    pub fn count<C: Controller>(self, path: &mut Path<C>, arrived: &Arrived, local: Option<IpAddr>, context: Context, frequency: &AckFrequencyState) {
+    pub fn count<C: Controller>(self, path: &mut Path<C>, arrived: &Arrived, local: Option<IpAddr>, context: Context, frequency: &AckFrequencyState)
+        requires { loss_specs.Timed path.old }
+        ensures {
+            (path.old.«data».validated ≡ true) ⊎ ((path.old.«data».remote ≡ arrived.now.remote) × (arrived.now.local ≡ local))
+            → path.new.«data».total_recvd ≡ specs.clipped (path.old.«data».total_recvd + self.bytes)
+        }
+        ensures once { path.new.«data».total_recvd ≤ path.old.«data».total_recvd + self.bytes }
+        ensures elsewhere { path.old.«data».validated ≡ false → path.old.«data».remote ≢ arrived.now.remote → path.new ≡ path.old }
+        ensures rest {
+            path.new ≡ record path.old { «data» = record path.old.«data» { total_recvd = path.new.«data».total_recvd }; timers = path.new.timers }
+        }
+        ensures armed { loss_specs.Armed context path.old → loss_specs.Armed context path.new }
+    {
         let Credit { bytes } = self;
         let data = &mut path.data;
         if !data.validated && (data.remote != arrived.remote || !same_local(arrived.local, local)) {

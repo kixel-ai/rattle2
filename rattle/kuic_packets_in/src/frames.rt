@@ -9,8 +9,8 @@ use kuic_settings::{AddressDiscovery, Config};
 /// A frame of an Initial or a Handshake packet, for its connection to act on.
 #[derive(Copy, Clone)]
 pub enum HandshakeFrame<'a> {
-    /// PADDING or PING, with nothing to do.
-    Quiet,
+    Padding,
+    Ping,
     Ack(Ack<'a>),
     Crypto(Crypto<'a>),
     Close(ConnectionClose<'a>),
@@ -49,26 +49,39 @@ impl Rules {
 }
 
 /// The type that a frame's bytes start with.
-pub(crate) fn type_of(bytes: &[u8]) -> u64 {
+pub(crate) fn type_of(bytes: &[u8]) -> u64
+    ensures { (ty : ℕ) (name rest : List ℕ) → specs.ReadsVarint name ty → bytes.now ≡ name ++ rest → result ≡ ty }
+{
     match VarInt::decode(&mut Reader::new(bytes)) {
         Ok(ty) => ty.into_inner(),
         Err(_) => u64::MAX,
     }
 }
 
+/// Whether the peer waits for an ACK of a packet with this frame. `Frame::is_ack_eliciting` says the same without a clause.
+pub(crate) fn asks(frame: &Frame<'_>) -> bool
+    ensures { result ≡ specs.asks frame.now }
+{
+    !matches!(frame, Frame::Padding | Frame::Ack(_) | Frame::PathAck(_) | Frame::Close(_))
+}
+
 /// Whether a frame may go in a packet that only probes a path (RFC 9000, section 9.1).
-pub(crate) fn is_probing(frame: &Frame<'_>) -> bool {
-    match frame {
-        Frame::Padding | Frame::PathChallenge(_) | Frame::PathResponse(_) | Frame::ObservedAddress(_) => true,
-        Frame::NewConnectionId(it) => it.path().is_none(),
-        _ => false,
-    }
+pub(crate) fn is_probing(frame: &Frame<'_>) -> bool
+    ensures { result ≡ specs.probes frame.now }
+{
+    matches!(
+        frame,
+        Frame::Padding | Frame::PathChallenge(_) | Frame::PathResponse(_) | Frame::NewConnectionId(_) | Frame::ObservedAddress(_)
+    )
 }
 
 /// Takes a frame of an Initial or a Handshake packet. `ty` is the type that it was read by.
-pub(crate) fn early<'a>(ty: u64, frame: Frame<'a>) -> Result<HandshakeFrame<'a>, TransportError> {
+pub(crate) fn early<'a>(ty: u64, frame: Frame<'a>) -> Result<HandshakeFrame<'a>, TransportError>
+    ensures { elim result [ Ok it ↦ specs.says ty frame ≡ Some it | Err _ ↦ specs.says ty frame ≡ None ] }
+{
     match (ty, frame) {
-        (kind::PADDING, Frame::Padding) | (kind::PING, Frame::Ping) => Ok(HandshakeFrame::Quiet),
+        (kind::PADDING, Frame::Padding) => Ok(HandshakeFrame::Padding),
+        (kind::PING, Frame::Ping) => Ok(HandshakeFrame::Ping),
         (kind::ACK | kind::ACK_ECN, Frame::Ack(it)) => Ok(HandshakeFrame::Ack(it)),
         (kind::CRYPTO, Frame::Crypto(it)) => Ok(HandshakeFrame::Crypto(it)),
         (kind::CONNECTION_CLOSE, Frame::Close(Close::Connection(it))) => Ok(HandshakeFrame::Close(it)),
@@ -77,7 +90,9 @@ pub(crate) fn early<'a>(ty: u64, frame: Frame<'a>) -> Result<HandshakeFrame<'a>,
 }
 
 /// Refuses a frame that the peer may not send in 1-RTT. `size` is how many bytes it took.
-pub(crate) fn check(rules: &Rules, frame: &Frame<'_>, size: usize) -> Result<(), TransportError> {
+pub(crate) fn check(rules: &Rules, frame: &Frame<'_>, size: usize) -> Result<(), TransportError>
+    ensures { elim result [ Ok _ ↦ specs.may_send rules.now frame.now size ≡ true | Err _ ↦ specs.may_send rules.now frame.now size ≡ false ] }
+{
     let reason = match frame {
         Frame::Ack(it) if it.timestamps.is_some() && !rules.timestamps => "unexpected receive timestamps",
         Frame::ResetStream(it) if it.reliable_size.is_some() && !rules.reset_stream_at => {

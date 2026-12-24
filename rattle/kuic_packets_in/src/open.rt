@@ -10,8 +10,8 @@ use kuic_paths::Path;
 use kuic_timing::{AckFrequencyState, Timer, TimerTable};
 
 use crate::datagram::{Arrived, Sealed};
-use crate::kept::{Early, Kept, rank};
-use crate::packet::{Contents, DataPacket, HandshakePacket};
+use crate::kept::{Kept, rank};
+use crate::packet::{About, Contents, DataPacket, HandshakePacket};
 
 /// What the connection knows.
 #[derive(Copy, Clone)]
@@ -147,18 +147,17 @@ pub fn open<'a, C: Controller, H: HeaderKey + Drop, S: PacketKey + Drop, O: Open
     if numbers.dedup.insert(number) {
         return Step::Dropped(Why::Repeated);
     }
-    let size = header_len + opened.payload_len;
+    let about = About { header, number, size: header_len + opened.payload_len, arrived };
     let bytes: &'a [u8] = bytes;
-    let payload = &bytes[header_len..size];
+    let payload = &bytes[header_len..about.size];
     if reading.handshaking && space == SpaceId::Data {
-        let kept = reader.kept.keep(Early { header, number, size, payload: payload.to_vec(), arrived });
-        return if kept { Step::Early } else { Step::Dropped(Why::Full) };
+        return if reader.kept.keep(about, payload) { Step::Early } else { Step::Dropped(Why::Full) };
     }
     let frames = match Frames::new(payload, false) {
         Ok(it) => it,
         Err(error) => return Step::Fault(error),
     };
-    let contents = Contents::new(header, number, size, arrived, frames);
+    let contents = Contents::new(about, frames);
     if space == SpaceId::Data { Step::Data(DataPacket { contents }) } else { Step::Handshake(HandshakePacket { contents }) }
 }
 

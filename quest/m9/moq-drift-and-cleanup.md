@@ -6,12 +6,10 @@
 
 ## Plan
 
-[PR 200](https://github.com/kixel-ai/rattle2/pull/200) has the reason for each of the first 58 files, and ported the messages, the record, `moq_auth`, `kongest` and RTMP.
+[PR 200](https://github.com/kixel-ai/rattle2/pull/200) has the reason for each of the first 58 files, and ported the messages, the record, `moq_auth`, `kongest` and RTMP. [PR 247](https://github.com/kixel-ai/rattle2/pull/247) ported the route layer, which is by the pin `net` since, and compared in `parity/net`. In this order, what remains:
 
-Decided 2026-12-24: that PR lands first, with a harness and a pin of its own, and the route layer is the next one. In this order, what remains:
-
-1. **The route layer**: `kixel_route`, `kixel_node`, `kixel_relay` and `moq_net`, whose `goaway.rt` has the old rule for a GOAWAY, by the pin `wire`. [13366](https://github.com/moq-dev/moq/pull/13366) comes first, since moq calls what it fixes a vulnerability: what a peer asks for costs its prefixes times the claims above them, and all of it at once. Our port still has that cost, and no contract speaks of it. Then [13424](https://github.com/moq-dev/moq/pull/13424): a GOAWAY says nothing about a whole node any more, only about its session, and `DRAIN` is never sent. Then [13336](https://github.com/moq-dev/moq/pull/13336), [13303](https://github.com/moq-dev/moq/pull/13303), [13471](https://github.com/moq-dev/moq/pull/13471) and [13503](https://github.com/moq-dev/moq/pull/13503). That changes what `moq_route` and `moq_session` say too. Settle with [PR 151](https://github.com/kixel-ai/rattle2/pull/151) who goes first, as it builds on these crates.
-2. **The track engine**: 18 files of `moq_track`, by the pin `wire` too, and `slab`'s three by `cache`. None has been looked at since [PR 127](https://github.com/kixel-ai/rattle2/pull/127) landed. [Issue 221](https://github.com/kixel-ai/rattle2/issues/221) is about the same scripts.
+1. **The track engine**: 18 files of `moq_track`, by the pin `wire`, and `slab`'s three by `cache`. None has been looked at since [PR 127](https://github.com/kixel-ai/rattle2/pull/127) landed. [Issue 221](https://github.com/kixel-ai/rattle2/issues/221) is about the same scripts.
+2. **The sessions**, by the pin `wire` too. PR 247 ported only what the route layer needs of `session_answer` and `session_routes`: the limit on claims above the prefixes that a peer asks for, and no `DRAIN`. moq's `lite/subscriber/routed.rs` now also counts the path of each place that a claim is filed at, where `session_asks` counts the claim's own path once. It files the claims that take more places last when a permit changes, and has one limit for both directions.
 3. **One harness again**: once `wire` can move to where `net` is, put `parity/net` back into `parity/wire`, and `parity/size/net` into `parity/size`.
 4. **What other work held**, each once no open PR changes its crate:
    - `hls`, by `hls` ([PR 209](https://github.com/kixel-ai/rattle2/pull/209))

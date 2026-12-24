@@ -21,7 +21,9 @@ name = "route-moq"
 path = "route-moq.rs"
 
 [dependencies]
-kixel-net = { path = "../../../.tmp/net/moq/rs/kixel-net", features = ["_fuzz"] }
+kixel-net = { path = "../../../.tmp/net/moq/rs/kixel-net", features = [
+  "_fuzz",
+] }
 moq-net = { path = "../../../.tmp/net/moq/rs/moq-net", features = ["_fuzz"] }
 
 # As in the folder above.

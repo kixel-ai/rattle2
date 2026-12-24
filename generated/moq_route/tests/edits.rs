@@ -107,7 +107,10 @@ fn costs(prefixes: usize, claims: usize) -> (usize, usize) {
             None => break,
         }
     }
-    assert_eq!((told, node.presented(key)), (prefixes * claims, prefixes * claims));
+    assert_eq!(
+        (told, node.presented(key)),
+        (prefixes * claims, prefixes * claims)
+    );
     (edited, read)
 }
 

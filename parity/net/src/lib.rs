@@ -17,7 +17,10 @@ use words::Work;
 /// many random ones of that kind.
 pub fn run() {
     let words: Vec<_> = std::env::args().skip(1).collect();
-    if run::again(&words, &[&scripts::SCRIPTS, &scripts::MODEL, &scripts::ROUTES]) {
+    if run::again(
+        &words,
+        &[&scripts::SCRIPTS, &scripts::MODEL, &scripts::ROUTES],
+    ) {
         return;
     }
     let (name, work) = words::asked();

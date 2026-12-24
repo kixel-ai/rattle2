@@ -313,7 +313,7 @@ impl Router {
             if !self.filling(peer) {
                 return;
             }
-            self.advance(peer, usize::MAX);
+            self.advance(peer, u32::MAX as usize);
         }
     }
 

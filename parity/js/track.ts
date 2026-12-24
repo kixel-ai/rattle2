@@ -344,6 +344,7 @@ const late: Script = async (bytes, tell) => {
 			}
 		} else if ((kind === 9 || kind === 10 || kind === 14) && chosen === 0) {
 		} else if ((kind === 10 || kind === 14) && it && it.key > low) {
+		} else if ((kind === 10 || kind === 14) && made.slice(0, chosen).some((it) => it.cameAgain && !it.isDropped)) {
 		} else if (kind < 8) {
 			if (it) tell(22, write(it, Math.min(it.high + (more >> 4), (above?.key ?? most) - 1)) ? 1 : 0);
 		} else if (kind === 8) {

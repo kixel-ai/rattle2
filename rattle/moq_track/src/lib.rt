@@ -7,10 +7,12 @@ pub mod cases;
 pub mod config;
 pub mod drift;
 pub mod edge;
+pub mod given;
 pub mod heads;
 pub mod moves;
 pub mod quiet;
 pub mod script;
+pub mod wanted;
 mod words;
 
 pub use ahead::ahead_cases;
@@ -21,3 +23,4 @@ pub use heads::heads_cases;
 pub use moves::moves_cases;
 pub use quiet::quiet_cases;
 pub use script::cache_cases;
+pub use wanted::wanted_cases;

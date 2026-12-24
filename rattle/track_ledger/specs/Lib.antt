@@ -1,7 +1,16 @@
 pub mod Allows
 from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, ℕ, ◌+◌, ◌<◌, ◌∷◌
-from Rattle.track_ledger.types use ledger-Entry
-from native.List use get_or
+from Rattle.track_ledger.types use ledger-Entry, table-Id, table-Place
+from native.List use get_elem?, get_or
+
+-- ---- A table
+
+-- The value under an id, or none if that was another one.
+abbrev pub value_at : {T : Type 0} → List (Option (table-Place T)) → table-Id → Option T
+value_at places id = elim (get_elem? places id.slot) [
+  | Some place ↦ elim place [ Some it ↦ cond (eqb it.serial id.serial) (Some it.value) None | None ↦ None ]
+  | None ↦ None
+]
 
 -- ---- The ledger
 

@@ -1,0 +1,60 @@
+//! Which group is next: moq-net's `Cursor::pick_arrival`.
+
+use rangemap::map::RangeInclusiveMap;
+use rangemap::set::RangeInclusiveSet;
+use track_demand::demand::Order;
+use track_engine::engine::Engine;
+use track_ledger::table::Id;
+
+/// The groups that a reader doesn't look for any more.
+#[derive(Clone, Copy)]
+pub struct Gone<'a> {
+    /// Those that it had.
+    pub had: &'a RangeInclusiveSet,
+    /// Those that were too late for it, and for how long it would have waited.
+    pub late: &'a RangeInclusiveMap<u64>,
+}
+
+impl Gone<'_> {
+    /// The keys around this one that are gone too, or nothing if it isn't.
+    #[inline]
+    pub fn around(self, key: u64) -> Option<(u64, u64)>
+        ensures {
+            elim result [
+                Some run ↦ (run.0 ≤ key) × (key ≤ run.1) × specs.AllGone run.0 run.1 self.had.now self.late.now
+                | None ↦ specs.is_gone self.had.now self.late.now key ≡ false
+            ]
+        }
+    {
+        if let Some(run) = self.had.get(key) {
+            return Some((*run.start(), *run.end()));
+        }
+        let (run, _) = self.late.get_key_value(key)?;
+        Some((*run.start(), *run.end()))
+    }
+}
+
+/// The first group from `first` to `last`, in this order, that is here and not gone.
+pub fn next_in(engine: &Engine, track: Id, first: u64, last: u64, order: Order, gone: Gone<'_>) -> Option<u64>
+    ensures left {
+        elim result [
+            Some key ↦ (first ≤ key) × (key ≤ last) × specs.IsLeft gone.had.now gone.late.now (specs.groups_of engine.now track) key
+            | None ↦ ⊤
+        ]
+    }
+    ensures goes_first {
+        (key : ℕ) → first ≤ key → key ≤ last → specs.IsLeft gone.had.now gone.late.now (specs.groups_of engine.now track) key
+          → specs.GoesFirst order result key
+    }
+{
+    let (mut low, mut high) = (first, last);
+    'search: while low <= high {
+        let key = engine.group_in(track, low, high, order)?;
+        let Some((start, end)) = gone.around(key) else { return Some(key) };
+        match order {
+            Order::Descending => high = start.checked_sub(1)?,
+            Order::Ascending => low = end.checked_add(1)?,
+        }
+    }
+    None
+}

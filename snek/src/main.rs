@@ -260,7 +260,8 @@ enum Task {
     },
     /// Write the TypeScript that `mir2js` makes of a program's MIR
     ///
-    /// It is tested, and no proof covers it.
+    /// It is tested, and no proof covers it. Its exports are for wrappers to call: they may change, and check nothing that a
+    /// caller gives.
     Js(js::Emit),
     /// Write bindings that call the Rust that `mir2rs` makes of a proven crate from another language
     ///

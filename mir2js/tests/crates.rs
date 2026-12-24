@@ -4,7 +4,7 @@ mod run;
 
 use comb::{Comb, Fade, Filter, Tapset, Window, comb, fade, filter, filter_in_place, filter_into};
 use record::{Log, Show, call, shown};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
@@ -134,10 +134,10 @@ fn agrees_with_the_interpreter(name: &str) {
             // The interpreter's own way to `comb`, which isn't exported.
             "comb::cases::comb_cases" => {}
             _ if exports.contains(&path) => cases.push(format!("{last}={last}")),
-            _ => assert!(refused.contains_key(&path), "{path} is tested nowhere"),
+            _ => assert!(refused.contains(&path), "{path} is tested nowhere"),
         }
     }
-    let skipped: Vec<String> = refused.keys().map(|it| called(it)).collect();
+    let skipped: Vec<String> = refused.iter().map(|it| called(it)).collect();
     replays(name, &source(name), &cases, |it| {
         !refused.is_empty() && it == "drop" || skipped.iter().any(|own| own == it)
     });
@@ -298,19 +298,80 @@ mod random {
     }
 }
 
-/// Each `[js.refused]` is refused, and as it says.
+/// A crate, a part of what `mir2js` says, and the exports that it says it of.
+const REFUSED: &[(&str, &str, &[&str])] = &[
+    (
+        "boundary",
+        "a call through a `dyn`",
+        &[
+            "boundary::count_if",
+            "boundary::values::chosen",
+            "boundary::values::piped",
+            "boundary::values::sent",
+        ],
+    ),
+    (
+        "boundary",
+        "the intrinsic `CompareExchange",
+        &[
+            "boundary::deposit",
+            "boundary::levels",
+            "boundary::deposit_cases",
+            "boundary::owned::owned_cases",
+            "boundary::owned::impl-Vault::deposit",
+            "boundary::values::impl-Noisy::amount",
+            "boundary::values::impl-Noisy::new",
+        ],
+    ),
+    ("boundary", "a float from bits", &["boundary::operators"]),
+    ("boundary", "a vector", &["boundary::vectors"]),
+    (
+        "boundary",
+        "a `dyn`",
+        &[
+            "boundary::zoo",
+            "boundary::count_cases",
+            "boundary::values::values_cases",
+        ],
+    ),
+    (
+        "boundary",
+        "an address as a number",
+        &["boundary::owned::impl-Address::is_none"],
+    ),
+    (
+        "kuic_base",
+        "a pointer with another one's address",
+        &[
+            "kuic_base::plain::impl-Offsets::new",
+            "kuic_base::plain::impl-Offsets::len",
+            "kuic_base::plain::impl-Offsets::contains",
+            "kuic_base::plain::impl-Offsets::insert",
+            "kuic_base::plain::impl-Offsets::remove",
+            "kuic_base::plain::impl-Offsets::min",
+            "kuic_base::plain::impl-Offsets::pop_min",
+            "kuic_base::plain::impl-Offsets::overlapping",
+            "kuic_base::script::sets_cases",
+        ],
+    ),
+];
+
+/// Each export that a `[js]` refuses is refused, for the reason above.
 #[test]
 fn what_is_refused() {
-    let mut all = BTreeMap::new();
     for name in ["boundary", "comb", "kuic_base", "spike", "varint"] {
         let (_, refused) = mir2js::exports(&source(name)).expect("its exports");
+        let mut reasons = BTreeMap::new();
+        for (_, why, paths) in REFUSED.iter().filter(|it| it.0 == name) {
+            reasons.extend(paths.iter().map(|path| (path.to_string(), *why)));
+        }
+        let refused: BTreeSet<&String> = refused.iter().collect();
+        assert_eq!(refused, reasons.keys().collect(), "{name}");
         let [mir, interface] = proven(name);
-        for (path, why) in refused {
-            let error = mir2js::generate(&mir, &interface, std::slice::from_ref(&path), false);
-            let error = error.map(|_| ()).expect_err(&path);
-            assert!(error.contains(&why), "{path}: {error}");
-            all.insert(path, why);
+        for (path, why) in &reasons {
+            let error = mir2js::generate(&mir, &interface, std::slice::from_ref(path), false);
+            let error = error.map(|_| ()).expect_err(path);
+            assert!(error.contains(why), "{path}: {error}");
         }
     }
-    assert!(all.len() > 20, "{all:?}");
 }

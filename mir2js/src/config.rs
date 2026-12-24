@@ -9,7 +9,6 @@ use rattle_ir::proof::{self, read};
 use rattle_ir::surface::Surface;
 use rattle_ir::types::{Result, Type, Types};
 use serde::Deserialize;
-use std::collections::BTreeMap;
 use std::path::Path;
 
 /// A crate's `snek.toml`. `snek` has the rest of it, and refuses a key that it doesn't know.
@@ -21,9 +20,9 @@ struct Manifest {
 
 #[derive(Debug, Deserialize)]
 struct Js {
-    /// Those of the exports of `[rs]` that this can't translate, each with a part of why.
+    /// Those of the exports of `[rs]` that this can't translate.
     #[serde(default)]
-    refused: BTreeMap<String, String>,
+    refused: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -40,23 +39,22 @@ pub struct Output {
     pub description: Description,
 }
 
-/// The exports of the crate in this folder that its `snek.toml` says to translate, and those that it says are refused, with
-/// a part of why.
-pub fn exports(folder: &Path) -> Result<(Vec<String>, BTreeMap<String, String>)> {
+/// The exports of the crate in this folder that its `snek.toml` says to translate, and those that it says are refused.
+pub fn exports(folder: &Path) -> Result<(Vec<String>, Vec<String>)> {
     let config = folder.join("snek.toml");
     let failed = |error: String| format!("{}: {error}", config.display());
     let manifest: Manifest =
         toml::from_str(&read(&config)?).map_err(|error| failed(error.to_string()))?;
     let js = manifest.js.ok_or_else(|| failed("it has no [js]".into()))?;
     let mut exports = manifest.rs.map(|it| it.exports).unwrap_or_default();
-    for it in js.refused.keys() {
+    for it in &js.refused {
         if !exports.contains(it) {
             return Err(failed(format!(
-                "[js.refused] has {it}, which [rs] doesn't export"
+                "[js] refuses {it}, which [rs] doesn't export"
             )));
         }
     }
-    exports.retain(|it| !js.refused.contains_key(it));
+    exports.retain(|it| !js.refused.contains(it));
     Ok((exports, js.refused))
 }
 
@@ -160,7 +158,8 @@ fn module_of(mir: &str, entries: &[&str], is_debug: bool) -> Result<Vec<(String,
 /// All files of what this wrote.
 fn module(emitter: &Emitter, is_debug: bool) -> Vec<(String, String)> {
     let index = format!(
-        "// Written by mir2js. Don't edit it.\n\nimport * as rs from \"./rs.ts\";\n\n{}\n{}\n",
+        "// Written by mir2js. Don't edit it.\n\n\
+         // The exports are for wrappers to call, and may change. They check nothing that a caller gives.\n\nimport * as rs from \"./rs.ts\";\n\n{}\n{}\n",
         emitter.constants,
         emitter.text.trim_end()
     );

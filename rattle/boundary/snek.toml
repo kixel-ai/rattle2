@@ -136,22 +136,23 @@ clock = "stand_ins::clock"
 codec = "stand_ins::codec"
 
 # The TypeScript that `snek js` makes of its MIR, with the exports of `[rs]` but for these, and a part of why it refuses each.
-[js.refused]
-"boundary::count_if" = "a call through a `dyn`"
-"boundary::deposit" = "the intrinsic `CompareExchange"
-"boundary::operators" = "a float from bits"
-"boundary::vectors" = "a vector"
-"boundary::zoo" = "a `dyn`"
-"boundary::levels" = "the intrinsic `CompareExchange"
-"boundary::count_cases" = "a `dyn`"
-"boundary::deposit_cases" = "the intrinsic `CompareExchange"
-"boundary::owned::owned_cases" = "the intrinsic `CompareExchange"
-"boundary::owned::impl-Address::is_none" = "an address as a number"
-"boundary::owned::impl-Vault::deposit" = "the intrinsic `CompareExchange"
-"boundary::values::chosen" = "a call through a `dyn`"
-"boundary::values::piped" = "a call through a `dyn`"
-"boundary::values::sent" = "a call through a `dyn`"
-"boundary::values::values_cases" = "a `dyn`"
-# Its destructor locks.
-"boundary::values::impl-Noisy::amount" = "the intrinsic `CompareExchange"
-"boundary::values::impl-Noisy::new" = "the intrinsic `CompareExchange"
+[js]
+refused = [
+  "boundary::count_if",
+  "boundary::deposit",
+  "boundary::operators",
+  "boundary::vectors",
+  "boundary::zoo",
+  "boundary::levels",
+  "boundary::count_cases",
+  "boundary::deposit_cases",
+  "boundary::owned::owned_cases",
+  "boundary::owned::impl-Address::is_none",
+  "boundary::owned::impl-Vault::deposit",
+  "boundary::values::chosen",
+  "boundary::values::piped",
+  "boundary::values::sent",
+  "boundary::values::values_cases",
+  "boundary::values::impl-Noisy::amount",
+  "boundary::values::impl-Noisy::new",
+]

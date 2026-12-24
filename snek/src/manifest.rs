@@ -250,9 +250,9 @@ pub struct Ported<'a> {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Js {
-    /// The exports that `mir2js` has no translation for, each with a part of what it says of them.
+    /// The exports that `mir2js` has no translation for. Its tests say why.
     #[serde(default)]
-    pub refused: BTreeMap<String, String>,
+    pub refused: Vec<String>,
 }
 
 /// All of them, checked.

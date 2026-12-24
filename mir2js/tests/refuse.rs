@@ -242,6 +242,7 @@ fn what_a_function_asks_of_a_caller() {
     let with = |line: &str| {
         format!("public_fn c::f {{\nparameter x \"u32\"\nresult \"u32\"\n{line}\n}}\n")
     };
+    let library = run::library_without_exports();
     let export = |interface: &str| {
         let own = Source {
             name: "c".into(),
@@ -252,7 +253,7 @@ fn what_a_function_asks_of_a_caller() {
                 ..Exports::default()
             },
         };
-        mir2js::generate(run::library(), Some(&own), false).map(|_| ())
+        mir2js::generate(&library, Some(&own), false).map(|_| ())
     };
     if let Err(error) = export(&with("clause \"ensures\"")) {
         panic!("{error}");

@@ -1,7 +1,7 @@
 //! Runs what `mir2js` writes.
 #![allow(dead_code, reason = "no test uses all of it")]
 
-use mir2js::{Output, Source, generate};
+use mir2js::{Exports, Output, Source, generate};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
@@ -37,6 +37,17 @@ pub fn source(name: &str) -> PathBuf {
 pub fn library() -> &'static Source {
     static LIBRARY_: OnceLock<Source> = OnceLock::new();
     LIBRARY_.get_or_init(|| Source::read(&source(LIBRARY)).expect("the library's proof"))
+}
+
+/// The library for a test of what is refused, which doesn't depend on its exports. It takes a while to write those.
+pub fn library_without_exports() -> Source {
+    let all = library();
+    Source {
+        name: all.name.clone(),
+        mir: all.mir.clone(),
+        interface: all.interface.clone(),
+        exports: Exports::default(),
+    }
 }
 
 /// Writes the packages of a crate side by side in a folder, with what its exports take in a `types.json`.

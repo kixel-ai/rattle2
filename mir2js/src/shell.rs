@@ -304,8 +304,8 @@ impl Shell {
                                 (_, 1) => "num",
                                 _ => "lengthAt",
                             };
-                            let at = plant!(at, "js-shell-order" => [0, 1, 3, 2][at]);
-                            given.push(format!("rs.{read}({own}, {at})"));
+                            let slot = plant!(at, "js-shell-order" => [0, 1, 3, 2][at]);
+                            given.push(format!("rs.{read}({own}, {slot})"));
                         }
                     }
                     Piece::Lent(place) => {

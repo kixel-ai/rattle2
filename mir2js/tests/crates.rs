@@ -3,7 +3,7 @@
 mod run;
 
 use comb::{Comb, Fade, Filter, Tapset, Window, comb, fade, filter, filter_in_place, filter_into};
-use mir2js::{Exports, Source};
+use mir2js::{Exports, Output, Source};
 use record::{Log, Show, call, shown};
 use run::{Left, source};
 use std::collections::{BTreeMap, BTreeSet};
@@ -42,15 +42,14 @@ impl Random {
 
 /// Has both kinds of a crate's TypeScript answer the lines in `CRATE/mir`, in each engine.
 #[track_caller]
-fn replays(own: &Source, crate_: &Path, cases: &[String]) -> Left {
+fn replays(own: &Source, crate_: &Path, cases: &[String], check: impl Fn(&Path, &Output)) -> Left {
     let folder = tempfile::tempdir().expect("a folder");
     let mut left = Left::default();
     for is_debug in [false, true] {
         let folder = folder.path().join(is_debug.to_string());
         let output = run::packages(Some(own), is_debug, &folder);
         let module = folder.join(&own.name);
-        run::check_types(&module, "index.ts");
-        run::refuse_casts(&output.packages[1].files);
+        check(&module, &output);
         left = run::replays(&module, crate_, cases);
     }
     left
@@ -60,7 +59,11 @@ fn replays(own: &Source, crate_: &Path, cases: &[String]) -> Left {
 #[track_caller]
 fn agrees_with_the_interpreter(name: &str) {
     let own = Source::read(&source(name)).expect("its proof");
-    let left = replays(&own, &source(name), &run::cases(name, &own));
+    let cases = run::cases(name, &own);
+    let left = replays(&own, &source(name), &cases, |module, output| {
+        run::check_types(module, "index.ts");
+        run::refuse_casts(&output.packages[1].files);
+    });
     let refused: Vec<String> = own
         .exports
         .refused
@@ -76,7 +79,8 @@ fn agrees_with_the_interpreter(name: &str) {
     }
 }
 
-/// Random bytes, which these functions of `mir2rs`'s Rust answer.
+/// Random bytes, which these functions of `mir2rs`'s Rust answer. The TypeScript is what `agrees_with_the_interpreter` checks the
+/// types of.
 #[track_caller]
 fn agrees_with_rust(name: &str, functions: &[Cases], count: usize) {
     let mut random = Random(functions.len() as u64);
@@ -101,7 +105,7 @@ fn agrees_with_rust(name: &str, functions: &[Cases], count: usize) {
     }
     run::write(folder.path(), &files);
     let own = Source::read(&source(name)).expect("its proof");
-    let left = replays(&own, folder.path(), &cases);
+    let left = replays(&own, folder.path(), &cases, |_, _| {});
     assert!(left.skipped.is_empty(), "{left:?}");
 }
 
@@ -230,7 +234,10 @@ mod random {
         let folder = tempfile::tempdir().expect("a folder");
         run::write(folder.path(), &[("mir/calls.txt".into(), calls)]);
         let own = Source::read(&source("comb")).expect("its proof");
-        assert_eq!(replays(&own, folder.path(), &[]), Left::default());
+        assert_eq!(
+            replays(&own, folder.path(), &[], |_, _| {}),
+            Left::default()
+        );
     }
 }
 
@@ -300,14 +307,7 @@ const REFUSED: &[(&str, &str, &[&str])] = &[
 /// Each export that a `[js]` refuses is refused, for the reason above.
 #[test]
 fn what_is_refused() {
-    // None of them depends on what the library exports, which would be written once for each.
-    let library = run::library();
-    let library = Source {
-        name: library.name.clone(),
-        mir: library.mir.clone(),
-        interface: library.interface.clone(),
-        exports: Exports::default(),
-    };
+    let library = run::library_without_exports();
     for name in ["boundary", "comb", "kuic_base", "spike", "varint"] {
         let mut own = Source::read(&source(name)).expect("its proof");
         let refused: BTreeSet<String> = own.exports.refused.drain(..).collect();

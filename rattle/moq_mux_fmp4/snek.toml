@@ -22,6 +22,7 @@ exports = [
   "moq_mux_fmp4::cases::init",
   "moq_mux_fmp4::cases::pass",
   "moq_mux_fmp4::cases::stream",
+  "moq_mux_fmp4::cases::catalog",
   "moq_mux_fmp4::writer::impl-Export::finish",
   "moq_mux_fmp4::writer::impl-Export::new",
   "moq_mux_fmp4::writer::impl-Export::push",
@@ -38,6 +39,7 @@ exports = [
   "moq_mux_fmp4::init_cases",
   "moq_mux_fmp4::pass_cases",
   "moq_mux_fmp4::stream_cases",
+  "moq_mux_fmp4::catalog_cases",
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.
@@ -49,6 +51,7 @@ interpreted = [
   "moq_mux_fmp4::init_cases",
   "moq_mux_fmp4::pass_cases",
   "moq_mux_fmp4::stream_cases",
+  "moq_mux_fmp4::catalog_cases",
 ]
 
 # What `snek rs bench` compares it with.

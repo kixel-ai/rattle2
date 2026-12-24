@@ -18,6 +18,7 @@ members = [
   "snek",
   "snek-ffi",
   "snek-ffi/replay",
+  "snek-python",
   "snek-std",
   "stand-ins",
   "track",

@@ -130,13 +130,13 @@ pub fn program(abi: &Abi, calls: &[Value], answered: &[String]) -> Result<String
     Ok(out)
 }
 
-fn is_name(value: &Value) -> bool {
+pub fn is_name(value: &Value) -> bool {
     let fields = value.as_object().filter(|it| it.len() == 1);
     fields.is_some_and(|it| it.contains_key("object"))
 }
 
 /// The number in a value, which is a string if a float couldn't hold it.
-fn number(value: &Value) -> Result<String> {
+pub fn number(value: &Value) -> Result<String> {
     match value {
         Value::Number(it) => Ok(it.to_string()),
         Value::String(it)
@@ -193,7 +193,7 @@ fn view(bytes: &[u8]) -> String {
 }
 
 /// The value of each field of a variant or a struct.
-fn parts<'v>(
+pub fn parts<'v>(
     fields: &[snek_ffi::ir::Field],
     is_tuple: bool,
     value: &'v Value,
@@ -215,7 +215,7 @@ fn parts<'v>(
 }
 
 /// A variant's name and fields, as Rattle shows it.
-fn variant<'t, 'v>(
+pub fn variant<'t, 'v>(
     variants: &'t [Variant],
     value: &'v Value,
 ) -> Result<(usize, &'t Variant, Vec<&'v Value>)> {
@@ -1368,7 +1368,7 @@ fn named(fields: &[(String, String)]) -> Vec<(&str, String)> {
 }
 
 /// The variant and fields that an object was shown as: of a struct, it has the only one.
-fn shown<'t, 'v>(
+pub fn shown<'t, 'v>(
     variants: &'t [Variant],
     methods: &[Function],
     value: &'v Value,
@@ -1381,7 +1381,7 @@ fn shown<'t, 'v>(
 }
 
 /// Whether a `Result` is `Ok`, and what is in it.
-fn result(value: &Value) -> Result<(bool, &Value)> {
+pub fn result(value: &Value) -> Result<(bool, &Value)> {
     match (value.get("Ok"), value.get("Err")) {
         (Some(ok), None) => Ok((true, ok)),
         (None, Some(err)) => Ok((false, err)),

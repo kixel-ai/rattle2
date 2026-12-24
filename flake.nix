@@ -106,6 +106,15 @@
               })
             ];
           };
+          # The oldest CPython that an `abi3` extension is for and one without a GIL, beside the shell's own, and what checks a stub
+          # against its module. `snek-ffi/python/test.sh` uses this shell.
+          devShells.python = pkgs.mkShell {
+            packages = [ (pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml) ];
+            PYTHON_OLDEST = lib.getExe pkgs.python311;
+            PYTHON_NEWEST = lib.getExe pkgs.python315;
+            PYTHON_FREE_THREADED = lib.getExe pkgs.python315FreeThreading;
+            PYTHON_TYPED = lib.getExe (pkgs.python3.withPackages (it: [ it.mypy ]));
+          };
           # `just bench` and `just rs-bench` use this shell.
           devShells.bench = pkgs.mkShell {
             packages = [

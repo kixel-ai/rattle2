@@ -4,14 +4,15 @@
 use crate::repo::Repo;
 use anyhow::{Context, Result, anyhow, ensure};
 use clap::{Args, ValueEnum};
-use snek_ffi::Library;
 use snek_ffi::lock::Lock;
+use snek_ffi::{Files, Library};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Language {
     C,
+    Python,
 }
 
 #[derive(Args)]
@@ -46,14 +47,29 @@ pub fn run(task: Task) -> Result<()> {
         task.breaking,
     )?;
     if task.lang.contains(&Language::C) {
-        for (path, text) in snek_ffi::files(&library).map_err(|it| anyhow!(it))? {
-            let path = out.join(path);
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            fs::write(&path, text).with_context(|| path.display().to_string())?;
-            println!("wrote {}", path.display());
+        write(&out, snek_ffi::files(&library))?;
+    }
+    if task.lang.contains(&Language::Python) {
+        let paths = snek_ffi::python::Paths {
+            runtime: repo.root.join("snek-python").display().to_string(),
+            crates: repo.root.join("generated").display().to_string(),
+        };
+        write(
+            &out.join("python"),
+            snek_ffi::python::files(&library, &paths),
+        )?;
+    }
+    Ok(())
+}
+
+fn write(out: &Path, files: Result<Files, String>) -> Result<()> {
+    for (path, text) in files.map_err(|it| anyhow!(it))? {
+        let path = out.join(path);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
         }
+        fs::write(&path, text).with_context(|| path.display().to_string())?;
+        println!("wrote {}", path.display());
     }
     Ok(())
 }

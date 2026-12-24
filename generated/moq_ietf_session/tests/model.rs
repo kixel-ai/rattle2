@@ -784,9 +784,7 @@ fn holds(scene: Scene, outcomes: &[Ended]) {
     println!("{scene:?}: {stats:?}");
     for outcome in outcomes {
         let end = klaw::checker(World::new(scene))
-            .find(|it, is_quiet| {
-                is_quiet && it.outcome == Some(*outcome) && !it.has_lost_group
-            })
+            .find(|it, is_quiet| is_quiet && it.outcome == Some(*outcome) && !it.has_lost_group)
             .expect("no bound");
         assert!(end.is_some(), "{scene:?}: {outcome:?}");
     }

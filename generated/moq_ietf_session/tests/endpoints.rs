@@ -281,7 +281,9 @@ fn say(event: &Event) -> String {
 
 fn log(pair: &Pair) -> Vec<String> {
     let events = pair.events.iter();
-    events.map(|(at, it)| format!("{at}: {}", say(it))).collect()
+    events
+        .map(|(at, it)| format!("{at}: {}", say(it)))
+        .collect()
 }
 
 #[test]
@@ -558,8 +560,7 @@ fn a_group_may_come_before_its_name() {
 fn few_groups_wait_for_a_name() {
     for (streams, most) in [(256, 16), (64, 4), (12, 1)] {
         let limits = Limits { streams, groups: 1 };
-        let (mut it, asked) =
-            Alone::limited(Endpoint::with_limits(1 << 16, 64, 256, true, limits));
+        let (mut it, asked) = Alone::limited(Endpoint::with_limits(1 << 16, 64, 256, true, limits));
         let mut groups = Vec::new();
         for key in 0..most + 2 {
             groups.push(it.open(false, &stream(7, key, b"a")).0);
@@ -590,7 +591,11 @@ fn a_group_waits_no_longer() {
     it.wait(999);
     assert_eq!(it.log.len(), 2, "{:?}", it.log);
     it.wait(1);
-    assert!(it.has(&format!("stop {} 0x1", group.serial())), "{:?}", it.log);
+    assert!(
+        it.has(&format!("stop {} 0x1", group.serial())),
+        "{:?}",
+        it.log
+    );
     it.tell(asked, &accepts(7));
     // It is over, whatever its name was.
     assert!(!it.has(&format!("read {}", group.serial())));
@@ -601,11 +606,19 @@ fn a_group_waits_no_longer() {
 fn a_stray_is_stopped() {
     let mut idle = Alone::new(endpoint(true));
     let (group, _) = idle.open(false, &stream(7, 0, b"a"));
-    assert!(idle.has(&format!("stop {} 0x1", group.serial())), "{:?}", idle.log);
+    assert!(
+        idle.has(&format!("stop {} 0x1", group.serial())),
+        "{:?}",
+        idle.log
+    );
     let (mut it, asked) = Alone::subscriber();
     let (group, _) = it.open(false, &stream(9, 0, b"a"));
     it.tell(asked, &accepts(7));
-    assert!(it.has(&format!("stop {} 0x1", group.serial())), "{:?}", it.log);
+    assert!(
+        it.has(&format!("stop {} 0x1", group.serial())),
+        "{:?}",
+        it.log
+    );
     assert_eq!(it.closed(), None);
 }
 
@@ -672,7 +685,11 @@ fn a_subscriber_checks_its_publisher() {
             it.turn();
         }
         assert_eq!(it.closed(), code, "{messages:?}: {:?}", it.log);
-        assert!(code.is_some() || it.log.len() > 2, "{messages:?}: {:?}", it.log);
+        assert!(
+            code.is_some() || it.log.len() > 2,
+            "{messages:?}: {:?}",
+            it.log
+        );
     }
 }
 
@@ -696,13 +713,16 @@ fn a_name_has_one_track() {
     }
 }
 
+/// What comes on a stream, the groups that the reader then has and whether each is whole, and how the subscription ended.
+type Heard<'a> = (&'a [u8], &'a [(u64, bool)], Option<&'a str>);
+
 /// What a group's stream may say, and what it does to the group and the subscription.
 #[test]
 fn a_subscriber_reads_groups() {
     let whole = [(3, true)];
     let cut = [(3, false)];
     let none: [(u64, bool); 0] = [];
-    let cases: [(&[u8], &[(u64, bool)], Option<&str>); 14] = [
+    let cases: [Heard; 14] = [
         // Without the end of the group, the engine has it as cut short.
         (&[0x50, 7, 3, 0, 0, 1, 9], &cut, None),
         // Unless its header says that the end of the stream is that.
@@ -720,11 +740,19 @@ fn a_subscriber_reads_groups() {
         // The end of the track.
         (&[0x50, 7, 3, 0, 0, 1, 9, 0, 0, 4], &whole, None),
         // An object after the end, or one that is cut short, whose group is lost.
-        (&[0x50, 7, 3, 0, 0, 0, 3, 0, 1, 9], &none, Some("refused 1 0x12")),
+        (
+            &[0x50, 7, 3, 0, 0, 0, 3, 0, 1, 9],
+            &none,
+            Some("refused 1 0x12"),
+        ),
         (&[0x50, 7, 3, 0, 0, 5, 9], &none, Some("refused 1 0x12")),
         // An unknown status, and one with properties.
         (&[0x50, 7, 3, 0, 0, 0, 9], &none, Some("refused 1 0x12")),
-        (&[0x51, 7, 3, 0, 0, 2, 8, 1, 0, 3], &none, Some("refused 1 0x12")),
+        (
+            &[0x51, 7, 3, 0, 0, 2, 8, 1, 0, 3],
+            &none,
+            Some("refused 1 0x12"),
+        ),
         // It says nothing.
         (&[0x50, 7, 3, 0], &none, None),
     ];
@@ -748,7 +776,10 @@ fn a_subscriber_reads_groups() {
             }
             // The track is over, so no reader waits for groups 0 to 2.
             if groups.is_empty() {
-                assert!(it.groups().iter().all(|(_, is_whole)| !is_whole), "{bytes:?}");
+                assert!(
+                    it.groups().iter().all(|(_, is_whole)| !is_whole),
+                    "{bytes:?}"
+                );
             } else {
                 assert_eq!(it.groups(), groups, "{bytes:?}");
             }
@@ -902,17 +933,24 @@ fn a_subscriber_can_pause_and_leave() {
         } else {
             it.tell(asked, &changes(2, &[1, 0x11, 1]));
         }
-        assert!(it.log.iter().any(|it| it.starts_with("reset") && it.ends_with("0x1")));
+        assert!(
+            it.log
+                .iter()
+                .any(|it| it.starts_with("reset") && it.ends_with("0x1"))
+        );
         it.end.fin(asked);
         it.turn();
         assert_eq!(it.end.is_quiet(), leaves, "{:?}", it.log);
     }
 }
 
+/// What comes on a stream, and what is said to it or why the session is closed.
+type Asked<'a> = (&'a [u8], Result<Vec<u8>, &'a str>);
+
 #[test]
 fn a_publisher_checks_its_subscriber() {
     let refused = |code: u8| vec![5, 3, code, 0, 0];
-    let cases: [(&[u8], Result<Vec<u8>, &str>); 9] = [
+    let cases: [Asked; 9] = [
         // The number of a request is one of the peer's: even, as it opened the connection.
         (&asks(1, &[0]), Err("0x4")),
         (&changes(2, &[0]), Err("0x3")),

@@ -1,4 +1,14 @@
-deps = ["moq_ietf", "moq_coding", "moq_lite", "track_ledger", "track_engine", "session_parts", "session_tracks", "ietf_tracks", "kio"]
+deps = [
+  "moq_ietf",
+  "moq_coding",
+  "moq_lite",
+  "track_ledger",
+  "track_engine",
+  "session_parts",
+  "session_tracks",
+  "ietf_tracks",
+  "kio",
+]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]

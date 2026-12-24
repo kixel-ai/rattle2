@@ -8,8 +8,10 @@ edition = "2024"
 publish = false
 
 [dependencies]
+moq_jitter = { path = "../../generated/moq_jitter" }
 moq-mux = { path = "../../.tmp/mux/moq/rs/moq-mux" }
 moq_mux_core = { path = "../../generated/moq_mux_core" }
+moq_mux_fmp4 = { path = "../../generated/moq_mux_fmp4" }
 rand = "0.10.5"
 rand_pcg = "0.10.3"
 

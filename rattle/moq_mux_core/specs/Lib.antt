@@ -1,4 +1,9 @@
 -- What the contracts say of bytes.
+pub mod Lemmas
+pub mod Written
+pub from Written use *
+pub from Rattle.moq_mux_core.types use written-Entry as Entry
+pub from Rattle.core.specs.Numbers.Bits use big_endian
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.moq_mux_core.types use annexb-Span as Span, fmp4-Placed as Placed, fmp4-Sample as Sample, whole-Frame as Frame, whole-Range as Range
 from Rattle.rangemap.specs use Runs, covers

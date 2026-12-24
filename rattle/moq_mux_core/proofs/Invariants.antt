@@ -3,8 +3,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from RattleGenerated.Prelude use Some, ⊤, ◌≡◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from RattleGenerated.Prelude use None, Some, [], ⊤, ◌++◌, ◌≡◌, ◌∷◌, ◌⊎◌
 from Rattle.moq_mux_core.crate.given use
     annexb-find_start_code-given, annexb-from_length_prefixed-given, annexb-payload-given, annexb-sei_value-given,
     annexb-to_length_prefixed-given, annexb-unescape-given,
@@ -13,9 +13,11 @@ from Rattle.moq_mux_core.crate.given use
     fmp4-read_moof-given, fmp4-read_traf-given, fmp4-stamp-given, whole-annexb_units-given, whole-fragment_frames-given,
     whole-prefixed_units-given, whole-sei_messages-given
 from Rattle.moq_mux_core.specs use AllApart, Found, IsCode, Row, SamePayloads, SameRanges
-from Rattle.moq_mux_core.types use annexb-Span, whole-Sei as Sei
+from Rattle.moq_mux_core.specs.Written use
+    Ahead, Claims, Counting, Each, FileLeft, Item, ItemFits, MoofLeft, Muxed, Placeable, Pairs, PlacedAs, Readable, Stamped, Sum, TimeFits, TrafLeft, boxes, fragment, moof, traf
+from Rattle.moq_mux_core.types use annexb-Span, fmp4-Placed as Placed, whole-Sei as Sei
 from RattleOwnership.References use RefValue
-from native.List use get_elem?, length
+from native.List use drop, get_elem?, length, take
 from std.List use List
 
 abbrev pub annexb-find_start_code {𝓁} : annexb-find_start_code-given {𝓁, _}
@@ -82,40 +84,59 @@ fmp4-count_samples-size _ _ level = 2 - level
 
 abbrev pub fmp4-count_samples {𝓁} : fmp4-count_samples-given {𝓁, _}
 fmp4-count_samples = record {
-  boxes = λ now. now.at ≤ length now.data.now;
+  boxes = λ now. (now.at ≤ length now.data.now)
+      × ((deeper n : ℕ) (held : List Item) → now.args.level + deeper ≡ 2 → n < 2 ^ 64 → Each ItemFits held
+          → drop now.args.span.start (take now.args.span.end now.args.data.now) ≡ boxes held
+          → Sum (Claims deeper) held n → Counting now.data.now now.at now.samples deeper n);
   boxes-measure = λ now. length now.data - now.at;
 }
 
 abbrev pub fmp4-read_traf {𝓁} : fmp4-read_traf-given {𝓁, _}
 fmp4-read_traf = record {
-  boxes = λ now. now.at ≤ length now.data.now;
+  boxes = λ now. (now.at ≤ length now.data.now)
+      × ((offset : ℕ) (it : Muxed) → offset < 2 ^ 32 → Readable it → now.data.now ≡ boxes (traf offset it)
+          → TrafLeft offset it now.data.now now.at now.tfhd now.decode_time now.runs);
   boxes-measure = λ now. length now.data - now.at;
 }
 
 abbrev pub fmp4-read_moof {𝓁} : fmp4-read_moof-given {𝓁, _}
 fmp4-read_moof = record {
-  boxes = λ now. now.at ≤ length now.data.now;
+  boxes = λ now. (now.at ≤ length now.data.now)
+      × ((offset : ℕ) (it : Muxed) → offset < 2 ^ 32 → Readable it → now.data.now ≡ boxes (moof offset it)
+          → MoofLeft offset it now.data.now now.at now.first now.has_mfhd);
   boxes-measure = λ now. length now.data - now.at;
 }
 
 abbrev pub fmp4-find {𝓁} : fmp4-find-given {𝓁, _}
 fmp4-find = record {
-  boxes = λ now. (now.at ≤ length now.data.now) × ((it : _) → now.mdat ≡ Some it → it.end ≤ length now.data.now);
+  boxes = λ now. (now.at ≤ length now.data.now) × ((it : _) → now.mdat ≡ Some it → it.end ≤ length now.data.now)
+      × ((it : Muxed) → Readable it → now.data.now ≡ fragment it
+          → FileLeft it now.data.now now.at now.moof now.origin now.mdat);
   boxes-measure = λ now. length now.data - now.at;
 }
 
 abbrev pub fmp4-stamp {𝓁} : fmp4-stamp-given {𝓁, _}
 fmp4-stamp = record {
   earliest = λ now. ⊤;
-  samples = λ now. SamePayloads now.placed.now now.samples;
+  samples = λ now. SamePayloads now.placed.now now.samples
+      × (now.args.first ≡ None → Each (TimeFits now.args.decode_time) now.args.placed.now
+        → (done : List Placed) × (rest : List Placed) × (now.args.placed.now ≡ done ++ rest)
+          × Pairs (Stamped now.args.decode_time now.args.track) done now.samples × Each (TimeFits now.args.decode_time) rest);
   samples-measure = λ now. length now.placed - length now.samples;
 }
 
 abbrev pub fmp4-place {𝓁} : fmp4-place-given {𝓁, _}
 fmp4-place = record {
-  count = λ now. ⊤;
-  runs = λ now. (now.mdat.start ≤ now.offset) × Found now.mdat now.taken now.placed × AllApart now.placed;
-  samples = λ now. (now.mdat.start ≤ now.offset) × Found now.mdat now.taken now.placed × AllApart now.placed;
+  count = λ now. (it : Muxed) (is : Placeable it now.args.traf.now now.args.defaults.duration now.args.origin now.args.mdat.start now.args.mdat.end)
+      → ((now.count-iterator ≡ [ is.is_traf.run ]) × (now.left ≡ 0)) ⊎ ((now.count-iterator ≡ []) × (now.left ≡ length it.samples));
+  runs = λ now. (now.mdat.start ≤ now.offset) × Found now.mdat now.taken now.placed × AllApart now.placed
+      × ((it : Muxed) (is : Placeable it now.args.traf.now now.args.defaults.duration now.args.origin now.args.mdat.start now.args.mdat.end)
+        → ((now.runs-iterator ≡ [ is.is_traf.run ]) × (now.left ≡ length it.samples) × (now.placed ≡ []) × (now.taken ≡ []) × (now.elapsed ≡ 0))
+          ⊎ ((now.runs-iterator ≡ []) × PlacedAs now.args.mdat.start 0 it.samples now.placed));
+  samples = λ now. (now.mdat.start ≤ now.offset) × Found now.mdat now.taken now.placed × AllApart now.placed
+      × ((it : Muxed) (is : Placeable it now.args.traf.now now.args.defaults.duration now.args.origin now.args.mdat.start now.args.mdat.end)
+        → (now.run.now ≡ is.is_traf.run) × (now.runs-iterator ≡ [])
+          × Ahead it now.args.mdat.start now.args.mdat.end now.reader.rest.now now.index now.left now.offset now.elapsed now.placed now.taken);
 }
 
 abbrev pub whole-annexb_units {𝓁} : whole-annexb_units-given {𝓁, _}

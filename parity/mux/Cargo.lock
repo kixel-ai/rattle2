@@ -975,7 +975,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "moq_jitter"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
 name = "moq_mux_core"
+version = "0.0.0"
+dependencies = [
+ "mir2rs",
+]
+
+[[package]]
+name = "moq_mux_fmp4"
 version = "0.0.0"
 dependencies = [
  "mir2rs",
@@ -1129,7 +1143,9 @@ name = "parity-mux"
 version = "0.0.0"
 dependencies = [
  "moq-mux",
+ "moq_jitter",
  "moq_mux_core",
+ "moq_mux_fmp4",
  "rand",
  "rand_pcg",
 ]

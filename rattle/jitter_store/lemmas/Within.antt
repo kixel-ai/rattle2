@@ -1,0 +1,78 @@
+-- Lists with some of another's entries, and what they weigh.
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌≤◌
+from Rattle.jitter_store.specs use Within, cost, entries, entry, spent, weigh
+from Rattle.jitter_store.types use queue-Frame as Frame
+from RattleGenerated.Prelude use ℤ
+from native.List use get_elem?, set
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {A : Type 0} where
+  pub within_nil : (ys : List A) → Within [] ys
+  within_nil [] = refl
+  within_nil (_ ∷ ys) = inl (within_nil ys)
+
+  pub within_refl : (xs : List A) → Within xs xs
+  within_refl [] = refl
+  within_refl (_ ∷ xs) = inr (xs, refl, within_refl xs)
+
+  pub within_trans : (xs ys zs : List A) → Within xs ys → Within ys zs → Within xs zs
+  within_trans xs ys [] one two = subst (λ l. Within xs l) two one
+  within_trans xs ys (z ∷ zs) one (inl two) = inl (within_trans xs ys zs one two)
+  within_trans xs ys (z ∷ zs) one (inr two) = elim (subst (λ l. Within xs l) two.1 one) [
+    | inl it ↦ inl (within_trans xs two.0 zs it two.2)
+    | inr it ↦ inr (it.0, it.1, within_trans it.0 two.0 zs it.2 two.2)
+  ]
+
+  pub within_append : (xs ys more all : List A) → Within xs ys → Within more all → Within (xs ++ more) (ys ++ all)
+  within_append xs [] more all one two = subst (λ l. Within (l ++ more) all) (sym one) two
+  within_append xs (y ∷ ys) more all (inl one) two = inl (within_append xs ys more all one two)
+  within_append xs (y ∷ ys) more all (inr one) two =
+      inr (one.0 ++ more, ap (λ l. l ++ more) one.1, within_append one.0 ys more all one.2 two)
+
+  -- Entries at either end may be left out.
+  pub within_front : (xs ys : List A) → Within xs (xs ++ ys)
+  within_front xs ys = subst (λ l. Within l (xs ++ ys)) (append-nil xs) (within_append xs xs [] ys (within_refl xs) (within_nil ys))
+
+  pub within_back : (xs ys : List A) → Within ys (xs ++ ys)
+  within_back xs ys = within_append [] xs ys ys (within_nil xs) (within_refl ys)
+
+  -- Whoever holds a part of them holds no more of a budget.
+  pub within_cost : (xs ys : List (ℤ × ℕ × A)) → Within xs ys → cost xs ≤ cost ys
+  within_cost xs [] one = grind_qf only (one)
+  within_cost xs (y ∷ ys) (inl one) = let less = within_cost xs ys one in omega
+  within_cost xs (y ∷ ys) (inr one) = let less = within_cost one.0 ys one.2 in subst (λ l. cost l ≤ y.1 + cost ys) (sym one.1) omega
+
+  pub entries_append : (xs ys : List (Frame A)) → entries (xs ++ ys) ≡ entries xs ++ entries ys
+  entries_append [] _ = refl
+  entries_append (x ∷ xs) ys = ap (λ l. (x.decode, x.cost, x.item) ∷ l) (entries_append xs ys)
+
+  pub cost_append : (xs ys : List (ℤ × ℕ × A)) → cost (xs ++ ys) ≡ cost xs + cost ys
+  cost_append [] ys = omega
+  cost_append (x ∷ xs) ys = let more = cost_append xs ys in omega
+
+  pub weigh_append : (w : A → ℕ) (xs ys : List (ℤ × ℕ × A)) → weigh w (xs ++ ys) ≡ weigh w xs + weigh w ys
+  weigh_append w [] ys = omega
+  weigh_append w (x ∷ xs) ys = let more = weigh_append w xs ys in omega
+
+  pub spent_append : (w : A → ℕ) (xs ys : List A) → spent w (xs ++ ys) ≡ spent w xs + spent w ys
+  spent_append w [] ys = omega
+  spent_append w (x ∷ xs) ys = let more = spent_append w xs ys in omega
+
+  -- When a frame is due isn't in its entry.
+  pub entries_set : (all : List (Frame A)) (i : ℕ) (was now : Frame A) → get_elem? all i ≡ some was → entry now ≡ entry was → entries (set all i now) ≡ entries all
+  entries_set [] _ _ _ _ _ = refl
+  entries_set (it ∷ all) zero was now at same = ap (λ e. e ∷ entries all) (same ∙ ap entry (sym head))
+    where
+      head : it ≡ was
+      head = grind_qf only (at)
+  entries_set (it ∷ all) (suc i) was now at same = ap (λ l. entry it ∷ l) (entries_set all i was now at same)
+
+  -- The next frame went from what is left to what is kept.
+  pub within_step : (next kept rest all : List A) (it : A) → Within next (kept ++ [ it ]) → Within (kept ++ it ∷ rest) all → Within (next ++ rest) all
+  within_step next kept rest all it one two =
+      within_trans (next ++ rest) ((kept ++ [ it ]) ++ rest) all
+        (within_append next (kept ++ [ it ]) rest rest one (within_refl rest))
+        (subst (λ l. Within l all) (sym (append_assoc kept [ it ] rest)) two)

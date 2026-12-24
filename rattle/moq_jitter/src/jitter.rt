@@ -1,0 +1,318 @@
+//! The buffer behind plain types, which safe Rust can make. Its frames are tickets: numbers that stand for what the caller keeps.
+//!
+//! Instants are nanoseconds on a clock of the caller's, and decode times are nanoseconds that may be below 0. `cases.rt` calls it by
+//! names that moq-mux has too in `parity/mux`.
+
+use crate::buffer::{Buffer, Handoff};
+use jitter_clock::fit::Real;
+use jitter_clock::pilot::{Admit, JitterError, Pilot, Push, Stamp};
+use jitter_engine::engine::{lasting_margin, margin, spare_seen, Polled, Ready};
+use jitter_store::queue::{Arrival, Frame};
+
+/// A frame that arrived.
+#[derive(Clone, Copy, Drop)]
+pub struct Given {
+    pub track: usize,
+    pub ticket: u64,
+    pub arrived: u64,
+    /// When it was read, which is no earlier.
+    pub read: u64,
+    /// No sooner than this is it due. It doesn't steer the clock then.
+    pub floor: Option<u64>,
+    pub decode: i128,
+    /// How often the source had restarted its timeline.
+    pub restart: u64,
+    /// It decodes without the frames before it.
+    pub sync: bool,
+    /// It needs frames from before the last that is `sync`.
+    pub leading: bool,
+    /// What it takes of its track's bytes.
+    pub cost: usize,
+    /// It is the first of an upstream group.
+    pub opens: bool,
+    /// The upstream skipped media before it.
+    pub gap: bool,
+}
+
+/// A frame that goes out.
+#[derive(Clone, Copy, Drop)]
+pub struct Out {
+    pub track: usize,
+    pub ticket: u64,
+    /// It is its track's first.
+    pub first: bool,
+    pub generation: u64,
+    pub decode: i128,
+    pub deadline: u64,
+    pub cost: usize,
+    pub sync: bool,
+    pub leading: bool,
+    /// Frames of its track were dropped just before it.
+    pub after_loss: bool,
+}
+
+#[derive(Clone, Copy, Drop)]
+pub enum Refusal {
+    /// The source runs this many parts of a million off our clock.
+    Drift(f64),
+    /// The source fell behind in a way that a new clock doesn't fix.
+    Lag,
+    /// The track's publisher was replaced.
+    Retired,
+    /// There is no such track.
+    Unknown,
+}
+
+#[derive(Clone, Copy, Drop)]
+pub enum Next {
+    Ready(Out),
+    /// Ask again then, or after the next push.
+    Wait(Option<u64>),
+    Failed(Refusal),
+}
+
+/// What became of a frame.
+#[derive(Clone, Copy, Drop)]
+pub enum Pushed {
+    Kept,
+    /// Dropped, as it missed its deadline.
+    Late,
+    /// Dropped, as its track waits for a sync frame, or it leads the one where that resumed.
+    Waiting,
+}
+
+#[derive(Clone, Copy, Drop)]
+pub struct Stats {
+    pub dropped: u64,
+    pub trimmed: u64,
+    pub out_of_tolerance: u64,
+    pub margin_epoch: u64,
+    pub drift: Option<f64>,
+    pub offset: Option<f64>,
+    pub margin: Option<f64>,
+    pub lasting_margin: Option<f64>,
+    pub spare_seen: Option<f64>,
+}
+
+#[derive(Drop)]
+pub struct Jitter {
+    buffer: Buffer<u64>,
+    gone: Vec<u64>,
+}
+
+fn plain(value: Option<Real>) -> Option<f64> {
+    match value {
+        Some(it) => Some(f64::from_bits(it.to_bits())),
+        None => None,
+    }
+}
+
+fn refusal(error: JitterError) -> Refusal {
+    match error {
+        JitterError::Drift { ppm } => Refusal::Drift(f64::from_bits(ppm.to_bits())),
+        JitterError::Lag => Refusal::Lag,
+        JitterError::Retired => Refusal::Retired,
+        JitterError::Unknown => Refusal::Unknown,
+    }
+}
+
+fn out(it: Ready<u64>) -> Out {
+    let Ready { track, first, frame } = it;
+    let Frame { generation, decode, deadline, cost, sync, leading, after_loss, item } = frame;
+    Out { track, ticket: item, first, generation, decode, deadline, cost, sync, leading, after_loss }
+}
+
+fn back(it: Out) -> Ready<u64> {
+    let Out { track, ticket, first, generation, decode, deadline, cost, sync, leading, after_loss } = it;
+    Ready { track, first, frame: Frame { generation, decode, deadline, cost, sync, leading, after_loss, item: ticket } }
+}
+
+fn next(it: Polled<u64>) -> Next {
+    match it {
+        Polled::Ready(it) => Next::Ready(out(it)),
+        Polled::Pending(it) => Next::Wait(it),
+        Polled::Failed(it) => Next::Failed(refusal(it)),
+    }
+}
+
+impl Jitter {
+    /// `delay` is in nanoseconds, and `max_bytes` is for each track.
+    pub fn new(delay: u64, tracks: usize, max_bytes: usize, replay: bool) -> Jitter {
+        Jitter { buffer: Buffer::new(delay, tracks, max_bytes, replay), gone: Vec::new() }
+    }
+
+    /// The tickets of all frames that were dropped since the last call.
+    pub fn dropped(&mut self) -> Vec<u64> {
+        core::mem::replace(&mut self.gone, Vec::new())
+    }
+
+    /// Adds a track, after all others.
+    pub fn add(&mut self) {
+        self.buffer.add();
+    }
+
+    pub fn push(&mut self, it: Given, now: u64) -> Result<Pushed, Refusal> {
+        let Given { track, ticket, arrived, read, floor, decode, restart, sync, leading, cost, opens, gap } = it;
+        let stamp = Stamp { arrived, read, floor, decode, restart, sync, leading, cost, opens, gap };
+        match self.buffer.push(Arrival { track, stamp, item: ticket }, now, &mut self.gone) {
+            Ok(Push::Queued) => Ok(Pushed::Kept),
+            Ok(Push::Late) => Ok(Pushed::Late),
+            Ok(Push::Waiting) => Ok(Pushed::Waiting),
+            Err(it) => Err(refusal(it)),
+        }
+    }
+
+    pub fn poll(&mut self, now: u64) -> Next {
+        next(self.buffer.poll(now, &mut self.gone))
+    }
+
+    /// Whether to stop reading a track. Then when to ask again, if it isn't after the next frame.
+    pub fn full(&self, track: usize, now: u64) -> (bool, Option<u64>) {
+        self.buffer.full(track, now)
+    }
+
+    pub fn holds(&self, track: usize) -> bool {
+        self.buffer.holds(track)
+    }
+
+    /// The ticket of a track's next frame.
+    pub fn peek(&self, track: usize) -> Option<u64> {
+        self.buffer.peek(track)
+    }
+
+    /// Whether frames were dropped just before a track's next.
+    pub fn follows_loss(&self, track: usize) -> bool {
+        self.buffer.follows_loss(track)
+    }
+
+    pub fn front_deadline(&self) -> Option<u64> {
+        self.buffer.active.front_deadline()
+    }
+
+    /// When a frame on the latest clock would be due.
+    pub fn placement(&self, track: usize, restart: u64, decode: i128) -> Option<u64> {
+        self.buffer.placement(track, restart, decode)
+    }
+
+    pub fn projected(&self, track: usize, restart: u64, decode: i128) -> Option<u64> {
+        self.buffer.active.projected(track, restart, decode)
+    }
+
+    pub fn at(&self, generation: u64, decode: i128) -> Option<u64> {
+        self.buffer.at(generation, decode)
+    }
+
+    pub fn stats(&self) -> Stats {
+        let it: &Pilot = self.buffer.reporting();
+        Stats {
+            dropped: it.dropped,
+            trimmed: it.trimmed,
+            out_of_tolerance: it.out_of_tolerance,
+            margin_epoch: it.margin_epoch,
+            drift: plain(it.source),
+            offset: plain(it.gap),
+            margin: plain(margin(it)),
+            lasting_margin: plain(lasting_margin(it)),
+            spare_seen: plain(spare_seen(it)),
+        }
+    }
+
+    pub fn shed(&mut self, before: u64) {
+        self.buffer.shed(before, &mut self.gone);
+    }
+
+    /// Counts a frame that went out and was dropped after.
+    pub fn discard(&mut self, track: usize, first: bool) {
+        self.buffer.discard(track, first);
+    }
+
+    pub fn lose(&mut self, track: usize, ahead: bool) {
+        self.buffer.lose(track, ahead);
+    }
+
+    pub fn forget(&mut self, track: usize) {
+        self.buffer.forget(track, &mut self.gone);
+    }
+
+    pub fn expect(&mut self, tracks: &[usize]) {
+        self.buffer.active.expect(&tracks.to_vec());
+    }
+
+    pub fn await_held(&mut self, tracks: &[usize], span: u64) {
+        self.buffer.active.await_held(&tracks.to_vec(), span);
+    }
+
+    pub fn hold_behind(&mut self, tracks: &[usize], span: u64) {
+        self.buffer.active.hold_behind(&tracks.to_vec(), span);
+    }
+
+    pub fn start(&mut self, tracks: &[usize], expect: &[usize]) {
+        self.buffer.start(tracks.to_vec(), &expect.to_vec(), &mut self.gone);
+    }
+
+    pub fn expect_pending(&mut self, tracks: &[usize], expect: &[usize]) {
+        self.buffer.expect_pending(tracks.to_vec(), &expect.to_vec());
+    }
+
+    pub fn await_pending_held(&mut self, tracks: &[usize], span: u64) {
+        self.buffer.await_pending_held(&tracks.to_vec(), span);
+    }
+
+    pub fn poll_pending(&mut self, now: u64) -> Next {
+        next(self.buffer.poll_pending(now, &mut self.gone))
+    }
+
+    pub fn hold_pending(&mut self, it: Out) {
+        self.buffer.hold_pending(back(it), &mut self.gone);
+    }
+
+    /// The previews that came back, in no order.
+    pub fn take_pending(&mut self) -> Vec<Out> {
+        let mut all = Vec::new();
+        'held: for it in self.buffer.take_pending() {
+            all.push(out(it));
+        }
+        all
+    }
+
+    pub fn resume_pending(&mut self) -> Option<Out> {
+        match self.buffer.resume_pending(&mut self.gone) {
+            Some(it) => Some(out(it)),
+            None => None,
+        }
+    }
+
+    pub fn commit(&mut self, it: Out, now: u64) {
+        self.buffer.commit(back(it), now, &mut self.gone);
+    }
+
+    pub fn cancel(&mut self) {
+        self.buffer.cancel(&mut self.gone);
+    }
+
+    pub fn adopted(&mut self) {
+        self.buffer.adopted(&mut self.gone);
+    }
+
+    pub fn has_pending(&self) -> bool {
+        match &self.buffer.handoff {
+            Handoff::Pending(_) => true,
+            _ => false,
+        }
+    }
+
+    /// Whether the replacement's own clock refused a frame.
+    pub fn pending_failed(&self) -> bool {
+        match &self.buffer.handoff {
+            Handoff::Rejected => true,
+            _ => false,
+        }
+    }
+
+    pub fn is_committed(&self) -> bool {
+        match &self.buffer.handoff {
+            Handoff::Committed { .. } => true,
+            _ => false,
+        }
+    }
+}

@@ -7,5 +7,5 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 rattle/snek.sh prove --unproved rattle/thread_costs
-quest gate cargo build -q --release -p doorbell --example costs
+cargo build -q --release -p doorbell --example costs
 exec python3 -I rattle/thread_costs/measure.py .tmp/proofs/thread_costs-unproved target/release/examples/costs

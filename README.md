@@ -1105,11 +1105,11 @@ Rattle has more ways to wait and to share than the crates above use. For each we
 
 **`Condvar::listen` doesn't say so.** We took the `notify_all` out of Rattle's own example of it, and that was still proven, though it then sleeps for ever. `Listener::wait` isn't total, and its contract says nothing about wakes.
 
-So [`sleepers.rt`](rattle/doorbell/src/sleepers.rt) makes the wake a debt. The only way to a `Listener` is to set a mark under the lock. Whoever clears that mark gets a linear `Duty`, which only waking everyone uses up. And [an invariant](rattle/doorbell/src/bell.rt) lets nobody be marked asleep while there is something to hear.
+So [`sleepers.rt`](rattle/doorbell/src/sleepers.rt) makes the wake a debt. The only way to a `Listener` is to set a mark under the lock. Whoever clears that mark gets a linear `Duty`, which only waking everyone uses up. Nothing ties that to the right `Condvar`, so a type may have only one. And [an invariant](rattle/doorbell/src/bell.rt) lets nobody be marked asleep while there is something to hear.
 
 | Claim | How we know |
 |---|---|
-| **Whoever rings or closes the doorbell notifies all who were marked asleep**, and nobody unlocks it with a sleeper marked and something to hear | **Proven** of the MIR. Four broken versions are refused: one that doesn't notify, one that loses the mark, one that sleeps on news, and one that sleeps without a mark |
+| **Whoever rings or closes the doorbell notifies all who were marked asleep**, and nobody unlocks it with a sleeper marked and something to hear | **Proven** of the MIR. Four broken versions are refused: one that doesn't notify, one that loses the mark, one that sleeps on news, and one that sleeps without a mark. That the notice goes to the `Condvar` they sleep on is only by reading: a `Doorbell` has one |
 | `raise`, `close` and `try_next` end, and nothing panics or deadlocks | **Proven**, if the caller holds no other lock with a level |
 | A notified thread runs | Rattle's contract for `Condvar` doesn't say it, so `next` isn't total. **Tested** on the translation by [threads that take turns](generated/doorbell/tests/threads.rs), natively and in ThreadSanitizer, AddressSanitizer, armv7 and Miri. A lost wake would hang them |
 | The translation does what Rattle's interpreter does | **Tested** on 203 inputs. The tests see [four mistakes](mir2rs/tests/planted.txt) in the translator |
@@ -1125,36 +1125,36 @@ So [`sleepers.rt`](rattle/doorbell/src/sleepers.rt) makes the wake a debt. The o
 | For each time | Instructions | in the kernel | Locked ones |
 |---|---:|---:|---:|
 | Ring, and hear it at once: `doorbell` | 76 | 0 | 4 |
-| moq-crypto's own `Mutex` and `Condvar` | 91 | 584 | 5 |
-| `std::sync::mpsc` | 214 | 8 | 7 |
-| Ring back and forth, asleep between: `doorbell` | 303 | 17,719 | 15 |
-| moq-crypto's | 319 | 16,081 | 14 |
-| `std::sync::mpsc` | 1,207 | 17,412 | 40 |
-| One answer: `Promise::spawn` | 2,068 | 46,078 | 9 |
-| `thread::join(f, g)` | 2,002 | 44,293 | 3 |
-| `thread::spawn(f).join()` | 2,122 | 45,177 | 7 |
-| Send a worker a number, whose table it borrows for good | 90 | 718 | 5 |
-| Send it an `Arc` of the table too | 117 | 600 | 7 |
-| Send it a `Deferred` that borrows the table | 267 | 628 | 8 |
-| Add to a field of the thread's owner | 6 | | 0 |
-| to a raw `#[thread_local] static` | 6 | | 0 |
-| to a `std::thread_local!` | 10 | | 0 |
+| moq-crypto's own `Mutex` and `Condvar` | 91 | 580 | 5 |
+| `std::sync::mpsc` | 215 | 0 | 7 |
+| Ring back and forth, asleep between: `doorbell` | 311 | 18,266 | 14 |
+| moq-crypto's | 334 | 17,617 | 14 |
+| `std::sync::mpsc` | 1,251 | 16,876 | 40 |
+| One answer: `Promise::spawn` | 2,661 | 44,919 | 9 |
+| `thread::join(f, g)` | 2,459 | 44,964 | 3 |
+| `thread::spawn(f).join()` | 2,597 | 45,275 | 7 |
+| Send a worker a number, whose table it borrows for good | 97 | 737 | 5 |
+| Send it an `Arc` of the table too | 117 | 589 | 7 |
+| Send it a `Deferred` that borrows the table | 276 | 632 | 8 |
+| Add to a field of the thread's owner | 10 | 0 | 0 |
+| to a raw `#[thread_local] static` | 11 | 0 | 0 |
+| to a `std::thread_local!` | 14 | 0 | 0 |
 
-How often the kernel is asked depends on timing, so read its column with care.
+Each has the loop around it. How often the kernel is asked depends on timing, and its column moved by up to a tenth between runs.
 
 | | Use it? | Why | `mir2rs` |
 |---|---|---|---|
-| `Condvar::listen` | **Yes**, through `sleepers.rt`, for a wait with no time limit | It is the only wait that a lock with a level allows without a promise. As it knows whether anyone sleeps, ringing costs no system call if nobody does. A round trip asleep costs a tenth more than moq's. moq-crypto rings so rarely that this is no reason to change it | Translates |
-| `Promise::spawn` | **No**, but for a proof that a program ends | It starts a thread for each answer, and leaks a `Condvar` and the answer's place each time, as it wants both for `'static`. A promise can't be queued for a thread that lives on, and a function that holds one can't call its own type parameters. Where the caller can wait, `thread::join` does the same for less | Refused: `intrinsic spawn` |
+| `Condvar::listen` | **Yes**, through `sleepers.rt`, for a wait with no time limit | It is the only wait that a lock with a level allows without a promise. As it knows whether anyone sleeps, ringing costs no system call if nobody does. A round trip asleep costs about what moq's does. moq-crypto rings so rarely that this is no reason to change it | Translates |
+| `Promise::spawn` | **No**, but for a proof that a program ends | It starts a thread for each answer, and leaks a `Condvar` and the answer's place each time, as it wants both for `'static`. A promise can't be queued for a thread that lives on, and a function that holds one can't call its own type parameters. Where the caller can wait, `thread::join` does the same, costs as much and leaks nothing | Refused: `intrinsic spawn` |
 | `releasing` | **Seldom** | A helper can take a guard and unlock it, and `auto` proves that. In `doorbell` it joined the ends of `raise` and `close`. But a crate with `#![never_panics]` can't have any `spec`, so each function then needs its own mark. In `hls` and `wait`, helpers on `&mut` what the guard holds do as well | Translates |
 | `acquiring`, `OnAccount` | **No** | A helper that returns a guard under a plain contract, or calls a closure that is `OnAccount`, needs a proof by hand. That costs more than the two lines of `lock()` and `unlock()` | No crate has any |
 | `Scope::defer` | **No** | It isn't free of counts: each `Deferred` is a block on the heap, and counts itself in and out of its scope. That is more than an `Arc`. And `native_relay` has nothing to save: it clones its `Arc` once for each worker, and runs 0.002 locked instructions of its own for each frame with one worker, and 0.018 with four | Translates, but what it is for needs `spawn` |
 | `spawn_detached`, `spawn_endless` | **No** | Each costs a thread, as above. Our threads are started once, by a scope that joins them | Refused |
-| `thread::join(f, g)` | **Yes**, for two halves of a proof or a test | The cheapest of those that start a thread, and total | Refused |
-| Raw `#[thread_local] static` | **No** | As fast as a field of the thread's owner, but each use needs a proof by hand | Translates |
-| `std::thread_local!` and `ThreadLocal<T>` | **No** | Slower than a field, and what each worker keeps already has an owner. No crate of ours has a use for an order of drops | Only if the value has no drop |
+| `thread::join(f, g)` | **Yes**, for two halves of a proof or a test | It costs no more than the others that start a thread, leaks nothing, and is total | Refused |
+| Raw `#[thread_local] static` | **No** | No faster than a field of the thread's owner, and each use needs a proof by hand | Translates |
+| `std::thread_local!` and `ThreadLocal<T>` | **No** | Slower than a field, and what each worker keeps already has an owner. No crate of ours has a use for an order of drops | Only if the value has no drop, or in a whole program |
 
-**The translator had a gap here.** A `std::thread_local!` whose value has a drop was translated, and that drop never ran, as only Rattle's own threads run them. `mir2rs` now [refuses it](mir2rs/tests/refuse.rs). None of our crates has one.
+**The translator had a gap here.** If a thread of Rust's calls a crate that keeps a value with a drop in a `std::thread_local!`, that drop never runs, as only a whole program or a thread of Rattle's runs them. `mir2rs` now [refuses such a crate](mir2rs/tests/refuse.rs). We have none.
 
 ## Fanout
 

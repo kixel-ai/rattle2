@@ -18,12 +18,14 @@ EVENTS = {
 MANY, FEW = 2_000_000, 20_000
 MODES = {
     "Rattle": {
-        "nothing": MANY,
+        # No turns at all, so that the others keep what their loop costs.
+        "nothing": 0,
         **dict.fromkeys(("borrow", "arc", "send-number", "send-arc", "send-deferred", "field", "static", "key"), MANY),
         **dict.fromkeys(("join", "spawn", "promise"), FEW),
     },
     "Rust": {
-        "nothing": MANY,
+        # No turns at all, so that the others keep what their loop costs.
+        "nothing": 0,
         **dict.fromkeys(("awake-doorbell", "awake-signal", "awake-channel"), MANY),
         **dict.fromkeys(("asleep-doorbell", "asleep-signal", "asleep-channel"), FEW),
     },
@@ -53,9 +55,10 @@ def main() -> None:
     print("| each time | " + " | ".join(EVENTS.values()) + " |\n|---" * 1 + "|---:" * len(EVENTS) + "|")
     for (name, mode), rounds in found.items():
         start = [median(it) for it in zip(*found[name, "nothing"])]
+        if mode == "nothing":
+            continue
         each = [(median(it) - base) / MODES[name][mode] for it, base in zip(zip(*rounds), start)]
-        if mode != "nothing":
-            print(f"| {name}: {mode} | " + " | ".join(f"{max(it, 0):,.1f}" for it in each) + " |")
+        print(f"| {name}: {mode} | " + " | ".join(f"{max(it, 0):,.1f}" for it in each) + " |")
 
 
 main()

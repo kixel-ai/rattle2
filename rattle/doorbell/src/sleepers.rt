@@ -4,6 +4,9 @@
 //! beside what the lock guards, and there is no other way to a `Listener`. Whoever takes the mark gets a `Duty`, which is
 //! linear, and only a notice pays it. So the invariant "no mark while there is something to do" says that nobody is left
 //! asleep.
+//!
+//! **No proof says that a `Duty` wakes the same `Sleepers` that its mark was made with.** So keep one `Sleepers` beside each
+//! lock, as `Doorbell` does, and never two in one type.
 
 use std::slot::{self, Slot};
 use std::sync::{Condvar, Listener};

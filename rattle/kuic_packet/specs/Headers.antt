@@ -1,6 +1,7 @@
 -- Where a header's parts are.
 from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
 from Rattle.core.specs.Numbers.Bits use big_endian
+from Rattle.core.specs.Sequences.Slice use between
 from Rattle.kuic_base.specs.Varints use varint
 from Rattle.kuic_packet.types use
     SpaceId, decode-Kind as Kind, decode-Layout as Layout, decode-Protected as Protected, encode-Header as Header, number-PacketNumber as PacketNumber
@@ -54,6 +55,14 @@ Within (Layout.Long it) size =
     (0 < it.read) × (it.read ≤ size) × (it.dst_cid.len ≤ 20) × (it.src_cid.len ≤ 20)
     × (it.dst_cid.at + it.dst_cid.len ≤ it.read) × (it.src_cid.at + it.src_cid.len ≤ it.read)
     × (kind_token_end it.kind ≤ it.read)
+
+-- The token of an Initial packet, from its bytes, or none.
+abbrev pub token_of : Header → (packet : List ℕ) → List ℕ
+token_of (Header.Initial _ _ at len _ _) packet = between packet at (at + len)
+token_of (Header.Handshake _ _ _ _) packet = []
+token_of (Header.Retry _ _ _) packet = []
+token_of (Header.Short _ _ _ _) packet = []
+token_of (Header.VersionNegotiate _ _ _) packet = []
 
 abbrev pub header_token_end : Header → ℕ
 header_token_end (Header.Initial _ _ at len _ _) = at + len

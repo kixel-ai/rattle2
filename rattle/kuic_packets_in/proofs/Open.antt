@@ -4,11 +4,13 @@ mod Open ⦃this_target : ThisTarget⦄ where
 
 use Rattle.kuic_packets_in.crate.needs as needs
 from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Lemmas.Traits.CmpLists use list_eq_itself, same_if_list_eq
 from Rattle.core.specs.Sequences.Slice use between
+from Rattle.kuic_fields.types use stream-Side as Side
 from Rattle.kuic_base.contracts use array_range_set-ArrayRangeSet-read-Hidden
 from Rattle.kuic_keys.contracts use keyring-Keyring-kept_invariants-Hidden, keyring-Keyring-read-Hidden
 from Rattle.kuic_keys.specs use Counts, OpensWith, Tells
-from Rattle.kuic_packet.specs use space_of
+from Rattle.kuic_packet.specs use space_of, token_of
 from Rattle.kuic_packet.types use SpaceId
 from Rattle.kuic_packets_in.specs.Contents use unread
 from Rattle.kuic_packets_in.specs.Kept use early
@@ -23,7 +25,7 @@ from Rattle.std.contracts use
     string-String-read-Hidden
 from RattleGenerated.Prelude use Bool, Err, Ok, [], cond, inl, inr, length, refl, take, true, ◌+◌, ◌≡◌, ◌≢◌, ◌≤◌
 from native.List use length-drop, length-take
-from std.Path use subst, sym
+from std.Path use subst, sym, ◌∙◌
 
 pub open-judge-returns-then-insert {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄
     → needs.open-judge-returns-then-insert-goal {𝓁}
@@ -150,6 +152,16 @@ open-judge-returns generics known =
       grind_qf only (part, within, length-drop it.header_len (take (it.header_len + opened.payload_len) known.borrow-open-3.new),
         length-take (it.header_len + opened.payload_len) known.borrow-open-3.new) in
     let kept : new.kept ≡ old.kept = grind only (known.end-reader) in
+    let returns : (reading.handshaking ≡ true) × (reading.context.side ≡ Side.Server) → space_of it.header ≡ SpaceId.Initial
+        → token_of it.header it.bytes ≡ reading.token.now =
+      λ here is. elim known.not-then-eq.branch [
+        inl other ↦ absurd (grind_qf only (of, is, known.eq-2.ensures.value, other.if-eq-2.is))
+        | inr (inl over) ↦ absurd (grind_qf only (here.0, over.if-handshaking-then-eq.is))
+        | inr (inr (inl client)) ↦ absurd (grind_qf only (here.1, client.eq-then-handshaking.ensures.value, client.if-eq-then-handshaking.is))
+        | inr (inr (inr same)) ↦
+          sym same.token.ensures.value
+          ∙ same_if_list_eq _ same.token.result.now reading.token.now (sym same.eq-then-eq.ensures.value ∙ same.if-not-eq.is) (λ x y is. grind (is))
+      ] in
     elim known.if-eq-3.branch [
       inl way ↦
         subst (Judged opens reading arrived old new it) (sym way.value-is)
@@ -159,8 +171,19 @@ open-judge-returns generics known =
       | inr way ↦
         subst (Judged opens reading arrived old new it) (sym way.value-is)
           (subst (λ contents. Judged opens reading arrived old new it (Step.Handshake record { contents = contents })) (sym begun)
-            (accepted, kept, (refl, grind only (rest, len), grind only (rest)), grind_qf only (of, known.eq-3.ensures.value, way.if-eq-3.is)))
+            (accepted, kept, (refl, grind only (rest, len), grind only (rest)), grind_qf only (of, known.eq-3.ensures.value, way.if-eq-3.is), returns))
     ]
+
+-- Another token than the first Initial's.
+pub open-judge-returns-then-not-eq {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄
+    → needs.open-judge-returns-then-not-eq-goal {𝓁}
+open-judge-returns-then-not-eq generics known =
+    (grind_qf only (known.end-reader, known.end-ring, known.end-path), (known.if-handshaking-then-eq.is, grind_qf only (known.eq-then-handshaking.ensures.value, known.if-eq-then-handshaking.is)),
+     grind_qf only (known.space-space.ensures.value, known.eq-2.ensures.value, known.if-eq-2.is),
+     λ same.
+       let is : known.eq-then-eq.result ≡ true =
+         known.eq-then-eq.ensures.value ∙ rw (known.token.ensures.value ∙ same) (list_eq_itself _ known.args.reading.now.token.now (λ x. grind)) in
+       cc (is, known.if-not-eq.is))
 
 pub open-judge-returns-in-Err-2 {𝓁} : ⦃the-string-String-read : string-String-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ → ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ → ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → ⦃the-array_range_set-ArrayRangeSet-read : array_range_set-ArrayRangeSet-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-read : keyring-Keyring-read-Hidden {𝓁}⦄ → ⦃the-keyring-Keyring-kept_invariants : keyring-Keyring-kept_invariants-Hidden {𝓁}⦄
     → needs.open-judge-returns-in-Err-2-goal {𝓁}
@@ -207,5 +230,6 @@ open-open-returns generics known =
     let old = state known.args.path.old known.args.ring.old known.args.reader.timers.old known.args.reader.kept.old in
     let new = state known.args.path.new known.args.ring.new known.args.reader.timers.new known.args.reader.kept.new in
     comes_judged generics.O-OpenKey.opens known.args.reading.now known.args.arrived old new known.args.sealed (shown read known.borrow-show.new) known.judge.result
+      (grind_qf only (known)) (grind_qf only (known))
       (grind_qf only (known.show-shown.ensures.shown, known.in-Some-show.is, known.in-Some-packet.is)) known.borrow-show.length
       (grind_qf only (known.show-shown.ensures.inside, known.in-Some-show.is, known.in-Some-packet.is)) known.judge.ensures.value

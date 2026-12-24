@@ -131,7 +131,7 @@ mod _ {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option 
   judged_goes old new it (Step.Locked _) judged = elim judged [ ]
   judged_goes old new it Step.Reset judged = elim judged [ ]
   judged_goes old new it (Step.Plain _) judged = (None, still old new (ap (λ it. it.path) judged.0), tt)
-  judged_goes old new it (Step.Handshake packet) (accepted, _, _, _) =
+  judged_goes old new it (Step.Handshake packet) (accepted, _, _, _, _) =
       (Some (space_of it.header, packet.contents.about.number), took old new it packet.contents.about accepted, grind only (accepted.1))
   judged_goes old new it (Step.Data packet) (accepted, _, _, is_data, _) =
       (Some (space_of it.header, packet.contents.about.number), took old new it packet.contents.about accepted, grind only (is_data))
@@ -141,4 +141,4 @@ mod _ {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option 
   -- Each call of `open` is one of the steps of `Runs`, and what it gives back has the number that it took.
   pub comes_goes : (old new : State C O) (sealed : datagram-Sealed) (step : Step) → Comes opens reading arrived old new sealed step → Goes old new step
   comes_goes old new sealed step (inl stops) = stopped old new sealed step stops
-  comes_goes old new sealed step (inr (it, _, _, _, judged)) = judged_goes old new it step judged
+  comes_goes old new sealed step (inr (_, _, it, _, _, _, judged)) = judged_goes old new it step judged

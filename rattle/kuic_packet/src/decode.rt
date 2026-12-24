@@ -225,6 +225,7 @@ impl Packet {
     /// The token of an Initial packet, from its bytes.
     pub fn token<'a>(&self, packet: &'a [u8]) -> &'a [u8]
         requires { self.now.header_len ≤ length packet.now }
+        ensures { result.now ≡ specs.token_of self.now.header packet.now }
     {
         match self.header {
             Header::Initial { token_at, token_len, .. } => &packet[token_at..token_at + token_len],

@@ -8,7 +8,7 @@ from Rattle.kuic_packet.specs use Shows, number_of, phase_of, space_of
 from Rattle.kuic_packet.types use SpaceId
 from Rattle.kuic_packets_in.specs.Numbers use Accepts, At, highest
 from Rattle.kuic_packets_in.specs.Shown use Refuses, Shown, Turns
-from Rattle.kuic_packets_in.specs.Open {𝓁} use Accepted, Comes, Discards, Judged, Read, State, Takes
+from Rattle.kuic_packets_in.specs.Open {𝓁} use Accepted, Comes, Discards, Judged, MayCome, Read, State, Takes
 from Rattle.kuic_packets_in.types use datagram-Arrived, datagram-Sealed, open-Reading, open-Step as Step, open-Why as Why, packet-About
 from Rattle.kuic_spaces.types use numbers-NumberSpace as NumberSpace, spaces-Spaces as Spaces
 from Rattle.kuic_timing.specs use at, timer
@@ -106,7 +106,8 @@ mod _ {C O : Type 0} (opens : O → ℕ → ℕ → ℕ → List ℕ → Option 
         (inl (grind_qf only (path, timers, kept, phases, counts), inr (by_peer old it high tells.0 is tells.1 tells.2)))
 
   -- A packet whose header is shown comes as its keys judge it.
-  pub comes_judged : (old new : State C O) (sealed : datagram-Sealed) (it : Shown) (step : Step) → Shows sealed.partial.header it.header
+  pub comes_judged : (old new : State C O) (sealed : datagram-Sealed) (it : Shown) (step : Step) → MayCome opens reading arrived old
+      → reading.draining ≡ false → Shows sealed.partial.header it.header
       → length it.bytes ≡ length sealed.bytes.old → it.header_len ≤ length it.bytes → Judged opens reading arrived old new it step
       → Comes opens reading arrived old new sealed step
-  comes_judged old new sealed it step shows whole within judged = inr (it, shows, whole, within, judged)
+  comes_judged old new sealed it step may drains shows whole within judged = inr (may, drains, it, shows, whole, within, judged)

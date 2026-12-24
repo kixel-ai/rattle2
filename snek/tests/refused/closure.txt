@@ -1,0 +1,67 @@
+error: `g` has goals that proofs/ doesn't answer
+ --> /crates/closure/src/lib.rt:3:1
+  |
+3 | pub fn g(n: u32) -> u32 ensures { result ≡ n } { let mut i = 0; while i < n { i += 1; } i }
+  | ^
+    given loop-i : g-loop-i → Type κ
+    given loop-i-measure : g-loop-i-measure → ℕ
+      -- g-loop-i is { this-call : ThisCall; args : { n : ℕ; }; n : ℕ; i : ℕ; i-initial : ℕ; }
+      -- g-loop-i-measure is { args : { n : ℕ; }; n : ℕ; i : ℕ; }
+      this-call : ThisCall
+      args : { n : ℕ; }
+      ranges : { n : args.n < (2 ^ 32); }
+    goal loop-i-init, line 3 : g.loop-i { this-call = this-call; args = args; n = args.n; i = 0; i-initial = 0; }
+      loop-i : { i : ℕ; invariant : g.loop-i { this-call = this-call; args = args; n = args.n; i = loop-i.i; i-initial = 0; }; }
+      ranges-loop-i : { i : loop-i.i < (2 ^ 32); }
+      loop-i-test : { is : loop-i.i < args.n; }
+    goal overflow_add-i, line 3 : (loop-i.i + 1) < (2 ^ 32)
+      i : { result : ℕ; is : i.result ≡ loop-i.i + 1; range : i.result < (2 ^ 32); }
+    goal loop-i-preserved, line 3 : g.loop-i { this-call = this-call; args = args; n = args.n; i = i.result; i-initial = 0; }
+    goal loop-i-smaller, line 3 : (g.loop-i-measure { args = { n = args.n; }; n = args.n; i = i.result; }) < (g.loop-i-measure { args = { n = args.n; }; n = args.n; i = loop-i.i; })
+      -- no longer known: loop-i-test, i
+      loop-i-test : { is : args.n ≤ loop-i.i; }
+    goal returns, line 3 : ⟦result ≡ n⟧ where n = args.n, result = loop-i.i
+    give those in proofs/Invariants.antt, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod invariants ⦃this_target : ThisTarget⦄ where
+      from Rattle.closure.crate.given use g-given
+      abbrev pub g {𝓁} : g-given {𝓁, _}
+      g = record { loop-i = ..; loop-i-measure = ..; }
+    answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.closure.crate.needs use g-loop-i-init-goal
+      pub g-loop-i-init {𝓁} : g-loop-i-init-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      g-loop-i-init known = grind_qf
+
+error: `f` has goals that its tactic doesn't prove
+ --> /crates/closure/src/lib.rt:1:1
+  |
+1 | pub fn f(o: Option<u8>) -> Option<u8> { o.map(|x| x + 1) }
+  | ^
+    -- the contract of `f-closure-1-FnOnce-call_once`, from its body:
+      this-call : ThisCall
+      args : { self : f-closure-1-Value; parameter-1 : TupleOf (cons ℕ nil); }
+      requires : ⟦pre self arguments⟧ where self = args.self, arguments = args.parameter-1
+      ranges : { parameter-1-field-0 : args.parameter-1 < (2 ^ 8); }
+    requires overflow_add-result, line 1 : (args.parameter-1 + 1) < (2 ^ 8)
+    returns, line 1 : args.parameter-1 + 1
+    -- the goals of `f`:
+      this-call : ThisCall
+      args : { o : option-Option-Value ℕ; }
+      ranges : { o-variants : { Some : (this-field-0 : ℕ) → (args.o ≡ option-Option-make-Some ℕ this-field-0) → this-field-0 < (2 ^ 8); }; }
+    goal map-requires-overflow_add-result, line 1 : ⟦(value : T) (_ : self ≡ Some value) → F-FnOnce.pre f value⟧ where self = args.o, f = { }
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Prim.Native.Nat.◌<◌ (Prim.Native.Nat.◌+◌ value 1) (Prim.Native.Nat.◌^◌ 2 8)`, at `value` = `255`, `known.args.o`
+      -- = `std.Option.some 255`
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.closure.crate.needs use f-map-requires-overflow_add-result-goal
+      pub f-map-requires-overflow_add-result {𝓁} : f-map-requires-overflow_add-result-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      f-map-requires-overflow_add-result known = grind_qf
+
+found 2 errors

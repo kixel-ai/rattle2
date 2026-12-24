@@ -259,7 +259,7 @@ This page kept the drivers of `lite/` and `ietf/` in Rust, since they are `kio` 
 - **The proof is cheap.** `session_parts`, `session_tracks` and `moq_session` have 2,909 lines of code without their cases and their edge to Rust, 109 of contracts and ghost state, and 177 of AnTT: 0.1 lines of proof for each line of code. The [engine's parts](/README.md#tracks) took 1.4. Types carry most of it, for a linear `Half` can't be forgotten, and the rest are the bounds of loops.
 - **Deadlines and rights cost more of it.** Tokens, probes and GOAWAY added 1,767 lines of code, 134 of contracts and ghost state, and 296 of AnTT, 0.2 lines for each. That is for contracts about what a session means, such as that a drain ends in time.
 - **It does what was asked.** No bytes from a peer cause a panic, each step ends, a session has a bound, and a stream ends once.
-- **It is no slower**, with 41% to 82% fewer instructions than `moq-net` for a group, though it also does less.
+- **It is no slower**, with 40% to 82% fewer instructions than `moq-net` for a group, though it also does less.
 
 And against it:
 

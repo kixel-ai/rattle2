@@ -2026,10 +2026,10 @@ For the session's own streams we had the talks, the scripts and the model first,
 
 | Frames of a group | `moq-net` | ours | | steps |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 139,576 | 32,895 | −76% | 20,250 |
-| 30 of 64 B | 472,565 | 85,209 | −82% | 71,120 |
-| 30 of 1200 B | 476,160 | 282,736 | −41% | 153,720 |
-| 30 of 1200 B, each as it comes | 1,274,990 | 454,648 | −64% | 200,209 |
+| 1 of 64 B | 139,576 | 32,962 | −76% | 20,310 |
+| 30 of 64 B | 472,565 | 85,276 | −82% | 71,180 |
+| 30 of 1200 B | 476,160 | 283,473 | −40% | 153,782 |
+| 30 of 1200 B, each as it comes | 1,274,990 | 454,757 | −64% | 200,271 |
 
 These don't do the same work. `moq-net` also has announcements, timestamps and statistics, and works across threads. Ours copies each frame into a slab, which is what most of the third row is, where `moq-net` shares its bytes.
 

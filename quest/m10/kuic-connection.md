@@ -6,7 +6,7 @@ A QUIC connection, from the handshake to its close, is proven never to panic on 
 
 ## Plan
 
-Two PRs are left, each of which leaves this quest with what remains. [The streams and the queues of datagrams](/README.md#quic-streams) are done.
+The quest's advisor ruled `split` into three PRs, as each lands something that is proven and compared with `kuic` by itself: see the decisions in https://github.com/kixel-ai/rattle2/pull/135. [The streams and the queues of datagrams](/README.md#quic-streams) are done. Two PRs are left, each of which leaves this quest with what remains.
 
 1. **A connection on one path:** `connection`, `packet_builder`, `forward` and `route`.
 2. **Several paths:** `multipath`, and what `connection` has for it.

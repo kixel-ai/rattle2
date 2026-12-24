@@ -3,7 +3,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.session_tracks.crate.given use
     group_in-head-given, group_in-impl-GroupIn-hear-given, group_in-pieces-given, group_out-impl-GroupOut-pump-given,
-    publish-impl-Publication-name_lost-given, publish-impl-Publication-pass-given, publish-largest-given,
+    publish-impl-Publication-name_lost-given, publish-impl-Publication-pass-given,
     subscribe-impl-Subscription-skip-given
 from Rattle.session_tracks.types use publish-LOST_MAX
 from RattleGenerated.Prelude use length, ◌+◌, ◌≡◌, ◌≤◌
@@ -43,9 +43,3 @@ publish-impl-Publication-pass = record {
 
 abbrev pub subscribe-impl-Subscription-skip {𝓁} : subscribe-impl-Subscription-skip-given {𝓁, _}
 subscribe-impl-Subscription-skip = record { runs = λ _. 0 ≤ 0; }
-
-abbrev pub publish-largest {𝓁} : publish-largest-given {𝓁, _}
-publish-largest = record {
-  frames = λ _. 0 ≤ 0;
-  frames-measure = λ now. now.left;
-}

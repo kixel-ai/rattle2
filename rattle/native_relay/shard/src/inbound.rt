@@ -146,7 +146,7 @@ impl Shard {
         // The first part has the group's key in it, as a whole group does.
         let bytes = if part.frame_start == 0 { part.tail } else { part.frames };
         open.frame = part.frame_start;
-        let is_taken = match self.parts.write(open.group, bytes, true) {
+        let is_taken = match self.parts.write(open.group, bytes, 0) {
             Some(Taken::All) => true,
             _ => false,
         };
@@ -180,7 +180,7 @@ impl Shard {
         loop {
             match self.parts.poll(reader, 0) {
                 Step::Group(_) => {}
-                Step::Chunk { len: _, last: _ } => {
+                Step::Chunk { .. } => {
                     if let Some(bytes) = self.parts.bytes(reader) {
                         // One byte too many is enough for `publish` to refuse it.
                         if whole.len() <= MAX_GROUP as usize {

@@ -1,0 +1,13 @@
+# `just miri-cases moq_relay taker_cases` chose these cases for Miri: the index of each, a hash of its input, and where its lines start.
+command just miri-cases moq_relay taker_cases
+recorded eaf21804b6f58c57
+cases 2982
+1056 353d9fe88681c4fc 33960 21243
+1080 08d721b63e4cea23 34444 21727
+1104 f684382f93db1d4e 34960 22212
+1128 b62f6b252c781754 35540 22699
+1200 8632fb38e6361df4 37088 24154
+1224 41544a391238e86e 37648 24639
+1392 ad74fe9cdfda901a 41750 28015
+2568 cb5c84d21075bc04 70850 51701
+2832 6d312d66303b043b 77572 57018

@@ -460,7 +460,7 @@ A stand-in takes numbers, `bool`, `&[u8]`, `&mut [u8]`, `String`, and arrays, tu
 | In debug, where `rustc` checks for undefined behavior | 203 inputs | 203 inputs | 180 simulated paths | 2,486 inputs | 26 |
 | In release | 203 inputs | 203 inputs | 180 | 2,486 | 26 |
 | AddressSanitizer, also for leaks | 203 inputs | 203 inputs | 180 | 2,486 | 26 |
-| Miri, also for leaks | 203 inputs | those of up to 12 bytes, and 7 for the vectors | the 57 shortest | every 24th | |
+| Miri, also for leaks | 203 inputs | those of up to 12 bytes, and 7 for the vectors | [13](#which-cases-miri-runs) | [9 to 41](#which-cases-miri-runs) | |
 | wasm32 | Refused, as it is pinned to x86-64 | 203 inputs, in wasmtime | 180, in wasmtime | 2,486, in wasmtime | 26, only compiled |
 | armv7, with debug checks | Refused, as above | 203 inputs, in QEMU | 180, in QEMU | 2,486, in QEMU | |
 | aarch64 Linux, by hand, in debug | | 203 inputs | 180 | | |
@@ -474,7 +474,33 @@ A stand-in takes numbers, `bool`, `&[u8]`, `&mut [u8]`, `String`, and arrays, tu
 - **To run less**: `just test slab --target asan,armv7` tests one crate on two targets, `mir2rs/tests/planted.py leak` one mistake, and `RATTLE2_NO_CACHE=1` takes no earlier pass. `rattle/snek.sh test --target asan -- test -p slab` runs Cargo with your own arguments as that target does.
 - **`--target interp`** has Rattle's interpreter give again the answers that these tests compare with, as `snek prove --check` does in `just ci`.
 
-**`just miri` skips what passed before in the same way**, for each crate by its Rust, its tests and what they read, the crates below it, Miri's version and the flags. Miri interprets x86-64 on every host, as it lacks NEON's shifts, so it never sees the code for NEON. Two targets have that instead: `neon`, and `debug` on an ARM64 host. A test that would take Miri hours has fewer cases there, as its `cfg!(miri)` says.
+**`just miri` skips what passed before in the same way**, for each crate by its Rust, its tests and what they read, the crates below it, Miri's version and the flags. Miri interprets x86-64 on every host, as it lacks NEON's shifts, so it never sees the code for NEON. Two targets have that instead: `neon`, and `debug` on an ARM64 host. A test that would take Miri hours has fewer cases there, as its `cfg!(miri)` or [its list](#which-cases-miri-runs) says.
+
+### Which cases Miri runs
+
+The slowest tests with one thread have a list of the recorded cases that Miri runs, such as [`kongest`'s](generated/kongest/tests/miri/kongest_cases.txt). [`choose.py`](record/chosen/choose.py) picks the cheapest it finds that reach the same code as the cases before, and [`chosen`](record/chosen/src/lib.rs) gives them to the test. **All other targets still run every case.** This is only **tested**.
+
+- **A list that is stale fails natively.** It has the hash of the recorded cases and answers that it was made from. If one changed, the test fails on every other target and names the command that chooses again: `just miri-cases kongest kongest_cases`. That finds the cases of the old list by their input, and stops if one is no longer recorded.
+- **"The same code"** is each region that `rustc -Cinstrument-coverage` counts, in debug, once for each function that rustc makes of a generic one. It is the union of two builds, with SSE2's registers and with `--cfg mir2rs_scalar`, as Miri has both targets. Code only for Miri, such as the condition variables in place of futexes, isn't in it, nor is the standard library's own.
+- **Two inputs through the same regions can still differ to Miri**: in how a pointer is aligned, in an offset at the end of a buffer, or in the order of the regions. So of each kind of input that the list is for, the smallest and the largest are always in. The rest is a risk that we take, and the reason why tests of threads and of random schedules have no list.
+- **What nothing checks** is that a list still reaches as much after an edit of the code that changes no answer. `just miri-cases` says how much all cases reach, and `--all` picks some that reach all of it. That often costs several times more, and Miri didn't do it before.
+
+| Test | Cases before | Now | CPU seconds in Miri before | Now |
+|---|---|---|---|---|
+| `real_h265_agrees` | 14 | 14 | 750 | 189 |
+| `moq_jitter`'s `moq_mux_agrees` | 51 | 25 | 267 | 106 |
+| `jitter_cases` | 38 | 19 | 226 | 100 |
+| `kongest_cases` | 57 | 13 | 151 | 22 |
+| `real_crates_agree` | 111 | 65 | 140 | 90 |
+| `real_h264_agrees` | 4 | 4 | 94 | 21 |
+| `the_largest_coefficients_match_kodecs` | 1,664 | 2 | 66 | 1 |
+| `comb_cases` | 186 | 15 | 58 | 4 |
+| `av1_sequence`'s `moq_mux_agrees` | 34 | 11 | 51 | 4 |
+| The 16 of `moq_wire::interpreter` | 47 each | 9 to 41 | 585 | 80 |
+| The 10 of `moq_archive::interpreter` | 96 each | 5 to 22 | 337 | 13 |
+| The 6 of `moq_relay::interpreter` | 117 each | 9 to 17 | 286 | 18 |
+
+No test lost a region. About 1 second of each is Miri's own start. Part of the gain isn't from fewer cases: Miri took 13 seconds a test to go through a file of 270 KB, so a list says where each case starts, and the two H.26x tests sort the text that they compare [in fewer steps](generated/sorted.rs).
 
 ### On a Mac
 
@@ -623,7 +649,7 @@ comb::filter_in_place(&mut right, comb)?;
 
 **Proven**: every index is in bounds, nothing overflows, and both filters end. [The proof](rattle/comb/proofs/Invariants.antt) is one bound and one measure per loop, and Rattle's tactic does the rest. It says nothing about which samples come out.
 
-**Tested**: the samples are the same bits as Rattle's interpreter gives on [186 inputs](rattle/comb/cases.py) and as [`kodecs`' own source](generated/comb/tests/original.rs) gives on 9,000, of music, noise and any floats. Only which NaN it is may differ, as Rust leaves that open. That holds in debug, release, AddressSanitizer, wasm32 and armv7, and in Miri for all of the first and a few of the others. Inside `kodecs-opus`, all of its tests pass, which compare it with C libopus bit for bit.
+**Tested**: the samples are the same bits as Rattle's interpreter gives on [186 inputs](rattle/comb/cases.py) and as [`kodecs`' own source](generated/comb/tests/original.rs) gives on 9,000, of music, noise and any floats. Only which NaN it is may differ, as Rust leaves that open. That holds in debug, release, AddressSanitizer, wasm32 and armv7, and in Miri for [15 of the first](#which-cases-miri-runs) and a few of the others. Inside `kodecs-opus`, all of its tests pass, which compare it with C libopus bit for bit.
 
 | [`swole`](generated/comb/kodecs.sh), against today's `kodecs-opus` | Instructions | Time |
 |---|---|---|
@@ -1845,7 +1871,7 @@ moq's sans-IO core at [`e0c7a57`](https://github.com/moq-dev/moq/tree/e0c7a57fbd
 
 Not proven to read back, among others: moq-transport's `SUBSCRIBE`, `SUBSCRIBE_OK`, `PUBLISH` and `FETCH`, whose parameters are a sorted list, and moq-lite's `SETUP`, `SUBSCRIBE_UPDATE`, `TRACK_INFO` and announcements. `SUBSCRIBE` is only proven for lite-07, and where a live join's limits are whole milliseconds, which is all that the wire has.
 
-**The Rust is tested** on [2,486 recorded inputs](rattle/moq_wire/moq.txt), with moq-net's fixtures and fuzz regressions among them: it, Rattle's interpreter and moq's own crates give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 24th.
+**The Rust is tested** on [2,486 recorded inputs](rattle/moq_wire/moq.txt), with moq-net's fixtures and fuzz regressions among them: it, Rattle's interpreter and moq's own crates give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 24th of these, and [some](#which-cases-miri-runs) of those that the interpreter ran.
 
 No contract speaks of defaults, or of what a log may show, such as a credential. Those are only **tested**, by the recorded inputs.
 
@@ -2261,6 +2287,9 @@ What must not be forgotten is a linear value, which Rattle lets nobody drop. A r
 | Once a group, a gap or a track's end is asked at a time, nobody waits there for that time or an earlier one, by the clock or by the media | **Proven** (`expire` of each). That each frame and `advance` ask those that are due is only **tested** |
 | A reader that changes its range or budget no longer waits for what it wanted before, and is woken if it did | **Proven** ([`retune`](rattle/track_engine/src/asks.rt)) |
 | A writer only waits for readers while its group is open and has the chunk that the fastest one takes next | **Proven** ([`Group`](rattle/track_parts/src/group.rt)). That this one's next step wakes it, or its leaving, is **tested** |
+| A writer that waits for room is woken before its group ends or is evicted. There is one for each group, and another that takes its place wakes it | **Proven**, by the type of its [place in line](rattle/track_engine/src/stall.rt), which can only be settled. That it is woken once there is room, and the first in line once a tick to evict what can go by then, is **tested** by [scripts](generated/moq_track/tests/stalled.rs) |
+| The newest group up to a key isn't after it | **Proven** ([`newest`](rattle/track_engine/src/engine.rt)). That there is none between them, how many frames it has and whether it is over is **tested** |
+| The frame that a reader goes on with after some are gone is the first one there | **Proven** that a group counts each whole frame that it dropped ([`Group`](rattle/track_parts/src/group.rt)). That the reader is told of that count is **tested** |
 | Everyone who waits for a datagram is woken once the next one or the end comes | **Proven** ([`Held`](rattle/track_datagrams/src/held.rt)) |
 | What is billed is never more than the maximum. It is the sum of all bills, and each account has the sum of its own | **Proven** ([`Ledger`](rattle/track_ledger/src/ledger.rt)) |
 | When a write or an eviction changes a group's content, its bill becomes what the group costs then | **Proven**. For which accounts it counts then is only **tested** |
@@ -2276,18 +2305,18 @@ What must not be forgotten is a linear value, which Rattle lets nobody drop. A r
 | Script | What it does |
 |---|---|
 | [`cache`](parity/wire/moq-net/cached.rs) | Writes to three tracks until groups go. Compares the bytes of every recent group, what is used, pinned and floating, what readers have on record, parked encoders, and groups that are asked for again |
-| [`late`](parity/wire/moq-net/late.rs) | Groups come late or never, with frames of any time, and four readers in order change their budgets and where they stop |
+| [`late`](parity/wire/moq-net/late.rs) | Groups come late or never, with frames of any time, and four readers in order change their budgets and where they stop. Compares why a group was dropped too: too late, or gone |
 | [`ahead`](parity/wire/moq-net/ahead.rs) | Writers wait while they are a window ahead of their group's fastest reader |
 | [`moves`](parity/wire/moq-net/moves.rs) | Readers ask for groups, from a route that breaks off or that another one replaces |
-| [`heads`](parity/wire/moq-net/heads.rs) | A session is over its budget, so that live groups lose their middle, and keep their first frames for new readers |
+| [`heads`](parity/wire/moq-net/heads.rs) | A session is over its budget, so that live groups lose their middle, and keep their first frames for new readers. Compares the newest group, its newest frame, and whether it is over |
 | [`asked`](parity/wire/moq-net/asked.rs) | Readers change their ranges, priorities and orders, and the publisher sees what they add up to |
 | [`datagrams`](parity/wire/moq-net/datagrams.rs) | Datagrams of up to 64 KiB, and readers with priorities, some of whom come too late |
 
 What differs from `moq-net`, which the scripts leave out:
 
-- **Room.** Ours has a hard maximum too, and a number of slabs. A write that doesn't fit evicts more, and then takes only a part, and says so. Small groups that moved to the heap can take up to half of the slabs' room beside them, which `allocated` leaves out. A track forgets its oldest gaps and evicted groups if there is no room to remember them. If no whole group can go, live edges that grow lose their oldest frames.
+- **Room.** Ours has a hard maximum too, and a number of slabs. A write that doesn't fit evicts more, and then takes only a part, and says so. `hold` then has the writer wait until there is room, also if there was no memory for a slab, and drops its group once it got nowhere for the config's `grace`. `moq-net` never waits for memory. Small groups that moved to the heap can take up to half of the slabs' room beside them, which `allocated` leaves out. A track forgets its oldest gaps and evicted groups if there is no room to remember them. If no whole group can go, live edges that grow lose their oldest frames.
 - **Two tracks can't show one group.** It is in one track.
-- **What one reader reads.** `moq-net`'s has any number of ranges by time, finds their groups itself, and can take the newest first, or each as it comes. Ours reads one run of groups by their keys, in order. So its caller finds the first and last one of a range, and opens a reader for each range. What all of them ask the publisher for adds up to the same in both. Ours can't yet say [which group has a time](quest/m11/moq-track-session-api.md), nor take [the newest first](https://github.com/kixel-ai/rattle2/issues/206).
+- **What one reader reads.** `moq-net`'s has any number of ranges by time, finds their groups itself, and can take the newest first, or each as it comes. Ours reads one run of groups by their keys, in order. So its caller finds the first and last one of a range, and opens a reader for each range. What all of them ask the publisher for adds up to the same in both. A group's key is the time where it starts, so `newest` finds the one that a time is in. If that one ended by then, `moq-net` starts at the next one, and ours starts there. Ours can't yet take [the newest first](https://github.com/kixel-ai/rattle2/issues/206).
 - **Batches.** `moq-net` takes frames in batches, counts them as read before it gives them, and still gives them once their group is aborted. The scripts' readers take whole batches, or all that is there, where both count the same.
 - **Gaps.** `moq-net`'s reader decides that a missing group is too late when it takes the group before it, and ours when it comes to the gap. So ours still gives one that lands in between, in order. That shows only if the reader's range ends before the next group. A group whose reader has more time again is waited for again in ours, if nobody passed it yet.
 - **Who is told when.** The most patient reader says how long all of them wait for a missing group. If that one's budget shrinks, `moq-net` wakes the others when the old time is up, and ours at once.
@@ -2295,7 +2324,7 @@ What differs from `moq-net`, which the scripts leave out:
 - **Routes.** `moq-net` has a copy of a track for each route, and ours has one for all. So ours keeps what an old route gave, and asks the new one only for the rest. Both ask a route at most twice for the rest of a group, but `moq-net` counts a frame that a new route goes on with apart. If a route refuses the rest, `moq-net` waits for the next one, and ours leaves that to its caller.
 - **Asking again.** Ours remembers, and bills, which groups can be asked for again, and in `moq-net` that is any key. An answer stays in ours while its reader is in it, and in `moq-net` until the reader took it.
 - **Once a track ended,** ours forgets its gaps, makes room for what its readers have on record, and can still be asked for groups that it lost. `moq-net` bills those gaps until the track is gone, and makes no room. The scripts have no broadcast, so in them `moq-net`'s can't be asked any more, and [our own script](rattle/moq_track/src/cases.rt) tests that alone.
-- **Short of memory.** If all tracks together have too much, `moq-net` drops what readers took of live groups before it drops cold ones, and asks for the middle again if somebody wants it. Ours drops cold groups first, and a reader that fell off the front goes on where the group still has frames, and is told so.
+- **Short of memory.** If all tracks together have too much, `moq-net` drops what readers took of live groups before it drops cold ones, and asks for the middle again if somebody wants it. Ours drops cold groups first, and a reader that fell off the front goes on where the group still has frames, and is told which frame that is.
 
 **What moq's TypeScript does.** `just track-js` gives three of the scripts to [`js/net`](https://github.com/moq-dev/moq/tree/e0c7a57fbdca1d71c3e7b57f670f848f2e3d18a5/js/net), at the same commit, on 20,000 random inputs and the recorded ones. `asked` and `datagrams` always give what `moq-net` gives, but for the bytes that are kept in the end, which it has no name for. `late` does so for 99% of its inputs, if we don't count the frames that `js/net` still gives of a group before it says that it was dropped. We looked at a few of the other 1%, which most often have a dropped group or one without a frame:
 
@@ -2312,19 +2341,19 @@ What differs from `moq-net`, which the scripts leave out:
 
 | Frames of a group | Readers | `moq-net` | engine | |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 1 | 54,974 | 10,261 | −81% |
-| 1 of 64 B | 64 | 1,429,459 | 81,914 | −94% |
-| 1 of 64 B | 512 | 14,003,302 | 577,674 | −96% |
-| 30 of 64 B | 1 | 187,147 | 40,984 | −78% |
-| 30 of 64 B | 64 | 5,226,142 | 748,447 | −86% |
-| 30 of 64 B | 512 | 43,214,303 | 5,772,851 | −87% |
-| 30 of 1200 B | 1 | 175,020 | 40,610 | −77% |
-| 30 of 1200 B | 64 | 5,205,777 | 746,690 | −86% |
-| 30 of 1200 B | 512 | 43,009,130 | 5,757,004 | −87% |
+| 1 of 64 B | 1 | 55,046 | 10,349 | −81% |
+| 1 of 64 B | 64 | 1,413,129 | 81,759 | −94% |
+| 1 of 64 B | 512 | 13,872,437 | 575,257 | −96% |
+| 30 of 64 B | 1 | 188,526 | 40,819 | −78% |
+| 30 of 64 B | 64 | 5,210,323 | 742,758 | −86% |
+| 30 of 64 B | 512 | 43,101,442 | 5,726,367 | −87% |
+| 30 of 1200 B | 1 | 176,250 | 40,289 | −77% |
+| 30 of 1200 B | 64 | 5,190,988 | 740,599 | −86% |
+| 30 of 1200 B | 512 | 42,881,561 | 5,710,053 | −87% |
 
 Timestamps, budgets that change and the pace cost the engine 16% to 40% more for a group of one frame, 12% to 15% more for 30 frames and one reader, and nothing for 30 frames and more readers.
 
-These don't do the same work. `moq-net` locks, since its readers may be on other threads. The engine is for one thread, and copies each frame into a slab, where `moq-net` shares the caller's `Bytes`. That is why it takes more where payloads are large and few read them: 2.2 times as much for the recorded `ahead`, and 1.9 times for `datagrams`, of which `memcpy` and `memset` are 98% and 89%. For threads there would be [one engine each](#workers).
+These don't do the same work. `moq-net` locks, since its readers may be on other threads. The engine is for one thread, and copies each frame into a slab, where `moq-net` shares the caller's `Bytes`. That is why it takes more where payloads are large and few read them: 11 times as much for the recorded `ahead`, whose scripts fill new slabs with zeros most of the time, and 1.6 times for `datagrams`. `memcpy` and `memset` are 99% of `ahead`. For threads there would be [one engine each](#workers).
 
 [moq#13065](https://github.com/moq-dev/moq/pull/13065) made a group dearer for one reader, from 242,000 instructions to 375,000, through a relay's whole front. The engine has no such layer, so that number isn't compared here.
 
@@ -2397,7 +2426,7 @@ All this says nothing of longer tracks, of two tracks at once, or of a delivery 
 
 [Random scripts](generated/moq_session/tests/interpreter.rs), 5,000 in each run, go further: 40 bytes in each direction, any part of what waits, time that passes, and a session of any of these sizes. Each has to come to rest too. [Another kind](rattle/moq_session/src/life.rt), also 5,000, plays the life of a session: tokens that are granted, refused, changed, expire or are withdrawn, estimates and targets, GOAWAY and its deadline, with time that likes to stop right at a deadline or 1 ms before it. A ledger beside them says what each peer may have, and nothing else may come. [A third](rattle/moq_session/src/announcing.rt), 5,000 more, changes what each side announces, wants and grants, by the connection or by tokens that expire, with as few as 12 streams. In the end each shows just what the other announces and the rights let through.
 
-**It talks with `moq-net`.** `just parity moq_session` connects one of ours with one of `moq-net`'s, in memory. Each is publisher and subscriber, and client and server. They exchange whole tracks, 500 groups at once, and groups that `moq-net` ends without saying where. They join a live edge, update, unsubscribe and refuse. Each hears what the other announces, changes and ends, also as relays that trade routes. That follows the rights of either side as they change, come with a token, and expire.
+**It talks with `moq-net`.** `just parity moq_session` connects one of ours with one of `moq-net`'s, in memory. Each is publisher and subscriber, and client and server. They exchange whole tracks, 500 groups at once, and groups that `moq-net` ends without saying where. They join a live edge, start at a time, update, unsubscribe and refuse. Each hears what the other announces, changes and ends, also as relays that trade routes. That follows the rights of either side as they change, come with a token, and expire.
 
 **The Rust is tested** on [343 conversations](rattle/moq_session/cases.py) that Rattle's interpreter runs too, some with hostile bytes, in debug, release, AddressSanitizer, Miri, wasm32 and armv7. Four planted mistakes in the translator are seen.
 
@@ -2453,14 +2482,16 @@ Each has [a test](generated/moq_session/tests/announce.rs) that fails without it
 
 | Frames of a group | `moq-net` | ours | | steps |
 |---|---:|---:|---:|---:|
-| 1 of 64 B | 139,143 | 33,440 | −76% | 20,341 |
-| 30 of 64 B | 472,452 | 86,519 | −82% | 72,372 |
-| 30 of 1200 B | 475,689 | 275,406 | −42% | 148,113 |
-| 30 of 1200 B, each as it comes | 1,276,708 | 447,491 | −65% | 191,146 |
+| 1 of 64 B | 139,187 | 33,743 | −76% | 20,430 |
+| 30 of 64 B | 472,224 | 84,131 | −82% | 69,981 |
+| 30 of 1200 B | 475,461 | 269,171 | −43% | 142,211 |
+| 30 of 1200 B, each as it comes | 1,275,993 | 441,476 | −65% | 185,845 |
 
 These don't do the same work. `moq-net` also has timestamps and statistics, and works across threads. Ours copies each frame into a slab, which is what most of the third row is, where `moq-net` shares its bytes.
 
-**What it can't do:** timestamps, compression, datagrams, more than one range, a start at a time or within a group, and fetches. It refuses such a SUBSCRIBE with a reason, and resets such a stream. It announces broadcasts with their identity, but offers tracks without one, so it refuses a request for a certain identity too. It can't list a broadcast's tracks, mounts nothing elsewhere, and leaves out the announcements of versions before 07, which `moq` 0.23 drops. Two relays tell each other all, so between them announcements begin once each has the rights to all. After a GOAWAY, its node takes what goes through the session as the last choice. An endpoint has one session, so nothing here tests what that does to others. An update of the priority reaches the groups that start after it, but not those under way.
+**A subscriber without room** leaves a group's bytes to its stream, whose flow control then holds the publisher back. Only a group that gets nowhere for a second is lost, as `EVICTED`.
+
+**What it can't do:** timestamps of frames, compression, datagrams, more than one range and fetches. It refuses such a SUBSCRIBE with a reason, and resets such a stream. It announces broadcasts with their identity, but offers tracks without one, so it refuses a request for a certain identity too. It can't list a broadcast's tracks, mounts nothing elsewhere, and leaves out the announcements of versions before 07, which `moq` 0.23 drops. Two relays tell each other all, so between them announcements begin once each has the rights to all. After a GOAWAY, its node takes what goes through the session as the last choice. An endpoint has one session, so nothing here tests what that does to others. An update of the priority reaches the groups that start after it, but not those under way.
 
 The driver measures the bandwidth, and sends the padding that a peer asks for to find more of it. An application decides on tokens, and closes a session whose last right is gone if it wants that, as with `moq-net`. A peer has at most 8,192 bytes to hear of its rights in, a GOAWAY's address and our tokens 8,000, and a reason of over 1,000 is left out. [The plan](rattle/PORTING.md#6-session-drivers) has the rest.
 
@@ -3185,7 +3216,7 @@ None costs far more than the varint did: at most 3.2 times the lines, and 2.3 ti
 | **The index has what the listings say.** What was dropped doesn't come back, and a failed read drops an object only if a whole listing lacks it | **Proven** |
 | **A hole reads as skipped only where the source said so,** as lost elsewhere, and as neither if an object beside it can't say | **Proven** |
 | Keys, tables, the index, holes and the model do the same as moq's own | **Tested** by [`just parity moq_archive_objects`](parity/archive), which has both crates: 500,000 random inputs of each kind, in a copy of moq-archive that has our tests in it |
-| The Rust does the same as Rattle's interpreter | **Tested**, both crates on [3,253 inputs](rattle/moq_archive_objects/mir/cases.txt), and against [2,900 answers of moq's](rattle/moq_archive_objects/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 24th |
+| The Rust does the same as Rattle's interpreter | **Tested**, both crates on [3,253 inputs](rattle/moq_archive_objects/mir/cases.txt), and against [2,900 answers of moq's](rattle/moq_archive_objects/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes [5 to 22 of the first](#which-cases-miri-runs), and every 24th of the others |
 
 **Nothing compares the loader or the cuts with moq,** which has no loader with a budget and no cuts by size yet. Rattle's interpreter and the Rust agree on them. What happens at a cap is our choice too:
 
@@ -3704,6 +3735,7 @@ just test                       # test the Rust of all crates on each target tha
 just test slab --target asan    # do that for one crate on one target
 just miri                       # look for undefined behavior and leaks with Miri, in each crate that didn't pass before
 just miri -E 'package(slab)'    # do that for one crate or for tests by name, whatever passed before
+just miri-cases kongest kongest_cases  # choose again which recorded cases Miri runs of a test, once its answers changed
 just test-prove                 # test `snek` on true and false contracts, and with a damaged cache
 just snek-bugs                  # check that the tests of `snek` see mistakes in it
 just stdlib                     # prove the standard library from source instead, which takes minutes

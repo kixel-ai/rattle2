@@ -4,32 +4,24 @@ use av1_sequence::{Error, ObuHeader, SequenceHeader};
 
 mod said;
 
-fn inputs() -> impl Iterator<Item = (Box<[u8]>, u64)> {
-    include_str!("../../../rattle/av1_sequence/moq.txt")
-        .lines()
-        .map(|line| {
-            let [_, hex, answer] = line.split(' ').collect::<Vec<_>>()[..] else {
-                panic!("{line} has other than 3 parts")
-            };
-            let bytes = (0..hex.len() / 2)
-                .map(|it| u8::from_str_radix(&hex[2 * it..2 * it + 2], 16).expect("hexadecimal"));
-            (bytes.collect(), answer.parse().expect("a hash"))
-        })
-}
-
 #[test]
 fn moq_mux_agrees() {
-    let mut count = 0;
-    for (index, (unit, answer)) in inputs().enumerate() {
-        count += 1;
-        // Miri would take long for all.
-        if cfg!(miri) && index % 24 != 5 {
-            continue;
-        }
+    let recorded = include_str!("../../../rattle/av1_sequence/moq.txt");
+    let list = include_str!("miri/moq_mux_agrees.txt");
+    for [line] in chosen::lines(list, &[[recorded]], chosen::of_script) {
+        let [_, hex, answer] = line.split(' ').collect::<Vec<_>>()[..] else {
+            panic!("{line} has other than 3 parts")
+        };
+        let unit: Box<[u8]> = (0..hex.len() / 2)
+            .map(|it| u8::from_str_radix(&hex[2 * it..2 * it + 2], 16).expect("hexadecimal"))
+            .collect();
         let header = SequenceHeader::parse(&unit);
-        assert_eq!(said::hash(&header), answer, "{unit:02x?}\n{header:?}");
+        assert_eq!(
+            said::hash(&header).to_string(),
+            answer,
+            "{line}\n{header:?}"
+        );
     }
-    assert!(count > 100);
 }
 
 /// What a catalog needs of a clip that SVT-AV1 wrote, as a caller reads it.

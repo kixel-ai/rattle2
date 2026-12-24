@@ -13,6 +13,7 @@ members = [
   "parity",
   "rattle-ir",
   "record",
+  "record/chosen",
   "record/marks",
   "slab",
   "snek",
@@ -43,6 +44,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(mir2rs_scalar)"] }
 undocumented_unsafe_blocks = "deny"
 
 [workspace.dependencies]
+chosen = { path = "record/chosen" }
 getrandom = "0.4"
 kio = "0.7.3"
 mir2llvm = { path = "mir2llvm" }

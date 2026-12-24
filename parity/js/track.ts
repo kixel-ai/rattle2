@@ -35,6 +35,7 @@ const { Producer } = await load("net/src/track.ts");
 const { Producer: Datagrams } = await load("net/src/datagram.ts");
 const { Pool } = await load("net/src/cache.ts");
 const { hooks } = await load("net/src/internal.ts");
+const { StreamCode, StreamError } = await load("net/src/error.ts");
 const { Timescale, Timestamp } = await load("net/src/time.ts");
 const { Duration } = await load("clock/src/index.ts");
 const { Manual } = await load("clock/src/test.ts");
@@ -281,7 +282,9 @@ const late: Script = async (bytes, tell) => {
 				tell(6, 0);
 				return false;
 			}
-			tell(isLate || group.closed.peek() instanceof Error ? 4 : 3, group.start);
+			const why = group.closed.peek();
+			const isOld = isLate || (why instanceof StreamError && why.code === StreamCode.Old);
+			tell(isOld ? 4 : why instanceof Error ? 11 : 3, group.start);
 			it.now = undefined;
 			return true;
 		}
@@ -418,7 +421,7 @@ async function run(script: Script, bytes: Uint8Array): Promise<bigint[]> {
 function undrained(words: bigint[]): bigint[] {
 	const kept: bigint[] = [];
 	for (let at = 0; at < words.length; at += 2) {
-		while (words[at] === 4n && kept.at(-2) === 2n) kept.splice(-2);
+		while ((words[at] === 4n || words[at] === 11n) && kept.at(-2) === 2n) kept.splice(-2);
 		kept.push(words[at], words[at + 1]);
 	}
 	return kept;

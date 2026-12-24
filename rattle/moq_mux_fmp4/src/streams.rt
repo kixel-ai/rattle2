@@ -54,6 +54,11 @@ pub struct Stream {
     sources: Vec<Source>,
 }
 
+/// Names in the order of the numbers.
+fn name(track: u32) -> Vec<u8> {
+    track.to_be_bytes().to_vec()
+}
+
 impl Stream {
     /// `share` is how much each track reads before the init segment is written, if not the usual.
     pub fn new(tracks: &[Track], cap: Option<u64>, share: Option<u64>) -> Result<Stream, u8> {
@@ -62,7 +67,7 @@ impl Stream {
         let mut track: u32 = 0;
         for it in tracks.iter() {
             track = track.wrapping_add(1);
-            order.add(lane(it.kind, track, it.has_cadence, it.is_described || !it.kind.is_video)?);
+            order.add(name(track), lane(it.kind, track, it.has_cadence, it.is_described || !it.kind.is_video)?);
             sources.push(Source { is_opus: is_opus(it.kind), arrived: VecDeque::new() });
         }
         Ok(Stream { order, sources })

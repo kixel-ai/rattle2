@@ -2,7 +2,7 @@
 //! leaves open, and once was wrong.
 
 use moq_session::{
-    Config, Endpoint, Event, Limits, Probing, Reader, Rights, Start, Step, Stream, Track,
+    Config, Endpoint, Event, Limits, Origin, Probing, Reader, Rights, Start, Step, Stream, Track,
 };
 
 /// The code of a group that took too long.
@@ -34,7 +34,7 @@ impl Lane {
             sender,
             receiver: None,
             is_bidi,
-            is_group: !is_bidi && sender.serial() > 0,
+            is_group: !is_bidi && sender.serial() > 1,
             bytes: Vec::new(),
             is_full: false,
             fin: false,
@@ -464,7 +464,8 @@ fn a_track_survives_a_subscription_that_never_was() {
     let track = other.open_track().unwrap();
     let none = other.subscribe("a", &long, Start::Oldest, None, 0, track);
     assert!(none.is_none());
-    for (mut end, track, opens) in [(end, sink, 65), (other, track, 1)] {
+    // Two are for the SETUP and announcements.
+    for (mut end, track, opens) in [(end, sink, 66), (other, track, 2)] {
         let mut opened = 0;
         loop {
             match end.next() {
@@ -611,8 +612,8 @@ fn an_end_at_a_time_includes_its_group() {
                 }
             }
         }
-        // One stream has its SETUP.
-        assert_eq!(groups, count + 1, "{time}");
+        // One stream has its SETUP, and one its announcements.
+        assert_eq!(groups, count + 2, "{time}");
     }
 }
 
@@ -732,8 +733,8 @@ fn a_request_for_a_certain_broadcast_finds_none() {
                 }
             }
             assert_eq!(resets, vec![UNROUTABLE; usize::from(is_pinned)], "{wire:?}");
-            // One has its SETUP.
-            assert_eq!(groups, if is_pinned || at == 4 { 1 } else { 2 }, "{wire:?}");
+            // One has its SETUP, and one its announcements.
+            assert_eq!(groups, if is_pinned || at == 4 { 2 } else { 3 }, "{wire:?}");
         }
     }
 }
@@ -864,13 +865,13 @@ fn large(streams: u32) -> Endpoint {
 /// Nine tracks of 40 groups want more streams than a session has. In Miri, one does in the smallest session.
 #[test]
 fn a_full_table_loses_no_group() {
-    let (streams, count) = if cfg!(miri) { (8, 1) } else { (256, 9) };
+    let (streams, count) = if cfg!(miri) { (12, 1) } else { (256, 9) };
     let mut pair = Pair::new(large(streams), large(256));
     let all = tracks(&mut pair, 0, count);
     pair.is_stuck = true;
     pair.settle();
-    // As many as there are streams for groups.
-    assert_eq!(pair.groups(), streams as usize / 4);
+    // As many as there are streams for groups, but for the one with announcements.
+    assert_eq!(pair.groups(), streams as usize / 4 - 1);
     pair.is_stuck = false;
     for at in 0..pair.lanes.len() {
         pair.write(at);
@@ -882,7 +883,7 @@ fn a_full_table_loses_no_group() {
 /// Groups that wait for the peer to take them don't keep out the peer's.
 #[test]
 fn both_sides_can_be_full() {
-    for (streams, count) in [(8, 1), (256, 9)] {
+    for (streams, count) in [(12, 1), (256, 9)] {
         if cfg!(miri) && count > 1 {
             continue;
         }
@@ -1086,6 +1087,7 @@ fn side(is_client: bool, streams: u32, path: Option<&str>) -> Endpoint {
         is_client,
         takes_tokens: !is_client,
         probing: Probing::None,
+        origin: Origin::new(7),
     };
     Endpoint::with_config(1 << 16, 64, 256, config, Rights::none(), path, None)
 }
@@ -1180,10 +1182,10 @@ fn an_application_hears_that_a_grant_is_over() {
 /// It waits until one ends.
 #[test]
 fn a_goaway_needs_no_free_stream() {
-    let mut pair = Pair::new(side(false, 8, None), side(true, 8, None));
-    // Two tokens have the only streams of their kind.
-    let tokens = [b"a", b"b"].map(|it| pair.ends[1].present(it).unwrap());
-    assert!(pair.ends[1].present(b"c").is_none());
+    let mut pair = Pair::new(side(false, 12, None), side(true, 12, None));
+    // Three tokens have the only streams of their kind.
+    let tokens = [b"a", b"b", b"c"].map(|it| pair.ends[1].present(it).unwrap());
+    assert!(pair.ends[1].present(b"d").is_none());
     pair.settle();
     assert!(pair.ends[1].goaway("", None));
     pair.settle();

@@ -16,7 +16,7 @@ use moq_net::{
     Client, Error, Prefix, Prefixes, Server, Session, SessionError, StreamError, Version,
 };
 use moq_session::{
-    Config, Endpoint, Estimate, Event, Limits, Probing, Rights, Start, Stream, Token,
+    Config, Endpoint, Estimate, Event, Limits, Origin, Probing, Rights, Start, Stream, Token,
 };
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -27,7 +27,7 @@ const UNAUTHORIZED: u32 = 2;
 const EXPIRED: u32 = 0x18;
 const GOAWAY_TIMEOUT: u32 = 0x10;
 
-fn run(test: impl Future<Output = ()>) {
+pub fn run(test: impl Future<Output = ()>) {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .start_paused(true)
@@ -141,7 +141,7 @@ impl Transport for Metered {
 }
 
 /// What the test sees and sets of moq-net's transport.
-struct Meter {
+pub struct Meter {
     rate: Arc<AtomicU64>,
     probe: Probe,
 }
@@ -180,6 +180,7 @@ fn endpoint(is_client: bool, rights: Rights) -> Endpoint {
         is_client,
         takes_tokens: true,
         probing: Probing::Increase,
+        origin: Origin::new(7),
     };
     let (path, token) = if is_client {
         (Some("/x"), Some(&b"setup"[..]))
@@ -190,9 +191,13 @@ fn endpoint(is_client: bool, rights: Rights) -> Endpoint {
 }
 
 /// moq-net dials us.
-async fn dialled(client: Client, rights: Rights) -> (Session, Driver, Meter) {
+pub async fn dialled(client: Client, rights: Rights) -> (Session, Driver, Meter) {
+    dial(client, endpoint(false, rights)).await
+}
+
+pub async fn dial(client: Client, endpoint: Endpoint) -> (Session, Driver, Meter) {
     let (theirs, meter, ours) = transports();
-    let mut driver = Driver::new(endpoint(false, rights), ours);
+    let mut driver = Driver::new(endpoint, ours);
     let client = client.with_versions(version().into());
     let connecting = client.connect(kio::clock::now(), theirs);
     let (session, theirs) = during(&mut driver, connecting).await.unwrap();
@@ -201,7 +206,7 @@ async fn dialled(client: Client, rights: Rights) -> (Session, Driver, Meter) {
 }
 
 /// We dial moq-net, which admits us.
-async fn accepted<T>(
+pub async fn accepted<T>(
     server: Server,
     rights: Rights,
     admit: impl FnOnce(&mut Handshake) -> T,
@@ -217,11 +222,11 @@ async fn accepted<T>(
     (session, driver, meter, admitted)
 }
 
-fn beneath(path: &str) -> Prefixes {
+pub fn beneath(path: &str) -> Prefixes {
     path.parse::<Prefix>().unwrap().into()
 }
 
-fn may_subscribe(path: &str) -> Rights {
+pub fn may_subscribe(path: &str) -> Rights {
     let mut rights = Rights::none();
     assert!(rights.subscribe(path));
     rights
@@ -240,11 +245,11 @@ async fn event(driver: &mut Driver) -> Event {
     .await
 }
 
-async fn granted(driver: &mut Driver, token: Token) {
+pub async fn granted(driver: &mut Driver, token: Token) {
     assert!(matches!(event(driver).await, Event::Granted(it) if it.serial() == token.serial()));
 }
 
-async fn token(driver: &mut Driver, wanted: &[u8]) -> Stream {
+pub async fn token(driver: &mut Driver, wanted: &[u8]) -> Stream {
     let Event::Token(it) = event(driver).await else {
         panic!("no token came")
     };

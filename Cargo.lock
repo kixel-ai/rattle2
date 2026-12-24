@@ -657,6 +657,7 @@ dependencies = [
 name = "kuic_recovery"
 version = "0.0.0"
 dependencies = [
+ "klaw",
  "mir2rs",
 ]
 
@@ -1057,6 +1058,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "pyo3-build-config"
+version = "0.30.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "70130e2b6dd1ee589a8788026a429561ca5c40fa7a2fa7914c2282eddae24700"
+dependencies = [
+ "target-lexicon",
+]
+
+[[package]]
+name = "pyo3-ffi"
+version = "0.30.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e7ff73c555c286d212d4ce7e5fbda845a973c4f61bd5f160f5f2c3c2a04d1c4"
+dependencies = [
+ "libc",
+ "pyo3-build-config",
+]
+
+[[package]]
 name = "qmux"
 version = "0.0.0"
 dependencies = [
@@ -1292,7 +1312,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "rattle2-spike"
+name = "rattle2_spike"
 version = "0.0.0"
 dependencies = [
  "spike",
@@ -1664,6 +1684,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "snek-python"
+version = "0.0.0"
+dependencies = [
+ "pyo3-ffi",
+ "snek-std",
+]
+
+[[package]]
 name = "snek-std"
 version = "0.0.0"
 dependencies = [
@@ -1748,6 +1776,12 @@ dependencies = [
  "quote",
  "unicode-ident",
 ]
+
+[[package]]
+name = "target-lexicon"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8c447be3a2abfa84b2d91680c56600bd6b2873866de27b36ec911be705e291da"
 
 [[package]]
 name = "tempfile"
@@ -1944,6 +1978,10 @@ version = "0.0.0"
 dependencies = [
  "mir2rs",
 ]
+
+[[package]]
+name = "waits"
+version = "0.0.0"
 
 [[package]]
 name = "wasi"

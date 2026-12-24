@@ -1,0 +1,325 @@
+//! A rendition of the catalog, and the track that an init segment declares for it.
+
+use std::time::Duration;
+
+use moq_mux_core::time::Timescale;
+use mux_carry::{CarryError, Said, Source};
+use mux_cut::muxer::Muxer;
+use mux_init::boxes::{self, Track};
+use mux_init::entry::{self, Audio, AudioCodec, Av1, Colour, InitError, Turn, Video, VideoCodec, Vp9};
+use mux_order::lane::Kind;
+
+/// A track of the catalog.
+#[derive(Clone, Drop)]
+pub struct Rendition {
+    /// 0 to 4 are H.264, H.265, AV1, VP8 and VP9. 5 to 7 are Opus, AAC and FLAC. 8 is another video, and the rest other audio.
+    pub codec: u8,
+    /// The numbers of the codec's string.
+    pub details: [u8; 8],
+    /// Its H.264 or H.265 has parameter sets in the samples.
+    pub is_in_band: bool,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub framerate: Option<f64>,
+    /// How many frames ahead a frame is decoded, if the catalog says.
+    pub reorder: Option<u8>,
+    /// The primaries, the transfer, the matrix, and whether the range is full.
+    pub colour: Option<(Option<u8>, Option<u8>, Option<u8>, Option<bool>)>,
+    /// 0 if the catalog doesn't say, or else how many quarters it turns the picture, where 4 is upright.
+    pub turns: u8,
+    /// How wide the picture is shown, for how high.
+    pub aspect: (Option<u32>, Option<u32>),
+    pub sample_rate: u32,
+    pub channels: u32,
+    pub has_layout: bool,
+    pub bitrate: Option<u64>,
+    pub language: Option<Vec<u8>>,
+    pub record: Option<Vec<u8>>,
+    /// The record is the catalog's.
+    pub is_catalogs: bool,
+    /// The init segment of a track in CMAF.
+    pub init: Option<Vec<u8>>,
+}
+
+impl Rendition {
+    pub fn is_video(&self) -> bool
+        ensures { result ≡ specs.is_video self.now }
+    {
+        self.codec < 5 || self.codec == 8
+    }
+}
+
+fn colour(it: &Rendition) -> Option<Colour> {
+    let (primaries, transfer, matrix, is_full) = it.colour?;
+    Some(Colour { primaries, transfer, matrix, is_full })
+}
+
+fn turn(it: &Rendition) -> Option<Turn> {
+    match it.turns {
+        1 => Some(Turn::Quarter),
+        2 => Some(Turn::Half),
+        3 => Some(Turn::ThreeQuarter),
+        4 => Some(Turn::Upright),
+        _ => None,
+    }
+}
+
+fn aspect(it: &Rendition) -> Option<(u32, u32)> {
+    Some((it.aspect.0?, it.aspect.1?))
+}
+
+fn language(it: &Rendition) -> Option<&[u8]> {
+    match &it.language {
+        Some(language) => Some(language.as_slice()),
+        None => None,
+    }
+}
+
+fn record(it: &Rendition) -> Option<&[u8]> {
+    match &it.record {
+        Some(record) => Some(record.as_slice()),
+        None => None,
+    }
+}
+
+fn video(it: &Rendition) -> Video<'_> {
+    let [a, b, c, d, e, f, g, h] = it.details;
+    Video {
+        codec: match it.codec {
+            0 => VideoCodec::H264 { in_band: it.is_in_band },
+            1 => VideoCodec::H265 { in_band: it.is_in_band },
+            2 => VideoCodec::Av1(Av1 {
+                profile: a,
+                level: b,
+                is_high: c % 2 == 1,
+                bit_depth: d,
+                is_mono: e % 2 == 1,
+                is_half_wide: f % 2 == 1,
+                is_half_high: g % 2 == 1,
+                sample_position: h,
+            }),
+            3 => VideoCodec::Vp8,
+            4 => VideoCodec::Vp9(Vp9 {
+                profile: a,
+                level: b,
+                bit_depth: c,
+                subsampling: d,
+                primaries: e,
+                transfer: f,
+                matrix: g,
+                is_full: h % 2 == 1,
+            }),
+            _ => VideoCodec::Other,
+        },
+        width: it.width,
+        height: it.height,
+        colour: colour(it),
+        record: record(it),
+        is_catalogs: it.is_catalogs,
+        turn: turn(it),
+        aspect: aspect(it),
+    }
+}
+
+fn audio(it: &Rendition) -> Audio<'_> {
+    Audio {
+        codec: match it.codec {
+            5 => AudioCodec::Opus,
+            6 => AudioCodec::Aac,
+            7 => AudioCodec::Flac,
+            _ => AudioCodec::Other,
+        },
+        sample_rate: it.sample_rate,
+        channels: it.channels,
+        has_layout: it.has_layout,
+        bitrate: it.bitrate,
+        language: language(it),
+        record: record(it),
+    }
+}
+
+/// What a track's own init segment says.
+fn source(it: &Rendition) -> Option<Result<Source, CarryError>> {
+    match &it.init {
+        Some(init) => Some(Source::read(init.as_slice())),
+        None => None,
+    }
+}
+
+/// Whether we don't refuse what moq-mux may take.
+pub fn takes(it: &Rendition) -> bool {
+    match source(it) {
+        Some(Err(CarryError::Unsupported)) => false,
+        _ => true,
+    }
+}
+
+/// The ticks per second of a track, and the nanoseconds of a frame that says nothing.
+pub fn scale(it: &Rendition) -> (u64, Option<u128>) {
+    let own = match source(it) {
+        Some(Ok(source)) => Some(source.scale() as u64),
+        _ => None,
+    };
+    if it.is_video() {
+        let frame = match mux_scale::cadence(it.framerate) {
+            Some(cadence) => Some(cadence.frame.as_nanos()),
+            None => None,
+        };
+        (mux_scale::video(own, it.framerate), frame)
+    } else {
+        let profile = if it.codec == 6 { Some(it.details[0]) } else { None };
+        let frame = match mux_scale::audio_frame(profile, it.sample_rate) {
+            Some(frame) => Some(frame.as_nanos()),
+            None => None,
+        };
+        (mux_scale::audio(own, it.sample_rate), frame)
+    }
+}
+
+/// Why a rendition can't be declared.
+#[derive(Debug, Clone, Copy, Drop, PartialEq, Eq)]
+pub enum DeclareError {
+    /// As its catalog says it.
+    Init(InitError),
+    /// As its own init segment does.
+    Carry(CarryError),
+}
+
+/// A track of an init segment.
+#[derive(Debug, Clone, Drop)]
+pub struct Declared {
+    pub track: Track,
+    /// The brands of its own segment.
+    pub brands: Option<Vec<u8>>,
+    /// Nobody stated the head of its Opus.
+    pub is_guess: bool,
+}
+
+/// Declares a rendition as the track of this number and scale.
+pub fn declared(id: u32, scale: u64, it: &Rendition) -> Result<Declared, DeclareError> {
+    let Some(source) = source(it) else {
+        let track = if it.is_video() { entry::video(id, scale, &video(it)) } else { entry::audio(id, scale, &audio(it)) };
+        let track = track.map_err(DeclareError::Init)?;
+        return Ok(Declared { track, brands: None, is_guess: it.codec == 5 && it.record.is_none() });
+    };
+    let source = source.map_err(DeclareError::Carry)?;
+    let brands = source.brands.clone();
+    // The catalog has the turn and the shape of a video, and the language of audio.
+    let said = if it.is_video() {
+        Said { language: None, turn: turn(it), aspect: aspect(it) }
+    } else {
+        Said { language: language(it), turn: None, aspect: None }
+    };
+    Ok(Declared { track: source.track(id, scale, said).map_err(DeclareError::Carry)?, brands, is_guess: false })
+}
+
+/// The brands that a file has if none of its tracks has an init segment of its own: `isom` 512, and `isom`, `iso6` and `mp41`.
+const BRANDS: &[u8] = b"isom\x00\x00\x02\x00isomiso6mp41";
+
+/// The init segment of a file with these tracks, or `None` if a box would be too large to say.
+pub fn segment(all: Vec<Declared>) -> Option<Vec<u8>>
+    ensures { (out : _) → result ≡ Some out → specs.IsSegment all out }
+{
+    let mut brands = None;
+    let mut tracks = Vec::with_capacity(all.len());
+    'all: for it in all {
+        if brands.is_none() {
+            brands = it.brands;
+        }
+        tracks.push(it.track);
+    }
+    let brands = brands.unwrap_or_else(|| BRANDS.to_vec());
+    boxes::init(brands.as_slice(), tracks.as_slice())
+}
+
+/// How many macroblocks the frames have that an H.264 decoder of a level can keep.
+fn h264_room(profile: u8, constraints: u8, level: u8) -> Option<u64> {
+    // This flag makes 11 the level 1b.
+    let is_1b = level == 11 && constraints & 0x10 != 0 && matches!(profile, 66 | 77 | 88);
+    Some(match level {
+        _ if is_1b => 396,
+        9 | 10 => 396,
+        11 => 900,
+        12 | 13 | 20 => 2_376,
+        21 => 4_752,
+        22 | 30 => 8_100,
+        31 => 18_000,
+        32 => 20_480,
+        40 | 41 => 32_768,
+        42 => 34_816,
+        50 => 110_400,
+        51 | 52 => 184_320,
+        60 | 61 | 62 => 696_320,
+        _ => return None,
+    })
+}
+
+/// How many samples the largest picture of an H.265 level has.
+fn h265_picture(level: u8) -> Option<u64>
+    ensures { (it : ℕ) → result ≡ Some it → it ≤ 35651584 }
+{
+    Some(match level {
+        30 => 36_864,
+        60 => 122_880,
+        63 => 245_760,
+        90 => 552_960,
+        93 => 983_040,
+        120 | 123 => 2_228_224,
+        150 | 153 | 156 => 8_912_896,
+        180 | 183 | 186 => 35_651_584,
+        _ => return None,
+    })
+}
+
+/// How many frames ahead the level of an H.264 or H.265 allows a frame to be decoded, if its pictures have a size.
+fn level_reorder(it: &Rendition) -> Option<u64> {
+    let [a, b, c, _, _, _, g, _] = it.details;
+    let (width, height) = (it.width? as u64, it.height? as u64);
+    if it.codec == 0 {
+        let blocks = width.div_ceil(16) * height.div_ceil(16);
+        if blocks == 0 {
+            return None;
+        }
+        return Some(h264_room(a, b, c)? / blocks);
+    }
+    let (size, most) = (width * height, h265_picture(g)?);
+    Some(if size <= most / 4 {
+        15
+    } else if size <= most / 2 {
+        11
+    } else if size <= 3 * most / 4 {
+        7
+    } else {
+        5
+    })
+}
+
+/// How many frames ahead a frame can be decoded at most: moq-mux's `max_reorder`.
+pub fn deepest(it: &Rendition) -> u8 {
+    let usual = match it.codec {
+        1 => 15,
+        2 | 3 | 4 => return 0,
+        _ => 16,
+    };
+    if it.codec > 1 {
+        return usual;
+    }
+    match level_reorder(it) {
+        Some(most) => u8::try_from(most.min(16)).unwrap_or(usual),
+        None => usual,
+    }
+}
+
+/// How the fragments of a rendition are cut, as the track of this number and scale. Nothing describes it yet.
+pub fn kind(track: u32, timescale: Timescale, it: &Rendition) -> Kind {
+    let (_, cadence) = scale(it);
+    let cadence = match cadence {
+        Some(cadence) => u64::try_from(cadence).ok(),
+        None => None,
+    };
+    let is_video = it.is_video();
+    let deepest = if is_video { deepest(it) } else { 0 };
+    let depth = if is_video { it.reorder } else { None };
+    let muxer = Muxer { track, timescale, is_video, cadence: 0, depth, may_reorder: deepest > 0 };
+    Kind { muxer, cadence, deepest, is_described: false }
+}

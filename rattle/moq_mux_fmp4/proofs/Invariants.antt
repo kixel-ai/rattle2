@@ -1,0 +1,13 @@
+-- Why the loops end that take what the export wants.
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.moq_mux_fmp4.crate.given use catalogs-impl-Drop-for-Broadcast-drop-given, catalogs-impl-Reader-perform-given
+from RattleGenerated.Prelude use ⊤
+from native.List use length
+
+abbrev pub catalogs-impl-Reader-perform {𝓁} : catalogs-impl-Reader-perform-given {𝓁, _}
+catalogs-impl-Reader-perform = record { acts = λ _. ⊤; acts-measure = λ now. length now.acts; }
+
+abbrev pub catalogs-impl-Drop-for-Broadcast-drop {𝓁} : catalogs-impl-Drop-for-Broadcast-drop-given {𝓁, _}
+catalogs-impl-Drop-for-Broadcast-drop = record { acts = λ _. ⊤; acts-measure = λ now. length now.acts; }

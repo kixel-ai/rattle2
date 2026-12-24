@@ -1,0 +1,82 @@
+-- What is kept of a peer's claims stays within its limits.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Kept ⦃this_target : ThisTarget⦄ where
+
+use Rattle.session_asks.crate.needs as needs
+from Rattle.session_asks.crate.proofs.Totals use as_long, lent, longer, put, removed, shorter
+from Rattle.session_asks.specs use bytes_of, places_of
+
+pub held-impl-Claims-insert-invariant_of-self-2 {𝓁} : needs.held-impl-Claims-insert-invariant_of-self-2-goal {𝓁}
+held-impl-Claims-insert-invariant_of-self-2 known =
+    grind (put bytes_of known.insert-2.ensures.value.1, put places_of known.insert-2.ensures.value.1)
+
+pub held-impl-Claims-insert-returns {𝓁} : needs.held-impl-Claims-insert-returns-goal {𝓁}
+held-impl-Claims-insert-returns known = grind (longer known.insert-2.ensures.value.1)
+
+pub held-impl-Claims-remove-invariant_of-self {𝓁} : needs.held-impl-Claims-remove-invariant_of-self-goal {𝓁}
+held-impl-Claims-remove-invariant_of-self known =
+    grind (removed bytes_of known.remove-held.ensures.removes.1, removed places_of known.remove-held.ensures.removes.1)
+
+pub held-impl-Claims-remove-returns-in_err-held {𝓁} : needs.held-impl-Claims-remove-returns-in_err-held-goal {𝓁}
+held-impl-Claims-remove-returns-in_err-held known = grind (shorter known.remove-held.ensures.removes.1)
+
+pub held-impl-Claims-remove-invariant_of-self-2 {𝓁} : needs.held-impl-Claims-remove-invariant_of-self-2-goal {𝓁}
+held-impl-Claims-remove-invariant_of-self-2 known =
+    grind (removed bytes_of known.remove-held.ensures.removes.1, removed places_of known.remove-held.ensures.removes.1)
+
+pub held-impl-Claims-remove-returns {𝓁} : needs.held-impl-Claims-remove-returns-goal {𝓁}
+held-impl-Claims-remove-returns known = grind (shorter known.remove-held.ensures.removes.1)
+
+pub held-impl-Claims-update-invariant_of-self-2 {𝓁} : needs.held-impl-Claims-update-invariant_of-self-2-goal {𝓁}
+held-impl-Claims-update-invariant_of-self-2 known =
+    grind (lent bytes_of known.get_mut-held.result known.get_mut-held.ensures.value,
+      lent places_of known.get_mut-held.result known.get_mut-held.ensures.value)
+
+pub held-impl-Claims-update-returns {𝓁} : needs.held-impl-Claims-update-returns-goal {𝓁}
+held-impl-Claims-update-returns known = grind (as_long known.get_mut-held.result known.get_mut-held.ensures.value)
+
+pub held-impl-Claims-attribute-invariant_of-self-2 {𝓁} : needs.held-impl-Claims-attribute-invariant_of-self-2-goal {𝓁}
+held-impl-Claims-attribute-invariant_of-self-2 known =
+    grind (lent bytes_of known.get_mut-held.result known.get_mut-held.ensures.value,
+      lent places_of known.get_mut-held.result known.get_mut-held.ensures.value)
+
+pub held-impl-Claims-attribute-returns {𝓁} : needs.held-impl-Claims-attribute-returns-goal {𝓁}
+held-impl-Claims-attribute-returns known = grind (as_long known.get_mut-held.result known.get_mut-held.ensures.value)
+
+pub held-impl-Claims-file-overflow_sub-others {𝓁} : needs.held-impl-Claims-file-overflow_sub-others-goal {𝓁}
+held-impl-Claims-file-overflow_sub-others known =
+    grind (lent places_of known.get_mut-held.result known.get_mut-held.ensures.value)
+
+pub held-impl-Claims-file-invariant_of-self-then-len-claims {𝓁} : needs.held-impl-Claims-file-invariant_of-self-then-len-claims-goal {𝓁}
+held-impl-Claims-file-invariant_of-self-then-len-claims known =
+    grind (lent bytes_of known.get_mut-held.result known.get_mut-held.ensures.value,
+      lent places_of known.get_mut-held.result known.get_mut-held.ensures.value)
+
+pub held-impl-Claims-file-returns-then-len-claims {𝓁} : needs.held-impl-Claims-file-returns-then-len-claims-goal {𝓁}
+held-impl-Claims-file-returns-then-len-claims known = grind (as_long known.get_mut-held.result known.get_mut-held.ensures.value)
+
+pub held-impl-Claims-file-invariant_of-self-2 {𝓁} : needs.held-impl-Claims-file-invariant_of-self-2-goal {𝓁}
+held-impl-Claims-file-invariant_of-self-2 known =
+    grind (lent bytes_of known.get_mut-held.result known.get_mut-held.ensures.value,
+      lent places_of known.get_mut-held.result known.get_mut-held.ensures.value)
+
+pub held-impl-Claims-file-returns {𝓁} : needs.held-impl-Claims-file-returns-goal {𝓁}
+held-impl-Claims-file-returns known = grind (as_long known.get_mut-held.result known.get_mut-held.ensures.value)
+
+-- ---- With the routes
+
+pub routed-impl-Routed-name_route-invariant_of-self {𝓁} : needs.routed-impl-Routed-name_route-invariant_of-self-goal {𝓁}
+routed-impl-Routed-name_route-invariant_of-self known = grind (longer known.insert-2.ensures.value.1)
+
+pub routed-impl-Routed-route_end-invariant_of-self {𝓁} : needs.routed-impl-Routed-route_end-invariant_of-self-goal {𝓁}
+routed-impl-Routed-route_end-invariant_of-self known = grind (shorter known.remove-route.ensures.removes.1)
+
+pub routed-impl-Routed-route_end-invariant_of-self-2 {𝓁} : needs.routed-impl-Routed-route_end-invariant_of-self-2-goal {𝓁}
+routed-impl-Routed-route_end-invariant_of-self-2 known = grind (shorter known.remove-route.ensures.removes.1)
+
+pub routed-impl-Routed-put_under-invariant_of-self-2 {𝓁} : needs.routed-impl-Routed-put_under-invariant_of-self-2-goal {𝓁}
+routed-impl-Routed-put_under-invariant_of-self-2 known = grind (as_long known.get_mut.result known.get_mut.ensures.value)
+
+pub routed-impl-Routed-take_from-invariant_of-self {𝓁} : needs.routed-impl-Routed-take_from-invariant_of-self-goal {𝓁}
+routed-impl-Routed-take_from-invariant_of-self known = grind (as_long known.get_mut.result known.get_mut.ensures.value)

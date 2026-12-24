@@ -52,7 +52,7 @@ UNIT = [
     ("plan.rs", "each(\"--only\", only.iter().cloned())", "each(\"--only\", only.iter().take(1).cloned())"),
     ("plan.rs", "self != Kind::Trial", "true || self != Kind::Trial"),
     ("plan.rs", "            .chain(ran.iter().map(|it| it.0))\n", ""),
-    ("plan.rs", "            draft\n                .reads(Some(print), slice)\n", "            draft\n                .reads(Some(print), slice)\n                .reads(Some(mir), path.clone())\n"),
+    ("plan.rs", "            draft\n                .reads(Some(print), slice)\n", "            draft\n                .reads(Some(print), slice)\n                .reads(Some(mir), own.file(\"mir\"))\n"),
     # What Rattle prints.
     ("goals.rs", "        reader.take(line);", "        if line.len() < 200 {\n            reader.take(line);\n        }"),
     ("goals.rs", "            if printed != report.problems.len()", "            if printed < report.problems.len()"),

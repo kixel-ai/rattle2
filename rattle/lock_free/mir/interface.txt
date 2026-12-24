@@ -18,6 +18,7 @@ public_type lock_free::block::Block {
 }
 public_fn "lock_free::block::impl-Block::empty" {
     on "Block" "lock_free::block::Block"
+    total
     parameter key "Key" "history::Seen"
     parameter log "&mut Seen" "history::Seen"
     result "Block" "lock_free::block::Block"
@@ -28,6 +29,7 @@ public_fn "lock_free::block::impl-Block::empty" {
 public_fn "lock_free::block::impl-Block::fill" {
     doc Replaces its samples by the first of these, as the next block of the log. It returns how many fit.
     on "Block" "lock_free::block::Block"
+    total
     receiver "&mut self" "lock_free::block::Block"
     parameter seq "u64"
     parameter samples "&[u32]"
@@ -45,6 +47,15 @@ public_fn lock_free::cases::ring_cases {
     doc get the same.
     parameter bytes "&[u8]"
     result "u64"
+    clause "panics_only_if"
+}
+public_fn lock_free::cases::round_trip {
+    doc That the contracts of both ends say enough: what comes out of a new ring is how the samples start that went in.
+    parameter samples "&[u32]"
+    parameter out "&mut [u32]"
+    result "usize"
+    clause "ensures"
+    clause "total_if"
     clause "panics_only_if"
 }
 public_fn lock_free::cases::secret_cases {
@@ -92,27 +103,32 @@ public_fn "lock_free::costs::impl-Costs::write" {
 public_fn "lock_free::costs::impl-Costs::add" {
     doc For any number of writers.
     on "Costs" "lock_free::costs::Costs"
+    total
     receiver "&self" "lock_free::costs::Costs"
     result "u64"
 }
 public_fn "lock_free::costs::impl-Costs::publish" {
     doc For one writer, whose count others read.
     on "Costs" "lock_free::costs::Costs"
+    total
     receiver "&self" "lock_free::costs::Costs"
     result "u64"
 }
 public_fn "lock_free::costs::impl-Costs::load" {
     on "Costs" "lock_free::costs::Costs"
+    total
     receiver "&self" "lock_free::costs::Costs"
     result "u64"
 }
 public_fn "lock_free::costs::impl-Costs::once" {
     on "Costs" "lock_free::costs::Costs"
+    total
     receiver "&self" "lock_free::costs::Costs"
     result "Option<u64>"
 }
 public_fn "lock_free::costs::impl-Costs::take" {
     on "Costs" "lock_free::costs::Costs"
+    total
     parameter value "u64"
     result "Option<u64>"
 }
@@ -128,6 +144,7 @@ public_fn "lock_free::derived::impl-Derived-K-T::new" {
     on "Derived<K, T>" "lock_free::derived::Derived"
     generic "K"
     generic "T"
+    total
     parameter key "K"
     result "Derived<K, T>" "lock_free::derived::Derived"
     clause "ensures"
@@ -136,6 +153,7 @@ public_fn "lock_free::derived::impl-Derived-K-T::key" {
     on "Derived<K, T>" "lock_free::derived::Derived"
     generic "K"
     generic "T"
+    total
     receiver "&self" "lock_free::derived::Derived"
     result "&K"
     clause "ensures"
@@ -145,6 +163,7 @@ public_fn "lock_free::derived::impl-Derived-K-T::get" {
     on "Derived<K, T>" "lock_free::derived::Derived"
     generic "K"
     generic "T"
+    total
     receiver "&self" "lock_free::derived::Derived"
     result "Option<&T>"
     clause "ensures"
@@ -155,6 +174,7 @@ public_fn "lock_free::derived::impl-Derived-K-T::fill" {
     on "Derived<K, T>" "lock_free::derived::Derived"
     generic "K"
     generic "T"
+    total
     lifetime "'a"
     receiver "&'a self" "lock_free::derived::Derived"
     parameter own "T"
@@ -175,6 +195,7 @@ public_impl lock_free::exchange "Send" for "Exchange<T>" where
 public_impl lock_free::exchange "Sync" for "Exchange<T>" where
 public_fn "lock_free::exchange::impl-Exchange-Block::new" {
     on "Exchange<Block>" "lock_free::exchange::Exchange"
+    total
     parameter first "Box<Block>" "lock_free::block::Block"
     result "Exchange<Block>" "lock_free::exchange::Exchange" "lock_free::block::Block"
     clause "ensures"
@@ -184,6 +205,7 @@ public_fn "lock_free::exchange::impl-Exchange-Block::swap" {
     doc
     doc If `given` has room for more than one block, which nobody makes, it comes back.
     on "Exchange<Block>" "lock_free::exchange::Exchange"
+    total
     receiver "&self" "lock_free::exchange::Exchange" "lock_free::block::Block"
     parameter given "Vec<Block>" "alloc::vec::Vec" "lock_free::block::Block"
     result "Vec<Block>" "alloc::vec::Vec" "lock_free::block::Block"
@@ -192,6 +214,7 @@ public_fn "lock_free::exchange::impl-Exchange-Block::swap" {
 }
 public_fn "lock_free::exchange::impl-Exchange-Block::trade" {
     on "Exchange<Block>" "lock_free::exchange::Exchange"
+    total
     receiver "&self" "lock_free::exchange::Exchange" "lock_free::block::Block"
     parameter mine "&mut Vec<Block>" "alloc::vec::Vec" "lock_free::block::Block"
     clause "requires"
@@ -199,6 +222,7 @@ public_fn "lock_free::exchange::impl-Exchange-Block::trade" {
 }
 public_fn "lock_free::exchange::impl-Exchange-Block::into_inner" {
     on "Exchange<Block>" "lock_free::exchange::Exchange"
+    total
     receiver "self" "lock_free::exchange::Exchange" "lock_free::block::Block"
     result "Vec<Block>" "alloc::vec::Vec" "lock_free::block::Block"
 }
@@ -211,6 +235,7 @@ public_fn lock_free::export::audio {
 }
 public_fn lock_free::export::pads {
     doc Both blocks of a secret, by value: `mir2rs` can't lend them, as `Secret::pads` takes an `&mut Option<Pads>`.
+    total
     parameter secret "&Secret" "lock_free::secret::Secret"
     result "Pads" "lock_free::secret::Pads"
     clause "ensures"
@@ -270,6 +295,7 @@ public_fn lock_free::ring::ring {
 public_fn "lock_free::ring::impl-Writer::push" {
     doc Adds the first of these that fit, and returns how many. The rest is the caller's, to drop or to try again later.
     on "Writer" "lock_free::ring::Writer"
+    total
     receiver "&mut self" "lock_free::ring::Writer"
     parameter samples "&[u32]"
     result "usize"
@@ -277,9 +303,21 @@ public_fn "lock_free::ring::impl-Writer::push" {
     clause "ensures"
     clause "ensures"
 }
+public_fn "lock_free::ring::impl-Writer::covers" {
+    doc What this ring's reader has given out is how the stream starts that this end wrote. It does nothing, and is for
+    doc proofs.
+    on "Writer" "lock_free::ring::Writer"
+    total
+    receiver "&mut self" "lock_free::ring::Writer"
+    parameter reader "&mut Reader" "lock_free::ring::Reader"
+    clause "requires"
+    clause "ensures"
+    clause "ensures"
+}
 public_fn "lock_free::ring::impl-Reader::read" {
     doc Takes the next samples, as many as are there and as fit, and returns how many.
     on "Reader" "lock_free::ring::Reader"
+    total
     receiver "&mut self" "lock_free::ring::Reader"
     parameter out "&mut [u32]"
     result "usize"
@@ -308,6 +346,7 @@ public_type lock_free::secret::Secret {
 public_fn "lock_free::secret::impl-Secret::new" {
     doc `None` if it is longer than a block, which HMAC would hash first.
     on "Secret" "lock_free::secret::Secret"
+    total
     parameter secret "Vec<u8>" "alloc::vec::Vec"
     result "Option<Secret>" "lock_free::secret::Secret"
     clause "ensures"
@@ -315,6 +354,7 @@ public_fn "lock_free::secret::impl-Secret::new" {
 public_fn "lock_free::secret::impl-Secret::pads" {
     doc The two blocks, which the first caller works out. It never waits, and needs `spare` only while another is at that.
     on "Secret" "lock_free::secret::Secret"
+    total
     lifetime "'a"
     receiver "&'a self" "lock_free::secret::Secret"
     parameter spare "&'a mut Option<Pads>" "lock_free::secret::Pads"

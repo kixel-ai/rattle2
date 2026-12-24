@@ -10,6 +10,7 @@ public_type spike::Rect {
 }
 public_fn "spike::impl-Rect::width" {
     on "Rect" "spike::Rect"
+    total
     receiver "&self" "spike::Rect"
     result "u32"
     clause "ensures"
@@ -28,6 +29,7 @@ public_fn spike::route {
     parameter inbox "&mut Vec<Packet>" "alloc::vec::Vec" "spike::Packet"
 }
 public_fn spike::sum {
+    total
     parameter bytes "&[u8]"
     result "u64"
     clause "requires"
@@ -46,6 +48,7 @@ public_type spike::Summable {
 }
 public_impl spike "TryFrom<&'a [u8]>" for "Summable<'a>"
 public_fn spike::sum_of {
+    total
     parameter bytes "Summable<'_>" "spike::Summable"
     result "u64"
     clause "ensures"
@@ -55,3 +58,5 @@ public_fn spike::tally {
     parameter bytes "&[u8]"
     result "u64"
 }
+public_impl spike "Show < Here >" for "Summable < 'a >"
+crate record

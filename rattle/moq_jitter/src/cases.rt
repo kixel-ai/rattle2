@@ -1,0 +1,501 @@
+//! Feeds a jitter buffer as a script says, and gives all that comes out.
+//!
+//! `parity/mux` compiles this file as Rust, with moq-mux behind `jitter`. So the two run the same steps, and their answers have to be
+//! the same bytes.
+
+use crate::jitter as api;
+
+const MS: u64 = 1_000_000;
+/// The clock when a script starts.
+const START: u64 = 1_000_000 * MS;
+/// How many tracks a publisher has.
+const TRACKS: usize = 3;
+
+/// Bytes that say what to do.
+#[derive(Clone, Copy)]
+struct Script<'a> {
+    rest: &'a [u8],
+}
+
+impl<'a> Script<'a> {
+    /// 0 at the end.
+    fn byte(&mut self) -> u8 {
+        let Some((first, rest)) = self.rest.split_first() else {
+            return 0;
+        };
+        self.rest = rest;
+        *first
+    }
+
+    /// Mostly less than a delay, in nanoseconds.
+    fn span(&mut self) -> u64 {
+        let byte = self.byte();
+        let small = (byte / 8) as u64;
+        match byte % 8 {
+            0 | 1 => 0,
+            2 => small * MS,
+            3 | 4 => small * 10 * MS,
+            5 => small * 100 * MS,
+            6 => small * 33_366_667,
+            _ => (self.byte() as u64) * 1_000_003,
+        }
+    }
+
+    fn track(&mut self) -> usize {
+        (self.byte() % 3) as usize
+    }
+}
+
+/// What a track's source did so far.
+#[derive(Clone, Copy)]
+struct Feed {
+    decode: i128,
+    restart: u64,
+    step: u64,
+}
+
+struct Run {
+    buffer: api::Jitter,
+    now: u64,
+    ticket: u64,
+    /// The publisher's first track, which moves on when it is replaced.
+    base: usize,
+    feeds: Vec<Feed>,
+    /// The last frame that went out.
+    last: Option<api::Out>,
+    log: Vec<u8>,
+}
+
+/// Of a publisher's three tracks, those that the bits name.
+fn some(base: usize, bits: u8) -> Vec<usize> {
+    let mut tracks = Vec::new();
+    if bits % 2 == 1 {
+        tracks.push(base);
+    }
+    if (bits / 2) % 2 == 1 {
+        tracks.push(base.saturating_add(1));
+    }
+    if (bits / 4) % 2 == 1 {
+        tracks.push(base.saturating_add(2));
+    }
+    tracks
+}
+
+impl Run {
+    fn number(&mut self, value: u64) {
+        self.log.extend_from_slice(&value.to_be_bytes());
+    }
+
+    fn instant(&mut self, value: Option<u64>) {
+        match value {
+            Some(it) => {
+                self.log.push(1);
+                self.number(it);
+            }
+            None => self.log.push(0),
+        }
+    }
+
+    fn float(&mut self, value: Option<f64>) {
+        match value {
+            Some(it) => {
+                self.log.push(1);
+                self.number(it.to_bits());
+            }
+            None => self.log.push(0),
+        }
+    }
+
+    fn refused(&mut self, it: api::Refusal) {
+        match it {
+            api::Refusal::Drift(ppm) => {
+                self.log.push(0xe0);
+                self.number(ppm.to_bits());
+            }
+            api::Refusal::Lag => self.log.push(0xe1),
+            api::Refusal::Retired => self.log.push(0xe2),
+            api::Refusal::Unknown => self.log.push(0xe3),
+        }
+    }
+
+    fn out(&mut self, it: &api::Out) {
+        self.log.push((it.track % 16) as u8 + if it.first { 0xd0 } else { 0xc0 });
+        self.number(it.ticket);
+        self.number(it.generation);
+        self.number(it.deadline);
+        self.log.extend_from_slice(&it.decode.to_be_bytes());
+        self.log.push(it.sync as u8 + 2 * (it.leading as u8) + 4 * (it.after_loss as u8));
+    }
+
+    /// Whether the next frame that goes out would be taken.
+    fn poll(&mut self) -> bool {
+        match self.buffer.poll(self.now) {
+            api::Next::Ready(it) => {
+                self.out(&it);
+                self.last = Some(it);
+                true
+            }
+            api::Next::Wait(it) => {
+                self.log.push(0xb0);
+                self.instant(it);
+                false
+            }
+            api::Next::Failed(it) => {
+                self.refused(it);
+                false
+            }
+        }
+    }
+
+    fn drain(&mut self) {
+        'frames: for _ in 0..64 {
+            if !self.poll() {
+                break;
+            }
+        }
+    }
+
+    fn stats(&mut self) {
+        let it = self.buffer.stats();
+        self.number(it.dropped);
+        self.number(it.trimmed);
+        self.number(it.out_of_tolerance);
+        self.number(it.margin_epoch);
+        self.float(it.drift);
+        self.float(it.offset);
+        self.float(it.margin);
+        self.float(it.lasting_margin);
+        self.float(it.spare_seen);
+    }
+
+    /// Pushes a track's next frame, which was read `late` after it arrived.
+    fn push(&mut self, track: usize, how: u8, late: u64, floor: Option<u64>) {
+        let place = track % (2 * TRACKS);
+        // A replacement's frames have nowhere to go once it failed. No track is ever in both publishers.
+        if (place < TRACKS) != (self.base == 0) && !self.replacing() {
+            return;
+        }
+        let Some(feed) = self.feeds.get(place) else { return };
+        let feed = *feed;
+        self.ticket = self.ticket.saturating_add(1);
+        let given = api::Given {
+            track,
+            ticket: self.ticket,
+            arrived: self.now.saturating_sub(late),
+            read: self.now,
+            floor,
+            decode: feed.decode,
+            restart: feed.restart,
+            sync: how % 4 != 1,
+            leading: how % 8 == 5,
+            cost: 200 + (how as usize) * 4,
+            opens: how % 16 == 0,
+            gap: how % 64 == 32,
+        };
+        match self.buffer.push(given, self.now) {
+            Ok(api::Pushed::Kept) => self.log.push(0xa0),
+            Ok(api::Pushed::Late) => self.log.push(0xa1),
+            Ok(api::Pushed::Waiting) => self.log.push(0xa2),
+            Err(it) => self.refused(it),
+        }
+        if let Some(it) = self.feeds.get_mut(place) {
+            it.decode = feed.decode.saturating_add(feed.step as i128);
+        }
+    }
+
+    /// Sets the time between a track's frames.
+    fn pick(&mut self, track: usize, step: u64) {
+        if let Some(it) = self.feeds.get_mut(track) {
+            it.step = step;
+        }
+    }
+
+    /// Runs the first `tracks` at the pace of the first, as a source whose clock is `off` parts of a million from ours.
+    fn pace(&mut self, base: usize, tracks: usize, frames: u16, off: i64, how: u8) {
+        let step = match self.feeds.get(base) {
+            Some(it) => it.step,
+            None => return,
+        };
+        let step = step.min(1000 * MS) as i64;
+        'frames: for count in 0..frames {
+            let gap = step.saturating_add(off.saturating_mul(step / 1_000_000));
+            self.now = self.now.saturating_add(gap.unsigned_abs());
+            'tracks: for key in 0..tracks {
+                let track = base.saturating_add(key);
+                // Every fourth frame is one that others need.
+                let kind = if count % 4 == 0 { 2 } else { how };
+                // Now and then one takes longer.
+                let late = if count % 16 == 7 { (how as u64) * MS / 8 } else { 0 };
+                self.push(track, kind, late, None);
+            }
+            self.drain();
+        }
+    }
+
+    /// Of a publisher that is to replace this one.
+    fn other(&self) -> usize {
+        if self.base == 0 { TRACKS } else { 0 }
+    }
+
+    /// Whether the other publisher's frames have somewhere to go.
+    fn replacing(&self) -> bool {
+        self.buffer.has_pending() || self.buffer.is_committed()
+    }
+
+    /// Starts to replace the publisher, or goes on with that.
+    fn hand_off(&mut self, script: &mut Script<'_>) {
+        let other = self.other();
+        let action = script.byte();
+        if self.buffer.is_committed() {
+            match action % 4 {
+                0 => {
+                    self.buffer.cancel();
+                    self.base = other;
+                }
+                _ => {
+                    self.buffer.adopted();
+                    'keys: for key in 0..TRACKS {
+                        self.buffer.forget(other.saturating_add(key));
+                    }
+                }
+            }
+            return;
+        }
+        if !self.buffer.has_pending() {
+            if self.buffer.pending_failed() {
+                self.log.push(0x90);
+                self.buffer.cancel();
+            }
+            let expect = some(other, script.byte());
+            self.buffer.start(&some(other, 7), &expect);
+            return;
+        }
+        match action % 16 {
+            0 => self.buffer.cancel(),
+            1 => {
+                let expect = some(other, script.byte());
+                self.buffer.expect_pending(&some(other, 7), &expect);
+            }
+            2 => {
+                let span = script.span();
+                self.buffer.await_pending_held(&some(other, action / 16), span);
+            }
+            3 => match self.buffer.resume_pending() {
+                Some(it) => {
+                    self.out(&it);
+                    self.buffer.hold_pending(it);
+                }
+                None => self.log.push(0x91),
+            },
+            4 => {
+                let all = self.buffer.take_pending();
+                self.number(all.len() as u64);
+                // The port gives them in no order.
+                'tracks: for track in 0..2 * TRACKS {
+                    for it in all.iter() {
+                        if it.track == track {
+                            self.out(it);
+                            self.buffer.hold_pending(*it);
+                        }
+                    }
+                }
+            }
+            _ => match self.buffer.poll_pending(self.now) {
+                api::Next::Ready(it) => {
+                    self.log.push(0x92);
+                    self.out(&it);
+                    if action % 16 < 12 {
+                        self.buffer.hold_pending(it);
+                    } else {
+                        self.buffer.commit(it, self.now);
+                        self.base = other;
+                    }
+                }
+                api::Next::Wait(it) => {
+                    self.log.push(0x93);
+                    self.instant(it);
+                }
+                api::Next::Failed(it) => self.refused(it),
+            },
+        }
+    }
+
+    fn look(&mut self, track: usize) {
+        let full = self.buffer.full(track, self.now);
+        self.log.push(full.0 as u8 + 2 * (self.buffer.holds(track) as u8) + 4 * (self.buffer.follows_loss(track) as u8));
+        let ticket = self.buffer.peek(track);
+        self.instant(ticket);
+        let front = self.buffer.front_deadline();
+        self.instant(front);
+        let Some(feed) = self.feeds.get(track % (2 * TRACKS)) else { return };
+        let feed = *feed;
+        let placed = self.buffer.placement(track, feed.restart, feed.decode);
+        self.instant(placed);
+        let projected = self.buffer.projected(track, feed.restart, feed.decode);
+        self.instant(projected);
+        if let Some(it) = self.last {
+            let at = self.buffer.at(it.generation, feed.decode);
+            self.instant(at);
+        }
+        self.stats();
+    }
+
+    fn step(&mut self, script: &mut Script<'_>) {
+        let action = script.byte();
+        let track = self.base.saturating_add(script.track());
+        match action % 32 {
+            0..=5 => {
+                let how = script.byte();
+                let late = script.span();
+                self.push(track, how, late, None);
+            }
+            6 | 7 => {
+                let span = script.span();
+                self.now = self.now.saturating_add(span);
+                self.drain();
+            }
+            8..=12 => {
+                let frames = script.byte();
+                let how = script.byte();
+                let off = script.byte();
+                let off = match off / 64 {
+                    0 => (off as i64 - 32) * 400,
+                    1 => (off as i64 - 96) * 4,
+                    _ => (off as i64 - 192) / 4,
+                };
+                self.pace(self.base, (action / 32) as usize % TRACKS + 1, frames as u16, off, how);
+            }
+            13 => {
+                let frames = script.byte();
+                let other = self.other();
+                self.pace(other, (action / 32) as usize % TRACKS + 1, frames as u16 / 4, 0, 2);
+            }
+            // The source's timeline jumps, and it says so or not.
+            14 | 15 => {
+                let span = script.span();
+                let all = action / 32;
+                'keys: for key in 0..2 * TRACKS {
+                    if all % 2 == 0 || key == track {
+                        if let Some(it) = self.feeds.get_mut(key) {
+                            let to = if all % 4 < 2 { span as i128 } else { -(span as i128) };
+                            it.decode = it.decode.saturating_add(to);
+                            if all < 6 {
+                                it.restart = it.restart.saturating_add(1);
+                            }
+                        }
+                    }
+                }
+            }
+            16 => {
+                match action / 32 {
+                    0 | 1 => {
+                        let span = script.span();
+                        self.pick(track, span.max(MS));
+                    }
+                    // Up to 1.3% off the clock.
+                    2 | 3 => {
+                        let off = script.byte();
+                        self.pick(track, 18_720_000 + (off as u64) * 10_000);
+                    }
+                    // Few frames, so that a script gets to what takes many minutes.
+                    it => {
+                        let step = [100 * MS, 250 * MS, 500 * MS, 1000 * MS][(it % 4) as usize];
+                        'keys: for key in 0..TRACKS {
+                            self.pick(self.base.saturating_add(key), step);
+                        }
+                    }
+                }
+            }
+            17 => {
+                let span = script.span();
+                self.buffer.shed(self.now.saturating_add(span));
+            }
+            18 => match self.last {
+                Some(it) => {
+                    self.buffer.discard(it.track, it.first);
+                    self.last = None;
+                }
+                None => {}
+            },
+            19 => self.buffer.lose(track, action > 128),
+            20 => {
+                if !self.buffer.holds(track) {
+                    self.buffer.forget(track);
+                }
+            }
+            21 => self.buffer.expect(&some(self.base, action / 32)),
+            22 => {
+                let span = script.span();
+                self.buffer.await_held(&some(self.base, action / 32), span);
+            }
+            23 => {
+                let span = script.span();
+                self.buffer.hold_behind(&some(self.base, action / 32), span);
+            }
+            24 => {
+                let how = script.byte();
+                let late = script.span();
+                let floor = script.span();
+                self.push(track, how, late, Some(self.now.saturating_add(floor)));
+            }
+            25 | 26 => {
+                let other = self.other().saturating_add(track % TRACKS);
+                let how = script.byte();
+                let late = script.span();
+                self.push(other, how, late, None);
+            }
+            27..=29 => self.hand_off(script),
+            30 => {
+                let other = self.other().saturating_add(track % TRACKS);
+                self.look(other);
+            }
+            _ => self.look(track),
+        }
+    }
+}
+
+/// Runs a script, and gives its log.
+pub fn jitter(bytes: &[u8]) -> Vec<u8> {
+    let mut script = Script { rest: bytes };
+    let options = script.byte();
+    let delay = match options % 8 {
+        0 => 0,
+        1 => 20 * MS,
+        2 | 3 => 100 * MS,
+        4 | 5 => 500 * MS,
+        6 => 2000 * MS,
+        _ => script.span(),
+    };
+    let most = if options / 8 % 4 == 0 { 4000 } else { 1_000_000 };
+    let mut feeds = Vec::new();
+    'feeds: for _ in 0..2 * TRACKS {
+        // A step in the times of each, as sound decodes ahead of its video.
+        let start = (script.byte() as i128 - 16) * 1_000_000;
+        let step = if script.byte() < 128 { 20 * MS } else { 21_333_333 };
+        feeds.push(Feed { decode: start, restart: 0, step });
+    }
+    let mut run = Run {
+        buffer: api::Jitter::new(delay, 2 * TRACKS, most, options / 32 == 7),
+        now: START,
+        ticket: 0,
+        base: 0,
+        feeds,
+        last: None,
+        log: Vec::new(),
+    };
+    'steps: for _ in 0..256 {
+        if script.rest.is_empty() {
+            break;
+        }
+        run.step(&mut script);
+        run.drain();
+    }
+    'looks: for key in 0..2 * TRACKS {
+        run.look(key);
+    }
+    // What is left goes out.
+    run.now = run.now.saturating_add(100_000 * MS);
+    run.drain();
+    run.stats();
+    run.log
+}

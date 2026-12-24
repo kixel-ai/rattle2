@@ -24,7 +24,7 @@ Not in scope: `async` in these languages, and Dart or C# (dropped unless request
 
 ## Required
 
-- [rattle-ir and the core](/quest/m13/rattle-ir-and-ffi-core.md) - has the C ABI that both call
+- [The core](/quest/m13/rattle-ir-and-ffi-core.md) - has the C ABI that both call
 
 ## Hosts
 

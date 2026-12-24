@@ -1,0 +1,189 @@
+//! The skip records of one track, and the groups that were called lost before a record said that the source skipped them.
+
+use moq_archive::index::{Hole, Skips, Verdict, take_runs, without};
+use moq_archive::table::{Run, Table};
+use rangemap::set::RangeSet;
+
+/// One record, by its sequence.
+#[derive(Drop)]
+struct Record {
+    sequence: u64,
+    runs: Vec<Run>,
+}
+
+#[derive(Drop)]
+pub struct Ledger {
+    /// What all of the records name.
+    skips: Skips,
+    records: Vec<Record>,
+    /// The sequences of the records.
+    known: RangeSet,
+    lost: RangeSet,
+    /// How many runs `skips` may have.
+    limit: usize,
+    ghost known: { (key : ℕ) → specs.covers known key ≡ specs.has_record key records },
+}
+
+/// The groups of these runs that the set has.
+fn shared(set: &RangeSet, runs: &[Run]) -> RangeSet
+    ensures { (key : ℕ) → specs.covers result key ≡ (specs.covers set.now key && specs.runs_cover runs.now key) }
+{
+    let mut shared = RangeSet::new();
+    'each: for run in runs {
+        let missing = without(set, run.start, run.end);
+        let here = without(&missing, run.start, run.end);
+        add_all(&mut shared, &here);
+    }
+    shared
+}
+
+fn add_all(set: &mut RangeSet, more: &RangeSet)
+    ensures { (key : ℕ) → specs.covers set.new key ≡ (specs.covers set.old key || specs.covers more.now key) }
+{
+    let mut ranges = more.iter();
+    'each: while let Some(range) = ranges.next() {
+        set.insert(&range);
+    }
+}
+
+fn runs_of(set: &RangeSet) -> Vec<Run>
+    ensures { (key : ℕ) → specs.runs_cover result key ≡ specs.covers set.now key }
+{
+    let mut runs = Vec::new();
+    let mut ranges = set.iter();
+    'each: while let Some(range) = ranges.next() {
+        runs.push(Run { start: range.start, end: range.end });
+    }
+    runs
+}
+
+impl Ledger {
+    pub fn new(limit: usize) -> Ledger
+        ensures { (result.records ≡ []) × (result.lost ≡ []) }
+    {
+        Ledger { skips: Skips::new(limit), records: Vec::new(), known: RangeSet::new(), lost: RangeSet::new(), limit }
+    }
+
+    /// How many records it has.
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.records }
+    {
+        self.records.len()
+    }
+
+    /// Whether the record is here, so that it needn't be read.
+    pub fn has(&self, sequence: u64) -> bool
+        ensures { result ≡ specs.has_record sequence self.now.records }
+    {
+        self.known.contains(sequence)
+    }
+
+    /// Takes in a record, and gives the groups in it that were called lost, which are skipped instead.
+    pub fn record(&mut self, sequence: u64, runs: Vec<Run>) -> Vec<Run>
+        requires { sequence < 0xffffffffffffffff }
+        ensures records {
+            specs.has_record sequence self.old.records ≡ false
+            → self.new.records ≡ self.old.records ++ [ record { sequence = sequence; runs = runs } ]
+        }
+        ensures late {
+            specs.has_record sequence self.old.records ≡ false
+            → (key : ℕ) → specs.runs_cover result key ≡ (specs.covers self.old.lost key && specs.runs_cover runs key)
+        }
+        ensures lost {
+            specs.has_record sequence self.old.records ≡ false
+            → (key : ℕ) → specs.covers self.new.lost key ≡ (specs.covers self.old.lost key && not (specs.runs_cover runs key))
+        }
+        ensures again { specs.has_record sequence self.old.records ≡ true → (self.new ≡ self.old) × (result ≡ []) }
+    {
+        if self.has(sequence) {
+            return Vec::new();
+        }
+        add_one(&mut self.known, sequence);
+        self.skips.record(&runs);
+        let late = runs_of(&shared(&self.lost, &runs));
+        take_runs(&mut self.lost, &runs);
+        self.records.push(Record { sequence, runs });
+        late
+    }
+
+    /// Drops the records that a whole listing lacks, and what only they said. Says whether there were any.
+    pub fn retain(&mut self, listed: &[u64]) -> bool
+        ensures { self.new.records ≡ specs.listed_records listed.now self.old.records }
+        ensures lost { self.new.lost ≡ self.old.lost }
+    {
+        let listed = set_of(listed);
+        let mut old = Vec::new();
+        core::mem::swap(&mut old, &mut self.records);
+        let before = old.len();
+        let mut skips = Skips::new(self.limit);
+        let mut known = RangeSet::new();
+        let mut records = Vec::new();
+        'each: for record in old {
+            if listed.contains(record.sequence) {
+                skips.record(&record.runs);
+                add_one(&mut known, record.sequence);
+                records.push(record);
+            }
+        }
+        let gone = records.len() < before;
+        self.skips = skips;
+        self.known = known;
+        self.records = records;
+        gone
+    }
+
+    /// What became of groups `start..end`, which are between the objects of these tables. Those that nothing says were skipped
+    /// are lost, until a later record says so.
+    pub fn judge(&mut self, start: u64, end: u64, lower: Option<&Table>, upper: Option<&Table>) -> Verdict
+        ensures {
+            (key : ℕ) → specs.covers self.new.lost key ≡ (specs.covers self.old.lost key || specs.is_lost result key)
+        }
+        ensures same { (self.new.records ≡ self.old.records) × (self.new.skips ≡ self.old.skips) }
+    {
+        let verdict = self.skips.judge(start, end, lower, upper);
+        if let Hole::Recorded { skipped: _, lost } = verdict.hole() {
+            add_all(&mut self.lost, lost);
+        }
+        verdict
+    }
+
+    /// Forgets lost groups before this one, which are too old to matter.
+    pub fn trim(&mut self, oldest: u64)
+        ensures {
+            (key : ℕ) → specs.covers self.new.lost key ≡ (specs.covers self.old.lost key && leb oldest key)
+        }
+        ensures same { (self.new.records ≡ self.old.records) × (self.new.skips ≡ self.old.skips) }
+    {
+        self.lost.remove(&(0..oldest));
+    }
+
+    /// Whether the group was called lost.
+    pub fn is_lost(&self, group: u64) -> bool
+        ensures { result ≡ specs.covers self.now.lost group }
+    {
+        self.lost.contains(group)
+    }
+}
+
+/// Adds a sequence. The largest `u64` can't be in a range that ends, and is none.
+fn add_one(set: &mut RangeSet, sequence: u64)
+    ensures {
+        (key : ℕ) → specs.covers set.new key ≡ (specs.covers set.old key || (eqb key sequence && ltb sequence 0xffffffffffffffff))
+    }
+{
+    if let Some(end) = sequence.checked_add(1) {
+        set.insert(&(sequence..end));
+    }
+}
+
+fn set_of(listed: &[u64]) -> RangeSet
+    ensures {
+        (key : ℕ) → specs.covers result key ≡ (specs.is_in key listed.now && ltb key 0xffffffffffffffff)
+    }
+{
+    let mut set = RangeSet::new();
+    'each: for it in listed {
+        add_one(&mut set, *it);
+    }
+    set
+}

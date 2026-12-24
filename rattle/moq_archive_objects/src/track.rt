@@ -1,0 +1,174 @@
+//! One track of an archive, as its reader knows it: its objects, their age, and what became of the groups that none has.
+
+use crate::ledger::Ledger;
+use crate::shelf::{Deadline, Holding, Listed, Shelf};
+use moq_archive::index::{Rejected, Verdict};
+use moq_archive::key::{ID_MAX, Refused, Start};
+use moq_archive::table::{Run, Table};
+
+/// How much a track may hold.
+#[derive(Clone, Copy, Debug, Drop, PartialEq, Eq)]
+pub struct Limits {
+    /// How long after it was written an object is of use, or `None` for good. The newest group's objects always are.
+    pub age: Option<u64>,
+    pub objects: usize,
+    /// Runs of skipped groups. If there are more, nothing is said of any hole.
+    pub runs: usize,
+}
+
+#[derive(Drop)]
+pub struct Track {
+    shelf: Shelf,
+    ledger: Ledger,
+}
+
+impl Track {
+    pub fn new(limits: Limits) -> Track {
+        Track { shelf: Shelf::new(limits.age, limits.objects), ledger: Ledger::new(limits.runs) }
+    }
+
+    /// How many objects it has.
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.shelf.objects }
+    {
+        self.shelf.len()
+    }
+
+    /// The newest object that there ever was.
+    pub fn known(&self) -> Option<Start>
+        ensures { result ≡ self.now.shelf.known }
+    {
+        self.shelf.known()
+    }
+
+    pub fn newest(&self) -> Option<Start> {
+        self.shelf.newest()
+    }
+
+    pub fn contains(&self, start: &Start) -> bool
+        ensures { result ≡ specs.has (specs.starts_of self.now.shelf.objects) (specs.place start.now) }
+    {
+        self.shelf.contains(start)
+    }
+
+    /// The object's last group, if the rest of that was deleted.
+    pub fn torn(&self, start: &Start) -> Option<u64>
+        ensures { result ≡ specs.torn_at self.now.shelf.objects (specs.place start.now) }
+    {
+        self.shelf.torn(start)
+    }
+
+    /// Whether the whole folder should be listed next, since this may hold as many objects that are gone.
+    pub fn is_due(&self) -> bool {
+        self.shelf.is_due()
+    }
+
+    /// The object that may hold this frame: the last one that starts at or before it.
+    pub fn at(&self, group: u64, frame: u64) -> Option<Start>
+        ensures { result ≡ specs.last_by (specs.at group frame) (specs.starts_of self.now.shelf.objects) }
+    {
+        self.shelf.at(group, frame)
+    }
+
+    /// The objects that hold a group from this frame on.
+    pub fn holding(&self, sequence: u64, frame: u64) -> Holding
+        ensures { result.objects ≡ specs.holding sequence frame (specs.starts_of self.now.shelf.objects) }
+    {
+        self.shelf.holding(sequence, frame)
+    }
+
+    /// The objects that may hold the newest group that starts at or before `limit`, newest first.
+    pub fn around(&self, limit: u64) -> Vec<Start>
+        ensures { result ≡ specs.around (specs.at limit 0xffffffffffffffff) (specs.starts_of self.now.shelf.objects) }
+    {
+        self.shelf.around(limit)
+    }
+
+    /// When a group leaves the track.
+    pub fn deadline(&self, sequence: u64) -> Deadline
+        ensures { result ≡ specs.deadline self.now.shelf.age sequence self.now.shelf.objects }
+    {
+        self.shelf.deadline(sequence)
+    }
+
+    /// Takes in objects of a listing, in the order of their keys, and says how many are new.
+    pub fn add(&mut self, found: &[Listed]) -> Result<usize, Rejected> {
+        self.shelf.add(found)
+    }
+
+    /// Takes in a listing of the whole folder, which began when `through` was the newest known, and says whether any object is
+    /// gone. If so, the skip records should be listed whole too.
+    pub fn reconcile(&mut self, through: Option<Start>, found: &[Listed]) -> Result<bool, Rejected> {
+        let gone = self.shelf.reconcile(through, found)?;
+        if gone {
+            self.trim();
+        }
+        Ok(gone)
+    }
+
+    /// Drops an object that the store has no more, and says whether it was here.
+    pub fn remove(&mut self, start: &Start) -> bool {
+        let gone = self.shelf.remove(start);
+        if gone {
+            self.trim();
+        }
+        gone
+    }
+
+    /// Drops what is too old, and only that, and says what it was.
+    pub fn expire(&mut self, now: u64) -> Vec<Start>
+        ensures {
+            result ≡ specs.expired self.old.shelf.age now (specs.protected self.old.shelf.objects) self.old.shelf.objects
+        }
+    {
+        let gone = self.shelf.expire(now);
+        if !gone.is_empty() {
+            self.trim();
+        }
+        gone
+    }
+
+    /// Lost groups before the oldest object are history, which no late record needs to correct.
+    fn trim(&mut self)
+        ensures { self.new.shelf ≡ self.old.shelf }
+    {
+        if let Some(oldest) = self.shelf.oldest() {
+            self.ledger.trim(oldest.group());
+        }
+    }
+
+    /// Whether the skip record is here, so that it needn't be read.
+    pub fn has_record(&self, sequence: u64) -> bool
+        ensures { result ≡ specs.has_record sequence self.now.ledger.records }
+    {
+        self.ledger.has(sequence)
+    }
+
+    /// Takes in a skip record, and gives the groups in it that were called lost, which are skipped instead.
+    pub fn record(&mut self, sequence: u64, runs: Vec<Run>) -> Result<Vec<Run>, Refused>
+        ensures late {
+            (late : _) → result ≡ Ok late → specs.has_record sequence self.old.ledger.records ≡ false
+            → (key : ℕ) → specs.runs_cover late key ≡ (specs.covers self.old.ledger.lost key && specs.runs_cover runs key)
+        }
+    {
+        if sequence > ID_MAX { Err(Refused::Id) } else { Ok(self.ledger.record(sequence, runs)) }
+    }
+
+    /// Drops the skip records that a whole listing lacks, and what only they said. Says whether there were any.
+    pub fn retain_records(&mut self, listed: &[u64]) -> bool {
+        self.ledger.retain(listed)
+    }
+
+    /// What became of groups `start..end`, which are between the objects of these tables. Those that nothing says were skipped
+    /// are lost, until a later record says so.
+    pub fn judge(&mut self, start: u64, end: u64, lower: Option<&Table>, upper: Option<&Table>) -> Verdict {
+        self.ledger.judge(start, end, lower, upper)
+    }
+
+    /// Whether the group was called lost.
+    pub fn is_lost(&self, group: u64) -> bool
+        ensures { result ≡ specs.covers self.now.ledger.lost group }
+    {
+        self.ledger.is_lost(group)
+    }
+}

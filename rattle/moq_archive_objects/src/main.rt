@@ -1,0 +1,20 @@
+//! The same crate as `lib.rt`, as a program: Rattle gives only a program a verdict, and only a verdict has the MIR that
+//! `mir2rs` translates to `generated/moq_archive_objects`.
+//!
+//! There is no `#![targets(..)]`, so each goal also holds for a 32-bit `usize`.
+#![total]
+#![never_panics]
+
+pub mod cases;
+pub mod ledger;
+pub mod retain;
+pub mod shelf;
+pub mod track;
+pub mod write;
+
+#[partial]
+fn main() -> u8 {
+    let bytes = [3, 2, 9, 4, 16, 5, 7, 6, 9, 3, 12, 3];
+    let hash = cases::written_cases(&bytes) ^ cases::retained_cases(&bytes) ^ cases::tracks_cases(&bytes);
+    if hash == 0 { 1 } else { 0 }
+}

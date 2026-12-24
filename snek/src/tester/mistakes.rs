@@ -9,7 +9,7 @@ use anyhow::{Context, Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
 use snek::Digest;
 use snek::testing::key;
-use snek::testing::targets::{Host, Target, known};
+use snek::testing::targets::{Host, Target, foreign, known};
 use snek::testing::verdict::is_out_of_room;
 use snek::testing::workspace::TRANSLATOR;
 use std::collections::{BTreeMap, BTreeSet};
@@ -54,6 +54,8 @@ pub struct Answer {
 enum Answered {
     /// It was seen before.
     Before,
+    /// This host can't run its target, and says why.
+    Foreign(&'static str),
     /// It changes the Rust of none of its crates.
     Unchanged,
     /// Its crates couldn't be built, and Cargo says why.
@@ -108,6 +110,11 @@ pub fn answer(
     for row in &asked.rows {
         // rustc refuses the one mistake for a target that a Mac can't run.
         let target = known(host, &row.target)?;
+        // Such a build is for the host itself, so it wouldn't have the mistake.
+        if let (Some(why), None) = (foreign(host, &target), &target.triple) {
+            rows.insert(row.name.clone(), Answered::Foreign(why));
+            continue;
+        }
         let how = passes.of_target(&target);
         let shown = format!("{row:?}");
         let (mistake, written, changed) = if row.is_translator() {

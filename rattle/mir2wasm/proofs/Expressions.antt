@@ -83,7 +83,7 @@ tested table ty test holds = by_scalar (scalar_of table ty) refl holds
     by_scalar none is holds = absurd (false≢true holds)
     by_scalar (some it) is holds = (it, is, holds)
 
-only_bool : (it : Scalar) → is_bool it ≡ true → it ≡ Scalar.Bool
+pub only_bool : (it : Scalar) → is_bool it ≡ true → it ≡ Scalar.Bool
 only_bool Scalar.Bool is = refl
 only_bool Scalar.U8 is = absurd (false≢true is)
 only_bool _ is = absurd (false≢true is)
@@ -247,7 +247,7 @@ mod _ (reading : Reading) (types : RefValue Types) (names : Names reading types.
         × ((calls : Calls) (signatures : List Signature) (stack : List wasm.Value) (world : World)
           → steps calls signatures (push scope source) (at locals stack world) ≡ goes (at locals (x ∷ stack) world)))
 
-  scalar_as : (source : Operand) (ty : ℕ) (it : Scalar) (values : ℕ → Option Value) (locals : List wasm.Value)
+  pub scalar_as : (source : Operand) (ty : ℕ) (it : Scalar) (values : ℕ → Option Value) (locals : List wasm.Value)
       → scalar_of table ty ≡ some it → covers_operand scope source ty ≡ true → Stored table base vars values locals
       → Reads source it values locals
   scalar_as source ty it values locals is covered stored = elim (operand_as source ty values locals covered stored) [
@@ -258,14 +258,18 @@ mod _ (reading : Reading) (types : RefValue Types) (names : Names reading types.
           gives calls signatures stack world ∙ ap (λ held. goes (at locals (reverse held ++ stack) world)) one)
   ]
 
-  pub value_right : (value : Rvalue) (target : ℕ) (values : ℕ → Option Value) (locals : List wasm.Value)
-      → covers_value scope target value ≡ true → covers_type table target ≡ true → Stored table base vars values locals
-      → Evaluates (evaluate context values (rvalue_of reading.name value)) target (value_code scope value) locals
-  value_right (Use source) target values locals covered typed stored = elim (operand_as source target values locals covered stored) [
+  pub use_right : (source : Operand) (target : ℕ) (values : ℕ → Option Value) (locals : List wasm.Value)
+      → covers_value scope target (Use source) ≡ true → covers_type table target ≡ true → Stored table base vars values locals
+      → Evaluates (evaluate context values (rvalue_of reading.name (Use source))) target (value_code scope (Use source)) locals
+  use_right source target values locals covered typed stored = elim (operand_as source target values locals covered stored) [
     | inl is_none ↦ inl (ap (λ found. bind found gives) is_none)
     | inr (v, held, found, holds, size, does) ↦ inr (v, held, ap (λ found. bind found gives) found, holds, size, does)
   ]
-  value_right (Rvalue.Binary op ty left right) target values locals covered typed stored =
+
+  pub binary_right : (op : BinaryOp) (ty : ℕ) (left right : Operand) (target : ℕ) (values : ℕ → Option Value) (locals : List wasm.Value)
+      → covers_value scope target (Rvalue.Binary op ty left right) ≡ true → covers_type table target ≡ true → Stored table base vars values locals
+      → Evaluates (evaluate context values (rvalue_of reading.name (Rvalue.Binary op ty left right))) target (value_code scope (Rvalue.Binary op ty left right)) locals
+  binary_right op ty left right target values locals covered typed stored =
       let (others, same) = both (holds_scalar table ty (covers_binary op) && covers_operand scope left ty && covers_operand scope right ty)
         (cond (is_comparison op) (holds_scalar table target is_bool) (eqb ty target)) covered in
       let (others, on_right) = both (holds_scalar table ty (covers_binary op) && covers_operand scope left ty)
@@ -322,7 +326,11 @@ mod _ (reading : Reading) (types : RefValue Types) (names : Names reading types.
                 (push scope left ++ (push scope right ++ code)) locals
           by_type false = inl refl
           by_type true = by_value (binary_value (binary_of op) a b) refl
-  value_right (Not source) target values locals covered typed stored =
+
+  pub not_right : (source : Operand) (target : ℕ) (values : ℕ → Option Value) (locals : List wasm.Value)
+      → covers_value scope target (Not source) ≡ true → covers_type table target ≡ true → Stored table base vars values locals
+      → Evaluates (evaluate context values (rvalue_of reading.name (Not source))) target (value_code scope (Not source)) locals
+  not_right source target values locals covered typed stored =
       let (to, on_source) = both (holds_scalar table target is_bool) (covers_operand scope source target) covered in
       let (it, is, kind) = tested table target is_bool to in
       by_operand (is ∙ ap some (only_bool it kind)) (scalar_as source target Scalar.Bool values locals (is ∙ ap some (only_bool it kind)) on_source stored)
@@ -343,7 +351,11 @@ mod _ (reading : Reading) (types : RefValue Types) (names : Names reading types.
                 λ calls signatures stack world.
                   chain calls signatures (push scope source) _ _ _ _ (before calls signatures stack world)
                     (rw held (eqz calls signatures locals stack world b)))
-  value_right (Rvalue.Cast from to source) target values locals covered typed stored =
+
+  pub cast_value_right : (from to : ℕ) (source : Operand) (target : ℕ) (values : ℕ → Option Value) (locals : List wasm.Value)
+      → covers_value scope target (Rvalue.Cast from to source) ≡ true → covers_type table target ≡ true → Stored table base vars values locals
+      → Evaluates (evaluate context values (rvalue_of reading.name (Rvalue.Cast from to source))) target (value_code scope (Rvalue.Cast from to source)) locals
+  cast_value_right from to source target values locals covered typed stored =
       let (others, same) = both (is_number table from && is_number table to && covers_operand scope source from) (eqb to target) covered in
       let (others, on_source) = both (is_number table from && is_number table to) (covers_operand scope source from) others in
       let (is_from, is_to) = both (is_number table from) (is_number table to) others in
@@ -374,13 +386,3 @@ mod _ (reading : Reading) (types : RefValue Types) (names : Names reading types.
                     chain calls signatures (push scope source) _ _ _ _ (pushes calls signatures stack world)
                       (does calls signatures locals stack world))
           ]
-  value_right (Construct _ _ _) target values locals covered _ _ = absurd (false≢true covered)
-  value_right (Repeat _ _) target values locals covered _ _ = absurd (false≢true covered)
-  value_right (Extract _ _ _) target values locals covered _ _ = absurd (false≢true covered)
-  value_right (VariantOf _) target values locals covered _ _ = absurd (false≢true covered)
-  value_right (SizeOf _) target values locals covered _ _ = absurd (false≢true covered)
-  value_right (Load _) target values locals covered _ _ = absurd (false≢true covered)
-  value_right (VariantAt _) target values locals covered _ _ = absurd (false≢true covered)
-  value_right (AddressOf _) target values locals covered _ _ = absurd (false≢true covered)
-  value_right (Addr _) target values locals covered _ _ = absurd (false≢true covered)
-  value_right (WithAddr _ _) target values locals covered _ _ = absurd (false≢true covered)

@@ -1,7 +1,8 @@
 -- A statement's code goes where the statement does.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, ◌^◌
-from Rattle.mir2wasm.crate.proofs.Expressions use Evaluates, chain, value_right
+from Rattle.mir2wasm.crate.proofs.Expressions use Evaluates, chain
+from Rattle.mir2wasm.crate.proofs.Parts use value_right
 from Rattle.mir2wasm.crate.proofs.Frames use Framed, Stack, crowded, framed-after, has_stack, kept-refl, kept-trans, mirrors-global
 from Rattle.mir2wasm.crate.proofs.Locals use Focus, Stored, at_top, focus, sets_right
 from Rattle.mir2wasm.crate.proofs.Numbers use at, eq_words, the, wide-same
@@ -298,15 +299,15 @@ mod _ (reading : Reading) (functions : List Function) (types : RefValue Types)
     plain_action local (Not _) action _ = refl
     plain_action local (Rvalue.Cast _ _ _) action _ = refl
     plain_action local (Construct _ _ _) action covered = absurd (false≢true covered)
-    plain_action local (Repeat _ _) action covered = absurd (false≢true covered)
-    plain_action local (Extract _ _ _) action covered = absurd (false≢true covered)
-    plain_action local (VariantOf _) action covered = absurd (false≢true covered)
-    plain_action local (SizeOf _) action covered = absurd (false≢true covered)
+    plain_action local (Repeat _ _) action _ = refl
+    plain_action local (Extract _ _ _) action _ = refl
+    plain_action local (VariantOf _) action _ = refl
+    plain_action local (SizeOf _) action _ = refl
     plain_action local (Load _) action covered = absurd (false≢true covered)
     plain_action local (VariantAt _) action covered = absurd (false≢true covered)
     plain_action local (AddressOf _) action covered = absurd (false≢true covered)
-    plain_action local (Addr _) action covered = absurd (false≢true covered)
-    plain_action local (WithAddr _ _) action covered = absurd (false≢true covered)
+    plain_action local (Addr _) action _ = refl
+    plain_action local (WithAddr _ _) action _ = refl
 
     plain_assign : (ty local : ℕ) (value : Rvalue) → covers_value scope ty value ≡ true
         → assign scope local value ≡ value_code scope value ++ set_local scope local

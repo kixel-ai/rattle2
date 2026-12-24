@@ -3,7 +3,7 @@
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌, ◌^◌
 from Rattle.mir2wasm.specs.Lower use
-    count_of, element_of, field_of, fields_of, holds, is_float, larger, module_of, scalar_of, scope_of, slot_of, table_of, type_of,
+    count_of, element_of, field_of, fields_of, holds, is_float, larger, module_of, scalar_of, scope_of, size_of, slot_of, table_of, type_of,
     variants_of
 from Rattle.mir2wasm.specs.Runs use Within
 from Rattle.mir2wasm.types use
@@ -27,7 +27,7 @@ from RattleLanguage.Layout use Layout
 from RattleLanguage.Options use all, is_some
 from RattleLanguage.Syntax use AbortKind, IntTy, Term, Ty, i16, i8, u16, u32, u64, u8, user_abort, ◌⨾◌
 from RattleLanguage.Target use Target, bits64, little_endian
-from RattleLanguage.Types use Concrete, Declarations, Environment, concrete_type, instantiate, scalar
+from RattleLanguage.Types use Concrete, Declarations, Environment, array_of, concrete_type, instantiate, scalar
 from RattleLanguage.Value use Value, Values, aggregate, bool, byte, fits, int, next_value, no_values, ptr, unit
 from RattleMemory.Memory use Block, Memory, has_address
 from RattleOwnership.References use RefValue
@@ -184,6 +184,9 @@ pub record Names (reading : Reading) (table : List TypeAt) : Type 0 where
   pub layouts : (ty : ℕ) (it : TypeAt) → get_elem? table ty ≡ some it
       → (layout : Layout) × (type_layout (context_of reading) (reading.name ty) ≡ some layout)
         × (layout.size ≡ it.layout.size) × (layout.align ≡ it.layout.align)
+  pub arrays : (ty element count : ℕ) → element_of table ty ≡ some (element , count)
+      → (own : Concrete) × (concrete (context_of reading) (reading.name element) ≡ some own)
+        × (concrete (context_of reading) (reading.name ty) ≡ some (array_of own count))
 
 -- ---- Values
 
@@ -365,6 +368,29 @@ abbrev pub is_bool : Scalar → Bool
 is_bool Scalar.Bool = true
 is_bool _ = false
 
+abbrev pub is_u32 : Scalar → Bool
+is_u32 Scalar.U32 = true
+is_u32 _ = false
+
+abbrev pub is_u64 : Scalar → Bool
+is_u64 Scalar.U64 = true
+is_u64 _ = false
+
+abbrev pub is_address : Scalar → Bool
+is_address Scalar.Address = true
+is_address _ = false
+
+-- An operand of a type whose scalar passes this.
+abbrev pub covers_scalar : Scope → Operand → (Scalar → Bool) → Bool
+covers_scalar scope source test = is_constant (table_of scope) source && holds_scalar (table_of scope) (type_of scope source) test
+
+-- A struct or an enum, down to its parts.
+abbrev pub covers_variants : List TypeAt → (ty : ℕ) → Bool
+covers_variants _ zero = false
+covers_variants table (suc ty) =
+    is_some (get_elem? table (suc ty)) && not (is_some (element_of table (suc ty))) && covers_parts table (suc ty)
+    && not (is_some (scalar_of table (suc ty)))
+
 -- A value for a variable of this type.
 abbrev pub covers_value : Scope → (target : ℕ) → Rvalue → Bool
 covers_value scope target (Use source) = covers_operand scope source target
@@ -375,6 +401,17 @@ covers_value scope target (Not source) =
     holds_scalar (table_of scope) target is_bool && covers_operand scope source target
 covers_value scope target (Rvalue.Cast from to source) =
     is_number (table_of scope) from && is_number (table_of scope) to && covers_operand scope source from && eqb to target
+covers_value scope target (Extract (Local from) variant index) =
+    covers_variants (table_of scope) (slot_of scope from).ty
+    && elim (field_of (table_of scope) (slot_of scope from).ty variant index) [ some field ↦ eqb field.ty target | none ↦ false ]
+covers_value scope target (VariantOf (Local from)) =
+    covers_variants (table_of scope) (slot_of scope from).ty && holds_scalar (table_of scope) target is_u32
+covers_value scope target (SizeOf ty) =
+    holds_scalar (table_of scope) target is_u64 && is_some (get_elem? (table_of scope) ty) && ltb (size_of (table_of scope) ty) (2 ^ 64)
+covers_value scope target (Addr pointer) =
+    holds_scalar (table_of scope) target is_u64 && covers_scalar scope pointer is_address
+covers_value scope target (WithAddr pointer address) =
+    holds_scalar (table_of scope) target is_address && covers_scalar scope address is_u64
 covers_value _ _ _ = false
 
 abbrev pub covers_all : Scope → List Operand → (types : List ℕ) → Bool
@@ -397,7 +434,7 @@ some_keys it keys = all_keys it keys
 
 mod _ (functions : List Function) (is_covered : ℕ → Bool) (scope : Scope) (result : ℕ) where
   abbrev mutual
-    -- It uses no memory, no struct and no float, and calls only functions that do the same.
+    -- It uses no memory and no float, makes no struct, and calls only functions that do the same.
     pub covers_statement : Statement → Bool
     covers_statement (Assign local value) =
         covers_type (table_of scope) (slot_of scope local).ty && covers_value scope (slot_of scope local).ty value

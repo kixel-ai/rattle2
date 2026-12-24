@@ -156,7 +156,8 @@ pub enum Event {
     Token(Stream),
     /// It granted one of our tokens something, or something else.
     Granted(Token),
-    /// It grants a token nothing any more, with this code.
+    /// It grants a token nothing any more, with this code. If it couldn't decide, the token is presented again, and may still
+    /// be granted something.
     Denied(Token, u32),
     /// It said GOAWAY, and `goaway_uri` says where to go.
     Goaway(Stream),
@@ -410,8 +411,8 @@ impl Endpoint {
                     Notice::Estimate => Event::Estimate(Stream(it)),
                     Notice::Target => Event::Target(Stream(it)),
                 },
-                Action::Verdict(number) => match it.session.refusal(number) {
-                    Some((code, _)) => Event::Denied(Token(number), code),
+                Action::Verdict(number) => match it.session.denied(number) {
+                    Some(code) => Event::Denied(Token(number), code),
                     None => Event::Granted(Token(number)),
                 },
             },

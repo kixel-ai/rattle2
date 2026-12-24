@@ -334,6 +334,11 @@ impl Session {
         }
     }
 
+    /// With which code the peer grants a token nothing, if that was its last verdict.
+    pub fn denied(&self, number: u64) -> Option<u32> {
+        self.credentials.get(number)?.denied()
+    }
+
     /// With which code and why the peer refused a token.
     pub fn refusal(&self, number: u64) -> Option<(u32, &str)> {
         self.credentials.get(number)?.refusal()
@@ -535,7 +540,7 @@ impl Session {
     // ---- The end
 
     /// Says GOAWAY, and ends the session after this time at the latest. False if it can't: it said so before, the URI is too
-    /// long, or this side is a client and has one.
+    /// long, or this side is a client and has one. If all streams are taken, it waits for one.
     pub fn goaway(&mut self, engine: &mut Engine, uri: &str, time: Option<Duration>) -> bool
         ensures ends {
             (time' : _) (at : ℕ) → result ≡ true → time ≡ Some time' → at ≡ self.old.leave.now.nanos + ending.nanos time'
@@ -548,15 +553,27 @@ impl Session {
         if let Some(time) = time {
             self.leave.limit(time, Why::Goaway);
         }
+        self.farewell = Some(String::from(uri));
+        self.try_goaway(engine);
+        true
+    }
+
+    /// Says GOAWAY, if that is left to say and there is a stream for it.
+    pub(crate) fn try_goaway(&mut self, engine: &mut Engine)
+        ensures keeps { specs.Keeps self.old self.new }
+    {
+        if self.is_closed || self.room(false, true) == 0 {
+            // Once one ended, it tries again.
+            return;
+        }
+        let Some(uri) = self.farewell.take() else { return };
         let mut once = Once::new(Pipe::new());
-        if once.say(Some(5), &Goaway { uri }, VERSION) {
+        if once.say(Some(5), &Goaway { uri: uri.as_str() }, VERSION) {
             once.finish();
-            // Without a stream for it, the peer doesn't hear why it ends.
             self.add(engine, Stream::ours(Role::GoawayOut(once), CONTROLS));
         } else {
             once.into_pipe().abandon(0);
         }
-        true
     }
 
     /// Where the peer's GOAWAY sends us, once it came. Nowhere else if that is empty.

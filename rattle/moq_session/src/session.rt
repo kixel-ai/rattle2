@@ -17,6 +17,7 @@ use session_tracks::subscribe::{Outcome, Subscription};
 use session_tracks::wire::{VERSION, place};
 use moq_coding::{Path, SessionError, StreamError};
 use moq_ietf::Token;
+use moq_lite::setup::encode_target;
 use moq_lite::{Probe, ProbeLevel, Range, Setup, Subscribe, Track};
 use kio::clock::Instant;
 use moq_track::engine::Engine;
@@ -164,6 +165,8 @@ pub struct Session {
     pub(crate) leave: Leave,
     /// The session ends as soon as nothing is owed.
     pub(crate) is_leaving: bool,
+    /// Where our GOAWAY sends the peer, while it waits for a stream.
+    pub(crate) farewell: Option<String>,
     /// What each side said of probes, the peer's once its SETUP came.
     pub(crate) probe: ProbeLevel,
     pub(crate) peer: Option<Setup>,
@@ -207,6 +210,7 @@ impl Session {
             credentials: Credentials::new(),
             leave: Leave::new(now, is_client),
             is_leaving: false,
+            farewell: None,
             probe,
             peer: None,
             estimate: UNKNOWN,
@@ -220,7 +224,11 @@ impl Session {
         let mut hello = Setup::default();
         hello.probe = probe;
         if is_client {
-            hello.path = path;
+            // As the peer refuses what isn't one.
+            hello.path = match &path {
+                Some(it) => Some(encode_target(it.as_str())),
+                None => None,
+            };
             hello.token = token.map(|value| Token { kind: Token::OUT_OF_BAND, value });
         }
         let mut setup = Once::new(Pipe::new());
@@ -587,6 +595,7 @@ impl Session {
             credentials: _,
             leave: _,
             is_leaving: _,
+            farewell: _,
             probe: _,
             peer: _,
             estimate: _,

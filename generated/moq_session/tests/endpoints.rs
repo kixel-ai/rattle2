@@ -1079,6 +1079,17 @@ fn an_early_group_waits_for_the_one_before() {
     assert_eq!(all, [Read::Group(0), Read::Cut, Read::Group(1), Read::Cut]);
 }
 
+/// A side without rights for its peer. A client's SETUP has the path.
+fn side(is_client: bool, streams: u32, path: Option<&str>) -> Endpoint {
+    let config = Config {
+        limits: Limits { streams, groups: 1 },
+        is_client,
+        takes_tokens: !is_client,
+        probing: Probing::None,
+    };
+    Endpoint::with_config(1 << 16, 64, 256, config, Rights::none(), path, None)
+}
+
 /// Rights that are too long for one message can't be made, so the peer hears of all that it has.
 #[test]
 #[cfg_attr(
@@ -1086,20 +1097,7 @@ fn an_early_group_waits_for_the_one_before() {
     ignore = "it copies many bytes, and the recorded cases are enough"
 )]
 fn a_peer_hears_of_all_its_rights() {
-    let config = |is_client| Config {
-        limits: Limits {
-            streams: 64,
-            groups: 32,
-        },
-        is_client,
-        takes_tokens: !is_client,
-        probing: Probing::None,
-    };
-    let end = |is_client| {
-        let rights = Rights::none();
-        Endpoint::with_config(1 << 16, 64, 256, config(is_client), rights, None, None)
-    };
-    let mut pair = Pair::new(end(false), end(true));
+    let mut pair = Pair::new(side(false, 64, None), side(true, 64, None));
     let ours = pair.ends[1].present(b"").unwrap();
     let token = pair.ends[1].present(b"token").unwrap();
     pair.settle();
@@ -1133,4 +1131,76 @@ fn a_peer_hears_of_all_its_rights() {
             .iter()
             .any(|(_, it)| matches!(it, Event::Close(_)))
     );
+}
+
+/// AUTH, as the peer answers it: it grants all, or it can't decide.
+const GRANT_ALL: [u8; 7] = [0, 5, 1, 0, 1, 0, 0];
+const UNDECIDED: [u8; 4] = [1, 2, 1, 0];
+
+/// What the application hears of its only token, once these came.
+fn verdicts(all: &[&[&[u8]]]) -> Vec<Option<u32>> {
+    let mut end = side(true, 64, None);
+    end.present(b"token").unwrap();
+    let mut heard = Vec::new();
+    let mut asked = None;
+    let mut run = |end: &mut Endpoint, asked: &mut Option<Stream>| {
+        loop {
+            match end.next() {
+                Event::Idle => return,
+                Event::Open {
+                    stream,
+                    is_bidi: true,
+                    ..
+                } => *asked = Some(stream),
+                Event::Granted(_) => heard.push(None),
+                Event::Denied(_, code) => heard.push(Some(code)),
+                Event::Close(code) => panic!("closed with {code}"),
+                _ => {}
+            }
+        }
+    };
+    run(&mut end, &mut asked);
+    for together in all {
+        let bytes = together.concat();
+        assert_eq!(end.recv(asked.unwrap(), &bytes), bytes.len());
+        run(&mut end, &mut asked);
+    }
+    heard
+}
+
+/// Also if the peer will be asked again.
+#[test]
+fn an_application_hears_that_a_grant_is_over() {
+    assert_eq!(verdicts(&[&[&GRANT_ALL], &[&UNDECIDED]]), [None, Some(1)]);
+    assert_eq!(verdicts(&[&[&GRANT_ALL, &UNDECIDED]]), [Some(1)]);
+    // It had nothing to lose.
+    assert_eq!(verdicts(&[&[&UNDECIDED]]), []);
+}
+
+/// It waits until one ends.
+#[test]
+fn a_goaway_needs_no_free_stream() {
+    let mut pair = Pair::new(side(false, 8, None), side(true, 8, None));
+    // Two tokens have the only streams of their kind.
+    let tokens = [b"a", b"b"].map(|it| pair.ends[1].present(it).unwrap());
+    assert!(pair.ends[1].present(b"c").is_none());
+    pair.settle();
+    assert!(pair.ends[1].goaway("", None));
+    pair.settle();
+    let came = |pair: &Pair| {
+        let mut events = pair.events.iter();
+        events.any(|(at, it)| *at == 0 && matches!(it, Event::Goaway(_)))
+    };
+    assert!(!came(&pair));
+    pair.ends[1].withdraw(tokens[0]);
+    pair.settle();
+    assert!(came(&pair));
+}
+
+#[test]
+fn a_path_is_quoted() {
+    let client = side(true, 64, Some("/caf\u{e9} 1?a=%20"));
+    let mut pair = Pair::new(side(false, 64, None), client);
+    pair.settle();
+    assert_eq!(pair.ends[0].peer_path(), Some("/caf%C3%A9%201?a=%20"));
 }

@@ -2014,10 +2014,13 @@ Later reviews found twelve more, and fixing those another one. Each has a test t
 
 So the proof kept out panics, endless loops and buffers without a bound, and none of these 28, which are about what a session should say and when.
 
-For the session's own streams we had the talks, the scripts and the model first, and wrote the contracts about rights and deadlines with them. Two mistakes that all of the proof allowed are known so far:
+For the session's own streams we had the talks, the scripts and the model first, and wrote the contracts about rights and deadlines with them. Five mistakes that all of the proof allowed are known so far:
 
 - A peer that opened a Probe Stream, and named no bitrate, never heard our estimate. A talk with `moq-net` found it.
 - A grant too long for one message was given, and undone when it couldn't be sent. If it was for the connection itself, the peer heard a refusal and kept the rights. An adviser that read the code found it. Now [such rights can't be made](rattle/session_control/src/access.rt).
+- A GOAWAY was lost without a word if every stream was taken. A review found this and the next two. Now it waits for one.
+- An application didn't hear that a grant was over if the peer said that it couldn't decide any more.
+- A client's path was sent without quotes, so one with a space ended the session.
 
 **It takes fewer instructions than `moq-net`.** `just session-sim` sends one group from one session to another. "Steps" has no transport, and the other two use the same one, in memory:
 

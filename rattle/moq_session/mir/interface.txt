@@ -232,7 +232,8 @@ public_type moq_session::edge::Event {
     doc It granted one of our tokens something, or something else.
     field "0" "Token" private
     variant "Denied" tuple
-    doc It grants a token nothing any more, with this code.
+    doc It grants a token nothing any more, with this code. If it couldn't decide, the token is presented again, and may still
+    doc be granted something.
     field "0" "Token" private
     field "1" "u32" private
     variant "Goaway" tuple
@@ -877,6 +878,8 @@ public_type moq_session::session::Session {
     field "leave" "Leave" private invariant
     field "is_leaving" "bool" private
     doc The session ends as soon as nothing is owed.
+    field "farewell" "Option<String>" private
+    doc Where our GOAWAY sends the peer, while it waits for a stream.
     field "probe" "ProbeLevel" private
     doc What each side said of probes, the peer's once its SETUP came.
     field "peer" "Option<Setup>" private

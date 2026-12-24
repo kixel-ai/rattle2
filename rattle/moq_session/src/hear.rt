@@ -825,6 +825,7 @@ impl Session {
             // The driver never heard how its half ended, so the peer would wait for it.
             self.fail(SessionError::Internal);
         }
+        self.try_goaway(engine);
         self.try_ask(engine);
     }
 }

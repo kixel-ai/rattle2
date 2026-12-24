@@ -28,6 +28,8 @@ pub struct Credential {
     pub stream: Option<Id>,
     grant: Option<(AuthOk, Option<Instant>)>,
     refusal: Option<(u32, String)>,
+    /// With which code it grants nothing, for good or until it is asked again.
+    denied: Option<u32>,
     /// The application hasn't heard of the last verdict.
     is_news: bool,
     /// In milliseconds.
@@ -74,6 +76,11 @@ impl Credential {
         }
     }
 
+    /// With which code the peer grants it nothing, if that was its last verdict.
+    pub fn denied(&self) -> Option<u32> {
+        self.denied
+    }
+
     /// The peer has no verdict on it yet.
     pub fn is_undecided(&self) -> bool {
         self.grant.is_none() && self.refusal.is_none()
@@ -94,13 +101,14 @@ impl Credential {
                     None => None,
                 };
                 self.grant = Some((ok, until));
+                self.denied = None;
                 self.delay = DELAY;
                 self.is_news = true;
                 Replied::Granted
             }
             Ok(AuthReply::Error(error)) => {
                 let Ok(code) = u32::try_from(error.code) else { return Err(SessionError::ProtocolViolation) };
-                if error.undecided() { self.again() } else { self.end(code, error.reason) }
+                if error.undecided() { self.again(code) } else { self.end(code, error.reason) }
             }
             Err(DecodeError::Short) => return Ok(Replied::Nothing),
             Err(_) => return Err(SessionError::ProtocolViolation),
@@ -109,8 +117,12 @@ impl Credential {
         Ok(replied)
     }
 
-    /// The peer didn't decide. It will be asked again.
-    fn again(&mut self) -> Replied {
+    /// The peer didn't decide. It will be asked again. The application only hears of that if the peer had granted something.
+    fn again(&mut self, code: u32) -> Replied {
+        if self.grant.is_some() {
+            self.is_news = true;
+        }
+        self.denied = Some(code);
         let delay = self.delay;
         self.delay = (delay * 2).min(DELAY_MAX);
         self.grant = None;
@@ -122,6 +134,7 @@ impl Credential {
     fn end(&mut self, code: u32, reason: &str) -> Replied {
         self.grant = None;
         self.stream = None;
+        self.denied = Some(code);
         self.refusal = Some((code, String::from(reason)));
         self.is_news = true;
         Replied::Refused(code)
@@ -156,6 +169,7 @@ impl Credentials {
             stream: None,
             grant: None,
             refusal: None,
+            denied: None,
             is_news: false,
             delay: DELAY,
         });

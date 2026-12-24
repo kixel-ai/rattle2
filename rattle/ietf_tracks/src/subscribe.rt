@@ -1,0 +1,267 @@
+//! The subscriber's half: one subscription of ours, which writes a track's groups into the engine.
+
+use crate::talk::Request;
+use kio::clock::Instant;
+use moq_coding::{Path, StreamError};
+use moq_ietf::{EndLocation, Filter, Location, PublishDone, RequestId, SubscribeOk, SubscribeUpdate, priority};
+use session_parts::cover::{Cover, RUNS_MAX};
+use session_parts::pipe::Pipe;
+use session_tracks::subscribe::Outcome;
+use track_engine::engine::Engine;
+use track_ledger::table::Id;
+
+/// Where a subscription starts.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Start {
+    /// With whatever the publisher has.
+    Oldest,
+    /// With the start of its newest group.
+    Newest,
+    /// With this group.
+    At(u64),
+}
+
+impl Start {
+    pub fn filter(self, end: Option<u64>) -> Filter {
+        match self {
+            Start::Oldest => absolute(0, end),
+            // It can't have an end too, so `Subscription::has` keeps that.
+            Start::Newest => Filter::Relative(1),
+            Start::At(group) => absolute(group, end),
+        }
+    }
+}
+
+/// From this group to before that one.
+fn absolute(group: u64, end: Option<u64>) -> Filter {
+    let end = match end {
+        // There is no empty range on the wire, so the caller asks for none.
+        Some(end) => Some(EndLocation { group: end.saturating_sub(1).max(group), object: None }),
+        None => None,
+    };
+    Filter::Absolute { start: Location { group, object: 0 }, end }
+}
+
+/// What a subscription can change of itself.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Wish {
+    pub priority: i8,
+    /// Before this group.
+    pub end: Option<u64>,
+}
+
+pub struct Subscription {
+    pub request: Request,
+    /// Our name for it.
+    pub id: u64,
+    /// Where its groups go.
+    pub track: Id,
+    pub broadcast: Path,
+    pub name: String,
+    start: Start,
+    /// What it should be, and what the publisher was told.
+    wish: Wish,
+    told: Wish,
+    /// The publisher's name for its track, once that is known.
+    pub alias: Option<u64>,
+    /// The first group that is owed, once that is known.
+    from: Option<u64>,
+    /// The first group that the track doesn't have, if it said so.
+    end: Option<u64>,
+    cover: Cover,
+    /// How many of its streams were heard of, and how many are still being read.
+    came: u64,
+    live: u64,
+    /// How the publisher ended it, how many streams it opened, and until when we wait for those that weren't heard of.
+    done: Option<(Outcome, u64, Instant)>,
+    pub outcome: Option<Outcome>,
+}
+
+impl Subscription {
+    /// The caller says SUBSCRIBE.
+    pub fn new(request: Request, id: u64, track: Id, broadcast: Path, name: String, start: Start, wish: Wish) -> Subscription {
+        Subscription {
+            request,
+            id,
+            track,
+            broadcast,
+            name,
+            start,
+            wish,
+            told: wish,
+            alias: None,
+            from: None,
+            end: None,
+            cover: Cover::new(),
+            came: 0,
+            live: 0,
+            done: None,
+            outcome: None,
+        }
+    }
+
+    /// Wants it to be otherwise. False if it is over.
+    pub fn wish(&mut self, wish: Wish) -> bool {
+        if self.outcome.is_some() || self.done.is_some() {
+            return false;
+        }
+        self.wish = wish;
+        true
+    }
+
+    /// Tells the publisher what changed, if it may be told now. Then it uses up the request's number, and says so.
+    pub fn tell(&mut self, request: RequestId) -> bool {
+        if self.wish == self.told || self.outcome.is_some() || self.done.is_some() || !self.request.is_ready() {
+            return false;
+        }
+        let Some(from) = self.from else { return false };
+        let filter = if self.wish.end == self.told.end { None } else {
+            // What came isn't asked for again.
+            Some(absolute(self.cover.first_missing(from), self.wish.end))
+        };
+        let msg = SubscribeUpdate {
+            request_id: request,
+            subscriber_priority: Some(priority::to_wire(self.wish.priority)),
+            forward: None,
+            filter,
+            authorization_token: None,
+            new_group: None,
+            fill: None,
+        };
+        if self.request.update(&msg) {
+            self.told = self.wish;
+            return true;
+        }
+        false
+    }
+
+    /// The publisher serves it.
+    pub fn accept(&mut self, engine: &mut Engine, msg: &SubscribeOk) {
+        self.alias = Some(msg.track_alias);
+        let from = match self.start {
+            Start::Oldest => 0,
+            Start::At(group) => group,
+            Start::Newest => match msg.largest {
+                Some(it) => it.group,
+                None => 0,
+            },
+        };
+        self.from = Some(from);
+        engine.expect(self.track, from);
+    }
+
+    /// The publisher ended it. The streams that it opened may come until then, as some may still be on their way.
+    pub fn finish(&mut self, msg: &PublishDone<'_>, until: Instant) {
+        let outcome = match msg.end(crate::wire::VERSION) {
+            Ok(()) => Outcome::Complete,
+            Err(_) => Outcome::Refused(u32::try_from(msg.status_code).unwrap_or(u32::MAX)),
+        };
+        self.done = Some((outcome, msg.stream_count, until));
+    }
+
+    pub fn is_done(&self) -> bool {
+        self.done.is_some()
+    }
+
+    /// Another of its streams was heard of.
+    pub fn open(&mut self) {
+        self.came = self.came.saturating_add(1);
+        self.live = self.live.saturating_add(1);
+    }
+
+    /// One of them ended.
+    pub fn close(&mut self) {
+        self.live = self.live.saturating_sub(1);
+    }
+
+    /// The track ends before this group. False if it said otherwise, or had that group.
+    pub fn end(&mut self, group: u64) -> bool {
+        if self.end.is_some_and(|end| end != group) || self.cover.first(group, u64::MAX).is_some() {
+            return false;
+        }
+        self.end = Some(group);
+        true
+    }
+
+    /// Accounts for groups, so that neither this nor the track's readers wait for them.
+    pub fn account(&mut self, engine: &mut Engine, start: u64, end: u64) {
+        // If there are too many gaps, the lowest is given up.
+        let _ = self.cover.insert(start, end);
+        engine.skip(self.track, start, end);
+    }
+
+    /// The track went on to a group from this one, so what is between them is late, unless it is known not to come.
+    pub fn skip(&self, engine: &mut Engine, from: u64, key: u64) {
+        let mut from = from;
+        'runs: for _ in 0..RUNS_MAX {
+            let Some(start) = self.cover.first(from, key) else { return };
+            from = self.cover.first_missing(start);
+            engine.skip(self.track, start, from);
+        }
+    }
+
+    /// Whether it wants such a group.
+    pub fn wants(&self, key: u64) -> bool {
+        self.wish.end.is_none_or(|end| key < end)
+    }
+
+    /// Whether the track has such a group.
+    pub fn has(&self, key: u64) -> bool {
+        self.end.is_none_or(|end| key < end)
+    }
+
+    /// How it ended, if nothing more is owed.
+    pub fn settled(&self, now: Instant) -> Option<Outcome> {
+        if self.live > 0 {
+            return None;
+        }
+        if let Some((outcome, count, until)) = self.done {
+            return if self.came >= count || now >= until { Some(outcome) } else { None };
+        }
+        // No message says that a range is over, so it counts.
+        let end = self.wish.end?;
+        if self.cover.has_all(self.from?, end) { Some(Outcome::Complete) } else { None }
+    }
+
+    /// No more groups come to its track. Those that did stay, until the caller closes it.
+    pub fn close_track(self, engine: &mut Engine) -> Pipe {
+        if self.outcome.is_none() {
+            engine.finish_track(self.track);
+        }
+        self.discard()
+    }
+
+    /// The same for one that the peer never hears of, whose track can be used again.
+    pub fn discard(self) -> Pipe {
+        let Subscription {
+            request,
+            id: _,
+            track: _,
+            broadcast: _,
+            name: _,
+            start: _,
+            wish: _,
+            told: _,
+            alias: _,
+            from: _,
+            end: _,
+            cover: _,
+            came: _,
+            live: _,
+            done: _,
+            outcome: _,
+        } = self;
+        request.into_pipe()
+    }
+}
+
+/// Whether we can take the track that has these properties.
+pub fn refused(msg: &SubscribeOk) -> Option<StreamError> {
+    let it = &msg.properties;
+    let mut is_unknown = it.timescale.is_some() || it.compress;
+    'properties: for property in it.unknown.iter() {
+        // A subscriber has to know these, whatever they are.
+        is_unknown = is_unknown || matches!(property.id, 0x4000..=0x7fff);
+    }
+    if is_unknown { Some(StreamError::NotSupported) } else { None }
+}

@@ -1,0 +1,6 @@
+deps = ["hls_escape", "hls_grid", "hls_window", "sha256"]
+
+# What it is a port of.
+[oracle.files."moq.hls-export"]
+"rs/moq-hls/src/export/rendition.rs" = "a9fd3a5fb14bd90c0b49d9b80521743cb5a3ad88"
+"rs/moq-hls/src/export/segments.rs" = "d550028bcf49bce604dd5c03bfd52e87443900bf"

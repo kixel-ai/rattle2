@@ -1,0 +1,56 @@
+//! The version, and where a filter lies in a track.
+
+use moq_coding::Order;
+use moq_ietf::{EndLocation, Filter, Location, Version};
+use moq_lite::{Anchor, Position, Range};
+use session_tracks::wire::{Placed, place};
+use track_engine::engine::Engine;
+use track_ledger::table::Id;
+
+/// The newest draft that `moq-net` speaks.
+pub const VERSION: Version = Version::Draft23;
+
+/// How many of its newest groups may have no object, for a track to still know its largest one.
+const EMPTY_MAX: u32 = 8;
+
+/// The last object that the engine has all of, which is what a filter goes by. A group may have none yet.
+pub fn largest(engine: &Engine, track: Id) -> Option<Location> {
+    let mut at = u64::MAX;
+    'empty: for _ in 0..EMPTY_MAX {
+        let it = engine.newest(track, at)?;
+        if let Some(object) = it.frames.checked_sub(1) {
+            return Some(Location { group: it.key, object });
+        }
+        at = it.key.checked_sub(1)?;
+    }
+    None
+}
+
+/// Where a filter starts and ends, now that `largest` is the last object. `None` if nothing can be there.
+pub fn resolve(filter: Filter, largest: Option<Location>) -> Option<Placed> {
+    let (start, end) = match filter {
+        Filter::Unfiltered => (Location { group: 0, object: 0 }, None),
+        Filter::NextObject => match largest {
+            Some(it) => (Location { group: it.group, object: it.object.checked_add(1)? }, None),
+            None => (Location { group: 0, object: 0 }, None),
+        },
+        Filter::Relative(groups) => {
+            let next = match largest {
+                Some(it) => it.group.checked_add(1)?,
+                None => 0,
+            };
+            (Location { group: next.saturating_sub(groups), object: 0 }, None)
+        }
+        Filter::Absolute { start, end } => (start, end),
+    };
+    let end = match end {
+        // It is the last object, and not the one after.
+        Some(EndLocation { group, object: Some(object) }) => {
+            Some(Anchor::Absolute(Position { group, frame: object.checked_add(1)? }))
+        }
+        Some(EndLocation { group, object: None }) => Some(Anchor::Absolute(Position { group: group.checked_add(1)?, frame: 0 })),
+        None => None,
+    };
+    let start = Some(Anchor::Absolute(Position { group: start.group, frame: start.object }));
+    place(&Range { start, end, priority: 0, order: Order::Descending })
+}

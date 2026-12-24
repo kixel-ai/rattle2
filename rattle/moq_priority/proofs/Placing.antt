@@ -7,9 +7,9 @@ from Rattle.core.specs.Sequences.Slice use HasAt
 from Rattle.core.specs.Traits.Cmp use Greater, Less
 from Rattle.moq_priority.crate.proofs.Homes use
     counts_set, homes_at, homes_none, homes_set, moved_away, moved_counts, moved_here, moved_is_set
-from Rattle.moq_priority.crate.proofs.Lists use added, added_in, at_set_here, each_at, with_one, with_one_cases
+from Rattle.moq_priority.crate.proofs.Lists use added, added_has, added_in, at_set_here, each_at, with_one, with_one_cases
 from Rattle.moq_priority.crate.proofs.Queues use
-    Item, entry_set, into_list, into_overflow, off_list, off_overflow, onto_list, one_first, overflow_has_not, swapped,
+    Item, entry_set, into_list, into_overflow, listed_not_overflowed, off_list, off_overflow, onto_list, one_first, overflow_has_not, swapped,
     then_before, tied_ids
 from Rattle.moq_priority.specs.Lemmas.Orders use item_total
 from Rattle.moq_priority.specs.Orders use item_cmp
@@ -62,6 +62,14 @@ lent_moves es new k r it l lent is l_is p_is =
     homes_is
     ∙ ap (λ h. set (homes es) k (Some h)) (λ i. record { location = l_is i; priority = p_is i })
     ∙ sym (moved_is_set (homes es) k l (home it.old) there)
+
+-- What the caller of `get_mut` knows once it is given one.
+pub lent_is : (es new : List (Option priority-PriorityEntry)) (k : ℕ) (r : Option (MutValue priority-PriorityEntry))
+    (it : MutValue priority-PriorityEntry) → Lent es new k r → r ≡ Some it
+    → (at es k ≡ Some it.old) × (at new k ≡ Some it.new) × (new ≡ set es k (Some it.new))
+lent_is es new k r it lent is =
+    let (there, set_is) = subst (Lent es new k) is lent in
+    (there, ap (λ l. at l k) set_is ∙ at_set_here es k (Some it.new) it.old there, set_is)
 
 -- One that ends with its location and its priority leaves the homes.
 pub lent_same : (es new : List (Option priority-PriorityEntry)) (k : ℕ) (r : Option (MutValue priority-PriorityEntry))
@@ -180,6 +188,10 @@ mod _ {hs : List (Option Home)} {list : List Item} {over : List (Item × ⊤)} w
       × IsFor (moved hs last.id Overflow) x
       × ((y : Item) → Among y (keys (added item_cmp last over)) → Before x y)
 
+  pub demoted_is_new : (x last : Item) (p : ℕ) → Queue [ x.id ] hs list over → length list ≡ suc p → HasAt list p last
+      → is_some (lookup (item_cmp last) over) ≡ false
+  demoted_is_new _ last p q is_last there = overflow_has_not last (off_list last p q is_last there) (inl refl)
+
   pub demote : (x last : Item) (p : ℕ) → Queue [ x.id ] hs list over → IsFor hs x → length list ≡ suc p
       → HasAt list p last → ¬ (Before last x) → Ascends item_cmp (added item_cmp last over) → Demote x last p
   demote x last p q (l, is_for) is_last there not_behind ascends =
@@ -252,6 +264,13 @@ mod _ {hs : List (Option Home)} {list : List Item} {over : List (Item × ⊤)} w
   backfilled top rest q is =
       let (taken, behind, ahead) = off_overflow top rest q is in
       onto_list top taken (λ no_more. no_more) (Overflow, q.overflowed top (first_among top rest is)) ahead behind
+
+-- What went into the overflow isn't in the list.
+pub put_away : {out : List ℕ} {hs : List (Option Home)} {list : List Item} {over made was : List (Item × ⊤)} (x : Item)
+    → Queue out hs list over → over ≡ made → made ≡ added item_cmp x was → is_some (lookup (item_cmp x) was) ≡ false
+    → (i : ℕ) (y : Item) → HasAt list i y → y.id ≢ x.id
+put_away {was = was} x q same is new i y at_i =
+    listed_not_overflowed q i y x at_i (subst (λ over. Among x (keys over)) (sym (same ∙ is)) (added_has item_cmp x was new))
 
 -- ---- What the calls of the library say, in these words
 

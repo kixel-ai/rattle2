@@ -1744,20 +1744,23 @@ fn is_impls(path: &str) -> bool {
     path == "proofs/Impls.antt" || path.starts_with("proofs/Impls/")
 }
 
+/// A file's path in this folder, which may have another of that name.
+fn inside<'a>(folder: &str, path: &'a str) -> &'a str {
+    let rest = path
+        .strip_prefix(folder)
+        .and_then(|it| it.strip_prefix('/'));
+    rest.unwrap_or(path)
+}
+
 /// What states the contracts, by the names that Rattle's rules give it.
 fn specs(it: &Crate) -> Vec<String> {
-    let named = |name: String, path: &str| format!("{name}={}/{path}", at(it));
+    let named = |name: &str, path: &str| format!("{name}={}/{path}", at(it));
     let specs = antt(it, "specs").into_iter();
-    let specs = specs.map(|path| named(path.trim_start_matches("specs/").to_owned(), &path));
+    let specs = specs.map(|path| named(inside("specs", &path), &path));
     let lemmas = antt(it, "lemmas").into_iter();
-    let lemmas = lemmas.map(|path| {
-        named(
-            format!("Lemmas/{}", path.trim_start_matches("lemmas/")),
-            &path,
-        )
-    });
+    let lemmas = lemmas.map(|path| named(&format!("Lemmas/{}", inside("lemmas", &path)), &path));
     let impls = antt(it, "proofs").into_iter().filter(|it| is_impls(it));
-    let impls = impls.map(|path| named(format!("../{path}"), &path));
+    let impls = impls.map(|path| named(&format!("../{path}"), &path));
     specs.chain(lemmas).chain(impls).collect()
 }
 
@@ -1772,6 +1775,6 @@ fn sees_specs(draft: &mut Draft, it: &Crate) {
 fn proofs(it: &Crate) -> Vec<String> {
     let files = antt(it, "proofs").into_iter();
     files
-        .map(|path| format!("{}={}/{path}", path.trim_start_matches("proofs/"), at(it)))
+        .map(|path| format!("{}={}/{path}", inside("proofs", &path), at(it)))
         .collect()
 }

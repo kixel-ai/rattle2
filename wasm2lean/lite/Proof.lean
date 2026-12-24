@@ -7,42 +7,39 @@ namespace Lite
 
 /-! ### The version, as the code numbers it from 0 -/
 
-def index (v : BitVec 32) : BitVec 32 :=
-  bif I32.isZero (I32.ofBool (((bif I32.isZero (I32.ofBool (BitVec.ult 255#32 v)) then v else 0#32) &&& 255#32) == 8#32)) then
-    (bif I32.isZero (I32.ofBool (BitVec.ult ((bif I32.isZero (I32.ofBool (BitVec.ult 255#32 v)) then v else 0#32) &&& 255#32) 8#32))
-      then 4294967295#32 else (bif I32.isZero (I32.ofBool (BitVec.ult 255#32 v)) then v else 0#32) + 4294967295#32)
-  else 7#32
+def index (v : BitVec 32) : BitVec 32 := (bif I32.isZero (I32.ofBool (BitVec.ult 255#32 v)) then v else 0#32) + 4294967295#32
+
+/-- This is less than 249 for a version that there isn't. -/
+def known (v : BitVec 32) : BitVec 32 := (bif I32.isZero (I32.ofBool (BitVec.ult 255#32 v)) then v else 0#32) + 4294967288#32
 
 theorem index_eq (v : BitVec 32) :
-    (bif I32.isZero (I32.ofBool (((bif I32.isZero (I32.ofBool (BitVec.ult 255#32 v)) then v else 0#32) &&& 255#32) == 8#32)) then
-    (bif I32.isZero (I32.ofBool (BitVec.ult ((bif I32.isZero (I32.ofBool (BitVec.ult 255#32 v)) then v else 0#32) &&& 255#32) 8#32))
-      then 4294967295#32 else (bif I32.isZero (I32.ofBool (BitVec.ult 255#32 v)) then v else 0#32) + 4294967295#32)
-  else 7#32) = index v := rfl
+    (bif I32.isZero (I32.ofBool (BitVec.ult 255#32 v)) then v else 0#32) + 4294967295#32 = index v := rfl
+
+theorem known_eq (v : BitVec 32) :
+    (bif I32.isZero (I32.ofBool (BitVec.ult 255#32 v)) then v else 0#32) + 4294967288#32 = known v := rfl
 
 theorem index_toNat (v : BitVec 32) :
-    (1 ≤ v.toNat ∧ v.toNat ≤ 8 ∧ (index v &&& 255#32).toNat = v.toNat - 1)
-      ∨ ((v.toNat = 0 ∨ 8 < v.toNat) ∧ (index v &&& 255#32).toNat = 255) := by
+    (1 ≤ v.toNat ∧ v.toNat ≤ 7 ∧ (index v &&& 255#32).toNat = v.toNat - 1 ∧ 249 ≤ (known v &&& 255#32).toNat)
+      ∨ ((v.toNat = 0 ∨ 7 < v.toNat) ∧ (known v &&& 255#32).toNat < 249) := by
   have low (x : BitVec 32) : (x &&& 255#32).toNat = x.toNat % 256 := by
     rw [BitVec.toNat_and, show (255#32).toNat = 2 ^ 8 - 1 by decide, Nat.and_two_pow_sub_one_eq_mod]
-  rw [low]
-  unfold index
-  simp only [unless_zero, eq_iff, ult_iff, low]
+  rw [low, low]
+  unfold index known
+  simp only [unless_zero, ult_iff]
   have := v.isLt
   by_cases large : (255#32).toNat < v.toNat
   · simp only [large, ite_true]
     right; exact ⟨by rw [show (255#32).toNat = 255 by decide] at large; omega, by decide⟩
   · simp only [large, ite_false]
     rw [show (255#32).toNat = 255 by decide] at large
-    simp only [show (8#32).toNat = 8 by decide]
-    by_cases last : v.toNat % 256 = 8
-    · rw [ite_eq_left last]; left; exact ⟨by omega, by omega, by rw [show (7#32).toNat = 7 by decide]; omega⟩
-    · rw [ite_eq_right last]
-      by_cases less : v.toNat % 256 < 8
-      · rw [ite_eq_left less]
-        by_cases zero : v.toNat = 0
-        · right; exact ⟨.inl zero, by place⟩
-        · left; exact ⟨by omega, by omega, by place⟩
-      · rw [ite_eq_right less]; right; exact ⟨by omega, by decide⟩
+    by_cases zero : v.toNat = 0
+    · right; exact ⟨.inl zero, by rw [show v = 0#32 from BitVec.eq_of_toNat_eq zero]; decide⟩
+    · by_cases more : 7 < v.toNat
+      · have less : (v + 4294967288#32).toNat = v.toNat - 8 := by place
+        right; exact ⟨.inr more, by rw [less]; omega⟩
+      · have one : (v + 4294967295#32).toNat = v.toNat - 1 := by place
+        have less : (v + 4294967288#32).toNat = v.toNat + 4294967288 := by place
+        left; exact ⟨by omega, by omega, by rw [one]; omega, by rw [less]; omega⟩
 
 theorem flag_byte (x y : BitVec 32) : (BitVec.setWidth 8 (I32.ofBool (BitVec.ult x y))).toNat = if x.toNat < y.toNat then 1 else 0 := by
   have := ult_iff x y
@@ -57,7 +54,7 @@ theorem form_eq (version flag : Nat) (is : flag = if version ≤ 6 then 0 else 1
   subst is; unfold Spec.varint form; by_cases h : version ≤ 6 <;> simp [h]
 
 /-- `Spec.group`, one varint after another. -/
-theorem group_eq (version flag count : Nat) (is : flag = if version ≤ 6 then 0 else 1) (known : 1 ≤ version ∧ version ≤ 8) (bytes : List Nat) :
+theorem group_eq (version flag count : Nat) (is : flag = if version ≤ 6 then 0 else 1) (known : 1 ≤ version ∧ version ≤ 7) (bytes : List Nat) :
     (Spec.group version bytes).map (groupNumbers count) = match form flag bytes with
       | none => none
       | some (subscribe, rest) => match form flag rest with
@@ -86,7 +83,7 @@ theorem group_eq (version flag count : Nat) (is : flag = if version ≤ 6 then 0
         | some read3 => simp [groupNumbers]
 
 /-- `Spec.datagram`, one varint after another. -/
-theorem datagram_eq (version flag count : Nat) (is : flag = if version ≤ 6 then 0 else 1) (known : 5 ≤ version ∧ version ≤ 8) (bytes : List Nat) :
+theorem datagram_eq (version flag count : Nat) (is : flag = if version ≤ 6 then 0 else 1) (known : 5 ≤ version ∧ version ≤ 7) (bytes : List Nat) :
     (Spec.datagram version bytes).map (datagramNumbers count) =
       if version < 7 then
         match form flag bytes with
@@ -169,7 +166,7 @@ theorem group {σ : Type} (host : Host σ) (fuel : Nat) (mem : Mem) (world : Wor
   have frame : f.toNat + 48 = stack.toNat := by rw [is]; place
   have bound := stack.isLt
   rw [Wasm.f2.eq_succ, Wasm.f2.n0.eq]
-  simp -implicitDefEqProofs only [Wasm.f2.n1.eq, Wasm.f2.n2.eq, Wasm.f2.n3.eq, Wasm.f2.n4.eq, index_eq, ← is, back]
+  simp -implicitDefEqProofs only [Wasm.f2.n1.eq, Wasm.f2.n2.eq, Wasm.f2.n3.eq, Wasm.f2.n4.eq, index_eq, known_eq, ← is, back]
   numbers
   have flagged := flag_byte 5#32 (index version &&& 255#32)
   have versions := index_toNat version
@@ -243,11 +240,11 @@ theorem datagram {σ : Type} (host : Host σ) (fuel : Nat) (mem : Mem) (world : 
   have frame : f.toNat + 48 = stack.toNat := by rw [is]; place
   have bound := stack.isLt
   rw [Wasm.f0.eq_succ, Wasm.f0.n0.eq]
-  simp -implicitDefEqProofs only [Wasm.f0.n1.eq, Wasm.f0.n2.eq, Wasm.f0.n3.eq, index_eq, ← is, back]
+  simp -implicitDefEqProofs only [Wasm.f0.n1.eq, Wasm.f0.n2.eq, Wasm.f0.n3.eq, index_eq, known_eq, ← is, back]
   numbers
   have flagged := flag_byte 5#32 (index version &&& 255#32)
   have versions := index_toNat version
-  by_cases early : version.toNat < 5 ∨ 8 < version.toNat
+  by_cases early : version.toNat < 5 ∨ 7 < version.toNat
   · rw [Spec.datagram, ite_eq_left early]
     repeat' step
     all_goals exact Runs.ok ⟨rfl, by kept⟩

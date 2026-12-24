@@ -1,0 +1,114 @@
+-- One more step of each loop of SHA-256 is one more step of its specification.
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌, ◌%◌, ◌/◌, ◌-◌, ◌^◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_take, written_next
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from Rattle.sha256.specs use blocks, bytes, compress, loaded, mix, next_word, pad, round, rounds, schedule, sha256, sum
+from Rattle.sha256.types use K, State
+from native.List use drop, get_elem?, get_or, length, replicate, replicate-append-replicate, set, take
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+pub read : (list : List ℕ) (i : ℕ) {x : ℕ} → get_elem? list i ≡ some x → x ≡ get_or list i 0
+read [] i is = grind_qf only is
+read (first ∷ rest) zero is = grind_qf only is
+read (first ∷ rest) (suc i) is = read rest i is
+
+pub one_round : (t after : ℕ) (words : List ℕ) (start now : State) {k word : ℕ}
+    → now ≡ rounds t words start
+    → get_elem? K t ≡ some k
+    → get_elem? words t ≡ some word
+    → after ≡ t + 1
+    → round now k word ≡ rounds after words start
+one_round t after words start now is k_is word_is next =
+    (λ i. round (is i) (read K t k_is i) (read words t word_is i))
+    ∙ ap (λ n. rounds n words start) {x = suc t} (omega next)
+
+pub one_block : (n after : ℕ) (padded block : List ℕ) (now : State)
+    → now ≡ blocks n padded
+    → block ≡ take 64 (drop (64 * n) padded)
+    → after ≡ n + 1
+    → compress now block ≡ blocks after padded
+one_block n after padded block now is block_is next =
+    (λ i. compress (is i) (block_is i)) ∙ ap (λ n. blocks n padded) {x = suc n} (omega next)
+
+pub one_loaded : (n after : ℕ) (block words : List ℕ) (word : ℕ)
+    → take n words ≡ loaded n block
+    → n < length words
+    → word ≡ of_big_endian (take 4 (drop (4 * n) block))
+    → after ≡ n + 1
+    → take after (set words n word) ≡ loaded after block
+one_loaded n after block words word is fits word_is next =
+    ap (λ n'. take n' (set words n word)) next
+    ∙ written_next words n word fits
+    ∙ (λ i. is i ++ [ word_is i ])
+    ∙ ap (λ n'. loaded n' block) {x = suc n} {y = after} (omega next)
+
+-- What a place holds in the part that is written.
+within : (words done : List ℕ) (count i : ℕ) {x : ℕ}
+    → take count words ≡ done → i < count → get_elem? words i ≡ some x → x ≡ get_or done i 0
+within words done count i is before at = read done i (sym (ap (λ it. get_elem? it i) is) ∙ at_take words count i before ∙ at)
+
+pub one_mixed : (n at after : ℕ) (block words : List ℕ) (p q r s : ℕ) {two seven fifteen sixteen : ℕ}
+    → at ≡ n + 16
+    → (p ≡ n + 14) × (q ≡ n + 9) × (r ≡ n + 1) × (s ≡ n)
+    → take at words ≡ schedule n block
+    → at < length words
+    → get_elem? words p ≡ some two
+    → get_elem? words q ≡ some seven
+    → get_elem? words r ≡ some fifteen
+    → get_elem? words s ≡ some sixteen
+    → after ≡ at + 1
+    → take after (set words at (mix two seven fifteen sixteen)) ≡ schedule (suc n) block
+one_mixed n at after block words p q r s {two} {seven} {fifteen} {sixteen} place places is fits a b c d next =
+    let done = schedule n block in
+    let word : mix two seven fifteen sixteen ≡ next_word done n = λ i. mix
+          ((within words done at p is (omega (place, places.0)) a ∙ ap (λ k. get_or done k 0) places.0) i)
+          ((within words done at q is (omega (place, places.1)) b ∙ ap (λ k. get_or done k 0) places.1) i)
+          ((within words done at r is (omega (place, places.2)) c ∙ ap (λ k. get_or done k 0) places.2) i)
+          ((within words done at s is (omega (place, places.3)) d ∙ ap (λ k. get_or done k 0) places.3) i) in
+    ap (λ n'. take n' (set words at (mix two seven fifteen sixteen))) next
+    ∙ written_next words at (mix two seven fifteen sixteen) fits
+    ∙ (λ i. is i ++ [ word i ])
+
+pub summed : (t : ℕ) (words block : List ℕ) (start now : State)
+    → now ≡ rounds t words start
+    → t ≡ 64
+    → words ≡ schedule 48 block
+    → sum start now ≡ compress start block
+summed t words block start now is all words_is =
+    ap (sum start) (is ∙ λ i. rounds (all i) (words_is i) start)
+
+-- Zeros that are written one by one.
+pub one_zero : (n after : ℕ) (front list next : List ℕ)
+    → list ≡ front ++ replicate n 0
+    → next ≡ list ++ [ 0 ]
+    → after ≡ n + 1
+    → next ≡ front ++ replicate after 0
+unfolding replicate
+one_zero n after front list next is pushed one =
+    pushed ∙ ap (λ it. it ++ [ 0 ]) is ∙ append_assoc front (replicate n 0) [ 0 ]
+    ∙ ap (λ it. front ++ it) (replicate-append-replicate n 1 0 ∙ ap (λ n. replicate n 0) (sym one))
+
+pub hashed : (n count : ℕ) (message padded : List ℕ) (state : State)
+    → state ≡ blocks n padded
+    → n ≡ count
+    → count ≡ length padded / 64
+    → padded ≡ pad message
+    → bytes state ≡ sha256 message
+unfolding sha256
+hashed n count message padded state is all count_is padded_is =
+    ap bytes (is ∙ ap (λ n. blocks n padded) (all ∙ count_is) ∙ ap (λ it. blocks (length it / 64) it) padded_is)
+
+pub finished : (written length_is bits : ℕ) (message zeroed padded tail : List ℕ)
+    → zeroed ≡ message ++ [ 0x80 ] ++ replicate written 0
+    → written ≡ (119 - length_is % 64) % 64
+    → length_is ≡ length message
+    → padded ≡ zeroed ++ tail
+    → tail ≡ big_endian 8 bits
+    → bits ≡ length_is * 8 % 2 ^ 64
+    → padded ≡ pad message
+finished written length_is bits message zeroed padded tail is zeros long whole tail_is bits_is =
+    let count : written ≡ (119 - length message % 64) % 64 = zeros ∙ ap (λ n. (119 - n % 64) % 64) long in
+    let total : bits ≡ length message * 8 % 2 ^ 64 = bits_is ∙ ap (λ n. n * 8 % 2 ^ 64) long in
+    whole ∙ λ i. (is ∙ ap (λ n. message ++ [ 0x80 ] ++ replicate n 0) count) i ++ (tail_is ∙ ap (big_endian 8) total) i

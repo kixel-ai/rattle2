@@ -1,5 +1,6 @@
 //! What moq-auth decides about a document after serde has read its fields.
 
+use std::fmt;
 use std::time::Duration;
 
 use kio::clock::Wall;
@@ -11,6 +12,41 @@ use crate::access::Access;
 use crate::error::shown;
 use crate::grant::Link;
 use crate::path;
+
+/// The most prefixes that one list of a token, a scope or a grant may name, as it is written. Rooting a list copies the
+/// root into each of them, so this bounds that.
+pub const MAX_PREFIXES: usize = 1024;
+
+/// Refuses a list of more prefixes than that.
+pub fn bounded(count: usize) -> Result<(), String>
+    ensures { (done : _) → result ≡ Ok done → count ≤ 1024 }
+{
+    if count > MAX_PREFIXES {
+        return Err(format!("more than {MAX_PREFIXES} prefixes"));
+    }
+    Ok(())
+}
+
+/// Why the grants of a token or scope can't be read.
+#[derive(Debug, Clone, Drop)]
+pub enum Unread {
+    /// It has both spellings.
+    Mixed,
+    /// A list has more than [`MAX_PREFIXES`].
+    TooMany,
+    /// A legacy prefix is malformed.
+    Prefix(String),
+}
+
+impl fmt::Display for Unread {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Unread::Mixed => f.write_str("mixes the legacy put/get fields with publish/subscribe"),
+            Unread::TooMany => write!(f, "more than {MAX_PREFIXES} prefixes"),
+            Unread::Prefix(message) => f.write_str(message),
+        }
+    }
+}
 
 /// The grants of a token or scope: `put` and `get` are what a release before 0.22 wrote.
 #[derive(Default, Drop)]
@@ -24,7 +60,7 @@ pub struct Grants {
 impl Grants {
     /// What a publisher and a subscriber may reach. Refuses to mix the two spellings, since a reader that knows only one
     /// would see another grant.
-    pub fn decode(self) -> Result<(Access, Access), String>
+    pub fn decode(self) -> Result<(Access, Access), Unread>
         ensures mixed {
             (put access : _) → self.put ≡ Some put → self.publish ≡ Some access → (it : _) → ¬ (result ≡ Ok it)
         }
@@ -38,19 +74,23 @@ impl Grants {
             return Ok((publish.unwrap_or_default(), subscribe.unwrap_or_default()));
         }
         if publish.is_some() || subscribe.is_some() {
-            return Err("mixes the legacy put/get fields with publish/subscribe".to_string());
+            return Err(Unread::Mixed);
         }
         Ok((legacy(put)?, legacy(get)?))
     }
 }
 
 /// A legacy prefix had its slashes trimmed and collapsed, as a broadcast path does.
-fn legacy(texts: Option<Vec<String>>) -> Result<Access, String> {
+fn legacy(texts: Option<Vec<String>>) -> Result<Access, Unread> {
     let mut prefixes = Vec::new();
-    for text in &texts.unwrap_or_default() {
+    let texts = texts.unwrap_or_default();
+    if texts.len() > MAX_PREFIXES {
+        return Err(Unread::TooMany);
+    }
+    for text in &texts {
         match Prefix::parse(&path::normalize(text)) {
             Ok(prefix) => prefixes.push(prefix),
-            Err(error) => return Err(format!("legacy prefix {text:?}: {}", shown(&error))),
+            Err(error) => return Err(Unread::Prefix(format!("legacy prefix {text:?}: {}", shown(&error)))),
         }
     }
     Ok(Access::new(Prefixes::from_vec(prefixes)))

@@ -1,17 +1,12 @@
-//! moq-net's own priority queue, which `rattle/moq_priority` ports, under the cases that the port has.
+//! moq-net's own priority queue, which `rattle/moq_priority` ports, and `rattle-priority` around that port, under one script.
 
-#[path = "../../../.tmp/priority/cases.rs"]
-pub mod cases;
-#[path = "../../../.tmp/priority/priority.rs"]
-#[allow(clippy::all, dead_code, unfulfilled_lint_expectations)]
-mod priority;
+pub mod moq;
+pub mod ours;
 #[path = "../../../.tmp/priority/track.rs"]
 mod track;
 #[path = "../../words.rs"]
 mod words;
 
-// The port's cases name it as a module of their crate.
-use ::kio;
 use rand::{Rng, RngExt, SeedableRng};
 use rand_pcg::Pcg64Mcg;
 use words::Work;
@@ -25,11 +20,14 @@ pub fn run() {
     for seed in 0..count {
         let bytes = script(seed);
         steps += bytes.len() / 3;
-        let (moq, ours) = (cases::queue_cases(&bytes), port::queue_cases(&bytes));
-        assert_eq!(
-            moq, ours,
-            "moq-net's hash and ours of seed {seed}: {bytes:?}"
-        );
+        let moq = moq::cases::queue_cases(&bytes);
+        // With the lock, the handles and the wakers, and then without them.
+        for ours in [ours::cases::queue_cases(&bytes), port::queue_cases(&bytes)] {
+            assert_eq!(
+                moq, ours,
+                "moq-net's hash and ours of seed {seed}: {bytes:?}"
+            );
+        }
     }
     println!("{count} scripts with {steps} steps agree");
 }

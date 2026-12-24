@@ -1,11 +1,12 @@
 //! Runs a translated endpoint over any transport of moq-net's, as an application would: it moves bytes, and decides nothing.
+//! Whoever has this names the endpoint in `port`.
 
+use super::port::{Endpoint, Event, Stream};
 use bytes::Bytes;
 use kio::clock::{Instant, Sleep};
 use moq_net::transport::Error as _;
 use moq_net::transport::poll::{RecvStream as _, SendOptions, SendStream as _, Session as _};
 use moq_net::transport::{memory, poll};
-use moq_session::{Endpoint, Event, Stream};
 use std::collections::{HashMap, VecDeque};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -284,14 +285,8 @@ impl Driver {
                 self.closed = Some(code);
                 self.session.close(code, "");
             }
-            Event::Setup(_)
-            | Event::Token(_)
-            | Event::Granted(_)
-            | Event::Denied(_, _)
-            | Event::Goaway(_)
-            | Event::Estimate(_)
-            | Event::Target(_) => self.events.push_back(event),
-            Event::Busy | Event::Idle => {}
+            // What only one of the sessions says. `run` handles the last two.
+            event => self.events.push_back(event),
         }
     }
 

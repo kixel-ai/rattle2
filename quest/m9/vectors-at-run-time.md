@@ -23,10 +23,6 @@ The Rust that `mir2rs` writes uses AVX2 and FMA wherever the CPU has them, in a 
 
 - [Pick AVX2 and FMA as a program runs, not only when it compiles](https://github.com/kixel-ai/rattle2/issues/205)
 
-## Related
-
-- [Find start codes 32 places at a time](/quest/m9/start-code-search.md) - gains from this in every default build
-
 ## Hosts
 
 - linux - Rattle only runs on x86-64 Linux

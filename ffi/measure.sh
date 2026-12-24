@@ -62,7 +62,7 @@ sizes() {
 size() {
 	local target=$2/target-$3
 	local wasm=$target/wasm32-wasip1/release/rattle2_moq.wasm
-	CARGO_PROFILE_RELEASE_OPT_LEVEL=$3 CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
+	RUSTFLAGS=-Ctarget-feature=+simd128 CARGO_PROFILE_RELEASE_OPT_LEVEL=$3 CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 \
 		CARGO_PROFILE_RELEASE_STRIP=symbols cargo build --release --manifest-path "$2/Cargo.toml" \
 		--target-dir "$target" --target wasm32-wasip1 --features web
 	gzip -9 -c "$wasm" >"$2/$3.gz"

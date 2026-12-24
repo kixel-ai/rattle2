@@ -1,0 +1,84 @@
+//! SUBSCRIBE_PATH and DATAGRAMS_PATH: over a Kixel link, the relays a track comes through.
+
+ghost { use Rattle.moq_coding.specs as coding };
+
+use moq_coding::NodeId;
+use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
+
+use crate::message::{decode, encode, encode_typed};
+use crate::route::MAX_HOPS;
+use crate::{DatagramsInfo, Message, Version};
+
+/// The relays a track comes through, the sender last.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub struct RelayPath(pub Vec<NodeId>);
+
+impl<'a> Message<'a> for RelayPath {
+    fn encode_msg(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError> {
+        if !version.is_link() {
+            return Err(EncodeError::Version);
+        }
+        w.varint(self.0.len() as u64)?;
+        for relay in self.0.iter() {
+            w.varint(relay.get())?;
+        }
+        Ok(())
+    }
+
+    fn decode_msg(r: &mut Decoder<'a>, version: Version) -> Result<RelayPath, DecodeError> {
+        if !version.is_link() {
+            return Err(DecodeError::Version);
+        }
+        let count = r.varint()?;
+        if count == 0 {
+            return Err(DecodeError::InvalidValue);
+        }
+        if count > MAX_HOPS as u64 {
+            return Err(DecodeError::TooMany);
+        }
+        let mut relays: Vec<NodeId> = Vec::new();
+        for _ in 0..count {
+            let Some(relay) = NodeId::new(r.varint()?) else { return Err(DecodeError::InvalidValue) };
+            if relays.contains(&relay) {
+                return Err(DecodeError::Duplicate);
+            }
+            relays.push(relay);
+        }
+        Ok(RelayPath(relays))
+    }
+}
+
+/// What a Datagrams Stream answers. Over a Kixel link a path may come before and after its one DATAGRAMS_INFO.
+#[derive(Clone, Debug, Drop, PartialEq, Eq)]
+pub enum DatagramsResponse {
+    Info(DatagramsInfo),
+    Path(RelayPath),
+}
+
+impl DatagramsResponse {
+    /// Writes the type, over a link, then the message.
+    pub fn encode(&self, w: &mut Encoder, version: Version) -> Result<(), EncodeError>
+        ensures grew { coding.Grew w }
+    {
+        match self {
+            // Off a link, DATAGRAMS_INFO is the only answer, so it has no type.
+            DatagramsResponse::Info(info) if !version.is_link() => encode(info, w, version),
+            DatagramsResponse::Info(info) => encode_typed(w, 0, info, version),
+            DatagramsResponse::Path(path) => encode_typed(w, 1, path, version),
+        }
+    }
+
+    /// Reads what [`DatagramsResponse::encode`] writes.
+    pub fn decode(r: &mut Decoder<'_>, version: Version) -> Result<DatagramsResponse, DecodeError>
+        ensures kept { coding.Kept r }
+    {
+        if !version.is_link() {
+            return Ok(DatagramsResponse::Info(decode(r, version)?));
+        }
+        match r.varint()? {
+            0 => Ok(DatagramsResponse::Info(decode(r, version)?)),
+            1 => Ok(DatagramsResponse::Path(decode(r, version)?)),
+            kind => Err(DecodeError::InvalidMessage(kind)),
+        }
+    }
+}

@@ -1,0 +1,182 @@
+-- What the script in `cases.rt` leaves open: each handle that it has is of its queue.
+from RattleGenerated.Prelude use ThisTarget
+mod CaseSteps ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use with_last
+from Rattle.moq_priority.crate.needs use
+    cases-impl-Session-close-end-requires-goal,
+    cases-impl-Session-close-invariant_of-self-goal,
+    cases-impl-Session-end-end-requires-goal,
+    cases-impl-Session-end-streams-preserved-goal,
+    cases-impl-Session-open-invariant_of-self-goal,
+    cases-impl-Session-poll_next-current-rank-requires-goal,
+    cases-impl-Session-poll_next-invariant_of-self-2-goal,
+    cases-impl-Session-poll_next-poll_next-polled-requires-goal,
+    cases-impl-Session-send_order-current-rank-requires-goal,
+    cases-impl-Session-send_order-invariant_of-self-2-goal,
+    cases-impl-Session-steer-invariant_of-self-2-goal,
+    cases-impl-Session-steer-steer-rank-requires-goal
+from Rattle.moq_priority.crate.proofs.Slabs use Got, got_mut
+from Rattle.moq_priority.specs.Cases use AllOf
+from Rattle.moq_priority.specs.Claims use Counts
+from Rattle.moq_priority.types use cases-Stream
+from RattleGenerated.Prelude use List, None, Option, Some, [], length, refl, take, ℕ, ◌++◌, ◌-◌, ◌≡◌, ◌∷◌
+from RattleOwnership.References use MutValue
+from native.List use get_elem?, get_or, set
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev Stream : Type 0
+Stream = cases-Stream Counts
+
+all_at : (n : ℕ) (l : List Stream) (i : ℕ) (s : Stream) → AllOf n l → get_elem? l i ≡ Some s → s.handle.claim.name ≡ n
+all_at _ [] _ _ _ h = absurd (grind only h)
+all_at n (first ∷ _) zero s (is, _) h = let same : s ≡ first = grind only h in ap (λ (s : Stream). s.handle.claim.name) same ∙ is
+all_at n (_ ∷ l) (suc i) s (_, rest) h = all_at n l i s rest h
+
+all_set : (n : ℕ) (l : List Stream) (i : ℕ) (s : Stream) → AllOf n l → s.handle.claim.name ≡ n → AllOf n (set l i s)
+all_set _ [] _ _ all _ = all
+all_set _ (_ ∷ _) zero _ (_, rest) is = (is, rest)
+all_set n (_ ∷ l) (suc i) s (first, rest) is = (first, all_set n l i s rest is)
+
+all_with : (n : ℕ) (l : List Stream) (s : Stream) → AllOf n l → s.handle.claim.name ≡ n → AllOf n (l ++ [ s ])
+all_with _ [] _ _ is = (is, tt)
+all_with n (_ ∷ l) s (first, rest) is = (first, all_with n l s rest is)
+
+all_take : (n : ℕ) (l : List Stream) (k : ℕ) → AllOf n l → AllOf n (take k l)
+all_take _ _ zero _ = tt
+all_take _ [] (suc _) _ = tt
+all_take n (_ ∷ l) (suc k) (first, rest) = (first, all_take n l k rest)
+
+all_or : (n : ℕ) (l : List Stream) (i : ℕ) (s : Stream) → AllOf n l → s.handle.claim.name ≡ n → (get_or l i s).handle.claim.name ≡ n
+all_or _ [] _ _ _ is = is
+all_or _ (_ ∷ _) zero _ (first, _) _ = first
+all_or n (_ ∷ l) (suc i) s (_, rest) is = all_or n l i s rest is
+
+-- One stream is lent, and its handle comes back as the same queue's.
+abbrev LentOf : (n : ℕ) (old new : List Stream) (it : MutValue Stream) → Type 0
+LentOf n old new it = (it.old.handle.claim.name ≡ n) × (it.new.handle.claim ≡ it.old.handle.claim → AllOf n new)
+
+lent : (n : ℕ) {old new : List Stream} (i : ℕ) (r : Option (MutValue Stream)) (it : MutValue Stream) → AllOf n old → Got old new i r
+    → r ≡ Some it → LentOf n old new it
+lent n {old = old} {new = new} i r it all got is =
+    let (there, put) = subst (Got old new i) is got in
+    let first = all_at n old i it.old all there in
+    (first, λ same. subst (AllOf n) (sym put) (all_set n old i it.new all (ap (λ (c : Counts). c.name) same ∙ first)))
+
+pub cases-impl-Session-open-invariant_of-self {𝓁} : cases-impl-Session-open-invariant_of-self-goal {𝓁}
+cases-impl-Session-open-invariant_of-self known =
+    let old = known.args.self.old in
+    let name = known.watch-rank.ensures.same ∙ known.insert-handle.ensures.same in
+    let one = ap (λ (c : Counts). c.name) known.watch-rank.ensures.kept.0 ∙ known.insert-handle.ensures.of in
+    record { ours = subst (λ n. AllOf n known.borrow-push-3.new) (sym name) (subst (AllOf old.queue.roll.name) (sym known.push-3.ensures.value)
+      (all_with old.queue.roll.name old.streams _ known.ranges.self-invariant.ours one)) }
+
+pub cases-impl-Session-close-end-requires {𝓁} : cases-impl-Session-close-end-requires-goal {𝓁}
+cases-impl-Session-close-end-requires known =
+    all_at _ known.args.self.old.streams known.args.at known.swap_remove-handle.result known.ranges.self-invariant.ours
+      known.swap_remove-handle.ensures.value
+
+pub cases-impl-Session-close-invariant_of-self {𝓁} : cases-impl-Session-close-invariant_of-self-goal {𝓁}
+cases-impl-Session-close-invariant_of-self known =
+    let old = known.args.self.old in
+    let n = old.queue.roll.name in
+    let all = known.ranges.self-invariant.ours in
+    let x = known.swap_remove-handle.result in
+    let is = all_at n old.streams known.args.at x all known.swap_remove-handle.ensures.value in
+    let last = length old.streams - 1 in
+    record { ours = subst (λ n. AllOf n known.borrow-swap_remove.new) (sym known.end.ensures.same)
+      (subst (AllOf n) (sym known.swap_remove-handle.ensures.rest)
+        (all_take n (set old.streams known.args.at (get_or old.streams last x)) last
+          (all_set n old.streams known.args.at _ all (all_or n old.streams last x all is)))) }
+
+pub cases-impl-Session-steer-steer-rank-requires {𝓁} : cases-impl-Session-steer-steer-rank-requires-goal {𝓁}
+cases-impl-Session-steer-steer-rank-requires known =
+    let old = known.args.self.old in
+    let whole = known.deref_mut.result in
+    let got = subst (λ l. Got l known.borrow-deref_mut.new known.args.at known.get_mut-stream.result) known.deref_mut.ensures.before
+      (subst (λ l. Got whole.old l known.args.at known.get_mut-stream.result) known.deref_mut.ensures.after
+        (got_mut known.get_mut-stream.result whole known.args.at known.get_mut-stream.ensures.value)) in
+    let (first, back) = lent old.queue.roll.name known.args.at known.get_mut-stream.result known.in-Some.field-0
+      known.ranges.self-invariant.ours got known.in-Some.is in
+    first
+
+pub cases-impl-Session-steer-invariant_of-self-2 {𝓁} : cases-impl-Session-steer-invariant_of-self-2-goal {𝓁}
+cases-impl-Session-steer-invariant_of-self-2 known =
+    let old = known.args.self.old in
+    let whole = known.deref_mut.result in
+    let got = subst (λ l. Got l known.borrow-deref_mut.new known.args.at known.get_mut-stream.result) known.deref_mut.ensures.before
+      (subst (λ l. Got whole.old l known.args.at known.get_mut-stream.result) known.deref_mut.ensures.after
+        (got_mut known.get_mut-stream.result whole known.args.at known.get_mut-stream.ensures.value)) in
+    let (first, back) = lent old.queue.roll.name known.args.at known.get_mut-stream.result known.in-Some.field-0
+      known.ranges.self-invariant.ours got known.in-Some.is in
+    record { ours = subst (λ n. AllOf n known.borrow-deref_mut.new) (sym (known.steer-rank.ensures.same))
+      (back (ap (λ s. s.handle.claim) known.end-stream ∙ known.steer-rank.ensures.kept.0)) }
+
+pub cases-impl-Session-send_order-current-rank-requires {𝓁} : cases-impl-Session-send_order-current-rank-requires-goal {𝓁}
+cases-impl-Session-send_order-current-rank-requires known =
+    let old = known.args.self.old in
+    let whole = known.deref_mut.result in
+    let got = subst (λ l. Got l known.borrow-deref_mut.new known.args.at known.get_mut-stream.result) known.deref_mut.ensures.before
+      (subst (λ l. Got whole.old l known.args.at known.get_mut-stream.result) known.deref_mut.ensures.after
+        (got_mut known.get_mut-stream.result whole known.args.at known.get_mut-stream.ensures.value)) in
+    let (first, back) = lent old.queue.roll.name known.args.at known.get_mut-stream.result known.in-Some.field-0
+      known.ranges.self-invariant.ours got known.in-Some.is in
+    first
+
+pub cases-impl-Session-send_order-invariant_of-self-2 {𝓁} : cases-impl-Session-send_order-invariant_of-self-2-goal {𝓁}
+cases-impl-Session-send_order-invariant_of-self-2 known =
+    let old = known.args.self.old in
+    let whole = known.deref_mut.result in
+    let got = subst (λ l. Got l known.borrow-deref_mut.new known.args.at known.get_mut-stream.result) known.deref_mut.ensures.before
+      (subst (λ l. Got whole.old l known.args.at known.get_mut-stream.result) known.deref_mut.ensures.after
+        (got_mut known.get_mut-stream.result whole known.args.at known.get_mut-stream.ensures.value)) in
+    let (first, back) = lent old.queue.roll.name known.args.at known.get_mut-stream.result known.in-Some.field-0
+      known.ranges.self-invariant.ours got known.in-Some.is in
+    record { ours = subst (λ n. AllOf n known.borrow-deref_mut.new) (sym (ap (λ (q : _). q.roll.name) known.current-rank.ensures.same))
+      (back (ap (λ s. s.handle.claim) known.end-stream ∙ known.current-rank.ensures.kept.0)) }
+
+pub cases-impl-Session-poll_next-poll_next-polled-requires {𝓁} : cases-impl-Session-poll_next-poll_next-polled-requires-goal {𝓁}
+cases-impl-Session-poll_next-poll_next-polled-requires known =
+    let old = known.args.self.old in
+    let whole = known.deref_mut.result in
+    let got = subst (λ l. Got l known.borrow-deref_mut.new known.args.at known.get_mut-stream.result) known.deref_mut.ensures.before
+      (subst (λ l. Got whole.old l known.args.at known.get_mut-stream.result) known.deref_mut.ensures.after
+        (got_mut known.get_mut-stream.result whole known.args.at known.get_mut-stream.ensures.value)) in
+    let (first, back) = lent old.queue.roll.name known.args.at known.get_mut-stream.result known.in-Some.field-0
+      known.ranges.self-invariant.ours got known.in-Some.is in
+    first
+
+pub cases-impl-Session-poll_next-current-rank-requires {𝓁} : cases-impl-Session-poll_next-current-rank-requires-goal {𝓁}
+cases-impl-Session-poll_next-current-rank-requires known =
+    let old = known.args.self.old in
+    let whole = known.deref_mut.result in
+    let got = subst (λ l. Got l known.borrow-deref_mut.new known.args.at known.get_mut-stream.result) known.deref_mut.ensures.before
+      (subst (λ l. Got whole.old l known.args.at known.get_mut-stream.result) known.deref_mut.ensures.after
+        (got_mut known.get_mut-stream.result whole known.args.at known.get_mut-stream.ensures.value)) in
+    let (first, back) = lent old.queue.roll.name known.args.at known.get_mut-stream.result known.in-Some.field-0
+      known.ranges.self-invariant.ours got known.in-Some.is in
+    ap (λ (c : Counts). c.name) known.poll_next-polled.ensures.kept.0 ∙ first ∙ sym known.poll_next-polled.ensures.same
+
+pub cases-impl-Session-poll_next-invariant_of-self-2 {𝓁} : cases-impl-Session-poll_next-invariant_of-self-2-goal {𝓁}
+cases-impl-Session-poll_next-invariant_of-self-2 known =
+    let old = known.args.self.old in
+    let whole = known.deref_mut.result in
+    let got = subst (λ l. Got l known.borrow-deref_mut.new known.args.at known.get_mut-stream.result) known.deref_mut.ensures.before
+      (subst (λ l. Got whole.old l known.args.at known.get_mut-stream.result) known.deref_mut.ensures.after
+        (got_mut known.get_mut-stream.result whole known.args.at known.get_mut-stream.ensures.value)) in
+    let (first, back) = lent old.queue.roll.name known.args.at known.get_mut-stream.result known.in-Some.field-0
+      known.ranges.self-invariant.ours got known.in-Some.is in
+    record { ours = subst (λ n. AllOf n known.borrow-deref_mut.new)
+      (sym (ap (λ (q : _). q.roll.name) known.current-rank.ensures.same ∙ known.poll_next-polled.ensures.same))
+      (back (ap (λ s. s.handle.claim) known.end-stream ∙ known.current-rank.ensures.kept.0 ∙ known.poll_next-polled.ensures.kept.0)) }
+
+pub cases-impl-Session-end-end-requires {𝓁} : cases-impl-Session-end-end-requires-goal {𝓁}
+cases-impl-Session-end-end-requires known =
+    all_at _ known.streams.streams _ known.in-Some-pop.field-0 known.streams.invariant (sym known.pop.ensures.last ∙ known.in-Some-pop.is)
+
+pub cases-impl-Session-end-streams-preserved {𝓁} : cases-impl-Session-end-streams-preserved-goal {𝓁}
+cases-impl-Session-end-streams-preserved known =
+    subst (λ n. AllOf n known.borrow-pop.new) (sym known.end.ensures.same)
+      (subst (AllOf known.streams.queue.roll.name) (sym known.pop.ensures.rest)
+        (all_take known.streams.queue.roll.name known.streams.streams _ known.streams.invariant))

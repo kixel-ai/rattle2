@@ -2407,7 +2407,7 @@ No proof says that sorted keys are in the order of their content, so the index c
 | `holding` gives all objects with a part of a group from some frame on, and `deadline` when the first of them is too old. `around` gives those that may hold the newest group by some time | **Proven**, against [definitions](rattle/moq_archive_objects/specs/Shelves.antt) that walk the whole list |
 | **A listing changes what it says.** An object that it lacks goes, a new one comes, and the time of one that was written again moves on. One before a deleted object that went on with a group says that this group is torn | **Proven** |
 | **A late record turns lost groups into skipped ones.** [`record`](rattle/moq_archive_objects/src/ledger.rt) gives the groups in it that were called lost, and no others | **Proven.** That they are no longer called lost is too. Which groups `judge` calls lost at first is only **tested** |
-| All of it does the same as moq's own | **Tested** by [`just archive`](parity/archive): a million random inputs each of what is written, what is retained, and a reader's calls |
+| All of it does the same as moq's own | **Tested** by [`just archive 1000000`](parity/archive): a million random inputs each of what is written, what is retained, and a reader's calls |
 
 What differs from moq-archive:
 
@@ -2517,7 +2517,7 @@ A few things differ from moq-mux:
 |---|---|
 | It ends, and never panics, overflows or reads out of bounds, whatever the bytes | **Proven** by Rattle, for `usize` of 32 and 64 bits. The standard library below it is only proven for x86-64 Linux |
 | Each field is within [what its bits and the standard allow](rattle/av1_sequence/specs/Lib.antt): there are 1 to 32 operating points, a delay fits the length that the decoder model gives it, and only profile 2 has 12 bits | **Proven** |
-| Each field is what moq-mux reads | **Tested** by [`just av1`](parity/av1/src): real headers and 4 million random ones. No contract says it |
+| Each field is what moq-mux reads | **Tested** by [`just av1 4000000`](parity/av1/src): real headers and 4 million random ones. No contract says it |
 | The Rust does the same as Rattle's interpreter and moq-mux | **Tested** on [813 inputs](rattle/av1_sequence/moq.txt), in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes some of the short ones |
 
 It differs from moq-mux in this: it refuses a unit of over 256 MiB, names what is wrong with a header, and also says how many bits a frame's width and height have.

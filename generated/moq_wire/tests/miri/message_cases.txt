@@ -1,16 +1,16 @@
-# `just miri-cases moq_wire message_cases` chose these cases for Miri: the index of each, and where its lines start.
+# `just miri-cases moq_wire message_cases` chose these cases for Miri: the index of each, a hash of its input, and where its lines start.
 command just miri-cases moq_wire message_cases
 recorded 1d808dfe8caa7acd
 cases 2486
-52 20336 104
-236 50474 472
-311 56575 622
-522 74918 1119
-528 75500 1167
-625 81165 1380
-864 97308 2004
-934 101822 2213
-1032 106692 2503
-1081 110649 2707
-1778 222064 4180
-1992 253542 4681
+52 7cfb03fd3977c277 20336 104
+236 e31839ce51f25433 50474 472
+311 1b5ee3a328bd7611 56575 622
+522 0cc15f50eaf2222c 74918 1119
+528 4663e998fdfc4a51 75500 1167
+625 48d84f5baba0ee59 81165 1380
+864 2f5e5bde3e0eea88 97308 2004
+934 60c606d08cddaa66 101822 2213
+1032 8bbf966c5213b349 106692 2503
+1081 8de5fc5eca05c8a0 110649 2707
+1778 413ab9ac5de1c05a 222064 4180
+1992 64a11c99653e1cfd 253542 4681

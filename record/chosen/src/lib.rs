@@ -37,8 +37,10 @@ impl List {
         let (command, recorded, count) = (field("command"), field("recorded"), field("cases"));
         let number = |it: &str| it.parse::<usize>().expect("a number");
         let rows = lines.map(|it| {
-            let mut numbers = it.split(' ').map(number);
-            (numbers.next().expect("an index"), numbers.collect())
+            let mut words = it.split(' ');
+            let index = number(words.next().expect("an index"));
+            // The second is a hash of the input, by which `choose.py` finds the case again when others come before it.
+            (index, words.skip(1).map(number).collect())
         });
         List {
             command,
@@ -68,12 +70,12 @@ impl List {
 /// come after those of the first.
 ///
 /// All of them, but in Miri only those of `list`, which it finds without reading the others, as that would take it longer than
-/// to run them. `about` says of a case what kind it is, and how large.
+/// to run them. `about` says of a case what kind it is, and its input.
 #[track_caller]
 pub fn lines<const N: usize>(
     list: &str,
     tables: &[[&'static str; N]],
-    about: impl Fn(&[&'static str; N]) -> (&'static str, usize),
+    about: impl Fn(&[&'static str; N]) -> (&'static str, &'static str),
 ) -> Vec<[&'static str; N]> {
     if cfg!(miri) {
         let rows = List::new(list).rows;
@@ -98,7 +100,10 @@ pub fn lines<const N: usize>(
             *before += file.len();
         }
     }
-    run(list, &hash(tables.as_flattened()), all, &starts, about)
+    run(list, &hash(tables.as_flattened()), all, &starts, |_, it| {
+        let (kind, input) = about(it);
+        format!("{} {kind} {input}", input.len())
+    })
 }
 
 /// The same for cases that a test makes itself, and not from a file. `size` says how large one is.
@@ -111,25 +116,27 @@ pub fn made<T>(list: &str, all: impl IntoIterator<Item = T>, size: impl Fn(&T) -
     }
     let all: Vec<T> = all.collect();
     let starts = vec![Vec::new(); all.len()];
-    run(list, &hash(&[]), all, &starts, |it| ("", size(it)))
+    run(list, &hash(&[]), all, &starts, |index, it| {
+        format!("{}  {index}", size(it))
+    })
 }
 
-/// What a line of a recorded file is that has a script, its input and its answer.
-pub fn of_script(line: &[&'static str; 1]) -> (&'static str, usize) {
+/// The script and the input of a line that has those and the answer.
+pub fn of_script(line: &[&'static str; 1]) -> (&'static str, &'static str) {
     let mut parts = line[0].split(' ');
     let mut part = || parts.next().unwrap_or("");
-    (part(), part().len())
+    (part(), part())
 }
 
 /// The cases that run elsewhere than in Miri: all, once the list is checked. For `choose.py` it is those that it asks for, and if
-/// it asks for none, this says what it has to know of all.
+/// it asks for none, this says what it has to know of all: where each starts, and `about`, its size, kind and input.
 #[track_caller]
 fn run<T>(
     list: &str,
     recorded: &str,
     all: Vec<T>,
     starts: &[Vec<usize>],
-    about: impl Fn(&T) -> (&'static str, usize),
+    about: impl Fn(usize, &T) -> String,
 ) -> Vec<T> {
     if !IS_CHOOSING {
         if let Err(problem) = List::new(list).check(recorded, starts) {
@@ -145,9 +152,9 @@ fn run<T>(
         );
     }
     println!("\nrecorded {recorded}");
-    for (it, starts) in all.iter().zip(starts) {
-        let ((kind, size), starts) = (about(it), starts.iter().map(|it| format!(" {it}")));
-        println!("case {size} {kind}:{}", starts.collect::<String>());
+    for (index, (it, starts)) in all.iter().zip(starts).enumerate() {
+        let starts: String = starts.iter().map(|it| format!(" {it}")).collect();
+        println!("case {}:{starts}", about(index, it));
     }
     Vec::new()
 }

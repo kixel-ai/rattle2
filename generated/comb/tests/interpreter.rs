@@ -68,7 +68,7 @@ fn comb_cases() {
     let cases = include_str!("../../../rattle/comb/mir/cases.txt");
     let answers = include_str!("../../../rattle/comb/mir/comb_cases.txt");
     let list = include_str!("miri/comb_cases.txt");
-    for [case, expected] in chosen::lines(list, &[[cases, answers]], |it| ("", it[0].len())) {
+    for [case, expected] in chosen::lines(list, &[[cases, answers]], |it| ("", it[0])) {
         let bytes: Vec<u8> = (0..case.len() / 2)
             .map(|it| u8::from_str_radix(&case[2 * it..2 * it + 2], 16).expect("hexadecimal"))
             .collect();

@@ -7,8 +7,7 @@ const ANSWERS: &str = "1\n2\n3\n";
 /// Of a second table.
 const MORE: [&str; 2] = ["aa\nbbbb\n", "44\n5\n"];
 /// As `choose.py` writes it.
-const LIST: &str =
-    "# A comment.\ncommand just miri-cases a b\nrecorded HASH\ncases 5\n0 0 0\n2 6 4\n4 14 9\n";
+const LIST: &str = "# A comment.\ncommand just miri-cases a b\nrecorded HASH\ncases 5\n0 aa 0 0\n2 bb 6 4\n4 cc 14 9\n";
 
 /// What is wrong with this list for the files of `tables`, which is its message.
 fn problem(list: &str, tables: &[[&'static str; 2]]) -> Option<String> {
@@ -35,9 +34,9 @@ fn miri_runs_the_list_and_others_all() {
     let tables = [[CASES, ANSWERS], MORE];
     let list = LIST.replace("HASH", &hash(tables.as_flattened()));
     let expected: Vec<_> = (0..5).filter(is_run).map(|it| expected[it]).collect();
-    assert_eq!(lines(&list, &tables, |it| ("", it[0].len())), expected);
+    assert_eq!(lines(&list, &tables, |it| ("", it[0])), expected);
 
-    let list = "command c\nrecorded cbf29ce484222325\ncases 5\n0\n2\n4\n";
+    let list = "command c\nrecorded cbf29ce484222325\ncases 5\n0 aa\n2 bb\n4 cc\n";
     let expected: Vec<_> = (0..5).filter(is_run).collect();
     assert_eq!(made(list, 0..5, |it| *it), expected);
 }
@@ -63,18 +62,15 @@ fn a_list_of_other_answers_is_stale() {
 fn an_edited_list_is_refused() {
     let tables = [[CASES, ANSWERS], MORE];
     let list = LIST.replace("HASH", &hash(tables.as_flattened()));
-    let head = list
-        .split("0 0 0")
-        .next()
-        .expect("what is before the cases");
+    let head = list.split("0 aa").next().expect("what is before the cases");
     // None, another start, one that isn't there, out of order, and twice.
     for wrong in [
         "",
-        "2 6 5\n",
-        "2 6\n",
-        "5 14 9\n",
-        "2 6 4\n0 0 0\n",
-        "0 0 0\n0 0 0\n",
+        "2 bb 6 5\n",
+        "2 bb 6\n",
+        "5 cc 14 9\n",
+        "2 bb 6 4\n0 aa 0 0\n",
+        "0 aa 0 0\n0 aa 0 0\n",
     ] {
         let problem = problem(&format!("{head}{wrong}"), &tables);
         let is_seen = problem.is_some_and(|it| it.contains("as it was written"));

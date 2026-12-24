@@ -1,19 +1,19 @@
-# `just miri-cases comb comb_cases` chose these cases for Miri: the index of each, and where its lines start.
+# `just miri-cases comb comb_cases` chose these cases for Miri: the index of each, a hash of its input, and where its lines start.
 command just miri-cases comb comb_cases
 recorded b38ae9373fc699b5
 cases 186
-5 2955 47
-6 3546 49
-7 4137 51
-15 8865 104
-16 9104 125
-18 9582 165
-27 13077 311
-31 14801 391
-35 16525 473
-65 29455 1084
-66 29886 1105
-67 30317 1126
-76 34196 1309
-114 71158 2080
-119 75171 2183
+5 b045c9c934ddd513 2955 47
+6 9ada9edef9ca25b3 3546 49
+7 c9ae95deae793c51 4137 51
+15 46328bae3904ad0e 8865 104
+16 52837844a22440d8 9104 125
+18 cd57ba58f8dd995a 9582 165
+27 9b22fdf889b270a7 13077 311
+31 4aebe119b5d8683a 14801 391
+35 da6457243b042bba 16525 473
+65 5aa7936bc69a65a8 29455 1084
+66 d52e50baa411c3ba 29886 1105
+67 ff0135c99fbafd94 30317 1126
+76 63cff673998c24e1 34196 1309
+114 8cdcc1deeec44e5b 71158 2080
+119 13f067c7811df2c0 75171 2183

@@ -99,7 +99,7 @@ class Build:
         self.test, self.scratch = test, scratch
         flags = f"-Cinstrument-coverage --cfg mir2rs_choosing {flags}".strip()
         # With a target, Cargo builds no build script with these flags.
-        command = ["cargo", "test", "-q", "--no-run", "--tests", "-p", package, "--target", HOST, "--message-format", "json"]
+        command = ["cargo", "test", "-q", "--no-run", "--tests", "-p", package, "--target", HOST, "--message-format", "json-render-diagnostics"]
         said = output_of(command, cwd=REPO, env=os.environ | {"RUSTFLAGS": flags})
         programs = [json.loads(it).get("executable") for it in said.splitlines() if it.startswith("{")]
         programs = [it for it in programs if it]
@@ -198,12 +198,32 @@ def tool(name, found={}):
 
 
 def said_by(text):
-    """The hash of the recorded files, the kind and size of each case, and where its lines start."""
+    """The hash of the recorded files, and of each case the kind and size, a hash of its input, and where its lines start."""
     recorded = [it.split()[1] for it in text.splitlines() if it.startswith("recorded ")]
     if len(recorded) != 1:
         sys.exit(f"the test asked `chosen` for its cases {len(recorded)} times")
-    cases = re.findall(r"^case (\d+) (.*):((?: \d+)*)$", text, re.M)
-    return recorded[0], [(kind, int(size)) for size, kind, _ in cases], [starts for *_, starts in cases]
+    cases = re.findall(r"^case (\d+) (\S*) (\S*):((?: \d+)*)$", text, re.M)
+    names = [hashlib.sha256(f"{kind} {given}".encode()).hexdigest()[:16] for _, kind, given, _ in cases]
+    return recorded[0], [(kind, int(size)) for size, kind, *_ in cases], names, [starts for *_, starts in cases]
+
+
+def found_again(rows, names):
+    """The cases of the present list, by index. Others may have come before one since, so it is the one with the same input. A
+    list that somebody began has only indices."""
+    places, lost = {name: index for index, name in reversed([*enumerate(names)])}, []
+    found = set()
+    for index, *rest in rows:
+        name = rest[0] if rest else None
+        if name is None and int(index) < len(names):
+            found.add(int(index))
+        elif name in places:
+            found.add(places[name])
+        else:
+            lost.append(index)
+    if lost:
+        problem = f"the list's cases {', '.join(lost)} are no longer recorded, so nothing says all that Miri has to reach"
+        sys.exit(f"{problem}. Use --all, or make the list only indices of the cases to reach as much as, one on a line")
+    return sorted(found)
 
 
 def ends(cases, tried):
@@ -252,15 +272,15 @@ def main(package, test, is_all):
     path = folders[0] / f"tests/miri/{test}.txt"
     if not path.is_file():
         sys.exit(f"the test has to give `chosen::lines` {path.relative_to(REPO)}, so make that first, with an index on each line")
-    before = [int(it.split()[0]) for it in path.read_text().splitlines() if it[:1].isdigit()]
+    rows = [it.split() for it in path.read_text().splitlines() if it[:1].isdigit()]
     with tempfile.TemporaryDirectory() as scratch:
         for name, flags in BUILDS.items():
             (Path(scratch) / name).mkdir()
             BUILT.append(Build(package, test, flags, Path(scratch) / name))
-        recorded, cases, starts = said_by(BUILT[0].run("none", None)[0])
+        recorded, cases, names, starts = said_by(BUILT[0].run("none", None)[0])
         least = BUILT[0].run("none", [])[1]
         every = range(len(cases))
-        before = [it for it in before if it in every]
+        before = [] if is_all else found_again(rows, names)
         with ProcessPoolExecutor(LANES, multiprocessing.get_context("fork")) as lanes:
             found = dict(zip(every, lanes.map(measure, every)))
         # Less what the test runs without a case.
@@ -274,11 +294,12 @@ def main(package, test, is_all):
             sys.exit(f"the picked cases together miss {missed.bit_count()} regions that they reach one by one")
     show = lambda name, of, them: print(f"{name:6} {len(of):5} cases reach {them.bit_count():6} regions in {sum(costs[it] for it in of) / 1e6:9.1f} million instructions")
     show("all", every, of_all)
-    show("before", before, then)
+    if not is_all:
+        show("before", before, then)
     show("now", picked, reached)
     command = " ".join(["just miri-cases", *(["--all"] if is_all else []), package, test])
-    lines = [f"# `{command}` chose these cases for Miri: the index of each, and where its lines start."]
-    lines += [f"command {command}", f"recorded {recorded}", f"cases {len(cases)}", *(f"{it}{starts[it]}" for it in picked)]
+    lines = [f"# `{command}` chose these cases for Miri: the index of each, a hash of its input, and where its lines start."]
+    lines += [f"command {command}", f"recorded {recorded}", f"cases {len(cases)}", *(f"{it} {names[it]}{starts[it]}" for it in picked)]
     path.write_text("\n".join(lines) + "\n")
 
 

@@ -795,7 +795,7 @@ Medians of three runs in turn, by `perf`, on a shared Core Ultra 7 270K, with wa
 - **Many tiny units in a row are where the loop wins,** most when all are alike: the CPU then guesses each branch of the loop right, but has to wait for the place that the vectors give. That is about 26 cycles more for a unit at most. A real stream has one or two of those for each frame, so it stays without a loop of its own.
 - **`split` looks at the front first,** since each unit but the first is right behind its code. Without that it took twice the cycles on small units.
 - **Without vector registers it loses:** 1.4 to 2.2 times the loop's cycles on frames on wasm32, and we didn't time armv7. So [the .wasm for browsers](#other-languages) has `simd128` on. Another build for wasm32 needs `-Ctarget-feature=+simd128`, until [`mir2rs` can call a loop there](https://github.com/kixel-ai/rattle2/issues/239).
-- **To compare only the third byte first** takes up to half off the cycles on frames with registers. But it takes about a fifth more on frames of 20 to 275 bytes, up to a third more on small units on ARM64, and twice as many without registers. So each block compares all three.
+- **To compare only the third byte first** takes up to half off the cycles on frames with registers. But it takes 10 to 34% more on frames of 20 to 275 bytes, about a third more for `split` on small units on ARM64, and nearly twice as many without registers. So each block compares all three.
 
 `just rs-bench rbsp` counts the instructions of both readers beside that loop on five such streams. Both gave the same answers as before on 4 million random ones, once. kodecs' own streams of H.264 take 2 to 14% fewer instructions to parse.
 

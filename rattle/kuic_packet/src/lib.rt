@@ -9,12 +9,14 @@ pub mod decode;
 pub mod encode;
 pub mod error;
 pub mod number;
+pub mod sent;
 
 pub use crypto::{HeaderKey, PacketKey};
 pub use decode::{CidParser, FixedLength, Kind, Layout, Long, Packet, PartialDecode, Protected, Span, read_layout};
 pub use encode::{Header, PartialEncode};
 pub use error::PacketError;
 pub use number::PacketNumber;
+pub use sent::Sent;
 
 /// The only version that is spoken here.
 pub const VERSION: u32 = 1;

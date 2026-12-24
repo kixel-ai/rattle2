@@ -1,0 +1,92 @@
+//! Runs a relay that takes over on a script. The first byte says how many listeners the old relay announces, by the byte
+//! modulo 4, and from 128 on, that a link follows. Each of these is two bytes: its role with its count, and its place. Then
+//! comes how many sockets arrive. Each other byte pair asks for a listener by its role and its place.
+
+use moq_handoff::taker::{Arriving, Claim, Entry, Held, Place, Role, batches};
+
+use crate::text::{put, put_word};
+
+pub fn run(script: &[u8]) -> String {
+    let mut out = String::new();
+    let first = byte(script, 0);
+    let count = (first % 4) as usize;
+    let mut entries = Vec::new();
+    let mut announced: usize = 0;
+    for at in 0..count {
+        let it = byte(script, 2 * at + 1);
+        let count = (it / 8 % 8) as usize;
+        announced = announced.saturating_add(count);
+        entries.push(Entry { role: role(it), place: place(byte(script, 2 * at + 2)), count });
+    }
+    put(&mut out, "batches", batches(announced, 5) as u64);
+    let mut arriving: Arriving<u64> = Arriving::new(entries, first >= 128);
+    for socket in 0..byte(script, 2 * count + 1) as u64 {
+        arriving.arrive(socket);
+    }
+    let mut taker = match arriving.finish() {
+        Ok(taker) => taker,
+        Err(sockets) => {
+            put(&mut out, "refused", sockets.len() as u64);
+            return out;
+        }
+    };
+    match taker.link() {
+        Some(link) => put(&mut out, "link", link),
+        None => put_word(&mut out, "alone"),
+    }
+    out.push('\n');
+    let asked = 2 * count + 2;
+    let pairs = script.len().saturating_sub(asked) / 2;
+    for pair in 0..pairs {
+        match taker.claim(role(byte(script, asked + 2 * pair)), &place(byte(script, asked + 2 * pair + 1))) {
+            Claim::Adopt(it) => tell(&mut out, "adopt", &it),
+            Claim::Rebind(it) => tell(&mut out, "rebind", &it),
+            Claim::Bind => put_word(&mut out, "bind"),
+        }
+        out.push('\n');
+    }
+    let (left, _) = taker.serves();
+    put(&mut out, "left", left.len() as u64);
+    out
+}
+
+fn tell(out: &mut String, name: &str, it: &Held<u64>) {
+    put_word(out, name);
+    for socket in &it.sockets {
+        out.push_str(&socket.to_string());
+        out.push(' ');
+    }
+}
+
+/// Zero after the end.
+fn byte(script: &[u8], at: usize) -> u8 {
+    match script.get(at) {
+        Some(it) => *it,
+        None => 0,
+    }
+}
+
+fn role(byte: u8) -> Role {
+    match byte % 8 {
+        0 => Role::Quic,
+        1 => Role::Tcp,
+        2 => Role::Unix,
+        3 => Role::WebHttp,
+        4 => Role::WebHttps,
+        5 => Role::Internal,
+        _ => Role::Control,
+    }
+}
+
+fn place(byte: u8) -> Place {
+    match byte % 8 {
+        0 => Place::Address { is_v6: false, ip: 0x7f000001, port: 4443 },
+        1 => Place::Address { is_v6: false, ip: 0x7f000001, port: 443 },
+        2 => Place::Address { is_v6: false, ip: 0x7f000001, port: 0 },
+        3 => Place::Address { is_v6: true, ip: 1, port: 4443 },
+        4 => Place::Address { is_v6: true, ip: 0x7f000001, port: 4443 },
+        5 => Place::Address { is_v6: true, ip: 1, port: 0 },
+        6 => Place::Path(b"/a".to_vec()),
+        _ => Place::Path(b"/b".to_vec()),
+    }
+}

@@ -1,4 +1,4 @@
-//! Compares the translation with the answers of Rattle's interpreter, which `rattle/mir.sh` wrote.
+//! Compares the translation with the answers of Rattle's interpreter, which `just mir` wrote.
 
 use slab::{SliceRef, StreamSlab};
 

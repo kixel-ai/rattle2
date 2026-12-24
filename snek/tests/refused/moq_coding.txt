@@ -1,0 +1,731 @@
+error: `needs.coding-decode-impl-Decoder-a-bytes-returns-else-try_from-clause-inverse-goal`: module `Rattle.moq_coding.crate.needs`
+  --> /crates/moq_coding/proofs/Decode.antt:40:5
+   |
+40 |     needs.coding-decode-impl-Decoder-a-bytes-returns-else-try_from-clause-inverse-goal {𝓁}
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+      has no `coding-decode-impl-Decoder-a-bytes-returns-else-try_from-clause-inverse-goal`
+      that can be named from here (names in it that begin alike: `coding-decode-impl-Decoder-a-bytes-returns-else-read-clause-inverse-goal`
+      `coding-decode-impl-Decoder-a-bytes-returns-else-read-clause-took-goal`, `coding-decode-impl-Decoder-a-bytes-returns-clause-inverse-goal`
+      `coding-decode-impl-Decoder-a-bytes-returns-clause-took-goal`, `coding-decode-impl-Decoder-a-bytes-at-cast-len`, `coding-decode-impl-Decoder-a-bytes-at-invariant_of-self`, `coding-decode-impl-Decoder-a-bytes-at-overflow_sub-result`, `coding-decode-impl-Decoder-a-bytes-at-returns-clause-inverse`)
+
+error: list a hypothesis at its arguments, write the step by hand, or call `grind` — `grind_qf` finds no proof, but the goal may hold
+  --> /crates/moq_coding/proofs/Varint.antt:39:75
+   |
+39 | coding-varint-read_quic-returns-clause-inverse known value rest is fits = grind_qf
+   |                                                                           ^^^^^^^^
+      it decides only first-order, simply typed facts and goals, and leaves a slow value far down in a list unread. Outside that: `Target`, `(this-field-0 : TupleOf (cons ℕ (cons (slice-RefSlice-Value ℕ) (nil {A = Type 0})))) → Equal {𝓁} (option-Option-Value (TupleOf (cons ℕ (cons (slice-RefSlice-Value ℕ) (nil {A = Type 0}))))) known.after-if-len-ge1.value (option-Option-make-Some {𝓁}
+        (TupleOf (cons ℕ (cons (slice-RefSlice-Value ℕ) (nil {A = Type 0})))) this-field-0) → BothFacts {𝓁} (this-field-0.0 < 2 ^ 64) (B…`
+      `EachItem {𝓁, 0} ℕ (λ item. item < 2 ^ 8) known.args.buf.now`, and more: 5. By the other facts alone, the goal fails, where it asks for `x'.value!2.result ≡ value`, at `value` = `256`
+      `known.args.buf.now` = `x'.element-buf.value ∷ drop 1 known.args.buf.now`, `compare (suc value) 64` = `gt`, `ltb value 64` = `false`, `compare (suc value) 16384` = `lt`, `ltb value 16384` = `true`, `value / 256` = `1`, `value / 1` = `256`, `compare (suc value) 1073741824` = `lt`, `ltb value 1073741824` = `true`, `value / 256 % 256` = `1`, `varint Quic value` =
+        `(64 + value / 256) ∷ value / 1 % 256 ∷ []`, and 42 more terms
+      these don't unfold here, and an `unfolding` line may name them: `RattleSpecs.ThisTarget.usize_bits`
+      (to paste this, add: from Prim.Native.Nat use compare, gt, lt, suc; from Rattle.core.contracts use option-Option-make-Some; from Rattle.core.crate.declarations use option-Option-Value, slice-RefSlice-Value; from Rattle.moq_coding.types use Quic; from RattleChecker.Goals.EachItem use EachItem; from RattleGenerated.Logic use cons, nil; from RattleGenerated.Logic.Types.Values use TupleOf; from
+        RattleGenerated.Prelude use [], drop, false, ltb, true, ℕ, ◌%◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌; from RattleLanguage.Target use Target; from RattleTyping.Proofs.Citations use Equal; from RattleTyping.Rules.StatedFacts use BothFacts)
+
+error: `coding-decode-impl-Decoder-a-slice` has goals that its tactic doesn't prove
+  --> /crates/moq_coding/src/coding/decode.rt:77:5
+   |
+77 |     pub fn slice(&mut self, len: usize) -> Result<&'a [u8], DecodeError>
+   |     ^
+      this-call : ThisCall
+      args : { self : MutValue coding-decode-Decoder-Value; len : ℕ; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      ranges : { self-invariant : coding-decode-Decoder-invariant-as-written args.self.old; self-buf-length : (2 * (length args.self.old.buf.now)) < (address_space target); self-buf-items : EachItem ℕ (λ item. item < (2 ^ 8)) args.self.old.buf.now; self-len : args.self.old.len < (address_space target); self-need : args.self.old.need < (address_space target); len : args.len < (address_space target); }
+    goal split_at-head-requires, line 85 : ⟦middle ≤ length self.now⟧ where self = args.self.old.buf, middle = args.len
+      split_at-head : { result : TupleOf (cons (slice-RefSlice-Value ℕ) (cons (slice-RefSlice-Value ℕ) nil)); ensures : ⟦front : result.0.now ≡ take middle self.now; rest : result.1.now ≡ drop middle self.now⟧ where self = args.self.old.buf, middle = args.len, result = split_at-head.result; range-field-0-length : (2 * (length split_at-head.result.0.now)) < (address_space target); range-field-0-items : EachItem ℕ (λ item. item < (2 ^ 8)) split_at-head.result.0.now; range-field-1-length : (2 * (length split_at-head.result.1.now)) < (address_space target); range-field-1-items : EachItem ℕ (λ item. item < (2 ^ 8)) split_at-head.result.1.now; }
+      end-self : args.self.new ≡ { buf = split_at-head.result.1; form = args.self.old.form; len = args.self.old.len; need = args.self.old.need; }
+    goal returns-clause-sized, line 87 : ⟦(bytes : _) → result ≡ Ok bytes → length bytes.now ≡ len⟧ where len = args.len, result = result-Result-make-Ok (slice-RefSlice-Value ℕ) coding-error-DecodeError-Value split_at-head.result.0
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.moq_coding.crate.needs use coding-decode-impl-Decoder-a-slice-split_at-head-requires-goal
+      pub coding-decode-impl-Decoder-a-slice-split_at-head-requires {𝓁} : coding-decode-impl-Decoder-a-slice-split_at-head-requires-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      coding-decode-impl-Decoder-a-slice-split_at-head-requires known = grind_qf
+
+error: `coding-decode-impl-Decoder-a-bytes` has goals that its tactic doesn't prove
+   --> /crates/moq_coding/src/coding/decode.rt:214:5
+    |
+214 |     pub fn bytes(&mut self) -> Result<&'a [u8], DecodeError>
+    |     ^
+      this-call : ThisCall
+      args : { self : MutValue coding-decode-Decoder-Value; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      ranges : { self-invariant : coding-decode-Decoder-invariant-as-written args.self.old; self-buf-length : (2 * (length args.self.old.buf.now)) < (address_space target); self-buf-items : EachItem ℕ (λ item. item < (2 ^ 8)) args.self.old.buf.now; self-len : args.self.old.len < (address_space target); self-need : args.self.old.need < (address_space target); }
+      read-len : { result : option-Option-Value (TupleOf (cons ℕ (cons (slice-RefSlice-Value ℕ) nil))); ensures : ⟦inverse : (value : ℕ) (rest : List ℕ) → buf.now ≡ specs.varint form value ++ rest → specs.Fits form value → specs.Reads result value rest; shorter : specs.Shorter result buf.now⟧ where buf = args.self.old.buf, form = args.self.old.form, result = read-len.result; range-variants : { Some : (this-field-0 : TupleOf (cons ℕ (cons (slice-RefSlice-Value ℕ) nil))) → (read-len.result ≡ option-Option-make-Some (TupleOf (cons ℕ (cons (slice-RefSlice-Value ℕ) nil))) this-field-0) → BothFacts (this-field-0.0 < (2 ^ 64)) (BothFacts ((2 * (length this-field-0.1.now)) < (address_space target)) (EachItem ℕ (λ item. item < (2 ^ 8)) this-field-0.1.now)); }; }
+      in-None : { is : read-len.result ≡ option-Option-make-None (TupleOf (cons ℕ (cons (slice-RefSlice-Value ℕ) nil))); }
+      len : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = args.self.old.buf, result = len.result; }; range : len.result < (address_space target); }
+      saturating_add : { result : ℕ; ensures : ⟦value : $at usize_bits λ bits. result ≡ min (self + other) (2 ^ bits - 1); bounds : self ≤ result × other ≤ result × result ≤ self + other⟧ where self = len.result, other = 1, result = saturating_add.result; range : saturating_add.result < (address_space target); }
+      short : { result : coding-error-DecodeError-Value; ensures : ⟦value : specs.Same self; short : result ≡ types.Short⟧ where self = args.self, result = short.result; range-variants; }
+      -- no longer known: in-None, len, saturating_add, short
+      in-Some : { field-0 : TupleOf (cons ℕ (cons (slice-RefSlice-Value ℕ) nil)); is : read-len.result ≡ option-Option-make-Some (TupleOf (cons ℕ (cons (slice-RefSlice-Value ℕ) nil))) in-Some.field-0; }
+      ranges-len : { len : in-Some.field-0.0 < (2 ^ 64); }
+      ranges-rest : { rest-length : (2 * (length in-Some.field-0.1.now)) < (address_space target); rest-items : EachItem ℕ (λ item. item < (2 ^ 8)) in-Some.field-0.1.now; }
+    goal cast-len, line 225 : in-Some.field-0.0 < (address_space target)
+      -- a `usize` may have 32 bits here, unless the crate has #![targets("x86_64-linux")]
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.moq_coding.crate.needs use coding-decode-impl-Decoder-a-bytes-cast-len-goal
+      pub coding-decode-impl-Decoder-a-bytes-cast-len {𝓁} : coding-decode-impl-Decoder-a-bytes-cast-len-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      coding-decode-impl-Decoder-a-bytes-cast-len known = grind_qf
+
+error: `coding-varint-read_quic` has goals that its tactic doesn't prove
+   --> /crates/moq_coding/src/coding/varint.rt:217:1
+    |
+217 | fn read_quic(buf: &[u8]) -> Option<(u64, &[u8])>
+    | ^
+      this-call : ThisCall
+      args : { buf : slice-RefSlice-Value ℕ; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      ranges : { buf-length : (2 * (length args.buf.now)) < (address_space target); buf-items : EachItem ℕ (λ item. item < (2 ^ 8)) args.buf.now; }
+      if-len-ge1 : { is : 1 ≤ (length args.buf.now); }
+      middle-rest : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 1, back = 0, result = middle-rest.result; range-length : (2 * (length middle-rest.result.now)) < (address_space target); range-items : EachItem ℕ (λ item. item < (2 ^ 8)) middle-rest.result.now; }
+      element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+      ranges-buf : { value : element-buf.value < (2 ^ 8); }
+      if-buf-lt64 : { is : element-buf.value < 64; }
+      middle-rest-then-buf-lt64 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 1, back = 0, result = middle-rest-then-buf-lt64.result; range-length; range-items; }
+      -- no longer known: if-len-ge1, middle-rest, element-buf, ranges-buf, if-buf-lt64, middle-rest-then-buf-lt64
+      not-then-len-ge1 : { branch :
+      | inl way
+        if-len-ge1 : { is : (length args.buf.now) < 1; }
+      | inr way
+        if-len-ge1 : { is : 1 ≤ (length args.buf.now); }
+        middle-rest : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 1, back = 0, result = middle-rest.result; range-length; range-items; }
+        element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+        ranges-buf : { value : element-buf.value < (2 ^ 8); }
+        if-buf-lt64 : { is : 64 ≤ element-buf.value; }
+      }
+      if-len-ge2 : { is : 2 ≤ (length args.buf.now); }
+      middle-rest-then-len-ge2 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 2, back = 0, result = middle-rest-then-len-ge2.result; range-length; range-items; }
+      element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+      ranges-buf : { value : element-buf.value < (2 ^ 8); }
+      if-buf-lt128 : { is : element-buf.value < 128; }
+      element-buf-2 : { value : ℕ; is : get_elem? args.buf.now 1 ≡ Some element-buf-2.value; starts : drop 1 args.buf.now ≡ element-buf-2.value ∷ (drop 2 args.buf.now); }
+      ranges-b : { b : element-buf-2.value < (2 ^ 8); }
+      middle-rest-then-buf-lt128 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 2, back = 0, result = middle-rest-then-buf-lt128.result; range-length; range-items; }
+    goal number!overflow_sub-result, line 226 : 128 ≤ element-buf.value
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.moq_coding.crate.needs use coding-varint-read_quic-number!overflow_sub-result-goal
+      pub coding-varint-read_quic-number!overflow_sub-result {𝓁} : coding-varint-read_quic-number!overflow_sub-result-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      coding-varint-read_quic-number!overflow_sub-result known = grind_qf
+
+error: `coding-varint-read_leading_ones` has goals that its tactic doesn't prove
+   --> /crates/moq_coding/src/coding/varint.rt:233:1
+    |
+233 | fn read_leading_ones(buf: &[u8]) -> Option<(u64, &[u8])>
+    | ^
+      this-call : ThisCall
+      args : { buf : slice-RefSlice-Value ℕ; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      ranges : { buf-length : (2 * (length args.buf.now)) < (address_space target); buf-items : EachItem ℕ (λ item. item < (2 ^ 8)) args.buf.now; }
+      if-len-ge1 : { is : 1 ≤ (length args.buf.now); }
+      middle-rest : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 1, back = 0, result = middle-rest.result; range-length : (2 * (length middle-rest.result.now)) < (address_space target); range-items : EachItem ℕ (λ item. item < (2 ^ 8)) middle-rest.result.now; }
+      element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+      ranges-buf : { value : element-buf.value < (2 ^ 8); }
+      if-buf-lt128 : { is : element-buf.value < 128; }
+      middle-rest-then-buf-lt128 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 1, back = 0, result = middle-rest-then-buf-lt128.result; range-length; range-items; }
+      -- no longer known: if-len-ge1, middle-rest, element-buf, ranges-buf, if-buf-lt128, middle-rest-then-buf-lt128
+      not-then-len-ge1 : { branch :
+      | inl way
+        if-len-ge1 : { is : (length args.buf.now) < 1; }
+      | inr way
+        if-len-ge1 : { is : 1 ≤ (length args.buf.now); }
+        middle-rest : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 1, back = 0, result = middle-rest.result; range-length; range-items; }
+        element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+        ranges-buf : { value : element-buf.value < (2 ^ 8); }
+        if-buf-lt128 : { is : 128 ≤ element-buf.value; }
+      }
+      if-len-ge2 : { is : 2 ≤ (length args.buf.now); }
+      middle-rest-then-len-ge2 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 2, back = 0, result = middle-rest-then-len-ge2.result; range-length; range-items; }
+      element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+      ranges-buf : { value : element-buf.value < (2 ^ 8); }
+      if-buf-lt192 : { is : element-buf.value < 192; }
+      element-buf-2 : { value : ℕ; is : get_elem? args.buf.now 1 ≡ Some element-buf-2.value; starts : drop 1 args.buf.now ≡ element-buf-2.value ∷ (drop 2 args.buf.now); }
+      ranges-b : { b : element-buf-2.value < (2 ^ 8); }
+      middle-rest-then-buf-lt192 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 2, back = 0, result = middle-rest-then-buf-lt192.result; range-length; range-items; }
+      value! : { result : ℕ; is : value!.result ≡ element-buf.value - 128; range : value!.result < (2 ^ 64); }
+      -- no longer known: if-len-ge2, middle-rest-then-len-ge2, element-buf, ranges-buf, if-buf-lt192, element-buf-2, ranges-b, middle-rest-then-buf-lt192, value!
+      not-then-len-ge2 : { branch :
+      | inl way
+        if-len-ge2 : { is : (length args.buf.now) < 2; }
+      | inr way
+        if-len-ge2 : { is : 2 ≤ (length args.buf.now); }
+        middle-rest-then-len-ge2 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 2, back = 0, result = middle-rest-then-len-ge2.result; range-length; range-items; }
+        element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+        ranges-buf : { value : element-buf.value < (2 ^ 8); }
+        if-buf-lt192 : { is : 192 ≤ element-buf.value; }
+      }
+      if-len-ge3 : { is : 3 ≤ (length args.buf.now); }
+      middle-rest-then-len-ge3 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 3, back = 0, result = middle-rest-then-len-ge3.result; range-length; range-items; }
+      element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+      ranges-buf : { value : element-buf.value < (2 ^ 8); }
+      if-buf : { is : 192 ≤ element-buf.value; }
+      if-buf-lt224 : { is : element-buf.value < 224; }
+      element-buf-2 : { value : ℕ; is : get_elem? args.buf.now 1 ≡ Some element-buf-2.value; starts : drop 1 args.buf.now ≡ element-buf-2.value ∷ (drop 2 args.buf.now); }
+      ranges-b : { b : element-buf-2.value < (2 ^ 8); }
+      element-buf-3 : { value : ℕ; is : get_elem? args.buf.now 2 ≡ Some element-buf-3.value; starts : drop 2 args.buf.now ≡ element-buf-3.value ∷ (drop 3 args.buf.now); }
+      ranges-c : { c : element-buf-3.value < (2 ^ 8); }
+      middle-rest-then-buf-lt224 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 3, back = 0, result = middle-rest-then-buf-lt224.result; range-length; range-items; }
+      value! : { result : ℕ; is : value!.result ≡ element-buf.value - 192; range : value!.result < (2 ^ 64); }
+      value!2 : { result : ℕ; is : value!2.result ≡ (value!.result * 256) + element-buf-3.value; range : value!2.result < (2 ^ 64); }
+      -- no longer known: if-len-ge3, middle-rest-then-len-ge3, element-buf, ranges-buf, if-buf, if-buf-lt224, element-buf-2, ranges-b, element-buf-3, ranges-c, middle-rest-then-buf-lt224, value!, value!2
+      not-then-len-ge3 : { branch :
+      | inl way
+        if-len-ge3 : { is : (length args.buf.now) < 3; }
+      | inr (inl way)
+        if-len-ge3 : { is : 3 ≤ (length args.buf.now); }
+        middle-rest-then-len-ge3 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 3, back = 0, result = middle-rest-then-len-ge3.result; range-length; range-items; }
+        element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+        ranges-buf : { value : element-buf.value < (2 ^ 8); }
+        if-buf : { is : element-buf.value < 192; }
+      | inr (inr way)
+        -- as in the way before, through ranges-buf
+        if-buf : { is : 192 ≤ element-buf.value; }
+        if-buf-lt224 : { is : 224 ≤ element-buf.value; }
+      }
+      if-len-ge4 : { is : 4 ≤ (length args.buf.now); }
+      middle-rest-then-len-ge4 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 4, back = 0, result = middle-rest-then-len-ge4.result; range-length; range-items; }
+      element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+      ranges-buf : { value : element-buf.value < (2 ^ 8); }
+      if-buf-then-len-ge4 : { is : 224 ≤ element-buf.value; }
+      if-buf-lt240 : { is : element-buf.value < 240; }
+      element-buf-2 : { value : ℕ; is : get_elem? args.buf.now 1 ≡ Some element-buf-2.value; starts : drop 1 args.buf.now ≡ element-buf-2.value ∷ (drop 2 args.buf.now); }
+      ranges-b : { b : element-buf-2.value < (2 ^ 8); }
+      element-buf-3 : { value : ℕ; is : get_elem? args.buf.now 2 ≡ Some element-buf-3.value; starts : drop 2 args.buf.now ≡ element-buf-3.value ∷ (drop 3 args.buf.now); }
+      ranges-c : { c : element-buf-3.value < (2 ^ 8); }
+      element-buf-4 : { value : ℕ; is : get_elem? args.buf.now 3 ≡ Some element-buf-4.value; starts : drop 3 args.buf.now ≡ element-buf-4.value ∷ (drop 4 args.buf.now); }
+      ranges-d : { d : element-buf-4.value < (2 ^ 8); }
+      middle-rest-then-buf-lt240 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 4, back = 0, result = middle-rest-then-buf-lt240.result; range-length; range-items; }
+      value! : { result : ℕ; is : value!.result ≡ element-buf.value - 224; range : value!.result < (2 ^ 64); }
+      value!2 : { result : ℕ; is : value!2.result ≡ (value!.result * 256) + element-buf-2.value; range : value!2.result < (2 ^ 64); }
+      value!3 : { result : ℕ; is : value!3.result ≡ (value!2.result * 256) + element-buf-3.value; range : value!3.result < (2 ^ 64); }
+      -- no longer known: if-len-ge4, middle-rest-then-len-ge4, element-buf, ranges-buf, if-buf-then-len-ge4, if-buf-lt240, element-buf-2, ranges-b, element-buf-3, ranges-c, element-buf-4, ranges-d, middle-rest-then-buf-lt240, value!, value!2, value!3
+      not-then-len-ge4 : { branch :
+      | inl way
+        if-len-ge4 : { is : (length args.buf.now) < 4; }
+      | inr (inl way)
+        if-len-ge4 : { is : 4 ≤ (length args.buf.now); }
+        middle-rest-then-len-ge4 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 4, back = 0, result = middle-rest-then-len-ge4.result; range-length; range-items; }
+        element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+        ranges-buf : { value : element-buf.value < (2 ^ 8); }
+        if-buf-then-len-ge4 : { is : element-buf.value < 224; }
+      | inr (inr way)
+        -- as in the way before, through ranges-buf
+        if-buf-then-len-ge4 : { is : 224 ≤ element-buf.value; }
+        if-buf-lt240 : { is : 240 ≤ element-buf.value; }
+      }
+      if-len-ge5 : { is : 5 ≤ (length args.buf.now); }
+      middle-rest-then-len-ge5 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 5, back = 0, result = middle-rest-then-len-ge5.result; range-length; range-items; }
+      element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+      ranges-buf : { value : element-buf.value < (2 ^ 8); }
+      if-buf-then-len-ge5 : { is : 240 ≤ element-buf.value; }
+      if-buf-lt248 : { is : element-buf.value < 248; }
+      element-buf-2 : { value : ℕ; is : get_elem? args.buf.now 1 ≡ Some element-buf-2.value; starts : drop 1 args.buf.now ≡ element-buf-2.value ∷ (drop 2 args.buf.now); }
+      ranges-b : { b : element-buf-2.value < (2 ^ 8); }
+      element-buf-3 : { value : ℕ; is : get_elem? args.buf.now 2 ≡ Some element-buf-3.value; starts : drop 2 args.buf.now ≡ element-buf-3.value ∷ (drop 3 args.buf.now); }
+      ranges-c : { c : element-buf-3.value < (2 ^ 8); }
+      element-buf-4 : { value : ℕ; is : get_elem? args.buf.now 3 ≡ Some element-buf-4.value; starts : drop 3 args.buf.now ≡ element-buf-4.value ∷ (drop 4 args.buf.now); }
+      ranges-d : { d : element-buf-4.value < (2 ^ 8); }
+      element-buf-5 : { value : ℕ; is : get_elem? args.buf.now 4 ≡ Some element-buf-5.value; starts : drop 4 args.buf.now ≡ element-buf-5.value ∷ (drop 5 args.buf.now); }
+      ranges-e : { e : element-buf-5.value < (2 ^ 8); }
+      middle-rest-then-buf-lt248 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 5, back = 0, result = middle-rest-then-buf-lt248.result; range-length; range-items; }
+      value! : { result : ℕ; is : value!.result ≡ element-buf.value - 240; range : value!.result < (2 ^ 64); }
+      value!2 : { result : ℕ; is : value!2.result ≡ (value!.result * 256) + element-buf-2.value; range : value!2.result < (2 ^ 64); }
+      value!3 : { result : ℕ; is : value!3.result ≡ (value!2.result * 256) + element-buf-3.value; range : value!3.result < (2 ^ 64); }
+      value!4 : { result : ℕ; is : value!4.result ≡ (value!3.result * 256) + element-buf-4.value; range : value!4.result < (2 ^ 64); }
+      -- no longer known: if-len-ge5, middle-rest-then-len-ge5, element-buf, ranges-buf, if-buf-then-len-ge5, if-buf-lt248, element-buf-2, ranges-b, element-buf-3, ranges-c, element-buf-4, ranges-d, element-buf-5, ranges-e, middle-rest-then-buf-lt248, value!, value!2, value!3, value!4
+      not-then-len-ge5 : { branch :
+      | inl way
+        if-len-ge5 : { is : (length args.buf.now) < 5; }
+      | inr (inl way)
+        if-len-ge5 : { is : 5 ≤ (length args.buf.now); }
+        middle-rest-then-len-ge5 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 5, back = 0, result = middle-rest-then-len-ge5.result; range-length; range-items; }
+        element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+        ranges-buf : { value : element-buf.value < (2 ^ 8); }
+        if-buf-then-len-ge5 : { is : element-buf.value < 240; }
+      | inr (inr way)
+        -- as in the way before, through ranges-buf
+        if-buf-then-len-ge5 : { is : 240 ≤ element-buf.value; }
+        if-buf-lt248 : { is : 248 ≤ element-buf.value; }
+      }
+      if-len-ge6 : { is : 6 ≤ (length args.buf.now); }
+      middle-rest-then-len-ge6 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 6, back = 0, result = middle-rest-then-len-ge6.result; range-length; range-items; }
+      element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+      ranges-buf : { value : element-buf.value < (2 ^ 8); }
+      if-buf-then-len-ge6 : { is : 248 ≤ element-buf.value; }
+      if-buf-lt252 : { is : element-buf.value < 252; }
+      element-buf-2 : { value : ℕ; is : get_elem? args.buf.now 1 ≡ Some element-buf-2.value; starts : drop 1 args.buf.now ≡ element-buf-2.value ∷ (drop 2 args.buf.now); }
+      ranges-b : { b : element-buf-2.value < (2 ^ 8); }
+      element-buf-3 : { value : ℕ; is : get_elem? args.buf.now 2 ≡ Some element-buf-3.value; starts : drop 2 args.buf.now ≡ element-buf-3.value ∷ (drop 3 args.buf.now); }
+      ranges-c : { c : element-buf-3.value < (2 ^ 8); }
+      element-buf-4 : { value : ℕ; is : get_elem? args.buf.now 3 ≡ Some element-buf-4.value; starts : drop 3 args.buf.now ≡ element-buf-4.value ∷ (drop 4 args.buf.now); }
+      ranges-d : { d : element-buf-4.value < (2 ^ 8); }
+      element-buf-5 : { value : ℕ; is : get_elem? args.buf.now 4 ≡ Some element-buf-5.value; starts : drop 4 args.buf.now ≡ element-buf-5.value ∷ (drop 5 args.buf.now); }
+      ranges-e : { e : element-buf-5.value < (2 ^ 8); }
+      element-buf-6 : { value : ℕ; is : get_elem? args.buf.now 5 ≡ Some element-buf-6.value; starts : drop 5 args.buf.now ≡ element-buf-6.value ∷ (drop 6 args.buf.now); }
+      ranges-f : { f : element-buf-6.value < (2 ^ 8); }
+      middle-rest-then-buf-lt252 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 6, back = 0, result = middle-rest-then-buf-lt252.result; range-length; range-items; }
+      value! : { result : ℕ; is : value!.result ≡ element-buf.value - 248; range : value!.result < (2 ^ 64); }
+      value!2 : { result : ℕ; is : value!2.result ≡ (value!.result * 256) + element-buf-2.value; range : value!2.result < (2 ^ 64); }
+      value!3 : { result : ℕ; is : value!3.result ≡ (value!2.result * 256) + element-buf-3.value; range : value!3.result < (2 ^ 64); }
+      value!4 : { result : ℕ; is : value!4.result ≡ (value!3.result * 256) + element-buf-4.value; range : value!4.result < (2 ^ 64); }
+      value!5 : { result : ℕ; is : value!5.result ≡ (value!4.result * 256) + element-buf-5.value; range : value!5.result < (2 ^ 64); }
+      -- no longer known: if-len-ge6, middle-rest-then-len-ge6, element-buf, ranges-buf, if-buf-then-len-ge6, if-buf-lt252, element-buf-2, ranges-b, element-buf-3, ranges-c, element-buf-4, ranges-d, element-buf-5, ranges-e, element-buf-6, ranges-f, middle-rest-then-buf-lt252, value!, value!2, value!3, value!4, value!5
+      not-then-len-ge6 : { branch :
+      | inl way
+        if-len-ge6 : { is : (length args.buf.now) < 6; }
+      | inr (inl way)
+        if-len-ge6 : { is : 6 ≤ (length args.buf.now); }
+        middle-rest-then-len-ge6 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 6, back = 0, result = middle-rest-then-len-ge6.result; range-length; range-items; }
+        element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+        ranges-buf : { value : element-buf.value < (2 ^ 8); }
+        if-buf-then-len-ge6 : { is : element-buf.value < 248; }
+      | inr (inr way)
+        -- as in the way before, through ranges-buf
+        if-buf-then-len-ge6 : { is : 248 ≤ element-buf.value; }
+        if-buf-lt252 : { is : 252 ≤ element-buf.value; }
+      }
+      if-len-ge7 : { is : 7 ≤ (length args.buf.now); }
+      middle-rest-then-len-ge7 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 7, back = 0, result = middle-rest-then-len-ge7.result; range-length; range-items; }
+      element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+      ranges-buf : { value : element-buf.value < (2 ^ 8); }
+      if-buf-then-len-ge7 : { is : 252 ≤ element-buf.value; }
+      if-buf-lt254 : { is : element-buf.value < 254; }
+      element-buf-2 : { value : ℕ; is : get_elem? args.buf.now 1 ≡ Some element-buf-2.value; starts : drop 1 args.buf.now ≡ element-buf-2.value ∷ (drop 2 args.buf.now); }
+      ranges-b : { b : element-buf-2.value < (2 ^ 8); }
+      element-buf-3 : { value : ℕ; is : get_elem? args.buf.now 2 ≡ Some element-buf-3.value; starts : drop 2 args.buf.now ≡ element-buf-3.value ∷ (drop 3 args.buf.now); }
+      ranges-c : { c : element-buf-3.value < (2 ^ 8); }
+      element-buf-4 : { value : ℕ; is : get_elem? args.buf.now 3 ≡ Some element-buf-4.value; starts : drop 3 args.buf.now ≡ element-buf-4.value ∷ (drop 4 args.buf.now); }
+      ranges-d : { d : element-buf-4.value < (2 ^ 8); }
+      element-buf-5 : { value : ℕ; is : get_elem? args.buf.now 4 ≡ Some element-buf-5.value; starts : drop 4 args.buf.now ≡ element-buf-5.value ∷ (drop 5 args.buf.now); }
+      ranges-e : { e : element-buf-5.value < (2 ^ 8); }
+      element-buf-6 : { value : ℕ; is : get_elem? args.buf.now 5 ≡ Some element-buf-6.value; starts : drop 5 args.buf.now ≡ element-buf-6.value ∷ (drop 6 args.buf.now); }
+      ranges-f : { f : element-buf-6.value < (2 ^ 8); }
+      element-buf-7 : { value : ℕ; is : get_elem? args.buf.now 6 ≡ Some element-buf-7.value; starts : drop 6 args.buf.now ≡ element-buf-7.value ∷ (drop 7 args.buf.now); }
+      ranges-g : { g : element-buf-7.value < (2 ^ 8); }
+      middle-rest-then-buf-lt254 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 7, back = 0, result = middle-rest-then-buf-lt254.result; range-length; range-items; }
+      value! : { result : ℕ; is : value!.result ≡ element-buf.value - 252; range : value!.result < (2 ^ 64); }
+      value!2 : { result : ℕ; is : value!2.result ≡ (value!.result * 256) + element-buf-2.value; range : value!2.result < (2 ^ 64); }
+      value!3 : { result : ℕ; is : value!3.result ≡ (value!2.result * 256) + element-buf-3.value; range : value!3.result < (2 ^ 64); }
+      value!4 : { result : ℕ; is : value!4.result ≡ (value!3.result * 256) + element-buf-4.value; range : value!4.result < (2 ^ 64); }
+      value!5 : { result : ℕ; is : value!5.result ≡ (value!4.result * 256) + element-buf-5.value; range : value!5.result < (2 ^ 64); }
+      value!6 : { result : ℕ; is : value!6.result ≡ (value!5.result * 256) + element-buf-6.value; range : value!6.result < (2 ^ 64); }
+      -- no longer known: if-len-ge7, middle-rest-then-len-ge7, element-buf, ranges-buf, if-buf-then-len-ge7, if-buf-lt254, element-buf-2, ranges-b, element-buf-3, ranges-c, element-buf-4, ranges-d, element-buf-5, ranges-e, element-buf-6, ranges-f, element-buf-7, ranges-g, middle-rest-then-buf-lt254, value!, value!2, value!3, value!4, value!5, value!6
+      not-then-len-ge7 : { branch :
+      | inl way
+        if-len-ge7 : { is : (length args.buf.now) < 7; }
+      | inr (inl way)
+        if-len-ge7 : { is : 7 ≤ (length args.buf.now); }
+        middle-rest-then-len-ge7 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 7, back = 0, result = middle-rest-then-len-ge7.result; range-length; range-items; }
+        element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+        ranges-buf : { value : element-buf.value < (2 ^ 8); }
+        if-buf-then-len-ge7 : { is : element-buf.value < 252; }
+      | inr (inr way)
+        -- as in the way before, through ranges-buf
+        if-buf-then-len-ge7 : { is : 252 ≤ element-buf.value; }
+        if-buf-lt254 : { is : 254 ≤ element-buf.value; }
+      }
+      if-len-ge8 : { is : 8 ≤ (length args.buf.now); }
+      middle-rest-then-len-ge8 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 8, back = 0, result = middle-rest-then-len-ge8.result; range-length; range-items; }
+      element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+      ranges-buf : { value : element-buf.value < (2 ^ 8); }
+      if-buf-eq254 : { is : element-buf.value ≡ 254; }
+      element-buf-2 : { value : ℕ; is : get_elem? args.buf.now 1 ≡ Some element-buf-2.value; starts : drop 1 args.buf.now ≡ element-buf-2.value ∷ (drop 2 args.buf.now); }
+      ranges-b : { b : element-buf-2.value < (2 ^ 8); }
+      element-buf-3 : { value : ℕ; is : get_elem? args.buf.now 2 ≡ Some element-buf-3.value; starts : drop 2 args.buf.now ≡ element-buf-3.value ∷ (drop 3 args.buf.now); }
+      ranges-c : { c : element-buf-3.value < (2 ^ 8); }
+      element-buf-4 : { value : ℕ; is : get_elem? args.buf.now 3 ≡ Some element-buf-4.value; starts : drop 3 args.buf.now ≡ element-buf-4.value ∷ (drop 4 args.buf.now); }
+      ranges-d : { d : element-buf-4.value < (2 ^ 8); }
+      element-buf-5 : { value : ℕ; is : get_elem? args.buf.now 4 ≡ Some element-buf-5.value; starts : drop 4 args.buf.now ≡ element-buf-5.value ∷ (drop 5 args.buf.now); }
+      ranges-e : { e : element-buf-5.value < (2 ^ 8); }
+      element-buf-6 : { value : ℕ; is : get_elem? args.buf.now 5 ≡ Some element-buf-6.value; starts : drop 5 args.buf.now ≡ element-buf-6.value ∷ (drop 6 args.buf.now); }
+      ranges-f : { f : element-buf-6.value < (2 ^ 8); }
+      element-buf-7 : { value : ℕ; is : get_elem? args.buf.now 6 ≡ Some element-buf-7.value; starts : drop 6 args.buf.now ≡ element-buf-7.value ∷ (drop 7 args.buf.now); }
+      ranges-g : { g : element-buf-7.value < (2 ^ 8); }
+      element-buf-8 : { value : ℕ; is : get_elem? args.buf.now 7 ≡ Some element-buf-8.value; starts : drop 7 args.buf.now ≡ element-buf-8.value ∷ (drop 8 args.buf.now); }
+      ranges-h : { h : element-buf-8.value < (2 ^ 8); }
+      middle-rest-then-buf-eq254 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 8, back = 0, result = middle-rest-then-buf-eq254.result; range-length; range-items; }
+      value! : { result : ℕ; is : value!.result ≡ element-buf-2.value; range : value!.result < (2 ^ 64); }
+      value!2 : { result : ℕ; is : value!2.result ≡ (value!.result * 256) + element-buf-3.value; range : value!2.result < (2 ^ 64); }
+      value!3 : { result : ℕ; is : value!3.result ≡ (value!2.result * 256) + element-buf-4.value; range : value!3.result < (2 ^ 64); }
+      value!4 : { result : ℕ; is : value!4.result ≡ (value!3.result * 256) + element-buf-5.value; range : value!4.result < (2 ^ 64); }
+      value!5 : { result : ℕ; is : value!5.result ≡ (value!4.result * 256) + element-buf-6.value; range : value!5.result < (2 ^ 64); }
+      value!6 : { result : ℕ; is : value!6.result ≡ (value!5.result * 256) + element-buf-7.value; range : value!6.result < (2 ^ 64); }
+      -- no longer known: if-len-ge8, middle-rest-then-len-ge8, element-buf, ranges-buf, if-buf-eq254, element-buf-2, ranges-b, element-buf-3, ranges-c, element-buf-4, ranges-d, element-buf-5, ranges-e, element-buf-6, ranges-f, element-buf-7, ranges-g, element-buf-8, ranges-h, middle-rest-then-buf-eq254, value!, value!2, value!3, value!4, value!5, value!6
+      not-then-len-ge8 : { branch :
+      | inl way
+        if-len-ge8 : { is : (length args.buf.now) < 8; }
+      | inr way
+        if-len-ge8 : { is : 8 ≤ (length args.buf.now); }
+        middle-rest-then-len-ge8 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 8, back = 0, result = middle-rest-then-len-ge8.result; range-length; range-items; }
+        element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+        ranges-buf : { value : element-buf.value < (2 ^ 8); }
+        if-buf-eq254 : { is : ¬ (element-buf.value ≡ 254); }
+      }
+      if-len-ge9 : { is : 9 ≤ (length args.buf.now); }
+      middle-rest-then-len-ge9 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 9, back = 0, result = middle-rest-then-len-ge9.result; range-length; range-items; }
+      element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+      ranges-buf : { value : element-buf.value < (2 ^ 8); }
+      if-buf-eq255 : { is : element-buf.value ≡ 255; }
+      element-buf-2 : { value : ℕ; is : get_elem? args.buf.now 1 ≡ Some element-buf-2.value; starts : drop 1 args.buf.now ≡ element-buf-2.value ∷ (drop 2 args.buf.now); }
+      ranges-b : { b : element-buf-2.value < (2 ^ 8); }
+      element-buf-3 : { value : ℕ; is : get_elem? args.buf.now 2 ≡ Some element-buf-3.value; starts : drop 2 args.buf.now ≡ element-buf-3.value ∷ (drop 3 args.buf.now); }
+      ranges-c : { c : element-buf-3.value < (2 ^ 8); }
+      element-buf-4 : { value : ℕ; is : get_elem? args.buf.now 3 ≡ Some element-buf-4.value; starts : drop 3 args.buf.now ≡ element-buf-4.value ∷ (drop 4 args.buf.now); }
+      ranges-d : { d : element-buf-4.value < (2 ^ 8); }
+      element-buf-5 : { value : ℕ; is : get_elem? args.buf.now 4 ≡ Some element-buf-5.value; starts : drop 4 args.buf.now ≡ element-buf-5.value ∷ (drop 5 args.buf.now); }
+      ranges-e : { e : element-buf-5.value < (2 ^ 8); }
+      element-buf-6 : { value : ℕ; is : get_elem? args.buf.now 5 ≡ Some element-buf-6.value; starts : drop 5 args.buf.now ≡ element-buf-6.value ∷ (drop 6 args.buf.now); }
+      ranges-f : { f : element-buf-6.value < (2 ^ 8); }
+      element-buf-7 : { value : ℕ; is : get_elem? args.buf.now 6 ≡ Some element-buf-7.value; starts : drop 6 args.buf.now ≡ element-buf-7.value ∷ (drop 7 args.buf.now); }
+      ranges-g : { g : element-buf-7.value < (2 ^ 8); }
+      element-buf-8 : { value : ℕ; is : get_elem? args.buf.now 7 ≡ Some element-buf-8.value; starts : drop 7 args.buf.now ≡ element-buf-8.value ∷ (drop 8 args.buf.now); }
+      ranges-h : { h : element-buf-8.value < (2 ^ 8); }
+      element-buf-9 : { value : ℕ; is : get_elem? args.buf.now 8 ≡ Some element-buf-9.value; starts : drop 8 args.buf.now ≡ element-buf-9.value ∷ (drop 9 args.buf.now); }
+      ranges-i : { i : element-buf-9.value < (2 ^ 8); }
+      middle-rest-then-buf-eq255 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 9, back = 0, result = middle-rest-then-buf-eq255.result; range-length; range-items; }
+      value! : { result : ℕ; is : value!.result ≡ element-buf-2.value; range : value!.result < (2 ^ 64); }
+      value!2 : { result : ℕ; is : value!2.result ≡ (value!.result * 256) + element-buf-3.value; range : value!2.result < (2 ^ 64); }
+      value!3 : { result : ℕ; is : value!3.result ≡ (value!2.result * 256) + element-buf-4.value; range : value!3.result < (2 ^ 64); }
+      value!4 : { result : ℕ; is : value!4.result ≡ (value!3.result * 256) + element-buf-5.value; range : value!4.result < (2 ^ 64); }
+      value!5 : { result : ℕ; is : value!5.result ≡ (value!4.result * 256) + element-buf-6.value; range : value!5.result < (2 ^ 64); }
+      value!6 : { result : ℕ; is : value!6.result ≡ (value!5.result * 256) + element-buf-7.value; range : value!6.result < (2 ^ 64); }
+      value!7 : { result : ℕ; is : value!7.result ≡ (value!6.result * 256) + element-buf-8.value; range : value!7.result < (2 ^ 64); }
+      -- no longer known: not-then-len-ge1, not-then-len-ge2, not-then-len-ge3, not-then-len-ge4, not-then-len-ge5, not-then-len-ge6, not-then-len-ge7, not-then-len-ge8, if-len-ge9, middle-rest-then-len-ge9, element-buf, ranges-buf, if-buf-eq255, element-buf-2, ranges-b, element-buf-3, ranges-c, element-buf-4, ranges-d, element-buf-5, ranges-e, element-buf-6, ranges-f, element-buf-7, ranges-g, element-buf-8, ranges-h, element-buf-9, ranges-i, middle-rest-then-buf-eq255, value!, value!2, value!3, value!4, value!5, value!6, value!7
+      after-if-len-ge1 : { value : option-Option-Value (TupleOf (cons ℕ (cons (slice-RefSlice-Value ℕ) nil))); branch :
+      | inl way
+        if-len-ge1 : { is : 1 ≤ (length args.buf.now); }
+        middle-rest : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 1, back = 0, result = middle-rest.result; range-length; range-items; }
+        element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+        ranges-buf : { value : element-buf.value < (2 ^ 8); }
+        if-buf-lt128 : { is : element-buf.value < 128; }
+        middle-rest-then-buf-lt128 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 1, back = 0, result = middle-rest-then-buf-lt128.result; range-length; range-items; }
+        value-is : after-if-len-ge1.value ≡ option-Option-make-Some (TupleOf (cons ℕ (cons (slice-RefSlice-Value ℕ) nil))) (element-buf.value, middle-rest-then-buf-lt128.result)
+      | inr (inl way)
+        not-then-len-ge1 : { branch :
+        | inl way
+          if-len-ge1 : { is : (length args.buf.now) < 1; }
+        | inr way
+          if-len-ge1 : { is : 1 ≤ (length args.buf.now); }
+          middle-rest : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 1, back = 0, result = middle-rest.result; range-length; range-items; }
+          element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+          ranges-buf : { value : element-buf.value < (2 ^ 8); }
+          if-buf-lt128 : { is : 128 ≤ element-buf.value; }
+        }
+        if-len-ge2 : { is : 2 ≤ (length args.buf.now); }
+        middle-rest-then-len-ge2 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 2, back = 0, result = middle-rest-then-len-ge2.result; range-length; range-items; }
+        element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+        ranges-buf : { value : element-buf.value < (2 ^ 8); }
+        if-buf-lt192 : { is : element-buf.value < 192; }
+        element-buf-2 : { value : ℕ; is : get_elem? args.buf.now 1 ≡ Some element-buf-2.value; starts : drop 1 args.buf.now ≡ element-buf-2.value ∷ (drop 2 args.buf.now); }
+        ranges-b : { b : element-buf-2.value < (2 ^ 8); }
+        middle-rest-then-buf-lt192 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 2, back = 0, result = middle-rest-then-buf-lt192.result; range-length; range-items; }
+        value! : { result : ℕ; is : value!.result ≡ element-buf.value - 128; range : value!.result < (2 ^ 64); }
+        value!2 : { result : ℕ; is : value!2.result ≡ (value!.result * 256) + element-buf-2.value; range : value!2.result < (2 ^ 64); }
+        value-is : after-if-len-ge1.value ≡ option-Option-make-Some (TupleOf (cons ℕ (cons (slice-RefSlice-Value ℕ) nil))) (value!2.result, middle-rest-then-buf-lt192.result)
+      | inr (inr (inl way))
+        -- as in the way before, through not-then-len-ge1
+        not-then-len-ge2 : { branch :
+        | inl way
+          if-len-ge2 : { is : (length args.buf.now) < 2; }
+        | inr way
+          if-len-ge2 : { is : 2 ≤ (length args.buf.now); }
+          middle-rest-then-len-ge2 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 2, back = 0, result = middle-rest-then-len-ge2.result; range-length; range-items; }
+          element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+          ranges-buf : { value : element-buf.value < (2 ^ 8); }
+          if-buf-lt192 : { is : 192 ≤ element-buf.value; }
+        }
+        if-len-ge3 : { is : 3 ≤ (length args.buf.now); }
+        middle-rest-then-len-ge3 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 3, back = 0, result = middle-rest-then-len-ge3.result; range-length; range-items; }
+        element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+        ranges-buf : { value : element-buf.value < (2 ^ 8); }
+        if-buf : { is : 192 ≤ element-buf.value; }
+        if-buf-lt224 : { is : element-buf.value < 224; }
+        element-buf-2 : { value : ℕ; is : get_elem? args.buf.now 1 ≡ Some element-buf-2.value; starts : drop 1 args.buf.now ≡ element-buf-2.value ∷ (drop 2 args.buf.now); }
+        ranges-b : { b : element-buf-2.value < (2 ^ 8); }
+        element-buf-3 : { value : ℕ; is : get_elem? args.buf.now 2 ≡ Some element-buf-3.value; starts : drop 2 args.buf.now ≡ element-buf-3.value ∷ (drop 3 args.buf.now); }
+        ranges-c : { c : element-buf-3.value < (2 ^ 8); }
+        middle-rest-then-buf-lt224 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 3, back = 0, result = middle-rest-then-buf-lt224.result; range-length; range-items; }
+        value! : { result : ℕ; is : value!.result ≡ element-buf.value - 192; range : value!.result < (2 ^ 64); }
+        value!2 : { result : ℕ; is : value!2.result ≡ (value!.result * 256) + element-buf-3.value; range : value!2.result < (2 ^ 64); }
+        value!3 : { result : ℕ; is : value!3.result ≡ (value!2.result * 256) + element-buf-2.value; range : value!3.result < (2 ^ 64); }
+        value-is : after-if-len-ge1.value ≡ option-Option-make-Some (TupleOf (cons ℕ (cons (slice-RefSlice-Value ℕ) nil))) (value!3.result, middle-rest-then-buf-lt224.result)
+      | inr (inr (inr (inl way)))
+        -- as in the way before, through not-then-len-ge2
+        not-then-len-ge3 : { branch :
+        | inl way
+          if-len-ge3 : { is : (length args.buf.now) < 3; }
+        | inr (inl way)
+          if-len-ge3 : { is : 3 ≤ (length args.buf.now); }
+          middle-rest-then-len-ge3 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 3, back = 0, result = middle-rest-then-len-ge3.result; range-length; range-items; }
+          element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+          ranges-buf : { value : element-buf.value < (2 ^ 8); }
+          if-buf : { is : element-buf.value < 192; }
+        | inr (inr way)
+          -- as in the way before, through ranges-buf
+          if-buf : { is : 192 ≤ element-buf.value; }
+          if-buf-lt224 : { is : 224 ≤ element-buf.value; }
+        }
+        if-len-ge4 : { is : 4 ≤ (length args.buf.now); }
+        middle-rest-then-len-ge4 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 4, back = 0, result = middle-rest-then-len-ge4.result; range-length; range-items; }
+        element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+        ranges-buf : { value : element-buf.value < (2 ^ 8); }
+        if-buf-then-len-ge4 : { is : 224 ≤ element-buf.value; }
+        if-buf-lt240 : { is : element-buf.value < 240; }
+        element-buf-2 : { value : ℕ; is : get_elem? args.buf.now 1 ≡ Some element-buf-2.value; starts : drop 1 args.buf.now ≡ element-buf-2.value ∷ (drop 2 args.buf.now); }
+        ranges-b : { b : element-buf-2.value < (2 ^ 8); }
+        element-buf-3 : { value : ℕ; is : get_elem? args.buf.now 2 ≡ Some element-buf-3.value; starts : drop 2 args.buf.now ≡ element-buf-3.value ∷ (drop 3 args.buf.now); }
+        ranges-c : { c : element-buf-3.value < (2 ^ 8); }
+        element-buf-4 : { value : ℕ; is : get_elem? args.buf.now 3 ≡ Some element-buf-4.value; starts : drop 3 args.buf.now ≡ element-buf-4.value ∷ (drop 4 args.buf.now); }
+        ranges-d : { d : element-buf-4.value < (2 ^ 8); }
+        middle-rest-then-buf-lt240 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 4, back = 0, result = middle-rest-then-buf-lt240.result; range-length; range-items; }
+        value! : { result : ℕ; is : value!.result ≡ element-buf.value - 224; range : value!.result < (2 ^ 64); }
+        value!2 : { result : ℕ; is : value!2.result ≡ (value!.result * 256) + element-buf-2.value; range : value!2.result < (2 ^ 64); }
+        value!3 : { result : ℕ; is : value!3.result ≡ (value!2.result * 256) + element-buf-3.value; range : value!3.result < (2 ^ 64); }
+        value!4 : { result : ℕ; is : value!4.result ≡ (value!3.result * 256) + element-buf-4.value; range : value!4.result < (2 ^ 64); }
+        value-is : after-if-len-ge1.value ≡ option-Option-make-Some (TupleOf (cons ℕ (cons (slice-RefSlice-Value ℕ) nil))) (value!4.result, middle-rest-then-buf-lt240.result)
+      | inr (inr (inr (inr (inl way))))
+        -- as in the way before, through not-then-len-ge3
+        not-then-len-ge4 : { branch :
+        | inl way
+          if-len-ge4 : { is : (length args.buf.now) < 4; }
+        | inr (inl way)
+          if-len-ge4 : { is : 4 ≤ (length args.buf.now); }
+          middle-rest-then-len-ge4 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 4, back = 0, result = middle-rest-then-len-ge4.result; range-length; range-items; }
+          element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+          ranges-buf : { value : element-buf.value < (2 ^ 8); }
+          if-buf-then-len-ge4 : { is : element-buf.value < 224; }
+        | inr (inr way)
+          -- as in the way before, through ranges-buf
+          if-buf-then-len-ge4 : { is : 224 ≤ element-buf.value; }
+          if-buf-lt240 : { is : 240 ≤ element-buf.value; }
+        }
+        if-len-ge5 : { is : 5 ≤ (length args.buf.now); }
+        middle-rest-then-len-ge5 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 5, back = 0, result = middle-rest-then-len-ge5.result; range-length; range-items; }
+        element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+        ranges-buf : { value : element-buf.value < (2 ^ 8); }
+        if-buf-then-len-ge5 : { is : 240 ≤ element-buf.value; }
+        if-buf-lt248 : { is : element-buf.value < 248; }
+        element-buf-2 : { value : ℕ; is : get_elem? args.buf.now 1 ≡ Some element-buf-2.value; starts : drop 1 args.buf.now ≡ element-buf-2.value ∷ (drop 2 args.buf.now); }
+        ranges-b : { b : element-buf-2.value < (2 ^ 8); }
+        element-buf-3 : { value : ℕ; is : get_elem? args.buf.now 2 ≡ Some element-buf-3.value; starts : drop 2 args.buf.now ≡ element-buf-3.value ∷ (drop 3 args.buf.now); }
+        ranges-c : { c : element-buf-3.value < (2 ^ 8); }
+        element-buf-4 : { value : ℕ; is : get_elem? args.buf.now 3 ≡ Some element-buf-4.value; starts : drop 3 args.buf.now ≡ element-buf-4.value ∷ (drop 4 args.buf.now); }
+        ranges-d : { d : element-buf-4.value < (2 ^ 8); }
+        element-buf-5 : { value : ℕ; is : get_elem? args.buf.now 4 ≡ Some element-buf-5.value; starts : drop 4 args.buf.now ≡ element-buf-5.value ∷ (drop 5 args.buf.now); }
+        ranges-e : { e : element-buf-5.value < (2 ^ 8); }
+        middle-rest-then-buf-lt248 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 5, back = 0, result = middle-rest-then-buf-lt248.result; range-length; range-items; }
+        value! : { result : ℕ; is : value!.result ≡ element-buf.value - 240; range : value!.result < (2 ^ 64); }
+        value!2 : { result : ℕ; is : value!2.result ≡ (value!.result * 256) + element-buf-2.value; range : value!2.result < (2 ^ 64); }
+        value!3 : { result : ℕ; is : value!3.result ≡ (value!2.result * 256) + element-buf-3.value; range : value!3.result < (2 ^ 64); }
+        value!4 : { result : ℕ; is : value!4.result ≡ (value!3.result * 256) + element-buf-4.value; range : value!4.result < (2 ^ 64); }
+        value!5 : { result : ℕ; is : value!5.result ≡ (value!4.result * 256) + element-buf-5.value; range : value!5.result < (2 ^ 64); }
+        value-is : after-if-len-ge1.value ≡ option-Option-make-Some (TupleOf (cons ℕ (cons (slice-RefSlice-Value ℕ) nil))) (value!5.result, middle-rest-then-buf-lt248.result)
+      | inr (inr (inr (inr (inr (inl way)))))
+        -- as in the way before, through not-then-len-ge4
+        not-then-len-ge5 : { branch :
+        | inl way
+          if-len-ge5 : { is : (length args.buf.now) < 5; }
+        | inr (inl way)
+          if-len-ge5 : { is : 5 ≤ (length args.buf.now); }
+          middle-rest-then-len-ge5 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 5, back = 0, result = middle-rest-then-len-ge5.result; range-length; range-items; }
+          element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+          ranges-buf : { value : element-buf.value < (2 ^ 8); }
+          if-buf-then-len-ge5 : { is : element-buf.value < 240; }
+        | inr (inr way)
+          -- as in the way before, through ranges-buf
+          if-buf-then-len-ge5 : { is : 240 ≤ element-buf.value; }
+          if-buf-lt248 : { is : 248 ≤ element-buf.value; }
+        }
+        if-len-ge6 : { is : 6 ≤ (length args.buf.now); }
+        middle-rest-then-len-ge6 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 6, back = 0, result = middle-rest-then-len-ge6.result; range-length; range-items; }
+        element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+        ranges-buf : { value : element-buf.value < (2 ^ 8); }
+        if-buf-then-len-ge6 : { is : 248 ≤ element-buf.value; }
+        if-buf-lt252 : { is : element-buf.value < 252; }
+        element-buf-2 : { value : ℕ; is : get_elem? args.buf.now 1 ≡ Some element-buf-2.value; starts : drop 1 args.buf.now ≡ element-buf-2.value ∷ (drop 2 args.buf.now); }
+        ranges-b : { b : element-buf-2.value < (2 ^ 8); }
+        element-buf-3 : { value : ℕ; is : get_elem? args.buf.now 2 ≡ Some element-buf-3.value; starts : drop 2 args.buf.now ≡ element-buf-3.value ∷ (drop 3 args.buf.now); }
+        ranges-c : { c : element-buf-3.value < (2 ^ 8); }
+        element-buf-4 : { value : ℕ; is : get_elem? args.buf.now 3 ≡ Some element-buf-4.value; starts : drop 3 args.buf.now ≡ element-buf-4.value ∷ (drop 4 args.buf.now); }
+        ranges-d : { d : element-buf-4.value < (2 ^ 8); }
+        element-buf-5 : { value : ℕ; is : get_elem? args.buf.now 4 ≡ Some element-buf-5.value; starts : drop 4 args.buf.now ≡ element-buf-5.value ∷ (drop 5 args.buf.now); }
+        ranges-e : { e : element-buf-5.value < (2 ^ 8); }
+        element-buf-6 : { value : ℕ; is : get_elem? args.buf.now 5 ≡ Some element-buf-6.value; starts : drop 5 args.buf.now ≡ element-buf-6.value ∷ (drop 6 args.buf.now); }
+        ranges-f : { f : element-buf-6.value < (2 ^ 8); }
+        middle-rest-then-buf-lt252 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 6, back = 0, result = middle-rest-then-buf-lt252.result; range-length; range-items; }
+        value! : { result : ℕ; is : value!.result ≡ element-buf.value - 248; range : value!.result < (2 ^ 64); }
+        value!2 : { result : ℕ; is : value!2.result ≡ (value!.result * 256) + element-buf-2.value; range : value!2.result < (2 ^ 64); }
+        value!3 : { result : ℕ; is : value!3.result ≡ (value!2.result * 256) + element-buf-3.value; range : value!3.result < (2 ^ 64); }
+        value!4 : { result : ℕ; is : value!4.result ≡ (value!3.result * 256) + element-buf-4.value; range : value!4.result < (2 ^ 64); }
+        value!5 : { result : ℕ; is : value!5.result ≡ (value!4.result * 256) + element-buf-5.value; range : value!5.result < (2 ^ 64); }
+        value!6 : { result : ℕ; is : value!6.result ≡ (value!5.result * 256) + element-buf-6.value; range : value!6.result < (2 ^ 64); }
+        value-is : after-if-len-ge1.value ≡ option-Option-make-Some (TupleOf (cons ℕ (cons (slice-RefSlice-Value ℕ) nil))) (value!6.result, middle-rest-then-buf-lt252.result)
+      | inr (inr (inr (inr (inr (inr (inl way))))))
+        -- as in the way before, through not-then-len-ge5
+        not-then-len-ge6 : { branch :
+        | inl way
+          if-len-ge6 : { is : (length args.buf.now) < 6; }
+        | inr (inl way)
+          if-len-ge6 : { is : 6 ≤ (length args.buf.now); }
+          middle-rest-then-len-ge6 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 6, back = 0, result = middle-rest-then-len-ge6.result; range-length; range-items; }
+          element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+          ranges-buf : { value : element-buf.value < (2 ^ 8); }
+          if-buf-then-len-ge6 : { is : element-buf.value < 248; }
+        | inr (inr way)
+          -- as in the way before, through ranges-buf
+          if-buf-then-len-ge6 : { is : 248 ≤ element-buf.value; }
+          if-buf-lt252 : { is : 252 ≤ element-buf.value; }
+        }
+        if-len-ge7 : { is : 7 ≤ (length args.buf.now); }
+        middle-rest-then-len-ge7 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 7, back = 0, result = middle-rest-then-len-ge7.result; range-length; range-items; }
+        element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+        ranges-buf : { value : element-buf.value < (2 ^ 8); }
+        if-buf-then-len-ge7 : { is : 252 ≤ element-buf.value; }
+        if-buf-lt254 : { is : element-buf.value < 254; }
+        element-buf-2 : { value : ℕ; is : get_elem? args.buf.now 1 ≡ Some element-buf-2.value; starts : drop 1 args.buf.now ≡ element-buf-2.value ∷ (drop 2 args.buf.now); }
+        ranges-b : { b : element-buf-2.value < (2 ^ 8); }
+        element-buf-3 : { value : ℕ; is : get_elem? args.buf.now 2 ≡ Some element-buf-3.value; starts : drop 2 args.buf.now ≡ element-buf-3.value ∷ (drop 3 args.buf.now); }
+        ranges-c : { c : element-buf-3.value < (2 ^ 8); }
+        element-buf-4 : { value : ℕ; is : get_elem? args.buf.now 3 ≡ Some element-buf-4.value; starts : drop 3 args.buf.now ≡ element-buf-4.value ∷ (drop 4 args.buf.now); }
+        ranges-d : { d : element-buf-4.value < (2 ^ 8); }
+        element-buf-5 : { value : ℕ; is : get_elem? args.buf.now 4 ≡ Some element-buf-5.value; starts : drop 4 args.buf.now ≡ element-buf-5.value ∷ (drop 5 args.buf.now); }
+        ranges-e : { e : element-buf-5.value < (2 ^ 8); }
+        element-buf-6 : { value : ℕ; is : get_elem? args.buf.now 5 ≡ Some element-buf-6.value; starts : drop 5 args.buf.now ≡ element-buf-6.value ∷ (drop 6 args.buf.now); }
+        ranges-f : { f : element-buf-6.value < (2 ^ 8); }
+        element-buf-7 : { value : ℕ; is : get_elem? args.buf.now 6 ≡ Some element-buf-7.value; starts : drop 6 args.buf.now ≡ element-buf-7.value ∷ (drop 7 args.buf.now); }
+        ranges-g : { g : element-buf-7.value < (2 ^ 8); }
+        middle-rest-then-buf-lt254 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 7, back = 0, result = middle-rest-then-buf-lt254.result; range-length; range-items; }
+        value! : { result : ℕ; is : value!.result ≡ element-buf.value - 252; range : value!.result < (2 ^ 64); }
+        value!2 : { result : ℕ; is : value!2.result ≡ (value!.result * 256) + element-buf-2.value; range : value!2.result < (2 ^ 64); }
+        value!3 : { result : ℕ; is : value!3.result ≡ (value!2.result * 256) + element-buf-3.value; range : value!3.result < (2 ^ 64); }
+        value!4 : { result : ℕ; is : value!4.result ≡ (value!3.result * 256) + element-buf-4.value; range : value!4.result < (2 ^ 64); }
+        value!5 : { result : ℕ; is : value!5.result ≡ (value!4.result * 256) + element-buf-5.value; range : value!5.result < (2 ^ 64); }
+        value!6 : { result : ℕ; is : value!6.result ≡ (value!5.result * 256) + element-buf-6.value; range : value!6.result < (2 ^ 64); }
+        value!7 : { result : ℕ; is : value!7.result ≡ (value!6.result * 256) + element-buf-7.value; range : value!7.result < (2 ^ 64); }
+        value-is : after-if-len-ge1.value ≡ option-Option-make-Some (TupleOf (cons ℕ (cons (slice-RefSlice-Value ℕ) nil))) (value!7.result, middle-rest-then-buf-lt254.result)
+      | inr (inr (inr (inr (inr (inr (inr (inl way)))))))
+        -- as in the way before, through not-then-len-ge6
+        not-then-len-ge7 : { branch :
+        | inl way
+          if-len-ge7 : { is : (length args.buf.now) < 7; }
+        | inr (inl way)
+          if-len-ge7 : { is : 7 ≤ (length args.buf.now); }
+          middle-rest-then-len-ge7 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 7, back = 0, result = middle-rest-then-len-ge7.result; range-length; range-items; }
+          element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+          ranges-buf : { value : element-buf.value < (2 ^ 8); }
+          if-buf-then-len-ge7 : { is : element-buf.value < 252; }
+        | inr (inr way)
+          -- as in the way before, through ranges-buf
+          if-buf-then-len-ge7 : { is : 252 ≤ element-buf.value; }
+          if-buf-lt254 : { is : 254 ≤ element-buf.value; }
+        }
+        if-len-ge8 : { is : 8 ≤ (length args.buf.now); }
+        middle-rest-then-len-ge8 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 8, back = 0, result = middle-rest-then-len-ge8.result; range-length; range-items; }
+        element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+        ranges-buf : { value : element-buf.value < (2 ^ 8); }
+        if-buf-eq254 : { is : element-buf.value ≡ 254; }
+        element-buf-2 : { value : ℕ; is : get_elem? args.buf.now 1 ≡ Some element-buf-2.value; starts : drop 1 args.buf.now ≡ element-buf-2.value ∷ (drop 2 args.buf.now); }
+        ranges-b : { b : element-buf-2.value < (2 ^ 8); }
+        element-buf-3 : { value : ℕ; is : get_elem? args.buf.now 2 ≡ Some element-buf-3.value; starts : drop 2 args.buf.now ≡ element-buf-3.value ∷ (drop 3 args.buf.now); }
+        ranges-c : { c : element-buf-3.value < (2 ^ 8); }
+        element-buf-4 : { value : ℕ; is : get_elem? args.buf.now 3 ≡ Some element-buf-4.value; starts : drop 3 args.buf.now ≡ element-buf-4.value ∷ (drop 4 args.buf.now); }
+        ranges-d : { d : element-buf-4.value < (2 ^ 8); }
+        element-buf-5 : { value : ℕ; is : get_elem? args.buf.now 4 ≡ Some element-buf-5.value; starts : drop 4 args.buf.now ≡ element-buf-5.value ∷ (drop 5 args.buf.now); }
+        ranges-e : { e : element-buf-5.value < (2 ^ 8); }
+        element-buf-6 : { value : ℕ; is : get_elem? args.buf.now 5 ≡ Some element-buf-6.value; starts : drop 5 args.buf.now ≡ element-buf-6.value ∷ (drop 6 args.buf.now); }
+        ranges-f : { f : element-buf-6.value < (2 ^ 8); }
+        element-buf-7 : { value : ℕ; is : get_elem? args.buf.now 6 ≡ Some element-buf-7.value; starts : drop 6 args.buf.now ≡ element-buf-7.value ∷ (drop 7 args.buf.now); }
+        ranges-g : { g : element-buf-7.value < (2 ^ 8); }
+        element-buf-8 : { value : ℕ; is : get_elem? args.buf.now 7 ≡ Some element-buf-8.value; starts : drop 7 args.buf.now ≡ element-buf-8.value ∷ (drop 8 args.buf.now); }
+        ranges-h : { h : element-buf-8.value < (2 ^ 8); }
+        middle-rest-then-buf-eq254 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 8, back = 0, result = middle-rest-then-buf-eq254.result; range-length; range-items; }
+        value! : { result : ℕ; is : value!.result ≡ element-buf-2.value; range : value!.result < (2 ^ 64); }
+        value!2 : { result : ℕ; is : value!2.result ≡ (value!.result * 256) + element-buf-3.value; range : value!2.result < (2 ^ 64); }
+        value!3 : { result : ℕ; is : value!3.result ≡ (value!2.result * 256) + element-buf-4.value; range : value!3.result < (2 ^ 64); }
+        value!4 : { result : ℕ; is : value!4.result ≡ (value!3.result * 256) + element-buf-5.value; range : value!4.result < (2 ^ 64); }
+        value!5 : { result : ℕ; is : value!5.result ≡ (value!4.result * 256) + element-buf-6.value; range : value!5.result < (2 ^ 64); }
+        value!6 : { result : ℕ; is : value!6.result ≡ (value!5.result * 256) + element-buf-7.value; range : value!6.result < (2 ^ 64); }
+        value!7 : { result : ℕ; is : value!7.result ≡ (value!6.result * 256) + element-buf-8.value; range : value!7.result < (2 ^ 64); }
+        value-is : after-if-len-ge1.value ≡ option-Option-make-Some (TupleOf (cons ℕ (cons (slice-RefSlice-Value ℕ) nil))) (value!7.result, middle-rest-then-buf-eq254.result)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inl way))))))))
+        -- as in the way before, through not-then-len-ge7
+        not-then-len-ge8 : { branch :
+        | inl way
+          if-len-ge8 : { is : (length args.buf.now) < 8; }
+        | inr way
+          if-len-ge8 : { is : 8 ≤ (length args.buf.now); }
+          middle-rest-then-len-ge8 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 8, back = 0, result = middle-rest-then-len-ge8.result; range-length; range-items; }
+          element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+          ranges-buf : { value : element-buf.value < (2 ^ 8); }
+          if-buf-eq254 : { is : ¬ (element-buf.value ≡ 254); }
+        }
+        if-len-ge9 : { is : 9 ≤ (length args.buf.now); }
+        middle-rest-then-len-ge9 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 9, back = 0, result = middle-rest-then-len-ge9.result; range-length; range-items; }
+        element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+        ranges-buf : { value : element-buf.value < (2 ^ 8); }
+        if-buf-eq255 : { is : element-buf.value ≡ 255; }
+        element-buf-2 : { value : ℕ; is : get_elem? args.buf.now 1 ≡ Some element-buf-2.value; starts : drop 1 args.buf.now ≡ element-buf-2.value ∷ (drop 2 args.buf.now); }
+        ranges-b : { b : element-buf-2.value < (2 ^ 8); }
+        element-buf-3 : { value : ℕ; is : get_elem? args.buf.now 2 ≡ Some element-buf-3.value; starts : drop 2 args.buf.now ≡ element-buf-3.value ∷ (drop 3 args.buf.now); }
+        ranges-c : { c : element-buf-3.value < (2 ^ 8); }
+        element-buf-4 : { value : ℕ; is : get_elem? args.buf.now 3 ≡ Some element-buf-4.value; starts : drop 3 args.buf.now ≡ element-buf-4.value ∷ (drop 4 args.buf.now); }
+        ranges-d : { d : element-buf-4.value < (2 ^ 8); }
+        element-buf-5 : { value : ℕ; is : get_elem? args.buf.now 4 ≡ Some element-buf-5.value; starts : drop 4 args.buf.now ≡ element-buf-5.value ∷ (drop 5 args.buf.now); }
+        ranges-e : { e : element-buf-5.value < (2 ^ 8); }
+        element-buf-6 : { value : ℕ; is : get_elem? args.buf.now 5 ≡ Some element-buf-6.value; starts : drop 5 args.buf.now ≡ element-buf-6.value ∷ (drop 6 args.buf.now); }
+        ranges-f : { f : element-buf-6.value < (2 ^ 8); }
+        element-buf-7 : { value : ℕ; is : get_elem? args.buf.now 6 ≡ Some element-buf-7.value; starts : drop 6 args.buf.now ≡ element-buf-7.value ∷ (drop 7 args.buf.now); }
+        ranges-g : { g : element-buf-7.value < (2 ^ 8); }
+        element-buf-8 : { value : ℕ; is : get_elem? args.buf.now 7 ≡ Some element-buf-8.value; starts : drop 7 args.buf.now ≡ element-buf-8.value ∷ (drop 8 args.buf.now); }
+        ranges-h : { h : element-buf-8.value < (2 ^ 8); }
+        element-buf-9 : { value : ℕ; is : get_elem? args.buf.now 8 ≡ Some element-buf-9.value; starts : drop 8 args.buf.now ≡ element-buf-9.value ∷ (drop 9 args.buf.now); }
+        ranges-i : { i : element-buf-9.value < (2 ^ 8); }
+        middle-rest-then-buf-eq255 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 9, back = 0, result = middle-rest-then-buf-eq255.result; range-length; range-items; }
+        value! : { result : ℕ; is : value!.result ≡ element-buf-2.value; range : value!.result < (2 ^ 64); }
+        value!2 : { result : ℕ; is : value!2.result ≡ (value!.result * 256) + element-buf-3.value; range : value!2.result < (2 ^ 64); }
+        value!3 : { result : ℕ; is : value!3.result ≡ (value!2.result * 256) + element-buf-4.value; range : value!3.result < (2 ^ 64); }
+        value!4 : { result : ℕ; is : value!4.result ≡ (value!3.result * 256) + element-buf-5.value; range : value!4.result < (2 ^ 64); }
+        value!5 : { result : ℕ; is : value!5.result ≡ (value!4.result * 256) + element-buf-6.value; range : value!5.result < (2 ^ 64); }
+        value!6 : { result : ℕ; is : value!6.result ≡ (value!5.result * 256) + element-buf-7.value; range : value!6.result < (2 ^ 64); }
+        value!7 : { result : ℕ; is : value!7.result ≡ (value!6.result * 256) + element-buf-8.value; range : value!7.result < (2 ^ 64); }
+        value!8 : { result : ℕ; is : value!8.result ≡ (value!7.result * 256) + element-buf-9.value; range : value!8.result < (2 ^ 64); }
+        value-is : after-if-len-ge1.value ≡ option-Option-make-Some (TupleOf (cons ℕ (cons (slice-RefSlice-Value ℕ) nil))) (value!8.result, middle-rest-then-buf-eq255.result)
+      | inr (inr (inr (inr (inr (inr (inr (inr (inr way))))))))
+        -- as in the way before, through not-then-len-ge8
+        not-then-len-ge9 : { branch :
+        | inl way
+          if-len-ge9 : { is : (length args.buf.now) < 9; }
+        | inr way
+          if-len-ge9 : { is : 9 ≤ (length args.buf.now); }
+          middle-rest-then-len-ge9 : { result : slice-RefSlice-Value ℕ; ensures : ⟦count : length result.now + (front + back) ≡ length slice.now; rest : let last = drop (length slice.now - back) slice.now in drop front slice.now ≡ cond (eqb back 0) result.now (result.now ++ last)⟧ where slice = args.buf, front = 9, back = 0, result = middle-rest-then-len-ge9.result; range-length; range-items; }
+          element-buf : { value : ℕ; is : get_elem? args.buf.now 0 ≡ Some element-buf.value; starts : args.buf.now ≡ element-buf.value ∷ (drop 1 args.buf.now); }
+          ranges-buf : { value : element-buf.value < (2 ^ 8); }
+          if-buf-eq255 : { is : ¬ (element-buf.value ≡ 255); }
+        }
+        value-is : after-if-len-ge1.value ≡ option-Option-make-None (TupleOf (cons ℕ (cons (slice-RefSlice-Value ℕ) nil)))
+      }
+      ranges-after-if-len-ge1 : { value-variants : { Some : (this-field-0 : TupleOf (cons ℕ (cons (slice-RefSlice-Value ℕ) nil))) → (after-if-len-ge1.value ≡ option-Option-make-Some (TupleOf (cons ℕ (cons (slice-RefSlice-Value ℕ) nil))) this-field-0) → BothFacts (this-field-0.0 < (2 ^ 64)) (BothFacts ((2 * (length this-field-0.1.now)) < (address_space target)) (EachItem ℕ (λ item. item < (2 ^ 8)) this-field-0.1.now)); }; }
+    goal returns-clause-inverse, line 259 : ⟦(value : ℕ) (rest : List ℕ) → buf.now ≡ specs.leading_ones value ++ rest → value < 2 ^ 64 → specs.Reads result value rest⟧ where buf = args.buf, result = after-if-len-ge1.value
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.moq_coding.crate.needs use coding-varint-read_leading_ones-returns-clause-inverse-goal
+      pub coding-varint-read_leading_ones-returns-clause-inverse {𝓁} : coding-varint-read_leading_ones-returns-clause-inverse-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      coding-varint-read_leading_ones-returns-clause-inverse known = grind_qf
+
+found 6 errors

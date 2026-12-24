@@ -1,0 +1,38 @@
+# snek ffi: ten native languages without rust2
+
+## Goal
+
+`snek ffi` writes the bindings of a proven crate for C, C++, Python, Kotlin, Swift, Go, Dart, C#, Node and React Native, and packs them for each language's registry. It reads what Rattle's compiler says of the crate, and needs no `rustc_private`. With [`snek js`](/quest/m14/README.md) for the web, nothing here needs [rust2](https://github.com/kixel-ai/rust2) any more.
+
+Non-goals: exporting a crate that is written in Rust, and publishing a package.
+
+## Plan
+
+- **Port, don't redesign.** rust2's generators and runtimes for these languages work and are tested. Only what feeds them changes: Rattle's `interface.txt` in place of `rust2-extract`, 11,703 lines on nightly `rustc`.
+- **The path stays** `.rt` → MIR → `mir2rs` → `rustc`, with the glue around the safe functions that `mir2rs` writes. Rattle's proof ends at the MIR. The glue, the runtimes and each language's compiler are only tested.
+- **What a proof gives a binding:** `#[total]` proves that a function ends. That it is short, waits on nothing and calls nothing of the host isn't in that, so [the collector](/quest/m13/rattle-ir-and-ffi-core.md) checks it on the MIR.
+- **Hosts:** only [the exports](/quest/m13/exports-and-total.md) need Rattle. The rest works from the MIR and answers that it records. Once [the gate passes on ARM64 and macOS](/quest/m13/gate-on-arm-and-macos.md), run it on `azure-arm`, `mini`, `fedora` or `desktop`, and leave `azure-x64` to proofs.
+
+### Where rust2's parts go
+
+Paths are those of rust2's [`4c9ccf9e`](https://github.com/kixel-ai/rust2/tree/4c9ccf9ea9084dae84224e42905ab7071a5cb441) unless a row says otherwise.
+
+| In rust2 | What becomes of it |
+|---|---|
+| `ffi/ir`, `ffi/cli`, `ffi/c`, `ffi/cpp`, `ffi/std` | Ported by [the core](/quest/m13/rattle-ir-and-ffi-core.md) |
+| `ffi/py`, `ffi/kt` | Ported by [Python and Kotlin](/quest/m13/ffi-python-and-kotlin.md) |
+| `ffi/swift`, `ffi/go`, `ffi/runtime/go`, and Dart and C#, which rust2 deleted on 2026-12-11 | Ported by [Swift, Go, Dart and C#](/quest/m13/ffi-swift-go-dart-csharp.md) |
+| `ffi/node`, and React Native, deleted that day too | Ported by [Node and React Native](/quest/m13/ffi-node-and-react-native.md) |
+| `ffi/release`, `ffi/pack` | Ported by [the packager](/quest/m13/ffi-release.md) |
+| `bench/ffi`, `ffi/tests`, `ffi/fixtures` | Each language's quest takes the tests and measurements that apply to a Rattle crate |
+| `nightly/extract` | Dropped. `interface.txt` replaces it |
+| `nightly/ts` | Its runtime moves to [`mir2js`](/quest/m14/README.md), and its compiler is dropped |
+| `ffi/wasm`, `ffi/js`, `web/` | Dropped for `mir2js`, which needs no WebAssembly |
+| `driver/pub`, `driver/lean` | Dropped, for Rattle and [`wasm2lean`](/wasm2lean). rust2 [deleted both](https://github.com/kixel-ai/rust2/pull/1596) already |
+| `go/`, the translator to pure Go | Dropped, as Go stays covered by cgo. rust2 [deleted it](https://github.com/kixel-ai/rust2/pull/1353) already |
+| `bench/build`, `bench/generation` | Dropped. They time rust2's own builds |
+| `sh/` | Dropped. It is rust2's own CI, and `snek` and `swole` do that work here |
+
+Decided 2026-12-23: ✅ drop `driver/pub`, `driver/lean`, `bench/build`, `bench/generation`, `sh/` and the pure-Go translator without a port (rejected: porting any of them).
+
+**No decision covers these**, and they have nothing to do with Rattle: `vango/`, `release/` (`rust2-release`), `cancel/`, `step/`, `xtask/`, `nix/`, `site/`, `bench/lint`, and `cancel`, `lite`, `vango` and `vm` below `nightly/driver/`. rust2's own rule is that each project moves out once it earns a repository. [The last quest](/quest/m14/delete-rust2.md) lists those that still have users.

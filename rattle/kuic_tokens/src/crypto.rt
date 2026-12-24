@@ -1,0 +1,31 @@
+//! What the crypto provider has to do. These contracts are trusted: no proof here covers a provider.
+
+/// Hides what is in a token from the client that keeps it.
+pub trait HandshakeTokenKey {
+    /// What a nonce of 16 bytes and a text are sealed to.
+    ghost sealed: { Self → (nonce plain : List ℕ) → List ℕ };
+
+    /// Seals `data` with the key that HKDF makes of the nonce.
+    fn seal(&self, nonce: &[u8], data: &mut Vec<u8>)
+        requires { length nonce.now ≡ 16 }
+        ensures { data.new ≡ sealed self.now nonce.now data.old };
+
+    /// Opens it again. False, if this key didn't seal it.
+    fn open(&self, nonce: &[u8], data: &mut Vec<u8>) -> bool
+        requires { length nonce.now ≡ 16 }
+        ensures own { result ≡ true → data.old ≡ sealed self.now nonce.now data.new }
+        ensures opens { (plain : List ℕ) → data.old ≡ sealed self.now nonce.now plain → (result ≡ true) × (data.new ≡ plain) };
+}
+
+/// Signs with HMAC.
+pub trait HmacKey {
+    ghost signature: { Self → List ℕ → List ℕ };
+
+    fn signature_len(&self) -> usize
+        ensures { (16 ≤ result) × (result ≤ 64) }
+        ensures sized { (text : List ℕ) → length (signature self.now text) ≡ result };
+
+    fn sign(&self, data: &[u8], out: &mut [u8])
+        requires { length out.old ≡ length (signature self.now data.now) }
+        ensures { out.new ≡ signature self.now data.now };
+}

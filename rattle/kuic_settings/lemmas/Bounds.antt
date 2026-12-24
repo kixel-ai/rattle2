@@ -1,0 +1,78 @@
+-- A bucket lets through no more than its rate and its burst.
+mod Bounds {𝓁} where
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.kio.types use clock-Instant
+from Rattle.kuic_settings.specs.Rate {𝓁} use Holds, LetThrough, charge, last_sent, most, refill, run, sent, time
+from Rattle.kuic_settings.types {𝓁} use rate-Bucket
+from RattleGenerated.Prelude use None, Option, Some, max, min, refl, ◌≡◌, ◌⊎◌
+from native.Nat use mul-le-mul_left
+from std.List use List, [], ◌∷◌
+from std.Path use ap, sym, ◌∙◌
+
+stretch : (rate end middle start : ℕ) → start ≤ middle → middle ≤ end → rate * (end - middle) + rate * (middle - start) ≡ rate * (end - start)
+stretch rate end middle start one two =
+    let split : end - start ≡ (end - middle) + (middle - start) = omega (one, two) in
+    grind only (split)
+
+-- What a run sends and lacks at first is what it lacks at the end and earned, or less. And it lacks no more than its last send left.
+Kept : rate-Bucket → List (ℕ × Option ℕ) → (last : ℕ) → Type 0
+Kept it events last =
+    (time it ≤ time (run it events)) × ((run it events).rate ≡ it.rate)
+    × (sent events * 1000000000 + it.missing ≤ (run it events).missing + it.rate * (time (run it events) - time it))
+    × ((run it events).missing ≤ max it.rate (last_sent last events) * 1000000000)
+
+kept : (it : rate-Bucket) (events : List (ℕ × Option ℕ)) (last : ℕ) (since : clock-Instant) → it.refilled ≡ Some since → it.rate < 2 ^ 64
+    → it.missing ≤ max it.rate last * 1000000000 → LetThrough it events → Kept it events last
+unfolding Kept
+kept it [] last since at fits owes let_ =
+    let none : it.rate * (time it - time it) ≡ 0 = ap (λ n. it.rate * n) (let it : time it - time it ≡ 0 = omega in it) ∙ grind in
+    (omega, refl, omega (none), owes)
+kept it ((now, None) ∷ rest) last since at fits owes let_ =
+    let next = refill it now in
+    let was : time it ≡ since.nanos = grind only (at) in
+    let is : next.refilled ≡ Some (record { nanos = max now since.nanos }) = grind only (at) in
+    let gained : next.missing ≡ it.missing - it.rate * (now - since.nanos) = grind only (at) in
+    let here : time next ≡ max now since.nanos = grind only (is) in
+    let more = kept next rest last (record { nanos = max now since.nanos }) is fits (omega (gained, owes)) let_ in
+    let gap : it.rate * (time next - time it) ≡ it.rate * (now - since.nanos) = ap (λ n. it.rate * n) (omega (was, here)) in
+    let whole = stretch it.rate (time (run next rest)) (time next) (time it) (omega (was, here)) more.0 in
+    (omega (was, here, more.0), more.1, omega (more.2, whole, gap, gained), more.3)
+kept it ((now, Some bytes) ∷ rest) last since at fits owes let_ =
+    let next = refill it now in
+    let was : time it ≡ since.nanos = grind only (at) in
+    let is : next.refilled ≡ Some (record { nanos = max now since.nanos }) = grind only (at) in
+    let gained : next.missing ≡ it.missing - it.rate * (now - since.nanos) = grind only (at) in
+    let here : time next ≡ max now since.nanos = grind only (is) in
+    let taken : (charge next bytes).missing ≡ next.missing + bytes * 1000000000 = omega (let_.0, let_.1, fits) in
+    let more = kept (charge next bytes) rest bytes (record { nanos = max now since.nanos }) is fits (omega (taken, let_.0)) let_.2 in
+    let gap : it.rate * (time next - time it) ≡ it.rate * (now - since.nanos) = ap (λ n. it.rate * n) (omega (was, here)) in
+    let whole = stretch it.rate (time (run (charge next bytes) rest)) (time next) (time it) (omega (was, here)) more.0 in
+    (omega (was, here, more.0), more.1, omega (more.2, whole, gap, gained, taken), more.3)
+
+-- Over any time, what goes through is what the rate earned in it, and a burst. A last send larger than the burst counts for the
+-- burst, as it goes once the bucket is full.
+pub bounded : (it : rate-Bucket) (events : List (ℕ × Option ℕ)) (since : clock-Instant) → it.refilled ≡ Some since → it.rate < 2 ^ 64
+    → LetThrough it events
+    → sent events * 1000000000 ≤ it.rate * (time (run it events) - time it) + max it.rate (last_sent 0 events) * 1000000000
+unfolding Kept
+bounded it [] since at fits let_ = omega
+bounded it ((now, None) ∷ rest) since at fits let_ =
+    let next = refill it now in
+    let was : time it ≡ since.nanos = grind only (at) in
+    let is : next.refilled ≡ Some (record { nanos = max now since.nanos }) = grind only (at) in
+    let here : time next ≡ max now since.nanos = grind only (is) in
+    let more = bounded next rest (record { nanos = max now since.nanos }) is fits let_ in
+    let longer : it.rate * (time (run next rest) - time next) ≤ it.rate * (time (run next rest) - time it) =
+      mul-le-mul_left it.rate (omega (was, here)) in
+    omega (more, longer)
+bounded it ((now, Some bytes) ∷ rest) since at fits let_ =
+    let next = refill it now in
+    let was : time it ≡ since.nanos = grind only (at) in
+    let is : next.refilled ≡ Some (record { nanos = max now since.nanos }) = grind only (at) in
+    let here : time next ≡ max now since.nanos = grind only (is) in
+    let taken : (charge next bytes).missing ≡ next.missing + bytes * 1000000000 = omega (let_.0, let_.1, fits) in
+    let more = kept (charge next bytes) rest bytes (record { nanos = max now since.nanos }) is fits (omega (taken, let_.0)) let_.2 in
+    let longer : it.rate * (time (run (charge next bytes) rest) - time next) ≤ it.rate * (time (run (charge next bytes) rest) - time it) =
+      mul-le-mul_left it.rate (omega (was, here)) in
+    omega (more.2, more.3, taken, longer)

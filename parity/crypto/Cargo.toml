@@ -14,7 +14,10 @@ hex = "0.4"
 rand = "0.10"
 rind = "0.5"
 rind-rustls = "0.23.5"
-rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std"] }
+rustls = { version = "0.23.49", default-features = false, features = [
+  "aws_lc_rs",
+  "std",
+] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

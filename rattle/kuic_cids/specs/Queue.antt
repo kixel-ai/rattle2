@@ -1,0 +1,60 @@
+-- Which of the peer's connection IDs a queue has.
+from Prim.Native.Nat use ℕ
+from Rattle.core.types use ops-range-Range
+from Rattle.kuic_cids.types use queue-Cid, queue-CidQueue, queue-ExceedsLimit, queue-Inserted
+from Rattle.kuic_fields.types use id-ResetToken
+from Rattle.kuic_frame.types use control-NewConnectionId
+from RattleGenerated.Prelude use
+    Bool, List, None, Ok, Option, Result, Some, cond, eqb, false, leb, ltb, max, min, true, ◌%◌, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌^◌
+from native.List use get_elem?
+
+abbrev pub is_some : {A : Type 0} → Option A → Bool
+is_some None = false
+is_some (Some _) = true
+
+abbrev pub flat : {A : Type 0} → Option (Option A) → Option A
+flat None = None
+flat (Some it) = it
+
+-- Whether a list has this number at a place.
+abbrev pub has_at : Option ℕ → ℕ → Bool
+has_at None _ = false
+has_at (Some it) number = eqb it number
+
+abbrev pub held_in : List (Option queue-Cid) → List ℕ → (offset at : ℕ) → Option queue-Cid
+held_in slots ends offset at = cond (leb offset at && has_at (get_elem? ends (at % 5)) (at + 1)) (flat (get_elem? slots (at % 5))) None
+
+-- The ID with this sequence number, if the queue has it.
+abbrev pub held : queue-CidQueue → ℕ → Option queue-Cid
+held it at = held_in it.slots it.ends it.offset at
+
+-- What a slot has is for its own place, and not too far ahead. Only the one in use may have no token.
+abbrev pub Placed : List (Option queue-Cid) → List ℕ → (offset : ℕ) → Type 0
+Placed slots ends offset =
+    (offset < 2 ^ 62)
+    × ((i end : ℕ) → get_elem? ends i ≡ Some end → 0 < end
+      → ((end - 1) % 5 ≡ i) × (end ≤ offset + 5) × (end ≤ 2 ^ 62)
+        × (cid : queue-Cid) × (get_elem? slots i ≡ Some (Some cid)) × (offset + 1 < end → cid.reset_token ≢ None))
+
+-- What a frame brings.
+abbrev pub issued : control-NewConnectionId → queue-Cid
+issued frame = record { id = frame.id; reset_token = Some frame.reset_token }
+
+-- The frame's ID isn't retired yet, and is one of the five that we allow.
+abbrev pub InWindow : (offset : ℕ) → control-NewConnectionId → Type 0
+InWindow offset frame = (offset ≤ frame.sequence) × (frame.sequence < max offset frame.retire_prior_to + 5)
+
+-- The answer has the token of the ID that is now in use, and at most five numbers to retire.
+abbrev pub Advances : Result queue-Inserted queue-ExceedsLimit → (from_ : ℕ) → Option queue-Cid → (to : ℕ) → Type 0
+Advances answer from_ active to =
+    (token : id-ResetToken) × (cid : queue-Cid) × (active ≡ Some cid) × (cid.reset_token ≡ Some token)
+    × (answer ≡ Ok (queue-Inserted.Advanced (record { start = from_; end = min to (from_ + 5) }) token))
+
+-- What going on to a later ID did, if it did.
+abbrev pub Moves : Option (id-ResetToken × ops-range-Range ℕ) → (old new : queue-CidQueue) → Type 0
+Moves None old new = new ≡ old
+Moves (Some answer) old new =
+    (old.offset < new.offset)
+    × (answer.1 ≡ record { start = old.offset; end = new.offset })
+    × ((cid : queue-Cid) × (held new new.offset ≡ Some cid) × (cid.reset_token ≡ Some answer.0))
+    × ((at : ℕ) → held new at ≡ cond (ltb at new.offset) None (held old at))

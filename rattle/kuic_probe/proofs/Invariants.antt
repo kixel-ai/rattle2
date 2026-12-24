@@ -1,0 +1,39 @@
+-- What each loop keeps true.
+from RattleGenerated.Prelude use ⊤, ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.kuic_probe.crate.given use bandwidth-any_duplicate-given, bandwidth-first_source-given, bandwidth-impl-BandwidthProbe-write_from-given, black_hole-impl-Detector-keep_above-given, black_hole-impl-Detector-replace_least-given
+from Rattle.std.contracts use collections-btree_map-BTreeMap-read-Hidden, collections-btree_set-BTreeSet-read-Hidden, collections-vec_deque-VecDeque-read-Hidden
+from RattleGenerated.Prelude use length, ◌^◌, ◌≡◌, ◌-◌, ◌<◌, ◌≤◌
+
+abbrev pub black_hole-impl-Detector-keep_above {𝓁} : black_hole-impl-Detector-keep_above-given {𝓁, _}
+black_hole-impl-Detector-keep_above = record {
+  bursts = λ now. (now.kept ≤ now.at) × (now.at ≤ now.args.self.old.count);
+  bursts-measure = λ now. now.args.self.count - now.at;
+}
+
+abbrev pub black_hole-impl-Detector-replace_least {𝓁} : black_hole-impl-Detector-replace_least-given {𝓁, _}
+black_hole-impl-Detector-replace_least = record {
+  bursts = λ now. (now.at ≤ 4) × (now.least < now.at);
+  bursts-measure = λ now. 4 - now.at;
+}
+
+abbrev pub bandwidth-any_duplicate {𝓁} : (generics : _) → bandwidth-any_duplicate-given {𝓁, _} generics
+bandwidth-any_duplicate generics = record {
+  frames = λ now. ⊤;
+  frames-measure = λ now. length now.left;
+}
+
+abbrev pub bandwidth-first_source {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → 
+    (generics : _) → bandwidth-first_source-given {𝓁, _} generics
+bandwidth-first_source generics = record {
+  packets = λ now. ⊤;
+  packets-measure = λ now. 2 ^ 64 - now.low;
+}
+
+abbrev pub bandwidth-impl-BandwidthProbe-write_from {𝓁} : ⦃the-collections-btree_map-BTreeMap-read : collections-btree_map-BTreeMap-read-Hidden {𝓁}⦄ ⦃the-collections-btree_set-BTreeSet-read : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄ ⦃the-collections-vec_deque-VecDeque-read : collections-vec_deque-VecDeque-read-Hidden {𝓁}⦄ → 
+    (generics : _) → bandwidth-impl-BandwidthProbe-write_from-given {𝓁, _} generics
+bandwidth-impl-BandwidthProbe-write_from generics = record {
+  packets = λ now. now.self.old.target ≡ now.args.self.old.target;
+  packets-measure = λ now. 2 ^ 64 - now.low;
+}

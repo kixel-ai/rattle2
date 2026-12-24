@@ -1,0 +1,62 @@
+-- A frame goes where it belongs, and only so many connection IDs are queued.
+from RattleGenerated.Prelude use ThisTarget
+mod Queues ⦃this_target : ThisTarget⦄ where
+
+use Rattle.kuic_resend.crate.needs as needs
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, has_some
+from Rattle.kuic_resend.specs.Lemmas.Order use after, before, none_after, put
+from Rattle.kuic_resend.specs.Order use All, Ordered
+from Rattle.kuic_resend.types use frames-Crypto
+from RattleGenerated.Prelude use List, None, Option, Some, [], drop, inl, inr, length, refl, take, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from native.List use get_elem?, length-append
+from std.Path use ap, ap₂, subst, sym, ◌∙◌
+
+first_none : (all : List frames-Crypto) (at offset : ℕ) → at ≡ 0 → All (λ it. it.offset ≤ offset) (take at all)
+first_none all zero offset none = _
+first_none all (suc at) offset none = absurd (omega none)
+
+pub frames-queue_crypto-search-preserved {𝓁} : needs.frames-queue_crypto-search-preserved-goal {𝓁}
+frames-queue_crypto-search-preserved known =
+    let queue = known.args.queue.old in
+    let next : suc known.at.result ≡ known.search.at = omega (known.at.is, known.if-at-gt0.is) in
+    let is : get_elem? queue known.at.result ≡ Some known.index-queue.result.now = subst (λ n. get_elem? queue n ≡ Some known.index-queue.result.now) (sym known.at.is) known.index-queue.ensures.value in
+    (omega (next, known.search.invariant.0),
+      after {P = λ it. known.args.frame.offset < it.offset} queue known.at.result known.index-queue.result.now is known.if-offset-offset.is
+        (subst (λ n. All (λ it. known.args.frame.offset < it.offset) (drop n queue)) (sym next) known.search.invariant.1))
+
+pub frames-queue_crypto-returns {𝓁} : needs.frames-queue_crypto-returns-goal {𝓁}
+frames-queue_crypto-returns known =
+    let queue = known.args.queue.old in
+    let frame = known.args.frame in
+    let at = known.search.at in
+    let under : All (λ it. it.offset ≤ frame.offset) (take at queue) = elim known.not-then-at-gt0.branch [
+        inl none ↦ first_none queue at frame.offset (omega none.if-at-gt0.is)
+        | inr there ↦
+          let next : suc (at - 1) ≡ at = omega there.if-at-gt0.is in
+          subst (λ n. All (λ it. it.offset ≤ frame.offset) (take n queue)) next
+            (before queue (at - 1) there.index-queue.result.now frame.offset known.requires there.index-queue.ensures.value there.if-offset-offset.is)
+      ] in
+    rw known.insert.ensures.value (put queue at frame known.requires under known.search.invariant.1)
+
+taken : {A : Type 0} (all : List A) → take (length all) all ≡ all
+taken [] = refl
+taken (it ∷ rest) = ap (λ all. it ∷ all) (taken rest)
+
+taken_push : {A : Type 0} (old new : List A) (it : A) → take (length old) new ≡ old → take (length old) (new ++ [ it ]) ≡ old
+taken_push [] new it is = refl
+taken_push (first ∷ old) [] it is = absurd (grind only (is))
+taken_push (first ∷ old) (one ∷ new) it is =
+    let parts : (one ≡ first) × (take (length old) new ≡ old) = grind only (is) in
+    ap₂ (λ x all. x ∷ all) parts.0 (taken_push old new it parts.1)
+
+pub retransmits-impl-Retransmits-retire_range-sequences-init {𝓁} : needs.retransmits-impl-Retransmits-retire_range-sequences-init-goal {𝓁}
+retransmits-impl-Retransmits-retire_range-sequences-init known = (taken known.args.self.old.retire_cids, grind)
+
+pub retransmits-impl-Retransmits-retire_range-sequences-preserved-2 {𝓁} : needs.retransmits-impl-Retransmits-retire_range-sequences-preserved-2-goal {𝓁}
+retransmits-impl-Retransmits-retire_range-sequences-preserved-2 known =
+    let old = known.args.self.old.retire_cids in
+    let queue = known.sequences.self-retire_cids in
+    
+    rw known.push.ensures.value (taken_push old queue (known.args.path, known.sequences.sequence) known.sequences.invariant.0,
+      grind only (length-append queue [ (known.args.path, known.sequences.sequence) ], known.len.ensures.value, known.if-len-max.is, known.saturating_mul-max.ensures.value))

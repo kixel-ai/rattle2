@@ -1,0 +1,6 @@
+-- What follows from the specs.
+pub mod Covered
+pub mod Growing
+pub mod Once
+pub mod Times
+pub mod Window

@@ -36,7 +36,7 @@ slots.as_mut_slice()[0].take() // a second `take` is refused: `IsFull` is open
 
 - `put`, `get`, `get_mut`, `take`, `clear` on a `Slot`; `put`, `at`, `at_mut`, `try_grow`, `into_vec` on `Slots`. `Slots::try_with_capacity` gives an `Err` where `with_capacity` aborts.
 - `slot::move_within` is `memmove`. `slot::with_slots` lends a full `&mut [T]` as slots, which the closure has to fill again. `slot::empty_array()` needs no heap.
-- **It never drops a value.** Whatever is full when it goes away leaks, so empty it first.
+- **It never drops a value.** Whatever is full when it goes away leaks, and Rattle proves that, as a leak is safe. So give the owner a `Drop` that empties it by a method whose `ensures` says so, as [`Chunks`](kuic_sent/src/chunks.rt) has, and run AddressSanitizer on inputs that end with full slots.
 - Say which are full in a type invariant, such as `ghost packed: { len ≤ 8 × specs.AreFullIn slots 0 len }`. An invariant that mentions a `T` also owes `NAME-is_parametric`. Copy `$R/tests/programs/by_hand/slots`.
 
 ### Linearity is the default

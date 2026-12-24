@@ -1,0 +1,171 @@
+-- What is in flight to each address, as packets of a space come and go.
+mod Totals {𝓁} where
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.kuic_packet.types use SpaceId
+from Rattle.kuic_sent.specs.Chunks {𝓁} use Value
+from Rattle.kuic_sent.specs.Entries use EndsBefore, Rising, find, without
+from Rattle.kuic_sent.specs.Flight {𝓁} use Bounded, Changes, Holds, Uncounted, UncountedBefore, after, asks_to, size_to, total, tracked
+from Rattle.kuic_sent.specs.Lemmas.Sums {𝓁} use few, sum_out, sum_push
+from Rattle.kuic_sent.specs.Sent {𝓁} use Fit, Forgets, Inserts, sum
+from Rattle.kuic_sent.types {𝓁} use flight-Flight, flight-Tracked
+from RattleGenerated.Prelude use List, None, Option, Some, [], length, refl, ◌*◌, ◌+◌, ◌++◌, ◌<◌, ◌^◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Something that adds up packets.
+abbrev pub Count : Type 0
+Count = (Value → ℕ) → ℕ
+
+-- A flight is what went to its address.
+abbrev pub Adds : Count → flight-Flight → Type 0
+Adds count flight = (flight.bytes ≡ count (size_to flight.generation)) × (flight.ack_eliciting ≡ count (asks_to flight.generation))
+
+abbrev pub AddsBefore : Count → (current : flight-Flight) → Option flight-Flight → (latest : ℕ) → Type 0
+AddsBefore count current (Some it) latest = Adds count it × (it.generation ≢ current.generation) × (it.generation ≤ latest)
+AddsBefore count current None latest = Unit {0}
+
+abbrev pub Kept : Count → (current : flight-Flight) → Option flight-Flight → (latest : ℕ) → Type 0
+Kept count current previous latest = Adds count current × AddsBefore count current previous latest × (current.generation ≤ latest) × (count (after latest) ≡ 0)
+
+-- One packet is out of the sum.
+abbrev pub Out : (before rest : Count) → Value → Type 0
+Out before rest packet = (weigh : Value → ℕ) → rest weigh + weigh packet ≡ before weigh
+
+pub total_changes : (weigh : Value → ℕ) (old new : flight-Tracked) (space : SpaceId) (packets : List (ℕ × Value)) → Changes old new space packets
+    → total weigh new + sum weigh (tracked old space) ≡ total weigh old + sum weigh packets
+total_changes weigh old new SpaceId.Initial packets changes =
+    let one = ap (sum weigh) changes.0 in
+    let two = ap (sum weigh) (changes.1 SpaceId.Handshake (λ is. absurd (grind only (is)))) in
+    let three = ap (sum weigh) (changes.1 SpaceId.Data (λ is. absurd (grind only (is)))) in
+    omega (one, two, three)
+total_changes weigh old new SpaceId.Handshake packets changes =
+    let one = ap (sum weigh) (changes.1 SpaceId.Initial (λ is. absurd (grind only (is)))) in
+    let two = ap (sum weigh) changes.0 in
+    let three = ap (sum weigh) (changes.1 SpaceId.Data (λ is. absurd (grind only (is)))) in
+    omega (one, two, three)
+total_changes weigh old new SpaceId.Data packets changes =
+    let one = ap (sum weigh) (changes.1 SpaceId.Initial (λ is. absurd (grind only (is)))) in
+    let two = ap (sum weigh) (changes.1 SpaceId.Handshake (λ is. absurd (grind only (is)))) in
+    let three = ap (sum weigh) changes.0 in
+    omega (one, two, three)
+
+pub total_out : (old new : flight-Tracked) (space : SpaceId) (packets : List (ℕ × Value)) (number : ℕ) (packet : Value) → Changes old new space packets
+    → Rising (tracked old space) → find number (tracked old space) ≡ Some packet → packets ≡ without number (tracked old space)
+    → Out (λ weigh. total weigh old) (λ weigh. total weigh new) packet
+total_out old new space packets number packet changes rising is rest weigh =
+    omega (total_changes weigh old new space packets changes, sum_out weigh (tracked old space) number packet rising is, ap (sum weigh) rest)
+
+pub total_same : (old new : flight-Tracked) (space : SpaceId) (packets : List (ℕ × Value)) → Changes old new space packets → packets ≡ tracked old space
+    → (weigh : Value → ℕ) → total weigh new ≡ total weigh old
+total_same old new space packets changes is weigh = omega (total_changes weigh old new space packets changes, ap (sum weigh) is)
+
+-- A new packet, and the one that is forgotten for it.
+pub total_inserts : (old new : flight-Tracked) (space : SpaceId) (packets : List (ℕ × Value)) (number : ℕ) (packet : Value) (forgotten : Value)
+    → Changes old new space packets → Rising (tracked old space) → Inserts (tracked old space) packets number packet (Some forgotten)
+    → Out (λ weigh. total weigh old + weigh packet) (λ weigh. total weigh new) forgotten
+total_inserts old new space packets number packet forgotten changes rising inserts weigh =
+    omega (total_changes weigh old new space packets changes, sum_out weigh (tracked old space) inserts.1.0 forgotten rising inserts.1.1,
+      ap (sum weigh) inserts.1.2, ap (sum weigh) inserts.2, sum_push weigh inserts.0 number packet)
+
+pub total_push : (old new : flight-Tracked) (space : SpaceId) (packets : List (ℕ × Value)) (number : ℕ) (packet : Value)
+    → Changes old new space packets → Inserts (tracked old space) packets number packet None
+    → (weigh : Value → ℕ) → total weigh new ≡ total weigh old + weigh packet
+total_push old new space packets number packet changes inserts weigh =
+    omega (total_changes weigh old new space packets changes, ap (sum weigh) inserts.1, ap (sum weigh) inserts.2, sum_push weigh inserts.0 number packet)
+
+-- ---- What stays true of each address
+
+adds_same : (before rest : Count) (flight : flight-Flight) → ((weigh : Value → ℕ) → rest weigh ≡ before weigh) → Adds before flight → Adds rest flight
+adds_same before rest flight same adds = (adds.0 ∙ sym (same (size_to flight.generation)), adds.1 ∙ sym (same (asks_to flight.generation)))
+
+pub kept_same : (before rest : Count) (current : flight-Flight) (previous : Option flight-Flight) (latest : ℕ) → ((weigh : Value → ℕ) → rest weigh ≡ before weigh)
+    → Kept before current previous latest → Kept rest current previous latest
+kept_same before rest current None latest same (adds, none, newest, known) =
+    (adds_same before rest current same adds, _, newest, same (after latest) ∙ known)
+kept_same before rest current (Some it) latest same (adds, others, newest, known) =
+    (adds_same before rest current same adds, (adds_same before rest it same others.0, others.1, others.2), newest, same (after latest) ∙ known)
+
+adds_out : (before rest : Count) (old new : flight-Flight) (packet : Value) → Out before rest packet → Adds before old → Uncounted old new packet → Adds rest new
+adds_out before rest old new packet out adds uncounted =
+    subst (λ g. (new.bytes ≡ rest (size_to g)) × (new.ack_eliciting ≡ rest (asks_to g))) (sym uncounted.2)
+      (omega (out (size_to old.generation), adds.0, uncounted.0), omega (out (asks_to old.generation), adds.1, uncounted.1))
+
+pub kept_out : (before rest : Count) (current current_ : flight-Flight) (previous previous_ : Option flight-Flight) (latest : ℕ) (packet : Value)
+    → Out before rest packet → Kept before current previous latest → Uncounted current current_ packet → UncountedBefore previous previous_ packet
+    → Kept rest current_ previous_ latest
+kept_out before rest current current_ None None latest packet out (adds, none, newest, known) uncounted earlier =
+    (adds_out before rest current current_ packet out adds uncounted, _, omega (newest, uncounted.2), omega (out (after latest), known))
+kept_out before rest current current_ (Some old) (Some new) latest packet out (adds, others, newest, known) uncounted earlier =
+    (adds_out before rest current current_ packet out adds uncounted,
+      (adds_out before rest old new packet out others.0 earlier, (λ is. others.1 (sym earlier.2 ∙ is ∙ uncounted.2)), omega (others.2, earlier.2)),
+      omega (newest, uncounted.2), omega (out (after latest), known))
+kept_out before rest current current_ (Some old) None latest packet out kept uncounted earlier = absurd earlier
+kept_out before rest current current_ None (Some new) latest packet out kept uncounted earlier = absurd earlier
+
+pub counts_out : (before rest : Count) (flight : flight-Flight) (packet : Value) → Out before rest packet → Adds before flight
+    → (size_to flight.generation packet ≤ flight.bytes) × (asks_to flight.generation packet ≤ flight.ack_eliciting)
+counts_out before rest flight packet out adds = (omega (out (size_to flight.generation), adds.0), omega (out (asks_to flight.generation), adds.1))
+
+elsewhere : (before : Count) (current more : flight-Flight) (previous : Option flight-Flight) (latest : ℕ) (packet : Value)
+    → packet.generation ≡ current.generation → more.generation ≡ current.generation → AddsBefore before current previous latest
+    → AddsBefore (λ weigh. before weigh + weigh packet) more previous latest
+elsewhere before current more None latest packet here same_ others = _
+elsewhere before current more (Some it) latest packet here same_ others =
+    let size : size_to it.generation packet ≡ 0 = grind only (here, others.1) in
+    let ask : asks_to it.generation packet ≡ 0 = grind only (here, others.1) in
+    ((omega (size, others.0.0), omega (ask, others.0.1)), (λ is. others.1 (is ∙ same_)), others.2)
+
+-- A packet to the current address.
+pub kept_more : (before : Count) (current more : flight-Flight) (previous : Option flight-Flight) (latest : ℕ) (packet : Value)
+    → packet.generation ≡ current.generation → more.generation ≡ current.generation → more.bytes ≡ current.bytes + size_to current.generation packet
+    → more.ack_eliciting ≡ current.ack_eliciting + asks_to current.generation packet
+    → Kept before current previous latest → Kept (λ weigh. before weigh + weigh packet) more previous latest
+kept_more before current more previous latest packet here same_ bytes asks (adds, others, newest, known) =
+    let adds_ : Adds (λ weigh. before weigh + weigh packet) more =
+      subst (λ g. (more.bytes ≡ before (size_to g) + size_to g packet) × (more.ack_eliciting ≡ before (asks_to g) + asks_to g packet)) (sym same_)
+        (omega (bytes, adds.0), omega (asks, adds.1)) in
+    let none : after latest packet ≡ 0 = grind only (here, newest) in
+    (adds_, elsewhere before current more previous latest packet here same_ others, omega (same_, newest), omega (none, known))
+
+-- ---- An address that the path never was at
+
+sum_none : (a b : Value → ℕ) → ((packet : Value) → a packet ≡ 0 → b packet ≡ 0) → (all : List (ℕ × Value)) → sum a all ≡ 0 → sum b all ≡ 0
+sum_none a b none [] is = refl
+sum_none a b none (it ∷ rest) is = omega (none it.1 (omega is), sum_none a b none rest (omega is))
+
+pub total_none : (a b : Value → ℕ) → ((packet : Value) → a packet ≡ 0 → b packet ≡ 0) → (it : flight-Tracked) → total a it ≡ 0 → total b it ≡ 0
+total_none a b none it is =
+    omega (sum_none a b none (tracked it SpaceId.Initial) (omega is), sum_none a b none (tracked it SpaceId.Handshake) (omega is),
+      sum_none a b none (tracked it SpaceId.Data) (omega is))
+
+pub adds_new : (it : flight-Tracked) (latest : ℕ) → total (after latest) it ≡ 0
+    → (total (size_to (latest + 1)) it ≡ 0) × (total (asks_to (latest + 1)) it ≡ 0) × (total (after (latest + 1)) it ≡ 0)
+adds_new it latest none =
+    (total_none (after latest) (size_to (latest + 1)) (λ packet. grind) it none, total_none (after latest) (asks_to (latest + 1)) (λ packet. grind) it none,
+      total_none (after latest) (after (latest + 1)) (λ packet. grind) it none)
+
+-- ---- What there can be at most
+
+sum_sizes : (generation : ℕ) (all : List (ℕ × Value)) → Fit all → sum (size_to generation) all ≤ length all * 2 ^ 16
+sum_sizes generation [] fit = omega
+sum_sizes generation (it ∷ rest) fit =
+    let one : size_to generation it.1 ≤ 2 ^ 16 = grind only (fit.0) in omega (one, sum_sizes generation rest fit.1)
+
+sum_asks : (generation : ℕ) (all : List (ℕ × Value)) → sum (asks_to generation) all ≤ length all
+sum_asks generation [] = omega
+sum_asks generation (it ∷ rest) =
+    let one : asks_to generation it.1 ≤ 1 = grind in omega (one, sum_asks generation rest)
+
+pub total_bytes : (generation : ℕ) (it : flight-Tracked) → Bounded it.main it.handshake → total (size_to generation) it ≤ 3 * 2 ^ 78
+total_bytes generation it bounded =
+    let of : (space : SpaceId) → sum (size_to generation) (tracked it space) ≤ 2 ^ 78 = λ space.
+      let sound = bounded space in
+      omega (few (tracked it space) (2 ^ 62) sound.0 sound.1, sum_sizes generation (tracked it space) sound.2) in
+    omega (of SpaceId.Initial, of SpaceId.Handshake, of SpaceId.Data)
+
+pub total_asks : (generation : ℕ) (it : flight-Tracked) → Bounded it.main it.handshake → total (asks_to generation) it ≤ 3 * 2 ^ 62
+total_asks generation it bounded =
+    let of : (space : SpaceId) → sum (asks_to generation) (tracked it space) ≤ 2 ^ 62 = λ space.
+      let sound = bounded space in
+      omega (few (tracked it space) (2 ^ 62) sound.0 sound.1, sum_asks generation (tracked it space)) in
+    omega (of SpaceId.Initial, of SpaceId.Handshake, of SpaceId.Data)

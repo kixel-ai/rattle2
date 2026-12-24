@@ -2,7 +2,7 @@
 
 What stops [Rattle](https://github.com/anthropics/rattle) from accepting `kuic`, `moq`'s QUIC stack, how much there is to prove, where Rust has to stay, and which parts to prove first. It follows [PORTING.md](PORTING.md), which does the same for `moq-net` and `kixel-net`.
 
-**This records compiler and prover measurements.** The first five targets [below](#6-what-to-prove-first) and the queue of connection IDs are since ported and proven, in [`rattle/kuic_base`](kuic_base), [the crates of the wire](../README.md#quic-wire), [`rattle/kuic_buffer`](kuic_buffer) and [those of IDs, tokens and settings](../README.md#quic-ids-and-settings).
+**This records compiler and prover measurements.** The first six targets [below](#6-what-to-prove-first) and the queue of connection IDs are since ported and proven, in [`rattle/kuic_base`](kuic_base), [the crates of the wire](../README.md#quic-wire), [`rattle/kuic_buffer`](kuic_buffer), [those of IDs, tokens and settings](../README.md#quic-ids-and-settings) and [those of recovery](../README.md#quic-recovery).
 
 ## Summary
 
@@ -215,6 +215,8 @@ Imports to cut first, best done in the Rust upstream:
 - `bandwidth_probe`, `paths`, `packet_crypto` and `spaces` use `Conn`, `Route` or `StreamsState`. Pass what they need as arguments.
 - The `mtud` and `ack_frequency` settings live in `config`. In the port, the plain settings are in [`kuic_settings`](kuic_settings), below all that uses them.
 
+In the port, the first three are cut too: [`kuic_resend`](kuic_resend) has the queues, [`kuic_sent`](kuic_sent) has `SentPacket`, and [`kuic_probe`](kuic_probe), [`kuic_spaces`](kuic_spaces) and [`kuic_paths`](kuic_paths) take the streams as a trait and the rest as arguments. Step 3 became seven crates. What `connection` has of recovery, which is to find losses and set the timers, comes with step 5.
+
 ## 6. What to prove first
 
 In order. Each takes a peer's bytes or numbers, and is small enough to prove on its own.
@@ -226,7 +228,7 @@ In order. Each takes a peer's bytes or numbers, and is small enough to prove on 
 | **3. `frame`, `packet`, `transport_parameters`** ([done](../README.md#quic-wire)) | 40 / 140 | Never panics on any bytes, always ends, reads only its input; what `scan_*` accepts, the iterators can walk | Borrowed slices, with `#[total]` on each decoder. `chunks` for "the rest of the input". `zlib`'s pattern of checking the slack once suits writing a packet, not parsing. |
 | **4. `assembler`** ([done](kuic_buffer)) | 20 / 62 | Bytes come out in order, once, and are those that arrived; memory stays within the granted window; both stores behave alike | `Slots` for the dense store's bytes, which then needn't be zeroed. Its bitmap stays, as code has to ask what has arrived, and is proved to match the full slots. `chunks` for merging runs, `zlib`'s slack loop for copying them. |
 | **5. `send_buffer`** ([done](kuic_buffer)) | 9 / 26 | Sent, unsent and acknowledged ranges partition the stream; `get` returns only what is retained; an acknowledgement frees only what it covers | `rangemap` for `acks` and `retransmits`, the slab for segments |
-| **6. `spaces`, `slots`, `sent_packets`** | 28 / 50 | A packet number is accepted at most once; numbers sent only grow; the bytes in flight are the sum of what is outstanding | `Slots` for each 64-entry chunk, with its mask proved to match. `Dedup` is pure bit arithmetic, so prove its window against a set of numbers. |
+| **6. `spaces`, `slots`, `sent_packets`** ([done](../README.md#quic-recovery)) | 28 / 50 | A packet number is accepted at most once; numbers sent only grow; the bytes in flight are the sum of what is outstanding | `Slots` for each 64-entry chunk, with its mask proved to match. `Dedup` is pure bit arithmetic, so prove its window against a set of numbers. |
 | **7. `cid_queue`** ([done](kuic_cids)), **`endpoint` maps** | 39 / 115 | The queue always has an active ID; an ID routes to one connection | An array of `Slot`s for the queue, `SeededState` for peers' keys |
 
 `assembler` is the best single target: a peer picks the order, overlap and size of what goes in, its goals are the most of any small module, and it had no Kani proof or `klaw` model. The first two come before it because every other crate needs them.

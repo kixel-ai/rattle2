@@ -1,0 +1,17 @@
+-- No packet number is taken twice, whatever comes.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_numbers.specs.Dedup use Inserts, Runs, seen, taken
+from Rattle.kuic_numbers.types use dedup-Dedup
+from RattleGenerated.Prelude use Bool, List, [], false, refl, true, ◌≡◌, ◌≤◌, ◌∷◌
+
+-- One that came is never taken after that.
+pub never_again : (n : ℕ) (old new : dedup-Dedup) (steps : List (ℕ × Bool)) → Runs old steps new → seen old n ≡ true → taken n steps ≡ 0
+never_again n old new [] run came = refl
+never_again n old new ((packet, refused) ∷ rest) (after, (told, _, adds), more) came =
+    let still : seen after n ≡ true = grind only (adds n, came) in
+    grind only (never_again n after new rest more still, told, came)
+
+pub at_most_once : (n : ℕ) (old new : dedup-Dedup) (steps : List (ℕ × Bool)) → Runs old steps new → taken n steps ≤ 1
+at_most_once n old new [] run = omega
+at_most_once n old new ((packet, refused) ∷ rest) (after, (told, next, adds), more) =
+    grind only (at_most_once n after new rest more, never_again n after new rest more, adds n)

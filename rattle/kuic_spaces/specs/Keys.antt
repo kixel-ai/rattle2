@@ -1,0 +1,17 @@
+-- Which keys may open a packet of another key phase.
+from Prim.Native.Nat use ℕ
+from Rattle.kuic_fields.types use id-PathId
+from Rattle.kuic_spaces.types use keys-EndPacket, keys-OtherPhase
+from RattleGenerated.Prelude use None, Option, Some, cond, eqb, ltb
+
+abbrev pub by_start : (number : ℕ) → (phase_start : Option ℕ) → keys-OtherPhase
+by_start number (Some start) = cond (ltb number start) keys-OtherPhase.Prev keys-OtherPhase.Next
+by_start number None = keys-OtherPhase.PrevThenNext
+
+-- Without earlier keys it's the next. Before the peer answers an update of ours, it's the earlier. Then the number says it, on a path
+-- that knows where this phase began.
+abbrev pub other_phase : (end : Option (Option keys-EndPacket)) → (path : id-PathId) → (number : ℕ) → (phase_start : Option ℕ) → keys-OtherPhase
+other_phase None path number phase_start = keys-OtherPhase.Next
+other_phase (Some None) path number phase_start = keys-OtherPhase.Prev
+other_phase (Some (Some end)) path number phase_start =
+    cond (eqb end.path.field-0 path.field-0) (by_start number (Some end.number)) (by_start number phase_start)

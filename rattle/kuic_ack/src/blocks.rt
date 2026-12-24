@@ -75,6 +75,7 @@ impl<'a> AckIter<'a> {
             (ranges : List (ℕ × ℕ)) → specs.Walks self.old.largest self.old.bytes.now ranges
             → specs.Next ranges result (specs.Walks self.new.largest self.new.bytes.now)
         }
+        ensures shorter { elim result [ Some _ ↦ length self.new.bytes.now < length self.old.bytes.now | None ↦ ⊤ ] }
     {
         if self.bytes.is_empty() {
             return None;

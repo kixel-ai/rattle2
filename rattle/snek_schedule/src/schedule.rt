@@ -115,6 +115,7 @@ impl Schedule {
     pub fn new(toolchain: Toolchain, steps: Vec<Step>, kinds: Vec<Kind>, policy: Policy, jobs: usize) -> Option<Self>
         ensures story { (it : _) → result ≡ Some it → specs.Held [] it }
         ensures ledger { (it : _) → result ≡ Some it → (h : List specs.Run) → specs.Grounded h it.ledger }
+        ensures kinds { (it : _) → result ≡ Some it → length it.kinds ≡ length steps }
     {
         if jobs == 0 || kinds.len() != steps.len() || !is_ordered(&steps) {
             return None;
@@ -184,6 +185,8 @@ impl Schedule {
             → ((r : specs.Request) → specs.asked self.old.ledger id ≡ Some r → specs.RanIf h r ended)
             → specs.Grounded h self.new.ledger
         }
+        ensures says { (mark : _) → result ≡ Some mark → specs.says ended mark ≡ true }
+        ensures done { result ≡ Some types.Passed → specs.is_done (specs.at self.new.ledger.states id) ≡ true }
     {
         if id >= self.marks.len() || !is_running(self.marks[id]) {
             return None;
@@ -357,7 +360,9 @@ fn is_after(inputs: &[Input], id: usize) -> bool
     true
 }
 
-fn is_done(states: &[State], id: usize) -> bool {
+fn is_done(states: &[State], id: usize) -> bool
+    ensures { result ≡ true → specs.is_done (specs.at states.now id) ≡ true }
+{
     if id >= states.len() {
         return false;
     }

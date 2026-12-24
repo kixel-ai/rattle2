@@ -143,6 +143,7 @@ public_fn "snek_schedule::schedule::impl-Schedule::new" {
     result "Option<Self>" "snek_schedule::schedule::Schedule"
     clause "ensures"
     clause "ensures"
+    clause "ensures"
 }
 public_fn "snek_schedule::schedule::impl-Schedule::next" {
     doc What can start now, or nothing until something ends. If nothing is on its way either, the plan is over.
@@ -174,6 +175,8 @@ public_fn "snek_schedule::schedule::impl-Schedule::ended" {
     parameter id "usize"
     parameter ended "Ended" "snek_schedule::schedule::Ended"
     result "Option<Mark>" "snek_schedule::schedule::Mark"
+    clause "ensures"
+    clause "ensures"
     clause "ensures"
     clause "ensures"
 }

@@ -3,7 +3,8 @@ from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌≤◌
 from Rattle.snek_key.types use request-Request as Request
 from Rattle.snek_ledger.specs.Runs use IsKept, Ran, Run
 from Rattle.snek_ledger.specs.Steps use at
-from Rattle.snek_ledger.types use ledger-Step as Step
+from Rattle.snek_ledger.types use ledger-State as State, ledger-Step as Step
+use Rattle.snek_ledger.types as ledger
 from Rattle.snek_schedule.specs.Marks use Reads, sum, to_come
 from Rattle.snek_schedule.types use
     Blocked, Broken, Lacking, Look, Looking, Missing, Passed, Refused, Reused, Running, Waiting,
@@ -131,3 +132,16 @@ IsKeptIf _ _ types.Nothing = Unit {0}
 abbrev pub RanIf : List Run → Request → Ended → Type 0
 RanIf h asked (types.Passed files) = Ran h asked files
 RanIf _ _ _ = Unit {0}
+
+-- What may be said of a step that ended so. One that passed may lack an output, which breaks it.
+abbrev pub says : Ended → Mark → Bool
+says (types.Passed _) Passed = true
+says (types.Passed _) Broken = true
+says types.Refused Refused = true
+says types.Broken Broken = true
+says _ _ = false
+
+-- Whether the ledger has a step's outputs.
+abbrev pub is_done : Option State → Bool
+is_done (Some (ledger.Done _)) = true
+is_done _ = false

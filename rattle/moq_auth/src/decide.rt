@@ -429,14 +429,19 @@ impl Fields {
     pub fn read(self) -> Result<Permissions, Refused> {
         let publish = role(self.publish)?;
         let subscribe = role(self.subscribe)?;
-        let is_mixed =
-            (self.put.is_some() || self.get.is_some()) && (publish.is_some() || subscribe.is_some());
         let grants = wire::Grants { put: self.put, get: self.get, publish, subscribe };
         match grants.decode() {
             Ok((publish, subscribe)) => {
                 Ok(Permissions { publish: texts(&publish.path), subscribe: texts(&subscribe.path) })
             }
-            Err(message) => Err(Refused { code: if is_mixed { Code::Conflict } else { Code::InvalidPrefix }, message }),
+            Err(error) => {
+                let code = match &error {
+                    wire::Unread::Mixed => Code::Conflict,
+                    wire::Unread::TooMany => Code::TooManyPrefixes,
+                    wire::Unread::Prefix(_) => Code::InvalidPrefix,
+                };
+                Err(refused(code, &error))
+            }
         }
     }
 }

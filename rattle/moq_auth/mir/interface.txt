@@ -1558,6 +1558,26 @@ public_fn moq_auth::wire::bounded {
     result "Result<(), String>" "std::string::String"
     clause "ensures"
 }
+public_type moq_auth::wire::Unread {
+    doc Why the grants of a token or scope can't be read.
+    derive "Debug"
+    derive "Clone"
+    derive "Drop"
+    enum
+    variant "Mixed" unit
+    doc It has both spellings.
+    variant "TooMany" unit
+    doc A list has more than [`MAX_PREFIXES`].
+    variant "Prefix" tuple
+    doc A legacy prefix is malformed.
+    field "0" "String" private
+    send
+    sync
+    implements "Clone"
+    implements "Debug"
+    drop "moq_auth::wire::Unread::impl-Drop::drop"
+}
+public_impl moq_auth::wire "fmt::Display" for "Unread"
 public_type moq_auth::wire::Grants {
     doc The grants of a token or scope: `put` and `get` are what a release before 0.22 wrote.
     derive "Default"
@@ -1576,7 +1596,7 @@ public_fn "moq_auth::wire::impl-Grants::decode" {
     on "Grants" "moq_auth::wire::Grants"
     total
     receiver "self" "moq_auth::wire::Grants"
-    result "Result<(Access, Access), String>" "moq_auth::access::Access" "moq_auth::access::Access" "std::string::String"
+    result "Result<(Access, Access), Unread>" "moq_auth::access::Access" "moq_auth::access::Access" "moq_auth::wire::Unread"
     clause "ensures"
     clause "ensures"
 }
@@ -1746,6 +1766,7 @@ public_impl moq_auth "crate::fmt::Debug" for "Detail < >"
 public_impl moq_auth "crate::fmt::Debug" for "Refusal < >"
 public_impl moq_auth "crate::fmt::Debug" for "TokenId < >"
 public_impl moq_auth "crate::fmt::Debug" for "TokenIdError < >"
+public_impl moq_auth "crate::fmt::Debug" for "Unread < >"
 crate kio
 public_type kio::clock::wall::Wall {
     doc A wall-clock time, in nanoseconds since the Unix epoch.

@@ -1,0 +1,39 @@
+//! How far a track's box turns its picture.
+
+use mux_init::boxes::{Header, Matrix};
+use mux_init::entry::{turned as full, Turn};
+
+/// The number with a sign that these bits are.
+fn signed(it: u32) -> i64
+    ensures { specs.Fits 32 result }
+{
+    it.cast_signed() as i64
+}
+
+/// Whether a matrix mirrors the picture. No product of two of its numbers wraps, and moq-mux rounds both to an `f64`.
+fn is_mirrored(a: i64, b: i64, c: i64, d: i64) -> bool {
+    f64::rounded_from(a.wrapping_mul(d)) < f64::rounded_from(b.wrapping_mul(c))
+}
+
+/// The quarter turn nearest to a matrix, whatever its scale, shear or offsets. If it mirrors the picture, the turn is before that.
+///
+/// moq-mux rounds the angle of `(x, y)`, clockwise and not negative, so that one halfway between two turns is the later one.
+pub fn nearest(it: Matrix) -> Turn {
+    let (a, b, c, d) = (signed(it.a), signed(it.b), signed(it.c), signed(it.d));
+    let (a, c) = if is_mirrored(a, b, c, d) { (-a, -c) } else { (a, c) };
+    let (x, y) = (a + d, b - c);
+    if y > 0 && y >= x && y > -x {
+        Turn::Quarter
+    } else if x < 0 && y <= -x && y > x {
+        Turn::Half
+    } else if y < 0 && y <= x && y < -x {
+        Turn::ThreeQuarter
+    } else {
+        Turn::Upright
+    }
+}
+
+/// The matrix of a track that is turned this far: its own, if that already does.
+pub fn turned(turn: Turn, it: Header) -> Matrix {
+    if nearest(it.matrix) == turn { it.matrix } else { full(turn, it.width, it.height) }
+}

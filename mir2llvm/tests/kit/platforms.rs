@@ -1,0 +1,523 @@
+//! Programs in C for each target that call what `mir2llvm` writes, and where they run.
+//!
+//! They take a system's names from the same lists as a library does, so any host makes them all. A folder with a target's programs goes
+//! to whichever system can run them: this one, an iOS simulator, Android's own C library on this host's Linux, or another host.
+
+use super::replay::{SUBJECTS, Subject};
+use super::tools::{self, LIMIT, run};
+use super::{Crate, caller, cases, foreign};
+use mir2llvm::library::{self, Library};
+use mir2llvm::system::{self, Part};
+use mir2llvm::{Facts, Mistake, Options, Request, Target, WIDE, WINDOWS};
+use rattle_ir::{interface, proof};
+use std::fmt::Write;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+type Result<T> = std::result::Result<T, String>;
+
+/// How long all programs of a target may take, with their way to another host.
+const ALL: Duration = Duration::from_secs(1200);
+
+/// What the programs call beside what a library may.
+fn more(target: Target) -> &'static [Part] {
+    match target {
+        _ if target.is_windows() => &[
+            ("ucrtbase.dll", &["exit", "puts"]),
+            (
+                "kernel32.dll",
+                &[
+                    "CloseHandle",
+                    "CreateThread",
+                    "Sleep",
+                    "WaitForSingleObject",
+                ],
+            ),
+        ],
+        _ if target.is_apple() => &[(
+            "/usr/lib/libSystem.B.dylib",
+            &["exit", "pthread_create", "pthread_join", "puts", "sleep"],
+        )],
+        _ if target.is_android() => &[(
+            "libc.so",
+            &[
+                "__libc_init",
+                "exit",
+                "pthread_create",
+                "pthread_join",
+                "puts",
+                "sleep",
+            ],
+        )],
+        _ => &[(
+            "libc.so.6",
+            &[
+                "__libc_start_main",
+                "exit",
+                "pthread_create",
+                "pthread_join",
+                "puts",
+                "sleep",
+            ],
+        )],
+    }
+}
+
+/// A program, and what it has to say before it fails if it has a mistake.
+pub struct Program {
+    name: String,
+    mistake: Option<&'static str>,
+}
+
+/// The programs of a target.
+pub struct Programs {
+    target: Target,
+    /// Everything that goes to the system which runs them.
+    run: PathBuf,
+    /// Everything else.
+    work: PathBuf,
+    stand_ins: Vec<PathBuf>,
+    all: Vec<Program>,
+}
+
+/// The texts of runtime.c's planted mistakes: what each has in place of what, how the program fails, and its name.
+const MISTAKES: [(&str, &str, &str, &str); 3] = [
+    (
+        "loses-a-wake",
+        "sleep_on(word, expected, has_timeout",
+        "(void)expected, sleep_on(word, *(uint32_t *)word, has_timeout",
+        "it waits forever",
+    ),
+    (
+        "wakes-nobody",
+        "{ wake_from(word, count); }",
+        "{ wake_from(word, 0), (void)count; }",
+        "it waits forever",
+    ),
+    (
+        "keeps-a-block",
+        "  if (size != 0) mir2llvm_deallocate(block, size, align);\n",
+        "",
+        "blocks == 1",
+    ),
+];
+
+impl Programs {
+    /// Makes all of them.
+    pub fn build(root: &Path, folder: &Path, target: Target) -> Result<Programs> {
+        let mut programs = Programs::new(folder, target)?;
+        programs.runtime(root)?;
+        programs.crossings()?;
+        programs.library(root)?;
+        for subject in &SUBJECTS {
+            for level in [0, 3] {
+                programs.cases(root, subject, level, None)?;
+            }
+        }
+        let leaks = SUBJECTS.iter().find(|it| it.name == "boundary");
+        let leaks = leaks.ok_or("no crate leaks")?;
+        programs.cases(root, leaks, 0, Some((Mistake::Leak, "leaks a block")))?;
+        programs.list()
+    }
+
+    /// Makes only those that ask of the runtime what MIR does.
+    pub fn of_runtime(root: &Path, folder: &Path, target: Target) -> Result<Programs> {
+        let mut programs = Programs::new(folder, target)?;
+        programs.runtime(root)?;
+        programs.list()
+    }
+
+    fn new(folder: &Path, target: Target) -> Result<Programs> {
+        let (run, work) = (folder.join("run"), folder.join("work"));
+        if run.exists() {
+            std::fs::remove_dir_all(&run).map_err(|it| format!("{}: {it}", run.display()))?;
+        }
+        for it in [&run, &work] {
+            std::fs::create_dir_all(it).map_err(|error| format!("{}: {error}", it.display()))?;
+        }
+        let parts = [target.system(), more(target)].concat();
+        Ok(Programs {
+            target,
+            stand_ins: system::stand_ins(target, &parts, &work, LIMIT)?,
+            run,
+            work,
+            all: Vec::new(),
+        })
+    }
+
+    /// Writes what the system that runs them needs to know.
+    fn list(self) -> Result<Programs> {
+        let names: String = self.all.iter().map(|it| format!("{}\n", it.name)).collect();
+        tools::save(self.run.join("programs.txt"), &names)?;
+        let script = include_str!("../programs/run.sh");
+        tools::save(self.run.join("run.sh"), script)?;
+        Ok(self)
+    }
+
+    fn options(&self, level: u32) -> Options {
+        Options {
+            target: self.target,
+            facts: Facts::ALL,
+            is_checked: level == 0,
+            ..Options::default()
+        }
+    }
+
+    /// Compiles a file in C, with these arguments too.
+    fn c(&self, source: &Path, arguments: &[&str]) -> Result<PathBuf> {
+        let name = source.file_stem().and_then(|it| it.to_str());
+        let output = self.work.join(name.unwrap_or("c")).with_extension("o");
+        let mut clang = tools::plain_clang(self.target);
+        clang.args(["-std=c23", "-Wall", "-Wextra", "-Werror", "-c"]);
+        if !self.target.is_windows() {
+            clang.arg("-fPIE");
+        }
+        run(clang.args(arguments).arg(source).arg("-o").arg(&output))?;
+        Ok(output)
+    }
+
+    /// Compiles this text in C.
+    fn text(&self, name: &str, text: &str, arguments: &[&str]) -> Result<PathBuf> {
+        let source = tools::save(self.work.join(format!("{name}.c")), text)?;
+        self.c(&source, arguments)
+    }
+
+    /// The runtime of this text, which counts the blocks that it has.
+    fn counted(&self, root: &Path, name: &str, text: &str) -> Result<[PathBuf; 2]> {
+        let names = ["malloc", "calloc", "free", "posix_memalign"];
+        let mut arguments: Vec<String> = names
+            .iter()
+            .map(|it| format!("-D{it}=counted_{it}"))
+            .collect();
+        arguments
+            .extend(["malloc", "free"].map(|it| format!("-D_aligned_{it}=counted_aligned_{it}")));
+        let mut arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+        arguments.push("-O2");
+        Ok([
+            self.text(name, text, &arguments)?,
+            self.c(&root.join("mir2llvm/tests/programs/counted.c"), &["-O1"])?,
+        ])
+    }
+
+    /// Links a program, and adds it to the list.
+    fn link(
+        &mut self,
+        name: String,
+        inputs: &[PathBuf],
+        mistake: Option<&'static str>,
+    ) -> Result<()> {
+        let target = self.target;
+        let end = if target.is_windows() { ".exe" } else { "" };
+        let name = format!("{name}{end}");
+        let output = self.run.join(&name);
+        let mut linker = system::linker(&Options {
+            target,
+            ..Options::default()
+        });
+        linker.args(inputs).args(&self.stand_ins);
+        if target.is_windows() {
+            let support = self.text("windows", WINDOWS, &["-O1"])?;
+            linker
+                .args(["/entry:start", "/subsystem:console"])
+                .arg(support);
+            linker.arg(format!("/out:{}", output.display()));
+        } else {
+            linker.arg("-o").arg(&output);
+        }
+        if target.is_apple() {
+            linker.args(["-rpath", "@executable_path"]);
+        } else {
+            let start = include_str!("../programs/start.c");
+            linker.arg(self.text("start", start, &["-O1"])?);
+        }
+        if !target.is_apple() && !target.is_windows() {
+            let loader = match target {
+                _ if target.is_android() => "/system/bin/linker64",
+                Target::LinuxX64 => "/lib64/ld-linux-x86-64.so.2",
+                _ => "/lib/ld-linux-aarch64.so.1",
+            };
+            linker.args(["-pie", "-dynamic-linker", loader]);
+        }
+        run(&mut linker)?;
+        self.all.push(Program { name, mistake });
+        Ok(())
+    }
+
+    /// What asks of the runtime all that MIR does.
+    fn runtime(&mut self, root: &Path) -> Result<()> {
+        let source = root.join("mir2llvm/tests/programs/runtime.c");
+        let plain = [("runtime", "", "", "")];
+        for (name, from, to, message) in plain.into_iter().chain(MISTAKES) {
+            let mut text = mir2llvm::RUNTIME.to_string();
+            let is_planted = !message.is_empty();
+            // Nobody waits for what never ends for longer than that takes to see.
+            let seconds = if is_planted { "-DSECONDS=5" } else { "-O1" };
+            if is_planted {
+                if text.matches(from).count() != 1 {
+                    return Err(format!("the runtime has no one place for `{name}`"));
+                }
+                text = text.replace(from, to);
+            }
+            let mut inputs = vec![self.c(&source, &["-O1", seconds])?];
+            inputs.extend(self.counted(root, "counted_runtime", &text)?);
+            self.link(name.into(), &inputs, is_planted.then_some(message))?;
+        }
+        Ok(())
+    }
+
+    /// The random functions that cross to C and back.
+    fn crossings(&mut self) -> Result<()> {
+        let cases = cases::Cases::new(1, cases::COUNT);
+        let (interface, binding) = (cases.interface(), cases.binding());
+        for level in [0, 3] {
+            let request = Request {
+                binding: Some(&binding),
+                interface: Some(&interface),
+                ..Request::default()
+            };
+            let options = self.options(level);
+            let text = mir2llvm::translate(&cases.mir(), &request, &options)?;
+            let module = tools::save(self.work.join("crossings.ll"), &text)?;
+            let inputs = [
+                self.text("cases", &cases.c(), &[&format!("-O{level}"), "-Wno-unused"])?,
+                tools::object(&module, level, &options)?,
+                self.text("runtime", mir2llvm::RUNTIME, &["-O2"])?,
+            ];
+            self.link(format!("crossings-O{level}"), &inputs, None)?;
+        }
+        Ok(())
+    }
+
+    /// The libraries of `c_abi`, and the calls that the interpreter recorded.
+    fn library(&mut self, root: &Path) -> Result<()> {
+        let own = root.join("rattle/c_abi_models");
+        let foreign = foreign(&own)?;
+        let interface = interface::parse("the interface", &proof::interface(&own)?)?;
+        let calls = proof::read(&own.join("mir/calls.txt"))?;
+        let (text, _) = caller::program(&interface, &foreign.binding, &calls)?;
+        let caller = self.text("calls", &text, &["-O1"])?;
+        for level in [0, 3] {
+            let options = self.options(level);
+            let name = format!("c_abi{level}");
+            let library = Library {
+                name: &name,
+                modules: vec![library::module(&own, &foreign.binding, &options)?],
+                sources: foreign.sources.clone(),
+                exports: foreign.binding.exports.values().cloned().collect(),
+                host: foreign.host.clone(),
+                level,
+                limit: LIMIT,
+            };
+            let built = library.build(&options, &self.work)?;
+            let file = built.shared.file_name().ok_or("a library without a name")?;
+            std::fs::copy(&built.shared, self.run.join(file)).map_err(|it| it.to_string())?;
+            let shared = built.import.unwrap_or(built.shared);
+            for (kind, library) in [("shared", shared), ("static", built.archive)] {
+                let inputs = [caller.clone(), library];
+                self.link(format!("c_abi-{kind}-O{level}"), &inputs, None)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The functions of a crate that the interpreter ran on many inputs, if its MIR has them.
+    fn cases(
+        &mut self,
+        root: &Path,
+        subject: &Subject,
+        level: u32,
+        mistake: Option<(Mistake, &'static str)>,
+    ) -> Result<()> {
+        let mut own = Crate::read(&root.join("rattle").join(subject.name))?;
+        own.stand_ins.clear();
+        let recorded = own.recorded()?;
+        if recorded.is_empty() {
+            return Ok(());
+        }
+        let mut options = self.options(level);
+        options.mistake = mistake.map(|it| it.0);
+        let text = own.translate(&recorded, &options)?;
+        let module = tools::save(self.work.join(format!("{}.ll", subject.name)), &text)?;
+        let mir = own.folder.join("mir");
+        let mut text = include_str!("../programs/cases.c").to_string();
+        let mut main = String::new();
+        let embedded = |name: &str, file: &str| {
+            let path = mir.join(file);
+            format!(
+                "static const char {name}[] = {{\n#embed \"{}\" suffix(,)\n0}};\n",
+                path.display()
+            )
+        };
+        text += &embedded("inputs", "cases.txt");
+        for path in &recorded {
+            let (symbol, name) = (mir2llvm::symbol(path), super::end(path));
+            text += &embedded(&format!("answers_{name}"), &format!("{name}.txt"));
+            let _ = writeln!(text, "uint64_t {symbol}(const struct bytes *);");
+            let _ = writeln!(
+                main,
+                "  compare(\"{path}\", {symbol}, inputs, answers_{name});"
+            );
+        }
+        let _ = writeln!(
+            text,
+            "int main(void) {{\n{main}  return failures == 0 ? 0 : 3;\n}}"
+        );
+        let programs = format!("-I{}", root.join("mir2llvm/tests/programs").display());
+        let mut inputs = vec![
+            self.text("cases", &text, &["-O1", &programs])?,
+            tools::object(&module, level, &options)?,
+            self.text("wide", WIDE, &["-O2", "-DLLVM_CALLS="])?,
+        ];
+        inputs.extend(self.counted(root, "counted_runtime", mir2llvm::RUNTIME)?);
+        let name = match mistake {
+            Some((it, _)) => format!("{}-{it:?}", subject.name),
+            None => format!("{}-O{level}", subject.name),
+        };
+        self.link(name, &inputs, mistake.map(|it| it.1))
+    }
+
+    /// Runs them all there, and gives how many ended as they have to.
+    pub fn run(&self, place: &Place) -> Result<usize> {
+        let mut command = match place {
+            Place::Here(prefix) => {
+                let mut command = Command::new("bash");
+                command.arg(self.run.join("run.sh")).args(prefix);
+                command
+            }
+            Place::There {
+                host,
+                folder,
+                prefix,
+            } => {
+                // It gets a folder of its own, which is gone after that.
+                let there = format!(
+                    "it=$(mktemp -d {folder}/mir2llvm.XXXXXX) && trap 'cd / && rm -rf \"$it\"' EXIT && cd \"$it\" && tar xf - && chmod +x ./* && bash run.sh {prefix}"
+                );
+                let mut command = Command::new("bash");
+                command.args([
+                    "-euo",
+                    "pipefail",
+                    "-c",
+                    "COPYFILE_DISABLE=1 tar cf - -C \"$1\" . | ssh -S none \"$2\" \"$3\"",
+                    "bash",
+                ]);
+                command.arg(&self.run).args([host, &there]);
+                command
+            }
+        };
+        let said = tools::run_within(&mut command, ALL)?;
+        let mut wrong = String::new();
+        let mut rest = said.as_str();
+        for it in &self.all {
+            let mark = format!("\n= {} ", it.name);
+            let (own, after) = rest
+                .split_once(&mark)
+                .ok_or(format!("{} didn't run: {rest}", it.name))?;
+            let (code, after) = after.split_once('\n').ok_or("a program without a code")?;
+            rest = after;
+            let is_right = match it.mistake {
+                None => code.trim() == "0",
+                Some(message) => code.trim() != "0" && own.contains(message),
+            };
+            if !is_right {
+                let _ = writeln!(wrong, "{} ended with {code}:\n{own}", it.name);
+            }
+        }
+        match wrong.is_empty() {
+            true => Ok(self.all.len()),
+            false => Err(wrong),
+        }
+    }
+
+    /// Puts what an Android system has for each program beside them.
+    fn add_android(&self) -> Result<()> {
+        let folder = std::env::var_os("MIR2LLVM_ANDROID")
+            .ok_or("only `just platforms` has Android's C library")?;
+        let arch = if self.target.is_arm() {
+            "arm64"
+        } else {
+            "x86_64"
+        };
+        let own = PathBuf::from(folder).join(arch);
+        for it in std::fs::read_dir(&own).map_err(|it| format!("{}: {it}", own.display()))? {
+            let it = it.map_err(|it| it.to_string())?;
+            let to = self.run.join(it.file_name());
+            std::fs::copy(it.path(), to).map_err(|it| it.to_string())?;
+        }
+        Ok(())
+    }
+
+    /// Where a target's programs run: on the host with this name, or on this one if it can. `None` if it can't.
+    pub fn place(&self, host: Option<&str>) -> Result<Option<Place>> {
+        let target = self.target;
+        if target.is_android() {
+            self.add_android()?;
+        }
+        if let Some(host) = host {
+            let (host, folder) = host.split_once(':').unwrap_or((host, "/tmp"));
+            let prefix = if target.is_android() {
+                "./linker64"
+            } else {
+                ""
+            };
+            return Ok(Some(Place::There {
+                host: host.into(),
+                folder: folder.into(),
+                prefix: prefix.into(),
+            }));
+        }
+        let own = tools::host();
+        let is_same = own.is_arm() == target.is_arm();
+        let is_linux = matches!(own, Target::LinuxX64 | Target::LinuxArm64);
+        Ok(match target {
+            _ if target == own => Some(Place::Here(Vec::new())),
+            _ if target.is_android() && is_linux && is_same => {
+                Some(Place::Here(vec!["./linker64".into()]))
+            }
+            Target::IosSimulatorArm64 if own == Target::MacArm64 => simulator()?,
+            _ => None,
+        })
+    }
+}
+
+/// Where programs run.
+pub enum Place {
+    /// On this host, after these words.
+    Here(Vec<String>),
+    /// On another, in a folder below this one.
+    There {
+        host: String,
+        folder: String,
+        prefix: String,
+    },
+}
+
+/// An iPhone of Xcode's, which has to be neither booted nor shown for that. `None` without Xcode.
+fn simulator() -> Result<Option<Place>> {
+    let xcrun = "/usr/bin/xcrun";
+    let mut list = Command::new(xcrun);
+    list.args(["simctl", "list", "devices", "available", "iOS"]);
+    // Nix's own SDK has no simulator.
+    list.env_remove("DEVELOPER_DIR").env_remove("SDKROOT");
+    let Ok(all) = run(&mut list) else {
+        return Ok(None);
+    };
+    let is_id = |it: &&str| it.len() == 36 && it.matches('-').count() == 4;
+    let Some(id) = all.split(['(', ')']).find(is_id) else {
+        return Ok(None);
+    };
+    let words = [
+        "env",
+        "-u",
+        "DEVELOPER_DIR",
+        "-u",
+        "SDKROOT",
+        xcrun,
+        "simctl",
+        "spawn",
+        "-s",
+        id,
+    ];
+    Ok(Some(Place::Here(words.map(String::from).into())))
+}

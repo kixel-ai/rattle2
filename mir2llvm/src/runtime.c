@@ -149,6 +149,8 @@ static void yield(void) { sched_yield(); }
 
 #elif defined(_WIN32)
 
+// Visual Studio's linker then finds these for a program that has the static library.
+#pragma comment(lib, "synchronization")
 int WaitOnAddress(volatile void *address, void *compared, size_t size, uint32_t milliseconds);
 void WakeByAddressSingle(void *address);
 void WakeByAddressAll(void *address);

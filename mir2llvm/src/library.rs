@@ -3,8 +3,10 @@
 //! All of it becomes one module, in which only the names on a list stay public. So a shared library exports those alone, and nothing
 //! else of a static one can clash with a program's own. LLVM then drops what nothing uses.
 
+use crate::system::{Part, linker, stand_ins};
 use crate::tools::{self, run_within, save};
-use crate::{AXIOMS, Binding, Options, RUNTIME, Request, Target, planted, translate};
+use crate::{AXIOMS, Binding, Options, RUNTIME, Request, WIDE, WINDOWS};
+use crate::{planted, translate};
 use rattle_ir::interface::{self, Interface};
 use rattle_ir::proof;
 use std::collections::BTreeSet;
@@ -17,7 +19,7 @@ type Result<T> = std::result::Result<T, String>;
 /// What to make a library of.
 #[derive(Clone, Debug)]
 pub struct Library<'t> {
-    /// `libNAME` is the start of its files' names.
+    /// `libNAME` is the start of its files' names, but on Windows, where that is `NAME`.
     pub name: &'t str,
     /// What [`translate`](crate::translate) gave for each crate.
     pub modules: Vec<String>,
@@ -25,7 +27,8 @@ pub struct Library<'t> {
     pub sources: Vec<PathBuf>,
     /// The names of all that it exports.
     pub exports: BTreeSet<String>,
-    /// The names in C that it calls and only the process has which loads it. Any other that nothing has is refused.
+    /// The names in C that it calls and only the process has which loads it. Any other that nothing has is refused, and on Windows
+    /// each of these too, as a library there says which file has a name.
     pub host: BTreeSet<String>,
     /// How far LLVM optimizes the modules, from 0 to 3.
     pub level: u32,
@@ -75,18 +78,15 @@ pub fn check_axioms(folder: &Path, binding: &Binding, interface: &Interface) -> 
 pub struct Built {
     pub shared: PathBuf,
     pub archive: PathBuf,
+    /// What a program on Windows is linked with to call the shared one.
+    pub import: Option<PathBuf>,
 }
 
 impl Library<'_> {
-    /// Writes the libraries to this folder, and all that comes before them to a folder in it. Only for this host, whose C library the
-    /// shared one is linked with.
+    /// Writes the libraries for the options' target to this folder, and all that comes before them to a folder in it. This needs
+    /// nothing of that target's, and only sanitized ones have to be for this host.
     pub fn build(&self, options: &Options, folder: &Path) -> Result<Built> {
-        if Target::host() != Some(options.target) {
-            return Err(format!(
-                "a library for {} has to be linked there",
-                options.target.triple()
-            ));
-        }
+        let target = options.target;
         let work = folder.join("work");
         std::fs::create_dir_all(&work).map_err(|it| format!("{}: {it}", work.display()))?;
         let run = |command: &mut Command| run_within(command, self.limit);
@@ -103,10 +103,13 @@ impl Library<'_> {
             run(&mut tools::passes(&passes, &module, &output))?;
             parts.push(output);
         }
-        let runtime = save(work.join("runtime.c"), RUNTIME)?;
-        for (index, source) in [&runtime].into_iter().chain(&self.sources).enumerate() {
+        let mut sources = vec![save(work.join("runtime.c"), RUNTIME)?];
+        if self.modules.iter().any(|it| is_wide(it)) {
+            sources.push(save(work.join("wide.c"), WIDE)?);
+        }
+        for (index, source) in sources.iter().chain(&self.sources).enumerate() {
             let output = work.join(format!("source{index}.bc"));
-            let mut clang = tools::compile(source, options.target, options.is_sanitized, &output);
+            let mut clang = tools::compile(source, target, options.is_sanitized, &output);
             run(clang.arg("-emit-llvm"))?;
             parts.push(output);
         }
@@ -126,50 +129,25 @@ impl Library<'_> {
         run(&mut opt)?;
         let object = work.join("whole.o");
         run(&mut tools::llc(&only, self.level, &object))?;
-        self.check_names(&run(Command::new("llvm-nm")
-            .args(["--extern-only", "--defined-only", "--format=just-symbols"])
-            .arg(&object))?)?;
-
-        let undefined = names(&run(Command::new("llvm-nm")
-            .args(["--undefined-only", "--format=just-symbols"])
-            .arg(&object))?);
-        if let Some(it) = self.host.difference(&undefined).next() {
-            return Err(format!(
-                "the library doesn't take {it} from the program that loads it"
-            ));
-        }
-
-        let is_mac = options.target.triple().contains("apple");
-        let end = if is_mac { "dylib" } else { "so" };
-        let shared = folder.join(format!("lib{}.{end}", self.name));
-        // A name that nothing has is an error now, and not when a program starts.
-        let link = |more: &[&Path], refuses: bool, output: &Path| {
-            let mut clang = tools::clang(options.target);
-            // For `ceil` and the like, where the processor has no instruction.
-            clang.arg("-shared").arg(&object).args(more).arg("-lm");
-            if is_mac {
-                clang.arg(format!("-Wl,-install_name,@rpath/lib{}.dylib", self.name));
-                clang.args(self.host.iter().map(|it| format!("-Wl,-U,_{it}")));
-            } else {
-                clang.arg(format!("-Wl,-soname,lib{}.so", self.name));
-                clang.args(refuses.then_some("-Wl,-z,defs"));
-            }
-            if options.is_sanitized {
-                clang.args(["-fsanitize=address", "-shared-libasan"]);
-            }
-            run(clang.arg("-o").arg(output))
+        let names = |of: &str| -> Result<BTreeSet<String>> {
+            let mut nm = Command::new("llvm-nm");
+            nm.args(["--extern-only", "--format=just-symbols", of]);
+            let printed = run(nm.arg(&object))?;
+            // Apple's compilers put a `_` before each.
+            let name = |it: &str| match target.is_apple() {
+                true => it.strip_prefix('_').unwrap_or(it).to_string(),
+                false => it.to_string(),
+            };
+            Ok(printed.lines().map(|it| name(it.trim())).collect())
         };
-        if is_mac || self.host.is_empty() {
-            link(&[], true, &shared)?;
-        } else {
-            // Only a Mac's linker takes a list. This one first gets something for each name on ours, in a library that nobody loads.
-            let all = self.host.iter().map(|it| format!("int {it};\n"));
-            let source = save(work.join("host.c"), &all.collect::<String>())?;
-            link(&[&source], true, &work.join("checked.so"))?;
-            link(&[], false, &shared)?;
-        }
+        self.check_names(names("--defined-only")?)?;
+        self.check_calls(options, &names("--undefined-only")?)?;
 
-        let archive = folder.join(format!("lib{}.a", self.name));
+        let shared = self.link(options, folder, &object)?;
+        let archive = folder.join(match target.is_windows() {
+            true => format!("{}.lib", self.name),
+            false => format!("lib{}.a", self.name),
+        });
         if archive.exists() {
             // Otherwise it would keep what an older one had.
             std::fs::remove_file(&archive).map_err(|it| format!("{}: {it}", archive.display()))?;
@@ -178,12 +156,104 @@ impl Library<'_> {
             .arg("rcs")
             .arg(&archive)
             .arg(&object))?;
-        Ok(Built { shared, archive })
+        Ok(Built {
+            import: target.is_windows().then(|| import(&shared)),
+            shared,
+            archive,
+        })
+    }
+
+    /// Makes the shared library.
+    fn link(&self, options: &Options, folder: &Path, object: &Path) -> Result<PathBuf> {
+        let (target, name) = (options.target, self.name);
+        let work = folder.join("work");
+        let mut linker = linker(options);
+        linker.arg(object);
+        linker.args(stand_ins(target, &system(options), &work, self.limit)?);
+        if options.is_sanitized {
+            // What loads the library may lack the path to it.
+            let sanitizer = PathBuf::from(tools::address_sanitizer()?);
+            let folder = sanitizer.parent().ok_or("it is in no folder")?;
+            linker.arg("-rpath").arg(folder).arg(&sanitizer);
+        }
+        let file = match target {
+            _ if target.is_apple() => {
+                let file = format!("lib{name}.dylib");
+                // A packager may give it a longer name.
+                linker.args(["-dylib", "-dead_strip", "-headerpad_max_install_names"]);
+                linker.args(["-install_name", &format!("@rpath/{file}")]);
+                for it in &self.host {
+                    linker.args(["-U", &format!("_{it}")]);
+                }
+                file
+            }
+            _ if target.is_windows() => {
+                let file = format!("{name}.dll");
+                let source = save(work.join("windows.c"), WINDOWS)?;
+                let support = work.join("windows.o");
+                run_within(
+                    &mut tools::compile(&source, target, false, &support),
+                    self.limit,
+                )?;
+                linker.args(["/dll", "/noentry"]).arg(support);
+                linker.args(self.exports.iter().map(|it| format!("/export:{it}")));
+                let import = import(&folder.join(&file));
+                linker.arg(format!("/implib:{}", import.display()));
+                file
+            }
+            _ => {
+                let file = format!("lib{name}.so");
+                linker.args(["-shared", "-soname", &file]);
+                file
+            }
+        };
+        let output = folder.join(file);
+        match target.is_windows() {
+            true => linker.arg(format!("/out:{}", output.display())),
+            false => linker.arg("-o").arg(&output),
+        };
+        run_within(&mut linker, self.limit)?;
+        Ok(output)
+    }
+
+    /// Refuses what neither the system nor the process that loads the library has, and a name of the latter's that nothing calls.
+    fn check_calls(&self, options: &Options, undefined: &BTreeSet<String>) -> Result<()> {
+        let target = options.target;
+        if let Some(it) = self.host.difference(undefined).next() {
+            return Err(format!(
+                "the library doesn't take {it} from the program that loads it"
+            ));
+        }
+        if let (true, Some(it)) = (target.is_windows(), self.host.first()) {
+            return Err(format!(
+                "a library for Windows has to say which file has {it}, and not only that its process does"
+            ));
+        }
+        let system = system(options);
+        let system: BTreeSet<&str> = system.iter().flat_map(|it| it.1).copied().collect();
+        let is_there = |it: &&String| {
+            system.contains(it.as_str())
+                || self.host.contains(*it)
+                || (options.is_sanitized && (it.starts_with("__asan_") || *it == "__dso_handle"))
+                || (target.is_windows() && WINDOWS_NAMES.contains(&it.as_str()))
+        };
+        let missing: Vec<&str> = undefined
+            .iter()
+            .filter(|it| !is_there(it))
+            .map(String::as_str)
+            .collect();
+        match missing[..] {
+            [] => Ok(()),
+            _ => Err(format!(
+                "nothing on {} has what the library calls: {}",
+                target.name(),
+                missing.join(", ")
+            )),
+        }
     }
 
     /// Compares what the object shows with the list.
-    fn check_names(&self, printed: &str) -> Result<()> {
-        let own = names(printed);
+    fn check_names(&self, own: BTreeSet<String>) -> Result<()> {
         if own == self.exports {
             return Ok(());
         }
@@ -199,13 +269,27 @@ impl Library<'_> {
     }
 }
 
-/// The names of C's in what `llvm-nm` printed on this host.
-fn names(printed: &str) -> BTreeSet<String> {
-    // A Mac puts a `_` before each.
-    let is_mac = Target::host().is_some_and(|it| it.triple().contains("apple"));
-    let name = |it: &str| match is_mac {
-        true => it.strip_prefix('_').unwrap_or(it).to_string(),
-        false => it.to_string(),
-    };
-    printed.lines().map(|it| name(it.trim())).collect()
+/// What a library may take of its target's system.
+fn system(options: &Options) -> Vec<Part> {
+    let mut all = options.target.system().to_vec();
+    if options.is_sanitized && options.target.is_apple() {
+        // AddressSanitizer forgets the library's variables with it.
+        all.push(("/usr/lib/libSystem.B.dylib", &["__cxa_atexit"]));
+    }
+    all
+}
+
+/// The names of [`WINDOWS`].
+const WINDOWS_NAMES: [&str; 2] = ["__chkstk", "_fltused"];
+
+/// What a program is linked with to call this DLL. The static library has the name without `.dll`.
+fn import(shared: &Path) -> PathBuf {
+    shared.with_extension("dll.lib")
+}
+
+/// Whether LLVM may call a function of [`WIDE`] for this module.
+fn is_wide(module: &str) -> bool {
+    let operators = ["div ", "rem ", "itofp "];
+    let mut lines = module.lines().filter(|it| it.contains(" i128 "));
+    lines.any(|line| operators.iter().any(|it| line.contains(it)))
 }

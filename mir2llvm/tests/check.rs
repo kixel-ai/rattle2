@@ -7,8 +7,9 @@
 #[allow(dead_code, reason = "`emit.rs` uses the rest")]
 mod kit;
 
+use kit::platforms::Programs;
 use kit::replay::{self, SUBJECTS, Subject};
-use kit::{Crate, Foreign, caller, cases, tools};
+use kit::{Crate, Foreign, caller, cases, packaged, tools};
 use mir2llvm::library::{self, Built, Library};
 use mir2llvm::{Facts, Mistake, Options, Request, Target};
 use rattle_ir::interface::Interface;
@@ -67,6 +68,9 @@ fn check() -> Result<()> {
     let root = root.ancestors().find(|it| it.join("snek.toml").exists());
     let root = root.ok_or("no folder above this has a snek.toml")?;
     let words: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(("platforms", wanted)) = words.split_first().map(|it| (it.0.as_str(), it.1)) {
+        return platforms(root, wanted);
+    }
     let parts = ["gate", "c", "answers", "sanitizers", "targets"];
     let unknown = |it: &&String| {
         !parts.contains(&it.as_str()) && !SUBJECTS.iter().any(|own| own.name == it.as_str())
@@ -89,6 +93,7 @@ fn check() -> Result<()> {
     let mut jobs: Vec<Job> = Vec::new();
     if has(&parts, "c") || has(&parts, "gate") {
         jobs.extend(foreign(root));
+        jobs.extend(ships(root));
     }
     if has(&parts, "gate") {
         jobs.extend(gate(&replays));
@@ -106,6 +111,34 @@ fn check() -> Result<()> {
     let mut seen = BTreeSet::new();
     jobs.retain(|it| seen.insert(it.name.clone()));
     run_all(&folder, jobs)
+}
+
+/// Makes the programs for the systems with these names, such as `windows-x64@HOST:/d/src` for one that another host runs in a folder
+/// below that one. Without a name it takes all, and runs those that this host can.
+fn platforms(root: &Path, wanted: &[String]) -> Result<()> {
+    let mut all = Vec::new();
+    for it in wanted {
+        let (name, host) = match it.split_once('@') {
+            Some((name, host)) => (name, Some(host)),
+            None => (it.as_str(), None),
+        };
+        all.push((Target::named(name)?, host));
+    }
+    if all.is_empty() {
+        all = Target::ALL.map(|it| (it, None)).into();
+    }
+    let folder = root.join(".tmp/mir2llvm/platforms");
+    let jobs = all.into_iter().map(|(target, host)| Job {
+        name: target.name().into(),
+        run: Box::new(move |folder| {
+            let programs = Programs::build(root, folder, target)?;
+            match programs.place(host)? {
+                Some(place) => Ok(format!(" ({} programs)", programs.run(&place)?)),
+                None => Ok(" (only compiled)".into()),
+            }
+        }),
+    });
+    run_all(&folder, jobs.collect())
 }
 
 /// Writes and builds the packages. Each links to a library whose functions do nothing, in whose place the variants go.
@@ -405,6 +438,37 @@ fn foreign(root: &Path) -> Vec<Job<'_>> {
     jobs
 }
 
+/// The runtime on this host, and what each target's system and packagers ask of a library. `platforms` runs more, and elsewhere.
+fn ships(root: &Path) -> Vec<Job<'_>> {
+    let mut jobs = vec![Job {
+        name: "runtime".into(),
+        run: Box::new(move |folder| {
+            let programs = Programs::of_runtime(root, folder, tools::host())?;
+            let place = programs.place(None)?.ok_or("this host runs nothing")?;
+            Ok(format!(" ({} programs)", programs.run(&place)?))
+        }),
+    }];
+    let package = move |folder: &Path, target, mistake| {
+        // Without optimizations, it still calls the runtime.
+        let mut variant = tested();
+        variant.options.target = target;
+        variant.options.is_sanitized = false;
+        variant.options.mistake = mistake;
+        let own = root.join("rattle/c_abi_models");
+        let (built, _, foreign) = library(&own, "c_abi", folder, &variant, |_| ())?;
+        let exports = foreign.binding.exports.into_values().collect();
+        packaged::check(target, &built, &exports).map(|_| String::new())
+    };
+    jobs.extend(Target::ALL.map(|target| Job {
+        name: format!("package-{}", target.name()),
+        run: Box::new(move |folder| package(folder, target, None)),
+    }));
+    jobs.push(seen("package-SmallPage", "16 KiB", move |folder| {
+        package(folder, Target::AndroidArm64, Some(Mistake::SmallPage))
+    }));
+    jobs
+}
+
 /// A job that has to fail like this.
 fn seen<'t>(
     name: &str,
@@ -442,7 +506,7 @@ fn linked(
         clang.arg(&source).arg(library).arg("-lm");
         clang.arg(format!("-Wl,-rpath,{}", folder.display()));
         if options.is_sanitized {
-            let sanitizer = PathBuf::from(tools::address_sanitizer()?);
+            let sanitizer = PathBuf::from(mir2llvm::tools::address_sanitizer()?);
             let sanitizer = sanitizer.parent().ok_or("it is in no folder")?;
             clang.args(["-fsanitize=address", "-shared-libasan"]);
             clang.arg(format!("-Wl,-rpath,{}", sanitizer.display()));
@@ -559,7 +623,7 @@ fn sanitize(command: &mut Command) -> Result<()> {
         true => "DYLD_INSERT_LIBRARIES",
         false => "LD_PRELOAD",
     };
-    command.env(preload, tools::address_sanitizer()?);
+    command.env(preload, mir2llvm::tools::address_sanitizer()?);
     command.env("ASAN_OPTIONS", "detect_leaks=1");
     Ok(())
 }
@@ -627,7 +691,7 @@ fn targets(replay: &Replay) -> Vec<Job<'_>> {
     Target::ALL
         .into_iter()
         .map(|target| Job {
-            name: format!("{}-{}", replay.subject.name, kit::name(target)),
+            name: format!("{}-{}", replay.subject.name, target.name()),
             run: Box::new(move |folder| {
                 std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
                 let options = Options {
@@ -650,13 +714,10 @@ fn targets(replay: &Replay) -> Vec<Job<'_>> {
         .collect()
 }
 
-/// How many random functions cross to C and back.
-const CROSSINGS: usize = 400;
-
 /// Compares how our functions are called with what `clang` makes of the same C, on each target, and runs them here.
 fn crossings(folder: &Path, mistake: Option<Mistake>) -> Result<String> {
     std::fs::create_dir_all(folder).map_err(|it| it.to_string())?;
-    let cases = cases::Cases::new(1, CROSSINGS);
+    let cases = cases::Cases::new(1, cases::COUNT);
     let (mir, interface, binding) = (cases.mir(), cases.interface(), cases.binding());
     let source = folder.join("cases.c");
     std::fs::write(&source, cases.c()).map_err(|it| it.to_string())?;
@@ -680,16 +741,13 @@ fn crossings(folder: &Path, mistake: Option<Mistake>) -> Result<String> {
         clang.args(["-std=c23", "-S", "-emit-llvm", "-O0", "-o", "-"]);
         let theirs = cases::signatures(&tools::run(clang.arg(&source))?, cases::is_own);
         if ours.len() != 2 * cases.count() || !ours.keys().eq(theirs.keys()) {
-            return Err(format!("{} has other functions", kit::name(target)));
+            return Err(format!("{} has other functions", target.name()));
         }
         for (name, own) in &ours {
             if !cases::are_same(target, own, &theirs[name]) {
                 let theirs = theirs[name].join(", ");
                 let own = own.join(", ");
-                wrong.push(format!(
-                    "{} {name}:\n  {own}\n  {theirs}",
-                    kit::name(target)
-                ));
+                wrong.push(format!("{} {name}:\n  {own}\n  {theirs}", target.name()));
             }
         }
     }

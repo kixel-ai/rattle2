@@ -25,20 +25,27 @@ pub struct Task {
     /// Write it there instead of .tmp/c/NAME
     #[arg(long, value_name = "FOLDER")]
     out: Option<PathBuf>,
+    /// Make it for this target, such as windows-x64, or for `all`, each in a folder of its name. Without one it is for this host
+    #[arg(long = "target", value_name = "TARGET", value_parser = targets)]
+    targets: Vec<Targets>,
     /// How far LLVM optimizes it, from 0 to 3
     #[arg(long, value_name = "LEVEL", default_value_t = 3, value_parser = clap::value_parser!(u32).range(0..=3))]
     level: u32,
 }
 
+#[derive(Clone)]
+struct Targets(Vec<Target>);
+
+fn targets(name: &str) -> Result<Targets, String> {
+    Ok(Targets(match name {
+        "all" => Target::ALL.into(),
+        _ => vec![Target::named(name)?],
+    }))
+}
+
 pub fn run(task: Task) -> Result<()> {
     let repo = Repo::find()?;
     let manifest = repo.manifest()?;
-    let target = Target::host().context("LLVM makes no library for this host here")?;
-    let options = Options {
-        target,
-        facts: Facts::ALL,
-        ..Options::default()
-    };
     let name = match (&task.name, task.programs.first()) {
         (Some(it), _) | (None, Some(it)) => it.clone(),
         (None, None) => bail!("which crate?"),
@@ -47,8 +54,38 @@ pub fn run(task: Task) -> Result<()> {
     if name.is_empty() || !name.chars().all(is_plain) {
         bail!("no library can be named `{name}`");
     }
+    let out = match &task.out {
+        Some(it) => it.clone(),
+        None => repo.root.join(".tmp/c").join(&name),
+    };
+    if task.targets.is_empty() {
+        let host = Target::host().context("this host needs a --target")?;
+        return build(&repo, &manifest, &task, &name, host, &out);
+    }
+    for target in task.targets.iter().flat_map(|it| &it.0) {
+        let out = out.join(target.name());
+        build(&repo, &manifest, &task, &name, *target, &out)
+            .with_context(|| format!("for {}", target.name()))?;
+    }
+    Ok(())
+}
+
+/// Makes the libraries for one target.
+fn build(
+    repo: &Repo,
+    manifest: &Manifest,
+    task: &Task,
+    name: &str,
+    target: Target,
+    out: &Path,
+) -> Result<()> {
+    let options = Options {
+        target,
+        facts: Facts::ALL,
+        ..Options::default()
+    };
     let mut library = Library {
-        name: &name,
+        name,
         modules: Vec::new(),
         sources: Vec::new(),
         exports: BTreeSet::new(),
@@ -57,7 +94,7 @@ pub fn run(task: Task) -> Result<()> {
         limit: LIMIT,
     };
     for program in &task.programs {
-        let (folder, c) = of(&manifest, program)?;
+        let (folder, c) = of(manifest, program)?;
         let folder = repo.root.join("rattle").join(folder);
         let binding = binding(c);
         let module = library::module(&folder, &binding, &options);
@@ -74,11 +111,9 @@ pub fn run(task: Task) -> Result<()> {
             }
         }
     }
-    let out = task
-        .out
-        .unwrap_or_else(|| repo.root.join(".tmp/c").join(&name));
-    let built = library.build(&options, &out).map_err(|it| anyhow!(it))?;
-    for path in [built.shared, built.archive] {
+    let built = library.build(&options, out).map_err(|it| anyhow!(it))?;
+    let import = built.import;
+    for path in [built.shared, built.archive].into_iter().chain(import) {
         let size = fs::metadata(&path)?.len();
         println!("wrote {}, of {size} bytes", path.display());
     }

@@ -66,6 +66,37 @@ runs() {
 	[ "$status" = 6 ] || fail "$1 exits with $status"
 }
 
+# The sandbox asks Nix for its root once, also when many start together, and again when the flake changes or the root is gone.
+# shellcheck source=rattle/pin.sh
+source rattle/pin.sh
+new=$work/new/rattle2/$RATTLE_COMMIT
+mkdir -p "$new" "$work/bin"
+ln -s "$RATTLE_CACHE/src" "$new/src"
+printf '#!/usr/bin/env bash\necho nix >>"%s"\nexec "%s" "$@"\n' "$work/nix.log" "$(command -v nix)" >"$work/bin/nix"
+chmod +x "$work/bin/nix"
+sandboxes() {
+	local job jobs=()
+	for _ in {1..8}; do
+		# They have the loader's cache, and none can write to it.
+		# shellcheck disable=SC2016 # The inner Bash expands them.
+		PATH=$work/bin:$PATH XDG_CACHE_HOME=$work/new rattle/sandbox.sh --offline bash -euc '
+			cache=$(dirname "$(dirname "$(realpath /lib64/ld-linux-x86-64.so.2)")")/etc/ld.so.cache
+			ldconfig -p -C "$cache" | grep "libstdc++.so.6 .* => /usr/lib64/"
+			if echo >>"$cache"; then exit 1; fi
+		' >>"$work/log" 2>&1 &
+		jobs+=($!)
+	done
+	for job in "${jobs[@]}"; do wait "$job" || fail "a sandbox $1"; done
+	[ "$(wc -l <"$work/nix.log")" = "$2" ] || fail "the sandboxes $1 asked Nix $(wc -l <"$work/nix.log") times in all, not $2"
+}
+sandboxes "without a root" 1
+sandboxes "with a root" 1
+ln -sfn "/nix/store/$(printf %032d 0)-gone" "$new"/roots/flake-*[0-9a-f]
+sandboxes "whose root is gone" 2
+echo '# A comment.' >>flake.nix
+sandboxes "of another flake" 3
+git checkout -q flake.nix
+
 prove --executable || fail "a true contract across two crates"
 says 'rattle/test_program: proven'
 [ -s "$mir" ] || fail "no MIR"

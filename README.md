@@ -422,6 +422,8 @@ A stand-in takes numbers, `bool`, `&[u8]`, `&mut [u8]`, `String`, and arrays, tu
 
 [`gate.py`](mir2rs/tests/gate.py) runs these targets, and [`planted.py`](mir2rs/tests/planted.py) has `mir2rs` make each planted mistake. **Neither tries again what passed before on the same host with the same Rust, tests, tools and flags.** So an edit of one crate tests that crate and those that use it, and one of `mir2rs` those whose Rust it changes. `mir2rs/tests/gate.py asan` runs one target, `mir2rs/tests/planted.py leak` one mistake, and `RATTLE2_NO_CACHE=1` takes no earlier pass.
 
+**`just miri` skips what passed before in the same way**, for each crate by its Rust, its tests and what they read, the crates below it, Miri's version and the flags. Miri interprets x86-64 on every host, as it lacks NEON's shifts, so it never sees the code for NEON. Two targets have that instead: `neon`, and `debug` on an ARM64 host. A test that would take Miri hours has fewer cases there, as its `cfg!(miri)` says.
+
 ### On a Mac
 
 `just ci` also passes on an ARM Mac, where it sees every planted mistake too, leaks included. It names what it skips:
@@ -2146,8 +2148,8 @@ just third-party-prove          # prove those programs, with no axiom
 just third-party-tests          # run their own tests on the proven executables
 just crypto-check               # compare their cryptography with Wycheproof, rind, aws-lc and rustls
 just crypto-bench               # time it against rind and aws-lc
-just miri                       # look for undefined behavior and leaks with Miri
-just miri -E 'package(slab)'    # do that for one crate, which costs far less than all, or for tests by name
+just miri                       # look for undefined behavior and leaks with Miri, in each crate that didn't pass before
+just miri -E 'package(slab)'    # do that for one crate or for tests by name, whatever passed before
 just test-prove                 # test `snek` on true and false contracts, and with a damaged cache
 just snek-bugs                  # check that the tests of `snek` see mistakes in it
 just stdlib                     # prove the standard library from source instead, which takes minutes

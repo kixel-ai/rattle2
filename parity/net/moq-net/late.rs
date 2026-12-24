@@ -50,7 +50,10 @@ struct Reader {
 
 /// The first key after a group. One that a session receives may start at the latest frame below it, if that isn't its first.
 fn free(it: &Made, is_received: bool) -> u64 {
-    let touches = is_received && !it.has_end && it.high > it.key && it.start.is_some_and(|start| it.high > start);
+    let touches = is_received
+        && !it.has_end
+        && it.high > it.key
+        && it.start.is_some_and(|start| it.high > start);
     if touches { it.high } else { it.high + 1 }
 }
 

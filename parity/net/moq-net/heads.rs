@@ -4,8 +4,8 @@
 use std::sync::Arc;
 use std::task::Poll;
 
-use super::super::{Timestamp, broadcast, cache, frame::Frame, group};
 use super::super::subscription::{Range, Start, Subscription};
+use super::super::{Timestamp, broadcast, cache, frame::Frame, group};
 use super::{Info, Producer, Requests, Subscriber};
 
 const TRACKS: usize = 3;
@@ -146,17 +146,19 @@ pub fn trace(bytes: &[u8]) -> Vec<u8> {
             12 if more >= 128 => {
                 it.follower = match it.follower {
                     Some(_) => None,
-                    None => Some(
-                        it.track
-                            .subscribe(Subscription::default().with_ranges([Range {
-                                start: Start::Live {
-                                    min: None,
-                                    max: None,
-                                },
-                                priority: (more % 3) as i8 - 1,
-                                ..Default::default()
-                            }])),
-                    ),
+                    None => {
+                        Some(
+                            it.track
+                                .subscribe(Subscription::default().with_ranges([Range {
+                                    start: Start::Live {
+                                        min: None,
+                                        max: None,
+                                    },
+                                    priority: (more % 3) as i8 - 1,
+                                    ..Default::default()
+                                }])),
+                        )
+                    }
                 };
                 6
             }

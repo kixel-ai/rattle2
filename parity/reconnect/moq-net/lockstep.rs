@@ -372,7 +372,7 @@ impl Twin {
     fn port(&mut self) -> &mut Machine {
         self.port.get_or_insert_with(|| {
             let begin = self.begin.as_ref().expect("a beginning");
-            let made = Machine::new(begin.config, begin.addresses.clone().into(), begin.now);
+            let made = Machine::new(begin.config, begin.addresses.clone(), begin.now);
             let mut port = made.unwrap_or_else(|why| panic!("{why:?}"));
             let mut calls = Vec::new();
             let mut entry = self.calls.as_ref();

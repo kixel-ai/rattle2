@@ -44,7 +44,7 @@ fn config() -> Config {
 
 fn machine(config: Config) -> Machine {
     let addresses = vec![address(7), address(8)];
-    Machine::new(config, addresses.into(), 0).unwrap_or_else(|why| panic!("{why:?}"))
+    Machine::new(config, addresses, 0).unwrap_or_else(|why| panic!("{why:?}"))
 }
 
 /// A machine with a session, and the number of that.

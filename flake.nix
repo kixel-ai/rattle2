@@ -95,6 +95,11 @@
               pkgs.wasmtime
             ]
             ++ lib.optionals isLinux [ pkgs.perf ];
+            # For native/bench/ring.c.
+            env = lib.optionalAttrs isLinux {
+              LIBURING_INCLUDE = "${pkgs.liburing.dev}/include";
+              LIBURING_LIB = "${pkgs.liburing}/lib";
+            };
           };
           shell.packages =
             lib.optionals isLinux [
@@ -105,6 +110,10 @@
             ++ [
               # Runs and checks the TypeScript that rust2 writes.
               pkgs.nodejs_24
+              (pkgs.runCommand "chromium-headless" { } ''
+                mkdir -p "$out/bin"
+                ln -s "$(find ${pkgs.playwright-driver.components.chromium-headless-shell}/ -type f -perm -0100 -name '*headless*shell')" "$out/bin/chromium-headless"
+              '')
               pkgs.python3
               pkgs.typescript
               pkgs.wasmtime

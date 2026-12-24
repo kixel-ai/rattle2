@@ -25,7 +25,8 @@ mod times;
 
 use moq_coding::coding::{DecodeError, Decoder, EncodeError, Encoder};
 
-use messages::{Kind, Version, read, write};
+use messages::{Kind, read, write};
+use moq_lite::Version;
 
 /// A message that was read, and then written again.
 #[derive(Drop)]
@@ -176,17 +177,18 @@ pub fn ietf_cases(bytes: &[u8]) -> u64 {
     }
 }
 
-/// The same as [`lite_cases`], for a message that is a value in [`messages`].
+/// As [`lite_cases`], for a message that is a value in [`messages`], and with lite-08.
 pub fn message_cases(bytes: &[u8]) -> u64 {
     let [version, kind, rest @ ..] = bytes else { return 0 };
-    let version = match *version % 7 {
+    let version = match *version % 8 {
         0 => Version::Lite01,
         1 => Version::Lite02,
         2 => Version::Lite03,
         3 => Version::Lite04,
         4 => Version::Lite05,
         5 => Version::Lite06,
-        _ => Version::Lite07,
+        6 => Version::Lite07,
+        _ => Version::Lite08,
     };
     let kind = match *kind % 33 {
         13 => Kind::Group,

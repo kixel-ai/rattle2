@@ -20,11 +20,11 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | Step | How we know |
 |---|---|
 | [`sum`](rattle/spike/src/main.rt) returns the sum of its bytes if that is below 2^64, stays in bounds, never overflows and ends | **Proven** by Rattle, about its MIR. That trusts [what Rattle trusts](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md#what-is-trusted) |
-| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [127 mistakes](mir2rs/tests/planted.txt) that we planted in `mir2rs`, one at a time |
+| [`mirtext`](rattle/mirtext) prints that MIR and what each public item asks of a caller, and [`mir2rs`](mir2rs) translates it to Rust | **Tested.** [What we translate](#what-is-tested) gives the same answers as Rattle's interpreter on [203 inputs](rattle/spike/mir/cases.txt), and our tests see all [140 mistakes](mir2rs/tests/planted.txt) that we planted in `mir2rs`, one at a time |
 | The [safe functions](mir2rs/src/surface.rs) around it ask nothing of a caller that Rust doesn't check | **Tested**, by [calling](generated/boundary/tests/safe.rs) [them](generated/boundary/tests/owned.rs) [from](generated/boundary/tests/crossing.rs) [Rust](generated/boundary/tests/values.rs), and by [what `mir2rs` refuses](mir2rs/tests/refuse.rs) |
 | A [stand-in](stand-ins), a Rust module that runs in place of a crate that Rattle proved, does the same as that crate | **Tested** on the same inputs |
 | rustc, LLVM, rust2, Node and Python | Trusted. A [test](python/test.sh) calls `sum` from Python |
-| [TypeScript, Python and C](#other-languages) get the same from the codecs and the frame cache as Rust does | **Tested**, [as below](#other-languages) |
+| [TypeScript, Python and C](#other-languages) get the same as Rust does from the codecs, the frame cache, the auth decisions and the media parsers | **Tested**, [as below](#other-languages) |
 | [`comb`](#the-comb-filter), Opus's pitch filter, only reads and writes inside its slices, never overflows and ends | **Proven** by Rattle, about its MIR. Its goals hold for a 32-bit `usize` too, but it uses `core`, which is proven only for 64 bits |
 | `comb` gives the same samples as the Rust that it was ported from | **Tested**, [as below](#the-comb-filter) |
 | [`kongest`](#kongest), moq's congestion control, never panics, overflows or reads out of bounds | **Proven** by Rattle, about its MIR, [as below](#kongest) |
@@ -71,6 +71,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | [`h264_transform`](#kernels-on-vectors), H.264's 4x4 SATD, transform and quantization with `Simd`, gives what the matrices say, and so does the same without vectors | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | [`wire_simd`](#kernels-on-vectors), runs of QUIC varints and repeating masks with `Simd`, reads and writes what its scalar versions do | **Proven** by Rattle, about its MIR, [as below](#kernels-on-vectors) |
 | Those vectors become the right SSE2, AVX2, NEON and `simd128` instructions | **Tested**, [as below](#kernels-on-vectors) |
+| [`native_ffi`](#foreign-calls), a program that calls `rustls`, `rind` and UDP in C, never panics, overflows or goes out of bounds | **Proven** by Rattle, about its MIR, if [25 axioms](rattle/native_ffi/native_ffi.verdict.axioms) about that foreign code hold |
+| Those axioms hold | **Tested**, [as below](#foreign-calls) |
 
 **Rattle's proof ends at its MIR**, and is about a 64-bit `core` and `alloc`. Everything after that, `mir2rs`, its safe functions, the stand-ins and `rustc`, is only tested. On 32-bit machines there is no whole proof, so there arithmetic that Rattle proved can't overflow is still checked, and aborts if it does. [What stands in the way](rattle/stdlib32) is 31 functions of `core`, and that Rattle has no 32-bit host.
 
@@ -308,7 +310,10 @@ A `BTreeMap` still has code of its own for each size of key and value. Checking 
 | A public struct with `Drop`, its methods, and `&T` and `&mut T` of it | [The same](#owned-types), with private fields |
 | A public type with neither `Copy` nor `Drop` | Refused, since safe Rust can forget a value |
 | `Box`, `Duration` and others of the library | Refused |
-| A type of another Rattle crate, even a public one | Refused. Give the crate one of its own, as [`messages.rt`](rattle/moq_wire/src/messages.rt) does |
+| A public type of another Rattle crate | [The same type](#types-of-other-crates), by the rules above |
+| The name of a parameter, and each doc comment | [The same](#names-and-docs) |
+| `TryFrom` and `From` for a type of the crate | The same. For a type of another crate, export a function that calls it |
+| Any other `impl` of a trait, such as `Display` | Not written, but for the derives of a [plain struct](#plain-structs) or an enum |
 | A generic function or a trait whose laws a proof uses | Refused |
 
 ```rust
@@ -341,11 +346,28 @@ message.push(7);           // which proven code grows
 assert_eq!(message.body, [5, 6, 7]);
 ```
 
-- **It has nothing to hide**, so anyone can make one, and rust2 can make it a record in each language. It derives `Clone`, `Debug`, `PartialEq` and `Eq` where its fields allow that, and the crate has no such impl of its own. A `derive(Debug)` in Rattle counts as one, so leave it out.
+- **It has nothing to hide**, so anyone can make one, and rust2 can make it a record in each language. It derives `Clone`, `Debug`, `PartialEq` and `Eq` where its fields allow that. If Rattle's type has one of these that it doesn't derive, Rust's lacks it, as a derived one could answer differently.
 - **Any other struct stays opaque.** If all its fields are `pub`, its doc comment says why.
 - **Rust has the fields in Rattle's order** if it can lay out each as MIR does, and would still drop them in the order of the source. Then a `&T`, a `&mut [T]` and a `Vec<T>` need no conversion, and the build checks the size and each offset. Any other struct crosses as an enum does.
 
 Rattle **proved** the MIR behind these functions, for any value of these types. That the values cross intact is only **tested**: [the same operations](generated/boundary/tests/crossing.rs) from safe Rust and in Rattle's interpreter agree on 203 inputs, on each target [below](#what-is-tested).
+
+### Types of other crates
+
+```rust
+let weight = boundary::weighed(1_200)?; // a `parcel::Weight`, whose invariant `parcel` declares
+boundary::price(weight);
+```
+
+- **The crate that declares a type says what it is**: its fields, its docs, and whether it has an invariant or a destructor.
+- **It is one type in each generated crate that uses it.** Two generated crates each have their own, which Rust doesn't mix.
+- **Refused, by name:** a type of a crate that a [stand-in](#stand-ins) replaces, one written by an alias, one with generic arguments, one that its crate doesn't make public, and two types with one name in one generated crate.
+
+### Names and docs
+
+- **A parameter keeps its name**, since Python and TypeScript show it. One without a plain name is refused: a pattern, `_`, `__` or `r#type`.
+- **A name that another language reserves gets changed by rust2**, never by `mir2rs`. TypeScript has `isWhole` for `is_whole`. C and Python put `_` behind a reserved word.
+- **Doc comments go along**, on functions, types, fields and variants. Code in them is marked as text, since it is Rattle's and Rust would run it as a test. A line on what Rattle proved follows.
 
 ### Owned types
 
@@ -647,6 +669,69 @@ Three more crates hold the small parts that `kuic`'s recovery, connection and en
 
 The congestion controller and `qlog` in a transport's settings aren't ported. We haven't compared speeds.
 
+## Foreign calls
+
+A native relay needs a TLS stack, an AEAD, and many datagrams in one system call, and Rattle's library has none of them. [`rattle/native_ffi`](rattle/native_ffi/src/main.rt) is a spike that borrows all three. It does a TLS handshake with `rustls` and `rind`, seals QUIC packets with the keys, sends them over loopback in runs that the kernel cuts up (GSO) and joins again (GRO), and opens them. It ships nothing, and `just native-ffi` runs it.
+
+[`native_crypto`](rattle/native_crypto) calls [Rust](native/src/tls.rs), behind the `PacketKey` and `HeaderKey` of [`kuic_packet`](#quic-wire). [`native_udp`](rattle/native_udp) calls [176 lines of C](native/src/udp.c) around `sendmmsg` and `recvmmsg`, which keep no state.
+
+| | |
+|---|---|
+| The program's MIR, headers and entries included, never panics, overflows or goes out of bounds | **Proven, if [25 axioms](rattle/native_ffi/native_ffi.verdict.axioms) hold.** One that is false voids all of it |
+| Those axioms: 25 foreign functions and drops stay within what they are given, give valid values, and return. Four clauses say more: a count of entries (twice), a length of plain bytes, and where a datagram lies | **Tested.** [These tests](native/tests/contracts) call them, with bad lengths where they take a slice, at the edge of a page that nobody may touch, on several threads, and for UDP with full buffers. The list says why each holds |
+| The handshake, that packets open and that tampered ones don't, GSO, GRO, and ECN on IPv4 and IPv6 | **Tested** over loopback |
+| The executable: Rattle's compiler, the link, libc, and the foreign code | Trusted. With an axiom, a verdict is only about the MIR |
+| No packet number is used twice with one key, which would give the key away | **Neither.** No contract asks for it |
+
+**It sees mistakes.** Rattle refuses 7 [planted](rattle/native_ffi/bugs.py) ones, among them a callback, an exported function, a crate that `--axiom` doesn't name, and code that relies on what no contract says. It proves the eighth, a false contract, as it has to: `send` says that it always sends everything. Only the tests refute that. `just ci` fails if a declaration and the list differ, and `just native-ffi` compares the list with the verdict's own.
+
+**What it adds to the trust.** Rattle's part of the executable has 0.2 MB, and the foreign image 5.3 MB. That is 20 crates that others wrote, with 930,000 lines, of which `rind` has 670,000 and 3.8 MB. The C has 2 KB.
+
+**What a call costs.** Rattle's compiler at `-O3`, on a Ryzen 9 9950X, with instructions from Valgrind. This is an unproved build, since a benchmark has to call into it, and no verdict allows that.
+
+| Native Rattle | Time | Instructions |
+|---|---:|---:|
+| Calls C, or Rust | 1.9 ns | 33 |
+| Calls Rattle | 0.8 ns | 8 |
+| Is called by Rust, and changes stacks | 5.6 ns | 150 |
+| Protects a packet of 1200 bytes, in 2 calls | 102 ns | 3,546 |
+| Opens it, in 2 calls | 91 ns | 3,620 |
+| Protects it with `kuic_packet`'s header and a copy | 111 ns | 3,897 |
+| Opens that | 101 ns | 3,921 |
+
+| Rust alone (`rustc`) | Time | Instructions |
+|---|---:|---:|
+| Calls C | 1.0 ns | 9 |
+| Protects the packet with the same `rind` | 99 ns | 3,468 |
+| Opens it | 85 ns | 3,533 |
+
+These are ns for each datagram of 1200 bytes over loopback, whose receiver's side of the kernel is in the time to send. A run is one entry with GSO, and 64 datagrams take two:
+
+| Native Rattle | 1 | 8 | 64 | Run of 8 | Runs for 64 |
+|---|---:|---:|---:|---:|---:|
+| Send | 634 | 568 | 556 | 90 | 34 |
+| Receive | 216 | 116 | 92 | 34 | 17 |
+
+| Rust alone (`rustc`) | 1 | 8 | 64 | Run of 8 | Runs for 64 |
+|---|---:|---:|---:|---:|---:|
+| Send with the same C | 599 | 541 | 528 | 86 | 34 |
+| Send with `quinn-udp` | 594 | 603 | 604 | 89 | 36 |
+| Send with `std` | 553 | 566 | 565 | | |
+| Send with our C over `io_uring` | 664 | 674 | 661 | 98 | 39 |
+| Receive with the same C | 217 | 116 | 97 | 33 | 17 |
+| Receive with `quinn-udp` | 300 | 137 | 114 | 44 | 19 |
+| Receive with `std` | 176 | 120 | 108 | | |
+| Receive with our C over `io_uring` | 303 | 238 | 219 | 45 | 21 |
+
+Each time is the fastest of four runs, since other work on the machine only adds to it. A second run came within 7% of each, but the slowest took up to 80% longer. Sending 64 from Rattle takes 5% longer than from Rust, which isn't the call: that is only 188 instructions more for all 64. We don't know what it is.
+
+- **The boundary is cheap enough for each packet.** It adds 3 to 6 ns to one, or 3% to 7% of its cryptography. For UDP it is shared by the whole batch. A handler that Rust calls for each packet would pay 6 ns more, so let Rattle own the loop.
+- **GSO is what counts,** and not the number of calls: a run of datagrams is 16 times as cheap to send as each by itself, while `sendmmsg` alone saves 7%.
+- **These calls stay foreign:** the TLS handshake, sealing and opening, the masks of packet numbers, and sending and receiving in batches with their control data. Headers, packet numbers, buffers and the event loop don't have to be. [An audit](quest/m8/pure-rattle-crypto-audit-spike.md) looks at cryptography in Rattle.
+- **No `io_uring` behind these functions.** A `&mut [u8]` ends when the call returns, so [the ring](native/bench/ring.c) has to wait for the kernel, and then it is slower each time. It could only gain by keeping buffers between calls. That takes ones that the foreign side owns, with contracts about its state that are harder to believe.
+
+**Limits.** It has no Initial keys, no Retry, no key update and no session tickets, and an IPv6 address has no scope. Its server's certificate is made as it starts. We measured no real network card.
+
 ## Waiting
 
 [`rattle/wait`](rattle/wait) is a poll-based concurrency core in Rattle: a `Signal`, a `Channel`, a bounded `Queue`, `select!` and a task scheduler, for any number of threads. A poll that can't finish returns what it waits for, and registering that is a separate step:
@@ -930,7 +1015,7 @@ just native-relay                       # prove it, compile it at -O3, and test 
 
 ### What it lacks
 
-- **TLS, QUIC and authorization.** Anyone who connects can publish anything, and there is no congestion control but TCP's. [Foreign calls](quest/m8/native-ffi-crypto-udp-spike.md) are one way to the first two.
+- **TLS, QUIC and authorization.** Anyone who connects can publish anything, and there is no congestion control but TCP's. [Foreign calls](#foreign-calls) are one way to the first two.
 - **Interop.** There is no `SETUP` and no discovery: a reader has to know the path and the identity of a broadcast. It is IPv4 on loopback only.
 - **Most of MoQ.** A subscription is live, for whole groups, from the newest one on. There is no fetch, and one group at a time for each track.
 - **A life of many tracks.** The number of a track isn't used again, so a relay ends its service after 65,536 of them. It also stays subscribed to a track that nobody reads any more.
@@ -1176,7 +1261,12 @@ A few things differ from moq's code. Nothing reads or writes `bytes::Bytes`: a m
 
 ## Other languages
 
-[`rattle2-moq`](ffi/src/lib.rs) only re-exports [four of the messages](rattle/moq_wire/src/messages.rt) of `moq_wire`, as plain values, and the frame [cache](#slabs) of `slab`. [rust2](https://github.com/kixel-ai/rust2) writes the rest, and refuses nothing in it:
+[`rattle2-moq`](ffi/src/lib.rs) only re-exports what these crates have, and [rust2](https://github.com/kixel-ai/rust2) writes the rest:
+
+- [four of the messages](rattle/moq_wire/src/messages.rt) of `moq_wire`, as plain values
+- the frame [cache](#slabs) of `slab`
+- `auth`: [what `moq_auth` decides](rattle/moq_auth/src/decide.rt) of scopes, claims, grants and leases, from texts, numbers and lists. Signatures, JSON, HTTP and clocks stay in the language that calls it
+- `mux`: [`moq_mux_core`'s parsers](rattle/moq_mux_core/src/whole.rt) for units, fragments and timestamps. A parser gives offsets into the buffer that it got, so no payload is copied out
 
 ```ts
 const answer = read("Lite07", "Datagram", bytes); // rattle2-moq in a browser or Node, over a .wasm
@@ -1191,11 +1281,14 @@ rattle2_moq.write(Version.LITE07, Message.Group(Group(subscribe=3, key=70_000, f
 
 | Claim | How we know |
 |---|---|
-| Reading and writing never panics, overflows or reads out of bounds, and always ends | **Proven** by Rattle, about the MIR of `moq_wire` and `slab` alone. On wasm32, [that isn't a whole proof](#what-is-proven-and-what-is-only-tested) |
+| None of it panics, overflows or reads out of bounds, and all of it ends | **Proven** by Rattle, about the MIR of the four crates alone. On wasm32, [that isn't a whole proof](#what-is-proven-and-what-is-only-tested) |
 | These messages are those that `moq_lite` reads and writes | **Tested**, against [Rattle's interpreter](generated/moq_wire/tests/interpreter.rs) and [moq's own answers](generated/moq_wire/tests/moq.rs). No contract says so |
-| TypeScript in Node and Python give what Rust does | **Tested** by [`ffi/test.sh`](ffi/test.sh), on the same 40,796 reads, 560 writes and 4,000 calls to a cache that is mostly full |
-| C does | **Tested** on one message of each kind and one frame |
-| Browsers do as Node does | Not tested |
+| [What a token grants](#authorization), and [where samples are](#media-parsers), are as those sections say | **Proven** by Rattle for `Claims::authorize`, `Scope::allows`, `Scope::authorize`, `fragment_frames` and the lists of units themselves, about their MIR |
+| TypeScript in Node and in headless Chromium, and Python, give what Rust does | **Tested** by [`ffi/test.sh`](ffi/test.sh), on the same 46,624 reads, 640 writes, 4,000 calls to a cache that is mostly full, and 63,500 calls of 68 functions of `auth` and `mux`: the inputs recorded from moq and random ones |
+| C does | **Tested** on the same 63,500 calls, one message of each kind and one frame, with AddressSanitizer in the caller |
+| Other browsers do | Not tested |
+
+**It sees mistakes.** `just ffi-bugs` swaps the names of two parameters, and then the numbers of two variants of an enum. Node, Chromium, Python and C each notice both. Rust's own callers can't see either.
 
 That test found a difference that no test of Rust alone had: a declared length above 2^32 is cut off where a pointer has 32 bits, so TypeScript reported another one than Python. `ReadError` no longer has it.
 
@@ -1203,19 +1296,25 @@ That test found a difference that no test of Rust alone had: a declared length a
 
 | Bytes of .wasm | `opt-level = 3` | Gzipped | `"z"` | Gzipped |
 |---|---|---|---|---|
-| Both | 142,240 | 51,740 | 126,111 | 49,288 |
-| Messages alone | 98,695 | 36,555 | 91,960 | 35,858 |
-| Cache alone | 100,192 | 37,323 | 90,378 | 35,919 |
-| Neither: rust2's own code and `std` | 53,148 | 20,856 | 50,876 | 20,425 |
+| All | 356,141 | 123,704 | 276,375 | 104,245 |
+| Messages alone | 98,785 | 36,588 | 91,989 | 35,876 |
+| Cache alone | 100,192 | 37,323 | 90,378 | 35,922 |
+| `auth` alone | 213,830 | 78,363 | 177,422 | 69,210 |
+| `mux` alone | 135,815 | 51,484 | 118,271 | 47,652 |
+| None: rust2's own code and `std` | 53,148 | 20,856 | 50,876 | 20,425 |
 
 | With a payload of 1,200 bytes | Calls into the .wasm | Bytes in | Bytes out | Copies of the payload by Rust | Rust | Node | Python |
 |---|---|---|---|---|---|---|---|
-| Read a `GROUP` | 1 | 18 | 32 | | 20 ns | 0.2 µs | 0.6 µs |
-| Write one | 2 | 28 | 18 | | 69 ns | 0.5 µs | 0.5 µs |
-| Read a datagram | 2 | 1,217 | 1,233 | 1 | 50 ns | 1.3 µs | 0.9 µs |
-| Write one | 2 | 1,245 | 12 | 2 | 131 ns | 0.6 µs | 0.8 µs |
-| Put a frame in the cache | 1 | 1,216 | 4 | 1 | 69 ns | 0.3 µs | 0.4 µs |
-| Get one | 2 | 16 | 20 | 1 | 5 ns | 0.7 µs | 0.4 µs |
+| Read a `GROUP` | 1 | 18 | 32 | | 9 ns | 0.1 µs | 0.3 µs |
+| Write one | 2 | 28 | 18 | | 34 ns | 0.3 µs | 0.3 µs |
+| Read a datagram | 2 | 1,217 | 1,233 | 1 | 24 ns | 1.0 µs | 0.5 µs |
+| Write one | 2 | 1,245 | 12 | 2 | 56 ns | 0.4 µs | 0.5 µs |
+| Put a frame in the cache | 1 | 1,216 | 4 | 1 | 27 ns | 0.1 µs | 0.2 µs |
+| Get one | 2 | 16 | 20 | 1 | 3 ns | 0.4 µs | 0.2 µs |
+| Find the sample of a fragment | 2 | 1,325 | 38 | 0 | 93 ns | 0.5 µs | 0.5 µs |
+| Find an Annex B unit | 2 | 1,216 | 17 | 0 | 128 ns | 0.3 µs | 0.4 µs |
+| Rescale a timestamp | 2 | 32 | 42 | | 9 ns | 0.2 µs | 0.2 µs |
+| Authorize a path | 5 | 80 | 28 | | 198 ns | 1.2 µs | 0.8 µs |
 
 - **The second call frees** the buffer that Rust returned.
 - **Python copies no payload itself**: Rust reads its `bytes` in place, and it gets a `memoryview` of Rust's buffer. `bytes(view)` is one more copy. JavaScript always copies in, and out only for a record or a `slice()`.
@@ -1224,10 +1323,31 @@ That test found a difference that no test of Rust alone had: a declared length a
 
 **What still stands in the way:**
 
-- `mir2rs` refuses types of another Rattle crate, so `messages.rt` repeats `Group`, `Version` and the errors of `moq_lite`.
-- Bindings have no names of parameters (`a0`, `a1`) and none of our doc comments, since neither is in what `mirtext` prints.
 - A `GroupId`, a `TrackId` and a `Frame` have padding, so rust2 makes each a handle on the heap and not a value.
 - The rust2 that we pin returns the `&mut [u8]` of `StreamSlab::tail` as a copy, so what other languages write to it is lost. Newer ones lend it, but only to read. That's why `StreamSlab` isn't exported.
+- `messages.rt` still has a `Datagram`, an `AuthError` and a `ReadError` of its own. The first two borrow in `moq_lite`, and rust2 has no records that borrow.
+
+### Beside moq's own TypeScript
+
+`just ffi-js` gives the same calls to [`moq/js`](https://github.com/moq-dev/moq/tree/2e5af74809cea837435169bdcf2351b4b88d3d07/js), at the commit that we ported: about 10,900 to the 19 of our `auth` functions that it has too, and about 1,200 to two of `mux`. It needs the network, so `just ci` doesn't run it. This is **tested** only. The errors there are texts without codes, so we compare whether it refuses, not why. It has no parser for Annex B or AV1 units to compare with.
+
+[A rule](parity/js/compare.ts) explains each difference, and anything else fails. We copy none of them:
+
+| | `moq/js` | Calls |
+|---|---|---|
+| `GrantSchema` | Doesn't look at the clock, so it takes an expired grant | 59 |
+| `Scope.allows`, `ScopeSchema`, `GrantSchema`, `writtenAccess` | Read the pattern `foo/**` as `foo`, as a parsed key's scope has it. Ours take prefixes alone, as Rust does, and `Fields.read` or `read_pattern` gives those of a document. Unread, a pattern is refused, and `allows` nothing | 15 |
+| `Timestamp.as` | Refuses a time or a timescale past 2^53 | 227 |
+| | Gives fractions of a tick, where ours is the nearest tick | the rest |
+| `decodeDataSegment` | Refuses a time past 2^53 | 44 |
+| | Refuses a `trun` that has the first sample's flags only ahead of its table | 41 |
+| | Refuses up to 7 bytes behind the last box | 17 |
+| | Refuses samples that don't follow each other from the start of the `mdat` | 15 |
+| | Gives an empty list for a fragment without samples, where ours is an error | 12 |
+| | Says 0 where a sample ahead of another has no duration, where ours is an error | 7 |
+| | Takes a fragment without a `tfdt` as one at 0, or one without a `tfhd` | 6 and 2 |
+| | Gives a negative time | 2 |
+| | Rounds to microseconds, where ours keeps the track's timescale | the rest |
 
 ## Routes
 
@@ -1404,11 +1524,13 @@ A path below is its list of segments, so `foo` doesn't cover `foobar`, and `a\/b
 
 Every function ends, and none panics or overflows.
 
+[`decide.rt`](rattle/moq_auth/src/decide.rt) has all that Rust and [other languages](#other-languages) can call. It takes and gives texts, numbers and lists, and a refusal is a code and a message. Rows 6 and 7 are **proven** of its functions too, for a scope and claims whose prefixes may be malformed.
+
 **Not proven:** that `authorize`, `rooted` and `allows` refuse only what they must, what an error says, which roots, tiers, details and metadata are valid, and what `Prefixes::overlaps` answers. These are only tested.
 
 **It does the same as moq's own crate**, by [`just auth`](parity/auth/src): on every text of up to 7 of the characters `a`, `.`, `/`, `\` and `*`, every root, prefix and path of up to 3 of `a`, `b`, `/` and `\`, every scope and token of up to 2 of `a`, `/` and `\`, all pairs of 191 small sets, the tree and corpus of moq's own tests, and 4 million random inputs of each of five kinds. [2,138 of them](rattle/moq_auth/moq.txt) are recorded, where Rattle's interpreter and our Rust give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 24th, if short, and finds no undefined behavior or leak.
 
-**It sees mistakes.** `just auth-bugs` plants 23 bugs, such as `foo` covering `foobar`, a publisher's scope used for subscribers, or a token that grants outside its root. Rattle refuses 19, each for the goal that it breaks. The other four, such as a wrong character in a tier, are proven all the same, as no contract speaks of them. The recorded inputs find those four and 18 of the 19. They miss a grant that is taken in the very instant that it expires.
+**It sees mistakes.** `just auth-bugs` plants 26 bugs, such as `foo` covering `foobar`, a publisher's scope used for subscribers, or a token that grants outside its root. Rattle refuses 21, each for the goal that it breaks. The other five, such as a wrong character in a tier, are proven all the same, as no contract speaks of them. The recorded inputs find those five and 19 of the 21. They miss a grant that is taken in the very instant that it expires, and a scope that allows everything if it can't be read.
 
 What stays in Rust, and is trusted: signatures and the check of a token's times, serde, which refuses a field that it doesn't know, HTTP, wakers, and reading the clocks. [Read the monotonic clock first](rattle/AUTH_PORTING.md#2-the-boundary), or a pause makes a grant longer.
 
@@ -1589,13 +1711,14 @@ for frame in rattle_mux::fmp4::frames(&fragment, None, track)? { /* its payload,
 | A time in another scale is the nearest tick, or `None` if 64 bits don't hold it. A `trun` duration is exact, or an error | **Proven** |
 | A shift between clocks rounds down, so all tracks of one scale move alike. An edit list moves each sample by the same | **Proven** |
 | The first start code is the first `0 0 1` | **Proven** |
+| The offsets that [`whole.rt`](rattle/moq_mux_core/src/whole.rt) gives [other languages](#other-languages) are inside the buffer. Units are in order, and no two units or samples share a byte | **Proven** |
 | What the units, boxes and samples say, such as which one is a keyframe | **Tested**. No contract speaks of it |
 | All of it does the same as moq-mux | **Tested** by [`just mux`](parity/mux/src): 4 million random inputs of each of four kinds, 780,000 of them fragments that are good. Private parts too, in a copy of moq-mux that has our tests in it |
 | `rattle-mux`, and the translation to Rust | **Tested** only |
 
-**The Rust is tested** on [1,180 recorded inputs](rattle/moq_mux_core/moq.txt): it, `rattle-mux`, Rattle's interpreter and moq-mux give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 24th. There are no TypeScript bindings yet, only the tests on wasm32.
+**The Rust is tested** on [1,180 recorded inputs](rattle/moq_mux_core/moq.txt): it, `rattle-mux`, Rattle's interpreter and moq-mux give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 24th. TypeScript, Python and C [give the same too](#other-languages).
 
-**It sees mistakes.** `just mux-bugs` plants 13 bugs. Rattle refuses nine, each for the goal that it breaks, and proves the other four, as no contract speaks of them. The recorded inputs find all but the count in 32 bits:
+**It sees mistakes.** `just mux-bugs` plants 16 bugs. Rattle refuses 11, each for the goal that it breaks, and proves the other five, as no contract speaks of them. The recorded inputs find all but the count in 32 bits:
 
 | [Planted bug](rattle/moq_mux_core/bugs.py) | What Rattle says |
 |---|---|
@@ -1606,7 +1729,9 @@ for frame in rattle_mux::fmp4::frames(&fragment, None, track)? { /* its payload,
 | A sample count from the peer is multiplied in 32 bits | It overflows |
 | Two samples may share bytes | They aren't apart |
 | The end of an edit rounds down | It is not what the contract says |
-| Another flag, header or rate is taken for a keyframe, a delimiter or a normal rate (four bugs) | Nothing |
+| The payload of an SEI message ends where it would in the first one | It is not inside the buffer |
+| A sample has the bytes ahead of it too | Samples aren't apart |
+| Another flag, header or rate is taken for a keyframe, a delimiter or a normal rate, or every sample for a keyframe (five bugs) | Nothing |
 
 A few things differ from moq-mux:
 
@@ -1642,7 +1767,7 @@ just prune --dry-run               # say what is old in the cache of proofs, or 
 just migrate path/to/rust path/to/new --off feature=lab --dep path/to/lib # each --dep is a crate of native Rattle that it uses
 ```
 
-A program's proven MIR goes to `.tmp/proofs/NAME.mir`. `proven` is only ever Rattle's verdict on its own MIR: a trial says `trial`, Rattle's own binary passing its tests says `tested`, and what an edit made old says `stale`.
+A program's proven MIR goes to `.tmp/proofs/NAME.mir`. `proven` is only ever Rattle's verdict on its own MIR: a trial says `trial`, Rattle's own binary passing its tests says `tested`, and what an edit made old says `stale`. What rests on contracts of [foreign code](#foreign-calls) says so, and never just `proven`.
 
 **A step runs once for all checkouts.** `~/.cache/snek` has what each step wrote, by the hash of all that it could read: the compiler, the standard library, the tools in the sandbox, the command and each input. So a comment proves only its own crate again, and a second checkout proves nothing. Only `snek` writes there, never a sandbox, and it checks each file against its hash when it reads it. Steps start once the contracts below them are there, without waiting for proofs, but nothing is proven until all below it is.
 
@@ -1659,7 +1784,7 @@ These are single runs. The MIR had the same bytes each time.
 
 `just toolchain` takes about 26 seconds, and then 4 GB of disk.
 
-**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](rattle/pin.sh), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove: its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of [62 mistakes](snek/planted.py) that we planted in `snek`, one at a time.
+**What you trust.** Besides what Rattle trusts, a verdict from `just prove` trusts our scripts, in place of Bazel, and the machine that proved the standard library. That is [pinned by its hash](rattle/pin.sh), and `just stdlib` builds it again from source: Ubuntu and NixOS gave the same bytes. AnTT has accepted false statements from a stale cache, so every step of a proof starts without one. Only a trial keeps it, where no proof looks. You also trust whoever can write to your `~/.cache/snek`: a hash finds damage, not a lie. What `snek` decides, such as when to say `proven`, is [code without any I/O](snek/src/lib.rs), which we **tested** and didn't prove: its [tests](snek/src/session/test.rs) let steps finish in any order, fail or lose their entry, and compare it with the plain rule. [Others](rattle/test.sh) run Rattle, and check that a false contract, a failed theorem below a finished crate and a damaged cache each leave nothing proven. They see each of the [mistakes](snek/planted.py) that we planted in `snek`, one at a time.
 
 `just migrate` does the mechanical part of turning Rust into native Rattle. It resolves each `cfg`, drops tests, lints, debug assertions and `?Sized`, derives `Drop`, and then follows Rattle's errors to add `Drop` bounds and to write out what a lossy `as` does. A bound goes to a type parameter, its associated type or an `impl Trait`, and only where one place can be meant. The rest it leaves to you, and names, with each file that only tests used. Those tests still check the original Rust, not what it writes. For a stack of crates, migrate the lowest first, and pass those that a crate uses with `--dep`, in that order. [Its test](rattle/test_migrate.sh) does so with two small ones. Nothing it writes is proven until `just prove` passes. We compare its integer casts with Rust's, but not those from or to floats. It is adapted from [ts-rattle](https://github.com/pingdotgg/ts-rattle) ([MIT](migrate/LICENSE)).
 
@@ -1686,8 +1811,12 @@ just wait                       # prove rattle/wait, run it, and check that plan
 just hls                        # prove rattle/hls, run it, and check that planted bugs are refused
 just ffi-measure                # measure what TypeScript and Python cost: the .wasm's size, calls, copies and times
 just ffi-bench                  # time the same calls from Rust
+just ffi-bugs                   # check that TypeScript, Python and C each notice a swapped parameter name and a wrong discriminant
+just ffi-js                     # compare the same calls with moq's own TypeScript, and list how that differs (needs the network)
 just fanout                     # prove rattle/fanout, run it, and check that planted bugs are refused
 just fanout-bench sim           # count the fanout ring's instructions beside moq-net's and moq's own ring's, or time threads (bench)
+just native-ffi                 # prove rattle/native_ffi, compare its axioms, run it, and check that planted bugs are refused
+just native-ffi-bench bench     # time calls between Rattle and foreign code beside Rust alone, or count instructions (sim)
 just native-relay               # prove rattle/native_relay, compile it at -O3, and test it over loopback
 just native-relay-bugs          # check that Rattle refuses planted bugs in it
 just native-relay-bench         # compare its instructions and time for each frame with the same cores through mir2rs and rustc

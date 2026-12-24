@@ -1,47 +1,60 @@
 public_fn kodecs_h265::cases::stream {
-    parameter "&[u8]"
+    doc Reads each unit of an Annex B stream.
+    parameter bytes "&[u8]"
     result "Trace" "kodecs_h265::trace::Trace"
 }
 public_fn kodecs_h265::cases::stream_cases {
-    parameter "&[u8]"
+    doc A hash of [`stream`]'s answer.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_type kodecs_h265::error::ParseError {
+    doc Why a NAL unit isn't valid, as `kodecs-h265` names it.
     derive "Clone"
     derive "Copy"
     derive "Drop"
     enum
     variant "Eof" unit
+    doc It ends inside a value.
     variant "Golomb" unit
+    doc An Exp-Golomb code of more than 32 bits.
     variant "Range" tuple
+    doc A value isn't in its range: the value, the least and the most.
     field "0" "i64" private
     field "1" "i64" private
     field "2" "i64" private
     variant "Fit" tuple
+    doc A value is too large for its field.
     field "0" "i64" private
     variant "Invalid" tuple
+    doc This field is wrong.
     field "0" "&'static str" private
     variant "Unsupported" tuple
     field "0" "&'static str" private
     variant "NalType" tuple
+    doc Of another type than the caller asked for.
     field "0" "u8" private
     variant "MissingSps" tuple
     field "0" "u8" private
     variant "MissingPps" tuple
     field "0" "u8" private
     variant "Budget" unit
+    doc It is longer than the caller allows, or than [`crate::bits::MAX_BYTES`].
     variant "Level" unit
+    doc The picture is larger than its level allows.
     send
     sync
+    implements "Clone"
     drop "kodecs_h265::error::ParseError::impl-Drop::drop"
 }
 public_fn kodecs_h265::error::ensure {
-    parameter "bool"
-    parameter "&'static str"
+    parameter valid "bool"
+    parameter field "&'static str"
     result "Result<(), ParseError>" "kodecs_h265::error::ParseError"
     clause "ensures"
 }
 public_type kodecs_h265::nal::Nalu {
+    doc A unit without its start code and without zeros after it.
     lifetime "'a"
     derive "Clone"
     derive "Copy"
@@ -53,16 +66,18 @@ public_type kodecs_h265::nal::Nalu {
     ghost "header"
     send
     sync
+    implements "Clone"
     drop "kodecs_h265::nal::Nalu::impl-Drop::drop"
 }
 public_fn "kodecs_h265::nal::impl-Nalu-a::new" {
     on "Nalu<'a>" "kodecs_h265::nal::Nalu"
     on_lifetime "'a"
-    parameter "&'a [u8]"
-    parameter "usize"
+    parameter nal "&'a [u8]"
+    parameter max_bytes "usize"
     result "Result<Nalu<'a>, ParseError>" "kodecs_h265::nal::Nalu" "kodecs_h265::error::ParseError"
 }
 public_fn "kodecs_h265::nal::impl-Nalu-a::kind" {
+    doc `nal_unit_type`, which is below 64.
     on "Nalu<'a>" "kodecs_h265::nal::Nalu"
     on_lifetime "'a"
     receiver "&self" "kodecs_h265::nal::Nalu"
@@ -81,6 +96,7 @@ public_fn "kodecs_h265::nal::impl-Nalu-a::temporal_id" {
     result "u8"
 }
 public_fn "kodecs_h265::nal::impl-Nalu-a::data" {
+    doc With its header.
     on "Nalu<'a>" "kodecs_h265::nal::Nalu"
     on_lifetime "'a"
     receiver "&self" "kodecs_h265::nal::Nalu"
@@ -93,6 +109,7 @@ public_fn "kodecs_h265::nal::impl-Nalu-a::payload" {
     result "&'a [u8]"
 }
 public_fn "kodecs_h265::nal::impl-Nalu-a::is_irap" {
+    doc A picture where a decoder can start.
     on "Nalu<'a>" "kodecs_h265::nal::Nalu"
     on_lifetime "'a"
     receiver "&self" "kodecs_h265::nal::Nalu"
@@ -105,6 +122,7 @@ public_fn "kodecs_h265::nal::impl-Nalu-a::is_idr" {
     result "bool"
 }
 public_fn "kodecs_h265::nal::impl-Nalu-a::is_slice" {
+    doc A slice of a type that isn't reserved.
     on "Nalu<'a>" "kodecs_h265::nal::Nalu"
     on_lifetime "'a"
     receiver "&self" "kodecs_h265::nal::Nalu"
@@ -114,10 +132,11 @@ public_fn "kodecs_h265::nal::impl-Nalu-a::expect" {
     on "Nalu<'a>" "kodecs_h265::nal::Nalu"
     on_lifetime "'a"
     receiver "&self" "kodecs_h265::nal::Nalu"
-    parameter "u8"
+    parameter kind "u8"
     result "Result<(), ParseError>" "kodecs_h265::error::ParseError"
 }
 public_type kodecs_h265::nal::Units {
+    doc The units of an Annex B stream.
     lifetime "'a"
     derive "Clone"
     derive "Copy"
@@ -125,15 +144,17 @@ public_type kodecs_h265::nal::Units {
     field "rest" "&'a [u8]" private
     send
     sync
+    implements "Clone"
     drop "kodecs_h265::nal::Units::impl-Drop::drop"
 }
 public_fn "kodecs_h265::nal::impl-Units-a::new" {
     on "Units<'a>" "kodecs_h265::nal::Units"
     on_lifetime "'a"
-    parameter "&'a [u8]"
+    parameter stream "&'a [u8]"
     result "Units<'a>" "kodecs_h265::nal::Units"
 }
 public_fn "kodecs_h265::nal::impl-Units-a::left" {
+    doc How many bytes are left, of which each unit has 3 or more.
     on "Units<'a>" "kodecs_h265::nal::Units"
     on_lifetime "'a"
     receiver "&self" "kodecs_h265::nal::Units"
@@ -141,25 +162,31 @@ public_fn "kodecs_h265::nal::impl-Units-a::left" {
     clause "ensures"
 }
 public_fn "kodecs_h265::nal::impl-Units-a::next" {
+    doc The next unit whose header is valid, or `None` at the end. A unit of more than `max_bytes` ends the stream with an
+    doc error.
     on "Units<'a>" "kodecs_h265::nal::Units"
     on_lifetime "'a"
     receiver "&mut self" "kodecs_h265::nal::Units"
-    parameter "usize"
+    parameter max_bytes "usize"
     result "Result<Option<Nalu<'a>>, ParseError>" "kodecs_h265::nal::Nalu" "kodecs_h265::error::ParseError"
     clause "ensures"
 }
 public_fn kodecs_h265::nal::unescape {
-    parameter "&[u8]"
+    doc The payload without the bytes that keep start codes out of it, up to the first place that is wrong, and whether there
+    doc is none.
+    parameter payload "&[u8]"
     result "(Vec<u8>, bool)" "alloc::vec::Vec"
     clause "ensures"
 }
 public_fn kodecs_h265::nal::unescape_all {
-    parameter "&[u8]"
+    doc The payload of a unit that has to be right to its end.
+    parameter payload "&[u8]"
     result "Result<Vec<u8>, ParseError>" "alloc::vec::Vec" "kodecs_h265::error::ParseError"
 }
 public_fn kodecs_h265::nal::escapes_before {
-    parameter "&[u8]"
-    parameter "u32"
+    doc How many escapes come before byte `offset` of the unescaped payload.
+    parameter payload "&[u8]"
+    parameter offset "u32"
     result "u32"
 }
 public_type kodecs_h265::parser::Parser {
@@ -173,50 +200,56 @@ public_type kodecs_h265::parser::Parser {
     drop "kodecs_h265::parser::Parser::impl-Drop::drop"
 }
 public_fn "kodecs_h265::parser::impl-Parser::new" {
+    doc It refuses units of more than `max_bytes`.
     on "Parser" "kodecs_h265::parser::Parser"
-    parameter "usize"
+    parameter max_bytes "usize"
     result "Parser" "kodecs_h265::parser::Parser"
 }
 public_fn "kodecs_h265::parser::impl-Parser::vps" {
     on "Parser" "kodecs_h265::parser::Parser"
     receiver "&self" "kodecs_h265::parser::Parser"
-    parameter "u8"
+    parameter id "u8"
     result "Option<&Vps>" "kodecs_h265::vps::Vps"
 }
 public_fn "kodecs_h265::parser::impl-Parser::sps" {
     on "Parser" "kodecs_h265::parser::Parser"
     receiver "&self" "kodecs_h265::parser::Parser"
-    parameter "u8"
+    parameter id "u8"
     result "Option<&Sps>" "kodecs_h265::sps::Sps"
 }
 public_fn "kodecs_h265::parser::impl-Parser::pps" {
+    doc It may be of an SPS that was replaced since.
     on "Parser" "kodecs_h265::parser::Parser"
     receiver "&self" "kodecs_h265::parser::Parser"
-    parameter "u8"
+    parameter id "u8"
     result "Option<&Pps>" "kodecs_h265::pps::Pps"
 }
 public_fn "kodecs_h265::parser::impl-Parser::parse_vps" {
+    doc Stores a VPS and gives its id. A wrong one removes the one that it would replace.
     on "Parser" "kodecs_h265::parser::Parser"
     receiver "&mut self" "kodecs_h265::parser::Parser"
-    parameter "&Nalu<'_>" "kodecs_h265::nal::Nalu"
+    parameter nalu "&Nalu<'_>" "kodecs_h265::nal::Nalu"
     result "Result<u8, ParseError>" "kodecs_h265::error::ParseError"
 }
 public_fn "kodecs_h265::parser::impl-Parser::parse_sps" {
+    doc Stores an SPS and gives its id. A wrong one removes the one that it would replace.
     on "Parser" "kodecs_h265::parser::Parser"
     receiver "&mut self" "kodecs_h265::parser::Parser"
-    parameter "&Nalu<'_>" "kodecs_h265::nal::Nalu"
+    parameter nalu "&Nalu<'_>" "kodecs_h265::nal::Nalu"
     result "Result<u8, ParseError>" "kodecs_h265::error::ParseError"
 }
 public_fn "kodecs_h265::parser::impl-Parser::parse_pps" {
+    doc Stores a PPS and gives its id. A wrong one removes the one that it would replace.
     on "Parser" "kodecs_h265::parser::Parser"
     receiver "&mut self" "kodecs_h265::parser::Parser"
-    parameter "&Nalu<'_>" "kodecs_h265::nal::Nalu"
+    parameter nalu "&Nalu<'_>" "kodecs_h265::nal::Nalu"
     result "Result<u8, ParseError>" "kodecs_h265::error::ParseError"
 }
 public_fn "kodecs_h265::parser::impl-Parser::parse_slice" {
+    doc The header of a slice, whose data may be damaged.
     on "Parser" "kodecs_h265::parser::Parser"
     receiver "&mut self" "kodecs_h265::parser::Parser"
-    parameter "&Nalu<'_>" "kodecs_h265::nal::Nalu"
+    parameter nalu "&Nalu<'_>" "kodecs_h265::nal::Nalu"
     result "Result<SliceHeader, ParseError>" "kodecs_h265::slice::SliceHeader" "kodecs_h265::error::ParseError"
 }
 public_type kodecs_h265::pps::Deblocking {
@@ -228,17 +261,18 @@ public_type kodecs_h265::pps::Deblocking {
     field "tc_offset_div2" "i8" public
     send
     sync
+    implements "Clone"
     drop "kodecs_h265::pps::Deblocking::impl-Drop::drop"
 }
 public_fn "kodecs_h265::pps::impl-Deblocking::read" {
     on "Deblocking" "kodecs_h265::pps::Deblocking"
-    parameter "&mut BitReader<'_>" "kodecs_h265::bits::BitReader"
+    parameter r "&mut BitReader<'_>" "kodecs_h265::bits::BitReader"
     result "Result<Deblocking, ParseError>" "kodecs_h265::pps::Deblocking" "kodecs_h265::error::ParseError"
 }
 public_fn "kodecs_h265::pps::impl-Deblocking::put" {
     on "Deblocking" "kodecs_h265::pps::Deblocking"
     receiver "&self" "kodecs_h265::pps::Deblocking"
-    parameter "&mut Trace" "kodecs_h265::trace::Trace"
+    parameter out "&mut Trace" "kodecs_h265::trace::Trace"
 }
 public_type kodecs_h265::pps::Pps {
     derive "Drop"
@@ -280,6 +314,7 @@ public_fn "kodecs_h265::pps::impl-Pps::id" {
     clause "ensures"
 }
 public_fn "kodecs_h265::pps::impl-Pps::sps" {
+    doc The SPS that it belongs to.
     on "Pps" "kodecs_h265::pps::Pps"
     receiver "&self" "kodecs_h265::pps::Pps"
     result "u8"
@@ -318,6 +353,7 @@ public_fn "kodecs_h265::pps::impl-Pps::l1_active_minus1" {
     clause "ensures"
 }
 public_fn "kodecs_h265::pps::impl-Pps::depth_qp_offset" {
+    doc `QpBdOffsetY`.
     on "Pps" "kodecs_h265::pps::Pps"
     receiver "&self" "kodecs_h265::pps::Pps"
     result "i32"
@@ -419,28 +455,31 @@ public_fn "kodecs_h265::pps::impl-Pps::curr_pic_ref" {
     result "bool"
 }
 public_fn "kodecs_h265::pps::impl-Pps::peek_id" {
+    doc The id of a set that may be wrong after it.
     on "Pps" "kodecs_h265::pps::Pps"
-    parameter "&[u8]"
+    parameter payload "&[u8]"
     result "Result<u8, ParseError>" "kodecs_h265::error::ParseError"
 }
 public_fn "kodecs_h265::pps::impl-Pps::read" {
+    doc The rest, after the ids.
     on "Pps" "kodecs_h265::pps::Pps"
-    parameter "&mut BitReader<'_>" "kodecs_h265::bits::BitReader"
-    parameter "u8"
-    parameter "&Sps" "kodecs_h265::sps::Sps"
+    parameter r "&mut BitReader<'_>" "kodecs_h265::bits::BitReader"
+    parameter id "u8"
+    parameter sps "&Sps" "kodecs_h265::sps::Sps"
     result "Result<Pps, ParseError>" "kodecs_h265::pps::Pps" "kodecs_h265::error::ParseError"
     clause "requires"
 }
 public_fn "kodecs_h265::pps::impl-Pps::finish" {
+    doc Checks what comes after it.
     on "Pps" "kodecs_h265::pps::Pps"
     receiver "&self" "kodecs_h265::pps::Pps"
-    parameter "BitReader<'_>" "kodecs_h265::bits::BitReader"
+    parameter r "BitReader<'_>" "kodecs_h265::bits::BitReader"
     result "Result<(), ParseError>" "kodecs_h265::error::ParseError"
 }
 public_fn "kodecs_h265::pps::impl-Pps::put" {
     on "Pps" "kodecs_h265::pps::Pps"
     receiver "&self" "kodecs_h265::pps::Pps"
-    parameter "&mut Trace" "kodecs_h265::trace::Trace"
+    parameter out "&mut Trace" "kodecs_h265::trace::Trace"
 }
 public_type kodecs_h265::slice::SliceHeader {
     derive "Clone"
@@ -450,39 +489,47 @@ public_type kodecs_h265::slice::SliceHeader {
     field "pps" "u8" private
     field "dependent" "bool" private
     field "address" "u32" private
+    doc Its first coding tree block.
     field "independent" "Independent" private
     field "offset_len_minus1" "u8" private
     field "entry_points" "Vec<u32>" private
+    doc How long each part is that can be decoded on its own, minus 1.
     field "bits" "u32" private
+    doc With the NAL unit's header, but without escapes.
     field "escapes" "u32" private
     send
     sync
+    implements "Clone"
     drop "kodecs_h265::slice::SliceHeader::impl-Drop::drop"
 }
 public_fn "kodecs_h265::slice::impl-SliceHeader::is_dependent" {
+    doc Whether it takes most of its header from an independent slice segment before it.
     on "SliceHeader" "kodecs_h265::slice::SliceHeader"
     receiver "&self" "kodecs_h265::slice::SliceHeader"
     result "bool"
 }
 public_fn "kodecs_h265::slice::impl-SliceHeader::inherit" {
+    doc Takes what a dependent segment leaves out from the independent one.
     on "SliceHeader" "kodecs_h265::slice::SliceHeader"
     receiver "&mut self" "kodecs_h265::slice::SliceHeader"
-    parameter "&SliceHeader" "kodecs_h265::slice::SliceHeader"
+    parameter from "&SliceHeader" "kodecs_h265::slice::SliceHeader"
 }
 public_fn "kodecs_h265::slice::impl-SliceHeader::read" {
+    doc The header from its first bit. `pps` is the one that it names, and `sps` the one that this names.
     on "SliceHeader" "kodecs_h265::slice::SliceHeader"
-    parameter "&mut BitReader<'_>" "kodecs_h265::bits::BitReader"
-    parameter "&Nalu<'_>" "kodecs_h265::nal::Nalu"
-    parameter "&Sps" "kodecs_h265::sps::Sps"
-    parameter "&Pps" "kodecs_h265::pps::Pps"
+    parameter r "&mut BitReader<'_>" "kodecs_h265::bits::BitReader"
+    parameter nalu "&Nalu<'_>" "kodecs_h265::nal::Nalu"
+    parameter sps "&Sps" "kodecs_h265::sps::Sps"
+    parameter pps "&Pps" "kodecs_h265::pps::Pps"
     result "Result<SliceHeader, ParseError>" "kodecs_h265::slice::SliceHeader" "kodecs_h265::error::ParseError"
 }
 public_fn "kodecs_h265::slice::impl-SliceHeader::put" {
     on "SliceHeader" "kodecs_h265::slice::SliceHeader"
     receiver "&self" "kodecs_h265::slice::SliceHeader"
-    parameter "&mut Trace" "kodecs_h265::trace::Trace"
+    parameter out "&mut Trace" "kodecs_h265::trace::Trace"
 }
 public_type kodecs_h265::sps::Format {
+    doc The format of the pictures.
     derive "Clone"
     derive "Copy"
     derive "Drop"
@@ -492,6 +539,7 @@ public_type kodecs_h265::sps::Format {
     field "height" "u16" private invariant
     field "has_window" "bool" private
     field "window" "[u32; 4]" private
+    doc What isn't shown at the left, right, top and bottom.
     field "depth_luma_minus8" "u8" private invariant
     field "depth_chroma_minus8" "u8" private invariant
     ghost "wide"
@@ -499,6 +547,7 @@ public_type kodecs_h265::sps::Format {
     ghost "deep"
     send
     sync
+    implements "Clone"
     drop "kodecs_h265::sps::Format::impl-Drop::drop"
 }
 public_fn "kodecs_h265::sps::impl-Format::separate_colour_planes" {
@@ -507,6 +556,7 @@ public_fn "kodecs_h265::sps::impl-Format::separate_colour_planes" {
     result "bool"
 }
 public_fn "kodecs_h265::sps::impl-Format::chroma" {
+    doc `ChromaArrayType`, which is 0 without chroma or where each plane is a picture of its own.
     on "Format" "kodecs_h265::sps::Format"
     receiver "&self" "kodecs_h265::sps::Format"
     result "u8"
@@ -524,6 +574,7 @@ public_fn "kodecs_h265::sps::impl-Format::depth_chroma_minus8" {
     clause "ensures"
 }
 public_type kodecs_h265::sps::Blocks {
+    doc How a picture is split into blocks. The sizes are powers of 2.
     derive "Clone"
     derive "Copy"
     derive "Drop"
@@ -534,6 +585,7 @@ public_type kodecs_h265::sps::Blocks {
     field "max_depth_inter" "u8" private
     field "max_depth_intra" "u8" private
     field "columns" "u32" private invariant
+    doc How many coding tree blocks a picture is wide and high.
     field "rows" "u32" private invariant
     ghost "coding"
     ghost "transform"
@@ -541,21 +593,25 @@ public_type kodecs_h265::sps::Blocks {
     ghost "high"
     send
     sync
+    implements "Clone"
     drop "kodecs_h265::sps::Blocks::impl-Drop::drop"
 }
 public_fn "kodecs_h265::sps::impl-Blocks::coding_range" {
+    doc How many times a coding tree block can be split.
     on "Blocks" "kodecs_h265::sps::Blocks"
     receiver "&self" "kodecs_h265::sps::Blocks"
     result "u8"
     clause "ensures"
 }
 public_fn "kodecs_h265::sps::impl-Blocks::tree" {
+    doc The size of a coding tree block, as a power of 2.
     on "Blocks" "kodecs_h265::sps::Blocks"
     receiver "&self" "kodecs_h265::sps::Blocks"
     result "u8"
     clause "ensures"
 }
 public_fn "kodecs_h265::sps::impl-Blocks::max_transform" {
+    doc The size of the largest transform block, as a power of 2.
     on "Blocks" "kodecs_h265::sps::Blocks"
     receiver "&self" "kodecs_h265::sps::Blocks"
     result "u8"
@@ -580,6 +636,7 @@ public_fn "kodecs_h265::sps::impl-Blocks::count" {
     clause "ensures"
 }
 public_type kodecs_h265::sps::LongTerm {
+    doc The long-term reference pictures that a slice can name by their number.
     derive "Clone"
     derive "Copy"
     derive "Drop"
@@ -590,6 +647,7 @@ public_type kodecs_h265::sps::LongTerm {
     ghost "few"
     send
     sync
+    implements "Clone"
     drop "kodecs_h265::sps::LongTerm::impl-Drop::drop"
 }
 public_fn "kodecs_h265::sps::impl-LongTerm::present" {
@@ -604,13 +662,15 @@ public_fn "kodecs_h265::sps::impl-LongTerm::count" {
     clause "ensures"
 }
 public_fn "kodecs_h265::sps::impl-LongTerm::picture" {
+    doc The low bits of a picture's number, and whether the current one uses it.
     on "LongTerm" "kodecs_h265::sps::LongTerm"
     receiver "&self" "kodecs_h265::sps::LongTerm"
-    parameter "u8"
+    parameter index "u8"
     result "(u32, bool)"
     clause "requires"
 }
 public_type kodecs_h265::sps::Palette {
+    doc The colours that a picture's palettes start with.
     derive "Drop"
     field "luma" "Vec<u16>" private
     field "cb" "Vec<u16>" private
@@ -625,18 +685,18 @@ public_fn "kodecs_h265::sps::impl-Palette::empty" {
 }
 public_fn "kodecs_h265::sps::impl-Palette::read" {
     on "Palette" "kodecs_h265::sps::Palette"
-    parameter "&mut BitReader<'_>" "kodecs_h265::bits::BitReader"
-    parameter "u8"
-    parameter "bool"
-    parameter "u8"
-    parameter "u8"
+    parameter r "&mut BitReader<'_>" "kodecs_h265::bits::BitReader"
+    parameter count "u8"
+    parameter chroma "bool"
+    parameter depth_luma_minus8 "u8"
+    parameter depth_chroma_minus8 "u8"
     result "Result<Palette, ParseError>" "kodecs_h265::sps::Palette" "kodecs_h265::error::ParseError"
     clause "requires"
 }
 public_fn "kodecs_h265::sps::impl-Palette::put" {
     on "Palette" "kodecs_h265::sps::Palette"
     receiver "&self" "kodecs_h265::sps::Palette"
-    parameter "&mut Trace" "kodecs_h265::trace::Trace"
+    parameter out "&mut Trace" "kodecs_h265::trace::Trace"
 }
 public_type kodecs_h265::sps::Sps {
     derive "Drop"
@@ -661,6 +721,7 @@ public_type kodecs_h265::sps::Sps {
     field "temporal_mvp" "bool" private
     field "strong_intra_smoothing" "bool" private
     field "vui" "Option<Vui>" private
+    doc `None` also if the caller didn't want it.
     field "extensions" "Extensions" private
     ghost "name"
     ghost "poc"
@@ -686,12 +747,14 @@ public_fn "kodecs_h265::sps::impl-Sps::blocks" {
     result "&Blocks" "kodecs_h265::sps::Blocks"
 }
 public_fn "kodecs_h265::sps::impl-Sps::poc_bits" {
+    doc How many bits of a picture's number a slice has.
     on "Sps" "kodecs_h265::sps::Sps"
     receiver "&self" "kodecs_h265::sps::Sps"
     result "u32"
     clause "ensures"
 }
 public_fn "kodecs_h265::sps::impl-Sps::max_pics" {
+    doc How many pictures a slice can name.
     on "Sps" "kodecs_h265::sps::Sps"
     receiver "&self" "kodecs_h265::sps::Sps"
     result "u8"
@@ -734,34 +797,38 @@ public_fn "kodecs_h265::sps::impl-Sps::motion_vector_resolution_control_idc" {
     result "u8"
 }
 public_fn "kodecs_h265::sps::impl-Sps::max_palette_predictor" {
+    doc How many colours a palette can be predicted from.
     on "Sps" "kodecs_h265::sps::Sps"
     receiver "&self" "kodecs_h265::sps::Sps"
     result "u8"
     clause "ensures"
 }
 public_fn "kodecs_h265::sps::impl-Sps::weight_offsets" {
+    doc `WpOffsetHalfRange` for a component of this depth.
     on "Sps" "kodecs_h265::sps::Sps"
     receiver "&self" "kodecs_h265::sps::Sps"
-    parameter "u8"
+    parameter depth_minus8 "u8"
     result "i32"
     clause "requires"
     clause "ensures"
 }
 public_fn "kodecs_h265::sps::impl-Sps::parse" {
+    doc `vui` is whether the caller wants that part and so whether its values are checked.
     on "Sps" "kodecs_h265::sps::Sps"
-    parameter "&Nalu<'_>" "kodecs_h265::nal::Nalu"
-    parameter "bool"
+    parameter nalu "&Nalu<'_>" "kodecs_h265::nal::Nalu"
+    parameter vui "bool"
     result "Result<Sps, ParseError>" "kodecs_h265::sps::Sps" "kodecs_h265::error::ParseError"
 }
 public_fn "kodecs_h265::sps::impl-Sps::peek_id" {
+    doc The id of a set that may be wrong after it.
     on "Sps" "kodecs_h265::sps::Sps"
-    parameter "&[u8]"
+    parameter payload "&[u8]"
     result "Result<u8, ParseError>" "kodecs_h265::error::ParseError"
 }
 public_fn "kodecs_h265::sps::impl-Sps::put" {
     on "Sps" "kodecs_h265::sps::Sps"
     receiver "&self" "kodecs_h265::sps::Sps"
-    parameter "&mut Trace" "kodecs_h265::trace::Trace"
+    parameter out "&mut Trace" "kodecs_h265::trace::Trace"
 }
 public_type kodecs_h265::trace::Trace {
     derive "Drop"
@@ -782,49 +849,50 @@ public_fn "kodecs_h265::trace::impl-Trace::bytes" {
 public_fn "kodecs_h265::trace::impl-Trace::flag" {
     on "Trace" "kodecs_h265::trace::Trace"
     receiver "&mut self" "kodecs_h265::trace::Trace"
-    parameter "bool"
+    parameter it "bool"
 }
 public_fn "kodecs_h265::trace::impl-Trace::byte" {
     on "Trace" "kodecs_h265::trace::Trace"
     receiver "&mut self" "kodecs_h265::trace::Trace"
-    parameter "u8"
+    parameter it "u8"
 }
 public_fn "kodecs_h265::trace::impl-Trace::number" {
     on "Trace" "kodecs_h265::trace::Trace"
     receiver "&mut self" "kodecs_h265::trace::Trace"
-    parameter "u32"
+    parameter it "u32"
 }
 public_fn "kodecs_h265::trace::impl-Trace::signed" {
     on "Trace" "kodecs_h265::trace::Trace"
     receiver "&mut self" "kodecs_h265::trace::Trace"
-    parameter "i64"
+    parameter it "i64"
 }
 public_fn "kodecs_h265::trace::impl-Trace::slice" {
     on "Trace" "kodecs_h265::trace::Trace"
     receiver "&mut self" "kodecs_h265::trace::Trace"
-    parameter "&[u8]"
+    parameter it "&[u8]"
 }
 public_fn "kodecs_h265::trace::impl-Trace::flags" {
     on "Trace" "kodecs_h265::trace::Trace"
     receiver "&mut self" "kodecs_h265::trace::Trace"
-    parameter "&[bool]"
+    parameter them "&[bool]"
 }
 public_fn "kodecs_h265::trace::impl-Trace::numbers" {
     on "Trace" "kodecs_h265::trace::Trace"
     receiver "&mut self" "kodecs_h265::trace::Trace"
-    parameter "&[u32]"
+    parameter them "&[u32]"
 }
 public_fn "kodecs_h265::trace::impl-Trace::words" {
     on "Trace" "kodecs_h265::trace::Trace"
     receiver "&mut self" "kodecs_h265::trace::Trace"
-    parameter "&[u16]"
+    parameter them "&[u16]"
 }
 public_fn "kodecs_h265::trace::impl-Trace::error" {
     on "Trace" "kodecs_h265::trace::Trace"
     receiver "&mut self" "kodecs_h265::trace::Trace"
-    parameter "ParseError" "kodecs_h265::error::ParseError"
+    parameter error "ParseError" "kodecs_h265::error::ParseError"
 }
 public_type kodecs_h265::vps::Ordering {
+    doc How many pictures each sub-layer keeps, reorders, and has wait.
     derive "Clone"
     derive "Copy"
     derive "Drop"
@@ -832,9 +900,11 @@ public_type kodecs_h265::vps::Ordering {
     field "max_num_reorder" "[u8; 7]" private
     field "max_latency_increase_plus1" "[u32; 7]" private
     field "max_pics" "u8" private invariant
+    doc `max_dec_pic_buffering_minus1` of the highest sub-layer, which is how many pictures a slice can name.
     ghost "few"
     send
     sync
+    implements "Clone"
     drop "kodecs_h265::vps::Ordering::impl-Drop::drop"
 }
 public_fn "kodecs_h265::vps::impl-Ordering::max_pics" {
@@ -845,18 +915,18 @@ public_fn "kodecs_h265::vps::impl-Ordering::max_pics" {
 }
 public_fn "kodecs_h265::vps::impl-Ordering::read" {
     on "Ordering" "kodecs_h265::vps::Ordering"
-    parameter "&mut BitReader<'_>" "kodecs_h265::bits::BitReader"
-    parameter "usize"
-    parameter "bool"
-    parameter "&'static str"
-    parameter "&'static str"
+    parameter r "&mut BitReader<'_>" "kodecs_h265::bits::BitReader"
+    parameter highest "usize"
+    parameter present "bool"
+    parameter buffering "&'static str"
+    parameter reorder "&'static str"
     result "Result<Ordering, ParseError>" "kodecs_h265::vps::Ordering" "kodecs_h265::error::ParseError"
     clause "requires"
 }
 public_fn "kodecs_h265::vps::impl-Ordering::put" {
     on "Ordering" "kodecs_h265::vps::Ordering"
     receiver "&self" "kodecs_h265::vps::Ordering"
-    parameter "&mut Trace" "kodecs_h265::trace::Trace"
+    parameter out "&mut Trace" "kodecs_h265::trace::Trace"
 }
 public_type kodecs_h265::vps::Vps {
     derive "Drop"
@@ -885,11 +955,11 @@ public_fn "kodecs_h265::vps::impl-Vps::id" {
 }
 public_fn "kodecs_h265::vps::impl-Vps::parse" {
     on "Vps" "kodecs_h265::vps::Vps"
-    parameter "&Nalu<'_>" "kodecs_h265::nal::Nalu"
+    parameter nalu "&Nalu<'_>" "kodecs_h265::nal::Nalu"
     result "Result<Vps, ParseError>" "kodecs_h265::vps::Vps" "kodecs_h265::error::ParseError"
 }
 public_fn "kodecs_h265::vps::impl-Vps::put" {
     on "Vps" "kodecs_h265::vps::Vps"
     receiver "&self" "kodecs_h265::vps::Vps"
-    parameter "&mut Trace" "kodecs_h265::trace::Trace"
+    parameter out "&mut Trace" "kodecs_h265::trace::Trace"
 }

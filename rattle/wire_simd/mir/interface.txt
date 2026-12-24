@@ -1,43 +1,52 @@
 public_type wire_simd::Read {
+    doc How far `read_varints` came.
     derive "Clone"
     derive "Copy"
     field "count" "usize" private
     field "used" "usize" private
     send
     sync
+    implements "Clone"
 }
 public_fn "wire_simd::impl-Read::count" {
+    doc How many values it wrote.
     on "Read" "wire_simd::Read"
     receiver "&self" "wire_simd::Read"
     result "usize"
     clause "ensures"
 }
 public_fn "wire_simd::impl-Read::used" {
+    doc How many bytes those took.
     on "Read" "wire_simd::Read"
     receiver "&self" "wire_simd::Read"
     result "usize"
     clause "ensures"
 }
 public_fn wire_simd::read_varints {
-    parameter "&[u8]"
-    parameter "&mut [u64]"
+    doc Reads varints from the front of the bytes, until the values are full or the bytes don't have another whole one. The
+    doc values after those can be anything.
+    parameter bytes "&[u8]"
+    parameter values "&mut [u64]"
     result "Read" "wire_simd::Read"
     clause "ensures"
 }
 public_fn wire_simd::mask {
-    parameter "&mut [u8]"
-    parameter "u32"
+    doc XORs each byte with one of the key's four, in turn. The first is the key's highest.
+    parameter bytes "&mut [u8]"
+    parameter key "u32"
     clause "ensures"
 }
 public_fn wire_simd::scalar_read_varints {
-    parameter "&[u8]"
-    parameter "&mut [u64]"
+    doc `read_varints`, one at a time.
+    parameter bytes "&[u8]"
+    parameter values "&mut [u64]"
     result "Read" "wire_simd::Read"
     clause "ensures"
 }
 public_fn wire_simd::scalar_mask {
-    parameter "&mut [u8]"
-    parameter "u32"
+    doc `mask`, one byte at a time.
+    parameter bytes "&mut [u8]"
+    parameter key "u32"
     clause "ensures"
 }
 crate rangemap

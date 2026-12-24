@@ -4,6 +4,13 @@
 # whose recorded inputs show it, if any do.
 BUGS = {
     "moq_mux_core": [
+        # Gives a payload that ends where it would in the first message.
+        ("whole.rt", "all.push(Sei { kind: it.kind(), payload: Range { start: at + span.start(), end: at + span.end() } });",
+         "all.push(Sei { kind: it.kind(), payload: Range { start: at + span.start(), end: span.end() } });",
+         "whole-sei_messages", "messages-preserved", "annexb"),
+        # Each sample has all those before it too.
+        ("whole.rt", "payload: Range { start: it.payload().start(), end: it.payload().end() },",
+         "payload: Range { start: 0, end: it.payload().end() },", "whole-fragment_frames", "samples-preserved", "fmp4"),
         # Goes on by the size of a box's body, so a box without one is read forever.
         ("fmp4.rt",
          "samples = samples.saturating_add(more);\n        at = atom.body.end();",
@@ -45,6 +52,8 @@ BUGS = {
 
 # The same, of what no contract speaks, so Rattle proves it.
 UNSEEN = [
+    # Says that a decoder can start at any sample.
+    ("moq_mux_core", "whole.rt", "is_keyframe: it.is_keyframe(),", "is_keyframe: true,", "fmp4"),
     # Takes a sample that only says that it depends on others for a keyframe.
     ("moq_mux_core", "fmp4.rt", "const NOT_SYNC: u32 = 0x0101_0000;", "const NOT_SYNC: u32 = 0x0001_0000;", "fmp4"),
     # Has a picture shown again count as a key frame.

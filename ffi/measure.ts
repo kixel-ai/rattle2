@@ -2,8 +2,13 @@
 
 import { readFileSync } from "node:fs";
 import * as Cache from "./web/Cache.ts";
+import * as Claims from "./web/AuthClaims.ts";
 import type { Message } from "./web/Message.ts";
-import { load, read, write } from "./web/index.ts";
+import * as Defaults from "./web/MuxDefaults.ts";
+import * as Timescale from "./web/MuxTimescale.ts";
+import * as Timestamp from "./web/MuxTimestamp.ts";
+import * as Track from "./web/MuxTrack.ts";
+import { load, muxAnnexbUnits, muxFragmentFrames, read, write } from "./web/index.ts";
 
 const isCounting = process.argv[2] === "count";
 let calls: string[] = [];
@@ -80,6 +85,20 @@ function push() {
 }
 push();
 
+// A fragment with one sample, and a unit with its start code.
+const u32 = (it: number) => [it >>> 24, (it >>> 16) & 255, (it >>> 8) & 255, it & 255];
+const box = (kind: string, ...body: number[]) => [...u32(8 + body.length), ...Array.from(kind, (it) => it.charCodeAt(0)), ...body];
+const moof = (offset: number) => {
+	const run = [...u32(0x701), ...u32(1), ...u32(offset), ...u32(3000), ...u32(payload.length), ...u32(0x0200_0000)];
+	const track = box("traf", ...box("tfhd", ...u32(0x02_0000), ...u32(1)), ...box("tfdt", ...u32(0), ...u32(90_000)), ...box("trun", ...run));
+	return box("moof", ...box("mfhd", ...u32(0), ...u32(1)), ...track);
+};
+const fragment = Uint8Array.from([...moof(moof(0).length + 8), ...box("mdat", ...payload)]);
+const unit = Uint8Array.from([0, 0, 0, 1, 0x65, ...payload.subarray(5)]);
+const scale = Timescale.new(90_000)!;
+const video = Track.new(scale, true, Defaults.new(0, 0, 0));
+const claims = { root: "customer/room", publish: ["camera"], subscribe: [""] };
+
 const operations: Record<string, () => void> = {
 	"read GROUP": () => {
 		if (!read("Lite07", "Group", groupBytes).ok) throw new Error();
@@ -97,6 +116,19 @@ const operations: Record<string, () => void> = {
 	"read frame, copied": () => {
 		using chunk = Cache.chunk(cache, newest, 0);
 		if (chunk!.slice().length !== 1200) throw new Error();
+	},
+	"read fragment": () => {
+		const frames = muxFragmentFrames(fragment, undefined, video);
+		if (!frames.ok || frames.value.length !== 1) throw new Error();
+	},
+	"find unit": () => {
+		if (muxAnnexbUnits(unit, true).all.length !== 1) throw new Error();
+	},
+	"rescale time": () => {
+		if (Timestamp.ticks(Timestamp.new(90_000, scale)!, scale) !== 90_000) throw new Error();
+	},
+	"authorize path": () => {
+		if (!Claims.authorize(claims, "customer/room").ok) throw new Error();
 	},
 };
 

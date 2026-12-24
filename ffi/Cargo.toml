@@ -5,10 +5,14 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+moq_auth = { path = "../generated/moq_auth" }
+moq_mux_core = { path = "../generated/moq_mux_core" }
 moq_wire = { path = "../generated/moq_wire" }
 slab = { path = "../generated/slab" }
 
 [dev-dependencies]
+rand = "0.10.5"
+rand_pcg = "0.10.3"
 serde_json = "1"
 swole = "=0.2.0"
 

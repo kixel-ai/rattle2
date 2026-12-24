@@ -1,15 +1,37 @@
 //! Prints what the Rust answers, a JSON value on each line, for the other languages to compare: `vectors MOQ_TXT`.
 //!
-//! Every number is text, as JavaScript's own JSON can't read 64 bits.
+//! Every number is text, as JavaScript's own JSON can't read 64 bits. The calls of `auth` and `mux` are in the form that
+//! `replay::calls` describes.
+
+#[expect(dead_code, reason = "`parity/auth` uses the rest")]
+#[path = "../../parity/auth/src/inputs.rs"]
+mod auth_inputs;
+#[expect(
+    clippy::field_reassign_with_default,
+    clippy::redundant_closure,
+    reason = "the file is Rattle too"
+)]
+#[path = "../../rattle/moq_auth/src/cases.rt"]
+mod cases;
+#[path = "../../rattle/moq_auth/src/leases.rt"]
+mod leases;
+#[path = "../../parity/mux/src/inputs.rs"]
+mod mux_inputs;
+#[path = "../replay/mod.rs"]
+mod replay;
+
+use rand::SeedableRng;
+use rand_pcg::Pcg64Mcg;
+use replay::{api, unhex};
 
 use rattle2_moq::{
     AuthError, Cache, Datagram, Group, GroupId, Kind, Message, Probe, ReadError, TrackId, Version,
     read, write,
 };
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
-const VERSIONS: [Version; 7] = [
+const VERSIONS: [Version; 8] = [
     Version::Lite01,
     Version::Lite02,
     Version::Lite03,
@@ -17,20 +39,13 @@ const VERSIONS: [Version; 7] = [
     Version::Lite05,
     Version::Lite06,
     Version::Lite07,
+    Version::Lite08,
 ];
 
 const KINDS: [Kind; 4] = [Kind::Group, Kind::Probe, Kind::Datagram, Kind::AuthError];
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|it| format!("{it:02x}")).collect()
-}
-
-fn unhex(text: &str) -> Vec<u8> {
-    let pairs = text.as_bytes().chunks(2);
-    pairs
-        .map(|it| std::str::from_utf8(it).expect("ASCII"))
-        .map(|it| u8::from_str_radix(it, 16).expect("hexadecimal"))
-        .collect()
 }
 
 fn option(value: Option<u64>) -> Value {
@@ -279,6 +294,30 @@ fn cache() {
     }
 }
 
+/// Prints the calls that the recorded inputs and random ones make, each once unless it has or gives a value of Rust's.
+fn calls() {
+    replay::recorded();
+    replay::spelled();
+    let mut random = Pcg64Mcg::seed_from_u64(54);
+    for _ in 0..200 {
+        for script in ["claims", "text", "grant", "wire", "lease"] {
+            let input = auth_inputs::random(script, &mut random);
+            replay::answer(script, input.as_bytes());
+        }
+        replay::answer("annexb", &mux_inputs::annexb(&mut random));
+        replay::answer("av1", &mux_inputs::av1(&mut random));
+        replay::answer("fmp4", &mux_inputs::fmp4(&mut random));
+        replay::answer("times", &mux_inputs::times(&mut random));
+    }
+    let mut seen = HashSet::new();
+    for call in replay::calls::take() {
+        let line = call.to_string();
+        if line.contains(r#"{"on":"#) || call.get("gives").is_some() || seen.insert(line.clone()) {
+            println!("{line}");
+        }
+    }
+}
+
 fn main() {
     let recorded = std::env::args().nth(1).expect("the path of moq.txt");
     let recorded = std::fs::read_to_string(recorded).expect("moq.txt");
@@ -312,4 +351,5 @@ fn main() {
         reads(&bytes);
     }
     cache();
+    calls();
 }

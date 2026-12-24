@@ -155,6 +155,14 @@ relay-process *args:
     parity/relay/fetch.sh
     cd .tmp/relay/moq && nix develop --command quest gate {{ justfile_directory() }}/parity/relay/process.sh {{ args }}
 
+# Prove rattle/native_ffi, which calls rustls, rind and UDP in C, with the pinned Rattle. Compare its axioms with the committed ones, run it, and check that planted bugs are refused.
+native-ffi: toolchain
+    quest gate rattle/native_ffi.sh
+
+# Compare calls between native Rattle and foreign code with the same work in Rust alone (sim or bench).
+native-ffi-bench mode *args: toolchain
+    nix develop .#bench --command quest gate rattle/native_bench.sh {{ mode }} {{ args }}
+
 # Prove rattle/native_relay, a relay on epoll with no foreign code, compile it at -O3, and test it over loopback.
 native-relay: toolchain
     quest gate rattle/native_relay/run.sh
@@ -178,6 +186,16 @@ slab-bench mode *args:
 # Measure the TypeScript and Python of rattle2-moq: the size of the .wasm, calls and copies across the boundary, and times.
 ffi-measure:
     quest gate ffi/measure.sh
+
+# Check that TypeScript, Python and C each notice a swapped parameter name and a wrong discriminant.
+ffi-bugs:
+    quest gate ffi/planted.sh
+
+# Compare the same calls with moq's own TypeScript, and list how that differs. It gets moq from GitHub and zod from npm.
+ffi-js:
+    parity/js/fetch.sh
+    cargo run -q --release -p rattle2-moq --example vectors -- rattle/moq_wire/moq.txt >.tmp/js/vectors.jsonl
+    quest gate node --disable-warning=ExperimentalWarning parity/js/compare.ts .tmp/js/vectors.jsonl .tmp/js/moq/js
 
 # Time the same calls from Rust.
 ffi-bench:

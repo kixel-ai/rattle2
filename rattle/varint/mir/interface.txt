@@ -1,17 +1,21 @@
 public_fn varint::value {
-    parameter "&[u8]"
+    doc The number that is read, or 0.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn varint::rest {
-    parameter "&[u8]"
+    doc How many bytes are left behind it, and one more, or 0 if there is no number.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn varint::size {
-    parameter "&[u8]"
+    doc How many bytes a number takes, or 0 if the form doesn't have it.
+    parameter bytes "&[u8]"
     result "u64"
 }
 public_fn varint::written {
-    parameter "&[u8]"
+    doc A hash of the bytes that a number is written as, and of zeros after those, or 0.
+    parameter bytes "&[u8]"
     result "u64"
 }
 crate kio

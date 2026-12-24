@@ -1,0 +1,132 @@
+//! Runs a TLS handshake, and sends QUIC packets that its keys protect over the loopback interface, in one batch of runs
+//! that the kernel cuts up and joins again. It exits with 0, or with the number of the first check that fails.
+#![targets("x86_64-linux")]
+#![never_panics]
+
+use native_crypto::{Keys, handshake, new_identity};
+use native_crypto::packet::{open, seal};
+use native_udp::{Entry, Socket};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+
+const RUNS: usize = 4;
+/// How many packets each run has.
+const RUN: usize = 16;
+const PAYLOAD: usize = 1174;
+/// A payload with its header of 10 bytes and its tag of 16.
+const PACKET: usize = 1200;
+/// The most that one entry can take.
+const ROOM: usize = 65535;
+
+fn payload(number: u64) -> [u8; PAYLOAD] {
+    let mut all = [0; PAYLOAD];
+    'bytes: for at in 0..PAYLOAD {
+        all[at] = ((number % 256 + at as u64) % 256) as u8;
+    }
+    all
+}
+
+/// Seals all runs, one after another.
+fn seal_all(keys: &Keys) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    'packets: for number in 0..(RUNS * RUN) as u64 {
+        if !seal(&mut bytes, keys, number, &payload(number)) {
+            return Vec::new();
+        }
+    }
+    bytes
+}
+
+fn runs(to: SocketAddr) -> Vec<Entry> {
+    let address = match to.ip() {
+        IpAddr::V4(ip) => ip.to_ipv6_mapped().octets(),
+        IpAddr::V6(ip) => ip.octets(),
+    };
+    let mut entries = Vec::new();
+    'runs: for run in 0..RUNS as u32 {
+        entries.push(Entry {
+            address,
+            start: run * (RUN * PACKET) as u32,
+            len: (RUN * PACKET) as u32,
+            segment: PACKET as u16,
+            port: to.port(),
+            ecn: run % 4,
+        });
+    }
+    entries
+}
+
+/// Opens the packets of one run, and returns the number after them, or none if one isn't as it was sent.
+fn open_run(run: &mut [u8], keys: &Keys, first: u64) -> Option<u64> {
+    let mut left = run;
+    let mut next = first;
+    'run: while left.len() >= PACKET {
+        let (packet, rest) = left.split_at_mut(PACKET);
+        let (number, plain) = open(packet, keys, next)?;
+        if number != next || plain != &payload(next) {
+            return None;
+        }
+        next = next.checked_add(1)?;
+        left = rest;
+    }
+    if left.is_empty() { Some(next) } else { None }
+}
+
+/// Receives until all has come, with the ECN bits that `runs` set.
+#[unconfined]
+fn receive_all(socket: &Socket, keys: &Keys) -> bool {
+    let mut bytes = Vec::new();
+    bytes.resize_with_copies(2 * RUNS * ROOM, 0);
+    let mut next = 0;
+    'batches: while next < (RUNS * RUN) as u64 {
+        let mut entries = Vec::new();
+        'room: for at in 0..(2 * RUNS) as u32 {
+            entries.push(Entry { address: [0; 16], start: at * ROOM as u32, len: ROOM as u32, segment: 0, port: 0, ecn: 0 });
+        }
+        if !socket.wait() {
+            return false;
+        }
+        let Ok(count) = socket.receive(&mut entries, &mut bytes) else { return false };
+        'entries: for at in 0..count {
+            let it = entries[at];
+            if it.ecn as u64 != next / RUN as u64 % 4 {
+                return false;
+            }
+            let start = it.start as usize;
+            let Some(after) = open_run(&mut bytes[start..start + it.len as usize], keys, next) else { return false };
+            next = after;
+        }
+    }
+    true
+}
+
+/// Sends from one socket of this address to another.
+#[unconfined]
+fn exchange(ip: IpAddr, from: &Keys, to: &Keys, coalesces: bool) -> bool {
+    let Ok(sender) = Socket::bind(SocketAddr::new(ip, 0), false) else { return false };
+    let Ok(receiver) = Socket::bind(SocketAddr::new(ip, 0), coalesces) else { return false };
+    let Ok(address) = receiver.local_addr() else { return false };
+    if sender.send(&runs(address), &seal_all(from)) != Ok(RUNS) {
+        return false;
+    }
+    receive_all(&receiver, to)
+}
+
+#[unconfined]
+fn main() -> u8 {
+    let identity = new_identity();
+    let Some((client, server)) = handshake(&identity, b"from the client", b"from the server") else { return 1 };
+    // Each exchange numbers its packets from 0, so none uses the key of another.
+    let Some((client_v6, server_v6)) = handshake(&identity, b"from the client", b"from the server") else { return 1 };
+    let (v4, v6) = (IpAddr::V4(Ipv4Addr::LOCALHOST), IpAddr::V6(Ipv6Addr::LOCALHOST));
+    if !exchange(v4, &client, &server, true) {
+        2
+    } else if !exchange(v4, &server, &client, false) {
+        3
+    } else if !exchange(v6, &client_v6, &server_v6, true) {
+        4
+    } else if !exchange(v6, &server_v6, &client_v6, false) {
+        5
+    } else {
+        0
+    }
+}

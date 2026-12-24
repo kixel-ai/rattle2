@@ -18,6 +18,8 @@ mod test;
 pub enum Was {
     /// Rattle proved its MIR.
     Proven,
+    /// Rattle proved its MIR, given what it assumes of foreign code.
+    Conditional,
     /// Its tests passed.
     Tested,
     /// A trial found nothing.

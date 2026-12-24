@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.native_ffi.crate.given use receive_all-given
+from RattleGenerated.Prelude use Some, length, ℕ, ⊤, ◌+◌, ◌<◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?
+
+abbrev pub receive_all {𝓁} : receive_all-given {𝓁, _}
+receive_all = record {
+  batches = λ _. ⊤;
+  room = λ _. ⊤;
+  -- What the C says of each entry that it filled.
+  entries = λ now. (now.entries-end ≤ length now.entries)
+    × ((i : ℕ) (it : _) → i < now.entries-end → get_elem? now.entries i ≡ Some it
+      → it.start + it.len ≤ length now.bytes);
+}

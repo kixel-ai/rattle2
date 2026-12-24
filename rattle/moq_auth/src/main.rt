@@ -9,6 +9,7 @@ pub mod access;
 mod api;
 mod cases;
 pub mod claims;
+pub mod decide;
 pub mod error;
 pub mod grant;
 pub mod leaf;

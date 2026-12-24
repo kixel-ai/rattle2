@@ -2,22 +2,64 @@
 from RattleGenerated.Prelude use ThisTarget
 mod Declaring ⦃this_target : ThisTarget⦄ where
 
-from RattleGenerated.Prelude use [], ◌++◌, ◌≡◌, ◌∷◌
+from RattleGenerated.Prelude use [], ◌++◌, ◌≡◌, ◌∷◌, ◌*◌, ◌+◌, ◌/◌
 from Rattle.core.specs.Lemmas.Auto use auto
 use Rattle.mux_init.crate.needs as needs
-from Rattle.mux_init.specs use item
-from std.List use append-nil, append_assoc
+from Prim.Native.Nat use ℕ
+from native.Nat use div-add-mod, mul-add-mod_self_left
+from std.Logic use inl, inr
+from Rattle.mux_init.specs use Divides, Item, boxes, item
+from std.List use List, append-nil, append_assoc
+from std.Path use refl
 
 pub entry-put_colour-returns {𝓁} : needs.entry-put_colour-returns-goal {𝓁}
 entry-put_colour-returns known is =
     ([ item 0x636f6c72 known.borrow-push.new ],
      grind (auto, append-nil, known.add.ensures.value is, known.as_slice.ensures.value))
 
+boxes-append : (some more : List Item) → boxes (some ++ more) ≡ boxes some ++ boxes more
+boxes-append [] more = refl
+boxes-append (it ∷ rest) more = grind (boxes-append rest more, append_assoc)
+
+pub entry-put_spacing-returns {𝓁} : needs.entry-put_spacing-returns-goal {𝓁}
+entry-put_spacing-returns known is =
+    ([ item 0x70617370 known.borrow-put-2.new ],
+     grind (auto, append-nil, append_assoc, known.put_box.ensures.value, known.as_slice.ensures.value))
+
 pub entry-video_entry-returns {𝓁} : needs.entry-video_entry-returns-goal {𝓁}
 entry-video_entry-returns known entry is =
     let (more, more_is) = known.put_colour.ensures.value known.in_ok-put_colour.is in
-    (known.args.width, known.args.height, known.match-codec.value-field-1, known.as_slice-2.result.now, more,
-     grind (auto, append-nil, append_assoc, is, more_is, known.add.ensures.value known.in_ok-add.is, known.put_picture.ensures))
+    let (last, last_is) = known.put_spacing.ensures.value (grind (auto, known.ok_or-2.ensures.value, known.in_ok-ok_or-3.is)) in
+    (known.args.width, known.args.height, known.match-codec.value-field-1, known.as_slice-2.result.now, more ++ last,
+     grind (auto, append-nil, append_assoc, is, more_is, last_is, boxes-append more last,
+       known.add.ensures.value known.in_ok-add.is, known.put_picture.ensures))
+
+pub entry-divisor-steps-preserved {𝓁} : needs.entry-divisor-steps-preserved-goal {𝓁}
+entry-divisor-steps-preserved known it (x, whole) (y, rest) =
+    known.steps.invariant it (x * (known.steps.a / known.steps.b) + y, grind (auto, whole, rest)) (x, whole)
+
+pub entry-divisor-returns {𝓁} : needs.entry-divisor-returns-goal {𝓁}
+entry-divisor-returns known = known.steps.invariant known.steps.a (1, grind auto) (0, grind (auto, known.steps-test.is))
+
+exact : (divisor : ℕ) {whole : ℕ} → Divides divisor whole → divisor * (whole / divisor) ≡ whole
+exact divisor {whole} (times, is) = grind (div-add-mod whole divisor, mul-add-mod_self_left divisor times 0, is)
+
+-- Both sides have the same common divisor.
+ratio : (divisor wide high across down : ℕ) → divisor * wide ≡ across → divisor * high ≡ down → wide * down ≡ high * across
+ratio divisor wide high across down first second = grind (first, second)
+
+pub entry-spacing-returns {𝓁} : needs.entry-spacing-returns-goal {𝓁}
+entry-spacing-returns known wide high is =
+    let (first, second) = known.divisor-common.ensures.value in
+    let common = known.divisor-common.result in
+    elim known.if-wide-high.branch
+      [ inl way ↦ grind (auto, is, way.value-is)
+      | inr way ↦
+          (known.in_ok-aspect.field-0, known.in_ok-aspect.is,
+           ratio common wide high _ _
+             (grind (auto, is, way.value-is, exact common first, known.try_from.ensures.value, known.ok.ensures.value, known.in_ok-ok.is))
+             (grind (auto, is, way.value-is, exact common second, known.try_from-2.ensures.value, known.ok-2.ensures.value, known.in_ok-ok-2.is)),
+           grind (auto, is, way.value-is, way.if-wide-high.is)) ]
 
 pub entry-audio_entry-returns {𝓁} : needs.entry-audio_entry-returns-goal {𝓁}
 entry-audio_entry-returns known entry skipped is =

@@ -86,15 +86,33 @@ pub fn hvcc(record: &[u8]) -> Option<Vec<u8>> {
     out.push(it.byte()? | 0xf8);
     out.push(it.byte()? | 0xf8);
     out.extend_from_slice(it.take(3)?);
+    copy_arrays(&mut it, &mut out)?;
+    Some(out)
+}
+
+/// An `lhvC` as mp4-atom writes it, which has what a second eye's layer needs.
+pub fn lhvc(record: &[u8]) -> Option<Vec<u8>> {
+    let mut it = Reader { rest: record };
+    let mut out = Vec::with_capacity(record.len());
+    out.push(it.byte()?);
+    put_half(&mut out, it.half()? | 0xf000);
+    out.push(it.byte()? | 0xfc);
+    out.push(it.byte()? | 0xc0);
+    copy_arrays(&mut it, &mut out)?;
+    Some(out)
+}
+
+/// Copies parameter sets of H.265, how many kinds there are ahead of them.
+fn copy_arrays(it: &mut Reader<'_>, out: &mut Vec<u8>) -> Option<()> {
     let arrays = it.byte()?;
     out.push(arrays);
     'arrays: for _ in 0..arrays {
         out.push(it.byte()? & 0xbf);
         let count = it.half()?;
-        put_half(&mut out, count);
-        copy_units(&mut it, count as usize, &mut out)?;
+        put_half(out, count);
+        copy_units(it, count as usize, out)?;
     }
-    Some(out)
+    Some(())
 }
 
 /// Why an Opus head is refused (RFC 7845, section 5.1).
@@ -132,6 +150,20 @@ fn is_ambisonic(count: usize) -> bool {
     matches!(count, 4 | 9 | 16 | 25 | 36 | 49 | 64 | 81 | 100 | 121 | 144 | 169 | 196 | 225)
 }
 
+/// Whether a table names only channels that so many streams have, of which some are coupled.
+pub fn is_mapping(streams: u8, coupled: u8, table: &[u8]) -> bool {
+    let decoded = streams as u16 + coupled as u16;
+    if streams == 0 || coupled > streams || decoded > 255 {
+        return false;
+    }
+    'table: for it in table.iter() {
+        if *it != 255 && *it as u16 >= decoded {
+            return false;
+        }
+    }
+    true
+}
+
 fn mapping(family: u8, streams: u8, coupled: u8, table: &[u8]) -> Result<Vec<u8>, OpusError> {
     if family == 0 || family == 3 {
         return Err(OpusError::Family);
@@ -140,14 +172,8 @@ fn mapping(family: u8, streams: u8, coupled: u8, table: &[u8]) -> Result<Vec<u8>
     if count == 0 || count > 255 || family == 1 && count > 8 || family == 2 && !is_ambisonic(count) {
         return Err(OpusError::Channels);
     }
-    let decoded = streams as u16 + coupled as u16;
-    if streams == 0 || coupled > streams || decoded > 255 {
+    if !is_mapping(streams, coupled, table) {
         return Err(OpusError::Table);
-    }
-    'table: for it in table.iter() {
-        if *it != 255 && *it as u16 >= decoded {
-            return Err(OpusError::Table);
-        }
     }
     let mut out = Vec::with_capacity(count + 3);
     out.push(family);
@@ -233,7 +259,7 @@ fn put_group(out: &mut Vec<u8>, size: u32) {
 }
 
 /// Adds a descriptor of MPEG-4, whose size takes 7 bits of a byte, and as many bytes as it needs.
-fn put_descriptor(out: &mut Vec<u8>, tag: u8, body: &[u8]) -> Option<()> {
+pub fn put_descriptor(out: &mut Vec<u8>, tag: u8, body: &[u8]) -> Option<()> {
     let size = u32::try_from(body.len()).ok()?;
     out.push(tag);
     put_group(out, size / 0x1000_0000);

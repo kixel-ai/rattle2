@@ -6,7 +6,7 @@ The fMP4 writer declares a video whose catalog leaves out its codec record or it
 
 ## Plan
 
-- **The record** of H.264 and H.265 in Annex B (`VideoTransform` in [`source.rs`](https://github.com/moq-dev/moq/blob/2e5af74809cea837435169bdcf2351b4b88d3d07/rs/moq-mux/src/container/source.rs)): port what builds an `avcC` or `hvcC` from the codec's name (`catalog_avcc`, `catalog_hvcc`) or from a keyframe's parameter sets (`Avc1`, `Hvc1`), and what keeps those sets in the samples (`InBand`). `moq_mux_core` already has the start codes and length prefixes. **Prove** that each other unit of a frame is still there, in order, and that the sets which are kept have a bound.
+- **The record** of H.264 and H.265 in Annex B (`VideoTransform` in [`source.rs`](https://github.com/moq-dev/moq/blob/ed17f7d78b3229b9f5ecf359b1d1b74a91225427/rs/moq-mux/src/container/source.rs)): port what builds an `avcC` or `hvcC` from the codec's name (`catalog_avcc`, `catalog_hvcc`) or from a keyframe's parameter sets (`Avc1`, `Hvc1`), and what keeps those sets in the samples (`InBand`). `moq_mux_core` already has the start codes and length prefixes. **Prove** that each other unit of a frame is still there, in order, and that the sets which are kept have a bound.
 - **The size:** port `codec_dimensions` and `in_band_dimensions` to a small crate beside `mux_init`, as one function from a codec, its record and a payload to a size:
   - **H.264 and H.265:** the sequence parameter set in the `avcC` or `hvcC` record, or the last one in a keyframe that carries its own. Read it by `kodecs_h264` and `kodecs_h265`.
   - **AV1:** the sequence header by `av1_sequence`, and the first frame's header if that has its own size (`frame_size`).

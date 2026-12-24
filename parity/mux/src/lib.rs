@@ -2,6 +2,7 @@
 
 mod inits;
 mod inputs;
+mod loose;
 mod scripts;
 #[path = "../../words.rs"]
 mod words;
@@ -151,6 +152,9 @@ fn outcome(name: &str, answer: &[u8]) -> String {
             0 => format!("error {}", answer[answer.len() - 1]),
             tracks if answer.windows(4).any(|it| it == b"edts") => {
                 format!("{tracks} tracks, edited")
+            }
+            tracks if answer.windows(4).any(|it| it == b"sv3d" || it == b"vexu") => {
+                format!("{tracks} tracks, spatial")
             }
             tracks => format!("{tracks} tracks"),
         },
@@ -313,7 +317,7 @@ fn record(target: &Target) {
     for _ in 0..100_000 {
         let input = (target.input)(&mut random);
         // The interpreter is slow.
-        if input.len() > if target.name == "pass" { 700 } else { 300 } {
+        if input.len() > if target.name == "pass" { 1400 } else { 300 } {
             continue;
         }
         if inits::is_refused(target.name, &(target.port)(&input)) {
@@ -357,6 +361,9 @@ pub fn run() {
             Work::Compare(count) => {
                 if target.name == "remux" {
                     fixtures(target);
+                }
+                if target.name == "pass" {
+                    inits::files(target.port, target.real);
                 }
                 fuzz(target, count);
             }

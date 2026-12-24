@@ -2364,11 +2364,12 @@ As in moq, `authorize` doesn't check the token's root. [A malformed one](rattle/
 
 ## A relay that leaves
 
-What [`moq-relay`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-relay) decides when it is stopped, when a new one takes its place, and when the token of a link to another relay changes. Each part has one owner and gets the time as an argument. Rust carries out what it says: DNS, TLS, GOAWAYs on the wire, Unix sockets and file descriptors stay there.
+What [`moq-relay`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-relay) decides when it is stopped, when a new one takes its place, which other relays it dials, and when the token of such a link changes. Each part has one owner and gets the time as an argument. Rust carries out what it says: DNS, TLS, GOAWAYs on the wire, Unix sockets and file descriptors stay there.
 
 | Crate | Decides | Ports |
 |---|---|---|
-| [`moq_drain`](rattle/moq_drain) | Who gets a GOAWAY, who is closed, and when a drain is over | [`shutdown.rs`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-relay/src/shutdown.rs) |
+| [`moq_drain`](rattle/moq_drain) | Who gets a GOAWAY, who is closed, and when a drain is over. The links to other relays may have a drain of their own, and one session can have to reconnect while the relay goes on | [`shutdown.rs`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-relay/src/shutdown.rs), and what `drain` in [`relay.rs`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-relay/src/relay.rs) and a lease in [`connection.rs`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-relay/src/connection.rs) do with it |
+| [`moq_dial`](rattle/moq_dial) | Which relays are dialed, and when a dial starts, changes or stops, as the configuration, the API's list, handles and the local network ask | `DialSources` and `DialMap` in [`cluster.rs`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-relay/src/cluster.rs) |
 | [`moq_handoff`](rattle/moq_handoff) | Which sockets the old relay sends, when it stops to accept, and what the new one adopts | [`handoff.rs`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-relay/src/handoff.rs) |
 | [`moq_rotate`](rattle/moq_rotate) | When a link asks, dials, waits, and lets its old connection go | `run_remote_session` and `Redial` in [`cluster.rs`](https://github.com/moq-dev/moq/blob/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-relay/src/cluster.rs) |
 
@@ -2380,18 +2381,23 @@ What [`moq-relay`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137
 | **A drain has one deadline**, fixed when it starts, over any run of calls ([`one_deadline`](rattle/moq_drain/specs/Theorems.antt)). Each GOAWAY says how much of that is left, also to a session that is served later. From the deadline on, nobody gets in, and `next` names each session that is still open until none is left that wasn't closed. A link that is still being dialed ends as soon as the drain starts ([`Does`, `IsQuiet`](rattle/moq_drain/specs/Drain.antt)) | **Proven**, if Rust calls `next` at the deadline and closes what it names |
 | **No session gets two GOAWAYs**, and one that was open when it stopped waiting for its own got exactly one ([`at_most_one`, `exactly_one`](rattle/moq_drain/specs/Theorems.antt)) | **Proven**, for any number of sessions |
 | **A drain is over once the last session has left**, and stays so. Nobody gets in after that | **Proven** |
+| **A session that has to reconnect** gets its one GOAWAY and a deadline of its own. A drain that starts meanwhile sends no other, closes it by the sooner of the two deadlines, and counts it as forced if one of them had to ([`Reconnects`, `is_forced`](rattle/moq_drain/specs/Drain.antt)) | **Proven**, if Rust also calls `next` when `wake` says so |
+| **With two drains, each session is in exactly one.** The first never sends a link a GOAWAY, and admits nobody new on a public port once it has started. A dialed link is released early only when neither has an accepted session open. Over any run of calls on both, each keeps its own deadline and nobody gets two GOAWAYs ([`Drains`](rattle/moq_drain/src/drains.rt), [`one_of_both`, `own_deadline`](rattle/moq_drain/specs/Pair.antt)) | **Proven** |
+| **Each relay that a source wants has one dial, and no other has any.** A relay never dials itself. If the source that the dial follows lets go, the first that is left takes over: the configuration, the API, a handle, the local network ([`Dials`](rattle/moq_dial/src/dials.rt), [theorems](rattle/moq_dial/specs/Theorems.antt)) | **Proven** |
+| **A dial always has the newest target**, and only other rights replace it. One that gave up starts again once more than its token changed. Once the links' drain has started, no source changes the set | **Proven**, if Rust reports with `ended` that a dial gave up before it tells of the next change |
+| **A stranger on the local network can't fill the set.** It has at most as many relays from there as the caller says, and finds them by SipHash, whose seeds Rust has to draw at random. Rust also has to limit how long a name and an address from there are. The other sources belong to the operator, so nothing limits them | **Proven**, but for how well SipHash spreads names |
 | **The old relay accepts on all its sockets until the new one confirms**, which counts only after all were sent. That stays so if the new one stops halfway ([`Giver`](rattle/moq_handoff/src/giver.rt)) | **Proven** |
 | **A new relay that hangs is given up** at a time that is fixed when it connects. Until then the old one neither drains for want of a successor nor gives its sockets to be closed, as the new one may have yet to receive some | **Proven**, if Rust calls `due` when `wake` says so |
 | **The new relay can confirm only with all sockets**, and gives each on or back to be closed: to the listener that asked, or as not wanted ([`Taker`](rattle/moq_handoff/src/taker.rt)) | **Proven** |
 | **A link's live connection goes only when a new one serves**, by a deadline of its own. Whatever else happens to its token or its dials, the live one stays, unless it ends by itself or the relay stops ([`Rotation`](rattle/moq_rotate/src/rotation.rt)) | **Proven** |
 | **Only an answer to the newest token counts.** Each ask has a number, and an answer to an older one changes nothing, or the link would settle on a token that the peer refused | **Proven** |
-| **No connection or socket is lost.** A contract says where each goes, and the crates don't know that one can be dropped, so the compiler refuses code that does | **Proven**. Rust still has to close what it is given |
+| **No connection, socket or dial is lost.** A contract says where each goes, and the crates don't know that one can be dropped, so the compiler refuses code that does | **Proven**. Rust still has to close what it is given |
 | **Two relays never leave a socket without an owner**, the old one goes only once the new one serves or nobody takes over, and the handoff ends if nobody is killed, stopped or slow | **Tested** by [`klaw`](generated/moq_relay/tests/handoff.rs), on every schedule of three sockets, up to three new relays in a row, up to two kills, a relay that is slow, and an old one that is left or stopped at any time. It has to find three bugs: both relays close the sockets, the new one confirms before it serves, and the old one exits while the new one is taking over |
-| The Rust answers as Rattle's interpreter and as `moq-relay` | **Tested** on [800 recorded scripts](rattle/moq_relay/moq.txt) and [1,986 inputs](rattle/moq_relay/mir/cases.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on some of them in Miri, and by `just parity moq_relay` on 1,000 random scripts of each of four kinds, with `moq-relay`'s own sessions, simulator and Unix sockets |
+| The Rust answers as Rattle's interpreter and as `moq-relay` | **Tested** on [1,200 recorded scripts](rattle/moq_relay/moq.txt) and [2,982 inputs](rattle/moq_relay/mir/cases.txt) in debug, release, AddressSanitizer, wasm32 and armv7, on some of them in Miri, and by `just parity moq_relay` on 1,000 random scripts of each of six kinds, with `moq-relay`'s own sessions, simulator and Unix sockets |
 
 **What no step can prevent:** if the old relay is killed before the new one has the sockets, the system closes them. The old relay also goes by what the new one said, even if that one has been killed since. `klaw` leaves both out.
 
-**Not compared with `moq-relay`:** the time limit of a successor, which moq doesn't have, the deadline of a replaced connection that still carries something, and what a link does when its live connection ends by itself. Then the one that is being set up is the live one, and if that fails, the link has ended too. Rust has to say so with `lost`, and not with `failed`.
+**Not compared with `moq-relay`:** the time limit of a successor, which moq doesn't have, the deadline of a replaced connection that still carries something, and what a link does when its live connection ends by itself. Then the one that is being set up is the live one, and if that fails, the link has ended too. Rust has to say so with `lost`, and not with `failed`. Nor are a report that a dial gave up which comes after another has replaced it, and the limit on the local network, which moq doesn't have.
 
 **It differs from `moq-relay`:**
 
@@ -2399,8 +2405,9 @@ What [`moq-relay`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137
 - A session whose handshake ends after the deadline is refused. moq serves it, and closes it at once.
 - While it dials a connection with a new token, the live one isn't given that token too. moq does that and ignores the answer.
 - If a link's live connection ends by itself, those that it replaced are given back with their deadlines. moq drops them.
+- It dials at most as many relays from the local network as the caller says, and refuses the rest. moq has no limit.
 
-Not ported: a lease that reconnects, and the two phases in which a whole cluster shuts down.
+**What stays in Rust:** mDNS, fetching the API's list, and bringing each relay's URL to one spelling, by which the set knows it.
 
 ## MSF catalogs
 
@@ -2746,7 +2753,7 @@ The structs are plain in Rust, with public fields. What differs from kodecs:
 
 ## Media parsers
 
-What [`moq-mux`](https://github.com/moq-dev/moq/tree/2e5af74809cea837435169bdcf2351b4b88d3d07/rs/moq-mux) does to media without any IO, in [`moq_mux_core`](rattle/moq_mux_core): H.264 and H.265 units, AV1 units, fragmented MP4, edit lists, and the arithmetic of timestamps. [`rattle-mux`](mux) is that in safe Rust. It borrows what it reads:
+What [`moq-mux`](https://github.com/moq-dev/moq/tree/ed17f7d78b3229b9f5ecf359b1d1b74a91225427/rs/moq-mux) does to media without any IO, in [`moq_mux_core`](rattle/moq_mux_core): H.264 and H.265 units, AV1 units, fragmented MP4, edit lists, and the arithmetic of timestamps. [`rattle-mux`](mux) is that in safe Rust. It borrows what it reads:
 
 ```rust
 for unit in rattle_mux::annexb::units(&stream) { /* &[u8], or why it can't be read */ }
@@ -2789,10 +2796,10 @@ It differs from moq-mux in this: it refuses a unit of over 256 MiB, names what i
 
 ## Fragment writer
 
-What moq-mux's [`container/fmp4`](https://github.com/moq-dev/moq/tree/2e5af74809cea837435169bdcf2351b4b88d3d07/rs/moq-mux/src/container/fmp4) does to write a stream of CMAF. [`moq_mux_fmp4`](rattle/moq_mux_fmp4) is the program that we translate:
+What moq-mux's [`container/fmp4`](https://github.com/moq-dev/moq/tree/ed17f7d78b3229b9f5ecf359b1d1b74a91225427/rs/moq-mux/src/container/fmp4) does to write a stream of CMAF. [`moq_mux_fmp4`](rattle/moq_mux_fmp4) is the program that we translate:
 
 - **Fragments:** [`mux_write`](rattle/mux_write) writes one, [`mux_timing`](rattle/mux_timing) finds the durations that nobody gave, and [`mux_cut`](rattle/mux_cut) cuts a segment into fragments or parts.
-- **Init segment:** [`mux_init`](rattle/mux_init) declares tracks from their catalog, [`mux_carry`](rattle/mux_carry) takes over the segment that a catalog's entry has, and [`mux_scale`](rattle/mux_scale) finds a track's scale and cadence.
+- **Init segment:** [`mux_init`](rattle/mux_init) declares tracks from their catalog, [`mux_carry`](rattle/mux_carry) takes over the segment that a catalog's entry has, whoever wrote it, and [`mux_scale`](rattle/mux_scale) finds a track's scale and cadence.
 - **Streams:** [`mux_order`](rattle/mux_order) decides which track's fragment is next, in steps without IO.
 
 | Claim | How we know |
@@ -2802,25 +2809,34 @@ What moq-mux's [`container/fmp4`](https://github.com/moq-dev/moq/tree/2e5af74809
 | **Our [own reader](#media-parsers) reads it**, and gives back the same payload, times, durations and keyframes, if each frame has a duration and its time is in the track's scale ([`reread`](rattle/mux_write/src/reread.rt)) | **Proven**, by a function that calls both crates |
 | A segment that is cut into parts loses nothing: each frame and each byte is in one part, in order, and a part decodes from where the one before it ended ([`Parts`](rattle/mux_cut/src/parts.rt)) | **Proven** |
 | **An init segment is exactly [the boxes that we specify](rattle/mux_init/specs/Lib.antt)**, each as long as it says. Each track has its own number and scale, the movie has the first one's scale, and the next free number is past all | **Proven**, down to the box that a sample entry has for its codec's record. What is in that record, and how large the picture is, is **tested** |
-| The brands, `hdlr` and `minf` of a segment that is taken over are in it, byte for byte ([`Carries`](rattle/mux_carry/specs/Lib.antt)) | **Proven**. The fields that change are **tested** |
+| Of a segment that is taken over, the brands, the `hdlr` and the sample entry's fields and boxes are its own, byte for byte ([`Carries`](rattle/mux_carry/specs/Lib.antt)), and [the track is declared with them](rattle/mux_carry/src/lib.rt) | **Proven**, but for what is in an `esds`, whose sizes are written anew. Which boxes are kept, left out or refused, and what the tables and the headers say, is **tested** |
+| With the shape of a sample that [`spacing`](rattle/mux_init/src/entry.rt) gives for `pasp`, the picture has exactly the aspect that the catalog says | **Proven**. That it is in lowest terms, and where the box goes, is **tested** |
 | If a video's scale follows from its framerate, a frame lasts a whole number of ticks to within a nanosecond, which 32 bits hold | **Proven**. A source's own scale, and audio's, are taken as they are |
 | **A stream loses no frame and writes none twice.** Each frame that a track takes is in one fragment of that track, in order and with its bytes, or is still held, and nothing is held once a stream whose init segment was written says that it's done ([`Order`](rattle/mux_order/src/order.rt)) | **Proven**, for each step. That the steps get to an end, and that the caller stops on an error, are **tested** |
 | Which durations it finds, where it cuts, and which track is next | **Tested** only |
-| It writes the same bytes as moq-mux, and refuses the same | **Tested** by `just parity moq_mux_fmp4`: 24 million random scripts for fragments, a million each for scales, init segments, segments taken over and streams of up to three tracks, and each fragment in moq-mux's own `.mp4` files, written again in 4,096 ways |
+| It writes the same bytes as moq-mux, and refuses the same | **Tested** by `just parity moq_mux_fmp4`: 24 million random scripts for fragments, a million each for scales and streams of up to three tracks, 200,000 each for init segments and segments taken over, 7,400 variants of [38 init segments that other packagers wrote](parity/mux/inits), and each fragment in moq-mux's own `.mp4` files, written again in 4,096 ways |
 
-We planted a box that is a byte too short, a scale from the wrong track and a frame that is skipped, each once where a proof covers it and once where none does. The proofs failed, and `just parity` saw the others.
+We planted a box that is a byte too short, a scale from the wrong track and a frame that is skipped, each once where a proof covers it and once where none does. The proofs failed, and `just parity` saw the others. It also saw a `pasp` that isn't in lowest terms, and a `trex` of another packager that is ignored.
 
 A few things differ from moq-mux:
 
 - A fragment whose data offset needs 32 bits is an error. moq-mux writes it as a negative number.
 - A payload that isn't as long as its frames say is an error. In moq-mux each frame has its own.
-- moq-mux decodes a segment that it takes over and encodes it again, with 10,000 lines of mp4-atom that know `moov`. We copy the boxes that say what a sample is. So we only take one track in the form that moq-mux's importer publishes, and refuse any other as `Unsupported`. None of 20,000 published ones was refused.
-- As in moq-mux, a frame that comes before anything described its track isn't taken. If every track ends and one was never described, there is no init segment, and what the others still hold is dropped. That is an error only if a fragment was waiting.
+- moq-mux decodes a segment that it takes over and encodes it again, with 10,000 lines of mp4-atom that know `moov`. We copy the boxes that say what a sample is, and leave out what moq-mux drops, such as `free`, `pssh` and `udta`. What it would change is `Unsupported` here:
+  - boxes in an unusual place or with unusual fields, and padding of under 8 bytes inside of a box
+  - `cslg`, `subs`, `saiz`, `saio`, `senc`, and a `meta` in the `trak`
+  - a codec other than H.264, H.265, AV1, VP8, VP9, Opus, AAC, FLAC, AC-3 and E-AC-3, and the extension of E-AC-3's record that says how many objects it has
+  - boxes in `sv3d` and `vexu` that mp4-atom doesn't know, or in another order than its own
+  - more than one `trex` for a track
+- A segment without `mvex` gets the usual `trex`, as from moq-mux's `Export`. Its `Muxer` leaves `mvex` out.
+- A segment with no track or with several is an error, as in `Export`. `Muxer::init` [takes it](https://github.com/moq-dev/moq/issues/13570).
+- As in moq-mux, a frame that comes before anything described its track isn't taken. If every track ends and one was never described, there is no init segment, and what the others still hold is dropped. That is an error only if a fragment was waiting, so [a stream can end without one although frames are missing](https://github.com/moq-dev/moq/issues/13569).
+- **What bounds a fragment** is its group, a video's next keyframe, or the duration that the caller sets. Until the init segment is written, each track also holds only so many bytes, which the caller sets too. After that, a group without keyframes and without a duration makes one fragment as long as the group, as in moq-mux.
 - Not ported: the subscriptions of `Export`, how it follows a catalog or a keyframe that describes a track anew, its limit of 30 seconds for the init segment, and a size that only a video's codec record says.
 
 ## Jitter buffer
 
-moq-mux's [`jitter`](https://github.com/moq-dev/moq/blob/2e5af74809cea837435169bdcf2351b4b88d3d07/rs/moq-mux/src/jitter.rs) puts a broadcast's frames on one clock that follows the source's, and lets each go a delay after it was due to arrive. [`jitter_clock`](rattle/jitter_clock) has the clock, [`jitter_steer`](rattle/jitter_steer) moves it, [`jitter_store`](rattle/jitter_store) keeps the frames, [`jitter_engine`](rattle/jitter_engine) is the buffer of one publisher, and [`moq_jitter`](rattle/moq_jitter) hands over from one publisher to the next. Time is an argument, and a wait is a number that the caller gets back:
+moq-mux's [`jitter`](https://github.com/moq-dev/moq/blob/ed17f7d78b3229b9f5ecf359b1d1b74a91225427/rs/moq-mux/src/jitter.rs) puts a broadcast's frames on one clock that follows the source's, and lets each go a delay after it was due to arrive. [`jitter_clock`](rattle/jitter_clock) has the clock, [`jitter_steer`](rattle/jitter_steer) moves it, [`jitter_store`](rattle/jitter_store) keeps the frames, [`jitter_engine`](rattle/jitter_engine) is the buffer of one publisher, and [`moq_jitter`](rattle/moq_jitter) hands over from one publisher to the next. Time is an argument, and a wait is a number that the caller gets back:
 
 ```rust
 let mut buffer = moq_jitter::Jitter::new(delay, tracks, max_bytes, false);
@@ -2847,8 +2863,9 @@ A few things differ from moq-mux:
 - `commit` saturates where moq-mux says that a time is out of range.
 - Calls that moq-mux takes for a bug, such as a `commit` without a replacement, drop the frame instead of panicking. `forget` drops what its track has queued.
 - The clock keeps at most 4,096 samples of each track. moq-mux has no such cap, and none of our scripts gets there.
+- Not ported: `resized`, `starved` and `poll_starved`, which [moq#13364](https://github.com/moq-dev/moq/pull/13364) added.
 
-**The Rust of both is tested** on what `just record` recorded, [1,705 inputs](rattle/moq_mux_fmp4/moq.txt) and [1,280](rattle/moq_jitter/moq.txt): it, Rattle's interpreter and moq-mux give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes some of them, and the interpreter leaves out 80 scripts that are minutes long.
+**The Rust of both is tested** on what `just record` recorded, [1,729 inputs](rattle/moq_mux_fmp4/moq.txt) and [1,280](rattle/moq_jitter/moq.txt): it, Rattle's interpreter and moq-mux give the same answers in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes some of them, and the interpreter leaves out 80 scripts that are minutes long.
 
 ## WebRTC gateway
 

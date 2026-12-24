@@ -1,0 +1,128 @@
+//! Values by a peer's name, whose contracts say what each name has, and nothing of hashes.
+//!
+//! Others may choose the names, so the table hashes only a tag that they can't guess: SipHash-2-4, which is proven, so that one
+//! name always has the same tag.
+
+use std::collections::hash_map::{self, HashMap};
+
+use kuic_tokens::siphash::siphash24;
+use moq_data::seeds::Tagged;
+
+/// They have to be random, and mustn't leave the process.
+#[derive(Clone, Copy, Drop)]
+pub struct Seeds {
+    pub key0: u64,
+    pub key1: u64,
+}
+
+/// The values may be linear, so nothing here can lose one.
+pub struct Names<V> {
+    seeds: Seeds,
+    map: HashMap<Tagged<Vec<u8>>, V>,
+}
+
+impl<V> Names<V> {
+    pub fn new(seeds: Seeds) -> Names<V>
+        ensures { (name : _) → specs.at result name ≡ None }
+        ensures empty { specs.size result ≡ 0 }
+    {
+        Names { seeds, map: HashMap::new() }
+    }
+
+    fn tag(&self, name: &[u8]) -> u64
+        ensures { result ≡ specs.siphash self.now.seeds.key0 self.now.seeds.key1 name.now }
+    {
+        siphash24((self.seeds.key0, self.seeds.key1), name)
+    }
+
+    pub fn len(&self) -> usize
+        ensures { result ≡ specs.size self.now }
+    {
+        self.map.len()
+    }
+
+    pub fn get(&self, name: &[u8]) -> Option<&V>
+        ensures { elim result [ Some it ↦ Some it.now | None ↦ None ] ≡ specs.at self.now name.now }
+    {
+        self.map.get(Tagged { tag: self.tag(name), key: name })
+    }
+
+    pub fn get_mut(&mut self, name: &[u8]) -> Option<&mut V>
+        ensures none { result ≡ None → (specs.at self.old name.now ≡ None) × (self.new ≡ self.old) }
+        ensures some {
+            (it : _) → result ≡ Some it
+            → (specs.at self.old name.now ≡ Some it.old)
+              × (specs.size self.new ≡ specs.size self.old)
+              × ((other : _) → specs.at self.new other
+                  ≡ cond (specs.same_bytes name.now other) (Some it.new) (specs.at self.old other))
+        }
+    {
+        let tag = self.tag(name);
+        self.map.get_mut(Tagged { tag, key: name })
+    }
+
+    /// Gives what the name had.
+    pub fn put(&mut self, name: Vec<u8>, value: V) -> Option<V>
+        ensures was { result ≡ specs.at self.old name }
+        ensures is {
+            (other : _) → specs.at self.new other ≡ cond (specs.same_bytes name other) (Some value) (specs.at self.old other)
+        }
+        ensures size { specs.size self.new + cond (specs.is_some result) 1 0 ≡ specs.size self.old + 1 }
+    {
+        let tag = self.tag(&name);
+        self.map.insert(Tagged { tag, key: name }, value)
+    }
+
+    pub fn take(&mut self, name: &[u8]) -> Option<V>
+        ensures was { result ≡ specs.at self.old name.now }
+        ensures is {
+            (other : _) → specs.at self.new other ≡ cond (specs.same_bytes name.now other) None (specs.at self.old other)
+        }
+        ensures size { specs.size self.new + cond (specs.is_some result) 1 0 ≡ specs.size self.old }
+    {
+        let tag = self.tag(name);
+        self.map.remove(Tagged { tag, key: name })
+    }
+
+    /// Puts a value there or takes it out, and gives what the name had.
+    pub fn set(&mut self, name: Vec<u8>, value: Option<V>) -> Option<V>
+        ensures was { result ≡ specs.at self.old name }
+        ensures is {
+            (other : _) → specs.at self.new other ≡ cond (specs.same_bytes name other) value (specs.at self.old other)
+        }
+        ensures size {
+            specs.size self.new + cond (specs.is_some result) 1 0
+            ≡ specs.size self.old + cond (specs.is_some value) 1 0
+        }
+    {
+        match value {
+            Some(value) => self.put(name, value),
+            None => self.take(&name),
+        }
+    }
+
+    /// Each name with its value.
+    pub(crate) fn iter(&self) -> hash_map::Iter<'_, Tagged<Vec<u8>>, V>
+        ensures { result ≡ self.now.map }
+        ensures fits { length result < 2 ^ 64 }
+    {
+        self.map.iter()
+    }
+
+    /// Takes any value out, to be rid of the table.
+    pub fn pop(&mut self) -> Option<V>
+        ensures none { result ≡ None → specs.size self.new ≡ 0 }
+        ensures some { result ≢ None → specs.size self.new < specs.size self.old }
+    {
+        let name = self.map.keys().next()?.clone();
+        self.map.remove(&name)
+    }
+
+    /// The end of a table that `pop` emptied.
+    pub fn destroy_empty(self)
+        requires { specs.size self ≡ 0 }
+    {
+        let Names { seeds: _, map } = self;
+        map.destroy_empty();
+    }
+}

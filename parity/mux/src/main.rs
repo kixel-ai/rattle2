@@ -234,6 +234,7 @@ fn record(target: &Target) {
             ("jitter", true) => 40,
             ("jitter", false) => 400,
             _ if outcome.contains("error") => 12,
+            ("write" | "segment" | "remux", _) => 80,
             _ => 250,
         };
         let count = outcomes.entry(outcome).or_default();

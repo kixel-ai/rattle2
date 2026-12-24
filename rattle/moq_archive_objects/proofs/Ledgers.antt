@@ -1,0 +1,81 @@
+-- `ledger.rt`.
+from RattleGenerated.Prelude use ThisTarget
+mod Ledgers ⦃this_target : ThisTarget⦄ where
+
+from Rattle.moq_archive.types use index-Skips
+from Rattle.moq_archive_objects.crate.needs use
+    ledger-impl-Ledger-record-invariant_of-self-goal, ledger-impl-Ledger-retain-each-preserved-goal, ledger-runs_of-each-preserved-goal
+from Rattle.moq_archive_objects.specs.Lemmas.Ledgers use cover_snoc, has_snoc, named_snoc, numbered_snoc
+from Rattle.moq_archive_objects.specs.Ledgers use Numbered, covers, has_record, is_in, listed_records, named, runs_cover
+from Rattle.moq_archive_objects.types use ledger-Record
+from RattleGenerated.Prelude use List, Some, [], false, inl, inr, not, true, ℕ, ◌&&◌, ◌++◌, ◌<◌, ◌||◌, ◌∷◌, ◌≡◌
+from std.List use append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub ledger-runs_of-each-preserved {𝓁} : ledger-runs_of-each-preserved-goal {𝓁}
+ledger-runs_of-each-preserved known key =
+    ap (λ runs. runs_cover runs key || covers known.borrow-next.new key) known.push.ensures.value
+      ∙ grind_qf (cover_snoc known.each.runs (record { start = known.in-Some.field-0.start; end = known.in-Some.field-0.end }) key,
+        known.each.invariant key, known.next.ensures.value, known.in-Some.is)
+
+pub ledger-impl-Ledger-record-invariant_of-self {𝓁} : ledger-impl-Ledger-record-invariant_of-self-goal {𝓁}
+ledger-impl-Ledger-record-invariant_of-self known =
+    let was = known.ranges.self-invariant in
+    let it : ledger-Record = record { sequence = known.args.sequence; runs = known.args.runs } in
+    let records = known.push.ensures.value in
+    record {
+      known = λ key. ap (λ r. covers known.borrow-add_one.new key) records
+        ∙ grind_qf only (known.add_one.ensures.value key, was.known key, has_snoc key known.args.self.old.records it, records, known.requires);
+      numbered = subst Numbered (sym records) (numbered_snoc known.args.self.old.records it was.numbered known.requires);
+      named = λ room key.
+        let said = known.record.ensures.value room key in
+        let before : known.args.self.old.skips.over ≡ false = grind_qf only (known.record.ensures.over, room) in
+        said ∙ ap (λ runs. runs_cover runs key || covers known.args.self.old.skips.runs key) known.deref.ensures.value
+          ∙ grind_qf only (was.named before key, named_snoc key known.args.self.old.records it)
+          ∙ ap (named key) (sym records);
+    }
+
+pub ledger-impl-Ledger-retain-each-preserved {𝓁} : ledger-impl-Ledger-retain-each-preserved-goal {𝓁}
+ledger-impl-Ledger-retain-each-preserved known =
+    let was = known.each.invariant in
+    let it = known.in-Some.field-0 in
+    let rest = known.borrow-next.new in
+    let listed = known.args.listed.now in
+    let next : known.each.each-iterator ≡ it ∷ rest = grind_qf only (known.next.ensures.value, known.in-Some.is) in
+    let numbered : (it.sequence < 0xffffffffffffffff) × Numbered rest = subst Numbered next was.numbered.1 in
+    let here : is_in it.sequence listed ≡ known.contains.result =
+      grind_qf only (known.contains.ensures.value, known.set_of-listed.ensures.value it.sequence, numbered.0) in
+    let records : known.each.records ++ listed_records listed (it ∷ rest) ≡ listed_records listed known.args.self.old.records =
+      ap (λ i. known.each.records ++ listed_records listed i) (sym next) ∙ was.records in
+    elim known.if-contains.branch [
+      inl way ↦ (let more = way.records-is ∙ way.push.ensures.value in
+        record {
+          records = ap (λ r. r ++ listed_records listed rest) more ∙ append_assoc known.each.records [ it ] (listed_records listed rest)
+            ∙ ap (λ r. known.each.records ++ r) (kept listed rest it (here ∙ way.if-contains.is)) ∙ records;
+          known = λ key. ap (λ s. covers s key) way.known-is
+            ∙ grind_qf only (way.add_one.ensures.value key, was.known key, has_snoc key known.each.records it, numbered.0)
+            ∙ ap (has_record key) (sym more);
+          numbered = (subst Numbered (sym more) (numbered_snoc known.each.records it was.numbered.0 numbered.0), numbered.1);
+          named = λ room key.
+            let room' : way.borrow-record.new.over ≡ false = ap index-Skips.over (sym way.skips-is) ∙ room in
+            let before : known.each.skips.over ≡ false = grind_qf only (way.record.ensures.over, room') in
+            ap (λ s. covers s.runs key) way.skips-is ∙ way.record.ensures.value room' key
+              ∙ ap (λ runs. runs_cover runs key || covers known.each.skips.runs key) way.deref.ensures.value
+              ∙ grind_qf only (was.named before key, named_snoc key known.each.records it) ∙ ap (named key) (sym more);
+        })
+      | inr way ↦ record {
+          records = ap (λ r. r ++ listed_records listed rest) way.records-is
+            ∙ ap (λ r. known.each.records ++ r) (dropped listed rest it (here ∙ way.if-contains.is)) ∙ records;
+          known = λ key. ap (λ s. covers s key) way.known-is ∙ was.known key ∙ ap (has_record key) (sym way.records-is);
+          numbered = (subst Numbered (sym way.records-is) was.numbered.0, numbered.1);
+          named = λ room key. ap (λ s. covers s.runs key) way.skips-is ∙ was.named (ap index-Skips.over (sym way.skips-is) ∙ room) key
+            ∙ ap (named key) (sym way.records-is);
+        }
+    ]
+  where
+    kept : (listed : List ℕ) (rest : List ledger-Record) (it : ledger-Record) → is_in it.sequence listed ≡ true
+        → it ∷ listed_records listed rest ≡ listed_records listed (it ∷ rest)
+    kept listed rest it is = grind_qf only is
+    dropped : (listed : List ℕ) (rest : List ledger-Record) (it : ledger-Record) → is_in it.sequence listed ≡ false
+        → listed_records listed rest ≡ listed_records listed (it ∷ rest)
+    dropped listed rest it is = grind_qf only is

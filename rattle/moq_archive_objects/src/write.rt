@@ -63,7 +63,7 @@ fn check_id(id: u64) -> Result<(), Refused>
 }
 
 fn check_units(units: &[Unit], timed: bool, end: Option<u64>) -> Result<(), Refused>
-    ensures { result ≡ Ok tt → specs.UnitsStand timed end units.now }
+    ensures { result ≡ Ok tt → specs.StampsStand timed end units.now }
 {
     'each: for unit in units {
         match unit.timestamp {
@@ -92,7 +92,7 @@ fn check_units(units: &[Unit], timed: bool, end: Option<u64>) -> Result<(), Refu
 fn check_groups(groups: &[Group], timed: bool, frame_start: u64) -> Result<Vec<table::Entry>, Refused>
     ensures {
         (rows : _) → result ≡ Ok rows
-        → (rows ≡ specs.rows groups.now) × specs.GroupsStand timed frame_start (length groups.now) None groups.now
+        → (rows ≡ specs.rows groups.now) × specs.GroupsChecked timed frame_start (length groups.now) None groups.now
     }
 {
     let mut rows = Vec::new();
@@ -209,8 +209,10 @@ impl Object {
     /// The bytes before the payloads, which follow in the order of their frames. `timed` says whether the track's frames have
     /// timestamps. `moq_archive::table::decode` reads this object back from them.
     pub fn encode(self, timed: bool) -> Result<Vec<u8>, Refused>
-        ensures wrote { (bytes : _) → result ≡ Ok bytes → bytes ≡ specs.object_bytes self }
-        ensures stands { (bytes : _) → result ≡ Ok bytes → specs.ObjectStands timed self }
+        ensures {
+            (bytes : _) (payloads : List ℕ) → result ≡ Ok bytes → length payloads ≡ specs.payload_size self.groups
+            → specs.IsWritten timed (specs.table_of self (length bytes)) (bytes ++ payloads)
+        }
     {
         if self.groups.is_empty() {
             return Err(Refused::Empty);

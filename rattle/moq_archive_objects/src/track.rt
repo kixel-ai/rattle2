@@ -79,7 +79,7 @@ impl Track {
 
     /// The objects that may hold the newest group that starts at or before `limit`, newest first.
     pub fn around(&self, limit: u64) -> Vec<Start>
-        ensures { result ≡ specs.around (specs.at limit 0xffffffffffffffff) (specs.starts_of self.now.shelf.objects) }
+        ensures { result ≡ specs.around (specs.group_end limit) (specs.starts_of self.now.shelf.objects) }
     {
         self.shelf.around(limit)
     }

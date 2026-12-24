@@ -57,7 +57,7 @@ pub struct Shelf {
         specs.Rising 0 (specs.starts_of objects) × (specs.ends 0 (specs.starts_of objects) ≤ specs.newer known)
     },
     ghost few: { length objects ≤ limit },
-    ghost quiet: { (now : ℕ) → now < quiet → specs.AllStay age now (specs.protected objects) objects },
+    ghost quiet: { (now : ℕ) → now < quiet → specs.expired age now (specs.protected objects) objects ≡ [] },
 }
 
 fn is_by(start: &Start, group: u64, frame: u64) -> bool
@@ -312,6 +312,7 @@ impl Shelf {
             return Err(Rejected::Full);
         }
         let gone = kept.len() < self.objects.len();
+        self.quiet = 0;
         self.objects = kept;
         self.take_in(&found, new);
         self.listed = found.len();
@@ -411,7 +412,7 @@ impl Shelf {
     /// with the group.
     pub fn holding(&self, sequence: u64, frame: u64) -> Holding
         ensures objects { result.objects ≡ specs.holding sequence frame (specs.starts_of self.now.objects) }
-        ensures after { result.after ≡ specs.first_after (specs.at sequence 0xffffffffffffffff) (specs.starts_of self.now.objects) }
+        ensures after { result.after ≡ specs.first_after (specs.group_end sequence) (specs.starts_of self.now.objects) }
     {
         let count = search(&self.objects, sequence, frame);
         let mut objects = Vec::new();
@@ -433,7 +434,7 @@ impl Shelf {
     /// The objects that may hold the newest group that starts at or before `limit`, newest first: from the last one that starts
     /// a group by then, or else the oldest. One that goes on with a group, as the next does too, starts none and is left out.
     pub fn around(&self, limit: u64) -> Vec<Start>
-        ensures { result ≡ specs.around (specs.at limit 0xffffffffffffffff) (specs.starts_of self.now.objects) }
+        ensures { result ≡ specs.around (specs.group_end limit) (specs.starts_of self.now.objects) }
     {
         let mut around = Vec::new();
         let mut at = search(&self.objects, limit, u64::MAX);

@@ -22,6 +22,8 @@ pub struct Ledger {
     /// How many runs `skips` may have.
     limit: usize,
     ghost known: { (key : ℕ) → specs.covers known key ≡ specs.has_record key records },
+    ghost numbered: { specs.Numbered records },
+    ghost named: { skips.over ≡ false → (key : ℕ) → specs.covers skips.runs key ≡ specs.named key records },
 }
 
 /// The groups of these runs that the set has.

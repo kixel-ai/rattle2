@@ -68,6 +68,8 @@ This is an unofficial experiment, not affiliated with Anthropic. Plans are in [q
 | The writer and the buffer do the same as moq-mux | **Tested**, [byte for byte](#fragment-writer) and [step by step](#jitter-buffer) |
 | [What moq's WebRTC gateway does itself to packets and SDP](#webrtc-gateway) never panics, whatever a stranger sends. A signed request and media reach at most one session, each session has at most 16 addresses, and none sends or takes more payload than its credit | **Proven** by Rattle, about its MIR, given that `str0m` checks signatures right |
 | It does the same as `moq-webrtc` | **Tested**, [as below](#webrtc-gateway), also beside it in real WHIP and WHEP handshakes |
+| [What moq-hls lists of a rendition](#hls-playlists): each group is in at most one segment, whose number follows from the group's timestamps, and numbers have no hole that a playlist shows. Each URL in a playlist finds its segment, and no text of a catalog leaves the quotes or the line that it is written in | **Proven** by Rattle, about its MIR, [as below](#hls-playlists) |
+| It writes the same playlists and manifests as `moq-hls` | **Tested**, [byte for byte](#hls-playlists), also beside it on live broadcasts |
 | [`wait`](rattle/wait) wakes whoever waits for a change, exactly once, and nobody else | **Proven** by Rattle, [as below](#waiting) |
 | [`rattle-wait`](wait), the same in safe Rust, loses no wake either | **Tested**, [as below](#waiting-in-rust) |
 | [`hls`](#locks), the locks of moq-hls's fanout, can't deadlock, whatever the schedule | **Proven** by Rattle, about its MIR, [as below](#locks) |
@@ -2596,6 +2598,50 @@ What differs from moq-webrtc:
 - The rate that a publisher is steered to is 9/10 of its limit in integers, and not in floats. They differ only above 2^49 bits per second.
 - Not ported: the sockets, HTTP, and the wait for a late parameter set. The [media parsers](#media-parsers) turn length prefixes into start codes.
 
+## HLS playlists
+
+What [`moq-hls`](https://github.com/moq-dev/moq/tree/b4a2b70402c241f63eccb6137e95ab20c5137caa/rs/moq-hls/src/export) decides as it serves one rendition of a broadcast: which segment each group is in, which segments a playlist has, and what it says. HTTP, storage and tasks stay in Rust.
+
+- [`hls_grid`](rattle/hls_grid/src): the grid that all renditions of a broadcast cut at, and the segment that a group's timestamps give it
+- [`hls_window`](rattle/hls_window/src): the segments that a playlist has, and those that a recording may still read
+- [`hls_escape`](rattle/hls_escape/src), [`hls_playlist`](rattle/hls_playlist/src) and [`hls_mpd`](rattle/hls_mpd/src): text in URLs, quotes and XML, both HLS playlists, and the DASH manifest
+- [`hls_export`](rattle/hls_export/src): all of them as one `Rendition`, which is the program that we translate
+
+```rust
+let mut it = hls_export::Rendition::new(interval, depth);
+it.group(start, pts, media, reach);              // or reach, end, stop, break_continuity, finish and fail
+let text = it.media_playlist(&names, clock, query); // None until there is a segment
+let starts = hls_export::groups(&it, 7);         // the groups to fetch for the URL of segment 7
+```
+
+| Claim | How we know |
+|---|---|
+| Every function ends, and none panics, overflows, or reads out of bounds, whatever the timestamps, the text and the order of calls | **Proven** by Rattle, for 64 bits. The standard library below it is only proven for x86-64 Linux |
+| **A segment's number follows from timestamps alone.** The grid is [a function](rattle/hls_grid/specs/Lib.antt) of what it was told, and [`number`](rattle/hls_grid/specs/Lib.antt) of a group's start and end. A frame past the next line settles it as the group's end does | **Proven** |
+| **Numbers rise without a hole**, with a gap for each segment that has no group. Only a skip of more than 256 leaves some out, and the 256 gaps that then follow fill a playlist ([`Numbers`](rattle/hls_grid/lemmas/Numbers.antt)). They start anew only if the timeline goes back, and never while no group starts before the frames of the last one ([`Streams`](rattle/hls_grid/lemmas/Streams.antt)) | **Proven**, for streams of any length, the second for a timeline's first 72 years |
+| **A group is in at most one segment**, and they stay in the order that they came ([`Groups`](rattle/hls_grid/lemmas/Groups.antt)) | **Proven**, whatever the timestamps. That none is left out at the end of a track is **tested** |
+| **Two edges agree.** One that came later lists, from the first segment on of which it has every group, what one that heard the whole stream lists at its end: the same numbers, groups and times ([`Edges`](rattle/hls_grid/lemmas/Edges.antt)) | **Proven** for streams of any length in those 72 years, if each group starts after the last one and its frames, and both edges hear the same from there on |
+| No segment or gap is longer than two segment lengths, but for the last one of a track that ended ([`Durations`](rattle/hls_grid/lemmas/Durations.antt)) | **Proven** |
+| **The window only moves forward.** It adds rows at the back and drops them at the front, or all of them if the timeline goes back, and has at most 256 ([`Pushes`](rattle/hls_window/specs/Lib.antt)) | **Proven**. How long it keeps a segment is **tested** |
+| **Each URL in a playlist finds its segment.** A media playlist says the number of the window's first segment, its URLs are those of the numbers from there on, and `segment` gives the row of each. It leaves out no segment with media, only gaps at the end ([`ReadsRendition`](rattle/hls_export/specs/Lib.antt), [`Serves`](rattle/hls_export/specs/Lib.antt)) | **Proven**, by a [reader of playlists](rattle/hls_playlist/specs/Lib.antt) that the spec defines. A gap has a URL too. That it is marked `EXT-X-GAP`, and what the other tags say, is **tested** |
+| Each segment in the DASH manifest starts where one of the window does, so `segment_at` finds it | **Proven** |
+| A recording gets each segment with media once and in order, or hears that it lost some | **Proven**, of [`Cursor`](rattle/hls_window/src/cursor.rt), which Rust can't call yet |
+| **No text of a catalog gets out of its place**, whatever its bytes. A name in a URL is only unreserved characters and `%`. One in quotes has no quote and no control character. A playlist has no URL but those of its renditions, and a line that isn't one starts with `#`. In the manifest, each name stays in its attribute, and each `&` there starts one of XML's five references | **Proven**, for [every string](rattle/hls_escape/src/text.rt) and for the whole [multivariant playlist](rattle/hls_playlist/src/master.rt), [media playlist](rattle/hls_playlist/src/media.rt) and [manifest](rattle/hls_mpd/src/mpd.rt) |
+| Names in one group of audio differ | **Tested** only |
+| All of it does the same as moq-hls | **Tested** by [`just hls-export`](parity/hls/src): a million random scripts of each of five kinds give the same bytes |
+| So it does on live broadcasts | **Tested** by [`just hls-export-tests`](parity/hls/lockstep). It runs moq-hls's own 403 tests of all but its import, and 1,000 random broadcasts with sparse groups, long groups and tracks that stall or go back, while the port follows each rendition. Playlists, manifests, URLs, the groups of each segment and the timeline were the same in all of 299,101 comparisons |
+
+**The Rust is tested** on [928 recorded scripts](rattle/hls_export/moq.txt), and on 753 more that Rattle's interpreter answers: all give the same in debug, release, AddressSanitizer, wasm32 and armv7. Miri takes every 40th of the short ones.
+
+**What isn't here yet:** [the rest of the export](quest/m11/moq-media-packaging/hls-export.md), which is where more than one rendition or publisher meets. That is a track that is replaced or changes its picture's size, a restart across renditions, parts and blocking reloads of low-latency HLS, and which renditions a request includes. In the live broadcasts, the port stopped following a rendition there, 341 of 2,709 times. The playlist writer already knows parts, which only random scripts test.
+
+A few things differ from moq-hls:
+
+- Times on the grid are nanoseconds in 128 bits, so none is out of range.
+- A segment that starts more than 2^64 milliseconds after zero isn't in the DASH manifest. moq-hls cuts that number off. The same goes for a duration of more than 584 years.
+- `depth` is the whole window's if its segments go back in time, where a span would be negative.
+- A rendition fails after 2^64 segments, instead of counting on.
+
 ## Was it painful?
 
 Less than we expected. Proving `sum` and compiling our Rattle tools both worked on the first try, and MIR maps to Rust almost line by line. What it cost:
@@ -2761,6 +2807,9 @@ just mux-record                 # record moq-mux's answers again, for `just ci` 
 just webrtc                     # compare the WebRTC gateway with moq-webrtc on random scripts
 just webrtc-lockstep            # run moq-webrtc's own tests with the port beside it, handshakes included
 just webrtc-record              # record moq-webrtc's answers again, for `just ci` to compare with
+just hls-export                 # compare HLS playlists and DASH manifests with moq-hls on random scripts
+just hls-export-tests           # run moq-hls's own tests and random broadcasts with the port beside each rendition
+just hls-export-record          # record moq-hls's answers again, for `just ci` to compare with
 just simd-bench bench           # time the kernels on each set of registers beside hand-written Rust, or count instructions (sim), or both in wasmtime (wasm)
 just kuic-base                  # compare the QUIC base with kuic's own files on random inputs
 just kuic-base-record           # record kuic's answers again, for `just ci` to compare with

@@ -1,0 +1,38 @@
+-- What an encoder says of a frame.
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.flate_blocks.specs.Tokens use IsMatch
+from Rattle.flate_deflate.types use Encoder
+from Rattle.flate_flush.specs.Flush use frame
+from native.List use take
+from std.List use List, ◌++◌
+from std.Logic use ◌⊎◌
+from std.Option use some
+from std.Path use ◌≡◌
+pub from Rattle.flate_blocks.specs use Closes, IsMatch, Stands, Tells
+pub from Rattle.flate_flush.specs.Adds use Adds
+pub from Rattle.flate_flush.specs.Keeps use Keeps
+pub from Rattle.lemmas.specs.Paste use paste
+pub from native.List use drop, length, take
+
+-- What an encoder keeps of what the group had.
+abbrev pub kept : Encoder → List ℕ
+kept e = take e.end e.window
+
+mod _ (content before after : List ℕ) where
+  -- `sent` is a frame of this content, for whoever has what the group had.
+  abbrev pub Gives : (sent : List ℕ) → Type 0
+  Gives sent = (past : List ℕ)
+      → Keeps past before
+      → (frame sent past ≡ some (past ++ content)) × Keeps (past ++ content) after
+
+  -- The bits that a sink got are blocks of this content.
+  abbrev pub AddsPart : (old new : List ℕ) → Type 0
+  AddsPart old new = (past : List ℕ)
+      → Keeps past before
+      → Adds old new past (past ++ content) × Keeps (past ++ content) after
+
+-- A length and a distance: of a match that is longer than `least` and ends by `stop`, or `least` and 0.
+abbrev pub Found : (window : List ℕ) (at stop least : ℕ) → ℕ × ℕ → Type 0
+Found window at stop least r =
+    ((r.1 ≡ 0) × (r.0 ≡ least))
+    ⊎ (IsMatch window at r.1 r.0 × (least < r.0) × (at + r.0 ≤ stop))

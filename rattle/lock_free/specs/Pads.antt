@@ -1,0 +1,11 @@
+-- HMAC's blocks, by RFC 2104: the key, with zeros up to 64 bytes, and each byte XORed with 0x36 or 0x5c.
+from Prim.Native.Nat use bit_xor, ℕ
+from native.List use replicate, take
+from std.List use List, map, ◌++◌
+
+abbrev pub mixed : (with : ℕ) → List ℕ → List ℕ
+mixed with bytes = map (λ byte. bit_xor byte with) bytes
+
+-- HMAC hashes a longer secret first, so a `Secret` has at most 64 bytes.
+abbrev pub padded : (with : ℕ) (secret : List ℕ) → List ℕ
+padded with secret = mixed with (take 64 (secret ++ replicate 64 0))

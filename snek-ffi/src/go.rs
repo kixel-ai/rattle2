@@ -104,15 +104,19 @@ func debug_(name string, it any) string {{
     ])
 }
 
-/// What every package shares.
+/// What every package shares, with what a mistake changes in it.
 fn runtime() -> String {
-    let it = include_str!("go/runtime.go").to_string();
-    // The collector frees what Free did.
-    let it = plant!(it, "go-twice" => it.replace("\t\t\th.cleanup.Stop()\n", ""));
-    // Free doesn't wait for a call that another goroutine is in.
-    let it = plant!(it, "go-early-end" => it.replace("if it == 0 {", "{"));
-    // Free leaves it to such a call, which doesn't do it either.
-    plant!(it, "go-forget" => it.replace("h.state.Add(-use) == ended_", "h.state.Add(-use) == alone_|ended_"))
+    let changed = [
+        // The collector frees what Free did.
+        plant!(("", ""), "go-twice" => ("\t\t\th.cleanup.Stop()\n", "")),
+        // Free doesn't wait for a call that another goroutine is in.
+        plant!(("", ""), "go-early-end" => ("if it == 0 {", "{")),
+        // Free leaves it to such a call, which doesn't do it either.
+        plant!(("", ""), "go-forget" => ("h.state.Add(-use) == ended_", "h.state.Add(-use) == alone_|ended_")),
+    ];
+    (changed.iter()).fold(include_str!("go/runtime.go").into(), |it, (old, new)| {
+        it.replace(old, new)
+    })
 }
 
 struct Writer<'a> {
@@ -679,7 +683,7 @@ impl Writer<'_> {
             "\tif err := {e}.h.{begin}(); err != nil {{\n\t\tFAILED err\n\t}}\n\tdefer {e}.h.leave_({use_})\n"
         );
         if how == Receiver::Owned && !self.abi.api.objects[*i].copy {
-            body.takes += plant!(&format!("\t{e}.h.end_()\n"), "go-moved" => "");
+            body.takes += &plant!(format!("\t{e}.h.end_()\n"), "go-moved" => String::new());
         }
         Ok(format!("(*C.{})({e}.h.raw)", self.abi.object(*i)))
     }

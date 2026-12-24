@@ -33,7 +33,7 @@ early-end | c handles | lends: this isn.t so
 end-first | c handles | heap-use-after-free
 go-swap | go | of calls.txt: got
 go-exclusive | go | got <nil>, not slab: the object is borrowed
-go-moved | go | MOVED
+go-moved | go | a handle.s value was moved out
 go-leak | go | LeakSanitizer
 go-early | go | heap-use-after-free
 go-dangling | go | invalid pointer found on stack

@@ -265,25 +265,27 @@ func deep(n int) (sum byte) {
 
 // Nothing at all and what is empty differ, and Rust's address of what is empty is none that Go allows.
 func TestEmpty(t *testing.T) {
-	stream := slab.NewStreamSlab(16, 2)
+	// Slabs without bytes, so that Rust has no memory to point into.
+	stream := slab.NewStreamSlab(0, 2)
 	defer stream.Free()
-	piece := must[*slab.SliceRef](t)(stream.Append(nil))
-	if piece == nil {
-		t.Fatal("no piece")
-	}
-	same(t, "an empty copy", must[[]byte](t)(stream.Get(piece)), []byte{})
-	done := make(chan error)
-	go func() {
-		is_there, err := stream.GetView(piece, func(lent []byte) error {
+	look := func(lent []byte) error {
+		// A new goroutine starts with a small stack. Go only looks at what is used later.
+		done := make(chan bool)
+		go func() {
 			deep(1000)
-			same(t, "an empty view", len(lent), 0)
-			return nil
-		})
-		same(t, "whether there is an empty view", is_there, true)
-		done <- err
-	}()
-	fails(t, <-done, nil)
+			same(t, "an empty view", string(lent), "")
+			close(done)
+		}()
+		<-done
+		return errView
+	}
+	is_there, err := stream.TailView(0, look)
+	same(t, "whether there is a tail", is_there, true)
+	fails(t, err, errView)
+	piece := must[*slab.SliceRef](t)(stream.Publish(0))
+	same(t, "an empty copy", must[[]byte](t)(stream.Get(piece)), []byte{})
 	fails(t, stream.Release(piece), nil)
+	same(t, "no bytes", must[[]byte](t)(stream.Get(must[*slab.SliceRef](t)(slab.NewStreamSlab(8, 2).Append([]byte("abc"))))), nil)
 }
 
 func panics(t *testing.T, call func()) {

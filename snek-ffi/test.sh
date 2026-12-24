@@ -85,14 +85,15 @@ messages() {
 # Go's own AddressSanitizer uses the C compiler's runtime, which the library shares then. cgocheck2 looks for pointers to Go's
 # memory where C could keep them. Nothing may wait for longer than a minute.
 go() {
-	local it
+	local it folder
+	folder=$(dirname "$library")
 	mkdir "$out/go"
 	cp -r snek-ffi/go/. "$out/go"
 	for it in moq_wire slab; do MIR2RS_PLANTED=${GO_MISTAKE:-} "$writer" --go "$out/go" "rattle/$it"; done
 	(
 		cd "$out/go"
 		export RATTLE=$OLDPWD/rattle GOEXPERIMENT=cgocheck2 GOTOOLCHAIN=local GOPROXY=off
-		export CGO_LDFLAGS="$library -Wl,-rpath,$(dirname "$library")"
+		export CGO_LDFLAGS="$library -Wl,-rpath,$folder"
 		nix develop "$OLDPWD#go" --command go test -asan -count=1 -timeout 60s -coverpkg=./go/... -coverprofile=covered .
 		nix develop "$OLDPWD#go" --command go tool cover -func=covered >functions
 		# Every function that a caller sees, but for those that only make text.

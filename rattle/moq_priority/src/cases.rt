@@ -24,8 +24,16 @@ struct Stream {
 	waiter: Waiter,
 }
 
+impl Drop for Stream {
+	#[partial]
+	fn drop(&mut self)
+		panics_only_if { specs.kio.AWakerPanics };
+}
+
 impl Stream {
-	fn new(queue: &PriorityQueue, priority: Priority) -> Self {
+	fn new(queue: &PriorityQueue, priority: Priority) -> Self
+		panics_only_if { specs.kio.AWakerPanics }
+	{
 		let woken = Arc::new(Woken(AtomicU64::new(0)));
 		let waiter = Waiter::new(Waker::from(woken.clone()));
 		let mut handle = queue.insert(priority);
@@ -50,12 +58,14 @@ fn rank(track: u8, group: u8) -> Priority {
 }
 
 /// Does what the bytes say, three at a time, and hashes each rank and wake that comes of it.
-pub fn queue_cases(bytes: &[u8]) -> u64 {
+pub fn queue_cases(bytes: &[u8]) -> u64
+	panics_only_if { specs.kio.AWakerPanics }
+{
 	let queue = PriorityQueue::default();
 	let mut streams: Vec<Stream> = Vec::new();
 	let mut hash = 0xcbf29ce484222325;
 	for step in bytes.chunks_exact(3) {
-		let (what, track, group_key) = (step[0], step[1], step[2]);
+		let &[what, track, group_key] = step else { break };
 		match what % 8 {
 			0..=2 => streams.push(Stream::new(&queue, rank(track, group_key))),
 			// Enough of these overflow the 255 places.
@@ -101,7 +111,9 @@ pub fn queue_cases(bytes: &[u8]) -> u64 {
 
 /// A session with this many group streams at once, on four tracks: each step opens the next group and closes the oldest
 /// stream, and each eighth raises a stream's priority.
-pub fn churn(streams: usize, steps: u64) -> u64 {
+pub fn churn(streams: usize, steps: u64) -> u64
+	panics_only_if { specs.kio.AWakerPanics }
+{
 	let queue = PriorityQueue::default();
 	let mut open = std::collections::VecDeque::new();
 	let mut hash = 0;
@@ -111,12 +123,15 @@ pub fn churn(streams: usize, steps: u64) -> u64 {
 		if open.len() > streams {
 			open.pop_front();
 		}
-		if step % 8 == 0 {
-			let at = (step % open.len() as u64) as usize;
-			hash = fold(hash, u64::from(open[at].handle.steer((step % 100) as i8, Order::Descending)));
+		if step % 8 == 0
+			&& let Some(at) = step.checked_rem(open.len() as u64)
+			&& let Some(stream) = open.get_mut(at as usize)
+		{
+			hash = fold(hash, u64::from(stream.handle.steer((step % 100) as i8, Order::Descending)));
 		}
-		let newest = open.len() - 1;
-		hash = fold(hash, u64::from(open[newest].handle.current()));
+		if let Some(newest) = open.back_mut() {
+			hash = fold(hash, u64::from(newest.handle.current()));
+		}
 	}
 	hash
 }

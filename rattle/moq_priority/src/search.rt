@@ -1,0 +1,17 @@
+//! The search that `Vec::binary_search` does in Rust. The dialect's has no contract, and native Rattle's does.
+
+/// Where the item is, or belongs.
+#[inline(always)]
+pub fn position<T: Ord>(items: &[T], item: &T) -> usize
+    requires { specs.cmp.IsSorted T-Ord.cmp items.now }
+    ensures {
+        specs.search.Finds (λ x. T-Ord.cmp x item.now) items.now (Ok result)
+        ⊎ specs.search.Finds (λ x. T-Ord.cmp x item.now) items.now (Err result)
+    }
+    ensures inside { result ≤ length items.now }
+{
+    match items.binary_search(item) {
+        Ok(at) => at,
+        Err(at) => at,
+    }
+}

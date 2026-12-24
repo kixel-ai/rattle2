@@ -966,6 +966,9 @@ fn blob(layouts: &[Rc<Layout>; 2], has_pointer: bool) -> String {
     let [narrow, wide] = layouts;
     let align = number(narrow.align, wide.align);
     let count = number(narrow.size / narrow.align, wide.size / wide.align);
+    if layouts.iter().all(|it| it.align == 1 && it.size == 2) {
+        return "rt::TwoBytes".to_owned();
+    }
     plant!(
         format!("rt::Blob<{{ {align} }}, {{ {count} }}, {has_pointer}>"),
         "field-alignment" => format!("[u8; {align} * {count}]"),

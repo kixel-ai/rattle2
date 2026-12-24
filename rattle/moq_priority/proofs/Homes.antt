@@ -1,0 +1,232 @@
+-- What the steps do to the entries, as lists of homes.
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.moq_priority.crate.proofs.Lists use at_nil, dropped_at
+from Rattle.moq_priority.specs.Claims use add, fits, less, one
+from Rattle.moq_priority.specs.Queue use HasEntry, Home, IsFor, IsListed, counts, home, homes, moved, renumbered
+from Rattle.moq_priority.specs.Slab use at, put
+from Rattle.moq_priority.types use Vec, priority-Location, priority-Priority, priority-PriorityEntry, priority-PriorityItem
+from RattleGenerated.Prelude use
+    List, None, Option, Some, [], drop, inl, inr, length, refl, true, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌∷◌
+from native.List use get_elem?, set
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- Of entries
+
+pub homes_at : (es : List (Option priority-PriorityEntry)) (k : ℕ) (e : priority-PriorityEntry)
+    → at es k ≡ Some e → at (homes es) k ≡ Some (home e)
+homes_at [] _ _ h = absurd (grind only h)
+homes_at (None ∷ _) zero _ h = absurd (grind only h)
+homes_at (Some _ ∷ _) zero _ h = grind only h
+homes_at (None ∷ es) (suc k) e h = homes_at es k e h
+homes_at (Some _ ∷ es) (suc k) e h = homes_at es k e h
+
+pub homes_none : (es : List (Option priority-PriorityEntry)) (k : ℕ) → at es k ≡ None → at (homes es) k ≡ None
+homes_none [] _ _ = refl
+homes_none (None ∷ _) zero _ = refl
+homes_none (Some _ ∷ _) zero h = absurd (grind only h)
+homes_none (None ∷ es) (suc k) h = homes_none es k h
+homes_none (Some _ ∷ es) (suc k) h = homes_none es k h
+
+pub homes_some : (es : List (Option priority-PriorityEntry)) (k : ℕ) → HasEntry (homes es) k
+    → (e : priority-PriorityEntry) × (at es k ≡ Some e)
+homes_some [] _ (_, h) = absurd (grind only h)
+homes_some (None ∷ _) zero (_, h) = absurd (grind only h)
+homes_some (Some e ∷ _) zero _ = (e, refl)
+homes_some (None ∷ es) (suc k) h = homes_some es k h
+homes_some (Some _ ∷ es) (suc k) h = homes_some es k h
+
+pub homes_set : (es : List (Option priority-PriorityEntry)) (k : ℕ) (e : priority-PriorityEntry)
+    → homes (set es k (Some e)) ≡ set (homes es) k (Some (home e))
+homes_set [] _ _ = refl
+homes_set (None ∷ _) zero _ = refl
+homes_set (Some _ ∷ _) zero _ = refl
+homes_set (None ∷ es) (suc k) e = ap (λ l. None ∷ l) (homes_set es k e)
+homes_set (Some d ∷ es) (suc k) e = ap (λ l. Some (home d) ∷ l) (homes_set es k e)
+
+pub homes_freed : (es : List (Option priority-PriorityEntry)) (k : ℕ) → homes (set es k None) ≡ set (homes es) k None
+homes_freed [] _ = refl
+homes_freed (None ∷ _) zero = refl
+homes_freed (Some _ ∷ _) zero = refl
+homes_freed (None ∷ es) (suc k) = ap (λ l. None ∷ l) (homes_freed es k)
+homes_freed (Some d ∷ es) (suc k) = ap (λ l. Some (home d) ∷ l) (homes_freed es k)
+
+pub homes_put : (es : List (Option priority-PriorityEntry)) (k : ℕ) (e : priority-PriorityEntry)
+    → homes (put es k e) ≡ put (homes es) k (home e)
+homes_put [] _ _ = refl
+homes_put (None ∷ _) zero _ = refl
+homes_put (Some _ ∷ _) zero _ = refl
+homes_put (None ∷ es) (suc k) e = ap (λ l. None ∷ l) (homes_put es k e)
+homes_put (Some d ∷ es) (suc k) e = ap (λ l. Some (home d) ∷ l) (homes_put es k e)
+
+pub homes_length : (es : List (Option priority-PriorityEntry)) → length (homes es) ≡ length es
+homes_length [] = refl
+homes_length (None ∷ es) = ap suc (homes_length es)
+homes_length (Some _ ∷ es) = ap suc (homes_length es)
+
+-- ---- Counts
+
+counts_none : (hs : List (Option Home)) → add (counts hs) [] ≡ counts hs
+counts_none [] = refl
+counts_none (None ∷ _) = refl
+counts_none (Some _ ∷ _) = refl
+
+pub counts_put : (hs : List (Option Home)) (k : ℕ) (h : Home) → at hs k ≡ None → k ≤ length hs
+    → counts (put hs k h) ≡ add (counts hs) (one k)
+counts_put [] zero _ _ _ = refl
+counts_put [] (suc _) _ _ inside = absurd (omega inside)
+counts_put (None ∷ hs) zero _ _ _ = ap (λ l. 1 ∷ l) (sym (counts_none hs))
+counts_put (Some _ ∷ _) zero _ h _ = absurd (grind only h)
+counts_put (None ∷ hs) (suc k) h free inside = ap (λ l. 0 ∷ l) (counts_put hs k h free (omega inside))
+counts_put (Some _ ∷ hs) (suc k) h free inside = ap (λ l. 1 ∷ l) (counts_put hs k h free (omega inside))
+
+less_none : (hs : List (Option Home)) → less (counts hs) [] ≡ counts hs
+less_none [] = refl
+less_none (None ∷ _) = refl
+less_none (Some _ ∷ _) = refl
+
+pub counts_freed : (hs : List (Option Home)) (k : ℕ) → HasEntry hs k → counts (set hs k None) ≡ less (counts hs) (one k)
+counts_freed [] _ (_, h) = absurd (grind only h)
+counts_freed (None ∷ _) zero (_, h) = absurd (grind only h)
+counts_freed (Some _ ∷ hs) zero _ = ap (λ l. 0 ∷ l) (sym (less_none hs))
+counts_freed (None ∷ hs) (suc k) h = ap (λ l. 0 ∷ l) (counts_freed hs k h)
+counts_freed (Some _ ∷ hs) (suc k) h = ap (λ l. 1 ∷ l) (counts_freed hs k h)
+
+pub counts_set : (hs : List (Option Home)) (k : ℕ) (h : Home) → HasEntry hs k → counts (set hs k (Some h)) ≡ counts hs
+counts_set [] _ _ (_, h) = absurd (grind only h)
+counts_set (None ∷ _) zero _ (_, h) = absurd (grind only h)
+counts_set (Some _ ∷ _) zero _ _ = refl
+counts_set (None ∷ hs) (suc k) it h = ap (λ l. 0 ∷ l) (counts_set hs k it h)
+counts_set (Some _ ∷ hs) (suc k) it h = ap (λ l. 1 ∷ l) (counts_set hs k it h)
+
+-- A claim on a slot that is on the roll shows that it has an entry, and the other way round.
+pub claimed_entry : (hs : List (Option Home)) (k : ℕ) → fits (one k) (counts hs) ≡ true → HasEntry hs k
+claimed_entry [] zero h = absurd (grind only h)
+claimed_entry [] (suc k) h = nowhere k (grind only h)
+  where
+    nowhere : (k : ℕ) → fits (one k) [] ≡ true → HasEntry [] (suc k)
+    nowhere zero h = absurd (grind only h)
+    nowhere (suc k) h = absurd (none k (grind only h))
+      where
+        none : (k : ℕ) → fits (one k) [] ≡ true → ⊥
+        none zero h = grind only h
+        none (suc k) h = none k (grind only h)
+claimed_entry (None ∷ _) zero h = absurd (grind only h)
+claimed_entry (Some it ∷ _) zero _ = (it, refl)
+claimed_entry (None ∷ hs) (suc k) h = claimed_entry hs k (grind only h)
+claimed_entry (Some _ ∷ hs) (suc k) h = claimed_entry hs k (grind only h)
+
+fits_nothing : (l : List ℕ) → fits [] l ≡ true
+fits_nothing _ = refl
+
+pub entry_claimed : (hs : List (Option Home)) (k : ℕ) → HasEntry hs k → fits (one k) (counts hs) ≡ true
+entry_claimed [] _ (_, h) = absurd (grind only h)
+entry_claimed (None ∷ _) zero (_, h) = absurd (grind only h)
+entry_claimed (Some _ ∷ hs) zero _ = refl
+entry_claimed (None ∷ hs) (suc k) h = grind (entry_claimed hs k h)
+entry_claimed (Some _ ∷ hs) (suc k) h = grind (entry_claimed hs k h)
+
+-- What has an entry is what is counted.
+pub same_entries : (one_ other : List (Option Home)) → counts other ≡ counts one_ → (k : ℕ) → HasEntry one_ k → HasEntry other k
+same_entries one_ other same k h =
+    claimed_entry other k (subst (λ c. fits (one k) c ≡ true) (sym same) (entry_claimed one_ k h))
+
+-- ---- Moving one
+
+pub moved_here : (hs : List (Option Home)) (k : ℕ) (l : priority-Location) (h : Home) → at hs k ≡ Some h
+    → at (moved hs k l) k ≡ Some (record { location = l; priority = h.priority })
+moved_here [] _ _ _ h = absurd (grind only h)
+moved_here (None ∷ _) zero _ _ h = absurd (grind only h)
+moved_here (Some it ∷ _) zero l h is = grind only is
+moved_here (None ∷ hs) (suc k) l h is = moved_here hs k l h is
+moved_here (Some _ ∷ hs) (suc k) l h is = moved_here hs k l h is
+
+pub moved_away : (hs : List (Option Home)) (k : ℕ) (l : priority-Location) (j : ℕ) → j ≢ k → at (moved hs k l) j ≡ at hs j
+moved_away [] _ _ _ _ = refl
+moved_away (None ∷ _) zero _ _ _ = refl
+moved_away (Some _ ∷ _) zero _ zero differ = absurd (differ refl)
+moved_away (Some _ ∷ _) zero _ (suc _) _ = refl
+moved_away (None ∷ _) (suc _) _ zero _ = refl
+moved_away (Some _ ∷ _) (suc _) _ zero _ = refl
+moved_away (None ∷ hs) (suc k) l (suc j) differ = moved_away hs k l j λ e. differ (ap suc e)
+moved_away (Some _ ∷ hs) (suc k) l (suc j) differ = moved_away hs k l j λ e. differ (ap suc e)
+
+pub moved_counts : (hs : List (Option Home)) (k : ℕ) (l : priority-Location) → counts (moved hs k l) ≡ counts hs
+moved_counts [] _ _ = refl
+moved_counts (None ∷ _) zero _ = refl
+moved_counts (Some _ ∷ _) zero _ = refl
+moved_counts (None ∷ hs) (suc k) l = ap (λ c. 0 ∷ c) (moved_counts hs k l)
+moved_counts (Some _ ∷ hs) (suc k) l = ap (λ c. 1 ∷ c) (moved_counts hs k l)
+
+pub moved_is_set : (hs : List (Option Home)) (k : ℕ) (l : priority-Location) (h : Home) → at hs k ≡ Some h
+    → moved hs k l ≡ set hs k (Some (record { location = l; priority = h.priority }))
+moved_is_set [] _ _ _ _ = refl
+moved_is_set (None ∷ _) zero _ _ h = absurd (grind only h)
+moved_is_set (Some it ∷ _) zero l h is = grind only is
+moved_is_set (None ∷ hs) (suc k) l h is = ap (λ c. None ∷ c) (moved_is_set hs k l h is)
+moved_is_set (Some it ∷ hs) (suc k) l h is = ap (λ c. Some it ∷ c) (moved_is_set hs k l h is)
+
+-- ---- Moving a run
+
+-- No two places have the same item's number.
+abbrev pub AreDistinct : List priority-PriorityItem → Type 0
+AreDistinct list =
+    (i j : ℕ) (x y : priority-PriorityItem) → HasAt list i x → HasAt list j y → x.id ≡ y.id → i ≡ j
+
+pub renumbered_counts : (hs : List (Option Home)) (list : List priority-PriorityItem) (s : ℕ)
+    → counts (renumbered hs list s) ≡ counts hs
+renumbered_counts _ [] _ = refl
+renumbered_counts hs (x ∷ list) s = renumbered_counts (moved hs x.id (Vec s)) list (s + 1) ∙ moved_counts hs x.id (Vec s)
+
+pub renumbered_away : (hs : List (Option Home)) (list : List priority-PriorityItem) (s k : ℕ)
+    → ((i : ℕ) (x : priority-PriorityItem) → HasAt list i x → k ≢ x.id) → at (renumbered hs list s) k ≡ at hs k
+renumbered_away _ [] _ _ _ = refl
+renumbered_away hs (x ∷ list) s k differ =
+    renumbered_away (moved hs x.id (Vec s)) list (s + 1) k (λ i y h. differ (suc i) y h)
+    ∙ moved_away hs x.id (Vec s) k (differ 0 x refl)
+
+renumbered_here : (hs : List (Option Home)) (list : List priority-PriorityItem) (s i : ℕ) (x : priority-PriorityItem)
+    (h : Home) → AreDistinct list → HasAt list i x → at hs x.id ≡ Some h
+    → at (renumbered hs list s) x.id ≡ Some (record { location = Vec (s + i); priority = h.priority })
+renumbered_here _ [] _ i x _ _ there _ = at_nil i x there
+renumbered_here hs (y ∷ list) s zero x h distinct there is =
+    let same : x ≡ y = grind only there in
+    let others : (j : ℕ) (z : priority-PriorityItem) → HasAt list j z → x.id ≢ z.id =
+      λ j z at_j e. omega (distinct 0 (suc j) x z there at_j e) in
+    renumbered_away (moved hs y.id (Vec s)) list (s + 1) x.id others
+    ∙ ap (λ (y : priority-PriorityItem). at (moved hs y.id (Vec s)) x.id) (sym same)
+    ∙ moved_here hs x.id (Vec s) h is
+    ∙ ap (λ n. Some (record { location = Vec n; priority = h.priority })) omega
+renumbered_here hs (y ∷ list) s (suc i) x h distinct there is =
+    let differ : x.id ≢ y.id = λ e. omega (distinct (suc i) 0 x y there refl e) in
+    renumbered_here (moved hs y.id (Vec s)) list (s + 1) i x h
+      (λ a b p q at_a at_b e. omega (distinct (suc a) (suc b) p q at_a at_b e)) there
+      (moved_away hs y.id (Vec s) x.id differ ∙ is)
+    ∙ ap (λ n. Some (record { location = Vec n; priority = h.priority })) omega
+
+-- Those before `p` say where they are, and those from there on are told.
+pub renumber_listed : (hs : List (Option Home)) (list : List priority-PriorityItem) (p : ℕ) → AreDistinct list
+    → ((i : ℕ) (x : priority-PriorityItem) → i < p → HasAt list i x
+        → at hs x.id ≡ Some (record { location = Vec i; priority = x.priority }))
+    → ((i : ℕ) (x : priority-PriorityItem) → p ≤ i → HasAt list i x → IsFor hs x)
+    → IsListed (renumbered hs (drop p list) p) list
+renumber_listed hs list p distinct before after i x there =
+    let cases : (i < p) ⊎ (p ≤ i) = omega in
+    elim cases [
+      | inl lt ↦
+        renumbered_away hs (drop p list) p x.id
+          (λ j y at_j e. omega (lt, distinct i (p + j) x y there (sym (dropped_at list p j) ∙ at_j) e))
+        ∙ before i x lt there
+      | inr ge ↦
+        let (l, is) = after i x ge there in
+        let sum : p + (i - p) ≡ i = omega ge in
+        renumbered_here hs (drop p list) p (i - p) x (record { location = l; priority = x.priority })
+          (λ a b y z at_a at_b e.
+            omega (distinct (p + a) (p + b) y z (sym (dropped_at list p a) ∙ at_a) (sym (dropped_at list p b) ∙ at_b) e))
+          (dropped_at list p (i - p) ∙ ap (get_elem? list) sum ∙ there) is
+        ∙ ap (λ n. Some (record { location = Vec n; priority = x.priority })) sum
+    ]
+
+pub listed_distinct : (hs : List (Option Home)) (list : List priority-PriorityItem) → IsListed hs list → AreDistinct list
+listed_distinct hs list listed i j x y at_i at_j e =
+    grind only (listed i x at_i, listed j y at_j, ap (at hs) e)

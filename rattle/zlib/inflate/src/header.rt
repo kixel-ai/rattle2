@@ -1,10 +1,11 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by Kixel, 2026-12-24
 
 //! The header of a dynamic block (RFC 1951, 3.2.7).
 
 use common::Bits;
-use crate::table::{Numbers, Table};
+use crate::table::{Numbers, View};
 use crate::tables::Tables;
 
 static ORDER: [u8; 19] = [
@@ -49,16 +50,17 @@ const ROOM: usize = 286 + 30 + 8;
 fn read_lengths(
     input: &[u8],
     mut bits: Bits,
-    table: &Table,
+    table: View<'_>,
     total: usize,
     lengths: &mut [u8; ROOM],
 ) -> Option<Bits>
     requires reads { specs.Reads input.now bits 0 }
-    requires table { specs.HasNumbers table.now specs.run_bases specs.run_extras }
-    requires symbols { length (specs.lengths_of table.now.code) ≡ 19 }
+    requires shown { specs.Shown table }
+    requires table { specs.HasNumbers (specs.table table) specs.run_bases specs.run_extras }
+    requires symbols { length (specs.lengths_of table.code.now) ≡ 19 }
     requires few { total ≤ 286 + 30 }
     requires zeros { specs.AllLe 0 lengths.old }
-    ensures { specs.ReadsLengths input.now bits (specs.lengths_of table.now.code) total (take total lengths.new) result }
+    ensures { specs.ReadsLengths input.now bits (specs.lengths_of table.code.now) total (take total lengths.new) result }
 {
     let mut filled = 0;
     let mut last = 0;
@@ -109,7 +111,7 @@ pub fn header(input: &[u8], bits: Bits, tables: &mut Tables) -> Option<Bits>
     let bits = read_lengths(
         input,
         bits,
-        &tables.back,
+        tables.back.view(),
         literals + distances,
         &mut lengths,
     )?;

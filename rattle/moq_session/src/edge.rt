@@ -57,7 +57,7 @@ pub enum Event {
     Unsubscribed(Stream),
     /// The peer refused or broke it, with this code.
     Refused(Stream, u32),
-    /// Close the connection with this code.
+    /// Close the connection with this code. All of its subscriptions are over.
     Close(u32),
     /// Something was done. Ask again.
     Busy,

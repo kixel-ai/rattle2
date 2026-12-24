@@ -136,16 +136,6 @@ impl GroupOut {
         passed.saturating_add(ticks(self.max_age))
     }
 
-    /// Why the reader didn't get all of the group.
-    fn cause(&self, engine: &Engine) -> StreamError {
-        // It is still there, so its time was up.
-        if self.max_age.is_some() && engine.group_size(self.track, self.key) > 0 {
-            StreamError::Old
-        } else {
-            StreamError::Evicted
-        }
-    }
-
     /// The bytes to write next. None if there are none, or if the group went, which `wrote` finds out.
     #[inline]
     pub fn bytes<'a>(&'a self, engine: &'a Engine) -> &'a [u8] {
@@ -176,8 +166,7 @@ impl GroupOut {
         self.at = self.at.saturating_add(rest);
         self.left -= rest;
         if self.left > 0 && engine.bytes(self.reader).is_none() {
-            let cause = self.cause(engine);
-            self.give_up(cause);
+            self.give_up(if self.due(engine) <= engine.now() { StreamError::Old } else { StreamError::Evicted });
         }
     }
 
@@ -252,10 +241,7 @@ impl GroupOut {
                             }
                         }
                     }
-                    _ => {
-                        let cause = self.cause(engine);
-                        self.give_up(cause);
-                    }
+                    _ => self.give_up(StreamError::Evicted),
                 }
                 continue;
             }
@@ -282,10 +268,8 @@ impl GroupOut {
                     self.finish(false);
                     return false;
                 }
-                _ => {
-                    let cause = self.cause(engine);
-                    self.give_up(cause);
-                }
+                // Its time isn't up yet, so the engine had no room for it.
+                _ => self.give_up(StreamError::Evicted),
             }
         }
         true

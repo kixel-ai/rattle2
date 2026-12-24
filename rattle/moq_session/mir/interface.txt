@@ -109,7 +109,7 @@ public_type moq_session::edge::Event {
     field "0" "Stream" private
     field "1" "u32" private
     variant "Close" tuple
-    doc Close the connection with this code.
+    doc Close the connection with this code. All of its subscriptions are over.
     field "0" "u32" private
     variant "Busy" unit
     doc Something was done. Ask again.

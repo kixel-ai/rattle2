@@ -5,6 +5,8 @@ use moq_session::{Endpoint, Event, Limits, Reader, Start, Step, Stream, Track};
 
 /// The code of a group that took too long.
 const OLD: u32 = 0x34;
+/// The code of a group that the engine kept no longer, although it was still wanted.
+const EVICTED: u32 = 0x35;
 
 /// One direction of a stream.
 struct Lane {
@@ -933,6 +935,52 @@ fn a_stuck_group_ends_also_once_it_was_evicted() {
         pair.settle();
         assert!(pair.lanes[at].reset.is_some(), "{len}");
     }
+}
+
+/// The front of the newest group goes, for its time can't be up without a later one.
+#[test]
+fn a_current_group_that_lost_its_front_isnt_old() {
+    // All of the lost front was only in the engine, or some of it was being written.
+    for first in [100, 5000] {
+        let publisher = Endpoint::new(1 << 16, 64, 256);
+        let (mut pair, source, _, _) = pair(publisher, 1, Start::Newest(Some(500)));
+        pair.settle();
+        pair.is_stuck = true;
+        let group = pair.ends[0].begin(source, 1).unwrap();
+        for len in [first, 5000, 5000, 5000, 5000, 5000] {
+            assert_eq!(pair.ends[0].write(group, &vec![1; len], true), Some(len));
+            pair.settle();
+        }
+        let at = pair.group(1);
+        pair.is_stuck = false;
+        pair.write(at);
+        pair.settle();
+        assert_eq!(pair.lanes[at].reset, Some(EVICTED), "{first}");
+    }
+}
+
+/// It closes over a second SETUP, while a reader of the application waits.
+#[test]
+fn a_session_that_closes_itself_leaves_no_reader_waiting() {
+    let mut peer = Peer::new();
+    peer.answer(9);
+    assert!(matches!(peer.end.poll(peer.reader, 7), Step::Wait));
+    for _ in 0..2 {
+        assert_eq!(peer.end.pop_woken(), None);
+        let setup = peer.end.accept(false).unwrap();
+        peer.send(setup, &[1, 1, 0]);
+    }
+    let over: Vec<&Event> = peer
+        .events
+        .iter()
+        .filter(|it| matches!(it, Event::Refused(..) | Event::Close(_)))
+        .collect();
+    let [Event::Refused(stream, 3), Event::Close(3)] = over[..] else {
+        panic!("{} events", over.len())
+    };
+    assert_eq!(stream.serial(), peer.asked.serial());
+    assert_eq!(peer.end.pop_woken(), Some(7));
+    assert!(matches!(peer.end.poll(peer.reader, 7), Step::End));
 }
 
 /// GROUP `key` with one frame, and a GROUP_END that covers so many keys.

@@ -345,6 +345,13 @@ impl Session {
             return Next::Idle;
         }
         if let Some(error) = self.closing.take() {
+            // Nobody waits for more of our subscriptions.
+            if let Some((_, id)) = self.subscriptions.pop_first() {
+                let outcome = Outcome::Refused(StreamError::Session(error.clone()).to_code());
+                self.closing = Some(error);
+                self.conclude(engine, id, outcome);
+                return Next::Do(Action::Done(id, outcome));
+            }
             self.is_closed = true;
             return Next::Do(Action::Close(error.to_code()));
         }

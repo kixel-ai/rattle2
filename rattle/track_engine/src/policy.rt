@@ -79,7 +79,7 @@ impl Engine {
                 it.is_edge
                     || it.pins > 0
                     || (it.floor && (it.bounded || self.floors_fit()))
-                    || (it.holders > 0 && self.holds_fit())
+                    || (it.is_held() && self.holds_fit())
             }
             None => false,
         }
@@ -316,7 +316,7 @@ impl Engine {
         let Some(it) = self.tracks.get(track) else { return };
         let Some(latest) = it.latest else { return };
         let Some(cached) = self.groups.get(latest) else { return };
-        if cached.group.is_open() && cached.pins == 0 && cached.holders == 0 {
+        if cached.group.is_open() && cached.pins == 0 && !cached.is_held() {
             self.shed_front(latest, now, cap);
         }
     }
@@ -473,7 +473,7 @@ impl Engine {
             let Some(it) = self.tracks.get(track) else { continue };
             let Some(latest) = it.latest else { continue };
             let Some(cached) = self.groups.get(latest) else { continue };
-            if cap > 0 && cached.group.is_open() && cached.pins == 0 && cached.holders == 0 {
+            if cap > 0 && cached.group.is_open() && cached.pins == 0 && !cached.is_held() {
                 // However large the frames are, since the write can't wait.
                 self.shed(latest, Shed { end: cached.group.spare(), debt: u64::MAX, cap });
             }
@@ -540,7 +540,7 @@ impl Engine {
                 cached.dated = now;
             }
             let is_unused = cached.dated != u64::MAX && now.saturating_sub(cached.dated) > expiry;
-            if is_unused && !cached.is_edge && !(cached.holders > 0 && is_held) {
+            if is_unused && !cached.is_edge && !(cached.is_held() && is_held) {
                 self.evict(track, id, false);
             }
         }

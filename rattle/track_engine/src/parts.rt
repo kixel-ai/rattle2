@@ -24,9 +24,12 @@ pub(crate) struct Cached {
     pub is_edge: bool,
     pub pins: u32,
     pub floor: bool,
-    /// It was asked for, and so many readers are here for the answer.
+    /// Whether it was asked for, and so its readers hold it.
     pub asked: bool,
-    pub holders: u32,
+    /// How many readers are in it, whether there ever was one, and who of the table may be the first.
+    pub readers: u32,
+    pub was_read: bool,
+    pub first: u32,
     /// The account of the track's session, and whether that has a budget.
     pub tab: u32,
     pub bounded: bool,
@@ -34,8 +37,6 @@ pub(crate) struct Cached {
     /// When it was used last, once somebody looked. `u64::MAX` until then.
     pub dated: u64,
     pub arrived: u64,
-    /// How far its fastest reader is.
-    pub taken: u64,
     /// What its encoder costs, while it has one.
     pub codec: u64,
     /// It ended, but its publisher may have had more of it.
@@ -47,6 +48,13 @@ impl Cached {
     #[total]
     fn is_pinned(&self) -> bool {
         self.pins > 0 || (self.floor && self.bounded)
+    }
+
+    /// Whether readers are here for the answer to what they asked.
+    #[inline]
+    #[total]
+    pub fn is_held(&self) -> bool {
+        self.asked && self.readers > 0
     }
 
     /// Someone used it, so it is evicted later.
@@ -67,7 +75,7 @@ impl Cached {
             PINNED
         } else if self.floor {
             FLOATING
-        } else if self.holders > 0 {
+        } else if self.is_held() {
             HELD
         } else {
             FREE
@@ -152,6 +160,8 @@ pub(crate) struct Track {
     pub cursor: usize,
     /// When some waiter's time is up, or earlier.
     pub due: Moment,
+    /// Its groups that nobody read yet, and whose writers wait for a reader that may come to them.
+    pub ahead: BTreeMap<u64, Id>,
     /// Whether a reader may wait for a group that would still take one before it if that came after all.
     pub looks_back: bool,
     /// What its readers have on record, and how much of that they were asked to fold.

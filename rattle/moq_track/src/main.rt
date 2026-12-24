@@ -4,6 +4,7 @@
 //! to `generated/moq_track`.
 #![never_panics]
 
+pub mod ahead;
 pub mod cases;
 pub mod config;
 pub mod drift;
@@ -11,6 +12,7 @@ pub mod edge;
 pub mod quiet;
 pub mod script;
 
+pub use ahead::ahead_cases;
 pub use cases::engine_cases;
 pub use drift::late_cases;
 pub use quiet::quiet_cases;

@@ -87,6 +87,7 @@ impl Engine {
         self.ask(reader, None);
         self.record(reader, 0);
         if let Some(it) = self.readers.take(reader) {
+            self.free_writers(it.track, reader.slot(), 0, 0);
             self.end_reader(it);
         }
     }
@@ -182,21 +183,25 @@ impl Engine {
             it.group = None;
             let key = it.next;
             it.next = key.saturating_add(1);
+            self.moved_on(reader);
             return Step::Dropped(key);
         };
+        if let Some((len, last)) = cached.group.take(it.position, &mut self.woken) {
+            it.position = it.position.saturating_add(1);
+            let is_edge = cached.is_edge;
+            let track = it.track;
+            cached.touch(self.now, &mut self.ledger);
+            if is_edge {
+                self.took(track);
+            }
+            return Step::Chunk { len, last };
+        }
         match cached.group.at(it.position) {
+            // One of the head.
             Found::Chunk(chunk) => {
                 let step = Step::Chunk { len: chunk.len(), last: chunk.is_last() };
                 it.position = it.position.saturating_add(1);
-                let is_edge = cached.is_edge;
-                if cached.taken < it.position {
-                    cached.taken = it.position;
-                }
-                let track = it.track;
                 cached.touch(self.now, &mut self.ledger);
-                if is_edge {
-                    self.took(track);
-                }
                 step
             }
             Found::Pending => {
@@ -287,10 +292,13 @@ impl Engine {
         let Some(id) = it.group.take() else { return };
         it.next = it.next.saturating_add(1);
         it.position = 0;
+        self.moved_on(reader);
         let Some(cached) = self.groups.get_mut(id) else { return };
-        if cached.asked {
-            cached.holders = cached.holders.saturating_sub(1);
-            if cached.holders == 0 {
+        cached.readers = cached.readers.saturating_sub(1);
+        if cached.readers == 0 {
+            // Its writer goes on, for nobody holds it back.
+            cached.group.release_writer(&mut self.woken);
+            if cached.asked {
                 self.refresh(id);
             }
         }
@@ -303,11 +311,10 @@ impl Engine {
             it.position = 0;
         }
         if let Some(cached) = self.groups.get_mut(id) {
-            if cached.asked {
-                cached.holders = cached.holders.saturating_add(1);
-                if cached.holders == 1 {
-                    self.refresh(id);
-                }
+            cached.was_read = true;
+            cached.readers = cached.readers.saturating_add(1);
+            if cached.asked && cached.readers == 1 {
+                self.refresh(id);
             }
         }
         self.touch(id);
@@ -429,6 +436,7 @@ impl Engine {
         let Some(it) = self.readers.get_mut(reader) else { return Step::End };
         let next = next.min(it.end).max(it.next.saturating_add(1));
         it.next = next;
+        self.moved_on(reader);
         Step::Skipped(next - 1)
     }
 

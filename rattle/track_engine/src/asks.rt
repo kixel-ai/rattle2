@@ -25,6 +25,7 @@ impl Engine {
         if let Some(it) = self.readers.get_mut(reader) {
             retune(it, end, it.budget, &mut self.woken);
         }
+        self.moved_on(reader);
     }
 
     /// What the reader wants its track's publisher to send, or nothing if it takes what is there.

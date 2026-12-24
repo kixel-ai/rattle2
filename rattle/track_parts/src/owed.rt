@@ -69,6 +69,38 @@ impl<T: Drop> Owed<T> {
     }
 }
 
+/// A writer that waits until a group's readers are further. It is linear, as [`Owed`] is.
+pub struct Paced {
+    waker: u64,
+}
+
+impl Paced {
+    #[inline]
+    #[total]
+    pub(crate) fn new(waker: u64) -> Paced
+        ensures { result ≡ record { waker = waker } }
+    {
+        Paced { waker }
+    }
+
+    #[inline]
+    #[total]
+    pub(crate) fn waker(&self) -> u64
+        ensures { result ≡ self.now.waker }
+    {
+        self.waker
+    }
+
+    #[inline]
+    #[total]
+    pub(crate) fn settle(self, woken: &mut Vec<u64>)
+        ensures { woken.new ≡ woken.old ++ [ self.waker ] }
+    {
+        let Paced { waker } = self;
+        woken.push(waker);
+    }
+}
+
 /// Says that somebody parked. Only what keeps an [`Owed`] makes one, so nobody can be told to wait without it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[total]

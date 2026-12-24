@@ -2,13 +2,11 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.track_engine.crate.given use
-    cases-answer_all-given, cases-ends-given, cases-read_all-given, cases-read_one-given, cases-run-given,
-    engine-impl-Engine-end-given, engine-impl-Engine-write-given,
-    policy-impl-Engine-bill_gaps-given, policy-impl-Engine-bill_lost-given, policy-impl-Engine-forget_dead-given, policy-impl-Engine-lose-given,
+    engine-impl-Engine-end-given, engine-impl-Engine-write_frame-given, policy-impl-Engine-bill_gaps-given,
+    policy-impl-Engine-bill_lost-given, policy-impl-Engine-forget_dead-given, policy-impl-Engine-lose-given,
     policy-impl-Engine-pay_cold-given, policy-impl-Engine-shed_gaps-given, policy-impl-Engine-shed_lost-given,
-    policy-impl-Engine-shrink-given, script-cache_cases-given, script-read-given, script-trace-given,
-    sessions-impl-Engine-floor_moved-given, sessions-impl-Engine-reclaim-given,
-    sessions-impl-Engine-release_floor-given, sessions-impl-Engine-release_floors-given,
+    policy-impl-Engine-shrink-given, read-impl-Engine-poll_track-given, sessions-impl-Engine-floor_moved-given,
+    sessions-impl-Engine-reclaim-given, sessions-impl-Engine-release_floor-given, sessions-impl-Engine-release_floors-given,
     sessions-impl-Engine-shed_taken-given, track_ledger-table-Table-is_parametric-goal
 from native.List use length-map
 from RattleGenerated.Prelude use [], length, ◌-◌, ◌≡◌, ◌≤◌
@@ -16,47 +14,6 @@ from RattleGenerated.Prelude use [], length, ◌-◌, ◌≡◌, ◌≤◌
 -- A bound on how many there are says nothing of what they are.
 pub track_ledger-table-Table-is_parametric {𝓁} : track_ledger-table-Table-is_parametric-goal {𝓁}
 track_ledger-table-Table-is_parametric = grind length-map
-
-abbrev pub cases-answer_all {𝓁} : cases-answer_all-given {𝓁, _}
-cases-answer_all = record {
-  events = λ _. 0 ≤ 0;
-  events-measure = λ now. now.left;
-  find = λ _. 0 ≤ 0;
-  find-measure = λ now. length now.writers - now.at;
-}
-
-abbrev pub cases-ends {𝓁} : cases-ends-given {𝓁, _}
-cases-ends = record {
-  polls = λ _. 0 ≤ 0;
-  polls-measure = λ now. now.left;
-}
-
-abbrev pub cases-read_all {𝓁} : cases-read_all-given {𝓁, _}
-cases-read_all = record {
-  woken = λ _. 0 ≤ 0;
-  woken-measure = λ now. now.left;
-  watchers = λ _. 0 ≤ 0;
-  watchers-measure = λ now. length now.watchers - now.at;
-}
-
-abbrev pub cases-read_one {𝓁} : cases-read_one-given {𝓁, _}
-cases-read_one = record {
-  polls = λ _. 0 ≤ 0;
-  polls-measure = λ now. now.left;
-  bytes = λ _. 0 ≤ 0;
-}
-
-abbrev pub cases-run {𝓁} : cases-run-given {𝓁, _}
-cases-run = record {
-  opens = λ _. 0 ≤ 0;
-  steps = λ _. 0 ≤ 0;
-  steps-measure = λ now. now.left;
-  finish-2 = λ _. 0 ≤ 0;
-  ended = λ _. 0 ≤ 0;
-  close = λ _. 0 ≤ 0;
-  spares = λ _. 0 ≤ 0;
-  spares-measure = λ now. length now.engine.spares;
-}
 
 abbrev pub engine-impl-Engine-end {𝓁} : engine-impl-Engine-end-given {𝓁, _}
 engine-impl-Engine-end = record {
@@ -70,8 +27,8 @@ engine-impl-Engine-end = record {
   spares-measure = λ now. length now.self.spares;
 }
 
-abbrev pub engine-impl-Engine-write {𝓁} : engine-impl-Engine-write-given {𝓁, _}
-engine-impl-Engine-write = record {
+abbrev pub engine-impl-Engine-write_frame {𝓁} : engine-impl-Engine-write_frame-given {𝓁, _}
+engine-impl-Engine-write_frame = record {
   chunks = λ now. length now.rest.now ≤ length now.bytes.now;
   chunks-measure = λ now. now.left;
 }
@@ -127,24 +84,10 @@ policy-impl-Engine-shrink = record {
   tracks = λ _. 0 ≤ 0;
 }
 
-abbrev pub script-cache_cases {𝓁} : script-cache_cases-given {𝓁, _}
-script-cache_cases = record {
-  words = λ _. 0 ≤ 0;
-}
-
-abbrev pub script-read {𝓁} : script-read-given {𝓁, _}
-script-read = record {
-  frames = λ _. 0 ≤ 0;
-  frames-measure = λ now. 200 - now.count;
-}
-
-abbrev pub script-trace {𝓁} : script-trace-given {𝓁, _}
-script-trace = record {
-  opens = λ _. 0 ≤ 0;
-  steps = λ _. 0 ≤ 0;
-  steps-measure = λ now. length now.bytes - now.step;
-  tracks = λ _. 0 ≤ 0;
-  keys = λ _. 0 ≤ 0;
+abbrev pub read-impl-Engine-poll_track {𝓁} : read-impl-Engine-poll_track-given {𝓁, _}
+read-impl-Engine-poll_track = record {
+  looks = λ _. 0 ≤ 0;
+  looks-measure = λ now. now.looks;
 }
 
 abbrev pub sessions-impl-Engine-floor_moved {𝓁} : sessions-impl-Engine-floor_moved-given {𝓁, _}

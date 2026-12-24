@@ -1,0 +1,238 @@
+//! What moq-net's own track runs too, in `parity/wire/moq-net/ahead.rs`: writers that stop while they are a window ahead of
+//! their group's fastest reader, and readers that come to a group late, or never. Each writer has to wait at the same times,
+//! and to have as much room.
+//!
+//! This side also asks for the writers that nothing woke, which must still have to wait.
+
+use track_engine::config::Config;
+use track_engine::engine::Engine;
+use track_engine::read::Step;
+use track_ledger::table::Id;
+
+/// The bytes before the steps.
+const HEAD: usize = 4;
+const READERS: u64 = 3;
+/// What frames, windows and rooms are counted in. A frame's slot costs next to nothing beside it.
+const UNIT: u64 = 1 << 19;
+/// How many frames a reader takes at once, which is what moq-net's prefetches.
+const BATCH: u64 = 8;
+/// No reader gives up on a group.
+const BUDGET: u64 = 1000;
+const FRAME: usize = 1 << 22;
+
+/// A group while it is open.
+#[derive(Clone, Copy)]
+struct Writer {
+    key: u64,
+    id: Id,
+    waits: bool,
+}
+
+/// What each step gives, and at the end of each what every writer may do.
+#[total]
+pub fn ahead_trace(bytes: &[u8]) -> Vec<u8> {
+    let config = Config::new(1 << 30).with_max(1 << 40).with_slabs(1 << 22, 1024).with_expiry(u64::MAX).with_grace(BUDGET);
+    let mut engine = Engine::new(config);
+    let mut words = Vec::new();
+    trace(&mut engine, bytes, &mut words);
+    engine.close();
+    words
+}
+
+#[total]
+pub fn ahead_cases(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 1;
+    let words = ahead_trace(bytes);
+    'words: for it in words.iter() {
+        hash = hash.wrapping_mul(31).wrapping_add(*it as u64);
+    }
+    hash
+}
+
+#[total]
+fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
+    let Some(track) = engine.open_track(None, 0, false) else { return };
+    let mut readers: Vec<Option<Id>> = Vec::new();
+    'opens: for index in 0..READERS {
+        let end = if index == 2 { at(bytes, 3) % 8 + 1 } else { u64::MAX };
+        readers.push(engine.open_reader(track, Some(0), end, BUDGET));
+    }
+    let frame = vec![0; FRAME];
+    let mut keys: Vec<u64> = Vec::new();
+    let mut writers: Vec<Writer> = Vec::new();
+    let mut now: u64 = 0;
+    let mut step = HEAD;
+    create(engine, track, 0, &mut keys, &mut writers);
+    // moq-net's readers don't know where they start until they have a group, and until then hold every writer back.
+    'starts: for it in readers.iter() {
+        if let Some(id) = it {
+            read(engine, *id, words);
+        }
+    }
+    'steps: while step < bytes.len() {
+        let (op, more) = (at(bytes, step), at(bytes, step.saturating_add(1)));
+        step = step.saturating_add(2);
+        tell(words, op, more);
+        let chosen = if writers.is_empty() { usize::MAX } else { (op / 16) as usize % writers.len() };
+        let next = newest(&keys).saturating_add(1);
+        match op % 16 {
+            0 | 1 => create(engine, track, next.saturating_add(more % 3), &mut keys, &mut writers),
+            2 => create(engine, track, next.saturating_sub(more % 4 + 2), &mut keys, &mut writers),
+            kind if kind < 7 => {
+                if let Some(it) = writers.get(chosen).copied() {
+                    let size = (more % 8 + 1) * UNIT;
+                    let waits = engine.hold(it.id, size, window(bytes, it.key), 1000);
+                    tell(words, 20, waits as u64);
+                    if !waits || kind > 4 {
+                        engine.write(it.id, frame.as_slice().split_at((size as usize).min(FRAME)).0, true);
+                    }
+                }
+            }
+            7 | 8 => {
+                if let Some(it) = writers.get(chosen).copied() {
+                    if op % 16 == 7 { engine.finish(it.id); } else { engine.abort(it.id); }
+                    writers.remove(chosen);
+                }
+            }
+            9 => {
+                now = now.saturating_add(more % 4);
+                engine.advance(now);
+            }
+            14 => {
+                if let Some(Some(id)) = readers.get((more % READERS) as usize) {
+                    engine.set_end(*id, next.saturating_add(more / 16 % 8).saturating_sub(4));
+                }
+            }
+            15 => {
+                if let Some(it) = readers.get_mut((more % READERS) as usize) {
+                    if let Some(id) = it.take() {
+                        engine.close_reader(id);
+                    }
+                }
+            }
+            _ => {
+                if let Some(it) = readers.get_mut((more % READERS) as usize) {
+                    if let Some(id) = *it {
+                        if !read(engine, id, words) {
+                            *it = None;
+                            engine.close_reader(id);
+                        }
+                    }
+                }
+            }
+        }
+        look(engine, bytes, &mut writers, words);
+    }
+}
+
+/// Opens a group, unless there was one of its key.
+#[total]
+fn create(engine: &mut Engine, track: Id, key: u64, keys: &mut Vec<u64>, writers: &mut Vec<Writer>) {
+    'keys: for it in keys.iter() {
+        if *it == key {
+            return;
+        }
+    }
+    if let Some(id) = engine.begin(track, key) {
+        keys.push(key);
+        writers.push(Writer { key, id, waits: false });
+    }
+}
+
+#[total]
+fn newest(keys: &Vec<u64>) -> u64 {
+    let mut newest = 0;
+    'keys: for it in keys.iter() {
+        newest = newest.max(*it);
+    }
+    newest
+}
+
+/// How far a group's writer may be ahead.
+#[total]
+fn window(bytes: &[u8], key: u64) -> u64 {
+    (at(bytes, (key % HEAD as u64) as usize) % 16 + 1) * UNIT
+}
+
+/// A reader finds a group, or takes as many frames as moq-net's takes at once. False if the group's rest is gone for it, and
+/// then so is the reader.
+#[total]
+fn read(engine: &mut Engine, reader: Id, words: &mut Vec<u8>) -> bool {
+    let mut frames: u64 = 0;
+    let mut left: u32 = 4096;
+    'finds: while left > 0 && frames < BATCH {
+        left -= 1;
+        match engine.poll(reader, 2000) {
+            Step::Chunk { len: _, last } => frames = frames.saturating_add(last as u64),
+            Step::Group(key) => {
+                tell(words, 1, key);
+                return true;
+            }
+            Step::Finished(key) => {
+                tell(words, 2, frames);
+                tell(words, 3, key);
+                return true;
+            }
+            Step::Skipped(_) => {}
+            Step::Wait(_) | Step::End => {
+                tell(words, 2, frames);
+                tell(words, 6, 0);
+                return true;
+            }
+            Step::Shed(_) | Step::Dropped(_) | Step::Cut(_) => {
+                tell(words, 2, frames);
+                tell(words, 4, 0);
+                return false;
+            }
+        }
+    }
+    tell(words, 2, frames);
+    true
+}
+
+/// What each open group's writer may do now.
+#[total]
+fn look(engine: &mut Engine, bytes: &[u8], writers: &mut Vec<Writer>, words: &mut Vec<u8>) {
+    let mut left: usize = 65536;
+    'woken: while left > 0 {
+        left -= 1;
+        let Some(waker) = engine.pop_woken() else { break };
+        'writers: for index in 0..writers.len() {
+            if let Some(it) = writers.get_mut(index) {
+                it.waits = it.waits && it.key != waker;
+            }
+        }
+    }
+    'writers: for index in 0..writers.len() {
+        let Some(it) = writers.get_mut(index) else { return };
+        let window = window(bytes, it.key);
+        let was_waiting = it.waits;
+        it.waits = engine.hold(it.id, UNIT, window, it.key);
+        if was_waiting && !it.waits {
+            // Nothing woke it.
+            tell(words, 99, it.key);
+        }
+        let room = match engine.room(it.id, 0, window) {
+            Some(room) => room / UNIT,
+            None => 99,
+        };
+        tell(words, it.waits as u64, room);
+    }
+}
+
+/// 0 at the end.
+#[total]
+fn at(bytes: &[u8], index: usize) -> u64
+    ensures { result < 256 }
+{
+    match bytes.get(index) {
+        Some(it) => *it as u64,
+        None => 0,
+    }
+}
+
+#[total]
+fn tell(words: &mut Vec<u8>, word: u64, more: u64) {
+    words.extend_from_slice(&word.to_le_bytes());
+    words.extend_from_slice(&more.to_le_bytes());
+}

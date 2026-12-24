@@ -1,6 +1,7 @@
 //! Runs scripts that it reads, one on each line in hexadecimal, on the engine, and prints what each gives.
 #![targets("x86_64-linux")]
 
+use moq_track::ahead::ahead_trace;
 use moq_track::drift::late_trace;
 use moq_track::quiet::quiet_cases;
 use moq_track::script::cache_trace;
@@ -30,7 +31,7 @@ fn main() -> ExitCode {
     let mut out: Vec<u8> = Vec::new();
     let mut name = "cache";
     for line in text.lines() {
-        if line == "late" || line == "asked" || line == "datagrams" || line == "quiet" {
+        if line == "late" || line == "asked" || line == "datagrams" || line == "quiet" || line == "ahead" {
             name = line;
             continue;
         }
@@ -43,6 +44,7 @@ fn main() -> ExitCode {
         }
         let words = match name {
             "late" => late_trace(&bytes),
+            "ahead" => ahead_trace(&bytes),
             "quiet" => vec_of(quiet_cases(&bytes)),
             "asked" => asked_trace(&bytes),
             "datagrams" => datagram_trace(&bytes),

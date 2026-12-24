@@ -224,6 +224,7 @@ impl Engine {
             next_expiry: 0,
             cursor: 0,
             due: Moment::never(),
+            ahead: BTreeMap::new(),
             looks_back: false,
             recorded: 0,
             folding: 0,
@@ -269,6 +270,7 @@ impl Engine {
             next_expiry: _,
             cursor: _,
             due: _,
+            ahead: _,
             looks_back: _,
             recorded: _,
             folding: _,
@@ -413,13 +415,14 @@ impl Engine {
             pins: 0,
             floor: false,
             asked,
-            holders: 0,
+            readers: 0,
+            was_read: false,
+            first: 0,
             tab,
             bounded,
             stamp: self.now.saturating_mul(4),
             dated: u64::MAX,
             arrived: self.now,
-            taken: 0,
             codec: 0,
             is_cut: false,
         };
@@ -447,13 +450,14 @@ impl Engine {
             pins: _,
             floor: _,
             asked: _,
-            holders: _,
+            readers: _,
+            was_read: _,
+            first: _,
             tab: _,
             bounded: _,
             stamp: _,
             dated: _,
             arrived: _,
-            taken: _,
             codec: _,
             is_cut: _,
         } = cached;
@@ -758,7 +762,7 @@ impl Engine {
         let Some(cached) = self.groups.get_mut(id) else { return 0 };
         let warm = if cached.is_edge { warm } else { 0 };
         let before = cached.group.cost();
-        let unbilled = cached.group.shed(&mut self.store, shed, warm);
+        let unbilled = cached.group.shed(&mut self.store, shed, warm, &mut self.woken);
         if !unbilled.bill(&mut self.ledger, &cached.content, cached.content_entry()) {
             // The head's places cost more than what went, and there is no room for that. Without a head it costs less.
             let unbilled = cached.group.cool(&mut self.store);

@@ -20,7 +20,7 @@ impl Engine {
             let Some(it) = self.groups.get(id) else { continue };
             let is_right = same(self.ledger.entry(&it.fixed), it.fixed_entry(self.config.entry))
                 && same(self.ledger.entry(&it.content), it.content_entry());
-            if !is_right || (it.asked && it.holders != self.holders(id)) {
+            if !is_right || it.readers != self.count_readers(id) {
                 return false;
             }
             all = all.saturating_add(it.group.cost()).saturating_add(self.config.entry);
@@ -36,7 +36,7 @@ impl Engine {
     }
 
     #[total]
-    fn holders(&self, group: Id) -> u32 {
+    fn count_readers(&self, group: Id) -> u32 {
         let mut count: u32 = 0;
         'readers: for slot in 0..self.readers.slots() {
             let Some(id) = self.readers.at(slot) else { continue };

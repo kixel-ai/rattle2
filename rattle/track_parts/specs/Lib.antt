@@ -2,7 +2,7 @@ pub mod Allows
 from RattleGenerated.Prelude use
     Bool, List, None, Option, Some, [], cond, eqb, false, length, min, true, ℕ, ⊤, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌∷◌, ◌⊎◌
 from Rattle.track_ledger.types use table-Id
-from Rattle.track_parts.types use group-Chunk, group-Group, group-Place, Heap, Slab, owed-Moment, owed-Owed, tail-Gap, timeline-Timeline
+from Rattle.track_parts.types use group-Chunk, group-Group, group-Place, Heap, Slab, owed-Moment, owed-Owed, owed-Paced, tail-Gap, timeline-Timeline
 
 -- ---- Who waits
 
@@ -42,6 +42,15 @@ OnHeap chunk = elim chunk.place [ Slab _ ↦ ⊥ | Heap _ ↦ ⊤ ]
 abbrev pub AllOnHeap : List group-Chunk → Type 0
 AllOnHeap [] = ⊤
 AllOnHeap (chunk ∷ rest) = OnHeap chunk × AllOnHeap rest
+
+-- The writer's wake, if it waits.
+abbrev pub waker_of : Option owed-Paced → List ℕ
+waker_of writer = elim writer [ Some it ↦ [ it.waker ] | None ↦ [] ]
+
+-- A writer only waits while a chunk is there that the fastest reader takes next, for that wakes it.
+abbrev pub CanMove : (base taken end : ℕ) → (grows : Bool) → Option owed-Paced → Type 0
+CanMove base taken end grows writer =
+    elim writer [ Some _ ↦ (grows ≡ true) × (base ≤ taken) × (taken < end) | None ↦ ⊤ ]
 
 -- Only its waiters changed.
 abbrev pub SameChunks : (old new : group-Group) → Type 0

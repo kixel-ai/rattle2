@@ -61,6 +61,8 @@ if [ "$(cat .tmp/wire/patched 2>/dev/null)" != "$patched" ]; then
 	RUST
 	cat >>"$net/model/track.rs" <<-'RUST'
 
+		#[path = "../../../../../../../parity/wire/moq-net/ahead.rs"]
+		pub mod ahead;
 		#[path = "../../../../../../../parity/wire/moq-net/asked.rs"]
 		pub mod asked;
 		#[path = "../../../../../../../parity/wire/moq-net/cached.rs"]

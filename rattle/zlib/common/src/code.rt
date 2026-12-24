@@ -1,5 +1,6 @@
 // Copyright 2026 Anthropic PBC
 // SPDX-License-Identifier: Apache-2.0
+// Modified by Kixel, 2026-12-24
 
 //! A prefix code in canonical order (RFC 1951, 3.2.2).
 
@@ -23,7 +24,7 @@ pub struct Code {
 }
 
 impl Code {
-    pub fn new() -> Code {
+    pub const fn new() -> Code {
         Code {
             lengths: [0; 288],
             symbols: 0,

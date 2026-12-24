@@ -47,6 +47,11 @@ impl Decoder {
         Self(::flate::Decoder::new())
     }
 
+    /// Starts another group, in the same memory, also after an error.
+    pub fn reset(&mut self) {
+        self.0.reset();
+    }
+
     /// Reads the next frame, which says that it has `size` bytes, as segments of 1 MiB, the last of which can be shorter.
     ///
     /// Whatever `size` is, this allocates for a copy of `frame`, for at most three times what it gives, and less than

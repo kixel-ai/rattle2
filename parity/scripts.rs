@@ -34,7 +34,8 @@ fn fails(real: Run, port: Run, script: &[u8]) -> bool {
 
 /// A shorter and plainer script that still fails.
 fn shrink(real: Run, port: Run, mut script: Vec<u8>) -> Vec<u8> {
-    let mut size = script.len();
+    // Down to one step of two bytes, or of four.
+    let mut size = script.len().next_power_of_two();
     while size > 0 {
         let mut at = 0;
         while at < script.len() {
@@ -91,17 +92,34 @@ pub fn fuzz(scripts: &[Script], count: u64, longest: usize) {
     );
 }
 
-/// Compares one of these scripts once more, with the bytes that `fuzz` wrote, if that is what the words say.
+/// Does what the words say, if they name one of these scripts: `again NAME BYTES` compares it once more with the bytes that
+/// `fuzz` wrote, `only NAME COUNT` compares that many random ones, and `trace NAME` reads some in hexadecimal, one on each line,
+/// and prints what the real crates give for each, or that they panic.
 pub fn again(words: &[String], all: &[&[Script]]) -> bool {
-    let [again, name, script] = words else {
+    let [what, name, rest @ ..] = words else {
         return false;
     };
     let known = all.iter().copied().flatten().find(|it| it.0 == name);
-    let (Some((_, real, port)), "again") = (known, again.as_str()) else {
+    let Some(it @ &(_, real, port)) = known else {
         return false;
     };
-    let script = unhex(script);
-    assert_eq!(real(&script), port(&script));
+    match (what.as_str(), rest) {
+        ("again", [script]) => {
+            let script = unhex(script);
+            assert_eq!(real(&script), port(&script));
+        }
+        ("only", [count]) => fuzz(&[*it], count.parse().expect("COUNT"), 160),
+        ("trace", []) => {
+            for line in std::io::stdin().lines() {
+                let script = unhex(&line.expect("text"));
+                match std::panic::catch_unwind(|| real(&script)) {
+                    Ok(answer) => println!("{}", hex(&answer)),
+                    Err(_) => println!("panic"),
+                }
+            }
+        }
+        _ => return false,
+    }
     true
 }
 

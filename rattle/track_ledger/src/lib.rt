@@ -1,0 +1,9 @@
+//! What everything in a track engine costs, and the tables that it is in.
+//!
+//! [`ledger::Bill`] is bytes of the budget, and [`ledger::Unbilled`] a cost that changed. Both are linear, so losing one
+//! doesn't compile. A [`table::Table`] can hold linear values too, and gives each back.
+#![never_panics]
+
+pub mod ledger;
+pub mod slots;
+pub mod table;

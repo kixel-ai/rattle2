@@ -1,0 +1,183 @@
+//! What moq-net's own track runs too, in `parity/wire/moq-net/heads.rs`: a session that is over its budget, whose live groups
+//! lose their middle and keep their first frames for new readers. Both have to use the same bytes after each step, and each
+//! reader has to get as many frames before one that is gone.
+
+use crate::words::{at, mixed, tell};
+use track_engine::config::Config;
+use track_engine::engine::Engine;
+use track_engine::read::Step;
+use track_ledger::table::Id;
+
+const ENTRY: u64 = 1712;
+const LOST: u64 = 72;
+const GAP: u64 = 160;
+const SLOT: u64 = 104;
+const SEGMENT: u64 = 48;
+/// `fetch.sh` gives moq-net the same, which has a MiB.
+const WARM: u64 = 2048;
+
+const TRACKS: usize = 2;
+const READERS: usize = 2;
+
+#[derive(Clone, Copy)]
+struct Written {
+    track: Id,
+    group: Option<Id>,
+    next: u64,
+    readers: [Option<Id>; READERS],
+}
+
+/// Does what the bytes say, two for each step, and gives what that changed.
+#[total]
+pub fn heads_trace(bytes: &[u8]) -> Vec<u8> {
+    let config = Config::new(1 << 30)
+        .with_max(1 << 40)
+        .with_slabs(1 << 18, 1 << 12)
+        .with_expiry(u64::MAX)
+        .with_grace(u64::MAX)
+        .with_warm(WARM)
+        .with_costs(ENTRY, LOST, GAP, SLOT, SEGMENT);
+    let mut engine = Engine::new(config);
+    let mut words = Vec::new();
+    trace(&mut engine, bytes, &mut words);
+    engine.close();
+    words
+}
+
+#[total]
+pub fn heads_cases(bytes: &[u8]) -> u64 {
+    mixed(&heads_trace(bytes))
+}
+
+#[total]
+fn trace(engine: &mut Engine, bytes: &[u8], words: &mut Vec<u8>) {
+    let Some(session) = engine.open_session(Some(3000 + at(bytes, 0) * 16), false) else { return };
+    // Only a track whose source can be asked for the middle keeps a head.
+    let fills = at(bytes, 1) % 8 > 0;
+    let Some(first) = engine.open_track(Some(session), 0, fills) else { return };
+    let Some(second) = engine.open_track(Some(session), 1, fills) else { return };
+    let mut tracks = [
+        Written { track: first, group: None, next: 0, readers: [None; READERS] },
+        Written { track: second, group: None, next: 0, readers: [None; READERS] },
+    ];
+    let mut step = 2;
+    'steps: while step < bytes.len() {
+        let (op, more) = (at(bytes, step), at(bytes, step.saturating_add(1)));
+        step = step.saturating_add(2);
+        let index = (op / 16) as usize % TRACKS;
+        let mut it = tracks[index];
+        let which = more as usize % READERS;
+        let answer = match op % 16 {
+            0 => {
+                begin(engine, &mut it);
+                write(engine, &mut it, more * 4)
+            }
+            1..=7 => write(engine, &mut it, more * 4),
+            8..=11 => {
+                let reader = match it.readers[which] {
+                    Some(reader) => Some(reader),
+                    None => join(engine, &it),
+                };
+                match reader {
+                    Some(reader) => {
+                        let (answer, stays) = take(engine, reader, (more / 64 + 1) * 8);
+                        it.readers[which] = if stays { Some(reader) } else { None };
+                        answer
+                    }
+                    None => 1,
+                }
+            }
+            12 => {
+                if let Some(reader) = it.readers[which].take() {
+                    engine.close_reader(reader);
+                }
+                2
+            }
+            13 => {
+                if let Some(group) = it.group.take() {
+                    engine.finish(group);
+                }
+                3
+            }
+            14 => {
+                if let Some(group) = it.group.take() {
+                    engine.abort(group);
+                }
+                4
+            }
+            _ => match join(engine, &it) {
+                Some(reader) => {
+                    let (answer, stays) = take(engine, reader, 1000);
+                    if stays {
+                        engine.close_reader(reader);
+                    }
+                    answer
+                }
+                None => 1,
+            },
+        };
+        tracks[index] = it;
+        tell(words, op * 256 + more);
+        tell(words, answer);
+        tell(words, engine.ledger().used());
+        tell(words, engine.tab(session));
+        'tracks: for index in 0..TRACKS {
+            let it = tracks[index];
+            tell(words, engine.group_size(it.track, it.next.saturating_sub(1)));
+        }
+    }
+}
+
+#[total]
+fn begin(engine: &mut Engine, it: &mut Written) {
+    if let Some(group) = it.group.take() {
+        engine.finish(group);
+    }
+    it.group = engine.begin(it.track, it.next);
+    it.next = it.next.saturating_add(1);
+}
+
+#[total]
+fn write(engine: &mut Engine, it: &mut Written, size: u64) -> u64 {
+    if it.group.is_none() {
+        begin(engine, it);
+    }
+    let Some(group) = it.group else { return 5 };
+    let mut bytes = Vec::new();
+    bytes.resize_with_copies((size % 65536) as usize, 0);
+    engine.write(group, bytes.as_slice(), true);
+    6
+}
+
+/// A reader of the newest group, from its start on.
+#[total]
+fn join(engine: &mut Engine, it: &Written) -> Option<Id> {
+    let key = it.next.checked_sub(1)?;
+    if engine.group_size(it.track, key) == 0 {
+        return None;
+    }
+    let reader = engine.open_reader(it.track, Some(key), it.next, u64::MAX)?;
+    engine.poll(reader, 0);
+    Some(reader)
+}
+
+/// Takes so many frames. The reader leaves at the end, or once it finds that some are gone.
+#[total]
+fn take(engine: &mut Engine, reader: Id, frames: u64) -> (u64, bool) {
+    let mut count: u64 = 0;
+    'frames: while count < frames {
+        let why = match engine.poll(reader, 0) {
+            Step::Chunk { .. } => {
+                count = count.saturating_add(1);
+                continue;
+            }
+            Step::Wait(_) => return (count.saturating_mul(8).saturating_add(16), true),
+            Step::Shed(_) => 17,
+            Step::Dropped(_) => 18,
+            _ => 19,
+        };
+        engine.close_reader(reader);
+        return (count.saturating_mul(8).saturating_add(why), false);
+    }
+    (count.saturating_mul(8).saturating_add(20), true)
+}

@@ -23,5 +23,17 @@ pub const ROUTES: [Script; 5] = [
     }),
 ];
 
-/// The same for the track engine, whose script `parity/wire/moq-net/cached.rs` has for moq-net's cache.
-pub const TRACK: [Script; 1] = [("cache", open::cached::trace, moq_track::cache_trace)];
+/// The same for the track engine, whose scripts `parity/wire/moq-net` has for moq-net's cache and track.
+pub const TRACK: [Script; 7] = [
+    ("cache", open::cached::trace, moq_track::cache_trace),
+    ("late", open::late::trace, moq_track::late_trace),
+    ("ahead", open::ahead::trace, moq_track::ahead_trace),
+    ("moves", open::moves::trace, moq_track::moves_trace),
+    ("heads", open::heads::trace, moq_track::heads_trace),
+    ("asked", open::asked::trace, moq_track::asked_trace),
+    (
+        "datagrams",
+        open::datagrams::trace,
+        moq_track::datagram_trace,
+    ),
+];

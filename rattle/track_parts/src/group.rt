@@ -1,8 +1,8 @@
 //! One group: its chunks, and the readers that wait at its end.
 
-use crate::ledger::Unbilled;
-use crate::owed::{Owed, Ticket, due, settle_all};
-use crate::slots::{Price, Slots};
+use track_ledger::ledger::Unbilled;
+use crate::owed::{Moment, Owed, Paced, Ticket, due, settle_all};
+use track_ledger::slots::{Price, Slots};
 use crate::tail::cancel;
 use slab::store::{SliceRef, StreamSlab};
 use std::collections::VecDeque;
@@ -10,18 +10,69 @@ use std::collections::VecDeque;
 /// How many small frames a slab has room for at least, so that at most the room of one is left over.
 const SMALL: usize = 16;
 
+/// Where some bytes are: in a slab, or on the heap once the slab was needed for something else.
+enum Place {
+    Slab(SliceRef),
+    Heap(Box<Vec<u8>>),
+}
+
 /// Some bytes of a frame. It is linear, so its slab gets the bytes back.
 pub struct Chunk {
-    piece: SliceRef,
+    place: Place,
+    len: u32,
     /// Whether the frame ends here.
     last: bool,
+    /// The frame's time, if it has one.
+    timed: bool,
+    time: u64,
+}
+
+impl Place {
+    #[inline]
+    #[total]
+    fn release(self, store: &mut StreamSlab) {
+        match self {
+            Place::Slab(piece) => store.release(piece),
+            Place::Heap(_) => {}
+        }
+    }
 }
 
 impl Chunk {
     #[inline]
     #[total]
-    pub fn piece(&self) -> &SliceRef {
-        &self.piece
+    pub fn len(&self) -> u32 {
+        self.len
+    }
+
+    /// `None` only for a chunk of another store.
+    #[inline]
+    #[total]
+    pub fn bytes<'a>(&'a self, store: &'a StreamSlab) -> Option<&'a [u8]> {
+        match &self.place {
+            Place::Slab(piece) => store.get(piece),
+            Place::Heap(bytes) => Some(bytes.as_slice()),
+        }
+    }
+
+    /// Moves its bytes to the heap. Its slab gets them back.
+    #[total]
+    fn move_out(&mut self, store: &mut StreamSlab)
+        ensures keeps { self.new ≡ record self.old { place = self.new.place } }
+        ensures out { specs.OnHeap self.new }
+    {
+        let bytes = match &self.place {
+            Place::Heap(_) => return,
+            Place::Slab(piece) => {
+                let mut own = Vec::new();
+                if let Some(bytes) = store.get(piece) {
+                    own.extend_from_slice(bytes);
+                }
+                own
+            }
+        };
+        let place = std::mem::replace(&mut self.place, Place::Heap(Box::new(bytes)));
+        place.release(store);
     }
 
     #[inline]
@@ -29,6 +80,22 @@ impl Chunk {
     pub fn is_last(&self) -> bool {
         self.last
     }
+
+    #[inline]
+    #[total]
+    pub fn time(&self) -> Option<u64> {
+        if self.timed { Some(self.time) } else { None }
+    }
+}
+
+/// The times of a group's frames, which never go back.
+#[derive(Clone, Copy)]
+struct Times {
+    /// The first frame's. `None` until one has a time.
+    first: Option<u64>,
+    latest: u64,
+    /// Where its publisher says that it ends.
+    end: Option<u64>,
 }
 
 /// What a group has at a position.
@@ -53,6 +120,16 @@ pub struct Shed {
     pub cap: u64,
 }
 
+/// Some of a frame, or all of it.
+#[derive(Clone, Copy)]
+pub struct Frame<'a> {
+    pub bytes: &'a [u8],
+    /// Whether the frame ends with them.
+    pub last: bool,
+    /// The frame's time, in the units of its track.
+    pub time: Option<u64>,
+}
+
 /// Writes some of a frame to a slab. A small one that comes whole shares its slab with others, so that a quiet group doesn't
 /// keep a slab of large frames.
 #[inline]
@@ -66,14 +143,38 @@ fn place(store: &mut StreamSlab, bytes: &[u8], last: bool, is_partial: bool) -> 
     store.append(bytes)
 }
 
+#[total]
+fn move_all(chunks: &mut VecDeque<Chunk>, store: &mut StreamSlab)
+    ensures out { specs.AllOnHeap chunks.new }
+    ensures keeps { (length chunks.new ≡ length chunks.old) × ((n : ℕ) → specs.size (drop n chunks.new) ≡ specs.size (drop n chunks.old)) }
+{
+    let mut at = 0;
+    'chunks: while at < chunks.len() {
+        if let Some(chunk) = chunks.get_mut(at) {
+            chunk.move_out(store);
+        }
+        at += 1;
+    }
+}
+
+/// How much of a group came: so many whole frames, and so many bytes of the next one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Came {
+    pub frames: u64,
+    pub bytes: u64,
+}
+
 /// Chunks by position, and who waits for the next.
 ///
 /// Its invariants are why no reader is stranded: whoever waits here waits for the very next chunk, and nobody waits once
 /// none can come. A chunk that didn't wake them, or an end that didn't, would break them.
+///
+/// Nor is its writer, if it waits for the readers: the chunk that the fastest one takes next is there, and the group is open.
+/// That one's next step, or the chunk's end, wakes the writer.
 pub struct Group {
     chunks: VecDeque<Chunk>,
     /// The first chunks, if they were kept when what follows them went.
-    head: Vec<Chunk>,
+    head: VecDeque<Chunk>,
     /// The position of the first of `chunks`.
     base: u64,
     end: u64,
@@ -89,13 +190,25 @@ pub struct Group {
     bytes: u64,
     /// The head's bytes, and what its slots cost.
     head_cost: u64,
+    /// How many of its first chunks are the head once something goes, as far as `keep` looked, and what they will cost.
+    start: usize,
+    start_cost: u64,
     price: Price,
     slots: Slots,
     slots_cost: u64,
+    times: Times,
+    came: Came,
+    /// The position that no reader is past, and the bytes from there on.
+    taken: u64,
+    unread: u64,
+    writer: Option<Paced>,
     ghost counted: { base + length chunks ≡ end },
     ghost weighed: { bytes ≡ specs.size chunks + specs.size head },
     ghost parked: { specs.AllFor end waiters },
     ghost settled: { grows ≡ false → waiters ≡ [] },
+    ghost read: { taken ≤ end },
+    ghost left: { unread ≡ specs.size (drop (taken - base) chunks) },
+    ghost paced: { specs.CanMove base taken end grows writer },
 }
 
 impl Group {
@@ -103,7 +216,7 @@ impl Group {
     pub fn new(price: Price) -> Group {
         Group {
             chunks: VecDeque::new(),
-            head: Vec::new(),
+            head: VecDeque::new(),
             base: 0,
             end: 0,
             partial: 0,
@@ -113,9 +226,16 @@ impl Group {
             grows: true,
             bytes: 0,
             head_cost: 0,
+            start: 0,
+            start_cost: 0,
             price,
             slots: Slots::new(0),
             slots_cost: 0,
+            times: Times { first: None, latest: 0, end: None },
+            came: Came { frames: 0, bytes: 0 },
+            taken: 0,
+            unread: 0,
+            writer: None,
         }
     }
 
@@ -134,6 +254,13 @@ impl Group {
         self.partial < self.end
     }
 
+    /// How much came, also of what was shed since.
+    #[inline]
+    #[total]
+    pub fn came(&self) -> Came {
+        self.came
+    }
+
     #[inline]
     #[total]
     pub fn end(&self) -> u64
@@ -147,6 +274,56 @@ impl Group {
     #[total]
     pub fn base(&self) -> u64 {
         self.base
+    }
+
+    /// The time of its first frame that has one.
+    #[inline]
+    #[total]
+    pub fn started(&self) -> Option<u64> {
+        self.times.first
+    }
+
+    /// The time of its last one.
+    #[inline]
+    #[total]
+    pub fn latest(&self) -> u64 {
+        self.times.latest
+    }
+
+    /// Where its publisher says that it ends.
+    #[inline]
+    #[total]
+    pub fn closes(&self) -> Option<u64> {
+        self.times.end
+    }
+
+    /// The first time at which the next group may start.
+    #[total]
+    pub fn next(&self) -> u64 {
+        let next = if self.times.first.is_some() { self.times.latest.saturating_add(1) } else { 0 };
+        next.max(self.times.end.unwrap_or(0))
+    }
+
+    /// Says where it ends. False if that is before one of its frames.
+    #[total]
+    pub fn close_at(&mut self, end: u64) -> bool
+        ensures { self.new ≡ record self.old { times = self.new.times } }
+    {
+        if end < self.times.latest {
+            return false;
+        }
+        self.times.end = Some(end);
+        true
+    }
+
+    /// Whether a frame of this time may come next.
+    #[inline]
+    #[total]
+    pub fn takes(&self, time: Option<u64>) -> bool {
+        match time {
+            Some(time) => time >= self.times.latest,
+            None => true,
+        }
     }
 
     /// Changes whenever its waiters are woken, all of them at once.
@@ -179,11 +356,18 @@ impl Group {
         self.head_cost
     }
 
-    /// Writes as much of a frame as fits in a slab, and wakes whoever waited for it. `last` says that the frame ends with
-    /// `bytes`. `None` if the group takes no more, or if there is no slab.
+    /// Whether a reader took all of its head.
     #[inline]
     #[total]
-    pub fn write(&mut self, store: &mut StreamSlab, bytes: &[u8], last: bool, woken: &mut Vec<u64>) -> Option<(u32, Unbilled)>
+    pub fn is_past_head(&self) -> bool {
+        self.taken >= self.head.len() as u64
+    }
+
+    /// Writes as much of a frame as fits in a slab, and wakes whoever waited for it. `last` says that the frame ends with
+    /// `bytes`. `None` if the group takes no more, if there is no slab, or if `time` goes back.
+    #[inline]
+    #[total]
+    pub fn write(&mut self, store: &mut StreamSlab, frame: Frame<'_>, woken: &mut Vec<u64>) -> Option<(u32, Unbilled)>
         ensures {
             elim result [
                 | Some it ↦ (it.1.cost ≡ specs.cost_of self.new) × (self.new.end ≡ self.old.end + 1) × (self.new.waiters ≡ [])
@@ -192,7 +376,8 @@ impl Group {
             ]
         }
     {
-        if !self.grows || self.end == u64::MAX || self.bytes > u64::MAX - u32::MAX as u64 {
+        let Frame { bytes, last, time } = frame;
+        if !self.grows || self.end == u64::MAX || self.bytes > u64::MAX - u32::MAX as u64 || !self.takes(time) {
             return None;
         }
         let before = self.cost();
@@ -204,12 +389,22 @@ impl Group {
         if self.slots.reserve(end) {
             self.slots_cost = self.slots.cost(self.base, self.head.len(), self.price);
         }
-        self.chunks.push_back(Chunk { piece, last });
+        self.chunks.push_back(Chunk { place: Place::Slab(piece), len: count, last, timed: time.is_some(), time: time.unwrap_or(0) });
         self.end = end + 1;
         self.bytes += count as u64;
+        self.unread += count as u64;
+        if let Some(time) = time {
+            self.times.latest = time;
+            if self.times.first.is_none() {
+                self.times.first = Some(time);
+            }
+        }
         if last {
             self.newest = self.partial;
             self.partial = self.end;
+            self.came = Came { frames: self.came.frames.saturating_add(1), bytes: 0 };
+        } else {
+            self.came.bytes = self.came.bytes.saturating_add(count as u64);
         }
         Some((count, Unbilled::new(before, self.cost())))
     }
@@ -217,7 +412,7 @@ impl Group {
     /// Wakes all.
     #[inline]
     #[total]
-    fn wake(&mut self, woken: &mut Vec<u64>)
+    pub fn wake(&mut self, woken: &mut Vec<u64>)
         ensures none { self.new.waiters ≡ [] }
         ensures woken { woken.new ≡ woken.old ++ specs.wakers self.old.waiters }
         ensures same { specs.SameChunks self.old self.new }
@@ -231,18 +426,113 @@ impl Group {
     /// No more chunks come.
     #[total]
     pub fn finish(&mut self, woken: &mut Vec<u64>)
-        ensures none { self.new.waiters ≡ [] }
-        ensures woken { woken.new ≡ woken.old ++ specs.wakers self.old.waiters }
+        ensures none { (self.new.waiters ≡ []) × (self.new.writer ≡ None) }
+        ensures woken { woken.new ≡ (woken.old ++ specs.wakers self.old.waiters) ++ specs.waker_of self.old.writer }
         ensures ended { self.new.grows ≡ false }
     {
         self.wake(woken);
+        self.release_writer(woken);
         self.grows = false;
+    }
+
+    /// How far its fastest reader is.
+    #[inline]
+    #[total]
+    pub fn taken(&self) -> u64 {
+        self.taken
+    }
+
+    /// A reader takes the chunk at this position. Gives its length, and whether its frame ends there. `None` if it isn't there,
+    /// or in the head.
+    #[inline]
+    #[total]
+    pub fn take(&mut self, position: u64, woken: &mut Vec<u64>) -> Option<(u32, bool)>
+        ensures keeps { specs.SameWait self.old self.new × (self.new.bytes ≡ self.old.bytes) × (self.new.slots_cost ≡ self.old.slots_cost) }
+    {
+        let index = position.checked_sub(self.base)?;
+        if position >= self.end {
+            return None;
+        }
+        let chunk = self.chunks.get(index as usize)?;
+        let (len, last) = (chunk.len, chunk.last);
+        if position == self.taken.max(self.base) {
+            self.release_writer(woken);
+            self.taken = position + 1;
+            self.unread -= len as u64;
+        }
+        Some((len, last))
+    }
+
+    /// What the fastest reader has yet to take, which is how far the writer is ahead. `None` if nothing holds it back, for that
+    /// reader fell off the front, or the group takes no more.
+    #[inline]
+    #[total]
+    pub fn lead(&self) -> Option<u64> {
+        if !self.grows || self.taken < self.base {
+            return None;
+        }
+        Some(self.unread.saturating_add(self.price.slots((self.end - self.taken) as usize)))
+    }
+
+    /// The writer waits until the fastest reader takes a chunk, or can't any more. False if nobody would wake it, because that
+    /// one waits for the writer, or fell off, or because the group takes no more. There is one writer, so another that waited is
+    /// woken. One that asks again isn't, or it would ask forever.
+    #[total]
+    pub fn hold_writer(&mut self, waker: u64, woken: &mut Vec<u64>) -> bool
+        ensures { cond result (self.new.writer ≡ Some (record { waker = waker })) (self.new ≡ self.old) }
+        ensures woken {
+            (woken.new ≡ woken.old ++ specs.waker_of self.old.writer) ⊎ ((woken.new ≡ woken.old) × (self.new ≡ self.old))
+        }
+    {
+        if !self.grows || self.taken < self.base || self.taken >= self.end {
+            return false;
+        }
+        if let Some(writer) = &self.writer {
+            if writer.waker() == waker {
+                return true;
+            }
+        }
+        if let Some(before) = std::mem::replace(&mut self.writer, Some(Paced::new(waker))) {
+            before.settle(woken);
+        }
+        true
+    }
+
+    /// Whether its writer waits.
+    #[inline]
+    #[total]
+    pub fn has_held(&self) -> bool {
+        self.writer.is_some()
+    }
+
+    /// Wakes the writer if it waits.
+    #[inline]
+    #[total]
+    pub fn release_writer(&mut self, woken: &mut Vec<u64>)
+        ensures none { self.new ≡ record self.old { writer = None } }
+        ensures woken { woken.new ≡ woken.old ++ specs.waker_of self.old.writer }
+    {
+        if self.writer.is_some() {
+            self.wake_writer(woken);
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    #[total]
+    fn wake_writer(&mut self, woken: &mut Vec<u64>)
+        ensures none { self.new ≡ record self.old { writer = None } }
+        ensures woken { woken.new ≡ woken.old ++ specs.waker_of self.old.writer }
+    {
+        if let Some(writer) = std::mem::replace(&mut self.writer, None) {
+            writer.settle(woken);
+        }
     }
 
     /// Waits for the next chunk. `None` if none comes.
     #[inline]
     #[total]
-    pub fn park(&mut self, reader: u32, waker: u64, until: u64) -> Option<Ticket>
+    pub fn park(&mut self, reader: u32, waker: u64, until: Moment) -> Option<Ticket>
         ensures {
             elim result [
                 | Some _ ↦
@@ -266,15 +556,18 @@ impl Group {
 
     /// Wakes all if one of them waited until now. Gives when to call this next.
     #[total]
-    pub fn expire(&mut self, now: u64, woken: &mut Vec<u64>) -> u64
-        ensures { specs.AllAfter now self.new.waiters }
+    pub fn expire(&mut self, now: Moment, woken: &mut Vec<u64>) -> Moment
+        ensures now { specs.AllAfter now self.new.waiters }
+        ensures until {
+            (time : types.owed-Moment) → time.wall < result.wall → time.media < result.media → specs.AllAfter time self.new.waiters
+        }
     {
         let due = due(&self.waiters);
-        if due > now {
+        if !due.is_due(now) {
             return due;
         }
         self.wake(woken);
-        u64::MAX
+        Moment::never()
     }
 
     #[inline]
@@ -297,31 +590,31 @@ impl Group {
     }
 
     /// Drops whole frames from the front. A group that still grows keeps its newest one unless `Shed::end` says that it
-    /// was read, for the reader that is about to take it. Its head stays: as many of its first frames as cost `warm`
-    /// at most, with their slots.
+    /// was read, for the reader that is about to take it. Its head stays: its first frames until they cost `warm`
+    /// with their slots, and never more than twice that.
     #[total]
-    pub fn shed(&mut self, store: &mut StreamSlab, shed: Shed, warm: u64) -> Unbilled
+    pub fn shed(&mut self, store: &mut StreamSlab, shed: Shed, warm: u64, woken: &mut Vec<u64>) -> Unbilled
         ensures cost { result.cost ≡ specs.cost_of self.new }
         ensures keeps { (self.new.waiters ≡ self.old.waiters) × (self.new.end ≡ self.old.end) × (self.new.grows ≡ self.old.grows) }
     {
         let before = self.cost();
         let mut freed: u64 = 0;
+        let mut kept = self.keep(warm);
         // Without a look at the front if that can't go, for its frame may have many chunks and still grow.
-        'frames: while freed < shed.cap && self.base < shed.end {
-            let Some((count, bytes)) = self.front() else { break };
-            if self.base.saturating_add(count as u64) > shed.end {
+        'frames: while freed < shed.cap && self.base.saturating_add(kept as u64) < shed.end {
+            let Some((count, bytes)) = self.frame(kept) else { break };
+            if self.base.saturating_add(kept as u64).saturating_add(count as u64) > shed.end || bytes > shed.debt.saturating_sub(freed) {
                 break;
             }
-            let is_head = warm > 0 && self.base == self.head.len() as u64 && bytes.saturating_add(self.price.slots(count)) <= warm.saturating_sub(self.head_cost);
-            if !is_head && bytes > shed.debt.saturating_sub(freed) {
-                break;
+            // Only now, for its slots cost more until those that it leaves are gone.
+            'head: while kept > 0 {
+                kept -= 1;
+                self.pop(store, true, woken);
             }
             'chunks: for _ in 0..count {
-                self.pop(store, is_head);
+                self.pop(store, false, woken);
             }
-            if !is_head {
-                freed = freed.saturating_add(bytes);
-            }
+            freed = freed.saturating_add(bytes);
         }
         if self.base == self.end {
             self.slots = Slots::new(self.end);
@@ -336,40 +629,69 @@ impl Group {
         if self.grows { self.newest } else { self.end }
     }
 
-    /// How many chunks the first frame has, and their bytes. `None` if it isn't whole.
+    /// How many of its first chunks are its head, if nothing went yet. It looks at each frame once in the group's life.
     #[total]
-    fn front(&self) -> Option<(usize, u64)>
-        ensures { elim result [ Some it ↦ 0 < it.0 × it.0 ≤ length self.now.chunks | None ↦ ⊤ ] }
+    fn keep(&mut self, warm: u64) -> usize
+        ensures { self.new ≡ record self.old { start = self.new.start; start_cost = self.new.start_cost } }
+    {
+        if self.base > 0 {
+            return 0;
+        }
+        'frames: while self.start_cost < warm && self.start < self.chunks.len() {
+            let Some((count, bytes)) = self.frame(self.start) else { break };
+            let cost = self.start_cost.saturating_add(bytes).saturating_add(self.price.slots(count));
+            if cost > warm.saturating_mul(2) {
+                break;
+            }
+            self.start = self.start.saturating_add(count);
+            self.start_cost = cost;
+        }
+        if warm > 0 { self.start } else { 0 }
+    }
+
+    /// How many chunks the frame has that starts at so many, and their bytes. `None` if it isn't whole.
+    #[total]
+    fn frame(&self, start: usize) -> Option<(usize, u64)>
+        ensures { elim result [ Some it ↦ 0 < it.0 × start + it.0 ≤ length self.now.chunks | None ↦ ⊤ ] }
     {
         let mut bytes: u64 = 0;
-        'chunks: for index in 0..self.chunks.len() {
+        'chunks: for index in start..self.chunks.len() {
             let chunk = self.chunks.get(index)?;
-            bytes = bytes.saturating_add(chunk.piece.len() as u64);
+            bytes = bytes.saturating_add(chunk.len as u64);
             if chunk.last {
-                return Some((index + 1, bytes));
+                return Some((index - start + 1, bytes));
             }
         }
         None
     }
 
-    /// Takes the first chunk from the front, and keeps it as the head's last if `is_head`.
+    /// Takes the first chunk from the front, and keeps it as the head's last if `is_head`. If the fastest reader hasn't taken
+    /// it, that one falls off.
     #[total]
-    fn pop(&mut self, store: &mut StreamSlab, is_head: bool)
+    fn pop(&mut self, store: &mut StreamSlab, is_head: bool, woken: &mut Vec<u64>)
         ensures keeps { (self.new.waiters ≡ self.old.waiters) × (self.new.end ≡ self.old.end) × (self.new.grows ≡ self.old.grows) }
         ensures chunks { length self.new.chunks ≡ length self.old.chunks - 1 }
         ensures head { is_head ≡ false → self.new.head ≡ self.old.head }
+        ensures quiet { self.old.writer ≡ None → (self.new.writer ≡ None) × (woken.new ≡ woken.old) }
     {
+        let falls_off = self.taken <= self.base;
+        if falls_off {
+            self.release_writer(woken);
+        }
         let Some(chunk) = self.chunks.pop_front() else { return };
+        let bytes = chunk.len as u64;
+        if falls_off {
+            self.unread -= bytes;
+        }
         self.base += 1;
-        let bytes = chunk.piece.len() as u64;
         if is_head {
             self.head_cost = self.head_cost.saturating_add(bytes).saturating_add(self.price.slots(1));
-            self.head.push(chunk);
+            self.head.push_back(chunk);
             return;
         }
         self.bytes -= bytes;
-        let Chunk { piece, last: _ } = chunk;
-        store.release(piece);
+        let Chunk { place, len: _, last: _, timed: _, time: _ } = chunk;
+        place.release(store);
     }
 
     /// Drops the head.
@@ -388,27 +710,39 @@ impl Group {
     #[total]
     fn drop_head(&mut self, store: &mut StreamSlab)
         ensures cold { self.new.head ≡ [] }
+        ensures held { self.new.writer ≡ self.old.writer }
         ensures keeps { (self.new.waiters ≡ self.old.waiters) × (self.new.end ≡ self.old.end) × (self.new.grows ≡ self.old.grows) }
     {
-        'head: while let Some(chunk) = self.head.pop() {
-            self.bytes -= chunk.piece.len() as u64;
-            let Chunk { piece, last: _ } = chunk;
-            store.release(piece);
+        'head: while let Some(chunk) = self.head.pop_back() {
+            self.bytes -= chunk.len as u64;
+            let Chunk { place, len: _, last: _, timed: _, time: _ } = chunk;
+            place.release(store);
         }
         self.head_cost = 0;
+    }
+
+    /// Moves all its bytes from the slabs to the heap, so that it keeps no slab. Each byte is copied once in its life, for
+    /// what is on the heap stays there. That costs as much as before.
+    #[total]
+    pub fn move_out(&mut self, store: &mut StreamSlab)
+        ensures out { specs.AllOnHeap self.new.chunks × specs.AllOnHeap self.new.head }
+        ensures keeps { self.new ≡ record self.old { chunks = self.new.chunks; head = self.new.head } }
+    {
+        move_all(&mut self.head, store);
+        move_all(&mut self.chunks, store);
     }
 
     /// Gives all bytes back, and wakes whoever waited. No more chunks come.
     #[total]
     pub fn close(&mut self, store: &mut StreamSlab, woken: &mut Vec<u64>)
-        ensures empty { (self.new.chunks ≡ []) × (self.new.head ≡ []) × (self.new.waiters ≡ []) × (self.new.bytes ≡ 0) }
-        ensures woken { woken.new ≡ woken.old ++ specs.wakers self.old.waiters }
+        ensures empty { (self.new.chunks ≡ []) × (self.new.head ≡ []) × (self.new.waiters ≡ []) × (self.new.writer ≡ None) × (self.new.bytes ≡ 0) }
+        ensures woken { woken.new ≡ (woken.old ++ specs.wakers self.old.waiters) ++ specs.waker_of self.old.writer }
         ensures ended { self.new.grows ≡ false }
     {
         self.finish(woken);
         self.drop_head(store);
         'chunks: while !self.chunks.is_empty() {
-            self.pop(store, false);
+            self.pop(store, false, woken);
         }
         self.slots = Slots::new(self.end);
         self.slots_cost = 0;
@@ -417,7 +751,7 @@ impl Group {
     /// The end of a group that was closed, or that never had anything.
     #[total]
     pub fn end_of(mut self, store: &mut StreamSlab, woken: &mut Vec<u64>)
-        ensures { woken.new ≡ woken.old ++ specs.wakers self.waiters }
+        ensures { woken.new ≡ (woken.old ++ specs.wakers self.waiters) ++ specs.waker_of self.writer }
     {
         self.close(store, woken);
         let Group {
@@ -432,10 +766,21 @@ impl Group {
             grows: _,
             bytes: _,
             head_cost: _,
+            start: _,
+            start_cost: _,
             price: _,
             slots: _,
             slots_cost: _,
+            times: _,
+            came: _,
+            taken: _,
+            unread: _,
+            writer,
         } = self;
+        match writer {
+            Some(writer) => writer.settle(woken),
+            None => {}
+        }
         chunks.destroy_empty();
         head.destroy_empty();
         waiters.destroy_empty();

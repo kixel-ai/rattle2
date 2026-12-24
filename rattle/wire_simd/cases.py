@@ -32,6 +32,11 @@ for count in (0, 1, 7, 8, 9, 15, 16, 17, 24, 40, 63):
 for short in (0.95, 0.5, 0.05):
     for _ in range(12):
         show(random.randrange(64), *(varint(1 if random.random() < short else random.choice([2, 4, 8])) for _ in range(random.randrange(48))))
+# Eight long ones, which take the 64 bytes that eight may, a byte less and a byte more.
+long = [varint(8) for _ in range(8)]
+for run in (b"".join(long)[:-1], b"".join(long), b"".join(long) + varint(1), b"".join(long + [varint(4)] * 9)):
+    for room in (7, 8, 9, 63):
+        show(room, run)
 # As a mask: what a loop of 32 leaves, for every length of it. Any bytes are also varints.
 for length in range(70):
     print(random.randbytes(4 + length).hex())

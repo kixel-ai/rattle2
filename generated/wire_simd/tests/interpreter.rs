@@ -9,8 +9,8 @@ mod cases;
 
 fn compare(run: fn(&[u8]) -> u64, answers: &str) {
     let cases = include_str!("../../../rattle/wire_simd/mir/cases.txt");
-    assert_eq!(cases.lines().count(), 238);
-    assert_eq!(answers.lines().count(), 238);
+    assert_eq!(cases.lines().count(), 254);
+    assert_eq!(answers.lines().count(), 254);
     record::each_set(wire_simd::allow_avx2, || {
         for (case, expected) in cases.lines().zip(answers.lines()) {
             // In a block of its own, so that a sanitizer sees a read past the end.

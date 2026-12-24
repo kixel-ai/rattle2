@@ -8,6 +8,9 @@
     deny(clippy::expect_used, clippy::panic, clippy::unwrap_used)
 )]
 
+#[macro_use]
+mod planted;
+
 mod arms;
 mod body;
 mod boundary;
@@ -36,11 +39,14 @@ mod types;
 pub use config::{build, generate, mir, store, write};
 pub use emit::Goal;
 
-/// The files of support code that each translation has a copy of.
-pub const RUNTIME: [(&str, &str); 2] = [
-    ("rt.rs", include_str!("rt.rs")),
-    ("simd.rs", include_str!("simd.rs")),
-];
+/// The names and the text of the files of support code that each translation has a copy of.
+pub fn runtime() -> [(&'static str, String); 2] {
+    [
+        ("rt.rs", include_str!("rt.rs")),
+        ("simd.rs", include_str!("simd.rs")),
+    ]
+    .map(|(name, text)| (name, planted::runtime(name, text)))
+}
 
 /// The translation is written for rustc, and these lints are for what people write.
 const LINTS: &str = "\
@@ -58,7 +64,7 @@ fn module(items: &str) -> String {
 }
 
 /// Translates the functions at these paths, and all that they call, to one Rust module beside the files of
-/// [`RUNTIME`].
+/// [`runtime`].
 /// Its functions are `unsafe`, and nothing says what they ask of a caller.
 pub fn translate(mir: &str, entries: &[String]) -> Result<String, String> {
     let program = parse::parse(mir)?;

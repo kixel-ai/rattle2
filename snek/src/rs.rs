@@ -3,6 +3,7 @@
 use crate::repo::Repo;
 use anyhow::{Result, anyhow, ensure};
 use clap::{Args, Subcommand};
+use mir2rs::Goal;
 use serde::Deserialize;
 use serde::de::IntoDeserializer;
 use serde::de::value::Error;
@@ -36,6 +37,9 @@ pub struct Emit {
     /// Write it there instead of .tmp/generated/CRATE
     #[arg(long, value_name = "FOLDER", requires = "program")]
     out: Option<PathBuf>,
+    /// Write what its build for size makes instead
+    #[arg(long, requires = "program")]
+    size: bool,
     /// Print only the unsafe functions at these paths, and those that they call, of the program whose MIR is on stdin
     #[arg(long, value_name = "PATH", num_args = 1.., conflicts_with = "program")]
     entries: Vec<String>,
@@ -51,7 +55,8 @@ pub fn run(task: Task) -> Result<()> {
         Task::Emit(it) => match it.program {
             Some(program) => {
                 let (manifest, repo) = open()?;
-                emit(&repo, &manifest, &program, it.out)
+                let goal = if it.size { Goal::Size } else { Goal::Speed };
+                emit(&repo, &manifest, &program, it.out, goal)
             }
             None => {
                 let mut mir = String::new();
@@ -80,11 +85,17 @@ pub fn run(task: Task) -> Result<()> {
     }
 }
 
-fn emit(repo: &Repo, manifest: &Manifest, program: &str, out: Option<PathBuf>) -> Result<()> {
+fn emit(
+    repo: &Repo,
+    manifest: &Manifest,
+    program: &str,
+    out: Option<PathBuf>,
+    goal: Goal,
+) -> Result<()> {
     let folder = repo.root.join("rattle").join(manifest.folder(program)?);
     let out = out.unwrap_or_else(|| repo.root.join(".tmp/generated").join(program));
     fs::create_dir_all(&out)?;
-    mir2rs::write(&folder, &out, mir2rs::Goal::Speed).map_err(|it| anyhow!(it))?;
+    mir2rs::write(&folder, &out, goal).map_err(|it| anyhow!(it))?;
     println!("wrote {}", shown(&out, &repo.root));
     Ok(())
 }

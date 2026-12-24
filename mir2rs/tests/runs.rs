@@ -13,8 +13,8 @@ fn run(mir: &str, entries: &[&str], main: &str) -> String {
         std::fs::write(folder.path().join(name), text).expect("a file");
     };
     write("mir.rs", &translated);
-    for (name, text) in mir2rs::RUNTIME {
-        write(name, text);
+    for (name, text) in mir2rs::runtime() {
+        write(name, &text);
     }
     write(
         "main.rs",

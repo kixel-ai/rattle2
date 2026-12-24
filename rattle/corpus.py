@@ -138,7 +138,7 @@ OVERFLOWED = re.compile(rb"\nthread 'main' \(\d+\) has overflowed its stack\nfat
 def compare(record, found):
     if "step" in found:
         error = found["error"].strip().removeprefix("error: ")
-        is_known = found["step"] == "mir2rs" and found["status"] == 1 and any(re.search(it, error) for it in UNSUPPORTED)
+        is_known = found["step"] == "mir2rs" and found["status"] == 2 and any(re.search(it, error) for it in UNSUPPORTED)
         return {"result": "refused" if is_known else "WRONG", "why": error[-2000:] if is_known else f"{found['step']}: {error[-2000:]}"}
     right, judge = expected(record)
     if right is None:

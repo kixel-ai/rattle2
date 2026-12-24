@@ -8,21 +8,21 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 work=$PWD/.tmp/wasm2lean/proof
 checkout=$PWD
-sha256=5a6de46b141faf6545bdc6ccd943b6bd62c12effb5cf34ccc13c1ad4aae389fb
+sha256=5131629ba7fd422af985b771bd30232dd047c0d46d051fe0bd0080b5811c7bf3
 if [ "${1:-}" = --planted ]; then
 	work=$PWD/.tmp/wasm2lean/planted
-	sha256=01cb9e5ae1a8d8b7e31aa7158e5edfd9490fa4827eb8a8faf5aae338cf597fdf
+	sha256=20c2ba8dd4de186caf86e6f9ff492ccd901db889e7f72e4747c28fd874f4bb41
 fi
 rm -rf "$work"
 mkdir -p "$work"
 if [ "${1:-}" = --planted ]; then
 	checkout=$work/checkout
 	mkdir "$checkout"
-	git ls-files -z -co --exclude-standard -- Cargo.toml Cargo.lock rust-toolchain.toml mir2rs generated/varint rattle/varint \
-		wasm2lean | xargs -0 cp --parents -t "$checkout"
-	rule='Binary::Lt => Some("<")'
+	git ls-files -z -co --exclude-standard -- Cargo.toml Cargo.lock rust-toolchain.toml mir2rs generated/{build,lib}.rs generated/varint \
+		rattle/varint wasm2lean | xargs -0 cp --parents -t "$checkout"
+	rule='Binary::Lt => Some(plant!("<",'
 	[ "$(grep -cF "$rule" "$checkout/mir2rs/src/ops.rs")" = 1 ]
-	sed -i "s/$rule/Binary::Lt => Some(\"<=\")/" "$checkout/mir2rs/src/ops.rs"
+	sed -i "s/$rule/${rule/</<=}/" "$checkout/mir2rs/src/ops.rs"
 fi
 
 wasm2lean/varint/build.sh "$checkout" "$work/target"

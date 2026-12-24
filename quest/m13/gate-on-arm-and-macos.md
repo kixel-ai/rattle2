@@ -17,7 +17,7 @@
 
 ## Related
 
-- [snek test and bugs](/quest/m7/snek-test-bugs.md) - replaces `planted.sh`, and has to keep what this skips and accepts
+- [snek test and bugs](/quest/m7/snek-test-bugs.md) - replaces [`planted.py`](/mir2rs/tests/planted.py), and has to keep what this skips and accepts
 
 ## Hosts
 

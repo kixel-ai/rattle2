@@ -1,7 +1,7 @@
 //! Writes a whole crate's Rust from the `[rs]` of its `snek.toml`.
 
 use crate::emit::{self, Goal, Request};
-use crate::{LINTS, RUNTIME, interface, parse, types::Types};
+use crate::{LINTS, interface, parse, runtime, types::Types};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -37,6 +37,8 @@ pub fn build() -> ExitCode {
         let package = package.to_str().ok_or("the package's name isn't UTF-8")?;
         let rattle = Path::new(&variable("CARGO_MANIFEST_DIR")?).join("../../rattle");
         let folder = find(&rattle, package)?;
+        #[cfg(feature = "planted")]
+        println!("cargo::rerun-if-env-changed={}", crate::planted::VARIABLE);
         // Cargo itself runs a build script again when the translator changes.
         for input in ["snek.toml", HASH, INTERFACE] {
             println!("cargo::rerun-if-changed={}", folder.join(input).display());
@@ -191,13 +193,13 @@ pub fn generate(folder: &Path, mir: &str, goal: Goal) -> Result<[(&'static str, 
         "// Written by mir2rs. Don't edit it.\n{LINTS}\nuse crate::mir::{{self, *}};\nuse crate::rt;\n\n{}",
         output.library.trim_end()
     ) + "\n";
-    let [(rt, rt_text), (simd, simd_text)] = RUNTIME;
+    let [(rt, rt_text), (simd, simd_text)] = runtime();
     Ok([
         ("api.rs", api),
         ("lib.rs", library.to_string()),
         ("mir.rs", crate::module(&output.mir)),
-        (rt, rt_text.to_string()),
-        (simd, simd_text.to_string()),
+        (rt, rt_text),
+        (simd, simd_text),
     ])
 }
 

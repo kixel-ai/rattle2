@@ -163,7 +163,7 @@ impl<'p> Types<'p> {
     }
 
     fn write_name(&self, id: Id, text: &mut String) {
-        if text.len() > MAX_NAME {
+        if text.len() > plant!(MAX_NAME, "long-name" => 200_000_000) {
             if !text.ends_with("..") {
                 *text += "..";
             }
@@ -213,7 +213,7 @@ impl<'p> Types<'p> {
             *text += if index == 0 { "<" } else { ", " };
             self.write_name(it, text);
             // All of the others would end here too.
-            if text.len() > MAX_NAME {
+            if text.len() > plant!(MAX_NAME, "long-name" => 200_000_000) {
                 break;
             }
         }

@@ -175,6 +175,17 @@ impl StreamSlab {
         self.is_short
     }
 
+    /// Whether `append` has room for a byte. Once there was no memory for a slab, only trying again tells if there is some.
+    #[total]
+    pub fn has_room(&self) -> bool {
+        if self.in_use < self.limit && !self.is_short {
+            return true;
+        }
+        let Some(index) = self.stream else { return false };
+        let Some(slab) = self.slabs.get(index as usize) else { return false };
+        (slab.readers > 0 || self.in_use < self.limit) && slab.room() > 0 && slab.readers < u32::MAX
+    }
+
     /// How many slabs have readers.
     #[total]
     pub fn in_use(&self) -> u32

@@ -1,0 +1,10 @@
+# `just miri-cases moq_archive writes_cases` chose these cases for Miri: the index of each, a hash of its input, and where its lines start.
+command just miri-cases moq_archive writes_cases
+recorded 3d3820b24dc0ad8a
+cases 3253
+359 ae8a0c6bd4c597a6 38903 7326
+448 6715a0e08a0572c2 44936 9151
+768 0c7d69d1fb4810a2 61696 15680
+2136 de3da9df5d767d62 195594 43584
+2424 de5ca64436e68370 206962 49448
+2724 eb9cf1557f8b5553 215734 55534

@@ -1,0 +1,524 @@
+-- What a map of pages has at each offset, how many bytes those are, and how many pages. No goal is cited here.
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Traits.Cmp use nat_total
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, Less, Ordering, is_eq, nat_cmp
+from Rattle.core.specs.Lemmas.Unsafe.Elements use has_some
+from Rattle.kuic_buffer.crate.proofs.Bits use
+    is_between, isnt_between, tally_all, tally_front, tally_moved, tally_most, tally_none, tally_same, tally_some, tally_split, tally_zero
+from Rattle.kuic_buffer.specs.Lemmas use beyond, cond_same
+from Rattle.kuic_buffer.specs.State use
+    Change, Counted, Dropped, Good, Pages, Rising, Swaps, Used, Within, between, count_any, counted, held, held_any, in_pages, is_set, one_if, ones, page_at, paged, tally
+from Rattle.kuic_buffer.types use page-Page
+from Rattle.std.specs.Collections.BTree use Alters, Ascends, Each, Lends, altered, lookup
+from Rattle.std.specs.Lemmas.Ordered use lookup-inserted, lookup-removed, lookup-replaced
+from RattleOwnership.References use MutValue
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, false, inl, inr, length, max, min, refl, true, ℕ, ⊤, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≢◌,
+    ◌≤◌, ◌∷◌, ◌⊎◌, ◌^◌
+from native.Bool use eqb, ltb
+from native.List use get_elem?
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- One page
+
+pub held_some : (page : page-Page) (i : ℕ) → Counted page → i < 1024 → is_set page.present i ≡ true → held page i ≢ None
+held_some page i good small is none =
+    let there = has_some page.bytes i (omega (good.1, small)) in
+    absurd (grind only (sym (there.1) ∙ sym (ap (λ b. cond b (get_elem? page.bytes i) None) is) ∙ none))
+
+pub held_none : (page : page-Page) (i : ℕ) → is_set page.present i ≡ false → held page i ≡ None
+held_none page i is = ap (λ b. cond b (get_elem? page.bytes i) None) is
+
+pub held_beyond : (page : page-Page) (i : ℕ) → Counted page → 1024 ≤ i → held page i ≡ None
+held_beyond page i good after =
+    ap (λ (it : Option ℕ). cond (is_set page.present i) it None) (beyond page.bytes i (omega (good.1, after))) ∙ cond_same (is_set page.present i) None
+
+-- ---- Look-ups
+
+pub eq_cmp : (a b : ℕ) → is_eq (nat_cmp a b) ≡ eqb a b
+eq_cmp a b = grind
+
+pub swapped : (old new : Pages) (index : ℕ) (page : Option page-Page) → Swaps old new index page → (o : ℕ)
+    → paged new o ≡ cond (eqb (o / 1024) index) (held_any page (o % 1024)) (paged old o)
+swapped old new index page swaps o =
+    ap (λ it. held_any it (o % 1024)) (swaps (o / 1024)) ∙ by (eqb (o / 1024) index)
+  where
+    by : (it : Bool) → held_any (cond it page (page_at old (o / 1024))) (o % 1024) ≡ cond it (held_any page (o % 1024)) (paged old o)
+    by true = refl
+    by false = refl
+
+pub puts_in : (pages : Pages) (index : ℕ) (page : page-Page) → Rising pages
+    → Swaps pages (altered (nat_cmp index) (Some (index, page)) (Some page) pages) index (Some page)
+puts_in pages index page rising sought =
+    lookup-inserted nat_total index page sought pages rising ∙ ap (λ b. cond b (Some page) (page_at pages sought)) (eq_cmp sought index)
+
+pub takes_out : (pages : Pages) (index : ℕ) → Rising pages → Swaps pages (altered (nat_cmp index) None None pages) index None
+takes_out pages index rising sought =
+    lookup-removed nat_total index sought pages rising ∙ ap (λ b. cond b None (page_at pages sought)) (eq_cmp sought index)
+
+pub gives_back : (pages : Pages) (index : ℕ) (old new : page-Page) → Rising pages → page_at pages index ≡ Some old
+    → Swaps pages (altered (nat_cmp index) None (Some new) pages) index (Some new)
+gives_back pages index old new rising found sought =
+    lookup-replaced nat_total index old new sought pages rising found ∙ ap (λ b. cond b (Some new) (page_at pages sought)) (eq_cmp sought index)
+
+-- ---- Sums, and what holds for each
+
+abbrev pub Uses : Option page-Page → Type 0
+Uses None = ⊤
+Uses (Some page) = Good page
+
+mod _ (query : ℕ → Ordering) where
+  -- One that is there changes, or goes.
+  pub sum_changed : (value : Option page-Page) (old : page-Page) (pages : Pages) → lookup query pages ≡ Some old
+      → in_pages (altered query None value pages) + old.count ≡ in_pages pages + count_any value
+  sum_changed _ _ [] found = absurd (grind only found)
+  sum_changed value old (first ∷ rest) found = by (query first.0) refl value (sum_changed value old rest)
+    where
+      by : (it : Ordering) → query first.0 ≡ it → (value : Option page-Page)
+          → (lookup query rest ≡ Some old → in_pages (altered query None value rest) + old.count ≡ in_pages rest + count_any value)
+          → in_pages (altered query None value (first ∷ rest)) + old.count ≡ in_pages (first ∷ rest) + count_any value
+      by Less is _ _ = absurd (grind only (is, found))
+      by Equal is None _ = let here : first.1 ≡ old = grind only (is, found) in
+        rw is (omega (ap (λ (it : page-Page). it.count) here))
+      by Equal is (Some new) _ = let here : first.1 ≡ old = grind only (is, found) in
+        rw is (omega (ap (λ (it : page-Page). it.count) here))
+      by Greater is value more = let there : lookup query rest ≡ Some old = grind only (is, found) in
+        rw is (omega (more there))
+
+  pub sum_added : (key : ℕ) (page : page-Page) (pages : Pages) → lookup query pages ≡ None
+      → in_pages (altered query (Some (key, page)) (Some page) pages) ≡ in_pages pages + page.count
+  sum_added _ _ [] _ = omega
+  sum_added key page (first ∷ rest) none = by (query first.0) refl (sum_added key page rest)
+    where
+      by : (it : Ordering) → query first.0 ≡ it
+          → (lookup query rest ≡ None → in_pages (altered query (Some (key, page)) (Some page) rest) ≡ in_pages rest + page.count)
+          → in_pages (altered query (Some (key, page)) (Some page) (first ∷ rest)) ≡ in_pages (first ∷ rest) + page.count
+      by Less is _ = rw is omega
+      by Equal is _ = absurd (grind only (is, none))
+      by Greater is more = let there : lookup query rest ≡ None = grind only (is, none) in rw is (omega (more there))
+
+  pub used_after : (added : Option (ℕ × page-Page)) (value : Option page-Page) (pages : Pages) → Used pages
+      → ((it : ℕ × page-Page) → added ≡ Some it → Good it.1) → Uses value → Used (altered query added value pages)
+  used_after None _ [] _ _ _ = tt
+  used_after (Some it) _ [] _ new _ = (new it refl, tt)
+  used_after added value (first ∷ rest) used new now = by (query first.0) refl added value new now (used_after added value rest used.1 new now)
+    where
+      by : (it : Ordering) → query first.0 ≡ it → (added : Option (ℕ × page-Page)) (value : Option page-Page)
+          → ((it : ℕ × page-Page) → added ≡ Some it → Good it.1) → Uses value → Used (altered query added value rest)
+          → Used (altered query added value (first ∷ rest))
+      by Less is None _ _ _ _ = rw is used
+      by Less is (Some it) _ new _ _ = rw is (new it refl, used)
+      by Equal is _ None _ _ _ = rw is used.1
+      by Equal is _ (Some _) _ now _ = rw is (now, used.1)
+      by Greater is _ _ _ _ more = rw is (used.0, more)
+
+pub no_pages : (pages : Pages) → Used pages → in_pages pages ≡ 0 → pages ≡ []
+no_pages [] _ _ = refl
+no_pages (_ ∷ _) used none = absurd (omega (used.0.0, none))
+
+-- ---- Entry by entry
+
+above : (index key : ℕ) → nat_cmp index key ≡ Less → index < key
+above index key is = grind only is
+
+absent : (index key : ℕ) (pages : Pages) → Each (λ (it : ℕ × page-Page). nat_cmp key it.0 ≡ Less) pages → index ≤ key → page_at pages index ≡ None
+absent _ _ [] _ _ = refl
+absent index key (first ∷ rest) each under =
+    let over : index < first.0 = omega (above key first.0 each.0, under) in
+    let is : nat_cmp index first.0 ≡ Less = grind only over in
+    rw is refl
+
+at_first : (first : ℕ × page-Page) (rest : Pages) → page_at (first ∷ rest) first.0 ≡ Some first.1
+at_first first rest = let is : nat_cmp first.0 first.0 ≡ Equal = grind in rw is refl
+
+at_rest : (first : ℕ × page-Page) (rest : Pages) (index : ℕ) → first.0 < index → page_at (first ∷ rest) index ≡ page_at rest index
+at_rest first rest index over = let is : nat_cmp index first.0 ≡ Greater = grind only over in rw is refl
+
+-- What holds of each page that is found does of all.
+pub each_page : (P : ℕ → page-Page → Type 0) (pages : Pages) → Rising pages → ((index : ℕ) (page : page-Page) → page_at pages index ≡ Some page → P index page)
+    → Each (λ (it : ℕ × page-Page). P it.0 it.1) pages
+each_page _ [] _ _ = tt
+each_page P (first ∷ rest) rising holds =
+    (holds first.0 first.1 (at_first first rest),
+      each_page P rest rising.1 (λ index page is.
+        let cases : (index ≤ first.0) ⊎ (first.0 < index) = omega in
+        elim cases [
+          | inl under ↦ absurd (grind only (sym (absent index first.0 rest rising.0 under) ∙ is))
+          | inr over ↦ holds index page (at_rest first rest index over ∙ is)
+        ]))
+
+-- ---- How many pages there are
+
+-- The first and the last page that can have a byte.
+abbrev Spans : (from_ end : ℕ) → ℕ → Type 0
+Spans from_ end index = (from_ / 1024 ≤ index) × (index * 1024 < end)
+
+room : (low end : ℕ) (pages : Pages) → Rising pages → Each (λ (it : ℕ × page-Page). (low ≤ it.0) × (it.0 * 1024 < end)) pages → 0 < length pages
+    → (low + length pages - 1) * 1024 < end
+room _ _ [] _ _ some = absurd (omega some)
+room low end (first ∷ []) _ each _ = omega each.0
+room low end (first ∷ (next ∷ rest)) rising each _ =
+    omega (each.0, room (suc first.0) end (next ∷ rest) rising.1 (later (next ∷ rest) rising.0 each.1) omega)
+  where
+    later : (list : Pages) → Each (λ (it : ℕ × page-Page). nat_cmp first.0 it.0 ≡ Less) list
+        → Each (λ (it : ℕ × page-Page). (low ≤ it.0) × (it.0 * 1024 < end)) list → Each (λ (it : ℕ × page-Page). (suc first.0 ≤ it.0) × (it.0 * 1024 < end)) list
+    later [] _ _ = tt
+    later (it ∷ more) over within = ((omega (above first.0 it.0 over.0), within.0.1), later more over.1 within.1)
+
+abbrev pub Goods : Pages → Type 0
+Goods pages = (index : ℕ) (page : page-Page) → page_at pages index ≡ Some page → Good page
+
+place : (index i : ℕ) → i < 1024 → ((index * 1024 + i) / 1024 ≡ index) × ((index * 1024 + i) % 1024 ≡ i)
+place index i small = (omega small, omega small)
+
+pub paged_at : (pages : Pages) (index i : ℕ) (page : page-Page) → page_at pages index ≡ Some page → i < 1024 → paged pages (index * 1024 + i) ≡ held page i
+paged_at pages index i page found small =
+    let at = place index i small in
+    ap (λ n. held_any (page_at pages n) ((index * 1024 + i) % 1024)) at.0 ∙ ap (held_any (page_at pages index)) at.1 ∙ ap (λ it. held_any it i) found
+
+pub few_pages : (from_ end : ℕ) (pages : Pages) → Rising pages → Goods pages → Within from_ end pages → from_ ≤ end
+    → length pages * 1024 ≤ end - from_ + 2 * 1023
+few_pages from_ end pages rising goods within ordered =
+    let cases : (length pages ≡ 0) ⊎ (0 < length pages) = omega in
+    elim cases [
+      | inl none ↦ omega none
+      | inr some ↦ omega (room (from_ / 1024) end pages rising
+          (each_page (λ index _. (from_ / 1024 ≤ index) × (index * 1024 < end)) pages rising (λ index page found.
+            let good = goods index page found in
+            let (i, _, small, set_) = tally_some (is_set page.present) 0 1024 (omega (good.0, good.1)) in
+            let there = within (index * 1024 + i) (λ none. held_some page i (good.1, good.2) (omega small) set_ (sym (paged_at pages index i page found (omega small)) ∙ none)) in
+            (omega (there.0, small), omega there.1)))
+          some, some, ordered)
+    ]
+
+-- ---- How many bytes there are
+
+abbrev is_there : Option ℕ → Bool
+is_there None = false
+is_there (Some _) = true
+
+abbrev there_in : (ℕ → Option ℕ) → ℕ → Bool
+there_in has at = is_there (has at)
+
+one_there : (it : Option ℕ) → one_if it ≡ cond (is_there it) 1 0
+one_there None = refl
+one_there (Some _) = refl
+
+pub counted_tally : (has : ℕ → Option ℕ) (from_ count : ℕ) → counted has from_ count ≡ tally (λ at. is_there (has at)) from_ count
+unfolding tally
+counted_tally _ _ zero = refl
+counted_tally has from_ (suc count) = omega (one_there (has from_), counted_tally has (suc from_) count)
+
+pub counted_most : (has : ℕ → Option ℕ) (from_ count : ℕ) → counted has from_ count ≤ count
+counted_most has from_ count = omega (counted_tally has from_ count, tally_most (λ at. is_there (has at)) from_ count)
+
+is_some : (it : Option ℕ) → it ≢ None → is_there it ≡ true
+is_some None some = absurd (some refl)
+is_some (Some _) _ = refl
+
+-- Those that are there up to `front`, and then those of another.
+pub counted_parts : (has more : ℕ → Option ℕ) (from_ front end : ℕ) → from_ ≤ front → front ≤ end
+    → ((at : ℕ) → from_ ≤ at → at < front → has at ≢ None) → ((at : ℕ) → front ≤ at → has at ≡ more at)
+    → counted has from_ (end - from_) ≡ front - from_ + counted more front (end - front)
+counted_parts has more from_ front end one two all same =
+    let is = λ (at : ℕ). is_there (has at) in
+    let size : end - from_ ≡ (front - from_) + (end - front) = omega (one, two) in
+    let here : from_ + (front - from_) ≡ front = omega one in
+    counted_tally has from_ (end - from_) ∙ ap (tally is from_) size ∙ tally_split is from_ (front - from_) (end - front)
+      ∙ omega (tally_all is from_ (front - from_) (λ at after before. is_some (has at) (all at after (omega (before, one)))),
+          ap (λ n. tally is n (end - front)) here,
+          tally_same is (λ at. is_there (more at)) front (end - front) (λ at after _. ap is_there (same at after)),
+          counted_tally more front (end - front))
+
+-- Where the range is doesn't matter if it has them all.
+all_in : (f : ℕ → Bool) (from_ count end : ℕ) → from_ + count ≤ end → ((at : ℕ) → f at ≡ true → (from_ ≤ at) × (at < from_ + count))
+    → tally f 0 end ≡ tally f from_ count
+all_in f from_ count end within inside =
+    let size : end ≡ from_ + (count + (end - (from_ + count))) = omega within in
+    ap (tally f 0) size ∙ omega (tally_front f from_ (count + (end - (from_ + count))), tally_split f from_ count (end - (from_ + count)),
+      tally_none f 0 from_ (λ at _ lt. off at (inl (omega lt))), tally_none f (from_ + count) (end - (from_ + count)) (λ at after _. off at (inr after)))
+  where
+    off : (at : ℕ) → (at < from_) ⊎ (from_ + count ≤ at) → f at ≡ false
+    off at out = by (f at) refl
+      where
+        by : (it : Bool) → f at ≡ it → f at ≡ false
+        by false is = is
+        by true is = let ends = inside at is in elim out [ inl lt ↦ absurd (omega (ends.0, lt)) | inr ge ↦ absurd (omega (ends.1, ge)) ]
+
+-- One page's bytes, by offset.
+abbrev alone : ℕ × page-Page → ℕ → Option ℕ
+alone it at = cond (eqb (at / 1024) it.0) (held it.1 (at % 1024)) None
+
+alone_in : (it : ℕ × page-Page) (at : ℕ) → is_there (alone it at) ≡ true → at / 1024 ≡ it.0
+alone_in it at is = by (eqb (at / 1024) it.0) refl
+  where
+    by : (same : Bool) → eqb (at / 1024) it.0 ≡ same → at / 1024 ≡ it.0
+    by true same = grind only same
+    by false other = absurd (grind only (other, is))
+
+alone_at : (it : ℕ × page-Page) (i : ℕ) → i < 1024 → alone it (it.0 * 1024 + i) ≡ held it.1 i
+alone_at it i small =
+    let at = place it.0 i small in
+    let same : eqb ((it.0 * 1024 + i) / 1024) it.0 ≡ true = grind only (at.0) in
+    ap (λ b. cond b (held it.1 ((it.0 * 1024 + i) % 1024)) None) same ∙ ap (held it.1) at.1
+
+page_tally : (it : ℕ × page-Page) → Counted it.1 → tally (there_in (alone it)) (it.0 * 1024) 1024 ≡ it.1.count
+page_tally it good =
+    tally_moved (there_in (alone it)) (is_set it.1.present) (it.0 * 1024) 0 1024
+        (λ i small. ap is_there (alone_at it i small) ∙ by i small (is_set it.1.present i) refl ∙ ap (is_set it.1.present) omega)
+      ∙ sym good.0
+  where
+    by : (i : ℕ) → i < 1024 → (b : Bool) → is_set it.1.present i ≡ b → is_there (held it.1 i) ≡ is_set it.1.present i
+    by i small true is = is_some (held it.1 i) (held_some it.1 i good small is) ∙ sym is
+    by i small false is = ap is_there (held_none it.1 i is) ∙ sym is
+
+-- The first page's bytes, and those of the others.
+first_or : (it : ℕ × page-Page) (rest : Pages) (at : ℕ) → Rising (it ∷ rest)
+    → one_if (paged (it ∷ rest) at) ≡ one_if (alone it at) + one_if (paged rest at)
+first_or it rest at rising =
+    let index = at / 1024 in
+    let cases : (index < it.0) ⊎ (index ≡ it.0) ⊎ (it.0 < index) = omega in
+    elim cases [
+      | inl under ↦
+        let is : nat_cmp index it.0 ≡ Less = grind only under in
+        let other : eqb index it.0 ≡ false = grind only under in
+        let gone = absent index it.0 rest rising.0 (omega under) in
+        rw (is, other, gone) refl
+      | inr (inl here) ↦
+        let is : nat_cmp index it.0 ≡ Equal = grind only here in
+        let same : eqb index it.0 ≡ true = grind only here in
+        let gone = absent index it.0 rest rising.0 (omega here) in
+        rw (is, same, gone) omega
+      | inr (inr over) ↦
+        let is : nat_cmp index it.0 ≡ Greater = grind only over in
+        let other : eqb index it.0 ≡ false = grind only over in
+        rw (is, other) omega
+    ]
+
+counted_sum : (all one two : ℕ → Option ℕ) (from_ count : ℕ) → ((at : ℕ) → one_if (all at) ≡ one_if (one at) + one_if (two at))
+    → counted all from_ count ≡ counted one from_ count + counted two from_ count
+counted_sum _ _ _ _ zero _ = refl
+counted_sum all one two from_ (suc count) is = omega (is from_, counted_sum all one two (suc from_) count is)
+
+-- A page's bytes are all counted by a range that has them.
+alone_counted : (it : ℕ × page-Page) (from_ count : ℕ) → Counted it.1 → ((at : ℕ) → alone it at ≢ None → (from_ ≤ at) × (at < from_ + count))
+    → counted (alone it) from_ count ≡ it.1.count
+alone_counted it from_ count good inside =
+    let f = there_in (alone it) in
+    let end = max (from_ + count) (it.0 * 1024 + 1024) in
+    let is_in : (at : ℕ) → f at ≡ true → alone it at ≢ None = λ at is none. absurd (grind only (sym is ∙ ap is_there none)) in
+    counted_tally (alone it) from_ count
+      ∙ sym (all_in f from_ count end omega (λ at is. inside at (is_in at is)))
+      ∙ all_in f (it.0 * 1024) 1024 end omega (λ at is. (omega (alone_in it at is), omega (alone_in it at is)))
+      ∙ page_tally it good
+
+nothing_counted : (from_ count : ℕ) → counted (λ _. None) from_ count ≡ 0
+nothing_counted _ zero = refl
+nothing_counted from_ (suc count) = omega (nothing_counted (suc from_) count)
+
+pub counted_pages : (pages : Pages) (from_ count : ℕ) → Rising pages → Goods pages
+    → ((at : ℕ) → paged pages at ≢ None → (from_ ≤ at) × (at < from_ + count))
+    → counted (paged pages) from_ count ≡ in_pages pages
+counted_pages [] from_ count _ _ _ = nothing_counted from_ count
+counted_pages (it ∷ rest) from_ count rising goods inside =
+    let sum = λ (at : ℕ). first_or it rest at rising in
+    counted_sum (paged (it ∷ rest)) (alone it) (paged rest) from_ count sum
+      ∙ omega (alone_counted it from_ count (counts (goods it.0 it.1 (at_first it rest)))
+            (λ at some. inside at (λ none. some (left (alone it at) (paged rest at) (omega (sum at, ap one_if none))))),
+          counted_pages rest from_ count rising.1 later
+            (λ at some. inside at (λ none. some (left (paged rest at) (alone it at) (omega (sum at, ap one_if none))))))
+  where
+    counts : {page : page-Page} → Good page → Counted page
+    counts good = (good.1, good.2)
+    left : (a b : Option ℕ) → one_if a + one_if b ≤ 0 → a ≡ None
+    left None _ _ = refl
+    left (Some _) _ is = absurd (omega is)
+    later : Goods rest
+    later index page found =
+        let cases : (index ≤ it.0) ⊎ (it.0 < index) = omega in
+        elim cases [
+          | inl under ↦ absurd (grind only (sym (absent index it.0 rest rising.0 under) ∙ found))
+          | inr over ↦ goods index page (at_rest it rest index over ∙ found)
+        ]
+
+-- ---- After one page changed
+
+pub good_at : (query : ℕ → Ordering) (pages : Pages) (page : page-Page) → Used pages → lookup query pages ≡ Some page → Good page
+good_at _ [] _ _ found = absurd (grind only found)
+good_at query (first ∷ rest) page used found = by (query first.0) refl (good_at query rest page used.1)
+  where
+    by : (it : Ordering) → query first.0 ≡ it → (lookup query rest ≡ Some page → Good page) → Good page
+    by Less is _ = absurd (grind only (is, found))
+    by Equal is _ = let here : first.1 ≡ page = grind only (is, found) in subst Good here used.0
+    by Greater is more = more (grind only (is, found))
+
+pub goods : (pages : Pages) → Used pages → Goods pages
+goods pages used index page = good_at (nat_cmp index) pages page used
+
+-- To write and then take out is to take out.
+twice : (query : ℕ → Ordering) (value : Option page-Page) (between_ : page-Page) (pages : Pages)
+    → altered query None value (altered query None (Some between_) pages) ≡ altered query None value pages
+twice _ _ _ [] = refl
+twice query value between_ (first ∷ rest) = by (query first.0) refl (twice query value between_ rest)
+  where
+    by : (it : Ordering) → query first.0 ≡ it
+        → altered query None value (altered query None (Some between_) rest) ≡ altered query None value rest
+        → altered query None value (altered query None (Some between_) (first ∷ rest)) ≡ altered query None value (first ∷ rest)
+    by Less is _ = rw (is, is) refl
+    by Equal is _ = rw (is, is) refl
+    by Greater is more = rw (is, is, more) refl
+
+-- To take out what isn't there changes nothing.
+pub none_out : (query : ℕ → Ordering) (pages : Pages) → lookup query pages ≡ None → altered query None None pages ≡ pages
+none_out _ [] _ = refl
+none_out query (first ∷ rest) none = by (query first.0) refl (none_out query rest)
+  where
+    by : (it : Ordering) → query first.0 ≡ it → (lookup query rest ≡ None → altered query None None rest ≡ rest)
+        → altered query None None (first ∷ rest) ≡ first ∷ rest
+    by Less is _ = rw is refl
+    by Equal is _ = absurd (grind only (is, none))
+    by Greater is more = let left : lookup query rest ≡ None = rw is at none in rw (is, more left) refl
+
+pub change_new : (old new : Pages) (index : ℕ) (page : page-Page) → Rising old → Rising new → Used old → page_at old index ≡ None → Good page
+    → new ≡ altered (nat_cmp index) (Some (index, page)) (Some page) old → Change old new index (Some page)
+change_new old new index page one two used none good is =
+    (two,
+      (λ sought. ap (λ (it : Pages). page_at it sought) is ∙ puts_in old index page one sought),
+      subst Used (sym is) (used_after (nat_cmp index) (Some (index, page)) (Some page) old used (λ it same. subst Good (grind only same) good) good),
+      omega (ap in_pages is, sum_added (nat_cmp index) index page old none, ap count_any none))
+
+pub change_old : (old new : Pages) (index : ℕ) (was page : page-Page) → Rising old → Rising new → Used old → page_at old index ≡ Some was → Good page
+    → new ≡ altered (nat_cmp index) None (Some page) old → Change old new index (Some page)
+change_old old new index was page one two used found good is =
+    (two,
+      (λ sought. ap (λ (it : Pages). page_at it sought) is ∙ gives_back old index was page one found sought),
+      subst Used (sym is) (used_after (nat_cmp index) None (Some page) old used (λ it same. absurd (grind only same)) good),
+      omega (ap in_pages is, sum_changed (nat_cmp index) (Some page) was old found, ap count_any found))
+
+pub change_out : (old new : Pages) (index : ℕ) (was : page-Page) → Rising old → Rising new → Used old → page_at old index ≡ Some was
+    → new ≡ altered (nat_cmp index) None None old → Change old new index None
+change_out old new index was one two used found is =
+    (two,
+      (λ sought. ap (λ (it : Pages). page_at it sought) is ∙ takes_out old index one sought),
+      subst Used (sym is) (used_after (nat_cmp index) None None old used (λ it same. absurd (grind only same)) tt),
+      omega (ap in_pages is, sum_changed (nat_cmp index) None was old found, ap count_any found))
+
+pub change_gone : (old middle new : Pages) (index : ℕ) (was page : page-Page) → Rising old → Rising new → Used old → page_at old index ≡ Some was
+    → middle ≡ altered (nat_cmp index) None (Some page) old → new ≡ altered (nat_cmp index) None None middle → Change old new index None
+change_gone old middle new index was page one two used found first second =
+    change_out old new index was one two used found (second ∙ ap (altered (nat_cmp index) None None) first ∙ twice (nat_cmp index) None page old)
+
+-- They are no more bytes than the offsets that they can be at.
+pub sum_fits : (from_ end : ℕ) (pages : Pages) → Rising pages → Used pages → ((at : ℕ) → paged pages at ≢ None → (from_ ≤ at) × (at < end)) → from_ ≤ end → in_pages pages + from_ ≤ end
+sum_fits from_ end pages rising used within ordered =
+    omega (counted_pages pages from_ (end - from_) rising (goods pages used)
+        (λ at some. let ends = within at some in (ends.0, omega (ends.1, ordered))),
+      counted_most (paged pages) from_ (end - from_), ordered)
+
+pub dropped : (old new : Pages) (index start end count : ℕ) → Dropped old new index start end count → end ≤ 1024 → (o : ℕ)
+    → paged new o ≡ cond (between (index * 1024 + start) (index * 1024 + end) o) None (paged old o)
+dropped old new index start end _ (page, change, holds, _) small o =
+    let i = o % 1024 in
+    let byte = paged old o in
+    let cases : (o / 1024 ≡ index) ⊎ (o / 1024 ≢ index) = omega in
+    swapped old new index page change.1 o ∙ (elim cases [
+      | inl same ↦
+        let here : eqb (o / 1024) index ≡ true = grind only same in
+        let ranges : between start end i ≡ between (index * 1024 + start) (index * 1024 + end) o = shifts index start end o same in
+        ap (λ b. cond b (held_any page i) byte) here ∙ holds i ∙ ap (λ b. cond b None (held_any (page_at old index) i)) ranges
+          ∙ ap (λ n. cond (between (index * 1024 + start) (index * 1024 + end) o) None (held_any (page_at old n) i)) (sym same)
+      | inr other ↦
+        let gone : eqb (o / 1024) index ≡ false = grind only other in
+        let out : (o < index * 1024 + start) ⊎ (index * 1024 + end ≤ o) = omega (other, small) in
+        ap (λ b. cond b (held_any page i) byte) gone
+          ∙ sym (ap (λ b. cond b None byte) (isnt_between (index * 1024 + start) (index * 1024 + end) o out))
+    ])
+  where
+    shifts : (index start end o : ℕ) → o / 1024 ≡ index → between start end (o % 1024) ≡ between (index * 1024 + start) (index * 1024 + end) o
+    shifts index start end o same =
+      let cases : (o % 1024 < start) ⊎ ((start ≤ o % 1024) × (o % 1024 < end)) ⊎ (end ≤ o % 1024) = omega in
+      let whole : index * 1024 + o % 1024 ≡ o = omega same in
+      elim cases [
+        | inl lt ↦ isnt_between start end (o % 1024) (inl lt) ∙ sym (isnt_between (index * 1024 + start) (index * 1024 + end) o (inl (omega (whole, lt))))
+        | inr (inl in_) ↦ is_between start end (o % 1024) in_.0 in_.1
+            ∙ sym (is_between (index * 1024 + start) (index * 1024 + end) o (omega (whole, in_)) (omega (whole, in_)))
+        | inr (inr ge) ↦ isnt_between start end (o % 1024) (inr ge) ∙ sym (isnt_between (index * 1024 + start) (index * 1024 + end) o (inr (omega (whole, ge))))
+      ]
+
+-- What is there after some were dropped was there.
+pub was_there : {there : Bool} {new old : Option ℕ} → new ≡ cond there None old → new ≢ None → old ≢ None
+was_there {there = true} is some _ = some is
+was_there {there = false} is some none = some (is ∙ none)
+
+-- A page that has a byte counts one.
+pub makes_good : (page : page-Page) (i : ℕ) → Counted page → held page i ≢ None → Good page
+makes_good page i counted_ some = (positive, counted_.0, counted_.1)
+  where
+    set_ : (b : Bool) → is_set page.present i ≡ b → is_set page.present i ≡ true
+    set_ true is = is
+    set_ false is = absurd (some (held_none page i is))
+    small : i < 1024
+    small =
+      let cases : (i < 1024) ⊎ (1024 ≤ i) = omega in
+      elim cases [ inl lt ↦ lt | inr ge ↦ absurd (some (held_beyond page i counted_ ge)) ]
+    positive : 0 < page.count
+    positive =
+      let cases : (page.count ≡ 0) ⊎ (0 < page.count) = omega in
+      elim cases [
+        | inl none ↦ absurd (grind only (set_ (is_set page.present i) refl,
+            tally_zero (is_set page.present) 0 1024 (sym counted_.0 ∙ none) i omega (omega small)))
+        | inr is ↦ is
+      ]
+
+-- And one that counts none has none.
+pub all_gone : (page : page-Page) (i : ℕ) → Counted page → page.count ≡ 0 → held page i ≡ None
+all_gone page i counted_ none =
+    let cases : (i < 1024) ⊎ (1024 ≤ i) = omega in
+    elim cases [
+      | inl lt ↦ held_none page i (tally_zero (is_set page.present) 0 1024 (sym counted_.0 ∙ none) i omega (omega lt))
+      | inr ge ↦ held_beyond page i counted_ ge
+    ]
+
+-- ---- The last page
+
+pub none_later : (pages : Pages) (last index : ℕ) (page : page-Page) → Rising pages → get_elem? pages (length pages - 1) ≡ Some (last, page) → last < index
+    → page_at pages index ≡ None
+none_later [] _ _ _ _ is _ = absurd (grind only is)
+none_later (first ∷ []) last index page _ is after =
+    let same : first.0 ≡ last = grind only is in
+    let over : nat_cmp index first.0 ≡ Greater = grind only (same, after) in
+    rw over refl
+none_later (first ∷ (next ∷ rest)) last index page rising is after =
+    let at : length (first ∷ (next ∷ rest)) - 1 ≡ suc (length (next ∷ rest) - 1) = omega in
+    let there : get_elem? (next ∷ rest) (length (next ∷ rest) - 1) ≡ Some (last, page) = sym (ap (get_elem? (first ∷ (next ∷ rest))) at) ∙ is in
+    let under = last_after first.0 (next ∷ rest) last page rising.0 there in
+    let over : nat_cmp index first.0 ≡ Greater = grind only (under, after) in
+    rw over (none_later (next ∷ rest) last index page rising.1 there after)
+  where
+    last_after : (low : ℕ) (list : Pages) (last : ℕ) (page : page-Page) → Each (λ (it : ℕ × page-Page). nat_cmp low it.0 ≡ Less) list
+        → get_elem? list (length list - 1) ≡ Some (last, page) → low < last
+    last_after low [] _ _ _ is = absurd (grind only is)
+    last_after low (it ∷ []) last _ each is = let same : it.0 ≡ last = grind only is in omega (above low it.0 each.0, same)
+    last_after low (it ∷ (next ∷ rest)) last page each is =
+      let at : length (it ∷ (next ∷ rest)) - 1 ≡ suc (length (next ∷ rest) - 1) = omega in
+      last_after low (next ∷ rest) last page each.1 (sym (ap (get_elem? (it ∷ (next ∷ rest))) at) ∙ is)
+
+pub last_there : (pages : Pages) (last : ℕ) (page : page-Page) → Rising pages → get_elem? pages (length pages - 1) ≡ Some (last, page) → page_at pages last ≡ Some page
+last_there [] _ _ _ is = absurd (grind only is)
+last_there (first ∷ rest) last page rising is = by (length rest) refl (last_there rest last page rising.1)
+  where
+    by : (n : ℕ) → length rest ≡ n → (get_elem? rest (length rest - 1) ≡ Some (last, page) → page_at rest last ≡ Some page)
+        → page_at (first ∷ rest) last ≡ Some page
+    by zero none _ =
+      let at : length (first ∷ rest) - 1 ≡ 0 = omega none in
+      let same : first ≡ (last, page) = grind only (sym (ap (get_elem? (first ∷ rest)) at) ∙ is) in
+      subst (λ (it : ℕ × page-Page). page_at (first ∷ rest) it.0 ≡ Some it.1) same (at_first first rest)
+    by (suc n) more later =
+      let at : length (first ∷ rest) - 1 ≡ suc (length rest - 1) = omega more in
+      let there : get_elem? rest (length rest - 1) ≡ Some (last, page) = sym (ap (get_elem? (first ∷ rest)) at) ∙ is in
+      let found = later there in
+      let cases : (last ≤ first.0) ⊎ (first.0 < last) = omega in
+      elim cases [
+        | inl under ↦ absurd (grind only (sym (absent last first.0 rest rising.0 under) ∙ found))
+        | inr over ↦ at_rest first rest last over ∙ found
+      ]

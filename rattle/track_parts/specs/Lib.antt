@@ -35,6 +35,21 @@ abbrev pub size : List group-Chunk → ℕ
 size [] = 0
 size (chunk ∷ rest) = chunk.len + size rest
 
+-- After a chunk that says that so much of its frame follows, that comes. So a frame's first chunk says how large all of it is.
+abbrev pub Continues : (owed left : ℕ) → List group-Chunk → Type 0
+Continues owed left [] = left ≡ owed
+Continues _ left (next ∷ _) = (left ≡ 0) ⊎ (left ≡ next.len + next.left)
+
+-- So does each, and of the last one's frame this much is still to come.
+abbrev pub Framed : (owed : ℕ) → List group-Chunk → Type 0
+Framed _ [] = ⊤
+Framed owed (chunk ∷ rest) = Continues owed chunk.left rest × Framed owed rest
+
+-- How many frames end in these.
+abbrev pub whole : List group-Chunk → ℕ
+whole [] = 0
+whole (chunk ∷ rest) = cond (eqb chunk.left 0) 1 0 + whole rest
+
 -- No slab has a byte of it.
 abbrev pub OnHeap : group-Chunk → Type 0
 OnHeap chunk = elim chunk.place [ Slab _ ↦ ⊥ | Heap _ ↦ ⊤ ]

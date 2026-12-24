@@ -16,7 +16,7 @@ pub struct Config {
     pub(crate) expiry: u64,
     /// How much of the past stays behind the live edge of a session's own tracks.
     pub(crate) floor: u64,
-    /// How long a late group is waited for.
+    /// How long a late group is waited for, and how long a writer may get nowhere for want of room.
     pub(crate) grace: u64,
     /// What pins may hold.
     pub(crate) pins: u64,

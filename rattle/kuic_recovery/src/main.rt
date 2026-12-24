@@ -16,6 +16,7 @@ mod lost;
 mod mtu;
 mod numbers;
 pub mod own;
+pub mod replay;
 mod resend;
 pub mod script;
 mod sealing;
@@ -28,7 +29,7 @@ fn main() -> u8 {
     let first = script::number_cases(&bytes) ^ script::sent_cases(&bytes) ^ script::lost_cases(&bytes);
     let second = script::queue_cases(&bytes) ^ script::key_cases(&bytes) ^ script::clock_cases(&bytes);
     let third = script::frequency_cases(&bytes) ^ script::mtu_cases(&bytes) ^ script::path_cases(&bytes);
-    let fourth = script::bandwidth_cases(&bytes) ^ script::map_cases(&bytes) ^ own::own_cases(&bytes) ^ script::seal_cases(&bytes);
-    let flows = flow::sending(9, 4, 3, true) ^ flow::receiving(70);
+    let fourth = script::bandwidth_cases(&bytes) ^ script::map_cases(&bytes) ^ own::own_cases(&bytes);
+    let flows = flow::sending(9, 4, 3, true) ^ flow::receiving(70) ^ replay::replay(&bytes).len() as u64;
     if first == second ^ third ^ fourth ^ flows { 1 } else { 0 }
 }

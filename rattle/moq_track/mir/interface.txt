@@ -85,6 +85,8 @@ public_fn "moq_track::config::impl-Config::with_floor" {
     result "Config" "moq_track::config::Config"
 }
 public_fn "moq_track::config::impl-Config::with_grace" {
+    doc How long readers wait for a late group. A group whose writer finds no room for that long is dropped too, so with
+    doc `u64::MAX` none is.
     on "Config" "moq_track::config::Config"
     total
     receiver "self" "moq_track::config::Config"
@@ -236,9 +238,10 @@ public_type moq_track::edge::Step {
     variant "Wait" unit
     doc Nothing yet. Its waker comes out of `pop_woken` once it is worth another call.
     variant "Chunk" named
-    doc Some bytes of a frame, which `bytes` gives until the engine's next command. `last` says that the frame ends.
+    doc Some bytes of a frame, which `bytes` gives until the engine's next command, and how many of the frame follow. So the
+    doc frame's first chunk says how large it is, and its last one that none do.
     field "len" "u32" private
-    field "last" "bool" private
+    field "left" "u64" private
     variant "Group" tuple
     doc A group starts.
     field "0" "u64" private
@@ -249,16 +252,19 @@ public_type moq_track::edge::Step {
     doc The group ends, but its publisher may have had more of it.
     field "0" "u64" private
     variant "Shed" tuple
-    doc The group's frames up to here are gone.
+    doc The group's frames before the one with this index are gone, which the reader didn't have all of. It goes on there.
     field "0" "u64" private
-    variant "Dropped" tuple
-    doc The group is gone, or it took too long, so its rest is left out.
-    field "0" "u64" private
+    variant "Dropped" named
+    doc The rest of the group is left out. If it `is_late`, its time was up for this reader, and else it is gone: it was
+    doc evicted, or its publisher dropped it.
+    field "key" "u64" private
+    field "is_late" "bool" private
     variant "Skipped" tuple
     doc The groups up to this one won't come.
     field "0" "u64" private
-    variant "End" unit
-    doc The track or the reader's range ends.
+    variant "End" tuple
+    doc There is nothing more.
+    field "0" "Ended" private
     send
     sync
     implements "Clone"
@@ -400,6 +406,17 @@ public_fn "moq_track::edge::impl-Engine::next_key" {
     parameter track "Track" "moq_track::edge::Track"
     result "Option<u64>"
 }
+public_fn "moq_track::edge::impl-Engine::newest" {
+    doc The newest group of a track whose key is at most `at`, how many whole frames of it came, and whether those are all.
+    doc `u64::MAX` finds the newest of all, also once it is gone. Below that one, only what is here counts.
+    on "Engine" "moq_track::edge::Engine"
+    total
+    receiver "&self" "moq_track::edge::Engine"
+    parameter track "Track" "moq_track::edge::Track"
+    parameter at "u64"
+    result "Option<Newest>" "track_engine::engine::Newest"
+    clause "ensures"
+}
 public_fn "moq_track::edge::impl-Engine::begin" {
     doc Starts a group, or answers a `Fetch` for it. `None` if it is there, if the track takes no more, or if there is no
     doc room for it.
@@ -419,13 +436,14 @@ public_fn "moq_track::edge::impl-Engine::refuse" {
     parameter key "u64"
 }
 public_fn "moq_track::edge::impl-Engine::write" {
-    doc Writes some of a frame, whose end `last` says that it is. `None` if the group is gone or finished.
+    doc Writes some of a frame, of which `left` bytes follow later. `None` if the group is gone or finished, or if that isn't
+    doc what the frame's first bytes said. After `Taken::Part`, the rest goes with the same `left`, and `hold` says when.
     on "Engine" "moq_track::edge::Engine"
     total
     receiver "&mut self" "moq_track::edge::Engine"
     parameter group "Group" "moq_track::edge::Group"
     parameter bytes "&[u8]"
-    parameter last "bool"
+    parameter left "u64"
     result "Option<Taken>" "track_engine::engine::Taken"
 }
 public_fn "moq_track::edge::impl-Engine::write_timed" {
@@ -437,7 +455,7 @@ public_fn "moq_track::edge::impl-Engine::write_timed" {
     parameter group "Group" "moq_track::edge::Group"
     parameter time "u64"
     parameter bytes "&[u8]"
-    parameter last "bool"
+    parameter left "u64"
     result "Option<Taken>" "track_engine::engine::Taken"
 }
 public_fn "moq_track::edge::impl-Engine::finish" {
@@ -538,6 +556,10 @@ public_fn "moq_track::edge::impl-Engine::room" {
 public_fn "moq_track::edge::impl-Engine::hold" {
     doc Whether a group's writer has to wait, for it is more than `window` ahead. Then `waker` comes out of `pop_woken` once a
     doc reader takes something, or once none is left to wait for.
+    doc
+    doc It has to wait too if its last write gave `Taken::Part` and there is still no room, however wide the window is. Then
+    doc `waker` comes out once there is, or once the group is gone. The writers wait in line, and the group of one that got
+    doc nowhere for the config's grace is dropped, for it may hold what the others wait for.
     on "Engine" "moq_track::edge::Engine"
     total
     receiver "&mut self" "moq_track::edge::Engine"
@@ -744,9 +766,11 @@ public_impl moq_track "Show < Here >" for "Session"
 public_impl moq_track "Show < Here >" for "Track"
 public_impl moq_track "Show < Here >" for "Event"
 public_impl moq_track "Show < Here >" for "Step"
+public_impl moq_track "Show < Here >" for "Ended"
 public_impl moq_track "Show < Here >" for "Taken"
 public_impl moq_track "Show < Here >" for "Moment"
 public_impl moq_track "Show < Here >" for "Came"
+public_impl moq_track "Show < Here >" for "Newest"
 public_impl moq_track "Show < Here >" for "Order"
 public_impl moq_track "Show < Here >" for "Start"
 public_impl moq_track "Show < Here >" for "Range"
@@ -843,6 +867,23 @@ public_type track_demand::demand::Range {
 }
 crate track_late
 crate track_engine
+public_type track_engine::engine::Newest {
+    doc How far a group came.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    field "key" "u64" public
+    field "frames" "u64" public
+    doc How many whole frames of it came, also of those that are gone.
+    field "is_finished" "bool" public
+    doc Whether those are all.
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
 public_type track_engine::engine::Taken {
     doc How much of a frame a write took.
     derive "Clone"
@@ -855,6 +896,25 @@ public_type track_engine::engine::Taken {
     variant "Part" tuple
     doc Only so many bytes, for there is no room. The rest has to be tried again, also if that is only the frame's end.
     field "0" "usize" private
+    send
+    sync
+    implements "Clone"
+    implements "PartialEq"
+    implements "Eq"
+}
+public_type track_engine::read::Ended {
+    doc Why a reader gets nothing more.
+    derive "Clone"
+    derive "Copy"
+    derive "PartialEq"
+    derive "Eq"
+    enum
+    variant "Range" unit
+    doc It is through its range. The track may go on.
+    variant "Finished" unit
+    doc The track ended before its range did.
+    variant "Closed" unit
+    doc The track was closed, or the reader was.
     send
     sync
     implements "Clone"

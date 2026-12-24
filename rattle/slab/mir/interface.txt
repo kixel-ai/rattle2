@@ -330,6 +330,13 @@ public_fn "slab::store::impl-StreamSlab::is_short" {
     result "bool"
     clause "ensures"
 }
+public_fn "slab::store::impl-StreamSlab::has_room" {
+    doc Whether `append` has room for a byte. Once there was no memory for a slab, only trying again tells if there is some.
+    on "StreamSlab" "slab::store::StreamSlab"
+    total
+    receiver "&self" "slab::store::StreamSlab"
+    result "bool"
+}
 public_fn "slab::store::impl-StreamSlab::in_use" {
     doc How many slabs have readers.
     on "StreamSlab" "slab::store::StreamSlab"

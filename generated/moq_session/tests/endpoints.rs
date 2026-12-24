@@ -1081,6 +1081,10 @@ fn an_early_group_waits_for_the_one_before() {
 
 /// Rights that are too long for one message can't be made, so the peer hears of all that it has.
 #[test]
+#[cfg_attr(
+    miri,
+    ignore = "it copies many bytes, and the recorded cases are enough"
+)]
 fn a_peer_hears_of_all_its_rights() {
     let config = |is_client| Config {
         limits: Limits {

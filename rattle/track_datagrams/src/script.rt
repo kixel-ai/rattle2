@@ -1,0 +1,131 @@
+//! What moq-net's own datagram track runs too, in `parity/wire/moq-net/datagrams.rs`. The readers have to get the same.
+
+use crate::held::Limits;
+use crate::tracks::{Datagrams, Got, Sent};
+use track_ledger::table::Id;
+
+/// moq-net's, with a millisecond for a tick.
+const LIMITS: Limits = Limits { bytes: 212_992, cost: 64, age: 20 };
+const SLABS: u32 = 64;
+
+#[total]
+fn at(bytes: &[u8], index: usize) -> u64
+    ensures { result < 256 }
+{
+    match bytes.get(index) {
+        Some(it) => *it as u64,
+        None => 0,
+    }
+}
+
+#[total]
+fn tell(words: &mut Vec<u8>, word: u64, more: u64) {
+    words.extend_from_slice(&word.to_le_bytes());
+    words.extend_from_slice(&more.to_le_bytes());
+}
+
+/// Does what the bytes say, two for each step, and gives what each reader got.
+#[total]
+pub fn datagram_trace(bytes: &[u8]) -> Vec<u8> {
+    let mut words = Vec::new();
+    let mut all = Datagrams::new(LIMITS, 65536, SLABS);
+    if let Some(track) = all.open_track() {
+        trace(&mut all, track, bytes, &mut words);
+    }
+    all.close();
+    words
+}
+
+#[total]
+fn trace(all: &mut Datagrams, track: Id, bytes: &[u8], words: &mut Vec<u8>) {
+    let mut readers: Vec<Option<Id>> = Vec::new();
+    let mut payload: Vec<u8> = Vec::new();
+    let mut now: u64 = 0;
+    let mut step = 0;
+    'steps: while step < bytes.len() {
+        let (op, more) = (at(bytes, step), at(bytes, step.saturating_add(1)));
+        step = step.saturating_add(2);
+        tell(words, op, more);
+        let count = readers.len();
+        match op % 16 {
+            0 | 1 | 2 | 3 => {
+                // Large ones show what goes when a track has too many bytes.
+                let len = if op % 16 == 3 { more * 256 } else { more % 8 };
+                payload.clear();
+                payload.resize(len as usize, (step % 251) as u8);
+                let sent = all.write(track, step as u64, &payload);
+                tell(words, 20, (sent == Sent::Held || sent == Sent::Unread) as u64);
+            }
+            4 | 5 => {
+                let priority = if more % 4 == 0 { None } else { Some((more % 4) as i8 - 2) };
+                if count < 8 {
+                    readers.push(all.open_reader(track, priority));
+                }
+            }
+            6 => {
+                now = now.saturating_add(more % 32);
+                all.advance(now);
+            }
+            7 if count > 0 => {
+                if let Some(Some(reader)) = readers.get(more as usize % count).copied() {
+                    all.set_priority(reader, (more / 16) as i8 - 8);
+                }
+            }
+            8 if count > 0 => {
+                if let Some(place) = readers.get_mut(more as usize % count) {
+                    if let Some(reader) = place.take() {
+                        all.close_reader(reader);
+                    }
+                }
+            }
+            9 if more % 8 == 0 => all.finish(track),
+            10 if more % 8 == 0 => all.abort(track),
+            11 | 12 | 13 | 14 | 15 if count > 0 => {
+                if let Some(Some(reader)) = readers.get(more as usize % count).copied() {
+                    drain(all, reader, more / 32 + 1, words);
+                }
+            }
+            _ => {}
+        }
+        tell(words, 21, match all.priority(track) {
+            Some(it) => (it as i16 + 129) as u64,
+            None => 0,
+        });
+    }
+    // Whoever leaves takes along what only it had left to read.
+    'leaves: while let Some(reader) = readers.pop() {
+        if let Some(reader) = reader {
+            all.close_reader(reader);
+        }
+    }
+    tell(words, 22, all.held(track));
+}
+
+/// So many of the things that a reader finds.
+#[total]
+fn drain(all: &mut Datagrams, reader: Id, most: u64, words: &mut Vec<u8>) {
+    'finds: for _ in 0..most {
+        match all.poll(reader, 7) {
+            Got::Wait(_) => {
+                tell(words, 6, 0);
+                return;
+            }
+            Got::Datagram { time, len } => {
+                tell(words, 1, time);
+                let first = match all.bytes(reader) {
+                    Some(bytes) => if bytes.len() == len as usize { at(bytes, 0) } else { 999 },
+                    None => 998,
+                };
+                tell(words, len as u64, first);
+            }
+            Got::End => {
+                tell(words, 7, 0);
+                return;
+            }
+            Got::Failed => {
+                tell(words, 8, 0);
+                return;
+            }
+        }
+    }
+}

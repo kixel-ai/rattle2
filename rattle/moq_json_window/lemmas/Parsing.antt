@@ -1,0 +1,176 @@
+-- What was found in a block is what its frame says.
+
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.core.specs.Numbers.Bits use little_endian
+from Rattle.moq_json_doc.specs.Document use IsValue, Members, add, end, flat, one
+from Rattle.moq_json_doc.specs.Lemmas.Checking use cut_of
+from Rattle.moq_json_doc.specs.Lemmas.Contents use next_of, nothing
+from Rattle.moq_json_doc.specs.Lemmas.Documents use unique
+from Rattle.moq_json_doc.specs.Lemmas.Headers use first_length, one_length, same_first, same_number
+from Rattle.moq_json_doc.specs.Reading use Holds, Is, IsDocument, IsFirst
+from Rattle.moq_json_doc.types use member-Member as Member
+from Rattle.moq_json_window.specs.Frames use
+    Fields, IsFrame, Says, Starts, field, named, offset_key, place, placed, pop, pop_key, push, push_key, records_key, start_key
+from Rattle.moq_json_window.specs.Lemmas.Blocks use contents_of, same_members, whole
+from Rattle.moq_json_window.specs.Parsed use Found, HasFields
+from Rattle.moq_json_window.types use frame-Fields as Found_fields
+from native.List use length, length-append
+from std.List use List, [], append-nil, ◌++◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- An operation, which is an object with one member
+
+pub only_there : (block : List ℕ) (it : Member) (key : List ℕ) (tag : ℕ) (bytes : List ℕ) (inner : Members)
+    → IsDocument block → IsFirst block it → Is 7 127 (add [] 8 [] (add key tag bytes inner end) end) block
+    → (it.tag ≡ 8) × (length it.payload.now ≢ 0)
+      × ((op : Member) → IsFirst it.payload.now op
+        → (op.key.now ≡ key) × (op.tag ≡ tag) × (op.payload.now ≡ bytes ++ flat inner) × (op.rest.now ≡ []))
+only_there block it key tag bytes inner document found is =
+    let (is_object, (payload, valid, _)) = same_members 8 block it (add key tag bytes inner end) document found is omega in
+    let (short, small, _, value, _, _) = valid in
+    (is_object,
+      (λ nil. omega (nil, ap length payload ∙ length-append (one key tag (bytes ++ flat inner)) [],
+        one_length key tag (bytes ++ flat inner))),
+      λ op first. same_first it.payload.now op key tag (bytes ++ flat inner) [] first payload short (omega (value.known)) small)
+
+pub record Only (block : List ℕ) (op : Member) : Type 0 where
+  pub bytes : List ℕ
+  pub inner : Members
+  pub is : Is 7 127 (add [] 8 [] (add op.key.now op.tag bytes inner end) end) block
+  pub payload : op.payload.now ≡ bytes ++ flat inner
+  pub value : IsValue op.tag bytes inner
+  pub holds : Holds 126 op
+
+pub only_here : (block : List ℕ) (it op : Member) → IsDocument block → IsFirst block it → it.tag ≡ 8 → length it.payload.now ≢ 0
+    → IsFirst it.payload.now op → op.rest.now ≡ [] → Holds 126 it → Only block op
+only_here block it op document found object some_left first alone holds =
+    let (m, is) = contents_of 8 it holds object omega in
+    let cut = cut_of 8 126 m it.payload.now op is some_left first in
+    let last : cut.rest ≡ end = nothing cut.rest (sym cut.left.0 ∙ alone) in
+    let m_is : m ≡ add op.key.now op.tag cut.bytes cut.inner end = cut.is ∙ ap (add op.key.now op.tag cut.bytes cut.inner) last in
+    record {
+      bytes = cut.bytes;
+      inner = cut.inner;
+      is = whole 8 block it (add op.key.now op.tag cut.bytes cut.inner end) document found object omega
+        (subst (λ m. Is 8 126 m it.payload.now) m_is is);
+      payload = cut.payload;
+      value = cut.value;
+      holds = (next_of 8 it.payload.now op (m, is) some_left first).holds;
+    }
+
+pub is_push : (block : List ℕ) (op : Member) → Only block op → op.key.now ≡ push_key
+    → IsFrame block (push (one [] op.tag op.payload.now))
+is_push block op only key =
+    (op.tag, only.bytes, only.inner,
+      subst (λ key. Is 7 127 (add [] 8 [] (add key op.tag only.bytes only.inner end) end) block) key only.is,
+      ap (one [] op.tag) only.payload)
+
+pub is_pop : (block : List ℕ) (op : Member) (count : ℕ) → Only block op → op.key.now ≡ pop_key → op.tag ≡ 3
+    → op.payload.now ≡ little_endian 8 count → count < 2 ^ 64 → IsFrame block (pop count)
+is_pop block op count only key tag payload small =
+    let leaf : only.inner ≡ end = only.value.leaf (omega tag) in
+    let bytes : only.bytes ≡ little_endian 8 count =
+      sym (append-nil only.bytes) ∙ sym (ap (λ inner. only.bytes ++ flat inner) leaf) ∙ sym only.payload ∙ payload in
+    (subst (λ m. Is 7 127 (add [] 8 [] m end) block)
+      (ap₂ (λ key tag. add key tag only.bytes only.inner end) key tag
+        ∙ ap₂ (λ bytes inner. add pop_key 3 bytes inner end) bytes leaf)
+      only.is, small)
+
+-- ---- A header
+
+-- What the fields that were found say is what the block says.
+pub record Named (block : List ℕ) (found : Found_fields) : Type 0 where
+  pub offset : Option (ℕ × List ℕ)
+  pub start : Option (ℕ × List ℕ)
+  pub records : Option (ℕ × List ℕ)
+  pub offset_found : Found offset found.offset
+  pub start_found : Found start found.start
+  pub records_found : Found records found.records
+  pub sound : (o s : ℕ) (r : List ℕ) → Says offset start records o s r → Fields block o s r
+  pub complete : (o s : ℕ) (r : List ℕ) → Fields block o s r → Says offset start records o s r
+
+pub named_of : (block : List ℕ) (it : Member) (found_fields : Found_fields) → IsDocument block → IsFirst block it
+    → HasFields it (some found_fields) → Named block found_fields
+named_of block it fields document found (inl (m, object, is, offset, start, records)) = record {
+  offset = field offset_key m;
+  start = field start_key m;
+  records = field records_key m;
+  offset_found = offset;
+  start_found = start;
+  records_found = records;
+  sound = λ o s r says. named m (whole 8 block it m document found object omega is) says;
+  complete = λ o s r. elim [
+    | named m' is' says ↦
+        let (_, same) = same_members 8 block it m' document found is' omega in
+        subst (λ m. Says (field offset_key m) (field start_key m) (field records_key m) o s r)
+          (unique 8 m' m same.1 is.1 (sym same.0 ∙ is.0)) says
+    | placed m' is' _ _ ↦
+        absurd (omega (object, (same_members 7 block it m' document found is' omega).0))
+    ];
+}
+named_of block it fields document found (inr (m, array, is, three, offset, start, records)) = record {
+  offset = place 0 m;
+  start = place 1 m;
+  records = place 2 m;
+  offset_found = offset;
+  start_found = start;
+  records_found = records;
+  sound = λ o s r says. placed m (whole 7 block it m document found array omega is) three says;
+  complete = λ o s r. elim [
+    | named m' is' _ ↦
+        absurd (omega (array, (same_members 8 block it m' document found is' omega).0))
+    | placed m' is' _ says ↦
+        let (_, same) = same_members 7 block it m' document found is' omega in
+        subst (λ m. Says (place 0 m) (place 1 m) (place 2 m) o s r)
+          (unique 7 m' m same.1 is.1 (sym same.0 ∙ is.0)) says
+    ];
+}
+
+pub not_named : (block : List ℕ) (it : Member) → IsDocument block → IsFirst block it → HasFields it none
+    → (o s : ℕ) (r : List ℕ) → ¬ (Fields block o s r)
+not_named block it document found (other, short) o s r (named m is _) =
+    other (same_members 8 block it m document found is omega).0
+not_named block it document found (other, short) o s r (placed m is three says) =
+    let (array, inside) = same_members 7 block it m document found is omega in
+    grind only (short array m inside three, says.records_are)
+
+-- What must be there was found.
+pub was_there : (is : Option (ℕ × List ℕ)) (found : Option Member) (tag : ℕ) (payload : List ℕ)
+    → Found is found → is ≡ some (tag, payload)
+    → (it : Member) × (found ≡ some it) × (it.tag ≡ tag) × (it.payload.now ≡ payload) × Holds 126 it
+was_there is none tag payload missed there = absurd (grind only (missed, there))
+was_there is (some it) tag payload (found, holds) there =
+    let same : some (it.tag, it.payload.now) ≡ some (tag, payload) = sym found ∙ there in
+    (it, refl, grind only same, grind only same, holds)
+
+-- What was found is there.
+pub is_there : (is : Option (ℕ × List ℕ)) (found : Option Member) (it : Member) → Found is found → found ≡ some it
+    → (is ≡ some (it.tag, it.payload.now)) × Holds 126 it
+is_there is found it holds same = subst (Found is) same holds
+
+pub not_there : (is : Option (ℕ × List ℕ)) (found : Option Member) → Found is found → found ≡ none → is ≡ none
+not_there is found holds same = subst (Found is) same holds
+
+-- A frame that is an operation has it as its only member.
+pub push_there : (block : List ℕ) (it : Member) (entry : List ℕ) → IsDocument block → IsFirst block it → IsFrame block (push entry)
+    → (it.tag ≡ 8) × (length it.payload.now ≢ 0)
+      × ((op : Member) → IsFirst it.payload.now op
+        → (op.key.now ≡ push_key) × (op.rest.now ≡ []) × (entry ≡ one [] op.tag op.payload.now))
+push_there block it entry document found (tag, bytes, inner, is, entry_is) =
+    let (object, some_left, parts) = only_there block it push_key tag bytes inner document found is in
+    (object, some_left, λ op first.
+      let (key, tags, payload, last) = parts op first in
+      (key, last, entry_is ∙ sym (ap₂ (one []) tags payload)))
+
+pub pop_there : (block : List ℕ) (it : Member) (count : ℕ) → IsDocument block → IsFirst block it → IsFrame block (pop count)
+    → (it.tag ≡ 8) × (length it.payload.now ≢ 0)
+      × ((op : Member) → IsFirst it.payload.now op
+        → (op.key.now ≡ pop_key) × (op.rest.now ≡ []) × (op.tag ≡ 3) × (op.payload.now ≡ little_endian 8 count))
+pop_there block it count document found (is, small) =
+    let (object, some_left, parts) = only_there block it pop_key 3 (little_endian 8 count) end document found is in
+    (object, some_left, λ op first.
+      let (key, tags, payload, last) = parts op first in
+      (key, last, tags, payload ∙ append-nil (little_endian 8 count)))

@@ -1,0 +1,95 @@
+//! Boxes of a sample entry that say how a picture wraps around its viewer, and what each eye sees: Spherical Video V2's `st3d` and
+//! `sv3d`, and Apple's `vexu` and `hfov`. mp4-atom writes them again box by box, so this says whether it would change any.
+
+use crate::reading::{next, text};
+
+pub const ST3D: u32 = 0x7374_3364;
+pub const SV3D: u32 = 0x7376_3364;
+pub const VEXU: u32 = 0x7665_7875;
+pub const HFOV: u32 = 0x6866_6f76;
+const SVHD: u32 = 0x7376_6864;
+/// `proj` of `sv3d`.
+const PROJ: u32 = 0x7072_6f6a;
+/// The other `proj`, of `vexu`, which isn't the kind of any box.
+const WRAP: u32 = 1;
+const PRHD: u32 = 0x7072_6864;
+const EQUI: u32 = 0x6571_7569;
+const CBMP: u32 = 0x6362_6d70;
+const MSHP: u32 = 0x6d73_6870;
+const MUST: u32 = 0x6d75_7374;
+const PRJI: u32 = 0x7072_6a69;
+const RECT: u32 = 0x7265_6374;
+const HEQU: u32 = 0x6865_7175;
+const FISH: u32 = 0x6669_7368;
+const PRIM: u32 = 0x7072_696d;
+const EYES: u32 = 0x6579_6573;
+const STRI: u32 = 0x7374_7269;
+const HERO: u32 = 0x6865_726f;
+const CAMS: u32 = 0x6361_6d73;
+const BLIN: u32 = 0x626c_696e;
+const CMFY: u32 = 0x636d_6679;
+const DADJ: u32 = 0x6461_646a;
+const PACK: u32 = 0x7061_636b;
+const PKIN: u32 = 0x706b_696e;
+
+/// Where mp4-atom writes a box in another, or 0 if it doesn't belong there. Of those with the same place, there is only one.
+fn place(outer: u32, kind: u32) -> u8 {
+    match (outer, kind) {
+        (SV3D, SVHD) | (PROJ, PRHD) | (WRAP, PRJI) | (VEXU | EYES | CAMS | CMFY | PACK, MUST) => 1,
+        (SV3D, PROJ) | (PROJ, EQUI | CBMP | MSHP) | (WRAP, RECT | EQUI | HEQU | FISH | PRIM) => 2,
+        (VEXU, EYES) | (EYES, STRI) | (CAMS, BLIN) | (CMFY, DADJ) | (PACK, PKIN) => 2,
+        (VEXU, PACK) | (EYES, HERO) | (WRAP, MUST) => 3,
+        (VEXU, PROJ) | (EYES, CAMS) => 4,
+        (EYES, CMFY) => 5,
+        _ => 0,
+    }
+}
+
+/// Whether this is the first version of a box without flags.
+fn is_first(it: &[u8]) -> bool {
+    it.starts_with(&[0; 4])
+}
+
+fn is_text(it: &[u8]) -> bool {
+    match it.split_at_checked(4) {
+        Some((_, name)) => text(name).is_some_and(|it| it.len() < name.len() && name.len() - it.len() == 1),
+        None => false,
+    }
+}
+
+/// Whether mp4-atom reads a box in `outer` and writes the same. It may have boxes in it, `depth` deep.
+pub fn is_same(outer: u32, kind: u32, body: &[u8], depth: u32) -> bool {
+    let size = body.len();
+    match kind {
+        HFOV => return size == 4,
+        ST3D | HERO => return is_first(body) && size == 5,
+        STRI => return is_first(body) && size == 5 && body[4] < 16,
+        PRJI | BLIN | DADJ | PKIN => return is_first(body) && size == 8,
+        PRHD => return is_first(body) && size == 16,
+        CBMP => return is_first(body) && size == 12,
+        MSHP => return is_first(body) && size >= 12,
+        EQUI => return is_first(body) && size == if outer == PROJ { 20 } else { 4 },
+        RECT | HEQU | FISH | PRIM => return is_first(body) && size == 4,
+        MUST => return is_first(body) && size % 4 == 0,
+        SVHD => return is_first(body) && is_text(body),
+        _ => {}
+    }
+    let Some(depth) = depth.checked_sub(1) else { return false };
+    let mut rest = body;
+    let mut last = 0;
+    'boxes: while !rest.is_empty() {
+        let all = rest;
+        let Some(it) = next(&mut rest) else { return false };
+        let at = place(kind, it.kind);
+        let has_short_size = match u32::try_from(it.body.len()) {
+            Ok(size) => size.checked_add(8).is_some_and(|size| all.starts_with(&size.to_be_bytes())),
+            Err(_) => false,
+        };
+        let inner = if kind == VEXU && it.kind == PROJ { WRAP } else { it.kind };
+        if at <= last || !has_short_size || !is_same(kind, inner, it.body, depth) {
+            return false;
+        }
+        last = at;
+    }
+    true
+}

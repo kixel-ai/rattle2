@@ -1,0 +1,113 @@
+// Copyright 2026 Kixel
+// SPDX-License-Identifier: Apache-2.0
+
+//! The tables of the fixed codes (RFC 1951, 3.2.6), which are constants. The compiler makes them. It proves nothing about the
+//! macros here, and `proofs/Fixed.antt` is only about what comes of them.
+
+use common::{Code, fixed_distances, fixed_lengths, reversed_byte};
+use crate::table::{NUMBER, Step, View};
+use crate::tables::{Views, distances, lengths, literals};
+
+/// As many bits as the longest fixed codes have. No two literals fit in them, nor a whole match.
+const BITS: usize = 9;
+const BACK_BITS: usize = 5;
+
+/// What `Code::set` makes.
+macro_rules! code {
+    ($lengths:expr) => {{
+        let lengths = $lengths;
+        let mut code = Code::new();
+        code.symbols = lengths.len();
+        let (mut used, mut k, mut length) = (0u32, 0, 1);
+        while length < 16 {
+            code.first[length] = k as u16;
+            let mut symbol = 0;
+            while symbol < lengths.len() {
+                if lengths[symbol] as usize == length {
+                    code.lengths[symbol] = lengths[symbol];
+                    code.sorted[k] = symbol as u16;
+                    code.words[k] =
+                        (reversed_byte((used & 255) as usize) << 7 | reversed_byte((used >> 8) as usize) >> 1) as u16;
+                    used += 1 << (15 - length);
+                    k += 1;
+                }
+                symbol += 1;
+            }
+            code.used[length] = used;
+            length += 1;
+        }
+        code.first[16] = k as u16;
+        code
+    }};
+}
+
+#[derive(Clone, Copy)]
+struct Entries<const N: usize> {
+    steps: [Step; N],
+    totals: [u8; N],
+}
+
+/// The entries of a table with this many bits. The last argument gives the step and the total of a symbol with this code
+/// length, if it has some.
+macro_rules! entries {
+    ($code:expr, $bits:expr, |$symbol:ident, $length:ident| $entry:expr) => {{
+        let code = &$code;
+        let mut steps = [Step { low: 0, base: 0, before: 0, count: 0, run: 0 }; 1 << $bits];
+        let mut totals = [NUMBER; 1 << $bits];
+        let mut k = 0;
+        while k < code.symbols {
+            let $symbol = code.sorted[k] as usize;
+            let $length = code.lengths[$symbol] as usize;
+            if let Some((step, total)) = $entry {
+                let mut at = code.words[k] as usize;
+                while at < 1 << $bits {
+                    (steps[at], totals[at]) = (step, total);
+                    at += 1 << $length;
+                }
+            }
+            k += 1;
+        }
+        Entries { steps, totals }
+    }};
+}
+
+const ENTRIES: Entries<{ 1 << BITS }> = entries!(CODE, BITS, |symbol, length| if symbol < 256 {
+    Some((literals(symbol as u16, 1), length as u8))
+} else if 256 < symbol && symbol < 286 {
+    let (step, total) = lengths().entry(symbol - 257, length);
+    Some((step, NUMBER + total))
+} else {
+    None
+});
+
+const BACK_ENTRIES: Entries<{ 1 << BACK_BITS }> = entries!(BACK_CODE, BACK_BITS, |symbol, length| if symbol < 30 {
+    let (step, total) = distances().entry(symbol, length);
+    Some((step, NUMBER + total))
+} else {
+    None
+});
+
+static CODE: Code = code!(fixed_lengths());
+static STEPS: [Step; 1 << BITS] = ENTRIES.steps;
+static TOTALS: [u8; 1 << BITS] = ENTRIES.totals;
+
+static BACK_CODE: Code = code!(fixed_distances());
+static BACK_STEPS: [Step; 1 << BACK_BITS] = BACK_ENTRIES.steps;
+static BACK_TOTALS: [u8; 1 << BACK_BITS] = BACK_ENTRIES.totals;
+
+static VIEWS: Views<'static> = Views {
+    main: View { code: &CODE, bits: BITS, mask: (1 << BITS) - 1, steps: &STEPS, totals: &TOTALS },
+    back: View {
+        code: &BACK_CODE,
+        bits: BACK_BITS,
+        mask: (1 << BACK_BITS) - 1,
+        steps: &BACK_STEPS,
+        totals: &BACK_TOTALS,
+    },
+};
+
+pub fn fixed() -> &'static Views<'static>
+    ensures { specs.IsFixed result.now }
+{
+    &VIEWS
+}

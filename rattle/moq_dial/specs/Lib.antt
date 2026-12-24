@@ -1,0 +1,13 @@
+-- The names that the crate's clauses use.
+pub mod Dials
+pub mod Lemmas
+pub mod Names
+pub mod Targets
+pub mod Theorems
+pub mod Walks
+pub mod Wishes
+unfoldable pub from Dials use *
+unfoldable pub from Names use *
+unfoldable pub from Targets use *
+pub from Rattle.kuic_tokens.specs.Hashes use siphash
+pub from Rattle.moq_dial.types use target-Target as Target

@@ -1,0 +1,212 @@
+//! The ranges that a track's readers ask for, counted, and the sum that its publisher gets: moq-net's `model/track/demand`.
+//!
+//! moq-net keeps the sum up to date with each change. Here a change only says that it may have moved, and whoever looks adds
+//! it up, once for all changes since. Readers mostly ask for the same, and equal ranges count as one.
+
+use crate::cover::{Cover, Span};
+use std::collections::BTreeMap;
+
+/// Which of two groups goes first.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[total]
+pub enum Order {
+    /// The older one, for playing all of them.
+    Ascending,
+    /// The newer one, for staying live.
+    Descending,
+}
+
+/// The first group of a range.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[total]
+pub enum Start {
+    /// The oldest one that is here.
+    Oldest,
+    /// The one that has this time.
+    Time(u64),
+    /// The newest one that has at least `min` ticks after it, or the first one to come. A group is worth waiting for while it
+    /// is at most `max` ticks late.
+    Live { min: Option<u64>, max: Option<u64> },
+}
+
+/// What a reader asks for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[total]
+pub struct Range {
+    pub start: Start,
+    /// The time that the last group has, or none for all to come.
+    pub end: Option<u64>,
+    /// The higher ones go first.
+    pub priority: i8,
+    pub order: Order,
+}
+
+/// The ranges at one priority and order, the most urgent first.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[total]
+struct Key {
+    rank: u16,
+    span: Span,
+}
+
+/// The ranges of a track's readers.
+#[derive(Drop)]
+pub struct Demand {
+    counts: BTreeMap<Key, u32>,
+    /// How many distinct ones wait for a late group for so long.
+    widths: BTreeMap<u64, u32>,
+    /// Whether the sum may be another one since somebody looked.
+    moved: bool,
+}
+
+impl Demand {
+    #[total]
+    pub fn new() -> Demand {
+        Demand { counts: BTreeMap::new(), widths: BTreeMap::new(), moved: false }
+    }
+
+    /// Whether nobody asks for anything.
+    #[total]
+    pub fn is_empty(&self) -> bool {
+        self.counts.is_empty()
+    }
+
+    /// Adds a reader's range. True if nobody else asks for the same. One that ends before it starts is nothing.
+    #[total]
+    pub fn add(&mut self, range: Range) -> bool {
+        let Some(key) = key_of(range) else { return false };
+        let count = self.counts.get(&key).copied().unwrap_or(0);
+        self.counts.insert(key, count.saturating_add(1));
+        if count > 0 {
+            return false;
+        }
+        let width = width_of(key);
+        let count = self.widths.get(&width).copied().unwrap_or(0);
+        self.widths.insert(width, count.saturating_add(1));
+        self.moved = true;
+        true
+    }
+
+    /// Takes back what `add` was given. True if nobody else asks for the same.
+    #[total]
+    pub fn remove(&mut self, range: Range) -> bool {
+        let Some(key) = key_of(range) else { return false };
+        let Some(count) = self.counts.get(&key).copied() else { return false };
+        if count > 1 {
+            self.counts.insert(key, count - 1);
+            return false;
+        }
+        self.counts.remove(&key);
+        let width = width_of(key);
+        let left = self.widths.get(&width).copied().unwrap_or(0).saturating_sub(1);
+        if left > 0 {
+            self.widths.insert(width, left);
+        } else {
+            self.widths.remove(&width);
+        }
+        self.moved = true;
+        true
+    }
+
+    /// Whether `take` has something.
+    #[total]
+    pub fn has_moved(&self) -> bool {
+        self.moved
+    }
+
+    /// What the publisher has to send, if that may be something else than the last time.
+    #[total]
+    pub fn take(&mut self) -> Option<Vec<Range>> {
+        if !self.moved {
+            return None;
+        }
+        self.moved = false;
+        Some(self.sum())
+    }
+
+    /// What the publisher has to send. The ranges of one priority and order are merged. One is left out if those that go first
+    /// anyway have all of it.
+    #[total]
+    pub fn sum(&self) -> Vec<Range> {
+        let mut sum = Vec::new();
+        let mut above = Cover::new();
+        let mut class = Cover::new();
+        let mut rank: u16 = 0;
+        'ranges: for (key, _) in self.counts.iter() {
+            if key.rank != rank {
+                flush(&class, &mut above, rank, &mut sum);
+                class = Cover::new();
+                rank = key.rank;
+            }
+            class.add(key.span);
+        }
+        flush(&class, &mut above, rank, &mut sum);
+        sum
+    }
+
+    /// For how many ticks some reader waits for a late group. `None` if one always does.
+    #[total]
+    pub fn widest(&self) -> Option<u64> {
+        match self.widths.iter().next_back() {
+            Some((width, _)) => if *width == u64::MAX { None } else { Some(*width) },
+            None => Some(0),
+        }
+    }
+}
+
+/// For how long its reader waits for a late group.
+#[total]
+fn width_of(key: Key) -> u64 {
+    match key.span {
+        Span::Live { max, .. } => max,
+        _ => u64::MAX,
+    }
+}
+
+/// Adds the ranges of one priority and order to the sum.
+#[total]
+fn flush(class: &Cover, above: &mut Cover, rank: u16, sum: &mut Vec<Range>) {
+    let mut spans = Vec::new();
+    class.spans(above, &mut spans);
+    'spans: for span in spans.iter() {
+        sum.push(range_of(rank, *span));
+    }
+    above.extend(class);
+}
+
+/// How a range is counted. `None` if it has nothing.
+#[total]
+fn key_of(range: Range) -> Option<Key> {
+    let end = range.end.unwrap_or(u64::MAX);
+    let span = match range.start {
+        Start::Oldest => Span::Oldest { end },
+        Start::Time(start) => {
+            if end < start {
+                return None;
+            }
+            Span::Time { start, end }
+        }
+        Start::Live { min, max } => Span::Live { min, end, max: max.unwrap_or(u64::MAX) },
+    };
+    // 0 for the highest priority, and its newest groups go first.
+    let below = (127 - range.priority as i16).cast_unsigned();
+    let rank = below * 2 + if range.order == Order::Descending { 0 } else { 1 };
+    Some(Key { rank, span })
+}
+
+/// The range that is counted like this.
+#[total]
+fn range_of(rank: u16, span: Span) -> Range {
+    let (start, end) = match span {
+        Span::Oldest { end } => (Start::Oldest, end),
+        Span::Time { start, end } => (Start::Time(start), end),
+        Span::Live { min, end, max } => (Start::Live { min, max: if max == u64::MAX { None } else { Some(max) } }, end),
+    };
+    let below = (rank / 2 % 256) as i16;
+    Range {
+        start,
+        end: if end == u64::MAX { None } else { Some(end) },
+        priority: (127 - below) as i8,
+        order: if rank % 2 == 0 { Order::Descending } else { Order::Ascending },
+    }
+}

@@ -1,5 +1,6 @@
 -- Copyright 2026 Anthropic PBC
 -- SPDX-License-Identifier: Apache-2.0
+-- Modified by Kixel, 2026-12-24
 
 -- What the entries of a table say of input that starts with the number x.
 from Prim.Native.Nat use bit_and, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
@@ -10,7 +11,7 @@ from Rattle.format.specs.Parser use ◌==◌
 from Rattle.format.specs.Tables use
     distance_bases, distance_extras, length_base, length_bases, length_extra, length_extras
 from Rattle.inflate.types use
-    table-Step as Step, table-Table as Table, tables-Run as Run, tables-Tables as Tables
+    table-Step as Step, table-Table as Table, tables-Run as Run, table-View as View, tables-Tables as Tables, tables-Views as Views
 from Rattle.lemmas.specs.Chained.Bits use pick
 from Rattle.lemmas.specs.Chained.Deflate use Decoded
 from Rattle.lemmas.specs.Chained.Huffman use words
@@ -147,21 +148,31 @@ abbrev pub AreRuns : (ls : List ℕ) → List Run → (count : ℕ) → Type 0
 AreRuns ls runs count =
     count ≤ 32 × ((i : ℕ) (run : Run) → i < count → get_elem? runs i ≡ some run → IsRun ls run)
 
-pub record Ready (t : Tables) : Type 0 where
-  pub main : HasEntries t.main (lengths_of t.back.code)
-  pub back : HasNumbers t.back distance_bases distance_extras
+abbrev pub AreFull : (main back : Table) → Type 0
+AreFull main back = HasEntries main (lengths_of back.code) × HasNumbers back distance_bases distance_extras
 
-abbrev pub ReadyFor : Tables → (ls ds : List ℕ) → Type 0
-ReadyFor t ls ds = Ready t × (lengths_of t.main.code ≡ ls) × (lengths_of t.back.code ≡ ds)
+abbrev pub ReadyFor : (main back : Table) (ls ds : List ℕ) → Type 0
+ReadyFor main back ls ds = AreFull main back × (lengths_of main.code ≡ ls) × (lengths_of back.code ≡ ds)
+
+-- the table that a view shows
+abbrev pub table : View → Table
+table v = record { code = v.code.now; bits = v.bits; steps = v.steps.now; totals = v.totals.now }
+
+abbrev pub Shown : View → Type 0
+Shown v = HasRoom (table v) v.bits × (v.mask ≡ 2 ^ v.bits - 1)
+
+pub record Ready (v : Views) : Type 0 where
+  pub main : HasEntries (table v.main) (lengths_of v.back.code.now)
+  pub back : HasNumbers (table v.back) distance_bases distance_extras
+  pub shown : Shown v.main × Shown v.back
 
 pub record Kept (t : Tables) : Type 0 where
   pub least : 9 ≤ t.most
   pub main : HasRoom t.main t.most
   pub back : HasRoom t.back (t.most - 2)
 
-abbrev pub IsFixed : Tables → Type 0
-IsFixed t = ReadyFor t fixed_lengths fixed_distances
+abbrev pub IsFixed : Views → Type 0
+IsFixed v = Ready v × (lengths_of v.main.code.now ≡ fixed_lengths) × (lengths_of v.back.code.now ≡ fixed_distances)
 
-abbrev pub BothKept : (fixed own : Option Tables) → Type 0
-BothKept fixed own =
-    ((t : Tables) → fixed ≡ some t → IsFixed t) × ((t : Tables) → own ≡ some t → Kept t)
+abbrev pub OwnKept : Option Tables → Type 0
+OwnKept own = (t : Tables) → own ≡ some t → Kept t

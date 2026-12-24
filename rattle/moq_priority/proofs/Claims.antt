@@ -1,0 +1,227 @@
+-- The laws of `specs/Claims.antt`: claims add up, and the roll has room for exactly those that there are.
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Threads.Algebra.Parts use IsAlgebra, IsValid, MaySplit, composed
+from Rattle.moq_priority.specs.Claims use
+    Part, add, broken, claimed, claims, composition, decode, encode, fits, join, less, live_in, one, owner, read, rest_in, taken_in,
+    whole, written
+from RattleGenerated.Prelude use Bool, List, [], cond, false, leb, refl, true, ℕ, ◌+◌, ◌-◌, ◌&&◌, ◌≡◌, ◌≢◌, ◌∷◌
+from RattleOwnership.Model use Model, listed, number, number_of, pair, unlisted
+from std.List use map
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- ---- Counts
+
+add_none : (s : List ℕ) → add s [] ≡ s
+add_none [] = refl
+add_none (_ ∷ _) = refl
+
+add_comm : (s t : List ℕ) → add s t ≡ add t s
+add_comm [] [] = refl
+add_comm [] (_ ∷ _) = refl
+add_comm (_ ∷ _) [] = refl
+add_comm (x ∷ s) (y ∷ t) = let first : x + y ≡ y + x = omega in λ i. first i ∷ add_comm s t i
+
+add_assoc : (s t u : List ℕ) → add (add s t) u ≡ add s (add t u)
+add_assoc [] _ _ = refl
+add_assoc (_ ∷ _) [] _ = refl
+add_assoc (_ ∷ _) (_ ∷ _) [] = refl
+add_assoc (x ∷ s) (y ∷ t) (z ∷ u) = let first : (x + y) + z ≡ x + (y + z) = omega in λ i. first i ∷ add_assoc s t u i
+
+-- What fits beside others fits alone.
+fits_part : (s t l : List ℕ) → fits (add s t) l ≡ true → fits s l ≡ true
+fits_part [] _ _ _ = refl
+fits_part (_ ∷ _) [] _ h = h
+fits_part (x ∷ s) (y ∷ t) [] h = grind (fits_part s t [] (grind only h), h)
+fits_part (x ∷ s) (y ∷ t) (z ∷ l) h = grind (fits_part s t l (grind only h), h)
+
+fits_more : (t l o : List ℕ) → fits t l ≡ true → fits (add o t) (add l o) ≡ true
+fits_more t [] [] h = h
+fits_more t (_ ∷ _) [] h = h
+fits_more [] [] (z ∷ o) _ = grind (fits_more [] [] o refl, add_none o)
+fits_more (x ∷ t) [] (z ∷ o) h = grind (fits_more t [] o (grind only h), h)
+fits_more [] (y ∷ l) (z ∷ o) _ = grind (fits_more [] l o refl, add_none o)
+fits_more (x ∷ t) (y ∷ l) (z ∷ o) h = grind (fits_more t l o (grind only h), h)
+
+-- Without some of the claims, there are as many fewer.
+fits_less : (o t l : List ℕ) → fits (add o t) l ≡ true → fits t (less l o) ≡ true
+fits_less _ [] _ _ = refl
+fits_less [] (_ ∷ _) [] h = h
+fits_less [] (_ ∷ _) (_ ∷ _) h = h
+fits_less (z ∷ o) (x ∷ t) [] h = grind (fits_less o t [] (grind only h), h)
+fits_less (z ∷ o) (x ∷ t) (y ∷ l) h = grind (fits_less o t l (grind only h), h)
+
+-- ---- Composing
+
+join_comm : (a b : Part) → join a b ≡ join b a
+join_comm broken broken = refl
+join_comm broken (owner _ _) = refl
+join_comm broken (claims _) = refl
+join_comm (owner _ _) broken = refl
+join_comm (owner _ _) (owner _ _) = refl
+join_comm (owner l s) (claims t) = ap (λ u. cond (fits u l) (owner l u) broken) (add_comm s t)
+join_comm (claims _) broken = refl
+join_comm (claims s) (owner l t) = ap (λ u. cond (fits u l) (owner l u) broken) (add_comm s t)
+join_comm (claims s) (claims t) = ap claims (add_comm s t)
+
+join_broken : (a : Part) → join a broken ≡ broken
+join_broken broken = refl
+join_broken (owner _ _) = refl
+join_broken (claims _) = refl
+
+-- An owner beside two claims, in either order.
+joins_owner : (l s t u : List ℕ)
+    → join (cond (fits (add s t) l) (owner l (add s t)) broken) (claims u)
+      ≡ cond (fits (add s (add t u)) l) (owner l (add s (add t u))) broken
+joins_owner l s t u = by (fits (add s t) l) refl
+  where
+    whole_is : add (add s t) u ≡ add s (add t u)
+    whole_is = add_assoc s t u
+    by : (b : Bool) → fits (add s t) l ≡ b
+        → join (cond b (owner l (add s t)) broken) (claims u)
+          ≡ cond (fits (add s (add t u)) l) (owner l (add s (add t u))) broken
+    by true _ = ap (λ w. cond (fits w l) (owner l w) broken) whole_is
+    by false over = other (fits (add s (add t u)) l) refl
+      where
+        other : (c : Bool) → fits (add s (add t u)) l ≡ c → broken ≡ cond c (owner l (add s (add t u))) broken
+        other false _ = refl
+        other true room =
+            absurd (grind only (fits_part (add s t) u l (subst (λ w. fits w l ≡ true) (sym whole_is) room), over))
+
+turned : (l s t u : List ℕ)
+    → join (cond (fits (add t u) l) (owner l (add t u)) broken) (claims s)
+      ≡ cond (fits (add s (add t u)) l) (owner l (add s (add t u))) broken
+turned l s t u =
+    joins_owner l t u s
+    ∙ ap (λ w. cond (fits w l) (owner l w) broken) (sym (add_assoc t u s) ∙ add_comm (add t u) s)
+
+join_assoc : (a b c : Part) → join (join a b) c ≡ join a (join b c)
+join_assoc broken _ _ = refl
+join_assoc a broken c = (λ i. join (join_broken a i) c) ∙ sym (join_broken a)
+join_assoc a b broken = join_broken (join a b) ∙ sym (ap (join a) (join_broken b) ∙ join_broken a)
+join_assoc (owner _ _) (owner _ _) (owner _ _) = refl
+join_assoc (owner _ _) (owner k t) (claims u) = grind
+join_assoc (owner l s) (claims t) (owner k u) = grind
+join_assoc (owner l s) (claims t) (claims u) = joins_owner l s t u
+join_assoc (claims s) (owner l t) (owner k u) = grind
+join_assoc (claims s) (owner l t) (claims u) =
+    joins_owner l s t u ∙ sym (join_comm (claims s) (cond (fits (add t u) l) (owner l (add t u)) broken) ∙ turned l s t u)
+join_assoc (claims s) (claims t) (owner l u) =
+    ap (λ w. cond (fits w l) (owner l w) broken) (add_assoc s t u)
+    ∙ sym (join_comm (claims s) (join (claims t) (owner l u)) ∙ turned l s t u)
+join_assoc (claims s) (claims t) (claims u) = ap claims (add_assoc s t u)
+
+-- ---- As models
+
+counts_kept : (s : List ℕ) → read (written s) ≡ s
+counts_kept [] = refl
+counts_kept (x ∷ s) = ap (λ rest. x ∷ rest) (counts_kept s)
+
+part_kept : (p : Part) → decode (encode p) ≡ p
+part_kept broken = refl
+part_kept (owner l s) = λ i. owner (counts_kept l i) (counts_kept s i)
+part_kept (claims s) = ap claims (counts_kept s)
+
+valid_part : (b : Model) → decode b ≢ broken → IsValid b
+valid_part (number _) h = absurd (h refl)
+valid_part (pair _ _) _ = refl
+
+pub laws : IsAlgebra composition
+laws = (
+    λ a b. ap encode (join_comm (decode a) (decode b)),
+    λ a b c.
+      ap (λ p. encode (join p (decode c))) (part_kept (join (decode a) (decode b)))
+      ∙ ap encode (join_assoc (decode a) (decode b) (decode c))
+      ∙ ap (λ p. encode (join (decode a) p)) (sym (part_kept (join (decode b) (decode c)))),
+    λ a b h. valid_part b λ e.
+      let is_broken : join (decode a) (decode b) ≡ broken = ap (join (decode a)) e ∙ join_broken (decode a) in
+      grind only (subst (λ p. IsValid (encode p)) is_broken h))
+
+-- ---- What each step may do beside all other claims
+
+-- Only claims fit beside the owner, and only as many as there are.
+beside : (l s : List ℕ) (p : Part) → IsValid (encode (join (owner l s) p))
+    → (t : List ℕ) × (p ≡ claims t) × (fits (add s t) l ≡ true)
+beside _ _ broken h = absurd (grind only h)
+beside _ _ (owner _ _) h = absurd (grind only h)
+beside l s (claims t) h = (t, refl, by (fits (add s t) l) h)
+  where
+    by : (b : Bool) → IsValid (encode (cond b (owner l (add s t)) broken)) → b ≡ true
+    by true _ = refl
+    by false k = k
+
+splits : (l s l_new s_new : List ℕ) → fits s_new l_new ≡ true
+    → ((t : List ℕ) → fits (add s t) l ≡ true → fits (add s_new t) l_new ≡ true)
+    → MaySplit composition (encode (owner l s)) (whole l_new, claimed s_new)
+splits l s l_new s_new fit all =
+    (subst IsValid (sym joined) refl,
+      λ m h.
+        let (t, is, room) = beside l s (decode m)
+            (subst (λ p. IsValid (encode (join p (decode m)))) (part_kept (owner l s)) h) in
+        let after : composed composition (encode (owner l_new s_new)) m ≡ encode (owner l_new (add s_new t)) =
+          (λ i. encode (join (part_kept (owner l_new s_new) i) (is i)))
+          ∙ ap (λ b. encode (cond b (owner l_new (add s_new t)) broken)) (all t room) in
+        subst (λ it. IsValid (composed composition it m)) (sym joined) (subst IsValid (sym after) refl))
+  where
+    joined : composed composition (whole l_new) (claimed s_new) ≡ encode (owner l_new s_new)
+    joined =
+        (λ i. encode (join (part_kept (owner l_new []) i) (part_kept (claims s_new) i)))
+        ∙ ap (λ b. encode (cond b (owner l_new s_new) broken)) fit
+
+pub may_claim : (m : Model) (slot : ℕ) → m ≡ whole (live_in m)
+    → MaySplit composition m (whole (add (live_in m) (one slot)), claimed (one slot))
+may_claim m slot is =
+    let l = live_in m in
+    let o = one slot in
+    subst (λ it. MaySplit composition it (whole (add l o), claimed o)) (sym is)
+      (splits l [] (add l o) o
+        (subst (λ s. fits s (add l o) ≡ true) (add_none o) (fits_more [] l o refl))
+        λ t. fits_more t l o)
+
+-- A claim that is shown to its roll: what both are together, and that the slot is there.
+pub shown : (p q : Model) → p ≡ whole (live_in p) → q ≡ claimed (taken_in q) → IsValid (composed composition p q)
+    → (composed composition p q ≡ encode (owner (live_in p) (taken_in q))) × (fits (taken_in q) (live_in p) ≡ true)
+shown p q is is_too valid =
+    let l = live_in p in
+    let s = taken_in q in
+    let both : composed composition p q ≡ encode (cond (fits s l) (owner l s) broken) =
+      λ i. encode (join ((ap decode is ∙ part_kept (owner l [])) i) ((ap decode is_too ∙ part_kept (claims s)) i)) in
+    let (_, _, room) = beside l [] (claims s) (subst IsValid both valid) in
+    let fit : fits s l ≡ true = by (fits s l) (subst IsValid both valid) in
+    (both ∙ ap (λ b. encode (cond b (owner l s) broken)) fit, fit)
+  where
+    by : (b : Bool) → IsValid (encode (cond b (owner (live_in p) (taken_in q)) broken)) → b ≡ true
+    by true _ = refl
+    by false k = k
+
+pub may_show : (w : Model) (l s : List ℕ) → w ≡ encode (owner l s) → fits s l ≡ true
+    → MaySplit composition w (whole (live_in w), claimed (rest_in w))
+may_show w l s is fit =
+    let same_l : live_in w ≡ l = ap live_in is ∙ counts_kept l in
+    let same_s : rest_in w ≡ s = ap rest_in is ∙ counts_kept s in
+    subst (λ it. MaySplit composition it (whole (live_in w), claimed (rest_in w))) (sym is)
+      (subst (λ l_new. MaySplit composition (encode (owner l s)) (whole l_new, claimed (rest_in w))) (sym same_l)
+        (subst (λ s_new. MaySplit composition (encode (owner l s)) (whole l, claimed s_new)) (sym same_s)
+          (splits l s l s fit λ _ h. h)))
+
+pub may_release : (w : Model) (l s : List ℕ) → w ≡ encode (owner l s) → fits s l ≡ true
+    → MaySplit composition w (whole (less (live_in w) (rest_in w)), claimed [])
+may_release w l s is fit =
+    let same_l : live_in w ≡ l = ap live_in is ∙ counts_kept l in
+    let same_s : rest_in w ≡ s = ap rest_in is ∙ counts_kept s in
+    subst (λ it. MaySplit composition it (whole (less (live_in w) (rest_in w)), claimed [])) (sym is)
+      (subst (λ left. MaySplit composition (encode (owner l s)) (whole left, claimed []))
+        (λ i. less (sym same_l i) (sym same_s i))
+        (splits l s (less l s) [] refl λ t. fits_less s t l))
+
+-- How a contract reads a part of a known form.
+pub as_whole : {m : Model} {l : List ℕ} → m ≡ whole l → (m ≡ whole (live_in m)) × (live_in m ≡ l)
+as_whole {m} {l} is = let same = ap live_in is ∙ counts_kept l in (is ∙ ap whole (sym same), same)
+
+pub as_claim : {m : Model} {s : List ℕ} → m ≡ claimed s → (m ≡ claimed (taken_in m)) × (taken_in m ≡ s)
+as_claim {m} {s} is = let same = ap taken_in is ∙ counts_kept s in (is ∙ ap claimed (sym same), same)
+
+pub live_kept : (l s : List ℕ) → live_in (encode (owner l s)) ≡ l
+live_kept l _ = counts_kept l
+
+pub rest_kept : (l s : List ℕ) → rest_in (encode (owner l s)) ≡ s
+rest_kept _ s = counts_kept s

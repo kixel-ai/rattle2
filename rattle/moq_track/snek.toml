@@ -1,4 +1,11 @@
-deps = ["rangemap", "slab", "track_parts", "record"]
+deps = [
+  "record",
+  "track_datagrams",
+  "track_demand",
+  "track_engine",
+  "track_ledger",
+  "track_parts",
+]
 
 # The Rust that `snek rs` makes of its MIR, for bootstrapping.
 [rs]
@@ -7,17 +14,23 @@ exports = [
   "moq_track::edge::impl-Engine::abort",
   "moq_track::edge::impl-Engine::advance",
   "moq_track::edge::impl-Engine::allocated",
+  "moq_track::edge::impl-Engine::ask",
   "moq_track::edge::impl-Engine::begin",
   "moq_track::edge::impl-Engine::bytes",
+  "moq_track::edge::impl-Engine::came",
   "moq_track::edge::impl-Engine::close_reader",
   "moq_track::edge::impl-Engine::close_session",
   "moq_track::edge::impl-Engine::close_track",
   "moq_track::edge::impl-Engine::cut",
+  "moq_track::edge::impl-Engine::demand",
   "moq_track::edge::impl-Engine::due",
   "moq_track::edge::impl-Engine::end",
+  "moq_track::edge::impl-Engine::expect",
   "moq_track::edge::impl-Engine::finish",
+  "moq_track::edge::impl-Engine::finish_at",
   "moq_track::edge::impl-Engine::finish_track",
   "moq_track::edge::impl-Engine::group_size",
+  "moq_track::edge::impl-Engine::hold",
   "moq_track::edge::impl-Engine::new",
   "moq_track::edge::impl-Engine::next_key",
   "moq_track::edge::impl-Engine::open_reader",
@@ -31,14 +44,23 @@ exports = [
   "moq_track::edge::impl-Engine::pop_woken",
   "moq_track::edge::impl-Engine::record",
   "moq_track::edge::impl-Engine::refuse",
+  "moq_track::edge::impl-Engine::reroute",
   "moq_track::edge::impl-Engine::resize",
+  "moq_track::edge::impl-Engine::retry",
+  "moq_track::edge::impl-Engine::room",
+  "moq_track::edge::impl-Engine::set_age",
+  "moq_track::edge::impl-Engine::set_budget",
+  "moq_track::edge::impl-Engine::set_end",
   "moq_track::edge::impl-Engine::set_rank",
+  "moq_track::edge::impl-Engine::skip",
   "moq_track::edge::impl-Engine::sweep",
   "moq_track::edge::impl-Engine::tab",
   "moq_track::edge::impl-Engine::take_encoder",
+  "moq_track::edge::impl-Engine::time",
   "moq_track::edge::impl-Engine::unpin",
   "moq_track::edge::impl-Engine::used",
   "moq_track::edge::impl-Engine::write",
+  "moq_track::edge::impl-Engine::write_timed",
   "moq_track::config::impl-Config::new",
   "moq_track::config::impl-Config::with_costs",
   "moq_track::config::impl-Config::with_expiry",
@@ -49,14 +71,34 @@ exports = [
   "moq_track::config::impl-Config::with_slabs",
   "moq_track::config::impl-Config::with_tail",
   "moq_track::config::impl-Config::with_warm",
+  "moq_track::ahead::ahead_trace",
+  "moq_track::below::asked_trace",
+  "moq_track::below::datagram_trace",
+  "moq_track::heads::heads_trace",
+  "moq_track::drift::late_trace",
+  "moq_track::moves::moves_trace",
   "moq_track::script::cache_trace",
+  "moq_track::ahead::ahead_cases",
+  "moq_track::below::asked_cases",
+  "moq_track::below::datagram_cases",
+  "moq_track::heads::heads_cases",
+  "moq_track::drift::late_cases",
+  "moq_track::moves::moves_cases",
   "moq_track::cases::engine_cases",
+  "moq_track::quiet::quiet_cases",
   "moq_track::script::cache_cases",
 ]
 
 # What Rattle's interpreter runs, for the tests to compare.
 interpreted = [
+  "moq_track::ahead::ahead_cases",
+  "moq_track::below::asked_cases",
+  "moq_track::below::datagram_cases",
+  "moq_track::heads::heads_cases",
+  "moq_track::drift::late_cases",
+  "moq_track::moves::moves_cases",
   "moq_track::cases::engine_cases",
+  "moq_track::quiet::quiet_cases",
   "moq_track::script::cache_cases",
 ]
 
@@ -83,3 +125,36 @@ checkout = "moq.wire"
 answers = "moq.txt"
 count = 500000
 profile = "cache"
+
+# What the engine and its parts do as `moq-net` does.
+[oracle.files."moq.wire"]
+"rs/moq-net/src/model/cache.rs" = "84536131151c672a7a8c944eee4a5466abc4e509"
+"rs/moq-net/src/model/datagram.rs" = "42257f9dbd4546fa8a7ecfafa7545459a7bf76f4"
+"rs/moq-net/src/model/expiry.rs" = "f3a6c70989ba47fad1e544c4f4c9302cfa6a48ec"
+"rs/moq-net/src/model/group.rs" = "16e76e5eac80c79087311c938ddbbb45b71b5e76"
+"rs/moq-net/src/model/group/log.rs" = "b2b112ddf50694dffe1d50163074bf8f64008d90"
+"rs/moq-net/src/model/pace.rs" = "bd8d69284d467b1eee5d9bdfa0d971bc91330c2e"
+"rs/moq-net/src/model/skipped.rs" = "22c54fa426df9120dcc50763208bf8f89f2b20fc"
+"rs/moq-net/src/model/subscription.rs" = "000d3903d31b7812561bae8fe8f06ef0a66c1d5d"
+"rs/moq-net/src/model/subscription/cover.rs" = "afabe31c3d490b894b8667f335bac7ff04094654"
+"rs/moq-net/src/model/subscription/window.rs" = "61c626db891ed55ea295232dc27837193359dd1c"
+"rs/moq-net/src/model/track.rs" = "64ae38c8380ba5ac69766befc3d65bb239de72dd"
+"rs/moq-net/src/model/track/admits.rs" = "cd40351a4c8bf22368ecfbfbec0f04052fecfcd4"
+"rs/moq-net/src/model/track/consumer.rs" = "f00d76873fb06bc06e9ba277d0efa3a4c904896f"
+"rs/moq-net/src/model/track/cursor.rs" = "603f77eef875346b0ac17228279dbc632f40de7b"
+"rs/moq-net/src/model/track/demand.rs" = "cddb8182aad2c98633e4300418a24bed14b1b025"
+"rs/moq-net/src/model/track/demand/ranges.rs" = "5d4a0101021318d39617bd4911cdfba4a9968b1f"
+"rs/moq-net/src/model/track/drops.rs" = "3c94b74d5fec3ad6e6e5013b0321ddcb05fe6a54"
+"rs/moq-net/src/model/track/eviction.rs" = "9eefc91803de4ed14e6eedf0170b81645314cbaf"
+"rs/moq-net/src/model/track/expiry.rs" = "3ef22da17da548ad5cb56b84009562f304299458"
+"rs/moq-net/src/model/track/fill.rs" = "af4cc150bab312269746e5e29775b63905a6566b"
+"rs/moq-net/src/model/track/held.rs" = "a17f8e0b073d74e0b85c5815594743bd5c591ed1"
+"rs/moq-net/src/model/track/hole.rs" = "a6059bfbf083a3830978f8fa8c9a482afea8679e"
+"rs/moq-net/src/model/track/kept.rs" = "a80b0ac3527a059153d73dc559a739261e8e5b78"
+"rs/moq-net/src/model/track/miss.rs" = "12c7a246c826902eb54a456a34ee61eede367bdb"
+"rs/moq-net/src/model/track/ordered.rs" = "faad5ad995878fc709db37b6f700bf79f7fd95e3"
+"rs/moq-net/src/model/track/producer.rs" = "ae0238b8e3071389005e9df70e4c0994014b4406"
+"rs/moq-net/src/model/track/slot.rs" = "20b93924c0911185728c2a3d5f79973d9760e9c2"
+"rs/moq-net/src/model/track/spans.rs" = "ba71b12491df0605a1c3070c31b187afa1949cc5"
+"rs/moq-net/src/model/track/state.rs" = "39b64b39f897757bd59676ae6eb70c9d7ed59449"
+"rs/moq-net/src/model/track/subscriber.rs" = "b67364477068bcdb30927ad60fe9e81bcd5ade8f"

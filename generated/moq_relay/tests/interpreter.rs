@@ -29,5 +29,5 @@ macro_rules! agree {
 }
 
 agree! {
-    drain_cases giver_cases taker_cases link_cases
+    drain_cases giver_cases taker_cases link_cases phases_cases dial_cases
 }

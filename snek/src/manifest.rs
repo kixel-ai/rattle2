@@ -576,6 +576,16 @@ impl Manifest {
         })
     }
 
+    /// The files in rattle/ with what the originals of this crate and of those below it answer.
+    pub fn answers(&self, folder: &str) -> Result<BTreeSet<String>, Error> {
+        let mut found = BTreeSet::new();
+        for it in self.walk(folder)? {
+            let answers = self.oracle(&it).and_then(|it| it.answers.as_ref());
+            found.extend(answers.map(|answers| format!("rattle/{it}/{answers}")));
+        }
+        Ok(found)
+    }
+
     /// The name of the package that is made of this folder's crate, if any is.
     pub fn program_in(&self, folder: &str) -> Option<&str> {
         self.programs().find(|it| it.1 == folder).map(|it| it.0)

@@ -1,0 +1,31 @@
+-- A turn that does nothing and tells nothing leaves nothing to do.
+from RattleGenerated.Prelude use ThisTarget
+mod Idling ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.kio.types use clock-Instant as Instant
+from Rattle.moq_dialer.specs.Rules use Follows, Idles, OldRests, Rests, Turn
+from Rattle.moq_dialer.specs.State use is_over, wakes
+from Rattle.moq_dialer.types use action-Action as Action, policy-Policy as Policy
+from RattleGenerated.Prelude use None, [], false, inl, inr, refl, ◌≡◌
+
+-- What the old session's step left alone, the turn's other steps don't bring back.
+old_rests :
+  (now : Instant) (heeded followed new : Policy) → Follows heeded followed → followed.news ≡ [] → Rests now followed new
+  → is_over new.phase ≡ false → OldRests now heeded.old heeded.phase → OldRests now new.old new.phase
+old_rests now heeded followed new follows news rests lasts old = grind auto
+
+pub idles :
+  (now : Instant) (old new : Policy) → Turn now old new None → new.news ≡ [] → is_over new.phase ≡ false
+  → Idles now new (wakes new)
+idles now old new (inl finishes) news lasts = grind auto
+idles now old new (inr (inl tells)) news lasts = grind auto
+idles now old new (inr (inr (heeded , heeds , quiet , inl follows))) news lasts = grind auto
+idles now old new (inr (inr (heeded , heeds , quiet , inr (followed , follows , still , step)))) news lasts = record {
+  news = news;
+  phase = grind auto;
+  lasts = lasts;
+  old = grind auto;
+  wakes = refl;
+  later = grind auto;
+}

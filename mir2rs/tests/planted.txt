@@ -37,6 +37,10 @@ archive-remainder | remainder | moq_archive | interpreter writes_cases | debug |
 archive-precondition | subtraction | moq_archive | interpreter | debug | unsafe precondition
 archive-bounds | bounds | moq_archive | interpreter keys_cases | asan | heap-buffer-overflow
 archive-leak | leak | moq_archive | moq | asan | LeakSanitizer
+archive-objects-remainder | remainder | moq_archive_objects | interpreter written_cases | debug | left == right
+archive-objects-precondition | subtraction | moq_archive_objects | interpreter | debug | unsafe precondition
+archive-objects-bounds | bounds | moq_archive_objects | interpreter written_cases | asan | heap-buffer-overflow
+archive-objects-leak | leak | moq_archive_objects | interpreter | asan | LeakSanitizer
 auth-saturating | saturating | moq_auth | interpreter | debug | left == right
 auth-precondition | subtraction | moq_auth | interpreter | debug | unsafe precondition
 auth-leak | leak | moq_auth | moq | asan | LeakSanitizer
